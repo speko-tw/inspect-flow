@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import limits
+from app.api.v1 import evidence as evidence_api
 from app.models import (
     Evidence,
     TaskInspectionItem,
@@ -152,6 +153,18 @@ def test_multipart_limits_before_upload(
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_MAX_FILE_BYTES", "128")
     world, task, _, _ = _ready(db_session, make_client)
     headers = {"Content-Type": "multipart/form-data; boundary=review"}
+    reached_field_validation = False
+    parse_fields = evidence_api._single_fields
+
+    def track_field_validation(form):
+        nonlocal reached_field_validation
+        reached_field_validation = True
+        return parse_fields(form)
+
+    if boundary == "fields":
+        monkeypatch.setattr(
+            evidence_api, "_single_fields", track_field_validation
+        )
     if boundary in {"length", "chunked"}:
         body = b"x" * (129 + limits.EVIDENCE_MULTIPART_OVERHEAD_MAX)
         expected = 413
@@ -170,9 +183,14 @@ def test_multipart_limits_before_upload(
             value *= limits.EVIDENCE_MULTIPART_FIELD_MAX + 1
         body = (
             b"".join(
-                b'--review\r\nContent-Disposition: form-data; name="caption"'
-                b"\r\n\r\n" + value + b"\r\n"
-                for _ in range(count)
+                (
+                    b'--review\r\nContent-Disposition: form-data; name="field_'
+                    + str(index).encode()
+                    + b'"\r\n\r\n'
+                    + value
+                    + b"\r\n"
+                )
+                for index in range(count)
             )
             + b"--review--\r\n"
         )
@@ -193,6 +211,8 @@ def test_multipart_limits_before_upload(
         if expected == 413
         else "request.validation_failed"
     )
+    if boundary == "fields":
+        assert not reached_field_validation
 
 
 def test_upload_timestamp_matches_label_and_identifier_is_uuid7(
