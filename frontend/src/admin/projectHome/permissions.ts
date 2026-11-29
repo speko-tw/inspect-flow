@@ -3,6 +3,7 @@ import type { WorkflowSummary } from './api'
 const FIELD_ONLY_CODES = new Set([
   'inspection_task.inspect',
   'inspection_task.read',
+  // CMV D14：correct 是分類例外，不因更正權限提供內業入口。
   'inspection_task.correct',
 ])
 

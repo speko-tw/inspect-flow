@@ -24,6 +24,7 @@ from app.models import (
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
+from app.models.evidence import UploaderSnapshot
 from app.services.default_permissions import ensure_default_permissions
 from tests.db.conftest import create_root_user_with_company
 
@@ -392,3 +393,14 @@ def test_measurement_cannot_reference_an_absent_result(world):
             )
         )
         session.flush()
+
+
+def test_result_writer_snapshot_keys_match_uploader_snapshot(world):
+    """CMV-R22：用照片既有身分契約偵測結果快照欄位漂移。"""
+    session, *_ = world
+    result = _result(world)
+    session.commit()
+    session.expire_all()
+    assert set(result.recorded_by_snapshot) == set(
+        UploaderSnapshot.__annotations__
+    )

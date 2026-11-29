@@ -276,7 +276,6 @@ describe('project home', () => {
           'project_zone.read',
           'inspection_plan.read',
           'inspection_task.read',
-          'inspection_task.correct',
         ],
       }),
     )
@@ -955,6 +954,49 @@ describe('project home', () => {
     expect(await screen.findByText('Field 工作台')).toBeVisible()
     expect(mocks.getProject).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { codes: ['inspection_task.inspect', 'inspection_task.correct'] },
+    {
+      codes: [
+        'inspection_task.inspect',
+        'inspection_task.read',
+        'inspection_task.correct',
+      ],
+    },
+  ])(
+    'redirects correcting field users from indoor sections ($codes)',
+    async ({ codes }) => {
+      mocks.getWorkflowSummary.mockResolvedValue(
+        summary({ viewer_permission_codes: codes }),
+      )
+
+      renderAt('/projects/project-1/members')
+
+      expect(await screen.findByText('Field 工作台')).toBeVisible()
+      expect(mocks.getProject).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole('heading', { name: 'DEMO-001｜示範工程' }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  // CMV D14：讀取與複查仍可進內業，與 correct 的分類例外分開驗證。
+  it.each(['inspection_result.read', 'inspection_result.follow_up'])(
+    'keeps %s in indoor sections',
+    async (code) => {
+      mocks.getWorkflowSummary.mockResolvedValue(
+        summary({ viewer_permission_codes: [code] }),
+      )
+
+      renderAt()
+
+      expect(
+        await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' }),
+      ).toBeVisible()
+      expect(screen.queryByText('Field 工作台')).not.toBeInTheDocument()
+    },
+  )
 
   it('redirects field-only users from the deep-linked zones section', async () => {
     mocks.getWorkflowSummary.mockResolvedValue(

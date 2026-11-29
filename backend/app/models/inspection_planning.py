@@ -165,6 +165,8 @@ class InspectionTask(AuditMixin, TimestampedBase):
     proxy_entry: Mapped[bool] = mapped_column(
         nullable=False, server_default="0"
     )
+    # 將 NULL 視為資料庫預設，避免 ORM INSERT 帶入歷史 schema 尚未有的欄位。
+    # 未指定預設的資料庫欄位也預設為 NULL，migration 不需另加預設運算式。
     actual_inspector: Mapped[str | None] = mapped_column(
         String(100), server_default=text("NULL")
     )

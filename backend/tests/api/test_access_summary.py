@@ -667,3 +667,69 @@ def test_evidence_classification_uses_two_layers(world, code, module, office):
     assert result.status_code == 200
     assert result.json()["has_office_access"] is office
     assert result.json()["has_field_access"] is False
+
+
+def test_cmv_correct_does_not_give_field_inspector_office_access(world):
+    """CMV D14：inspect 與 correct 並存仍只提供現場入口。"""
+    db = world["db"]
+    user = create_user(
+        db,
+        username="correcting-field",
+        name_zh="現場更正人員",
+        email="correcting-field@example.com",
+        is_external_collaborator=False,
+    )
+    role = create_role(
+        db,
+        name="現場更正角色",
+        permission_codes=[
+            "inspection_task.inspect",
+            "inspection_task.correct",
+        ],
+    )
+    member = add_project_member(
+        db,
+        project_id=world["project_a"].id,
+        user_id=user.id,
+        role_ids=[role.id],
+    )
+    db.add(
+        UserModulePermission(
+            user_id=user.id,
+            permission_code="inspection.use",
+            source="manual",
+        )
+    )
+    db.commit()
+    client = _client_for(db, world["make_client"], user)
+
+    response = client.get(ME)
+    assert response.status_code == 200
+    assert response.json()["has_office_access"] is False
+    assert response.json()["has_field_access"] is True
+    assert response.json()["can_inspect_tasks"] is True
+
+    # 專案列表另需專案模組與唯讀權；只補這兩項，避免加入內業碼掩蓋 D14。
+    read_role = create_role(
+        db,
+        name="更正人員專案唯讀",
+        permission_codes=["project.read"],
+    )
+    member.role_assignments.append(ProjectMemberRole(role_id=read_role.id))
+    db.add(
+        UserModulePermission(
+            user_id=user.id,
+            permission_code="project.use",
+            source="manual",
+        )
+    )
+    db.commit()
+
+    projects = client.get(ME_PROJECTS)
+    assert projects.status_code == 200
+    assert [p["id"] for p in projects.json()] == [str(world["project_a"].id)]
+    assert projects.json()[0]["has_office_access"] is False
+    profile = client.get(ME)
+    assert profile.status_code == 200
+    assert profile.json()["has_office_access"] is False
+    assert profile.json()["has_field_access"] is True
