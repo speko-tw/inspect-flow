@@ -935,3 +935,215 @@ def test_upgrade_head_works_from_a_non_backend_working_directory(
 
     expected_head = ScriptDirectory.from_config(cfg).get_current_head()
     assert _stamped_version(db_url) == expected_head
+
+
+def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
+    """CMV-AC24：以各狀態 Task 與依賴資料實測升降，不追溯補結果。"""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import func, select
+
+    from app.models import (
+        Evidence,
+        InspectionPlan,
+        InspectionResult,
+        InspectionTask,
+        Project,
+        ResultMeasurement,
+        TaskInspectionItem,
+        TaskRequirementSnapshot,
+    )
+    from tests.db.conftest import create_root_user_with_company
+
+    cfg = _alembic_config()
+    parent = "f834a1b2c3d4"
+    revision = "c876a1b2c3d4"
+    command.upgrade(cfg, parent)
+    from app.db.engine import create_engine_from_settings
+
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        actor = create_root_user_with_company(session, "CMVMIG")
+        actor_id = actor.id
+        audit = dict(created_by=actor_id, updated_by=actor_id)
+        project = Project(
+            project_code="CMVMIG",
+            name="工程",
+            client_name="業主",
+            site_location="現場",
+            **audit,
+        )
+        session.add(project)
+        session.flush()
+        project_id = project.id
+        plan = InspectionPlan(
+            project_id=project.id,
+            name="舊計畫",
+            status="COMPLETED",
+            **audit,
+        )
+        item = ProjectInspectionItem(
+            project_id=project.id,
+            sequence=1,
+            title="舊項目",
+            instruction="說明",
+            source_template_name="範本",
+            applied_at=project.created_at,
+            **audit,
+        )
+        session.add_all([plan, item])
+        session.flush()
+        historical_tasks = Table(
+            "inspection_tasks",
+            MetaData(),
+            *(
+                Column(c.name, c.type)
+                for c in InspectionTask.__table__.columns
+                if c.name not in {"proxy_entry", "actual_inspector"}
+            ),
+        )
+        task_id = uuid4()
+        now = datetime.now(UTC)
+        for status in (
+            "DRAFT",
+            "PENDING",
+            "IN_PROGRESS",
+            "COMPLETED",
+            "CANCELLED",
+        ):
+            identifier = task_id if status == "COMPLETED" else uuid4()
+            session.execute(
+                insert(historical_tasks).values(
+                    id=identifier,
+                    project_id=project.id,
+                    plan_id=plan.id,
+                    name=f"舊任務 {status}",
+                    status=status,
+                    cancelled_from_status=(
+                        "PENDING" if status == "CANCELLED" else None
+                    ),
+                    cancellation_reason=(
+                        "舊取消原因" if status == "CANCELLED" else None
+                    ),
+                    completed_by=actor_id if status == "COMPLETED" else None,
+                    completed_at=now if status == "COMPLETED" else None,
+                    created_at=now,
+                    updated_at=now,
+                    **audit,
+                )
+            )
+        detail = TaskInspectionItem(
+            task_id=task_id,
+            project_id=project.id,
+            project_inspection_item_id=item.id,
+            **audit,
+        )
+        session.add(detail)
+        session.flush()
+        detail_id = detail.id
+        snapshot = TaskRequirementSnapshot(
+            task_inspection_item_id=detail.id,
+            revision=1,
+            source_standard_revision=1,
+            title="舊需求",
+            instruction="說明",
+            source_template_name="範本",
+            **audit,
+        )
+        session.add(snapshot)
+        session.flush()
+        session.add(
+            Evidence(
+                project_id=project.id,
+                task_id=task_id,
+                task_inspection_item_id=detail.id,
+                snapshot_revision=1,
+                upload_key=uuid4(),
+                request_fingerprint="a" * 64,
+                is_overview=True,
+                uploader_snapshot={},
+                label_source={},
+                **audit,
+            )
+        )
+        session.commit()
+    tables = [
+        Table(name, MetaData(), autoload_with=engine)
+        for name in (
+            "inspection_tasks",
+            "inspection_plans",
+            "task_inspection_items",
+            "task_requirement_snapshots",
+            "evidence",
+            "users",
+            "roles",
+            "role_permissions",
+        )
+    ]
+
+    def saved_rows():
+        with engine.connect() as connection:
+            return {
+                table.name: connection.execute(
+                    select(table).order_by(table.c.id)
+                ).all()
+                for table in tables
+            }
+
+    before = saved_rows()
+    assert len(before["inspection_tasks"]) == 5
+    assert len(before["evidence"]) == 1
+    command.upgrade(cfg, revision)
+    assert saved_rows() == before
+    with Session(engine) as session:
+        assert (
+            session.scalar(select(func.count()).select_from(InspectionResult))
+            == 0
+        )
+        tasks = Table("inspection_tasks", MetaData(), autoload_with=engine)
+        rows = session.execute(
+            select(
+                tasks.c.proxy_entry,
+                tasks.c.actual_inspector,
+            )
+        ).all()
+        assert rows == [(False, None)] * 5
+        result = InspectionResult(
+            project_id=project_id,
+            task_id=task_id,
+            task_inspection_item_id=detail_id,
+            source_point_id=uuid4(),
+            snapshot_revision=1,
+            outcome="PASS",
+            recorded_by_snapshot={"name_zh": "歷史身分"},
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(result)
+        session.flush()
+        session.add(
+            ResultMeasurement(
+                result_id=result.id,
+                source_field_id=uuid4(),
+                value="1.200",
+                unit="mm",
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+        )
+        session.commit()
+    command.downgrade(cfg, parent)
+    assert saved_rows() == before
+    assert "inspection_results" not in inspect(engine).get_table_names()
+    assert "result_measurements" not in inspect(engine).get_table_names()
+    columns = {
+        c["name"]
+        for c in inspect(engine).get_columns(
+            "inspection_tasks",
+        )
+    }
+    assert not {"proxy_entry", "actual_inspector"} & columns
+    command.upgrade(cfg, revision)
+    assert saved_rows() == before
+    engine.dispose()

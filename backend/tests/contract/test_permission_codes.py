@@ -56,3 +56,19 @@ def test_fev_r12_registers_inspection_permissions(code, external_allowed):
     assert permission_code_external_allowed(code) is external_allowed
     assert permission_code_descriptions()[code]
     assert RolePermission(code=code).code == code
+
+
+@pytest.mark.parametrize(
+    ("code", "external_allowed"),
+    [
+        ("inspection_result.read", True),
+        ("inspection_result.follow_up", False),
+        ("inspection_task.correct", False),
+    ],
+)
+def test_cmv_r16_registers_inspection_permissions(code, external_allowed):
+    assert permission_code_scope(code) == "project"
+    assert permission_code_module(code) == "inspection"
+    assert permission_code_external_allowed(code) is external_allowed
+    assert permission_code_descriptions()[code]
+    assert RolePermission(code=code).code == code
