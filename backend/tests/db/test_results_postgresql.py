@@ -1,0 +1,57 @@
+"""CMV T2：重用 HTTP 案例，讓既有 DB gate 驗證 SQLite／PostgreSQL。"""
+
+from tests.api.test_results_query_counts import (
+    test_results_reads_batch_points_and_measurements,
+)
+from tests.api.test_results_read import (
+    test_legacy_completed_is_not_backfilled_or_changed,
+    test_module_switch_and_external_writes_remain_closed,
+    test_office_permission_safe_projection_and_snapshot_trace,
+    test_voided_results_are_separate_and_cursor_has_no_gaps,
+)
+from tests.api.test_results_write import (
+    test_all_failure_severities_and_full_replacement,
+    test_archive_permissions_and_reinspection_completion,
+    test_concurrent_create_and_update_have_one_winner,
+    test_matrix_errors_are_safe_and_atomic,
+    test_measurement_matrix_precision_limits_and_ownership,
+    test_one_point_has_no_defaults_and_records_actual_actor,
+    test_revision_conflict_returns_current_without_overwriting,
+    test_standard_edit_and_result_write_serialize_in_both_orders,
+    test_standard_replacement_rejects_old_point_and_wrong_task,
+    test_status_matrix_and_draft_hiding,
+)
+from tests.db.test_evidence_office_postgresql import (
+    migrated_url,
+)
+from tests.db.test_evidence_upload_postgresql import (
+    _dispose_shared_engine,
+    db_session,
+    engine,
+    make_client,
+)
+
+# CMV-AC34：API suite 固定 SQLite；此入口套用現有隔離 schema fixture，
+# 由 make check-postgres 以真 PostgreSQL 重跑相同 HTTP 行為及鎖順序。
+__all__ = [
+    "test_one_point_has_no_defaults_and_records_actual_actor",
+    "test_matrix_errors_are_safe_and_atomic",
+    "test_revision_conflict_returns_current_without_overwriting",
+    "test_all_failure_severities_and_full_replacement",
+    "test_measurement_matrix_precision_limits_and_ownership",
+    "test_status_matrix_and_draft_hiding",
+    "test_archive_permissions_and_reinspection_completion",
+    "test_concurrent_create_and_update_have_one_winner",
+    "test_standard_replacement_rejects_old_point_and_wrong_task",
+    "test_standard_edit_and_result_write_serialize_in_both_orders",
+    "test_office_permission_safe_projection_and_snapshot_trace",
+    "test_voided_results_are_separate_and_cursor_has_no_gaps",
+    "test_module_switch_and_external_writes_remain_closed",
+    "test_legacy_completed_is_not_backfilled_or_changed",
+    "test_results_reads_batch_points_and_measurements",
+    "_dispose_shared_engine",
+    "db_session",
+    "engine",
+    "make_client",
+    "migrated_url",
+]

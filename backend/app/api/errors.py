@@ -422,6 +422,23 @@ class ErrorCode(DescribedStrEnum):
         "The action is not allowed in the current suggestion state.",
     )
 
+    INSPECTION_RESULT_INVALID = (
+        "inspection_result.invalid",
+        "The result violates answer rules.",
+    )
+    INSPECTION_RESULT_REVISION_CONFLICT = (
+        "inspection_result.revision_conflict",
+        "The result revision changed.",
+    )
+    INSPECTION_RESULT_STANDARD_CHANGED = (
+        "inspection_result.standard_changed",
+        "The task requirements changed.",
+    )
+    INSPECTION_RESULT_TASK_LOCKED = (
+        "inspection_result.task_locked",
+        "The task does not allow writing.",
+    )
+
 
 class FieldErrorCode(DescribedStrEnum):
     """Stable codes for request-body field errors (API-R12)."""
