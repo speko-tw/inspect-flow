@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';
+        style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;
+        connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>現場逐項作答｜InspectFlow 示範原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --p: #002060;
+        --bg: #f3f6fa;
+        --surface: #fff;
+        --muted: #eaf0f7;
+        --fg: #101828;
+        --sub: #536174;
+        --border: #d4dce7;
+        --focus: #1670a6;
+        --link: #174f9b;
+        --ok: #176b3a;
+        --okbg: #e6f5eb;
+        --warn: #765000;
+        --warnbg: #fff3cf;
+        --danger: #a12b25;
+        --dangerbg: #fff0ed;
+        --space1: 4px;
+        --space2: 8px;
+        --space3: 12px;
+        --space4: 16px;
+        --space6: 24px;
+        --space8: 32px;
+        --radius: 8px;
+        --font:
+          "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-padding-top: 16px;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 15px/1.58 var(--font);
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        min-height: 44px;
+        padding: 8px 14px;
+        border: 1px solid #7d8a9a;
+        border-radius: 4px;
+        background: var(--surface);
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--muted);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+      button.primary {
+        background: var(--p);
+        border-color: var(--p);
+        color: #fff;
+        font-weight: 700;
+      }
+      button.danger {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 10px;
+        border: 1px solid #7d8a9a;
+        border-radius: 4px;
+        background: var(--surface);
+      }
+      textarea {
+        min-height: 82px;
+        resize: vertical;
+      }
+      label {
+        display: block;
+        font-weight: 650;
+        margin-bottom: 4px;
+      }
+      .required {
+        color: var(--danger);
+      }
+      .hint {
+        margin: 4px 0 0;
+        color: var(--sub);
+        font-size: 0.9rem;
+      }
+      .err {
+        margin: 4px 0 0;
+        color: var(--danger);
+        font-weight: 650;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: auto;
+        padding: 16px;
+      }
+      .top,
+      .row,
+      .actions,
+      .seg,
+      .summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .top {
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+      .brand {
+        font-weight: 750;
+      }
+      .tag {
+        display: inline-block;
+        padding: 3px 9px;
+        border-radius: 4px;
+        background: var(--muted);
+        font-size: 0.88rem;
+      }
+      .banner,
+      .notice {
+        padding: 12px;
+        border: 1px solid #7d8a9a;
+        border-radius: var(--radius);
+        background: var(--surface);
+        margin: 12px 0;
+      }
+      .banner {
+        background: var(--warnbg);
+        border-color: var(--warn);
+        color: #402d00;
+      }
+      .notice[hidden],
+      .field[hidden],
+      .screen[hidden] {
+        display: none;
+      }
+      .panel {
+        padding: 16px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        margin: 12px 0;
+        min-width: 0;
+      }
+      .progress {
+        height: 8px;
+        background: var(--muted);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .progress span {
+        display: block;
+        height: 100%;
+        background: var(--p);
+        transition: width 0.15s;
+      }
+      .pointnav {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 4px 1px;
+      }
+      .pointnav button {
+        flex: 1;
+        min-width: 70px;
+      }
+      .pointnav [aria-current="true"] {
+        outline: 3px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .metric {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: start;
+      }
+      .field {
+        margin: 14px 0;
+        min-width: 0;
+      }
+      .outcomes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .outcomes button {
+        min-height: 52px;
+        font-weight: 700;
+      }
+      .outcomes button[aria-pressed="true"] {
+        outline: 3px solid var(--focus);
+        background: var(--muted);
+      }
+      .measure {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: end;
+      }
+      .unit {
+        padding: 10px 8px;
+        color: var(--sub);
+      }
+      .actions {
+        justify-content: space-between;
+        margin-top: 16px;
+      }
+      .shortcut {
+        font-size: 0.88rem;
+        color: var(--sub);
+      }
+      .checkline {
+        min-height: 44px;
+      }
+      .errorlist {
+        padding: 12px;
+        background: var(--dangerbg);
+        border: 1px solid var(--danger);
+        border-radius: 8px;
+      }
+      .errorlist a {
+        display: block;
+        min-height: 40px;
+        padding: 6px 0;
+        color: var(--link);
+      }
+      .modalback {
+        position: fixed;
+        inset: 0;
+        background: #10182888;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        z-index: 5;
+      }
+      .modal {
+        width: min(520px, 100%);
+        max-height: 90vh;
+        overflow: auto;
+        background: var(--surface);
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 12px 32px #10182855;
+      }
+      .modal h2 {
+        margin-top: 0;
+      }
+      .modalback[hidden] {
+        display: none;
+      }
+      .field-error {
+        scroll-margin: 20px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 600px) {
+        .wrap {
+          padding: 12px;
+        }
+        .panel {
+          padding: 14px;
+        }
+        .actions button {
+          flex: 1;
+        }
+        .top .brand {
+          flex-basis: 100%;
+        }
+        .pointnav button {
+          flex: 0 0 84px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          InspectFlow <span class="tag">現場作答示範</span>
+        </div>
+        <div class="tag">DEMO｜示範公司・示範專案</div>
+      </header>
+      <div class="banner">
+        互動原型・示範資料・待負責人試用核可。資料只保留在此頁記憶體，重新載入會重設；不連線、不代表離線同步。
+      </div>
+      <section class="panel" aria-label="任務摘要">
+        <div class="summary">
+          <strong>DEMO 任務 001</strong
+          ><span class="tag" id="taskState">進行中</span
+          ><span class="tag">區域 A｜查核批次 03</span>
+        </div>
+        <p class="hint">依任務快照逐項作答。結果不會依標準值自動判定。</p>
+        <div class="progress" aria-label="作答進度">
+          <span id="progressBar"></span>
+        </div>
+        <p class="hint" id="progressText"></p>
+      </section>
+      <div class="pointnav" id="pointNav" aria-label="項次導覽"></div>
+      <main id="entry" class="panel screen">
+        <div class="row">
+          <span class="tag" id="pointPosition"></span
+          ><span class="tag" id="pointPhotoCount"></span>
+        </div>
+        <h1
+          id="pointTitle"
+          tabindex="-1"
+          style="font-size: 1.35rem; margin: 8px 0"
+        ></h1>
+        <p id="pointStandard"></p>
+        <div class="field" id="outcomeField">
+          <span class="lab">查核結果 <span class="required">必填</span></span>
+          <div class="outcomes" role="group" aria-label="查核結果">
+            <button type="button" data-outcome="CONFORM" aria-pressed="false">
+              符合</button
+            ><button
+              type="button"
+              data-outcome="NONCONFORM"
+              aria-pressed="false"
+            >
+              不符合</button
+            ><button type="button" data-outcome="NA" aria-pressed="false">
+              不適用
+            </button>
+          </div>
+          <p class="err" id="outcomeError" hidden></p>
+        </div>
+        <div class="field" id="severityField" hidden>
+          <label for="severity"
+            >嚴重度 <span class="required">必填</span></label
+          ><select id="severity">
+            <option value="">請選擇</option>
+            <option>輕微</option>
+            <option>一般</option>
+            <option>嚴重</option>
+          </select>
+          <p class="err" id="severityError" hidden></p>
+        </div>
+        <div class="field" id="commentField" hidden>
+          <label for="comment">註解 <span class="required">必填</span></label
+          ><textarea id="comment"></textarea>
+          <p class="err" id="commentError" hidden></p>
+        </div>
+        <div class="field" id="reasonField" hidden>
+          <label for="reason"
+            >不適用原因 <span class="required">必填</span></label
+          ><textarea id="reason"></textarea>
+          <p class="err" id="reasonError" hidden></p>
+        </div>
+        <div class="field" id="measurementField" hidden>
+          <span class="lab"
+            >實測值
+            <span id="measurementRequired" class="required">必填</span></span
+          >
+          <div id="measurements"></div>
+          <p class="hint">
+            量不到時請選「不適用」並填寫原因。單位依任務需求快照顯示，不能修改。
+          </p>
+          <p class="err" id="measurementError" hidden></p>
+        </div>
+        <div class="field" id="photoField">
+          <label
+            >現場照片
+            <span id="photoNeed" class="required"
+              >符合／不符合至少 1 張</span
+            ></label
+          >
+          <div class="row">
+            <span id="photoValue">0 張有效照片</span
+            ><button type="button" id="addPhoto">加入示範照片</button
+            ><button type="button" id="removePhoto">移除最後一張</button>
+          </div>
+          <p class="hint">總覽照、已刪除與已作廢照片不計入覆蓋。</p>
+          <p class="err" id="photoError" hidden></p>
+        </div>
+        <div class="field">
+          <label class="row"
+            ><input
+              id="dirtyMarker"
+              type="checkbox"
+              style="width: 20px; min-height: 20px"
+            />示範未儲存編輯</label
+          >
+          <p class="hint">用來走查離開提示；實際欄位變更也會保留本頁草稿。</p>
+        </div>
+        <div
+          class="notice"
+          id="feedback"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <div class="actions">
+          <button type="button" id="previous">上一項</button>
+          <div class="row">
+            <button type="button" id="saveNext" class="primary">
+              儲存並到下一項</button
+            ><button type="button" id="preflight">完成預檢</button>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" id="simulateConflict">
+            模擬另一裝置修改此項次
+          </button>
+        </div>
+        <div
+          class="notice"
+          id="conflictNotice"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <p class="shortcut">
+          鍵盤：Alt+← 上一項、Alt+→ 下一項、Alt+Enter
+          完成預檢；可用上方按鈕操作。
+        </p>
+      </main>
+      <section id="preflightPanel" class="panel screen" hidden>
+        <h1>完成前預檢</h1>
+        <p>
+          預檢會檢查每個項次的結果、依賴欄位、實測值、照片覆蓋與待重查項目。
+        </p>
+        <div id="problems" class="errorlist" aria-live="polite"></div>
+        <div class="field">
+          <label class="row checkline"
+            ><input
+              id="proxy"
+              type="checkbox"
+              style="width: 20px; min-height: 20px"
+            />代登</label
+          >
+          <p class="hint">只有勾選代登後才需填寫實際檢查人。</p>
+        </div>
+        <div class="field" id="inspectorField" hidden>
+          <label for="actualInspector"
+            >實際檢查人 <span class="required">必填</span></label
+          ><input id="actualInspector" autocomplete="off" />
+          <p class="err" id="inspectorError" hidden></p>
+        </div>
+        <div
+          class="notice"
+          id="preflightFeedback"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <div class="actions">
+          <button id="backToEntry">返回作答</button
+          ><button class="primary" id="confirmComplete">檢查並完成</button>
+        </div>
+      </section>
+      <section id="donePanel" class="panel screen" hidden>
+        <h1 tabindex="-1">任務已完成</h1>
+        <p id="doneSummary"></p>
+        <div class="notice">完成後為唯讀。資料只保存在本頁示範狀態。</div>
+        <button id="openCorrection">開始更正</button>
+        <button id="showCorrections">查看更正紀錄</button>
+        <button id="resetDemo">重設示範資料</button>
+        <section id="correctionRecords" class="panel" hidden>
+          <h2>更正紀錄</h2>
+          <div id="correctionEntries"></div>
+        </section>
+      </section>
+    </div>
+    <div class="modalback" id="confirmModal" hidden>
+      <section
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirmTitle"
+      >
+        <h2 id="confirmTitle">確認完成查核</h2>
+        <p>
+          完成後不能重開任務；只能更正註解、實測值、照片註記與現場版，並留下紀錄。結果與嚴重度不能修改，也不能補拍或刪除照片。
+        </p>
+        <p id="confirmDefects"></p>
+        <div class="actions">
+          <button id="cancelComplete">返回檢查</button
+          ><button class="primary" id="finishComplete">確認完成</button>
+        </div>
+      </section>
+    </div>
+    <div class="modalback" id="correctionModal" hidden>
+      <section
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="correctionTitle"
+      >
+        <h2 id="correctionTitle">完成後更正</h2>
+        <p>更正會留下紀錄，不會重新查核。結果與嚴重度不可修改。</p>
+        <div class="field">
+          <label for="correctionPoint">更正項次</label>
+          <select id="correctionPoint"></select>
+        </div>
+        <div class="field" id="correctionCommentField">
+          <label for="correctedComment">註解</label>
+          <textarea id="correctedComment"></textarea>
+        </div>
+        <div class="field" id="correctionReasonField">
+          <label for="correctedReason">不適用原因</label>
+          <textarea id="correctedReason"></textarea>
+        </div>
+        <div class="field" id="correctionMeasureField">
+          <label for="correctedMeasurement">實測值</label>
+          <input id="correctedMeasurement" />
+          <p class="hint" id="correctionUnit"></p>
+        </div>
+        <div class="field">
+          <label for="correctedPhotoNote">現場照片註記</label>
+          <textarea id="correctedPhotoNote"></textarea>
+        </div>
+        <div class="field">
+          <label class="row checkline">
+            <input
+              id="replaceFieldPhoto"
+              type="checkbox"
+              style="width: 20px; min-height: 20px"
+            />以新照片取代現場版
+          </label>
+          <p class="hint">不能補拍或刪照；已核發報告引用的照片不能替換。</p>
+        </div>
+        <div class="field">
+          <label for="correctionReason">
+            更正原因
+            <span class="required">數字更正或換現場版必填</span>
+          </label>
+          <textarea id="correctionReason"></textarea>
+          <p class="err" id="correctionError" hidden></p>
+        </div>
+        <div
+          class="notice"
+          id="correctionFeedback"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+        <div class="actions">
+          <button id="cancelCorrection">取消</button
+          ><button class="primary" id="saveCorrection">儲存更正</button>
+        </div>
+        <p class="hint">
+          示範更正紀錄：更正者：示範內業人員；是否為原檢查人：否。
+        </p>
+      </section>
+    </div>
+    <script>
+      const points = [
+        {
+          id: "p1",
+          name: "固定支架尺寸",
+          shortName: "支架",
+          standard: "規格：長度 100 ± 5 mm",
+          fields: [{ name: "長度", unit: "mm", kind: "number" }],
+          min: 1,
+        },
+        {
+          id: "p2",
+          name: "表面狀況",
+          shortName: "表面",
+          standard: "檢查表面是否有裂痕或剝落。",
+          fields: [{ name: "塗層批次", unit: "文字", kind: "text" }],
+          min: 2,
+        },
+        {
+          id: "p3",
+          name: "內部不可視區域",
+          shortName: "區域",
+          standard: "確認此區域是否適用本次目視檢查。",
+          fields: [],
+          min: 1,
+        },
+      ];
+      const data = points.map(() => ({
+        outcome: "",
+        severity: "",
+        comment: "",
+        reason: "",
+        values: [""],
+        photos: 0,
+        saved: false,
+      }));
+      let current = 0,
+        completed = false,
+        dirty = false,
+        modalReturn = null,
+        correctionDirty = false;
+      let conflictPending = false;
+      const correctionHistory = [];
+      const photoNotes = ["支架尺寸現場照", "表面狀況現場照", "區域示意照"];
+      const $ = (id) => document.getElementById(id);
+      function esc(text) {
+        return String(text).replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      }
+      function say(id, text) {
+        const el = $(id);
+        el.textContent = text;
+        el.hidden = !text;
+      }
+      function focusError(el) {
+        el.scrollIntoView({ block: "center" });
+        el.focus({ preventScroll: true });
+      }
+      function drawNav() {
+        const nav = $("pointNav");
+        nav.innerHTML = "";
+        points.forEach((p, i) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = `${i + 1}. ${p.shortName}`;
+          b.setAttribute("aria-current", String(i === current));
+          b.addEventListener("click", () => go(i));
+          nav.append(b);
+        });
+      }
+      function measurementRow(field, index, answer) {
+        const row = document.createElement("div");
+        row.className = "measure";
+        const control = document.createElement("div");
+        const label = document.createElement("label");
+        label.htmlFor = `measure${index}`;
+        label.textContent = field.name;
+        if (answer.outcome === "NA") {
+          label.textContent += "（選填）";
+        } else {
+          const required = document.createElement("span");
+          required.className = "required";
+          required.textContent = "必填";
+          label.append(" ", required);
+        }
+        const input = document.createElement("input");
+        input.id = `measure${index}`;
+        input.inputMode = field.kind === "number" ? "decimal" : "text";
+        input.value = answer.values[index] || "";
+        input.dataset.measure = String(index);
+        control.append(label, input);
+        const unit = document.createElement("span");
+        unit.className = "unit";
+        unit.textContent = field.unit;
+        row.append(control, unit);
+        return row;
+      }
+
+      function render() {
+        const p = points[current],
+          d = data[current];
+        $("pointPosition").textContent =
+          `項次 ${current + 1}／${points.length}`;
+        $("pointPhotoCount").textContent =
+          `有效照片 ${d.photos}／需求 ${p.min}`;
+        $("pointTitle").textContent = p.name;
+        $("pointStandard").textContent = p.standard;
+        document
+          .querySelectorAll("[data-outcome]")
+          .forEach((b) =>
+            b.setAttribute(
+              "aria-pressed",
+              String(b.dataset.outcome === d.outcome),
+            ),
+          );
+        $("severityField").hidden = d.outcome !== "NONCONFORM";
+        $("commentField").hidden = d.outcome !== "NONCONFORM";
+        $("reasonField").hidden = d.outcome !== "NA";
+        $("measurementField").hidden = p.fields.length === 0;
+        $("measurementRequired").hidden = d.outcome === "NA";
+        const measurementList = $("measurements");
+        measurementList.replaceChildren(
+          ...p.fields.map((field, index) => measurementRow(field, index, d)),
+        );
+        $("severity").value = d.severity;
+        $("comment").value = d.comment;
+        $("reason").value = d.reason;
+        $("photoValue").textContent = `${d.photos} 張有效照片`;
+        $("photoNeed").textContent =
+          `符合／不符合至少 ${p.min} 張；不適用選填`;
+        $("progressBar").style.width =
+          `${(data.filter((x) => x.saved).length / points.length) * 100}%`;
+        $("progressText").textContent =
+          `已儲存 ${data.filter((x) => x.saved).length}／${points.length} 項`;
+        $("taskState").textContent = completed ? "已完成" : "進行中";
+        drawNav();
+      }
+      function collect() {
+        const d = data[current];
+        const values = [...document.querySelectorAll("[data-measure]")].map(
+          (input) => [Number(input.dataset.measure), input.value],
+        );
+        const next = {
+          outcome:
+            document.querySelector('[data-outcome][aria-pressed="true"]')
+              ?.dataset.outcome || d.outcome,
+          severity: $("severity").value,
+          comment: $("comment").value,
+          reason: $("reason").value,
+        };
+        const changed =
+          d.outcome !== next.outcome ||
+          d.severity !== next.severity ||
+          d.comment !== next.comment ||
+          d.reason !== next.reason ||
+          values.some(([index, value]) => d.values[index] !== value);
+        if (!changed) return;
+        d.outcome = next.outcome;
+        d.severity = next.severity;
+        d.comment = next.comment;
+        d.reason = next.reason;
+        values.forEach(([index, value]) => (d.values[index] = value));
+        d.saved = false;
+        dirty = true;
+      }
+      function go(i) {
+        if (i === current) return;
+        if (dirty && !confirm("此項次有未儲存內容。要保留在此頁並離開嗎？"))
+          return;
+        collect();
+        current = i;
+        dirty = false;
+        render();
+        $("pointTitle").focus?.();
+      }
+      function validDecimal(value) {
+        return (
+          /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) &&
+          Number.isFinite(Number(value))
+        );
+      }
+      function validatePoint(i, includeCoverage = false) {
+        const p = points[i],
+          d = data[i],
+          errs = [];
+        if (!d.outcome) errs.push(["outcome", "請選擇查核結果"]);
+        if (d.outcome === "NONCONFORM") {
+          if (!d.severity) errs.push(["severity", "請選擇嚴重度"]);
+          if (!d.comment.trim()) errs.push(["comment", "請填寫註解"]);
+        }
+        if (d.outcome === "NA" && !d.reason.trim())
+          errs.push(["reason", "請填寫不適用原因"]);
+        if (d.outcome === "NA") {
+          p.fields.forEach((field, index) => {
+            const value = d.values[index]?.trim() || "";
+            if (field.kind === "number" && value && !validDecimal(value))
+              errs.push([
+                `measure${index}`,
+                `${field.name}須為有限的十進位數字`,
+              ]);
+          });
+        }
+        if (p.fields.length && d.outcome !== "NA" && d.outcome) {
+          p.fields.forEach((f, n) => {
+            if (!d.values[n]?.trim()) {
+              errs.push([`measure${n}`, `請填寫${f.name}`]);
+            } else if (f.kind === "number" && !validDecimal(d.values[n])) {
+              errs.push([`measure${n}`, `${f.name}須為有限的十進位數字`]);
+            }
+          });
+        }
+        if (
+          includeCoverage &&
+          d.outcome &&
+          d.outcome !== "NA" &&
+          d.photos < p.min
+        )
+          errs.push([
+            "addPhoto",
+            `至少需要 ${p.min} 張有效照片（目前 ${d.photos} 張）`,
+          ]);
+        return errs;
+      }
+      function showPointErrors(errors) {
+        [
+          "outcomeError",
+          "severityError",
+          "commentError",
+          "reasonError",
+          "measurementError",
+          "photoError",
+        ].forEach((id) => say(id, ""));
+        document
+          .querySelectorAll("[aria-invalid=true]")
+          .forEach((el) => el.removeAttribute("aria-invalid"));
+        errors.forEach(([id, msg]) => {
+          const map = {
+            outcome: "outcomeError",
+            severity: "severityError",
+            comment: "commentError",
+            reason: "reasonError",
+            measure0: "measurementError",
+            addPhoto: "photoError",
+          };
+          if (map[id]) say(map[id], msg);
+          const target = $(id);
+          if (target) target.setAttribute("aria-invalid", "true");
+        });
+        if (errors[0]) {
+          const target =
+            errors[0][0] === "outcome"
+              ? document.querySelector("[data-outcome]")
+              : $(errors[0][0]);
+          if (target) focusError(target);
+        }
+      }
+      function preflight() {
+        const all = [];
+        points.forEach((p, i) => {
+          validatePoint(i, true).forEach(([field, msg]) =>
+            all.push({ i, field, msg }),
+          );
+          if (!data[i].saved) {
+            all.push({ i, field: "saveNext", msg: "此項次的作答尚未儲存" });
+          }
+        });
+        const box = $("problems");
+        box.innerHTML = "";
+        if (all.length) {
+          const intro = document.createElement("p");
+          intro.textContent = `還有 ${all.length} 個缺項；選一項可保留輸入並跳回欄位。`;
+          box.append(intro);
+          all.forEach((x) => {
+            const a = document.createElement("a");
+            a.href = "#entry";
+            a.textContent = `項次 ${x.i + 1}「${points[x.i].name}」：${x.msg}`;
+            a.addEventListener("click", (e) => {
+              e.preventDefault();
+              current = x.i;
+              showScreen("entry");
+              render();
+              requestAnimationFrame(() => {
+                if (x.field === "saveNext") focusError($("saveNext"));
+                else if (x.field === "outcome")
+                  focusError(document.querySelector("[data-outcome]"));
+                else if (x.field === "measure0") focusError($("measure0"));
+                else focusError($(x.field));
+              });
+            });
+            box.append(a);
+          });
+        } else
+          box.textContent =
+            "目前所有項次的結果、依賴欄位、實測值與照片覆蓋均已齊全。伺服器仍會在正式完成時再次驗證。";
+        $("inspectorField").hidden = !$("proxy").checked;
+        $("preflightPanel").hidden = false;
+        $("entry").hidden = true;
+        $("donePanel").hidden = true;
+      }
+      function showScreen(id) {
+        $("entry").hidden = id !== "entry";
+        $("preflightPanel").hidden = id !== "preflight";
+        $("donePanel").hidden = id !== "done";
+      }
+      document.querySelectorAll("[data-outcome]").forEach((b) =>
+        b.addEventListener("click", () => {
+          collect();
+          if (data[current].outcome !== b.dataset.outcome) {
+            data[current].outcome = b.dataset.outcome;
+            data[current].saved = false;
+            dirty = true;
+          }
+          render();
+          say("feedback", `已選「${b.textContent}」，依賴欄位已更新。`);
+        }),
+      );
+      ["severity", "comment", "reason"].forEach((id) =>
+        $(id).addEventListener("input", () => {
+          collect();
+          dirty = true;
+        }),
+      );
+      $("measurements").addEventListener("input", (e) => {
+        if (e.target.matches("[data-measure]")) {
+          collect();
+          dirty = true;
+        }
+      });
+      $("addPhoto").addEventListener("click", () => {
+        data[current].photos++;
+        dirty = true;
+        render();
+        say("feedback", "已加入示範照片；這不是實際上傳。");
+      });
+      $("removePhoto").addEventListener("click", () => {
+        if (data[current].photos) {
+          data[current].photos--;
+          dirty = true;
+          render();
+          say("feedback", "已移除最後一張示範照片。");
+        }
+      });
+      $("saveNext").addEventListener("click", () => {
+        collect();
+        if (conflictPending) {
+          conflictPending = false;
+          say(
+            "conflictNotice",
+            "版本衝突：另一裝置已更新此項次。你輸入的草稿仍保留，請比較最新內容後再儲存。",
+          );
+          focusError(document.querySelector("[data-outcome]"));
+          return;
+        }
+        const errors = validatePoint(current);
+        if (errors.length) {
+          showPointErrors(errors);
+          return;
+        }
+        data[current].saved = true;
+        dirty = false;
+        say("feedback", "此項次已在本頁示範狀態儲存。");
+        if (current < points.length - 1) {
+          current++;
+          render();
+        } else {
+          render();
+        }
+      });
+      $("previous").addEventListener("click", () =>
+        go(Math.max(0, current - 1)),
+      );
+      $("preflight").addEventListener("click", () => {
+        if (!completed) preflight();
+      });
+      $("simulateConflict").addEventListener("click", () => {
+        if (completed) return;
+        conflictPending = true;
+        say(
+          "conflictNotice",
+          "已模擬另一裝置更新；下一次儲存會顯示版本衝突。你的草稿會保留。",
+        );
+      });
+      $("backToEntry").addEventListener("click", () => {
+        showScreen("entry");
+        render();
+      });
+      $("proxy").addEventListener("change", () => {
+        $("inspectorField").hidden = !$("proxy").checked;
+      });
+      $("confirmComplete").addEventListener("click", () => {
+        const errs = [];
+        if ($("proxy").checked && !$("actualInspector").value.trim())
+          errs.push(["actualInspector", "請填寫實際檢查人"]);
+        if (errs.length) {
+          say("inspectorError", errs[0][1]);
+          focusError($("actualInspector"));
+          return;
+        }
+        const invalid = points.flatMap((p, i) => [
+          ...validatePoint(i, true).map((e) => ({ i, e })),
+          ...(!data[i].saved ? [{ i, e: ["saveNext", "作答尚未儲存"] }] : []),
+        ]);
+        if (invalid.length) {
+          preflight();
+          say("preflightFeedback", "預檢發現缺項，請先完成全部項次。");
+          return;
+        }
+        const count = data.filter((d) => d.outcome === "NONCONFORM").length;
+        $("confirmDefects").textContent = count
+          ? `完成後將標示「有缺失」（${count} 項不符合）。`
+          : "本任務目前沒有不符合項次。";
+        $("confirmModal").hidden = false;
+        modalReturn = $("confirmComplete");
+        $("cancelComplete").focus();
+      });
+      $("cancelComplete").addEventListener("click", () => {
+        $("confirmModal").hidden = true;
+        modalReturn?.focus();
+      });
+      $("finishComplete").addEventListener("click", () => {
+        $("confirmModal").hidden = true;
+        completed = true;
+        data.forEach((d) => (d.saved = true));
+        $("doneSummary").textContent = data.some(
+          (d) => d.outcome === "NONCONFORM",
+        )
+          ? "任務已完成｜有缺失。結果為歷史事實，改善登記不會移除此標示。"
+          : "任務已完成。";
+        showScreen("done");
+        $("donePanel").querySelector("h1").focus?.();
+        render();
+      });
+      function updateCorrectionFields() {
+        const index = Number($("correctionPoint").value);
+        const point = points[index];
+        const answer = data[index];
+        $("correctionCommentField").hidden = answer.outcome !== "NONCONFORM";
+        $("correctionReasonField").hidden = answer.outcome !== "NA";
+        $("correctionMeasureField").hidden = !point.fields.length;
+        $("correctedComment").value = answer.comment;
+        $("correctedReason").value = answer.reason;
+        $("correctedMeasurement").value = answer.values[0] || "";
+        $("correctionUnit").textContent = point.fields[0]?.unit || "";
+        $("correctedPhotoNote").value = photoNotes[index];
+      }
+      $("correctionPoint").innerHTML = points
+        .map(
+          (point, index) => `<option value="${index}">${point.name}</option>`,
+        )
+        .join("");
+      $("correctionPoint").addEventListener("change", () => {
+        const selected = $("correctionPoint").value;
+        if (correctionDirty && !confirm("更正草稿尚未儲存，要放棄嗎？")) {
+          $("correctionPoint").value = String(correctionIndex);
+          return;
+        }
+        correctionIndex = Number(selected);
+        correctionDirty = false;
+        updateCorrectionFields();
+      });
+      let correctionIndex = 0;
+      function closeCorrection() {
+        if (correctionDirty && !confirm("更正草稿尚未儲存，要放棄嗎？"))
+          return;
+        correctionDirty = false;
+        $("correctionModal").hidden = true;
+        modalReturn?.focus();
+      }
+      $("correctionModal").addEventListener("input", (event) => {
+        if (event.target.id !== "correctionPoint") correctionDirty = true;
+      });
+      $("correctionModal").addEventListener("change", (event) => {
+        if (event.target.id !== "correctionPoint") correctionDirty = true;
+      });
+      $("openCorrection").addEventListener("click", () => {
+        correctionIndex = Number($("correctionPoint").value);
+        correctionDirty = false;
+        updateCorrectionFields();
+        $("replaceFieldPhoto").checked = false;
+        $("correctionReason").value = "";
+        $("correctionError").hidden = true;
+        $("correctionModal").hidden = false;
+        modalReturn = $("openCorrection");
+        $("correctionPoint").focus();
+      });
+      $("cancelCorrection").addEventListener("click", closeCorrection);
+      $("showCorrections").addEventListener("click", () => {
+        const entries = $("correctionEntries");
+        entries.replaceChildren(
+          ...correctionHistory.map((entry) => {
+            const section = document.createElement("section");
+            const title = document.createElement("h3");
+            title.textContent = entry.point;
+            section.append(title);
+            const details = [
+              `時間：${entry.recordedAt}`,
+              "更正者：示範內業人員",
+              "是否為原檢查人：否",
+              `更正原因：${entry.correctionReason || "文字更正未要求原因"}`,
+              `註解：${entry.before.comment} → ${entry.after.comment}`,
+              `不適用原因：${entry.before.reason} → ${entry.after.reason}`,
+              `實測值：${entry.before.measurement} → ${entry.after.measurement}`,
+              `照片註記：${entry.before.photoNote} → ${entry.after.photoNote}`,
+              entry.photoChanged ? "現場版照片：已取代" : "現場版照片：未更換",
+            ];
+            details.forEach((text) => {
+              const p = document.createElement("p");
+              p.textContent = text;
+              section.append(p);
+            });
+            return section;
+          }),
+        );
+        $("correctionRecords").hidden = correctionHistory.length === 0;
+        if (!correctionHistory.length) {
+          say("correctionFeedback", "目前沒有更正紀錄。");
+          $("donePanel").append($("correctionFeedback"));
+        }
+      });
+      $("saveCorrection").addEventListener("click", () => {
+        const index = Number($("correctionPoint").value);
+        const answer = data[index];
+        const point = points[index];
+        const comment = $("correctedComment").value;
+        const reasonValue = $("correctedReason").value;
+        const measurement = $("correctedMeasurement").value.trim();
+        const photoNote = $("correctedPhotoNote").value;
+        const reason = $("correctionReason").value.trim();
+        const oldMeasurement = answer.values[0] || "";
+        const numeric = point.fields[0]?.kind === "number";
+        const numberChanged = numeric && measurement !== oldMeasurement;
+        const photoChanged = $("replaceFieldPhoto").checked;
+        const changed =
+          comment !== answer.comment ||
+          reasonValue !== answer.reason ||
+          measurement !== oldMeasurement ||
+          photoNote !== photoNotes[index] ||
+          photoChanged;
+        if (!changed) {
+          say("correctionError", "沒有內容變更，請修改欄位後再儲存。");
+          focusError($("correctedPhotoNote"));
+          return;
+        }
+        if (point.fields.length && answer.outcome !== "NA" && !measurement) {
+          say("correctionError", "此結果的實測值不得留空。");
+          focusError($("correctedMeasurement"));
+          return;
+        }
+        if (numeric && measurement && !validDecimal(measurement)) {
+          say("correctionError", "數字實測值必須是有限的十進位數字。");
+          focusError($("correctedMeasurement"));
+          return;
+        }
+        if (answer.outcome === "NONCONFORM" && !comment.trim()) {
+          say("correctionError", "不符合結果的註解不得留空。");
+          focusError($("correctedComment"));
+          return;
+        }
+        if (answer.outcome === "NA" && !reasonValue.trim()) {
+          say("correctionError", "不適用結果的原因不得留空。");
+          focusError($("correctedReason"));
+          return;
+        }
+        if ((numberChanged || photoChanged) && !reason) {
+          say("correctionError", "數字更正或取代現場版照片必須填寫原因。");
+          focusError($("correctionReason"));
+          return;
+        }
+        const before = {
+          comment: answer.comment,
+          reason: answer.reason,
+          measurement: oldMeasurement,
+          photoNote: photoNotes[index],
+        };
+        answer.comment = comment;
+        answer.reason = reasonValue;
+        if (point.fields.length) answer.values[0] = measurement;
+        photoNotes[index] = photoNote;
+        correctionHistory.push({
+          point: point.name,
+          before,
+          after: {
+            comment,
+            reason: reasonValue,
+            measurement,
+            photoNote,
+          },
+          correctionReason: reason,
+          photoChanged,
+          recordedAt: new Date().toLocaleString("zh-TW"),
+        });
+        correctionDirty = false;
+        $("correctionModal").hidden = true;
+        modalReturn?.focus();
+        showScreen("done");
+        say(
+          "correctionFeedback",
+          "更正已記錄（示範）。結果與嚴重度維持不變；可查看前後值與原因。",
+        );
+        $("donePanel").append($("correctionFeedback"));
+        render();
+      });
+      $("resetDemo").addEventListener("click", () => {
+        if (confirm("重設所有示範輸入與完成狀態？")) location.reload();
+      });
+      document.addEventListener("keydown", (e) => {
+        const openModal = ["confirmModal", "correctionModal"]
+          .map((id) => $(id))
+          .find((modal) => !modal.hidden);
+        if (openModal && e.key === "Escape") {
+          e.preventDefault();
+          if (openModal.id === "confirmModal") $("cancelComplete").click();
+          else closeCorrection();
+          return;
+        }
+        if (openModal && e.key === "Tab") {
+          const focusableSelector = [
+            "button:not([disabled])",
+            "input:not([disabled])",
+            "select:not([disabled])",
+            "textarea:not([disabled])",
+          ].join(", ");
+          const controls = [
+            ...openModal.querySelectorAll(focusableSelector),
+          ].filter((control) => control.getClientRects().length > 0);
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (!openModal.contains(document.activeElement)) {
+            e.preventDefault();
+            first?.focus();
+          } else if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+          return;
+        }
+        if (completed || openModal) return;
+        if (e.altKey && e.key === "ArrowRight") {
+          e.preventDefault();
+          if (current < points.length - 1) go(current + 1);
+        }
+        if (e.altKey && e.key === "ArrowLeft") {
+          e.preventDefault();
+          if (current > 0) go(current - 1);
+        }
+        if (e.altKey && e.key === "Enter") {
+          e.preventDefault();
+          preflight();
+        }
+      });
+      window.addEventListener("beforeunload", (e) => {
+        if (dirty && !completed) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
