@@ -63,7 +63,7 @@
 - **標示來源與版面**：五欄依 [#588 修正裁定](https://github.com/speko-tw/inspect-flow/issues/588#issuecomment-6231300749)；T2 在上傳交易保存 `label_source`，測試來源、缺值、時區與跨日。T4 重產不得回查目前名稱或改用重產時間。T6 以定案欄位展示照片內圖層、兩行省略及直橫照片，原型給負責人看後可調；手機拍攝時間仍存 metadata，但不印入標示。CMV-R11 更正取代切換到更正者／更正時間，CMV-R13 改善照片沿 `result_id` 找到有效不符合結果，依其項目識別與快照修訂取標題、依同一結果所屬 Task 取位置；不得以照片未直接填項目識別為由改印任務名稱。0.6.x T2／T4 先以單元輸入驗證來源契約，0.7.x CMV 真流程整合時重驗；不在 0.6.x 提早實作完成後更正或改善登記。
 - **身分快照依賴 #550**：照片的拍照者是上傳者的身分快照，格式與寫入函式屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)；#550 未合併前，T1 先以同欄位結構實作，合併後對齊，避免兩處各存一份。
 - **跨規格依賴**：`inspection-planning` 的修改（IP-R04、IP-R07、IP-R13、IP-R14、`has_result`）放在 `completion-validation` 的規格 PR，避免兩個 PR 改同一份凍結規格；T5 必須等它合併。兩個 PR 都改 `docs/specs/README.md` 規格索引相鄰的兩列，後合併者要先 rebase。
-- **未裁定議題**：[OQ-19](../../intents/05-open-questions.md#oq-19) 與缺圖時能否出報表、圖片選用細節（[OQ-07](../../intents/05-open-questions.md#oq-07)）屬 0.8.x，本計畫不實作任何報告端行為。
+- **未裁定議題**：[OQ-19](../../intents/05-open-questions.md#oq-19) 與缺圖時能否出報表、圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，本計畫不實作任何報告端行為。
 
 ## UI 原型與試用腳本
 
@@ -123,7 +123,7 @@
 | FEV-AC12 | `test_evidence_upload.py` 與 `test_evidence_mutations.py`：各 Task 狀態、封存 Plan 與封存加完成組合的狀態矩陣，確認檢查順序（封存優先於 Task 狀態、`COMPLETED` 刪除回 `evidence.task_locked`）且不回 `evidence.photo_locked`；被拒絕時資料不變 |
 | FEV-AC13 | `test_evidence_upload.py`、`test_evidence_read.py`、`test_evidence_office.py`、`test_evidence_mutations.py`、`test_evidence_reauthorization.py`：U1～U5、U7（未開通查核模組）與 Admin 矩陣；`test_route_access.py` 驗證存取層級宣告；回應不含儲存鍵、圖片需登入；上傳及 OFFICE 各覆蓋本文／limiter 等待後撤模組、撤角色、停用帳號，403 且業務資料／稽核／檔案不變，並有未撤權成功對照。 |
 | FEV-AC14 | `test_evidence_mutations.py`：非拍照者 403、拍照者與內業刪除成功，檢查軟刪除、檔案保留、稽核、覆蓋數與清單 |
-| FEV-AC15 | `test_evidence_mutations.py`：已作廢、報告引用（測試替身註冊檢查）、已刪除三種鎖定與 `reason`；已完成 Task 的刪除屬 AC12 的 `evidence.task_locked` |
+| FEV-AC15 | `test_evidence_mutations.py`：已作廢、報告引用（測試替身註冊檢查）、已刪除照片刪除／編修鎖；`IN_PROGRESS` 完成後更正端點先回 `evidence.task_locked`，已完成引用照片的現場版替換依 CMV-AC14 驗證 |
 | FEV-AC16 | `test_inspection_planning_api.py` 與 `test_evidence_mutations.py`：同交易作廢被修改項目的照片（含只有照片、尚無結果的項目）、標待重查、其他項目不變、內業可查、中途失敗回滾；確認作廢對象是項目而非整個 Task |
 | FEV-AC17 | `test_inspection_planning_api.py` 與 `test_evidence_mutations.py`：以真後端的 PATCH（點位帶 `id`）驗證文字更正與重排後原照片仍對應同一項次、覆蓋數不變；增減項次或實測欄位集合回 422；選「要」時被刪除的點位連同照片作廢 |
 | FEV-AC18 | `test_evidence_mutations.py`：取消期間唯讀、恢復後可寫 |
@@ -139,7 +139,7 @@
 | FEV-AC28 | `test_evidence_upload.py` 與 `test_evidence_mutations.py`：以可控的交錯順序模擬上傳與作廢並行與舊修訂上傳，驗證 409 `evidence.requirement_changed`、無孤兒檔、無指向舊需求的有效照片；SQLite 與 PostgreSQL 各跑一次 |
 | FEV-AC29 | `test_evidence_upload.py`（`captured_at`）、`test_evidence_read.py`（`max_edge`、已刪除與作廢的讀取、排序）、`test_evidence_mutations.py`（`PATCH` 部分欄位）、`test_evidence_office.py`（回應視圖） |
 | FEV-AC30 | T2 上傳與 T4 重產：開啟／關閉、三種樣式、同尺寸照片內合成、FIELD 雜湊不變、預設影像且關閉時位元組相同、始終兩檔；T6／T10 畫面比較。預設影像參數且關閉／極小省略時直接複製 FIELD；原尺寸讀取、下載與報告使用同一保存 OFFICE 位元組，不重合成。 |
-| FEV-AC31 | `backend/tests/api/test_evidence_office.py`（維運指令）：改變規則後重新產生，編修參數與每張圖層設定／覆寫沿用、不重開已關閉圖層、現場版不變、被引用（測試替身）者跳過、稽核事件、重複執行結果相同、舊檔移除；維運沿用穩定尺寸基準，規則變更導致放不下時依同一通用規則退至 small 或暫不合成，保存提示且不中止；重複執行結果一致。 |
+| FEV-AC31 | `backend/tests/api/test_evidence_office.py`（維運指令）：改變規則後重新產生，編修參數與每張圖層設定／覆寫沿用、不重開已關閉圖層、現場版不變、被引用本身不跳過，依權限整理內業版；仍跳過已作廢、已刪除、取消中 Task 與封存 Plan 下照片（協調者整理，非負責人裁定，依據 #95）、稽核事件、重複執行結果相同、舊檔移除；維運沿用穩定尺寸基準，規則變更導致放不下時依同一通用規則退至 small 或暫不合成，保存提示且不中止；重複執行結果一致。 |
 | FEV-AC32 | 來源／缺值／時區／跨日及改名不影響來源保持；逐格兩行省略、資料及畫面完整文字，內業三欄覆寫與鎖定兩欄；T2／T4測試，T6／T10走查。 |
 | FEV-AC33 | T2／T4以320×480及1200px照片驗證14px下限、照片內定位、無延伸；U+0378 替代?及碼位警示、不阻斷交易；幾何容納錯誤另驗，不與缺字混淆。T2 另用極小合法 JPEG 測預設放不下仍成功保存兩版及設定／提示；T4 只有主動新 layer 合法但幾何放不下才回 invalid_layer，未知鍵／型別／列舉為共用欄位驗證錯誤。 以同一容納測試矩陣覆蓋所有自動路徑：新 FIELD（首次／改善／更正取代）從保存 label_layer.size 起算，同一 FIELD 編修／重設／維運從保存 base_size 起算；放不下再退 small，涵蓋省略／相同 layer 的編修；主動有變動的新 layer 才測幾何拒絕，包含 R18 摘要及 R23 預覽不擋上傳。另以真實 API 驗證 227×227 上傳得到 omitted_too_small 後，只送 crop、不送 layer，裁切後得到 fallback_small／effective_size=small、保存 layer.size 仍為 medium 且 FIELD 不變。 退讓 small、layer.size 較大時，位置／樣式／文字編修的面板預選 small 並提示；未操作不得偷偷寫回，實際送新設定仍照既有後端幾何驗證。 |
 | FEV-AC34 | T2／T4 單元與整合測試驗證更正者／更正時間切換、更正照片的同任務工程／項目／地點來源、改善照片的 `result_id` → 有效不符合結果 → 項目識別／快照修訂 → 快照標題與同一結果所屬 Task 位置，以及失敗回滾；涵蓋照片未直接填項目識別但可由結果追溯的合法情境，斷言不印任務名稱；缺少有效不符合結果不得當正常改善上傳驗收；0.7.x CMV-R11／R13 實作接上真流程後再次驗收，不以單元測試冒充該流程已實作。更正取代另斷言保留原顯示設定與三欄覆寫，新來源不被覆寫改寫，詳情回 has_layer_overrides 並顯示提示。 更正取代與改善上傳的合法圖層容納不足共用退讓，不因幾何拒絕，來源／覆寫契約不變；更正取代從 layer.size 起算、重算 base_size、不沿用舊基準，驗證舊極小照片 small 基準換大圖後回 medium；更正／改善帶該次 capture_source／captured_at，R27 比較該次伺服器上傳時間。 |

@@ -10,7 +10,7 @@
 
 ## 目的
 
-維護者能以 Docker Compose 在單一 Linux x86_64 主機啟動試用系統，並在重啟及更新 image 後保留資料。簡易部署依負責人指示提前納入 0.6.x；正式 HTTPS 憑證管理、自動備份與完整維運仍在 0.9.x（依據：架構基準 §22.1–22.20）。
+維護者能以 Docker Compose 在單一 Linux x86_64 主機啟動試用系統，並在重啟及更新 image 後保留資料。簡易部署依負責人指示提前納入 0.6.x；正式客戶部署與上線已依 #871 移至 0.7.x（依據：架構基準 §22.1–22.20）。
 
 ## 範圍
 
@@ -26,7 +26,7 @@
 **不包含**：
 
 - 照片上傳 API／畫面：待 0.6.x `field-evidence` 功能完成後另驗收，見 [field-evidence 規格](../field-evidence/spec.md)。
-- 正式 HTTPS 憑證管理、自動備份與完整部署 DoD：留在 0.9.x、#109。
+- 正式客戶部署與上線依 #871 移至 0.7.x（#109）。
 
 ## 使用情境
 
@@ -74,7 +74,7 @@
 | DPL-AC09 | 同一 image | 以 Nginx HTTPS 分別代理根目錄及 `/inspectflow/` | 首頁、深層網址、設定、登入、登出、建立專案及資源載入成功；cookie Secure；manifest 前綴一致 | DPL-R04、DPL-R09 |
 | DPL-AC10 | 已建資料 | 停機備份、變更資料、再還原 | 備份經 gzip 驗證後原子改名；還原前 gzip 與 tar 檢查均通過才刪除舊資料，壞備份須保留現有資料；還原後可讀回原資料，更新先停舊版，migration 成功才啟動 | DPL-R02、DPL-R08 |
 
-目前不註冊 service worker；沿用既有停用策略，不宣稱離線可用。cookie 維持 Path=/ 以符合 __Host- 限制；同一網域僅部署一份。優先使用專用主機名稱；與其他應用共用主機名稱時，只放受信任的應用，因為同源頁面的 XSS 可以呼叫 InspectFlow API。完整 `pilot-deployment` 仍在 0.9.x，本規格僅為精簡子集。
+目前不註冊 service worker；沿用既有停用策略，不宣稱離線可用。cookie 維持 Path=/ 以符合 __Host- 限制；同一網域僅部署一份。優先使用專用主機名稱；與其他應用共用主機名稱時，只放受信任的應用，因為同源頁面的 XSS 可以呼叫 InspectFlow API。完整 `pilot-deployment` 已依 #871 移至 0.7.x，本規格僅為精簡子集。
 
 ## 待釐清
 

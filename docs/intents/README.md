@@ -38,7 +38,7 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | 開始寫規格或計畫、拆 task、規格要改 | [docs/specs/README.md](../specs/README.md) |
 | 寫程式前檢查有沒有違反設計原則 | [02-principles.md](02-principles.md) |
 | 設計重大新畫面或改版 | [PR-19](02-principles.md#pr-19)、[KD-70](03-decisions-and-stack.md#kd-70)、[原型與試用流程](../specs/README.md#ui-prototype-gate) |
-| 報告範圍、內容選取、樣板或版面 | [PR-06](02-principles.md#pr-06)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-72](03-decisions-and-stack.md#kd-72)、[G-06](05-open-questions.md#g-06)、[G-07](05-open-questions.md#g-07)、[OQ-07](05-open-questions.md#oq-07) |
+| 報告範圍、內容選取、樣板或版面 | [PR-06](02-principles.md#pr-06)、[PR-15](02-principles.md#pr-15)、[KD-05](03-decisions-and-stack.md#kd-05)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-72](03-decisions-and-stack.md#kd-72)、[G-06](05-open-questions.md#g-06)、[G-07](05-open-questions.md#g-07)、[OQ-07](05-open-questions.md#oq-07) |
 | 新增證據類型（NUMBER／SIGNATURE 等） | [KD-53](03-decisions-and-stack.md#kd-53)、[PR-09](02-principles.md#pr-09) |
 | 選或換技術棧套件 | [03-decisions-and-stack.md](03-decisions-and-stack.md) |
 | 命名或名詞問題 | [04-glossary.md](04-glossary.md)、[KD-71](03-decisions-and-stack.md#kd-71) |

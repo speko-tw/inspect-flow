@@ -27,7 +27,7 @@
 
 **影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)、[KD-41](03-decisions-and-stack.md#kd-41)。
 
-**依據**：議題背景為架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38 Report；部分裁定為負責人決定（#77，2026-09-28）。
+**依據**：議題背景為架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38 Report；部分裁定為負責人決定（#77，2026-09-28）；報告範圍與選取規則依 [#871 報告通則裁定](https://github.com/speko-tw/inspect-flow/issues/871#issuecomment-7254297543)，引用照片凍結依 [#95 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
 
 
 <a id="oq-11"></a>
@@ -130,6 +130,8 @@
 <a id="g-07"></a>
 
 ### G-07：報告快照的草稿更新實體邊界仍待規格整合（部分裁定）
+
+**關聯註記**：[#313](https://github.com/speko-tw/inspect-flow/issues/313) 提到簽認屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)；簽認時點與報告版次／快照的關聯由報告規格處理。這只是關聯，**不是**裁定。
 
 **裁定**：已核發版本所收錄的照片內容由該版報告檔與快照固定且可重現，不新增 Evidence 圖片版本；草稿不鎖照片，照片異動後標示過期並於核發前重新產生。凍結方式與保存位置由規格制定。依據：[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)，見 [PR-06](02-principles.md#pr-06)。
 
