@@ -551,20 +551,29 @@
           <input id="correctedMeasurement" />
           <p class="hint" id="correctionUnit"></p>
         </div>
-        <div class="field">
-          <label for="correctedPhotoNote">現場照片註記</label>
-          <textarea id="correctedPhotoNote"></textarea>
+        <div id="correctionPhotoFields">
+          <div class="field">
+            <label for="correctionPhoto">既有照片</label>
+            <select id="correctionPhoto"></select>
+          </div>
+          <div class="field">
+            <label for="correctedPhotoNote">現場照片註記</label>
+            <textarea id="correctedPhotoNote"></textarea>
+          </div>
+          <div class="field">
+            <label class="row checkline">
+              <input
+                id="replaceFieldPhoto"
+                type="checkbox"
+                style="width: 20px; min-height: 20px"
+              />以新照片取代現場版
+            </label>
+            <p class="hint">不能補拍或刪照；已核發報告引用的照片不能替換。</p>
+          </div>
         </div>
-        <div class="field">
-          <label class="row checkline">
-            <input
-              id="replaceFieldPhoto"
-              type="checkbox"
-              style="width: 20px; min-height: 20px"
-            />以新照片取代現場版
-          </label>
-          <p class="hint">不能補拍或刪照；已核發報告引用的照片不能替換。</p>
-        </div>
+        <p class="hint" id="noCorrectionPhotos" hidden>
+          此項次沒有既有照片，不能更正照片註記或取代現場版。
+        </p>
         <div class="field">
           <label for="correctionReason">
             更正原因
@@ -632,7 +641,7 @@
         correctionDirty = false;
       let conflictPending = false;
       const correctionHistory = [];
-      const photoNotes = ["支架尺寸現場照", "表面狀況現場照", "區域示意照"];
+      const photoNotes = [["支架尺寸現場照"], ["表面狀況現場照"], []];
       const $ = (id) => document.getElementById(id);
       function esc(text) {
         return String(text).replace(
@@ -1041,7 +1050,26 @@
         $("correctedReason").value = answer.reason;
         $("correctedMeasurement").value = answer.values[0] || "";
         $("correctionUnit").textContent = point.fields[0]?.unit || "";
-        $("correctedPhotoNote").value = photoNotes[index];
+        // CMV-R11：只列實際存在的照片，零照片項次沒有取代目標。
+        const hasPhotos = answer.photos > 0;
+        if (correctionPhotoIndex >= answer.photos) correctionPhotoIndex = 0;
+        $("correctionPhotoFields").hidden = !hasPhotos;
+        $("noCorrectionPhotos").hidden = hasPhotos;
+        $("correctionPhoto").innerHTML = Array.from(
+          { length: answer.photos },
+          (_, photo) => `<option value="${photo}">第 ${photo + 1} 張</option>`,
+        ).join("");
+        $("correctionPhoto").value = hasPhotos
+          ? String(correctionPhotoIndex)
+          : "";
+        $("correctionPhoto").disabled = !hasPhotos;
+        $("correctedPhotoNote").disabled = !hasPhotos;
+        $("replaceFieldPhoto").disabled = !hasPhotos;
+        $("replaceFieldPhoto").checked = false;
+        $("correctionReason").value = "";
+        $("correctedPhotoNote").value = hasPhotos
+          ? (photoNotes[index][correctionPhotoIndex] ?? "")
+          : "";
       }
       $("correctionPoint").innerHTML = points
         .map(
@@ -1055,10 +1083,22 @@
           return;
         }
         correctionIndex = Number(selected);
+        correctionPhotoIndex = 0;
         correctionDirty = false;
         updateCorrectionFields();
       });
       let correctionIndex = 0;
+      let correctionPhotoIndex = 0;
+      $("correctionPhoto").addEventListener("change", () => {
+        const selected = $("correctionPhoto").value;
+        if (correctionDirty && !confirm("更正草稿尚未儲存，要放棄嗎？")) {
+          $("correctionPhoto").value = String(correctionPhotoIndex);
+          return;
+        }
+        correctionPhotoIndex = Number(selected);
+        correctionDirty = false;
+        updateCorrectionFields();
+      });
       function closeCorrection() {
         if (correctionDirty && !confirm("更正草稿尚未儲存，要放棄嗎？"))
           return;
@@ -1067,10 +1107,12 @@
         modalReturn?.focus();
       }
       $("correctionModal").addEventListener("input", (event) => {
-        if (event.target.id !== "correctionPoint") correctionDirty = true;
+        if (!["correctionPoint", "correctionPhoto"].includes(event.target.id))
+          correctionDirty = true;
       });
       $("correctionModal").addEventListener("change", (event) => {
-        if (event.target.id !== "correctionPoint") correctionDirty = true;
+        if (!["correctionPoint", "correctionPhoto"].includes(event.target.id))
+          correctionDirty = true;
       });
       $("openCorrection").addEventListener("click", () => {
         correctionIndex = Number($("correctionPoint").value);
@@ -1100,6 +1142,7 @@
               `註解：${entry.before.comment} → ${entry.after.comment}`,
               `不適用原因：${entry.before.reason} → ${entry.after.reason}`,
               `實測值：${entry.before.measurement} → ${entry.after.measurement}`,
+              `照片目標：${entry.photoTarget || "沒有照片更正目標"}`,
               `照片註記：${entry.before.photoNote} → ${entry.after.photoNote}`,
               entry.photoChanged ? "現場版照片：已取代" : "現場版照片：未更換",
             ];
@@ -1130,11 +1173,33 @@
         const numeric = point.fields[0]?.kind === "number";
         const numberChanged = numeric && measurement !== oldMeasurement;
         const photoChanged = $("replaceFieldPhoto").checked;
+        const photoSelection = $("correctionPhoto").value;
+        const photoIndex = /^\d+$/.test(photoSelection)
+          ? Number(photoSelection)
+          : -1;
+        const photoExists =
+          Number.isInteger(photoIndex) &&
+          photoIndex >= 0 &&
+          photoIndex < answer.photos;
+        const oldPhotoNote = photoExists
+          ? (photoNotes[index][photoIndex] ?? "")
+          : "";
+        // CMV-R11：不能只信任隱藏／停用，儲存時仍拒絕不存在的目標。
+        if (!photoExists && (answer.photos || photoChanged || photoNote)) {
+          say(
+            "correctionError",
+            answer.photos
+              ? "請選擇既有照片，不能新增照片更正目標。"
+              : "此項次沒有既有照片，不能更正照片或取代現場版。",
+          );
+          focusError($(answer.photos ? "correctionPhoto" : "correctionPoint"));
+          return;
+        }
         const changed =
           comment !== answer.comment ||
           reasonValue !== answer.reason ||
           measurement !== oldMeasurement ||
-          photoNote !== photoNotes[index] ||
+          photoNote !== oldPhotoNote ||
           photoChanged;
         if (!changed) {
           say("correctionError", "沒有內容變更，請修改欄位後再儲存。");
@@ -1170,12 +1235,12 @@
           comment: answer.comment,
           reason: answer.reason,
           measurement: oldMeasurement,
-          photoNote: photoNotes[index],
+          photoNote: oldPhotoNote,
         };
         answer.comment = comment;
         answer.reason = reasonValue;
         if (point.fields.length) answer.values[0] = measurement;
-        photoNotes[index] = photoNote;
+        if (photoExists) photoNotes[index][photoIndex] = photoNote;
         correctionHistory.push({
           point: point.name,
           before,
@@ -1187,6 +1252,7 @@
           },
           correctionReason: reason,
           photoChanged,
+          photoTarget: photoExists ? `第 ${photoIndex + 1} 張` : null,
           recordedAt: new Date().toLocaleString("zh-TW"),
         });
         correctionDirty = false;
@@ -1252,7 +1318,8 @@
         }
       });
       window.addEventListener("beforeunload", (e) => {
-        if (dirty && !completed) {
+        // CMV-R18：完成後的更正草稿也必須有離頁保護。
+        if ((dirty && !completed) || correctionDirty) {
           e.preventDefault();
           e.returnValue = "";
         }

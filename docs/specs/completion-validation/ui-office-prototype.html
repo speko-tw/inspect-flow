@@ -246,6 +246,7 @@
       .field {
         margin: 12px 0;
       }
+      .tabs[hidden],
       .field[hidden],
       .panel[hidden],
       .notice[hidden],
@@ -320,6 +321,9 @@
           transition: none !important;
         }
       }
+      #improvementSummary[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -367,7 +371,7 @@
           <div id="taskView">
             <div class="summary">
               <h1 style="font-size: 1.3rem; margin: 0">DEMO 任務 001</h1>
-              <span class="tag"
+              <span class="tag" id="improvementSummary"
                 >已改善 <span id="count">0</span>／<span id="defectTotal"
                   >0</span
                 ></span
@@ -595,7 +599,12 @@
         $("taskView").querySelector("h1").textContent = task
           ? "DEMO 任務 002"
           : "DEMO 任務 001";
-        const activeDefects = results.filter(
+        // CMV-R14、R21：摘要只屬於選取任務，舊任務沒有逐項結果。
+        const selectedResults = task === 0 ? results : [];
+        $("improvementSummary").hidden = task !== 0;
+        $("officeFeedback").hidden =
+          task !== 0 || !$("officeFeedback").textContent;
+        const activeDefects = selectedResults.filter(
           (item) => item.outcome === "不符合",
         );
         const improvedCount = activeDefects.filter(
