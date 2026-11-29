@@ -243,6 +243,16 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 `inspection_task.location_updated` 的 `zone_id` 與 `location_text` 可為空值，以表達移除分區或補充文字。`inspection_task.items_updated` 的 `items` 用 `{項目 ID: 名稱}` 對照而非陣列，因為 ALG-R10 會把陣列排序，元素為物件時無法比較；對照表同時保留 ID 與名稱且不依賴順序。Task 刪除、取消、恢復、地點修改、名稱修改、草稿 Task 查核項目替換及專案查核項目修改、刪除、停用與恢復事件，均須與對應資料變更在同一交易內寫入；草稿 Task 查核項目替換失敗或回滾時不留事件。`project_inspection_item.updated` 每次都記錄重新查核選擇；未改變的標準文字欄位不重複記錄。
 
+<a id="completion-validation-事件"></a>
+## `completion-validation` 事件
+
+依 [CMV-R17、CMV-AC26](../completion-validation/spec.md#需求) 登記完成後更正與改善複查事件。兩者都帶專案脈絡，依 ALG-R24 標記 `project_scoped` 並填 `project_id`；與各自的資料變更在同一交易寫入，更正無變動時不寫事件。
+
+| 事件代碼 | 什麼時候寫 | `entity_type` | `entity_id` | `project_scoped` | `before` | `after` |
+|---|---|---|---|---|---|---|
+| `inspection_task.corrected` | 完成後更正結果或照片資料 | `inspection_task` | Task ID | `true` | 更正前的目標與欄位值 | `project_id`、更正目標、變更後欄位值及原因（若有） |
+| `inspection_result.follow_up_registered` | 登記改善複查 | `inspection_result` | Result ID | `true` | 空值 | `project_id`、Task、項次、複查結果、說明、照片數 |
+
 <a id="field-evidence-事件"></a>
 ## `field-evidence` 照片圖層事件
 
@@ -423,6 +433,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - 規格澄清（#435，W-P1c）：事件目錄補齊 `project_inspection_item.deleted`（`before.project_id`、`before.title`，`after=null`），以及 `template_item.created_from_project` 的 `after.title`；與既有事件登記及實作對齊，不改變事件行為。來源：[協調者更正與補充（#435，2026-10-22）](https://github.com/speko-tw/inspect-flow/issues/435)。
 
 - 整合 main（#622）：為保留 #712 帳號稽核的 ALG-R31／ALG-AC30，將 #382 範本稽核改編 ALG-R32／ALG-AC31，並同步範本規格與計畫引用；行為與驗收內容不變。
+- 規格同步（completion-validation T0）：新增登記 `inspection_task.corrected`（`entity_id` 為 Task ID）及 `inspection_result.follow_up_registered`（`entity_id` 為 Result ID）兩個事件目錄項目。
 
 - 範圍變更（負責人指示，#515）：納入本人外觀偏好的稽核邊界，保存修改紀錄但不新增稽核事件 — [負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)
 
