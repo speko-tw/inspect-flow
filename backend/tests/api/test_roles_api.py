@@ -368,12 +368,24 @@ def test_role_api_list_uses_cursor_pagination(role_admin_client):
                 "description": "取消封存查核計畫",
             },
             {
+                "code": "inspection_result.follow_up",
+                "description": "登記查核結果複查",
+            },
+            {
+                "code": "inspection_result.read",
+                "description": "讀取查核結果",
+            },
+            {
                 "code": "inspection_task.assign",
                 "description": "指派查核任務",
             },
             {
                 "code": "inspection_task.cancel",
                 "description": "取消或恢復查核任務",
+            },
+            {
+                "code": "inspection_task.correct",
+                "description": "更正已完成查核資料",
             },
             {
                 "code": "inspection_task.create",

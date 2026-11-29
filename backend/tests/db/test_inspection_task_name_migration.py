@@ -5,7 +5,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from sqlalchemy import inspect, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from alembic import command
 from app.db.engine import create_engine_from_settings
@@ -260,8 +260,16 @@ def test_task_name_migration_backfills_and_downgrades(db_url: str) -> None:
     engine = create_engine_from_settings(db_url)
     try:
         with Session(engine) as session:
+            # 只讀該歷史修訂已有的欄位，避免未來 Task 欄位滲入舊 schema。
             backfilled = [
-                session.get(InspectionTask, task_id) for task_id in task_ids
+                session.get(
+                    InspectionTask,
+                    task_id,
+                    options=[
+                        load_only(InspectionTask.id, InspectionTask.name)
+                    ],
+                )
+                for task_id in task_ids
             ]
             assert backfilled[0] is not None
             assert backfilled[1] is not None

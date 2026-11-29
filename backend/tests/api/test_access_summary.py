@@ -23,6 +23,7 @@ from app.services.access_summary import (
     FIELD_PERMISSION_CODES,
     OFFICE_PERMISSION_CODES,
     READ_ONLY_PERMISSION_CODES,
+    UNCLASSIFIED_PERMISSION_CODES,
 )
 from app.services.project_members import add_project_member
 from app.services.projects import create_project
@@ -298,6 +299,7 @@ def test_permission_classification_covers_every_registered_code() -> None:
         OFFICE_PERMISSION_CODES,
         FIELD_PERMISSION_CODES,
         READ_ONLY_PERMISSION_CODES,
+        UNCLASSIFIED_PERMISSION_CODES,
     )
     assert set().union(*groups) == registered
     assert sum(len(group) for group in groups) == len(registered)
@@ -629,6 +631,11 @@ def test_template_capabilities_match_effective_permissions(world) -> None:
         ("evidence.read", True, False),
         ("evidence.manage", True, True),
         ("evidence.manage", False, False),
+        ("inspection_result.read", True, False),
+        ("inspection_result.follow_up", True, True),
+        ("inspection_result.follow_up", False, False),
+        ("inspection_task.correct", True, False),
+        ("inspection_task.correct", False, False),
     ],
 )
 def test_evidence_classification_uses_two_layers(world, code, module, office):

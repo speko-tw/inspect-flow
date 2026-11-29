@@ -223,6 +223,30 @@
       "scope": "project",
       "module": "inspection",
       "external_allowed": false
+    },
+    {
+      "name": "INSPECTION_RESULT_READ",
+      "code": "inspection_result.read",
+      "description": "讀取查核結果",
+      "scope": "project",
+      "module": "inspection",
+      "external_allowed": true
+    },
+    {
+      "name": "INSPECTION_RESULT_FOLLOW_UP",
+      "code": "inspection_result.follow_up",
+      "description": "登記查核結果複查",
+      "scope": "project",
+      "module": "inspection",
+      "external_allowed": false
+    },
+    {
+      "name": "INSPECTION_TASK_CORRECT",
+      "code": "inspection_task.correct",
+      "description": "更正已完成查核資料",
+      "scope": "project",
+      "module": "inspection",
+      "external_allowed": false
     }
   ]
 }

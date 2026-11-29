@@ -276,6 +276,7 @@ describe('project home', () => {
           'project_zone.read',
           'inspection_plan.read',
           'inspection_task.read',
+          'inspection_task.correct',
         ],
       }),
     )

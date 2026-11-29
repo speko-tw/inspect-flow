@@ -51,11 +51,14 @@ def _role_presets() -> tuple[tuple[str, tuple[str, ...], bool, bool], ...]:
         ),
         (
             "現場工程師",
-            # FEV-R12：現場角色只能讀現場版，不授予內業照片讀取碼。
+            # CMV-R16、FEV-R12：現場讀取走 inspect，不授予內業讀取碼。
             tuple(
                 sorted(
-                    (set(read_codes) - {"evidence.read"})
-                    | {"inspection_task.inspect"}
+                    (
+                        set(read_codes)
+                        - {"evidence.read", "inspection_result.read"}
+                    )
+                    | {"inspection_task.inspect", "inspection_task.correct"}
                 )
             ),
             True,
