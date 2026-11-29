@@ -156,18 +156,18 @@
 
 **更正紀錄物件**：`target_type`、目標識別、`before`、`after`、`reason`、`corrected_by`（身分快照：姓名、單位、是否外部協作人員）、`is_original_inspector`（更正者是否為任務完成者）、`corrected_at`；不含儲存鍵。
 
-**完成預檢與完成失敗的缺項**：`problems` 為陣列，每項 `{item_id, point_id, kind, field, reason, required, covered}`，只填適用的欄位。`kind`：`result_missing`（項次沒有有效結果，只有照片也算）、`result_invalid`（有結果但不符合目前快照的規則，`field` 指到欄位、`reason` 說明）、`photos_insufficient`（`required`、`covered` 為需要與已有張數）、`needs_reinspection`（項目待重查，`point_id` 為空）。`summary` 含項次總數、已作答數與符合、不符合、不適用各自的數量，供完成前的確認說明使用。完成失敗回 422「完成缺項」，`error.details.problems` 與預檢的 `problems` 同格式。照片「已有 n／需要 m」的畫面提示來自 `field-evidence` 的覆蓋端點，完成預檢才是權威。
+**完成預檢與完成失敗的缺項**：`problems` 為陣列，每項 `{item_id, point_id, kind, field, reason, required, covered}`，只填適用的欄位。`kind`：`result_missing`（項次沒有有效結果，只有照片也算）、`result_invalid`（有結果但不符合目前快照的規則，`field` 指到欄位、`reason` 說明）、`photos_insufficient`（`required`、`covered` 為需要與已有張數）、`needs_reinspection`（項目待重查，`point_id` 為空）。`summary` 含項次總數、已作答數與符合、不符合、不適用各自的數量，供完成前的確認說明使用。CMV T3 實作後，完成失敗回 422「完成缺項」，`error.details.problems` 與預檢的 `problems` 同格式；這項介面要求不代表目前已支援物件型 `error.details`。照片「已有 n／需要 m」的畫面提示來自 `field-evidence` 的覆蓋端點，完成預檢才是權威。
 
-**欄位錯誤**：（過渡用法：[api-conventions](../api-conventions/spec.md) 已定義頂層 `error.fields`（API-R10～API-R15），請求欄位錯誤一律用它、`details` 不另立欄位錯誤陣列；本段與下列錯誤、AC 的 `error.details.fields` 是過渡用法，由計畫 T2 改採 `error.fields`，完成缺項 `problems` 仍屬 `details`。）作答、更正、完成與改善登記的業務規則失敗回 422，計畫 T2 預定的欄位錯誤內容為陣列 `{field, reason}`；`field` 是 `outcome`、`severity`、`comment`、`na_reason`、`measurements.<field_id>`、`note`、`photo_ids`、`reason`、`proxy_entry`、`actual_inspector`；`reason` 是 `required`、`not_allowed`、`invalid_number`、`too_long`、`unknown_field`、`duplicate`、`not_found`。型別或結構錯誤（例如缺少 `outcome`、`value` 不是字串）走共用的「結構驗證失敗」。目前 `error.details` 為字串陣列；若 CMV T2 擴成物件，由 T2 定義形狀並同步 `field-evidence` 等使用者（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）。
+**欄位錯誤**：作答、更正、完成與改善登記的業務規則失敗回 422，欄位定位一律使用頂層 `error.fields`，每筆只有 `path`（JSON Pointer）與 `code`（既有 `field.*` 代碼），依 API-R10～API-R13；`path` 只含請求模型已知欄位與陣列索引，`measurements` 內的動態鍵或未知鍵停在其父層，使用 `field.invalid`，不得洩漏輸入值。缺少必填欄位用既有 `field.required`，不允許或數值／型別不合法用 `field.invalid`，過長用 `field.too_long`，重複用既有 `field.duplicate`；不得增加 `reason` 欄。欄位包含 `outcome`、`severity`、`comment`、`na_reason`、`measurements`、`note`、`photo_ids`、`reason`、`proxy_entry`、`actual_inspector`。型別或結構錯誤（例如 `value` 不是字串）走共用的「結構驗證失敗」。目前 `error.details` 為字串陣列（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）；本輪依計畫責任釐清，由 CMV T3 負責將完成缺項介面擴成物件、定義 `details.problems` 形狀，並同步 FEV 等使用者。
 
 **錯誤**（遵守 [API-R07](../api-conventions/spec.md#需求)；以條列呈現，錯誤碼的唯一來源是程式的錯誤碼列舉，本段只是便於閱讀的說明；AC 與計畫以名稱稱呼）：
 
-- 「作答規則違反」：422 `inspection_result.invalid`，作答或更正違反欄位允許矩陣與 CMV-R01～R03，`error.details.fields` 指到欄位。
+- 「作答規則違反」：422 `inspection_result.invalid`，作答或更正違反欄位允許矩陣與 CMV-R01～R03，`error.fields` 以 JSON Pointer `path` 和既有 `field.*` `code` 指到欄位。
 - 「更正不允許」：422 `inspection_result.correction_not_allowed`，更正請求帶了結果或嚴重度，或該項次沒有可更正的有效結果。
 - 「更正無變動」：422 `inspection_result.correction_unchanged`，更正內容與現值相同。
-- 「改善登記不合法」：422 `inspection_result.follow_up_invalid`，違反改善登記規則，`error.details.fields` 指到欄位。
+- 「改善登記不合法」：422 `inspection_result.follow_up_invalid`，違反改善登記規則，`error.fields` 以 JSON Pointer `path` 和既有 `field.*` `code` 指到欄位。
 - 「改善目標不合法」：422 `inspection_result.follow_up_target_invalid`，目標項次沒有有效的不符合結果。
-- 「完成缺項」：422 `inspection_task.items_incomplete`，完成驗證失敗；既有錯誤碼，新增 `error.details.problems`。
+- 「完成缺項」：422 `inspection_task.items_incomplete`，完成驗證失敗；既有錯誤碼，CMV T3 實作後由 `error.details.problems` 回傳缺項。
 - 「結構驗證失敗」：422 `request.validation_failed`，型別、結構、缺少必填欄位、請求長度超過上限。
 - 「版本衝突」：409 `inspection_result.revision_conflict`，`expected_*` 與目前值不符，或該項次已有結果卻沒帶版本；回應帶目前內容。
 - 「標準已變更」：409 `inspection_result.standard_changed`，作答的項次已不在目前快照（專案查核項目已被修改）。
@@ -217,13 +217,13 @@
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
 | CMV-AC01 | `IN_PROGRESS` Task，一個查核項目有三個項次；現場使用者具 `inspection_task.inspect` | 只為第一個項次 `PUT` 結果；另送不含 `outcome` 與 `outcome` 為其他值的請求 | 只有該項次有結果，另兩個項次在作答表中為 `null`，沒有任何預設結果，也沒有整組結果；缺少或不合法的 `outcome` 回 422 結構驗證失敗，資料不變 | CMV-R01、R04 |
-| CMV-AC02 | 項次不含實測欄位 | 依序送出：符合（無額外欄位）；符合但帶嚴重度；不符合缺嚴重度；不符合缺註解、註解只有空白、註解超過上限；不符合附完整嚴重度與註解（輕微、一般、嚴重各一次）；不適用缺原因或原因只有空白；不適用附原因且不帶照片；各結果帶不屬於它的欄位（含空字串） | 符合、完整的不符合與不適用成功；其餘回 422 作答規則違反，`error.details.fields` 依欄位允許矩陣指出 `severity`、`comment`、`na_reason` 的 `required`、`not_allowed` 或 `too_long`（空白與空字串歸 `required`，不屬於該結果的欄位帶任何字串歸 `not_allowed`）；不適用不要求照片；失敗時資料不變 | CMV-R02 |
+| CMV-AC02 | 項次不含實測欄位 | 依序送出：符合（無額外欄位）；符合但帶嚴重度；不符合缺嚴重度；不符合缺註解、註解只有空白、註解超過上限；不符合附完整嚴重度與註解（輕微、一般、嚴重各一次）；不適用缺原因或原因只有空白；不適用附原因且不帶照片；各結果帶不屬於它的欄位（含空字串） | 符合、完整的不符合與不適用成功；其餘回 422 作答規則違反，頂層 `error.fields[{path, code}]` 依欄位允許矩陣指出 `severity`、`comment`、`na_reason` 的 `field.required`（缺漏、空白或空字串）、`field.invalid`（不允許欄位帶任何值）或 `field.too_long`（超過長度上限）；不適用不要求照片；失敗時資料不變 | CMV-R02 |
 | CMV-AC03 | 項次有一個數字欄位（單位公尺）與一個文字欄位，並綁定數值標準 3.3 ± 0.3 | 送出：符合且兩欄俱全；符合缺一欄或值只有空白；不符合缺一欄；不適用不填；數字欄填 `abc`、`1e3`、`NaN`、`1,000`；文字欄超過上限；`field_id` 不屬於該項次、重複的 `field_id`；請求帶單位；數值超出標準範圍仍選符合；數值在範圍內卻選不符合 | 俱全時成功，值以送入的字串保存（例如 `3.30`）；缺欄回 `measurements.<field_id>` 的 `required`；不適用成功；非法數字回 `invalid_number`；超長回 `too_long`；不屬於該項次的欄位回 `unknown_field`；重複回 `duplicate`；帶單位回 422 結構驗證失敗；超出或在範圍內都照選的結果保存，沒有自動判定與警告 | CMV-R03、R01 |
 | CMV-AC04 | Task 分別為 `DRAFT`、`PENDING`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`，另有封存 Plan | 現場填寫結果；讀取作答表 | 依狀態矩陣：`IN_PROGRESS` 成功；`PENDING`、`COMPLETED`、`CANCELLED` 回 409 狀態鎖定；封存 Plan 回 409 計畫已封存；`DRAFT` 對僅具 `inspect` 者回 404；各狀態讀取皆可（`DRAFT` 現場除外）；被拒絕時資料不變 | CMV-R04 |
 | CMV-AC05 | 專案成員 U1 具 `inspection_task.inspect`、U2 只有 `inspection_task.read`、U3 非成員、內業 U4 具 `inspection_result.read`、U7（專案角色含 `inspection_task.inspect`，但沒有查核模組「可使用」）、Admin | 各自呼叫現場作答表、填寫、完成、內業結果 | U1 可讀寫與完成；U2、U3 在一般端點回 403 權限不足，在 `/field/` 端點依 [FUI-R06](../field-ui/spec.md#需求) 回 404；U4 可讀內業結果但不能填寫或完成；Admin 全部放行；U7 一律回 403（兩層都要通過）；三個新權限代碼已登記並已歸入存取分類（`inspection_result.read` 是讀取碼，不算內業也不算現場；`inspection_result.follow_up` 屬內業；`inspection_task.correct` 現場與內業角色都會持有，依 D14 列為分類例外，不使現場角色被判為有內業入口），分類測試與前端內業區段判斷都涵蓋新代碼；未登記的代碼無法指派給角色 | CMV-R16、R04 |
 | CMV-AC06 | 同專案另一位具 `inspection_task.inspect` 的 U6（非建議指派人）；同一項次已有結果 | U6 填寫一個項次；同一項次再以相同內容重送；以舊版本號修改；未帶版本號修改既有結果；兩個請求同時為尚無結果的同一項次建立結果 | 結果的建立與修改者是 U6，不是建議指派人；以正確版本號修改成功且版本加 1；舊版本號或未帶版本號回 409 版本衝突並帶目前結果，資料不變；並行建立只成功一筆，另一筆回 409 版本衝突 | CMV-R04、R05 |
 | CMV-AC07 | Task 有兩個項目、多個項次，部分已作答，部分作廢；內業有 `inspection_result.read` | 現場讀作答表；內業讀結果、作廢結果清單 | 作答表列出每個項目與項次，未作答為 `null`，沒有儲存鍵、雜湊或 metadata；內業結果含改善狀態與計數；作廢結果只在作廢清單出現，含 `void_reason`；清單以 cursor 分頁且無重複遺漏 | CMV-R06 |
-| CMV-AC08 | `IN_PROGRESS` Task：部分項次未作答；一個項次只有照片沒有結果；另一項次的結果對目前快照已不符合規則（防禦性檢查：API 在選「不要」時不允許改動項次與實測欄位集合，這個情境以資料庫直接造資料測試）；另一項目待重查 | 呼叫完成 | 回 422 完成缺項，`error.details.problems` 一次列出全部缺項（`result_missing`、只有照片的項次仍是 `result_missing`、`result_invalid` 含 `field` 與 `reason`、`needs_reinspection`）；Task 仍為 `IN_PROGRESS`，`completed_by` 與 `completed_at` 為空，Plan 狀態不變 | CMV-R07、R09 |
+| CMV-AC08 | `IN_PROGRESS` Task：部分項次未作答；一個項次只有照片沒有結果；另一項次的結果對目前快照已不符合規則（防禦性檢查：API 在選「不要」時不允許改動項次與實測欄位集合，這個情境以資料庫直接造資料測試）；另一項目待重查 | 呼叫完成 | 回 422 完成缺項；CMV T3 實作後，`error.details.problems` 一次列出全部缺項（`result_missing`、只有照片的項次仍是 `result_missing`、`result_invalid` 含 `field` 與 `reason`、`needs_reinspection`）；Task 仍為 `IN_PROGRESS`，`completed_by` 與 `completed_at` 為空，Plan 狀態不變 | CMV-R07、R09 |
 | CMV-AC09 | 項次 A（`min_count` 1）、B（`min_count` 2），結果皆為符合；項次 C 為不適用；另有總覽照、已刪除照、已作廢照 | 在不同照片數下呼叫完成：A 無照片；A 有一張；B 只有一張；B 有兩張；C 無照片；只有總覽或已刪除或已作廢的照片 | 缺照片回 422 完成缺項並帶 `photos_insufficient`（含 `required` 與 `covered`）；A、B 達標後成功；C 不要求照片；總覽、已刪除、已作廢不計入；覆蓋數與 `field-evidence` 的覆蓋計算結果一致（以同一函式驗證，不另算） | CMV-R08 |
 | CMV-AC10 | 資料庫的結果不齊全；前端送出的完成請求帶 `{"complete": true, "all_points_satisfied": true}` 之類的自報內容 | 呼叫完成；呼叫完成預檢；補齊後再次預檢與完成 | 完成仍回 422 完成缺項，自報內容無效；預檢回 `ready: false` 與和完成失敗相同的 `problems`，且不改變任何資料；補齊後預檢 `ready: true`，完成成功；預檢與完成使用同一個驗證函式（以測試斷言兩者結果一致） | CMV-R09 |
 | CMV-AC11 | Task 的項次含符合、不適用，以及嚴重度為輕微、一般、嚴重的不符合，資料齊全；該 Plan 只剩這個 Task 未完成 | 呼叫完成 | 成功（嚴重度不阻擋）；Task 為 `COMPLETED`，`completed_by` 是實際操作者；Plan 自動完成；Task 讀取、清單與 Plan 詳情的 `has_defects` 為 `true`，`defect_count` 為 3、`improved_count` 為 0 | CMV-R10、R07、R09 |
@@ -233,7 +233,7 @@
 | CMV-AC15 | `COMPLETED` Task | 嘗試：更正時帶 `outcome` 或 `severity`；對尚無結果的項次更正；新增或刪除照片；取消任務；檢查路由清單；在 `IN_PROGRESS` Task 使用更正端點 | 帶結果或嚴重度回 422 更正不允許，資料不變；新增或刪除照片依 `field-evidence` 回 409 鎖定；取消回 409（[STM-AC11](../state-machines/spec.md#驗收條件)）；路由清單中除專案查核項目修改選「要」（KD-55，由標準變更觸發而非人工重開）外，沒有任何可令 `COMPLETED` 離開完成狀態的端點；`IN_PROGRESS` 使用更正端點回 409 狀態鎖定 | CMV-R11、R12 |
 | CMV-AC16 | `COMPLETED` Task；U1 具 `inspection_task.correct`、U2 只有 `inspection_task.read`、U3 非成員、內業 U4、Admin；`CANCELLED` Task 與封存 Plan | 各自更正與讀取更正紀錄 | U1、U4 可更正，U2、U3 回 403 權限不足；`inspection_result.read` 者可讀更正紀錄；`CANCELLED` 與封存 Plan 更正被拒（409）；Admin 放行 | CMV-R11、R16 |
 | CMV-AC17 | `COMPLETED` Task 有三個不符合結果；內業具 `inspection_result.follow_up` | 對其一依序登記：`NOT_IMPROVED`（附說明）；`IMPROVED`（附說明與一張已上傳的改善照片）；再登記一筆 `NOT_IMPROVED` | 三次都成功並各留一筆歷史（只增不改不刪）；改善狀態依序為 `NOT_IMPROVED`、`IMPROVED`、`NOT_IMPROVED`（最新一筆決定）；原結果、嚴重度與任務完成狀態不變；`has_defects` 仍為 `true`；`improved_count` 隨最新狀態變動 | CMV-R13 |
-| CMV-AC18 | 同上；另有符合結果、不適用結果、已作廢的不符合結果 | 嘗試：已改善但不附照片；說明空白；未知或他人任務的照片識別；對符合、不適用或作廢結果登記；檢查所有回應與資料表 | 前四者回 422 改善登記不合法，`error.details.fields` 指到 `note` 或 `photo_ids`；後者回 422 改善目標不合法；資料不變；任何 API 回應與資料表都沒有期限、逾期、通知或自動判定欄位；改善照片不計入任何項次的覆蓋數 | CMV-R13 |
+| CMV-AC18 | 同上；另有符合結果、不適用結果、已作廢的不符合結果 | 嘗試：已改善但不附照片；說明空白；未知或他人任務的照片識別；對符合、不適用或作廢結果登記；檢查所有回應與資料表 | 前四者回 422 改善登記不合法，`error.fields` 以 JSON Pointer `path` 與既有 `field.*` `code` 指到 `note` 或 `photo_ids`；後者回 422 改善目標不合法；資料不變；任何 API 回應與資料表都沒有期限、逾期、通知或自動判定欄位；改善照片不計入任何項次的覆蓋數 | CMV-R13 |
 | CMV-AC19 | 一個已完成任務有 3 個不符合、其中 1 個已改善；另一個 Plan 內有多個任務 | 讀取 Task、Task 清單、Plan 詳情與內業結果 | 各處的 `has_defects`、`defect_count`、`improved_count` 一致（真、3、1）；3 個都已改善後 `has_defects` 仍為真、`improved_count` 為 3，畫面顯示「已改善 3／3」；內業結果逐項次顯示 `OPEN`、`NOT_IMPROVED`、`IMPROVED`；作廢的不符合不計入；清單查詢數不隨任務數成長 | CMV-R14 |
 | CMV-AC20 | `COMPLETED` Task；U1 只有 `inspection_task.inspect`、內業 U4 具 `inspection_result.follow_up`、Admin；`IN_PROGRESS`、`CANCELLED` Task 與封存 Plan | 各自登記複查與上傳改善照片 | U4 與 Admin 成功；U1 回 403 權限不足；`IN_PROGRESS`、`CANCELLED`、封存 Plan 回 409 | CMV-R13、R16 |
 | CMV-AC21 | 專案查核項目 X 被已派出 Task 使用，X 的項次已有結果（含一個已有改善登記的不符合）與照片；項目 Y 也有結果；Task 為 `COMPLETED`、Plan 已完成 | 內業修改 X 並選「要」重新查核；之後現場補查 X；請求中途失敗的一次嘗試 | 同一交易內 X 的有效結果標示作廢（`STANDARD_CHANGED`）並保留（連同改善登記與改善照片，不刪除）；作廢結果不出現在作答表與 `has_defects` 計算，內業可由作廢清單查到；Y 的結果不變；Task 回到 `IN_PROGRESS`、Plan 退回進行中；X 重新作答前完成回 422 完成缺項；X 每個項次都有新的有效結果時待重查旗標由伺服器清除，Task 可再完成；中途失敗時結果作廢、照片作廢與項目修改一併回滾 | CMV-R15、R07 |
@@ -246,7 +246,7 @@
 | CMV-AC28 | 現場有缺項的 `IN_PROGRESS` 任務，另一個資料齊全且有不符合項次 | 按「完成查核」 | 頁內先說明後果（不能重開、只能更正註解、實測值、照片註記與現場版，並留下紀錄、有 n 項不符合會標示「有缺失」），n 取自伺服器預檢；缺項時伺服器 422 的 `problems` 列在畫面並可跳到第一個缺項，指到項次與欄位，輸入不遺失；勾選「代登」才出現必填的「實際檢查人」欄，缺填錯誤顯示在欄位旁；資料齊全時完成成功，畫面改為唯讀並顯示「有缺失」；不依前端自己的判斷放行 | CMV-R18、R09 |
 | CMV-AC29 | 已完成任務的現場詳情，具 `inspection_task.correct` | 進入更正；改註解、實測值、照片註記、換現場版；嘗試改結果 | 畫面唯讀，只有「更正」入口，且更正前說明「會留下紀錄、不會重新查核」；可改的欄位限於 CMV-R11 範圍，結果與嚴重度不可改；更正成功後顯示最新內容；版本衝突時保留自己的輸入並顯示最新內容；不具權限者看不到更正入口 | CMV-R18、R11 |
 | CMV-AC30 | 內業任務頁的結果頁籤，桌面與 360px | 依項目查看結果、篩選不符合與待改善、檢視作廢結果與更正紀錄、對不符合項次登記複查（含上傳改善照片）、確認登記複查與更正是分開的入口、未儲存離開 | 結果依項目分組並顯示改善狀態；篩選與作廢標示可用；登記複查時「已改善」未附照片的錯誤顯示在欄位旁；成功後改善狀態與清單計數更新；離開未儲存的登記有提示；沒有限期、通知或自動判定控制項；登記複查與更正是不同入口 | CMV-R19、R13、R14 |
-| CMV-AC31 | 前端與真實後端 | 以真實 API 完成填寫、讀回、完成預檢、完成、更正與登記複查 | 前端送出的欄位被後端接受並能讀回；缺項與欄位錯誤的 `error.details` 被前端正確對應；契約測試不依賴 mock 的回應 | CMV-R18、R19 |
+| CMV-AC31 | 前端與真實後端 | 以真實 API 完成填寫、讀回、完成預檢、完成、更正與登記複查 | 前端送出的欄位被後端接受並能讀回；缺項（CMV T3 實作後為 `error.details.problems`）與 `error.fields` 欄位錯誤被前端正確對應；契約測試不依賴 mock 的回應 | CMV-R18、R19 |
 | CMV-AC32 | `IN_PROGRESS` Task，一個請求正在完成、另一個請求同時修改一個項次的結果 | 並行送出 | 兩者序列化：完成看到的是一致的資料；完成成功後，結果寫入回 409 狀態鎖定；不會有完成後才寫入的結果，也不會完成在驗證通過之後被改壞的資料之上 | CMV-R09 |
 | CMV-AC33 | 一個有缺失的已完成任務 | 在任務清單、現場詳情、內業結果頁與 Plan 頁檢視 | 「有缺失」標示在各處文字與樣式一致（`statusBadge`），不與「已完成」混淆；改善狀態文字一致 | CMV-R10、R14、R18、R19 |
 | CMV-AC34 | 專案查核項目 X 被 `IN_PROGRESS` Task 使用，現場正在填 X 的項次 | 內業的修改（選「要」）與現場的結果寫入並行送出；兩種先後順序各一次 | 兩者以固定鎖序（Plan、Task）序列化：先寫入者成功，後到者在修改之後才寫入時回 409 標準已變更且不寫入；修改在寫入之後時，該結果依 KD-55 作廢；不會有結果掛在已換發識別的舊項次上；SQLite 與 PostgreSQL 都驗證 | CMV-R04、R15 |
@@ -276,7 +276,7 @@
 | D15 | KD-55 選「要」時，同一交易作廢被修改項目的有效結果與其改善登記；項目補查完成（每個項次都有新的有效結果）時伺服器清除待重查旗標與更新 `item_status`。已取消任務恢復時才作廢、只有照片的項目也作廢並標待重查，依 `field-evidence` 的 FEV-R11（負責人裁定 FEV-Q6、FEV-Q15） | 與 `field-evidence` 的照片作廢同一交易才不會只作廢一半；旗標由結果推導，不靠人工清除；未裁定的部分不先採用 |
 | D16 | `has_result` 把結果納入，由 `inspection-planning` 的現行實作只在項目 `item_status` 為已完成時才標待重查，改為依 `has_result`；同時納入有效照片（[CMV-Q6](#cmv-q6) 已裁定）。此為對 `inspection-planning` 契約的範圍變更，依負責人直接指示落地（IP-R04、IP-R15；[CMV-Q10](#cmv-q10)） | 結果與照片先後存在，只看其一會漏掉另一種舊紀錄；契約變更必須先裁定 |
 | D17 | 升級前的已完成任務維持原狀、沒有逐項結果；畫面說明；不追溯補資料 | PR-04 與不可延後意圖第 8 項；沒有現場資料可以補 |
-| D18 | 欄位錯誤統一格式 `error.details.fields[{field, reason}]`（過渡用法，T2 改採 api-conventions 的 `error.fields`）；前端依 `field` 對應欄位並聚焦，沒有 `field` 時顯示一般錯誤並保留草稿 | 滿足 PR-19 的「可定位錯誤顯示在欄位旁」與「不臆測位置」 |
+| D18 | 欄位錯誤統一使用 api-conventions 的頂層 `error.fields[{path, code}]`（API-R10～API-R13）；前端依 JSON Pointer `path` 對應欄位並聚焦，沒有可定位路徑時顯示一般錯誤並保留草稿 | 滿足 PR-19 的「可定位錯誤顯示在欄位旁」與「不臆測位置」 |
 | D19 | 兩個稽核事件代碼，皆填 `project_id`（ALG-R24）；結果每次儲存不寫稽核事件（建立與修改者、時間已在資料列上）；更正無變動時不寫事件 | 高頻寫入會淹沒稽核；只有更正與改善登記是事後的、需要追溯的操作；符合 ALG-R09 的無變動不寫 |
 | D20 | 畫面配置、文案、顏色與互動細節 | 實作前依原型關卡由負責人核可後定案 |
 | D21 | 更正請求本文與並行：結果更正帶 `expected_revision`，註記帶 `expected_caption`，現場版取代帶 `expected_sha256`；不符回「版本衝突」；內容相同回「更正無變動」；更正數字實測值與取代現場版時更正原因必填，其餘選填 | 與作答共用同一種並行策略，更正才不會悄悄覆蓋別人剛改的內容；無變動不寫紀錄符合 ALG-R09 |
@@ -331,15 +331,15 @@
 <a id="cmv-q19"></a>
 - **CMV-Q19：** 身分快照的格式與寫入函式、任務開始者與完成者的快照、外部協作人員只處理指派給自己任務的範圍限制，屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)；本規格的結果、更正與改善登記沿用其格式，#550 未合併前先以同欄位結構實作。
 <a id="cmv-q14"></a>
-- **CMV-Q14：與 `field-evidence` 需要對齊的地方。** 本規格不改 `field-evidence` 的檔案；需要對齊的例外已由該規格承接：FEV-R03（完成後取代現場版依 CMV-R11）、FEV-R04 與照片資料規則（改善照片不對應項次、不是總覽）、FEV-R09（改善照片可在 `COMPLETED` 上傳，依 CMV-R13）。其餘共用點由兩份規格各自實作：（1）覆蓋計算需提供每個項次的達標資訊，不適用豁免由本規格套用；（2）`Evidence` 的種類放寬為「總覽、項次佐證、改善複查」三選一，並新增 `result_id`、`follow_up_id`，照片清單預設排除改善照片；（3）FEV-Q3 的完成後現場版與註記更正由本規格承接；（4）完成後更正的現場版取代與改善照片上傳共用 FEV 的上傳驗證函式與已核發報告引用檢查註冊點（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）；（5）`error.details` 目前維持字串陣列；若 CMV T2 擴成物件，由 T2 定義形狀並同步 FEV 等使用者（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）。`has_result`、已取消任務恢復時才作廢已依裁定在兩份規格一致（FEV-R11、IP-R04）。
+- **CMV-Q14：與 `field-evidence` 需要對齊的地方。** 本規格不改 `field-evidence` 的檔案；需要對齊的例外已由該規格承接：FEV-R03（完成後取代現場版依 CMV-R11）、FEV-R04 與照片資料規則（改善照片不對應項次、不是總覽）、FEV-R09（改善照片可在 `COMPLETED` 上傳，依 CMV-R13）。其餘共用點由兩份規格各自實作：（1）覆蓋計算需提供每個項次的達標資訊，不適用豁免由本規格套用；（2）`Evidence` 的種類放寬為「總覽、項次佐證、改善複查」三選一，並新增 `result_id`、`follow_up_id`，照片清單預設排除改善照片；（3）FEV-Q3 的完成後現場版與註記更正由本規格承接；（4）完成後更正的現場版取代與改善照片上傳共用 FEV 的上傳驗證函式與已核發報告引用檢查註冊點（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）；（5）`error.details` 目前維持字串陣列（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）；本輪依計畫責任釐清，由 CMV T3 負責將完成缺項的 `details` 擴成物件、定義 `problems` 形狀並同步 FEV 等使用者。`has_result`、已取消任務恢復時才作廢已依裁定在兩份規格一致（FEV-R11、IP-R04）。
 <a id="cmv-q15"></a>
 - **CMV-Q15：** [OQ-07](../../intents/05-open-questions.md#oq-07)（報告如何呈現三種結果、嚴重度與改善狀態）屬 0.8.x；本規格只保證資料可由結果與快照讀取。
 <a id="cmv-q16"></a>
-- **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）的同步見計畫 T0。
+- **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
 ## 變更紀錄
 
-- 範圍變更（負責人指示，#875）：完成 T0 共用規格同步，`inspection-planning` 的 `:complete` 介面補列選填 `proxy_entry`、`actual_inspector`；`error.details` 現行契約維持字串陣列，若 CMV T2 擴成物件，由 T2 定義並同步 FEV（2026-11-29）。依[負責人工作單指示](https://github.com/speko-tw/inspect-flow/issues/875#issuecomment-7256076611)。
+- 範圍變更（協調者工作單，#875）：依協調者指定完成 T0 共用規格同步；其中 `:complete` 選填 `proxy_entry`、`actual_inspector` 的文件介面同步另依負責人 2026-11-29 明確同意（[指示紀錄](https://github.com/speko-tw/inspect-flow/issues/875#issuecomment-7256076611)），端點實作由 T3 接續。`error.details` 現行仍為字串陣列；本輪計畫責任釐清由 T3 擴為物件並定義 `problems` 形狀、同步使用者。
 
 - 規格澄清（#760）：CMV-R01 用語修正為「整個查核項目」，與查核項目／項次層級一致。
 
