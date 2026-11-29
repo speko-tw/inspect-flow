@@ -14,7 +14,7 @@ from tests.api.test_results_write import _put, _result_world
 
 
 def test_results_reads_batch_points_and_measurements(db_session, make_client):
-    world = _result_world(db_session, make_client)
+    world = _result_world(db_session, make_client, multiple_items=True)
     assert _put(world, {"outcome": "PASS"}).status_code == 201
     prefix = f"/api/v1/inspection-tasks/{world['task_id']}"
     paths = [
@@ -40,10 +40,11 @@ def test_results_reads_batch_points_and_measurements(db_session, make_client):
     )
     db_session.commit()
     for sequence in range(4, 104):
+        item, snapshot = world["task_items"][sequence % 2]
         point_id = uuid4()
         db_session.add(
             TaskSnapshotPoint(
-                snapshot_id=world["snapshot"].id,
+                snapshot_id=snapshot.id,
                 source_point_id=point_id,
                 sequence=sequence,
                 title="批次點位",
@@ -58,9 +59,9 @@ def test_results_reads_batch_points_and_measurements(db_session, make_client):
                 id=result_id,
                 project_id=result.project_id,
                 task_id=result.task_id,
-                task_inspection_item_id=result.task_inspection_item_id,
+                task_inspection_item_id=item.id,
                 source_point_id=point_id,
-                snapshot_revision=result.snapshot_revision,
+                snapshot_revision=snapshot.revision,
                 outcome="PASS",
                 recorded_by_snapshot=result.recorded_by_snapshot,
                 created_by=result.created_by,
@@ -81,13 +82,16 @@ def test_results_reads_batch_points_and_measurements(db_session, make_client):
     db_session.commit()
     large = [select_count(client, path)[0] for client, path in paths]
     assert large == small
-    print(f"CMV query counts: 3 -> 103 points: {small} -> {large}")
+    print(f"CMV query counts: 2 items, 4 -> 104 points: {small} -> {large}")
     response = world["field"].get(paths[0][1])
-    assert len(response.json()["items"][0]["points"]) == 103
+    items = response.json()["items"]
+    assert len(items) == 2
+    assert sorted(len(item["points"]) for item in items) == [51, 53]
     assert (
         sum(
             point["result"] is not None
-            for point in response.json()["items"][0]["points"]
+            for item in items
+            for point in item["points"]
         )
         == 101
     )

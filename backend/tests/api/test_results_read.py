@@ -26,7 +26,7 @@ def _read(world, *, office=False, client=None):
 def test_office_permission_safe_projection_and_snapshot_trace(
     db_session, make_client
 ):
-    world = _result_world(db_session, make_client)
+    world = _result_world(db_session, make_client, multiple_items=True)
     assert _read(world, office=True, client=world["reader"]).status_code == 403
     role_id = db_session.scalar(
         select(ProjectMemberRole.role_id)
@@ -59,6 +59,10 @@ def test_office_permission_safe_projection_and_snapshot_trace(
     office = _read(world, office=True, client=world["field"])
     assert field.status_code == office.status_code == 200
     assert field.json()["has_defects"] is True
+    assert len(field.json()["items"]) == len(office.json()["items"]) == 2
+    assert [len(item["points"]) for item in field.json()["items"]] == [3, 1]
+    assert field.json()["items"][1]["points"][0]["result"] is None
+    assert office.json()["items"][1]["points"][0]["result"] is None
     answer = field.json()["items"][0]["points"][0]["result"]
     assert answer["recorded_by"] == {"name_zh": name, "is_me": True}
     assert set(answer) == {
@@ -89,7 +93,7 @@ def test_office_permission_safe_projection_and_snapshot_trace(
 def test_voided_results_are_separate_and_cursor_has_no_gaps(
     db_session, make_client
 ):
-    world = _result_world(db_session, make_client)
+    world = _result_world(db_session, make_client, multiple_items=True)
     for index in range(3):
         assert _put(world, {"outcome": "PASS"}).status_code == 201
         row = db_session.scalar(
@@ -108,6 +112,12 @@ def test_voided_results_are_separate_and_cursor_has_no_gaps(
     )
     base = f"/api/v1/inspection-tasks/{world['task_id']}/voided-results"
     assert world["field"].get(base).status_code == 403
+    assert len(field.json()["items"]) == 2
+    assert all(
+        point["result"] is None
+        for item in field.json()["items"]
+        for point in item["points"]
+    )
     revisions, cursor = [], None
     while True:
         params = {"limit": 1}
@@ -172,3 +182,36 @@ def test_legacy_completed_is_not_backfilled_or_changed(
     db_session.refresh(task)
     assert task.status == "COMPLETED" and task.updated_at == before
     assert db_session.scalar(select(InspectionResult)) is None
+
+
+def test_office_draft_snapshot_requires_task_read(db_session, make_client):
+    """IP-R09：結果唯讀權不能繞過草稿 Task 的結構隱藏規則。"""
+    world = _result_world(db_session, make_client)
+    member_role = db_session.scalar(
+        select(ProjectMemberRole.role_id)
+        .join(ProjectMember)
+        .where(
+            ProjectMember.project_id == world["project"].id,
+            ProjectMember.user_id == world["field_user"].id,
+        )
+    )
+    db_session.add(
+        RolePermission(role_id=member_role, code="inspection_result.read")
+    )
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    task.status = "DRAFT"
+    db_session.commit()
+    prefix = f"/api/v1/inspection-tasks/{task.id}"
+    for endpoint in ("/results", "/voided-results"):
+        hidden = world["field"].get(prefix + endpoint)
+        assert hidden.status_code == 404, hidden.text
+        assert hidden.json()["error"]["code"] == "resource.not_found"
+        assert world["admin"].get(prefix + endpoint).status_code == 200
+    db_session.add(
+        RolePermission(role_id=member_role, code="inspection_task.read")
+    )
+    db_session.commit()
+    for endpoint in ("/results", "/voided-results"):
+        visible = world["field"].get(prefix + endpoint)
+        assert visible.status_code == 200, visible.text
+    assert _read(world).status_code == 404

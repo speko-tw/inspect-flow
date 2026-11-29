@@ -77,11 +77,11 @@ def authorize_results(
         and "inspection.use" not in access.module_permissions
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    # IP-R09：內業結果包含快照結構，不能繞過 Task 的 DRAFT 讀取限制。
     if task.status == "DRAFT" and (
         field
         or (
-            write
-            and not access.is_admin
+            not access.is_admin
             and ("inspection_task.read" not in access.project_permissions)
         )
     ):
@@ -267,17 +267,17 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
         ),
     ):
         value = raw.get(name)
-        normalized = value.strip() if value is not None else None
+        normalized = (value.strip() or None) if value is not None else None
         if value is not None and not allowed:
             error(f"/{name}", FieldErrorCode.INVALID)
         elif required and not normalized:
             error(f"/{name}", FieldErrorCode.REQUIRED)
-        elif value is not None:
-            if "\x00" in value:
+        elif normalized is not None:
+            if "\x00" in normalized:
                 error(f"/{name}", FieldErrorCode.INVALID)
-            if len(value) > maximum:
+            if len(normalized) > maximum:
                 error(f"/{name}", FieldErrorCode.TOO_LONG)
-            if name == "severity" and value not in {
+            if name == "severity" and normalized not in {
                 "MINOR",
                 "MODERATE",
                 "SEVERE",
@@ -311,7 +311,7 @@ def validate_result(raw: dict, fields) -> tuple[dict, list[dict]]:
             if field.field_type == "number"
             else (limits.RESULT_TEXT_MAX)
         )
-        if len(original) > maximum:
+        if len(value) > maximum:
             error(path + "/value", FieldErrorCode.TOO_LONG)
         if "\x00" in original or (
             field.field_type == "number" and not _NUMBER.fullmatch(value)

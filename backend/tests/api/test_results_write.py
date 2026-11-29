@@ -12,8 +12,10 @@ from tests.api.test_inspection_planning_api import (
 )
 
 
-def _result_world(db, make_client):
-    """建立已開始的三項次任務，避免以預設結果掩蓋缺項。"""
+def _result_world(
+    db, make_client, *, multiple_items=False, suggested_assignee=False
+):
+    """建立三項次主項目，可另加一個項目驗證讀取分組。"""
     from app.models import ProjectInspectionPoint
 
     world = _planning_world(db, make_client)
@@ -29,12 +31,39 @@ def _result_world(db, make_client):
             )
         )
     db.commit()
-    plan_id, task_id = _dispatched_field_task(world, "逐項作答")
+    if multiple_items:
+        plan = world["admin"].post(
+            f"/api/v1/projects/{world['project'].id}/inspection-plans",
+            json={"name": "多項目作答"},
+        )
+        assert plan.status_code == 201, plan.text
+        plan_id = plan.json()["id"]
+        task = world["admin"].post(
+            f"/api/v1/inspection-plans/{plan_id}/tasks",
+            json={
+                "name": "多項目任務",
+                "item_ids": [
+                    str(world[key].id) for key in ("item", "item_two")
+                ],
+            },
+        )
+        assert task.status_code == 201, task.text
+        task_id = task.json()["id"]
+        dispatched = world["admin"].post(
+            f"/api/v1/inspection-tasks/{task_id}:dispatch"
+        )
+        assert dispatched.status_code == 200, dispatched.text
+    else:
+        plan_id, task_id = _dispatched_field_task(
+            world,
+            "逐項作答",
+            world["field_user"].id if suggested_assignee else None,
+        )
     response = world["field"].post(f"/api/v1/inspection-tasks/{task_id}:start")
     assert response.status_code == 200, response.text
     from app.models import TaskRequirementSnapshot
 
-    item, snapshot = db.execute(
+    rows = db.execute(
         select(TaskInspectionItem, TaskRequirementSnapshot)
         .join(
             TaskRequirementSnapshot,
@@ -42,7 +71,13 @@ def _result_world(db, make_client):
             == TaskInspectionItem.id,
         )
         .where(TaskInspectionItem.task_id == UUID(task_id))
-    ).one()
+        .order_by(TaskInspectionItem.created_at, TaskInspectionItem.id)
+    ).all()
+    item, snapshot = next(
+        (item, snapshot)
+        for item, snapshot in rows
+        if item.project_inspection_item_id == world["item"].id
+    )
     points = db.scalars(
         select(TaskSnapshotPoint)
         .where(TaskSnapshotPoint.snapshot_id == snapshot.id)
@@ -54,6 +89,7 @@ def _result_world(db, make_client):
         task_item=item,
         snapshot=snapshot,
         points=points,
+        task_items=rows,
     )
     return world
 
@@ -114,6 +150,28 @@ def test_one_point_has_no_defaults_and_records_actual_actor(
         ),
         ({"outcome": "PASS", "comment": "x" * 1001}, "/comment", "too_long"),
         ({"outcome": "PASS", "comment": "x\x00y"}, "/comment", "invalid"),
+        ({"outcome": "NA", "na_reason": "x" * 501}, "/na_reason", "too_long"),
+        (
+            {"outcome": "FAIL", "severity": "OTHER", "comment": "缺失"},
+            "/severity",
+            "invalid",
+        ),
+        (
+            {"outcome": "NA", "na_reason": "不適用", "severity": "MINOR"},
+            "/severity",
+            "invalid",
+        ),
+        (
+            {
+                "outcome": "FAIL",
+                "severity": "MINOR",
+                "comment": "缺失",
+                "na_reason": "不適用",
+            },
+            "/na_reason",
+            "invalid",
+        ),
+        ({"outcome": "PASS", "severity": "MINOR"}, "/severity", "invalid"),
     ],
 )
 def test_matrix_errors_are_safe_and_atomic(
@@ -240,6 +298,25 @@ def test_measurement_matrix_precision_limits_and_ownership(
             "required",
         ),
     ]
+    for outcome in ("PASS", "FAIL"):
+        body = {"outcome": outcome}
+        if outcome == "FAIL":
+            body.update(severity="MINOR", comment="缺失")
+        # 缺席的 entry 沒有索引；已提交但空白的值才有 /{i}/value。
+        invalid.append(
+            (dict(body, measurements=entries[:1]), "/measurements", "required")
+        )
+        for index in (0, 1):
+            for blank in ("", " \t\n "):
+                changed = [dict(entry) for entry in entries]
+                changed[index]["value"] = blank
+                invalid.append(
+                    (
+                        dict(body, measurements=changed),
+                        f"/measurements/{index}/value",
+                        "required",
+                    )
+                )
     for bad in ("abc", "1e3", "NaN", "Infinity", "1,000", "+3", "1."):
         invalid.append(
             (
@@ -370,6 +447,11 @@ def test_status_matrix_and_draft_hiding(db_session, make_client, status):
     db_session.commit()
     response = _put(world, {"outcome": "PASS"})
     assert response.status_code == (404 if status == "DRAFT" else 409)
+    assert response.json()["error"]["code"] == (
+        "resource.not_found"
+        if status == "DRAFT"
+        else "inspection_result.task_locked"
+    )
     assert db_session.scalar(select(InspectionResult)) is None
     read = world["field"].get(
         f"/api/v1/field/inspection-tasks/{task.id}/results"
@@ -459,9 +541,42 @@ def test_standard_replacement_rejects_old_point_and_wrong_task(
 
     world = _result_world(db_session, make_client)
     point_id = world["points"][0].source_point_id
-    assert (
-        _put(world, {"outcome": "PASS"}, point_id=uuid4()).status_code == 404
+    assert _put(world, {"outcome": "PASS"}).status_code == 201
+    original = db_session.scalar(select(InspectionResult))
+    assert original is not None
+    original_id, revision = original.id, original.revision
+    other_world = dict(world, item=world["item_two"])
+    _, other_task_id = _dispatched_field_task(other_world, "同專案另一任務")
+    started = world["field"].post(
+        f"/api/v1/inspection-tasks/{other_task_id}:start"
     )
+    assert started.status_code == 200, started.text
+    other = world["field"].get(
+        f"/api/v1/field/inspection-tasks/{other_task_id}/results"
+    )
+    assert other.status_code == 200, other.text
+    other_point = other.json()["items"][0]["points"][0]["point_id"]
+    other_world["task_id"] = other_task_id
+    accepted = _put(other_world, {"outcome": "PASS"}, point_id=other_point)
+    assert accepted.status_code == 201, accepted.text
+    rejected = _put(world, {"outcome": "PASS"}, point_id=other_point)
+    assert rejected.status_code == 404, rejected.text
+    assert rejected.json()["error"]["code"] == "resource.not_found"
+    db_session.refresh(original)
+    assert original.revision == revision
+    assert original.id == original_id
+    assert (
+        db_session.scalar(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"]),
+                InspectionResult.source_point_id == UUID(other_point),
+            )
+        )
+        is None
+    )
+    # 後面的標準換發案例獨立驗證，不讓既有作答影響新點位的建立。
+    db_session.delete(original)
+    db_session.commit()
     from app.db.clock import utc_now
 
     world["snapshot"].is_current = False
@@ -498,7 +613,14 @@ def test_standard_replacement_rejects_old_point_and_wrong_task(
         response.json()["error"]["code"]
         == "inspection_result.standard_changed"
     )
-    assert db_session.scalar(select(InspectionResult)) is None
+    assert (
+        db_session.scalar(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"])
+            )
+        )
+        is None
+    )
     assert (
         _put(
             world, {"outcome": "PASS"}, point_id=new_point.source_point_id
@@ -509,7 +631,7 @@ def test_standard_replacement_rejects_old_point_and_wrong_task(
 
 @pytest.mark.parametrize("first", ["result", "standard"])
 def test_standard_edit_and_result_write_serialize_in_both_orders(
-    db_session, make_client, first
+    db_session, make_client, first, capsys
 ):
     """CMV-AC34 寫入端：真 HTTP 重疊交易，後到的舊點位不再接受。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -522,16 +644,26 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
     world = _result_world(db_session, make_client)
     held, competing, release = Event(), Event(), Event()
     holder = []
+    backend_pids = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
             holder
             and conn is not holder[0]
             and (
-                statement.lstrip().upper().startswith("UPDATE")
-                or "FOR UPDATE" in statement
+                (
+                    conn.dialect.name == "sqlite"
+                    and statement.lstrip().upper().startswith("UPDATE")
+                )
+                or (
+                    conn.dialect.name == "postgresql"
+                    and statement.startswith("SELECT inspection_plans.")
+                    and "FOR UPDATE" in statement
+                )
             )
         ):
+            if conn.dialect.name == "postgresql":
+                backend_pids["waiter"] = _cursor.connection.info.backend_pid
             competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
@@ -554,8 +686,11 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
         )
         if not holder and locked:
             holder.append(conn)
+            if conn.dialect.name == "postgresql":
+                backend_pids["holder"] = _cursor.connection.info.backend_pid
             held.set()
-            assert release.wait(timeout=10), "competing request never started"
+            timeout = 10 if conn.dialect.name == "sqlite" else 20
+            assert release.wait(timeout=timeout), "competitor never waited"
 
     def write():
         return _put(world, {"outcome": "PASS"})
@@ -578,6 +713,43 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
             },
         )
 
+    def confirm_plan_lock_wait(engine):
+        """CMV-AC34：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+        from time import monotonic
+
+        from sqlalchemy import text
+
+        deadline = monotonic() + 10
+        observed = None
+        with engine.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        ) as probe:
+            assert probe.exec_driver_sql("SELECT current_database()").scalar()
+            while monotonic() < deadline:
+                observed = probe.execute(
+                    text(
+                        "SELECT wait_event_type, query, "
+                        "pg_blocking_pids(pid) AS blockers "
+                        "FROM pg_stat_activity WHERE pid = :pid"
+                    ),
+                    {"pid": backend_pids["waiter"]},
+                ).one_or_none()
+                if (
+                    observed is not None
+                    and observed.wait_event_type == "Lock"
+                    and backend_pids["holder"] in observed.blockers
+                    and "FROM inspection_plans" in observed.query
+                    and "FOR UPDATE" in observed.query
+                ):
+                    with capsys.disabled():
+                        print(
+                            f"CMV-AC34 {first}: PostgreSQL Plan lock verified",
+                            flush=True,
+                        )
+                    return
+                release.wait(0.01)
+        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
+
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
     event.listen(engine, "after_cursor_execute", after)
@@ -588,6 +760,10 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
             trailing = pool.submit(edit if first == "result" else write)
             try:
                 assert competing.wait(timeout=10), "no competing SQL update"
+                if engine.dialect.name == "postgresql":
+                    confirm_plan_lock_wait(engine)
+                # SQLite 只有全庫寫鎖，無法以等待事件區分 Plan／Task；
+                # 沿用第一個 UPDATE 的探針，僅 PG 證明 Plan 列鎖等待。
             finally:
                 release.set()
             lead, trail = (
@@ -616,3 +792,99 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
         release.set()
         event.remove(engine, "before_cursor_execute", before)
         event.remove(engine, "after_cursor_execute", after)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "name", "value", "expected"),
+    [
+        ("PASS", "comment", " \t\n ", None),
+        ("NA", "comment", " \t\n ", None),
+        ("PASS", "comment", "  " + "x" * 1000 + "  ", "x" * 1000),
+        ("NA", "na_reason", "  " + "x" * 500 + "  ", "x" * 500),
+        ("FAIL", "severity", " MINOR ", "MINOR"),
+    ],
+    ids=[
+        "blank-pass",
+        "blank-na",
+        "comment-limit",
+        "reason-limit",
+        "severity",
+    ],
+)
+def test_optional_text_normalizes_before_storage_and_limits(
+    db_session, make_client, outcome, name, value, expected
+):
+    """CMV-R02／D4：檢查與保存同一份去前後空白的文字。"""
+    world = _result_world(db_session, make_client)
+    body = {"outcome": outcome}
+    if outcome == "FAIL":
+        body.update(severity="MINOR", comment="缺失")
+    if outcome == "NA":
+        body["na_reason"] = "不適用"
+    body[name] = value
+    response = _put(world, body)
+    assert response.status_code == 201, response.text
+    assert response.json()[name] == expected
+    row = db_session.scalar(select(InspectionResult))
+    assert getattr(row, name) == expected
+
+
+@pytest.mark.parametrize("index,length", [(0, 32), (1, 500)])
+def test_measurement_limits_use_trimmed_value(
+    db_session, make_client, index, length
+):
+    """CMV-R03／D4：文字與數字上限依實際保存值判斷。"""
+    world = _result_world(db_session, make_client)
+    fields = _measurement_fields(db_session, world)
+    entries = [
+        {"field_id": str(field.source_field_id), "value": "值" if i else "3"}
+        for i, field in enumerate(fields)
+    ]
+    entries[index]["value"] = " \t" + "1" * length + "\n "
+    response = _put(world, {"outcome": "PASS", "measurements": entries})
+    assert response.status_code == 201, response.text
+    values = {
+        row["field_id"]: row["value"]
+        for row in response.json()["measurements"]
+    }
+    assert values[str(fields[index].source_field_id)] == "1" * length
+
+
+def test_non_assignee_updates_actual_actor_without_replacing_creator(
+    db_session, make_client
+):
+    """CMV-AC06：建議指派不是作答限制，最後填寫者與建立者分開保存。"""
+    from app.models import Company, InspectionTask
+
+    world = _result_world(db_session, make_client, suggested_assignee=True)
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.assignee_id == world["field_user"].id
+    company = db_session.get(Company, world["field_user_two"].company_id)
+    created = _put(world, {"outcome": "PASS"})
+    assert created.status_code == 201, created.text
+    changed = _put(
+        world,
+        {"outcome": "PASS", "expected_revision": 1},
+        client=world["field_two"],
+    )
+    assert changed.status_code == 200, changed.text
+    row = db_session.scalar(select(InspectionResult))
+    assert row.created_by == world["field_user"].id
+    assert row.updated_by == world["field_user_two"].id
+    assert row.recorded_by_snapshot == {
+        "name_zh": world["field_user_two"].name_zh,
+        "company_name": company.name,
+        "department": world["field_user_two"].department,
+        "is_external_collaborator": False,
+    }
+    assert row.recorded_by_snapshot["name_zh"] != (world["field_user"].name_zh)
+    assert task.assignee_id != row.updated_by
+    assert changed.json()["revision"] == 2
+    answer = world["field"].get(
+        f"/api/v1/field/inspection-tasks/{task.id}/results"
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["items"][0]["points"][0]["result"]["recorded_by"] == {
+        "name_zh": world["field_user_two"].name_zh,
+        "is_me": False,
+    }
