@@ -23,6 +23,7 @@ from app.models.inspection_planning import (
     TaskSnapshotPoint,
     TaskSnapshotTextStandard,
 )
+from app.models.inspection_results import InspectionResult, ResultMeasurement
 from app.models.login_counter import LoginCounter
 from app.models.login_failure import LoginFailure
 from app.models.module_permissions import (
@@ -70,6 +71,8 @@ __all__ = [
     "EvidenceVariant",
     "InspectionPlan",
     "InspectionTask",
+    "InspectionResult",
+    "ResultMeasurement",
     "ProjectInspectionItemChange",
     "ProjectZone",
     "TaskInspectionItem",

@@ -161,6 +161,15 @@ class InspectionTask(AuditMixin, TimestampedBase):
         Uuid, ForeignKey("users.id")
     )
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # CMV-R22：代登資訊獨立保存，不能藏在一般備註；完成驗證由 T3 寫入。
+    proxy_entry: Mapped[bool] = mapped_column(
+        nullable=False, server_default="0"
+    )
+    # 將 NULL 視為資料庫預設，避免 ORM INSERT 帶入歷史 schema 尚未有的欄位。
+    # 未指定預設的資料庫欄位也預設為 NULL，migration 不需另加預設運算式。
+    actual_inspector: Mapped[str | None] = mapped_column(
+        String(100), server_default=text("NULL")
+    )
     # IP-R16：檢查層級於建立時由後端依專案當時的 ``company_role`` 帶入，
     # 之後專案改角色不回改；服務層一律明確寫入，不依賴這個預設。
     # ``server_default`` 與 migration 一致（既有 Task 回填為

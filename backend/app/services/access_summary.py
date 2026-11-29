@@ -28,6 +28,7 @@ FIELD_PERMISSION_CODES: frozenset[str] = frozenset({"inspection_task.inspect"})
 OFFICE_PERMISSION_CODES: frozenset[str] = frozenset(
     {
         "evidence.manage",
+        "inspection_result.follow_up",
         "project_member.manage",
         "project.update",
         "project_inspection_item.edit",
@@ -44,6 +45,8 @@ OFFICE_PERMISSION_CODES: frozenset[str] = frozenset(
         "inspection_task.cancel",
     }
 )
+# CMV D14：更正碼是分類例外，不提供內業或現場入口。
+UNCLASSIFIED_PERMISSION_CODES = frozenset({"inspection_task.correct"})
 # 唯讀碼：專案範圍中以 .read 結尾者。它不代表內業或現場權限
 # （AUT-R08），所以不併入上面兩組。
 READ_ONLY_PERMISSION_CODES: frozenset[str] = frozenset(
