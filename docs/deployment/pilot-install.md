@@ -216,4 +216,4 @@ SQLite 與上傳資料必須放在**本機磁碟，不可用 NFS／CIFS**。容�
 3. 首次發布後在 GHCR package 設定把 visibility 改成 **public**。
 4. 確認匿名 pull 成功，記錄發布來源 SHA，再交安裝者下載同版設定與安裝。
 
-手動 tag 禁止 `latest` 或以數字三段版本開頭；只有完整 `vX.Y.Z` Git tag 更新 latest，rc 等預發布不更新。本工作不建立 tag、不觸發 workflow、不推送 image。正式憑證管理、自動備份、監控及完整 Deployment DoD 留在 0.9.x 的 `pilot-deployment`。
+手動 tag 禁止 `latest` 或以數字三段版本開頭；只有完整 `vX.Y.Z` Git tag 更新 latest，rc 等預發布不更新。本工作不建立 tag、不觸發 workflow、不推送 image。正式客戶部署與上線已依 #871 移至 0.7.x 的 `pilot-deployment`。

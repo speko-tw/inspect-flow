@@ -35,7 +35,7 @@ MVP 核心是本公司人員自己的查核流程（內業派工、現場查核�
 3. 讓照片與查核項目建立明確關聯。
 4. 讓後台可以即時掌握完成度。
 5. 保存可追溯的歷史查核資料。
-6. 為未來 PostgreSQL、NAS／MinIO／S3、離線模式與更完整的工程生命週期系統保留演進空間。
+6. 為未來 PostgreSQL、NAS／MinIO／S3、離線上傳佇列及完整 Offline Sync 與更完整的工程生命週期系統保留演進空間。
 
 ## 服務對象
 
@@ -102,10 +102,10 @@ flowchart LR
 - **Phase 4 — Inspection Planning**：`InspectionPlan`、`InspectionTask`、任務需求快照；查驗項目與查驗點由內業事先給定，MVP 不以間距（interval）自動切分任務為必要流程（見 [KD-36](03-decisions-and-stack.md#kd-36)）。
 - **Phase 5 — Field UI & Admin Dashboard（現場介面與管理後台）**：今日任務、任務詳情、證據檢查清單、狀態；後台交付原定的今日工作量、完成數、完成率、專案進度、工程師進度、唯讀總覽、管理畫面及 Dashboard 查詢 API。完成數與完成率於 0.5.x 依 Task 狀態計算，0.7.x 完成驗證上線後，同一指標改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)）；沒有其他需依證據或伺服器完成驗證才得出的指標。
 - **Phase 6 — Evidence（證據）**：拍照、現場編修並確認產生現場版、上傳、內業加工產生內業版（內業之後編修直接更新內業版本身，不另存新版本）、儲存、Evidence 紀錄（見 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-61](03-decisions-and-stack.md#kd-61)）。
-- **Phase 7 — Completion Validation（完成驗證）**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不另增儀表板指標。
+- **Phase 7 — Completion Validation（完成驗證）**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不另增儀表板指標；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。
 - **Phase 8 — Formal Report Delivery**：Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。完整簽核流程**得**先用空白簽名欄簡化；正式流程見 [OQ-07](05-open-questions.md#oq-07)（依據：架構基準 §15、§20.12）。
 
-- **Phase 9 — Pilot Deployment**：正式部署與維運（#109），涵蓋正式憑證管理、自動備份、監控與完整部署 DoD。Docker 試用部署已提前在 0.6.x（#758）落地：單一 Linux 主機、Docker Compose、持久化儲存；瀏覽器經主機反向代理 HTTPS 連入，代理以 HTTP 轉送同時提供前端與 API 的單一容器（見 [KD-09](03-decisions-and-stack.md#kd-09)）。
+- **Phase 9 — Pilot Deployment**：客戶伺服器部署與上線已依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。Docker 試用部署已提前在 0.6.x（#758）落地：單一 Linux 主機、Docker Compose、持久化儲存；瀏覽器經主機反向代理 HTTPS 連入，代理以 HTTP 轉送同時提供前端與 API 的單一容器（見 [KD-09](03-decisions-and-stack.md#kd-09)）。
 - **Phase 10 — Pilot Hardening & Release Readiness（試營運強化與發布整備）**：依試營運回饋修正問題，強化效能、資安與維運，驗證相容性、備份／還原及報告正確性，完成發布整備。
 
 各 Phase 對應哪份規格、目前狀態與被擋議題，見 [docs/specs/README.md 規格索引](../specs/README.md#index)。
@@ -120,7 +120,7 @@ MVP 的佐證**只收照片**；額外文件拍照並以照片註記說明，報
 
 ### 目前的運作前提（屬第一階段基準，非永久限制）
 
-第一階段採 Online-first、單一後端 host、SQLite、本機持久化儲存與 Linux／Docker Compose（依據：架構基準 §3、§9、§22.1–22.7）。SQLite 的 WAL 設定是建議，見 [KD-08](03-decisions-and-stack.md#kd-08)；Admin／Field 共用同一個 React 專案，見 [KD-12](03-decisions-and-stack.md#kd-12)。
+0.6.x 採 Online-first、單一後端 host、SQLite、本機持久化儲存與 Linux／Docker Compose（依據：架構基準 §3、§9、§22.1–22.7）。SQLite 的 WAL 設定是建議，見 [KD-08](03-decisions-and-stack.md#kd-08)；Admin／Field 共用同一個 React 專案，見 [KD-12](03-decisions-and-stack.md#kd-12)。
 
 ## 明確排除的非目標（第一階段）
 
@@ -147,7 +147,8 @@ Distributed Transaction          完整 Offline Sync Engine
 架構刻意保留以下能力的擴充空間；它們是被排序延後的能力，不是被否決的能力 （依據：架構基準 §35、§1、§10、§22.7、§33）：
 
 ```text
-離線模式 / 完整 Offline Sync              NCR / 缺失（Defect）追蹤
+離線上傳佇列（0.7.x；#811）                NCR / 缺失（Defect）追蹤
+完整 Offline Sync（仍延後）
 QR Code 掃描                             Re-inspection（複查）
 GPS                                      Approval Workflow（簽核流程）
 EXIF 完整解析／保存                       Push Notification
