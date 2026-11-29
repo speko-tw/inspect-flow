@@ -158,7 +158,7 @@
 
 **完成預檢與完成失敗的缺項**：`problems` 為陣列，每項 `{item_id, point_id, kind, field, reason, required, covered}`，只填適用的欄位。`kind`：`result_missing`（項次沒有有效結果，只有照片也算）、`result_invalid`（有結果但不符合目前快照的規則，`field` 指到欄位、`reason` 說明）、`photos_insufficient`（`required`、`covered` 為需要與已有張數）、`needs_reinspection`（項目待重查，`point_id` 為空）。`summary` 含項次總數、已作答數與符合、不符合、不適用各自的數量，供完成前的確認說明使用。完成失敗回 422「完成缺項」，`error.details.problems` 與預檢的 `problems` 同格式。照片「已有 n／需要 m」的畫面提示來自 `field-evidence` 的覆蓋端點，完成預檢才是權威。
 
-**欄位錯誤**：（過渡用法：[api-conventions](../api-conventions/spec.md) 已定義頂層 `error.fields`（API-R10～API-R15），請求欄位錯誤一律用它、`details` 不另立欄位錯誤陣列；本段與下列錯誤、AC 的 `error.details.fields` 是過渡用法，由計畫 T2 改採 `error.fields`，完成缺項 `problems` 仍屬 `details`。）作答、更正、完成與改善登記的業務規則失敗回 422，`error.details.fields` 為陣列 `{field, reason}`；`field` 是 `outcome`、`severity`、`comment`、`na_reason`、`measurements.<field_id>`、`note`、`photo_ids`、`reason`、`proxy_entry`、`actual_inspector`；`reason` 是 `required`、`not_allowed`、`invalid_number`、`too_long`、`unknown_field`、`duplicate`、`not_found`。型別或結構錯誤（例如缺少 `outcome`、`value` 不是字串）走共用的「結構驗證失敗」。`error.details` 為物件，是新增的共用慣例，與 `field-evidence` 同一條，列在計畫 T0，T2 依賴它。
+**欄位錯誤**：（過渡用法：[api-conventions](../api-conventions/spec.md) 已定義頂層 `error.fields`（API-R10～API-R15），請求欄位錯誤一律用它、`details` 不另立欄位錯誤陣列；本段與下列錯誤、AC 的 `error.details.fields` 是過渡用法，由計畫 T2 改採 `error.fields`，完成缺項 `problems` 仍屬 `details`。）作答、更正、完成與改善登記的業務規則失敗回 422，計畫 T2 預定的欄位錯誤內容為陣列 `{field, reason}`；`field` 是 `outcome`、`severity`、`comment`、`na_reason`、`measurements.<field_id>`、`note`、`photo_ids`、`reason`、`proxy_entry`、`actual_inspector`；`reason` 是 `required`、`not_allowed`、`invalid_number`、`too_long`、`unknown_field`、`duplicate`、`not_found`。型別或結構錯誤（例如缺少 `outcome`、`value` 不是字串）走共用的「結構驗證失敗」。目前 `error.details` 為字串陣列；若 CMV T2 擴成物件，由 T2 定義形狀並同步 `field-evidence` 等使用者（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）。
 
 **錯誤**（遵守 [API-R07](../api-conventions/spec.md#需求)；以條列呈現，錯誤碼的唯一來源是程式的錯誤碼列舉，本段只是便於閱讀的說明；AC 與計畫以名稱稱呼）：
 
@@ -331,13 +331,15 @@
 <a id="cmv-q19"></a>
 - **CMV-Q19：** 身分快照的格式與寫入函式、任務開始者與完成者的快照、外部協作人員只處理指派給自己任務的範圍限制，屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)；本規格的結果、更正與改善登記沿用其格式，#550 未合併前先以同欄位結構實作。
 <a id="cmv-q14"></a>
-- **CMV-Q14：與 `field-evidence` 需要對齊的地方。** 本規格不改 `field-evidence` 的檔案；需要對齊的例外已由該規格承接：FEV-R03（完成後取代現場版依 CMV-R11）、FEV-R04 與照片資料規則（改善照片不對應項次、不是總覽）、FEV-R09（改善照片可在 `COMPLETED` 上傳，依 CMV-R13）。其餘共用點由兩份規格各自實作：（1）覆蓋計算需提供每個項次的達標資訊，不適用豁免由本規格套用；（2）`Evidence` 的種類放寬為「總覽、項次佐證、改善複查」三選一，並新增 `result_id`、`follow_up_id`，照片清單預設排除改善照片；（3）FEV-Q3 的完成後現場版與註記更正由本規格承接；（4）完成後更正的現場版取代與改善照片上傳共用 FEV 的上傳驗證函式與已核發報告引用檢查註冊點（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）；（5）`error.details` 物件慣例。`has_result`、已取消任務恢復時才作廢已依裁定在兩份規格一致（FEV-R11、IP-R04）。
+- **CMV-Q14：與 `field-evidence` 需要對齊的地方。** 本規格不改 `field-evidence` 的檔案；需要對齊的例外已由該規格承接：FEV-R03（完成後取代現場版依 CMV-R11）、FEV-R04 與照片資料規則（改善照片不對應項次、不是總覽）、FEV-R09（改善照片可在 `COMPLETED` 上傳，依 CMV-R13）。其餘共用點由兩份規格各自實作：（1）覆蓋計算需提供每個項次的達標資訊，不適用豁免由本規格套用；（2）`Evidence` 的種類放寬為「總覽、項次佐證、改善複查」三選一，並新增 `result_id`、`follow_up_id`，照片清單預設排除改善照片；（3）FEV-Q3 的完成後現場版與註記更正由本規格承接；（4）完成後更正的現場版取代與改善照片上傳共用 FEV 的上傳驗證函式與已核發報告引用檢查註冊點（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）；（5）`error.details` 目前維持字串陣列；若 CMV T2 擴成物件，由 T2 定義形狀並同步 FEV 等使用者（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）。`has_result`、已取消任務恢復時才作廢已依裁定在兩份規格一致（FEV-R11、IP-R04）。
 <a id="cmv-q15"></a>
 - **CMV-Q15：** [OQ-07](../../intents/05-open-questions.md#oq-07)（報告如何呈現三種結果、嚴重度與改善狀態）屬 0.8.x；本規格只保證資料可由結果與快照讀取。
 <a id="cmv-q16"></a>
-- **CMV-Q16：** `domain-model` 的 `Result` 草稿條目，與 `state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）的同步，待 [#538](https://github.com/speko-tw/inspect-flow/issues/538) 與 `field-evidence` 的規格 PR 合併後處理，列在計畫 T0。
+- **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）的同步見計畫 T0。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#875）：完成 T0 共用規格同步，`inspection-planning` 的 `:complete` 介面補列選填 `proxy_entry`、`actual_inspector`；`error.details` 現行契約維持字串陣列，若 CMV T2 擴成物件，由 T2 定義並同步 FEV（2026-11-29）。依[負責人工作單指示](https://github.com/speko-tw/inspect-flow/issues/875#issuecomment-7256076611)。
 
 - 規格澄清（#760）：CMV-R01 用語修正為「整個查核項目」，與查核項目／項次層級一致。
 

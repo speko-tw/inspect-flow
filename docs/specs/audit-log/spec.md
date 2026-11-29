@@ -243,6 +243,16 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 `inspection_task.location_updated` 的 `zone_id` 與 `location_text` 可為空值，以表達移除分區或補充文字。`inspection_task.items_updated` 的 `items` 用 `{項目 ID: 名稱}` 對照而非陣列，因為 ALG-R10 會把陣列排序，元素為物件時無法比較；對照表同時保留 ID 與名稱且不依賴順序。Task 刪除、取消、恢復、地點修改、名稱修改、草稿 Task 查核項目替換及專案查核項目修改、刪除、停用與恢復事件，均須與對應資料變更在同一交易內寫入；草稿 Task 查核項目替換失敗或回滾時不留事件。`project_inspection_item.updated` 每次都記錄重新查核選擇；未改變的標準文字欄位不重複記錄。
 
+<a id="completion-validation-事件"></a>
+## `completion-validation` 事件
+
+依 [CMV-R17、CMV-AC26](../completion-validation/spec.md#需求) 登記完成後更正與改善複查事件。兩者都帶專案脈絡，依 ALG-R24 標記 `project_scoped` 並填 `project_id`；與各自的資料變更在同一交易寫入，更正無變動時不寫事件。
+
+| 事件代碼 | 什麼時候寫 | `entity_type` | `project_scoped` | `before` | `after` |
+|---|---|---|---|---|---|
+| `inspection_task.corrected` | 完成後更正結果或照片資料 | `inspection_task` | `true` | 更正前的目標與欄位值 | `project_id`、更正目標、變更後欄位值及原因（若有） |
+| `inspection_result.follow_up_registered` | 登記改善複查 | `inspection_result` | `true` | 空值 | `project_id`、Task、項次、複查結果、說明、照片數 |
+
 <a id="field-evidence-事件"></a>
 ## `field-evidence` 照片圖層事件
 
