@@ -441,7 +441,7 @@ it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', asyn
   setup()
   await screen.findByRole('region', { name: '查核逾期' })
   expect(api.listOverduePlans).toHaveBeenCalledWith(undefined)
-  fireEvent.click(screen.getByText('展開逾期明細'))
+  fireEvent.click(await screen.findByText('展開逾期明細'))
   expect(document.querySelector('.dashboard-overdue details')).toHaveAttribute(
     'open',
   )
