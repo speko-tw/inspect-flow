@@ -28,12 +28,12 @@
 
 ### #811 0.7.x 離線佇列與重載恢復（草稿任務分解，待團隊同意）
 
-以下是供後續 PR 討論的拆分提案，不是已核准或可開工任務。T11～T17 共同 gate 為本規格 PR 經團隊同意並更新本 plan 與索引；此外各任務須先解除其列出的政策／外部契約 gate，未滿足前一律 `blocked`，不建立 task issue、不宣稱凍結或開工。FEV-Q18 的 DB schema、欄位版本及 marker 編碼由對應實作 PR 設計，不是所有任務共同 gate。T11 的 server snapshot API／原子檢查契約先於儲存與補傳；若團隊不採此提案，先更新規格和任務依賴。
+以下是供後續 PR 討論的拆分提案，不是已核准或可開工任務。T11～T17 共同 gate 為本規格 PR 經團隊同意並更新本 plan 與索引；此外各任務須先解除其列出的政策／外部契約 gate，未滿足前一律 `blocked`，不建立 task issue、不宣稱凍結或開工。FEV-Q18 只有政策（TTL／容量／session expiry 清理原則）與外部契約（snapshot API 等）會阻擋；DB schema、欄位版本、工作副本格式／尺寸／表示版本及 cleanup marker／generation 編碼由對應實作 PR 設計並在說明記錄，不是任何任務的 gate。T11 的 server snapshot API／原子檢查契約先於儲存與補傳；若團隊不採此提案，先更新規格和任務依賴。
 
 | ID | 內容 | 改動的檔案（候選範圍，待 gate 後依實際程式盤點） | 依賴 | 對應 AC | Issue |
 | --- | --- | --- | --- | --- | --- |
 | T11 | 後端快照 revision 上傳契約：sealed request 帶預期 revision；在新 request 寫入交易內比對目前 snapshot，mismatch 回規格裁定的需處理錯誤；原成功冪等鍵仍授權優先後回原結果；更新 API schema、指紋、真後端並行／重放測試。 | `backend/app/api/v1/evidence.py`、`backend/app/services/evidence.py`、`backend/app/models/evidence.py`（若需欄位）、`backend/tests/api/test_evidence_upload.py`、`backend/tests/api/test_evidence_reauthorization.py`、`backend/tests/api/test_evidence_upload_postgresql.py`、API 文件 | 本規格 PR 團隊同意；snapshot API、原子比對、錯誤碼、fingerprint 與相容契約待團隊審議（FEV-Q18） | FEV-AC42、AC44、AC45 | 尚未建立 |
-| T12 | IndexedDB 草稿與 sealed request 儲存層：工作副本格式、schema migration、單調版本／交易寫入、quota／資料完整性錯誤、owner generation、同帳本機隔離、成功／登出清理。 | `frontend/src/field/evidence/` 新增 persistence module 與測試、`frontend/src/auth/` 登出整合、`frontend/src/auth/LogoutButton.tsx`（若裁定允許）、必要型別／測試 | 本規格 PR 團隊同意；TTL／容量政策解除；T11 外部 API 契約；schema／marker／generation 由本任務設計 | FEV-AC41、AC44、AC46 | 尚未建立 |
+| T12 | IndexedDB 草稿與 sealed request 儲存層：工作副本格式、schema migration、單調版本／交易寫入、quota／資料完整性錯誤、owner generation、同帳本機隔離、成功／登出清理。 | `frontend/src/field/evidence/` 新增 persistence module 與測試、`frontend/src/auth/` 登出整合、`frontend/src/auth/LogoutButton.tsx`（若裁定允許）、必要型別／測試 | 本規格 PR 團隊同意；僅受 TTL／容量／session expiry 清理政策與 T11 外部 API 契約阻擋；工作副本格式／尺寸／表示版本、schema、marker／generation 由本任務設計，不阻擋 | FEV-AC41、AC44、AC46 | 尚未建立 |
 | T13 | 前景補傳 scheduler 與 request claim：僅頁面開啟且網路恢復時送出；重試預算／manual state 持久化；多 tab IDB claim；401、撤權、Task 完成與 snapshot mismatch 分類；ACK 遺失同鍵同 bytes 重放。 | `frontend/src/field/evidence/useUploadQueue.ts`、`evidenceApi.ts`、queue hooks 與測試 | T11、T12；相關政策／外部契約 gate | FEV-AC42～AC45 | 尚未建立 |
 | T14 | 最小靜態恢復 shell Service Worker：版本化靜態 allowlist、排除認證/API/照片/報告/token、upgrade 與未知 schema 保留；production build 與 cache 測試，不做 background sync。 | `frontend/src/` SW/registration/bootstrap（實際入口待盤點）、`frontend/vite.config.ts`、`frontend/package.json`（若需工具）、`frontend/scripts/check-pwa.mjs`、manifest 與相關測試 | T12、T15；Service Worker 更新／接管行為原則經團隊審議（FEV-Q18） | FEV-AC46、AC47 | 尚未建立 |
 | T15 | 製作 0.7 草稿／佇列恢復互動原型，整理試用腳本並取得負責人親自操作核可；此為原型關卡，不含產品 UI 實作。 | `docs/specs/field-evidence/ui-field-queue-prototype.html`、試用腳本 | 本規格 PR 團隊同意；不依賴 T12、T13、T14 | FEV-AC47（原型／試用準備） | 尚未建立 |
