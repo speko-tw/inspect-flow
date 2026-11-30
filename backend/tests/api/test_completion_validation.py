@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
+from app.api.errors import ErrorCode
 from app.models import InspectionResult, InspectionTask
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
@@ -155,29 +156,41 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
 @pytest.mark.parametrize(
     ("body", "code", "field_code"),
     [
-        ({"proxy_entry": True}, "inspection_result.invalid", "required"),
+        (
+            {"proxy_entry": True},
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "required",
+        ),
         (
             {"proxy_entry": True, "actual_inspector": " \t "},
-            "inspection_result.invalid",
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
             "required",
         ),
         (
             {"actual_inspector": "someone"},
-            "inspection_result.invalid",
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
             "invalid",
         ),
         (
             {"proxy_entry": True, "actual_inspector": "x" * 101},
-            "inspection_result.invalid",
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
             "too_long",
         ),
         (
             {"proxy_entry": True, "actual_inspector": "x\x00y"},
-            "inspection_result.invalid",
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
             "invalid",
         ),
-        ({"all_points_satisfied": True}, "request.validation_failed", None),
-        ({"proxy_entry": 1}, "request.validation_failed", None),
+        (
+            {"all_points_satisfied": True},
+            ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            None,
+        ),
+        (
+            {"proxy_entry": 1},
+            ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            None,
+        ),
     ],
 )
 def test_proxy_errors_do_not_complete(

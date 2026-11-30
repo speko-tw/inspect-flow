@@ -1186,6 +1186,17 @@ def complete_inspection_task(
     """CMV-R09：預檢與完成使用同一驗證器，保留既有服務入口。"""
     from app.services.completion_validation import complete_task
 
+    operator = get_current_operator(session)
+    access = calculate_effective_access(
+        session, user_id=operator.id, project_id=task.project_id
+    )
+    if not access.is_admin and (
+        not access.is_active
+        or "inspection.use" not in access.module_permissions
+        or "inspection_task.inspect" not in access.project_permissions
+        or task.project_id not in access.project_memberships
+    ):
+        raise PlanningError("authorization.forbidden")
     return complete_task(
         session,
         task,
