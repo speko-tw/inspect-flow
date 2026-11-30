@@ -430,7 +430,15 @@ def test_dom_ac79_report_columns_and_migration_roundtrip(engine, creator):
         session.commit()
         company_id = company.id
     config = _alembic_config()
-    command.downgrade(config, "c876a1b2c3d4")
+    command.downgrade(config, "c878a1b2c3d4")
+    # 公司欄位降版不應撤回 main 已有的完成身分快照。
+    assert "completed_by_snapshot" in {
+        column["name"]
+        for column in inspect(engine).get_columns("inspection_tasks")
+    }
+    assert "report_name" not in {
+        column["name"] for column in inspect(engine).get_columns("companies")
+    }
     with engine.connect() as connection:
         assert (
             connection.scalar(
