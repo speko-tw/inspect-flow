@@ -111,6 +111,56 @@ jobs:
               --shell /usr/sbin/nologin inspectflow-ci
           fi
           APP_TEST_USER="$(getent passwd 999 | cut -d: -f1)"
+          sudo -u "$APP_TEST_USER" /usr/bin/id
+          PYTEST_PATH="$GITHUB_WORKSPACE/backend/.venv/bin/pytest"
+          PYTHON_PATH="$GITHUB_WORKSPACE/backend/.venv/bin/python"
+          PYTEST_SHEBANG="$(head -n 1 "$PYTEST_PATH" | sed 's/^#!//; s/ .*//')"
+          PYTEST_REAL="$(readlink -f "$PYTEST_PATH")"
+          PYTHON_REAL="$(readlink -f "$PYTHON_PATH")"
+          PYTEST_INTERPRETER="$(readlink -f "$PYTEST_SHEBANG")"
+          namei -l "$PYTEST_PATH"
+          namei -l "$PYTEST_REAL"
+          namei -l "$PYTHON_PATH"
+          namei -l "$PYTHON_REAL"
+          namei -l "$PYTEST_SHEBANG"
+          namei -l "$PYTEST_INTERPRETER"
+          TRAVERSE_DIRS="$(python3 - \
+            "$PYTEST_PATH" "$PYTEST_REAL" "$PYTHON_PATH" \
+            "$PYTHON_REAL" "$PYTEST_SHEBANG" "$PYTEST_INTERPRETER" <<'PY'
+          import pathlib
+          import sys
+
+          directories = set()
+          for value in sys.argv[1:]:
+              if not value:
+                  continue
+              path = pathlib.Path(value)
+              for parent in (path.absolute().parent, path.resolve().parent):
+                  directories.update(parent.parents)
+                  directories.add(parent)
+          for directory in sorted(
+              directories, key=lambda item: (len(item.parts), str(item))
+          ):
+              print(directory)
+          PY
+          )"
+          RUNNER_UID="$(id -u)"
+          while IFS= read -r directory; do
+            if ! sudo -u "$APP_TEST_USER" test -x "$directory"; then
+              OWNER_UID="$(stat -c %u "$directory")"
+              if [ "$OWNER_UID" != "$RUNNER_UID" ]; then
+                printf 'UID 999 cannot traverse %s (owner uid %s)\n' \
+                  "$directory" "$OWNER_UID" >&2
+                exit 1
+              fi
+              sudo chmod o+x -- "$directory"
+              sudo -u "$APP_TEST_USER" test -x "$directory"
+            fi
+          done <<< "$TRAVERSE_DIRS"
+          sudo -u "$APP_TEST_USER" test -x "$PYTEST_PATH"
+          sudo -u "$APP_TEST_USER" test -x "$PYTHON_PATH"
+          sudo -u "$APP_TEST_USER" "$PYTHON_PATH" --version
+          sudo -u "$APP_TEST_USER" "$PYTEST_PATH" --version
           (
             cd backend
             sudo -u "$APP_TEST_USER" env \
