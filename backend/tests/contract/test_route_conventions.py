@@ -114,23 +114,47 @@ def test_all_api_routes_are_prefixed_with_api_v1() -> None:
         assert path.startswith("/api/v1/"), path
 
 
-def test_documentation_routes_are_not_api_routes() -> None:
-    """API-AC01: the framework's own documentation routes exist on
-    the app but are not ``APIRoute`` instances, so the prefix check
-    above never has to consider them.
-    """
+def test_documentation_routes_are_disabled_by_default(
+    monkeypatch, tmp_path
+) -> None:
+    """API-AC01：正式環境預設不公開 API 文件。"""
+    (tmp_path / "index.html").write_text("<main>DEMO</main>")
+    monkeypatch.delenv("INSPECTFLOW_ENABLE_API_DOCS", raising=False)
+    monkeypatch.setenv("INSPECTFLOW_STATIC_DIR", str(tmp_path))
+    app = create_app()
+    client = TestClient(app)
+
+    documentation_paths = {
+        "/openapi.json",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/redoc",
+    }
+    assert not documentation_paths & {
+        getattr(route, "path", None) for route in app.routes
+    }
+    for path in documentation_paths:
+        assert client.get(path).status_code == 404
+
+
+def test_documentation_routes_can_be_enabled_by_environment(
+    monkeypatch,
+) -> None:
+    """API-AC01：維護時可明確開啟 API 文件。"""
+    monkeypatch.setenv("INSPECTFLOW_ENABLE_API_DOCS", "true")
     app = create_app()
 
-    doc_paths = {"/openapi.json", "/docs", "/docs/oauth2-redirect"}
-    matching_routes = [
-        route
-        for route in app.routes
-        if getattr(route, "path", None) in doc_paths
-    ]
-
-    assert len(matching_routes) >= len(doc_paths)
-    for route in matching_routes:
-        assert not isinstance(route, APIRoute), route.path
+    documentation_paths = {
+        "/openapi.json",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/redoc",
+    }
+    paths = {getattr(route, "path", None) for route in app.routes}
+    assert documentation_paths <= paths
+    for route in app.routes:
+        if getattr(route, "path", None) in documentation_paths:
+            assert not isinstance(route, APIRoute), route.path
 
 
 def test_health_response_content_type_is_json() -> None:

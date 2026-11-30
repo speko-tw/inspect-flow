@@ -9,6 +9,13 @@ services:
     volumes:
       - ${INSPECTFLOW_DATA_DIR:-inspectflow-data}:/data${INSPECTFLOW_SELINUX:-}
     restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,uid=999,gid=999,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -26,6 +33,13 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,uid=999,gid=999,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
@@ -50,6 +64,7 @@ services:
       INSPECTFLOW_DATABASE_URL: sqlite:////data/inspectflow.db
       INSPECTFLOW_EVIDENCE_STORAGE_ROOT: /uploads
       INSPECTFLOW_BASE_PATH: ${INSPECTFLOW_BASE_PATH:-}
+      INSPECTFLOW_ENABLE_API_DOCS: ${INSPECTFLOW_ENABLE_API_DOCS:-}
       # YAML 續行不插入空白，讓巢狀插值保持完整並符合行寬限制。
       INSPECTFLOW_FORWARDED_ALLOW_IPS: "\
         ${INSPECTFLOW_FORWARDED_ALLOW_IPS:-127.0.0.1,\
@@ -93,6 +108,13 @@ services:
       retries: 3
       start_period: 10s
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=999,gid=999,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:

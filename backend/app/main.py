@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 
 import logging
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -81,8 +82,15 @@ def create_app() -> FastAPI:
         logger.info("%s", release_identity())
         yield
 
+    enable_api_docs = os.environ.get(
+        "INSPECTFLOW_ENABLE_API_DOCS", ""
+    ).lower() in {"1", "true", "yes"}
     app = FastAPI(
-        dependencies=[Depends(bind_request_scope)], lifespan=lifespan
+        dependencies=[Depends(bind_request_scope)],
+        lifespan=lifespan,
+        docs_url="/docs" if enable_api_docs else None,
+        redoc_url="/redoc" if enable_api_docs else None,
+        openapi_url="/openapi.json" if enable_api_docs else None,
     )
     register_error_handlers(app)
     app.add_middleware(NoStoreMiddleware)

@@ -45,6 +45,8 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -67,17 +69,82 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      INSPECTFLOW_IMAGE_TAG: ci-test
+      INSPECTFLOW_DATA_DIR: ${{ runner.temp }}/inspectflow-data
+      INSPECTFLOW_UPLOADS_DIR: ${{ runner.temp }}/inspectflow-uploads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - run: cd backend && uv sync --locked
+
       - run: python3 scripts/check-compose-config.py
       - name: Build without publishing
         run: |
           docker build --build-arg INSPECTFLOW_COMMIT="${GITHUB_SHA:0:7}" \
             -t ghcr.io/speko-tw/inspect-flow:ci-test .
       - name: Smoke test
-        env:
-          INSPECTFLOW_IMAGE_TAG: ci-test
         run: |
+          mkdir -p "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
+          sudo chown -R 999:999 \
+            "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
+          sudo chmod 750 "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
+          docker compose up -d --wait --wait-timeout 120
+          curl --fail http://127.0.0.1:8080/api/v1/health
+          (
+            cd backend
+            sudo -u '#999' env \
+              PYTHONDONTWRITEBYTECODE=1 \
+              INSPECTFLOW_LIVE_API_URL=http://127.0.0.1:8080 \
+              INSPECTFLOW_DATABASE_URL="sqlite:///$INSPECTFLOW_DATA_DIR/inspectflow.db" \
+              INSPECTFLOW_EVIDENCE_STORAGE_ROOT="$INSPECTFLOW_UPLOADS_DIR" \
+              .venv/bin/pytest -p no:cacheprovider \
+              tests/contract/test_multipart_conventions.py::test_field_evidence_endpoint_rejects_json_and_accepts_multipart
+          )
+          docker compose exec -T app sh -ec '
+            test "$(stat -c %u:%g /app)" = 0:0
+            test "$(stat -c %u:%g /opt/venv)" = 0:0
+            test "$(stat -c %u:%g /VERSION)" = 0:0
+            test "$(id -u)" = 999
+            test ! -w /app
+            test ! -w /opt/venv
+            test -w /data
+            test -w /uploads
+            test -w /tmp
+            printf DEMO > /uploads/ci-smoke.txt
+          '
+          docker compose exec -T app sh -ec '
+            test "$(find /uploads -type f | wc -l)" -ge 2
+          '
+          docker compose down
+          BEFORE="$(docker compose run --rm --no-deps -T \
+            --entrypoint /bin/sh app -ec \
+            'find /data /uploads -type f -exec sha256sum {} \; | sort')"
+          BACKUP_PATH="$RUNNER_TEMP/inspectflow-ci-backup.tar.gz"
+          docker compose run --rm --no-deps -T --entrypoint tar app \
+            -czf - /data /uploads > "$BACKUP_PATH"
+          gzip -t "$BACKUP_PATH"
+          tar -tzf "$BACKUP_PATH" > /dev/null
+          docker compose run --rm --no-deps -T \
+            --entrypoint /bin/sh app -ec \
+            'find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+          docker compose run --rm --no-deps -T --entrypoint tar app \
+            -xzf - -C / < "$BACKUP_PATH"
+          AFTER="$(docker compose run --rm --no-deps -T \
+            --entrypoint /bin/sh app -ec \
+            'find /data /uploads -type f -exec sha256sum {} \; | sort')"
+          test "$BEFORE" = "$AFTER"
           docker compose up -d --wait --wait-timeout 120
           curl --fail http://127.0.0.1:8080/api/v1/health
       - name: Show logs on failure
@@ -85,4 +152,10 @@ jobs:
         run: docker compose logs
       - name: Clean up
         if: always()
-        run: docker compose down -v
+        run: |
+          docker compose down -v
+          test -n "$RUNNER_TEMP"
+          test "$INSPECTFLOW_DATA_DIR" = "$RUNNER_TEMP/inspectflow-data"
+          test "$INSPECTFLOW_UPLOADS_DIR" = "$RUNNER_TEMP/inspectflow-uploads"
+          sudo rm -rf -- "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
+          rm -f -- "$RUNNER_TEMP/inspectflow-ci-backup.tar.gz"
