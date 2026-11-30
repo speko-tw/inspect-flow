@@ -2,12 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import Response
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Message, Receive, Scope, Send
 
 from app.api.batch import (
     MAX_BATCH_ITEMS,
@@ -43,10 +45,66 @@ from app.services.users import (
     set_is_active,
 )
 
+LOGO_MULTIPART_OVERHEAD_MAX = 64 * 1024
+
+
+async def _read_bounded_logo_body(receive: Receive) -> list[Message]:
+    """在 FastAPI 驗證前讀取有界本文，避免 parser 無上限寫入暫存檔。"""
+    body_limit = LOGO_MAX_BYTES + LOGO_MULTIPART_OVERHEAD_MAX
+    messages: list[Message] = []
+    body_bytes = 0
+    while True:
+        message = await receive()
+        messages.append(message)
+        if message["type"] == "http.request":
+            body_bytes += len(message.get("body", b""))
+            if body_bytes > body_limit:
+                raise _profile_error(
+                    InvalidProfileFieldError("logo", "too_long")
+                )
+            if not message.get("more_body", False):
+                break
+        elif message["type"] == "http.disconnect":
+            break
+    return messages
+
+
+class CompanyRoute(APIRoute):
+    """DOM-R81：在 multipart parser 寫入暫存檔前限制上傳本文。"""
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["method"] != "PUT" or not scope["path"].endswith("/logo"):
+            await super().handle(scope, receive, send)
+            return
+
+        body_limit = LOGO_MAX_BYTES + LOGO_MULTIPART_OVERHEAD_MAX
+        content_length = dict(scope["headers"]).get(b"content-length")
+        if content_length and content_length.isdigit():
+            if int(content_length) > body_limit:
+                raise _profile_error(
+                    InvalidProfileFieldError("logo", "too_long")
+                )
+
+        messages = await _read_bounded_logo_body(receive)
+
+        message_index = 0
+
+        async def replay_body() -> Message:
+            nonlocal message_index
+            if message_index < len(messages):
+                message = messages[message_index]
+                message_index += 1
+                return message
+            return await receive()
+
+        await super().handle(scope, replay_body, send)
+
+
 router = APIRouter(
     prefix="/companies",
     tags=["companies"],
     dependencies=[Depends(require_admin, scope="function")],
+    route_class=CompanyRoute,
 )
 
 _DEFAULT_PAGE_SIZE = 50
@@ -430,16 +488,16 @@ def patch_report_profile(
 @router.put("/{company_id}/logo")
 async def put_company_logo(
     company_id: UUID,
-    request: Request,
+    file: UploadFile,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> ReportProfileResponse:
-    """DOM-R81：串流讀取至上限即拒絕，不信任檔名或 Content-Type。"""
-    company = _get_company(db, company_id)
+    """DOM-R81：以 multipart 串流讀取至上限，不信任檔名或 MIME。"""
     chunks = bytearray()
-    async for chunk in request.stream():
+    while chunk := await file.read(64 * 1024):
         if len(chunks) + len(chunk) > LOGO_MAX_BYTES:
             raise _profile_error(InvalidProfileFieldError("logo", "too_long"))
         chunks.extend(chunk)
+    company = _get_company(db, company_id)
     # 等待本文時權限可能被收回；持久化前重新確認目前帳號。
     user = get_current_operator(db)
     db.refresh(user)

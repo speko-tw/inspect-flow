@@ -218,9 +218,9 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 
 ## 公司報告資料與 Logo（#873）
 
-負責人 2026-11-29 直接指示，於同一 PR 更新規格與實作（[來源](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)）。沿用公司 Admin 權限、現有表單與共用 Storage，不做報告產出或報告角色與實際公司的對應流程。新增獨立報告資料／Logo 區塊，屬既有公司詳情的選填欄位擴充，不新增操作流程或重大改版。
+負責人 2026-11-29 直接指示，於同一 PR 更新規格與實作（[來源](https://github.com/speko-tw/inspect-flow/issues/873)）。沿用公司 Admin 權限、現有表單與共用 Storage，不做報告產出或報告角色與實際公司的對應流程。新增獨立報告資料／Logo 區塊，屬既有公司詳情的選填欄位擴充，不新增操作流程或重大改版。
 
-1. `Company` 與可逆 migration 加可空欄位；API 提供 `GET/PATCH /companies/{id}/report-profile`、`PUT/GET/DELETE /companies/{id}/logo`。Logo PUT 本文是原始圖片二進位，服務層依內容驗證與正規化；不改既有清單／改名 API。
+1. `Company` 與可逆 migration 加可空欄位；API 提供 `GET/PATCH /companies/{id}/report-profile`、`PUT/GET/DELETE /companies/{id}/logo`。Logo PUT 使用 `multipart/form-data` 上傳名為 `file` 的圖片，服務層依內容驗證與正規化；不改既有清單／改名 API。
 2. 報告資料 service 一次驗完才寫入；Logo 更換自行完成提交，失敗清理新鍵，成功後清理舊鍵；沿用照片設定根目錄，孤兒盤點加入公司鍵；事件目錄同步 audit-log；同步 KD-23、glossary 及 admin-dashboard ADM-R55 的公司欄位描述。
 3. 公司詳情沿用頁內表單、危險操作確認、未存導覽保護、共用 token；錯誤依後端欄位位置定位，未知位置保留一般錯誤。
 4. DOM-AC79 由 tests/db/test_company.py 在 SQLite／CI PostgreSQL 跑 migration；AC80／81 由真實 API、服務失敗與備份根目錄還原測試，加前端元件與真後端瀏覽器走查。整體 `make check`。

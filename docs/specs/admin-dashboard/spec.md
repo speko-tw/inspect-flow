@@ -333,4 +333,4 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 
 - 規格澄清（#806）：ADM-R50 補本人 `/settings/template-suggestions/*` 與審核 `/templates/suggestions/*` 子路由，沿 TPL-R34／R36 的登入與管理權限，不新增全域導覽。
 
-- 範圍變更（負責人指示，#873）：ADM-R55 的公司詳情補報告資料／Logo 獨立編輯區塊，欄位與驗收由 domain-model DOM-R80～R82、DOM-AC79～AC81 承接；不新增公司 edit 路由。[直接指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)及[統一編號追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)。
+- 範圍變更（負責人指示，#873）：ADM-R55 的公司詳情補報告資料／Logo 獨立編輯區塊，欄位與驗收由 domain-model DOM-R80～R82、DOM-AC79～AC81 承接；不新增公司 edit 路由。[直接指示](https://github.com/speko-tw/inspect-flow/issues/873)、[統一編號裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)及[報告用公司資料追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。

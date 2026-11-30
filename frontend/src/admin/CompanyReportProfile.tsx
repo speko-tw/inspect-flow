@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { withBasePath } from '../basePath'
 import { HttpError, httpErrorMessage, request } from '../http'
 import { ConfirmBox } from '../ui/ConfirmBox'
@@ -10,7 +16,7 @@ import './company-report-profile.css'
 const fields = [
   ['report_name', '報告用完整名稱', 256],
   ['report_name_en', '英文名稱', 256],
-  ['tax_id', '統一編號', 8],
+  ['tax_id', '統一編號（8 位數字）', 8],
   ['address', '地址', 512],
   ['phone', '電話', 64],
   ['fax', '傳真', 64],
@@ -23,15 +29,19 @@ const groups = [
 ]
 type FieldName = (typeof fields)[number][0]
 type Profile = Record<FieldName, string | null> & { has_logo: boolean }
-
-/** DOM-R80～R82：獨立修改入口；沿用公司詳情的未儲存導覽保護。 */
-export function CompanyReportProfile({
-  companyId,
-  onDirty,
-}: {
+type ProfileProps = {
   companyId: string
   onDirty: (dirty: boolean) => void
-}) {
+}
+
+/** DOM-R80～R82：獨立修改入口；沿用公司詳情的未儲存導覽保護。 */
+export function CompanyReportProfile(props: ProfileProps) {
+  // 每家公司各自持有草稿與請求生命週期，避免切換時沿用舊狀態。
+  return <CompanyReportProfileForm key={props.companyId} {...props} />
+}
+
+/** 以公司為生命週期管理報告資料、草稿及非同步回應。 */
+function CompanyReportProfileForm({ companyId, onDirty }: ProfileProps) {
   const path = `/companies/${encodeURIComponent(companyId)}`
   const [profile, setProfile] = useState<Profile | null>(null)
   const [draft, setDraft] = useState<Profile | null>(null)
@@ -47,31 +57,46 @@ export function CompanyReportProfile({
   const [remove, setRemove] = useState(false)
   const [cancel, setCancel] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const loadSequence = useRef(0)
   const root = useRef<HTMLElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const dirty =
     file !== null ||
-    (editing && fields.some(([name]) => draft?.[name] !== profile?.[name]))
+    (editing &&
+      fields.some(
+        ([name]) => (draft?.[name] ?? '') !== (profile?.[name] ?? ''),
+      ))
 
   useEffect(() => {
     onDirty(dirty)
   }, [dirty, onDirty])
-  useEffect(() => {
-    let active = true
-    request<Profile>(`${path}/report-profile`)
+  const loadProfile = useCallback(() => {
+    const sequence = ++loadSequence.current
+    const requestedPath = path
+    return request<Profile>(`${requestedPath}/report-profile`)
       .then((value) => {
-        if (active) {
+        if (sequence === loadSequence.current) {
           setProfile(value)
           setDraft(value)
         }
       })
       .catch((caught) => {
-        if (active) setError(httpErrorMessage(caught))
+        if (sequence === loadSequence.current) {
+          setError(httpErrorMessage(caught))
+        }
       })
-    return () => {
-      active = false
-    }
+      .finally(() => {
+        if (sequence === loadSequence.current) setLoading(false)
+      })
   }, [path])
+
+  useEffect(() => {
+    void loadProfile()
+    return () => {
+      loadSequence.current += 1
+    }
+  }, [loadProfile])
 
   useLayoutEffect(() => {
     if (!error || !fieldError || busy) return
@@ -98,7 +123,10 @@ export function CompanyReportProfile({
       target === 'tax_id'
         ? '統一編號有填時須恰為 8 位數字。'
         : target === 'logo'
-          ? 'Logo 須為 PNG、JPEG 或 WebP，單張 2 MB 以下、400 萬像素以下。'
+          ? caught instanceof HttpError &&
+            caught.fields?.[0]?.code === 'field.processed_too_large'
+            ? '處理後檔案仍超過 2 MB，請縮小尺寸。'
+            : 'Logo 須為 PNG、JPEG 或 WebP，單張 2 MB 以下、400 萬像素以下。'
           : target
             ? '此欄位超過長度上限，請縮短後再儲存。'
             : httpErrorMessage(caught),
@@ -111,16 +139,25 @@ export function CompanyReportProfile({
     setError('')
     setFieldError('')
     setNotice('')
+    if (draft.tax_id && !/^[0-9]{8}$/.test(draft.tax_id.trim())) {
+      setFieldError('tax_id')
+      setError('統一編號有填時須恰為 8 位數字。')
+      return
+    }
     try {
       const values = Object.fromEntries(
-        fields.map(([name]) => [name, draft[name]]),
+        fields
+          .filter(([name]) => (draft[name] ?? '') !== (profile?.[name] ?? ''))
+          .map(([name]) => [name, draft[name]]),
       )
       const result = await request<Profile>(`${path}/report-profile`, {
         method: 'PATCH',
         body: JSON.stringify(values),
       })
-      setProfile(result)
-      setDraft(result)
+      setProfile((old) =>
+        old ? { ...result, has_logo: old.has_logo } : result,
+      )
+      setDraft((old) => (old ? { ...result, has_logo: old.has_logo } : result))
       setEditing(false)
       setNotice('報告用公司資料已儲存。')
     } catch (caught) {
@@ -138,14 +175,19 @@ export function CompanyReportProfile({
     try {
       const result = await request<Profile>(`${path}/logo`, {
         method: action === 'remove' ? 'DELETE' : 'PUT',
-        ...(action === 'upload'
+        ...(action === 'upload' && file
           ? {
-              body: file,
-              headers: { 'Content-Type': 'application/octet-stream' },
+              body: (() => {
+                const form = new FormData()
+                form.append('file', file)
+                return form
+              })(),
             }
           : {}),
       })
-      setProfile(result)
+      setProfile((old) =>
+        old ? { ...old, has_logo: result.has_logo } : result,
+      )
       setDraft((old) => (old ? { ...old, has_logo: result.has_logo } : result))
       setRevision((value) => value + 1)
       setFile(null)
@@ -194,6 +236,19 @@ export function CompanyReportProfile({
         每家公司都有同一組欄位；報告會依角色帶入對應公司，細節於報告功能處理。
       </p>
       {feedback('load')}
+      {error && feedbackFor === 'load' && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            setLoading(true)
+            setError('')
+            void loadProfile()
+          }}
+        >
+          重試載入公司報告資料
+        </button>
+      )}
       {profile && !editing && (
         <>
           {groups.map((group) => (
@@ -246,6 +301,13 @@ export function CompanyReportProfile({
                       })
                     }
                   />
+                  {name === 'tax_id' &&
+                    draft[name] &&
+                    !/^[0-9]{8}$/.test(draft[name] ?? '') && (
+                      <p className="field-error" role="alert">
+                        統一編號須為 8 位數字。
+                      </p>
+                    )}
                   {fieldError === name && (
                     <p id="profile-error" className="field-error">
                       {error}

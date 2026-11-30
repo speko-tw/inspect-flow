@@ -4,7 +4,7 @@ import hashlib
 import logging
 from io import BytesIO
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -63,16 +63,24 @@ def normalize_logo(content: bytes) -> bytes:
     if not content or len(content) > LOGO_MAX_BYTES:
         raise InvalidProfileFieldError("logo", "too_long")
     try:
-        with Image.open(BytesIO(content)) as image:
+        with Image.open(
+            BytesIO(content), formats=["PNG", "JPEG", "WEBP"]
+        ) as image:
             if (
-                image.format not in {"PNG", "JPEG", "WEBP"}
+                image.format not in {"PNG", "JPEG", "WEBP", "MPO"}
                 or image.width * image.height > LOGO_MAX_PIXELS
-                or getattr(image, "n_frames", 1) != 1
+                or (
+                    getattr(image, "n_frames", 1) != 1
+                    and image.format != "MPO"
+                )
             ):
                 raise InvalidProfileFieldError("logo")
+            # JPEG 解碼器讀取 MPO 中作為主影像的第一張 JPEG。
+            image = ImageOps.exif_transpose(image)
             image.load()
             output = BytesIO()
             normalized_image = image.convert("RGBA")
+            normalized_image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
             normalized_image.info.clear()
             normalized_image.save(output, format="PNG")
             normalized = output.getvalue()
@@ -84,7 +92,7 @@ def normalize_logo(content: bytes) -> bytes:
     ) as exc:
         raise InvalidProfileFieldError("logo") from exc
     if len(normalized) > LOGO_MAX_BYTES:
-        raise InvalidProfileFieldError("logo", "too_long")
+        raise InvalidProfileFieldError("logo", "processed_too_large")
     return normalized
 
 
@@ -100,10 +108,11 @@ def replace_logo(
     storage = storage or company_storage()
     operator = get_current_operator(session)
     # SQLite 先取得寫鎖，再重新讀鍵；PostgreSQL 也以相同列序列化。
+    # 先鎖列並讀取最新內容，避免相同檔案重傳覆寫更新者或時間。
     session.execute(
         update(Company)
         .where(Company.id == company.id)
-        .values(updated_by=operator.id)
+        .values(updated_by=Company.updated_by)
     )
     session.refresh(company)
     old_key, old_digest = company.logo_key, company.logo_digest
@@ -113,7 +122,9 @@ def replace_logo(
         else None
     )
     if digest == old_digest:
+        session.rollback()
         return company
+    company.updated_by = operator.id
     new_key = None
     try:
         if normalized is not None:
