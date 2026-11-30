@@ -116,7 +116,7 @@ def create_fixture(
     header += "</w:hdr>"
     footer = f'<w:ftr xmlns:w="{_W}">' + _paragraph("合成頁尾 FOOTER")
     footer += (
-        "<w:p><w:r><w:t>PAGE </w:t></w:r>"
+        "<w:p><w:r><w:t>PAGE:</w:t></w:r>"
         '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r>'
         "</w:fldSimple></w:p></w:ftr>"
     )
@@ -205,7 +205,7 @@ def verify_case(output: Path, case: tuple[str, int, int, int, int]) -> None:
     for number, page in enumerate((first, second), 1):
         assert "合成頁首" in page and "HEADER" in page, text
         assert "合成頁尾" in page and "FOOTER" in page, text
-        assert f"PAGE {number}" in page, text
+        assert f"PAGE:{number}" in page, text
     fonts = _run("pdffonts", str(pdf))
     (output / f"{name}.fonts.txt").write_text(fonts)
     cjk = [line for line in fonts.splitlines() if "NotoSansCJK" in line]
