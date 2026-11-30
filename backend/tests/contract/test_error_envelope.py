@@ -707,3 +707,30 @@ def test_audit_paths_still_reject_real_error_code_tables() -> None:
             "| resource.not_found | missing |",
         ):
             assert _find_hand_written_tables({path: row}, ErrorCode) == [path]
+
+
+def test_result_rule_errors_preserve_details_and_safe_field_contract():
+    """CMV-D18：不擴充 details 型別，欄位路徑與代碼沿用共用機制。"""
+    from fastapi.testclient import TestClient
+
+    from app.api.errors import FieldErrorCode
+    from app.services.inspection_results import validate_result
+
+    probe = FastAPI()
+    register_error_handlers(probe)
+
+    @probe.post("/result-probe")
+    def invalid_result():
+        return validate_result({"outcome": "FAIL"}, [])
+
+    response = TestClient(probe).post("/result-probe")
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": {
+            "code": ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "fields": [
+                {"path": "/severity", "code": FieldErrorCode.REQUIRED.value},
+                {"path": "/comment", "code": FieldErrorCode.REQUIRED.value},
+            ],
+        }
+    }
