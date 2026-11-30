@@ -55,9 +55,10 @@ def test_upload_requires_multipart_instead_of_json_base64() -> None:
 def test_field_evidence_endpoint_rejects_json_and_accepts_multipart(
     tmp_path, monkeypatch
 ) -> None:
-    """API-AC06: exercise multipart against the real authorized route."""
+    """API-AC06：以真實授權路由驗證 multipart 上傳。"""
     import hashlib
     import io
+    import os
     from pathlib import Path
     from uuid import UUID, uuid4
 
@@ -78,17 +79,24 @@ def test_field_evidence_endpoint_rejects_json_and_accepts_multipart(
     )
 
     backend = Path(__file__).resolve().parents[2]
-    monkeypatch.setenv(
-        DATABASE_URL_ENV_VAR, f"sqlite:///{tmp_path / 'contract.db'}"
-    )
-    monkeypatch.setenv(
-        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "photos")
-    )
+    live_api_url = os.environ.get("INSPECTFLOW_LIVE_API_URL")
+    if live_api_url:
+        database_url = os.environ[DATABASE_URL_ENV_VAR]
+        storage_root = Path(os.environ["INSPECTFLOW_EVIDENCE_STORAGE_ROOT"])
+    else:
+        database_url = f"sqlite:///{tmp_path / 'contract.db'}"
+        storage_root = tmp_path / "photos"
+    monkeypatch.setenv(DATABASE_URL_ENV_VAR, database_url)
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
     dispose_engine()
     command.upgrade(Config(str(backend / "alembic.ini")), "head")
     engine = create_engine_from_settings()
 
     def make_client():
+        if live_api_url:
+            import httpx
+
+            return httpx.Client(base_url=live_api_url)
         return TestClient(create_app(), base_url="https://testserver")
 
     try:
