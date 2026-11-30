@@ -314,6 +314,10 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | `project_member.removed` | 把人移出專案（DOM-R36；T7，#135） |
 | `user.admin_changed` | `User.is_admin` 修改（DOM-R06、DOM-R07；T7，#135） |
 
+## 公司報告資料事件（#873）
+
+`company.report_profile_updated`（修改，entity_type `company`）與公司資料同交易；可記欄位：`tax_id`、`report_name`、`report_name_en`、`address`、`phone`、`fax`、`email`、`website`、`logo_digest`，皆可清空，依既有規則只記有變動欄位。Logo 摘要用於辨識更換，不含影像、儲存鍵或公開網址。操作者與時間沿用既有單一入口。範圍變更（負責人指示，2026-11-29，[#873](https://github.com/speko-tw/inspect-flow/issues/873)），同 PR 配合 domain-model DOM-R82。
+
 ## 資料
 
 | 實體 | 共通結構（`database-foundation`） | 本規格定義 | 狀態 |
@@ -454,3 +458,5 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - 範圍變更（負責人裁定，#795）：登記照片圖層實際變更事件與完整前後值，同交易與權限沿用既有規則。[負責人裁定 #795](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6540663667)、[現場簡化追加](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6540746073)。
 
 - 規格澄清（#795）：照片圖層事件移至事件區；具名完整 layer／labels 一律記錄、檢驗時間保存 UTC；其餘三事件由 T5 登記，專案內照片歷程與 Admin 全域查詢分開。依據：[#795 審查決定](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6541659296)。
+
+- 範圍變更（負責人指示，#873）：登記公司報告資料修改事件，配合 domain-model DOM-R82；來源：[原始指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)、[報告用欄位追加](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
