@@ -505,9 +505,7 @@ def write_result(
     return serialize_results(db, [current], user.id)[0], created
 
 
-def void_item_results(
-    db: Session, item_ids: list[UUID], operator_id: UUID
-) -> set[UUID]:
+def void_item_results(db: Session, item_ids: list[UUID]) -> set[UUID]:
     """CMV-R15：鎖內批次作廢結果，保留實測與後續改善歷史的關聯。
 
     呼叫端持有 Plan→Task 鎖且負責交易；不提交、不刪除任何歷史列。
@@ -525,7 +523,9 @@ def void_item_results(
             .values(
                 voided_at=utc_now(),
                 void_reason="STANDARD_CHANGED",
-                updated_by=operator_id,
+                # CMV-R22：作廢不冒充填寫；操作者由來源修改／恢復稽核追溯。
+                # T2 的 recorded_by.is_me 依 updated_by，故保留填寫者與時間。
+                updated_at=InspectionResult.updated_at,
             )
             .returning(InspectionResult.task_inspection_item_id)
         )

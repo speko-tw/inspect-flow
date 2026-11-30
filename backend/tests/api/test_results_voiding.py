@@ -62,6 +62,12 @@ def test_voids_only_changed_item_and_can_complete_again(
     """AC12／21：X 作廢、Y 保留，歷史可讀，補查後可再次完成。"""
     w = _result_world(db_session, make_client, multiple_items=True)
     _ready(w, monkeypatch, tmp_path, defect=True)
+    updated = _put(
+        w,
+        {"outcome": "PASS", "expected_revision": 1},
+        client=w["field_two"],
+    )
+    assert updated.status_code == 200, updated.text
     other_item, other_snapshot = next(
         (item, snapshot)
         for item, snapshot in w["task_items"]
@@ -85,6 +91,11 @@ def test_voids_only_changed_item_and_can_complete_again(
     assert completed.status_code == 200, completed.text
     assert completed.json()["has_defects"]
     assert _impact(w)[0]["has_result"]
+    db_session.expire_all()
+    before_writers = {
+        r.id: (r.updated_by, r.updated_at, r.recorded_by_snapshot)
+        for r in db_session.scalars(select(InspectionResult))
+    }
     changed = _change(w)
     assert changed.status_code == 200, changed.text
     db_session.expire_all()
@@ -121,6 +132,15 @@ def test_voids_only_changed_item_and_can_complete_again(
     }
     assert all(
         r["void_reason"] == "STANDARD_CHANGED" for r in voided.json()["items"]
+    )
+    # 作廢由管理者執行，結果仍須指向最後實際填寫者。
+    assert all(
+        not row["recorded_by"]["is_me"] for row in voided.json()["items"]
+    )
+    assert all(
+        (r.updated_by, r.updated_at, r.recorded_by_snapshot)
+        == before_writers[r.id]
+        for r in old
     )
     for index, point in enumerate(w["points"]):
         saved = _put(

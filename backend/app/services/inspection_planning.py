@@ -1118,7 +1118,7 @@ def restore_inspection_task(
         ).all()
         # CMV-R15：取消期間保留資料，恢復鎖內才同交易作廢。
         if any(change.reinspection_required for change in changes):
-            if void_item_results(session, [task_item.id], operator_id):
+            if void_item_results(session, [task_item.id]):
                 task_item.needs_reinspection = True
             task_item.item_status = "PENDING"
         refresh_task_item(
@@ -1357,7 +1357,6 @@ def update_project_item_usage(
                 for item in refreshable_items
                 if task_by_id[item.task_id].status != "DRAFT"
             ],
-            operator_id,
         )
         if reinspection_required
         else set()
