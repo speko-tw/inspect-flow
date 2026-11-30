@@ -26,6 +26,40 @@
 | T9 | v0.3.1 走查補充：確認「已完成」標籤在現場任務詳情與內業計畫頁都走 `statusBadge` 的 `badge-success`，不一致處修正（現場清單的「近期已完成」區由 `field-ui` T1、T2 實作，本任務只驗收該區的標籤顏色）；重查說明文字依 `has_result` 顯示 | `frontend/src/ui/statusBadge.ts`（必要時）、現場詳情與內業計畫頁中直接寫狀態樣式的元件、`frontend/src/admin/projectItems/ProjectItemChangePage.tsx`、前端測試 | T5（`has_result`）；T7；T8 先合併（兩者都動內業任務頁，不同波）；`field-ui` T1、T2（近期已完成區） | FEV-AC25、AC26 | #798 |
 | T10 | 真後端走查與示範資料：保留原照片主線，增加現場簡化／內業完整圖層、鎖定欄位、三樣式省略、前後值稽核、關閉圖層下載及拉直重現；SQLite、Vite、無頭瀏覽器登入後操作，桌面／360淺色截圖，補 #381 demo；彙整 AC01～AC39。整合上傳極小 fallback／省略但成功、未知鍵與合法幾何錯誤分流、非 Admin 圖層歷程與跨專案拒絕、更正沿用覆寫及後端逐位元重現；原型畫面不代替真 API 驗收。 | 走查腳本與截圖放置位置依 #381 實際責任區（`demo/`）；後端 seed；不改產品程式碼 | T1～T9 | FEV-AC01～AC39（彙整）；重點 AC22～AC39 | #799 |
 
+### #811 0.7.x 離線佇列與重載恢復（草稿任務分解，待團隊同意）
+
+以下是供後續 PR 討論的拆分提案，不是已核准或可開工任務。T11～T17 共同 gate 為本規格 PR 經團隊同意並更新本 plan 與索引；此外各任務須先解除其列出的政策／外部契約 gate，未滿足前一律 `blocked`，不建立 task issue、不宣稱凍結或開工。FEV-Q18 只有政策（TTL／容量／session expiry 清理原則）與外部契約（snapshot API 等）會阻擋；DB schema、欄位版本、工作副本格式／尺寸／表示版本及 cleanup marker／generation 編碼由對應實作 PR 設計並在說明記錄，不是任何任務的 gate。T11 的 server snapshot API／原子檢查契約先於儲存與補傳；若團隊不採此提案，先更新規格和任務依賴。
+
+| ID | 內容 | 改動的檔案（候選範圍，待 gate 後依實際程式盤點） | 依賴 | 對應 AC | Issue |
+| --- | --- | --- | --- | --- | --- |
+| T11 | 後端快照 revision 上傳契約：sealed request 帶預期 revision；在新 request 寫入交易內比對目前 snapshot，mismatch 回規格裁定的需處理錯誤；原成功冪等鍵仍授權優先後回原結果；更新 API schema、指紋、真後端並行／重放測試。 | `backend/app/api/v1/evidence.py`、`backend/app/services/evidence.py`、`backend/app/models/evidence.py`（若需欄位）、`backend/tests/api/test_evidence_upload.py`、`backend/tests/api/test_evidence_reauthorization.py`、`backend/tests/api/test_evidence_upload_postgresql.py`、API 文件 | 本規格 PR 團隊同意；snapshot API、原子比對、錯誤碼、fingerprint 與相容契約待團隊審議（FEV-Q18） | FEV-AC42、AC44、AC45 | 尚未建立 |
+| T12 | IndexedDB 草稿與 sealed request 儲存層：工作副本格式、schema migration、單調版本／交易寫入、quota／資料完整性錯誤、owner generation、同帳本機隔離、成功／登出清理。 | `frontend/src/field/evidence/` 新增 persistence module 與測試、`frontend/src/auth/` 登出整合、`frontend/src/auth/LogoutButton.tsx`（若裁定允許）、必要型別／測試 | 本規格 PR 團隊同意；僅受 TTL／容量／session expiry 清理政策與 T11 外部 API 契約阻擋；工作副本格式／尺寸／表示版本、schema、marker／generation 由本任務設計，不阻擋 | FEV-AC41、AC44、AC46 | 尚未建立 |
+| T13 | 前景補傳 scheduler 與 request claim：僅頁面開啟且網路恢復時送出；重試預算／manual state 持久化；多 tab IDB claim；401、撤權、Task 完成與 snapshot mismatch 分類；ACK 遺失同鍵同 bytes 重放。 | `frontend/src/field/evidence/useUploadQueue.ts`、`evidenceApi.ts`、queue hooks 與測試 | T11、T12；相關政策／外部契約 gate | FEV-AC42～AC45 | 尚未建立 |
+| T14 | 最小靜態恢復 shell Service Worker：版本化靜態 allowlist、排除認證/API/照片/報告/token、upgrade 與未知 schema 保留；production build 與 cache 測試，不做 background sync。 | `frontend/src/` SW/registration/bootstrap（實際入口待盤點）、`frontend/vite.config.ts`、`frontend/package.json`（若需工具）、`frontend/scripts/check-pwa.mjs`、manifest 與相關測試 | T12、T15；Service Worker 更新／接管行為原則經團隊審議（FEV-Q18） | FEV-AC46、AC47 | 尚未建立 |
+| T15 | 製作 0.7 草稿／佇列恢復互動原型，整理試用腳本並取得負責人親自操作核可；此為原型關卡，不含產品 UI 實作。 | `docs/specs/field-evidence/ui-field-queue-prototype.html`、試用腳本 | 本規格 PR 團隊同意；不依賴 T12、T13、T14 | FEV-AC47（原型／試用準備） | 尚未建立 |
+| T16 | 實作已核可的草稿／佇列 UI：狀態、待傳數、quota／write failure、登入／重驗、安裝引導、離頁警告、衝突與裝置遺失提示。 | `frontend/src/field/evidence/EvidenceSection.tsx`、`UploadList.tsx`、`LeaveGuard.tsx`、CSS、元件／瀏覽器測試 | T12、T13、T15；UI 原型負責人核可 | FEV-AC41、AC43、AC44、AC47 | 尚未建立 |
+| T17 | 前後端契約、recovery shell、受控 TTL 測試與 iPhone／Android 實機整合驗收；更新可重現試用步驟並記錄 browser/OS/network/reload marker/結果與限制；執行 logs、截圖與錄影存於 repo 產物政策允許的外部位置，文件只記可追查位置。 | 本規格責任測試檔；repo 外試用證據位置依產物政策 | T11～T16；各自政策／契約 gate 已解除 | FEV-AC41～AC47 | 尚未建立 |
+
+**評選提案（非負責人技術裁定）**：以產品／介面與 PWA 架構兩個觀點，依好用、可靠、不易犯錯、iOS 適配四欄評分，5 分最佳；分數是本 PR 草稿中的設計判斷，不是量測或可靠性保證，也不是負責人裁定。
+
+| 方案 | 產品／介面：好用、可靠、不易犯錯、iOS適配 | 總分 | PWA架構：好用、可靠、不易犯錯、iOS適配 | 總分 | 說明 |
+| --- | --- | --- | --- | --- | --- |
+| A：IndexedDB + 前景補傳，不加 cache SW | 3、3、4、4 | 14 | 3、4、4、4 | 15 | 可恢復有網路重載；離線時無恢復 shell。 |
+| B：IndexedDB + 最小靜態 shell SW + 前景補傳 | 5、4、4、4 | 17 | 5、4、3、4 | 16 | 本 PR 文件提案；離線重新開啟可到最小恢復工作區，增加 SW cache/version 複雜度。仍不提供背景同步。 |
+| C：依賴 Service Worker Background Sync | 4、1、1、1 | 7 | 2、1、1、1 | 5 | 不適合作為 iOS 主路徑；不採為本提案。 |
+
+**本 PR 建議採 B**：較符合地下室／機房離線及切 App 後重開的使用情境；A 是較小的有效替代方案，能處理有網路重載恢復；C 不能符合 iOS 路徑。B 不提升 IndexedDB 的保存保證，且加上 cache/version 維護風險。此為方案評估與 PR 建議，須團隊同意，並非負責人已裁定採用 B。
+
+**真機試用腳本提案**（實作 gate 解除後執行；本 PR NOT_RUN）：
+
+1. 記錄 iPhone/iOS、Safari 版本，將網站加到主畫面並確認安裝引導；記錄 Android/Chrome 版本並以一般瀏覽器與主畫面模式各跑一次。
+2. 登入同一現場帳號並開指定進行中 Task，離線選入 5 張照片；其中 1 張停在尚未確認編修，至少另 1 張完成編修並確認封存為 sealed 待傳 request。確認狀態逐項顯示本機保存結果與待傳數量。
+3. 在離線狀態切換到其他 App 數分鐘再回來；記錄 reload marker/頁面啟動識別值證明真的重新載入，不以原頁面記憶體仍在視為恢復。確認未確認 draft 的工作副本、旋轉／亮度／layer／caption／targets 均恢復且沒有自動上傳。
+4. 恢復連線後留在頁面，先確認未確認 draft 不自動傳，再由人確認封存；五筆 sealed request 前景補傳。令其中一筆成功回應遺失後以原 key／相同內容重送，server 仍只新增五筆。成功後確認本機對應項刪除，未確認 draft 不自動送出。
+5. 分別以有網路 reload、離線 reload、Task 完成、撤權、snapshot revision 變更、401 後同帳號重新驗證測試；確認需處理項不改 target/snapshot revision/key，成功既有冪等重放先驗權再回原結果。
+6. 測試登出、遠端成功但 ACK 遺失、確認仍登入的遠端失敗、本機 purge 失敗、切帳號、多分頁 inflight、登出後舊 tab 回呼、quota/write failure、清網站資料及 cache/SW 更新；結果未知時維持 fence，遠端成功後 purge 失敗也維持已登出與 cleanup-pending，不恢復舊 queue；清除／配額失敗須說明不能保證物理清除或恢復。
+7. TTL 以產品設定的受控時鐘測試；真實瀏覽器閒置回收須記錄實際閒置時間、瀏覽器、OS、安裝方式及觀察結果，不以改 JS 時鐘代替，也不把七天寫成產品 TTL 或保證留存時間。
+
 - 每個任務一個 PR 就能完成，並能單獨驗收；T0 與 T6 沒有產品程式碼。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋（AC01～AC39 的覆蓋見上表，T10 為總驗收）。
 - 跨規格依賴寫 issue 編號；T1～T5 的後端任務完成條件含真實後端契約測試，不以前端 mock 代替（[RG-M22](../../review-guidelines.md)）。
