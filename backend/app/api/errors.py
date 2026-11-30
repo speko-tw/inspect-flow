@@ -422,6 +422,14 @@ class ErrorCode(DescribedStrEnum):
         "The action is not allowed in the current suggestion state.",
     )
 
+    INSPECTION_RESULT_CORRECTION_NOT_ALLOWED = (
+        "inspection_result.correction_not_allowed",
+        "The correction target or field is not allowed.",
+    )
+    INSPECTION_RESULT_CORRECTION_UNCHANGED = (
+        "inspection_result.correction_unchanged",
+        "The correction does not change any value.",
+    )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",
         "The result violates answer rules.",

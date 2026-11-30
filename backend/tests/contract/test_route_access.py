@@ -315,7 +315,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         if "inspection-task" in info.path
     }
     assert routes
-    # T2 一次宣告規格介面表的照片路由，T3～T5 不再修改此檔。
+    # CMV T5 另開完成後更正；仍禁止手動重開與未宣告端點。
     prefix = "/api/v1/inspection-tasks/{task_id}/photos"
     allowed_photos = {
         ("POST", prefix),
@@ -325,15 +325,18 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("PATCH", prefix + "/{photo_id}"),
         ("DELETE", prefix + "/{photo_id}"),
         ("PUT", prefix + "/{photo_id}/office-version"),
+        ("PUT", prefix + "/{photo_id}/caption"),
+        ("PUT", prefix + "/{photo_id}/field-version"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
-    # CMV T2 只開放四個結果端點；更正、改善與手動重開仍禁止。
+    # CMV T5 新增更正；改善與手動重開仍未開放。
     result_prefix = "/api/v1/inspection-tasks/{task_id}"
     allowed_results = {
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
+        ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/voided-results"),
     }
     assert allowed_results <= routes
@@ -526,6 +529,16 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
+        ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
+        ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
+        (
+            "PUT",
+            "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
+        ),
+        (
+            "PUT",
+            "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/field-version",
+        ),
     }
     found = set()
     for route in iter_route_access(create_app()):

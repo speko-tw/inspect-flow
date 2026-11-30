@@ -1,0 +1,508 @@
+"""CMV-R11：完成後更正，以 Plan→Task 鎖序維護歷史與兩版照片。"""
+
+import hashlib
+import json
+from contextlib import suppress
+from copy import deepcopy
+from io import BytesIO
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.api.errors import APIError, ErrorCode, FieldErrorCode
+from app.api.pagination import page
+from app.api.time_format import format_utc
+from app.db.clock import utc_now
+from app.models import (
+    Company,
+    Evidence,
+    EvidencePointLink,
+    EvidenceVariant,
+    InspectionPlan,
+    InspectionResult,
+    InspectionTask,
+    Project,
+    ProjectZone,
+    ResultMeasurement,
+    TaskCorrection,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+    User,
+)
+from app.services import evidence_office
+from app.services.audit import record_audit_event
+from app.services.evidence import MAX_FIELD_EDGE, _response
+from app.services.evidence_images import (
+    InvalidEvidenceImageError,
+    inspect_jpeg,
+    render_office,
+    validate_field_metadata,
+)
+from app.services.evidence_labels import build_label_source
+from app.services.inspection_results import (
+    RevisionConflictError,
+    authorize_results,
+    serialize_results,
+    validate_result,
+)
+from app.services.permissions import calculate_effective_access
+from app.storage import LocalStorage, get_storage_settings
+
+
+def authorize_correction(db: Session, task_id: UUID, user: User):
+    """CMV-R16：兩層權限及專案成員；#550 前外部寫入不開放。"""
+    task = db.get(InspectionTask, task_id)
+    if task is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=task.project_id
+    )
+    if not access.is_admin and not (
+        access.is_active
+        and not user.is_external_collaborator
+        and task.project_id in access.project_memberships
+        and "inspection.use" in access.module_permissions
+        and "inspection_task.correct" in access.project_permissions
+    ):
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return task
+
+
+def _lock_task(db: Session, task_id: UUID, user: User) -> InspectionTask:
+    task = authorize_correction(db, task_id, user)
+    # SQLite 無列鎖；在重讀狀態之前先取得寫鎖，與 T2／T3 相同。
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            update(InspectionPlan)
+            .where(InspectionPlan.id == task.plan_id)
+            .values(id=InspectionPlan.id, updated_at=InspectionPlan.updated_at)
+        )
+    plan = db.scalar(
+        select(InspectionPlan)
+        .where(InspectionPlan.id == task.plan_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    task = db.scalars(
+        select(InspectionTask)
+        .where(InspectionTask.id == task_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    if plan is None or plan.is_archived:
+        raise APIError(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
+    if task.status != "COMPLETED":
+        raise APIError(ErrorCode.INSPECTION_RESULT_TASK_LOCKED, 409)
+    return task
+
+
+def _invalid(path: str, code=FieldErrorCode.INVALID):
+    return APIError(
+        ErrorCode.INSPECTION_RESULT_INVALID,
+        422,
+        fields=[{"path": path, "code": code.value}],
+    )
+
+
+def _reason(raw: str | None, *, required: bool = False) -> str | None:
+    reason = raw.strip() or None if raw is not None else None
+    if required and reason is None:
+        raise _invalid("/reason", FieldErrorCode.REQUIRED)
+    if reason is not None:
+        if "\x00" in reason:
+            raise _invalid("/reason")
+        if len(reason) > 200:
+            raise _invalid("/reason", FieldErrorCode.TOO_LONG)
+    return reason
+
+
+def _identity(db: Session, user: User) -> dict:
+    company = db.get(Company, user.company_id) if user.company_id else None
+    return {
+        "name_zh": user.name_zh,
+        "company_name": company.name if company else None,
+        "department": user.department,
+        "is_external_collaborator": user.is_external_collaborator,
+    }
+
+
+def _record(db, task, user, kind, target_id, before, after, reason):
+    # CMV-R11／ALG-R09：只記差異；先拒絕空更正，不能靠稽核入口忽略。
+    keys = {key for key in before | after if before.get(key) != after.get(key)}
+    if not keys:
+        raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_UNCHANGED, 422)
+    before = {key: before.get(key) for key in sorted(keys)}
+    after = {key: after.get(key) for key in sorted(keys)}
+    row = TaskCorrection(
+        project_id=task.project_id,
+        task_id=task.id,
+        target_type=kind,
+        target_id=target_id,
+        before=before,
+        after=after,
+        reason=reason,
+        corrected_by_snapshot=_identity(db, user),
+        is_original_inspector=task.completed_by == user.id,
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db.add(row)
+    context = {
+        "project_id": str(task.project_id),
+        "target_type": kind,
+        "target_id": str(target_id),
+        "reason": reason,
+    }
+    record_audit_event(
+        db,
+        "inspection_task.corrected",
+        entity_id=task.id,
+        project_id=task.project_id,
+        before={**context, "values": before},
+        after={**context, "values": after},
+    )
+    return row
+
+
+def correct_result(db, task_id, point_id, user, raw):
+    """CMV-AC13：只套用請求欄位，再以作答驗證函式檢查完整內容。"""
+    task = _lock_task(db, task_id, user)
+    if {"outcome", "severity"} & raw.keys():
+        raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_NOT_ALLOWED, 422)
+    result = db.scalar(
+        select(InspectionResult)
+        .where(
+            InspectionResult.task_id == task.id,
+            InspectionResult.source_point_id == point_id,
+            InspectionResult.voided_at.is_(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if result is None:
+        raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_NOT_ALLOWED, 422)
+    if raw["expected_revision"] != result.revision:
+        raise RevisionConflictError(
+            serialize_results(db, [result], user.id)[0]
+        )
+    point = db.scalar(
+        select(TaskSnapshotPoint)
+        .join(TaskRequirementSnapshot)
+        .where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == result.task_inspection_item_id,
+            TaskRequirementSnapshot.revision == result.snapshot_revision,
+            TaskSnapshotPoint.source_point_id == point_id,
+        )
+    )
+    if point is None:
+        raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_NOT_ALLOWED, 422)
+    definitions = db.scalars(
+        select(TaskSnapshotMeasurementField).where(
+            TaskSnapshotMeasurementField.point_id == point.id
+        )
+    ).all()
+    old = db.scalars(
+        select(ResultMeasurement).where(
+            ResultMeasurement.result_id == result.id
+        )
+    ).all()
+    entries = raw.get("measurements", [])
+    known = {field.source_field_id: field for field in definitions}
+    seen = set()
+    numeric = False
+    for i, entry in enumerate(entries):
+        key = entry["field_id"]
+        if key not in known:
+            raise _invalid(f"/measurements/{i}/field_id")
+        if key in seen:
+            raise _invalid(
+                f"/measurements/{i}/field_id", FieldErrorCode.DUPLICATE
+            )
+        seen.add(key)
+        numeric |= known[key].field_type == "number"
+    reason = _reason(raw.get("reason"), required=numeric)
+    merged = {entry["field_id"]: entry["value"] for entry in entries}
+    for row in old:
+        merged.setdefault(row.source_field_id, row.value)
+    full = {
+        "outcome": result.outcome,
+        "severity": result.severity,
+        "comment": result.comment,
+        "na_reason": result.na_reason,
+        "measurements": [
+            {"field_id": key, "value": value} for key, value in merged.items()
+        ],
+    }
+    full.update({k: raw[k] for k in ("comment", "na_reason") if k in raw})
+    values, measurements = validate_result(full, definitions)
+    before = {k: getattr(result, k) for k in ("comment", "na_reason")}
+    after = {k: values[k] for k in before}
+    # 各實測欄位分別比對；不把未變動的其他實測值混進歷史。
+    old_values = {str(row.source_field_id): row.value for row in old}
+    new_values = {
+        str(row["source_field_id"]): row["value"] for row in measurements
+    }
+    for key in old_values | new_values:
+        before[f"measurement:{key}"] = old_values.get(key)
+        after[f"measurement:{key}"] = new_values.get(key)
+    _record(db, task, user, "result", point_id, before, after, reason)
+    for key in ("comment", "na_reason"):
+        setattr(result, key, values[key])
+    existing = {row.source_field_id: row for row in old}
+    for value in measurements:
+        key = value["source_field_id"]
+        if key in existing:
+            existing[key].value = value["value"]
+            existing[key].updated_by = user.id
+        else:
+            db.add(
+                ResultMeasurement(
+                    result_id=result.id,
+                    **value,
+                    created_by=user.id,
+                    updated_by=user.id,
+                )
+            )
+    for key, row in existing.items():
+        if str(key) not in new_values:
+            db.delete(row)
+    result.revision += 1
+    result.updated_by = user.id
+    result.recorded_by_snapshot = _identity(db, user)
+    result.updated_at = utc_now()
+    db.flush()
+    return serialize_results(db, [result], user.id)[0]
+
+
+def _photo(db, task, photo_id):
+    photo = db.scalar(
+        select(Evidence)
+        .where(Evidence.id == photo_id, Evidence.task_id == task.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if photo is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    if photo.deleted_at or photo.voided_at:
+        raise APIError(ErrorCode.EVIDENCE_PHOTO_LOCKED, 409)
+    return photo
+
+
+def correct_caption(db, task_id, photo_id, user, raw):
+    """CMV-AC14：註記不改照片位元組，報告引用也不阻擋文字更正。"""
+    task = _lock_task(db, task_id, user)
+    photo = _photo(db, task, photo_id)
+    if raw["expected_caption"] != photo.caption:
+        raise RevisionConflictError({"caption": photo.caption})
+    caption = raw["caption"]
+    if caption is not None:
+        if "\x00" in caption:
+            raise _invalid("/caption")
+        if len(caption) > 500:
+            raise _invalid("/caption", FieldErrorCode.TOO_LONG)
+    _record(
+        db,
+        task,
+        user,
+        "caption",
+        photo.id,
+        {"caption": photo.caption},
+        {"caption": caption},
+        _reason(raw.get("reason")),
+    )
+    photo.caption = caption
+    photo.updated_by = user.id
+    db.flush()
+    return {"id": str(photo.id), "caption": photo.caption}
+
+
+def read_corrections(db, task_id, user, *, cursor, limit):
+    """CMV-R16：讀取只需結果讀取權，快照不再查詢使用者關聯。"""
+    task = authorize_results(db, task_id, user)
+    return page(
+        db,
+        TaskCorrection,
+        cursor=cursor,
+        limit=limit,
+        filters=(TaskCorrection.task_id == task.id,),
+        serialize=lambda row: {
+            "id": str(row.id),
+            "target_type": row.target_type,
+            "target_id": str(row.target_id),
+            "before": row.before,
+            "after": row.after,
+            "reason": row.reason,
+            "corrected_by": row.corrected_by_snapshot,
+            "is_original_inspector": row.is_original_inspector,
+            "corrected_at": format_utc(row.created_at),
+        },
+    )
+
+
+def replace_field(db, task_id, photo_id, user, key, raw, content):
+    """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
+    task = _lock_task(db, task_id, user)
+    photo = _photo(db, task, photo_id)
+    # 更正換圖不得偷改對應、註記或顯示設定；這些欄位省略時保留。
+    expected_target = {
+        "item_id": str(photo.task_inspection_item_id),
+        "is_overview": "true" if photo.is_overview else "false",
+        "caption": photo.caption,
+    }
+    for name, expected in expected_target.items():
+        if name in raw and raw[name] != expected:
+            raise _invalid("/" + name)
+    if "point_ids" in raw:
+        points = list(
+            db.scalars(
+                select(EvidencePointLink.source_point_id).where(
+                    EvidencePointLink.evidence_id == photo.id
+                )
+            )
+        )
+        if sorted(raw["point_ids"]) != sorted(str(p) for p in points):
+            raise _invalid("/point_ids")
+    if "layer" in raw:
+        try:
+            layer_input = json.loads(raw["layer"])
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise _invalid("/layer") from exc
+        if layer_input != photo.label_layer:
+            raise _invalid("/layer")
+    settings = get_storage_settings()
+    reason = _reason(raw.get("reason"), required=True)
+    if len(content) > settings.max_file_bytes:
+        raise APIError(ErrorCode.EVIDENCE_FILE_TOO_LARGE, 413)
+    try:
+        info = inspect_jpeg(
+            content, settings.max_decode_pixels, max_edge=MAX_FIELD_EDGE
+        )
+        validate_field_metadata(content)
+    except InvalidEvidenceImageError as exc:
+        raise APIError(
+            ErrorCode.EVIDENCE_INVALID_IMAGE,
+            422,
+            details={"reason": str(exc)},
+        ) from exc
+    if info.sha256 != raw["sha256"].lower():
+        raise APIError(ErrorCode.EVIDENCE_SHA256_MISMATCH, 422)
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            {**raw, "photo_id": str(photo_id)},
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        ).encode()
+    ).hexdigest()
+    prior = db.scalar(
+        select(TaskCorrection).where(
+            TaskCorrection.task_id == task.id, TaskCorrection.upload_key == key
+        )
+    )
+    if prior is not None:
+        if prior.created_by != user.id or (
+            prior.request_fingerprint != fingerprint
+        ):
+            raise APIError(ErrorCode.EVIDENCE_IDEMPOTENCY_CONFLICT, 409)
+        return prior.response
+    # 登記入口只阻擋照片取代；保留報告模組未上線時的無引用行為。
+    checker = evidence_office._report_checker
+    if checker is not None and checker(db, photo):
+        raise APIError(
+            ErrorCode.EVIDENCE_PHOTO_LOCKED,
+            409,
+            details={"reason": "referenced_by_report"},
+        )
+    variants = {
+        row.variant_type: row
+        for row in db.scalars(
+            select(EvidenceVariant)
+            .where(EvidenceVariant.evidence_id == photo.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    }
+    field, office = variants["FIELD"], variants["OFFICE"]
+    if field.sha256 != raw["expected_sha256"]:
+        raise RevisionConflictError({"sha256": field.sha256})
+    before = {"sha256": field.sha256, "byte_size": field.byte_size}
+    after = {"sha256": info.sha256, "byte_size": len(content)}
+    if before == after:
+        raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_UNCHANGED, 422)
+    project = db.get(Project, task.project_id)
+    zone = db.get(ProjectZone, task.zone_id) if task.zone_id else None
+    snapshot = db.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == photo.task_inspection_item_id,
+            TaskRequirementSnapshot.revision == photo.snapshot_revision,
+        )
+    )
+    assert project is not None and snapshot is not None
+    source = build_label_source(
+        source_kind="correction",
+        project_name=project.name,
+        item_title=snapshot.title,
+        zone_name=zone.name if zone else None,
+        location_text=task.location_text,
+        uploader_name=user.name_zh,
+        uploaded_at=utc_now(),
+    )
+    # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。
+    layer = deepcopy(photo.label_layer)
+    office_bytes, rule = render_office(content, source, layer, str(photo.id))
+    store = LocalStorage(settings.root)
+    backups = {}
+    saved = []
+    removed = []
+    committed = False
+    try:
+        for variant in (field, office):
+            with store.open(variant.storage_key) as stream:
+                backups[variant.storage_key] = stream.read()
+        row = _record(
+            db, task, user, "field_version", photo.id, before, after, reason
+        )
+        row.upload_key = key
+        row.request_fingerprint = fingerprint
+        photo.label_source = source
+        photo.captured_at = raw["captured_at"]
+        photo.capture_source = raw["capture_source"]
+        photo.updated_by = user.id
+        for variant, data in ((field, content), (office, office_bytes)):
+            new_key = store.save(BytesIO(data))
+            saved.append(new_key)
+            variant.storage_key = new_key
+            variant.byte_size = len(data)
+            variant.sha256 = hashlib.sha256(data).hexdigest()
+            variant.width, variant.height = info.width, info.height
+            variant.edit_params = raw["field_edit"] if variant == field else {}
+            variant.label_rule = None if variant == field else rule
+            variant.updated_by = user.id
+            if variant == office:
+                variant.edited_at = None
+                variant.edited_by = None
+        db.flush()
+        row.response = _response(db, photo)
+        response = row.response
+        for old_key in backups:
+            # 先標記，delete 寫到一半才失敗時也可復原。
+            removed.append(old_key)
+            store.delete(old_key)
+        db.commit()
+        committed = True
+        return response
+    except BaseException:
+        if not committed:
+            db.rollback()
+            try:
+                for old_key in removed:
+                    with suppress(FileExistsError):
+                        store.restore(old_key, BytesIO(backups[old_key]))
+            finally:
+                for new_key in saved:
+                    store.delete(new_key)
+        raise
