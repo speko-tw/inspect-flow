@@ -1,0 +1,369 @@
+"""RPT-R20：報告資料定義集中於此；歷史系列與取消版次永久保留。"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    event,
+    inspect,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import Uuid
+
+from app.db.base import TimestampedBase, UTCDateTime
+from app.models._audit import AuditMixin
+
+
+class ReportSeries(AuditMixin, TimestampedBase):
+    """RPT-R10、R21：編號可釋放，系列身分與 tombstone 不可重用。"""
+
+    __tablename__ = "report_series"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    document_number: Mapped[str] = mapped_column(String(100), nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    __table_args__ = (
+        UniqueConstraint("id", "project_id"),
+        CheckConstraint(
+            "length(trim(document_number)) > 0 "
+            "AND length(document_number) <= 100",
+            name="number_length",
+        ),
+        Index(
+            "uq_report_series_reserved_number",
+            "project_id",
+            "document_number",
+            unique=True,
+            sqlite_where=text("released_at IS NULL"),
+            postgresql_where=text("released_at IS NULL"),
+        ),
+    )
+
+
+class Report(AuditMixin, TimestampedBase):
+    """RPT-R11～R15：每列是一個版次，編號只從系列讀取。"""
+
+    __tablename__ = "reports"
+
+    series_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    revision: Mapped[int] = mapped_column(nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="DRAFT", server_default="DRAFT"
+    )
+    template_version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("report_template_versions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    snapshot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    form_revision: Mapped[int] = mapped_column(
+        nullable=False, default=1, server_default="1"
+    )
+    # RPT-R12：失敗或來源異動不能讓舊預覽誤成可核發。
+    preview_stale: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=text("true")
+    )
+    preview_docx_storage_key: Mapped[str | None] = mapped_column(
+        String(500), unique=True
+    )
+    preview_pdf_storage_key: Mapped[str | None] = mapped_column(
+        String(500), unique=True
+    )
+    issued_docx_storage_key: Mapped[str | None] = mapped_column(
+        String(500), unique=True
+    )
+    issued_pdf_storage_key: Mapped[str | None] = mapped_column(
+        String(500), unique=True
+    )
+    preview_docx_sha256: Mapped[str | None] = mapped_column(String(64))
+    preview_pdf_sha256: Mapped[str | None] = mapped_column(String(64))
+    issued_docx_sha256: Mapped[str | None] = mapped_column(String(64))
+    issued_pdf_sha256: Mapped[str | None] = mapped_column(String(64))
+    issued_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    issued_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    supersedes_report_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    series: Mapped[ReportSeries] = relationship()
+
+    @property
+    def document_number(self) -> str:
+        """RPT-R10：避免 Report 與系列各自保存編號而分歧。"""
+        return self.series.document_number
+
+    @property
+    def revision_label(self) -> str:
+        """RPT-AC09：統一提供唯讀版次標籤。"""
+        return f"REV.{self.revision}"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["series_id", "project_id"],
+            ["report_series.id", "report_series.project_id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("series_id", "revision"),
+        UniqueConstraint("id", "series_id"),
+        ForeignKeyConstraint(
+            ["supersedes_report_id", "series_id"],
+            ["reports.id", "reports.series_id"],
+            name="fk_reports_predecessor_series",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["snapshot_id", "id"],
+            ["report_snapshots.id", "report_snapshots.report_id"],
+            name="fk_reports_owned_snapshot",
+            use_alter=True,
+        ),
+        CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint("form_revision >= 1", name="form_revision_positive"),
+        CheckConstraint(
+            "status IN ('DRAFT', 'GENERATING', 'PENDING_ISSUE', "
+            "'ISSUED', 'SUPERSEDED', 'CANCELLED')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "(status IN ('ISSUED', 'SUPERSEDED') AND issued_at IS NOT NULL "
+            "AND issued_by IS NOT NULL AND snapshot_id IS NOT NULL "
+            "AND issued_docx_storage_key IS NOT NULL "
+            "AND issued_pdf_storage_key IS NOT NULL "
+            "AND issued_docx_sha256 IS NOT NULL "
+            "AND issued_pdf_sha256 IS NOT NULL) OR "
+            "(status NOT IN ('ISSUED', 'SUPERSEDED') AND issued_at IS NULL "
+            "AND issued_by IS NULL AND issued_docx_storage_key IS NULL "
+            "AND issued_pdf_storage_key IS NULL "
+            "AND issued_docx_sha256 IS NULL AND issued_pdf_sha256 IS NULL)",
+            name="issuance_consistent",
+        ),
+        Index(
+            "uq_reports_current_issued",
+            "series_id",
+            unique=True,
+            sqlite_where=text("status = 'ISSUED'"),
+            postgresql_where=text("status = 'ISSUED'"),
+        ),
+        Index("ix_reports_project_id", "project_id"),
+    )
+
+
+class ReportSnapshot(AuditMixin, TimestampedBase):
+    """RPT-R12：保存一次產製的固定輸入與來源修訂，不放影像位元組。"""
+
+    __tablename__ = "report_snapshots"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="RESTRICT"), nullable=False
+    )
+    form_revision: Mapped[int] = mapped_column(nullable=False)
+    source_revision_hash: Mapped[str] = mapped_column(String(64))
+    data_snapshot_json: Mapped[dict] = mapped_column(
+        JSON(none_as_null=True), nullable=False
+    )
+    snapshot_sha256: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (
+        UniqueConstraint("id", "report_id"),
+        UniqueConstraint("report_id", "form_revision", "snapshot_sha256"),
+        CheckConstraint("form_revision >= 1", name="form_revision_positive"),
+    )
+
+
+class ReportGenerationAttempt(AuditMixin, TimestampedBase):
+    """RPT-R11、R12：失敗、取消及逾時都能依起始狀態安全返回。"""
+
+    __tablename__ = "report_generation_attempts"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="RESTRICT"), nullable=False
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    # RPT-R11：快照擷取本身可能失敗，attempt 必須先存在才能留下錯誤。
+    snapshot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    origin_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    lease_expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    worker_heartbeat_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    __table_args__ = (
+        UniqueConstraint("report_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["snapshot_id", "report_id"],
+            ["report_snapshots.id", "report_snapshots.report_id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status <> 'SUCCEEDED' OR snapshot_id IS NOT NULL",
+            name="successful_snapshot_required",
+        ),
+        CheckConstraint(
+            "origin_status IN ('DRAFT', 'PENDING_ISSUE')",
+            name="origin_status_valid",
+        ),
+        CheckConstraint(
+            "status IN ('RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "(status = 'RUNNING' AND finished_at IS NULL) OR "
+            "(status <> 'RUNNING' AND finished_at IS NOT NULL)",
+            name="completion_consistent",
+        ),
+        Index(
+            "uq_report_attempt_running",
+            "report_id",
+            unique=True,
+            sqlite_where=text("status = 'RUNNING'"),
+            postgresql_where=text("status = 'RUNNING'"),
+        ),
+    )
+
+
+class ReportTemplate(AuditMixin, TimestampedBase):
+    """RPT-R06：全域與各專案分別保留唯一名稱及啟用版本。"""
+
+    __tablename__ = "report_templates"
+
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT")
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    active_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    __table_args__ = (
+        UniqueConstraint("project_id", "name"),
+        ForeignKeyConstraint(
+            ["active_version_id", "id"],
+            [
+                "report_template_versions.id",
+                "report_template_versions.template_id",
+            ],
+            name="fk_report_templates_owned_active_version",
+            use_alter=True,
+        ),
+        Index(
+            "uq_report_templates_global_name",
+            "name",
+            unique=True,
+            sqlite_where=text("project_id IS NULL"),
+            postgresql_where=text("project_id IS NULL"),
+        ),
+    )
+
+
+class ReportTemplateVersion(AuditMixin, TimestampedBase):
+    """RPT-R06：版本與 mapping 固定，啟用切換只改父樣板。"""
+
+    __tablename__ = "report_template_versions"
+
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("report_templates.id", ondelete="RESTRICT"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(nullable=False)
+    docx_storage_key: Mapped[str] = mapped_column(
+        String(500), unique=True, nullable=False
+    )
+    mapping_json: Mapped[dict] = mapped_column(
+        JSON(none_as_null=True), nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint("template_id", "version"),
+        UniqueConstraint("id", "template_id"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class ReportSelection(AuditMixin, TimestampedBase):
+    """RPT-R03：來源為多型 UUID，三層選擇由 T3 查詢驗證。"""
+
+    __tablename__ = "report_selections"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_record_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    selection_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    selected: Mapped[bool] = mapped_column(nullable=False)
+    display_order: Mapped[int] = mapped_column(nullable=False)
+    __table_args__ = (
+        UniqueConstraint("report_id", "source_record_id", "selection_type"),
+        CheckConstraint(
+            "display_order >= 0", name="display_order_nonnegative"
+        ),
+    )
+
+
+class ReportCompanyRoleMapping(AuditMixin, TimestampedBase):
+    """RPT-R09：報告覆寫值與來源修訂不回寫公司資料。"""
+
+    __tablename__ = "report_company_role_mappings"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="RESTRICT"), nullable=False
+    )
+    role_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="RESTRICT")
+    )
+    field_overrides_json: Mapped[dict] = mapped_column(
+        JSON(none_as_null=True), nullable=False
+    )
+    source_revision: Mapped[str | None] = mapped_column(String(100))
+    __table_args__ = (UniqueConstraint("report_id", "role_key"),)
+
+
+class ReportPhotoReference(AuditMixin, TimestampedBase):
+    """RPT-R16：草稿引用可釋放，核發引用固定報告自己的照片副本。"""
+
+    __tablename__ = "report_photo_references"
+
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="RESTRICT"), nullable=False
+    )
+    evidence_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("evidence.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+    report_storage_key: Mapped[str | None] = mapped_column(
+        String(500), unique=True
+    )
+    issued: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=text("false")
+    )
+    __table_args__ = (
+        UniqueConstraint("report_id", "evidence_id"),
+        CheckConstraint(
+            "NOT issued OR (source_sha256 IS NOT NULL "
+            "AND report_storage_key IS NOT NULL)",
+            name="issued_copy_required",
+        ),
+    )
+
+
+def _reject_immutable_change(mapper, connection, target) -> None:
+    # RPT-R06/R12：用新快照或新樣板版本承接變更，不能覆寫已保存輸入。
+    state = inspect(target)
+    if any(a.history.has_changes() for a in state.attrs):
+        raise ValueError("IMMUTABLE_REPORT_INPUT")
+
+
+def _reject_immutable_delete(mapper, connection, target) -> None:
+    raise ValueError("IMMUTABLE_REPORT_INPUT")
+
+
+# 正常寫入經 ORM/service；migration downgrade 以 Core 移除所屬結構與資料。
+for _immutable_model in (ReportSnapshot, ReportTemplateVersion):
+    event.listen(_immutable_model, "before_update", _reject_immutable_change)
+    event.listen(_immutable_model, "before_delete", _reject_immutable_delete)

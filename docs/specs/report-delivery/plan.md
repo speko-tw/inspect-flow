@@ -35,6 +35,20 @@
 
 ## 共用檔案與責任界線
 
+T1 實作檔案對應（#898，計畫調整）：模型為 `backend/app/models/reports.py`，
+並於既有 `backend/app/models/__init__.py` 註冊九個模型；狀態與系列政策為
+`backend/app/services/report_state.py`；單一 migration 為
+`backend/alembic/versions/a898d1e2f3a4_add_report_delivery_models.py`；
+雙資料庫驗收為 `backend/tests/db/test_reports.py`，替身狀態驗收為
+`backend/tests/services/test_report_state.py`。`Report.preview_stale` 是
+RPT-R11/R12 過期狀態的持久化欄位；共同稽核欄位沿用既有 mixin。
+`ReportGenerationAttempt.snapshot_id` 在快照擷取完成前可空，確保
+RPT-R11 的快照階段失敗也能留下 attempt；成功提交仍須關聯同份快照。
+狀態 service 僅接收 T2 已驗證的雙檔結果，不負責實際 Storage I/O、
+照片副本清理或來源與核發的 CAS。取消回傳預覽鍵供 T2 清理，
+snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage 引用
+清理仍由 T2 的復原契約負責。
+
 - T1 是唯一修改 Report migration 與資料模型定義的任務，必須列出全部新表；T1 的狀態測試以替身涵蓋狀態轉移，不承接 DOCX/PDF/Storage 的端到端失敗驗收。
 - T2 獨占共用 router 與 permission registry，負責串接快照、View Model、DOCX、PDF、Storage 與狀態，並定義來源更新和核發的 revision/hash compare-and-swap 契約。RPT-AC10、RPT-AC17、RPT-AC18 由 T2/T7-B/T8 依可驗收邊界承接，不重複放在 T1。
 - T7-A 與 T7-B 分別負責公司角色映射及照片引用守門；兩者不能共用實作檔。T9-A 不依賴 T4 樣板匯入 UI，T9-B 才依賴 T4；所有任務只改本規格與其程式責任範圍，不得跨改 `field-evidence` 或 `completion-validation` 規格。
