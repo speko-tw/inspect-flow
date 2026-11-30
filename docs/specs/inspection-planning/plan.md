@@ -169,6 +169,7 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 
 下列為本工作單的完整責任範圍；產物、log、截圖不進 repo。
 
+- `Dockerfile`
 - `backend/alembic/versions/e778a1b2c3d4_plan_completion_date.py`
 - `backend/app/api/v1/admin_dashboard.py`
 - `backend/app/api/v1/inspection_planning.py`
@@ -176,10 +177,13 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 - `backend/app/services/admin_dashboard.py`
 - `backend/app/services/inspection_planning.py`
 - `backend/tests/api/test_overdue_plans.py`
+- `backend/tests/db/test_overdue_plans_postgresql.py`
 - `backend/tests/db/test_plan_completion_date_migration.py`
 - `backend/tests/services/test_audit.py`
 - `docs/intents/01-overview.md`
 - `docs/intents/03-decisions-and-stack.md`
+- `docs/intents/07-permission-model.md`
+- `docs/intents/README.md`
 - `docs/specs/README.md`
 - `docs/specs/admin-dashboard/plan.md`
 - `docs/specs/admin-dashboard/spec.md`
@@ -189,6 +193,7 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 - `docs/specs/domain-model/spec.md`
 - `docs/specs/inspection-planning/plan.md`
 - `docs/specs/inspection-planning/spec.md`
+- `frontend/src/admin/audit-log/AuditChanges.test.tsx`
 - `frontend/src/admin/audit-log/AuditSnapshot.tsx`
 - `frontend/src/admin/audit-log/auditLabels.ts`
 - `frontend/src/admin/dashboard/DashboardPage.test.tsx`
