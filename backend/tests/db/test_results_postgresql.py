@@ -12,6 +12,16 @@ from tests.api.test_results_read import (
     test_office_permission_safe_projection_and_snapshot_trace,
     test_voided_results_are_separate_and_cursor_has_no_gaps,
 )
+from tests.api.test_results_voiding import (
+    test_cancelled_records_change_only_when_restored,
+    test_failure_rolls_back_source_results_photos_and_snapshots,
+    test_has_result_and_pending_reinspection_use_real_records,
+    test_impact_and_standard_update_batch_results_across_tasks,
+    test_legacy_completed_requires_every_item_after_standard_change,
+    test_standard_and_result_overlap_voids_committed_old_point,
+    test_text_correction_retains_measurements_and_rejects_structure_edits,
+    test_voids_only_changed_item_and_can_complete_again,
+)
 from tests.api.test_results_write import (
     test_all_failure_severities_and_full_replacement,
     test_archive_permissions_and_reinspection_completion,
@@ -40,6 +50,14 @@ from tests.db.test_evidence_upload_postgresql import (
 # CMV-AC34：API suite 固定 SQLite；此入口套用現有隔離 schema fixture，
 # 由 make check-postgres 以真 PostgreSQL 重跑相同 HTTP 行為及鎖順序。
 __all__ = [
+    "test_cancelled_records_change_only_when_restored",
+    "test_failure_rolls_back_source_results_photos_and_snapshots",
+    "test_has_result_and_pending_reinspection_use_real_records",
+    "test_impact_and_standard_update_batch_results_across_tasks",
+    "test_legacy_completed_requires_every_item_after_standard_change",
+    "test_standard_and_result_overlap_voids_committed_old_point",
+    "test_text_correction_retains_measurements_and_rejects_structure_edits",
+    "test_voids_only_changed_item_and_can_complete_again",
     "test_one_point_has_no_defaults_and_records_actual_actor",
     "test_matrix_errors_are_safe_and_atomic",
     "test_measurement_limits_use_trimmed_value",

@@ -149,3 +149,15 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 - `details` 以物件承接 `problems`（完成）與 `reason`（FEV），其他端點原字串陣列維持相容；前端解讀點同步支援兩種形狀。
 - 工作單明示 #550 未定時沿用 T2 四欄快照；Task 增加 nullable `completed_by_snapshot` 與單一 migration，舊任務不回填。此為暫行實作設計，不裁定 #550；外部寫入仍關閉。
 - 額外檔案：Task model／migration、limits 上限、FEV 服務與驗收、前端 details 解讀點與測試、API／FEV／TPL 共用規格、PostgreSQL DB gate 入口及既有成功案例前置資料。原因與完整清單另見工作單回報。
+
+
+### T4 實作補充（#885）
+
+- `void_item_results` 在呼叫端持有 Plan→Task 鎖的同一交易批次作廢有效結果，以 UPDATE RETURNING 回傳受影響項目，與 FEV T5 的照片／快照更新一併提交或回滾。取消任務直到恢復才呼叫；作廢結果與實測列不刪除。
+- 待重查依有效結果或有效照片，項目完成狀態重設待辦；已完成任務退回進行中時清除目前完成者、完成快照、時間與代登資訊，重新完成時重寫。
+- `has_result` 在項目影響列表批次納入有效結果，排除其他項目及作廢資料；與 `has_defects`、照片覆蓋、完成預檢共用既有有效資料過濾。
+- 額外檔案 `backend/tests/db/test_results_postgresql.py`：沿用 T2 入口收集 T4 HTTP 案例與兩種並行鎖交錯，讓 PostgreSQL CI 實跑；本計畫補記實作與驗收邊界。
+- 改善登記與改善照片欄位由後續 T6 建立（T6 依賴本任務），本任務不新增 schema。T6 必須沿保留的 `result_id` 歷史追溯作廢原因，並完成 CMV-AC21 的改善歷史整合驗收；此處不以尚無資料表的案例宣稱改善流程已驗收。
+- 內業作廢歷史與 `void_reason` 沿用 T2 的 `/voided-results` 分頁 API；被刪除點位仍可從作廢結果與作答快照追溯，內業呈現由 T9 負責。
+
+- 額外 `backend/tests/services/test_inspection_planning.py`：既有兩個 KD-55 案例改為用正式結果寫入服務備齊資料及維護旗標；已有有效結果須待重查，重新作答後清除，不再以手動 `item_status` 冒充結果。

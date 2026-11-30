@@ -1080,6 +1080,7 @@ def restore_inspection_task(
     before_status = task.status
     from app.models import ProjectInspectionItem
     from app.services.inspection_planning_snapshots import refresh_task_item
+    from app.services.inspection_results import void_item_results
 
     # 依 IP-R07，取消期間不改快照；恢復時依修訂紀錄辨別
     # KD-55 的重查與文字更正，保留受影響項目的歷史。
@@ -1115,6 +1116,11 @@ def restore_inspection_task(
             )
             .order_by(ProjectInspectionItemChange.after_revision)
         ).all()
+        # CMV-R15：取消期間保留資料，恢復鎖內才同交易作廢。
+        if any(change.reinspection_required for change in changes):
+            if void_item_results(session, [task_item.id], operator_id):
+                task_item.needs_reinspection = True
+            task_item.item_status = "PENDING"
         refresh_task_item(
             session,
             task_item=task_item,
@@ -1126,11 +1132,6 @@ def restore_inspection_task(
                 else "TEXT_CORRECTED"
             ),
         )
-        if (
-            any(change.reinspection_required for change in changes)
-            and task_item.item_status == "COMPLETED"
-        ):
-            task_item.needs_reinspection = True
         task_item.updated_by = operator_id
     task.status = restored
     task.cancelled_from_status = None
@@ -1344,6 +1345,23 @@ def update_project_item_usage(
     refresh_context = load_task_item_refresh_context(
         session, task_items=refreshable_items, source_item=source
     )
+    from app.services.inspection_results import void_item_results
+
+    # CMV-R15：只處理已派出且未取消的受影響項目；批次 UPDATE
+    # 與 FEV 的快照／照片作廢共用目前交易及 Plan→Task 鎖。
+    with_results = (
+        void_item_results(
+            session,
+            [
+                item.id
+                for item in refreshable_items
+                if task_by_id[item.task_id].status != "DRAFT"
+            ],
+            operator_id,
+        )
+        if reinspection_required
+        else set()
+    )
     plans_to_refresh: dict[uuid.UUID, InspectionPlan] = {}
     for task_item in task_items:
         task = task_by_id.get(task_item.task_id)
@@ -1372,12 +1390,16 @@ def update_project_item_usage(
         if task.status == "DRAFT":
             task_item.needs_reinspection = False
         elif reinspection_required:
-            if task_item.item_status == "COMPLETED":
+            if task_item.id in with_results:
                 task_item.needs_reinspection = True
+            task_item.item_status = "PENDING"
             if task.status == "COMPLETED":
                 task.status = "IN_PROGRESS"
                 task.completed_by = None
                 task.completed_at = None
+                task.completed_by_snapshot = None
+                task.proxy_entry = False
+                task.actual_inspector = None
         # FEV-AC17／IP-R04：文字更正不清除先前仍待補查的狀態。
         task_item.updated_by = operator_id
         task.updated_by = operator_id

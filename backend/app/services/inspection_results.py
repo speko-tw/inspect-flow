@@ -503,3 +503,30 @@ def write_result(
     item.updated_by = user.id
     db.flush()
     return serialize_results(db, [current], user.id)[0], created
+
+
+def void_item_results(
+    db: Session, item_ids: list[UUID], operator_id: UUID
+) -> set[UUID]:
+    """CMV-R15：鎖內批次作廢結果，保留實測與後續改善歷史的關聯。
+
+    呼叫端持有 Plan→Task 鎖且負責交易；不提交、不刪除任何歷史列。
+    回傳原有有效結果的項目，供同交易標待重查，避免逐項 SELECT。
+    """
+    if not item_ids:
+        return set()
+    return set(
+        db.scalars(
+            update(InspectionResult)
+            .where(
+                InspectionResult.task_inspection_item_id.in_(item_ids),
+                InspectionResult.voided_at.is_(None),
+            )
+            .values(
+                voided_at=utc_now(),
+                void_reason="STANDARD_CHANGED",
+                updated_by=operator_id,
+            )
+            .returning(InspectionResult.task_inspection_item_id)
+        )
+    )

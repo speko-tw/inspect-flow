@@ -1094,10 +1094,10 @@ def item_tasks(
 def _impact_summaries(
     db: Session, tasks: Sequence[InspectionTask], source_item_id: UUID
 ):
-    from app.models import Evidence
+    from app.models import Evidence, InspectionResult
 
-    # FEV-R20：以受影響項目批次查有效照片，不誤算同 Task 的其他項目。
-    # 0.7.x 的結果實體尚未落地，屆時沿用此項目級判斷加上有效結果。
+    # CMV-R15／FEV-R20：以受影響項目批次查有效照片或結果，
+    # 不誤算同 Task 的其他項目，亦不隨 Task 數增加查詢。
     with_photos = (
         set(
             db.scalars(
@@ -1121,6 +1121,29 @@ def _impact_summaries(
         if tasks
         else set()
     )
+    with_results = (
+        set(
+            db.scalars(
+                select(TaskInspectionItem.task_id)
+                .join(
+                    InspectionResult,
+                    InspectionResult.task_inspection_item_id
+                    == TaskInspectionItem.id,
+                )
+                .where(
+                    TaskInspectionItem.task_id.in_(
+                        [task.id for task in tasks]
+                    ),
+                    TaskInspectionItem.project_inspection_item_id
+                    == source_item_id,
+                    InspectionResult.voided_at.is_(None),
+                )
+                .distinct()
+            )
+        )
+        if tasks
+        else set()
+    )
     plans = load_by_id(db, InspectionPlan, [task.plan_id for task in tasks])
     summaries = _task_summaries(db, tasks)
     for task, summary in zip(tasks, summaries, strict=True):
@@ -1129,7 +1152,7 @@ def _impact_summaries(
             {
                 "plan_name": plan.name if plan else None,
                 "plan_archived": bool(plan and plan.is_archived),
-                "has_result": task.id in with_photos,
+                "has_result": task.id in with_photos | with_results,
             }
         )
     return summaries
