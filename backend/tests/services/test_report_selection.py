@@ -1,0 +1,718 @@
+"""RPT-AC01～AC05、AC12：驗證來源樹、勾選及快照過期。"""
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import event
+
+from app.api.errors import APIError
+from app.models import (
+    Evidence,
+    EvidencePointLink,
+    EvidenceVariant,
+    InspectionPlan,
+    InspectionResult,
+    InspectionTask,
+    Project,
+    ProjectInspectionItem,
+    ProjectZone,
+    ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
+    ResultMeasurement,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+)
+from app.services.report_selection import (
+    detect_stale_preview,
+    list_report_sources,
+    save_report_selections,
+)
+from app.services.report_state import create_draft
+from app.services.report_view_model import build_report_view_model
+
+_NOW = datetime(2026, 11, 30, tzinfo=UTC)
+
+
+def _world(session, operator):
+    audit = {"created_by": operator.id, "updated_by": operator.id}
+    project = Project(
+        project_code="RPT900",
+        name="合成工程",
+        client_name="合成業主",
+        site_location="合成地點",
+        **audit,
+    )
+    session.add(project)
+    session.flush()
+    zone = ProjectZone(
+        project_id=project.id,
+        name="合成分區",
+        name_key="合成分區",
+        **audit,
+    )
+    session.add(zone)
+    session.flush()
+    plan = InspectionPlan(project_id=project.id, name="合成計畫", **audit)
+    project_item = ProjectInspectionItem(
+        project_id=project.id,
+        sequence=1,
+        title="合成查核項目",
+        instruction="合成說明",
+        source_template_name="合成範本",
+        source_category_name="施工",
+        applied_at=_NOW,
+        **audit,
+    )
+    project_item_recheck = ProjectInspectionItem(
+        project_id=project.id,
+        sequence=2,
+        title="待重查項目",
+        instruction="合成說明",
+        source_template_name="合成範本",
+        source_category_name="材料設備",
+        applied_at=_NOW,
+        **audit,
+    )
+    template = ReportTemplate(name="合成報告範本", **audit)
+    session.add_all([plan, project_item, project_item_recheck, template])
+    session.flush()
+    template_version = ReportTemplateVersion(
+        template_id=template.id,
+        version=1,
+        docx_storage_key="synthetic/report-template.docx",
+        mapping_json={},
+        **audit,
+    )
+    session.add(template_version)
+    session.flush()
+    template.active_version_id = template_version.id
+    session.flush()
+    report = create_draft(
+        session,
+        project_id=project.id,
+        template_version_id=template_version.id,
+        actor_id=operator.id,
+    )
+    task = InspectionTask(
+        plan_id=plan.id,
+        project_id=project.id,
+        name="合成任務",
+        zone_id=zone.id,
+        status="COMPLETED",
+        completed_at=_NOW,
+        completed_by=operator.id,
+        **audit,
+    )
+    session.add(task)
+    session.flush()
+    item = TaskInspectionItem(
+        task_id=task.id,
+        project_id=project.id,
+        project_inspection_item_id=project_item.id,
+        item_status="COMPLETED",
+        **audit,
+    )
+    item_recheck = TaskInspectionItem(
+        task_id=task.id,
+        project_id=project.id,
+        project_inspection_item_id=project_item_recheck.id,
+        item_status="COMPLETED",
+        needs_reinspection=True,
+        **audit,
+    )
+    session.add_all([item, item_recheck])
+    session.flush()
+    snapshot = TaskRequirementSnapshot(
+        task_inspection_item_id=item.id,
+        revision=1,
+        source_standard_revision=1,
+        title=project_item.title,
+        instruction=project_item.instruction,
+        source_template_name="合成範本",
+        **audit,
+    )
+    snapshot_recheck = TaskRequirementSnapshot(
+        task_inspection_item_id=item_recheck.id,
+        revision=1,
+        source_standard_revision=1,
+        title=project_item_recheck.title,
+        instruction=project_item_recheck.instruction,
+        source_template_name="合成範本",
+        **audit,
+    )
+    session.add_all([snapshot, snapshot_recheck])
+    session.flush()
+    point = TaskSnapshotPoint(
+        snapshot_id=snapshot.id,
+        source_point_id=uuid4(),
+        sequence=1,
+        title="合成項次",
+        instruction="合成檢查內容",
+        **audit,
+    )
+    session.add(point)
+    session.flush()
+    field = TaskSnapshotMeasurementField(
+        point_id=point.id,
+        source_field_id=uuid4(),
+        name="合成量測值",
+        field_type="number",
+        unit="mm",
+        sort_order=0,
+        **audit,
+    )
+    session.add(field)
+    result = InspectionResult(
+        project_id=project.id,
+        task_id=task.id,
+        task_inspection_item_id=item.id,
+        source_point_id=point.source_point_id,
+        snapshot_revision=1,
+        outcome="PASS",
+        recorded_by_snapshot={"name_zh": operator.name_zh},
+        **audit,
+    )
+    session.add(result)
+    session.flush()
+    measurement = ResultMeasurement(
+        result_id=result.id,
+        source_field_id=field.source_field_id,
+        value="12.5",
+        unit="mm",
+        **audit,
+    )
+    session.add(measurement)
+    overview = Evidence(
+        project_id=project.id,
+        task_id=task.id,
+        task_inspection_item_id=item.id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint="a" * 64,
+        is_overview=True,
+        caption="總覽註記",
+        uploader_snapshot={"name_zh": operator.name_zh},
+        label_source={},
+        **audit,
+    )
+    photo = Evidence(
+        project_id=project.id,
+        task_id=task.id,
+        task_inspection_item_id=item.id,
+        snapshot_revision=1,
+        upload_key=uuid4(),
+        request_fingerprint="b" * 64,
+        is_overview=False,
+        caption="項次照片註記",
+        uploader_snapshot={"name_zh": operator.name_zh},
+        label_source={},
+        **audit,
+    )
+    session.add_all([overview, photo])
+    session.flush()
+    variants = []
+    for index, evidence in enumerate((overview, photo)):
+        variants.append(
+            EvidenceVariant(
+                evidence_id=evidence.id,
+                variant_type="OFFICE",
+                storage_key=uuid4(),
+                content_type="image/jpeg",
+                byte_size=100,
+                sha256=str(index + 1) * 64,
+                width=10,
+                height=10,
+                edit_params={"rotation": 0},
+                edited_by=operator.id,
+                edited_at=_NOW,
+                label_rule={},
+                **audit,
+            )
+        )
+    session.add_all(variants)
+    session.add(
+        EvidencePointLink(
+            evidence_id=photo.id,
+            source_point_id=point.source_point_id,
+            **audit,
+        )
+    )
+    session.flush()
+    return {
+        "project": project,
+        "zone": zone,
+        "plan": plan,
+        "report": report,
+        "task_item": item,
+        "recheck_item": item_recheck,
+        "point": point,
+        "result": result,
+        "measurement": measurement,
+        "overview": overview,
+        "photo": photo,
+        "variants": variants,
+    }
+
+
+def test_report_source_tree_saves_selection_and_builds_view_model(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    response = list_report_sources(session, report.id)
+    by_id = {item["id"]: item for item in response["items"]}
+    eligible = by_id[str(world["task_item"].id)]
+    ineligible = by_id[str(world["recheck_item"].id)]
+    assert eligible["eligible"] is True
+    assert ineligible["eligible"] is False
+    assert ineligible["ineligible_reason"] == "needs_reinspection"
+    filtered = list_report_sources(
+        session,
+        report.id,
+        completed_from=_NOW,
+        completed_to=_NOW,
+        zone_id=world["zone"].id,
+        work_item_id=world["task_item"].project_inspection_item_id,
+        plan_id=world["plan"].id,
+    )
+    assert [item["id"] for item in filtered["items"]] == [
+        str(world["task_item"].id)
+    ]
+    assert (
+        list_report_sources(
+            session,
+            report.id,
+            zone_id=uuid4(),
+        )["items"]
+        == []
+    )
+    selections = [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "result",
+            "source_record_id": world["result"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "measurement",
+            "source_record_id": world["measurement"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "evidence",
+            "source_record_id": world["photo"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "evidence_caption",
+            "source_record_id": world["photo"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "evidence",
+            "source_record_id": world["overview"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "evidence_caption",
+            "source_record_id": world["overview"].id,
+            "selected": False,
+        },
+    ]
+    result = save_report_selections(
+        session, report.id, operator.id, selections
+    )
+    assert result["form_revision"] == 2
+    assert report.preview_stale is True
+    view = build_report_view_model(
+        session,
+        report.id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    assert len(view["inspection_items"]) == 1
+    selected_item = view["inspection_items"][0]
+    assert (
+        selected_item["points"][0]["result"]["measurements"][0]["value"]
+        == "12.5"
+    )
+    assert [photo["is_overview"] for photo in selected_item["photos"]] == [
+        True,
+        False,
+    ]
+    assert selected_item["photos"][0]["caption"] is None
+    assert selected_item["photos"][1]["caption"] == "項次照片註記"
+    assert world["result"].comment is None
+
+
+def test_selection_rejects_reinspection_and_cross_level_items(
+    session, operator
+):
+    world = _world(session, operator)
+    with pytest.raises(APIError):
+        save_report_selections(
+            session,
+            world["report"].id,
+            operator.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["recheck_item"].id,
+                    "selected": True,
+                }
+            ],
+        )
+    world["recheck_item"].needs_reinspection = False
+    session.flush()
+    same_level = save_report_selections(
+        session,
+        world["report"].id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["recheck_item"].id,
+                "selected": True,
+            },
+        ],
+    )
+    assert same_level["form_revision"] == 2
+    other_task = InspectionTask(
+        plan_id=world["plan"].id,
+        project_id=world["project"].id,
+        name="抽查任務",
+        zone_id=world["zone"].id,
+        inspection_level="spot_check",
+        status="COMPLETED",
+        completed_at=_NOW,
+        completed_by=operator.id,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(other_task)
+    session.flush()
+    other_item = TaskInspectionItem(
+        task_id=other_task.id,
+        project_id=world["project"].id,
+        project_inspection_item_id=(
+            world["recheck_item"].project_inspection_item_id
+        ),
+        item_status="COMPLETED",
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(other_item)
+    session.flush()
+    session.add(
+        TaskRequirementSnapshot(
+            task_inspection_item_id=other_item.id,
+            revision=1,
+            source_standard_revision=1,
+            title="抽查項目",
+            instruction="抽查說明",
+            source_template_name="合成範本",
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    session.flush()
+    with pytest.raises(APIError) as exc_info:
+        save_report_selections(
+            session,
+            world["report"].id,
+            operator.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                },
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": other_item.id,
+                    "selected": True,
+                },
+            ],
+        )
+    assert exc_info.value.details == ["不同檢查層級不可混合，請另建報告。"]
+
+
+def test_selection_rejects_duplicate_nodes_and_unselected_photo_point(
+    session, operator
+):
+    world = _world(session, operator)
+    with pytest.raises(APIError):
+        save_report_selections(
+            session,
+            world["report"].id,
+            operator.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                },
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": False,
+                },
+            ],
+        )
+    with pytest.raises(APIError) as exc_info:
+        save_report_selections(
+            session,
+            world["report"].id,
+            operator.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                },
+                {
+                    "selection_type": "evidence",
+                    "source_record_id": world["photo"].id,
+                    "selected": True,
+                },
+            ],
+        )
+    assert exc_info.value.details == ["請先勾選照片所屬的查核項次。"]
+
+
+def test_one_source_can_be_selected_in_two_reports_without_source_mutation(
+    session, operator
+):
+    world = _world(session, operator)
+    second_report = create_draft(
+        session,
+        project_id=world["project"].id,
+        template_version_id=world["report"].template_version_id,
+        actor_id=operator.id,
+    )
+    selections = [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "result",
+            "source_record_id": world["result"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "evidence",
+            "source_record_id": world["photo"].id,
+            "selected": True,
+        },
+    ]
+    original = (
+        world["result"].outcome,
+        world["result"].comment,
+        world["photo"].caption,
+        world["variants"][1].sha256,
+    )
+    for report in (world["report"], second_report):
+        save_report_selections(session, report.id, operator.id, selections)
+    first_view = build_report_view_model(
+        session,
+        world["report"].id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    second_view = build_report_view_model(
+        session,
+        second_report.id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    assert first_view["inspection_items"][0]["id"] == str(
+        world["task_item"].id
+    )
+    assert second_view["inspection_items"][0]["id"] == str(
+        world["task_item"].id
+    )
+    assert original == (
+        world["result"].outcome,
+        world["result"].comment,
+        world["photo"].caption,
+        world["variants"][1].sha256,
+    )
+
+
+def test_view_model_omits_unselected_result_and_rejects_newly_ineligible(
+    session, operator
+):
+    world = _world(session, operator)
+    selected = [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+    ]
+    save_report_selections(session, world["report"].id, operator.id, selected)
+    view = build_report_view_model(
+        session,
+        world["report"].id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    assert view["inspection_items"][0]["points"][0]["result"] is None
+    world["task_item"].needs_reinspection = True
+    session.flush()
+    with pytest.raises(APIError) as exc_info:
+        build_report_view_model(
+            session,
+            world["report"].id,
+            generated_by=operator.id,
+            generated_at=_NOW,
+        )
+    assert exc_info.value.details == ["已選來源已待重查或未完成，請重新選擇。"]
+
+
+def test_source_content_and_office_photo_change_make_preview_stale(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    selections = [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+    ]
+    save_report_selections(session, report.id, operator.id, selections)
+    current = list_report_sources(session, report.id)["source_revision_hash"]
+    snapshot = ReportSnapshot(
+        report_id=report.id,
+        form_revision=report.form_revision,
+        source_revision_hash=current,
+        data_snapshot_json={},
+        snapshot_sha256="f" * 64,
+        **{"created_by": operator.id, "updated_by": operator.id},
+    )
+    session.add(snapshot)
+    session.flush()
+    report.snapshot_id = snapshot.id
+    report.status = "PENDING_ISSUE"
+    report.preview_stale = False
+    session.flush()
+    assert detect_stale_preview(session, report.id) is False
+    world["result"].comment = "合成來源更新"
+    session.flush()
+    assert detect_stale_preview(session, report.id) is True
+    world["result"].comment = None
+    report.preview_stale = False
+    session.flush()
+    assert detect_stale_preview(session, report.id) is False
+    world["variants"][0].sha256 = "9" * 64
+    session.flush()
+    assert detect_stale_preview(session, report.id) is True
+
+
+def test_report_source_query_count_does_not_grow_with_source_rows(
+    session, operator
+):
+    world = _world(session, operator)
+    connection = session.connection()
+    query_count = 0
+
+    def count_selects(conn, cursor, statement, parameters, context, many):
+        nonlocal query_count
+        if statement.lstrip().lower().startswith("select"):
+            query_count += 1
+
+    event.listen(connection, "before_cursor_execute", count_selects)
+    try:
+        list_report_sources(session, world["report"].id)
+        one_row_count = query_count
+        for index in range(5):
+            project_item = ProjectInspectionItem(
+                project_id=world["project"].id,
+                sequence=10 + index,
+                title=f"額外項目 {index}",
+                instruction="額外說明",
+                source_template_name="合成範本",
+                applied_at=_NOW,
+                created_by=operator.id,
+                updated_by=operator.id,
+            )
+            task = InspectionTask(
+                plan_id=world["plan"].id,
+                project_id=world["project"].id,
+                name=f"額外任務 {index}",
+                zone_id=world["zone"].id,
+                status="COMPLETED",
+                completed_at=_NOW,
+                completed_by=operator.id,
+                created_by=operator.id,
+                updated_by=operator.id,
+            )
+            session.add_all([project_item, task])
+            session.flush()
+            task_item = TaskInspectionItem(
+                task_id=task.id,
+                project_id=world["project"].id,
+                project_inspection_item_id=project_item.id,
+                item_status="COMPLETED",
+                created_by=operator.id,
+                updated_by=operator.id,
+            )
+            session.add(task_item)
+            session.flush()
+            session.add(
+                TaskRequirementSnapshot(
+                    task_inspection_item_id=task_item.id,
+                    revision=1,
+                    source_standard_revision=1,
+                    title=project_item.title,
+                    instruction=project_item.instruction,
+                    source_template_name="合成範本",
+                    created_by=operator.id,
+                    updated_by=operator.id,
+                )
+            )
+            session.flush()
+        query_count = 0
+        list_report_sources(session, world["report"].id)
+        many_row_count = query_count
+    finally:
+        event.remove(connection, "before_cursor_execute", count_selects)
+    assert one_row_count > 0
+    assert many_row_count == one_row_count

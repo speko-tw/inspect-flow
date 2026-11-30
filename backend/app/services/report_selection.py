@@ -1,0 +1,583 @@
+"""RPT-R01～R03、R11～R12：查核來源、勾選與預覽過期判定。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.errors import APIError, ErrorCode
+from app.db.clock import utc_now
+from app.models import (
+    Evidence,
+    EvidencePointLink,
+    EvidenceVariant,
+    InspectionPlan,
+    InspectionResult,
+    InspectionTask,
+    Project,
+    ProjectInspectionItem,
+    ProjectZone,
+    Report,
+    ReportSelection,
+    ReportSnapshot,
+    ResultMeasurement,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+)
+
+ITEM = "inspection_item"
+POINT = "inspection_point"
+RESULT = "result"
+MEASUREMENT = "measurement"
+EVIDENCE = "evidence"
+EVIDENCE_CAPTION = "evidence_caption"
+_TYPES = {ITEM, POINT, RESULT, MEASUREMENT, EVIDENCE, EVIDENCE_CAPTION}
+
+
+@dataclass(frozen=True)
+class SourceTree:
+    """單次查詢整理的來源樹，供列出、驗證及 View Model 共用。"""
+
+    items: list[dict]
+    nodes: dict[tuple[str, UUID], tuple[str, UUID | None]]
+    revision_hash: str
+
+
+def _stable_hash(value: object) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _report(db: Session, report_id: UUID) -> Report:
+    report = db.get(Report, report_id)
+    if report is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return report
+
+
+def load_source_tree(
+    db: Session,
+    project_id: UUID,
+    *,
+    report_id: UUID | None = None,
+    completed_from: datetime | None = None,
+    completed_to: datetime | None = None,
+    zone_id: UUID | None = None,
+    work_item_id: UUID | None = None,
+    plan_id: UUID | None = None,
+) -> SourceTree:
+    """RPT-R01：回傳同專案完成紀錄及不可選原因，查詢數固定。"""
+    filters = [TaskInspectionItem.project_id == project_id]
+    if completed_from is not None:
+        filters.append(InspectionTask.completed_at >= completed_from)
+    if completed_to is not None:
+        filters.append(InspectionTask.completed_at <= completed_to)
+    if zone_id is not None:
+        filters.append(InspectionTask.zone_id == zone_id)
+    if work_item_id is not None:
+        filters.append(
+            TaskInspectionItem.project_inspection_item_id == work_item_id
+        )
+    if plan_id is not None:
+        filters.append(InspectionTask.plan_id == plan_id)
+    rows = db.execute(
+        select(
+            TaskInspectionItem,
+            InspectionTask,
+            InspectionPlan,
+            ProjectInspectionItem,
+            TaskRequirementSnapshot,
+            ProjectZone.name,
+        )
+        .join(InspectionTask, InspectionTask.id == TaskInspectionItem.task_id)
+        .join(InspectionPlan, InspectionPlan.id == InspectionTask.plan_id)
+        .join(
+            ProjectInspectionItem,
+            ProjectInspectionItem.id
+            == TaskInspectionItem.project_inspection_item_id,
+        )
+        .join(
+            TaskRequirementSnapshot,
+            (
+                TaskRequirementSnapshot.task_inspection_item_id
+                == TaskInspectionItem.id
+            )
+            & TaskRequirementSnapshot.is_current.is_(True),
+        )
+        .outerjoin(ProjectZone, ProjectZone.id == InspectionTask.zone_id)
+        .where(*filters)
+        .order_by(
+            InspectionTask.completed_at,
+            TaskInspectionItem.created_at,
+            TaskInspectionItem.id,
+        )
+    ).all()
+    item_ids = [item.id for item, *_ in rows]
+    snapshots = [row[4] for row in rows]
+    snapshot_by_item = {
+        snapshot.task_inspection_item_id: snapshot for snapshot in snapshots
+    }
+    snapshot_ids = [snapshot.id for snapshot in snapshots]
+    points = (
+        db.scalars(
+            select(TaskSnapshotPoint)
+            .where(TaskSnapshotPoint.snapshot_id.in_(snapshot_ids))
+            .order_by(TaskSnapshotPoint.sequence, TaskSnapshotPoint.id)
+        ).all()
+        if snapshot_ids
+        else []
+    )
+    point_ids = [point.source_point_id for point in points]
+    results = (
+        db.scalars(
+            select(InspectionResult)
+            .where(
+                InspectionResult.project_id == project_id,
+                InspectionResult.source_point_id.in_(point_ids),
+                InspectionResult.voided_at.is_(None),
+            )
+            .order_by(InspectionResult.source_point_id, InspectionResult.id)
+        ).all()
+        if point_ids
+        else []
+    )
+    result_ids = [result.id for result in results]
+    measurements = (
+        db.scalars(
+            select(ResultMeasurement)
+            .where(ResultMeasurement.result_id.in_(result_ids))
+            .order_by(ResultMeasurement.result_id, ResultMeasurement.id)
+        ).all()
+        if result_ids
+        else []
+    )
+    fields = (
+        db.scalars(
+            select(TaskSnapshotMeasurementField)
+            .where(
+                TaskSnapshotMeasurementField.point_id.in_(
+                    [point.id for point in points]
+                )
+            )
+            .order_by(
+                TaskSnapshotMeasurementField.point_id,
+                TaskSnapshotMeasurementField.sort_order,
+                TaskSnapshotMeasurementField.id,
+            )
+        ).all()
+        if points
+        else []
+    )
+    evidence = (
+        db.scalars(
+            select(Evidence)
+            .where(
+                Evidence.project_id == project_id,
+                Evidence.task_inspection_item_id.in_(item_ids),
+                Evidence.deleted_at.is_(None),
+                Evidence.voided_at.is_(None),
+            )
+            .order_by(Evidence.created_at, Evidence.id)
+        ).all()
+        if item_ids
+        else []
+    )
+    evidence_ids = [photo.id for photo in evidence]
+    variants = (
+        db.scalars(
+            select(EvidenceVariant).where(
+                EvidenceVariant.evidence_id.in_(evidence_ids),
+                EvidenceVariant.variant_type == "OFFICE",
+            )
+        ).all()
+        if evidence_ids
+        else []
+    )
+    links = (
+        db.scalars(
+            select(EvidencePointLink)
+            .where(EvidencePointLink.evidence_id.in_(evidence_ids))
+            .order_by(EvidencePointLink.evidence_id, EvidencePointLink.id)
+        ).all()
+        if evidence_ids
+        else []
+    )
+    result_by_item_point = {
+        (result.task_inspection_item_id, result.source_point_id): result
+        for result in results
+    }
+    measurements_by_result: dict[UUID, list[dict]] = defaultdict(list)
+    for measurement in measurements:
+        measurements_by_result[measurement.result_id].append(
+            {
+                "id": str(measurement.id),
+                "field_id": str(measurement.source_field_id),
+                "value": measurement.value,
+                "unit": measurement.unit,
+            }
+        )
+    fields_by_point: dict[UUID, list[dict]] = defaultdict(list)
+    for field in fields:
+        fields_by_point[field.point_id].append(
+            {
+                "id": str(field.source_field_id),
+                "name": field.name,
+                "field_type": field.field_type,
+                "unit": field.unit,
+            }
+        )
+    variants_by_evidence = {
+        variant.evidence_id: variant for variant in variants
+    }
+    links_by_evidence: dict[UUID, list[UUID]] = defaultdict(list)
+    for link in links:
+        links_by_evidence[link.evidence_id].append(link.source_point_id)
+    points_by_snapshot: dict[UUID, list[TaskSnapshotPoint]] = defaultdict(list)
+    for point in points:
+        points_by_snapshot[point.snapshot_id].append(point)
+    evidence_by_item: dict[UUID, list[Evidence]] = defaultdict(list)
+    for photo in evidence:
+        evidence_by_item[photo.task_inspection_item_id].append(photo)
+
+    selection_rows = []
+    if report_id is not None:
+        selection_rows = db.scalars(
+            select(ReportSelection).where(
+                ReportSelection.report_id == report_id
+            )
+        ).all()
+    selected = {
+        (row.selection_type, row.source_record_id): row.selected
+        for row in selection_rows
+    }
+    nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
+    serialized_items = []
+    revision_sources = []
+    for item, task, plan, project_item, _snapshot, zone_name in rows:
+        snapshot = snapshot_by_item[item.id]
+        eligible = (
+            task.status == "COMPLETED"
+            and item.item_status == "COMPLETED"
+            and not item.needs_reinspection
+        )
+        reason = (
+            None
+            if eligible
+            else (
+                "needs_reinspection"
+                if item.needs_reinspection
+                else "not_completed"
+            )
+        )
+        nodes[(ITEM, item.id)] = ("", None)
+        item_points = []
+        for point in points_by_snapshot[snapshot.id]:
+            nodes[(POINT, point.id)] = (ITEM, item.id)
+            result = result_by_item_point.get(
+                (snapshot.task_inspection_item_id, point.source_point_id)
+            )
+            point_data = {
+                "id": str(point.id),
+                "source_point_id": str(point.source_point_id),
+                "sequence": point.sequence,
+                "title": point.title,
+                "instruction": point.instruction,
+                "selected": selected.get((POINT, point.id), False),
+                "result": None,
+                "photos": [],
+            }
+            if result is not None:
+                nodes[(RESULT, result.id)] = (POINT, point.id)
+                result_data = {
+                    "id": str(result.id),
+                    "outcome": result.outcome,
+                    "severity": result.severity,
+                    "comment": result.comment,
+                    "na_reason": result.na_reason,
+                    "measurements": measurements_by_result[result.id],
+                    "selected": selected.get((RESULT, result.id), False),
+                }
+                for measurement in measurements_by_result[result.id]:
+                    measurement_id = UUID(measurement["id"])
+                    nodes[(MEASUREMENT, measurement_id)] = (RESULT, result.id)
+                    measurement["selected"] = selected.get(
+                        (MEASUREMENT, measurement_id), False
+                    )
+                point_data["result"] = result_data
+            item_points.append(point_data)
+        item_photos = []
+        for photo in evidence_by_item[item.id]:
+            nodes[(EVIDENCE, photo.id)] = (ITEM, item.id)
+            nodes[(EVIDENCE_CAPTION, photo.id)] = (EVIDENCE, photo.id)
+            variant = variants_by_evidence.get(photo.id)
+            linked_point_ids = [
+                str(point.id)
+                for point in points_by_snapshot[snapshot.id]
+                if point.source_point_id in links_by_evidence[photo.id]
+            ]
+            photo_data = {
+                "id": str(photo.id),
+                "is_overview": photo.is_overview,
+                "caption": photo.caption,
+                "point_ids": linked_point_ids,
+                "office_sha256": variant.sha256 if variant else None,
+                "office_storage_key": (
+                    str(variant.storage_key) if variant else None
+                ),
+                "selected": selected.get((EVIDENCE, photo.id), False),
+                "caption_selected": selected.get(
+                    (EVIDENCE_CAPTION, photo.id), False
+                ),
+            }
+            item_photos.append(photo_data)
+        item_data = {
+            "id": str(item.id),
+            "task_id": str(task.id),
+            "task_name": task.name,
+            "plan_id": str(plan.id),
+            "plan_name": plan.name,
+            "zone_id": str(task.zone_id) if task.zone_id else None,
+            "zone_name": zone_name,
+            "location_text": task.location_text,
+            "project_item_id": str(project_item.id),
+            "title": snapshot.title,
+            "inspection_level": task.inspection_level,
+            "completed_at": (
+                task.completed_at.isoformat() if task.completed_at else None
+            ),
+            "eligible": eligible,
+            "ineligible_reason": reason,
+            "selected": selected.get((ITEM, item.id), False),
+            "points": item_points,
+            "photos": item_photos,
+        }
+        serialized_items.append(item_data)
+        revision_sources.append(
+            {
+                "item": str(item.id),
+                "task_status": task.status,
+                "task_name": task.name,
+                "task_location_text": task.location_text,
+                "zone_name": zone_name,
+                "completed_at": (
+                    task.completed_at.isoformat()
+                    if task.completed_at
+                    else None
+                ),
+                "item_status": item.item_status,
+                "needs_reinspection": item.needs_reinspection,
+                "snapshot_revision": snapshot.revision,
+                "points": [
+                    {
+                        "id": point["id"],
+                        "title": point["title"],
+                        "instruction": point["instruction"],
+                        "result": point["result"],
+                    }
+                    for point in item_points
+                ],
+                "photos": [
+                    {
+                        "id": photo["id"],
+                        "overview": photo["is_overview"],
+                        "caption": photo["caption"],
+                        "point_ids": photo["point_ids"],
+                        "office_sha256": photo["office_sha256"],
+                    }
+                    for photo in item_photos
+                ],
+            }
+        )
+    selected_rows = sorted(
+        [
+            (
+                row.selection_type,
+                str(row.source_record_id),
+                row.selected,
+                row.display_order,
+            )
+            for row in selection_rows
+        ]
+    )
+    project = db.get(Project, project_id)
+    project_source = (
+        {
+            "project_code": project.project_code,
+            "name": project.name,
+            "client_name": project.client_name,
+            "site_location": project.site_location,
+        }
+        if project is not None
+        else None
+    )
+    return SourceTree(
+        serialized_items,
+        nodes,
+        _stable_hash(
+            {
+                "project": project_source,
+                "sources": revision_sources,
+                "selection": selected_rows,
+            }
+        ),
+    )
+
+
+def list_report_sources(
+    db: Session,
+    report_id: UUID,
+    *,
+    completed_from: datetime | None = None,
+    completed_to: datetime | None = None,
+    zone_id: UUID | None = None,
+    work_item_id: UUID | None = None,
+    plan_id: UUID | None = None,
+) -> dict:
+    """RPT-AC01：列出同專案來源與每層目前勾選狀態。"""
+    report = _report(db, report_id)
+    tree = load_source_tree(
+        db,
+        report.project_id,
+        report_id=report.id,
+        completed_from=completed_from,
+        completed_to=completed_to,
+        zone_id=zone_id,
+        work_item_id=work_item_id,
+        plan_id=plan_id,
+    )
+    return {"items": tree.items, "source_revision_hash": tree.revision_hash}
+
+
+def save_report_selections(
+    db: Session,
+    report_id: UUID,
+    actor_id: UUID,
+    selections: list[dict],
+) -> dict:
+    """RPT-AC02～R05：驗證三層來源後整批保存，不寫回查核資料。"""
+    report = _report(db, report_id)
+    if report.status not in {"DRAFT", "PENDING_ISSUE"}:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    tree = load_source_tree(db, report.project_id)
+    normalized = []
+    seen: set[tuple[str, UUID]] = set()
+    for order, raw in enumerate(selections):
+        try:
+            kind = str(raw["selection_type"])
+            identifier = UUID(str(raw["source_record_id"]))
+            selected = bool(raw["selected"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+        key = (kind, identifier)
+        if kind not in _TYPES or key not in tree.nodes or key in seen:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        seen.add(key)
+        normalized.append((order, kind, identifier, selected, key))
+    selected_by_key = {key: selected for _, _, _, selected, key in normalized}
+    selected_levels = set()
+    for _, kind, identifier, selected, key in normalized:
+        parent_kind, parent_id = tree.nodes[key]
+        if (
+            parent_id is not None
+            and selected
+            and not selected_by_key.get((parent_kind, parent_id), False)
+        ):
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        root_key = key
+        while tree.nodes[root_key][0] != "":
+            ancestor_kind, ancestor_id = tree.nodes[root_key]
+            if ancestor_id is None:
+                raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+            root_key = (ancestor_kind, ancestor_id)
+        if selected:
+            item_node = next(
+                value
+                for value in tree.items
+                if value["id"] == str(root_key[1])
+            )
+            selected_levels.add(item_node["inspection_level"])
+        if selected and kind == ITEM:
+            item = next(
+                value for value in tree.items if value["id"] == str(identifier)
+            )
+            if not item["eligible"]:
+                raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        if selected and kind == EVIDENCE:
+            item_data = next(
+                value
+                for value in tree.items
+                if value["id"] == str(root_key[1])
+            )
+            photo = next(
+                value
+                for value in item_data["photos"]
+                if value["id"] == str(identifier)
+            )
+            if not photo["is_overview"] and not any(
+                selected_by_key.get((POINT, UUID(point_id)), False)
+                for point_id in photo["point_ids"]
+            ):
+                raise APIError(
+                    ErrorCode.REQUEST_VALIDATION_FAILED,
+                    422,
+                    details=["請先勾選照片所屬的查核項次。"],
+                )
+    if len(selected_levels) > 1:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["不同檢查層級不可混合，請另建報告。"],
+        )
+    rows = [
+        ReportSelection(
+            report_id=report.id,
+            source_record_id=identifier,
+            selection_type=kind,
+            selected=selected,
+            display_order=order,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        for order, kind, identifier, selected, _key in normalized
+    ]
+    db.query(ReportSelection).filter(
+        ReportSelection.report_id == report.id
+    ).delete(synchronize_session=False)
+    db.add_all(rows)
+    report.form_revision += 1
+    report.preview_stale = True
+    report.updated_by = actor_id
+    report.updated_at = utc_now()
+    db.flush()
+    return {"form_revision": report.form_revision}
+
+
+def detect_stale_preview(db: Session, report_id: UUID) -> bool:
+    """RPT-AC12：來源或選取改變時禁止沿用舊預覽核發。"""
+    report = _report(db, report_id)
+    if report.snapshot_id is None:
+        return report.preview_stale
+    snapshot = db.get(ReportSnapshot, report.snapshot_id)
+    if snapshot is None:
+        report.preview_stale = True
+    else:
+        current = load_source_tree(
+            db, report.project_id, report_id=report.id
+        ).revision_hash
+        if snapshot.source_revision_hash != current:
+            report.preview_stale = True
+    if report.preview_stale:
+        report.updated_at = utc_now()
+        db.flush()
+    return report.preview_stale

@@ -1,0 +1,176 @@
+"""RPT-R05：以唯一 Report View Model 作為 renderer 的輸入。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.errors import APIError, ErrorCode
+from app.models import (
+    Project,
+    Report,
+    ReportCompanyRoleMapping,
+    ReportSeries,
+    ReportTemplateVersion,
+    User,
+)
+from app.services.report_selection import load_source_tree
+
+
+def build_report_view_model(
+    db: Session,
+    report_id: UUID,
+    *,
+    generated_by: UUID,
+    generated_at: datetime,
+) -> dict:
+    """RPT-R05：載入固定來源與勾選，回傳可序列化的唯一輸入。"""
+    report = db.get(Report, report_id)
+    if report is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    project = db.get(Project, report.project_id)
+    series = db.get(ReportSeries, report.series_id)
+    template_version = db.get(
+        ReportTemplateVersion, report.template_version_id
+    )
+    actor = db.get(User, generated_by)
+    if (
+        project is None
+        or series is None
+        or template_version is None
+        or actor is None
+    ):
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    tree = load_source_tree(db, report.project_id, report_id=report.id)
+    selected_items = []
+    for item in tree.items:
+        if not item["selected"]:
+            continue
+        if not item["eligible"]:
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                409,
+                details=["已選來源已待重查或未完成，請重新選擇。"],
+            )
+        selected_points = []
+        for point in item["points"]:
+            if not point["selected"]:
+                continue
+            result = point["result"]
+            if result is not None and result["selected"]:
+                result = dict(result)
+                result["measurements"] = [
+                    measurement
+                    for measurement in result["measurements"]
+                    if measurement["selected"]
+                ]
+                result.pop("selected", None)
+            else:
+                result = None
+            selected_points.append(
+                {
+                    "id": point["id"],
+                    "source_point_id": point["source_point_id"],
+                    "sequence": point["sequence"],
+                    "title": point["title"],
+                    "instruction": point["instruction"],
+                    "result": result,
+                }
+            )
+        selected_photos = []
+        for photo in item["photos"]:
+            if not photo["selected"]:
+                continue
+            selected_point_ids = {
+                point["id"] for point in item["points"] if point["selected"]
+            }
+            photo_point_ids = [
+                point_id
+                for point_id in photo["point_ids"]
+                if point_id in selected_point_ids
+            ]
+            if not photo["is_overview"] and not photo_point_ids:
+                raise APIError(
+                    ErrorCode.REQUEST_VALIDATION_FAILED,
+                    409,
+                    details=["照片所屬項次未勾選，請重新選擇。"],
+                )
+            selected_photos.append(
+                {
+                    "id": photo["id"],
+                    "is_overview": photo["is_overview"],
+                    "caption": (
+                        photo["caption"] if photo["caption_selected"] else None
+                    ),
+                    "point_ids": photo_point_ids,
+                    "office_sha256": photo["office_sha256"],
+                    "office_storage_key": photo["office_storage_key"],
+                }
+            )
+        selected_photos.sort(key=lambda photo: not photo["is_overview"])
+        selected_items.append(
+            {
+                "id": item["id"],
+                "task_id": item["task_id"],
+                "task_name": item["task_name"],
+                "plan_id": item["plan_id"],
+                "plan_name": item["plan_name"],
+                "zone_id": item["zone_id"],
+                "project_item_id": item["project_item_id"],
+                "title": item["title"],
+                "inspection_level": item["inspection_level"],
+                "completed_at": item["completed_at"],
+                "points": selected_points,
+                "photos": selected_photos,
+            }
+        )
+    mappings = db.scalars(
+        select(ReportCompanyRoleMapping)
+        .where(ReportCompanyRoleMapping.report_id == report.id)
+        .order_by(ReportCompanyRoleMapping.role_key)
+    ).all()
+    company_roles = [
+        {
+            "role_key": mapping.role_key,
+            "company_id": (
+                str(mapping.company_id) if mapping.company_id else None
+            ),
+            "field_overrides": mapping.field_overrides_json,
+            "source_revision": mapping.source_revision,
+        }
+        for mapping in mappings
+    ]
+    snapshot_id = str(report.snapshot_id) if report.snapshot_id else None
+    return {
+        "project": {
+            "id": str(project.id),
+            "project_code": project.project_code,
+            "name": project.name,
+            "client_name": project.client_name,
+            "site_location": project.site_location,
+        },
+        "company_roles": company_roles,
+        "inspection_items": selected_items,
+        "template_version": {
+            "id": str(template_version.id),
+            "version": template_version.version,
+            "mapping": template_version.mapping_json,
+        },
+        "report": {
+            "id": str(report.id),
+            "document_number": series.document_number,
+            "revision": report.revision,
+            "revision_label": report.revision_label,
+            "form_revision": report.form_revision,
+            "snapshot_id": snapshot_id,
+        },
+        "generated_by": {
+            "id": str(actor.id),
+            "name_zh": actor.name_zh,
+        },
+        "generated_at": generated_at.isoformat(),
+        "source_revision_hash": tree.revision_hash,
+    }
