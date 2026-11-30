@@ -350,7 +350,8 @@ class ErrorCode(DescribedStrEnum):
     )
     INSPECTION_TASK_ITEMS_INCOMPLETE = (
         "inspection_task.items_incomplete",
-        "Task items requiring reinspection are incomplete.",
+        "Task items have missing or invalid results, insufficient photos, "
+        "or pending reinspection.",
     )
     PROJECT_ZONE_NOT_FOUND = (
         "project_zone.not_found",
@@ -678,7 +679,7 @@ class APIError(Exception):
         message: str = "",
         *,
         headers: dict[str, str] | None = None,
-        details: list[str] | None = None,
+        details: dict[str, object] | list[str] | None = None,
         fields: list[dict[str, str]] | None = None,
     ) -> None:
         self.code = code

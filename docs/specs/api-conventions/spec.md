@@ -62,7 +62,7 @@
 | API-R11 | `path` **必須**是 [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) JSON Pointer，相對於請求本文（JSON 物件）的根：欄位名稱與陣列索引（從 0 起）以 `/` 分隔，例如 `/inspection_points/1/measurement_fields/0/unit`；名稱中的 `~`、`/` 依 RFC 6901 轉義為 `~0`、`~1`；空字串代表整個請求本文。路徑指到有問題的那個欄位；規則涉及整個物件時指到該物件；規則涉及重複（例如 `sequence` 重複）時，所有取值重複的項目（含第一個）各一筆。路徑中的名稱**必須**是請求模型定義的欄位名：`loc` 中不是請求模型定義的片段（`extra_forbidden` 的鍵、union 分支標籤、`[key]` 這類）與使用者輸入的動態鍵，一律停在上一層，`code` 用 `field.invalid`，**不得**把它們放進 `path` | 必須／不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）；格式選擇為規格設計（非負責人裁定），理由見〈介面〉的路徑格式說明 |
 | API-R12 | `fields[].code` **必須**是非空字串，命名法同 [KD-15](../../intents/03-decisions-and-stack.md#kd-15)（`<resource>.<reason>`）；它是獨立於 `error.code` 的代碼空間，**不受** [API-R07](#需求) 三個共用 namespace 的限制：共用原因統一用 `field.*`（最小集合為 `field.required`、`field.invalid`、`field.too_long`、`field.too_short`、`field.out_of_range`、`field.duplicate`，最終成員以程式的列舉為準），資源專屬原因用 `<resource>.<reason>`；對照表**必須**由程式的欄位錯誤碼列舉自動產生（與 `ErrorCode` 分開的列舉），不手寫維護；用戶端依 `code` 決定顯示文案，**不得**解析訊息文字 | 必須／不得 | [KD-15](../../intents/03-decisions-and-stack.md#kd-15)；[#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）；`field.*` 最小集合與獨立列舉為規格設計（非負責人裁定） |
 | API-R13 | `fields` 每筆**只**含 `path` 與 `code` 兩個鍵；**不得**回傳請求中的原始輸入值、框架的錯誤訊息文字、預期值或限制值（例如長度上限）、`input`、`ctx` 等；也**不得**以輸入值組成 `path`。錯誤訊息、日誌與回應同樣不得夾帶原始值 | 不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（不得回傳原始輸入值）、[PR-14](../../intents/02-principles.md#pr-14)（機密不外洩）；兩個鍵的限定為規格設計（非負責人裁定） |
-| API-R14 | `error.fields` 是可選的新增欄位：既有的 `error.code`（API-R05、API-R07）與 `error.details` 的語意不變；目前 `error.details` 為字串陣列，內容依各端點規格定義；未來由 `completion-validation` T3 負責擴為物件、定義 `problems` 形狀，並同步所有使用 `error.details` 的規格（含 `template-system` TPL-R14）及使用者。請求欄位錯誤一律用 `fields`，`details` 不另立欄位錯誤陣列。`fields` 不保證涵蓋全部錯誤：不可定位的錯誤（例如 query、path、header 的驗證錯誤）不會出現在其中，用戶端除了欄位錯誤，也要顯示一般提示。用戶端**不得**假設 `fields` 一定存在；沒有 `fields`、或路徑對不到任何欄位時，**必須**以一般錯誤處理並保留使用者輸入，不得推測欄位位置 | 必須／不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（向下相容、沒有欄位資訊時維持一般提示並保留草稿）、[#817](https://github.com/speko-tw/inspect-flow/issues/817)、[PR-19](../../intents/02-principles.md#pr-19) |
+| API-R14 | `error.fields` 是可選的新增欄位：既有的 `error.code`（API-R05、API-R07）與 `error.details` 的語意不變；`error.details` 支援端點定義的物件；完成缺項使用 `{problems: [...]}`（CMV），照片錯誤使用 `{reason: "<固定原因碼>"}`（FEV）。既有其他端點的字串陣列保持相容（含 TPL-R14 的衝突名稱）；用戶端須支援這兩種形狀。請求欄位錯誤一律用 `fields`，`details` 不另立欄位錯誤陣列。`fields` 不保證涵蓋全部錯誤：不可定位的錯誤（例如 query、path、header 的驗證錯誤）不會出現在其中，用戶端除了欄位錯誤，也要顯示一般提示。用戶端**不得**假設 `fields` 一定存在；沒有 `fields`、或路徑對不到任何欄位時，**必須**以一般錯誤處理並保留使用者輸入，不得推測欄位位置 | 必須／不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（向下相容、沒有欄位資訊時維持一般提示並保留草稿）、[#817](https://github.com/speko-tw/inspect-flow/issues/817)、[PR-19](../../intents/02-principles.md#pr-19) |
 | API-R15 | 共用的請求驗證錯誤處理器（`RequestValidationError`）**必須**對所有端點的 JSON 本文驗證錯誤填入 `fields`（可選的新增欄位，向下相容）；服務層已知的驗證錯誤**得**由各端點以共用錯誤型別明確提供 `fields`。逐步採用的是各端點的服務層欄位錯誤與前端畫面，範本 API 與範本管理畫面先落地（TPL-R24） | 必須／得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（先從範本 API 落地，其他 API 之後逐步採用）；全域 handler 的做法為規格設計（非負責人裁定） |
 
 ## 資料
@@ -76,7 +76,7 @@
 | 契約物件 | 內容 | 對應需求 |
 |---|---|---|
 | 路徑前綴 | `/api/v1` | API-R01 |
-| 錯誤回應 envelope | `{"error": {"code": "<非空字串，dot-namespace 命名>", "details": <選填，目前為字串陣列，見 API-R14>, "fields": <選填，僅 422，見下列>}}`；HTTP 狀態碼另依實際錯誤類別（4xx／5xx） | API-R02、API-R05、API-R07、API-R14 |
+| 錯誤回應 envelope | `{"error": {"code": "<非空字串，dot-namespace 命名>", "details": <選填，物件或既有字串陣列，見 API-R14>, "fields": <選填，僅 422，見下列>}}`；HTTP 狀態碼另依實際錯誤類別（4xx／5xx） | API-R02、API-R05、API-R07、API-R14 |
 | 欄位層級錯誤（選填） | `"fields": [{"path": "/items/1/name", "code": "field.required"}]`；只在能確定欄位的 422 回傳，不含原始輸入值 | API-R10～API-R13、API-R15 |
 | JSON 請求／回應 | `Content-Type: application/json` | API-R03 |
 | 上傳請求 | `Content-Type: multipart/form-data` | API-R04 |
@@ -96,7 +96,7 @@
 
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
-| API-AC01 | 後端已掛載的所有業務 API 路由（`fastapi.routing.APIRoute` 這類路由，不含框架自動產生的文件路由，例如 `/openapi.json`、`/docs`、`/docs/oauth2-redirect`、`/redoc`） | 檢查每條業務路由的路徑 | 全部以 `/api/v1/` 開頭 | API-R01 |
+| API-AC01 | 後端已掛載的所有業務 API 路由（`fastapi.routing.APIRoute` 這類路由，不含框架自動產生的文件路由） | 檢查每條業務路由的路徑；另在未設定 `INSPECTFLOW_ENABLE_API_DOCS` 及設為 `true` 時檢查文件路由 | 業務路由全部以 `/api/v1/` 開頭；預設沒有 `/docs`、`/redoc`、`/openapi.json`，設為 `true` 時才掛載 | API-R01 |
 | API-AC02 | 已掛載的 API | 對一個不存在的資源路徑（例如 `/api/v1/does-not-exist`）發出 `GET` | 回應狀態碼為 404，不是 200 | API-R01、API-R02 |
 | API-AC03 | 一個僅存在於測試中、刻意拋出未攔截例外的路由 | 呼叫該路由 | 回應狀態碼為 500，不是 200 加錯誤內容 | API-R02、API-R05 |
 | API-AC04 | 任一非上傳端點的成功回應（例如 `GET /api/v1/health`） | 檢查回應標頭 | `Content-Type` 為 `application/json` | API-R03 |
@@ -123,4 +123,5 @@
 ## 變更紀錄
 
 - 範圍變更（#432）：新增可選的 `error.fields`（API-R10～API-R15、API-AC13～API-AC19）；既有 `error.code` 與 `error.details` 語意不變；共用 handler 對所有端點的 JSON 本文驗證錯誤填入 `fields`；狀態由已完成改為已凍結，實作任務（計畫 T7、T8）完成後改回已完成。欄位路徑、欄位錯誤碼、筆數上限與全域 handler 的做法是規格設計（非負責人裁定） — [#432](https://github.com/speko-tw/inspect-flow/issues/432)
+- 範圍變更（負責人直接工作單指示，#769）：API 文件路由預設關閉，只有明確設為 `INSPECTFLOW_ENABLE_API_DOCS=true` 才掛載；依 #769 issue 本文與本輪直接工作單指示，同步 API-AC01、計畫 T2，並在同一 PR 實作 — [#769](https://github.com/speko-tw/inspect-flow/issues/769)
 - 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)

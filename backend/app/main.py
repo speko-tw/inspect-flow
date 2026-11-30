@@ -1,6 +1,7 @@
 """FastAPI application factory."""
 
 import logging
+import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,6 +14,9 @@ from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.companies import router as companies_router
+from app.api.v1.completion_validation import (
+    router as completion_validation_router,
+)
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
@@ -81,8 +85,15 @@ def create_app() -> FastAPI:
         logger.info("%s", release_identity())
         yield
 
+    enable_api_docs = (
+        os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
+    )
     app = FastAPI(
-        dependencies=[Depends(bind_request_scope)], lifespan=lifespan
+        dependencies=[Depends(bind_request_scope)],
+        lifespan=lifespan,
+        docs_url="/docs" if enable_api_docs else None,
+        redoc_url="/redoc" if enable_api_docs else None,
+        openapi_url="/openapi.json" if enable_api_docs else None,
     )
     register_error_handlers(app)
     app.add_middleware(NoStoreMiddleware)
@@ -97,6 +108,7 @@ def create_app() -> FastAPI:
     app.include_router(project_inspection_items_router, prefix="/api/v1")
     app.include_router(inspection_planning_router, prefix="/api/v1")
     app.include_router(inspection_results_router, prefix="/api/v1")
+    app.include_router(completion_validation_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
     app.include_router(evidence_read_router, prefix="/api/v1")

@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.models import (
     AuditLog,
     InspectionPlan,
+    InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
@@ -164,6 +165,56 @@ def _planning_codes():
         "inspection_task.inspect",
         "project_inspection_item.edit",
     )
+
+
+def _answer_task_not_applicable(session, task, operator):
+    """以有效 NA 結果滿足完成驗證，避免測試繞過 CMV-R07。"""
+    task_item = session.scalar(
+        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
+    )
+    assert task_item is not None
+    snapshot = session.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item.id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    )
+    assert snapshot is not None
+    point = session.scalar(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.snapshot_id == snapshot.id
+        )
+    )
+    assert point is not None
+    existing = session.scalar(
+        select(InspectionResult.id).where(
+            InspectionResult.task_id == task.id,
+            InspectionResult.source_point_id == point.source_point_id,
+            InspectionResult.voided_at.is_(None),
+        )
+    )
+    if existing is not None:
+        return
+    session.add(
+        InspectionResult(
+            project_id=task.project_id,
+            task_id=task.id,
+            task_inspection_item_id=task_item.id,
+            source_point_id=point.source_point_id,
+            snapshot_revision=snapshot.revision,
+            outcome="NA",
+            na_reason="測試資料不適用",
+            recorded_by_snapshot={
+                "name_zh": operator.name_zh,
+                "company_name": None,
+                "department": operator.department,
+                "is_external_collaborator": False,
+            },
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    session.flush()
 
 
 def test_draft_task_items_are_replaced_with_current_snapshots_and_audited(
@@ -904,6 +955,7 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
 
     dispatch_inspection_task(session, completed)
     start_inspection_task(session, completed)
+    _answer_task_not_applicable(session, completed, operator)
     complete_inspection_task(session, completed)
     with pytest.raises(PlanningError) as completed_location:
         update_task_location(
@@ -993,6 +1045,7 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
     )
     dispatch_inspection_task(session, task)
     start_inspection_task(session, task)
+    _answer_task_not_applicable(session, task, operator)
     complete_inspection_task(session, task)
     assert task.started_by == operator.id
     assert task.completed_by == operator.id
@@ -1014,6 +1067,7 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
     assert plan.status == "IN_PROGRESS"
     assert task_item.needs_reinspection is False
     assert task.completed_by is None
+    _answer_task_not_applicable(session, task, operator)
     complete_inspection_task(session, task)
     assert task.status == "COMPLETED"
 
@@ -1432,6 +1486,7 @@ def test_item_change_refreshes_every_plan_using_item_only(
     for task in (first_task, second_task, unrelated_task):
         dispatch_inspection_task(session, task)
     start_inspection_task(session, second_task)
+    _answer_task_not_applicable(session, second_task, operator)
     complete_inspection_task(session, second_task)
 
     shared_links = session.scalars(

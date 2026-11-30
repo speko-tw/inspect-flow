@@ -169,6 +169,10 @@ class InspectionTask(AuditMixin, TimestampedBase):
         Uuid, ForeignKey("users.id")
     )
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # CMV-R22：四欄身分快照；歷史任務不以現在身分回填。
+    completed_by_snapshot: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True), server_default=text("NULL")
+    )
     # CMV-R22：代登資訊獨立保存，不能藏在一般備註；完成驗證由 T3 寫入。
     proxy_entry: Mapped[bool] = mapped_column(
         nullable=False, server_default="0"

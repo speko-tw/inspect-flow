@@ -294,7 +294,9 @@ def test_photo_locks_rejection_does_not_change_rows_or_files(read_world):
                 assert (
                     response.json()["error"]["code"] == "evidence.photo_locked"
                 )
-                assert response.json()["error"]["details"] == [reason]
+                assert response.json()["error"]["details"] == {
+                    "reason": reason
+                }
             assert _state(w) == before
         row.deleted_at = row.deleted_by = None
         db.commit()
@@ -734,7 +736,7 @@ def test_kd55_keeps_soft_deleted_photo_deleted_only(read_world):
     ):
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == "evidence.photo_locked"
-        assert response.json()["error"]["details"] == ["deleted"]
+        assert response.json()["error"]["details"] == {"reason": "deleted"}
 
 
 def test_border_toggle_records_complete_history_only_on_change(read_world):

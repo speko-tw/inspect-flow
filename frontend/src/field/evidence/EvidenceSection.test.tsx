@@ -1178,7 +1178,7 @@ describe('修改刪除的同步與操作安全', () => {
           {
             error: {
               code: 'evidence.photo_locked',
-              details: ['deleted'],
+              details: { reason: 'deleted' },
             },
           },
           { status: 409 },
