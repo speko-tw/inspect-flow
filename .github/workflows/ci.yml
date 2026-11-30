@@ -71,8 +71,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       INSPECTFLOW_IMAGE_TAG: ci-test
-      INSPECTFLOW_DATA_DIR: ${{ runner.temp }}/inspectflow-data
-      INSPECTFLOW_UPLOADS_DIR: ${{ runner.temp }}/inspectflow-uploads
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -96,6 +94,8 @@ jobs:
             -t ghcr.io/speko-tw/inspect-flow:ci-test .
       - name: Smoke test
         run: |
+          export INSPECTFLOW_DATA_DIR="$RUNNER_TEMP/inspectflow-data"
+          export INSPECTFLOW_UPLOADS_DIR="$RUNNER_TEMP/inspectflow-uploads"
           mkdir -p "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
           sudo chown -R 999:999 \
             "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
@@ -153,6 +153,8 @@ jobs:
       - name: Clean up
         if: always()
         run: |
+          INSPECTFLOW_DATA_DIR="$RUNNER_TEMP/inspectflow-data"
+          INSPECTFLOW_UPLOADS_DIR="$RUNNER_TEMP/inspectflow-uploads"
           docker compose down -v
           test -n "$RUNNER_TEMP"
           test "$INSPECTFLOW_DATA_DIR" = "$RUNNER_TEMP/inspectflow-data"
