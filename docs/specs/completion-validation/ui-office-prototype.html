@@ -32,6 +32,12 @@
         padding: 12px 16px;
         display: flex;
         justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      header strong,
+      header nav {
+        white-space: nowrap;
       }
       header button {
         background: transparent;
@@ -196,6 +202,22 @@
         color: #a21c16;
       }
       @media (max-width: 560px) {
+        /* 手機沿用系統頁首，保留整行標題與第二列導覽。 */
+        header {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        header strong {
+          font-size: 1rem;
+        }
+        header button {
+          grid-column: 2;
+          grid-row: 1;
+        }
+        header nav {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
         main {
           padding: 12px;
         }
@@ -308,11 +330,6 @@
         </article>
       </section>
       <section id="task" hidden>
-        <label for="role"><strong>示範身分</strong></label>
-        <select id="role">
-          <option value="write">內業人員（可登記）</option>
-          <option value="read">唯讀人員</option>
-        </select>
         <article class="card">
           <p>DEMO-B｜示範大樓機電工程</p>
           <h1>示範大樓機電聯合自主檢查</h1>
@@ -336,6 +353,11 @@
         <ul id="results" class="item-list"></ul>
         <section class="card">
           <h2>示範情境</h2>
+          <label for="role"><strong>示範身分</strong></label>
+          <select id="role">
+            <option value="write">內業人員（可登記）</option>
+            <option value="read">唯讀人員</option>
+          </select>
           <p class="muted">示範標準變更只作用於本任務。</p>
           <button id="changeStandard">模擬標準變更</button>
           <div id="changePrompt" class="notice" hidden>
@@ -451,14 +473,14 @@
                 status: "改善中",
                 note: "已安排增設吊架，待複查。",
                 photos: 1,
-                when: "2026/11/29 15:10",
+                when: "2026/12/03 15:10",
                 by: "王小明",
               },
               {
                 status: "改善中",
                 note: "材料已到場，預計今日完成。",
                 photos: 0,
-                when: "2026/11/30 08:40",
+                when: "2026/12/04 08:40",
                 by: "王小明",
               },
             ],
@@ -799,7 +821,7 @@
           const x = items[1];
           x.voids.push({
             reason: "標準變更作廢",
-            when: "2026/11/30 09:45",
+            when: "2026/12/05 09:45",
             result: x.result,
             measure: x.measure,
             photos: x.photos,
@@ -889,7 +911,7 @@
               $("followStatus").value === "IMPROVED" ? "已改善" : "改善中",
             note: $("followNote").value.trim(),
             photos: followPhotos,
-            when: "2026/11/30 10:00",
+            when: "2026/12/04 10:00",
             by: "林承安",
           });
           followDirty = false;
@@ -932,7 +954,7 @@
           const prior = items[1];
           prior.voids.push({
             reason: "標準變更作廢",
-            when: "2026/11/30 09:45",
+            when: "2026/12/05 09:45",
             result: prior.result,
             measure: prior.measure,
             photos: prior.photos,

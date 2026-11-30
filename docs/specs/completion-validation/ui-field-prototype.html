@@ -32,6 +32,12 @@
         padding: 12px 16px;
         display: flex;
         justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      header strong,
+      header nav {
+        white-space: nowrap;
       }
       header button {
         background: transparent;
@@ -202,6 +208,22 @@
         gap: 10px;
       }
       @media (max-width: 560px) {
+        /* 手機沿用系統頁首，保留整行標題與第二列導覽。 */
+        header {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        header strong {
+          font-size: 1rem;
+        }
+        header button {
+          grid-column: 2;
+          grid-row: 1;
+        }
+        header nav {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
         main {
           padding: 12px;
         }
@@ -324,17 +346,18 @@
         </article>
         <h2>查核結果 <small id="progress"></small></h2>
         <ul id="items" class="item-list"></ul>
-        <div class="actions">
-          <button id="preflight" class="primary">完成預檢</button
-          ><button id="reset">重設示範資料</button>
-        </div>
-        <div id="resetPrompt" class="notice" hidden>
-          重設示範資料？
-          <div class="actions">
-            <button id="stayReset">留在任務</button
-            ><button id="doReset">重設示範資料</button>
+        <button id="preflight" class="primary">完成預檢</button>
+        <section class="card">
+          <h2>示範情境</h2>
+          <button id="reset">重設示範資料</button>
+          <div id="resetPrompt" class="notice" hidden>
+            重設示範資料？
+            <div class="actions">
+              <button id="stayReset">留在任務</button
+              ><button id="doReset">重設示範資料</button>
+            </div>
           </div>
-        </div>
+        </section>
       </section>
       <section id="answer" hidden>
         <p class="row">
@@ -343,9 +366,6 @@
         </p>
         <h1 id="title"></h1>
         <p id="standard"></p>
-        <button id="simulateConflict" type="button">
-          模擬另一裝置修改此項次
-        </button>
         <div class="field" id="measureBox">
           <label>實測值</label>
           <div id="measurements"></div>
@@ -418,6 +438,12 @@
           <button id="previous">上一項</button
           ><button id="save" class="primary">儲存並到下一項</button>
         </div>
+        <section class="card">
+          <h2>示範情境</h2>
+          <button id="simulateConflict" type="button">
+            模擬另一裝置修改此項次
+          </button>
+        </section>
       </section>
       <section id="preflightPage" hidden>
         <h1>完成前預檢</h1>
