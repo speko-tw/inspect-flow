@@ -285,7 +285,7 @@
 |---|---|---|
 | `GET /companies/{id}/report-profile` | 無 | 200 報告資料與 `has_logo` |
 | `PATCH /companies/{id}/report-profile` | DOM-R80 欄位的 JSON 物件；省略保留、`null`／空白清空，未知欄位拒絕 | 200 更新後資料；422 `request.validation_failed`，`error.fields` 指到 `/欄位名` |
-| `PUT /companies/{id}/logo` | 原始影像二進位；不以宣稱的 Content-Type 判定格式 | 200 更新後資料；格式／大小／像素／動畫錯誤 422，位置 `/logo`；相同正規化內容不重複寫稽核 |
+| `PUT /companies/{id}/logo` | `multipart/form-data`，檔案欄位名稱為 `file`；不以宣稱的 Content-Type 判定格式 | 200 更新後資料；格式／大小／像素／動畫錯誤 422，位置 `/logo`；相同正規化內容不重複寫稽核 |
 | `DELETE /companies/{id}/logo` | 無 | 200 更新後資料；原本未設定時同樣成功 |
 | `GET /companies/{id}/logo` | 無 | 200 `image/png`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`；公司或 Logo 不存在回 404 |
 
