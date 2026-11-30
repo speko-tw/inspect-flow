@@ -43,6 +43,8 @@ InspectFlow 工程查核系統（Engineering Inspection Management System）
    內建 `admin`；角色之後由 Admin 在系統內新增。
 4. **啟動後端與前端**，各開一個終端機：
    - `make run-backend`：API 在 `http://127.0.0.1:8000`。
+     啟動前設定 `INSPECTFLOW_ENABLE_API_DOCS=true` 才會提供預設關閉的
+     `/docs`、`/redoc` 與 `/openapi.json`。
    - `make run-frontend`：Vite 在 `http://localhost:5173`，會把
      `/api` 轉給後端。
 5. **設定 admin 密碼**：開啟首次設定頁

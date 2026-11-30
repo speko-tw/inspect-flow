@@ -96,7 +96,7 @@
 
 | 編號 | Given | When | Then | 對應需求 |
 |---|---|---|---|---|
-| API-AC01 | 後端已掛載的所有業務 API 路由（`fastapi.routing.APIRoute` 這類路由，不含框架自動產生的文件路由，例如 `/openapi.json`、`/docs`、`/docs/oauth2-redirect`、`/redoc`） | 檢查每條業務路由的路徑 | 全部以 `/api/v1/` 開頭 | API-R01 |
+| API-AC01 | 後端已掛載的所有業務 API 路由（`fastapi.routing.APIRoute` 這類路由，不含框架自動產生的文件路由） | 檢查每條業務路由的路徑；另在未設定 `INSPECTFLOW_ENABLE_API_DOCS` 及設為 `true` 時檢查文件路由 | 業務路由全部以 `/api/v1/` 開頭；預設沒有 `/docs`、`/redoc`、`/openapi.json`，設為 `true` 時才掛載 | API-R01 |
 | API-AC02 | 已掛載的 API | 對一個不存在的資源路徑（例如 `/api/v1/does-not-exist`）發出 `GET` | 回應狀態碼為 404，不是 200 | API-R01、API-R02 |
 | API-AC03 | 一個僅存在於測試中、刻意拋出未攔截例外的路由 | 呼叫該路由 | 回應狀態碼為 500，不是 200 加錯誤內容 | API-R02、API-R05 |
 | API-AC04 | 任一非上傳端點的成功回應（例如 `GET /api/v1/health`） | 檢查回應標頭 | `Content-Type` 為 `application/json` | API-R03 |
@@ -123,4 +123,5 @@
 ## 變更紀錄
 
 - 範圍變更（#432）：新增可選的 `error.fields`（API-R10～API-R15、API-AC13～API-AC19）；既有 `error.code` 與 `error.details` 語意不變；共用 handler 對所有端點的 JSON 本文驗證錯誤填入 `fields`；狀態由已完成改為已凍結，實作任務（計畫 T7、T8）完成後改回已完成。欄位路徑、欄位錯誤碼、筆數上限與全域 handler 的做法是規格設計（非負責人裁定） — [#432](https://github.com/speko-tw/inspect-flow/issues/432)
+- 範圍變更（負責人直接工作單指示，#769）：API 文件路由預設關閉，只有明確設為 `INSPECTFLOW_ENABLE_API_DOCS=true` 才掛載；依 #769 issue 本文與本輪直接工作單指示，同步 API-AC01、計畫 T2，並在同一 PR 實作 — [#769](https://github.com/speko-tw/inspect-flow/issues/769)
 - 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)

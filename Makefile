@@ -59,6 +59,7 @@ init:
 reset-admin-password:
 	cd backend && uv run --locked python -m app.cli.reset_admin_password
 
+# API 文件預設關閉；開發時先 export INSPECTFLOW_ENABLE_API_DOCS=true。
 run-backend:
 	cd backend && uv run --locked uvicorn app.main:app --reload \
 		--host 127.0.0.1 --port 8000
@@ -158,6 +159,10 @@ check-version:
 	python3 scripts/check-version.py
 
 check-backend:
+	cd backend && uv run --locked ruff format --check \
+		--config pyproject.toml ../scripts/check-compose-config.py
+	cd backend && uv run --locked ruff check \
+		--config pyproject.toml ../scripts/check-compose-config.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
 	cd backend && uv run --locked pyright

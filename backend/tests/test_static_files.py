@@ -66,6 +66,28 @@ def test_runtime_base_path_rewrites_entry_and_manifest(tmp_path, monkeypatch):
     assert manifest["icons"][0]["src"] == "/inspectflow/icons/icon.png"
 
 
+def test_rewritten_entry_and_manifest_are_cached_at_startup(
+    tmp_path, monkeypatch
+) -> None:
+    (tmp_path / "index.html").write_text(
+        '<head><script src="/assets/app.js"></script></head>'
+    )
+    (tmp_path / "manifest.webmanifest").write_text(
+        '{"icons": [{"src": "/icons/icon.png"}]}'
+    )
+    monkeypatch.setenv("INSPECTFLOW_STATIC_DIR", str(tmp_path))
+    monkeypatch.setenv("INSPECTFLOW_BASE_PATH", "/inspectflow")
+    client = TestClient(create_app())
+    (tmp_path / "index.html").write_text("changed")
+    (tmp_path / "manifest.webmanifest").write_text("{}")
+
+    entry = client.get("/")
+    manifest = client.get("/manifest.webmanifest").json()
+
+    assert 'src="/inspectflow/assets/app.js"' in entry.text
+    assert manifest["icons"][0]["src"] == "/inspectflow/icons/icon.png"
+
+
 def test_reject_invalid_base_path(monkeypatch):
     import pytest
 
