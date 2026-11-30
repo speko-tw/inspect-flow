@@ -1,11 +1,11 @@
-"""新增選填的預定查完日（DOM-R81）。"""
+"""新增選填的預定查完日（DOM-R83）。"""
 
 import sqlalchemy as sa
 
 from alembic import op
 
 revision: str = "e778a1b2c3d4"
-down_revision: str | None = "c878a1b2c3d4"
+down_revision: str | None = "c873a1b2c3d4"
 branch_labels = None
 depends_on = None
 

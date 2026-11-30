@@ -1,4 +1,4 @@
-"""DOM-AC80：有計畫、任務與快照的資料庫升降版保留既有紀錄。"""
+"""DOM-AC82：有計畫、任務與快照的資料庫升降版保留既有紀錄。"""
 
 from datetime import date
 
@@ -20,7 +20,7 @@ from tests.db.test_migrations import _alembic_config
 
 def test_plan_date_round_trip_preserves_children(db_url):
     config = _alembic_config()
-    command.upgrade(config, "c878a1b2c3d4")
+    command.upgrade(config, "c873a1b2c3d4")
     engine = create_engine(db_url)
     try:
         with Session(engine, expire_on_commit=False) as db:
@@ -98,7 +98,7 @@ def test_plan_date_round_trip_preserves_children(db_url):
             assert db.scalar(
                 select(InspectionPlan.planned_completion_date)
             ) == (date(2026, 11, 29))
-        command.downgrade(config, "c878a1b2c3d4")
+        command.downgrade(config, "c873a1b2c3d4")
         assert "planned_completion_date" not in {
             c["name"] for c in inspect(engine).get_columns("inspection_plans")
         }

@@ -82,7 +82,7 @@ class InspectionPlan(AuditMixin, TimestampedBase):
     # 舊版 migration 的 ORM 寫入不應要求尚未存在的選填日期欄。
     __mapper_args__ = {"eager_defaults": False}
 
-    # DOM-R81：只保存人工設定的日期；既有計畫不推算或回填。
+    # DOM-R83：只保存人工設定的日期；既有計畫不推算或回填。
     planned_completion_date: Mapped[date | None] = mapped_column(
         Date, server_default=text("NULL")
     )

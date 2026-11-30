@@ -216,17 +216,39 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 一般新增帳號精靈與建立成功的詳情結果依 admin-dashboard ADM-R56／ADM-AC56 及其計畫驗收。本計畫只同步 `User` 的 UI 入口說明，不改資料模型、API、欄位約束、首次設定或現有帳號詳情的原地操作；與 #756 的 Company／Role 區段分開。
 
 
+## 公司報告資料與 Logo（#873）
+
+負責人 2026-11-29 直接指示，於同一 PR 更新規格與實作（[來源](https://github.com/speko-tw/inspect-flow/issues/873)）。沿用公司 Admin 權限、現有表單與共用 Storage，不做報告產出或報告角色與實際公司的對應流程。新增獨立報告資料／Logo 區塊，屬既有公司詳情的選填欄位擴充，不新增操作流程或重大改版。
+
+1. `Company` 與可逆 migration 加可空欄位；API 提供 `GET/PATCH /companies/{id}/report-profile`、`PUT/GET/DELETE /companies/{id}/logo`。Logo PUT 使用 `multipart/form-data` 上傳名為 `file` 的圖片，服務層依內容驗證與正規化；不改既有清單／改名 API。
+2. 報告資料 service 一次驗完才寫入；Logo 更換自行完成提交，失敗清理新鍵，成功後清理舊鍵；沿用照片設定根目錄，孤兒盤點加入公司鍵；事件目錄同步 audit-log；同步 KD-23、glossary 及 admin-dashboard ADM-R55 的公司欄位描述。
+3. 公司詳情沿用頁內表單、危險操作確認、未存導覽保護、共用 token；錯誤依後端欄位位置定位，未知位置保留一般錯誤。
+4. DOM-AC79 由 tests/db/test_company.py 在 SQLite／CI PostgreSQL 跑 migration；AC80／81 由真實 API、服務失敗與備份根目錄還原測試，加前端元件與真後端瀏覽器走查。整體 `make check`。
+
+統一編號依[追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)選填加入；8 位 ASCII 數字、不設唯一限制是協調者判斷，非負責人裁定。Logo／文字由使用單位自行設定，測試僅示範資料與產生的圖片。報告依角色帶入對應公司的方向已定；實際對應流程、帶入與表單覆寫由 0.8.x #108 落地。
+
+報告用公司資料依[第二次追加指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)補上英文名稱（256 字元），公司頁分基本資料、聯絡資料與 Logo，白話說明未填不印；所有公司共用同一組欄位，報告角色對應與產出留給 #108。
+
+
+本任務改動路徑：
+
+- 規格與意圖：`docs/specs/domain-model/spec.md`、本計畫、`docs/intents/03-decisions-and-stack.md`、`docs/intents/04-glossary.md`、`docs/specs/admin-dashboard/spec.md`、`docs/specs/audit-log/spec.md`。
+- 後端：`backend/app/models/company.py`、`backend/app/services/company_profile.py`、`backend/app/services/audit.py`、`backend/app/api/v1/companies.py`、`backend/app/cli/check_evidence_storage.py`、單一新增 migration `backend/alembic/versions/c873a1b2c3d4_company_report_profile.py`。
+- 前端：`frontend/src/admin/CompaniesPage.tsx`、`frontend/src/admin/CompanyReportProfile.tsx`、`frontend/src/admin/company-report-profile.css`。
+- 驗收：`backend/tests/api/test_company_profile.py`、`backend/tests/db/test_company.py`、`backend/tests/db/conftest.py`（舊 schema 的公司資料僅用當時欄位與 UUID 型別，現行 head 仍檢查完整 schema）、`backend/tests/db/test_account_redesign_migration.py`（DOM-R80 之後更新 head 欄位等值）、`frontend/src/admin/CompanyReportProfile.test.tsx`、`frontend/src/admin/AdminPage.test.tsx`（共用讀取 fixture）、`frontend/src/admin/ManagementRoutes.test.tsx`（補上公司報告資料讀取成功回應，讓重試失敗測試聚焦於公司 API）。真實瀏覽器、截圖與 log 留於 repo 外。
+
+
 ## #778 查核逾期
 
 依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖 KD-74，於本任務同一 PR 同步規格與實作。
 
 | 工作 | 範圍與依賴 | 驗收 |
 |---|---|---|
-| 日期資料 | InspectionPlan 新增可空 DATE；migration 接最新 main head，升降版不重建父表或影響 Task／Snapshot；合併前 main 新增 migration 時調整 down_revision | DOM-AC80 |
+| 日期資料 | InspectionPlan 新增可空 DATE；migration 接最新 main head，升降版不重建父表或影響 Task／Snapshot；合併前 main 新增 migration 時調整 down_revision | DOM-AC82 |
 | 設定與稽核 | 計畫 create／patch／read；沿用建立與管理權限、封存守門、同交易單一稽核入口；日期清空與 no-op | IP-AC30、ALG-AC32 |
 | 主管總覽 | 查核模組提供受限投影與固定數量批次查詢，主管只讀；日期採 Asia/Taipei，未派出阻止完成；分頁與完整範圍計數 | ADM-AC57～ADM-AC59 |
 | 前端 | 沿用既有計畫表單加選填日期與離頁保護；總覽獨立區塊，展開明細與分頁／重試；日期前後值白話稽核 | IP-AC31、ADM-AC59、ALG-AC32 |
 
-以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。DOM-R81／DOM-AC80 從當前最大號加二起跳，保留 #873 編號空間；PR 須註明合併前可能改號。
+以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
