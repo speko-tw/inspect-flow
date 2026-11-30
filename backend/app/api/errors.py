@@ -350,7 +350,8 @@ class ErrorCode(DescribedStrEnum):
     )
     INSPECTION_TASK_ITEMS_INCOMPLETE = (
         "inspection_task.items_incomplete",
-        "Task items requiring reinspection are incomplete.",
+        "Task items have missing or invalid results, insufficient photos, "
+        "or pending reinspection.",
     )
     PROJECT_ZONE_NOT_FOUND = (
         "project_zone.not_found",

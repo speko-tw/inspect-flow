@@ -548,3 +548,41 @@ def test_results_routes_declare_login_and_service_checks_project_access():
             assert route.declaration.level is AccessLevel.LOGIN_REQUIRED
             found.add(key)
     assert found == expected
+
+
+def test_only_complete_route_can_transition_task_to_completed():
+    """CMV-AC25：列舉 Task 寫入入口，新增入口須重新審核完成權限。"""
+    prefix = "/api/v1/inspection-tasks/{task_id}"
+    routes = {
+        (info.method, info.path)
+        for info in iter_route_access(create_app())
+        if info.method != "GET" and info.path.startswith(prefix)
+    }
+    assert routes == {
+        ("PATCH", prefix),
+        ("DELETE", prefix),
+        ("PUT", prefix + "/items"),
+        ("PUT", prefix + "/results/{point_id}"),
+        ("POST", prefix + "/photos"),
+        ("PATCH", prefix + "/photos/{photo_id}"),
+        ("DELETE", prefix + "/photos/{photo_id}"),
+        ("PUT", prefix + "/photos/{photo_id}/office-version"),
+        *(
+            ("POST", prefix + ":" + action)
+            for action in (
+                "assign",
+                "dispatch",
+                "start",
+                "complete",
+                "cancel",
+                "restore",
+            )
+        ),
+    }
+    schema = create_app().openapi()
+    # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
+    for name in ("TaskPatchBody", "TaskCreateBody"):
+        body = schema["components"]["schemas"][name]
+        assert body["additionalProperties"] is False
+        assert "status" not in body["properties"]
+    assert ("POST", prefix + ":complete") in routes

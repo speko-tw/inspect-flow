@@ -2832,9 +2832,14 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     assert completed.status_code == 200, completed.text
     assert completed.json()["completed_by"] == str(world["field_user_two"].id)
     assert completed.json()["assignee_id"] == str(world["field_user"].id)
+    assert completed.json()["status"] == "COMPLETED"
+    assert completed.json()["has_defects"] is False
+    assert completed.json()["defect_count"] == 0
     plan_detail = admin.get(f"/api/v1/inspection-plans/{plan_id}")
     assert plan_detail.json()["status"] == "COMPLETED"
     assert len(plan_detail.json()["tasks"]) == 1
+    assert plan_detail.json()["tasks"][0]["has_defects"] is False
+    assert plan_detail.json()["tasks"][0]["defect_count"] == 0
     completed_cancel = admin.post(
         f"/api/v1/inspection-tasks/{task_id}:cancel",
         json={"reason": "不應允許"},
