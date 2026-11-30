@@ -8,7 +8,7 @@
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T1 | Report 資料模型與 migration：列出 Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
+| T1 | Report 資料模型與 migration：列出 ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
 | T2 | 產製流程串接與 API：快照→View Model→DOCX→PDF→Storage→狀態；建立產製、重試、核發、下載、取代舊版端點與權限檢查；實作來源 revision/hash compare-and-swap，將來源更新及核發競態納入同一驗收契約 | Report pipeline、Report API/router/permission registry、API 與整合 tests | T1；DOCX renderer 與 PDF converter 契約完成 | RPT-AC10～AC13、AC17～AC18、AC22～AC24 | #899 |
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依團隊採納的 RPT-R06 | template service/API 子模組及 tests | T1；欄位目錄 RPT-R08；OQ-07 匯入格式獲團隊確認 | RPT-AC06、AC15 | #901 |
@@ -56,13 +56,13 @@
 |---|---|
 | RPT-AC01～AC05 | API/Service 驗證專案隔離、查詢、三層勾選、來源唯讀及單一 View Model 輸入。 |
 | RPT-AC06～AC08 | 使用合成 DOCX/Company 驗證欄位結構、版本及角色欄位空值處理。 |
-| RPT-AC09、AC19、AC24 | DB migration 與唯一性驗收；欄位責任由 Report spec 對照 domain-model。 |
-| RPT-AC10～AC13、AC17～AC18 | pipeline 在快照、DOCX、PDF、Storage、核發各階段注入失敗與併發，驗證重試、正式檔核發時產生、舊版原子保留、唯一 key/hash。 |
+| RPT-AC09、AC19、AC24 | DB migration 與唯一性驗收，包含未釋放系列編號的部分唯一索引及 `(series_id, revision)` 永久唯一；欄位責任由 Report spec 對照 domain-model。 |
+| RPT-AC10～AC13、AC17～AC18 | 待核發預覽過期後不改表單直接重產，失敗回待核發、保留過期預覽並禁止核發，重試成功才可核發；pipeline 在快照、DOCX、PDF、Storage、核發各階段注入失敗與併發，驗證重試、正式檔核發時產生、舊版原子保留、唯一 key/hash。 |
 | RPT-AC14、AC21 | 呼叫既有 `register_report_reference_checker`；驗證草稿不鎖、核發引用阻止刪除／現場版替換、內業整理可行且照片 hash 副本不變。 |
 | RPT-AC15～AC16 | 以兩種不同欄位映射的合成 DOCX 及六類合成版面驗證相同 View Model 呈現不同、並驗證 LibreOffice 轉換。 |
 | RPT-AC20～AC22 | Company 角色候選、API 權限代碼及列版／樣板／取消草稿 UI 對照 spec 驗收條件。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
-| RPT-AC24 | 初版／新版草稿取消與新草稿建立測試；確認文件編號保留差異、revision tombstone 不重用及照片引用分別釋放。 |
+| RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
 
 ## 考慮過但沒採用的做法
 

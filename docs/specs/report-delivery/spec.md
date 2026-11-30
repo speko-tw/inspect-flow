@@ -52,9 +52,9 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | RPT-R09 | 公司角色 Company 依既有 Project 角色資料建立預設帶入。報告人可在本份 Report 表單為每個角色選擇一個屬於該 Project 的 Company，或只覆寫本份報告的公司欄值；此選擇與覆寫不回寫 Project 或 Company。角色無預設時，報告人可從該 Project 的 Company 中明確選一個或留空。每個角色在單一 Report 只對應一家公司，同一家公司可對應多個角色。Company 欄位為 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站；空值不阻擋產製且輸出時略過該欄及其標籤。產製快照保存角色鍵、Company ID、預填／報告覆寫欄值及來源修訂，後續 Company 變更不改既有快照。Project.client_name、業主角色 Company 與多候選的具體優先策略屬規格設計；若現有 Project/Company 模型無法表達已決定的角色帶入，必須先完成 domain-model 依賴變更再實作報告功能。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；候選優先策略為規格設計 |
-| RPT-R10 | 文件系列以 `(project_id, document_number)` 唯一識別；同系列的每個 revision 唯一。文件編號預設格式為每個 Project 各自遞增的 `RPT-{sequence:06d}`（每個 Project 從 `RPT-000001` 起）；revision 從 1 起，畫面顯示 `REV.{revision}`。格式為規格設計。文件編號由 Report 模組產生、使用者可修改且同專案唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同系列文件編號並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；唯一識別鍵為規格設計 |
-| RPT-R11 | 狀態流程必須為草稿（表單）→ 產出中 → 待核發（預覽）→ 核發；舊核發版只在新版成功核發後轉為已被取代。預覽產製失敗須可辨識並可重試，Report 回草稿而不得進入待核發或核發；正式檔產製失敗依 RPT-R13 留在待核發並可重試。預覽重試必須使用單一快照產出 DOCX 與 PDF。 | 必須 | KD-74、PR-15 |
-| RPT-R12 | 規格設計：草稿重新產製沿用同一 Report 實體與版次序號；每次嘗試有獨立識別、開始／結束時間與結果。產製開始時凍結本次輸入快照，DOCX、PDF 共用該快照；只有全數成功才可切換待核發。失敗時保留失敗紀錄與前次預覽供下載檢視，但明確標示過期且禁止核發；無前次成功預覽時沒有可下載預覽。 | 必須 | PR-06、PR-15；規格設計 |
+| RPT-R10 | 規格設計：文件系列以不可變的 `ReportSeries.id`（`series_id`）識別；`(project_id, document_number)` 僅在未釋放的系列間唯一，同一 `series_id` 的每個 revision 唯一。初版取消並釋放編號後，使用原編號建立的是新 `series_id`，revision 從 1 起，與舊系列 tombstone 分開。文件編號預設格式為每個 Project 各自遞增的 `RPT-{sequence:06d}`（每個 Project 從 `RPT-000001` 起）；畫面顯示 `REV.{revision}`。預設序號不因取消倒退；已釋放編號可由使用者明確指定重用。文件編號由 Report 模組產生、使用者可修改且在同專案未釋放系列間唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同一 `series_id` 並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；系列識別、編號保留與唯一約束為規格設計 |
+| RPT-R11 | 狀態流程必須為草稿（表單）→ 產出中 → 待核發（預覽）→ 核發；舊核發版只在新版成功核發後轉為已被取代。規格設計：待核發可直接重新產製預覽，不要求先修改表單；每個預覽 attempt 保存起始狀態。預覽產製失敗須可辨識並可重試：從草稿開始者回草稿；從待核發開始者回待核發並標過期，不得核發。正式檔產製失敗依 RPT-R13 留在待核發並可重試。預覽重試必須使用單一快照產出 DOCX 與 PDF。 | 必須 | KD-74、PR-15；重產與失敗返回規則為規格設計 |
+| RPT-R12 | 規格設計：草稿或待核發重新產製沿用同一 Report 實體與版次序號；每次嘗試有獨立識別、起始狀態、開始／結束時間與結果。來源異動後可從待核發直接重產，不修改表單或增加 form revision。產製開始時凍結新的輸入快照，DOCX、PDF 共用該快照；只有全數成功才可切換待核發並清除過期標記，提交時仍須符合來源／表單 revision。失敗時依 RPT-R11 返回起始狀態，保留失敗紀錄與前次預覽供下載檢視，但明確標示過期且禁止核發；無前次成功預覽時沒有可下載預覽。 | 必須 | PR-06、PR-15；規格設計 |
 | RPT-R13 | 待核發版本僅可下載 DOCX／PDF 預覽與列印；每頁有淡斜向「預覽 PREVIEW」浮水印。正式 DOCX 與 PDF 僅於核發請求時，以同一凍結快照重新產生去標記 DOCX 並轉換 PDF；兩檔完成儲存、可讀性與 SHA-256 驗證後才可核發。轉換或驗證失敗維持待核發，可重試，不得標已核發。核發前不可下載正式檔；預覽與正式檔使用各自唯一儲存鍵。 | 必須 | 負責人裁定 [#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-7267531825)；同快照雙產物為規格設計 |
 | RPT-R14 | 核發必須記錄操作者與時間，不需送審。核發交易必須在來源修訂、報告表單修訂、文件編號、快照 SHA-256、正式 DOCX/PDF 可讀性與檔案 SHA-256 皆通過檢查後，原子提交核發狀態並將前一核發版標為取代；來源或表單修訂、編號、任一檔案檢查不符時不得核發，回 409 並標示草稿過期。來源更新與核發須以共同鎖或等價 compare-and-swap 協定序列化。 | 必須 | KD-57、KD-74、PR-06；原子提交協定為規格設計 |
 | RPT-R15 | 已核發的 DOCX、PDF、快照、SHA-256 與版次不可覆蓋或刪除；系統須能依 Report 及來源 Evidence 找回當時輸出內容。只有新版成功核發時，才在同一交易將前一核發版標示「已被新版取代」；新版草稿、產製失敗、預覽過期或核發檢查失敗時，舊核發版維持現行。 | 必須 | PR-06、PR-07、KD-57 |
@@ -62,8 +62,8 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | RPT-R17 | 轉換 DOCX→PDF 採 Docker 內 LibreOffice Headless，於客戶主機處理並打包中文字型。轉換或字型失敗須留產製失敗狀態且可重試，不可核發半成品。以 0.8.x 六份合成範例驗證中文、表格、圖片、頁首頁尾、頁碼、分頁、簽名欄；正式上線前再確認。 | 必須 | 負責人裁定（[#84](https://github.com/speko-tw/inspect-flow/issues/84)）、PR-15 |
 | RPT-R18 | 簽名欄必須留白供列印後親筆簽名，角色由樣板設定（負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)）。符合／不符合／不適用與嚴重度呈現依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)。 | 必須 | #77 負責人裁定；KD-72 |
 | RPT-R19 | 樣板 sample 只能使用「示範公司」「DEMO」等虛構資料；不得納入任何真實公司、人名、業主資訊、本機路徑或客戶成品。 | 必須 | KD-73、#108 工作單 |
-| RPT-R20 | Report、revision、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用之資料表欄位及關聯由本規格定義，其他規格只引用本規格，不得重複定義。 | 必須 | 開工門檻 G-07；本規格資料章節 |
-| RPT-R21 | 草稿取消時必須釋放該草稿的勾選照片引用。初版尚無已核發 revision 時，取消亦釋放尚未鎖定的文件編號保留；新版草稿沿用既有系列編號，不釋放該編號。已取消 revision 留作 tombstone 且永不重用；下一份草稿 revision 取該系列最高已核發或已取消 revision 加一，避免與舊核發版碰撞。已核發版不得取消。 | 必須 | KD-57、KD-74；取消保留規則為規格設計 |
+| RPT-R20 | ReportSeries、Report、revision、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用之資料表欄位及關聯由本規格定義，其他規格只引用本規格，不得重複定義。ReportSeries 的系列識別、編號保留／釋放與部分唯一索引，以及 Report 的 `(series_id, revision)` 唯一約束屬規格設計，詳見資料章節。 | 必須 | 開工門檻 G-07；本規格資料章節；系列資料模型為規格設計 |
+| RPT-R21 | 草稿取消時必須釋放該草稿的勾選照片引用。規格設計：初版尚無已核發 revision 時，在同一交易將 Report 留作已取消 tombstone，並設定所屬 ReportSeries.released_at 以釋放編號；已釋放系列不可恢復或再建 revision。以原編號重建時建立新 series_id 與 REV.1，舊系列及 tombstone 仍保存。新版草稿沿用既有系列，不釋放該編號；已取消 revision 在同一 series_id 內永不重用，下一份草稿 revision 取該系列最高已核發或已取消 revision 加一。已核發版不得取消。 | 必須 | KD-57、KD-74；取消保留規則為規格設計 |
 
 ## 資料
 
@@ -71,8 +71,9 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 
 | 實體／資料表 | 欄位 | 關聯及唯一約束 |
 |---|---|---|
-| Report | `id`、`project_id`、`document_number`、`revision`、`status`、`template_version_id`、`snapshot_id`、`form_revision`、`preview_docx_storage_key`、`preview_pdf_storage_key`、`issued_docx_storage_key`、`issued_pdf_storage_key`、各檔 `sha256`、`created_by`、`issued_by`、`issued_at`、`supersedes_report_id` | 屬於一個 Project；引用一個樣板版本及快照；`(project_id, document_number, revision)` 唯一；每個 storage key 唯一；`supersedes_report_id` 自我關聯至前版 Report；每系列至多一個現行已核發版本。 |
-| ReportGenerationAttempt | `id`、`report_id`、`idempotency_key`、`snapshot_id`、`status`、`started_at`、`finished_at`、`error_code`、`lease_expires_at`、`worker_heartbeat_at` | 多筆 attempt 屬於一個 Report；引用一個快照；`(report_id, idempotency_key)` 唯一。 |
+| ReportSeries | `id`、`project_id`、`document_number`、`released_at`（nullable） | 屬於一個 Project；`id` 為不可變系列識別，`(id, project_id)` 為複合外鍵的唯一目標；部分唯一索引 `(project_id, document_number) WHERE released_at IS NULL` 僅保留未釋放系列的編號。已釋放系列保留歷史編號與 tombstone，不可恢復或新增 revision；已有已核發版的系列不得釋放或改號。初版表單改號時原子更新系列編號並檢查此索引；Report 不另存可分歧的編號副本。 |
+| Report | `id`、`series_id`、`project_id`、`revision`、`status`、`template_version_id`、`snapshot_id`、`form_revision`、`preview_docx_storage_key`、`preview_pdf_storage_key`、`issued_docx_storage_key`、`issued_pdf_storage_key`、各檔 `sha256`、`created_by`、`issued_by`、`issued_at`、`supersedes_report_id` | 屬於一個 ReportSeries 與 Project；`(series_id, project_id)` 外鍵指向 ReportSeries 的 `(id, project_id)`，禁止跨專案；文件編號由系列讀取。引用一個樣板版本及快照；`(series_id, revision)` 永久唯一（含已取消 tombstone），不設 `(project_id, document_number, revision)` 全域唯一；每個 storage key 唯一；`supersedes_report_id` 自我關聯至同一系列前版 Report；每系列至多一個現行已核發版本。 |
+| ReportGenerationAttempt | `id`、`report_id`、`idempotency_key`、`snapshot_id`、`status`、`origin_status`、`started_at`、`finished_at`、`error_code`、`lease_expires_at`、`worker_heartbeat_at` | 多筆 attempt 屬於一個 Report；引用一個快照；`(report_id, idempotency_key)` 唯一；預覽產製的 `origin_status` 保存開始時的草稿或待核發狀態，失敗、取消執行或 lease 逾時時據此返回；與取消整份草稿分開。 |
 | ReportSnapshot | `id`、`report_id`、`form_revision`、`source_revision_hash`、`data_snapshot_json`、`snapshot_sha256`、`created_at` | 多筆不可變快照屬於一個 Report；`report_id` 引用 Report；`(report_id, form_revision, snapshot_sha256)` 唯一。 |
 | ReportTemplate | `id`、`project_id`（nullable）、`name`、`active_version_id`、`created_by` | 全域或屬於一個 Project；`(project_id, name)` 於相同作用域唯一（全域與 Project 範圍分別維持唯一）。 |
 | ReportTemplateVersion | `id`、`template_id`、`version`、`docx_storage_key`、`mapping_json`、`created_at`、`created_by` | 多版本屬於一個 Template；`(template_id, version)` 唯一；檔案與 mapping 不可變。 |
@@ -88,21 +89,22 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 
 | 目前狀態 | 動作／條件 | 結果狀態與副作用 |
 |---|---|---|
-| 草稿（表單） | 開始產製 | 產出中；建立唯一 attempt 與不可變 snapshot，擷取表單及來源 revision/hash |
-| 產出中 | snapshot、DOCX、PDF 或預覽 Storage 任一失敗 | 回草稿；記錄失敗 attempt。前次成功預覽保留供檢視／下載並標為過期；若無前次預覽，不提供預覽下載。兩者均不可核發 |
-| 產出中 | 同一 snapshot 的預覽 DOCX/PDF 均完成、可讀且 hash 已保存 | 待核發；兩份預覽同一 snapshot hash，可下載／列印 |
-| 產出中 | 使用者取消工作且 worker 尚未成功提交 | 回草稿；記錄取消 attempt，清理由該 attempt 產生且尚未提交的唯一 key |
+| 草稿（表單） | 開始產製 | 產出中；保存 origin_status 為草稿，建立唯一 attempt 與不可變 snapshot，擷取表單及來源 revision/hash |
+| 產出中 | snapshot、DOCX、PDF 或預覽 Storage 任一失敗 | 依 attempt.origin_status 返回：從草稿開始者回草稿，從待核發重產者回待核發；記錄失敗 attempt。前次成功預覽保留供檢視／下載並標為過期；若無前次預覽，不提供預覽下載。兩者均不可核發 |
+| 產出中 | 同一 snapshot 的預覽 DOCX/PDF 均完成、可讀且 hash 已保存，提交時來源／表單 revision 仍一致 | 待核發；兩份預覽同一 snapshot hash，可下載／列印，清除過期標記 |
+| 產出中 | 使用者取消工作且 worker 尚未成功提交 | 依 attempt.origin_status 回草稿或待核發；記錄取消 attempt，清理由該 attempt 產生且尚未提交的唯一 key；前次成功預覽依 RPT-R12 保留並標過期，禁止核發 |
+| 待核發 | 重新產製預覽（含來源資料／照片異動後過期） | 產出中；不要求先改表單或增加 form revision，保存 origin_status 為待核發；建立唯一 attempt 與新的不可變 snapshot，擷取目前來源／表單 revision/hash；前次預覽依 RPT-R12 保留並標過期，重產中不得核發 |
 | 待核發 | 編輯表單或勾選內容 | 草稿；增加 form revision，舊預覽保留但標過期，不得核發 |
 | 待核發 | 來源資料／照片 hash 異動 | 保持待核發並標示過期；禁止核發；重產前舊預覽僅供檢視 |
 | 待核發 | 核發請求開始正式檔產製 | 保持待核發；以同一 snapshot 產生去標記 DOCX/PDF，正式檔尚不可下載 |
 | 待核發 | 正式 DOCX/PDF 產生、轉換、儲存、讀取或 hash 驗證失敗 | 保持待核發且可重試；記錄失敗 attempt，不登記核發，正式檔不可下載 |
 | 待核發 | 正式兩檔及來源／表單 revision、文件編號、hash 驗證成功 | 核發；記錄操作者／時間；同交易將前一核發版標為已被新版取代並更新照片引用鎖 |
-| 初版草稿（系列無已核發 revision） | 使用者取消／捨棄草稿 | 已取消 tombstone；禁止再編輯或核發，釋放文件編號保留與草稿照片引用；刪除草稿預覽及 snapshot key，保留稽核紀錄與失敗 attempt；已取消 revision 不重用 |
+| 初版草稿（系列無已核發 revision） | 使用者取消／捨棄草稿 | 已取消 tombstone；禁止再編輯或核發，同交易設定 ReportSeries.released_at 以釋放文件編號保留，並釋放草稿照片引用；刪除草稿預覽及 snapshot key，保留稽核紀錄與失敗 attempt；舊 series_id 及已取消 revision 不重用，原編號可供新 series_id 的 REV.1 使用 |
 | 新版草稿（系列已有已核發 revision） | 使用者取消／捨棄草稿 | 已取消 tombstone；禁止再編輯或核發，保留由既有核發版佔用的文件編號，釋放該草稿照片引用；刪除草稿預覽及 snapshot key，保留稽核紀錄與失敗 attempt；後續 revision 取最高已核發或已取消 revision 加一 |
 | 已核發 | 建立新版 | 新 revision 草稿；沿用同一文件編號且唯讀，舊版仍為現行且引用仍鎖定 |
 | 已核發 | 新版核發成功 | 舊版轉已被新版取代；仍可讀取與下載，照片位元組副本及 hash 保留 |
 
-併發相同產製請求以 idempotency key 保證同一 Report revision 只建立一個有效執行；不同請求同時產製時以 compare-and-swap 檢查 draft revision，僅一個可提交，其他回 409 並維持草稿。產製卡死依 heartbeat/lease 到期由回收程序標記失敗並回草稿；回收前次成功預覽保留但標過期，半成品依 Storage 復原契約清理或標為不可下載。文件編號只在核發時正式鎖定。初版草稿取消會釋放文件編號保留，未核發系列的 revision 不由新系列沿用；新版草稿取消時保留已核發系列編號，該 revision 留 tombstone 且不重用，後續 revision 取最高已核發或已取消序號加一。所有草稿照片引用均於取消時釋放；已核發版本不得取消或釋放編號／引用。
+併發相同產製請求以 idempotency key 保證同一 Report revision 只建立一個有效執行；不同請求同時產製時以 compare-and-swap 檢查 draft revision，僅一個可提交，其他回 409，不得回寫或改變勝出 attempt 的狀態。產製卡死依 heartbeat/lease 到期由回收程序標記失敗，依 attempt.origin_status 回草稿或待核發；前次成功預覽保留但標過期且禁止核發，半成品依 Storage 復原契約清理或標為不可下載。上述重產與返回規則屬規格設計。文件編號只在核發時正式鎖定；未釋放系列仍透過部分唯一索引保留編號。初版草稿取消會在同交易釋放系列編號，舊 series_id 永久封存；以原編號重建時使用新 series_id 並從 REV.1 開始。新版草稿取消時保留已核發系列編號，該 revision 留 tombstone 且在同一 series_id 內不重用，後續 revision 取該系列最高已核發或已取消序號加一。所有草稿照片引用均於取消時釋放；已核發版本不得取消或釋放編號／引用。
 
 ## 介面
 
@@ -133,10 +135,10 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 | RPT-AC06 | 匯入含合法與錯誤欄位標記的 DOCX | 驗證／啟用樣板 | 合法樣板保存不可變版本；錯誤樣板拒絕並回報欄位／位置 | RPT-R06 |
 | RPT-AC07 | MVP 樣板含已勾選與未勾選的不符合項次，另有符合項次 | 產製自主檢查報告 | 必要兩頁產生，選配頁遵守選擇；複查頁只含已勾選的不符合項次，未勾選的不符合項次不出現亦不觸發複查頁；樣板與輸出無真實資料或路徑 | RPT-R07、RPT-R19 |
 | RPT-AC08 | 公司角色資料部分欄位空白 | 填入或修改公司資訊並產製 | 有值欄位可輸出；空值不阻擋且不留空白欄位 | RPT-R09 |
-| RPT-AC09 | 同專案已有文件系列與多個 Report revision | 建立另一文件系列、同系列新版並並行建立重複 revision | `(project_id, document_number)` 唯一識別文件系列；同系列 revision 唯一；revision≥2 新版草稿沿用同一文件編號且欄位唯讀、revision 顯示格式符合本規格；新版 revision 遞增；重複系列編號或 revision 被拒，已核發版編號鎖定 | RPT-R10 |
+| RPT-AC09 | 同專案已有未釋放文件系列與多個 Report revision | 建立另一文件系列、同系列新版並並行建立重複 revision | series_id 識別文件系列，`(project_id, document_number)` 在未釋放系列間唯一；`(series_id, revision)` 永久唯一；revision≥2 新版草稿沿用同一系列與文件編號且欄位唯讀、revision 顯示格式符合本規格；新版 revision 遞增；重複保留編號或同系列 revision 被拒，已核發版編號鎖定 | RPT-R10、RPT-R20 |
 | RPT-AC10 | 草稿無成功預覽；另有一個帶可下載預覽的既有草稿 | 分別在快照、DOCX、PDF、Storage 階段注入失敗，再重試 | 狀態回到草稿且保留失敗 attempt；前者無可下載預覽，後者保留前次預覽但標過期、不可核發；重試成功才成待核發，兩檔使用相同 snapshot hash | RPT-R11、RPT-R12、RPT-R17 |
 | RPT-AC11 | Report 已有待核發預覽 | 核發、並分別注入正式 DOCX 產生、PDF 轉換、Storage 寫入／讀取／SHA-256 驗證失敗 | 核發前正式檔無下載端點；每種失敗均維持待核發且保留可重試，核發時間點才產生同快照的去標記 DOCX/PDF；成功驗證兩檔後才成已核發，正式檔無 PREVIEW 標記 | RPT-R13、RPT-R14 |
-| RPT-AC12 | 草稿預覽已產生，來源查核資料或照片內業版異動 | 開啟草稿並核發 | 草稿標示過期且阻止核發；重新產製後兩格式與快照一致 | RPT-R12、RPT-R14、RPT-R16 |
+| RPT-AC12 | Report 處於待核發且已有成功預覽，來源查核資料或照片內業版異動 | 先嘗試核發，再不修改表單或勾選直接重新產製；分別驗證重產成功、失敗及失敗後重試 | 預覽標示過期且核發被拒；可直接待核發→產出中，form revision 不變；失敗回待核發並標過期，前次預覽仍可下載檢視且不可核發；重試成功回待核發，DOCX/PDF 共用目前來源的新快照且 hash 一致，清除過期標記後才可核發 | RPT-R11、RPT-R12、RPT-R14、RPT-R16 |
 | RPT-AC13 | Report 已核發，後續更新來源；新版草稿／產製失敗／過期預覽及成功新版各一情境 | 讀取舊版、產製與核發新版 | 舊版於新版核發前始終為現行且檔案、快照、hash 不變；只有新版核發交易成功才原子標示舊版已取代並更新現行版；其他情境舊版狀態不變 | RPT-R14、RPT-R15、RPT-R16 |
 | RPT-AC14 | 照片分別只被草稿引用及被已核發 Report 引用；各自的既有權限與狀態守門均符合前置條件 | 執行可允許的照片異動及已核發引用下的刪除／現場版替換 | 草稿引用不新增鎖，照片異動結果仍由既有權限與狀態規則決定，草稿標過期；已核發引用將原位元組封存至報告 Storage 並記 SHA-256，額外拒絕刪除及現場版替換；內業整理仍依既有守門；封存檔重算 hash 相同 | RPT-R16 |
 | RPT-AC15 | 兩份 Report Template 使用不同欄位映射；輸入相同 Report View Model，內含符合／不符合／不適用、實測值與嚴重度 | 分別產製兩份文件 | 兩份文件依各自 mapping 將相同資料輸出至不同欄位位置或欄位名；來源 View Model 不變；簽名角色只由樣板定義且簽名欄留白，無系統產生的簽名、人名或簽核值 | RPT-R08、RPT-R18 |
@@ -147,9 +149,9 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 | RPT-AC19 | 空資料庫已套用 Report migration | 檢視資料表及欄位責任對照 | 本規格列出的所有 Report 相關表與欄位均由 report-delivery 定義；domain-model/state-machines 只有引用且無循環引用 | RPT-R20 |
 | RPT-AC20 | Company 有公司頁欄位及多個 Project 候選 | 建草稿、修改本報告欄值，然後修改 Company | 先以 Project.client_name 與「業主」Company 唯一匹配帶入；非唯一時採 Project 已設定角色關係；仍多候選不猜選；報告覆寫不回寫；Company 後續變更不改已保存快照 | RPT-R09 |
 | RPT-AC21 | Evidence 分別只被草稿引用、已核發 Report 引用，並為每種異動設定既有權限／狀態允許與拒絕案例 | 執行刪除、現場版替換、內業版整理 | 草稿引用不新增鎖，允許／拒絕依既有守門結果；已核發引用透過 `register_report_reference_checker` 額外拒絕刪除及現場版替換，內業版整理依既有守門結果 | RPT-R16 |
-| RPT-AC22 | 使用者具／不具報告讀取、產製、樣板管理、核發權限；有草稿、核發版與取代舊版 | 操作列表、下載、匯入／啟用樣板、取消草稿及核發 | 列表列出 Report 及全部版次；已核發版與取代舊版可下載；樣板可匯入及啟用；取消草稿釋放草稿照片引用並刪除草稿產物；初版取消釋放文件編號保留，新版取消保留仍屬已核發系列的文件編號；取消的 revision 永不重用；無 `report.issue` 者核發遭拒、有權者成功 | 介面契約、狀態轉移、RPT-R10～RPT-R16 |
-| RPT-AC23 | Report 有多個同一 idempotency key 觸發的並行請求、不同 key 競爭、或已過 lease 的產製中 attempt | 併發觸發產製；或由回收程序處理過期 lease | 同 key 僅一個 attempt；不同 key 僅單一符合 draft revision 的結果可提交，其餘回 409；卡死 attempt 記失敗並回草稿，前次預覽仍可檢視但標過期，半成品不可下載 | 狀態轉移、RPT-R11、RPT-R12、RPT-R20 |
-| RPT-AC24 | 一個無已核發版本的初版草稿、一個含已核發 REV.1 的系列及新版草稿 REV.2 | 分別取消初版及新版草稿，再建立下一草稿 | 初版取消釋放文件編號保留，未核發系列 revision 不由新系列沿用；新版取消不釋放仍由 REV.1 使用的文件編號，取消 REV.2 留 tombstone；重建新版使用 REV.3，文件編號與 REV.1 相同且不碰撞；兩草稿照片引用皆釋放，REV.1 引用仍鎖定 | RPT-R10、RPT-R21 |
+| RPT-AC22 | 使用者具／不具報告讀取、產製、樣板管理、核發權限；有草稿、核發版與取代舊版 | 操作列表、下載、匯入／啟用樣板、取消草稿及核發 | 列表列出 Report 及全部版次；已核發版與取代舊版可下載；樣板可匯入及啟用；取消草稿釋放草稿照片引用並刪除草稿產物；初版取消釋放文件編號保留，新版取消保留仍屬已核發系列的文件編號；取消的 revision 在同一 series_id 內永不重用；無 `report.issue` 者核發遭拒、有權者成功 | 介面契約、狀態轉移、RPT-R10～RPT-R16 |
+| RPT-AC23 | Report 有多個同一 idempotency key 觸發的並行請求、不同 key 競爭、或已過 lease 的產製中 attempt | 併發觸發產製；或由回收程序處理過期 lease | 同 key 僅一個 attempt；不同 key 僅單一符合 draft revision 的結果可提交，其餘回 409；卡死 attempt 記失敗並依 origin_status 回草稿或待核發，前次預覽仍可檢視但標過期且不可核發，半成品不可下載 | 狀態轉移、RPT-R11、RPT-R12、RPT-R20 |
+| RPT-AC24 | 同專案有未核發系列 A 的 RPT-000001／REV.1，另有系列 C 的已核發 REV.1 及新版草稿 REV.2 | 取消 A 的初版後，明確以原文件編號 RPT-000001 建立新系列 B 的 REV.1；並行嘗試建立另一未釋放同編號系列；取消 C 的 REV.2 後再建新版 | A 的 released_at 已設定且 tombstone 保留，B.series_id ≠ A.series_id；B 的同編號 REV.1 成功且與 A 不撞唯一鍵，另一未釋放同編號系列被拒；A 不可恢復或新增 revision。C 不釋放既有編號，取消 REV.2 留 tombstone，重建仍屬 C 且使用 REV.3，文件編號與其 REV.1 相同；同一 series_id 的已取消 revision 不可重用。兩草稿照片引用皆釋放，C 的已核發 REV.1 引用仍鎖定 | RPT-R10、RPT-R20、RPT-R21 |
 
 ## 待釐清
 
