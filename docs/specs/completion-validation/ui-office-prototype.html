@@ -11,15 +11,17 @@
     />
     <title>內業結果檢視｜InspectFlow 示範原型</title>
     <style>
-      :root {
+      :root,
+      :root[data-theme="light"] {
         color-scheme: light;
         --p: #002060;
         --bg: #f3f6fa;
-        --surface: #fff;
+        --surface: #ffffff;
         --muted: #eaf0f7;
         --fg: #101828;
         --sub: #536174;
         --border: #d4dce7;
+        --control-border: #7d8a9a;
         --focus: #1670a6;
         --link: #174f9b;
         --ok: #176b3a;
@@ -28,9 +30,43 @@
         --warnbg: #fff3cf;
         --danger: #a12b25;
         --dangerbg: #fff0ed;
+        --info: #00577d;
+        --infobg: #e5f4fb;
+        --shadow: 0 2px 6px rgb(20 38 66 / 5%),
+          0 12px 28px rgb(20 38 66 / 4%);
+        --space1: 4px;
+        --space2: 8px;
+        --space3: 12px;
+        --space4: 16px;
+        --space5: 20px;
+        --space6: 24px;
+        --space8: 32px;
+        --radius: 8px;
         --font:
           "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui,
           sans-serif;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #0b1422;
+        --surface: #111f32;
+        --muted: #1c3049;
+        --fg: #eff4fb;
+        --sub: #b8c5d6;
+        --border: #344960;
+        --control-border: #8298b2;
+        --focus: #82c9f2;
+        --link: #aad0ff;
+        --p: #8cc4ff;
+        --ok: #8de1aa;
+        --okbg: #153b2a;
+        --warn: #ffda82;
+        --warnbg: #45371a;
+        --danger: #ffaaa0;
+        --dangerbg: #482722;
+        --info: #9cddf3;
+        --infobg: #15384b;
+        --shadow: 0 8px 28px rgb(0 0 0 / 18%);
       }
       * {
         box-sizing: border-box;
@@ -54,7 +90,7 @@
       button {
         min-height: 44px;
         padding: 8px 14px;
-        border: 1px solid #7d8a9a;
+        border: 1px solid var(--control-border);
         border-radius: 4px;
         background: var(--surface);
         cursor: pointer;
@@ -72,7 +108,7 @@
       button.primary {
         background: var(--p);
         border-color: var(--p);
-        color: #fff;
+        color: #ffffff;
         font-weight: 700;
       }
       input,
@@ -81,7 +117,7 @@
         width: 100%;
         min-height: 44px;
         padding: 8px 10px;
-        border: 1px solid #7d8a9a;
+        border: 1px solid var(--control-border);
         border-radius: 4px;
         background: var(--surface);
       }
@@ -108,9 +144,10 @@
         font-size: 0.9rem;
       }
       .wrap {
-        max-width: 1120px;
+        width: min(100%, 1120px);
+        min-height: calc(100vh - 64px);
         margin: auto;
-        padding: 16px;
+        padding: 0 16px 32px;
       }
       .top,
       .row,
@@ -131,22 +168,24 @@
       .tag {
         display: inline-block;
         padding: 3px 9px;
+        border: 1px solid var(--border);
         border-radius: 4px;
         background: var(--muted);
+        color: var(--fg);
         font-size: 0.88rem;
       }
       .banner,
       .notice {
         padding: 12px;
-        border: 1px solid #7d8a9a;
+        border: 1px solid var(--border);
         border-radius: 8px;
         background: var(--surface);
         margin: 12px 0;
       }
       .banner {
-        background: var(--warnbg);
-        border-color: var(--warn);
-        color: #402d00;
+        background: var(--surface);
+        border-color: var(--border);
+        color: var(--fg);
       }
       .panel {
         padding: 16px;
@@ -155,12 +194,23 @@
         border-radius: 8px;
         margin: 12px 0;
         min-width: 0;
+        box-shadow: var(--shadow);
       }
       .layout {
         display: grid;
         grid-template-columns: minmax(190px, 260px) minmax(0, 1fr);
         gap: 12px;
         align-items: start;
+      }
+      .project-section-layout {
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .project-section-toggle,
+      .project-section-drawer {
+        display: none;
       }
       .tasklist {
         display: grid;
@@ -324,27 +374,183 @@
       #improvementSummary[hidden] {
         display: none;
       }
+      .app-header {
+        width: 100%;
+        background: #002060;
+        color: #ffffff;
+      }
+      .app-header-inner {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 0 8px;
+        width: min(100%, 1120px);
+        min-height: 96px;
+        margin: auto;
+        padding: 8px 16px 0;
+      }
+      .app-brand {
+        flex: 0 0 auto;
+        font-weight: 700;
+      }
+      .app-nav {
+        display: flex;
+        grid-column: 1 / -1;
+        grid-row: 2;
+        gap: 4px;
+      }
+      .app-nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-top: 0;
+        padding: 0 12px;
+        color: #ffffff;
+        text-decoration: none;
+      }
+      .app-nav a[aria-current="page"] {
+        color: #ffc200;
+        border-bottom: 3px solid #ffc200;
+        font-weight: 700;
+      }
+      .app-user {
+        margin-left: auto;
+        border: 1px solid #ffc200;
+        border-radius: 4px;
+        background: transparent;
+        color: #ffffff;
+      }
+      .back-link {
+        display: inline-block;
+        margin: 12px 0 4px;
+        color: var(--link);
+      }
+      .project-title {
+        margin: 4px 0 16px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+        font-size: 1.5rem;
+      }
+      .project-nav {
+        display: grid;
+        gap: 4px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .project-nav a {
+        display: block;
+        min-height: 44px;
+        padding: 10px 12px;
+        color: var(--fg);
+        text-decoration: none;
+      }
+      .project-nav a[aria-current="page"] {
+        background: var(--muted);
+        border-left: 3px solid var(--p);
+        font-weight: 700;
+      }
+      .tag.status-progress {
+        border-color: var(--info);
+        background: var(--infobg);
+        color: var(--info);
+        font-weight: 700;
+      }
+      :root[data-theme="dark"] button.primary {
+        color: #0b1422;
+      }
+      .footer {
+        margin: 32px 0 0;
+        color: var(--sub);
+        text-align: center;
+        font-size: 0.82rem;
+      }
+      @media (max-width: 680px) {
+        .project-section-layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .project-section-sidebar {
+          display: none;
+        }
+        .project-section-toggle {
+          display: inline-flex;
+          align-items: center;
+          margin: 8px 0 12px;
+          font-weight: 700;
+        }
+        .project-section-drawer:not([hidden]) {
+          display: block;
+          margin-bottom: 12px;
+          padding: 8px;
+          border: 1px solid var(--border);
+          border-radius: 4px;
+          background: var(--surface);
+        }
+      }
     </style>
   </head>
   <body>
+    <header class="app-header">
+      <div class="app-header-inner">
+        <strong class="app-brand">InspectFlow 工程查核系統</strong>
+        <nav class="app-nav" aria-label="主導覽">
+          <a href="#" aria-current="page">專案</a>
+        </nav>
+        <button class="app-user" type="button">陳怡君 ▾</button>
+      </div>
+    </header>
     <div class="wrap">
-      <header class="top">
-        <div class="brand">
-          InspectFlow <span class="tag">內業結果示範</span>
-        </div>
-        <div class="tag">DEMO｜示範公司・示範專案</div>
-      </header>
+      <p class="back-link">‹ 返回專案清單</p>
+      <h1 class="project-title">示範大樓機電工程</h1>
+      <button
+        id="projectSectionToggle"
+        class="project-section-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="projectSectionDrawer"
+      >
+        計畫與任務 ▾
+      </button>
+      <nav
+        id="projectSectionDrawer"
+        class="project-section-drawer"
+        aria-label="專案導覽"
+        hidden
+      >
+        <ul class="project-nav">
+          <li><a href="#">專案首頁</a></li>
+          <li><a href="#">成員</a></li>
+          <li><a href="#">查核項目</a></li>
+          <li><a href="#">分區</a></li>
+          <li><a href="#" aria-current="page">計畫與任務</a></li>
+          <li><a href="#">進度</a></li>
+        </ul>
+      </nav>
+      <div class="project-section-layout">
+        <aside class="project-section-sidebar" aria-label="專案導覽">
+          <ul class="project-nav">
+            <li><a href="#">專案首頁</a></li>
+            <li><a href="#">成員</a></li>
+            <li><a href="#">查核項目</a></li>
+            <li><a href="#">分區</a></li>
+            <li><a href="#" aria-current="page">計畫與任務</a></li>
+            <li><a href="#">進度</a></li>
+          </ul>
+        </aside>
+        <section class="project-section-content">
       <div class="banner">
         互動原型・示範資料・待負責人試用核可。資料只保留在此頁記憶體；無
         API、照片服務或外部連線。
       </div>
       <section class="panel">
         <div class="summary">
-          <strong>示範內業工作台</strong><span class="tag">Task 結果</span
-          ><span class="tag" id="taskStatusHeader">已完成</span>
+          <strong>機電安裝自主檢查計畫</strong>
+          <span class="tag">查核結果</span>
+          <span class="tag status-progress" id="taskStatusHeader">已完成</span>
         </div>
         <p class="hint">
-          不符合結果是查核歷史；改善登記不會移除「有缺失」。更正與改善複查是不同操作。
+          示範大樓機電聯合自主檢查｜檢查日期：2026/11/30｜檢查人員：王小明。
+          範圍含 1F 電氣室、2F B 區／管道間、3F 走廊 C3～C5、B1 機房。
+          不符合結果保留為查核紀錄，改善複查另行登記。
         </p>
         <div class="row">
           <label for="role">示範權限</label
@@ -358,19 +564,21 @@
       </section>
       <div class="layout">
         <aside class="panel">
-          <h2 style="margin-top: 0">示範任務</h2>
+          <h2 style="margin-top: 0">計畫與任務</h2>
           <div class="tasklist">
             <button data-task="0" aria-current="true">
-              DEMO 任務 001<br /><small id="taskOneMeta"></small></button
+              示範大樓機電聯合自主檢查<br /><small id="taskOneMeta"></small></button
             ><button data-task="1">
-              DEMO 任務 002<br /><small>逐項結果上線前完成</small>
+              地下停車區照明自主檢查<br /><small>舊任務・逐項結果上線前完成</small>
             </button>
           </div>
         </aside>
         <main class="panel">
           <div id="taskView">
             <div class="summary">
-              <h1 style="font-size: 1.3rem; margin: 0">DEMO 任務 001</h1>
+              <h1 style="font-size: 1.3rem; margin: 0">
+                示範大樓機電聯合自主檢查
+              </h1>
               <span class="tag" id="improvementSummary"
                 >已改善 <span id="count">0</span>／<span id="defectTotal"
                   >0</span
@@ -454,6 +662,8 @@
           </div>
         </main>
       </div>
+        </section>
+      </div>
     </div>
     <div class="modalback" id="photoModal" hidden>
       <section
@@ -471,32 +681,62 @@
     <script>
       const results = [
         {
-          title: "固定支架尺寸",
+          title: "風管法蘭螺栓鎖固｜2F B 區",
           outcome: "符合",
-          measure: "長度：101 mm",
-          photos: 1,
-          follow: [],
-        },
-        {
-          title: "表面狀況",
-          outcome: "不符合",
-          severity: "一般",
-          comment: "示範：發現表面剝落。",
+          measure: "外觀及鎖固：符合示範計畫施工圖要求",
           photos: 2,
           follow: [],
         },
         {
-          title: "外觀標示",
+          title: "風管吊架間距｜2F B 區",
           outcome: "不符合",
-          severity: "輕微",
-          comment: "示範：標示不清楚。",
+          severity: "一般",
+          measure: "265 cm（示範計畫驗收值 ≤ 240 cm）",
+          comment: "實測超出標準，請增設吊架後複測，補附改善照片。",
+          photos: 2,
+          follow: [],
+        },
+        {
+          title: "消防撒水頭與樑距離｜3F 走廊 C3～C5",
+          outcome: "不符合",
+          severity: "嚴重",
+          measure: "距樑 8 cm（依任務核定圖說檢查）",
+          comment: "淨距不足，請調整撒水頭位置並會同監造確認。",
+          photos: 2,
+          follow: [],
+        },
+        {
+          title: "電纜線架接地｜B1 機房",
+          outcome: "符合",
+          measure: "接地跨接及標示：符合示範計畫要求",
           photos: 1,
+          follow: [],
+        },
+        {
+          title: "給水管試壓｜B1 機房",
+          outcome: "符合",
+          measure: "10 kgf/cm²；持壓 30 分鐘壓降 0.2 kgf/cm²（示範允許 ≤ 0.2）",
+          photos: 2,
+          follow: [],
+        },
+        {
+          title: "配電盤標示｜1F 電氣室",
+          outcome: "符合",
+          measure: "回路與設備標示：符合示範計畫要求",
+          photos: 1,
+          follow: [],
+        },
+        {
+          title: "防火填塞｜2F 管道間",
+          outcome: "符合",
+          measure: "封堵完整，標籤及材料批次可追溯（示範計畫要求）",
+          photos: 2,
           follow: [],
         },
       ];
       const voidResults = [
         {
-          title: "支架孔位標準（舊版）",
+          title: "風管吊架間距標準（舊版）",
           outcome: "不符合",
           reason: "標準變更作廢",
           photos: 1,
@@ -597,8 +837,8 @@
         const list = $("resultCards");
         list.innerHTML = "";
         $("taskView").querySelector("h1").textContent = task
-          ? "DEMO 任務 002"
-          : "DEMO 任務 001";
+          ? "地下停車區照明自主檢查"
+          : "示範大樓機電聯合自主檢查";
         // CMV-R14、R21：摘要只屬於選取任務，舊任務沒有逐項結果。
         const selectedResults = task === 0 ? results : [];
         $("improvementSummary").hidden = task !== 0;
@@ -659,9 +899,9 @@
           c.className = "result";
           const rows = [
             "更正紀錄（示範）",
-            "目標：固定支架尺寸・長度",
-            "前值：100 mm → 新值：101 mm",
-            "原因：依量測紀錄修正",
+            "目標：風管吊架間距・實測距離",
+            "前值：265 cm → 新值：266 cm",
+            "原因：依原始量測紀錄校正輸入誤植；不代表改善複查",
             "更正者：示範內業人員｜是否為原檢查人：否",
             "照片註記可看前後紀錄；取代現場版須填原因。",
             "已核發報告引用的照片不可替換。",
@@ -686,7 +926,7 @@
         followDirty = false;
         followPhotos = 0;
         $("followTarget").textContent =
-          `目標：DEMO 任務 001・${results[i].title}・目前不符合結果`;
+          `目標：示範大樓機電聯合自主檢查・${results[i].title}・目前不符合結果`;
         $("status").value = "";
         $("note").value = "";
         $("followPhotoField").hidden = true;
@@ -738,6 +978,23 @@
       $("closePhoto").addEventListener("click", () => {
         $("photoModal").hidden = true;
         photoReturnFocus?.focus();
+      });
+      $("projectSectionToggle").addEventListener("click", () => {
+        const drawer = $("projectSectionDrawer");
+        const expanded = $("projectSectionToggle").getAttribute(
+          "aria-expanded",
+        ) === "true";
+        drawer.hidden = expanded;
+        $("projectSectionToggle").setAttribute(
+          "aria-expanded",
+          String(!expanded),
+        );
+      });
+      $("projectSectionDrawer").addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        $("projectSectionDrawer").hidden = true;
+        $("projectSectionToggle").setAttribute("aria-expanded", "false");
+        $("projectSectionToggle").focus();
       });
       $("role").addEventListener("change", () => {
         if (!confirmLeaveFollowUp()) {
