@@ -563,10 +563,13 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("DELETE", prefix),
         ("PUT", prefix + "/items"),
         ("PUT", prefix + "/results/{point_id}"),
+        ("PATCH", prefix + "/results/{point_id}"),
         ("POST", prefix + "/photos"),
         ("PATCH", prefix + "/photos/{photo_id}"),
         ("DELETE", prefix + "/photos/{photo_id}"),
         ("PUT", prefix + "/photos/{photo_id}/office-version"),
+        ("PUT", prefix + "/photos/{photo_id}/caption"),
+        ("PUT", prefix + "/photos/{photo_id}/field-version"),
         *(
             ("POST", prefix + ":" + action)
             for action in (
