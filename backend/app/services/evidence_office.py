@@ -51,7 +51,9 @@ def register_report_reference_checker(checker: ReportChecker | None) -> None:
 def _error(
     code: ErrorCode, status: int, reason: str | None = None
 ) -> APIError:
-    return APIError(code, status, details=[reason] if reason else None)
+    return APIError(
+        code, status, details={"reason": reason} if reason else None
+    )
 
 
 def _invalid() -> APIError:

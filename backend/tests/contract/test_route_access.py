@@ -521,6 +521,7 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
 def test_results_routes_declare_login_and_service_checks_project_access():
     """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
     expected = {
+        ("GET", "/api/v1/field/inspection-tasks/{task_id}/completion-check"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),

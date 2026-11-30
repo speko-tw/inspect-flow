@@ -142,3 +142,10 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 ## 變更紀錄
 
 - 規格澄清（#791）：T0 明列 `error.details` 目前沿用字串陣列；CMV 日後擴成物件時須同步 API 慣例、共用錯誤封裝與相關規格／測試，不將計畫中的物件形式誤認為目前契約。
+
+### T3 實作補充（#878）
+
+- 完成與預檢共用 `check_completion`，沿 FEV 計算照片再套 NA 豁免。固定 Plan→Task 鎖序；SQLite 先 no-op UPDATE 取得寫鎖。
+- `details` 以物件承接 `problems`（完成）與 `reason`（FEV），其他端點原字串陣列維持相容；前端解讀點同步支援兩種形狀。
+- 工作單明示 #550 未定時沿用 T2 四欄快照；Task 增加 nullable `completed_by_snapshot` 與單一 migration，舊任務不回填。此為暫行實作設計，不裁定 #550；外部寫入仍關閉。
+- 額外檔案：Task model／migration、limits 上限、FEV 服務與驗收、前端 details 解讀點與測試、API／FEV／TPL 共用規格、PostgreSQL DB gate 入口及既有成功案例前置資料。原因與完整清單另見工作單回報。

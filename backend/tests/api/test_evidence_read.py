@@ -999,7 +999,7 @@ def test_ac40_checks_actual_decode_pixel_limit(
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "evidence.invalid_image"
-    assert response.json()["error"]["details"] == ["pixels"]
+    assert response.json()["error"]["details"] == {"reason": "pixels"}
 
 
 def test_image_response_does_not_disclose_field_hash_in_etag(read_world):

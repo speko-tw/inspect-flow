@@ -678,7 +678,7 @@ class APIError(Exception):
         message: str = "",
         *,
         headers: dict[str, str] | None = None,
-        details: list[str] | None = None,
+        details: dict[str, object] | list[str] | None = None,
         fields: list[dict[str, str]] | None = None,
     ) -> None:
         self.code = code

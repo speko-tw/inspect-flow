@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { canManageTemplateLibrary } from '../../auth/landing'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
-import { httpErrorMessage, isForbidden } from '../../http'
+import { errorDetailStrings, httpErrorMessage, isForbidden } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import {
   ProjectSuggestionLink,
@@ -157,9 +157,7 @@ export default function ProjectItemLinks({
         caught instanceof ManagementApiError &&
         caught.code === 'project_inspection_item.in_use'
       ) {
-        const count: unknown = Array.isArray(caught.details)
-          ? caught.details[0]
-          : undefined
+        const count = errorDetailStrings(caught.details)[0]
         const parsedCount =
           typeof count === 'string' && /^\d+$/.test(count)
             ? Number(count)

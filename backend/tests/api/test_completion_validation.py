@@ -1,0 +1,582 @@
+"""CMV-AC08～AC12、AC25、AC36：完成預檢、交易與代登。"""
+
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.models import InspectionResult, InspectionTask
+from tests.api.test_evidence_upload import _jpeg, _upload
+from tests.api.test_results_write import _put, _result_world
+
+
+def _check(world):
+    return world["field"].get(
+        f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
+    )
+
+
+def _complete(world, body=None):
+    return world["field"].post(
+        f"/api/v1/inspection-tasks/{world['task_id']}:complete", json=body
+    )
+
+
+def _ready(world, monkeypatch, tmp_path, *, defect=False):
+    """以真實結果與照片 API 備齊兩項照片、一項不適用。"""
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
+    for index, point in enumerate(world["points"]):
+        body = {"outcome": "PASS"}
+        if index == 2:
+            body = {"outcome": "NA", "na_reason": "未施作"}
+        elif defect and index == 1:
+            body = {
+                "outcome": "FAIL",
+                "severity": "MINOR",
+                "comment": "破損",
+            }
+        response = _put(world, body, point_id=point.source_point_id)
+        assert response.status_code == 201, response.text
+    response = _upload(
+        world,
+        world["task_id"],
+        world["task_item"].id,
+        [p.source_point_id for p in world["points"][:2]],
+        _jpeg(),
+        uuid4(),
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_missing_results_precheck_and_complete_match_and_are_atomic(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    world = _result_world(db_session, make_client)
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
+    response = _upload(
+        world,
+        world["task_id"],
+        world["task_item"].id,
+        world["points"][0].source_point_id,
+        _jpeg(),
+        uuid4(),
+    )
+    assert response.status_code == 201, response.text
+    checked = _check(world)
+    assert checked.status_code == 200, checked.text
+    data = checked.json()
+    assert not data["ready"]
+    assert len(data["problems"]) == 3
+    assert {p["kind"] for p in data["problems"]} == {"result_missing"}
+    failed = _complete(world)
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["error"] == {
+        "code": "inspection_task.items_incomplete",
+        "details": {"problems": data["problems"]},
+    }
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by is task.completed_at is None
+    assert task.completed_by_snapshot is None
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+@pytest.mark.parametrize("defect", [False, True])
+def test_ready_completes_plan_and_preserves_actor_snapshot(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    defect,
+):
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path, defect=defect)
+    checked = _check(world)
+    assert checked.status_code == 200, checked.text
+    assert checked.json() == {
+        "ready": True,
+        "problems": [],
+        "summary": {
+            "point_count": 3,
+            "answered_count": 3,
+            "pass_count": 1 if defect else 2,
+            "fail_count": 1 if defect else 0,
+            "na_count": 1,
+        },
+    }
+    response = _complete(world)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "COMPLETED"
+    assert response.json()["has_defects"] is defect
+    assert response.json()["defect_count"] == int(defect)
+    plan = (
+        world["admin"]
+        .get(f"/api/v1/inspection-plans/{world['plan_id']}")
+        .json()
+    )
+    assert plan["status"] == "COMPLETED"
+    assert plan["tasks"][0]["defect_count"] == int(defect)
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    actor = world["field_user"]
+    identity = dict(task.completed_by_snapshot)
+    assert task.completed_by == actor.id
+    assert task.completed_at is not None
+    assert set(identity) == {
+        "name_zh",
+        "company_name",
+        "department",
+        "is_external_collaborator",
+    }
+    original = actor.name_zh
+    actor.name_zh = "改名後"
+    db_session.commit()
+    detail = (
+        world["admin"]
+        .get(f"/api/v1/inspection-tasks/{world['task_id']}")
+        .json()
+    )
+    assert detail["completed_by_user"]["name_zh"] == original
+    db_session.expire_all()
+    assert task.completed_by_snapshot == identity
+    again = _complete(world)
+    assert again.status_code == 409, again.text
+    locked = _put(
+        world,
+        {"outcome": "PASS", "expected_revision": 1},
+    )
+    assert locked.status_code == 409, locked.text
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "field_code"),
+    [
+        ({"proxy_entry": True}, "inspection_result.invalid", "required"),
+        (
+            {"proxy_entry": True, "actual_inspector": " \t "},
+            "inspection_result.invalid",
+            "required",
+        ),
+        (
+            {"actual_inspector": "someone"},
+            "inspection_result.invalid",
+            "invalid",
+        ),
+        (
+            {"proxy_entry": True, "actual_inspector": "x" * 101},
+            "inspection_result.invalid",
+            "too_long",
+        ),
+        (
+            {"proxy_entry": True, "actual_inspector": "x\x00y"},
+            "inspection_result.invalid",
+            "invalid",
+        ),
+        ({"all_points_satisfied": True}, "request.validation_failed", None),
+        ({"proxy_entry": 1}, "request.validation_failed", None),
+    ],
+)
+def test_proxy_errors_do_not_complete(
+    db_session,
+    make_client,
+    body,
+    code,
+    field_code,
+):
+    world = _result_world(db_session, make_client)
+    response = _complete(world, body)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == code
+    if field_code:
+        assert {
+            "path": "/actual_inspector",
+            "code": "field." + field_code,
+        } in response.json()["error"]["fields"]
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by_snapshot is None
+
+
+def test_proxy_success_normalizes_and_records_submitter(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    response = _complete(
+        world,
+        {"proxy_entry": True, "actual_inspector": "  " + "王" * 100 + "  "},
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.proxy_entry is True
+    assert task.actual_inspector == "王" * 100
+    assert task.completed_by == world["field_user"].id
+
+
+def test_all_photo_and_reinspection_problems_are_returned(
+    db_session,
+    make_client,
+):
+    world = _result_world(db_session, make_client)
+    for point in world["points"]:
+        response = _put(
+            world, {"outcome": "PASS"}, point_id=point.source_point_id
+        )
+        assert response.status_code == 201, response.text
+    world["task_item"].needs_reinspection = True
+    db_session.commit()
+    problems = _check(world).json()["problems"]
+    assert len(problems) == 4
+    assert [p["kind"] for p in problems].count("needs_reinspection") == 1
+    assert [p["kind"] for p in problems].count("photos_insufficient") == 3
+    assert all(
+        p["required"] == 1 and p["covered"] == 0
+        for p in problems
+        if p["kind"] == "photos_insufficient"
+    )
+    assert _complete(world).json()["error"]["details"]["problems"] == problems
+
+
+def test_defensive_matrix_revalidates_current_snapshot(
+    db_session,
+    make_client,
+):
+    from tests.api.test_results_write import _measurement_fields
+
+    world = _result_world(db_session, make_client)
+    assert _put(world, {"outcome": "PASS"}).status_code == 201
+    _measurement_fields(db_session, world)
+    problems = _check(world).json()["problems"]
+    assert {
+        "item_id": str(world["task_item"].id),
+        "point_id": str(world["points"][0].source_point_id),
+        "kind": "result_invalid",
+        "field": "/measurements",
+        "reason": "field.required",
+    } in problems
+    assert _complete(world).status_code == 422
+
+
+def test_old_zero_point_snapshot_is_not_backfilled(
+    db_session,
+    make_client,
+):
+    world = _result_world(db_session, make_client)
+    for point in world["points"]:
+        db_session.delete(point)
+    db_session.commit()
+    assert _check(world).json()["ready"] is True
+    response = _complete(world)
+    assert response.status_code == 200, response.text
+    assert not response.json()["has_defects"]
+    assert db_session.scalar(select(InspectionResult)) is None
+
+
+@pytest.mark.parametrize("first", ["complete", "result"])
+def test_complete_and_result_write_serialize_in_both_orders(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    first,
+):
+    """CMV-AC32：持有實際 Plan 鎖後才啟動競爭 HTTP 請求。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from sqlalchemy import event
+
+    from app.db.engine import get_engine
+
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    held, competing, release = Event(), Event(), Event()
+    holder = []
+
+    def before(conn, _cursor, statement, _params, _context, _many):
+        if (
+            holder
+            and conn is not holder[0]
+            and (
+                statement.lstrip().upper().startswith("UPDATE")
+                or "FOR UPDATE" in statement
+            )
+        ):
+            competing.set()
+
+    def after(conn, _cursor, statement, _params, _context, _many):
+        locked = (
+            statement.startswith("UPDATE inspection_plans SET id=")
+            if conn.dialect.name == "sqlite"
+            else statement.startswith("SELECT inspection_plans.")
+            and "FOR UPDATE" in statement
+        )
+        if not holder and locked:
+            holder.append(conn)
+            held.set()
+            assert release.wait(timeout=10), "競爭請求未啟動"
+
+    def write():
+        return _put(
+            world,
+            {
+                "outcome": "FAIL",
+                "severity": "SEVERE",
+                "comment": "並行新結果",
+                "expected_revision": 1,
+            },
+        )
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", before)
+    event.listen(engine, "after_cursor_execute", after)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            lead = (
+                pool.submit(_complete, world)
+                if first == "complete"
+                else (pool.submit(write))
+            )
+            assert held.wait(timeout=10), "第一筆未取得鎖"
+            trail = (
+                pool.submit(write)
+                if first == "complete"
+                else (pool.submit(_complete, world))
+            )
+            try:
+                assert competing.wait(timeout=10), "未觀察到競爭 SQL"
+            finally:
+                release.set()
+            leading = lead.result(timeout=15)
+            trailing = trail.result(timeout=15)
+        assert leading.status_code == 200, leading.text
+        assert trailing.status_code == (409 if first == "complete" else 200)
+        db_session.expire_all()
+        task = db_session.get(InspectionTask, UUID(world["task_id"]))
+        assert task.status == "COMPLETED"
+        result = db_session.scalar(
+            select(InspectionResult).where(
+                InspectionResult.source_point_id
+                == world["points"][0].source_point_id,
+            )
+        )
+        assert result.outcome == ("PASS" if first == "complete" else "FAIL")
+        assert result.revision == (1 if first == "complete" else 2)
+    finally:
+        release.set()
+        event.remove(engine, "before_cursor_execute", before)
+        event.remove(engine, "after_cursor_execute", after)
+
+
+def test_failure_during_completion_rolls_back_all_metadata(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    from app.services import inspection_planning
+
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+
+    def fail(_db, _plan):
+        raise RuntimeError("completion rollback probe")
+
+    monkeypatch.setattr(inspection_planning, "_refresh_plan_status", fail)
+    with pytest.raises(RuntimeError, match="completion rollback probe"):
+        _complete(world, {"proxy_entry": True, "actual_inspector": "王工"})
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by is task.completed_at is None
+    assert task.completed_by_snapshot is task.actual_inspector is None
+    assert not task.proxy_entry
+
+
+@pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])
+def test_excluded_photos_never_satisfy_completion(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    excluded,
+):
+    from app.db.clock import utc_now
+    from app.models import Evidence
+
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    photo = db_session.scalar(select(Evidence))
+    if excluded == "overview":
+        photo.is_overview = True
+    elif excluded == "deleted":
+        actor_id = world["field_user"].id
+        photo.deleted_at = utc_now()
+        photo.deleted_by = actor_id
+    else:
+        photo.voided_at = utc_now()
+        photo.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    problems = _check(world).json()["problems"]
+    assert len(problems) == 2
+    assert all(p["kind"] == "photos_insufficient" for p in problems)
+    assert _complete(world).status_code == 422
+
+
+def test_precheck_permissions_draft_module_and_external_fallback(
+    db_session,
+    make_client,
+):
+    from app.models import UserModulePermission
+
+    world = _result_world(db_session, make_client)
+    path = (
+        f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
+    )
+    assert world["field"].get(path).status_code == 200
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    task.status = "DRAFT"
+    db_session.commit()
+    assert _check(world).status_code == 404
+    task.status = "IN_PROGRESS"
+    permission = db_session.scalar(
+        select(UserModulePermission).where(
+            UserModulePermission.user_id == world["field_user"].id,
+            UserModulePermission.permission_code == "inspection.use",
+        )
+    )
+    db_session.delete(permission)
+    db_session.commit()
+    assert _check(world).status_code == 403
+    assert _complete(world).status_code == 403
+    db_session.add(
+        UserModulePermission(
+            user_id=world["field_user"].id,
+            permission_code="inspection.use",
+            source="manual",
+        )
+    )
+    world["field_user"].is_external_collaborator = True
+    db_session.commit()
+    assert _complete(world).status_code == 403
+
+
+def test_photo_minimum_is_snapshot_based_and_matches_fev(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    from app.models import TaskSnapshotEvidenceRequirement
+    from app.services.evidence_queries import calculate_photo_coverage
+
+    world = _result_world(db_session, make_client)
+    requirement = db_session.scalar(
+        select(TaskSnapshotEvidenceRequirement).where(
+            TaskSnapshotEvidenceRequirement.point_id == world["points"][0].id,
+        )
+    )
+    if requirement is None:
+        requirement = TaskSnapshotEvidenceRequirement(
+            point_id=world["points"][0].id,
+            evidence_type="photo",
+            required=True,
+            min_count=2,
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+        )
+        db_session.add(requirement)
+    else:
+        requirement.min_count = 2
+    db_session.commit()
+    _ready(world, monkeypatch, tmp_path)
+    coverage = calculate_photo_coverage(
+        db_session,
+        UUID(world["task_id"]),
+    )["items"][0]["points"][0]
+    problems = _check(world).json()["problems"]
+    assert problems == [
+        {
+            "item_id": str(world["task_item"].id),
+            "point_id": str(world["points"][0].source_point_id),
+            "kind": "photos_insufficient",
+            "required": coverage["min_count"],
+            "covered": coverage["photo_count"],
+        }
+    ]
+    assert problems[0]["required"] == 2
+    assert problems[0]["covered"] == 1
+    assert _complete(world).status_code == 422
+    response = _upload(
+        world,
+        world["task_id"],
+        world["task_item"].id,
+        world["points"][0].source_point_id,
+        _jpeg(),
+        uuid4(),
+    )
+    assert response.status_code == 201, response.text
+    assert _check(world).json()["ready"]
+    assert _complete(world).status_code == 200
+
+
+def test_all_severities_complete_and_only_current_active_defects_count(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    from app.db.clock import utc_now
+
+    world = _result_world(db_session, make_client)
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
+    for index, severity in enumerate(["MINOR", "MODERATE", "SEVERE"]):
+        response = _put(
+            world,
+            {
+                "outcome": "FAIL",
+                "severity": severity,
+                "comment": "缺失",
+            },
+            point_id=world["points"][index].source_point_id,
+        )
+        assert response.status_code == 201, response.text
+    response = _upload(
+        world,
+        world["task_id"],
+        world["task_item"].id,
+        [p.source_point_id for p in world["points"]],
+        _jpeg(),
+        uuid4(),
+    )
+    assert response.status_code == 201, response.text
+    assert _check(world).json()["summary"]["fail_count"] == 3
+    response = _complete(world)
+    assert response.status_code == 200, response.text
+    assert response.json()["defect_count"] == 3
+    result = db_session.scalar(select(InspectionResult))
+    result.voided_at = utc_now()
+    result.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    detail = (
+        world["admin"]
+        .get(f"/api/v1/inspection-tasks/{world['task_id']}")
+        .json()
+    )
+    assert detail["has_defects"]
+    assert detail["defect_count"] == 2
+    field = (
+        world["field"]
+        .get(f"/api/v1/field/inspection-tasks/{world['task_id']}")
+        .json()
+    )
+    assert field["defect_count"] == 2

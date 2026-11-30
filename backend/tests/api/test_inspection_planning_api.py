@@ -2827,6 +2827,7 @@ def test_task_lifecycle_completion_archiving_and_assignment_are_api_gated(
     started = field_two.post(f"/api/v1/inspection-tasks/{task_id}:start")
     assert started.status_code == 200, started.text
     assert started.json()["started_by"] == str(world["field_user_two"].id)
+    _answer_task_na(db_session, task_id, field_two)
     completed = field_two.post(f"/api/v1/inspection-tasks/{task_id}:complete")
     assert completed.status_code == 200, completed.text
     assert completed.json()["completed_by"] == str(world["field_user_two"].id)
@@ -4233,6 +4234,7 @@ def test_nonmember_admin_can_start_and_complete_tasks(db_session, make_client):
 
     member_started = field.post(f"{task_paths[1]}:start")
     assert member_started.status_code == 200, member_started.text
+    _answer_task_na(db_session, task_paths[1].split("/")[-1], admin)
     completed = admin.post(f"{task_paths[1]}:complete")
     assert completed.status_code == 200, completed.text
     assert completed.json()["completed_by"] == str(world["admin_user"].id)
@@ -4916,3 +4918,32 @@ def test_fev_item_scoped_photo_impact_and_invalidation(
     assert corrected.status_code == 200, corrected.text
     db_session.refresh(items[w["item"].id])
     assert items[w["item"].id].needs_reinspection
+
+
+def _answer_task_na(db, task_id, client):
+    """完成成功案例必須明確備齊結果；不替任務提供隱藏預設。"""
+    from app.models import TaskRequirementSnapshot, TaskSnapshotPoint
+
+    points = db.scalars(
+        select(TaskSnapshotPoint)
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+        )
+        .join(
+            TaskInspectionItem,
+            TaskInspectionItem.id
+            == TaskRequirementSnapshot.task_inspection_item_id,
+        )
+        .where(
+            TaskInspectionItem.task_id == UUID(task_id),
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).all()
+    for point in points:
+        response = client.put(
+            f"/api/v1/inspection-tasks/{task_id}/results/"
+            f"{point.source_point_id}",
+            json={"outcome": "NA", "na_reason": "本次情境不適用"},
+        )
+        assert response.status_code == 201, response.text
