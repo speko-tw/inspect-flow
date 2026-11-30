@@ -4096,3 +4096,38 @@ it('#778 protects a date-only draft before leaving the create form', async () =>
   await screen.findByRole('heading', { name: '查核計畫' })
   expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
 })
+
+it('#778 編輯日期錯誤綁定欄位並保留日期髒值離頁保護', async () => {
+  const { client, projectId } = await seedDraftWithItems('編輯日期計畫')
+  client.updatePlan = vi.fn().mockRejectedValue(
+    validationError({
+      error: {
+        code: 'request.validation_failed',
+        fields: [{ path: '/planned_completion_date', code: 'field.invalid' }],
+      },
+    }),
+  )
+  render(<PlanningPage client={client} initialProjectId={projectId} />)
+  await click(await screen.findByRole('link', { name: /編輯日期計畫（/ }))
+  await click(screen.getByRole('button', { name: '修改計畫資料' }))
+  const date = screen.getByLabelText('預定查完日（選填）')
+  fireEvent.change(date, { target: { value: '2026-11-29' } })
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  await click(screen.getByRole('button', { name: '儲存計畫資料' }))
+  await waitFor(() => expect(date).toHaveFocus())
+  expect(date).toHaveAttribute('aria-invalid', 'true')
+  const ids = date.getAttribute('aria-describedby')?.split(' ') ?? []
+  expect(ids).toHaveLength(2)
+  expect(document.getElementById(ids[1])).toBeVisible()
+  expect(date).toHaveValue('2026-11-29')
+  await click(screen.getByRole('link', { name: '返回計畫清單' }))
+  const prompt = await screen.findByRole('group', { name: '有尚未儲存的變更' })
+  expect(date).toHaveValue('2026-11-29')
+  await click(within(prompt).getByRole('button', { name: '捨棄變更' }))
+  expect(
+    await screen.findByRole('link', { name: /編輯日期計畫（/ }),
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
+})

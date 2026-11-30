@@ -436,3 +436,56 @@ describe('Dashboard 頁面', () => {
     expect(await screen.findByText('45%')).toBeInTheDocument()
   })
 })
+
+it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', async () => {
+  setup()
+  await screen.findByRole('region', { name: '查核逾期' })
+  expect(api.listOverduePlans).toHaveBeenCalledWith(undefined)
+  fireEvent.click(screen.getByText('展開逾期明細'))
+  expect(document.querySelector('.dashboard-overdue details')).toHaveAttribute(
+    'open',
+  )
+  fireEvent.change(screen.getByLabelText('檢視範圍'), {
+    target: { value: 'project-1' },
+  })
+  await waitFor(() =>
+    expect(api.listOverduePlans).toHaveBeenLastCalledWith('project-1'),
+  )
+  expect(
+    document.querySelector('.dashboard-overdue details'),
+  ).not.toHaveAttribute('open')
+  fireEvent.change(screen.getByLabelText('檢視範圍'), {
+    target: { value: '' },
+  })
+  await waitFor(() =>
+    expect(api.listOverduePlans).toHaveBeenLastCalledWith(undefined),
+  )
+})
+
+it('專案檢視者將 projectId 傳給逾期區塊', async () => {
+  setup(false)
+  await screen.findByRole('region', { name: '查核逾期' })
+  expect(api.listOverduePlans).toHaveBeenCalledWith('project-1')
+  expect(api.listOverduePlans).not.toHaveBeenCalledWith(undefined)
+})
+
+it('無專案範圍不掛載逾期區塊也不發送全域查詢', async () => {
+  api.listDashboardProjects.mockResolvedValue({ items: [], next_cursor: null })
+  api.listAllDashboardProjects.mockResolvedValue([])
+  render(
+    <DashboardPage
+      user={currentUserFixture({
+        is_admin: false,
+        has_office_access: true,
+        module_permissions: [],
+      })}
+    />,
+  )
+  await act(async () => {
+    await api.listAllDashboardProjects.mock.results[0]?.value
+  })
+  expect(api.listAllDashboardProjects).toHaveBeenCalledOnce()
+  expect(screen.getByRole('heading', { name: '專案進度總覽' })).toBeVisible()
+  expect(screen.queryByRole('region', { name: '查核逾期' })).toBeNull()
+  expect(api.listOverduePlans).not.toHaveBeenCalled()
+})

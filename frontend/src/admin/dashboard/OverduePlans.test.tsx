@@ -16,7 +16,10 @@ const list = vi.mocked(listOverduePlans)
 beforeEach(() => vi.resetAllMocks())
 
 it('shows the server counts and expands the complete whitelist', async () => {
-  list.mockResolvedValue(contract)
+  list.mockResolvedValue({
+    ...contract,
+    items: [{ ...contract.items[0], reschedule_count: 3 }, contract.items[1]],
+  })
   render(<OverduePlans projectId="project-1" />)
   expect(screen.getByRole('status')).toHaveTextContent('正在載入')
   await screen.findByText('未設日期', { exact: false })
@@ -25,7 +28,14 @@ it('shows the server counts and expands the complete whitelist', async () => {
   expect(screen.getByRole('heading', { name: '昨天' })).toBeVisible()
   expect(screen.getAllByText('2026-11-29')).toHaveLength(2)
   expect(screen.getByText('2 件')).toBeVisible()
-  expect(screen.getAllByText('0 次')).toHaveLength(2)
+  expect(screen.getByText('0 次')).toBeVisible()
+  expect(screen.getByText('3 次')).toBeVisible()
+  expect(screen.getAllByText('1 天')).toHaveLength(2)
+  const region = screen.getByRole('region', { name: '查核逾期' })
+  expect(region).toHaveTextContent('逾期計畫 2 個')
+  expect(region).toHaveTextContent('未設日期 1 個')
+  expect(region).toHaveTextContent('以臺灣 2026-11-30 判定')
+  expect(screen.getByText(/未設日期/)).toHaveClass('badge-warning')
   expect(screen.queryByRole('link')).toBeNull()
 })
 

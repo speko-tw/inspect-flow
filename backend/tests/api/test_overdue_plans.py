@@ -12,6 +12,11 @@ from app.models import (
     AuditLog,
     InspectionPlan,
     InspectionTask,
+    Project,
+    ProjectMember,
+    ProjectMemberRole,
+    Role,
+    RolePermission,
     UserModulePermission,
 )
 from app.services import admin_dashboard
@@ -239,6 +244,13 @@ def test_overdue_scopes_pagination_and_query_count(
         world["plain"]
         .get(_PATH, params={"project_id": str(world["project"].id)})
         .status_code
+        == 403
+    )
+    _grant_office(db_session, world, world["plain_user"])
+    assert (
+        world["plain"]
+        .get(_PATH, params={"project_id": str(world["project"].id)})
+        .status_code
         == 200
     )
     admin_id = world["admin_user"].id
@@ -308,3 +320,143 @@ def test_overdue_scopes_pagination_and_query_count(
     db_session.delete(grant)
     db_session.commit()
     assert world["plain"].get(_PATH).status_code == 403
+
+
+def _grant_office(db, world, user):
+    """提供同專案內業操作，不變更任務草稿的既有讀取規則。"""
+    role = db.scalar(
+        select(Role).where(Role.name == f"Dashboard {user.username}")
+    )
+    assert role is not None
+    role.permission_codes.append(RolePermission(code="inspection_plan.manage"))
+    db.commit()
+
+
+def test_overdue_cross_project_isolation(db_session, make_client, monkeypatch):
+    world = _planning_world(db_session, make_client)
+    _taiwan_time(monkeypatch, datetime(2026, 11, 30, tzinfo=UTC))
+    admin_id = world["admin_user"].id
+    second = Project(
+        project_code="OVERDUE-SECOND",
+        name="第二專案",
+        client_name="業主",
+        site_location="工地",
+        created_by=admin_id,
+        updated_by=admin_id,
+    )
+    db_session.add(second)
+    db_session.commit()
+    other = {**world, "project": second}
+    first_plan = _plan(
+        db_session, world, "第一", date(2026, 11, 29), ("DRAFT", "PENDING")
+    )
+    second_plan = _plan(
+        db_session, other, "第二", date(2026, 11, 28), ("DRAFT",)
+    )
+    _plan(db_session, world, "第一無日期", None)
+    _plan(db_session, other, "第二無日期", None)
+    _plan(db_session, other, "第二無日期二", None)
+    global_page = world["admin"].get(_PATH).json()
+    assert global_page["overdue_count"] == 2
+    assert global_page["undated_count"] == 3
+    assert {x["plan_id"] for x in global_page["items"]} == {
+        str(first_plan.id),
+        str(second_plan.id),
+    }
+    _grant_task_read(db_session, world, world["plain_user"])
+    _grant_office(db_session, world, world["plain_user"])
+    for client in (world["admin"], world["plain"]):
+        response = client.get(
+            _PATH, params={"project_id": str(world["project"].id)}
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["overdue_count"] == 1
+        assert page["undated_count"] == 1
+        assert [x["plan_id"] for x in page["items"]] == [str(first_plan.id)]
+        assert page["items"][0]["unfinished_task_count"] == 2
+    assert (
+        world["plain"]
+        .get(_PATH, params={"project_id": str(second.id)})
+        .status_code
+        == 403
+    )
+    # 現場即使另有 read，沒有同專案內業操作仍不得讀草稿件數。
+    _grant_task_read(db_session, world, world["field_user"])
+    assert (
+        world["field"]
+        .get(_PATH, params={"project_id": str(world["project"].id)})
+        .status_code
+        == 403
+    )
+    assert world["plain"].get(_PATH).status_code == 403
+    # 把內業操作移到另一專案，不能借用跨專案的內業資格。
+    role = db_session.scalar(
+        select(Role).where(
+            Role.name == f"Dashboard {world['plain_user'].username}"
+        )
+    )
+    assert role is not None
+    role.permission_codes = [
+        entry
+        for entry in role.permission_codes
+        if entry.code == "inspection_task.read"
+    ]
+    office_role = Role(
+        name="Other project office",
+        created_by=admin_id,
+        updated_by=admin_id,
+        permission_codes=[RolePermission(code="inspection_plan.manage")],
+    )
+    db_session.add(office_role)
+    db_session.flush()
+    db_session.add(
+        ProjectMember(
+            project_id=second.id,
+            user_id=world["plain_user"].id,
+            created_by=admin_id,
+            updated_by=admin_id,
+            role_assignments=[ProjectMemberRole(role_id=office_role.id)],
+        )
+    )
+    db_session.commit()
+    assert (
+        world["plain"]
+        .get(_PATH, params={"project_id": str(world["project"].id)})
+        .status_code
+        == 403
+    )
+
+
+def test_archived_plan_rejects_date_only_patch(db_session, make_client):
+    world = _planning_world(db_session, make_client)
+    plan = _plan(
+        db_session, world, "封存日期", date(2026, 11, 29), archived=True
+    )
+    response = world["admin"].patch(
+        f"/api/v1/inspection-plans/{plan.id}",
+        json={"planned_completion_date": None},
+    )
+    assert response.status_code == 409, response.text
+    db_session.refresh(plan)
+    assert plan.planned_completion_date == date(2026, 11, 29)
+    assert not db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "inspection_plan.completion_date_changed"
+        )
+    ).all()
+
+
+def test_overdue_timezone_data_fallback(db_session, make_client, monkeypatch):
+    world = _planning_world(db_session, make_client)
+    _plan(db_session, world, "跨日", date(2026, 11, 30))
+    _taiwan_time(monkeypatch, datetime(2026, 11, 30, 16, tzinfo=UTC))
+
+    def missing_zone(name):
+        raise admin_dashboard.ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(admin_dashboard, "ZoneInfo", missing_zone)
+    response = world["admin"].get(_PATH)
+    assert response.status_code == 200, response.text
+    assert response.json()["as_of_date"] == "2026-12-01"
+    assert response.json()["overdue_count"] == 1

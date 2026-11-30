@@ -1,7 +1,8 @@
 """提供 ADM-R01～ADM-R06 的唯讀 Dashboard 彙總。"""
 
+from datetime import timedelta, timezone
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import case, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
@@ -18,6 +19,8 @@ from app.models import (
     ProjectZone,
     User,
 )
+from app.permission_codes import permission_code_module
+from app.services.access_summary import OFFICE_PERMISSION_CODES
 from app.services.permissions import calculate_effective_access
 
 _ALL_PROGRESS = "all_project_progress.read"
@@ -618,7 +621,24 @@ def list_overdue_plans(
     )
     if project_id is None and not all_projects:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).date()
+    if not all_projects:
+        access = calculate_effective_access(
+            session, user_id=user_id, project_id=project_id
+        )
+        # ADM-R59：草稿件數另限同專案內業，其他專案的內業權不得借用。
+        if not any(
+            code in OFFICE_PERMISSION_CODES
+            and f"{permission_code_module(code)}.use"
+            in access.module_permissions
+            for code in access.project_permissions
+        ):
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    try:
+        taipei = ZoneInfo("Asia/Taipei")
+    except ZoneInfoNotFoundError:
+        # 臺灣現行民用時間固定 UTC+8；精簡映像缺 IANA 資料仍可判日。
+        taipei = timezone(timedelta(hours=8))
+    today = utc_now().astimezone(taipei).date()
     # 不以已派出任務作分母；草稿阻止完成，全取消與全完成均不計入。
     has_tasks = (
         select(InspectionTask.id)

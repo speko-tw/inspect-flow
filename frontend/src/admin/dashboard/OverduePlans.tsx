@@ -47,8 +47,10 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
       {page && (
         <>
           <p>
-            逾期計畫 <strong>{page.overdue_count}</strong> 個； 未設日期{' '}
-            <strong>{page.undated_count}</strong> 個
+            逾期計畫 <strong>{page.overdue_count}</strong> 個；{' '}
+            <span className="badge badge-warning">
+              未設日期 <strong>{page.undated_count}</strong> 個
+            </span>
           </p>
           <p>以臺灣 {page.as_of_date} 判定，未完成件數包含未派出任務。</p>
           <details>

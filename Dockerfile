@@ -31,6 +31,10 @@ ENV PATH="/opt/venv/bin:$PATH" \
 ARG INSPECTFLOW_COMMIT
 ENV INSPECTFLOW_COMMIT=$INSPECTFLOW_COMMIT
 WORKDIR /app
+# 精簡 runtime 明確安裝 IANA 時區資料，避免日期及照片時區依賴映像預設。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
 # 固定 UID/GID 讓 bind mount 搬機後仍能預先配置最小寫入權限。
 RUN groupadd --system --gid 999 inspectflow \
     && useradd --system --uid 999 --gid 999 --home-dir /app inspectflow \
