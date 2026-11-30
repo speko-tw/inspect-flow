@@ -153,6 +153,10 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 
 ### T5 實作補充（#879）
 
+- 結果更正會覆寫結果的 `recorded_by_snapshot` 與 `updated_by`，與 T2 修改語意一致；原檢查人身分保留在任務 `completed_by_snapshot` 與更正紀錄，未變動的實測欄位保留原寫入者。
+- 規格澄清（協調者判斷，非負責人裁定）：更正時保存 `is_original_inspector`，避免任務重開再完成後改寫歷史判定；FEV-AC15 的非完成狀態照片更正錯誤碼統一引用 `inspection_result.task_locked`。
+- 冪等重放在權限覆核與 Plan→Task 鎖定後、可變狀態與照片現值檢查前回原結果；缺失舊現場版／內業版檔案時仍重產兩版。PostgreSQL gate 重跑照片並行更正、同鍵並行與 migration 來回測試。
+
 - 更正錯誤碼在共用 `ErrorCode` 登記，維持單一錯誤封裝；產品範圍不變。
 - FEV 的 `label_source.uploaded_at` 已保存本次照片來源時間，更正取代後的回應及非即時拍攝旗標沿用該時間；舊資料缺少合法時間時退回 `created_at`。保留原照片的 ID、建立者與排序，不增加圖片版本。
 - 更正紀錄的 `before`／`after` 只保存實際差異，實測值以 `measurement:<field_id>` 對應，照片取代只記雜湊與有變動的大小。這是執行者依 CMV-R11、ALG-R09 所作的輸出形狀選擇，不是另一次負責人裁定。

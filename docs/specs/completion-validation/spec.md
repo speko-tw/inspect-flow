@@ -80,7 +80,7 @@
 | 實測值（資料表 `result_measurements`） | `result_id`、`source_field_id`（快照實測欄位穩定識別）、`value`（字串，保存使用者輸入的文字）、`unit`（作答時由快照複製，文字欄位為空）；`(result_id, source_field_id)` 唯一。 |
 | 改善登記（資料表 `result_follow_ups`） | `result_id`、`outcome`（`IMPROVED`、`NOT_IMPROVED`）、`note`（必填）、建立者（含身分快照）與時間；只增不改不刪。改善狀態由最新一筆推導，不另存。 |
 | 改善照片 | 沿用 `field-evidence` 的 `Evidence` 與兩版模型，新增可空的 `result_id`、`follow_up_id`；沒有項次對應、不是總覽，因此不計入任何項次的覆蓋數。T6 以 migration 加欄位。 |
-| 更正紀錄（資料表 `task_corrections`） | `task_id`、`target_type`（`RESULT`、`PHOTO_CAPTION`、`PHOTO_FIELD_VERSION`）、目標識別（項次或照片）、`before`／`after`（JSON 文字，只含被更正的欄位；照片現場版只記雜湊與大小，不含儲存鍵）、`reason`（更正數字實測值與取代現場版時必填，其餘選填）、更正者（含身分快照）與時間；「更正者是否為原檢查人」讀取時以更正者與任務完成者比對得出，不另存。 |
+| 更正紀錄（資料表 `task_corrections`） | `task_id`、`target_type`（`RESULT`、`PHOTO_CAPTION`、`PHOTO_FIELD_VERSION`）、目標識別（項次或照片）、`before`／`after`（JSON 文字，只含被更正的欄位；照片現場版只記雜湊與大小，不含儲存鍵）、`reason`（更正數字實測值與取代現場版時必填，其餘選填）、更正者（含身分快照）與時間；「更正者是否為原檢查人」在更正時以更正者與當時任務完成者比對並保存，任務重開再完成後不改寫既有判定。 |
 | 任務完成資訊（`inspection_tasks` 新增欄位） | `proxy_entry`（布林，預設 `false`）、`actual_inspector`（文字，可空，100 字元內；`proxy_entry` 為真時必填）。任務開始者與完成者的身分快照欄位屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。 |
 
 規則：
@@ -154,7 +154,7 @@
 
 **結果物件**：`point_id`、`outcome`、`severity`、`comment`、`na_reason`、`measurements`、`revision`、`recorded_by: {name_zh, is_me}`、`updated_at`；內業視圖另含 `follow_up: {status, count, latest}`、`voided_at`、`void_reason`，並以改善狀態（`OPEN`、`NOT_IMPROVED`、`IMPROVED`）表示。任何視圖都不含儲存鍵。
 
-**更正紀錄物件**：`target_type`、目標識別、`before`、`after`、`reason`、`corrected_by`（身分快照：姓名、單位、是否外部協作人員）、`is_original_inspector`（更正者是否為任務完成者）、`corrected_at`；不含儲存鍵。
+**更正紀錄物件**：`target_type`、目標識別、`before`、`after`、`reason`、`corrected_by`（身分快照：姓名、單位、是否外部協作人員）、`is_original_inspector`（更正時判定並保存更正者是否為當時任務完成者）、`corrected_at`；不含儲存鍵。
 
 **完成預檢與完成失敗的缺項**：`problems` 為陣列，每項 `{item_id, point_id, kind, field, reason, required, covered}`，只填適用的欄位。`kind`：`result_missing`（項次沒有有效結果，只有照片也算）、`result_invalid`（有結果但不符合目前快照的規則，`field` 指到欄位、`reason` 說明）、`photos_insufficient`（`required`、`covered` 為需要與已有張數）、`needs_reinspection`（項目待重查，`point_id` 為空）。`summary` 含 `point_count`（項次總數）、`answered_count`（已作答數）、`pass_count`、`fail_count`、`na_count`，供完成前的確認說明使用。完成失敗回 422「完成缺項」，`error.details.problems` 與預檢的 `problems` 同格式。照片「已有 n／需要 m」的畫面提示來自 `field-evidence` 的覆蓋端點，完成預檢才是權威。
 
@@ -353,3 +353,5 @@
 - 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
 
 - 規格澄清（#878）：T3 定義預檢計數鍵與物件型 `details.problems`；FEV 改用 `details.reason`，其他既有陣列保持相容。完成請求只收已核可的代登兩欄；未知自報欄位依結構驗證回 422 `request.validation_failed`，合法結構但資料缺項回 `inspection_task.items_incomplete`。此處是契約澄清與實作設計，非負責人新增裁定。完成者快照依工作單在 #550 未定期間沿用四欄（姓名、公司、部門、是否外部協作），舊任務不回填。
+
+- 規格澄清（#879，協調者判斷，非負責人裁定）：`is_original_inspector` 在更正時判定並保存，避免任務重開後完成者變更而改寫歷史；未新增更正範圍。

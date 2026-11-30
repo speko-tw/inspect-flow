@@ -24,7 +24,7 @@ class TaskCorrection(AuditMixin, TimestampedBase):
 
     project_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     task_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
-    target_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False)
     target_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     before: Mapped[dict] = mapped_column(JSON, nullable=False)
     after: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -45,11 +45,12 @@ class TaskCorrection(AuditMixin, TimestampedBase):
         UniqueConstraint("task_id", "upload_key"),
         Index("ix_task_corrections_task_created", "task_id", "created_at"),
         CheckConstraint(
-            "target_type IN ('result', 'caption', 'field_version')",
+            "target_type IN ('RESULT', 'PHOTO_CAPTION', "
+            "'PHOTO_FIELD_VERSION')",
             name="target_type_valid",
         ),
         CheckConstraint(
-            "target_type <> 'field_version' OR reason IS NOT NULL",
+            "target_type <> 'PHOTO_FIELD_VERSION' OR reason IS NOT NULL",
             name="replacement_reason_required",
         ),
         CheckConstraint(

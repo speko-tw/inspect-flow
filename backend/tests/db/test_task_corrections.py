@@ -6,14 +6,19 @@ from tests.api.test_result_corrections import (
     test_access_status_and_history_permission_matrix,
     test_caption_conflict_noop_and_report_reference,
     test_completed_cannot_add_delete_cancel_or_correct_missing_result,
+    test_concurrent_caption_and_field_version_preserve_both_changes,
     test_concurrent_corrections_one_winner_and_paginated_constant_queries,
+    test_concurrent_replacement_idempotency_key_creates_one_correction,
     test_correction_photo_lock_keeps_fev_reason,
     test_numbers_reason_matrix_and_partial_field_validation,
     test_partial_result_history_snapshot_actor_and_unchanged,
+    test_photo_correction_access_and_state_matrix,
     test_replace_two_versions_idempotency_source_and_office_reset,
     test_replacement_capture_flag_uses_current_field_upload_time,
     test_replacement_failure_leaves_rows_and_files_unchanged,
     test_replacement_multipart_contract_and_cannot_retarget,
+    test_replacement_recreates_missing_variant_files,
+    test_replacement_replay_before_mutable_checks_after_authorization,
     test_result_audit_failure_rolls_back_values_version_and_history,
 )
 from tests.db.test_evidence_office_postgresql import migrated_url
@@ -25,6 +30,11 @@ from tests.db.test_evidence_upload_postgresql import (
 )
 
 __all__ = [
+    "test_replacement_replay_before_mutable_checks_after_authorization",
+    "test_photo_correction_access_and_state_matrix",
+    "test_replacement_recreates_missing_variant_files",
+    "test_concurrent_caption_and_field_version_preserve_both_changes",
+    "test_concurrent_replacement_idempotency_key_creates_one_correction",
     "test_correction_photo_lock_keeps_fev_reason",
     "test_replacement_capture_flag_uses_current_field_upload_time",
     "test_partial_result_history_snapshot_actor_and_unchanged",
@@ -61,7 +71,7 @@ def test_correction_schema_constraints(
     values = dict(
         project_id=w["project"].id,
         task_id=UUID(w["task_id"]),
-        target_type="caption",
+        target_type="PHOTO_CAPTION",
         target_id=UUID(w["photo"]["id"]),
         before={"caption": "之前"},
         after={"caption": "之後"},
@@ -74,7 +84,7 @@ def test_correction_schema_constraints(
     for overrides in (
         {"target_type": "other"},
         {"reason": " "},
-        {"target_type": "field_version"},
+        {"target_type": "PHOTO_FIELD_VERSION"},
         {"project_id": uuid4()},
     ):
         with pytest.raises(IntegrityError), db_session.begin_nested():

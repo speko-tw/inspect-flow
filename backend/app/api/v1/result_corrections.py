@@ -43,7 +43,7 @@ class MeasurementCorrection(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     field_id: UUID
-    value: StrictStr = Field(max_length=2000)
+    value: StrictStr = Field(max_length=limits.RESULT_TEXT_MAX * 4)
 
 
 class ResultCorrection(BaseModel):
@@ -51,12 +51,18 @@ class ResultCorrection(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     expected_revision: StrictInt
-    comment: StrictStr | None = Field(default=None, max_length=4000)
-    na_reason: StrictStr | None = Field(default=None, max_length=2000)
+    comment: StrictStr | None = Field(
+        default=None, max_length=limits.RESULT_COMMENT_MAX * 4
+    )
+    na_reason: StrictStr | None = Field(
+        default=None, max_length=limits.RESULT_NA_REASON_MAX * 4
+    )
     measurements: list[MeasurementCorrection] = Field(
         default_factory=list, max_length=limits.MEASUREMENT_FIELDS_MAX
     )
-    reason: StrictStr | None = Field(default=None, max_length=800)
+    reason: StrictStr | None = Field(
+        default=None, max_length=limits.CORRECTION_REASON_MAX * 4
+    )
     outcome: Any = None
     severity: Any = None
 
@@ -65,9 +71,13 @@ class CaptionCorrection(BaseModel):
     """CMV-R11：舊註記必填，包括沒有註記的 null。"""
 
     model_config = ConfigDict(extra="forbid")
-    expected_caption: StrictStr | None = Field(max_length=2000)
-    caption: StrictStr | None = Field(max_length=2000)
-    reason: StrictStr | None = Field(default=None, max_length=800)
+    expected_caption: StrictStr | None = Field(
+        max_length=limits.PHOTO_CAPTION_MAX * 4
+    )
+    caption: StrictStr | None = Field(max_length=limits.PHOTO_CAPTION_MAX * 4)
+    reason: StrictStr | None = Field(
+        default=None, max_length=limits.CORRECTION_REASON_MAX * 4
+    )
 
 
 def _call(function, *args):

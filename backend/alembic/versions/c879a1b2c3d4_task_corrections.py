@@ -25,7 +25,7 @@ def upgrade() -> None:
         ),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("task_id", sa.Uuid(), nullable=False),
-        sa.Column("target_type", sa.String(16), nullable=False),
+        sa.Column("target_type", sa.String(24), nullable=False),
         sa.Column("target_id", sa.Uuid(), nullable=False),
         sa.Column("before", sa.JSON(), nullable=False),
         sa.Column("after", sa.JSON(), nullable=False),
@@ -42,11 +42,12 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("task_id", "upload_key"),
         sa.CheckConstraint(
-            "target_type IN ('result', 'caption', 'field_version')",
+            "target_type IN ('RESULT', 'PHOTO_CAPTION', "
+            "'PHOTO_FIELD_VERSION')",
             name="target_type_valid",
         ),
         sa.CheckConstraint(
-            "target_type <> 'field_version' OR reason IS NOT NULL",
+            "target_type <> 'PHOTO_FIELD_VERSION' OR reason IS NOT NULL",
             name="replacement_reason_required",
         ),
         sa.CheckConstraint(

@@ -184,6 +184,7 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
     assert len(records) == 1
     record = records[0]
     assert record["is_original_inspector"] is True
+    assert record["target_type"] == "RESULT"
     assert set(record["before"]) == {
         "comment",
         f"measurement:{w['fields'][1].source_field_id}",
@@ -194,6 +195,12 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
     w["field_user"].name_zh = "後來姓名"
     db_session.commit()
     assert _history(w)["items"][0]["corrected_by"] == snapshot
+    # 重開後再由別人完成，也不能改寫先前更正當時的原檢查人判定。
+    task.completed_by = w["field_user_two"].id
+    db_session.commit()
+    assert _history(w)["items"][0]["is_original_inspector"] is True
+    task.completed_by = w["field_user"].id
+    db_session.commit()
     for body, code, status in (
         (
             {"expected_revision": 2, "comment": "新註解"},
@@ -219,6 +226,8 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
         response = w["field"].patch(_path(w), json=body)
         assert response.status_code == status, response.text
         assert response.json()["error"]["code"] == "inspection_result." + code
+        if status == 409:
+            assert response.json()["current"] == changed.json()
     logs = _logs(w)
     assert len(logs) == 1
     assert logs[0].project_id == w["project"].id
@@ -420,7 +429,15 @@ def test_caption_conflict_noop_and_report_reference(
                 url, json={"expected_caption": expected, "caption": caption}
             )
             assert response.status_code == status, response.text
-        assert len(_logs(w)) == 2
+            if status == 409:
+                assert response.json()["current"] == {"caption": "新註記"}
+        logs = _logs(w)
+        assert len(logs) == 2
+        assert [log.created_by for log in logs] == [
+            w["field_user_two"].id,
+            w["field_user"].id,
+        ]
+        assert all(log.after["target_type"] == "PHOTO_CAPTION" for log in logs)
         locked = _replacement(w)
         assert locked.status_code == 409, locked.text
         assert locked.json()["error"]["code"] == "evidence.photo_locked"
@@ -474,7 +491,11 @@ def test_replace_two_versions_idempotency_source_and_office_reset(
     record = _history(w)["items"][0]
     assert set(record["before"]) == {"sha256", "byte_size"}
     assert "storage_key" not in str(record)
-    assert len(_logs(w)) == 1
+    logs = _logs(w)
+    assert len(logs) == 1
+    assert logs[0].created_by == w["field_user"].id
+    assert logs[0].after["target_type"] == "PHOTO_FIELD_VERSION"
+    assert record["target_type"] == "PHOTO_FIELD_VERSION"
 
 
 @pytest.mark.parametrize(
@@ -535,6 +556,10 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
         assert response.status_code == (409 if failure == "stale" else 422), (
             response.text
         )
+        if failure == "stale":
+            assert response.json()["current"] == {
+                "sha256": w["photo"]["variants"]["field"]["sha256"]
+            }
     assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == old_files
     assert _history(w)["items"] == []
     assert _logs(w) == []
@@ -645,10 +670,39 @@ def test_completed_cannot_add_delete_cancel_or_correct_missing_result(
     response = w["field"].patch(
         missing, json={"expected_revision": 1, "comment": "不可新增"}
     )
-    assert response.status_code == 422
-    assert (
-        response.json()["error"]["code"]
-        == "inspection_result.correction_not_allowed"
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "resource.not_found"
+    # 真正屬於任務、但沒有有效結果的項次，與未知項次分開回 422。
+    from app.db.clock import utc_now
+    from app.models import ProjectInspectionPoint
+
+    foreign = db_session.scalar(
+        select(ProjectInspectionPoint.id).where(
+            ProjectInspectionPoint.project_inspection_item_id
+            == w["item_two"].id
+        )
+    )
+    assert foreign is not None
+    response = w["field"].patch(
+        _path(w).rsplit("/", 1)[0] + "/" + str(foreign),
+        json={"expected_revision": 1, "comment": "其他項次"},
+    )
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "resource.not_found"
+    row = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.source_point_id == w["points"][0].source_point_id
+        )
+    )
+    row.voided_at = utc_now()
+    row.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    response = w["field"].patch(
+        _path(w), json={"expected_revision": 1, "comment": "不能新增"}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == (
+        "inspection_result.correction_not_allowed"
     )
     unchanged = _replacement(w, content=_jpeg())
     assert unchanged.status_code == 422
@@ -748,3 +802,200 @@ def test_correction_photo_lock_keeps_fev_reason(
             "details": {"reason": reason},
         }
     assert _history(w)["items"] == []
+
+
+@pytest.mark.parametrize("drift", ["archived", "caption", "task_status"])
+def test_replacement_replay_before_mutable_checks_after_authorization(
+    db_session, make_client, monkeypatch, tmp_path, drift
+):
+    """FEV-R07：先覆核權限再重放，封存與後來更正不影響原回應。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    key = uuid4()
+    first = _replacement(w, key=key, caption="原註記")
+    assert first.status_code == 200, first.text
+    if drift == "archived":
+        plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
+        plan.is_archived = True
+        db_session.commit()
+    elif drift == "caption":
+        changed = w["field_two"].put(
+            _photo_path(w) + "/caption",
+            json={"expected_caption": "原註記", "caption": "後來註記"},
+        )
+        assert changed.status_code == 200, changed.text
+    else:
+        task = db_session.get(InspectionTask, UUID(w["task_id"]))
+        task.status = "IN_PROGRESS"
+        db_session.commit()
+    logs = len(_logs(w))
+    files = {p.name: p.read_bytes() for p in w["root"].iterdir()}
+    replay = _replacement(w, key=key, caption="原註記")
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == first.json()
+    conflict = _replacement(w, key=key, caption="原註記", reason="不同原因")
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"]["code"] == "evidence.idempotency_conflict"
+    role = db_session.scalar(
+        select(Role).where(Role.name == "API field inspector")
+    )
+    permission = next(
+        p for p in role.permission_codes if p.code == "inspection_task.correct"
+    )
+    role.permission_codes.remove(permission)
+    db_session.commit()
+    denied = _replacement(w, key=key, caption="原註記")
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "permission.denied"
+    assert len(_logs(w)) == logs
+    assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == files
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(TaskCorrection)
+            .where(TaskCorrection.upload_key == key)
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize("endpoint", ["caption", "field-version"])
+def test_photo_correction_access_and_state_matrix(
+    db_session, make_client, monkeypatch, tmp_path, endpoint
+):
+    """CMV-AC16：兩個照片入口各自覆核權限、外部身分及狀態。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+
+    def request(client):
+        if endpoint == "field-version":
+            return _replacement(w, client=client)
+        return client.put(
+            _photo_path(w) + "/caption",
+            json={"expected_caption": "原註記", "caption": "拒絕"},
+        )
+
+    for client in (w["reader"], w["outsider"]):
+        denied = request(client)
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["error"]["code"] == "permission.denied"
+    w["field_user"].is_external_collaborator = True
+    db_session.commit()
+    denied = request(w["field"])
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "permission.denied"
+    w["field_user"].is_external_collaborator = False
+    db_session.commit()
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    for state in ("IN_PROGRESS", "CANCELLED"):
+        task.status = state
+        task.cancelled_from_status = (
+            "IN_PROGRESS" if state == "CANCELLED" else None
+        )
+        task.cancellation_reason = "取消" if state == "CANCELLED" else None
+        db_session.commit()
+        locked = request(w["field"])
+        assert locked.status_code == 409, locked.text
+        assert locked.json()["error"]["code"] == (
+            "inspection_result.task_locked"
+        )
+    task.status = "COMPLETED"
+    task.cancelled_from_status = task.cancellation_reason = None
+    plan = db_session.get(InspectionPlan, UUID(w["plan_id"]))
+    plan.is_archived = True
+    db_session.commit()
+    archived = request(w["field"])
+    assert archived.status_code == 409, archived.text
+    assert archived.json()["error"]["code"] == "inspection_plan.archived"
+    assert _history(w)["items"] == []
+    assert _logs(w) == []
+    plan.is_archived = False
+    db_session.commit()
+    accepted = request(w["field"])
+    assert accepted.status_code == 200, accepted.text
+
+
+@pytest.mark.parametrize("missing", ["FIELD", "OFFICE", "BOTH"])
+def test_replacement_recreates_missing_variant_files(
+    db_session, make_client, monkeypatch, tmp_path, missing
+):
+    """CMV-AC14：缺失舊現場版或內業版時，換圖仍能重產兩檔。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    variants = db_session.scalars(select(EvidenceVariant)).all()
+    store = LocalStorage(w["root"])
+    for variant in variants:
+        if missing in {variant.variant_type, "BOTH"}:
+            store.delete(variant.storage_key)
+    response = _replacement(w)
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    variants = db_session.scalars(select(EvidenceVariant)).all()
+    assert len(variants) == len(list(w["root"].iterdir())) == 2
+    for variant in variants:
+        with store.open(variant.storage_key) as stream:
+            data = stream.read()
+        assert hashlib.sha256(data).hexdigest() == variant.sha256
+        assert len(data) == variant.byte_size
+    assert len(_history(w)["items"]) == len(_logs(w)) == 1
+
+
+def test_concurrent_caption_and_field_version_preserve_both_changes(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """CMV-R11：照片兩種更正序列化，不因換圖覆寫另一人的註記。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    ready = Barrier(2)
+
+    def request(kind):
+        ready.wait(timeout=10)
+        if kind == "field":
+            return _replacement(w)
+        return w["field_two"].put(
+            _photo_path(w) + "/caption",
+            json={"expected_caption": "原註記", "caption": "並行註記"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(request, ("caption", "field")))
+    assert [r.status_code for r in responses] == [200, 200], [
+        r.text for r in responses
+    ]
+    db_session.expire_all()
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    assert photo.caption == "並行註記"
+    assert len(list(w["root"].iterdir())) == 2
+    assert {r["target_type"] for r in _history(w)["items"]} == {
+        "PHOTO_CAPTION",
+        "PHOTO_FIELD_VERSION",
+    }
+    assert {log.after["target_type"]: log.created_by for log in _logs(w)} == {
+        "PHOTO_CAPTION": w["field_user_two"].id,
+        "PHOTO_FIELD_VERSION": w["field_user"].id,
+    }
+
+
+@pytest.mark.parametrize("different", [False, True])
+def test_concurrent_replacement_idempotency_key_creates_one_correction(
+    db_session, make_client, monkeypatch, tmp_path, different
+):
+    """FEV-R07：同鍵並行只更正一次；指紋相同重放、不同則衝突。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    key, ready = uuid4(), Barrier(2)
+
+    def request(index):
+        ready.wait(timeout=10)
+        reason = "另一原因" if different and index else "修正照片"
+        return _replacement(w, key=key, reason=reason)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(request, (0, 1)))
+    assert sorted(r.status_code for r in responses) == (
+        [200, 409] if different else [200, 200]
+    ), [r.text for r in responses]
+    if different:
+        conflict = next(r for r in responses if r.status_code == 409)
+        assert conflict.json()["error"]["code"] == (
+            "evidence.idempotency_conflict"
+        )
+    else:
+        assert responses[0].json() == responses[1].json()
+    assert len(_history(w)["items"]) == len(_logs(w)) == 1
+    assert len(list(w["root"].iterdir())) == 2
