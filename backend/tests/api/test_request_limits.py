@@ -304,3 +304,44 @@ def test_domain_limit_errors_keep_their_codes_below_the_transport_cap(
     )
     assert zone.status_code == 422
     assert zone.json()["error"]["code"] == "project_zone.invalid_name"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "outcome": "PASS",
+            "comment": "x" * (limits.RESULT_COMMENT_MAX * 4 + 1),
+        },
+        {
+            "outcome": "NA",
+            "na_reason": "x" * (limits.RESULT_NA_REASON_MAX * 4 + 1),
+        },
+        {
+            "outcome": "NA",
+            "na_reason": "原因",
+            "measurements": [
+                {
+                    "field_id": str(uuid4()),
+                    "value": "x" * (limits.RESULT_TEXT_MAX * 4 + 1),
+                },
+            ],
+        },
+        {
+            "outcome": "NA",
+            "na_reason": "原因",
+            "measurements": [
+                {"field_id": str(uuid4()), "value": "1"},
+            ]
+            * (limits.MEASUREMENT_FIELDS_MAX + 1),
+        },
+    ],
+)
+def test_results_transport_caps(db_session, make_client, body):
+    """SEC-004、CMV-D4：超大本文在資料寫入之前由結構驗證拒絕。"""
+    from tests.api.test_results_write import _put, _result_world
+
+    world = _result_world(db_session, make_client)
+    response = _put(world, body)
+    assert response.status_code == 422, response.text
+    _assert_validation(response)
