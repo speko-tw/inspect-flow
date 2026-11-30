@@ -287,7 +287,9 @@ def _checked_image(
         with Image.open(image.source) as decoded:
             if decoded.width * decoded.height > max_pixels:
                 raise APIError(
-                    ErrorCode.EVIDENCE_INVALID_IMAGE, 422, details=["pixels"]
+                    ErrorCode.EVIDENCE_INVALID_IMAGE,
+                    422,
+                    details={"reason": "pixels"},
                 )
             if decoded.format != "JPEG":
                 raise _storage_error(photo_id)
@@ -301,7 +303,7 @@ def _checked_image(
             return output.getvalue()
     except Image.DecompressionBombError as exc:
         raise APIError(
-            ErrorCode.EVIDENCE_INVALID_IMAGE, 422, details=["pixels"]
+            ErrorCode.EVIDENCE_INVALID_IMAGE, 422, details={"reason": "pixels"}
         ) from exc
     except OSError as exc:
         raise _storage_error(photo_id) from exc

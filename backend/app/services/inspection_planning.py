@@ -1177,35 +1177,32 @@ def start_inspection_task(
 
 
 def complete_inspection_task(
-    session: Session, task: InspectionTask
+    session: Session,
+    task: InspectionTask,
+    *,
+    proxy_entry: bool = False,
+    actual_inspector: str | None = None,
 ) -> InspectionTask:
-    """完成進行中 Task；依 IP-R06 拒絕仍待重查的項目。"""
+    """CMV-R09：預檢與完成使用同一驗證器，保留既有服務入口。"""
+    from app.services.completion_validation import complete_task
+
     operator = get_current_operator(session)
     access = calculate_effective_access(
         session, user_id=operator.id, project_id=task.project_id
     )
     if not access.is_admin and (
-        "inspection.use" not in access.module_permissions
+        not access.is_active
+        or "inspection.use" not in access.module_permissions
         or "inspection_task.inspect" not in access.project_permissions
+        or task.project_id not in access.project_memberships
     ):
         raise PlanningError("authorization.forbidden")
-    plan, task = _lock_plan_and_task(session, task.id)
-    if plan is not None and plan.is_archived:
-        raise PlanningError("inspection_plan.archived")
-    if plan is None or task.status != "IN_PROGRESS":
-        raise PlanningError("inspection_task.invalid_transition")
-    items = session.scalars(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
-    ).all()
-    if any(item.needs_reinspection for item in items):
-        raise PlanningError("inspection_task.items_incomplete")
-    task.status = "COMPLETED"
-    task.completed_by = operator.id
-    task.completed_at = utc_now()
-    task.updated_by = operator.id
-    session.flush()
-    _refresh_plan_status(session, plan)
-    return task
+    return complete_task(
+        session,
+        task,
+        proxy_entry=proxy_entry,
+        actual_inspector=actual_inspector,
+    )
 
 
 def archive_inspection_plan(

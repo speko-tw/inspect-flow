@@ -52,7 +52,7 @@ def _api_error(
     return APIError(
         code,
         status,
-        details=[reason] if reason else None,
+        details={"reason": reason} if reason else None,
     )
 
 
@@ -337,7 +337,7 @@ def upload_evidence(
         logger.warning(
             "Evidence upload rejected: code=%s details=%s",
             ErrorCode.EVIDENCE_INVALID_IMAGE.value,
-            [str(exc)],
+            {"reason": str(exc)},
         )
         raise _api_error(
             ErrorCode.EVIDENCE_INVALID_IMAGE, 422, str(exc)

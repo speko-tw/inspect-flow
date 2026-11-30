@@ -31,6 +31,7 @@ from app.api.limits import (
 )
 from app.api.pagination import encode_page_cursor, page, page_cursor_key
 from app.api.time_format import format_utc
+from app.api.v1.completion_validation import CompleteBody
 from app.api.v1.template_library import (
     MeasurementFieldBody,
     NumericStandardBody,
@@ -360,6 +361,9 @@ def _task_summaries(
         ProjectZone,
         [task.zone_id for task in tasks if task.zone_id is not None],
     )
+    from app.services.completion_validation import defect_counts
+
+    defects = defect_counts(db, [task.id for task in tasks])
     result = []
     for task in tasks:
         details = []
@@ -412,6 +416,8 @@ def _task_summaries(
                 ),
                 "started_by": task.started_by,
                 "completed_by": task.completed_by,
+                "has_defects": defects.get(task.id, 0) > 0,
+                "defect_count": defects.get(task.id, 0),
                 "cancellation_reason": task.cancellation_reason,
                 "cancelled_from": task.cancelled_from_status,
                 "dispatched_at": (
@@ -477,6 +483,8 @@ def _field_task_summary(
         task.cancellation_reason if task.status == "CANCELLED" else None
     )
     summary = _task_summary(db, task)
+    result["has_defects"] = summary["has_defects"]
+    result["defect_count"] = summary["defect_count"]
     result["items"] = []
     for item in summary["items"]:
         current = item["current_snapshot"]
@@ -1317,10 +1325,15 @@ def field_inspection_tasks(
         if cursor_time is None:
             raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
         next_cursor = encode_page_cursor(cursor_time, last.id)
+    from app.services.completion_validation import defect_counts
+
+    defects = defect_counts(db, [task.id for task in items])
     result = {
         "items": [
             {
                 **_field_task_summary(db, task, detail=False),
+                "has_defects": defects.get(task.id, 0) > 0,
+                "defect_count": defects.get(task.id, 0),
                 # FUI-R05：只有完成清單包含完成時間，未完成回應維持既有欄位。
                 **(
                     {"completed_at": format_utc(task.completed_at)}
@@ -1405,10 +1418,17 @@ def start(task_id: UUID, db: Session = _db_dependency):
         ),
     ],
 )
-def complete(task_id: UUID, db: Session = _db_dependency):
+def complete(
+    task_id: UUID,
+    body: CompleteBody | None = None,
+    db: Session = _db_dependency,
+):
     """完成 Task；依 IP-R06 拒絕仍待重新查核者。"""
     task = _one_task(db, task_id)
-    return _task_summary(db, _call(complete_inspection_task, db, task))
+    values = body.model_dump() if body is not None else {}
+    return _task_summary(
+        db, _call(complete_inspection_task, db, task, **values)
+    )
 
 
 @router.delete(
@@ -1562,6 +1582,11 @@ def get_task(task_id: UUID, db: Session = _db_dependency):
         result[field] = (
             {"id": person.id, "name_zh": person.name_zh} if person else None
         )
+    if task.completed_by and task.completed_by_snapshot:
+        result["completed_by_user"] = {
+            "id": task.completed_by,
+            "name_zh": task.completed_by_snapshot["name_zh"],
+        }
     return result
 
 
