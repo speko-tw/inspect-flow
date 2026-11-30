@@ -48,7 +48,7 @@
 | STM-R04 | 修改專案查核項目並存檔時，系統必須詢問是否重新查核並清楚警告作廢影響，且記錄操作者、時間與選擇。選「要」時，只作廢該項目的舊結果與照片並保留供查找；同一 Task 其他項目資料保留。只有原為 `COMPLETED` 的 Task 回到 `IN_PROGRESS` 補查該項目；原為 `PENDING` 或 `IN_PROGRESS` 的 Task 維持原狀態。原 Plan 已完成時自動退回進行中，補查完成後再依完成判定更新。封存 Plan 須先取消封存才能修改查核標準。 | 必須 | [KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[PR-04](../../intents/02-principles.md#pr-04)；[#103 補充留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5970063986) |
 | STM-R05 | 上述修改選「不要」重新查核時，使用該項次的既有任務只更正文字，不改結果、照片或狀態；系統須記錄誰、何時、改了什麼。 | 必須 | [KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[PR-04](../../intents/02-principles.md#pr-04) |
 | STM-R06 | 建立任務時必須固定當時需求為 `Task Requirement Snapshot`；`Inspection Template` 不設版本狀態機。KD-55 所述的文字更正是明確例外。 | 必須 | [PR-04](../../intents/02-principles.md#pr-04)、[KD-03](../../intents/03-decisions-and-stack.md#kd-03)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55) |
-| STM-R07 | Report 狀態、快照、核發及版本取代由 `report-delivery` RPT-R11～RPT-R16 負責；本規格保留本列作歷史交接錨點，不重複定義。 | 交接引用 | [KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-74](../../intents/03-decisions-and-stack.md#kd-74)、[report-delivery](../report-delivery/spec.md) |
+| STM-R07 | Report 欄位、狀態、快照、核發及版本取代由 `report-delivery` RPT-R11～RPT-R20 負責；本規格保留本列作歷史交接錨點，不重複定義。 | 交接引用 | [KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-74](../../intents/03-decisions-and-stack.md#kd-74)、[report-delivery](../report-delivery/spec.md) |
 | STM-R08 | Report 產製失敗、重試與產製嘗試紀錄由 `report-delivery` RPT-R11、RPT-R12 負責；本規格保留本列作歷史交接錨點。 | 交接引用 | [PR-15](../../intents/02-principles.md#pr-15)、[report-delivery](../report-delivery/spec.md) |
 | STM-R09 | `Inspection Plan` 與 `Inspection Task` 各狀態的進入條件、允許動作及操作者範圍，須依本規格明確列出；未裁定的轉換標示為草稿，不得由技術提案推定。Evidence 與 Report 的同項整理亦屬草稿。 | 必須 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)；本規格之可追溯需求 |
 | STM-R10 | Task 完成時，伺服器必須覆核完成條件；有待重查項目的 Task 不得完成。查核結果欄位驗證與寫入屬 0.7.x，由 [`completion-validation`](../completion-validation/spec.md) 定義。本規格不另設單位欄位或單位系統；項次設有數值標準時，對應實測欄位的單位須與數值標準相同，由系統自動帶入、不得另設，現場自行換算且單位換算不在本次範圍。實測欄位定義（型別、單位）屬 0.3.x，現場填值屬 0.7.x。不得依標準值自動判定結果。含「不符合」結果時，只要必要資料完整仍可完成，並於任務清單標示「有缺失」旗標（非狀態）；改善追蹤屬 0.7.x。 | 完成時伺服器覆核、數值標準對應單位相同且由系統帶入不得另設：必須；其他依裁定與 0.7.x 範圍 | 負責人裁定：[同一留言](https://github.com/speko-tw/inspect-flow/issues/78#issuecomment-5967467998)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；簡易改善追蹤排程由負責人裁定（#542，2026-10-13 確認），見 [KD-65](../../intents/03-decisions-and-stack.md#kd-65)；[PR-01](../../intents/02-principles.md#pr-01)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37) |
@@ -140,7 +140,7 @@ Evidence 沒有另設「核可」階段（[KD-34](../../intents/03-decisions-and
 
 ### Report
 
-Report 的唯一狀態流程、草稿重產、核發及被取代版本由 [`report-delivery`](../report-delivery/spec.md) 的 RPT-R11～RPT-R16 定義，依 [KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-74](../../intents/03-decisions-and-stack.md#kd-74)、[PR-06](../../intents/02-principles.md#pr-06)。本規格的 STM-R07、STM-R08 與 STM-AC06 為歷史交接錨點，實作與驗收以 RPT 需求及 AC 為準。此分工不改變 Plan／Task 凍結範圍。
+Report 的唯一欄位與狀態流程、草稿重產、核發及被取代版本由 [`report-delivery`](../report-delivery/spec.md) 的 RPT-R11～RPT-R20 定義，依 [KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-74](../../intents/03-decisions-and-stack.md#kd-74)、[PR-06](../../intents/02-principles.md#pr-06)。本規格的 STM-R07、STM-R08 與 STM-AC06 為歷史交接錨點，實作與驗收以 RPT 需求及 AC 為準。此分工不改變 Plan／Task 凍結範圍。
 
 依 KD-55，Report 不使用被作廢查核項目的舊結果與照片；同一 Task 其他未作廢項目的結果與照片仍可用，已核發 Report 不受後續來源變動影響（[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[PR-06](../../intents/02-principles.md#pr-06)）。
 
@@ -225,7 +225,7 @@ STM-AC08 的結果欄位驗證與寫入屬 0.7.x，不屬本規格本輪實作�
 <a id="sm-q08"></a>
 ### SM-Q08：報告狀態清單如何整併？（已移至 report-delivery）
 
-Report 狀態由 [`report-delivery`](../report-delivery/spec.md) RPT-R11～RPT-R16 定義，依 KD-74；舊候選狀態不再作為規格依據。
+Report 狀態由 [`report-delivery`](../report-delivery/spec.md) RPT-R11～RPT-R20 定義，依 KD-74；舊候選狀態不再作為規格依據。
 
 <a id="sm-q09"></a>
 ### SM-Q09：Report 快照及草稿更新（移至 report-delivery）
@@ -289,4 +289,4 @@ Report 狀態依 [KD-74](../../intents/03-decisions-and-stack.md#kd-74) 及 [`re
 - 對齊已決定的 Evidence 流程與刪除政策（KD-61、KD-62），並修正 KD-61／KD-62 阻擋狀態與權限依據；不擴大凍結範圍 — [#404](https://github.com/speko-tw/inspect-flow/issues/404)
 - 對齊 `field-evidence` 規格（#105）：Evidence 狀態表改為摘要並指向該規格，上傳中與失敗待處理改為前端畫面狀態，內業版同步產生故刪除「產製中／失敗」階段；Evidence 的需求與 AC 由該規格負責，不擴大本規格凍結範圍 — [#105](https://github.com/speko-tw/inspect-flow/issues/105)
 - 規格澄清（負責人指示，#105）：Evidence 狀態表中，只有照片的項目選「要」時作廢並標待重查、已取消 Task 恢復時才作廢，由「待負責人裁定」改為已裁定；行為依 `field-evidence` 與 `inspection-planning` 的同步修改 — [負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093842135)
-- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
+- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)

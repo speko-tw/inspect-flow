@@ -191,7 +191,7 @@
 <a id="draft-others"></a>
 ### 其他實體（草稿）
 
-`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；其餘 `Template Item`、`Evidence Requirement`、`Report` 仍依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
+`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；`Report`、版本、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用的欄位一律由 [`report-delivery`](../report-delivery/spec.md) 定義，本規格只保留交接引用；其餘 `Template Item`、`Evidence Requirement` 依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
 
 ## 資料
 
@@ -214,6 +214,7 @@
 | Task 項目關聯 | — | Task 與 `ProjectInspectionItem` 多項目關聯（DOM-R57） | 凍結 |
 | Task 地點 | — | 選用分區及補充文字（DOM-R58） | 凍結 |
 | `Task Requirement Snapshot` | — | 每項 Task 項目的建立時需求及歷史責任（DOM-R57） | 凍結 |
+| Report 及交付實體 | — | 欄位與關聯由 [`report-delivery`](../report-delivery/spec.md) RPT-R20 定義；本規格不重複定義 | 草稿（G-07 部分裁定） |
 | 其他實體 | — | 見[其他實體](#draft-others) | 草稿 |
 
 關聯：`Company` 1—多 `User`（每位 `User` 至多連結一家，得沒有）；公司之間沒有階層；`User` 1—多 `ProjectMember`；`Project` 1—多 `ProjectMember`；`ProjectMember` 多—多 `Role`；`User` 1—多 `UserModulePermission`、1—多 `UserModuleDelegation`（模組權限不經 `Role`，DOM-R59）；`PermissionBundle` 與 `User` 之間沒有連結（DOM-R63）（見 [01-overview 實體關係](../../intents/01-overview.md#人員公司與權限的實體關係)）。內建 `admin` 不屬於任何公司（DOM-R50），`Company.created_by` 指向 `admin`，所以原本「`User.company_id` 與 `Company.created_by` 互相引用、必須在同一個交易建立」的限制不再成立（原 DOM-R11 已被取代）。
@@ -253,7 +254,7 @@
 | KD-34：Evidence 核可與報表選圖 | 負責人依 #92 部分裁定：不設獨立核可，報表一律使用內業版；當時比對：缺圖時能否出報表及每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定 | [KD-34](../../intents/03-decisions-and-stack.md#kd-34)、[KD-35](../../intents/03-decisions-and-stack.md#kd-35) | 否；未定餘項屬 Evidence／Report，不凍結該等實體 |
 | KD-62：Evidence 刪除與保留 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-62](../../intents/03-decisions-and-stack.md#kd-62) | 否；不影響 Plan／Task，本單不判定 Evidence 凍結 |
 | KD-74：Report 狀態 | 已由 report-delivery 定義 | [KD-74](../../intents/03-decisions-and-stack.md#kd-74) | 否；不凍結 Report 實體 |
-| G-07：Report Snapshot 與版次 | 未裁定，限制 report-delivery | [G-07](../../intents/05-open-questions.md#g-07) | 否；不凍結 Report 實體 |
+| G-07：Report Snapshot 與版次 | 已部分裁定；RPT-R12 草稿更新方案待團隊審查採納，僅限制 report-delivery | [G-07](../../intents/05-open-questions.md#g-07) | 否；不凍結 Report 實體 |
 | KD-54：Result 語意與任務完成判定 | 已裁定；KD-54 已解除 Result 必要資料門檻 | [KD-54](../../intents/03-decisions-and-stack.md#kd-54) | 否；不凍結 Result 實體，Task 狀態行為由 state-machines 定義 |
 | KD-56：Plan／Task 狀態例外 | 已裁定行為依 KD-42、KD-55～KD-57；其餘表示細節在本規格明標為規格設計（非負責人裁定） | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55) | 否；僅凍結本規格列出的資料關聯與歷史責任，不宣稱未裁定業務規則已裁定 |
 
@@ -592,7 +593,7 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 - 規格澄清（規格設計，非負責人裁定，[#553](https://github.com/speko-tw/inspect-flow/issues/553)，PR #544 延後項）：DOM-R64、DOM-R20、DOM-AC60 建立者角色一律保留 `project.read`（實作前必修，否則建立者看不到自己開的專案），錯誤碼說明改「須保留三項」；DOM-R73、DOM-AC70 補內部改外部通過後也寫稽核；`GET /me/projects` 對 Admin 與 `has_project_access` 的對齊說明，並寫明每專案 `has_office_access` 依 AUT-R19 計有效權限 — [#553](https://github.com/speko-tw/inspect-flow/issues/553)
 - 規格澄清（規格設計，非負責人裁定，[#553](https://github.com/speko-tw/inspect-flow/issues/553)，PR #563 第 1 輪審查）：DOM-AC50 的每專案 `has_office_access` 改依 AUT-R19 以有效權限計；DOM-R20、DOM-R64 依據欄註明「檢視專案」第三項為規格設計並引 07 圖 3 — [#553](https://github.com/speko-tw/inspect-flow/issues/553)
 - 規格澄清（負責人指示，#105）：「其他實體（草稿）」改指向 `field-evidence` 與 `completion-validation` 的實體定義；不改凍結範圍與既有需求 — [負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093842135)
-- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態；建立者角色三項下限（含 `project.read`）改引 KD-69，標為負責人裁定（2026-10-13） — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
+- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態；建立者角色三項下限（含 `project.read`）改引 KD-69，標為負責人裁定（2026-10-13） — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
 
 - 範圍變更（負責人指示，#515）：新增 User.appearance 三態欄位、預設與資料庫約束，單一 migration 回填與降升版驗收 DOM-AC77 — [負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)
 

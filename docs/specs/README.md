@@ -59,7 +59,7 @@ docs/specs/
 | [`completion-validation`](completion-validation/spec.md) | P7 | 功能 | 已凍結 | 無 OQ／G 擋點；原待負責人裁定的項目已於 2026-10-10 全部裁定（[裁定紀錄](completion-validation/spec.md#裁定紀錄)），`inspection-planning` 的範圍變更依負責人直接指示隨本規格同步；仍待定但不擋的：改善狀態畫面用語（原型時再定）、重簽（[#77](https://github.com/speko-tw/inspect-flow/issues/77)）；依賴 [#550](https://github.com/speko-tw/inspect-flow/issues/550) 的身分快照與外部人員任務範圍；查核結果依 [KD-54](../intents/03-decisions-and-stack.md#kd-54)，改善追蹤依 [KD-65](../intents/03-decisions-and-stack.md#kd-65)；[OQ-07](../intents/05-open-questions.md#oq-07) 屬 0.8.x 只寫依賴 |
 | [`admin-dashboard`](admin-dashboard/spec.md) | P5 | 功能 | 草稿 | 無 OQ／G；模組權限與委派畫面、權限組合 API（沒有維護畫面）依賴 [KD-69](../intents/03-decisions-and-stack.md#kd-69) 與 `domain-model`、`authentication` 後續任務；ALG-Q2 已由負責人[裁定選 C](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)，T5a 同步至 `audit-log` 後由 T5b 實作 |
 | [`ui-design-system`](ui-design-system/spec.md) | P4–P7 | 共用 | 草稿 | 專案成員數依已凍結 DOM-R77 呈現；#515 已由 authentication AUT-R55／domain-model DOM-R78 承接（[負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)）；共用 UI 依功能規格逐批套用，0.5.0 第四波權限畫面依 `admin-dashboard` T4 與 `domain-model` L／N／O、`authentication` P |
-| [`report-delivery`](report-delivery/spec.md) | P8 | 功能 | 草稿 | OQ-07（樣板匯入格式、缺圖處理）、OQ-19（照片調整標示）；狀態流程與照片快照已依 KD-74／PR-06 定案；轉換器依 PDF 技術棧卡片 |
+| [`report-delivery`](report-delivery/spec.md) | P8 | 功能 | 草稿 | OQ-07（樣板匯入格式、缺圖處理）、G-07（RPT-R12 草稿更新方案待團隊審查採納）、OQ-19（照片調整標示）；已裁定狀態依 KD-74，其他 Report 欄位由本規格定義 |
 | `pilot-deployment` | P7 | 功能 | 未開始 | [OQ-18](../intents/05-open-questions.md#oq-18) |
 | （尚無專屬規格） | P10 | 功能 | 未開始 | — |
 
