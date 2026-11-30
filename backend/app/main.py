@@ -82,9 +82,9 @@ def create_app() -> FastAPI:
         logger.info("%s", release_identity())
         yield
 
-    enable_api_docs = os.environ.get(
-        "INSPECTFLOW_ENABLE_API_DOCS", ""
-    ).lower() in {"1", "true", "yes"}
+    enable_api_docs = (
+        os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
+    )
     app = FastAPI(
         dependencies=[Depends(bind_request_scope)],
         lifespan=lifespan,

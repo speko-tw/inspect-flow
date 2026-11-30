@@ -14,7 +14,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def render_config(files: tuple[str, ...], env: dict[str, str]) -> dict[str, Any]:
+def render_config(
+    files: tuple[str, ...], env: dict[str, str]
+) -> dict[str, Any]:
     """呼叫 Compose CLI 輸出 JSON 設定，不會啟動 Docker。"""
     command = ["docker", "compose"]
     for compose_file in files:
@@ -57,7 +59,9 @@ def check_image_tags() -> None:
         "手動發布必須以 github.ref 檢查來源分支。",
     )
     snippet = textwrap.dedent(
-        step.split("          python - <<'PY'\n", 1)[1].split("          PY\n", 1)[0]
+        step.split("          python - <<'PY'\n", 1)[1].split(
+            "          PY\n", 1
+        )[0]
     )
     cases = (
         ("push", "v0.5.2", "0.5.2", "refs/tags/v0.5.2", None),
@@ -101,7 +105,9 @@ def check_image_tags() -> None:
         directory = Path(tmp)
         for event, tag, version, ref, error in cases:
             # VERSION 的空白也須與正式執行時採相同處理。
-            (directory / "VERSION").write_text(f"  {version} \n", encoding="utf-8")
+            (directory / "VERSION").write_text(
+                f"  {version} \n", encoding="utf-8"
+            )
             output = directory / "output"
             output.write_text("", encoding="utf-8")
             env = os.environ.copy()
@@ -200,8 +206,20 @@ def main() -> int:
             f"{service_name} 必須停用 privilege escalation。",
         )
         require(
-            any(value.startswith("/tmp:") for value in service.get("tmpfs", [])),
+            any(
+                value.startswith("/tmp:") for value in service.get("tmpfs", [])
+            ),
             f"{service_name} 必須以 tmpfs 提供暫存目錄。",
+        )
+        expected_size = "512m" if service_name == "app" else "16m"
+        require(
+            any(
+                value.startswith("/tmp:")
+                and f"size={expected_size}"
+                in value.split(":", 1)[1].split(",")
+                for value in service.get("tmpfs", [])
+            ),
+            f"{service_name} 的 /tmp 容量必須為 {expected_size}。",
         )
         targets = {target for _, _, target in volume_targets(service)}
         allowed_targets = {"/data"}
@@ -217,10 +235,12 @@ def main() -> int:
         "預設必須宣告資料庫與上傳具名 volumes。",
     )
     require(
-        ("volume", "inspectflow-data", "/data") in volume_targets(services["migrate"])
+        ("volume", "inspectflow-data", "/data")
+        in volume_targets(services["migrate"])
         and ("volume", "inspectflow-data", "/data")
         in volume_targets(services["initialize"])
-        and ("volume", "inspectflow-data", "/data") in volume_targets(services["app"])
+        and ("volume", "inspectflow-data", "/data")
+        in volume_targets(services["app"])
         and ("volume", "inspectflow-uploads", "/uploads")
         in volume_targets(services["app"]),
         "預設 named volumes 必須掛載到 migration、初始化及 app 服務。",
@@ -237,7 +257,9 @@ def main() -> int:
     bind_env.update(
         {
             "INSPECTFLOW_DATA_DIR": "/tmp/inspectflow-compose-check/data",
-            "INSPECTFLOW_UPLOADS_DIR": ("/tmp/inspectflow-compose-check/uploads"),
+            "INSPECTFLOW_UPLOADS_DIR": (
+                "/tmp/inspectflow-compose-check/uploads"
+            ),
             "INSPECTFLOW_HOST_PORT": "18707",
             "INSPECTFLOW_BIND_ADDRESS": "127.0.0.1",
         }
@@ -268,13 +290,18 @@ def main() -> int:
     )
     require(default["name"] == "inspectflow", "專案名稱必須固定。")
     for name in ("inspectflow-data", "inspectflow-uploads"):
-        require(default["volumes"][name]["name"] == name, "volume 名稱須固定。")
+        require(
+            default["volumes"][name]["name"] == name, "volume 名稱須固定。"
+        )
     require(
         "INSPECTFLOW_COOKIE_SECURE" not in services["app"]["environment"],
         "不得提供關閉 Secure cookie 的設定。",
     )
     require(
-        all(s["logging"]["options"]["max-size"] == "10m" for s in services.values()),
+        all(
+            s["logging"]["options"]["max-size"] == "10m"
+            for s in services.values()
+        ),
         "全部服務必須限制 log 大小。",
     )
     require(

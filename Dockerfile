@@ -42,6 +42,8 @@ COPY --from=backend-build /src/backend /app
 COPY VERSION /VERSION
 COPY --from=frontend-build \
     /src/frontend/dist /app/static
+# 明確補齊讀取及目錄穿越權限，不依賴 build 來源的 umask。
+RUN chmod -R a+rX /opt/venv /app /VERSION
 USER inspectflow
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

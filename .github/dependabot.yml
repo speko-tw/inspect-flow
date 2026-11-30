@@ -4,6 +4,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # 後端宣告 Python >=3.12,<3.13；升版須另行驗證。
+      - dependency-name: python
+        versions: [">=3.13"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

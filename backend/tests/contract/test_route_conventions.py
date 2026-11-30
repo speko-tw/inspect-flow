@@ -5,6 +5,7 @@
 from collections.abc import Iterator
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -114,12 +115,18 @@ def test_all_api_routes_are_prefixed_with_api_v1() -> None:
         assert path.startswith("/api/v1/"), path
 
 
+@pytest.mark.parametrize(
+    "value", [None, "", "false", "1", "yes", "TRUE ", "0", "arbitrary"]
+)
 def test_documentation_routes_are_disabled_by_default(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, value
 ) -> None:
     """API-AC01：正式環境預設不公開 API 文件。"""
     (tmp_path / "index.html").write_text("<main>DEMO</main>")
-    monkeypatch.delenv("INSPECTFLOW_ENABLE_API_DOCS", raising=False)
+    if value is None:
+        monkeypatch.delenv("INSPECTFLOW_ENABLE_API_DOCS", raising=False)
+    else:
+        monkeypatch.setenv("INSPECTFLOW_ENABLE_API_DOCS", value)
     monkeypatch.setenv("INSPECTFLOW_STATIC_DIR", str(tmp_path))
     app = create_app()
     client = TestClient(app)
@@ -137,11 +144,13 @@ def test_documentation_routes_are_disabled_by_default(
         assert client.get(path).status_code == 404
 
 
+@pytest.mark.parametrize("value", ["true", "TRUE", "True"])
 def test_documentation_routes_can_be_enabled_by_environment(
     monkeypatch,
+    value,
 ) -> None:
     """API-AC01：維護時可明確開啟 API 文件。"""
-    monkeypatch.setenv("INSPECTFLOW_ENABLE_API_DOCS", "true")
+    monkeypatch.setenv("INSPECTFLOW_ENABLE_API_DOCS", value)
     app = create_app()
 
     documentation_paths = {
