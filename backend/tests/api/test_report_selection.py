@@ -78,7 +78,5 @@ def test_report_sources_rejects_user_without_project_access(db_session):
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[require_login_access] = override_user
     client = TestClient(app, base_url="https://testserver")
-    response = client.get(
-        f"/api/v1/reports/{world['report'].id}/sources"
-    )
+    response = client.get(f"/api/v1/reports/{world['report'].id}/sources")
     assert response.status_code == 403
