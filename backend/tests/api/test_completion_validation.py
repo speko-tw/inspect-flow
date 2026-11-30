@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.api.errors import ErrorCode
-from app.models import InspectionResult, InspectionTask
+from app.models import InspectionPlan, InspectionResult, InspectionTask
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
 
@@ -21,6 +21,48 @@ def _complete(world, body=None):
     return world["field"].post(
         f"/api/v1/inspection-tasks/{world['task_id']}:complete", json=body
     )
+
+
+def _assert_defect_projections(world, count):
+    """CMV-AC11：詳情、Plan 與內外業清單須即時推導相同旗標。"""
+    paths = [
+        (world["admin"], f"/api/v1/inspection-tasks/{world['task_id']}"),
+        (world["field"], f"/api/v1/field/inspection-tasks/{world['task_id']}"),
+    ]
+    rows = []
+    for client, path in paths:
+        response = client.get(path)
+        assert response.status_code == 200, response.text
+        rows.append(response.json())
+    response = world["admin"].get(
+        f"/api/v1/inspection-plans/{world['plan_id']}"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "COMPLETED"
+    rows.extend(response.json()["tasks"])
+    for client, path, params in [
+        (
+            world["admin"],
+            f"/api/v1/projects/{world['project'].id}/inspection-tasks",
+            {},
+        ),
+        (
+            world["field"],
+            "/api/v1/field/inspection-tasks",
+            {"status": "COMPLETED", "assigned_to_me": "false"},
+        ),
+    ]:
+        response = client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        matched = [
+            r for r in response.json()["items"] if r["id"] == world["task_id"]
+        ]
+        assert len(matched) == 1
+        rows.extend(matched)
+    for row in rows:
+        assert row["status"] == "COMPLETED"
+        assert row["has_defects"] is bool(count)
+        assert row["defect_count"] == count
 
 
 def _ready(world, monkeypatch, tmp_path, *, defect=False):
@@ -114,6 +156,7 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     assert response.json()["status"] == "COMPLETED"
     assert response.json()["has_defects"] is defect
     assert response.json()["defect_count"] == int(defect)
+    _assert_defect_projections(world, int(defect))
     plan = (
         world["admin"]
         .get(f"/api/v1/inspection-plans/{world['plan_id']}")
@@ -180,6 +223,11 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
             {"proxy_entry": True, "actual_inspector": "x\x00y"},
             ErrorCode.INSPECTION_RESULT_INVALID.value,
             "invalid",
+        ),
+        (
+            {"proxy_entry": True, "actual_inspector": "x" * 401},
+            ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            None,
         ),
         (
             {"all_points_satisfied": True},
@@ -276,7 +324,9 @@ def test_defensive_matrix_revalidates_current_snapshot(
         "field": "/measurements",
         "reason": "field.required",
     } in problems
-    assert _complete(world).status_code == 422
+    failed = _complete(world)
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["error"]["details"]["problems"] == problems
 
 
 def test_old_zero_point_snapshot_is_not_backfilled(
@@ -301,6 +351,7 @@ def test_complete_and_result_write_serialize_in_both_orders(
     monkeypatch,
     tmp_path,
     first,
+    capsys,
 ):
     """CMV-AC32：持有實際 Plan 鎖後才啟動競爭 HTTP 請求。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -314,16 +365,26 @@ def test_complete_and_result_write_serialize_in_both_orders(
     _ready(world, monkeypatch, tmp_path)
     held, competing, release = Event(), Event(), Event()
     holder = []
+    backend_pids = {}
 
     def before(conn, _cursor, statement, _params, _context, _many):
         if (
             holder
             and conn is not holder[0]
             and (
-                statement.lstrip().upper().startswith("UPDATE")
-                or "FOR UPDATE" in statement
+                (
+                    conn.dialect.name == "sqlite"
+                    and statement.lstrip().upper().startswith("UPDATE")
+                )
+                or (
+                    conn.dialect.name == "postgresql"
+                    and statement.startswith("SELECT inspection_plans.")
+                    and "FOR UPDATE" in statement
+                )
             )
         ):
+            if conn.dialect.name == "postgresql":
+                backend_pids["waiter"] = _cursor.connection.info.backend_pid
             competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
@@ -335,8 +396,11 @@ def test_complete_and_result_write_serialize_in_both_orders(
         )
         if not holder and locked:
             holder.append(conn)
+            if conn.dialect.name == "postgresql":
+                backend_pids["holder"] = _cursor.connection.info.backend_pid
             held.set()
-            assert release.wait(timeout=10), "競爭請求未啟動"
+            timeout = 10 if conn.dialect.name == "sqlite" else 20
+            assert release.wait(timeout=timeout), "競爭請求未啟動"
 
     def write():
         return _put(
@@ -347,7 +411,46 @@ def test_complete_and_result_write_serialize_in_both_orders(
                 "comment": "並行新結果",
                 "expected_revision": 1,
             },
+            # 不同使用者避免 auth 列鎖先將兩個請求序列化。
+            client=world["field_two"],
         )
+
+    def confirm_plan_lock_wait(engine):
+        """CMV-AC32：確認 PG 等待者卡在持有者的 Plan 列鎖。"""
+        from time import monotonic
+
+        from sqlalchemy import text
+
+        deadline = monotonic() + 10
+        observed = None
+        with engine.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        ) as probe:
+            assert probe.exec_driver_sql("SELECT current_database()").scalar()
+            while monotonic() < deadline:
+                observed = probe.execute(
+                    text(
+                        "SELECT wait_event_type, query, "
+                        "pg_blocking_pids(pid) AS blockers "
+                        "FROM pg_stat_activity WHERE pid = :pid"
+                    ),
+                    {"pid": backend_pids["waiter"]},
+                ).one_or_none()
+                if (
+                    observed is not None
+                    and observed.wait_event_type == "Lock"
+                    and backend_pids["holder"] in observed.blockers
+                    and "FROM inspection_plans" in observed.query
+                    and "FOR UPDATE" in observed.query
+                ):
+                    with capsys.disabled():
+                        print(
+                            f"CMV-AC32 {first}: PostgreSQL Plan lock verified",
+                            flush=True,
+                        )
+                    return
+                release.wait(0.01)
+        raise AssertionError(f"no PostgreSQL Plan lock wait: {observed}")
 
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", before)
@@ -367,6 +470,8 @@ def test_complete_and_result_write_serialize_in_both_orders(
             )
             try:
                 assert competing.wait(timeout=10), "未觀察到競爭 SQL"
+                if engine.dialect.name == "postgresql":
+                    confirm_plan_lock_wait(engine)
             finally:
                 release.set()
             leading = lead.result(timeout=15)
@@ -576,6 +681,7 @@ def test_all_severities_complete_and_only_current_active_defects_count(
     response = _complete(world)
     assert response.status_code == 200, response.text
     assert response.json()["defect_count"] == 3
+    _assert_defect_projections(world, 3)
     result = db_session.scalar(select(InspectionResult))
     result.voided_at = utc_now()
     result.void_reason = "STANDARD_CHANGED"
@@ -593,3 +699,111 @@ def test_all_severities_complete_and_only_current_active_defects_count(
         .json()
     )
     assert field["defect_count"] == 2
+    _assert_defect_projections(world, 2)
+
+
+def test_all_four_problem_kinds_are_atomic(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """CMV-AC08：缺結果、非法結果、缺照片、待重查一次回傳。"""
+    from tests.api.test_results_write import _measurement_fields
+
+    world = _result_world(db_session, make_client, multiple_items=True)
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
+    photo_only = world["points"][1].source_point_id
+    uploaded = _upload(
+        world,
+        world["task_id"],
+        world["task_item"].id,
+        photo_only,
+        _jpeg(),
+        uuid4(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert _put(world, {"outcome": "PASS"}).status_code == 201
+    _measurement_fields(db_session, world)
+    other = next(
+        item
+        for item, _snapshot in world["task_items"]
+        if item.id != world["task_item"].id
+    )
+    other.needs_reinspection = True
+    db_session.commit()
+    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
+    before = plan.status
+    checked = _check(world)
+    assert checked.status_code == 200, checked.text
+    problems = checked.json()["problems"]
+    assert {p["kind"] for p in problems} == {
+        "result_missing",
+        "result_invalid",
+        "photos_insufficient",
+        "needs_reinspection",
+    }
+    assert {
+        "item_id": str(world["task_item"].id),
+        "point_id": str(photo_only),
+        "kind": "result_missing",
+    } in problems
+    assert {
+        "item_id": str(other.id),
+        "point_id": None,
+        "kind": "needs_reinspection",
+    } in problems
+    failed = _complete(world)
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["error"]["details"]["problems"] == problems
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by is task.completed_at is None
+    assert task.completed_by_snapshot is None
+    assert plan.status == before
+
+
+def test_missing_current_snapshot_rejects_completion(db_session, make_client):
+    """CMV-AC08：缺快照不能當成零項次舊任務而放行。"""
+    world = _result_world(db_session, make_client)
+    from app.db.clock import utc_now
+
+    world["snapshot"].is_current = False
+    world["snapshot"].superseded_reason = "STANDARD_CHANGED"
+    world["snapshot"].superseded_at = utc_now()
+    db_session.commit()
+    expected = [
+        {
+            "item_id": str(world["task_item"].id),
+            "point_id": None,
+            "kind": "result_invalid",
+            "field": "/snapshot",
+            "reason": "field.required",
+        }
+    ]
+    checked = _check(world)
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["ready"] is False
+    assert checked.json()["problems"] == expected
+    failed = _complete(world)
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["error"]["details"]["problems"] == expected
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by is task.completed_at is None
+    plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
+    assert plan.status == "IN_PROGRESS"
+
+
+def test_generic_patch_cannot_complete_task(db_session, make_client):
+    """CMV-AC25：直接寫狀態須由結構驗證拒絕，不能繞過完成覆核。"""
+    world = _result_world(db_session, make_client)
+    response = world["admin"].patch(
+        f"/api/v1/inspection-tasks/{world['task_id']}",
+        json={"status": "COMPLETED"},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == ("request.validation_failed")
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.completed_by is task.completed_at is None
