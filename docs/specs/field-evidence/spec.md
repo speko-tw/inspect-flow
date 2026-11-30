@@ -147,7 +147,7 @@
 | KD-63 | 大小、重試、冪等 | 已決定，依 [KD-63](../../intents/03-decisions-and-stack.md#kd-63) |
 | OQ-19 | 報告是否標示「照片已調整」 | 未裁定，屬 0.8.x；本規格只記錄編修參數（FEV-R18），不因此阻擋 |
 | KD-53 | 佐證類型 | 已裁定 MVP 只收照片（[KD-53](../../intents/03-decisions-and-stack.md#kd-53)） |
-| G-06、G-07 | Report 狀態與快照 | 與 `Evidence` 欄位無關；只影響報告如何引用照片，屬 `report-delivery` |
+| KD-74、G-07 | Report 狀態與快照 | Report 狀態依 KD-74 與 `report-delivery` 定義；G-07 剩餘的草稿快照採納議題不改變 `Evidence` 欄位，只影響報告如何引用照片 |
 
 ## 介面
 

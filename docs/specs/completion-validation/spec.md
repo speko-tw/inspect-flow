@@ -3,7 +3,7 @@
 **代碼**：`CMV`　**Phase**：P7　**狀態**：已凍結
 **前置規格**：`field-evidence`、`field-ui`、`inspection-planning`、`state-machines`、`template-system`、`authentication`、`audit-log`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[PR-07](../../intents/02-principles.md#pr-07)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-10](../../intents/02-principles.md#pr-10)、[PR-16](../../intents/02-principles.md#pr-16)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[KD-52](../../intents/03-decisions-and-stack.md#kd-52)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-66](../../intents/03-decisions-and-stack.md#kd-66)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)
-**被擋議題**：無。原待負責人裁定的項目已於 2026-10-10 全部裁定（見[裁定紀錄](#裁定紀錄)與[裁定紀錄留言](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)），範圍變更依[負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)在本 PR 同步 `inspection-planning`。仍待定、但不擋本規格的：改善狀態的畫面用語（原型時確認）、更正者不是原檢查人時的重簽（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.8.x）、報告呈現（[OQ-07](../../intents/05-open-questions.md#oq-07)，0.8.x）；依賴 [#550](https://github.com/speko-tw/inspect-flow/issues/550)（身分快照格式、外部協作人員的任務範圍限制）與 [#576](https://github.com/speko-tw/inspect-flow/issues/576)（authentication 任務 P：模組權限存取層級與兩層檢查，存取分類見 D14）。[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 已裁定；改善追蹤範圍依 [KD-65](../../intents/03-decisions-and-stack.md#kd-65)（負責人裁定，#542，2026-10-13 確認）。逐項比對見[開工門檻比對](#開工門檻比對)。
+**被擋議題**：無。原待負責人裁定的項目已於 2026-10-10 全部裁定（見[裁定紀錄](#裁定紀錄)與[裁定紀錄留言](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)），範圍變更依[負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)在本 PR 同步 `inspection-planning`。仍待定、但不擋本規格的：改善狀態的畫面用語（原型時確認）、更正者不是原檢查人時的重簽（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.8.x）、報告缺圖處理（[OQ-07](../../intents/05-open-questions.md#oq-07)，0.8.x）；依賴 [#550](https://github.com/speko-tw/inspect-flow/issues/550)（身分快照格式、外部協作人員的任務範圍限制）與 [#576](https://github.com/speko-tw/inspect-flow/issues/576)（authentication 任務 P：模組權限存取層級與兩層檢查，存取分類見 D14）。[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 已裁定；改善追蹤範圍依 [KD-65](../../intents/03-decisions-and-stack.md#kd-65)（負責人裁定，#542，2026-10-13 確認）。逐項比對見[開工門檻比對](#開工門檻比對)。
 
 ## 目的
 
@@ -26,7 +26,7 @@
 
 - 任務狀態與計畫狀態的轉換規則、取消與恢復、封存：依 `state-machines` 與 `inspection-planning`，本規格只引用，不重複定義。
 - 照片拍攝、編修、上傳、覆蓋計算、刪除與作廢政策：`field-evidence`；本規格沿用其覆蓋計算與 `has_result` 定義，不另寫第二份。
-- 報告如何呈現三種結果、嚴重度與改善狀態、缺圖能否出報表：`report-delivery`（0.8.x，[OQ-07](../../intents/05-open-questions.md#oq-07)，含缺圖能否出報表與圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)）。
+- 報告結果與嚴重度由樣板欄位對應呈現；缺圖能否出報表仍屬 [OQ-07](../../intents/05-open-questions.md#oq-07)，圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)。
 - 限期提醒、逾期、自動通知、依標準值自動判定、嚴重度阻擋完成、完整缺失（Defect／NCR）管理與更進階的改善流程：不做（[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)）。
 - 一人簽認與監造抽查流程：[KD-51](../../intents/03-decisions-and-stack.md#kd-51)，簽認與更正者不是原檢查人時的重簽屬 0.8.x（[#77](https://github.com/speko-tw/inspect-flow/issues/77)）；任務的檢查層級在建立任務時固定（[#559](https://github.com/speko-tw/inspect-flow/issues/559) 的規格另做），本規格只讀不改。
 - 人員模組權限與兩層權限判斷：依 [#538](https://github.com/speko-tw/inspect-flow/issues/538) 的權限模型（[KD-69](../../intents/03-decisions-and-stack.md#kd-69)）；本規格只登記自己用到的專案範圍動作代碼，並要求兩層都通過（CMV-R16）。
@@ -98,14 +98,14 @@
 | 議題 | 與本規格的關係 | 結論 |
 |---|---|---|
 | KD-36 | interval 查核間距的歸屬與快照 | 方向已定，MVP 不設 interval（KD-36），歸屬另裁；結果與完成驗證不含 interval，不擋 |
-| KD-54、KD-65 | Result 欄位與缺失管理 | 欄位依 KD-54，改善追蹤依 KD-65，報告呈現屬 OQ-07；不擋 |
+| KD-54、KD-65 | Result 欄位與缺失管理 | 欄位依 KD-54，改善追蹤依 KD-65，報告呈現依 report-delivery 欄位映射；不擋 |
 | 權限表 | 權限模型 | 已裁定；本規格登記的三個專案動作權限代碼為規格設計，兩層判斷依 #538，不擋 |
 | KD-54 | 三種結果、嚴重度、註解、不適用原因、實測欄位型別與必填 | 已裁定，本規格的核心依據（[KD-54](../../intents/03-decisions-and-stack.md#kd-54)） |
-| OQ-07 | 報告如何呈現三種結果與嚴重度 | 未裁定，屬 0.8.x；本規格只提供可讀的結果與改善資料，不擋 |
+| KD-75 | 報告結果／嚴重度映射 | 由報告樣板欄位對應決定；本規格只提供可讀的結果與改善資料 |
 | KD-56 | 完成後更正、重開、作廢路徑 | 已裁定（[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)）；更正的可改範圍與記錄方式為規格設計，見 [CMV-Q1](#cmv-q1) |
 | KD-61、KD-62、KD-63 | 照片流程、刪除、上傳契約 | 已決定，由 `field-evidence` 承接；本規格沿用其管線 |
-| OQ-07（缺圖與圖片選用） | 缺圖能否出報表、圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72) | 屬 `report-delivery`；與本規格的「完成時照片覆蓋」無關 |
-| G-06、G-07 | Report 狀態與快照 | 與 `Inspection Result` 欄位無關；只影響報告如何引用結果，屬 `report-delivery` |
+| OQ-07（缺圖） | 缺圖能否出報表 | 屬 `report-delivery`；與本規格「完成時照片覆蓋」無關 |
+| KD-74、PR-06 | Report 狀態與快照 | 已決定；只影響報告如何引用結果，屬 `report-delivery` |
 | OQ-19 | 報告是否標示「照片已調整」 | 未裁定，屬 0.8.x；本規格的現場版更正只記雜湊與大小 |
 
 ## 介面
@@ -333,7 +333,7 @@
 <a id="cmv-q14"></a>
 - **CMV-Q14：與 `field-evidence` 需要對齊的地方。** 本規格不改 `field-evidence` 的檔案；需要對齊的例外已由該規格承接：FEV-R03（完成後取代現場版依 CMV-R11）、FEV-R04 與照片資料規則（改善照片不對應項次、不是總覽）、FEV-R09（改善照片可在 `COMPLETED` 上傳，依 CMV-R13）。其餘共用點由兩份規格各自實作：（1）覆蓋計算需提供每個項次的達標資訊，不適用豁免由本規格套用；（2）`Evidence` 的種類放寬為「總覽、項次佐證、改善複查」三選一，並新增 `result_id`、`follow_up_id`，照片清單預設排除改善照片；（3）FEV-Q3 的完成後現場版與註記更正由本規格承接；（4）完成後更正的現場版取代與改善照片上傳共用 FEV 的上傳驗證函式與已核發報告引用檢查註冊點（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）；（5）`error.details` 目前維持字串陣列（[#817](https://github.com/speko-tw/inspect-flow/issues/817)）；本輪依計畫責任釐清，由 CMV T3 負責將完成缺項的 `details` 擴成物件、定義 `problems` 形狀並同步 FEV 等使用者。`has_result`、已取消任務恢復時才作廢已依裁定在兩份規格一致（FEV-R11、IP-R04）。
 <a id="cmv-q15"></a>
-- **CMV-Q15：** [OQ-07](../../intents/05-open-questions.md#oq-07)（報告如何呈現三種結果、嚴重度與改善狀態）屬 0.8.x；本規格只保證資料可由結果與快照讀取。
+- **CMV-Q15：** 報告如何呈現改善狀態由 `report-delivery` 樣板映射處理；本規格只保證資料可由結果與快照讀取。
 <a id="cmv-q16"></a>
 - **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
