@@ -728,8 +728,8 @@ def test_correction_photo_lock_keeps_fev_reason(
     w = _world(db_session, make_client, monkeypatch, tmp_path)
     photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
     if reason == "deleted":
-        photo.deleted_at = utc_now()
         photo.deleted_by = w["field_user"].id
+        photo.deleted_at = utc_now()
     else:
         photo.voided_at = utc_now()
         photo.void_reason = "STANDARD_CHANGED"
