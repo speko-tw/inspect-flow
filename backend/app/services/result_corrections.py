@@ -255,8 +255,10 @@ def correct_result(db, task_id, point_id, user, raw):
     for value in measurements:
         key = value["source_field_id"]
         if key in existing:
-            existing[key].value = value["value"]
-            existing[key].updated_by = user.id
+            # CMV-R11：省略或未變動欄位連同其原寫入者一併保留。
+            if existing[key].value != value["value"]:
+                existing[key].value = value["value"]
+                existing[key].updated_by = user.id
         else:
             db.add(
                 ResultMeasurement(
@@ -287,7 +289,11 @@ def _photo(db, task, photo_id):
     if photo is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if photo.deleted_at or photo.voided_at:
-        raise APIError(ErrorCode.EVIDENCE_PHOTO_LOCKED, 409)
+        raise APIError(
+            ErrorCode.EVIDENCE_PHOTO_LOCKED,
+            409,
+            details={"reason": "voided" if photo.voided_at else "deleted"},
+        )
     return photo
 
 

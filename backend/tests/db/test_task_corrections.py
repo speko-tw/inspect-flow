@@ -7,6 +7,7 @@ from tests.api.test_result_corrections import (
     test_caption_conflict_noop_and_report_reference,
     test_completed_cannot_add_delete_cancel_or_correct_missing_result,
     test_concurrent_corrections_one_winner_and_paginated_constant_queries,
+    test_correction_photo_lock_keeps_fev_reason,
     test_numbers_reason_matrix_and_partial_field_validation,
     test_partial_result_history_snapshot_actor_and_unchanged,
     test_replace_two_versions_idempotency_source_and_office_reset,
@@ -24,6 +25,7 @@ from tests.db.test_evidence_upload_postgresql import (
 )
 
 __all__ = [
+    "test_correction_photo_lock_keeps_fev_reason",
     "test_replacement_capture_flag_uses_current_field_upload_time",
     "test_partial_result_history_snapshot_actor_and_unchanged",
     "test_numbers_reason_matrix_and_partial_field_validation",

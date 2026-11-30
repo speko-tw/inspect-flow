@@ -19,6 +19,7 @@ from app.models import (
     InspectionPlan,
     InspectionResult,
     InspectionTask,
+    ResultMeasurement,
     Role,
     RolePermission,
     TaskCorrection,
@@ -336,6 +337,14 @@ def test_access_status_and_history_permission_matrix(
     )
     assert response.status_code == 200, response.text
     assert _history(w)["items"][0]["is_original_inspector"] is False
+    db_session.expire_all()
+    unchanged_measurements = db_session.scalars(
+        select(ResultMeasurement)
+    ).all()
+    assert len(unchanged_measurements) == 2
+    assert {m.updated_by for m in unchanged_measurements} == {
+        w["field_user"].id
+    }
     assert (
         w["admin"]
         .patch(_path(w), json={"expected_revision": 2, "comment": "管理更正"})
@@ -703,3 +712,39 @@ def test_replacement_capture_flag_uses_current_field_upload_time(
     assert listing.json()["items"][0]["uploaded_at"] == format_utc(
         datetime.fromisoformat(response.json()["uploaded_at"])
     )
+
+
+@pytest.mark.parametrize("reason", ["deleted", "voided"])
+def test_correction_photo_lock_keeps_fev_reason(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    reason,
+):
+    """CMV-R11／FEV-R12：更正不能繞過已刪除或作廢照片的守門。"""
+    from app.db.clock import utc_now
+
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    if reason == "deleted":
+        photo.deleted_at = utc_now()
+        photo.deleted_by = w["field_user"].id
+    else:
+        photo.voided_at = utc_now()
+        photo.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    caption = w["field"].put(
+        _photo_path(w) + "/caption",
+        json={
+            "expected_caption": "原註記",
+            "caption": "拒絕",
+        },
+    )
+    for response in (caption, _replacement(w)):
+        assert response.status_code == 409, response.text
+        assert response.json()["error"] == {
+            "code": "evidence.photo_locked",
+            "details": {"reason": reason},
+        }
+    assert _history(w)["items"] == []
