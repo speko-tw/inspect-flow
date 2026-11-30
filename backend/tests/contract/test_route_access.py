@@ -305,7 +305,9 @@ def test_issue_361_plan_and_task_routes_declare_login_access() -> None:
         assert declaration.level is AccessLevel.LOGIN_REQUIRED
 
 
-def test_issue_361_does_not_expose_results_or_manual_reopen_routes() -> None:
+def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
+    None
+):
     app = create_app()
     routes = {
         (info.method, info.path)
@@ -326,8 +328,17 @@ def test_issue_361_does_not_expose_results_or_manual_reopen_routes() -> None:
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
+    # CMV T2 只開放四個結果端點；更正、改善與手動重開仍禁止。
+    result_prefix = "/api/v1/inspection-tasks/{task_id}"
+    allowed_results = {
+        ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
+        ("GET", result_prefix + "/results"),
+        ("PUT", result_prefix + "/results/{point_id}"),
+        ("GET", result_prefix + "/voided-results"),
+    }
+    assert allowed_results <= routes
     assert not any(
-        "/results" in path
+        ("results" in path and (method, path) not in allowed_results)
         or ":reopen" in path
         or "reopen" in path
         or ("/photos" in path and (method, path) not in allowed_photos)
@@ -505,3 +516,21 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
         declaration = routes[key]
         assert declaration is not None
         assert declaration.level is AccessLevel.LOGIN_REQUIRED
+
+
+def test_results_routes_declare_login_and_service_checks_project_access():
+    """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
+    expected = {
+        ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
+        ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
+        ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
+        ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
+    }
+    found = set()
+    for route in iter_route_access(create_app()):
+        key = (route.method, route.path)
+        if key in expected:
+            assert route.declaration is not None
+            assert route.declaration.level is AccessLevel.LOGIN_REQUIRED
+            found.add(key)
+    assert found == expected
