@@ -65,7 +65,7 @@
 | ADM-R03 | 完成數**必須**只計 `COMPLETED` Task；完成率**必須**為 `COMPLETED` 數 ÷ 同一查詢範圍內所有非取消且已派出的 Task 數（含 `PENDING`、`IN_PROGRESS`、`COMPLETED`）。分母為 0 時回傳 `0` | 必須 | 完成數與完成率 0.5.x 依 Task 狀態計算（依 [KD-66](../../intents/03-decisions-and-stack.md#kd-66) 與 #388）；公式為規格設計（非負責人裁定） |
 | ADM-R04 | 專案進度**必須**按專案呈現已派出 Task 總數、完成數與完成率，使用 ADM-R03 口徑；封存 Plan 不排除在歷史完成數與分母之外 | 必須 | 功能範圍依 #375、#388；封存 Plan 的計算口徑為規格設計（非負責人裁定） |
 | ADM-R05 | 工程師工作量**必須**分開呈現「派給誰」的 `PENDING`／`IN_PROGRESS` 數與「誰查的」依 `completed_by` 歸屬的 `COMPLETED` 數；不得混為單一數字。另應呈現由 `started_by` 歸屬的 `IN_PROGRESS` 開始者數；畫面欄名依序為「待開始」「進行中」「實際進行」「累計完成」，並說明各欄歸屬依據及數字可能重複、不得加總 | 必須／應 | 負責人裁定（[#107 留言](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977779246)）、[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)（欄名與說明句）；額外開始者數為規格設計（非負責人裁定） |
-| ADM-R06 | 專案範圍總覽**必須**只回傳目前使用者具「看專案進度與工作量」專案權限（且具查核模組「可使用」，AUT-R19）可存取的專案；全部專案總覽**必須**要求專案模組「看全部專案進度」模組權限（`all_project_progress.read`），專案權限不得擴大成全部專案範圍。「看全部專案進度」本身即可看各專案進度與任務明細，**不需**查核模組「可使用」；可見的任務欄位固定為任務清單、狀態、地點、建議指派四項白名單，所有入口（總覽、任務明細頁、API）一致，**不得**回傳照片或查核結果，照片與結果的下載另行檢查權限；要看照片與結果，須加入該專案並取得唯讀的專案角色（例如「專案查閱人員」）。此權限不得用來修改任何專案（DOM-R66），只有 Admin 能授予（DOM-R61）。專案進度與任務明細由查核模組提供唯讀查詢，專案模組不直接讀查核資料表（DOM-R60）。狀態含只供提醒的 plan_archived，建議指派含 is_active，均依 IP-R12 區分仍可執行與歷史任務，不擴大照片、結果或修改權限。 | 必須 | 負責人裁定（[#538 第 9 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 15 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 24 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）：看全部專案進度到任務明細、不另需查核模組「可使用」、欄位固定為四項白名單、所有入口一致、照片與結果的下載另行檢查；權限名稱、範圍與分組依 [權限表](../../intents/07-permission-model.md#permission-table) 及 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)；進度由查核模組提供唯讀查詢是規格設計（非負責人裁定）（兩位專家審查建議） |
+| ADM-R06 | 專案範圍總覽**必須**只回傳目前使用者具「看專案進度與工作量」專案權限（且具查核模組「可使用」，AUT-R19）可存取的專案；全部專案總覽**必須**要求專案模組「看全部專案進度」模組權限（`all_project_progress.read`），專案權限不得擴大成全部專案範圍。「看全部專案進度」本身即可看各專案進度與任務明細，**不需**查核模組「可使用」；可見的任務欄位固定為任務清單、狀態、地點、建議指派四項白名單，所有入口（總覽、任務明細頁、API）一致，**不得**回傳照片或查核結果，照片與結果的下載另行檢查權限；要看照片與結果，須加入該專案並取得唯讀的專案角色（例如「專案查閱人員」）。另得讀取 ADM-R59 明訂的計畫層逾期投影，任務欄位白名單不變；不得因此讀取 Plan 詳情。此權限不得用來修改任何專案（DOM-R66），只有 Admin 能授予（DOM-R61）。專案進度與任務明細由查核模組提供唯讀查詢，專案模組不直接讀查核資料表（DOM-R60）。狀態含只供提醒的 plan_archived，建議指派含 is_active，均依 IP-R12 區分仍可執行與歷史任務，不擴大照片、結果或修改權限。 | 必須 | 負責人裁定（[#538 第 9 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 15 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 24 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）：看全部專案進度到任務明細、不另需查核模組「可使用」、欄位固定為四項白名單、所有入口一致、照片與結果的下載另行檢查；權限名稱、範圍與分組依 [權限表](../../intents/07-permission-model.md#permission-table) 及 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)；進度由查核模組提供唯讀查詢是規格設計（非負責人裁定）（兩位專家審查建議） |
 | ADM-R07 | 只有 Admin **得**進入稽核查詢頁及呼叫查詢 API；介面唯讀，不新增、修改或刪除紀錄 | 必須 | 負責人裁定（[#107 留言](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)）；[KD-24](../../intents/03-decisions-and-stack.md#kd-24)、ALG-R04 |
 | ADM-R08 | 稽核查詢**必須**支援專案、操作者、時間範圍、事件類型篩選與穩定 cursor 分頁；沿用 `audit-log` 定義的事件及欄位 | 必須 | 負責人裁定選 C（[#107 留言](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)）；欄位及 cursor 契約沿用 [audit-log](../audit-log/spec.md) 與 [KD-13](../../intents/03-decisions-and-stack.md#kd-13) |
 | ADM-R09 | Admin 與被委派者**必須**能在帳號詳情授予與收回模組權限（DOM-R62）：Admin 可管理所有模組；被委派者只看到並只能管理自己被委派模組內的權限；勾選只更新畫面草稿，只有明確按「開通」才送出授權寫入，成功後顯示「已為〈姓名〉開通〈權限〉」，**不能替自己授權**、不能授予「看全部專案進度」（只有 Admin 能授予，被委派者可以收回）、不能指派委派者、不能轉委派，也**沒有任何模組的編輯能力**；目標帳號使用最小欄位查詢（AUT-R49）。勾選「開設專案」或「管理範本庫」時，畫面分別自動帶上相應模組「可使用」權限；已具該權限時，不可單獨取消對應「可使用」。選項從 `domain-model` 權限登記表取得（DOM-R60），不得為單一模組另寫勾選畫面。模組權限畫面不得混入專案角色／專案動作權限；Admin 的有效權限維持全部權限 | 必須 | 負責人裁定（[#538 第 8、13、19、20 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）；權限顯示於帳號詳情為 #704 核可的 G6 畫面配置；新模組接入規則見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69) |
@@ -117,6 +117,14 @@
 | ADM-R55 | 角色與公司管理**必須**採清單 → 詳情 → 獨立表單：角色使用 `/roles`、`/roles/new`、`/roles/:roleId`、`/roles/:roleId/edit`；公司使用 `/companies`、`/companies/new`、`/companies/:companyId`，公司只有名稱可改，改名維持詳情頁原地編輯，不提供公司 edit 路由。清單只導向唯讀詳情，角色修改／刪除入口置於詳情；新專案預設角色設定維持清單內展開。新增與角色修改成功以 replace 前往詳情並消費一次性成功訊息；清單到詳情、詳情 BackLink 與詳情到修改頁使用一般導頁；只有離開表單的儲存、取消及刪除成功使用 replace，提供 BackLink，取消在主動作之前。公司搜尋條件放在 q 參數，返回清單仍保留；切換資源／路由重置草稿與操作狀態。所有新網址只允許 Admin，403 顯示無權限頁；壞網址不得呼叫 API；載入失敗就近提示並可重試；欄位錯誤定位到對應欄位，保留既有建立者角色保護、旗標與權限組合驗證。角色修改／刪除須重新取得影響範圍並確認；公司單筆與批次啟用／停用皆須確認，停用觸發鈕用外框紅，啟用觸發鈕用一般次按鈕，實心紅限危險操作確認框。按鈕沿用 UDS-R04／AC03。此條取代 ADM-R47 的角色新增展開區規則。 | 必須 | 範圍變更（負責人裁定，#534，2026-10-26）：角色與公司獨立頁面 — [負責人裁定](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；[#635 分批定案](https://github.com/speko-tw/inspect-flow/issues/635#issuecomment-6410458831) |
 | ADM-R56 | 新增帳號精靈**必須**使用獨立網址 `/accounts/new`，僅系統管理者可進入；`new` 不得當成帳號編號或送入帳號 API。保留四步精靈、五種職務起手式、白話預覽；進階設定僅在帳號詳情顯示；步驟與草稿只存在頁內記憶體，重新整理保持同一網址並回到未建立的第一步，不宣稱已建立。只有取消與建立成功使用 `replace`；清單入口、BackLink、清單到詳情及查看帳號使用一般導頁，取消及返回保留 `q` 搜尋；成功到新帳號詳情並把成功訊息捲入視窗，臨時密碼只存在記憶體，離頁保護沿用 ADM-R15。每頁恰好一個 h1；載入 403 顯示無權限頁；寫入 403 就近顯示錯誤並保留密碼與重試，選項載入失敗就近提示並可重試，壞帳號網址顯示 RouteNotFound 且不打 API，換路由重置草稿。取消位於主按鈕之前，按鈕沿用 UDS-R04／AC03。帳號詳情的權限、組合套用、委派、修改資料、修改公司連結及新專案預設角色維持原地；正式入口到不了的舊帳號列內修改／新增及組合定義編輯介面移除。新帳號結果由詳情頁承接，依 ADM-R15／ADM-AC14；既有帳號重設密碼結果不變。 | 必須 | [負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；#635 第 6 批；PR-19 |
 
+### 查核逾期（#778）
+
+| 編號 | 需求 | 等級 | 依據 |
+|---|---|---|---|
+| ADM-R57 | 總覽**必須**以 `Asia/Taipei` 當日判定查核逾期：有日期且日期早於當日，Plan 未完成、未封存、未取消。未派出 Task 也算未完成，取消 Task 不計未完成；零 Task 草稿仍屬未完成，全部取消或有效 Task 全完成不計。日期為今天或未來不逾期。未設日期數使用相同未完成、未封存、未取消範圍；不將空日期顯示為正常。 | 必須 | KD-74、#778；零 Task 與未設日期母體為沿用 IP-R06 的規格設計（非負責人裁定） |
+| ADM-R58 | 總覽**必須**呈現逾期計畫數、「未設日期 N 個」及可展開逾期明細：計畫名、預定日、逾期天數、未完成 Task 件數（含未派出）及改期次數。改期次數依 ALG-R33 的成功變更事件計，不包含建立時設定；無變更不累加。淺色／深色與手機可讀，載入、失敗、空清單及分頁有明確回饋，切範圍立即隱藏舊資料。 | 必須 | #778；分頁與互動為規格設計（非負責人裁定） |
+| ADM-R59 | `GET /api/v1/admin/dashboard/overdue-plans` **必須**沿用總覽授權：全域需 `all_project_progress.read`（Admin 放行），指定專案得由 `inspection_task.read` 加 `inspection.use` 讀取。回應為 `as_of_date`、完整範圍 `overdue_count`／`undated_count`、`items` 及 `next_cursor`；明細只投影 `plan_id`、`name`、`planned_completion_date`、`overdue_days`、`unfinished_task_count`、`reschedule_count`，不含照片、結果或任務草稿內容，也不授予 Plan 詳情／修改權。cursor 依建立時間與 UUID 升冪，limit 1～100、預設 50；無效參數 422、無權限或越權專案 403。每頁批次聚合 Task 與稽核，SQL 查詢數不得隨計畫數增加。 | 必須 | ADM-R06、KD-69、#778；API 為規格設計（非負責人裁定） |
+
 ## 資料
 
 本規格不新增領域實體。Task 狀態、`assignee_id`、`started_by`、`completed_by` 與 Plan 狀態沿用 [domain-model](../domain-model/spec.md)、[inspection-planning](../inspection-planning/spec.md) 與 [state-machines](../state-machines/spec.md)；稽核資料沿用 [audit-log](../audit-log/spec.md)。模組權限、委派、權限組合與建立者角色設定的資料由 `domain-model`（DOM-R59～DOM-R75）定義，權限名稱依 [權限表](../../intents/07-permission-model.md#permission-table) 與 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)；schema、權限代碼、seed 與 migration 依 `domain-model` 與 `authentication` 前置規格，不在此預設。
@@ -140,6 +148,7 @@
 
 | 方法與路徑 | 契約與回應 | 權限與錯誤 |
 |---|---|---|
+| `GET /api/v1/admin/dashboard/overdue-plans?project_id=&cursor=&limit=` | 依 ADM-R59 回傳臺灣判定日、完整範圍逾期與未設日期數，以及只含計畫白名單欄位的分頁明細 | 授權範圍同 summary；全域需看全部專案進度，指定專案得用專案權限加查核可使用；401／403／422 如 ADM-R59 |
 | `GET /api/v1/admin/dashboard/summary?project_id=<uuid>` | 單一物件：`pending_count`、`in_progress_count`、`completed_count`、`completion_rate`；不分頁。省略 `project_id` 查全公司；提供時限單一專案 | 「看專案進度與工作量」專案權限（另需查核模組「可使用」）或專案模組「看全部專案進度」模組權限；未登入 401，無權限 403；越權或不存在的專案均 403，遵守現有專案端點避免洩漏資源存在性 |
 | `GET /api/v1/admin/dashboard/projects?cursor=&limit=&q=` | `{items:[{project_id,name,pending_count,in_progress_count,completed_count,completion_denominator_count,completion_rate,member_count}],next_cursor}`；依 `(project.name, project.id)` 升冪；`q` 為專案名稱／代碼不分大小寫子字串；`member_count` 依 DOM-R77 計算 | 各專案只套用呼叫者持有「看專案進度與工作量」權限的範圍；全部專案查詢需專案模組「看全部專案進度」模組權限。錯誤同 summary；cursor／limit／q 無效 422 |
 | `GET /api/v1/admin/dashboard/engineers?project_id=<uuid>&cursor=&limit=&q=` | `{items:[{user_id,username,name_zh,assigned_pending_count,assigned_in_progress_count,completed_by_count,started_in_progress_count}],next_cursor}`；依 `(username,user_id)` 升冪；`q` 只搜尋回應可見的 username、`name_zh`（ADM-R51） | 「看專案進度與工作量」專案權限（另需查核模組「可使用」）或專案模組「看全部專案進度」模組權限；project scope 必須提供 `project_id`；不得藉參數擴權；錯誤同 summary |
@@ -242,6 +251,14 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 | ADM-AC55 | Admin 與非 Admin；已有角色及公司 | 直接開新網址與重新整理，清單前往詳情，新增／修改後按上一頁，切換資源，搜尋後返回，模擬 403／404／422／載入失敗 | 只顯示對應頁面，無權限無表單；成功 replace 到詳情且訊息不重播，上一頁不回表單；取消與 BackLink 目的正確，搜尋保留；壞網址零 API，失敗可重試，欄位錯誤聚焦且草稿保留；確認前不寫入；1280 淺色與 360 深色無溢位，主按鈕至多一顆且至少 48px／700，實心紅只在確認框 | ADM-R55 |
 | ADM-AC56 | 系統管理者、委派者及一般帳號；帳號清單已有搜尋條件 | 從清單新增、取消及返回；直接開 `/accounts/new` 並重新整理；填完精靈後存檔與按上一頁；模擬選項失敗、403 及壞網址 | 僅管理者看到精靈，重新整理保持網址且回第一步；新頁恰好一個 h1，`new` 不觸發帳號詳情 API；返回保留搜尋，只有取消與建立成功用 `replace`，其餘使用一般導頁，成功進詳情並顯示就近且入視窗的成功訊息、一次性密碼及原有離頁確認；上一頁不回精靈；失敗可重試，載入 403 無表單，寫入 403 保留原頁與重試，壞網址零 API；四步內容及原地功能保留，無正式入口的舊介面及專屬測試移除；1280 淺色及 360 深色無水平溢位，實心主按鈕至多一顆且至少 48px／700，次按鈕 44px／500，實心紅限確認框 | ADM-R56、ADM-R15、UDS-R04 |
 
+### #778 查核逾期驗收
+
+| 編號 | 條件與操作 | 預期結果 | 需求 |
+|---|---|---|---|
+| ADM-AC57 | 固定 UTC 時間跨臺灣午夜；昨日、今日、未來、空日期、零 Task、未派出、完成、全部取消與封存的 Plan | 嚴格早於臺灣當日才逾期；草稿阻止完成，未完成件數含未派出、不含取消；排除完成／取消／封存；未設日期數依相同母體。 | ADM-R57 |
+| ADM-AC58 | 全域主管無 inspection.use、具專案權限者、無權限者、越權專案與收回權限；讀分頁明細 | 範圍、完整計數與白名單精確；無照片、結果或草稿內容，無修改能力；分頁無重複／遺漏，無效參數被拒絕。 | ADM-R59 |
+| ADM-AC59 | 同頁一個與多個計畫；主管展開、續頁、失敗重試、切專案，手機與淺深色檢視 | 查詢探針非空且查詢數不隨資料增加；計數與明細均取伺服器，日期、天數、未完成件數、改期次數、空／載入／錯誤狀態可讀。 | ADM-R58、ADM-R59 |
+
 ## 待釐清
 
 - 模組權限的欄位、權限代碼、委派及 migration 依 [權限表](../../intents/07-permission-model.md#permission-table)／[KD-69](../../intents/03-decisions-and-stack.md#kd-69) 與 `authentication`／`domain-model` 前置規格（DOM-R59～DOM-R75、AUT-R48～AUT-R51）；若其契約和本規格的 endpoint/schema 衝突，先以前置規格為準更新本規格及 plan，再開實作 task。
@@ -249,6 +266,8 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 - 完成數與完成率依 Task 狀態計算；0.7.x 完成驗證上線後，同一指標改採伺服器驗證完成（依 [KD-66](../../intents/03-decisions-and-stack.md#kd-66)），不另增新完成率。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
 - 範圍變更（負責人裁定，#534，2026-10-26）：新增 ADM-R54、ADM-AC54，明定專案新增與修改使用獨立網址、角色差異、返回路徑及保存後歷史替換行為 — [負責人裁定](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)。
 

@@ -27,6 +27,34 @@ export async function canOpenDashboard(user: {
   }
 }
 
+/** ADM-R57：逾期計畫明細的主管白名單。 */
+export interface OverduePlan {
+  plan_id: string
+  name: string
+  planned_completion_date: string
+  overdue_days: number
+  unfinished_task_count: number
+  reschedule_count: number
+}
+
+/** 同一授權範圍的完整計數與逾期分頁。 */
+export interface OverduePlanPage extends Page<OverduePlan> {
+  as_of_date: string
+  overdue_count: number
+  undated_count: number
+}
+
+/** 日期與逾期天數由伺服器按臺灣當日計算。 */
+export function listOverduePlans(
+  projectId?: string,
+  cursor?: string | null,
+): Promise<OverduePlanPage> {
+  const query = new URLSearchParams({ limit: '50' })
+  if (projectId) query.set('project_id', projectId)
+  if (cursor) query.set('cursor', cursor)
+  return request(`/admin/dashboard/overdue-plans?${query}`)
+}
+
 /** ADM-R01：後台摘要指標，數值由後端依授權範圍計算。 */
 export interface DashboardSummary {
   pending_count: number

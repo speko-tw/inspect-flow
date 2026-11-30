@@ -9,13 +9,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from collections.abc import Sequence
-from datetime import timedelta
-from typing import Any, Literal
+from datetime import date, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -88,6 +89,7 @@ from app.services.inspection_planning import (
     set_project_inspection_item_active,
     start_inspection_task,
     update_draft_task_items,
+    update_plan_completion_date,
     update_task_location,
 )
 from app.services.permissions import (
@@ -112,6 +114,32 @@ class NameBody(StrictBody):
     """承載 Plan 或分區名稱，由服務層驗證領域限制。"""
 
     name: str = Field(max_length=PLANNING_NAME_MAX)
+
+
+def _plan_date_input(value: Any) -> Any:
+    """IP-R32：只接受日期字串，拒絕數值時間戳及含時刻的輸入。"""
+    if value is not None and (
+        not isinstance(value, str)
+        or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
+    ):
+        raise ValueError("expected YYYY-MM-DD or null")
+    return value
+
+
+PlanDate = Annotated[date | None, BeforeValidator(_plan_date_input)]
+
+
+class PlanCreateBody(NameBody):
+    """依 IP-R31 接受人工選填的預定查完日。"""
+
+    planned_completion_date: PlanDate = None
+
+
+class PlanPatchBody(StrictBody):
+    """省略日期表示保留，明確 null 表示清空。"""
+
+    name: str | None = Field(default=None, max_length=PLANNING_NAME_MAX)
+    planned_completion_date: PlanDate = None
 
 
 class TaskCreateBody(StrictBody):
@@ -621,6 +649,7 @@ def _plan_summary(
         "name": plan.name,
         "status": "ARCHIVED" if plan.is_archived else plan.status,
         "archived": plan.is_archived,
+        "planned_completion_date": plan.planned_completion_date,
         "created_at": format_utc(plan.created_at),
         "updated_at": format_utc(plan.updated_at),
     }
@@ -694,11 +723,15 @@ def plans(
     ],
 )
 def create_plan(
-    project_id: UUID, body: NameBody, db: Session = _db_dependency
+    project_id: UUID, body: PlanCreateBody, db: Session = _db_dependency
 ):
     """建立 DRAFT Plan；缺建立權限或名稱無效時拒絕。"""
     row = _call(
-        create_inspection_plan, db, project_id=project_id, name=body.name
+        create_inspection_plan,
+        db,
+        project_id=project_id,
+        name=body.name,
+        planned_completion_date=body.planned_completion_date,
     )
     return _plan_summary(db, row)
 
@@ -838,12 +871,25 @@ def get_plan(plan_id: UUID, db: Session = _db_dependency):
         ),
     ],
 )
-def patch_plan(plan_id: UUID, body: NameBody, db: Session = _db_dependency):
-    """修改 Plan 名稱；封存 Plan 依 KD-56 拒絕。"""
+def patch_plan(
+    plan_id: UUID, body: PlanPatchBody, db: Session = _db_dependency
+):
+    """依 IP-R31 修改名稱及日期；封存、空更新與 null 名稱拒絕。"""
+    if not body.model_fields_set or (
+        "name" in body.model_fields_set and body.name is None
+    ):
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     row = _one_plan(db, plan_id)
-    return _plan_summary(
-        db, _call(rename_inspection_plan, db, row, name=body.name)
-    )
+    if body.name is not None:
+        row = _call(rename_inspection_plan, db, row, name=body.name)
+    if "planned_completion_date" in body.model_fields_set:
+        row = _call(
+            update_plan_completion_date,
+            db,
+            row,
+            value=body.planned_completion_date,
+        )
+    return _plan_summary(db, row)
 
 
 @router.post(

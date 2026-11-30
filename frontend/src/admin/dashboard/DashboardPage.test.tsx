@@ -19,6 +19,13 @@ vi.mock('react-router', async (importOriginal) => {
 })
 
 const api = vi.hoisted(() => ({
+  listOverduePlans: vi.fn().mockResolvedValue({
+    as_of_date: '2026-11-30',
+    overdue_count: 0,
+    undated_count: 0,
+    items: [],
+    next_cursor: null,
+  }),
   getDashboardSummary: vi.fn(),
   hasGlobalDashboardAccess: vi.fn(
     (user: { is_admin: boolean; module_permissions: string[] }) =>

@@ -74,6 +74,14 @@
 | IP-R28 | 任務詳情、建立、修改**必須**有獨立網址：同計畫下 `/tasks/:taskId`、`/tasks/new`、`/tasks/:taskId/edit`。修改地點、建議指派、草稿查核項目採獨立表單頁，分別由 `section=location`、`assignee`、`items` 指定；沒有 section 時預設地點。此分頁為規格設計，避免不同 API 的部分成功冒充整份儲存。任務改名維持詳情頁原地編輯，取消原因維持破壞性確認。既有 IP-R05、R07、R12、R20、R23～R26 均繼續適用。 | 必須 | [負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；[分批定案](https://github.com/speko-tw/inspect-flow/issues/635#issuecomment-6410458831)；PR-19 |
 | IP-R29 | 新頁**必須**受路由 ID 守衛與實際動作權限保護，直接輸入表單網址不得繞過權限、Plan 封存或 Task 狀態限制。重新整理維持同一資源及表單種類；建立計畫成功後到新計畫詳情，提示「已建立計畫，接著新增任務」；建立任務與儲存成功後到該任務詳情並顯示就近結果。成功導頁使用 replace，提示讀取後清掉路由 state，重新整理與上一頁不再出現。載入中不得以舊明細誤判找不到任務；載入失敗提供錯誤與重新載入。返回、取消與跨頁依 ADM-R28 保護未儲存資料；確認離開後清除草稿，回到表單不帶回已捨棄值。網址中的 Plan 必須屬於路徑專案，Task 必須屬於路徑 Plan。 | 必須 | [負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；PR-01、PR-19 |
 
+### 預定查完日（#778）
+
+| 編號 | 需求 | 等級 | 依據 |
+|---|---|---|---|
+| IP-R31 | 建立 Plan 時**得**選填預定查完日；修改由 `inspection_plan.manage` 控制，讀取沿用 Plan 讀取權限；專案內動作仍受 `inspection.use` 總開關約束，Admin 放行。封存 Plan 不得改日期；完成或取消後得改日期但仍不計入逾期。 | 必須／得 | KD-74、#778；權限沿用 IP-R01 |
+| IP-R32 | 日期以 `YYYY-MM-DD` 或 `null` 傳輸；省略建立日期為空、省略修改日期保留原值、明確 `null` 清空。Plan 建立／清單／詳情／修改回應均包含 `planned_completion_date`；PATCH 得同時改名稱與日期，空 body、null 名稱與無效日期回 422，封存回 409。名稱與日期同一交易提交，失敗皆回滾。 | 必須 | #778；契約為規格設計（非負責人裁定） |
+| IP-R33 | 前端建立與修改計畫資料表單**必須**提供選填日期及留空、不通知的說明，詳情顯示日期或「未設日期」；日期草稿納入離頁保護，無權限或封存不得修改；改期依 ALG-R33 寫稽核。 | 必須 | KD-74、#778；介面為規格設計（非負責人裁定） |
+
 ## 資料
 
 共通 UUID、建立／修改時間及操作者欄位沿用 `database-foundation`。完整的 `Inspection Plan`、`Inspection Task`、`Task Requirement Snapshot` 欄位與關聯由本規格補充；`Project`、`User`、`ProjectMember` 沿用 `domain-model`；`ProjectInspectionItem` 的範本結構與子表沿用 `template-system`，本規格只定義 P4 擴充部分。
@@ -175,7 +183,7 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 
 ### API 表示與請求契約（規格設計，非負責人裁定）
 
-- 單一專案 GET 對具 `inspection_plan.read` 的專案成員只回 `id`、`project_code`、`name`、`planned_start_date`、`planned_completion_date`。Admin 回傳 `client_name`、`site_location` 與 `warnings` 等完整欄位。Project 沒有狀態欄位（DOM-R43），因此回應不含 `status`；依 #361 審查裁決不新增衍生狀態。Plan 建立 body 為 `{ "name": string }`；修改 Plan 使用相同欄位的 PATCH，禁止提交狀態。Plan 回應含 `id`、`project_id`、`name`、`status`、`archived`、`created_at`、`updated_at`。計畫列表為 `{items, next_cursor}`，不內嵌 Tasks；單筆 Plan 詳情可內嵌 Tasks。
+- 單一專案 GET 對具 `inspection_plan.read` 的專案成員只回 `id`、`project_code`、`name`、`planned_start_date`、`planned_completion_date`。Admin 回傳 `client_name`、`site_location` 與 `warnings` 等完整欄位。Project 沒有狀態欄位（DOM-R43），因此回應不含 `status`；依 #361 審查裁決不新增衍生狀態。Plan 建立 body 為 `{ "name": string, "planned_completion_date"?: "YYYY-MM-DD" | null }`；PATCH 得選填名稱與日期，至少帶一個欄位，省略日期保留原值、明確 null 清空（IP-R32），禁止提交狀態。Plan 回應含 `id`、`project_id`、`name`、`status`、`archived`、`planned_completion_date`（日期字串或 null）、`created_at`、`updated_at`。計畫列表為 `{items, next_cursor}`，不內嵌 Tasks；單筆 Plan 詳情可內嵌 Tasks。
 - 建立 Task body 為 `{ "name": string, "item_ids": UUID[], "zone_id": UUID|null, "location_text": string|null, "suggested_assignee_id": UUID|null }`。`name` 必填，trim 後 1～128 字元，Task 回應回傳 trim 後的值（IP-R17）。Task 回應含 `id`、`project_id`、`plan_id`、`name`、`status`、`inspection_level`、`dispatched_at`、`zone_id`、`zone: {id,name}|null`、`location_text`、`assignee_id`、`assignee: {id,username,name_zh}|null`、`started_by`、`completed_by`、`cancellation_reason`、`cancelled_from`、`items`、建立與修改時間。`items` 含項目 ID、明細狀態、`needs_reinspection`、目前及歷史 Snapshot；Snapshot 含修訂、來源標準修訂、項目名稱／指示、來源範本名稱、有效性、作廢原因／時間與完整查核項次。
 - 請求欄位上限（SEC-004，規格設計，非負責人裁定）：為擋下超大 payload，請求欄位在到達資料庫前先限制長度。計畫、分區與 Task 名稱 body 上限 512 字元、`location_text` 1024 字元、取消原因 `reason` 與項目 `instruction` 2000 字元、項目 `title` 256 字元，`item_ids` 與 `inspection_points` 各最多 200 筆；超過回 422 `request.validation_failed`。計畫、分區與 Task 名稱仍以 128 字元、`location_text` 仍以 256 字元為業務上限，超過這兩個值但未達請求上限時，維持回 `inspection_plan.invalid_name`、`project_zone.invalid_name`、`inspection_task.invalid_name`、`inspection_task.invalid_location`。巢狀項次欄位的上限見 [template-system](../template-system/spec.md#介面)。
 - `:assign` body 為 `{ "assignee_id": UUID|null }`；`:cancel` body 為 `{ "reason": string }`；`:restore`、`:dispatch`、`:start`、`:archive`、`:unarchive` 不收 body；`:complete` 在 0.7.x 前不收 body，0.7.x 起只接受選填 `proxy_entry`、`actual_inspector`（依 CMV-R09、CMV-R22）。Task 地點 PATCH body 必含 `zone_id` 與 `location_text`，成功回應為完整 Task 表示，含分區 ID／名稱。Task 名稱修改使用同一個 PATCH 端點，body 只含 `name`（IP-R17）；`name` 與 `zone_id`、`location_text` 不得在同一請求，違反回 422 `request.validation_failed`；成功回應為完整 Task 表示，含 `name`，名稱與目前相同時回 200、不寫稽核、不更新 `updated_by`、`updated_at`。 草稿 Task 查核項目 PUT body 只含 `item_ids`（IP-R20）；空陣列與重複 ID 不在請求層擋下，而是在檢查 Plan 與 Task 狀態之後才回 422，所以封存 Plan 或已派出 Task 送出不合法項目時仍回 409；只有 UUID 格式錯誤與超過 200 筆在請求層先回 422 `request.validation_failed`。成功回應為完整 Task 表示。
@@ -232,6 +240,13 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 | IP-AC28 | 無寫入權限者、封存 Plan、不允許修改的 Task，或錯誤／跨資源 ID | 直接開啟新增與修改網址 | 無權限者看不到表單；封存或狀態不符顯示說明；ID 格式不合法由路由守衛拒絕，跨專案／Plan 不顯示錯誤資源 | IP-R29 |
 | IP-AC29 | 新增及修改表單有輸入或欄位錯誤 | 儲存、取消、返回、跨頁、重新整理，或捨棄後重開 | 欄旁錯誤與首錯聚焦保留；dirty 離開先確認、保留不丟值、捨棄後不留草稿；成功返回正確父頁並有就近提示；IP-AC24 停用項目與 409 自動重載裁除、既有任務排除本筆、指派停用提示、派送及封存唯讀均保留 | IP-R28、IP-R29 |
 
+### #778 日期驗收
+
+| 編號 | 條件與操作 | 預期結果 | 需求 |
+|---|---|---|---|
+| IP-AC30 | 有建立／管理權限者建立有日期與無日期計畫，修改、清空及省略日期；唯讀、其他專案、無模組權限者嘗試修改；封存計畫、空 body 與無效日期 | 日期符合 IP-R32；權限與狀態拒絕不得留寫入；同請求名稱與日期原子提交。 | IP-R31、IP-R32 |
+| IP-AC31 | 前端建立／編輯、取消、離頁、失敗修正及清空 | 正確送出日期或 null，省略表示保留；唯讀呈現、草稿保護與重新載入正確。 | IP-R33 |
+
 ## 決議追蹤
 
 以下記錄 IP-Q01～IP-Q11 的處理狀態，供既有錨點連結使用。IP-Q02/Q05/Q06/Q09/Q10 已依 KD-55／KD-56 裁定更新；IP-Q11 已依負責人裁定改為恢復需求。逐條對照表見[開工門檻逐項比對](#開工門檻逐實體比對)；已裁定部分依 KD-54～KD-57 與 state-machines 凍結範圍引用，技術細節不得表述成負責人裁定。
@@ -258,6 +273,8 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 - **IP-Q10：已裁定。** Plan 任何狀態都得封存；封存期間所屬 Task 唯讀。取消封存後依當前 Task 狀態重算 Plan 有效狀態，不依封存前狀態直接還原。引用 KD-56；`state-machines` 仍須在其責任範圍內與本規格狀態規則對齊。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
 - 範圍變更（協調者工作單，#875）：依協調者指定同步 IP-R08、IP-AC09 與 `:complete` 規格；其中 `:complete` 介面列補列選填 `proxy_entry`、`actual_inspector`，另依負責人 2026-11-29 明確同意（[指示紀錄](https://github.com/speko-tw/inspect-flow/issues/875#issuecomment-7256076611)），端點實作由 completion-validation T3 負責。
 

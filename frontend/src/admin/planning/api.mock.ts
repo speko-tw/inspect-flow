@@ -399,6 +399,7 @@ export function createMockPlanningClient(options?: {
         name: plan.name,
         status: plan.status,
         archived: plan.status === 'ARCHIVED',
+        planned_completion_date: plan.planned_completion_date ?? null,
         created_at: plan.created_at,
         updated_at: plan.updated_at,
       }))
@@ -429,6 +430,7 @@ export function createMockPlanningClient(options?: {
         name,
         status: 'DRAFT',
         archived: false,
+        planned_completion_date: input.planned_completion_date ?? null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         tasks: [],
@@ -447,6 +449,9 @@ export function createMockPlanningClient(options?: {
           throw new ManagementApiError(422, 'inspection_plan.invalid_name')
         }
         plan.name = name
+      }
+      if ('planned_completion_date' in input) {
+        plan.planned_completion_date = input.planned_completion_date
       }
       return clone(plan)
     },

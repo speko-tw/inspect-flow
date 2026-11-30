@@ -118,6 +118,12 @@ PostgreSQL 在原表執行 ALTER COLUMN SET NOT NULL，升級與降級都不
 Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 索引的 migration，不限制必要的欄位 migration。
 
+### 計畫改期（#778）
+
+| 編號 | 需求 | 等級 | 依據 |
+|---|---|---|---|
+| ALG-R33 | 預定查完日變更**必須**在相同交易透過既有單一入口寫 `inspection_plan.completion_date_changed`（entity_type=`inspection_plan`，project_scoped）；`entity_id` 為 Plan，`before`／`after` 各包含 `planned_completion_date`，以 ISO 日期或 JSON null 表示。操作者與時間由既有入口取得。從空設定、更換及清空都記一次，相同值、失敗、回滾與建立時設定不寫改期事件；查詢事件筆數作為改期次數，不提供任何修改或刪除稽核的路徑。 | 必須 | KD-74、#778；事件碼、形狀及計數為規格設計（非負責人裁定） |
+
 ## 第一批事件
 
 `entity_type` 與事件代碼的「資料」段相同。「一律記錄」的欄位不論有沒有變動都寫，讓紀錄在被記錄的資料刪除後仍看得懂。
@@ -227,6 +233,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before` | `after` |
 |---|---|---|---|---|
+| `inspection_plan.completion_date_changed` | 修改預定查完日（ALG-R33） | `inspection_plan` | `planned_completion_date`，日期字串或 JSON null | 修改後的日期字串或 JSON null；與 Plan 寫入同交易 |
 | `project_zone.created` | 新增專案分區 | `project_zone` | 空值 | `project_id`、`name` |
 | `project_zone.updated` | 修改分區名稱 | `project_zone` | 有變動的 `name` | 同左 |
 | `project_zone.deleted` | 刪除未被 Task 引用的專案分區 | `project_zone` | `project_id`、`name` | 空值 |
@@ -384,6 +391,12 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | ALG-AC30 | Admin 建立一筆帳號；再修改該帳號的 email 與到期日，並分別重送相同值；另嘗試建立失敗及提交相同值的更新 | 建立事件在同一交易恰一筆，`created_by`、`entity_id`、`before`、`after` 正確且不含密碼、雜湊、臨時密碼或 Session；email 與到期日各只在值改變時新增一筆，清除到期日使用 JSON `null`；失敗與 no-op 不新增紀錄；前端三事件均有白話標籤 | ALG-R31 |
 | ALG-AC31 | 管理範本者、具專案編輯權限者；可新增／修改／刪除的分類、系統與查核項目；有項目的系統及空系統 | 執行各項成功寫入、無變更覆蓋、單項套用、整系統套用及空系統套用；注入稽核寫入失敗 | 事件碼、對象、前後內容及套用筆數符合範本庫事件表；整系統套用一次只寫一筆；無變更與空套用不寫；稽核失敗時範本／專案資料與稽核事件均不留變更 | ALG-R06、ALG-R32；TPL-AC28 |
 
+### #778 改期稽核驗收
+
+| 編號 | 條件與操作 | 預期結果 | 需求 |
+|---|---|---|---|
+| ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；主管改期數一致，前端白話呈現日期前後值。 | ALG-R33 |
+
 ## 待釐清
 
 以下未裁定議題沒有 intents 依據，本規格不自行拍板；需要團隊裁定時另開 issue 移到 `05-open-questions.md`。ALG-Q1、Q3、Q4 不影響資料表；ALG-Q5 若選 B，要另加一支 migration 新增可空值的來源欄位，本規格已凍結的欄位不變。ALG-Q2、Q6 已裁定；都不擋凍結。
@@ -403,6 +416,8 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - **ALG-Q6：本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）的判讀**（已裁定，負責人確認（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29））。負責人裁定了「哪些事要寫稽核」，事件的做法是本規格的判讀，已由負責人確認：（1）`user.password_set` 標為「得為系統事件」由呼叫端宣告，而不是整個事件固定為系統事件，理由是它另有需要登入者的來源（本人變更、Admin 設臨時密碼）；（2）`user.company_changed` 只在 `company_id` 改變時寫，並一律記錄四個欄位；（3）事件代碼取名 `user.username_changed`、`user.company_changed`，沿用 `user.admin_changed` 的形式；（4）首次設定與 `admin` 重設指令共用 `user.password_set`，紀錄本身分不出兩者，只看得出操作者是系統事件的 `admin`，需要區分時再加欄位。都不影響資料表。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
 - 維護者決定（#624，2026-10-16）：新增操作者與事件類型複合索引及 migration 驗收。
 
