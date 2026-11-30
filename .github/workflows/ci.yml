@@ -102,9 +102,18 @@ jobs:
           sudo chmod 750 "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
           docker compose up -d --wait --wait-timeout 120
           curl --fail http://127.0.0.1:8080/api/v1/health
+          if ! getent passwd 999 >/dev/null; then
+            if ! getent group 999 >/dev/null; then
+              sudo groupadd --system --gid 999 inspectflow-ci
+            fi
+            sudo useradd --system --uid 999 --gid 999 \
+              --no-create-home --home-dir /nonexistent \
+              --shell /usr/sbin/nologin inspectflow-ci
+          fi
+          APP_TEST_USER="$(getent passwd 999 | cut -d: -f1)"
           (
             cd backend
-            sudo -u '#999' env \
+            sudo -u "$APP_TEST_USER" env \
               PYTHONDONTWRITEBYTECODE=1 \
               INSPECTFLOW_LIVE_API_URL=http://127.0.0.1:8080 \
               INSPECTFLOW_DATABASE_URL="sqlite:///$INSPECTFLOW_DATA_DIR/inspectflow.db" \
