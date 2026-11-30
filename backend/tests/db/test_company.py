@@ -120,7 +120,7 @@ def test_migration_registers_companies_table(migrated_url):
 
 class TestDomAc36CompanyFieldsAndConstraints:
     """DOM-AC36: a UUID primary key, ``name``, ``is_active`` and the
-    audit columns, and none of the removed ``code``, ``tax_id``,
+    audit columns, and none of the removed ``code``,
     ``kind`` or ``parent_id``; every invalid write is rejected with
     the row count unchanged, and a valid one is stored trimmed.
     """
@@ -129,6 +129,16 @@ class TestDomAc36CompanyFieldsAndConstraints:
         "id",
         "name",
         "is_active",
+        "tax_id",
+        "report_name",
+        "report_name_en",
+        "address",
+        "phone",
+        "fax",
+        "email",
+        "website",
+        "logo_key",
+        "logo_digest",
         "created_at",
         "updated_at",
         "created_by",
@@ -146,7 +156,7 @@ class TestDomAc36CompanyFieldsAndConstraints:
             col["name"]: col for col in inspector.get_columns("companies")
         }
         assert set(columns) == self._EXPECTED_COLUMNS
-        for removed in ("code", "tax_id", "kind", "parent_id"):
+        for removed in ("code", "kind", "parent_id"):
             assert removed not in columns
         assert columns["name"]["nullable"] is False
         assert columns["is_active"]["nullable"] is False
@@ -410,3 +420,66 @@ class TestIsActiveDefault:
             for col in inspect(engine).get_columns("companies")
         }
         assert columns["is_active"]["nullable"] is False
+
+
+def test_dom_ac79_report_columns_and_migration_roundtrip(engine, creator):
+    """SQLite 與 PostgreSQL 共用入口：選填欄位與降升版保留舊資料。"""
+    with Session(engine) as session:
+        company = _new_company(creator, name="示範公司")
+        session.add(company)
+        session.commit()
+        company_id = company.id
+    config = _alembic_config()
+    command.downgrade(config, "c876a1b2c3d4")
+    with engine.connect() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT name FROM companies WHERE name = '示範公司'")
+            )
+            == "示範公司"
+        )
+    command.upgrade(config, "head")
+    with Session(engine) as session:
+        restored = session.get(Company, company_id)
+        assert restored is not None
+        assert restored.name == "示範公司"
+        assert restored.report_name is None
+        assert restored.logo_key is None
+        assert restored.tax_id is None
+        assert restored.report_name_en is None
+        restored.report_name = "示範公司完整名稱"
+        session.commit()
+        session.expire_all()
+        loaded = session.get(Company, company_id)
+        assert loaded is not None
+        assert loaded.report_name == "示範公司完整名稱"
+
+
+@pytest.mark.parametrize(
+    "field,invalid",
+    [
+        ("report_name", "示" * 257),
+        ("report_name_en", "x" * 257),
+        ("address", "示" * 513),
+        ("phone", "1" * 65),
+        ("fax", "1" * 65),
+        ("email", "x" * 255),
+        ("website", "x" * 513),
+        ("tax_id", "１２３４５６７８"),
+    ],
+)
+def test_report_limits_cover_orm_and_core(engine, creator, field, invalid):
+    """DOM-R31：不能藉直接 ORM 或 Core 寫入繞過 SQLite 格式限制。"""
+    with Session(engine) as session:
+        with pytest.raises(ValueError):
+            _new_company(creator, name="示範公司", **{field: invalid})
+        with pytest.raises(StatementError):
+            session.execute(
+                insert(Company).values(
+                    name="示範公司",
+                    created_by=creator.id,
+                    updated_by=creator.id,
+                    **{field: invalid},
+                )
+            )
+        session.rollback()

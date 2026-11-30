@@ -4,7 +4,7 @@
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
 **被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 G-06、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
-**凍結範圍**：`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱與啟用狀態）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+**凍結範圍**：`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
 ## 目的
 
@@ -102,8 +102,11 @@
 | DOM-R29 | **已被取代**（由 DOM-R48、DOM-R49 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原規定：`Company.code` 最多 32 字元且限英數字、`-`、`_`；`name` 最多 128 字元；`tax_id` 選填、有值時恰為 8 位數字；`code` 與 `tax_id` 已隨欄位移除，`name` 的長度改由 DOM-R49 定義。 | 已取代 | 原依據：[#121 裁定](https://github.com/speko-tw/inspect-flow/issues/121#issuecomment-5845332305)（負責人，2026-09-26）；[KD-23](../../intents/03-decisions-and-stack.md#kd-23)；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | 原驗收：DOM-AC20（已隨取代條文改寫） |
 | DOM-R32 | `Company` 停用（`is_active = false`）只有一個效果：Service 層的 `User` 新增入口與人工修改入口，**必須**拒絕把 `company_id` 設為停用中的公司，資料不變。停用公司**不得**改變旗下 `User` 的任何資料（含 `is_active`、`company_id`），也不影響他們登入與參與專案；修改這些人員的其他欄位不受限制；沒有公司的人不受這條影響。人員能不能登入只看 `User.is_active`，不看所屬公司，由 `authentication` 執行（AUT-R05、AUT-R14 不檢查公司狀態）。外部身分同步把人員對應到停用中的公司時怎麼處理，由 `external-identity-sync` 決定 | 必須 | 負責人裁定（[DOM-Q7](#dom-q7) 選項 A，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26；公司不再有類型，本條文字不依賴 `kind`，見 [DOM-Q9](#dom-q9)）；[KD-21](../../intents/03-decisions-and-stack.md#kd-21)（停用人員才不能登入） | DOM-AC22；登入不看公司狀態由 `authentication` 驗收 |
 | DOM-R33 | Service 層**必須**能列出一個 `Company` 目前啟用中（`is_active = true`）的 `User` 與其人數，供停用公司前顯示「這家公司還有 N 位啟用中的人員」。提供停用公司操作的功能規格**必須**顯示這個人數，並提供一併停用的選擇，由操作者決定實際停用哪些人；選中的人員逐一經 `User` 的停用入口處理，仍受 DOM-R06、DOM-R07 保護。沒有被選中的人員維持啟用 | 必須 | [PR-18](../../intents/02-principles.md#pr-18)；負責人裁定（[DOM-Q7](#dom-q7)，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26：顯示啟用中人數、一併停用由操作者決定） | DOM-AC23（人數、名單與停用公司不連動）；顯示與一併停用的流程由功能規格驗收 |
-| DOM-R48 | `Company` **必須**只具備業務欄位 `name`（不可空值）與 `is_active`（不可空值的布林值，未指定時為 `true`），加上共通結構（DOM-R15）；以上由資料庫約束保證。`Company` **不得**有代碼（`code`）、統一編號（`tax_id`）、公司類型（`kind`）與母公司（`parent_id`）；有獨立營業登記的分公司、子公司各自是獨立的 `Company`，彼此沒有階層。停用公司的效果見 DOM-R32、DOM-R33 | 必須；不得（代碼、統一編號、類型、母公司） | [KD-23](../../intents/03-decisions-and-stack.md#kd-23)（已改寫）；`is_active` 預設啟用為負責人裁定（[DOM-Q7](#dom-q7)，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26）；只留名稱與啟用狀態：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | DOM-AC36 |
+| DOM-R48 | `Company` **必須**具備基本業務欄位 `name`（不可空值）與 `is_active`（不可空值的布林值，未指定時為 `true`），加上共通結構（DOM-R15）與 DOM-R80～R82 的選填報告資料及 Logo；不可空與預設值由資料庫約束保證。`Company` **不得**有代碼（`code`）、公司類型（`kind`）與母公司（`parent_id`）；有獨立營業登記的分公司、子公司各自是獨立的 `Company`，彼此沒有階層。停用公司的效果見 DOM-R32、DOM-R33 | 必須；不得（代碼、類型、母公司） | [KD-23](../../intents/03-decisions-and-stack.md#kd-23)（已改寫）；`is_active` 預設啟用為負責人裁定（[DOM-Q7](#dom-q7)，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26）；基本欄位：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）；選填統一編號由[2026-11-30 裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)取代 #259 禁止該欄的部分 | DOM-AC36、AC79、AC80 |
 | DOM-R49 | `Company.name` 最多 128 個字元，不限格式；存放前**必須**去除前後空白，去除後不得為空字串。名稱在所有 `Company`（含已停用）之間**必須**唯一，比對不分大小寫：已有 `Demo Co` 時，新增或改名為 `demo co` 會被擋下。`name` **必須**保留輸入的原樣（去除前後空白之後）存放，只在比對與唯一約束時轉成小寫；寫法比照 DOM-R34，由計畫選擇。長度的算法與檢查方式見 DOM-R31 | 必須 | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：名稱去前後空白、不分大小寫比對、含已停用公司；長度上限 128 沿用原 DOM-R29 | DOM-AC36、DOM-AC37 |
+| DOM-R80 | `Company` **得**保存報告用完整名稱 `report_name`（與管理名稱 `name` 分開，最多 256 字元）、英文名稱 `report_name_en`（256）、地址 `address`（512）、電話 `phone`（64）、傳真 `fax`（64）、`email`（254）、網站 `website`（512）；全部選填、可清空，省略欄位保留原值，空白去除前後空格後轉空值。Service 與 ORM **必須**共用逐欄長度／格式驗證（DOM-R31），錯誤回 422 並指到該欄位；不要求 email／網站格式、不自動連成外部連結。統一編號 `tax_id` 選填；空字串視為未填，有值時恰為 8 位 ASCII 數字、不設唯一限制（協調者判斷，沿用 #121 舊格式，非負責人裁定）。欄位是否存在、沒填不擋操作、報告有填才印出由[負責人 2026-11-30 裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)；報告輸出屬 0.8.x #108，本 PR 只保存資料。所有公司（含業主、承包商）使用同一組報告用公司資料，報告依角色帶入對應公司，未填不擋操作、報告不印；細節與報告表單仍可修改的行為留給 0.8.x #108。依據：[2026-11-30 追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)；具體欄位清單為協調者整理，本工作單採用。長度與空白語意為規格設計（非負責人裁定）。 | 得／必須／不得 | [負責人直接指示（2026-11-29，#873）](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)；[KD-23](../../intents/03-decisions-and-stack.md#kd-23) | DOM-AC79、AC80 |
+| DOM-R81 | 公司管理頁**必須**可上傳、更換、移除與預覽選填 Logo；只接受實際可解碼的單張 PNG／JPEG／WebP，SVG、動畫、毀損、超過 2 MiB 或 400 萬像素的檔案回 422 `/logo` 欄位錯誤；**不得**信任副檔名或 Content-Type。串流讀取在超過上限時停止，重編成 PNG 去除附加內容，重編後仍不得超過 2 MiB。圖片**必須**沿用照片的 Storage／UUID 鍵與設定根目錄，與資料庫納入同一備份範圍；API 不回儲存鍵、沒有公開網址，讀取禁止快取。更換先存新檔、提交資料與稽核後才清舊檔；失敗保留原 Logo、清除未提交新檔；孤兒盤點必須包含有效公司 Logo。格式、大小、像素與正規化方式為規格設計（非負責人裁定）。 | 必須／不得 | [#873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)；[PR-12](../../intents/02-principles.md#pr-12)、FEV-R17 | DOM-AC80、AC81 |
+| DOM-R82 | 報告資料與 Logo 的讀寫**必須**沿用公司管理權限（Admin）；變更**必須**記錄 `company.report_profile_updated` 稽核前後值，Logo 記內容摘要而非影像或儲存鍵；無變動不寫事件。頁面新增獨立「修改報告用公司資料」入口，欄位錯誤顯示於欄位旁並聚焦，保留未存內容；移除 Logo 先頁內確認，360px 與鍵盤可操作，淺深色都可讀。報告依角色帶入對應公司的方向見 DOM-R80；本 PR 不實作角色與實際公司的對應流程或報告產出。 | 必須 | [#873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)；PR-19、DOM-R15；「本公司」與報告編輯屬 0.8.x #108 | DOM-AC80、AC81 |
 
 ### `Role`（凍結）
 
@@ -163,7 +166,7 @@
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
-| DOM-R31 | DOM-R28～DOM-R30、DOM-R45、DOM-R49 的長度以字元數計，不是位元組數。長度上限**必須**寫進資料庫欄位型別（例如 `VARCHAR(n)`），PostgreSQL 因此會直接拒絕超長的值。SQLite 不強制 `VARCHAR` 長度，兩種資料庫的格式比對語法也不同，所以後端**必須**在寫入資料庫前檢查長度與格式，不符時拒絕、不寫入；這個檢查**必須**涵蓋所有經 ORM model 的寫入（含初始化指令與 migration 回填），不只 Service 層。本規格不要求以資料庫 CHECK 約束檢查長度或格式 | 必須 | [DOM-Q1](#dom-q1) 原文（SQLite 不強制 `VARCHAR` 長度，之後再加上限要新的 migration）；[PR-03](../../intents/02-principles.md#pr-03)（SQLite 與 PostgreSQL 結果一致，不依賴資料庫專屬功能）；「寫入前檢查、涵蓋所有 ORM 寫入」是本規格的推導，理由：建表任務沒有 Service 層，而直接用 ORM 寫入可以繞過 Service 層，只在 Service 層檢查會讓 SQLite 上的超長值寫得進去 | DOM-AC19、DOM-AC21、DOM-AC34、DOM-AC37 |
+| DOM-R31 | DOM-R28～DOM-R30、DOM-R45、DOM-R49、DOM-R80 的長度以字元數計，不是位元組數。長度上限**必須**寫進資料庫欄位型別（例如 `VARCHAR(n)`），PostgreSQL 因此會直接拒絕超長的值。SQLite 不強制 `VARCHAR` 長度，兩種資料庫的格式比對語法也不同，所以後端**必須**在寫入資料庫前檢查長度與格式，不符時拒絕、不寫入；這個檢查**必須**涵蓋所有經 ORM model 的寫入（含初始化指令與 migration 回填），不只 Service 層。本規格不要求以資料庫 CHECK 約束檢查長度或格式 | 必須 | [DOM-Q1](#dom-q1) 原文（SQLite 不強制 `VARCHAR` 長度，之後再加上限要新的 migration）；[PR-03](../../intents/02-principles.md#pr-03)（SQLite 與 PostgreSQL 結果一致，不依賴資料庫專屬功能）；「寫入前檢查、涵蓋所有 ORM 寫入」是本規格的推導，理由：建表任務沒有 Service 層，而直接用 ORM 寫入可以繞過 Service 層，只在 Service 層檢查會讓 SQLite 上的超長值寫得進去 | DOM-AC19、DOM-AC21、DOM-AC34、DOM-AC37 |
 
 <a id="project-business-fields"></a>
 ### `Project` 業務欄位（凍結）
@@ -273,6 +276,20 @@
 | API | `GET /api/v1/roles?limit=<1..100>&cursor=<cursor>` 回 `{items: Role[], next_cursor}`；依 `created_at`、`id` 升冪分頁，預設 `limit=50`、上限 100。`GET /api/v1/roles/{role_id}` 取得單筆；`POST /api/v1/roles` 本體 `{name, permission_codes}` 建立；`PATCH /api/v1/roles/{role_id}` 接受 `name`、完整替換用的 `permission_codes`、`is_assignable`、`is_external_allowed`（後兩者只有 Admin 能改），至少提供一個實際變更欄位；`DELETE /api/v1/roles/{role_id}` 刪除並依 DOM-R21 移除指派，成功回 204。角色回應包含 UUID `id`、`name`、排序後的 `permission_codes`、`is_assignable`、`is_external_allowed`、`is_creator_role`（是否為目前的建立者角色，唯讀）、`user_count`（包含已停用者的不重複 `User` 總數，同一人在多個專案持有只算 1 人）、`inactive_user_count`（其中有效停用的不重複人數，含已到期但尚未寫回的外部帳號）、`project_count`（這些成員涉及的不重複 `Project` 數，沒有人持有時兩者皆為 0）、`created_at`、`updated_at`；時間依 API-R09。 | DOM-R55 |
 | API | `GET /api/v1/roles/permission-codes` 回 `{items: [{code, description}]}`，依 `code` 排序；只列出 DOM-R35 已登記的**專案範圍**項目，未登記碼與模組範圍碼不得由 API 接受（模組權限的清單與授予 API 見 `admin-dashboard`）。所有角色端點需 Admin；錯誤使用 `error.code`，重複名稱、角色不存在與無效輸入依角色 API 錯誤契約處理。 | DOM-R55 |
 | 程式介面 | `Project` 新增、修改入口；依 `project_code` 查出既有 `Project` 的介面（供重複警告） | DOM-R40、DOM-R42 |
+
+### 公司報告資料與 Logo API（#873）
+
+以下端點均在 `/api/v1` 下，沿用公司管理的 Admin 與登入限制。JSON 回應包含 DOM-R80 八個選填文字欄位（未填為 `null`）及 `has_logo: boolean`，不含儲存鍵；既有公司清單／改名回應不變。此介面為規格設計，依上述 #873 指示在同一 PR 落地。
+
+| 方法與路徑 | 本文 | 成功／錯誤 |
+|---|---|---|
+| `GET /companies/{id}/report-profile` | 無 | 200 報告資料與 `has_logo` |
+| `PATCH /companies/{id}/report-profile` | DOM-R80 欄位的 JSON 物件；省略保留、`null`／空白清空，未知欄位拒絕 | 200 更新後資料；422 `request.validation_failed`，`error.fields` 指到 `/欄位名` |
+| `PUT /companies/{id}/logo` | 原始影像二進位；不以宣稱的 Content-Type 判定格式 | 200 更新後資料；格式／大小／像素／動畫錯誤 422，位置 `/logo`；相同正規化內容不重複寫稽核 |
+| `DELETE /companies/{id}/logo` | 無 | 200 更新後資料；原本未設定時同樣成功 |
+| `GET /companies/{id}/logo` | 無 | 200 `image/png`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`；公司或 Logo 不存在回 404 |
+
+未登入沿用 401，無 Admin 權限回 403；上傳等待本文後重新檢查帳號啟用與 Admin 旗標，提交資料前權限已撤銷時拒絕。Logo 更新的交易／檔案順序依 DOM-R81。
 
 ### 專案管理 API（#275）
 
@@ -403,9 +420,16 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 | DOM-AC20 | **已被取代**（由 DOM-AC37 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原驗收：`Company` 的 `code`（32 字元、限英數字與 `-`、`_`）、`name`（128 字元）、`tax_id`（8 位數字）的長度與格式邊界；`code`、`tax_id` 已移除，`name` 的長度邊界改由 DOM-AC37 驗收。 | — | — | DOM-R29、DOM-R31 |
 | DOM-AC22 | 啟用中的公司 A、停用中的公司 B；`local` 帳號 U 屬於 A；`local` 帳號 V 屬於 B（B 啟用時建立，之後才停用），`is_active = true` | 透過 Service 層：新增一筆 `company_id` 為 B 的 `User`；把 U 的 `company_id` 改為 B；修改 V 的 `department` 與 `mobile`；把 V 的 `company_id` 改為 A | 前兩次都被拒絕，`User` 筆數與 U 的資料不變；V 的兩個欄位修改成功，`is_active` 仍為 `true`；V 改到 A 成功（V 的 `department` 依 DOM-R47 清空） | DOM-R18、DOM-R32、DOM-R47 |
 | DOM-AC23 | 公司 C 有三筆 `User`：兩筆啟用中、一筆已停用；公司 D 沒有啟用中的人員 | 列出 C、D 啟用中的人員與人數；再透過 Service 層把 C 的 `is_active` 改為 `false` | C 為 2 人，名單恰為那兩筆啟用中的 `User`；D 為 0 人、名單為空；C 停用成功，三筆 `User` 的 `is_active` 與 `company_id` 都和停用前相同 | DOM-R32、DOM-R33 |
-| DOM-AC36 | 對空資料庫執行 `alembic upgrade head` 之後，已有 `name = "Demo Co"` 的 `Company`，以及一家已停用、`name = "Old Co"` 的 `Company` | 用 inspector 檢查 `Company` 資料表；再分別新增：`name` 為 `Demo Co`；`name` 為 `DEMO CO`；`name` 為 ` Demo Co `（前後有空白）；`name` 為 `old co`；`name` 為空值；`name` 為只有空白的字串；`is_active` 為空值；`created_by` 為空值；最後新增未指定 `is_active`、`name` 為 `  New Co  ` 的公司，重新查詢讀回 | 資料表有 UUID 主鍵、`name`、`is_active` 與建立及修改紀錄欄位，沒有 `code`、`tax_id`、`kind`、`parent_id`；除最後一次外每一次都被拒絕，`Company` 筆數不變；最後一次成功，`is_active` 為 `true`，讀回的 `name` 逐字等於 `New Co`（去除前後空白，大小寫不變） | DOM-R15、DOM-R48、DOM-R49 |
+| DOM-AC36 | 對空資料庫執行 `alembic upgrade head` 之後，已有 `name = "Demo Co"` 的 `Company`，以及一家已停用、`name = "Old Co"` 的 `Company` | 用 inspector 檢查 `Company` 資料表；再分別新增：`name` 為 `Demo Co`；`name` 為 `DEMO CO`；`name` 為 ` Demo Co `（前後有空白）；`name` 為 `old co`；`name` 為空值；`name` 為只有空白的字串；`is_active` 為空值；`created_by` 為空值；最後新增未指定 `is_active`、`name` 為 `  New Co  ` 的公司，重新查詢讀回 | 資料表有 UUID 主鍵、`name`、`is_active` 與建立及修改紀錄欄位，沒有 `code`、`kind`、`parent_id`；除最後一次外每一次都被拒絕，`Company` 筆數不變；最後一次成功，`is_active` 為 `true`，讀回的 `name` 逐字等於 `New Co`（去除前後空白，大小寫不變） | DOM-R15、DOM-R48、DOM-R49 |
 | DOM-AC37 | 與 DOM-AC36 相同的前置資料 | 用 inspector 檢查 `Company.name` 的字串長度；以 ORM 新增 `name` 恰為 128 個字元（含中文字）的公司；再新增 `name` 為 129 個字元的公司；最後以 ORM 把恰為 128 個字元的那筆改名為 129 個字元 | inspector 顯示 `name` 的字串長度為 128；128 個字元的成功；129 個字元的被拒絕，`Company` 筆數不變；改名被拒絕，資料不變 | DOM-R49、DOM-R31 |
 
+#### 報告用公司資料與 Logo（#873）
+
+| 編號 | 前置 | 操作 | 預期 | 對應需求 |
+|---|---|---|---|---|
+| DOM-AC79 | SQLite 與 PostgreSQL，既有公司及人員 | migration 升版、降版再升版；檢查選填欄位與舊資料 | 舊名稱、狀態、人員關聯保留；新欄位預設空；新資料可讀回 | DOM-R48、R80 |
+| DOM-AC80 | Admin 公司詳情與非 Admin 帳號 | 修改、清空各欄；逐欄試長度邊界；上傳三種圖片後重載、更換、移除；手機／鍵盤與淺深色走查 | 正確資料持久保存；超長／非法圖片 422 指欄位且保留草稿；非 Admin 讀寫 403；有稽核前後值；未存離開提示、移除先確認 | DOM-R80～R82 |
+| DOM-AC81 | 程式產生的測試圖及隔離共用儲存區 | 備份根目錄還原後讀取；模擬提交失敗；試 SVG、截斷圖、偽 Content-Type、過大／過多像素與動畫 | Logo 位於照片同一根目錄，還原副本配對 DB 可讀；有效 Logo 非孤兒；錯誤不更動原圖／資料／稽核且不殘留新檔；不洩漏鍵 | DOM-R81、R82 |
 ### `Role` 與 `ProjectMember`
 
 | 編號 | Given | When | Then | 對應需求 |
@@ -607,3 +631,9 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 - 範圍變更（負責人裁定，#534，2026-10-26）：`User` 管理 UI 依 ADM-R56／ADM-AC56 改用新增帳號獨立頁並於詳情承接結果；沿用既有欄位、API、授權與首次設定，不新增 DOM 編號 — [負責人裁定](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)。
 
 - 規格澄清（#728）：`GET /projects` 移除已結束的系統角色過渡描述；Admin、`all_project_progress.read` 或 `template.manage` 可列全部專案基本欄位，其他人回 403 並使用 `GET /me/projects`，不附帶專案詳情、成員或修改權限 — [#728](https://github.com/speko-tw/inspect-flow/issues/728)
+
+
+
+- 範圍變更（負責人指示，2026-11-29，#873）：DOM-R48 放寬為可保存報告公司資料及 Logo，新增 DOM-R80～R82、DOM-AC79～AC81；同一 PR 落地規格與實作。欄位上限、影像限制、API 與交易處理為規格設計（非負責人裁定）。來源：[工作指示 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)。統一編號依[追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)選填加入，不設唯一限制；報告「本公司」來源留待 0.8.x，不自行裁定。
+
+- 範圍追加（負責人指示，2026-11-30，#873）：報告需要的公司資訊統一在公司頁設定，所有公司均有同一組選填欄位，新增英文名稱；報告依角色帶入、未填不印，報告流程留給 #108。欄位清單為協調者整理。[追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
