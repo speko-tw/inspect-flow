@@ -1,4 +1,4 @@
-"""CMV T2：重用 HTTP 案例，讓既有 DB gate 驗證 SQLite／PostgreSQL。"""
+"""CMV T2／T4：重用 HTTP 案例，讓既有 DB gate 驗證 SQLite／PostgreSQL。"""
 
 import pytest
 
@@ -18,7 +18,10 @@ from tests.api.test_results_voiding import (
     test_has_result_and_pending_reinspection_use_real_records,
     test_impact_and_standard_update_batch_results_across_tasks,
     test_legacy_completed_requires_every_item_after_standard_change,
+    test_restore_batches_result_voiding_across_changed_items,
     test_standard_and_result_overlap_voids_committed_old_point,
+    test_standard_change_action_uses_locked_task_status,
+    test_standard_change_omits_draft_deleted_before_lock,
     test_text_correction_retains_measurements_and_rejects_structure_edits,
     test_voids_only_changed_item_and_can_complete_again,
 )
@@ -55,6 +58,9 @@ __all__ = [
     "test_has_result_and_pending_reinspection_use_real_records",
     "test_impact_and_standard_update_batch_results_across_tasks",
     "test_legacy_completed_requires_every_item_after_standard_change",
+    "test_restore_batches_result_voiding_across_changed_items",
+    "test_standard_change_action_uses_locked_task_status",
+    "test_standard_change_omits_draft_deleted_before_lock",
     "test_standard_and_result_overlap_voids_committed_old_point",
     "test_text_correction_retains_measurements_and_rejects_structure_edits",
     "test_voids_only_changed_item_and_can_complete_again",
@@ -89,6 +95,17 @@ __all__ = [
 def _show_new_postgresql_cases(request, capsys, engine):
     """CI 保留新案例名稱，避免僅有模組點數而無法核對實際收集範圍。"""
     if engine.dialect.name == "postgresql" and request.node.originalname in {
+        "test_cancelled_records_change_only_when_restored",
+        "test_failure_rolls_back_source_results_photos_and_snapshots",
+        "test_has_result_and_pending_reinspection_use_real_records",
+        "test_impact_and_standard_update_batch_results_across_tasks",
+        "test_legacy_completed_requires_every_item_after_standard_change",
+        "test_restore_batches_result_voiding_across_changed_items",
+        "test_standard_change_action_uses_locked_task_status",
+        "test_standard_change_omits_draft_deleted_before_lock",
+        "test_standard_and_result_overlap_voids_committed_old_point",
+        "test_text_correction_retains_measurements_and_rejects_structure_edits",
+        "test_voids_only_changed_item_and_can_complete_again",
         "test_optional_text_normalizes_before_storage_and_limits",
         "test_measurement_limits_use_trimmed_value",
         "test_non_assignee_updates_actual_actor_without_replacing_creator",
@@ -96,4 +113,4 @@ def _show_new_postgresql_cases(request, capsys, engine):
         "test_standard_edit_and_result_write_serialize_in_both_orders",
     }:
         with capsys.disabled():
-            print(f"PostgreSQL T2 case: {request.node.nodeid}", flush=True)
+            print(f"PostgreSQL CMV case: {request.node.nodeid}", flush=True)

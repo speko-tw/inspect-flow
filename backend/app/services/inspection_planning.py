@@ -1090,6 +1090,7 @@ def restore_inspection_task(
         .order_by(TaskInspectionItem.id)
         .with_for_update()
     ).all()
+    refreshes = []
     for task_item in task_items:
         snapshot_revision = session.scalar(
             select(
@@ -1116,9 +1117,20 @@ def restore_inspection_task(
             )
             .order_by(ProjectInspectionItemChange.after_revision)
         ).all()
-        # CMV-R15：取消期間保留資料，恢復鎖內才同交易作廢。
-        if any(change.reinspection_required for change in changes):
-            if void_item_results(session, [task_item.id]):
+        refreshes.append(
+            (
+                task_item,
+                source_item,
+                any(change.reinspection_required for change in changes),
+            )
+        )
+    # CMV-R15：先收集重查項目，在恢復鎖內以一次 UPDATE 作廢結果。
+    with_results = void_item_results(
+        session, [item.id for item, _, reinspect in refreshes if reinspect]
+    )
+    for task_item, source_item, reinspect in refreshes:
+        if reinspect:
+            if task_item.id in with_results:
                 task_item.needs_reinspection = True
             task_item.item_status = "PENDING"
         refresh_task_item(
@@ -1127,9 +1139,7 @@ def restore_inspection_task(
             source_item=source_item,
             operator_id=operator_id,
             superseded_reason=(
-                "STANDARD_CHANGED"
-                if any(change.reinspection_required for change in changes)
-                else "TEXT_CORRECTED"
+                "STANDARD_CHANGED" if reinspect else "TEXT_CORRECTED"
             ),
         )
         task_item.updated_by = operator_id
@@ -1233,10 +1243,11 @@ def update_project_item_usage(
     before_data: dict[str, object],
     reinspection_required: bool,
     after_data: dict[str, object] | None = None,
-) -> None:
+) -> dict[uuid.UUID, str]:
     """依 KD-55 更新使用此項目的 Task 快照與項目級重查狀態。
 
     呼叫端須先於同一交易修改來源項目；修訂未遞增或 Plan 封存時拒絕。
+    回傳取鎖後、修改前的 Task 狀態，供回應描述實際採用的轉換。
     """
     from app.models import ProjectInspectionItem
     from app.services.inspection_planning_snapshots import (
@@ -1332,6 +1343,7 @@ def update_project_item_usage(
             updated_by=operator_id,
         )
     )
+    old_status = {task.id: task.status for task in locked_tasks}
     refreshable_items = [
         task_item
         for task_item in task_items
@@ -1383,13 +1395,16 @@ def update_project_item_usage(
             retain_history=task.status != "DRAFT",
             context=refresh_context,
         )
-        # 依 IP-R04，選「要」時已有結果的項目標待重查；
-        # COMPLETED Task 退回 IN_PROGRESS（IP-R08 的明確例外）。
+        # CMV-AC35：舊完成任務即使無逐項資料，退回時也須標待重查。
+        # IP-R04 的無資料不標記適用於尚未完成的任務。
         # DRAFT 原位更新，不標待重查。
         if task.status == "DRAFT":
             task_item.needs_reinspection = False
         elif reinspection_required:
-            if task_item.id in with_results:
+            if (
+                task_item.id in with_results
+                or old_status[task.id] == "COMPLETED"
+            ):
                 task_item.needs_reinspection = True
             task_item.item_status = "PENDING"
             if task.status == "COMPLETED":
@@ -1427,6 +1442,7 @@ def update_project_item_usage(
         after=after,
     )
     session.flush()
+    return old_status
 
 
 __all__ = [
@@ -1548,9 +1564,6 @@ def edit_project_inspection_item(
         if task_ids
         else {}
     )
-    old_status = {
-        task_id: task.status for task_id, task in tasks_by_id.items()
-    }
     if body.title is not None:
         if not body.title.strip():
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
@@ -1560,7 +1573,7 @@ def edit_project_inspection_item(
     if body.inspection_points is not None:
         _replace_project_points(db, item, body.inspection_points)
     item.standard_revision += 1
-    update_project_item_usage(
+    old_status = update_project_item_usage(
         db,
         item_id=item.id,
         before_data=before_data,
@@ -1576,7 +1589,7 @@ def edit_project_inspection_item(
     affected = []
     for association in associations:
         task = tasks_by_id.get(association.task_id)
-        if task is None:
+        if task is None or task.id not in old_status:
             continue
         prior = old_status[task.id]
         if prior == "CANCELLED":
