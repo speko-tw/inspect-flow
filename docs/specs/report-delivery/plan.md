@@ -1,0 +1,84 @@
+# 正式報告交付：實作計畫
+
+**規格**：[spec.md](spec.md)
+
+本計畫將資料模型、產製串接、轉換環境、表單與檔案 UI、公司角色映射、照片引用守門及整合驗收拆成可排程任務。每個任務只對應本規格；跨規格接點以既有契約與依賴描述，不同時修改另一份規格。
+
+## 任務
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T1 | Report 資料模型與 migration：列出 ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
+| T2 | 產製流程串接與 API：快照→View Model→DOCX→PDF→Storage→狀態；建立產製、重試、核發、下載、取代舊版端點與權限檢查；實作來源 revision/hash compare-and-swap，將來源更新及核發競態納入同一驗收契約 | Report pipeline、Report API/router/permission registry、API 與整合 tests | T1；DOCX renderer 與 PDF converter 契約完成 | RPT-AC10～AC13、AC17～AC18、AC22～AC24 | #899 |
+| T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
+| T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依團隊採納的 RPT-R06 | template service/API 子模組及 tests | T1；欄位目錄 RPT-R08；OQ-07 匯入格式獲團隊確認 | RPT-AC06、AC15 | #901 |
+| T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
+| T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
+| T7-A | 公司角色映射、預設候選優先順序、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | #873 Company 欄位；候選策略依 RPT-R09 | RPT-AC08、AC20 | #904 |
+| T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
+| T8 | 端到端快照重現、並行與失敗注入、版面與 fixture 安全檢查；驗收證據落地時只更新本計畫 Proof | 整合 tests、生成式合成 fixture、`plan.md` Proof 區 | T1～T7-B、T9-A、T9-B、T10 | RPT-AC01～AC24 | #906 |
+| T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
+| T9-B | 樣板匯入／啟用 UI | `frontend/src/admin/reports/ReportTemplate*`、樣板路由與 tests | T4；重大畫面原型先依 README 核可；API 契約完成 | RPT-AC06～AC07、AC22 | #908 |
+| T10 | 預覽下載／列印、已核發與被取代版本下載、核發及狀態 UI | `frontend/src/admin/reports/ReportVersion*`、`ReportPreview*`、核發路由與 tests | T2、T5、T6；API 契約完成 | RPT-AC11～AC13、AC17、AC22 | #909 |
+
+## 並行分組
+
+每波任務先滿足依賴；同波任務不得共用來源、migration、manifest、build 目錄或測試資料。
+
+- **第 1 波**：T1（資料表與狀態 service）、T5（Docker/LibreOffice converter）可並行；T5 不依賴 T1～T4，僅以合成 DOCX 測試。
+- **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。
+- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴 #873 Company 欄位；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
+- **第 4 波**：T2 串接 API/pipeline，依賴 T1、T3、T5、T6；核發與來源 revision/hash 的共同鎖或 CAS 契約由 T2 與 T7-B 共同驗收，來源側參與時列入 T7-B 的工作範圍。
+- **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
+- **第 6 波**：T10 預覽、下載及核發 UI 等 T2/T5/T6 的 PDF/API 穩定後進行。
+- **第 7 波**：T8 最後整合驗收，補寫本計畫 Proof 的實際驗收證據。
+
+## 共用檔案與責任界線
+
+T1 實作檔案對應（#898，計畫調整）：模型為 `backend/app/models/reports.py`，
+並於既有 `backend/app/models/__init__.py` 註冊九個模型；狀態與系列政策為
+`backend/app/services/report_state.py`；單一 migration 為
+`backend/alembic/versions/a898d1e2f3a4_add_report_delivery_models.py`；
+雙資料庫驗收為 `backend/tests/db/test_reports.py`，替身狀態驗收為
+`backend/tests/services/test_report_state.py`。`Report.preview_stale` 是
+RPT-R11/R12 過期狀態的持久化欄位；共同稽核欄位沿用既有 mixin。
+`ReportGenerationAttempt.snapshot_id` 在快照擷取完成前可空，確保
+RPT-R11 的快照階段失敗也能留下 attempt；成功提交仍須關聯同份快照。
+狀態 service 僅接收 T2 已驗證的雙檔結果，不負責實際 Storage I/O、
+照片副本清理或來源與核發的 CAS。取消回傳預覽鍵供 T2 清理，
+snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage 引用
+清理仍由 T2 的復原契約負責。
+
+- T1 是唯一修改 Report migration 與資料模型定義的任務，必須列出全部新表；T1 的狀態測試以替身涵蓋狀態轉移，不承接 DOCX/PDF/Storage 的端到端失敗驗收。
+- T2 獨占共用 router 與 permission registry，負責串接快照、View Model、DOCX、PDF、Storage 與狀態，並定義來源更新和核發的 revision/hash compare-and-swap 契約。RPT-AC10、RPT-AC17、RPT-AC18 由 T2/T7-B/T8 依可驗收邊界承接，不重複放在 T1。
+- T7-A 與 T7-B 分別負責公司角色映射及照片引用守門；兩者不能共用實作檔。T9-A 不依賴 T4 樣板匯入 UI，T9-B 才依賴 T4；所有任務只改本規格與其程式責任範圍，不得跨改 `field-evidence` 或 `completion-validation` 規格。
+- T7-B 只由報告端註冊 checker；既有 `backend/app/services/evidence_office.py` 目前對已引用照片內業版編修回 409，和 FEV-R03/R10、RPT-AC21 相反，依 #842 修正報告引用註冊範圍；不改 FEV 照片流程。
+- T8 的計畫文件責任只限 `plan.md` Proof；不得更改 `spec.md` Proof 或用未實際執行的驗收宣稱 PASS。
+- 真實公司、業主、人名或客戶成品不可進 repository；模板與測試資料只能用去識別或合成內容。可提交 fixture 須標明合成資料。
+- 核發、取代與產製失敗的稽核事件依 `audit-log` 規則由 T2/T8 提出規格設計，事件欄位與代碼須有對應驗收。
+
+## 風險
+
+- 快照必須含可重現照片位元組，不能只存會被內業版編修覆蓋的 Evidence key；已核發照片副本存入報告 Storage 並保存 hash。
+- PDF 轉換器獨立先行，避免核心資料模型成為環境建置的前置阻塞；實際串接與狀態仍由 T2/T8 驗收。
+- Company 預設不可猜選；先以 Project.client_name 對應「業主」角色 Company，無唯一匹配才沿用 Project 既有 Company role 關係；仍多筆時留空並要求明確選擇。此為 RPT-R09 規格設計。
+- 照片引用僅已核發版本鎖定；草稿引用不鎖，來源異動標記草稿過期。
+
+## 驗證（Proof）
+
+| AC | 驗證方式 |
+|---|---|
+| RPT-AC01～AC05 | API/Service 驗證專案隔離、查詢、三層勾選、來源唯讀及單一 View Model 輸入。 |
+| RPT-AC06～AC08 | 使用合成 DOCX/Company 驗證欄位結構、版本及角色欄位空值處理。 |
+| RPT-AC09、AC19、AC24 | DB migration 與唯一性驗收，包含未釋放系列編號的部分唯一索引及 `(series_id, revision)` 永久唯一；欄位責任由 Report spec 對照 domain-model。 |
+| RPT-AC10～AC13、AC17～AC18 | 待核發預覽過期後不改表單直接重產，失敗回待核發、保留過期預覽並禁止核發，重試成功才可核發；pipeline 在快照、DOCX、PDF、Storage、核發各階段注入失敗與併發，驗證重試、正式檔核發時產生、舊版原子保留、唯一 key/hash。 |
+| RPT-AC14、AC21 | 呼叫既有 `register_report_reference_checker`；驗證草稿不鎖、核發引用阻止刪除／現場版替換、內業整理可行且照片 hash 副本不變。 |
+| RPT-AC15～AC16 | 以兩種不同欄位映射的合成 DOCX 及六類合成版面驗證相同 View Model 呈現不同、並驗證 LibreOffice 轉換。 |
+| RPT-AC20～AC22 | Company 角色候選、API 權限代碼及列版／樣板／取消草稿 UI 對照 spec 驗收條件。 |
+| RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
+| RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
+
+## 考慮過但沒採用的做法
+
+- 以瀏覽器列印 HTML 作為正式 PDF：不採用，DOCX 與 PDF 都是正式交付物，轉換須在目標 Docker 環境驗證。
+- 草稿每次重產都產生新版 Report：不採用（RPT-R12 規格設計），未核發草稿仍沿用同一 Report 與版次；嘗試和快照分開追溯。

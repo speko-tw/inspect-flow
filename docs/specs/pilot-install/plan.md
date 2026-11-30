@@ -58,6 +58,6 @@
 - DPL-AC09：同 image 的兩種 Nginx HTTPS 模式，含 UI 與資源狀態。
 - DPL-AC10：備份前資料、變更後資料、還原後資料三階段實測。
 - 首次設定補四分支單元測試；CI 驗 Compose 並 build image、health smoke，不 push。
-- 完整驗收及實際證據路徑：`/Users/kavy/.local/state/inspect-flow-handoff/codex-reports/w-758-r3.md`；原始 log 放同目錄的 `w-758-r3-evidence/`。
+- 完整驗收及實際證據路徑：`<handoff-artifacts>/codex-reports/w-758-r3.md`；原始 log 放同目錄的 `w-758-r3-evidence/`。`<handoff-artifacts>` 指 repo 外部的驗收產物根目錄。
 
 - 第 3 輪依負責人指示將原 AC09～AC11 重編為 AC08～AC10，消除缺號；T4 與 Proof 涵蓋原 AC10／AC11。

@@ -3,7 +3,7 @@
 **代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P8　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
-**被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 G-06、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
+**被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-74、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
 **凍結範圍**：`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱與啟用狀態）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
 ## 目的
@@ -191,11 +191,11 @@
 <a id="draft-others"></a>
 ### 其他實體（草稿）
 
-`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；其餘 `Template Item`、`Evidence Requirement`、`Report` 仍依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
+`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；`Report`、版本、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用的欄位一律由 [`report-delivery`](../report-delivery/spec.md) 定義，本規格只保留交接引用；其餘 `Template Item`、`Evidence Requirement` 依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
 
 ## 資料
 
-本規格定義下列實體的完整欄位；共通結構（UUID 主鍵、業務編號、建立與修改紀錄）由 `database-foundation` 定義，這裡只引用。以下逐一比對 G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）的理由和選項；各表列一個實體，避免以門檻總表取代實體相關性判讀。
+本規格定義下列實體的完整欄位；共通結構（UUID 主鍵、業務編號、建立與修改紀錄）由 `database-foundation` 定義，這裡只引用。以下逐一比對 KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）的理由和選項；各表列一個實體，避免以門檻總表取代實體相關性判讀。
 
 | 實體 | 共通結構（`database-foundation`） | 本規格定義 | 狀態 |
 |---|---|---|---|
@@ -214,34 +214,35 @@
 | Task 項目關聯 | — | Task 與 `ProjectInspectionItem` 多項目關聯（DOM-R57） | 凍結 |
 | Task 地點 | — | 選用分區及補充文字（DOM-R58） | 凍結 |
 | `Task Requirement Snapshot` | — | 每項 Task 項目的建立時需求及歷史責任（DOM-R57） | 凍結 |
+| Report 及交付實體 | — | 欄位與關聯由 [`report-delivery`](../report-delivery/spec.md) RPT-R20 定義；本規格不重複定義 | 草稿（G-07 部分裁定） |
 | 其他實體 | — | 見[其他實體](#draft-others) | 草稿 |
 
 關聯：`Company` 1—多 `User`（每位 `User` 至多連結一家，得沒有）；公司之間沒有階層；`User` 1—多 `ProjectMember`；`Project` 1—多 `ProjectMember`；`ProjectMember` 多—多 `Role`；`User` 1—多 `UserModulePermission`、1—多 `UserModuleDelegation`（模組權限不經 `Role`，DOM-R59）；`PermissionBundle` 與 `User` 之間沒有連結（DOM-R63）（見 [01-overview 實體關係](../../intents/01-overview.md#人員公司與權限的實體關係)）。內建 `admin` 不屬於任何公司（DOM-R50），`Company.created_by` 指向 `admin`，所以原本「`User.company_id` 與 `Company.created_by` 互相引用、必須在同一個交易建立」的限制不再成立（原 DOM-R11 已被取代）。
 
-**門檻比對**（依[部分凍結](../README.md#partial-freeze)規則 1，含其中的「例外：只用 ID 引用」）：逐條比對[開工門檻](../../intents/05-open-questions.md#gate)的 G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）的「為什麼要先決定」、選項原文與門檻摘要，搜尋人員、使用者、管理者、核可者、角色、權限、公司、成員、客戶、帳號、專案等字面。
+**門檻比對**（依[部分凍結](../README.md#partial-freeze)規則 1，含其中的「例外：只用 ID 引用」）：逐條比對[開工門檻](../../intents/05-open-questions.md#gate)的 KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）的「為什麼要先決定」、選項原文與門檻摘要，搜尋人員、使用者、管理者、核可者、角色、權限、公司、成員、客戶、帳號、專案等字面。
 
 | 實體 | 比對過的議題 | 字面命中 | 結論 | 理由 |
 |---|---|---|---|---|
-| `User` | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | interval 歸屬（KD-36）提到輸入 `Inspection Plan` 參數的**管理者**；報告選圖與核可（KD-34）涉及是否需要**核可者**（KD-34 已定不設獨立核可） | 無關，凍結 | KD-36 的「管理者」指輸入 `Inspection Plan` 參數的人，議題只在問 interval 放在哪一張表，不涉及 `User` 欄位。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61，未改變 `User` 欄位、狀態或規則。KD-34 由負責人依 #92 裁定不設獨立核可，該決定未改變 `User` 欄位、狀態或規則。 |
-| `Company` | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無 | 無關，凍結 | 門檻內沒有任何議題提到公司、客戶或組織 |
-| `Role` | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無直接命中；報告選圖與核可（KD-34）涉及的核可者與核可流程可能延伸到「誰有權核可」 | 無關，凍結 | KD-34 已由負責人依 #92 裁定不設獨立核可，故不需新增核可權限代碼，不改變 `Role` 的欄位或約束（[KD-25](../../intents/03-decisions-and-stack.md#kd-25)：系統存的是權限代碼，不是寫死的功能表） |
-| `ProjectMember` | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）以 `Project` UUID 組成 | 無關，凍結 | 路徑裡的是 `Project` 的 UUID，不是 `ProjectMember`，本身就不算命中 `ProjectMember`；`ProjectMember` 只以 UUID 外鍵引用 `Project`、`User`，不依賴 `Project` 的業務欄位 |
-| `Project`（業務欄位） | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02；同 `database-foundation` 的比對） | 無關，凍結 | 路徑只以 UUID 引用 `Project`，適用規則 1 的「只用 ID 引用」例外，結論同 `database-foundation`；門檻外的 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 已裁定（負責人，#71，2026-09-28），因此擴大凍結範圍，不再維持草稿 |
+| `User` | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | interval 歸屬（KD-36）提到輸入 `Inspection Plan` 參數的**管理者**；報告選圖與核可（KD-34）涉及是否需要**核可者**（KD-34 已定不設獨立核可） | 無關，凍結 | KD-36 的「管理者」指輸入 `Inspection Plan` 參數的人，議題只在問 interval 放在哪一張表，不涉及 `User` 欄位。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61，未改變 `User` 欄位、狀態或規則。KD-34 由負責人依 #92 裁定不設獨立核可，該決定未改變 `User` 欄位、狀態或規則。 |
+| `Company` | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無 | 無關，凍結 | 門檻內沒有任何議題提到公司、客戶或組織 |
+| `Role` | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無直接命中；報告選圖與核可（KD-34）涉及的核可者與核可流程可能延伸到「誰有權核可」 | 無關，凍結 | KD-34 已由負責人依 #92 裁定不設獨立核可，故不需新增核可權限代碼，不改變 `Role` 的欄位或約束（[KD-25](../../intents/03-decisions-and-stack.md#kd-25)：系統存的是權限代碼，不是寫死的功能表） |
+| `ProjectMember` | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）以 `Project` UUID 組成 | 無關，凍結 | 路徑裡的是 `Project` 的 UUID，不是 `ProjectMember`，本身就不算命中 `ProjectMember`；`ProjectMember` 只以 UUID 外鍵引用 `Project`、`User`，不依賴 `Project` 的業務欄位 |
+| `Project`（業務欄位） | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02；同 `database-foundation` 的比對） | 無關，凍結 | 路徑只以 UUID 引用 `Project`，適用規則 1 的「只用 ID 引用」例外，結論同 `database-foundation`；門檻外的 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 已裁定（負責人，#71，2026-09-28），因此擴大凍結範圍，不再維持草稿 |
 
 `User` 的命中屬於規則 1 的「只用 ID 引用」例外（不影響 `User` 本身），或只是泛稱。KD-34 已由負責人依 #92 裁定不設獨立核可，因此不要求新增 `User` 核可者欄位或 `Role` 核可權限；此決定不改變兩者的欄位、狀態或規則。
 
-新增的 `UserModulePermission`、`UserModuleDelegation`、`PermissionBundle`、建立者角色設定與 `Role.is_assignable`、`Role.is_external_allowed`、`User.is_external_collaborator`（DOM-R59～DOM-R75，#538）：逐條比對 G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）的原文，只有報告選圖與核可（KD-34）涉及的核可者、核可流程可能延伸到權限，但 KD-34 已裁定不設獨立核可，不需要新增核可類模組權限；其餘議題沒有提到人員、權限、模組或委派。結論：無關，凍結；理由同 `Role`、`ProjectMember`。
+新增的 `UserModulePermission`、`UserModuleDelegation`、`PermissionBundle`、建立者角色設定與 `Role.is_assignable`、`Role.is_external_allowed`、`User.is_external_collaborator`（DOM-R59～DOM-R75，#538）：逐條比對 KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）的原文，只有報告選圖與核可（KD-34）涉及的核可者、核可流程可能延伸到權限，但 KD-34 已裁定不設獨立核可，不需要新增核可類模組權限；其餘議題沒有提到人員、權限、模組或委派。結論：無關，凍結；理由同 `Role`、`ProjectMember`。
 
 <a id="projectzone-plan-task-門檻比對"></a>
 ### ProjectZone、Plan／Task 開工門檻比對
 
 | 實體 | 門檻與原文理由／選項比對 | 結論與理由 |
 |---|---|---|
-| `Inspection Plan` | interval 歸屬（KD-36）涉及 Plan：A 將未來 interval 放 Template，B 放 Plan 輸入；KD-36 已裁定 MVP 無 interval，故不納入 Plan 欄位。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `project_id` UUID，僅引用 Project，不改 Plan 欄位或規則；Task 儲存鍵路徑中的 `task_id` UUID 僅引用 Task，也不改 Plan。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可且報表一律使用內業版（KD-34、KD-35），當時比對：缺圖時能否出報表及圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 的刪除與保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62；G-06 是 Report 狀態；G-07 是 Report Snapshot 時點及版次；KD-54 是 Result 欄位，均未要求改 Plan 本身。KD-56 明列 Plan 狀態；已裁定規則依 KD-42／KD-56，剩餘狀態表示依 state-machines 規格設計明示。 | KD-36 的 MVP interval 欄位被明確排除；KD-32 的 `project_id`／`task_id` 只作 ID 引用，其餘門檻沒有改 Plan 欄位的選項。KD-56 有關，業務裁定與技術設計分開列明，不宣稱未裁定為負責人裁定。 |
-| `ProjectZone` | G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）都未涉及分區欄位；KD-58 已裁定專案可選分區及名稱唯一規則。 | 凍結 `ProjectZone` 的 Project 關聯、專案內名稱唯一性及 Task 引用限制；名稱長度與 trim/casefold 算法為規格設計（非負責人裁定）。 |
-| `Inspection Task` | interval 歸屬議題（KD-36）原文點名 Task，討論未來 interval 的歸屬／快照，但 KD-36 排除 MVP interval。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `<task_id>`；此 UUID 外鍵只引用 Task，依 README 規則 1「只用 ID 引用」例外，不改 Task 本身欄位或約束。KD-61 照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35），當時比對：缺圖與圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 刪除／保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62。以上均未要求 Task 欄位或狀態改動；G-06／G-07 僅 Report 狀態與 Report Snapshot。任務完成判定依賴 Result 資料（KD-54）與伺服器端覆核（PR-01、PR-16）；Result 與完成所需資料已由 KD-54 裁定，狀態轉換及伺服器覆核由 state-machines 負責。KD-56 明列 Task 狀態與更正例外；KD-58 裁定 Task 地點由選用分區與補充文字組成，MVP 有分區時必選、無分區時只填補充文字。 | 凍結 Task 對 Plan 關聯、地點欄位及需求 IP-R02～R10；KD-58 對分區及地點已有依據，分區／Task 同專案約束及欄位表示由規格設計收斂。KD-32 的 `task_id` 僅為 UUID 引用；完成所需資料依 KD-54，Task 狀態行為另由 state-machines 定義。其他 Evidence／Report／Result 門檻不改 Task 定義。 |
-| Task 項目關聯 | interval 歸屬議題（KD-36）：未來 interval 可能進 Snapshot，但不裁定關聯方式；MVP 不設 interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的現場編輯與上傳流程、KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認），見 KD-61、KD-62；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律用內業版，當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。上述議題均未要求 Task 項目關聯。G-06／G-07 與 KD-54 分別處理 Report 狀態／快照與 Result 欄位；沒有要求關聯表改動。KD-56／KD-55 明確要求標準變更影響特定項目，且負責人已裁定一個 Task 得含多項目。 | 凍結以明細關聯表達多項目與項目級變更的資料責任；表／子表表示法為規格設計。門檻其他選項不要求 Task 項目關聯變更。 |
-| `Task Requirement Snapshot` | interval 歸屬議題（KD-36）原文直接問 interval 要不要快照、兩種歸屬立場尚有未來分歧；KD-36 排除 MVP interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的上傳與編輯流程及 KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認）（KD-61、KD-62），影響 Snapshot 所參照的 Evidence 歷史，不改 Snapshot 建立時需求。KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35）；當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。G-06／G-07 的「為什麼要先決定」與選項原文限於 Report 狀態及 Report 自己的快照時點／DRAFT 覆寫；KD-54 是 Result 欄位。KD-03、PR-04 規定建立 Task 時必須有需求快照，KD-55 的修改、更正及作廢歷史依其裁定；新舊標準資料表示列規格設計。 | 凍結建立 Task 時保存需求與不靜默改寫歷史；interval 不進 MVP Snapshot。KD-32、KD-61、KD-34、KD-62、KD-54 與 G-06、G-07 不改 Snapshot 業務欄位；KD-56 沒有涵蓋的資料表示維持規格設計（非負責人裁定）。 |
+| `Inspection Plan` | interval 歸屬（KD-36）涉及 Plan：A 將未來 interval 放 Template，B 放 Plan 輸入；KD-36 已裁定 MVP 無 interval，故不納入 Plan 欄位。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `project_id` UUID，僅引用 Project，不改 Plan 欄位或規則；Task 儲存鍵路徑中的 `task_id` UUID 僅引用 Task，也不改 Plan。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可且報表一律使用內業版（KD-34、KD-35），當時比對：缺圖時能否出報表及圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 的刪除與保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62；KD-74 是 Report 狀態；G-07 是 Report Snapshot 時點及版次；KD-54 是 Result 欄位，均未要求改 Plan 本身。KD-56 明列 Plan 狀態；已裁定規則依 KD-42／KD-56，剩餘狀態表示依 state-machines 規格設計明示。 | KD-36 的 MVP interval 欄位被明確排除；KD-32 的 `project_id`／`task_id` 只作 ID 引用，其餘門檻沒有改 Plan 欄位的選項。KD-56 有關，業務裁定與技術設計分開列明，不宣稱未裁定為負責人裁定。 |
+| `ProjectZone` | KD-74、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-56、KD-61、KD-62）都未涉及分區欄位；KD-58 已裁定專案可選分區及名稱唯一規則。 | 凍結 `ProjectZone` 的 Project 關聯、專案內名稱唯一性及 Task 引用限制；名稱長度與 trim/casefold 算法為規格設計（非負責人裁定）。 |
+| `Inspection Task` | interval 歸屬議題（KD-36）原文點名 Task，討論未來 interval 的歸屬／快照，但 KD-36 排除 MVP interval。架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）含 `<task_id>`；此 UUID 外鍵只引用 Task，依 README 規則 1「只用 ID 引用」例外，不改 Task 本身欄位或約束。KD-61 照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35），當時比對：缺圖與圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定；KD-62 刪除／保留政策另依負責人裁定（#542，2026-10-13 確認），見 KD-62。以上均未要求 Task 欄位或狀態改動；KD-74／G-07 僅 Report 狀態與 Report Snapshot。任務完成判定依賴 Result 資料（KD-54）與伺服器端覆核（PR-01、PR-16）；Result 與完成所需資料已由 KD-54 裁定，狀態轉換及伺服器覆核由 state-machines 負責。KD-56 明列 Task 狀態與更正例外；KD-58 裁定 Task 地點由選用分區與補充文字組成，MVP 有分區時必選、無分區時只填補充文字。 | 凍結 Task 對 Plan 關聯、地點欄位及需求 IP-R02～R10；KD-58 對分區及地點已有依據，分區／Task 同專案約束及欄位表示由規格設計收斂。KD-32 的 `task_id` 僅為 UUID 引用；完成所需資料依 KD-54，Task 狀態行為另由 state-machines 定義。其他 Evidence／Report／Result 門檻不改 Task 定義。 |
+| Task 項目關聯 | interval 歸屬議題（KD-36）：未來 interval 可能進 Snapshot，但不裁定關聯方式；MVP 不設 interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的現場編輯與上傳流程、KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認），見 KD-61、KD-62；KD-34 由負責人依 #92 裁定不設獨立核可、報表一律用內業版，當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。上述議題均未要求 Task 項目關聯。KD-74／G-07 與 KD-54 分別處理 Report 狀態／快照與 Result 欄位；沒有要求關聯表改動。KD-56／KD-55 明確要求標準變更影響特定項目，且負責人已裁定一個 Task 得含多項目。 | 凍結以明細關聯表達多項目與項目級變更的資料責任；表／子表表示法為規格設計。門檻其他選項不要求 Task 項目關聯變更。 |
+| `Task Requirement Snapshot` | interval 歸屬議題（KD-36）原文直接問 interval 要不要快照、兩種歸屬立場尚有未來分歧；KD-36 排除 MVP interval。KD-32 的照片版本模型由負責人依 #90 裁定（KD-32）；KD-61 的上傳與編輯流程及 KD-62 的刪除與保留政策分別由負責人裁定（#542，2026-10-13 確認）（KD-61、KD-62），影響 Snapshot 所參照的 Evidence 歷史，不改 Snapshot 建立時需求。KD-34 由負責人依 #92 裁定不設獨立核可、報表一律使用內業版（KD-34、KD-35）；當時比對：缺圖能否出報表與每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖能否出報表仍未定。KD-74／G-07 的「為什麼要先決定」與選項原文限於 Report 狀態及 Report 自己的快照時點／DRAFT 覆寫；KD-54 是 Result 欄位。KD-03、PR-04 規定建立 Task 時必須有需求快照，KD-55 的修改、更正及作廢歷史依其裁定；新舊標準資料表示列規格設計。 | 凍結建立 Task 時保存需求與不靜默改寫歷史；interval 不進 MVP Snapshot。KD-32、KD-61、KD-34、KD-62、KD-54 與 KD-74、G-07 不改 Snapshot 業務欄位；KD-56 沒有涵蓋的資料表示維持規格設計（非負責人裁定）。 |
 
 ### Plan／Task 開工門檻逐項比對
 
@@ -252,8 +253,8 @@
 | KD-61：Evidence 編輯時序 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-61](../../intents/03-decisions-and-stack.md#kd-61) | 否；不影響 Plan／Task，本單不判定 Evidence 凍結 |
 | KD-34：Evidence 核可與報表選圖 | 負責人依 #92 部分裁定：不設獨立核可，報表一律使用內業版；當時比對：缺圖時能否出報表及每項圖片選用細節仍未定；現況：圖片選用依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)，缺圖時能否出報表仍未定 | [KD-34](../../intents/03-decisions-and-stack.md#kd-34)、[KD-35](../../intents/03-decisions-and-stack.md#kd-35) | 否；未定餘項屬 Evidence／Report，不凍結該等實體 |
 | KD-62：Evidence 刪除與保留 | 已決定；負責人裁定（#542，2026-10-13 確認） | [KD-62](../../intents/03-decisions-and-stack.md#kd-62) | 否；不影響 Plan／Task，本單不判定 Evidence 凍結 |
-| G-06：Report 狀態 | 部分裁定，其他狀態未定 | [G-06](../../intents/05-open-questions.md#g-06)、[KD-57](../../intents/03-decisions-and-stack.md#kd-57) | 否；不凍結 Report 實體 |
-| G-07：Report Snapshot 與版次 | 未裁定，限制 report-delivery | [G-07](../../intents/05-open-questions.md#g-07) | 否；不凍結 Report 實體 |
+| KD-74：Report 狀態 | 已由 report-delivery 定義 | [KD-74](../../intents/03-decisions-and-stack.md#kd-74) | 否；不凍結 Report 實體 |
+| G-07：Report Snapshot 與版次 | 已部分裁定；RPT-R12 草稿更新方案待團隊審查採納，僅限制 report-delivery | [G-07](../../intents/05-open-questions.md#g-07) | 否；不凍結 Report 實體 |
 | KD-54：Result 語意與任務完成判定 | 已裁定；KD-54 已解除 Result 必要資料門檻 | [KD-54](../../intents/03-decisions-and-stack.md#kd-54) | 否；不凍結 Result 實體，Task 狀態行為由 state-machines 定義 |
 | KD-56：Plan／Task 狀態例外 | 已裁定行為依 KD-42、KD-55～KD-57；其餘表示細節在本規格明標為規格設計（非負責人裁定） | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55) | 否；僅凍結本規格列出的資料關聯與歷史責任，不宣稱未裁定業務規則已裁定 |
 
@@ -592,7 +593,7 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 - 規格澄清（規格設計，非負責人裁定，[#553](https://github.com/speko-tw/inspect-flow/issues/553)，PR #544 延後項）：DOM-R64、DOM-R20、DOM-AC60 建立者角色一律保留 `project.read`（實作前必修，否則建立者看不到自己開的專案），錯誤碼說明改「須保留三項」；DOM-R73、DOM-AC70 補內部改外部通過後也寫稽核；`GET /me/projects` 對 Admin 與 `has_project_access` 的對齊說明，並寫明每專案 `has_office_access` 依 AUT-R19 計有效權限 — [#553](https://github.com/speko-tw/inspect-flow/issues/553)
 - 規格澄清（規格設計，非負責人裁定，[#553](https://github.com/speko-tw/inspect-flow/issues/553)，PR #563 第 1 輪審查）：DOM-AC50 的每專案 `has_office_access` 改依 AUT-R19 以有效權限計；DOM-R20、DOM-R64 依據欄註明「檢視專案」第三項為規格設計並引 07 圖 3 — [#553](https://github.com/speko-tw/inspect-flow/issues/553)
 - 規格澄清（負責人指示，#105）：「其他實體（草稿）」改指向 `field-evidence` 與 `completion-validation` 的實體定義；不改凍結範圍與既有需求 — [負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093842135)
-- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態；建立者角色三項下限（含 `project.read`）改引 KD-69，標為負責人裁定（2026-10-13） — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
+- 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態；建立者角色三項下限（含 `project.read`）改引 KD-69，標為負責人裁定（2026-10-13） — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
 
 - 範圍變更（負責人指示，#515）：新增 User.appearance 三態欄位、預設與資料庫約束，單一 migration 回填與降升版驗收 DOM-AC77 — [負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)
 
