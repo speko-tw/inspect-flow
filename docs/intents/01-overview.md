@@ -105,7 +105,7 @@ flowchart LR
 - **Phase 5 — Field UI & Admin Dashboard（現場介面與管理後台）**：今日任務、任務詳情、證據檢查清單、狀態；後台交付原定的今日工作量、完成數、完成率、專案進度、工程師進度、唯讀總覽、管理畫面及 Dashboard 查詢 API。完成數與完成率於 0.5.x 依 Task 狀態計算，0.7.x 完成驗證上線後，同一指標改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)）；沒有其他需依證據或伺服器完成驗證才得出的指標。
 - **Phase 6 — Evidence（證據）**：拍照、現場編修並確認產生現場版、上傳、內業加工產生內業版（內業之後編修直接更新內業版本身，不另存新版本）、儲存、Evidence 紀錄（見 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-61](03-decisions-and-stack.md#kd-61)）。
 - **Phase 7 — Completion Validation（完成驗證）**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不因完成驗證另拆儀表板指標；另依 [KD-74](03-decisions-and-stack.md#kd-74) 顯示查核計畫逾期及未設日期資訊，只顯示、不通知、不碰施工進度；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。
-- **Phase 8 — Formal Report Delivery**：Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。完整簽核流程**得**先用空白簽名欄簡化；正式流程見 [OQ-07](05-open-questions.md#oq-07)（依據：架構基準 §15、§20.12）。
+- **Phase 8 — Formal Report Delivery**：Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。MVP 簽名欄留白並列印後親筆簽名，角色由樣板決定（[KD-76](03-decisions-and-stack.md#kd-76)；其他簽核流程仍待另行裁定）（依據：架構基準 §15、§20.12）。
 
 - **Phase 9 — Pilot Deployment**：客戶伺服器部署與上線已依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。Docker 試用部署已提前在 0.6.x（#758）落地：單一 Linux 主機、Docker Compose、持久化儲存；瀏覽器經主機反向代理 HTTPS 連入，代理以 HTTP 轉送同時提供前端與 API 的單一容器（見 [KD-09](03-decisions-and-stack.md#kd-09)）。
 - **Phase 10 — Pilot Hardening & Release Readiness（試營運強化與發布整備）**：依試營運回饋修正問題，強化效能、資安與維運，驗證相容性、備份／還原及報告正確性，完成發布整備。
@@ -169,7 +169,7 @@ Corporate SSO                            檢查時機／停留點
 
 ## 架構占位（placeholder）與業務決策的界線
 
-專案欄位（[KD-39](03-decisions-and-stack.md#kd-39)）、人員欄位（[KD-45](03-decisions-and-stack.md#kd-45)、[KD-46](03-decisions-and-stack.md#kd-46)）、地點與工項（[KD-40](03-decisions-and-stack.md#kd-40)、[KD-58](03-decisions-and-stack.md#kd-58)）、查核規則（[KD-36](03-decisions-and-stack.md#kd-36)）與 Result 的三種結果及必填內容（[KD-54](03-decisions-and-stack.md#kd-54)）都已裁定；不符合後的簡易改善追蹤依 [KD-65](03-decisions-and-stack.md#kd-65)（不做限期提醒與自動通知，也不依標準值自動判定，嚴重度不阻擋任務完成），完整缺失（Defect）管理與更進階的改善流程不在 KD-65 範圍；仍待決議的是報表版面與簽核流程，見 [OQ-07](05-open-questions.md#oq-07)。來源範例不是定案規格；完整清單見 [05-open-questions.md](05-open-questions.md)（依據：架構基準 §0、§12、§38–39）。
+專案欄位（[KD-39](03-decisions-and-stack.md#kd-39)）、人員欄位（[KD-45](03-decisions-and-stack.md#kd-45)、[KD-46](03-decisions-and-stack.md#kd-46)）、地點與工項（[KD-40](03-decisions-and-stack.md#kd-40)、[KD-58](03-decisions-and-stack.md#kd-58)）、查核規則（[KD-36](03-decisions-and-stack.md#kd-36)）與 Result 的三種結果及必填內容（[KD-54](03-decisions-and-stack.md#kd-54)）都已裁定；不符合後的簡易改善追蹤依 [KD-65](03-decisions-and-stack.md#kd-65)（不做限期提醒與自動通知，也不依標準值自動判定，嚴重度不阻擋任務完成），完整缺失（Defect）管理與更進階的改善流程不在 KD-65 範圍；報表版面與 MVP 範圍依 [KD-76](03-decisions-and-stack.md#kd-76)；仍待決議的是樣板匯入格式與缺圖處理，見 [OQ-07](05-open-questions.md#oq-07)。來源範例不是定案規格；完整清單見 [05-open-questions.md](05-open-questions.md)（依據：架構基準 §0、§12、§38–39）。
 
 ## 架構總圖
 
@@ -242,7 +242,7 @@ flowchart LR
 
 - 報表資料由後端重新組裝，前端不拼正式文件（見 [PR-06](02-principles.md#pr-06)）。
 - DOCX 與 PDF 共用同一份 Report View Model，確保兩種格式內容一致。
-- 正式環境採用哪一種 DOCX → PDF 轉換工具待定（見 [OQ-15](05-open-questions.md#oq-15)）。
+- 正式環境採用 LibreOffice Headless 並隨 Docker 部署，0.8.x 實測、0.9.x 上線前複核（[PDF 轉換](03-decisions-and-stack.md#stack-report-pdf)）。
 
 ### 主要實體關係
 
