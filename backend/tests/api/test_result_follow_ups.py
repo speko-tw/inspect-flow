@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Evidence,
@@ -13,22 +14,36 @@ from app.models import (
     InspectionResult,
     InspectionTask,
     ResultFollowUp,
+    Role,
+    RolePermission,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+    TaskSnapshotPoint,
 )
 from tests.api.query_count import select_count
 from tests.api.test_completion_validation import _complete, _ready
 from tests.api.test_evidence_upload import _jpeg, _upload
+from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_voiding import _change
 from tests.api.test_results_write import _put, _result_world
 
 
-def _completed_defects(world, db_session, monkeypatch, tmp_path):
+def _completed_defects(
+    world, db_session, monkeypatch, tmp_path, outcomes=None
+):
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
-    for point in world["points"]:
-        response = _put(
-            world,
-            {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"},
-            point_id=point.source_point_id,
+    outcomes = outcomes or ["FAIL"] * len(world["points"])
+    for point, outcome in zip(world["points"], outcomes, strict=True):
+        body = (
+            {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"}
+            if outcome == "FAIL"
+            else (
+                {"outcome": "NA", "na_reason": "未施作"}
+                if outcome == "NA"
+                else {"outcome": "PASS", "comment": "符合"}
+            )
         )
+        response = _put(world, body, point_id=point.source_point_id)
         assert response.status_code == 201, response.text
     uploaded = _upload(
         world,
@@ -139,6 +154,46 @@ def test_follow_up_history_and_latest_state_are_append_only(
     assert task.json()["improved_count"] == 0
 
 
+def test_office_user_can_register_and_read_follow_up(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    world = _result_world(db_session, make_client)
+    office_role = db_session.scalar(
+        select(Role).where(Role.name == "API planning reader")
+    )
+    assert office_role is not None
+    office_role.permission_codes.extend(
+        [
+            RolePermission(code="inspection_result.read"),
+            RolePermission(code="inspection_result.follow_up"),
+        ]
+    )
+    db_session.commit()
+    task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+
+    saved = world["reader"].post(
+        _url(world, point_id),
+        json={"outcome": "NOT_IMPROVED", "note": "持續追蹤"},
+    )
+    assert saved.status_code == 201, saved.text
+    history = world["reader"].get(_url(world, point_id))
+    assert history.status_code == 200, history.text
+    assert history.json()["items"][0]["outcome"] == "NOT_IMPROVED"
+    results = world["reader"].get(
+        f"/api/v1/inspection-tasks/{task_id}/results"
+    )
+    assert results.status_code == 200, results.text
+    points = [
+        point
+        for item in results.json()["items"]
+        for point in item["points"]
+        if point["point_id"] == str(point_id)
+    ]
+    assert points[0]["result"]["follow_up"]["status"] == "NOT_IMPROVED"
+    assert points[0]["result"]["follow_up"]["count"] == 1
+
+
 def test_follow_up_invalid_targets_required_photo_and_authorization(
     db_session, make_client, monkeypatch, tmp_path
 ):
@@ -190,6 +245,11 @@ def test_follow_up_invalid_targets_required_photo_and_authorization(
         json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
     )
     assert inspect_only.status_code == 403
+    plain_denied = world["plain"].post(
+        url,
+        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+    )
+    assert plain_denied.status_code == 403
 
     audit_rows = list(db_session.scalars(select(AuditLog)))
     assert not any(
@@ -234,6 +294,137 @@ def test_follow_up_rejects_photo_uploaded_for_another_result(
     assert db_session.scalar(select(ResultFollowUp)) is None
 
 
+@pytest.mark.parametrize("target_outcome", ["PASS", "NA", "VOIDED"])
+def test_follow_up_photo_and_registration_reject_invalid_targets(
+    db_session, make_client, monkeypatch, tmp_path, target_outcome
+):
+    world = _result_world(db_session, make_client)
+    outcomes = ["FAIL"] * len(world["points"])
+    outcomes[0] = "FAIL" if target_outcome == "VOIDED" else target_outcome
+    _, _ = _completed_defects(
+        world, db_session, monkeypatch, tmp_path, outcomes=outcomes
+    )
+    point_id = world["points"][0].source_point_id
+    if target_outcome == "VOIDED":
+        result = db_session.scalar(
+            select(InspectionResult).where(
+                InspectionResult.task_id == UUID(world["task_id"]),
+                InspectionResult.source_point_id == point_id,
+            )
+        )
+        assert result is not None
+        result.voided_at = utc_now()
+        result.void_reason = "STANDARD_CHANGED"
+        db_session.commit()
+
+    register = world["admin"].post(
+        _url(world, point_id),
+        json={"outcome": "NOT_IMPROVED", "note": "追蹤"},
+    )
+    assert register.status_code == 422
+    assert register.json()["error"]["code"] == (
+        "inspection_result.follow_up_target_invalid"
+    )
+
+    image = _jpeg()
+    upload = world["admin"].post(
+        _url(world, point_id, "follow-up-photos"),
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "capture_source": "library",
+        },
+        files={"file": ("follow-up.jpg", image, "image/jpeg")},
+    )
+    assert upload.status_code == 422
+    assert upload.json()["error"]["code"] == (
+        "inspection_result.follow_up_target_invalid"
+    )
+    assert db_session.scalar(select(ResultFollowUp)) is None
+
+
+def test_follow_up_rejects_unknown_and_other_task_photos(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    world = _result_world(db_session, make_client)
+    task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+
+    other_plan_id, other_task_id = _dispatched_field_task(
+        world, "另一個照片任務"
+    )
+    started = world["field"].post(
+        f"/api/v1/inspection-tasks/{other_task_id}:start"
+    )
+    assert started.status_code == 200, started.text
+    other_item = db_session.scalar(
+        select(TaskInspectionItem).where(
+            TaskInspectionItem.task_id == UUID(other_task_id)
+        )
+    )
+    assert other_item is not None
+    other_snapshot = db_session.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == other_item.id
+        )
+    )
+    assert other_snapshot is not None
+    other_points = list(
+        db_session.scalars(
+            select(TaskSnapshotPoint)
+            .where(TaskSnapshotPoint.snapshot_id == other_snapshot.id)
+            .order_by(TaskSnapshotPoint.sequence)
+        )
+    )
+    other_world = dict(world)
+    other_world.update(
+        task_id=other_task_id,
+        plan_id=other_plan_id,
+        task_item=other_item,
+        points=other_points,
+    )
+    for point in other_points:
+        saved = _put(
+            other_world,
+            {"outcome": "FAIL", "severity": "MINOR", "comment": "待改善"},
+            point_id=point.source_point_id,
+        )
+        assert saved.status_code == 201, saved.text
+    image = _jpeg()
+    uploaded = _upload(
+        other_world,
+        UUID(other_task_id),
+        other_item.id,
+        [point.source_point_id for point in other_points],
+        image,
+        uuid4(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    completed = _complete(other_world)
+    assert completed.status_code == 200, completed.text
+
+    invalid_photo_ids = [uuid4(), UUID(uploaded.json()["id"])]
+    for photo_id in invalid_photo_ids:
+        rejected = world["admin"].post(
+            _url(world, point_id),
+            json={
+                "outcome": "IMPROVED",
+                "note": "完成",
+                "photo_ids": [str(photo_id)],
+            },
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["error"]["code"] == (
+            "inspection_result.follow_up_invalid"
+        )
+        assert rejected.json()["error"]["fields"] == [
+            {"path": "/photo_ids", "code": "field.invalid"}
+        ]
+
+    assert db_session.get(InspectionTask, task_id).status == "COMPLETED"
+    assert db_session.scalar(select(ResultFollowUp)) is None
+
+
 @pytest.mark.parametrize("state", ["IN_PROGRESS", "CANCELLED", "ARCHIVED"])
 def test_follow_up_requires_completed_unarchived_task(
     db_session, make_client, monkeypatch, tmp_path, state
@@ -270,6 +461,25 @@ def test_follow_up_requires_completed_unarchived_task(
     )
     assert response.json()["error"]["code"] == expected, response.text
     assert db_session.scalar(select(ResultFollowUp)) is None
+
+    image = _jpeg()
+    upload = world["admin"].post(
+        _url(world, world["points"][0].source_point_id, "follow-up-photos"),
+        headers={"Idempotency-Key": str(uuid4())},
+        data={
+            "sha256": hashlib.sha256(image).hexdigest(),
+            "capture_source": "library",
+        },
+        files={"file": ("follow-up.jpg", image, "image/jpeg")},
+    )
+    assert upload.status_code == 409
+    assert upload.json()["error"]["code"] == expected, upload.text
+    assert (
+        db_session.scalar(
+            select(Evidence).where(Evidence.follow_up_id.is_not(None))
+        )
+        is None
+    )
 
 
 def test_standard_change_preserves_follow_up_and_its_photo(
