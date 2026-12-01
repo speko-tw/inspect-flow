@@ -18,7 +18,7 @@ docker run --rm --read-only --network none --cap-drop ALL \
 
 `.github/workflows/report-pdf.yml` 在獨立 Docker job 執行相同驗收，不因本機缺 LibreOffice 或 Docker 就略過 CI。工具缺失、中文無法抽取、未嵌入 CJK 字型、圖消失、表格兩欄錯位、頁數／頁碼／表頭錯誤都會失敗。PNG 留供人工版面複核；自動檢查不等於正式上線前的版面核可（RPT-R17）。
 
-CI 另以相同原始碼、相同 base image，移除 LibreOffice/fontconfig/Noto 安裝層重建對照 image，輸出 production image 的 `docker image inspect .Size` 回報值及差值（bytes）；不將驗收專用 Poppler 算入正式 image。第一次實測數字見 PR 與 CI artifact 的 `image-size.txt`，不預估或宣稱未執行的結果。此數值依 CI 的 Docker image store 計量，不另宣稱為未壓縮層大小或 registry 下載大小；計量定義依 [Docker ImageInspect](https://docs.docker.com/reference/api/engine/version/v1.57/schemas/ImageInspect/)。
+CI 另以相同原始碼、相同 base image，僅移除新增的 LibreOffice/fontconfig/Noto 套件與 `fc-cache` 指令，保留既有 `tzdata` 安裝及 apt 清理步驟，重建對照 image，輸出 production image 的 `docker image inspect .Size` 回報值及差值（bytes）；不將驗收專用 Poppler 算入正式 image。第一次實測數字見 PR 與 CI artifact 的 `image-size.txt`，不預估或宣稱未執行的結果。此數值依 CI 的 Docker image store 計量，不另宣稱為未壓縮層大小或 registry 下載大小；計量定義依 [Docker ImageInspect](https://docs.docker.com/reference/api/engine/version/v1.57/schemas/ImageInspect/)。
 
 ## 契約與 #894 整合
 

@@ -39,8 +39,13 @@ jobs:
           text = Path('Dockerfile').read_text()
           start = text.index('# RPT-R17：')
           end = text.index('# 固定 UID/GID', start)
+          # 對照保留既有時區安裝與清理，只排除新增轉檔成本。
+          baseline = text[start:end].replace(
+              'tzdata libreoffice-writer fonts-noto-cjk fontconfig',
+              'tzdata',
+          ).replace('    && fc-cache -f ' + chr(92) + '\n', '')
           Path('/tmp/report-pdf-baseline.Dockerfile').write_text(
-              text[:start] + text[end:]
+              text[:start] + baseline + text[end:]
           )
           PY
           docker build --target production \
