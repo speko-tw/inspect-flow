@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
@@ -30,6 +31,9 @@ class ResultFollowUp(AuditMixin, TimestampedBase):
     )
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
+    created_by_snapshot: Mapped[dict] = mapped_column(
+        JSON(none_as_null=True), nullable=False
+    )
 
     __table_args__ = (
         ForeignKeyConstraint(

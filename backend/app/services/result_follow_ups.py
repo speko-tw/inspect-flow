@@ -12,6 +12,7 @@ from app.api.time_format import format_utc
 from app.db.base import uuid7
 from app.db.clock import utc_now
 from app.models import (
+    Company,
     Evidence,
     InspectionPlan,
     InspectionResult,
@@ -49,6 +50,17 @@ def authorize_follow_up(
     if task.status == "DRAFT":
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     return task
+
+
+def _identity_snapshot(db: Session, user: User) -> dict:
+    """CMV-R22：改善登記保留寫入當下的結構化身分。"""
+    company = db.get(Company, user.company_id) if user.company_id else None
+    return {
+        "name_zh": user.name_zh,
+        "company_name": company.name if company else None,
+        "department": user.department,
+        "is_external_collaborator": user.is_external_collaborator,
+    }
 
 
 def _lock_completed_task(db: Session, task_id: UUID, user: User):
@@ -177,17 +189,24 @@ def read_follow_ups(
     point_id: UUID,
     user: User,
     *,
+    result_id: UUID | None,
     cursor: str | None,
     limit: int,
 ) -> dict:
     """CMV-AC17：回傳項次複查歷史與照片 metadata，不含儲存鍵。"""
     authorize_follow_up(db, task_id, user)
+    statement = select(InspectionResult).where(
+        InspectionResult.task_id == task_id,
+        InspectionResult.source_point_id == point_id,
+        InspectionResult.outcome == "FAIL",
+    )
+    if result_id is not None:
+        statement = statement.where(InspectionResult.id == result_id)
     result = db.scalar(
-        select(InspectionResult).where(
-            InspectionResult.task_id == task_id,
-            InspectionResult.source_point_id == point_id,
-            InspectionResult.outcome == "FAIL",
-            InspectionResult.voided_at.is_(None),
+        statement.order_by(
+            case((InspectionResult.voided_at.is_(None), 0), else_=1),
+            InspectionResult.created_at.desc(),
+            InspectionResult.id.desc(),
         )
     )
     if result is None:
@@ -216,6 +235,7 @@ def read_follow_ups(
                 "id": str(row.id),
                 "outcome": row.outcome,
                 "note": row.note,
+                "created_by": row.created_by_snapshot,
                 "photos": photos[row.id],
                 "created_at": format_utc(row.created_at),
             }
@@ -314,6 +334,7 @@ def register_follow_up(
         result_id=result.id,
         outcome=outcome,
         note=normalized,
+        created_by_snapshot=_identity_snapshot(db, user),
         created_by=user.id,
         updated_by=user.id,
     )

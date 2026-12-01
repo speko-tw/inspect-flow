@@ -1,14 +1,18 @@
 """CMV-AC17、AC18、AC20、AC26：改善複查 API 與照片關聯。"""
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
 from app.models import (
     AuditLog,
+    Company,
     Evidence,
     InspectionPlan,
     InspectionResult,
@@ -19,6 +23,7 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
+    User,
 )
 from tests.api.query_count import select_count
 from tests.api.test_completion_validation import _complete, _ready
@@ -180,6 +185,30 @@ def test_office_user_can_register_and_read_follow_up(
     history = world["reader"].get(_url(world, point_id))
     assert history.status_code == 200, history.text
     assert history.json()["items"][0]["outcome"] == "NOT_IMPROVED"
+    follow_up = db_session.scalar(select(ResultFollowUp))
+    assert follow_up is not None
+    snapshot = history.json()["items"][0]["created_by"]
+    reader = db_session.get(User, follow_up.created_by)
+    assert reader is not None
+    company = (
+        db_session.get(Company, reader.company_id)
+        if reader.company_id
+        else None
+    )
+    assert snapshot == {
+        "name_zh": reader.name_zh,
+        "company_name": company.name if company else None,
+        "department": reader.department,
+        "is_external_collaborator": reader.is_external_collaborator,
+    }
+    reader.name_zh = "已修改姓名"
+    reader.department = "已修改單位"
+    db_session.commit()
+    history_after_profile_change = world["reader"].get(_url(world, point_id))
+    assert history_after_profile_change.status_code == 200
+    assert history_after_profile_change.json()["items"][0]["created_by"] == (
+        snapshot
+    )
     results = world["reader"].get(
         f"/api/v1/inspection-tasks/{task_id}/results"
     )
@@ -439,7 +468,24 @@ def test_follow_up_requires_completed_unarchived_task(
     task = db_session.get(InspectionTask, task_id)
     plan = db_session.get(InspectionPlan, UUID(world["plan_id"]))
     assert task is not None and plan is not None
+    replay_key = uuid4()
+    replay_image = _jpeg()
+    first_upload = None
     if state == "ARCHIVED":
+        first_upload = world["admin"].post(
+            _url(
+                world,
+                world["points"][0].source_point_id,
+                "follow-up-photos",
+            ),
+            headers={"Idempotency-Key": str(replay_key)},
+            data={
+                "sha256": hashlib.sha256(replay_image).hexdigest(),
+                "capture_source": "library",
+            },
+            files={"file": ("follow-up.jpg", replay_image, "image/jpeg")},
+        )
+        assert first_upload.status_code == 201, first_upload.text
         plan.is_archived = True
         db_session.commit()
     elif state == "CANCELLED":
@@ -462,22 +508,116 @@ def test_follow_up_requires_completed_unarchived_task(
     assert response.json()["error"]["code"] == expected, response.text
     assert db_session.scalar(select(ResultFollowUp)) is None
 
-    image = _jpeg()
+    image = replay_image if state == "ARCHIVED" else _jpeg()
     upload = world["admin"].post(
         _url(world, world["points"][0].source_point_id, "follow-up-photos"),
-        headers={"Idempotency-Key": str(uuid4())},
+        headers={"Idempotency-Key": str(replay_key)},
         data={
             "sha256": hashlib.sha256(image).hexdigest(),
             "capture_source": "library",
         },
         files={"file": ("follow-up.jpg", image, "image/jpeg")},
     )
-    assert upload.status_code == 409
-    assert upload.json()["error"]["code"] == expected, upload.text
+    if state == "ARCHIVED":
+        assert first_upload is not None
+        assert upload.status_code == 200, upload.text
+        assert upload.json()["id"] == first_upload.json()["id"]
+    else:
+        assert upload.status_code == 409
+        assert upload.json()["error"]["code"] == expected, upload.text
     assert (
         db_session.scalar(
             select(Evidence).where(Evidence.follow_up_id.is_not(None))
         )
+        is None
+    )
+
+
+@pytest.mark.parametrize("wait_stage", ["multipart", "image_slot"])
+def test_follow_up_upload_rechecks_revoked_permission_after_wait(
+    db_session,
+    engine,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    wait_stage,
+):
+    import app.api.v1.result_follow_ups as follow_up_api
+
+    world = _result_world(db_session, make_client)
+    role = db_session.scalar(
+        select(Role).where(Role.name == "API planning reader")
+    )
+    assert role is not None
+    role.permission_codes.extend(
+        [
+            RolePermission(code="inspection_result.read"),
+            RolePermission(code="inspection_result.follow_up"),
+        ]
+    )
+    db_session.commit()
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    waiting = Event()
+    release = Event()
+    original_parser = follow_up_api._parse_evidence_form
+    original_run_sync = follow_up_api.to_thread.run_sync
+
+    async def pause_parser(request, max_file_bytes):
+        form = await original_parser(request, max_file_bytes)
+        waiting.set()
+        if not release.wait(timeout=15):
+            raise TimeoutError("test did not release multipart parser")
+        return form
+
+    async def pause_worker(function, *args, **kwargs):
+        waiting.set()
+        if not release.wait(timeout=15):
+            raise TimeoutError("test did not release image slot")
+        return await original_run_sync(function, *args, **kwargs)
+
+    if wait_stage == "multipart":
+        monkeypatch.setattr(
+            follow_up_api, "_parse_evidence_form", pause_parser
+        )
+    else:
+        monkeypatch.setattr(follow_up_api.to_thread, "run_sync", pause_worker)
+
+    image = _jpeg()
+    key = uuid4()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(
+                world["reader"].post,
+                _url(
+                    world,
+                    world["points"][0].source_point_id,
+                    "follow-up-photos",
+                ),
+                headers={"Idempotency-Key": str(key)},
+                data={
+                    "sha256": hashlib.sha256(image).hexdigest(),
+                    "capture_source": "library",
+                },
+                files={"file": ("follow-up.jpg", image, "image/jpeg")},
+            )
+            assert waiting.wait(timeout=15)
+            with Session(engine) as concurrent:
+                concurrent.execute(
+                    delete(RolePermission).where(
+                        RolePermission.role_id == role.id,
+                        RolePermission.code == "inspection_result.follow_up",
+                    )
+                )
+                concurrent.commit()
+            release.set()
+            response = future.result(timeout=20)
+    finally:
+        release.set()
+
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "permission.denied"
+    assert (
+        db_session.scalar(select(Evidence).where(Evidence.upload_key == key))
         is None
     )
 
@@ -528,6 +668,27 @@ def test_standard_change_preserves_follow_up_and_its_photo(
     assert stored_photo is not None
     assert stored_photo.follow_up_id == follow_up.id
     assert stored_photo.deleted_at is None
+    old_history_url = f"{_url(world, point_id)}?result_id={result.id}"
+    old_history = world["admin"].get(old_history_url)
+    assert old_history.status_code == 200, old_history.text
+    assert [row["note"] for row in old_history.json()["items"]] == ["已改善"]
+
+    answered_again = _put(
+        world,
+        {"outcome": "FAIL", "severity": "MINOR", "comment": "複查"},
+        point_id=point_id,
+    )
+    assert answered_again.status_code == 201, answered_again.text
+    new_result = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.source_point_id == point_id,
+            InspectionResult.voided_at.is_(None),
+        )
+    )
+    assert new_result is not None and new_result.id != result.id
+    old_history = world["admin"].get(old_history_url)
+    assert old_history.status_code == 200, old_history.text
+    assert [row["note"] for row in old_history.json()["items"]] == ["已改善"]
 
 
 def test_follow_up_and_audit_event_roll_back_together(

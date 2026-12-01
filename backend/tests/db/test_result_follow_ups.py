@@ -10,20 +10,29 @@ from alembic import command
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _BASE_REVISION = "c879a1b2c3d4"
-_REVISION = "aa880f01d234"
+_PARENT_REVISION = "aa880f01d234"
+_REVISION = "bb991f01d234"
 
 
 def test_result_follow_up_migration_is_single_head_and_reversible(db_url):
     config = Config(str(_BACKEND_DIR / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert script.get_heads() == [_REVISION]
-    assert script.get_revision(_REVISION).down_revision == _BASE_REVISION
+    assert (
+        script.get_revision(_PARENT_REVISION).down_revision == _BASE_REVISION
+    )
+    assert script.get_revision(_REVISION).down_revision == _PARENT_REVISION
 
     command.upgrade(config, _REVISION)
     engine = create_engine(db_url)
     try:
         inspector = inspect(engine)
         assert "result_follow_ups" in inspector.get_table_names()
+        follow_up_columns = {
+            column["name"]
+            for column in inspector.get_columns("result_follow_ups")
+        }
+        assert "created_by_snapshot" in follow_up_columns
         evidence_columns = {
             column["name"] for column in inspector.get_columns("evidence")
         }

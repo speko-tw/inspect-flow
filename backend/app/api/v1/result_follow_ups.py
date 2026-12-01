@@ -19,14 +19,22 @@ from app.api.v1.evidence import (
     _upload_limiter,
 )
 from app.auth.access import require_login_access
-from app.auth.dependencies import get_db
+from app.auth.dependencies import (
+    get_db,
+    get_request_effective_access_cache,
+)
 from app.models import (
+    Evidence,
     InspectionPlan,
     InspectionResult,
     TaskInspectionItem,
     User,
 )
-from app.services.evidence import upload_evidence
+from app.services.evidence import (
+    _request_fingerprint,
+    replay_upload,
+    upload_evidence,
+)
 from app.services.evidence_images import normalize_field_layer
 from app.services.result_follow_ups import (
     authorize_follow_up,
@@ -151,19 +159,49 @@ def _upload(
     upload_key: str,
     values: dict,
 ) -> JSONResponse:
+    cache = get_request_effective_access_cache()
+    if cache is not None:
+        cache.clear()
+    db.expire_all()
     user = db.get(User, user_id)
     if user is None:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    authorize_follow_up(db, task_id, user, write=True)
+    try:
+        key = UUID(upload_key)
+    except ValueError as exc:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+    existing = db.scalar(
+        select(Evidence).where(
+            Evidence.task_id == task_id,
+            Evidence.upload_key == key,
+        )
+    )
+    if existing is not None:
+        old_result = db.get(InspectionResult, existing.result_id)
+        if old_result is None or old_result.source_point_id != point_id:
+            raise APIError(ErrorCode.EVIDENCE_IDEMPOTENCY_CONFLICT, 409)
+        fingerprint = _request_fingerprint(
+            sha256=values["sha256"],
+            item_id=existing.task_inspection_item_id,
+            is_overview=False,
+            point_ids=[],
+            caption=values["caption"],
+            captured_at=values["captured_at"],
+            field_edit=values["field_edit"],
+            layer=values["layer"],
+            capture_source=values["capture_source"],
+            follow_up_result_id=old_result.id,
+        )
+        replay = replay_upload(db, task_id, key, fingerprint, user_id)
+        if replay is not None:
+            return JSONResponse(replay, status_code=200)
     task, result = _target(db, task_id, point_id, user)
     item = db.get(TaskInspectionItem, result.task_inspection_item_id)
     if item is None:
         raise APIError(
             ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
         )
-    try:
-        key = UUID(upload_key)
-    except ValueError as exc:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
     settings = get_storage_settings()
     content = values["file"].file.read(settings.max_file_bytes + 1)
     if len(content) > settings.max_file_bytes:
@@ -197,7 +235,7 @@ async def upload_follow_up_photo(
     user: User = _login,
 ) -> JSONResponse:
     """CMV-R13：先授權再解析有界 multipart，照片先上傳後掛接。"""
-    task, _ = _target(db, task_id, point_id, user)
+    authorize_follow_up(db, task_id, user, write=True)
     user_id = user.id
     db.commit()
     settings = get_storage_settings()
@@ -245,10 +283,17 @@ def get_follow_ups(
     point_id: UUID,
     cursor: str | None = None,
     limit: int = _limit,
+    result_id: UUID | None = None,
     db: Session = _db,
     user: User = _login,
 ) -> dict:
     """CMV-AC17：以 cursor 讀取只增不改的複查歷史。"""
     return read_follow_ups(
-        db, task_id, point_id, user, cursor=cursor, limit=limit
+        db,
+        task_id,
+        point_id,
+        user,
+        result_id=result_id,
+        cursor=cursor,
+        limit=limit,
     )
