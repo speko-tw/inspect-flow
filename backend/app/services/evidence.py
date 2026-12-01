@@ -38,7 +38,7 @@ from app.services.evidence_images import (
     render_office,
     validate_field_metadata,
 )
-from app.services.evidence_labels import build_label_source
+from app.services.evidence_labels import build_label_source, field_upload_time
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -52,7 +52,7 @@ def _api_error(
     return APIError(
         code,
         status,
-        details=[reason] if reason else None,
+        details={"reason": reason} if reason else None,
     )
 
 
@@ -124,7 +124,11 @@ def _response(session: Session, evidence: Evidence) -> dict:
             if evidence.captured_at
             else None
         ),
-        "uploaded_at": evidence.created_at.isoformat().replace("+00:00", "Z"),
+        "uploaded_at": field_upload_time(
+            evidence.label_source, evidence.created_at
+        )
+        .isoformat()
+        .replace("+00:00", "Z"),
         "capture_source": evidence.capture_source,
         "layer": evidence.label_layer,
         "labels": evidence.label_source,
@@ -337,7 +341,7 @@ def upload_evidence(
         logger.warning(
             "Evidence upload rejected: code=%s details=%s",
             ErrorCode.EVIDENCE_INVALID_IMAGE.value,
-            [str(exc)],
+            {"reason": str(exc)},
         )
         raise _api_error(
             ErrorCode.EVIDENCE_INVALID_IMAGE, 422, str(exc)

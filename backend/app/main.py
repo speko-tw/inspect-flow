@@ -14,6 +14,9 @@ from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.companies import router as companies_router
+from app.api.v1.completion_validation import (
+    router as completion_validation_router,
+)
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
@@ -28,6 +31,7 @@ from app.api.v1.project_inspection_items import (
     router as project_inspection_items_router,
 )
 from app.api.v1.projects import router as projects_router
+from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.roles import router as roles_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
@@ -105,6 +109,8 @@ def create_app() -> FastAPI:
     app.include_router(project_inspection_items_router, prefix="/api/v1")
     app.include_router(inspection_planning_router, prefix="/api/v1")
     app.include_router(inspection_results_router, prefix="/api/v1")
+    app.include_router(result_corrections_router, prefix="/api/v1")
+    app.include_router(completion_validation_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
     app.include_router(evidence_read_router, prefix="/api/v1")

@@ -1,4 +1,4 @@
-"""RPT-R20：新增九個報告資料表，保留所有既有查核資料。"""
+"""RPT-R20：新增報告資料表，保留所有既有查核資料。"""
 
 from collections.abc import Sequence
 
@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "a898d1e2f3a4"
-down_revision: str | Sequence[str] | None = "c876a1b2c3d4"
+down_revision: str | Sequence[str] | None = "c879a1b2c3d4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -59,6 +59,40 @@ def upgrade() -> None:
             postgresql_where=sa.text("released_at IS NULL"),
         )
 
+    op.create_table(
+        "report_sequences",
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("last_sequence", sa.Integer(), nullable=False),
+        sa.Column("created_by", sa.Uuid(), nullable=False),
+        sa.Column("updated_by", sa.Uuid(), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint(
+            "last_sequence >= 0",
+            name=op.f("ck_report_sequences_sequence_nonnegative"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["created_by"],
+            ["users.id"],
+            name=op.f("fk_report_sequences_created_by_users"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            ondelete="RESTRICT",
+            name=op.f("fk_report_sequences_project_id_projects"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["updated_by"],
+            ["users.id"],
+            name=op.f("fk_report_sequences_updated_by_users"),
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_report_sequences")),
+        sa.UniqueConstraint(
+            "project_id", name=op.f("uq_report_sequences_project_id")
+        ),
+    )
     op.create_table(
         "report_templates",
         sa.Column("project_id", sa.Uuid(), nullable=True),
@@ -626,6 +660,7 @@ def downgrade() -> None:
         ],
     )
     templates = sa.table("report_templates", sa.column("active_version_id"))
+    op.drop_table("report_sequences")
     # downgrade 將移除所有報告資料，解循環時也須滿足核發一致性 CHECK。
     op.execute(
         reports.update().values(

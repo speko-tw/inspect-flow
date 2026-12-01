@@ -1,7 +1,7 @@
 // 照片上傳與修改失敗時給現場人員的白話說明（FEV-R08、FEV-AC10）。
 // 只用 `error.code` 與狀態碼對應，不顯示技術細節或識別碼（FEV-R15）。
 
-import { HttpError } from '../../http'
+import { errorDetailStrings, HttpError } from '../../http'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
@@ -56,7 +56,7 @@ export function mutationFailureMessage(error: unknown): string {
   if (!(error instanceof HttpError)) {
     return '目前連不上網路，請稍後再試。'
   }
-  if (Array.isArray(error.details) && error.details[0] === 'deleted') {
+  if (errorDetailStrings(error.details)[0] === 'deleted') {
     return '這張照片已被刪除。'
   }
   if (error.code === 'evidence.invalid_target') {

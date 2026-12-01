@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -70,3 +70,16 @@ def build_label_source(
         "uploader_name": uploader_name,
         "uploaded_at": uploaded_at.isoformat().replace("+00:00", "Z"),
     }
+
+
+def field_upload_time(source: dict, created_at: datetime) -> datetime:
+    """FEV-AC34：換圖以本次來源時間判斷拍攝延遲，舊資料退回建立時間。"""
+    value = source.get("uploaded_at")
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(UTC)
+        except (ValueError, OverflowError):
+            pass
+    return created_at

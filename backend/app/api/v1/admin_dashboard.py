@@ -1,5 +1,6 @@
 """提供 ADM-R01～ADM-R06 的後台進度查詢 API。"""
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from app.services.admin_dashboard import (
     list_dashboard_engineers,
     list_dashboard_projects,
     list_dashboard_tasks,
+    list_overdue_plans,
 )
 
 router = APIRouter(
@@ -200,3 +202,44 @@ def dashboard_task(
         task_id=task_id,
     )
     return DashboardTaskItem.model_validate(result)
+
+
+class OverduePlanItem(BaseModel):
+    """ADM-R57：主管可讀的計畫欄位白名單，不含任務內容或結果。"""
+
+    plan_id: UUID
+    name: str
+    planned_completion_date: date
+    overdue_days: int
+    unfinished_task_count: int
+    reschedule_count: int
+
+
+class OverduePlanList(BaseModel):
+    """逾期明細分頁與同範圍完整計數。"""
+
+    as_of_date: date
+    overdue_count: int
+    undated_count: int
+    items: list[OverduePlanItem]
+    next_cursor: str | None
+
+
+@router.get("/overdue-plans", response_model=OverduePlanList)
+def overdue_plans(
+    project_id: UUID | None = None,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    db: Session = _DB_DEPENDENCY,
+    user: User = _ACCESS_DEPENDENCY,
+) -> OverduePlanList:
+    """依 ADM-R57 讀取逾期計畫；範圍守門與總覽一致。"""
+    return OverduePlanList.model_validate(
+        list_overdue_plans(
+            db,
+            user_id=user.id,
+            project_id=project_id,
+            cursor=cursor,
+            limit=limit,
+        )
+    )

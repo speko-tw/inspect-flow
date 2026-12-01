@@ -355,7 +355,8 @@ class TestDomAc45BackfillOnExistingData:
 
         assert {"Demo Co", "Old Co"} <= company_names
         columns = {c["name"] for c in inspect(engine).get_columns("companies")}
-        assert columns == {
+        # DOM-R80 在帳號 migration 之後擴充報告欄位，head 須驗完整結構。
+        old_company_columns = {
             "id",
             "name",
             "is_active",
@@ -364,6 +365,19 @@ class TestDomAc45BackfillOnExistingData:
             "created_by",
             "updated_by",
         }
+        report_profile_columns = {
+            "report_name",
+            "report_name_en",
+            "tax_id",
+            "address",
+            "phone",
+            "fax",
+            "email",
+            "website",
+            "logo_key",
+            "logo_digest",
+        }
+        assert columns == old_company_columns | report_profile_columns
 
 
 class TestDomQ9BackfillRules:

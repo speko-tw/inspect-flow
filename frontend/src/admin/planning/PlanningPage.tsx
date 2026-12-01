@@ -76,6 +76,8 @@ export function officePhotoCapabilities(
 // 必填錯誤等送出才顯示，避免輸入前就出現錯誤；錯誤列在欄位旁
 // 並聚焦（PR-19、ADM-R28），讓使用者能找到修正位置。
 type FieldKey =
+  | 'plan-date'
+  | 'plan-date-update'
   | 'plan-name'
   | 'plan-rename'
   | 'task-items'
@@ -91,6 +93,8 @@ type FieldKey =
   | 'cancel-reason'
 
 const FIELD_ERROR: Partial<Record<FieldKey, string>> = {
+  'plan-date': '請輸入有效的預定查完日。',
+  'plan-date-update': '請輸入有效的預定查完日。',
   'plan-name': '請輸入計畫名稱。',
   'plan-rename': '請輸入計畫名稱。',
   'task-items': '請至少選擇一筆查核項目。',
@@ -103,9 +107,11 @@ const FIELD_ERROR: Partial<Record<FieldKey, string>> = {
 
 // 路徑依各 API 請求 body 綁定，避免不同表單的同名欄位互相搶焦點。
 const PLAN_CREATE_BINDINGS: FieldErrorBinding[] = [
+  { path: '/planned_completion_date', key: 'plan-date' },
   { path: '/name', key: 'plan-name' },
 ]
 const PLAN_RENAME_BINDINGS: FieldErrorBinding[] = [
+  { path: '/planned_completion_date', key: 'plan-date-update' },
   { path: '/name', key: 'plan-rename' },
 ]
 const TASK_CREATE_BINDINGS: FieldErrorBinding[] = [
@@ -474,6 +480,8 @@ function PlanningContent({
   // 專案尚未載入時獨立重試，避免每次寫入後重載都重查專案。
   const [projectRetryKey, setProjectRetryKey] = useState(0)
   const [planName, setPlanName] = useState('')
+  const [planDate, setPlanDate] = useState('')
+  const [updatedPlanDate, setUpdatedPlanDate] = useState('')
   const [editingPlanName, setEditingPlanName] = useState(false)
   const [updatedPlanName, setUpdatedPlanName] = useState('')
   const [taskItems, setTaskItems] = useState<string[]>([])
@@ -671,6 +679,8 @@ function PlanningContent({
         (location.state as { focusLabel?: string } | null)?.focusLabel,
       )
       setPlanName('')
+      setPlanDate('')
+      setUpdatedPlanDate('')
       setEditingPlanName(false)
       setUpdatedPlanName('')
       setTaskItems([])
@@ -717,7 +727,11 @@ function PlanningContent({
     currentPlanFailure?.kind !== 'not-found' &&
     !projectNotFound &&
     (planName ||
-      (editingPlanName && updatedPlanName.trim() !== selectedPlan?.name) ||
+      planDate ||
+      (editingPlanName &&
+        (updatedPlanName.trim() !== selectedPlan?.name ||
+          updatedPlanDate !==
+            (selectedPlan?.planned_completion_date ?? ''))) ||
       taskItems.length > 0 ||
       (taskNameTouched &&
         taskName.trim() !==
@@ -1454,6 +1468,7 @@ function PlanningContent({
       async () => {
         createdPlan = await client.createPlan(projectId, {
           name: planName,
+          ...(planDate ? { planned_completion_date: planDate } : {}),
         })
       },
       { area: 'plan-detail', text: '已建立計畫，接著新增任務。' },
@@ -1462,6 +1477,7 @@ function PlanningContent({
     )
     if (created && createdPlan) {
       setPlanName('')
+      setPlanDate('')
       const destination = `${base}/${encodeURIComponent(createdPlan.id)}`
       leaveGuard.allowNavigation(() =>
         navigate(destination, {
@@ -1956,6 +1972,28 @@ function PlanningContent({
                     必填，最多 128 字。
                   </span>
                   {fieldErrorText('plan-name')}
+                  <label>
+                    預定查完日（選填）
+                    <input
+                      type="date"
+                      data-field="plan-date"
+                      value={planDate}
+                      aria-invalid={hasFieldError('plan-date')}
+                      aria-describedby={describedBy(
+                        'plan-date-hint',
+                        hasFieldError('plan-date') &&
+                          fieldErrorId('plan-date'),
+                      )}
+                      onChange={(event) => {
+                        setPlanDate(event.target.value)
+                        clearFieldError('plan-date')
+                      }}
+                    />
+                  </label>
+                  <p className="field-hint" id="plan-date-hint">
+                    留空表示未設日期，不會發送提醒通知。
+                  </p>
+                  {fieldErrorText('plan-date')}
                   {error && errorContext === 'plan-create' && (
                     <p
                       className="field-error"
@@ -2027,6 +2065,10 @@ function PlanningContent({
                   )
                 )}
                 {noticeFor('plan-detail')}
+                <p>
+                  預定查完日：
+                  {selectedPlan.planned_completion_date ?? '未設日期'}
+                </p>
                 {view === 'plan' &&
                   !readOnly &&
                   (canManagePlan || canToggleArchive) && (
@@ -2040,10 +2082,13 @@ function PlanningContent({
                             clearFieldError()
                             setEditingPlanName(true)
                             setUpdatedPlanName(selectedPlan.name)
+                            setUpdatedPlanDate(
+                              selectedPlan.planned_completion_date ?? '',
+                            )
                           }}
                           type="button"
                         >
-                          修改計畫名稱
+                          修改計畫資料
                         </button>
                       )}{' '}
                       {canToggleArchive && (
@@ -2113,8 +2158,15 @@ function PlanningContent({
                           () =>
                             client.updatePlan(selectedPlan.id, {
                               name: updatedPlanName,
+                              ...(updatedPlanDate !==
+                              (selectedPlan.planned_completion_date ?? '')
+                                ? {
+                                    planned_completion_date:
+                                      updatedPlanDate || null,
+                                  }
+                                : {}),
                             }),
-                          { area: 'plan-detail', text: '已更新計畫名稱。' },
+                          { area: 'plan-detail', text: '已更新計畫資料。' },
                           'plan-rename',
                           PLAN_RENAME_BINDINGS,
                         )
@@ -2145,6 +2197,28 @@ function PlanningContent({
                         必填，最多 128 字。
                       </span>
                       {fieldErrorText('plan-rename')}
+                      <label>
+                        預定查完日（選填）
+                        <input
+                          type="date"
+                          data-field="plan-date-update"
+                          value={updatedPlanDate}
+                          aria-invalid={hasFieldError('plan-date-update')}
+                          aria-describedby={describedBy(
+                            'updated-plan-date-hint',
+                            hasFieldError('plan-date-update') &&
+                              fieldErrorId('plan-date-update'),
+                          )}
+                          onChange={(event) => {
+                            setUpdatedPlanDate(event.target.value)
+                            clearFieldError('plan-date-update')
+                          }}
+                        />
+                      </label>
+                      <p className="field-hint" id="updated-plan-date-hint">
+                        清空表示未設日期；改期會留下紀錄，不會發送通知。
+                      </p>
+                      {fieldErrorText('plan-date-update')}
                       {error && errorContext === 'plan-rename' && (
                         <p
                           className="field-error"
@@ -2172,7 +2246,7 @@ function PlanningContent({
                         disabled={busy}
                         type="submit"
                       >
-                        儲存計畫名稱
+                        儲存計畫資料
                       </button>
                     </form>
                   )}

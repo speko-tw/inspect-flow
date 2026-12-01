@@ -116,3 +116,28 @@ it('本人更改非臨時密碼時使用符合事件語意的說明', () => {
   )
   expect(screen.getByText('已變更密碼（不記錄密碼內容）')).toBeVisible()
 })
+
+it.each([
+  ['2026-11-28', '2026-11-29', '2026-11-28', '2026-11-29'],
+  ['2026-11-28', null, '2026-11-28', '未設定'],
+  [null, '2026-11-29', '未設定', '2026-11-29'],
+])(
+  'ALG-AC32：改期事件以前後日期白話呈現 %s → %s',
+  (before, after, oldValue, newValue) => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="inspection_plan.completion_date_changed"
+        before={{ planned_completion_date: before }}
+        after={{ planned_completion_date: after }}
+      />,
+    )
+    const row = screen.getByRole('row', { name: /預定查完日/ })
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([oldValue, newValue])
+    expect(row).not.toHaveTextContent('planned_completion_date')
+  },
+)

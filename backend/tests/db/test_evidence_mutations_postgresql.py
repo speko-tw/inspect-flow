@@ -205,7 +205,7 @@ def test_parallel_deletes_wait_and_write_one_deletion_event(
     assert denied.status_code == 409, denied.text
     error = denied.json()["error"]
     assert error["code"] == "evidence.photo_locked"
-    assert error["details"] == ["deleted"]
+    assert error["details"] == {"reason": "deleted"}
     db_session.expire_all()
     assert db_session.get(Evidence, photo_id).deleted_at is not None
     assert (

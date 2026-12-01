@@ -5,6 +5,7 @@
 """
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -16,8 +17,11 @@ from app.db.clock import utc_now
 from app.models import (
     Project,
     Report,
+    ReportCompanyRoleMapping,
     ReportGenerationAttempt,
     ReportPhotoReference,
+    ReportSelection,
+    ReportSequence,
     ReportSeries,
     ReportSnapshot,
     ReportTemplate,
@@ -27,6 +31,19 @@ from app.models import (
 
 class ReportStateError(ValueError):
     """表示狀態或系列政策不允許此操作，交由 T2 轉換 API 錯誤。"""
+
+
+_MAX_REPORT_SEQUENCE = 2**31 - 1
+_REPORT_SEQUENCE_PATTERN = re.compile(r"RPT-(\d+)")
+
+
+def _parse_report_sequence(number: str) -> int | None:
+    """只將可存入 SQL Integer 的 RPT 數字標籤納入配號高水位。"""
+    match = _REPORT_SEQUENCE_PATTERN.fullmatch(number)
+    if match is None:
+        return None
+    sequence = int(match.group(1))
+    return sequence if sequence <= _MAX_REPORT_SEQUENCE else None
 
 
 @dataclass(frozen=True)
@@ -236,30 +253,47 @@ def create_draft(
     document_number: str | None = None,
 ) -> Report:
     """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
-    locked = session.scalar(
-        update(Project)
-        .where(Project.id == project_id)
-        .values(updated_at=Project.updated_at)
-        .returning(Project.id)
-    )
-    if locked is None:
-        raise ReportStateError("PROJECT_NOT_FOUND")
+    _lock_project(session, project_id)
     _check_template(session, template_version_id, project_id)
+    sequence_state = session.scalar(
+        select(ReportSequence)
+        .where(ReportSequence.project_id == project_id)
+        .execution_options(populate_existing=True)
+    )
+    if sequence_state is None:
+        sequence_state = ReportSequence(
+            project_id=project_id,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(sequence_state)
+        session.flush()
     if document_number is None:
-        numbers = session.scalars(
+        existing_numbers = session.scalars(
             select(ReportSeries.document_number).where(
                 ReportSeries.project_id == project_id
             )
         )
-        sequence = (
-            max(
-                (int(n[4:]) for n in numbers if re.fullmatch(r"RPT-\d+", n)),
-                default=0,
-            )
-            + 1
+        visible_sequences = (
+            _parse_report_sequence(number) for number in existing_numbers
         )
+        visible_high_water = max(
+            (value for value in visible_sequences if value is not None),
+            default=0,
+        )
+        last_sequence = max(sequence_state.last_sequence, visible_high_water)
+        if last_sequence >= _MAX_REPORT_SEQUENCE:
+            raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
+        sequence = last_sequence + 1
         document_number = f"RPT-{sequence:06d}"
     _validate_number(document_number)
+    sequence = _parse_report_sequence(document_number)
+    if sequence is not None:
+        sequence_state.last_sequence = max(
+            sequence_state.last_sequence, sequence
+        )
+        sequence_state.updated_by = actor_id
     series = ReportSeries(
         project_id=project_id,
         document_number=document_number,
@@ -281,6 +315,18 @@ def create_draft(
     return report
 
 
+def _lock_project(session: Session, project_id: UUID) -> None:
+    """RPT-R10：序列更新與建立草稿使用同一專案交易鎖。"""
+    locked = session.scalar(
+        update(Project)
+        .where(Project.id == project_id)
+        .values(updated_at=Project.updated_at)
+        .returning(Project.id)
+    )
+    if locked is None:
+        raise ReportStateError("PROJECT_NOT_FOUND")
+
+
 def _validate_number(number: str) -> None:
     if not number.strip() or len(number) > 100:
         raise ReportStateError("INVALID_DOCUMENT_NUMBER")
@@ -290,12 +336,31 @@ def rename_document(
     session: Session, report: Report, number: str, *, actor_id: UUID
 ) -> None:
     """RPT-R10：僅未核發的初版能改號，系列歷史不得變動。"""
+    _lock_project(session, report.project_id)
     series = _lock_series(session, report.series_id)
     session.refresh(report)
     _require(report, "DRAFT", "PENDING_ISSUE")
     if report.revision != 1:
         raise ReportStateError("NUMBER_LOCKED")
     _validate_number(number)
+    sequence = _parse_report_sequence(number)
+    sequence_state = session.scalar(
+        select(ReportSequence)
+        .where(ReportSequence.project_id == report.project_id)
+        .execution_options(populate_existing=True)
+    )
+    if sequence_state is None:
+        sequence_state = ReportSequence(
+            project_id=report.project_id,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(sequence_state)
+        session.flush()
+    if sequence is not None and sequence > sequence_state.last_sequence:
+        sequence_state.last_sequence = sequence
+        sequence_state.updated_by = actor_id
     edit_form(report)
     series.document_number = number
     series.updated_by = actor_id
@@ -324,11 +389,50 @@ def create_revision(
         project_id=current.project_id,
         revision=max(r.revision for r in siblings) + 1,
         template_version_id=current.template_version_id,
+        name_override=current.name_override,
+        text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,
         created_by=actor_id,
         updated_by=actor_id,
     )
     session.add(report)
+    session.flush()
+    session.add_all(
+        [
+            ReportSelection(
+                report_id=report.id,
+                source_record_id=selection.source_record_id,
+                selection_type=selection.selection_type,
+                selected=selection.selected,
+                display_order=selection.display_order,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for selection in session.scalars(
+                select(ReportSelection).where(
+                    ReportSelection.report_id == current.id
+                )
+            )
+        ]
+    )
+    session.add_all(
+        [
+            ReportCompanyRoleMapping(
+                report_id=report.id,
+                role_key=mapping.role_key,
+                company_id=mapping.company_id,
+                field_overrides_json=deepcopy(mapping.field_overrides_json),
+                source_revision=mapping.source_revision,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for mapping in session.scalars(
+                select(ReportCompanyRoleMapping).where(
+                    ReportCompanyRoleMapping.report_id == current.id
+                )
+            )
+        ]
+    )
     session.flush()
     return report
 

@@ -37,6 +37,7 @@ import {
   type ActiveCompanyUsers,
   type Company,
 } from './api'
+import { CompanyReportProfile } from './CompanyReportProfile'
 import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
@@ -206,11 +207,12 @@ function CompanyScreen({
   } | null>(null)
   const saveGuard = useSubmitGuard()
   const renamedCompany = companies.find((item) => item.id === renamingId)
+  const [profileDirty, setProfileDirty] = useState(false)
   const hasUnsavedChanges = renamingId
     ? renameValue !== (renamedCompany?.name ?? '')
     : mode === 'new' && name !== ''
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
-    Boolean(hasUnsavedChanges && !forbidden && !notFound),
+    Boolean((hasUnsavedChanges || profileDirty) && !forbidden && !notFound),
   )
   const [deactivating, setDeactivating] = useState<{
     company: Company
@@ -732,6 +734,10 @@ function CompanyScreen({
       )}
       {mode === 'detail' && company && !loading && (
         <section aria-label="公司詳情">
+          <CompanyReportProfile
+            companyId={company.id}
+            onDirty={setProfileDirty}
+          />
           <p>
             狀態：
             <StatusBadge status={activeStatus(company.is_active)} />

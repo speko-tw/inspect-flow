@@ -1,0 +1,44 @@
+.dashboard-overdue {
+  margin-block: var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+
+.dashboard-overdue summary {
+  cursor: pointer;
+  padding-block: var(--space-3);
+}
+
+.dashboard-overdue summary:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.dashboard-overdue-list {
+  list-style: none;
+  padding: 0;
+}
+
+.dashboard-overdue-list li {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-overdue-list dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+}
+
+.dashboard-overdue-list dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.dashboard-overdue-list dt {
+  color: var(--color-text-secondary);
+}
