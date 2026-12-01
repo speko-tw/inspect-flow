@@ -1366,3 +1366,15 @@ register_audit_event(
         "logo_digest",
     ),
 )
+
+
+# CMV-R11、R17：目標固定，值只帶實際差異，與更正資料同交易。
+register_audit_event(
+    "inspection_task.corrected",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("project_id", "target_type", "target_id", "values", "reason"),
+    always_recorded=("project_id", "target_type", "target_id", "reason"),
+    nullable_fields=("reason",),
+    project_scoped=True,
+)

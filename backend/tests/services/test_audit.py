@@ -320,6 +320,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "project_zone.created",
         "project_zone.updated",
         "project_zone.deleted",
+        "inspection_task.corrected",
         "inspection_plan.completion_date_changed",
         "inspection_task.deleted",
         "inspection_task.cancelled",

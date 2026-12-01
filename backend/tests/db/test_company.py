@@ -429,6 +429,11 @@ def test_dom_ac79_report_columns_and_migration_roundtrip(engine, creator):
         session.add(company)
         session.commit()
         company_id = company.id
+    # 讀取過期 creator 會重開交易；先釋放 users 的讀鎖，
+    # 否則 PostgreSQL 移除更正表的外鍵時會一直等待此 fixture。
+    creator_session = Session.object_session(creator)
+    assert creator_session is not None
+    creator_session.close()
     config = _alembic_config()
     command.downgrade(config, "c878a1b2c3d4")
     # 公司欄位降版不應撤回 main 已有的完成身分快照。

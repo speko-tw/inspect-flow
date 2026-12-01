@@ -32,6 +32,7 @@ from app.services.evidence_images import (
     office_label_timezone,
     render_office,
 )
+from app.services.evidence_labels import field_upload_time
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
 
@@ -334,7 +335,7 @@ def photo_response(
     )
     body["label_timezone"] = office_label_timezone(office_rule)
     captured = photo.captured_at
-    uploaded = photo.created_at
+    uploaded = field_upload_time(photo.label_source, photo.created_at)
     body["is_non_realtime_capture"] = (
         photo.capture_source == "library"
         or captured is None
