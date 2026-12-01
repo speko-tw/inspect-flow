@@ -19,8 +19,7 @@ from app.models import (
     ProjectZone,
     User,
 )
-from app.permission_codes import permission_code_module
-from app.services.access_summary import OFFICE_PERMISSION_CODES
+from app.services.access_summary import has_project_office_access
 from app.services.permissions import calculate_effective_access
 
 _ALL_PROGRESS = "all_project_progress.read"
@@ -621,16 +620,10 @@ def list_overdue_plans(
     )
     if project_id is None and not all_projects:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    if not all_projects:
-        access = calculate_effective_access(
+    if not all_projects and project_id is not None:
+        # ADM-R59：草稿件數另限同專案內業，與 IP-R09 共用判定。
+        if not has_project_office_access(
             session, user_id=user_id, project_id=project_id
-        )
-        # ADM-R59：草稿件數另限同專案內業，其他專案的內業權不得借用。
-        if not any(
-            code in OFFICE_PERMISSION_CODES
-            and f"{permission_code_module(code)}.use"
-            in access.module_permissions
-            for code in access.project_permissions
         ):
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     try:

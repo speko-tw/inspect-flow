@@ -61,6 +61,7 @@ from app.models import (
     User,
 )
 from app.permission_codes import permission_code_module
+from app.services.access_summary import has_project_office_access
 from app.services.batch_load import load_by_id, load_grouped
 from app.services.inspection_planning import (
     PlanningError,
@@ -338,7 +339,9 @@ def _task_read_permission():
         if (
             not user.is_admin
             and task.status == "DRAFT"
-            and "inspection_task.read" not in permissions
+            and not has_project_office_access(
+                db, user_id=user.id, project_id=task.project_id
+            )
         ):
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         return user
