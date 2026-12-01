@@ -1315,6 +1315,7 @@
       function currentReport() {
         return reports.find((report) => report.id === activeReportId);
       }
+      // RPT-R10：新版沿用文件系列，版次從目前最新版本遞增。
       function nextRevisionNumber() {
         return draft.reportId ? currentReport().revisions[0].rev + 1 : 1;
       }
@@ -1432,6 +1433,7 @@
           );
         updateResumeButton();
       }
+      // RPT-R03：未選內容不輸出，總覽照片排在所屬項目前。
       function paperMarkup(report, revision, chosen) {
         const preview = revision.state === "waiting";
         const rows = chosen
@@ -1818,6 +1820,7 @@
             persistDraft();
             renderStep();
           };
+          // RPT-R01：全選只納入已完成且未待重查的紀錄。
           $("#selectAll").onclick = () => {
             const selectedLevels = new Set(
               selectedRecords().map((record) => record.level),
@@ -1958,6 +1961,7 @@
         draft.selection[id] = selection;
         if (input.dataset.overview) {
           selection.overview = input.checked;
+          // 此條件刻意分行以符合 79 欄限制。
           // prettier-ignore
           selection.selected =
             selection.overview ||
@@ -1968,6 +1972,7 @@
           selection.overview = input.checked && record.overview > 0;
         } else if (input.classList.contains("item-check")) {
           selection.items[Number(input.dataset.item)].selected = input.checked;
+          // 此條件刻意分行以符合 79 欄限制。
           // prettier-ignore
           selection.selected =
             selection.overview ||
@@ -1981,6 +1986,7 @@
             selection.overview ||
             selection.items.some((value) => value.selected);
         }
+        // RPT-R04：不同檢查層級必須分開建立報告。
         const levels = new Set(selectedRecords().map((item) => item.level));
         if (levels.size > 1) {
           selection.selected = false;
@@ -2102,6 +2108,7 @@
           action === "issue" ? "確認核發" : "建立新版";
         $("#confirmDialog").showModal();
       }
+      // RPT-R15：只有新版成功核發後才取代前一正式版。
       function confirmAction() {
         const report = currentReport();
         if (pendingAction === "issue") {
@@ -2191,6 +2198,7 @@
         if (action === "print") window.print();
         if (action === "issue") askAction("issue");
         if (action === "revision") askAction("revision");
+        // RPT-R11/RPT-R12：來源異動後必須重產才可再次核發。
         if (action === "stale") {
           revision.expired = true;
           renderDetail();
