@@ -32,9 +32,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
 ARG INSPECTFLOW_COMMIT
 ENV INSPECTFLOW_COMMIT=$INSPECTFLOW_COMMIT
 WORKDIR /app
-# 精簡 runtime 明確安裝 IANA 時區資料，避免日期及照片時區依賴映像預設。
+# RPT-R17：Writer 無需 GUI；Noto CJK 包含 TC，保留 Debian copyright/OFL。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
+    && apt-get install -y --no-install-recommends \
+        tzdata libreoffice-writer fonts-noto-cjk fontconfig \
+    && fc-cache -f \
     && rm -rf /var/lib/apt/lists/*
 # 固定 UID/GID 讓 bind mount 搬機後仍能預先配置最小寫入權限。
 RUN groupadd --system --gid 999 inspectflow \
@@ -51,3 +53,13 @@ RUN chmod -R a+rX /opt/venv /app /VERSION
 USER inspectflow
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# 只供 RPT-AC16 驗收；Poppler 不放進正式 runtime。
+FROM runtime AS converter-test
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+USER inspectflow
+
+FROM runtime AS production
