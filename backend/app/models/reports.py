@@ -71,6 +71,11 @@ class Report(AuditMixin, TimestampedBase):
     form_revision: Mapped[int] = mapped_column(
         nullable=False, default=1, server_default="1"
     )
+    # RPT-R02：文字覆寫只屬於本報告，不回寫查核來源或樣板。
+    name_override: Mapped[str | None] = mapped_column(String(200))
+    text_overrides_json: Mapped[dict[str, str]] = mapped_column(
+        JSON(none_as_null=True), nullable=False, default=dict
+    )
     # RPT-R12：失敗或來源異動不能讓舊預覽誤成可核發。
     preview_stale: Mapped[bool] = mapped_column(
         nullable=False, default=True, server_default=text("true")

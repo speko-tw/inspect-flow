@@ -173,6 +173,12 @@ def upgrade() -> None:
         sa.Column(
             "form_revision", sa.Integer(), server_default="1", nullable=False
         ),
+        sa.Column("name_override", sa.String(length=200), nullable=True),
+        sa.Column(
+            "text_overrides_json",
+            sa.JSON(none_as_null=True),
+            nullable=False,
+        ),
         sa.Column(
             "preview_stale",
             sa.Boolean(),
