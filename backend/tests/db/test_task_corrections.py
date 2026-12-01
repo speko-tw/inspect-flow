@@ -100,7 +100,7 @@ def test_correction_schema_constraints(
 
 
 def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
-    """CMV-R11：同一 migration 可退回 T3 再升級，任務表不重建。"""
+    """CMV-R11：同一 migration 可退回 main 前版再升級，任務表不重建。"""
     from pathlib import Path
 
     from alembic.config import Config
@@ -113,7 +113,7 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     assert len(ScriptDirectory.from_config(config).get_heads()) == 1
     assert "task_corrections" in inspect(engine).get_table_names()
     task_columns = inspect(engine).get_columns("inspection_tasks")
-    command.downgrade(config, "c878a1b2c3d4")
+    command.downgrade(config, "e778a1b2c3d4")
     assert "task_corrections" not in inspect(engine).get_table_names()
     assert [
         c["name"] for c in inspect(engine).get_columns("inspection_tasks")

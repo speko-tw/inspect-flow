@@ -52,6 +52,18 @@ def test_upload_requires_multipart_instead_of_json_base64() -> None:
     }
 
 
+def test_company_logo_contract_uses_multipart() -> None:
+    """Company logo uploads follow PR-17 / API-R04 at the real route."""
+    from app.api.v1.companies import router as companies_router
+
+    app = FastAPI()
+    app.include_router(companies_router, prefix="/api/v1")
+    operation = app.openapi()["paths"]["/api/v1/companies/{company_id}/logo"][
+        "put"
+    ]
+    assert "multipart/form-data" in operation["requestBody"]["content"]
+
+
 def test_field_evidence_endpoint_rejects_json_and_accepts_multipart(
     tmp_path, monkeypatch
 ) -> None:

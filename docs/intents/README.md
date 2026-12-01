@@ -44,6 +44,7 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | 命名或名詞問題 | [04-glossary.md](04-glossary.md)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 設計或凍結資料模型、API 契約 | [05-open-questions.md 開工門檻](05-open-questions.md#gate)、[G-06](05-open-questions.md#g-06)、[G-07](05-open-questions.md#g-07) |
 | 部署／上線流程 | [PR-13](02-principles.md#pr-13)、[PR-14](02-principles.md#pr-14)、[KD-09](03-decisions-and-stack.md#kd-09)、[OQ-18](05-open-questions.md#oq-18) |
+| 計畫預定查完日、查核逾期及改期軌跡 | [KD-74](03-decisions-and-stack.md#kd-74) |
 | 公司資料與通用性 | [KD-73](03-decisions-and-stack.md#kd-73) |
 | 人員、角色與權限相關功能 | [07-permission-model.md](07-permission-model.md)、[PR-18](02-principles.md#pr-18)、[KD-17](03-decisions-and-stack.md#kd-17)、[KD-19](03-decisions-and-stack.md#kd-19)～[KD-29](03-decisions-and-stack.md#kd-29)、[KD-43](03-decisions-and-stack.md#kd-43)～[KD-46](03-decisions-and-stack.md#kd-46)、[KD-69](03-decisions-and-stack.md#kd-69)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 登入、登入狀態與密碼 | [KD-21](03-decisions-and-stack.md#kd-21)、[KD-30](03-decisions-and-stack.md#kd-30)、[KD-31](03-decisions-and-stack.md#kd-31)、[KD-43](03-decisions-and-stack.md#kd-43)、[KD-45](03-decisions-and-stack.md#kd-45)、[認證與授權](03-decisions-and-stack.md#stack-auth) |

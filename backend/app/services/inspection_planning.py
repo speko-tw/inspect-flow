@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Sequence
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -333,7 +334,11 @@ def delete_project_zone(session: Session, zone: ProjectZone) -> None:
 
 
 def create_inspection_plan(
-    session: Session, *, project_id: uuid.UUID, name: str
+    session: Session,
+    *,
+    project_id: uuid.UUID,
+    name: str,
+    planned_completion_date: date | None = None,
 ) -> InspectionPlan:
     """建立 DRAFT Plan；無權限、專案不存在或名稱無效時拒絕。"""
     operator_id = _require_permission(
@@ -345,6 +350,7 @@ def create_inspection_plan(
         plan = InspectionPlan(
             project_id=project_id,
             name=name,
+            planned_completion_date=planned_completion_date,
             created_by=operator_id,
             updated_by=operator_id,
         )
@@ -383,6 +389,43 @@ def rename_inspection_plan(
     locked_plan.updated_by = operator_id
     session.flush()
     return locked_plan
+
+
+register_audit_event(
+    "inspection_plan.completion_date_changed",
+    entity_type="inspection_plan",
+    kind=AuditEventKind.UPDATED,
+    fields=("planned_completion_date",),
+    nullable_fields=("planned_completion_date",),
+    project_scoped=True,
+)
+
+
+def update_plan_completion_date(
+    session: Session, plan: InspectionPlan, *, value: date | None
+) -> InspectionPlan:
+    """依 IP-R31／ALG-R33 在同一交易保存改期及前後值。"""
+    operator_id = _require_permission(
+        session, plan.project_id, "inspection_plan.manage"
+    )
+    locked = _lock_plan(session, plan.id)
+    if locked is None or locked.is_archived:
+        raise PlanningError("inspection_plan.archived")
+    before = locked.planned_completion_date
+    if before == value:
+        return locked
+    locked.planned_completion_date = value
+    locked.updated_by = operator_id
+    record_audit_event(
+        session,
+        event_type="inspection_plan.completion_date_changed",
+        entity_id=locked.id,
+        project_id=locked.project_id,
+        before={"planned_completion_date": before},
+        after={"planned_completion_date": value},
+    )
+    session.flush()
+    return locked
 
 
 def derive_plan_status(task_statuses: Sequence[str]) -> str:

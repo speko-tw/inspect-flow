@@ -1,11 +1,12 @@
 """以資料約束守住 IP-R03、KD-55 與 Task 地點的領域邊界。"""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     CheckConstraint,
+    Date,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -78,6 +79,13 @@ class InspectionPlan(AuditMixin, TimestampedBase):
     """表示依 KD-56 由 Task 衍生有效狀態的查核計畫。"""
 
     __tablename__ = "inspection_plans"
+    # 舊版 migration 的 ORM 寫入不應要求尚未存在的選填日期欄。
+    __mapper_args__ = {"eager_defaults": False}
+
+    # DOM-R83：只保存人工設定的日期；既有計畫不推算或回填。
+    planned_completion_date: Mapped[date | None] = mapped_column(
+        Date, server_default=text("NULL")
+    )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False

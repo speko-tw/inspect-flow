@@ -2,10 +2,14 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile
+from fastapi.responses import Response
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.types import Message, Receive, Scope, Send
 
 from app.api.batch import (
     MAX_BATCH_ITEMS,
@@ -26,6 +30,14 @@ from app.services.companies import (
     list_active_users,
     update_company,
 )
+from app.services.company_profile import (
+    LOGO_MAX_BYTES,
+    PROFILE_LIMITS,
+    InvalidProfileFieldError,
+    company_storage,
+    replace_logo,
+    update_profile,
+)
 from app.services.operator import get_current_operator
 from app.services.users import (
     BuiltInAccountModificationError,
@@ -33,10 +45,66 @@ from app.services.users import (
     set_is_active,
 )
 
+LOGO_MULTIPART_OVERHEAD_MAX = 64 * 1024
+
+
+async def _read_bounded_logo_body(receive: Receive) -> list[Message]:
+    """在 FastAPI 驗證前讀取有界本文，避免 parser 無上限寫入暫存檔。"""
+    body_limit = LOGO_MAX_BYTES + LOGO_MULTIPART_OVERHEAD_MAX
+    messages: list[Message] = []
+    body_bytes = 0
+    while True:
+        message = await receive()
+        messages.append(message)
+        if message["type"] == "http.request":
+            body_bytes += len(message.get("body", b""))
+            if body_bytes > body_limit:
+                raise _profile_error(
+                    InvalidProfileFieldError("logo", "too_long")
+                )
+            if not message.get("more_body", False):
+                break
+        elif message["type"] == "http.disconnect":
+            break
+    return messages
+
+
+class CompanyRoute(APIRoute):
+    """DOM-R81：在 multipart parser 寫入暫存檔前限制上傳本文。"""
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["method"] != "PUT" or not scope["path"].endswith("/logo"):
+            await super().handle(scope, receive, send)
+            return
+
+        body_limit = LOGO_MAX_BYTES + LOGO_MULTIPART_OVERHEAD_MAX
+        content_length = dict(scope["headers"]).get(b"content-length")
+        if content_length and content_length.isdigit():
+            if int(content_length) > body_limit:
+                raise _profile_error(
+                    InvalidProfileFieldError("logo", "too_long")
+                )
+
+        messages = await _read_bounded_logo_body(receive)
+
+        message_index = 0
+
+        async def replay_body() -> Message:
+            nonlocal message_index
+            if message_index < len(messages):
+                message = messages[message_index]
+                message_index += 1
+                return message
+            return await receive()
+
+        await super().handle(scope, replay_body, send)
+
+
 router = APIRouter(
     prefix="/companies",
     tags=["companies"],
     dependencies=[Depends(require_admin, scope="function")],
+    route_class=CompanyRoute,
 )
 
 _DEFAULT_PAGE_SIZE = 50
@@ -355,4 +423,125 @@ def batch_change_company_status(
         raise APIError(ErrorCode.USER_LAST_ADMIN, 422) from exc
     return BatchCompanyStatusResponse(
         items=[CompanyResponse.model_validate(company) for company in changed]
+    )
+
+
+class ReportProfileRequest(BaseModel):
+    """DOM-R80：省略保留原值，null 或空白明確清空。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tax_id: str | None = None
+    report_name: str | None = None
+    report_name_en: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    fax: str | None = None
+    email: str | None = None
+    website: str | None = None
+
+
+class ReportProfileResponse(ReportProfileRequest):
+    """不回傳內部儲存鍵；Logo 只經同權限圖片端點讀取。"""
+
+    has_logo: bool
+
+
+def _profile_response(company: Company) -> ReportProfileResponse:
+    return ReportProfileResponse(
+        **{name: getattr(company, name) for name in PROFILE_LIMITS},
+        has_logo=company.logo_key is not None,
+    )
+
+
+def _profile_error(exc: InvalidProfileFieldError) -> APIError:
+    return APIError(
+        ErrorCode.REQUEST_VALIDATION_FAILED,
+        422,
+        fields=[{"path": f"/{exc.field}", "code": f"field.{exc.code}"}],
+    )
+
+
+@router.get("/{company_id}/report-profile")
+def get_report_profile(
+    company_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ReportProfileResponse:
+    """DOM-R80：讀取公司選填報告資料，沿用 Admin 權限。"""
+    return _profile_response(_get_company(db, company_id))
+
+
+@router.patch("/{company_id}/report-profile")
+def patch_report_profile(
+    company_id: UUID,
+    body: ReportProfileRequest,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ReportProfileResponse:
+    """DOM-R80、R82：服務層覆核長度，變更與稽核同交易。"""
+    company = _get_company(db, company_id)
+    try:
+        update_profile(db, company, body.model_dump(exclude_unset=True))
+    except InvalidProfileFieldError as exc:
+        raise _profile_error(exc) from exc
+    return _profile_response(company)
+
+
+@router.put("/{company_id}/logo")
+async def put_company_logo(
+    company_id: UUID,
+    file: UploadFile,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ReportProfileResponse:
+    """DOM-R81：以 multipart 串流讀取至上限，不信任檔名或 MIME。"""
+    chunks = bytearray()
+    while chunk := await file.read(64 * 1024):
+        if len(chunks) + len(chunk) > LOGO_MAX_BYTES:
+            raise _profile_error(InvalidProfileFieldError("logo", "too_long"))
+        chunks.extend(chunk)
+    company = _get_company(db, company_id)
+    # 等待本文時權限可能被收回；持久化前重新確認目前帳號。
+    user = get_current_operator(db)
+    db.refresh(user)
+    if not user.is_active or not user.is_admin:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    try:
+        await run_in_threadpool(replace_logo, db, company, bytes(chunks))
+    except InvalidProfileFieldError as exc:
+        raise _profile_error(exc) from exc
+    return _profile_response(company)
+
+
+@router.delete("/{company_id}/logo")
+def remove_company_logo(
+    company_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ReportProfileResponse:
+    """DOM-R81：只移除指定公司的 Logo，不更動其他公司或報告資料。"""
+    company = _get_company(db, company_id)
+    replace_logo(db, company, None)
+    return _profile_response(company)
+
+
+@router.get("/{company_id}/logo")
+def get_company_logo(
+    company_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> Response:
+    """DOM-R81：登入與 Admin 檢查先於圖片讀取，禁止公開或快取。"""
+    company = _get_company(db, company_id)
+    if company.logo_key is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    try:
+        with company_storage().open(company.logo_key) as source:
+            content = source.read(LOGO_MAX_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if len(content) > LOGO_MAX_BYTES:
+        raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
+    return Response(
+        content,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

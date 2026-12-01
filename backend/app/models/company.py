@@ -2,9 +2,9 @@
 
 Company shares the same common structure as ``User``/``Project``
 (UUID primary key, created/updated timestamps and audit columns,
-see ``AuditMixin``), plus exactly two business columns (DOM-R48):
+see ``AuditMixin``), plus the base business columns (DOM-R48):
 ``name`` and an ``is_active`` flag that defaults to enabled (DOM-Q7,
-issue #127). A company has no code, tax ID, kind or parent: branches
+issue #127). A company has no code, kind or parent: branches
 and subsidiaries with their own registration are independent
 companies with no hierarchy between them.
 
@@ -35,7 +35,9 @@ Out of scope: raw SQL issued through ``text()`` bypasses the ORM
 column type entirely and is not covered by DOM-R31 here.
 """
 
-from sqlalchemy import Boolean, Index, func, true
+from uuid import UUID
+
+from sqlalchemy import Boolean, Index, String, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import TimestampedBase
@@ -58,10 +60,57 @@ def _check_name(value: str) -> None:
         )
 
 
+# DOM-R80、R31：SQLite 不強制 VARCHAR 長度，所有 ORM 寫入共用驗證。
+PROFILE_LIMITS = {
+    "tax_id": 8,
+    "report_name": 256,
+    "report_name_en": 256,
+    "address": 512,
+    "phone": 64,
+    "fax": 64,
+    "email": 254,
+    "website": 512,
+}
+
+
+class InvalidProfileFieldError(ValueError):
+    """攜帶可定位欄位，供 Service 與 API 保留同一驗證語意。"""
+
+    def __init__(self, field: str, code: str = "invalid") -> None:
+        super().__init__(field)
+        self.field = field
+        self.code = code
+
+
+def normalize_profile_field(name: str, value: str | None) -> str | None:
+    """先正規化再驗證；選填空白轉 null，統編不設唯一限制。"""
+    if name not in PROFILE_LIMITS or (
+        value is not None and not isinstance(value, str)
+    ):
+        raise InvalidProfileFieldError(name)
+    value = value.strip() or None if value is not None else None
+    if value is not None and len(value) > PROFILE_LIMITS[name]:
+        raise InvalidProfileFieldError(name, "too_long")
+    # 8 位 ASCII 數字是協調者判斷，與是否選填的負責人裁定分開。
+    if (
+        name == "tax_id"
+        and value is not None
+        and (len(value) != 8 or not value.isascii() or not value.isdecimal())
+    ):
+        raise InvalidProfileFieldError(name)
+    return value
+
+
+def _profile_type(name: str) -> BoundedString:
+    def check(value: str) -> None:
+        if value != normalize_profile_field(name, value):
+            raise InvalidProfileFieldError(name)
+
+    return BoundedString(PROFILE_LIMITS[name], check)
+
+
 class Company(AuditMixin, TimestampedBase):
-    """A company known to InspectFlow. Only its name and whether it
-    is active are recorded (DOM-R48).
-    """
+    """DOM-R48、R80：公司基本欄位與選填報告資料，圖片經 Storage 保存。"""
 
     __tablename__ = "companies"
 
@@ -76,12 +125,32 @@ class Company(AuditMixin, TimestampedBase):
         Boolean, nullable=False, default=True, server_default=true()
     )
 
+    # DOM-R80：報告資料皆可留空，Logo 位元組放在共用儲存區。
+    report_name: Mapped[str | None] = mapped_column(
+        _profile_type("report_name")
+    )
+    address: Mapped[str | None] = mapped_column(_profile_type("address"))
+    phone: Mapped[str | None] = mapped_column(_profile_type("phone"))
+    fax: Mapped[str | None] = mapped_column(_profile_type("fax"))
+    email: Mapped[str | None] = mapped_column(_profile_type("email"))
+    website: Mapped[str | None] = mapped_column(_profile_type("website"))
+    report_name_en: Mapped[str | None] = mapped_column(
+        _profile_type("report_name_en")
+    )
+    tax_id: Mapped[str | None] = mapped_column(_profile_type("tax_id"))
+    logo_key: Mapped[UUID | None] = mapped_column(Uuid)
+    logo_digest: Mapped[str | None] = mapped_column(String(64))
+
     __table_args__ = (
         # DOM-R49: case-insensitive uniqueness on ``name``, without
         # normalizing the stored value -- see this module's
         # docstring.
         Index("ix_companies_name_lower", func.lower(name), unique=True),
     )
+
+    @validates(*PROFILE_LIMITS)
+    def _validate_profile(self, key: str, value: str | None) -> str | None:
+        return normalize_profile_field(key, value)
 
     @validates("name")
     def _validate_name(self, key: str, value: str | None) -> str | None:
