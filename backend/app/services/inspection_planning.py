@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Sequence
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -333,7 +334,11 @@ def delete_project_zone(session: Session, zone: ProjectZone) -> None:
 
 
 def create_inspection_plan(
-    session: Session, *, project_id: uuid.UUID, name: str
+    session: Session,
+    *,
+    project_id: uuid.UUID,
+    name: str,
+    planned_completion_date: date | None = None,
 ) -> InspectionPlan:
     """建立 DRAFT Plan；無權限、專案不存在或名稱無效時拒絕。"""
     operator_id = _require_permission(
@@ -345,6 +350,7 @@ def create_inspection_plan(
         plan = InspectionPlan(
             project_id=project_id,
             name=name,
+            planned_completion_date=planned_completion_date,
             created_by=operator_id,
             updated_by=operator_id,
         )
@@ -383,6 +389,43 @@ def rename_inspection_plan(
     locked_plan.updated_by = operator_id
     session.flush()
     return locked_plan
+
+
+register_audit_event(
+    "inspection_plan.completion_date_changed",
+    entity_type="inspection_plan",
+    kind=AuditEventKind.UPDATED,
+    fields=("planned_completion_date",),
+    nullable_fields=("planned_completion_date",),
+    project_scoped=True,
+)
+
+
+def update_plan_completion_date(
+    session: Session, plan: InspectionPlan, *, value: date | None
+) -> InspectionPlan:
+    """依 IP-R31／ALG-R33 在同一交易保存改期及前後值。"""
+    operator_id = _require_permission(
+        session, plan.project_id, "inspection_plan.manage"
+    )
+    locked = _lock_plan(session, plan.id)
+    if locked is None or locked.is_archived:
+        raise PlanningError("inspection_plan.archived")
+    before = locked.planned_completion_date
+    if before == value:
+        return locked
+    locked.planned_completion_date = value
+    locked.updated_by = operator_id
+    record_audit_event(
+        session,
+        event_type="inspection_plan.completion_date_changed",
+        entity_id=locked.id,
+        project_id=locked.project_id,
+        before={"planned_completion_date": before},
+        after={"planned_completion_date": value},
+    )
+    session.flush()
+    return locked
 
 
 def derive_plan_status(task_statuses: Sequence[str]) -> str:
@@ -1080,6 +1123,7 @@ def restore_inspection_task(
     before_status = task.status
     from app.models import ProjectInspectionItem
     from app.services.inspection_planning_snapshots import refresh_task_item
+    from app.services.inspection_results import void_item_results
 
     # 依 IP-R07，取消期間不改快照；恢復時依修訂紀錄辨別
     # KD-55 的重查與文字更正，保留受影響項目的歷史。
@@ -1089,6 +1133,7 @@ def restore_inspection_task(
         .order_by(TaskInspectionItem.id)
         .with_for_update()
     ).all()
+    refreshes = []
     for task_item in task_items:
         snapshot_revision = session.scalar(
             select(
@@ -1115,22 +1160,31 @@ def restore_inspection_task(
             )
             .order_by(ProjectInspectionItemChange.after_revision)
         ).all()
+        refreshes.append(
+            (
+                task_item,
+                source_item,
+                any(change.reinspection_required for change in changes),
+            )
+        )
+    # CMV-R15：先收集重查項目，在恢復鎖內以一次 UPDATE 作廢結果。
+    with_results = void_item_results(
+        session, [item.id for item, _, reinspect in refreshes if reinspect]
+    )
+    for task_item, source_item, reinspect in refreshes:
+        if reinspect:
+            if task_item.id in with_results:
+                task_item.needs_reinspection = True
+            task_item.item_status = "PENDING"
         refresh_task_item(
             session,
             task_item=task_item,
             source_item=source_item,
             operator_id=operator_id,
             superseded_reason=(
-                "STANDARD_CHANGED"
-                if any(change.reinspection_required for change in changes)
-                else "TEXT_CORRECTED"
+                "STANDARD_CHANGED" if reinspect else "TEXT_CORRECTED"
             ),
         )
-        if (
-            any(change.reinspection_required for change in changes)
-            and task_item.item_status == "COMPLETED"
-        ):
-            task_item.needs_reinspection = True
         task_item.updated_by = operator_id
     task.status = restored
     task.cancelled_from_status = None
@@ -1177,35 +1231,32 @@ def start_inspection_task(
 
 
 def complete_inspection_task(
-    session: Session, task: InspectionTask
+    session: Session,
+    task: InspectionTask,
+    *,
+    proxy_entry: bool = False,
+    actual_inspector: str | None = None,
 ) -> InspectionTask:
-    """完成進行中 Task；依 IP-R06 拒絕仍待重查的項目。"""
+    """CMV-R09：預檢與完成使用同一驗證器，保留既有服務入口。"""
+    from app.services.completion_validation import complete_task
+
     operator = get_current_operator(session)
     access = calculate_effective_access(
         session, user_id=operator.id, project_id=task.project_id
     )
     if not access.is_admin and (
-        "inspection.use" not in access.module_permissions
+        not access.is_active
+        or "inspection.use" not in access.module_permissions
         or "inspection_task.inspect" not in access.project_permissions
+        or task.project_id not in access.project_memberships
     ):
         raise PlanningError("authorization.forbidden")
-    plan, task = _lock_plan_and_task(session, task.id)
-    if plan is not None and plan.is_archived:
-        raise PlanningError("inspection_plan.archived")
-    if plan is None or task.status != "IN_PROGRESS":
-        raise PlanningError("inspection_task.invalid_transition")
-    items = session.scalars(
-        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
-    ).all()
-    if any(item.needs_reinspection for item in items):
-        raise PlanningError("inspection_task.items_incomplete")
-    task.status = "COMPLETED"
-    task.completed_by = operator.id
-    task.completed_at = utc_now()
-    task.updated_by = operator.id
-    session.flush()
-    _refresh_plan_status(session, plan)
-    return task
+    return complete_task(
+        session,
+        task,
+        proxy_entry=proxy_entry,
+        actual_inspector=actual_inspector,
+    )
 
 
 def archive_inspection_plan(
@@ -1235,10 +1286,11 @@ def update_project_item_usage(
     before_data: dict[str, object],
     reinspection_required: bool,
     after_data: dict[str, object] | None = None,
-) -> None:
+) -> dict[uuid.UUID, str]:
     """依 KD-55 更新使用此項目的 Task 快照與項目級重查狀態。
 
     呼叫端須先於同一交易修改來源項目；修訂未遞增或 Plan 封存時拒絕。
+    回傳取鎖後、修改前的 Task 狀態，供回應描述實際採用的轉換。
     """
     from app.models import ProjectInspectionItem
     from app.services.inspection_planning_snapshots import (
@@ -1334,6 +1386,7 @@ def update_project_item_usage(
             updated_by=operator_id,
         )
     )
+    old_status = {task.id: task.status for task in locked_tasks}
     refreshable_items = [
         task_item
         for task_item in task_items
@@ -1346,6 +1399,22 @@ def update_project_item_usage(
     # 同一來源的標準與目前快照只讀一次，避免關聯 Task 數推高 SELECT。
     refresh_context = load_task_item_refresh_context(
         session, task_items=refreshable_items, source_item=source
+    )
+    from app.services.inspection_results import void_item_results
+
+    # CMV-R15：只處理已派出且未取消的受影響項目；批次 UPDATE
+    # 與 FEV 的快照／照片作廢共用目前交易及 Plan→Task 鎖。
+    with_results = (
+        void_item_results(
+            session,
+            [
+                item.id
+                for item in refreshable_items
+                if task_by_id[item.task_id].status != "DRAFT"
+            ],
+        )
+        if reinspection_required
+        else set()
     )
     plans_to_refresh: dict[uuid.UUID, InspectionPlan] = {}
     for task_item in task_items:
@@ -1369,18 +1438,25 @@ def update_project_item_usage(
             retain_history=task.status != "DRAFT",
             context=refresh_context,
         )
-        # 依 IP-R04，選「要」時已有結果的項目標待重查；
-        # COMPLETED Task 退回 IN_PROGRESS（IP-R08 的明確例外）。
+        # CMV-AC35：舊完成任務即使無逐項資料，退回時也須標待重查。
+        # IP-R04 的無資料不標記適用於尚未完成的任務。
         # DRAFT 原位更新，不標待重查。
         if task.status == "DRAFT":
             task_item.needs_reinspection = False
         elif reinspection_required:
-            if task_item.item_status == "COMPLETED":
+            if (
+                task_item.id in with_results
+                or old_status[task.id] == "COMPLETED"
+            ):
                 task_item.needs_reinspection = True
+            task_item.item_status = "PENDING"
             if task.status == "COMPLETED":
                 task.status = "IN_PROGRESS"
                 task.completed_by = None
                 task.completed_at = None
+                task.completed_by_snapshot = None
+                task.proxy_entry = False
+                task.actual_inspector = None
         # FEV-AC17／IP-R04：文字更正不清除先前仍待補查的狀態。
         task_item.updated_by = operator_id
         task.updated_by = operator_id
@@ -1409,6 +1485,7 @@ def update_project_item_usage(
         after=after,
     )
     session.flush()
+    return old_status
 
 
 __all__ = [
@@ -1530,9 +1607,6 @@ def edit_project_inspection_item(
         if task_ids
         else {}
     )
-    old_status = {
-        task_id: task.status for task_id, task in tasks_by_id.items()
-    }
     if body.title is not None:
         if not body.title.strip():
             raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
@@ -1542,7 +1616,7 @@ def edit_project_inspection_item(
     if body.inspection_points is not None:
         _replace_project_points(db, item, body.inspection_points)
     item.standard_revision += 1
-    update_project_item_usage(
+    old_status = update_project_item_usage(
         db,
         item_id=item.id,
         before_data=before_data,
@@ -1558,7 +1632,7 @@ def edit_project_inspection_item(
     affected = []
     for association in associations:
         task = tasks_by_id.get(association.task_id)
-        if task is None:
+        if task is None or task.id not in old_status:
             continue
         prior = old_status[task.id]
         if prior == "CANCELLED":

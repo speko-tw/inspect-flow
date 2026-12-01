@@ -31,6 +31,8 @@ class FrontendMount(Mount):
             scope.get("method") not in {"GET", "HEAD"}
             or path == "/api"
             or path.startswith("/api/")
+            or path
+            in {"/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc"}
         ):
             return Match.NONE, {}
         return super().matches(scope)
@@ -43,9 +45,40 @@ class SPAStaticFiles(StaticFiles):
         super().__init__(directory=directory, html=True)
         self.base_path = base_path
         self.static_directory = directory
+        html = (directory / "index.html").read_text(encoding="utf-8")
+        # DPL-R09：入口與 manifest 在啟動時改寫，避免每次請求讀檔。
+        for attribute in ("src", "href"):
+            for prefix in ("/", "./"):
+                html = html.replace(
+                    f'{attribute}="{prefix}',
+                    f'{attribute}="{self.base_path}/',
+                )
+        meta = (
+            f'<meta name="inspectflow-base-path" content="{self.base_path}">'
+        )
+        self.index_html = html.replace("</head>", f"{meta}</head>")
+
+        manifest_path = directory / "manifest.webmanifest"
+        self.manifest = None
+        if manifest_path.is_file():
+            manifest: dict[str, Any] = json.loads(
+                manifest_path.read_text(encoding="utf-8")
+            )
+            manifest["start_url"] = f"{self.base_path}/tasks/"
+            manifest["scope"] = f"{self.base_path}/"
+            for icon in manifest.get("icons", []):
+                icon["src"] = self.base_path + icon["src"]
+            self.manifest = manifest
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         """DPL-R06：只對無副檔名的前端路由提供 SPA fallback。"""
+        if path in {
+            "docs",
+            "docs/oauth2-redirect",
+            "openapi.json",
+            "redoc",
+        }:
+            raise HTTPException(status_code=404)
         # 編碼的分隔符經 ASGI 解碼後也必須拒絕，不能落入 SPA fallback。
         if ".." in path.split("/"):
             raise HTTPException(status_code=404)
@@ -59,32 +92,10 @@ class SPAStaticFiles(StaticFiles):
             served_index = True
 
         if served_index:
-            html = (self.static_directory / "index.html").read_text(
-                encoding="utf-8"
-            )
-            # DPL-R09：Vite 相對入口在深層頁也要從部署根目錄解析。
-            for attribute in ("src", "href"):
-                for prefix in ("/", "./"):
-                    html = html.replace(
-                        f'{attribute}="{prefix}',
-                        f'{attribute}="{self.base_path}/',
-                    )
-            meta = (
-                '<meta name="inspectflow-base-path" '
-                f'content="{self.base_path}">'
-            )
-            html = html.replace("</head>", f"{meta}</head>")
-            response = HTMLResponse(html)
-        elif path == "manifest.webmanifest":
-            manifest: dict[str, Any] = json.loads(
-                (self.static_directory / path).read_text(encoding="utf-8")
-            )
-            manifest["start_url"] = f"{self.base_path}/tasks/"
-            manifest["scope"] = f"{self.base_path}/"
-            for icon in manifest.get("icons", []):
-                icon["src"] = self.base_path + icon["src"]
+            response = HTMLResponse(self.index_html)
+        elif path == "manifest.webmanifest" and self.manifest is not None:
             response = JSONResponse(
-                manifest, media_type="application/manifest+json"
+                self.manifest, media_type="application/manifest+json"
             )
 
         if served_index or path in {"sw.js", "manifest.webmanifest"}:

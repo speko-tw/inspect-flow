@@ -703,7 +703,7 @@ describe('動作與表單一致性', () => {
     ['assignee', '指定建議指派人'],
     ['items', '儲存查核項目'],
     ['name', '儲存名稱'],
-    ['plan-name', '儲存計畫名稱'],
+    ['plan-name', '儲存計畫資料'],
   ])('puts cancel before the primary submit: %s', async (kind, submit) => {
     const { client, plan, task } = await seeded()
     const prefix = `${base}/${plan.id}`
@@ -720,7 +720,7 @@ describe('動作與表單一致性', () => {
     if (kind === 'name' || kind === 'plan-name') {
       await click(
         await screen.findByRole('button', {
-          name: kind === 'name' ? '修改名稱' : '修改計畫名稱',
+          name: kind === 'name' ? '修改名稱' : '修改計畫資料',
         }),
       )
     }

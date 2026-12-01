@@ -363,7 +363,7 @@ def test_task_plan_and_photo_lock_precedence(
         response = world["admin"].put(world["url"], content="not json")
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == "evidence.photo_locked"
-        assert response.json()["error"]["details"][0] == reason
+        assert response.json()["error"]["details"]["reason"] == reason
         assert _state(db_session, world) == before
 
 

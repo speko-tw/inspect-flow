@@ -1000,7 +1000,12 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
             *(
                 Column(c.name, c.type)
                 for c in InspectionTask.__table__.columns
-                if c.name not in {"proxy_entry", "actual_inspector"}
+                if c.name
+                not in {
+                    "proxy_entry",
+                    "actual_inspector",
+                    "completed_by_snapshot",
+                }
             ),
         )
         task_id = uuid4()
@@ -1133,6 +1138,24 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
             )
         )
         session.commit()
+    # CMV T3：完成者快照不回填；升降不重建 Task 或遺失依賴資料。
+    command.upgrade(cfg, "c878a1b2c3d4")
+    assert saved_rows() == before
+    with engine.connect() as connection:
+        snapshots = (
+            connection.execute(
+                text("SELECT completed_by_snapshot FROM inspection_tasks")
+            )
+            .scalars()
+            .all()
+        )
+        assert snapshots == [None] * 5
+    command.downgrade(cfg, revision)
+    assert saved_rows() == before
+    assert "completed_by_snapshot" not in {
+        column["name"]
+        for column in inspect(engine).get_columns("inspection_tasks")
+    }
     command.downgrade(cfg, parent)
     assert saved_rows() == before
     assert "inspection_results" not in inspect(engine).get_table_names()

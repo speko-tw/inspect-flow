@@ -11,7 +11,7 @@ Plan／Task 已裁定的狀態行為依部分凍結規則於 spec 中凍結；Ev
 | T1（待依賴） | 實作凍結範圍內的 Plan／Task 後端狀態轉換、完成時伺服器覆核、KD-55 項目層級作廢／更正、實際查核人紀錄與 Service 層狀態驗證。Result 欄位驗證與寫入及改善追蹤屬 0.7.x，不納入。拆分前須有 `inspection-planning` API／流程契約及 `domain-model` Plan／Task 實體凍結。 | `backend/app/services/`、`backend/app/models/`、`backend/app/api/`、對應測試與 Alembic migration | `inspection-planning` API／流程契約；`domain-model` Plan／Task 實體凍結；本規格凍結範圍 | STM-AC01～STM-AC05、STM-AC08～STM-AC15 | 待開 |
 | T2（待依賴） | 實作凍結範圍內的 Plan／Task 動作之前端狀態顯示與互動，包含 KD-55 確認對話框（由功能規格定義）、取消原因及「有缺失」任務標示。須待 T1 與 API 契約確認後拆分。 | `frontend/src/`、對應前端測試 | T1；API 契約；本規格凍結範圍 | STM-AC02～STM-AC05、STM-AC08～STM-AC15 | 待開 |
 | T3（已移至 `field-evidence`） | Evidence 照片流程、刪除與保留、作廢連動；政策已由 KD-61～KD-64 決定，需求、API 與驗收改由 [`field-evidence`](../field-evidence/spec.md) 與其[計畫](../field-evidence/plan.md)拆任務，本規格不再另開 Evidence 任務。 | 見 `field-evidence` 計畫 | `field-evidence` 規格合併 | 見 `field-evidence` | 見 `field-evidence` |
-| T4（已移至 `report-delivery`） | Report 欄位模型、完整狀態轉移、快照、版次、核發與產製失敗流程均由 report-delivery 定義並拆任務；本規格只保留交接錨點。 | `report-delivery` 規格與計畫 | Report 狀態依 KD-74；RPT-R12 草稿更新方案待團隊審查 | RPT-AC01～AC24（依 report-delivery AC 對應表） | 見 `report-delivery/plan.md` |
+| T4（已移至 `report-delivery`） | Report 欄位模型、完整狀態轉移、快照、版次、核發與產製失敗流程均由 report-delivery 定義並拆任務；本規格只保留交接錨點。 | `report-delivery` 規格與計畫 | Report 狀態依 KD-75；RPT-R12 草稿更新方案待團隊審查 | RPT-AC01～AC24（依 report-delivery AC 對應表） | 見 `report-delivery/plan.md` |
 
 - 規格凍結後，每個實作任務應能以一個 PR 完成並單獨驗收；任務須待其範圍凍結後拆分。
 - 本規格 Plan／Task 範圍依標頭已凍結；T1、T2 只涵蓋列出的需求／AC，仍待 `domain-model` 凍結 Plan／Task 實體與 `inspection-planning` 契約後拆分。T3 已移至 `field-evidence`；T4 已移至 `report-delivery`。
