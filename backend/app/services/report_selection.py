@@ -32,8 +32,11 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
+    TaskSnapshotNumericStandard,
     TaskSnapshotPoint,
+    TaskSnapshotTextStandard,
 )
+from app.services.report_state import edit_form
 
 ITEM = "inspection_item"
 POINT = "inspection_point"
@@ -237,6 +240,28 @@ def load_source_tree(
         if points
         else []
     )
+    text_standards = (
+        db.scalars(
+            select(TaskSnapshotTextStandard).where(
+                TaskSnapshotTextStandard.point_id.in_(
+                    [point.id for point in points]
+                )
+            )
+        ).all()
+        if points
+        else []
+    )
+    numeric_standards = (
+        db.scalars(
+            select(TaskSnapshotNumericStandard).where(
+                TaskSnapshotNumericStandard.point_id.in_(
+                    [point.id for point in points]
+                )
+            )
+        ).all()
+        if points
+        else []
+    )
     evidence = (
         db.scalars(
             select(Evidence)
@@ -295,6 +320,24 @@ def load_source_tree(
                 "unit": field.unit,
             }
         )
+    text_standard_by_point = {
+        standard.point_id: standard.text for standard in text_standards
+    }
+    numeric_standard_by_point = {
+        standard.point_id: {
+            "value": standard.value,
+            "condition": standard.condition,
+            "unit": standard.unit,
+            "tolerance": standard.tolerance,
+            "range_form": standard.range_form,
+            "lower_bound": standard.lower_bound,
+            "upper_bound": standard.upper_bound,
+            "measurement_field_id": str(standard.source_measurement_field_id),
+            "measurement_field_type": standard.measurement_field_type,
+            "measurement_field_unit": standard.measurement_field_unit,
+        }
+        for standard in numeric_standards
+    }
     variants_by_evidence = {
         variant.evidence_id: variant for variant in variants
     }
@@ -319,6 +362,27 @@ def load_source_tree(
         (row.selection_type, row.source_record_id): row.selected
         for row in selection_rows
     }
+    selected_point_ids = [
+        row.source_record_id
+        for row in selection_rows
+        if row.selection_type == POINT and row.selected
+    ]
+    selected_point_keys = set()
+    if selected_point_ids:
+        selected_point_keys = set(
+            db.execute(
+                select(
+                    TaskRequirementSnapshot.task_inspection_item_id,
+                    TaskSnapshotPoint.source_point_id,
+                )
+                .join(
+                    TaskRequirementSnapshot,
+                    TaskRequirementSnapshot.id
+                    == TaskSnapshotPoint.snapshot_id,
+                )
+                .where(TaskSnapshotPoint.id.in_(selected_point_ids))
+            ).all()
+        )
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]] = {}
     serialized_items = []
     revision_sources = []
@@ -351,7 +415,17 @@ def load_source_tree(
                 "sequence": point.sequence,
                 "title": point.title,
                 "instruction": point.instruction,
-                "selected": selected.get((POINT, point.id), False),
+                "selected": (
+                    selected.get((POINT, point.id), False)
+                    or (
+                        snapshot.task_inspection_item_id,
+                        point.source_point_id,
+                    )
+                    in selected_point_keys
+                ),
+                "text_standard": text_standard_by_point.get(point.id),
+                "numeric_standard": numeric_standard_by_point.get(point.id),
+                "measurement_fields": fields_by_point[point.id],
                 "result": None,
                 "photos": [],
             }
@@ -426,6 +500,7 @@ def load_source_tree(
                 "item": str(item.id),
                 "task_status": task.status,
                 "task_name": task.name,
+                "plan_name": plan.name,
                 "task_location_text": task.location_text,
                 "zone_name": zone_name,
                 "completed_at": (
@@ -441,6 +516,9 @@ def load_source_tree(
                         "id": point["id"],
                         "title": point["title"],
                         "instruction": point["instruction"],
+                        "text_standard": point["text_standard"],
+                        "numeric_standard": point["numeric_standard"],
+                        "measurement_fields": point["measurement_fields"],
                         "result": point["result"],
                     }
                     for point in item_points
@@ -613,8 +691,7 @@ def save_report_selections(
         ReportSelection.report_id == report.id
     ).delete(synchronize_session=False)
     db.add_all(rows)
-    report.form_revision += 1
-    report.preview_stale = True
+    edit_form(report)
     report.updated_by = actor_id
     report.updated_at = utc_now()
     db.flush()
@@ -648,8 +725,7 @@ def save_report_text_overrides(
     validated_text = validate_report_text_overrides(text_overrides)
     report.name_override = name_override
     report.text_overrides_json = validated_text
-    report.form_revision += 1
-    report.preview_stale = True
+    edit_form(report)
     report.updated_by = actor_id
     report.updated_at = utc_now()
     db.flush()

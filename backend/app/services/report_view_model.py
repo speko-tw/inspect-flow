@@ -77,6 +77,9 @@ def build_report_view_model(
                     "sequence": point["sequence"],
                     "title": point["title"],
                     "instruction": point["instruction"],
+                    "text_standard": point["text_standard"],
+                    "numeric_standard": point["numeric_standard"],
+                    "measurement_fields": point["measurement_fields"],
                     "result": result,
                 }
             )

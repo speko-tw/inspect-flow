@@ -24,7 +24,9 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
+    TaskSnapshotNumericStandard,
     TaskSnapshotPoint,
+    TaskSnapshotTextStandard,
 )
 from app.services.report_selection import (
     detect_stale_preview,
@@ -563,6 +565,232 @@ def test_one_source_can_be_selected_in_two_reports_without_source_mutation(
         world["photo"].caption,
         world["variants"][1].sha256,
     )
+
+
+def test_text_correction_preserves_selection_without_reinspection(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    save_report_selections(
+        session,
+        report.id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "evidence",
+                "source_record_id": world["photo"].id,
+                "selected": True,
+            },
+        ],
+    )
+
+    old_snapshot = session.get(
+        TaskRequirementSnapshot, world["point"].snapshot_id
+    )
+    old_snapshot.is_current = False
+    old_snapshot.superseded_reason = "TEXT_CORRECTED"
+    old_snapshot.superseded_at = _NOW
+    new_snapshot = TaskRequirementSnapshot(
+        task_inspection_item_id=world["task_item"].id,
+        revision=2,
+        source_standard_revision=old_snapshot.source_standard_revision,
+        title=old_snapshot.title,
+        instruction="更正後說明",
+        source_template_name=old_snapshot.source_template_name,
+        **{"created_by": operator.id, "updated_by": operator.id},
+    )
+    session.add(new_snapshot)
+    session.flush()
+    new_point = TaskSnapshotPoint(
+        snapshot_id=new_snapshot.id,
+        source_point_id=world["point"].source_point_id,
+        sequence=world["point"].sequence,
+        title=world["point"].title,
+        instruction="更正後項次說明",
+        **{"created_by": operator.id, "updated_by": operator.id},
+    )
+    session.add(new_point)
+    session.flush()
+
+    sources = list_report_sources(session, report.id)["items"][0]
+    assert sources["points"][0]["id"] == str(new_point.id)
+    assert sources["points"][0]["selected"] is True
+    view = build_report_view_model(
+        session, report.id, generated_by=operator.id, generated_at=_NOW
+    )
+    assert len(view["inspection_items"][0]["points"]) == 1
+    assert len(view["inspection_items"][0]["photos"]) == 1
+
+
+def test_view_model_includes_synthetic_standards_and_measurement_fields(
+    session, operator
+):
+    world = _world(session, operator)
+    text_field = TaskSnapshotMeasurementField(
+        point_id=world["point"].id,
+        source_field_id=uuid4(),
+        name="合成文字欄位",
+        field_type="text",
+        unit=None,
+        sort_order=1,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(text_field)
+    session.add(
+        TaskSnapshotTextStandard(
+            point_id=world["point"].id,
+            text="文字標準：表面平整",
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    session.add(
+        TaskSnapshotNumericStandard(
+            point_id=world["point"].id,
+            value="10",
+            condition="<=",
+            unit="mm",
+            source_measurement_field_id=world["measurement"].source_field_id,
+            measurement_field_type="number",
+            measurement_field_unit="mm",
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    session.flush()
+    save_report_selections(
+        session,
+        world["report"].id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": True,
+            },
+        ],
+    )
+
+    point = build_report_view_model(
+        session,
+        world["report"].id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )["inspection_items"][0]["points"][0]
+    assert point["text_standard"] == "文字標準：表面平整"
+    assert point["numeric_standard"]["condition"] == "<="
+    assert len(point["measurement_fields"]) == 2
+    assert {field["field_type"] for field in point["measurement_fields"]} == {
+        "number",
+        "text",
+    }
+
+
+def test_plan_rename_makes_preview_stale(session, operator):
+    world = _world(session, operator)
+    report = world["report"]
+    save_report_selections(
+        session,
+        report.id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    snapshot = ReportSnapshot(
+        report_id=report.id,
+        form_revision=report.form_revision,
+        source_revision_hash=list_report_sources(session, report.id)[
+            "source_revision_hash"
+        ],
+        data_snapshot_json={},
+        snapshot_sha256="a" * 64,
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(snapshot)
+    session.flush()
+    report.snapshot_id = snapshot.id
+    report.status = "PENDING_ISSUE"
+    report.preview_stale = False
+    session.flush()
+    assert detect_stale_preview(session, report.id) is False
+
+    world["plan"].name = "更名後計畫"
+    session.flush()
+    assert detect_stale_preview(session, report.id) is True
+
+
+def test_pending_text_edit_returns_to_draft_and_increments_revision(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    report.status = "PENDING_ISSUE"
+    report.preview_stale = False
+    original_revision = report.form_revision
+
+    result = save_report_text_overrides(
+        session,
+        report.id,
+        operator.id,
+        name_override="更正報告名稱",
+        text_overrides={"header.title": "更正表頭"},
+    )
+
+    assert report.status == "DRAFT"
+    assert report.form_revision == original_revision + 1
+    assert result["form_revision"] == report.form_revision
+    assert report.preview_stale is True
+
+
+def test_pending_selection_edit_returns_to_draft_and_increments_revision(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    report.status = "PENDING_ISSUE"
+    report.preview_stale = False
+    original_revision = report.form_revision
+
+    result = save_report_selections(
+        session,
+        report.id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+
+    assert report.status == "DRAFT"
+    assert report.form_revision == original_revision + 1
+    assert result["form_revision"] == report.form_revision
+    assert report.preview_stale is True
 
 
 def test_view_model_omits_unselected_result_and_rejects_newly_ineligible(
