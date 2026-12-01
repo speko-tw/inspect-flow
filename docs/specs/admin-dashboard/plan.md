@@ -139,3 +139,19 @@
 - 精靈補職務必選、DOM-R28 帳號與電子郵件檢查、API 衝突與欄位錯誤回第一步並聚焦摘要、選項專屬重試、單列確認操作、完整確認資訊、主管略過專案與一次性密碼說明。局部樣式只改 `ModulePermissionsPage.css`。
 - 帳號詳情補載入／失敗、404 與重設結果的單一 h1，並以 hold 壓住 PUT 驗證詳情操作互鎖。測試覆蓋大小寫／尾斜線保留字、一般導頁的返回歷史、403 保留密碼與成功重試、未授權零選項請求。移除不可達的 standalone 權限管理畫面及其角色治理專屬測試，既有診斷與委派案例移到詳情驗證。
 - 真 Chrome 重拍原 16 張及新增 10 張；每張以 1280 淺色／360 深色驗證。量測排除收合 details 中的控制項，並核對按鈕順序、間距、必填星號與空值標籤。
+
+
+## #778 查核逾期
+
+依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖 KD-74，於本任務同一 PR 同步規格與實作。
+
+| 工作 | 範圍與依賴 | 驗收 |
+|---|---|---|
+| 日期資料 | InspectionPlan 新增可空 DATE；migration 接最新 main head，升降版不重建父表或影響 Task／Snapshot；合併前 main 新增 migration 時調整 down_revision | DOM-AC82 |
+| 設定與稽核 | 計畫 create／patch／read；沿用建立與管理權限、封存守門、同交易單一稽核入口；日期清空與 no-op | IP-AC30、ALG-AC32 |
+| 主管總覽 | 查核模組提供受限投影與固定數量批次查詢，主管只讀；日期採 Asia/Taipei，未派出阻止完成；分頁與完整範圍計數 | ADM-AC57～ADM-AC59 |
+| 前端 | 沿用既有計畫表單加選填日期與離頁保護；總覽獨立區塊，展開明細與分頁／重試；日期前後值白話稽核 | IP-AC31、ADM-AC59、ALG-AC32 |
+
+以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
+
+本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。

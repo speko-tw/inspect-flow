@@ -76,7 +76,7 @@ def test_metadata_upload_is_rejected_without_artifacts(
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "evidence.invalid_image"
-    assert response.json()["error"]["details"] == ["metadata"]
+    assert response.json()["error"]["details"] == {"reason": "metadata"}
     assert db_session.scalar(select(func.count(Evidence.id))) == 0
     assert db_session.scalar(select(func.count(EvidenceVariant.id))) == 0
     assert not list(LocalStorage(root).iter_keys())
@@ -168,8 +168,8 @@ def test_webkit_canvas_metadata_is_rejected_but_cleaned_bytes_upload(
     webkit = _WEBKIT_FIXTURE.read_bytes()
     rejected = _upload(world, task, item, point, webkit, uuid4())
     assert rejected.status_code == 422, rejected.text
-    assert rejected.json()["error"]["details"] == ["metadata"]
-    assert "details=['metadata']" in caplog.text
+    assert rejected.json()["error"]["details"] == {"reason": "metadata"}
+    assert "details={'reason': 'metadata'}" in caplog.text
     assert str(root) not in caplog.text
     assert webkit.decode("latin-1") not in caplog.text
     assert db_session.scalar(select(func.count(Evidence.id))) == 0

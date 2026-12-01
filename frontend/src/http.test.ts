@@ -5,6 +5,7 @@ import { ProjectTemplatesApiError } from './admin/projects/projectTemplatesApi'
 import { FieldApiError } from './field/api'
 import {
   collectPages,
+  errorDetailStrings,
   FORBIDDEN_MESSAGE,
   GENERIC_FAILURE_MESSAGE,
   HttpError,
@@ -282,4 +283,26 @@ describe('isNotFound', () => {
     expect(isNotFound(new Error('network'))).toBe(false)
     expect(isNotFound(undefined)).toBe(false)
   })
+})
+
+it('preserves structured problems and reads both reason contracts', async () => {
+  const details = { problems: [{ kind: 'result_missing' }] }
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: { code: 'inspection_task.items_incomplete', details } },
+          { status: 422 },
+        ),
+      ),
+  )
+  const error = await request('/complete').catch((caught: unknown) => caught)
+  expect(error).toMatchObject({ details })
+  expect(errorDetailStrings(details)).toEqual([])
+  expect(errorDetailStrings({ reason: 'deleted' })).toEqual(['deleted'])
+  expect(errorDetailStrings(['deleted'])).toEqual(['deleted'])
+  expect(errorDetailStrings({ reason: 7 })).toEqual([])
+  expect(errorDetailStrings(null)).toEqual([])
 })
