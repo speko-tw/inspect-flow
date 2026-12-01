@@ -62,6 +62,8 @@ ALLOWED_CODE_MENTIONS: frozenset[str] = frozenset(
         # template error responses in requirement/verification tables.
         # They describe the contract, not a second code lookup table.
         "docs/specs/database-foundation/spec.md",
+        # T6 的 plan row 複述 frozen API 錯誤契約，不是程式查表。
+        "docs/specs/completion-validation/plan.md",
         # #559：專案管理 API 表以表格列寫出 PATCH 的專用錯誤碼
         # `project.company_role_reason_required`（DOM-R76）。
         "docs/specs/domain-model/spec.md",
