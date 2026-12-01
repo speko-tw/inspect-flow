@@ -966,3 +966,75 @@ def test_text_override_service_rejects_read_only_paths_without_mutation(
     assert report.name_override is None
     assert report.text_overrides_json == {}
     assert report.form_revision == original_revision
+
+
+@pytest.mark.parametrize("second_has_location", [True, False])
+def test_view_model_preserves_each_task_location_and_zone(
+    session, operator, second_has_location
+):
+    """RPT-R08：各任務位置及分區不可被工程地點取代，空值仍保留。"""
+    world = _world(session, operator)
+    audit = {"created_by": operator.id, "updated_by": operator.id}
+    first_task = session.get(InspectionTask, world["task_item"].task_id)
+    first_task.location_text = "合成位置：一樓東側"
+    second_zone = ProjectZone(
+        project_id=world["project"].id,
+        name="合成西區",
+        name_key="合成西區",
+        **audit,
+    )
+    session.add(second_zone)
+    session.flush()
+    second_task = InspectionTask(
+        plan_id=world["plan"].id,
+        project_id=world["project"].id,
+        name="第二個合成任務",
+        zone_id=second_zone.id if second_has_location else None,
+        location_text="合成位置：二樓西側" if second_has_location else None,
+        status="COMPLETED",
+        completed_at=_NOW,
+        completed_by=operator.id,
+        **audit,
+    )
+    session.add(second_task)
+    session.flush()
+    second_item = world["recheck_item"]
+    second_item.task_id = second_task.id
+    second_item.needs_reinspection = False
+    session.flush()
+    save_report_selections(
+        session,
+        world["report"].id,
+        operator.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": item.id,
+                "selected": True,
+            }
+            for item in (world["task_item"], second_item)
+        ],
+    )
+    expected = {
+        str(world["task_item"].id): ("合成位置：一樓東側", "合成分區"),
+        str(second_item.id): (
+            "合成位置：二樓西側" if second_has_location else None,
+            "合成西區" if second_has_location else None,
+        ),
+    }
+    sources = list_report_sources(session, world["report"].id)["items"]
+    assert {
+        item["id"]: (item["location_text"], item["zone_name"])
+        for item in sources
+    } == expected
+    view = build_report_view_model(
+        session,
+        world["report"].id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    assert view["project"]["site_location"] == "合成地點"
+    assert {
+        item["id"]: (item["location_text"], item["zone_name"])
+        for item in view["inspection_items"]
+    } == expected

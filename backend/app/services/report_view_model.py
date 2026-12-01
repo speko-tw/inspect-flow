@@ -122,6 +122,8 @@ def build_report_view_model(
                 "plan_id": item["plan_id"],
                 "plan_name": item["plan_name"],
                 "zone_id": item["zone_id"],
+                "zone_name": item["zone_name"],
+                "location_text": item["location_text"],
                 "project_item_id": item["project_item_id"],
                 "title": item["title"],
                 "inspection_level": item["inspection_level"],
