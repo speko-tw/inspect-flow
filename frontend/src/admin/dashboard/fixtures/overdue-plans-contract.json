@@ -1,0 +1,24 @@
+{
+  "as_of_date": "2026-11-30",
+  "overdue_count": 2,
+  "undated_count": 1,
+  "items": [
+    {
+      "plan_id": "yesterday-plan",
+      "name": "昨天",
+      "planned_completion_date": "2026-11-29",
+      "overdue_days": 1,
+      "unfinished_task_count": 2,
+      "reschedule_count": 0
+    },
+    {
+      "plan_id": "empty-plan",
+      "name": "空計畫",
+      "planned_completion_date": "2026-11-29",
+      "overdue_days": 1,
+      "unfinished_task_count": 0,
+      "reschedule_count": 0
+    }
+  ],
+  "next_cursor": null
+}

@@ -15,13 +15,19 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session
 
 from app.db.settings import get_database_url
-from app.models import EvidenceVariant
+from app.models import Company, EvidenceVariant
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 
 def orphan_keys(session: Session, storage: Storage) -> Iterator[UUID]:
     """比對所有版本鍵（含軟刪與作廢），不寫入資料庫或儲存。"""
     referenced = set(session.scalars(select(EvidenceVariant.storage_key)))
+    # DOM-R81：Logo 與照片共用儲存區，不得將有效 Logo 誤列孤兒。
+    referenced.update(
+        key
+        for key in session.scalars(select(Company.logo_key))
+        if key is not None
+    )
     yield from (key for key in storage.iter_keys() if key not in referenced)
 
 
