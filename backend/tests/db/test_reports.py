@@ -355,8 +355,53 @@ def test_default_number_advances_past_higher_explicit_rename(world):
     session, actor, *_ = world
     renamed = _draft(world)
     rename_document(session, renamed, "RPT-000010", actor_id=actor.id)
+    rename_document(session, renamed, "CUSTOM", actor_id=actor.id)
+    cancel_draft(session, renamed, actor_id=actor.id)
 
     assert _draft(world).document_number == "RPT-000011"
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "RPT-2147483648",
+        "RPT-9223372036854775807",
+        "RPT-9223372036854775808",
+        "RPT-" + "9" * 96,
+    ],
+)
+def test_numeric_custom_numbers_above_integer_range_do_not_break_defaults(
+    world, number
+):
+    session, *_ = world
+    assert _draft(world, number).document_number == number
+    session.commit()
+
+    assert _draft(world).document_number == "RPT-000001"
+
+
+def test_default_number_at_integer_limit_fails_with_report_state_error(world):
+    session, *_ = world
+    _draft(world, "RPT-2147483646")
+    session.commit()
+
+    last_valid = _draft(world)
+    assert last_valid.document_number == "RPT-2147483647"
+    session.commit()
+
+    with pytest.raises(ReportStateError, match="NUMBER_SEQUENCE_EXHAUSTED"):
+        _draft(world)
+
+
+def test_large_renamed_number_does_not_break_default_after_commit(world):
+    session, actor, *_ = world
+    report = _draft(world)
+    rename_document(
+        session, report, "RPT-9223372036854775808", actor_id=actor.id
+    )
+    session.commit()
+
+    assert _draft(world).document_number == "RPT-000002"
 
 
 def test_duplicate_reserved_number_revision_and_cross_project_rejected(world):
