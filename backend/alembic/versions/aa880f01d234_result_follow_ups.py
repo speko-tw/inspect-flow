@@ -23,6 +23,11 @@ def upgrade() -> None:
         sa.Column(
             "updated_by", sa.Uuid(), sa.ForeignKey("users.id"), nullable=False
         ),
+        sa.Column(
+            "created_by_snapshot",
+            sa.JSON(none_as_null=True),
+            nullable=False,
+        ),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("task_id", sa.Uuid(), nullable=False),
         sa.Column(
