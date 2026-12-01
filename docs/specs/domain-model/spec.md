@@ -4,7 +4,7 @@
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
 **被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 G-06、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
-**凍結範圍**：`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+**凍結範圍**：`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
 ## 目的
 
@@ -195,6 +195,12 @@
 ### 其他實體（草稿）
 
 `ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯及 `Task Requirement Snapshot` 由本次加入凍結範圍（DOM-R56～DOM-R58、DOM-AC51～DOM-AC53）；`Evidence`、`Evidence Variant` 與照片的項次對應由 [`field-evidence`](../field-evidence/spec.md) 定義（草稿，欄位與關聯以該規格為準）；`Result` 與改善登記由 `completion-validation` 規格定義（草稿）；其餘 `Template Item`、`Evidence Requirement`、`Report` 仍依各自門檻維持草稿。`Inspection Template` 由 `template-system` 定義且不版本化（KD-03）。
+
+### 預定查完日（#778）
+
+| 編號 | 需求 | 等級 | 依據 | 驗收 |
+|---|---|---|---|---|
+| DOM-R83 | `InspectionPlan.planned_completion_date` **必須**為可空的 DATE；預設及既有資料為空，不從 Project 日期或建立時間推算。只保存人工日期，不保存逾期旗標或天數；Plan 狀態仍依 DOM-R56／IP-R06 衍生。 | 必須 | KD-74；#778 | DOM-AC82 |
 
 ## 資料
 
@@ -496,6 +502,12 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 | DOM-AC31 | 對空資料庫執行 `alembic upgrade head` 之後 | 用 inspector 檢查 `Project` 資料表的欄位清單；新增一筆 `Project` 後立即查詢它 | 欄位僅為 DBF-R11～DBF-R14 的共通結構加上 DOM-R40、DOM-R41、DOM-R76 列出的業務欄位，沒有任何啟用、停用或狀態欄位；新增後立即查得到，不需要另外呼叫任何啟用或狀態變更動作 | DOM-R43 |
 | DOM-AC32 | 與 DOM-AC28 相同的前置資料 | 用 inspector 檢查 `Project` 字串欄位的長度；以 ORM 新增一筆 `project_code`、`name`、`client_name`、`site_location` 皆恰為上限字元數的 `Project`；再逐欄各新增一筆只有該欄比上限多 1 個字元的 `Project`；最後以 ORM 把恰為上限的那筆的 `name` 改為 129 個字元 | inspector 顯示 `project_code`、`name`、`client_name`、`site_location` 的字串長度依序為 32、128、128、256；恰為上限的那筆成功；其餘每一次新增都被拒絕，`Project` 筆數不變；修改被拒絕，資料不變 | DOM-R44、DOM-R31 |
 
+### #778 預定查完日驗收
+
+| 編號 | 條件與操作 | 預期結果 | 需求 |
+|---|---|---|---|
+| DOM-AC82 | 舊 schema 含 Plan／Task／Snapshot；升版、設定日期、降版並再次升版 | 日期可空、以 DATE 儲存；既有 Plan 不推算日期；升降版保留既有 Plan、Task 與 Snapshot，重新升版日期為空。 | DOM-R83 |
+
 ## 待釐清
 
 撰寫中發現、本規格不自行拍板的問題。若負責人判定需要團隊裁定，另開 issue 移到 `05-open-questions.md`，並在此留連結。
@@ -570,6 +582,9 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 - **DOM-Q16：檢查人員身分快照與代登**（已裁定，落地在 `completion-validation`）。裁定：不設必填的「由誰檢查」欄位，檢查人員取提交者的身分快照；代登時必須勾選「代登」並以文字填寫實際檢查人（不必是系統帳號），印在報表檢查人員欄旁，不得只放在一般備註（[#559 專家審視後修正](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093171971)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)）。落地：`completion-validation` 的 CMV-R22、CMV-AC36、D23（#546）已把提交者身分快照與代登欄位寫成需求，本規格不重複；任務開始者與完成者的身分快照屬 #550（0.7.x）；只剩報表如何呈現（0.8.x 報表規格）待處理，追蹤在 [#559](https://github.com/speko-tw/inspect-flow/issues/559)。
 
 ## 變更紀錄
+
+- 編號同步（#778）：#893 合併後保留公司資料的 DOM-R80～R82／DOM-AC79～AC81，預定查完日改用 DOM-R83／DOM-AC82；需求與驗收內容不變。
+- 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
 - 規格澄清（#768）：逐欄列出跨專案清單的實際回傳欄位，明定客戶名稱與地點屬專案基本資料、持 `all_project_progress.read` 者可見；授權條件不變。
 
