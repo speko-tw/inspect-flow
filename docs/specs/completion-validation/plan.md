@@ -168,6 +168,8 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 
 ### T5 實作補充（#879）
 
+- 同步 #892、#893、#896 後，更正 migration 接 main 的 `e778a1b2c3d4`，往返測試退回同一前版。公司 migration 往返前須關閉建立者 fixture 的讀取交易，避免 PostgreSQL 移除更正表外鍵時等待仍被持有的 `users` 讀鎖；SQLite 與 PostgreSQL 均保留完整升降版驗收。
+
 - 結果更正會覆寫結果的 `recorded_by_snapshot` 與 `updated_by`，與 T2 修改語意一致；原檢查人身分保留在任務 `completed_by_snapshot` 與更正紀錄，未變動的實測欄位保留原寫入者。
 - 規格澄清（協調者判斷，非負責人裁定）：更正時保存 `is_original_inspector`，避免任務重開再完成後改寫歷史判定；FEV-AC15 的非完成狀態照片更正錯誤碼統一引用 `inspection_result.task_locked`。
 - 冪等重放在權限覆核與 Plan→Task 鎖定後、可變狀態與照片現值檢查前回原結果；缺失舊現場版／內業版檔案時仍重產兩版。PostgreSQL gate 重跑照片並行更正、同鍵並行與 migration 來回測試。
