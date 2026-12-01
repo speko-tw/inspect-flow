@@ -1,0 +1,2212 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>報告交付原型｜DEMO 示範公司</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font:
+          16px/1.5 system-ui,
+          "Noto Sans TC",
+          sans-serif;
+        --ink: #172033;
+        --muted: #5d6b80;
+        --navy: #06245f;
+        --navy-2: #0b347f;
+        --gold: #d8b400;
+        --canvas: #f2f5f9;
+        --paper: #fff;
+        --line: #d1dbea;
+        --soft: #eaf0f7;
+        --success: #12633f;
+        --success-bg: #eaf7ef;
+        --warning: #855b00;
+        --warning-bg: #fff6da;
+        --danger: #a21c16;
+        --danger-bg: #fff0ef;
+        background: var(--canvas);
+        color: var(--ink);
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --ink: #e9eef7;
+        --muted: #a6b3c6;
+        --navy: #071c43;
+        --navy-2: #183c78;
+        --gold: #e6c632;
+        --canvas: #111a28;
+        --paper: #1b2839;
+        --line: #34445a;
+        --soft: #24354b;
+        --success: #8be0ae;
+        --success-bg: #193c31;
+        --warning: #f1d277;
+        --warning-bg: #493d1b;
+        --danger: #ffaaa3;
+        --danger-bg: #482727;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-width: 320px;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+      button,
+      select,
+      input {
+        min-height: 44px;
+      }
+      button {
+        border: 1px solid #8290a3;
+        border-radius: 5px;
+        padding: 8px 13px;
+        color: inherit;
+        background: var(--paper);
+        font-weight: 650;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--navy-2);
+      }
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: 2px;
+      }
+      button.primary {
+        background: var(--navy);
+        border-color: var(--navy);
+        color: white;
+      }
+      button.primary:hover {
+        background: var(--navy-2);
+      }
+      button.quiet {
+        border-color: transparent;
+        background: transparent;
+      }
+      button.danger {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.62;
+      }
+      a {
+        color: #0647a8;
+      }
+      :root[data-theme="dark"] a {
+        color: #9cc3ff;
+      }
+      header {
+        min-height: 68px;
+        padding: 10px 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        color: white;
+        background: var(--navy);
+        border-bottom: 4px solid var(--gold);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .mark {
+        width: 38px;
+        height: 38px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--gold);
+        color: var(--gold);
+        font-weight: 800;
+      }
+      .brand strong {
+        display: block;
+        font-size: 1.05rem;
+      }
+      .brand small {
+        display: block;
+        color: #dbe5f6;
+      }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .header-actions button {
+        min-height: 40px;
+        background: transparent;
+        color: white;
+        border-color: #aebbd0;
+      }
+      .user-chip {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+      }
+      .user-dot {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: #d8b400;
+        color: #172033;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: 218px minmax(0, 1fr);
+        min-width: 0;
+        min-height: calc(100vh - 72px);
+      }
+      aside {
+        min-width: 0;
+        padding: 22px 12px;
+        background: var(--paper);
+        border-right: 1px solid var(--line);
+      }
+      .project-label {
+        margin: 0 10px 14px;
+        color: var(--muted);
+        font-size: 0.84rem;
+      }
+      .project-name {
+        display: block;
+        color: var(--ink);
+        font-weight: 700;
+      }
+      nav {
+        display: grid;
+        gap: 5px;
+      }
+      nav button {
+        text-align: left;
+        border-color: transparent;
+        background: transparent;
+        font-weight: 550;
+      }
+      nav button[aria-current="page"] {
+        color: var(--navy);
+        background: var(--soft);
+        border-color: var(--line);
+        font-weight: 750;
+      }
+      :root[data-theme="dark"] nav button[aria-current="page"] {
+        color: white;
+      }
+      .nav-icon {
+        display: inline-block;
+        width: 25px;
+        color: var(--muted);
+      }
+      main {
+        width: min(1220px, 100%);
+        min-width: 0;
+        padding: 28px clamp(16px, 3vw, 38px) 56px;
+        margin: 0 auto;
+      }
+      .crumb {
+        margin: 0 0 8px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .title-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 20px;
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(1.55rem, 2vw, 2rem);
+        line-height: 1.25;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 1.16rem;
+      }
+      h3 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      p {
+        margin: 6px 0;
+      }
+      .subhead {
+        margin-top: 6px;
+        color: var(--muted);
+      }
+      .toolbar {
+        display: flex;
+        gap: 9px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .panel {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 18px;
+        margin: 14px 0;
+      }
+      .filters {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(125px, 1fr)) auto;
+        gap: 10px;
+        align-items: end;
+      }
+      label.field {
+        display: grid;
+        gap: 5px;
+        min-width: 0;
+        color: var(--muted);
+        font-size: 0.88rem;
+        font-weight: 650;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        min-height: 44px;
+        padding: 8px 10px;
+        color: var(--ink);
+        background: var(--paper);
+        border: 1px solid #9caabd;
+        border-radius: 4px;
+      }
+      textarea {
+        min-height: 84px;
+        resize: vertical;
+      }
+      .summary-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        margin: 16px 2px 10px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .summary-row strong {
+        color: var(--ink);
+      }
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--paper);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 760px;
+      }
+      th,
+      td {
+        padding: 12px 13px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: middle;
+      }
+      th {
+        color: var(--muted);
+        background: var(--soft);
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .report-link {
+        padding: 0;
+        border: 0;
+        min-height: auto;
+        background: none;
+        color: #0647a8;
+        text-align: left;
+        font-weight: 750;
+      }
+      :root[data-theme="dark"] .report-link {
+        color: #9cc3ff;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: 27px;
+        padding: 2px 9px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--soft);
+        font-size: 0.83rem;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .badge.ready {
+        color: var(--success);
+        border-color: var(--success);
+        background: var(--success-bg);
+      }
+      .badge.waiting {
+        color: var(--warning);
+        border-color: var(--warning);
+        background: var(--warning-bg);
+      }
+      .badge.old {
+        color: var(--muted);
+      }
+      .badge.draft {
+        color: var(--navy-2);
+        border-color: var(--navy-2);
+      }
+      :root[data-theme="dark"] .badge.draft {
+        color: #c6d9ff;
+      }
+      .view {
+        display: none;
+      }
+      .view.active {
+        display: block;
+      }
+      .back {
+        margin: 0 0 15px;
+        padding: 0;
+        min-height: 30px;
+        border: 0;
+        background: transparent;
+        color: #0647a8;
+      }
+      .detail-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
+        gap: 14px;
+        align-items: start;
+      }
+      .versions {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .versions li {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .versions li:last-child {
+        border-bottom: 0;
+      }
+      .version-actions {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .paper-preview {
+        position: relative;
+        min-height: 400px;
+        padding: 22px;
+        overflow: hidden;
+        background: #fff;
+        color: #172033;
+        border: 1px solid #aeb8c7;
+        box-shadow: 0 2px 9px #18243a20;
+      }
+      .paper-preview.issued::after {
+        content: none;
+      }
+      .paper-preview::after {
+        content: "預覽 PREVIEW";
+        position: absolute;
+        top: 48%;
+        left: 6%;
+        width: 100%;
+        transform: rotate(-31deg);
+        color: #7e8ca4;
+        opacity: 0.16;
+        font-size: clamp(2rem, 5vw, 3.5rem);
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-align: center;
+        pointer-events: none;
+      }
+      .paper-head {
+        display: flex;
+        justify-content: space-between;
+        border-bottom: 2px solid #06245f;
+        padding-bottom: 12px;
+        gap: 12px;
+      }
+      .demo-logo {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border: 2px solid #06245f;
+        color: #06245f;
+        font-weight: 800;
+      }
+      .paper-title {
+        margin: 22px 0 12px;
+        text-align: center;
+        color: #172033;
+      }
+      .paper-preview table {
+        min-width: 0;
+        font-size: 0.83rem;
+      }
+      .paper-preview td,
+      .paper-preview th {
+        padding: 8px;
+      }
+      .signatures {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin-top: 32px;
+        text-align: center;
+        font-size: 0.84rem;
+      }
+      .signatures span {
+        display: block;
+        min-height: 62px;
+        border-bottom: 1px solid #67758b;
+      }
+      .steps {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0 0 18px;
+        padding: 0;
+        list-style: none;
+      }
+      .steps li {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      .steps li:not(:last-child)::after {
+        content: "›";
+        margin-left: 3px;
+        color: var(--muted);
+      }
+      .step-num {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        font-weight: 750;
+      }
+      .steps [aria-current="step"] {
+        color: var(--navy);
+        font-weight: 750;
+      }
+      .steps [aria-current="step"] .step-num {
+        background: var(--navy);
+        color: white;
+        border-color: var(--navy);
+      }
+      :root[data-theme="dark"] .steps [aria-current="step"] {
+        color: white;
+      }
+      .form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .span-2 {
+        grid-column: 1 / -1;
+      }
+      .callout {
+        padding: 12px 14px;
+        border-left: 4px solid var(--navy-2);
+        background: var(--soft);
+      }
+      .callout.warning {
+        border-color: var(--warning);
+        background: var(--warning-bg);
+      }
+      .record-list {
+        display: grid;
+        gap: 10px;
+      }
+      .record {
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        background: var(--paper);
+      }
+      .record-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .record-head input {
+        width: 20px;
+        height: 20px;
+        min-height: 20px;
+        margin: 2px 0 0;
+        accent-color: var(--navy);
+      }
+      .record-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .record-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 12px;
+        color: var(--muted);
+        font-size: 0.87rem;
+      }
+      .record-children {
+        margin: 12px 0 0 30px;
+        padding-left: 14px;
+        border-left: 2px solid var(--line);
+        display: grid;
+        gap: 9px;
+      }
+      .item-row {
+        display: flex;
+        gap: 9px;
+        align-items: flex-start;
+      }
+      .item-row input {
+        width: 20px;
+        height: 20px;
+        min-height: 20px;
+        margin: 2px 0 0;
+        accent-color: var(--navy);
+      }
+      .item-content {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        width: 100%;
+        align-items: start;
+      }
+      .content-options {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        color: var(--muted);
+        font-size: 0.86rem;
+      }
+      .content-options label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .content-options input {
+        width: 18px;
+        height: 18px;
+        min-height: 18px;
+        accent-color: var(--navy);
+      }
+      .disabled-reason {
+        color: var(--danger);
+        font-size: 0.86rem;
+      }
+      .footer-actions {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 18px;
+      }
+      .footer-actions .right {
+        display: flex;
+        gap: 8px;
+      }
+      .notice {
+        min-height: 26px;
+        margin: 12px 0;
+        color: var(--success);
+        font-weight: 650;
+      }
+      dialog {
+        width: min(480px, calc(100vw - 24px));
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        color: var(--ink);
+        box-shadow: 0 18px 60px #0005;
+      }
+      dialog::backdrop {
+        background: #10182788;
+      }
+      .dialog-inner {
+        padding: 22px;
+      }
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 820px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        aside {
+          padding: 8px 12px;
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        .project-label {
+          display: none;
+        }
+        nav {
+          display: flex;
+          overflow-x: auto;
+        }
+        nav button {
+          white-space: nowrap;
+        }
+        main {
+          padding-top: 20px;
+        }
+        .filters {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .detail-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 520px) {
+        header {
+          padding: 9px 12px;
+        }
+        .brand small,
+        .user-chip span:last-child {
+          display: none;
+        }
+        .brand {
+          gap: 8px;
+        }
+        .header-actions {
+          gap: 5px;
+        }
+        .header-actions button {
+          padding: 6px 9px;
+        }
+        main {
+          padding: 17px 12px 40px;
+        }
+        .title-row {
+          align-items: stretch;
+          flex-direction: column;
+        }
+        .title-row .toolbar button {
+          flex: 1;
+        }
+        .filters {
+          grid-template-columns: 1fr 1fr;
+        }
+        .filters button {
+          grid-column: 1 / -1;
+        }
+        .panel {
+          padding: 14px;
+        }
+        .steps {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        .steps li:not(:last-child)::after {
+          content: none;
+        }
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+        .span-2 {
+          grid-column: auto;
+        }
+        .record-children {
+          margin-left: 12px;
+          padding-left: 10px;
+        }
+        .footer-actions {
+          flex-direction: column-reverse;
+        }
+        .footer-actions .right {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        .paper-preview {
+          min-height: 360px;
+          padding: 13px;
+        }
+        .paper-preview th,
+        .paper-preview td {
+          padding: 5px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+      @media print {
+        header,
+        aside,
+        .crumb,
+        .title-row,
+        .toolbar,
+        .back,
+        .versions-panel,
+        .detail-actions {
+          display: none !important;
+        }
+        body,
+        :root {
+          background: white;
+        }
+        .shell,
+        main,
+        .detail-grid {
+          display: block;
+          width: auto;
+          margin: 0;
+          padding: 0;
+        }
+        .panel {
+          border: 0;
+          padding: 0;
+          margin: 0;
+        }
+        .paper-preview {
+          min-height: 0;
+          border: 0;
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true">工</div>
+        <div>
+          <strong>工程查核管理系統</strong><small>InspectFlow · 示範環境</small>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="themeToggle" type="button" aria-label="切換深色模式">
+          深色模式
+        </button>
+        <div class="user-chip">
+          <span class="user-dot" aria-hidden="true">示</span
+          ><span>DEMO 使用者</span>
+        </div>
+      </div>
+    </header>
+    <div class="shell">
+      <aside>
+        <p class="project-label">
+          目前專案<span class="project-name">DEMO 示範工程</span>
+        </p>
+        <nav aria-label="主選單">
+          <button type="button"><span class="nav-icon">⌂</span>專案總覽</button>
+          <button type="button"><span class="nav-icon">▤</span>查核計畫</button>
+          <button type="button"><span class="nav-icon">✓</span>查核紀錄</button>
+          <button type="button" aria-current="page">
+            <span class="nav-icon">▧</span>正式報告
+          </button>
+        </nav>
+      </aside>
+      <main>
+        <section id="listView" class="view active" aria-labelledby="listTitle">
+          <p class="crumb">DEMO 示範工程 / 正式報告</p>
+          <div class="title-row">
+            <div>
+              <h1 id="listTitle">正式報告</h1>
+              <p class="subhead">依專案整理報告草稿、預覽與核發版本。</p>
+            </div>
+            <div class="toolbar">
+              <button id="resumeDraft" type="button" hidden>
+                繼續未完成草稿</button
+              ><button id="newReport" class="primary" type="button">
+                ＋ 新增報告
+              </button>
+            </div>
+          </div>
+          <section class="panel" aria-label="報告篩選條件">
+            <div class="filters">
+              <label class="field"
+                >分區<select>
+                  <option>全部分區</option>
+                  <option>DEMO A 區</option>
+                  <option>DEMO B 區</option>
+                </select></label
+              >
+              <label class="field"
+                >工項<select>
+                  <option>全部工項</option>
+                  <option>DEMO 結構工程</option>
+                  <option>DEMO 機電工程</option>
+                </select></label
+              >
+              <label class="field"
+                >日期區間<input
+                  type="date"
+                  value="2026-11-01"
+                  aria-label="開始日期"
+              /></label>
+              <label class="field"
+                >查核計畫<select>
+                  <option>全部計畫</option>
+                  <option>DEMO 月查計畫</option>
+                  <option>DEMO 階段查驗</option>
+                </select></label
+              >
+              <button type="button" id="filterButton">套用篩選</button>
+            </div>
+          </section>
+          <div class="summary-row">
+            <span>專案：<strong>DEMO 示範工程</strong></span
+            ><span>報告系列：<strong>3</strong></span
+            ><span>待核發：<strong>1</strong></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">文件編號</th>
+                  <th scope="col">報告名稱</th>
+                  <th scope="col">版次／狀態</th>
+                  <th scope="col">更新時間</th>
+                  <th scope="col">查核範圍</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="reportRows"></tbody>
+            </table>
+          </div>
+          <p
+            id="listNotice"
+            class="notice"
+            role="status"
+            aria-live="polite"
+          ></p>
+        </section>
+
+        <section id="newView" class="view" aria-labelledby="newTitle">
+          <button class="back" type="button" data-go="list">
+            ‹ 回報告列表
+          </button>
+          <p class="crumb">DEMO 示範工程 / 正式報告 / 新增</p>
+          <div class="title-row">
+            <div>
+              <h1 id="newTitle">新增報告</h1>
+              <p class="subhead">先設定樣板與本份報告資料，再選收錄內容。</p>
+            </div>
+            <span class="badge draft">草稿</span>
+          </div>
+          <ol class="steps" aria-label="新增報告步驟">
+            <li aria-current="step"><span class="step-num">1</span>選擇樣板</li>
+            <li><span class="step-num">2</span>基本資料</li>
+            <li><span class="step-num">3</span>勾選與預覽</li>
+            <li><span class="step-num">4</span>產出預覽</li>
+          </ol>
+          <div id="stepContent" class="panel"></div>
+          <div
+            id="wizardNotice"
+            class="notice"
+            role="status"
+            aria-live="polite"
+          ></div>
+        </section>
+
+        <section id="detailView" class="view" aria-labelledby="detailTitle">
+          <button class="back" type="button" data-go="list">
+            ‹ 回報告列表
+          </button>
+          <p class="crumb">
+            DEMO 示範工程 / 正式報告 / <span id="detailCrumb">RPT-000018</span>
+          </p>
+          <div class="title-row">
+            <div>
+              <h1 id="detailTitle">DEMO 結構查驗報告</h1>
+              <p class="subhead">
+                <span id="detailNumber">RPT-000018</span> · 專案：DEMO 示範工程
+              </p>
+            </div>
+            <div class="toolbar detail-actions">
+              <span id="detailState" class="badge waiting"
+                >REV.2 待核發（預覽）</span
+              >
+            </div>
+          </div>
+          <div class="detail-grid">
+            <section
+              class="panel versions-panel"
+              aria-labelledby="versionTitle"
+            >
+              <h2 id="versionTitle">版本與狀態</h2>
+              <div id="versionDescription" class="callout">
+                目前預覽可下載與列印。確認資料無誤後可核發；核發前來源有異動時，請重新產製預覽。
+              </div>
+              <ul id="versionList" class="versions"></ul>
+              <div
+                id="detailNotice"
+                class="notice"
+                role="status"
+                aria-live="polite"
+              ></div>
+            </section>
+            <section class="panel" aria-labelledby="previewTitle">
+              <h2 id="previewTitle">文件預覽</h2>
+              <div
+                id="detailPaper"
+                class="paper-preview"
+                aria-label="報告預覽，含預覽浮水印"
+              >
+                <div class="paper-head">
+                  <div class="demo-logo">DEMO</div>
+                  <div><strong>DEMO 示範公司</strong><br />DEMO 示範工程</div>
+                  <div><strong>RPT-000018</strong><br />REV.2（預覽）</div>
+                </div>
+                <h2 class="paper-title">自主檢查報告</h2>
+                <p>查核範圍：DEMO A 區 · DEMO 結構工程</p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>項次</th>
+                      <th>查核內容</th>
+                      <th>結果</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>1</td>
+                      <td>DEMO 鋼筋間距</td>
+                      <td>符合</td>
+                    </tr>
+                    <tr>
+                      <td>2</td>
+                      <td>DEMO 模板支撐</td>
+                      <td>不符合</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="signatures">
+                  <div><span></span>施工單位</div>
+                  <div><span></span>監造單位</div>
+                  <div><span></span>業主</div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="confirmDialog" aria-labelledby="dialogTitle">
+      <div class="dialog-inner">
+        <h2 id="dialogTitle">核發報告</h2>
+        <p id="dialogMessage">
+          核發後，這個版本會成為正式文件。文件編號與內容會固定，前一個正式版會標示為已被取代。
+        </p>
+        <div class="dialog-actions">
+          <button type="button" id="cancelDialog">返回檢查</button
+          ><button type="button" class="primary" id="confirmAction">
+            確認核發
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <script>
+      const STORAGE_KEY = "inspectflow-demo-report-draft-v1";
+      const records = [
+        {
+          id: "r1",
+          title: "DEMO 樓板鋼筋查核",
+          zone: "DEMO A 區",
+          work: "DEMO 結構工程",
+          date: "2026/11/26",
+          plan: "DEMO 月查計畫",
+          state: "已完成",
+          level: "結構",
+          overview: 1,
+          items: [
+            {
+              title: "鋼筋間距與保護層",
+              result: "符合",
+              photos: 2,
+              note: true,
+            },
+            { title: "開口補強", result: "不符合", photos: 1, note: true },
+          ],
+        },
+        {
+          id: "r2",
+          title: "DEMO 梁柱接頭查核",
+          zone: "DEMO A 區",
+          work: "DEMO 結構工程",
+          date: "2026/11/25",
+          plan: "DEMO 階段查驗",
+          state: "待重查",
+          reason: "來源紀錄待重查，完成複查後才能收錄。",
+          level: "結構",
+          overview: 0,
+          items: [],
+        },
+        {
+          id: "r3",
+          title: "DEMO 管線套管查核",
+          zone: "DEMO B 區",
+          work: "DEMO 機電工程",
+          date: "2026/11/24",
+          plan: "DEMO 月查計畫",
+          state: "未完成",
+          reason: "查核紀錄尚未完成，暫不可收錄。",
+          level: "機電",
+          overview: 0,
+          items: [],
+        },
+        {
+          id: "r4",
+          title: "DEMO 管線支架查核",
+          zone: "DEMO B 區",
+          work: "DEMO 機電工程",
+          date: "2026/11/23",
+          plan: "DEMO 月查計畫",
+          state: "已完成",
+          level: "機電",
+          overview: 1,
+          items: [
+            { title: "管線支架固定", result: "符合", photos: 1, note: false },
+          ],
+        },
+      ];
+      const reports = [
+        {
+          id: "report-18",
+          number: "RPT-000018",
+          title: "DEMO 結構查驗報告",
+          form: {
+            logo: "DEMO",
+            company: "DEMO 示範公司",
+            project: "DEMO 示範工程",
+            client: "DEMO 示範業主",
+            address: "DEMO 示範地址",
+            title: "DEMO 結構查驗報告",
+            description: "本報告依已完成查核紀錄整理。",
+          },
+          selection: {
+            r1: {
+              selected: true,
+              overview: true,
+              items: [
+                { selected: true, result: true, photos: true, note: true },
+                { selected: true, result: true, photos: true, note: true },
+              ],
+            },
+          },
+          revisions: [
+            {
+              rev: 2,
+              state: "waiting",
+              date: "2026/11/28 14:20",
+              description: "待核發（預覽）",
+              expired: false,
+            },
+            {
+              rev: 1,
+              state: "ready",
+              date: "2026/11/20 10:05",
+              description: "已核發",
+            },
+          ],
+        },
+        {
+          id: "report-17",
+          number: "RPT-000017",
+          title: "DEMO 機電月查報告",
+          form: {
+            logo: "DEMO",
+            company: "DEMO 示範公司",
+            project: "DEMO 示範工程",
+            client: "DEMO 示範業主",
+            address: "DEMO 示範地址",
+            title: "DEMO 機電月查報告",
+            description: "DEMO 月查計畫成果。",
+          },
+          selection: {
+            r4: {
+              selected: true,
+              overview: true,
+              items: [
+                { selected: true, result: true, photos: true, note: false },
+              ],
+            },
+          },
+          revisions: [
+            {
+              rev: 1,
+              state: "ready",
+              date: "2026/11/25 16:40",
+              description: "已核發",
+            },
+          ],
+        },
+        {
+          id: "report-12",
+          number: "RPT-000012",
+          title: "DEMO 基礎查驗報告",
+          form: {
+            logo: "DEMO",
+            company: "DEMO 示範公司",
+            project: "DEMO 示範工程",
+            client: "DEMO 示範業主",
+            address: "DEMO 示範地址",
+            title: "DEMO 基礎查驗報告",
+            description: "DEMO 基礎查驗成果。",
+          },
+          selection: {
+            r1: {
+              selected: true,
+              overview: false,
+              items: [
+                { selected: true, result: true, photos: false, note: false },
+                { selected: false, result: false, photos: false, note: false },
+              ],
+            },
+          },
+          revisions: [
+            {
+              rev: 2,
+              state: "ready",
+              date: "2026/11/26 09:15",
+              description: "已核發",
+            },
+            {
+              rev: 1,
+              state: "old",
+              date: "2026/11/18 11:00",
+              description: "已被新版取代",
+            },
+          ],
+        },
+      ];
+      let activeReportId = reports[0].id;
+      let activeRevision = 0;
+      let wizardStep = 1;
+      let draft = loadDraft() || createDraft();
+      let pendingAction = null;
+      const $ = (selector) => document.querySelector(selector);
+      const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+      function createDraft(report = null) {
+        return {
+          reportId: report ? report.id : null,
+          form: report
+            ? { ...report.form }
+            : {
+                logo: "DEMO",
+                company: "DEMO 示範公司",
+                project: "DEMO 示範工程",
+                client: "DEMO 示範業主",
+                address: "DEMO 示範地址",
+                title: "DEMO 結構查驗報告",
+                number: "RPT-000019",
+                description: "本報告依已完成查核紀錄整理。",
+              },
+          template: "general",
+          filters: { zone: "", work: "", date: "", endDate: "", plan: "" },
+          selection: report
+            ? structuredClone(report.selection)
+            : {
+                r1: {
+                  selected: true,
+                  overview: true,
+                  items: [
+                    { selected: true, result: true, photos: true, note: true },
+                    { selected: true, result: true, photos: true, note: true },
+                  ],
+                },
+              },
+        };
+      }
+      function readSavedDraft() {
+        const value = localStorage.getItem(STORAGE_KEY);
+        return JSON.parse(value || "null");
+      }
+      function loadDraft() {
+        try {
+          const saved = readSavedDraft();
+          if (saved && saved.draft) {
+            wizardStep = saved.step || 1;
+            return saved.draft;
+          }
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+        return null;
+      }
+      function persistDraft() {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ draft, step: wizardStep }),
+        );
+        updateResumeButton();
+      }
+      function clearSavedDraft() {
+        localStorage.removeItem(STORAGE_KEY);
+        updateResumeButton();
+      }
+      function updateResumeButton() {
+        const button = $("#resumeDraft");
+        if (button) button.hidden = !localStorage.getItem(STORAGE_KEY);
+      }
+      function esc(value) {
+        return String(value).replace(
+          /[&<>"']/g,
+          (char) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[char],
+        );
+      }
+      function currentReport() {
+        return reports.find((report) => report.id === activeReportId);
+      }
+      function nextRevisionNumber() {
+        return draft.reportId ? currentReport().revisions[0].rev + 1 : 1;
+      }
+      function statusLabel(state) {
+        return (
+          {
+            waiting: "待核發（預覽）",
+            ready: "已核發",
+            old: "已被新版取代",
+            draft: "草稿",
+          }[state] || state
+        );
+      }
+      function selectedRecords(source = draft) {
+        return records.flatMap((record) => {
+          const selection = source.selection[record.id];
+          if (!selection || !selection.selected) return [];
+          const items = record.items.flatMap((item, index) => {
+            const value = selection.items[index];
+            return value && value.selected
+              ? [{ ...item, content: { ...value } }]
+              : [];
+          });
+          return items.length || selection.overview
+            ? [{ ...record, items, includeOverview: selection.overview }]
+            : [];
+        });
+      }
+      function visibleRecords() {
+        return records.filter(
+          (record) =>
+            (!draft.filters.zone || record.zone === draft.filters.zone) &&
+            (!draft.filters.work || record.work === draft.filters.work) &&
+            (!draft.filters.plan || record.plan === draft.filters.plan) &&
+            (!draft.filters.date ||
+              record.date.replaceAll("/", "-") >= draft.filters.date) &&
+            (!draft.filters.endDate ||
+              record.date.replaceAll("/", "-") <= draft.filters.endDate),
+        );
+      }
+      function createSelection(record, selected = false) {
+        return {
+          selected,
+          overview: selected && record.overview > 0,
+          items: record.items.map(() => ({
+            selected,
+            result: true,
+            photos: true,
+            note: true,
+          })),
+        };
+      }
+      function showView(name) {
+        $$(".view").forEach((view) =>
+          view.classList.toggle("active", view.id === name + "View"),
+        );
+        if (name === "new") renderStep();
+        if (name === "detail") renderDetail();
+        if (name === "list") renderList();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      function notice(selector, message) {
+        $(selector).textContent = message;
+      }
+      function renderList() {
+        const rows = $("#reportRows");
+        const saved = readSavedDraft();
+        rows.innerHTML = reports
+          .map((report) => {
+            const latest = report.revisions[0];
+            const count = selectedRecords(report).reduce(
+              (sum, record) => sum + record.items.length,
+              0,
+            );
+            return [
+              '<tr><td><button class="report-link" data-report-id="',
+              report.id,
+              '" type="button">',
+              esc(report.number),
+              "</button></td><td>",
+              esc(report.title),
+              '</td><td><span class="badge ',
+              latest.state,
+              '">REV.',
+              latest.rev,
+              " ",
+              statusLabel(latest.state),
+              "</span></td><td>",
+              latest.date.slice(0, 10),
+              "</td><td>",
+              esc(report.form.project),
+              " · ",
+              count,
+              ' 項</td><td><button data-report-id="',
+              report.id,
+              '" type="button">查看</button></td></tr>',
+            ].join("");
+          })
+          .join("");
+        if (saved && saved.draft)
+          rows.insertAdjacentHTML(
+            "afterbegin",
+            [
+              '<tr><td><button class="report-link" data-resume-draft ',
+              'type="button">',
+              esc(saved.draft.form.number),
+              "</button></td><td>",
+              esc(saved.draft.form.title),
+              '</td><td><span class="badge draft">草稿</span></td>',
+              "<td>尚未產出</td><td>",
+              esc(saved.draft.form.project),
+              '</td><td><button data-resume-draft type="button">',
+              "繼續編輯</button></td></tr>",
+            ].join(""),
+          );
+        updateResumeButton();
+      }
+      function paperMarkup(report, revision, chosen) {
+        const preview = revision.state === "waiting";
+        const rows = chosen
+          .flatMap((record) => {
+            const overview = record.includeOverview
+              ? [
+                  "<tr><td>總覽</td><td>",
+                  esc(record.title),
+                  "｜總覽照片</td><td>—</td><td>總覽照片 ",
+                  record.overview,
+                  " 張</td></tr>",
+                ].join("")
+              : "";
+            return (
+              overview +
+              record.items
+                .map((item, index) => {
+                  const itemRow = [
+                    "<tr><td>",
+                    index + 1,
+                    "</td><td>",
+                    esc(item.title),
+                    "</td><td>",
+                    item.content.result ? esc(item.result) : "未收錄",
+                    "</td><td>",
+                    item.content.photos ? `照片 ${item.photos} 張` : "未收錄",
+                    "</td></tr>",
+                  ].join("");
+                  const noteRow = item.content.note
+                    ? [
+                        '<tr class="photo-note"><td></td>',
+                        '<td colspan="3">照片註記（示意）：',
+                        "確認影像中的定位標記。</td></tr>",
+                      ].join("")
+                    : "";
+                  return itemRow + noteRow;
+                })
+                .join("")
+            );
+          })
+          .join("");
+        return [
+          '<div class="paper-head"><div class="demo-logo">',
+          esc(report.form.logo),
+          "</div><div><strong>",
+          esc(report.form.company),
+          "</strong><br />",
+          esc(report.form.project),
+          "</div><div><strong>",
+          esc(report.number),
+          "</strong><br />REV.",
+          revision.rev,
+          preview ? "（預覽）" : "",
+          '</div></div><h2 class="paper-title">',
+          esc(report.form.title),
+          "</h2><p>",
+          esc(report.form.description),
+          "</p><p>業主：",
+          esc(report.form.client),
+          "　",
+          esc(report.form.address),
+          "</p><table><thead><tr><th>項次</th><th>查核內容</th>",
+          "<th>結果</th><th>照片</th></tr></thead><tbody>",
+          rows || '<tr><td colspan="4">尚未選取項次</td></tr>',
+          '</tbody></table><div class="signatures"><div><span></span>',
+          "施工單位</div><div><span></span>監造單位</div>",
+          "<div><span></span>業主</div></div>",
+        ].join("");
+      }
+      function renderPaper(element, report, revision, chosen) {
+        element.classList.toggle("issued", revision.state !== "waiting");
+        element.setAttribute(
+          "aria-label",
+          revision.state === "waiting"
+            ? "報告預覽，含預覽浮水印"
+            : "已核發報告內容",
+        );
+        element.innerHTML = paperMarkup(report, revision, chosen);
+      }
+      function renderDetail() {
+        const report = currentReport();
+        const revision = report.revisions[activeRevision];
+        $("#detailTitle").textContent = report.title;
+        $("#detailNumber").textContent = report.number;
+        $("#detailCrumb").textContent = report.number;
+        const state = $("#detailState");
+        state.className = `badge ${revision.state}`;
+        state.textContent = [
+          `REV.${revision.rev} `,
+          statusLabel(revision.state),
+          revision.expired ? "・預覽已過期" : "",
+        ].join("");
+        $("#versionDescription").textContent =
+          revision.state === "waiting"
+            ? revision.expired
+              ? "來源資料已異動，預覽已過期並禁止核發。可直接重新產製預覽。"
+              : "目前預覽可下載與列印。確認資料無誤後可核發；核發前來源有異動時，請重新產製預覽。"
+            : revision.state === "ready"
+              ? "正式版已核發並保留。新版成功核發前，現行版維持有效。"
+              : "此版本已由新版取代，仍可檢視及下載留存。";
+        $("#versionList").innerHTML = report.revisions
+          .map((item, index) => {
+            const previewActions = item.expired
+              ? [
+                  '<button class="primary" data-action="regenerate" ',
+                  'type="button">重新產製預覽</button>',
+                ].join("")
+              : [
+                  '<button class="primary" data-action="issue" ',
+                  'type="button">核發</button><button data-action="stale" ',
+                  'type="button">模擬來源異動</button>',
+                ].join("");
+            const actions =
+              item.state === "waiting"
+                ? [
+                    '<button data-action="download" type="button">',
+                    "下載預覽 DOCX</button>",
+                    '<button data-action="download" type="button">',
+                    "下載預覽 PDF</button>",
+                    '<button data-action="print" type="button">',
+                    "列印預覽</button>",
+                    previewActions,
+                  ].join("")
+                : [
+                    '<button data-action="download" type="button">',
+                    "下載 DOCX</button>",
+                    '<button data-action="download" type="button">',
+                    "下載 PDF</button>",
+                    index === 0 && item.state === "ready"
+                      ? [
+                          '<button class="primary" data-action="revision" ',
+                          'type="button">出新版</button>',
+                        ].join("")
+                      : "",
+                  ].join("");
+            return [
+              "<li><div><strong>REV.",
+              item.rev,
+              '</strong> <span class="badge ',
+              item.state,
+              '">',
+              statusLabel(item.state),
+              item.expired ? "・已過期" : "",
+              '</span><div class="muted">',
+              esc(item.date),
+              '</div></div><div class="version-actions">',
+              '<button data-action="view" data-revision="',
+              index,
+              '" type="button">檢視這版</button>',
+              actions,
+              "</div></li>",
+            ].join("");
+          })
+          .join("");
+        renderPaper(
+          $("#detailPaper"),
+          report,
+          revision,
+          selectedRecords(report),
+        );
+        notice("#detailNotice", "");
+      }
+      const steps = ["選擇樣板", "基本資料", "勾選與預覽", "產出預覽"];
+      function field(key, label, value) {
+        const locked = key === "number" && draft.reportId ? "readonly" : "";
+        return [
+          '<label class="field">',
+          label,
+          '<input data-field="',
+          key,
+          '" value="',
+          esc(value || ""),
+          '" ',
+          locked,
+          " /></label>",
+        ].join("");
+      }
+      function draftSelection(record) {
+        return draft.selection[record.id] || createSelection(record);
+      }
+      function selectionMarkup(record) {
+        const selection = draftSelection(record);
+        draft.selection[record.id] = selection;
+        const items = record.items
+          .map((item, index) => {
+            const value = selection.items[index];
+            return [
+              '<div class="item-row"><input type="checkbox" ',
+              'class="item-check" data-record="',
+              record.id,
+              '" data-item="',
+              index,
+              '" ',
+              value.selected ? "checked" : "",
+              ' aria-label="收錄項次 ',
+              item.title,
+              '" /><div class="item-content"><div><strong>',
+              item.title,
+              '</strong><div class="record-meta"><span>結果：',
+              item.result,
+              "</span><span>來源資料唯讀</span></div></div><span ",
+              'class="badge ',
+              item.result === "符合" ? "ready" : "waiting",
+              '">',
+              item.result,
+              '</span><div class="content-options">',
+              contentChoice("result", "結果", record.id, index, value),
+              contentChoice(
+                "photos",
+                `照片（${item.photos} 張）`,
+                record.id,
+                index,
+                value,
+              ),
+              contentChoice("note", "照片註記", record.id, index, value),
+              "</div></div></div>",
+            ].join("");
+          })
+          .join("");
+        return [
+          '<article class="record"><div class="record-head">',
+          '<input class="source-check" type="checkbox" data-record="',
+          record.id,
+          '" ',
+          selection.selected ? "checked" : "",
+          record.state !== "已完成" ? " disabled" : "",
+          ' aria-label="收錄 ',
+          record.title,
+          '" /><div class="record-info"><strong>',
+          record.title,
+          '</strong><div class="record-meta"><span>',
+          record.zone,
+          "</span><span>",
+          record.work,
+          "</span><span>",
+          record.date,
+          "</span><span>",
+          record.plan,
+          '</span><span class="badge ',
+          record.state === "已完成" ? "ready" : "waiting",
+          '">',
+          record.state,
+          "</span></div>",
+          record.reason
+            ? `<p class="disabled-reason">${record.reason}</p>`
+            : "",
+          '</div></div><div class="record-children">',
+          '<label class="content-options"><input type="checkbox" ',
+          'data-overview="',
+          record.id,
+          '" ',
+          selection.overview ? "checked" : "",
+          record.overview ? "" : " disabled",
+          " />收錄總覽照片（",
+          record.overview,
+          " 張，排在項目前）</label>",
+          items,
+          "</div></article>",
+        ].join("");
+      }
+      function contentChoice(key, label, recordId, index, value) {
+        return [
+          '<label><input type="checkbox" data-content="',
+          key,
+          '" data-record="',
+          recordId,
+          '" data-item="',
+          index,
+          '" ',
+          value[key] ? "checked" : "",
+          " />",
+          label,
+          "</label>",
+        ].join("");
+      }
+      function renderStep() {
+        $$(".steps li").forEach((step, index) =>
+          index + 1 === wizardStep
+            ? step.setAttribute("aria-current", "step")
+            : step.removeAttribute("aria-current"),
+        );
+        const content = $("#stepContent");
+        if (wizardStep === 1) {
+          content.innerHTML = [
+            '<h2>選擇報告樣板</h2><p class="muted">',
+            '選擇要使用的文件版面。</p><div class="record-list">',
+            '<label class="record"><span class="item-row">',
+            '<input type="radio" name="template" value="general" ',
+            draft.template === "general" ? "checked" : "",
+            "/><span><strong>通用自主檢查表</strong><br />",
+            '<span class="muted">啟用中 · v1.2 · 含自主檢查表與查驗照片頁',
+            "</span></span></span></label>",
+            '<label class="record"><span class="item-row">',
+            '<input type="radio" name="template" value="simple" ',
+            draft.template === "simple" ? "checked" : "",
+            "/><span><strong>DEMO 簡式查驗報告</strong><br />",
+            '<span class="muted">啟用中 · v1.0 · 依專案提供',
+            "</span></span></span></label></div>",
+            '<p class="callout">簽名欄保持空白，列印後由相關人員親筆簽名。</p>',
+          ].join("");
+        }
+        if (wizardStep === 2) {
+          content.innerHTML = [
+            '<h2>基本資料</h2><p class="muted">',
+            "預填資料只套用於本份報告，不會回寫專案或查核來源。</p>",
+            '<div class="form-grid">',
+            field("title", "報告名稱 *", draft.form.title),
+            field("number", "文件編號 *", draft.form.number),
+            field("logo", "Logo 顯示文字", draft.form.logo),
+            field("company", "公司名稱", draft.form.company),
+            field("project", "工程名稱", draft.form.project),
+            field("client", "業主名稱", draft.form.client),
+            field("address", "地址", draft.form.address),
+            '<label class="field span-2">報告說明',
+            '<textarea data-field="description">',
+            esc(draft.form.description),
+            "</textarea></label></div>",
+            '<p class="callout">查核結果、實測值、照片與來源註記唯讀；',
+            "需要修正時請回到查核紀錄。</p>",
+          ].join("");
+        }
+        if (wizardStep === 3) {
+          const found = visibleRecords();
+          const opt = (key, label, values) => {
+            const options = values
+              .map((value) =>
+                [
+                  '<option value="',
+                  value,
+                  '" ',
+                  draft.filters[key] === value ? "selected" : "",
+                  ">",
+                  value,
+                  "</option>",
+                ].join(""),
+              )
+              .join("");
+            return [
+              '<label class="field">',
+              label,
+              '<select data-filter="',
+              key,
+              '"><option value="">全部',
+              label,
+              "</option>",
+              options,
+              "</select></label>",
+            ].join("");
+          };
+          content.innerHTML = [
+            "<h2>選取查核紀錄與報告內容</h2>",
+            '<p class="muted">依專案範圍篩選。全選只會勾選已完成且未待重查的紀錄。</p>',
+            '<div class="filters">',
+            opt("zone", "分區", ["DEMO A 區", "DEMO B 區"]),
+            opt("work", "工項", ["DEMO 結構工程", "DEMO 機電工程"]),
+            '<label class="field">日期起<input type="date" ',
+            'data-filter="date" value="',
+            draft.filters.date,
+            '" /></label><label class="field">日期迄',
+            '<input type="date" data-filter="endDate" value="',
+            draft.filters.endDate || "",
+            '" /></label>',
+            opt("plan", "查核計畫", ["DEMO 月查計畫", "DEMO 階段查驗"]),
+            '<button id="applyFilters" type="button">套用篩選</button></div>',
+            '<div class="summary-row"><span>顯示 <strong>',
+            found.length,
+            "</strong> 筆</span><span>不可選項仍顯示原因</span>",
+            '<button id="selectAll" type="button">全選可用紀錄</button></div>',
+            '<div class="record-list">',
+            found.map(selectionMarkup).join("") ||
+              '<p class="callout">沒有符合條件的查核紀錄。</p>',
+            '</div><h3 style="margin:18px 0 8px">簡易預覽</h3>',
+            '<p id="selectionSummary" class="callout"></p>',
+            '<div id="selectionPaper" class="paper-preview" ',
+            'style="min-height:280px"></div>',
+          ].join("");
+          $("#applyFilters").onclick = () => {
+            draft.filters = Object.fromEntries(
+              $$("[data-filter]").map((input) => [
+                input.dataset.filter,
+                input.value,
+              ]),
+            );
+            persistDraft();
+            renderStep();
+          };
+          $("#selectAll").onclick = () => {
+            const selectedLevels = new Set(
+              selectedRecords().map((record) => record.level),
+            );
+            const preferredLevel =
+              selectedLevels.values().next().value ||
+              visibleRecords().find((record) => record.state === "已完成")
+                ?.level;
+            visibleRecords()
+              .filter(
+                (record) =>
+                  record.state === "已完成" && record.level === preferredLevel,
+              )
+              .forEach((record) => {
+                draft.selection[record.id] = createSelection(record, true);
+              });
+            persistDraft();
+            renderStep();
+            notice(
+              "#wizardNotice",
+              "已全選目前檢查層級的可用紀錄；其他層級請另建報告。",
+            );
+          };
+          content.addEventListener("change", handleSelectionChange);
+        }
+        if (wizardStep === 4) {
+          const chosen = selectedRecords();
+          const templateName =
+            draft.template === "general"
+              ? "通用自主檢查表 v1.2"
+              : "DEMO 簡式查驗報告 v1.0";
+          const revisionNumber = draft.reportId
+            ? currentReport().revisions[0].rev + 1
+            : 1;
+          const itemCount = chosen.reduce(
+            (sum, record) => sum + record.items.length,
+            0,
+          );
+          content.innerHTML = [
+            '<h2>產出報告預覽</h2><div class="callout">',
+            "<strong>產出前確認</strong><p>樣板：",
+            templateName,
+            "</p><p>文件編號：",
+            esc(draft.form.number),
+            " · REV.",
+            revisionNumber,
+            "</p><p>收錄 ",
+            chosen.length,
+            " 個查核項目、",
+            itemCount,
+            " 個項次</p><p>預覽版可下載及列印；",
+            "版次標示「（預覽）／PREVIEW」，每頁加斜向浮水印。</p></div>",
+            '<div id="outputPaper" class="paper-preview" ',
+            'style="min-height:300px"></div>',
+          ].join("");
+          renderPaper(
+            $("#outputPaper"),
+            {
+              number: draft.form.number,
+              title: draft.form.title,
+              form: draft.form,
+            },
+            {
+              rev: nextRevisionNumber(),
+              state: "waiting",
+            },
+            chosen,
+          );
+        }
+        const footer = document.createElement("div");
+        footer.className = "footer-actions";
+        footer.innerHTML = [
+          '<button type="button" id="saveDraft">儲存草稿</button>',
+          '<div class="right">',
+          wizardStep > 1
+            ? '<button type="button" id="previousStep">上一步</button>'
+            : "",
+          '<button type="button" class="primary" id="nextStep">',
+          wizardStep === 4 ? "產出預覽" : `下一步：${steps[wizardStep]}`,
+          "</button></div>",
+        ].join("");
+        content.append(footer);
+        if (wizardStep === 3) renderSelectionPreview();
+        $("#saveDraft").onclick = () => {
+          persistDraft();
+          notice("#wizardNotice", "草稿已儲存。返回列表後可繼續編輯。");
+        };
+        $("#nextStep").onclick = advanceStep;
+        const previous = $("#previousStep");
+        if (previous)
+          previous.onclick = () => {
+            wizardStep--;
+            persistDraft();
+            renderStep();
+          };
+        content.addEventListener("input", handleFormChange);
+        content.addEventListener("change", handleFormChange);
+        content.addEventListener("change", (event) => {
+          if (event.target.name === "template") {
+            draft.template = event.target.value;
+            persistDraft();
+          }
+        });
+        if (wizardStep === 2)
+          $$("[data-field]").forEach((input) =>
+            input.addEventListener("input", () => {
+              draft.form[input.dataset.field] = input.value;
+              persistDraft();
+            }),
+          );
+      }
+      function renderSelectionPreview() {
+        const chosen = selectedRecords();
+        const count = chosen.reduce(
+          (sum, record) => sum + record.items.length,
+          0,
+        );
+        $("#selectionSummary").textContent =
+          `已選 ${chosen.length} 個查核項目、${count} 個項次；總覽照片排在所屬項目前。`;
+        renderPaper(
+          $("#selectionPaper"),
+          {
+            number: draft.form.number,
+            title: draft.form.title,
+            form: draft.form,
+          },
+          { rev: nextRevisionNumber(), state: "waiting" },
+          chosen,
+        );
+        $("#nextStep").disabled = chosen.length === 0;
+      }
+      function handleSelectionChange(event) {
+        const input = event.target;
+        const id = input.dataset.record || input.dataset.overview;
+        if (!id) return;
+        const record = records.find((item) => item.id === id);
+        const selection = draft.selection[id] || createSelection(record);
+        draft.selection[id] = selection;
+        if (input.dataset.overview) {
+          selection.overview = input.checked;
+          // prettier-ignore
+          selection.selected =
+            selection.overview ||
+            selection.items.some((item) => item.selected);
+        } else if (input.classList.contains("source-check")) {
+          selection.selected = input.checked;
+          selection.items.forEach((item) => (item.selected = input.checked));
+          selection.overview = input.checked && record.overview > 0;
+        } else if (input.classList.contains("item-check")) {
+          selection.items[Number(input.dataset.item)].selected = input.checked;
+          // prettier-ignore
+          selection.selected =
+            selection.overview ||
+            selection.items.some((item) => item.selected);
+        } else if (input.dataset.content) {
+          const item = selection.items[Number(input.dataset.item)];
+          item[input.dataset.content] = input.checked;
+          item.selected =
+            input.checked || item.result || item.photos || item.note;
+          selection.selected =
+            selection.overview ||
+            selection.items.some((value) => value.selected);
+        }
+        const levels = new Set(selectedRecords().map((item) => item.level));
+        if (levels.size > 1) {
+          selection.selected = false;
+          selection.overview = false;
+          selection.items.forEach((item) => (item.selected = false));
+          notice(
+            "#wizardNotice",
+            "同一份報告不能混合不同檢查層級。請另建報告選取其他層級。",
+          );
+        }
+        persistDraft();
+        renderStep();
+      }
+      function handleFormChange(event) {
+        const key = event.target.dataset.field;
+        if (key) {
+          draft.form[key] = event.target.value;
+          persistDraft();
+        }
+        if (event.target.name === "template") {
+          draft.template = event.target.value;
+          persistDraft();
+        }
+      }
+      function handleStepChange(event) {
+        if (wizardStep === 1 && event.target.name === "template")
+          draft.template = event.target.value;
+        if (wizardStep === 2 && event.target.dataset.field)
+          draft.form[event.target.dataset.field] = event.target.value;
+      }
+      function advanceStep() {
+        if (
+          wizardStep === 2 &&
+          (!draft.form.title.trim() || !draft.form.number.trim())
+        ) {
+          notice("#wizardNotice", "請填寫報告名稱與文件編號。");
+          return;
+        }
+        if (wizardStep === 3 && !selectedRecords().length) {
+          notice(
+            "#wizardNotice",
+            "至少選取一個查核項目與一項內容，才能產出預覽。",
+          );
+          return;
+        }
+        if (wizardStep < 4) {
+          wizardStep++;
+          persistDraft();
+          notice("#wizardNotice", "");
+          renderStep();
+          return;
+        }
+        producePreview();
+      }
+      function producePreview() {
+        const chosen = selectedRecords();
+        if (!chosen.length) {
+          notice(
+            "#wizardNotice",
+            "至少選取一個查核項目與一項內容，才能產出預覽。",
+          );
+          return;
+        }
+        let report;
+        if (draft.reportId) {
+          report = currentReport();
+          report.form = { ...draft.form };
+          report.title = draft.form.title;
+          report.selection = structuredClone(draft.selection);
+          report.revisions.unshift({
+            rev: nextRevisionNumber(),
+            state: "waiting",
+            date: "2026/12/02 09:30",
+            description: "待核發（預覽）",
+            expired: false,
+          });
+        } else {
+          report = {
+            id: `report-${Date.now()}`,
+            number: draft.form.number,
+            title: draft.form.title,
+            form: { ...draft.form },
+            selection: structuredClone(draft.selection),
+            revisions: [
+              {
+                rev: 1,
+                state: "waiting",
+                date: "2026/12/02 09:30",
+                description: "待核發（預覽）",
+                expired: false,
+              },
+            ],
+          };
+          reports.unshift(report);
+        }
+        activeReportId = report.id;
+        activeRevision = 0;
+        clearSavedDraft();
+        draft = createDraft();
+        showView("detail");
+      }
+      function startRevision(report) {
+        draft = createDraft(report);
+        draft.form.title = `${report.title}（修正版）`;
+        draft.form.number = report.number;
+        wizardStep = 1;
+        persistDraft();
+        showView("new");
+      }
+      function askAction(action) {
+        pendingAction = action;
+        $("#dialogTitle").textContent =
+          action === "issue" ? "核發報告" : "建立新版草稿";
+        $("#dialogMessage").textContent =
+          action === "issue"
+            ? "核發後，這個版本會成為正式文件。前一個正式版會在本次核發成功後標示取代。"
+            : "將複製目前正式版資料與收錄選擇，建立下一版草稿。現行版在新版核發前維持有效。";
+        $("#confirmAction").textContent =
+          action === "issue" ? "確認核發" : "建立新版";
+        $("#confirmDialog").showModal();
+      }
+      function confirmAction() {
+        const report = currentReport();
+        if (pendingAction === "issue") {
+          const revision = report.revisions[activeRevision];
+          if (revision.expired) {
+            $("#confirmDialog").close();
+            notice("#detailNotice", "預覽已過期，請重新產製後再核發。");
+            return;
+          }
+          revision.state = "ready";
+          revision.description = "已核發";
+          revision.date = "2026/12/02 10:15";
+          report.revisions.forEach((item) => {
+            if (item.rev < revision.rev && item.state === "ready") {
+              item.state = "old";
+              item.description = "已被新版取代";
+            }
+          });
+          $("#confirmDialog").close();
+          renderDetail();
+          renderList();
+          notice(
+            "#detailNotice",
+            "示範版本已核發；前一正式版僅於成功後標示取代。",
+          );
+          return;
+        }
+        $("#confirmDialog").close();
+        startRevision(report);
+      }
+      $("#themeToggle").onclick = () => {
+        const dark = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        $("#themeToggle").textContent = dark ? "淺色模式" : "深色模式";
+        $("#themeToggle").setAttribute(
+          "aria-label",
+          dark ? "切換淺色模式" : "切換深色模式",
+        );
+      };
+      $("#newReport").onclick = () => {
+        draft = createDraft();
+        wizardStep = 1;
+        clearSavedDraft();
+        showView("new");
+      };
+      $("#resumeDraft").onclick = () => {
+        const saved = readSavedDraft();
+        if (saved) {
+          draft = saved.draft;
+          wizardStep = saved.step || 1;
+          showView("new");
+        }
+      };
+      $$("[data-go='list']").forEach(
+        (button) => (button.onclick = () => showView("list")),
+      );
+      $("#reportRows").onclick = (event) => {
+        if (event.target.closest("[data-resume-draft]")) {
+          const saved = readSavedDraft();
+          if (saved) {
+            draft = saved.draft;
+            wizardStep = saved.step || 1;
+            showView("new");
+          }
+          return;
+        }
+        const button = event.target.closest("[data-report-id]");
+        if (!button) return;
+        activeReportId = button.dataset.reportId;
+        activeRevision = 0;
+        showView("detail");
+      };
+      $("#filterButton").onclick = () =>
+        notice("#listNotice", "已套用目前專案報告篩選條件。");
+      $("#versionList").onclick = (event) => {
+        const button = event.target.closest("[data-action]");
+        if (!button) return;
+        const action = button.dataset.action;
+        const report = currentReport();
+        const revision = report.revisions[activeRevision];
+        if (action === "view") {
+          activeRevision = Number(button.dataset.revision);
+          renderDetail();
+        }
+        if (action === "download")
+          notice("#detailNotice", "已準備示範下載。此原型不連接檔案服務。");
+        if (action === "print") window.print();
+        if (action === "issue") askAction("issue");
+        if (action === "revision") askAction("revision");
+        if (action === "stale") {
+          revision.expired = true;
+          renderDetail();
+          notice("#detailNotice", "來源已異動，預覽已過期並禁止核發。");
+        }
+        if (action === "regenerate") {
+          revision.expired = false;
+          revision.date = "2026/12/02 10:40";
+          renderDetail();
+          notice("#detailNotice", "已重新產製預覽；沿用同一版次，現在可核發。");
+        }
+      };
+      $("#cancelDialog").onclick = () => $("#confirmDialog").close();
+      $("#confirmAction").onclick = confirmAction;
+      updateResumeButton();
+      renderList();
+    </script>
+  </body>
+</html>
