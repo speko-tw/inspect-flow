@@ -683,3 +683,23 @@ def test_snapshot_capture_failure_can_persist_attempt_without_snapshot(world):
         with session.begin_nested():
             attempt.status = "SUCCEEDED"
             session.flush()
+
+
+def test_report_text_overrides_are_report_scoped(world):
+    """RPT-AC05：文字覆寫只保存於各自 Report。"""
+    session, *_ = world
+    first = _draft(world)
+    second = _draft(world)
+    first.name_override = "第一份報告"
+    first.text_overrides_json = {"header.project": "第一工程"}
+    second.name_override = "第二份報告"
+    session.flush()
+
+    session.expire_all()
+    first = session.get(Report, first.id)
+    second = session.get(Report, second.id)
+    assert first is not None and second is not None
+    assert first.name_override == "第一份報告"
+    assert first.text_overrides_json == {"header.project": "第一工程"}
+    assert second.name_override == "第二份報告"
+    assert second.text_overrides_json == {}
