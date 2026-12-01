@@ -51,6 +51,8 @@ Run `make version` to check the release version and source commit.
    `admin`; an administrator adds roles later in the system.
 4. **Start the backend and frontend**, each in its own terminal:
    - `make run-backend` — API at `http://127.0.0.1:8000`.
+     Set `INSPECTFLOW_ENABLE_API_DOCS=true` before starting to enable
+     `/docs`, `/redoc`, and `/openapi.json` (disabled by default).
    - `make run-frontend` — Vite at `http://localhost:5173`; it
      forwards `/api` to the backend.
 5. **Set the admin password**: open the first-setup page at

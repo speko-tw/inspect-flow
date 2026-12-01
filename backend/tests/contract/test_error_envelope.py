@@ -710,7 +710,7 @@ def test_audit_paths_still_reject_real_error_code_tables() -> None:
 
 
 def test_result_rule_errors_preserve_details_and_safe_field_contract():
-    """CMV-D18：不擴充 details 型別，欄位路徑與代碼沿用共用機制。"""
+    """CMV-D18：欄位錯誤維持頂層 fields，不混入 details 物件。"""
     from fastapi.testclient import TestClient
 
     from app.api.errors import FieldErrorCode

@@ -524,7 +524,7 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
     engine = session.get_bind()
     session.close()
     cfg = Config(str(_CONFIG))
-    command.downgrade(cfg, "c876a1b2c3d4")
+    command.downgrade(cfg, "c879a1b2c3d4")
     assert not {m.__tablename__ for m in _MODELS} & set(
         inspect(engine).get_table_names()
     )

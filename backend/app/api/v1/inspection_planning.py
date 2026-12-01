@@ -9,13 +9,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from collections.abc import Sequence
-from datetime import timedelta
-from typing import Any, Literal
+from datetime import date, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,7 @@ from app.api.limits import (
 )
 from app.api.pagination import encode_page_cursor, page, page_cursor_key
 from app.api.time_format import format_utc
+from app.api.v1.completion_validation import CompleteBody
 from app.api.v1.template_library import (
     MeasurementFieldBody,
     NumericStandardBody,
@@ -88,6 +90,7 @@ from app.services.inspection_planning import (
     set_project_inspection_item_active,
     start_inspection_task,
     update_draft_task_items,
+    update_plan_completion_date,
     update_task_location,
 )
 from app.services.permissions import (
@@ -112,6 +115,32 @@ class NameBody(StrictBody):
     """承載 Plan 或分區名稱，由服務層驗證領域限制。"""
 
     name: str = Field(max_length=PLANNING_NAME_MAX)
+
+
+def _plan_date_input(value: Any) -> Any:
+    """IP-R32：只接受日期字串，拒絕數值時間戳及含時刻的輸入。"""
+    if value is not None and (
+        not isinstance(value, str)
+        or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None
+    ):
+        raise ValueError("expected YYYY-MM-DD or null")
+    return value
+
+
+PlanDate = Annotated[date | None, BeforeValidator(_plan_date_input)]
+
+
+class PlanCreateBody(NameBody):
+    """依 IP-R31 接受人工選填的預定查完日。"""
+
+    planned_completion_date: PlanDate = None
+
+
+class PlanPatchBody(StrictBody):
+    """省略日期表示保留，明確 null 表示清空。"""
+
+    name: str | None = Field(default=None, max_length=PLANNING_NAME_MAX)
+    planned_completion_date: PlanDate = None
 
 
 class TaskCreateBody(StrictBody):
@@ -360,6 +389,9 @@ def _task_summaries(
         ProjectZone,
         [task.zone_id for task in tasks if task.zone_id is not None],
     )
+    from app.services.completion_validation import defect_counts
+
+    defects = defect_counts(db, [task.id for task in tasks])
     result = []
     for task in tasks:
         details = []
@@ -412,6 +444,8 @@ def _task_summaries(
                 ),
                 "started_by": task.started_by,
                 "completed_by": task.completed_by,
+                "has_defects": defects.get(task.id, 0) > 0,
+                "defect_count": defects.get(task.id, 0),
                 "cancellation_reason": task.cancellation_reason,
                 "cancelled_from": task.cancelled_from_status,
                 "dispatched_at": (
@@ -477,6 +511,8 @@ def _field_task_summary(
         task.cancellation_reason if task.status == "CANCELLED" else None
     )
     summary = _task_summary(db, task)
+    result["has_defects"] = summary["has_defects"]
+    result["defect_count"] = summary["defect_count"]
     result["items"] = []
     for item in summary["items"]:
         current = item["current_snapshot"]
@@ -621,6 +657,7 @@ def _plan_summary(
         "name": plan.name,
         "status": "ARCHIVED" if plan.is_archived else plan.status,
         "archived": plan.is_archived,
+        "planned_completion_date": plan.planned_completion_date,
         "created_at": format_utc(plan.created_at),
         "updated_at": format_utc(plan.updated_at),
     }
@@ -694,11 +731,15 @@ def plans(
     ],
 )
 def create_plan(
-    project_id: UUID, body: NameBody, db: Session = _db_dependency
+    project_id: UUID, body: PlanCreateBody, db: Session = _db_dependency
 ):
     """建立 DRAFT Plan；缺建立權限或名稱無效時拒絕。"""
     row = _call(
-        create_inspection_plan, db, project_id=project_id, name=body.name
+        create_inspection_plan,
+        db,
+        project_id=project_id,
+        name=body.name,
+        planned_completion_date=body.planned_completion_date,
     )
     return _plan_summary(db, row)
 
@@ -838,12 +879,25 @@ def get_plan(plan_id: UUID, db: Session = _db_dependency):
         ),
     ],
 )
-def patch_plan(plan_id: UUID, body: NameBody, db: Session = _db_dependency):
-    """修改 Plan 名稱；封存 Plan 依 KD-56 拒絕。"""
+def patch_plan(
+    plan_id: UUID, body: PlanPatchBody, db: Session = _db_dependency
+):
+    """依 IP-R31 修改名稱及日期；封存、空更新與 null 名稱拒絕。"""
+    if not body.model_fields_set or (
+        "name" in body.model_fields_set and body.name is None
+    ):
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     row = _one_plan(db, plan_id)
-    return _plan_summary(
-        db, _call(rename_inspection_plan, db, row, name=body.name)
-    )
+    if body.name is not None:
+        row = _call(rename_inspection_plan, db, row, name=body.name)
+    if "planned_completion_date" in body.model_fields_set:
+        row = _call(
+            update_plan_completion_date,
+            db,
+            row,
+            value=body.planned_completion_date,
+        )
+    return _plan_summary(db, row)
 
 
 @router.post(
@@ -1086,10 +1140,10 @@ def item_tasks(
 def _impact_summaries(
     db: Session, tasks: Sequence[InspectionTask], source_item_id: UUID
 ):
-    from app.models import Evidence
+    from app.models import Evidence, InspectionResult
 
-    # FEV-R20：以受影響項目批次查有效照片，不誤算同 Task 的其他項目。
-    # 0.7.x 的結果實體尚未落地，屆時沿用此項目級判斷加上有效結果。
+    # CMV-R15／FEV-R20：以受影響項目批次查有效照片或結果，
+    # 不誤算同 Task 的其他項目，亦不隨 Task 數增加查詢。
     with_photos = (
         set(
             db.scalars(
@@ -1113,6 +1167,29 @@ def _impact_summaries(
         if tasks
         else set()
     )
+    with_results = (
+        set(
+            db.scalars(
+                select(TaskInspectionItem.task_id)
+                .join(
+                    InspectionResult,
+                    InspectionResult.task_inspection_item_id
+                    == TaskInspectionItem.id,
+                )
+                .where(
+                    TaskInspectionItem.task_id.in_(
+                        [task.id for task in tasks]
+                    ),
+                    TaskInspectionItem.project_inspection_item_id
+                    == source_item_id,
+                    InspectionResult.voided_at.is_(None),
+                )
+                .distinct()
+            )
+        )
+        if tasks
+        else set()
+    )
     plans = load_by_id(db, InspectionPlan, [task.plan_id for task in tasks])
     summaries = _task_summaries(db, tasks)
     for task, summary in zip(tasks, summaries, strict=True):
@@ -1121,7 +1198,7 @@ def _impact_summaries(
             {
                 "plan_name": plan.name if plan else None,
                 "plan_archived": bool(plan and plan.is_archived),
-                "has_result": task.id in with_photos,
+                "has_result": task.id in with_photos | with_results,
             }
         )
     return summaries
@@ -1317,10 +1394,15 @@ def field_inspection_tasks(
         if cursor_time is None:
             raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
         next_cursor = encode_page_cursor(cursor_time, last.id)
+    from app.services.completion_validation import defect_counts
+
+    defects = defect_counts(db, [task.id for task in items])
     result = {
         "items": [
             {
                 **_field_task_summary(db, task, detail=False),
+                "has_defects": defects.get(task.id, 0) > 0,
+                "defect_count": defects.get(task.id, 0),
                 # FUI-R05：只有完成清單包含完成時間，未完成回應維持既有欄位。
                 **(
                     {"completed_at": format_utc(task.completed_at)}
@@ -1405,10 +1487,17 @@ def start(task_id: UUID, db: Session = _db_dependency):
         ),
     ],
 )
-def complete(task_id: UUID, db: Session = _db_dependency):
+def complete(
+    task_id: UUID,
+    body: CompleteBody | None = None,
+    db: Session = _db_dependency,
+):
     """完成 Task；依 IP-R06 拒絕仍待重新查核者。"""
     task = _one_task(db, task_id)
-    return _task_summary(db, _call(complete_inspection_task, db, task))
+    values = body.model_dump() if body is not None else {}
+    return _task_summary(
+        db, _call(complete_inspection_task, db, task, **values)
+    )
 
 
 @router.delete(
@@ -1562,6 +1651,11 @@ def get_task(task_id: UUID, db: Session = _db_dependency):
         result[field] = (
             {"id": person.id, "name_zh": person.name_zh} if person else None
         )
+    if task.completed_by and task.completed_by_snapshot:
+        result["completed_by_user"] = {
+            "id": task.completed_by,
+            "name_zh": task.completed_by_snapshot["name_zh"],
+        }
     return result
 
 

@@ -1,0 +1,265 @@
+"""CMV-R07～R09：預檢與完成共用目前快照的完整驗證。"""
+
+from collections import defaultdict
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.api.errors import APIError, ErrorCode, FieldErrorCode
+from app.api.limits import ACTUAL_INSPECTOR_MAX
+from app.db.clock import utc_now
+from app.models import (
+    Company,
+    InspectionPlan,
+    InspectionResult,
+    InspectionTask,
+    ResultMeasurement,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+    TaskSnapshotMeasurementField,
+    TaskSnapshotPoint,
+)
+from app.services.evidence_queries import calculate_photo_coverage
+from app.services.inspection_results import authorize_results, validate_result
+from app.services.operator import get_current_operator
+
+
+def check_completion(db: Session, task: InspectionTask) -> dict:
+    """CMV-R07：只讀任務目前快照，批次收集全部缺項，不預設符合。"""
+    items = db.scalars(
+        select(TaskInspectionItem)
+        .where(TaskInspectionItem.task_id == task.id)
+        .order_by(TaskInspectionItem.id)
+    ).all()
+    snapshots = db.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id.in_(
+                [item.id for item in items]
+            ),
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).all()
+    by_item = {
+        snapshot.task_inspection_item_id: snapshot for snapshot in snapshots
+    }
+    points = db.scalars(
+        select(TaskSnapshotPoint)
+        .where(TaskSnapshotPoint.snapshot_id.in_([s.id for s in snapshots]))
+        .order_by(TaskSnapshotPoint.sequence, TaskSnapshotPoint.id)
+    ).all()
+    fields = defaultdict(list)
+    for field in db.scalars(
+        select(TaskSnapshotMeasurementField)
+        .where(
+            TaskSnapshotMeasurementField.point_id.in_([p.id for p in points])
+        )
+        .order_by(TaskSnapshotMeasurementField.id)
+    ):
+        fields[field.point_id].append(field)
+    results = db.scalars(
+        select(InspectionResult).where(
+            InspectionResult.task_id == task.id,
+            InspectionResult.voided_at.is_(None),
+        )
+    ).all()
+    answers = {
+        (r.task_inspection_item_id, r.source_point_id): r for r in results
+    }
+    measurements = defaultdict(list)
+    for value in db.scalars(
+        select(ResultMeasurement)
+        .where(ResultMeasurement.result_id.in_([r.id for r in results]))
+        .order_by(ResultMeasurement.source_field_id)
+    ):
+        measurements[value.result_id].append(
+            {"field_id": value.source_field_id, "value": value.value}
+        )
+    coverage = calculate_photo_coverage(db, task.id)
+    photos = {
+        (item["item_id"], point["id"]): point
+        for item in coverage["items"]
+        for point in item["points"]
+    }
+    problems = []
+    summary = dict(
+        point_count=len(points),
+        answered_count=0,
+        pass_count=0,
+        fail_count=0,
+        na_count=0,
+    )
+    for item in items:
+        if item.needs_reinspection:
+            problems.append(
+                dict(
+                    item_id=str(item.id),
+                    point_id=None,
+                    kind="needs_reinspection",
+                )
+            )
+        if item.id not in by_item:
+            # 缺少快照不等於零項次舊任務，不能默默放行。
+            problems.append(
+                dict(
+                    item_id=str(item.id),
+                    point_id=None,
+                    kind="result_invalid",
+                    field="/snapshot",
+                    reason="field.required",
+                )
+            )
+    item_for_snapshot = {s.id: s.task_inspection_item_id for s in snapshots}
+    for point in points:
+        item_id = item_for_snapshot[point.snapshot_id]
+        base = dict(item_id=str(item_id), point_id=str(point.source_point_id))
+        result = answers.get((item_id, point.source_point_id))
+        if result is None:
+            problems.append(dict(base, kind="result_missing"))
+            continue
+        summary["answered_count"] += 1
+        summary[result.outcome.lower() + "_count"] += 1
+        raw = dict(
+            outcome=result.outcome,
+            severity=result.severity,
+            comment=result.comment,
+            na_reason=result.na_reason,
+            measurements=measurements[result.id],
+        )
+        try:
+            validate_result(raw, fields[point.id])
+        except APIError as exc:
+            for error in exc.fields or []:
+                problems.append(
+                    dict(
+                        base,
+                        kind="result_invalid",
+                        field=error["path"],
+                        reason=error["code"],
+                    )
+                )
+        if result.outcome != "NA":
+            photo = photos.get((str(item_id), str(point.source_point_id)))
+            required = photo["min_count"] if photo else 1
+            covered = photo["photo_count"] if photo else 0
+            if covered < required:
+                problems.append(
+                    dict(
+                        base,
+                        kind="photos_insufficient",
+                        required=required,
+                        covered=covered,
+                    )
+                )
+    return dict(ready=not problems, problems=problems, summary=summary)
+
+
+def complete_task(
+    db: Session,
+    task: InspectionTask,
+    *,
+    proxy_entry: bool = False,
+    actual_inspector: str | None = None,
+) -> InspectionTask:
+    """CMV-R09、R22：Plan→Task 鎖內驗證與寫入，失敗不留完成痕跡。"""
+    from app.services.inspection_planning import (
+        PlanningError,
+        _lock_plan_and_task,
+        _refresh_plan_status,
+    )
+
+    operator = get_current_operator(db)
+    authorize_results(db, task.id, operator, write=True)
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            update(InspectionPlan)
+            .where(InspectionPlan.id == task.plan_id)
+            .values(id=InspectionPlan.id, updated_at=InspectionPlan.updated_at)
+        )
+    plan, task = _lock_plan_and_task(db, task.id)
+    if plan is not None and plan.is_archived:
+        raise PlanningError("inspection_plan.archived")
+    if plan is None or task.status != "IN_PROGRESS":
+        raise PlanningError("inspection_task.invalid_transition")
+    errors = []
+    normalized = (
+        actual_inspector.strip() if actual_inspector is not None else None
+    )
+    if proxy_entry and not normalized:
+        errors.append(dict(path="/actual_inspector", code="field.required"))
+    elif not proxy_entry and actual_inspector is not None:
+        errors.append(dict(path="/actual_inspector", code="field.invalid"))
+    if actual_inspector is not None:
+        if len(normalized or "") > ACTUAL_INSPECTOR_MAX:
+            errors.append(
+                dict(
+                    path="/actual_inspector",
+                    code=FieldErrorCode.TOO_LONG.value,
+                )
+            )
+        if "\x00" in actual_inspector:
+            errors.append(
+                dict(
+                    path="/actual_inspector",
+                    code="field.invalid",
+                )
+            )
+    if errors:
+        raise APIError(ErrorCode.INSPECTION_RESULT_INVALID, 422, fields=errors)
+    checked = check_completion(db, task)
+    if not checked["ready"]:
+        raise APIError(
+            ErrorCode.INSPECTION_TASK_ITEMS_INCOMPLETE,
+            422,
+            details={"problems": checked["problems"]},
+        )
+    company = (
+        db.get(Company, operator.company_id) if operator.company_id else None
+    )
+    task.completed_by_snapshot = {
+        "name_zh": operator.name_zh,
+        "company_name": company.name if company else None,
+        "department": operator.department,
+        "is_external_collaborator": operator.is_external_collaborator,
+    }
+    task.proxy_entry = proxy_entry
+    task.actual_inspector = normalized if proxy_entry else None
+    task.status = "COMPLETED"
+    task.completed_by = operator.id
+    task.completed_at = utc_now()
+    task.updated_by = operator.id
+    db.flush()
+    _refresh_plan_status(db, plan)
+    return task
+
+
+def defect_counts(db: Session, task_ids) -> dict:
+    """IP-R15：只計目前項次的有效不符合，固定一次批次查詢。"""
+    return dict(
+        db.execute(
+            select(InspectionResult.task_id, func.count(InspectionResult.id))
+            .join(
+                TaskInspectionItem,
+                TaskInspectionItem.id
+                == InspectionResult.task_inspection_item_id,
+            )
+            .join(
+                TaskRequirementSnapshot,
+                TaskRequirementSnapshot.task_inspection_item_id
+                == TaskInspectionItem.id,
+            )
+            .join(
+                TaskSnapshotPoint,
+                TaskSnapshotPoint.snapshot_id == TaskRequirementSnapshot.id,
+            )
+            .where(
+                InspectionResult.task_id.in_(task_ids),
+                TaskInspectionItem.task_id == InspectionResult.task_id,
+                TaskRequirementSnapshot.is_current.is_(True),
+                TaskSnapshotPoint.source_point_id
+                == InspectionResult.source_point_id,
+                InspectionResult.voided_at.is_(None),
+                InspectionResult.outcome == "FAIL",
+            )
+            .group_by(InspectionResult.task_id)
+        ).all()
+    )

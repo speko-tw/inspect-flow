@@ -11,7 +11,7 @@
 
 ### OQ-07：正式報表樣板匯入格式與缺圖處理（部分裁定）
 
-**裁定**：報告以單一專案查核紀錄為範圍；選取內容、樣板及欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)。核發、不送審及錯誤時以新版取代舊版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-74](03-decisions-and-stack.md#kd-74)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印後親簽且角色由樣板決定，依 [KD-75](03-decisions-and-stack.md#kd-75) 與 [#77 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)。結果與嚴重度呈現依據見 [KD-72](03-decisions-and-stack.md#kd-72)。
+**裁定**：報告以單一專案查核紀錄為範圍；選取內容、樣板及欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)。核發、不送審及錯誤時以新版取代舊版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印後親簽且角色由樣板決定，依 [KD-76](03-decisions-and-stack.md#kd-76) 與 [#77 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)。結果與嚴重度呈現依據見 [KD-72](03-decisions-and-stack.md#kd-72)。
 
 **未定**：樣板匯入格式由團隊依 `report-delivery` RPT-R06 提案審議；缺圖時是否允許出報表；報告是否標示「照片已調整」（[OQ-19](#oq-19)）。
 
@@ -102,7 +102,7 @@
 <a id="gate"></a>
 ## D. 開工門檻（Domain Model／API 契約凍結前必須裁定）
 
-未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，含報告狀態依 KD-74；記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-74](03-decisions-and-stack.md#kd-74)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-69](03-decisions-and-stack.md#kd-69)，不再擋門檻。
+未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，含報告狀態依 KD-75；記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-69](03-decisions-and-stack.md#kd-69)，不再擋門檻。
 
 **定方向、歸屬另裁，不擋 MVP 凍結**：
 
@@ -110,7 +110,7 @@
 
 **仍在擋門檻**：
 
-- **[G-07](#g-07)（部分裁定）**（報告快照與草稿更新實體邊界）：已核發照片內容固定及來源異動後草稿過期已裁定；核發、不送審與新版取代依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-74](03-decisions-and-stack.md#kd-74)。草稿重產沿用同一 Report 實體與版次是 RPT-R12 規格設計提案，仍待團隊審查採納；此待決項只限制 Report 規格，不代表其他實體一律受阻。
+- **[G-07](#g-07)（部分裁定）**（報告快照與草稿更新實體邊界）：已核發照片內容固定及來源異動後草稿過期已裁定；核發、不送審與新版取代依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。草稿重產沿用同一 Report 實體與版次是 RPT-R12 規格設計提案，仍待團隊審查採納；此待決項只限制 Report 規格，不代表其他實體一律受阻。
 
 [README.md](README.md) 亦連結至本節；規劃 Domain Model／API Specification 前，請先確認上列項目是否已有團隊裁定的答案。本節的「凍結」對應規格文件的「已凍結」狀態，以及「部分凍結」規格標頭列出的凍結範圍（見 [docs/specs/README.md](../specs/README.md)）；門檻未裁定前，確認與門檻無關的實體得先凍結，其餘維持草稿（做法見 [docs/specs/README.md 部分凍結](../specs/README.md#partial-freeze)）。
 

@@ -9,6 +9,11 @@ server {
     server_name inspectflow.example.internal;
     ssl_certificate /etc/nginx/tls/inspectflow-fullchain.pem;
     ssl_certificate_key /etc/nginx/tls/inspectflow-key.pem;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     # 比後端照片單檔 30 MiB 多留 multipart 欄位與標頭空間。
     client_max_body_size 32m;
     # 相對 Location 保留外部連線的非預設 port。

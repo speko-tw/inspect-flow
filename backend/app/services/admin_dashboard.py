@@ -1,6 +1,8 @@
 """提供 ADM-R01～ADM-R06 的唯讀 Dashboard 彙總。"""
 
+from datetime import timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import case, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
@@ -8,13 +10,17 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import APIError, ErrorCode
 from app.api.pagination import ilike_contains, page, page_by_text_key
+from app.db.clock import utc_now
 from app.models import (
+    AuditLog,
     InspectionPlan,
     InspectionTask,
     Project,
     ProjectZone,
     User,
 )
+from app.permission_codes import permission_code_module
+from app.services.access_summary import OFFICE_PERMISSION_CODES
 from app.services.permissions import calculate_effective_access
 
 _ALL_PROGRESS = "all_project_progress.read"
@@ -599,3 +605,127 @@ def get_dashboard_task(
         assignee=assignee,
         plan_archived=bool(plan and plan.is_archived),
     )
+
+
+def list_overdue_plans(
+    session: Session,
+    *,
+    user_id: UUID,
+    project_id: UUID | None,
+    cursor: str | None,
+    limit: int,
+) -> dict[str, object]:
+    """依 ADM-R57 提供同範圍的逾期、未設日期數與安全計畫投影。"""
+    all_projects, _ = _visible_project_ids(
+        session, user_id=user_id, project_id=project_id
+    )
+    if project_id is None and not all_projects:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    if not all_projects:
+        access = calculate_effective_access(
+            session, user_id=user_id, project_id=project_id
+        )
+        # ADM-R59：草稿件數另限同專案內業，其他專案的內業權不得借用。
+        if not any(
+            code in OFFICE_PERMISSION_CODES
+            and f"{permission_code_module(code)}.use"
+            in access.module_permissions
+            for code in access.project_permissions
+        ):
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    try:
+        taipei = ZoneInfo("Asia/Taipei")
+    except ZoneInfoNotFoundError:
+        # 臺灣現行民用時間固定 UTC+8；精簡映像缺 IANA 資料仍可判日。
+        taipei = timezone(timedelta(hours=8))
+    today = utc_now().astimezone(taipei).date()
+    # 不以已派出任務作分母；草稿阻止完成，全取消與全完成均不計入。
+    has_tasks = (
+        select(InspectionTask.id)
+        .where(InspectionTask.plan_id == InspectionPlan.id)
+        .exists()
+    )
+    unfinished = (
+        select(InspectionTask.id)
+        .where(
+            InspectionTask.plan_id == InspectionPlan.id,
+            InspectionTask.status.in_(("DRAFT", "PENDING", "IN_PROGRESS")),
+        )
+        .exists()
+    )
+    filters = [
+        InspectionPlan.is_archived.is_(False),
+        InspectionPlan.status.not_in(("COMPLETED", "CANCELLED")),
+        or_(~has_tasks, unfinished),
+    ]
+    if project_id is not None:
+        filters.append(InspectionPlan.project_id == project_id)
+    deadline = InspectionPlan.planned_completion_date
+    overdue, undated = session.execute(
+        select(
+            func.count(case((deadline < today, 1))),
+            func.count(case((deadline.is_(None), 1))),
+        )
+        .select_from(InspectionPlan)
+        .where(*filters)
+    ).one()
+    result = page(
+        session,
+        InspectionPlan,
+        cursor=cursor,
+        limit=limit,
+        filters=(*filters, deadline < today),
+        serialize=lambda plan: plan,
+    )
+    plans = result["items"]
+    ids = {plan.id for plan in plans}
+    # 每頁固定兩條聚合查詢；不逐計畫讀取 Task 或稽核。
+    unfinished_counts = (
+        dict(
+            session.execute(
+                select(InspectionTask.plan_id, func.count())
+                .where(
+                    InspectionTask.plan_id.in_(ids),
+                    InspectionTask.status.in_(
+                        ("DRAFT", "PENDING", "IN_PROGRESS")
+                    ),
+                )
+                .group_by(InspectionTask.plan_id)
+            ).all()
+        )
+        if ids
+        else {}
+    )
+    changes = (
+        dict(
+            session.execute(
+                select(AuditLog.entity_id, func.count())
+                .where(
+                    AuditLog.entity_id.in_(ids),
+                    AuditLog.entity_type == "inspection_plan",
+                    AuditLog.event_type
+                    == "inspection_plan.completion_date_changed",
+                )
+                .group_by(AuditLog.entity_id)
+            ).all()
+        )
+        if ids
+        else {}
+    )
+    result["items"] = [
+        {
+            "plan_id": plan.id,
+            "name": plan.name,
+            "planned_completion_date": plan.planned_completion_date,
+            "overdue_days": (today - plan.planned_completion_date).days,
+            "unfinished_task_count": unfinished_counts.get(plan.id, 0),
+            "reschedule_count": changes.get(plan.id, 0),
+        }
+        for plan in plans
+    ]
+    return {
+        **result,
+        "as_of_date": today,
+        "overdue_count": overdue,
+        "undated_count": undated,
+    }

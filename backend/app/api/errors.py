@@ -350,7 +350,8 @@ class ErrorCode(DescribedStrEnum):
     )
     INSPECTION_TASK_ITEMS_INCOMPLETE = (
         "inspection_task.items_incomplete",
-        "Task items requiring reinspection are incomplete.",
+        "Task items have missing or invalid results, insufficient photos, "
+        "or pending reinspection.",
     )
     PROJECT_ZONE_NOT_FOUND = (
         "project_zone.not_found",
@@ -422,6 +423,14 @@ class ErrorCode(DescribedStrEnum):
         "The action is not allowed in the current suggestion state.",
     )
 
+    INSPECTION_RESULT_CORRECTION_NOT_ALLOWED = (
+        "inspection_result.correction_not_allowed",
+        "The correction target or field is not allowed.",
+    )
+    INSPECTION_RESULT_CORRECTION_UNCHANGED = (
+        "inspection_result.correction_unchanged",
+        "The correction does not change any value.",
+    )
     INSPECTION_RESULT_INVALID = (
         "inspection_result.invalid",
         "The result violates answer rules.",
@@ -678,7 +687,7 @@ class APIError(Exception):
         message: str = "",
         *,
         headers: dict[str, str] | None = None,
-        details: list[str] | None = None,
+        details: dict[str, object] | list[str] | None = None,
         fields: list[dict[str, str]] | None = None,
     ) -> None:
         self.code = code

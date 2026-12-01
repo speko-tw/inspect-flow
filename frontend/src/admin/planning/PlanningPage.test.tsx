@@ -535,7 +535,7 @@ describe('planning management page', () => {
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
     await click(await screen.findByRole('link', { name: '既有計畫（草稿）' }))
     expect(await screen.findByText(plan.name)).toBeInTheDocument()
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
 
     const renameForm = document.querySelector(
       'form[data-error-context="plan-rename"]',
@@ -1079,9 +1079,9 @@ describe('planning management page', () => {
       })
     ).closest('article') as HTMLElement
     const archiveButton = screen.getByRole('button', { name: '封存計畫' })
-    // 封存鈕與「修改計畫名稱」同一列，間距只由「任務」標題的上邊距提供。
+    // 封存鈕與「修改計畫資料」同一列，間距只由「任務」標題的上邊距提供。
     expect(archiveButton.parentElement).toBe(
-      screen.getByRole('button', { name: '修改計畫名稱' }).parentElement,
+      screen.getByRole('button', { name: '修改計畫資料' }).parentElement,
     )
     expect(
       screen.getByRole('heading', { name: '任務' }).parentElement,
@@ -1653,11 +1653,11 @@ describe('planning forms guard (#507)', () => {
       .fn()
       .mockRejectedValue(validationError(planNameValidation))
     await openPlan(client, 'plan')
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
     const form = formByContext('plan-rename')
     const input = within(form).getByLabelText(/計畫名稱/)
     fireEvent.change(input, { target: { value: '更新名稱' } })
-    await click(within(form).getByRole('button', { name: '儲存計畫名稱' }))
+    await click(within(form).getByRole('button', { name: '儲存計畫資料' }))
 
     expect(await within(form).findByText('輸入內容太長。')).toBeVisible()
     expect(input).toHaveAttribute('aria-invalid', 'true')
@@ -1953,7 +1953,7 @@ describe('planning forms guard (#507)', () => {
     const { client } = await seeded()
     const { gate, spy } = hold(client, 'updatePlan')
     await openPlan(client, 'plan')
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
     const form = formByContext('plan-rename')
     fireEvent.change(within(form).getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核二版' },
@@ -1963,7 +1963,7 @@ describe('planning forms guard (#507)', () => {
     fireEvent.submit(form)
     gate.resolve()
 
-    await expectNotice('已更新計畫名稱。')
+    await expectNotice('已更新計畫資料。')
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
@@ -1971,7 +1971,7 @@ describe('planning forms guard (#507)', () => {
     const { client } = await seeded()
     const spy = watch(client, 'updatePlan')
     await openPlan(client, 'plan')
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
     const form = formByContext('plan-rename')
     fireEvent.change(within(form).getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核二版' },
@@ -2872,7 +2872,7 @@ describe('planning forms guard (#507)', () => {
         .fn()
         .mockRejectedValue(new ManagementApiError(403, 'permission.denied'))
       await openPlan(client, 'plan')
-      await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+      await click(screen.getByRole('button', { name: '修改計畫資料' }))
       expect(formByContext('plan-rename')).not.toBeNull()
       await click(screen.getByRole('button', { name: '封存計畫' }))
       await click(
@@ -3108,15 +3108,15 @@ describe('planning trial fixes (#634)', () => {
     document.querySelector('#task-creation-form') as HTMLElement | null
 
   async function renameWithNotice() {
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
     const form = document.querySelector(
       '[data-error-context="plan-rename"]',
     ) as HTMLElement
     fireEvent.change(within(form).getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核乙' },
     })
-    await click(within(form).getByRole('button', { name: '儲存計畫名稱' }))
-    await expectNotice('已更新計畫名稱。')
+    await click(within(form).getByRole('button', { name: '儲存計畫資料' }))
+    await expectNotice('已更新計畫資料。')
   }
 
   it('focuses the first field on open and returns focus on cancel', async () => {
@@ -3195,7 +3195,7 @@ describe('planning trial fixes (#634)', () => {
       name: '指定建議指派人',
     })
     await click(shortcut)
-    expect(screen.queryByText('已更新計畫名稱。')).toBeNull()
+    expect(screen.queryByText('已更新計畫資料。')).toBeNull()
     const form = within(article).getByRole('form', {
       name: /^指定建議指派人｜/,
     })
@@ -3220,9 +3220,9 @@ describe('planning trial fixes (#634)', () => {
     await setup()
     await renameWithNotice()
 
-    await click(screen.getByRole('button', { name: '修改計畫名稱' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
 
-    expect(screen.queryByText('已更新計畫名稱。')).toBeNull()
+    expect(screen.queryByText('已更新計畫資料。')).toBeNull()
   })
 
   it('clears notices when opening the cancel-task dialog', async () => {
@@ -3232,7 +3232,7 @@ describe('planning trial fixes (#634)', () => {
     await openTaskDetail()
     await click(within(article).getByRole('button', { name: '取消任務' }))
 
-    expect(screen.queryByText('已更新計畫名稱。')).toBeNull()
+    expect(screen.queryByText('已更新計畫資料。')).toBeNull()
   })
 
   it('does not count cancelled tasks in the per-item totals', async () => {
@@ -3293,7 +3293,7 @@ describe('#727 唯讀身分', () => {
       )
       expect(screen.queryByRole('button', { name: '建立計畫' })).toBeNull()
       expect(screen.queryByRole('button', { name: '＋ 新增任務' })).toBeNull()
-      expect(screen.queryByRole('button', { name: '修改計畫名稱' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '修改計畫資料' })).toBeNull()
       expect(screen.queryByText(/沒有讀取可指派帳號清單/)).toBeNull()
       expect(assignees).not.toHaveBeenCalled()
     },
@@ -3352,7 +3352,7 @@ describe('#727c 各動作依實際權限', () => {
     await setup(allWrites)
     for (const name of [
       '建立計畫',
-      '修改計畫名稱',
+      '修改計畫資料',
       '封存計畫',
       '＋ 新增任務',
       '修改查核項目',
@@ -3368,7 +3368,7 @@ describe('#727c 各動作依實際權限', () => {
         await click(screen.getByRole('link', { name: '返回計畫清單' }))
         expect(screen.getByRole('link', { name })).toBeVisible()
         await click(screen.getByRole('link', { name: /權限驗收/ }))
-      } else if (['修改計畫名稱', '封存計畫', '＋ 新增任務'].includes(name)) {
+      } else if (['修改計畫資料', '封存計畫', '＋ 新增任務'].includes(name)) {
         expect(screen.getAllByRole('button', { name })[0]).toBeVisible()
       } else {
         const taskName =
@@ -3401,7 +3401,7 @@ describe('#727c 各動作依實際權限', () => {
     await openTaskDetail()
     expect(loadAssignees).toHaveBeenCalledOnce()
     for (const name of [
-      '修改計畫名稱',
+      '修改計畫資料',
       '封存計畫',
       '修改查核項目',
       '刪除草稿',
@@ -3424,7 +3424,7 @@ describe('#727c 各動作依實際權限', () => {
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith(tasks[0].id))
   })
   it.each([
-    ['inspection_plan.manage', '修改計畫名稱'],
+    ['inspection_plan.manage', '修改計畫資料'],
     ['inspection_plan.archive', '封存計畫'],
     ['inspection_task.create', '＋ 新增任務'],
     ['inspection_task.manage', '修改查核項目'],
@@ -3447,7 +3447,7 @@ describe('#727c 各動作依實際權限', () => {
     expect(screen.getAllByRole('button', { name: button })[0]).toBeVisible()
     expect(screen.queryByRole('button', { name: '建立計畫' })).toBeNull()
     const entryNames = [
-      '修改計畫名稱',
+      '修改計畫資料',
       '封存計畫',
       '取消封存',
       '＋ 新增任務',
@@ -3509,7 +3509,7 @@ describe('#727c 各動作依實際權限', () => {
       await click(await screen.findByRole('link', { name: /唯讀原因計畫/ }))
 
       expect(await screen.findByText(new RegExp(message))).toBeVisible()
-      expect(screen.queryByRole('button', { name: '修改計畫名稱' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '修改計畫資料' })).toBeNull()
       expect(screen.queryByRole('button', { name: '封存計畫' })).toBeNull()
       expect(screen.queryByRole('button', { name: '取消封存' })).toBeNull()
     },
@@ -3532,7 +3532,7 @@ describe('#727c 各動作依實際權限', () => {
     )
     await click(await screen.findByRole('link', { name: /混合封存權限計畫/ }))
 
-    expect(screen.getByRole('button', { name: '修改計畫名稱' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '修改計畫資料' })).toBeVisible()
     expect(
       screen.queryByText('你目前沒有可以對這個計畫執行的操作。'),
     ).toBeNull()
@@ -3555,7 +3555,7 @@ describe('#727c 各動作依實際權限', () => {
     expect(screen.getByRole('button', { name: '取消封存' })).toBeVisible()
     for (const name of [
       '建立計畫',
-      '修改計畫名稱',
+      '修改計畫資料',
       '封存計畫',
       '＋ 新增任務',
       '修改查核項目',
@@ -4020,4 +4020,114 @@ it('IP-AC24：專案沒有任何查核項目時用另一句提示', async () => 
     ),
   ).toBeVisible()
   expect(screen.queryByText(/目前沒有啟用的查核項目/)).toBeNull()
+})
+
+describe('#778 預定查完日', () => {
+  it('creates with a date, updates and clears it through the existing form', async () => {
+    const client = createMockPlanningClient()
+    const create = vi.spyOn(client, 'createPlan')
+    const update = vi.spyOn(client, 'updatePlan')
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await screen.findByRole('heading', { name: '查核計畫' })
+    await openPlanCreationForm()
+    fireEvent.change(screen.getByLabelText(/計畫名稱/), {
+      target: { value: '日期計畫' },
+    })
+    const date = screen.getByLabelText('預定查完日（選填）')
+    expect(date).not.toHaveAttribute('required')
+    fireEvent.change(date, { target: { value: '2026-11-29' } })
+    await click(screen.getByRole('button', { name: '建立計畫' }))
+    await screen.findByText('預定查完日：2026-11-29')
+    expect(create).toHaveBeenCalledWith('project-demo-1', {
+      name: '日期計畫',
+      planned_completion_date: '2026-11-29',
+    })
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
+    fireEvent.change(screen.getByLabelText('預定查完日（選填）'), {
+      target: { value: '' },
+    })
+    await click(screen.getByRole('button', { name: '儲存計畫資料' }))
+    await screen.findByText('預定查完日：未設日期')
+    expect(update).toHaveBeenCalledWith(expect.any(String), {
+      name: '日期計畫',
+      planned_completion_date: null,
+    })
+  })
+})
+
+it('#778 focuses a server date error and links its description', async () => {
+  const client = createMockPlanningClient()
+  client.createPlan = vi.fn().mockRejectedValue(
+    validationError({
+      error: {
+        code: 'request.validation_failed',
+        fields: [{ path: '/planned_completion_date', code: 'field.invalid' }],
+      },
+    }),
+  )
+  render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+  await screen.findByRole('heading', { name: '查核計畫' })
+  await openPlanCreationForm()
+  fireEvent.change(screen.getByLabelText(/計畫名稱/), {
+    target: { value: '日期錯誤' },
+  })
+  const date = screen.getByLabelText('預定查完日（選填）')
+  await click(screen.getByRole('button', { name: '建立計畫' }))
+  await waitFor(() => expect(date).toHaveFocus())
+  expect(date).toHaveAttribute('aria-invalid', 'true')
+  const ids = date.getAttribute('aria-describedby')?.split(' ') ?? []
+  expect(ids.length).toBe(2)
+  expect(document.getElementById(ids[1])).toBeVisible()
+})
+
+it('#778 protects a date-only draft before leaving the create form', async () => {
+  const client = createMockPlanningClient()
+  render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+  await screen.findByRole('heading', { name: '查核計畫' })
+  await openPlanCreationForm()
+  const date = screen.getByLabelText('預定查完日（選填）')
+  fireEvent.change(date, { target: { value: '2026-11-29' } })
+  await click(screen.getByRole('button', { name: '取消' }))
+  const prompt = await screen.findByRole('group', {
+    name: '有尚未儲存的變更',
+  })
+  expect(date).toHaveValue('2026-11-29')
+  await click(within(prompt).getByRole('button', { name: '捨棄變更' }))
+  await screen.findByRole('heading', { name: '查核計畫' })
+  expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
+})
+
+it('#778 編輯日期錯誤綁定欄位並保留日期髒值離頁保護', async () => {
+  const { client, projectId } = await seedDraftWithItems('編輯日期計畫')
+  client.updatePlan = vi.fn().mockRejectedValue(
+    validationError({
+      error: {
+        code: 'request.validation_failed',
+        fields: [{ path: '/planned_completion_date', code: 'field.invalid' }],
+      },
+    }),
+  )
+  render(<PlanningPage client={client} initialProjectId={projectId} />)
+  await click(await screen.findByRole('link', { name: /編輯日期計畫（/ }))
+  await click(screen.getByRole('button', { name: '修改計畫資料' }))
+  const date = screen.getByLabelText('預定查完日（選填）')
+  fireEvent.change(date, { target: { value: '2026-11-29' } })
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  await click(screen.getByRole('button', { name: '儲存計畫資料' }))
+  await waitFor(() => expect(date).toHaveFocus())
+  expect(date).toHaveAttribute('aria-invalid', 'true')
+  const ids = date.getAttribute('aria-describedby')?.split(' ') ?? []
+  expect(ids).toHaveLength(2)
+  expect(document.getElementById(ids[1])).toBeVisible()
+  expect(date).toHaveValue('2026-11-29')
+  await click(screen.getByRole('link', { name: '返回計畫清單' }))
+  const prompt = await screen.findByRole('group', { name: '有尚未儲存的變更' })
+  expect(date).toHaveValue('2026-11-29')
+  await click(within(prompt).getByRole('button', { name: '捨棄變更' }))
+  expect(
+    await screen.findByRole('link', { name: /編輯日期計畫（/ }),
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
 })

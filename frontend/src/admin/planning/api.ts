@@ -80,6 +80,7 @@ export interface InspectionPlan {
   name: string
   status: PlanStatus
   archived: boolean
+  planned_completion_date?: string | null
   created_at: string
   updated_at: string
   tasks?: InspectionTask[]
@@ -94,6 +95,7 @@ export interface PlanPage {
 /** 建立 Plan 的名稱輸入；空白與長度由後端檢查。 */
 export interface CreatePlanInput {
   name: string
+  planned_completion_date?: string | null
 }
 
 /** IP-R02、IP-R10 的手動任務輸入；項目與分區須屬於同專案。 */

@@ -48,6 +48,7 @@ from app.models.reports import (
 )
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
+from app.models.task_corrections import TaskCorrection
 from app.models.template_suggestions import (
     TemplateSuggestion,
     TemplateSuggestionReview,
@@ -83,6 +84,7 @@ __all__ = [
     "ReportSnapshot",
     "ReportTemplate",
     "ReportTemplateVersion",
+    "TaskCorrection",
     "AuditLog",
     "AuthSession",
     "Company",

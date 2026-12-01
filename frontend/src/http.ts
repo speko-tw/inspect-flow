@@ -89,7 +89,9 @@ export async function request<T>(
     ...init,
     credentials: 'same-origin',
     headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.body && !(init.body instanceof FormData)
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...init?.headers,
     },
   })
@@ -213,4 +215,17 @@ export function httpErrorMessage(
   if (isForbidden(error)) return FORBIDDEN_MESSAGE
   if (error.status >= 500) return SERVER_ERROR_MESSAGE
   return options.fallback ?? GENERIC_FAILURE_MESSAGE
+}
+
+/** API-R14：新物件原因碼與既有字串陣列共存，不把缺項物件當文字。 */
+export function errorDetailStrings(details: unknown): string[] {
+  if (Array.isArray(details)) {
+    return details.filter(
+      (value): value is string => typeof value === 'string',
+    )
+  }
+  if (details && typeof details === 'object' && 'reason' in details) {
+    return typeof details.reason === 'string' ? [details.reason] : []
+  }
+  return []
 }

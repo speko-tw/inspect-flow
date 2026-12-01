@@ -360,6 +360,19 @@ function managementFetch({
       if (userPath && method === 'GET') {
         return Response.json(rows.find((user) => user.id === userPath[1]))
       }
+      if (parsed.pathname.endsWith('/report-profile') && method === 'GET') {
+        return Response.json({
+          tax_id: null,
+          report_name: null,
+          report_name_en: null,
+          address: null,
+          phone: null,
+          fax: null,
+          email: null,
+          website: null,
+          has_logo: false,
+        })
+      }
       if (parsed.pathname === '/api/v1/companies' && method === 'GET') {
         const query = parsed.searchParams.get('q')?.toLowerCase() ?? ''
         const filtered = companies.filter((row) =>

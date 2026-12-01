@@ -159,6 +159,7 @@ def main() -> int:
             "INSPECTFLOW_IMAGE_TAG": "compose-config-check",
             "INSPECTFLOW_HOST_PORT": "8080",
             "INSPECTFLOW_BIND_ADDRESS": "127.0.0.1",
+            "INSPECTFLOW_ENABLE_API_DOCS": "",
             "INSPECTFLOW_DATA_DIR": "",
             "INSPECTFLOW_UPLOADS_DIR": "",
         }
@@ -191,6 +192,43 @@ def main() -> int:
         services["app"].get("restart") == "unless-stopped",
         "app restart policy 必須是 unless-stopped。",
     )
+    for service_name, service in services.items():
+        require(
+            service.get("read_only") is True,
+            f"{service_name} 必須使用唯讀根檔案系統。",
+        )
+        require(
+            "ALL" in service.get("cap_drop", []),
+            f"{service_name} 必須移除 Linux capabilities。",
+        )
+        require(
+            "no-new-privileges:true" in service.get("security_opt", []),
+            f"{service_name} 必須停用 privilege escalation。",
+        )
+        require(
+            any(
+                value.startswith("/tmp:") for value in service.get("tmpfs", [])
+            ),
+            f"{service_name} 必須以 tmpfs 提供暫存目錄。",
+        )
+        expected_size = "512m" if service_name == "app" else "16m"
+        require(
+            any(
+                value.startswith("/tmp:")
+                and f"size={expected_size}"
+                in value.split(":", 1)[1].split(",")
+                for value in service.get("tmpfs", [])
+            ),
+            f"{service_name} 的 /tmp 容量必須為 {expected_size}。",
+        )
+        targets = {target for _, _, target in volume_targets(service)}
+        allowed_targets = {"/data"}
+        if service_name == "app":
+            allowed_targets.add("/uploads")
+        require(
+            targets == allowed_targets,
+            f"{service_name} 的持久 volume 只能掛載到資料路徑。",
+        )
     require(
         default.get("volumes", {}).keys()
         >= {"inspectflow-data", "inspectflow-uploads"},
