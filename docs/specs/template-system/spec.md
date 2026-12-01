@@ -187,7 +187,7 @@
 
 本節依負責人已定案的[版本安排](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-5977799701)、[權限用語](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6084599859)、[提議資格與不另通知](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231392325)、[退回重送與歷程](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231403803)補齊。0.3.x 直接存為範本仍依 TPL-R09／R26；本節是獨立的「提出建議 → 人工審核 → 建立範本」路徑，不取代既有入口。
 
-**責任與門檻**：本節定義 `Template Suggestion` 與其修訂／審核紀錄，並負責其狀態、資料與 API；不是 `Inspection Template` 的版本化，不改 KD-03／TPL-R02。G-06、G-07 都點名 Report 狀態與報告版次，本節不定義 Report、Evidence 或 Task 的新行為；只複製來源項目結構，與這兩個未決門檻無關。本規格維持已凍結；本次依已定案裁定更新規格與設計，實作仍由計畫任務交付。
+**責任與門檻**：本節定義 `Template Suggestion` 與其修訂／審核紀錄，並負責其狀態、資料與 API；不是 `Inspection Template` 的版本化，不改 KD-03／TPL-R02。Report 狀態依 [KD-75](../../intents/03-decisions-and-stack.md#kd-75) 與 `report-delivery` 定義；G-07 剩餘的草稿 Report 實體與快照方案待團隊採納。本節不定義 Report、Evidence 或 Task 的新行為，只複製來源項目結構，與上述 Report 議題無關。本規格維持已凍結；本次依已定案裁定更新規格與設計，實作仍由計畫任務交付。
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|

@@ -333,7 +333,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 關聯：`User` 1—多 `AuditLog`（`created_by`）。`entity_id` 只存 UUID，不是外鍵（ALG-R03）。
 
-**門檻比對**（參照[部分凍結](../README.md#partial-freeze)規則 1）：逐條比對[開工門檻](../../intents/05-open-questions.md#gate)的 G-06、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62），搜尋稽核、紀錄、歷程、刪除、保留、核可等字面。
+**門檻比對**（參照[部分凍結](../README.md#partial-freeze)規則 1）：比對[開工門檻](../../intents/05-open-questions.md#gate)的 G-07 部分裁定及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）；Report 狀態已由 [KD-75](../../intents/03-decisions-and-stack.md#kd-75) 與 `report-delivery` 定義。此處搜尋稽核、紀錄、歷程、刪除、保留、核可等字面。
 
 | 實體 | 字面命中 | 結論 | 理由 |
 |---|---|---|---|

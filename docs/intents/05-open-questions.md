@@ -9,44 +9,19 @@
 
 <a id="oq-07"></a>
 
-### OQ-07：正式報表需要哪些欄位？誰簽名？是否需要版次？報表最終版面與簽核流程？（部分裁定）
+### OQ-07：正式報表樣板匯入格式與缺圖處理（部分裁定）
 
-**裁定**：查驗是一套共通流程，建立查驗時**不得**選定或處理輸出報表樣板；報表是獨立功能模組並使用內業版圖片（[KD-41](03-decisions-and-stack.md#kd-41)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)）。報告範圍、選取內容、樣板與欄位帶入、文件編號及版次的一般規則已定（[KD-72](03-decisions-and-stack.md#kd-72)）。討論見 [#77](https://github.com/speko-tw/inspect-flow/issues/77)。
+**裁定**：報告以單一專案查核紀錄為範圍；選取內容、樣板及欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)。核發、不送審及錯誤時以新版取代舊版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印後親簽且角色由樣板決定，依 [KD-76](03-decisions-and-stack.md#kd-76) 與 [#77 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)。結果與嚴重度呈現依據見 [KD-72](03-decisions-and-stack.md#kd-72)。
 
-**未定**：具體匯入格式與簽署欄位；報告如何呈現符合、不符合、不適用及嚴重度；缺圖時是否允許出報表。
+**未定**：樣板匯入格式由團隊依 `report-delivery` RPT-R06 提案審議；缺圖時是否允許出報表；報告是否標示「照片已調整」（[OQ-19](#oq-19)）。
 
-**關聯註記**：報表種類由任務的檢查層級決定（自主檢查表、抽查（驗）紀錄表），表單類別（施工、材料設備、設備運轉測試）預設依查核項目帶入，已決定（[KD-51](03-decisions-and-stack.md#kd-51)）；同一種報表的匯入格式與簽署仍待決。簽認屬 #77，不在 KD-51 範圍；設計簽署欄位與簽認流程時需一併考慮自主檢查表與抽查（驗）紀錄表（這句只是關聯，**不是**裁定）。
+**為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05)（DOCX/PDF 核心交付物）與 [04-glossary.md](04-glossary.md) 中 `Report`／`Report Template` 的完整欄位設計。
 
-**為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05)（DOCX/PDF 核心交付物）與 [04-glossary.md](04-glossary.md) `Report` / `Report Template` 的完整欄位設計。
-
-**選項**：報表版面、照片排列、簽核欄位內容、業主／標案指定格式有多種可能形式，留待未來團隊與業主／標案規範決定。
-
-**目前暫定**：§30 Phase 9（路線圖的 Phase 8）要求保存文件編號、版次、報告範本版本、產製者與時間、DOCX／PDF 儲存鍵、資料快照及 SHA-256，見 [KD-05](03-decisions-and-stack.md#kd-05) 與 [PR-06](02-principles.md#pr-06)。§20.6 建議 `status` 欄位；核發不需送審已決定（[KD-57](03-decisions-and-stack.md#kd-57)），完整簽核流程仍待決。
-
-**誰決定、何時**：業主／標案規範與團隊；其餘時間未指定。
+**誰決定、何時**：樣板匯入格式由團隊審議規格提案；缺圖規則由團隊決定；時間未指定。
 
 **影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)、[KD-41](03-decisions-and-stack.md#kd-41)。
 
-**依據**：議題背景為架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38 Report；部分裁定為負責人決定（#77，2026-09-28）；報告範圍與選取規則依 [#871 報告通則裁定](https://github.com/speko-tw/inspect-flow/issues/871#issuecomment-7254297543)，引用照片凍結依 [#95 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
-
-
-<a id="oq-11"></a>
-
-### OQ-11：MVP 需要支援哪幾種報表版型？
-
-**為什麼要先決定**：影響 [01-overview.md](01-overview.md) 的 MVP 範圍界定，以及 Report Service 的 View Model Builder 設計是否需要一開始就支援多版型抽換。
-
-**選項**：查核總表、單一查核項目報告、每日查核報告、專案階段性彙整、缺失／NCR 報告、改善前後照片報告、業主指定格式、政府標案指定格式（共 8 種）。
-
-**關聯註記**：報表種類依 [KD-51](03-decisions-and-stack.md#kd-51)；先做自主檢查表，抽查（驗）紀錄表之後補。上述 8 種版型的取捨仍待決定；報告範圍、內容自由選取與不可混合檢查層級依 [KD-72](03-decisions-and-stack.md#kd-72) 定案，此關聯不代表選定任何一種版型。
-
-**目前暫定**：至少應預留上述 8 種版型，但明言「初期 MVP 不需要全部做」，未指名哪一種是 MVP 必做。
-
-**誰決定、何時**：未指定。
-
-**影響的原則**：無直接對應的 PR。
-
-**依據**：架構基準 §20.9
+**依據**：架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38；負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)、[#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-7267531825)、[#871 報告通則](https://github.com/speko-tw/inspect-flow/issues/871#issuecomment-7254297543)、[#95 照片凍結](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
 
 
 <a id="oq-19"></a>
@@ -66,23 +41,6 @@
 **依據**：架構基準 §13A.10
 
 ## B. 技術與維運待決
-
-<a id="oq-15"></a>
-
-### OQ-15：正式環境採用哪一種 DOCX → PDF 轉換工具／服務？
-
-**為什麼要先決定**：直接影響 [KD-05](03-decisions-and-stack.md#kd-05)（DOCX/PDF 核心交付物）能否在中文字型、表格、圖片、頁首頁尾、分頁上正確運作。
-
-**選項**：DOCX → LibreOffice Headless／受控 Office Conversion Service → PDF／其他轉換工具。
-
-**目前暫定**：#84（此 OQ 的前置決定 issue）歸 0.8.x 正式報告；規格先採建議方向「DOCX → LibreOffice Headless／受控 Office Conversion Service → PDF」，於 Pilot 實測後在 0.9.x 確認實際 Production 轉換器。實測項目含字型、表格、中文、圖片、頁首頁尾、頁碼、分頁與簽名欄。
-
-**誰決定、何時**：團隊；Milestone 歸屬依維護者依負責人授權決定（2026-10-04，#388），負責人可推翻；轉換器於 Pilot 階段實測後確認。
-
-**影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)。
-
-**依據**：架構基準 §20.4；#84 版本歸屬與確認時點依維護者依負責人授權決定（2026-10-04，#388），負責人可推翻。
-
 
 <a id="oq-18"></a>
 
@@ -104,48 +62,25 @@
 
 以下議題不是「尚未討論」，而是架構基準在不同章節給出彼此對不上的說法（[G-10](#g-10) 是例外：它是來源**缺漏**——三處要求分開看都成立，只是沒有任何一處把它們寫在同一句話裡，見該則說明）。此處只並陳立場或標出缺漏，**不代為裁決**；由負責人裁定後併入對應 KD，並從本節移除。
 
-<a id="g-06"></a>
-
-### G-06：`Report` 的狀態清單，在不同章節列出的內容不完全一致（部分裁定）
-
-**裁定**：**已定**——報告產生後，有權限者直接核發，**不需**送審（審核流程之後再加）；已核發報告有錯時出新版取代，舊版保留並標示「已被新版取代」。記錄於 [KD-57](03-decisions-and-stack.md#kd-57)。**未定**——其他報告狀態（產製中、產製失敗等）、完整的唯一 `Report` 狀態機，仍待規格整合；審核流程加入前，立場 A 列舉中的 `UNDER_REVIEW`、`APPROVED` 是否保留，裁定沒有說明；Evidence 的狀態整理另待 `field-evidence` 規格。
-
-**關聯註記**：[#313](https://github.com/speko-tw/inspect-flow/issues/313) 提到簽認屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)（見 [OQ-07](#oq-07)）；簽認若加入報告流程，會牽動送審與核准類狀態是否保留。這只是關聯，**不是**裁定。
-
-**為什麼要先決定**：需要團隊合併出一份唯一、完整的 `Report` 狀態機，否則交易安全（§20.17 的訴求）與版次治理（§20.6–20.8 的訴求）會各自實作出不相容的狀態欄位。
-
-**選項**：
-- **立場 A**：§20.6 給出的 `Report Status` 列舉為：DRAFT／GENERATED／UNDER_REVIEW／APPROVED／ ISSUED／SUPERSEDED／VOID；同一節的 `reports` 資料表範例也沒有列出 `issue_date` 或 `document_status` 欄位，即使 §20.8 的文字敘述提到這兩個概念。
-- **立場 B**：§20.17（Transaction Boundary）為避免「DB 已寫成 GENERATED 但 PDF 實際產生失敗」，另外 要求 DRAFT → GENERATING → GENERATED 的中間狀態，以及失敗時的 GENERATION_FAILED 狀態，這兩個狀態並未出現在 §20.6 的列舉中。
-
-**目前暫定**：核發與新版取代已定（見上）；其餘狀態無暫定。
-
-**誰決定、何時**：負責人；核發與新版取代已於 [#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-5967468330) 裁定（2026-10-03）；其餘未指定。
-
-**影響的原則**：[PR-06](02-principles.md#pr-06)、[PR-15](02-principles.md#pr-15)、[KD-57](03-decisions-and-stack.md#kd-57)。
-
-**依據**：議題背景為架構基準 §20.6–20.8、§20.17；部分裁定為負責人裁定（[#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-5967468330)，2026-10-03）
-
-
 <a id="g-07"></a>
 
 ### G-07：報告快照的草稿更新實體邊界仍待規格整合（部分裁定）
 
 **關聯註記**：[#313](https://github.com/speko-tw/inspect-flow/issues/313) 提到簽認屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)；簽認時點與報告版次／快照的關聯由報告規格處理。這只是關聯，**不是**裁定。
 
-**裁定**：已核發版本所收錄的照片內容由該版報告檔與快照固定且可重現，不新增 Evidence 圖片版本；草稿不鎖照片，照片異動後標示過期並於核發前重新產生。凍結方式與保存位置由規格制定。依據：[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)，見 [PR-06](02-principles.md#pr-06)。
+**已裁定**：已核發版本所收錄的照片內容由該版報告檔與快照固定且可重現，不新增 Evidence 圖片版本；草稿不鎖照片，照片異動後標示過期並於核發前重新產生。依據：[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)，見 [PR-06](02-principles.md#pr-06)。
 
-**為什麼要先決定**：仍須界定草稿重新產生時 Report 實體、文件檔與草稿快照如何更新；已核發內容的不可變邊界已定。
+**為什麼要先決定**：已核發內容的不可變邊界已定；草稿重產實體與快照邊界已在 RPT-R12 提案，待團隊審查採納。
 
-**待規格整合**：§20.13、§20.16–20.18 描述「DRAFT → GENERATING → GENERATED」與 Preview，但未說明草稿重新產生是否沿用同一個 `Report` 實體，以及 DOCX、PDF 與草稿快照的更新邊界。此處不重新開放已核發版本照片內容的凍結規則。
+**待規格採納**：架構基準 §20.13、§20.16–20.18 未說明草稿重新產生是否沿用同一個 `Report` 實體，以及 DOCX、PDF 與草稿快照的更新邊界。`report-delivery` RPT-R12 提出沿用同一草稿 `Report` 實體與版次、每次重產另建產製嘗試及快照的方案；此為規格設計，仍待團隊審查採納，非負責人裁定。此處不重新開放已核發版本照片內容的凍結規則。
 
-**目前暫定**：無。
+**目前暫定**：以 RPT-R12 提案作討論基線，合併採納前仍屬未定。
 
 **誰決定、何時**：負責人已於 #95 裁定核發照片與草稿過期規則；草稿實體邊界由規格整合。
 
 **影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)。
 
-**依據**：架構基準 §20.7、§20.13、§20.16–20.18；照片凍結依[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
+**依據**：架構基準 §20.7、§20.13、§20.16–20.18；草稿實體方案為 RPT-R12 規格設計；照片凍結依[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
 
 
 <a id="g-10"></a>
@@ -167,7 +102,7 @@
 <a id="gate"></a>
 ## D. 開工門檻（Domain Model／API 契約凍結前必須裁定）
 
-未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-69](03-decisions-and-stack.md#kd-69)，不再擋門檻。
+未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，含報告狀態依 KD-75；記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-69](03-decisions-and-stack.md#kd-69)，不再擋門檻。
 
 **定方向、歸屬另裁，不擋 MVP 凍結**：
 
@@ -175,7 +110,7 @@
 
 **仍在擋門檻**：
 
-- **[G-06](#g-06)（部分裁定）／[G-07](#g-07)（部分裁定）**（報告狀態與草稿更新實體邊界）：核發不需送審、新版取代舊版及核發照片內容固定已定（[KD-57](03-decisions-and-stack.md#kd-57)、[PR-06](02-principles.md#pr-06)）；仍需整合完整 `Report` 狀態機（含 `GENERATING`／`GENERATION_FAILED`）與草稿重新產生時的 Report 實體、文件檔及快照更新邊界。
+- **[G-07](#g-07)（部分裁定）**（報告快照與草稿更新實體邊界）：已核發照片內容固定及來源異動後草稿過期已裁定；核發、不送審與新版取代依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。草稿重產沿用同一 Report 實體與版次是 RPT-R12 規格設計提案，仍待團隊審查採納；此待決項只限制 Report 規格，不代表其他實體一律受阻。
 
 [README.md](README.md) 亦連結至本節；規劃 Domain Model／API Specification 前，請先確認上列項目是否已有團隊裁定的答案。本節的「凍結」對應規格文件的「已凍結」狀態，以及「部分凍結」規格標頭列出的凍結範圍（見 [docs/specs/README.md](../specs/README.md)）；門檻未裁定前，確認與門檻無關的實體得先凍結，其餘維持草稿（做法見 [docs/specs/README.md 部分凍結](../specs/README.md#partial-freeze)）。
 
