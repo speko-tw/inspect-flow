@@ -50,6 +50,21 @@ class ReportSeries(AuditMixin, TimestampedBase):
     )
 
 
+class ReportSequence(AuditMixin, TimestampedBase):
+    """RPT-R10：保存每個專案已配發序號的高水位，不受文件改名影響。"""
+
+    __tablename__ = "report_sequences"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    last_sequence: Mapped[int] = mapped_column(nullable=False, default=0)
+    __table_args__ = (
+        UniqueConstraint("project_id"),
+        CheckConstraint("last_sequence >= 0", name="sequence_nonnegative"),
+    )
+
+
 class Report(AuditMixin, TimestampedBase):
     """RPT-R11～R15：每列是一個版次，編號只從系列讀取。"""
 

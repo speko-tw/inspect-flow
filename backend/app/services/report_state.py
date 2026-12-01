@@ -5,6 +5,7 @@
 """
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -16,8 +17,11 @@ from app.db.clock import utc_now
 from app.models import (
     Project,
     Report,
+    ReportCompanyRoleMapping,
     ReportGenerationAttempt,
     ReportPhotoReference,
+    ReportSelection,
+    ReportSequence,
     ReportSeries,
     ReportSnapshot,
     ReportTemplate,
@@ -245,21 +249,41 @@ def create_draft(
     if locked is None:
         raise ReportStateError("PROJECT_NOT_FOUND")
     _check_template(session, template_version_id, project_id)
+    sequence_state = session.scalar(
+        select(ReportSequence).where(ReportSequence.project_id == project_id)
+    )
+    if sequence_state is None:
+        sequence_state = ReportSequence(
+            project_id=project_id,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(sequence_state)
+        session.flush()
     if document_number is None:
-        numbers = session.scalars(
+        existing_numbers = session.scalars(
             select(ReportSeries.document_number).where(
                 ReportSeries.project_id == project_id
             )
         )
-        sequence = (
-            max(
-                (int(n[4:]) for n in numbers if re.fullmatch(r"RPT-\d+", n)),
-                default=0,
-            )
-            + 1
+        visible_high_water = max(
+            (
+                int(number[4:])
+                for number in existing_numbers
+                if re.fullmatch(r"RPT-\d+", number)
+            ),
+            default=0,
         )
+        sequence = max(sequence_state.last_sequence, visible_high_water) + 1
         document_number = f"RPT-{sequence:06d}"
     _validate_number(document_number)
+    match = re.fullmatch(r"RPT-(\d+)", document_number)
+    if match:
+        sequence_state.last_sequence = max(
+            sequence_state.last_sequence, int(match.group(1))
+        )
+        sequence_state.updated_by = actor_id
     series = ReportSeries(
         project_id=project_id,
         document_number=document_number,
@@ -324,11 +348,50 @@ def create_revision(
         project_id=current.project_id,
         revision=max(r.revision for r in siblings) + 1,
         template_version_id=current.template_version_id,
+        name_override=current.name_override,
+        text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,
         created_by=actor_id,
         updated_by=actor_id,
     )
     session.add(report)
+    session.flush()
+    session.add_all(
+        [
+            ReportSelection(
+                report_id=report.id,
+                source_record_id=selection.source_record_id,
+                selection_type=selection.selection_type,
+                selected=selection.selected,
+                display_order=selection.display_order,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for selection in session.scalars(
+                select(ReportSelection).where(
+                    ReportSelection.report_id == current.id
+                )
+            )
+        ]
+    )
+    session.add_all(
+        [
+            ReportCompanyRoleMapping(
+                report_id=report.id,
+                role_key=mapping.role_key,
+                company_id=mapping.company_id,
+                field_overrides_json=deepcopy(mapping.field_overrides_json),
+                source_revision=mapping.source_revision,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for mapping in session.scalars(
+                select(ReportCompanyRoleMapping).where(
+                    ReportCompanyRoleMapping.report_id == current.id
+                )
+            )
+        ]
+    )
     session.flush()
     return report
 
