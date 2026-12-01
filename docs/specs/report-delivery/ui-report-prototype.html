@@ -623,6 +623,13 @@
         align-items: center;
         gap: 6px;
       }
+      .content-options.disabled-option,
+      .content-options label.disabled-option {
+        opacity: 0.55;
+      }
+      .item-row.is-disabled .item-content {
+        opacity: 0.55;
+      }
       .content-options input {
         width: 18px;
         height: 18px;
@@ -1359,6 +1366,7 @@
       function createSelection(record, selected = false) {
         return {
           selected,
+          childrenInitialized: selected,
           overview: selected && record.overview > 0,
           items: record.items.map(() => ({
             selected,
@@ -1617,17 +1625,22 @@
       function selectionMarkup(record) {
         const selection = draftSelection(record);
         draft.selection[record.id] = selection;
+        const sourceEnabled = selection.selected && record.state === "已完成";
         const items = record.items
           .map((item, index) => {
             const value = selection.items[index];
+            const itemEnabled = sourceEnabled && value.selected;
             return [
-              '<div class="item-row"><input type="checkbox" ',
+              '<div class="item-row ',
+              itemEnabled ? "" : "is-disabled",
+              '"><input type="checkbox" ',
               'class="item-check" data-record="',
               record.id,
               '" data-item="',
               index,
               '" ',
               value.selected ? "checked" : "",
+              record.state === "已完成" ? "" : " disabled",
               ' aria-label="收錄項次 ',
               item.title,
               '" /><div class="item-content"><div><strong>',
@@ -1640,19 +1653,50 @@
               '">',
               item.result,
               '</span><div class="content-options">',
-              contentChoice("result", "結果", record.id, index, value),
+              contentChoice(
+                "result",
+                "結果",
+                record.id,
+                index,
+                value,
+                itemEnabled,
+              ),
               contentChoice(
                 "photos",
                 `照片（${item.photos} 張）`,
                 record.id,
                 index,
                 value,
+                itemEnabled,
               ),
-              contentChoice("note", "照片註記", record.id, index, value),
+              contentChoice(
+                "note",
+                "照片註記",
+                record.id,
+                index,
+                value,
+                itemEnabled,
+              ),
               "</div></div></div>",
             ].join("");
           })
           .join("");
+        const overview =
+          record.overview > 0 && record.state === "已完成"
+            ? [
+                '<label class="content-options ',
+                selection.selected ? "" : "disabled-option",
+                '"><input type="checkbox" ',
+                'data-overview="',
+                record.id,
+                '" ',
+                selection.overview ? "checked" : "",
+                selection.selected ? "" : " disabled",
+                " />收錄總覽照片（",
+                record.overview,
+                " 張，排在項目前）</label>",
+              ].join("")
+            : "";
         return [
           '<article class="record"><div class="record-head">',
           '<input class="source-check" type="checkbox" data-record="',
@@ -1681,22 +1725,16 @@
             ? `<p class="disabled-reason">${record.reason}</p>`
             : "",
           '</div></div><div class="record-children">',
-          '<label class="content-options"><input type="checkbox" ',
-          'data-overview="',
-          record.id,
-          '" ',
-          selection.overview ? "checked" : "",
-          record.overview ? "" : " disabled",
-          " />收錄總覽照片（",
-          record.overview,
-          " 張，排在項目前）</label>",
+          overview,
           items,
           "</div></article>",
         ].join("");
       }
-      function contentChoice(key, label, recordId, index, value) {
+      function contentChoice(key, label, recordId, index, value, enabled) {
         return [
-          '<label><input type="checkbox" data-content="',
+          '<label class="',
+          enabled ? "" : "disabled-option",
+          '"><input type="checkbox" data-content="',
           key,
           '" data-record="',
           recordId,
@@ -1704,6 +1742,7 @@
           index,
           '" ',
           value[key] ? "checked" : "",
+          enabled ? "" : " disabled",
           " />",
           label,
           "</label>",
@@ -1960,6 +1999,7 @@
         const selection = draft.selection[id] || createSelection(record);
         draft.selection[id] = selection;
         if (input.dataset.overview) {
+          selection.childrenInitialized = true;
           selection.overview = input.checked;
           // 此條件刻意分行以符合 79 欄限制。
           // prettier-ignore
@@ -1967,10 +2007,14 @@
             selection.overview ||
             selection.items.some((item) => item.selected);
         } else if (input.classList.contains("source-check")) {
+          if (input.checked && !selection.childrenInitialized) {
+            selection.items.forEach((item) => (item.selected = true));
+            selection.overview = record.overview > 0;
+          }
+          selection.childrenInitialized = true;
           selection.selected = input.checked;
-          selection.items.forEach((item) => (item.selected = input.checked));
-          selection.overview = input.checked && record.overview > 0;
         } else if (input.classList.contains("item-check")) {
+          selection.childrenInitialized = true;
           selection.items[Number(input.dataset.item)].selected = input.checked;
           // 此條件刻意分行以符合 79 欄限制。
           // prettier-ignore
@@ -1978,6 +2022,7 @@
             selection.overview ||
             selection.items.some((item) => item.selected);
         } else if (input.dataset.content) {
+          selection.childrenInitialized = true;
           const item = selection.items[Number(input.dataset.item)];
           item[input.dataset.content] = input.checked;
           item.selected =
