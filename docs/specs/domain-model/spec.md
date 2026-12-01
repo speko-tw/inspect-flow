@@ -135,7 +135,7 @@
 | DOM-R77 | 專案的成員人數**必須**計算該專案中「有效啟用」的 `ProjectMember`：`User.is_active` 為 `true`，且外部協作人員的 `account_expires_on` 未逾期（到期日當天仍有效；未填到期日視為有效）。停用帳號與到期外部協作人員不計；有效外部協作人員及沒有角色的成員都計入。專案清單、專案首頁摘要與其他專案成員人數摘要**必須**共用同一計算口徑 | 必須 | 負責人裁定（[#286](https://github.com/speko-tw/inspect-flow/issues/286)，2026-10-22）：帳號啟用中，含外部協作與尚未指派角色；停用不計，到期外部視為未啟用 | DOM-AC76 |
 | DOM-R50 | 內建 `admin`（`is_system = true`）代表系統本身：`username` 固定為 `admin`；**不得**屬於任何公司，`company_id`、`department`、`location`、`employee_no`、`name_zh`、`name_en` 都**必須**為空值；`email` 選填；`is_admin` 永遠為 `true`；`created_by`、`updated_by` 指向自己；不可停用，任何人（含它自己）都不得收回它的 Admin 權限（DOM-R06）。系統自動觸發、沒有實際操作者的事件，操作者記為內建 `admin`（DOM-R14）。初始化指令不重複建立（DOM-R13） | 必須 | [KD-44](../../intents/03-decisions-and-stack.md#kd-44)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：不屬公司、沒有部門與地點與工號與姓名、帳號名稱固定 `admin`、email 選填；`is_admin` 永遠為 `true` 由「不可收回」推得 | DOM-AC40、DOM-AC05 |
 | DOM-R51 | 具備 Admin 權限（`is_admin = true`）的人，Service 層**必須**允許他指派或收回**其他人**的 Admin 權限；內建 `admin` 的 Admin 權限不能被任何人收回（DOM-R06）。收回仍受 DOM-R07 保護。指派與收回都**必須**寫稽核紀錄（DOM-R22）。判斷操作者是不是 Admin，由 `authentication` 執行 | 必須 | [KD-24](../../intents/03-decisions-and-stack.md#kd-24)（已補充）；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：Admin 可指派、收回他人的 Admin 權限，內建 `admin` 除外；本人收回自己的 Admin 權限，裁定沒有說明，見 [DOM-Q9](#dom-q9) | DOM-AC41；操作者身分由 `authentication` 驗收 |
-| DOM-R52 | 專案成員只依 `user_id` 關聯人員，**不得**要求人員有所屬公司：沒有公司的人（獨立或外部人員）也**必須**能加入專案、被指派角色。專案角色跟著人，不跟著公司：人員換公司、解除連結或所屬公司被停用，都**不得**改變他的 `ProjectMember` 與角色指派 | 必須 | [KD-46](../../intents/03-decisions-and-stack.md#kd-46)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：沒有公司的人也可加入專案，專案角色跟著人 | DOM-AC42 |
+| DOM-R52 | 專案成員只依 `user_id` 關聯人員，**不得**要求人員有所屬公司：沒有公司的人（獨立或外部人員）也**必須**能加入專案、被指派角色。專案角色跟著人，不跟著公司：人員換公司、解除連結或所屬公司被停用，都**不得**改變他的 `ProjectMember` 與角色指派；DOM-R84 的公司關係不得改變此權限規則 | 必須 | [KD-46](../../intents/03-decisions-and-stack.md#kd-46)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：沒有公司的人也可加入專案，專案角色跟著人 | DOM-AC42 |
 
 ### 人員模組權限、委派、權限組合與建立專案（凍結，意圖變更跟進：負責人裁定，#538）
 
@@ -178,7 +178,7 @@
 | DOM-R40 | `Project` **必須**具備必填業務欄位：`project_code`（專案編號／代號，定義見 DBF-R12，得重複見 DBF-R13）、`name`（工程名稱）、`client_name`（業主／委託單位）、`site_location`（整體工程地點）。以上四個欄位**不得**為空值，由資料庫約束保證，建立時**必須**由呼叫端提供；另有必填欄位 `company_role`（本公司在這個案子的角色），不得為空值，但建立時得省略並取預設值（定義見 DOM-R76） | 必須 | [KD-39](../../intents/03-decisions-and-stack.md#kd-39)（依據：架構基準 §12.2、§38 Project）；「業主／委託單位」是介面建議用語，公共工程等契約文件的正式稱謂於報表規格另行調整（負責人決定，[#71 留言](https://github.com/speko-tw/inspect-flow/issues/71#issuecomment-5870105643)，2026-09-28）；`company_role` 為必填的依據見 DOM-R76 |
 | DOM-R41 | `Project` **得**具備選填業務欄位：`planned_start_date`（預計開工日）、`planned_completion_date`（預計完工日），皆允許空值 | 得 | [KD-39](../../intents/03-decisions-and-stack.md#kd-39) |
 | DOM-R42 | `project_code` 與既有 `Project` 重複時**不得**阻擋建立或儲存，由 DBF-R13 的資料庫規則保證。Service 層**必須**提供依 `project_code` 查出既有 `Project` 的介面，供新建或修改 `Project` 時判斷是否重複並提示警告；警告畫面與提示時機由使用這個介面的功能規格負責 | 必須 | [KD-39](../../intents/03-decisions-and-stack.md#kd-39)；重複時提示警告但不阻擋為負責人補充裁定（[#71 留言](https://github.com/speko-tw/inspect-flow/issues/71#issuecomment-5872016815)，2026-09-28） |
-| DOM-R43 | `Project` 建立後**必須**直接可用，供內業建立查核工項，**不要求**額外的啟用步驟；本規格**不**為 `Project` 定義啟用、停用或狀態欄位。其他參與單位（承攬／送審等）**不**列為建立 `Project` 的必填欄位，待上線後依需求調整；`company_role` 是本公司自己在專案的角色，不屬於「其他參與單位」，不受此限（DOM-R76） | 必須（直接可用）；不（本規格不設狀態欄位、不要求其他參與單位為必填） | [KD-39](../../intents/03-decisions-and-stack.md#kd-39) |
+| DOM-R43 | `Project` 建立後**必須**直接可用，供內業建立查核工項，**不要求**額外的啟用步驟；本規格**不**為 `Project` 定義啟用、停用或狀態欄位。其他參與單位（承攬／送審等）**不**列為建立 `Project` 的必填欄位，待上線後依需求調整；後續管理提案見 DOM-R84，未裁定前不改變此規則；`company_role` 是本公司自己在專案的角色，不屬於「其他參與單位」，不受此限（DOM-R76） | 必須（直接可用）；不（本規格不設狀態欄位、不要求其他參與單位為必填） | [KD-39](../../intents/03-decisions-and-stack.md#kd-39) |
 | DOM-R44 | `Project` 字串欄位的長度上限：`project_code` 32（沿用 DOM-Q1 的暫定值，[#121](https://github.com/speko-tw/inspect-flow/issues/121#issuecomment-5845332305)，**待確認**）、`name` 128、`client_name` 128、`site_location` 256；超過上限的值**必須**被拒絕。`name`、`client_name`、`site_location` 不限格式；長度的算法與檢查方式見 DOM-R31 | 必須 | `project_code` 依 [DOM-Q1](#dom-q1)（[#121](https://github.com/speko-tw/inspect-flow/issues/121)）暫定、待確認；`name`、`client_name`、`site_location` 是本規格依 DOM-R28（`User`）、DOM-R29（`Company`）的既有長度慣例推導的暫定值，intents 未定，見 PR 說明 |
 
 ### Plan／Task 與需求快照（部分凍結）
@@ -201,6 +201,7 @@
 | 編號 | 需求 | 等級 | 依據 | 驗收 |
 |---|---|---|---|---|
 | DOM-R83 | `InspectionPlan.planned_completion_date` **必須**為可空的 DATE；預設及既有資料為空，不從 Project 日期或建立時間推算。只保存人工日期，不保存逾期旗標或天數；Plan 狀態仍依 DOM-R56／IP-R06 衍生。 | 必須 | KD-74；#778 | DOM-AC82 |
+| DOM-R84 | **提案，待負責人裁定（#917）**：以 `ProjectCompany(project_id, role_key, company_id)` 保存專案參與公司，`UNIQUE(project_id, role_key)` 每角色至多一家公司，同一家公司可有多角色。候選角色鍵提案為 `owner`、`contractor`、`supervisor`、`designer`、`project_manager`，最終清單待裁定。現行 `Project.company_role` 只登記 `contractor`、`supervisor`（DOM-R76），提案只分別映射同名角色鍵；其他值不得猜測映射。`owner` 是唯一可用 `Project.client_name` 顯示名稱建議的角色，不自動匹配或建立關係。另以 `ProjectCompanySet(project_id, revision)` 每專案保存關係集合修訂，建值 0；集合實際變更時同交易遞增，作 GET 回應、PUT 前置條件及 Report 來源快照的可重現版本。`GET /api/v1/projects/{project_id}/companies` 回傳關係、revision、Company 啟用狀態與可選候選；Admin 依 AUT-R19 放行，非 Admin 沿用 `GET /api/v1/projects/{project_id}` 的完整檢視 gate：具該專案 `project.read` 且專案模組 `project.use`（DOM-R35、DOM-R69、AUT-R19），不是專案成員者拒絕。停用 Company 可隨既有關係回傳但不得列為新增候選。`PUT /api/v1/projects/{project_id}/companies` 帶 `expected_revision` 完整替換，空陣列移除全部；伺服器重驗專案 scope、角色鍵、Company 啟用狀態與候選資格。非 Admin 須具該專案 `project.update`，且 Company 僅能是該專案既有關係或呼叫者自己的啟用 `User.company_id`；Admin 沿用既有 Admin 公司管理授權來源選任一啟用 Company，不新增全域授權。成功的集合變更、revision 遞增與 `project.updated` 前後值稽核同交易；revision 不符回 409，其他驗證或稽核失敗整筆回滾且資料不變。Project 刪除 cascade 移除集合與關係；Company 刪除受 FK restrict，停用保留既有關係。公司關係不授予存取權，`User.company_id` 不改變 `ProjectMember` 權限。此提案不凍結、不授權開工。 | 提案（待裁定） | #917；DOM-R43、DOM-R52、DOM-R76、KD-29 | DOM-AC83 |
 
 ## 資料
 
@@ -217,6 +218,7 @@
 | `PermissionBundle` | 沿用同一套共通結構（DOM-R15） | `name`、模組範圍權限代碼集合（DOM-R63） | 凍結（意圖變更跟進，#538） |
 | 建立者角色設定 | 沿用同一套共通結構（DOM-R15） | `creator_role_id`（不可空值，DOM-R64） | 凍結（意圖變更跟進，#538） |
 | `Project` | UUID 主鍵、`project_code`（得重複，DBF-R13）、建立與修改紀錄（DBF-R11～DBF-R14） | 必填業務欄位（含 `company_role`）、選填業務欄位、重複查詢介面、字串長度（`project_code` 暫定 32、待確認）（DOM-R40～DOM-R44、DOM-R76） | 凍結 |
+| `ProjectCompanySet`／`ProjectCompany` | `ProjectCompanySet.project_id` 同時為 PK/FK、保存 revision（初值 0）；`ProjectCompany` UUID、`project_id`、`role_key`、`company_id` 與建立／修改紀錄 | 每專案關係集合版本及公司角色關係；`UNIQUE(project_id, role_key)`；Project 刪除 cascade，Company 刪除 restrict、停用保留關係；集合變更交易遞增 revision（DOM-R84） | 提案（#917，待裁定） |
 | `Inspection Plan` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Project 的關聯（DOM-R56） | 凍結 |
 | `Inspection Task` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Plan 的關聯及選填地點（DOM-R56、DOM-R58） | 凍結 |
 | `ProjectZone` | UUID 主鍵與建立／修改紀錄（database-foundation） | 所屬 Project、專案內名稱唯一性（DOM-R58） | 凍結 |
@@ -269,7 +271,7 @@
 
 ## 介面
 
-除本節列出的角色管理 API（DOM-R55）、專案管理 API（#275）及我的專案 API（#290）外，本規格不新增 API 端點。對開發者的程式介面如下；具體模組、函式與指令名稱由計畫決定，不屬於本規格的契約。
+除既有角色管理 API（DOM-R55）、專案管理 API（#275）及我的專案 API（#290）外，本規格不新增已裁定 API；ProjectCompany 的 GET／PUT 僅作 #917 待裁定提案，未裁定前不是實作契約。對開發者的程式介面如下；具體模組、函式與指令名稱由計畫決定。
 | 介面 | 內容 | 對應需求 |
 |---|---|---|
 | 指令 | 初始化指令：不詢問任何資料，建立內建 `admin`，並交由 `authentication` 印出首次登入碼；已初始化時不重複建立 | DOM-R13、DOM-R53 |
@@ -277,6 +279,7 @@
 | 程式介面 | `User` 修改入口（區分人工修改與同步；內建帳號與最後一個 Admin 的保護；帳號名稱修改；換公司或解除連結時清空欄位；指派與收回他人的 Admin 權限；外部協作標記轉換帶 `confirm_external_transition: boolean`，缺確認以 `user.external_confirmation_required` 和 `details` 回應） | DOM-R04、DOM-R06、DOM-R07、DOM-R45、DOM-R47、DOM-R51、DOM-R73 |
 | 程式介面 | `User` 新增入口（拒絕停用中的公司；帳號名稱、公司連結的檢查；必選且無預設的外部協作人員標記，DOM-R71） | DOM-R32、DOM-R45～DOM-R47 |
 | 程式介面 | `Company` 新增與修改入口（填建立與修改紀錄；名稱去空白與不分大小寫唯一）；列出公司啟用中的人員與人數 | DOM-R14、DOM-R33、DOM-R49 |
+| API 提案 | `GET /api/v1/projects/{project_id}/companies` 回 `{items: [{role_key, company_id, company_name, company_is_active}], revision, candidates}`；Admin 依 AUT-R19 放行，候選沿用既有 Admin 公司管理可選的啟用 Company；非 Admin 依 `project.read` + `project.use` 專案檢視 gate（DOM-R35、DOM-R69、AUT-R19），僅回專案既有關係及自身啟用公司，停用既有關係可檢視但不列候選。`PUT /api/v1/projects/{project_id}/companies` body `{expected_revision, items: [{role_key, company_id}]}` 完整替換，空 `items` 移除全部；revision 衝突 409；伺服器重驗 scope、候選與啟用狀態。契約待 #917 裁定 | DOM-R84 |
 | 程式介面 | `Role` 新增、修改與刪除；`ProjectMember` 的角色指派與移除、移出專案；角色影響範圍、有效權限計算 | DOM-R20～DOM-R23、DOM-R26、DOM-R36、DOM-R52 |
 | 程式碼 | 權限代碼登記表（含範圍與模組欄位）；登記專案範圍 `project_member.manage`、`project.update`、`project.read`、`project_inspection_item.read`，以及模組範圍 `project.use`、`project.create`、`all_project_progress.read`、`inspection.use`、`template.use`、`template.manage` | DOM-R35、#275、#538 |
 | 程式介面 | 人員模組的 Service 介面（專案模組唯一入口）：取得人員顯示資訊、帳號是否有效、是否 Admin、是否具模組權限 X；模組權限的授予與收回、委派的指派與收回、權限組合的維護與套用；建立者角色設定的讀寫；建立專案與建立者成員的同一交易；單一權限計算入口；預建角色與預設組合的冪等建立；成員指派限制；外部協作人員標記與寫入口檢查 | DOM-R59～DOM-R75 |
@@ -306,6 +309,7 @@
 | 方法與路徑 | 行為 | 存取層級 |
 |---|---|---|
 | `GET /api/v1/projects/{project_id}` | 專案成員讀取基本欄位（含 `company_role`）；Admin 與持 `project.update` 者取得完整欄位；Project 不設狀態欄位（DOM-R43） | **過渡期**需專案權限 `inspection_plan.read`；**正式行為**需專案權限 `project.read`（DOM-R35、DOM-R69）；Admin 依 AUT-R19 放行 |
+| `GET /api/v1/projects/{project_id}/companies`、`PUT /api/v1/projects/{project_id}/companies` | GET 回關係、Company 啟用狀態與 revision；PUT 以 `expected_revision` 完整替換，伺服器重驗候選及授權，成功與稽核同交易 | GET：Admin 依 AUT-R19 放行；非 Admin 依既有詳情 gate，具 `project.read` 且 `project.use`（DOM-R35、DOM-R69、AUT-R19）。PUT：Admin 沿用既有公司管理授權；非 Admin 需 `project.update`，只可設專案既有關係或自身啟用公司。其他 scope 403、停用／不合資格 Company 422、revision 衝突 409；提案待裁定 |
 | `GET /api/v1/projects?q=&cursor=&limit=` | `{items: [{id, project_code, name, client_name, site_location, company_role, planned_start_date, planned_completion_date, warnings, member_count}], next_cursor}`；`client_name`（客戶名稱）與 `site_location`（地點）屬專案基本資料，持 `all_project_progress.read` 者可見；`warnings` 為 `[{code: "project_code.duplicate"}]` 或空陣列；`member_count` 依 DOM-R77 計算有效啟用成員；依 `(name,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；`q` 省略或空白時不篩選，否則以不分大小寫子字串搜尋 `name`、`project_code`；無效 cursor、超長 `q` 或超出範圍的 `limit` 回 422 | Admin，或具模組權限 `all_project_progress.read`、`template.manage` 其一者可列出全部專案的基本欄位（前者供看全部專案進度、後者供跨專案存成範本），其他人回 403，僅看自己參與的專案請用 `GET /me/projects`（規格設計，非負責人裁定） |
 | `POST /api/v1/projects` | 新增專案；非管理者呼叫時，同一交易為操作者建立 `ProjectMember` 並指派建立者角色（DOM-R65）；Admin 呼叫時不自動成為成員，得選填 `creator_role_user_id`（建立者角色人選：一位啟用、非系統帳號、非外部協作人員，以建立者角色加入）；非管理者帶 `creator_role_user_id` 回 422；可帶 `company_role`，省略為 `contractor`（DOM-R76）；寫 `project.created` | **過渡期**需 Admin（AUT-R20），不自動加入任何成員；**正式行為**需模組權限 `project.create`，Admin 放行（AUT-R18 的「需模組權限」層級） |
 | `PATCH /api/v1/projects/{project_id}` | 修改專案；可帶 `company_role` 與 `company_role_change_reason`，改角色時缺原因或原因為空白回 422 專用錯誤碼 `project.company_role_reason_required`，原因超過上限回共用驗證錯誤（DOM-R76） | **過渡期**需 Admin（AUT-R20）；**正式行為**需專案權限 `project.update`（DOM-R66），Admin 依 AUT-R19 放行；`project.create` 與 `all_project_progress.read` 都不放行；成功寫 `project.updated` |
@@ -508,6 +512,7 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
 | DOM-AC82 | 舊 schema 含 Plan／Task／Snapshot；升版、設定日期、降版並再次升版 | 日期可空、以 DATE 儲存；既有 Plan 不推算日期；升降版保留既有 Plan、Task 與 Snapshot，重新升版日期為空。 | DOM-R83 |
+| DOM-AC83 | 空專案與無公司 Admin、具 `project.update` 非 Admin、越權非 Admin；同名、停用公司、零／多候選、同公司多角色；兩個相同 revision 並行 PUT | Admin 可沿用既有公司管理入口選啟用 Company 建立 owner／supervisor；非 Admin 候選僅有專案既有關係及自身啟用公司，越權 `company_id` 或無 `project.update` 被伺服器拒絕；owner 名稱建議只需確認、不自動匹配；唯一鍵拒同專案角色重複，允許同公司多角色；空 items 移除全部；成功更新、revision 遞增、稽核同交易；競爭輸者 409；任何失敗無資料／稽核部分寫入；停用公司不可新增；公司關係不授權存取。待 #917 裁定 | DOM-R84 |
 
 ## 待釐清
 
@@ -584,6 +589,7 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 
 ## 變更紀錄
 
+- 範圍變更提案（#917，待負責人裁定）：新增 ProjectCompany／ProjectCompanySet、候選、權限、修訂與稽核草稿（DOM-R84、DOM-AC83）；不代表已批准或可開工。
 - 編號同步（#778）：#893 合併後保留公司資料的 DOM-R80～R82／DOM-AC79～AC81，預定查完日改用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 - 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 

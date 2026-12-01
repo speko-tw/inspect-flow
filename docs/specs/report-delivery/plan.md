@@ -2,7 +2,7 @@
 
 **規格**：[spec.md](spec.md)
 
-本計畫將資料模型、產製串接、轉換環境、表單與檔案 UI、公司角色映射、照片引用守門及整合驗收拆成可排程任務。每個任務只對應本規格；跨規格接點以既有契約與依賴描述，不同時修改另一份規格。
+本計畫將資料模型、產製串接、轉換環境、表單與檔案 UI、公司角色映射、照片引用守門及整合驗收拆成可排程任務。T7-0 是規格裁定 gate；#917 未裁定前不得開始資料模型／UI／報告實作。T7-A 另需 ProjectCompany 資料模型與 migration、GET/PUT、專案設定 UI 實際落地；相關實作待裁定後另拆 issue。建立 #917 草稿 issue 不代表取得開工授權。每個任務只對應本規格；跨規格接點以既有契約與依賴描述，不同時修改另一份規格。
 
 ## 任務
 
@@ -14,7 +14,8 @@
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依團隊採納的 RPT-R06 | template service/API 子模組及 tests | T1；欄位目錄 RPT-R08；OQ-07 匯入格式獲團隊確認 | RPT-AC06、AC15 | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
 | T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
-| T7-A | 公司角色映射、預設候選優先順序、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | #873 Company 欄位；候選策略依 RPT-R09 | RPT-AC08、AC20 | #904 |
+| T7-0 | 規格 gate：負責人裁定是否採用 ProjectCompany、角色鍵、候選、授權與稽核契約；依裁定更新 spec，後續資料模型／migration／API／設定 UI 實作另拆 issue | `domain-model`、`admin-dashboard`、`report-delivery` spec／plan | #917 負責人裁定；本列只記決策依賴，不代表實作完成或授權 | DOM-AC83、ADM-AC60、RPT-AC20 | #917 |
+| T7-A | 公司角色映射、預設候選順位、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | T7-0 裁定；另拆的 ProjectCompany model／migration、GET/PUT、專案設定 UI 實作 issue 完成落地後；#873 Company 欄位；依裁定後 RPT-R09 | RPT-AC08、AC20 | #904 |
 | T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
 | T8 | 端到端快照重現、並行與失敗注入、版面與 fixture 安全檢查；驗收證據落地時只更新本計畫 Proof | 整合 tests、生成式合成 fixture、`plan.md` Proof 區 | T1～T7-B、T9-A、T9-B、T10 | RPT-AC01～AC24 | #906 |
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
@@ -27,7 +28,7 @@
 
 - **第 1 波**：T1（資料表與狀態 service）、T5（Docker/LibreOffice converter）可並行；T5 不依賴 T1～T4，僅以合成 DOCX 測試。
 - **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。
-- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴 #873 Company 欄位；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
+- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴 T7-0 裁定，及 ProjectCompany schema／migration、GET/PUT、專案設定 UI 已實際落地；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
 - **第 4 波**：T2 串接 API/pipeline，依賴 T1、T3、T5、T6；核發與來源 revision/hash 的共同鎖或 CAS 契約由 T2 與 T7-B 共同驗收，來源側參與時列入 T7-B 的工作範圍。
 - **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
 - **第 6 波**：T10 預覽、下載及核發 UI 等 T2/T5/T6 的 PDF/API 穩定後進行。
