@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
@@ -41,6 +42,63 @@ MEASUREMENT = "measurement"
 EVIDENCE = "evidence"
 EVIDENCE_CAPTION = "evidence_caption"
 _TYPES = {ITEM, POINT, RESULT, MEASUREMENT, EVIDENCE, EVIDENCE_CAPTION}
+
+
+_READ_ONLY_TEXT_TOKENS = {
+    "result",
+    "results",
+    "measurement",
+    "measurements",
+    "evidence",
+    "photo",
+    "photos",
+}
+_TEXT_OVERRIDE_PREFIXES = ("header.", "form.", "cover.", "application.")
+
+
+def is_read_only_text_path(path: str) -> bool:
+    """辨識文字覆寫鍵中的查核來源值路徑。"""
+    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", path)
+    tokens = re.findall(r"[A-Za-z]+", separated.casefold())
+    chinese_tokens = (
+        "查核結果",
+        "查驗結果",
+        "結果",
+        "實測值",
+        "實際情形",
+        "照片",
+    )
+    return any(token in _READ_ONLY_TEXT_TOKENS for token in tokens) or any(
+        token in path.casefold() for token in chinese_tokens
+    )
+
+
+def validate_report_text_overrides(value: object) -> dict[str, str]:
+    """RPT-AC05：確認鍵值只屬文字區段，且每個值都是字串。"""
+    if not isinstance(value, dict) or any(
+        not isinstance(key, str) or not isinstance(text, str)
+        for key, text in value.items()
+    ):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["報告文字覆寫只接受字串值。"],
+        )
+    if any(is_read_only_text_path(key) for key in value):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["查核結果、實測值與照片不可透過報告文字欄位修改。"],
+        )
+    if any(not key.startswith(_TEXT_OVERRIDE_PREFIXES) for key in value):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=[
+                "文字覆寫欄位須位於 header、form、cover 或 application 區段。"
+            ],
+        )
+    return dict(value)
 
 
 @dataclass(frozen=True)
@@ -555,6 +613,41 @@ def save_report_selections(
         ReportSelection.report_id == report.id
     ).delete(synchronize_session=False)
     db.add_all(rows)
+    report.form_revision += 1
+    report.preview_stale = True
+    report.updated_by = actor_id
+    report.updated_at = utc_now()
+    db.flush()
+    return {"form_revision": report.form_revision}
+
+
+def save_report_text_overrides(
+    db: Session,
+    report_id: UUID,
+    actor_id: UUID,
+    *,
+    name_override: str | None,
+    text_overrides: dict[str, str],
+) -> dict:
+    """RPT-AC05：只更新本報告的文字欄，不寫回查核來源。"""
+    report = _report(db, report_id)
+    if report.status not in {"DRAFT", "PENDING_ISSUE"}:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            409,
+            details=["目前狀態不可修改報告表單。"],
+        )
+    if name_override is not None and (
+        not isinstance(name_override, str) or len(name_override) > 200
+    ):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["報告名稱只能是 200 字以內的文字。"],
+        )
+    validated_text = validate_report_text_overrides(text_overrides)
+    report.name_override = name_override
+    report.text_overrides_json = validated_text
     report.form_revision += 1
     report.preview_stale = True
     report.updated_by = actor_id

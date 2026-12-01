@@ -165,6 +165,8 @@ def build_report_view_model(
             "revision": report.revision,
             "revision_label": report.revision_label,
             "form_revision": report.form_revision,
+            "name": report.name_override,
+            "text_fields": dict(report.text_overrides_json or {}),
             "snapshot_id": snapshot_id,
         },
         "generated_by": {

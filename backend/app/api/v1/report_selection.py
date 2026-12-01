@@ -7,7 +7,13 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+)
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -18,8 +24,11 @@ from app.models import Report, User
 from app.services.permissions import calculate_effective_access
 from app.services.report_selection import (
     detect_stale_preview,
+    is_read_only_text_path,
     list_report_sources,
     save_report_selections,
+    save_report_text_overrides,
+    validate_report_text_overrides,
 )
 from app.services.report_view_model import build_report_view_model
 
@@ -42,6 +51,14 @@ class SelectionEntry(BaseModel):
     ]
     source_record_id: UUID
     selected: StrictBool
+
+
+class ReportTextUpdate(BaseModel):
+    """RPT-AC05：報告表單僅接受本報告的純文字覆寫。"""
+
+    model_config = ConfigDict(extra="forbid")
+    name_override: StrictStr | None = Field(default=None, max_length=200)
+    text_overrides: dict[str, StrictStr] | None = None
 
 
 class SelectionUpdate(BaseModel):
@@ -111,6 +128,58 @@ def update_report_selections(
     report = _authorize_report(db, report_id, user, write=True)
     selections = [entry.model_dump() for entry in body.selections]
     return save_report_selections(db, report.id, user.id, selections)
+
+
+@router.patch("/reports/{report_id}/text")
+def update_report_text(
+    report_id: UUID,
+    body: dict[str, object],
+    db: Session = _db,
+    user: User = _login,
+) -> dict:
+    """RPT-AC05：更新本報告文字，查核來源欄位保持唯讀。"""
+    report = _authorize_report(db, report_id, user, write=True)
+    if not body:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["至少提供一個報告名稱或文字覆寫欄位。"],
+        )
+    for key in body:
+        if is_read_only_text_path(key):
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                details=["查核結果、實測值與照片不可透過報告文字欄位修改。"],
+            )
+    if set(body) - {"name_override", "text_overrides"}:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["只接受報告名稱與文字覆寫欄位。"],
+        )
+    raw_text = body.get("text_overrides")
+    if raw_text is not None:
+        validate_report_text_overrides(raw_text)
+    try:
+        update = ReportTextUpdate.model_validate(body)
+    except ValueError as exc:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["報告名稱與文字覆寫值必須是字串，名稱最多 200 字。"],
+        ) from exc
+    name = (
+        update.name_override
+        if "name_override" in body
+        else report.name_override
+    )
+    text = dict(report.text_overrides_json or {})
+    if "text_overrides" in body:
+        text.update(update.text_overrides or {})
+    return save_report_text_overrides(
+        db, report.id, user.id, name_override=name, text_overrides=text
+    )
 
 
 @router.get("/reports/{report_id}/view-model")

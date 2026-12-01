@@ -30,6 +30,7 @@ from app.services.report_selection import (
     detect_stale_preview,
     list_report_sources,
     save_report_selections,
+    save_report_text_overrides,
 )
 from app.services.report_state import create_draft
 from app.services.report_view_model import build_report_view_model
@@ -716,3 +717,24 @@ def test_report_source_query_count_does_not_grow_with_source_rows(
         event.remove(connection, "before_cursor_execute", count_selects)
     assert one_row_count > 0
     assert many_row_count == one_row_count
+
+
+def test_text_override_service_rejects_read_only_paths_without_mutation(
+    session, operator
+):
+    world = _world(session, operator)
+    report = world["report"]
+    original_revision = report.form_revision
+
+    with pytest.raises(APIError):
+        save_report_text_overrides(
+            session,
+            report.id,
+            operator.id,
+            name_override="不得寫入",
+            text_overrides={"form.inspection_items.result": "FAIL"},
+        )
+
+    assert report.name_override is None
+    assert report.text_overrides_json == {}
+    assert report.form_revision == original_revision

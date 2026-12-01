@@ -80,3 +80,107 @@ def test_report_sources_rejects_user_without_project_access(db_session):
     client = TestClient(app, base_url="https://testserver")
     response = client.get(f"/api/v1/reports/{world['report'].id}/sources")
     assert response.status_code == 403
+
+
+def _report_text_client(db_session, operator):
+    app = create_app()
+    app.include_router(router, prefix="/api/v1")
+
+    def override_db():
+        return db_session
+
+    def override_user() -> User:
+        return operator
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[require_login_access] = override_user
+    return TestClient(app, base_url="https://testserver")
+
+
+def test_report_text_update_is_scoped_and_view_model_uses_overrides(
+    db_session,
+):
+    from app.services.report_state import create_draft
+    from app.services.report_view_model import build_report_view_model
+    from tests.services.test_report_selection import _NOW
+
+    operator = create_root_user_with_company(db_session, "RPT900TXT")
+    make_system_admin(operator)
+    db_session.flush()
+    world = _world(db_session, operator)
+    report = world["report"]
+    other = create_draft(
+        db_session,
+        project_id=report.project_id,
+        template_version_id=report.template_version_id,
+        actor_id=operator.id,
+    )
+    client = _report_text_client(db_session, operator)
+
+    response = client.patch(
+        f"/api/v1/reports/{report.id}/text",
+        json={
+            "name_override": "本報告名稱",
+            "text_overrides": {"header.project_name": "本報告工程"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["form_revision"] == 2
+    assert report.preview_stale is True
+    view = build_report_view_model(
+        db_session,
+        report.id,
+        generated_by=operator.id,
+        generated_at=_NOW,
+    )
+    assert view["report"]["name"] == "本報告名稱"
+    assert view["report"]["text_fields"] == {
+        "header.project_name": "本報告工程"
+    }
+    assert other.name_override is None
+    assert other.text_overrides_json == {}
+    assert world["result"].outcome == "PASS"
+    assert world["measurement"].value == "12.5"
+    assert world["photo"].caption == "項次照片註記"
+
+
+def test_report_text_rejects_result_measurement_and_photo_paths(db_session):
+    operator = create_root_user_with_company(db_session, "RPT900ROTXT")
+    make_system_admin(operator)
+    db_session.flush()
+    world = _world(db_session, operator)
+    client = _report_text_client(db_session, operator)
+    payloads = [
+        {"results": "PASS"},
+        {"text_overrides": {"form.inspection_items[0].result": "FAIL"}},
+        {"text_overrides": {"form.measurements[0].value": "99"}},
+        {"text_overrides": {"form.photos[0].caption": "替換照片"}},
+        {"text_overrides": {"form.實測值": "99"}},
+    ]
+
+    for body in payloads:
+        response = client.patch(
+            f"/api/v1/reports/{world['report'].id}/text", json=body
+        )
+        assert response.status_code == 422, response.text
+        assert "查核結果、實測值與照片不可" in response.text
+
+
+def test_report_text_rejects_non_string_values_and_unknown_fields(db_session):
+    operator = create_root_user_with_company(db_session, "RPT900TYPE")
+    make_system_admin(operator)
+    db_session.flush()
+    world = _world(db_session, operator)
+    client = _report_text_client(db_session, operator)
+    payloads = [
+        {"text_overrides": {"form.note": 12}},
+        {"text_overrides": {"form.note": {"result": "FAIL"}}},
+        {"text_overrides": {"form.note": ["測試"]}},
+        {"text_overrides": {"inspection_items.result": "FAIL"}},
+    ]
+
+    for body in payloads:
+        response = client.patch(
+            f"/api/v1/reports/{world['report'].id}/text", json=body
+        )
+        assert response.status_code == 422, response.text

@@ -23,6 +23,8 @@
 
 T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字覆寫欄位，以落實 RPT-AC05；查核結果、實測值與照片仍唯讀。此為既有行為的資料欄位澄清，由 T1 的 #898 PR 同步更新 RPT-R20，不新增需求或改變任務歸屬。
 
+T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Report View Model；覆寫鍵限定於表頭、表單、封面與申請單文字區段，僅收字串。樣板欄位映射 schema 仍待 OQ-07 團隊確認，本任務不裁定該 schema。
+
 ## 並行分組
 
 每波任務先滿足依賴；同波任務不得共用來源、migration、manifest、build 目錄或測試資料。
