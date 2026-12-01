@@ -195,26 +195,16 @@ def _answer_task_not_applicable(session, task, operator):
     )
     if existing is not None:
         return
-    session.add(
-        InspectionResult(
-            project_id=task.project_id,
-            task_id=task.id,
-            task_inspection_item_id=task_item.id,
-            source_point_id=point.source_point_id,
-            snapshot_revision=snapshot.revision,
-            outcome="NA",
-            na_reason="測試資料不適用",
-            recorded_by_snapshot={
-                "name_zh": operator.name_zh,
-                "company_name": None,
-                "department": operator.department,
-                "is_external_collaborator": False,
-            },
-            created_by=operator.id,
-            updated_by=operator.id,
-        )
+    # 使用正式寫入服務，讓完成度與待重查旗標依 CMV-R15 一併維護。
+    from app.services.inspection_results import write_result
+
+    write_result(
+        session,
+        task.id,
+        point.source_point_id,
+        operator,
+        {"outcome": "NA", "na_reason": "測試資料不適用"},
     )
-    session.flush()
 
 
 def test_draft_task_items_are_replaced_with_current_snapshots_and_audited(
@@ -1053,7 +1043,7 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
     )
     assert task_item is not None
-    assert task_item.item_status == "PENDING"
+    assert task_item.item_status == "COMPLETED"
 
     source.title = "項目 A 修改"
     source.standard_revision = 2
@@ -1065,9 +1055,10 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
     )
     assert task.status == "IN_PROGRESS"
     assert plan.status == "IN_PROGRESS"
-    assert task_item.needs_reinspection is False
+    assert task_item.needs_reinspection is True
     assert task.completed_by is None
     _answer_task_not_applicable(session, task, operator)
+    assert task_item.needs_reinspection is False
     complete_inspection_task(session, task)
     assert task.status == "COMPLETED"
 
@@ -1145,7 +1136,8 @@ def test_cancelled_completed_item_is_marked_on_restore(session, operator):
     assert task_item is not None
     dispatch_inspection_task(session, task)
     start_inspection_task(session, task)
-    task_item.item_status = "COMPLETED"
+    _answer_task_not_applicable(session, task, operator)
+    assert task_item.item_status == "COMPLETED"
     cancel_inspection_task(session, task, reason="補充測試")
     source.instruction = "更新後的查核標準"
     source.standard_revision = 2
