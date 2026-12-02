@@ -11,7 +11,7 @@
 | T1 | Report 資料模型與 migration：列出 ReportSequence、ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部十張新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
 | T2 | 產製流程串接與 API：快照→View Model→DOCX→PDF→Storage→狀態；建立產製、重試、核發、下載、取代舊版端點與權限檢查；實作來源 revision/hash compare-and-swap，將來源更新及核發競態納入同一驗收契約 | Report pipeline、Report API/router/permission registry、API 與整合 tests | T1；DOCX renderer 與 PDF converter 契約完成 | RPT-AC10～AC13、AC17～AC18、AC22～AC24 | #899 |
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
-| T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依團隊採納的 RPT-R06 | template service/API 子模組及 tests | T1；欄位目錄 RPT-R08；OQ-07 匯入格式獲團隊確認 | RPT-AC06、AC15 | #901 |
+| T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依 #77 負責人裁定的 RPT-R06 | `backend/app/report_template_syntax.py`、`backend/app/services/report_templates.py`、獨立 API adapter `backend/app/api/v1/report_templates.py`、`backend/pyproject.toml`／`backend/uv.lock`、合成 DOCX fixture 與 tests | T1；欄位目錄 RPT-R08；依 #77 裁定 | RPT-AC06、AC15（映射與版本資料契約；渲染由 T6 驗收） | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
 | T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
 | T7-A | 公司角色映射、預設候選優先順序、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | #873 Company 欄位；候選策略依 RPT-R09 | RPT-AC08、AC20 | #904 |
@@ -28,7 +28,7 @@ T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字�
 每波任務先滿足依賴；同波任務不得共用來源、migration、manifest、build 目錄或測試資料。
 
 - **第 1 波**：T1（資料表與狀態 service）、T5（Docker/LibreOffice converter）可並行；T5 不依賴 T1～T4，僅以合成 DOCX 測試。
-- **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。
+- **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。T4 提供需由 T2 注入授權、Session、Storage 與操作者依賴的 API adapter；production router 註冊及 report 權限 registry 由 T2 負責，T4 不設定預設授權。此 adapter 只操作全域樣板，不列出或修改 project-scoped 樣板。樣板 blob 由 T4 service 寫入 Storage；資料庫交易由 request Unit of Work 提交，rollback 時清理 blob；匯入 service 不接受 nested transaction。
 - **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴 #873 Company 欄位；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
 - **第 4 波**：T2 串接 API/pipeline，依賴 T1、T3、T5、T6；核發與來源 revision/hash 的共同鎖或 CAS 契約由 T2 與 T7-B 共同驗收，來源側參與時列入 T7-B 的工作範圍。
 - **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
@@ -75,7 +75,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC09、AC19、AC24 | DB migration 與唯一性驗收，包含未釋放系列編號的部分唯一索引及 `(series_id, revision)` 永久唯一；欄位責任由 Report spec 對照 domain-model。 |
 | RPT-AC10～AC13、AC17～AC18 | 待核發預覽過期後不改表單直接重產，失敗回待核發、保留過期預覽並禁止核發，重試成功才可核發；pipeline 在快照、DOCX、PDF、Storage、核發各階段注入失敗與併發，驗證重試、正式檔核發時產生、舊版原子保留、唯一 key/hash。 |
 | RPT-AC14、AC21 | 呼叫既有 `register_report_reference_checker`；驗證草稿不鎖、核發引用阻止刪除／現場版替換、內業整理可行且照片 hash 副本不變。 |
-| RPT-AC15～AC16 | 以兩種不同欄位映射的合成 DOCX 及六類合成版面驗證相同 View Model 呈現不同、並驗證 LibreOffice 轉換。 |
+| RPT-AC15～AC16 | T4 以兩種不同欄位映射的合成 DOCX 驗證欄位目錄、映射解析與版本保存；相同 View Model 的實際文件呈現與 LibreOffice 轉換由 T6/T5 驗證。 |
 | RPT-AC20～AC22 | Company 角色候選、API 權限代碼及列版／樣板／取消草稿 UI 對照 spec 驗收條件。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
 | RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
