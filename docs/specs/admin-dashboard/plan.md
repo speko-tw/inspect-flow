@@ -156,6 +156,12 @@
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
 
+## #914 草稿可見性修正
+
+落實既有 IP-R09／ADM-R51；不是新增草稿讀取權限。內業判定共用 ADM-R59 的同專案操作碼與其模組可使用條件。
+
+- 責任檔案：`backend/app/services/access_summary.py`、`backend/app/services/inspection_planning.py`、`backend/app/services/admin_dashboard.py`、`backend/app/api/v1/inspection_planning.py`、`backend/tests/api/test_draft_task_visibility.py`、`backend/tests/api/test_project_workflow_summary.py`，以及兩份規格的 `spec.md`／`plan.md`。
+- 驗收：現場加讀取碼及純唯讀角色，任務清單／計畫內嵌清單／流程摘要不含草稿，直接草稿詳情回 404；儀表板不得洩漏草稿，逾期入口回 403；Admin 與同專案有效內業保留草稿存取。執行 API 回歸、`make check` 與 CI。
 
 ## 專案相關公司（#917）
 

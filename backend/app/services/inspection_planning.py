@@ -30,6 +30,7 @@ from app.models import (
     TaskRequirementSnapshot,
 )
 from app.permission_codes import PermissionCode, permission_code_scope
+from app.services.access_summary import has_project_office_access
 from app.services.audit import (
     AuditEventKind,
     record_audit_event,
@@ -699,11 +700,14 @@ def inspection_task_visibility_filters(
     session: Session, *, project_id: uuid.UUID
 ) -> tuple[ColumnElement[bool], ...]:
     """依 IP-R09 在資料庫層排除現場不可見的 DRAFT Task。"""
-    permissions = _project_permissions(session, project_id)
     filters: list[ColumnElement[bool]] = [
         InspectionTask.project_id == project_id
     ]
-    if "inspection_task.read" not in permissions:
+    if not has_project_office_access(
+        session,
+        user_id=get_current_operator(session).id,
+        project_id=project_id,
+    ):
         filters.append(InspectionTask.status != "DRAFT")
     return tuple(filters)
 
@@ -728,7 +732,11 @@ def get_inspection_task(
     permissions = _project_permissions(session, task.project_id)
     if not {"inspection_task.read", "inspection_task.inspect"} & permissions:
         raise PlanningError("authorization.forbidden")
-    if task.status == "DRAFT" and "inspection_task.read" not in permissions:
+    if task.status == "DRAFT" and not has_project_office_access(
+        session,
+        user_id=get_current_operator(session).id,
+        project_id=task.project_id,
+    ):
         raise PlanningError("inspection_task.not_found")
     return task
 
