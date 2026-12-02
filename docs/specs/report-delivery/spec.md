@@ -51,7 +51,7 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
-| RPT-R09 | 公司角色 Company 依既有 Project 角色資料建立預設帶入。報告人可在本份 Report 表單為每個角色選擇一個屬於該 Project 的 Company，或只覆寫本份報告的公司欄值；此選擇與覆寫不回寫 Project 或 Company。角色無預設時，報告人可從該 Project 的 Company 中明確選一個或留空。每個角色在單一 Report 只對應一家公司，同一家公司可對應多個角色。Company 欄位為 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站；空值不阻擋產製且輸出時略過該欄及其標籤。產製快照保存角色鍵、Company ID、預填／報告覆寫欄值及來源修訂，後續 Company 變更不改既有快照。Project.client_name、業主角色 Company 與多候選的具體優先策略屬規格設計；若現有 Project/Company 模型無法表達已決定的角色帶入，必須先完成 domain-model 依賴變更再實作報告功能。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；候選優先策略為規格設計 |
+| RPT-R09 | 公司角色 Company **必須**依專案既有設定建立預設帶入；報告人得在本份 Report 為每個角色選擇一個符合 DOM-R84 候選範圍的 Company，或只覆寫本份報告公司欄值，此選擇與覆寫不回寫 Project、ProjectCompany 或 Company。角色無預設時，報告人得明確選擇或留空；每個角色在單一 Report 至多一家公司，同一家公司可對應多角色。Company 的 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站均為選填；有值才輸出，未填不印。Report 快照**必須**保存通用角色鍵、Company ID、預填與覆寫欄值及來源修訂；既有快照不可變，來源變更依 RPT-R12、RPT-R14 標示過期並守住重產／核發檢查。既裁定部分依[負責人裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)及[負責人追加裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿：專案設定為首順位；第二順位只以啟用中的出報告者 `User.company_id` 作「本公司」候選，`Project.company_role` 現行只將 `contractor`→`contractor`、`supervisor`→`supervisor`，未知值不猜，報告人可更改。第三順位僅對 `owner` 顯示 `Project.client_name` 名稱建議；不以 client_name 比對 Company 或寫關係。都沒有則留空讓人填；不得沿用上一份報告的公司。每個公司欄位皆可修改，修改只屬該份報告。新草稿跳過停用關係公司、繼續順位並提示來源失效；既有草稿的預填只在建立時執行；來源變更不靜默覆蓋表單選擇。報告人明確要求刷新時才重新計算預填，保留已有人工選擇；新表單修訂使舊產製快照保持不可變並標 stale，核發仍須通過 RPT-R12／RPT-R14 的來源 revision 檢查。非 Admin 候選限專案既有關係及本人啟用公司；Admin 沿用既有公司管理授權挑選啟用公司。ProjectCompany 依 DOM-R84；角色鍵、候選/API 契約及並行更新細節為規格設計；公司關係不授予存取權。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 追加留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；ProjectCompany 與順位依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565) |
 | RPT-R10 | 規格設計：文件系列以不可變的 `ReportSeries.id`（`series_id`）識別；`(project_id, document_number)` 僅在未釋放的系列間唯一，同一 `series_id` 的每個 revision 唯一。初版取消並釋放編號後，使用原編號建立的是新 `series_id`，revision 從 1 起，與舊系列 tombstone 分開。文件編號預設格式為每個 Project 各自遞增的 `RPT-{sequence:06d}`（每個 Project 從 `RPT-000001` 起）；畫面顯示 `REV.{revision}`。預設序號不因取消倒退；已釋放編號可由使用者明確指定重用。文件編號由 Report 模組產生、使用者可修改且在同專案未釋放系列間唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同一 `series_id` 並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；系列識別、編號保留與唯一約束為規格設計 |
 | RPT-R11 | 狀態流程必須為草稿（表單）→ 產出中 → 待核發（預覽）→ 核發；舊核發版只在新版成功核發後轉為已被取代。規格設計：待核發可直接重新產製預覽，不要求先修改表單；每個預覽 attempt 保存起始狀態。預覽產製失敗須可辨識並可重試：從草稿開始者回草稿；從待核發開始者回待核發並標過期，不得核發。正式檔產製失敗依 RPT-R13 留在待核發並可重試。預覽重試必須使用單一快照產出 DOCX 與 PDF。 | 必須 | KD-75、PR-15；重產與失敗返回規則為規格設計 |
 | RPT-R12 | 規格設計：草稿或待核發重新產製沿用同一 Report 實體與版次序號；每次嘗試有獨立識別、起始狀態、開始／結束時間與結果。來源異動後可從待核發直接重產，不修改表單或增加 form revision。產製開始時凍結新的輸入快照，DOCX、PDF 共用該快照；只有全數成功才可切換待核發並清除過期標記，提交時仍須符合來源／表單 revision。失敗時依 RPT-R11 返回起始狀態，保留失敗紀錄與前次預覽供下載檢視，但明確標示過期且禁止核發；無前次成功預覽時沒有可下載預覽。 | 必須 | PR-06、PR-15；規格設計 |
@@ -147,7 +147,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 | RPT-AC18 | 快照建立、預覽 DOCX、預覽 PDF、正式 DOCX、正式 PDF、Storage 寫入、檔案讀取及 hash 驗證各有可注入失敗點 | 逐一注入失敗後重試 | 每次寫入使用唯一 storage key；失敗半成品一律標記不可下載且不可核發，由後續 Storage 保留政策清除；重試建立新 attempt 與新 key，不覆蓋預覽或任何已核發檔 | RPT-R11～RPT-R15 |
 
 | RPT-AC19 | 空資料庫已套用 Report migration | 檢視資料表及欄位責任對照 | 本規格列出的所有 Report 相關表與欄位均由 report-delivery 定義；domain-model/state-machines 只有引用且無循環引用 | RPT-R20 |
-| RPT-AC20 | Company 有公司頁欄位及多個 Project 候選 | 建草稿、修改本報告欄值，然後修改 Company | 先以 Project.client_name 與「業主」Company 唯一匹配帶入；非唯一時採 Project 已設定角色關係；仍多候選不猜選；報告覆寫不回寫；Company 後續變更不改已保存快照 | RPT-R09 |
+| RPT-AC20 | Company 有選填報告欄位；同公司多角色；同名／多候選 Company 以 Company ID 區別；ProjectCompany 有明確／停用關係，報告人 `User.company_id` 有啟用與停用案例；`Project.company_role` 有支援／未知值 | 建立新草稿、編輯及明確刷新草稿、覆寫欄值、修改 Company／關係後嘗試核發 | 欄位有值才輸出、覆寫不回寫、快照不變。依 #917 定稿順位：專案設定→啟用的本公司 User.company_id（contractor／supervisor 僅同名映射，可改）→僅 owner 顯示 client_name 名稱建議（不比對 Company）→留空；未知值不猜。Company 同名時以 ID 作識別，可輔以名稱、可用統編或短 ID 區別，不新增名稱／統編唯一限制。停用關係與停用 User.company_id 均不作候選，跳過並提示來源失效；建立時自動預填，之後僅明確刷新未人工覆寫欄位；非 Admin 不可用越權 ID 繞過候選，無候選可覆寫／留空。舊快照不可變且 stale 核發受現行 revision 守門；都沒有留空讓人填，不沿用上一份報告；每個公司欄位皆可修改且只屬該報告 | RPT-R09、RPT-R12、RPT-R14 |
 | RPT-AC21 | Evidence 分別只被草稿引用、已核發 Report 引用，並為每種異動設定既有權限／狀態允許與拒絕案例 | 執行刪除、現場版替換、內業版整理 | 草稿引用不新增鎖，允許／拒絕依既有守門結果；已核發引用透過 `register_report_reference_checker` 額外拒絕刪除及現場版替換，內業版整理依既有守門結果 | RPT-R16 |
 | RPT-AC22 | 使用者具／不具報告讀取、產製、樣板管理、核發權限；有草稿、核發版與取代舊版 | 操作列表、下載、匯入／啟用樣板、取消草稿及核發 | 列表列出 Report 及全部版次；已核發版與取代舊版可下載；樣板可匯入及啟用；取消草稿釋放草稿照片引用並刪除草稿產物；初版取消釋放文件編號保留，新版取消保留仍屬已核發系列的文件編號；取消的 revision 在同一 series_id 內永不重用；無 `report.issue` 者核發遭拒、有權者成功 | 介面契約、狀態轉移、RPT-R10～RPT-R16 |
 | RPT-AC23 | Report 有多個同一 idempotency key 觸發的並行請求、不同 key 競爭、或已過 lease 的產製中 attempt | 併發觸發產製；或由回收程序處理過期 lease | 同 key 僅一個 attempt；不同 key 僅單一符合 draft revision 的結果可提交，其餘回 409；卡死 attempt 記失敗並依 origin_status 回草稿或待核發，前次預覽仍可檢視但標過期且不可核發，半成品不可下載 | 狀態轉移、RPT-R11、RPT-R12、RPT-R20 |
@@ -157,7 +157,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 
 - OQ-07：正式樣板匯入欄位錨點與重複區塊提案待顧問審閱、團隊確認；缺圖出報表規則未定。
 - OQ-19：是否標示照片已調整未定。
-- 若現有 Project/Company 模型無法表達 RPT-R09 的角色預設，先完成 domain-model 依賴變更；不得在報告功能實作時另行決定角色映射模型。
+- RPT-R09 的 ProjectCompany 依本 PR 定稿的 domain-model DOM-R84；#904 待 #922 後端與 #923 設定頁落地，不另行決定角色映射模型。
 - 檔案儲存保留期、錯誤細節揭露與產製並行上限由實作任務具體化。
 
 ## 稽核事件
@@ -166,4 +166,5 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 
 ## 變更紀錄
 
+- 範圍變更（負責人指示，#917）：依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿公司來源順序、client_name 僅名稱建議、報告逐欄可改且不回寫及不沿用上份報告（RPT-R09、RPT-AC20）。保留 #873 公司欄位與快照規則；候選與刷新／並行處理為規格設計。
 - 初版依 #108 工作單建立，引用 #94、#95、#77、#80、#84、#871、#873 的裁定及來源；依審查意見重整資料歸屬、狀態、API、AC 與任務計畫。

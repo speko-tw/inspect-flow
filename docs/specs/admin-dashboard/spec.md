@@ -124,6 +124,7 @@
 | ADM-R57 | 總覽**必須**以 `Asia/Taipei` 當日判定查核逾期：有日期且日期早於當日，Plan 未完成、未封存、未取消。未派出 Task 也算未完成，取消 Task 不計未完成；零 Task 草稿仍屬未完成，全部取消或有效 Task 全完成不計。日期為今天或未來不逾期。未設日期數使用相同未完成、未封存、未取消範圍；不將空日期顯示為正常。 | 必須 | KD-74、#778；零 Task 與未設日期母體為沿用 IP-R06 的規格設計（非負責人裁定） |
 | ADM-R58 | 總覽**必須**呈現逾期計畫數、「未設日期 N 個」及可展開逾期明細：計畫名、預定日、逾期天數、未完成 Task 件數（含未派出）及改期次數。改期次數依 ALG-R33 的成功變更事件計，不包含建立時設定；無變更不累加。淺色／深色與手機可讀，載入、失敗、空清單及分頁有明確回饋，切範圍立即隱藏舊資料。 | 必須 | #778；分頁與互動為規格設計（非負責人裁定） |
 | ADM-R59 | `GET /api/v1/admin/dashboard/overdue-plans` **必須**沿用總覽授權：全域需 `all_project_progress.read`（Admin 放行），指定專案除 `inspection_task.read` 加 `inspection.use`，另需同專案任一內業操作權限及該操作所屬模組可使用；單有現場或唯讀權限不得讀取。既有 IP-R09 草稿讀取規則不變。回應為 `as_of_date`、完整範圍 `overdue_count`／`undated_count`、`items` 及 `next_cursor`；明細只投影 `plan_id`、`name`、`planned_completion_date`、`overdue_days`、`unfinished_task_count`、`reschedule_count`，不含照片、結果或任務草稿內容，也不授予 Plan 詳情／修改權。cursor 依建立時間與 UUID 升冪，limit 1～100、預設 50；無效參數 422、無權限或越權專案 403。每頁批次聚合 Task 與稽核，SQL 查詢數不得隨計畫數增加。 | 必須 | ADM-R06、KD-69、#778；API 及額外內業限制為協調者判斷／規格設計（非 #778 負責人裁定）；額外內業限制經本次工作單確認 |
+| ADM-R60 | 依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)，專案設定**必須**提供選填「專案相關公司」區塊，依 DOM-R84 管理角色關係。具該專案 `project.update` 者可編輯，其他有專案檢視權者唯讀；Admin 沿用既有 Admin 公司管理授權來源選擇任一啟用 Company，不新增全域授權。非 Admin 候選只含專案既有關係與操作者自己的啟用公司；無候選可留空，報告欄位得另行覆寫。UI 過濾不取代伺服器端 `project.update` scope、Company 候選資格及啟用狀態驗證。`User.company_id` 不改變成員權限；公司關係不授予公司或人員專案存取權。候選與權限細節為規格設計；#923 待本 PR 合併及 #922 API 完成後實作。 | 必須 | DOM-R84、ADM-R54、[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)；驗收 ADM-AC60 |
 
 ## 資料
 
@@ -258,6 +259,7 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 | ADM-AC57 | 固定 UTC 時間跨臺灣午夜；昨日、今日、未來、空日期、零 Task、未派出、完成、全部取消與封存的 Plan | 嚴格早於臺灣當日才逾期；草稿阻止完成，未完成件數含未派出、不含取消；排除完成／取消／封存；未設日期數依相同母體。 | ADM-R57 |
 | ADM-AC58 | 全域主管無 inspection.use、具專案權限者、無權限者、越權專案與收回權限；讀分頁明細 | 範圍、完整計數與白名單精確；無照片、結果或草稿內容，無修改能力；分頁無重複／遺漏，無效參數被拒絕。 | ADM-R59 |
 | ADM-AC59 | 同頁一個與多個計畫；主管展開、續頁、失敗重試、切專案，手機與淺深色檢視 | 查詢探針非空且查詢數不隨資料增加；計數與明細均取伺服器，日期、天數、未完成件數、改期次數、空／載入／錯誤狀態可讀。 | ADM-R58、ADM-R59 |
+| ADM-AC60 | 空專案、Admin 無公司、具 `project.update`／僅檢視／越權非 Admin；同名、停用及零／多候選。操作：開設定選公司提交，再繞過 UI 直接 PUT 越權 company_id | Admin 可由既有公司管理入口選啟用 Company 並建立 owner／supervisor；非 Admin 只能看到專案既有與自身啟用 Company，無候選可留空；越權 `company_id` 即使繞過 UI 也由伺服器拒絕；無 `project.update` 不可 PUT；公司關係不改 ProjectMember 權限；角色可留空，不以 client_name 比對或建立關係 | ADM-R60、DOM-R84 |
 
 ## 待釐清
 
@@ -267,6 +269,7 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 
 ## 變更紀錄
 
+- 範圍變更（負責人指示，#917）：依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿選填「專案相關公司」設定（ADM-R60、ADM-AC60）；候選與權限為規格設計，#923 承接 UI，依賴 #922 API。
 - 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
 - 範圍變更（負責人裁定，#534，2026-10-26）：新增 ADM-R54、ADM-AC54，明定專案新增與修改使用獨立網址、角色差異、返回路徑及保存後歷史替換行為 — [負責人裁定](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)。
