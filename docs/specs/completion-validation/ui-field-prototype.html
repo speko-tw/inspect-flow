@@ -906,13 +906,13 @@
         validationAttempted = false;
       }
       function draw() {
+        $("taskCardMeta").hidden = !done;
+        if (done) $("taskCardMeta").textContent = completionSummary();
         if (page === "task") {
           list($("items"), false);
           $("progress").textContent =
             "已填 " + data.filter((x) => x.result).length + "／7";
           $("taskStatus").textContent = done ? "已完成" : "進行中";
-          $("taskCardMeta").hidden = !done;
-          if (done) $("taskCardMeta").textContent = completionSummary();
           $("defectStatus").hidden = !done;
           if (done) {
             const defects = data.filter((x) => x.result === "FAIL").length;
@@ -1401,6 +1401,8 @@
         $("detailReason").textContent =
           (notApplicable ? x.naReason : x.reason) || "—";
         $("correctionSuccess").hidden = !x.lastCorrectionSaved;
+        $("correctionSuccess").textContent =
+          x.lastCorrectionMessage || "";
         $("photoNoteDetail").textContent = "";
         $("photoVersionToggle").hidden = !x.photoPreviousVersion;
         showPreviousPhoto = false;
@@ -1614,7 +1616,7 @@
             `[data-measure-error="${n}"]`,
           );
           const valid =
-            x.result === "NA" ||
+            (x.result === "NA" && !value) ||
             (Boolean(value) &&
               decimal.test(value) &&
               Number.isFinite(Number(value)));
@@ -1721,6 +1723,8 @@
         correctionDirty = false;
         dirty = false;
         x.lastCorrectionSaved = true;
+        x.lastCorrectionMessage =
+          "已儲存更正（" + nowLabel().match(/\d{2}:\d{2}/)[0] + "）";
         detail();
         show("detail");
       };

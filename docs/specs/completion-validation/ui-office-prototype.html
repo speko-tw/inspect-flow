@@ -639,6 +639,8 @@
             reason: "依原始量測紀錄校正輸入誤植",
             when: "2026/11/30 09:50",
             by: "王小明",
+            isOriginalInspector: false,
+            originalInspectorName: "陳工頭",
           },
         ];
         items[1].follow[1].photos = 0;
@@ -856,7 +858,11 @@
                       "｜" +
                       entry.when +
                       "｜" +
-                      entry.by;
+                      entry.by +
+                      "｜原檢查人：" +
+                      (entry.isOriginalInspector
+                        ? "是"
+                        : "否（" + entry.originalInspectorName + "）");
                     return p;
                   })
                 : [document.createTextNode("尚無更正紀錄。")]),
