@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.models import (
     AuditLog,
     InspectionPlan,
+    InspectionResult,
     InspectionTask,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
@@ -163,6 +164,46 @@ def _planning_codes():
         "inspection_task.cancel",
         "inspection_task.inspect",
         "project_inspection_item.edit",
+    )
+
+
+def _answer_task_not_applicable(session, task, operator):
+    """以有效 NA 結果滿足完成驗證，避免測試繞過 CMV-R07。"""
+    task_item = session.scalar(
+        select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
+    )
+    assert task_item is not None
+    snapshot = session.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item.id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    )
+    assert snapshot is not None
+    point = session.scalar(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.snapshot_id == snapshot.id
+        )
+    )
+    assert point is not None
+    existing = session.scalar(
+        select(InspectionResult.id).where(
+            InspectionResult.task_id == task.id,
+            InspectionResult.source_point_id == point.source_point_id,
+            InspectionResult.voided_at.is_(None),
+        )
+    )
+    if existing is not None:
+        return
+    # 使用正式寫入服務，讓完成度與待重查旗標依 CMV-R15 一併維護。
+    from app.services.inspection_results import write_result
+
+    write_result(
+        session,
+        task.id,
+        point.source_point_id,
+        operator,
+        {"outcome": "NA", "na_reason": "測試資料不適用"},
     )
 
 
@@ -904,6 +945,7 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
 
     dispatch_inspection_task(session, completed)
     start_inspection_task(session, completed)
+    _answer_task_not_applicable(session, completed, operator)
     complete_inspection_task(session, completed)
     with pytest.raises(PlanningError) as completed_location:
         update_task_location(
@@ -993,6 +1035,7 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
     )
     dispatch_inspection_task(session, task)
     start_inspection_task(session, task)
+    _answer_task_not_applicable(session, task, operator)
     complete_inspection_task(session, task)
     assert task.started_by == operator.id
     assert task.completed_by == operator.id
@@ -1000,7 +1043,7 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
         select(TaskInspectionItem).where(TaskInspectionItem.task_id == task.id)
     )
     assert task_item is not None
-    assert task_item.item_status == "PENDING"
+    assert task_item.item_status == "COMPLETED"
 
     source.title = "項目 A 修改"
     source.standard_revision = 2
@@ -1012,8 +1055,10 @@ def test_completed_task_blocked_by_reinspection_and_kd55_reopens(
     )
     assert task.status == "IN_PROGRESS"
     assert plan.status == "IN_PROGRESS"
-    assert task_item.needs_reinspection is False
+    assert task_item.needs_reinspection is True
     assert task.completed_by is None
+    _answer_task_not_applicable(session, task, operator)
+    assert task_item.needs_reinspection is False
     complete_inspection_task(session, task)
     assert task.status == "COMPLETED"
 
@@ -1091,7 +1136,8 @@ def test_cancelled_completed_item_is_marked_on_restore(session, operator):
     assert task_item is not None
     dispatch_inspection_task(session, task)
     start_inspection_task(session, task)
-    task_item.item_status = "COMPLETED"
+    _answer_task_not_applicable(session, task, operator)
+    assert task_item.item_status == "COMPLETED"
     cancel_inspection_task(session, task, reason="補充測試")
     source.instruction = "更新後的查核標準"
     source.standard_revision = 2
@@ -1432,6 +1478,7 @@ def test_item_change_refreshes_every_plan_using_item_only(
     for task in (first_task, second_task, unrelated_task):
         dispatch_inspection_task(session, task)
     start_inspection_task(session, second_task)
+    _answer_task_not_applicable(session, second_task, operator)
     complete_inspection_task(session, second_task)
 
     shared_links = session.scalars(

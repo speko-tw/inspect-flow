@@ -57,7 +57,7 @@
 | TPL-R10 | 所有本規格 API **必須**遵守 `api-conventions`，使用 `/api/v1` 路徑、UUID 資源識別、JSON 請求／回應與共用錯誤格式（含可選的欄位層級錯誤 `error.fields`，見 TPL-R24），並由後端依 TPL-R09 執行授權。分類與系統均提供新增、改名及刪除；分類下仍有系統或系統下仍有範本時均**必須**拒絕刪除並回 HTTP 409，錯誤碼分別為 `template.category_not_empty`、`template.system_not_empty`。 | 必須 | [API-R01](../api-conventions/spec.md#需求)、[API-R02](../api-conventions/spec.md#需求)、[API-R03](../api-conventions/spec.md#需求)、[API-R05](../api-conventions/spec.md#需求)、[API-R06](../api-conventions/spec.md#需求)；路徑、錯誤碼與刪除行為為本規格設計。 |
 | TPL-R12 | 範本管理 UI **必須**納入 MVP，提供管理範本分類、系統與範本內容的能力。 | 必須 | 本規格範圍設計；依據架構基準 §12.3–12.7 及 [KD-47](../../intents/03-decisions-and-stack.md#kd-47)。 |
 | TPL-R13 | 數值標準的 `range` 條件**必須**擇一使用 `range_form`：`interval` 使用 `lower_bound`、`upper_bound`，且下限不得大於上限；`tolerance` 使用 `value`、`tolerance`，且容許誤差不得小於零。舊版請求省略 `range_form` 時預設為 `tolerance`，此時容許誤差為 `null`、空字串或省略時補 `0`；明填 `range_form: null` 不視為省略，明填 `range_form: tolerance` 時容許誤差仍必填。兩種形式不得混填。非 `range` 條件維持 `value` 與原有可選 `tolerance`，不得填形式或上下限；所有數字均須為有限值。兩種形式均沿用 TPL-R11 的欄位綁定與單位自動帶入。 | 必須／不得 | [KD-52](../../intents/03-decisions-and-stack.md#kd-52)；欄位、驗證與舊請求預設為本規格設計。 |
-| TPL-R14 | 套用範本前，系統**必須**將待套用項目的 `title` 與同一專案既有項目名稱比較，去除前後空白並忽略大小寫；有任何同名時整次拒絕，不寫入單項或整個系統的任何新項目，回 HTTP 409 `project_inspection_item.duplicate_name`，`error.details` 列出衝突的範本項目名稱。 | 必須 | [KD-47](../../intents/03-decisions-and-stack.md#kd-47)；比對與錯誤契約為本規格設計。 |
+| TPL-R14 | 套用範本前，系統**必須**將待套用項目的 `title` 與同一專案既有項目名稱比較，去除前後空白並忽略大小寫；有任何同名時整次拒絕，不寫入單項或整個系統的任何新項目，回 HTTP 409 `project_inspection_item.duplicate_name`，`error.details` 以既有字串陣列列出衝突的範本項目名稱；API-R14 新增的物件形狀不改本端點。 | 必須 | [KD-47](../../intents/03-decisions-and-stack.md#kd-47)；比對與錯誤契約為本規格設計。 |
 
 ## 資料
 
@@ -187,7 +187,7 @@
 
 本節依負責人已定案的[版本安排](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-5977799701)、[權限用語](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6084599859)、[提議資格與不另通知](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231392325)、[退回重送與歷程](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231403803)補齊。0.3.x 直接存為範本仍依 TPL-R09／R26；本節是獨立的「提出建議 → 人工審核 → 建立範本」路徑，不取代既有入口。
 
-**責任與門檻**：本節定義 `Template Suggestion` 與其修訂／審核紀錄，並負責其狀態、資料與 API；不是 `Inspection Template` 的版本化，不改 KD-03／TPL-R02。G-06、G-07 都點名 Report 狀態與報告版次，本節不定義 Report、Evidence 或 Task 的新行為；只複製來源項目結構，與這兩個未決門檻無關。本規格維持已凍結；本次依已定案裁定更新規格與設計，實作仍由計畫任務交付。
+**責任與門檻**：本節定義 `Template Suggestion` 與其修訂／審核紀錄，並負責其狀態、資料與 API；不是 `Inspection Template` 的版本化，不改 KD-03／TPL-R02。Report 狀態依 [KD-75](../../intents/03-decisions-and-stack.md#kd-75) 與 `report-delivery` 定義；G-07 剩餘的草稿 Report 實體與快照方案待團隊採納。本節不定義 Report、Evidence 或 Task 的新行為，只複製來源項目結構，與上述 Report 議題無關。本規格維持已凍結；本次依已定案裁定更新規格與設計，實作仍由計畫任務交付。
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|

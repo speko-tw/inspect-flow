@@ -315,7 +315,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         if "inspection-task" in info.path
     }
     assert routes
-    # T2 一次宣告規格介面表的照片路由，T3～T5 不再修改此檔。
+    # CMV T5 另開完成後更正；仍禁止手動重開與未宣告端點。
     prefix = "/api/v1/inspection-tasks/{task_id}/photos"
     allowed_photos = {
         ("POST", prefix),
@@ -325,16 +325,22 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("PATCH", prefix + "/{photo_id}"),
         ("DELETE", prefix + "/{photo_id}"),
         ("PUT", prefix + "/{photo_id}/office-version"),
+        ("PUT", prefix + "/{photo_id}/caption"),
+        ("PUT", prefix + "/{photo_id}/field-version"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
-    # CMV T2 只開放四個結果端點；更正、改善與手動重開仍禁止。
+    # CMV T5/T6 新增更正與改善端點；仍無手動重開入口。
     result_prefix = "/api/v1/inspection-tasks/{task_id}"
     allowed_results = {
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", result_prefix + "/results"),
         ("PUT", result_prefix + "/results/{point_id}"),
+        ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/voided-results"),
+        ("GET", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-up-photos"),
     }
     assert allowed_results <= routes
     assert not any(
@@ -521,10 +527,33 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
 def test_results_routes_declare_login_and_service_checks_project_access():
     """CMV-R16：登入宣告與 service 的 Task 專案檢查共同保護新端點。"""
     expected = {
+        ("GET", "/api/v1/field/inspection-tasks/{task_id}/completion-check"),
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/results"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/voided-results"),
         ("PUT", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
+        ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
+        ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
+        (
+            "GET",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+        ),
+        (
+            "PUT",
+            "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
+        ),
+        (
+            "PUT",
+            "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/field-version",
+        ),
     }
     found = set()
     for route in iter_route_access(create_app()):
@@ -534,3 +563,46 @@ def test_results_routes_declare_login_and_service_checks_project_access():
             assert route.declaration.level is AccessLevel.LOGIN_REQUIRED
             found.add(key)
     assert found == expected
+
+
+def test_only_complete_route_can_transition_task_to_completed():
+    """CMV-AC25：列舉 Task 寫入入口，新增入口須重新審核完成權限。"""
+    prefix = "/api/v1/inspection-tasks/{task_id}"
+    routes = {
+        (info.method, info.path)
+        for info in iter_route_access(create_app())
+        if info.method != "GET" and info.path.startswith(prefix)
+    }
+    assert routes == {
+        ("PATCH", prefix),
+        ("DELETE", prefix),
+        ("PUT", prefix + "/items"),
+        ("PUT", prefix + "/results/{point_id}"),
+        ("PATCH", prefix + "/results/{point_id}"),
+        ("POST", prefix + "/photos"),
+        ("PATCH", prefix + "/photos/{photo_id}"),
+        ("DELETE", prefix + "/photos/{photo_id}"),
+        ("PUT", prefix + "/photos/{photo_id}/office-version"),
+        ("PUT", prefix + "/photos/{photo_id}/caption"),
+        ("PUT", prefix + "/photos/{photo_id}/field-version"),
+        ("POST", prefix + "/results/{point_id}/follow-ups"),
+        ("POST", prefix + "/results/{point_id}/follow-up-photos"),
+        *(
+            ("POST", prefix + ":" + action)
+            for action in (
+                "assign",
+                "dispatch",
+                "start",
+                "complete",
+                "cancel",
+                "restore",
+            )
+        ),
+    }
+    schema = create_app().openapi()
+    # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
+    for name in ("TaskPatchBody", "TaskCreateBody"):
+        body = schema["components"]["schemas"][name]
+        assert body["additionalProperties"] is False
+        assert "status" not in body["properties"]
+    assert ("POST", prefix + ":complete") in routes

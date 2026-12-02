@@ -140,6 +140,21 @@ def serialize_results(
                 void_reason=result.void_reason,
             )
         rendered.append(data)
+    if office:
+        from app.services.result_follow_ups import latest_follow_up_summaries
+
+        summaries = latest_follow_up_summaries(
+            db, [result.id for result in results if result.outcome == "FAIL"]
+        )
+        for result, data in zip(results, rendered, strict=True):
+            data["follow_up"] = (
+                summaries.get(
+                    result.id,
+                    {"status": "OPEN", "count": 0, "latest": None},
+                )
+                if result.outcome == "FAIL"
+                else None
+            )
     return rendered
 
 
@@ -503,3 +518,30 @@ def write_result(
     item.updated_by = user.id
     db.flush()
     return serialize_results(db, [current], user.id)[0], created
+
+
+def void_item_results(db: Session, item_ids: list[UUID]) -> set[UUID]:
+    """CMV-R15：鎖內批次作廢結果，保留實測與後續改善歷史的關聯。
+
+    呼叫端持有 Plan→Task 鎖且負責交易；不提交、不刪除任何歷史列。
+    回傳原有有效結果的項目，供同交易標待重查，避免逐項 SELECT。
+    """
+    if not item_ids:
+        return set()
+    return set(
+        db.scalars(
+            update(InspectionResult)
+            .where(
+                InspectionResult.task_inspection_item_id.in_(item_ids),
+                InspectionResult.voided_at.is_(None),
+            )
+            .values(
+                voided_at=utc_now(),
+                void_reason="STANDARD_CHANGED",
+                # CMV-R22：作廢不冒充填寫；操作者由來源修改／恢復稽核追溯。
+                # T2 的 recorded_by.is_me 依 updated_by，故保留填寫者與時間。
+                updated_at=InspectionResult.updated_at,
+            )
+            .returning(InspectionResult.task_inspection_item_id)
+        )
+    )

@@ -7,6 +7,7 @@ import type { AuditLogEntry } from './api'
  * 不會露出英文事件碼。
  */
 const EVENT_LABELS: Record<string, string> = {
+  'inspection_plan.completion_date_changed': '修改計畫預定查完日',
   'creator_role.changed': '變更專案建立者的預設角色',
   'inspection_task.cancelled': '取消任務',
   'inspection_task.deleted': '刪除任務',
@@ -64,6 +65,7 @@ const EVENT_LABELS: Record<string, string> = {
 /** 對象類型的白話名稱；查不到時只說「對象」，不露出英文類型碼。 */
 const ENTITY_LABELS: Record<string, string> = {
   creator_role: '角色',
+  inspection_plan: '計畫',
   inspection_task: '任務',
   module_delegation: '權限委派',
   module_permission: '權限',

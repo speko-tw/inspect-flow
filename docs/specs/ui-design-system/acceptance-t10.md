@@ -36,7 +36,7 @@
 - Vitest 定向：`VITEST_MAX_WORKERS=4 npm test -- --run src/admin/projects/ProjectsAdmin.test.tsx src/admin/projectHome/ProjectHomePage.test.tsx`，142 passed；最終完整前端驗收為 72 files／1478 passed。
 - 最新共用 `account_status.py` clause 的定向 API tests：2 passed；完整 E2E 四個 Playwright suites 均 PASS，runner exit 0。
 - 完整 `make check` 使用專用 PostgreSQL URL `inspectflow_test_413`、`VITEST_MAX_WORKERS=4`，exit 0：default backend 1391 passed／22 skipped、PostgreSQL 595 passed／5 skipped、frontend 72 files／1478 passed；format、Ruff、Pyright、Prettier、ESLint、TypeScript、Vite build、PWA 與 split checks 均通過。
-- 真 demo 截圖：`/Users/kavy/.local/state/inspect-flow-handoff/design/286/` 下 `projects-1280.png`（1280×900）、`projects-390.png`（390×1126）、`project-home-1280.png`（1280×900）、`project-home-390.png`（390×949）、`members-1280.png`（1280×1586）、`members-390.png`（390×2051）。Playwright 用真 Chrome 登入隔離 demo，停用 `demo-field-b` 的 API 回 HTTP 200；清單與首頁顯示 DEMO-B 啟用 3 人，兩尺寸成員頁均讀到「陳柏勳（已停用）」；停用卡片與連結 computed color 均為 `rgb(83, 97, 116)`（淺色 token `#536174`）。父層另視覺複核 desktop list、mobile homepage、mobile members 三張。
+- 真 demo 截圖：`<handoff-artifacts>/design/286/` 下 `projects-1280.png`（1280×900）、`projects-390.png`（390×1126）、`project-home-1280.png`（1280×900）、`project-home-390.png`（390×949）、`members-1280.png`（1280×1586）、`members-390.png`（390×2051）。`<handoff-artifacts>` 指 repo 外部的驗收產物根目錄。Playwright 用真 Chrome 登入隔離 demo，停用 `demo-field-b` 的 API 回 HTTP 200；清單與首頁顯示 DEMO-B 啟用 3 人，兩尺寸成員頁均讀到「陳柏勳（已停用）」；停用卡片與連結 computed color 均為 `rgb(83, 97, 116)`（淺色 token `#536174`）。父層另視覺複核 desktop list、mobile homepage、mobile members 三張。
 - 截圖時的共享計數函式與最新 `account_status.py` clause 條件逐項相同；最新來源定向 API tests 與 E2E 均通過。截圖保留，不重截。
 
 ## 實際走查範圍

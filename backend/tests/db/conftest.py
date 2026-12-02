@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import Column, MetaData, Table, event, inspect
+from sqlalchemy import Column, MetaData, Table, event, inspect, text
 from sqlalchemy.orm import Session, defer, registry
 
 from app.db import clock
@@ -287,14 +287,54 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
     session.add(user)
     session.flush()
 
-    session.add(
-        Company(
-            id=company_id,
-            name=f"Company for {employee_no}",
-            created_by=self_id,
-            updated_by=self_id,
+    company_values = {
+        "id": company_id,
+        "name": f"Company for {employee_no}",
+        "is_active": True,
+        "created_by": self_id,
+        "updated_by": self_id,
+        "created_at": clock.utc_now(),
+        "updated_at": clock.utc_now(),
+    }
+    connection = session.connection()
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("companies")
+    }
+    future = {c.name for c in Company.__table__.columns} - columns
+    if future:
+        # DOM-AC79：僅歷史 migration 允許舊形狀；新 head 缺欄不得隱藏。
+        revision = session.scalar(
+            text("SELECT version_num FROM alembic_version")
         )
-    )
+        assert revision != "c873a1b2c3d4", (
+            "current company schema is incomplete"
+        )
+        # SQLite 反射 UUID 會變 CHAR；沿用型別處理器，避免失去 UUID 綁定。
+        historical = Table(
+            "companies",
+            MetaData(),
+            *(
+                Column(c.name, c.type, primary_key=c.primary_key)
+                for c in Company.__table__.columns
+                if c.name in columns
+            ),
+        )
+        session.execute(historical.insert().values(**company_values))
+
+        def omit_future_company_fields(state):
+            descriptions = getattr(state.statement, "column_descriptions", [])
+            if state.is_select and any(
+                d.get("expr") is Company for d in descriptions
+            ):
+                state.statement = state.statement.options(
+                    *(defer(getattr(Company, name)) for name in future)
+                )
+
+        # 只限制這個舊 schema Session；升版後新 Session 正常讀取全部欄位。
+        event.listen(session, "do_orm_execute", omit_future_company_fields)
+    else:
+        session.add(Company(**company_values))
     session.flush()
 
     return user

@@ -159,6 +159,19 @@ function backend() {
           next_cursor: null,
         })
       }
+      if (path.endsWith('/report-profile') && method === 'GET') {
+        return Response.json({
+          report_name: null,
+          report_name_en: null,
+          tax_id: null,
+          address: null,
+          phone: null,
+          fax: null,
+          email: null,
+          website: null,
+          has_logo: false,
+        })
+      }
       if (path.endsWith('/active-users')) {
         return Response.json({ users: [], count: 0 })
       }

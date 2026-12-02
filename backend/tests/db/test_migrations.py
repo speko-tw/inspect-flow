@@ -1000,7 +1000,12 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
             *(
                 Column(c.name, c.type)
                 for c in InspectionTask.__table__.columns
-                if c.name not in {"proxy_entry", "actual_inspector"}
+                if c.name
+                not in {
+                    "proxy_entry",
+                    "actual_inspector",
+                    "completed_by_snapshot",
+                }
             ),
         )
         task_id = uuid4()
@@ -1053,17 +1058,46 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
         )
         session.add(snapshot)
         session.flush()
-        session.add(
-            Evidence(
+        historical_evidence = Table(
+            "evidence",
+            MetaData(),
+            *(
+                Column(column.name, column.type)
+                for column in Evidence.__table__.columns
+                if column.name not in {"result_id", "follow_up_id"}
+            ),
+        )
+        session.execute(
+            insert(historical_evidence).values(
+                id=uuid4(),
                 project_id=project.id,
                 task_id=task_id,
                 task_inspection_item_id=detail.id,
                 snapshot_revision=1,
                 upload_key=uuid4(),
+                capture_source=None,
                 request_fingerprint="a" * 64,
                 is_overview=True,
+                caption=None,
+                captured_at=None,
                 uploader_snapshot={},
                 label_source={},
+                label_layer={
+                    "enabled": True,
+                    "corner": "bottom_left",
+                    "offset_x": 0,
+                    "offset_y": 0,
+                    "size": "medium",
+                    "style": "dark",
+                    "border": True,
+                    "overrides": {},
+                },
+                deleted_at=None,
+                deleted_by=None,
+                voided_at=None,
+                void_reason=None,
+                created_at=now,
+                updated_at=now,
                 **audit,
             )
         )
@@ -1133,6 +1167,24 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
             )
         )
         session.commit()
+    # CMV T3：完成者快照不回填；升降不重建 Task 或遺失依賴資料。
+    command.upgrade(cfg, "c878a1b2c3d4")
+    assert saved_rows() == before
+    with engine.connect() as connection:
+        snapshots = (
+            connection.execute(
+                text("SELECT completed_by_snapshot FROM inspection_tasks")
+            )
+            .scalars()
+            .all()
+        )
+        assert snapshots == [None] * 5
+    command.downgrade(cfg, revision)
+    assert saved_rows() == before
+    assert "completed_by_snapshot" not in {
+        column["name"]
+        for column in inspect(engine).get_columns("inspection_tasks")
+    }
     command.downgrade(cfg, parent)
     assert saved_rows() == before
     assert "inspection_results" not in inspect(engine).get_table_names()

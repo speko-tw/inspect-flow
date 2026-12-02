@@ -35,8 +35,10 @@ from app.models.module_permissions import (
 )
 from app.models.project import Project
 from app.models.project_member import ProjectMember, ProjectMemberRole
+from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
+from app.models.task_corrections import TaskCorrection
 from app.models.template_suggestions import (
     TemplateSuggestion,
     TemplateSuggestionReview,
@@ -63,6 +65,8 @@ from app.models.user import User
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "TaskCorrection",
+    "ResultFollowUp",
     "AuditLog",
     "AuthSession",
     "Company",

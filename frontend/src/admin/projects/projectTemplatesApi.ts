@@ -1,4 +1,5 @@
 import {
+  errorDetailStrings,
   HttpError,
   httpErrorMessage,
   listAllPages,
@@ -89,11 +90,7 @@ export function templateErrorMessage(
       error.status === 409 &&
       error.code === 'project_inspection_item.duplicate_name'
     ) {
-      const names = Array.isArray(error.details)
-        ? error.details.filter(
-            (name): name is string => typeof name === 'string',
-          )
-        : []
+      const names = errorDetailStrings(error.details)
       return names.length
         ? `已套用過${names.map((name) => `「${name}」`).join('、')}，本次沒有新增任何項目。`
         : '已套用過同名項目，本次沒有新增任何項目。'

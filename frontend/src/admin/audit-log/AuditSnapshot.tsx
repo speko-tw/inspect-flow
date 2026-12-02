@@ -2,6 +2,7 @@ import permissionCodeContract from '../../permissionCodeContract'
 
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
 const FIELD_LABELS: Record<string, string> = {
+  planned_completion_date: '預定查完日',
   role_ids: '專案角色',
   name: '名稱',
   title: '名稱',

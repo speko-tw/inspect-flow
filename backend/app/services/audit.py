@@ -1337,3 +1337,59 @@ register_audit_event(
     always_recorded=("layer", "labels"),
     project_scoped=True,
 )
+
+# DOM-R82：欄位允許清空；只記錄資料與摘要，不記儲存鍵或影像位元組。
+register_audit_event(
+    "company.report_profile_updated",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=(
+        "tax_id",
+        "report_name",
+        "report_name_en",
+        "address",
+        "phone",
+        "fax",
+        "email",
+        "website",
+        "logo_digest",
+    ),
+    nullable_fields=(
+        "tax_id",
+        "report_name",
+        "report_name_en",
+        "address",
+        "phone",
+        "fax",
+        "email",
+        "website",
+        "logo_digest",
+    ),
+)
+
+
+# CMV-R11、R17：目標固定，值只帶實際差異，與更正資料同交易。
+register_audit_event(
+    "inspection_task.corrected",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=("project_id", "target_type", "target_id", "values", "reason"),
+    always_recorded=("project_id", "target_type", "target_id", "reason"),
+    nullable_fields=("reason",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "inspection_result.follow_up_registered",
+    entity_type="inspection_result",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "project_id",
+        "task_id",
+        "point_id",
+        "outcome",
+        "note",
+        "photo_count",
+    ),
+    project_scoped=True,
+)

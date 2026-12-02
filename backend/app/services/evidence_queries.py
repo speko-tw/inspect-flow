@@ -26,6 +26,7 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from app.services.evidence_images import label_timezone, office_label_timezone
+from app.services.evidence_labels import field_upload_time
 
 # FEV-R27／D22：10 分鐘是試用後可調的設計門檻。
 NON_REALTIME_CAPTURE_SECONDS = 600
@@ -242,7 +243,9 @@ def serialize_photos(
             "captured_at": (
                 format_utc(photo.captured_at) if photo.captured_at else None
             ),
-            "uploaded_at": format_utc(photo.created_at),
+            "uploaded_at": format_utc(
+                field_upload_time(photo.label_source, photo.created_at)
+            ),
             "uploaded_by": {
                 "name_zh": photo.uploader_snapshot["name_zh"],
                 "is_me": photo.created_by == user_id,
@@ -289,7 +292,10 @@ def serialize_photos(
                         or photo.captured_at is None
                         or abs(
                             (
-                                photo.created_at - photo.captured_at
+                                field_upload_time(
+                                    photo.label_source, photo.created_at
+                                )
+                                - photo.captured_at
                             ).total_seconds()
                         )
                         > NON_REALTIME_CAPTURE_SECONDS
@@ -347,6 +353,7 @@ def list_photos(
         .where(
             Evidence.task_id == task.id,
             Evidence.project_id == task.project_id,
+            Evidence.result_id.is_(None),
             TaskInspectionItem.task_id == task.id,
             TaskInspectionItem.project_id == task.project_id,
         )
