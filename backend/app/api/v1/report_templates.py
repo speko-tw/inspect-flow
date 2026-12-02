@@ -48,8 +48,10 @@ def _api_error(exc: Exception) -> APIError:
     details: dict[str, object] = {"code": code}
     if isinstance(exc, TemplateSyntaxError):
         details["location"] = str(exc.location)
-        if exc.hint:
-            details["hint"] = exc.hint
+    if isinstance(
+        exc, (TemplateSyntaxError, TemplatePackageError, ReportTemplateError)
+    ):
+        details["hint"] = exc.hint
     return APIError(
         envelope,
         status,

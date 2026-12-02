@@ -587,3 +587,135 @@ def test_package_failures_keep_distinct_codes(monkeypatch, case, code):
             max_bytes=1 if case == "size" else len(raw),
         )
     assert error.value.code == code
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "MARKER_IN_TEXT_BOX",
+        "UNSUPPORTED_BOUNDARY",
+        "UNKNOWN_BLOCK",
+        "BLOCK_NESTING_TOO_DEEP",
+        "UNMATCHED_BLOCK",
+        "UNKNOWN_FIELD",
+        "DUPLICATE_FIELD",
+        "MALFORMED_MARKER",
+        "MISSING_REQUIRED_FIELD",
+        "BLOCK_MUST_WRAP_ONE_ROW",
+        "UNSUPPORTED_TABLE_STRUCTURE",
+    ],
+)
+def test_every_syntax_error_has_actionable_hint(code):
+    from app.report_template_syntax import TemplateLocation
+
+    error = TemplateSyntaxError(
+        code, TemplateLocation("主文件", None, None, 1, "附近文字")
+    )
+    assert error.hint and "請" in error.hint
+    assert error.hint in str(error)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "TEMPLATE_PACKAGE_TOO_COMPLEX",
+        "TEMPLATE_PACKAGE_TOO_LARGE",
+        "TEMPLATE_PACKAGE_COMPRESSION_RATIO",
+        "TEMPLATE_PACKAGE_PATH",
+        "TEMPLATE_INVALID_RELATIONSHIPS",
+        "TEMPLATE_EXTERNAL_RELATIONSHIP",
+        "TEMPLATE_UNSAFE_HYPERLINK",
+        "INVALID_DOCX_PACKAGE",
+        "TEMPLATE_TOO_LARGE",
+    ],
+)
+def test_every_package_error_has_actionable_hint(code):
+    error = TemplatePackageError(code)
+    assert error.hint and "請" in error.hint
+    assert error.hint in str(error)
+
+
+@pytest.mark.parametrize(
+    ("target", "allowed"),
+    [
+        ("https://example.invalid/", True),
+        ("http://example.invalid/", True),
+        ("mailto:demo@example.invalid", True),
+        ("relative/document.docx", True),
+        ("../document.docx", True),
+        ("file:///etc/passwd", False),
+        (r"\\host\share", False),
+        ("javascript:alert(1)", False),
+        ("ftp://example.invalid/file", False),
+        ("//host/share", False),
+    ],
+)
+def test_external_hyperlink_targets_use_safe_schemes(target, allowed):
+    document = _base_document()
+    document.part.relate_to(
+        target,
+        "http://schemas.openxmlformats.org/officeDocument/2006/"
+        "relationships/hyperlink",
+        is_external=True,
+    )
+    if allowed:
+        assert len(_parse(document).fields) == 2
+    else:
+        with pytest.raises(TemplatePackageError) as error:
+            _parse(document)
+        assert error.value.code == "TEMPLATE_UNSAFE_HYPERLINK"
+        assert "請" in error.value.hint
+
+
+@pytest.mark.parametrize(
+    "tag", ["sdt", "customXml", "ins", "del", "moveFrom", "moveTo"]
+)
+@pytest.mark.parametrize("level", ["row", "cell"])
+@pytest.mark.parametrize("section", ["body", "header", "footer"])
+def test_table_wrappers_cannot_hide_rows_or_cells(tag, level, section):
+    from docx.shared import Inches
+
+    document = _base_document()
+    if section == "body":
+        table = document.add_table(rows=1, cols=1)
+    else:
+        container = getattr(document.sections[0], section)
+        table = container.add_table(rows=1, cols=1, width=Inches(4))
+    table.cell(0, 0).text = "一般文字"
+    element = table.rows[0]._tr if level == "row" else table.cell(0, 0)._tc
+    parent = element.getparent()
+    index = parent.index(element)
+    wrapper = OxmlElement(f"w:{tag}")
+    content = OxmlElement("w:sdtContent") if tag == "sdt" else wrapper
+    if content is not wrapper:
+        wrapper.append(content)
+    content.append(element)
+    parent.insert(index, wrapper)
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "UNSUPPORTED_TABLE_STRUCTURE"
+    assert "請" in error.value.hint
+    assert error.value.location.table == 1
+
+
+def test_traversal_programming_errors_propagate(monkeypatch):
+    import app.report_template_syntax as syntax
+
+    def broken(document):
+        raise TypeError("programming defect")
+
+    monkeypatch.setattr(syntax, "_iter_document_paragraphs", broken)
+    with pytest.raises(TypeError, match="programming defect"):
+        _parse(_base_document())
+
+
+def test_traversal_package_failure_is_logged(monkeypatch, caplog):
+    import app.report_template_syntax as syntax
+
+    def broken(document):
+        raise KeyError("missing package entry")
+
+    monkeypatch.setattr(syntax, "_iter_document_paragraphs", broken)
+    with pytest.raises(TemplatePackageError):
+        _parse(_base_document())
+    assert any(record.exc_info for record in caplog.records)

@@ -2,19 +2,78 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import zipfile
 from dataclasses import dataclass
 from importlib import import_module
 from io import BytesIO
 from typing import BinaryIO
+from urllib.parse import urlsplit
 
 from docx import Document
+from docx.exceptions import PythonDocxError
+from docx.opc.exceptions import OpcError
 from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 etree = import_module("lxml.etree")
+logger = logging.getLogger(__name__)
+
+# 匯入拒絕必須讓管理者知道下一步，service 與 API 共用同一份修法。
+TEMPLATE_ERROR_HINTS = {
+    "MARKER_IN_TEXT_BOX": "請把標記移到一般段落或表格",
+    "UNSUPPORTED_BOUNDARY": (
+        "請接受或拒絕所有追蹤修訂後再上傳；"
+        "請移除標記上的超連結，並把完整標記放在同一儲存格的同一段落"
+    ),
+    "UNKNOWN_BLOCK": "請把區塊名稱改成「項次」或「照片」",
+    "BLOCK_NESTING_TOO_DEEP": "請減少區塊巢狀層數，最多保留三層",
+    "UNMATCHED_BLOCK": (
+        "請補齊同名的 {{#區塊}} 與 {{/區塊}}，並由內向外依序關閉"
+    ),
+    "UNKNOWN_FIELD": "請依欄位目錄更正標記名稱，名稱須逐字相同",
+    "DUPLICATE_FIELD": "請刪除重複的欄位標記，每個欄位只保留一個",
+    "MALFORMED_MARKER": (
+        "請把完整的 {{欄位}} 放在同一儲存格的同一段落，並補齊大括號"
+    ),
+    "MISSING_REQUIRED_FIELD": "請加入 {{工程名稱}} 與 {{文件編號}} 標記",
+    "BLOCK_MUST_WRAP_ONE_ROW": (
+        "請把 {{#項次}} 或 {{#照片}} 移到該列第一格第一段開頭，"
+        "同名結束標記移到最後一格最後一段結尾，完整包住同一列"
+    ),
+    "UNSUPPORTED_TABLE_STRUCTURE": (
+        "請移除表格列或儲存格上的內容控制項與自訂 XML 包裝，"
+        "並接受或拒絕所有追蹤修訂後再上傳"
+    ),
+    "TEMPLATE_PACKAGE_TOO_COMPLEX": "請移除不必要的內嵌物件後重新儲存 DOCX",
+    "TEMPLATE_PACKAGE_TOO_LARGE": "請壓縮圖片並移除不必要的內容後重新上傳",
+    "TEMPLATE_PACKAGE_COMPRESSION_RATIO": (
+        "請移除大量重複內容，並用 Word 重新儲存 DOCX 後上傳"
+    ),
+    "TEMPLATE_PACKAGE_PATH": "請用 Word 另存為新的 DOCX 後重新上傳",
+    "TEMPLATE_INVALID_RELATIONSHIPS": (
+        "請用 Word 修復文件，另存為新的 DOCX 後重新上傳"
+    ),
+    "TEMPLATE_EXTERNAL_RELATIONSHIP": (
+        "請移除外部連結的圖片、物件或樣板，改為內嵌內容後上傳"
+    ),
+    "TEMPLATE_UNSAFE_HYPERLINK": (
+        "請移除檔案或網路共用連結；超連結只允許 http、https、mailto 或相對路徑"
+    ),
+    "INVALID_DOCX_PACKAGE": "請用 Word 開啟並另存為有效的 DOCX 後重新上傳",
+    "TEMPLATE_TOO_LARGE": "請壓縮圖片或刪減內容，讓 DOCX 不超過 10 MiB",
+    "INVALID_TEMPLATE_NAME": "請輸入 1 至 200 字的樣板名稱",
+    "NESTED_TRANSACTION_UNSUPPORTED": "請結束目前交易後重新匯入樣板",
+    "TEMPLATE_NOT_FOUND": "請重新整理樣板清單並選擇現有樣板",
+    "TEMPLATE_VERSION_NOT_FOUND": "請重新整理版本清單並選擇現有版本",
+    "VERSION_OWNER_MISMATCH": "請選擇屬於目前樣板的版本後再啟用",
+    "TEMPLATE_NAME_CONFLICT": "請使用其他樣板名稱，或選擇原樣板新增版本",
+    "TEMPLATE_VERSION_CONFLICT": "請重新整理版本清單後再匯入一次",
+    "TEMPLATE_STORAGE_KEY_INVALID": "請重新匯入樣板，建立可讀取的新版本",
+    "TEMPLATE_STORAGE_FILE_NOT_FOUND": "請重新匯入樣板，建立可讀取的新版本",
+}
 
 MAX_TEMPLATE_BYTES = 10 * 1024 * 1024
 MAX_BLOCK_DEPTH = 3
@@ -45,11 +104,12 @@ class TemplateLocation:
     nearby_text: str
 
     def __str__(self) -> str:
-        place = (
-            f"表 {self.table} 第 {self.row} 列"
-            if self.table
-            else (f"段落 {self.paragraph}")
-        )
+        if self.table is not None:
+            place = f"表 {self.table}"
+            if self.row is not None:
+                place += f" 第 {self.row} 列"
+        else:
+            place = f"段落 {self.paragraph}"
         if self.paragraph is None and self.table is None:
             return f"{self.section}：{self.nearby_text}"
         return f"{self.section} {place}：{self.nearby_text}"
@@ -78,13 +138,8 @@ class TemplateSyntaxError(ValueError):
     def __init__(self, code: str, location: TemplateLocation) -> None:
         self.code = code
         self.location = location
-        self.hint = (
-            "請把標記移到一般段落或表格"
-            if code == "MARKER_IN_TEXT_BOX"
-            else None
-        )
-        message = f"{code}: {location}"
-        super().__init__(f"{message}；{self.hint}" if self.hint else message)
+        self.hint = TEMPLATE_ERROR_HINTS[code]
+        super().__init__(f"{code}: {location}；{self.hint}")
 
 
 class TemplatePackageError(ValueError):
@@ -92,7 +147,8 @@ class TemplatePackageError(ValueError):
 
     def __init__(self, code: str) -> None:
         self.code = code
-        super().__init__(code)
+        self.hint = TEMPLATE_ERROR_HINTS[code]
+        super().__init__(f"{code}；{self.hint}")
 
 
 def _container_blocks(element):
@@ -140,6 +196,23 @@ def _iter_container(container, section: str, next_table, context=None):
             )
         elif child.tag == qn("w:tbl"):
             table_number = next_table()
+            # python-docx 只列出直接子列與子格；包裝結構會被靜默略過。
+            for node in child.iter():
+                parent_tag = {
+                    qn("w:tr"): qn("w:tbl"),
+                    qn("w:tc"): qn("w:tr"),
+                }.get(node.tag)
+                if parent_tag and node.getparent().tag != parent_tag:
+                    raise TemplateSyntaxError(
+                        "UNSUPPORTED_TABLE_STRUCTURE",
+                        TemplateLocation(
+                            section,
+                            table_number,
+                            None,
+                            None,
+                            "表格列或儲存格含不支援的包裝結構",
+                        ),
+                    )
             table_obj = Table(child, container)
             # 保留 XML 物件本身，避免 proxy 釋放後 id 被重用。
             seen_cells = set()
@@ -266,14 +339,19 @@ def _validate_package(raw: bytes) -> None:
                     "relationships/hyperlink",
                 }
                 for relationship in root:
-                    if (
-                        relationship.get("TargetMode", "").lower()
-                        == "external"
-                        and relationship.get("Type") not in hyperlink_types
+                    if relationship.get("TargetMode", "").lower() != (
+                        "external"
                     ):
+                        continue
+                    if relationship.get("Type") not in hyperlink_types:
                         raise TemplatePackageError(
                             "TEMPLATE_EXTERNAL_RELATIONSHIP"
                         )
+                    target = relationship.get("Target", "").strip()
+                    if target.startswith(("\\", "//")) or urlsplit(
+                        target
+                    ).scheme.lower() not in {"", "http", "https", "mailto"}:
+                        raise TemplatePackageError("TEMPLATE_UNSAFE_HYPERLINK")
     except TemplatePackageError:
         raise
     except Exception as exc:
@@ -310,8 +388,9 @@ def parse_template(
         )
     except TemplateSyntaxError:
         raise
-    except Exception as exc:
-        raise TemplatePackageError("INVALID_DOCX_PACKAGE") from exc
+    except (PythonDocxError, OpcError, etree.Error, KeyError, RecursionError):
+        logger.exception("DOCX 樣板結構解析失敗")
+        raise TemplatePackageError("INVALID_DOCX_PACKAGE") from None
 
 
 def _only_block_markers(text: str, kind: str) -> bool:

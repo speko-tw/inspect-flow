@@ -687,3 +687,45 @@ def test_api_invalid_package_preserves_error_code(template_client):
     assert (
         response.json()["error"]["details"]["code"] == "INVALID_DOCX_PACKAGE"
     )
+
+
+@pytest.mark.parametrize("kind", ["syntax", "package", "service"])
+def test_api_errors_expose_repair_hint(kind):
+    from app.api.v1.report_templates import _api_error
+    from app.report_template_syntax import (
+        TemplateLocation,
+        TemplatePackageError,
+        TemplateSyntaxError,
+    )
+
+    errors = {
+        "syntax": TemplateSyntaxError(
+            "UNKNOWN_FIELD", TemplateLocation("主文件", None, None, 1, "未知")
+        ),
+        "package": TemplatePackageError("INVALID_DOCX_PACKAGE"),
+        "service": ReportTemplateError("INVALID_TEMPLATE_NAME"),
+    }
+    error = _api_error(errors[kind])
+    assert isinstance(error.details, dict)
+    hint = error.details["hint"]
+    assert isinstance(hint, str) and "請" in hint
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "INVALID_TEMPLATE_NAME",
+        "NESTED_TRANSACTION_UNSUPPORTED",
+        "TEMPLATE_NOT_FOUND",
+        "TEMPLATE_VERSION_NOT_FOUND",
+        "VERSION_OWNER_MISMATCH",
+        "TEMPLATE_NAME_CONFLICT",
+        "TEMPLATE_VERSION_CONFLICT",
+        "TEMPLATE_STORAGE_KEY_INVALID",
+        "TEMPLATE_STORAGE_FILE_NOT_FOUND",
+    ],
+)
+def test_every_service_error_has_actionable_hint(code):
+    error = ReportTemplateError(code)
+    assert "請" in error.hint
+    assert error.hint in str(error)

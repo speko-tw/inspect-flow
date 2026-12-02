@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.reports import ReportTemplate, ReportTemplateVersion
 from app.report_template_syntax import (
     MAX_TEMPLATE_BYTES,
+    TEMPLATE_ERROR_HINTS,
     parse_template,
 )
 from app.storage.base import Storage
@@ -371,7 +372,8 @@ class ReportTemplateError(ValueError):
 
     def __init__(self, code: str) -> None:
         self.code = code
-        super().__init__(code)
+        self.hint = TEMPLATE_ERROR_HINTS[code]
+        super().__init__(f"{code}；{self.hint}")
 
 
 def _cleanup_storage(session: Session) -> None:
