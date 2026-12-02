@@ -1009,9 +1009,10 @@
           });
       }
       function validNumericMeasurement(value) {
-        const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+        // CMV-R03：與後端一致，整數與小數點後的數字皆不可省略。
+        const decimal = /^-?[0-9]+(?:\.[0-9]+)?$/;
         const trimmed = String(value ?? "").trim();
-        return decimal.test(trimmed) && Number.isFinite(Number(trimmed));
+        return decimal.test(trimmed);
       }
       function validate() {
         validationAttempted = true;
