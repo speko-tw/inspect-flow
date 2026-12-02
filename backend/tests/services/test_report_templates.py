@@ -1,8 +1,11 @@
 """RPT-AC06：樣板版本、欄位目錄、Storage 與 adapter 契約。"""
 
 from collections.abc import Generator, Sequence
+from copy import deepcopy
 from io import BytesIO
+from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,6 +13,7 @@ from docx import Document
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import Table, create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -134,7 +138,7 @@ def test_distinct_mapping_locations_preserve_earlier_version(db):
         actor_id=_ACTOR,
     )
     db.commit()
-    first_mapping = first.mapping_json
+    first_mapping = deepcopy(first.mapping_json)
     first_bytes = read_global_template_docx(
         db,
         storage,
@@ -167,6 +171,7 @@ def test_distinct_mapping_locations_preserve_earlier_version(db):
     assert result_location(first_mapping) != result_location(
         second.mapping_json
     )
+    db.refresh(first)
     assert first.mapping_json == first_mapping
     assert (
         read_global_template_docx(
@@ -435,3 +440,250 @@ def test_import_rejects_nested_transaction(db):
     assert error.value.code == "NESTED_TRANSACTION_UNSUPPORTED"
     assert storage.files == {}
     db.rollback()
+
+
+@pytest.fixture
+def template_client(db):
+    storage = MemoryStorage()
+
+    def dependency():
+        yield db
+
+    app = FastAPI()
+    app.include_router(
+        create_report_template_router(
+            require_template_manage=lambda: None,
+            db_dependency=dependency,
+            storage_dependency=lambda: storage,
+            actor_id_dependency=lambda: _ACTOR,
+        )
+    )
+    register_error_handlers(app)
+    with TestClient(app) as client:
+        yield client, storage
+
+
+@pytest.mark.parametrize("kind", ["file", "length", "stream", "lying_length"])
+def test_api_upload_size_gate_rejects_before_storage(template_client, kind):
+    from app.report_template_syntax import MAX_TEMPLATE_BYTES
+
+    client, storage = template_client
+    if kind == "file":
+        response = client.post(
+            "/reports/templates",
+            data={"name": "DEMO large"},
+            files={"file": ("large.docx", b"x" * (MAX_TEMPLATE_BYTES + 1))},
+        )
+    else:
+        chunks = []
+
+        def stream():
+            for i in range(180):
+                chunks.append(i)
+                yield b"x" * (64 * 1024)
+
+        headers = {"content-type": "multipart/form-data; boundary=demo"}
+        if kind == "length":
+            headers["content-length"] = str(MAX_TEMPLATE_BYTES + 65537)
+        elif kind == "lying_length":
+            headers["content-length"] = "1"
+        response = client.post(
+            "/reports/templates",
+            headers=headers,
+            content=stream(),
+        )
+        if kind == "length":
+            assert chunks == []
+    assert response.status_code == 413, response.text
+    assert response.json()["error"]["details"]["code"] == "TEMPLATE_TOO_LARGE"
+    assert storage.files == {}
+
+
+def test_upload_receive_stops_at_limit_without_parsing():
+    import asyncio
+
+    from app.report_template_syntax import MAX_TEMPLATE_BYTES
+
+    app = FastAPI()
+    app.include_router(
+        create_report_template_router(
+            require_template_manage=lambda: pytest.fail("parser reached"),
+            db_dependency=lambda: None,
+            storage_dependency=lambda: None,
+            actor_id_dependency=lambda: _ACTOR,
+        )
+    )
+    register_error_handlers(app)
+    reads = 0
+    messages = []
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        assert reads <= 162
+        return {
+            "type": "http.request",
+            "body": b"x" * 65536,
+            "more_body": True,
+        }
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(
+        app(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "http",
+                "path": "/reports/templates",
+                "raw_path": b"/reports/templates",
+                "query_string": b"",
+                "root_path": "",
+                "headers": [
+                    (b"content-type", b"multipart/form-data; boundary=demo")
+                ],
+                "server": ("testserver", 80),
+                "client": ("client", 1234),
+            },
+            receive,
+            send,
+        )
+    )
+    assert reads == (MAX_TEMPLATE_BYTES + 65536) // 65536 + 1
+    assert messages[0]["status"] == 413
+
+
+@pytest.mark.parametrize(
+    "operation", ["versions", "docx", "activate", "import"]
+)
+def test_api_missing_resources_use_404(template_client, operation):
+    client, storage = template_client
+    template_id, version_id = uuid4(), uuid4()
+    url = f"/reports/templates/{template_id}/versions"
+    if operation == "versions":
+        response = client.get(url)
+    elif operation == "docx":
+        response = client.get(f"{url}/{version_id}/docx")
+    elif operation == "activate":
+        response = client.post(f"{url}/{version_id}:activate")
+    else:
+        response = client.post(
+            "/reports/templates",
+            data={"name": "DEMO missing", "template_id": str(template_id)},
+            files={"file": ("demo.docx", _FIXTURE)},
+        )
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "resource.not_found"
+    assert storage.files == {}
+
+
+def test_api_missing_blob_is_controlled(template_client, db, monkeypatch):
+    client, storage = template_client
+    template, version = create_template_version(
+        db,
+        storage,
+        name="DEMO missing blob",
+        content=_FIXTURE,
+        actor_id=_ACTOR,
+    )
+    db.commit()
+    monkeypatch.setattr(storage, "open", Mock(side_effect=FileNotFoundError))
+    response = client.get(
+        f"/reports/templates/{template.id}/versions/{version.id}/docx"
+    )
+    assert response.status_code == 404
+    assert response.json()["error"]["details"]["code"] == (
+        "TEMPLATE_STORAGE_FILE_NOT_FOUND"
+    )
+
+
+def test_cleanup_failure_preserves_original_and_continues(db, caplog):
+    from app.services.report_templates import _cleanup_storage
+
+    broken, healthy = MemoryStorage(), MemoryStorage()
+    key1, key2 = broken.save(BytesIO(b"one")), healthy.save(BytesIO(b"two"))
+    broken.delete = Mock(side_effect=OSError("delete failed"))
+    db.info["report_template_storage_cleanup"] = [
+        (broken, key1),
+        (healthy, key2),
+    ]
+    _cleanup_storage(db)
+    assert key2 not in healthy.files
+    assert "樣板檔案清理失敗" in caplog.text
+
+
+def test_cleanup_failure_does_not_replace_import_error(db, monkeypatch):
+    storage = MemoryStorage()
+    monkeypatch.setattr(storage, "delete", Mock(side_effect=OSError))
+    with pytest.raises(ReportTemplateError) as error:
+        create_template_version(
+            db,
+            storage,
+            name="DEMO original",
+            content=_FIXTURE,
+            template_id=uuid4(),
+            actor_id=_ACTOR,
+        )
+    assert error.value.code == "TEMPLATE_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    ("constraint", "expected"),
+    [
+        ("uq_report_templates_global_name", "TEMPLATE_NAME_CONFLICT"),
+        (
+            "uq_report_template_versions_template_id",
+            "TEMPLATE_VERSION_CONFLICT",
+        ),
+        ("uq_report_template_versions_docx_storage_key", None),
+        (None, None),
+    ],
+)
+def test_integrity_classification_uses_constraint_name(
+    db, monkeypatch, constraint, expected
+):
+    class DatabaseError(Exception):
+        diag = SimpleNamespace(constraint_name=constraint)
+
+    failure = IntegrityError(
+        "insert", {}, DatabaseError("report_templates.name unrelated error")
+    )
+    monkeypatch.setattr(db, "flush", Mock(side_effect=failure))
+    storage = MemoryStorage()
+    if expected:
+        with pytest.raises(ReportTemplateError) as error:
+            create_template_version(
+                db,
+                storage,
+                name="DEMO integrity",
+                content=_FIXTURE,
+                actor_id=_ACTOR,
+            )
+        assert error.value.code == expected
+    else:
+        with pytest.raises(IntegrityError) as error:
+            create_template_version(
+                db,
+                storage,
+                name="DEMO integrity",
+                content=_FIXTURE,
+                actor_id=_ACTOR,
+            )
+        assert error.value is failure
+    assert storage.files == {}
+
+
+def test_api_invalid_package_preserves_error_code(template_client):
+    client, _ = template_client
+    response = client.post(
+        "/reports/templates",
+        data={"name": "DEMO invalid package"},
+        files={"file": ("demo.docx", b"not a zip")},
+    )
+    assert response.status_code == 422
+    assert (
+        response.json()["error"]["details"]["code"] == "INVALID_DOCX_PACKAGE"
+    )

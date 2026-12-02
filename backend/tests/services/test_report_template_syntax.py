@@ -1,6 +1,7 @@
 """RPT-AC06：合成 DOCX 標記驗證與錯誤位置。"""
 
 import xml.etree.ElementTree as ET
+from importlib import import_module
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -9,8 +10,13 @@ import pytest
 from docx import Document
 from docx.document import Document as DocumentObject
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 
-from app.report_template_syntax import TemplateSyntaxError, parse_template
+from app.report_template_syntax import (
+    TemplatePackageError,
+    TemplateSyntaxError,
+    parse_template,
+)
 
 _FIELDS = {"工程名稱", "文件編號", "項次", "結果", "照片註記", "公司名稱"}
 _REQUIRED = {"工程名稱", "文件編號"}
@@ -87,7 +93,10 @@ def test_invalid_markers_fail_with_location(paragraph_text, code):
     with pytest.raises(TemplateSyntaxError) as error:
         _parse(document)
     assert error.value.code == code
-    assert "主文件" in str(error.value)
+    paragraph = 2 if "工程名稱" not in paragraph_text else 1
+    assert str(error.value.location) == (
+        f"主文件 段落 {paragraph}：{paragraph_text}"
+    )
 
 
 def test_block_markers_must_wrap_a_complete_row():
@@ -173,9 +182,7 @@ def test_header_table_blocks_have_table_and_row_locations():
     table.cell(0, 0).text = "{{#項次}}"
     table.cell(0, 1).text = "{{/項次}}"
     parsed = _parse(document)
-    assert parsed.blocks[0].location.section.startswith("頁首")
-    assert parsed.blocks[0].location.table == 1
-    assert parsed.blocks[0].location.row == 1
+    assert str(parsed.blocks[0].location) == "頁首 1 表 1 第 1 列：{{#項次}}"
 
 
 def test_nested_table_block_location_uses_inner_table_row():
@@ -185,8 +192,7 @@ def test_nested_table_block_location_uses_inner_table_row():
     inner.cell(0, 0).text = "{{#項次}}"
     inner.cell(0, 1).text = "{{/項次}}"
     parsed = _parse(document)
-    assert parsed.blocks[0].location.table == 2
-    assert parsed.blocks[0].location.row == 1
+    assert str(parsed.blocks[0].location) == "主文件 表 2 第 1 列：{{#項次}}"
 
 
 def test_missing_required_field_and_excessive_nesting_fail():
@@ -279,3 +285,305 @@ def test_external_relationship_and_malformed_package_fail_closed():
             allowed_fields=_FIELDS,
             required_fields=_REQUIRED,
         )
+
+
+@pytest.mark.parametrize("with_block", [False, True])
+def test_vertical_merge_is_scanned_only_at_root_row(with_block):
+    document = _base_document()
+    table = document.add_table(rows=2, cols=2)
+    cell = table.cell(0, 0).merge(table.cell(1, 0))
+    cell.text = "{{結果}}"
+    if with_block:
+        cell.text = "{{#項次}}{{結果}}"
+        table.cell(0, 1).text = "{{/項次}}"
+    parsed = _parse(document)
+    result = next(f for f in parsed.fields if f.name == "結果")
+    assert str(result.location) == (
+        "主文件 表 1 第 1 列："
+        + ("{{#項次}}" if with_block else "")
+        + "{{結果}}"
+    )
+    assert len(parsed.blocks) == (2 if with_block else 0)
+
+
+@pytest.mark.parametrize("wrapper", ["sdt", "customXml"])
+@pytest.mark.parametrize("table_content", [False, True])
+@pytest.mark.parametrize("valid", [False, True])
+def test_block_wrappers_are_validated_and_mapped(
+    wrapper, table_content, valid
+):
+    document = _base_document()
+    marker = "{{結果}}" if valid else "{{未知}}"
+    if table_content:
+        table = document.add_table(rows=1, cols=1)
+        table.cell(0, 0).text = marker
+        element = table._tbl
+    else:
+        element = document.add_paragraph(marker)._p
+    parent = element.getparent()
+    index = parent.index(element)
+    outer = OxmlElement(f"w:{wrapper}")
+    inner = OxmlElement("w:sdtContent") if wrapper == "sdt" else outer
+    if inner is not outer:
+        outer.append(inner)
+    inner.append(element)
+    parent.insert(index, outer)
+    if valid:
+        parsed = _parse(document)
+        field = next(f for f in parsed.fields if f.name == "結果")
+        assert str(field.location) == (
+            "主文件 表 1 第 1 列：{{結果}}"
+            if table_content
+            else "主文件 段落 3：{{結果}}"
+        )
+    else:
+        with pytest.raises(TemplateSyntaxError) as error:
+            _parse(document)
+        assert error.value.code == "UNKNOWN_FIELD"
+
+
+def _add_textbox(paragraph, choice_text, fallback_text):
+    etree = import_module("lxml.etree")
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    alternate = etree.Element(f"{{{mc}}}AlternateContent", nsmap={"mc": mc})
+    for label, value in (("Choice", choice_text), ("Fallback", fallback_text)):
+        branch = etree.SubElement(alternate, f"{{{mc}}}{label}")
+        box = OxmlElement("w:txbxContent")
+        p = OxmlElement("w:p")
+        r = OxmlElement("w:r")
+        t = OxmlElement("w:t")
+        t.text = value
+        r.append(t)
+        p.append(r)
+        box.append(p)
+        branch.append(box)
+    paragraph._p.append(alternate)
+
+
+@pytest.mark.parametrize("branch", ["choice", "fallback"])
+def test_textbox_marker_has_explicit_error_and_repair_hint(branch):
+    document = _base_document()
+    paragraph = document.add_paragraph("宿主文字")
+    _add_textbox(
+        paragraph,
+        "{{結果}}" if branch == "choice" else "一般文字",
+        "{{結果}}" if branch == "fallback" else "一般文字",
+    )
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "MARKER_IN_TEXT_BOX"
+    assert "請把標記移到一般段落或表格" in str(error.value)
+    assert str(error.value.location) == "主文件 段落 3：{{結果}}"
+
+
+def test_textbox_and_fallback_text_do_not_join_host_marker():
+    document = _base_document()
+    paragraph = document.add_paragraph("{{結")
+    _add_textbox(paragraph, "忽略文字", "果}}")
+    paragraph.add_run("果}}")
+    parsed = _parse(document)
+    assert [f.name for f in parsed.fields].count("結果") == 1
+
+
+@pytest.mark.parametrize("depth", [2, 3, 4])
+def test_contiguous_nested_blocks_on_same_row(depth):
+    document = _base_document()
+    names = ["項次", "照片", "項次", "照片"][:depth]
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = " ".join("{{#" + n + "}}" for n in names)
+    table.cell(0, 1).text = " ".join("{{/" + n + "}}" for n in reversed(names))
+    if depth > 3:
+        with pytest.raises(TemplateSyntaxError) as error:
+            _parse(document)
+        assert error.value.code == "BLOCK_NESTING_TOO_DEEP"
+    else:
+        parsed = _parse(document)
+        assert len(parsed.blocks) == 2 * depth
+
+
+def test_crossed_nested_blocks_are_rejected():
+    document = _base_document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "{{#項次}}{{#照片}}{{/項次}}{{/照片}}"
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "UNMATCHED_BLOCK"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "start_cell",
+        "end_cell",
+        "prefix",
+        "suffix",
+        "cross_row",
+        "cross_table",
+        "start_paragraph",
+        "end_paragraph",
+    ],
+)
+def test_row_boundary_failures_report_complete_location(case):
+    document = _base_document()
+    table = document.add_table(rows=2, cols=3)
+    opening, closing = table.cell(0, 0), table.cell(0, 2)
+    if case == "start_cell":
+        opening = table.cell(0, 1)
+    if case == "end_cell":
+        closing = table.cell(0, 1)
+    if case == "cross_row":
+        closing = table.cell(1, 2)
+    if case == "cross_table":
+        closing = document.add_table(rows=1, cols=1).cell(0, 0)
+    opening.text = ("前文" if case == "prefix" else "") + "{{#項次}}"
+    closing.text = "{{/項次}}" + ("後文" if case == "suffix" else "")
+    if case == "start_paragraph":
+        opening.text = "前段"
+        opening.add_paragraph("{{#項次}}")
+    if case == "end_paragraph":
+        closing.add_paragraph("後段")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "BLOCK_MUST_WRAP_ONE_ROW"
+    assert str(error.value.location) == (
+        "主文件 表 1 第 1 列："
+        + ("前文" if case == "prefix" else "")
+        + "{{#項次}}"
+    )
+
+
+@pytest.mark.parametrize("label", ["header", "footer"])
+@pytest.mark.parametrize("in_table", [False, True])
+def test_header_footer_error_has_full_location(label, in_table):
+    from docx.shared import Inches
+
+    document = _base_document()
+    container = getattr(document.sections[0], label)
+    if in_table:
+        table = container.add_table(rows=1, cols=1, width=Inches(4))
+        table.cell(0, 0).text = "附近{{未知}}"
+    else:
+        container.paragraphs[0].text = "附近{{未知}}"
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    section = "頁首" if label == "header" else "頁尾"
+    place = "表 1 第 1 列" if in_table else "段落 1"
+    assert (
+        str(error.value.location) == f"{section} 1 {place}：附近{{{{未知}}}}"
+    )
+
+
+@pytest.mark.parametrize("tag", ["del", "moveFrom", "moveTo", "ins"])
+@pytest.mark.parametrize("block_level", [False, True])
+def test_all_revision_markers_are_rejected(tag, block_level):
+    document = _base_document()
+    paragraph = document.add_paragraph("{{結果}}")
+    revision = OxmlElement(f"w:{tag}")
+    if tag == "del":
+        paragraph._p.find(".//" + qn("w:t")).tag = qn("w:delText")
+    if block_level:
+        parent = paragraph._p.getparent()
+        index = parent.index(paragraph._p)
+        revision.append(paragraph._p)
+        parent.insert(index, revision)
+    else:
+        revision.append(paragraph._p[0])
+        paragraph._p.append(revision)
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert error.value.code == "UNSUPPORTED_BOUNDARY"
+    assert str(error.value.location) == "主文件 段落 3：{{結果}}"
+
+
+def test_whitespace_before_block_prefix_is_not_a_field():
+    document = _base_document()
+    table = document.add_table(rows=1, cols=1)
+    table.cell(0, 0).text = "{{ #項次}} {{ /項次}}"
+    parsed = _parse(document)
+    assert len(parsed.blocks) == 2
+    assert len(parsed.fields) == 2
+
+
+def test_missing_field_location_is_document_wide():
+    document = Document()
+    document.add_paragraph("{{工程名稱}}")
+    with pytest.raises(TemplateSyntaxError) as error:
+        _parse(document)
+    assert str(error.value.location) == "主文件：文件編號"
+
+
+@pytest.mark.parametrize("failure", [KeyError, RecursionError])
+def test_traversal_failures_become_invalid_package(monkeypatch, failure):
+    import app.report_template_syntax as syntax
+
+    def broken(document):
+        raise failure("unsafe internal detail")
+
+    monkeypatch.setattr(syntax, "_iter_document_paragraphs", broken)
+    with pytest.raises(ValueError) as error:
+        _parse(_base_document())
+    assert type(error.value).__name__ == "TemplatePackageError"
+    assert getattr(error.value, "code", None) == "INVALID_DOCX_PACKAGE"
+
+
+@pytest.mark.parametrize(
+    "relationship", ["hyperlink", "image", "oleObject", "attachedTemplate"]
+)
+def test_external_relationship_policy(relationship):
+    document = _base_document()
+    document.part.relate_to(
+        "https://example.invalid/resource",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+        + relationship,
+        is_external=True,
+    )
+    if relationship == "hyperlink":
+        assert len(_parse(document).fields) == 2
+    else:
+        with pytest.raises(ValueError) as error:
+            _parse(document)
+        assert type(error.value).__name__ == "TemplatePackageError"
+        assert getattr(error.value, "code", None) == (
+            "TEMPLATE_EXTERNAL_RELATIONSHIP"
+        )
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("entries", "TEMPLATE_PACKAGE_TOO_COMPLEX"),
+        ("expanded", "TEMPLATE_PACKAGE_TOO_LARGE"),
+        ("ratio", "TEMPLATE_PACKAGE_COMPRESSION_RATIO"),
+        ("path", "TEMPLATE_PACKAGE_PATH"),
+        ("doctype", "TEMPLATE_INVALID_RELATIONSHIPS"),
+        ("invalid", "INVALID_DOCX_PACKAGE"),
+        ("size", "TEMPLATE_TOO_LARGE"),
+    ],
+)
+def test_package_failures_keep_distinct_codes(monkeypatch, case, code):
+    import app.report_template_syntax as syntax
+
+    raw = _docx_bytes(_base_document())
+    if case == "entries":
+        monkeypatch.setattr(syntax, "MAX_ZIP_ENTRIES", 1)
+    elif case == "expanded":
+        monkeypatch.setattr(syntax, "MAX_UNCOMPRESSED_BYTES", 1)
+    elif case == "ratio":
+        monkeypatch.setattr(syntax, "MAX_COMPRESSION_RATIO", 1)
+    elif case in {"path", "doctype"}:
+        stream = BytesIO()
+        with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+            if case == "path":
+                archive.writestr("../bad", "bad")
+            else:
+                archive.writestr("bad.rels", "<!DOCTYPE a><a/>")
+        raw = stream.getvalue()
+    elif case == "invalid":
+        raw = b"not zip"
+    with pytest.raises(TemplatePackageError) as error:
+        parse_template(
+            raw,
+            allowed_fields=_FIELDS,
+            max_bytes=1 if case == "size" else len(raw),
+        )
+    assert error.value.code == code

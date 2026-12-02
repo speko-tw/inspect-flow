@@ -6,10 +6,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
+from starlette.types import Message, Receive, Scope, Send
 
 from app.api.errors import APIError, ErrorCode
-from app.report_template_syntax import TemplateSyntaxError
+from app.report_template_syntax import (
+    MAX_TEMPLATE_BYTES,
+    TemplatePackageError,
+    TemplateSyntaxError,
+)
 from app.services.report_templates import (
     ReportTemplateError,
     activate_template_version,
@@ -25,23 +31,74 @@ from app.storage.base import Storage
 def _api_error(exc: Exception) -> APIError:
     """回傳安全錯誤代碼與必要的標記位置，不洩漏 XML 或 DB 原文。"""
     code = getattr(exc, "code", "INVALID_TEMPLATE")
-    status = (
-        409
-        if code
-        in {
-            "TEMPLATE_NAME_CONFLICT",
-            "TEMPLATE_VERSION_CONFLICT",
-        }
-        else 422
-    )
+    envelope = ErrorCode.REQUEST_VALIDATION_FAILED
+    if code in {
+        "TEMPLATE_NOT_FOUND",
+        "TEMPLATE_VERSION_NOT_FOUND",
+        "TEMPLATE_STORAGE_FILE_NOT_FOUND",
+    }:
+        status = 404
+        envelope = ErrorCode.RESOURCE_NOT_FOUND
+    elif code == "TEMPLATE_TOO_LARGE":
+        status = 413
+    elif code in {"TEMPLATE_NAME_CONFLICT", "TEMPLATE_VERSION_CONFLICT"}:
+        status = 409
+    else:
+        status = 422
     details: dict[str, object] = {"code": code}
     if isinstance(exc, TemplateSyntaxError):
         details["location"] = str(exc.location)
+        if exc.hint:
+            details["hint"] = exc.hint
     return APIError(
-        ErrorCode.REQUEST_VALIDATION_FAILED,
+        envelope,
         status,
         details=details,
     )
+
+
+# multipart 邊界與表單欄位預留有限空間；檔案本身仍限制為 10 MiB。
+_MULTIPART_OVERHEAD_MAX = 64 * 1024
+
+
+class ReportTemplateRoute(APIRoute):
+    """RPT-R06：multipart parser 寫暫存檔前限制匯入本文。"""
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["method"] != "POST" or self.name != "import_template":
+            await super().handle(scope, receive, send)
+            return
+        limit = MAX_TEMPLATE_BYTES + _MULTIPART_OVERHEAD_MAX
+        length = dict(scope["headers"]).get(b"content-length")
+        if length and length.isdigit() and int(length) > limit:
+            raise _api_error(TemplatePackageError("TEMPLATE_TOO_LARGE"))
+        messages: list[Message] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.request":
+                total += len(message.get("body", b""))
+                if total > limit:
+                    raise _api_error(
+                        TemplatePackageError("TEMPLATE_TOO_LARGE")
+                    )
+            messages.append(message)
+            if message["type"] == "http.disconnect" or (
+                message["type"] == "http.request"
+                and not message.get("more_body", False)
+            ):
+                break
+        index = 0
+
+        async def replay() -> Message:
+            nonlocal index
+            if index < len(messages):
+                message = messages[index]
+                index += 1
+                return message
+            return await receive()
+
+        await super().handle(scope, replay, send)
 
 
 def create_report_template_router(
@@ -58,7 +115,11 @@ def create_report_template_router(
         or actor_id_dependency is None
     ):
         raise ValueError("REPORT_TEMPLATE_AUTH_DEPENDENCY_REQUIRED")
-    router = APIRouter(prefix="/reports/templates", tags=["report-templates"])
+    router = APIRouter(
+        prefix="/reports/templates",
+        tags=["report-templates"],
+        route_class=ReportTemplateRoute,
+    )
     write = [Depends(require_template_manage)]
 
     @router.get("/fields", dependencies=write)

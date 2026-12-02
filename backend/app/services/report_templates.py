@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from io import BytesIO
 from typing import BinaryIO
 from uuid import UUID
@@ -16,6 +18,8 @@ from app.report_template_syntax import (
     parse_template,
 )
 from app.storage.base import Storage
+
+logger = logging.getLogger(__name__)
 
 FIELD_CATALOG = {
     # RPT-R08：key 是唯一錨點名；不接受別名，避免兩個範本解析成不同來源。
@@ -375,7 +379,11 @@ def _cleanup_storage(session: Session) -> None:
     """資料庫 rollback 時清除尚未提交的樣板 blob。"""
     pending = session.info.pop("report_template_storage_cleanup", [])
     for storage, key in pending:
-        storage.delete(key)
+        try:
+            storage.delete(key)
+        except Exception:
+            # 清理須盡力完成全部項目，不能遮蔽觸發 rollback 的原始錯誤。
+            logger.exception("樣板檔案清理失敗：%s", key)
 
 
 @event.listens_for(Session, "after_soft_rollback")
@@ -465,6 +473,7 @@ def create_template_version(
     )
     key = storage.save(BytesIO(raw))
     _queue_storage_cleanup(db, storage, key)
+    version: int | None = None
     try:
         if template_id is None:
             template = ReportTemplate(
@@ -509,14 +518,41 @@ def create_template_version(
         constraint = getattr(
             getattr(exc.orig, "diag", None), "constraint_name", None
         )
-        detail = str(exc.orig).lower()
-        if constraint == "uq_report_templates_global_name" or (
-            "report_templates" in detail and "name" in detail
+        code = {
+            "uq_report_templates_global_name": "TEMPLATE_NAME_CONFLICT",
+            "uq_report_template_versions_template_id": (
+                "TEMPLATE_VERSION_CONFLICT"
+            ),
+        }.get(constraint or "")
+        # SQLite 的 UNIQUE 錯誤只帶結構化 errorcode；回查業務鍵，
+        # 不把其他 constraint 或帶有表名的錯誤訊息誤判成衝突。
+        if code is None and getattr(exc.orig, "sqlite_errorcode", None) == (
+            sqlite3.SQLITE_CONSTRAINT_UNIQUE
         ):
-            code = "TEMPLATE_NAME_CONFLICT"
-        elif "report_template_versions" in detail:
-            code = "TEMPLATE_VERSION_CONFLICT"
-        else:
+            if (
+                template_id is None
+                and db.scalar(
+                    select(ReportTemplate.id).where(
+                        ReportTemplate.project_id.is_(None),
+                        ReportTemplate.name == name.strip(),
+                    )
+                )
+                is not None
+            ):
+                code = "TEMPLATE_NAME_CONFLICT"
+            elif (
+                template_id is not None
+                and version is not None
+                and db.scalar(
+                    select(ReportTemplateVersion.id).where(
+                        ReportTemplateVersion.template_id == template_id,
+                        ReportTemplateVersion.version == version,
+                    )
+                )
+                is not None
+            ):
+                code = "TEMPLATE_VERSION_CONFLICT"
+        if code is None:
             raise
         raise ReportTemplateError(code) from exc
     except Exception:
@@ -619,5 +655,8 @@ def read_global_template_docx(
         key = UUID(row.docx_storage_key)
     except ValueError as exc:
         raise ReportTemplateError("TEMPLATE_STORAGE_KEY_INVALID") from exc
-    with storage.open(key) as source:
-        return source.read(MAX_TEMPLATE_BYTES + 1)
+    try:
+        with storage.open(key) as source:
+            return source.read(MAX_TEMPLATE_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise ReportTemplateError("TEMPLATE_STORAGE_FILE_NOT_FOUND") from exc

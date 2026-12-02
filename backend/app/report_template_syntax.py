@@ -21,7 +21,7 @@ MAX_BLOCK_DEPTH = 3
 MAX_ZIP_ENTRIES = 500
 MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_COMPRESSION_RATIO = 200
-FIELD_RE = re.compile(r"{{\s*([^{}#/][^{}]*?)\s*}}")
+FIELD_RE = re.compile(r"{{\s*([^\s{}#/][^{}]*?)\s*}}")
 BLOCK_RE = re.compile(r"{{\s*([#/])\s*([^{}]+?)\s*}}")
 ANY_MARKER_RE = re.compile(r"{{|}}")
 SMART_QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
@@ -41,15 +41,17 @@ class TemplateLocation:
     section: str
     table: int | None
     row: int | None
-    paragraph: int
+    paragraph: int | None
     nearby_text: str
 
     def __str__(self) -> str:
         place = (
-            f"表 {self.table} 列 {self.row}"
+            f"表 {self.table} 第 {self.row} 列"
             if self.table
             else (f"段落 {self.paragraph}")
         )
+        if self.paragraph is None and self.table is None:
+            return f"{self.section}：{self.nearby_text}"
         return f"{self.section} {place}：{self.nearby_text}"
 
 
@@ -76,13 +78,47 @@ class TemplateSyntaxError(ValueError):
     def __init__(self, code: str, location: TemplateLocation) -> None:
         self.code = code
         self.location = location
-        super().__init__(f"{code}: {location}")
+        self.hint = (
+            "請把標記移到一般段落或表格"
+            if code == "MARKER_IN_TEXT_BOX"
+            else None
+        )
+        message = f"{code}: {location}"
+        super().__init__(f"{message}；{self.hint}" if self.hint else message)
+
+
+class TemplatePackageError(ValueError):
+    """封裝 DOCX 套件錯誤，保留 API 可辨識的安全代碼。"""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _container_blocks(element):
+    """展開透明容器，維持 Word 區塊順序與段落編號。"""
+    wrappers = {
+        qn("w:sdt"),
+        qn("w:sdtContent"),
+        qn("w:customXml"),
+        qn("w:ins"),
+        qn("w:del"),
+        qn("w:moveFrom"),
+        qn("w:moveTo"),
+    }
+    for child in element.iterchildren():
+        if child.tag in {qn("w:p"), qn("w:tbl")}:
+            yield child
+        elif child.tag in wrappers:
+            yield from _container_blocks(child)
 
 
 def _iter_container(container, section: str, next_table, context=None):
-    """依 XML 順序走訪段落與表格，巢狀表格各有獨立位置。"""
+    """依 XML 順序走訪；合併格只在根儲存格所屬列產出一次。"""
+    children = list(_container_blocks(container._element))
+    paragraph_count = sum(child.tag == qn("w:p") for child in children)
     paragraph_number = 0
-    for child in container._element.iterchildren():
+    for child in children:
         if child.tag == qn("w:p"):
             paragraph_number += 1
             table, row, cell_index, cell_count = context or (
@@ -95,22 +131,29 @@ def _iter_container(container, section: str, next_table, context=None):
                 section,
                 table,
                 row,
-                paragraph_number if table is None else 0,
+                paragraph_number,
                 cell_index,
                 cell_count,
+                paragraph_number == 1,
+                paragraph_number == paragraph_count,
                 Paragraph(child, container),
             )
         elif child.tag == qn("w:tbl"):
             table_number = next_table()
             table_obj = Table(child, container)
+            # 保留 XML 物件本身，避免 proxy 釋放後 id 被重用。
+            seen_cells = set()
             for row_number, row_obj in enumerate(table_obj.rows, start=1):
                 cells = []
-                seen_cells: set[int] = set()
+                row_cells = set()
                 for cell in row_obj.cells:
-                    if id(cell._tc) not in seen_cells:
-                        seen_cells.add(id(cell._tc))
+                    if cell._tc not in row_cells:
+                        row_cells.add(cell._tc)
                         cells.append(cell)
                 for cell_index, cell in enumerate(cells):
+                    if cell._tc in seen_cells:
+                        continue
+                    seen_cells.add(cell._tc)
                     yield from _iter_container(
                         cell,
                         section,
@@ -149,22 +192,32 @@ def _iter_document_paragraphs(document):
             )
 
 
+_MC_FALLBACK = (
+    "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+)
+
+
+def _paragraph_text_nodes(element):
+    """排除獨立文字方塊與相容性副本，避免併入宿主段落。"""
+    for child in element.iterchildren():
+        if child.tag in {qn("w:txbxContent"), _MC_FALLBACK}:
+            continue
+        if child.tag in {qn("w:t"), qn("w:delText")}:
+            yield child
+        else:
+            yield from _paragraph_text_nodes(child)
+
+
 def _text_and_forbidden(paragraph) -> tuple[str, set[int]]:
     """合併同段落 runs；另保留特殊 Word 結構的字元位置。"""
     chunks: list[str] = []
     forbidden: set[int] = set()
     offset = 0
-    for node in paragraph._p.iter(qn("w:t")):
+    for node in _paragraph_text_nodes(paragraph._p):
         value = node.text or ""
         chunks.append(value)
-        ancestor = node.getparent()
-        is_forbidden = False
-        while ancestor is not None and ancestor is not paragraph._p:
-            if ancestor.tag in FORBIDDEN_BOUNDARIES:
-                is_forbidden = True
-                break
-            ancestor = ancestor.getparent()
-        if is_forbidden:
+        # 區塊層級修訂位於段落之外，也不能讓標記通過。
+        if any(a.tag in FORBIDDEN_BOUNDARIES for a in node.iterancestors()):
             forbidden.update(range(offset, offset + len(value)))
         offset += len(value)
     return "".join(chunks).translate(SMART_QUOTES), forbidden
@@ -176,20 +229,22 @@ def _validate_package(raw: bytes) -> None:
         with zipfile.ZipFile(BytesIO(raw)) as archive:
             infos = archive.infolist()
             if len(infos) > MAX_ZIP_ENTRIES:
-                raise ValueError("TEMPLATE_PACKAGE_TOO_COMPLEX")
+                raise TemplatePackageError("TEMPLATE_PACKAGE_TOO_COMPLEX")
             expanded = sum(info.file_size for info in infos)
             if expanded > MAX_UNCOMPRESSED_BYTES:
-                raise ValueError("TEMPLATE_PACKAGE_TOO_LARGE")
+                raise TemplatePackageError("TEMPLATE_PACKAGE_TOO_LARGE")
             for info in infos:
                 if info.file_size and (
                     info.file_size / max(info.compress_size, 1)
                     > MAX_COMPRESSION_RATIO
                 ):
-                    raise ValueError("TEMPLATE_PACKAGE_COMPRESSION_RATIO")
+                    raise TemplatePackageError(
+                        "TEMPLATE_PACKAGE_COMPRESSION_RATIO"
+                    )
                 if info.filename.startswith(("/", "\\")) or ".." in (
                     info.filename.split("/")
                 ):
-                    raise ValueError("TEMPLATE_PACKAGE_PATH")
+                    raise TemplatePackageError("TEMPLATE_PACKAGE_PATH")
             parser = etree.XMLParser(
                 resolve_entities=False,
                 no_network=True,
@@ -201,18 +256,28 @@ def _validate_package(raw: bytes) -> None:
                     continue
                 root = etree.fromstring(archive.read(info), parser=parser)
                 if root.getroottree().docinfo.doctype:
-                    raise ValueError("TEMPLATE_INVALID_RELATIONSHIPS")
-                if any(
-                    value.lower() == "external"
-                    for element in root.iter()
-                    for key, value in element.attrib.items()
-                    if key.rsplit("}", 1)[-1] == "TargetMode"
-                ):
-                    raise ValueError("TEMPLATE_EXTERNAL_RELATIONSHIP")
-    except ValueError:
+                    raise TemplatePackageError(
+                        "TEMPLATE_INVALID_RELATIONSHIPS"
+                    )
+                hyperlink_types = {
+                    "http://schemas.openxmlformats.org/officeDocument/"
+                    "2006/relationships/hyperlink",
+                    "http://purl.oclc.org/ooxml/officeDocument/"
+                    "relationships/hyperlink",
+                }
+                for relationship in root:
+                    if (
+                        relationship.get("TargetMode", "").lower()
+                        == "external"
+                        and relationship.get("Type") not in hyperlink_types
+                    ):
+                        raise TemplatePackageError(
+                            "TEMPLATE_EXTERNAL_RELATIONSHIP"
+                        )
+    except TemplatePackageError:
         raise
     except Exception as exc:
-        raise ValueError("INVALID_DOCX_PACKAGE") from exc
+        raise TemplatePackageError("INVALID_DOCX_PACKAGE") from exc
 
 
 def parse_template(
@@ -233,20 +298,39 @@ def parse_template(
     else:
         raw = source.read(max_bytes + 1)
     if len(raw) > max_bytes:
-        raise ValueError("TEMPLATE_TOO_LARGE")
+        raise TemplatePackageError("TEMPLATE_TOO_LARGE")
     _validate_package(raw)
     try:
         document = Document(BytesIO(raw))
     except Exception as exc:
-        raise ValueError("INVALID_DOCX_PACKAGE") from exc
+        raise TemplatePackageError("INVALID_DOCX_PACKAGE") from exc
+    try:
+        return _parse_document(
+            document, allowed_fields, allowed_blocks, required_fields
+        )
+    except TemplateSyntaxError:
+        raise
+    except Exception as exc:
+        raise TemplatePackageError("INVALID_DOCX_PACKAGE") from exc
+
+
+def _only_block_markers(text: str, kind: str) -> bool:
+    """同列巢狀邊界只允許連續的同方向標記及空白。"""
+    remainder = BLOCK_RE.sub(
+        lambda match: "" if match.group(1) == kind else match.group(0), text
+    )
+    return not remainder.strip()
+
+
+def _parse_document(document, allowed_fields, allowed_blocks, required_fields):
+    """在受控套件邊界內驗證段落與成對區塊。"""
     fields: list[TemplateMarker] = []
     blocks: list[TemplateMarker] = []
     seen_fields: set[str] = set()
-    stack: list[tuple[str, TemplateLocation]] = []
-    matched_pairs: list[tuple[str, TemplateLocation, TemplateLocation]] = []
-    row_markers: dict[
-        tuple[str, int, int], list[tuple[str, str, int, int, bool, bool]]
-    ] = {}
+    stack: list[tuple[str, TemplateLocation, bool]] = []
+    matched_pairs: list[
+        tuple[TemplateLocation, TemplateLocation, bool, bool]
+    ] = []
     for (
         section,
         table,
@@ -254,6 +338,8 @@ def parse_template(
         paragraph_index,
         cell_index,
         cell_count,
+        first_paragraph,
+        last_paragraph,
         paragraph,
     ) in _iter_document_paragraphs(document):
         text, forbidden = _text_and_forbidden(paragraph)
@@ -264,10 +350,26 @@ def parse_template(
             paragraph_index,
             text.strip()[:80] or "（空段落）",
         )
-        markers: list[TemplateMarker] = []
-        matches = list(BLOCK_RE.finditer(text))
+        # 即使位於 Fallback，文字方塊內標記仍須明確提示修法。
+        for textbox in paragraph._p.iter(qn("w:txbxContent")):
+            box_text = "".join(
+                node.text or ""
+                for node in textbox.iter()
+                if node.tag in {qn("w:t"), qn("w:delText")}
+            )
+            if "{{" in box_text:
+                raise TemplateSyntaxError(
+                    "MARKER_IN_TEXT_BOX",
+                    TemplateLocation(
+                        section,
+                        table,
+                        row,
+                        paragraph_index,
+                        box_text.strip()[:80],
+                    ),
+                )
         consumed = [False] * len(text)
-        for match in matches:
+        for match in BLOCK_RE.finditer(text):
             start, end = match.span()
             if any(index in forbidden for index in range(start, end)):
                 raise TemplateSyntaxError("UNSUPPORTED_BOUNDARY", location)
@@ -277,7 +379,12 @@ def parse_template(
             if name not in allowed_blocks:
                 raise TemplateSyntaxError("UNKNOWN_BLOCK", location)
             if kind == "#":
-                stack.append((name, location))
+                valid_opening = (
+                    cell_index == 0
+                    and first_paragraph
+                    and _only_block_markers(text[:start], "#")
+                )
+                stack.append((name, location, valid_opening))
                 if len(stack) > MAX_BLOCK_DEPTH:
                     raise TemplateSyntaxError(
                         "BLOCK_NESTING_TOO_DEEP", location
@@ -286,22 +393,22 @@ def parse_template(
             else:
                 if not stack or stack[-1][0] != name:
                     raise TemplateSyntaxError("UNMATCHED_BLOCK", location)
-                _, start_location = stack.pop()
-                matched_pairs.append((name, start_location, location))
-                blocks.append(TemplateMarker("block_end", name, location))
-            if table is not None and row is not None:
-                assert cell_index is not None and cell_count is not None
-                row_markers.setdefault((section, table, row), []).append(
+                _, opening, valid_opening = stack.pop()
+                valid_closing = (
+                    cell_count is not None
+                    and cell_index == cell_count - 1
+                    and last_paragraph
+                    and _only_block_markers(text[end:], "/")
+                )
+                matched_pairs.append(
                     (
-                        kind,
-                        name,
-                        cell_index,
-                        cell_count,
-                        not text[:start].strip(),
-                        not text[end:].strip(),
+                        opening,
+                        location,
+                        valid_opening,
+                        valid_closing,
                     )
                 )
-            markers.append(TemplateMarker("block", name, location))
+                blocks.append(TemplateMarker("block_end", name, location))
         for match in FIELD_RE.finditer(text):
             start, end = match.span()
             if any(index in forbidden for index in range(start, end)):
@@ -314,86 +421,29 @@ def parse_template(
             seen_fields.add(name)
             fields.append(TemplateMarker("field", name, location))
             consumed[start:end] = [True] * (end - start)
-            markers.append(TemplateMarker("field", name, location))
         if any(
             not consumed[i] and text[i : i + 2] in ("{{", "}}")
             for i in range(len(text))
         ):
             raise TemplateSyntaxError("MALFORMED_MARKER", location)
-    # python-docx skips revision paragraphs; raw parts must reject hidden tags.
-    revision_tags = {
-        qn("w:ins"),
-        qn("w:del"),
-        qn("w:moveFrom"),
-        qn("w:moveTo"),
-    }
-    package_roots = {id(document._element): ("主文件", document._element)}
-    for section_number, section in enumerate(document.sections, start=1):
-        for label, part in (
-            ("頁首", section.header.part),
-            ("首頁頁首", section.first_page_header.part),
-            ("偶數頁頁首", section.even_page_header.part),
-            ("頁尾", section.footer.part),
-            ("首頁頁尾", section.first_page_footer.part),
-            ("偶數頁頁尾", section.even_page_footer.part),
-        ):
-            package_roots.setdefault(
-                id(part._element), (f"{label} {section_number}", part._element)
-            )
-    for section_label, package_root in package_roots.values():
-        for element in package_root.iter():
-            if element.tag not in revision_tags:
-                continue
-            revision_text = "".join(
-                node.text or "" for node in element.iter(qn("w:t"))
-            ).translate(SMART_QUOTES)
-            if "{{" in revision_text or "}}" in revision_text:
-                raise TemplateSyntaxError(
-                    "UNSUPPORTED_BOUNDARY",
-                    TemplateLocation(
-                        section_label,
-                        None,
-                        None,
-                        1,
-                        revision_text.strip()[:80],
-                    ),
-                )
     if stack:
         raise TemplateSyntaxError("UNMATCHED_BLOCK", stack[-1][1])
     if missing := set(required_fields) - seen_fields:
         raise TemplateSyntaxError(
             "MISSING_REQUIRED_FIELD",
             TemplateLocation(
-                "主文件", None, None, 1, ", ".join(sorted(missing))
+                "主文件", None, None, None, ", ".join(sorted(missing))
             ),
         )
-    for name, opening, closing in matched_pairs:
+    for opening, closing, valid_opening, valid_closing in matched_pairs:
         if (
             opening.table is None
             or closing.table is None
-            or (
-                opening.section != closing.section
-                or opening.table != closing.table
-                or opening.row != closing.row
-            )
-        ):
-            raise TemplateSyntaxError("BLOCK_MUST_WRAP_ONE_ROW", opening)
-        assert opening.table is not None and opening.row is not None
-        row_key = (opening.section, opening.table, opening.row)
-        row_sequence = row_markers.get(row_key, [])
-        starts = [
-            item for item in row_sequence if item[0] == "#" and item[1] == name
-        ]
-        ends = [
-            item for item in row_sequence if item[0] == "/" and item[1] == name
-        ]
-        if (
-            len(starts) != 1
-            or len(ends) != 1
-            or starts[0][2] != 0
-            or not starts[0][4]
-            or ends[0][2] != ends[0][3] - 1
-            or not ends[0][5]
+            or opening.section != closing.section
+            or opening.table != closing.table
+            or opening.row != closing.row
+            or not valid_opening
+            or not valid_closing
         ):
             raise TemplateSyntaxError("BLOCK_MUST_WRAP_ONE_ROW", opening)
     return TemplateSyntax(tuple(fields), tuple(blocks))
