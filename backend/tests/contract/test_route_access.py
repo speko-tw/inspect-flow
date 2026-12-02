@@ -330,7 +330,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
-    # CMV T5 新增更正；改善與手動重開仍未開放。
+    # CMV T5/T6 新增更正與改善端點；仍無手動重開入口。
     result_prefix = "/api/v1/inspection-tasks/{task_id}"
     allowed_results = {
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
@@ -338,6 +338,9 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("PUT", result_prefix + "/results/{point_id}"),
         ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/voided-results"),
+        ("GET", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-up-photos"),
     }
     assert allowed_results <= routes
     assert not any(
@@ -532,6 +535,18 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
         (
+            "GET",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+        ),
+        (
             "PUT",
             "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
         ),
@@ -570,6 +585,8 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PUT", prefix + "/photos/{photo_id}/office-version"),
         ("PUT", prefix + "/photos/{photo_id}/caption"),
         ("PUT", prefix + "/photos/{photo_id}/field-version"),
+        ("POST", prefix + "/results/{point_id}/follow-ups"),
+        ("POST", prefix + "/results/{point_id}/follow-up-photos"),
         *(
             ("POST", prefix + ":" + action)
             for action in (
