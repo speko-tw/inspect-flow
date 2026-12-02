@@ -155,3 +155,14 @@
 以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
+
+
+## 專案相關公司（#917）
+
+依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿 ADM-R60／ADM-AC60；後端契約依 DOM-R84，由 domain-model PC1（#922）承接。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T25 | 專案設定頁選填「專案相關公司」、角色候選、唯讀與可編輯狀態、來源停用提示、保存／移除與 revision 衝突草稿保留 | frontend/src/admin/projects/ 設定頁與獨立公司元件、API client 及其測試；本計畫驗收證據 | 本 PR 合併；#922 API 完成；若屬重大畫面先依 README 完成原型核可 | ADM-AC60 | #923 |
+
+驗收 Admin 無公司、非 Admin 可編輯／唯讀／越權、同名／停用／零與多候選；以真後端契約、桌面／360px／鍵盤走查及 make check 驗證。UI 不改 migration 或 Report 映射；report-delivery T7-A（#904）待 #922／#923 完成。

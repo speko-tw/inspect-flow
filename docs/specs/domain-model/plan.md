@@ -252,3 +252,14 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
+
+
+## 專案相關公司（#917）
+
+依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿 DOM-R84／DOM-AC83，待本 PR 人工審查合併後實作。ProjectCompany 只保存專案選填公司關係；不改 ProjectMember 授權，不以 client_name 比對公司。Report 的來源順位、逐欄覆寫與快照由 report-delivery T7-A（#904）承接。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| PC1 | ProjectCompany／ProjectCompanySet model、單一可逆 migration、GET/PUT、候選與授權、revision CAS 及同交易稽核 | backend 的 project_companies model／service／router、必要註冊、單一 Alembic migration 及 model／service／API／migration tests | 本 PR 合併；#873 公司資料 | DOM-AC83 | #922 |
+
+專案設定頁由 admin-dashboard T25（#923）獨立承接，依賴 PC1；#904 等 PC1 與設定頁完成後接續。後端、UI、Report 檔案責任互斥，不同波修改共用 router／API client。PC1 以 SQLite／PostgreSQL migration、唯一鍵、scope／模組 gate、停用候選、空集合、並行更新及失敗回滾驗收，執行 make check；未實跑項明列。
