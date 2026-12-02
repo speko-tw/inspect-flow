@@ -58,7 +58,7 @@ def test_ac07_field_long_edge_rejects_before_decode_without_artifacts(
     response = _upload(world, task_id, item_id, point_id, data, uuid4())
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "evidence.invalid_image"
-    assert response.json()["error"]["details"] == ["pixels"]
+    assert response.json()["error"]["details"] == {"reason": "pixels"}
     assert decoded == []
     assert db_session.scalar(select(func.count(Evidence.id))) == 0
     assert db_session.scalar(select(func.count(EvidenceVariant.id))) == 0

@@ -13,6 +13,7 @@ import {
   type DashboardSummary,
 } from './api'
 import './DashboardPage.css'
+import { OverduePlans } from './OverduePlans'
 import { PageTabs } from '../../components/PageTabs'
 import { Notice } from '../../ui/Notice'
 
@@ -372,6 +373,12 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
         </div>
       )}
 
+      {projectsState === 'ready' && !noProjectScope && (
+        <OverduePlans
+          key={`${user.id}:${selectedProject}:${retryKey}`}
+          projectId={selectedProject || undefined}
+        />
+      )}
       {tab === 'projects' ? (
         <section
           aria-labelledby="dashboard-projects-heading"

@@ -743,3 +743,87 @@ def test_fev_impact_select_count_does_not_grow_with_photos(
     _clone_photos({"db": db_session, "point_id": point}, 99)
     large, _ = select_count(w["admin"], url, limit=100)
     assert large == small
+
+
+def test_completion_select_counts_ignore_points_results_and_tasks(
+    db_session,
+    make_client,
+):
+    """CMV T3：同時擴大目前項次、結果與任務，查詢數仍固定。"""
+    from app.models import InspectionResult, TaskSnapshotPoint
+    from tests.api.test_results_write import _put, _result_world
+
+    data = _result_world(db_session, make_client)
+    response = _put(
+        data,
+        {
+            "outcome": "FAIL",
+            "severity": "MINOR",
+            "comment": "缺失",
+        },
+    )
+    assert response.status_code == 201, response.text
+    paths = [
+        (
+            data["field"],
+            f"/api/v1/field/inspection-tasks/"
+            f"{data['task_id']}/completion-check",
+        ),
+        (data["admin"], f"/api/v1/inspection-plans/{data['plan_id']}"),
+        (
+            data["admin"],
+            f"/api/v1/projects/{data['project'].id}/inspection-tasks",
+        ),
+    ]
+    small = [select_count(client, path)[0] for client, path in paths]
+    assert all(count > 0 for count in small)
+    result = db_session.scalar(select(InspectionResult))
+    for sequence in range(4, 104):
+        point_id = uuid4()
+        db_session.add(
+            TaskSnapshotPoint(
+                snapshot_id=data["snapshot"].id,
+                source_point_id=point_id,
+                sequence=sequence,
+                title="擴大驗證",
+                instruction="檢查",
+                created_by=result.created_by,
+                updated_by=result.updated_by,
+            )
+        )
+        db_session.add(
+            InspectionResult(
+                project_id=result.project_id,
+                task_id=result.task_id,
+                task_inspection_item_id=result.task_inspection_item_id,
+                source_point_id=point_id,
+                snapshot_revision=result.snapshot_revision,
+                outcome="FAIL",
+                severity="MINOR",
+                comment="缺失",
+                recorded_by_snapshot=result.recorded_by_snapshot,
+                created_by=result.created_by,
+                updated_by=result.updated_by,
+            )
+        )
+    db_session.commit()
+    for index in range(5):
+        created = data["admin"].post(
+            f"/api/v1/inspection-plans/{data['plan_id']}/tasks",
+            json={
+                "name": f"擴大任務 {index}",
+                "item_ids": [str(data["item"].id)],
+            },
+        )
+        assert created.status_code == 201, created.text
+    large = [select_count(client, path)[0] for client, path in paths]
+    assert large == small
+    detail = data["admin"].get(paths[1][1]).json()
+    assert len(detail["tasks"]) == 6
+    task = next(t for t in detail["tasks"] if t["id"] == data["task_id"])
+    assert task["has_defects"] is True
+    assert task["defect_count"] == 101
+    assert (
+        data["field"].get(paths[0][1]).json()["summary"]["fail_count"] == 101
+    )
+    print(f"CMV T3 SELECT 3→103 points, 1→6 tasks: {small} → {large}")

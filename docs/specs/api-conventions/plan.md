@@ -46,7 +46,7 @@
 - **`python-multipart` 是新依賴**：T3 要先確認版本與授權，並在 PR 說明寫清楚新增理由；與其他同時新增後端依賴的 PR 衝突時，依共用檔案規則先合併者優先。
 - **第一個真正的 multipart 上傳端點還沒實作**：API-AC06 目前只證明慣例可行，不是端到端驗證；日後 `field-evidence` 等規格加入真實端點時，**應**在自己的 `plan.md` 補一份對照驗證，本計畫不代管。
 - **`error.fields` 洩漏原始輸入值**：框架的驗證錯誤預設帶 `input`、`msg`、`ctx`；T7 只取 `loc` 與錯誤類型，以測試用 sentinel 驗證回應與日誌都不含請求值（RG-M17）。
-- **`error.details` 維持現行契約**：目前是字串陣列。未來由 `completion-validation` T3 擴為物件並定義形狀，同步所有使用 `error.details` 的規格（含 `template-system` TPL-R14）及使用者；不預設由先合併者決定，也不將欄位錯誤放進 `details`（欄位錯誤使用 API-R10～R15 的 `error.fields`）。
+- **`error.details` 物件擴充**：`completion-validation` T3（#878）定義 `problems`（完成缺項）與 `reason`（FEV 固定原因碼）；其他既有端點保持字串陣列（含 TPL-R14）。所有讀取者須接受兩種形狀；欄位錯誤仍使用 API-R10～R15 的頂層 `error.fields`。
 - **欄位路徑與前端表單欄位識別對不上**：JSON Pointer 的陣列索引是送出當下的順序；前端若在送出後重排項次，路徑會指錯欄位。T8 的對應工具以送出時的順序為準，對不到時併入一般錯誤，不推測。
 - **只做可定位的 422**：資料庫約束等錯誤仍只有 `error.code`；不要為了讓畫面好看而把它們硬對應到欄位（API-R10）。
 - **分頁與時間格式的驗證範例不代表正式清單端點的頁大小或回應 envelope 形狀**：[KD-13](../../intents/03-decisions-and-stack.md#kd-13)／[KD-14](../../intents/03-decisions-and-stack.md#kd-14) 只定案分頁機制與時間格式本身；時間格式以測試路由、cursor 排序以真實角色清單端點（受控初始資料＋已讀範圍前新增或移除資料）證明可行，實際頁大小、上限與清單回應形狀留給各清單端點的功能規格決定。

@@ -217,6 +217,8 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "location",
                 "suggested_assignee",
                 "item_summary",
+                "has_defects",
+                "defect_count",
             }
             assert row["plan_archived"] is False
         seen.extend(row["id"] for row in page["items"])

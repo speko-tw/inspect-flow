@@ -1,0 +1,70 @@
+name: Report PDF
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: report-pdf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  converter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build production and verification images
+        run: |
+          docker build --target production -t report-pdf:runtime .
+          docker build --target converter-test -t report-pdf:test .
+      - name: Verify six synthetic layouts under a read-only root
+        run: |
+          mkdir -p "$RUNNER_TEMP/report-pdf"
+          chmod 777 "$RUNNER_TEMP/report-pdf"
+          docker run --rm --read-only --network none --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 1g \
+            --tmpfs /tmp:rw,noexec,nosuid,size=512m,mode=1777 \
+            -v "$RUNNER_TEMP/report-pdf:/evidence" \
+            report-pdf:test \
+            python -m tests.fixtures.report_pdf.verify /evidence
+      - name: Measure production image size increase
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('Dockerfile').read_text()
+          start = text.index('# RPT-R17：')
+          end = text.index('# 固定 UID/GID', start)
+          # 對照保留既有時區安裝與清理，只排除新增轉檔成本。
+          baseline = text[start:end].replace(
+              'tzdata libreoffice-writer fonts-noto-cjk fontconfig',
+              'tzdata',
+          ).replace('    && fc-cache -f ' + chr(92) + '\n', '')
+          Path('/tmp/report-pdf-baseline.Dockerfile').write_text(
+              text[:start] + baseline + text[end:]
+          )
+          PY
+          docker build --target production \
+            -f /tmp/report-pdf-baseline.Dockerfile -t report-pdf:baseline .
+          old=$(docker image inspect report-pdf:baseline --format '{{.Size}}')
+          new=$(docker image inspect report-pdf:runtime --format '{{.Size}}')
+          {
+            echo "baseline_bytes=$old"
+            echo "runtime_bytes=$new"
+            echo "increase_bytes=$((new-old))"
+          } | tee "$RUNNER_TEMP/report-pdf/image-size.txt"
+          cat "$RUNNER_TEMP/report-pdf/image-size.txt" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve synthetic PDFs and page previews
+        if: always()
+        # v7，固定完整 SHA；只上傳合成資料。
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: report-pdf-evidence
+          path: ${{ runner.temp }}/report-pdf
+          if-no-files-found: error
+          retention-days: 7

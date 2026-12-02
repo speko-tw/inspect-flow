@@ -1,6 +1,7 @@
 // 使用者與公司管理 API（DOM-R04、DOM-R05、DOM-R06、DOM-R14）。
 
 import {
+  errorDetailStrings,
   HttpError,
   httpErrorMessage,
   listAllPages as listAllHttpPages,
@@ -369,8 +370,7 @@ export function managementErrorMessage(error: unknown): string {
   if (
     error instanceof ManagementApiError &&
     error.code === 'request.validation_failed' &&
-    Array.isArray(error.details) &&
-    error.details.includes(batchLimitMessage)
+    errorDetailStrings(error.details).includes(batchLimitMessage)
   ) {
     return batchLimitMessage
   }

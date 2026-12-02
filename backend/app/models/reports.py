@@ -50,6 +50,21 @@ class ReportSeries(AuditMixin, TimestampedBase):
     )
 
 
+class ReportSequence(AuditMixin, TimestampedBase):
+    """RPT-R10：保存每個專案已配發序號的高水位，不受文件改名影響。"""
+
+    __tablename__ = "report_sequences"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    last_sequence: Mapped[int] = mapped_column(nullable=False, default=0)
+    __table_args__ = (
+        UniqueConstraint("project_id"),
+        CheckConstraint("last_sequence >= 0", name="sequence_nonnegative"),
+    )
+
+
 class Report(AuditMixin, TimestampedBase):
     """RPT-R11～R15：每列是一個版次，編號只從系列讀取。"""
 
@@ -70,6 +85,11 @@ class Report(AuditMixin, TimestampedBase):
     snapshot_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     form_revision: Mapped[int] = mapped_column(
         nullable=False, default=1, server_default="1"
+    )
+    # RPT-R02：文字覆寫只屬於本報告，不回寫查核來源或樣板。
+    name_override: Mapped[str | None] = mapped_column(String(200))
+    text_overrides_json: Mapped[dict[str, str]] = mapped_column(
+        JSON(none_as_null=True), nullable=False, default=dict
     )
     # RPT-R12：失敗或來源異動不能讓舊預覽誤成可核發。
     preview_stale: Mapped[bool] = mapped_column(

@@ -61,7 +61,7 @@
 - **快照結構與更正**：Snapshot 必須保存建立時需求；KD-55 的「不要」重新查核是明確更正例外，需確保結果、照片與狀態不變且有可追溯紀錄。欄位採明確欄位或關聯子表為**規格設計（非負責人裁定）**，實作前確認不破壞歷史追溯。
 - **專案項目修改範圍**：KD-55 只影響同專案使用該項次的任務；若跨 Plan，必須確保查全所有關聯，而不是只查目前頁面或目前 Plan。
 - **取消與完成判定**：未派出的 `DRAFT` Task 可刪除、不可取消；派出後未完成 Task 可取消及恢復，完成 Task 不可取消。恢復時若標準變更，改用目前標準並將被修改項目的舊結果標示待重查；此行為依裁定 5970733042。恢復沿用取消權限、不要求恢復原因為規格設計。草稿 Task 阻止 Plan 完成且不算已取消；零 Task 維持 `DRAFT`，全取消且至少一筆為 `CANCELLED`，有完成且其餘取消為 `COMPLETED`。取消封存後依當前 Task 重算 Plan。
-- **報告與 Evidence 範圍**：Report 狀態依 KD-74 與 `report-delivery` 定義；G-07 已裁定的照片快照規則及待團隊採納的 RPT-R12 草稿實體方案都不屬本計畫。本規格不可自行補足 Evidence 刪除（依 KD-62）或 Report 狀態政策。
+- **報告與 Evidence 範圍**：Report 狀態依 KD-75 與 `report-delivery` 定義；G-07 已裁定的照片快照規則及待團隊採納的 RPT-R12 草稿實體方案都不屬本計畫。本規格不可自行補足 Evidence 刪除（依 KD-62）或 Report 狀態政策。
 - **共用檔案競爭**：Plan／Task models、router 註冊、權限表及 migration 都可能與其他 P4 工作重疊；開 task 時需依最新 main 及 issue 狀態確認，不以本草稿推定可同波。
 
 ## 驗證（Proof）
@@ -148,3 +148,67 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 - 修改頁依三支獨立寫入 API 分成地點、建議指派、項目三頁，以 section 查詢參數保留可重新整理的網址；避免多請求部分成功被誤認為整份成功。
 - 來源與測試：`frontend/src/admin/planning/PlanningPage.tsx`、`PlanningPage.test.tsx`、`PlanningRoutes.test.tsx`；路由註冊 `frontend/src/admin/AdminPage.tsx`、`frontend/src/admin/AdminPage.test.tsx`、`frontend/src/routes.ts`、`frontend/src/routes.test.ts`；E2E `demo/e2e/walkthrough.mjs`、`demo/e2e/template-acceptance.mjs`，其餘僅同步上述三份規格。
 - 驗證保留原有派送、檢查、停用建議指派提示、既有任務排除本筆、封存唯讀與 IP-R23～R26 斷言，新增直接網址權限、重新整理、返回、未儲存與草稿清除；執行完整 make check、E2E 與桌面／行動版視覺驗收。
+
+
+## #778 查核逾期
+
+依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖 KD-74，於本任務同一 PR 同步規格與實作。
+
+| 工作 | 範圍與依賴 | 驗收 |
+|---|---|---|
+| 日期資料 | InspectionPlan 新增可空 DATE；migration 接最新 main head，升降版不重建父表或影響 Task／Snapshot；合併前 main 新增 migration 時調整 down_revision | DOM-AC82 |
+| 設定與稽核 | 計畫 create／patch／read；沿用建立與管理權限、封存守門、同交易單一稽核入口；日期清空與 no-op | IP-AC30、ALG-AC32 |
+| 主管總覽 | 查核模組提供受限投影與固定數量批次查詢，主管只讀；日期採 Asia/Taipei，未派出阻止完成；分頁與完整範圍計數 | ADM-AC57～ADM-AC59 |
+| 前端 | 沿用既有計畫表單加選填日期與離頁保護；總覽獨立區塊，展開明細與分頁／重試；日期前後值白話稽核 | IP-AC31、ADM-AC59、ALG-AC32 |
+
+以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
+
+
+<a id="issue-778-files"></a>
+### 檔案責任（#778）
+
+下列為本工作單的完整責任範圍；產物、log、截圖不進 repo。
+
+- `Dockerfile`
+- `backend/alembic/versions/e778a1b2c3d4_plan_completion_date.py`
+- `backend/app/api/v1/admin_dashboard.py`
+- `backend/app/api/v1/inspection_planning.py`
+- `backend/app/models/inspection_planning.py`
+- `backend/app/services/admin_dashboard.py`
+- `backend/app/services/inspection_planning.py`
+- `backend/tests/api/test_overdue_plans.py`
+- `backend/tests/db/test_overdue_plans_postgresql.py`
+- `backend/tests/db/test_plan_completion_date_migration.py`
+- `backend/tests/services/test_audit.py`
+- `docs/intents/01-overview.md`
+- `docs/intents/03-decisions-and-stack.md`
+- `docs/intents/07-permission-model.md`
+- `docs/intents/README.md`
+- `docs/specs/README.md`
+- `docs/specs/admin-dashboard/plan.md`
+- `docs/specs/admin-dashboard/spec.md`
+- `docs/specs/audit-log/plan.md`
+- `docs/specs/audit-log/spec.md`
+- `docs/specs/domain-model/plan.md`
+- `docs/specs/domain-model/spec.md`
+- `docs/specs/inspection-planning/plan.md`
+- `docs/specs/inspection-planning/spec.md`
+- `frontend/src/admin/audit-log/AuditChanges.test.tsx`
+- `frontend/src/admin/audit-log/AuditSnapshot.tsx`
+- `frontend/src/admin/audit-log/auditLabels.ts`
+- `frontend/src/admin/dashboard/DashboardPage.test.tsx`
+- `frontend/src/admin/dashboard/DashboardPage.tsx`
+- `frontend/src/admin/dashboard/OverduePlans.css`
+- `frontend/src/admin/dashboard/OverduePlans.test.tsx`
+- `frontend/src/admin/dashboard/OverduePlans.tsx`
+- `frontend/src/admin/dashboard/api.ts`
+- `frontend/src/admin/dashboard/fixtures/overdue-plans-contract.json`
+- `frontend/src/admin/planning/PlanningPage.test.tsx`
+- `frontend/src/admin/planning/PlanningPage.tsx`
+- `frontend/src/admin/planning/PlanningRoutes.test.tsx`
+- `frontend/src/admin/planning/api.mock.ts`
+- `frontend/src/admin/planning/api.ts`
+
+### #778 整合回歸補充
+
+稽核目錄的專案事件完整性測試同步列入 `inspection_plan` 與改期事件，保留事件集合及 `project_scoped` 集合完全相等的斷言，避免新增事件漏標專案脈絡。

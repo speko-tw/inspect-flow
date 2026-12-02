@@ -8,11 +8,11 @@
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T1 | Report 資料模型與 migration：列出 ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
+| T1 | Report 資料模型與 migration：列出 ReportSequence、ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部十張新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
 | T2 | 產製流程串接與 API：快照→View Model→DOCX→PDF→Storage→狀態；建立產製、重試、核發、下載、取代舊版端點與權限檢查；實作來源 revision/hash compare-and-swap，將來源更新及核發競態納入同一驗收契約 | Report pipeline、Report API/router/permission registry、API 與整合 tests | T1；DOCX renderer 與 PDF converter 契約完成 | RPT-AC10～AC13、AC17～AC18、AC22～AC24 | #899 |
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依團隊採納的 RPT-R06 | template service/API 子模組及 tests | T1；欄位目錄 RPT-R08；OQ-07 匯入格式獲團隊確認 | RPT-AC06、AC15 | #901 |
-| T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
+| T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
 | T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
 | T7-A | 公司角色映射、預設候選優先順序、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | #873 Company 欄位；候選策略依 RPT-R09 | RPT-AC08、AC20 | #904 |
 | T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
@@ -20,6 +20,8 @@
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
 | T9-B | 樣板匯入／啟用 UI | `frontend/src/admin/reports/ReportTemplate*`、樣板路由與 tests | T4；重大畫面原型先依 README 核可；API 契約完成 | RPT-AC06～AC07、AC22 | #908 |
 | T10 | 預覽下載／列印、已核發與被取代版本下載、核發及狀態 UI | `frontend/src/admin/reports/ReportVersion*`、`ReportPreview*`、核發路由與 tests | T2、T5、T6；API 契約完成 | RPT-AC11～AC13、AC17、AC22 | #909 |
+
+T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字覆寫欄位，以落實 RPT-AC05；查核結果、實測值與照片仍唯讀。此為既有行為的資料欄位澄清，由 T1 的 #898 PR 同步更新 RPT-R20，不新增需求或改變任務歸屬。
 
 ## 並行分組
 
@@ -36,7 +38,7 @@
 ## 共用檔案與責任界線
 
 T1 實作檔案對應（#898，計畫調整）：模型為 `backend/app/models/reports.py`，
-並於既有 `backend/app/models/__init__.py` 註冊九個模型；狀態與系列政策為
+並於既有 `backend/app/models/__init__.py` 註冊十個模型；狀態與系列政策為
 `backend/app/services/report_state.py`；單一 migration 為
 `backend/alembic/versions/a898d1e2f3a4_add_report_delivery_models.py`；
 雙資料庫驗收為 `backend/tests/db/test_reports.py`，替身狀態驗收為

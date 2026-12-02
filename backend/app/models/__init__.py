@@ -41,6 +41,7 @@ from app.models.reports import (
     ReportGenerationAttempt,
     ReportPhotoReference,
     ReportSelection,
+    ReportSequence,
     ReportSeries,
     ReportSnapshot,
     ReportTemplate,
@@ -48,6 +49,7 @@ from app.models.reports import (
 )
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
+from app.models.task_corrections import TaskCorrection
 from app.models.template_suggestions import (
     TemplateSuggestion,
     TemplateSuggestionReview,
@@ -79,10 +81,12 @@ __all__ = [
     "ReportGenerationAttempt",
     "ReportPhotoReference",
     "ReportSelection",
+    "ReportSequence",
     "ReportSeries",
     "ReportSnapshot",
     "ReportTemplate",
     "ReportTemplateVersion",
+    "TaskCorrection",
     "AuditLog",
     "AuthSession",
     "Company",

@@ -23,6 +23,7 @@ from app.models import (
     ReportGenerationAttempt,
     ReportPhotoReference,
     ReportSelection,
+    ReportSequence,
     ReportSeries,
     ReportSnapshot,
     ReportTemplate,
@@ -48,6 +49,7 @@ from tests.db.conftest import create_root_user_with_company
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 _MODELS = (
+    ReportSequence,
     ReportSeries,
     Report,
     ReportSnapshot,
@@ -248,7 +250,7 @@ def test_schema_fields_and_circular_foreign_keys(world):
     ):
         assert fk in {f["name"] for f in inspector.get_foreign_keys(table)}
     assert "document_number" not in Report.__table__.columns
-    assert len(_MODELS) == 9
+    assert len(_MODELS) == 10
 
 
 def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
@@ -335,6 +337,71 @@ def test_default_number_is_project_scoped_and_does_not_regress(world):
         actor_id=actor.id,
     )
     assert other_report.document_number == "RPT-000001"
+
+
+def test_default_number_does_not_regress_after_renamed_draft_is_cancelled(
+    world,
+):
+    session, actor, *_ = world
+    _draft(world)
+    renamed = _draft(world)
+    rename_document(session, renamed, "CUSTOM", actor_id=actor.id)
+    cancel_draft(session, renamed, actor_id=actor.id)
+
+    assert _draft(world).document_number == "RPT-000003"
+
+
+def test_default_number_advances_past_higher_explicit_rename(world):
+    session, actor, *_ = world
+    renamed = _draft(world)
+    rename_document(session, renamed, "RPT-000010", actor_id=actor.id)
+    rename_document(session, renamed, "CUSTOM", actor_id=actor.id)
+    cancel_draft(session, renamed, actor_id=actor.id)
+
+    assert _draft(world).document_number == "RPT-000011"
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "RPT-2147483648",
+        "RPT-9223372036854775807",
+        "RPT-9223372036854775808",
+        "RPT-" + "9" * 96,
+    ],
+)
+def test_numeric_custom_numbers_above_integer_range_do_not_break_defaults(
+    world, number
+):
+    session, *_ = world
+    assert _draft(world, number).document_number == number
+    session.commit()
+
+    assert _draft(world).document_number == "RPT-000001"
+
+
+def test_default_number_at_integer_limit_fails_with_report_state_error(world):
+    session, *_ = world
+    _draft(world, "RPT-2147483646")
+    session.commit()
+
+    last_valid = _draft(world)
+    assert last_valid.document_number == "RPT-2147483647"
+    session.commit()
+
+    with pytest.raises(ReportStateError, match="NUMBER_SEQUENCE_EXHAUSTED"):
+        _draft(world)
+
+
+def test_large_renamed_number_does_not_break_default_after_commit(world):
+    session, actor, *_ = world
+    report = _draft(world)
+    rename_document(
+        session, report, "RPT-9223372036854775808", actor_id=actor.id
+    )
+    session.commit()
+
+    assert _draft(world).document_number == "RPT-000002"
 
 
 def test_duplicate_reserved_number_revision_and_cross_project_rejected(world):
@@ -491,6 +558,103 @@ def test_revision_only_supersedes_after_success_and_cancel_rollback(world):
     assert first.issued_docx_storage_key is not None
 
 
+def test_create_revision_copies_report_form_values_and_selections(world):
+    session, actor, *_ = world
+    first = _draft(world)
+    first.name_override = "核發名稱"
+    first.text_overrides_json = {"header.project": "核發工程"}
+    _issue(world, first)
+    audit = dict(created_by=actor.id, updated_by=actor.id)
+    selection = ReportSelection(
+        report_id=first.id,
+        source_record_id=uuid4(),
+        selection_type="POINT",
+        selected=True,
+        display_order=3,
+        **audit,
+    )
+    role = ReportCompanyRoleMapping(
+        report_id=first.id,
+        role_key="owner",
+        field_overrides_json={"name": "核發公司"},
+        source_revision="r7",
+        **audit,
+    )
+    session.add_all([selection, role])
+    session.commit()
+
+    revision = create_revision(session, first, actor_id=actor.id)
+    assert revision.id is not None
+    revision_id = revision.id
+
+    assert revision.name_override == "核發名稱"
+    assert revision.text_overrides_json == {"header.project": "核發工程"}
+    copied_selection = session.scalar(
+        select(ReportSelection).where(ReportSelection.report_id == revision.id)
+    )
+    copied_role = session.scalar(
+        select(ReportCompanyRoleMapping).where(
+            ReportCompanyRoleMapping.report_id == revision.id
+        )
+    )
+    assert copied_selection is not None
+    assert (
+        copied_selection.source_record_id,
+        copied_selection.selection_type,
+        copied_selection.selected,
+        copied_selection.display_order,
+    ) == (
+        selection.source_record_id,
+        selection.selection_type,
+        selection.selected,
+        selection.display_order,
+    )
+    assert copied_role is not None
+    assert (
+        copied_role.role_key,
+        copied_role.company_id,
+        copied_role.field_overrides_json,
+        copied_role.source_revision,
+    ) == (
+        role.role_key,
+        role.company_id,
+        role.field_overrides_json,
+        role.source_revision,
+    )
+    assert selection.report_id == first.id
+    assert role.report_id == first.id
+    assert first.name_override == "核發名稱"
+    assert first.text_overrides_json == {"header.project": "核發工程"}
+    assert revision.text_overrides_json is not first.text_overrides_json
+    assert copied_role.field_overrides_json is not role.field_overrides_json
+    copied_role.field_overrides_json["name"] = "新版公司"
+    revision.text_overrides_json["header.project"] = "新版工程"
+    assert role.field_overrides_json == {"name": "核發公司"}
+    assert first.text_overrides_json == {"header.project": "核發工程"}
+    session.rollback()
+    assert session.get(Report, revision_id) is None
+    assert (
+        session.scalar(
+            select(ReportSelection).where(
+                ReportSelection.report_id == revision_id
+            )
+        )
+        is None
+    )
+    assert (
+        session.scalar(
+            select(ReportCompanyRoleMapping).where(
+                ReportCompanyRoleMapping.report_id == revision_id
+            )
+        )
+        is None
+    )
+    restored = session.get(Report, first.id)
+    assert restored is not None and restored.status == "ISSUED"
+    assert restored.name_override == "核發名稱"
+    assert restored.text_overrides_json == {"header.project": "核發工程"}
+
+
 def test_current_issued_unique_index(world):
     session, actor, *_ = world
     first = _draft(world)
@@ -524,7 +688,7 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
     engine = session.get_bind()
     session.close()
     cfg = Config(str(_CONFIG))
-    command.downgrade(cfg, "c876a1b2c3d4")
+    command.downgrade(cfg, "c879a1b2c3d4")
     assert not {m.__tablename__ for m in _MODELS} & set(
         inspect(engine).get_table_names()
     )
@@ -683,3 +847,23 @@ def test_snapshot_capture_failure_can_persist_attempt_without_snapshot(world):
         with session.begin_nested():
             attempt.status = "SUCCEEDED"
             session.flush()
+
+
+def test_report_text_overrides_are_report_scoped(world):
+    """RPT-AC05：文字覆寫只保存於各自 Report。"""
+    session, *_ = world
+    first = _draft(world)
+    second = _draft(world)
+    first.name_override = "第一份報告"
+    first.text_overrides_json = {"header.project": "第一工程"}
+    second.name_override = "第二份報告"
+    session.flush()
+
+    session.expire_all()
+    first = session.get(Report, first.id)
+    second = session.get(Report, second.id)
+    assert first is not None and second is not None
+    assert first.name_override == "第一份報告"
+    assert first.text_overrides_json == {"header.project": "第一工程"}
+    assert second.name_override == "第二份報告"
+    assert second.text_overrides_json == {}
