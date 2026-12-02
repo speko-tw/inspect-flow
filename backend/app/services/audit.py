@@ -1378,3 +1378,18 @@ register_audit_event(
     nullable_fields=("reason",),
     project_scoped=True,
 )
+
+register_audit_event(
+    "inspection_result.follow_up_registered",
+    entity_type="inspection_result",
+    kind=AuditEventKind.CREATED,
+    fields=(
+        "project_id",
+        "task_id",
+        "point_id",
+        "outcome",
+        "note",
+        "photo_count",
+    ),
+    project_scoped=True,
+)

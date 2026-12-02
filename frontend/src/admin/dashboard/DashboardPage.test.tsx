@@ -440,7 +440,9 @@ describe('Dashboard 頁面', () => {
 it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', async () => {
   setup()
   await screen.findByRole('region', { name: '查核逾期' })
-  expect(api.listOverduePlans).toHaveBeenCalledWith(undefined)
+  await waitFor(() =>
+    expect(api.listOverduePlans).toHaveBeenCalledWith(undefined),
+  )
   fireEvent.click(await screen.findByText('展開逾期明細'))
   expect(document.querySelector('.dashboard-overdue details')).toHaveAttribute(
     'open',
@@ -465,7 +467,9 @@ it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', asyn
 it('專案檢視者將 projectId 傳給逾期區塊', async () => {
   setup(false)
   await screen.findByRole('region', { name: '查核逾期' })
-  expect(api.listOverduePlans).toHaveBeenCalledWith('project-1')
+  await waitFor(() =>
+    expect(api.listOverduePlans).toHaveBeenCalledWith('project-1'),
+  )
   expect(api.listOverduePlans).not.toHaveBeenCalledWith(undefined)
 })
 
