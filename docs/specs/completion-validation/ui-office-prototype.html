@@ -95,11 +95,12 @@
         background: #f3f5f7;
         color: #536176;
       }
-      .void {
-        border-left: 4px solid #b42318;
-        padding: 10px;
-        background: #fff5f4;
-      }
+      .void { border-left: 4px solid #b42318; padding: 10px; background: #fff5f4; }
+      .severity-low { border-color: #b78100; background: #fff6d8; color: #704f00; }
+      .severity-high { border-color: #b42318; background: #fff0ef; color: #a21c16; }
+      .thumb-row { display: flex; gap: 8px; margin: 8px 0 16px; }
+      .thumb { position: relative; min-width: 60px; min-height: 54px; padding: 6px; border: 2px solid transparent; border-radius: 5px; background: #dfe6ee; }
+      .thumb[aria-current="true"] { border-color: #174f9a; }
       button {
         border: 1px solid #8290a3;
         border-radius: 5px;
@@ -123,6 +124,9 @@
         border-radius: 6px;
         background: #f8faff;
       }
+      .warning { border: 2px solid #b78100; background: #fff6d8; color: #4d3900; }
+      .warning::before { content: "⚠ "; font-weight: 800; }
+      .warning .actions { margin-top: 10px; }
       .success {
         border-color: #16834a;
         background: #eaf7ef;
@@ -142,7 +146,7 @@
         text-align: left;
         min-height: 66px;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto auto 18px;
+        grid-template-columns: 24px minmax(0, 1fr) auto auto auto 18px;
         gap: 8px;
         align-items: center;
         margin: 6px 0;
@@ -225,21 +229,28 @@
           padding: 13px;
         }
         .item-list button {
-          grid-template-columns: minmax(0, 1fr) auto 14px;
+          grid-template-columns: 24px minmax(0, 1fr) auto 14px;
           grid-template-rows: auto auto;
           gap: 5px;
         }
+        .item-list .item-number { grid-column: 1; grid-row: 1 / span 2; }
+        .item-list .item-title { grid-column: 2; grid-row: 1; }
+        .item-list .outcome-status { grid-column: 3; grid-row: 1; }
+        .item-list .follow-status { grid-column: 2; grid-row: 2; }
+        .item-list .photo-count { grid-column: 3; grid-row: 2; }
+        .item-list .chevron { grid-column: 4; grid-row: 1 / span 2; }
         .item-list .photo-count {
           display: block;
           grid-column: 1;
           grid-row: 2;
         }
         .item-list button > span:last-child {
-          grid-column: 3;
+          grid-column: 5;
           grid-row: 1 / span 2;
         }
         .actions {
-          gap: 5px;
+          gap: 8px;
+          flex-wrap: wrap;
         }
         .actions button {
           font-size: 0.88rem;
@@ -282,10 +293,12 @@
           background: #252e3d;
           color: #c5cfdd;
         }
-        .void {
-          background: #351f21;
-          color: #ffd8d4;
-        }
+        .void { background: #351f21; color: #ffd8d4; }
+        .warning { border-color: #d4a72c; background: #3b3215; color: #ffec9d; }
+        .severity-low { background: #3b3215; color: #ffec9d; }
+        .severity-high { background: #3b211f; color: #ffd8d4; }
+        .thumb { background: #344155; color: #e7ebf2; }
+        .thumb[aria-current="true"] { border-color: #8ab4f8; }
         header,
         .primary {
           background: #06245f !important;
@@ -335,7 +348,7 @@
           <h1>示範大樓機電聯合自主檢查</h1>
           <div class="row">
             <span id="taskStateBadge" class="badge">已完成</span
-            ><span id="defectBadge" class="badge bad">有缺失（1）</span>
+            ><span id="defectBadge" class="badge bad"></span><span id="recheckCount" class="badge todo" hidden></span>
           </div>
           <p>現場檢查：王小明｜完成時間：2026/11/30 09:31</p>
         </article>
@@ -345,11 +358,7 @@
           <option value="issues">不符合與待改善</option>
           <option value="recheck">待補查</option>
         </select>
-        <p>
-          已改善 <strong id="improved">0</strong>／<span id="defectCount"
-            >1</span
-          >
-        </p>
+        <p id="issueSummary" hidden>不符合 <strong id="defectCount">0</strong> 項，已改善 <strong id="improved">0</strong> 項</p>
         <ul id="results" class="item-list"></ul>
         <section class="card">
           <h2>示範情境</h2>
@@ -360,8 +369,8 @@
           </select>
           <p class="muted">示範標準變更只作用於本任務。</p>
           <button id="changeStandard">模擬標準變更</button>
-          <div id="changePrompt" class="notice" hidden>
-            <p>確認重查？變更項次的舊結果會作廢保留，並標示待補查。</p>
+          <div id="changePrompt" class="notice warning" hidden>
+            <p>將有 1 個項次改為待補查，任務會回到進行中；舊結果、原因與照片保留於作廢紀錄。</p>
             <div class="actions">
               <button id="cancelChange">留在目前頁面</button
               ><button id="confirmChange" class="primary">確認重查</button>
@@ -372,10 +381,8 @@
       <section id="detail" hidden>
         <article class="card">
           <h1 id="detailTitle"></h1>
-          <p>
-            <span id="outcome" class="badge bad"></span>
-            <span id="severity" class="badge"></span>
-          </p>
+          <div id="voidPrompt" class="notice warning" hidden></div>
+          <p class="row"><span id="outcome" class="badge bad"></span><span id="followStatusBadge" class="badge"></span><span id="severity" class="badge"></span></p>
           <p><strong>實測值：</strong><span id="measurement"></span></p>
           <p><strong>不符合原因：</strong><span id="reason"></span></p>
           <div id="voidHistory" class="void" hidden></div>
@@ -384,33 +391,30 @@
             <div>
               <div id="fieldPhoto" class="photo">現場照片占位圖</div>
               <p id="fieldMeta"></p>
-              <button id="fieldPrev">上一張現場照片</button
-              ><button id="fieldNext">下一張現場照片</button>
+              <div id="fieldThumbs" class="thumb-row"></div>
+              <div class="actions"><button id="fieldPrev">上一張現場照片</button><button id="fieldNext">下一張現場照片</button></div>
             </div>
             <div>
               <div id="followPhoto" class="photo">改善照片占位圖</div>
               <p id="followMeta"></p>
-              <button id="followPrev">上一張改善照片</button
-              ><button id="followNext">下一張改善照片</button>
+              <div id="followThumbs" class="thumb-row"></div>
+              <div class="actions"><button id="followPrev">上一張改善照片</button><button id="followNext">下一張改善照片</button></div>
             </div>
           </div>
-          <h2>改善歷程</h2>
           <details id="history">
             <summary id="historyLabel"></summary>
             <div id="historyRows"></div>
           </details>
           <h2>更正紀錄</h2>
           <div id="correctionHistory"></div>
-          <h2>作廢歷史</h2>
           <div id="voidDetail">尚無作廢紀錄。</div>
         </article>
-        <button id="openFollow" class="primary">登記改善複查</button
-        ><button id="backResults">返回結果清單</button>
+        <div class="actions"><button id="openFollow" class="primary">登記改善複查</button><button id="backResults">‹ 返回結果清單</button></div>
       </section>
       <section id="followPage" hidden>
         <article class="card">
           <h1>登記改善複查</h1>
-          <p id="followTarget"></p>
+          <p id="lastFollow"></p><p id="followTarget"></p>
         </article>
         <div class="field">
           <label for="followStatus">複查結果</label
@@ -427,10 +431,10 @@
           <p id="noteError" class="error-text" hidden></p>
         </div>
         <div id="followPhotoField" class="field" hidden>
-          <label>改善照片</label>
+          <label>改善照片（已改善時必填，至少 1 張）</label>
           <div class="row">
             <span id="followPhotoCount">0 張</span
-            ><button id="addFollowPhoto">加入示範照片</button>
+            ><button id="addFollowPhoto">加入示範照片</button><button id="removeFollowPhoto">移除最後一張</button>
           </div>
           <p id="followPhotoError" class="error-text" hidden></p>
         </div>
@@ -438,7 +442,7 @@
           <p>複查內容尚未儲存。</p>
           <div class="actions">
             <button id="stayFollow">留在登記頁</button
-            ><button id="discardFollow">放棄登記，返回項次</button>
+            ><button id="discardFollow">放棄登記，返回項次詳情</button>
           </div>
         </div>
         <div class="actions">
@@ -473,14 +477,14 @@
                 status: "改善中",
                 note: "已安排增設吊架，待複查。",
                 photos: 1,
-                when: "2026/12/03 15:10",
+                when: "2026/12/01 15:10",
                 by: "王小明",
               },
               {
                 status: "改善中",
                 note: "材料已到場，預計今日完成。",
                 photos: 0,
-                when: "2026/12/04 08:40",
+                when: "2026/12/02 08:40",
                 by: "王小明",
               },
             ],
@@ -550,14 +554,6 @@
           },
         ];
         items[1].follow[1].photos = 0;
-        items[1].corrections = [
-          {
-            changes: ["實測值：265 cm → 266 cm"],
-            reason: "依原始量測紀錄校正輸入誤植",
-            when: "2026/11/30 09:50",
-            by: "王小明",
-          },
-        ];
         let page = "project",
           active = 1,
           filter = "all",
@@ -579,7 +575,7 @@
               task: "返回專案清單",
               oldTask: "返回專案清單",
               detail: "返回結果清單",
-              followPage: "返回項次",
+              followPage: "返回項次詳情",
             }[name] || "返回專案清單";
           $("feedback").hidden = true;
           window.scrollTo(0, 0);
@@ -599,26 +595,17 @@
               b = document.createElement("button"),
               li = document.createElement("li");
             if (
-              (filter === "issues" && x.result !== "不符合") ||
+              (filter === "issues" && (x.result !== "不符合" || isRecheck)) ||
               (filter === "recheck" && !isRecheck)
             )
               return;
-            b.innerHTML =
-              "<strong>" +
-              x.name +
-              "｜" +
-              x.place +
-              "</strong><span class='" +
-              (isRecheck
-                ? "badge todo"
-                : x.result === "不符合"
-                  ? "badge bad"
-                  : "badge") +
-              "'>" +
-              (isRecheck ? "待補查：" + x.voids.at(-1).reason : x.result) +
-              "</span><span class='photo-count'>照片 " +
-              x.photos +
-              " 張</span><span>›</span>";
+            const improved = !isRecheck && x.result === "不符合" && x.follow.at(-1)?.status === "已改善";
+            const followText = isRecheck ? "" : improved ? "已改善 ✓" : x.result === "不符合" ? (x.follow.length ? "改善中" : "待改善") : "";
+            b.innerHTML = "<span class='item-number'>" + (n + 1) + "</span><strong class='item-title'>" + x.name + "｜" + x.place +
+              "</strong><span class='outcome-status " + (isRecheck ? "badge todo" : x.result === "不符合" ? "badge bad" : "badge") + "'>" +
+              (isRecheck ? "待補查" : x.result) + "</span><span class='follow-status badge " + (improved ? "" : "todo") + "'" +
+              (followText ? "" : " hidden") + ">" + followText +
+              "</span><span class='photo-count'>照片 " + x.photos + "／" + x.photos + " 張</span><span class='chevron'>›</span>";
             b.onclick = () => {
               active = n;
               show("detail");
@@ -636,23 +623,30 @@
               ? "進行中・待現場補查"
               : "已完成";
             $("changeStandard").hidden = !canWrite();
-            $("defectCount").textContent = String(
-              items.filter((x) => x.result === "不符合").length,
-            );
-            $("improved").textContent = String(
-              items.filter((x) => x.follow.at(-1)?.status === "已改善")
-                .length,
-            );
-            $("defectBadge").textContent =
-              "有缺失（" +
-              items.filter((x) => x.result === "不符合").length +
-              "）";
+            const activeDefects = items.filter((x) => x.result === "不符合" && !x.voids.length);
+            const improved = activeDefects.filter((x) => x.follow.at(-1)?.status === "已改善").length;
+            const rechecks = items.filter((x) => x.voids.length).length;
+            $("defectCount").textContent = String(activeDefects.length);
+            $("improved").textContent = String(improved);
+            $("issueSummary").hidden = filter !== "issues";
+            $("defectBadge").hidden = activeDefects.length === 0;
+            $("defectBadge").textContent = "缺失 " + activeDefects.length + "，已改善 " + improved;
+            $("recheckCount").hidden = rechecks === 0;
+            $("recheckCount").textContent = "待補查 " + rechecks + " 項";
           }
           if (page === "detail") {
             const x = items[active];
             $("detailTitle").textContent = x.name + "｜" + x.place;
             $("outcome").textContent = x.voids.length ? "待補查" : x.result;
             $("severity").textContent = "嚴重度：" + x.severity;
+            $("severity").className = "badge " + (x.severity === "嚴重" ? "severity-high" : x.severity === "一般" || x.severity === "輕微" ? "severity-low" : "todo");
+            $("followStatusBadge").hidden = x.result !== "不符合" || x.voids.length > 0;
+            const latestFollow = x.follow.at(-1)?.status;
+            $("followStatusBadge").textContent =
+              latestFollow === "已改善" ? "已改善 ✓" : latestFollow || "待改善";
+            $("followStatusBadge").className = "badge " + (x.follow.at(-1)?.status === "已改善" ? "" : "todo");
+            $("voidPrompt").hidden = !x.voids.length;
+            $("voidPrompt").textContent = x.voids.length ? "此項次已作廢，等待現場補查。" : "";
             $("measurement").textContent = x.measure;
             $("reason").textContent = x.reason;
             $("voidHistory").hidden = !x.voids.length;
@@ -660,7 +654,7 @@
               .map(
                 (v) =>
                   "作廢：" +
-                  v.reason +
+                  v.reason + "｜" + v.standardBefore + " → " + v.standardAfter + "｜" + v.by +
                   "｜原結果：" +
                   v.result +
                   "｜原實測值：" +
@@ -675,7 +669,7 @@
               ? x.voids
                   .map(
                     (v) =>
-                      v.reason +
+                      v.reason + "｜" + v.standardBefore + " → " + v.standardAfter + "｜" + v.by +
                       "｜原結果：" +
                       v.result +
                       "｜原實測值：" +
@@ -690,9 +684,10 @@
             $("openFollow").hidden =
               x.result !== "不符合" || changed || !canWrite();
             const f = x.follow;
-            $("historyLabel").textContent = "複查歷程（" + f.length + " 筆）";
+            $("historyLabel").textContent = "改善複查歷程（" + f.length + " 筆）";
             $("historyRows").replaceChildren(
-              ...f.map((v, entryIndex) => {
+              ...[...f].reverse().map((v) => {
+                const entryIndex = f.indexOf(v);
                 const row = document.createElement("div");
                 const p = document.createElement("p");
                 p.textContent =
@@ -708,7 +703,8 @@
                 row.append(p);
                 for (let n = 0; n < v.photos; n++) {
                   const button = document.createElement("button");
-                  button.textContent = "查看改善照片 " + (n + 1);
+                  button.className = "thumb";
+                  button.textContent = "照片 " + (n + 1);
                   button.onclick = () => {
                     repairPhoto = photoIndexFor(entryIndex, n);
                     photoInfo();
@@ -766,21 +762,29 @@
             (fieldPhoto + 1) +
             "/" +
             Math.max(1, x.photos) +
-            "｜" +
-            x.name +
-            "現場照｜2026/11/30 09:31｜王小明";
+            "｜" + x.name + "現場照｜2026/11/30 09:31｜王小明";
+          $("fieldPhoto").textContent = "現場照片 " + (fieldPhoto + 1);
+          $("followPhoto").textContent = photo ? "改善照片 " + (repairPhoto + 1) : "尚無改善照片";
           $("followMeta").textContent = photo
-            ? "改善照片 " +
-              (repairPhoto + 1) +
-              "/" +
-              photos.length +
-              "｜" +
-              items[active].name +
-              "改善照｜" +
-              photo.entry.when +
-              "｜" +
-              photo.entry.by
+            ? "改善照片 " + (repairPhoto + 1) + "/" + photos.length + "｜" +
+              items[active].name + "改善照｜" + photo.entry.when + "｜" + photo.entry.by
             : "尚無改善照片";
+          $("fieldThumbs").replaceChildren(...Array.from({ length: x.photos }, (_, n) => {
+            const button = document.createElement("button");
+            button.className = "thumb";
+            button.setAttribute("aria-current", String(fieldPhoto === n));
+            button.textContent = "現場 " + (n + 1);
+            button.onclick = () => { fieldPhoto = n; photoInfo(); };
+            return button;
+          }));
+          $("followThumbs").replaceChildren(...photos.map((entry, n) => {
+            const button = document.createElement("button");
+            button.className = "thumb";
+            button.setAttribute("aria-current", String(repairPhoto === n));
+            button.textContent = "改善 " + (n + 1);
+            button.onclick = () => { repairPhoto = n; photoInfo(); };
+            return button;
+          }));
         }
         function canWrite() {
           return selectedRole === "write";
@@ -809,7 +813,7 @@
         };
         $("filter").onchange = () => {
           filter = $("filter").value;
-          drawList();
+          draw();
         };
         $("changeStandard").onclick = () => {
           $("changePrompt").hidden = false;
@@ -821,13 +825,14 @@
           const x = items[1];
           x.voids.push({
             reason: "標準變更作廢",
-            when: "2026/12/05 09:45",
+            standardBefore: "吊架間距 ≤ 240 cm",
+            standardAfter: "吊架間距 ≤ 200 cm",
+            by: "林承安",
+            when: new Intl.DateTimeFormat("zh-TW", { year: "numeric", calendar: "gregory", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()),
             result: x.result,
             measure: x.measure,
             photos: x.photos,
           });
-          x.result = "";
-          x.reason = "";
           changed = true;
           $("changePrompt").hidden = true;
           filter = "recheck";
@@ -840,6 +845,8 @@
           $("followStatus").value = "";
           $("followNote").value = "";
           $("followPhotoCount").textContent = "0 張";
+          const prior = items[active].follow.at(-1);
+          $("lastFollow").textContent = prior ? "上次登記：" + prior.status + "｜" + prior.when + "｜" + prior.by : "尚無改善複查紀錄";
           $("followTarget").textContent =
             items[active].name +
             "｜" +
@@ -868,10 +875,11 @@
         };
         $("addFollowPhoto").onclick = () => {
           followPhotos++;
-          $("followPhotoCount").textContent = followPhotos + " 張示範照片";
+          $("followPhotoCount").textContent = followPhotos + " 張";
           $("followPhotoError").hidden = true;
           followDirty = true;
         };
+        $("removeFollowPhoto").onclick = () => { followPhotos = Math.max(0, followPhotos - 1); $("followPhotoCount").textContent = followPhotos + " 張"; followDirty = true; };
         function cancelFollow() {
           if (followDirty) {
             $("leaveFollow").hidden = false;
@@ -911,7 +919,7 @@
               $("followStatus").value === "IMPROVED" ? "已改善" : "改善中",
             note: $("followNote").value.trim(),
             photos: followPhotos,
-            when: "2026/12/04 10:00",
+            when: new Intl.DateTimeFormat("zh-TW", { year: "numeric", calendar: "gregory", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()),
             by: "林承安",
           });
           followDirty = false;
@@ -954,12 +962,14 @@
           const prior = items[1];
           prior.voids.push({
             reason: "標準變更作廢",
-            when: "2026/12/05 09:45",
+            standardBefore: "吊架間距 ≤ 240 cm",
+            standardAfter: "吊架間距 ≤ 200 cm",
+            by: "林承安",
+            when: new Intl.DateTimeFormat("zh-TW", { year: "numeric", calendar: "gregory", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()),
             result: prior.result,
             measure: prior.measure,
             photos: prior.photos,
           });
-          prior.result = "";
           changed = true;
           filter = "recheck";
           $("filter").value = filter;

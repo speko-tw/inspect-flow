@@ -141,7 +141,7 @@
 | CMV-AC18 | `test_result_follow_ups.py`：照片與說明規則、目標不合法、回應與資料表沒有期限或通知欄位；改善照片不計入覆蓋數 |
 | CMV-AC19 | `test_result_follow_ups.py` 與 `test_planning_query_counts.py`：三個計數在 Task、清單、Plan 詳情一致，全部改善後 `has_defects` 仍為真；查詢數不隨任務數成長 |
 | CMV-AC20 | `test_result_follow_ups.py`：權限與狀態矩陣 |
-| CMV-AC21 | `backend/tests/api/test_results_voiding.py` 與 `test_inspection_planning_api.py`：選「要」同交易作廢結果與改善登記、Y 項目不變、Task 與 Plan 退回、補查清除旗標、中途失敗回滾 |
+| CMV-AC21 | `backend/tests/api/test_results_voiding.py` 與 `test_inspection_planning_api.py`：選「要」同交易作廢結果與改善登記、Y 項目不變、Task 與 Plan 退回、補查清除旗標、中途失敗回滾；確認作廢不計入缺失／改善數、零缺失不顯示紅標籤，待補查獨立計數 |
 | CMV-AC22 | `test_results_voiding.py`：選「不要」結果仍對得上同一項次與實測欄位且不接受增減項次、尚無結果也無照片直接用新快照、只有照片也作廢並標待重查、已取消任務恢復的同一交易才作廢、`has_result` 含結果與有效照片、選「要」時被刪除的點位連同結果作廢 |
 | CMV-AC23 | `backend/tests/db/test_inspection_results.py`：追溯查詢、唯一約束；`test_completion_validation.py` 修改範本與專案副本後驗證結果不變 |
 | CMV-AC24 | `backend/tests/db/test_migrations.py`：升級前已完成與進行中的 Task 狀態不變；`test_results_read.py` 空結構；`test_completion_validation.py` 進行中舊任務須補齊；前端測試斷言現場與內業畫面對無逐項結果的已完成任務顯示說明 |
