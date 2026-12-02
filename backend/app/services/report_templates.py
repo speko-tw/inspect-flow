@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from io import BytesIO
 from typing import BinaryIO
 from uuid import UUID
@@ -524,10 +523,10 @@ def create_template_version(
                 "TEMPLATE_VERSION_CONFLICT"
             ),
         }.get(constraint or "")
-        # SQLite 的 UNIQUE 錯誤只帶結構化 errorcode；回查業務鍵，
+        # SQLite 的 UNIQUE 錯誤只帶結構化 errorname；回查業務鍵，
         # 不把其他 constraint 或帶有表名的錯誤訊息誤判成衝突。
-        if code is None and getattr(exc.orig, "sqlite_errorcode", None) == (
-            sqlite3.SQLITE_CONSTRAINT_UNIQUE
+        if code is None and getattr(exc.orig, "sqlite_errorname", None) == (
+            "SQLITE_CONSTRAINT_UNIQUE"
         ):
             if (
                 template_id is None
