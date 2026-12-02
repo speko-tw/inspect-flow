@@ -233,21 +233,23 @@
           grid-template-rows: auto auto;
           gap: 5px;
         }
-        .item-list .item-number { grid-column: 1; grid-row: 1 / span 2; }
+        /* 手機分兩行，避免照片數擠入編號欄或標籤撐滿。 */
+        .item-list .item-number { grid-column: 1; grid-row: 1; }
         .item-list .item-title { grid-column: 2; grid-row: 1; }
         .item-list .outcome-status { grid-column: 3; grid-row: 1; }
-        .item-list .follow-status { grid-column: 2; grid-row: 2; }
-        .item-list .photo-count { grid-column: 3; grid-row: 2; }
-        .item-list .chevron { grid-column: 4; grid-row: 1 / span 2; }
-        .item-list .photo-count {
-          display: block;
-          grid-column: 1;
+        .item-list .follow-status {
+          grid-column: 3;
           grid-row: 2;
+          justify-self: start;
         }
-        .item-list button > span:last-child {
-          grid-column: 5;
-          grid-row: 1 / span 2;
+        .item-list .photo-count {
+          grid-column: 1 / span 2;
+          grid-row: 2;
+          font-size: 0.85rem;
+          line-height: 1.4;
+          white-space: nowrap;
         }
+        .item-list .chevron { grid-column: 4; grid-row: 1 / span 2; }
         .actions {
           gap: 8px;
           flex-wrap: wrap;
@@ -385,7 +387,6 @@
           <p class="row"><span id="outcome" class="badge bad"></span><span id="followStatusBadge" class="badge"></span><span id="severity" class="badge"></span></p>
           <p><strong>實測值：</strong><span id="measurement"></span></p>
           <p><strong>不符合原因：</strong><span id="reason"></span></p>
-          <div id="voidHistory" class="void" hidden></div>
           <h2>現場照片與改善照片</h2>
           <div class="photo-pair">
             <div>
@@ -405,7 +406,7 @@
             <summary id="historyLabel"></summary>
             <div id="historyRows"></div>
           </details>
-          <h2>更正紀錄</h2>
+          <h2>更正與作廢紀錄</h2>
           <div id="correctionHistory"></div>
           <div id="voidDetail">尚無作廢紀錄。</div>
         </article>
@@ -649,22 +650,6 @@
             $("voidPrompt").textContent = x.voids.length ? "此項次已作廢，等待現場補查。" : "";
             $("measurement").textContent = x.measure;
             $("reason").textContent = x.reason;
-            $("voidHistory").hidden = !x.voids.length;
-            $("voidHistory").textContent = x.voids
-              .map(
-                (v) =>
-                  "作廢：" +
-                  v.reason + "｜" + v.standardBefore + " → " + v.standardAfter + "｜" + v.by +
-                  "｜原結果：" +
-                  v.result +
-                  "｜原實測值：" +
-                  v.measure +
-                  "｜原照片：" +
-                  v.photos +
-                  " 張｜" +
-                  v.when,
-              )
-              .join("；");
             $("voidDetail").textContent = x.voids.length
               ? x.voids
                   .map(
