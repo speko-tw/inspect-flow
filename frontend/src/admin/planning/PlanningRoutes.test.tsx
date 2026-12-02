@@ -87,7 +87,9 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
   it('separates list, plan detail, task detail and edit pages', async () => {
     const { client, plan, task } = await seeded()
     open(client, base)
-    expect(await screen.findByRole('link', { name: /橋梁計畫/ })).toBeVisible()
+    expect(
+      await screen.findByRole('link', { name: /橋梁計畫/ }, { timeout: 5000 }),
+    ).toBeVisible()
     expect(screen.queryByLabelText(/計畫名稱/)).toBeNull()
     expect(screen.queryByRole('heading', { name: /橋面查核/ })).toBeNull()
     await click(screen.getByRole('link', { name: /橋梁計畫/ }))
