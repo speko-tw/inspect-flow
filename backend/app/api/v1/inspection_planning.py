@@ -61,6 +61,7 @@ from app.models import (
     User,
 )
 from app.permission_codes import permission_code_module
+from app.services.access_summary import has_project_office_access
 from app.services.batch_load import load_by_id, load_grouped
 from app.services.inspection_planning import (
     PlanningError,
@@ -338,7 +339,9 @@ def _task_read_permission():
         if (
             not user.is_admin
             and task.status == "DRAFT"
-            and "inspection_task.read" not in permissions
+            and not has_project_office_access(
+                db, user_id=user.id, project_id=task.project_id
+            )
         ):
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         return user
@@ -390,8 +393,10 @@ def _task_summaries(
         [task.zone_id for task in tasks if task.zone_id is not None],
     )
     from app.services.completion_validation import defect_counts
+    from app.services.result_follow_ups import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in tasks])
+    improved = follow_up_counts(db, [task.id for task in tasks])
     result = []
     for task in tasks:
         details = []
@@ -446,6 +451,7 @@ def _task_summaries(
                 "completed_by": task.completed_by,
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
+                "improved_count": improved.get(task.id, 0),
                 "cancellation_reason": task.cancellation_reason,
                 "cancelled_from": task.cancelled_from_status,
                 "dispatched_at": (
@@ -1395,14 +1401,17 @@ def field_inspection_tasks(
             raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
         next_cursor = encode_page_cursor(cursor_time, last.id)
     from app.services.completion_validation import defect_counts
+    from app.services.result_follow_ups import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in items])
+    improved = follow_up_counts(db, [task.id for task in items])
     result = {
         "items": [
             {
                 **_field_task_summary(db, task, detail=False),
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
+                "improved_count": improved.get(task.id, 0),
                 # FUI-R05：只有完成清單包含完成時間，未完成回應維持既有欄位。
                 **(
                     {"completed_at": format_utc(task.completed_at)}
