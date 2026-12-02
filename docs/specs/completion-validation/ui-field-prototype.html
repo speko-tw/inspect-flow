@@ -941,10 +941,14 @@
             ...x.fields.map((f, n) => {
               const wrap = document.createElement("div"),
                 l = document.createElement("label"),
-                input = document.createElement("input");
+                input = document.createElement("input"),
+                error = document.createElement("p");
               l.textContent = f[0] + "（" + f[1] + "）";
               input.type = "text";
               input.value = x.measure[n] || "";
+              error.className = "error-text";
+              error.hidden = true;
+              error.dataset.answerMeasureError = String(n);
               input.oninput = () => {
                 x.measure[n] = input.value;
                 dirty = true;
@@ -953,7 +957,7 @@
                 if (validationAttempted) validate();
                 else clearErrors();
               };
-              wrap.append(l, input);
+              wrap.append(l, input, error);
               return wrap;
             }),
           );
@@ -997,6 +1001,17 @@
           $(id).hidden = true;
           $(id).textContent = "";
         });
+        $("measurements")
+          .querySelectorAll("[data-answer-measure-error]")
+          .forEach((error) => {
+            error.hidden = true;
+            error.textContent = "";
+          });
+      }
+      function validNumericMeasurement(value) {
+        const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+        const trimmed = String(value ?? "").trim();
+        return decimal.test(trimmed) && Number.isFinite(Number(trimmed));
       }
       function validate() {
         validationAttempted = true;
@@ -1019,6 +1034,20 @@
             "請填寫 " +
               x.fields.find((f, n) => !String(x.measure[n] || "").trim())[0],
           ]);
+        x.fields.forEach((field, n) => {
+          const value = String(x.measure[n] || "").trim();
+          if (value && !validNumericMeasurement(value)) {
+            errs.push([
+              "measureError",
+              "請輸入 " + field[0] + " 的有效數字",
+            ]);
+            const fieldError = $("measurements").querySelector(
+              `[data-answer-measure-error="${n}"]`,
+            );
+            fieldError.textContent = "請輸入數字";
+            fieldError.hidden = false;
+          }
+        });
         if (x.result !== "NA" && x.photos < x.min)
           errs.push([
             "photoError",
@@ -1237,6 +1266,13 @@
           if (x.result && !x.saved) bits.push("尚未儲存");
           if (x.result !== "NA" && x.fields.some((field, j) => !x.measure[j]))
             bits.push("缺實測值");
+          if (
+            x.fields.some((field, j) => {
+              const value = String(x.measure[j] || "").trim();
+              return value && !validNumericMeasurement(value);
+            })
+          )
+            bits.push("實測值格式錯誤（請輸入數字）");
           if (x.result !== "NA" && x.photos < x.min)
             bits.push(
               "還差 " + (x.min - x.photos) + " 張（需要 " + x.min + " 張）",
@@ -1609,7 +1645,6 @@
           ...$("correctionPhotos").querySelectorAll("button"),
         ].map((button) => button.dataset.replacing === "true");
         let invalid = false;
-        const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
         inputs.forEach((input, n) => {
           const value = values[n];
           const error = $("editMeasurements").querySelector(
@@ -1617,9 +1652,7 @@
           );
           const valid =
             (x.result === "NA" && !value) ||
-            (Boolean(value) &&
-              decimal.test(value) &&
-              Number.isFinite(Number(value)));
+            (Boolean(value) && validNumericMeasurement(value));
           error.textContent = !value
             ? "請填寫 " + x.fields[n][0]
             : "請輸入有效數字";
