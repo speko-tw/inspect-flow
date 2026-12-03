@@ -1058,17 +1058,46 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
         )
         session.add(snapshot)
         session.flush()
-        session.add(
-            Evidence(
+        historical_evidence = Table(
+            "evidence",
+            MetaData(),
+            *(
+                Column(column.name, column.type)
+                for column in Evidence.__table__.columns
+                if column.name not in {"result_id", "follow_up_id"}
+            ),
+        )
+        session.execute(
+            insert(historical_evidence).values(
+                id=uuid4(),
                 project_id=project.id,
                 task_id=task_id,
                 task_inspection_item_id=detail.id,
                 snapshot_revision=1,
                 upload_key=uuid4(),
+                capture_source=None,
                 request_fingerprint="a" * 64,
                 is_overview=True,
+                caption=None,
+                captured_at=None,
                 uploader_snapshot={},
                 label_source={},
+                label_layer={
+                    "enabled": True,
+                    "corner": "bottom_left",
+                    "offset_x": 0,
+                    "offset_y": 0,
+                    "size": "medium",
+                    "style": "dark",
+                    "border": True,
+                    "overrides": {},
+                },
+                deleted_at=None,
+                deleted_by=None,
+                voided_at=None,
+                void_reason=None,
+                created_at=now,
+                updated_at=now,
                 **audit,
             )
         )

@@ -47,6 +47,7 @@ from app.models.reports import (
     ReportTemplate,
     ReportTemplateVersion,
 )
+from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
 from app.models.task_corrections import TaskCorrection
@@ -87,6 +88,7 @@ __all__ = [
     "ReportTemplate",
     "ReportTemplateVersion",
     "TaskCorrection",
+    "ResultFollowUp",
     "AuditLog",
     "AuthSession",
     "Company",

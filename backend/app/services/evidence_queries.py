@@ -353,6 +353,7 @@ def list_photos(
         .where(
             Evidence.task_id == task.id,
             Evidence.project_id == task.project_id,
+            Evidence.result_id.is_(None),
             TaskInspectionItem.task_id == task.id,
             TaskInspectionItem.project_id == task.project_id,
         )

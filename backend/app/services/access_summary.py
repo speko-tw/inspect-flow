@@ -10,6 +10,7 @@
 """
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -185,4 +186,22 @@ def summarize_access(session: Session, user: User) -> AccessSummary:
         delegated_modules=access.delegated_modules,
         can_create_project="project.create" in module_permissions,
         has_project_access=has_project_access,
+    )
+
+
+def has_project_office_access(
+    session: Session, *, user_id: UUID, project_id: UUID
+) -> bool:
+    """依 IP-R09／ADM-R59 檢查同專案有效內業碼，不借用他案權限。"""
+    access = calculate_effective_access(
+        session, user_id=user_id, project_id=project_id
+    )
+    return access.is_active and (
+        access.is_admin
+        or any(
+            code in OFFICE_PERMISSION_CODES
+            and f"{permission_code_module(code)}.use"
+            in access.module_permissions
+            for code in access.project_permissions
+        )
     )
