@@ -2,7 +2,7 @@
 
 **規格**：[spec.md](spec.md)
 
-本計畫將資料模型、產製串接、轉換環境、表單與檔案 UI、公司角色映射、照片引用守門及整合驗收拆成可排程任務。每個任務只對應本規格；跨規格接點以既有契約與依賴描述，不同時修改另一份規格。
+本計畫將資料模型、產製串接、轉換環境、表單與檔案 UI、公司角色映射、照片引用守門及整合驗收拆成可排程任務。T7-0 已依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿，待本 PR 人工審查合併；T7-A 依本 PR 的 domain-model 新需求 DOM-R84，待 #922 資料模型／migration／GET/PUT 與 #923 專案設定頁實際落地。每個任務只對應本規格；跨規格接點以既有契約與依賴描述，不同時修改另一份規格。
 
 ## 任務
 
@@ -14,7 +14,8 @@
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依 #77 負責人裁定的 RPT-R06 | `backend/app/report_template_syntax.py`、`backend/app/services/report_templates.py`、獨立 API adapter `backend/app/api/v1/report_templates.py`、`backend/pyproject.toml`／`backend/uv.lock`、合成 DOCX fixture 與 tests | T1；欄位目錄 RPT-R08；依 #77 裁定 | RPT-AC06、AC15（映射與版本資料契約；渲染由 T6 驗收） | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
 | T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
-| T7-A | 公司角色映射、預設候選優先順序、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | #873 Company 欄位；候選策略依 RPT-R09 | RPT-AC08、AC20 | #904 |
+| T7-0 | 依 #917 採 C 裁定定稿 ProjectCompany 與報告帶入規則；角色鍵、候選、授權與稽核為規格設計，實作分由 #922／#923 承接 | `domain-model`、`admin-dashboard`、`report-delivery` spec／plan | 依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)；本 PR 人工審查合併 | DOM-AC83、ADM-AC60、RPT-AC20 | #917 |
+| T7-A | 公司角色映射、預設候選順位、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | 依本 PR 的 domain-model 新需求 DOM-R84；#922 model／migration／GET/PUT 與 #923 專案設定頁完成；T1；#873 Company 欄位；RPT-R09 | RPT-AC08、AC20 | #904 |
 | T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
 | T8 | 端到端快照重現、並行與失敗注入、版面與 fixture 安全檢查；驗收證據落地時只更新本計畫 Proof | 整合 tests、生成式合成 fixture、`plan.md` Proof 區 | T1～T7-B、T9-A、T9-B、T10 | RPT-AC01～AC24 | #906 |
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
@@ -29,7 +30,7 @@ T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字�
 
 - **第 1 波**：T1（資料表與狀態 service）、T5（Docker/LibreOffice converter）可並行；T5 不依賴 T1～T4，僅以合成 DOCX 測試。
 - **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。T4 提供需由 T2 注入授權、Session、Storage 與操作者依賴的 API adapter；production router 註冊及 report 權限 registry 由 T2 負責，T4 不設定預設授權。此 adapter 只操作全域樣板，不列出或修改 project-scoped 樣板。樣板 blob 由 T4 service 寫入 Storage；資料庫交易由 request Unit of Work 提交，rollback 時清理 blob；匯入 service 不接受 nested transaction。
-- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴 #873 Company 欄位；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
+- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴本 PR 定稿 DOM-R84，及 #922 schema／migration／GET/PUT、#923 專案設定頁已實際落地；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
 - **第 4 波**：T2 串接 API/pipeline，依賴 T1、T3、T5、T6；核發與來源 revision/hash 的共同鎖或 CAS 契約由 T2 與 T7-B 共同驗收，來源側參與時列入 T7-B 的工作範圍。
 - **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
 - **第 6 波**：T10 預覽、下載及核發 UI 等 T2/T5/T6 的 PDF/API 穩定後進行。
@@ -63,7 +64,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 
 - 快照必須含可重現照片位元組，不能只存會被內業版編修覆蓋的 Evidence key；已核發照片副本存入報告 Storage 並保存 hash。
 - PDF 轉換器獨立先行，避免核心資料模型成為環境建置的前置阻塞；實際串接與狀態仍由 T2/T8 驗收。
-- Company 預設不可猜選；先以 Project.client_name 對應「業主」角色 Company，無唯一匹配才沿用 Project 既有 Company role 關係；仍多筆時留空並要求明確選擇。此為 RPT-R09 規格設計。
+- Company 依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)及 RPT-R09 依序帶入：專案設定→我方公司（Project.company_role 加出報告者 User.company_id）→僅業主角色的 client_name 名稱建議→留空讓人填。client_name 不作比對鍵，不沿用上一份報告；每個公司欄位可改且只屬該報告。
 - 照片引用僅已核發版本鎖定；草稿引用不鎖，來源異動標記草稿過期。
 
 ## 驗證（Proof）

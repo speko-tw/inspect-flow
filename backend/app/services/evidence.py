@@ -23,6 +23,7 @@ from app.models import (
     EvidencePointLink,
     EvidenceVariant,
     InspectionPlan,
+    InspectionResult,
     InspectionTask,
     Project,
     ProjectZone,
@@ -67,6 +68,7 @@ def _request_fingerprint(
     field_edit: dict | None,
     layer: dict,
     capture_source: str,
+    follow_up_result_id: UUID | None = None,
 ) -> str:
     # FEV-R07：預設值不進請求指紋，避免新增 border=true 後，
     # 升級前已保存但回應遺失的同一請求無法重送。
@@ -84,6 +86,8 @@ def _request_fingerprint(
         "layer": fingerprint_layer,
         "capture_source": capture_source,
     }
+    if follow_up_result_id is not None:
+        payload["follow_up_result_id"] = str(follow_up_result_id)
     encoded = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
@@ -177,6 +181,8 @@ def validate_upload_state(
     task_id: UUID,
     item_id: UUID | None,
     point_ids: list[UUID] | None,
+    *,
+    allow_completed: bool = False,
 ) -> None:
     """FEV-R03/R21：重放後依序鎖定並檢查計畫、任務與快照。"""
     task = session.scalar(
@@ -196,7 +202,8 @@ def validate_upload_state(
         raise _api_error(ErrorCode.INSPECTION_PLAN_NOT_FOUND, 404)
     if plan.is_archived:
         raise _api_error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
-    if task.status != "IN_PROGRESS":
+    allowed_status = "COMPLETED" if allow_completed else "IN_PROGRESS"
+    if task.status != allowed_status:
         raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
     if item_id is None:
         return
@@ -292,6 +299,7 @@ def upload_evidence(
     capture_source: str,
     content: bytes,
     uploader: User,
+    follow_up_result_id: UUID | None = None,
 ) -> tuple[dict, bool]:
     """FEV-R03：驗證快照後寫兩版影像，任一失敗就清理所有檔案。"""
     fingerprint = _request_fingerprint(
@@ -304,6 +312,7 @@ def upload_evidence(
         field_edit=field_edit,
         layer=layer,
         capture_source=capture_source,
+        follow_up_result_id=follow_up_result_id,
     )
     replay = replay_upload(
         session, task_id, upload_key, fingerprint, uploader.id
@@ -311,8 +320,37 @@ def upload_evidence(
     if replay is not None:
         return replay, True
 
-    validate_upload_state(session, task_id, item_id, point_ids)
-    if (is_overview and point_ids) or (not is_overview and not point_ids):
+    validate_upload_state(
+        session,
+        task_id,
+        item_id,
+        point_ids,
+        allow_completed=follow_up_result_id is not None,
+    )
+    result = None
+    if follow_up_result_id is not None:
+        result = session.scalar(
+            select(InspectionResult)
+            .where(
+                InspectionResult.id == follow_up_result_id,
+                InspectionResult.task_id == task_id,
+                InspectionResult.outcome == "FAIL",
+                InspectionResult.voided_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if (
+            result is None
+            or result.task_inspection_item_id != item_id
+            or is_overview
+            or point_ids
+        ):
+            raise _api_error(
+                ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
+            )
+    if (is_overview and point_ids) or (
+        not is_overview and not point_ids and follow_up_result_id is None
+    ):
         raise _api_error(ErrorCode.EVIDENCE_INVALID_TARGET, 422)
     if not _SHA256_RE.fullmatch(sha256):
         raise _api_error(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
@@ -401,6 +439,7 @@ def upload_evidence(
             project_id=task.project_id,
             task_id=task.id,
             task_inspection_item_id=item.id,
+            result_id=result.id if result is not None else None,
             snapshot_revision=snapshot.revision,
             upload_key=upload_key,
             request_fingerprint=fingerprint,
@@ -484,7 +523,10 @@ def upload_evidence(
         # 與入口相同的優先序：封存、任務狀態，最後才是需求修訂。
         if archived:
             raise _api_error(ErrorCode.INSPECTION_PLAN_ARCHIVED, 409)
-        if status != "IN_PROGRESS":
+        expected_status = (
+            "COMPLETED" if follow_up_result_id is not None else "IN_PROGRESS"
+        )
+        if status != expected_status:
             raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
         if (current_id, current_revision) != (snapshot.id, snapshot.revision):
             raise _api_error(ErrorCode.EVIDENCE_REQUIREMENT_CHANGED, 409)

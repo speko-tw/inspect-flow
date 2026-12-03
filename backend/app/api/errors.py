@@ -435,6 +435,14 @@ class ErrorCode(DescribedStrEnum):
         "inspection_result.invalid",
         "The result violates answer rules.",
     )
+    INSPECTION_RESULT_FOLLOW_UP_INVALID = (
+        "inspection_result.follow_up_invalid",
+        "The follow-up registration is invalid.",
+    )
+    INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID = (
+        "inspection_result.follow_up_target_invalid",
+        "The follow-up target is not a valid active failure result.",
+    )
     INSPECTION_RESULT_REVISION_CONFLICT = (
         "inspection_result.revision_conflict",
         "The result revision changed.",
