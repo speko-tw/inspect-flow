@@ -1299,11 +1299,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         )}
         {canManage && <PendingSuggestionsLink />}
       </header>
-      {wizardNotice && (
-        <p className="notice-success" role="status">
-          {wizardNotice}
-        </p>
-      )}
+      {wizardNotice && <Notice>{wizardNotice}</Notice>}
       {loading ? (
         <p>載入中…</p>
       ) : (

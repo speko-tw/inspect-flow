@@ -315,6 +315,7 @@ describe('project zones section', () => {
   })
 
   it('returns focus to the row trigger after a successful rename', async () => {
+    const scrollIntoView = mockScrollIntoView()
     const client = createMockPlanningClient()
     await client.createZone('project-demo-1', '北區')
     render(
@@ -362,6 +363,7 @@ describe('project zones section', () => {
     fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
 
     expect(await screen.findByText('北一區')).toBeVisible()
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
     await waitFor(() => {
       const row = screen.getByText('北一區').closest('li') as HTMLElement
       expect(

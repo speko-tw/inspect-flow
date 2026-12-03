@@ -430,6 +430,11 @@ it('範本麵包屑在系統、項目與編輯頁保留斜線兩側空白', asyn
 })
 
 it('存檔後返回並選取新範本，顯示目標類別與系統', async () => {
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  })
   templateFetch({
     categories: [category],
     systems: [system],
@@ -466,13 +471,12 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
   expect(
     await within(navAfterRoute).findByRole('button', { name: '欄杆尺寸' }),
   ).toHaveAttribute('aria-current', 'true')
-  expect(
-    screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸'),
-  ).toHaveAttribute('role', 'status')
+  const notice = screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸')
+  expect(notice).toHaveAttribute('role', 'status')
+  await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(notice))
   await waitFor(() =>
     expect(screen.getByTestId('route-state')).toHaveTextContent('null'),
   )
-  const notice = screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸')
   fireEvent.click(
     within(navAfterRoute).getByRole('button', { name: '土木工程' }),
   )
@@ -847,6 +851,11 @@ describe('TemplatesPage', () => {
   })
 
   it('selects a neighboring category after deleting one', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const fetchMock = templateFetch({
       categories: [category, otherCategory],
       items: [],
@@ -883,7 +892,10 @@ describe('TemplatesPage', () => {
       target: { value: '保留的工程類別' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存' }))
-    await screen.findByRole('status')
+    const successNotice = await screen.findByRole('status')
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>

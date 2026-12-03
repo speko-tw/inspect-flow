@@ -309,6 +309,11 @@ describe('照片區顯示', () => {
 
 describe('拍照、編修與上傳（FEV-AC03）', () => {
   it('旋轉與亮度烘進壓縮後的現場版；上傳欄位正確，原圖不傳', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const calls = stubCanvas()
     const { posts } = stubApi(defaultServer())
     renderSection()
@@ -340,7 +345,10 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
       target: { value: '接頭近照' },
     })
     fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
-    expect(await screen.findByText('照片已上傳。')).toBeInTheDocument()
+    const successNotice = await screen.findByText('照片已上傳。')
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
 
     expect(posts).toHaveLength(1)
     const { form, key } = posts[0]
