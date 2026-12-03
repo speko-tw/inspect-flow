@@ -6,6 +6,7 @@
     <title>現場逐項結果原型</title>
     <style>
       :root {
+        --error-color: #a21c16;
         font:
           16px system-ui,
           "Noto Sans TC",
@@ -25,6 +26,9 @@
       textarea {
         font: inherit;
         min-height: 44px;
+      }
+      select {
+        height: 44px;
       }
       header {
         background: #06245f;
@@ -140,7 +144,7 @@
         background: #fff6d8;
         color: #4d3900;
       }
-      .warning::before {
+      .warning > :first-child::before {
         content: "⚠ ";
         font-weight: 800;
       }
@@ -151,10 +155,14 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        min-height: 44px;
+        padding: 8px 0;
       }
       .proxy-row input {
-        width: auto;
-        min-height: 24px;
+        width: 26px;
+        height: 26px;
+        min-height: 26px;
+        flex-shrink: 0;
         margin: 0;
       }
       .proxy-row .help {
@@ -167,7 +175,29 @@
       .conflict-diff {
         border-left: 4px solid #b42318;
         padding: 6px 9px;
-        background: #fff0ef;
+        background: transparent;
+      }
+      .conflict-diff::before {
+        content: "不同 ";
+        font-weight: 700;
+      }
+      #conflictActions {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 2;
+        background: #fff6d8;
+        padding: 12px;
+        margin: 0;
+        flex-wrap: wrap;
+      }
+      #conflictError {
+        flex-basis: 100%;
+        margin: 0;
+      }
+      #answer:has(#conflict:not([hidden])) {
+        padding-bottom: 150px;
       }
       .field > div[id="measurements"] > div {
         margin: 0 0 16px;
@@ -227,6 +257,13 @@
         background: #fff1f0;
         color: #9c1c14;
       }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      [aria-invalid="true"] {
+        border: 2px solid var(--error-color);
+      }
       .field {
         margin: 14px 0;
       }
@@ -276,9 +313,20 @@
         padding: 8px 0;
       }
       .error-text {
-        color: #a21c16;
+        color: var(--error-color);
+      }
+      #problems > strong {
+        display: block;
+        margin-bottom: 16px;
+      }
+      .missing-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
       }
       .missing-item {
+        margin: 10px 0;
         display: block;
         width: 100%;
         text-align: left;
@@ -356,6 +404,7 @@
           color: #8ab4f8;
         }
         :root {
+          --error-color: #ffb4ab;
           color: #e7ebf2;
           background: #171d28;
         }
@@ -375,10 +424,13 @@
           background: #123522;
           color: #c9f2d7;
         }
+        .error-text {
+          color: var(--error-color);
+        }
         .error,
         .bad {
           background: #3b211f;
-          color: #ffd8d4;
+          color: var(--error-color);
         }
         .todo {
           background: #252e3d;
@@ -403,9 +455,12 @@
           background: #3b3215;
           color: #ffec9d;
         }
+        #conflictActions {
+          background: #3b3215;
+        }
         .conflict-diff {
-          background: #3b211f;
-          color: #ffd8d4;
+          background: transparent;
+          color: var(--error-color);
         }
         fieldset.result-card {
           border-color: #58677d;
@@ -436,14 +491,30 @@
         <article class="card">
           <p>示範大樓機電工程・現場查核</p>
           <h2>示範大樓機電聯合自主檢查</h2>
-          <button id="openTask" class="primary">查看任務</button>
+          <p><span id="taskCardStatus" class="badge">進行中</span></p>
           <p id="taskCardMeta" hidden></p>
+          <button id="openTask" class="primary">查看任務</button>
         </article>
         <article class="card">
           <p>地下停車區・照明自主檢查</p>
           <h2>地下停車區照明自主檢查</h2>
           <p><span class="badge">已完成</span></p>
-          <button class="primary" type="button">查看任務</button>
+          <p>2026/11/30 16:30 由 王小明 完成</p>
+          <button id="openCompletedDemo" class="primary" type="button">
+            查看任務
+          </button>
+        </article>
+      </section>
+      <section id="completedDemo" hidden>
+        <article class="card">
+          <h1>地下停車區照明自主檢查</h1>
+          <p><span class="badge">已完成</span></p>
+          <p>2026/11/30 16:30 由 王小明 完成</p>
+          <p>示範公司・地下停車區 B1</p>
+          <h2>照明設備與緊急照明</h2>
+          <p>判定：符合｜照片：2／2 張</p>
+          <p>依核定圖說確認燈具、緊急照明及迴路標示，檢查結果正常。</p>
+          <p>已完成任務為唯讀。</p>
         </article>
       </section>
       <section id="task" hidden>
@@ -457,9 +528,10 @@
         </article>
         <h2>查核結果 <small id="progress"></small></h2>
         <ul id="items" class="item-list"></ul>
-        <button id="preflight" class="primary">完成預檢</button>
+        <button id="preflight" class="primary">檢查並完成任務</button>
         <section class="card">
           <h2>示範情境</h2>
+          <button id="fillDemo">一鍵填好示範資料</button>
           <button id="reset">重設示範資料</button>
           <div id="resetPrompt" class="notice" hidden>
             重設示範資料？
@@ -472,7 +544,10 @@
       </section>
       <section id="answer" hidden>
         <div id="conflict" class="notice warning" hidden>
-          <h2>版本衝突</h2>
+          <h2 id="conflictHeading">李大華已先儲存這一項</h2>
+          <p>
+            李大華在你編輯時已經先存了這一項。請比對兩邊的內容，選要保留哪一份。
+          </p>
           <p id="conflictActor">
             對方：李大華（專案工程師）｜2026/11/30 09:31
           </p>
@@ -486,18 +561,29 @@
               <div id="theirs"></div>
             </div>
           </div>
-          <p id="conflictError" class="error-text" hidden></p>
-          <div class="actions">
-            <button id="keepMine" class="primary-action">用我的內容儲存</button
-            ><span
-              id="conflictSuccess"
-              class="success-inline"
-              role="status"
-              hidden
-            ></span>
+          <div id="takePrompt" class="notice warning" hidden>
+            <p>
+              改用李大華的內容？你填的判定、嚴重度、實測值、不符合原因與照片資料都會被取代。
+            </p>
+            <div class="actions">
+              <button id="cancelTake">繼續比對</button>
+              <button id="confirmTake">確認改用李大華的內容</button>
+            </div>
+          </div>
+          <div id="conflictActions" class="actions">
+            <p id="conflictError" role="status" hidden></p>
+            <button id="keepMine" class="primary-action">
+              用我的內容儲存
+            </button>
             <button id="takeTheirs">改用對方的內容</button>
           </div>
         </div>
+        <p
+          id="conflictSuccess"
+          class="notice success"
+          role="status"
+          hidden
+        ></p>
         <div class="answer-heading">
           <p class="row">
             <span id="position" class="badge"></span
@@ -506,9 +592,8 @@
           <h1 id="title"></h1>
           <p id="standard"></p>
           <div class="field" id="measureBox">
-            <label>實測值</label>
+            <h2>實測值</h2>
             <div id="measurements"></div>
-            <p id="measureError" class="error-text" hidden></p>
           </div>
           <div class="field">
             <label>現場照片</label>
@@ -517,16 +602,26 @@
               ><button id="addPhoto">加入示範照片</button
               ><button id="removePhoto">移除最後一張</button>
             </div>
-            <p id="photoError" class="error-text" hidden></p>
+            <p
+              id="photoError"
+              data-focus="addPhoto"
+              class="error-text"
+              hidden
+            ></p>
           </div>
           <fieldset class="card result-card">
             <legend class="legend">查核結果</legend>
             <div class="options">
-              <button data-result="PASS">符合</button
+              <button id="firstResult" data-result="PASS">符合</button
               ><button data-result="FAIL">不符合</button
               ><button data-result="NA">不適用</button>
             </div>
-            <p id="resultError" class="error-text" hidden></p>
+            <p
+              id="resultError"
+              data-focus="firstResult"
+              class="error-text"
+              hidden
+            ></p>
           </fieldset>
           <div id="severityBox" class="field" hidden>
             <label for="severity">嚴重度</label
@@ -536,17 +631,32 @@
               <option>一般</option>
               <option>嚴重</option>
             </select>
-            <p id="severityError" class="error-text" hidden></p>
+            <p
+              id="severityError"
+              data-focus="severity"
+              class="error-text"
+              hidden
+            ></p>
           </div>
           <div id="reasonBox" class="field" hidden>
             <label for="reason">不符合原因</label
             ><textarea id="reason"></textarea>
-            <p id="reasonError" class="error-text" hidden></p>
+            <p
+              id="reasonError"
+              data-focus="reason"
+              class="error-text"
+              hidden
+            ></p>
           </div>
           <div id="naBox" class="field" hidden>
             <label for="naReason">不適用原因</label
             ><textarea id="naReason"></textarea>
-            <p id="naError" class="error-text" hidden></p>
+            <p
+              id="naError"
+              data-focus="naReason"
+              class="error-text"
+              hidden
+            ></p>
           </div>
           <div id="leavePrompt" class="notice warning" hidden>
             <p>本項有未儲存的修改。</p>
@@ -568,10 +678,10 @@
         </section>
       </section>
       <section id="preflightPage" hidden>
-        <h1>完成前預檢</h1>
+        <h1>完成前檢查</h1>
         <div id="problems" class="notice error" hidden></div>
         <div id="ready" class="notice success" hidden>
-          資料齊全，可以完成預檢。
+          資料齊全，按下方「確認完成」送出。
         </div>
         <div class="proxy-row">
           <label for="proxy"
@@ -583,10 +693,20 @@
           <label for="inspector">實際檢查人</label
           ><select id="inspector">
             <option value="">選擇專案成員</option>
-            <option value="member:chen">陳工頭</option>
-            <option value="member:wu">吳怡君</option>
-            <option value="other">其他（手動輸入）</option></select
-          ><input id="other" placeholder="外部檢查人姓名" hidden />
+            <option value="member:chen">陳工頭（示範營造・工地主任）</option>
+            <option value="member:wu">吳怡君（示範機電・現場工程師）</option>
+            <option value="other">其他（手動輸入）</option>
+          </select>
+          <div id="otherBox" class="field" hidden>
+            <label for="other">外部檢查人姓名</label>
+            <input id="other" aria-describedby="otherError" />
+            <p
+              id="otherError"
+              class="error-text"
+              data-focus="other"
+              hidden
+            ></p>
+          </div>
           <p id="inspectorError" class="error-text" hidden></p>
         </div>
         <div id="finishPrompt" class="notice" hidden>
@@ -597,7 +717,7 @@
           </div>
         </div>
         <div id="preflightActions" class="actions">
-          <button id="finish" class="primary">檢查並完成</button>
+          <button id="finish" class="primary">確認完成</button>
           <button id="backTask">‹ 返回項次清單</button>
         </div>
       </section>
@@ -666,7 +786,12 @@
         <div class="field">
           <label id="editReasonLabel" for="editReason">不符合原因／註解</label
           ><textarea id="editReason"></textarea>
-          <p id="editReasonError" class="error-text" hidden></p>
+          <p
+            id="editReasonError"
+            data-focus="editReason"
+            class="error-text"
+            hidden
+          ></p>
         </div>
         <div class="field">
           <h2>照片逐張更正</h2>
@@ -675,11 +800,16 @@
         <div class="field">
           <label for="correctionReason">更正原因</label
           ><textarea id="correctionReason"></textarea>
-          <p id="corrError" class="error-text" hidden></p>
+          <p
+            id="corrError"
+            data-focus="correctionReason"
+            class="error-text"
+            hidden
+          ></p>
         </div>
         <p id="correctionIdentity"></p>
-        <div id="corrPrompt" class="notice" hidden>
-          更正尚未儲存。
+        <div id="corrPrompt" class="notice warning" hidden>
+          <p>更正尚未儲存。</p>
           <div class="actions">
             <button id="continueCorr">繼續更正</button
             ><button id="abandonCorr">放棄更正</button>
@@ -750,6 +880,7 @@
         result: "",
         severity: "",
         reason: "",
+        naReason: "",
         measure: [],
         photos: 0,
         photoNote: "",
@@ -781,6 +912,7 @@
       const $ = (id) => document.getElementById(id),
         labels = {
           tasks: "任務清單",
+          completedDemo: "返回任務清單",
           task: "返回任務清單",
           answer: "返回項次清單",
           preflightPage: "返回項次清單",
@@ -788,10 +920,32 @@
           detail: "返回已完成任務",
           correction: "返回項次詳情",
         };
+      // UDS-R18：先捲入提示，再聚焦安全操作；大區塊保留開頭可讀。
+      function revealFeedback(element, focus = null, block = "center") {
+        element.hidden = false;
+        element.scrollIntoView({ block });
+        if (!focus) return;
+        if (!focus.matches("input, select, textarea, button, a"))
+          focus.tabIndex = -1;
+        focus.focus({ preventScroll: true });
+      }
+      // 依 DOM 順序找欄位，避免驗證程式順序改變使用者閱讀順序。
+      function revealFirstError(scope) {
+        const error = [...scope.querySelectorAll(".error-text")].find(
+          (node) =>
+            !node.hidden && node.textContent && node.getClientRects().length,
+        );
+        if (!error) return;
+        const field = error.dataset.focus
+          ? document.getElementById(error.dataset.focus)
+          : error.previousElementSibling;
+        revealFeedback(error, field);
+      }
       function show(name) {
         page = name;
         [
           "tasks",
+          "completedDemo",
           "task",
           "answer",
           "preflightPage",
@@ -818,18 +972,6 @@
         })
           .format(new Date())
           .replaceAll("-", "/");
-      }
-      function flash(el, message) {
-        el.textContent = message;
-        el.hidden = false;
-        el.style.opacity = "1";
-        setTimeout(() => {
-          el.style.opacity = "0";
-        }, 3200);
-        setTimeout(() => {
-          el.hidden = true;
-          el.style.opacity = "1";
-        }, 3700);
       }
       function state(x) {
         return x.result === "PASS"
@@ -897,6 +1039,7 @@
         clearErrors();
         $("leavePrompt").hidden = true;
         $("conflict").hidden = true;
+        $("conflictSuccess").hidden = true;
         $("answerActions").hidden = false;
         show("answer");
       }
@@ -906,6 +1049,7 @@
         validationAttempted = false;
       }
       function draw() {
+        $("taskCardStatus").textContent = done ? "已完成" : "進行中";
         $("taskCardMeta").hidden = !done;
         if (done) $("taskCardMeta").textContent = completionSummary();
         if (page === "task") {
@@ -937,6 +1081,7 @@
           $("photoSummary").textContent =
             "照片 " + x.photos + "／" + x.min + " 張";
           $("photoCount").textContent = x.photos + "／" + x.min + " 張";
+          $("removePhoto").disabled = x.photos === 0;
           $("measurements").replaceChildren(
             ...x.fields.map((f, n) => {
               const wrap = document.createElement("div"),
@@ -945,6 +1090,12 @@
                 error = document.createElement("p");
               l.textContent = f[0] + "（" + f[1] + "）";
               input.type = "text";
+              input.inputMode = "decimal";
+              input.id = "measurement-" + n;
+              l.htmlFor = input.id;
+              error.id = "measurement-error-" + n;
+              error.dataset.focus = input.id;
+              input.setAttribute("aria-describedby", error.id);
               input.value = x.measure[n] || "";
               error.className = "error-text";
               error.hidden = true;
@@ -954,7 +1105,7 @@
                 dirty = true;
                 data[i].saved = false;
                 if (conflictOther) drawConflict();
-                if (validationAttempted) validate();
+                if (validationAttempted) validate(false);
                 else clearErrors();
               };
               wrap.append(l, input, error);
@@ -991,7 +1142,6 @@
       }
       function clearErrors() {
         [
-          "measureError",
           "photoError",
           "resultError",
           "severityError",
@@ -1014,7 +1164,13 @@
         const trimmed = String(value ?? "").trim();
         return decimal.test(trimmed);
       }
-      function validate() {
+      // CMV-R03：格式錯誤附可直接照做的修正範例。
+      function numericMessage(value) {
+        if (/^-?\d+\.$/.test(value)) return "小數點後要有數字，例如 1.0";
+        if (/^-?\.\d+$/.test(value)) return "小數點前要補 0，例如 0.5";
+        return "請輸入數字，例如 12.5";
+      }
+      function validate(reveal = true) {
         validationAttempted = true;
         clearErrors();
         const x = data[i];
@@ -1026,28 +1182,21 @@
           errs.push(["reasonError", "請填寫不符合原因"]);
         if (x.result === "NA" && !x.naReason.trim())
           errs.push(["naError", "請填寫不適用原因"]);
-        if (
-          x.result !== "NA" &&
-          x.fields.some((f, n) => !String(x.measure[n] || "").trim())
-        )
-          errs.push([
-            "measureError",
-            "請填寫 " +
-              x.fields.find((f, n) => !String(x.measure[n] || "").trim())[0],
-          ]);
         x.fields.forEach((field, n) => {
           const value = String(x.measure[n] || "").trim();
-          if (value && !validNumericMeasurement(value)) {
-            errs.push([
-              "measureError",
-              "請輸入 " + field[0] + " 的有效數字",
-            ]);
-            const fieldError = $("measurements").querySelector(
-              `[data-answer-measure-error="${n}"]`,
-            );
-            fieldError.textContent = "請輸入數字";
-            fieldError.hidden = false;
-          }
+          const error = $("measurement-error-" + n);
+          const message =
+            !value && x.result !== "NA"
+              ? "請填寫 " + field[0]
+              : value && !validNumericMeasurement(value)
+                ? field[0] + "：" + numericMessage(value)
+                : "";
+          error.textContent = message;
+          error.hidden = !message;
+          $("measurement-" + n).setAttribute(
+            "aria-invalid",
+            String(!!message),
+          );
         });
         if (x.result !== "NA" && x.photos < x.min)
           errs.push([
@@ -1058,29 +1207,30 @@
           $(id).textContent = msg;
           $(id).hidden = false;
         });
-        if (errs.length) {
-          const target = $(errs[0][0]);
-          target.scrollIntoView({ behavior: "smooth", block: "center" });
-          target.previousElementSibling?.focus?.();
-        }
-        return !errs.length;
+        const invalid = [...$("answer").querySelectorAll(".error-text")].some(
+          (error) => !error.hidden && error.textContent,
+        );
+        if (invalid && reveal) revealFirstError($("answer"));
+        return !invalid;
       }
+      $("openCompletedDemo").onclick = () => show("completedDemo");
       $("openTask").onclick = () => show(done ? "completed" : "task");
       $("back").onclick = (e) => {
         e.preventDefault();
         if (page === "answer" && dirty) {
           pendingNavigation = "task";
           $("discardItem").textContent = "放棄修改，返回項次清單";
-          $("leavePrompt").hidden = false;
+          revealFeedback($("leavePrompt"), $("stayItem"));
           return;
         }
         if (page === "correction" && correctionDirty) {
-          $("corrPrompt").hidden = false;
+          revealFeedback($("corrPrompt"), $("continueCorr"));
           return;
         }
         show(
           {
             task: "tasks",
+            completedDemo: "tasks",
             answer: "task",
             preflightPage: "task",
             completed: "tasks",
@@ -1105,7 +1255,7 @@
         data[i].saved = false;
         if (conflictOther) drawConflict();
         dirty = true;
-        if (validationAttempted) validate();
+        if (validationAttempted) validate(false);
         else clearErrors();
       };
       $("reason").oninput = () => {
@@ -1113,14 +1263,14 @@
         data[i].saved = false;
         if (conflictOther) drawConflict();
         dirty = true;
-        if (validationAttempted) validate();
+        if (validationAttempted) validate(false);
         else clearErrors();
       };
       $("naReason").oninput = () => {
         data[i].naReason = $("naReason").value;
         data[i].saved = false;
         dirty = true;
-        if (validationAttempted) validate();
+        if (validationAttempted) validate(false);
         else clearErrors();
       };
       $("addPhoto").onclick = () => {
@@ -1130,7 +1280,7 @@
         data[i].saved = false;
         dirty = true;
         draw();
-        if (validationAttempted) validate();
+        if (validationAttempted) validate(false);
         else clearErrors();
       };
       $("removePhoto").onclick = () => {
@@ -1147,7 +1297,7 @@
           if (dirty) {
             pendingNavigation = "previous";
             $("discardItem").textContent = "放棄修改，前往上一項";
-            $("leavePrompt").hidden = false;
+            revealFeedback($("leavePrompt"), $("stayItem"));
           } else openAnswer(i - 1);
         }
       };
@@ -1160,9 +1310,7 @@
           openAnswer(i + 1);
         } else if (data.every((x) => x.saved)) {
           show("task");
-          $("feedback").textContent = "全部項次已完成，可以完成預檢。";
-          $("feedback").className = "notice success";
-          $("feedback").hidden = false;
+          showReadyAction();
         } else show("task");
       };
       let conflictOther = null;
@@ -1214,8 +1362,11 @@
         conflictOther.severity = "嚴重";
         conflictOther.photos = Math.max(x.photos, x.min);
         drawConflict();
-        $("conflict").hidden = false;
+        $("conflictError").hidden = true;
+        $("conflictSuccess").hidden = true;
+        $("takePrompt").hidden = true;
         $("answerActions").hidden = true;
+        revealFeedback($("conflict"), $("conflictHeading"), "start");
       };
       $("keepMine").onclick = () => {
         if (!validate()) {
@@ -1231,13 +1382,19 @@
         conflictOther = null;
         $("conflict").hidden = true;
         $("answerActions").hidden = false;
-        flash(
-          $("conflictSuccess"),
-          "已用你的內容儲存（" + nowLabel().slice(-5) + "）",
-        );
         draw();
+        $("conflictSuccess").textContent =
+          "已用你的內容儲存（" + nowLabel().slice(-5) + "）";
+        revealFeedback($("conflictSuccess"));
       };
       $("takeTheirs").onclick = () => {
+        revealFeedback($("takePrompt"), $("cancelTake"));
+      };
+      $("cancelTake").onclick = () => {
+        $("takePrompt").hidden = true;
+        revealFeedback($("conflict"), $("conflictHeading"), "start");
+      };
+      $("confirmTake").onclick = () => {
         if (!conflictOther) return;
         data[i] = structuredClone(conflictOther);
         data[i].saved = true;
@@ -1249,6 +1406,8 @@
         $("answerActions").hidden = false;
         clearErrors();
         draw();
+        $("conflictSuccess").textContent = "已改用李大華的內容";
+        revealFeedback($("conflictSuccess"));
       };
       $("stayItem").onclick = () => {
         $("leavePrompt").hidden = true;
@@ -1265,7 +1424,10 @@
           const bits = [];
           if (!x.result) bits.push("缺查核結果");
           if (x.result && !x.saved) bits.push("尚未儲存");
-          if (x.result !== "NA" && x.fields.some((field, j) => !x.measure[j]))
+          if (
+            x.result !== "NA" &&
+            x.fields.some((field, j) => !String(x.measure[j] || "").trim())
+          )
             bits.push("缺實測值");
           if (
             x.fields.some((field, j) => {
@@ -1273,7 +1435,11 @@
               return value && !validNumericMeasurement(value);
             })
           )
-            bits.push("實測值格式錯誤（請輸入數字）");
+            x.fields.forEach((field, j) => {
+              const value = String(x.measure[j] || "").trim();
+              if (value && !validNumericMeasurement(value))
+                bits.push(field[0] + "：" + numericMessage(value));
+            });
           if (x.result !== "NA" && x.photos < x.min)
             bits.push(
               "還差 " + (x.min - x.photos) + " 張（需要 " + x.min + " 張）",
@@ -1300,14 +1466,16 @@
             button.type = "button";
             button.className = "missing-item";
             button.textContent =
-              "項次 " +
-              (n + 1) +
-              " " +
-              data[n].name +
-              "｜" +
-              data[n].place +
-              "：" +
-              bits.join("、");
+              "項次 " + (n + 1) + " " + data[n].name + "｜" + data[n].place;
+            const tags = document.createElement("span");
+            tags.className = "missing-tags";
+            bits.forEach((bit) => {
+              const tag = document.createElement("span");
+              tag.className = "badge bad";
+              tag.textContent = bit;
+              tags.append(tag);
+            });
+            button.append(tags);
             button.onclick = () => openAnswer(n);
             p.append(button);
             $("problems").append(p);
@@ -1321,7 +1489,7 @@
             data.filter((x) => x.saved).length +
             " 項已填，其中不符合 " +
             fails +
-            " 項。資料齊全，可以完成預檢。";
+            " 項。資料齊全，按下方「確認完成」送出。";
         }
         show("preflightPage");
       }
@@ -1336,7 +1504,9 @@
       };
       function clearInspectorError() {
         $("inspectorError").hidden = true;
-        $("inspectorBox").classList.remove("error-text");
+        $("otherError").hidden = true;
+        $("other").removeAttribute("aria-invalid");
+        $("inspector").removeAttribute("aria-invalid");
       }
       function validateInspector() {
         if (!$("proxy").checked) return true;
@@ -1344,14 +1514,24 @@
           $("inspector").value === "other"
             ? Boolean($("other").value.trim())
             : Boolean($("inspector").value);
-        $("inspectorError").textContent = valid ? "" : "請填寫外部檢查人姓名";
-        $("inspectorError").hidden = valid;
-        if (!valid) $("inspectorBox").classList.add("error-text");
-        else clearInspectorError();
+        clearInspectorError();
+        if (!valid) {
+          const external = $("inspector").value === "other";
+          const error = external ? $("otherError") : $("inspectorError");
+          error.textContent = external
+            ? "請填寫外部檢查人姓名"
+            : "請選擇實際檢查人";
+          error.hidden = false;
+          error.dataset.focus = external ? "other" : "inspector";
+          $(external ? "other" : "inspector").setAttribute(
+            "aria-invalid",
+            "true",
+          );
+        }
         return valid;
       }
       $("inspector").onchange = () => {
-        $("other").hidden = $("inspector").value !== "other";
+        $("otherBox").hidden = $("inspector").value !== "other";
         validateInspector();
       };
       $("other").oninput = validateInspector;
@@ -1362,6 +1542,7 @@
         }
         $("finishPrompt").hidden = false;
         $("preflightActions").hidden = true;
+        revealFeedback($("finishPrompt"), $("cancelFinish"));
       };
       $("cancelFinish").onclick = () => {
         $("finishPrompt").hidden = true;
@@ -1375,7 +1556,10 @@
           renderMissing(missed);
           return;
         }
-        if (!validateInspector()) return;
+        if (!validateInspector()) {
+          revealFirstError($("inspectorBox"));
+          return;
+        }
         proxyEntry = $("proxy").checked;
         if (!proxyEntry) {
           originalInspector = {
@@ -1438,8 +1622,7 @@
         $("detailReason").textContent =
           (notApplicable ? x.naReason : x.reason) || "—";
         $("correctionSuccess").hidden = !x.lastCorrectionSaved;
-        $("correctionSuccess").textContent =
-          x.lastCorrectionMessage || "";
+        $("correctionSuccess").textContent = x.lastCorrectionMessage || "";
         $("photoNoteDetail").textContent = "";
         $("photoVersionToggle").hidden = !x.photoPreviousVersion;
         showPreviousPhoto = false;
@@ -1562,6 +1745,12 @@
             label.textContent = field[0] + "（" + field[1] + "）";
             input.value = x.measure[n] || "";
             input.dataset.measure = String(n);
+            input.id = "edit-measurement-" + n;
+            input.inputMode = "decimal";
+            label.htmlFor = input.id;
+            error.id = "edit-measurement-error-" + n;
+            error.dataset.focus = input.id;
+            input.setAttribute("aria-describedby", error.id);
             error.className = "error-text";
             error.hidden = true;
             error.dataset.measureError = String(n);
@@ -1596,6 +1785,7 @@
           button.type = "button";
           button.textContent = "換一張照片";
           reason.placeholder = "換照片的原因";
+          reason.id = "replacement-reason-" + n;
           reason.hidden = true;
           button.dataset.replacing = "false";
           button.onclick = () => {
@@ -1628,6 +1818,8 @@
         };
       });
       $("saveCorr").onclick = () => {
+        $("corrError").hidden = true;
+        $("corrError").dataset.focus = "correctionReason";
         const x = data[selected];
         const inputs = [...$("editMeasurements").querySelectorAll("input")];
         const values = inputs.map((input) => input.value.trim());
@@ -1656,7 +1848,7 @@
             (Boolean(value) && validNumericMeasurement(value));
           error.textContent = !value
             ? "請填寫 " + x.fields[n][0]
-            : "請輸入有效數字";
+            : numericMessage(value);
           error.hidden = valid;
           invalid ||= !valid;
         });
@@ -1665,10 +1857,19 @@
           x.result === "NA" ? "請填寫不適用原因" : "請填寫不符合原因／註解";
         $("editReasonError").hidden = !requiredReason || Boolean(reason);
         invalid ||= requiredReason && !reason;
-        if (invalid) return;
+        if (invalid) {
+          revealFirstError($("correction"));
+          return;
+        }
         if (replacing.some((active, n) => active && !replacementReasons[n])) {
+          $("corrError").dataset.focus =
+            "replacement-reason-" +
+            replacing.findIndex(
+              (active, n) => active && !replacementReasons[n],
+            );
           $("corrError").textContent = "請填寫換照片的原因";
           $("corrError").hidden = false;
+          revealFirstError($("correction"));
           return;
         }
         if (
@@ -1678,6 +1879,7 @@
         ) {
           $("corrError").textContent = "更正數字實測值或換照片須填更正原因";
           $("corrError").hidden = false;
+          revealFirstError($("correction"));
           return;
         }
         const changes = [];
@@ -1723,6 +1925,7 @@
         if (!changes.length) {
           $("corrError").textContent = "沒有欄位變更";
           $("corrError").hidden = false;
+          revealFirstError($("correction"));
           return;
         }
         values.forEach((value, n) => (x.measure[n] = value));
@@ -1771,8 +1974,36 @@
         show("detail");
       };
       $("abandonCorrButton").onclick = () => {
-        if (correctionDirty) $("corrPrompt").hidden = false;
+        if (correctionDirty)
+          revealFeedback($("corrPrompt"), $("continueCorr"));
         else show("detail");
+      };
+      // 只填本頁記憶體示範資料，保留一項不符合供後段試用。
+      function fillDemoData() {
+        data.forEach((x, n) => {
+          x.result = n === 1 ? "FAIL" : "PASS";
+          x.saved = true;
+          x.photos = x.min;
+          x.measure = [[], ["265"], ["20"], ["0.8"], ["10", "0.2"], [], []][n];
+          x.severity = n === 1 ? "一般" : "";
+          x.reason = n === 1 ? "吊架間距超出核定施工圖要求" : "";
+        });
+      }
+      function showReadyAction() {
+        $("feedback").replaceChildren(
+          document.createTextNode("全部項次已完成。"),
+        );
+        const button = document.createElement("button");
+        button.textContent = "檢查並完成任務";
+        button.onclick = () => renderMissing(missingItems());
+        $("feedback").append(button);
+        $("feedback").className = "notice success";
+        revealFeedback($("feedback"));
+      }
+      $("fillDemo").onclick = () => {
+        fillDemoData();
+        draw();
+        showReadyAction();
       };
       $("reset").onclick = () => {
         $("resetPrompt").hidden = false;
@@ -1800,14 +2031,7 @@
           "correction",
         ].includes(scr)
       )
-        data.forEach((x, n) => {
-          x.result = n === 1 ? "FAIL" : "PASS";
-          x.saved = true;
-          x.photos = x.min;
-          x.measure = [[], ["265"], ["20"], ["0.8"], ["10", "0.2"], [], []][n];
-          x.severity = n === 1 ? "一般" : "";
-          x.reason = n === 1 ? "吊架間距超出核定施工圖要求" : "";
-        });
+        fillDemoData();
       if (scr === "answer") i = Number(params.get("item") || 0);
       if (scr === "detail" || scr === "correction") {
         selected = Number(params.get("item") || 1);

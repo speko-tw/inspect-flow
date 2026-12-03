@@ -6,6 +6,7 @@
     <title>內業結果檢視原型</title>
     <style>
       :root {
+        --error-color: #a21c16;
         font:
           16px system-ui,
           "Noto Sans TC",
@@ -25,6 +26,9 @@
       textarea {
         font: inherit;
         min-height: 44px;
+      }
+      select {
+        height: 44px;
       }
       header {
         background: #06245f;
@@ -155,7 +159,7 @@
         background: #fff6d8;
         color: #4d3900;
       }
-      .warning::before {
+      .warning > :first-child::before {
         content: "⚠ ";
         font-weight: 800;
       }
@@ -185,6 +189,13 @@
         gap: 8px;
         align-items: center;
         margin: 6px 0;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      [aria-invalid="true"] {
+        border: 2px solid var(--error-color);
       }
       .field {
         margin: 14px 0;
@@ -238,7 +249,7 @@
         min-height: 44px;
       }
       .error-text {
-        color: #a21c16;
+        color: var(--error-color);
       }
       @media (max-width: 560px) {
         /* 手機沿用系統頁首，保留整行標題與第二列導覽。 */
@@ -314,6 +325,7 @@
           color: #8ab4f8;
         }
         :root {
+          --error-color: #ffb4ab;
           color: #e7ebf2;
           background: #171d28;
         }
@@ -333,10 +345,13 @@
           background: #123522;
           color: #c9f2d7;
         }
+        .error-text {
+          color: var(--error-color);
+        }
         .error,
         .bad {
           background: #3b211f;
-          color: #ffd8d4;
+          color: var(--error-color);
         }
         .todo {
           background: #252e3d;
@@ -344,7 +359,7 @@
         }
         .void {
           background: #351f21;
-          color: #ffd8d4;
+          color: var(--error-color);
         }
         .warning {
           border-color: #d4a72c;
@@ -357,7 +372,7 @@
         }
         .severity-high {
           background: #3b211f;
-          color: #ffd8d4;
+          color: var(--error-color);
         }
         .thumb {
           background: #344155;
@@ -455,7 +470,9 @@
       <section id="detail" hidden>
         <article class="card">
           <h1 id="detailTitle"></h1>
-          <div id="voidPrompt" class="notice warning" hidden></div>
+          <div id="voidPrompt" class="notice warning" hidden>
+            <p id="voidMessage"></p>
+          </div>
           <p class="row">
             <span id="outcome" class="badge bad"></span
             ><span id="followStatusBadge" class="badge"></span
@@ -510,12 +527,22 @@
             <option value="IMPROVED">已改善</option>
             <option value="NOT_IMPROVED">改善中</option>
           </select>
-          <p id="statusError" class="error-text" hidden></p>
+          <p
+            id="statusError"
+            data-focus="followStatus"
+            class="error-text"
+            hidden
+          ></p>
         </div>
         <div class="field">
           <label for="followNote">說明</label
           ><textarea id="followNote"></textarea>
-          <p id="noteError" class="error-text" hidden></p>
+          <p
+            id="noteError"
+            data-focus="followNote"
+            class="error-text"
+            hidden
+          ></p>
         </div>
         <div id="followPhotoField" class="field" hidden>
           <label>改善照片（已改善時必填，至少 1 張）</label>
@@ -524,9 +551,14 @@
             ><button id="addFollowPhoto">加入示範照片</button
             ><button id="removeFollowPhoto">移除最後一張</button>
           </div>
-          <p id="followPhotoError" class="error-text" hidden></p>
+          <p
+            id="followPhotoError"
+            data-focus="addFollowPhoto"
+            class="error-text"
+            hidden
+          ></p>
         </div>
-        <div id="leaveFollow" class="notice" hidden>
+        <div id="leaveFollow" class="notice warning" hidden>
           <p>複查內容尚未儲存。</p>
           <div class="actions">
             <button id="stayFollow">留在登記頁</button
@@ -654,6 +686,27 @@
           fieldPhoto = 0,
           repairPhoto = 0;
         const $ = (id) => document.getElementById(id);
+        // UDS-R18：先捲入提示，再聚焦安全操作；大區塊保留開頭可讀。
+        function revealFeedback(element, focus = null, block = "center") {
+          element.hidden = false;
+          element.scrollIntoView({ block });
+          if (!focus) return;
+          if (!focus.matches("input, select, textarea, button, a"))
+            focus.tabIndex = -1;
+          focus.focus({ preventScroll: true });
+        }
+        // 依 DOM 順序找欄位，避免驗證程式順序改變使用者閱讀順序。
+        function revealFirstError(scope) {
+          const error = [...scope.querySelectorAll(".error-text")].find(
+            (node) =>
+              !node.hidden && node.textContent && node.getClientRects().length,
+          );
+          if (!error) return;
+          const field = error.dataset.focus
+            ? document.getElementById(error.dataset.focus)
+            : error.previousElementSibling;
+          revealFeedback(error, field);
+        }
         function show(name) {
           page = name;
           ["project", "oldTask", "task", "detail", "followPage"].forEach(
@@ -783,7 +836,7 @@
             $("followStatusBadge").className =
               "badge " + (x.follow.at(-1)?.status === "已改善" ? "" : "todo");
             $("voidPrompt").hidden = !x.voids.length;
-            $("voidPrompt").textContent = x.voids.length
+            $("voidMessage").textContent = x.voids.length
               ? "此項次已作廢，等待現場補查。"
               : "";
             $("measurement").textContent = x.measure;
@@ -955,7 +1008,7 @@
         $("back").onclick = (e) => {
           e.preventDefault();
           if (page === "followPage" && followDirty) {
-            $("leaveFollow").hidden = false;
+            revealFeedback($("leaveFollow"), $("stayFollow"));
             return;
           }
           show(
@@ -972,7 +1025,7 @@
           draw();
         };
         $("changeStandard").onclick = () => {
-          $("changePrompt").hidden = false;
+          revealFeedback($("changePrompt"), $("cancelChange"));
         };
         $("cancelChange").onclick = () => {
           $("changePrompt").hidden = true;
@@ -1002,6 +1055,9 @@
           filter = "recheck";
           $("filter").value = filter;
           draw();
+          $("feedback").textContent = "1 個項次改為待補查，任務回到進行中";
+          $("feedback").className = "notice success";
+          revealFeedback($("feedback"));
         };
         $("openFollow").onclick = () => {
           if (!canWrite()) return;
@@ -1009,6 +1065,7 @@
           $("followStatus").value = "";
           $("followNote").value = "";
           $("followPhotoCount").textContent = "0 張";
+          $("removeFollowPhoto").disabled = true;
           const prior = items[active].follow.at(-1);
           $("lastFollow").textContent = prior
             ? "上次登記：" + prior.status + "｜" + prior.when + "｜" + prior.by
@@ -1042,17 +1099,19 @@
         $("addFollowPhoto").onclick = () => {
           followPhotos++;
           $("followPhotoCount").textContent = followPhotos + " 張";
+          $("removeFollowPhoto").disabled = followPhotos === 0;
           $("followPhotoError").hidden = true;
           followDirty = true;
         };
         $("removeFollowPhoto").onclick = () => {
           followPhotos = Math.max(0, followPhotos - 1);
           $("followPhotoCount").textContent = followPhotos + " 張";
+          $("removeFollowPhoto").disabled = followPhotos === 0;
           followDirty = true;
         };
         function cancelFollow() {
           if (followDirty) {
-            $("leaveFollow").hidden = false;
+            revealFeedback($("leaveFollow"), $("stayFollow"));
             return;
           }
           show("detail");
@@ -1083,7 +1142,10 @@
             $("followPhotoError").hidden = false;
             ok = false;
           }
-          if (!ok) return;
+          if (!ok) {
+            revealFirstError($("followPage"));
+            return;
+          }
           items[active].follow.push({
             status:
               $("followStatus").value === "IMPROVED" ? "已改善" : "改善中",
