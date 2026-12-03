@@ -3,7 +3,7 @@
 **代碼**：`RPT`　**Phase**：P8　**狀態**：草稿
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76
-**被擋議題**：OQ-07（樣板匯入格式與缺圖處理）、G-07（RPT-R12 草稿更新方案待團隊審查採納）、OQ-19（照片調整標示）
+**被擋議題**：OQ-07（缺圖處理）、G-07（RPT-R12 草稿更新方案待團隊審查採納）、OQ-19（照片調整標示）
 
 ## 目的
 
@@ -27,11 +27,11 @@
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | RPT-R01 | `Report` 必須屬於單一 Project；報告人可用分區、工項、日期區間、Inspection Plan 篩選並全選。來源只包括已完成且未待重查的查核項目紀錄；不可選項仍可見並說明原因。同一紀錄可出現在多份 Report。 | 必須 | KD-72 |
-| RPT-R02 | Report 表單必須先選一個啟用中的 Report Template；可修改本份報告名稱、表頭與說明，僅影響本份 Report。查核結果、實測值與照片位元組不可編修；修正回來源查核資料並留下歷程，再重新產製。 | 必須 | KD-72、PR-04、PR-06 |
+| RPT-R02 | Report 表單必須先選一個啟用中的 Report Template；可修改本份報告名稱、表頭與說明，僅影響本份 Report；文字覆寫鍵須位於 `header.*`、`form.*`、`cover.*` 或 `application.*`，且只接受字串值。查核結果、實測值與照片位元組不可編修；修正回來源查核資料並留下歷程，再重新產製。 | 必須 | KD-72、PR-04、PR-06 |
 | RPT-R03 | 收錄選擇必須支援查核項目→項次→項次內容三層；可分別挑選結果、照片及照片註記。總覽照片亦可選；已收錄的總覽照片必須排在所屬查核項目的最前面（KD-38、KD-50）。未勾選內容不輸出；排除不符合項次不得額外輸出部分報告或缺失警示。 | 必須 | KD-72、KD-38、KD-50、KD-56 |
 | RPT-R04 | 同一報告可混合不同表單類別，但不得混合檢查層級。使用者嘗試選取不同層級時，系統必須阻止並說明須另建報告。 | 必須 | KD-51、KD-72 |
-| RPT-R05 | `Report View Model` 必須是文件產製的唯一輸入，包含 Project、公司角色資料、查核紀錄與所選呈現內容、樣板版本、編號與版次、操作者及時間。樣板只能讀取模型欄位；不可直接查詢資料庫或即時讀取 UI state。 | 必須 | KD-05、KD-72、PR-01 |
-| RPT-R06 | `Report Template` 必須為具版本的 DOCX 版面與欄位對應；每個版本不可變，Report 記錄實際使用的 template version。匯入格式提案只定義於本需求：採唯一命名欄位錨點及成對重複區塊標記；匯入驗證拒絕重複／未知欄位、未配對區塊、缺少必要欄位及不支援結構，並指出文件位置。此為規格提案，待團隊確認（OQ-07）；具體格式在確認前不凍結。 | 必須 | KD-05、KD-41；OQ-07（規格提案，待團隊確認） |
+| RPT-R05 | `Report View Model` 必須是文件產製的唯一輸入，包含 Project、公司角色資料、查核紀錄與所選呈現內容、樣板版本、編號與版次、操作者及時間。本報告名稱與文字覆寫分別以 `report.name`、`report.text_fields` 提供；查核結果、實測值與照片維持來源欄位，不接受表單覆寫。樣板只能讀取模型欄位；不可直接查詢資料庫或即時讀取 UI state。 | 必須 | KD-05、KD-72、PR-01 |
+| RPT-R06 | `Report Template` 必須為具版本的 DOCX 版面與欄位對應；每個版本不可變，Report 記錄實際使用的 template version。文字欄位錨點採 `{{欄位}}`，欄位名稱必須逐字符合 RPT-R08 目錄，不設別名；必要欄位為 `工程名稱` 與 `文件編號`。重複區塊僅允許 `項次` 與 `照片`，採成對 `{{#區塊}}`／`{{/區塊}}` 標記；開啟標記須位於該列第一格文字起始處，關閉標記須位於最後一格文字結尾處，完整包住單一表格列；可在同一列內巢狀，最多 3 層。協調者實作選擇：巢狀起始標記須在首格第一段開頭連續出現，關閉標記須在末格最後一段結尾連續出現，標記之間只允許空白，且內外層須正確配對。mapping 保存為 `report-template-mapping-v1`，欄位項含錨點名、對應目錄 `source_path` 與文件位置；T6 以 `source_path` 讀取 View Model。驗證須先合併同一段落的文字 runs，再正規化智慧引號；跨儲存格、修訂或超連結邊界的標記一律拒絕。錯誤須指出「主文件／頁首／頁尾＋表 N 列 M 或段落 K＋附近文字」。匯入驗證拒絕重複／未知欄位、未配對區塊、缺少必要欄位及不支援結構；上傳大小上限為 10 MiB。上述語法選項 A 依負責人裁定（#77 留言）；區塊形式、巢狀上限、python-docx 解析方式與引號正規化細節屬協調者實作判斷，未列為負責人裁定。 | 必須 | KD-05、KD-41；負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154) |
 | RPT-R07 | MVP 必須提供單一通用自主檢查表樣板：自主檢查表與查驗照片頁為必要頁；封面送審表、查驗申請單可選；缺失複查頁只列本報告已勾選且結果為「不符合」的項次，不符合項次未勾選時不得因此產生該頁。欄位須支援樣板映射，不把特定公司、業主或工程寫進 repository。 | 必須 | KD-76、KD-72、KD-73 |
 | RPT-R08 | 樣板欄位須依欄位目錄映射。目錄必須定義頁面／區塊、欄位、資料來源、報告表單可否修改、重複單位及空值處理；涵蓋共用頁首、自主檢查表、查驗照片頁及選配封面、申請與缺失複查頁。不得固定特定工程類別的實測欄位，實測內容由來源資料提供。來源標記〔範〕為負責人提供範例、〔規〕為規範或公開表單、〔慣〕為業界慣例、〔系〕為系統既有資料；多來源並列表示共同參考，非負責人裁定。 | 必須 | KD-51、KD-72、KD-76；欄位目錄為規格設計 |
 
@@ -62,7 +62,7 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | RPT-R17 | 轉換 DOCX→PDF 採 Docker 內 LibreOffice Headless，於客戶主機處理並打包中文字型。轉換或字型失敗須留產製失敗狀態且可重試，不可核發半成品。以 0.8.x 六份合成範例驗證中文、表格、圖片、頁首頁尾、頁碼、分頁、簽名欄；正式上線前再確認。 | 必須 | 負責人裁定（[#84](https://github.com/speko-tw/inspect-flow/issues/84)）、PR-15 |
 | RPT-R18 | 簽名欄必須留白供列印後親筆簽名，角色由樣板設定（負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)）。符合／不符合／不適用與嚴重度呈現依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)。 | 必須 | #77 負責人裁定；KD-72 |
 | RPT-R19 | 樣板 sample 只能使用「示範公司」「DEMO」等虛構資料；不得納入任何真實公司、人名、業主資訊、本機路徑或客戶成品。 | 必須 | KD-73、#108 工作單 |
-| RPT-R20 | ReportSeries、Report、revision、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用之資料表欄位及關聯由本規格定義，其他規格只引用本規格，不得重複定義。ReportSeries 的系列識別、編號保留／釋放與部分唯一索引，以及 Report 的 `(series_id, revision)` 唯一約束屬規格設計，詳見資料章節。 | 必須 | 開工門檻 G-07；本規格資料章節；系列資料模型為規格設計 |
+| RPT-R20 | ReportSeries、ReportSequence、Report、revision、產製嘗試、快照、樣板、樣板版本、勾選保存、公司角色映射與照片引用之資料表欄位及關聯由本規格定義，其他規格只引用本規格，不得重複定義。ReportSeries 的系列識別、編號保留／釋放與部分唯一索引、ReportSequence 的專案配號高水位，以及 Report 的 `(series_id, revision)` 唯一約束屬規格設計，詳見資料章節。 | 必須 | 開工門檻 G-07；本規格資料章節；系列資料模型為規格設計 |
 | RPT-R21 | 草稿取消時必須釋放該草稿的勾選照片引用。規格設計：初版尚無已核發 revision 時，在同一交易將 Report 留作已取消 tombstone，並設定所屬 ReportSeries.released_at 以釋放編號；已釋放系列不可恢復或再建 revision。以原編號重建時建立新 series_id 與 REV.1，舊系列及 tombstone 仍保存。新版草稿沿用既有系列，不釋放該編號；已取消 revision 在同一 series_id 內永不重用，下一份草稿 revision 取該系列最高已核發或已取消 revision 加一。已核發版不得取消。 | 必須 | KD-57、KD-75；取消保留規則為規格設計 |
 
 ## 資料
@@ -72,7 +72,8 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | 實體／資料表 | 欄位 | 關聯及唯一約束 |
 |---|---|---|
 | ReportSeries | `id`、`project_id`、`document_number`、`released_at`（nullable） | 屬於一個 Project；`id` 為不可變系列識別，`(id, project_id)` 為複合外鍵的唯一目標；部分唯一索引 `(project_id, document_number) WHERE released_at IS NULL` 僅保留未釋放系列的編號。已釋放系列保留歷史編號與 tombstone，不可恢復或新增 revision；已有已核發版的系列不得釋放或改號。初版表單改號時原子更新系列編號並檢查此索引；Report 不另存可分歧的編號副本。 |
-| Report | `id`、`series_id`、`project_id`、`revision`、`status`、`template_version_id`、`snapshot_id`、`form_revision`、`preview_docx_storage_key`、`preview_pdf_storage_key`、`issued_docx_storage_key`、`issued_pdf_storage_key`、各檔 `sha256`、`created_by`、`issued_by`、`issued_at`、`supersedes_report_id` | 屬於一個 ReportSeries 與 Project；`(series_id, project_id)` 外鍵指向 ReportSeries 的 `(id, project_id)`，禁止跨專案；文件編號由系列讀取。引用一個樣板版本及快照；`(series_id, revision)` 永久唯一（含已取消 tombstone），不設 `(project_id, document_number, revision)` 全域唯一；每個 storage key 唯一；`supersedes_report_id` 自我關聯至同一系列前版 Report；每系列至多一個現行已核發版本。 |
+| ReportSequence | `id`、`project_id`、`last_sequence` | 每個 Project 至多一列；`project_id` 外鍵指向 Project 且唯一。`last_sequence` 保存已配發序號高水位，範圍為 0～2,147,483,647，採 SQLAlchemy `Integer`；超出此範圍的數字文件標籤仍依 RPT-R10 作為自訂文件編號，不參與高水位。預設序號到達上限後，後續自動配號回傳受控的 `NUMBER_SEQUENCE_EXHAUSTED`。 |
+| Report | `id`、`series_id`、`project_id`、`revision`、`status`、`template_version_id`、`snapshot_id`、`form_revision`、`name_override`、`text_overrides_json`、`preview_docx_storage_key`、`preview_pdf_storage_key`、`issued_docx_storage_key`、`issued_pdf_storage_key`、各檔 `sha256`、`created_by`、`issued_by`、`issued_at`、`supersedes_report_id` | `name_override` 保存本報告名稱文字；`text_overrides_json` 僅保存本報告表頭、說明及其他表單文字欄位的字串覆寫，不得包含查核結果、實測值或照片；未覆寫欄位依樣板及來源產生。屬於一個 ReportSeries 與 Project；`(series_id, project_id)` 外鍵指向 ReportSeries 的 `(id, project_id)`，禁止跨專案；文件編號由系列讀取。引用一個樣板版本及快照；`(series_id, revision)` 永久唯一（含已取消 tombstone），不設 `(project_id, document_number, revision)` 全域唯一；每個 storage key 唯一；`supersedes_report_id` 自我關聯至同一系列前版 Report；每系列至多一個現行已核發版本。 |
 | ReportGenerationAttempt | `id`、`report_id`、`idempotency_key`、`snapshot_id`、`status`、`origin_status`、`started_at`、`finished_at`、`error_code`、`lease_expires_at`、`worker_heartbeat_at` | 多筆 attempt 屬於一個 Report；引用一個快照；`(report_id, idempotency_key)` 唯一；預覽產製的 `origin_status` 保存開始時的草稿或待核發狀態，失敗、取消執行或 lease 逾時時據此返回；與取消整份草稿分開。 |
 | ReportSnapshot | `id`、`report_id`、`form_revision`、`source_revision_hash`、`data_snapshot_json`、`snapshot_sha256`、`created_at` | 多筆不可變快照屬於一個 Report；`report_id` 引用 Report；`(report_id, form_revision, snapshot_sha256)` 唯一。 |
 | ReportTemplate | `id`、`project_id`（nullable）、`name`、`active_version_id`、`created_by` | 全域或屬於一個 Project；`(project_id, name)` 於相同作用域唯一（全域與 Project 範圍分別維持唯一）。 |
@@ -132,7 +133,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 | RPT-AC03 | 一查核項目含多項次、多張總覽照片及項次照片／註記 | 逐層選取及取消照片、註記後產製 | 輸出只含已選內容；收錄的總覽照片排在所屬查核項目最前面；排除不符合項次不額外標記 | RPT-R03 |
 | RPT-AC04 | 來源含同一檢查層級的不同表單類別，以及另一檢查層級的紀錄 | 選取組合 | 同一檢查層級可混合不同表單類別；不同層級選取被拒並提示另建報告 | RPT-R04 |
 | RPT-AC05 | 同一表單含文字欄及查核數值 | 修改文字並嘗試修改結果、實測值、照片 | 文字僅更新本報告；不可變更查核來源數值與照片 | RPT-R02、RPT-R05 |
-| RPT-AC06 | 匯入含合法與錯誤欄位標記的 DOCX | 驗證／啟用樣板 | 合法樣板保存不可變版本；錯誤樣板拒絕並回報欄位／位置 | RPT-R06 |
+| RPT-AC06 | 匯入含合法欄位標記、拆分 runs 與智慧引號，以及未知欄位、重複欄位、未配對區塊、跨列區塊、跨儲存格／修訂／超連結標記的 DOCX | 驗證／啟用樣板 | 合法樣板保存不可變版本；各錯誤樣板拒絕並指出欄位／區塊、文件位置與附近文字 | RPT-R06 |
 | RPT-AC07 | MVP 樣板含已勾選與未勾選的不符合項次，另有符合項次 | 產製自主檢查報告 | 必要兩頁產生，選配頁遵守選擇；複查頁只含已勾選的不符合項次，未勾選的不符合項次不出現亦不觸發複查頁；樣板與輸出無真實資料或路徑 | RPT-R07、RPT-R19 |
 | RPT-AC08 | 公司角色資料部分欄位空白 | 填入或修改公司資訊並產製 | 有值欄位可輸出；空值不阻擋且不留空白欄位 | RPT-R09 |
 | RPT-AC09 | 同專案已有未釋放文件系列與多個 Report revision | 建立另一文件系列、同系列新版並並行建立重複 revision | series_id 識別文件系列，`(project_id, document_number)` 在未釋放系列間唯一；`(series_id, revision)` 永久唯一；revision≥2 新版草稿沿用同一系列與文件編號且欄位唯讀、revision 顯示格式符合本規格；新版 revision 遞增；重複保留編號或同系列 revision 被拒，已核發版編號鎖定 | RPT-R10、RPT-R20 |
@@ -155,7 +156,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key 及各自 SHA-256；只有�
 
 ## 待釐清
 
-- OQ-07：正式樣板匯入欄位錨點與重複區塊提案待顧問審閱、團隊確認；缺圖出報表規則未定。
+- OQ-07：樣板匯入語法依負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154) 已採受限文字標記；缺圖出報表規則仍未定。
 - OQ-19：是否標示照片已調整未定。
 - RPT-R09 的 ProjectCompany 依本 PR 定稿的 domain-model DOM-R84；#904 待 #922 後端與 #923 設定頁落地，不另行決定角色映射模型。
 - 檔案儲存保留期、錯誤細節揭露與產製並行上限由實作任務具體化。

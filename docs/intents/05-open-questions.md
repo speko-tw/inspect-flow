@@ -13,11 +13,11 @@
 
 **裁定**：報告以單一專案查核紀錄為範圍；選取內容、樣板及欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)。核發、不送審及錯誤時以新版取代舊版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印後親簽且角色由樣板決定，依 [KD-76](03-decisions-and-stack.md#kd-76) 與 [#77 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)。結果與嚴重度呈現依據見 [KD-72](03-decisions-and-stack.md#kd-72)。
 
-**未定**：樣板匯入格式由團隊依 `report-delivery` RPT-R06 提案審議；缺圖時是否允許出報表；報告是否標示「照片已調整」（[OQ-19](#oq-19)）。
+**部分裁定**：樣板匯入格式依負責人於 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154) 裁定採選項 A「受限文字標記」；具體語法契約見 `report-delivery` RPT-R06。**未定**：缺圖時是否允許出報表；報告是否標示「照片已調整」（[OQ-19](#oq-19)）。
 
 **為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05)（DOCX/PDF 核心交付物）與 [04-glossary.md](04-glossary.md) 中 `Report`／`Report Template` 的完整欄位設計。
 
-**誰決定、何時**：樣板匯入格式由團隊審議規格提案；缺圖規則由團隊決定；時間未指定。
+**誰決定、何時**：樣板匯入語法由負責人於 2026-12-02 裁定；缺圖規則由團隊決定，時間未指定。
 
 **影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)、[KD-41](03-decisions-and-stack.md#kd-41)。
 
