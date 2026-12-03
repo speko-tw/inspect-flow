@@ -198,7 +198,7 @@ export default function ProjectZonesPage({
       ? rowTriggers.current.get(focusRowId.current)
       : null
     focusRowId.current = null
-    if (trigger?.isConnected) trigger.focus()
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true })
   }, [editing])
 
   useEffect(() => {

@@ -167,6 +167,7 @@ function hasValidWireContract(value: unknown): boolean {
 function templateFetch(
   options: {
     categoryError?: number
+    systemError?: number
     writeError?: number
     writeFields?: Array<{ path: string; code: string }>
     photoCountError?: boolean
@@ -212,6 +213,12 @@ function templateFetch(
       ) {
         const id = path.split('/')[4]
         if (method === 'GET') {
+          if (options.systemError) {
+            return Response.json(
+              { error: { code: 'service.unavailable' } },
+              { status: options.systemError },
+            )
+          }
           return Response.json({
             items: systems.filter((row) => row.category_id === id),
             next_cursor: null,
@@ -485,6 +492,42 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
     'href',
     '/templates/from-project',
   )
+})
+
+it('背景系統載入失敗時保留焦點且不揭露錯誤', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  )
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  })
+  const originalFocus = document.createElement('button')
+  originalFocus.textContent = '目前焦點'
+  document.body.append(originalFocus)
+  originalFocus.focus()
+
+  try {
+    templateFetch({ systemError: 500 })
+    render(<TemplatesPage canManage />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toBeVisible()
+    expect(originalFocus).toHaveFocus()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  } finally {
+    originalFocus.remove()
+    if (descriptor) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        descriptor,
+      )
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  }
 })
 
 it('逐階延遲系統與項目仍保留返回選取，資料齊備後才消費 state', async () => {

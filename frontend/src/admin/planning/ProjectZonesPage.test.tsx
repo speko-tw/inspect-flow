@@ -316,6 +316,7 @@ describe('project zones section', () => {
 
   it('returns focus to the row trigger after a successful rename', async () => {
     const scrollIntoView = mockScrollIntoView()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     const client = createMockPlanningClient()
     await client.createZone('project-demo-1', '北區')
     render(
@@ -366,13 +367,22 @@ describe('project zones section', () => {
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
     await waitFor(() => {
       const row = screen.getByText('北一區').closest('li') as HTMLElement
+      const trigger = within(row).getByRole('button', { name: '重新命名' })
+      expect(trigger).toHaveFocus()
+      const triggerFocusIndex = focus.mock.contexts.findLastIndex(
+        (context) => context === trigger,
+      )
+      expect(focus.mock.calls[triggerFocusIndex]).toEqual([
+        { preventScroll: true },
+      ])
       expect(
-        within(row).getByRole('button', { name: '重新命名' }),
-      ).toHaveFocus()
+        focus.mock.invocationCallOrder[triggerFocusIndex],
+      ).toBeGreaterThan(scrollIntoView.mock.invocationCallOrder[0])
       const remove = within(row).getByRole('button', { name: '刪除' })
       expect(remove).toBeVisible()
       expect(remove).toHaveClass('btn-danger-outline')
     })
+    focus.mockRestore()
   })
 
   it('maps the server zone-name 422 field beside the input and focuses it', async () => {
