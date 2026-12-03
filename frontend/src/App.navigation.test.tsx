@@ -102,6 +102,9 @@ const TEMPLATE_FIELD = {
   has_field_access: true,
   can_inspect_tasks: true,
 }
+
+let priorScrollIntoView: PropertyDescriptor | undefined
+let scrollIntoViewMocked = false
 const TEMPLATE_ONLY_LANDING_CASE = [
   '只有範本管理員',
   TEMPLATE_ONLY,
@@ -397,6 +400,19 @@ beforeAll(preloadLazyRoutes)
 beforeEach(resetSessionMemory)
 
 afterEach(() => {
+  if (scrollIntoViewMocked) {
+    if (priorScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        priorScrollIntoView,
+      )
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+    priorScrollIntoView = undefined
+    scrollIntoViewMocked = false
+  }
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -922,6 +938,16 @@ describe('登入逾時與未儲存頁面（#623）', () => {
   })
 
   it('確認捨棄後登入，回到原專案頁', async () => {
+    const scrollIntoView = vi.fn()
+    scrollIntoViewMocked = true
+    priorScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const backend = stubBackend(ADMIN, ADMIN)
     const original = backend.fetchMock.getMockImplementation()!
     backend.fetchMock.mockImplementation(async (input, init) => {
@@ -970,6 +996,10 @@ describe('登入逾時與未儲存頁面（#623）', () => {
     })
 
     const loginLink = await screen.findByRole('link', { name: '重新登入' })
+    const expiredNotice = screen.getByRole('alert')
+    await waitFor(() => expect(expiredNotice).toHaveFocus())
+    expect(scrollIntoView.mock.contexts).toContain(expiredNotice)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     fireEvent.click(loginLink)
     const prompt = await screen.findByRole('group', {
       name: '有尚未儲存的變更',
