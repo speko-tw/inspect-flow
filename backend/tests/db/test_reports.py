@@ -867,3 +867,43 @@ def test_report_text_overrides_are_report_scoped(world):
     assert first.text_overrides_json == {"header.project": "第一工程"}
     assert second.name_override == "第二份報告"
     assert second.text_overrides_json == {}
+
+
+def test_template_unique_constraint_is_classified_by_real_database(
+    world, tmp_path
+):
+    """RPT-AC06：雙資料庫 gate 真實觸發唯一約束及失敗 blob 清理。"""
+    from app.services.report_templates import (
+        ReportTemplateError,
+        create_template_version,
+    )
+    from app.storage.local import LocalStorage
+
+    session, actor, _, template, _ = world
+    content = (
+        Path(__file__).parents[1] / "fixtures/report_templates/demo.docx"
+    ).read_bytes()
+    storage = LocalStorage(tmp_path / "templates")
+    name = template.name
+    with pytest.raises(ReportTemplateError) as error:
+        create_template_version(
+            session,
+            storage,
+            name=name,
+            content=content,
+            actor_id=actor.id,
+        )
+    assert error.value.code == "TEMPLATE_NAME_CONFLICT"
+    cause = error.value.__cause__
+    assert isinstance(cause, IntegrityError)
+    if session.get_bind().dialect.name == "postgresql":
+        diagnostic = getattr(cause.orig, "diag", None)
+        assert diagnostic is not None
+        assert diagnostic.constraint_name == "uq_report_templates_global_name"
+    assert list(storage.iter_keys()) == []
+    assert (
+        session.scalar(
+            select(ReportTemplate.id).where(ReportTemplate.name == name)
+        )
+        == template.id
+    )
