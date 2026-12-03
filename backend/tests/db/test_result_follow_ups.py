@@ -16,7 +16,12 @@ _REVISION = "aa880f01d234"
 def test_result_follow_up_migration_is_single_head_and_reversible(db_url):
     config = Config(str(_BACKEND_DIR / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == [_REVISION]
+    (head,) = script.get_heads()
+    # 後續 migration 可接續，但複查 revision 必須仍在唯一 head 的歷程中。
+    assert _REVISION in {
+        revision.revision
+        for revision in script.iterate_revisions(head, "base")
+    }
     assert "bb991f01d234" not in {
         revision.revision for revision in script.walk_revisions()
     }

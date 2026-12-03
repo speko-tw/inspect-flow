@@ -1,0 +1,481 @@
+"""RPT-R10～R21：系列與版次政策，以及不依賴檔案系統的狀態轉移。
+
+不 commit；交易由呼叫端管理。T2 必須先驗證 Storage、來源 CAS 與照片副本，
+再提交核發。此模組的檔案參數只接收驗證完成的結果，不能代替實際 pipeline。
+"""
+
+import re
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session
+
+from app.db.clock import utc_now
+from app.models import (
+    Project,
+    Report,
+    ReportCompanyRoleMapping,
+    ReportGenerationAttempt,
+    ReportPhotoReference,
+    ReportSelection,
+    ReportSequence,
+    ReportSeries,
+    ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
+)
+
+
+class ReportStateError(ValueError):
+    """表示狀態或系列政策不允許此操作，交由 T2 轉換 API 錯誤。"""
+
+
+_MAX_REPORT_SEQUENCE = 2**31 - 1
+_REPORT_SEQUENCE_PATTERN = re.compile(r"RPT-(\d+)")
+
+
+def _parse_report_sequence(number: str) -> int | None:
+    """只將可存入 SQL Integer 的 RPT 數字標籤納入配號高水位。"""
+    match = _REPORT_SEQUENCE_PATTERN.fullmatch(number)
+    if match is None:
+        return None
+    sequence = int(match.group(1))
+    return sequence if sequence <= _MAX_REPORT_SEQUENCE else None
+
+
+@dataclass(frozen=True)
+class VerifiedReportFiles:
+    """T2 完成雙檔可讀性及 SHA-256 驗證後提供的結果。"""
+
+    docx_key: str
+    pdf_key: str
+    docx_sha256: str
+    pdf_sha256: str
+
+    def validate(self) -> None:
+        """拒絕缺檔、共用鍵及非 SHA-256 值；不執行 Storage I/O。"""
+        if (
+            not self.docx_key.strip()
+            or not self.pdf_key.strip()
+            or self.docx_key == self.pdf_key
+            or len(self.docx_key) > 500
+            or len(self.pdf_key) > 500
+            or not re.fullmatch(r"[0-9a-f]{64}", self.docx_sha256)
+            or not re.fullmatch(r"[0-9a-f]{64}", self.pdf_sha256)
+        ):
+            raise ReportStateError("INVALID_FILES")
+
+
+def _require(report: Report, *states: str) -> None:
+    if report.status not in states:
+        raise ReportStateError("INVALID_STATE")
+
+
+def _running(report: Report, attempt: ReportGenerationAttempt) -> None:
+    _require(report, "GENERATING")
+    if (
+        attempt.report_id != report.id
+        or attempt.status != "RUNNING"
+        or attempt.origin_status not in {"DRAFT", "PENDING_ISSUE"}
+    ):
+        raise ReportStateError("INVALID_ATTEMPT")
+
+
+def start_preview(report: Report, attempt: ReportGenerationAttempt) -> None:
+    """RPT-R11：待核發可直接重產，不改表單修訂或版次。"""
+    _require(report, "DRAFT", "PENDING_ISSUE")
+    if (
+        attempt.report_id != report.id
+        or attempt.origin_status != report.status
+        or attempt.status != "RUNNING"
+    ):
+        raise ReportStateError("INVALID_ATTEMPT")
+    report.status = "GENERATING"
+    report.preview_stale = True
+
+
+def complete_preview(
+    report: Report,
+    attempt: ReportGenerationAttempt,
+    snapshot: ReportSnapshot,
+    files: VerifiedReportFiles,
+    *,
+    source_revision_hash: str,
+    now: datetime,
+) -> None:
+    """RPT-R12：僅同一快照、表單及來源仍一致的結果能提交預覽。"""
+    _running(report, attempt)
+    files.validate()
+    if (
+        snapshot.id != attempt.snapshot_id
+        or snapshot.report_id != report.id
+        or snapshot.form_revision != report.form_revision
+        or snapshot.source_revision_hash != source_revision_hash
+    ):
+        raise ReportStateError("STALE_PREVIEW")
+    report.snapshot_id = snapshot.id
+    report.preview_docx_storage_key = files.docx_key
+    report.preview_pdf_storage_key = files.pdf_key
+    report.preview_docx_sha256 = files.docx_sha256
+    report.preview_pdf_sha256 = files.pdf_sha256
+    report.status = "PENDING_ISSUE"
+    report.preview_stale = False
+    attempt.status = "SUCCEEDED"
+    attempt.finished_at = now
+
+
+def fail_preview(
+    report: Report,
+    attempt: ReportGenerationAttempt,
+    *,
+    error_code: str,
+    now: datetime,
+    cancelled: bool = False,
+) -> None:
+    """RPT-R11：失敗或取消工作回起始狀態，舊預覽保留但不可核發。"""
+    _running(report, attempt)
+    report.status = attempt.origin_status
+    report.preview_stale = True
+    attempt.status = "CANCELLED" if cancelled else "FAILED"
+    attempt.error_code = error_code
+    attempt.finished_at = now
+
+
+def expire_preview(
+    report: Report, attempt: ReportGenerationAttempt, *, now: datetime
+) -> None:
+    """RPT-AC23：只回收已過 lease 的執行，晚到 worker 不能再成功提交。"""
+    _running(report, attempt)
+    if now < attempt.lease_expires_at:
+        raise ReportStateError("LEASE_NOT_EXPIRED")
+    fail_preview(report, attempt, error_code="LEASE_EXPIRED", now=now)
+
+
+def edit_form(report: Report) -> None:
+    """RPT-R12：表單或勾選更新需增加修訂，已核發／取消列不可編輯。"""
+    _require(report, "DRAFT", "PENDING_ISSUE")
+    report.form_revision += 1
+    report.status = "DRAFT"
+    report.preview_stale = True
+
+
+def mark_source_changed(report: Report) -> None:
+    """RPT-R16：來源異動不改已核發歷史；待核發仍可直接重產。"""
+    if report.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}:
+        report.preview_stale = True
+
+
+def issue_verified_report(
+    report: Report,
+    snapshot: ReportSnapshot,
+    files: VerifiedReportFiles,
+    *,
+    source_revision_hash: str,
+    actor_id: UUID,
+    now: datetime,
+) -> None:
+    """RPT-R14：T2 持共同鎖/CAS 且驗證雙檔後才可提交此狀態。"""
+    _require(report, "PENDING_ISSUE")
+    files.validate()
+    if (
+        report.preview_stale
+        or snapshot.id != report.snapshot_id
+        or snapshot.report_id != report.id
+        or snapshot.form_revision != report.form_revision
+        or snapshot.source_revision_hash != source_revision_hash
+        or {files.docx_key, files.pdf_key}
+        & {report.preview_docx_storage_key, report.preview_pdf_storage_key}
+    ):
+        raise ReportStateError("STALE_OR_INVALID_ISSUANCE")
+    report.issued_docx_storage_key = files.docx_key
+    report.issued_pdf_storage_key = files.pdf_key
+    report.issued_docx_sha256 = files.docx_sha256
+    report.issued_pdf_sha256 = files.pdf_sha256
+    report.issued_by = actor_id
+    report.issued_at = now
+    report.status = "ISSUED"
+
+
+def supersede_report(previous: Report, replacement: Report) -> None:
+    """RPT-R15：僅成功核發的同系列新版可取代；T2 於同交易呼叫。"""
+    _require(previous, "ISSUED")
+    _require(replacement, "ISSUED")
+    if (
+        previous.series_id != replacement.series_id
+        or previous.project_id != replacement.project_id
+        or replacement.supersedes_report_id != previous.id
+        or replacement.revision <= previous.revision
+    ):
+        raise ReportStateError("INVALID_PREDECESSOR")
+    previous.status = "SUPERSEDED"
+
+
+def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
+    # RPT-AC09/24：無資料變更的 UPDATE 同時取得 SQLite 寫鎖與 PG 列鎖；
+    # 不僅依賴 SQLite 會忽略的 SELECT FOR UPDATE。
+    result = session.scalar(
+        update(ReportSeries)
+        .where(ReportSeries.id == series_id)
+        .values(updated_at=ReportSeries.updated_at)
+        .returning(ReportSeries.id)
+    )
+    if result is None:
+        raise ReportStateError("SERIES_NOT_FOUND")
+    series = session.get(ReportSeries, series_id, populate_existing=True)
+    assert series is not None
+    if series.released_at is not None:
+        raise ReportStateError("SERIES_RELEASED")
+    return series
+
+
+def _check_template(session: Session, version_id: UUID, project_id: UUID):
+    version = session.get(ReportTemplateVersion, version_id)
+    template = (
+        session.get(ReportTemplate, version.template_id) if version else None
+    )
+    if (
+        template is None
+        or template.project_id not in {None, project_id}
+        or template.active_version_id != version_id
+    ):
+        raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+
+
+def create_draft(
+    session: Session,
+    *,
+    project_id: UUID,
+    template_version_id: UUID,
+    actor_id: UUID,
+    document_number: str | None = None,
+) -> Report:
+    """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
+    _lock_project(session, project_id)
+    _check_template(session, template_version_id, project_id)
+    sequence_state = session.scalar(
+        select(ReportSequence)
+        .where(ReportSequence.project_id == project_id)
+        .execution_options(populate_existing=True)
+    )
+    if sequence_state is None:
+        sequence_state = ReportSequence(
+            project_id=project_id,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(sequence_state)
+        session.flush()
+    if document_number is None:
+        existing_numbers = session.scalars(
+            select(ReportSeries.document_number).where(
+                ReportSeries.project_id == project_id
+            )
+        )
+        visible_sequences = (
+            _parse_report_sequence(number) for number in existing_numbers
+        )
+        visible_high_water = max(
+            (value for value in visible_sequences if value is not None),
+            default=0,
+        )
+        last_sequence = max(sequence_state.last_sequence, visible_high_water)
+        if last_sequence >= _MAX_REPORT_SEQUENCE:
+            raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
+        sequence = last_sequence + 1
+        document_number = f"RPT-{sequence:06d}"
+    _validate_number(document_number)
+    sequence = _parse_report_sequence(document_number)
+    if sequence is not None:
+        sequence_state.last_sequence = max(
+            sequence_state.last_sequence, sequence
+        )
+        sequence_state.updated_by = actor_id
+    series = ReportSeries(
+        project_id=project_id,
+        document_number=document_number,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    session.add(series)
+    session.flush()
+    report = Report(
+        series=series,
+        project_id=project_id,
+        revision=1,
+        template_version_id=template_version_id,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    session.add(report)
+    session.flush()
+    return report
+
+
+def _lock_project(session: Session, project_id: UUID) -> None:
+    """RPT-R10：序列更新與建立草稿使用同一專案交易鎖。"""
+    locked = session.scalar(
+        update(Project)
+        .where(Project.id == project_id)
+        .values(updated_at=Project.updated_at)
+        .returning(Project.id)
+    )
+    if locked is None:
+        raise ReportStateError("PROJECT_NOT_FOUND")
+
+
+def _validate_number(number: str) -> None:
+    if not number.strip() or len(number) > 100:
+        raise ReportStateError("INVALID_DOCUMENT_NUMBER")
+
+
+def rename_document(
+    session: Session, report: Report, number: str, *, actor_id: UUID
+) -> None:
+    """RPT-R10：僅未核發的初版能改號，系列歷史不得變動。"""
+    _lock_project(session, report.project_id)
+    series = _lock_series(session, report.series_id)
+    session.refresh(report)
+    _require(report, "DRAFT", "PENDING_ISSUE")
+    if report.revision != 1:
+        raise ReportStateError("NUMBER_LOCKED")
+    _validate_number(number)
+    sequence = _parse_report_sequence(number)
+    sequence_state = session.scalar(
+        select(ReportSequence)
+        .where(ReportSequence.project_id == report.project_id)
+        .execution_options(populate_existing=True)
+    )
+    if sequence_state is None:
+        sequence_state = ReportSequence(
+            project_id=report.project_id,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(sequence_state)
+        session.flush()
+    if sequence is not None and sequence > sequence_state.last_sequence:
+        sequence_state.last_sequence = sequence
+        sequence_state.updated_by = actor_id
+    edit_form(report)
+    series.document_number = number
+    series.updated_by = actor_id
+    report.updated_by = actor_id
+    session.flush()
+
+
+def create_revision(
+    session: Session, current: Report, *, actor_id: UUID
+) -> Report:
+    """RPT-AC24：取消版次不重用，新版不改編號、不提前取代舊核發版。"""
+    _lock_series(session, current.series_id)
+    session.refresh(current)
+    _require(current, "ISSUED")
+    siblings = list(
+        session.scalars(
+            select(Report).where(Report.series_id == current.series_id)
+        )
+    )
+    if any(
+        r.status in {"DRAFT", "GENERATING", "PENDING_ISSUE"} for r in siblings
+    ):
+        raise ReportStateError("DRAFT_ALREADY_EXISTS")
+    report = Report(
+        series_id=current.series_id,
+        project_id=current.project_id,
+        revision=max(r.revision for r in siblings) + 1,
+        template_version_id=current.template_version_id,
+        name_override=current.name_override,
+        text_overrides_json=deepcopy(current.text_overrides_json),
+        supersedes_report_id=current.id,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    session.add(report)
+    session.flush()
+    session.add_all(
+        [
+            ReportSelection(
+                report_id=report.id,
+                source_record_id=selection.source_record_id,
+                selection_type=selection.selection_type,
+                selected=selection.selected,
+                display_order=selection.display_order,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for selection in session.scalars(
+                select(ReportSelection).where(
+                    ReportSelection.report_id == current.id
+                )
+            )
+        ]
+    )
+    session.add_all(
+        [
+            ReportCompanyRoleMapping(
+                report_id=report.id,
+                role_key=mapping.role_key,
+                company_id=mapping.company_id,
+                field_overrides_json=deepcopy(mapping.field_overrides_json),
+                source_revision=mapping.source_revision,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            for mapping in session.scalars(
+                select(ReportCompanyRoleMapping).where(
+                    ReportCompanyRoleMapping.report_id == current.id
+                )
+            )
+        ]
+    )
+    session.flush()
+    return report
+
+
+def cancel_draft(
+    session: Session, report: Report, *, actor_id: UUID
+) -> tuple[str, ...]:
+    """RPT-R21：原子釋放編號／草稿照片引用；回傳待 T2 清理的預覽鍵。"""
+    series = _lock_series(session, report.series_id)
+    session.refresh(report)
+    _require(report, "DRAFT", "PENDING_ISSUE")
+    issued_count = session.scalar(
+        select(func.count())
+        .select_from(Report)
+        .where(
+            Report.series_id == series.id,
+            Report.status.in_(["ISSUED", "SUPERSEDED"]),
+        )
+    )
+    if not issued_count:
+        series.released_at = utc_now()
+        series.updated_by = actor_id
+    keys = tuple(
+        k
+        for k in (
+            report.preview_docx_storage_key,
+            report.preview_pdf_storage_key,
+        )
+        if k is not None
+    )
+    report.status = "CANCELLED"
+    report.preview_stale = True
+    report.preview_docx_storage_key = None
+    report.preview_pdf_storage_key = None
+    report.preview_docx_sha256 = None
+    report.preview_pdf_sha256 = None
+    report.snapshot_id = None
+    report.updated_by = actor_id
+    session.execute(
+        delete(ReportPhotoReference).where(
+            ReportPhotoReference.report_id == report.id,
+            ReportPhotoReference.issued.is_(False),
+        )
+    )
+    session.flush()
+    return keys
