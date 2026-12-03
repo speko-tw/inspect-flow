@@ -17,6 +17,7 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { RequiredMark } from '../../ui/Form'
+import { Notice } from '../../ui/Notice'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { managementErrorMessage } from '../api'
@@ -1345,18 +1346,9 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             ) : (
               <>
                 {error && mode !== 'create-item' && mode !== 'edit-item' && (
-                  <p className="tpl-detail-notice notice-error" role="alert">
-                    {error}
-                  </p>
+                  <Notice variant="error">{error}</Notice>
                 )}
-                {notice && (
-                  <p
-                    className="tpl-detail-notice notice-success"
-                    role="status"
-                  >
-                    {notice}
-                  </p>
-                )}
+                {notice && <Notice>{notice}</Notice>}
                 {renderDetail()}
               </>
             )}

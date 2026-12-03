@@ -605,10 +605,7 @@ export default function EvidenceSection({
           title={<span id="evidence-heading">照片佐證</span>}
         />
         {message && (
-          <Notice
-            autoReveal={message.variant === 'error'}
-            variant={message.variant}
-          >
+          <Notice autoReveal variant={message.variant}>
             {message.text}
           </Notice>
         )}

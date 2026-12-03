@@ -160,26 +160,52 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
   })
 
   it('「看後版」展開該版並跳到同一穩定項次，缺側回項目內容', async () => {
-    renderCompare(threeVersions())
-    await screen.findByText('刪除')
-    const sides = document.querySelectorAll<HTMLDetailsElement>(
-      '.suggestion-compare-side',
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
     )
-    sides.forEach((side) => {
-      side.open = false
+    const scrollIntoView = vi.fn(function (this: HTMLElement) {
+      expect(document.activeElement).not.toBe(this)
     })
-    const row = screen.getByText('刪除').closest('li')!
-    fireEvent.click(row.querySelector('button:nth-of-type(1)')!)
-    expect(sides[0].open).toBe(true)
-    expect(document.activeElement?.id).toBe(
-      `compare-before-point-${IDS.coupler}`,
-    )
-    fireEvent.click(row.querySelector('button:nth-of-type(2)')!)
-    expect(sides[1].open).toBe(true)
-    // 後版沒有被刪除的項次，回到項目內容本身。
-    expect(document.activeElement?.id).toBe('compare-after-item')
-    fireEvent.click(screen.getAllByRole('button', { name: '返回差異摘要' })[1])
-    expect(document.activeElement?.id).toBe('suggestion-compare-summary')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    try {
+      renderCompare(threeVersions())
+      await screen.findByText('刪除')
+      const sides = document.querySelectorAll<HTMLDetailsElement>(
+        '.suggestion-compare-side',
+      )
+      sides.forEach((side) => {
+        side.open = false
+      })
+      const row = screen.getByText('刪除').closest('li')!
+      fireEvent.click(row.querySelector('button:nth-of-type(1)')!)
+      expect(sides[0].open).toBe(true)
+      expect(document.activeElement?.id).toBe(
+        `compare-before-point-${IDS.coupler}`,
+      )
+      fireEvent.click(row.querySelector('button:nth-of-type(2)')!)
+      expect(sides[1].open).toBe(true)
+      // 後版沒有被刪除的項次，回到項目內容本身。
+      expect(document.activeElement?.id).toBe('compare-after-item')
+      fireEvent.click(
+        screen.getAllByRole('button', { name: '返回差異摘要' })[1],
+      )
+      expect(document.activeElement?.id).toBe('suggestion-compare-summary')
+      expect(scrollIntoView).toHaveBeenCalled()
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          descriptor,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
   })
 
   it('手機寬度預設收合兩份完整內容，先看差異摘要', async () => {

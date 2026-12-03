@@ -321,6 +321,9 @@ function stubBackend(
       if (url.includes('/overview/engineers?')) {
         return Response.json({ items: [], next_cursor: null })
       }
+      if (url.includes('/projects?') && method === 'GET') {
+        return Response.json({ items: [], next_cursor: null })
+      }
       if (url.includes('/overview/summary')) {
         return Response.json({
           pending_count: 0,
@@ -906,6 +909,18 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
 })
 
 describe('登入逾時與未儲存頁面（#623）', () => {
+  it('新導頁從頂端開始', async () => {
+    stubBackend(ADMIN, ADMIN)
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    renderApp('/projects')
+    await screen.findByRole('heading', { name: '專案' })
+    scrollTo.mockClear()
+    fireEvent.click(await screen.findByRole('link', { name: '新增專案' }))
+    await screen.findByLabelText(/工程名稱/)
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0))
+  })
+
   it('確認捨棄後登入，回到原專案頁', async () => {
     const backend = stubBackend(ADMIN, ADMIN)
     const original = backend.fetchMock.getMockImplementation()!

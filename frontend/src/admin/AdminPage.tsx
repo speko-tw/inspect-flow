@@ -19,6 +19,7 @@ import {
 import { useCurrentUser } from '../auth/useCurrentUser'
 import ChangePasswordPage from '../auth/ChangePasswordPage'
 import { ConfirmBox } from '../ui/ConfirmBox'
+import { Notice } from '../ui/Notice'
 import { useUnsavedNavigationGuard } from '../ui/navigation'
 import AppHeader, { memberNavItems } from '../layout/AppHeader'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
@@ -428,11 +429,7 @@ function AdminPageContent() {
         user={user}
       />
       <main>
-        {typeof notice === 'string' && (
-          <p className="notice-success" role="status">
-            {notice}
-          </p>
-        )}
+        {typeof notice === 'string' && <Notice>{notice}</Notice>}
         {temporaryPassword &&
         location.pathname === temporaryPassword.path &&
         location.key === temporaryPassword.locationKey ? (
@@ -646,11 +643,7 @@ function MemberAdminShell({
         user={user}
       />
       <main>
-        {typeof notice === 'string' && (
-          <p className="notice-success" role="status">
-            {notice}
-          </p>
-        )}
+        {typeof notice === 'string' && <Notice>{notice}</Notice>}
         <Routes>
           <Route
             index

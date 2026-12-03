@@ -18,6 +18,7 @@ import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { isForbidden } from '../../http'
 import { BackLink } from '../../layout/BackLink'
 import { ConfirmBox } from '../../ui/ConfirmBox'
+import { Notice } from '../../ui/Notice'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -747,11 +748,7 @@ function ProjectMembersSection({
           {projectInfo.client_name}；工程地點 {projectInfo.site_location}
         </p>
       )}
-      {notice && (
-        <p className="notice-success" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <Notice>{notice}</Notice>}
 
       <UnsavedLeaveBox guard={leaveGuard} />
       {mode === 'list' && rolesState.status === 'failed' ? (
