@@ -8,12 +8,15 @@ export function Notice({
   variant = 'success',
   id,
   autoReveal = true,
+  preserveInputFocus = false,
 }: {
   children: ReactNode
   variant?: 'success' | 'error' | 'info'
   id?: string
   /** 背景載入可關掉捲動與聚焦；使用者主動操作維持預設。 */
   autoReveal?: boolean
+  /** 非同步操作結果仍揭露，但保留正在輸入的焦點。 */
+  preserveInputFocus?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const previous = useRef<{
@@ -32,8 +35,13 @@ export function Notice({
     previous.current = { variant, text, autoReveal }
     if (!autoReveal) return
     revealElement(root.current)
-    if (variant === 'error') root.current?.focus({ preventScroll: true })
-  }, [children, variant, autoReveal])
+    const editing = document.activeElement?.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+    )
+    if (variant === 'error' && !(preserveInputFocus && editing)) {
+      root.current?.focus({ preventScroll: true })
+    }
+  }, [children, variant, autoReveal, preserveInputFocus])
   return (
     <div
       className={`notice notice-${variant}`}
