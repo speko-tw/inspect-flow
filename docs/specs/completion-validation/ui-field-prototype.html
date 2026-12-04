@@ -472,6 +472,31 @@
           background: #344155;
         }
       }
+      /* 確認框取代原操作列，避免手機同時出現兩組相反動作。 */
+      #task:has(#resetPrompt:not([hidden])) #fillDemo,
+      #task:has(#resetPrompt:not([hidden])) #reset,
+      #correction:has(#corrPrompt:not([hidden])) > .actions,
+      #answer:has(#leavePrompt:not([hidden])) #answerActions,
+      #conflict:has(#takePrompt:not([hidden])) #conflictActions {
+        display: none;
+      }
+      .record-lines {
+        white-space: pre-line;
+      }
+      .correction-photo {
+        display: grid;
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      .correction-photo .photo {
+        min-height: 150px;
+      }
+      #editMeasurements > div {
+        margin-bottom: 16px;
+      }
+      #editMeasurements label {
+        font-size: 1rem;
+      }
     </style>
   </head>
   <body>
@@ -732,14 +757,20 @@
           </div>
         </article>
         <h2>查核結果</h2>
+        <label for="resultSort">排序</label>
+        <select id="resultSort">
+          <option value="order">依項次順序</option>
+          <option value="issues">不符合優先</option>
+        </select>
         <ul id="completedItems" class="item-list"></ul>
       </section>
       <section id="detail" hidden>
         <article class="card">
           <h1 id="detailTitle"></h1>
           <p>
-            判定：<span id="detailResult"></span>　嚴重度：<span
-              id="detailSeverity"
+            判定：<span id="detailResult"></span>
+            <span id="detailSeverityRow"
+              >嚴重度：<span id="detailSeverity"></span
             ></span>
           </p>
           <p id="detailMeasureRow">
@@ -774,13 +805,14 @@
         <article class="card">
           <h1 id="correctionTitle"></h1>
           <p>
-            判定：<span id="correctionResult"></span>　嚴重度：<span
-              id="correctionSeverity"
+            判定：<span id="correctionResult"></span>
+            <span id="correctionSeverityRow"
+              >嚴重度：<span id="correctionSeverity"></span
             ></span>
           </p>
         </article>
         <div id="editMeasureBox" class="field">
-          <label>實測值</label>
+          <h2>實測值</h2>
           <div id="editMeasurements"></div>
         </div>
         <div class="field">
@@ -989,10 +1021,22 @@
             ? "badge"
             : "badge todo";
       }
+      try {
+        $("resultSort").value =
+          localStorage.getItem("cmv-field-sort") === "issues"
+            ? "issues"
+            : "order";
+      } catch {}
+      $("resultSort").onchange = () => {
+        try {
+          localStorage.setItem("cmv-field-sort", $("resultSort").value);
+        } catch {}
+        list($("completedItems"), true);
+      };
       function list(el, readonly) {
         el.replaceChildren();
         let order = data.map((_, n) => n);
-        if (readonly)
+        if (readonly && $("resultSort").value === "issues")
           order.sort(
             (a, b) =>
               (data[b].result === "FAIL") - (data[a].result === "FAIL"),
@@ -1137,7 +1181,7 @@
           " 由 " +
           completedBy +
           (proxyEntry ? " 代 " + originalInspector.name : "") +
-          " 完成"
+          "完成"
         );
       }
       function clearErrors() {
@@ -1489,6 +1533,8 @@
             data.filter((x) => x.saved).length +
             " 項已填，其中不符合 " +
             fails +
+            " 項、不適用 " +
+            data.filter((x) => x.result === "NA").length +
             " 項。資料齊全，按下方「確認完成」送出。";
         }
         show("preflightPage");
@@ -1532,12 +1578,18 @@
       }
       $("inspector").onchange = () => {
         $("otherBox").hidden = $("inspector").value !== "other";
-        validateInspector();
+        clearInspectorError();
       };
-      $("other").oninput = validateInspector;
+      $("other").oninput = () => {
+        if (!$("otherError").hidden) validateInspector();
+      };
       $("finish").onclick = () => {
         if (missingItems().length) {
           renderMissing(missingItems());
+          return;
+        }
+        if (!validateInspector()) {
+          revealFirstError($("inspectorBox"));
           return;
         }
         $("finishPrompt").hidden = false;
@@ -1608,6 +1660,7 @@
         $("detailResult").textContent = state(x);
         $("detailResult").className =
           x.result === "FAIL" ? "badge bad" : "badge";
+        $("detailSeverityRow").hidden = x.result !== "FAIL";
         $("detailSeverity").textContent = x.severity || "—";
         $("detailSeverity").className =
           x.result === "FAIL" ? "badge bad" : "badge";
@@ -1618,9 +1671,13 @@
         const notApplicable = x.result === "NA";
         $("detailReasonLabel").textContent = notApplicable
           ? "不適用原因："
-          : "不符合原因／註解：";
+          : x.result === "FAIL"
+            ? "不符合原因："
+            : "註解：";
         $("detailReason").textContent =
-          (notApplicable ? x.naReason : x.reason) || "—";
+          (notApplicable ? x.naReason : x.reason) || "";
+        $("detailReason").parentElement.hidden =
+          !$("detailReason").textContent.trim();
         $("correctionSuccess").hidden = !x.lastCorrectionSaved;
         $("correctionSuccess").textContent = x.lastCorrectionMessage || "";
         $("photoNoteDetail").textContent = "";
@@ -1630,16 +1687,19 @@
           ...(x.corrections.length
             ? x.corrections.map((record) => {
                 const p = document.createElement("p");
-                p.textContent =
-                  record.changes.join("；") +
-                  "｜原因：" +
-                  record.reason +
-                  "｜更正者：" +
-                  (record.by || "王小明") +
-                  "｜原檢查人：" +
-                  (record.isOriginalInspector ? "是" : "否") +
-                  "｜" +
-                  (record.when || "2026/11/30 09:50");
+                p.className = "record-lines";
+                p.textContent = [
+                  ...record.changes,
+                  "原因：" + (record.reason || "未填"),
+                  "更正者：" + (record.by || "王小明"),
+                  "是否為原檢查人：" +
+                    (record.isOriginalInspector
+                      ? "是"
+                      : "否（原檢查人：" +
+                        record.originalInspectorName +
+                        "）"),
+                  "時間：" + record.when,
+                ].join("\n");
                 return p;
               })
             : [document.createTextNode("尚無更正紀錄。")]),
@@ -1659,6 +1719,8 @@
           : photoTimesFor(x)[photo] || "2026/11/30 09:31";
         const preview = $("photoPreview");
         preview.hidden = count === 0;
+        $("photoPrev").parentElement.hidden = count <= 1;
+        $("photoThumbs").hidden = count <= 1;
         $("photoPrev").disabled = count === 0;
         $("photoNext").disabled = count === 0;
         $("photoMeta").textContent = count
@@ -1672,7 +1734,7 @@
             "｜王小明" +
             (note ? "｜註記：" + note : "")
           : "目前沒有照片";
-        $("photoNoteDetail").textContent = note ? "照片註記：" + note : "";
+        $("photoNoteDetail").hidden = true;
         const thumbs = $("photoThumbs");
         thumbs.replaceChildren(
           ...Array.from({ length: count }, (_, n) => {
@@ -1732,10 +1794,15 @@
         };
         $("correctionTitle").textContent = x.name + "｜" + x.place;
         $("correctionResult").textContent = state(x);
+        $("correctionSeverityRow").hidden = x.result !== "FAIL";
         $("correctionSeverity").textContent = x.severity || "—";
         $("editMeasureBox").hidden = !x.fields.length;
         $("editReasonLabel").textContent =
-          x.result === "NA" ? "不適用原因" : "不符合原因／註解";
+          x.result === "NA"
+            ? "不適用原因"
+            : x.result === "FAIL"
+              ? "不符合原因"
+              : "註解";
         $("editMeasurements").replaceChildren(
           ...x.fields.map((field, n) => {
             const wrap = document.createElement("div");
@@ -1774,9 +1841,11 @@
             button = document.createElement("button"),
             reason = document.createElement("input");
           wrap.className = "correction-photo";
-          thumb.className = "thumb";
-          thumb.textContent = "照片 " + (n + 1);
+          thumb.className = "photo";
+          thumb.textContent = "照片 " + (n + 1) + " 預覽";
           label.textContent = "照片 " + (n + 1) + " 註記";
+          note.id = "correction-photo-note-" + n;
+          label.htmlFor = note.id;
           note.value = old.photoNotes[n] || "";
           note.oninput = () => {
             correctionDirty = true;
@@ -1899,7 +1968,11 @@
         });
         const oldReason = x.result === "NA" ? old.naReason : old.reason;
         const reasonLabel =
-          x.result === "NA" ? "不適用原因" : "不符合原因／註解";
+          x.result === "NA"
+            ? "不適用原因"
+            : x.result === "FAIL"
+              ? "不符合原因"
+              : "註解";
         if (reason !== (oldReason || "")) {
           changes.push(
             reasonLabel + "：" + (oldReason || "—") + " → " + reason,
@@ -1920,7 +1993,13 @@
         });
         replacementReasons.forEach((value, n) => {
           if (replacing[n])
-            changes.push("照片 " + (n + 1) + " 已更換：" + value);
+            changes.push(
+              "照片 " +
+                (n + 1) +
+                "：原始現場版 → 更正後現場版（換照片原因：" +
+                value +
+                "）",
+            );
         });
         if (!changes.length) {
           $("corrError").textContent = "沒有欄位變更";
@@ -1956,6 +2035,7 @@
           by: "王小明",
           when: nowLabel(),
           isOriginalInspector: originalInspector.key === currentUserKey,
+          originalInspectorName: originalInspector.name,
         });
         correctionDirty = false;
         dirty = false;
@@ -1978,10 +2058,11 @@
           revealFeedback($("corrPrompt"), $("continueCorr"));
         else show("detail");
       };
-      // 只填本頁記憶體示範資料，保留一項不符合供後段試用。
+      // 只填本頁記憶體示範資料，保留不符合與不適用各一項供後段試用。
       function fillDemoData() {
         data.forEach((x, n) => {
-          x.result = n === 1 ? "FAIL" : "PASS";
+          x.result = n === 1 ? "FAIL" : n === 6 ? "NA" : "PASS";
+          x.naReason = n === 6 ? "本區尚無管線穿越，無須防火填塞" : "";
           x.saved = true;
           x.photos = x.min;
           x.measure = [[], ["265"], ["20"], ["0.8"], ["10", "0.2"], [], []][n];

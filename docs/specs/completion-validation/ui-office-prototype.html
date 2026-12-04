@@ -389,6 +389,32 @@
           background: linear-gradient(135deg, #344155, #202938);
         }
       }
+      /* 離開提示取代原操作列，取消後由 hidden 狀態自動恢復。 */
+      #followPage:has(#leaveFollow:not([hidden])) > .actions,
+      #task:has(#changePrompt:not([hidden])) #changeStandard {
+        display: none;
+      }
+      .record-lines {
+        white-space: pre-line;
+      }
+      #history {
+        min-height: 0;
+        height: auto;
+      }
+      .history-card {
+        border: 1px solid #8290a3;
+        border-radius: 6px;
+        padding: 10px;
+        margin: 12px 0;
+      }
+      .history-card p {
+        margin: 0 0 8px;
+      }
+      .item-list .list-severity {
+        grid-column: 3;
+        grid-row: 3;
+        justify-self: start;
+      }
     </style>
   </head>
   <body>
@@ -406,12 +432,13 @@
       <section id="project">
         <h1>專案</h1>
         <article class="card">
-          <p>DEMO-B｜示範大樓機電工程</p>
-          <h2>計畫與任務</h2>
+          <p>DEMO-B</p>
+          <h2>示範大樓機電工程</h2>
           <button id="openTask" class="primary">查看查核計畫</button>
         </article>
         <article class="card">
-          <h2>地下停車區照明自主檢查</h2>
+          <h2>示範情境：舊任務</h2>
+          <p>地下停車區照明自主檢查</p>
           <span class="badge">已完成</span>
           <p>此任務於逐項結果上線前完成，沒有逐項結果。</p>
           <button id="openOldTask">查看舊任務</button>
@@ -433,7 +460,9 @@
             ><span id="defectBadge" class="badge bad"></span
             ><span id="recheckCount" class="badge todo" hidden></span>
           </div>
-          <p>現場檢查：王小明｜完成時間：2026/11/30 09:31</p>
+          <p>現場檢查：王小明</p>
+          <p id="completionTime"></p>
+          <p id="recheckTime" hidden></p>
         </article>
         <label for="filter"><strong>結果篩選</strong></label
         ><select id="filter">
@@ -445,6 +474,11 @@
           不符合 <strong id="defectCount">0</strong> 項，已改善
           <strong id="improved">0</strong> 項
         </p>
+        <label for="resultSort"><strong>排序</strong></label>
+        <select id="resultSort">
+          <option value="order">依項次順序</option>
+          <option value="issues">不符合優先</option>
+        </select>
         <ul id="results" class="item-list"></ul>
         <section class="card">
           <h2>示範情境</h2>
@@ -470,6 +504,7 @@
       <section id="detail" hidden>
         <article class="card">
           <h1 id="detailTitle"></h1>
+          <p id="currentStandard"></p>
           <div id="voidPrompt" class="notice warning" hidden>
             <p id="voidMessage"></p>
           </div>
@@ -479,10 +514,20 @@
             ><span id="severity" class="badge"></span>
           </p>
           <p><strong>實測值：</strong><span id="measurement"></span></p>
-          <p><strong>不符合原因：</strong><span id="reason"></span></p>
+          <p>
+            <strong id="reasonLabel">不符合原因：</strong>
+            <span id="reason"></span>
+          </p>
+          <details id="oldResult" hidden>
+            <summary>
+              作廢的舊結果 <span class="badge todo">已作廢</span>
+            </summary>
+            <p id="oldResultText" class="record-lines"></p>
+          </details>
           <h2>現場照片與改善照片</h2>
           <div class="photo-pair">
             <div>
+              <h3>現場照片</h3>
               <div id="fieldPhoto" class="photo">現場照片占位圖</div>
               <p id="fieldMeta"></p>
               <div id="fieldThumbs" class="thumb-row"></div>
@@ -492,6 +537,7 @@
               </div>
             </div>
             <div>
+              <h3>改善照片</h3>
               <div id="followPhoto" class="photo">改善照片占位圖</div>
               <p id="followMeta"></p>
               <div id="followThumbs" class="thumb-row"></div>
@@ -501,7 +547,7 @@
               </div>
             </div>
           </div>
-          <details id="history">
+          <details id="history" open>
             <summary id="historyLabel"></summary>
             <div id="historyRows"></div>
           </details>
@@ -561,7 +607,7 @@
         <div id="leaveFollow" class="notice warning" hidden>
           <p>複查內容尚未儲存。</p>
           <div class="actions">
-            <button id="stayFollow">留在登記頁</button
+            <button id="stayFollow" class="primary">留在登記頁</button
             ><button id="discardFollow">放棄登記，返回項次詳情</button>
           </div>
         </div>
@@ -724,14 +770,28 @@
           window.scrollTo(0, 0);
           draw();
         }
+        try {
+          $("resultSort").value =
+            localStorage.getItem("cmv-office-sort") === "issues"
+              ? "issues"
+              : "order";
+        } catch {}
+        $("resultSort").onchange = () => {
+          try {
+            localStorage.setItem("cmv-office-sort", $("resultSort").value);
+          } catch {}
+          drawList();
+        };
         function drawList() {
           const ul = $("results");
           ul.replaceChildren();
           let order = items.map((_, n) => n);
-          order.sort(
-            (a, b) =>
-              (items[b].result === "不符合") - (items[a].result === "不符合"),
-          );
+          if ($("resultSort").value === "issues")
+            order.sort(
+              (a, b) =>
+                (items[b].result === "不符合") -
+                (items[a].result === "不符合"),
+            );
           order.forEach((n) => {
             const x = items[n],
               isRecheck = x.voids.length > 0,
@@ -776,7 +836,15 @@
               (followText ? "" : " hidden") +
               ">" +
               followText +
-              "</span><span class='photo-count'>照片 " +
+              "</span>" +
+              (!isRecheck && x.result === "不符合"
+                ? "<span class='list-severity badge " +
+                  (x.severity === "嚴重" ? "severity-high" : "severity-low") +
+                  "'>" +
+                  x.severity +
+                  "</span>"
+                : "") +
+              "<span class='photo-count'>照片 " +
               x.photos +
               "／" +
               x.photos +
@@ -798,6 +866,11 @@
               ? "進行中・待現場補查"
               : "已完成";
             $("changeStandard").hidden = !canWrite();
+            $("completionTime").textContent =
+              (changed ? "原完成時間：" : "完成時間：") + "2026/11/30 09:31";
+            $("recheckTime").hidden = !changed;
+            $("recheckTime").textContent =
+              "重查開始：" + (items[1].voids.at(-1)?.when || "");
             const activeDefects = items.filter(
               (x) => x.result === "不符合" && !x.voids.length,
             );
@@ -810,7 +883,7 @@
             $("issueSummary").hidden = filter !== "issues";
             $("defectBadge").hidden = activeDefects.length === 0;
             $("defectBadge").textContent =
-              "缺失 " + activeDefects.length + "，已改善 " + improved;
+              "不符合 " + activeDefects.length + "，已改善 " + improved;
             $("recheckCount").hidden = rechecks === 0;
             $("recheckCount").textContent = "待補查 " + rechecks + " 項";
           }
@@ -818,6 +891,7 @@
             const x = items[active];
             $("detailTitle").textContent = x.name + "｜" + x.place;
             $("outcome").textContent = x.voids.length ? "待補查" : x.result;
+            $("severity").hidden = x.result !== "不符合" || x.voids.length > 0;
             $("severity").textContent = "嚴重度：" + x.severity;
             $("severity").className =
               "badge " +
@@ -840,28 +914,42 @@
               ? "此項次已作廢，等待現場補查。"
               : "";
             $("measurement").textContent = x.measure;
-            $("reason").textContent = x.reason;
+            $("reason").textContent = x.reason === "—" ? "" : x.reason;
+            $("reasonLabel").textContent =
+              x.result === "不適用"
+                ? "不適用原因："
+                : x.result === "不符合"
+                  ? "不符合原因："
+                  : "註解：";
+            const voided = x.voids.length > 0;
+            $("measurement").parentElement.hidden = voided;
+            $("reason").parentElement.hidden =
+              voided || !$("reason").textContent.trim();
+            $("currentStandard").hidden = active !== 1;
+            $("currentStandard").textContent =
+              "目前標準：吊架間距 ≤ " + (voided ? "200" : "240") + " cm";
+            $("oldResult").hidden = !voided;
+            $("oldResultText").textContent = [
+              "判定：" + x.result,
+              "實測值與舊標準：" + x.measure,
+              "不符合原因：" + x.reason,
+              "嚴重度：" + x.severity,
+            ].join("\n");
+            $("voidDetail").className = "record-lines";
             $("voidDetail").textContent = x.voids.length
               ? x.voids
-                  .map(
-                    (v) =>
-                      v.reason +
-                      "｜" +
-                      v.standardBefore +
-                      " → " +
-                      v.standardAfter +
-                      "｜" +
-                      v.by +
-                      "｜原結果：" +
-                      v.result +
-                      "｜原實測值：" +
-                      v.measure +
-                      "｜原照片：" +
-                      v.photos +
-                      " 張｜" +
-                      v.when,
+                  .map((v) =>
+                    [
+                      "標準：" + v.standardBefore + " → " + v.standardAfter,
+                      "原結果：" + v.result,
+                      "原實測值：" + v.measure,
+                      "原照片：" + v.photos + " 張",
+                      "原因：" + v.reason,
+                      "作廢者：" + v.by,
+                      "時間：" + v.when,
+                    ].join("\n"),
                   )
-                  .join("；")
+                  .join("\n\n")
               : "尚無作廢紀錄。";
             $("openFollow").hidden =
               x.result !== "不符合" || changed || !canWrite();
@@ -873,17 +961,19 @@
                 const entryIndex = f.indexOf(v);
                 const row = document.createElement("div");
                 const p = document.createElement("p");
-                p.textContent =
-                  v.when +
-                  "｜" +
-                  v.status +
-                  "｜" +
-                  v.note +
-                  "｜照片 " +
-                  v.photos +
-                  " 張｜登記者 " +
-                  v.by;
-                row.append(p);
+                row.className = "history-card";
+                p.append(document.createTextNode(v.when + " "));
+                const status = document.createElement("span");
+                status.className =
+                  "badge " + (v.status === "已改善" ? "" : "todo");
+                status.textContent = v.status;
+                p.append(status);
+                const note = document.createElement("p");
+                note.textContent = v.note;
+                const meta = document.createElement("p");
+                meta.textContent =
+                  "登記人：" + v.by + "｜照片 " + v.photos + " 張";
+                row.append(p, note, meta);
                 for (let n = 0; n < v.photos; n++) {
                   const button = document.createElement("button");
                   button.className = "thumb";
@@ -904,18 +994,19 @@
               ...(x.corrections?.length
                 ? x.corrections.map((entry) => {
                     const p = document.createElement("p");
-                    p.textContent =
-                      entry.changes.join("；") +
-                      "｜原因：" +
-                      entry.reason +
-                      "｜" +
-                      entry.when +
-                      "｜" +
-                      entry.by +
-                      "｜原檢查人：" +
-                      (entry.isOriginalInspector
-                        ? "是"
-                        : "否（" + entry.originalInspectorName + "）");
+                    p.className = "record-lines";
+                    p.textContent = [
+                      ...entry.changes,
+                      "原因：" + entry.reason,
+                      "更正者：" + entry.by,
+                      "是否為原檢查人：" +
+                        (entry.isOriginalInspector
+                          ? "是"
+                          : "否（原檢查人：" +
+                            entry.originalInspectorName +
+                            "）"),
+                      "時間：" + entry.when,
+                    ].join("\n");
                     return p;
                   })
                 : [document.createTextNode("尚無更正紀錄。")]),
@@ -944,6 +1035,10 @@
           const x = items[active],
             photos = repairPhotos(),
             photo = photos[repairPhoto];
+          $("fieldThumbs").hidden = x.photos <= 1;
+          $("fieldPrev").parentElement.hidden = x.photos <= 1;
+          $("followThumbs").hidden = photos.length <= 1;
+          $("followPrev").parentElement.hidden = photos.length <= 1;
           $("fieldMeta").textContent =
             "現場照片 " +
             (fieldPhoto + 1) +
