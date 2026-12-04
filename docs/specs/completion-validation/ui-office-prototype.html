@@ -789,8 +789,8 @@
           if ($("resultSort").value === "issues")
             order.sort(
               (a, b) =>
-                (items[b].result === "不符合") -
-                (items[a].result === "不符合"),
+                (items[b].result === "不符合" && !items[b].voids.length) -
+                (items[a].result === "不符合" && !items[a].voids.length),
             );
           order.forEach((n) => {
             const x = items[n],
