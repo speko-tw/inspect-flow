@@ -163,6 +163,7 @@ describe('專案成員批次角色（#414）', () => {
       const name = await screen.findByText('林鮑伯')
       const card = name.closest('li')!
       const list = card.parentElement!
+      let scrollIntoView: ReturnType<typeof vi.fn> | undefined
       if (action === '批次改角色') {
         fireEvent.click(screen.getByRole('checkbox', { name: /林鮑伯/ }))
         fireEvent.change(screen.getByLabelText('批次角色'), {
@@ -170,6 +171,11 @@ describe('專案成員批次角色（#414）', () => {
         })
         fireEvent.click(screen.getByRole('button', { name: '批次指派角色' }))
       } else {
+        scrollIntoView = vi.fn()
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+          configurable: true,
+          value: scrollIntoView,
+        })
         fireEvent.click(within(card).getByRole('button', { name: /移出專案/ }))
         fireEvent.click(
           await screen.findByRole('button', { name: '確認移出' }),
@@ -193,6 +199,9 @@ describe('專案成員批次角色（#414）', () => {
         await waitFor(() => expect(screen.queryByText('林鮑伯')).toBeNull())
         expect(screen.getByText('鄧安娜')).toBeVisible()
         expect(list).toBeVisible()
+        const notice = screen.getByRole('status')
+        expect(notice).toHaveTextContent('已將「林鮑伯（bob.lin）」移出專案。')
+        expect(scrollIntoView?.mock.contexts).toContain(notice)
       }
     },
   )

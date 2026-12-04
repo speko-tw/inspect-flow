@@ -17,6 +17,7 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { RequiredMark } from '../../ui/Form'
+import { Notice } from '../../ui/Notice'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { managementErrorMessage } from '../api'
@@ -142,6 +143,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
+  const [backgroundError, setBackgroundError] = useState('')
   const [notice, setNotice] = useState('')
   const handledWizardResult = useRef(false)
   const [loading, setLoading] = useState(true)
@@ -290,9 +292,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         if (!active) return
         if (isForbidden(caught)) {
           setAccessDenied(true)
+          setBackgroundError('')
           setError('')
         } else {
-          setError(managementErrorMessage(caught))
+          setBackgroundError(managementErrorMessage(caught))
         }
       })
       .finally(() => active && setLoading(false))
@@ -319,9 +322,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         if (!active) return
         if (isForbidden(caught)) {
           setAccessDenied(true)
+          setBackgroundError('')
           setError('')
         } else {
-          setError(managementErrorMessage(caught))
+          setBackgroundError(managementErrorMessage(caught))
         }
       })
     return () => {
@@ -348,9 +352,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         if (!active) return
         if (isForbidden(caught)) {
           setAccessDenied(true)
+          setBackgroundError('')
           setError('')
         } else {
-          setError(managementErrorMessage(caught))
+          setBackgroundError(managementErrorMessage(caught))
         }
       })
     return () => {
@@ -374,10 +379,12 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
 
   function showNotice(message: string): void {
     setError('')
+    setBackgroundError('')
     setNotice(message)
   }
 
   function fail(caught: unknown): void {
+    setBackgroundError('')
     setNotice('')
     setError(
       isForbidden(caught)
@@ -391,6 +398,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     setWizardNotice('')
     setNotice('')
     setError('')
+    setBackgroundError('')
     if (dirty) {
       setGuard(selectionGuard(next))
       // 手機一次只顯示一個窗格；確認框在詳情窗格，要切過去才看得到。
@@ -1298,11 +1306,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         )}
         {canManage && <PendingSuggestionsLink />}
       </header>
-      {wizardNotice && (
-        <p className="notice-success" role="status">
-          {wizardNotice}
-        </p>
-      )}
+      {wizardNotice && <Notice>{wizardNotice}</Notice>}
       {loading ? (
         <p>載入中…</p>
       ) : (
@@ -1344,19 +1348,17 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               renderDetail()
             ) : (
               <>
-                {error && mode !== 'create-item' && mode !== 'edit-item' && (
-                  <p className="tpl-detail-notice notice-error" role="alert">
-                    {error}
-                  </p>
-                )}
-                {notice && (
-                  <p
-                    className="tpl-detail-notice notice-success"
-                    role="status"
-                  >
-                    {notice}
-                  </p>
-                )}
+                {(error || backgroundError) &&
+                  mode !== 'create-item' &&
+                  mode !== 'edit-item' && (
+                    <Notice
+                      autoReveal={!backgroundError || Boolean(error)}
+                      variant="error"
+                    >
+                      {error || backgroundError}
+                    </Notice>
+                  )}
+                {notice && <Notice>{notice}</Notice>}
                 {renderDetail()}
               </>
             )}

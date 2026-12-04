@@ -41,7 +41,11 @@ export function UploadList({
       </p>
       <ul className="evidence-upload-list">
         {uploads.map((entry) => (
-          <li className="evidence-upload" key={entry.localId}>
+          <li
+            className="evidence-upload"
+            data-upload-id={entry.localId}
+            key={entry.localId}
+          >
             <img
               alt="待上傳的現場照片"
               className="evidence-thumb"

@@ -17,6 +17,7 @@ import { HttpError, isForbidden } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { RequiredMark } from '../../ui/Form'
+import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { planningClient, planningErrorMessage } from './api'
@@ -197,7 +198,7 @@ export default function ProjectZonesPage({
       ? rowTriggers.current.get(focusRowId.current)
       : null
     focusRowId.current = null
-    if (trigger?.isConnected) trigger.focus()
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true })
   }, [editing])
 
   useEffect(() => {
@@ -517,11 +518,7 @@ export default function ProjectZonesPage({
       {!loading && !loadFailed && zones.length === 0 ? (
         <p>尚未設定分區。</p>
       ) : null}
-      {visibleNotice && (
-        <p className="notice-success" role="status">
-          {visibleNotice}
-        </p>
-      )}
+      {visibleNotice && <Notice>{visibleNotice}</Notice>}
       {canManage && !editing && !loading && !loadFailed && (
         <p>
           <Link className="btn btn-primary" to={`${listPath}/new`}>

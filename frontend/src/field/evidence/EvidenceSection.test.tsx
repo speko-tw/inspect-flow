@@ -309,6 +309,11 @@ describe('照片區顯示', () => {
 
 describe('拍照、編修與上傳（FEV-AC03）', () => {
   it('旋轉與亮度烘進壓縮後的現場版；上傳欄位正確，原圖不傳', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const calls = stubCanvas()
     const { posts } = stubApi(defaultServer())
     renderSection()
@@ -340,7 +345,10 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
       target: { value: '接頭近照' },
     })
     fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
-    expect(await screen.findByText('照片已上傳。')).toBeInTheDocument()
+    const successNotice = await screen.findByText('照片已上傳。')
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
 
     expect(posts).toHaveLength(1)
     const { form, key } = posts[0]
@@ -642,6 +650,101 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(new Set(posts.map((post) => post.key)).size).toBe(1)
     expect(posts[4].form.get('sha256')).toBe(posts[0].form.get('sha256'))
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
+  })
+
+  it('最終失敗揭露錯誤，捷徑聚焦重送，重送成功清除錯誤', async () => {
+    stubCanvas()
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    let healthy = false
+    stubApi(defaultServer({ post: () => (healthy ? created() : offline()) }))
+    renderSection()
+    await startUpload(true)
+    scroll.mockClear()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    const notice = screen.getByRole('alert')
+    expect(notice).toHaveTextContent('照片上傳失敗')
+    expect(notice).toHaveTextContent('到下方上傳狀態按「手動重送」')
+    expect(notice).toHaveFocus()
+    expect(scroll.mock.contexts).toContain(notice)
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(screen.queryByText(/照片已加入上傳/)).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    const retry = screen.getByRole('button', { name: '手動重送' })
+    expect(retry).toHaveFocus()
+    expect(scroll.mock.contexts).toContain(retry.closest('li'))
+    healthy = true
+    fireEvent.click(retry)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
+  })
+
+  it.each(['input', 'textarea', 'select', 'contenteditable'])(
+    '非同步失敗時保留 %s 輸入焦點，但仍揭露錯誤',
+    async (kind) => {
+      stubCanvas()
+      const scroll = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scroll,
+      })
+      stubApi(defaultServer({ post: offline }))
+      const { container } = renderSection()
+      await startUpload(true)
+      const input = document.createElement(
+        kind === 'contenteditable' ? 'div' : kind,
+      )
+      if (kind === 'contenteditable') {
+        input.setAttribute('contenteditable', 'true')
+        input.tabIndex = 0
+      }
+      container.append(input)
+      input.focus()
+      expect(input).toHaveFocus()
+      scroll.mockClear()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000)
+      })
+      const notice = screen.getByRole('alert')
+      expect(notice).toHaveTextContent('照片上傳失敗')
+      expect(scroll.mock.contexts).toContain(notice)
+      expect(input).toHaveFocus()
+      expect(focus).not.toHaveBeenCalled()
+    },
+  )
+
+  it('不可重試的失敗說明重新拍攝，捷徑到失敗列', async () => {
+    stubCanvas()
+    stubApi(
+      defaultServer({
+        post: () =>
+          Response.json(
+            { error: { code: 'evidence.invalid_image' } },
+            { status: 422 },
+          ),
+      }),
+    )
+    renderSection()
+    await startUpload()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('照片上傳失敗')
+    expect(notice).toHaveTextContent('重新拍攝或改選照片')
+    fireEvent.click(
+      within(notice).getByRole('button', {
+        name: '查看失敗照片',
+      }),
+    )
+    expect(screen.getByRole('button', { name: '放棄這張照片' })).toHaveFocus()
+    expect(screen.queryByRole('button', { name: '前往重試' })).toBeNull()
   })
 
   it.each([
