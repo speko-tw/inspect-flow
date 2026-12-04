@@ -83,6 +83,8 @@ export function PhotoEditor({
   onConfirm: () => void
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null)
+  // 初次伺服器驗證失敗時保留 FormError 的焦點，不讓標題搶回焦點。
+  const hasInitialError = useRef(Boolean(error))
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const cache = useRef<{
     source: ImageSource
@@ -99,7 +101,8 @@ export function PhotoEditor({
   const brightnessText = brightness > 0 ? `+${brightness}` : String(brightness)
 
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true })
+    if (!hasInitialError.current)
+      heading.current?.focus({ preventScroll: true })
   }, [])
 
   // 預覽：底圖只在換旋轉時重畫，拖動亮度只重算像素（FEV-R02）。
@@ -345,7 +348,11 @@ export function PhotoEditor({
         <p className="evidence-hint">
           現場版保持乾淨；工程標示由內業版呈現。精細裁切與文字更正交由內業處理。
         </p>
-        {error && <FormError>{error}</FormError>}
+        {error && (
+          <FormError focusRequest={1} tabIndex={-1}>
+            {error}
+          </FormError>
+        )}
       </div>
     </section>
   )

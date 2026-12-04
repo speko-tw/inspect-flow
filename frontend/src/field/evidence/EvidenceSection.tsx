@@ -16,6 +16,7 @@ import { SectionHeader } from '../../components/SectionHeader'
 import { ResourceState } from '../../components/layout/LayoutPatterns'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
+import { revealElement } from '../../ui/reveal'
 import { readCaptureTime } from './captureTime'
 import { type CaptureTarget, CoverageList, pointLabel } from './CoverageList'
 import {
@@ -205,6 +206,22 @@ export default function EvidenceSection({
       void refresh()
     }, [refresh, taskId]),
   )
+
+  // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
+  const failedUpload = queue.uploads.find(
+    (entry) => entry.status === 'failed' || entry.status === 'rejected',
+  )
+
+  /** 使用者主動前往失敗列後，聚焦可執行的重送或放棄按鈕。 */
+  function goToFailedUpload() {
+    const rows =
+      sectionRef.current?.querySelectorAll<HTMLElement>('[data-upload-id]')
+    const row = Array.from(rows ?? []).find(
+      (element) => element.dataset.uploadId === failedUpload?.localId,
+    )
+    revealElement(row ?? null)
+    row?.querySelector('button')?.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
     if (!visible) return
@@ -604,13 +621,24 @@ export default function EvidenceSection({
           description="依項次拍照；同一張照片可以佐證多個項次，總覽照不計入需求。"
           title={<span id="evidence-heading">照片佐證</span>}
         />
-        {message && (
-          <Notice
-            autoReveal={message.variant === 'error'}
-            variant={message.variant}
-          >
-            {message.text}
+        {failedUpload ? (
+          <Notice autoReveal preserveInputFocus variant="error">
+            <p>
+              照片上傳失敗。
+              {failedUpload.status === 'failed'
+                ? '請到下方上傳狀態按「手動重送」，照片仍留在這個頁面。'
+                : '請到下方查看原因，放棄後重新拍攝或改選照片。'}
+            </p>
+            <Button onClick={goToFailedUpload} type="button">
+              {failedUpload.status === 'failed' ? '前往重試' : '查看失敗照片'}
+            </Button>
           </Notice>
+        ) : (
+          message && (
+            <Notice autoReveal variant={message.variant}>
+              {message.text}
+            </Notice>
+          )
         )}
         {loadState === 'loading' && (
           <ResourceState

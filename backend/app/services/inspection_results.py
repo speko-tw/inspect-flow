@@ -140,6 +140,21 @@ def serialize_results(
                 void_reason=result.void_reason,
             )
         rendered.append(data)
+    if office:
+        from app.services.result_follow_ups import latest_follow_up_summaries
+
+        summaries = latest_follow_up_summaries(
+            db, [result.id for result in results if result.outcome == "FAIL"]
+        )
+        for result, data in zip(results, rendered, strict=True):
+            data["follow_up"] = (
+                summaries.get(
+                    result.id,
+                    {"status": "OPEN", "count": 0, "latest": None},
+                )
+                if result.outcome == "FAIL"
+                else None
+            )
     return rendered
 
 

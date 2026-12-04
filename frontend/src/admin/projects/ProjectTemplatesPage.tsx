@@ -15,6 +15,7 @@ import { TemplateLibraryNav } from '../templates/TemplateLibraryNav'
 import { isForbidden, isNotFound } from '../../http'
 import { BackButton, BackLink } from '../../layout/BackLink'
 import { ConfirmBox } from '../../ui/ConfirmBox'
+import { Notice } from '../../ui/Notice'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import { ProjectNotFound } from '../../RouteNotFound'
@@ -745,22 +746,14 @@ export default function ProjectTemplatesPage({
           </button>
         </div>
       )}
-      {notice && !saveCompleted && (
-        <p className="notice-success" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && !saveCompleted && <Notice>{notice}</Notice>}
       <div className="tpl-layout" data-pane={mobilePane}>
         <div className="tpl-list-pane">
           {nav}
           {!isSaveMode && (
             <section className="tpl-nav tpl-project-items">
               <h2>專案查核項目</h2>
-              {saveCompleted && notice && (
-                <p className="notice-success" role="status">
-                  {notice}
-                </p>
-              )}
+              {saveCompleted && notice && <Notice>{notice}</Notice>}
               {itemsLoading && <p>載入中…</p>}
               {showEmptyProjectItems && <p>目前沒有查核項目。</p>}
               {showInactiveSaveHint && <p>停用項目須先恢復，才能存為範本。</p>}

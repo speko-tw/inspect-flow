@@ -20,6 +20,7 @@ import { PAGE_TITLES } from '../layout/navigationLabels'
 import { canAccessRoute, ROUTES } from '../routes'
 import RouteNotFound from '../RouteNotFound'
 import { StatusBadge } from '../ui/Badge'
+import { Notice } from '../ui/Notice'
 import {
   fetchFieldTasks,
   fetchRecentCompletedTasks,
@@ -119,11 +120,7 @@ export default function FieldPage() {
       />
       <div className="field-shell field-redesign">
         <main>
-          {typeof notice === 'string' && (
-            <p className="notice-success" role="status">
-              {notice}
-            </p>
-          )}
+          {typeof notice === 'string' && <Notice>{notice}</Notice>}
           {taskAccessDenied ? (
             <AccessDeniedPage headingLevel={2} />
           ) : detailId ? (

@@ -35,6 +35,19 @@ from app.models.module_permissions import (
 )
 from app.models.project import Project
 from app.models.project_member import ProjectMember, ProjectMemberRole
+from app.models.reports import (
+    Report,
+    ReportCompanyRoleMapping,
+    ReportGenerationAttempt,
+    ReportPhotoReference,
+    ReportSelection,
+    ReportSequence,
+    ReportSeries,
+    ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
+)
+from app.models.result_follow_ups import ResultFollowUp
 from app.models.role import Role, RolePermission
 from app.models.setup_code import SetupCode
 from app.models.task_corrections import TaskCorrection
@@ -64,7 +77,18 @@ from app.models.user import User
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "Report",
+    "ReportCompanyRoleMapping",
+    "ReportGenerationAttempt",
+    "ReportPhotoReference",
+    "ReportSelection",
+    "ReportSequence",
+    "ReportSeries",
+    "ReportSnapshot",
+    "ReportTemplate",
+    "ReportTemplateVersion",
     "TaskCorrection",
+    "ResultFollowUp",
     "AuditLog",
     "AuthSession",
     "Company",

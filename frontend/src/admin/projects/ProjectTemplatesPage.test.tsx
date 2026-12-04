@@ -1042,14 +1042,21 @@ describe('專案範本套用與存為範本（#429）', () => {
         within(conflict).getByRole('button', { name: '改選系統' }),
       ).toHaveFocus(),
     )
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     expect(
       within(nav).getByRole('button', { name: '電氣' }),
     ).toBeInTheDocument()
     fireEvent.change(nameInput, { target: { value: '改名後的查核' } })
     fireEvent.click(screen.getByRole('button', { name: '存入這個系統' }))
-    expect(await screen.findByRole('status')).toHaveTextContent(
+    const successNotice = await screen.findByRole('status')
+    expect(successNotice).toHaveTextContent(
       '已將「改名後的查核」存入「建築工程 / 電氣」。',
     )
+    expect(scrollIntoView.mock.contexts).toContain(successNotice)
     // 成功後只留頁首的返回連結，不再多一個同名按鈕（#516）。
     expect(screen.getAllByRole('link', { name: '返回查核項目' })).toHaveLength(
       1,

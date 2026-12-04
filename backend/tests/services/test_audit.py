@@ -328,6 +328,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "inspection_task.location_updated",
         "inspection_task.renamed",
         "inspection_task.items_updated",
+        "inspection_result.follow_up_registered",
         "project_inspection_item.updated",
         "project_inspection_item.deleted",
         "project_inspection_item.deactivated",
@@ -346,6 +347,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "project_zone",
         "inspection_plan",
         "inspection_task",
+        "inspection_result",
         "project_inspection_item",
         "template_suggestion",
     }

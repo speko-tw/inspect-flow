@@ -2272,21 +2272,44 @@ describe('admin user and company pages', () => {
 
     it('shows the notice carried by the previous page (#487)', async () => {
       managementFetch()
-      renderAdmin(
-        {
-          pathname: '/projects',
-          state: { notice: '已新增 3 個項目到「示範工程」。' },
-        },
-        false,
-        {
-          has_office_access: true,
-          has_field_access: false,
-          can_inspect_tasks: false,
-        },
+      const descriptor = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        'scrollIntoView',
       )
+      const scrollIntoView = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scrollIntoView,
+      })
+      try {
+        renderAdmin(
+          {
+            pathname: '/projects',
+            state: { notice: '已新增 3 個項目到「示範工程」。' },
+          },
+          false,
+          {
+            has_office_access: true,
+            has_field_access: false,
+            can_inspect_tasks: false,
+          },
+        )
 
-      const notice = await screen.findByText('已新增 3 個項目到「示範工程」。')
-      expect(notice).toHaveAttribute('role', 'status')
+        const notice =
+          await screen.findByText('已新增 3 個項目到「示範工程」。')
+        expect(notice.closest('[role="status"]')).toHaveClass('notice')
+        expect(scrollIntoView).toHaveBeenCalled()
+      } finally {
+        if (descriptor) {
+          Object.defineProperty(
+            HTMLElement.prototype,
+            'scrollIntoView',
+            descriptor,
+          )
+        } else {
+          Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+        }
+      }
     })
 
     it('never lists admin-only entries for any non-admin', () => {

@@ -1,5 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Link, Route, Routes, useLocation } from 'react-router'
+import {
+  Link,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+} from 'react-router'
 
 import HomeRedirect from './auth/HomeRedirect'
 import LoginPage from './auth/LoginPage'
@@ -11,6 +17,7 @@ import RouteLoadErrorBoundary, {
 import SetupGate from './setup/SetupGate'
 import VersionFooter from './VersionFooter'
 import { SESSION_EXPIRED_EVENT } from './http'
+import { Notice } from './ui/Notice'
 import { ROUTES } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
@@ -24,6 +31,7 @@ export default function App() {
     null,
   )
   const location = useLocation()
+  const navigationType = useNavigationType()
 
   useEffect(() => {
     const handlePreloadError = (event: Event) => {
@@ -45,6 +53,26 @@ export default function App() {
     }
   }, [location.key])
 
+  useEffect(() => {
+    // PUSH 進入新頁面從頂端開始；POP 留給瀏覽器與 Field／Progress 頁面還原。
+    if (navigationType !== 'PUSH') return
+    const state = location.state as {
+      notice?: unknown
+      planningNotice?: unknown
+      projectNotice?: unknown
+      zoneNotice?: unknown
+    } | null
+    // 有目的地回饋時讓 Notice／頁面自己的 reveal 定位，避免被歸零蓋掉。
+    if (
+      state?.notice ||
+      state?.planningNotice ||
+      state?.projectNotice ||
+      state?.zoneNotice
+    )
+      return
+    window.scrollTo(0, 0)
+  }, [location.key, location.state, navigationType])
+
   if (preloadFailed) {
     return (
       <div className="app-root">
@@ -61,7 +89,7 @@ export default function App() {
       <div className="app-content">
         {sessionExpiredKey === location.key &&
         location.pathname !== '/login' ? (
-          <p className="session-expired-notice" role="alert">
+          <Notice variant="error">
             登入狀態已失效。
             <Link
               state={{
@@ -71,7 +99,7 @@ export default function App() {
             >
               重新登入
             </Link>
-          </p>
+          </Notice>
         ) : null}
         <Suspense fallback={null}>
           <Routes>
