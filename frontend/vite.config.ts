@@ -385,7 +385,9 @@ export default defineConfig(({ mode, command, isPreview }) => {
         // 自動處理，前端不需另外設定。
         '/api': {
           target: backendUrl,
-          changeOrigin: true,
+          // AUT-R56：保留瀏覽器 Host，HTTPS 來源由可信代理解析。
+          changeOrigin: false,
+          xfwd: true,
         },
       },
     },
