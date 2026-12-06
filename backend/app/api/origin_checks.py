@@ -26,6 +26,7 @@ def _origin(value: str, *, referer: bool = False) -> _Origin | None:
         if (
             url.scheme not in {"http", "https"}
             or not url.hostname
+            or "*" in url.hostname
             or url.username is not None
             or url.password is not None
             or (not referer and (url.path or url.query or url.fragment))

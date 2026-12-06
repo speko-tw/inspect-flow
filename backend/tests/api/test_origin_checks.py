@@ -105,7 +105,10 @@ def test_allowed_origins_do_not_override_fetch_site(monkeypatch):
     assert "trusted" not in denied.text
 
 
-@pytest.mark.parametrize("value", ["*", "null", "https://example.com/path"])
+@pytest.mark.parametrize(
+    "value",
+    ["*", "null", "https://example.com/path", "https://*.example.com"],
+)
 def test_invalid_allowlist_fails_closed(monkeypatch, value):
     with pytest.raises(ValueError, match="INSPECTFLOW_ALLOWED_ORIGINS"):
         with _client(monkeypatch, value):
