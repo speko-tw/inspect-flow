@@ -112,8 +112,8 @@ describe('現場任務詳情', () => {
     const requirements = screen.getByRole('heading', { name: '查核需求' })
     expect(action.compareDocumentPosition(requirements) & 4).toBe(4)
     expect(
-      within(action).getByText('填寫結果將在後續版本提供。').tagName,
-    ).toBe('SMALL')
+      within(action).queryByText('填寫結果將在後續版本提供。'),
+    ).not.toBeInTheDocument()
     expect(await screen.findByText('依圖面查核')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', {

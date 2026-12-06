@@ -108,6 +108,157 @@
   outline-offset: 3px;
 }
 
+.field-redesign .field-result-area {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-4);
+}
+
+.field-redesign .field-result-heading,
+.field-redesign .field-result-card,
+.field-redesign .field-result-actions,
+.field-redesign .field-result-options,
+.field-redesign .field-result-proxy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.field-redesign .field-result-heading h2,
+.field-redesign .field-result-card h3 {
+  margin-block: var(--space-1);
+}
+
+.field-redesign .field-result-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-redesign .field-result-card {
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+}
+
+.field-redesign .field-result-card button,
+.field-redesign .field-result-actions button,
+.field-redesign .field-result-options button,
+.field-redesign .field-result-sort select {
+  min-height: 44px;
+}
+
+.field-redesign .field-result-sort,
+.field-redesign .field-result-input {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-input input,
+.field-redesign .field-result-input select,
+.field-redesign .field-result-input textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
+}
+
+.field-redesign .field-result-input textarea {
+  min-height: 6rem;
+}
+
+.field-redesign .field-result-input [aria-invalid='true'],
+.field-redesign .field-result-options [aria-invalid='true'] {
+  border-color: var(--color-status-danger);
+}
+
+.field-redesign .field-result-fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.field-redesign .field-result-options {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.field-redesign .field-result-options button[aria-pressed='true'] {
+  border-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+.field-redesign .field-result-error,
+.field-redesign .field-result-problems {
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-danger-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger);
+}
+
+.field-redesign .field-result-error:focus {
+  outline: 3px solid var(--color-focus);
+}
+
+.field-redesign .field-result-problems ul {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: 1.25rem;
+}
+
+.field-redesign .field-result-problems li {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-outcome,
+.field-redesign .field-result-severity {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-muted);
+}
+
+.field-redesign .field-result-outcome.is-fail,
+.field-redesign .field-result-severity {
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger);
+}
+
+.field-redesign .field-result-history,
+.field-redesign .field-result-detail {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-history pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 26rem) {
+  .field-redesign .field-result-card,
+  .field-redesign .field-result-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .field-redesign .field-result-card button,
+  .field-redesign .field-result-actions button {
+    width: 100%;
+  }
+}
+
 @media (hover: hover) {
   .field-redesign .field-task-card:hover {
     border-color: var(--color-selection);

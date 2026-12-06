@@ -20,6 +20,7 @@ import {
 } from './api'
 import EvidenceSection from './evidence/EvidenceSection'
 import StartAction, { type TaskListChange } from './StartAction'
+import FieldResults from './results/FieldResults'
 
 function displayTime(value: string) {
   const date = new Date(value)
@@ -211,9 +212,23 @@ export default function TaskDetail({
                   })
                 }
               />
-              <small>填寫結果將在後續版本提供。</small>
             </Card>
           </section>
+          {(task.status === 'IN_PROGRESS' || task.status === 'COMPLETED') && (
+            <FieldResults
+              task={task}
+              onCompleted={() => {
+                setTask((current) =>
+                  current ? { ...current, status: 'COMPLETED' } : current,
+                )
+                void fetchFieldTaskDetail(task.id)
+                  .then(setTask)
+                  .catch(() => {
+                    // 完成端點已確認狀態；詳情讀取失敗時保留目前畫面。
+                  })
+              }}
+            />
+          )}
           <EvidenceSection
             location={task.location}
             planArchived={Boolean(task.plan_archived)}

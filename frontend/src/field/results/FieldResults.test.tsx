@@ -1,0 +1,596 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import FieldResults from './FieldResults'
+import type { FieldTaskDetail, FieldResultTable } from '../api'
+
+const task = {
+  id: 'task-1',
+  name: '示範查核任務',
+  project_id: 'project-1',
+  project_name: '示範工程',
+  status: 'IN_PROGRESS',
+  dispatched_at: '2026-12-01T00:00:00Z',
+  location: { zone_name: null, location_text: null },
+  suggested_assignee: null,
+  started_by: null,
+  cancellation_reason: null,
+  items: [
+    {
+      title: '示範查核項目',
+      instruction: null,
+      inspection_points: [
+        {
+          sequence: 1,
+          title: '防火填塞',
+          instruction: '依圖說檢查',
+          text_standard: null,
+          numeric_standard: null,
+          measurement_fields: [
+            {
+              id: 'field-1',
+              name: '長度',
+              field_type: 'number',
+              unit: 'mm',
+            },
+          ],
+          evidence_requirements: [],
+        },
+      ],
+    },
+  ],
+} as FieldTaskDetail
+
+const table: FieldResultTable = {
+  items: [
+    {
+      item_id: 'item-1',
+      title: '示範查核項目',
+      item_status: 'TODO',
+      needs_reinspection: false,
+      points: [
+        {
+          point_id: 'point-1',
+          sequence: 1,
+          title: '防火填塞',
+          measurement_fields: [
+            {
+              id: 'field-1',
+              name: '長度',
+              field_type: 'number',
+              unit: 'mm',
+            },
+          ],
+          result: null,
+        },
+      ],
+    },
+  ],
+  has_defects: false,
+}
+
+const twoPointTask = {
+  ...task,
+  items: [
+    {
+      ...task.items[0],
+      inspection_points: [
+        ...task.items[0].inspection_points,
+        {
+          ...task.items[0].inspection_points[0],
+          sequence: 2,
+          title: '第二項查核',
+          measurement_fields: [],
+        },
+      ],
+    },
+  ],
+} as FieldTaskDetail
+
+const twoPointTable: FieldResultTable = {
+  ...table,
+  items: [
+    {
+      ...table.items[0],
+      points: [
+        ...table.items[0].points,
+        {
+          ...table.items[0].points[0],
+          point_id: 'point-2',
+          sequence: 2,
+          title: '第二項查核',
+          measurement_fields: [],
+        },
+      ],
+    },
+  ],
+}
+
+function renderResults(
+  currentTask = task,
+  fetcher: typeof fetch = vi.fn(async () => Response.json(table)),
+) {
+  vi.stubGlobal('fetch', fetcher)
+  return render(<FieldResults task={currentTask} onCompleted={vi.fn()} />)
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('現場逐項結果', () => {
+  it('只有不符合顯示嚴重度與註解欄位', async () => {
+    renderResults()
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    expect(screen.queryByLabelText(/註解/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '符合' }))
+    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+    expect(screen.getByLabelText(/嚴重度/)).toBeVisible()
+    expect(screen.getByLabelText(/註解/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    expect(screen.queryByLabelText(/註解/)).toBeNull()
+    expect(screen.getByLabelText(/不適用原因/)).toBeVisible()
+  })
+
+  it('未預設判定並依 API 保存不適用原因', async () => {
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/results') && init?.method === 'PUT') {
+          return Response.json({
+            point_id: 'point-1',
+            outcome: 'NA',
+            severity: null,
+            comment: null,
+            na_reason: '此處無該設備',
+            measurements: [],
+            revision: 1,
+            recorded_by: { name_zh: '示範人員', is_me: true },
+            updated_at: '2026-12-01T00:00:00Z',
+          })
+        }
+        return Response.json(table)
+      },
+    )
+    renderResults(task, fetcher)
+    await screen.findByRole('heading', { name: '查核結果' })
+    fireEvent.click(screen.getByRole('button', { name: '開始作答' }))
+    expect(
+      screen.getByRole('group', { name: /查核結果/ }),
+    ).not.toHaveAttribute('data-selected')
+    expect(screen.queryByLabelText('不適用原因')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.change(screen.getByLabelText(/不適用原因/), {
+      target: { value: '此處無該設備' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining('/inspection-tasks/task-1/results/point-1'),
+        expect.objectContaining({ method: 'PUT' }),
+      ),
+    )
+    expect(await screen.findByText('已儲存這個項次。')).toBeVisible()
+  })
+
+  it('儲存後前往下一項，末項儲存後回清單', async () => {
+    const fetcher = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          return Response.json({ ok: true })
+        }
+        return Response.json(twoPointTable)
+      },
+    )
+    renderResults(twoPointTask, fetcher)
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: '開始作答' }))[0],
+    )
+    fireEvent.click(screen.getByRole('button', { name: '符合' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    expect(
+      await screen.findByRole('heading', { name: '第二項查核' }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '符合' })).toHaveFocus(),
+    )
+    expect(screen.getByRole('button', { name: '符合' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '符合' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    expect(
+      await screen.findByRole('heading', { name: '查核結果' }),
+    ).toBeVisible()
+  })
+
+  it('版本衝突保留草稿並顯示最新已儲存內容', async () => {
+    const latest: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0],
+          points: [
+            {
+              ...table.items[0].points[0],
+              result: {
+                point_id: 'point-1',
+                outcome: 'PASS',
+                severity: null,
+                comment: '另一人已完成',
+                na_reason: null,
+                measurements: [
+                  { field_id: 'field-1', value: '42', unit: 'mm' },
+                ],
+                revision: 2,
+                recorded_by: { name_zh: '其他人', is_me: false },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    let resultReads = 0
+    const fetcher = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          return Response.json(
+            {
+              error: {
+                code: 'inspection_result.revision_conflict',
+                details: { current_revision: 2 },
+              },
+            },
+            { status: 409 },
+          )
+        }
+        resultReads += 1
+        if (resultReads === 1) return Response.json(table)
+        if (resultReads === 2) return Response.json(latest)
+        return Response.json(
+          { error: { code: 'permission.denied' } },
+          { status: 403 },
+        )
+      },
+    )
+    renderResults(task, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    fireEvent.change(screen.getByLabelText(/不適用原因/), {
+      target: { value: '保留我的草稿' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    expect(await screen.findByText('目前已儲存的內容')).toBeVisible()
+    expect(screen.getByText('註解：另一人已完成')).toBeVisible()
+    expect(screen.getByText('長度：42 mm')).toBeVisible()
+    expect(screen.getByLabelText(/不適用原因/)).toHaveValue('保留我的草稿')
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    expect(
+      await screen.findByText('無法讀取最新內容；你的輸入仍保留。'),
+    ).toBeVisible()
+    expect(screen.queryByText('目前已儲存的內容')).toBeNull()
+    expect(screen.getByLabelText(/不適用原因/)).toHaveValue('保留我的草稿')
+  })
+
+  it('更正版本衝突保留草稿並在更正畫面顯示最新內容', async () => {
+    const completedTask = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const initial: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0],
+          points: [
+            {
+              ...table.items[0].points[0],
+              result: {
+                point_id: 'point-1',
+                outcome: 'PASS',
+                severity: null,
+                comment: '原始註解',
+                na_reason: null,
+                measurements: [
+                  { field_id: 'field-1', value: '10', unit: 'mm' },
+                ],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: true },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const latest: FieldResultTable = {
+      ...initial,
+      items: [
+        {
+          ...initial.items[0],
+          points: [
+            {
+              ...initial.items[0].points[0],
+              result: {
+                ...initial.items[0].points[0].result!,
+                comment: '其他人更新的註解',
+                revision: 2,
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (init?.method === 'PATCH') {
+          return Response.json(
+            {
+              error: {
+                code: 'inspection_result.revision_conflict',
+                details: { current_revision: 2 },
+              },
+            },
+            { status: 409 },
+          )
+        }
+        if (url.endsWith('/corrections')) {
+          return Response.json({ items: [] })
+        }
+        return Response.json(
+          fetcher.mock.calls.some(([, request]) => request?.method === 'PATCH')
+            ? latest
+            : initial,
+        )
+      },
+    )
+    renderResults(completedTask, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '我的更正草稿' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('目前已儲存的內容')).toBeVisible()
+    expect(screen.getAllByText('註解：其他人更新的註解')).toHaveLength(2)
+    expect(screen.getByLabelText(/^註解/)).toHaveValue('我的更正草稿')
+  })
+
+  it('從完成缺項跳轉後聚焦未填結果', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/completion-check')) {
+        return Response.json({
+          ready: false,
+          problems: [
+            { item_id: 'item-1', point_id: 'point-1', kind: 'result_missing' },
+          ],
+          summary: {
+            point_count: 1,
+            answered_count: 0,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(table)
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '前往填寫' }))
+    expect(await screen.findByRole('button', { name: '符合' })).toHaveFocus()
+  })
+
+  it('顯示後端預檢缺項並提供回到該項作答', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/completion-check')) {
+        return Response.json({
+          ready: false,
+          problems: [
+            {
+              item_id: 'item-1',
+              point_id: 'point-1',
+              kind: 'result_missing',
+            },
+          ],
+          summary: {
+            point_count: 1,
+            answered_count: 0,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(table)
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '檢查並完成任務',
+      }),
+    )
+    const problems = await screen.findByRole('heading', {
+      name: '還有 1 個問題未完成',
+    })
+    const region = problems.closest('.field-result-area') as HTMLElement
+    expect(
+      within(region).getByText(/項次 1：防火填塞尚未填寫/),
+    ).toBeInTheDocument()
+    fireEvent.click(within(region).getByRole('button', { name: '前往填寫' }))
+    expect(
+      await screen.findByRole('heading', { name: '防火填塞' }),
+    ).toBeVisible()
+  })
+
+  it('首次完成確認驗證其他姓名並聚焦欄位', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 1,
+          },
+        })
+      }
+      return Response.json({
+        ...table,
+        items: [
+          {
+            ...table.items[0]!,
+            points: [
+              {
+                ...table.items[0]!.points[0]!,
+                result: {
+                  point_id: 'point-1',
+                  outcome: 'NA',
+                  severity: null,
+                  comment: null,
+                  na_reason: '示範原因',
+                  measurements: [],
+                  revision: 1,
+                  recorded_by: { name_zh: '示範人員', is_me: true },
+                  updated_at: '2026-12-01T00:00:00Z',
+                },
+              },
+            ],
+          },
+        ],
+      })
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '檢查並完成任務',
+      }),
+    )
+    fireEvent.click(
+      await screen.findByRole('checkbox', {
+        name: /我替別人登錄/,
+      }),
+    )
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: 'other' },
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    expect(await screen.findByText('請填寫外部檢查人姓名。')).toBeVisible()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByLabelText('外部檢查人姓名')).toHaveFocus()
+    expect(
+      screen.queryByRole('heading', { name: '確認完成查核？' }),
+    ).toBeNull()
+  })
+
+  it('歷史讀取失敗可重試且保留更正成功回饋', async () => {
+    const completed = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const saved: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0]!,
+          points: [
+            {
+              ...table.items[0]!.points[0]!,
+              result: {
+                point_id: 'point-1',
+                outcome: 'NA',
+                severity: null,
+                comment: null,
+                na_reason: '原本原因',
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: true },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/corrections')) {
+          return Response.json(
+            { error: { code: 'permission.denied' } },
+            { status: 403 },
+          )
+        }
+        if (url.endsWith('/results') && init?.method === 'PATCH') {
+          return Response.json({ id: 'correction-1' })
+        }
+        return Response.json(saved)
+      },
+    )
+    renderResults(completed, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
+    expect(screen.queryByText('目前沒有更正紀錄。')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '重新載入更正紀錄' }))
+    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
+    fireEvent.change(screen.getByLabelText('不適用原因'), {
+      target: { value: '更正後原因' },
+    })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '補充更正說明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('已儲存更正。')).toBeVisible()
+    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
+    expect(screen.queryByText(/無法儲存/)).toBeNull()
+  })
+
+  it('以共用 statusBadge 顯示有缺失狀態', async () => {
+    const completed = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const withDefect: FieldResultTable = {
+      ...table,
+      has_defects: true,
+      items: [
+        {
+          ...table.items[0]!,
+          points: [
+            {
+              ...table.items[0]!.points[0]!,
+              result: {
+                point_id: 'point-1',
+                outcome: 'FAIL',
+                severity: 'SEVERE',
+                comment: '示範缺失',
+                na_reason: null,
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: false },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    renderResults(
+      completed,
+      vi.fn(async () => Response.json(withDefect)),
+    )
+    expect(await screen.findByText('有缺失')).toBeVisible()
+    expect(screen.getByText('嚴重')).toBeVisible()
+    expect(
+      screen.getByText(['完成時間與完成者資訊', '目前無法顯示。'].join('')),
+    ).toBeVisible()
+  })
+})

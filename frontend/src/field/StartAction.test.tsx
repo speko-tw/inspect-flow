@@ -72,6 +72,9 @@ function setup(routes: StartRoutes) {
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith('/results')) {
+        return Response.json({ items: [], has_defects: false })
+      }
       if (init?.method === 'POST') {
         expect(url).toBe('/api/v1/inspection-tasks/task-1:start')
         return routes.start()
@@ -245,7 +248,7 @@ describe('開始查核：成功', () => {
       method: 'POST',
       credentials: 'same-origin',
     })
-    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher).toHaveBeenCalledTimes(4)
     expect(onListChange).toHaveBeenCalledWith({
       id: 'task-1',
       status: 'IN_PROGRESS',
