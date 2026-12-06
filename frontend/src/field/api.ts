@@ -310,12 +310,20 @@ export async function correctFieldResult(
 export async function fetchFieldCorrections(
   taskId: string,
 ): Promise<FieldCorrection[]> {
-  const page = await request<{ items: FieldCorrection[] }>(
-    `/inspection-tasks/${encodeURIComponent(taskId)}/corrections`,
-    undefined,
-    FieldApiError,
-  )
-  return page.items
+  const rows: FieldCorrection[] = []
+  let cursor: string | null = null
+  do {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+    const page: { items: FieldCorrection[]; next_cursor?: string | null } =
+      await request(
+        `/inspection-tasks/${encodeURIComponent(taskId)}/corrections${query}`,
+        undefined,
+        FieldApiError,
+      )
+    rows.push(...page.items)
+    cursor = page.next_cursor ?? null
+  } while (cursor)
+  return rows
 }
 
 /** CMV-R16：以專案摘要權限碼判斷現場畫面能否讀取更正紀錄。 */

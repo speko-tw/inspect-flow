@@ -117,8 +117,7 @@
 .field-redesign .field-result-heading,
 .field-redesign .field-result-card,
 .field-redesign .field-result-actions,
-.field-redesign .field-result-options,
-.field-redesign .field-result-proxy {
+.field-redesign .field-result-options {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -553,4 +552,16 @@
   .field-redesign .field-action-panel .layout-confirmation-actions button {
     width: 100%;
   }
+}
+
+/* 完成清單沿用次要按鈕 token，避免外層樣式蓋掉深色背景。 */
+.field-redesign .field-result-view {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.field-redesign .field-result-proxy {
+  display: grid;
+  gap: var(--space-2);
 }

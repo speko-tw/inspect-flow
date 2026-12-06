@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../auth/useCurrentUser'
@@ -108,18 +108,23 @@ function setup(routes: StartRoutes) {
         clear: vi.fn(),
       }}
     >
-      <MemoryRouter initialEntries={['/tasks/task-1?scope=all']}>
-        <Routes>
-          <Route
-            path="/tasks/:id"
-            element={
-              <TaskDetail taskId="task-1" onListChange={onListChange} />
-            }
-          />
-          <Route path="/tasks/" element={<p>任務清單</p>} />
-          <Route path="/login" element={<p>登入頁</p>} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/tasks/:id',
+              element: (
+                <TaskDetail taskId="task-1" onListChange={onListChange} />
+              ),
+            },
+            { path: '/tasks/', element: <p>任務清單</p> },
+            { path: '/login', element: <p>登入頁</p> },
+          ],
+          {
+            initialEntries: ['/tasks/task-1?scope=all'],
+          },
+        )}
+      />
     </CurrentUserProvider>,
   )
   const posts = () =>

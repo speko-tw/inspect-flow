@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,6 +8,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { createMemoryRouter, RouterProvider, Link } from 'react-router'
 import FieldResults from './FieldResults'
 import type { FieldTaskDetail, FieldResultTable } from '../api'
 
@@ -117,7 +119,22 @@ function renderResults(
   fetcher: typeof fetch = vi.fn(async () => Response.json(table)),
 ) {
   vi.stubGlobal('fetch', fetcher)
-  return render(<FieldResults task={currentTask} onCompleted={vi.fn()} />)
+  const router = createMemoryRouter(
+    [
+      { path: '/tasks', element: <p>任務清單</p> },
+      {
+        path: '/tasks/task-1',
+        element: (
+          <>
+            <Link to="/tasks">返回任務</Link>
+            <FieldResults task={currentTask} onCompleted={vi.fn()} />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: ['/tasks', '/tasks/task-1'], initialIndex: 1 },
+  )
+  return { ...render(<RouterProvider router={router} />), router }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -636,7 +653,7 @@ describe('現場逐項結果', () => {
       fetcher.mock.calls.some(([url]) => String(url).endsWith('/corrections')),
     ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
-    fireEvent.change(screen.getByLabelText('不適用原因'), {
+    fireEvent.change(screen.getByLabelText(/^不適用原因/), {
       target: { value: '更正後原因' },
     })
     fireEvent.change(screen.getByLabelText(/更正原因/), {
@@ -780,7 +797,7 @@ describe('現場逐項結果', () => {
 
   it('舊已完成任務沒有逐項結果時提供說明', async () => {
     const oldTask = { ...task, status: 'COMPLETED' } as FieldTaskDetail
-    const oldResults: FieldResultTable = { ...table, items: [] }
+    const oldResults: FieldResultTable = table
     renderResults(
       oldTask,
       vi.fn(async () => Response.json(oldResults)),
@@ -829,4 +846,275 @@ describe('現場逐項結果', () => {
     expect(screen.getByText('嚴重')).toBeVisible()
     expect(screen.queryByText(/完成時間與完成者資訊|目前無法顯示/)).toBeNull()
   })
+})
+
+/** 第 2 輪：以實際後端 envelope 與分頁結構驗證欄位契約。 */
+function validationError(path: string, code = 'required') {
+  return Response.json(
+    {
+      error: {
+        code: 'inspection_result.invalid',
+        fields: [{ path, code: `field.${code}` }],
+      },
+    },
+    { status: 422 },
+  )
+}
+
+const completedTable: FieldResultTable = {
+  ...table,
+  items: [
+    {
+      ...table.items[0],
+      points: [
+        {
+          ...table.items[0].points[0],
+          result: {
+            point_id: 'point-1',
+            outcome: 'FAIL',
+            severity: 'MINOR',
+            comment: '原註解',
+            na_reason: null,
+            measurements: [{ field_id: 'field-1', value: '10', unit: 'mm' }],
+            revision: 1,
+            recorded_by: { name_zh: '示範人員', is_me: true },
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        },
+      ],
+    },
+  ],
+}
+
+function correctionFetcher(
+  patch: (init: RequestInit) => Response,
+  history: (url: string) => Response = () =>
+    Response.json({ items: [], next_cursor: null }),
+) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith('/workflow-summary'))
+      return Response.json({
+        viewer_permission_codes: [
+          'inspection_task.correct',
+          'inspection_result.read',
+        ],
+      })
+    if (url.includes('/corrections')) return history(url)
+    if (init?.method === 'PATCH') return patch(init)
+    return Response.json(completedTable)
+  })
+}
+
+async function beginCorrection(fetcher: typeof fetch) {
+  const view = renderResults(
+    { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+    fetcher,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+  fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+  return view
+}
+
+describe('第 2 輪欄位與導覽契約', () => {
+  it('真實實測值 JSON Pointer 顯示錯誤並聚焦', async () => {
+    renderResults(
+      task,
+      vi.fn(async (_input, init) =>
+        init?.method === 'PUT'
+          ? validationError('/measurements/0/value', 'invalid')
+          : Response.json(table),
+      ),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(screen.getByRole('button', { name: '符合' }))
+    fireEvent.change(screen.getByLabelText(/長度/), {
+      target: { value: 'abc' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    await waitFor(() => expect(screen.getByLabelText(/長度/)).toHaveFocus())
+    expect(screen.getByLabelText(/長度/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText(/長度/)).toHaveAccessibleDescription()
+  })
+
+  it.each([
+    ['/reason', /更正原因/, 'required'],
+    ['/comment', /^註解/, 'required'],
+    ['/measurements/0/value', /長度/, 'invalid'],
+  ] as const)('更正 %s 錯誤顯示並聚焦', async (path, label, code) => {
+    await beginCorrection(correctionFetcher(() => validationError(path, code)))
+    fireEvent.change(screen.getByLabelText(/長度/), {
+      target: { value: '11' },
+    })
+    expect(screen.getByLabelText(/更正原因/)).toHaveTextContent('')
+    expect(screen.getByText('更正原因（必填）')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await waitFor(() => expect(screen.getByLabelText(label)).toHaveFocus())
+    expect(screen.getByLabelText(label)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription()
+  })
+
+  it('含數字欄位只改註解不填原因可成功且 PATCH 不夾帶數字', async () => {
+    const fetcher = correctionFetcher((init) => {
+      expect(JSON.parse(String(init.body))).toEqual({
+        expected_revision: 1,
+        comment: '新註解',
+        measurements: [],
+      })
+      return Response.json({
+        ...completedTable.items[0].points[0].result!,
+        comment: '新註解',
+        revision: 2,
+      })
+    })
+    await beginCorrection(fetcher)
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '新註解' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('已儲存更正。')).toBeVisible()
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it.each(['answer', 'correction'])(
+    '%s 草稿攔返回連結及瀏覽器返回',
+    async (mode) => {
+      const view =
+        mode === 'answer'
+          ? renderResults()
+          : await beginCorrection(correctionFetcher(() => Response.json({})))
+      if (mode === 'answer')
+        fireEvent.click(
+          await screen.findByRole('button', { name: '開始作答' }),
+        )
+      fireEvent.change(screen.getByLabelText(/長度/), {
+        target: { value: '11' },
+      })
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
+      expect(
+        await screen.findByRole('heading', {
+          name: '有尚未儲存的變更',
+        }),
+      ).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+      expect(screen.getByLabelText(/長度/)).toHaveValue('11')
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      await act(async () => {
+        await view.router.navigate(-1)
+      })
+      await waitFor(() => expect(confirm).toHaveBeenCalled())
+      expect(screen.getByLabelText(/長度/)).toHaveValue('11')
+      confirm.mockReturnValue(true)
+      await act(async () => {
+        await view.router.navigate(-1)
+      })
+      expect(await screen.findByText('任務清單')).toBeVisible()
+      confirm.mockRestore()
+    },
+  )
+
+  it('更正紀錄讀到次頁並以中文欄名呈現前後值', async () => {
+    const fetcher = correctionFetcher(
+      () => Response.json({}),
+      (url) =>
+        Response.json(
+          url.includes('?cursor=')
+            ? {
+                items: [
+                  {
+                    id: 'new',
+                    target_type: 'RESULT',
+                    target_id: 'point-1',
+                    before: { 'measurement:field-1': '10' },
+                    after: { 'measurement:field-1': '12' },
+                    reason: '重讀刻度',
+                    corrected_by: { name_zh: '示範主管' },
+                    is_original_inspector: false,
+                    corrected_at: '2026-12-02T00:00:00Z',
+                  },
+                ],
+                next_cursor: null,
+              }
+            : { items: [], next_cursor: 'next/page' },
+        ),
+    )
+    renderResults({ ...task, status: 'COMPLETED' } as FieldTaskDetail, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    expect(await screen.findByText('長度：10 → 12')).toBeVisible()
+    expect(screen.getByText('原因：重讀刻度')).toBeVisible()
+    expect(screen.queryByText(/measurement:field-1/)).toBeNull()
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringContaining('?cursor=next%2Fpage'),
+      expect.anything(),
+    )
+  })
+
+  it('不適用實測值選填，數字欄提供單位換算提示', async () => {
+    renderResults()
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    expect(screen.getByLabelText(/長度/).closest('label')).toHaveTextContent(
+      '必填',
+    )
+    expect(screen.getByText('請換算成此單位：mm')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    expect(screen.getByLabelText(/長度/).closest('label')).toHaveTextContent(
+      '選填',
+    )
+    expect(
+      screen.getByLabelText(/長度/).closest('label'),
+    ).not.toHaveTextContent('必填')
+  })
+})
+
+it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
+  const naTable: FieldResultTable = {
+    ...completedTable,
+    items: [
+      {
+        ...completedTable.items[0],
+        points: [
+          {
+            ...completedTable.items[0].points[0],
+            result: {
+              ...completedTable.items[0].points[0].result!,
+              outcome: 'NA',
+              severity: null,
+              comment: null,
+              na_reason: '無法量測',
+            },
+          },
+        ],
+      },
+    ],
+  }
+  const fetcher = correctionFetcher(() => validationError('/na_reason'))
+  await beginCorrection(
+    vi.fn(async (input, init) =>
+      String(input).endsWith('/results') && !init?.method
+        ? Response.json(naTable)
+        : fetcher(input, init),
+    ),
+  )
+  expect(screen.getByLabelText(/長度/).closest('label')).toHaveTextContent(
+    '選填',
+  )
+  fireEvent.change(screen.getByLabelText(/^不適用原因/), {
+    target: { value: '' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await waitFor(() =>
+    expect(screen.getByLabelText(/^不適用原因/)).toHaveFocus(),
+  )
+  expect(screen.getByLabelText(/^不適用原因/)).toHaveAccessibleDescription()
 })

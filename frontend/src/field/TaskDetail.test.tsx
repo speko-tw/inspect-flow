@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import TaskDetail from './TaskDetail'
@@ -85,12 +85,18 @@ function renderDetail() {
         clear: vi.fn(),
       }}
     >
-      <MemoryRouter initialEntries={['/tasks/task-1?scope=all']}>
-        <Routes>
-          <Route path="/tasks/:id" element={<TaskDetail taskId="task-1" />} />
-          <Route path="/tasks/" element={<p>任務清單</p>} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            { path: '/tasks/:id', element: <TaskDetail taskId="task-1" /> },
+            { path: '/tasks/', element: <p>任務清單</p> },
+            { path: '/login', element: <p>登入頁</p> },
+          ],
+          {
+            initialEntries: ['/tasks/task-1?scope=all'],
+          },
+        )}
+      />
     </CurrentUserProvider>,
   )
 }
@@ -496,4 +502,54 @@ it.each([
     await screen.findByText(warning ? '（已停用，請改派）' : '（已停用）'),
   ).toBeVisible()
   if (!warning) expect(screen.queryByText(/請改派/)).toBeNull()
+})
+
+it('結果草稿與照片區共存時返回任務仍由單一防護攔截', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/results'))
+        return Response.json({
+          has_defects: false,
+          items: [
+            {
+              item_id: 'item-1',
+              title: detail.items[0].title,
+              item_status: 'PENDING',
+              needs_reinspection: false,
+              points: [
+                {
+                  point_id: 'point-1',
+                  sequence: 1,
+                  title: '鋼筋間距',
+                  measurement_fields: [field],
+                  result: null,
+                },
+              ],
+            },
+          ],
+        })
+      if (url.includes('/evidence')) return Response.json(COVERAGE)
+      if (url.includes('/photos'))
+        return Response.json({
+          items: [],
+          next_cursor: null,
+        })
+      return Response.json({ ...detail, status: 'IN_PROGRESS' })
+    }),
+  )
+  renderDetail()
+  fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+  fireEvent.change(screen.getByRole('textbox', { name: /長度/ }), {
+    target: { value: '12' },
+  })
+  fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
+  expect(
+    await screen.findByRole('heading', {
+      name: '有尚未儲存的變更',
+    }),
+  ).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+  expect(screen.getByRole('textbox', { name: /長度/ })).toHaveValue('12')
 })

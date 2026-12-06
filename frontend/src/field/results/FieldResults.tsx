@@ -18,6 +18,10 @@ import {
   fetchFieldResults,
   saveFieldResult,
 } from '../api'
+import {
+  UnsavedLeaveBox,
+  useUnsavedNavigationGuard,
+} from '../../ui/navigation'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage } from '../../ui/fieldErrors'
 import { Notice } from '../../ui/Notice'
@@ -102,24 +106,18 @@ function sameDraft(left: Draft, right: Draft) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-function useBeforeUnload(enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [enabled])
-}
-
 function findErrorField(path: string): HTMLElement | null {
   return (
     Array.from(
       document.querySelectorAll<HTMLElement>('[data-error-path]'),
     ).find((field) => field.dataset.errorPath === path) ?? null
   )
+}
+
+/** 單獨呈現結果區時，沿用共用導覽防護。 */
+function ResultLeaveGuard({ active }: { active: boolean }) {
+  const guard = useUnsavedNavigationGuard(active)
+  return <UnsavedLeaveBox guard={guard} />
 }
 
 /**
@@ -129,9 +127,12 @@ function findErrorField(path: string): HTMLElement | null {
 export default function FieldResults({
   task,
   onCompleted,
+  onUnsavedChange,
 }: {
   task: FieldTaskDetail
   onCompleted: () => void
+  /** 任務頁統一結果與照片草稿，避免重複註冊 blocker。 */
+  onUnsavedChange?: (dirty: boolean) => void
 }) {
   const [table, setTable] = useState<FieldResultTable | null>(null)
   const [completedLocally, setCompletedLocally] = useState(
@@ -174,7 +175,13 @@ export default function FieldResults({
   const rootRef = useRef<HTMLElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
 
-  useBeforeUnload(screen === 'answer' && !sameDraft(draft, savedDraft))
+  const dirty =
+    (screen === 'answer' && !sameDraft(draft, savedDraft)) ||
+    (editing && (!sameDraft(draft, savedDraft) || correctionReason !== ''))
+  useEffect(() => {
+    onUnsavedChange?.(dirty)
+    return () => onUnsavedChange?.(false)
+  }, [dirty, onUnsavedChange])
 
   useEffect(() => {
     if (!completedLocally && task.status !== 'COMPLETED') {
@@ -255,6 +262,17 @@ export default function FieldResults({
   }, [table, task.items])
 
   const current = points[selected]
+  const changedFields =
+    current?.fields.filter(
+      (field) =>
+        (draft.measurements[field.id] ?? '') !==
+        (savedDraft.measurements[field.id] ?? ''),
+    ) ?? []
+  const numericCorrection = changedFields.some(
+    (field) => field.field_type === 'number',
+  )
+  const correctionTextPath =
+    current?.result?.outcome === 'NA' ? '/na_reason' : '/comment'
   const completed = completedLocally || task.status === 'COMPLETED'
   const answered = points.filter((point) => point.result).length
   const defects = points.filter((point) => point.result?.outcome === 'FAIL')
@@ -497,13 +515,14 @@ export default function FieldResults({
     if (!canCorrectResults || !current?.result) return
     setSaving(true)
     setError('')
+    setFieldErrors({})
     try {
       const corrected = await correctFieldResult(task.id, current.pointId, {
         expected_revision: current.result.revision,
         ...(current.result.outcome === 'NA'
           ? { na_reason: draft.naReason }
           : { comment: draft.comment }),
-        measurements: current.fields.map((field) => ({
+        measurements: changedFields.map((field) => ({
           field_id: field.id,
           value: draft.measurements[field.id] ?? '',
         })),
@@ -555,7 +574,10 @@ export default function FieldResults({
         </Button>
       </div>
     )
-  if (!table || !points.length) return <p>{resultCopy.oldTask}</p>
+  if (completed && !points.some((point) => point.result)) {
+    return <p>{resultCopy.oldTask}</p>
+  }
+  if (!table || !points.length) return <p>目前沒有查核項次。</p>
 
   const fieldError = (key: string) => {
     if (key === '/actual_inspector') {
@@ -579,11 +601,18 @@ export default function FieldResults({
         {points[pointIndex]?.result ? '修改作答' : '開始作答'}
       </Button>
     ) : (
-      <Button onClick={() => void openResult(pointIndex)}>查看結果</Button>
+      <Button
+        variant="secondary"
+        className="field-result-view"
+        onClick={() => void openResult(pointIndex)}
+      >
+        查看結果
+      </Button>
     )
 
   return (
     <section className="field-result-area" ref={rootRef}>
+      {!onUnsavedChange && <ResultLeaveGuard active={dirty} />}
       {notice && <Notice>{notice}</Notice>}
       {error && (
         <div
@@ -716,11 +745,12 @@ export default function FieldResults({
             <fieldset className="field-result-fieldset">
               <legend>實測值</legend>
               {current.fields.map((field, index) => {
-                const path = `/measurements/${index}`
+                const path = `/measurements/${index}/value`
                 return (
                   <label className="field-result-input" key={field.id}>
                     {field.name}
-                    {field.unit ? `（${field.unit}）` : ''} <span>必填</span>
+                    {field.unit ? `（${field.unit}）` : ''}{' '}
+                    <span>{draft.outcome === 'NA' ? '選填' : '必填'}</span>
                     <input
                       {...fieldAttributes(path)}
                       value={draft.measurements[field.id] ?? ''}
@@ -734,6 +764,9 @@ export default function FieldResults({
                         }))
                       }
                     />
+                    {field.field_type === 'number' && field.unit && (
+                      <small>請換算成此單位：{field.unit}</small>
+                    )}
                     {fieldError(path) && (
                       <small id={`${path}-error`}>{fieldError(path)}</small>
                     )}
@@ -965,7 +998,19 @@ export default function FieldResults({
 
       {screen === 'detail' && current?.result && (
         <>
-          <Button variant="secondary" onClick={() => setScreen('list')}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (
+                editing &&
+                (!sameDraft(draft, savedDraft) || correctionReason !== '') &&
+                !window.confirm('有尚未儲存的變更。確定要離開嗎？')
+              )
+                return
+              setEditing(false)
+              setScreen('list')
+            }}
+          >
             返回查核結果
           </Button>
           <Card className="field-result-detail">
@@ -996,27 +1041,48 @@ export default function FieldResults({
             {canCorrectResults &&
               (editing ? (
                 <>
-                  {current.fields.map((field) => (
-                    <label className="field-result-input" key={field.id}>
-                      {field.name}
-                      {field.unit ? `（${field.unit}）` : ''}
-                      <input
-                        value={draft.measurements[field.id] ?? ''}
-                        onChange={(event) =>
-                          setDraft((value) => ({
-                            ...value,
-                            measurements: {
-                              ...value.measurements,
-                              [field.id]: event.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </label>
-                  ))}
+                  {current.fields.map((field) => {
+                    // 更正驗證先合併 PATCH 子集合，再接上未更動值。
+                    const index = changedFields.indexOf(field)
+                    const path = `/measurements/${index}/value`
+                    return (
+                      <label className="field-result-input" key={field.id}>
+                        {field.name}
+                        {field.unit ? `（${field.unit}）` : ''}{' '}
+                        <span>
+                          {current.result?.outcome === 'NA' ? '選填' : '必填'}
+                        </span>
+                        <input
+                          {...fieldAttributes(path)}
+                          value={draft.measurements[field.id] ?? ''}
+                          onChange={(event) =>
+                            setDraft((value) => ({
+                              ...value,
+                              measurements: {
+                                ...value.measurements,
+                                [field.id]: event.target.value,
+                              },
+                            }))
+                          }
+                        />
+                        {field.field_type === 'number' && field.unit && (
+                          <small>請換算成此單位：{field.unit}</small>
+                        )}
+                        {fieldError(path) && (
+                          <small id={`${path}-error`}>
+                            {fieldError(path)}
+                          </small>
+                        )}
+                      </label>
+                    )
+                  })}
                   <label className="field-result-input">
                     {current.result.outcome === 'NA' ? '不適用原因' : '註解'}
+                    <span>
+                      {current.result.outcome === 'PASS' ? '選填' : '必填'}
+                    </span>
                     <textarea
+                      {...fieldAttributes(correctionTextPath)}
                       value={
                         current.result.outcome === 'NA'
                           ? draft.naReason
@@ -1030,15 +1096,24 @@ export default function FieldResults({
                         )
                       }
                     />
+                    {fieldError(correctionTextPath) && (
+                      <small id={`${correctionTextPath}-error`}>
+                        {fieldError(correctionTextPath)}
+                      </small>
+                    )}
                   </label>
                   <label className="field-result-input">
-                    更正原因（選填）
+                    更正原因（{numericCorrection ? '必填' : '選填'}）
                     <textarea
+                      {...fieldAttributes('/reason')}
                       value={correctionReason}
                       onChange={(event) =>
                         setCorrectionReason(event.target.value)
                       }
                     />
+                    {fieldError('/reason') && (
+                      <small id="/reason-error">{fieldError('/reason')}</small>
+                    )}
                   </label>
                   <div className="field-result-actions">
                     <Button
@@ -1063,6 +1138,8 @@ export default function FieldResults({
                     const next = draftFrom(current.result)
                     setDraft(next)
                     setSavedDraft(next)
+                    setFieldErrors({})
+                    setCorrectionReason('')
                     setEditing(true)
                   }}
                 >
@@ -1090,6 +1167,26 @@ export default function FieldResults({
                   .filter((row) => row.target_id === current.pointId)
                   .map((row) => (
                     <Card key={row.id}>
+                      {Object.keys(row.after).map((key) => {
+                        const field = current.fields.find(
+                          (entry) => `measurement:${entry.id}` === key,
+                        )
+                        const label =
+                          field?.name ??
+                          { comment: '註解', na_reason: '不適用原因' }[key] ??
+                          '實測值'
+                        const display = (value: unknown) =>
+                          value == null || value === ''
+                            ? '未填'
+                            : String(value)
+                        return (
+                          <p key={key}>
+                            {label}：{display(row.before[key])} →{' '}
+                            {display(row.after[key])}
+                          </p>
+                        )
+                      })}
+                      {row.reason && <p>原因：{row.reason}</p>}
                       <p>
                         更正者：
                         {row.corrected_by.name_zh ?? '未提供姓名'}
@@ -1099,8 +1196,6 @@ export default function FieldResults({
                         {row.is_original_inspector ? '是' : '否'}
                       </p>
                       <p>時間：{row.corrected_at}</p>
-                      {row.reason && <p>原因：{row.reason}</p>}
-                      <pre>{JSON.stringify(row.after, null, 2)}</pre>
                     </Card>
                   ))
               ) : (
