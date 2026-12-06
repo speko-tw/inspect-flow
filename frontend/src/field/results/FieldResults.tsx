@@ -150,6 +150,7 @@ export default function FieldResults({
   const [proxy, setProxy] = useState(false)
   const [actualInspector, setActualInspector] = useState('')
   const [canReadCorrections, setCanReadCorrections] = useState(false)
+  const [canCorrectResults, setCanCorrectResults] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [sort, setSort] = useState<'order' | 'issues'>(() => {
     try {
@@ -183,15 +184,16 @@ export default function FieldResults({
     fetchFieldWorkflowPermissions(task.project_id)
       .then((summary) => {
         if (active) {
-          setCanReadCorrections(
-            summary.viewer_permission_codes?.includes(
-              'inspection_result.read',
-            ) ?? false,
-          )
+          const codes = summary.viewer_permission_codes ?? []
+          setCanReadCorrections(codes.includes('inspection_result.read'))
+          setCanCorrectResults(codes.includes('inspection_task.correct'))
         }
       })
       .catch(() => {
-        if (active) setCanReadCorrections(false)
+        if (active) {
+          setCanReadCorrections(false)
+          setCanCorrectResults(false)
+        }
       })
     return () => {
       active = false
@@ -492,7 +494,7 @@ export default function FieldResults({
   }, [screen, selected, canReadCorrections, loadCorrections])
 
   async function saveCorrection() {
-    if (!current?.result) return
+    if (!canCorrectResults || !current?.result) return
     setSaving(true)
     setError('')
     try {
@@ -991,81 +993,82 @@ export default function FieldResults({
                 </p>
               )
             })}
-            {editing ? (
-              <>
-                {current.fields.map((field) => (
-                  <label className="field-result-input" key={field.id}>
-                    {field.name}
-                    {field.unit ? `（${field.unit}）` : ''}
-                    <input
-                      value={draft.measurements[field.id] ?? ''}
+            {canCorrectResults &&
+              (editing ? (
+                <>
+                  {current.fields.map((field) => (
+                    <label className="field-result-input" key={field.id}>
+                      {field.name}
+                      {field.unit ? `（${field.unit}）` : ''}
+                      <input
+                        value={draft.measurements[field.id] ?? ''}
+                        onChange={(event) =>
+                          setDraft((value) => ({
+                            ...value,
+                            measurements: {
+                              ...value.measurements,
+                              [field.id]: event.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </label>
+                  ))}
+                  <label className="field-result-input">
+                    {current.result.outcome === 'NA' ? '不適用原因' : '註解'}
+                    <textarea
+                      value={
+                        current.result.outcome === 'NA'
+                          ? draft.naReason
+                          : draft.comment
+                      }
                       onChange={(event) =>
-                        setDraft((value) => ({
-                          ...value,
-                          measurements: {
-                            ...value.measurements,
-                            [field.id]: event.target.value,
-                          },
-                        }))
+                        setDraft((value) =>
+                          current.result?.outcome === 'NA'
+                            ? { ...value, naReason: event.target.value }
+                            : { ...value, comment: event.target.value },
+                        )
                       }
                     />
                   </label>
-                ))}
-                <label className="field-result-input">
-                  {current.result.outcome === 'NA' ? '不適用原因' : '註解'}
-                  <textarea
-                    value={
-                      current.result.outcome === 'NA'
-                        ? draft.naReason
-                        : draft.comment
-                    }
-                    onChange={(event) =>
-                      setDraft((value) =>
-                        current.result?.outcome === 'NA'
-                          ? { ...value, naReason: event.target.value }
-                          : { ...value, comment: event.target.value },
-                      )
-                    }
-                  />
-                </label>
-                <label className="field-result-input">
-                  更正原因（選填）
-                  <textarea
-                    value={correctionReason}
-                    onChange={(event) =>
-                      setCorrectionReason(event.target.value)
-                    }
-                  />
-                </label>
-                <div className="field-result-actions">
-                  <Button
-                    variant="secondary"
-                    onClick={() => setEditing(false)}
-                  >
-                    取消更正
-                  </Button>
-                  <Button
-                    variant="primary"
-                    disabled={saving}
-                    onClick={() => void saveCorrection()}
-                  >
-                    儲存更正
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  const next = draftFrom(current.result)
-                  setDraft(next)
-                  setSavedDraft(next)
-                  setEditing(true)
-                }}
-              >
-                更正這一項
-              </Button>
-            )}
+                  <label className="field-result-input">
+                    更正原因（選填）
+                    <textarea
+                      value={correctionReason}
+                      onChange={(event) =>
+                        setCorrectionReason(event.target.value)
+                      }
+                    />
+                  </label>
+                  <div className="field-result-actions">
+                    <Button
+                      variant="secondary"
+                      onClick={() => setEditing(false)}
+                    >
+                      取消更正
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={saving}
+                      onClick={() => void saveCorrection()}
+                    >
+                      儲存更正
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    const next = draftFrom(current.result)
+                    setDraft(next)
+                    setSavedDraft(next)
+                    setEditing(true)
+                  }}
+                >
+                  更正這一項
+                </Button>
+              ))}
           </Card>
           {canReadCorrections && (
             <section className="field-result-history">

@@ -330,6 +330,14 @@ describe('現場逐項結果', () => {
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: [
+              'inspection_task.correct',
+              'inspection_result.read',
+            ],
+          })
+        }
         if (init?.method === 'PATCH') {
           return Response.json(
             {
@@ -602,7 +610,9 @@ describe('現場逐項結果', () => {
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         if (url.endsWith('/workflow-summary')) {
-          return Response.json({ viewer_permission_codes: [] })
+          return Response.json({
+            viewer_permission_codes: ['inspection_task.correct'],
+          })
         }
         if (url.endsWith('/corrections')) {
           throw new Error('無權限時不應讀取更正紀錄')
@@ -671,7 +681,10 @@ describe('現場逐項結果', () => {
       const url = String(input)
       if (url.endsWith('/workflow-summary')) {
         return Response.json({
-          viewer_permission_codes: ['inspection_result.read'],
+          viewer_permission_codes: [
+            'inspection_task.correct',
+            'inspection_result.read',
+          ],
         })
       }
       if (url.endsWith('/corrections')) {
@@ -706,6 +719,79 @@ describe('現場逐項結果', () => {
         ),
       ).toBe(true),
     )
+  })
+
+  it('沒有更正權限時隱藏更正入口', async () => {
+    const completed = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const saved: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0]!,
+          points: [
+            {
+              ...table.items[0]!.points[0]!,
+              result: {
+                point_id: 'point-1',
+                outcome: 'PASS',
+                severity: null,
+                comment: null,
+                na_reason: null,
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: true },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: ['inspection_result.read'],
+          })
+        }
+        if (init?.method === 'PATCH') {
+          return Response.json(
+            { error: { code: 'permission.denied' } },
+            { status: 403 },
+          )
+        }
+        if (url.endsWith('/corrections')) return Response.json({ items: [] })
+        return Response.json(saved)
+      },
+    )
+    renderResults(completed, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    expect(
+      await screen.findByRole('heading', { name: '更正紀錄' }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '更正這一項' })).toBeNull(),
+    )
+    expect(
+      fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH'),
+    ).toBe(false)
+  })
+
+  it('舊已完成任務沒有逐項結果時提供說明', async () => {
+    const oldTask = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const oldResults: FieldResultTable = { ...table, items: [] }
+    renderResults(
+      oldTask,
+      vi.fn(async () => Response.json(oldResults)),
+    )
+
+    expect(
+      await screen.findByText(
+        /這筆舊任務在逐項結果功能上線前已完成，沒有逐項結果可供查看。/,
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '查核結果' })).toBeNull()
   })
 
   it('以共用 statusBadge 顯示有缺失狀態', async () => {
