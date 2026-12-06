@@ -353,8 +353,8 @@ async function mainFlow() {
   await snap('12-deleted')
   await login('field-b')
   await page.getByRole('button', { name: /近期已完成/ }).click()
-  const completed = page.getByRole('link').filter({
-    hasText: '設備間試壓紀錄',
+  const completed = page.getByRole('link', {
+    name: /^設備間試壓紀錄/,
   })
   await completed.waitFor()
   assert.equal(await completed.locator('.badge-success').innerText(), '已完成')

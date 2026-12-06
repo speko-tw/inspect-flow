@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -7,6 +7,7 @@ import { demoBaseUrl } from './base-url.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
+const screenshots = process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(
@@ -489,8 +490,9 @@ try {
   // #708：補上角色後，「參與專案與角色」清單要立即顯示新角色。
   await participation.filter({ hasText: '示範成員管理角色' }).waitFor()
 
+  await mkdir(screenshots, { recursive: true })
   await page.screenshot({
-    path: path.join(demo, 'screenshots/09-admin-role-diagnostic.png'),
+    path: path.join(screenshots, '09-admin-role-diagnostic.png'),
     fullPage: true,
   })
   process.stdout.write(JSON.stringify({

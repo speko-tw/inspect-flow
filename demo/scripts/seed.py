@@ -72,9 +72,9 @@ class Api:
             response = error
         raw = response.read().decode()
         if response.status not in ok:
-            raise RuntimeError(
-                f"{method} {path} returned {response.status}: {raw}"
-            )
+            message = f"{method} {path}"
+            message += f" returned {response.status}"
+            raise RuntimeError(f"{message}: {raw}")
         for header in response.headers.get_all("Set-Cookie") or []:
             if header.startswith(COOKIE_NAME + "="):
                 self.cookie = header.split(";", 1)[0]
@@ -84,10 +84,14 @@ class Api:
 def login(base: str, username: str, password: str) -> Api:
     """以示範帳號登入後端並回傳已驗證的 API 工作階段。"""
     api = Api(base)
-    api.call("POST", "/auth/login", {
-        "login": username,
-        "password": password,
-    })
+    api.call(
+        "POST",
+        "/auth/login",
+        {
+            "login": username,
+            "password": password,
+        },
+    )
     return api
 
 
@@ -96,10 +100,14 @@ def change_first_password(
 ) -> Api:
     """更換臨時密碼，避免首次登入畫面打斷示範。"""
     api = login(base, username, temporary)
-    api.call("POST", "/auth/password", {
-        "current_password": temporary,
-        "new_password": password,
-    })
+    api.call(
+        "POST",
+        "/auth/password",
+        {
+            "current_password": temporary,
+            "new_password": password,
+        },
+    )
     return login(base, username, password)
 
 
@@ -112,12 +120,14 @@ def build_template_points(spec: list[dict]) -> list[dict]:
         for field in point.get("fields", []):
             client_id = str(uuid.uuid4())
             bound = bool(field.get("standard"))
-            fields.append({
-                "client_id": client_id,
-                "name": field["name"],
-                "field_type": field["type"],
-                "unit": None if bound else field.get("unit"),
-            })
+            fields.append(
+                {
+                    "client_id": client_id,
+                    "name": field["name"],
+                    "field_type": field["type"],
+                    "unit": None if bound else field.get("unit"),
+                }
+            )
             if bound:
                 numeric = dict(
                     field["standard"],
@@ -127,15 +137,17 @@ def build_template_points(spec: list[dict]) -> list[dict]:
         text = None
         if point.get("text_standard"):
             text = {"text": point["text_standard"]}
-        points.append({
-            "sequence": sequence,
-            "title": point["title"],
-            "instruction": point["instruction"],
-            "text_standard": text,
-            "numeric_standard": numeric,
-            "measurement_fields": fields,
-            "evidence_requirements": [{"min_count": point["photos"]}],
-        })
+        points.append(
+            {
+                "sequence": sequence,
+                "title": point["title"],
+                "instruction": point["instruction"],
+                "text_standard": text,
+                "numeric_standard": numeric,
+                "measurement_fields": fields,
+                "evidence_requirements": [{"min_count": point["photos"]}],
+            }
+        )
     return points
 
 
@@ -154,15 +166,17 @@ def create_accounts(
     users = {}
     sessions = {}
     for account in data["accounts"]:
-        created = admin.call("POST", "/users", {
-            "username": account["username"],
-            "email": account["email"],
-            "name_zh": account["name"],
-            "company_id": (
-                None if account["external"] else company_id
-            ),
-            "is_external_collaborator": account["external"],
-        })
+        created = admin.call(
+            "POST",
+            "/users",
+            {
+                "username": account["username"],
+                "email": account["email"],
+                "name_zh": account["name"],
+                "company_id": (None if account["external"] else company_id),
+                "is_external_collaborator": account["external"],
+            },
+        )
         user_id = created["id"]
         users[account["key"]] = user_id
         change_first_password(
@@ -181,17 +195,20 @@ def create_accounts(
                 "PUT",
                 f"/users/{user_id}/module-delegations/{module}",
             )
-        sessions[account["key"]] = login(
-            base, account["username"], account["password"]
-        )
+        credentials = account["username"], account["password"]
+        sessions[account["key"]] = login(base, *credentials)
     return users, sessions
 
 
 def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
     """依系統建立範本，保留一組供專案任務種子使用。"""
-    category = admin.call("POST", "/template-categories", {
-        "name": "建築工程",
-    })
+    category = admin.call(
+        "POST",
+        "/template-categories",
+        {
+            "name": "建築工程",
+        },
+    )
     systems = {}
     sequences = {}
     template_ids = {}
@@ -205,15 +222,17 @@ def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
             )
         sequence = sequences.get(system_name, 0) + 1
         sequences[system_name] = sequence
-        created = admin.call("POST", "/templates", {
-            "system_id": systems[system_name]["id"],
-            "sequence": sequence,
-            "title": template["title"],
-            "instruction": template["instruction"],
-            "inspection_points": build_template_points(
-                template["points"]
-            ),
-        })
+        created = admin.call(
+            "POST",
+            "/templates",
+            {
+                "system_id": systems[system_name]["id"],
+                "sequence": sequence,
+                "title": template["title"],
+                "instruction": template["instruction"],
+                "inspection_points": build_template_points(template["points"]),
+            },
+        )
         template_ids[template["title"]] = created["id"]
     template_ids["system_id"] = systems["給排水"]["id"]
     return template_ids
@@ -256,111 +275,175 @@ def create_task(
     return task_id
 
 
-def complete_task(api: Api, task_id: str) -> None:
-    """依現行完成驗證先建立結果與足量照片，再完成任務。"""
+def complete_task(
+    api: Api, task_id: str, scenario: str = "pass", proxy: bool = False
+) -> list[tuple[dict, dict]]:
+    """依現行 API 建立結果與足量照片後完成任務。"""
     from evidence_photos import upload_photo
 
-    results = api.call(
-        "GET", f"/field/inspection-tasks/{task_id}/results"
-    )
-    evidence = api.call(
-        "GET", f"/field/inspection-tasks/{task_id}/evidence"
-    )
+    results = api.call("GET", f"/field/inspection-tasks/{task_id}/results")
+    evidence = api.call("GET", f"/field/inspection-tasks/{task_id}/evidence")
+    saved_results = []
+    evidence_by_item = {row["item_id"]: row for row in evidence["items"]}
     for item in results["items"]:
-        for point in item["points"]:
-            body = {
-                "outcome": "PASS",
-                "measurements": [
-                    {
-                        "field_id": field["id"],
-                        "value": (
-                            "DEMO-01"
-                            if field["field_type"] == "text"
-                            else "1.5"
-                        ),
-                    }
-                    for field in point["measurement_fields"]
-                ],
-            }
-            api.call(
+        for index, point in enumerate(item["points"]):
+            outcome = scenario if index == 0 else "pass"
+            if outcome == "general":
+                body = {
+                    "outcome": "FAIL",
+                    "severity": "MODERATE",
+                    "comment": "DEMO 一般缺失：固定件間距需調整。",
+                }
+            elif outcome == "severe":
+                body = {
+                    "outcome": "FAIL",
+                    "severity": "SEVERE",
+                    "comment": "DEMO 嚴重缺失：試壓讀值未達要求。",
+                }
+            elif outcome == "not_applicable":
+                body = {
+                    "outcome": "NA",
+                    "na_reason": "DEMO 本次未施作此項。",
+                }
+            else:
+                body = {"outcome": "PASS"}
+            if outcome != "not_applicable":
+                measurements = []
+                for field in point["measurement_fields"]:
+                    value = "1.5"
+                    if field["field_type"] == "text":
+                        value = "DEMO-01"
+                    measurement = {"field_id": field["id"]}
+                    measurement["value"] = value
+                    measurements.append(measurement)
+                body["measurements"] = measurements
+            saved = api.call(
                 "PUT",
-                f"/inspection-tasks/{task_id}/results/"
-                f"{point['point_id']}",
+                f"/inspection-tasks/{task_id}/results/{point['point_id']}",
                 body,
             )
-        evidence_item = next(
-            row
-            for row in evidence["items"]
-            if row["item_id"] == item["item_id"]
-        )
+            saved_results.append((point, saved))
+        evidence_item = evidence_by_item[item["item_id"]]
         photo_count = max(
             (point["min_count"] for point in evidence_item["points"]),
             default=1,
         )
+        point_records = []
+        for point in item["points"]:
+            point_records.append({"id": point["point_id"]})
         for index in range(photo_count):
             upload_photo(
                 api,
                 task_id,
                 {
                     "item_id": item["item_id"],
-                    "points": [
-                        {"id": point["point_id"]}
-                        for point in item["points"]
-                    ],
+                    "points": point_records,
                 },
                 index,
+                caption=f"DEMO 完成查核佐證 {index + 1:02d}",
             )
-    api.call("POST", f"/inspection-tasks/{task_id}:complete")
+    complete_body = (
+        {
+            "proxy_entry": True,
+            "actual_inspector": "DEMO 現場檢查人員甲",
+        }
+        if proxy
+        else None
+    )
+    api.call("POST", f"/inspection-tasks/{task_id}:complete", complete_body)
+    return saved_results
+
+
+def add_follow_up(office: Api, task_id: str, point_id: str, photos) -> None:
+    """建立改善中與附照片的已改善兩筆歷程。"""
+    path = f"/inspection-tasks/{task_id}/results/{point_id}"
+    office.call(
+        "POST",
+        f"{path}/follow-ups",
+        {
+            "outcome": "NOT_IMPROVED",
+            "note": "DEMO 改善中：已安排更換固定件。",
+            "photo_ids": [],
+        },
+    )
+    photo = photos.upload_follow_up_photo(office, task_id, point_id)
+    office.call(
+        "POST",
+        f"{path}/follow-ups",
+        {
+            "outcome": "IMPROVED",
+            "note": "DEMO 已改善：完成更換並複查。",
+            "photo_ids": [photo["id"]],
+        },
+    )
 
 
 def seed(base: str, code: str) -> dict:
     """建立公司、人員、專案、範本及各狀態示範任務。"""
-    from evidence_photos import seed_photos
+    import evidence_photos
 
     data = json.loads(DATA_FILE.read_text())
     admin = Api(base)
-    admin.call("POST", "/setup/admin-password", {
-        "code": code,
-        "password": data["admin"]["password"],
-    })
-    company = admin.call("POST", "/companies", {
-        "name": data["company"],
-    })
-    users, sessions = create_accounts(
-        base, admin, company["id"], data
+    admin.call(
+        "POST",
+        "/setup/admin-password",
+        {
+            "code": code,
+            "password": data["admin"]["password"],
+        },
     )
-    role_ids = {
-        key: get_role_id(admin, name)
-        for key, name in data["roles"].items()
-    }
+    company = admin.call(
+        "POST",
+        "/companies",
+        {
+            "name": data["company"],
+        },
+    )
+    users, sessions = create_accounts(base, admin, company["id"], data)
+    account_names = {}
+    for account in data["accounts"]:
+        account_names[account["key"]] = account["name"]
+    role_ids = {}
+    for key, name in data["roles"].items():
+        role_ids[key] = get_role_id(admin, name)
     template_ids = create_templates(admin, data["templates"])
     projects = {}
     tasks = {}
+    task_specs = {}
+    project_items = {}
     for project in data["projects"]:
         office = sessions["office"]
-        created = office.call("POST", "/projects", {
-            "project_code": project["code"],
-            "name": project["name"],
-            "client_name": project["client"],
-            "site_location": project["location"],
-        })
+        created = office.call(
+            "POST",
+            "/projects",
+            {
+                "project_code": project["code"],
+                "name": project["name"],
+                "client_name": project["client"],
+                "site_location": project["location"],
+            },
+        )
         project_id = created["id"]
         projects[project["key"]] = project_id
         # DOM-R65 讓建立者在同一交易自動取得預建角色。
         for user_key, role_key in project["members"]:
-            office.call("POST", f"/projects/{project_id}/members", {
-                "user_id": users[user_key],
-                "role_ids": [role_ids[role_key]],
-            })
+            office.call(
+                "POST",
+                f"/projects/{project_id}/members",
+                {
+                    "user_id": users[user_key],
+                    "role_ids": [role_ids[role_key]],
+                },
+            )
         office.call(
             "POST",
             f"/projects/{project_id}/inspection-items:apply-template",
             {"system_id": template_ids["system_id"]},
         )
-        items = office.call(
-            "GET", f"/projects/{project_id}/inspection-items"
-        )["items"]
+        item_path = f"/projects/{project_id}/inspection-items"
+        items = office.call("GET", item_path)["items"]
         item_ids = {item["title"]: item["id"] for item in items}
+        project_items[project["key"]] = item_ids
         zones = {}
         for task in project["tasks"]:
             name = task["zone"]
@@ -384,13 +467,119 @@ def seed(base: str, code: str) -> dict:
                 users,
                 sessions,
             )
-            tasks[f"{project['key']}_{task['key']}"] = task_id
-    photos = seed_photos(sessions, tasks)
-    complete_task(sessions["field_b"], tasks["B_completed"])
+            key = f"{project['key']}_{task['key']}"
+            tasks[key] = task_id
+            task_specs[key] = {**task, "project_key": project["key"]}
+    photos = evidence_photos.seed_photos(sessions, tasks)
+    completed_records = {}
+    for key, task in task_specs.items():
+        if task["status"] != "COMPLETED":
+            continue
+        records = complete_task(
+            sessions[task["assignee"]],
+            tasks[key],
+            task.get("scenario", "pass"),
+            task.get("proxy", False),
+        )
+        completed_records[key] = records
+        office_results = sessions["office"].call(
+            "GET", f"/inspection-tasks/{tasks[key]}/results"
+        )
+        point_results = {
+            point["point_id"]: point["result"]
+            for item in office_results["items"]
+            for point in item["points"]
+        }
+        first_result = point_results[records[0][0]["point_id"]]
+        expected = {
+            "general": ("FAIL", "MODERATE"),
+            "severe": ("FAIL", "SEVERE"),
+            "not_applicable": ("NA", None),
+        }.get(task.get("scenario", "pass"))
+        actual = first_result["outcome"], first_result["severity"]
+        if expected and actual != expected:
+            raise RuntimeError(f"示範結果驗證失敗：{key}")
+        na_reason = first_result["na_reason"]
+        if task.get("scenario") == "not_applicable" and not na_reason:
+            raise RuntimeError("不適用示範必須有原因")
+        correction_by = task.get("correction_by")
+        if correction_by:
+            point, original = records[0]
+            sessions[correction_by].call(
+                "PATCH",
+                f"/inspection-tasks/{tasks[key]}/results/{point['point_id']}",
+                {
+                    "expected_revision": original["revision"],
+                    "comment": "DEMO 完成後更正：補充現場查核說明。",
+                    "reason": "DEMO 示範完成後更正註記。",
+                },
+            )
+            corrections = sessions["office"].call(
+                "GET", f"/inspection-tasks/{tasks[key]}/corrections"
+            )["items"]
+            correction = next(
+                record
+                for record in corrections
+                if record["target_id"] == point["point_id"]
+            )
+            valid_actor = correction["is_original_inspector"] is (
+                correction_by == task["assignee"]
+            )
+            corrected_name = correction["corrected_by"]["name_zh"]
+            valid_name = corrected_name == account_names[correction_by]
+            valid_before = correction["before"].get("comment") == (
+                original.get("comment")
+            )
+            valid_after = correction["after"].get("comment") == (
+                "DEMO 完成後更正：補充現場查核說明。"
+            )
+            if not all((valid_actor, valid_name, valid_before, valid_after)):
+                raise RuntimeError(f"完成後更正示範驗證失敗：{key}")
+        if task.get("follow_up"):
+            point = records[0][0]
+            add_follow_up(
+                sessions["office"],
+                tasks[key],
+                point["point_id"],
+                evidence_photos,
+            )
+            history = sessions["office"].call(
+                "GET",
+                f"/inspection-tasks/{tasks[key]}/results/"
+                f"{point['point_id']}/follow-ups",
+            )["items"]
+            history_outcomes = [record["outcome"] for record in history]
+            expected_outcomes = ["NOT_IMPROVED", "IMPROVED"]
+            has_follow_up_photo = len(history[1]["photos"]) == 1
+            history_matches = history_outcomes == expected_outcomes
+            if not history_matches or not has_follow_up_photo:
+                raise RuntimeError("改善複查示範必須含歷程與照片")
+        if task.get("void_after_standard_change"):
+            project_key = task["project_key"]
+            item_id = project_items[project_key][task["item"]]
+            item_path = f"/projects/{projects[project_key]}"
+            item_path += f"/inspection-items/{item_id}"
+            sessions["office"].call(
+                "PATCH",
+                item_path,
+                {
+                    "instruction": ("DEMO 標準變更：依更新後規範重新查核。"),
+                    "reinspect": True,
+                },
+            )
+            voided = sessions["office"].call(
+                "GET", f"/inspection-tasks/{tasks[key]}/voided-results"
+            )
+            detail = sessions["office"].call(
+                "GET", f"/inspection-tasks/{tasks[key]}/results"
+            )
+            if not voided["items"] or not any(
+                item["needs_reinspection"] for item in detail["items"]
+            ):
+                raise RuntimeError("標準變更示範必須保留作廢結果並標記待補查")
     admin_config = data["admin"]
-    admin_view = login(
-        base, admin_config["username"], admin_config["password"]
-    )
+    credentials = admin_config["username"], admin_config["password"]
+    admin_view = login(base, *credentials)
     project_id = projects["B"]
     summary = admin_view.call(
         "GET", f"/admin/dashboard/summary?project_id={project_id}"
@@ -398,12 +587,12 @@ def seed(base: str, code: str) -> dict:
     engineers = admin_view.call(
         "GET", f"/admin/dashboard/engineers?project_id={project_id}"
     )
-    if not summary["pending_count"] or not summary["in_progress_count"]:
-        raise RuntimeError(
-            "示範 Dashboard 必須有待開始與進行中任務"
-        )
-    if not summary["completed_count"]:
-        raise RuntimeError("示範 Dashboard 必須有已完成任務")
+    if (
+        summary["pending_count"],
+        summary["in_progress_count"],
+        summary["completed_count"],
+    ) != (1, 2, 3):
+        raise RuntimeError("示範 Dashboard 狀態數字與 seed 情境不一致")
     if not any(item["name_zh"] == "吳怡君" for item in engineers["items"]):
         raise RuntimeError("示範 Dashboard 必須列出現場工作量")
     return {
@@ -434,9 +623,8 @@ def main() -> None:
     ) as error:
         sys.exit(f"demo seed failed: {error}")
     if args.out:
-        Path(args.out).write_text(
-            json.dumps(result, ensure_ascii=False, indent=2)
-        )
+        output = json.dumps(result, ensure_ascii=False, indent=2)
+        Path(args.out).write_text(output)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("demo seed: done")
 

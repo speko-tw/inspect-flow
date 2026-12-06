@@ -8,6 +8,7 @@ import { demoBaseUrl } from './base-url.mjs'
 const base = demoBaseUrl()
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
+const screenshots = process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
@@ -82,8 +83,9 @@ try {
   await page.context().setOffline(false)
   await page.getByRole('button', { name: '重試' }).click()
   await page.getByText('待開始').first().waitFor()
+  await mkdir(screenshots, { recursive: true })
   await page.screenshot({
-    path: path.join(demo, 'screenshots/06-field-mobile-started.png'),
+    path: path.join(screenshots, '06-field-mobile-started.png'),
     fullPage: true,
   })
 
@@ -95,7 +97,6 @@ try {
       : 0,
   )
   assert.equal(registrations, 0)
-  await mkdir(path.join(demo, 'screenshots'), { recursive: true })
   process.stdout.write(JSON.stringify({
     result: 'PASS',
     browser: 'Google Chrome via Playwright',
