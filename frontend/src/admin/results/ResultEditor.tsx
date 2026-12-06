@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { HttpError } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
-import { useUnsavedNavigationGuard } from '../../ui/navigation'
+import type { UnsavedNavigationGuard } from '../../ui/navigation'
 import { revealElement } from '../../ui/reveal'
 import { identityText, timeText } from './ResultHistory'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -18,7 +18,13 @@ import {
 } from './api'
 
 type Upload = { file: File; key: string; id?: string }
-type Props = {
+/** 路由只支援一個 blocker，結果草稿沿用任務頁的共同防護。 */
+export type ResultNavigation = {
+  navigationGuard: UnsavedNavigationGuard
+  onDirtyChange: (dirty: boolean) => void
+}
+
+type Props = ResultNavigation & {
   taskId: string
   point: Point
   mode: 'follow-up' | 'correction'
@@ -33,6 +39,8 @@ export function ResultEditor({
   mode,
   onCancel,
   onSaved,
+  navigationGuard,
+  onDirtyChange,
 }: Props) {
   const correction = mode === 'correction'
   const result = point.result!
@@ -89,7 +97,12 @@ export function ResultEditor({
   const dirty = correction
     ? JSON.stringify({ comment, measurements }) !== initial || Boolean(reason)
     : Boolean(outcome || note || uploads.length)
-  const leave = useUnsavedNavigationGuard(dirty)
+  useLayoutEffect(() => {
+    // CMV-R19：父層的單一 blocker 同時保護結果與規劃草稿。
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
+  const leave = navigationGuard
   const confirmation = discard || leave.pending
 
   useEffect(() => {

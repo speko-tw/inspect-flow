@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Link } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -16,7 +17,7 @@ beforeEach(() => {
   vi.mocked(readHistory).mockResolvedValue([])
 })
 
-async function show(permissions: string[], tab = '') {
+async function show(permissions: string[], tab = '', completed = false) {
   const client = createMockPlanningClient()
   const project = 'project-demo-1'
   const plan = await client.createPlan(project, { name: '結果計畫' })
@@ -28,6 +29,19 @@ async function show(permissions: string[], tab = '') {
     location_text: '',
     suggested_assignee_id: null,
   })
+  if (completed) {
+    const getPlan = client.getPlan.bind(client)
+    vi.spyOn(client, 'getPlan').mockImplementation(async (id) => {
+      const found = await getPlan(id)
+      return {
+        ...found,
+        tasks: found.tasks?.map((entry) => ({
+          ...entry,
+          status: 'COMPLETED' as const,
+        })),
+      }
+    })
+  }
   render(
     <DataMemoryRouter
       initialEntries={[
@@ -42,12 +56,86 @@ async function show(permissions: string[], tab = '') {
           initialProjectId={project}
           viewerPermissions={permissions}
         />
+        <Link to="/outside">離開結果頁</Link>
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
 }
 
 describe('T9 與既有任務路由整合', () => {
+  it('複查草稿的站內離開只使用一個 blocker，保留及放棄都有效', async () => {
+    vi.mocked(getResults).mockResolvedValue({
+      has_defects: true,
+      items: [
+        {
+          item_id: 'item',
+          title: '固定',
+          item_status: 'COMPLETED',
+          needs_reinspection: false,
+          points: [
+            {
+              point_id: 'point',
+              sequence: 1,
+              title: '固定點',
+              measurement_fields: [],
+              result: {
+                point_id: 'point',
+                outcome: 'FAIL',
+                severity: 'MODERATE',
+                comment: '待補強',
+                na_reason: null,
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '檢查員', is_me: true },
+                updated_at: '2026-12-06T01:00:00Z',
+                voided_at: null,
+                void_reason: null,
+                follow_up: { status: 'OPEN', count: 0, latest: null },
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await show(
+        [
+          'inspection_task.read',
+          'inspection_result.read',
+          'inspection_result.follow_up',
+        ],
+        '?tab=results',
+        true,
+      )
+      fireEvent.click(
+        await screen.findByRole('button', { name: /項次 1：固定點/ }),
+      )
+      fireEvent.click(screen.getByRole('button', { name: '登記改善複查' }))
+      fireEvent.change(screen.getByLabelText('說明（必填）'), {
+        target: { value: '尚未完成的複查草稿' },
+      })
+      fireEvent.click(screen.getByRole('link', { name: '離開結果頁' }))
+      expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '留在登記頁' }))
+      expect(screen.getByLabelText('說明（必填）')).toHaveValue(
+        '尚未完成的複查草稿',
+      )
+      fireEvent.click(screen.getByRole('link', { name: '離開結果頁' }))
+      fireEvent.click(await screen.findByRole('button', { name: '放棄修改' }))
+      await waitFor(() =>
+        expect(screen.queryByLabelText('說明（必填）')).toBeNull(),
+      )
+      expect(
+        warn.mock.calls
+          .flat()
+          .some((value) => String(value).includes('one blocker')),
+      ).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('任務結果入口使用既有路由並接真實結果模組', async () => {
     await show(['inspection_task.read', 'inspection_result.read'])
     fireEvent.click(await screen.findByRole('link', { name: '結果' }))

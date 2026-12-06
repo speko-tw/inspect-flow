@@ -7,6 +7,8 @@ import {
   within,
 } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
 import type { InspectionTask } from '../planning/api'
@@ -81,10 +83,27 @@ const task = {
   items: [],
 } as unknown as InspectionTask
 
+function ResultsHarness(
+  props: Omit<
+    Parameters<typeof OfficeResultsPage>[0],
+    'navigationGuard' | 'onDirtyChange'
+  >,
+) {
+  const [dirty, setDirty] = useState(false)
+  const guard = useUnsavedNavigationGuard(dirty)
+  return (
+    <OfficeResultsPage
+      {...props}
+      navigationGuard={guard}
+      onDirtyChange={setDirty}
+    />
+  )
+}
+
 function show(options: Partial<Parameters<typeof OfficeResultsPage>[0]> = {}) {
   return render(
     <DataMemoryRouter>
-      <OfficeResultsPage
+      <ResultsHarness
         task={task}
         projectName="示範工程"
         taskPath="/task"
@@ -375,7 +394,7 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     const { rerender } = show()
     rerender(
       <DataMemoryRouter>
-        <OfficeResultsPage
+        <ResultsHarness
           task={{ ...task, id: 'other' }}
           projectName="另一專案"
           taskPath="/task"

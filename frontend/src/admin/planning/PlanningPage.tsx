@@ -404,6 +404,7 @@ function PlanningContent({
       : null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [resultDirty, setResultDirty] = useState(false)
   const [writeDenied, setReadOnly] = useState(false)
   // #727：計畫頁的寫入入口各自對應後端權限；現場查核不算規劃寫入。
   const writeCodes = [
@@ -729,7 +730,7 @@ function PlanningContent({
   // 只在表單值偏離原資料或有新輸入時攔截離頁，避免純瀏覽也被詢問。
   // 唯讀、無權限與找不到專案時，表單都已收起或整頁被取代，看不見的內容
   // 不該再攔住離頁（ADM-R28）。
-  const hasUnsavedChanges = Boolean(
+  const hasPlanningChanges = Boolean(
     !readOnly &&
     !accessDenied &&
     currentPlanFailure?.kind !== 'forbidden' &&
@@ -769,6 +770,8 @@ function PlanningContent({
           (editingAssignee.task.assignee_id ?? '')) ||
       (cancelTask && cancelReason)),
   )
+  // CMV-R19：結果可寫者不一定有規劃寫入權，草稿防護分開判斷。
+  const hasUnsavedChanges = resultDirty || hasPlanningChanges
   const leaveGuard = useUnsavedNavigationGuard(hasUnsavedChanges)
   useEffect(() => {
     if (!location.state) return
@@ -1816,6 +1819,8 @@ function PlanningContent({
           ''
         }
         taskPath={taskPath}
+        navigationGuard={leaveGuard}
+        onDirtyChange={setResultDirty}
         canRead={allowed('inspection_result.read')}
         canFollowUp={allowed('inspection_result.follow_up')}
         canCorrect={allowed('inspection_task.correct')}

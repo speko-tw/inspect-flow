@@ -18,14 +18,14 @@ import {
   type ResultSheet,
 } from './api'
 import { ResultBadges } from './ResultBadges'
-import { ResultEditor } from './ResultEditor'
+import { ResultEditor, type ResultNavigation } from './ResultEditor'
 import {
   CorrectionHistory,
   FollowUpHistory,
   ResultPhotos,
 } from './ResultHistory'
 
-type Props = {
+type Props = ResultNavigation & {
   task: InspectionTask
   projectName: string
   taskPath: string
@@ -108,6 +108,8 @@ function ResultsContent({
   canFollowUp,
   canCorrect,
   canReadPhotos,
+  navigationGuard,
+  onDirtyChange,
 }: Props) {
   const [sheet, setSheet] = useState<ResultSheet | null>(null)
   const [voided, setVoided] = useState<Result[]>([])
@@ -474,6 +476,8 @@ function ResultsContent({
             mode={editor}
             point={selection.point}
             taskId={task.id}
+            navigationGuard={navigationGuard}
+            onDirtyChange={onDirtyChange}
             onCancel={() => setEditor(null)}
             onSaved={() => {
               setEditor(null)
