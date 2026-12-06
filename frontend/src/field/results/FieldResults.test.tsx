@@ -432,7 +432,7 @@ describe('現場逐項結果', () => {
     ).toBeVisible()
   })
 
-  it('首次完成確認驗證其他姓名並聚焦欄位', async () => {
+  it('首次完成確認驗證代登姓名並聚焦欄位', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/completion-check')) {
         return Response.json({
@@ -483,20 +483,96 @@ describe('現場逐項結果', () => {
         name: /我替別人登錄/,
       }),
     )
-    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
-      target: { value: 'other' },
-    })
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
-    expect(await screen.findByText('請填寫外部檢查人姓名。')).toBeVisible()
+    expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getByLabelText('外部檢查人姓名')).toHaveFocus()
+    expect(screen.getByLabelText(/實際檢查人/)).toHaveFocus()
     expect(
       screen.queryByRole('heading', { name: '確認完成查核？' }),
     ).toBeNull()
   })
 
-  it('歷史讀取失敗可重試且保留更正成功回饋', async () => {
+  it('依 Unicode 字元數驗證 100 字並去除前後空白', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 1,
+          },
+        })
+      }
+      if (url.endsWith(':complete')) return Response.json({})
+      return Response.json({
+        ...table,
+        items: [
+          {
+            ...table.items[0]!,
+            points: [
+              {
+                ...table.items[0]!.points[0]!,
+                result: {
+                  point_id: 'point-1',
+                  outcome: 'NA',
+                  severity: null,
+                  comment: null,
+                  na_reason: '示範原因',
+                  measurements: [],
+                  revision: 1,
+                  recorded_by: { name_zh: '示範人員', is_me: true },
+                  updated_at: '2026-12-01T00:00:00Z',
+                },
+              },
+            ],
+          },
+        ],
+      })
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    fireEvent.click(screen.getByRole('checkbox', { name: /我替別人登錄/ }))
+    const inspector = screen.getByLabelText(/實際檢查人/)
+    fireEvent.change(inspector, { target: { value: '😀'.repeat(101) } })
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    expect(
+      await screen.findByText('實際檢查人姓名最多 100 個字元。'),
+    ).toBeVisible()
+    expect(inspector).toHaveFocus()
+    expect(fetcher).not.toHaveBeenCalledWith(
+      expect.stringContaining(':complete'),
+      expect.anything(),
+    )
+    fireEvent.change(inspector, { target: { value: `${'😀'.repeat(100)} ` } })
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    expect(
+      await screen.findByRole('heading', { name: '確認完成查核？' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /^確認完成$/ }))
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining(':complete'),
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            proxy_entry: true,
+            actual_inspector: '😀'.repeat(100),
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('無更正讀取權限時隱藏紀錄並以 PATCH 回應更新結果', async () => {
     const completed = { ...task, status: 'COMPLETED' } as FieldTaskDetail
     const saved: FieldResultTable = {
       ...table,
@@ -525,24 +601,30 @@ describe('現場逐項結果', () => {
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
-        if (url.endsWith('/corrections')) {
-          return Response.json(
-            { error: { code: 'permission.denied' } },
-            { status: 403 },
-          )
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({ viewer_permission_codes: [] })
         }
-        if (url.endsWith('/results') && init?.method === 'PATCH') {
-          return Response.json({ id: 'correction-1' })
+        if (url.endsWith('/corrections')) {
+          throw new Error('無權限時不應讀取更正紀錄')
+        }
+        if (init?.method === 'PATCH') {
+          return Response.json({
+            ...saved.items[0]!.points[0]!.result!,
+            na_reason: '更正後原因',
+            revision: 2,
+          })
         }
         return Response.json(saved)
       },
     )
     renderResults(completed, fetcher)
     fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
-    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
-    expect(screen.queryByText('目前沒有更正紀錄。')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '重新載入更正紀錄' }))
-    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: '更正紀錄' })).toBeNull(),
+    )
+    expect(
+      fetcher.mock.calls.some(([url]) => String(url).endsWith('/corrections')),
+    ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
     fireEvent.change(screen.getByLabelText('不適用原因'), {
       target: { value: '更正後原因' },
@@ -552,8 +634,78 @@ describe('現場逐項結果', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText('已儲存更正。')).toBeVisible()
-    expect(await screen.findByText('目前無法讀取更正紀錄。')).toBeVisible()
+    expect(screen.getByText(/不適用原因：更正後原因/)).toBeVisible()
     expect(screen.queryByText(/無法儲存/)).toBeNull()
+    expect(
+      fetcher.mock.calls.some(([url]) => String(url).endsWith('/corrections')),
+    ).toBe(false)
+  })
+
+  it('有更正讀取權限時才載入並顯示更正紀錄', async () => {
+    const completed = { ...task, status: 'COMPLETED' } as FieldTaskDetail
+    const saved: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0]!,
+          points: [
+            {
+              ...table.items[0]!.points[0]!,
+              result: {
+                point_id: 'point-1',
+                outcome: 'PASS',
+                severity: null,
+                comment: null,
+                na_reason: null,
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: true },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/workflow-summary')) {
+        return Response.json({
+          viewer_permission_codes: ['inspection_result.read'],
+        })
+      }
+      if (url.endsWith('/corrections')) {
+        return Response.json({
+          items: [
+            {
+              id: 'correction-1',
+              target_type: 'INSPECTION_RESULT',
+              target_id: 'point-1',
+              before: { comment: '舊註解' },
+              after: { comment: '更新註解' },
+              reason: '補充現場資訊',
+              corrected_by: { name_zh: '示範主管' },
+              is_original_inspector: false,
+              corrected_at: '2026-12-01T00:00:00Z',
+            },
+          ],
+        })
+      }
+      return Response.json(saved)
+    })
+    renderResults(completed, fetcher)
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    expect(
+      await screen.findByRole('heading', { name: '更正紀錄' }),
+    ).toBeVisible()
+    expect(await screen.findByText(/更正者：示範主管/)).toBeVisible()
+    await waitFor(() =>
+      expect(
+        fetcher.mock.calls.some(([url]) =>
+          String(url).endsWith('/corrections'),
+        ),
+      ).toBe(true),
+    )
   })
 
   it('以共用 statusBadge 顯示有缺失狀態', async () => {
@@ -589,8 +741,6 @@ describe('現場逐項結果', () => {
     )
     expect(await screen.findByText('有缺失')).toBeVisible()
     expect(screen.getByText('嚴重')).toBeVisible()
-    expect(
-      screen.getByText(['完成時間與完成者資訊', '目前無法顯示。'].join('')),
-    ).toBeVisible()
+    expect(screen.queryByText(/完成時間與完成者資訊|目前無法顯示/)).toBeNull()
   })
 })

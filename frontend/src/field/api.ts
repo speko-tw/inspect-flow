@@ -318,6 +318,17 @@ export async function fetchFieldCorrections(
   return page.items
 }
 
+/** CMV-R16：以專案摘要權限碼判斷現場畫面能否讀取更正紀錄。 */
+export function fetchFieldWorkflowPermissions(
+  projectId: string,
+): Promise<{ viewer_permission_codes?: string[] }> {
+  return request(
+    `/projects/${encodeURIComponent(projectId)}/workflow-summary`,
+    undefined,
+    FieldApiError,
+  )
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

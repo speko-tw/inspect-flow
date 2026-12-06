@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
@@ -13,6 +13,7 @@ import {
   completeFieldTask,
   correctFieldResult,
   fetchFieldCompletionCheck,
+  fetchFieldWorkflowPermissions,
   fetchFieldCorrections,
   fetchFieldResults,
   saveFieldResult,
@@ -41,6 +42,9 @@ type Draft = {
   measurements: Record<string, string>
 }
 
+/** CMV-R22：完成端點依 Unicode 字元數驗證代登姓名長度。 */
+const ACTUAL_INSPECTOR_MAX_CHARACTERS = 100
+
 const emptyDraft: Draft = {
   outcome: '',
   severity: '',
@@ -60,11 +64,7 @@ const resultCopy = {
     '無法儲存，請稍後再試；',
     '你填寫的內容仍保留在畫面上。',
   ),
-  completionNotice: joinCopy(
-    '任務已完成。完成時間與完成者資訊',
-    '目前無法顯示。',
-  ),
-  metadataUnavailable: joinCopy('完成時間與完成者資訊', '目前無法顯示。'),
+  completionNotice: '任務已完成。',
   oldTask: joinCopy(
     '這筆舊任務在逐項結果功能上線前已完成，',
     '沒有逐項結果可供查看。',
@@ -148,8 +148,8 @@ export default function FieldResults({
   const [savedDraft, setSavedDraft] = useState<Draft>(emptyDraft)
   const [check, setCheck] = useState<FieldCompletionCheck | null>(null)
   const [proxy, setProxy] = useState(false)
-  const [inspectorType, setInspectorType] = useState('')
-  const [otherInspector, setOtherInspector] = useState('')
+  const [actualInspector, setActualInspector] = useState('')
+  const [canReadCorrections, setCanReadCorrections] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [sort, setSort] = useState<'order' | 'issues'>(() => {
     try {
@@ -174,6 +174,29 @@ export default function FieldResults({
   const errorRef = useRef<HTMLDivElement>(null)
 
   useBeforeUnload(screen === 'answer' && !sameDraft(draft, savedDraft))
+
+  useEffect(() => {
+    if (!completedLocally && task.status !== 'COMPLETED') {
+      return
+    }
+    let active = true
+    fetchFieldWorkflowPermissions(task.project_id)
+      .then((summary) => {
+        if (active) {
+          setCanReadCorrections(
+            summary.viewer_permission_codes?.includes(
+              'inspection_result.read',
+            ) ?? false,
+          )
+        }
+      })
+      .catch(() => {
+        if (active) setCanReadCorrections(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [completedLocally, task.project_id, task.status])
 
   async function refresh() {
     setLoading(true)
@@ -374,8 +397,7 @@ export default function FieldResults({
       const result = await fetchFieldCompletionCheck(task.id)
       setCheck(result)
       setProxy(false)
-      setInspectorType('')
-      setOtherInspector('')
+      setActualInspector('')
       setScreen('check')
     } catch {
       setError('無法取得完成前檢查，請稍後再試。')
@@ -383,7 +405,8 @@ export default function FieldResults({
   }
 
   async function requestFinish() {
-    if (proxy && inspectorType === 'other' && !otherInspector.trim()) {
+    const inspector = actualInspector.trim()
+    if (proxy && !inspector) {
       setFieldErrors({ '/actual_inspector': 'field.required' })
       setError('')
       const field = findErrorField('/actual_inspector')
@@ -391,8 +414,11 @@ export default function FieldResults({
       field?.scrollIntoView?.({ block: 'nearest' })
       return
     }
-    if (proxy && !inspectorType) {
-      setFieldErrors({ '/actual_inspector': 'field.required' })
+    if (
+      proxy &&
+      Array.from(inspector).length > ACTUAL_INSPECTOR_MAX_CHARACTERS
+    ) {
+      setFieldErrors({ '/actual_inspector': 'field.too_long' })
       setError('')
       const field = findErrorField('/actual_inspector')
       field?.focus({ preventScroll: true })
@@ -410,14 +436,7 @@ export default function FieldResults({
     try {
       await completeFieldTask(task.id, {
         proxy_entry: proxy,
-        ...(proxy
-          ? {
-              actual_inspector:
-                inspectorType === 'other'
-                  ? otherInspector.trim()
-                  : inspectorType,
-            }
-          : {}),
+        ...(proxy ? { actual_inspector: actualInspector.trim() } : {}),
       })
       // CMV-R09：成功回應是完成權威；詳情讀取失敗不能重開
       // 寫入入口。
@@ -453,25 +472,31 @@ export default function FieldResults({
     setError('')
     setConflictResult(null)
     setScreen('detail')
-    await loadCorrections()
   }
 
-  async function loadCorrections() {
-    setCorrectionsError(false)
+  const loadCorrections = useCallback(async () => {
+    if (!canReadCorrections) return
     try {
-      setCorrections(await fetchFieldCorrections(task.id))
+      const latest = await fetchFieldCorrections(task.id)
+      setCorrections(latest)
+      setCorrectionsError(false)
     } catch {
       setCorrections([])
       setCorrectionsError(true)
     }
-  }
+  }, [canReadCorrections, task.id])
+
+  useEffect(() => {
+    if (screen !== 'detail' || !canReadCorrections) return
+    void Promise.resolve().then(loadCorrections)
+  }, [screen, selected, canReadCorrections, loadCorrections])
 
   async function saveCorrection() {
     if (!current?.result) return
     setSaving(true)
     setError('')
     try {
-      await correctFieldResult(task.id, current.pointId, {
+      const corrected = await correctFieldResult(task.id, current.pointId, {
         expected_revision: current.result.revision,
         ...(current.result.outcome === 'NA'
           ? { na_reason: draft.naReason }
@@ -484,11 +509,25 @@ export default function FieldResults({
           ? { reason: correctionReason.trim() }
           : {}),
       })
-      await refresh()
+      setTable((value) =>
+        value
+          ? {
+              ...value,
+              items: value.items.map((item) => ({
+                ...item,
+                points: item.points.map((point) =>
+                  point.point_id === current.pointId
+                    ? { ...point, result: corrected }
+                    : point,
+                ),
+              })),
+            }
+          : value,
+      )
       setEditing(false)
       setNotice('已儲存更正。')
       setConflictResult(null)
-      await loadCorrections()
+      if (canReadCorrections) await loadCorrections()
     } catch (cause) {
       if (
         cause instanceof FieldApiError &&
@@ -516,8 +555,17 @@ export default function FieldResults({
     )
   if (!table || !points.length) return <p>{resultCopy.oldTask}</p>
 
-  const fieldError = (key: string) =>
-    fieldErrors[key] ? fieldErrorMessage(fieldErrors[key]) : ''
+  const fieldError = (key: string) => {
+    if (key === '/actual_inspector') {
+      if (fieldErrors[key] === 'field.required') {
+        return '請填寫實際檢查人姓名。'
+      }
+      if (fieldErrors[key] === 'field.too_long') {
+        return '實際檢查人姓名最多 100 個字元。'
+      }
+    }
+    return fieldErrors[key] ? fieldErrorMessage(fieldErrors[key]) : ''
+  }
   const fieldAttributes = (path: string) => ({
     'data-error-path': path,
     'aria-invalid': Boolean(fieldError(path)),
@@ -584,7 +632,6 @@ export default function FieldResults({
               <StatusBadge status="HAS_DEFECTS" />
             )}
           </div>
-          {completed && !notice && <p>{resultCopy.metadataUnavailable}</p>}
           {completed && (
             <label className="field-result-sort">
               排序
@@ -852,53 +899,36 @@ export default function FieldResults({
                 checked={proxy}
                 onChange={(event) => {
                   setProxy(event.target.checked)
+                  setActualInspector('')
                   setFieldErrors({})
                   setError('')
                 }}
               />{' '}
               我替別人登錄（代登）
             </label>
-            <small>勾選後選擇實際檢查的人</small>
+            <small>勾選後填寫實際檢查人姓名</small>
           </div>
           {proxy && (
             <div className="field-result-input">
-              <label htmlFor="actual-inspector-type">
+              <label htmlFor="actual-inspector">
                 實際檢查人 <span>必填</span>
               </label>
-              <select
-                id="actual-inspector-type"
-                {...(inspectorType === 'other'
-                  ? {}
-                  : fieldAttributes('/actual_inspector'))}
-                value={inspectorType}
+              <input
+                id="actual-inspector"
+                {...fieldAttributes('/actual_inspector')}
+                value={actualInspector}
                 onChange={(event) => {
-                  setInspectorType(event.target.value)
+                  setActualInspector(event.target.value)
                   setFieldErrors({})
                   setError('')
                 }}
-              >
-                <option value="">請選擇</option>
-                <option value="other">其他（手動輸入）</option>
-              </select>
-              {inspectorType === 'other' && (
-                <>
-                  <label htmlFor="actual-inspector-name">外部檢查人姓名</label>
-                  <input
-                    id="actual-inspector-name"
-                    {...fieldAttributes('/actual_inspector')}
-                    placeholder="請輸入姓名"
-                    value={otherInspector}
-                    onChange={(event) => setOtherInspector(event.target.value)}
-                  />
-                </>
-              )}
+                placeholder="請輸入姓名"
+              />
             </div>
           )}
           {fieldError('/actual_inspector') && (
             <small id="/actual_inspector-error" role="alert">
-              {inspectorType === 'other' && !otherInspector.trim()
-                ? '請填寫外部檢查人姓名。'
-                : fieldError('/actual_inspector')}
+              {fieldError('/actual_inspector')}
             </small>
           )}
           {!confirming && (
@@ -1037,41 +1067,44 @@ export default function FieldResults({
               </Button>
             )}
           </Card>
-          <section className="field-result-history">
-            <h3>更正紀錄</h3>
-            {correctionsError ? (
-              <>
-                <Notice variant="error">目前無法讀取更正紀錄。</Notice>
-                <Button
-                  variant="secondary"
-                  onClick={() => void loadCorrections()}
-                >
-                  重新載入更正紀錄
-                </Button>
-              </>
-            ) : corrections.filter((row) => row.target_id === current.pointId)
-                .length ? (
-              corrections
-                .filter((row) => row.target_id === current.pointId)
-                .map((row) => (
-                  <Card key={row.id}>
-                    <p>
-                      更正者：
-                      {row.corrected_by.name_zh ?? '未提供姓名'}
-                    </p>
-                    <p>
-                      是否為原檢查人：
-                      {row.is_original_inspector ? '是' : '否'}
-                    </p>
-                    <p>時間：{row.corrected_at}</p>
-                    {row.reason && <p>原因：{row.reason}</p>}
-                    <pre>{JSON.stringify(row.after, null, 2)}</pre>
-                  </Card>
-                ))
-            ) : (
-              <p>目前沒有更正紀錄。</p>
-            )}
-          </section>
+          {canReadCorrections && (
+            <section className="field-result-history">
+              <h3>更正紀錄</h3>
+              {correctionsError ? (
+                <>
+                  <Notice variant="error">目前無法讀取更正紀錄。</Notice>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void loadCorrections()}
+                  >
+                    重新載入更正紀錄
+                  </Button>
+                </>
+              ) : corrections.filter(
+                  (row) => row.target_id === current.pointId,
+                ).length ? (
+                corrections
+                  .filter((row) => row.target_id === current.pointId)
+                  .map((row) => (
+                    <Card key={row.id}>
+                      <p>
+                        更正者：
+                        {row.corrected_by.name_zh ?? '未提供姓名'}
+                      </p>
+                      <p>
+                        是否為原檢查人：
+                        {row.is_original_inspector ? '是' : '否'}
+                      </p>
+                      <p>時間：{row.corrected_at}</p>
+                      {row.reason && <p>原因：{row.reason}</p>}
+                      <pre>{JSON.stringify(row.after, null, 2)}</pre>
+                    </Card>
+                  ))
+              ) : (
+                <p>目前沒有更正紀錄。</p>
+              )}
+            </section>
+          )}
         </>
       )}
     </section>
