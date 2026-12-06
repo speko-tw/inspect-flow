@@ -160,12 +160,28 @@ def main() -> int:
             "INSPECTFLOW_HOST_PORT": "8080",
             "INSPECTFLOW_BIND_ADDRESS": "127.0.0.1",
             "INSPECTFLOW_ENABLE_API_DOCS": "",
+            "INSPECTFLOW_ALLOWED_ORIGINS": "",
             "INSPECTFLOW_DATA_DIR": "",
             "INSPECTFLOW_UPLOADS_DIR": "",
         }
     )
     default = render_config(("compose.yaml",), env)
     services = default["services"]
+    require(
+        services["app"]["environment"]["INSPECTFLOW_ALLOWED_ORIGINS"] == "",
+        "額外允許來源預設必須為空。",
+    )
+    with_origins = render_config(
+        ("compose.yaml",),
+        {**env, "INSPECTFLOW_ALLOWED_ORIGINS": "https://admin.example.com"},
+    )
+    require(
+        with_origins["services"]["app"]["environment"][
+            "INSPECTFLOW_ALLOWED_ORIGINS"
+        ]
+        == "https://admin.example.com",
+        "額外允許來源必須傳入 app。",
+    )
     require(
         {"migrate", "initialize", "app"} <= set(services),
         "Compose 必須包含 migrate、initialize、app services。",
