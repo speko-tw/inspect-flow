@@ -7,8 +7,8 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
-from urllib.parse import urlsplit
 from pathlib import Path
+from urllib.parse import urlsplit
 
 DATA_FILE = Path(__file__).parents[1] / "data" / "seed.json"
 COOKIE_NAME = "__Host-inspectflow_session"
@@ -247,8 +247,6 @@ def create_task(
     if desired in {"IN_PROGRESS", "COMPLETED"}:
         field = sessions[task["assignee"]]
         field.call("POST", f"/inspection-tasks/{task_id}:start")
-        if desired == "COMPLETED":
-            field.call("POST", f"/inspection-tasks/{task_id}:complete")
     elif desired == "CANCELLED":
         api.call(
             "POST",
@@ -256,6 +254,63 @@ def create_task(
             {"reason": "示範資料中的取消狀態"},
         )
     return task_id
+
+
+def complete_task(api: Api, task_id: str) -> None:
+    """依現行完成驗證先建立結果與足量照片，再完成任務。"""
+    from evidence_photos import upload_photo
+
+    results = api.call(
+        "GET", f"/field/inspection-tasks/{task_id}/results"
+    )
+    evidence = api.call(
+        "GET", f"/field/inspection-tasks/{task_id}/evidence"
+    )
+    for item in results["items"]:
+        for point in item["points"]:
+            body = {
+                "outcome": "PASS",
+                "measurements": [
+                    {
+                        "field_id": field["id"],
+                        "value": (
+                            "DEMO-01"
+                            if field["field_type"] == "text"
+                            else "1.5"
+                        ),
+                    }
+                    for field in point["measurement_fields"]
+                ],
+            }
+            api.call(
+                "PUT",
+                f"/inspection-tasks/{task_id}/results/"
+                f"{point['point_id']}",
+                body,
+            )
+        evidence_item = next(
+            row
+            for row in evidence["items"]
+            if row["item_id"] == item["item_id"]
+        )
+        photo_count = max(
+            (point["min_count"] for point in evidence_item["points"]),
+            default=1,
+        )
+        for index in range(photo_count):
+            upload_photo(
+                api,
+                task_id,
+                {
+                    "item_id": item["item_id"],
+                    "points": [
+                        {"id": point["point_id"]}
+                        for point in item["points"]
+                    ],
+                },
+                index,
+            )
+    api.call("POST", f"/inspection-tasks/{task_id}:complete")
 
 
 def seed(base: str, code: str) -> dict:
@@ -331,6 +386,7 @@ def seed(base: str, code: str) -> dict:
             )
             tasks[f"{project['key']}_{task['key']}"] = task_id
     photos = seed_photos(sessions, tasks)
+    complete_task(sessions["field_b"], tasks["B_completed"])
     admin_config = data["admin"]
     admin_view = login(
         base, admin_config["username"], admin_config["password"]
