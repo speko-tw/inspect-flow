@@ -27,6 +27,7 @@ import { fieldErrorMessage } from '../../ui/fieldErrors'
 import { Notice } from '../../ui/Notice'
 import { StatusBadge } from '../../ui/Badge'
 import { revealElement } from '../../ui/reveal'
+import { formatRecordedTime } from '../evidence/labelText'
 
 type Point = {
   itemTitle: string
@@ -77,7 +78,10 @@ const resultCopy = {
     '本項有未儲存的修改。請先儲存，',
     '或重新載入後放棄。',
   ),
-  confirmation: joinCopy('完成後任務會改為唯讀，', '只能依規則更正既有資料。'),
+  confirmation: joinCopy(
+    '完成後不能重開；有權限者只能更正註解、不適用原因、實測值、',
+    '照片註記或現場版，且會留下紀錄。',
+  ),
 } as const
 
 function resultLabel(outcome: FieldInspectionResult['outcome']) {
@@ -275,7 +279,6 @@ export default function FieldResults({
     current?.result?.outcome === 'NA' ? '/na_reason' : '/comment'
   const completed = completedLocally || task.status === 'COMPLETED'
   const answered = points.filter((point) => point.result).length
-  const defects = points.filter((point) => point.result?.outcome === 'FAIL')
   const orderedPoints =
     sort === 'issues'
       ? [...points].sort((left, right) => {
@@ -988,9 +991,12 @@ export default function FieldResults({
               busy={saving}
             >
               <p>{resultCopy.confirmation}</p>
-              {defects.length > 0 && (
-                <p>本任務有 {defects.length} 項不符合。</p>
-              )}
+              {check?.summary.fail_count ? (
+                <p>
+                  本任務有 {check.summary.fail_count} 項不符合，完成後會標示
+                  「有缺失」。
+                </p>
+              ) : null}
             </ConfirmBox>
           )}
         </>
@@ -1038,6 +1044,7 @@ export default function FieldResults({
                 </p>
               )
             })}
+            {canCorrectResults && <p>更正會留下紀錄，且不會重新查核。</p>}
             {canCorrectResults &&
               (editing ? (
                 <>
@@ -1195,7 +1202,7 @@ export default function FieldResults({
                         是否為原檢查人：
                         {row.is_original_inspector ? '是' : '否'}
                       </p>
-                      <p>時間：{row.corrected_at}</p>
+                      <p>時間：{formatRecordedTime(row.corrected_at)}</p>
                     </Card>
                   ))
               ) : (

@@ -518,6 +518,63 @@ describe('現場逐項結果', () => {
     ).toBeNull()
   })
 
+  it('完成確認的不符合數採用伺服器預檢結果', async () => {
+    const failedTable: FieldResultTable = {
+      ...table,
+      items: [
+        {
+          ...table.items[0]!,
+          points: [
+            {
+              ...table.items[0]!.points[0]!,
+              result: {
+                point_id: 'point-1',
+                outcome: 'FAIL',
+                severity: 'MINOR',
+                comment: '需要改善',
+                na_reason: null,
+                measurements: [],
+                revision: 1,
+                recorded_by: { name_zh: '示範人員', is_me: true },
+                updated_at: '2026-12-01T00:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+      has_defects: true,
+    }
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 3,
+            answered_count: 3,
+            pass_count: 0,
+            fail_count: 2,
+            na_count: 1,
+          },
+        })
+      }
+      return Response.json(failedTable)
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
+    expect(await screen.findByText(/本任務有 2 項不符合/)).toBeVisible()
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          Boolean(element.textContent?.includes('完成後會標示')),
+      ),
+    ).toBeVisible()
+  })
+
   it('依 Unicode 字元數驗證 100 字並去除前後空白', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -653,6 +710,9 @@ describe('現場逐項結果', () => {
       fetcher.mock.calls.some(([url]) => String(url).endsWith('/corrections')),
     ).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
+    expect(
+      await screen.findByText('更正會留下紀錄，且不會重新查核。'),
+    ).toBeVisible()
     fireEvent.change(screen.getByLabelText(/^不適用原因/), {
       target: { value: '更正後原因' },
     })
@@ -711,8 +771,14 @@ describe('現場逐項結果', () => {
               id: 'correction-1',
               target_type: 'INSPECTION_RESULT',
               target_id: 'point-1',
-              before: { comment: '舊註解' },
-              after: { comment: '更新註解' },
+              after: {
+                comment: '更新註解',
+                na_reason: '示範仍不適用',
+              },
+              before: {
+                comment: '舊註解',
+                na_reason: '本次示範不適用',
+              },
               reason: '補充現場資訊',
               corrected_by: { name_zh: '示範主管' },
               is_original_inspector: false,
@@ -729,6 +795,10 @@ describe('現場逐項結果', () => {
       await screen.findByRole('heading', { name: '更正紀錄' }),
     ).toBeVisible()
     expect(await screen.findByText(/更正者：示範主管/)).toBeVisible()
+    expect(
+      await screen.findByText('不適用原因：本次示範不適用 → 示範仍不適用'),
+    ).toBeVisible()
+    expect(screen.getByText('時間：2026/12/01 08:00')).toBeVisible()
     await waitFor(() =>
       expect(
         fetcher.mock.calls.some(([url]) =>
