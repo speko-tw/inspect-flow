@@ -360,7 +360,15 @@ async function mainFlow() {
   assert.equal(await completed.locator('.badge-success').innerText(), '已完成')
   await snap('13-completed-list')
   await completed.click()
-  assert.equal(await page.locator('.badge-success').innerText(), '已完成')
+  await page.getByRole('heading', {
+    name: '設備間試壓紀錄',
+    level: 1,
+    exact: true,
+  }).waitFor()
+  assert.equal(
+    await page.locator('.field-detail-hero .badge-success').innerText(),
+    '已完成',
+  )
   await snap('14-completed-detail')
   await login('office')
   await project()
