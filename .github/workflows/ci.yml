@@ -13,6 +13,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  demo-seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-demo-seed
+      BACKEND_PORT: 18320
+      FRONTEND_PORT: 18321
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - name: Seed isolated demo through the API
+        run: |
+          trap 'demo/scripts/stop.sh' EXIT
+          demo/scripts/start.sh --seed-only
+
   check:
     runs-on: ubuntu-latest
     env:
