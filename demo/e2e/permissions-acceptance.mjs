@@ -7,7 +7,8 @@ import { demoBaseUrl } from './base-url.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
-const screenshots = process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(

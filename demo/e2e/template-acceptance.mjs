@@ -9,7 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
-const screenshots = process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const result = JSON.parse(
   await readFile(path.join(work, 'seed-result.json'), 'utf8'),
 )

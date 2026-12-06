@@ -8,7 +8,8 @@ import { demoBaseUrl } from './base-url.mjs'
 const base = demoBaseUrl()
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
-const screenshots = process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
