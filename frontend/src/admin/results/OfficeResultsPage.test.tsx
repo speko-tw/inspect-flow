@@ -1,0 +1,393 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { HttpError } from '../../http'
+import type { InspectionTask } from '../planning/api'
+import { OfficeResultsPage } from './OfficeResultsPage'
+import * as api from './api'
+import { listOfficePhotos } from '../evidence/api'
+import { TaskResultSummary } from './ResultBadges'
+
+vi.mock('./api', () => ({
+  getResults: vi.fn(),
+  readHistory: vi.fn(),
+  correctResult: vi.fn(),
+  registerFollowUp: vi.fn(),
+  uploadFollowUpPhoto: vi.fn(),
+}))
+vi.mock('../evidence/api', () => ({ listOfficePhotos: vi.fn() }))
+
+const fail: api.Result = {
+  point_id: 'fail',
+  outcome: 'FAIL',
+  severity: 'MODERATE',
+  comment: '固定不完整',
+  na_reason: null,
+  measurements: [],
+  revision: 1,
+  recorded_by: { name_zh: '檢查員', is_me: false },
+  updated_at: '2026-12-01T01:00:00Z',
+  voided_at: null,
+  void_reason: null,
+  follow_up: { status: 'OPEN', count: 0, latest: null },
+}
+const pass: api.Result = {
+  ...fail,
+  point_id: 'pass',
+  outcome: 'PASS',
+  severity: null,
+  comment: null,
+  follow_up: null,
+}
+const sheet: api.ResultSheet = {
+  has_defects: true,
+  items: [
+    {
+      item_id: 'item',
+      title: '吊架',
+      item_status: 'COMPLETED',
+      needs_reinspection: false,
+      points: [
+        {
+          point_id: 'pass',
+          sequence: 1,
+          title: '位置',
+          measurement_fields: [],
+          result: pass,
+        },
+        {
+          point_id: 'fail',
+          sequence: 2,
+          title: '固定',
+          measurement_fields: [],
+          result: fail,
+        },
+      ],
+    },
+  ],
+}
+const task = {
+  id: 'task',
+  name: '機電查核',
+  status: 'COMPLETED',
+  plan: { archived: false },
+  items: [],
+} as unknown as InspectionTask
+
+function show(options: Partial<Parameters<typeof OfficeResultsPage>[0]> = {}) {
+  return render(
+    <DataMemoryRouter>
+      <OfficeResultsPage
+        task={task}
+        projectName="示範工程"
+        taskPath="/task"
+        canRead
+        canFollowUp
+        canCorrect
+        canReadPhotos={false}
+        {...options}
+      />
+    </DataMemoryRouter>,
+  )
+}
+async function openFail() {
+  fireEvent.click(await screen.findByRole('button', { name: /項次 2：固定/ }))
+}
+async function openFollowUp() {
+  await openFail()
+  fireEvent.click(screen.getByRole('button', { name: '登記改善複查' }))
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  localStorage.clear()
+  vi.mocked(api.getResults).mockResolvedValue(structuredClone(sheet))
+  vi.mocked(api.readHistory).mockResolvedValue([])
+  vi.mocked(api.registerFollowUp).mockResolvedValue({})
+  vi.mocked(api.uploadFollowUpPhoto).mockResolvedValue({ id: 'photo' })
+  vi.mocked(listOfficePhotos).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+})
+
+describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
+  it('沒有讀取權時不發結果、歷程或照片請求', () => {
+    show({ canRead: false, canReadPhotos: true })
+    expect(screen.getByText('無權限查看結果')).toBeInTheDocument()
+    expect(api.getResults).not.toHaveBeenCalled()
+    expect(api.readHistory).not.toHaveBeenCalled()
+    expect(listOfficePhotos).not.toHaveBeenCalled()
+  })
+
+  it('舊任務顯示說明，不顯示空篩選表', async () => {
+    // 舊任務仍有快照項次，真 API 只讓每個 result 保持 null。
+    const legacy = structuredClone(sheet)
+    legacy.has_defects = false
+    for (const item of legacy.items) {
+      for (const point of item.points) point.result = null
+    }
+    vi.mocked(api.getResults).mockResolvedValue(legacy)
+    show()
+    expect(
+      await screen.findByText(/此任務於逐項結果上線前完成/),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('結果篩選')).not.toBeInTheDocument()
+  })
+
+  it('依項目分組，篩選與排序只處理有效結果並記憶選擇', async () => {
+    show()
+    await screen.findByLabelText('排序')
+    fireEvent.change(screen.getByLabelText('排序'), {
+      target: { value: 'issues' },
+    })
+    const group = screen.getByRole('heading', { name: '吊架' }).parentElement!
+    expect(within(group).getAllByRole('button')[0]).toHaveTextContent('固定')
+    expect(localStorage.getItem('admin-results-sort')).toBe('issues')
+    fireEvent.change(screen.getByLabelText('結果篩選'), {
+      target: { value: 'issues' },
+    })
+    expect(screen.queryByRole('button', { name: /項次 1/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /項次 2/ })).toBeInTheDocument()
+    expect(listOfficePhotos).not.toHaveBeenCalled()
+  })
+
+  it('複查缺說明就近顯示錯誤並聚焦，已改善未附照片也被擋', async () => {
+    show()
+    await openFollowUp()
+    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
+      target: { value: 'IMPROVED' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('說明（必填）')).toHaveFocus(),
+    )
+    expect(
+      screen.getByText('已改善必須附至少一張改善照片。'),
+    ).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('說明（必填）'), {
+      target: { value: '已補強' },
+    })
+    // 輸入清除說明錯誤時，不能因另一個照片錯誤而移走焦點。
+    expect(screen.getByLabelText('說明（必填）')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText(/改善照片（已改善/)).toHaveFocus(),
+    )
+    expect(api.registerFollowUp).not.toHaveBeenCalled()
+  })
+
+  it('離開草稿先確認且隱藏原操作列，留在登記頁為主要按鈕', async () => {
+    show()
+    await openFollowUp()
+    fireEvent.change(screen.getByLabelText('說明（必填）'), {
+      target: { value: '草稿' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '放棄登記' }))
+    expect(screen.queryByRole('button', { name: '儲存複查' })).toBeNull()
+    const stay = screen.getByRole('button', { name: '留在登記頁' })
+    await waitFor(() => expect(stay).toHaveFocus())
+    fireEvent.click(stay)
+    expect(screen.getByLabelText('說明（必填）')).toHaveValue('草稿')
+    expect(screen.getByRole('button', { name: '儲存複查' })).toBeVisible()
+  })
+
+  it('照片先上傳後登記，失敗重試沿用已上傳識別並成功讀回', async () => {
+    vi.mocked(api.registerFollowUp).mockRejectedValueOnce(new Error('network'))
+    show()
+    await openFollowUp()
+    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
+      target: { value: 'IMPROVED' },
+    })
+    fireEvent.change(screen.getByLabelText('說明（必填）'), {
+      target: { value: '已補強' },
+    })
+    fireEvent.change(screen.getByLabelText(/改善照片（已改善/), {
+      target: { files: [new File(['photo'], 'repair.jpg')] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await screen.findByText(/儲存失敗/)
+    expect(api.registerFollowUp).toHaveBeenCalledWith('task', 'fail', {
+      outcome: 'IMPROVED',
+      note: '已補強',
+      photo_ids: ['photo'],
+    })
+    const updated = structuredClone(sheet)
+    updated.items[0].points[1].result!.follow_up!.status = 'IMPROVED'
+    vi.mocked(api.getResults).mockResolvedValue(updated)
+    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    expect(await screen.findByText('已儲存複查。')).toBeInTheDocument()
+    expect(
+      await screen.findByText('不符合 1 項，已改善 1／1'),
+    ).toBeInTheDocument()
+    expect(api.uploadFollowUpPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('後端 422 note 欄位錯誤對應說明並聚焦', async () => {
+    const error = new HttpError(422)
+    error.fields = [{ path: '/note', code: 'field.too_long' }]
+    vi.mocked(api.registerFollowUp).mockRejectedValue(error)
+    show()
+    await openFollowUp()
+    fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
+      target: { value: 'NOT_IMPROVED' },
+    })
+    fireEvent.change(screen.getByLabelText('說明（必填）'), {
+      target: { value: '尚未完成' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await screen.findByText('輸入內容太長。')
+    await waitFor(() =>
+      expect(screen.getByLabelText('說明（必填）')).toHaveFocus(),
+    )
+  })
+
+  it.each([
+    ['follow', { canFollowUp: false }, '登記改善複查'],
+    ['correct', { canCorrect: false }, '更正結果'],
+    [
+      'archived',
+      { task: { ...task, plan: { ...task.plan, archived: true } } },
+      '登記改善複查',
+    ],
+    [
+      'in-progress',
+      { task: { ...task, status: 'IN_PROGRESS' as const } },
+      '登記改善複查',
+    ],
+  ])('%s 權限或狀態不允許時隱藏寫入入口', async (_, props, label) => {
+    show(props)
+    await openFail()
+    expect(screen.queryByRole('button', { name: label })).toBeNull()
+  })
+
+  it('更正與登記為分開入口，僅帶版本與允許的更正欄位', async () => {
+    show()
+    await openFail()
+    fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+    fireEvent.change(screen.getByLabelText('註解'), {
+      target: { value: '更新說明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await screen.findByText('已儲存更正。')
+    expect(api.correctResult).toHaveBeenCalledWith('task', 'fail', {
+      expected_revision: 1,
+      comment: '更新說明',
+      measurements: [],
+      reason: '',
+    })
+    expect(api.registerFollowUp).not.toHaveBeenCalled()
+  })
+
+  it('更正紀錄採後端原檢查人旗標與更正者快照', async () => {
+    vi.mocked(api.readHistory).mockImplementation(async (path) =>
+      path.endsWith('/corrections')
+        ? [
+            {
+              id: 'correction',
+              target_id: 'fail',
+              target_type: 'RESULT',
+              before: { comment: '原說明' },
+              after: { comment: '更新說明' },
+              corrected_by: { name_zh: '檢查員', company_name: '示範公司' },
+              is_original_inspector: false,
+              reason: '補充',
+              corrected_at: '2026-12-01T02:00:00Z',
+            },
+          ]
+        : [],
+    )
+    show()
+    await openFail()
+    fireEvent.click(screen.getByText('更正紀錄'))
+    expect(screen.getByText('是否為原檢查人：否')).toBeVisible()
+    expect(screen.getByText('更正者：檢查員／示範公司')).toBeVisible()
+    expect(screen.getByText('註解：原說明 → 更新說明')).toBeVisible()
+  })
+
+  it('作廢不符合不參與計數或排序，待補查不顯示舊嚴重度', async () => {
+    const current = structuredClone(sheet)
+    current.items[0].needs_reinspection = true
+    current.items[0].points[1].result = null
+    current.has_defects = false
+    vi.mocked(api.getResults).mockResolvedValue(current)
+    vi.mocked(api.readHistory).mockImplementation(async (path) =>
+      path.endsWith('/voided-results')
+        ? [
+            {
+              ...fail,
+              voided_at: '2026-12-01T03:00:00Z',
+              void_reason: 'STANDARD_CHANGED',
+            },
+          ]
+        : [],
+    )
+    show({ task: { ...task, status: 'IN_PROGRESS' } })
+    await openFail()
+    expect(screen.queryByText('有缺失')).toBeNull()
+    expect(screen.getByText('待補查／未填')).toBeVisible()
+    const details = screen
+      .getByText('作廢的舊結果（已作廢）')
+      .closest('details')!
+    expect(within(details).getByText('嚴重度：一般')).not.toBeVisible()
+    fireEvent.click(within(details).getByText('作廢的舊結果（已作廢）'))
+    expect(within(details).getByText('嚴重度：一般')).toBeVisible()
+  })
+
+  it('背景載入失敗保留目前輸入焦點', async () => {
+    vi.mocked(api.getResults).mockRejectedValue(new Error('offline'))
+    show()
+    expect(
+      await screen.findByText('結果載入失敗，請重試。'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('alert')).not.toHaveFocus()
+  })
+
+  it('Plan 摘要保留有缺失與改善計數，作廢後不顯示紅標籤', () => {
+    const counts = {
+      ...task,
+      has_defects: true,
+      defect_count: 2,
+      improved_count: 2,
+    }
+    const { rerender } = render(<TaskResultSummary task={counts} />)
+    expect(screen.getByText('有缺失')).toHaveClass('badge-danger')
+    expect(screen.getByText(/已改善 2／2/)).toBeInTheDocument()
+    const cleared = { ...counts, has_defects: false }
+    rerender(<TaskResultSummary task={cleared} />)
+    expect(screen.queryByText('有缺失')).toBeNull()
+  })
+
+  it('任務換頁時忽略舊請求回應', async () => {
+    let resolve!: (value: api.ResultSheet) => void
+    vi.mocked(api.getResults).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      }),
+    )
+    const { rerender } = show()
+    rerender(
+      <DataMemoryRouter>
+        <OfficeResultsPage
+          task={{ ...task, id: 'other' }}
+          projectName="另一專案"
+          taskPath="/task"
+          canRead
+          canFollowUp={false}
+          canCorrect={false}
+          canReadPhotos={false}
+        />
+      </DataMemoryRouter>,
+    )
+    await screen.findByLabelText('排序')
+    await act(async () => resolve({ items: [], has_defects: false }))
+    expect(screen.queryByText(/此任務於逐項結果上線前完成/)).toBeNull()
+  })
+})

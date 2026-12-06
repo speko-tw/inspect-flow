@@ -2580,3 +2580,108 @@ output.temporary-password {
     display: none;
   }
 }
+
+/* CMV-R19：結果頁沿核可原型採單欄卡片，窄螢幕操作列自然換行。 */
+.admin-results {
+  max-width: 64rem;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.admin-results-card,
+.admin-results-history-card {
+  padding: 1rem;
+  margin-block: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.admin-results-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.admin-results-filters > div {
+  flex: 1 1 14rem;
+}
+.admin-results-list {
+  list-style: none;
+  padding: 0;
+}
+.admin-results-row {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+  margin-block: 0.75rem;
+  padding: 1rem;
+}
+.admin-results-badges,
+.admin-results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.admin-results-summary {
+  display: block;
+  margin-block: 0.5rem;
+}
+.admin-results-field {
+  margin-block: 1.25rem;
+}
+.admin-results-field input,
+.admin-results-field textarea,
+.admin-results-field select {
+  width: 100%;
+  max-width: 100%;
+}
+.admin-results fieldset {
+  min-width: 0;
+}
+.admin-results-photos img {
+  display: block;
+  max-width: 100%;
+  max-height: 22rem;
+  object-fit: contain;
+}
+.admin-results-history summary {
+  padding-block: 0.75rem;
+  cursor: pointer;
+}
+.admin-results-severity-low {
+  color: #624100;
+  background: #fff0bc;
+  border: 1px solid #886300;
+}
+.admin-results-severity-high {
+  color: #922121;
+  background: #ffe2e2;
+  border: 1px solid #b72929;
+}
+.admin-results-leave .confirm-box-actions > button:first-child {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+[data-theme='dark'] .admin-results-severity-low {
+  color: #fff0bc;
+  background: #513800;
+}
+[data-theme='dark'] .admin-results-severity-high {
+  color: #ffe2e2;
+  background: #701c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .admin-results-severity-low,
+  :root[data-theme='system'] .admin-results-severity-low {
+    color: #fff0bc;
+    background: #513800;
+  }
+  :root:not([data-theme]) .admin-results-severity-high,
+  :root[data-theme='system'] .admin-results-severity-high {
+    color: #ffe2e2;
+    background: #701c1c;
+  }
+}
