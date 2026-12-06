@@ -68,6 +68,14 @@ cd inspectflow
 
 80 轉 443；VPN 環境不須對網際網路開放。換證時替換 Nginx 的 fullchain 與私鑰，重新 `nginx -t` 及 reload。手機顯示不安全時，檢查完整憑證鏈、公司 CA 信任與 VPN DNS。範例上限為 32 MiB，大於後端照片單檔預設 30 MiB，預留 multipart 欄位與標頭空間；讀取逾時為 60 秒。Compose 將照片寫入已掛載的 `/uploads`，下方手動備份會同時打包 `/data` 與 `/uploads`。
 
+### 狀態變更請求的來源檢查
+
+`SameSite=Strict` 以 site 判斷，同上層網域的其他子網域站仍屬 same-site，可能利用瀏覽器帶上登入 cookie 發送請求。系統依 AUT-R56 對 POST／PUT／PATCH／DELETE 先檢查 `Sec-Fetch-Site`：只放行 `same-origin`、`none`，拒絕 `same-site`、`cross-site` 及未知值；缺少時依序比對 `Origin`、`Referer` 的 origin。三者皆無的 CLI／示範腳本仍可使用；GET／HEAD／OPTIONS 與健康檢查不受影響。
+
+對外 origin 由 Uvicorn 信任代理後的 scheme 與 Host 推得，與子路徑無關。Nginx 必須保留外部 Host（非預設 port 也要保留），覆寫 `X-Forwarded-Proto`，且 app 只信任實際代理；不可直接信任任意用戶端的轉送標頭。同源頁面的 XSS 仍可呼叫 API，因此共用主機名稱的應用必須受信任。
+
+預設 `INSPECTFLOW_ALLOWED_ORIGINS=` 留空。確實需要額外可信來源時，設為逗號分隔的完整 origin，例如 `https://admin.example.com,https://app.example.com:8443`，再 `docker compose up -d`。只填 scheme、hostname 與選用 port，不含路徑、尾斜線或萬用字元；無效設定會使 app 啟動失敗。此清單只用於 Origin／Referer 備援，不覆蓋 Sec-Fetch-Site 的拒絕，也不自動開啟 CORS。403 `request.origin_forbidden` 時先核對瀏覽器來源與代理設定，不要為了解錯而任意擴大清單。
+
 ### 子路徑 `/inspectflow/`
 
 優先使用專用主機名稱；與其他應用共用主機名稱時，只放受信任的應用，因為同源頁面的 XSS 可以呼叫 InspectFlow API。
@@ -208,6 +216,30 @@ SQLite 與上傳資料必須放在**本機磁碟，不可用 NFS／CIFS**。容�
 在 `.env` 填 `INSPECTFLOW_DATA_DIR=/var/lib/inspectflow/data`、`INSPECTFLOW_UPLOADS_DIR=/var/lib/inspectflow/uploads`，所有 Compose 指令不變。預設具名 volume 不附加 SELinux bind 標記。只有啟用 SELinux 的主機使用 bind mount 時，才在 `.env` 設 `INSPECTFLOW_SELINUX=:z`，讓三個服務可共享目錄；不要指向系統目錄，以免重標籤影響其他服務。確定 UID/GID 999 對應的本機帳號存取權符合主機政策。
 
 由具名 volume 切到 bind、換資料夾或搬機：先在舊設定停寫並備份；建立新目錄、修改 `.env`，再在新設定下依上節還原。直接改路徑不會搬資料，會看到空資料庫。搬機也要保留版本對應、`.env` 及公司 Nginx 設定。
+
+### 暫時驗收環境與驗收資料清除（#934）
+
+Compose 的 named volume 名稱固定為 `inspectflow-data`、`inspectflow-uploads`，**不會因 `docker compose -p <其他名稱>` 而隔離**。另一組 project 仍會掛到同一組資料，還原演練或驗收可能污染正式環境。不要只換 project 名稱就啟動暫時環境。
+
+另建專用 Compose 目錄、保存同版 compose.yaml 與獨立 `.env`，沿用上節 UID/GID 999 的建目錄方式，使用全新的驗收 bind mount：
+
+```sh
+sudo install -d -o 999 -g 999 -m 750 \
+  /var/lib/inspectflow-trial/data /var/lib/inspectflow-trial/uploads
+```
+
+在這份獨立 `.env` 設定：
+
+```dotenv
+INSPECTFLOW_DATA_DIR=/var/lib/inspectflow-trial/data
+INSPECTFLOW_UPLOADS_DIR=/var/lib/inspectflow-trial/uploads
+INSPECTFLOW_HOST_PORT=8081
+INSPECTFLOW_NETWORK_SUBNET=172.30.248.0/24
+```
+
+確認兩個目錄都是新建且無正式資料、port 未占用、子網未與正式環境或 VPN 重疊，再從專用目錄執行 `docker compose -p inspectflow-trial config` 核對 app、migrate、initialize 的掛載與 port，才 `docker compose -p inspectflow-trial up -d --wait --wait-timeout 120`。同機正式環境使用不同子網；代理測試時也須指向驗收 port。
+
+系統刻意不提供完整刪除：照片採軟刪除，稽核紀錄只增不刪。**正式使用前須整個重建含驗收資料的環境**，不能只在 UI 刪掉測試資料。對只有可丟棄驗收資料的 named volume 部署，確認沒有其他 project 共用後才用 `docker compose down -v`；這會刪除固定名稱 volume，不能對仍有正式資料的部署執行。bind mount 部署先 `docker compose -p inspectflow-trial down`，核對專用路徑後清空兩個驗收資料夾（包含隱藏檔），再以 UID/GID 999、權限 750 重建空資料夾。重新啟動後套用 migration、初始化並重新設定 admin；要保留的正式資料應先依備份流程另行保存。
 
 ## 負責人首次發布順序
 

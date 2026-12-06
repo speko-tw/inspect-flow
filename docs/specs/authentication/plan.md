@@ -194,7 +194,7 @@
 - **用框架或套件的簽章 Cookie（例如 Starlette `SessionMiddleware`）**：把資料放在 Cookie 裡，不是伺服器端保存，停用人員時無法讓既有登入立即失效，牴觸 [KD-30](../../intents/03-decisions-and-stack.md#kd-30)。
 - **非成員存取專案時回 404，隱藏專案是否存在**：可以避免從錯誤碼推測專案存在，但與 `api-conventions` 的 `resource.not_found` 語意混在一起，前端也難以區分「沒權限」與「不存在」。專案 ID 是 UUID，無法列舉，先採 403；若日後有需要，屬範圍變更。
 - **把臨時密碼併進 T6 或 T3，或整包放在一個任務**：T6 只是一支指令，併入欄位、migration、dependency 與新 API 後就不是一個 PR 能單獨驗收的大小；併進 T3 則會讓 T3 多等 T5、T6。整包放在一個任務時，T4 要等 T5、T6 才能驗收各層級都被擋。因此拆成 T9（標記與阻擋，只依賴 T2、T3，讓 T4 儘早接上）與 T11（變更密碼 API 與設定入口，依賴 T5、T6），代價是 T9、T11 要改寫 T3、T6 已合併的檔案，見[風險](#風險)。前端獨立成 T10，因為它只依賴 HTTP 契約，可以先做。
-- **另做 CSRF token**：`SameSite=Strict` 讓跨站請求不帶 Cookie，加上非上傳 API 只接受 JSON（API-R03），跨站表單無法送出有效請求；多一套 token 會增加前端與測試的負擔。若 `SameSite` 改為 `Lax`，要重新評估。
+- **另做 CSRF token（#933 前的取捨，現由 AUT-R56 補強來源檢查）**：`SameSite=Strict` 讓跨站請求不帶 Cookie，加上非上傳 API 只接受 JSON（API-R03），跨站表單無法送出有效請求；多一套 token 會增加前端與測試的負擔。若 `SameSite` 改為 `Lax`，要重新評估。
 
 ## #515 本人外觀偏好
 
@@ -204,3 +204,11 @@
 ## #635 第 6 批 UI 路由同步
 
 一般帳號管理的新增精靈改用 `/accounts/new`，由 admin-dashboard ADM-R56／ADM-AC56 與對應計畫驗收；本規格只同步前端入口與一次性結果說明，AUT-R46、首次設定 UserForm 與後端 API 均不變。
+
+## #933 狀態變更請求來源檢查
+
+依[負責人指示](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)，在同一 PR 更新規格與實作 AUT-R56／AUT-AC83～86。純 ASGI middleware 在路由、登入與本文解析前執行，NoStoreMiddleware 包在外層，保留串流與錯誤快取契約；共用錯誤碼只登記於 ErrorCode。Vite proxy 保留外部 Host 並轉送 scheme，由 Uvicorn 的可信代理處理。
+
+改動範圍：`backend/app/api/origin_checks.py`、`backend/app/main.py`、`backend/app/api/errors.py`、`backend/tests/api/test_origin_checks.py`、`frontend/vite.config.ts`、`.env.example`、`deploy/.env.example`、`compose.yaml`、`deploy/nginx/*.example`、`scripts/check-compose-config.py`、authentication spec／plan、api-conventions spec 與 `docs/deployment/pilot-install.md`。依協調者補充，同份部署文件一併補 #934 的固定 volume 名稱與隔離驗收環境說明，不改其 Compose 行為。
+
+驗收：來源優先序／代理／子路徑／允許清單的測試、`make check`、Compose config 檢查；隔離資料庫執行 demo seed，Playwright 分別經 Vite dev 與正式 build 子路徑完成登入→修改資料→登出。來源標頭皆無放行為協調者設計判斷（非負責人裁定），與 issue 原驗收條件的差異須在 PR／issue 說明。

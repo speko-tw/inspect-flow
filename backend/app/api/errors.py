@@ -59,6 +59,10 @@ class ErrorCode(DescribedStrEnum):
         "request.validation_failed",
         "The request failed validation.",
     )
+    REQUEST_ORIGIN_FORBIDDEN = (
+        "request.origin_forbidden",
+        "The request origin is not allowed.",
+    )
     RESOURCE_NOT_FOUND = (
         "resource.not_found",
         "The requested resource was not found.",

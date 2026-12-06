@@ -65,6 +65,8 @@
 | API-R14 | `error.fields` 是可選的新增欄位：既有的 `error.code`（API-R05、API-R07）與 `error.details` 的語意不變（`details` 的內容仍由各端點的功能規格決定）；請求欄位錯誤一律用 `fields`，`details` 不另立欄位錯誤陣列。`fields` 不保證涵蓋全部錯誤：不可定位的錯誤（例如 query、path、header 的驗證錯誤）不會出現在其中，用戶端除了欄位錯誤，也要顯示一般提示。用戶端**不得**假設 `fields` 一定存在；沒有 `fields`、或路徑對不到任何欄位時，**必須**以一般錯誤處理並保留使用者輸入，不得推測欄位位置 | 必須／不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（向下相容、沒有欄位資訊時維持一般提示並保留草稿）、[PR-19](../../intents/02-principles.md#pr-19) |
 | API-R15 | 共用的請求驗證錯誤處理器（`RequestValidationError`）**必須**對所有端點的 JSON 本文驗證錯誤填入 `fields`（可選的新增欄位，向下相容）；服務層已知的驗證錯誤**得**由各端點以共用錯誤型別明確提供 `fields`。逐步採用的是各端點的服務層欄位錯誤與前端畫面，範本 API 與範本管理畫面先落地（TPL-R24） | 必須／得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（先從範本 API 落地，其他 API 之後逐步採用）；全域 handler 的做法為規格設計（非負責人裁定） |
 
+AUT-R56 的來源檢查拒絕登記為共用 `request.*` 錯誤（403、`request.origin_forbidden`）；代碼與描述仍以 `backend/app/api/errors.py` 的 `ErrorCode` 自動產生，這裡只記契約用途，不另維護錯誤碼對照表。
+
 ## 資料
 
 本規格不建立資料庫或實體。API-R06 的 ID 格式規則供 `domain-model` 與其他建立實體的規格採用；本規格不定義任何實體自己的欄位。
@@ -124,3 +126,6 @@
 
 - 範圍變更（#432）：新增可選的 `error.fields`（API-R10～API-R15、API-AC13～API-AC19）；既有 `error.code` 與 `error.details` 語意不變；共用 handler 對所有端點的 JSON 本文驗證錯誤填入 `fields`；狀態由已完成改為已凍結，實作任務（計畫 T7、T8）完成後改回已完成。欄位路徑、欄位錯誤碼、筆數上限與全域 handler 的做法是規格設計（非負責人裁定） — [#432](https://github.com/speko-tw/inspect-flow/issues/432)
 - 規格澄清（[#542](https://github.com/speko-tw/inspect-flow/issues/542)）：intents 整併後，已裁定的 OQ／G 與被取代的 KD 引用改指新位置，開工門檻比對改列仍擋門檻的 G-06、G-07 與已併入決策的原門檻項目；只改引用與依據欄，不改需求、驗收條件與狀態 — [#542](https://github.com/speko-tw/inspect-flow/issues/542)
+
+- 範圍變更（負責人指示，#933）：登記 AUT-R56 的 403 請求來源錯誤契約；與 authentication 規格及實作在同一 PR 落地 — [負責人指示](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)。
+- 同一 PR 落地規格與實作的[工作單依據補充記錄](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453881210)；原始優先順序與發布時程仍依負責人指示。

@@ -82,6 +82,7 @@
 |---|---|---|---|
 | AUT-R11 | 登入狀態**必須**保存在伺服器端資料庫的 `AuthSession`。Cookie 只帶一個隨機產生、不含任何個人資料的 token；token **應**至少有 256 位元的隨機性（OWASP 下限為 64 位元），資料庫**應**只存 token 的 SHA-256 雜湊，不存 token 本身 | 必須（伺服器端、token 不含個資）；應（長度、存雜湊） | [KD-30](../../intents/03-decisions-and-stack.md#kd-30)；OWASP Session Management Cheat Sheet；存雜湊是本規格的建議，理由：資料庫外洩時，外洩的內容不能直接拿來登入 |
 | AUT-R12 | Cookie **必須**帶 `HttpOnly`、`Secure`、`SameSite`。`SameSite` **應**為 `Strict`；Cookie **應**命名為 `__Host-inspectflow_session`，`Path=/`、不設 `Domain` | 必須（三個屬性）；應（`Strict`、名稱、`__Host-` 前綴） | [KD-30](../../intents/03-decisions-and-stack.md#kd-30)；OWASP Session Management Cheat Sheet（`SameSite=Strict`、`__Host-` 前綴、不用框架預設名稱） |
+| AUT-R56 | POST／PUT／PATCH／DELETE **必須**在執行端點前檢查來源（含登入與首次設定）。優先序：有 `Sec-Fetch-Site` 時僅 `same-origin`、`none` 放行，`same-site`、`cross-site`、未知或空值拒絕；無此標頭才檢查 `Origin`，無 `Origin` 才取 `Referer` 的 origin。來源必須與可信代理處理後的 scheme＋Host 相同（含有效 port；子路徑不屬 origin），或在 `INSPECTFLOW_ALLOWED_ORIGINS` 的額外允許清單中。`Origin: null`、畸形或重複的被檢查標頭拒絕，不得降級。三個標頭皆無時放行，以相容 CLI、示範腳本及非瀏覽器用戶端；GET／HEAD／OPTIONS 與公開健康檢查不受影響。拒絕回 403、`request.origin_forbidden` 的共用錯誤信封，不回傳允許清單。額外允許來源為逗號分隔的完整 HTTP(S) origin，預設空，錯誤設定不得啟動；允許清單不得覆蓋 `Sec-Fetch-Site` 的拒絕。 | 必須 | [負責人指示（#933）](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)；標頭優先序、無標頭放行與設定細節為[協調者設計判斷（非負責人裁定）](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453803423)；[PR-01](../../intents/02-principles.md#pr-01) |
 | AUT-R13 | 每次登入成功**必須**產生新的 token；後端**不得**沿用請求帶來的任何 token 作為新登入狀態 | 必須 | [KD-30](../../intents/03-decisions-and-stack.md#kd-30)（伺服器決定登入狀態）；防止 session fixation，依 OWASP Session Management Cheat Sheet |
 | AUT-R14 | 每個需要登入的請求，後端**必須**確認：Cookie 的 token 對應到一筆 `AuthSession`、未超過有效期限（AUT-R15）、對應的 `User` 目前 `is_active = true`。任一不成立時，視為未登入（401、`auth.not_authenticated`），並刪除該筆 `AuthSession`。`is_active` **必須**在每個請求時讀取資料庫目前的值，不得快取在 `AuthSession`，停用人員才會立即生效；停用人員時**必須**同時刪除該人所有 `AuthSession`（DOM-R67）；外部協作人員設了到期日（`User.account_expires_on`，DOM-R75）時，到期日當天結束後的請求同樣視為未登入。上述為正式行為，於 #538 的任務 O 合併時生效（過渡期維持現行檢查） | 必須 | [KD-21](../../intents/03-decisions-and-stack.md#kd-21)、[KD-30](../../intents/03-decisions-and-stack.md#kd-30)（停用時現有登入立即失效，不需撤銷機制）。本條不檢查 `auth_source`：外部帳號日後經外部驗證建立的登入狀態也適用本條（AUT-R27、[KD-30](../../intents/03-decisions-and-stack.md#kd-30)）；本系統帳號轉成外部帳號時，既有登入狀態是否撤銷，由 `external-identity-sync` 決定 |
 | AUT-R15 | `AuthSession` **應**有兩種有效期限，都由伺服器判斷：從登入起算的絕對期限，以及從最後一次請求起算的閒置期限。兩個值**應**可由環境變數設定；未設定時，閒置期限預設 60 分鐘、絕對期限預設 8 小時（[AUT-Q1](#aut-q1) 裁定）。從登入起算滿絕對期限（經過時間大於或等於期限）即失效；閒置時間超過閒置期限（大於期限）才失效，剛好等於時仍有效。請求成功通過 AUT-R14 時，更新最後一次請求的時間 | 應 | OWASP Session Management Cheat Sheet（伺服器端逾時）；NIST SP 800-63B §2.2.3（AAL2）；預設值依 [AUT-Q1](#aut-q1) 裁定（[#143](https://github.com/speko-tw/inspect-flow/issues/143)） |
@@ -363,6 +364,15 @@ AUT-R20～AUT-R22 中「哪些端點必須使用哪一層」的部分（管理�
 | AUT-AC78 | Admin A；U 具查核模組 `inspection.use` 且至少一個專案角色有 `inspection_task.inspect`；V 只有專案動作碼；W 只有查核模組權限；X 在有效權限剛被撤回 | 各呼叫登入及 `/api/v1/auth/me`；X 撤權後立即重新呼叫；以強制變更密碼帳號登入並提交密碼 | 登入與 `me` 均回 `can_inspect_tasks`：A、U 為 `true`，V、W 為 `false`；X 撤權後下一次請求為 `false`；此欄位只作 UI 入口摘要，不改 API 授權；強制變更密碼導到 `/settings`，成功後只回到原本仍可存取的路徑 | AUT-R08、R19、R29、R52、R53 |
 | AUT-AC79 | Admin A；U 在專案 P 有 `project_member.manage` 且具 `project.use`；V 在 P 有 `inspection_plan.manage` 且具 `inspection.use`；W 有上述專案權限但缺對應模組 `.use`；X 沒有上述權限；另備每種列出的計畫與任務權限各一個具對應模組 `.use` 的有效專案角色 | 各呼叫登入及 `/api/v1/auth/me`；對 W 補上或收回對應模組 `.use` 後再次呼叫 | 登入與 `me` 均回 `can_manage_project_planning_or_members`：A、U、V 與具任一列出權限及對應 `.use` 的帳號為 `true`；W、X 為 `false`，W 的旗標隨模組 `.use` 變更於下一個請求更新；此欄位僅供 UI 落點，不改 API 授權 | AUT-R08、R19、R54 |
 
+### #933 請求來源檢查
+
+| 編號 | Given | When | Then | 對應需求 |
+|---|---|---|---|---|
+| AUT-AC83 | POST／PUT／PATCH／DELETE 端點 | 依序送 same-origin、none、same-site、cross-site、未知或空的 Sec-Fetch-Site，並搭配相反的 Origin | 僅前兩者放行，不降級看 Origin；其餘 403 且業務層不執行 | AUT-R56 |
+| AUT-AC84 | 缺 Sec-Fetch-Site 的請求 | 送同源／不同子網域／不同 scheme 或 port／null／畸形 Origin；僅送同源或異源 Referer；三標頭皆無；重複來源標頭 | 同源及三者皆無放行，其餘 403；Origin 存在時不退回 Referer；信封僅含錯誤碼，不洩漏設定 | AUT-R56 |
+| AUT-AC85 | BASE_PATH=/inspectflow、可信代理覆寫 X-Forwarded-Proto=https 並保留 Host；另有不可信代理與額外允許清單 | 送來源匹配及不匹配的請求，並測額外允許來源與無效設定 | scheme＋Host 推得正確；不信任未授權代理標頭；清單生效但不覆蓋 Sec-Fetch-Site；錯誤設定拒絕啟動 | AUT-R56 |
+| AUT-AC86 | 真實應用及 Vite dev／正式 build 子路徑環境 | GET／HEAD／OPTIONS／健康檢查帶跨站標頭；瀏覽器登入→修改資料→登出；執行不帶來源標頭的 demo seed | 安全方法與健康檢查維持原結果；正常瀏覽器流程與腳本成功；API 403 仍有 no-store | AUT-R56、AUT-R12 |
+
 ## 待釐清
 
 撰寫中發現、intents 沒有依據、需要負責人選定的細節。每題附選項與建議；裁定後屬規格澄清，在實作該任務的 PR 內更新本規格。
@@ -457,3 +467,6 @@ AUT-R20～AUT-R22 中「哪些端點必須使用哪一層」的部分（管理�
 - 規格澄清（#734，第 2 輪審查）：補齊強制改密碼的錯誤用詞及成功後切回一般模式的 R／AC。
 
 - 範圍變更（負責人裁定，#534，2026-10-26）：帳號管理 UI 依 ADM-R56／ADM-AC56 改用 `/accounts/new`，成功到詳情且保留一次性密碼離頁保護；AUT-R46 的建立授權、API 與首次設定流程不變，不新增 AUT 編號 — [負責人裁定](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)。
+
+- 範圍變更（負責人指示，#933）：新增 AUT-R56、AUT-AC83～86，補強同上層網域跨子網域的狀態變更來源防護，同一 PR 落地規格與實作；列入 0.7.x、正式部署前完成 — [負責人指示](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)。三標頭皆無放行與優先序為[協調者設計判斷（非負責人裁定）](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453803423)。
+- 同一 PR 落地規格與實作的[工作單依據補充記錄](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453881210)；原始優先順序與發布時程仍依負責人指示。
