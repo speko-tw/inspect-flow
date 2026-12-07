@@ -93,7 +93,7 @@ Nginx 範例會送出一年期 HSTS。瀏覽器記住後會強制 HTTPS，換證
 
 ## 3. 首次設定與登入
 
-開啟 `https://公司網域/`（或 `/inspectflow/`），從 `docker compose logs initialize` 取得 `First-login code`，在首次設定頁設定密碼。設定碼有效 **24 小時**；一般重啟不會換掉有效碼。完成後登入帳號是 **admin**。
+開啟 `https://公司網域/`（或 `/inspectflow/`），從 `docker compose logs initialize` 取得 `First-login code`，在首次設定頁設定密碼。設定碼有效 **24 小時**；一般重啟不會換掉有效碼。完成後登入帳號是 **admin**。設定 admin 密碼前，不要 `docker compose down` 或做備份（見第 4 節）。若已有未使用的有效碼，重啟時 `docker compose logs initialize` 只會顯示救援提示、不會重印碼。
 
 尚未設定密碼時，`docker compose down` 或還原會使原初始化 logs 消失，須用下列救援指令重新產生設定碼。logs 遺失或設定碼過期，在仍未設定密碼時重新產生：
 
@@ -110,6 +110,8 @@ docker compose run --rm --no-deps app python -m app.cli.reset_admin_password
 以首頁、深層網址、建立專案及登出確認部署。主機本機 `http://localhost:8080` 測試時，支援 localhost Secure cookie 例外的瀏覽器可以登入；Safari 等瀏覽器行為可能不同，正式驗收用 HTTPS。`http://<IP>:8080` 不會送出 Secure cookie，無法維持登入是預期行為。
 
 ## 4. 手動備份
+
+> **注意**：若 admin 尚未設定密碼就停機（`docker compose down`），原 initialize logs 會消失，重啟也不會重印設定碼（碼只存雜湊、無法重新顯示）。此時請用第 3 節的救援指令重新簽發；舊碼會因此作廢。建議在設定 admin 密碼之後再備份。
 
 先停止所有寫入，再由容器 tar 將資料庫與照片上傳目錄打包到主機，不需要 sudo 或查 volume 名稱。具名與 bind 模式使用完全相同的指令。保留原本 `.env` 及相同版本的 Compose（另行安全備份）。
 
