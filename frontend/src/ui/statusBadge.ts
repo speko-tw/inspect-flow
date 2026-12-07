@@ -16,6 +16,7 @@ export const STATUS_BADGES = {
   PENDING: { label: '待開始', variant: 'warning' },
   IN_PROGRESS: { label: '進行中', variant: 'info' },
   COMPLETED: { label: '已完成', variant: 'success' },
+  HAS_DEFECTS: { label: '有缺失', variant: 'danger' },
   CANCELLED: { label: '已取消', variant: 'neutral' },
   ARCHIVED: { label: '已封存', variant: 'neutral' },
   ACTIVE: { label: '啟用', variant: 'success' },

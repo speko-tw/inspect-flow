@@ -123,8 +123,11 @@ export default function EvidenceSection({
   projectName,
   location,
   planArchived = false,
+  onUnsavedChange,
 }: {
   taskId: string
+  /** 任務頁統一管理結果與照片的離開提示。 */
+  onUnsavedChange?: (dirty: boolean) => void
   status: TaskStatus
   /** FEV-R09：計畫封存優先於任務的進行中狀態，照片只供查看。 */
   planArchived?: boolean
@@ -206,6 +209,12 @@ export default function EvidenceSection({
       void refresh()
     }, [refresh, taskId]),
   )
+
+  const dirty = view.kind !== 'home' || queue.uploads.length > 0
+  useEffect(() => {
+    onUnsavedChange?.(dirty)
+    return () => onUnsavedChange?.(false)
+  }, [dirty, onUnsavedChange])
 
   // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
   const failedUpload = queue.uploads.find(
@@ -727,14 +736,16 @@ export default function EvidenceSection({
       tabIndex={-1}
     >
       {/* 守衛與檔案選擇器放在最外層，各步驟切換時不會被重建。 */}
-      <LeaveGuard
-        active={view.kind !== 'home' || queue.uploads.length > 0}
-        kind={
-          queue.uploads.length > 0 || view.kind !== 'modify'
-            ? 'upload'
-            : 'edit'
-        }
-      />
+      {!onUnsavedChange && (
+        <LeaveGuard
+          active={view.kind !== 'home' || queue.uploads.length > 0}
+          kind={
+            queue.uploads.length > 0 || view.kind !== 'modify'
+              ? 'upload'
+              : 'edit'
+          }
+        />
+      )}
       <input
         accept="image/*"
         aria-label="使用相機拍照"

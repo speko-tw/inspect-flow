@@ -1,6 +1,11 @@
 import { SuggestedAssignee } from '../ui/SuggestedAssignee'
-import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useContext, useEffect, useState } from 'react'
+import {
+  Link,
+  UNSAFE_DataRouterContext,
+  useLocation,
+  useNavigate,
+} from 'react-router'
 
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -20,6 +25,26 @@ import {
 } from './api'
 import EvidenceSection from './evidence/EvidenceSection'
 import StartAction, { type TaskListChange } from './StartAction'
+import FieldResults from './results/FieldResults'
+import { UnsavedLeaveBox, useUnsavedNavigationGuard } from '../ui/navigation'
+
+/** 路由只支援一個 blocker；任務的兩種草稿必須共同攔截。 */
+function TaskLeaveBox({ dirty, photos }: { dirty: boolean; photos: boolean }) {
+  const guard = useUnsavedNavigationGuard(
+    dirty,
+    photos
+      ? '照片或修改尚未儲存，離開後尚未儲存的內容會消失。要離開嗎？'
+      : undefined,
+  )
+  return (
+    <>
+      {guard.pending && photos && (
+        <p>照片或修改尚未儲存，離開後尚未儲存的內容會消失。</p>
+      )}
+      <UnsavedLeaveBox guard={guard} />
+    </>
+  )
+}
 
 function displayTime(value: string) {
   const date = new Date(value)
@@ -50,6 +75,9 @@ export default function TaskDetail({
   homePath?: string
   onListChange?: (change: TaskListChange) => void
 }) {
+  const inDataRouter = useContext(UNSAFE_DataRouterContext) !== null
+  const [resultDirty, setResultDirty] = useState(false)
+  const [photoDirty, setPhotoDirty] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const [task, setTask] = useState<FieldTaskDetail | null>(null)
@@ -91,6 +119,9 @@ export default function TaskDetail({
 
   return (
     <>
+      {inDataRouter && (
+        <TaskLeaveBox dirty={resultDirty || photoDirty} photos={photoDirty} />
+      )}
       <BackLink to={back} state={{ restoreTaskList: true }}>
         返回任務
       </BackLink>
@@ -211,10 +242,26 @@ export default function TaskDetail({
                   })
                 }
               />
-              <small>填寫結果將在後續版本提供。</small>
             </Card>
           </section>
+          {(task.status === 'IN_PROGRESS' || task.status === 'COMPLETED') && (
+            <FieldResults
+              onUnsavedChange={inDataRouter ? setResultDirty : undefined}
+              task={task}
+              onCompleted={() => {
+                setTask((current) =>
+                  current ? { ...current, status: 'COMPLETED' } : current,
+                )
+                void fetchFieldTaskDetail(task.id)
+                  .then(setTask)
+                  .catch(() => {
+                    // 完成端點已確認狀態；詳情讀取失敗時保留目前畫面。
+                  })
+              }}
+            />
+          )}
           <EvidenceSection
+            onUnsavedChange={inDataRouter ? setPhotoDirty : undefined}
             location={task.location}
             planArchived={Boolean(task.plan_archived)}
             projectName={task.project_name}
