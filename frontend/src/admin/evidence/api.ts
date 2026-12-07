@@ -1,3 +1,4 @@
+import { withBasePath } from '../../basePath'
 import { request } from '../api'
 
 /** 內業照片的圖層來源，姓名與時間欄位由後端鎖定。 */
@@ -113,6 +114,8 @@ export function getOfficePhoto(
 /**
  * 以正式串流 API 顯示保存版本，不在瀏覽器重新合成 OFFICE。
  * digest 前綴讓保存內容變更時 src 改變，觸發瀏覽器重新抓取。
+ * 這個網址交給 <img>、<a> 直接請求、不經 http.ts 的 request，
+ * 所以要自己補部署子路徑，否則子路徑部署會打到沒有前綴的 /api/v1（DPL-R09）。
  */
 export function officeImageUrl(
   taskId: string,
@@ -120,9 +123,10 @@ export function officeImageUrl(
   variant: 'field' | 'office',
   sha256: string,
 ): string {
-  const url =
+  const url = withBasePath(
     `/api/v1/inspection-tasks/${taskId}/photos/${photoId}` +
-    `/image?variant=${variant}`
+      `/image?variant=${variant}`,
+  )
   return `${url}&v=${sha256.slice(0, 8)}`
 }
 
