@@ -302,7 +302,7 @@ class TestAutAc08CurrentUser:
             assert body["email"] == account.email
             assert body["name_zh"] == account.name_zh
             assert body["name_en"] == account.name_en
-            assert body["is_system"] is account.is_system
+            assert body["is_system"] is (account is admin)
             assert body["must_change_password"] is False
 
         assert admin.email is None
