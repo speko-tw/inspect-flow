@@ -16,6 +16,7 @@ import { OfficeResultsPage } from './OfficeResultsPage'
 import { ResultPhotos } from './ResultHistory'
 import * as api from './api'
 import { listOfficePhotos } from '../evidence/api'
+import { STATUS_BADGES } from '../../ui/statusBadge'
 import { TaskResultSummary } from './ResultBadges'
 
 vi.mock('./api', () => ({
@@ -420,6 +421,28 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     const cleared = { ...counts, has_defects: false }
     rerender(<TaskResultSummary task={cleared} />)
     expect(screen.queryByText('有缺失')).toBeNull()
+  })
+
+  it('CMV-AC33：內業結果頁與 Plan 摘要用共用「有缺失」標示，且不同於已完成', async () => {
+    const done = { ...task, status: 'COMPLETED' as const }
+    const { container } = show({ task: done })
+    await screen.findByRole('button', { name: /項次 2：固定/ })
+    const header = container.querySelector('header')!
+    const results = within(header).getByText(STATUS_BADGES.HAS_DEFECTS.label)
+    expect(results).toHaveClass('badge', 'badge-danger')
+    const completed = within(header).getByText(STATUS_BADGES.COMPLETED.label)
+    expect(completed).toHaveClass('badge-success')
+    expect(completed).not.toBe(results)
+    const counts = {
+      ...done,
+      has_defects: true,
+      defect_count: 1,
+      improved_count: 0,
+    }
+    render(<TaskResultSummary task={counts} />)
+    const plan = screen.getAllByText('有缺失').at(-1)!
+    expect(plan.className).toBe(results.className)
+    expect(plan.textContent).toBe(results.textContent)
   })
 
   it('任務換頁時忽略舊請求回應', async () => {

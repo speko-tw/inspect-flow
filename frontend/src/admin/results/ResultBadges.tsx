@@ -1,8 +1,8 @@
-import { Badge } from '../../ui/Badge'
+import { Badge, StatusBadge } from '../../ui/Badge'
 import type { InspectionTask } from '../planning/api'
 import type { Result } from './api'
 
-/** T8 合併前的局部標示；CMV-AC33 待共用 HAS_DEFECTS 對照表整合。 */
+/** CMV-AC33：「有缺失」一律用共用 statusBadge 的 HAS_DEFECTS。 */
 export function TaskResultSummary({ task }: { task: InspectionTask }) {
   const counts = task as InspectionTask & {
     has_defects?: boolean
@@ -12,7 +12,7 @@ export function TaskResultSummary({ task }: { task: InspectionTask }) {
   if (!counts.has_defects) return null
   return (
     <span className="admin-results-summary">
-      <Badge variant="danger">有缺失</Badge> 不符合 {counts.defect_count ?? 0}{' '}
+      <StatusBadge status="HAS_DEFECTS" /> 不符合 {counts.defect_count ?? 0}{' '}
       項，已改善 {counts.improved_count ?? 0}／{counts.defect_count ?? 0}
     </span>
   )

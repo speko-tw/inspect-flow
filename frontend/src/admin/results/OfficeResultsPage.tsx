@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 
 import { collectPages } from '../../http'
 import { BackLink } from '../../layout/BackLink'
-import { Badge, StatusBadge } from '../../ui/Badge'
+import { StatusBadge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
@@ -240,7 +240,7 @@ function ResultsContent({
               : `${task.name}｜結果`}
         </h2>
         <StatusBadge status={task.status} />{' '}
-        {failures.length > 0 && <Badge variant="danger">有缺失</Badge>}
+        {failures.length > 0 && <StatusBadge status="HAS_DEFECTS" />}
         {failures.length > 0 && (
           <p>
             不符合 {failures.length} 項，已改善 {improved}／{failures.length}
