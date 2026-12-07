@@ -93,9 +93,9 @@ Nginx 範例會送出一年期 HSTS。瀏覽器記住後會強制 HTTPS，換證
 
 ## 3. 首次設定與登入
 
-開啟 `https://公司網域/`（或 `/inspectflow/`），從 `docker compose logs initialize` 取得 `First-login code`，在首次設定頁設定密碼。設定碼有效 **24 小時**；一般重啟不會換掉有效碼。完成後登入帳號是 **admin**。設定 admin 密碼前，不要 `docker compose down` 或做備份（見第 4 節）。若已有未使用的有效碼，重啟時 `docker compose logs initialize` 只會顯示救援提示、不會重印碼。
+開啟 `https://公司網域/`（或 `/inspectflow/`），從 `docker compose logs initialize` 取得 `First-login code`，在首次設定頁設定密碼。設定碼有效 **24 小時**；一般重啟不會換掉有效碼。完成後登入帳號是 **admin**。設定 admin 密碼前，不要 `docker compose down` 或做備份（見第 4 節）；已有未使用的有效碼時，重啟只會在 `docker compose logs initialize` 顯示救援提示、不會重印碼。
 
-尚未設定密碼時，`docker compose down` 或還原會使原初始化 logs 消失，須用下列救援指令重新產生設定碼。logs 遺失或設定碼過期，在仍未設定密碼時重新產生：
+尚未設定密碼時，`docker compose down` 或還原會使原初始化 logs 消失；logs 遺失或設定碼過期，須用下列救援指令重新產生：
 
 ```sh
 docker compose run --rm --no-deps -T initialize python -m app.cli.init_system
