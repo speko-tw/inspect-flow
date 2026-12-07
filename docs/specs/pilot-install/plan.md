@@ -10,6 +10,7 @@
 | T2 | 建立 image、Compose storage、首次設定流程、發布 workflow 與不啟動 daemon 的 Compose config 檢查 | `Dockerfile`、`.dockerignore`、`compose.yaml`、`deploy/.env.example`、`backend/app/cli/ensure_initial_setup.py`、`.github/workflows/publish-image.yml`、`scripts/check-compose-config.py`、`.github/workflows/ci.yml` | T1 | DPL-AC01～DPL-AC03、DPL-AC07、DPL-AC08 | #758 |
 | T3 | 撰寫安裝手冊、精簡規格與版本治理同步 | `docs/deployment/pilot-install.md`、`docs/specs/pilot-install/`、`docs/specs/README.md`、`docs/intents/06-versioning-and-milestone-governance.md`、`README.md`、`README.zh-TW.md`、`.env.example` | T1、T2 | DPL-AC06、DPL-AC07、DPL-AC08 | #758 |
 | T4 | 執行期路徑與 Nginx HTTPS、停機備份及安全回滾驗收 | `deploy/nginx/*`、`frontend/index.html`、`frontend/src/**`、`frontend/vite.config.ts`、`scripts/check-pilot-browser.mjs`、`docs/deployment/pilot-install.md` | T1、T2、T3 | DPL-AC09、DPL-AC10 | #758 |
+| T5 | 設定碼被保留而略過簽發時輸出救援提示，並補手冊的停機與備份注意事項（規格澄清，無新增 AC；行為關聯 DPL-AC03） | `backend/app/cli/ensure_initial_setup.py`、`backend/tests/cli/test_ensure_initial_setup.py`、`docs/deployment/pilot-install.md`（第 3、4 節）、`docs/specs/pilot-install/spec.md`（變更紀錄） | T2、T3 | DPL-AC03（驗證：`test_initialize_only_when_needed` 驗有效舊碼時輸出提示、其餘狀態無提示且未簽發；`test_notice_skips_write_and_rescue_voids_old_code` 驗略過時不寫資料、救援後舊碼作廢新碼可用） | #939 |
 
 ## 並行分組
 
@@ -17,6 +18,7 @@
 - 第 2 波：T2。
 - 第 3 波：T3。
 - 第 4 波：T4；沿用前波文件與程式進行驗收。
+- 第 5 波：T5（#939）；在 T2、T3 已落地的首次設定流程與手冊上做小幅修正。
 
 ## 風險
 
