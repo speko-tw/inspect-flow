@@ -28,6 +28,7 @@ describe('status badge table', () => {
       PENDING: 'warning',
       IN_PROGRESS: 'info',
       COMPLETED: 'success',
+      HAS_DEFECTS: 'danger',
       CANCELLED: 'neutral',
       ARCHIVED: 'neutral',
       ACTIVE: 'success',

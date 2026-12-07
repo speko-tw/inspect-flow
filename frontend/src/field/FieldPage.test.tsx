@@ -7,9 +7,9 @@ import {
   within,
 } from '@testing-library/react'
 import {
-  MemoryRouter,
-  Route,
-  Routes,
+  createMemoryRouter,
+  RouterProvider,
+  Outlet,
   useLocation,
   useNavigate,
 } from 'react-router'
@@ -97,20 +97,25 @@ function renderPage(
   }
   const clear = vi.fn()
   const currentUser = { ...user, ...options.user }
-  const view = render(
-    <MemoryRouter
-      initialEntries={[{ pathname: '/tasks/', state: options.state }]}
-    >
-      <CurrentUserProvider value={{ user: currentUser, clear }}>
-        <LocationProbe />
-        {options.historyBack && <HistoryBackButton />}
-        <Routes>
-          <Route path="/tasks/*" element={<FieldPage />} />
-          <Route path="/settings" element={<p>密碼頁</p>} />
-        </Routes>
-      </CurrentUserProvider>
-    </MemoryRouter>,
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <CurrentUserProvider value={{ user: currentUser, clear }}>
+            <LocationProbe />
+            {options.historyBack && <HistoryBackButton />}
+            <Outlet />
+          </CurrentUserProvider>
+        ),
+        children: [
+          { path: '/tasks/*', element: <FieldPage /> },
+          { path: '/settings', element: <p>密碼頁</p> },
+        ],
+      },
+    ],
+    { initialEntries: [{ pathname: '/tasks/', state: options.state }] },
   )
+  const view = render(<RouterProvider router={router} />)
   return { ...view, clear }
 }
 

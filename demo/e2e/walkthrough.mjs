@@ -7,6 +7,8 @@ import { demoBaseUrl } from './base-url.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(
@@ -47,10 +49,9 @@ async function signIn(key) {
 }
 
 async function saveScreenshot(name) {
-  const directory = path.join(demo, 'screenshots')
-  await mkdir(directory, { recursive: true })
+  await mkdir(screenshots, { recursive: true })
   await page.screenshot({
-    path: path.join(directory, name),
+    path: path.join(screenshots, name),
     fullPage: true,
   })
 }
