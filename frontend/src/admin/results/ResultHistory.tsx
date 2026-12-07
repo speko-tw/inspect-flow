@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { withBasePath } from '../../basePath'
 import { Badge } from '../../ui/Badge'
 import { Notice } from '../../ui/Notice'
 import {
@@ -45,19 +46,19 @@ export function ResultPhotos({
       {selected ? (
         <>
           <a
-            href={
+            href={withBasePath(
               `/api/v1/inspection-tasks/${taskId}/photos/${selected.id}` +
-              '/image?variant=field'
-            }
+                '/image?variant=field',
+            )}
             target="_blank"
             rel="noreferrer"
           >
             <img
               alt={`${title} ${Math.min(index + 1, photos.length)}`}
-              src={
+              src={withBasePath(
                 `/api/v1/inspection-tasks/${taskId}` +
-                `/photos/${selected.id}/image?variant=field&max_edge=1000`
-              }
+                  `/photos/${selected.id}/image?variant=field&max_edge=1000`,
+              )}
             />
           </a>
           <p>

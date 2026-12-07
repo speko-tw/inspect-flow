@@ -24,6 +24,7 @@ import {
   FollowUpHistory,
   ResultPhotos,
 } from './ResultHistory'
+import './OfficeResultsPage.css'
 
 type Props = ResultNavigation & {
   task: InspectionTask

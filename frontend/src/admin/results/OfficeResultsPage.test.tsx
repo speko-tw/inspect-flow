@@ -13,6 +13,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
 import type { InspectionTask } from '../planning/api'
 import { OfficeResultsPage } from './OfficeResultsPage'
+import { ResultPhotos } from './ResultHistory'
 import * as api from './api'
 import { listOfficePhotos } from '../evidence/api'
 import { TaskResultSummary } from './ResultBadges'
@@ -138,6 +139,43 @@ beforeEach(() => {
 })
 
 describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
+  it('照片與原圖連結遵循非空部署前綴（DPL-R09）', () => {
+    const basePath = document.createElement('meta')
+    basePath.name = 'inspectflow-base-path'
+    basePath.content = '/inspectflow'
+    document.head.append(basePath)
+
+    try {
+      render(
+        <ResultPhotos
+          taskId="task-1"
+          title="現場照片"
+          photos={[
+            {
+              id: 'photo-1',
+              caption: null,
+              uploaded_at: '2026-12-01T01:00:00Z',
+            },
+          ]}
+        />,
+      )
+
+      const image = screen.getByRole('img', { name: '現場照片 1' })
+      expect(image).toHaveAttribute(
+        'src',
+        '/inspectflow/api/v1/inspection-tasks/task-1/' +
+          'photos/photo-1/image?variant=field&max_edge=1000',
+      )
+      expect(image.closest('a')).toHaveAttribute(
+        'href',
+        '/inspectflow/api/v1/inspection-tasks/task-1/' +
+          'photos/photo-1/image?variant=field',
+      )
+    } finally {
+      basePath.remove()
+    }
+  })
+
   it('沒有讀取權時不發結果、歷程或照片請求', () => {
     show({ canRead: false, canReadPhotos: true })
     expect(screen.getByText('無權限查看結果')).toBeInTheDocument()
