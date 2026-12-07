@@ -8,6 +8,50 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.user import User
+
+# FEV-R13、R22（#946）：內建系統帳號依 DOM-R50 沒有姓名，標示與 API 一律
+# 以這個固定文字顯示，「未記錄」只留給真的缺資料的情況。
+SYSTEM_UPLOADER_NAME = "系統管理員"
+
+
+def uploader_label_name(user: User) -> str | None:
+    """上傳者寫進標示來源的姓名：系統帳號固定為「系統管理員」。"""
+    return SYSTEM_UPLOADER_NAME if user.is_system else user.name_zh
+
+
+def uploader_display_names(
+    session: Session, photos: list
+) -> dict[UUID, str | None]:
+    """照片 API 的上傳者顯示名稱，以 created_by 對照目前帳號是否為系統帳號。
+
+    系統帳號旗標不會變動（DOM-R50），所以讀取時判斷即可涵蓋舊照片；
+    其餘帳號沿用寫入當下的身分快照姓名，日後改名不影響（FEV-R13）。
+    """
+    owners = {photo.created_by for photo in photos}
+    system_ids = (
+        set(
+            session.scalars(
+                select(User.id).where(
+                    User.id.in_(owners), User.is_system.is_(True)
+                )
+            )
+        )
+        if owners
+        else set()
+    )
+    return {
+        photo.id: (
+            SYSTEM_UPLOADER_NAME
+            if photo.created_by in system_ids
+            else photo.uploader_snapshot.get("name_zh")
+        )
+        for photo in photos
+    }
+
 
 @dataclass(frozen=True)
 class ImprovementLabelContext:

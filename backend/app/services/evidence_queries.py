@@ -26,7 +26,10 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from app.services.evidence_images import label_timezone, office_label_timezone
-from app.services.evidence_labels import field_upload_time
+from app.services.evidence_labels import (
+    field_upload_time,
+    uploader_display_names,
+)
 
 # FEV-R27／D22：10 分鐘是試用後可調的設計門檻。
 NON_REALTIME_CAPTURE_SECONDS = 600
@@ -229,6 +232,7 @@ def serialize_photos(
         )
         for photo_id, sequence in rows:
             sequences[photo_id].append(sequence)
+    uploader_names = uploader_display_names(db, photos)
     result = []
     for photo in photos:
         versions = variants[photo.id]
@@ -247,7 +251,7 @@ def serialize_photos(
                 field_upload_time(photo.label_source, photo.created_at)
             ),
             "uploaded_by": {
-                "name_zh": photo.uploader_snapshot["name_zh"],
+                "name_zh": uploader_names[photo.id],
                 "is_me": photo.created_by == user_id,
             },
             "capture_source": photo.capture_source,

@@ -32,7 +32,10 @@ from app.services.evidence_images import (
     office_label_timezone,
     render_office,
 )
-from app.services.evidence_labels import field_upload_time
+from app.services.evidence_labels import (
+    field_upload_time,
+    uploader_display_names,
+)
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
 
@@ -311,7 +314,7 @@ def photo_response(
     body = _response(session, photo)
     body["labels"] = resolved_labels(photo)
     body["uploaded_by"] = {
-        "name_zh": photo.uploader_snapshot.get("name_zh"),
+        "name_zh": uploader_display_names(session, [photo])[photo.id],
         "is_me": False,
     }
     if not can_read:

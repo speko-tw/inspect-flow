@@ -42,7 +42,10 @@ from app.services.evidence_images import (
     render_office,
     validate_field_metadata,
 )
-from app.services.evidence_labels import build_label_source
+from app.services.evidence_labels import (
+    build_label_source,
+    uploader_label_name,
+)
 from app.services.inspection_results import (
     RevisionConflictError,
     authorize_results,
@@ -479,7 +482,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         item_title=snapshot.title,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
-        uploader_name=user.name_zh,
+        uploader_name=uploader_label_name(user),
         uploaded_at=utc_now(),
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。

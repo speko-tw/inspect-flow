@@ -39,7 +39,11 @@ from app.services.evidence_images import (
     render_office,
     validate_field_metadata,
 )
-from app.services.evidence_labels import build_label_source, field_upload_time
+from app.services.evidence_labels import (
+    build_label_source,
+    field_upload_time,
+    uploader_label_name,
+)
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -411,7 +415,7 @@ def upload_evidence(
         item_title=snapshot.title,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
-        uploader_name=uploader.name_zh,
+        uploader_name=uploader_label_name(uploader),
         uploaded_at=uploaded_at,
     )
     uploader_snapshot = {
