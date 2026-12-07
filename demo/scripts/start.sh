@@ -11,12 +11,20 @@ FRONTEND_PORT="${FRONTEND_PORT:-5300}"
 DB_FILE="$DEMO_WORK_DIR/demo.db"
 DB_URL="sqlite:///$DB_FILE"
 HTTPS=0
-if [ "${1:-}" = "--https" ]; then HTTPS=1; fi
+SEED_ONLY=0
+case "${1:-}" in
+  --https) HTTPS=1 ;;
+  --seed-only) SEED_ONLY=1 ;;
+  '') ;;
+  *) echo "用法：$0 [--https|--seed-only]" >&2; exit 1 ;;
+esac
 
 die() { echo "demo start: $*" >&2; exit 1; }
 
 [ -x "$REPO/backend/.venv/bin/python" ] || die "先在 $REPO 執行 make setup"
-[ -d "$REPO/frontend/node_modules" ] || die "先在 $REPO 執行 make setup"
+if [ "$SEED_ONLY" = 0 ]; then
+  [ -d "$REPO/frontend/node_modules" ] || die "先在 $REPO 執行 make setup"
+fi
 case "$DB_FILE" in
   *"$REPO/backend/data"*|*inspectflow.db*) die "拒絕使用開發資料庫" ;;
 esac
@@ -73,6 +81,16 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/v1/version" \
   >/dev/null || die "後端啟動逾時"
+
+# seed 只呼叫後端 API；CI 不必安裝或等待前端服務。
+if [ "$SEED_ONLY" = 1 ]; then
+  "$REPO/backend/.venv/bin/python" "$HERE/seed.py" \
+    --base "http://127.0.0.1:$BACKEND_PORT" --code="$CODE" \
+    --out "$DEMO_WORK_DIR/seed-result.json"
+  trap - EXIT
+  echo "示範資料已建立：$DEMO_WORK_DIR/seed-result.json"
+  exit 0
+fi
 
 SCHEME=http
 WEB_HOST=localhost

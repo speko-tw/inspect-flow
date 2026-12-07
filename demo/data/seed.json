@@ -191,7 +191,43 @@
           "location": "示範廠 D 棟設備間",
           "assignee": "field_b",
           "status": "COMPLETED",
-          "name": "設備間試壓紀錄"
+          "name": "設備間試壓紀錄",
+          "scenario": "general",
+          "correction_by": "field_b",
+          "follow_up": true
+        },
+        {
+          "key": "completed_severe",
+          "item": "給水管試壓檢查",
+          "zone": "二樓",
+          "location": "示範廠 G 棟設備間",
+          "assignee": "field_b",
+          "status": "COMPLETED",
+          "name": "嚴重缺失與非原檢查人更正",
+          "scenario": "severe",
+          "correction_by": "field_a"
+        },
+        {
+          "key": "completed_na_proxy",
+          "item": "止水閥標示檢查",
+          "zone": "一樓",
+          "location": "示範廠 H 棟泵房",
+          "assignee": "field_a",
+          "status": "COMPLETED",
+          "name": "不適用與代登完成",
+          "scenario": "not_applicable",
+          "proxy": true
+        },
+        {
+          "key": "completed_reinspection",
+          "item": "排水管坡度檢查",
+          "zone": "一樓",
+          "location": "示範廠 I 棟機房",
+          "assignee": "field_a",
+          "status": "COMPLETED",
+          "name": "標準變更待補查",
+          "scenario": "pass",
+          "void_after_standard_change": true
         },
         {
           "key": "cancelled",
