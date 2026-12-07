@@ -211,8 +211,16 @@ const PROJECT_READ_ROLE_CODES = [
 ]
 
 const PROFILE_ROLE_CODES: Partial<Record<Profile, string[]>> = {
-  field: [...PROJECT_READ_ROLE_CODES, 'inspection_task.inspect'],
-  external: PROJECT_READ_ROLE_CODES,
+  field: [
+    ...PROJECT_READ_ROLE_CODES,
+    'inspection_task.inspect',
+    'inspection_task.correct',
+  ],
+  external: [
+    ...PROJECT_READ_ROLE_CODES,
+    'evidence.read',
+    'inspection_result.read',
+  ],
 }
 
 const JOB_REAPPLY_EXPLANATION = [
