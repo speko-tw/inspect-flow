@@ -430,7 +430,6 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         info = inspect_jpeg(
             content, settings.max_decode_pixels, max_edge=MAX_FIELD_EDGE
         )
-        validate_field_metadata(content)
     except InvalidEvidenceImageError as exc:
         raise APIError(
             ErrorCode.EVIDENCE_INVALID_IMAGE,
@@ -439,6 +438,15 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         ) from exc
     if info.sha256 != raw["sha256"].lower():
         raise APIError(ErrorCode.EVIDENCE_SHA256_MISMATCH, 422)
+    # FEV-R06、AC07：與一般上傳相同，先核對 SHA 才檢查 metadata／尾端資料。
+    try:
+        validate_field_metadata(content)
+    except InvalidEvidenceImageError as exc:
+        raise APIError(
+            ErrorCode.EVIDENCE_INVALID_IMAGE,
+            422,
+            details={"reason": str(exc)},
+        ) from exc
     # 登記入口只阻擋照片取代；保留報告模組未上線時的無引用行為。
     checker = evidence_office._report_checker
     if checker is not None and checker(db, photo):
