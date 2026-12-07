@@ -37,7 +37,7 @@ describe('officeImageUrl', () => {
     expect(first).toBe(samePrefix)
   })
 
-  it('prefixes the deployment base path when the meta is set (DPL-R09)', () => {
+  it('prefixes the base path when the meta is set (DPL-R09)', () => {
     const meta = document.createElement('meta')
     meta.name = 'inspectflow-base-path'
     meta.content = '/inspectflow'
