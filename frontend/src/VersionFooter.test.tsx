@@ -60,13 +60,18 @@ describe('VersionFooter', () => {
     expect(version.hasAttribute('title')).toBe(false)
   })
 
-  it('shows the developer credit', () => {
+  it('reads out the credit once as one sentence', () => {
     renderFooter()
 
     const brand = screen
       .getByRole('contentinfo')
       .querySelector('.site-footer__brand')
     expect(brand?.textContent).toBe('平台開發及維護：思倍秀有限公司')
+    // 兩張圖都帶 alt；CSS 只顯示其中一張。
+    const logos = screen.getAllByAltText('SPEKO')
+    expect(logos).toHaveLength(2)
+    expect(logos[0]?.className).toContain('site-footer__logo--light')
+    expect(logos[1]?.className).toContain('site-footer__logo--dark')
   })
 
   it('offers a plain mailto link whose text is the selectable address', () => {

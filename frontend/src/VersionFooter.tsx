@@ -1,6 +1,8 @@
 import type { SyntheticEvent } from 'react'
 import { useLocation } from 'react-router'
 
+import darkLogo from './assets/brand/SPEKO_footer_dark.svg'
+import lightLogo from './assets/brand/SPEKO_footer_light.svg'
 import { buildReportMailto, routePatternFor } from './reportProblem'
 import { SUPPORT_EMAIL } from './support'
 import './styles/site-footer.css'
@@ -60,7 +62,21 @@ export function VersionFooterDisplay({
       <span className="site-footer__sep" aria-hidden="true">
         ·
       </span>
-      <div className="site-footer__brand">平台開發及維護：思倍秀有限公司</div>
+      <div className="site-footer__brand">
+        平台開發及維護：
+        {/* 兩張圖都有 alt：被 CSS 隱藏的那張不會進輔助科技的讀取樹。 */}
+        <img
+          className="site-footer__logo site-footer__logo--light"
+          src={lightLogo}
+          alt="SPEKO"
+        />
+        <img
+          className="site-footer__logo site-footer__logo--dark"
+          src={darkLogo}
+          alt="SPEKO"
+        />
+        思倍秀有限公司
+      </div>
     </footer>
   )
 }

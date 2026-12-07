@@ -41,6 +41,43 @@
   overflow-wrap: anywhere;
 }
 
+/* 品牌手冊下限：網頁緊裁導覽版寬 ≥96px（約 24px 高）；外側淨空
+   取 --space-2（8px，手冊要求 ≥7px）。 */
+.site-footer__logo {
+  display: inline-block;
+  flex: none;
+  width: max(96px, 6rem);
+  height: auto;
+  margin: 0 var(--space-2);
+  vertical-align: middle;
+}
+
+/* 淺色為預設；兩張圖用同構的三組選擇器依主題切換，不靠 JavaScript
+   （對照 tokens.css 的主題寫法）。 */
+.site-footer__logo--dark {
+  display: none;
+}
+
+:root[data-theme='dark'] .site-footer__logo--light {
+  display: none;
+}
+
+:root[data-theme='dark'] .site-footer__logo--dark {
+  display: inline-block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .site-footer__logo--light,
+  :root[data-theme='system'] .site-footer__logo--light {
+    display: none;
+  }
+
+  :root:not([data-theme]) .site-footer__logo--dark,
+  :root[data-theme='system'] .site-footer__logo--dark {
+    display: inline-block;
+  }
+}
+
 @media (min-width: 42rem) {
   .site-footer {
     flex-direction: row;
