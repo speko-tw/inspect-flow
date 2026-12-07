@@ -1,0 +1,62 @@
+/*
+ * 全站頁尾（UDS-R21、R22）。
+ *
+ * 在文流內、不用 fixed 或 sticky，才不會擋住現場頁的底部操作。
+ * 只用既有語意 token；頁尾沒有自己的底色，沿用頁面底色。
+ */
+
+.site-footer {
+  display: flex;
+  /* 窄螢幕固定兩行：meta 在上、brand 在下；單行排列見下方 42rem。 */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  /* 0.75rem 讓 42rem（672px）寬時版本、回報與開發商仍排得進同一行。 */
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.site-footer__meta,
+.site-footer__brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* 窄螢幕換行後「·」會落在行尾，所以只在單行排列時顯示。 */
+.site-footer__sep {
+  display: none;
+}
+
+.site-footer__mail {
+  color: var(--color-link);
+  /* 長信箱在窄螢幕寧可在任意處斷行，也不截斷、不撐出水平捲動。 */
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 42rem) {
+  .site-footer {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .site-footer__sep {
+    display: inline;
+  }
+}
+
+/* 手機上信箱連結的觸控高度至少 44px（UDS-R12）。 */
+@media (pointer: coarse), (max-width: 41.99rem) {
+  .site-footer__mail {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target, 2.75rem);
+  }
+}
