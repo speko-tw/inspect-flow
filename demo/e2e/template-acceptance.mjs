@@ -656,11 +656,12 @@ try {
     await page
       .getByRole('button', { name: `恢復「${activationItem.title}」` })
       .click()
-    const reactivation = page.waitForResponse((r) =>
-      r.url().endsWith(':activate'),
-    )
-    await page.getByRole('button', { name: '確認恢復' }).click()
-    assert.equal((await reactivation).status(), 200)
+    // 一起等待點擊與回應，讓任一失敗都進入下方的畫面／文字證據保存。
+    const [reactivation] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(':activate')),
+      page.getByRole('button', { name: '確認恢復' }).click(),
+    ])
+    assert.equal(reactivation.status(), 200)
     await page
       .getByRole('link', {
         name: `修改「${activationItem.title}」`,
