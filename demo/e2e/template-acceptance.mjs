@@ -9,6 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const result = JSON.parse(
   await readFile(path.join(work, 'seed-result.json'), 'utf8'),
 )
@@ -69,6 +71,7 @@ async function selectElectricalSystem() {
 }
 
 try {
+  await mkdir(screenshots, { recursive: true })
   await signIn('demo-office', 'DemoOffice2026')
   await openApply('示範廠擴建機電工程')
   await selectElectricalSystem()
@@ -86,7 +89,7 @@ try {
   await page.getByText('配電盤外觀檢查').waitFor()
   await page.getByText('接地電阻量測', { exact: true }).waitFor()
   await page.screenshot({
-    path: path.join(demo, 'screenshots/07-template-system-applied.png'),
+    path: path.join(screenshots, '07-template-system-applied.png'),
     fullPage: true,
   })
 
@@ -180,7 +183,7 @@ try {
     /已有「接地電阻量測」/,
   ).waitFor()
   await page.screenshot({
-    path: path.join(demo, 'screenshots/08-template-name-conflict.png'),
+    path: path.join(screenshots, '08-template-name-conflict.png'),
     fullPage: true,
   })
 
@@ -653,11 +656,12 @@ try {
     await page
       .getByRole('button', { name: `恢復「${activationItem.title}」` })
       .click()
-    const reactivation = page.waitForResponse((r) =>
-      r.url().endsWith(':activate'),
-    )
-    await page.getByRole('button', { name: '確認恢復' }).click()
-    assert.equal((await reactivation).status(), 200)
+    // 一起等待點擊與回應，讓任一失敗都進入下方的畫面／文字證據保存。
+    const [reactivation] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(':activate')),
+      page.getByRole('button', { name: '確認恢復' }).click(),
+    ])
+    assert.equal(reactivation.status(), 200)
     await page
       .getByRole('link', {
         name: `修改「${activationItem.title}」`,
