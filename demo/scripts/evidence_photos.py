@@ -34,7 +34,9 @@ def synthetic_photo(index: int = 0) -> bytes:
     return output.getvalue()
 
 
-def upload_photo(api, task_id: str, item: dict, index: int) -> dict:
+def upload_photo(
+    api, task_id: str, item: dict, index: int, *, caption: str | None = None
+) -> dict:
     """以正式上傳端點產生兩版照片；不直接寫資料庫或儲存。"""
     image = synthetic_photo(index)
     boundary = f"demo-{uuid.uuid4()}"
@@ -43,7 +45,12 @@ def upload_photo(api, task_id: str, item: dict, index: int) -> dict:
         "item_id": item["item_id"],
         "is_overview": "false",
         "capture_source": "library",
-        "caption": ["DEMO 已做內業編修", "DEMO 尚未內業編修"][index],
+        "caption": caption
+        or (
+            ["DEMO 已做內業編修", "DEMO 尚未內業編修"][index]
+            if index < 2
+            else f"DEMO 佐證照片 {index + 1:02d}"
+        ),
         "layer": json.dumps({"enabled": True, "corner": "bottom_right"}),
     }
     parts = []
@@ -73,15 +80,48 @@ def upload_photo(api, task_id: str, item: dict, index: int) -> dict:
     )
 
 
+def upload_follow_up_photo(api, task_id: str, point_id: str) -> dict:
+    """透過改善複查 API 上傳無真實人物或公司資訊的照片。"""
+    image = synthetic_photo(8)
+    boundary = f"demo-{uuid.uuid4()}"
+    values = {
+        "sha256": hashlib.sha256(image).hexdigest(),
+        "capture_source": "library",
+    }
+    parts = [
+        (
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            f'name="{name}"\r\n\r\n{value}\r\n'.encode()
+        )
+        for name, value in values.items()
+    ]
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        'filename="demo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode()
+        + image
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    return api.send(
+        "POST",
+        f"/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+        b"".join(parts),
+        {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        (201,),
+    )
+
+
 def seed_photos(sessions: dict, tasks: dict) -> dict:
     """預建兩張照片並保留零照片任務，作為下次試用的起點。"""
     field = sessions["field_a"]
     task_id = tasks["B_in_progress"]
     coverage = field.call("GET", f"/field/inspection-tasks/{task_id}/evidence")
-    photos = [
-        upload_photo(field, task_id, coverage["items"][0], index)
-        for index in range(2)
-    ]
+    item = coverage["items"][0]
+    photos = []
+    for index in range(2):
+        photos.append(upload_photo(field, task_id, item, index))
     photo = photos[0]
     edited = sessions["office"].call(
         "PUT",
@@ -94,13 +134,11 @@ def seed_photos(sessions: dict, tasks: dict) -> dict:
         raise RuntimeError("內業編修不得修改現場版")
     if after["office"]["sha256"] == before["office"]["sha256"]:
         raise RuntimeError("示範內業版必須有實際編修")
-    visible = field.call("GET", f"/field/inspection-tasks/{task_id}/photos")[
-        "items"
-    ]
+    photo_path = f"/field/inspection-tasks/{task_id}/photos"
+    visible = field.call("GET", photo_path)["items"]
     clean_task = tasks["A_a_pending"]
-    clean = field.call("GET", f"/field/inspection-tasks/{clean_task}/photos")[
-        "items"
-    ]
+    photo_path = f"/field/inspection-tasks/{clean_task}/photos"
+    clean = field.call("GET", photo_path)["items"]
     if len(visible) != 2 or clean:
         raise RuntimeError("示範必須有兩張有效照片與零照片乾淨任務")
     return {

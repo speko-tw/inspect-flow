@@ -21,12 +21,13 @@
 | T4 | 標準變更連動：KD-55 選「要」時同一交易作廢被修改項目的有效結果（含其改善登記）、`has_result` 納入結果、待重查標記改依 `has_result`、作廢結果不計入覆蓋與 `has_defects`；已取消任務恢復時才作廢、只有照片的項目也作廢並標待重查（與 FEV T5 共用同一套作廢函式，結果部分由本任務補）；專案查核項目修改與結果寫入並行時固定鎖序（Plan、Task）並與 T2 的標準已變更檢查配合 | `backend/app/services/inspection_planning.py`（只動作廢連動、恢復與待重查標記相關函式）、`backend/app/services/inspection_results.py`（只加作廢函式）、`backend/app/api/v1/inspection_planning.py`（`has_result` 與項目影響列表）、`backend/tests/api/test_results_voiding.py`（新增）、`backend/tests/api/test_inspection_planning_api.py`（補作廢與 `has_result`） | T3（同改 `inspection_planning.py`，須在其後）；T0；FEV T5（同改作廢連動與 `has_result`，須在其後） | CMV-AC12（作廢不計）、AC21、AC22、AC34、AC35 | #885 |
 | T5 | 完成後更正：`task_corrections` 與 migration、更正結果文字與實測值（`expected_revision`）、更正照片註記（`expected_caption`）、取代現場版（`expected_sha256`，沿用 FEV 上傳驗證，並呼叫 FEV 登記的已核發報告引用檢查；更正數字實測值與取代現場版必填 `reason`）、更正者身分快照與「更正者是否為原檢查人」標示、更正無變動回拒絕、更正紀錄清單、`inspection_task.corrected` 稽核事件；更正不離開完成狀態 | `backend/app/models/task_corrections.py`（新增）、`backend/app/models/__init__.py`、新增 Alembic migration、`backend/app/api/v1/result_corrections.py`（新增）、`backend/app/services/result_corrections.py`（新增）、`backend/app/services/audit.py`（登記事件）、`backend/app/api/errors.py`（登記更正錯誤碼）、`backend/app/services/evidence_labels.py`（共用目前現場版上傳時間）、`backend/app/services/evidence.py`、`backend/app/services/evidence_queries.py`、`backend/app/services/evidence_office.py`（更正換圖後的時間與拍攝旗標讀回）、`backend/app/main.py`（只加一行路由註冊）、`backend/tests/api/test_result_corrections.py`（新增）、`backend/tests/db/test_task_corrections.py`（新增；沿用 T2 的隔離 schema 入口讓 PostgreSQL gate 重跑 HTTP 案例）、`backend/tests/services/test_audit.py`（補專案稽核事件精確集合）、`backend/tests/contract/test_route_access.py`、`backend/tests/contract/test_multipart_conventions.py`（補現場版取代端點） | T3；FEV T2、T5（上傳驗證函式、照片狀態規則與已核發報告引用檢查註冊點）；T0 已登記事件 | CMV-AC13～AC16、AC26（更正事件） | #879 |
 | T6 | 簡易改善追蹤：`result_follow_ups` 與 migration（並在 `evidence` 新增可空的 `result_id`、`follow_up_id`）、改善照片兩步上傳、登記複查、歷史清單、改善狀態（已改善必附照片、說明必填、只限已完成任務）與 Task 回應新增 `improved_count`（IP-R15，範圍變更已隨本規格的 PR 落地）、照片清單預設排除改善照片、`inspection_result.follow_up_registered` 稽核事件 | `backend/app/models/result_follow_ups.py`（新增）、`backend/app/models/evidence.py`（只加兩個欄位）、`backend/app/models/__init__.py`、新增 Alembic migration、`backend/app/api/errors.py`（只新增規格要求的 `inspection_result.follow_up_invalid` 與 `inspection_result.follow_up_target_invalid` 兩個錯誤碼）、`backend/app/api/v1/result_follow_ups.py`（新增）、`backend/app/services/result_follow_ups.py`（新增）、`backend/app/services/evidence.py`（只加改善照片上傳所需的目標、冪等與已完成任務檢查，沿用既有圖片儲存管線；一般照片行為不變）、`backend/app/services/evidence_queries.py`（只加預設排除改善照片的條件）、`backend/app/services/inspection_results.py`（批次載入改善歷史供內業結果回應）、`backend/app/services/audit.py`（登記事件）、`backend/app/api/v1/inspection_planning.py`（Task 摘要新增 `improved_count`）、`backend/app/main.py`（只加一行路由註冊）、`backend/tests/api/test_result_follow_ups.py`（新增）、`backend/tests/db/test_result_follow_ups.py`（新增）、`backend/tests/api/test_planning_query_counts.py`、`backend/tests/contract/test_route_access.py`、`backend/tests/contract/test_error_envelope.py`（plan 的錯誤碼註記沿用 frozen spec 契約）、`backend/tests/db/test_evidence.py`（歷史 schema 外框 migration 保留驗證）、`backend/tests/db/test_migrations.py`（歷史 schema evidence fixture）、`backend/tests/db/test_planning_api_postgresql.py`（Task 摘要契約新增欄位）、`backend/tests/services/test_audit.py`（改善事件專案稽核分類） | T4（同改 `inspection_planning.py` API 檔）、T5（migration 鏈與 `audit.py`，須在其後）；T0；FEV T2、T3、T5 | CMV-AC17～AC20、AC19、AC21（改善登記隨作廢保留）、AC26（改善事件） | #880 |
-| T7 | 【人工關卡】現場作答與內業結果檢視的可點互動原型與試用腳本，先與顧問討論並以「好用、業界常見、不易犯錯」評選方案，負責人親手操作核可；腳本涵蓋一次一個項次填寫、結果依賴欄位、缺項提示、完成確認、完成後更正、內業登記複查、手機與鍵盤操作 | `docs/specs/completion-validation/ui-field-prototype.html`、`docs/specs/completion-validation/ui-office-prototype.html`（新增）；試用腳本寫入本檔「UI 原型與試用腳本」段 | 本規格合併 | 無（取得核可後 CMV-AC27～AC30 的畫面細節才定案） | #881 |
-| T8 | 現場作答 UI：結果區與進度、一次一個項次的填寫畫面、依結果出現的欄位、欄位錯誤對應與聚焦、儲存並到下一項、離開提示、完成確認與缺項提示、完成後唯讀與更正入口（與填寫分開）、舊任務的「逐項結果上線前完成」說明、「有缺失」標示；接真實 API | `frontend/src/field/results/`（新增）、`frontend/src/field/TaskDetail.tsx`（加入結果區）、`frontend/src/field/api.ts`、`frontend/src/ui/statusBadge.ts`（新增「有缺失」標示）、`frontend/src/ui/ConfirmBox.tsx`（只沿用，不改）、`frontend/src/styles.css`（只加本畫面樣式）、前端測試 | T7 核可；T2、T3、T5（真 API）；FEV T7（`TaskDetail.tsx` 與 `styles.css` 由其先合併）；[field-ui](../field-ui/plan.md) T3、T4 | CMV-AC24（現場畫面）、AC27～AC29、AC31（現場）、AC33 | #882 |
-| T9 | 內業結果頁籤：依查核項目分組的結果與改善狀態、篩選、作廢結果、更正紀錄、登記複查（含改善照片上傳，與更正分開入口）、舊任務的「逐項結果上線前完成」說明、清單與 Plan 頁的「有缺失」與改善計數；接真實 API | `frontend/src/admin/results/`（新增）、`frontend/src/admin/planning/PlanningPage.tsx`（只加「有缺失」標示與結果頁籤入口，依 #363 的內業任務頁檔案責任安排）、`frontend/src/App.tsx`（只加一行路由）、`frontend/src/styles.css`（只加本畫面樣式）、前端測試 | T7 核可；T3、T5、T6（真 API）；FEV T8（內業照片頁籤）；#363（內業任務頁）；T8 先合併 `styles.css` 與 `statusBadge.ts` 後 rebase | CMV-AC24（內業畫面）、AC30、AC31（內業）、AC33 | #883 |
+| T7 | 【人工關卡】現場作答與內業結果檢視的可點互動原型與試用腳本，先與顧問討論並以「好用、業界常見、不易犯錯」評選方案；依本輪已同意的 46 項修改更新後，由負責人親手操作核可；腳本涵蓋一次一個項次填寫、結果依賴欄位、缺項提示、完成確認、完成後更正、內業登記複查、手機與鍵盤操作 | `docs/specs/completion-validation/ui-field-prototype.html`、`docs/specs/completion-validation/ui-office-prototype.html`（新增）；試用腳本寫入本檔「UI 原型與試用腳本」段 | 本規格合併 | 無（取得核可後 CMV-AC27～AC30 的畫面細節才定案） | #881 |
+| T8 | 現場作答 UI：結果區與進度、一次一個項次的填寫畫面、依結果出現的欄位、欄位錯誤對應與聚焦、儲存並到下一項、離開提示、完成確認與缺項提示、完成後唯讀與更正入口（與填寫分開）、舊任務的「逐項結果上線前完成」說明、「有缺失」標示；接真實 API；更正畫面依完成回應顯示原檢查人判定 | `frontend/src/field/results/`（新增）、`frontend/src/field/TaskDetail.tsx`（加入結果區）、`frontend/src/field/api.ts`、`frontend/src/ui/statusBadge.ts`（新增「有缺失」標示）、`frontend/src/ui/ConfirmBox.tsx`（只沿用，不改）、`frontend/src/styles.css`（只加本畫面樣式）、前端測試 | T7 核可；T2、T3、T5、T11（真 API）；FEV T7（`TaskDetail.tsx` 與 `styles.css` 由其先合併）；[field-ui](../field-ui/plan.md) T3、T4 | CMV-AC24（現場畫面）、AC27～AC29、AC31（現場）、AC33、AC36 | #882 |
+| T9 | 內業結果頁籤：依查核項目分組的結果與改善狀態、篩選、作廢結果、更正紀錄、登記複查（含改善照片上傳，與更正分開入口）、舊任務的「逐項結果上線前完成」說明、清單與 Plan 頁的「有缺失」與改善計數；接真實 API；更正紀錄顯示依完成身分鍵保存的原檢查人判定 | `frontend/src/admin/results/`（新增）、`frontend/src/admin/planning/PlanningPage.tsx`（只加「有缺失」標示與結果頁籤入口，依 #363 的內業任務頁檔案責任安排）、`frontend/src/App.tsx`（只加一行路由）、`frontend/src/styles.css`（只加本畫面樣式）、前端測試 | T7 核可；T3、T5、T6、T11（真 API）；FEV T8（內業照片頁籤）；#363（內業任務頁）；T8 先合併 `styles.css` 與 `statusBadge.ts` 後 rebase | CMV-AC24（內業畫面）、AC30、AC31（內業）、AC33、AC36 | #883 |
 | T10 | 真後端走查與示範資料：SQLite 真後端、Vite、無頭瀏覽器從登入開始只靠點擊走完「現場逐項次填寫 → 缺項被擋 → 補齊完成 → 內業登記複查 → 完成後更正 → 內業改標準選『要』重查 → 補查再完成」，保存桌面與 360px 淺色模式截圖；為 #381 的 demo 補結果與改善示範資料；重跑 AC01～AC36 彙整證據 | 走查腳本與截圖放置位置依 #381 實際責任區（`demo/`）；後端 seed；不改產品程式碼 | T1～T9 | CMV-AC01～AC36（彙整）；重點 AC27～AC36 | #884 |
+| T11 | 代登實際檢查人身分鍵：完成端點驗證 ProjectMember id 或外部人員標記與姓名，完成資料保存身分鍵；更正判定從完成紀錄取原檢查人並保存 `is_original_inspector`；補齊同名外部人員、成員本人／代登者與任務重開後歷史穩定性測試 | `backend/app/models/inspection_planning.py`、新增 Alembic migration、`backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/app/services/result_corrections.py`、`backend/tests/api/test_completion_validation.py`、`backend/tests/api/test_result_corrections.py`、`backend/tests/db/test_migrations.py`、PostgreSQL 對應測試 | #878、#879（已完成的原始 T3/T5 實作）；本任務依負責人直接指示調整完成資料契約，不變更 KD-51 | CMV-AC06、AC13、AC36 | #927 |
 
-- 每個任務一個 PR 就能完成，並能單獨驗收；T0 與 T7 沒有產品程式碼。`inspection-planning` 的範圍變更已由負責人直接指示在本規格的 PR 落地，T3、T4、T6 涉及 Task 回應新增欄位與 `has_result` 的部分不必再等裁定；點位保留 `id` 等實作在 `field-evidence` T5，T2 以它為前置。
+- 每個任務一個 PR 就能完成，並能單獨驗收；T0 與 T7 沒有產品程式碼。`inspection-planning` 的範圍變更已由負責人直接指示在本規格的 PR 落地，T3、T4、T6 涉及 Task 回應新增欄位與 `has_result` 的部分不必再等裁定；點位保留 `id` 等實作在 `field-evidence` T5，T2 以它為前置。T11 是 #888 第 32 項負責人直接指示的後端補強，須先於 T8/T9 接真實 API。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋（AC01～AC36 的覆蓋見上表，T10 為總驗收）。
 - 跨規格依賴寫 issue 編號或 PR 編號；T1～T6 的後端任務完成條件含真實後端契約測試，不以前端 mock 代替（[RG-M22](../../review-guidelines.md)）。
 - 全部任務合併後，把本規格改為「已完成」並更新索引，`admin-dashboard` 計畫 T8 依 [KD-66](../../intents/03-decisions-and-stack.md#kd-66) 切換完成數與完成率（最後一個任務的 PR 內一併修改；T10 沒有產品程式碼時另開收尾 task）。
@@ -39,9 +40,10 @@
 - 第 2 波：T2（作答 API，需 T1 與 T0 的 `error.details` 慣例）。
 - 第 3 波：T3（完成驗證，需 T2、T0 與 FEV T3；會動 `inspection_planning.py`，不與 T4 同波）。
 - 第 4 波：T4（標準變更連動，需 T3 與 FEV T5）、T5（完成後更正，新增一支 migration，需 T3 與 FEV T2、T5）。兩者檔案不重疊（T5 只新增檔案與各加一行路由、登記事件）。
-- 第 5 波：T6（改善追蹤，新增一支 migration，需 T4 與 T5 先合併）、T8（現場 UI，需 T7 核可、T5 與 FEV T7）；T6 是後端、T8 是前端，檔案不重疊。
-- 第 6 波：T9（內業 UI，需 T6、T8 與 FEV T8）。
-- 第 7 波：T10（真後端走查）。
+- 第 5 波：T6（改善追蹤，新增一支 migration，需 T4 與 T5 先合併）、T11（代登實際檢查人身分鍵，依 #881 負責人指示新增 migration 與完成／更正回歸）；後端檔案各自獨占。
+- 第 6 波：T8（現場 UI，需 T7 核可、T5、T11 與 FEV T7）；T8 須顯示新的完成身分契約。
+- 第 7 波：T9（內業 UI，需 T6、T8、T11 與 FEV T8）。
+- 第 8 波：T10（真後端走查）。
 
 ## 風險
 
@@ -71,18 +73,51 @@
 
 ## UI 原型與試用腳本
 
-T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列出，不用表格），並連到兩份原型。腳本至少涵蓋：
+兩端沿用系統既有的分層頁面導覽：任務清單→任務詳情→項次清單→
+項次作答／詳情→更正或改善登記。頁首使用「‹ 返回上一層」，主內容採
+單欄卡片與直排項次清單；內業用下拉篩選，不使用橫向頁籤。互動原型只在
+本頁記憶體保留示範資料，不呼叫後端或照片服務。頁面沿用系統深藍頁首、
+淺灰背景、白色卡片、狀態徽章、欄位錯誤與淺深色模式。
 
-1. 現場開始任務，進入一個項次：看標準、填數字與文字實測值，選符合並儲存到下一項。
-2. 選不符合：確認嚴重度與註解此時才出現，故意不填就儲存，確認錯誤在欄位旁、焦點移過去。
-3. 選不適用：只出現原因欄；量不到實測值時改選不適用。
-4. 填到一半離開，確認有未儲存提示；另開裝置修改同一個項次，確認衝突提示並保留自己的草稿。
-5. 還有項次沒填就按完成查核：確認缺項列表、一鍵跳到第一個缺項、照片不足的項次有提示；另試代登：勾選「代登」才出現必填的「實際檢查人」欄。
-6. 全部填好後完成：確認頁內說明（不能重開、只能更正註解、實測值、照片註記與現場版並留下紀錄、有 n 項不符合會標示「有缺失」），完成後畫面唯讀。
-7. 完成後更正：改註解、文字與數字實測值、照片註記、換現場版（數字與換照片必填更正原因），確認更正前的說明、更正紀錄與「更正者是否為原檢查人」的標示；確認不能補拍或刪除照片。
-8. 內業開啟結果頁籤：依項目看結果、篩選不符合與待改善、對不符合項次登記複查（說明必填、已改善必須附照片），全部改善後確認仍標示「有缺失」並顯示「已改善 n／n」，查看更正紀錄與作廢結果；改善狀態的畫面用語（`NOT_IMPROVED` 暫稱「尚未改善」）一併給負責人確認。
-9. 內業改專案標準選「要」重查，回現場看到該項目需要補查。
-10. 以上全部在 360px 手機與鍵盤各走一次。
+現場七項依序為風管法蘭螺栓鎖固、風管吊架間距、消防撒水頭與樑距離、
+電纜線架接地、給水管試壓、配電盤標示、防火填塞。目視項目不要求虛構
+數量欄；吊架標準說明只列「吊架間距 ≤ 240 cm（依施工圖）」；撒水頭
+依任務核定圖說判定；線架記錄接地電阻 Ω，門檻依核定文件；給水試壓
+10 kgf/cm²、持壓 30 分鐘與壓降 ≤ 0.2 kgf/cm² 僅為示範計畫值。嚴重度
+由檢查者依本案要求判定，不從量測值推導通用分類。
+
+- [現場逐項作答原型](ui-field-prototype.html)
+- [內業結果檢視原型](ui-office-prototype.html)
+
+以下 23 步供負責人試用（手機另以 375×667 淺深色檢查）：
+
+1. 兩份原型都在 360px、1280px 與淺色、深色模式檢查主要畫面；確認沒有水平捲動、頁面錯誤、按鈕互相貼住，返回連結格式一致。
+2. 現場任務清單確認兩張任務卡都有專案／查核類型、狀態徽章及「查看任務」；完成卡顯示完成時間與完成者，代登時同時列出實際檢查人。
+3. 可先用「一鍵填好示範資料」跳到後段（7 項可完成、1 項不符合、1 項不適用並附原因），或從空白逐項填寫。項次清單確認照片數用「n／m 張」呈現；照片不足時明確顯示還差幾張及需求張數。
+4. 開啟作答頁確認查核結果外框與卡片一致；選中結果整顆填色並有 ✓；多個實測欄位之間有清楚間距。
+5. 未儲存離開時確認同一黃底警示框含 ⚠、「留在這一項」為主要按鈕、「放棄修改」為次要按鈕。
+6. 觸發版本衝突，確認警示框位於項次最上方，列出對方姓名與職稱、逐欄比較試驗壓力與 30 分鐘壓降、標示差異；合理示範資料須在有嚴重度及不符合原因時顯示「不符合」。
+7. 編輯自己的內容後確認衝突框即時更新；選「用我的內容儲存」但留有必填錯誤時，提示補齊欄位並捲到第一個錯誤；錯誤文字須含欄位名稱，衝突操作列仍在視窗內；改用對方內容前須就地確認，成功後在原處顯示「已改用李大華的內容」。
+8. 在只有實測欄位的情境確認錯誤寫出欄名（例如「請填寫 30 分鐘壓降」）；輸入「1.」與「.5」時分別提示補小數位與前導 0；清空必填值時錯誤顯示在該欄。多個錯誤捲到 DOM 順序第一個欄位並聚焦；各主要按鈕組之間均有足夠間距。
+9. 按「檢查並完成任務」但仍有未完成項次時，確認頁首顯示「還有 N 個項次未完成」，頁面標題為「完成前檢查」，缺項依項次分兩行呈現並可跳回；重新檢查 360px 版面。
+10. 完成前檢查頁的代登區確認為獨立列，勾選框與文字對齊，有「勾選後選擇實際檢查的人」說明，操作按鈕另起一列；實際檢查人選單排除目前登入者。
+11. 選「其他」但未填姓名時不立即顯示錯誤；按第一個「確認完成」才驗證，失敗時不開確認框，確認錯誤明確寫「請填寫外部檢查人姓名」；空白送出時姓名欄標紅並聚焦，修正後錯誤消失。綠色摘要顯示「7 項已填，其中不符合 N 項、不適用 M 項。資料齊全，按下方「確認完成」送出。」；全填完的清單綠框直接附「檢查並完成任務」。
+12. 開啟確認完成框，確認原「確認完成／返回項次清單」按鈕隱藏；按「返回檢查」後按鈕恢復。確認框可返回或明確完成。
+13. 代登完成任務後確認任務上方顯示綠色「任務已完成」，卡片列出完成時間、完成者及「代」實際檢查人；再次開啟唯讀結果。
+14. 完成後與內業清單預設依項次 1～7，可切換「不符合優先」，作廢的舊不符合不參與優先排序，重新整理後記住選擇；非不符合項次不顯示嚴重度。詳情頁確認不符合與嚴重度使用與清單相同的紅色標籤；返回連結一致為「‹ 返回＋上一層名稱」。
+15. 照片區確認新增照片顯示實際加入時間；註記只在有內容時出現在該張照片說明；縮圖列標示 1、2 並框選目前照片，照片可切換；只有 1 張照片時隱藏縮圖列與前後按鈕（內業兩組照片同樣適用）。
+16. 先依第 15 步檢查照片，再開啟「防火填塞」更正不適用原因並儲存，確認詳情更新。開啟更正頁：無實測欄位的項目不顯示「實測值」標題；每張照片有自己的註記欄與縮圖；「換一張照片」按下後才顯示換照片原因欄。
+17. 以代登完成記錄進入更正，確認原檢查人取完成紀錄中的被代登者；更正人不同時顯示「否（原檢查人：姓名）」。每個更正欄位以一行「欄位：改前 → 改後」呈現，再分行列出原因、更正者、是否為原檢查人與時間，成功後附近短暫顯示「已儲存更正」。
+18. 內業專案卡標題為「示範大樓機電工程」，舊任務另標「示範情境：舊任務」。內業任務清單確認項次編號 1～7，照片數與現場版一致；「不符合與待改善」篩選才顯示「不符合 n 項，已改善 m 項」。
+19. 內業嚴重度使用黃／紅色系；詳情標題與清單在「不符合」旁顯示「改善中」或「已改善 ✓」；任務卡同時顯示不符合與已改善數；清單不符合列也顯示一般黃色／嚴重紅色標籤，淺深色對比皆至少 4.5:1。
+20. 檢查作廢後資料：作廢的不符合不計入不符合與已改善數；不符合為 0 時沒有紅色標籤；待補查項次以獨立計數顯示。作廢說明位於詳情頁首提示，頁首顯示目前標準 ≤ 200，舊判定、實測值與舊標準、原因及嚴重度收進「作廢的舊結果」並標「已作廢」；任務卡分行列出「原完成時間」與「重查開始」。
+21. 作廢歷史列出原因、標準變更前後內容、作廢者與時間；詳情不產生重複的無判定結果卡片。
+22. 改善複查歷程合併為一區、預設展開、收合不留空白，最新在上，每筆小卡分三行顯示時間與狀態、說明、登記人與照片數，再附改善照片縮圖；兩組照片前各有「現場照片」「改善照片」小標；登記頁列出上次狀態、時間及登記者；照片標題說明已改善必填至少一張，並可移除最後一張。
+23. 確認「確認重查」使用共用警示框並說明影響項數及任務狀態；確認後顯示並捲入「1 個項次改為待補查，任務回到進行中」；取消與確認後檢查項次計數、待補查狀態與任務卡同步。最後以鍵盤走查主要流程並回頭檢查兩種視窗寬度與色彩模式。
+
+更正與改善登記的未儲存／放棄確認框出現時隱藏原操作列，取消後恢復；「留在登記頁」為主要按鈕。更正照片預覽不塌陷，註記標籤不重疊；實測值分區及欄位標籤沿用作答頁層次。符合項次以「註解」顯示有內容的列，不適用顯示「不適用原因」。
+
+兩端共用警示框、成功確認、錯誤樣式、標籤顏色、按鈕間距、照片縮圖列與返回用語。原型的刷新／關閉頁面提示使用瀏覽器原生 beforeunload；頁內離開、放棄、完成與重新查核都使用畫面內提示框及寫明動作的按鈕。
 
 ## 驗證（Proof）
 
@@ -102,7 +137,7 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 | CMV-AC10 | `test_completion_validation.py`：帶自報欄位的完成請求無效、預檢與完成缺項一致且預檢不改資料 |
 | CMV-AC11 | `test_completion_validation.py` 與 `test_inspection_planning_api.py`：含三種嚴重度仍可完成、Plan 自動完成、`has_defects` 與 `defect_count` |
 | CMV-AC12 | `test_completion_validation.py`：無缺失的任務；`test_results_voiding.py`：作廢結果不計入；資料表沒有 `has_defects` 儲存欄位 |
-| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（數字必填原因），任務維持完成，紀錄可查並含更正者身分快照與是否原檢查人；無變動、舊版本號、不屬該結果的欄位 |
+| CMV-AC13 | `backend/tests/api/test_result_corrections.py`：更正註解、原因、文字與數字實測值（數字必填原因），任務維持完成，紀錄可查並含更正者身分快照、更正時間與依完成紀錄判定的原檢查人（代登者為實際檢查人）；無變動、舊版本號、不屬該結果的欄位 |
 | CMV-AC14 | `test_result_corrections.py`：註記更正、取代現場版（必填原因、儲存只有兩個檔案、內業版重設、非法與雜湊不符不留檔案、`expected_sha256` 過期）、被（測試替身註冊的）已核發報告引用的照片拒絕取代 |
 | CMV-AC15 | `test_result_corrections.py`：帶結果或嚴重度被拒、無結果項次、新增刪除照片被鎖、取消被拒；`test_route_access.py` 與路由清單檢查除 KD-55 觸發外沒有重開端點；`IN_PROGRESS` 使用更正端點被拒 |
 | CMV-AC16 | `test_result_corrections.py`：U1～U4 與 Admin 矩陣、已取消與封存 Plan、更正紀錄讀取 |
@@ -110,16 +145,16 @@ T7 完成時，於此段補上負責人核可的試用腳本（逐步編號列�
 | CMV-AC18 | `test_result_follow_ups.py`：照片與說明規則、目標不合法、回應與資料表沒有期限或通知欄位；改善照片不計入覆蓋數 |
 | CMV-AC19 | `test_result_follow_ups.py` 與 `test_planning_query_counts.py`：三個計數在 Task、清單、Plan 詳情一致，全部改善後 `has_defects` 仍為真；查詢數不隨任務數成長 |
 | CMV-AC20 | `test_result_follow_ups.py`：權限與狀態矩陣 |
-| CMV-AC21 | `backend/tests/api/test_results_voiding.py` 與 `test_inspection_planning_api.py`：選「要」同交易作廢結果與改善登記、Y 項目不變、Task 與 Plan 退回、補查清除旗標、中途失敗回滾 |
+| CMV-AC21 | `backend/tests/api/test_results_voiding.py` 與 `test_inspection_planning_api.py`：選「要」同交易作廢結果與改善登記、Y 項目不變、Task 與 Plan 退回、補查清除旗標、中途失敗回滾；確認作廢不計入缺失／改善數、零缺失不顯示紅標籤，待補查獨立計數 |
 | CMV-AC22 | `test_results_voiding.py`：選「不要」結果仍對得上同一項次與實測欄位且不接受增減項次、尚無結果也無照片直接用新快照、只有照片也作廢並標待重查、已取消任務恢復的同一交易才作廢、`has_result` 含結果與有效照片、選「要」時被刪除的點位連同結果作廢 |
 | CMV-AC23 | `backend/tests/db/test_inspection_results.py`：追溯查詢、唯一約束；`test_completion_validation.py` 修改範本與專案副本後驗證結果不變 |
 | CMV-AC24 | `backend/tests/db/test_migrations.py`：升級前已完成與進行中的 Task 狀態不變；`test_results_read.py` 空結構；`test_completion_validation.py` 進行中舊任務須補齊；前端測試斷言現場與內業畫面對無逐項結果的已完成任務顯示說明 |
 | CMV-AC25 | `test_completion_validation.py` 與 `backend/tests/contract/test_route_access.py`：只有 `:complete` 能令 Task 成為已完成；通用更新端點拒絕寫狀態；儀表板切換由 `admin-dashboard` T8 驗收 |
 | CMV-AC26 | `test_result_corrections.py`、`test_result_follow_ups.py`：兩個事件的內容與交易回滾；事件目錄測試確認已登記 |
-| CMV-AC27 | 前端元件測試加無頭瀏覽器在 360、390、768 px 驗證觸控目標、無水平捲動、依賴欄位、必填標示、錯誤聚焦、離開提示、鍵盤路徑與無技術資訊；保存截圖 |
-| CMV-AC28 | 前端元件測試加無頭瀏覽器：完成確認說明的 n 取自預檢、缺項列表與跳到缺項、輸入保留、完成後唯讀與「有缺失」；真後端驗證 422 的 `problems` 被正確對應 |
-| CMV-AC29 | 前端元件測試加無頭瀏覽器：更正入口與說明、可改欄位範圍、結果與嚴重度不可改、不具權限者無入口；iPhone 實機走一次現場流程（AC27～AC29） |
-| CMV-AC30 | 前端元件測試加無頭瀏覽器在桌面與 360px 驗證分組、篩選、作廢標示、登記複查的欄位錯誤與計數更新、未儲存提示、沒有限期與通知控制項；保存截圖 |
+| CMV-AC27 | 前端元件與瀏覽器驗證 360/390/768/1280px：直排清單、作答順序、條件欄位、即時錯誤、離開提示、衝突比較、代登、缺項彙總、完成狀態與手機按鈕並排；保存指定畫面淺深色截圖 |
+| CMV-AC28 | 瀏覽器驗證缺項依項次去重、每項一行合併、缺項計數、全部完成成功提示與完成缺失數；真後端 422 problems 契約沿用 API 驗證 |
+| CMV-AC29 | 瀏覽器驗證完成後唯讀清單、缺失排序、項次詳情、更正頁、只記錄變更欄位、照片與原檢查人情境 |
+| CMV-AC30 | 瀏覽器驗證內業下拉篩選、項次詳情、改善登記頁、即時欄位錯誤、複查歷程與照片對照、作廢結果待補查留在同一項次；保存桌面與手機淺深色截圖 |
 | CMV-AC31 | 以真實後端的前端契約測試：填寫、讀回、預檢、完成、更正、登記複查被後端接受並能讀回，缺項與欄位錯誤正確對應；不使用 mock 回應 |
 | CMV-AC32 | `test_completion_validation.py`：完成與作答並行請求序列化，SQLite 與 PostgreSQL 各跑一次 |
 | CMV-AC33 | 前端測試斷言任務清單、現場詳情、內業結果頁與 Plan 頁都走 `statusBadge` 的「有缺失」標示；真後端走查截圖 |
