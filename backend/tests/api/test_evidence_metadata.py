@@ -143,6 +143,57 @@ def test_canvas_shaped_jpeg_preserves_sha_replay_and_disabled_office(
     assert len(list(LocalStorage(root).iter_keys())) == 2
 
 
+@pytest.mark.parametrize(
+    "tail",
+    [
+        b"\x00",
+        b" \n",
+        b"\xff\xd9",
+        b"\xff\xd8\xff\xd9",
+        b"PRIVATE-TRAILING-MARKER" * 50_000,
+    ],
+    ids=["nul", "whitespace", "second_eoi", "second_image", "bulk"],
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_trailing_data_after_eoi_is_rejected_without_artifacts(
+    db_session, make_client, monkeypatch, tmp_path, enabled, tail
+):
+    """FEV-R06：EOI 後任何位元組都拒收，不因圖層開關而放行。"""
+    root = tmp_path / "photos"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(root))
+    world, task, item, point = _ready(db_session, make_client)
+    data = _jpeg() + tail
+    response = _upload(
+        world,
+        task,
+        item,
+        point,
+        data,
+        uuid4(),
+        layer=json.dumps({"enabled": enabled}),
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "evidence.invalid_image"
+    assert response.json()["error"]["details"] == {"reason": "trailing_data"}
+    assert db_session.scalar(select(func.count(Evidence.id))) == 0
+    assert db_session.scalar(select(func.count(EvidenceVariant.id))) == 0
+    assert not list(LocalStorage(root).iter_keys())
+
+
+def test_jpeg_ending_exactly_at_eoi_still_uploads(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """FEV-R06：以 EOI 結尾的正常 JPEG 不受尾端規則影響。"""
+    root = tmp_path / "photos"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(root))
+    world, task, item, point = _ready(db_session, make_client)
+    data = _jpeg()
+    assert data.endswith(b"\xff\xd9")
+    response = _upload(world, task, item, point, data, uuid4())
+    assert response.status_code == 201, response.text
+    assert len(list(LocalStorage(root).iter_keys())) == 2
+
+
 def test_sha_is_checked_before_metadata(
     db_session, make_client, monkeypatch, tmp_path
 ):

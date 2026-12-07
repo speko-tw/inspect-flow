@@ -499,7 +499,17 @@ def test_replace_two_versions_idempotency_source_and_office_reset(
 
 
 @pytest.mark.parametrize(
-    "failure", ["reason", "jpeg", "sha", "stale", "audit", "delete", "commit"]
+    "failure",
+    [
+        "reason",
+        "jpeg",
+        "trailing",
+        "sha",
+        "stale",
+        "audit",
+        "delete",
+        "commit",
+    ],
 )
 def test_replacement_failure_leaves_rows_and_files_unchanged(
     db_session,
@@ -515,6 +525,9 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
         changes["reason"] = " "
     elif failure == "jpeg":
         changes["content"] = b"not a jpeg"
+    elif failure == "trailing":
+        # FEV-R06：EOI 後的資料不得經更正取代混入新 FIELD。
+        changes["content"] = _jpeg() + b"\x00trailing"
     elif failure == "sha":
         changes["sha256"] = "0" * 64
     elif failure == "stale":
@@ -559,6 +572,13 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
         if failure == "stale":
             assert response.json()["current"] == {
                 "sha256": w["photo"]["variants"]["field"]["sha256"]
+            }
+        if failure == "trailing":
+            assert response.json()["error"]["code"] == (
+                "evidence.invalid_image"
+            )
+            assert response.json()["error"]["details"] == {
+                "reason": "trailing_data"
             }
     assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == old_files
     assert _history(w)["items"] == []

@@ -57,7 +57,7 @@
 | FEV-R03 | 後端**必須**在保存現場版的同一請求內產生初版內業版，兩者同一個資料庫交易寫入，任一失敗則整筆不保存。內業版**必須**由現場版產生：先套用編修參數（預設等同重設），再依 FEV-R22 的圖層設定合成（關閉時沒有標示；合法圖層放不下依 FEV-R22 通用容納規則退讓或暫不合成）；現場版**不得**加標示，也**不得**被改動。內業人員**得**再編修內業版：前端只做預覽，後端依相對於現場版的影像參數與另存的圖層資料重產內業版並直接更新內業版本身。任務完成後取代現場版是例外，由 `completion-validation` 的更正上傳處理（[CMV-R11](../completion-validation/spec.md#需求)），現場版被取代後內業版依本條與 FEV-R22 重新產生初始內業版。依負責人 #95 裁定，被已核發報告引用照片的該版內容由報告檔與快照固定；草稿引用不新增鎖。內業版編修，以及其他照片異動，仍須通過既有權限與狀態守門；核發引用相關的刪除／現場版替換守門見 FEV-R10。草稿照片異動後標示過期並於核發前重新產生（凍結方式與保存位置依 `report-delivery` 規格）。見 FEV-R10。 | 必須／得／不得 | [KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[PR-05](../../intents/02-principles.md#pr-05)、[負責人補充（FEV-Q1，2026-10-10）](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093900115)；同步產生、參數表示與重新產生方式為規格設計 |
 | FEV-R04 | 每張非總覽照片**必須**對應同一查核項目下一個以上的查核項次（一張照片得覆蓋多個項次）；總覽照片屬於查核項目，不對應項次。項次的照片覆蓋數是對應到該項次、未刪除且未作廢的非總覽照片數；覆蓋數達到該項次需求快照的照片需求 `min_count`（至少 1）即達標。總覽照片**得**選拍、可有多張、**不計入**覆蓋數；照片張數**不設**上限；改善照片（[CMV-R13](../completion-validation/spec.md#需求)）不對應項次、也不是總覽，是上述「非總覽照片對應一個以上項次」的例外，同樣不計入覆蓋數。系統**必須**提供覆蓋計算（以目前的 Task Requirement Snapshot 為準），並讓 0.7.x 完成驗證沿用同一計算。項次以穩定識別（`source_point_id`）對應：專案查核項目 PATCH 的點位與實測欄位帶 `id` 以保留身分（有 `id` 的更新、沒有的新增、缺席的刪除），文字更正與重排後，照片仍指到同一個項次；選「要」時被刪除的點位隨項目一併作廢，選「不要」時 API 不接受增減項次（[IP-R13](../inspection-planning/spec.md#需求)；負責人裁定 [FEV-Q12](#fev-q12)）。 | 必須／得／不得 | [KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[TPL-R07](../template-system/spec.md#需求)、[#105 留言](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-5977919739)、[負責人裁定（2026-10-10，第 1 題）](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6094452625)、[負責人直接指示（2026-10-10）](https://github.com/speko-tw/inspect-flow/issues/105#issuecomment-6093842135)；限同一查核項目、`min_count` 達標語意為規格設計，見 [FEV-Q2](#fev-q2)、[FEV-Q4](#fev-q4) |
 | FEV-R05 | 每張照片（總覽與佐證項次）**得**有文字註記；有填寫就保存，留白則不顯示。註記屬於 `Evidence` 本身，現場版與內業版共用同一份，內業編修內業版不影響註記。註記上限 500 字元。 | 得／必須 | [KD-50](../../intents/03-decisions-and-stack.md#kd-50)；「現場版與內業版之間如何沿用」依 KD-50 狀態段交由規格確認，採共用同一份為規格設計；字元上限為規格設計 |
-| FEV-R06 | 上傳端點**必須**使用 `multipart/form-data`；單檔上限預設 30 MB（30 × 1024 × 1024 位元組），得由設定檔調整，超過時串流中即拒收、不保存任何檔案。後端**必須**驗證內容確為可解碼的 JPEG 並受解碼像素上限約束；新上傳的現場版長邊**不得**超過 2560 px，後端讀取檔頭尺寸後、完整解碼前即拒絕超限影像（D2），**必須**以請求帶的 SHA-256 核對收到的內容，不符則拒收；**必須**自行計算並保存現場版與內業版的 SHA-256。驗 SHA 後，新 FIELD 若含 APP1（EXIF／XMP）、APP13（IPTC／Photoshop）或 COM 段，回 422 `evidence.invalid_image`、`details: {"reason": "metadata"}`；其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組。任何失敗**不得**留下 `Evidence` 記錄或孤兒檔案。 | 必須／得／不得 | [KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[API-R04](../api-conventions/spec.md#需求)；JPEG 限制、像素上限、請求雜湊核對與錯誤碼為規格設計 |
+| FEV-R06 | 上傳端點**必須**使用 `multipart/form-data`；單檔上限預設 30 MB（30 × 1024 × 1024 位元組），得由設定檔調整，超過時串流中即拒收、不保存任何檔案。後端**必須**驗證內容確為可解碼的 JPEG 並受解碼像素上限約束；新上傳的現場版長邊**不得**超過 2560 px，後端讀取檔頭尺寸後、完整解碼前即拒絕超限影像（D2），**必須**以請求帶的 SHA-256 核對收到的內容，不符則拒收；**必須**自行計算並保存現場版與內業版的 SHA-256。驗 SHA 後，新 FIELD 若含 APP1（EXIF／XMP）、APP13（IPTC／Photoshop）或 COM 段，回 422 `evidence.invalid_image`、`details: {"reason": "metadata"}`；其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組。新 FIELD 的 JPEG 在 EOI（`FFD9`）之後**不得**有任何位元組（不容許結尾補零或空白），否則回 422 `evidence.invalid_image`、`details: {"reason": "trailing_data"}`；此規則同樣適用現場上傳、改善上傳與完成後更正取代，已保存的舊照片不追溯。任何失敗**不得**留下 `Evidence` 記錄或孤兒檔案。 | 必須／得／不得 | [KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[API-R04](../api-conventions/spec.md#需求)；JPEG 限制、像素上限、請求雜湊核對與錯誤碼為規格設計 |
 | FEV-R07 | 每次上傳**必須**帶前端產生的 UUID 冪等鍵。同一任務內同一鍵再次送達且請求指紋相同，後端**必須**回傳原結果、不建立第二筆照片；請求指紋包含現場版的 SHA-256、`item_id`、`is_overview`、`point_ids` 集合、`caption`、`captured_at`、`capture_source`、`field_edit` 與正規化後的現場 `layer` 設定。同一鍵但指紋不同（包含只改了註記、項次或 layer），**必須**拒絕，不得靜默忽略新欄位；並行的相同請求只能產生一筆照片。重放先驗證登入與權限，再比對冪等鍵，才檢查 Plan 封存與任務狀態。 | 必須 | [KD-63](../../intents/03-decisions-and-stack.md#kd-63)；指紋範圍、比對範圍、重放順序與錯誤碼為規格設計 |
 | FEV-R08 | 前端上傳失敗時，照片**必須**留在畫面上；遇可重試的失敗（網路中斷、逾時、5xx、408、429）**必須**自動重試 3 次並採指數退避，之後顯示手動重送；重試與重送一律沿用同一個冪等鍵與同一份現場版。其他 4xx 不重試，依錯誤說明處理。上傳中或有失敗待重送的照片時，站內導覽**必須**使用頁內確認框顯示「照片尚未上傳，請勿關閉頁面」，取消後保留待上傳內容；關閉分頁或重新整理則只註冊 `beforeunload` 使用瀏覽器內建提示，文字不可自訂，行動端不保證觸發。0.6.x **不得**做離線佇列、不得把待上傳照片寫入持久儲存、不得註冊快取型 Service Worker。 | 必須／不得 | [KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[FUI-R09](../field-ui/spec.md#需求)；退避時程與可重試分類為規格設計 |
 | FEV-R09 | 照片寫入動作**必須**依任務狀態限制：上傳、修改註記與對應、刪除只在 `IN_PROGRESS` 且所屬 Plan 未封存時允許；內業版編修在 `IN_PROGRESS` 與 `COMPLETED` 允許；`DRAFT` 對現場不可見；`CANCELLED` 與封存 Plan 下一律唯讀；讀取不受狀態限制（`DRAFT` 除外）。後端**必須**覆核，不得只靠前端隱藏控制項。多個條件同時不成立時，依[檢查順序](#檢查順序)回應，每個情境只會有一個錯誤碼。改善照片是例外：它在 `COMPLETED` 的任務可以上傳，要 `inspection_result.follow_up`（[CMV-R13](../completion-validation/spec.md#需求)）。 | 必須 | [STM-R01](../state-machines/spec.md#需求)、[STM-R13](../state-machines/spec.md#需求)、[STM-R16](../state-machines/spec.md#需求)、[FUI-R03](../field-ui/spec.md#需求)、[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；各狀態的允許範圍與檢查順序為規格設計，見 [FEV-Q3](#fev-q3)、[FEV-Q5](#fev-q5) |
@@ -162,7 +162,7 @@
 | GET | `/api/v1/field/inspection-tasks/{task_id}/photos` | 現場照片清單（只含有效照片，不含作廢與已刪除）；cursor 分頁，`limit` 預設 50、上限 100；可選 `item_id` | 同上 |
 | GET | `/api/v1/inspection-tasks/{task_id}/photos` | 內業照片清單，含作廢與已刪除；可選 `item_id`、`voided`、`deleted` 篩選；cursor 分頁 | `evidence.read` |
 | GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 內業單張詳情，含兩版資訊、layer 設定、合成結果、覆寫提示及此照片的圖層修改歷程 | `evidence.read` |
-| GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/image` | 串流圖片；`variant=field\|office`（預設 `field`），可選 `max_edge`（長邊像素，範圍 64～4096，超出回 422（欄位驗證錯誤），大於原圖長邊時不放大；即時縮放、不落地） | `variant=field` 要 `inspection_task.inspect` 或 `evidence.read`；`variant=office` 要 `evidence.read` |
+| GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/image` | 串流圖片；`variant=field\|office`（預設 `field`），可選 `max_edge`（長邊像素，範圍 64～4096，超出回 422（欄位驗證錯誤），大於原圖長邊時不放大但仍重新編碼；即時縮放、不落地） | `variant=field` 要 `inspection_task.inspect` 或 `evidence.read`；`variant=office` 要 `evidence.read` |
 | PATCH | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 修改註記與對應項次；總覽屬性與所屬項目不可改，要改就刪除重拍 | 拍照者且具 `inspection_task.inspect`，或 `evidence.manage`；Task `IN_PROGRESS` |
 | DELETE | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 軟刪除 | 同上；Task `IN_PROGRESS`、未作廢、未被核發報告引用 |
 | PUT | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/office-version` | 內業編修：以相對於現場版的參數重新產生並更新內業版；預設參數等同重設 | `evidence.manage`；Task `IN_PROGRESS` 或 `COMPLETED`、未作廢、未刪除 |
@@ -177,14 +177,14 @@
 
 **後端重現契約**：`straighten` 單位是**度**，順時針正值；後端先換算 `a = straighten × π / 180` 弧度。處理順序固定為 90° 旋轉、拉直、裁切、亮度、圖層。90° 旋轉先決定工作框 W／H；拉直採雙線性插值並以 `max(cos(a)+H/W×abs(sin(a)), cos(a)+W/H×abs(sin(a)))` 等比填滿該工作框，維持 W／H、不留空角。`crop` 為拉直後工作框 0～1 正規化範圍；固定取整函數 `Q(t)=floor(t+0.5)`（正數四捨五入），左／上界為 `Q(x×W)`／`Q(y×H)`，右／下界為 `Q((x+width)×W)`／`Q((y+height)×H)`，輸出寬／高為兩界之差；取整後每邊至少 64px，不得超界。亮度輸入 v 維持 −100～+100，倍率為 **`1 + v/200`（0.5～1.5）**，每個 RGB 色值乘倍率後依 Q 取整並限制 0～255，避免端點變成不可回復的全黑。OFFICE 永遠由 FIELD 重產，不反覆編碼舊 OFFICE。
 
-同一 FIELD 位元組、影像參數、來源／覆寫、圖層設定與合成尺寸基準、規則／字型版本與時區，在同一版本影像函式庫及固定 JPEG 編碼選項下，後端重產結果**必須逐位元相同**；不得把本次處理時間等不固定值寫入影像。前端預覽與後端允許視覺差異，前端／原型像素或雜湊不是驗收基準；原型亮度倍率僅為示意，產品以本契約為準。影像參數為預設，且（圖層關閉或依通用容納規則暫不合成）時，OFFICE 複製 FIELD 位元組，仍保存獨立兩版；其他依 D5 編碼。下載與報告直接使用保存的 OFFICE 檔，不在讀取時重新合成；`max_edge` 只縮放該保存影像、不重畫圖層、不落地。
+同一 FIELD 位元組、影像參數、來源／覆寫、圖層設定與合成尺寸基準、規則／字型版本與時區，在同一版本影像函式庫及固定 JPEG 編碼選項下，後端重產結果**必須逐位元相同**；不得把本次處理時間等不固定值寫入影像。前端預覽與後端允許視覺差異，前端／原型像素或雜湊不是驗收基準；原型亮度倍率僅為示意，產品以本契約為準。影像參數為預設，且（圖層關閉或依通用容納規則暫不合成）時，OFFICE 複製 FIELD 位元組，仍保存獨立兩版；其他依 D5 編碼。下載與報告直接使用保存的 OFFICE 檔，不在讀取時重新合成；`max_edge` 只縮放該保存影像、不重畫圖層、不落地；帶 `max_edge` 的回應**一律重新編碼**（即使 `max_edge` 不小於原圖長邊、不需縮小），輸出不含保存檔的任何尾端資料，不串流保存檔位元組；不帶 `max_edge` 的原尺寸路徑維持回傳保存版本，位元組不變。
 
 圖層資料更新、OFFICE 新檔切換、舊檔移除與稽核同一交易處理；任何失敗保留原圖層與兩版。圖層變動寫 `evidence.layer_updated`，並保留每次套用必寫的 `evidence.office_version_edited`。重設影像只還原旋轉／拉直／裁切／亮度，不清除已存圖層或文字；復原一步、比較與視窗縮放／平移不進 API、不建立影像版本。現場縮圖的前端圖層預覽不改 image API 的 FIELD／OFFICE 權限。
 
 **錯誤**（遵守 [API-R07](../api-conventions/spec.md#需求)；以條列呈現，不另設錯誤碼對照表，錯誤碼的唯一清單是程式內的 `ErrorCode`）：
 
 - 413 `evidence.file_too_large`：超過單檔上限
-- 422 `evidence.invalid_image`：上傳不是可解碼的 JPEG，新上傳現場版超過 2560 px 長邊，或上傳／讀取超過目前解碼像素上限，`error.details` 為物件，`error.details.reason` 以 `format`／`pixels`／`decode` 區分
+- 422 `evidence.invalid_image`：上傳不是可解碼的 JPEG，新上傳現場版超過 2560 px 長邊，或上傳／讀取超過目前解碼像素上限，`error.details` 為物件，`error.details.reason` 以 `format`／`pixels`／`decode`／`metadata`／`trailing_data` 區分
 - 422 `evidence.sha256_mismatch`：請求雜湊與收到的內容不符（常見於傳輸中斷）
 - 422 `evidence.invalid_target`：項目不屬於該 Task、項次不屬於該項目、非總覽未帶項次、總覽帶了項次
 - 422 `evidence.invalid_edit`：編修參數超出範圍
@@ -258,7 +258,7 @@
 | FEV-AC04 | 一個查核項目有項次 A（`min_count` 1）、B（`min_count` 2），另有總覽照可選 | 逐步上傳：只對 A 一張；一張同時對應 A、B；再對 B 一張；最後上傳多張總覽與超過需求的多張 | 覆蓋狀態依序正確（A 達標、B 還缺 1 張、B 達標）；一張照片覆蓋多個項次可行；總覽不計入覆蓋數；張數超過 `min_count` 與一百張以上都不被拒；`all_points_satisfied` 在全部項次達標時為 `true` | FEV-R04 |
 | FEV-AC05 | 上傳時 `item_id` 或 `point_ids` 不合法 | 送出：非總覽未帶項次；總覽帶項次；項次屬於另一個項目；項目屬於另一個 Task | 皆回 422 `evidence.invalid_target`，不留下記錄或檔案 | FEV-R04、R06 |
 | FEV-AC06 | 照片附註記，另一張留白 | 上傳後經現場、內業兩種視圖讀取，內業再編修內業版 | 兩個視圖讀到同一份註記；留白為空；編修內業版後註記不變；註記超過 500 字元回 422；註記以文字保存，不影響圖片 | FEV-R05 |
-| FEV-AC07 | 上傳檔分別為 30 MB 以內、剛好超過上限、非 JPEG（PNG 或偽裝副檔名）、毀損 JPEG、超過像素上限；另將可調上限設定調小；長邊 2560／2561 px 的橫拍與直拍 JPEG；含 APP1／APP13／COM 及其他 APPn，以及只含 JFIF／ICC 的 canvas 形狀 JPEG；升級前已有長邊超過 2560 px 的兩版 | 各上傳一次；讀取及內業編修既存大圖 | 上限內且長邊至多 2560 px 成功；超過單檔上限回 413 `evidence.file_too_large` 且不保存任何檔案；其餘回 422 `evidence.invalid_image`；2561 px 兩方向均在完整解碼前拒絕、`details.reason` 為 `pixels`，2560 px 兩方向成功；APP1／APP13／COM 在驗 SHA 後回 422、`details.reason` 為 `metadata`，不重編碼；其他 APPn（含 JFIF／ICC）通過且 SHA、冪等重放及圖層關閉時兩版位元組不變；調整設定後可調上限隨之改變；每次失敗都沒有 `Evidence` 記錄與孤兒檔。既存大圖仍依原規則讀取兩版／縮圖及編修 OFFICE，不追溯拒絕，FIELD 不變且仍只留兩檔 | FEV-R06、R17；D2 |
+| FEV-AC07 | 上傳檔分別為 30 MB 以內、剛好超過上限、非 JPEG（PNG 或偽裝副檔名）、毀損 JPEG、超過像素上限；另將可調上限設定調小；長邊 2560／2561 px 的橫拍與直拍 JPEG；含 APP1／APP13／COM 及其他 APPn，以及只含 JFIF／ICC 的 canvas 形狀 JPEG；EOI 之後帶 1 個位元組與大量資料的 JPEG（現場上傳與更正取代）；升級前已有長邊超過 2560 px 的兩版 | 各上傳一次；讀取及內業編修既存大圖 | 上限內且長邊至多 2560 px 成功；超過單檔上限回 413 `evidence.file_too_large` 且不保存任何檔案；其餘回 422 `evidence.invalid_image`；2561 px 兩方向均在完整解碼前拒絕、`details.reason` 為 `pixels`，2560 px 兩方向成功；APP1／APP13／COM 在驗 SHA 後回 422、`details.reason` 為 `metadata`，不重編碼；其他 APPn（含 JFIF／ICC）通過且 SHA、冪等重放及圖層關閉時兩版位元組不變；EOI 後有任何位元組在驗 SHA 後回 422、`details.reason` 為 `trailing_data`，且沒有 `Evidence` 記錄與孤兒檔；調整設定後可調上限隨之改變；每次失敗都沒有 `Evidence` 記錄與孤兒檔。既存大圖仍依原規則讀取兩版／縮圖及編修 OFFICE，不追溯拒絕，FIELD 不變且仍只留兩檔 | FEV-R06、R17；D2 |
 | FEV-AC08 | 請求帶的 `sha256` 與檔案內容不符（模擬傳輸中斷） | 上傳 | 回 422 `evidence.sha256_mismatch`，不保存；內容相符時資料庫保存的現場版與內業版雜湊正確 | FEV-R06 |
 | FEV-AC09 | 同一冪等鍵 | 依序：重複上傳同一份請求；用同一鍵上傳不同內容；用同一鍵但只改註記或項次；用同一鍵但只改 layer 的開關或角落；另一個使用者用同一鍵；同鍵的兩個並行請求；原照片刪除後再重放 | 重複上傳回 200 與原結果，只有一筆照片；不同內容、只改註記／項次或只改 layer（指紋不同）都回 409 `evidence.idempotency_conflict`，原照片不變；他人使用同鍵回 409；並行請求只產生一筆；已刪除者重放回 409 `evidence.photo_deleted`；重放時 Task 已不是 `IN_PROGRESS` 仍回原結果 | FEV-R07 |
 | FEV-AC10 | 前端上傳時後端依序回應網路中斷（或 5xx）三次後恢復；另一情境為持續失敗 | 現場人員上傳 | 前端自動重試三次、間隔依指數退避；第四次成功時只有一筆照片；持續失敗時顯示手動重送且照片仍在畫面上；手動重送沿用同一冪等鍵與同一份內容，成功後仍只有一筆；4xx（413、422、403、409）不自動重試並顯示對應說明 | FEV-R07、R08 |
@@ -291,7 +291,7 @@
 | FEV-AC37 | 內業完整編修器；同一 FIELD位元組、影像參數、圖層／來源／覆寫及尺寸基準、規則／字型／時區與固定編碼環境 | 走八把手、雙指、比例鎖、旋轉、±15度拉直、亮度端點、重設／復原／比較與鍵盤；後端以相同輸入在同版影像函式庫重產兩次 | UI 三分頁與 44px 控制、各拖曳鍵盤替代成立；前端狀態不增版。後端依度轉弧度、雙線性插值、固定 Q 四捨五入裁切、1+v/200亮度及合成順序，兩次 JPEG逐位元相同（完整位元組／SHA-256比對）；不以與前端預覽視覺相同或像素比對驗收。FIELD不變、始終兩版 | FEV-R16、R25 |
 | FEV-AC38 | 現場兩個入口與合法 JPEG；同一冪等鍵 | 分別用 camera／library 上傳，壓縮前讀有效／缺少／不可解析 EXIF 時間；另只改來源重送、缺少或偽造來源值 | 兩來源皆可接受，讀到的拍攝時間轉 UTC、讀不到為空且 EXIF 不保存；來源存入 metadata 與指紋，同鍵只改來源回冪等衝突（409），不新增照片；來源缺少／非法列舉／型別錯誤回欄位驗證錯誤（422） | FEV-R02、R07、R26 |
 | FEV-AC39 | library 且時間接近、camera 且時間空、camera 且時間差 >600 秒，另有 camera／有時間／差 <=600 秒對照 | 上傳後讀內業清單／詳情與現場視圖，含前後時間差、恰 600 秒及超過一秒；檢視標示板 | 三個真值條件各自觸發 is_non_realtime_capture；相簿顯示相簿匯入，其他真值顯示非即時拍攝；對照為 false，恰 600 秒不因差距觸發。現場 JSON 無衍生 key、畫面無 badge。合法時間差不擋上傳，標示板檢驗時間仍為伺服器上傳時間，不以 EXIF 取代 | FEV-R22、R26、R27 |
-| FEV-AC40 | 已合法上傳的 FIELD／OFFICE；分別破壞儲存檔、截斷 JPEG、模擬 open／read I/O 錯誤，另在上傳後調低像素上限 | 讀縮圖與原尺寸（含不放大的 max_edge） | 毀損、截斷與回應前 I/O 錯誤均回 500 `server.internal_error` 共用格式，warning 含 evidence id、不含檔案內容與儲存鍵；像素超限均回 422 `evidence.invalid_image`、`details.reason` 為 `pixels`；失敗關閉檔案，正常原尺寸位元組不變且不留第三檔 | FEV-R06、R17 |
+| FEV-AC40 | 已合法上傳的 FIELD／OFFICE；分別破壞儲存檔、截斷 JPEG、模擬 open／read I/O 錯誤，另在上傳後調低像素上限 | 讀縮圖與原尺寸（含不需縮小的 max_edge） | 毀損、截斷與回應前 I/O 錯誤均回 500 `server.internal_error` 共用格式，warning 含 evidence id、不含檔案內容與儲存鍵；像素超限均回 422 `evidence.invalid_image`、`details.reason` 為 `pixels`；失敗關閉檔案，正常原尺寸位元組不變且不留第三檔；含尾端資料的既存小圖帶 `max_edge`（含不小於原圖長邊）回重新編碼的 JPEG，大小遠小於保存檔且不含尾端位元組，原尺寸路徑仍回保存位元組 | FEV-R06、R17 |
 
 ## 規格設計清單
 
@@ -300,7 +300,7 @@
 | 編號 | 設計 | 理由 |
 |---|---|---|
 | D1 | 現場僅 90° 旋轉、−100～+100 亮度與比較；內業才有自由裁切、比例鎖、±15°拉直、重設與復原。後端影像順序為旋轉、拉直、裁切、亮度，再合成圖層 | 現場少操作；內業精修。負責人 #795 及追加 |
-| D2 | 前端壓縮為 JPEG，長邊不超過 2560 px、品質 0.85；後端只收 JPEG，並在完整解碼前驗證新 FIELD 長邊不超過 2560 px；不保存 EXIF 與原始檔名；新 FIELD 驗 SHA 後只拒收 APP1、APP13、COM，其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組 | 手機照片通常數 MB，壓縮後遠低於 30 MB 上限；伺服器同樣驗證長邊，避免直接 API 繞過前端而放大內業編修寫鎖成本（#820）。Chrome canvas 不帶 EXIF；Safari／WebKit canvas 可能加入 APP1／APP13，故前端依 R02 剝除，後端仍拒絕直接 API 傳入的 metadata |
+| D2 | 前端壓縮為 JPEG，長邊不超過 2560 px、品質 0.85；後端只收 JPEG，並在完整解碼前驗證新 FIELD 長邊不超過 2560 px；不保存 EXIF 與原始檔名；新 FIELD 驗 SHA 後只拒收 APP1、APP13、COM，其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組 | 手機照片通常數 MB，壓縮後遠低於 30 MB 上限；伺服器同樣驗證長邊，避免直接 API 繞過前端而放大內業編修寫鎖成本（#820）。Chrome canvas 不帶 EXIF；Safari／WebKit canvas 可能加入 APP1／APP13，故前端依 R02 剝除，後端仍拒絕直接 API 傳入的 metadata；EOI 後的資料不屬任何 JPEG 段，解碼器與 metadata 檢查都會略過，只會被原樣保存下載，故一併拒收（#944） |
 | D3 | 即拍相機為主，另提供相簿入口；capture 僅提示，iOS 可仍選相簿，不自建即時取景或宣稱能阻止匯入 | 相簿與缺少／差距過大的拍攝時間由內業標示，不擋證據上傳；來源欄位記錄入口，非拍攝真偽證明 |
 | D4 | 兩版與圖層資料同交易；FIELD 乾淨，OFFICE 按每張開關及設定合成，不延伸畫布；原始來源固定、三欄覆寫另存 | 只存兩版，完整來源不被更正顯示內容覆蓋 |
 | D5 | 內業由 FIELD 重產；旋轉→拉直→裁切→亮度→圖層；影像參數為預設，且（圖層關閉或通用容納規則暫不合成）時複製 FIELD 位元組；其他固定品質90 JPEG，後端同版函式庫逐位元重現 | 避免反覆壓縮；圖層開關是使用者資料 |
@@ -310,7 +310,7 @@
 | D9 | 冪等指紋包含原欄位、必填 capture_source 與正規化現場layer開關／角落，同鍵不同設定拒絕；現場不接受精細設定或覆寫 | 同鍵不同請求可能是客戶端錯誤，拒絕比靜默忽略新欄位安全；正規化避免鍵序／省略預設值造成誤判，重放不因任務後續狀態改變失敗 |
 | D10 | 退避為約 1 秒、2 秒、4 秒並加上隨機抖動；可重試：網路中斷、逾時、5xx、408、429；其餘 4xx 不重試；有失敗或待上傳照片時，離開頁面前提示 | 讓暫時性失敗自癒，永久錯誤不浪費重試 |
 | D11 | 現場寫入限 `IN_PROGRESS`；內業版編修含 `COMPLETED`；取消與封存唯讀；新增 `evidence.read`、`evidence.manage`；拍照者或內業可改刪 | 內業整理常發生在現場完成之後；KD-62 指明「拍照者或內業」 |
-| D12 | 縮圖用 `max_edge` 在讀取時即時產生、不落地 | 不新增第三個保存的圖片，符合 PR-05 |
+| D12 | 縮圖用 `max_edge` 在讀取時即時產生、不落地，且一律重新編碼 | 不新增第三個保存的圖片，符合 PR-05；不需縮小時也重新編碼，避免縮圖請求把保存檔的尾端資料整份送出 |
 | D13 | 四個稽核事件代碼（新增圖層修改）；作廢沿用 `project_inspection_item.updated` | 與 inspection-planning 已登記事件一致，不重複記錄 |
 | D14 | 記錄編修參數：內業版為實際參數，現場版為前端回報摘要 | 為 OQ-19 預留稽核資料，不決定報告呈現 |
 | D15 | 30 MB 以 30 × 1024 × 1024 位元組計；解碼像素上限預設 50 百萬像素，可由設定檔調整 | 擋下解碼炸彈；兩項都由設定檔提供 |
@@ -415,6 +415,8 @@
 - 規格澄清（#848）：內業檢驗時間依照片保存的 OFFICE 規則時區顯示；舊資料缺值沿用部署設定並標示時區。後續依 FEV-Q16 確認下載檔名時間取 `labels.uploaded_at`，並沿用 API 有效時區，與工程標示時間一致；不改檔名格式。協調者的實作判斷，非負責人裁定。
 
 - 規格澄清（#855、#863）：依協調者依現行 FEV-Q16／FEV-AC32 所作判斷，補明無效時區回退、畫布預覽不帶時區尾綴、下載時間缺值顯示「未記錄」，並將清單／詳情項次序號、更新回應欄位差異與有效時區契約寫清楚；此為規格澄清，非負責人裁定。
+
+- 規格澄清（#944，協調者判斷，非負責人裁定）：FEV-R06 補「EOI 之後不得有任何位元組」並新增原因碼 `trailing_data`，適用現場上傳、改善上傳與更正取代，已保存照片不追溯；縮圖規則補「帶 `max_edge` 一律重新編碼、原尺寸路徑維持保存版本（FEV-R22）」，同步 D2、D12、FEV-AC07、FEV-AC40；不新增、刪除或重用 R／AC 編號。
 
 ### 標示一致性補充驗收（#834、#829、#837）
 
