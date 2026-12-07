@@ -17,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-demo-seed
       BACKEND_PORT: 18320
       FRONTEND_PORT: 18321
     steps:
@@ -33,6 +32,8 @@ jobs:
           cache-dependency-glob: backend/uv.lock
       - run: make setup-backend
       - name: Seed isolated demo through the API
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-demo-seed
         run: |
           trap 'demo/scripts/stop.sh' EXIT
           demo/scripts/start.sh --seed-only
