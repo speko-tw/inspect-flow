@@ -1,5 +1,10 @@
 {
   "result": "PASS（含已知偏差 2 項）",
+  "run": {
+    "commit": "5e682328f1dead1c92d59ff3891a1ae04d7f58bd",
+    "dirty": false,
+    "date": "2026-12-08T11:34:11.303Z"
+  },
   "knownDeviations": [
     {
       "ac": "AC27",
@@ -179,11 +184,6 @@
     {
       "ac": "AC30",
       "name": "follow-up and correction are separate entries",
-      "ok": true
-    },
-    {
-      "ac": "AC18",
-      "name": "IMPROVED without photo: error attached to the photo field",
       "ok": true
     },
     {
