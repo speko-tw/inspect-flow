@@ -1,9 +1,9 @@
 {
   "result": "PASS",
   "run": {
-    "commit": "a6350d117b96ee4bdb23e67f5dd2ea362c57dd1c",
+    "commit": "a140e127d56de108bd0eff22f62c364799988096",
     "dirty": false,
-    "date": "2026-12-08T16:04:58.806Z"
+    "date": "2026-12-08T17:36:29.287Z"
   },
   "knownDeviations": [],
   "untrackedFindings": [],
@@ -62,6 +62,8 @@
     "21-field-recompleted-360.png",
     "21b-field-proxy-corrected-1280.png",
     "21b-field-proxy-corrected-360.png",
+    "21c-field-member-corrected-1280.png",
+    "21c-field-member-corrected-360.png",
     "22-office-recompleted-1280.png",
     "22-office-recompleted-360.png"
   ],
@@ -149,6 +151,11 @@
     },
     {
       "ac": "AC33",
+      "name": "after reload the task list still renders task cards",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
       "name": "after reload the completed task leaves the active list",
       "ok": true
     },
@@ -224,7 +231,7 @@
     },
     {
       "ac": "AC36",
-      "name": "candidates list only project members, with key and name only",
+      "name": "candidates are exactly the project members, with key and name only",
       "ok": true
     },
     {
@@ -254,7 +261,7 @@
     },
     {
       "ac": "AC36",
-      "name": "after a proxy completion the member who typed it is not the original inspector",
+      "name": "after a proxy completion the chosen member is the original inspector and the member who typed it is not",
       "ok": true
     },
     {
@@ -373,6 +380,21 @@
       "method": "POST",
       "status": 200,
       "path": "/api/v1/inspection-tasks/:id:complete"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 204,
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
     },
     {
       "method": "PATCH",
