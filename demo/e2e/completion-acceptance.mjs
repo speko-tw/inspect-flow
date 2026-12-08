@@ -26,6 +26,22 @@ const seeded = JSON.parse(
   await readFile(path.join(workDir, 'seed-result.json'), 'utf8'),
 )
 const taskId = seeded.tasks.A_completion_walk
+// 代登候選名單的期望值取自 seed：DEMO-A 的成員，加上建立專案而自動
+// 成為成員的內業帳號；不寫死姓名，seed 改人時走查會跟著對。
+const seedData = JSON.parse(
+  await readFile(
+    path.resolve(import.meta.dirname, '..', 'data', 'seed.json'),
+    'utf8',
+  ),
+)
+const accountName = (key) =>
+  seedData.accounts.find((account) => account.key === key).name
+const projectAMembers = seedData.projects
+  .find((project) => project.key === 'A')
+  .members.map(([key]) => accountName(key))
+const expectedCandidates = [
+  ...new Set([...projectAMembers, accountName('office')]),
+].sort()
 assert.ok(taskId, 'seed-result.json 沒有 A_completion_walk')
 
 /** 在 repo 內執行 git，記錄這次走查對應的 commit。 */
@@ -102,7 +118,11 @@ async function login(role) {
   if (await logout.count()) await logout.click()
   await page.getByLabel('帳號名稱或 Email').fill(`demo-${role}`)
   await page.getByLabel('密碼', { exact: true }).fill(
-    { office: 'DemoOffice2026', 'field-a': 'DemoFieldA2026' }[role],
+    {
+      office: 'DemoOffice2026',
+      'field-a': 'DemoFieldA2026',
+      'field-b': 'DemoFieldB2026',
+    }[role],
   )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.waitForURL(
@@ -124,6 +144,22 @@ async function fieldOpenTask() {
   await page.getByRole('link', { name: '任務', exact: true }).click()
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
   await page.getByText(TASK, { exact: true }).click()
+  await page.getByRole('heading', { name: '查核結果' }).waitFor()
+}
+
+/** 非被指派的專案成員：切到「全部」範圍，從近期已完成清單開任務。 */
+async function fieldOpenCompletedTaskAsMember() {
+  await page.getByRole('link', { name: '任務', exact: true }).click()
+  await page
+    .locator('.field-scope')
+    .getByRole('button', { name: '全部', exact: true })
+    .click()
+  await page.getByRole('button', { name: /近期已完成/ }).click()
+  await page
+    .locator('#recent-completed-list')
+    .locator('a')
+    .filter({ hasText: TASK })
+    .click()
   await page.getByRole('heading', { name: '查核結果' }).waitFor()
 }
 
@@ -451,6 +487,14 @@ try {
   }
   await page.reload()
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  // 正向對照：重新載入後清單仍有任務卡片（其他進行中任務），下面的
+  // 「0」才不會是清單還沒載入或整頁空白造成的空過。
+  await page.locator('a.field-task-card').first().waitFor()
+  ledger.ok(
+    'AC33',
+    'after reload the task list still renders task cards',
+    (await page.locator('a.field-task-card').count()) > 0,
+  )
   ledger.equal(
     'AC33',
     'after reload the completed task leaves the active list',
@@ -684,16 +728,17 @@ try {
   const candidates = await apiGet(
     `/inspection-tasks/${taskId}/inspector-candidates`,
   )
-  const candidateNames = candidates.body.items.map((row) => row.name).sort()
-  ledger.ok(
+  ledger.equal(
     'AC36',
-    'candidates list only project members, with key and name only',
-    candidateNames.includes('陳柏勳') &&
-      candidates.body.items.every(
-        (row) =>
-          Object.keys(row).sort().join() === 'name,project_member_id',
-      ),
-    { candidateNames },
+    'candidates are exactly the project members, with key and name only',
+    [
+      candidates.body.items.map((row) => row.name).sort(),
+      candidates.body.items.map((row) => Object.keys(row).sort().join()),
+    ],
+    [
+      expectedCandidates,
+      expectedCandidates.map(() => 'name,project_member_id'),
+    ],
   )
   await page.getByLabel(/我替別人登錄/).check()
   await page.getByLabel(/^實際檢查人/).waitFor()
@@ -740,6 +785,7 @@ try {
   )
   await snap('20d-field-proxy-member-selected')
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByText('確認完成查核？').waitFor()
   // 「已完成」與唯讀畫面由樂觀更新立即出現，has_defects 要等詳情回讀；
   // 先掛上回讀的等待，再按確認，回讀回來才斷言沒有「有缺失」。
   const detailPath = `/api/v1/field/inspection-tasks/${taskId}`
@@ -775,6 +821,20 @@ try {
   await page.getByText(/實測坡度：1\.6/).waitFor()
   await snap('21b-field-proxy-corrected')
 
+  // 原檢查人（代登時選的專案成員陳柏勳）本人登入更正同一筆結果，
+  // 內業端讀回要標示「是原檢查人」（CMV-AC36、AC13）。
+  await login('field-b')
+  await fieldOpenCompletedTaskAsMember()
+  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page.getByRole('button', { name: '更正這一項' }).click()
+  await page.getByRole('button', { name: '儲存更正' }).waitFor()
+  await measure(/^實測坡度/).fill('1.7')
+  await page.getByLabel(/更正原因/).fill('DEMO 原檢查人陳柏勳複測更正。')
+  await page.getByRole('button', { name: '儲存更正' }).click()
+  await page.getByText('已儲存更正。').waitFor()
+  await page.getByText(/實測坡度：1\.7/).waitFor()
+  await snap('21c-field-member-corrected')
+
   await login('office')
   await officeResultsTab()
   await page.getByText('作廢的舊結果（已作廢）').first().waitFor()
@@ -786,10 +846,13 @@ try {
     0,
   )
   await snap('22-office-recompleted')
-  const proxyCorrections = await apiGet(`/inspection-tasks/${taskId}/corrections`)
+  const proxyCorrections = await apiGet(
+    `/inspection-tasks/${taskId}/corrections`,
+  )
   ledger.equal(
     'AC36',
-    'after a proxy completion the member who typed it is not the original inspector',
+    'after a proxy completion the chosen member is the original ' +
+      'inspector and the member who typed it is not',
     proxyCorrections.body.items
       .map((entry) => [
         entry.corrected_by.name_zh,
@@ -800,6 +863,7 @@ try {
       ['吳怡君', false],
       ['吳怡君', true],
       ['林承安', false],
+      ['陳柏勳', true],
     ],
   )
   const finalTask = await apiGet(`/inspection-tasks/${taskId}`)
