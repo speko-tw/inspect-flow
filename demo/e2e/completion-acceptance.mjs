@@ -50,16 +50,9 @@ const screenshots = []
 const findings = []
 const ledger = createLedger()
 // 已開 issue 追蹤的規格偏差：走查照實記錄，不算全數通過。
-const KNOWN_DEVIATIONS = {
-  'focus-not-first-invalid-field': {
-    ac: 'AC27',
-    issue: '#960',
-  },
-  'stale-active-list-after-complete': {
-    ac: 'AC33',
-    issue: '#961',
-  },
-}
+// #960、#961 已隨 #979 修好，目前沒有已知偏差；新發現先開 issue 再登記，
+// 格式為 { '<finding id>': { ac: 'ACxx', issue: '#n' } }。
+const KNOWN_DEVIATIONS = {}
 const consoleLog = []
 page.on('console', (message) =>
   consoleLog.push(`${message.type()}: ${message.text()}`),
