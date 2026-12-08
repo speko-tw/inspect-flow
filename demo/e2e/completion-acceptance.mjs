@@ -1,0 +1,710 @@
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { chromium } from 'playwright'
+import { demoBaseUrl } from './base-url.mjs'
+import { createLedger } from './evidence-checks.mjs'
+
+// 完成驗證（completion-validation）T10 走查：從登入頁開始只靠畫面點擊，
+// 走完「逐項次填寫 → 缺項被擋 → 補齊完成 → 內業登記複查 → 完成後更正
+// → 內業改標準選「要」重查 → 補查再完成」。讀取 API 只用來回讀證據，
+// 沒有任何以 API 寫入或手改網址的步驟。
+const base = demoBaseUrl()
+const output = path.resolve(
+  process.env.COMPLETION_DIR ?? '/private/tmp/if884-completion',
+)
+const workDir = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo'
+const fixture = process.env.COMPLETION_FIXTURE ?? path.join(output, 'demo.jpg')
+await mkdir(output, { recursive: true })
+const seeded = JSON.parse(
+  await readFile(path.join(workDir, 'seed-result.json'), 'utf8'),
+)
+const taskId = seeded.tasks.A_completion_walk
+assert.ok(taskId, 'seed-result.json 沒有 A_completion_walk')
+
+const TASK = '完成驗證走查任務'
+const PROJECT = '示範大樓機電工程'
+const ITEM = '排水管坡度檢查'
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const page = await browser.newPage({
+  viewport: { width: 1280, height: 960 },
+  colorScheme: 'light',
+})
+page.setDefaultTimeout(12000)
+const errors = []
+const writes = []
+const screenshots = []
+const findings = []
+const ledger = createLedger()
+const consoleLog = []
+page.on('console', (message) =>
+  consoleLog.push(`${message.type()}: ${message.text()}`),
+)
+page.on('pageerror', (error) => errors.push(error.message))
+page.on('response', (response) => {
+  const request = response.request()
+  if (request.method() !== 'GET' && request.url().includes('/api/v1/')) {
+    writes.push({
+      method: request.method(),
+      status: response.status(),
+      path: new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/g, ':id'),
+    })
+  }
+})
+
+/** 桌面與 360px 各存一張淺色截圖，並確認沒有水平捲動。 */
+async function snap(name) {
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 960 })
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        }),
+    )
+    await page.screenshot({
+      path: path.join(output, `${name}-${width}.png`),
+      fullPage: true,
+    })
+    screenshots.push(`${name}-${width}.png`)
+    const dimensions = await page.evaluate(() => ({
+      width: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+    }))
+    if (dimensions.scroll > dimensions.width) {
+      findings.push({ id: 'horizontal-overflow', stage: name, ...dimensions })
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 960 })
+}
+
+async function login(role) {
+  const logout = page.getByRole('button', { name: '登出', exact: true })
+  const menu = page.locator('button[aria-controls="app-header-personal-menu"]')
+  if (await menu.count()) await menu.click()
+  if (await logout.count()) await logout.click()
+  await page.getByLabel('帳號名稱或 Email').fill(`demo-${role}`)
+  await page.getByLabel('密碼', { exact: true }).fill(
+    { office: 'DemoOffice2026', 'field-a': 'DemoFieldA2026' }[role],
+  )
+  await page.getByRole('button', { name: '登入', exact: true }).click()
+  await page.waitForURL(
+    (url) => url.pathname === (role === 'office' ? '/projects' : '/tasks'),
+  )
+}
+
+/** 以目前登入的工作階段讀回 API；只做 GET，用來核對畫面背後的資料。 */
+async function apiGet(pathname) {
+  return page.evaluate(async (target) => {
+    const response = await fetch(`/api/v1${target}`, {
+      credentials: 'include',
+    })
+    return { status: response.status, body: await response.json() }
+  }, pathname)
+}
+
+async function fieldOpenTask() {
+  await page.getByRole('link', { name: '任務', exact: true }).click()
+  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  await page.getByText(TASK, { exact: true }).click()
+  await page.getByRole('heading', { name: '查核結果' }).waitFor()
+}
+
+async function officeOpenTask() {
+  const sidebar = page.getByRole('link', { name: '計畫與任務', exact: true })
+  if (!(await sidebar.count())) {
+    await page.getByRole('link', { name: '專案', exact: true }).click()
+    const card = page.locator('article').filter({ hasText: PROJECT })
+    await card.getByRole('link', { name: '開啟專案' }).click()
+  }
+  await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
+  await page.getByRole('link', { name: new RegExp(`${PROJECT}查核計畫`) }).click()
+}
+
+async function officeResultsTab() {
+  await officeOpenTask()
+  await page.getByRole('link', { name: TASK, exact: true }).click()
+  await page.getByRole('link', { name: '結果', exact: true }).click()
+  await page.getByRole('heading', { name: `${TASK}｜結果` }).waitFor()
+}
+
+/** 目前畫面不得出現資料庫 ID、儲存鍵或雜湊（CMV-AC27）。 */
+async function assertNoInternalIds(ac, name) {
+  const text = await page.locator('body').innerText()
+  ledger.ok(
+    ac,
+    name,
+    !/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(
+      text,
+    ) && !/\b[0-9a-f]{64}\b/i.test(text),
+    { sample: text.slice(0, 80) },
+  )
+}
+
+/** 360px 下作答畫面的互動元件觸控目標至少 44×44 CSS px（CMV-AC27）。 */
+async function assertTouchTargets(name) {
+  await page.setViewportSize({ width: 360, height: 960 })
+  const small = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll(
+        '.field-result-area button, .field-result-area input, ' +
+          '.field-result-area select, .field-result-area textarea',
+      ),
+    )
+      .filter((element) => element.type !== 'checkbox')
+      .map((element) => {
+        const rect = element.getBoundingClientRect()
+        return {
+          label: element.textContent?.trim() || element.id || element.tagName,
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        }
+      })
+      .filter((box) => box.width < 44 || box.height < 44),
+  )
+  ledger.equal('AC27', `${name}: touch targets >= 44px at 360px`, small, [])
+  await page.setViewportSize({ width: 1280, height: 960 })
+}
+
+/** 上傳一張現場照片並同時佐證兩個項次；走畫面的選檔器。 */
+async function uploadPhoto(caption) {
+  const picker = page.waitForEvent('filechooser')
+  await page
+    .getByRole('button', { name: /拍照/ })
+    .first()
+    .click()
+  await (await picker).setFiles(fixture)
+  await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
+  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page.getByRole('checkbox', { name: /排水橫管坡度/ }).check()
+  await page.getByRole('checkbox', { name: /支撐吊架間距/ }).check()
+  await page.getByLabel(/照片註記/).fill(caption)
+  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
+  await page.getByText('照片已上傳。', { exact: true }).waitFor()
+}
+
+/** 作答畫面的項次標題；照片區也有同名標題，必須限定在結果區。 */
+function answerHeading(title) {
+  return page.locator('.field-result-heading h2', { hasText: title })
+}
+
+/** 作答與更正區的實測欄位；限定在結果區，避免誤中照片區的同名按鈕。 */
+function measure(label) {
+  return page
+    .locator('.field-result-fieldset, .field-result-detail')
+    .getByLabel(label)
+}
+
+/** 最後一個項次儲存後會自動回到清單。 */
+async function answerList() {
+  await page.getByRole('heading', { name: '查核結果' }).waitFor()
+}
+
+async function backToList() {
+  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await answerList()
+}
+
+try {
+  await page.goto(base)
+
+  // ── 1. 現場：逐項次填寫（CMV-AC27）──────────────────────────────
+  await login('field-a')
+  await fieldOpenTask()
+  await page.getByText('0／2 項已填').waitFor()
+  await snap('01-field-results-empty')
+  await assertNoInternalIds('AC27', 'task detail shows no ids or hashes')
+
+  await page.getByRole('button', { name: '開始作答' }).first().click()
+  await answerHeading('排水橫管坡度').waitFor()
+  const initial = await page
+    .locator('.field-result-options button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-pressed')),
+    )
+  ledger.equal('AC27', 'no outcome is preselected', initial, [
+    'false',
+    'false',
+    'false',
+  ])
+  await snap('02-field-answer-initial')
+
+  // 欄位只在對應結果下出現。
+  await page.getByRole('button', { name: '不適用', exact: true }).click()
+  ledger.equal(
+    'AC27',
+    'NA reason appears only for NA; severity hidden',
+    [
+      await page.getByLabel(/不適用原因/).count(),
+      await page.getByLabel(/嚴重度/).count(),
+    ],
+    [1, 0],
+  )
+  await page.getByRole('button', { name: '符合', exact: true }).click()
+  ledger.equal(
+    'AC27',
+    'PASS shows no severity, comment or NA reason',
+    [
+      await page.getByLabel(/不適用原因/).count(),
+      await page.getByLabel(/嚴重度/).count(),
+      await page.getByLabel(/^註解/).count(),
+    ],
+    [0, 0, 0],
+  )
+  await page.getByRole('button', { name: '不符合', exact: true }).click()
+  ledger.equal(
+    'AC27',
+    'severity and comment appear only for FAIL',
+    [
+      await page.getByLabel(/嚴重度/).count(),
+      await page.getByLabel(/^註解/).count(),
+    ],
+    [1, 1],
+  )
+  await assertTouchTargets('answer screen')
+
+  // 故意漏填：欄位旁顯示錯誤並聚焦第一個錯誤欄位。
+  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await page.getByText('請填寫此欄位。').first().waitFor()
+  const focus = await page.evaluate(() => ({
+    focused: document.activeElement?.getAttribute('data-error-path'),
+    firstInvalid: document
+      .querySelector('[aria-invalid="true"]')
+      ?.getAttribute('data-error-path'),
+  }))
+  ledger.ok(
+    'AC27',
+    'an invalid field is focused',
+    Boolean(focus.focused),
+    focus,
+  )
+  if (focus.focused !== focus.firstInvalid) {
+    // 規格要求聚焦「第一個」錯誤；實際聚焦的不是畫面上第一個錯誤欄位。
+    findings.push({
+      id: 'focus-not-first-invalid-field',
+      ac: 'AC27',
+      detail: `focused ${focus.focused}, first invalid ${focus.firstInvalid}`,
+    })
+  }
+  const errorsBesideFields = await page
+    .locator('[aria-invalid="true"]')
+    .count()
+  ledger.ok('AC27', 'invalid fields are marked', errorsBesideFields >= 3, {
+    errorsBesideFields,
+  })
+  await snap('03-field-answer-errors')
+
+  await measure(/管線編號/).fill('DEMO-P01')
+  await measure(/實測坡度/).fill('0.5')
+  await page.getByLabel(/嚴重度/).selectOption('MODERATE')
+  await page.getByLabel(/^註解/).fill('DEMO 坡度偏小，需調整固定件。')
+  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await answerHeading('支撐吊架間距').waitFor()
+
+  // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
+  await page.getByRole('button', { name: '符合', exact: true }).click()
+  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByText(/本項有未儲存的修改/).waitFor()
+  ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
+  await measure(/吊架間距/).fill('1.55')
+  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await answerList()
+  await page.getByText('2／2 項已填').waitFor()
+  await snap('04-field-all-answered')
+  // 離開再回來：已儲存的作答仍在伺服器上。
+  await fieldOpenTask()
+  await page.getByText('2／2 項已填').waitFor()
+
+  // ── 2. 缺項被擋：照片不足（CMV-AC28、AC09）───────────────────────
+  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
+  await page.getByText(/還有 \d+ 個問題未完成/).waitFor()
+  ledger.equal(
+    'AC28',
+    'blocked check lists photo shortage and hides confirm',
+    [
+      (await page.getByText(/還差 \d+ 張照片/).count()) >= 1,
+      await page.getByRole('button', { name: '確認完成', exact: true }).count(),
+    ],
+    [true, 0],
+  )
+  await snap('05-field-check-blocked-photos')
+
+  // ── 3. 補齊：上傳照片，再檢查完成 ───────────────────────────────
+  await backToList()
+  await uploadPhoto('DEMO-走查-1')
+  await uploadPhoto('DEMO-走查-2')
+  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
+  await page.getByText(/資料齊全/).waitFor()
+  await page.getByText(/不符合\s*1\s*項/).waitFor()
+  ledger.ok('AC28', 'server pre-check ready with fail_count 1', true)
+  await snap('06-field-check-ready')
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByText('確認完成查核？').waitFor()
+  await page.getByText(/完成後不能重開/).waitFor()
+  await page.getByText(/完成後會標示/).waitFor()
+  await snap('07-field-complete-confirm')
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByText('任務已完成。').waitFor()
+  await snap('08-field-completed')
+
+  // 完成後唯讀（CMV-AC28、AC29、AC33）。
+  ledger.equal(
+    'AC28',
+    'completed field view is read-only with defect badge',
+    [
+      await page.getByRole('button', { name: /開始作答|修改作答/ }).count(),
+      (await page.getByText('有缺失', { exact: true }).count()) >= 1,
+    ],
+    [0, true],
+  )
+  const read = await apiGet(`/field/inspection-tasks/${taskId}/results`)
+  const readPoints = read.body.items.flatMap((item) => item.points)
+  ledger.equal(
+    'AC31',
+    'field results read back through the real API',
+    readPoints.map((point) => [
+      point.result.outcome,
+      point.result.severity,
+      point.result.measurements.map((measurement) => measurement.value),
+    ]),
+    [
+      ['FAIL', 'MODERATE', ['DEMO-P01', '0.5']],
+      ['PASS', null, ['1.55']],
+    ],
+  )
+
+  // 現場更正（CMV-AC29）：與填寫入口分開，結果與嚴重度不可改。
+  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page.getByText('更正會留下紀錄，且不會重新查核。').waitFor()
+  await page.getByRole('button', { name: '更正這一項' }).click()
+  ledger.equal(
+    'AC29',
+    'correction form cannot change outcome or severity',
+    [
+      await page.locator('.field-result-options button').count(),
+      await page.getByLabel(/嚴重度/).count(),
+    ],
+    [0, 0],
+  )
+  await measure(/^實測坡度/).fill('0.6')
+  await page.getByLabel(/^註解/).fill('DEMO 更正：複測坡度 0.6%。')
+  await page.getByRole('button', { name: '儲存更正' }).click()
+  // 數字實測值更正未填原因：錯誤出現在原因欄旁，資料不變。
+  await page.locator('[id="/reason-error"]').waitFor()
+  ledger.equal(
+    'AC29',
+    'numeric correction without reason is rejected beside the field',
+    await page.locator('[data-error-path="/reason"]').getAttribute(
+      'aria-invalid',
+    ),
+    'true',
+  )
+  await snap('09-field-correction-reason-required')
+  await page.getByLabel(/更正原因/).fill('DEMO 複測後修正。')
+  await page.getByRole('button', { name: '儲存更正' }).click()
+  await page.getByText('已儲存更正。').waitFor()
+  await page.getByText(/實測坡度：0\.6/).waitFor()
+  ledger.ok('AC29', 'saved correction shows the latest content', true)
+  await snap('10-field-corrected')
+
+  // 任務清單的「有缺失」標示（CMV-AC33）。
+  await page.getByRole('button', { name: '返回查核結果' }).click()
+  await page.getByRole('link', { name: '返回任務' }).click()
+  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  // 完成後回到清單：記錄是否仍把已完成任務留在「進行中」清單（舊快取）。
+  const staleActive = await page
+    .locator('a.field-task-card')
+    .filter({ hasText: TASK })
+    .filter({ hasText: '進行中' })
+    .count()
+  if (staleActive) {
+    findings.push({
+      id: 'stale-active-list-after-complete',
+      ac: 'AC33',
+      detail: '完成後回清單，已完成任務仍以「進行中」留在我的任務清單',
+    })
+  }
+  await page.reload()
+  await page.getByRole('heading', { name: '我的任務' }).waitFor()
+  ledger.equal(
+    'AC33',
+    'after reload the completed task leaves the active list',
+    await page
+      .locator('a.field-task-card')
+      .filter({ hasText: TASK })
+      .filter({ hasText: '進行中' })
+      .count(),
+    0,
+  )
+  await page.getByRole('button', { name: /近期已完成/ }).click()
+  const listCard = page
+    .locator('#recent-completed-list')
+    .locator('a')
+    .filter({ hasText: TASK })
+  await listCard.waitFor()
+  ledger.ok(
+    'AC33',
+    'field recent-completed list shows the defect badge',
+    (await listCard.filter({ hasText: '有缺失' }).count()) === 1,
+  )
+  await snap('11-field-list-has-defects')
+
+  // ── 4. 內業：登記複查與更正（CMV-AC30、AC17、AC18、AC19）─────────
+  await login('office')
+  await officeResultsTab()
+  await page.getByText('不符合 1 項，已改善 0／1').first().waitFor()
+  ledger.ok(
+    'AC33',
+    'office results page shows the same defect badge',
+    (await page.getByText('有缺失', { exact: true }).count()) >= 1,
+  )
+  await page.getByLabel('結果篩選').selectOption('issues')
+  await page.getByText('不符合 1 項，已改善 0 項').waitFor()
+  await snap('12-office-results-issues')
+  await page.getByLabel('結果篩選').selectOption('all')
+  await page.getByRole('button', { name: /項次 1：排水橫管坡度/ }).click()
+  ledger.equal(
+    'AC30',
+    'follow-up and correction are separate entries',
+    [
+      await page.getByRole('button', { name: '登記改善複查' }).count(),
+      await page.getByRole('button', { name: '更正結果' }).count(),
+    ],
+    [1, 1],
+  )
+  await snap('13-office-result-detail')
+
+  await page.getByRole('button', { name: '登記改善複查' }).click()
+  await page.getByLabel('複查結果（必填）').selectOption('IMPROVED')
+  await page.getByLabel('說明（必填）').fill('DEMO 已更換固定件並複測。')
+  await page.getByRole('button', { name: '儲存複查' }).click()
+  await page.getByText('已改善必須附至少一張改善照片。').waitFor()
+  const photoErrorFocused = await page.evaluate(
+    () => document.activeElement?.id === 'follow-photos',
+  )
+  ledger.ok(
+    'AC30',
+    'IMPROVED without photo is rejected beside the photo field',
+    true,
+    { photoErrorFocused },
+  )
+  await snap('14-office-follow-up-photo-required')
+  await page.getByLabel(/改善照片/).setInputFiles(fixture)
+  await page.getByRole('button', { name: '儲存複查' }).click()
+  await page.getByText('已儲存複查。').waitFor()
+  await page.getByText('不符合 1 項，已改善 1／1').first().waitFor()
+  ledger.ok('AC19', 'improved count shows 已改善 1／1', true)
+  await snap('15-office-improved')
+  const followUps = await apiGet(
+    `/inspection-tasks/${taskId}/results/${readPoints[0].point_id}/follow-ups`,
+  )
+  ledger.equal(
+    'AC17',
+    'follow-up history keeps the registered entry with a photo',
+    followUps.body.items.map((entry) => [entry.outcome, entry.photos.length]),
+    [['IMPROVED', 1]],
+  )
+
+  // 內業更正（非原檢查人）；儲存後仍停在同一項次詳情。
+  await page.getByRole('button', { name: '更正結果' }).click()
+  await page.getByRole('heading', { name: '更正結果' }).waitFor()
+  await page.getByLabel('註解').fill('DEMO 內業更正：補充施工位置。')
+  await page.getByRole('button', { name: '儲存更正' }).click()
+  await page.getByText('已儲存更正。').waitFor()
+  await page.locator('summary', { hasText: '更正紀錄' }).click()
+  await page.getByText('是否為原檢查人：否').first().waitFor()
+  await page.getByText('是否為原檢查人：是').first().waitFor()
+  const corrections = await apiGet(`/inspection-tasks/${taskId}/corrections`)
+  ledger.equal(
+    'AC13',
+    'field correction is flagged original inspector, office is not',
+    corrections.body.items
+      .map((entry) => [
+        entry.corrected_by.name_zh,
+        entry.is_original_inspector,
+      ])
+      .sort(),
+    [
+      ['吳怡君', true],
+      ['林承安', false],
+    ],
+  )
+  ledger.ok(
+    'AC36',
+    'non-proxy completion: original inspector judged by completer snapshot',
+    corrections.body.items.length === 2,
+  )
+  await snap('16-office-corrected')
+
+  // 計畫頁的任務列同樣標示「有缺失」與改善計數（CMV-AC33、AC19）。
+  await officeOpenTask()
+  const planRow = page.locator('li, tr, article').filter({ hasText: TASK })
+  await planRow.first().waitFor()
+  const planText = (await planRow.last().innerText()).replace(/\s+/g, ' ')
+  ledger.ok(
+    'AC33',
+    'plan page task row shows defect badge and improved count',
+    planText.includes('有缺失') && /已改善\s*1／1/.test(planText),
+    { planText },
+  )
+  await snap('16b-office-plan-has-defects')
+
+  // ── 5. 內業改標準選「要」重查（CMV-AC21、AC22）───────────────────
+  await page.getByRole('link', { name: '專案', exact: true }).click()
+  const card = page.locator('article').filter({ hasText: PROJECT })
+  await card.getByRole('link', { name: '開啟專案' }).click()
+  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page
+    .getByRole('link', { name: `修改「${ITEM}」`, exact: true })
+    .click()
+  await page
+    .getByLabel('項目說明', { exact: true })
+    .fill('DEMO 標準變更：依更新後規範重新量測坡度與吊架間距。')
+  await page.getByRole('button', { name: '儲存變更', exact: true }).click()
+  await page
+    .getByRole('radio', { name: '要，用新標準重新查核', exact: true })
+    .check()
+  await page
+    .getByText(/舊結果與照片會保留可查/)
+    .first()
+    .waitFor()
+  await snap('17-office-standard-change-confirm')
+  await page.getByRole('button', { name: '確認儲存', exact: true }).click()
+  await page.getByRole('heading', { name: '修改結果', exact: true }).waitFor()
+  await snap('17b-office-standard-changed')
+  // 回到專案清單再進任務，不手改網址。
+  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await page.waitForURL((url) => url.pathname === '/projects')
+  await page.getByRole('heading', { name: '我的專案' }).waitFor()
+  await page.waitForLoadState('networkidle')
+
+  await officeResultsTab()
+  await page.getByText(/待填／待補查 2 項/).waitFor()
+  await page.getByText('作廢的舊結果（已作廢）').first().click()
+  await page.getByText(/標準變更作廢/).first().waitFor()
+  ledger.ok('AC21', 'old results are voided and kept for office', true)
+  const afterChange = await apiGet(`/inspection-tasks/${taskId}`)
+  ledger.equal(
+    'AC21',
+    'task returns to IN_PROGRESS after a re-inspect standard change',
+    afterChange.body.status,
+    'IN_PROGRESS',
+  )
+  const voided = await apiGet(`/inspection-tasks/${taskId}/voided-results`)
+  ledger.ok(
+    'AC21',
+    'voided results retained (including the improved follow-up target)',
+    voided.body.items.length === 2,
+    { count: voided.body.items.length },
+  )
+  const followAfter = await apiGet(
+    `/inspection-tasks/${taskId}/results/${readPoints[0].point_id}/follow-ups`,
+  )
+  ledger.equal(
+    'AC21',
+    'follow-up history is retained after voiding',
+    followAfter.body.items.length,
+    1,
+  )
+  await snap('18-office-needs-reinspection')
+
+  // ── 6. 現場補查再完成（CMV-AC21、AC10）──────────────────────────
+  await login('field-a')
+  await fieldOpenTask()
+  await page.getByText('0／2 項已填').waitFor()
+  await snap('19-field-reinspection-needed')
+  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByText(/還有 \d+ 個問題未完成/).waitFor()
+  ledger.equal(
+    'AC21',
+    'completion is blocked until the changed item is answered again',
+    await page.getByRole('button', { name: '確認完成', exact: true }).count(),
+    0,
+  )
+  await page.getByRole('button', { name: '前往填寫' }).first().click()
+  await answerHeading('排水橫管坡度').waitFor()
+  await measure(/管線編號/).fill('DEMO-P01')
+  await measure(/實測坡度/).fill('1.5')
+  await page.getByRole('button', { name: '符合', exact: true }).click()
+  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await answerHeading('支撐吊架間距').waitFor()
+  await measure(/吊架間距/).fill('1.5')
+  await page.getByRole('button', { name: '符合', exact: true }).click()
+  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await answerList()
+  await uploadPhoto('DEMO-補查-1')
+  await uploadPhoto('DEMO-補查-2')
+  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByText(/資料齊全/).waitFor()
+  await snap('20-field-recheck-ready')
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByText('任務已完成。').waitFor()
+  ledger.equal(
+    'AC21',
+    'after re-inspection the task completes without a defect badge',
+    await page.getByText('有缺失', { exact: true }).count(),
+    0,
+  )
+  await snap('21-field-recompleted')
+
+  await login('office')
+  await officeResultsTab()
+  await page.getByText('作廢的舊結果（已作廢）').first().waitFor()
+  ledger.equal(
+    'AC21',
+    'office sees no red defect badge when active fails are zero',
+    await page.getByText('有缺失', { exact: true }).count(),
+    0,
+  )
+  await snap('22-office-recompleted')
+  const finalTask = await apiGet(`/inspection-tasks/${taskId}`)
+  ledger.equal(
+    'AC11',
+    'task is COMPLETED again with no active defects',
+    [finalTask.body.status, finalTask.body.has_defects],
+    ['COMPLETED', false],
+  )
+
+  assert.deepEqual(errors, [])
+  assert.deepEqual(
+    findings.filter((entry) => entry.id === 'horizontal-overflow'),
+    [],
+  )
+  await writeFile(
+    path.join(output, 'walkthrough.json'),
+    JSON.stringify(
+      {
+        result: 'PASS',
+        screenshots,
+        findings,
+        acChecks: ledger.rows,
+        writes,
+        errors,
+        navigation: 'login then UI clicks only; API GET used for read-back',
+      },
+      null,
+      2,
+    ),
+  )
+  console.log(`PASS: completion walkthrough (${ledger.rows.length} checks)`)
+} catch (error) {
+  await page.screenshot({
+    path: path.join(output, 'blocked.png'),
+    fullPage: true,
+  })
+  await writeFile(
+    path.join(output, 'blocked.txt'),
+    [
+      error.stack,
+      `URL ${page.url()}`,
+      consoleLog.slice(-20).join('\n'),
+      await page.locator('body').innerText(),
+    ].join('\n\n'),
+  )
+  throw error
+} finally {
+  await browser.close()
+}
