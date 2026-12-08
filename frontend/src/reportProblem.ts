@@ -1,5 +1,9 @@
 import { routeForPath } from './routes'
-import { SUPPORT_EMAIL, SUPPORT_SUBJECT } from './support'
+import {
+  SUPPORT_BODY_PROMPT_LINES,
+  SUPPORT_EMAIL,
+  SUPPORT_SUBJECT,
+} from './support'
 
 /** 整條 mailto 連結的長度上限；部分郵件程式超過就會截斷或拒收。 */
 export const MAILTO_MAX_LENGTH = 1500
@@ -39,15 +43,15 @@ function bodyLines(info: ReportMailInfo, withCommit: boolean): string[] {
       ? `InspectFlow v${info.version}（${info.commit}）`
       : `InspectFlow v${info.version}`
   return [
-    '',
+    ...SUPPORT_BODY_PROMPT_LINES,
     '',
     '',
     '----------',
-    '系統資訊（請保留，方便我們查問題）',
+    '系統資訊（自動帶入，請保留，方便我們查問題）',
     `版本：${version}`,
     `頁面：${info.routePattern}`,
     `網站：${info.host}`,
-    ...(info.now ? [`時間：${formatUtcSeconds(info.now)}`] : []),
+    ...(info.now ? [`時間（UTC）：${formatUtcSeconds(info.now)}`] : []),
   ]
 }
 
@@ -62,7 +66,8 @@ function toMailto(lines: string[]): string {
 /**
  * 組出「回報問題」的 mailto 連結。
  *
- * 內文只有一段留白（給使用者描述問題）加一段系統資訊；不含 query、
+ * 內文是問題描述提示、兩行留白（給使用者描述問題）加一段系統資訊；
+ * 不含 query、
  * hash、實際 ID、帳號、姓名、email、照片或 token。若超過
  * {@link MAILTO_MAX_LENGTH}，依序捨棄 commit、網域，仍超過時只留
  * 版本與時間，確保連結一定能被郵件程式開啟。

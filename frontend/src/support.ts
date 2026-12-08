@@ -8,5 +8,18 @@
  */
 export const SUPPORT_EMAIL = 'support@speko.tw'
 
-/** 回報信件主旨的固定開頭；後面留一個空白給使用者接著寫。 */
-export const SUPPORT_SUBJECT = '[inspect-flow] '
+/**
+ * 回報信件主旨。固定開頭 `[inspect-flow]`，後面預填全形括號的
+ * 「請輸入問題主旨」提示：mailto 沒有真正的 placeholder，使用者看到
+ * 提示文字會直接覆寫；括號讓它一看就是待取代的說明（#952）。
+ */
+export const SUPPORT_SUBJECT = '[inspect-flow] （請輸入問題主旨）'
+
+/**
+ * 回報信件內文開頭的提示行，告訴使用者問題描述要寫在這裡。放在系統
+ * 資訊分隔線之前，描述區留兩個空行（#952）。
+ */
+export const SUPPORT_BODY_PROMPT_LINES = [
+  '【問題描述】發生了什麼事？當時在做什麼操作？',
+  '（可另外附上畫面截圖）',
+]
