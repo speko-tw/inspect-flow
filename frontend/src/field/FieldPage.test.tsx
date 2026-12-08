@@ -1354,3 +1354,136 @@ it('近期已完成顯示空狀態與載入錯誤重試', async () => {
   fireEvent.click(screen.getByRole('button', { name: '重試' }))
   expect(await screen.findByText('最近 14 天沒有已完成的任務。')).toBeVisible()
 })
+
+describe('完成任務後返回清單', () => {
+  const POINT = {
+    sequence: 1,
+    title: '防火填塞',
+    instruction: null,
+    text_standard: null,
+    numeric_standard: null,
+    measurement_fields: [],
+    evidence_requirements: [],
+  }
+  const IN_PROGRESS_DETAIL = {
+    ...DETAIL,
+    status: 'IN_PROGRESS',
+    started_by: { name_zh: '示範查核員', is_me: true },
+    items: [
+      {
+        title: '外牆鋼筋查核',
+        instruction: null,
+        inspection_points: [POINT],
+      },
+    ],
+  }
+  const RESULTS = {
+    items: [
+      {
+        item_id: 'item-1',
+        title: '外牆鋼筋查核',
+        item_status: 'TODO',
+        needs_reinspection: false,
+        points: [
+          {
+            point_id: 'point-1',
+            sequence: 1,
+            title: '防火填塞',
+            measurement_fields: [],
+            result: {
+              point_id: 'point-1',
+              outcome: 'PASS',
+              severity: null,
+              comment: null,
+              na_reason: null,
+              measurements: [],
+              revision: 1,
+              recorded_by: { name_zh: '示範查核員', is_me: true },
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+          },
+        ],
+      },
+    ],
+    has_defects: false,
+  }
+
+  /** `completed` 為真時，伺服器端的清單已經反映完成。 */
+  function completionFetcher() {
+    let completed = false
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes(':complete')) {
+        completed = true
+        return Response.json({ id: 'task-1', status: 'COMPLETED' })
+      }
+      if (url.endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 1,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      if (url.endsWith('/results')) return Response.json(RESULTS)
+      if (url.endsWith('/workflow-summary')) {
+        return Response.json({ viewer_permission_codes: [] })
+      }
+      if (url.includes('status=COMPLETED')) {
+        return Response.json({
+          items: completed
+            ? [
+                {
+                  ...TASK,
+                  status: 'COMPLETED',
+                  completed_at: '2026-12-08T00:00:00Z',
+                },
+              ]
+            : [],
+          next_cursor: null,
+          total_count: completed ? 1 : 0,
+        })
+      }
+      if (url.includes('/field/inspection-tasks/task-1')) {
+        return Response.json(
+          completed
+            ? { ...IN_PROGRESS_DETAIL, status: 'COMPLETED' }
+            : IN_PROGRESS_DETAIL,
+        )
+      }
+      void init
+      return Response.json({
+        items: completed ? [] : [{ ...TASK, status: 'IN_PROGRESS' }],
+        next_cursor: null,
+      })
+    })
+  }
+
+  it('CMV-AC33：完成後按返回任務，清單顯示最新狀態而非舊的進行中', async () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('fetch', completionFetcher())
+    renderPage()
+    const card = await screen.findByRole('link', { name: /查看任務/ })
+    expect(within(card).getByText('進行中')).toBeInTheDocument()
+    fireEvent.click(card)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    await screen.findByText('任務已完成。')
+    fireEvent.click(screen.getByRole('link', { name: /返回任務/ }))
+
+    // 進行中清單不再有這一筆；近期已完成改為重新讀取，筆數與卡片都更新。
+    fireEvent.click(await screen.findByRole('button', { name: /近期已完成/ }))
+    const done = await screen.findByRole('link', { name: /查看任務/ })
+    expect(within(done).getByText('已完成')).toBeInTheDocument()
+    expect(done).not.toHaveClass('progress')
+    expect(screen.getAllByRole('link', { name: /查看任務/ })).toHaveLength(1)
+  })
+})
