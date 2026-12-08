@@ -91,18 +91,20 @@ describe('VersionFooter', () => {
     renderFooter('abc1234', '/projects/:projectId')
 
     const link = mailLink()
-    expect(bodyOf(link.getAttribute('href') ?? '')).not.toContain('時間：')
+    expect(bodyOf(link.getAttribute('href') ?? '')).not.toContain(
+      '時間（UTC）：',
+    )
 
     fireEvent.click(link)
     const body = bodyOf(link.getAttribute('href') ?? '')
-    expect(body).toContain('時間：2026-12-08T03:04:05Z')
+    expect(body).toContain('時間（UTC）：2026-12-08T03:04:05Z')
     expect(body).toContain('頁面：/projects/:projectId')
     expect(body).toContain(`網站：${window.location.host}`)
 
     vi.setSystemTime(new Date('2026-12-08T03:10:00.000Z'))
     fireEvent.focus(link)
     expect(bodyOf(link.getAttribute('href') ?? '')).toContain(
-      '時間：2026-12-08T03:10:00Z',
+      '時間（UTC）：2026-12-08T03:10:00Z',
     )
   })
 
