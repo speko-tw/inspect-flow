@@ -684,6 +684,68 @@ try {
   await page.getByRole('button', { name: '檢查並完成任務' }).click()
   await page.getByText(/資料齊全/).waitFor()
   await snap('20-field-recheck-ready')
+
+  // 代登（CMV-R22、AC36）：吳怡君替專案成員陳柏勳登錄補查結果。
+  // 候選名單只含同專案有效成員的鍵與姓名；未選人、選外部人員未填姓名
+  // 都在欄位旁被擋，最後選專案成員完成。
+  const candidates = await apiGet(
+    `/inspection-tasks/${taskId}/inspector-candidates`,
+  )
+  const candidateNames = candidates.body.items.map((row) => row.name).sort()
+  ledger.ok(
+    'AC36',
+    'candidates list only project members, with key and name only',
+    candidateNames.includes('陳柏勳') &&
+      candidates.body.items.every(
+        (row) =>
+          Object.keys(row).sort().join() === 'name,project_member_id',
+      ),
+    { candidateNames },
+  )
+  await page.getByLabel(/我替別人登錄/).check()
+  await page.getByLabel(/^實際檢查人/).waitFor()
+  await page
+    .getByLabel(/^實際檢查人/)
+    .locator('option', { hasText: '陳柏勳' })
+    .waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.locator('[id="/actual_inspector_project_member_id-error"]').waitFor()
+  ledger.equal(
+    'AC36',
+    'proxy without an actual inspector is rejected beside the field',
+    [
+      await page
+        .locator('#actual-inspector')
+        .getAttribute('aria-invalid'),
+      await page.getByText('確認完成查核？').count(),
+    ],
+    ['true', 0],
+  )
+  await snap('20b-field-proxy-inspector-required')
+  await page.getByLabel(/^實際檢查人/).selectOption({ label: '外部人員' })
+  await page.getByLabel(/^外部人員姓名/).waitFor()
+  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.locator('[id="/actual_inspector-error"]').waitFor()
+  ledger.equal(
+    'AC36',
+    'external inspector without a name is rejected beside the field',
+    [
+      await page
+        .locator('#actual-inspector-name')
+        .getAttribute('aria-invalid'),
+      await page.getByText('確認完成查核？').count(),
+    ],
+    ['true', 0],
+  )
+  await snap('20c-field-proxy-external-name-required')
+  await page.getByLabel(/^實際檢查人/).selectOption({ label: '陳柏勳' })
+  ledger.equal(
+    'AC36',
+    'choosing a project member hides the external name field',
+    await page.getByLabel(/^外部人員姓名/).count(),
+    0,
+  )
+  await snap('20d-field-proxy-member-selected')
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
   // 「已完成」與唯讀畫面由樂觀更新立即出現，has_defects 要等詳情回讀；
   // 先掛上回讀的等待，再按確認，回讀回來才斷言沒有「有缺失」。
@@ -707,6 +769,19 @@ try {
   )
   await snap('21-field-recompleted')
 
+  // 代登完成後，吳怡君不再是原檢查人（原檢查人是陳柏勳）：她更正
+  // 補查結果會被標示「否」（CMV-AC36、R22、R11；現場看不到更正紀錄，
+  // 由內業端讀回確認）。
+  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page.getByRole('button', { name: '更正這一項' }).click()
+  await page.getByRole('button', { name: '儲存更正' }).waitFor()
+  await measure(/^實測坡度/).fill('1.6')
+  await page.getByLabel(/更正原因/).fill('DEMO 代登後由吳怡君複測更正。')
+  await page.getByRole('button', { name: '儲存更正' }).click()
+  await page.getByText('已儲存更正。').waitFor()
+  await page.getByText(/實測坡度：1\.6/).waitFor()
+  await snap('21b-field-proxy-corrected')
+
   await login('office')
   await officeResultsTab()
   await page.getByText('作廢的舊結果（已作廢）').first().waitFor()
@@ -718,6 +793,22 @@ try {
     0,
   )
   await snap('22-office-recompleted')
+  const proxyCorrections = await apiGet(`/inspection-tasks/${taskId}/corrections`)
+  ledger.equal(
+    'AC36',
+    'after a proxy completion the member who typed it is not the original inspector',
+    proxyCorrections.body.items
+      .map((entry) => [
+        entry.corrected_by.name_zh,
+        entry.is_original_inspector,
+      ])
+      .sort(),
+    [
+      ['吳怡君', false],
+      ['吳怡君', true],
+      ['林承安', false],
+    ],
+  )
   const finalTask = await apiGet(`/inspection-tasks/${taskId}`)
   ledger.equal(
     'AC21',
