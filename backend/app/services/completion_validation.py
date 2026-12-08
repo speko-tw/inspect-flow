@@ -1,6 +1,7 @@
 """CMV-R07～R09：預檢與完成共用目前快照的完整驗證。"""
 
 from collections import defaultdict
+from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -13,12 +14,15 @@ from app.models import (
     InspectionPlan,
     InspectionResult,
     InspectionTask,
+    ProjectMember,
     ResultMeasurement,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
     TaskSnapshotPoint,
+    User,
 )
+from app.services.account_status import effectively_active_user_clause
 from app.services.evidence_queries import calculate_photo_coverage
 from app.services.inspection_results import authorize_results, validate_result
 from app.services.operator import get_current_operator
@@ -153,12 +157,95 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
     return dict(ready=not problems, problems=problems, summary=summary)
 
 
+def _proxy_identity(
+    db: Session,
+    task: InspectionTask,
+    *,
+    proxy_entry: bool,
+    actual_inspector: str | None,
+    identity_type: str | None,
+    member_id: str | None,
+) -> tuple[dict, list[dict]]:
+    """CMV-R22、D23：驗證代登身分欄位，回傳要保存的值與欄位錯誤。
+
+    專案成員的姓名由後端依成員帶入（呼叫端可不帶；若帶則須與成員
+    姓名一致），避免前端自報姓名與身分鍵不符；外部人員只存姓名，
+    不帶成員鍵，日後也不以姓名比對為同一人。
+    """
+    empty = dict(name=None, type=None, member_id=None)
+    errors: list[dict] = []
+
+    def invalid(path: str, code: str = "field.invalid") -> None:
+        errors.append(dict(path=path, code=code))
+
+    if not proxy_entry:
+        # 未代登時不得帶任何代登身分資料。
+        for path, value in (
+            ("/actual_inspector", actual_inspector),
+            ("/actual_inspector_identity_type", identity_type),
+            ("/actual_inspector_project_member_id", member_id),
+        ):
+            if value is not None:
+                invalid(path)
+        return empty, errors
+    name = actual_inspector.strip() if actual_inspector is not None else None
+    if name is not None:
+        if len(name) > ACTUAL_INSPECTOR_MAX:
+            invalid("/actual_inspector", FieldErrorCode.TOO_LONG.value)
+        elif "\x00" in name:
+            invalid("/actual_inspector")
+    if identity_type is None:
+        invalid("/actual_inspector_identity_type", "field.required")
+        return empty, errors
+    if identity_type == "EXTERNAL":
+        if member_id is not None:
+            invalid("/actual_inspector_project_member_id")
+        if not name:
+            invalid("/actual_inspector", "field.required")
+        if errors:
+            return empty, errors
+        return dict(name=name, type="EXTERNAL", member_id=None), errors
+    if identity_type != "PROJECT_MEMBER":
+        invalid("/actual_inspector_identity_type")
+        return empty, errors
+    if member_id is None:
+        invalid("/actual_inspector_project_member_id", "field.required")
+        return empty, errors
+    member_name = None
+    try:
+        key = UUID(member_id)
+    except ValueError:
+        key = None
+    if key is not None:
+        # 只認同專案、帳號仍有效的成員；其他專案的 id 一律當作無效。
+        row = db.execute(
+            select(User.name_zh, User.username)
+            .join(ProjectMember, ProjectMember.user_id == User.id)
+            .where(
+                ProjectMember.id == key,
+                ProjectMember.project_id == task.project_id,
+                effectively_active_user_clause(),
+            )
+        ).first()
+        if row is not None:
+            member_name = (row.name_zh or row.username).strip()
+    if member_name is None:
+        invalid("/actual_inspector_project_member_id")
+    elif name is not None and name != member_name:
+        invalid("/actual_inspector")
+    if errors:
+        return empty, errors
+    return dict(name=member_name, type="PROJECT_MEMBER", member_id=key), errors
+
+
 def complete_task(
     db: Session,
     task: InspectionTask,
     *,
     proxy_entry: bool = False,
     actual_inspector: str | None = None,
+    actual_inspector_identity_type: str | None = None,
+    actual_inspector_project_member_id: str | None = None,
 ) -> InspectionTask:
     """CMV-R09、R22：Plan→Task 鎖內驗證與寫入，失敗不留完成痕跡。"""
     from app.services.inspection_planning import (
@@ -180,29 +267,14 @@ def complete_task(
         raise PlanningError("inspection_plan.archived")
     if plan is None or task.status != "IN_PROGRESS":
         raise PlanningError("inspection_task.invalid_transition")
-    errors = []
-    normalized = (
-        actual_inspector.strip() if actual_inspector is not None else None
+    identity, errors = _proxy_identity(
+        db,
+        task,
+        proxy_entry=proxy_entry,
+        actual_inspector=actual_inspector,
+        identity_type=actual_inspector_identity_type,
+        member_id=actual_inspector_project_member_id,
     )
-    if proxy_entry and not normalized:
-        errors.append(dict(path="/actual_inspector", code="field.required"))
-    elif not proxy_entry and actual_inspector is not None:
-        errors.append(dict(path="/actual_inspector", code="field.invalid"))
-    if actual_inspector is not None:
-        if len(normalized or "") > ACTUAL_INSPECTOR_MAX:
-            errors.append(
-                dict(
-                    path="/actual_inspector",
-                    code=FieldErrorCode.TOO_LONG.value,
-                )
-            )
-        if "\x00" in actual_inspector:
-            errors.append(
-                dict(
-                    path="/actual_inspector",
-                    code="field.invalid",
-                )
-            )
     if errors:
         raise APIError(ErrorCode.INSPECTION_RESULT_INVALID, 422, fields=errors)
     checked = check_completion(db, task)
@@ -222,7 +294,9 @@ def complete_task(
         "is_external_collaborator": operator.is_external_collaborator,
     }
     task.proxy_entry = proxy_entry
-    task.actual_inspector = normalized if proxy_entry else None
+    task.actual_inspector = identity["name"]
+    task.actual_inspector_identity_type = identity["type"]
+    task.actual_inspector_project_member_id = identity["member_id"]
     task.status = "COMPLETED"
     task.completed_by = operator.id
     task.completed_at = utc_now()

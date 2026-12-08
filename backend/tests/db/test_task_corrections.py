@@ -10,7 +10,9 @@ from tests.api.test_result_corrections import (
     test_concurrent_corrections_one_winner_and_paginated_constant_queries,
     test_concurrent_replacement_idempotency_key_creates_one_correction,
     test_correction_photo_lock_keeps_fev_reason,
+    test_member_proxy_original_inspector_is_resolved_at_correction_time,
     test_numbers_reason_matrix_and_partial_field_validation,
+    test_original_inspector_follows_completion_identity_key,
     test_partial_result_history_snapshot_actor_and_unchanged,
     test_photo_correction_access_and_state_matrix,
     test_replace_two_versions_idempotency_source_and_office_reset,
@@ -31,6 +33,8 @@ from tests.db.test_evidence_upload_postgresql import (
 
 __all__ = [
     "test_replacement_replay_before_mutable_checks_after_authorization",
+    "test_member_proxy_original_inspector_is_resolved_at_correction_time",
+    "test_original_inspector_follows_completion_identity_key",
     "test_photo_correction_access_and_state_matrix",
     "test_replacement_recreates_missing_variant_files",
     "test_concurrent_caption_and_field_version_preserve_both_changes",
@@ -112,12 +116,21 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     assert len(ScriptDirectory.from_config(config).get_heads()) == 1
     assert "task_corrections" in inspect(engine).get_table_names()
-    task_columns = inspect(engine).get_columns("inspection_tasks")
+    # a927 之後新增的代登身分鍵欄位隨後續 migration 降級，不屬本 migration。
+    later = {
+        "actual_inspector_identity_type",
+        "actual_inspector_project_member_id",
+    }
+    task_columns = [
+        c["name"]
+        for c in inspect(engine).get_columns("inspection_tasks")
+        if c["name"] not in later
+    ]
     command.downgrade(config, "e778a1b2c3d4")
     assert "task_corrections" not in inspect(engine).get_table_names()
     assert [
         c["name"] for c in inspect(engine).get_columns("inspection_tasks")
-    ] == [c["name"] for c in task_columns]
+    ] == task_columns
     command.upgrade(config, "head")
     assert "task_corrections" in inspect(engine).get_table_names()
 

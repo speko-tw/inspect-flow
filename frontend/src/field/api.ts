@@ -279,10 +279,27 @@ export async function fetchFieldCompletionCheck(
   )
 }
 
-/** CMV-R22：完成只送出代登欄位，完成條件由後端覆核。 */
+/**
+ * CMV-R22：完成只送出代登欄位，完成條件由後端覆核。
+ * 代登須帶身分種類；專案成員只送 ProjectMember id（姓名由後端帶入），
+ * 外部人員送 EXTERNAL 加姓名。
+ */
+export type FieldCompleteBody =
+  | { proxy_entry: false }
+  | {
+      proxy_entry: true
+      actual_inspector_identity_type: 'EXTERNAL'
+      actual_inspector: string
+    }
+  | {
+      proxy_entry: true
+      actual_inspector_identity_type: 'PROJECT_MEMBER'
+      actual_inspector_project_member_id: string
+    }
+
 export async function completeFieldTask(
   taskId: string,
-  body: { proxy_entry: boolean; actual_inspector?: string },
+  body: FieldCompleteBody,
 ): Promise<void> {
   await request<unknown>(
     `/inspection-tasks/${encodeURIComponent(taskId)}:complete`,

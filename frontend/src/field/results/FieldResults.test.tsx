@@ -647,6 +647,7 @@ describe('現場逐項結果', () => {
           method: 'POST',
           body: JSON.stringify({
             proxy_entry: true,
+            actual_inspector_identity_type: 'EXTERNAL',
             actual_inspector: '😀'.repeat(100),
           }),
         }),

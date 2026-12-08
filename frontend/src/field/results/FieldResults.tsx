@@ -457,10 +457,18 @@ export default function FieldResults({
     setSaving(true)
     setError('')
     try {
-      await completeFieldTask(task.id, {
-        proxy_entry: proxy,
-        ...(proxy ? { actual_inspector: actualInspector.trim() } : {}),
-      })
+      // 現場角色目前沒有可讀專案成員清單的端點，代登先一律走外部人員；
+      // 改成可選成員須等端點與權限決議（見 PR 說明）。
+      await completeFieldTask(
+        task.id,
+        proxy
+          ? {
+              proxy_entry: true,
+              actual_inspector_identity_type: 'EXTERNAL',
+              actual_inspector: actualInspector.trim(),
+            }
+          : { proxy_entry: false },
+      )
       // CMV-R09：成功回應是完成權威；詳情讀取失敗不能重開
       // 寫入入口。
       setCompletedLocally(true)
