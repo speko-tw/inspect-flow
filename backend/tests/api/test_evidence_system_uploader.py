@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from app.models import Evidence, TaskCorrection
+from app.models import Evidence
 from tests.api.test_evidence_read import _paths
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_evidence_upload_review import _ready
@@ -136,50 +136,6 @@ def _labels_and_cards(w):
         office["uploaded_by"]["name_zh"],
         card["uploaded_by"]["name_zh"],
     )
-
-
-def test_correction_labels_follow_the_correcting_account(
-    db_session, make_client, monkeypatch, tmp_path
-):
-    """更正取代後，卡片名稱跟標示一致；created_by 的權限語意不變。"""
-    from tests.api.test_result_corrections import _replacement, _world
-
-    w = _world(db_session, make_client, monkeypatch, tmp_path)
-    ordinary = w["field_user"].name_zh
-    assert _labels_and_cards(w) == (ordinary,) * 3
-
-    # 系統帳號更正一般帳號的照片：兩處都是系統管理員。
-    _make_system_account(db_session, w["admin_user"])
-    first = _replacement(w, client=w["admin"])
-    assert first.status_code == 200, first.text
-    w["photo"] = first.json()
-    assert _labels_and_cards(w) == ("系統管理員",) * 3
-    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
-    assert photo is not None and photo.created_by == w["field_user"].id
-
-    # 一般帳號再更正：回到該帳號的姓名。
-    second = _replacement(w, content=_jpeg_variant(), client=w["field"])
-    assert second.status_code == 200, second.text
-    w["photo"] = second.json()
-    assert _labels_and_cards(w) == (ordinary,) * 3
-
-    # 系統帳號建立的照片，由一般帳號更正：兩處都是該一般帳號姓名。
-    db_session.expire_all()
-    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
-    assert photo is not None
-    photo.created_by = w["admin_user"].id
-    for row in db_session.scalars(
-        select(TaskCorrection).where(TaskCorrection.target_id == photo.id)
-    ):
-        db_session.delete(row)
-    photo.uploader_snapshot = {**photo.uploader_snapshot, "name_zh": None}
-    db_session.commit()
-    third = _replacement(
-        w, content=_jpeg_variant((10, 120, 60)), client=w["field"]
-    )
-    assert third.status_code == 200, third.text
-    w["photo"] = third.json()
-    assert _labels_and_cards(w) == (ordinary,) * 3
 
 
 def _jpeg_variant(color=(20, 20, 200)) -> bytes:

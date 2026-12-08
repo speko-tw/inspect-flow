@@ -11,7 +11,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.task_corrections import TaskCorrection
 from app.models.user import User
 
 # FEV-R13、R22（#946）：內建系統帳號依 DOM-R50 沒有姓名，標示與 API 一律
@@ -27,23 +26,12 @@ def uploader_label_name(user: User) -> str | None:
 def system_labelled_photo_ids(session: Session, photos: list) -> set[UUID]:
     """目前標示上的上傳者是系統帳號的照片。
 
-    標示上的人是「最近一次更正取代的操作者」，沒有更正才是建立者；
-    更正取代只改 label_source，不動 created_by（權限語意不變），所以要
-    從更正紀錄判斷（FEV-AC34）。系統帳號旗標不會變動（DOM-R50），讀取時
-    判斷即可涵蓋舊照片。
+    v0.6.x 沒有完成後更正取代，標示上的人就是照片建立者。系統帳號旗標
+    不會變動（DOM-R50），讀取時判斷即可涵蓋舊照片。
     """
     if not photos:
         return set()
     responsible = {photo.id: photo.created_by for photo in photos}
-    for target_id, corrected_by in session.execute(
-        select(TaskCorrection.target_id, TaskCorrection.created_by)
-        .where(
-            TaskCorrection.target_type == "PHOTO_FIELD_VERSION",
-            TaskCorrection.target_id.in_(responsible),
-        )
-        .order_by(TaskCorrection.created_at, TaskCorrection.id)
-    ):
-        responsible[target_id] = corrected_by
     system_users = set(
         session.scalars(
             select(User.id).where(
