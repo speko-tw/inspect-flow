@@ -68,7 +68,7 @@
 |---|---|
 | SUP-AC01 | 前端路由測試（`routes.test.ts`、`App` 層）；後端 `test_static_files.py` 加子路徑情境；`make check` |
 | SUP-AC02 | `OptionalSession` 元件測試三情境；請求清單斷言沒有新增 API 呼叫 |
-| SUP-AC03 | 前端測試攔截所有請求，斷言只有公開端點與靜態資源；真後端整合測試（資料庫有專案、公司與使用者時回應不含資料） |
+| SUP-AC03 | 前端測試攔截所有請求，斷言只有公開端點、靜態資源與外殼的 `/auth/me`，且 `/auth/me` 回應內容不出現在畫面與信件；真後端整合測試（資料庫有專案、公司與使用者時回應不含資料） |
 | SUP-AC04 | `AppHeader` 選單測試；`routePatternFor` 與 `from` 的單元測試；`VersionFooter` 測試（無回報連結）；鎖定狀態元件測試 |
 | SUP-AC05 | 支援頁元件測試；1280／360 與 200% 的真瀏覽器截圖與溢出量測 |
 | SUP-AC06 | 窗口區元件測試（空資料、500、逾時、格式不符、重試）；斷言 ② ③ 不發 profile 請求以外的依賴 |
@@ -95,7 +95,7 @@
 | SUP-AC27 | 缺漏預設矩陣參數化測試 |
 | SUP-AC28 | `backend/tests/api/test_deployment_profile.py`（暫定）：鍵集合、非公開欄位不外洩、標頭、通用模式、重啟後新 `version`、子路徑；`test_route_access.py` 與 AUT-AC16 |
 | SUP-AC29 | Logo 載入參數化測試（含符號連結逃逸、偽裝副檔名）；`backend/tests/` 內 DOM-AC80、DOM-AC81 全過 |
-| SUP-AC30 | Logo 端點測試（`v` 相符、不帶、不符、非法 `variant`、無深色版）；子路徑下的前端測試 |
+| SUP-AC30 | Logo 端點測試（`v` 相符、不帶、不符、非法 `variant`、無深色版、只換深色圖後兩個 `version` 的變化）；子路徑下的前端測試 |
 | SUP-AC31 | 後端測試：公司頁上傳 Logo 前後 profile 不變、報告與信件不含部署 Logo；文件檢查（部署文件與管理員手冊 T9） |
 | SUP-AC32 | CLI 測試（暫存設定目錄，逐情境斷言輸出與結束碼）；`docker compose run --rm --no-deps` 實機驗證記錄（**NOT_RUN** 前不得宣稱通過） |
 | SUP-AC33 | pytest 載入範例檔斷言無錯誤無警告；內容掃描；CI |
