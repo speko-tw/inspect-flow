@@ -174,7 +174,7 @@ def test_trailing_data_after_eoi_is_rejected_without_artifacts(
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "evidence.invalid_image"
-    assert response.json()["error"]["details"] == {"reason": "trailing_data"}
+    assert response.json()["error"]["details"] == ["trailing_data"]
     assert db_session.scalar(select(func.count(Evidence.id))) == 0
     assert db_session.scalar(select(func.count(EvidenceVariant.id))) == 0
     assert not list(LocalStorage(root).iter_keys())
