@@ -79,10 +79,13 @@ def test_plan_date_round_trip_preserves_children(db_url):
             "task_requirement_snapshots",
         )
         with engine.connect() as conn:
-            before = {
-                name: conn.execute(text(f"SELECT * FROM {name}")).all()
+            results = {
+                name: conn.execute(text(f"SELECT * FROM {name}"))
                 for name in tables
             }
+            # 只比對當時已存在的欄位；之後 migration 新增的欄位預設為空。
+            columns_before = {n: list(r.keys()) for n, r in results.items()}
+            before = {name: r.all() for name, r in results.items()}
         command.upgrade(config, "head")
         columns = {
             c["name"]: c
@@ -105,8 +108,9 @@ def test_plan_date_round_trip_preserves_children(db_url):
         command.upgrade(config, "head")
         with engine.connect() as conn:
             for name in tables:
+                names = ", ".join(columns_before[name])
                 assert (
-                    conn.execute(text(f"SELECT * FROM {name}")).all()
+                    conn.execute(text(f"SELECT {names} FROM {name}")).all()
                     == (before[name])
                 )
             assert (

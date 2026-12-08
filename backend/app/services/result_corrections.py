@@ -24,6 +24,7 @@ from app.models import (
     InspectionResult,
     InspectionTask,
     Project,
+    ProjectMember,
     ProjectZone,
     ResultMeasurement,
     TaskCorrection,
@@ -139,6 +140,32 @@ def _identity(db: Session, user: User) -> dict:
     }
 
 
+def _is_original_inspector(db: Session, task: InspectionTask, user: User):
+    """CMV-R11、D24：依完成時保存的身分鍵判定，並隨更正保存。
+
+    非代登以完成者為準；代登的專案成員以完成時保存的使用者鍵比對，
+    且該使用者更正當下必須仍是專案成員：移出期間不是原檢查人，同一
+    人重新加入（會換新的 ProjectMember id）則判回本人。外部人員（或
+    只有姓名的舊資料）沒有可比對的帳號身分，一律不是本人，同名也不行。
+    """
+    if not task.proxy_entry:
+        return task.completed_by == user.id
+    if (
+        task.actual_inspector_identity_type != "PROJECT_MEMBER"
+        or task.actual_inspector_user_id != user.id
+    ):
+        return False
+    return (
+        db.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == task.project_id,
+                ProjectMember.user_id == user.id,
+            )
+        )
+        is not None
+    )
+
+
 def _record(db, task, user, kind, target_id, before, after, reason):
     # CMV-R11／ALG-R09：只記差異；先拒絕空更正，不能靠稽核入口忽略。
     keys = {key for key in before | after if before.get(key) != after.get(key)}
@@ -155,7 +182,7 @@ def _record(db, task, user, kind, target_id, before, after, reason):
         after=after,
         reason=reason,
         corrected_by_snapshot=_identity(db, user),
-        is_original_inspector=task.completed_by == user.id,
+        is_original_inspector=_is_original_inspector(db, task, user),
         created_by=user.id,
         updated_by=user.id,
     )
