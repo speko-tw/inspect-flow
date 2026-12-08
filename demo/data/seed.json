@@ -216,7 +216,7 @@
           "status": "COMPLETED",
           "name": "不適用與代登完成",
           "scenario": "not_applicable",
-          "proxy": true
+          "proxy_member": "field_b"
         },
         {
           "key": "completed_reinspection",

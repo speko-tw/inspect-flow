@@ -68,7 +68,7 @@
 | CMV-R19 | 內業結果頁**必須**依查核項目呈現每個項次的標準、結果、嚴重度、註解、實測值、照片數與改善狀態，作廢結果有標示並可查；**應**可依結果與改善狀態篩選，對不符合項次提供登記複查的入口（說明、結果、照片），並顯示更正紀錄。登記複查與更正是分開的入口。畫面同樣遵守 CMV-R18 的 PR-19 要求與 360px、觸控、鍵盤。 | 必須／應 | [KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[PR-19](../../intents/02-principles.md#pr-19)；篩選與畫面細節為規格設計，實作前須經原型關卡 |
 | CMV-R20 | 本規格上線後，任務變成 `COMPLETED` 的唯一路徑**必須**是通過 CMV-R07～R09 驗證的完成端點；管理儀表板的完成數與完成率沿用同一指標，改採此伺服器驗證的完成，不拆成兩個指標。 | 必須 | [KD-66](../../intents/03-decisions-and-stack.md#kd-66)、[PR-16](../../intents/02-principles.md#pr-16)；儀表板切換由 `admin-dashboard` 計畫 T8 實作 |
 | CMV-R21 | 本規格上線前已完成的任務**必須**維持已完成，不追溯補結果、不退回進行中；它們沒有逐項結果，畫面如實說明；管理儀表板的完成數與完成率照舊計入這些任務，不拆指標（[KD-66](../../intents/03-decisions-and-stack.md#kd-66)；負責人裁定 [CMV-Q13](#cmv-q13)）。本規格上線時進行中的任務，完成時須補齊結果與照片。這類舊任務遇 KD-55「要」退回進行中後，整個任務所有項次都須補齊結果與照片，不為舊任務另設標記（負責人裁定 [CMV-Q5](#cmv-q5)）。 | 必須 | [PR-04](../../intents/02-principles.md#pr-04)（歷史不改寫）、[不可延後的意圖](../../intents/02-principles.md#costly-to-retrofit-intents)第 8 項（既有任務不得追溯改寫）、[負責人裁定（2026-10-10，第 11、16 題）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)、[負責人直接指示（2026-10-10，#106）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)；舊資料的呈現為規格設計（D17） |
-| CMV-R22 | 結果、更正紀錄與改善登記**必須**保存寫入者的身分快照（姓名、單位、是否外部協作人員；寫入當下保存，日後人員資料變更不影響），格式與寫入函式依 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。非代登檢查人為完成端點提交者；代登時**必須**勾選 `proxy_entry`，並保存實際檢查人的姓名與身分鍵：專案成員保存 `ProjectMember.id`，外部檢查人保存 `EXTERNAL` 標記及姓名。外部姓名**不得**以相同顯示名稱比對為同一人。`actual_inspector` 去除空白後不得為空且上限 100 字元；未代登時**不得**帶代登身分資料。完成端點接收並隨完成寫入任務（不得只放在一般備註）。更正紀錄的原檢查人判定依完成時保存的身分鍵：非代登用完成者身分鍵，代登用實際檢查人身分鍵；只有外部姓名時不視為可比對的帳號身分。報表（0.8.x）印在檢查人員欄旁。任務開始者與完成者的身分快照、外部協作人員只處理指派給自己任務的範圍限制屬 #550（0.7.x），本規格列為依賴。 | 必須／不得 | [KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[07-permission-model](../../intents/07-permission-model.md) 第 6 點（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)）、[#551](https://github.com/speko-tw/inspect-flow/issues/551)；代登身分鍵依[負責人直接指示（#881）](https://github.com/speko-tw/inspect-flow/issues/881#issuecomment-7335408095) |
+| CMV-R22 | 結果、更正紀錄與改善登記**必須**保存寫入者的身分快照（姓名、單位、是否外部協作人員；寫入當下保存，日後人員資料變更不影響），格式與寫入函式依 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。非代登檢查人為完成端點提交者；代登時**必須**勾選 `proxy_entry`，並保存實際檢查人的姓名與身分鍵：專案成員保存 `ProjectMember.id`，外部檢查人保存 `EXTERNAL` 標記及姓名。外部姓名**不得**以相同顯示名稱比對為同一人。`actual_inspector` 去除空白後不得為空且上限 100 字元；未代登時**不得**帶代登身分資料。完成端點接收並隨完成寫入任務（不得只放在一般備註）。現場以 `GET /api/v1/inspection-tasks/{task_id}/inspector-candidates` 取得可選成員（只回成員鍵與姓名）；專案成員的姓名由後端依成員帶入，呼叫端若帶姓名須與成員一致。代登專案成員時，除 `ProjectMember.id` 外也保存可追溯到使用者的穩定鍵（外部人員沒有）；更正的原檢查人判定比對使用者鍵，且該使用者更正當下須仍是專案成員：成員移出期間不是原檢查人，同一人重新加入（會得到新的 `ProjectMember.id`）則判回本人。更正紀錄的原檢查人判定依完成時保存的身分鍵：非代登用完成者身分鍵，代登用實際檢查人身分鍵；只有外部姓名時不視為可比對的帳號身分。報表（0.8.x）印在檢查人員欄旁。任務開始者與完成者的身分快照、外部協作人員只處理指派給自己任務的範圍限制屬 #550（0.7.x），本規格列為依賴。 | 必須／不得 | [KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[07-permission-model](../../intents/07-permission-model.md) 第 6 點（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)）、[#551](https://github.com/speko-tw/inspect-flow/issues/551)；代登身分鍵依[負責人直接指示（#881）](https://github.com/speko-tw/inspect-flow/issues/881#issuecomment-7335408095) |
 
 ## 資料
 
@@ -81,7 +81,7 @@
 | 改善登記（資料表 `result_follow_ups`） | `result_id`、`outcome`（`IMPROVED`、`NOT_IMPROVED`）、`note`（必填）、建立者（含身分快照）與時間；只增不改不刪。改善狀態由最新一筆推導，不另存。 |
 | 改善照片 | 沿用 `field-evidence` 的 `Evidence` 與兩版模型，新增可空的 `result_id`、`follow_up_id`；沒有項次對應、不是總覽，因此不計入任何項次的覆蓋數。T6 以 migration 加欄位。 |
 | 更正紀錄（資料表 `task_corrections`） | `task_id`、`target_type`（`RESULT`、`PHOTO_CAPTION`、`PHOTO_FIELD_VERSION`）、目標識別（項次或照片）、`before`／`after`（JSON 文字，只含被更正的欄位；照片現場版只記雜湊與大小，不含儲存鍵）、`reason`（更正數字實測值與取代現場版時必填，其餘選填）、更正者（含身分快照）與時間；「更正者是否為原檢查人」在更正時依完成紀錄中的身分鍵判定並保存；非代登以完成者身分鍵為準，代登以實際檢查人身分鍵為準；只有外部姓名而無身分鍵時不得以顯示名稱比對，任務重開再完成後不改寫既有判定。 |
-| 任務完成資訊（`inspection_tasks` 新增欄位） | `proxy_entry`（布林，預設 `false`）、`actual_inspector`（姓名文字，可空，100 字元內；`proxy_entry` 為真時必填）、`actual_inspector_identity_type`（`PROJECT_MEMBER` 或 `EXTERNAL`）、`actual_inspector_project_member_id`（成員身分鍵；外部檢查人為空）。只有 `EXTERNAL` 時以外部標記與保存的姓名組成身分資料，不作姓名相等比對。任務開始者與完成者的身分快照欄位屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。 |
+| 任務完成資訊（`inspection_tasks` 新增欄位） | `proxy_entry`（布林，預設 `false`）、`actual_inspector`（姓名文字，可空，100 字元內；`proxy_entry` 為真時必填）、`actual_inspector_identity_type`（`PROJECT_MEMBER` 或 `EXTERNAL`）、`actual_inspector_project_member_id`（成員身分鍵；外部檢查人為空）、`actual_inspector_user_id`（該成員對應的使用者鍵，供原檢查人判定；外部檢查人為空）。只有 `EXTERNAL` 時以外部標記與保存的姓名組成身分資料，不作姓名相等比對。任務開始者與完成者的身分快照欄位屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。 |
 
 規則：
 
@@ -119,6 +119,7 @@
 | GET | `/api/v1/field/inspection-tasks/{task_id}/results` | 現場作答表：每個查核項目與項次的目前有效結果，未作答為 `null`；含 `has_defects` | `inspection_task.inspect`；`DRAFT`、不存在或無權限回 404 |
 | GET | `/api/v1/field/inspection-tasks/{task_id}/completion-check` | 完成預檢（唯讀）：`ready`、全部缺項 `problems`、各結果計數 `summary` | 同上 |
 | PUT | `/api/v1/inspection-tasks/{task_id}/results/{point_id}` | 填寫或修改一個項次的結果；整筆取代；Task `IN_PROGRESS` | `inspection_task.inspect` |
+| GET | `/api/v1/inspection-tasks/{task_id}/inspector-candidates` | 現場代登可選的實際檢查人：同專案帳號有效的成員，每筆只有 `project_member_id`、`name`，依姓名排序；不分頁（成員數量少）；不含帳號、email 或權限 | `inspection_task.inspect`；非專案成員或不存在回 404，草稿任務對非 Admin 回 404 |
 | POST | `/api/v1/inspection-tasks/{task_id}:complete` | 完成任務；沿用既有端點，body 只收選填的 `proxy_entry`、`actual_inspector` 與代登身分鍵欄位（CMV-R22）；驗證失敗回 422 | `inspection_task.inspect`；Task `IN_PROGRESS` |
 | PATCH | `/api/v1/inspection-tasks/{task_id}/results/{point_id}` | 完成後更正註解、不適用原因、實測值；需帶 `expected_revision`；Task `COMPLETED` | `inspection_task.correct` |
 | PUT | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption` | 完成後更正照片註記；Task `COMPLETED` | `inspection_task.correct` |
@@ -338,6 +339,10 @@
 - **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
 ## 變更紀錄
+
+- 規格澄清（#927，協調者判斷，與負責人裁定相容）：負責人裁定「已移出專案的成員不是原檢查人」指移出期間的狀態；完成時另存代登成員的使用者鍵，原檢查人判定改比對使用者鍵並要求更正當下仍是成員，同一人重新加入後判回本人；不新增 R／AC 編號。
+
+- 規格澄清（#927，協調者判斷，非負責人裁定）：新增現場端點 `GET /api/v1/inspection-tasks/{task_id}/inspector-candidates`，讓代登畫面取得可選成員（CMV-R22、CMV-AC36 的驗收範圍）；專案成員的實際檢查人姓名由後端帶入；不新增 R／AC 編號，不改代登與原檢查人判定規則。
 
 - 規格澄清（#880，協調者判斷，非負責人裁定）：將 `NOT_IMPROVED` 的畫面用語定為「改善中」，不改資料列舉值與改善規則。
 

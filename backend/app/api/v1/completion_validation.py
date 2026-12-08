@@ -20,12 +20,19 @@ _login: Any = Depends(require_login_access, scope="function")
 
 
 class CompleteBody(BaseModel):
-    """CMV-R22：只收代登欄位；業務長度與空白由 service 驗證。"""
+    """CMV-R22：只收代登欄位與身分鍵；業務長度與空白由 service 驗證。"""
 
     model_config = ConfigDict(extra="forbid")
     proxy_entry: StrictBool = False
     actual_inspector: StrictStr | None = Field(
         default=None, max_length=ACTUAL_INSPECTOR_MAX * 4
+    )
+    # 列舉與 UUID 格式由 service 驗證，錯誤才能指到欄位（422）。
+    actual_inspector_identity_type: StrictStr | None = Field(
+        default=None, max_length=32
+    )
+    actual_inspector_project_member_id: StrictStr | None = Field(
+        default=None, max_length=64
     )
 
 

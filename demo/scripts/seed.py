@@ -276,9 +276,15 @@ def create_task(
 
 
 def complete_task(
-    api: Api, task_id: str, scenario: str = "pass", proxy: bool = False
+    api: Api,
+    task_id: str,
+    scenario: str = "pass",
+    proxy_member_name: str | None = None,
 ) -> list[tuple[dict, dict]]:
-    """依現行 API 建立結果與足量照片後完成任務。"""
+    """依現行 API 建立結果與足量照片後完成任務。
+
+    proxy_member_name 有值時以代登完成，實際檢查人是該姓名的專案成員。
+    """
     from evidence_photos import upload_photo
 
     results = api.call("GET", f"/field/inspection-tasks/{task_id}/results")
@@ -342,14 +348,21 @@ def complete_task(
                 index,
                 caption=f"DEMO 完成查核佐證 {index + 1:02d}",
             )
-    complete_body = (
-        {
+    complete_body = None
+    if proxy_member_name:
+        # 代登必須指明實際檢查人身分；成員的 id 只能從候選清單取得，
+        # 與現場畫面的選單同一條路，不在 seed 內猜 id。
+        candidates = api.call(
+            "GET", f"/inspection-tasks/{task_id}/inspector-candidates"
+        )["items"]
+        member = next(
+            row for row in candidates if row["name"] == proxy_member_name
+        )
+        complete_body = {
             "proxy_entry": True,
-            "actual_inspector": "DEMO 現場檢查人員甲",
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": member["project_member_id"],
         }
-        if proxy
-        else None
-    )
     api.call("POST", f"/inspection-tasks/{task_id}:complete", complete_body)
     return saved_results
 
@@ -479,7 +492,7 @@ def seed(base: str, code: str) -> dict:
             sessions[task["assignee"]],
             tasks[key],
             task.get("scenario", "pass"),
-            task.get("proxy", False),
+            account_names.get(task.get("proxy_member", "")),
         )
         completed_records[key] = records
         office_results = sessions["office"].call(
