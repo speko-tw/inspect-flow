@@ -1473,6 +1473,7 @@ def update_project_item_usage(
                 task.actual_inspector = None
                 task.actual_inspector_identity_type = None
                 task.actual_inspector_project_member_id = None
+                task.actual_inspector_user_id = None
         # FEV-AC17／IP-R04：文字更正不清除先前仍待補查的狀態。
         task_item.updated_by = operator_id
         task.updated_by = operator_id

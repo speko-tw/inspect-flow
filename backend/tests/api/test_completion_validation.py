@@ -384,6 +384,7 @@ def test_proxy_errors_do_not_complete(
     assert task.actual_inspector is None
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 def test_proxy_member_from_another_project_or_inactive_is_rejected(
@@ -435,6 +436,7 @@ def test_proxy_member_from_another_project_or_inactive_is_rejected(
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 def test_inspector_candidates_list_active_members_with_minimal_fields(
@@ -530,6 +532,7 @@ def test_proxy_external_success_normalizes_and_records_submitter(
     assert task.actual_inspector == "王" * 100
     assert task.actual_inspector_identity_type == "EXTERNAL"
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
     assert task.completed_by == world["field_user"].id
 
 
@@ -560,6 +563,7 @@ def test_proxy_member_success_takes_name_from_member(
     assert task.actual_inspector == "王小明"
     assert task.actual_inspector_identity_type == "PROJECT_MEMBER"
     assert str(task.actual_inspector_project_member_id) == member_id
+    assert task.actual_inspector_user_id == member_user.id
     assert task.completed_by == world["field_user"].id
 
 
@@ -579,6 +583,7 @@ def test_non_proxy_completion_stores_no_proxy_identity(
     assert task.actual_inspector is None
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 def test_all_photo_and_reinspection_problems_are_returned(
@@ -825,6 +830,7 @@ def test_failure_during_completion_rolls_back_all_metadata(
     assert not task.proxy_entry
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 @pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])

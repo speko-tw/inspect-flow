@@ -1006,6 +1006,7 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
                     "actual_inspector",
                     "actual_inspector_identity_type",
                     "actual_inspector_project_member_id",
+                    "actual_inspector_user_id",
                     "completed_by_snapshot",
                 }
             ),
@@ -1220,6 +1221,7 @@ def test_actual_inspector_identity_migration_keeps_history(db_url):
     new_columns = {
         "actual_inspector_identity_type",
         "actual_inspector_project_member_id",
+        "actual_inspector_user_id",
     }
     command.upgrade(cfg, parent)
     engine = create_engine_from_settings(db_url)

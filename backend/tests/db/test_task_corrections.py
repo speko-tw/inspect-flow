@@ -15,6 +15,7 @@ from tests.api.test_result_corrections import (
     test_original_inspector_follows_completion_identity_key,
     test_partial_result_history_snapshot_actor_and_unchanged,
     test_photo_correction_access_and_state_matrix,
+    test_proxied_member_removed_is_not_original_until_added_again,
     test_replace_two_versions_idempotency_source_and_office_reset,
     test_replacement_capture_flag_uses_current_field_upload_time,
     test_replacement_failure_leaves_rows_and_files_unchanged,
@@ -35,6 +36,7 @@ __all__ = [
     "test_replacement_replay_before_mutable_checks_after_authorization",
     "test_member_proxy_original_inspector_is_resolved_at_correction_time",
     "test_original_inspector_follows_completion_identity_key",
+    "test_proxied_member_removed_is_not_original_until_added_again",
     "test_photo_correction_access_and_state_matrix",
     "test_replacement_recreates_missing_variant_files",
     "test_concurrent_caption_and_field_version_preserve_both_changes",
@@ -120,6 +122,7 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     later = {
         "actual_inspector_identity_type",
         "actual_inspector_project_member_id",
+        "actual_inspector_user_id",
     }
     task_columns = [
         c["name"]

@@ -32,9 +32,16 @@ def upgrade() -> None:
             "actual_inspector_project_member_id", sa.Uuid(), nullable=True
         ),
     )
+    # 成員移出再加入會換新的 ProjectMember id；使用者鍵讓同一個人
+    # 重新加入後仍能判回本人（CMV-R11）。外部人員沒有這個鍵。
+    op.add_column(
+        "inspection_tasks",
+        sa.Column("actual_inspector_user_id", sa.Uuid(), nullable=True),
+    )
 
 
 def downgrade() -> None:
     """只移除本次新增欄位。"""
+    op.drop_column("inspection_tasks", "actual_inspector_user_id")
     op.drop_column("inspection_tasks", "actual_inspector_project_member_id")
     op.drop_column("inspection_tasks", "actual_inspector_identity_type")

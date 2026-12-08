@@ -190,6 +190,11 @@ class InspectionTask(AuditMixin, TimestampedBase):
     actual_inspector_project_member_id: Mapped[uuid.UUID | None] = (
         mapped_column(Uuid, server_default=text("NULL"))
     )
+    # 成員移出再加入會換新的 ProjectMember id，故另存可追溯到使用者的
+    # 穩定鍵供原檢查人判定；外部人員沒有這個鍵。同樣不設外部鍵。
+    actual_inspector_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, server_default=text("NULL")
+    )
     # IP-R16：檢查層級於建立時由後端依專案當時的 ``company_role`` 帶入，
     # 之後專案改角色不回改；服務層一律明確寫入，不依賴這個預設。
     # ``server_default`` 與 migration 一致（既有 Task 回填為

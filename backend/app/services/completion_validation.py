@@ -172,7 +172,7 @@ def _proxy_identity(
     姓名一致），避免前端自報姓名與身分鍵不符；外部人員只存姓名，
     不帶成員鍵，日後也不以姓名比對為同一人。
     """
-    empty = dict(name=None, type=None, member_id=None)
+    empty = dict(name=None, type=None, member_id=None, user_id=None)
     errors: list[dict] = []
 
     def invalid(path: str, code: str = "field.invalid") -> None:
@@ -204,7 +204,10 @@ def _proxy_identity(
             invalid("/actual_inspector", "field.required")
         if errors:
             return empty, errors
-        return dict(name=name, type="EXTERNAL", member_id=None), errors
+        return (
+            dict(name=name, type="EXTERNAL", member_id=None, user_id=None),
+            errors,
+        )
     if identity_type != "PROJECT_MEMBER":
         invalid("/actual_inspector_identity_type")
         return empty, errors
@@ -212,6 +215,7 @@ def _proxy_identity(
         invalid("/actual_inspector_project_member_id", "field.required")
         return empty, errors
     member_name = None
+    member_user_id = None
     try:
         key = UUID(member_id)
     except ValueError:
@@ -219,7 +223,7 @@ def _proxy_identity(
     if key is not None:
         # 只認同專案、帳號仍有效的成員；其他專案的 id 一律當作無效。
         row = db.execute(
-            select(User.name_zh, User.username)
+            select(User.id, User.name_zh, User.username)
             .join(ProjectMember, ProjectMember.user_id == User.id)
             .where(
                 ProjectMember.id == key,
@@ -229,13 +233,22 @@ def _proxy_identity(
         ).first()
         if row is not None:
             member_name = (row.name_zh or row.username).strip()
+            member_user_id = row.id
     if member_name is None:
         invalid("/actual_inspector_project_member_id")
     elif name is not None and name != member_name:
         invalid("/actual_inspector")
     if errors:
         return empty, errors
-    return dict(name=member_name, type="PROJECT_MEMBER", member_id=key), errors
+    return (
+        dict(
+            name=member_name,
+            type="PROJECT_MEMBER",
+            member_id=key,
+            user_id=member_user_id,
+        ),
+        errors,
+    )
 
 
 def list_inspector_candidates(db: Session, task: InspectionTask) -> list[dict]:
@@ -324,6 +337,7 @@ def complete_task(
     task.actual_inspector = identity["name"]
     task.actual_inspector_identity_type = identity["type"]
     task.actual_inspector_project_member_id = identity["member_id"]
+    task.actual_inspector_user_id = identity["user_id"]
     task.status = "COMPLETED"
     task.completed_by = operator.id
     task.completed_at = utc_now()

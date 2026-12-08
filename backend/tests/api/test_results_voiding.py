@@ -107,6 +107,7 @@ def test_voids_only_changed_item_and_can_complete_again(
     db_session.expire_all()
     stored = db_session.get(InspectionTask, UUID(w["task_id"]))
     assert stored.actual_inspector_identity_type == "PROJECT_MEMBER"
+    assert stored.actual_inspector_user_id == w["field_user_two"].id
     assert _impact(w)[0]["has_result"]
     db_session.expire_all()
     before_writers = {
@@ -134,6 +135,7 @@ def test_voids_only_changed_item_and_can_complete_again(
     # CMV-R15：退回時一併清除代登身分鍵，重新完成才再記錄。
     assert task.actual_inspector_identity_type is None
     assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
     assert db_session.get(InspectionPlan, task.plan_id).status == "IN_PROGRESS"
     item = db_session.get(TaskInspectionItem, w["task_item"].id)
     assert item.needs_reinspection and item.item_status == "PENDING"
@@ -367,6 +369,7 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
                 assert changed_task.actual_inspector is None
                 assert changed_task.actual_inspector_identity_type is None
                 assert changed_task.actual_inspector_project_member_id is None
+                assert changed_task.actual_inspector_user_id is None
                 assert session.get(InspectionPlan, plan.id).status == (
                     "IN_PROGRESS"
                 )
