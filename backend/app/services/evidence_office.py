@@ -32,6 +32,11 @@ from app.services.evidence_images import (
     office_label_timezone,
     render_office,
 )
+from app.services.evidence_labels import (
+    system_labelled_photo_ids,
+    uploader_display_name,
+    with_system_uploader,
+)
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
 
@@ -287,9 +292,13 @@ def lock_photo(
     return photo, variants["FIELD"], variants["OFFICE"]
 
 
-def resolved_labels(photo: Evidence) -> dict:
+def resolved_labels(
+    photo: Evidence, system_ids: set[UUID] | None = None
+) -> dict:
     """FEV-R22：只覆寫可更正的三欄，不變更人員與 UTC 來源時間。"""
-    labels = dict(photo.label_source)
+    labels = with_system_uploader(
+        dict(photo.label_source), photo, system_ids or set()
+    )
     keys = {
         "project_name": "project_name",
         "item_name": "item_title",
@@ -306,9 +315,10 @@ def photo_response(
 ) -> dict:
     """FEV-R12／R27：管理不隱含讀取，現場回應不外洩 OFFICE metadata。"""
     body = _response(session, photo)
-    body["labels"] = resolved_labels(photo)
+    system_ids = system_labelled_photo_ids(session, [photo])
+    body["labels"] = resolved_labels(photo, system_ids)
     body["uploaded_by"] = {
-        "name_zh": photo.uploader_snapshot.get("name_zh"),
+        "name_zh": uploader_display_name(photo, system_ids),
         "is_me": False,
     }
     if not can_read:
@@ -478,9 +488,15 @@ def edit_office(
                 raise _error(ErrorCode.EVIDENCE_INVALID_LAYER, 422)
             base = layer["size"]
         render_layer = dict(layer, size=base)
+        # #946：舊系統帳號照片的來源缺姓名時，合成輸入補「系統管理員」，
+        # 但不改寫保存的 label_source。
         data, rule = render_office(
             field_bytes,
-            photo.label_source,
+            with_system_uploader(
+                dict(photo.label_source),
+                photo,
+                system_labelled_photo_ids(session, [photo]),
+            ),
             render_layer,
             str(photo.id),
             image=image,

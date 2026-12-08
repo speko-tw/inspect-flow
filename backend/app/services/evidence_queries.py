@@ -26,6 +26,11 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from app.services.evidence_images import label_timezone, office_label_timezone
+from app.services.evidence_labels import (
+    system_labelled_photo_ids,
+    uploader_display_name,
+    with_system_uploader,
+)
 
 # FEV-R27／D22：10 分鐘是試用後可調的設計門檻。
 NON_REALTIME_CAPTURE_SECONDS = 600
@@ -155,8 +160,10 @@ def _invalid_cursor() -> APIError:
     return APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
 
 
-def _resolved_labels(evidence: Evidence) -> dict:
-    labels = dict(evidence.label_source)
+def _resolved_labels(evidence: Evidence, system_ids: set[UUID]) -> dict:
+    labels = with_system_uploader(
+        dict(evidence.label_source), evidence, system_ids
+    )
     overrides = evidence.label_layer.get("overrides", {})
     for source, target in (
         ("project_name", "project_name"),
@@ -228,6 +235,7 @@ def serialize_photos(
         )
         for photo_id, sequence in rows:
             sequences[photo_id].append(sequence)
+    system_ids = system_labelled_photo_ids(db, photos)
     result = []
     for photo in photos:
         versions = variants[photo.id]
@@ -244,12 +252,12 @@ def serialize_photos(
             ),
             "uploaded_at": format_utc(photo.created_at),
             "uploaded_by": {
-                "name_zh": photo.uploader_snapshot["name_zh"],
+                "name_zh": uploader_display_name(photo, system_ids),
                 "is_me": photo.created_by == user_id,
             },
             "capture_source": photo.capture_source,
             "layer": photo.label_layer,
-            "labels": _resolved_labels(photo),
+            "labels": _resolved_labels(photo, system_ids),
             "label_timezone": (
                 office_label_timezone(rule) if office else label_timezone()
             ),
