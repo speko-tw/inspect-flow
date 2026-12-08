@@ -134,6 +134,7 @@ class TestAutAc05LoginCookieAndBody:
                 "name_en": user.name_en,
                 "name_zh": user.name_zh,
                 "is_admin": user.is_admin,
+                "is_system": user.is_system,
                 "must_change_password": False,
                 "company": {
                     "id": str(company.id),
@@ -263,6 +264,7 @@ class TestAutAc08CurrentUser:
             "name_en",
             "name_zh",
             "is_admin",
+            "is_system",
             "must_change_password",
             "company",
             "department",
@@ -300,6 +302,7 @@ class TestAutAc08CurrentUser:
             assert body["email"] == account.email
             assert body["name_zh"] == account.name_zh
             assert body["name_en"] == account.name_en
+            assert body["is_system"] is (account is admin)
             assert body["must_change_password"] is False
 
         assert admin.email is None

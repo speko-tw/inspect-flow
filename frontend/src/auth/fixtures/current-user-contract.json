@@ -18,6 +18,7 @@
     "id",
     "is_admin",
     "is_external_collaborator",
+    "is_system",
     "location",
     "module_permissions",
     "must_change_password",

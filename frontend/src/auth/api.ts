@@ -24,6 +24,8 @@ export interface CurrentUser {
   name_en: string | null
   name_zh: string | null
   is_admin: boolean
+  // 內建系統帳號（DOM-R50）；正式回應必填，舊元件 fixture 可省略。
+  is_system?: boolean
   must_change_password: boolean
   // 後端依有效權限算好的存取摘要（#480）：登入落點與管理頁導覽
   // 只讀這三個值，前端不自行猜測；系統管理者三者皆為 true。
