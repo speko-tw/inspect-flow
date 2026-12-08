@@ -1522,7 +1522,8 @@ def complete(
 def inspector_candidates(
     task_id: UUID,
     db: Session = _db_dependency,
-    user: User = _login_dependency,
+    # 路由只能有一個存取宣告，這裡改用未標記的 require_login 取得使用者。
+    user: User = Depends(require_login, scope="function"),  # noqa: B008
 ):
     """CMV-R22：列出現場代登可選的實際檢查人（只有成員鍵與姓名）。"""
     from app.services.completion_validation import list_inspector_candidates
