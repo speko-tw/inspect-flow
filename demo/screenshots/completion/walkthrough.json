@@ -1,9 +1,9 @@
 {
   "result": "PASS（含已知偏差 2 項）",
   "run": {
-    "commit": "5e682328f1dead1c92d59ff3891a1ae04d7f58bd",
+    "commit": "5e39493d15fbb2d10b86aed3918f3a40ade6d89e",
     "dirty": false,
-    "date": "2026-12-08T11:34:11.303Z"
+    "date": "2026-12-08T14:37:13.182Z"
   },
   "knownDeviations": [
     {
@@ -63,8 +63,16 @@
     "19-field-reinspection-needed-360.png",
     "20-field-recheck-ready-1280.png",
     "20-field-recheck-ready-360.png",
+    "20b-field-proxy-inspector-required-1280.png",
+    "20b-field-proxy-inspector-required-360.png",
+    "20c-field-proxy-external-name-required-1280.png",
+    "20c-field-proxy-external-name-required-360.png",
+    "20d-field-proxy-member-selected-1280.png",
+    "20d-field-proxy-member-selected-360.png",
     "21-field-recompleted-1280.png",
     "21-field-recompleted-360.png",
+    "21b-field-proxy-corrected-1280.png",
+    "21b-field-proxy-corrected-360.png",
     "22-office-recompleted-1280.png",
     "22-office-recompleted-360.png"
   ],
@@ -237,6 +245,26 @@
       "ok": true
     },
     {
+      "ac": "AC36",
+      "name": "candidates list only project members, with key and name only",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "proxy without an actual inspector is rejected beside the field",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "external inspector without a name is rejected beside the field",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "choosing a project member hides the external name field",
+      "ok": true
+    },
+    {
       "ac": "AC21",
       "name": "after re-inspection the task completes without a defect badge",
       "ok": true
@@ -244,6 +272,11 @@
     {
       "ac": "AC21",
       "name": "office sees no red defect badge when active fails are zero",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "after a proxy completion the member who typed it is not the original inspector",
       "ok": true
     },
     {
@@ -362,6 +395,11 @@
       "method": "POST",
       "status": 200,
       "path": "/api/v1/inspection-tasks/:id:complete"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
     },
     {
       "method": "POST",
