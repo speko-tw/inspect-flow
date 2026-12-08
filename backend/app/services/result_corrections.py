@@ -42,7 +42,10 @@ from app.services.evidence_images import (
     render_office,
     validate_field_metadata,
 )
-from app.services.evidence_labels import build_label_source
+from app.services.evidence_labels import (
+    build_label_source,
+    uploader_label_name,
+)
 from app.services.inspection_results import (
     RevisionConflictError,
     authorize_results,
@@ -430,7 +433,6 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         info = inspect_jpeg(
             content, settings.max_decode_pixels, max_edge=MAX_FIELD_EDGE
         )
-        validate_field_metadata(content)
     except InvalidEvidenceImageError as exc:
         raise APIError(
             ErrorCode.EVIDENCE_INVALID_IMAGE,
@@ -439,6 +441,15 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         ) from exc
     if info.sha256 != raw["sha256"].lower():
         raise APIError(ErrorCode.EVIDENCE_SHA256_MISMATCH, 422)
+    # FEV-R06、AC07：與一般上傳相同，先核對 SHA 才檢查 metadata／尾端資料。
+    try:
+        validate_field_metadata(content)
+    except InvalidEvidenceImageError as exc:
+        raise APIError(
+            ErrorCode.EVIDENCE_INVALID_IMAGE,
+            422,
+            details={"reason": str(exc)},
+        ) from exc
     # 登記入口只阻擋照片取代；保留報告模組未上線時的無引用行為。
     checker = evidence_office._report_checker
     if checker is not None and checker(db, photo):
@@ -479,7 +490,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         item_title=snapshot.title,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
-        uploader_name=user.name_zh,
+        uploader_name=uploader_label_name(user),
         uploaded_at=utc_now(),
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。

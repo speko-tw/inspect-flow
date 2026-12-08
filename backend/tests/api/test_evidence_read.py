@@ -1002,6 +1002,51 @@ def test_ac40_checks_actual_decode_pixel_limit(
     assert response.json()["error"]["details"] == {"reason": "pixels"}
 
 
+@pytest.mark.parametrize("variant", ["field", "office"])
+def test_small_thumbnail_is_reencoded_without_trailing_data(
+    read_world, variant
+):
+    """FEV-R17／AC40：不需縮小的 max_edge 也重新編碼，不送出尾端資料。"""
+    w = read_world
+    photo = _add_photo(w)
+    marker = b"PRIVATE-TRAILING-MARKER"
+    output = io.BytesIO()
+    Image.new("RGB", (64, 48), (10, 120, 200)).save(output, "JPEG")
+    # 直接建立升級前已保存的補料檔；新上傳會被 FEV-R06 擋下。
+    stored = output.getvalue() + marker * 100_000
+    store = LocalStorage(w["root"])
+    for row in w["db"].scalars(
+        select(EvidenceVariant).where(
+            EvidenceVariant.evidence_id == UUID(photo["id"])
+        )
+    ):
+        store.delete(row.storage_key)
+        store.restore(row.storage_key, io.BytesIO(stored))
+        row.width, row.height = 64, 48
+        row.byte_size = len(stored)
+    w["db"].commit()
+    url = _paths(w, photo)[2] + "/image"
+
+    original = w["reader"].get(url, params={"variant": variant})
+    assert original.status_code == 200, original.text
+    assert original.content == stored
+    for edge in (64, 640, 4096):
+        thumb = w["reader"].get(
+            url, params={"variant": variant, "max_edge": edge}
+        )
+        assert thumb.status_code == 200, thumb.text
+        assert marker not in thumb.content
+        assert len(thumb.content) < len(stored) // 100
+        assert thumb.headers["cache-control"] == "no-store"
+        with Image.open(io.BytesIO(thumb.content)) as image:
+            assert image.format == "JPEG"
+            assert image.size == (64, 48)
+            image.load()
+    # 重新編碼只在回應中，不改保存檔。
+    with store.open(row.storage_key) as stream:
+        assert stream.read() == stored
+
+
 def test_image_response_does_not_disclose_field_hash_in_etag(read_world):
     w = read_world
     photo = _add_photo(w)

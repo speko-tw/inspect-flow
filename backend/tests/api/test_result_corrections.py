@@ -499,7 +499,17 @@ def test_replace_two_versions_idempotency_source_and_office_reset(
 
 
 @pytest.mark.parametrize(
-    "failure", ["reason", "jpeg", "sha", "stale", "audit", "delete", "commit"]
+    "failure",
+    [
+        "reason",
+        "jpeg",
+        "trailing",
+        "sha",
+        "stale",
+        "audit",
+        "delete",
+        "commit",
+    ],
 )
 def test_replacement_failure_leaves_rows_and_files_unchanged(
     db_session,
@@ -515,6 +525,9 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
         changes["reason"] = " "
     elif failure == "jpeg":
         changes["content"] = b"not a jpeg"
+    elif failure == "trailing":
+        # FEV-R06：EOI 後的資料不得經更正取代混入新 FIELD。
+        changes["content"] = _jpeg() + b"\x00trailing"
     elif failure == "sha":
         changes["sha256"] = "0" * 64
     elif failure == "stale":
@@ -560,6 +573,13 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
             assert response.json()["current"] == {
                 "sha256": w["photo"]["variants"]["field"]["sha256"]
             }
+        if failure == "trailing":
+            assert response.json()["error"]["code"] == (
+                "evidence.invalid_image"
+            )
+            assert response.json()["error"]["details"] == {
+                "reason": "trailing_data"
+            }
     assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == old_files
     assert _history(w)["items"] == []
     assert _logs(w) == []
@@ -567,6 +587,20 @@ def test_replacement_failure_leaves_rows_and_files_unchanged(
         select(EvidenceVariant).where(EvidenceVariant.variant_type == "FIELD")
     )
     assert row.sha256 == w["photo"]["variants"]["field"]["sha256"]
+
+
+def test_replacement_checks_sha_before_trailing_data(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """FEV-R06、AC07：更正取代與一般上傳同序，SHA 不符先回既有錯誤。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    old_files = {p.name: p.read_bytes() for p in w["root"].iterdir()}
+    response = _replacement(
+        w, content=_jpeg() + b"\x00trailing", sha256="0" * 64
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "evidence.sha256_mismatch"
+    assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == old_files
 
 
 def test_result_audit_failure_rolls_back_values_version_and_history(
