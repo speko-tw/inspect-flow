@@ -117,7 +117,8 @@ async function openPlanCreationForm() {
 
 async function openTaskDetail() {
   const link = document.querySelector<HTMLAnchorElement>(
-    'article a[href*="/tasks/"]',
+    // 結果與照片頁籤也含 tasks；此 helper 只開任務詳情。
+    'article a[href*="/tasks/"]:not([href*="?"])',
   )
   if (link) await click(link)
 }

@@ -710,7 +710,13 @@ function TaskList({
                     >
                       <span className="field-card-top">
                         <strong>{task.name}</strong>
-                        <StatusBadge status="COMPLETED" />
+                        <span className="field-card-badges">
+                          <StatusBadge status="COMPLETED" />
+                          {/* CMV-AC33：有缺失時與「已完成」並列，不混淆。 */}
+                          {task.has_defects && (
+                            <StatusBadge status="HAS_DEFECTS" />
+                          )}
+                        </span>
                       </span>
                       {task.item_summary.first_title && (
                         <span className="field-card-item-summary">

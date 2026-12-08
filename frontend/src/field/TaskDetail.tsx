@@ -179,7 +179,13 @@ export default function TaskDetail({
                 <p className="field-detail-project">{task.project_name}</p>
                 <h1>{heading}</h1>
               </div>
-              <StatusBadge status={task.status} />
+              <span className="field-detail-badges">
+                <StatusBadge status={task.status} />
+                {/* CMV-AC33：頁頭與結果區使用同一個共用「有缺失」標示。 */}
+                {task.status === 'COMPLETED' && task.has_defects && (
+                  <StatusBadge status="HAS_DEFECTS" />
+                )}
+              </span>
             </div>
             <div className="field-detail-summary">
               {(task.location.zone_name || task.location.location_text) && (

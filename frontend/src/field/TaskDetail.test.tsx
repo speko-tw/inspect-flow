@@ -6,6 +6,7 @@ import TaskDetail from './TaskDetail'
 import { COVERAGE, photo } from './evidence/testFixtures'
 import { currentUserFixture } from '../testing/contractFixtures'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
+import { STATUS_BADGES } from '../ui/statusBadge'
 
 const field = {
   id: 'field-1',
@@ -296,6 +297,56 @@ describe('現場任務詳情', () => {
     expect(
       screen.queryByRole('button', { name: /開始查核/ }),
     ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])(
+    'CMV-AC33：頁頭 has_defects=%s 時顯示共用有缺失標示=%s',
+    async (hasDefects, shown) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) =>
+          String(input).endsWith('/results')
+            ? Response.json({ items: [], has_defects: false })
+            : Response.json({
+                ...detail,
+                status: 'COMPLETED',
+                has_defects: hasDefects,
+              }),
+        ),
+      )
+      const { container } = renderDetail()
+      await screen.findByText('查核已完成，可查看需求。')
+      const badges = container.querySelector('.field-detail-badges')!
+      const defect = within(badges as HTMLElement).queryByText(
+        STATUS_BADGES.HAS_DEFECTS.label,
+      )
+      if (!shown) return expect(defect).toBeNull()
+      expect(defect).toHaveClass(
+        'badge',
+        `badge-${STATUS_BADGES.HAS_DEFECTS.variant}`,
+      )
+      expect(
+        within(badges as HTMLElement).getByText(STATUS_BADGES.COMPLETED.label),
+      ).toHaveClass('badge-success')
+    },
+  )
+
+  it('未完成任務即使帶 has_defects 也不在頁頭顯示有缺失', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({ ...detail, status: 'IN_PROGRESS', has_defects: true }),
+      ),
+    )
+    const { container } = renderDetail()
+    await screen.findByText('依圖面查核')
+    expect(
+      container.querySelector('.field-detail-badges')!.textContent,
+    ).not.toContain('有缺失')
   })
 
   it.each([

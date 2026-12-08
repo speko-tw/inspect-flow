@@ -39,6 +39,8 @@ import type {
 
 import './PlanningPage.css'
 import { OfficeEvidencePage } from '../evidence/OfficeEvidencePage'
+import { OfficeResultsPage } from '../results/OfficeResultsPage'
+import { TaskResultSummary } from '../results/ResultBadges'
 
 const READ_ONLY_NOTICE =
   '你在這個專案只能查看計畫與任務，不能新增、修改或派出。' +
@@ -274,6 +276,7 @@ type PlanningView =
   | 'task'
   | 'task-edit'
   | 'task-photos'
+  | 'task-results'
 type EditSection = 'location' | 'assignee' | 'items'
 
 /** IP-R27：每個清單、詳情與表單都有可重新整理的網址。 */
@@ -295,6 +298,10 @@ export default function PlanningPage(props: PlanningPageProps) {
         suffix[3] === 'edit'))
   const planId = suffix[0] === 'new' ? '' : (suffix[0] ?? '')
   const taskId = suffix[2] === 'new' ? '' : (suffix[2] ?? '')
+  const resultsTab =
+    new URLSearchParams(location.search).get('tab') === 'results' &&
+    suffix.length === 3 &&
+    suffix[1] === 'tasks'
   const photosTab =
     new URLSearchParams(location.search).get('tab') === 'photos' &&
     suffix.length === 3 &&
@@ -305,9 +312,11 @@ export default function PlanningPage(props: PlanningPageProps) {
       : suffix[3] === 'edit'
         ? 'task-edit'
         : taskId
-          ? photosTab
-            ? 'task-photos'
-            : 'task'
+          ? resultsTab
+            ? 'task-results'
+            : photosTab
+              ? 'task-photos'
+              : 'task'
           : suffix[2] === 'new'
             ? 'task-new'
             : planId
@@ -395,6 +404,7 @@ function PlanningContent({
       : null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [resultDirty, setResultDirty] = useState(false)
   const [writeDenied, setReadOnly] = useState(false)
   // #727：計畫頁的寫入入口各自對應後端權限；現場查核不算規劃寫入。
   const writeCodes = [
@@ -720,7 +730,7 @@ function PlanningContent({
   // 只在表單值偏離原資料或有新輸入時攔截離頁，避免純瀏覽也被詢問。
   // 唯讀、無權限與找不到專案時，表單都已收起或整頁被取代，看不見的內容
   // 不該再攔住離頁（ADM-R28）。
-  const hasUnsavedChanges = Boolean(
+  const hasPlanningChanges = Boolean(
     !readOnly &&
     !accessDenied &&
     currentPlanFailure?.kind !== 'forbidden' &&
@@ -760,6 +770,8 @@ function PlanningContent({
           (editingAssignee.task.assignee_id ?? '')) ||
       (cancelTask && cancelReason)),
   )
+  // CMV-R19：結果可寫者不一定有規劃寫入權，草稿防護分開判斷。
+  const hasUnsavedChanges = resultDirty || hasPlanningChanges
   const leaveGuard = useUnsavedNavigationGuard(hasUnsavedChanges)
   useEffect(() => {
     if (!location.state) return
@@ -1788,6 +1800,35 @@ function PlanningContent({
     )
   }
 
+  if (view === 'task-results' && routeTask && selectedPlanDetail) {
+    // Admin 的 undefined 哨兵由 ProjectPlanningRoute 明確傳入；
+    // 一般成員在外層模組檢查後，仍須逐一檢查專案動作（CMV-R16）。
+    const allowed = (code: string) =>
+      viewerPermissions === undefined || viewerPermissions.includes(code)
+    return (
+      <OfficeResultsPage
+        task={{
+          ...routeTask,
+          plan: {
+            ...routeTask.plan,
+            archived: selectedPlanDetail.archived || routeTask.plan.archived,
+          },
+        }}
+        projectName={
+          projects.find((project) => project.id === initialProjectId)?.name ??
+          ''
+        }
+        taskPath={taskPath}
+        navigationGuard={leaveGuard}
+        onDirtyChange={setResultDirty}
+        canRead={allowed('inspection_result.read')}
+        canFollowUp={allowed('inspection_result.follow_up')}
+        canCorrect={allowed('inspection_task.correct')}
+        canReadPhotos={allowed('evidence.read')}
+      />
+    )
+  }
+
   if (view === 'task-photos' && routeTask && selectedPlanDetail) {
     const planArchived = selectedPlanDetail.archived || routeTask.plan.archived
     const photoCapabilities = officePhotoCapabilities(
@@ -2315,6 +2356,7 @@ function PlanningContent({
                                   />
                                 </span>
                               </h4>
+                              <TaskResultSummary task={task} />
                               <p
                                 className="planning-task-summary"
                                 id={`task-${task.id}-summary`}
@@ -2366,6 +2408,9 @@ function PlanningContent({
                                 status={task.status}
                               />
                             </h2>
+                          )}
+                          {view === 'task' && (
+                            <TaskResultSummary task={task} />
                           )}
                           {((view === 'task-edit' && readOnly) ||
                             (view === 'task' && !canModify)) &&
@@ -2606,6 +2651,18 @@ function PlanningContent({
                               )}
                             </div>
                           )}
+                          {view === 'task' &&
+                            (viewerPermissions === undefined ||
+                              viewerPermissions.includes(
+                                'inspection_result.read',
+                              )) && (
+                              <Link
+                                className="btn"
+                                to={`${taskPath}?tab=results`}
+                              >
+                                結果
+                              </Link>
+                            )}
                           {view === 'task' && task.status !== 'DRAFT' && (
                             <Link
                               className="btn"

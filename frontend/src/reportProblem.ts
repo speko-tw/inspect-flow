@@ -1,0 +1,76 @@
+import { routeForPath } from './routes'
+import { SUPPORT_EMAIL, SUPPORT_SUBJECT } from './support'
+
+/** 整條 mailto 連結的長度上限；部分郵件程式超過就會截斷或拒收。 */
+export const MAILTO_MAX_LENGTH = 1500
+
+/** 找不到對應路由樣板時，信件內文寫的頁面描述。 */
+export const UNMATCHED_ROUTE_LABEL = '未對應頁面'
+
+/**
+ * 把網址路徑換成路由樣板（例如 `/projects/:projectId`）。
+ *
+ * 只回傳樣板而不是實際路徑：實際路徑含專案或任務 ID，回報信件不得
+ * 帶出（UDS-R21）。傳入的路徑不含 query 與 hash，也不含子路徑部署的
+ * 前綴（React Router 的 `location.pathname` 已去掉 basename）。
+ */
+export function routePatternFor(pathname: string): string {
+  return routeForPath(pathname)?.path ?? UNMATCHED_ROUTE_LABEL
+}
+
+/** 組信件內文需要的資訊；全部由呼叫端在點擊當下提供。 */
+export type ReportMailInfo = {
+  version: string
+  commit: string
+  routePattern: string
+  host: string
+  /** 點擊當下；省略時內文不含時間行（只用在繪製時的預設連結）。 */
+  now?: Date
+}
+
+/** ISO 8601 UTC，精確到秒（`2026-12-08T03:04:05Z`），不含毫秒。 */
+export function formatUtcSeconds(now: Date): string {
+  return now.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+function bodyLines(info: ReportMailInfo, withCommit: boolean): string[] {
+  const version =
+    withCommit && info.commit
+      ? `InspectFlow v${info.version}（${info.commit}）`
+      : `InspectFlow v${info.version}`
+  return [
+    '',
+    '',
+    '',
+    '----------',
+    '系統資訊（請保留，方便我們查問題）',
+    `版本：${version}`,
+    `頁面：${info.routePattern}`,
+    `網站：${info.host}`,
+    ...(info.now ? [`時間：${formatUtcSeconds(info.now)}`] : []),
+  ]
+}
+
+function toMailto(lines: string[]): string {
+  // 一律 encodeURIComponent：空白編成 %20 而不是 +，郵件程式才不會把
+  // 加號當成字面字元；換行用 CRLF（RFC 6068）。
+  const subject = encodeURIComponent(SUPPORT_SUBJECT)
+  const body = encodeURIComponent(lines.join('\r\n'))
+  return `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`
+}
+
+/**
+ * 組出「回報問題」的 mailto 連結。
+ *
+ * 內文只有一段留白（給使用者描述問題）加一段系統資訊；不含 query、
+ * hash、實際 ID、帳號、姓名、email、照片或 token。若超過
+ * {@link MAILTO_MAX_LENGTH}，依序捨棄 commit、網域，仍超過時只留
+ * 版本與時間，確保連結一定能被郵件程式開啟。
+ */
+export function buildReportMailto(info: ReportMailInfo): string {
+  const full = toMailto(bodyLines(info, true))
+  if (full.length <= MAILTO_MAX_LENGTH) return full
+  const noCommit = toMailto(bodyLines(info, false))
+  if (noCommit.length <= MAILTO_MAX_LENGTH) return noCommit
+  return toMailto(bodyLines({ ...info, host: '', routePattern: '' }, false))
+}
