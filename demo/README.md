@@ -219,15 +219,32 @@ demo/scripts/run-completion-e2e.sh
 7. 現場補查：未補齊前完成被擋，補齊並重新上傳照片後再完成，「有缺失」消失。
 
 每階段存 1280px 與 360px 淺色截圖到 `COMPLETION_DIR`（腳本結尾以
-`optimize_screenshots.py` 轉 256 色以縮小體積；`COMPLETION_OPTIMIZE=0` 可關閉），並寫出
-`walkthrough.json`：`acChecks` 逐條帶 CMV-AC 編號，`findings` 記錄走查中看到但不阻擋
-流程的產品問題。畫面背後的資料用已登入工作階段的 API GET 回讀；全程沒有 API 寫入
-或手改網址。失敗留下 `blocked.png`／`blocked.txt`。
+`optimize_screenshots.py` 把 `walkthrough.json` 列出的截圖轉 256 色以縮小體積；
+`COMPLETION_OPTIMIZE=0` 可關閉，最佳化失敗只警告），並寫出 `walkthrough.json`：
+`acChecks` 逐條帶 CMV-AC 編號，`findings` 記錄走查中看到但不阻擋流程的產品問題。
+合成照片與啟動 log 放在 `DEMO_WORK_DIR`；重用同一個 `COMPLETION_DIR` 時，舊的
+`walkthrough.json`、`blocked.*` 會先刪除。
 
-這支走查不涵蓋：代登（#927 合併後補）、升級前已完成任務（正式 API 無法建立）、
-AC32／AC34 的並行寫入與 PostgreSQL（由後端測試驗證）、iPhone 實機與完整鍵盤操作。
+畫面背後的資料用已登入工作階段的 API GET 回讀；沒有繞過畫面的 API 寫入，除一次
+reload（驗證任務清單快取）外只靠點擊。失敗留下 `blocked.png`／`blocked.txt`。
+
+走查結果記為「PASS（含已知偏差 2 項）」，不宣稱 AC27、AC33 已完全滿足：
+
+| 偏差 | 現象 | 追蹤 |
+|---|---|---|
+| AC27 | 作答驗證失敗時，焦點不在畫面上第一個錯誤欄位 | #960 |
+| AC33 | 完成任務後返回，「我的任務」清單沒更新，仍顯示「進行中」 | #961 |
+
+不涵蓋（走查沒有斷言；元件或後端測試涵蓋的項目見 issue #884 的對應 PR 說明）：
+
+- 代登（#927 合併後補）、升級前已完成任務（正式 API 無法建立）。
+- AC27：390／768px 寬度、版本衝突時顯示最新內容、錯誤時保留草稿、單位換算提示、
+  完整鍵盤操作；AC27 的觸控目標與水平捲動只量 360px 與 1280px。
+- AC29：照片註記更正、換現場版、版本衝突；AC30：離開未儲存登記的提示。
+- AC32、AC34 的並行寫入與 PostgreSQL（由後端測試驗證）、iPhone 實機。
+
 repo 內保存的一份截圖與結果在 `demo/screenshots/completion/`，AC01～AC36 的證據彙整見
-PR #884 說明。
+issue #884 對應 PR 的說明。
 
 ## 真實點擊走查
 

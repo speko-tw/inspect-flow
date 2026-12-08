@@ -138,7 +138,7 @@
           "key": "completion_walk",
           "item": "排水管坡度檢查",
           "zone": "一樓",
-          "location": "A 棟機房（完成驗證走查）",
+          "location": "A 棟機房",
           "assignee": "field_a",
           "status": "IN_PROGRESS",
           "name": "完成驗證走查任務"

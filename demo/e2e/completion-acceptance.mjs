@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
@@ -14,8 +14,13 @@ const output = path.resolve(
   process.env.COMPLETION_DIR ?? '/private/tmp/if884-completion',
 )
 const workDir = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo'
-const fixture = process.env.COMPLETION_FIXTURE ?? path.join(output, 'demo.jpg')
+const fixture =
+  process.env.COMPLETION_FIXTURE ?? path.join(workDir, 'demo.jpg')
 await mkdir(output, { recursive: true })
+// 重用同一個輸出目錄時，舊的結果與失敗證據不得殘留成這次的證據。
+for (const stale of ['walkthrough.json', 'blocked.png', 'blocked.txt']) {
+  await rm(path.join(output, stale), { force: true })
+}
 const seeded = JSON.parse(
   await readFile(path.join(workDir, 'seed-result.json'), 'utf8'),
 )
@@ -36,6 +41,17 @@ const writes = []
 const screenshots = []
 const findings = []
 const ledger = createLedger()
+// 已開 issue 追蹤的規格偏差：走查照實記錄，不算全數通過。
+const KNOWN_DEVIATIONS = {
+  'focus-not-first-invalid-field': {
+    ac: 'AC27',
+    issue: '#960',
+  },
+  'stale-active-list-after-complete': {
+    ac: 'AC33',
+    issue: '#961',
+  },
+}
 const consoleLog = []
 page.on('console', (message) =>
   consoleLog.push(`${message.type()}: ${message.text()}`),
@@ -315,7 +331,7 @@ try {
   await fieldOpenTask()
   await page.getByText('2／2 項已填').waitFor()
 
-  // ── 2. 缺項被擋：照片不足（CMV-AC28、AC09）───────────────────────
+  // ── 2. 缺項被擋：照片不足（CMV-AC28）───────────────────────
   await page.getByRole('button', { name: '檢查並完成任務' }).click()
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page.getByText(/還有 \d+ 個問題未完成/).waitFor()
@@ -349,7 +365,10 @@ try {
   await page.getByText('任務已完成。').waitFor()
   await snap('08-field-completed')
 
-  // 完成後唯讀（CMV-AC28、AC29、AC33）。
+  // 完成後唯讀、回讀與更正（CMV-AC28、AC31、AC29、AC13）。
+  // 先等唯讀畫面出現（有「查看結果」、沒有作答入口）再計數，避免空過。
+  await page.getByRole('button', { name: '查看結果' }).first().waitFor()
+  await page.getByText('有缺失', { exact: true }).first().waitFor()
   ledger.equal(
     'AC28',
     'completed field view is read-only with defect badge',
@@ -379,6 +398,9 @@ try {
   await page.getByRole('button', { name: '查看結果' }).first().click()
   await page.getByText('更正會留下紀錄，且不會重新查核。').waitFor()
   await page.getByRole('button', { name: '更正這一項' }).click()
+  // 更正表單（儲存按鈕與實測欄位）出現後才能斷言「沒有改判定入口」。
+  await page.getByRole('button', { name: '儲存更正' }).waitFor()
+  await measure(/^實測坡度/).waitFor()
   ledger.equal(
     'AC29',
     'correction form cannot change outcome or severity',
@@ -451,7 +473,7 @@ try {
   )
   await snap('11-field-list-has-defects')
 
-  // ── 4. 內業：登記複查與更正（CMV-AC30、AC17、AC18、AC19）─────────
+  // ── 4. 內業：登記複查與更正（CMV-AC33、AC11、AC30、AC18、AC19、AC17、AC13）─────────
   await login('office')
   await officeResultsTab()
   await page.getByText('不符合 1 項，已改善 0／1').first().waitFor()
@@ -459,6 +481,18 @@ try {
     'AC33',
     'office results page shows the same defect badge',
     (await page.getByText('有缺失', { exact: true }).count()) >= 1,
+  )
+  const firstDone = await apiGet(`/inspection-tasks/${taskId}`)
+  ledger.equal(
+    'AC11',
+    'first completion: has_defects true, defect_count 1, improved_count 0',
+    [
+      firstDone.body.status,
+      firstDone.body.has_defects,
+      firstDone.body.defect_count,
+      firstDone.body.improved_count,
+    ],
+    ['COMPLETED', true, 1, 0],
   )
   await page.getByLabel('結果篩選').selectOption('issues')
   await page.getByText('不符合 1 項，已改善 0 項').waitFor()
@@ -481,14 +515,28 @@ try {
   await page.getByLabel('說明（必填）').fill('DEMO 已更換固定件並複測。')
   await page.getByRole('button', { name: '儲存複查' }).click()
   await page.getByText('已改善必須附至少一張改善照片。').waitFor()
-  const photoErrorFocused = await page.evaluate(
-    () => document.activeElement?.id === 'follow-photos',
+  const photoField = await page.evaluate(() => {
+    const input = document.querySelector('#follow-photos')
+    const describedBy = input?.getAttribute('aria-describedby')
+    return {
+      invalid: input?.getAttribute('aria-invalid'),
+      message: describedBy
+        ? document.getElementById(describedBy)?.textContent
+        : null,
+      focused: document.activeElement === input,
+    }
+  })
+  ledger.equal(
+    'AC18',
+    'IMPROVED without photo: error attached to the photo field',
+    [photoField.invalid, photoField.message],
+    ['true', '已改善必須附至少一張改善照片。'],
   )
   ledger.ok(
     'AC30',
     'IMPROVED without photo is rejected beside the photo field',
-    true,
-    { photoErrorFocused },
+    photoField.invalid === 'true',
+    photoField,
   )
   await snap('14-office-follow-up-photo-required')
   await page.getByLabel(/改善照片/).setInputFiles(fixture)
@@ -531,11 +579,6 @@ try {
       ['林承安', false],
     ],
   )
-  ledger.ok(
-    'AC36',
-    'non-proxy completion: original inspector judged by completer snapshot',
-    corrections.body.items.length === 2,
-  )
   await snap('16-office-corrected')
 
   // 計畫頁的任務列同樣標示「有缺失」與改善計數（CMV-AC33、AC19）。
@@ -551,7 +594,7 @@ try {
   )
   await snap('16b-office-plan-has-defects')
 
-  // ── 5. 內業改標準選「要」重查（CMV-AC21、AC22）───────────────────
+  // ── 5. 內業改標準選「要」重查（CMV-AC21）───────────────────
   await page.getByRole('link', { name: '專案', exact: true }).click()
   const card = page.locator('article').filter({ hasText: PROJECT })
   await card.getByRole('link', { name: '開啟專案' }).click()
@@ -610,7 +653,7 @@ try {
   )
   await snap('18-office-needs-reinspection')
 
-  // ── 6. 現場補查再完成（CMV-AC21、AC10）──────────────────────────
+  // ── 6. 現場補查再完成（CMV-AC21）──────────────────────────
   await login('field-a')
   await fieldOpenTask()
   await page.getByText('0／2 項已填').waitFor()
@@ -642,6 +685,9 @@ try {
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
   await page.getByText('任務已完成。').waitFor()
+  // 先等唯讀畫面與「已完成」標示出現，再斷言沒有「有缺失」。
+  await page.getByRole('button', { name: '查看結果' }).first().waitFor()
+  await page.getByText('已完成', { exact: true }).first().waitFor()
   ledger.equal(
     'AC21',
     'after re-inspection the task completes without a defect badge',
@@ -653,6 +699,7 @@ try {
   await login('office')
   await officeResultsTab()
   await page.getByText('作廢的舊結果（已作廢）').first().waitFor()
+  await page.getByText('已完成', { exact: true }).first().waitFor()
   ledger.equal(
     'AC21',
     'office sees no red defect badge when active fails are zero',
@@ -662,10 +709,14 @@ try {
   await snap('22-office-recompleted')
   const finalTask = await apiGet(`/inspection-tasks/${taskId}`)
   ledger.equal(
-    'AC11',
-    'task is COMPLETED again with no active defects',
-    [finalTask.body.status, finalTask.body.has_defects],
-    ['COMPLETED', false],
+    'AC21',
+    'task is COMPLETED again with no active defects after re-inspection',
+    [
+      finalTask.body.status,
+      finalTask.body.has_defects,
+      finalTask.body.defect_count,
+    ],
+    ['COMPLETED', false, 0],
   )
 
   assert.deepEqual(errors, [])
@@ -673,23 +724,39 @@ try {
     findings.filter((entry) => entry.id === 'horizontal-overflow'),
     [],
   )
+  const deviations = findings
+    .filter((entry) => KNOWN_DEVIATIONS[entry.id])
+    .map((entry) => ({ ...KNOWN_DEVIATIONS[entry.id], finding: entry.id }))
+  const untracked = findings.filter(
+    (entry) => !KNOWN_DEVIATIONS[entry.id],
+  )
+  const result = deviations.length
+    ? `PASS（含已知偏差 ${deviations.length} 項）`
+    : 'PASS'
   await writeFile(
     path.join(output, 'walkthrough.json'),
     JSON.stringify(
       {
-        result: 'PASS',
+        result,
+        knownDeviations: deviations,
+        untrackedFindings: untracked,
         screenshots,
         findings,
         acChecks: ledger.rows,
         writes,
         errors,
-        navigation: 'login then UI clicks only; API GET used for read-back',
+        navigation:
+          'login then UI clicks only (one reload to verify the task-list ' +
+          'cache); API GET used for read-back; no API writes outside the UI',
       },
       null,
       2,
     ),
   )
-  console.log(`PASS: completion walkthrough (${ledger.rows.length} checks)`)
+  console.log(
+    `${result}: completion walkthrough ` +
+      `(${ledger.rows.length} checks, ${untracked.length} untracked findings)`,
+  )
 } catch (error) {
   await page.screenshot({
     path: path.join(output, 'blocked.png'),

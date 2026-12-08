@@ -1,5 +1,18 @@
 {
-  "result": "PASS",
+  "result": "PASS（含已知偏差 2 項）",
+  "knownDeviations": [
+    {
+      "ac": "AC27",
+      "issue": "#960",
+      "finding": "focus-not-first-invalid-field"
+    },
+    {
+      "ac": "AC33",
+      "issue": "#961",
+      "finding": "stale-active-list-after-complete"
+    }
+  ],
+  "untrackedFindings": [],
   "screenshots": [
     "01-field-results-empty-1280.png",
     "01-field-results-empty-360.png",
@@ -159,8 +172,18 @@
       "ok": true
     },
     {
+      "ac": "AC11",
+      "name": "first completion: has_defects true, defect_count 1, improved_count 0",
+      "ok": true
+    },
+    {
       "ac": "AC30",
       "name": "follow-up and correction are separate entries",
+      "ok": true
+    },
+    {
+      "ac": "AC18",
+      "name": "IMPROVED without photo: error attached to the photo field",
       "ok": true
     },
     {
@@ -181,11 +204,6 @@
     {
       "ac": "AC13",
       "name": "field correction is flagged original inspector, office is not",
-      "ok": true
-    },
-    {
-      "ac": "AC36",
-      "name": "non-proxy completion: original inspector judged by completer snapshot",
       "ok": true
     },
     {
@@ -229,8 +247,8 @@
       "ok": true
     },
     {
-      "ac": "AC11",
-      "name": "task is COMPLETED again with no active defects",
+      "ac": "AC21",
+      "name": "task is COMPLETED again with no active defects after re-inspection",
       "ok": true
     }
   ],
@@ -357,5 +375,5 @@
     }
   ],
   "errors": [],
-  "navigation": "login then UI clicks only; API GET used for read-back"
+  "navigation": "login then UI clicks only (one reload to verify the task-list cache); API GET used for read-back; no API writes outside the UI"
 }
