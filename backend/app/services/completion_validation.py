@@ -238,6 +238,33 @@ def _proxy_identity(
     return dict(name=member_name, type="PROJECT_MEMBER", member_id=key), errors
 
 
+def list_inspector_candidates(db: Session, task: InspectionTask) -> list[dict]:
+    """CMV-R22：現場代登可選的實際檢查人＝同專案帳號有效的成員。
+
+    不分頁：專案成員人數很少（專案成員清單端點同樣不分頁），
+    且畫面要一次顯示完整選單。只回成員鍵與顯示姓名，不含帳號、
+    email、權限或其他個資；姓名與 :func:`_proxy_identity` 保存的規則一致。
+    """
+    rows = db.execute(
+        select(ProjectMember.id, User.name_zh, User.username)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(
+            ProjectMember.project_id == task.project_id,
+            effectively_active_user_clause(),
+        )
+    ).all()
+    candidates = [
+        dict(
+            project_member_id=str(row.id),
+            name=(row.name_zh or row.username).strip(),
+        )
+        for row in rows
+    ]
+    return sorted(
+        candidates, key=lambda c: (c["name"], c["project_member_id"])
+    )
+
+
 def complete_task(
     db: Session,
     task: InspectionTask,

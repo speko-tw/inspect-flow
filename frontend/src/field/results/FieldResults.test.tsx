@@ -510,9 +510,16 @@ describe('現場逐項結果', () => {
     )
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
-    expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
+    expect(await screen.findByText('請選擇實際檢查人。')).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByLabelText(/實際檢查人/)).toHaveFocus()
+    // 選外部人員後才要求姓名，錯誤落在姓名欄。
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: '__external__' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
+    expect(screen.getByLabelText(/外部人員姓名/)).toHaveFocus()
     expect(
       screen.queryByRole('heading', { name: '確認完成查核？' }),
     ).toBeNull()
@@ -575,6 +582,148 @@ describe('現場逐項結果', () => {
     ).toBeVisible()
   })
 
+  /** 代登流程共用：預檢通過、成員清單與完成端點可自訂。 */
+  function proxyFetcher(
+    onComplete: (init?: RequestInit) => Response,
+    candidates: () => Response = () =>
+      Response.json({
+        items: [
+          { project_member_id: 'member-1', name: '王小明' },
+          { project_member_id: 'member-2', name: '陳工頭' },
+        ],
+      }),
+  ) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/inspector-candidates')) return candidates()
+      if (url.endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 1,
+          },
+        })
+      }
+      if (url.endsWith(':complete')) return onComplete(init)
+      return Response.json({
+        ...table,
+        items: [
+          {
+            ...table.items[0]!,
+            points: [
+              {
+                ...table.items[0]!.points[0]!,
+                result: {
+                  point_id: 'point-1',
+                  outcome: 'NA',
+                  severity: null,
+                  comment: null,
+                  na_reason: '示範原因',
+                  measurements: [],
+                  revision: 1,
+                  recorded_by: { name_zh: '示範人員', is_me: true },
+                  updated_at: '2026-12-01T00:00:00Z',
+                },
+              },
+            ],
+          },
+        ],
+      })
+    })
+  }
+
+  async function openProxyForm(fetcher: typeof fetch) {
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    fireEvent.click(screen.getByRole('checkbox', { name: /我替別人登錄/ }))
+  }
+
+  it('代登可從專案成員清單選人，只送成員鍵不送姓名', async () => {
+    const fetcher = proxyFetcher(() => Response.json({}))
+    await openProxyForm(fetcher)
+    const select = await screen.findByLabelText(/實際檢查人/)
+    await waitFor(() =>
+      expect(
+        within(select).getByRole('option', { name: '王小明' }),
+      ).toBeVisible(),
+    )
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['請選擇', '王小明', '陳工頭', '外部人員'])
+    expect(screen.queryByLabelText(/外部人員姓名/)).toBeNull()
+    fireEvent.change(select, { target: { value: 'member-1' } })
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining(':complete'),
+        expect.objectContaining({
+          body: JSON.stringify({
+            proxy_entry: true,
+            actual_inspector_identity_type: 'PROJECT_MEMBER',
+            actual_inspector_project_member_id: 'member-1',
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('後端欄位錯誤顯示在選單並聚焦', async () => {
+    const fetcher = proxyFetcher(() =>
+      Response.json(
+        {
+          error: {
+            code: 'inspection_result.invalid',
+            message: 'invalid',
+            fields: [
+              {
+                path: '/actual_inspector_project_member_id',
+                code: 'field.invalid',
+              },
+            ],
+          },
+        },
+        { status: 422 },
+      ),
+    )
+    await openProxyForm(fetcher)
+    const select = await screen.findByLabelText(/實際檢查人/)
+    await screen.findByRole('option', { name: '王小明' })
+    fireEvent.change(select, { target: { value: 'member-2' } })
+    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    expect(
+      await screen.findByText('這位成員目前無法代登，請重新選擇。'),
+    ).toBeVisible()
+    expect(select).toHaveFocus()
+  })
+
+  it('成員清單讀取失敗時提示並仍可選外部人員', async () => {
+    const fetcher = proxyFetcher(
+      () => Response.json({}),
+      () =>
+        Response.json({ error: { code: 'x', message: 'x' } }, { status: 500 }),
+    )
+    await openProxyForm(fetcher)
+    expect(
+      await screen.findByText('無法取得成員名單，可改選「外部人員」。'),
+    ).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: '__external__' },
+    })
+    expect(screen.getByLabelText(/外部人員姓名/)).toBeVisible()
+  })
+
   it('依 Unicode 字元數驗證 100 字並去除前後空白', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -623,7 +772,10 @@ describe('現場逐項結果', () => {
     )
     await screen.findByRole('heading', { name: '完成前檢查' })
     fireEvent.click(screen.getByRole('checkbox', { name: /我替別人登錄/ }))
-    const inspector = screen.getByLabelText(/實際檢查人/)
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: '__external__' },
+    })
+    const inspector = screen.getByLabelText(/外部人員姓名/)
     fireEvent.change(inspector, { target: { value: '😀'.repeat(101) } })
     fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
     expect(

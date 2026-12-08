@@ -1509,6 +1509,31 @@ def complete(
     )
 
 
+@router.get(
+    "/inspection-tasks/{task_id}/inspector-candidates",
+    dependencies=[
+        Depends(require_login_access, scope="function"),
+        Depends(
+            _resource_permission("task", "inspection_task.inspect"),
+            scope="function",
+        ),
+    ],
+)
+def inspector_candidates(
+    task_id: UUID,
+    db: Session = _db_dependency,
+    user: User = _login_dependency,
+):
+    """CMV-R22：列出現場代登可選的實際檢查人（只有成員鍵與姓名）。"""
+    from app.services.completion_validation import list_inspector_candidates
+
+    task = _one_task(db, task_id)
+    # FUI-R06：草稿任務不對現場人員公開，與完成預檢一致。
+    if task.status == "DRAFT" and not user.is_admin:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return {"items": list_inspector_candidates(db, task)}
+
+
 @router.delete(
     "/inspection-tasks/{task_id}",
     status_code=204,

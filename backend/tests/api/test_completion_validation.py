@@ -437,6 +437,57 @@ def test_proxy_member_from_another_project_or_inactive_is_rejected(
     assert task.actual_inspector_project_member_id is None
 
 
+def test_inspector_candidates_list_active_members_with_minimal_fields(
+    db_session, make_client
+):
+    """CMV-AC36：現場以專用端點取得可選的實際檢查人。"""
+    world = _result_world(db_session, make_client)
+    url = f"/api/v1/inspection-tasks/{world['task_id']}/inspector-candidates"
+    response = world["field"].get(url)
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert set(response.json()) == {"items"}
+    assert all(set(i) == {"project_member_id", "name"} for i in items)
+    members = db_session.scalars(
+        select(ProjectMember).where(
+            ProjectMember.project_id == world["project"].id
+        )
+    ).all()
+    assert {i["project_member_id"] for i in items} == {
+        str(m.id) for m in members
+    }
+    names = [i["name"] for i in items]
+    assert names == sorted(names)
+    # 候選的鍵可直接拿去代登，姓名由後端帶入。
+    chosen = next(
+        i
+        for i in items
+        if i["project_member_id"]
+        == _member_id(db_session, world["project"], world["field_user_two"])
+    )
+    assert chosen["name"] == world["field_user_two"].name_zh
+    # 停用的成員不列出，也不能被選為代登人。
+    world["field_user_two"].is_active = False
+    db_session.commit()
+    after = world["field"].get(url).json()["items"]
+    assert chosen["project_member_id"] not in {
+        i["project_member_id"] for i in after
+    }
+    assert len(after) == len(items) - 1
+
+
+def test_inspector_candidates_access_matrix(db_session, make_client):
+    world = _result_world(db_session, make_client)
+    url = f"/api/v1/inspection-tasks/{world['task_id']}/inspector-candidates"
+    assert world["admin"].get(url).status_code == 200
+    # 有專案成員身分但沒有 inspection_task.inspect。
+    assert world["reader"].get(url).status_code == 403
+    # 非本專案成員不得探測任務是否存在。
+    assert world["outsider"].get(url).status_code == 404
+    missing = f"/api/v1/inspection-tasks/{uuid4()}/inspector-candidates"
+    assert world["field"].get(missing).status_code == 404
+
+
 def test_proxy_member_name_must_match_the_member(db_session, make_client):
     world = _result_world(db_session, make_client)
     response = _complete(

@@ -308,6 +308,30 @@ export async function completeFieldTask(
   )
 }
 
+/** CMV-R22：代登可選的實際檢查人（只有成員鍵與顯示姓名）。 */
+export interface FieldInspectorCandidate {
+  project_member_id: string
+  name: string
+}
+
+/** 取得同專案帳號有效的成員；後端依姓名排序，不分頁。 */
+export async function fetchFieldInspectorCandidates(
+  taskId: string,
+): Promise<FieldInspectorCandidate[]> {
+  const body = await request<{ items?: unknown }>(
+    `/inspection-tasks/${encodeURIComponent(taskId)}/inspector-candidates`,
+    undefined,
+    FieldApiError,
+  )
+  if (!Array.isArray(body.items)) return []
+  return body.items.filter(
+    (item): item is FieldInspectorCandidate =>
+      isRecord(item) &&
+      typeof item.project_member_id === 'string' &&
+      typeof item.name === 'string',
+  )
+}
+
 /** 完成後只能更正註解、原因與實測值，不得改判定或嚴重度。 */
 export async function correctFieldResult(
   taskId: string,

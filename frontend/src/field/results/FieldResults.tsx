@@ -6,6 +6,7 @@ import {
   FieldApiError,
   type FieldCompletionCheck,
   type FieldCorrection,
+  type FieldInspectorCandidate,
   type FieldInspectionResult,
   type FieldResultTable,
   type FieldTaskDetail,
@@ -15,6 +16,7 @@ import {
   fetchFieldCompletionCheck,
   fetchFieldWorkflowPermissions,
   fetchFieldCorrections,
+  fetchFieldInspectorCandidates,
   fetchFieldResults,
   saveFieldResult,
 } from '../api'
@@ -49,6 +51,7 @@ type Draft = {
 
 /** CMV-R22：完成端點依 Unicode 字元數驗證代登姓名長度。 */
 const ACTUAL_INSPECTOR_MAX_CHARACTERS = 100
+const EXTERNAL_CHOICE = '__external__'
 
 const emptyDraft: Draft = {
   outcome: '',
@@ -153,7 +156,11 @@ export default function FieldResults({
   const [savedDraft, setSavedDraft] = useState<Draft>(emptyDraft)
   const [check, setCheck] = useState<FieldCompletionCheck | null>(null)
   const [proxy, setProxy] = useState(false)
+  // 代登對象：'' 未選、EXTERNAL_CHOICE 外部人員、其餘為 ProjectMember id。
+  const [inspectorChoice, setInspectorChoice] = useState('')
   const [actualInspector, setActualInspector] = useState('')
+  const [candidates, setCandidates] = useState<FieldInspectorCandidate[]>([])
+  const [candidatesFailed, setCandidatesFailed] = useState(false)
   const [canReadCorrections, setCanReadCorrections] = useState(false)
   const [canCorrectResults, setCanCorrectResults] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -329,7 +336,14 @@ export default function FieldResults({
   function showFieldErrors(cause: unknown) {
     if (cause instanceof FieldApiError && cause.fields?.length) {
       const mapped: Record<string, string> = {}
-      for (const item of cause.fields) mapped[item.path] = item.code
+      for (const item of cause.fields) {
+        // 身分種類錯誤與選人是同一個欄位，畫面只有一個選單。
+        const path =
+          item.path === '/actual_inspector_identity_type'
+            ? '/actual_inspector_project_member_id'
+            : item.path
+        mapped[path] = item.code
+      }
       setFieldErrors(mapped)
       const first = Object.keys(mapped)[0]
       const target = first ? findErrorField(first) : null
@@ -420,6 +434,7 @@ export default function FieldResults({
       const result = await fetchFieldCompletionCheck(task.id)
       setCheck(result)
       setProxy(false)
+      setInspectorChoice('')
       setActualInspector('')
       setScreen('check')
     } catch {
@@ -427,26 +442,41 @@ export default function FieldResults({
     }
   }
 
+  /** 勾選代登時才讀成員清單；讀不到時仍可改選外部人員。 */
+  async function loadCandidates() {
+    setCandidatesFailed(false)
+    try {
+      setCandidates(await fetchFieldInspectorCandidates(task.id))
+    } catch {
+      setCandidates([])
+      setCandidatesFailed(true)
+    }
+  }
+
+  function failField(path: string, code: string) {
+    setFieldErrors({ [path]: code })
+    setError('')
+    // 欄位在下一次渲染才帶上錯誤標示，已存在的欄位可直接聚焦。
+    const field = findErrorField(path)
+    field?.focus({ preventScroll: true })
+    field?.scrollIntoView?.({ block: 'nearest' })
+  }
+
   async function requestFinish() {
     const inspector = actualInspector.trim()
-    if (proxy && !inspector) {
-      setFieldErrors({ '/actual_inspector': 'field.required' })
-      setError('')
-      const field = findErrorField('/actual_inspector')
-      field?.focus({ preventScroll: true })
-      field?.scrollIntoView?.({ block: 'nearest' })
+    if (proxy && !inspectorChoice) {
+      failField('/actual_inspector_project_member_id', 'field.required')
       return
     }
-    if (
-      proxy &&
-      Array.from(inspector).length > ACTUAL_INSPECTOR_MAX_CHARACTERS
-    ) {
-      setFieldErrors({ '/actual_inspector': 'field.too_long' })
-      setError('')
-      const field = findErrorField('/actual_inspector')
-      field?.focus({ preventScroll: true })
-      field?.scrollIntoView?.({ block: 'nearest' })
-      return
+    if (proxy && inspectorChoice === EXTERNAL_CHOICE) {
+      if (!inspector) {
+        failField('/actual_inspector', 'field.required')
+        return
+      }
+      if (Array.from(inspector).length > ACTUAL_INSPECTOR_MAX_CHARACTERS) {
+        failField('/actual_inspector', 'field.too_long')
+        return
+      }
     }
     setFieldErrors({})
     setError('')
@@ -457,17 +487,22 @@ export default function FieldResults({
     setSaving(true)
     setError('')
     try {
-      // 現場角色目前沒有可讀專案成員清單的端點，代登先一律走外部人員；
-      // 改成可選成員須等端點與權限決議（見 PR 說明）。
+      // 專案成員只送成員鍵，姓名由後端帶入，避免前後端姓名不一致。
       await completeFieldTask(
         task.id,
-        proxy
-          ? {
-              proxy_entry: true,
-              actual_inspector_identity_type: 'EXTERNAL',
-              actual_inspector: actualInspector.trim(),
-            }
-          : { proxy_entry: false },
+        !proxy
+          ? { proxy_entry: false }
+          : inspectorChoice === EXTERNAL_CHOICE
+            ? {
+                proxy_entry: true,
+                actual_inspector_identity_type: 'EXTERNAL',
+                actual_inspector: actualInspector.trim(),
+              }
+            : {
+                proxy_entry: true,
+                actual_inspector_identity_type: 'PROJECT_MEMBER',
+                actual_inspector_project_member_id: inspectorChoice,
+              },
       )
       // CMV-R09：成功回應是完成權威；詳情讀取失敗不能重開
       // 寫入入口。
@@ -591,6 +626,14 @@ export default function FieldResults({
   if (!table || !points.length) return <p>目前沒有查核項次。</p>
 
   const fieldError = (key: string) => {
+    if (key === '/actual_inspector_project_member_id') {
+      if (fieldErrors[key] === 'field.required') {
+        return '請選擇實際檢查人。'
+      }
+      if (fieldErrors[key] === 'field.invalid') {
+        return '這位成員目前無法代登，請重新選擇。'
+      }
+    }
     if (key === '/actual_inspector') {
       if (fieldErrors[key] === 'field.required') {
         return '請填寫實際檢查人姓名。'
@@ -945,22 +988,62 @@ export default function FieldResults({
                 checked={proxy}
                 onChange={(event) => {
                   setProxy(event.target.checked)
+                  setInspectorChoice('')
                   setActualInspector('')
                   setFieldErrors({})
                   setError('')
+                  if (event.target.checked) void loadCandidates()
                 }}
               />{' '}
               我替別人登錄（代登）
             </label>
-            <small>勾選後填寫實際檢查人姓名</small>
+            <small>勾選後選擇實際檢查人，不在名單內請選「外部人員」</small>
           </div>
           {proxy && (
             <div className="field-result-input">
               <label htmlFor="actual-inspector">
                 實際檢查人 <span>必填</span>
               </label>
-              <input
+              <select
                 id="actual-inspector"
+                {...fieldAttributes('/actual_inspector_project_member_id')}
+                value={inspectorChoice}
+                onChange={(event) => {
+                  setInspectorChoice(event.target.value)
+                  setFieldErrors({})
+                  setError('')
+                }}
+              >
+                <option value="">請選擇</option>
+                {candidates.map((candidate) => (
+                  <option
+                    key={candidate.project_member_id}
+                    value={candidate.project_member_id}
+                  >
+                    {candidate.name}
+                  </option>
+                ))}
+                <option value={EXTERNAL_CHOICE}>外部人員</option>
+              </select>
+              {candidatesFailed && (
+                <small role="status">
+                  無法取得成員名單，可改選「外部人員」。
+                </small>
+              )}
+            </div>
+          )}
+          {fieldError('/actual_inspector_project_member_id') && (
+            <small id="/actual_inspector_project_member_id-error" role="alert">
+              {fieldError('/actual_inspector_project_member_id')}
+            </small>
+          )}
+          {proxy && inspectorChoice === EXTERNAL_CHOICE && (
+            <div className="field-result-input">
+              <label htmlFor="actual-inspector-name">
+                外部人員姓名 <span>必填</span>
+              </label>
+              <input
+                id="actual-inspector-name"
                 {...fieldAttributes('/actual_inspector')}
                 value={actualInspector}
                 onChange={(event) => {
