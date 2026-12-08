@@ -30,7 +30,7 @@ describe('buildReportMailto', () => {
   it('sends to the support mailbox with a prefilled subject prompt', () => {
     const { subject } = parse(buildReportMailto(INFO))
     expect(subject).toBe(SUPPORT_SUBJECT)
-    expect(subject).toBe('[inspect-flow] （請輸入問題主旨）')
+    expect(subject).toBe('[InspectFlow] （請輸入問題主旨）')
   })
 
   it('starts with the prompt, leaves two blank lines, then details', () => {
@@ -69,8 +69,9 @@ describe('buildReportMailto', () => {
     expect(href).not.toContain('\n')
     expect(href).toContain('%0D%0A')
     expect(href).toContain(
-      `subject=${encodeURIComponent('[inspect-flow] （請輸入問題主旨）')}&`,
+      `subject=${encodeURIComponent('[InspectFlow] （請輸入問題主旨）')}&`,
     )
+    expect(href).toContain('subject=%5BInspectFlow%5D%20')
   })
 
   it('encodes characters that would otherwise break the link', () => {

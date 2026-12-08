@@ -9,11 +9,12 @@
 export const SUPPORT_EMAIL = 'support@speko.tw'
 
 /**
- * 回報信件主旨。固定開頭 `[inspect-flow]`，後面預填全形括號的
- * 「請輸入問題主旨」提示：mailto 沒有真正的 placeholder，使用者看到
- * 提示文字會直接覆寫；括號讓它一看就是待取代的說明（#952）。
+ * 回報信件主旨。固定開頭 `[InspectFlow]`（用使用者看得懂的產品名，
+ * 而不是 repo 名稱），後面預填全形括號的「請輸入問題主旨」提示：
+ * mailto 沒有真正的 placeholder，使用者看到提示文字會直接覆寫；括號
+ * 讓它一看就是待取代的說明（#952）。
  */
-export const SUPPORT_SUBJECT = '[inspect-flow] （請輸入問題主旨）'
+export const SUPPORT_SUBJECT = '[InspectFlow] （請輸入問題主旨）'
 
 /**
  * 回報信件內文開頭的提示行，告訴使用者問題描述要寫在這裡。放在系統
