@@ -5,7 +5,7 @@
 **引用意圖**：[PR-10](../../intents/02-principles.md#pr-10)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-70](../../intents/03-decisions-and-stack.md#kd-70)
 **被擋議題**：無；#515 已由 authentication AUT-R55／domain-model DOM-R78 承接，依[負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)於同一 PR 同步規格與實作。
 
-UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow/issues/734#issuecomment-6385278650)於 #735 同步實作；UDS-R19／UDS-AC18 依 #737 工作單同步實作；UDS-R04／R05／R06 的主要按鈕層級、頁內分頁與深淺色一致性依[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)於 #738 同步實作；其他條目沿用既有凍結狀態。
+UDS-R21／R22／UDS-AC20／AC21 依[負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)於 #948 同步實作；UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow/issues/734#issuecomment-6385278650)於 #735 同步實作；UDS-R19／UDS-AC18 依 #737 工作單同步實作；UDS-R04／R05／R06 的主要按鈕層級、頁內分頁與深淺色一致性依[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)於 #738 同步實作；其他條目沿用既有凍結狀態。
 
 ## 目的
 
@@ -24,7 +24,7 @@ UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow
 
 - 正式 API、資料表、權限及伺服器業務規則；分別由 `api-conventions`、`domain-model`、`authentication` 與功能規格負責。本規格只約束前端呈現與呼叫契約的使用方式。
 - 正式報表版面與報表文件元件，屬 `report-delivery`。
-- 品牌色票以外的企業品牌識別規範；本規格將已核可的操作成果回饋品牌設計系統，不取代其治理。
+- 品牌色票以外的企業品牌識別規範；本規格將已核可的操作成果回饋品牌設計系統，不取代其治理。頁尾（UDS-R21、R22）是**使用**品牌素材，不是定義品牌規範；Logo 的下限與淨空取自品牌手冊，本規格不改寫手冊。
 
 ## 使用情境
 
@@ -73,6 +73,8 @@ UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow
 | UDS-R18 | 操作確認與回饋**必須**出現在觸發的列、卡片或按鈕區塊附近；確認框在觸發鈕下方，成功結果在被修改清單或區塊上方，非欄位錯誤在確認框內、列內或送出鈕旁，只有頁級載入失敗得取代全區；批次工具列、回饋與確認框依序置於同一容器緊貼清單。本版使用一般文流，不做 sticky、fixed 或 toast。出現時**必須**先 scrollIntoView，就近捲動採 nearest，區塊高過視窗 80% 改 start；確認預設聚焦取消，錯誤使用 role=alert、tabIndex=-1 並聚焦，focus 必須搭配 preventScroll；成功及資訊結果使用 role=status，不搶焦點，不自動消失，下一次相關操作或離開所屬頁面才清除；觸發元素在成功後消失時，焦點移到結果狀態區，避免焦點掉到 body。此為『成功訊息不搶焦點』的例外。modal 預設 reveal=false，不需呼叫端另行指定；背景自動載入失敗不捲動或搶焦點，使用者主動重試後失敗才依錯誤規則處理；欄位錯誤仍依 UDS-R07。區塊內查詢與補救動作同處，非成員提示為資訊結果；手機採全寬文流與可觸及控制項，並使用 scroll-margin-block 留閱讀空間。使用中項目的刪除說明只使用一層警示框，保留「停用這個項目」「知道了」「前往修改」（TPL-R27）；存為範本後的提示緊鄰來源卡片並附範本庫連結。 | 必須 | PR-19；範圍變更（負責人指示，#734），[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/734#issuecomment-6385278650)；擺放細節依專家盤點 |
 | UDS-R19 | 所有使用 AppHeader 的頁面（含現場任務與 AppHeader 的鎖定狀態）**必須**共用品牌頁首外框：深藍底、金色底線、金色 Admin 標記、分頁與個人選單觸發鈕的目前／hover／pressed 狀態；淺色及深色主題均使用既有語意 token。品牌連結 hover、焦點環與鎖定說明須達 UDS-R11，hover／pressed 僅用於支援 hover 的裝置。浮層選單保留主題表面與文字。內頁元件不在本條範圍，由 v0.5.2 #534／#635 承接。 | 必須 | 範圍變更（負責人指示，#734、#737）；[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/734#issuecomment-6385278650)；PR-19 |
 | UDS-R20 | 計畫與任務的獨立表單頁**必須**沿用既有表單、必填、欄旁錯誤與未儲存確認元件，清楚提供返回父清單或詳情的入口；導頁成功訊息在目的頁所屬區塊呈現。獨立頁在 360 深色與 1280 淺色均可閱讀並操作，不更改品牌 token 或共用主題樣式。 | 必須 | [負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；PR-19、UDS-R18 |
+| UDS-R21 | 全站頁尾**必須**是單一 `<footer>`，含兩組：meta 為 `InspectFlow v<版本>`（保留 commit 提示）與「回報問題」；brand 為「平台開發及維護：」＋SPEKO Logo（`alt="SPEKO"`）＋「思倍秀有限公司」，輔助科技讀出的整句不重複。登入、首次設定、各產品頁與找不到頁面都**必須**有頁尾；頁尾在文流內，**不得** fixed 或 sticky，不得擋住任何操作。寬度 ≥42rem 時單行置中、以「·」分隔；較窄時兩行，meta 在上、brand 在下，自然換行、不截斷、信箱可在任意處斷行。頂部 1px 細線，沿用既有語意 token，不新增設計語言。「回報問題」**必須**是真的 `mailto:` 連結（不加 `target`），連結文字就是可選取的收件信箱 `support@speko.tw`；收件者為單一常數，不做部署設定；手機觸控高度**應**至少 44px。主旨為 `[inspect-flow] `；內文先留空白段給使用者描述，其下為系統資訊：版本（含 commit）、路由樣式、網站網域、點擊當下的 ISO 8601 UTC 時間（精確到秒）。路由樣式只用路由樣板（例如 `/projects/:projectId`），**不得**含實際 ID、query、hash、帳號、姓名、email、照片或 token；找不到對應路由時寫「未對應頁面」。內容一律以 `encodeURIComponent` 編碼（不得出現 `+`），換行為 `%0D%0A`，整條連結**必須**不超過 1500 字元；時間在點擊或聚焦時才組入，不在繪製時固定。 | 必須／應 | [負責人裁定（#948，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)；PR-19、UDS-R12；KD-73 的主詞是使用單位，SPEKO 是開發商，不在 KD-73 範圍內 |
+| UDS-R22 | 頁尾 SPEKO Logo**必須**使用品牌手冊的網頁緊裁橫式字標：淺色主題用淺底版、深色主題用深底版，不改色、不反相；兩版以 CSS 依主題切換，跟隨裝置時依 `prefers-color-scheme`，不以 JavaScript 判斷，且隱藏的一張不得被輔助科技讀出。寬度**必須**不低於手冊下限 96px（CSS 以 `max(96px, 6rem)`），外側淨空**必須**至少 8px；Logo 以子路徑部署時仍須載入。Logo 檔只含這兩個 SVG（無腳本、外部參照、字型或點陣圖），隨 repo 與映像檔公開發布；授權聲明不在本條範圍。 | 必須 | [負責人裁定（#948，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)；品牌手冊 v3.11 網頁緊裁導覽規範；UDS-R06、R10 |
 
 ## 語意 token
 
@@ -169,6 +171,8 @@ UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow
 | UDS-AC17 | 清單、詳情、長表單、批次、區塊內診斷與 modal；1280／360、淺色／深色。另備仍綁數值標準的實測欄位、使用中查核項目與由卡片存為範本的操作。 | 在視窗下方觸發確認、成功、失敗與欄位驗證；背景自動載入失敗後按重試；診斷同時缺少功能及專案身分並分別補救。嘗試移除綁定欄位並解除再綁定、刪除使用中項目、由來源卡片存檔；離開清單返回及重新整理。 | 回饋與觸發操作或被修改區塊同容器且位置可見，批次依工具列→回饋→確認排列；高區塊從開頭顯示，確認先捲動再聚焦取消，error 聚焦且 preventScroll，status 不聚焦且不自動消失；換頁不攜帶清單舊訊息，換人或問題後舊診斷不覆蓋新結果；非成員為 status，完整列出缺口，補一層後只列剩餘條件；modal reveal=false 不捲動；背景自動載入失敗不捲動或搶焦點，主動重試失敗才聚焦錯誤。測試使用 within(所屬容器)，真瀏覽器保存觸發鈕與確認框距離及入視窗 evidence。使用中說明沒有巢狀警示框；存為範本回來源清單且提示在該卡片。 欄位警示主動操作後就近聚焦、解除綁定清掉舊錯誤；存檔提示只播放一次，history state 消費提示但保留其他欄位。 | UDS-R18、R07、R09、R12 |
 | UDS-AC18 | overview、帳號、專案清單、範本、現場任務與 AppHeader 的鎖定狀態（鎖定狀態驗至元件層）；1280 淺色／360 深色 | 跨頁導覽、hover／pressed、鍵盤聚焦及開啟個人選單 | 所有頁首具有相同品牌底色、底線、Admin 標記與導覽狀態；一般文字含鎖定說明 ≥4.5:1，焦點環 ≥3:1；觸控不殘留 hover，浮層維持可讀；保存截圖與對比前後值 | UDS-R19、R11 |
 | UDS-AC19 | 計畫清單／詳情／新增、任務詳情／新增／修改頁 | 在 1280 淺色與 360 深色導覽、送出錯誤、返回及捨棄草稿 | 標題、返回與主要動作清楚，欄位與錯誤可定位；內容不溢出視窗、可鍵盤操作，保留既有共用樣式；保存各頁真瀏覽器截圖 | UDS-R20、UDS-R18 |
+| UDS-AC20 | 登入頁、首次設定頁、找不到頁面與已登入的各類頁面；已設定 `INSPECTFLOW_BASE_PATH` 與未設定兩種部署 | 讀取頁尾；點擊「回報問題」取得 mailto 連結（含帶 query、hash 與實際 ID 的網址）；縮放至窄螢幕並放大 200% | 每頁都有單一頁尾與完整文案；mailto 主旨、內文欄位、編碼、長度與 UTC 時間符合 UDS-R21，不含 query、hash、實際 ID 與個資；寬度 ≥42rem 單行、較窄兩行，360 寬無水平捲動，頁尾不擋任何操作、不使用 fixed 或 sticky；保存真瀏覽器截圖 | UDS-R21、UDS-R12 |
+| UDS-AC21 | 1280、768、375、360 寬 × 淺色、深色與跟隨裝置，另含 375 寬 200% 縮放、橫向手機 667×375 與子路徑部署 | 逐一檢視頁尾 Logo；切換外觀；檢視 Logo 的載入請求 | 淺色主題只顯示淺底版、深色主題只顯示深底版，輔助科技只讀出一次 SPEKO；Logo 寬度不低於 96px、外側至少 8px；子路徑下兩個 Logo 檔都能載入；保存截圖 | UDS-R22 |
 
 ## 待釐清
 
@@ -197,3 +201,5 @@ UDS-R18／UDS-AC17 依[負責人指示](https://github.com/speko-tw/inspect-flow
 - 範圍變更（負責人指示，#635 第 1、2 批）：[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308)；清單 → 詳情 → 獨立表單與各頁網址依[分批定案](https://github.com/speko-tw/inspect-flow/issues/635#issuecomment-6410458831)，本單同時落地規格與實作；技術分頁、草稿生命週期與錯誤處理細節為規格設計。
 
 - 規格澄清（#728）：UDS-R18 補上成功後觸發元素消失時，焦點移至結果狀態區的例外；程式行為不變。
+
+- 範圍變更（負責人指示，#948）：新增 UDS-R21／R22、UDS-AC20／AC21，建立含開發商標示、SPEKO Logo（淺深主題切換）與「回報問題」連結的全站頁尾；依[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)與實作同一個 PR 落地。KD-73 的主詞是使用單位，SPEKO 是開發商，不在 KD-73 範圍內；授權聲明暫不處理。
