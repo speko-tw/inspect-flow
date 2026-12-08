@@ -1,6 +1,6 @@
 # API 共用慣例（api-conventions）
 
-**代碼**：`API`　**Phase**：全部　**狀態**：已完成
+**代碼**：`API`　**Phase**：全部　**狀態**：已凍結
 **前置規格**：無（`skeleton` 已完成，提供可掛載測試路由的後端骨架）
 **引用意圖**：[PR-17](../../intents/02-principles.md#pr-17)、[PR-02](../../intents/02-principles.md#pr-02)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-13](../../intents/03-decisions-and-stack.md#kd-13)、[KD-14](../../intents/03-decisions-and-stack.md#kd-14)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)
 **被擋議題**：無
@@ -23,6 +23,7 @@
 - API 路徑與回應中主要實體 ID 的表示方式（UUID 字串）。
 - 清單端點的分頁機制（cursor-based，排序鍵含 UUID）。
 - 時間欄位的格式（ISO 8601／UTC／精度到秒）。
+- 公開端點的共用契約：獨立公開模型逐欄位組出、不讀 Cookie、明確設定快取標頭（API-R16；使用者是 `support-center`）。
 
 **不包含**（注明移到哪份規格，或屬於哪一條非目標）：
 
@@ -64,6 +65,7 @@
 | API-R13 | `fields` 每筆**只**含 `path` 與 `code` 兩個鍵；**不得**回傳請求中的原始輸入值、框架的錯誤訊息文字、預期值或限制值（例如長度上限）、`input`、`ctx` 等；也**不得**以輸入值組成 `path`。錯誤訊息、日誌與回應同樣不得夾帶原始值 | 不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（不得回傳原始輸入值）、[PR-14](../../intents/02-principles.md#pr-14)（機密不外洩）；兩個鍵的限定為規格設計（非負責人裁定） |
 | API-R14 | `error.fields` 是可選的新增欄位：既有的 `error.code`（API-R05、API-R07）與 `error.details` 的語意不變；`error.details` 支援端點定義的物件；完成缺項使用 `{problems: [...]}`（CMV），照片錯誤使用 `{reason: "<固定原因碼>"}`（FEV）。既有其他端點的字串陣列保持相容（含 TPL-R14 的衝突名稱）；用戶端須支援這兩種形狀。請求欄位錯誤一律用 `fields`，`details` 不另立欄位錯誤陣列。`fields` 不保證涵蓋全部錯誤：不可定位的錯誤（例如 query、path、header 的驗證錯誤）不會出現在其中，用戶端除了欄位錯誤，也要顯示一般提示。用戶端**不得**假設 `fields` 一定存在；沒有 `fields`、或路徑對不到任何欄位時，**必須**以一般錯誤處理並保留使用者輸入，不得推測欄位位置 | 必須／不得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（向下相容、沒有欄位資訊時維持一般提示並保留草稿）、[#817](https://github.com/speko-tw/inspect-flow/issues/817)、[PR-19](../../intents/02-principles.md#pr-19) |
 | API-R15 | 共用的請求驗證錯誤處理器（`RequestValidationError`）**必須**對所有端點的 JSON 本文驗證錯誤填入 `fields`（可選的新增欄位，向下相容）；服務層已知的驗證錯誤**得**由各端點以共用錯誤型別明確提供 `fields`。逐步採用的是各端點的服務層欄位錯誤與前端畫面，範本 API 與範本管理畫面先落地（TPL-R24） | 必須／得 | [#432](https://github.com/speko-tw/inspect-flow/issues/432) 內文（範圍段）（先從範本 API 落地，其他 API 之後逐步採用）；全域 handler 的做法為規格設計（非負責人裁定） |
+| API-R16 | 不需登入的公開端點（列在 `PUBLIC_ROUTES`，AUT-R18）**必須**：（1）回應由獨立的公開模型**逐欄位**組出，**不得**直接序列化內部物件或設定；新增欄位預設不公開，要公開須在公開模型明確加入；（2）不讀 Cookie 與 Session，**不得**設定 `Set-Cookie` 或 `Vary: Cookie`；（3）明確設定 `Cache-Control`：會因部署或資料變動的 JSON 用 `no-cache`（可加 ETag），只有內容定址（網址帶內容雜湊）的資源才可用 `immutable`；`NoStoreMiddleware` 的預設 `no-store` 對已明確設定的路由不覆蓋。契約測試**應**鎖定回應鍵集合等於白名單。 | 必須；應（契約測試） | [PR-14](../../intents/02-principles.md#pr-14)、[PR-17](../../intents/02-principles.md#pr-17)；範圍變更（負責人指示，#968，公開部署設定端點見 `support-center` SUP-R33～R36）；快取分類為專家設計（非負責人裁定） |
 
 AUT-R56 的來源檢查拒絕登記為共用 `request.*` 錯誤（403、`request.origin_forbidden`）；代碼與描述仍以 `backend/app/api/errors.py` 的 `ErrorCode` 自動產生，這裡只記契約用途，不另維護錯誤碼對照表。
 
@@ -85,6 +87,7 @@ AUT-R56 的來源檢查拒絕登記為共用 `request.*` 錯誤（403、`request
 | 實體 ID | UUID 字串（例如 `550e8400-e29b-41d4-a716-446655440000`） | API-R06 |
 | 分頁（清單端點） | cursor-based；cursor 視為不透明字串，排序鍵包含時間＋UUID | API-R08 |
 | 時間欄位 | ISO 8601（RFC 3339）字串，UTC，`Z` 後綴，精度到秒（例如 `2026-09-26T08:30:00Z`） | API-R09 |
+| 公開端點 | 獨立公開模型逐欄位組出、不讀 Cookie、無 `Set-Cookie`／`Vary: Cookie`、明確的 `Cache-Control` | API-R16 |
 
 **路徑格式的選擇（規格設計）**：選 JSON Pointer 而非點號路徑。RFC 6901 是標準，鍵名含 `.` 或 `/` 時有明確的轉義規則，陣列索引沒有歧義，也與 JSON Schema 驗證錯誤常見的 instance path 一致；前端以 `/` 切割即可對應到表單欄位。代價是比點號路徑長，且把 Pydantic 的 `loc`（去掉開頭的 `body`）轉成路徑時要加上轉義。點號路徑（`a.0.b`）在鍵名含點時有歧義，索引寫法各家不一，所以不採用。
 
@@ -117,6 +120,7 @@ AUT-R56 的來源檢查拒絕登記為共用 `request.*` 錯誤（403、`request
 | API-AC17 | 一個請求，其不合法欄位的值、動態鍵、多送的未定義鍵與其他欄位都含可辨識的測試字串（sentinel） | 送出請求並檢查 422 的原始回應文字與日誌 | 回應文字與日誌都不含 sentinel（含多送的未定義鍵名）；每筆 `fields` 只有 `path` 與 `code` 兩個鍵；沒有 `input`、`msg`、`ctx`、預期值或限制值 | API-R13 |
 | API-AC18 | API-AC07、API-AC09 的既有測試；一個以 `details` 拋出共用錯誤型別的路由；既有端點的 422 回應 | 執行既有錯誤格式測試；呼叫該路由；比對採用前後的 422 回應 | 既有測試只需調整原本斷言整份 422 本文逐字相等的地方（改為只斷言 `error.code` 或容許 `fields`）即通過；沒有 `fields` 的 422 與先前逐字相同，帶 `fields` 的 422 除 `fields` 以外的鍵不變；`error.code` 與 `error.details` 內容與先前相同，沒有因 `fields` 而改變；全域 handler 對所有端點的 JSON 本文驗證錯誤填入 `fields`（API-R15） | API-R14、API-R15 |
 | API-AC19 | 前端共用的 HTTP 請求輔助函式與表單錯誤對應工具 | 分別以帶 `fields` 的 422、沒有 `fields` 的 422、`fields` 形狀錯誤（非陣列、缺鍵）與路徑對不到任何欄位的 422 呼叫 | 帶 `fields` 時，錯誤出現在對應欄位旁、聚焦第一個錯誤；其餘三種情況顯示一般提示、保留使用者輸入且不聚焦任何欄位；`fields` 形狀錯誤不造成例外 | API-R14 |
+| API-AC20 | 測試中的兩條公開路由：一條回傳由公開模型組出的 JSON（背後的內部設定物件另有一個非公開欄位），明確設定 `no-cache`；一條回傳內容定址的資源，明確設定 `public, max-age=31536000, immutable`；請求分別不帶與帶有效登入 Cookie | 呼叫兩條路由；暫時替內部物件加一個欄位後再呼叫；檢視標頭 | JSON 的鍵集合恰為白名單，新增的內部欄位不出現；帶與不帶 Cookie 的回應相同；沒有 `Set-Cookie`、沒有 `Vary: Cookie`；`Cache-Control` 是路由明確設定的值，沒有被 `NoStoreMiddleware` 的 `no-store` 覆蓋；`/api/` 下沒有明確設定的路由仍為 `no-store` | API-R16 |
 
 ## 待釐清
 
@@ -130,3 +134,5 @@ AUT-R56 的來源檢查拒絕登記為共用 `request.*` 錯誤（403、`request
 
 - 範圍變更（負責人指示，#933）：登記 AUT-R56 的 403 請求來源錯誤契約；與 authentication 規格及實作在同一 PR 落地 — [負責人指示](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)。
 - 同一 PR 落地規格與實作的[工作單依據補充記錄](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453881210)；原始優先順序與發布時程仍依負責人指示。
+
+- 範圍變更（負責人指示，#968）：新增 API-R16、API-AC20（公開端點的共用契約：獨立公開模型、不讀 Cookie、明確快取標頭），供 `support-center` 的部署設定公開端點使用；依[負責人裁定（#965：支援頁不需登入）](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516088134)與[負責人澄清（#965：使用單位設定檔）](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516299096)。狀態由已完成改為已凍結，實作任務（計畫 T9，隨 #969）完成後改回已完成；快取分類為專家設計，非負責人裁定。
