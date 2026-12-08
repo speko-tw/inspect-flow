@@ -581,13 +581,6 @@ body {
   margin: auto;
 }
 
-.version-footer {
-  padding: var(--space-2) var(--space-4);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  text-align: center;
-}
-
 /* ---- 文字 ---- */
 
 h1,

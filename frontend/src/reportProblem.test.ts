@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  buildReportMailto,
+  formatUtcSeconds,
+  MAILTO_MAX_LENGTH,
+  routePatternFor,
+  UNMATCHED_ROUTE_LABEL,
+} from './reportProblem'
+import { ROUTES } from './routes'
+import { SUPPORT_EMAIL, SUPPORT_SUBJECT } from './support'
+
+const NOW = new Date('2026-12-08T03:04:05.678Z')
+
+const INFO = {
+  version: '0.7.0',
+  commit: 'abc1234',
+  routePattern: '/projects/:projectId',
+  host: 'inspect.example.test',
+  now: NOW,
+}
+
+function parse(href: string) {
+  expect(href.startsWith(`mailto:${SUPPORT_EMAIL}?`)).toBe(true)
+  const params = new URLSearchParams(href.slice(href.indexOf('?') + 1))
+  return { subject: params.get('subject'), body: params.get('body') ?? '' }
+}
+
+describe('buildReportMailto', () => {
+  it('sends to the support mailbox with the fixed subject prefix', () => {
+    const { subject } = parse(buildReportMailto(INFO))
+    expect(subject).toBe(SUPPORT_SUBJECT)
+    expect(subject).toBe('[inspect-flow] ')
+  })
+
+  it('leaves a blank block for the user, then the system details', () => {
+    const { body } = parse(buildReportMailto(INFO))
+    const lines = body.split('\r\n')
+    expect(lines.slice(0, 3)).toEqual(['', '', ''])
+    expect(lines).toContain('版本：InspectFlow v0.7.0（abc1234）')
+    expect(lines).toContain('頁面：/projects/:projectId')
+    expect(lines).toContain('網站：inspect.example.test')
+    expect(lines).toContain('時間：2026-12-08T03:04:05Z')
+  })
+
+  it('omits the commit when none was injected', () => {
+    const { body } = parse(buildReportMailto({ ...INFO, commit: '' }))
+    expect(body).toContain('版本：InspectFlow v0.7.0\r\n')
+    expect(body).not.toContain('v0.7.0（')
+  })
+
+  it('omits the time line when no click time is given', () => {
+    const { body } = parse(buildReportMailto({ ...INFO, now: undefined }))
+    expect(body).not.toContain('時間：')
+  })
+
+  it('uses percent-encoding only: no plus signs, CRLF as %0D%0A', () => {
+    const href = buildReportMailto(INFO)
+    expect(href).not.toContain('+')
+    expect(href).not.toContain(' ')
+    expect(href).not.toContain('\n')
+    expect(href).toContain('%0D%0A')
+    expect(href).toContain('subject=%5Binspect-flow%5D%20&')
+  })
+
+  it('encodes characters that would otherwise break the link', () => {
+    const { body } = parse(
+      buildReportMailto({ ...INFO, host: 'a&b=c#d?e+f.test' }),
+    )
+    expect(body).toContain('網站：a&b=c#d?e+f.test')
+    const href = buildReportMailto({ ...INFO, host: 'a&b=c#d?e+f.test' })
+    expect(href.split('#')).toHaveLength(1)
+    expect(href.split('?')).toHaveLength(2)
+  })
+
+  it('stays within the length limit for ordinary and extreme input', () => {
+    expect(buildReportMailto(INFO).length).toBeLessThanOrEqual(
+      MAILTO_MAX_LENGTH,
+    )
+    const extreme = buildReportMailto({
+      ...INFO,
+      commit: 'f'.repeat(40),
+      host: `${'a'.repeat(60)}.`.repeat(4) + 'example.test:65535',
+      routePattern: '/x/:'.repeat(60),
+    })
+    expect(extreme.length).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
+    expect(extreme).toContain('mailto:support@speko.tw?')
+    expect(extreme).not.toContain('+')
+  })
+
+  it('never contains query, hash, or ids from the current page', () => {
+    // 路由樣板由 routePatternFor 產生；樣板本身不含實際值。
+    const pattern = routePatternFor(
+      '/projects/2f9c6d7e-1234-4abc-8def-000000000001',
+    )
+    const body = parse(
+      buildReportMailto({ ...INFO, routePattern: pattern }),
+    ).body
+    expect(body).toContain(':projectId')
+    expect(body).not.toContain('2f9c6d7e')
+    expect(body).not.toMatch(/[?#]/)
+  })
+})
+
+describe('routePatternFor', () => {
+  it('returns the route template instead of the concrete path', () => {
+    const id = '2f9c6d7e-1234-4abc-8def-000000000001'
+    expect(routePatternFor(`/projects/${id}`)).toBe(ROUTES.projectHome.path)
+    expect(routePatternFor(`/projects/${id}`)).not.toContain(id)
+    expect(routePatternFor('/login')).toBe('/login')
+    expect(routePatternFor('/setup')).toBe('/setup')
+  })
+
+  it('reports an unknown path as unmatched without echoing it', () => {
+    expect(routePatternFor('/no/such/page/secret-token')).toBe(
+      UNMATCHED_ROUTE_LABEL,
+    )
+    expect(UNMATCHED_ROUTE_LABEL).toBe('未對應頁面')
+  })
+})
+
+describe('formatUtcSeconds', () => {
+  it('formats ISO 8601 UTC to the second without milliseconds', () => {
+    expect(formatUtcSeconds(NOW)).toBe('2026-12-08T03:04:05Z')
+    expect(formatUtcSeconds(NOW)).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
+    )
+  })
+})
