@@ -27,20 +27,28 @@ function parse(href: string) {
 }
 
 describe('buildReportMailto', () => {
-  it('sends to the support mailbox with the fixed subject prefix', () => {
+  it('sends to the support mailbox with a prefilled subject prompt', () => {
     const { subject } = parse(buildReportMailto(INFO))
     expect(subject).toBe(SUPPORT_SUBJECT)
-    expect(subject).toBe('[inspect-flow] ')
+    expect(subject).toBe('[InspectFlow] （請輸入問題主旨）')
   })
 
-  it('leaves a blank block for the user, then the system details', () => {
+  it('starts with the prompt, leaves two blank lines, then details', () => {
     const { body } = parse(buildReportMailto(INFO))
     const lines = body.split('\r\n')
-    expect(lines.slice(0, 3)).toEqual(['', '', ''])
+    expect(lines.slice(0, 7)).toEqual([
+      '【問題描述】發生了什麼事？當時在做什麼操作？',
+      '（可另外附上畫面截圖）',
+      '',
+      '',
+      '----------',
+      '系統資訊（自動帶入，請保留，方便我們查問題）',
+      '版本：InspectFlow v0.7.0（abc1234）',
+    ])
     expect(lines).toContain('版本：InspectFlow v0.7.0（abc1234）')
     expect(lines).toContain('頁面：/projects/:projectId')
     expect(lines).toContain('網站：inspect.example.test')
-    expect(lines).toContain('時間：2026-12-08T03:04:05Z')
+    expect(lines).toContain('時間（UTC）：2026-12-08T03:04:05Z')
   })
 
   it('omits the commit when none was injected', () => {
@@ -51,7 +59,7 @@ describe('buildReportMailto', () => {
 
   it('omits the time line when no click time is given', () => {
     const { body } = parse(buildReportMailto({ ...INFO, now: undefined }))
-    expect(body).not.toContain('時間：')
+    expect(body).not.toContain('時間（UTC）：')
   })
 
   it('uses percent-encoding only: no plus signs, CRLF as %0D%0A', () => {
@@ -60,7 +68,10 @@ describe('buildReportMailto', () => {
     expect(href).not.toContain(' ')
     expect(href).not.toContain('\n')
     expect(href).toContain('%0D%0A')
-    expect(href).toContain('subject=%5Binspect-flow%5D%20&')
+    expect(href).toContain(
+      `subject=${encodeURIComponent('[InspectFlow] （請輸入問題主旨）')}&`,
+    )
+    expect(href).toContain('subject=%5BInspectFlow%5D%20')
   })
 
   it('encodes characters that would otherwise break the link', () => {
@@ -74,9 +85,11 @@ describe('buildReportMailto', () => {
   })
 
   it('stays within the length limit for ordinary and extreme input', () => {
-    expect(buildReportMailto(INFO).length).toBeLessThanOrEqual(
-      MAILTO_MAX_LENGTH,
-    )
+    const ordinary = buildReportMailto(INFO).length
+    // 實際長度約 880；若提示文字變長到接近上限，捨棄順序就會提早啟動。
+    expect(ordinary).toBeGreaterThan(700)
+    expect(ordinary).toBeLessThanOrEqual(1000)
+    expect(ordinary).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
     const extreme = buildReportMailto({
       ...INFO,
       commit: 'f'.repeat(40),
