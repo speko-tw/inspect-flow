@@ -1,22 +1,11 @@
 {
-  "result": "PASS（含已知偏差 2 項）",
+  "result": "PASS",
   "run": {
-    "commit": "5e39493d15fbb2d10b86aed3918f3a40ade6d89e",
+    "commit": "a6350d117b96ee4bdb23e67f5dd2ea362c57dd1c",
     "dirty": false,
-    "date": "2026-12-08T14:37:13.182Z"
+    "date": "2026-12-08T16:04:58.806Z"
   },
-  "knownDeviations": [
-    {
-      "ac": "AC27",
-      "issue": "#960",
-      "finding": "focus-not-first-invalid-field"
-    },
-    {
-      "ac": "AC33",
-      "issue": "#961",
-      "finding": "stale-active-list-after-complete"
-    }
-  ],
+  "knownDeviations": [],
   "untrackedFindings": [],
   "screenshots": [
     "01-field-results-empty-1280.png",
@@ -76,18 +65,7 @@
     "22-office-recompleted-1280.png",
     "22-office-recompleted-360.png"
   ],
-  "findings": [
-    {
-      "id": "focus-not-first-invalid-field",
-      "ac": "AC27",
-      "detail": "focused /severity, first invalid /measurements/0/value"
-    },
-    {
-      "id": "stale-active-list-after-complete",
-      "ac": "AC33",
-      "detail": "完成後回清單，已完成任務仍以「進行中」留在我的任務清單"
-    }
-  ],
+  "findings": [],
   "acChecks": [
     {
       "ac": "AC27",
