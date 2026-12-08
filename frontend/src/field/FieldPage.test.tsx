@@ -19,6 +19,7 @@ import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import FieldPage from './FieldPage'
 import type { FieldTask } from './api'
+import { STATUS_BADGES } from '../ui/statusBadge'
 
 let nextUser = 0
 const TASK: FieldTask = {
@@ -946,6 +947,55 @@ it('近期已完成預設收合時仍載入未完成清單及完成筆數', asyn
     String(input).includes('status=COMPLETED'),
   )
   expect(completedRequest?.[0]).toContain('assigned_to_me=true')
+})
+
+it('CMV-AC33：近期已完成清單卡只在有缺失時並列共用有缺失標示', async () => {
+  const completed = (id: string, name: string, hasDefects?: boolean) => ({
+    ...TASK,
+    id,
+    name,
+    status: 'COMPLETED',
+    completed_at: '2026-12-01T00:00:00Z',
+    has_defects: hasDefects,
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://testserver')
+      if (url.searchParams.get('status') === 'COMPLETED') {
+        return Response.json({
+          items: [
+            completed('done-bad', '有缺失的已完成任務', true),
+            completed('done-ok', '無缺失的已完成任務', false),
+            completed('done-legacy', '未帶欄位的已完成任務'),
+          ],
+          next_cursor: null,
+          total_count: 3,
+        })
+      }
+      return Response.json({ items: [TASK], next_cursor: null })
+    }),
+  )
+  renderPage()
+  fireEvent.click(await screen.findByRole('button', { name: /近期已完成/ }))
+  const card = async (name: RegExp) =>
+    (await screen.findByRole('link', { name })) as HTMLElement
+  const bad = await card(/有缺失的已完成任務/)
+  const defect = within(bad).getByText(STATUS_BADGES.HAS_DEFECTS.label)
+  expect(defect).toHaveClass(
+    'badge',
+    `badge-${STATUS_BADGES.HAS_DEFECTS.variant}`,
+  )
+  expect(within(bad).getByText(STATUS_BADGES.COMPLETED.label)).toHaveClass(
+    'badge-success',
+  )
+  for (const name of [/無缺失的已完成任務/, /未帶欄位的已完成任務/]) {
+    const other = await card(name)
+    expect(within(other).getByText('已完成')).toBeVisible()
+    expect(within(other).queryByText('有缺失')).toBeNull()
+  }
+  const pending = screen.getByRole('link', { name: new RegExp(TASK.name) })
+  expect(within(pending).queryByText('有缺失')).toBeNull()
 })
 
 it('切換我的任務與全部會同步篩選近期已完成', async () => {

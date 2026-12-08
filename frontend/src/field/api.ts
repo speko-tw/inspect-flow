@@ -25,6 +25,11 @@ export interface FieldTask {
   location: { zone_name: string | null; location_text: string | null }
   suggested_assignee: { name_zh: string | null; is_active?: boolean } | null
   item_summary: { first_title: string | null; item_count: number }
+  /**
+   * CMV-R10：由有效的不符合結果即時推導；後端清單與詳情都會回傳。
+   * 省略時視為沒有缺失，只在已完成任務才會顯示「有缺失」。
+   */
+  has_defects?: boolean
 }
 
 /** FUI-R05 的近期已完成列項，和未完成清單使用獨立狀態型別。 */
