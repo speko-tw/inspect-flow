@@ -149,6 +149,7 @@ const offline = () => {
 
 function renderSection(
   props: Partial<Parameters<typeof EvidenceSection>[0]> = {},
+  userOverrides: Parameters<typeof currentUserFixture>[0] = {},
 ) {
   return render(
     <CurrentUserProvider
@@ -156,6 +157,7 @@ function renderSection(
         user: currentUserFixture({
           has_field_access: true,
           name_zh: '張先生',
+          ...userOverrides,
         }),
         clear: vi.fn(),
       }}
@@ -529,6 +531,25 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     expect(
       within(details).getByLabelText('檢驗人員', { selector: 'textarea' }),
     ).toHaveValue('張先生')
+  })
+
+  it('系統帳號上傳預覽的檢驗人員固定顯示系統管理員（#946）', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection(
+      {},
+      { name_zh: null, email: null, is_admin: true, is_system: true },
+    )
+    await choose('拍照，1. 鋼筋間距')
+
+    const details = screen
+      .getByText('查看圖層完整文字（唯讀）')
+      .closest('details') as HTMLElement
+    const person = within(details).getByLabelText('檢驗人員', {
+      selector: 'textarea',
+    })
+    expect(person).toHaveValue('系統管理員')
+    expect(person).not.toHaveValue('admin')
   })
 
   it('取消編修要先在頁內說明並確認，放棄後回到清單', async () => {
@@ -971,6 +992,30 @@ describe('修改與刪除（T5 真端點對齊）', () => {
       '這個任務目前只能查看照片，可能已完成或取消。請返回任務清單確認狀態。',
     )
     expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留我')
+  })
+
+  it('系統帳號上傳的卡片寫系統管理員，缺姓名才寫未記錄人員（#946）', async () => {
+    stubCanvas()
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'photo-system',
+            uploaded_by: { name_zh: '系統管理員', is_me: false },
+          }),
+          photo({
+            id: 'photo-missing',
+            uploaded_by: { name_zh: null, is_me: false },
+          }),
+        ],
+      }),
+    )
+    renderSection()
+    const group = await screen.findByRole('region', { name: '鋼筋工程的照片' })
+    expect(await within(group).findAllByText(/系統管理員於/)).not.toHaveLength(
+      0,
+    )
+    expect(within(group).queryAllByText(/未記錄人員於/)).not.toHaveLength(0)
   })
 
   it('刪除先說明對象與後果，確認鈕是危險樣式，確認後送出 DELETE', async () => {

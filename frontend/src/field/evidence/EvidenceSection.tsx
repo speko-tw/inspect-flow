@@ -36,6 +36,7 @@ import {
   sha256Hex,
 } from './imageEdit'
 import { LeaveGuard } from './LeaveGuard'
+import { uploaderLabelName } from './labelText'
 import { mutationFailureMessage, shouldRefreshPhoto } from './messages'
 import {
   type EditorState,
@@ -269,7 +270,7 @@ export default function EvidenceSection({
     project_name: projectName,
     item_title: item.title,
     location: locationText(location),
-    uploader_name: user.name_zh ?? user.username,
+    uploader_name: uploaderLabelName(user),
     uploaded_at: null,
   })
 
