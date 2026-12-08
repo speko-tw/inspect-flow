@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
 import { createLedger } from './evidence-checks.mjs'
@@ -26,6 +27,13 @@ const seeded = JSON.parse(
 )
 const taskId = seeded.tasks.A_completion_walk
 assert.ok(taskId, 'seed-result.json 沒有 A_completion_walk')
+
+/** 在 repo 內執行 git，記錄這次走查對應的 commit。 */
+const repoRoot = path.resolve(import.meta.dirname, '..', '..')
+const EXCLUDE_SHOTS = ':(exclude)demo/screenshots/completion'
+function git(args) {
+  return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim()
+}
 
 const TASK = '完成驗證走查任務'
 const PROJECT = '示範大樓機電工程'
@@ -473,7 +481,7 @@ try {
   )
   await snap('11-field-list-has-defects')
 
-  // ── 4. 內業：登記複查與更正（CMV-AC33、AC11、AC30、AC18、AC19、AC17、AC13）─────────
+  // ── 4. 內業：登記複查與更正（CMV-AC33、AC11、AC30、AC19、AC17、AC13）─────────
   await login('office')
   await officeResultsTab()
   await page.getByText('不符合 1 項，已改善 0／1').first().waitFor()
@@ -526,12 +534,6 @@ try {
       focused: document.activeElement === input,
     }
   })
-  ledger.equal(
-    'AC18',
-    'IMPROVED without photo: error attached to the photo field',
-    [photoField.invalid, photoField.message],
-    ['true', '已改善必須附至少一張改善照片。'],
-  )
   ledger.ok(
     'AC30',
     'IMPROVED without photo is rejected beside the photo field',
@@ -683,7 +685,16 @@ try {
   await page.getByText(/資料齊全/).waitFor()
   await snap('20-field-recheck-ready')
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  // 「已完成」與唯讀畫面由樂觀更新立即出現，has_defects 要等詳情回讀；
+  // 先掛上回讀的等待，再按確認，回讀回來才斷言沒有「有缺失」。
+  const detailPath = `/api/v1/field/inspection-tasks/${taskId}`
+  const detailReloaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === detailPath,
+  )
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await detailReloaded
   await page.getByText('任務已完成。').waitFor()
   // 先等唯讀畫面與「已完成」標示出現，再斷言沒有「有缺失」。
   await page.getByRole('button', { name: '查看結果' }).first().waitFor()
@@ -730,6 +741,8 @@ try {
   const untracked = findings.filter(
     (entry) => !KNOWN_DEVIATIONS[entry.id],
   )
+  // 未登記的發現不能默默放行：必須先開 issue 並登記進 KNOWN_DEVIATIONS。
+  assert.deepEqual(untracked, [], 'untracked findings')
   const result = deviations.length
     ? `PASS（含已知偏差 ${deviations.length} 項）`
     : 'PASS'
@@ -738,6 +751,14 @@ try {
     JSON.stringify(
       {
         result,
+        // 這份結果只代表「這個 commit、這一天」的一次走查；已知偏差
+        // 修好後要重跑更新。dirty 排除截圖目錄本身。
+        run: {
+          commit: git(['rev-parse', 'HEAD']),
+          dirty:
+            git(['status', '--porcelain', '--', '.', EXCLUDE_SHOTS]) !== '',
+          date: new Date().toISOString(),
+        },
         knownDeviations: deviations,
         untrackedFindings: untracked,
         screenshots,
