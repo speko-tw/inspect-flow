@@ -121,6 +121,20 @@ function findErrorField(path: string): HTMLElement | null {
   )
 }
 
+/**
+ * CMV-AC27：多欄同時出錯時聚焦「畫面上第一個」錯誤欄位。
+ * 伺服器回傳 fields 的順序不等於畫面順序，所以不能取陣列第一筆，
+ * 要依 DOM 順序在出錯欄位中挑最前面的。
+ */
+function findFirstErrorField(paths: string[]): HTMLElement | null {
+  const wanted = new Set(paths)
+  return (
+    Array.from(
+      document.querySelectorAll<HTMLElement>('[data-error-path]'),
+    ).find((field) => wanted.has(field.dataset.errorPath ?? '')) ?? null
+  )
+}
+
 /** 單獨呈現結果區時，沿用共用導覽防護。 */
 function ResultLeaveGuard({ active }: { active: boolean }) {
   const guard = useUnsavedNavigationGuard(active)
@@ -311,8 +325,7 @@ export default function FieldResults({
   }, [screen, selected])
 
   useEffect(() => {
-    const path = Object.keys(fieldErrors)[0]
-    const field = path ? findErrorField(path) : null
+    const field = findFirstErrorField(Object.keys(fieldErrors))
     if (field) {
       field.focus({ preventScroll: true })
       field.scrollIntoView?.({ block: 'nearest' })
@@ -345,8 +358,7 @@ export default function FieldResults({
         mapped[path] = item.code
       }
       setFieldErrors(mapped)
-      const first = Object.keys(mapped)[0]
-      const target = first ? findErrorField(first) : null
+      const target = findFirstErrorField(Object.keys(mapped))
       target?.focus({ preventScroll: true })
       target?.scrollIntoView?.({ block: 'nearest' })
       setError('請檢查標示的欄位。')

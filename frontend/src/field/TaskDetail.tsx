@@ -255,6 +255,7 @@ export default function TaskDetail({
               onUnsavedChange={inDataRouter ? setResultDirty : undefined}
               task={task}
               onCompleted={() => {
+                onListChange?.({ id: task.id, completed: true })
                 setTask((current) =>
                   current ? { ...current, status: 'COMPLETED' } : current,
                 )

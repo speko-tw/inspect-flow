@@ -61,7 +61,7 @@ function applyListChange(
     const filter = key.split(':')[2]
     const items = saved.items.flatMap((task) => {
       if (task.id !== change.id) return [task]
-      if ('removed' in change) return []
+      if ('removed' in change || 'completed' in change) return []
       // 待開始篩選裡的任務開始後已不符合篩選，與後端查詢結果一致。
       if (filter === 'PENDING') return []
       return [{ ...task, status: change.status }]
@@ -128,7 +128,12 @@ export default function FieldPage() {
               key={detailId}
               taskId={detailId}
               homePath={landingPath(user)}
-              onListChange={(change) => applyListChange(listMemory, change)}
+              onListChange={(change) => {
+                applyListChange(listMemory, change)
+                // 完成的任務會進「近期已完成」，記憶裡的第一頁已過期；
+                // 清掉後返回清單會重新讀取（CMV-AC33）。
+                if ('completed' in change) completedMemory.clear()
+              }}
             />
           ) : unknownPath ? (
             <RouteNotFound />

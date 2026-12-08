@@ -1163,6 +1163,43 @@ describe('第 2 輪欄位與導覽契約', () => {
     expect(screen.getByLabelText(/長度/)).toHaveAccessibleDescription()
   })
 
+  it('CMV-AC27：多欄出錯時聚焦畫面順序的第一欄，不看伺服器順序', async () => {
+    // 伺服器把「嚴重度」排在「實測值」前面；畫面上實測值在最上方。
+    renderResults(
+      task,
+      vi.fn(async (_input, init) =>
+        init?.method === 'PUT'
+          ? Response.json(
+              {
+                error: {
+                  code: 'inspection_result.invalid',
+                  fields: [
+                    { path: '/severity', code: 'field.required' },
+                    { path: '/measurements/0/value', code: 'field.required' },
+                  ],
+                },
+              },
+              { status: 422 },
+            )
+          : Response.json(table),
+      ),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText(/嚴重度/)).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      ),
+    )
+    expect(screen.getByLabelText(/長度/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText(/長度/)).toHaveFocus()
+  })
+
   it.each([
     ['/reason', /更正原因/, 'required'],
     ['/comment', /^註解/, 'required'],
