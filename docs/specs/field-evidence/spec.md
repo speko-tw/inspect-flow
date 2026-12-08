@@ -162,7 +162,7 @@
 | GET | `/api/v1/field/inspection-tasks/{task_id}/photos` | 現場照片清單（只含有效照片，不含作廢與已刪除）；cursor 分頁，`limit` 預設 50、上限 100；可選 `item_id` | 同上 |
 | GET | `/api/v1/inspection-tasks/{task_id}/photos` | 內業照片清單，含作廢與已刪除；可選 `item_id`、`voided`、`deleted` 篩選；cursor 分頁 | `evidence.read` |
 | GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 內業單張詳情，含兩版資訊、layer 設定、合成結果、覆寫提示及此照片的圖層修改歷程 | `evidence.read` |
-| GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/image` | 串流圖片；`variant=field\|office`（預設 `field`），可選 `max_edge`（長邊像素，範圍 64～4096，超出回 422（欄位驗證錯誤），大於原圖長邊時不放大；即時縮放、不落地） | `variant=field` 要 `inspection_task.inspect` 或 `evidence.read`；`variant=office` 要 `evidence.read` |
+| GET | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/image` | 串流圖片；`variant=field\|office`（預設 `field`），可選 `max_edge`（長邊像素，範圍 64～4096，超出回 422（欄位驗證錯誤），大於原圖長邊時不放大但仍重新編碼；即時縮放、不落地） | `variant=field` 要 `inspection_task.inspect` 或 `evidence.read`；`variant=office` 要 `evidence.read` |
 | PATCH | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 修改註記與對應項次；總覽屬性與所屬項目不可改，要改就刪除重拍 | 拍照者且具 `inspection_task.inspect`，或 `evidence.manage`；Task `IN_PROGRESS` |
 | DELETE | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}` | 軟刪除 | 同上；Task `IN_PROGRESS`、未作廢、未被核發報告引用 |
 | PUT | `/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/office-version` | 內業編修：以相對於現場版的參數重新產生並更新內業版；預設參數等同重設 | `evidence.manage`；Task `IN_PROGRESS` 或 `COMPLETED`、未作廢、未刪除 |
@@ -177,7 +177,7 @@
 
 **後端重現契約**：`straighten` 單位是**度**，順時針正值；後端先換算 `a = straighten × π / 180` 弧度。處理順序固定為 90° 旋轉、拉直、裁切、亮度、圖層。90° 旋轉先決定工作框 W／H；拉直採雙線性插值並以 `max(cos(a)+H/W×abs(sin(a)), cos(a)+W/H×abs(sin(a)))` 等比填滿該工作框，維持 W／H、不留空角。`crop` 為拉直後工作框 0～1 正規化範圍；固定取整函數 `Q(t)=floor(t+0.5)`（正數四捨五入），左／上界為 `Q(x×W)`／`Q(y×H)`，右／下界為 `Q((x+width)×W)`／`Q((y+height)×H)`，輸出寬／高為兩界之差；取整後每邊至少 64px，不得超界。亮度輸入 v 維持 −100～+100，倍率為 **`1 + v/200`（0.5～1.5）**，每個 RGB 色值乘倍率後依 Q 取整並限制 0～255，避免端點變成不可回復的全黑。OFFICE 永遠由 FIELD 重產，不反覆編碼舊 OFFICE。
 
-同一 FIELD 位元組、影像參數、來源／覆寫、圖層設定與合成尺寸基準、規則／字型版本與時區，在同一版本影像函式庫及固定 JPEG 編碼選項下，後端重產結果**必須逐位元相同**；不得把本次處理時間等不固定值寫入影像。前端預覽與後端允許視覺差異，前端／原型像素或雜湊不是驗收基準；原型亮度倍率僅為示意，產品以本契約為準。影像參數為預設，且（圖層關閉或依通用容納規則暫不合成）時，OFFICE 複製 FIELD 位元組，仍保存獨立兩版；其他依 D5 編碼。下載與報告直接使用保存的 OFFICE 檔，不在讀取時重新合成；`max_edge` 只縮放該保存影像、不重畫圖層、不落地。
+同一 FIELD 位元組、影像參數、來源／覆寫、圖層設定與合成尺寸基準、規則／字型版本與時區，在同一版本影像函式庫及固定 JPEG 編碼選項下，後端重產結果**必須逐位元相同**；不得把本次處理時間等不固定值寫入影像。前端預覽與後端允許視覺差異，前端／原型像素或雜湊不是驗收基準；原型亮度倍率僅為示意，產品以本契約為準。影像參數為預設，且（圖層關閉或依通用容納規則暫不合成）時，OFFICE 複製 FIELD 位元組，仍保存獨立兩版；其他依 D5 編碼。下載與報告直接使用保存的 OFFICE 檔，不在讀取時重新合成；`max_edge` 只縮放該保存影像、不重畫圖層、不落地；帶 `max_edge` 的回應**一律重新編碼**（即使 `max_edge` 不小於原圖長邊、不需縮小），輸出不含保存檔的任何尾端資料，不串流保存檔位元組；不帶 `max_edge` 的原尺寸路徑維持回傳保存版本，位元組不變。
 
 圖層資料更新、OFFICE 新檔切換、舊檔移除與稽核同一交易處理；任何失敗保留原圖層與兩版。圖層變動寫 `evidence.layer_updated`，並保留每次套用必寫的 `evidence.office_version_edited`。重設影像只還原旋轉／拉直／裁切／亮度，不清除已存圖層或文字；復原一步、比較與視窗縮放／平移不進 API、不建立影像版本。現場縮圖的前端圖層預覽不改 image API 的 FIELD／OFFICE 權限。
 
@@ -300,7 +300,7 @@
 | 編號 | 設計 | 理由 |
 |---|---|---|
 | D1 | 現場僅 90° 旋轉、−100～+100 亮度與比較；內業才有自由裁切、比例鎖、±15°拉直、重設與復原。後端影像順序為旋轉、拉直、裁切、亮度，再合成圖層 | 現場少操作；內業精修。負責人 #795 及追加 |
-| D2 | 前端壓縮為 JPEG，長邊不超過 2560 px、品質 0.85；後端只收 JPEG，並在完整解碼前驗證新 FIELD 長邊不超過 2560 px；不保存 EXIF 與原始檔名；新 FIELD 驗 SHA 後只拒收 APP1、APP13、COM，其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組 | 手機照片通常數 MB，壓縮後遠低於 30 MB 上限；伺服器同樣驗證長邊，避免直接 API 繞過前端而放大內業編修寫鎖成本（#820）。Chrome canvas 不帶 EXIF；Safari／WebKit canvas 可能加入 APP1／APP13，故前端依 R02 剝除，後端仍拒絕直接 API 傳入的 metadata |
+| D2 | 前端壓縮為 JPEG，長邊不超過 2560 px、品質 0.85；後端只收 JPEG，並在完整解碼前驗證新 FIELD 長邊不超過 2560 px；不保存 EXIF 與原始檔名；新 FIELD 驗 SHA 後只拒收 APP1、APP13、COM，其他 APPn（含 APP0 JFIF、APP2 ICC）一律放行，拒收時不改寫位元組 | 手機照片通常數 MB，壓縮後遠低於 30 MB 上限；伺服器同樣驗證長邊，避免直接 API 繞過前端而放大內業編修寫鎖成本（#820）。Chrome canvas 不帶 EXIF；Safari／WebKit canvas 可能加入 APP1／APP13，故前端依 R02 剝除，後端仍拒絕直接 API 傳入的 metadata；EOI 後的資料不屬任何 JPEG 段，解碼器與 metadata 檢查都會略過，只會被原樣保存下載，故一併拒收（#944） |
 | D3 | 即拍相機為主，另提供相簿入口；capture 僅提示，iOS 可仍選相簿，不自建即時取景或宣稱能阻止匯入 | 相簿與缺少／差距過大的拍攝時間由內業標示，不擋證據上傳；來源欄位記錄入口，非拍攝真偽證明 |
 | D4 | 兩版與圖層資料同交易；FIELD 乾淨，OFFICE 按每張開關及設定合成，不延伸畫布；原始來源固定、三欄覆寫另存 | 只存兩版，完整來源不被更正顯示內容覆蓋 |
 | D5 | 內業由 FIELD 重產；旋轉→拉直→裁切→亮度→圖層；影像參數為預設，且（圖層關閉或通用容納規則暫不合成）時複製 FIELD 位元組；其他固定品質90 JPEG，後端同版函式庫逐位元重現 | 避免反覆壓縮；圖層開關是使用者資料 |
@@ -310,7 +310,7 @@
 | D9 | 冪等指紋包含原欄位、必填 capture_source 與正規化現場layer開關／角落，同鍵不同設定拒絕；現場不接受精細設定或覆寫 | 同鍵不同請求可能是客戶端錯誤，拒絕比靜默忽略新欄位安全；正規化避免鍵序／省略預設值造成誤判，重放不因任務後續狀態改變失敗 |
 | D10 | 退避為約 1 秒、2 秒、4 秒並加上隨機抖動；可重試：網路中斷、逾時、5xx、408、429；其餘 4xx 不重試；有失敗或待上傳照片時，離開頁面前提示 | 讓暫時性失敗自癒，永久錯誤不浪費重試 |
 | D11 | 現場寫入限 `IN_PROGRESS`；內業版編修含 `COMPLETED`；取消與封存唯讀；新增 `evidence.read`、`evidence.manage`；拍照者或內業可改刪 | 內業整理常發生在現場完成之後；KD-62 指明「拍照者或內業」 |
-| D12 | 縮圖用 `max_edge` 在讀取時即時產生、不落地 | 不新增第三個保存的圖片，符合 PR-05 |
+| D12 | 縮圖用 `max_edge` 在讀取時即時產生、不落地，且一律重新編碼 | 不新增第三個保存的圖片，符合 PR-05；不需縮小時也重新編碼，避免縮圖請求把保存檔的尾端資料整份送出 |
 | D13 | 四個稽核事件代碼（新增圖層修改）；作廢沿用 `project_inspection_item.updated` | 與 inspection-planning 已登記事件一致，不重複記錄 |
 | D14 | 記錄編修參數：內業版為實際參數，現場版為前端回報摘要 | 為 OQ-19 預留稽核資料，不決定報告呈現 |
 | D15 | 30 MB 以 30 × 1024 × 1024 位元組計；解碼像素上限預設 50 百萬像素，可由設定檔調整 | 擋下解碼炸彈；兩項都由設定檔提供 |
@@ -415,6 +415,7 @@
 - 規格澄清（#855、#863）：依協調者依現行 FEV-Q16／FEV-AC32 所作判斷，補明無效時區回退、畫布預覽不帶時區尾綴、下載時間缺值顯示「未記錄」，並將清單／詳情項次序號、更新回應欄位差異與有效時區契約寫清楚；此為規格澄清，非負責人裁定。
 
 - 範圍變更（負責人指示，#946）：依[負責人裁定（2026-12-07，issue 內文）](https://github.com/speko-tw/inspect-flow/issues/946)，與程式同一個 PR 落地。系統帳號（內建 `admin`）上傳的照片，標示的檢驗人員與現場、內業卡片的上傳者一律顯示「系統管理員」，「未記錄」只留給真的缺資料；同步 FEV-R13、工程標示五欄表、FEV-AC32，不新增、刪除或重用 R／AC 編號。系統帳號依 DOM-R50 沒有姓名，因此身分快照不改，由顯示層換成固定文字；`GET /me` 新增 `is_system` 讓上傳預覽與保存一致。已保存照片的標示影像不追溯重畫。
+- 範圍變更（負責人指示，#944）：依[負責人指示紀錄](https://github.com/speko-tw/inspect-flow/issues/944#issuecomment-7499843104)，FEV-R06 補「EOI 之後不得有任何位元組」並新增原因碼 `trailing_data`，適用現場上傳、改善上傳與更正取代，已保存照片不追溯；縮圖規則補「帶 `max_edge` 一律重新編碼、原尺寸路徑維持保存版本（FEV-R22）」，同步 D2、D12、FEV-AC07、FEV-AC40；規格與程式在同一個 PR 落地，不新增、刪除或重用 R／AC 編號。
 
 ### 標示一致性補充驗收（#834、#829、#837）
 

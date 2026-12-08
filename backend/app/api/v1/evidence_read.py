@@ -325,11 +325,9 @@ async def get_photo_image(
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
     }
-    edge = (
-        max_edge
-        if max_edge is not None and max_edge < max(image.width, image.height)
-        else None
-    )
+    # FEV-R17：帶 max_edge 一律重新編碼，即使不需縮小，避免保存檔的
+    # 尾端資料隨縮圖送出；不帶 max_edge 才串流保存版本（FEV-R22）。
+    edge = max_edge
     try:
         content = await to_thread.run_sync(
             _checked_image,
