@@ -1418,13 +1418,25 @@ export default function FieldResults({
                     >
                       取消更正
                     </Button>
-                    <Button
-                      variant="primary"
-                      disabled={saving || !correctionChanged}
-                      onClick={() => void saveCorrection()}
-                    >
-                      儲存更正
-                    </Button>
+                    <div>
+                      <Button
+                        variant="primary"
+                        disabled={saving || !correctionChanged}
+                        aria-describedby={
+                          !correctionChanged
+                            ? 'field-correction-unchanged'
+                            : undefined
+                        }
+                        onClick={() => void saveCorrection()}
+                      >
+                        儲存更正
+                      </Button>
+                      {!correctionChanged && (
+                        <p id="field-correction-unchanged">
+                          內容沒有變動，不需要儲存。
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </>
               ) : (

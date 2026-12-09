@@ -439,13 +439,25 @@ export function ResultEditor({
             >
               放棄{correction ? '更正' : '登記'}
             </button>
-            <button
-              className="btn-primary"
-              disabled={busy || (correction && !contentChanged)}
-              type="submit"
-            >
-              {busy ? '儲存中…' : correction ? '儲存更正' : '儲存複查'}
-            </button>
+            <div>
+              <button
+                className="btn-primary"
+                disabled={busy || (correction && !contentChanged)}
+                aria-describedby={
+                  correction && !contentChanged
+                    ? 'office-correction-unchanged'
+                    : undefined
+                }
+                type="submit"
+              >
+                {busy ? '儲存中…' : correction ? '儲存更正' : '儲存複查'}
+              </button>
+              {correction && !contentChanged && (
+                <p id="office-correction-unchanged">
+                  內容沒有變動，不需要儲存。
+                </p>
+              )}
+            </div>
           </div>
         )}
       </form>
