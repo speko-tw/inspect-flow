@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   buildReportMailto,
   formatUtcSeconds,
   MAILTO_MAX_LENGTH,
+  reportSiteHost,
   routePatternFor,
   UNMATCHED_ROUTE_LABEL,
 } from './reportProblem'
@@ -138,5 +139,43 @@ describe('formatUtcSeconds', () => {
     expect(formatUtcSeconds(NOW)).toMatch(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
     )
+  })
+})
+
+describe('reportSiteHost', () => {
+  afterEach(() => {
+    document
+      .querySelectorAll('meta[name="inspectflow-base-path"]')
+      .forEach((meta) => meta.remove())
+  })
+
+  function setBasePath(content: string) {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = content
+    document.head.append(meta)
+  }
+
+  it('is just the host when no base path is set', () => {
+    expect(reportSiteHost()).toBe(window.location.host)
+  })
+
+  it('adds the base path of a sub-path deployment to the host', () => {
+    setBasePath('/inspect-flow')
+    expect(reportSiteHost()).toBe(`${window.location.host}/inspect-flow`)
+  })
+
+  it('never ends with a slash', () => {
+    setBasePath('/inspect-flow/')
+    expect(reportSiteHost()).toBe(`${window.location.host}/inspect-flow`)
+  })
+
+  it('shows up in the mail body and leaves the page line without it', () => {
+    setBasePath('/inspect-flow')
+    const { body } = parse(
+      buildReportMailto({ ...INFO, host: reportSiteHost() }),
+    )
+    expect(body).toContain(`網站：${window.location.host}/inspect-flow\r\n`)
+    expect(body).toContain('頁面：/projects/:projectId\r\n')
   })
 })

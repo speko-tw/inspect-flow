@@ -15,7 +15,7 @@
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  /* 0.75rem 讓 42rem（672px）寬時版本、回報與開發商仍排得進同一行。 */
+  /* 0.75rem 讓 42rem（672px）寬時版本與 Powered by 仍排得進同一行。 */
   font-size: 0.75rem;
   line-height: 1.5;
   text-align: center;
@@ -33,12 +33,6 @@
 /* 窄螢幕換行後「·」會落在行尾，所以只在單行排列時顯示。 */
 .site-footer__sep {
   display: none;
-}
-
-.site-footer__mail {
-  color: var(--color-link);
-  /* 長信箱在窄螢幕寧可在任意處斷行，也不截斷、不撐出水平捲動。 */
-  overflow-wrap: anywhere;
 }
 
 /* 品牌手冊下限：網頁緊裁導覽版寬 ≥96px（約 24px 高）；外側淨空
@@ -86,14 +80,5 @@
 
   .site-footer__sep {
     display: inline;
-  }
-}
-
-/* 手機上信箱連結的觸控高度至少 44px（UDS-R12）。 */
-@media (pointer: coarse), (max-width: 41.99rem) {
-  .site-footer__mail {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--touch-target, 2.75rem);
   }
 }

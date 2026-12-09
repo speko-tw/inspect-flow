@@ -1,3 +1,4 @@
+import { getBasePath } from './basePath'
 import { routeForPath } from './routes'
 import {
   SUPPORT_BODY_PROMPT_LINES,
@@ -20,6 +21,16 @@ export const UNMATCHED_ROUTE_LABEL = '未對應頁面'
  */
 export function routePatternFor(pathname: string): string {
   return routeForPath(pathname)?.path ?? UNMATCHED_ROUTE_LABEL
+}
+
+/**
+ * 回報信件「網站」欄的值：網域加部署子路徑（例如
+ * `example.test/inspect-flow`），客服才分得出是同一網域下的哪個服務。
+ * 未設子路徑時只有網域；結尾不加斜線。「頁面」欄則維持不含子路徑的
+ * 路由樣板（#963）。
+ */
+export function reportSiteHost(): string {
+  return `${window.location.host}${getBasePath().replace(/\/+$/, '')}`
 }
 
 /** 組信件內文需要的資訊；全部由呼叫端在點擊當下提供。 */
@@ -64,7 +75,7 @@ function toMailto(lines: string[]): string {
 }
 
 /**
- * 組出「回報問題」的 mailto 連結。
+ * 組出回報問題的 mailto 連結（格式見 UDS-R21 的回報信部分）。
  *
  * 內文是問題描述提示、兩行留白（給使用者描述問題）加一段系統資訊；
  * 不含 query、
