@@ -44,11 +44,12 @@ async function renderApp(path: string) {
 
 function expectFooter() {
   const footer = screen.getByRole('contentinfo')
-  expect(footer).toHaveTextContent('平台開發及維護：思倍秀有限公司')
+  expect(footer).toHaveTextContent('Powered by')
+  expect(footer).not.toHaveTextContent(
+    /回報問題|思倍秀|平台開發及維護|support@/,
+  )
   expect(footer).toHaveTextContent(`InspectFlow v${__INSPECTFLOW_VERSION__}`)
-  expect(
-    screen.getByRole('link', { name: 'support@speko.tw' }),
-  ).toBeInTheDocument()
+  expect(footer.querySelector('a')).toBeNull()
   expect(screen.getAllByRole('contentinfo')).toHaveLength(1)
 }
 

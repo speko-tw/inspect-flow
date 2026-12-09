@@ -74,7 +74,7 @@
 | SUP-AC06 | 窗口區元件測試（空資料、500、逾時、格式不符、重試）；斷言 ② ③ 不發 profile 請求以外的依賴 |
 | SUP-AC07 | 支援頁區塊 ② 測試；手冊 `route` 對應表測試 |
 | SUP-AC08 | 寄信工具元件測試（假計時器、`document.hasFocus` 與剪貼簿替身、`role=status`）；預覽與複製內容比對 |
-| SUP-AC09 | `reportProblem.test.ts`：快照（有、無子路徑；來源頁帶 query、hash、ID；超長降級；編碼）；與 UDS-R21 原文逐字比對 |
+| SUP-AC09 | `reportProblem.test.ts`：快照（有、無子路徑；來源頁帶 query、hash、ID；超長降級；編碼）；與 SUP-R11 的規定逐字比對 |
 | SUP-AC10 | 元件測試餵入惡意字串；靜態掃描 `dangerouslySetInnerHTML`（lint 規則或測試） |
 | SUP-AC11 | `LoginPage.test.tsx`：401／503／網路錯誤替身、空白欄位；文案掃描測試；與 AUT-AC29 並行驗證 |
 | SUP-AC12 | `LoginPage`／`SetupPage` 測試（profile 失敗）；import 圖靜態檢查；`npm run check:split` |

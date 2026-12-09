@@ -38,7 +38,6 @@ describe('site footer styles', () => {
   it('uses existing tokens and a one-pixel top rule', () => {
     expect(css).toMatch(/border-top: 1px solid var\(--color-border\);/)
     expect(css).toMatch(/color: var\(--color-text-secondary\);/)
-    expect(css).toMatch(/color: var\(--color-link\);/)
     expect(css).toMatch(/padding: var\(--space-3\) var\(--space-4\);/)
   })
 
@@ -49,9 +48,8 @@ describe('site footer styles', () => {
     )
   })
 
-  it('wraps instead of truncating and breaks long addresses', () => {
+  it('wraps instead of truncating', () => {
     expect(css).toMatch(/flex-wrap: wrap;/)
-    expect(css).toMatch(/overflow-wrap: anywhere;/)
     expect(css).not.toMatch(/text-overflow|white-space:\s*nowrap/)
   })
 
@@ -59,12 +57,6 @@ describe('site footer styles', () => {
     const wide = /@media \(min-width: 42rem\) \{[\s\S]*?\n\}/.exec(css)
     expect(wide?.[0]).toMatch(/\.site-footer__sep \{\n\s+display: inline;/)
     expect(css).toMatch(/\.site-footer__sep \{\n\s+display: none;/)
-  })
-
-  it('gives the mail link a 44px touch height on small screens', () => {
-    expect(css).toMatch(
-      /@media \(pointer: coarse\), \(max-width: 41\.99rem\) \{[\s\S]*min-height: var\(--touch-target, 2\.75rem\);/,
-    )
   })
 })
 
