@@ -2,6 +2,7 @@
 
 from app.deployment_config.loader import (
     ENV_VAR,
+    DeploymentLogo,
     Issue,
     LoadedDeployment,
     evaluate_deployment_config,
@@ -10,6 +11,7 @@ from app.deployment_config.loader import (
 
 __all__ = [
     "ENV_VAR",
+    "DeploymentLogo",
     "Issue",
     "LoadedDeployment",
     "evaluate_deployment_config",

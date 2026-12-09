@@ -8,13 +8,14 @@
 """
 
 import difflib
+import hashlib
 import logging
 import os
 import re
 import sys
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,9 +30,12 @@ from app.deployment_config.models import (
     PublicContact,
     PublicDeploymentProfile,
     PublicIdentity,
+    PublicLogo,
+    PublicLogoImage,
     PublicSupport,
     SupportContact,
 )
+from app.services.logo_images import LogoImageError, normalize_logo_image
 
 ENV_VAR = "INSPECTFLOW_DEPLOYMENT_CONFIG"
 # 目前版本與前一版都能載入（SUP-R29）；v1 之前沒有舊版。
@@ -41,6 +45,14 @@ SUPPORTED_SCHEMA_VERSIONS = frozenset(
 )
 _TOP_LEVEL_KEYS = ("schema_version", "identity", "branding", "support")
 _SUPPORT_KEYS = ("contacts",)
+# SUP-R34 的數值上限（規格設計，非負責人裁定）。
+LOGO_MAX_BYTES = 1024 * 1024
+LOGO_MAX_PIXELS = 4_000_000
+LOGO_MAX_EDGE = 800
+LOGO_MAX_OUTPUT_BYTES = 512 * 1024
+# 最長邊低於此值時，高解析螢幕上會模糊，只給警告。
+LOGO_LOW_RESOLUTION_EDGE = 200
+_LOGO_FORMAT_HINT = "請用影像軟體另存成 PNG（建議寬度 400 像素以上）"
 _PERMISSION_HINT = (
     "請確認設定檔權限為 644、所在目錄為 755，容器內的服務帳號才讀得到"
 )
@@ -65,6 +77,20 @@ class Issue:
 
 
 @dataclass(frozen=True)
+class DeploymentLogo:
+    """啟動時重編好的 Logo（PNG 位元組放記憶體，執行期不再讀磁碟）。
+
+    `version` 是重編後位元組的 SHA-256 前 12 碼：各主題圖互不牽連，
+    只換深色圖時淺色版的 `version` 不變（SUP-R34）。
+    """
+
+    png: bytes
+    version: str
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
 class LoadedDeployment:
     """啟動時算好、放在記憶體裡的部署設定（執行期間不再讀磁碟）。
 
@@ -75,6 +101,8 @@ class LoadedDeployment:
     profile: PublicDeploymentProfile
     source: Path | None
     issues: tuple[Issue, ...] = ()
+    # 鍵為 "light"、"dark"；沒有該 Logo 就沒有該鍵。
+    logos: Mapping[str, DeploymentLogo] = field(default_factory=dict)
     # 檔案有效且已套用（通用模式為 False）。
     applied: bool = False
     skipped: int = 0
@@ -88,18 +116,30 @@ class LoadedDeployment:
         return tuple(i for i in self.issues if i.level == "warning")
 
 
-def build_public_profile(config: DeploymentConfig) -> PublicDeploymentProfile:
+def build_public_profile(
+    config: DeploymentConfig,
+    logos: Mapping[str, DeploymentLogo] | None = None,
+) -> PublicDeploymentProfile:
     """逐欄位組出公開 profile（SUP-R33）。
 
     刻意不對 `config` 做 `model_dump`：設定模型日後新增的欄位，
     必須在這裡明確加入才會公開。
     """
+    logos = logos or {}
+    logo = None
+    if "light" in logos:
+        dark = logos.get("dark")
+        logo = PublicLogo(
+            alt=config.branding.logo_alt or config.identity.display_name,
+            light=_public_image(logos["light"]),
+            dark=_public_image(dark) if dark else None,
+        )
     return PublicDeploymentProfile(
         identity=PublicIdentity(
             display_name=config.identity.display_name,
             environment_label=config.identity.environment_label,
         ),
-        branding=PublicBranding(logo=None),
+        branding=PublicBranding(logo=logo),
         support=PublicSupport(
             contacts=[
                 PublicContact(
@@ -115,6 +155,12 @@ def build_public_profile(config: DeploymentConfig) -> PublicDeploymentProfile:
                 for contact in config.contacts
             ]
         ),
+    )
+
+
+def _public_image(logo: DeploymentLogo) -> PublicLogoImage:
+    return PublicLogoImage(
+        version=logo.version, width=logo.width, height=logo.height
     )
 
 
@@ -318,6 +364,133 @@ def _read_text(path: Path, issues: list[Issue]) -> str | None:
     return None
 
 
+_LOGO_ERROR_REASONS = {
+    "too_long": "檔案是空的或超過 1 MiB",
+    "unreadable": "不是有效的 PNG、WebP 或 JPEG 影像（不接受 SVG 與其他格式）",
+    "too_many_pixels": "像素超過 4,000,000（例如 2000×2000）",
+    "animated": "不接受動圖，請提供單張靜態圖片",
+    "processed_too_large": "處理後仍超過 512 KiB，請縮小尺寸或簡化圖案",
+}
+
+
+def _listing(directory: Path) -> list[str] | None:
+    """設定資料夾的檔名清單；讀不到就回 None（改由後面的讀檔報錯）。"""
+    try:
+        return [entry.name for entry in directory.iterdir()]
+    except OSError:
+        return None
+
+
+def _case_hint(names: list[str] | None, filename: str) -> str | None:
+    """檔名大小寫打錯是最常見的失誤；列出同名但大小寫不同的檔案。"""
+    for name in names or []:
+        if name != filename and name.lower() == filename.lower():
+            return f"找不到 `{filename}`，但有 `{name}`，檔名大小寫要完全相同"
+    return None
+
+
+def _load_logo(
+    directory: Path, field_path: str, filename: str
+) -> tuple[DeploymentLogo | None, list[Issue]]:
+    """讀檔、驗證並重編一張 Logo；任何失敗只代表「沒有這張 Logo」。
+
+    檔名已由欄位驗證限制字元；這裡再確認解析後仍在設定目錄內，防止
+    `..` 與符號連結逃逸（SUP-R34）。只回報欄位路徑與原因，不含檔案
+    內容。
+    """
+
+    def fail(reason: str, hint: str | None = None) -> tuple[None, list[Issue]]:
+        return None, [Issue("error", field_path, reason, hint)]
+
+    # 部署端是區分大小寫的 Linux；在 macOS 等不分大小寫的檔案系統上
+    # 也要照同樣規則判定，所以先以資料夾清單核對「完全相同」的檔名。
+    names = _listing(directory)
+    try:
+        resolved = (directory / filename).resolve()
+        inside = resolved.is_relative_to(directory.resolve())
+        exists = (
+            inside
+            and (names is None or filename in names)
+            and resolved.exists()
+        )
+        is_file = exists and resolved.is_file()
+        content = b""
+        if is_file:
+            with resolved.open("rb") as handle:
+                content = handle.read(LOGO_MAX_BYTES + 1)
+    except PermissionError:
+        return fail("無法讀取，權限不足", _PERMISSION_HINT)
+    except (OSError, RuntimeError):
+        return fail("無法讀取這個檔案")
+    if not inside:
+        return fail("檔案不在設定資料夾內，不可用 .. 或指向資料夾外的連結")
+    if not exists:
+        return fail("找不到檔案", _case_hint(names, filename))
+    if not is_file:
+        return fail("不是檔案")
+    if filename.lower().endswith(".svg") or b"<svg" in content[:2048].lower():
+        return fail("不接受 SVG", "請轉成 PNG、WebP 或 JPEG 再使用")
+    try:
+        image = normalize_logo_image(
+            content,
+            max_bytes=LOGO_MAX_BYTES,
+            max_pixels=LOGO_MAX_PIXELS,
+            max_edge=LOGO_MAX_EDGE,
+            max_output_bytes=LOGO_MAX_OUTPUT_BYTES,
+        )
+    except LogoImageError as exc:
+        return fail(
+            _LOGO_ERROR_REASONS.get(exc.code, "不合格"), _LOGO_FORMAT_HINT
+        )
+    logo = DeploymentLogo(
+        png=image.png,
+        version=hashlib.sha256(image.png).hexdigest()[:12],
+        width=image.width,
+        height=image.height,
+    )
+    issues: list[Issue] = []
+    if max(image.width, image.height) < LOGO_LOW_RESOLUTION_EDGE:
+        issues.append(
+            Issue(
+                "warning",
+                field_path,
+                f"解析度偏低（{image.width}×{image.height}），"
+                "在高解析螢幕上可能模糊",
+                _LOGO_FORMAT_HINT,
+            )
+        )
+    return logo, issues
+
+
+def _load_logos(
+    directory: Path, branding: Branding
+) -> tuple[dict[str, DeploymentLogo], list[Issue]]:
+    """載入淺色與深色 Logo。只有深色版沒有淺色版時忽略並警告。"""
+    logos: dict[str, DeploymentLogo] = {}
+    issues: list[Issue] = []
+    for variant, field_name, filename in (
+        ("light", "logo", branding.logo),
+        ("dark", "logo_dark", branding.logo_dark),
+    ):
+        if filename is None:
+            continue
+        logo, found = _load_logo(directory, f"branding.{field_name}", filename)
+        issues.extend(found)
+        if logo is not None:
+            logos[variant] = logo
+    if "dark" in logos and "light" not in logos:
+        del logos["dark"]
+        issues.append(
+            Issue(
+                "warning",
+                "branding.logo_dark",
+                "沒有可用的 logo（淺色版），深色版已忽略",
+                "深色版要搭配 branding.logo 一起使用",
+            )
+        )
+    return logos, issues
+
+
 def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
     """讀取並驗證設定檔，回傳結果與所有問題；不寫日誌、不拋例外。
 
@@ -391,12 +564,20 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
         branding=Branding(**branding_values),
         contacts=tuple(contacts),
     )
-    dropped = len(identity_issues) + len(branding_issues) + skipped_contacts
+    logos, logo_issues = _load_logos(path.parent, config.branding)
+    issues.extend(logo_issues)
+    dropped = (
+        len(identity_issues)
+        + len(branding_issues)
+        + skipped_contacts
+        + sum(1 for i in logo_issues if i.level == "error")
+    )
     return LoadedDeployment(
         config=config,
-        profile=build_public_profile(config),
+        profile=build_public_profile(config, logos),
         source=path,
         issues=tuple(issues),
+        logos=logos,
         applied=True,
         skipped=dropped,
     )
