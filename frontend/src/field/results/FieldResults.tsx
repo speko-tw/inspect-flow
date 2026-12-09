@@ -41,6 +41,35 @@ type Point = {
   result: FieldInspectionResult | null
 }
 
+type CheckProblem = FieldCompletionCheck['problems'][number]
+
+/**
+ * CMV-R09：整理完成前檢查要顯示的缺項。
+ *
+ * 後端會替「待重查」的查核項目另列一筆沒有項次的缺項
+ * （`needs_reinspection`）。該旗標在項目內每個項次都有新結果時
+ * 才由伺服器清除，所以只要同一項目還有項次缺項，這一筆就與下方
+ * 各項次的缺項重複，且沒有對應動作，合併掉不顯示。
+ */
+function visibleCompletionProblems(problems: CheckProblem[]): CheckProblem[] {
+  const itemsWithPointProblems = new Set(
+    problems.filter((p) => p.point_id).map((p) => p.item_id),
+  )
+  return problems.filter(
+    (p) =>
+      p.point_id ||
+      p.kind !== 'needs_reinspection' ||
+      !itemsWithPointProblems.has(p.item_id),
+  )
+}
+
+/** 沒有項次的項目層級缺項，改用白話說明，不再借用項次欄位。 */
+function itemProblemText(problem: CheckProblem, itemTitle: string): string {
+  return problem.kind === 'needs_reinspection'
+    ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
+    : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
+}
+
 type Draft = {
   outcome: FieldInspectionResult['outcome'] | ''
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | ''
@@ -287,6 +316,7 @@ export default function FieldResults({
   }, [table, task.items])
 
   const current = points[selected]
+  const shownProblems = visibleCompletionProblems(check?.problems ?? [])
   const changedFields =
     current?.fields.filter(
       (field) =>
@@ -953,17 +983,26 @@ export default function FieldResults({
             </Notice>
           ) : (
             <div className="field-result-problems">
-              <h3>還有 {check?.problems.length ?? 0} 個問題未完成</h3>
+              <h3>還有 {shownProblems.length} 個問題未完成</h3>
               <ul>
-                {check?.problems.map((problem, index) => {
+                {shownProblems.map((problem, index) => {
+                  const key = `${problem.item_id}-${problem.point_id}-${index}`
+                  if (!problem.point_id) {
+                    // 項目層級缺項沒有項次可前往，只說明原因。
+                    const itemTitle =
+                      table?.items.find(
+                        (item) => item.item_id === problem.item_id,
+                      )?.title ?? '未命名項目'
+                    return (
+                      <li key={key}>{itemProblemText(problem, itemTitle)}</li>
+                    )
+                  }
                   const pointIndex = points.findIndex(
                     (point) => point.pointId === problem.point_id,
                   )
                   const point = points[pointIndex]
                   return (
-                    <li
-                      key={`${problem.item_id}-${problem.point_id}-${index}`}
-                    >
+                    <li key={key}>
                       項次 {point?.sequence ?? '—'}：
                       {point?.title ?? '查核項目'}
                       {problem.kind === 'photos_insufficient'

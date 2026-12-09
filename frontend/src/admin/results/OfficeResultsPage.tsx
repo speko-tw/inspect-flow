@@ -23,6 +23,7 @@ import {
   CorrectionHistory,
   FollowUpHistory,
   ResultPhotos,
+  timeText,
 } from './ResultHistory'
 import './OfficeResultsPage.css'
 
@@ -47,6 +48,14 @@ function savedSort(): Sort {
   } catch {
     return 'order'
   }
+}
+
+/**
+ * 作廢時間與站內其他畫面一致，改顯示本地時間；API 回的是 UTC
+ * 原始字串，直接顯示會與其他時間格式不一致。
+ */
+function voidedTimeText(value: string | null): string {
+  return value ? timeText(value) : '時間未記錄'
 }
 
 function currentStandard(task: InspectionTask, selection: Selection): string {
@@ -356,7 +365,7 @@ function ResultsContent({
               <summary>作廢的舊結果（已作廢）</summary>
               {voided.map((result, index) => (
                 <article className="admin-results-history-card" key={index}>
-                  <p>已作廢｜{result.voided_at}</p>
+                  <p>已作廢｜{voidedTimeText(result.voided_at)}</p>
                   <p>
                     原因：
                     {result.void_reason === 'STANDARD_CHANGED'
@@ -439,7 +448,7 @@ function ResultsContent({
                       className="admin-results-history-card"
                       key={index}
                     >
-                      <p>標準變更作廢｜{result.voided_at}</p>
+                      <p>標準變更作廢｜{voidedTimeText(result.voided_at)}</p>
                       <ResultContent result={result} point={selection.point} />
                     </article>
                   ))}

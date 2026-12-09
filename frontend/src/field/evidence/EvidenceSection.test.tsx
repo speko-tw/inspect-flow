@@ -415,6 +415,39 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     expect(posts[0].form.has('point_ids')).toBe(false)
   })
 
+  it('任務改為已完成後清掉過期的「照片已上傳」提示', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    const page = renderSection()
+    await choose('拍總覽照（選拍），鋼筋工程')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    await screen.findByText('照片已上傳。')
+    page.rerender(
+      <CurrentUserProvider
+        value={{
+          user: currentUserFixture({
+            has_field_access: true,
+            name_zh: '張先生',
+          }),
+          clear: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <EvidenceSection
+            location={{ zone_name: '一樓', location_text: '東側' }}
+            projectName="示範工程甲"
+            status="COMPLETED"
+            taskId="task-1"
+          />
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('照片已上傳。')).not.toBeInTheDocument(),
+    )
+  })
+
   it('長按比較顯示編修前，放開返回；亮度可重設', async () => {
     stubCanvas()
     stubApi(defaultServer())
