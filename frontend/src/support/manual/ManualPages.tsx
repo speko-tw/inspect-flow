@@ -1,0 +1,561 @@
+// 手冊與 Q&A 的頁面（SUP-R21～R23）：手冊首頁、手冊文章、Q&A 清單
+// 與 Q&A 文章，以及它們共用的版型。
+//
+// 版型：頁頂三個分頁「手冊｜Q&A｜聯絡與回報」；桌機（≥60rem）左側目錄、
+// 中間文章、右側「本頁目錄」；手機目錄收成文章上方的摺疊區。每篇文末
+// 有「這篇沒有解決你的問題？」連到窗口與回報。公開頁，不含任何專案、
+// 公司或使用者資料。
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, matchPath, useLocation } from 'react-router'
+
+import { ROUTES } from '../../routes'
+import type { DeploymentProfileState } from '../../deployment/useDeploymentProfile'
+import SupportFrame from '../SupportFrame'
+import { findFaq, findManualPage, getContent } from './content'
+import { readSearchReturn, stripSearch } from './linkState'
+import { inlineText } from './markdown'
+import ManualBlocks from './ManualBlocks'
+import SupportSearch from './SupportSearch'
+import {
+  FAQ_CATEGORIES,
+  MANUAL_SECTIONS,
+  ROLE_LABELS,
+  type Block,
+  type FaqItem,
+  type ManualPage,
+  type ManualRole,
+} from './types'
+import './manual.css'
+
+const DESKTOP_QUERY = '(min-width: 60rem)'
+
+/** 桌機寬度時目錄固定展開，手機收成摺疊區；沒有 matchMedia 時當桌機。 */
+function useDesktopLayout(): boolean {
+  const [desktop, setDesktop] = useState(
+    () =>
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia(DESKTOP_QUERY).matches,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const list = window.matchMedia(DESKTOP_QUERY)
+    const update = () => setDesktop(list.matches)
+    update()
+    list.addEventListener('change', update)
+    return () => list.removeEventListener('change', update)
+  }, [])
+  return desktop
+}
+
+/** 一段內文的前幾個字，當作清單上的一句話摘要。 */
+function summaryOf(blocks: Block[], limit = 60): string {
+  for (const block of blocks) {
+    if (block.t !== 'p') continue
+    const text = inlineText(block.inline)
+    return text.length > limit ? `${text.slice(0, limit)}…` : text
+  }
+  return ''
+}
+
+/** 頁頂三個分頁。 */
+function Tabs({
+  active,
+  state,
+}: {
+  active: 'manual' | 'faq'
+  state: unknown
+}) {
+  const base = stripSearch(state)
+  return (
+    <nav aria-label="說明分頁" className="manual-tabs">
+      <Link
+        aria-current={active === 'manual' ? 'page' : undefined}
+        state={base}
+        to={ROUTES.supportManual.path}
+      >
+        手冊
+      </Link>
+      <Link
+        aria-current={active === 'faq' ? 'page' : undefined}
+        state={base}
+        to={ROUTES.supportFaq.path}
+      >
+        Q&amp;A
+      </Link>
+      <Link
+        state={base}
+        to={{ hash: '#contact', pathname: ROUTES.support.path }}
+      >
+        聯絡與回報
+      </Link>
+    </nav>
+  )
+}
+
+/** 文末求助（SUP-R23）。 */
+function StillStuck({ state }: { state: unknown }) {
+  const base = stripSearch(state)
+  return (
+    <section aria-labelledby="manual-help-heading" className="manual-help">
+      <h2 id="manual-help-heading">這篇沒有解決你的問題？</h2>
+      <p className="support-links">
+        <Link
+          className="btn"
+          state={base}
+          to={{ hash: '#contact', pathname: ROUTES.support.path }}
+        >
+          找你們公司的窗口
+        </Link>
+        <Link
+          className="btn"
+          state={base}
+          to={{ hash: '#report', pathname: ROUTES.support.path }}
+        >
+          回報給開發商
+        </Link>
+      </p>
+    </section>
+  )
+}
+
+/** 左側目錄：手機是摺疊區，桌機固定展開。 */
+function Toc({ summary, children }: { summary: string; children: ReactNode }) {
+  const desktop = useDesktopLayout()
+  return (
+    <details className="manual-toc" open={desktop}>
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  )
+}
+
+function ManualToc({
+  current,
+  state,
+}: {
+  current: string | null
+  state: unknown
+}) {
+  const { manual } = getContent()
+  const base = stripSearch(state)
+  return (
+    <Toc summary="章節目錄">
+      <nav aria-label="手冊章節">
+        {MANUAL_SECTIONS.map((section) => {
+          const pages = manual.filter((page) => page.section === section.key)
+          if (pages.length === 0) return null
+          return (
+            <div className="manual-toc__group" key={section.key}>
+              <p className="manual-toc__title">{section.label}</p>
+              <ul>
+                {pages.map((page) => (
+                  <li key={page.slug}>
+                    <Link
+                      aria-current={page.slug === current ? 'page' : undefined}
+                      state={base}
+                      to={`${ROUTES.supportManual.path}/${page.slug}`}
+                    >
+                      {page.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </nav>
+    </Toc>
+  )
+}
+
+function FaqToc({
+  current,
+  state,
+}: {
+  current: string | null
+  state: unknown
+}) {
+  const { faq } = getContent()
+  const base = stripSearch(state)
+  return (
+    <Toc summary="問題目錄">
+      <nav aria-label="Q&A 分類">
+        {FAQ_CATEGORIES.map((category) => {
+          const items = faq.filter((item) => item.category === category)
+          if (items.length === 0) return null
+          return (
+            <div className="manual-toc__group" key={category}>
+              <p className="manual-toc__title">{category}</p>
+              <ul>
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      aria-current={item.id === current ? 'page' : undefined}
+                      state={base}
+                      to={`${ROUTES.supportFaq.path}/${item.id}`}
+                    >
+                      {item.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </nav>
+    </Toc>
+  )
+}
+
+/** 右側「本頁目錄」：文章的二級標題。 */
+function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
+  const location = useLocation()
+  const headings = blocks.filter(
+    (block): block is Extract<Block, { t: 'h2' | 'h3' }> => block.t === 'h2',
+  )
+  if (headings.length < 2) return null
+  return (
+    <nav aria-label="本頁目錄" className="manual-pagetoc">
+      <p className="manual-toc__title">本頁目錄</p>
+      <ul>
+        {headings.map((heading) => (
+          <li key={heading.id}>
+            <Link
+              state={state}
+              to={{ hash: `#${heading.id}`, pathname: location.pathname }}
+            >
+              {heading.text}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+/** 文章上方「← 回到搜尋結果『關鍵字』」（SUP-R23）。 */
+function BackToSearch({ state }: { state: unknown }) {
+  const searchReturn = readSearchReturn(state)
+  if (!searchReturn) return null
+  const [pathname, hash] = searchReturn.to.split('#')
+  return (
+    <p className="manual-return">
+      <Link state={state} to={{ hash: hash ? `#${hash}` : '', pathname }}>
+        <span aria-hidden="true">← </span>回到搜尋結果「{searchReturn.query}」
+      </Link>
+    </p>
+  )
+}
+
+function RoleChips({ roles }: { roles: ManualRole[] }) {
+  return (
+    <p className="manual-meta">
+      適用：
+      {roles.map((role) => (
+        <span className="support-tag" key={role}>
+          {ROLE_LABELS[role]}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** 文章頁共用：進頁後把焦點移到標題、處理 `#section-N` 錨點。 */
+function useArticleFocus(key: string) {
+  const title = useRef<HTMLHeadingElement>(null)
+  const location = useLocation()
+  useEffect(() => {
+    if (location.hash) return
+    title.current?.focus({ preventScroll: true })
+  }, [key, location.hash])
+  useEffect(() => {
+    const id = location.hash.slice(1)
+    if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+  }, [location.hash, location.key])
+  return title
+}
+
+type FrameProps = {
+  deployment: DeploymentProfileState
+  from: string | null
+}
+
+/** 手冊首頁：搜尋、依身分開始、章節目錄。 */
+function ManualHome({ deployment, from }: FrameProps) {
+  const location = useLocation()
+  const { manual } = getContent()
+  const base = stripSearch(location.state)
+  const startPage = manual.find((page) => page.section === 'A')
+  const roleEntries = (['field', 'office', 'manager', 'admin'] as const)
+    .map((role) => ({
+      role,
+      page: manual.find(
+        (page) => page.section === 'B' && page.roles.includes(role),
+      ),
+    }))
+    .filter((entry) => entry.page)
+
+  return (
+    <SupportFrame
+      deployment={deployment}
+      from={from}
+      lead="操作手冊不需要登入。從基本操作到每個頁面怎麼用，都用現場的情境講。"
+      title="操作手冊"
+    >
+      <Tabs active="manual" state={location.state} />
+      <SupportSearch />
+      <section
+        aria-labelledby="manual-start-heading"
+        className="support-block"
+      >
+        <h2 id="manual-start-heading">依身分開始</h2>
+        <div className="support-grid">
+          {startPage ? (
+            <Link
+              className="support-entry"
+              state={base}
+              to={`${ROUTES.supportManual.path}/${startPage.slug}`}
+            >
+              <span className="support-tag">第一次來</span>
+              <strong>{startPage.title}</strong>
+              <small>{summaryOf(startPage.blocks)}</small>
+            </Link>
+          ) : null}
+          {roleEntries.map(({ role, page }) => (
+            <Link
+              className="support-entry"
+              key={role}
+              state={base}
+              to={`${ROUTES.supportManual.path}/${page!.slug}`}
+            >
+              <span className="support-tag">我是{ROLE_LABELS[role]}</span>
+              <strong>{page!.title}</strong>
+              <small>{summaryOf(page!.blocks)}</small>
+            </Link>
+          ))}
+        </div>
+        <p className="support-muted">
+          其他身分的入門篇會陸續補上。有問題也可以先看
+          <Link state={base} to={ROUTES.supportFaq.path}>
+            常見問題 Q&amp;A
+          </Link>
+          。
+        </p>
+      </section>
+      <section aria-labelledby="manual-toc-heading" className="support-block">
+        <h2 id="manual-toc-heading">章節目錄</h2>
+        {MANUAL_SECTIONS.map((section) => {
+          const pages = manual.filter((page) => page.section === section.key)
+          if (pages.length === 0) return null
+          return (
+            <div className="manual-chapter" key={section.key}>
+              <h3>{section.label}</h3>
+              <ul className="manual-chapter__list">
+                {pages.map((page) => (
+                  <li key={page.slug}>
+                    <Link
+                      state={base}
+                      to={`${ROUTES.supportManual.path}/${page.slug}`}
+                    >
+                      {page.title}
+                    </Link>
+                    <small>{summaryOf(page.blocks)}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        })}
+      </section>
+    </SupportFrame>
+  )
+}
+
+/** 找不到文章（網址打錯或內容尚未上線）。 */
+function NotFound({
+  deployment,
+  from,
+  kind,
+}: FrameProps & { kind: 'manual' | 'faq' }) {
+  const location = useLocation()
+  const base = stripSearch(location.state)
+  return (
+    <SupportFrame
+      deployment={deployment}
+      from={from}
+      lead="這個網址沒有對應的說明。"
+      title="找不到這篇說明"
+    >
+      <Tabs active={kind} state={location.state} />
+      <section className="support-block">
+        <p>可能是網址打錯了，或這篇說明還沒有上線。可以回到目錄找找看：</p>
+        <p className="support-links">
+          <Link
+            className="btn"
+            state={base}
+            to={
+              kind === 'faq'
+                ? ROUTES.supportFaq.path
+                : ROUTES.supportManual.path
+            }
+          >
+            {kind === 'faq' ? '看全部 Q&A' : '看手冊目錄'}
+          </Link>
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#contact', pathname: ROUTES.support.path }}
+          >
+            找你們公司的窗口
+          </Link>
+        </p>
+      </section>
+    </SupportFrame>
+  )
+}
+
+function ManualArticle({
+  page,
+  deployment,
+  from,
+}: FrameProps & { page: ManualPage }) {
+  const location = useLocation()
+  const title = useArticleFocus(page.slug)
+  const section = MANUAL_SECTIONS.find((item) => item.key === page.section)
+  return (
+    <SupportFrame
+      deployment={deployment}
+      from={from}
+      lead={`操作手冊・${section?.label ?? ''}`}
+      title={page.title}
+      titleRef={title}
+    >
+      <Tabs active="manual" state={location.state} />
+      <BackToSearch state={location.state} />
+      <div className="manual-layout">
+        <ManualToc current={page.slug} state={location.state} />
+        <article className="manual-article">
+          <RoleChips roles={page.roles} />
+          <ManualBlocks blocks={page.blocks} state={location.state} />
+          <p className="support-muted">
+            本頁依 v{page.updatedFor} 的畫面整理。
+          </p>
+          <StillStuck state={location.state} />
+        </article>
+        <PageToc blocks={page.blocks} state={location.state} />
+      </div>
+    </SupportFrame>
+  )
+}
+
+/** Q&A 清單：搜尋與依分類列出的問題。 */
+function FaqList({ deployment, from }: FrameProps) {
+  const location = useLocation()
+  const { faq } = getContent()
+  const base = stripSearch(location.state)
+  return (
+    <SupportFrame
+      deployment={deployment}
+      from={from}
+      lead="用你會講的話找答案。每則先給一句短答，再說原因與步驟。"
+      title="常見問題 Q&A"
+    >
+      <Tabs active="faq" state={location.state} />
+      <SupportSearch />
+      {FAQ_CATEGORIES.map((category) => {
+        const items = faq.filter((item) => item.category === category)
+        if (items.length === 0) return null
+        return (
+          <section
+            aria-labelledby={`faq-cat-${category}`}
+            className="support-block"
+            key={category}
+          >
+            <h2 id={`faq-cat-${category}`}>{category}</h2>
+            <ul className="manual-chapter__list">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    state={base}
+                    to={`${ROUTES.supportFaq.path}/${item.id}`}
+                  >
+                    {item.title}
+                  </Link>
+                  <small>{summaryOf(item.blocks)}</small>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+    </SupportFrame>
+  )
+}
+
+function FaqArticle({
+  item,
+  deployment,
+  from,
+}: FrameProps & { item: FaqItem }) {
+  const location = useLocation()
+  const title = useArticleFocus(item.id)
+  return (
+    <SupportFrame
+      deployment={deployment}
+      from={from}
+      lead={`常見問題 Q&A・${item.category}`}
+      title={item.title}
+      titleRef={title}
+    >
+      <Tabs active="faq" state={location.state} />
+      <BackToSearch state={location.state} />
+      <div className="manual-layout">
+        <FaqToc current={item.id} state={location.state} />
+        <article className="manual-article">
+          <RoleChips roles={item.roles} />
+          <ManualBlocks blocks={item.blocks} state={location.state} />
+          <StillStuck state={location.state} />
+        </article>
+        <PageToc blocks={item.blocks} state={location.state} />
+      </div>
+    </SupportFrame>
+  )
+}
+
+/**
+ * `/support/manual`、`/support/manual/:slug`、`/support/faq`、
+ * `/support/faq/:id` 的頁面（SUP-R01）。
+ */
+export default function SupportContent({ deployment, from }: FrameProps) {
+  const location = useLocation()
+  const manualMatch = matchPath(
+    { end: true, path: ROUTES.supportManualPage.path },
+    location.pathname,
+  )
+  const faqMatch = matchPath(
+    { end: true, path: ROUTES.supportFaqItem.path },
+    location.pathname,
+  )
+  if (manualMatch) {
+    const page = findManualPage(manualMatch.params.slug ?? '')
+    return page ? (
+      <ManualArticle deployment={deployment} from={from} page={page} />
+    ) : (
+      <NotFound deployment={deployment} from={from} kind="manual" />
+    )
+  }
+  if (faqMatch) {
+    const item = findFaq(faqMatch.params.id ?? '')
+    return item ? (
+      <FaqArticle deployment={deployment} from={from} item={item} />
+    ) : (
+      <NotFound deployment={deployment} from={from} kind="faq" />
+    )
+  }
+  return location.pathname.startsWith(ROUTES.supportFaq.path) ? (
+    <FaqList deployment={deployment} from={from} />
+  ) : (
+    <ManualHome deployment={deployment} from={from} />
+  )
+}

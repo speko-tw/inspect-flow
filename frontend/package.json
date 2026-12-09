@@ -17,7 +17,8 @@
     "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
     "typecheck": "npm run typecheck:app && npm run typecheck:node",
     "test": "vitest run",
-    "check:split": "node scripts/check-split.mjs"
+    "check:split": "node scripts/check-split.mjs",
+    "check:manual": "node scripts/check-manual.mjs"
   },
   "dependencies": {
     "react": "19.3.0",

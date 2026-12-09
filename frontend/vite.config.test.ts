@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   createLanAccessPlugin,
   getRequestHost,
+  isDraftManualSource,
   isIpv4InCidr,
+  manualDraftPlugin,
   resolveDevHttps,
 } from './vite.config'
 
@@ -234,5 +236,38 @@ describe('getRequestHost', () => {
     expect(getRequestHost({ ':authority': '' })).toBe('')
     expect(getRequestHost({})).toBeUndefined()
     expect(getRequestHost({ host: ['x', 'y'] })).toBeUndefined()
+  })
+})
+
+// SUP-R25、SUP-AC22：正式建置排除 `draft: true` 的手冊檔，連原文都不進
+// 前端套件。
+describe('manualDraftPlugin', () => {
+  it('只在檔頭標 draft: true 時視為草稿', () => {
+    expect(isDraftManualSource('---\nslug: a\ndraft: true\n---\n內文')).toBe(
+      true,
+    )
+    expect(isDraftManualSource('---\r\ndraft: true\r\n---\r\n內文')).toBe(true)
+    expect(isDraftManualSource('---\nslug: a\ndraft: false\n---\n內文')).toBe(
+      false,
+    )
+    expect(isDraftManualSource('---\nslug: a\n---\n內文\ndraft: true')).toBe(
+      false,
+    )
+    expect(isDraftManualSource('內文\ndraft: true')).toBe(false)
+  })
+
+  it('只處理手冊內容目錄下的 ?raw 模組，其他一律放行', () => {
+    const plugin = manualDraftPlugin()
+    const load = plugin.load as (
+      this: { addWatchFile: (file: string) => void },
+      id: string,
+    ) => unknown
+    const context = { addWatchFile: () => undefined }
+    expect(plugin.apply).toBe('build')
+    expect(load.call(context, '/repo/frontend/src/App.tsx')).toBeNull()
+    expect(
+      load.call(context, '/repo/frontend/src/support/content/a.md'),
+    ).toBeNull()
+    expect(load.call(context, '/repo/frontend/src/other/a.md?raw')).toBeNull()
   })
 })

@@ -111,6 +111,37 @@ function chunkModulesReportPlugin(): Plugin {
   }
 }
 
+/** 手冊內容檔（`import.meta.glob` 以 `?raw` 載入）的模組 id。 */
+const MANUAL_CONTENT_ID = /[\\/]src[\\/]support[\\/]content[\\/].+\.md\?raw$/
+
+/** 檔頭（front matter）是否標了 `draft: true`。 */
+export function isDraftManualSource(text: string): boolean {
+  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)
+  return head !== null && /^draft:\s*true\s*$/m.test(head[1])
+}
+
+/**
+ * 正式建置時把 `draft: true` 的手冊檔換成空內容（SUP-R25）：草稿不只
+ * 不顯示，連原文都不會進前端套件。載入端（`manual/validate.ts`）把空
+ * 字串視為「已排除的草稿」。開發伺服器與測試不套用，作者才能預覽草稿。
+ */
+export function manualDraftPlugin(): Plugin {
+  return {
+    name: 'manual-draft-exclusion',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!MANUAL_CONTENT_ID.test(id)) {
+        return null
+      }
+      const file = id.slice(0, -'?raw'.length)
+      this.addWatchFile(file)
+      const text = fs.readFileSync(file, 'utf8')
+      return `export default ${JSON.stringify(isDraftManualSource(text) ? '' : text)}`
+    },
+  }
+}
+
 /**
  * 開發伺服器的 HTTPS 設定（#169）。Safari 在 http://localhost
  * 不送 `__Host-` 前綴的 Secure Cookie，要在 Safari／iPhone 驗收
@@ -371,6 +402,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     },
     plugins: [
       react(),
+      manualDraftPlugin(),
       chunkModulesReportPlugin(),
       ...(lanAccessPlugin ? [lanAccessPlugin] : []),
     ],
