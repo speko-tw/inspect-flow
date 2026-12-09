@@ -250,26 +250,96 @@ async function assertTouchTargets(name) {
 }
 
 /** 走畫面的選檔器，可由清單入口或預檢的指定項次入口拍攝。 */
-async function uploadPhoto(caption, { fromCheck = false, point } = {}) {
+async function uploadPhoto(
+  caption,
+  { fromCheck = false, point, alsoPoints = [] } = {},
+) {
   const picker = page.waitForEvent('filechooser')
   if (fromCheck) {
     await page.getByRole('button', { name: '去補拍' }).first().click()
+    await answerHeading(point).waitFor()
+    await page
+      .locator('.field-result-photos')
+      .getByRole('button', { name: '拍照', exact: true })
+      .click()
   } else {
     await page.getByRole('button', { name: /拍照|補拍/ }).first().click()
   }
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
   await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
-  if (fromCheck) {
-    const selected = page.getByRole('checkbox', { name: point })
-    assert.equal(await selected.isChecked(), true)
-  } else {
+  const selected = page.getByRole('checkbox', { name: point })
+  assert.equal(await selected.isChecked(), true)
+  for (const label of alsoPoints) {
+    const additionallySelected = page.getByRole('checkbox', { name: label })
+    await additionallySelected.check()
+    assert.equal(await additionallySelected.isChecked(), true)
+  }
+  if (!fromCheck) {
     await page.getByRole('checkbox', { name: /排水橫管坡度/ }).check()
     await page.getByRole('checkbox', { name: /支撐吊架間距/ }).check()
   }
   await page.getByLabel(/照片註記/).fill(caption)
+  const uploadResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes(`/inspection-tasks/${taskId}/photos`) &&
+      response.request().method() === 'POST',
+  )
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
+  assert.equal((await uploadResponse).status(), 201, 'field photo POST status')
   await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  const [photoRead, evidenceRead] = await Promise.all([
+    apiGet(`/field/inspection-tasks/${taskId}/photos`),
+    apiGet(`/field/inspection-tasks/${taskId}/evidence`),
+  ])
+  assert.equal(photoRead.status, 200, 'field photos readback status')
+  assert.equal(evidenceRead.status, 200, 'coverage readback status')
+  const saved = photoRead.body.items.find((photo) => photo.caption === caption)
+  assert.ok(saved, `readback contains ${caption}`)
+  const points = evidenceRead.body.items.flatMap((item) =>
+    item.points.map((entry) => ({ ...entry, itemTitle: item.title })),
+  )
+  const expectedPoints = [point, ...alsoPoints].map((label) => {
+    const matched = points.find((entry) => entry.title.match(label))
+    assert.ok(matched, `coverage contains point ${label}`)
+    return matched
+  })
+  assert.deepEqual(
+    [...saved.point_ids].sort(),
+    expectedPoints.map((entry) => entry.id).sort(),
+    `${caption} point association`,
+  )
+  for (const entry of expectedPoints) {
+    const associatedCount = photoRead.body.items.filter(
+      (photo) =>
+        photo.item_id === saved.item_id &&
+        !photo.is_overview &&
+        photo.point_ids.includes(entry.id),
+    ).length
+    assert.equal(
+      entry.photo_count,
+      associatedCount,
+      `${caption} coverage count matches readback for ${entry.title}`,
+    )
+  }
+  if (caption === 'DEMO-走查-1') {
+    assert.deepEqual(
+      expectedPoints.map(({ photo_count, min_count }) => [photo_count, min_count]),
+      [[1, 1], [1, 2]],
+      'first photo covers point 1 and partially covers point 2',
+    )
+  } else if (caption === 'DEMO-走查-2') {
+    const firstPoint = points.find((entry) => /排水橫管坡度/.test(entry.title))
+    const secondPoint = points.find((entry) => /支撐吊架間距/.test(entry.title))
+    assert.deepEqual(
+      [
+        [firstPoint.photo_count, firstPoint.min_count],
+        [secondPoint.photo_count, secondPoint.min_count],
+      ],
+      [[1, 1], [2, 2]],
+      'second photo completes point 2 coverage',
+    )
+  }
   if (fromCheck) {
     await answerHeading(point).waitFor()
     await page
@@ -436,6 +506,7 @@ try {
   await uploadPhoto('DEMO-走查-1', {
     fromCheck: true,
     point: /排水橫管坡度/,
+    alsoPoints: [/支撐吊架間距/],
   })
   await uploadPhoto('DEMO-走查-2', {
     fromCheck: true,

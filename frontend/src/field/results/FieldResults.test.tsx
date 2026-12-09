@@ -124,6 +124,9 @@ function renderResults(
   ) => void,
   coverage?: Parameters<typeof FieldResults>[0]['coverage'],
   photoFlowActive = false,
+  onPhotoScopeChange?: Parameters<
+    typeof FieldResults
+  >[0]['onPhotoScopeChange'],
 ) {
   vi.stubGlobal('fetch', fetcher)
   const router = createMemoryRouter(
@@ -139,6 +142,7 @@ function renderResults(
               coverage={coverage}
               photoFlowActive={photoFlowActive}
               onCapture={onCapture}
+              onPhotoScopeChange={onPhotoScopeChange}
               onCompleted={vi.fn()}
             />
           </>
@@ -153,6 +157,45 @@ function renderResults(
 afterEach(() => vi.unstubAllGlobals())
 
 describe('現場逐項結果', () => {
+  it('作答與總覽管理畫面只回報目前照片範圍', async () => {
+    const onPhotoScopeChange = vi.fn()
+    const scopedCoverage = {
+      ...COVERAGE,
+      items: [{ ...COVERAGE.items[0], item_id: 'item-1' }],
+    }
+    renderResults(
+      task,
+      undefined,
+      undefined,
+      scopedCoverage,
+      false,
+      onPhotoScopeChange,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    await waitFor(() =>
+      expect(onPhotoScopeChange).toHaveBeenLastCalledWith({
+        itemId: 'item-1',
+        pointId: 'point-1',
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '返回項次清單' }))
+    await screen.findByRole('heading', { name: '查核結果' })
+    await waitFor(() =>
+      expect(onPhotoScopeChange).toHaveBeenLastCalledWith(null),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '查看總覽照片' }))
+    await screen.findByRole('heading', { name: /總覽照片/ })
+    expect(onPhotoScopeChange).toHaveBeenLastCalledWith({
+      itemId: 'item-1',
+      pointId: null,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '返回查核結果' }))
+    await waitFor(() =>
+      expect(onPhotoScopeChange).toHaveBeenLastCalledWith(null),
+    )
+  })
+
   it('標準先於實測與判定；NA 項次仍可選拍且照片選填', async () => {
     const onCapture = vi.fn()
     renderResults(task, undefined, onCapture)

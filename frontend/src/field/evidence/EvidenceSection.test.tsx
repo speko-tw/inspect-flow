@@ -227,6 +227,85 @@ const defaultServer = (overrides: Partial<Server> = {}): Server => ({
 })
 
 describe('照片區顯示', () => {
+  it('單項照片範圍顯示註記與多項標籤，並保留本人刪除確認取消', async () => {
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'shared',
+            point_ids: ['point-1', 'point-2'],
+            caption: '兩項共用照片',
+          }),
+          photo({ id: 'other', caption: '另一項照片' }),
+          photo({ id: 'overview', is_overview: true, point_ids: [] }),
+        ],
+      }),
+    )
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+    })
+
+    expect(await screen.findByText('兩項共用照片')).toBeVisible()
+    expect(
+      screen.getByText('佐證項次：1. 鋼筋間距、2. 續接器鎖固'),
+    ).toBeVisible()
+    expect(screen.queryByText('另一項照片')).toBeNull()
+    expect(screen.queryByText('總覽照片（選拍）')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /刪除照片/ }))
+    expect(
+      await screen.findByRole('heading', { name: '刪除這張照片？' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '保留照片' }))
+    expect(screen.getByText('兩項共用照片')).toBeVisible()
+    expect(
+      screen.queryByRole('heading', { name: '刪除這張照片？' }),
+    ).toBeNull()
+  })
+
+  it('總覽範圍只顯示總覽照，且非本人照片沒有異動操作', async () => {
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'overview',
+            is_overview: true,
+            point_ids: [],
+            caption: '總覽照',
+            uploaded_by: { name_zh: '林小姐', is_me: false },
+          }),
+          photo({ id: 'point-photo', caption: '項次照' }),
+        ],
+      }),
+    )
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: null },
+    })
+    expect(await screen.findByText('總覽照')).toBeVisible()
+    expect(screen.getByText('總覽照片（選拍）')).toBeVisible()
+    expect(screen.queryByText('項次照')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
+    ).toBeNull()
+  })
+
+  it.each([
+    ['完成任務', { status: 'COMPLETED' as const }],
+    ['封存計畫', { planArchived: true }],
+  ])('%s 的 scoped 照片仍可看但不可異動', async (_label, props) => {
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection({
+      ...props,
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-2' },
+    })
+    expect(await screen.findByText('接頭近照')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
+    ).toBeNull()
+  })
+
   it('依項次顯示已有幾張、還缺幾張與拍照入口，不顯示識別碼', async () => {
     stubApi(defaultServer())
     const { container } = renderSection()
@@ -1007,7 +1086,10 @@ describe('修改與刪除（T5 真端點對齊）', () => {
   it('修改註記與項次：送出 caption 與 point_ids', async () => {
     stubCanvas()
     const { requests } = stubApi(defaultServer({ photos: [photo()] }))
-    renderSection()
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-2' },
+    })
     fireEvent.click(
       await screen.findByRole('button', { name: /^修改說明與項次/ }),
     )
@@ -1024,6 +1106,10 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(
       await screen.findByText('已儲存照片說明與項次。'),
     ).toBeInTheDocument()
+    expect(screen.getByText('接頭近照')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^修改說明與項次/ }),
+    ).toBeVisible()
     const patch = requests.find((request) => request.method === 'PATCH')
     expect(JSON.parse(String(patch?.body))).toEqual({
       caption: '已補充',

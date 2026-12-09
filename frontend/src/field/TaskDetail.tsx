@@ -24,7 +24,12 @@ import {
 } from './api'
 import EvidenceSection from './evidence/EvidenceSection'
 import type { CaptureTarget } from './evidence/CoverageList'
-import type { CaptureSource, Coverage, FieldPhoto } from './evidence/types'
+import type {
+  CaptureSource,
+  Coverage,
+  FieldPhoto,
+  PhotoManagementScope,
+} from './evidence/types'
 import StartAction, { type TaskListChange } from './StartAction'
 import { personLabel } from './startMessages'
 import FieldResults from './results/FieldResults'
@@ -78,6 +83,9 @@ export default function TaskDetail({
   const [photoDirty, setPhotoDirty] = useState(false)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
+  const [photoScope, setPhotoScope] = useState<PhotoManagementScope | null>(
+    null,
+  )
   const [photoFlowActive, setPhotoFlowActive] = useState(false)
   const [resultScreen, setResultScreen] = useState<'list' | 'work'>('list')
   const [photoNotice, setPhotoNotice] = useState<{
@@ -341,6 +349,7 @@ export default function TaskDetail({
                     : undefined
                 }
                 onScreenChange={onResultScreenChange}
+                onPhotoScopeChange={setPhotoScope}
                 photoNotice={photoNotice}
                 onUnsavedChange={inDataRouter ? setResultDirty : undefined}
                 task={task}
@@ -423,8 +432,11 @@ export default function TaskDetail({
                 ? 'full'
                 : photoFlowActive
                   ? 'workflow'
-                  : 'feedback'
+                  : photoScope
+                    ? 'scoped'
+                    : 'feedback'
             }
+            photoScope={photoScope}
             status={task.status}
             taskId={task.id}
           />

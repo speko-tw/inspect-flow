@@ -190,6 +190,10 @@
   display: none;
 }
 
+.field-redesign .evidence-section[data-presentation='scoped'] {
+  padding-block-end: max(6rem, calc(5rem + env(safe-area-inset-bottom)));
+}
+
 .field-redesign .field-requirements,
 .field-redesign .field-requirement-point {
   display: grid;

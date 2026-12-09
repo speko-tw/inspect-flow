@@ -32,7 +32,12 @@ import { RequiredMark } from '../../ui/Form'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { formatRecordedTime } from '../evidence/labelText'
-import type { Coverage, CaptureSource, FieldPhoto } from '../evidence/types'
+import type {
+  Coverage,
+  CaptureSource,
+  FieldPhoto,
+  PhotoManagementScope,
+} from '../evidence/types'
 import type { CaptureTarget } from '../evidence/CoverageList'
 import { PhotoThumb } from '../evidence/PhotoThumb'
 import { photoImageUrl } from '../evidence/evidenceApi'
@@ -192,6 +197,7 @@ export default function FieldResults({
   photoFlowActive = false,
   onCapture,
   onScreenChange,
+  onPhotoScopeChange,
   photoNotice,
 }: {
   task: FieldTaskDetail
@@ -204,6 +210,7 @@ export default function FieldResults({
   photoFlowActive?: boolean
   onCapture?: (target: CaptureTarget, source: CaptureSource) => void
   onScreenChange?: (screen: 'list' | 'work') => void
+  onPhotoScopeChange?: (scope: PhotoManagementScope | null) => void
   photoNotice?: { target: CaptureTarget; text: string } | null
 }) {
   const [table, setTable] = useState<FieldResultTable | null>(null)
@@ -212,9 +219,10 @@ export default function FieldResults({
   )
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [screen, setScreen] = useState<'list' | 'answer' | 'check' | 'detail'>(
-    'list',
-  )
+  const [screen, setScreen] = useState<
+    'list' | 'answer' | 'check' | 'detail' | 'overview'
+  >('list')
+  const [overviewItemId, setOverviewItemId] = useState<string | null>(null)
   const [selected, setSelected] = useState(0)
   const [answerFromCheck, setAnswerFromCheck] = useState(false)
   const focusAfterOpen = useRef<string | null>(null)
@@ -348,6 +356,20 @@ export default function FieldResults({
   }, [table, task.items])
 
   const current = points[selected]
+  useEffect(() => {
+    if ((screen === 'answer' || screen === 'detail') && current) {
+      onPhotoScopeChange?.({
+        itemId: current.itemId,
+        pointId: current.pointId,
+      })
+    } else if (screen === 'overview' && overviewItemId) {
+      onPhotoScopeChange?.({ itemId: overviewItemId, pointId: null })
+    } else {
+      onPhotoScopeChange?.(null)
+    }
+    return () => onPhotoScopeChange?.(null)
+  }, [current, onPhotoScopeChange, overviewItemId, screen])
+
   const currentCoverage = coverage?.items
     .find((item) => item.item_id === current?.itemId)
     ?.points.find((point) => point.id === current?.pointId)
@@ -886,7 +908,7 @@ export default function FieldResults({
               <StatusBadge status="HAS_DEFECTS" />
             )}
           </div>
-          {!completed && task.status === 'IN_PROGRESS' && coverage && (
+          {coverage && (
             <section aria-label="照片總覽" className="field-result-overviews">
               <h3>照片總覽（選拍）</h3>
               {coverage.items.map((item) => {
@@ -899,21 +921,35 @@ export default function FieldResults({
                   <div className="field-result-overview" key={item.item_id}>
                     <span>{item.title}</span>
                     <Button
-                      disabled={!onCapture}
-                      onClick={() => onCapture?.(target, 'camera')}
+                      onClick={() => {
+                        setOverviewItemId(item.item_id)
+                        setScreen('overview')
+                      }}
                       type="button"
                       variant="secondary"
                     >
-                      拍總覽照（選拍）
+                      查看總覽照片
                     </Button>
-                    <Button
-                      disabled={!onCapture}
-                      onClick={() => onCapture?.(target, 'library')}
-                      type="button"
-                      variant="secondary"
-                    >
-                      從相簿選總覽照
-                    </Button>
+                    {!completed && task.status === 'IN_PROGRESS' && (
+                      <>
+                        <Button
+                          disabled={!onCapture}
+                          onClick={() => onCapture?.(target, 'camera')}
+                          type="button"
+                          variant="secondary"
+                        >
+                          拍總覽照（選拍）
+                        </Button>
+                        <Button
+                          disabled={!onCapture}
+                          onClick={() => onCapture?.(target, 'library')}
+                          type="button"
+                          variant="secondary"
+                        >
+                          從相簿選總覽照
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )
               })}
@@ -1006,6 +1042,23 @@ export default function FieldResults({
               </Button>
             </div>
           )}
+        </>
+      )}
+
+      {screen === 'overview' && overviewItemId && (
+        <>
+          <Button
+            onClick={() => setScreen('list')}
+            type="button"
+            variant="secondary"
+          >
+            返回查核結果
+          </Button>
+          <h2 ref={screenHeadingRef} tabIndex={-1}>
+            {coverage?.items.find((item) => item.item_id === overviewItemId)
+              ?.title ?? '查核項目'}
+            總覽照片
+          </h2>
         </>
       )}
 
@@ -1161,28 +1214,30 @@ export default function FieldResults({
               photoNotice.target.pointIds.includes(current.pointId) && (
                 <Notice preserveInputFocus>{photoNotice.text}</Notice>
               )}
-            <div className="field-result-photo-thumbs">
-              {photos
-                .filter(
-                  (photo) =>
-                    !photo.is_overview &&
-                    photo.item_id === current.itemId &&
-                    photo.point_ids.includes(current.pointId),
-                )
-                .map((photo) => (
-                  <PhotoThumb
-                    key={photo.id}
-                    alt={`項次 ${current.sequence} 照片標示預覽`}
-                    height={photo.height}
-                    labels={photo.labels}
-                    layer={photo.layer}
-                    render={photo.layer_render}
-                    src={photoImageUrl(taskId ?? '', photo.id, 640)}
-                    timezone={photo.label_timezone}
-                    width={photo.width}
-                  />
-                ))}
-            </div>
+            {onPhotoScopeChange === undefined && (
+              <div className="field-result-photo-thumbs">
+                {photos
+                  .filter(
+                    (photo) =>
+                      !photo.is_overview &&
+                      photo.item_id === current.itemId &&
+                      photo.point_ids.includes(current.pointId),
+                  )
+                  .map((photo) => (
+                    <PhotoThumb
+                      key={photo.id}
+                      alt={`項次 ${current.sequence} 照片標示預覽`}
+                      height={photo.height}
+                      labels={photo.labels}
+                      layer={photo.layer}
+                      render={photo.layer_render}
+                      src={photoImageUrl(taskId ?? '', photo.id, 640)}
+                      timezone={photo.label_timezone}
+                      width={photo.width}
+                    />
+                  ))}
+              </div>
+            )}
             {photos.some(
               (photo) =>
                 !photo.is_overview &&

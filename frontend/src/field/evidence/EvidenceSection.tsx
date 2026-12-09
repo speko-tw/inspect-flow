@@ -51,6 +51,7 @@ import type {
   CoverageItem,
   FieldPhoto,
   LayerLabels,
+  PhotoManagementScope,
 } from './types'
 import { UploadList } from './UploadList'
 import { useUploadQueue } from './useUploadQueue'
@@ -129,6 +130,7 @@ export default function EvidenceSection({
   onCaptureReady,
   onFlowActiveChange,
   onPhotosChange,
+  photoScope,
   presentation = 'full',
   onUploadSuccess,
 }: {
@@ -146,7 +148,8 @@ export default function EvidenceSection({
   ) => void
   onFlowActiveChange?: (active: boolean) => void
   onPhotosChange?: (photos: FieldPhoto[]) => void
-  presentation?: 'full' | 'feedback' | 'workflow'
+  photoScope?: PhotoManagementScope | null
+  presentation?: 'full' | 'feedback' | 'workflow' | 'scoped'
   onUploadSuccess?: (target: CaptureTarget) => void
 }) {
   const { user } = useCurrentUser()
@@ -587,6 +590,93 @@ export default function EvidenceSection({
               }}
               onResend={queue.resend}
               uploads={queue.uploads}
+            />
+          )}
+        </>
+      )
+    }
+    if (presentation === 'scoped' && view.kind === 'home') {
+      const scopedPhotos = photos.filter((photo) => {
+        if (!photoScope || photo.item_id !== photoScope.itemId) return false
+        return photoScope.pointId === null
+          ? photo.is_overview
+          : !photo.is_overview && photo.point_ids.includes(photoScope.pointId)
+      })
+      return (
+        <>
+          {failedUpload && (
+            <Notice autoReveal preserveInputFocus variant="error">
+              <p>
+                照片上傳失敗。
+                {failedUpload.status === 'failed'
+                  ? '請在下方按「手動重送」，照片仍留在這個頁面。'
+                  : '請在下方查看原因，放棄後重新拍攝或改選照片。'}
+              </p>
+              <Button onClick={goToFailedUpload} type="button">
+                {failedUpload.status === 'failed'
+                  ? '前往重試'
+                  : '查看失敗照片'}
+              </Button>
+            </Notice>
+          )}
+          {!failedUpload && message?.variant !== 'success' && message && (
+            <Notice autoReveal preserveInputFocus variant={message.variant}>
+              {message.text}
+            </Notice>
+          )}
+          {loadState === 'error' && (
+            <ResourceState
+              message="無法讀取照片。"
+              actionLabel="重試"
+              onAction={() => setReloadKey((value) => value + 1)}
+              state="error"
+              title="照片載入失敗"
+            />
+          )}
+          {queue.uploads.length > 0 && (
+            <UploadList
+              canResend={canCapture}
+              onAbandon={(localId) => {
+                queue.abandon(localId)
+                setFocusHome((value) => value + 1)
+              }}
+              onResend={queue.resend}
+              uploads={queue.uploads}
+            />
+          )}
+          {loadState === 'ready' && coverage && photoScope && (
+            <PhotoList
+              headingRef={photosHeading}
+              canChange={canCapture}
+              coverage={coverage}
+              deleting={canCapture ? deleting : null}
+              feedback={photoFeedback}
+              onAskDelete={(photo) => {
+                if (
+                  !canCapture ||
+                  !photo.uploaded_by.is_me ||
+                  mutationInFlight.current
+                )
+                  return
+                setPhotoFeedback(null)
+                setDeleting({ photoId: photo.id, busy: false, error: '' })
+              }}
+              onCancelDelete={() => setDeleting(null)}
+              onConfirmDelete={confirmDelete}
+              onModify={(photo) => {
+                if (
+                  !canCapture ||
+                  !photo.uploaded_by.is_me ||
+                  mutationInFlight.current
+                )
+                  return
+                setPhotoFeedback(null)
+                setMessage(null)
+                setDeleting(null)
+                setView({ kind: 'modify', photo, busy: false, error: '' })
+              }}
+              photos={scopedPhotos}
+              taskId={taskId}
             />
           )}
         </>

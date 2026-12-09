@@ -177,7 +177,17 @@ describe('現場任務詳情', () => {
         })
       }
       if (url.includes('/photos')) {
-        return Response.json({ items: [], next_cursor: null })
+        return Response.json({
+          items: [
+            photo({
+              id: 'photo-current',
+              item_id: 'item-a',
+              point_ids: ['point-1'],
+              caption: '本項 scoped 照片',
+            }),
+          ],
+          next_cursor: null,
+        })
       }
       if (url.endsWith('/results')) {
         return Response.json({
@@ -222,7 +232,125 @@ describe('現場任務詳情', () => {
     expect(
       within(photos).getByRole('button', { name: '從相簿選擇' }),
     ).toBeEnabled()
+    expect(container.querySelector('.field-result-photo-thumbs')).toBeNull()
+    expect(await screen.findByText('本項 scoped 照片')).toBeVisible()
+    expect(container.querySelectorAll('.evidence-photo')).toHaveLength(1)
     expect(container.querySelector('.evidence-point')).toBeNull()
+  })
+
+  it('完成任務查看單項時顯示該項照片與標籤，且不可修改或刪除', async () => {
+    const completedResult = {
+      point_id: 'point-1',
+      outcome: 'PASS',
+      severity: null,
+      comment: null,
+      na_reason: null,
+      measurements: [],
+      revision: 1,
+      recorded_by: { name_zh: '示範人員', is_me: true },
+      updated_at: '2026-12-01T00:00:00Z',
+    }
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/workflow-summary')) {
+        return Response.json({ viewer_permission_codes: [] })
+      }
+      if (url.endsWith('/results')) {
+        return Response.json({
+          has_defects: false,
+          items: [
+            {
+              item_id: 'item-a',
+              title: '外牆鋼筋查核',
+              item_status: 'DONE',
+              needs_reinspection: false,
+              points: [
+                {
+                  point_id: 'point-1',
+                  sequence: 1,
+                  title: '鋼筋間距',
+                  measurement_fields: [field],
+                  result: completedResult,
+                },
+              ],
+            },
+          ],
+        })
+      }
+      if (url.includes('/evidence')) {
+        return Response.json({
+          all_points_satisfied: false,
+          items: [
+            {
+              item_id: 'item-a',
+              title: '外牆鋼筋查核',
+              overview_count: 1,
+              points: [
+                {
+                  id: 'point-1',
+                  sequence: 1,
+                  title: '鋼筋間距',
+                  min_count: 2,
+                  photo_count: 1,
+                  missing_count: 1,
+                  satisfied: false,
+                },
+                {
+                  id: 'point-2',
+                  sequence: 2,
+                  title: '保護層厚度',
+                  min_count: 1,
+                  photo_count: 1,
+                  missing_count: 0,
+                  satisfied: true,
+                },
+              ],
+            },
+          ],
+        })
+      }
+      if (url.includes('/photos')) {
+        return Response.json({
+          items: [
+            photo({
+              id: 'photo-current',
+              item_id: 'item-a',
+              point_ids: ['point-1', 'point-2'],
+              caption: '完成後共用照片',
+            }),
+            photo({
+              id: 'photo-other-point',
+              item_id: 'item-a',
+              point_ids: ['point-2'],
+              caption: '其他項次照片',
+            }),
+            photo({
+              id: 'photo-overview',
+              item_id: 'item-a',
+              is_overview: true,
+              point_ids: [],
+              caption: '總覽照片',
+            }),
+          ],
+          next_cursor: null,
+        })
+      }
+      return Response.json({ ...detail, status: 'COMPLETED' })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const { container } = renderDetail()
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+
+    expect(await screen.findByText('完成後共用照片')).toBeVisible()
+    expect(
+      screen.getByText('佐證項次：1. 鋼筋間距、2. 保護層厚度'),
+    ).toBeVisible()
+    expect(screen.queryByText('其他項次照片')).toBeNull()
+    expect(screen.queryByText('總覽照片（選拍）')).toBeNull()
+    expect(container.querySelectorAll('.evidence-photo')).toHaveLength(1)
+    expect(
+      screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
+    ).toBeNull()
   })
 
   it('封存計畫保留照片唯讀提示並停用總覽拍攝入口', async () => {

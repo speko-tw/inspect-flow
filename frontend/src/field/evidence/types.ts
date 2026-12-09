@@ -97,6 +97,12 @@ export interface Coverage {
   all_points_satisfied: boolean
 }
 
+/** 目前工作畫面要顯示的照片範圍；null pointId 表示項目總覽照。 */
+export interface PhotoManagementScope {
+  itemId: string
+  pointId: string | null
+}
+
 /** 上傳一張現場版所需的內容（FEV-R06、FEV-R07 的請求欄位）。 */
 export interface UploadRequest {
   /** 前端產生的冪等鍵；重試與手動重送一律沿用同一個。 */
