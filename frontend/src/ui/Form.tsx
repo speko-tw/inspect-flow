@@ -18,8 +18,13 @@ import './Form.css'
 import { revealElement } from './reveal'
 
 /** 必填欄位的視覺標記；真正的必填語意由欄位驗證提供。 */
-export function RequiredMark() {
-  return <span aria-hidden="true" className="required-mark" />
+export function RequiredMark({ announce = false }: { announce?: boolean }) {
+  return (
+    <>
+      <span aria-hidden="true" className="required-mark" />
+      {announce && <span className="visually-hidden">（必填）</span>}
+    </>
+  )
 }
 
 type FormContextValue = { pending: boolean }

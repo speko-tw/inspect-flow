@@ -161,6 +161,7 @@ class TestAutAc05LoginCookieAndBody:
             assert resp.json() == client.get("/api/v1/auth/me").json()
 
             set_cookie_header = resp.headers["set-cookie"]
+            assert SESSION_COOKIE_NAME == "__Host-inspectflow_session"
             assert set_cookie_header.startswith(f"{SESSION_COOKIE_NAME}=")
             lowered = set_cookie_header.lower()
             assert "httponly" in lowered

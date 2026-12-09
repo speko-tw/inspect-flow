@@ -1,3 +1,4 @@
+import { clearValidControlError } from '../ui/fieldErrors'
 import {
   Fragment,
   useCallback,
@@ -1840,11 +1841,13 @@ function UserDetailsForm({
               name="username"
               onChange={(event) => {
                 setUsername(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.username
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(
+                    fieldErrors,
+                    'username',
+                    event.target,
+                  ),
+                )
               }}
               required
               value={username}
@@ -1863,11 +1866,9 @@ function UserDetailsForm({
               name="email"
               onChange={(event) => {
                 setEmail(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.email
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'email', event.target),
+                )
               }}
               required
               type="email"
@@ -1887,11 +1888,9 @@ function UserDetailsForm({
               name="name-zh"
               onChange={(event) => {
                 setNameZh(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.nameZh
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'nameZh', event.target),
+                )
               }}
               required
               value={nameZh}

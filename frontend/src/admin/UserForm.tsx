@@ -1,3 +1,4 @@
+import { clearValidControlError } from '../ui/fieldErrors'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import {
@@ -215,11 +216,13 @@ export default function UserForm({
               name="username"
               onChange={(event) => {
                 setUsername(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.username
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(
+                    fieldErrors,
+                    'username',
+                    event.target,
+                  ),
+                )
                 setError('')
               }}
               pattern="[A-Za-z][A-Za-z0-9._-]{2,31}"
@@ -241,11 +244,9 @@ export default function UserForm({
               name="email"
               onChange={(event) => {
                 setEmail(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.email
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'email', event.target),
+                )
                 setError('')
               }}
               required
@@ -266,11 +267,9 @@ export default function UserForm({
               name="name-zh"
               onChange={(event) => {
                 setNameZh(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.nameZh
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'nameZh', event.target),
+                )
                 setError('')
               }}
               required

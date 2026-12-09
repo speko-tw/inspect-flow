@@ -45,12 +45,15 @@ export default function StartAction({
   onTask,
   onListChange,
   onUnauthorized,
+  onFeedbackChange,
 }: {
   task: FieldTaskDetail
   title: string
   back: string
   onTask: (task: FieldTaskDetail) => void
   onListChange?: (change: TaskListChange) => void
+  /** 保留狀態競爭的錯誤框，已完成任務平時不佔操作區。 */
+  onFeedbackChange?: (visible: boolean) => void
   onUnauthorized: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
@@ -172,6 +175,7 @@ export default function StartAction({
       setStarted(true)
     } catch (cause) {
       const next = await failureFor(cause)
+      onFeedbackChange?.(Boolean(next))
       // next 為 null 有兩種情況，這裡都不顯示錯誤：401 已交給
       // onUnauthorized 處理；或 409 重抓後發現其實是本人開始，
       // reconcile() 已套用最新資料並顯示進行中。
@@ -210,6 +214,7 @@ export default function StartAction({
 
   // 已完成或已取消：不提供開始操作（FUI-R04）。
   if (task.status !== 'PENDING') {
+    if (task.status === 'COMPLETED' && !failure) return null
     return (
       <>
         {failure ? (

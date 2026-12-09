@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).parents[3]
 START_SCRIPT = REPO / "demo" / "scripts" / "start.sh"
 SEED_SCRIPT = REPO / "demo" / "scripts" / "seed.py"
@@ -16,7 +18,10 @@ def _write_executable(path: Path, contents: str) -> None:
     path.chmod(0o755)
 
 
-def test_start_script_passes_leading_dash_setup_code_to_seed_cli(tmp_path):
+@pytest.mark.parametrize("local_https", [False, True])
+def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
+    tmp_path, local_https
+):
     """啟動腳本必須將減號開頭設定碼當作 --code 的值傳入。"""
     fake_repo = tmp_path / "repo"
     work_dir = tmp_path / "demo-work"
@@ -51,6 +56,11 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(tmp_path):
     _write_executable(bin_dir / "lsof", "#!/bin/sh\nexit 1\n")
     _write_executable(bin_dir / "curl", "#!/bin/sh\nexit 0\n")
 
+    _write_executable(bin_dir / "ipconfig", "#!/bin/sh\nexit 1\n")
+    _write_executable(
+        bin_dir / "mkcert",
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$DEMO_WORK_DIR/cert-args"\n',
+    )
     env = os.environ.copy()
     env.update(
         {
@@ -62,7 +72,11 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(tmp_path):
         }
     )
     result = subprocess.run(
-        ["bash", str(START_SCRIPT)],
+        [
+            "bash",
+            str(START_SCRIPT),
+            *(["--https-local"] if local_https else []),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -71,4 +85,8 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
+    if local_https:
+        assert "https://localhost:15300/" in result.stdout
+        args = (work_dir / "cert-args").read_text().splitlines()
+        assert args[-2:] == ["localhost", "127.0.0.1"]
     assert '"code": "-demo-once"' in result.stdout
