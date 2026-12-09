@@ -243,6 +243,25 @@
 }
 
 @media (max-width: 640px) {
+  .field-redesign .field-result-area {
+    scroll-margin-block-end: calc(
+      5rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
+  }
+
+  .field-redesign .field-result-area [role='alert'],
+  .field-redesign .field-result-area .notice,
+  .field-redesign .field-result-area .confirm-box,
+  .field-redesign .field-result-area .field-result-error,
+  .field-redesign .field-result-area [data-error-path],
+  .field-redesign .field-result-area [tabindex='-1'],
+  .field-redesign .field-result-area .field-result-photos,
+  .field-redesign .field-result-area .field-result-photos > h2 {
+    scroll-margin-block-end: calc(
+      5rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
+  }
+
   .field-redesign .field-result-actions {
     position: fixed;
     z-index: 20;

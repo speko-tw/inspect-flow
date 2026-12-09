@@ -383,7 +383,7 @@ async function completionCheck() {
 }
 
 async function backToList() {
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByRole('button', { name: '返回清單' }).click()
   await answerList()
 }
 
@@ -397,7 +397,11 @@ try {
   await snap('01-field-results-empty')
   await assertNoInternalIds('AC27', 'task detail shows no ids or hashes')
 
-  await page.getByRole('button', { name: '開始作答' }).first().click()
+  await page
+    .getByRole('button', {
+      name: /^開始作答，項次 1：排水橫管坡度$/,
+    })
+    .click()
   await answerHeading('排水橫管坡度').waitFor()
   const initial = await page
     .locator('.field-result-options button')
@@ -446,6 +450,9 @@ try {
   await assertTouchTargets('answer screen')
 
   // 故意漏填：欄位旁顯示錯誤並聚焦第一個錯誤欄位。
+  const priorViewport = page.viewportSize()
+  assert.ok(priorViewport, 'the completion viewport is available')
+  await page.setViewportSize({ width: 375, height: 667 })
   await page
     .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
     .click()
@@ -458,6 +465,36 @@ try {
   )
   await page.getByText('請選擇嚴重度。', { exact: true }).waitFor()
   await page.getByText('請填寫不符合說明。', { exact: true }).waitFor()
+  const errorAndActionBounds = await page.evaluate(() => {
+    const fieldError = document.querySelector(
+      '.field-result-area small[id="/measurements/0/value-error"]',
+    )
+    const actions = document.querySelector(
+      '.field-result-actions:not([hidden])',
+    )
+    if (!fieldError || !actions) return null
+    const errorRect = fieldError.getBoundingClientRect()
+    const actionsRect = actions.getBoundingClientRect()
+    return {
+      errorTop: errorRect.top,
+      errorBottom: errorRect.bottom,
+      errorHeight: errorRect.height,
+      actionsTop: actionsRect.top,
+      viewportHeight: window.innerHeight,
+    }
+  })
+  assert.ok(errorAndActionBounds, 'mobile error and fixed actions are visible')
+  assert.ok(
+    errorAndActionBounds.errorTop >= 0 &&
+      errorAndActionBounds.errorHeight > 0 &&
+      errorAndActionBounds.actionsTop > 0 &&
+      errorAndActionBounds.actionsTop < errorAndActionBounds.viewportHeight,
+    'the error and fixed actions are both inside the mobile viewport',
+  )
+  assert.ok(
+    errorAndActionBounds.errorBottom < errorAndActionBounds.actionsTop,
+    'mobile field error is above the fixed action bar',
+  )
   const focus = await page.evaluate(() => ({
     focused: document.activeElement?.getAttribute('data-error-path'),
     firstInvalid: document
@@ -478,6 +515,7 @@ try {
       detail: `focused ${focus.focused}, first invalid ${focus.firstInvalid}`,
     })
   }
+  await page.setViewportSize(priorViewport)
   const errorsBesideFields = await page
     .locator('[aria-invalid="true"]')
     .count()
@@ -497,7 +535,7 @@ try {
 
   // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByRole('button', { name: '返回清單' }).click()
   await page.getByText(/本項有未儲存的修改/).waitFor()
   ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
   await measure(/吊架間距/).fill('1.55')
@@ -569,13 +607,20 @@ try {
 
   // 完成後唯讀、回讀與更正（CMV-AC28、AC31、AC29、AC13）。
   // 先等唯讀畫面出現（有「查看結果」、沒有作答入口）再計數，避免空過。
-  await page.getByRole('button', { name: '查看結果' }).first().waitFor()
+  await page
+    .getByRole('button', { name: /^查看結果，項次 \d+：/ })
+    .first()
+    .waitFor()
   await page.getByText('有缺失', { exact: true }).first().waitFor()
   ledger.equal(
     'AC28',
     'completed field view is read-only with defect badge',
     [
-      await page.getByRole('button', { name: /開始作答|修改作答/ }).count(),
+      await page
+        .getByRole('button', {
+          name: /^(開始作答|修改作答)，項次 \d+：/,
+        })
+        .count(),
       (await page.getByText('有缺失', { exact: true }).count()) >= 1,
     ],
     [0, true],
@@ -597,7 +642,11 @@ try {
   )
 
   // 現場更正（CMV-AC29）：與填寫入口分開，結果與嚴重度不可改。
-  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page
+    .getByRole('button', {
+      name: /^查看結果，項次 1：排水橫管坡度$/,
+    })
+    .click()
   await page.getByText('更正會留下紀錄，且不會重新查核。').waitFor()
   await page.getByRole('button', { name: '更正這一項' }).click()
   // 更正表單（儲存按鈕與實測欄位）出現後才能斷言「沒有改判定入口」。
@@ -994,7 +1043,10 @@ try {
   await detailReloaded
   await page.getByText('任務已完成。').waitFor()
   // 先等唯讀畫面與「已完成」標示出現，再斷言沒有「有缺失」。
-  await page.getByRole('button', { name: '查看結果' }).first().waitFor()
+  await page
+    .getByRole('button', { name: /^查看結果，項次 \d+：/ })
+    .first()
+    .waitFor()
   await page.getByText('已完成', { exact: true }).first().waitFor()
   ledger.equal(
     'AC21',
@@ -1007,7 +1059,11 @@ try {
   // 代登完成後，吳怡君不再是原檢查人（原檢查人是陳柏勳）：她更正
   // 補查結果會被標示「否」（CMV-AC36、R22、R11；現場看不到更正紀錄，
   // 由內業端讀回確認）。
-  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page
+    .getByRole('button', {
+      name: /^查看結果，項次 1：排水橫管坡度$/,
+    })
+    .click()
   await page.getByRole('button', { name: '更正這一項' }).click()
   await page.getByRole('button', { name: '儲存更正' }).waitFor()
   await measure(/^實測坡度/).fill('1.6')
@@ -1021,7 +1077,11 @@ try {
   // 內業端讀回要標示「是原檢查人」（CMV-AC36、AC13）。
   await login('field-b')
   await fieldOpenCompletedTaskAsMember()
-  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page
+    .getByRole('button', {
+      name: /^查看結果，項次 1：排水橫管坡度$/,
+    })
+    .click()
   await page.getByRole('button', { name: '更正這一項' }).click()
   await page.getByRole('button', { name: '儲存更正' }).waitFor()
   await measure(/^實測坡度/).fill('1.7')

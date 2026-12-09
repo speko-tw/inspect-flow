@@ -188,7 +188,9 @@ export default function EvidenceSection({
     'loading',
   )
   const [reloadKey, setReloadKey] = useState(0)
-  const photoRequestKey = `${taskId}:${photoRefreshKey}:${reloadKey}:${visible}`
+  const photoRequestKey = [taskId, photoRefreshKey, reloadKey, visible].join(
+    ':',
+  )
   const [loadedPhotoRequestKey, setLoadedPhotoRequestKey] = useState<
     string | null
   >(null)
@@ -216,6 +218,7 @@ export default function EvidenceSection({
     null,
   )
   const [focusHome, setFocusHome] = useState(0)
+  const focusedHomeRequest = useRef(0)
   const latestView = useRef(view)
   useEffect(() => {
     latestView.current = view
@@ -297,8 +300,9 @@ export default function EvidenceSection({
 
   /** 使用者主動前往失敗列後，聚焦可執行的重送或放棄按鈕。 */
   function goToFailedUpload() {
-    const rows =
-      sectionRef.current?.querySelectorAll<HTMLElement>('[data-upload-id]')
+    const rows = (
+      photoHost ?? sectionRef.current
+    )?.querySelectorAll<HTMLElement>('[data-upload-id]')
     const row = Array.from(rows ?? []).find(
       (element) => element.dataset.uploadId === failedUpload?.localId,
     )
@@ -338,11 +342,27 @@ export default function EvidenceSection({
 
   // 回到清單後把焦點放回區塊，鍵盤與讀報器使用者不會迷路。
   useEffect(() => {
-    if (focusHome > 0) sectionRef.current?.focus({ preventScroll: true })
-  }, [focusHome])
+    if (
+      focusHome === 0 ||
+      focusHome <= focusedHomeRequest.current ||
+      view.kind !== 'home'
+    ) {
+      return
+    }
+    if (presentation === 'workflow') return
+    const target =
+      presentation === 'scoped' && photoHost
+        ? (photosHeading.current ?? photoHost)
+        : sectionRef.current
+    revealElement(target)
+    target?.focus({ preventScroll: true })
+    focusedHomeRequest.current = focusHome
+  }, [focusHome, photoHost, photosHeading, presentation, view.kind])
 
   useEffect(() => {
-    if (focusPhotos > 0) photosHeading.current?.focus({ preventScroll: true })
+    if (focusPhotos === 0) return
+    revealElement(photosHeading.current)
+    photosHeading.current?.focus({ preventScroll: true })
   }, [focusPhotos])
 
   const items = useMemo(() => coverage?.items ?? [], [coverage])
@@ -988,7 +1008,9 @@ export default function EvidenceSection({
       }
       className="evidence-section"
       data-presentation={presentation}
-      data-portaled={Boolean(photoHost && presentation === 'scoped')}
+      data-portaled={Boolean(
+        photoHost && presentation === 'scoped' && view.kind === 'home',
+      )}
       ref={sectionRef}
       tabIndex={-1}
     >

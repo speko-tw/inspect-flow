@@ -160,6 +160,22 @@ describe('fetchFieldPhotoHash', () => {
     expect(init.credentials).toBe('same-origin')
   })
 
+  it('安全環境沒有 SubtleCrypto 時仍計算完整 FIELD SHA-256', async () => {
+    vi.stubGlobal('crypto', undefined)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(new Uint8Array([1, 2, 3]), {
+            headers: { 'Content-Type': 'image/jpeg' },
+          }),
+      ),
+    )
+    await expect(fetchFieldPhotoHash('task-1', 'photo-1')).resolves.toBe(
+      '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+    )
+  })
+
   it('圖片讀取失敗時保留狀態碼與 401 session event', async () => {
     const dispatch = vi.spyOn(window, 'dispatchEvent')
     vi.stubGlobal(

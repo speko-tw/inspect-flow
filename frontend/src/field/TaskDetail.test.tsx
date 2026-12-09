@@ -261,7 +261,9 @@ describe('現場任務詳情', () => {
     })
     vi.stubGlobal('fetch', fetcher)
     const { container } = renderDetail()
-    await screen.findByRole('button', { name: '拍總覽照（選拍）' })
+    await screen.findByRole('button', {
+      name: '拍總覽照（選拍），外牆鋼筋查核',
+    })
     expect(container.querySelector('.field-detail-hero')).toHaveClass(
       'is-compact',
     )
@@ -272,7 +274,11 @@ describe('現場任務詳情', () => {
     expect(within(photoStatus).queryByText('照片佐證')).toBeNull()
     expect(within(photoStatus).queryByRole('group')).toBeNull()
 
-    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '開始作答，項次 1：鋼筋間距',
+      }),
+    )
     const photos = await screen.findByRole('region', { name: '項次照片' })
     expect(within(photos).getByRole('button', { name: '拍照' })).toBeEnabled()
     expect(
@@ -385,7 +391,11 @@ describe('現場任務詳情', () => {
     })
     vi.stubGlobal('fetch', fetcher)
     const { container } = renderDetail()
-    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '查看結果，項次 1：鋼筋間距',
+      }),
+    )
 
     expect(await screen.findByText('完成後共用照片')).toBeVisible()
     const photoRegion = screen.getByRole('region', { name: '項次照片' })
@@ -508,7 +518,11 @@ describe('現場任務詳情', () => {
     )
     vi.stubGlobal('fetch', fetcher)
     const { container } = renderDetail()
-    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '查看結果，項次 1：鋼筋間距',
+      }),
+    )
     expect(await screen.findByText('完成後舊註記')).toBeVisible()
     fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
     fireEvent.change(screen.getByLabelText('照片註記'), {
@@ -572,7 +586,9 @@ describe('現場任務詳情', () => {
       }),
     ).toBeNull()
     expect(
-      await screen.findByRole('button', { name: '拍總覽照（選拍）' }),
+      await screen.findByRole('button', {
+        name: '拍總覽照（選拍），鋼筋工程',
+      }),
     ).toBeDisabled()
     expect(within(section).getByLabelText('使用相機拍照')).toBeDisabled()
     expect(within(section).getByLabelText('從相簿選照片')).toBeDisabled()
@@ -961,7 +977,11 @@ it('結果草稿與照片區共存時返回任務仍由單一防護攔截', asyn
     }),
   )
   renderDetail()
-  fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '開始作答，項次 1：鋼筋間距',
+    }),
+  )
   fireEvent.change(screen.getByRole('textbox', { name: /長度/ }), {
     target: { value: '12' },
   })

@@ -274,7 +274,11 @@ async function openPointPhotoScreen() {
     })
     await target.waitFor({ state: 'visible' })
     assert.equal(await target.count(), 1, `fixture contains ${pointTitle}`)
-    await target.getByRole('button', { name: '開始作答', exact: true }).click()
+    await target
+      .getByRole('button', {
+        name: new RegExp(`^開始作答，項次 \\d+：${pointTitle}$`),
+      })
+      .click()
   }
   await answer.waitFor({ state: 'visible' })
   await page.locator('.field-result-photos').waitFor({ state: 'visible' })
@@ -405,6 +409,11 @@ async function mainFlow() {
   await page
     .getByRole('heading', { name: 'DEMO-recapture-updated', exact: true })
     .waitFor()
+  assert.equal(
+    await page.evaluate(() => document.activeElement !== document.body),
+    true,
+    'returning to the scoped photo list retains focus',
+  )
   await snap('10b-field-modified')
   await upload('DEMO-offline', 'offline')
   await login('office')

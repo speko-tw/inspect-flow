@@ -156,15 +156,10 @@
 
 .evidence-editor-bar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: max-content max-content;
   gap: var(--space-2);
   align-items: center;
-}
-
-.evidence-editor-bar h2 {
-  margin: 0;
-  font-size: 1.1rem;
-  text-align: center;
+  justify-content: space-between;
 }
 
 .evidence-step {
@@ -175,6 +170,14 @@
 }
 
 @media (max-width: 640px) {
+  .field-redesign .evidence-editor > h2,
+  .field-redesign .evidence-target > h2,
+  .field-redesign .evidence-photos-title {
+    scroll-margin-block-end: calc(
+      5rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
+  }
+
   .field-redesign .evidence-editor-bar,
   .field-redesign .evidence-target form > .evidence-actions {
     position: fixed;
@@ -213,10 +216,6 @@
     flex: 2;
   }
 
-  .field-redesign .evidence-editor-bar h2 {
-    display: none;
-  }
-
   .field-redesign .evidence-confirming .evidence-editor-bar,
   .field-redesign
     .evidence-target.evidence-confirming
@@ -231,7 +230,7 @@
 
   .field-redesign .evidence-editor-body,
   .field-redesign .evidence-target {
-    padding-block-end: 5rem;
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
   }
 }
 

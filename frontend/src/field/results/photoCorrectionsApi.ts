@@ -6,6 +6,7 @@ import type {
   FieldEditSummary,
   UploadResponse,
 } from '../evidence/types'
+import { sha256Hex } from '../evidence/imageEdit'
 
 /** 完成後照片更正的 API 錯誤，保留共用 HTTP 錯誤欄位。 */
 export class PhotoCorrectionApiError extends HttpError {
@@ -182,11 +183,7 @@ export async function fetchFieldPhotoHash(
     credentials: 'same-origin',
   })
   if (!response.ok) return throwHttpError(response)
-  const bytes = await response.arrayBuffer()
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  return sha256Hex(await response.blob())
 }
 
 /** 以原 metadata 做完成後 FIELD 替換，讓瀏覽器設定 multipart boundary。 */

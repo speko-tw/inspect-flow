@@ -69,6 +69,10 @@ type Point = {
 
 type CheckProblem = FieldCompletionCheck['problems'][number]
 
+function pointActionLabel(action: string, point: Point | undefined): string {
+  return `${action}，項次 ${point?.sequence}：${point?.title}`
+}
+
 /**
  * CMV-R09：整理完成前檢查要顯示的缺項。
  *
@@ -94,6 +98,23 @@ function itemProblemText(problem: CheckProblem, itemTitle: string): string {
   return problem.kind === 'needs_reinspection'
     ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
     : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
+}
+
+/** CMV-R18：完成前檢查不把後端 JSON Pointer 當畫面文案。 */
+function completionProblemFieldName(
+  path: string,
+  fields: Point['fields'],
+): string {
+  const measurement = /^\/measurements\/(\d+)\/value$/.exec(path)
+  if (measurement) {
+    const field = fields[Number(measurement[1])]
+    return field ? `實測值「${field.name}」` : '實測值'
+  }
+  if (path === '/comment') return '註解'
+  if (path === '/severity') return '嚴重度'
+  if (path === '/na_reason') return '不適用原因'
+  if (path === '/outcome') return '查核結果'
+  return '資料'
 }
 
 type Draft = {
@@ -452,6 +473,8 @@ export default function FieldResults({
   const currentCoverage = coverage?.items
     .find((item) => item.item_id === current?.itemId)
     ?.points.find((point) => point.id === current?.pointId)
+  const currentPhotoCount = currentCoverage?.photo_count ?? 0
+  const currentPhotoMinimum = currentCoverage?.min_count ?? 0
   const photoOrigin = photoNotice?.originTarget ?? photoNotice?.target
   const photoOriginPoint = photoOrigin?.pointIds.length
     ? points.find(
@@ -472,12 +495,17 @@ export default function FieldResults({
     draft.outcome === 'NA'
       ? true
       : photoOriginPoint?.result?.outcome === 'NA'
+  const photoOriginStatus = photoOriginIsNa
+    ? '本項照片選填'
+    : photoOriginCoverage?.missing_count
+      ? `本項照片還差 ${photoOriginCoverage.missing_count} 張`
+      : '本項照片已齊'
   const photoNoticeText = !photoNotice
     ? ''
     : photoNotice.target.overview && photoOriginPoint
-      ? `總覽照片已上傳；${photoOriginIsNa ? '本項照片選填' : `本項照片還差 ${photoOriginCoverage?.missing_count ?? 0} 張`}`
+      ? `總覽照片已上傳；${photoOriginStatus}`
       : photoOriginPoint
-        ? `照片已上傳：項次 ${photoOriginPoint.sequence}，${photoOriginIsNa ? '本項照片選填' : photoOriginCoverage?.missing_count ? `還差 ${photoOriginCoverage.missing_count} 張` : '本項照片已齊'}`
+        ? `照片已上傳：項次 ${photoOriginPoint.sequence}，${photoOriginStatus}`
         : photoNotice.target.overview
           ? '總覽照片已上傳。'
           : photoNotice.text
@@ -580,9 +608,10 @@ export default function FieldResults({
   useEffect(() => {
     const field = findFirstErrorField(Object.keys(fieldErrors))
     if (field) {
+      revealElement(field)
       field.focus({ preventScroll: true })
-      field.scrollIntoView?.({ block: 'nearest' })
     } else if (error) {
+      revealElement(errorRef.current)
       errorRef.current?.focus({ preventScroll: true })
     }
   }, [error, fieldErrors])
@@ -1060,10 +1089,7 @@ export default function FieldResults({
         failureContext = null
       }
 
-      Object.values(confirmedPhotoCorrections.current).forEach(
-        (correctedPhoto) => onPhotoCorrected?.(correctedPhoto),
-      )
-      confirmedPhotoCorrections.current = {}
+      flushConfirmedPhotoCorrections()
       setEditing(false)
       setPhotoCorrectionDirty(false)
       setCaptionDrafts({})
@@ -1126,17 +1152,18 @@ export default function FieldResults({
     }
   }
 
+  function flushConfirmedPhotoCorrections(): number {
+    const confirmed = Object.values(confirmedPhotoCorrections.current)
+    confirmed.forEach((correctedPhoto) => onPhotoCorrected?.(correctedPhoto))
+    confirmedPhotoCorrections.current = {}
+    return confirmed.length
+  }
+
   function cancelCorrection() {
     if (dirty && !window.confirm('有尚未儲存的更正。確定取消並放棄變更嗎？')) {
       return
     }
-    const savedPhotoCount = Object.keys(
-      confirmedPhotoCorrections.current,
-    ).length
-    Object.values(confirmedPhotoCorrections.current).forEach(
-      (correctedPhoto) => onPhotoCorrected?.(correctedPhoto),
-    )
-    confirmedPhotoCorrections.current = {}
+    const savedPhotoCount = flushConfirmedPhotoCorrections()
     setEditing(false)
     setCaptionDrafts({})
     setCaptionBaselines({})
@@ -1215,11 +1242,18 @@ export default function FieldResults({
   })
   const resultAction = (pointIndex: number) =>
     !completed && task.status === 'IN_PROGRESS' ? (
-      <Button onClick={() => beginAnswer(pointIndex)}>
+      <Button
+        aria-label={pointActionLabel(
+          points[pointIndex]?.result ? '修改作答' : '開始作答',
+          points[pointIndex],
+        )}
+        onClick={() => beginAnswer(pointIndex)}
+      >
         {points[pointIndex]?.result ? '修改作答' : '開始作答'}
       </Button>
     ) : (
       <Button
+        aria-label={pointActionLabel('查看結果', points[pointIndex])}
         variant="secondary"
         className="field-result-view"
         onClick={() => void openResult(pointIndex)}
@@ -1291,6 +1325,7 @@ export default function FieldResults({
                   <div className="field-result-overview" key={item.item_id}>
                     <span>{item.title}</span>
                     <Button
+                      aria-label={`查看總覽照片，${item.title}`}
                       onClick={() => {
                         setOverviewItemId(item.item_id)
                         setScreen('overview')
@@ -1303,6 +1338,7 @@ export default function FieldResults({
                     {!completed && task.status === 'IN_PROGRESS' && (
                       <>
                         <Button
+                          aria-label={`拍總覽照（選拍），${item.title}`}
                           disabled={!onCapture}
                           onClick={() =>
                             captureOverview(item.item_id, 'camera')
@@ -1313,6 +1349,7 @@ export default function FieldResults({
                           拍總覽照（選拍）
                         </Button>
                         <Button
+                          aria-label={`從相簿選總覽照（選拍），${item.title}`}
                           disabled={!onCapture}
                           onClick={() =>
                             captureOverview(item.item_id, 'library')
@@ -1384,7 +1421,9 @@ export default function FieldResults({
                             <p>
                               {point.result?.outcome === 'NA'
                                 ? `照片選填（${photoStatus?.photo_count ?? 0} 張）`
-                                : `照片 ${photoStatus?.photo_count ?? 0}／${photoStatus?.min_count ?? 0}`}
+                                : `照片 ${photoStatus?.photo_count ?? 0}／${
+                                    photoStatus?.min_count ?? 0
+                                  }`}
                             </p>
                           )
                         })()}
@@ -1441,6 +1480,7 @@ export default function FieldResults({
             aria-label="總覽照片"
             className="field-result-photos"
             ref={photoHostRef}
+            tabIndex={-1}
           >
             <h2 ref={screenHeadingRef} tabIndex={-1}>
               {coverage?.items.find((item) => item.item_id === overviewItemId)
@@ -1530,7 +1570,9 @@ export default function FieldResults({
                 </button>
               ))}
             </div>
-            {fieldError('/outcome') && <small>{fieldError('/outcome')}</small>}
+            {fieldError('/outcome') && (
+              <small id="/outcome-error">{fieldError('/outcome')}</small>
+            )}
           </fieldset>
           {draft.outcome === 'FAIL' && (
             <>
@@ -1552,7 +1594,7 @@ export default function FieldResults({
                   <option value="SEVERE">嚴重</option>
                 </select>
                 {fieldError('/severity') && (
-                  <small>{fieldError('/severity')}</small>
+                  <small id="/severity-error">{fieldError('/severity')}</small>
                 )}
               </label>
               <label className="field-result-input">
@@ -1568,7 +1610,7 @@ export default function FieldResults({
                   }
                 />
                 {fieldError('/comment') && (
-                  <small>{fieldError('/comment')}</small>
+                  <small id="/comment-error">{fieldError('/comment')}</small>
                 )}
               </label>
             </>
@@ -1587,7 +1629,7 @@ export default function FieldResults({
                 }
               />
               {fieldError('/na_reason') && (
-                <small>{fieldError('/na_reason')}</small>
+                <small id="/na_reason-error">{fieldError('/na_reason')}</small>
               )}
             </label>
           )}
@@ -1595,12 +1637,13 @@ export default function FieldResults({
             className="field-result-photos"
             aria-label="項次照片"
             ref={photoHostRef}
+            tabIndex={-1}
           >
             <h3>項次照片</h3>
             <p>
               {draft.outcome === 'NA'
-                ? `${currentCoverage?.photo_count ?? 0} 張（選填）`
-                : `已拍 ${currentCoverage?.photo_count ?? 0} 張，需至少 ${currentCoverage?.min_count ?? 0} 張`}
+                ? `${currentPhotoCount} 張（選填）`
+                : `已拍 ${currentPhotoCount} 張，需至少 ${currentPhotoMinimum} 張`}
             </p>
             {photoNotice &&
               photoOrigin &&
@@ -1690,7 +1733,7 @@ export default function FieldResults({
           </section>
           <div className="field-result-actions" hidden={photoFlowActive}>
             <Button
-              aria-label="返回項次清單"
+              aria-label="返回清單"
               variant="secondary"
               onClick={() => {
                 if (sameDraft(draft, savedDraft)) setScreen('list')
@@ -1733,6 +1776,8 @@ export default function FieldResults({
                   const pointCoverage = coverage?.items
                     .find((item) => item.item_id === point.itemId)
                     ?.points.find((row) => row.id === point.pointId)
+                  const photoCount = pointCoverage?.photo_count ?? 0
+                  const minimum = pointCoverage?.min_count ?? 0
                   const na = point.result?.outcome === 'NA'
                   return (
                     <li key={point.pointId}>
@@ -1751,8 +1796,8 @@ export default function FieldResults({
                           <p>
                             照片：
                             {na
-                              ? `選填（不適用，目前 ${pointCoverage?.photo_count ?? 0} 張）`
-                              : `${pointCoverage?.photo_count ?? 0}／${pointCoverage?.min_count ?? 0} 張`}
+                              ? `選填（不適用，目前 ${photoCount} 張）`
+                              : `${photoCount}／${minimum} 張`}
                           </p>
                         </div>
                       </Card>
@@ -1791,7 +1836,10 @@ export default function FieldResults({
                             (problem.required ?? 0) - (problem.covered ?? 0),
                           )} 張照片`
                         : problem.field
-                          ? `，${problem.field} 尚未完成`
+                          ? `，${completionProblemFieldName(
+                              problem.field,
+                              point?.fields ?? [],
+                            )}需要修正`
                           : '尚未填寫'}
                       {pointIndex >= 0 &&
                         problem.kind === 'photos_insufficient' && (
@@ -1955,7 +2003,9 @@ export default function FieldResults({
         <>
           <Button
             variant="secondary"
+            disabled={saving}
             onClick={() => {
+              if (saving) return
               if (
                 editing &&
                 (!sameDraft(draft, savedDraft) ||
@@ -1965,6 +2015,7 @@ export default function FieldResults({
                 !window.confirm('有尚未儲存的變更。確定要離開嗎？')
               )
                 return
+              flushConfirmedPhotoCorrections()
               setEditing(false)
               setScreen('list')
             }}

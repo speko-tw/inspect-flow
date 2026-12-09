@@ -252,7 +252,17 @@ describe('照片區顯示', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /修改說明與項次/ }))
     await screen.findByRole('heading', { name: '修改說明與項次' })
+    expect(container.querySelector('.evidence-section')).toHaveAttribute(
+      'data-portaled',
+      'false',
+    )
     expect(screen.getByLabelText(/照片註記/)).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '取消修改' }))
+    await waitFor(() =>
+      expect(
+        within(host).getByRole('heading', { name: /本項照片/ }),
+      ).toHaveFocus(),
+    )
     host.remove()
   })
 
@@ -968,6 +978,29 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
+  })
+
+  it('scoped portal 的失敗捷徑會聚焦待重送照片', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const photoHost = document.createElement('div')
+    document.body.append(photoHost)
+    const view = renderSection()
+    await startUpload(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    view.rerenderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+      photoHost,
+    })
+    const notice = within(photoHost).getByRole('alert')
+    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    expect(
+      within(photoHost).getByRole('button', { name: '手動重送' }),
+    ).toHaveFocus()
+    photoHost.remove()
   })
 
   it.each(['input', 'textarea', 'select', 'contenteditable'])(

@@ -7,7 +7,9 @@ const planId = '01a25c3e-116a-7612-927f-7b0879ed9671'
 const taskId = '01a25c3e-11df-7513-8c94-cede8dcb8740'
 const otherId = '01a25c3e-141e-737d-a82b-8292a6a4b8a3'
 
-test('parses the task segment from the Office route with multiple UUIDs', () => {
+test(
+  'parses the task segment from the Office route with multiple UUIDs',
+  () => {
   const route =
     `http://localhost:18411/projects/${projectId}/planning/${planId}` +
     `/tasks/${taskId}?tab=photos`
@@ -36,7 +38,8 @@ test('rejects paths that do not identify a task route', () => {
     `http://localhost:18411/projects/${projectId}/planning/${planId}`,
     `http://localhost:18411/tasks/not-a-uuid`,
     `http://localhost:18411/photos?task=${taskId}`,
-    `http://localhost:18411/projects/${projectId}/planning/${planId}/tasks/${taskId}/photos`,
+    `http://localhost:18411/projects/${projectId}/planning/${planId}` +
+      `/tasks/${taskId}/photos`,
   ]) {
     assert.throws(() => taskIdFromRoute(route), TypeError, route)
   }

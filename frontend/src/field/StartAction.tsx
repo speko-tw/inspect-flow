@@ -199,7 +199,12 @@ export default function StartAction({
         {failure && <FailureBox failure={failure} errorRef={errorRef} />}
         {(started || !compact) && (
           <div
-            className={`field-start-ok notice-success${compact ? ' is-compact' : ''}`}
+            className={[
+              'field-start-ok notice-success',
+              compact ? 'is-compact' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
             role="status"
             tabIndex={-1}
             ref={startedRef}

@@ -163,7 +163,7 @@ export function PhotoReplacementEditor({
       <section aria-label="替換現場版確認" className="field-photo-replacement">
         <h3>更正現場版 2／2</h3>
         <img alt="替換現場版預覽" src={preview} />
-        <p>照片歸屬、註記與工程標示會維持原值。</p>
+        <p>更正者與時間會更新；原照片的圖層設定會保留。</p>
         {error && <p role="alert">{error}</p>}
         <Button
           disabled={saving}
@@ -198,7 +198,7 @@ export function PhotoReplacementEditor({
   return (
     <section className="field-photo-replacement">
       <h3>替換現場版</h3>
-      <p>新照片會保留原照片的項次、註記與工程標示。</p>
+      <p>替換後會標示更正者與更正時間，並保留原照片的圖層設定。</p>
       {hashError && <p role="alert">{hashError}</p>}
       <input
         accept="image/*"

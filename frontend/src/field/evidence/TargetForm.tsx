@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError, FormError } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
+import { revealElement } from '../../ui/reveal'
 import { photoIdentity } from './PhotoList'
 import { PhotoThumb } from './PhotoThumb'
 import type { CoverageItem, FieldPhoto } from './types'
@@ -78,6 +79,7 @@ export function TargetForm({
     : ''
 
   useEffect(() => {
+    revealElement(heading.current, 'start')
     heading.current?.focus({ preventScroll: true })
   }, [])
 
@@ -118,7 +120,12 @@ export function TargetForm({
 
   return (
     <section
-      className={`evidence-target${pending || confirmingAbandon ? ' evidence-confirming' : ''}`}
+      className={[
+        'evidence-target',
+        pending || confirmingAbandon ? 'evidence-confirming' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       aria-labelledby="evidence-target-title"
     >
       <h2 id="evidence-target-title" ref={heading} tabIndex={-1}>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getLayerBox } from '../../evidence/layerGeometry'
 import { Button } from '../../components/Button'
 import { FormError } from '../../ui/Form'
+import { revealElement } from '../../ui/reveal'
 import {
   type ImageSource,
   PREVIEW_EDGE,
@@ -109,8 +110,10 @@ export function PhotoEditor({
   const brightnessText = brightness > 0 ? `+${brightness}` : String(brightness)
 
   useEffect(() => {
-    if (!hasInitialError.current)
+    if (!hasInitialError.current) {
+      revealElement(heading.current, 'start')
       heading.current?.focus({ preventScroll: true })
+    }
   }, [])
 
   // 預覽：底圖只在換旋轉時重畫，拖動亮度只重算像素（FEV-R02）。
