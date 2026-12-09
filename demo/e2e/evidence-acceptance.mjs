@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
+import { taskIdFromRoute } from './evidence-route.mjs'
 import {
   createLedger,
   diffPixels,
@@ -345,7 +346,7 @@ async function mainFlow() {
   await page.getByRole('heading', { name: '修改結果', exact: true }).waitFor()
   await snap('07-standard-changed')
   await officePhotos()
-  const voidedTaskId = page.url().match(UUID)?.[0]
+  const voidedTaskId = taskIdFromRoute(page.url())
   assert.ok(voidedTaskId, 'office photo route contains the current task id')
   const voidedList = page.waitForResponse((response) => {
     const url = new URL(response.url())
@@ -359,12 +360,13 @@ async function mainFlow() {
   await page.getByRole('combobox', { name: /照片狀態/ }).selectOption('voided')
   const voidedResponse = await voidedList
   assert.equal(voidedResponse.status(), 200, 'voided photo list GET status')
-  await page.getByRole('status', { name: '正在載入照片…' }).waitFor({
+  await page.getByText('正在載入照片…', { exact: true }).waitFor({
     state: 'hidden',
   })
   const voidedPhoto = page
     .locator('.office-photo-card')
     .filter({ hasText: 'DEMO-walkthrough' })
+  await voidedPhoto.waitFor({ state: 'visible' })
   await voidedPhoto.getByText('標準變更作廢', { exact: true }).waitFor()
   assert.equal(
     await voidedPhoto.getByRole('button', { name: /^編修內業版/ }).count(),
@@ -458,7 +460,6 @@ async function mainFlow() {
 }
 
 const API = `${base}/api/v1`
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const CANVAS = 'canvas[aria-label="現場照片與圖層預覽"]'
 const LIBRARY_CAPTION = 'DEMO-ac-library'
 const LAYER_OFF_CAPTION = 'DEMO-ac-layer-off'
@@ -623,7 +624,7 @@ async function extendedFlow() {
   await page.getByText('泵房止水閥標示', { exact: true }).click()
   await openPointPhotoScreen()
   await page.getByRole('button', { name: '從相簿選擇', exact: true }).waitFor()
-  taskIdForChecks = page.url().match(UUID)?.[0] ?? ''
+  taskIdForChecks = taskIdFromRoute(page.url())
   ledger.ok('AC24', 'task id reachable from UI navigation', taskIdForChecks, {
     url: page.url(),
   })
