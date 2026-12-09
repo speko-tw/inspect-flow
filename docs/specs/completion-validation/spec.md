@@ -1,6 +1,6 @@
 # 完成驗證（completion-validation）
 
-**代碼**：`CMV`　**Phase**：P7　**狀態**：已凍結
+**代碼**：`CMV`　**Phase**：P7　**狀態**：已完成
 **前置規格**：`field-evidence`、`field-ui`、`inspection-planning`、`state-machines`、`template-system`、`authentication`、`audit-log`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[PR-07](../../intents/02-principles.md#pr-07)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-10](../../intents/02-principles.md#pr-10)、[PR-16](../../intents/02-principles.md#pr-16)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[KD-52](../../intents/03-decisions-and-stack.md#kd-52)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-66](../../intents/03-decisions-and-stack.md#kd-66)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)
 **被擋議題**：無。原待負責人裁定的項目已於 2026-10-10 全部裁定（見[裁定紀錄](#裁定紀錄)與[裁定紀錄留言](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)），範圍變更依[負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)在本 PR 同步 `inspection-planning`。仍待定、但不擋本規格的：改善狀態的畫面用語（原型時確認）、更正者不是原檢查人時的重簽（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.8.x）、報告缺圖處理（[OQ-07](../../intents/05-open-questions.md#oq-07)，0.8.x）；依賴 [#550](https://github.com/speko-tw/inspect-flow/issues/550)（身分快照格式、外部協作人員的任務範圍限制）與 [#576](https://github.com/speko-tw/inspect-flow/issues/576)（authentication 任務 P：模組權限存取層級與兩層檢查，存取分類見 D14）。[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 已裁定；改善追蹤範圍依 [KD-65](../../intents/03-decisions-and-stack.md#kd-65)（負責人裁定，#542，2026-10-13 確認）。逐項比對見[開工門檻比對](#開工門檻比對)。
@@ -339,6 +339,8 @@
 - **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
 ## 變更紀錄
+
+- 狀態更新（#983，協調者判斷，非負責人裁定）：計畫 T0～T11 已全部合併、#884 真後端走查通過，狀態由「已凍結」改為「已完成」並同步規格索引；#550 未定案不擋完成（見 CMV-Q19），不改任何需求或 AC。
 
 - 規格澄清（#927，協調者判斷，與負責人裁定相容）：負責人裁定「已移出專案的成員不是原檢查人」指移出期間的狀態；完成時另存代登成員的使用者鍵，原檢查人判定改比對使用者鍵並要求更正當下仍是成員，同一人重新加入後判回本人；不新增 R／AC 編號。
 
