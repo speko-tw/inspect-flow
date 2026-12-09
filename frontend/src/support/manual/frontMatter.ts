@@ -4,6 +4,12 @@
 // 引號）、布林、整數，或 `[a, b, "c d"]` 形式的行內陣列。不支援巢狀、
 // 多行與錨點，遇到就回報錯誤，不猜測意圖。零相依，所以不需要新增
 // 執行期套件。
+//
+// 注意：`frontend/vite.config.ts` 直接 import 本檔（正式建置用它判斷
+// 草稿，SUP-AC22），而設定檔是在 Node 裡執行、沒有經過 Vite 轉換。所以
+// 本檔必須維持零相依（不 import 任何其他模組）、只用 Node 的型別剝除
+// 就能執行的語法（不用 enum、namespace、參數屬性等需要轉譯的 TypeScript
+// 功能），也不能用瀏覽器專用 API。
 
 export type FrontMatterValue = string | boolean | number | string[]
 

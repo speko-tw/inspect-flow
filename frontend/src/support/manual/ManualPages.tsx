@@ -119,6 +119,35 @@ function StillStuck({ state }: { state: unknown }) {
   )
 }
 
+/**
+ * 手冊內容載入失敗（內容為空）時的提示：窗口與回報仍可用，所以給出口，
+ * 不讓人面對空白頁（SUP-R14、R32）。
+ */
+function ContentUnavailable({ state }: { state: unknown }) {
+  const base = stripSearch(state)
+  return (
+    <div className="support-empty">
+      <p>手冊暫時無法顯示，請先找聯絡窗口或回報問題。</p>
+      <p className="support-empty__actions">
+        <Link
+          className="btn"
+          state={base}
+          to={{ hash: '#contact', pathname: ROUTES.support.path }}
+        >
+          找你們公司的窗口
+        </Link>
+        <Link
+          className="btn"
+          state={base}
+          to={{ hash: '#report', pathname: ROUTES.support.path }}
+        >
+          回報給開發商
+        </Link>
+      </p>
+    </div>
+  )
+}
+
 /** 左側目錄：手機是摺疊區，桌機固定展開。 */
 function Toc({ summary, children }: { summary: string; children: ReactNode }) {
   const desktop = useDesktopLayout()
@@ -305,69 +334,80 @@ function ManualHome({ deployment, from }: FrameProps) {
     >
       <Tabs active="manual" state={location.state} />
       <SupportSearch />
-      <section
-        aria-labelledby="manual-start-heading"
-        className="support-block"
-      >
-        <h2 id="manual-start-heading">依身分開始</h2>
-        <div className="support-grid">
-          {startPage ? (
-            <Link
-              className="support-entry"
-              state={base}
-              to={`${ROUTES.supportManual.path}/${startPage.slug}`}
-            >
-              <span className="support-tag">第一次來</span>
-              <strong>{startPage.title}</strong>
-              <small>{summaryOf(startPage.blocks)}</small>
-            </Link>
-          ) : null}
-          {roleEntries.map(({ role, page }) => (
-            <Link
-              className="support-entry"
-              key={role}
-              state={base}
-              to={`${ROUTES.supportManual.path}/${page!.slug}`}
-            >
-              <span className="support-tag">我是{ROLE_LABELS[role]}</span>
-              <strong>{page!.title}</strong>
-              <small>{summaryOf(page!.blocks)}</small>
-            </Link>
-          ))}
-        </div>
-        <p className="support-muted">
-          其他身分的入門篇會陸續補上。有問題也可以先看
-          <Link state={base} to={ROUTES.supportFaq.path}>
-            常見問題 Q&amp;A
-          </Link>
-          。
-        </p>
-      </section>
-      <section aria-labelledby="manual-toc-heading" className="support-block">
-        <h2 id="manual-toc-heading">章節目錄</h2>
-        {MANUAL_SECTIONS.map((section) => {
-          const pages = manual.filter((page) => page.section === section.key)
-          if (pages.length === 0) return null
-          return (
-            <div className="manual-chapter" key={section.key}>
-              <h3>{section.label}</h3>
-              <ul className="manual-chapter__list">
-                {pages.map((page) => (
-                  <li key={page.slug}>
-                    <Link
-                      state={base}
-                      to={`${ROUTES.supportManual.path}/${page.slug}`}
-                    >
-                      {page.title}
-                    </Link>
-                    <small>{summaryOf(page.blocks)}</small>
-                  </li>
-                ))}
-              </ul>
+      {manual.length === 0 ? (
+        <ContentUnavailable state={location.state} />
+      ) : (
+        <>
+          <section
+            aria-labelledby="manual-start-heading"
+            className="support-block"
+          >
+            <h2 id="manual-start-heading">依身分開始</h2>
+            <div className="support-grid">
+              {startPage ? (
+                <Link
+                  className="support-entry"
+                  state={base}
+                  to={`${ROUTES.supportManual.path}/${startPage.slug}`}
+                >
+                  <span className="support-tag">第一次來</span>
+                  <strong>{startPage.title}</strong>
+                  <small>{summaryOf(startPage.blocks)}</small>
+                </Link>
+              ) : null}
+              {roleEntries.map(({ role, page }) => (
+                <Link
+                  className="support-entry"
+                  key={role}
+                  state={base}
+                  to={`${ROUTES.supportManual.path}/${page!.slug}`}
+                >
+                  <span className="support-tag">我是{ROLE_LABELS[role]}</span>
+                  <strong>{page!.title}</strong>
+                  <small>{summaryOf(page!.blocks)}</small>
+                </Link>
+              ))}
             </div>
-          )
-        })}
-      </section>
+            <p className="support-muted">
+              其他身分的入門篇會陸續補上。有問題也可以先看
+              <Link state={base} to={ROUTES.supportFaq.path}>
+                常見問題 Q&amp;A
+              </Link>
+              。
+            </p>
+          </section>
+          <section
+            aria-labelledby="manual-toc-heading"
+            className="support-block"
+          >
+            <h2 id="manual-toc-heading">章節目錄</h2>
+            {MANUAL_SECTIONS.map((section) => {
+              const pages = manual.filter(
+                (page) => page.section === section.key,
+              )
+              if (pages.length === 0) return null
+              return (
+                <div className="manual-chapter" key={section.key}>
+                  <h3>{section.label}</h3>
+                  <ul className="manual-chapter__list">
+                    {pages.map((page) => (
+                      <li key={page.slug}>
+                        <Link
+                          state={base}
+                          to={`${ROUTES.supportManual.path}/${page.slug}`}
+                        >
+                          {page.title}
+                        </Link>
+                        <small>{summaryOf(page.blocks)}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            })}
+          </section>
+        </>
+      )}
     </SupportFrame>
   )
 }
@@ -463,6 +503,7 @@ function FaqList({ deployment, from }: FrameProps) {
     >
       <Tabs active="faq" state={location.state} />
       <SupportSearch />
+      {faq.length === 0 ? <ContentUnavailable state={location.state} /> : null}
       {FAQ_CATEGORIES.map((category) => {
         const items = faq.filter((item) => item.category === category)
         if (items.length === 0) return null

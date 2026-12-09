@@ -63,12 +63,25 @@ describe('手冊內容載入失敗', () => {
     )
   })
 
-  it('手冊首頁不會丟錯', async () => {
+  it.each([
+    ['/support/manual', '操作手冊'],
+    ['/support/faq', '常見問題 Q&A'],
+  ])('%s 不會丟錯，並說明暫時無法顯示、給出口', async (path, title) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubSupportBackend({ me: 'guest' })
-    await renderAt('/support/manual')
+    await renderAt(path)
     expect(
-      await screen.findByRole('heading', { level: 1, name: '操作手冊' }),
+      await screen.findByRole('heading', { level: 1, name: title }),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText('手冊暫時無法顯示，請先找聯絡窗口或回報問題。'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: '找你們公司的窗口' }),
+    ).toHaveAttribute('href', '/support#contact')
+    expect(screen.getByRole('link', { name: '回報給開發商' })).toHaveAttribute(
+      'href',
+      '/support#report',
+    )
   })
 })
