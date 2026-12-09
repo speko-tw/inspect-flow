@@ -1456,6 +1456,82 @@ it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
 })
 
 describe('#1000 現場表單即時修正', () => {
+  it.each([false, true])(
+    '更正原因超長後清空依數字變動判斷必填（%s）',
+    async (numeric) => {
+      await beginCorrection(
+        correctionFetcher(() => validationError('/reason', 'too_long')),
+      )
+      fireEvent.change(screen.getByLabelText(numeric ? /長度/ : /^註解/), {
+        target: { value: numeric ? '11' : '新註解' },
+      })
+      const reason = screen.getByLabelText(/更正原因/)
+      fireEvent.change(reason, { target: { value: '字'.repeat(201) } })
+      fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+      await waitFor(() =>
+        expect(reason).toHaveAttribute('aria-invalid', 'true'),
+      )
+      fireEvent.change(reason, { target: { value: '' } })
+      expect(reason).toHaveAttribute('aria-invalid', String(numeric))
+      if (numeric) expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+      else expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+    },
+  )
+
+  it.each(['符合', '不適用'])(
+    '作答離開不符合改為%s時清除隱藏註解錯誤與摘要',
+    async (outcome) => {
+      renderResults(
+        task,
+        vi.fn(async (_input, init) =>
+          init?.method === 'PUT'
+            ? validationError('/comment', 'too_long')
+            : Response.json(table),
+        ),
+      )
+      fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+      fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+      fireEvent.change(screen.getByLabelText(/^註解/), {
+        target: { value: '字'.repeat(1001) },
+      })
+      fireEvent.click(screen.getByRole('button', { name: '儲存並到下一項' }))
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^註解/)).toHaveAttribute(
+          'aria-invalid',
+          'true',
+        ),
+      )
+      fireEvent.click(screen.getByRole('button', { name: outcome }))
+      expect(screen.queryByLabelText(/^註解/)).toBeNull()
+      expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+      expect(screen.getByLabelText(/^註解/)).toHaveAttribute(
+        'aria-invalid',
+        'false',
+      )
+    },
+  )
+
+  it('更正模式保留仍會送出的超長註解錯誤', async () => {
+    await beginCorrection(
+      correctionFetcher(() => validationError('/comment', 'too_long')),
+    )
+    const comment = screen.getByLabelText(/^註解/)
+    fireEvent.change(comment, { target: { value: '字'.repeat(1001) } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await waitFor(() =>
+      expect(comment).toHaveAttribute('aria-invalid', 'true'),
+    )
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '補充原因' },
+    })
+    expect(comment).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+    fireEvent.change(comment, { target: { value: '修正註解' } })
+    expect(comment).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+  })
+
   it('合法值清除欄旁錯誤與摘要，不合法值仍保留且不跳焦', async () => {
     renderResults(
       task,

@@ -423,9 +423,13 @@ export default function FieldResults({
             (next.outcome !== 'FAIL' || Boolean(next.severity))
           )
         if (path === '/comment')
+          // 作答離開不符合後不送註解；更正仍會送出，須保留驗證。
           return (
-            (outcomeChanged || next.comment !== draft.comment) &&
-            validFieldText(next.comment, 1000, next.outcome === 'FAIL')
+            (screen === 'answer' &&
+              outcomeChanged &&
+              next.outcome !== 'FAIL') ||
+            ((outcomeChanged || next.comment !== draft.comment) &&
+              validFieldText(next.comment, 1000, next.outcome === 'FAIL'))
           )
         if (path === '/na_reason')
           return (
@@ -1396,7 +1400,7 @@ export default function FieldResults({
                       onChange={(event) => {
                         const reason = event.target.value
                         setCorrectionReason(reason)
-                        if (validFieldText(reason, 200)) {
+                        if (validFieldText(reason, 200, numericCorrection)) {
                           skipErrorFocus.current = true
                           setFieldErrors((errors) =>
                             revalidateFieldErrors(
