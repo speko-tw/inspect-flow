@@ -18,11 +18,19 @@ import { markSignedOut, rememberUser } from './sessionMemory'
 import { CurrentUserProvider } from './useCurrentUser'
 import { ROUTES } from '../routes'
 
+/** 身分查詢超過這段時間還沒回來，才顯示載入提示。 */
+export const LOADING_HINT_MS = 400
+
 /** 身分查詢逾時：視同訪客，支援頁不能因為它慢而一直空白。 */
 export const SESSION_TIMEOUT_MS = 5000
 
 type Status = { kind: 'loading' } | OptionalSessionState
 
+/**
+ * 可選登入外殼：先查 `/auth/me`，已登入就提供 `CurrentUserProvider`，
+ * 其餘一律當訪客；身分未回來之前，超過 `LOADING_HINT_MS` 才顯示輕量
+ * 的載入提示，避免快速回應時閃一下。
+ */
 export default function OptionalSession({
   children,
 }: {
@@ -30,6 +38,7 @@ export default function OptionalSession({
 }) {
   const navigate = useNavigate()
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
+  const [showHint, setShowHint] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -37,6 +46,9 @@ export default function OptionalSession({
       if (!cancelled)
         setStatus((current) => (current.kind === 'loading' ? next : current))
     }
+    const hintTimer = setTimeout(() => {
+      if (!cancelled) setShowHint(true)
+    }, LOADING_HINT_MS)
     const timer = setTimeout(
       () => settle({ kind: 'guest' }),
       SESSION_TIMEOUT_MS,
@@ -51,10 +63,17 @@ export default function OptionalSession({
     return () => {
       cancelled = true
       clearTimeout(timer)
+      clearTimeout(hintTimer)
     }
   }, [])
 
-  if (status.kind === 'loading') return null
+  if (status.kind === 'loading') {
+    return showHint ? (
+      <main className="app-content">
+        <p role="status">確認登入狀態中…</p>
+      </main>
+    ) : null
+  }
 
   if (status.kind === 'guest') {
     return (

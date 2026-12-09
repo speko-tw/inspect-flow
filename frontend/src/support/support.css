@@ -120,11 +120,21 @@
   gap: var(--space-2);
 }
 
-/* 窗口卡與入口卡：格線最小欄寬 min(100%, 240px)。 */
+/*
+ * 窗口卡與入口卡：手機 1 欄、桌機固定 2 欄（SUP-R07）。不用 auto-fit：
+ * 3 筆以上窗口會被排成 3～4 欄，信箱與「複製」按鈕就會擠到換行。
+ * `minmax(0, 1fr)` 讓長字串在欄內換行，不撐開格線。
+ */
 .support-grid {
   display: grid;
   gap: var(--space-3);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 42rem) {
+  .support-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .support-contact,
@@ -236,9 +246,16 @@
   color: var(--color-status-success);
 }
 
+/*
+ * 結果訊息的 `role=status` 容器要一直留在無障礙樹裡，內容出現時
+ * 螢幕閱讀器才會報讀（SUP-R43）；所以空的時候不用 `display: none`，
+ * 只收掉邊距與外框。
+ */
 .support-feedback:empty,
 .support-mail-status:empty {
-  display: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .support-mail-status {

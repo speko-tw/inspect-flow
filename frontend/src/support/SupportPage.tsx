@@ -53,6 +53,11 @@ function ContentPending({ kind }: { kind: 'manual' | 'faq' }) {
   )
 }
 
+/**
+ * 支援頁與手冊、Q&A 的路由元件（SUP-R01～R06）。
+ *
+ * 公開頁面：身分只決定外框與返回目標，不進入頁面內容。
+ */
 export default function SupportPage() {
   const location = useLocation()
   const navigate = useNavigate()

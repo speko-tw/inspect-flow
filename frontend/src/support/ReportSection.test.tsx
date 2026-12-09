@@ -130,6 +130,50 @@ describe('SUP-AC08：方法一（郵件 App）', () => {
   })
 })
 
+describe('SUP-R06：分流句在區塊 ③ 最前面', () => {
+  it('分流句排在說明段與寄信工具之前', () => {
+    render(<ReportSection from={null} />)
+    const triage = screen.getByText(/請先找上面 ① 的窗口/, {
+      selector: 'p',
+    })
+    const lead = screen.getByText(/系統本身的問題請寫信給 SPEKO 支援/)
+    const heading = screen.getByRole('heading', { level: 2 })
+    const method = screen.getByRole('heading', { level: 3, name: /方法一/ })
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(heading, triage)).toBe(true)
+    expect(follows(triage, lead)).toBe(true)
+    expect(follows(lead, method)).toBe(true)
+    // 寄信工具不因分流而隱藏。
+    expect(mailLink()).toBeVisible()
+  })
+})
+
+describe('郵件 App 提示在回到前景後清除', () => {
+  it('頁面進過背景再回來，「信件尚未寄出」就不再顯示', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    render(<ReportSection from={null} />)
+    fireEvent.click(mailLink())
+    const status = screen.getAllByRole('status')[0]
+    expect(status).toHaveTextContent('信件尚未寄出')
+    const setVisibility = (state: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: state,
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    act(() => setVisibility('hidden'))
+    act(() => {
+      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
+    })
+    // 在背景時不會升級成「沒有跳出郵件 App」。
+    expect(status).not.toHaveTextContent('沒有跳出郵件 App 嗎？')
+    act(() => setVisibility('visible'))
+    expect(status).toBeEmptyDOMElement()
+  })
+})
+
 describe('SUP-AC08：方法二（手動寄信）', () => {
   function stubClipboard(writeText: (text: string) => Promise<void>) {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })

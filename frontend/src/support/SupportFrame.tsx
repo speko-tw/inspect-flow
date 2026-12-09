@@ -19,6 +19,10 @@ import AppHeader, { memberNavItems, SYSTEM_NAME } from '../layout/AppHeader'
 import { BackLink } from '../layout/BackLink'
 import { routeForPath, ROUTES } from '../routes'
 
+/**
+ * 支援頁共用外框：頁首（已登入）或登入頁品牌列（訪客）、返回連結、
+ * 使用單位識別與環境標籤、標題與說明（SUP-R02、R05、R18、R19）。
+ */
 export default function SupportFrame({
   title,
   lead,

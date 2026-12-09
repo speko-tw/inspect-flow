@@ -5,7 +5,7 @@
 // 組成（SUP-R12）。
 
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import type { DeploymentContact } from '../deployment/api'
 import type { DeploymentProfileState } from '../deployment/useDeploymentProfile'
@@ -110,6 +110,12 @@ function ContactCard({
   )
 }
 
+/**
+ * 區塊 ①：先找使用單位的窗口（SUP-R06～R08）。
+ *
+ * 依 profile 狀態顯示載入中、失敗重試、空狀態或窗口卡；資料全部
+ * 以純文字與白名單連結渲染（SUP-R42）。
+ */
 export default function ContactSection({
   state,
   onRetry,
@@ -125,6 +131,7 @@ export default function ContactSection({
   /** 空狀態的「回報系統問題」：跳到區塊 ③。 */
   onReport: () => void
 }) {
+  const location = useLocation()
   const [copied, setCopied] = useState<{
     index: number
     ok: boolean
@@ -132,7 +139,10 @@ export default function ContactSection({
 
   const adminLink =
     isAdmin && hasAdminManual ? (
-      <Link to={`${ROUTES.supportManual.path}/${ADMIN_MANUAL_SLUG}`}>
+      <Link
+        state={location.state}
+        to={`${ROUTES.supportManual.path}/${ADMIN_MANUAL_SLUG}`}
+      >
         維護支援窗口資料
       </Link>
     ) : null

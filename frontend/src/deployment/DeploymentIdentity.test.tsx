@@ -171,19 +171,32 @@ describe('SUP-AC16：環境標籤徽章與系統名稱', () => {
     expect(screen.getByText('示範公司')).toBeVisible()
   })
 
-  it('原始碼沒有以 display_name 做驗證、授權或分支判斷', () => {
-    for (const file of [
-      'src/auth/AuthLayout.tsx',
-      'src/deployment/DeploymentIdentity.tsx',
-      'src/support/SupportFrame.tsx',
-      'src/support/SupportPage.tsx',
-    ]) {
-      const text = readFileSync(file, 'utf8')
-      // 只允許把名稱當顯示文字與 alt 判斷，不得出現在授權相關詞附近。
-      expect(text, file).not.toMatch(
-        /display_name[^\n]*(===|!==)\s*['"]|(isAdmin|permission|canAccess)[^\n]*display_name/,
+  it('只換 display_name：識別區以外的畫面完全相同（名稱只是顯示文字）', async () => {
+    // 行為測試取代原本的原始碼正規式：後者只是啟發式，擋不住換寫法。
+    // 限制：這裡只比對登入外殼的輸出，不證明所有程式路徑都沒有用名稱分支。
+    async function outside(name: string) {
+      stubSupportBackend({
+        profile: withLogo({ display_name: name }, null),
+      })
+      const view = render(
+        <MemoryRouter>
+          <AuthLayout deploymentIdentity environmentBadge title="登入">
+            <p>內容</p>
+          </AuthLayout>
+        </MemoryRouter>,
       )
+      await act(async () => {})
+      await screen.findByText(name)
+      const clone = view.container.cloneNode(true) as HTMLElement
+      clone.querySelector('.deployment-identity')?.remove()
+      const html = clone.innerHTML
+      view.unmount()
+      vi.unstubAllGlobals()
+      return html
     }
+    const first = await outside('甲公司')
+    const second = await outside('乙公司')
+    expect(first).toBe(second)
   })
 })
 

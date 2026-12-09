@@ -5,12 +5,14 @@
 
 import { withBasePath } from '../basePath'
 
+/** 單一主題的 Logo：內容雜湊版本與像素尺寸（用來預留版面）。 */
 export interface DeploymentLogoImage {
   version: string
   width: number
   height: number
 }
 
+/** 使用單位 Logo 的公開描述；圖檔網址由 `deploymentLogoUrl` 組出。 */
 export interface DeploymentLogo {
   /** 後端已套用「沒填 `logo_alt` 就用 `display_name`」的結果。 */
   alt: string | null
@@ -19,6 +21,7 @@ export interface DeploymentLogo {
   dark: DeploymentLogoImage | null
 }
 
+/** 一位支援窗口（SUP-R07）；`tel` 是撥號用的純淨號碼，可為空。 */
 export interface DeploymentContact {
   title: string
   name: string | null
@@ -30,6 +33,7 @@ export interface DeploymentContact {
   note: string | null
 }
 
+/** `GET /api/v1/deployment/profile` 的回應（SUP-R33）。 */
 export interface DeploymentProfile {
   identity: {
     display_name: string | null
@@ -37,13 +41,6 @@ export interface DeploymentProfile {
   }
   branding: { logo: DeploymentLogo | null }
   support: { contacts: DeploymentContact[] }
-}
-
-/** 通用模式（沒有設定檔）與載入失敗時共用的樣貌。 */
-export const GENERIC_PROFILE: DeploymentProfile = {
-  identity: { display_name: null, environment_label: null },
-  branding: { logo: null },
-  support: { contacts: [] },
 }
 
 /**
@@ -167,6 +164,8 @@ export async function fetchDeploymentProfile(): Promise<DeploymentProfile> {
   const timer = setTimeout(() => controller.abort(), PROFILE_TIMEOUT_MS)
   try {
     const response = await fetch(withBasePath('/api/v1/deployment/profile'), {
+      // 審查建議的 `omit` 與 AUT-AC30（所有請求一律 same-origin）牴觸，
+      // 公開端點本來就不讀 Cookie，沿用 same-origin 不影響行為。
       credentials: 'same-origin',
       signal: controller.signal,
     })

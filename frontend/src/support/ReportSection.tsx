@@ -53,6 +53,13 @@ function mailInfo(from: string | null, now: Date): ReportMailInfo {
   }
 }
 
+/**
+ * 區塊 ③：回報問題給開發商（SUP-R06、R09～R12）。
+ *
+ * 最前面是分流句（SUP-R06），接著是方法一（郵件 App）、信件預覽與
+ * 方法二（手動寄信的複製鈕）。`from` 是來源頁 pathname，只用來換成
+ * 路由樣板寫進信件，不含實際 ID、query 或 hash。
+ */
 export default function ReportSection({ from }: { from: string | null }) {
   const [now, setNow] = useState(() => new Date())
   const [mailStatus, setMailStatus] = useState<MailStatus>('idle')
@@ -76,6 +83,24 @@ export default function ReportSection({ from }: { from: string | null }) {
     },
     [],
   )
+  useEffect(() => {
+    // 郵件 App 開啟時頁面會進入背景；使用者寄完回來時，「信件尚未
+    // 寄出」已經過時，回到前景就清掉，不要一直掛著。
+    let wasHidden = false
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true
+        if (escalateTimer.current) clearTimeout(escalateTimer.current)
+        return
+      }
+      if (wasHidden) {
+        wasHidden = false
+        setMailStatus('idle')
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
 
   const preview = mailInfo(from, now)
   const href = buildReportMailto(preview)
@@ -141,14 +166,14 @@ export default function ReportSection({ from }: { from: string | null }) {
         </span>
         回報問題給開發商（SPEKO）
       </h2>
-      <p className="support-lead">
-        系統本身的問題請寫信給 SPEKO 支援（<strong>{SUPPORT_EMAIL}</strong>
-        ）。主旨與系統資訊已經幫你準備好，你只要寫下發生了什麼事。
-      </p>
       <p className="support-triage">
         <strong>帳號、密碼、權限、不知道怎麼操作</strong>
         ，請先找上面 ① 的窗口；<strong>畫面錯誤、系統壞了</strong>
         ，才回報給開發商。
+      </p>
+      <p className="support-lead">
+        系統本身的問題請寫信給 SPEKO 支援（<strong>{SUPPORT_EMAIL}</strong>
+        ）。主旨與系統資訊已經幫你準備好，你只要寫下發生了什麼事。
       </p>
       <div className="support-report-grid">
         <div className="support-report-open">

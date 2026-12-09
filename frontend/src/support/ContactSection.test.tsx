@@ -1,8 +1,8 @@
 // 區塊 ① 的系統管理員連結（SUP-R07、R08）：只在〈維護支援窗口資料〉
 // 手冊頁存在、且目前是系統管理員時顯示。
 
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -52,6 +52,29 @@ describe('區塊 ① 的系統管理員連結', () => {
       ).toBeNull()
     },
   )
+
+  it('管理員連結保留來源頁 state', () => {
+    function Probe() {
+      const location = useLocation()
+      return <p data-testid="probe">{JSON.stringify(location.state)}</p>
+    }
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/support', state: { from: '/tasks' } }]}
+      >
+        <ContactSection
+          hasAdminManual
+          isAdmin
+          onReport={() => {}}
+          onRetry={() => {}}
+          state={{ profile: FULL_PROFILE_BODY, status: 'ready' }}
+        />
+        <Probe />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: '維護支援窗口資料' }))
+    expect(screen.getByTestId('probe')).toHaveTextContent('{"from":"/tasks"}')
+  })
 
   it('一般使用者即使頁面存在也不顯示', () => {
     renderSection({ empty: false, isAdmin: false, hasAdminManual: true })

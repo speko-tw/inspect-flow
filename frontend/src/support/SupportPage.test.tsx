@@ -135,6 +135,29 @@ describe('SUP-AC03：不含專案、公司或使用者資料', () => {
     ])
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('已登入者的姓名與 email 只在頁首，不進頁面內容與回報信', async () => {
+    stubSupportBackend({
+      me: currentUserFixture({
+        name_zh: '機密姓名甲乙',
+        email: 'secret.person@example.test',
+        username: 'secret.person',
+      }),
+      profile: FULL_PROFILE_BODY,
+    })
+    await renderAt('/support', { from: '/tasks' })
+    await screen.findByRole('heading', { level: 1, name: '支援' })
+    const content = document.querySelector('main')!
+    expect(content.textContent).not.toMatch(/機密姓名甲乙|secret\.person/)
+    const mail = screen.getByRole('link', { name: '用郵件 App 寫信' })
+    const href = decodeURIComponent(mail.getAttribute('href')!)
+    expect(href).not.toMatch(/機密姓名甲乙|secret\.person/)
+    expect(
+      Array.from(content.querySelectorAll('[href]')).map((a) =>
+        decodeURIComponent(a.getAttribute('href')!),
+      ),
+    ).not.toContainEqual(expect.stringMatching(/secret\.person/))
+  })
 })
 
 describe('SUP-AC04：來源頁只存 pathname', () => {
@@ -232,6 +255,23 @@ describe('SUP-AC05：區塊與窗口卡', () => {
       '無法自動複製，請長按信箱文字手動選取',
     )
     expect(window.getSelection()?.toString()).toBe('site-office@example.test')
+  })
+})
+
+describe('SUP-R07、R43：版面規則（樣式檔檢查，實際版面見截圖）', () => {
+  const css = readFileSync('src/support/support.css', 'utf8')
+
+  it('窗口格線手機 1 欄、≥42rem 固定 2 欄，不用 auto-fit', () => {
+    const grid = css.slice(css.indexOf('.support-grid {'))
+    expect(grid).not.toMatch(/auto-fit|auto-fill/)
+    expect(css).toMatch(
+      /@media \(min-width: 42rem\) \{\s*\.support-grid \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+    )
+  })
+
+  it('role=status 容器空的時候不用 display:none，留在無障礙樹', () => {
+    const rule = css.slice(css.indexOf('.support-feedback:empty'))
+    expect(rule.slice(0, rule.indexOf('}'))).not.toMatch(/display:\s*none/)
   })
 })
 
@@ -340,15 +380,28 @@ describe('SUP-AC10：設定檔內容是不可信輸入', () => {
     ).toEqual([])
   })
 
-  it('支援與部署原始碼沒有 dangerouslySetInnerHTML', () => {
-    const roots = ['src/support', 'src/deployment']
-    for (const root of roots) {
-      for (const name of readdirSync(root)) {
-        if (!/\.(ts|tsx)$/.test(name) || /\.test\./.test(name)) continue
-        expect(readFileSync(join(root, name), 'utf8'), name).not.toMatch(
-          /dangerouslySetInnerHTML|innerHTML/,
+  it('支援、部署與登入外殼原始碼沒有 dangerouslySetInnerHTML', () => {
+    // 遞迴掃描整個目錄（含日後新增的子資料夾），另外加上共用外殼。
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name)
+        if (entry.isDirectory()) walk(path)
+        else if (
+          /\.(ts|tsx)$/.test(entry.name) &&
+          !/\.test\./.test(entry.name)
         )
+          files.push(path)
       }
+    }
+    walk('src/support')
+    walk('src/deployment')
+    files.push('src/auth/AuthLayout.tsx', 'src/auth/OptionalSession.tsx')
+    expect(files.length).toBeGreaterThan(10)
+    for (const file of files) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(
+        /dangerouslySetInnerHTML|innerHTML/,
+      )
     }
   })
 })

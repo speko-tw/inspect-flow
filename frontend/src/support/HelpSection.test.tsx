@@ -2,7 +2,7 @@
 // 替身驗證支援頁與索引介面的接縫；索引內容本身不在這個測試的範圍。
 
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 import HelpSection from './HelpSection'
@@ -48,6 +48,58 @@ function renderHelp(props: {
     </MemoryRouter>,
   )
 }
+
+describe('SUP-R05：站內連結保留來源頁', () => {
+  function Probe() {
+    const location = useLocation()
+    return (
+      <p data-testid="probe">
+        {location.pathname}|{JSON.stringify(location.state)}
+      </p>
+    )
+  }
+
+  it.each([
+    ['操作手冊入口', /操作手冊/, '/support/manual'],
+    ['Q&A 入口', /常見問題 Q&A/, '/support/faq'],
+    ['看這一頁的說明', '看這一頁的說明', '/support/manual/page-tasks'],
+  ])('%s 帶著 location.state', (_name, label, path) => {
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/support', state: { from: '/tasks' } }]}
+      >
+        <HelpSection
+          fromLogin={false}
+          fromTitle="任務"
+          routePattern="/tasks"
+        />
+        <Probe />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: label }))
+    expect(screen.getByTestId('probe')).toHaveTextContent(
+      `${path}|{"from":"/tasks"}`,
+    )
+  })
+
+  it('搜尋結果連結也帶 location.state', () => {
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/support', state: { from: '/tasks' } }]}
+      >
+        <HelpSection fromLogin={false} fromTitle={null} routePattern={null} />
+        <Probe />
+      </MemoryRouter>,
+    )
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜尋說明' }), {
+      target: { value: '密碼' },
+    })
+    fireEvent.click(screen.getByRole('link', { name: /我忘記密碼了，怎麼辦/ }))
+    expect(screen.getByTestId('probe')).toHaveTextContent(
+      '/support/faq/faq-forgot|{"from":"/tasks"}',
+    )
+  })
+})
 
 describe('SUP-AC07：區塊 ②', () => {
   it('有搜尋框與兩張入口卡', () => {

@@ -5,9 +5,11 @@ import { createContext, useContext } from 'react'
 
 import type { CurrentUser } from './api'
 
+/** 訪客或已登入；查詢失敗一律歸為訪客。 */
 export type OptionalSessionState =
   { kind: 'guest' } | { kind: 'user'; user: CurrentUser }
 
+/** 由 `OptionalSession` 提供；沒有外殼時預設為訪客。 */
 export const OptionalSessionContext = createContext<OptionalSessionState>({
   kind: 'guest',
 })

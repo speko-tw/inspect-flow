@@ -14,6 +14,11 @@ import { manualPageForRoute, searchSupportContent } from './manualIndex'
 const TEXT_INPUT_SELECTOR =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
+/**
+ * 區塊 ②：自己找答案（SUP-R08）。搜尋框、「看這一頁的說明」提示與
+ * 手冊／Q&A 入口卡；內容與索引來自 `manualIndex`（#971）。
+ * 所有站內連結都沿用目前的 `location.state`，保留來源頁（SUP-R05）。
+ */
 export default function HelpSection({
   routePattern,
   fromTitle,
@@ -76,7 +81,7 @@ export default function HelpSection({
           <span>
             {fromLogin ? '你剛才在登入頁' : `你剛才在「${fromTitle}」頁`}
           </span>
-          <Link className="btn" to={here.path}>
+          <Link className="btn" state={location.state} to={here.path}>
             {fromLogin ? `看「${here.title}」` : '看這一頁的說明'}
           </Link>
         </div>
@@ -92,7 +97,7 @@ export default function HelpSection({
           onKeyDown={(event) => {
             if (event.key === 'Escape') setQuery('')
           }}
-          placeholder="搜尋說明，例如：忘記密碼、開始查核"
+          placeholder="搜尋，例如：忘記密碼"
           ref={input}
           type="search"
           value={query}
@@ -123,7 +128,11 @@ export default function HelpSection({
             <ul className="support-result-list">
               {results.map((result) => (
                 <li key={result.path}>
-                  <Link className="support-result" to={result.path}>
+                  <Link
+                    className="support-result"
+                    state={location.state}
+                    to={result.path}
+                  >
                     <span className="support-tag">
                       {result.kind === 'faq' ? 'Q&A' : '手冊'}
                     </span>
@@ -155,12 +164,20 @@ export default function HelpSection({
         )}
       </div>
       <div className="support-grid">
-        <Link className="support-entry" to={ROUTES.supportManual.path}>
+        <Link
+          className="support-entry"
+          state={location.state}
+          to={ROUTES.supportManual.path}
+        >
           <span className="support-tag">手冊</span>
           <strong>操作手冊</strong>
           <small>開始使用、各角色入門、每個頁面怎麼用</small>
         </Link>
-        <Link className="support-entry" to={ROUTES.supportFaq.path}>
+        <Link
+          className="support-entry"
+          state={location.state}
+          to={ROUTES.supportFaq.path}
+        >
           <span className="support-tag">Q&amp;A</span>
           <strong>常見問題 Q&amp;A</strong>
           <small>登入與密碼、看不到功能、現場任務、手機與回報</small>
