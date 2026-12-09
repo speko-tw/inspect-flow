@@ -399,6 +399,7 @@ def test_e2e_scripts_reject_non_loopback_base_url():
         "field-acceptance",
         "template-acceptance",
         "permissions-acceptance",
+        "completion-acceptance",
     ):
         text = (REPO / "demo" / "e2e" / f"{name}.mjs").read_text()
         assert "process.env.DEMO_BASE_URL" not in text
