@@ -1967,7 +1967,7 @@ export default function FieldResults({
           {!confirming && (
             <div className="field-result-actions" hidden={photoFlowActive}>
               <Button variant="secondary" onClick={() => setScreen('list')}>
-                返回項次清單
+                返回清單
               </Button>
               <Button
                 variant="primary"
