@@ -84,3 +84,13 @@ export function fieldErrorMessage(
     UNKNOWN_FIELD_ERROR_MESSAGE
   )
 }
+
+/** 只移除已因輸入修正而合法的欄位錯誤，保留仍需處理的錯誤。 */
+export function revalidateFieldErrors(
+  errors: Record<string, string>,
+  valid: (path: string, code: string) => boolean,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(errors).filter(([path, code]) => !valid(path, code)),
+  )
+}

@@ -240,8 +240,9 @@ describe('開始查核：成功', () => {
     if (!ok) throw new Error('進行中標題應位於狀態容器內')
     expect(within(ok).getByText('查核進行中')).toBeInTheDocument()
     expect(
-      within(ok).getByText('實際開始者：示範查核員（你）'),
+      screen.getByText('實際開始者：示範查核員（你）'),
     ).toBeInTheDocument()
+    expect(screen.getAllByText(/實際開始者：示範查核員/)).toHaveLength(1)
     await waitFor(() => expect(ok).toHaveFocus())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(
@@ -378,6 +379,9 @@ describe('開始查核：失敗文案、位置與聚焦', () => {
     await confirm()
     expect(
       await screen.findByText('實際開始者：示範查核員（你）'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: '查核進行中' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

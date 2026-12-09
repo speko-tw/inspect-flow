@@ -117,6 +117,11 @@ export function TargetForm({
     >
       <h2 id="evidence-target-title" ref={heading} tabIndex={-1}>
         {modify ? '修改說明與項次' : '選擇佐證項次與註記'}
+        {!modify && (
+          <span aria-hidden="true" className="evidence-step">
+            2／2
+          </span>
+        )}
       </h2>
       {existingPhoto && (
         <PhotoThumb
@@ -198,6 +203,13 @@ export function TargetForm({
         {error && !pending && <FormError>{error}</FormError>}
         <div className="evidence-actions">
           <Button
+            disabled={busy || Boolean(pending)}
+            onClick={onBack}
+            type="button"
+          >
+            {modify ? '取消修改' : '放棄照片'}
+          </Button>
+          <Button
             disabled={Boolean(pending)}
             loading={busy}
             loadingText={modify ? '儲存中…' : '準備上傳…'}
@@ -205,13 +217,6 @@ export function TargetForm({
             variant="primary"
           >
             {modify ? '儲存修改' : '上傳現場照片'}
-          </Button>
-          <Button
-            disabled={busy || Boolean(pending)}
-            onClick={onBack}
-            type="button"
-          >
-            {modify ? '取消修改' : '放棄照片'}
           </Button>
         </div>
         {pending && (

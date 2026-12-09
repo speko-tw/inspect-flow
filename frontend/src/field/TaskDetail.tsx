@@ -1,5 +1,5 @@
 import { SuggestedAssignee } from '../ui/SuggestedAssignee'
-import { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import {
   Link,
   UNSAFE_DataRouterContext,
@@ -10,7 +10,6 @@ import {
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { InfoRow } from '../components/InfoRow'
-import { SectionHeader } from '../components/SectionHeader'
 import { ResourceState } from '../components/layout/LayoutPatterns'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { isNotFound } from '../http'
@@ -24,7 +23,10 @@ import {
   type FieldTaskDetail,
 } from './api'
 import EvidenceSection from './evidence/EvidenceSection'
+import type { CaptureTarget } from './evidence/CoverageList'
+import type { CaptureSource, Coverage, FieldPhoto } from './evidence/types'
 import StartAction, { type TaskListChange } from './StartAction'
+import { personLabel } from './startMessages'
 import FieldResults from './results/FieldResults'
 import { UnsavedLeaveBox, useUnsavedNavigationGuard } from '../ui/navigation'
 
@@ -56,10 +58,6 @@ function displayTime(value: string) {
       }).format(date)
 }
 
-function fieldLabel(field: { name: string; unit: string | null }) {
-  return `${field.name}${field.unit ? `（${field.unit}）` : ''}`
-}
-
 /**
  * 顯示 Field Task 的唯讀快照與地點，遵守 FUI-R03、IP-R10。
  *
@@ -78,6 +76,45 @@ export default function TaskDetail({
   const inDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const [resultDirty, setResultDirty] = useState(false)
   const [photoDirty, setPhotoDirty] = useState(false)
+  const [coverage, setCoverage] = useState<Coverage | null>(null)
+  const [photos, setPhotos] = useState<FieldPhoto[]>([])
+  const [photoFlowActive, setPhotoFlowActive] = useState(false)
+  const [resultScreen, setResultScreen] = useState<'list' | 'work'>('list')
+  const [photoNotice, setPhotoNotice] = useState<{
+    target: CaptureTarget
+    text: string
+  } | null>(null)
+  const [capturePhoto, setCapturePhoto] = useState<
+    ((target: CaptureTarget, source: CaptureSource) => void) | null
+  >(null)
+  const onCoverageChange = useCallback((next: Coverage) => {
+    setCoverage(next)
+  }, [])
+  const onCaptureReady = useCallback(
+    (
+      capture: ((target: CaptureTarget, source: CaptureSource) => void) | null,
+    ) => {
+      setCapturePhoto(capture ? () => capture : null)
+    },
+    [],
+  )
+  const captureFromResult = useCallback(
+    (target: CaptureTarget, source: CaptureSource) => {
+      setPhotoNotice(null)
+      capturePhoto?.(target, source)
+    },
+    [capturePhoto],
+  )
+  const onPhotoUploaded = useCallback((target: CaptureTarget) => {
+    setPhotoNotice({ target, text: '照片已上傳。' })
+  }, [])
+  const onResultScreenChange = useCallback(
+    (next: 'list' | 'work') => {
+      if (next !== resultScreen) setPhotoNotice(null)
+      setResultScreen(next)
+    },
+    [resultScreen],
+  )
   const location = useLocation()
   const navigate = useNavigate()
   const [task, setTask] = useState<FieldTaskDetail | null>(null)
@@ -173,7 +210,20 @@ export default function TaskDetail({
       ) : null}
       {task && (
         <>
-          <Card className="field-detail-hero">
+          <Card
+            className={[
+              'field-detail-hero',
+              task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
+                ? 'is-compact'
+                : '',
+              (resultScreen === 'work' || photoFlowActive) &&
+              (task.status === 'IN_PROGRESS' || task.status === 'COMPLETED')
+                ? 'is-work-screen'
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
             <div className="field-detail-heading">
               <div>
                 <p className="field-detail-project">{task.project_name}</p>
@@ -187,57 +237,85 @@ export default function TaskDetail({
                 )}
               </span>
             </div>
-            <div className="field-detail-summary">
-              {(task.location.zone_name || task.location.location_text) && (
+            {task.status === 'IN_PROGRESS' || task.status === 'COMPLETED' ? (
+              <p className="field-detail-compact-meta">
+                {task.location.zone_name ?? task.location.location_text ?? ''}
+                {task.status === 'IN_PROGRESS' && (
+                  <span>實際開始者：{personLabel(task.started_by)}</span>
+                )}
+                {task.suggested_assignee && (
+                  <span>
+                    建議指派：
+                    <SuggestedAssignee
+                      person={task.suggested_assignee}
+                      status={task.status}
+                      archived={Boolean(task.plan_archived)}
+                    />
+                  </span>
+                )}
+              </p>
+            ) : (
+              <div className="field-detail-summary">
+                {(task.location.zone_name || task.location.location_text) && (
+                  <InfoRow
+                    className="field-detail-meta"
+                    label="查核地點"
+                    value={
+                      <span className="field-detail-values">
+                        {task.location.zone_name && (
+                          <span>分區：{task.location.zone_name}</span>
+                        )}
+                        {task.location.location_text && (
+                          <span>補充地點：{task.location.location_text}</span>
+                        )}
+                      </span>
+                    }
+                  />
+                )}
                 <InfoRow
                   className="field-detail-meta"
-                  label="查核地點"
+                  label="建議指派"
                   value={
                     <span className="field-detail-values">
-                      {task.location.zone_name && (
-                        <span>分區：{task.location.zone_name}</span>
-                      )}
-                      {task.location.location_text && (
-                        <span>補充地點：{task.location.location_text}</span>
-                      )}
+                      <span>
+                        <SuggestedAssignee
+                          person={task.suggested_assignee}
+                          status={task.status}
+                          archived={Boolean(task.plan_archived)}
+                        />
+                      </span>
+                      {task.status === 'PENDING' &&
+                        task.suggested_assignee &&
+                        !task.suggested_assignee.is_me && (
+                          <small>
+                            你也可以協助開始此任務；會記錄實際開始者。
+                          </small>
+                        )}
                     </span>
                   }
                 />
-              )}
-              <InfoRow
-                className="field-detail-meta"
-                label="建議指派"
-                value={
-                  <span className="field-detail-values">
-                    <span>
-                      <SuggestedAssignee
-                        person={task.suggested_assignee}
-                        status={task.status}
-                        archived={Boolean(task.plan_archived)}
-                      />
-                    </span>
-                    {task.status === 'PENDING' &&
-                      task.suggested_assignee &&
-                      !task.suggested_assignee.is_me && (
-                        <small>
-                          你也可以協助開始此任務；會記錄實際開始者。
-                        </small>
-                      )}
-                  </span>
-                }
-              />
-              <InfoRow
-                className="field-detail-meta"
-                label="派送時間"
-                value={displayTime(task.dispatched_at)}
-              />
-            </div>
+                <InfoRow
+                  className="field-detail-meta"
+                  label="派送時間"
+                  value={displayTime(task.dispatched_at)}
+                />
+              </div>
+            )}
           </Card>
-          <section className="field-action-panel" aria-label="任務操作">
+          <section
+            aria-label="任務操作"
+            className="field-action-panel"
+            data-condensed={
+              task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
+            }
+          >
             <h2 className="visually-hidden">任務操作</h2>
             <Card className="field-action-card">
               <StartAction
                 task={task}
+                compact={
+                  task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
+                }
                 title={heading}
                 back={back}
                 onTask={setTask}
@@ -251,79 +329,105 @@ export default function TaskDetail({
             </Card>
           </section>
           {(task.status === 'IN_PROGRESS' || task.status === 'COMPLETED') && (
-            <FieldResults
-              onUnsavedChange={inDataRouter ? setResultDirty : undefined}
-              task={task}
-              onCompleted={() => {
-                onListChange?.({ id: task.id, completed: true })
-                setTask((current) =>
-                  current ? { ...current, status: 'COMPLETED' } : current,
-                )
-                void fetchFieldTaskDetail(task.id)
-                  .then(setTask)
-                  .catch(() => {
-                    // 完成端點已確認狀態；詳情讀取失敗時保留目前畫面。
-                  })
-              }}
-            />
+            <div hidden={photoFlowActive}>
+              <FieldResults
+                coverage={coverage}
+                photos={photos}
+                taskId={task.id}
+                photoFlowActive={photoFlowActive}
+                onCapture={
+                  task.status === 'IN_PROGRESS' && !task.plan_archived
+                    ? captureFromResult
+                    : undefined
+                }
+                onScreenChange={onResultScreenChange}
+                photoNotice={photoNotice}
+                onUnsavedChange={inDataRouter ? setResultDirty : undefined}
+                task={task}
+                onCompleted={() => {
+                  onListChange?.({ id: task.id, completed: true })
+                  setTask((current) =>
+                    current ? { ...current, status: 'COMPLETED' } : current,
+                  )
+                  void fetchFieldTaskDetail(task.id)
+                    .then(setTask)
+                    .catch(() => {
+                      // 完成端點已確認狀態；詳情讀取失敗時保留目前畫面。
+                    })
+                }}
+              />
+            </div>
+          )}
+          {(task.status === 'PENDING' || task.status === 'CANCELLED') && (
+            <section className="field-requirements" aria-label="查核需求">
+              <h2>查核需求</h2>
+              <p>開始查核前先確認各項標準與所需資料。</p>
+              {task.items.map((item, itemIndex) => (
+                <Card
+                  className="field-detail-item"
+                  key={`${item.title}-${itemIndex}`}
+                >
+                  <h3>{item.title}</h3>
+                  {item.instruction && <p>{item.instruction}</p>}
+                  {item.inspection_points.map((point, pointIndex) => {
+                    const photoCount = point.evidence_requirements
+                      .filter(
+                        (row) => row.evidence_type === 'photo' && row.required,
+                      )
+                      .reduce((total, row) => total + row.min_count, 0)
+                    return (
+                      <section
+                        className="field-detail-point field-requirement-point"
+                        key={`${point.sequence}-${pointIndex}`}
+                      >
+                        <h4>
+                          項次 {point.sequence}：{point.title}
+                        </h4>
+                        <p>{formatInspectionStandard(point)}</p>
+                        {point.instruction && <p>{point.instruction}</p>}
+                        <p>
+                          實測欄位：
+                          {point.measurement_fields.length
+                            ? point.measurement_fields
+                                .map((field) =>
+                                  field.unit
+                                    ? `${field.name}（${field.unit}）`
+                                    : field.name,
+                                )
+                                .join('、')
+                            : '無需實測值'}
+                        </p>
+                        <p>
+                          照片需求：
+                          {photoCount ? `至少 ${photoCount} 張` : '無需照片'}
+                        </p>
+                      </section>
+                    )
+                  })}
+                </Card>
+              ))}
+            </section>
           )}
           <EvidenceSection
             onUnsavedChange={inDataRouter ? setPhotoDirty : undefined}
             location={task.location}
             planArchived={Boolean(task.plan_archived)}
             projectName={task.project_name}
+            onCaptureReady={onCaptureReady}
+            onCoverageChange={onCoverageChange}
+            onFlowActiveChange={setPhotoFlowActive}
+            onUploadSuccess={onPhotoUploaded}
+            onPhotosChange={setPhotos}
+            presentation={
+              task.status === 'PENDING' || task.status === 'CANCELLED'
+                ? 'full'
+                : photoFlowActive
+                  ? 'workflow'
+                  : 'feedback'
+            }
             status={task.status}
             taskId={task.id}
           />
-          <SectionHeader
-            className="field-section-head"
-            title="查核需求"
-            description="建立任務時的需求"
-          />
-          {task.items.map((item, itemIndex) => (
-            <article className="field-detail-item" key={itemIndex}>
-              <Card className="field-detail-item-card">
-                <h3>{item.title}</h3>
-                {item.instruction && <p>{item.instruction}</p>}
-                {item.inspection_points.map((point, pointIndex) => {
-                  const photos = point.evidence_requirements
-                    .filter(
-                      (row) => row.evidence_type === 'photo' && row.required,
-                    )
-                    .reduce((total, row) => total + row.min_count, 0)
-                  return (
-                    <section className="field-detail-point" key={pointIndex}>
-                      <span className="field-point-number">
-                        項次 {point.sequence}
-                      </span>
-                      <h4>{point.title}</h4>
-                      {point.instruction && <p>{point.instruction}</p>}
-                      <dl className="field-detail-req">
-                        <div>
-                          <dt>實測欄位</dt>
-                          <dd>
-                            {point.measurement_fields.length
-                              ? point.measurement_fields
-                                  .map(fieldLabel)
-                                  .join('、')
-                              : '無需實測值'}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>判定標準</dt>
-                          <dd>{formatInspectionStandard(point)}</dd>
-                        </div>
-                        <div>
-                          <dt>照片需求</dt>
-                          <dd>{photos ? `至少 ${photos} 張` : '無需照片'}</dd>
-                        </div>
-                      </dl>
-                    </section>
-                  )
-                })}
-              </Card>
-            </article>
-          ))}
         </>
       )}
     </>

@@ -151,7 +151,9 @@ function renderSection(
   props: Partial<Parameters<typeof EvidenceSection>[0]> = {},
   userOverrides: Parameters<typeof currentUserFixture>[0] = {},
 ) {
-  return render(
+  const renderElement = (
+    nextProps: Partial<Parameters<typeof EvidenceSection>[0]> = {},
+  ) => (
     <CurrentUserProvider
       value={{
         user: currentUserFixture({
@@ -169,10 +171,18 @@ function renderSection(
           status="IN_PROGRESS"
           taskId="task-1"
           {...props}
+          {...nextProps}
         />
       </MemoryRouter>
-    </CurrentUserProvider>,
+    </CurrentUserProvider>
   )
+  const view = render(renderElement())
+  return {
+    ...view,
+    rerenderSection: (
+      nextProps: Partial<Parameters<typeof EvidenceSection>[0]>,
+    ) => view.rerender(renderElement(nextProps)),
+  }
 }
 
 const cameraInput = () =>
@@ -191,7 +201,7 @@ async function choose(
 }
 
 async function confirmEdit() {
-  fireEvent.click(screen.getByRole('button', { name: '確認' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一步：歸屬與註記' }))
   await screen.findByRole('heading', { name: '選擇佐證項次與註記' })
 }
 
@@ -656,14 +666,33 @@ async function startUpload(fakeTimers = false) {
 }
 
 describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
+  it('縮成任務回饋模式時仍保留失敗訊息與重送佇列', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const view = renderSection()
+    await startUpload(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+
+    view.rerenderSection({ presentation: 'feedback' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('照片上傳失敗')
+    expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '照片佐證' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '現場照片' })).toBeNull()
+  })
+
   it('前三次網路失敗、第四次成功：只用同一個鍵與同一份內容', async () => {
     stubCanvas()
+    const onUploadSuccess = vi.fn()
     const { posts } = stubApi(
       defaultServer({
         post: (attempt) => (attempt < 3 ? offline() : created()),
       }),
     )
-    renderSection()
+    renderSection({ onUploadSuccess })
     await startUpload(true)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
@@ -677,6 +706,11 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(new Set(posts.map((post) => post.form.get('sha256'))).size).toBe(1)
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
     expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
+    expect(onUploadSuccess).toHaveBeenCalledWith({
+      itemId: 'item-a',
+      pointIds: ['point-1'],
+      overview: false,
+    })
   })
 
   it('持續失敗：照片留在畫面、顯示手動重送，重送沿用同一個鍵', async () => {

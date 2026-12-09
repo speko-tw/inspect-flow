@@ -142,15 +142,15 @@ describe('現場任務詳情', () => {
     expect(
       within(articles[1] as HTMLElement).getByText('混凝土查核'),
     ).toBeInTheDocument()
-    expect(screen.getAllByText('長度（mm）')).toHaveLength(2)
+    expect(screen.getAllByText(/實測欄位：長度（mm）/)).toHaveLength(2)
     expect(screen.getByText('3～4 mm')).toBeInTheDocument()
     expect(screen.getByText('5 ± 0.5 mm')).toBeInTheDocument()
-    expect(screen.getAllByText('至少 2 張')).toHaveLength(2)
+    expect(screen.getAllByText(/照片需求：至少 2 張/)).toHaveLength(2)
     expect(screen.getByRole('button', { name: '開始查核' })).toBeEnabled()
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
-  it('未開始只說明何時能拍照；進行中顯示照片區與拍照入口', async () => {
+  it('進行中先顯示緊湊項次清單，項次頁才顯示本項照片入口', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/evidence')) {
@@ -179,28 +179,80 @@ describe('現場任務詳情', () => {
       if (url.includes('/photos')) {
         return Response.json({ items: [], next_cursor: null })
       }
+      if (url.endsWith('/results')) {
+        return Response.json({
+          has_defects: false,
+          items: [
+            {
+              item_id: 'item-a',
+              title: '外牆鋼筋查核',
+              item_status: 'TODO',
+              needs_reinspection: false,
+              points: [
+                {
+                  point_id: 'point-1',
+                  sequence: 1,
+                  title: '鋼筋間距',
+                  measurement_fields: [field],
+                  result: null,
+                },
+              ],
+            },
+          ],
+        })
+      }
       return Response.json({ ...detail, status: 'IN_PROGRESS' })
     })
     vi.stubGlobal('fetch', fetcher)
-    renderDetail()
-    const section = await screen.findByRole('region', { name: '照片佐證' })
+    const { container } = renderDetail()
+    await screen.findByRole('button', { name: '拍總覽照（選拍）' })
+    expect(container.querySelector('.field-detail-hero')).toHaveClass(
+      'is-compact',
+    )
+    expect(container.querySelector('.field-detail-summary')).toBeNull()
+    expect(container.querySelector('.evidence-item')).toBeNull()
+    expect(container.querySelector('.evidence-point')).toBeNull()
+    const photoStatus = screen.getByRole('region', { name: '照片佐證' })
+    expect(within(photoStatus).queryByText('照片佐證')).toBeNull()
+    expect(within(photoStatus).queryByRole('group')).toBeNull()
+
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    const photos = await screen.findByRole('region', { name: '項次照片' })
+    expect(within(photos).getByRole('button', { name: '拍照' })).toBeEnabled()
     expect(
-      await within(section).findByRole('group', { name: '1. 鋼筋間距' }),
-    ).toHaveTextContent('已有 1／需要 2 張')
-    expect(
-      within(section).getByRole('button', { name: '拍照，1. 鋼筋間距' }),
+      within(photos).getByRole('button', { name: '從相簿選擇' }),
     ).toBeEnabled()
-    expect(
-      within(section).getByRole('button', { name: '從相簿選，1. 鋼筋間距' }),
-    ).toBeEnabled()
+    expect(container.querySelector('.evidence-point')).toBeNull()
   })
 
-  it('封存計畫的進行中任務保留照片讀取，停用所有寫入入口', async () => {
+  it('封存計畫保留照片唯讀提示並停用總覽拍攝入口', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/evidence')) return Response.json(COVERAGE)
       if (url.includes('/photos')) {
         return Response.json({ items: [photo()], next_cursor: null })
+      }
+      if (url.endsWith('/results')) {
+        return Response.json({
+          has_defects: false,
+          items: [
+            {
+              item_id: 'item-a',
+              title: '外牆鋼筋查核',
+              item_status: 'TODO',
+              needs_reinspection: false,
+              points: [
+                {
+                  point_id: 'point-1',
+                  sequence: 1,
+                  title: '鋼筋間距',
+                  measurement_fields: [field],
+                  result: null,
+                },
+              ],
+            },
+          ],
+        })
       }
       return Response.json({
         ...detail,
@@ -211,16 +263,15 @@ describe('現場任務詳情', () => {
     vi.stubGlobal('fetch', fetcher)
     renderDetail()
     const section = await screen.findByRole('region', { name: '照片佐證' })
-    expect(await within(section).findByText('接頭近照')).toBeVisible()
-    expect(
-      within(section).getByRole('group', { name: '1. 鋼筋間距' }),
-    ).toHaveTextContent('已有 0／需要 1 張')
+    expect(within(section).getByText(/計畫已封存.*只能查看/)).toBeVisible()
     expect(
       within(section).queryByRole('button', {
         name: /^拍照|^從相簿選|^拍總覽/,
       }),
     ).toBeNull()
-    expect(within(section).getByText(/計畫已.*封存.*只能查看/)).toBeVisible()
+    expect(
+      await screen.findByRole('button', { name: '拍總覽照（選拍）' }),
+    ).toBeDisabled()
     expect(within(section).getByLabelText('使用相機拍照')).toBeDisabled()
     expect(within(section).getByLabelText('從相簿選照片')).toBeDisabled()
   })
@@ -249,12 +300,17 @@ describe('現場任務詳情', () => {
       ),
     )
     renderDetail()
-    const location = await screen.findByText('補充地點：西側')
+    const location = await screen.findByText(/西側/)
     expect(location).toBeInTheDocument()
     expect(screen.queryByText(/分區：/)).not.toBeInTheDocument()
-    expect(screen.getByText('未指定')).toBeInTheDocument()
-    expect(screen.getByText('查核進行中')).toBeInTheDocument()
-    expect(screen.getByText('實際開始者：示範查核員乙')).toBeInTheDocument()
+    expect(screen.queryByText('未指定')).not.toBeInTheDocument()
+    expect(document.querySelector('.field-action-panel')).toHaveAttribute(
+      'data-condensed',
+      'true',
+    )
+    expect(
+      document.querySelector('.field-detail-compact-meta'),
+    ).toHaveTextContent('實際開始者：示範查核員乙')
     expect(
       screen.queryByRole('button', { name: /開始查核/ }),
     ).not.toBeInTheDocument()
@@ -282,18 +338,24 @@ describe('現場任務詳情', () => {
   it.each([
     ['COMPLETED', '已完成', '查核已完成，可查看需求。'],
     ['CANCELLED', '已取消', '任務已取消，可查看需求。'],
-  ])('終止狀態 %s 仍能唯讀查看需求', async (status, label, message) => {
+  ])('終止狀態 %s 依狀態顯示唯讀資訊', async (status, label, message) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ ...detail, status })),
     )
     renderDetail()
-    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    if (status === 'COMPLETED') {
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      expect(screen.queryByText('3～4 mm')).not.toBeInTheDocument()
+    } else {
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(screen.getByText('3～4 mm')).toBeInTheDocument()
+    }
     expect(screen.getByText(label)).toBeInTheDocument()
     if (status === 'COMPLETED') {
       expect(screen.getByText(label)).toHaveClass('badge', 'badge-success')
     }
-    expect(screen.getByText('3～4 mm')).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /開始查核/ }),
     ).not.toBeInTheDocument()
@@ -319,7 +381,7 @@ describe('現場任務詳情', () => {
         ),
       )
       const { container } = renderDetail()
-      await screen.findByText('查核已完成，可查看需求。')
+      await screen.findByText('已完成')
       const badges = container.querySelector('.field-detail-badges')!
       const defect = within(badges as HTMLElement).queryByText(
         STATUS_BADGES.HAS_DEFECTS.label,
@@ -338,12 +400,18 @@ describe('現場任務詳情', () => {
   it('未完成任務即使帶 has_defects 也不在頁頭顯示有缺失', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        Response.json({ ...detail, status: 'IN_PROGRESS', has_defects: true }),
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/results')
+          ? Response.json({ items: [], has_defects: true })
+          : Response.json({
+              ...detail,
+              status: 'IN_PROGRESS',
+              has_defects: true,
+            }),
       ),
     )
     const { container } = renderDetail()
-    await screen.findByText('依圖面查核')
+    await screen.findByText('進行中')
     expect(
       container.querySelector('.field-detail-badges')!.textContent,
     ).not.toContain('有缺失')

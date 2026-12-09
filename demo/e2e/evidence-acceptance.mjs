@@ -99,6 +99,28 @@ async function snap(name) {
       `${name}: horizontal overflow ${JSON.stringify(dimensions)}`,
     )
   }
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value
+    }, theme)
+    await settle(page)
+    const nameWithTheme = `${name}-375-${theme}`
+    await page.screenshot({
+      path: path.join(output, `${nameWithTheme}.png`),
+      fullPage: true,
+    })
+    screenshots.push(`${nameWithTheme}.png`)
+    const dimensions = await page.evaluate(() => ({
+      width: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+    }))
+    assert.ok(
+      dimensions.scroll <= dimensions.width,
+      `${nameWithTheme}: horizontal overflow ${JSON.stringify(dimensions)}`,
+    )
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.theme)
   await page.setViewportSize({ width: 1280, height: 960 })
 }
 
@@ -179,7 +201,7 @@ async function upload(caption, loseResponses = false) {
   }
   await page.getByRole('button', { name: '旋轉 90°', exact: true }).click()
   await snap(`${caption}-editor`)
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
   await page.getByLabel(/照片註記/).fill(caption)
   if (loseResponses === 'offline') await page.context().setOffline(true)
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
@@ -274,7 +296,7 @@ async function mainFlow() {
   await page.getByRole('button', { name: '繼續編修', exact: true }).waitFor()
   await snap('04-unsaved-guard')
   await page.getByRole('button', { name: '繼續編修', exact: true }).click()
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
   await page.getByRole('button', { name: '確認套用', exact: true }).click()
   await page.getByText('內業版已更新。', { exact: true }).first().waitFor()
   await snap('05-office-saved')
@@ -424,11 +446,14 @@ async function fieldUpload(entry, caption, prepare) {
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
   await prepare()
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
   await page.getByLabel(/照片註記/).fill(caption)
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
   await page.getByText('照片已上傳。', { exact: true }).waitFor()
-  await page.getByText(caption, { exact: true }).first().waitFor()
+  await page
+    .locator('.field-result-photos')
+    .getByText('照片已上傳。', { exact: true })
+    .waitFor()
 }
 
 async function officeCard(caption) {
@@ -471,7 +496,7 @@ async function applyOfficeEditor() {
       response.url().includes('/office-version') &&
       response.request().method() === 'PUT',
   )
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
   await page.getByRole('button', { name: '確認套用', exact: true }).click()
   const response = await saved
   assert.equal(response.status(), 200, 'office-version PUT status')
@@ -527,15 +552,13 @@ async function extendedFlow() {
   // ── 現場：相簿入口、現場編修器只有簡化控制、圖層開關與四角即時預覽 ──
   await login('field-a')
   await page.getByText('泵房止水閥標示', { exact: true }).click()
-  await page
-    .getByRole('button', { name: /^從相簿選，/ })
-    .first()
-    .waitFor()
+  await page.getByRole('button', { name: '開始作答' }).first().click()
+  await page.getByRole('button', { name: '從相簿選擇', exact: true }).waitFor()
   taskIdForChecks = page.url().match(UUID)?.[0] ?? ''
   ledger.ok('AC24', 'task id reachable from UI navigation', taskIdForChecks, {
     url: page.url(),
   })
-  await fieldUpload(/^從相簿選，/, LIBRARY_CAPTION, async () => {
+  await fieldUpload('從相簿選擇', LIBRARY_CAPTION, async () => {
     const editor = page.locator('.evidence-editor')
     ledger.equal(
       'AC03',
@@ -640,7 +663,7 @@ async function extendedFlow() {
     'top_right',
   )
   await snap('17-field-library-list')
-  await fieldUpload(/^拍照，/, LAYER_OFF_CAPTION, async () => {
+  await fieldUpload('拍照', LAYER_OFF_CAPTION, async () => {
     await page.getByRole('checkbox', { name: '顯示工程圖層' }).uncheck()
     await settle(page)
   })

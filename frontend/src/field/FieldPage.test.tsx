@@ -1471,9 +1471,7 @@ describe('完成任務後返回清單', () => {
     const card = await screen.findByRole('link', { name: /查看任務/ })
     expect(within(card).getByText('進行中')).toBeInTheDocument()
     fireEvent.click(card)
-    fireEvent.click(
-      await screen.findByRole('button', { name: '檢查並完成任務' }),
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
     fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
     fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
     await screen.findByText('任務已完成。')

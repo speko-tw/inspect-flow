@@ -40,6 +40,7 @@ type Failure = { message: string; retryable: boolean }
  */
 export default function StartAction({
   task,
+  compact = false,
   title,
   back,
   onTask,
@@ -47,6 +48,8 @@ export default function StartAction({
   onUnauthorized,
 }: {
   task: FieldTaskDetail
+  /** 精簡任務頁由頁首顯示開始者，操作區只保留成功與錯誤回饋。 */
+  compact?: boolean
   title: string
   back: string
   onTask: (task: FieldTaskDetail) => void
@@ -194,15 +197,21 @@ export default function StartAction({
     return (
       <>
         {failure && <FailureBox failure={failure} errorRef={errorRef} />}
-        <div
-          className="field-start-ok notice-success"
-          role="status"
-          tabIndex={-1}
-          ref={startedRef}
-        >
-          <h3>查核進行中</h3>
-          <p>實際開始者：{personLabel(task.started_by)}</p>
-        </div>
+        {(started || !compact) && (
+          <div
+            className={`field-start-ok notice-success${compact ? ' is-compact' : ''}`}
+            role="status"
+            tabIndex={-1}
+            ref={startedRef}
+          >
+            <h3>查核進行中</h3>
+            <p>
+              {started && compact
+                ? '任務已進入進行中。'
+                : `實際開始者：${personLabel(task.started_by)}`}
+            </p>
+          </div>
+        )}
         {failure && <TaskListLink back={back} />}
       </>
     )
@@ -210,6 +219,7 @@ export default function StartAction({
 
   // 已完成或已取消：不提供開始操作（FUI-R04）。
   if (task.status !== 'PENDING') {
+    if (task.status === 'COMPLETED' && !failure) return null
     return (
       <>
         {failure ? (
@@ -220,7 +230,7 @@ export default function StartAction({
         ) : (
           <p>
             {task.status === 'COMPLETED'
-              ? '查核已完成，可查看需求。'
+              ? '查核已完成。'
               : `任務已取消，可查看需求。${
                   task.cancellation_reason
                     ? `取消原因：${task.cancellation_reason}`

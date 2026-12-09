@@ -85,7 +85,7 @@ page.on('response', (response) => {
   }
 })
 
-/** 桌面與 360px 各存一張淺色截圖，並確認沒有水平捲動。 */
+/** 儲存桌面、舊行動檢查點與 375×667 雙主題流程畫面。 */
 async function snap(name) {
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 960 })
@@ -108,6 +108,36 @@ async function snap(name) {
       findings.push({ id: 'horizontal-overflow', stage: name, ...dimensions })
     }
   }
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value
+    }, theme)
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        }),
+    )
+    const nameWithTheme = `${name}-375-${theme}`
+    await page.screenshot({
+      path: path.join(output, `${nameWithTheme}.png`),
+      fullPage: true,
+    })
+    screenshots.push(`${nameWithTheme}.png`)
+    const dimensions = await page.evaluate(() => ({
+      width: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+    }))
+    if (dimensions.scroll > dimensions.width) {
+      findings.push({
+        id: 'horizontal-overflow',
+        stage: nameWithTheme,
+        ...dimensions,
+      })
+    }
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.theme)
   await page.setViewportSize({ width: 1280, height: 960 })
 }
 
@@ -219,21 +249,34 @@ async function assertTouchTargets(name) {
   await page.setViewportSize({ width: 1280, height: 960 })
 }
 
-/** 上傳一張現場照片並同時佐證兩個項次；走畫面的選檔器。 */
-async function uploadPhoto(caption) {
+/** 走畫面的選檔器，可由清單入口或預檢的指定項次入口拍攝。 */
+async function uploadPhoto(caption, { fromCheck = false, point } = {}) {
   const picker = page.waitForEvent('filechooser')
-  await page
-    .getByRole('button', { name: /拍照/ })
-    .first()
-    .click()
+  if (fromCheck) {
+    await page.getByRole('button', { name: '去補拍' }).first().click()
+  } else {
+    await page.getByRole('button', { name: /拍照|補拍/ }).first().click()
+  }
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
-  await page.getByRole('button', { name: '確認', exact: true }).click()
-  await page.getByRole('checkbox', { name: /排水橫管坡度/ }).check()
-  await page.getByRole('checkbox', { name: /支撐吊架間距/ }).check()
+  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
+  if (fromCheck) {
+    const selected = page.getByRole('checkbox', { name: point })
+    assert.equal(await selected.isChecked(), true)
+  } else {
+    await page.getByRole('checkbox', { name: /排水橫管坡度/ }).check()
+    await page.getByRole('checkbox', { name: /支撐吊架間距/ }).check()
+  }
   await page.getByLabel(/照片註記/).fill(caption)
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
   await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  if (fromCheck) {
+    await answerHeading(point).waitFor()
+    await page
+      .getByRole('button', { name: '儲存並回完成前檢查', exact: true })
+      .click()
+    await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
+  }
 }
 
 /** 作答畫面的項次標題；照片區也有同名標題，必須限定在結果區。 */
@@ -248,9 +291,14 @@ function measure(label) {
     .getByLabel(label)
 }
 
-/** 最後一個項次儲存後會自動回到清單。 */
+/** 等待作答頁返回項次結果清單。 */
 async function answerList() {
   await page.getByRole('heading', { name: '查核結果' }).waitFor()
+}
+
+/** 最後一個項次儲存後直接進入完成前檢查。 */
+async function completionCheck() {
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
 }
 
 async function backToList() {
@@ -317,7 +365,7 @@ try {
   await assertTouchTargets('answer screen')
 
   // 故意漏填：欄位旁顯示錯誤並聚焦第一個錯誤欄位。
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
   await page.getByText('請填寫此欄位。').first().waitFor()
   const focus = await page.evaluate(() => ({
     focused: document.activeElement?.getAttribute('data-error-path'),
@@ -351,7 +399,7 @@ try {
   await measure(/實測坡度/).fill('0.5')
   await page.getByLabel(/嚴重度/).selectOption('MODERATE')
   await page.getByLabel(/^註解/).fill('DEMO 坡度偏小，需調整固定件。')
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
   await answerHeading('支撐吊架間距').waitFor()
 
   // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
@@ -360,8 +408,9 @@ try {
   await page.getByText(/本項有未儲存的修改/).waitFor()
   ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
   await measure(/吊架間距/).fill('1.55')
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
-  await answerList()
+  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await completionCheck()
+  await backToList()
   await page.getByText('2／2 項已填').waitFor()
   await snap('04-field-all-answered')
   // 離開再回來：已儲存的作答仍在伺服器上。
@@ -369,7 +418,7 @@ try {
   await page.getByText('2／2 項已填').waitFor()
 
   // ── 2. 缺項被擋：照片不足（CMV-AC28）───────────────────────
-  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByRole('button', { name: /檢查並完成/ }).click()
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page.getByText(/還有 \d+ 個問題未完成/).waitFor()
   ledger.equal(
@@ -377,17 +426,21 @@ try {
     'blocked check lists photo shortage and hides confirm',
     [
       (await page.getByText(/還差 \d+ 張照片/).count()) >= 1,
-      await page.getByRole('button', { name: '確認完成', exact: true }).count(),
+      await page.getByRole('button', { name: '確認完成', exact: true }).isDisabled(),
     ],
-    [true, 0],
+    [true, true],
   )
   await snap('05-field-check-blocked-photos')
 
   // ── 3. 補齊：上傳照片，再檢查完成 ───────────────────────────────
-  await backToList()
-  await uploadPhoto('DEMO-走查-1')
-  await uploadPhoto('DEMO-走查-2')
-  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await uploadPhoto('DEMO-走查-1', {
+    fromCheck: true,
+    point: /排水橫管坡度/,
+  })
+  await uploadPhoto('DEMO-走查-2', {
+    fromCheck: true,
+    point: /支撐吊架間距/,
+  })
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page.getByText(/資料齊全/).waitFor()
   await page.getByText(/不符合\s*1\s*項/).waitFor()
@@ -697,28 +750,35 @@ try {
   await fieldOpenTask()
   await page.getByText('0／2 項已填').waitFor()
   await snap('19-field-reinspection-needed')
-  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByRole('button', { name: /檢查並完成/ }).click()
   await page.getByText(/還有 \d+ 個問題未完成/).waitFor()
   ledger.equal(
     'AC21',
     'completion is blocked until the changed item is answered again',
-    await page.getByRole('button', { name: '確認完成', exact: true }).count(),
-    0,
+    await page.getByRole('button', { name: '確認完成', exact: true }).isDisabled(),
+    true,
   )
-  await page.getByRole('button', { name: '前往填寫' }).first().click()
+  await page.getByRole('button', { name: '去填寫' }).first().click()
   await answerHeading('排水橫管坡度').waitFor()
   await measure(/管線編號/).fill('DEMO-P01')
   await measure(/實測坡度/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
+  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
+  await page.getByRole('button', { name: '去填寫' }).click()
   await answerHeading('支撐吊架間距').waitFor()
   await measure(/吊架間距/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
-  await answerList()
-  await uploadPhoto('DEMO-補查-1')
-  await uploadPhoto('DEMO-補查-2')
-  await page.getByRole('button', { name: '檢查並完成任務' }).click()
+  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await completionCheck()
+  await uploadPhoto('DEMO-補查-1', {
+    fromCheck: true,
+    point: /排水橫管坡度/,
+  })
+  await uploadPhoto('DEMO-補查-2', {
+    fromCheck: true,
+    point: /支撐吊架間距/,
+  })
   await page.getByText(/資料齊全/).waitFor()
   await snap('20-field-recheck-ready')
 

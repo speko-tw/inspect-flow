@@ -177,8 +177,16 @@ export function PhotoEditor({
         <Button disabled={busy} onClick={onCancel} type="button">
           取消
         </Button>
-        <h2 id="evidence-editor-title" ref={heading} tabIndex={-1}>
+        <h2
+          aria-label="編修現場照片"
+          id="evidence-editor-title"
+          ref={heading}
+          tabIndex={-1}
+        >
           編修現場照片
+          <span aria-hidden="true" className="evidence-step">
+            1／2
+          </span>
         </h2>
         <Button
           loading={busy}
@@ -187,7 +195,7 @@ export function PhotoEditor({
           type="button"
           variant="primary"
         >
-          確認
+          下一步：歸屬與註記
         </Button>
       </div>
       <div className="evidence-editor-body">

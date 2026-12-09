@@ -39,7 +39,9 @@ it.each([227, 1200])('照片短邊 %i 的提示不阻擋確認上傳', (edge) =>
   expect(Boolean(screen.queryByText('照片太小，標示不會合成'))).toBe(
     edge === 227,
   )
-  expect(screen.getByRole('button', { name: '確認' })).toBeEnabled()
+  expect(
+    screen.getByRole('button', { name: '下一步：歸屬與註記' }),
+  ).toBeEnabled()
 })
 
 it('驗證錯誤出現時捲動並聚焦錯誤訊息', () => {
