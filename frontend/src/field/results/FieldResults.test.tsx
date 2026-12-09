@@ -457,6 +457,79 @@ describe('現場逐項結果', () => {
     ).toBeVisible()
   })
 
+  it('待重查項目的缺項與項次缺項合併，不顯示無法操作的「項次 —」', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/completion-check')) {
+        return Response.json({
+          ready: false,
+          problems: [
+            { item_id: 'item-1', point_id: null, kind: 'needs_reinspection' },
+            { item_id: 'item-1', point_id: 'point-1', kind: 'result_missing' },
+          ],
+          summary: {
+            point_count: 1,
+            answered_count: 0,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(table)
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    const heading = await screen.findByRole('heading', {
+      name: '還有 1 個問題未完成',
+    })
+    const region = heading.closest('.field-result-area') as HTMLElement
+    expect(within(region).queryByText(/項次 —/)).toBeNull()
+    expect(within(region).getByText(/項次 1：防火填塞尚未填寫/)).toBeVisible()
+    expect(
+      within(region).getAllByRole('button', { name: '前往填寫' }),
+    ).toHaveLength(1)
+  })
+
+  it('項目層級缺項沒有項次可補時，以白話說明且不放前往按鈕', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/completion-check')) {
+        return Response.json({
+          ready: false,
+          problems: [
+            { item_id: 'item-1', point_id: null, kind: 'needs_reinspection' },
+          ],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 1,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(table)
+    })
+    renderResults(task, fetcher)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '檢查並完成任務' }),
+    )
+    const heading = await screen.findByRole('heading', {
+      name: '還有 1 個問題未完成',
+    })
+    const region = heading.closest('.field-result-area') as HTMLElement
+    expect(
+      within(region).getByText(
+        '查核項目「示範查核項目」因標準變更需要重新查核，請聯絡內業人員。',
+      ),
+    ).toBeVisible()
+    expect(within(region).queryByText(/項次 —/)).toBeNull()
+    expect(
+      within(region).queryByRole('button', { name: '前往填寫' }),
+    ).toBeNull()
+  })
+
   it('首次完成確認驗證代登姓名並聚焦欄位', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/completion-check')) {
