@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tomllib
+import traceback
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -519,7 +520,8 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
 
     `path` 為 None 代表未設定環境變數（通用模式）。各步驟已各自處理
     預期的錯誤；這裡是最後一道保險：任何漏網的例外都退回通用模式並
-    記 ERROR（只含型別名），絕不讓顯示用設定拖垮啟動（SUP-R31）。
+    記 ERROR（型別名加最內層 frame 的檔名:行號與函式名，不含例外訊息，
+    因為訊息可能夾帶設定內容），絕不讓顯示用設定拖垮啟動（SUP-R31）。
     """
     try:
         return _evaluate(path)
@@ -530,11 +532,20 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
                 Issue(
                     "error",
                     str(path),
-                    f"載入時發生非預期的錯誤（{type(exc).__name__}），"
-                    "已改用通用模式",
+                    f"載入時發生非預期的錯誤（{type(exc).__name__}，"
+                    f"{_innermost_frame(exc)}），已改用通用模式",
                 )
             ],
         )
+
+
+def _innermost_frame(exc: BaseException) -> str:
+    """例外最內層 frame 的「檔名:行號 函式名」，供除錯定位；不含訊息。"""
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return "位置不明"
+    last = frames[-1]
+    return f"{Path(last.filename).name}:{last.lineno} {last.name}"
 
 
 def _evaluate(path: Path | None) -> LoadedDeployment:

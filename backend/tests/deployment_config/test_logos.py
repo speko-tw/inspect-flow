@@ -345,6 +345,15 @@ def png_with_broken_exif() -> bytes:
     return png[:at] + chunk + png[at:]
 
 
+def webp_with_broken_exif() -> bytes:
+    """WebP 的 EXIF 內容不是 TIFF（目前的 Pillow 同樣丟 SyntaxError）。"""
+    buffer = BytesIO()
+    Image.new("RGB", (320, 96), "navy").save(
+        buffer, "WEBP", exif=b"not a tiff"
+    )
+    return buffer.getvalue()
+
+
 def jpeg_with_broken_exif() -> bytes:
     """APP1「Exif」段後面接垃圾。"""
     jpeg = png_bytes(fmt="JPEG")
@@ -354,20 +363,18 @@ def jpeg_with_broken_exif() -> bytes:
 
 
 @pytest.mark.parametrize(
-    "content, expected_errors",
+    "content",
     [
-        # 這個版本的 Pillow 讀 EXIF 垃圾的 JPEG 不會丟例外（只警告），
-        # 所以只要求啟動不拋；PNG 的 eXIf 則會丟 SyntaxError。
-        (png_with_broken_exif(), ["branding.logo"]),
-        (jpeg_with_broken_exif(), []),
+        png_with_broken_exif(),
+        jpeg_with_broken_exif(),
+        webp_with_broken_exif(),
     ],
-    ids=["png", "jpeg"],
+    ids=["png", "jpeg", "webp"],
 )
 def test_sup_ac26_undecodable_logo_never_blocks_startup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     content: bytes,
-    expected_errors: list[str],
 ) -> None:
     """Pillow 的非預期例外只代表「沒有這張 Logo」，不得讓啟動失敗。"""
     from app.main import create_app
@@ -382,7 +389,8 @@ def test_sup_ac26_undecodable_logo_never_blocks_startup(
     app = create_app()
 
     loaded = app.state.deployment
-    assert error_paths(loaded) == expected_errors
+    # 損壞 EXIF 是否丟例外因 Pillow 版本而異，所以不斷言有無錯誤，
+    # 只要求啟動不拋，且名稱等其他設定照常套用。
     assert loaded.applied and loaded.config.identity.display_name == "示範公司"
 
 
@@ -394,7 +402,7 @@ def test_sup_ac26_broken_exif_png_is_reported_by_type_name_only(
     loaded = load(tmp_path)
 
     assert error_paths(loaded) == ["branding.logo"]
-    assert loaded.errors[0].reason == "無法解碼這張影像（SyntaxError）"
+    assert loaded.errors[0].reason.startswith("無法解碼這張影像（")
     assert "not a tiff" not in loaded.errors[0].reason
     assert loaded.logos == {}
 
@@ -438,7 +446,9 @@ def test_corrupt_non_svg_text_that_looks_like_svg_gets_the_svg_message(
 
 
 def test_unexpected_loader_failure_falls_back_to_generic_mode(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     from app.deployment_config import loader
     from app.main import create_app
@@ -450,9 +460,27 @@ def test_unexpected_loader_failure_falls_back_to_generic_mode(
     monkeypatch.setattr(loader, "_evaluate", explode)
     monkeypatch.setenv(ENV_VAR, str(path))
 
-    app = create_app()
+    with caplog.at_level(logging.INFO, logger="app.deployment_config"):
+        app = create_app()
 
     loaded = app.state.deployment
     assert not loaded.applied
-    assert "RuntimeError" in loaded.errors[0].reason
-    assert "SENTINEL" not in loaded.errors[0].reason
+    reason = loaded.errors[0].reason
+    assert "RuntimeError" in reason and "test_logos.py:" in reason
+    assert "explode" in reason
+    assert "SENTINEL" not in reason
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert errors and "RuntimeError" in errors[0].getMessage()
+    assert "SENTINEL" not in caplog.text
+
+
+def test_sup_ac26_broken_exif_webp_is_reported_without_a_traceback(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "logo.png").write_bytes(webp_with_broken_exif())
+
+    loaded = load(tmp_path)
+
+    assert error_paths(loaded) == ["branding.logo"]
+    assert loaded.errors[0].reason.startswith("無法解碼這張影像（")
+    assert "not a tiff" not in loaded.errors[0].reason
