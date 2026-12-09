@@ -1056,7 +1056,11 @@ describe('專案範本套用與存為範本（#429）', () => {
     expect(successNotice).toHaveTextContent(
       '已將「改名後的查核」存入「建築工程 / 電氣」。',
     )
-    expect(scrollIntoView.mock.contexts).toContain(successNotice)
+    // 捲動揭露與聚焦一樣在 Notice 的 useEffect；findBy 回傳時 effect 可能
+    // 還沒跑，同步斷言會在 CI 負載高時偶發失敗（#981）。
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
     // 成功後只留頁首的返回連結，不再多一個同名按鈕（#516）。
     expect(screen.getAllByRole('link', { name: '返回查核項目' })).toHaveLength(
       1,

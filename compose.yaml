@@ -68,6 +68,8 @@ services:
       INSPECTFLOW_BASE_PATH: ${INSPECTFLOW_BASE_PATH:-}
       INSPECTFLOW_ALLOWED_ORIGINS: ${INSPECTFLOW_ALLOWED_ORIGINS:-}
       INSPECTFLOW_ENABLE_API_DOCS: ${INSPECTFLOW_ENABLE_API_DOCS:-}
+      # SUP-R28：容器內設定檔路徑；留空為通用模式。
+      INSPECTFLOW_DEPLOYMENT_CONFIG: ${INSPECTFLOW_DEPLOYMENT_CONFIG:-}
       # YAML 續行不插入空白，讓巢狀插值保持完整並符合行寬限制。
       INSPECTFLOW_FORWARDED_ALLOW_IPS: "\
         ${INSPECTFLOW_FORWARDED_ALLOW_IPS:-127.0.0.1,\
@@ -94,6 +96,11 @@ services:
       - ${INSPECTFLOW_DATA_DIR:-inspectflow-data}:/data${INSPECTFLOW_SELINUX:-}
       - "${INSPECTFLOW_UPLOADS_DIR:-inspectflow-uploads}:\
         /uploads${INSPECTFLOW_SELINUX:-}"
+      # DPL-R10：使用單位設定檔與 Logo 放同一個資料夾，唯讀只掛給 app。
+      # 掛資料夾而非單檔：Docker 對不存在的單檔會建成同名資料夾。
+      # SELinux 用獨立變數，不與資料目錄的 INSPECTFLOW_SELINUX 混用。
+      - "${INSPECTFLOW_CONFIG_DIR:-./config}:\
+        /config:ro${INSPECTFLOW_CONFIG_SELINUX:-}"
     depends_on:
       initialize:
         condition: service_completed_successfully
