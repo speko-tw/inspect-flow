@@ -1,0 +1,417 @@
+{
+  "result": "PASS",
+  "run": {
+    "commit": "a140e127d56de108bd0eff22f62c364799988096",
+    "dirty": false,
+    "date": "2026-12-08T17:36:29.287Z"
+  },
+  "knownDeviations": [],
+  "untrackedFindings": [],
+  "screenshots": [
+    "01-field-results-empty-1280.png",
+    "01-field-results-empty-360.png",
+    "02-field-answer-initial-1280.png",
+    "02-field-answer-initial-360.png",
+    "03-field-answer-errors-1280.png",
+    "03-field-answer-errors-360.png",
+    "04-field-all-answered-1280.png",
+    "04-field-all-answered-360.png",
+    "05-field-check-blocked-photos-1280.png",
+    "05-field-check-blocked-photos-360.png",
+    "06-field-check-ready-1280.png",
+    "06-field-check-ready-360.png",
+    "07-field-complete-confirm-1280.png",
+    "07-field-complete-confirm-360.png",
+    "08-field-completed-1280.png",
+    "08-field-completed-360.png",
+    "09-field-correction-reason-required-1280.png",
+    "09-field-correction-reason-required-360.png",
+    "10-field-corrected-1280.png",
+    "10-field-corrected-360.png",
+    "11-field-list-has-defects-1280.png",
+    "11-field-list-has-defects-360.png",
+    "12-office-results-issues-1280.png",
+    "12-office-results-issues-360.png",
+    "13-office-result-detail-1280.png",
+    "13-office-result-detail-360.png",
+    "14-office-follow-up-photo-required-1280.png",
+    "14-office-follow-up-photo-required-360.png",
+    "15-office-improved-1280.png",
+    "15-office-improved-360.png",
+    "16-office-corrected-1280.png",
+    "16-office-corrected-360.png",
+    "16b-office-plan-has-defects-1280.png",
+    "16b-office-plan-has-defects-360.png",
+    "17-office-standard-change-confirm-1280.png",
+    "17-office-standard-change-confirm-360.png",
+    "17b-office-standard-changed-1280.png",
+    "17b-office-standard-changed-360.png",
+    "18-office-needs-reinspection-1280.png",
+    "18-office-needs-reinspection-360.png",
+    "19-field-reinspection-needed-1280.png",
+    "19-field-reinspection-needed-360.png",
+    "20-field-recheck-ready-1280.png",
+    "20-field-recheck-ready-360.png",
+    "20b-field-proxy-inspector-required-1280.png",
+    "20b-field-proxy-inspector-required-360.png",
+    "20c-field-proxy-external-name-required-1280.png",
+    "20c-field-proxy-external-name-required-360.png",
+    "20d-field-proxy-member-selected-1280.png",
+    "20d-field-proxy-member-selected-360.png",
+    "21-field-recompleted-1280.png",
+    "21-field-recompleted-360.png",
+    "21b-field-proxy-corrected-1280.png",
+    "21b-field-proxy-corrected-360.png",
+    "21c-field-member-corrected-1280.png",
+    "21c-field-member-corrected-360.png",
+    "22-office-recompleted-1280.png",
+    "22-office-recompleted-360.png"
+  ],
+  "findings": [],
+  "acChecks": [
+    {
+      "ac": "AC27",
+      "name": "task detail shows no ids or hashes",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "no outcome is preselected",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "NA reason appears only for NA; severity hidden",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "PASS shows no severity, comment or NA reason",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "severity and comment appear only for FAIL",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "answer screen: touch targets >= 44px at 360px",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "an invalid field is focused",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "invalid fields are marked",
+      "ok": true
+    },
+    {
+      "ac": "AC27",
+      "name": "unsaved answer blocks leaving the answer screen",
+      "ok": true
+    },
+    {
+      "ac": "AC28",
+      "name": "blocked check lists photo shortage and hides confirm",
+      "ok": true
+    },
+    {
+      "ac": "AC28",
+      "name": "server pre-check ready with fail_count 1",
+      "ok": true
+    },
+    {
+      "ac": "AC28",
+      "name": "completed field view is read-only with defect badge",
+      "ok": true
+    },
+    {
+      "ac": "AC31",
+      "name": "field results read back through the real API",
+      "ok": true
+    },
+    {
+      "ac": "AC29",
+      "name": "correction form cannot change outcome or severity",
+      "ok": true
+    },
+    {
+      "ac": "AC29",
+      "name": "numeric correction without reason is rejected beside the field",
+      "ok": true
+    },
+    {
+      "ac": "AC29",
+      "name": "saved correction shows the latest content",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
+      "name": "after reload the task list still renders task cards",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
+      "name": "after reload the completed task leaves the active list",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
+      "name": "field recent-completed list shows the defect badge",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
+      "name": "office results page shows the same defect badge",
+      "ok": true
+    },
+    {
+      "ac": "AC11",
+      "name": "first completion: has_defects true, defect_count 1, improved_count 0",
+      "ok": true
+    },
+    {
+      "ac": "AC30",
+      "name": "follow-up and correction are separate entries",
+      "ok": true
+    },
+    {
+      "ac": "AC30",
+      "name": "IMPROVED without photo is rejected beside the photo field",
+      "ok": true
+    },
+    {
+      "ac": "AC19",
+      "name": "improved count shows 已改善 1／1",
+      "ok": true
+    },
+    {
+      "ac": "AC17",
+      "name": "follow-up history keeps the registered entry with a photo",
+      "ok": true
+    },
+    {
+      "ac": "AC13",
+      "name": "field correction is flagged original inspector, office is not",
+      "ok": true
+    },
+    {
+      "ac": "AC33",
+      "name": "plan page task row shows defect badge and improved count",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "old results are voided and kept for office",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "task returns to IN_PROGRESS after a re-inspect standard change",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "voided results retained (including the improved follow-up target)",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "follow-up history is retained after voiding",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "completion is blocked until the changed item is answered again",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "candidates are exactly the project members, with key and name only",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "proxy without an actual inspector is rejected beside the field",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "external inspector without a name is rejected beside the field",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "choosing a project member hides the external name field",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "after re-inspection the task completes without a defect badge",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "office sees no red defect badge when active fails are zero",
+      "ok": true
+    },
+    {
+      "ac": "AC36",
+      "name": "after a proxy completion the chosen member is the original inspector and the member who typed it is not",
+      "ok": true
+    },
+    {
+      "ac": "AC21",
+      "name": "task is COMPLETED again with no active defects after re-inspection",
+      "ok": true
+    }
+  ],
+  "writes": [
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "PUT",
+      "status": 422,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "PUT",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "PUT",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/photos"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/photos"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id:complete"
+    },
+    {
+      "method": "PATCH",
+      "status": 422,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 204,
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id/follow-up-photos"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id/follow-ups"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/projects/:id/inspection-items/:id"
+    },
+    {
+      "method": "POST",
+      "status": 204,
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "PUT",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "PUT",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/photos"
+    },
+    {
+      "method": "POST",
+      "status": 201,
+      "path": "/api/v1/inspection-tasks/:id/photos"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id:complete"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 204,
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "PATCH",
+      "status": 200,
+      "path": "/api/v1/inspection-tasks/:id/results/:id"
+    },
+    {
+      "method": "POST",
+      "status": 204,
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "path": "/api/v1/auth/login"
+    }
+  ],
+  "errors": [],
+  "navigation": "login then UI clicks only (one reload to verify the task-list cache); API GET used for read-back; no API writes outside the UI"
+}
