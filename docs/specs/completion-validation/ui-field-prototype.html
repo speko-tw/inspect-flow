@@ -9,88 +9,112 @@
     <meta name="color-scheme" content="light dark" />
     <title>現場作答流程原型（照片併入項次）</title>
     <style>
-      /* 配色：淺色為預設；深色由系統設定或原型設定切換。
-         兩組變數必須同步修改，否則「跟隨系統」與「深色」會不一致。 */
-      :root {
-        --bg: #f2f5f9;
-        --card: #ffffff;
-        --text: #172033;
-        --muted: #536176;
-        --line: #d1dbea;
-        --field-line: #7d8aa0;
-        --primary: #06245f;
-        --on-primary: #ffffff;
-        --sel: #174f9a;
-        --on-sel: #ffffff;
-        --link: #0647a8;
-        --err: #a21c16;
-        --err-bg: #fff1f0;
-        --star: #c62828;
-        --ok: #12633f;
-        --ok-bg: #eaf7ef;
-        --warn: #6b4a00;
-        --warn-bg: #fff6d8;
-        --warn-line: #b78100;
-        --std-bg: #eef4ff;
-        --bar: #ffffff;
-        --scrim: rgba(10, 16, 28, 0.5);
-        --head: #06245f;
-        --gold: #d8b400;
+      /* 配色沿用 frontend/src/styles/tokens.css 的 token 名稱與色值
+         （只取本原型用到的），原型自己的短名稱只是別名。tokens.css
+         調整時這裡要同步，否則原型與正式畫面會長得不一樣。 */
+      :root,
+      :root[data-theme="light"] {
         color-scheme: light;
+        --color-brand-primary: #002060;
+        --color-brand-accent: #ffc200;
+        --color-bg-page: #f3f6fa;
+        --color-bg-surface: #ffffff;
+        --color-bg-muted: #eaf0f7;
+        --color-text-primary: #101828;
+        --color-text-secondary: #536174;
+        --color-border: #d4dce7;
+        --color-border-control: #7d8a9a;
+        --color-focus: #1670a6;
+        --color-link: #174f9b;
+        --color-action-primary: #002060;
+        --color-text-on-primary: #ffffff;
+        --color-status-success: #176b3a;
+        --color-status-success-bg: #e6f5eb;
+        --color-status-warning: #765000;
+        --color-status-warning-bg: #fff3cf;
+        --color-status-danger: #a12b25;
+        --color-status-danger-bg: #fff0ed;
+        --color-status-info: #00577d;
+        --color-status-info-bg: #e5f4fb;
+        --color-status-neutral: #46566b;
+        --color-status-neutral-bg: #edf1f5;
       }
       @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]) {
-          --bg: #131a25;
-          --card: #1d2635;
-          --text: #e7ebf2;
-          --muted: #aab5c5;
-          --line: #37445a;
-          --field-line: #7f8ea6;
-          --primary: #2f6bd0;
-          --on-primary: #ffffff;
-          --sel: #8ab4f8;
-          --on-sel: #0b1a33;
-          --link: #8ab4f8;
-          --err: #ffb4ab;
-          --err-bg: #3b211f;
-          --star: #ff8a80;
-          --ok: #a6e3bd;
-          --ok-bg: #123522;
-          --warn: #ffe39a;
-          --warn-bg: #3b3215;
-          --warn-line: #d4a72c;
-          --std-bg: #1a2a45;
-          --bar: #1d2635;
-          --scrim: rgba(0, 0, 0, 0.6);
-          --head: #0b2a66;
+        :root:not([data-theme]) {
           color-scheme: dark;
+          --color-bg-page: #0b1422;
+          --color-bg-surface: #111f32;
+          --color-bg-muted: #1c3049;
+          --color-text-primary: #eff4fb;
+          --color-text-secondary: #b8c5d6;
+          --color-border: #344960;
+          --color-border-control: #8298b2;
+          --color-focus: #82c9f2;
+          --color-link: #aad0ff;
+          --color-action-primary: #8cc4ff;
+          --color-text-on-primary: #0b1422;
+          --color-status-success: #8de1aa;
+          --color-status-success-bg: #153b2a;
+          --color-status-warning: #ffda82;
+          --color-status-warning-bg: #45371a;
+          --color-status-danger: #ffaaa0;
+          --color-status-danger-bg: #482722;
+          --color-status-info: #9cddf3;
+          --color-status-info-bg: #15384b;
+          --color-status-neutral: #c2cfdd;
+          --color-status-neutral-bg: #283a4e;
         }
       }
       :root[data-theme="dark"] {
-        --bg: #131a25;
-        --card: #1d2635;
-        --text: #e7ebf2;
-        --muted: #aab5c5;
-        --line: #37445a;
-        --field-line: #7f8ea6;
-        --primary: #2f6bd0;
-        --on-primary: #ffffff;
-        --sel: #8ab4f8;
-        --on-sel: #0b1a33;
-        --link: #8ab4f8;
-        --err: #ffb4ab;
-        --err-bg: #3b211f;
-        --star: #ff8a80;
-        --ok: #a6e3bd;
-        --ok-bg: #123522;
-        --warn: #ffe39a;
-        --warn-bg: #3b3215;
-        --warn-line: #d4a72c;
-        --std-bg: #1a2a45;
-        --bar: #1d2635;
-        --scrim: rgba(0, 0, 0, 0.6);
-        --head: #0b2a66;
         color-scheme: dark;
+        --color-bg-page: #0b1422;
+        --color-bg-surface: #111f32;
+        --color-bg-muted: #1c3049;
+        --color-text-primary: #eff4fb;
+        --color-text-secondary: #b8c5d6;
+        --color-border: #344960;
+        --color-border-control: #8298b2;
+        --color-focus: #82c9f2;
+        --color-link: #aad0ff;
+        --color-action-primary: #8cc4ff;
+        --color-text-on-primary: #0b1422;
+        --color-status-success: #8de1aa;
+        --color-status-success-bg: #153b2a;
+        --color-status-warning: #ffda82;
+        --color-status-warning-bg: #45371a;
+        --color-status-danger: #ffaaa0;
+        --color-status-danger-bg: #482722;
+        --color-status-info: #9cddf3;
+        --color-status-info-bg: #15384b;
+        --color-status-neutral: #c2cfdd;
+        --color-status-neutral-bg: #283a4e;
+      }
+      :root {
+        --bg: var(--color-bg-page);
+        --card: var(--color-bg-surface);
+        --alt: var(--color-bg-muted);
+        --text: var(--color-text-primary);
+        --muted: var(--color-text-secondary);
+        --line: var(--color-border);
+        --field-line: var(--color-border-control);
+        --primary: var(--color-action-primary);
+        --on-primary: var(--color-text-on-primary);
+        --link: var(--color-link);
+        --focus: var(--color-focus);
+        --err: var(--color-status-danger);
+        --err-bg: var(--color-status-danger-bg);
+        --ok: var(--color-status-success);
+        --ok-bg: var(--color-status-success-bg);
+        --warn: var(--color-status-warning);
+        --warn-bg: var(--color-status-warning-bg);
+        --info: var(--color-status-info);
+        --info-bg: var(--color-status-info-bg);
+        --neu: var(--color-status-neutral);
+        --neu-bg: var(--color-status-neutral-bg);
+        --star: var(--color-status-danger);
+        --head: var(--color-brand-primary);
+        --gold: var(--color-brand-accent);
+        --scrim: rgba(0, 0, 0, 0.55);
       }
       * {
         box-sizing: border-box;
@@ -126,7 +150,7 @@
         line-height: 1.35;
       }
       :focus-visible {
-        outline: 3px solid var(--sel);
+        outline: 3px solid var(--focus);
         outline-offset: 2px;
       }
       .sr {
@@ -175,6 +199,9 @@
       .seg.c4 {
         grid-template-columns: repeat(4, 1fr);
       }
+      .seg.c2 {
+        grid-template-columns: 1fr 1fr;
+      }
       .seg button,
       #jump,
       .tool {
@@ -187,30 +214,48 @@
         text-align: left;
         cursor: pointer;
       }
-      .seg.c4 button {
+      .seg.c4 button,
+      .seg.c2 button {
         text-align: center;
         padding: 6px 2px;
       }
       #jump {
         width: 100%;
       }
+      /* 選中狀態：與任務篩選同一套（主色外框＋主色字＋muted 底），
+         再加粗字與 ✓，深色模式也看得出來。用 inset 陰影補粗外框，
+         避免選取時按鈕尺寸跳動。 */
       .seg button[aria-pressed="true"],
       .seg button[aria-checked="true"],
-      .chip[aria-checked="true"] {
-        background: var(--sel);
-        color: var(--on-sel);
-        border-color: var(--sel);
-        font-weight: 700;
+      .chip[aria-checked="true"],
+      .group button[aria-checked="true"] {
+        border-color: var(--primary);
+        box-shadow: inset 0 0 0 1px var(--primary);
+        color: var(--primary);
+        background: var(--alt);
+        font-weight: 800;
       }
       .seg button[aria-pressed="true"]::after,
       .seg button[aria-checked="true"]::after,
-      .chip[aria-checked="true"]::after {
+      .chip[aria-checked="true"]::after,
+      .group button[aria-checked="true"]::after {
         content: " ✓";
       }
       #proto .hintp {
         margin-top: 10px;
         font-size: 0.85rem;
         color: var(--muted);
+      }
+      .chosen {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 0 6px;
+        border: 1px solid var(--ok);
+        border-radius: 4px;
+        background: var(--ok-bg);
+        color: var(--ok);
+        font-size: 0.75rem;
+        font-weight: 700;
       }
 
       /* 手機外框 */
@@ -229,7 +274,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        border-bottom: 2px solid var(--gold);
+        border-bottom: 3px solid var(--gold);
       }
       .appbar strong {
         font-size: 1rem;
@@ -269,7 +314,7 @@
         #proto summary {
           display: none;
         }
-        /* frame 不捲動並建立 transform，讓 fixed 的面板與提示
+        /* frame 不捲動並建立 transform，讓 fixed 的面板
            以手機外框為基準；內層 #phone 才是捲動區。 */
         #frame {
           position: relative;
@@ -299,7 +344,18 @@
         margin: 0 0 12px;
       }
       .card.std {
-        background: var(--std-bg);
+        background: var(--alt);
+      }
+      /* 項次頁用段距與細線分段，不再一段一個外框卡片 */
+      .sec {
+        margin: 0 0 18px;
+      }
+      .sec + .sec {
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+      }
+      .sec > h2 {
+        margin-bottom: 10px;
       }
       .top {
         display: flex;
@@ -317,6 +373,12 @@
         font-weight: 600;
         padding: 0 4px;
         cursor: pointer;
+        text-align: left;
+      }
+      .std .linkbtn {
+        min-height: 36px;
+        padding: 0;
+        font-size: 0.9rem;
       }
       .muted {
         color: var(--muted);
@@ -342,6 +404,7 @@
         background: var(--primary);
         color: var(--on-primary);
         border-color: var(--primary);
+        border-width: 2px;
       }
       .btn:disabled {
         opacity: 0.5;
@@ -351,15 +414,18 @@
         min-height: 44px;
         padding: 6px 12px;
       }
+      /* 狀態標籤：外框矩形、五種變體，與 frontend 的 .badge 同一形狀 */
       .badge {
         display: inline-block;
-        border: 1px solid var(--field-line);
-        border-radius: 6px;
-        padding: 1px 8px;
-        font-size: 0.85rem;
-        font-weight: 600;
+        border: 1px solid var(--neu);
+        border-radius: 4px;
+        padding: 2px 8px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        line-height: 1.4;
         white-space: nowrap;
-        color: var(--muted);
+        background: var(--neu-bg);
+        color: var(--neu);
       }
       .badge.ok {
         border-color: var(--ok);
@@ -372,9 +438,20 @@
         color: var(--err);
       }
       .badge.warn {
-        border-color: var(--warn-line);
+        border-color: var(--warn);
         background: var(--warn-bg);
         color: var(--warn);
+      }
+      .badge.info {
+        border-color: var(--info);
+        background: var(--info-bg);
+        color: var(--info);
+      }
+      .badges {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
       }
       .req {
         color: var(--star);
@@ -398,6 +475,7 @@
       }
       input[type="text"],
       input[inputmode],
+      select.sel,
       textarea {
         width: 100%;
         min-height: 48px;
@@ -450,17 +528,26 @@
         font-weight: 600;
         cursor: pointer;
       }
-      .group button[aria-checked="true"] {
-        background: var(--sel);
-        color: var(--on-sel);
-        border-color: var(--sel);
-        font-weight: 800;
-      }
-      .group button[aria-checked="true"]::after {
-        content: " ✓";
-      }
       .sub {
         margin-top: 14px;
+      }
+      /* 成功訊息就地顯示、不自動消失（UDS-R18），下次相關操作才清除 */
+      .notice {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        border: 1px solid var(--ok);
+        background: var(--ok-bg);
+        color: var(--ok);
+        border-radius: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        font-weight: 600;
+      }
+      .notice .btn {
+        color: var(--text);
       }
 
       /* 清單列 */
@@ -486,7 +573,7 @@
         width: 28px;
         height: 28px;
         border-radius: 50%;
-        background: var(--std-bg);
+        background: var(--alt);
         border: 1px solid var(--line);
         display: grid;
         place-items: center;
@@ -590,13 +677,21 @@
       .stamp {
         position: absolute;
         z-index: 1;
-        max-width: 72%;
-        background: rgba(0, 0, 0, 0.6);
+        max-width: 78%;
+        background: rgba(0, 0, 0, 0.62);
         color: #fff;
         font-size: 0.68rem;
         line-height: 1.3;
         padding: 3px 6px;
         border-radius: 4px;
+      }
+      /* 縮圖上的標示只是預覽：現場版本身保持乾淨（FEV-R23） */
+      .tb .stamp,
+      .preview.sm .stamp {
+        font-size: 0.48rem;
+        line-height: 1.2;
+        padding: 1px 3px;
+        max-width: 96%;
       }
       .stamp.tl {
         left: 6px;
@@ -614,8 +709,29 @@
         right: 6px;
         bottom: 6px;
       }
-      .preview.sm .stamp {
-        display: none;
+      .tb .stamp.tl,
+      .tb .stamp.bl,
+      .preview.sm .stamp.tl,
+      .preview.sm .stamp.bl {
+        left: 2px;
+      }
+      .tb .stamp.tr,
+      .tb .stamp.br,
+      .preview.sm .stamp.tr,
+      .preview.sm .stamp.br {
+        right: 2px;
+      }
+      .tb .stamp.tl,
+      .tb .stamp.tr,
+      .preview.sm .stamp.tl,
+      .preview.sm .stamp.tr {
+        top: 2px;
+      }
+      .tb .stamp.bl,
+      .tb .stamp.br,
+      .preview.sm .stamp.bl,
+      .preview.sm .stamp.br {
+        bottom: 2px;
       }
       .tools {
         display: grid;
@@ -704,7 +820,7 @@
         bottom: 0;
         z-index: 5;
         margin-top: auto;
-        background: var(--bar);
+        background: var(--card);
         border-top: 1px solid var(--line);
         padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
       }
@@ -733,7 +849,7 @@
         background: var(--card);
       }
       .banner.warn {
-        border-color: var(--warn-line);
+        border-color: var(--warn);
         background: var(--warn-bg);
         color: var(--warn);
       }
@@ -771,7 +887,7 @@
         font-size: 0.88rem;
       }
 
-      /* 底部面板與提示：說明後果放在操作處附近，不放頁面頂端 */
+      /* 底部面板：說明後果放在操作處附近，不放頁面頂端 */
       #scrim {
         position: fixed;
         inset: 0;
@@ -795,24 +911,6 @@
         margin: 8px 0 14px;
         padding-left: 1.2em;
       }
-      #toastWrap {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 15;
-      }
-      #toast {
-        position: absolute;
-        left: 16px;
-        right: 16px;
-        bottom: calc(110px + env(safe-area-inset-bottom));
-        background: var(--ok-bg);
-        color: var(--ok);
-        border: 1px solid var(--ok);
-        border-radius: 10px;
-        padding: 10px 12px;
-        font-weight: 600;
-      }
     </style>
   </head>
   <body>
@@ -821,15 +919,19 @@
       <fieldset>
         <legend>項次頁順序</legend>
         <div class="seg" data-opt="order">
-          <button type="button" data-v="A">A　標準→實測→判定→照片</button>
+          <button type="button" data-v="A">
+            A　標準→實測→判定→照片<span class="chosen">負責人已選</span>
+          </button>
           <button type="button" data-v="B">B　標準→實測→照片→判定</button>
         </div>
       </fieldset>
       <fieldset>
         <legend>照片編修</legend>
         <div class="seg" data-opt="editor">
-          <button type="button" data-v="one">一屏合併</button>
-          <button type="button" data-v="two">兩階段（底部列）</button>
+          <button type="button" data-v="one">單頁合併</button>
+          <button type="button" data-v="two">
+            兩階段（底部列）<span class="chosen">負責人已選</span>
+          </button>
         </div>
       </fieldset>
       <fieldset>
@@ -858,7 +960,7 @@
         </button>
       </fieldset>
       <p class="hintp">
-        示範資料皆為虛構。切換順序與編修模式會立即套用到目前的畫面。
+        示範資料皆為虛構。負責人已選定 A 順序與兩階段編修，開關保留供對照。
       </p>
     </details>
     <div id="frame">
@@ -869,7 +971,6 @@
         </div>
         <div id="screen"></div>
       </div>
-      <div id="toastWrap"></div>
       <div id="layer"></div>
     </div>
 
@@ -879,6 +980,8 @@
       const PROJECT = "示範大樓機電工程";
       const TASK = "完成驗證走查任務";
       const GROUP = "排水管坡度檢查";
+      const PLACE = "一樓／A 棟機房";
+      const MEMBERS = ["陳大文", "林小美", "黃志明"];
       const ITEMS = [
         {
           id: 1,
@@ -918,6 +1021,8 @@
       const SEVERITY = ["輕微", "一般", "嚴重"];
       const CORNERS = { tl: "左上", tr: "右上", bl: "左下", br: "右下" };
       const MEASURE_KEYS = ["pipe", "slope", "gap"];
+      const NUM = /^-?\d+(\.\d+)?$/;
+      const PENDING_TIME = "上傳後以伺服器時間填入";
 
       const $ = (s, r = document) => r.querySelector(s);
       const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1004,25 +1109,32 @@
           nextPid: 1,
           ed: null,
           completed: false,
-          proxy: { on: false, name: "", err: "" },
+          proxy: { on: false, kind: "member", member: "", name: "", err: "" },
           corr: null,
           corr0: "",
           corrErr: {},
           log: [],
+          notice: null,
           sheetActs: [],
         };
       }
-      const OPT = { order: "A", editor: "one", theme: "auto" };
+      /* 負責人已選 A 順序與兩階段編修（2026-12-09），其餘開關供對照 */
+      const OPT = { order: "A", editor: "two", theme: "auto" };
       S = fresh();
 
       const count = (id) =>
         S.photos.filter((p) => p.items.includes(id)).length;
-      const short = (id) => Math.max(0, item(id).need - count(id));
+      /* 不適用的項次照片選填，不計入缺照片（CMV-R02、R08） */
+      const isNa = (id) => S.saved[id] && S.answers[id].verdict === "na";
+      const needOf = (id) => (isNa(id) ? 0 : item(id).need);
+      const short = (id) => Math.max(0, needOf(id) - count(id));
       const missingAnswers = () => ITEMS.filter((i) => !S.saved[i.id]);
       const missingPhotos = () => ITEMS.reduce((n, i) => n + short(i.id), 0);
       const overviewCount = () => S.photos.filter((p) => p.overview).length;
       const ngCount = () =>
-        ITEMS.filter((i) => S.answers[i.id].verdict === "ng").length;
+        ITEMS.filter(
+          (i) => S.saved[i.id] && S.answers[i.id].verdict === "ng",
+        ).length;
 
       /* 驗證：每個欄位獨立判斷，供「填好即清除錯誤」使用 */
       function check(key, d, it) {
@@ -1039,8 +1151,7 @@
         const f = it.fields.find((x) => x.key === key);
         if (!f || d.verdict === "na") return "";
         if (!v(d.m[key])) return `請填寫${f.label}。`;
-        if (f.num && !/^-?\d+(\.\d+)?$/.test(v(d.m[key])))
-          return `${f.label}請輸入數字。`;
+        if (f.num && !NUM.test(v(d.m[key]))) return `${f.label}請輸入數字。`;
         return "";
       }
       function keysFor(it, d) {
@@ -1058,25 +1169,32 @@
         `<p class="err" id="e-${id}" role="alert" ${msg ? "" : "hidden"}>${esc(
           msg || "",
         )}</p>`;
+      const noticeTop = () =>
+        S.notice && S.notice.at === "top"
+          ? `<div class="notice" role="status">✓ ${esc(S.notice.msg)}</div>`
+          : "";
       function imgStyle(p) {
         const sc = p.rot % 180 ? " scale(.75)" : "";
         return `transform:rotate(${p.rot}deg)${sc};filter:brightness(${
           1 + p.bright / 200
         })`;
       }
+      /* 圖層預覽：時間在上傳前不確定，所以寫「上傳後以伺服器時間填入」 */
       function stampHtml(p) {
         if (!p.layerOn) return "";
-        const name = p.items.length ? `項次 ${p.items[0]}` : "總覽";
-        return `<div class="stamp ${p.corner}">${PROJECT}<br>${GROUP}・${name}
-          <br>2026/12/09 14:32</div>`;
+        const t = p.uploaded ? "2026/12/09 14:32" : PENDING_TIME;
+        return `<div class="stamp ${p.corner}">${PROJECT}<br>${GROUP}<br>${t}
+          </div>`;
       }
       function thumb(p) {
         const to = p.items.map((i) => `項次 ${i}`);
         if (p.overview) to.push("總覽");
         return `<figure class="thumb"><div class="tb">
           <img alt="示意照片" src="${sceneUrl(p.scene)}"
-            style="${imgStyle(p)}"></div>
-          <figcaption>佐證：${to.join("、") || "—"}</figcaption></figure>`;
+            style="${imgStyle(p)}">${stampHtml(p)}</div>
+          <figcaption>${p.overview ? "" : "佐證："}${
+            to.join("、") || "—"
+          }</figcaption></figure>`;
       }
       function badgeVerdict(id) {
         if (!S.saved[id]) return `<span class="badge">未作答</span>`;
@@ -1087,6 +1205,8 @@
       }
       function badgePhoto(id) {
         const n = count(id);
+        if (isNa(id))
+          return `<span class="muted small">照片選填（${n} 張）</span>`;
         const m = item(id).need;
         return n >= m
           ? `<span class="count ok small">✓ 照片 ${n}／${m}</span>`
@@ -1101,19 +1221,19 @@
         const x = missingAnswers().length;
         const y = missingPhotos();
         const have = ITEMS.reduce(
-          (n, i) => n + Math.min(count(i.id), i.need),
+          (n, i) => n + Math.min(count(i.id), needOf(i.id)),
           0,
         );
-        const need = ITEMS.reduce((n, i) => n + i.need, 0);
+        const need = ITEMS.reduce((n, i) => n + needOf(i.id), 0);
         const label =
           x || y ? `檢查並完成（還差 ${x} 項、${y} 張）` : "檢查並完成";
         return `<div class="page">
           <div class="top"><span class="muted">‹ 任務</span>
-            <span class="badge warn">進行中</span></div>
+            <span class="badge info">進行中</span></div>${noticeTop()}
           <section class="card">
             <p class="muted small">${PROJECT}</p>
             <h1 style="font-size:1.25rem;margin:2px 0 6px">${TASK}</h1>
-            <p class="small muted">地點：一樓 A 棟機房</p>
+            <p class="small muted">地點：${PLACE}</p>
             <p style="margin-top:8px;font-weight:700">作答 ${ITEMS.length - x}／${
               ITEMS.length
             } 項・照片 ${have}／${need} 張</p>
@@ -1157,14 +1277,22 @@
         const d = S.draft;
         const E = S.errors;
         const last = ITEMS.indexOf(it) === ITEMS.length - 1;
+        const dNa = d.verdict === "na";
+        const n = count(it.id);
+        const need = dNa ? 0 : it.need;
+        const remain = Math.max(0, need - n);
         const standard = `<section class="card std">
           <h2>查核標準：${it.name}</h2>
           <p class="small" style="margin-top:4px">${it.criteria}</p>
-          <p class="small" style="margin-top:4px">照片需求：<strong>需
-            ${it.need} 張</strong></p></section>`;
-        const notNa = d.verdict !== "na";
-        const measure = `<section class="card">
-          <h2 style="margin-bottom:10px">實測</h2>
+          <p class="small" style="margin-top:4px">照片需求：<strong>${
+            dNa ? "不適用時選填" : `需 ${it.need} 張`
+          }</strong></p>
+          <button type="button" class="linkbtn" data-act="jump-photos">
+            本項照片 ${dNa ? `${n} 張（選填）` : `${n}／${need}`}・跳到照片 ↓
+          </button></section>`;
+        const notNa = !dNa;
+        const measure = `<section class="sec">
+          <h2>實測</h2>
           ${it.fields
             .map((f) => {
               const e = E[f.key] || "";
@@ -1196,8 +1324,8 @@
             <textarea id="f-${key}" data-k="${key}"
               ${E[key] ? 'aria-invalid="true"' : ""}>${esc(val)}</textarea>
             ${errP(key, E[key])}</div>`;
-        const verdict = `<section class="card">
-          <h2 style="margin-bottom:10px">判定${star}</h2>
+        const verdict = `<section class="sec">
+          <h2>判定${star}</h2>
           ${grp("verdict", Object.entries(VERDICT), d.verdict)}
           ${errP("verdict", E.verdict)}
           ${
@@ -1212,18 +1340,43 @@
               : ""
           }
           ${
-            d.verdict === "na"
+            dNa
               ? `<div class="sub">${area("reason", "不適用原因", d.reason)}
                 </div>`
               : ""
           }</section>`;
-        const n = count(it.id);
         const ps = S.photos.filter((p) => p.items.includes(it.id));
-        const photos = `<section class="card">
-          <h2>本項照片 <span class="count ${n >= it.need ? "ok" : "short"}">
-            ${n >= it.need ? "✓ " : ""}${n}／${it.need} 張</span></h2>
-          <p class="hint">一張照片可同時佐證同一查核項目的其他項次。</p>
+        const noticePh =
+          S.notice && S.notice.at === "photos"
+            ? `<div class="notice" role="status"><span>✓ ${esc(
+                S.notice.msg,
+              )}${
+                remain ? `，還差 ${remain} 張` : "，本項照片已齊"
+              }</span>${
+                remain
+                  ? `<button type="button" class="btn sm" data-act="shoot"
+                      data-src="camera">再拍一張</button>`
+                  : ""
+              }</div>`
+            : "";
+        const photos = `<section class="sec" id="photos">
+          <h2>本項照片 <span class="count ${
+            dNa || n >= need ? "ok" : "short"
+          }">${
+            dNa ? `${n} 張（選填）` : `${n >= need ? "✓ " : ""}${n}／${need} 張`
+          }</span></h2>${noticePh}
+          <p class="hint">${
+            dNa
+              ? "這一項選不適用，照片選填，不影響完成。"
+              : "一張照片可同時佐證同一查核項目的其他項次。"
+          }</p>
           <div class="thumbs">${ps.map(thumb).join("")}</div>
+          ${
+            ps.length
+              ? `<p class="hint" style="margin:0 0 10px">縮圖上的標示只是
+                預覽，現場版照片本身不含標示。</p>`
+              : ""
+          }
           <div class="two">
             <button type="button" class="btn" data-act="shoot"
               data-src="camera">拍照</button>
@@ -1244,7 +1397,7 @@
             <button type="button" class="linkbtn" data-act="back">
               ‹ 返回</button>
             <span class="muted small">項次 ${it.id}／${ITEMS.length}</span>
-          </div>${order.join("")}</div>
+          </div>${noticeTop()}${order.join("")}</div>
           ${bar(
             `<button type="button" class="btn primary" data-act="save">
               ${next}</button>`,
@@ -1265,8 +1418,9 @@
         return {
           src,
           scene,
-          items: [...items],
-          overview,
+          target: overview ? "overview" : "items",
+          srcItems: [...items],
+          items: overview ? [] : [...items],
           caption: replace ? replace.caption : "",
           rot: 0,
           bright: 0,
@@ -1274,18 +1428,18 @@
           corner: "bl",
           layerOpen: false,
           step: 1,
-          dirty: false,
           err: "",
           ret,
           replace,
         };
       }
       function previewHtml(e, cls) {
+        const p = { ...e, items: e.items };
         return `<div class="preview ${cls}" id="pv">
           <img id="pvimg" alt="預覽示意照片" src="${sceneUrl(e.scene)}"
             style="${imgStyle(e)}">
           <span class="tag" id="pvtag" hidden>編修前</span>
-          <span id="pvstamp">${stampHtml(e)}</span></div>`;
+          <span id="pvstamp">${stampHtml(p)}</span></div>`;
       }
       function editorView() {
         const e = S.ed;
@@ -1297,6 +1451,7 @@
           : e.src === "camera"
             ? "拍照編修"
             : "從相簿選照片";
+        const ov = e.target === "overview";
         const editPart = `
           ${previewHtml(e, two ? "big" : "")}
           <div class="tools">
@@ -1324,27 +1479,47 @@
                     data-v="${k}">${t}</button>`,
                 )
                 .join("")}</div>
+              <span class="legend small" style="margin-top:12px">
+                標示內容（系統帶入，現場唯讀）</span>
+              <dl class="kv small">
+                <dt>工程名稱</dt><dd>${PROJECT}</dd>
+                <dt>檢驗項目</dt><dd>${GROUP}</dd>
+                <dt>檢驗位置</dt><dd>${PLACE}</dd>
+                <dt>檢驗人員</dt><dd>吳怡君</dd>
+                <dt>檢驗時間</dt><dd>${PENDING_TIME}</dd></dl>
               <p class="hint">現場版維持乾淨，標示只在預覽與內業版呈現。</p>
             </div></details>`;
         const mapPart = `
           ${
             two
               ? `<div class="mapwrap">${previewHtml(e, "sm")}
-                  <p class="small muted">編修完成，請選擇這張照片佐證的
-                    對象。</p></div>`
+                  <p class="small muted">編修完成，請選擇這張照片的歸屬。
+                  </p></div>`
               : ""
           }
-          <section class="card">
-            <span class="legend">佐證項次${star}</span>
-            <div class="chips" role="group" aria-label="佐證項次">${ITEMS.map(
-              (i) => `<button type="button" class="chip" role="checkbox"
-                aria-checked="${e.items.includes(i.id)}" data-act="chip"
-                data-id="${i.id}">項次 ${i.id}　${i.name}</button>`,
-            ).join("")}</div>
-            <label class="check" style="margin-top:6px">
-              <input type="checkbox" data-act="ov"
-                ${e.overview ? "checked" : ""}>
-              也當作「${GROUP}」的總覽照片</label>
+          <section class="sec">
+            <span class="legend">這張照片是${star}</span>
+            <div class="seg c2" role="radiogroup" aria-label="照片歸屬">
+              <button type="button" role="radio" data-act="target"
+                data-v="items" aria-checked="${!ov}">項次佐證</button>
+              <button type="button" role="radio" data-act="target"
+                data-v="overview" aria-checked="${ov}">總覽</button></div>
+            ${
+              ov
+                ? `<p class="hint" style="margin-top:8px">總覽照片屬於
+                  「${GROUP}」整個查核項目，不對應任何項次，也不計入
+                  項次的照片需求。</p>`
+                : `<span class="legend small" style="margin-top:12px">
+                    佐證哪些項次（可多選）${star}</span>
+                  <div class="chips" role="group"
+                    aria-label="佐證項次">${ITEMS.map(
+                    (i) => `<button type="button" class="chip" role="checkbox"
+                      aria-checked="${e.items.includes(i.id)}"
+                      data-act="chip" data-id="${i.id}">項次 ${i.id}　${
+                        i.name
+                      }</button>`,
+                  ).join("")}</div>`
+            }
             ${errP("ed", e.err)}
           </section>
           <div class="field"><label for="cap">照片註記（選填）</label>
@@ -1358,7 +1533,7 @@
             data-act="upload">上傳這張照片</button>`;
         else if (e.step === 1)
           btns = `${cancel}<button type="button" class="btn primary"
-            data-act="step2">下一步：對應與註記</button>`;
+            data-act="step2">下一步：歸屬與註記</button>`;
         else
           btns = `<button type="button" class="btn" data-act="step1">
               返回編修</button><button type="button" class="btn primary"
@@ -1383,11 +1558,13 @@
             : `<span class="count ok">✓ 已作答（${
                 VERDICT[S.answers[i.id].verdict]
               }）</span>`;
-          const phTxt = sh
-            ? `<strong class="count short">${count(i.id)}／${
-                i.need
-              }，還差 ${sh} 張</strong>`
-            : `<span class="count ok">✓ ${count(i.id)}／${i.need} 張</span>`;
+          const phTxt = isNa(i.id)
+            ? `<span class="muted">選填（不適用，目前 ${count(i.id)} 張）</span>`
+            : sh
+              ? `<strong class="count short">${count(i.id)}／${
+                  i.need
+                }，還差 ${sh} 張</strong>`
+              : `<span class="count ok">✓ ${count(i.id)}／${i.need} 張</span>`;
           return `<section class="card"><h2>項次 ${i.id}　${i.name}</h2>
             <div class="todo"><span>作答：${ansTxt}</span>${
               noAns
@@ -1402,23 +1579,48 @@
                 : ""
             }</div></section>`;
         }).join("");
+        const px = S.proxy;
         const proxy = ready
           ? `<section class="card"><label class="check">
               <input type="checkbox" data-act="proxy"
-                ${S.proxy.on ? "checked" : ""}> 我是代他人登錄</label>
+                ${px.on ? "checked" : ""}> 我是代他人登錄</label>
             ${
-              S.proxy.on
-                ? `<div class="field" style="margin-top:8px">
-                    <label for="pxn">實際檢查人${star}</label>
-                    <input id="pxn" type="text" data-act="pxn"
-                      value="${esc(S.proxy.name)}"
-                      ${S.proxy.err ? 'aria-invalid="true"' : ""}>
-                    ${errP("px", S.proxy.err)}</div>`
+              px.on
+                ? `<span class="legend small" style="margin-top:6px">
+                    實際檢查人的身分${star}</span>
+                  <div class="seg c2" role="radiogroup">
+                    <button type="button" role="radio" data-act="pxk"
+                      data-v="member" aria-checked="${
+                        px.kind === "member"
+                      }">專案成員</button>
+                    <button type="button" role="radio" data-act="pxk"
+                      data-v="external" aria-checked="${
+                        px.kind === "external"
+                      }">外部人員</button></div>
+                  <div class="field" style="margin-top:12px">${
+                    px.kind === "member"
+                      ? `<label for="pxm">選擇專案成員${star}</label>
+                        <select id="pxm" class="sel" data-act="pxm"
+                          ${px.err ? 'aria-invalid="true"' : ""}>
+                          <option value="">請選擇…</option>${MEMBERS.map(
+                            (m) => `<option ${
+                              px.member === m ? "selected" : ""
+                            }>${m}</option>`,
+                          ).join("")}</select>
+                        <p class="hint">同名不代表同一人，請從成員清單選。</p>`
+                      : `<label for="pxn">外部人員姓名${star}</label>
+                        <input id="pxn" type="text" data-act="pxn"
+                          value="${esc(px.name)}"
+                          ${px.err ? 'aria-invalid="true"' : ""}>
+                        <p class="hint">外部人員不是專案成員，姓名只記在
+                          完成紀錄。</p>`
+                  }${errP("px", px.err)}</div>`
                 : ""
             }</section>`
           : "";
         return `<div class="page">
           <div class="top"><h1 style="font-size:1.15rem">完成前檢查</h1></div>
+          ${noticeTop()}
           <div class="banner ${ready ? "ok" : "warn"}" role="status">
             <strong>${
               ready ? "✓ 都齊了，可以確認完成" : `還差 ${miss} 件事要處理`
@@ -1428,7 +1630,7 @@
                 ? "補齊後才能確認完成。"
                 : ngCount()
                   ? "有項次不符合，完成後會標示「有缺失」。"
-                  : "全部項次符合。"
+                  : "沒有不符合的項次。"
             }</span></div>${rows}${proxy}</div>
           ${bar(
             `<button type="button" class="btn" data-act="pre-back">返回</button>
@@ -1437,7 +1639,7 @@
           )}`;
       }
 
-      /* 完成後唯讀：沒有空白提示框，更正是單一入口 */
+      /* 完成後唯讀：完成狀態與缺失旗標是兩個獨立標籤 */
       function completedView() {
         const lacking = ngCount() > 0;
         const cards = ITEMS.map((i) => {
@@ -1471,15 +1673,19 @@
               )
               .join("")}</section>`
           : "";
+        const px = S.proxy;
+        const who = px.kind === "member" ? px.member : px.name;
         const proxyTxt =
-          S.proxy.on && S.proxy.name
-            ? `（代 ${esc(S.proxy.name)} 登錄）`
+          px.on && who
+            ? `（代登，實際檢查人：${esc(who)}，${
+                px.kind === "member" ? "專案成員" : "外部人員"
+              }）`
             : "";
         return `<div class="page">
           <div class="top"><span class="muted">‹ 任務</span>
-            <span class="badge ${lacking ? "bad" : "ok"}">已完成${
-              lacking ? "・有缺失" : ""
-            }</span></div>
+            <span class="badges"><span class="badge ok">已完成</span>${
+              lacking ? `<span class="badge bad">有缺失</span>` : ""
+            }</span></div>${noticeTop()}
           <section class="card">
             <p class="muted small">${PROJECT}</p>
             <h1 style="font-size:1.25rem;margin:2px 0 6px">${TASK}</h1>
@@ -1494,7 +1700,7 @@
           )}`;
       }
 
-      /* 更正 */
+      /* 更正：只有「業務內容」變動才可儲存；原因本身不算變動 */
       function startCorr() {
         const c = { m: {}, note: {}, photos: {}, reason: "" };
         ITEMS.forEach((i) => {
@@ -1508,15 +1714,60 @@
             scene: p.scene,
             rot: p.rot,
             bright: p.bright,
+            rep: false,
           };
         });
         S.corr = c;
         S.corr0 = JSON.stringify(c);
         S.corrErr = {};
       }
-      const corrChanged = () => JSON.stringify(S.corr) !== S.corr0;
-      const measureChanged = () =>
-        JSON.stringify(JSON.parse(S.corr0).m) !== JSON.stringify(S.corr.m);
+      const trimAll = (c) => {
+        const o = clone(c);
+        delete o.reason;
+        const t = (x) => (typeof x === "string" ? x.trim() : x);
+        Object.values(o.m).forEach((m) =>
+          Object.keys(m).forEach((k) => (m[k] = t(m[k]))),
+        );
+        Object.keys(o.note).forEach((k) => (o.note[k] = t(o.note[k])));
+        Object.values(o.photos).forEach((p) => (p.caption = t(p.caption)));
+        return JSON.stringify(o);
+      };
+      const corrChanged = () =>
+        trimAll(JSON.parse(S.corr0)) !== trimAll(S.corr);
+      /* 原因必填只在：數字實測值變更，或替換現場版（CMV-R03、R11） */
+      function needReason() {
+        const o = JSON.parse(S.corr0);
+        const c = S.corr;
+        const numChg = ITEMS.some((i) =>
+          i.fields.some(
+            (f) =>
+              f.num &&
+              String(o.m[i.id][f.key] ?? "").trim() !==
+                String(c.m[i.id][f.key] ?? "").trim(),
+          ),
+        );
+        return numChg || Object.values(c.photos).some((p) => p.rep);
+      }
+      function corrErrors() {
+        const c = S.corr;
+        const E = {};
+        ITEMS.forEach((i) => {
+          const a = S.answers[i.id];
+          if (a.verdict !== "na")
+            i.fields.forEach((f) => {
+              const v = String(c.m[i.id][f.key] ?? "").trim();
+              if (!v) E[`m-${i.id}-${f.key}`] = `請填寫${f.label}。`;
+              else if (f.num && !NUM.test(v))
+                E[`m-${i.id}-${f.key}`] = `${f.label}請輸入數字。`;
+            });
+          if (a.verdict !== "ok" && !c.note[i.id].trim())
+            E[`note-${i.id}`] =
+              a.verdict === "na" ? "請填寫不適用原因。" : "請填寫不符合說明。";
+        });
+        if (needReason() && !c.reason.trim())
+          E.reason = "更改數字實測值或換現場版時，請填寫更正原因。";
+        return E;
+      }
       function corrView() {
         const c = S.corr;
         const E = S.corrErr;
@@ -1528,30 +1779,36 @@
             a.verdict === "na"
               ? ""
               : i.fields
-                  .map(
-                    (f) => `<div class="field" style="margin-top:10px">
-                    <label for="c-${i.id}-${f.key}">${f.label}</label>
-                    <div class="inp"><input id="c-${i.id}-${f.key}"
-                      type="text" inputmode="${f.num ? "decimal" : "text"}"
+                  .map((f) => {
+                    const k = `m-${i.id}-${f.key}`;
+                    return `<div class="field" style="margin-top:10px">
+                    <label for="c-${k}">${f.label}</label>
+                    <div class="inp"><input id="c-${k}" type="text"
+                      inputmode="${f.num ? "decimal" : "text"}"
                       data-c="m" data-i="${i.id}" data-k="${f.key}"
-                      value="${esc(c.m[i.id][f.key] ?? "")}">${
+                      value="${esc(c.m[i.id][f.key] ?? "")}"
+                      ${E[k] ? 'aria-invalid="true"' : ""}>${
                         f.unit ? `<span class="suffix">${f.unit}</span>` : ""
-                      }</div></div>`,
-                  )
+                      }</div>${errP("c-" + k, E[k])}</div>`;
+                  })
                   .join("");
+          const nk = `note-${i.id}`;
           const note =
             a.verdict !== "ok"
-              ? `<div class="field"><label for="c-${i.id}-note">${
+              ? `<div class="field"><label for="c-${nk}">${
                   a.verdict === "na" ? "不適用原因" : "不符合說明"
-                }</label><textarea id="c-${i.id}-note" data-c="note"
-                  data-i="${i.id}">${esc(c.note[i.id])}</textarea></div>`
+                }</label><textarea id="c-${nk}" data-c="note"
+                  data-i="${i.id}" ${E[nk] ? 'aria-invalid="true"' : ""}>${esc(
+                    c.note[i.id],
+                  )}</textarea>${errP("c-" + nk, E[nk])}</div>`
               : "";
           const photos = ps
             .map((p) => {
               const q = c.photos[p.id];
               return `<div class="mapwrap" style="margin-top:6px">
                 <div class="preview sm"><img alt="示意照片"
-                  src="${sceneUrl(q.scene)}" style="${imgStyle(q)}"></div>
+                  src="${sceneUrl(q.scene)}"
+                  style="${imgStyle(q)}">${stampHtml({ ...p, ...q })}</div>
                 <div style="flex:1;min-width:0"><label class="small"
                   for="c-p${p.id}">照片註記</label>
                   <input id="c-p${p.id}" type="text" data-c="cap"
@@ -1566,12 +1823,13 @@
             }」不可更正</p>${fields}${note}${photos}</section>`;
         }).join("");
         const reason = `<section class="card"><div class="field">
-          <label for="c-reason">更正原因${measureChanged() ? star : ""}</label>
+          <label for="c-reason">更正原因${needReason() ? star : ""}</label>
           <textarea id="c-reason" data-c="reason"
             ${E.reason ? 'aria-invalid="true"' : ""}>${esc(
               c.reason,
-            )}</textarea>${errP("creason", E.reason)}
-          <p class="hint">更改實測值時必填。</p></div></section>`;
+            )}</textarea>${errP("c-reason", E.reason)}
+          <p class="hint">更改數字實測值或換現場版時必填，其他更正選填。</p>
+          </div></section>`;
         return `<div class="page">
           <div class="top"><h1 style="font-size:1.15rem">更正內容</h1></div>
           <div class="banner" role="note"><span class="small">會留下更正
@@ -1611,18 +1869,10 @@
           $("#phone").scrollTop = 0;
         else scrollTo(0, $("#frame").offsetTop);
       }
-      let toastTimer;
-      function toast(msg) {
-        clearTimeout(toastTimer);
-        $("#toastWrap").innerHTML = `<div id="toast" role="status">${esc(
-          msg,
-        )}</div>`;
-        toastTimer = setTimeout(() => ($("#toastWrap").innerHTML = ""), 2600);
-      }
       function go(screen, o = {}) {
         closeSheet();
-        clearTimeout(toastTimer);
-        $("#toastWrap").innerHTML = "";
+        /* 成功訊息就地顯示、不自動消失；離開頁面或下一次操作才清除 */
+        S.notice = o.notice ? { msg: o.notice, at: o.at || "top" } : null;
         S.screen = screen;
         if (screen === "item") {
           S.id = o.id ?? S.id;
@@ -1636,8 +1886,9 @@
         if (screen === "correction" && !o.keep) startCorr();
         if (screen === "precheck") S.proxy.err = "";
         render();
-        toTop();
-        if (o.toast) toast(o.toast);
+        if (o.at === "photos")
+          $("#photos").scrollIntoView({ block: "center" });
+        else toTop();
       }
       const itemDirty = () => JSON.stringify(S.draft) !== S.draft0;
 
@@ -1689,10 +1940,10 @@
         S.saved[it.id] = true;
         const idx = ITEMS.indexOf(it);
         const msg = `項次 ${it.id} 已儲存`;
-        if (S.from === "precheck") return go("precheck", { toast: msg });
+        if (S.from === "precheck") return go("precheck", { notice: msg });
         if (idx < ITEMS.length - 1)
-          return go("item", { id: ITEMS[idx + 1].id, toast: msg });
-        go("precheck", { toast: msg });
+          return go("item", { id: ITEMS[idx + 1].id, notice: msg });
+        go("precheck", { notice: msg });
       }
       /* 錯誤一變合法就清除，不等再按儲存 */
       function liveClear(key) {
@@ -1715,12 +1966,15 @@
       function leaveEditor(msg) {
         const r = S.ed.ret.screen;
         S.ed = null;
-        go(r, { keep: true, toast: msg });
+        const at = r === "item" ? "photos" : "top";
+        go(r, { keep: true, notice: msg, at });
       }
       function upload() {
         const e = S.ed;
-        if (!e.items.length && !e.overview) {
-          e.err = "請至少選一個佐證項次，或勾選總覽照片。";
+        const ov = e.target === "overview";
+        if (!ov && !e.items.length) {
+          e.err = "請至少選一個佐證項次，或改選「總覽」。";
+          if (OPT.editor === "two" && e.step === 1) e.step = 2;
           render('[data-act="chip"]');
           $("#e-ed").scrollIntoView({ block: "center" });
           return;
@@ -1732,32 +1986,33 @@
             rot: e.rot,
             bright: e.bright,
             caption: e.caption,
+            rep: true,
           });
           return leaveEditor("已換成新的現場版，儲存更正後生效");
         }
         const p = {
           id: S.nextPid++,
           scene: e.scene,
-          items: [...e.items].sort(),
-          overview: e.overview,
+          items: ov ? [] : [...e.items].sort(),
+          overview: ov,
           caption: e.caption,
           rot: e.rot,
           bright: e.bright,
           layerOn: e.layerOn,
           corner: e.corner,
           source: e.src,
+          uploaded: true,
         };
         S.photos.push(p);
-        const to = p.items.map((i) => `項次 ${i}`);
-        if (p.overview) to.push("總覽");
+        const to = ov ? ["總覽照片"] : p.items.map((i) => `項次 ${i}`);
         leaveEditor(`照片已上傳：${to.join("、")}`);
       }
+      /* 只要有待上傳的照片，取消就先確認（拍到的角度可能無法重拍） */
       function cancelEditor() {
-        if (!S.ed.dirty) return leaveEditor();
         openSheet(
           "放棄這張照片？",
-          `<p class="muted" style="margin:6px 0 14px">這張照片與你做的編修
-            都不會保存。</p>`,
+          `<p class="muted" style="margin:6px 0 14px">這張照片還沒上傳，
+            放棄後不會保存，也無法找回。</p>`,
           [
             { label: "繼續編修" },
             { label: "放棄照片", primary: true, fn: () => leaveEditor() },
@@ -1773,12 +2028,11 @@
       function saveCorr() {
         const c = S.corr;
         const old = JSON.parse(S.corr0);
-        S.corrErr = {};
-        if (measureChanged() && !c.reason.trim())
-          S.corrErr.reason = "更改實測值時請填寫更正原因。";
-        if (S.corrErr.reason) {
+        S.corrErr = corrErrors();
+        const keys = Object.keys(S.corrErr);
+        if (keys.length) {
           render();
-          const el = $("#c-reason");
+          const el = $('#screen [aria-invalid="true"]');
           el.focus({ preventScroll: true });
           el.scrollIntoView({ block: "center" });
           return;
@@ -1786,29 +2040,37 @@
         const lines = [];
         ITEMS.forEach((i) => {
           i.fields.forEach((f) => {
+            if (S.answers[i.id].verdict === "na") return;
             const a = old.m[i.id][f.key];
-            const b = c.m[i.id][f.key];
-            if (a !== b) lines.push(`項次 ${i.id} ${f.label}：${a} → ${b}`);
+            const b = c.m[i.id][f.key].trim();
+            if (a !== undefined && a !== b)
+              lines.push(`項次 ${i.id} ${f.label}：${a} → ${b}`);
           });
-          if (old.note[i.id] !== c.note[i.id])
+          if (old.note[i.id].trim() !== c.note[i.id].trim())
             lines.push(`項次 ${i.id} 說明已更正`);
         });
         S.photos.forEach((p) => {
           const a = old.photos[p.id];
           const b = c.photos[p.id];
-          if (a.caption !== b.caption) lines.push("照片註記已更正");
-          if (a.scene !== b.scene) lines.push("照片已換現場版");
+          if (a.caption.trim() !== b.caption.trim())
+            lines.push("照片註記已更正");
+          if (b.rep) lines.push("照片已換現場版");
         });
         ITEMS.forEach((i) => {
           const a = S.answers[i.id];
-          a.m = clone(c.m[i.id]);
-          if (a.verdict === "na") a.reason = c.note[i.id];
-          if (a.verdict === "ng") a.note = c.note[i.id];
+          Object.keys(c.m[i.id]).forEach(
+            (k) => (a.m[k] = c.m[i.id][k].trim()),
+          );
+          if (a.verdict === "na") a.reason = c.note[i.id].trim();
+          if (a.verdict === "ng") a.note = c.note[i.id].trim();
         });
-        S.photos.forEach((p) => Object.assign(p, c.photos[p.id]));
+        S.photos.forEach((p) => {
+          const { rep, ...rest } = c.photos[p.id];
+          Object.assign(p, rest);
+        });
         S.log.push({ t: "15:42", lines, reason: c.reason.trim() });
         S.corr = null;
-        go("list", { toast: "已更正，並留下更正紀錄" });
+        go("list", { notice: "已更正，並留下更正紀錄" });
       }
 
       /* 事件：全部走委派，畫面重繪後不必重綁 */
@@ -1834,6 +2096,8 @@
               ],
             );
           },
+          "jump-photos": () =>
+            $("#photos").scrollIntoView({ block: "center" }),
           verdict: () => {
             S.draft.verdict = b.dataset.v;
             const ok = new Set(keysFor(item(S.id), S.draft));
@@ -1860,14 +2124,31 @@
             openEditor("camera", [id], false, { screen: "precheck" }),
           proxy: () => {
             S.proxy.on = b.checked;
+            S.proxy.err = "";
             render();
           },
+          pxk: () => {
+            S.proxy.kind = b.dataset.v;
+            S.proxy.err = "";
+            render(`[data-act="pxk"][data-v="${b.dataset.v}"]`);
+          },
           confirm: () => {
-            if (S.proxy.on && !S.proxy.name.trim()) {
-              S.proxy.err = "請填寫實際檢查人。";
-              render();
-              $("#pxn").focus({ preventScroll: true });
-              return;
+            const px = S.proxy;
+            if (px.on) {
+              const miss =
+                px.kind === "member" ? !px.member : !px.name.trim();
+              if (miss) {
+                px.err =
+                  px.kind === "member"
+                    ? "請選擇實際檢查人。"
+                    : "請填寫外部人員姓名。";
+                render();
+                $("#e-px").scrollIntoView({ block: "center" });
+                $(px.kind === "member" ? "#pxm" : "#pxn").focus({
+                  preventScroll: true,
+                });
+                return;
+              }
             }
             openSheet(
               "確認完成這次查核？",
@@ -1886,7 +2167,7 @@
                   primary: true,
                   fn: () => {
                     S.completed = true;
-                    go("list", { toast: "查核已完成" });
+                    go("list", { notice: "查核已完成" });
                   },
                 },
               ],
@@ -1894,34 +2175,34 @@
           },
           rotate: () => {
             e.rot = (e.rot + 90) % 360;
-            e.dirty = true;
             edPreviewUpdate();
           },
           lon: () => {
             e.layerOn = b.checked;
-            e.dirty = true;
             e.layerOpen = true;
             render('[data-act="lon"]');
           },
           corner: () => {
             e.corner = b.dataset.v;
-            e.dirty = true;
             e.layerOpen = true;
             render(`[data-act="corner"][data-v="${b.dataset.v}"]`);
+          },
+          target: () => {
+            const to = b.dataset.v;
+            if (to !== e.target) {
+              /* 總覽不對應項次：切過去就清空項次，切回來還原來源項 */
+              e.items = to === "overview" ? [] : [...e.srcItems];
+              e.target = to;
+            }
+            e.err = "";
+            render(`[data-act="target"][data-v="${to}"]`);
           },
           chip: () => {
             const i = e.items.indexOf(id);
             if (i >= 0) e.items.splice(i, 1);
             else e.items.push(id);
-            e.dirty = true;
             e.err = "";
             render(`[data-act="chip"][data-id="${id}"]`);
-          },
-          ov: () => {
-            e.overview = b.checked;
-            e.dirty = true;
-            e.err = "";
-            render('[data-act="ov"]');
           },
           step1: () => {
             e.step = 1;
@@ -1937,7 +2218,7 @@
           "ed-cancel": cancelEditor,
           correct: () => go("correction"),
           "corr-cancel": () => {
-            if (!corrChanged()) return go("list");
+            if (!corrChanged() && !S.corr.reason.trim()) return go("list");
             openSheet(
               "放棄這些更正？",
               `<p class="muted" style="margin:6px 0 14px">剛改的內容不會
@@ -1970,21 +2251,25 @@
         if (A[b.dataset.act]) A[b.dataset.act]();
       });
 
-      /* 更正頁：即時更新「儲存更正」可否按與「內容沒有變動」 */
+      /* 更正頁：即時更新儲存鍵、「內容沒有變動」、必填星號與錯誤 */
       function corrInput(t) {
         const c = S.corr;
         const d = t.dataset;
         if (d.c === "m") c.m[d.i][d.k] = t.value;
         if (d.c === "note") c.note[d.i] = t.value;
         if (d.c === "cap") c.photos[d.p].caption = t.value;
-        if (d.c === "reason") {
-          c.reason = t.value;
-          if (S.corrErr.reason && t.value.trim()) {
-            delete S.corrErr.reason;
-            $("#e-creason").hidden = true;
-            t.removeAttribute("aria-invalid");
-          }
-        }
+        if (d.c === "reason") c.reason = t.value;
+        const now = corrErrors();
+        Object.keys(S.corrErr).forEach((k) => {
+          if (now[k]) return;
+          delete S.corrErr[k];
+          const p = $(`#e-c-${k}`);
+          if (p) p.hidden = true;
+          const el = $(
+            k === "reason" ? "#c-reason" : `#c-${k}`,
+          );
+          if (el) el.removeAttribute("aria-invalid");
+        });
         const btn = $('[data-act="corr-save"]');
         const chg = corrChanged();
         btn.disabled = !chg;
@@ -1997,7 +2282,7 @@
           );
         if (chg && msg) msg.remove();
         const lab = $('label[for="c-reason"]');
-        const need = measureChanged();
+        const need = needReason();
         const has = $(".req", lab);
         if (need && !has) lab.insertAdjacentHTML("beforeend", star);
         if (!need && has) {
@@ -2015,15 +2300,17 @@
           liveClear(k);
         } else if (t.id === "bright") {
           S.ed.bright = Number(t.value);
-          S.ed.dirty = true;
           $("#brightv").textContent =
             (S.ed.bright > 0 ? "+" : "") + S.ed.bright;
           edPreviewUpdate();
         } else if (t.dataset.act === "cap") {
           S.ed.caption = t.value;
-          S.ed.dirty = true;
-        } else if (t.dataset.act === "pxn") {
-          S.proxy.name = t.value;
+        } else if (
+          t.dataset.act === "pxn" ||
+          t.dataset.act === "pxm"
+        ) {
+          if (t.dataset.act === "pxn") S.proxy.name = t.value;
+          else S.proxy.member = t.value;
           if (S.proxy.err && t.value.trim()) {
             S.proxy.err = "";
             $("#e-px").hidden = true;
@@ -2110,6 +2397,7 @@
           layerOn: true,
           corner: "bl",
           source: "camera",
+          uploaded: true,
         });
         S.answers[1] = {
           verdict: "ng",
@@ -2169,7 +2457,7 @@
         scrollTo(0, 0);
       });
 
-      /* 網址參數：?order=B&editor=two&theme=dark&screen=pre-ok */
+      /* 網址參數：?order=B&editor=one&theme=dark&screen=pre-ok */
       const q = new URLSearchParams(location.search);
       if (["A", "B"].includes(q.get("order"))) OPT.order = q.get("order");
       if (["one", "two"].includes(q.get("editor")))
