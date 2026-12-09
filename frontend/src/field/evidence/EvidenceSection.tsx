@@ -176,11 +176,15 @@ export default function EvidenceSection({
   useEffect(() => () => discard(latestView.current), [])
 
   // 任務離開進行中（例如剛按下確認完成）後，上一個拍照動作的成功提示
-  // 已過期，須清掉；錯誤與提醒仍要保留，使用者還沒處理。
-  useEffect(() => {
-    if (status === 'IN_PROGRESS') return
-    setMessage((current) => (current?.variant === 'success' ? null : current))
-  }, [status])
+  // 已過期，須清掉；錯誤與提醒仍要保留，使用者還沒處理。依 React 建議，
+  // 狀態變動在 render 期間調整，不放進 effect。
+  const [seenStatus, setSeenStatus] = useState(status)
+  if (seenStatus !== status) {
+    setSeenStatus(status)
+    if (status !== 'IN_PROGRESS' && message?.variant === 'success') {
+      setMessage(null)
+    }
+  }
 
   const canCapture = status === 'IN_PROGRESS' && !planArchived
   const visible = status !== 'PENDING'

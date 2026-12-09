@@ -51,9 +51,7 @@ type CheckProblem = FieldCompletionCheck['problems'][number]
  * 才由伺服器清除，所以只要同一項目還有項次缺項，這一筆就與下方
  * 各項次的缺項重複，且沒有對應動作，合併掉不顯示。
  */
-function visibleCompletionProblems(
-  problems: CheckProblem[],
-): CheckProblem[] {
+function visibleCompletionProblems(problems: CheckProblem[]): CheckProblem[] {
   const itemsWithPointProblems = new Set(
     problems.filter((p) => p.point_id).map((p) => p.item_id),
   )
