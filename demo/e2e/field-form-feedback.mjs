@@ -40,7 +40,12 @@ async function snap(stage) {
           ),
       )
       const file = `${stage}-${width}-${theme}.png`
-      await page.screenshot({ path: path.join(output, file), fullPage: true })
+      await page.screenshot({
+        path: path.join(output, file),
+        fullPage: true,
+        // 主題顏色轉場會超過兩幀，避免截到灰底淡字的中間狀態。
+        animations: 'disabled',
+      })
       screenshots.push(file)
       assert.ok(
         await page.evaluate(
@@ -123,6 +128,24 @@ try {
   await page.getByRole('button', { name: '更正這一項' }).click()
   const save = page.getByRole('button', { name: '儲存更正' })
   assert.equal(await save.isDisabled(), true)
+  assert.equal(
+    await page
+      .getByRole('button', {
+        name: '返回查核結果',
+        exact: true,
+      })
+      .isEnabled(),
+    true,
+  )
+  assert.equal(
+    await page
+      .getByRole('button', {
+        name: '取消更正',
+        exact: true,
+      })
+      .isEnabled(),
+    true,
+  )
   assert.equal(await page.getByText('查核已完成，可查看需求。').count(), 0)
   assert.equal(await page.getByRole('region', { name: '任務操作' }).count(), 0)
   await snap('correction-unchanged')

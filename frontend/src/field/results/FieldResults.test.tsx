@@ -1617,3 +1617,17 @@ it('#1000 更正子集合改變時，錯誤仍綁定原量測欄位', async () =
     'false',
   )
 })
+
+it('無變動更正時返回與取消仍可按，不隨儲存鈕停用', async () => {
+  await beginCorrection(correctionFetcher(() => Response.json({})))
+  const back = screen.getByRole('button', { name: '返回查核結果' })
+  const cancel = screen.getByRole('button', { name: '取消更正' })
+  expect(screen.getByRole('button', { name: '儲存更正' })).toBeDisabled()
+  expect(back).toBeEnabled()
+  expect(cancel).toBeEnabled()
+  fireEvent.click(cancel)
+  fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
+  expect(screen.getByRole('button', { name: '取消更正' })).toBeEnabled()
+  fireEvent.click(back)
+  expect(screen.getByRole('button', { name: '查看結果' })).toBeVisible()
+})
