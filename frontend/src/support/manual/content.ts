@@ -4,8 +4,9 @@
 //
 // 正式建置時 `draft: true` 的檔案在 Vite 外掛（`manualDraftPlugin`）
 // 就被換成空字串，連原文都不會進套件；這裡再用 `includeDrafts` 保險。
-// 內容有錯代表建置檢查（`npm run check:manual`）被繞過了，直接丟錯，
-// 不要在畫面上顯示半套內容。
+// 內容有錯代表建置檢查（`npm run check:manual`）被繞過了。為了不讓
+// 手冊的錯誤拖垮整個支援頁（窗口與回報是人遇到問題時的出口，SUP-R14、
+// R32），載入失敗時記錄錯誤並回傳空內容，只有手冊與 Q&A 區塊暫時是空的。
 
 import { buildContent, type RawFile } from './validate'
 import type { ContentSet, FaqItem, ManualPage } from './types'
@@ -25,12 +26,17 @@ function load(): ContentSet {
       : path,
     text,
   }))
-  const result = buildContent(files, { includeDrafts: !import.meta.env.PROD })
+  const result = buildContent(files, {
+    includeDrafts: !import.meta.env.PROD,
+    // 正式建置時 Vite 外掛把草稿換成空字串，這裡才容許空檔。
+    allowEmpty: import.meta.env.PROD,
+  })
   if (result.errors.length > 0) {
-    throw new Error(
-      '手冊內容有誤：\n' +
+    console.error(
+      '手冊內容有誤，已改為不顯示手冊與 Q&A：\n' +
         result.errors.map((e) => `${e.file}：${e.message}`).join('\n'),
     )
+    return { manual: [], faq: [] }
   }
   return result.content
 }

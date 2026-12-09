@@ -70,6 +70,13 @@ type Report = (message: string) => void
 function pushText(out: Inline[], text: string, report: Report) {
   if (text === '') return
   if (/\*\*|\[\[|\]\]|\]\(/.test(text)) report('語法沒有正確結尾：' + text)
+  // 其餘 Markdown 行內語法一律不渲染；與其變成字面符號讓讀者困惑，
+  // 不如在建置時報錯，請作者改寫。
+  if (text.includes('`')) report('不支援行內程式碼（反引號）：' + text)
+  if (/\*[^*\s][^*]*\*/.test(text)) {
+    report('不支援斜體（*文字*），強調請用 **粗體**：' + text)
+  }
+  if (/~~/.test(text)) report('不支援刪除線（~~）：' + text)
   out.push({ t: 'text', text })
 }
 
@@ -113,6 +120,8 @@ const ORDERED = /^\d+\.\s+(.*)$/
 const TABLE_ROW = /^\|.*\|\s*$/
 const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
 const CALLOUT_OPEN = /^:::(\S*)\s*$/
+const BLOCKQUOTE = /^>/
+const RULE = /^(?:-{3,}|\*{3,}|_{3,})\s*$/
 
 function isBlockStart(text: string): boolean {
   return (
@@ -120,6 +129,8 @@ function isBlockStart(text: string): boolean {
     BULLET.test(text) ||
     ORDERED.test(text) ||
     TABLE_ROW.test(text) ||
+    BLOCKQUOTE.test(text) ||
+    RULE.test(text) ||
     text.startsWith(':::')
   )
 }
@@ -214,13 +225,25 @@ function parseBlocks(
         )
       } else {
         context.headingCount += 1
-        parseInline(heading[2], report)
+        if (parseInline(heading[2], report).some((p) => p.t !== 'text')) {
+          report(`標題不支援粗體與連結，請寫純文字：${text}`)
+        }
         blocks.push({
           t: level === 2 ? 'h2' : 'h3',
           id: `section-${context.headingCount}`,
           text: heading[2],
         })
       }
+      index += 1
+      continue
+    }
+
+    if (BLOCKQUOTE.test(text) || RULE.test(text)) {
+      report(
+        BLOCKQUOTE.test(text)
+          ? '不支援引用區塊（>），請改用 :::tip 或 :::warn'
+          : '不支援分隔線（---）',
+      )
       index += 1
       continue
     }
@@ -289,6 +312,17 @@ function parseBlocks(
     ) {
       parts.push(lines[index].text.trim())
       index += 1
+    }
+    if (parts.length === 0) {
+      // 例如 `::: tip`、`:::tip 標題`：像區塊開頭卻不符合任何寫法。
+      // 至少吃掉一行，否則解析器會停在原地無窮迴圈（審查 A1）。
+      report(
+        text.startsWith(':::')
+          ? '不支援的 ::: 寫法（只能 :::tip 或 :::warn，後面不可接文字）'
+          : `無法解析的行：${text}`,
+      )
+      index += 1
+      continue
     }
     blocks.push({ t: 'p', inline: parseInline(joinLines(parts), report) })
   }

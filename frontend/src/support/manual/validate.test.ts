@@ -213,13 +213,40 @@ describe('draft 與路由對應', () => {
     ).toEqual(['live', 'hidden'])
   })
 
-  it('已排除的草稿（內容被換成空字串）直接略過', () => {
+  it('明示 allowEmpty 時，已排除的草稿（空字串）直接略過', () => {
     const result = buildContent(
       [page('live'), { path: 'manual/a-start/02-x.md', text: '' }],
-      OPTIONS,
+      { ...OPTIONS, allowEmpty: true },
     )
     expect(result.errors).toEqual([])
     expect(result.content.manual).toHaveLength(1)
+  })
+
+  // 審查 A2：磁碟上的空檔不能被當成草稿默默吃掉。
+  it.each(['', '   \n\n  '])('預設空檔是錯誤：%j', (text) => {
+    const errors = errorsOf([
+      page('live'),
+      { path: 'manual/a-start/02-x.md', text },
+    ])
+    expect(errors).toEqual([
+      { file: 'manual/a-start/02-x.md', message: '檔案是空的' },
+    ])
+  })
+
+  it('連到草稿的錯誤訊息說明目標是草稿', () => {
+    const draft = page('hidden', {
+      front: ['draft: true'],
+      path: 'manual/a-start/02-hidden.md',
+    })
+    const bracket = errorsOf([page('live', { body: '[[hidden]]' }), draft])
+    expect(bracket[0].message).toContain('目標是草稿，不會上線')
+    const href = errorsOf([
+      page('live', { body: '[看這裡](/support/manual/hidden)' }),
+      draft,
+    ])
+    expect(href[0].message).toContain('目標是草稿，不會上線')
+    const missing = errorsOf([page('live', { body: '[[nowhere]]' })])
+    expect(missing[0].message).not.toContain('草稿')
   })
 
   it('上線頁面不能連到草稿，草稿頁自己可以', () => {

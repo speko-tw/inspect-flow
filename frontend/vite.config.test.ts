@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
   createLanAccessPlugin,
+  classifyManualSource,
   getRequestHost,
   isDraftManualSource,
   isIpv4InCidr,
@@ -254,6 +259,80 @@ describe('manualDraftPlugin', () => {
       false,
     )
     expect(isDraftManualSource('內文\ndraft: true')).toBe(false)
+  })
+
+  // 審查 A3：舊的 regex 不認這些寫法，草稿原文會進套件。
+  it.each([
+    '---\nslug: a\ndraft : true\n---\n內文',
+    '---\nslug: a\n  draft: true\n---\n內文',
+    '---\nslug: a\ndraft:\ttrue\n---\n內文',
+    '\uFEFF---\nslug: a\ndraft: true\n---\n內文',
+    '---\r\nslug: a\r\ndraft: true\r\n---\r\n內文',
+    // fail-closed：不是明確的 false 就當草稿。
+    '---\nslug: a\ndraft: yes\n---\n內文',
+    '---\nslug: a\ndraft: "true"\n---\n內文',
+  ])('草稿的各種寫法都認得：%j', (source) => {
+    expect(isDraftManualSource(source)).toBe(true)
+    expect(classifyManualSource(source).kind).toBe('draft')
+  })
+
+  it('檔頭壞掉回 invalid，不當成上線內容', () => {
+    expect(classifyManualSource('沒有檔頭').kind).toBe('invalid')
+    expect(classifyManualSource('---\ndraft true\n---\n').kind).toBe('invalid')
+  })
+
+  describe('load', () => {
+    let root: string
+    const contentDir = () => path.join(root, 'src', 'support', 'content')
+    const run = (name: string) => {
+      const plugin = manualDraftPlugin()
+      const load = plugin.load as (
+        this: {
+          addWatchFile: (file: string) => void
+          error: (message: string) => never
+        },
+        id: string,
+      ) => unknown
+      const context = {
+        addWatchFile: () => undefined,
+        error: (message: string): never => {
+          throw new Error(message)
+        },
+      }
+      return () => load.call(context, path.join(contentDir(), name) + '?raw')
+    }
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-plugin-'))
+      fs.mkdirSync(contentDir(), { recursive: true })
+    })
+    afterEach(() => {
+      fs.rmSync(root, { recursive: true, force: true })
+    })
+
+    it('草稿回傳 export default ""，原文不會出現', () => {
+      fs.writeFileSync(
+        path.join(contentDir(), 'd.md'),
+        '---\nslug: d\ndraft : true\n---\nSECRET-DRAFT-BODY',
+      )
+      const output = run('d.md')()
+      expect(output).toBe('export default ""')
+      expect(String(output)).not.toContain('SECRET-DRAFT-BODY')
+    })
+
+    it('上線內容原文照放', () => {
+      const text = '---\nslug: a\ndraft: false\n---\n正文'
+      fs.writeFileSync(path.join(contentDir(), 'a.md'), text)
+      expect(run('a.md')()).toBe(`export default ${JSON.stringify(text)}`)
+    })
+
+    it('檔頭壞掉讓建置失敗（fail-closed）', () => {
+      fs.writeFileSync(
+        path.join(contentDir(), 'x.md'),
+        '沒有檔頭\ndraft: true',
+      )
+      expect(run('x.md')).toThrow('手冊檔頭有誤')
+    })
   })
 
   it('只處理手冊內容目錄下的 ?raw 模組，其他一律放行', () => {

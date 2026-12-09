@@ -41,6 +41,11 @@ export interface BuildOptions {
   productRoutes?: string[]
   /** 系統所有路由樣板；頁面的 `route` 不在其中就是拼錯，視為錯誤。 */
   knownRoutes?: string[]
+  /**
+   * 空檔（或全空白）視為「正式建置已排除的草稿」而略過。只有載入端在
+   * 正式建置時明示開啟；建置檢查讀磁碟時必須關閉，空檔是錯誤。
+   */
+  allowEmpty?: boolean
 }
 
 export interface BuildResult {
@@ -53,6 +58,7 @@ const ID_PATTERN = /^[a-z0-9-]+$/
 const VERSION_PATTERN = /^\d+\.\d+$/
 const FILE_PATTERN = /^(\d{2})-[a-z0-9-]+\.md$/
 
+const DRAFT_TARGET_NOTE = '（目標是草稿，不會上線）'
 const MANUAL_KEYS = ['slug', 'title', 'route', 'roles', 'updated_for', 'draft']
 const FAQ_KEYS = ['id', 'title', 'category', 'roles', 'aliases', 'draft']
 
@@ -162,7 +168,7 @@ interface Parsed {
 /**
  * 把原始內容檔轉成手冊與 Q&A，同時做建置檢查。
  *
- * 內容為空字串的檔案視為「正式建置已排除的草稿」，直接略過。
+ * 空檔預設是錯誤；只有 `allowEmpty`（正式建置的草稿替換）才略過。
  */
 export function buildContent(
   files: RawFile[],
@@ -173,8 +179,11 @@ export function buildContent(
   const parsed: Parsed[] = []
 
   for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
-    if (file.text.trim() === '') continue
     const fail = (message: string) => errors.push({ file: file.path, message })
+    if (file.text.trim() === '') {
+      if (!options.allowEmpty) fail('檔案是空的')
+      continue
+    }
     const segments = file.path.split('/')
     const name = segments[segments.length - 1]
     const order = FILE_PATTERN.exec(name)
@@ -364,7 +373,10 @@ export function buildContent(
         if (target) {
           inline.label ??= target.title
         } else if (!(entry.draft && draftPages.has(inline.slug))) {
-          fail(`站內連結找不到手冊頁：[[${inline.slug}]]`)
+          fail(
+            `站內連結找不到手冊頁：[[${inline.slug}]]` +
+              (draftPages.has(inline.slug) ? DRAFT_TARGET_NOTE : ''),
+          )
           inline.label ??= inline.slug
         }
       } else if (inline.t === 'faq') {
@@ -372,7 +384,10 @@ export function buildContent(
         if (target) {
           inline.label ??= target.title
         } else if (!(entry.draft && draftFaq.has(inline.id))) {
-          fail(`站內連結找不到 Q&A：[[faq:${inline.id}]]`)
+          fail(
+            `站內連結找不到 Q&A：[[faq:${inline.id}]]` +
+              (draftFaq.has(inline.id) ? DRAFT_TARGET_NOTE : ''),
+          )
           inline.label ??= inline.id
         }
       } else if (inline.t === 'link') {
@@ -386,9 +401,15 @@ export function buildContent(
             href.pathname,
           )
           if (match?.[1] === 'manual' && !publishedPages.has(match[2])) {
-            fail(`站內連結找不到手冊頁：${inline.href}`)
+            fail(
+              `站內連結找不到手冊頁：${inline.href}` +
+                (draftPages.has(match[2]) ? DRAFT_TARGET_NOTE : ''),
+            )
           } else if (match?.[1] === 'faq' && !publishedFaq.has(match[2])) {
-            fail(`站內連結找不到 Q&A：${inline.href}`)
+            fail(
+              `站內連結找不到 Q&A：${inline.href}` +
+                (draftFaq.has(match[2]) ? DRAFT_TARGET_NOTE : ''),
+            )
           } else if (
             href.hash !== '' &&
             href.pathname === '/support' &&

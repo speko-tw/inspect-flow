@@ -5,7 +5,7 @@
 // 搜尋位置放進 `location.state`，文章上方才能「回到搜尋結果」並恢復
 // 關鍵字。`/` 聚焦搜尋框、`Esc` 清除。
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
@@ -32,7 +32,10 @@ export default function SupportSearch() {
   )
   const input = useRef<HTMLInputElement>(null)
   const trimmed = query.trim()
-  const results = trimmed === '' ? [] : searchSupportContent(trimmed)
+  const results = useMemo(
+    () => (trimmed === '' ? [] : searchSupportContent(trimmed)),
+    [trimmed],
+  )
   const baseState = stripSearch(location.state)
 
   // `/` 聚焦搜尋框（SUP-R23）。輸入中不攔截，避免吃掉使用者打的字。

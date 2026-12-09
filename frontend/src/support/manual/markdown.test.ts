@@ -97,6 +97,45 @@ describe('parseMarkdown 語法子集（SUP-R24）', () => {
   it('問題帶行號', () => {
     expect(parseMarkdown('正常\n\n<div>', 5).issues[0].line).toBe(7)
   })
+
+  // 審查 A1：以前 `::: tip` 會讓段落分支一行都不吃，解析器無窮迴圈。
+  // 同步迴圈無法被 vitest 的逾時中斷，所以這裡的保證是「會回傳」。
+  it.each([
+    ['::: tip\n內容\n:::', 1],
+    [':::tip 標題\n內容\n:::', 1],
+    [':::\n內容\n:::', 1],
+    [':::tip\n::: warn\n內容\n:::', 1],
+  ])('不合法的 ::: 寫法回報問題而不卡死：%j', (source, line) => {
+    const result = parseMarkdown(source)
+    expect(result.issues.length).toBeGreaterThan(0)
+    expect(result.issues.some((issue) => issue.line >= line)).toBe(true)
+    expect(result.issues.some((issue) => issue.message.includes(':::'))).toBe(
+      true,
+    )
+  })
+
+  it.each([
+    ['這是 *斜體* 字', '斜體'],
+    ['請輸入 `abc` 之後', '反引號'],
+    ['> 引用的話', '引用'],
+    ['段落\n\n---\n\n下一段', '分隔線'],
+    ['## 標題含 **粗體**', '標題'],
+    ['## 標題含 [[overview]]', '標題'],
+    ['這是 ~~刪除~~ 字', '刪除線'],
+  ])('不支援的語法由檢查報錯而不是變字面：%j', (source, keyword) => {
+    const { issues } = parseMarkdown(source)
+    expect(issues.some((issue) => issue.message.includes(keyword))).toBe(true)
+  })
+
+  it('算式裡的星號與底線不誤判', () => {
+    expect(parseMarkdown('3 * 4 = 12，my_var_name').issues).toEqual([])
+  })
+
+  it('合法的提示框仍可解析', () => {
+    const result = parseMarkdown(':::tip\n內容\n:::')
+    expect(result.issues).toEqual([])
+    expect(result.blocks[0]).toMatchObject({ t: 'callout', kind: 'tip' })
+  })
 })
 
 describe('classifyHref 白名單（SUP-R12、AC21）', () => {

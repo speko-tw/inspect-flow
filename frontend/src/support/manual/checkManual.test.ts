@@ -22,7 +22,7 @@ function runCheck(files: Record<string, string>) {
   const result = spawnSync(
     process.execPath,
     ['scripts/check-manual.mjs', '--dir', dir],
-    { cwd: process.cwd(), encoding: 'utf8' },
+    { cwd: process.cwd(), encoding: 'utf8', timeout: 25_000 },
   )
   return {
     status: result.status,
@@ -67,6 +67,32 @@ describe('scripts/check-manual.mjs', () => {
         'manual/a-start/02-b.md': GOOD('same'),
       },
       '02-b.md：slug「same」重複',
+    ],
+    [
+      '空檔（審查 A2）',
+      {
+        'manual/a-start/01-a.md': GOOD('a'),
+        'manual/a-start/02-b.md': '',
+      },
+      '02-b.md：檔案是空的',
+    ],
+    [
+      '全空白的檔（審查 A2）',
+      {
+        'manual/a-start/01-a.md': GOOD('a'),
+        'manual/a-start/02-b.md': '  \n\n',
+      },
+      '02-b.md：檔案是空的',
+    ],
+    [
+      '不合法的 ::: 寫法（審查 A1，不可卡死）',
+      {
+        'manual/a-start/01-a.md': GOOD('a').replace(
+          '內文。',
+          '::: tip\n內容\n:::',
+        ),
+      },
+      '不支援的 ::: 寫法',
     ],
     [
       '含大寫的 slug',
