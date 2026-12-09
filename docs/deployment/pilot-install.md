@@ -43,6 +43,75 @@ Compose 以唯讀根檔案系統啟動服務，程式碼由 root 擁有；資料
 
 app 的 `/tmp` tmpfs 上限為 512 MiB：以單檔 30 MiB ×（預設 2 個處理中＋14 個排隊請求）= 480 MiB，另留 32 MiB 給其他暫存作容量估算。multipart 解析先於上傳並行限制，排隊數只是容量預算，並非伺服器保證的入站上限；多用戶、大量並行或調高單檔上限時，管理者須一起評估主機 RAM、調整 tmpfs 並在代理限制流量。tmpfs 按實際使用耗用記憶體；寫滿仍可能回 500，須監看用量並在容量耗盡前減少並行或擴容。migrate／initialize 不接收上傳，資料庫與 migration 重建檔寫入 `/data`，保留各 16 MiB 暫存；大型資料庫升級仍須在備份副本預演並監看空間。
 
+### 複製範例設定檔並填寫（使用單位名稱、Logo、支援窗口）
+
+同一個 image 靠一份設定檔變成特定使用單位的樣貌：登入頁與支援頁的使用單位名稱、環境標籤、Logo 與支援窗口。**不放設定檔也能正常使用**，只是登入頁顯示通用的「InspectFlow 工程查核系統」、支援頁沒有聯絡窗口。
+
+在 `inspectflow` 目錄，從與 image 同一個 Git ref 下載範例（`SOURCE_REF` 與上節相同），存成 `config/inspectflow.toml`：
+
+```sh
+( set -eu
+  SOURCE_REF=main # 與上節相同；正式版本用對應 Git tag
+  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
+  mkdir -p config
+  curl -fL "$SOURCE/deploy/inspectflow.toml.example" \
+    -o config/inspectflow.toml
+)
+```
+
+用文字編輯器修改範例裡的示範資料。幾個重點：
+
+- **格式是 TOML，所有文字都要用雙引號包起來**，例如 `title = "系統管理組"`。電話尤其要小心：寫成 `phone = 0212345678`（沒有引號、0 開頭）在 TOML 是語法錯誤，**整份設定檔會退回通用模式**（不只是丟掉那個欄位），要寫 `phone = "0212345678"`。檔案請存成 UTF-8（Windows 記事本的 BOM 沒問題）。
+- **檔案裡寫的所有內容，都視為沒登入的人也看得到。** 不要放密碼、金鑰、內部分機、VPN 資訊；專案、人員、公司資料也不放這裡。
+- 支援窗口請填**職稱與共用信箱或總機**，不要填個人手機與私人信箱。`phone` 是畫面上顯示的字，`tel` 是撥號用（只能有 `+`、數字、逗號），省略 `tel` 就只顯示電話、沒有撥號按鈕；每位窗口至少要有 `phone` 或 `email`，最多 10 位。
+- `environment_label`（例如「試用環境」）只在非正式環境填；正式環境請不要填。
+- **Logo 放在同一個資料夾**（`config/`），設定檔裡只寫檔名。格式只收 PNG、WebP、JPEG，**不收 SVG**；原檔不超過 1 MiB、不超過 400 萬像素。系統啟動時會轉成 PNG（最長邊 800 像素內）。最長邊低於 200 像素時檢查指令會警告（高解析螢幕上會模糊）；建議寬度 400 像素以上。可另外提供 `logo_dark` 給深色主題；沒有的話，深色主題會把同一張圖放在白色底板上。
+- **三個 Logo 互不相干、不會同步**：頁尾的 SPEKO 標誌內建在 image 裡、不能關閉；這份設定檔的 Logo 只用在登入頁、首次設定頁與支援頁；管理員在「公司」頁上傳的公司 Logo 只用於公司頁與報告。管理員改了公司 Logo，登入頁不會變；設定檔的 Logo 也不會出現在報告或信件裡。
+- **檔案權限**：設定檔與 Logo 為 644、資料夾為 755，容器內的服務帳號才讀得到：
+
+  ```sh
+  chmod 755 config && chmod 644 config/*
+  ```
+
+- 使用 SELinux 的主機，在 `.env` 設 `INSPECTFLOW_CONFIG_SELINUX=,z`（開頭是逗號）；這個變數與資料目錄用的 `INSPECTFLOW_SELINUX` 分開，互不影響。
+- `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG=/config/inspectflow.toml` 是**容器內**的路徑，通常不用改；`INSPECTFLOW_CONFIG_DIR` 是主機上的資料夾（留空就是 `./config`），以**唯讀**掛到容器的 `/config`，只掛給提供網頁的 `app` 服務。
+
+> **注意：`INSPECTFLOW_CONFIG_DIR` 打錯路徑時，系統不會啟動失敗，而是靜默進入通用模式**（Docker 對不存在的資料夾會建一個 root 擁有的空資料夾）。這時登入頁會變回通用版，只能靠啟動日誌與上線後核對發現，所以每次修改後都要執行下面的部署前檢查，並看日誌。
+
+#### 部署前檢查
+
+每次初次安裝、修改設定檔與升級前後都執行：
+
+```sh
+docker compose run --rm --no-deps app \
+  python -m app.cli.validate_deployment_config
+```
+
+`--no-deps` 避免為了檢查而啟動資料庫與 migration 服務。指令用與正式啟動完全相同的規則檢查，逐項印出 `[OK]`、`[錯誤]`、`[警告]`，附欄位路徑與原因（例如 `[錯誤] support.contacts[0].phone：必須是文字，請用雙引號包起來`），最後印出「將會顯示」的預覽與錯誤、警告數量。常見提示：Logo 檔名大小寫不符（「找不到 `logo.png`，但有 `Logo.png`」）、欄位拼錯（「是否要寫 `support.contacts`？」）、檔案權限不足、SVG、檔案太大或解析度太低。有錯誤時結束碼非零；加 `--strict` 連警告也視為失敗，適合放進自動化流程。
+
+#### 設定檔內容有誤時的降級行為
+
+設定檔只是顯示用的背景資訊，內容有誤**不會讓系統無法啟動**，而是記錄 ERROR 日誌（只寫欄位路徑與原因，不寫內容）並降級：
+
+| 情況 | 行為 |
+|---|---|
+| 沒設定、沒掛載資料夾、檔案不存在或讀不到、整個檔案不是合法 TOML、版本號缺少或不支援 | 整份設定視為無效，使用通用模式 |
+| `identity` 或 `branding` 的某個欄位不合法（例如名稱太長、Logo 檔不合格） | 只丟掉那個欄位，其他照常 |
+| 某位窗口不合法（例如沒填 `phone` 與 `email`） | 只丟掉那一位，其他窗口照常 |
+| 未知欄位（例如拼錯） | 警告並忽略 |
+
+#### 修改設定檔後的流程
+
+設定檔修改後**必須重啟才會生效**，不做熱載入：
+
+1. 修改 `config/` 內的檔案。
+2. 執行上面的部署前檢查，修到沒有錯誤。
+3. 重啟：`docker compose restart app`（掛的是資料夾，不必重建 image）。
+4. 看日誌：`docker compose logs app`，找到「部署設定檔已載入（schema 1，N 位窗口，略過 M）」；`略過` 是被丟掉的欄位、區段、窗口或 Logo 的數量，不是 0 就要回頭看上面的 ERROR。日誌不會記錄聯絡內容。
+5. 開登入頁與支援頁核對名稱、Logo 與窗口，**淺色與深色主題各看一次**。
+
+設定檔的變更沒有系統內稽核，建議把 `config/` 放進維運用的版本庫，並以 PR 審查。
+
 ## 2. 啟動與設定 Nginx
 
 ```sh
@@ -109,6 +178,13 @@ docker compose run --rm --no-deps app python -m app.cli.reset_admin_password
 
 以首頁、深層網址、建立專案及登出確認部署。主機本機 `http://localhost:8080` 測試時，支援 localhost Secure cookie 例外的瀏覽器可以登入；Safari 等瀏覽器行為可能不同，正式驗收用 HTTPS。`http://<IP>:8080` 不會送出 Secure cookie，無法維持登入是預期行為。
 
+### 上線後檢查清單
+
+- 首頁、深層網址、建立專案與登出都正常（見上）。
+- 日誌有「部署設定檔已載入」一行，且 `略過` 為 0（有放設定檔時）。
+- 開啟登入頁與支援頁，**確認支援頁的窗口正確、登入頁的使用單位名稱與 Logo 正確**，淺色與深色主題各看一次；非正式環境另確認有環境標籤徽章，正式環境沒有。
+- 從另一台 VPN 用戶端用 HTTPS 開啟（見第 2 節「安裝後必驗」）。
+
 ## 4. 手動備份
 
 > **注意**：若 admin 尚未設定密碼就停機（`docker compose down`），原 initialize logs 會消失，重啟也不會重印設定碼（碼只存雜湊、無法重新顯示）。此時請用第 3 節的救援指令重新簽發；舊碼會因此作廢。建議在設定 admin 密碼之後再備份。
@@ -155,6 +231,8 @@ docker image inspect "$(docker compose images -q app)" \
 
 既有客戶升級時，建議重新下載同版根目錄或子路徑 Nginx 範例另存比較，將 HSTS、nosniff、CSP、X-Frame-Options 與 Referrer-Policy 等安全標頭合入自己的設定；保留網域、憑證路徑與代理位址，執行 `nginx -t` 後才 reload。
 
+升級後的 `compose.yaml` 可能新增設定項；`config/` 目錄裡的設定檔與 Logo 不會被覆蓋。若新版範例檔（`deploy/inspectflow.toml.example`）有新增欄位，另存比較後再決定是否加入（新增的選填欄位不影響舊設定檔）。
+
 接著依備份 → `down` → 改 tag → `pull` → `up -d` → healthy 的順序，將 `.env` 中 `INSPECTFLOW_IMAGE_TAG` 改為目標版本，並從新 image 的來源 tag/SHA **只下載 `compose.yaml`**。部署範本另存為 `.env.example` 以供比對，逐項合入新增設定，**不得覆蓋自己的 `.env`**：
 
 ```sh
@@ -170,12 +248,16 @@ docker image inspect "$(docker compose images -q app)" \
 
 ```sh
 ( set -eu
-  docker compose down
   docker compose pull
+  docker compose run --rm --no-deps app \
+    python -m app.cli.validate_deployment_config
+  docker compose down
   docker compose up -d --wait --wait-timeout 120
   docker compose ps -a
 )
 ```
+
+第二步是部署前檢查，放在 `down` 之前：設定有錯時指令會在這裡中止，服務還在跑，不會因為設定檔問題而停機。檢查用的是剛 `pull` 下來的新 image，所以也能抓到新版對舊設定的不相容。結束碼依 `.env` 而定：`INSPECTFLOW_DEPLOYMENT_CONFIG` 留空時印出「通用模式」並以 0 結束；有值（`.env.example` 預設是 `/config/inspectflow.toml`）但檔案不存在時，會印出「找不到設定檔」並以 1 結束。**不打算使用設定檔的既有安裝**，請把 `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG` 留空，或先建立 `config/inspectflow.toml`，否則這一步會失敗。
 
 migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整備份，將 `.env` image tag 改回舊版後才 `up -d`。不得讓舊版直接連到已升級的資料庫。
 
@@ -197,7 +279,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 回滾依序操作：
 
 1. 依上列區塊停機、驗證並還原備份。
-2. 將 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改回備份時的舊版 tag 或先前記下的 `pilot-test@sha256:...`。
+2. 將 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改回備份時的舊版 tag 或先前記下的 `pilot-test@sha256:...`。若升級時設定檔的 `schema_version` 也升過版，**連 `config/` 裡的設定檔一起換回舊版對應的內容**（舊 image 讀到較新的版本號會降級成通用模式）。
 3. 執行 `docker compose up -d --wait --wait-timeout 120`，確認 healthy 與原資料後才恢復使用。
 
 一般停止用 `docker compose down`。**不要加 `-v`**，那會刪除具名資料 volume。
@@ -209,6 +291,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 - app 一直重啟：`docker compose logs app`；檢查調校值是否為正整數。
 - migration 失敗：`docker compose logs migrate`，依前節還原。
 - 初始化失敗：`docker compose logs initialize`；檢查資料目錄寫入權限。
+- 登入頁沒有使用單位名稱或 Logo、支援頁沒有窗口：先看 `docker compose logs app` 的「部署設定檔」ERROR 行，再執行部署前檢查；最常見的是 `INSPECTFLOW_CONFIG_DIR` 打錯路徑、檔案權限不是 644、Logo 檔名大小寫不符、文字沒加雙引號。
 - 健康檢查：`docker compose ps -a`；容器內 HTTP healthcheck 不依賴 Nginx 憑證。
 - Compose 已設定每份 log 上限 10 MiB、保留 3 份；設定碼 logs 可能輪替，使用上述救援指令。
 - 代理 IP：目前登入鎖定以帳號為準，認證與稽核紀錄沒有記錄來源 IP；可由 Uvicorn access log 驗證實際解析 IP。Nginx 覆寫 X-Forwarded-For，避免信任用戶端偽造的值。

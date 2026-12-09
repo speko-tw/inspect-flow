@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -45,6 +46,78 @@ def volume_targets(service: dict[str, Any]) -> set[tuple[str, str, str]]:
         (mount["type"], mount.get("source", ""), mount["target"])
         for mount in service.get("volumes", [])
     }
+
+
+def config_mounts(service: dict[str, Any]) -> list[dict[str, Any]]:
+    """取出服務掛到 /config 的項目。"""
+    return [
+        mount
+        for mount in service.get("volumes", [])
+        if mount["target"] == "/config"
+    ]
+
+
+def check_config_mount(services: dict[str, Any], source: str) -> None:
+    """DPL-R10：部署設定檔目錄只以唯讀 bind 掛給提供 HTTP 的 app。"""
+    mounts = config_mounts(services["app"])
+    require(len(mounts) == 1, "app 必須恰有一個 /config 掛載。")
+    mount = mounts[0]
+    require(
+        mount["type"] == "bind"
+        and Path(mount["source"]).resolve() == Path(source).resolve(),
+        f"/config 必須是來源為 {source} 的 bind mount。",
+    )
+    require(mount.get("read_only") is True, "/config 必須唯讀掛載。")
+    require(
+        services["app"]["environment"].get("INSPECTFLOW_DEPLOYMENT_CONFIG")
+        == "/config/inspectflow.toml",
+        "app 必須設定 INSPECTFLOW_DEPLOYMENT_CONFIG。",
+    )
+    for name, service in services.items():
+        require(
+            name == "app" or not config_mounts(service),
+            f"{name} 不得掛載 /config，設定檔只給 app。",
+        )
+
+
+def check_config_mount_negative_cases(
+    services: dict[str, Any], source: str
+) -> None:
+    """負向案例：檢查本身必須能抓到常見的設定失誤。"""
+    writable = copy.deepcopy(services)
+    config_mounts(writable["app"])[0]["read_only"] = False
+    leaked = copy.deepcopy(services)
+    leaked["migrate"].setdefault("volumes", []).append(
+        copy.deepcopy(config_mounts(services["app"])[0])
+    )
+    missing = copy.deepcopy(services)
+    missing["app"]["volumes"] = [
+        m for m in missing["app"]["volumes"] if m["target"] != "/config"
+    ]
+    unset = copy.deepcopy(services)
+    unset["app"]["environment"].pop("INSPECTFLOW_DEPLOYMENT_CONFIG")
+    for label, broken in (
+        ("移除 :ro", writable),
+        ("掛到 migrate", leaked),
+        ("沒有 /config 掛載", missing),
+        ("沒有環境變數", unset),
+    ):
+        try:
+            check_config_mount(broken, source)
+        except ValueError:
+            continue
+        raise ValueError(f"負向案例「{label}」應讓檢查失敗，卻通過了。")
+
+
+def check_env_example() -> None:
+    """DPL-R10：.env.example 要列出三個設定檔變數並預設填路徑。"""
+    lines = (ROOT / "deploy/.env.example").read_text(encoding="utf-8")
+    for line in (
+        "INSPECTFLOW_DEPLOYMENT_CONFIG=/config/inspectflow.toml",
+        "INSPECTFLOW_CONFIG_DIR=",
+        "INSPECTFLOW_CONFIG_SELINUX=",
+    ):
+        require(line in lines.splitlines(), f".env.example 缺少 {line}。")
 
 
 def check_image_tags() -> None:
@@ -163,6 +236,9 @@ def main() -> int:
             "INSPECTFLOW_ALLOWED_ORIGINS": "",
             "INSPECTFLOW_DATA_DIR": "",
             "INSPECTFLOW_UPLOADS_DIR": "",
+            "INSPECTFLOW_DEPLOYMENT_CONFIG": "/config/inspectflow.toml",
+            "INSPECTFLOW_CONFIG_DIR": "",
+            "INSPECTFLOW_CONFIG_SELINUX": "",
         }
     )
     default = render_config(("compose.yaml",), env)
@@ -240,11 +316,15 @@ def main() -> int:
         targets = {target for _, _, target in volume_targets(service)}
         allowed_targets = {"/data"}
         if service_name == "app":
-            allowed_targets.add("/uploads")
+            allowed_targets.update({"/uploads", "/config"})
         require(
             targets == allowed_targets,
             f"{service_name} 的持久 volume 只能掛載到資料路徑。",
         )
+    check_env_example()
+    default_config_dir = str(ROOT / "config")
+    check_config_mount(services, default_config_dir)
+    check_config_mount_negative_cases(services, default_config_dir)
     require(
         default.get("volumes", {}).keys()
         >= {"inspectflow-data", "inspectflow-uploads"},
@@ -278,10 +358,26 @@ def main() -> int:
             ),
             "INSPECTFLOW_HOST_PORT": "18707",
             "INSPECTFLOW_BIND_ADDRESS": "127.0.0.1",
+            "INSPECTFLOW_CONFIG_DIR": "/tmp/inspectflow-compose-check/config",
+            "INSPECTFLOW_CONFIG_SELINUX": ",z",
         }
     )
     bind = render_config(("compose.yaml",), bind_env)
     bind_services = bind["services"]
+    check_config_mount(bind_services, bind_env["INSPECTFLOW_CONFIG_DIR"])
+    require(
+        config_mounts(bind_services["app"])[0].get("bind", {}).get("selinux")
+        == "z",
+        "INSPECTFLOW_CONFIG_SELINUX 必須套用到 /config 掛載。",
+    )
+    require(
+        all(
+            "selinux" not in mount.get("bind", {})
+            for mount in bind_services["app"]["volumes"]
+            if mount["target"] != "/config"
+        ),
+        "設定目錄的 SELinux 變數不得影響資料目錄掛載。",
+    )
     for service_name in ("migrate", "initialize", "app"):
         require(
             ("bind", bind_env["INSPECTFLOW_DATA_DIR"], "/data")

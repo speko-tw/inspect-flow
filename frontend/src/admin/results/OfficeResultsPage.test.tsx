@@ -399,6 +399,39 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     expect(within(details).getByText('嚴重度：一般')).toBeVisible()
   })
 
+  it('作廢時間顯示本地格式而不是 UTC 原始字串', async () => {
+    const voidedAt = '2026-12-09T01:37:49Z'
+    vi.mocked(api.readHistory).mockImplementation(async (path) =>
+      path.endsWith('/voided-results')
+        ? [
+            {
+              ...fail,
+              voided_at: voidedAt,
+              void_reason: 'STANDARD_CHANGED',
+            },
+          ]
+        : [],
+    )
+    const local = new Date(voidedAt).toLocaleString('zh-TW', {
+      hour12: false,
+    })
+    show({ task: { ...task, status: 'IN_PROGRESS' } })
+    // 結果清單底部的作廢清單。
+    const listDetails = (
+      await screen.findByText('作廢的舊結果（已作廢）')
+    ).closest('details')!
+    expect(listDetails).not.toHaveTextContent(voidedAt)
+    expect(listDetails.textContent).toContain(`已作廢｜${local}`)
+    // 單一項次詳情裡的作廢清單。
+    await openFail()
+    const pointDetails = screen
+      .getAllByText('作廢的舊結果（已作廢）')
+      .map((node) => node.closest('details')!)
+      .find((node) => node !== listDetails)!
+    expect(pointDetails).not.toHaveTextContent(voidedAt)
+    expect(pointDetails.textContent).toContain(`標準變更作廢｜${local}`)
+  })
+
   it('背景載入失敗保留目前輸入焦點', async () => {
     vi.mocked(api.getResults).mockRejectedValue(new Error('offline'))
     show()

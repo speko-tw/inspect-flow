@@ -218,6 +218,9 @@ PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/auth/logout"),
         ("GET", "/api/v1/setup/status"),
         ("POST", "/api/v1/setup/admin-password"),
+        # SUP-R36：登入前就要用的使用單位部署資訊（API-R16）。
+        ("GET", "/api/v1/deployment/profile"),
+        ("GET", "/api/v1/deployment/logo/{variant}"),
     }
 )
 
