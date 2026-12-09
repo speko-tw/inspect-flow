@@ -206,10 +206,11 @@ def test_sup_ac31_deployment_config_is_only_used_by_its_own_endpoints() -> (
     None
 ):
     """報告、信件與 PDF 不得使用部署 Logo（SUP-R37）：部署設定只由
-    啟動載入與兩條公開端點使用，其他模組不得 import。"""
+    啟動載入、兩條公開端點與部署前檢查指令使用，其他模組不得 import。"""
     allowed = {
         APP_DIR / "main.py",
         APP_DIR / "api" / "v1" / "deployment.py",
+        APP_DIR / "cli" / "validate_deployment_config.py",
     }
     offenders = [
         str(path.relative_to(APP_DIR))

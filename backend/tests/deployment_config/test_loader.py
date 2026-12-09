@@ -429,3 +429,19 @@ def test_sup_ac27_missing_pieces_use_generic_defaults(
 
 def test_png_helper_produces_decodable_image() -> None:
     assert png_bytes().startswith(b"\x89PNG")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受檔案權限限制")
+def test_sup_ac24_read_only_config_directory_loads_fine(
+    tmp_path: Path,
+) -> None:
+    """設定目錄以唯讀掛載（compose 的 `:ro`）；載入只讀不寫。"""
+    write_config(tmp_path, "schema_version = 1\n" + CONTACT)
+    (tmp_path / "logo.png").write_bytes(png_bytes())
+    tmp_path.chmod(0o555)
+    try:
+        loaded = evaluate_deployment_config(tmp_path / "inspectflow.toml")
+    finally:
+        tmp_path.chmod(0o755)
+
+    assert loaded.applied and loaded.errors == ()
