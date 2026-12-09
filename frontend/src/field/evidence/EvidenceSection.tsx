@@ -700,6 +700,7 @@ export default function EvidenceSection({
             <PhotoList
               headingRef={photosHeading}
               heading="本項照片"
+              hideGroupHeadings={status === 'COMPLETED'}
               canChange={canCapture}
               coverage={coverage}
               deleting={canCapture ? deleting : null}
@@ -1030,8 +1031,7 @@ export default function EvidenceSection({
         <Notice variant="info" autoReveal={false}>
           {status === 'COMPLETED' ? (
             <>
-              任務已完成；一般新增、修改與刪除已停用。具更正權限者可在查核結果中
-              逐項更正照片註記或現場版。
+              任務已完成；一般新增、修改與刪除已停用。具更正權限者可在查核結果中逐項更正照片註記或現場版。
             </>
           ) : (
             '任務已取消，照片只能查看，無法新增、修改或刪除。'

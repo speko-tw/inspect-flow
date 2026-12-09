@@ -736,6 +736,48 @@ describe('現場逐項結果', () => {
     ).toBeVisible()
   })
 
+  it('完成前檢查只對照片缺額提供補拍入口', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/completion-check')) {
+        return Response.json({
+          ready: false,
+          problems: [
+            {
+              item_id: 'item-1',
+              point_id: 'point-1',
+              kind: 'photos_insufficient',
+              required: 2,
+              covered: 1,
+            },
+          ],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 1,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(table)
+    })
+    const onCapture = vi.fn()
+    const coverage = {
+      ...COVERAGE,
+      items: [{ ...COVERAGE.items[0]!, item_id: 'item-1' }],
+    }
+    renderResults(task, fetcher, onCapture, coverage)
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
+    const photoAction = await screen.findByRole('button', { name: '去補拍' })
+    expect(photoAction).toBeVisible()
+    expect(screen.queryByRole('button', { name: '去填寫' })).toBeNull()
+    fireEvent.click(photoAction)
+    expect(onCapture).toHaveBeenCalledWith(
+      { itemId: 'item-1', pointIds: ['point-1'], overview: false },
+      'camera',
+    )
+  })
+
   it('從完成前檢查補作答，儲存後回到完成前檢查', async () => {
     let completionReads = 0
     const fetcher = vi.fn(
@@ -790,6 +832,11 @@ describe('現場逐項結果', () => {
       await screen.findByRole('heading', { name: '完成前檢查' }),
     ).toBeVisible()
     expect(screen.getByText(/都齊了/)).toBeVisible()
+    const readyList = screen
+      .getByRole('heading', { name: '完成前檢查' })
+      .closest('.field-result-area')
+      ?.querySelector('.field-result-check-list') as HTMLElement
+    expect(within(readyList).queryByRole('button')).toBeNull()
     expect(completionReads).toBe(2)
   })
 

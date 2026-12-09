@@ -1081,6 +1081,9 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     const box = screen.getByRole('group', { name: '放棄這張照片？' })
     expect(box).toHaveTextContent('佐證項次：1. 鋼筋間距')
     expect(box).toHaveTextContent('放棄後無法找回')
+    expect(box).toHaveTextContent(
+      /這張照片還沒有上傳（.*）。放棄後無法找回，需要時請重新拍攝。/,
+    )
     fireEvent.click(within(box).getByRole('button', { name: '放棄照片' }))
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
     await act(async () => {
@@ -1296,6 +1299,9 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(box).toHaveTextContent('接頭近照')
     expect(box).toHaveTextContent('佐證項次：2. 續接器鎖固')
     expect(box).toHaveTextContent('不再計入')
+    expect(box).toHaveTextContent(
+      /刪除後這張照片不再計入「已有幾張」，現場清單也看不到；需要時請重新拍攝。/,
+    )
     const confirm = within(box).getByRole('button', { name: '刪除照片' })
     expect(confirm).toHaveClass('btn-danger')
     fireEvent.click(confirm)
@@ -1438,7 +1444,7 @@ describe('T5 修改入口與狀態說明', () => {
       expect(
         screen.getByText(
           status === 'COMPLETED'
-            ? /一般新增、修改與刪除已停用.*逐項更正照片註記或現場版/
+            ? /一般新增、修改與刪除已停用。具更正權限者可在查核結果中逐項更正照片註記或現場版。/
             : /任務已取消，照片只能查看，無法新增、修改或刪除。/,
         ),
       ).toBeVisible()

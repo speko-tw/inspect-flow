@@ -388,6 +388,15 @@ describe('現場任務詳情', () => {
     fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
 
     expect(await screen.findByText('完成後共用照片')).toBeVisible()
+    const photoRegion = screen.getByRole('region', { name: '項次照片' })
+    expect(
+      within(photoRegion).getByRole('heading', {
+        name: '本項照片（1 張）',
+      }),
+    ).toBeVisible()
+    expect(
+      within(photoRegion).queryByRole('heading', { name: '外牆鋼筋查核' }),
+    ).toBeNull()
     expect(
       screen.getByText('佐證項次：1. 鋼筋間距、2. 保護層厚度'),
     ).toBeVisible()

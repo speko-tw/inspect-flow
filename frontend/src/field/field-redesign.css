@@ -139,6 +139,11 @@
   border-block-start: 1px solid var(--color-border);
 }
 
+.field-redesign .field-correction-photo:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
 .field-redesign .field-correction-photo .evidence-thumb {
   width: min(100%, 14rem);
 }

@@ -1729,7 +1729,7 @@ export default function FieldResults({
                 項。
               </Notice>
               <ol className="field-result-check-list">
-                {points.map((point, index) => {
+                {points.map((point) => {
                   const pointCoverage = coverage?.items
                     .find((item) => item.item_id === point.itemId)
                     ?.points.find((row) => row.id === point.pointId)
@@ -1754,37 +1754,6 @@ export default function FieldResults({
                               ? `選填（不適用，目前 ${pointCoverage?.photo_count ?? 0} 張）`
                               : `${pointCoverage?.photo_count ?? 0}／${pointCoverage?.min_count ?? 0} 張`}
                           </p>
-                        </div>
-                        <div className="field-result-check-actions">
-                          <Button
-                            onClick={() =>
-                              completed
-                                ? void openResult(index)
-                                : beginAnswer(index, undefined, true)
-                            }
-                            type="button"
-                            variant="secondary"
-                          >
-                            {completed ? '查看項次' : '去填寫'}
-                          </Button>
-                          {!completed && !na && onCapture && (
-                            <Button
-                              onClick={() =>
-                                onCapture(
-                                  {
-                                    itemId: point.itemId,
-                                    pointIds: [point.pointId],
-                                    overview: false,
-                                  },
-                                  'camera',
-                                )
-                              }
-                              type="button"
-                              variant="secondary"
-                            >
-                              去補拍
-                            </Button>
-                          )}
                         </div>
                       </Card>
                     </li>
@@ -1973,8 +1942,8 @@ export default function FieldResults({
               <p>{resultCopy.confirmation}</p>
               {check?.summary.fail_count ? (
                 <p>
-                  本任務有 {check.summary.fail_count} 項不符合，完成後會標示
-                  「有缺失」。
+                  本任務有 {check.summary.fail_count}{' '}
+                  項不符合，完成後會標示「有缺失」。
                 </p>
               ) : null}
             </ConfirmBox>
@@ -2032,10 +2001,8 @@ export default function FieldResults({
               className="field-result-photos"
               ref={photoHostRef}
             >
-              <h3>項次照片</h3>
               {editing && correctionPhotos.length > 0 && (
                 <div className="field-correction-photos">
-                  <h4>本項照片更正</h4>
                   {correctionPhotos.map((photo) => (
                     <article className="field-correction-photo" key={photo.id}>
                       <PhotoThumb
