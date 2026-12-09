@@ -1,0 +1,237 @@
+// 支援頁區塊 ①：先找你們公司的窗口（SUP-R07、R08）。
+//
+// 資料來自公開的 profile 端點，只靠它自己；② ③ 不依賴這支 API。
+// 設定檔內容一律純文字渲染，電話與 Email 的連結只由通過驗證的值
+// 組成（SUP-R12）。
+
+import { useState } from 'react'
+import { Link, useLocation } from 'react-router'
+
+import type { DeploymentContact } from '../deployment/api'
+import type { DeploymentProfileState } from '../deployment/useDeploymentProfile'
+import { ROUTES } from '../routes'
+import { copyText, selectElementText } from './clipboard'
+import { mailtoHref, telHref } from './contactLinks'
+
+const ADMIN_MANUAL_SLUG = 'admin-support-contacts'
+
+function ContactCard({
+  contact,
+  copyState,
+  onCopy,
+}: {
+  contact: DeploymentContact
+  copyState: 'idle' | 'copied' | 'failed'
+  onCopy: (email: string, emailElement: HTMLElement | null) => void
+}) {
+  const dial = telHref(contact.tel)
+  const mail = mailtoHref(contact.email)
+  const phoneLabel = contact.phone ?? contact.tel
+  return (
+    <article className="support-contact">
+      <h3>{contact.title}</h3>
+      {contact.name ? (
+        <p className="support-contact__name">{contact.name}</p>
+      ) : null}
+      {contact.scope ? (
+        <p className="support-contact__scope">
+          <span className="support-tag">可以問</span> {contact.scope}
+        </p>
+      ) : null}
+      <dl className="support-contact__list">
+        {phoneLabel ? (
+          <>
+            <dt>電話</dt>
+            <dd>
+              {dial ? (
+                <a className="btn" href={dial}>
+                  {phoneLabel}
+                </a>
+              ) : (
+                phoneLabel
+              )}
+            </dd>
+          </>
+        ) : null}
+        {contact.email ? (
+          <>
+            <dt>Email</dt>
+            <dd>
+              <span className="support-contact__email">
+                {mail ? (
+                  <a className="support-contact__mail" href={mail}>
+                    {contact.email}
+                  </a>
+                ) : (
+                  <span className="support-contact__text">
+                    {contact.email}
+                  </span>
+                )}
+                <button
+                  className="btn"
+                  onClick={(event) => {
+                    const row = event.currentTarget.parentElement
+                    onCopy(
+                      contact.email ?? '',
+                      row?.querySelector<HTMLElement>(
+                        '.support-contact__mail, .support-contact__text',
+                      ) ?? null,
+                    )
+                  }}
+                  type="button"
+                >
+                  複製
+                </button>
+              </span>
+              <span className="support-feedback" role="status">
+                {copyState === 'copied'
+                  ? '已複製'
+                  : copyState === 'failed'
+                    ? '無法自動複製，請長按信箱文字手動選取'
+                    : ''}
+              </span>
+            </dd>
+          </>
+        ) : null}
+        {contact.hours ? (
+          <>
+            <dt>服務時間</dt>
+            <dd>{contact.hours}</dd>
+          </>
+        ) : null}
+        {contact.note ? (
+          <>
+            <dt>備註</dt>
+            <dd>{contact.note}</dd>
+          </>
+        ) : null}
+      </dl>
+    </article>
+  )
+}
+
+/**
+ * 區塊 ①：先找使用單位的窗口（SUP-R06～R08）。
+ *
+ * 依 profile 狀態顯示載入中、失敗重試、空狀態或窗口卡；資料全部
+ * 以純文字與白名單連結渲染（SUP-R12）。
+ */
+export default function ContactSection({
+  state,
+  onRetry,
+  isAdmin,
+  hasAdminManual,
+  onReport,
+}: {
+  state: DeploymentProfileState
+  onRetry: () => void
+  isAdmin: boolean
+  /** 〈維護支援窗口資料〉手冊頁是否已上線（SUP-R07、R08）。 */
+  hasAdminManual: boolean
+  /** 空狀態的「回報系統問題」：跳到區塊 ③。 */
+  onReport: () => void
+}) {
+  const location = useLocation()
+  const [copied, setCopied] = useState<{
+    index: number
+    ok: boolean
+  } | null>(null)
+
+  const adminLink =
+    isAdmin && hasAdminManual ? (
+      <Link
+        state={location.state}
+        to={`${ROUTES.supportManual.path}/${ADMIN_MANUAL_SLUG}`}
+      >
+        維護支援窗口資料
+      </Link>
+    ) : null
+
+  let body
+  if (state.status === 'loading') {
+    body = <p className="support-muted">載入窗口資料中…</p>
+  } else if (state.status === 'error') {
+    body = (
+      <div className="support-empty" role="status">
+        <p>暫時無法載入聯絡窗口資料。</p>
+        <button className="btn" onClick={onRetry} type="button">
+          重試
+        </button>
+      </div>
+    )
+  } else if (state.profile.support.contacts.length === 0) {
+    body = (
+      <div className="support-empty">
+        <p>
+          <strong>你們公司尚未提供支援窗口資料。</strong>
+        </p>
+        <p>
+          請先問你的主管或系統管理員。如果是系統本身的錯誤，可以直接回報給開發商。
+        </p>
+        <div className="support-empty__actions">
+          <button className="btn" onClick={onReport} type="button">
+            回報系統問題
+          </button>
+          {adminLink ? (
+            <span>系統管理員：窗口資料怎麼建立，請看〈{adminLink}〉。</span>
+          ) : null}
+        </div>
+      </div>
+    )
+  } else {
+    const contacts = state.profile.support.contacts
+    body = (
+      <>
+        <div className="support-grid">
+          {contacts.map((contact, index) => (
+            <ContactCard
+              contact={contact}
+              copyState={
+                copied?.index === index
+                  ? copied.ok
+                    ? 'copied'
+                    : 'failed'
+                  : 'idle'
+              }
+              // 窗口沒有穩定的識別碼，順序就是設定檔的順序。
+              key={index}
+              onCopy={async (email, element) => {
+                const ok = await copyText(email)
+                if (!ok) selectElementText(element)
+                setCopied({ index, ok })
+              }}
+            />
+          ))}
+        </div>
+        <p className="support-muted">
+          聯絡資料如果有誤或已不通，請用下方 ③ 通知開發商更新。
+        </p>
+        {adminLink ? (
+          <p className="support-muted">
+            你是系統管理員？窗口資料要更新時，請看〈{adminLink}〉。
+          </p>
+        ) : null}
+      </>
+    )
+  }
+
+  return (
+    <section
+      aria-labelledby="support-contact-heading"
+      className="support-block"
+      id="contact"
+      tabIndex={-1}
+    >
+      <h2 id="support-contact-heading">
+        <span aria-hidden="true" className="support-num">
+          1
+        </span>
+        先找你們公司的窗口
+      </h2>
+      <p className="support-lead">
+        帳號、密碼、權限、「我該怎麼做」這類問題，貴公司的窗口最快，也最清楚你們的狀況。
+      </p>
+      {body}
+    </section>
+  )
+}

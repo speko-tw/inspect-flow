@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   buildReportMailto,
+  buildReportTemplate,
+  buildSystemInfoText,
   formatUtcSeconds,
+  MAIL_DIVIDER,
+  systemInfoLines,
   MAILTO_MAX_LENGTH,
+  reportSiteHost,
   routePatternFor,
   UNMATCHED_ROUTE_LABEL,
 } from './reportProblem'
@@ -138,5 +143,72 @@ describe('formatUtcSeconds', () => {
     expect(formatUtcSeconds(NOW)).toMatch(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
     )
+  })
+})
+
+describe('reportSiteHost', () => {
+  afterEach(() => {
+    document
+      .querySelectorAll('meta[name="inspectflow-base-path"]')
+      .forEach((meta) => meta.remove())
+  })
+
+  function setBasePath(content: string) {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = content
+    document.head.append(meta)
+  }
+
+  it('is just the host when no base path is set', () => {
+    expect(reportSiteHost()).toBe(window.location.host)
+  })
+
+  it('adds the base path of a sub-path deployment to the host', () => {
+    setBasePath('/inspect-flow')
+    expect(reportSiteHost()).toBe(`${window.location.host}/inspect-flow`)
+  })
+
+  it('never ends with a slash', () => {
+    setBasePath('/inspect-flow/')
+    expect(reportSiteHost()).toBe(`${window.location.host}/inspect-flow`)
+  })
+
+  it('shows up in the mail body and leaves the page line without it', () => {
+    setBasePath('/inspect-flow')
+    const { body } = parse(
+      buildReportMailto({ ...INFO, host: reportSiteHost() }),
+    )
+    expect(body).toContain(`網站：${window.location.host}/inspect-flow\r\n`)
+    expect(body).toContain('頁面：/projects/:projectId\r\n')
+  })
+})
+
+describe('systemInfoLines 與複製用文字（SUP-R10、R11）', () => {
+  it('系統資訊標題加四個欄位，時間欄位名稱為「時間（UTC）」', () => {
+    expect(systemInfoLines(INFO)).toEqual([
+      '系統資訊（自動帶入，請保留，方便我們查問題）',
+      '版本：InspectFlow v0.7.0（abc1234）',
+      '頁面：/projects/:projectId',
+      '網站：inspect.example.test',
+      '時間（UTC）：2026-12-08T03:04:05Z',
+    ])
+  })
+
+  it('複製的系統資訊與信件內文的系統資訊逐行相同', () => {
+    const { body } = parse(buildReportMailto(INFO))
+    const lines = body.split('\r\n')
+    const tail = lines.slice(lines.indexOf(MAIL_DIVIDER) + 1)
+    expect(buildSystemInfoText(INFO)).toBe(tail.join('\n'))
+  })
+
+  it('整封範本含主旨、問題描述提示、分隔線與系統資訊', () => {
+    const template = buildReportTemplate(INFO)
+    expect(
+      template.startsWith('主旨：[InspectFlow] （請輸入問題主旨）\n\n'),
+    ).toBe(true)
+    expect(template).toContain('【問題描述】發生了什麼事？當時在做什麼操作？')
+    expect(template).toContain(`\n\n\n${MAIL_DIVIDER}\n`)
+    expect(template.endsWith(buildSystemInfoText(INFO))).toBe(true)
   })
 })

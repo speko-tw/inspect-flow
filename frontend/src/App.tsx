@@ -9,6 +9,7 @@ import {
 
 import HomeRedirect from './auth/HomeRedirect'
 import LoginPage from './auth/LoginPage'
+import OptionalSession from './auth/OptionalSession'
 import RequireAuth from './auth/RequireAuth'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
@@ -23,6 +24,21 @@ import { ROUTES } from './routes'
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
 const SetupPage = lazy(() => import('./setup/SetupPage'))
+const SupportPage = lazy(() => import('./support/SupportPage'))
+
+/**
+ * 支援頁、手冊與 Q&A 的公開外殼（SUP-R01、R02）：不需登入，也不被
+ * 導向登入、首次設定或改密碼；支援與手冊整包 lazy-load（SUP-R14）。
+ */
+function SupportRoute() {
+  return (
+    <OptionalSession>
+      <RouteLoadErrorBoundary>
+        <SupportPage />
+      </RouteLoadErrorBoundary>
+    </OptionalSession>
+  )
+}
 
 /** 管理登入、路由錯誤邊界與逾時提示，並呈現應用程式路由。 */
 export default function App() {
@@ -56,6 +72,8 @@ export default function App() {
   useEffect(() => {
     // PUSH 進入新頁面從頂端開始；POP 留給瀏覽器與 Field／Progress 頁面還原。
     if (navigationType !== 'PUSH') return
+    // 有錨點的網址（支援頁的 #contact、#report）由頁面自己捲到錨點。
+    if (location.hash) return
     const state = location.state as {
       notice?: unknown
       planningNotice?: unknown
@@ -71,7 +89,7 @@ export default function App() {
     )
       return
     window.scrollTo(0, 0)
-  }, [location.key, location.state, navigationType])
+  }, [location.hash, location.key, location.state, navigationType])
 
   if (preloadFailed) {
     return (
@@ -129,6 +147,20 @@ export default function App() {
                   <SetupPage />
                 </RouteLoadErrorBoundary>
               }
+            />
+            <Route path={ROUTES.support.path} element={<SupportRoute />} />
+            <Route
+              path={ROUTES.supportManual.path}
+              element={<SupportRoute />}
+            />
+            <Route
+              path={ROUTES.supportManualPage.path}
+              element={<SupportRoute />}
+            />
+            <Route path={ROUTES.supportFaq.path} element={<SupportRoute />} />
+            <Route
+              path={ROUTES.supportFaqItem.path}
+              element={<SupportRoute />}
             />
             <Route
               path={`${ROUTES.settings.path}/*`}
