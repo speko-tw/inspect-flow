@@ -197,10 +197,14 @@ def test_sup_ac32_integer_phone_is_an_error_with_its_path(
 
 
 @pytest.mark.parametrize(
-    "name, content, reason",
+    "name, content, line",
     [
-        ("logo.svg", b"<svg xmlns='x'/>", "不接受 SVG"),
-        ("logo.png", png_bytes() + b"x" * (1024 * 1024), "超過 1 MiB"),
+        ("logo.svg", b"<svg xmlns='x'/>", "[錯誤] branding.logo：不接受 SVG"),
+        (
+            "logo.png",
+            png_bytes() + b"x" * (1024 * 1024),
+            "[錯誤] branding.logo：檔案是空的或超過 1 MiB",
+        ),
     ],
 )
 def test_sup_ac32_svg_and_oversized_logos_fail(
@@ -209,16 +213,15 @@ def test_sup_ac32_svg_and_oversized_logos_fail(
     monkeypatch: pytest.MonkeyPatch,
     name: str,
     content: bytes,
-    reason: str,
+    line: str,
 ) -> None:
     (tmp_path / name).write_bytes(content)
-    text = GOOD.replace("logo.png", name)
-    write_config(tmp_path, text)
+    write_config(tmp_path, GOOD.replace("logo.png", name))
 
     code, out = run(capsys, monkeypatch, tmp_path)
 
     assert code == 1
-    assert f"[錯誤] branding.logo：{reason}" in out or reason in out
+    assert line in out.splitlines()
 
 
 def test_sup_ac32_low_resolution_logo_warns_with_conversion_advice(
@@ -248,3 +251,35 @@ def test_sup_ac32_invalid_toml_is_an_error_with_the_line_only(
 
     assert code == 1
     assert "不是合法的 TOML（約在第 2 行）" in out
+
+
+def test_sup_ac32_unquoted_leading_zero_phone_is_a_toml_syntax_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`phone = 0212345678` 在 TOML 是語法錯誤（前導 0），整份設定會退回
+    通用模式，不只是丟掉該欄位。"""
+    text = (
+        "schema_version = 1\n[[support.contacts]]\n"
+        'title = "窗口"\nphone = 0212345678\n'
+    )
+
+    code, out = run(capsys, monkeypatch, good_dir(tmp_path, text))
+
+    assert code == 1
+    assert "不是合法的 TOML（約在第 4 行）" in out
+    assert "支援窗口：0 位" in out
+    assert 'phone = "0212345678"' in out
+
+
+def test_sup_ac32_configured_but_missing_file_exits_nonzero(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """環境變數有值、檔案不存在（`.env` 預設值加上沒建 config/）：
+    結束碼 1；只有變數為空才是通用模式的 0。"""
+    code, out = run(capsys, monkeypatch, tmp_path)
+
+    assert code == 1 and "找不到設定檔" in out

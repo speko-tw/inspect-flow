@@ -4,6 +4,8 @@ import hashlib
 import logging
 import os
 import random
+import struct
+import zlib
 from io import BytesIO
 from pathlib import Path
 
@@ -330,3 +332,127 @@ def test_sup_ac29_logo_is_held_in_memory_after_startup(
     (tmp_path / "logo.png").unlink()
 
     assert decode(loaded.logos["light"].png).size == (320, 96)
+
+
+def png_with_broken_exif() -> bytes:
+    """eXIf chunk 內容不是 TIFF：Pillow 的 exif_transpose 會丟
+    SyntaxError（不是 LogoImageError，也不是 OSError／ValueError）。"""
+    png = png_bytes()
+    body = b"not a tiff"
+    chunk = struct.pack(">I", len(body)) + b"eXIf" + body
+    chunk += struct.pack(">I", zlib.crc32(b"eXIf" + body))
+    at = png.index(b"IDAT") - 4
+    return png[:at] + chunk + png[at:]
+
+
+def jpeg_with_broken_exif() -> bytes:
+    """APP1「Exif」段後面接垃圾。"""
+    jpeg = png_bytes(fmt="JPEG")
+    payload = b"Exif\x00\x00" + b"II*\x00\xff\xff\xff\xff" + b"garbage" * 4
+    segment = b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
+    return jpeg[:2] + segment + jpeg[2:]
+
+
+@pytest.mark.parametrize(
+    "content, expected_errors",
+    [
+        # 這個版本的 Pillow 讀 EXIF 垃圾的 JPEG 不會丟例外（只警告），
+        # 所以只要求啟動不拋；PNG 的 eXIf 則會丟 SyntaxError。
+        (png_with_broken_exif(), ["branding.logo"]),
+        (jpeg_with_broken_exif(), []),
+    ],
+    ids=["png", "jpeg"],
+)
+def test_sup_ac26_undecodable_logo_never_blocks_startup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    content: bytes,
+    expected_errors: list[str],
+) -> None:
+    """Pillow 的非預期例外只代表「沒有這張 Logo」，不得讓啟動失敗。"""
+    from app.main import create_app
+
+    (tmp_path / "logo.png").write_bytes(content)
+    path = write_config(
+        tmp_path,
+        BASE + '[identity]\ndisplay_name = "示範公司"\n',
+    )
+    monkeypatch.setenv(ENV_VAR, str(path))
+
+    app = create_app()
+
+    loaded = app.state.deployment
+    assert error_paths(loaded) == expected_errors
+    assert loaded.applied and loaded.config.identity.display_name == "示範公司"
+
+
+def test_sup_ac26_broken_exif_png_is_reported_by_type_name_only(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "logo.png").write_bytes(png_with_broken_exif())
+
+    loaded = load(tmp_path)
+
+    assert error_paths(loaded) == ["branding.logo"]
+    assert loaded.errors[0].reason == "無法解碼這張影像（SyntaxError）"
+    assert "not a tiff" not in loaded.errors[0].reason
+    assert loaded.logos == {}
+
+
+def test_sup_ac32_cli_reports_undecodable_logo_without_a_traceback(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.cli.validate_deployment_config import main
+
+    (tmp_path / "logo.png").write_bytes(png_with_broken_exif())
+    monkeypatch.setenv(ENV_VAR, str(write_config(tmp_path, BASE)))
+
+    code = main([])
+
+    out = capsys.readouterr()
+    assert code == 1
+    assert "[錯誤] branding.logo：無法解碼這張影像" in out.out
+    assert "Traceback" not in out.out + out.err
+
+
+def test_png_metadata_mentioning_svg_is_not_mistaken_for_svg(
+    tmp_path: Path,
+) -> None:
+    info = PngInfo()
+    info.add_text("Comment", "exported via <svg tool>")
+    buffer = BytesIO()
+    Image.new("RGB", (320, 96)).save(buffer, "PNG", pnginfo=info)
+    (tmp_path / "logo.png").write_bytes(buffer.getvalue())
+
+    assert load(tmp_path).errors == ()
+
+
+def test_corrupt_non_svg_text_that_looks_like_svg_gets_the_svg_message(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "logo.png").write_bytes(SVG)
+
+    assert load(tmp_path).errors[0].reason == "不接受 SVG"
+
+
+def test_unexpected_loader_failure_falls_back_to_generic_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.deployment_config import loader
+    from app.main import create_app
+
+    def explode(path: Path | None) -> LoadedDeployment:
+        raise RuntimeError("SENTINEL-不可出現")
+
+    path = write_config(tmp_path, "schema_version = 1\n")
+    monkeypatch.setattr(loader, "_evaluate", explode)
+    monkeypatch.setenv(ENV_VAR, str(path))
+
+    app = create_app()
+
+    loaded = app.state.deployment
+    assert not loaded.applied
+    assert "RuntimeError" in loaded.errors[0].reason
+    assert "SENTINEL" not in loaded.errors[0].reason

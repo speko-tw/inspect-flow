@@ -61,11 +61,11 @@ app 的 `/tmp` tmpfs 上限為 512 MiB：以單檔 30 MiB ×（預設 2 個處�
 
 用文字編輯器修改範例裡的示範資料。幾個重點：
 
-- **格式是 TOML，所有文字都要用雙引號包起來**，例如 `title = "系統管理組"`。電話寫成 `phone = 0212345678` 會被拒絕，要寫 `phone = "0212345678"`。檔案請存成 UTF-8（Windows 記事本的 BOM 沒問題）。
+- **格式是 TOML，所有文字都要用雙引號包起來**，例如 `title = "系統管理組"`。電話尤其要小心：寫成 `phone = 0212345678`（沒有引號、0 開頭）在 TOML 是語法錯誤，**整份設定檔會退回通用模式**（不只是丟掉那個欄位），要寫 `phone = "0212345678"`。檔案請存成 UTF-8（Windows 記事本的 BOM 沒問題）。
 - **檔案裡寫的所有內容，都視為沒登入的人也看得到。** 不要放密碼、金鑰、內部分機、VPN 資訊；專案、人員、公司資料也不放這裡。
 - 支援窗口請填**職稱與共用信箱或總機**，不要填個人手機與私人信箱。`phone` 是畫面上顯示的字，`tel` 是撥號用（只能有 `+`、數字、逗號），省略 `tel` 就只顯示電話、沒有撥號按鈕；每位窗口至少要有 `phone` 或 `email`，最多 10 位。
 - `environment_label`（例如「試用環境」）只在非正式環境填；正式環境請不要填。
-- **Logo 放在同一個資料夾**（`config/`），設定檔裡只寫檔名。格式只收 PNG、WebP、JPEG，**不收 SVG**；原檔不超過 1 MiB、不超過 400 萬像素。系統啟動時會轉成 PNG（最長邊 800 像素內）。建議寬度 400 像素以上，太小的圖在高解析螢幕上會模糊（檢查指令會警告）。可另外提供 `logo_dark` 給深色主題；沒有的話，深色主題會把同一張圖放在白色底板上。
+- **Logo 放在同一個資料夾**（`config/`），設定檔裡只寫檔名。格式只收 PNG、WebP、JPEG，**不收 SVG**；原檔不超過 1 MiB、不超過 400 萬像素。系統啟動時會轉成 PNG（最長邊 800 像素內）。最長邊低於 200 像素時檢查指令會警告（高解析螢幕上會模糊）；建議寬度 400 像素以上。可另外提供 `logo_dark` 給深色主題；沒有的話，深色主題會把同一張圖放在白色底板上。
 - **三個 Logo 互不相干、不會同步**：頁尾的 SPEKO 標誌內建在 image 裡、不能關閉；這份設定檔的 Logo 只用在登入頁、首次設定頁與支援頁；管理員在「公司」頁上傳的公司 Logo 只用於公司頁與報告。管理員改了公司 Logo，登入頁不會變；設定檔的 Logo 也不會出現在報告或信件裡。
 - **檔案權限**：設定檔與 Logo 為 644、資料夾為 755，容器內的服務帳號才讀得到：
 
@@ -107,7 +107,7 @@ docker compose run --rm --no-deps app \
 1. 修改 `config/` 內的檔案。
 2. 執行上面的部署前檢查，修到沒有錯誤。
 3. 重啟：`docker compose restart app`（掛的是資料夾，不必重建 image）。
-4. 看日誌：`docker compose logs app`，找到「部署設定檔已載入（schema 1，N 位窗口，略過 M）」；`略過` 不是 0 就要回頭看上面的 ERROR。日誌不會記錄聯絡內容。
+4. 看日誌：`docker compose logs app`，找到「部署設定檔已載入（schema 1，N 位窗口，略過 M）」；`略過` 是被丟掉的欄位、區段、窗口或 Logo 的數量，不是 0 就要回頭看上面的 ERROR。日誌不會記錄聯絡內容。
 5. 開登入頁與支援頁核對名稱、Logo 與窗口，**淺色與深色主題各看一次**。
 
 設定檔的變更沒有系統內稽核，建議把 `config/` 放進維運用的版本庫，並以 PR 審查。
@@ -248,16 +248,16 @@ docker image inspect "$(docker compose images -q app)" \
 
 ```sh
 ( set -eu
-  docker compose down
   docker compose pull
   docker compose run --rm --no-deps app \
     python -m app.cli.validate_deployment_config
+  docker compose down
   docker compose up -d --wait --wait-timeout 120
   docker compose ps -a
 )
 ```
 
-第三行是部署前檢查（沒放設定檔時會印出「通用模式」並以 0 結束）；它有錯誤就會中止，請先修好設定檔再繼續。
+第二步是部署前檢查，放在 `down` 之前：設定有錯時指令會在這裡中止，服務還在跑，不會因為設定檔問題而停機。檢查用的是剛 `pull` 下來的新 image，所以也能抓到新版對舊設定的不相容。結束碼依 `.env` 而定：`INSPECTFLOW_DEPLOYMENT_CONFIG` 留空時印出「通用模式」並以 0 結束；有值（`.env.example` 預設是 `/config/inspectflow.toml`）但檔案不存在時，會印出「找不到設定檔」並以 1 結束。**不打算使用設定檔的既有安裝**，請把 `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG` 留空，或先建立 `config/inspectflow.toml`，否則這一步會失敗。
 
 migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整備份，將 `.env` image tag 改回舊版後才 `up -d`。不得讓舊版直接連到已升級的資料庫。
 

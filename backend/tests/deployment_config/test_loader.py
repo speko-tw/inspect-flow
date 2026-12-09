@@ -445,3 +445,43 @@ def test_sup_ac24_read_only_config_directory_loads_fine(
         tmp_path.chmod(0o755)
 
     assert loaded.applied and loaded.errors == ()
+
+
+def test_skipped_count_covers_ignored_sections_and_misshaped_contacts(
+    tmp_path: Path,
+) -> None:
+    """「略過 0」是健康指標，整區段被忽略與窗口形狀錯誤也要算進來。"""
+    section = evaluate(tmp_path, 'schema_version = 1\nidentity = "x"\n')
+    shape = evaluate(
+        tmp_path, 'schema_version = 1\n[support.contacts]\ntitle = "x"\n'
+    )
+
+    assert section.skipped == 1
+    assert shape.skipped == 1
+
+
+def test_skipped_count_is_one_per_contact_not_per_error(
+    tmp_path: Path,
+) -> None:
+    loaded = evaluate(
+        tmp_path,
+        'schema_version = 1\n[[support.contacts]]\ntitle = "窗口"\n'
+        'phone = 1\nemail = "bad"\n',
+    )
+
+    assert len(loaded.errors) == 2
+    assert loaded.skipped == 1
+
+
+def test_contact_limit_counts_valid_contacts_only(tmp_path: Path) -> None:
+    bad = '[[support.contacts]]\ntitle = "壞掉"\n'
+    exact = evaluate(tmp_path, "schema_version = 1\n" + bad + CONTACT * 10)
+    over = evaluate(tmp_path, "schema_version = 1\n" + bad + CONTACT * 11)
+
+    assert len(exact.config.contacts) == 10
+    assert issue_paths(exact, "error") == ["support.contacts[0]"]
+    assert len(over.config.contacts) == 10
+    assert issue_paths(over, "error") == [
+        "support.contacts[0]",
+        "support.contacts[11]",
+    ]

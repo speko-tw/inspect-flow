@@ -274,10 +274,10 @@ def _section(
 
 def _contacts(
     support: Mapping[str, Any], issues: list[Issue]
-) -> tuple[list[SupportContact], int]:
+) -> list[SupportContact]:
     raw = support.get("contacts")
     if raw is None:
-        return [], 0
+        return []
     if not isinstance(raw, list) or not all(isinstance(c, dict) for c in raw):
         issues.append(
             Issue(
@@ -286,12 +286,12 @@ def _contacts(
                 "必須寫成 [[support.contacts]]（每位窗口一個區段），已忽略",
             )
         )
-        return [], 0
+        return []
     contacts: list[SupportContact] = []
-    skipped = 0
     for index, item in enumerate(raw):
         path = f"support.contacts[{index}]"
-        if index >= MAX_CONTACTS:
+        # 以「有效」筆數計上限：壞掉的筆數不佔名額（SUP-R30）。
+        if len(contacts) >= MAX_CONTACTS:
             issues.append(
                 Issue(
                     "error",
@@ -299,7 +299,6 @@ def _contacts(
                     f"窗口最多 {MAX_CONTACTS} 筆，這一筆已略過",
                 )
             )
-            skipped += 1
             continue
         issues.extend(
             _unknown_keys(item, tuple(SupportContact.model_fields), f"{path}.")
@@ -308,8 +307,20 @@ def _contacts(
             contacts.append(SupportContact.model_validate(item))
         except ValidationError as exc:
             issues.extend(_validation_issues(exc, path))
-            skipped += 1
-    return contacts, skipped
+    return contacts
+
+
+def _count_skipped(issues: list[Issue]) -> int:
+    """丟棄的資料單位數：每個 ERROR 的欄位或整區段算一個，同一位窗口
+    的多個錯誤只算一位。健康檢查看「略過 0」，所以整區段被忽略與窗口
+    形狀錯誤也要算進來。"""
+    units = set()
+    for issue in issues:
+        if issue.level != "error":
+            continue
+        contact = re.match(r"support\.contacts\[\d+\]", issue.path)
+        units.add(contact.group() if contact else issue.path)
+    return len(units)
 
 
 def _toml_position(exc: tomllib.TOMLDecodeError) -> str:
@@ -428,8 +439,9 @@ def _load_logo(
         return fail("找不到檔案", _case_hint(names, filename))
     if not is_file:
         return fail("不是檔案")
-    if filename.lower().endswith(".svg") or b"<svg" in content[:2048].lower():
-        return fail("不接受 SVG", "請轉成 PNG、WebP 或 JPEG 再使用")
+    svg_hint = ("不接受 SVG", "請轉成 PNG、WebP 或 JPEG 再使用")
+    if filename.lower().endswith(".svg"):
+        return fail(*svg_hint)
     try:
         image = normalize_logo_image(
             content,
@@ -439,8 +451,19 @@ def _load_logo(
             max_output_bytes=LOGO_MAX_OUTPUT_BYTES,
         )
     except LogoImageError as exc:
+        # 內容像 SVG 才改說 SVG；只在解碼失敗後判斷，避免含該字樣
+        # metadata 的正常 PNG 被誤判。
+        if exc.code == "unreadable" and b"<svg" in content[:2048].lower():
+            return fail(*svg_hint)
         return fail(
             _LOGO_ERROR_REASONS.get(exc.code, "不合格"), _LOGO_FORMAT_HINT
+        )
+    except Exception as exc:
+        # Pillow 對損壞的 EXIF 或 chunk 可能丟 SyntaxError 等非預期例外；
+        # 啟動不得因此失敗（SUP-R31、R32）。只記型別名，不帶 str(exc)，
+        # 因為訊息可能夾帶檔案內容。共用函式的行為不變（DOM-R81）。
+        return fail(
+            f"無法解碼這張影像（{type(exc).__name__}）", _LOGO_FORMAT_HINT
         )
     logo = DeploymentLogo(
         png=image.png,
@@ -494,8 +517,27 @@ def _load_logos(
 def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
     """讀取並驗證設定檔，回傳結果與所有問題；不寫日誌、不拋例外。
 
-    `path` 為 None 代表未設定環境變數（通用模式）。
+    `path` 為 None 代表未設定環境變數（通用模式）。各步驟已各自處理
+    預期的錯誤；這裡是最後一道保險：任何漏網的例外都退回通用模式並
+    記 ERROR（只含型別名），絕不讓顯示用設定拖垮啟動（SUP-R31）。
     """
+    try:
+        return _evaluate(path)
+    except Exception as exc:
+        return _generic(
+            path,
+            [
+                Issue(
+                    "error",
+                    str(path),
+                    f"載入時發生非預期的錯誤（{type(exc).__name__}），"
+                    "已改用通用模式",
+                )
+            ],
+        )
+
+
+def _evaluate(path: Path | None) -> LoadedDeployment:
     if path is None:
         return _generic(None, [])
     issues: list[Issue] = []
@@ -510,7 +552,8 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
                 "error",
                 str(path),
                 f"不是合法的 TOML{_toml_position(exc)}，已改用通用模式",
-                '文字都要用雙引號包起來，例如 title = "系統管理組"',
+                "文字（含電話，尤其是 0 開頭的號碼）都要用雙引號包起來，"
+                '例如 phone = "0212345678"',
             )
         )
         return _generic(path, issues)
@@ -556,7 +599,7 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
     )
     issues.extend(identity_issues)
     issues.extend(branding_issues)
-    contacts, skipped_contacts = _contacts(support_raw, issues)
+    contacts = _contacts(support_raw, issues)
 
     config = DeploymentConfig(
         schema_version=version,
@@ -566,12 +609,6 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
     )
     logos, logo_issues = _load_logos(path.parent, config.branding)
     issues.extend(logo_issues)
-    dropped = (
-        len(identity_issues)
-        + len(branding_issues)
-        + skipped_contacts
-        + sum(1 for i in logo_issues if i.level == "error")
-    )
     return LoadedDeployment(
         config=config,
         profile=build_public_profile(config, logos),
@@ -579,7 +616,7 @@ def evaluate_deployment_config(path: Path | None) -> LoadedDeployment:
         issues=tuple(issues),
         logos=logos,
         applied=True,
-        skipped=dropped,
+        skipped=_count_skipped(issues),
     )
 
 

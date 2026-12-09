@@ -63,7 +63,8 @@ def check_config_mount(services: dict[str, Any], source: str) -> None:
     require(len(mounts) == 1, "app 必須恰有一個 /config 掛載。")
     mount = mounts[0]
     require(
-        mount["type"] == "bind" and mount["source"] == source,
+        mount["type"] == "bind"
+        and Path(mount["source"]).resolve() == Path(source).resolve(),
         f"/config 必須是來源為 {source} 的 bind mount。",
     )
     require(mount.get("read_only") is True, "/config 必須唯讀掛載。")
