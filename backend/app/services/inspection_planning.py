@@ -1244,6 +1244,8 @@ def complete_inspection_task(
     *,
     proxy_entry: bool = False,
     actual_inspector: str | None = None,
+    actual_inspector_identity_type: str | None = None,
+    actual_inspector_project_member_id: str | None = None,
 ) -> InspectionTask:
     """CMV-R09：預檢與完成使用同一驗證器，保留既有服務入口。"""
     from app.services.completion_validation import complete_task
@@ -1264,6 +1266,10 @@ def complete_inspection_task(
         task,
         proxy_entry=proxy_entry,
         actual_inspector=actual_inspector,
+        actual_inspector_identity_type=actual_inspector_identity_type,
+        actual_inspector_project_member_id=(
+            actual_inspector_project_member_id
+        ),
     )
 
 
@@ -1465,6 +1471,9 @@ def update_project_item_usage(
                 task.completed_by_snapshot = None
                 task.proxy_entry = False
                 task.actual_inspector = None
+                task.actual_inspector_identity_type = None
+                task.actual_inspector_project_member_id = None
+                task.actual_inspector_user_id = None
         # FEV-AC17／IP-R04：文字更正不清除先前仍待補查的狀態。
         task_item.updated_by = operator_id
         task.updated_by = operator_id

@@ -133,6 +133,15 @@
           "assignee": "field_a",
           "status": "PENDING",
           "name": "大樓機房排水檢查"
+        },
+        {
+          "key": "completion_walk",
+          "item": "排水管坡度檢查",
+          "zone": "一樓",
+          "location": "A 棟機房",
+          "assignee": "field_a",
+          "status": "IN_PROGRESS",
+          "name": "完成驗證走查任務"
         }
       ]
     },
@@ -216,7 +225,7 @@
           "status": "COMPLETED",
           "name": "不適用與代登完成",
           "scenario": "not_applicable",
-          "proxy": true
+          "proxy_member": "field_b"
         },
         {
           "key": "completed_reinspection",

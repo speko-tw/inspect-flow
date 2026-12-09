@@ -14,7 +14,10 @@ import { personLabel, startMessages } from './startMessages'
 
 /** 讓清單記憶跟上詳情頁已確認的結果（保留篩選、頁數與捲動）。 */
 export type TaskListChange =
-  { id: string; status: 'IN_PROGRESS' } | { id: string; removed: true }
+  | { id: string; status: 'IN_PROGRESS' }
+  | { id: string; removed: true }
+  // CMV-AC33：任務完成後，未完成清單要移除該筆，近期已完成要重讀。
+  | { id: string; completed: true }
 
 /**
  * 開始查核失敗時顯示的說明。`retryable` 只用於網路中斷，以及 401／

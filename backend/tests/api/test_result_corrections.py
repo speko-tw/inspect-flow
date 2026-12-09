@@ -29,7 +29,7 @@ from app.models import (
 from app.services import result_corrections as service
 from app.services.evidence_office import register_report_reference_checker
 from app.storage import LocalStorage
-from tests.api.test_completion_validation import _complete
+from tests.api.test_completion_validation import _complete, _member_id
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import (
     _measurement_fields,
@@ -90,9 +90,7 @@ def _world(db, make_client, monkeypatch, tmp_path, *, complete=True):
     )
     assert photo.status_code == 201, photo.text
     if complete:
-        completed = _complete(
-            w, {"proxy_entry": True, "actual_inspector": "現場人員"}
-        )
+        completed = _complete(w)
         assert completed.status_code == 200, completed.text
     w.update(db=db, root=tmp_path, fields=fields, photo=photo.json())
     return w
@@ -250,6 +248,151 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
         ).revision
         == 2
     )
+
+
+@pytest.mark.parametrize(
+    ("case", "completer_is_original", "proxied_is_original"),
+    [
+        ("none", True, False),
+        ("member", False, True),
+        ("external_same_name", False, False),
+    ],
+)
+def test_original_inspector_follows_completion_identity_key(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    case,
+    completer_is_original,
+    proxied_is_original,
+):
+    """CMV-AC36：代登成員以 ProjectMember 對應的人判定，外部同名不算。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path, complete=False)
+    proxied = w["field_user_two"]
+    body: dict = {}
+    if case == "member":
+        body = {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": _member_id(
+                db_session, w["project"], proxied
+            ),
+        }
+    elif case == "external_same_name":
+        # 外部人員的姓名與系統成員相同，也不得被視為同一人。
+        body = {
+            "proxy_entry": True,
+            "actual_inspector": proxied.name_zh,
+            "actual_inspector_identity_type": "EXTERNAL",
+        }
+    completed = _complete(w, body or None)
+    assert completed.status_code == 200, completed.text
+    revision = 1
+    for client, expected in (
+        (w["field"], completer_is_original),
+        (w["field_two"], proxied_is_original),
+    ):
+        response = client.patch(
+            _path(w),
+            json={
+                "expected_revision": revision,
+                "comment": f"更正 {revision}",
+            },
+        )
+        assert response.status_code == 200, response.text
+        revision += 1
+        latest = _history(w)["items"][-1]
+        assert latest["is_original_inspector"] is expected
+    flags = [r["is_original_inspector"] for r in _history(w)["items"]]
+    # 任務重開再由別人完成：已保存的判定不得被改寫。
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    task.completed_by = w["field_user_two"].id
+    task.proxy_entry = False
+    task.actual_inspector = None
+    task.actual_inspector_identity_type = None
+    task.actual_inspector_project_member_id = None
+    db_session.commit()
+    assert [r["is_original_inspector"] for r in _history(w)["items"]] == flags
+
+
+def test_member_proxy_original_inspector_is_resolved_at_correction_time(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    """被代登的成員之後才更正：判定依完成紀錄，不看任務完成者。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path, complete=False)
+    completed = _complete(
+        w,
+        {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": _member_id(
+                db_session, w["project"], w["field_user_two"]
+            ),
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    # 管理員（內業）不是原檢查人，被代登者本人才是。
+    response = w["field_two"].patch(
+        _path(w), json={"expected_revision": 1, "comment": "本人更正"}
+    )
+    assert response.status_code == 200, response.text
+    row = db_session.scalars(select(TaskCorrection)).one()
+    assert row.is_original_inspector is True
+
+
+def test_proxied_member_removed_is_not_original_until_added_again(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    """CMV-R11：移出期間不是原檢查人；同一人重新加入（換新成員鍵）判回本人。"""
+    from app.models import ProjectMember, ProjectMemberRole
+
+    w = _world(db_session, make_client, monkeypatch, tmp_path, complete=False)
+    proxied = w["field_user_two"]
+    old_id = _member_id(db_session, w["project"], proxied)
+    completed = _complete(
+        w,
+        {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": old_id,
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    assert task.actual_inspector_user_id == proxied.id
+    member = db_session.get(ProjectMember, UUID(old_id))
+    role_ids = [a.role_id for a in member.role_assignments]
+    admin_id = w["admin_user"].id
+    db_session.delete(member)
+    db_session.commit()
+    # 移出期間：不是專案成員，不能算原檢查人。
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(w["task_id"]))
+    assert service._is_original_inspector(db_session, task, proxied) is False
+    # 重新加入會得到新的 ProjectMember id，但仍是同一個使用者。
+    db_session.add(
+        ProjectMember(
+            project_id=w["project"].id,
+            user_id=proxied.id,
+            created_by=admin_id,
+            updated_by=admin_id,
+            role_assignments=[ProjectMemberRole(role_id=r) for r in role_ids],
+        )
+    )
+    db_session.commit()
+    assert _member_id(db_session, w["project"], proxied) != old_id
+    response = w["field_two"].patch(
+        _path(w), json={"expected_revision": 1, "comment": "重新加入後更正"}
+    )
+    assert response.status_code == 200, response.text
+    assert _history(w)["items"][-1]["is_original_inspector"] is True
 
 
 def test_numbers_reason_matrix_and_partial_field_validation(
