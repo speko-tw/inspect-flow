@@ -175,6 +175,13 @@ export default function EvidenceSection({
   }, [view])
   useEffect(() => () => discard(latestView.current), [])
 
+  // 任務離開進行中（例如剛按下確認完成）後，上一個拍照動作的成功提示
+  // 已過期，須清掉；錯誤與提醒仍要保留，使用者還沒處理。
+  useEffect(() => {
+    if (status === 'IN_PROGRESS') return
+    setMessage((current) => (current?.variant === 'success' ? null : current))
+  }, [status])
+
   const canCapture = status === 'IN_PROGRESS' && !planArchived
   const visible = status !== 'PENDING'
 
