@@ -13,6 +13,7 @@ export const NAV_LABELS = {
   roles: '角色',
   records: '紀錄',
   settings: '設定',
+  support: '支援',
   logout: '登出',
 } as const
 
@@ -34,6 +35,9 @@ export const PAGE_TITLES = {
   projectRoles: '專案角色',
   records: '操作紀錄',
   personalSettings: '個人設定',
+  support: '支援',
+  supportManual: '操作手冊',
+  supportFaq: '常見問題 Q&A',
   projectHome: '專案首頁',
   projectNew: '新增專案',
   projectEdit: '修改專案',

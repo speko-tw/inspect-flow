@@ -27,6 +27,15 @@ beforeEach(resetSessionMemory)
 
 const GENERIC_ERROR_MESSAGE = '帳號或密碼錯誤，請再試一次。'
 const BUSY_ERROR_MESSAGE = '伺服器暫時忙碌，請稍後再試。'
+const NETWORK_ERROR_MESSAGE = '無法連線到伺服器，請確認網路後再試。'
+
+/** 登入頁載入時還會讀公開的部署 profile；登入請求要另外挑出來看。 */
+function loginCalls(mock: { mock: { calls: unknown[][] } }) {
+  return mock.mock.calls.filter(
+    ([input]) =>
+      typeof input === 'string' && input.endsWith('/api/v1/auth/login'),
+  )
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -132,7 +141,7 @@ describe.each([['登入頁', '/api/v1/auth/login']])(
       )
       const input = screen.getByLabelText('帳號名稱或 Email')
       expectImeEnterIgnored(input)
-      expect(fetchMock).not.toHaveBeenCalled()
+      expect(loginCalls(fetchMock)).toHaveLength(0)
     })
 
     it('API 失敗後可再次送出', async () => {
@@ -176,7 +185,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     vi.unstubAllGlobals()
   })
 
-  it('帳密錯誤（401）時顯示通用訊息', async () => {
+  it('帳密錯誤（401）時顯示不變的通用訊息，並附聯絡窗口連結', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -193,10 +202,11 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     fillAndSubmit('user@example.com', 'wrong-password')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe(GENERIC_ERROR_MESSAGE)
+    expect(alert.textContent?.startsWith(GENERIC_ERROR_MESSAGE)).toBe(true)
+    expect(alert).toHaveTextContent('還是登入不了？')
   })
 
-  it('其他失敗原因（500）顯示相同的訊息文字', async () => {
+  it('其他失敗原因（500）當成連不上伺服器，附回報連結', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(null, { status: 500 })),
@@ -211,7 +221,8 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     fillAndSubmit('user@example.com', 'anything')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe(GENERIC_ERROR_MESSAGE)
+    expect(alert.textContent?.startsWith(NETWORK_ERROR_MESSAGE)).toBe(true)
+    expect(alert).toHaveTextContent('回報給開發商')
     expect(alert).toHaveClass('shared-form-error')
     await waitFor(() => expect(alert).toHaveFocus())
   })
@@ -236,8 +247,9 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     fillAndSubmit('user@example.com', 'anything')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe(BUSY_ERROR_MESSAGE)
-    expect(alert.textContent).not.toBe(GENERIC_ERROR_MESSAGE)
+    expect(alert.textContent?.startsWith(BUSY_ERROR_MESSAGE)).toBe(true)
+    expect(alert).toHaveTextContent('回報給開發商')
+    expect(alert.textContent).not.toContain(GENERIC_ERROR_MESSAGE)
     expect(alert).toHaveClass('shared-form-error')
     await waitFor(() => expect(alert).toHaveFocus())
   })
@@ -258,7 +270,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     fillAndSubmit('user@example.com', 'anything')
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(GENERIC_ERROR_MESSAGE)
+    expect(alert).toHaveTextContent(NETWORK_ERROR_MESSAGE)
     expect(alert).toHaveClass('shared-form-error')
     expect(screen.getByLabelText('密碼')).toHaveAttribute(
       'aria-invalid',
@@ -267,7 +279,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     await waitFor(() => expect(alert).toHaveFocus())
   })
 
-  it('本體不合法（422）時顯示相同的訊息文字', async () => {
+  it('本體不合法（422）屬非 401，顯示連不上伺服器的訊息', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -284,7 +296,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     fillAndSubmit('not-an-email', 'password')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe(GENERIC_ERROR_MESSAGE)
+    expect(alert.textContent?.startsWith(NETWORK_ERROR_MESSAGE)).toBe(true)
   })
 
   it('密碼欄位的 type 為 password', () => {
@@ -353,7 +365,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     expect(screen.getByRole('alert')).toBe(firstError)
     await waitFor(() => expect(focus).toHaveBeenCalledOnce())
     expect(account).toHaveFocus()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(loginCalls(fetchMock)).toHaveLength(0)
   })
 
   it('空白必填欄位會就地提示，不送出登入請求', async () => {
@@ -372,7 +384,7 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
     expect(error).toHaveTextContent('請輸入帳號名稱或 Email。')
     expect(account).toHaveAttribute('aria-describedby', error.id)
     await waitFor(() => expect(account).toHaveFocus())
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(loginCalls(fetchMock)).toHaveLength(0)
   })
 })
 

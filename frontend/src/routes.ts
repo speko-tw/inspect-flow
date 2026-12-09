@@ -38,6 +38,33 @@ export const ROUTES = {
     title: PAGE_TITLES.setup,
     permission: 'public',
   },
+  // SUP-R01：支援頁、手冊與 Q&A 不需登入，由 `OptionalSession` 外殼
+  // 辨識身分，不導向登入、首次設定或改密碼。
+  support: {
+    path: '/support',
+    title: PAGE_TITLES.support,
+    permission: 'public',
+  },
+  supportManual: {
+    path: '/support/manual',
+    title: PAGE_TITLES.supportManual,
+    permission: 'public',
+  },
+  supportManualPage: {
+    path: '/support/manual/:slug',
+    title: PAGE_TITLES.supportManual,
+    permission: 'public',
+  },
+  supportFaq: {
+    path: '/support/faq',
+    title: PAGE_TITLES.supportFaq,
+    permission: 'public',
+  },
+  supportFaqItem: {
+    path: '/support/faq/:id',
+    title: PAGE_TITLES.supportFaq,
+    permission: 'public',
+  },
   settings: {
     path: '/settings',
     title: PAGE_TITLES.personalSettings,
@@ -326,6 +353,11 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.home, end: true },
   { route: ROUTES.login, end: true },
   { route: ROUTES.setup, end: true },
+  { route: ROUTES.supportManualPage, end: true },
+  { route: ROUTES.supportManual, end: true },
+  { route: ROUTES.supportFaqItem, end: true },
+  { route: ROUTES.supportFaq, end: true },
+  { route: ROUTES.support, end: true },
   { route: ROUTES.mySuggestions, end: false },
   { route: ROUTES.settings, end: false },
   { route: ROUTES.dashboardTask, end: true },
