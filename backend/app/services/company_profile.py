@@ -4,7 +4,6 @@ import hashlib
 import logging
 from io import BytesIO
 
-from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -15,6 +14,7 @@ from app.models.company import (
     normalize_profile_field,
 )
 from app.services.audit import record_audit_event
+from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
 from app.storage import LocalStorage, Storage, get_storage_settings
 
@@ -59,41 +59,27 @@ def update_profile(
 
 
 def normalize_logo(content: bytes) -> bytes:
-    """解碼檢查實際格式與像素；重編 PNG 去除 metadata 與附加內容。"""
-    if not content or len(content) > LOGO_MAX_BYTES:
-        raise InvalidProfileFieldError("logo", "too_long")
+    """解碼檢查實際格式與像素；重編 PNG 去除 metadata 與附加內容。
+
+    解碼規則與部署 Logo（SUP-R34）共用 `normalize_logo_image`；
+    這裡只負責帶入 DOM-R81 的上限，並把原因對應回欄位錯誤碼。
+    """
     try:
-        with Image.open(
-            BytesIO(content), formats=["PNG", "JPEG", "WEBP"]
-        ) as image:
-            if (
-                image.format not in {"PNG", "JPEG", "WEBP", "MPO"}
-                or image.width * image.height > LOGO_MAX_PIXELS
-                or (
-                    getattr(image, "n_frames", 1) != 1
-                    and image.format != "MPO"
-                )
-            ):
-                raise InvalidProfileFieldError("logo")
-            # JPEG 解碼器讀取 MPO 中作為主影像的第一張 JPEG。
-            image = ImageOps.exif_transpose(image)
-            image.load()
-            output = BytesIO()
-            normalized_image = image.convert("RGBA")
-            normalized_image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-            normalized_image.info.clear()
-            normalized_image.save(output, format="PNG")
-            normalized = output.getvalue()
-    except (
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-        Image.DecompressionBombError,
-    ) as exc:
-        raise InvalidProfileFieldError("logo") from exc
-    if len(normalized) > LOGO_MAX_BYTES:
-        raise InvalidProfileFieldError("logo", "processed_too_large")
-    return normalized
+        return normalize_logo_image(
+            content,
+            max_bytes=LOGO_MAX_BYTES,
+            max_pixels=LOGO_MAX_PIXELS,
+            max_edge=1600,
+            max_output_bytes=LOGO_MAX_BYTES,
+        ).png
+    except LogoImageError as exc:
+        # 公司頁只區分「過大」與「無法接受」兩類（DOM-AC80、AC81）。
+        code = (
+            exc.code
+            if exc.code in {"too_long", "processed_too_large"}
+            else "invalid"
+        )
+        raise InvalidProfileFieldError("logo", code) from exc
 
 
 def replace_logo(

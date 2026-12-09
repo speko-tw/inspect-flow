@@ -18,6 +18,7 @@ from app.api.v1.companies import router as companies_router
 from app.api.v1.completion_validation import (
     router as completion_validation_router,
 )
+from app.api.v1.deployment import router as deployment_router
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
@@ -58,6 +59,7 @@ from app.api.v1.users import (
 from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
+from app.deployment_config import load_deployment_config
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -98,11 +100,14 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if enable_api_docs else None,
         openapi_url="/openapi.json" if enable_api_docs else None,
     )
+    # SUP-R31：設定檔內容有誤只降級，不會讓啟動失敗。
+    app.state.deployment = load_deployment_config()
     register_error_handlers(app)
     app.add_middleware(OriginChecksMiddleware)
     app.add_middleware(NoStoreMiddleware)
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router, prefix="/api/v1")
+    app.include_router(deployment_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(admin_dashboard_router, prefix="/api/v1")
     app.include_router(audit_logs_router, prefix="/api/v1")
