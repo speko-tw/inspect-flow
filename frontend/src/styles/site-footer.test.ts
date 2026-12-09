@@ -41,10 +41,12 @@ describe('site footer styles', () => {
     expect(css).toMatch(/padding: var\(--space-3\) var\(--space-4\);/)
   })
 
-  it('stacks two rows when narrow and keeps wrapping when wide', () => {
+  it('keeps the copyright line below, and the credit stacks when narrow', () => {
     expect(css).toMatch(/\.site-footer \{[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.site-footer__main \{[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.site-footer__copyright \{\n\s+margin: 0;/)
     expect(css).toMatch(
-      /@media \(min-width: 42rem\) \{\n\s+\.site-footer \{\n\s+flex-direction: row;\n\s+flex-wrap: wrap;/,
+      /@media \(min-width: 42rem\) \{\n\s+\.site-footer__main \{\n\s+flex-direction: row;\n\s+flex-wrap: wrap;/,
     )
   })
 
