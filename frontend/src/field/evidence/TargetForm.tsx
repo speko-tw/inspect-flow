@@ -38,6 +38,7 @@ export function TargetForm({
   onClearError,
   onSubmit,
   onBack,
+  onReturnToEditor,
 }: {
   mode: 'new' | 'modify'
   item: CoverageItem
@@ -55,6 +56,8 @@ export function TargetForm({
   onClearError?: () => void
   onSubmit: (values: TargetValues) => void | Promise<void>
   onBack: () => void
+  /** 回到第一步時保留本步驟已選的項次與註記。 */
+  onReturnToEditor?: (values: TargetValues) => void
 }) {
   const form = useRef<HTMLFormElement | null>(null)
   const [restoreFocus, setRestoreFocus] = useState(0)
@@ -202,6 +205,21 @@ export function TargetForm({
         </div>
         {error && !pending && <FormError>{error}</FormError>}
         <div className="evidence-actions">
+          {!modify && onReturnToEditor && (
+            <Button
+              disabled={busy || Boolean(pending)}
+              onClick={() =>
+                onReturnToEditor({
+                  overview,
+                  pointIds: overview ? [] : pointIds,
+                  caption: caption.trim(),
+                })
+              }
+              type="button"
+            >
+              返回編修
+            </Button>
+          )}
           <Button
             disabled={busy || Boolean(pending)}
             onClick={onBack}

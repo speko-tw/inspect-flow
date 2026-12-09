@@ -201,7 +201,9 @@ async function officeOpenTask() {
     await card.getByRole('link', { name: '開啟專案' }).click()
   }
   await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
-  await page.getByRole('link', { name: new RegExp(`${PROJECT}查核計畫`) }).click()
+  await page
+    .getByRole('link', { name: new RegExp(`${PROJECT}查核計畫`) })
+    .click()
 }
 
 async function officeResultsTab() {
@@ -249,35 +251,43 @@ async function assertTouchTargets(name) {
   await page.setViewportSize({ width: 1280, height: 960 })
 }
 
-/** 走畫面的選檔器，可由清單入口或預檢的指定項次入口拍攝。 */
-async function uploadPhoto(
-  caption,
-  { fromCheck = false, point, alsoPoints = [] } = {},
-) {
+/** 依明確來源與覆蓋計畫補拍，並驗證每張照片的實際關聯。 */
+async function uploadPhoto(caption, plan) {
+  const revisionForPhase = { initial: 1, reinspection: 2 }
+  assert.ok(
+    plan && plan.phase in revisionForPhase,
+    `${caption} requires a phase`,
+  )
+  assert.equal(
+    plan.revision,
+    revisionForPhase[plan.phase],
+    `${caption} phase revision`,
+  )
+  assert.ok(plan?.sourcePoint, `${caption} requires a source point`)
+  assert.ok(Array.isArray(plan.alsoPoints), `${caption} requires alsoPoints`)
+  assert.ok(Array.isArray(plan.coverage), `${caption} requires coverage plan`)
   const picker = page.waitForEvent('filechooser')
-  if (fromCheck) {
-    await page.getByRole('button', { name: '去補拍' }).first().click()
-    await answerHeading(point).waitFor()
-    await page
-      .locator('.field-result-photos')
-      .getByRole('button', { name: '拍照', exact: true })
-      .click()
-  } else {
-    await page.getByRole('button', { name: /拍照|補拍/ }).first().click()
-  }
+  const problem = page
+    .locator('.field-result-problems li')
+    .filter({ hasText: plan.sourcePoint })
+  assert.equal(await problem.count(), 1, `${caption} source problem`)
+  await problem.getByRole('button', { name: '去補拍', exact: true }).click()
+  await answerHeading(plan.sourcePoint).waitFor()
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
-  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
-  const selected = page.getByRole('checkbox', { name: point })
+  await page
+    .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
+    .click()
+  const selected = page.getByRole('checkbox', {
+    name: plan.sourcePoint,
+  })
   assert.equal(await selected.isChecked(), true)
-  for (const label of alsoPoints) {
-    const additionallySelected = page.getByRole('checkbox', { name: label })
+  for (const label of plan.alsoPoints) {
+    const additionallySelected = page.getByRole('checkbox', {
+      name: label,
+    })
     await additionallySelected.check()
     assert.equal(await additionallySelected.isChecked(), true)
-  }
-  if (!fromCheck) {
-    await page.getByRole('checkbox', { name: /排水橫管坡度/ }).check()
-    await page.getByRole('checkbox', { name: /支撐吊架間距/ }).check()
   }
   await page.getByLabel(/照片註記/).fill(caption)
   const uploadResponse = page.waitForResponse(
@@ -296,20 +306,35 @@ async function uploadPhoto(
   assert.equal(evidenceRead.status, 200, 'coverage readback status')
   const saved = photoRead.body.items.find((photo) => photo.caption === caption)
   assert.ok(saved, `readback contains ${caption}`)
-  const points = evidenceRead.body.items.flatMap((item) =>
-    item.points.map((entry) => ({ ...entry, itemTitle: item.title })),
+  assert.equal(
+    photoRead.body.items.filter((photo) => photo.caption === caption).length,
+    1,
+    `${caption} is unique in the active photo readback`,
   )
-  const expectedPoints = [point, ...alsoPoints].map((label) => {
-    const matched = points.find((entry) => entry.title.match(label))
-    assert.ok(matched, `coverage contains point ${label}`)
+  const item = evidenceRead.body.items.find(
+    (entry) => entry.title === ITEM && entry.item_id === saved.item_id,
+  )
+  assert.ok(item, `${caption} belongs to ${ITEM}`)
+  const points = item.points
+  const expectedLabels = [plan.sourcePoint, ...plan.alsoPoints]
+  const expectedPoints = expectedLabels.map((label) => {
+    const matched = points.find((entry) => entry.title === label)
+    assert.ok(matched, `${caption} coverage contains point ${label}`)
     return matched
   })
+  assert.deepEqual(
+    [...new Set(expectedPoints.map((entry) => entry.id))].sort(),
+    expectedPoints.map((entry) => entry.id).sort(),
+    `${caption} does not repeat a target point`,
+  )
   assert.deepEqual(
     [...saved.point_ids].sort(),
     expectedPoints.map((entry) => entry.id).sort(),
     `${caption} point association`,
   )
-  for (const entry of expectedPoints) {
+  for (const expected of plan.coverage) {
+    const entry = points.find((point) => point.title === expected.point)
+    assert.ok(entry, `${caption} coverage contains point ${expected.point}`)
     const associatedCount = photoRead.body.items.filter(
       (photo) =>
         photo.item_id === saved.item_id &&
@@ -321,32 +346,15 @@ async function uploadPhoto(
       associatedCount,
       `${caption} coverage count matches readback for ${entry.title}`,
     )
+    assert.equal(entry.photo_count, expected.photoCount)
+    assert.equal(entry.min_count, expected.minCount)
+    assert.equal(associatedCount, expected.photoCount)
   }
-  if (caption === 'DEMO-走查-1') {
-    assert.deepEqual(
-      expectedPoints.map(({ photo_count, min_count }) => [photo_count, min_count]),
-      [[1, 1], [1, 2]],
-      'first photo covers point 1 and partially covers point 2',
-    )
-  } else if (caption === 'DEMO-走查-2') {
-    const firstPoint = points.find((entry) => /排水橫管坡度/.test(entry.title))
-    const secondPoint = points.find((entry) => /支撐吊架間距/.test(entry.title))
-    assert.deepEqual(
-      [
-        [firstPoint.photo_count, firstPoint.min_count],
-        [secondPoint.photo_count, secondPoint.min_count],
-      ],
-      [[1, 1], [2, 2]],
-      'second photo completes point 2 coverage',
-    )
-  }
-  if (fromCheck) {
-    await answerHeading(point).waitFor()
-    await page
-      .getByRole('button', { name: '儲存並回完成前檢查', exact: true })
-      .click()
-    await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
-  }
+  await answerHeading(plan.sourcePoint).waitFor()
+  await page
+    .getByRole('button', { name: '儲存並回完成前檢查', exact: true })
+    .click()
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
 }
 
 /** 作答畫面的項次標題；照片區也有同名標題，必須限定在結果區。 */
@@ -435,7 +443,9 @@ try {
   await assertTouchTargets('answer screen')
 
   // 故意漏填：欄位旁顯示錯誤並聚焦第一個錯誤欄位。
-  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page
+    .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
+    .click()
   await page.getByText('請填寫此欄位。').first().waitFor()
   const focus = await page.evaluate(() => ({
     focused: document.activeElement?.getAttribute('data-error-path'),
@@ -469,7 +479,9 @@ try {
   await measure(/實測坡度/).fill('0.5')
   await page.getByLabel(/嚴重度/).selectOption('MODERATE')
   await page.getByLabel(/^註解/).fill('DEMO 坡度偏小，需調整固定件。')
-  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page
+    .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
+    .click()
   await answerHeading('支撐吊架間距').waitFor()
 
   // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
@@ -478,7 +490,9 @@ try {
   await page.getByText(/本項有未儲存的修改/).waitFor()
   ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
   await measure(/吊架間距/).fill('1.55')
-  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page
+    .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
+    .click()
   await completionCheck()
   await backToList()
   await page.getByText('2／2 項已填').waitFor()
@@ -496,7 +510,9 @@ try {
     'blocked check lists photo shortage and hides confirm',
     [
       (await page.getByText(/還差 \d+ 張照片/).count()) >= 1,
-      await page.getByRole('button', { name: '確認完成', exact: true }).isDisabled(),
+      await page
+        .getByRole('button', { name: '確認完成', exact: true })
+        .isDisabled(),
     ],
     [true, true],
   )
@@ -504,13 +520,24 @@ try {
 
   // ── 3. 補齊：上傳照片，再檢查完成 ───────────────────────────────
   await uploadPhoto('DEMO-走查-1', {
-    fromCheck: true,
-    point: /排水橫管坡度/,
-    alsoPoints: [/支撐吊架間距/],
+    phase: 'initial',
+    revision: 1,
+    sourcePoint: '排水橫管坡度',
+    alsoPoints: ['支撐吊架間距'],
+    coverage: [
+      { point: '排水橫管坡度', photoCount: 1, minCount: 1 },
+      { point: '支撐吊架間距', photoCount: 1, minCount: 2 },
+    ],
   })
   await uploadPhoto('DEMO-走查-2', {
-    fromCheck: true,
-    point: /支撐吊架間距/,
+    phase: 'initial',
+    revision: 1,
+    sourcePoint: '支撐吊架間距',
+    alsoPoints: [],
+    coverage: [
+      { point: '排水橫管坡度', photoCount: 1, minCount: 1 },
+      { point: '支撐吊架間距', photoCount: 2, minCount: 2 },
+    ],
   })
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page.getByText(/資料齊全/).waitFor()
@@ -579,9 +606,9 @@ try {
   ledger.equal(
     'AC29',
     'numeric correction without reason is rejected beside the field',
-    await page.locator('[data-error-path="/reason"]').getAttribute(
-      'aria-invalid',
-    ),
+    await page
+      .locator('[data-error-path="/reason"]')
+      .getAttribute('aria-invalid'),
     'true',
   )
   await snap('09-field-correction-reason-required')
@@ -789,7 +816,10 @@ try {
   await officeResultsTab()
   await page.getByText(/待填／待補查 2 項/).waitFor()
   await page.getByText('作廢的舊結果（已作廢）').first().click()
-  await page.getByText(/標準變更作廢/).first().waitFor()
+  await page
+    .getByText(/標準變更作廢/)
+    .first()
+    .waitFor()
   ledger.ok('AC21', 'old results are voided and kept for office', true)
   const afterChange = await apiGet(`/inspection-tasks/${taskId}`)
   ledger.equal(
@@ -826,7 +856,9 @@ try {
   ledger.equal(
     'AC21',
     'completion is blocked until the changed item is answered again',
-    await page.getByRole('button', { name: '確認完成', exact: true }).isDisabled(),
+    await page
+      .getByRole('button', { name: '確認完成', exact: true })
+      .isDisabled(),
     true,
   )
   await page.getByRole('button', { name: '去填寫' }).first().click()
@@ -834,21 +866,37 @@ try {
   await measure(/管線編號/).fill('DEMO-P01')
   await measure(/實測坡度/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page
+    .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
+    .click()
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page.getByRole('button', { name: '去填寫' }).click()
   await answerHeading('支撐吊架間距').waitFor()
   await measure(/吊架間距/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ }).click()
+  await page
+    .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
+    .click()
   await completionCheck()
   await uploadPhoto('DEMO-補查-1', {
-    fromCheck: true,
-    point: /排水橫管坡度/,
+    phase: 'reinspection',
+    revision: 2,
+    sourcePoint: '排水橫管坡度',
+    alsoPoints: ['支撐吊架間距'],
+    coverage: [
+      { point: '排水橫管坡度', photoCount: 1, minCount: 1 },
+      { point: '支撐吊架間距', photoCount: 1, minCount: 2 },
+    ],
   })
   await uploadPhoto('DEMO-補查-2', {
-    fromCheck: true,
-    point: /支撐吊架間距/,
+    phase: 'reinspection',
+    revision: 2,
+    sourcePoint: '支撐吊架間距',
+    alsoPoints: [],
+    coverage: [
+      { point: '排水橫管坡度', photoCount: 1, minCount: 1 },
+      { point: '支撐吊架間距', photoCount: 2, minCount: 2 },
+    ],
   })
   await page.getByText(/資料齊全/).waitFor()
   await snap('20-field-recheck-ready')
@@ -878,14 +926,14 @@ try {
     .locator('option', { hasText: '陳柏勳' })
     .waitFor({ state: 'attached' })
   await page.getByRole('button', { name: '確認完成', exact: true }).click()
-  await page.locator('[id="/actual_inspector_project_member_id-error"]').waitFor()
+  await page
+    .locator('[id="/actual_inspector_project_member_id-error"]')
+    .waitFor()
   ledger.equal(
     'AC36',
     'proxy without an actual inspector is rejected beside the field',
     [
-      await page
-        .locator('#actual-inspector')
-        .getAttribute('aria-invalid'),
+      await page.locator('#actual-inspector').getAttribute('aria-invalid'),
       await page.getByText('確認完成查核？').count(),
     ],
     ['true', 0],
@@ -1017,9 +1065,7 @@ try {
   const deviations = findings
     .filter((entry) => KNOWN_DEVIATIONS[entry.id])
     .map((entry) => ({ ...KNOWN_DEVIATIONS[entry.id], finding: entry.id }))
-  const untracked = findings.filter(
-    (entry) => !KNOWN_DEVIATIONS[entry.id],
-  )
+  const untracked = findings.filter((entry) => !KNOWN_DEVIATIONS[entry.id])
   // 未登記的發現不能默默放行：必須先開 issue 並登記進 KNOWN_DEVIATIONS。
   assert.deepEqual(untracked, [], 'untracked findings')
   const result = deviations.length

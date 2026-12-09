@@ -69,6 +69,7 @@ interface Draft {
   captureSource: CaptureSource
   capturedAt: string | null
   edit: EditorState
+  caption: string
 }
 
 /** 確認編修後壓縮好的現場版，只存在記憶體。 */
@@ -90,7 +91,10 @@ type Message = { variant: 'success' | 'error' | 'info'; text: string }
 /** 釋放流程中持有的記憶體（解碼影像與預覽網址）。 */
 function discard(view: View) {
   if (view.kind === 'editor') view.draft.source.release()
-  if (view.kind === 'target') URL.revokeObjectURL(view.processed.previewUrl)
+  if (view.kind === 'target') {
+    view.draft.source.release()
+    URL.revokeObjectURL(view.processed.previewUrl)
+  }
 }
 
 /** 目前流程（編修、選項次、修改）對應的查核項目識別。 */
@@ -136,7 +140,7 @@ export default function EvidenceSection({
 }: {
   taskId: string
   /** 任務頁統一管理結果與照片的離開提示。 */
-  onUnsavedChange?: (dirty: boolean) => void
+  onUnsavedChange?: (kind: 'upload' | 'edit' | null) => void
   status: TaskStatus
   /** FEV-R09：計畫封存優先於任務的進行中狀態，照片只供查看。 */
   planArchived?: boolean
@@ -251,11 +255,19 @@ export default function EvidenceSection({
     }, [onUploadSuccess, refresh, taskId]),
   )
 
-  const dirty = view.kind !== 'home' || queue.uploads.length > 0
+  const dirtyKind =
+    queue.uploads.length > 0 ||
+    view.kind === 'opening' ||
+    view.kind === 'editor' ||
+    view.kind === 'target'
+      ? 'upload'
+      : view.kind === 'modify'
+        ? 'edit'
+        : null
   useEffect(() => {
-    onUnsavedChange?.(dirty)
-    return () => onUnsavedChange?.(false)
-  }, [dirty, onUnsavedChange])
+    onUnsavedChange?.(dirtyKind)
+    return () => onUnsavedChange?.(null)
+  }, [dirtyKind, onUnsavedChange])
 
   // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
   const failedUpload = queue.uploads.find(
@@ -365,6 +377,7 @@ export default function EvidenceSection({
           captureSource,
           capturedAt,
           edit: INITIAL_EDITOR_STATE,
+          caption: '',
         },
       })
     } catch (error) {
@@ -387,8 +400,7 @@ export default function EvidenceSection({
       })
       const blob = await canvasToJpeg(canvas)
       const sha256 = await sha256Hex(blob)
-      // 原檔不再需要；只留壓縮後的現場版在記憶體。
-      draft.source.release()
+      // 保留解碼來源，讓第二步可以返回第一步繼續編修。
       setView({
         kind: 'target',
         draft,
@@ -443,6 +455,7 @@ export default function EvidenceSection({
         captureSource: draft.captureSource,
       },
     })
+    draft.source.release()
     // 預覽網址已交給上傳清單管理，這裡不能釋放。
     setView({ kind: 'home' })
     setFocusHome((value) => value + 1)
@@ -754,11 +767,23 @@ export default function EvidenceSection({
               initial={{
                 overview: view.draft.overview,
                 pointIds: view.draft.pointIds,
-                caption: '',
+                caption: view.draft.caption,
               }}
               item={item}
               mode="new"
               onBack={() => setAbandoning(true)}
+              onReturnToEditor={(values) => {
+                URL.revokeObjectURL(view.processed.previewUrl)
+                setView({
+                  kind: 'editor',
+                  busy: false,
+                  error: '',
+                  draft: {
+                    ...view.draft,
+                    ...values,
+                  },
+                })
+              }}
               onSubmit={submitTarget}
               preview={view.processed.previewUrl}
             />

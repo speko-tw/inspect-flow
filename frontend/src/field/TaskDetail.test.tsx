@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import TaskDetail from './TaskDetail'
+import TaskDetail, { TaskLeaveBox } from './TaskDetail'
 import { COVERAGE, photo } from './evidence/testFixtures'
 import { currentUserFixture } from '../testing/contractFixtures'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
@@ -102,9 +102,55 @@ function renderDetail() {
   )
 }
 
+function renderTaskLeaveBox(photoKind: 'upload' | 'edit' | null) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/tasks/task-1',
+        element: (
+          <>
+            <TaskLeaveBox dirty photoKind={photoKind} />
+            <Link to="/tasks/">返回任務</Link>
+          </>
+        ),
+      },
+      { path: '/tasks/', element: <p>任務清單</p> },
+    ],
+    { initialEntries: ['/tasks/task-1'] },
+  )
+  return render(<RouterProvider router={router} />)
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('現場任務詳情', () => {
+  it.each([
+    ['upload', '照片尚未上傳', '離開並放棄照片'],
+    ['edit', '修改尚未儲存', '離開並放棄修改'],
+  ] as const)(
+    '照片 %s 草稿使用對應的單一離開確認並可安全取消',
+    async (kind, title, confirmLabel) => {
+      renderTaskLeaveBox(kind)
+      fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
+      const box = await screen.findByRole('group', { name: title })
+      expect(box).toBeVisible()
+      if (kind === 'upload') {
+        expect(box).toHaveTextContent('照片尚未上傳，請勿關閉頁面')
+      } else {
+        expect(box).toHaveTextContent('照片本身不受影響')
+      }
+      expect(screen.getAllByRole('group', { name: title })).toHaveLength(1)
+      fireEvent.click(within(box).getByRole('button', { name: '留在這一頁' }))
+      expect(screen.getByRole('link', { name: '返回任務' })).toBeVisible()
+      fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
+      const confirmed = await screen.findByRole('group', { name: title })
+      fireEvent.click(
+        within(confirmed).getByRole('button', { name: confirmLabel }),
+      )
+      expect(await screen.findByText('任務清單')).toBeVisible()
+    },
+  )
+
   it('呈現快照順序、位置、指派、照片與兩種量測標準', async () => {
     const fetcher = vi.fn(async () => Response.json(detail))
     vi.stubGlobal('fetch', fetcher)

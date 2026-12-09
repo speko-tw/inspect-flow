@@ -202,7 +202,9 @@ async function upload(caption, loseResponses = false) {
   }
   await page.getByRole('button', { name: '旋轉 90°', exact: true }).click()
   await snap(`${caption}-editor`)
-  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
+  await page
+    .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
+    .click()
   await page.getByLabel(/照片註記/).fill(caption)
   if (loseResponses === 'offline') await page.context().setOffline(true)
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
@@ -255,19 +257,24 @@ async function upload(caption, loseResponses = false) {
 }
 
 async function openPointPhotoScreen() {
-  const photos = page.locator('.field-result-photos')
   const pointTitle = '閥件標示與開關方向'
-  if ((await photos.count()) === 0) {
-    const target = page
-      .locator('.field-result-card')
-      .filter({
-        has: page.getByRole('heading', { name: pointTitle, exact: true }),
-      })
+  const answer = page
+    .locator('.field-result-heading h2')
+    .filter({ hasText: pointTitle })
+  if (!(await answer.isVisible())) {
+    await page
+      .getByRole('heading', { name: '查核結果', exact: true })
+      .waitFor()
+    const target = page.locator('.field-result-card').filter({
+      has: page.getByRole('heading', { name: pointTitle, exact: true }),
+    })
+    await target.waitFor({ state: 'visible' })
     assert.equal(await target.count(), 1, `fixture contains ${pointTitle}`)
-    await target.getByRole('button', { name: '開始作答' }).click()
-    await photos.waitFor()
+    await target.getByRole('button', { name: '開始作答', exact: true }).click()
   }
-  await page.locator('.field-result-heading h2', { hasText: pointTitle }).waitFor()
+  await answer.waitFor({ state: 'visible' })
+  await page.locator('.field-result-photos').waitFor({ state: 'visible' })
+  await page.locator('.evidence-photos-title').waitFor({ state: 'visible' })
 }
 
 async function mainFlow() {
@@ -338,8 +345,35 @@ async function mainFlow() {
   await page.getByRole('heading', { name: '修改結果', exact: true }).waitFor()
   await snap('07-standard-changed')
   await officePhotos()
+  const voidedTaskId = page.url().match(UUID)?.[0]
+  assert.ok(voidedTaskId, 'office photo route contains the current task id')
+  const voidedList = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === `/api/v1/inspection-tasks/${voidedTaskId}/photos` &&
+      url.searchParams.get('voided') === 'true' &&
+      url.searchParams.get('deleted') === 'false'
+    )
+  })
   await page.getByRole('combobox', { name: /照片狀態/ }).selectOption('voided')
-  await page.getByText(/DEMO-walkthrough/).waitFor()
+  const voidedResponse = await voidedList
+  assert.equal(voidedResponse.status(), 200, 'voided photo list GET status')
+  await page.getByRole('status', { name: '正在載入照片…' }).waitFor({
+    state: 'hidden',
+  })
+  const voidedPhoto = page
+    .locator('.office-photo-card')
+    .filter({ hasText: 'DEMO-walkthrough' })
+  await voidedPhoto.getByText('標準變更作廢', { exact: true }).waitFor()
+  assert.equal(
+    await voidedPhoto.getByRole('button', { name: /^編修內業版/ }).count(),
+    0,
+  )
+  assert.equal(
+    await voidedPhoto.getByRole('button', { name: /^刪除照片/ }).count(),
+    0,
+  )
   await snap('08-voided')
   await login('field-a')
   await page.getByText('泵房止水閥標示', { exact: true }).click()
@@ -375,14 +409,18 @@ async function mainFlow() {
   await page
     .getByRole('combobox', { name: /照片狀態/ })
     .selectOption('deleted')
-  await page.getByText(/DEMO-recapture-updated/).waitFor()
-  await page
-    .locator('.office-photo-badge')
-    .filter({
-      hasText: '已刪除',
-    })
-    .first()
-    .waitFor()
+  const deletedPhoto = page
+    .locator('.office-photo-card')
+    .filter({ hasText: 'DEMO-recapture-updated' })
+  await deletedPhoto.getByText('已刪除', { exact: true }).waitFor()
+  assert.equal(
+    await deletedPhoto.getByRole('button', { name: /^編修內業版/ }).count(),
+    0,
+  )
+  assert.equal(
+    await deletedPhoto.getByRole('button', { name: /^刪除照片/ }).count(),
+    0,
+  )
   await snap('12-deleted')
   await login('field-b')
   await page.getByRole('button', { name: /近期已完成/ }).click()
@@ -393,11 +431,13 @@ async function mainFlow() {
   assert.equal(await completed.locator('.badge-success').innerText(), '已完成')
   await snap('13-completed-list')
   await completed.click()
-  await page.getByRole('heading', {
-    name: '設備間試壓紀錄',
-    level: 1,
-    exact: true,
-  }).waitFor()
+  await page
+    .getByRole('heading', {
+      name: '設備間試壓紀錄',
+      level: 1,
+      exact: true,
+    })
+    .waitFor()
   assert.equal(
     await page.locator('.field-detail-hero .badge-success').innerText(),
     '已完成',
@@ -461,7 +501,9 @@ async function fieldUpload(entry, caption, prepare) {
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
   await prepare()
-  await page.getByRole('button', { name: '下一步：歸屬與註記', exact: true }).click()
+  await page
+    .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
+    .click()
   await page.getByLabel(/照片註記/).fill(caption)
   await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
   await page.getByText('照片已上傳。', { exact: true }).waitFor()
@@ -469,10 +511,7 @@ async function fieldUpload(entry, caption, prepare) {
     .locator('.field-result-photos')
     .getByText('照片已上傳。', { exact: true })
     .waitFor()
-  await page
-    .locator('.evidence-photo')
-    .filter({ hasText: caption })
-    .waitFor()
+  await page.locator('.evidence-photo').filter({ hasText: caption }).waitFor()
   const [photoRead, coverageRead] = await Promise.all([
     getJson(`${API}/field/inspection-tasks/${taskIdForChecks}/photos`),
     getJson(`${API}/field/inspection-tasks/${taskIdForChecks}/evidence`),
@@ -750,13 +789,19 @@ async function extendedFlow() {
   // 完整編修：旋轉、裁切、拉直、亮度、位置、樣式與三欄覆寫。
   await openOfficeEditor(LIBRARY_CAPTION)
   await page.getByRole('tab', { name: '裁切', exact: true }).click()
+  const advancedCrop = page.getByText('進階裁切數值（X、Y、寬、高）', {
+    exact: true,
+  })
+  await advancedCrop.click()
   for (const [key, value] of [
     ['width', 60],
     ['height', 50],
     ['x', 10],
     ['y', 10],
   ]) {
-    await setRange(page.locator(`#office-crop-${key}`), value)
+    const slider = page.locator(`#office-crop-${key}`)
+    await slider.waitFor({ state: 'visible' })
+    await setRange(slider, value)
   }
   await setRange(page.getByRole('slider', { name: /拉直/ }), 5)
   await page.getByRole('button', { name: '向右旋轉 90°', exact: true }).click()

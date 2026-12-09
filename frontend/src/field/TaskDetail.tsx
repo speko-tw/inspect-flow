@@ -16,6 +16,7 @@ import { isNotFound } from '../http'
 import { BackLink } from '../layout/BackLink'
 import { ROUTES } from '../routes'
 import { StatusBadge } from '../ui/Badge'
+import { ConfirmBox } from '../ui/ConfirmBox'
 import { formatInspectionStandard } from '../ui/inspectionStandard'
 import {
   fetchFieldTaskDetail,
@@ -36,18 +37,44 @@ import FieldResults from './results/FieldResults'
 import { UnsavedLeaveBox, useUnsavedNavigationGuard } from '../ui/navigation'
 
 /** 路由只支援一個 blocker；任務的兩種草稿必須共同攔截。 */
-function TaskLeaveBox({ dirty, photos }: { dirty: boolean; photos: boolean }) {
-  const guard = useUnsavedNavigationGuard(
-    dirty,
-    photos
-      ? '照片或修改尚未儲存，離開後尚未儲存的內容會消失。要離開嗎？'
-      : undefined,
-  )
+/** 任務內結果與照片共用一個導覽阻擋器，依照片草稿類型保留警告。 */
+export function TaskLeaveBox({
+  dirty,
+  photoKind,
+}: {
+  dirty: boolean
+  photoKind: 'upload' | 'edit' | null
+}) {
+  const popMessage =
+    photoKind === 'upload'
+      ? '照片尚未上傳，請勿關閉頁面。離開後，還沒上傳的照片會消失，無法找回。要離開嗎？'
+      : photoKind === 'edit'
+        ? '修改尚未儲存，離開後這次的修改會消失；照片本身不受影響。要離開嗎？'
+        : undefined
+  const guard = useUnsavedNavigationGuard(dirty, popMessage)
+  if (photoKind && guard.pending) {
+    const editing = photoKind === 'edit'
+    return (
+      <ConfirmBox
+        cancelLabel="留在這一頁"
+        confirmLabel={editing ? '離開並放棄修改' : '離開並放棄照片'}
+        headingLevel={3}
+        onCancel={guard.stay}
+        onConfirm={guard.leave}
+        title={editing ? '修改尚未儲存' : '照片尚未上傳'}
+        variant="danger"
+      >
+        <p>
+          {editing
+            ? '離開後，這次的修改會消失；照片本身不受影響。'
+            : '照片尚未上傳，請勿關閉頁面。離開後，還沒上傳的照片會消失，無法找回。'}
+        </p>
+      </ConfirmBox>
+    )
+  }
+  if (photoKind) return null
   return (
     <>
-      {guard.pending && photos && (
-        <p>照片或修改尚未儲存，離開後尚未儲存的內容會消失。</p>
-      )}
       <UnsavedLeaveBox guard={guard} />
     </>
   )
@@ -80,7 +107,7 @@ export default function TaskDetail({
 }) {
   const inDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const [resultDirty, setResultDirty] = useState(false)
-  const [photoDirty, setPhotoDirty] = useState(false)
+  const [photoDirty, setPhotoDirty] = useState<'upload' | 'edit' | null>(null)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   const [photoScope, setPhotoScope] = useState<PhotoManagementScope | null>(
@@ -165,7 +192,10 @@ export default function TaskDetail({
   return (
     <>
       {inDataRouter && (
-        <TaskLeaveBox dirty={resultDirty || photoDirty} photos={photoDirty} />
+        <TaskLeaveBox
+          dirty={resultDirty || photoDirty !== null}
+          photoKind={photoDirty}
+        />
       )}
       <BackLink to={back} state={{ restoreTaskList: true }}>
         返回任務

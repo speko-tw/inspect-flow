@@ -399,6 +399,68 @@ describe('照片區顯示', () => {
 })
 
 describe('拍照、編修與上傳（FEV-AC03）', () => {
+  it('第二步返回編修保留項次、總覽選擇、註記與影像調整', async () => {
+    stubCanvas()
+    const { posts } = stubApi(defaultServer())
+    const onUnsavedChange = vi.fn()
+    renderSection({ onUnsavedChange })
+    await choose('拍照，1. 鋼筋間距')
+    fireEvent.click(screen.getByRole('button', { name: '旋轉 90°' }))
+    fireEvent.change(screen.getByRole('slider'), {
+      target: { value: '35' },
+    })
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('checkbox', { name: '2. 續接器鎖固' }))
+    fireEvent.change(screen.getByLabelText(/照片註記/), {
+      target: { value: '保留此段註記' },
+    })
+    expect(screen.getByRole('checkbox', { name: '1. 鋼筋間距' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: '返回編修' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '編修現場照片' }),
+    ).toBeVisible()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-0')
+    expect(screen.getByRole('slider')).toHaveValue('35')
+    await confirmEdit()
+    expect(screen.getByRole('checkbox', { name: '1. 鋼筋間距' })).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: '2. 續接器鎖固' }),
+    ).toBeChecked()
+    expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留此段註記')
+    expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
+    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    await screen.findByText('照片已上傳。')
+    expect(posts).toHaveLength(1)
+    await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(null))
+  })
+
+  it('第二步返回編修也保留總覽選擇與註記', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection()
+    await choose('拍照，1. 鋼筋間距')
+    await confirmEdit()
+    const overview = screen.getByRole('checkbox', {
+      name: /總覽照片（選拍/,
+    })
+    expect(overview).not.toBeChecked()
+    fireEvent.click(overview)
+    fireEvent.change(screen.getByLabelText(/照片註記/), {
+      target: { value: '保留總覽註記' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '返回編修' }))
+    await screen.findByRole('heading', { name: '編修現場照片' })
+    await confirmEdit()
+    expect(
+      screen.getByRole('checkbox', { name: /總覽照片（選拍/ }),
+    ).toBeChecked()
+    expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留總覽註記')
+    expect(
+      screen.getByRole('group', { name: '佐證項次（非總覽必選，可複選）' }),
+    ).toBeDisabled()
+  })
+
   it('旋轉與亮度烘進壓縮後的現場版；上傳欄位正確，原圖不傳', async () => {
     const scrollIntoView = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -748,12 +810,14 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
   it('縮成任務回饋模式時仍保留失敗訊息與重送佇列', async () => {
     stubCanvas()
     stubApi(defaultServer({ post: offline }))
-    const view = renderSection()
+    const onUnsavedChange = vi.fn()
+    const view = renderSection({ onUnsavedChange })
     await startUpload(true)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(9000)
     })
     expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+    expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
 
     view.rerenderSection({ presentation: 'feedback' })
 
