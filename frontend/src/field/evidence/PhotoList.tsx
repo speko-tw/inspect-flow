@@ -61,6 +61,7 @@ export function targetOf(photo: FieldPhoto, item: CoverageItem): string {
 export function PhotoList({
   taskId,
   headingRef,
+  heading = '已上傳照片',
   coverage,
   photos,
   canChange,
@@ -73,6 +74,7 @@ export function PhotoList({
 }: {
   taskId: string
   headingRef?: Ref<HTMLHeadingElement>
+  heading?: string
   coverage: Coverage
   photos: FieldPhoto[]
   canChange: boolean
@@ -90,7 +92,7 @@ export function PhotoList({
   return (
     <>
       <h3 className="evidence-photos-title" ref={headingRef} tabIndex={-1}>
-        已上傳照片（{photos.length} 張）
+        {heading}（{photos.length} 張）
       </h3>
       {feedback && !hasFeedbackItem && (
         <Notice variant={feedback.variant}>{feedback.text}</Notice>

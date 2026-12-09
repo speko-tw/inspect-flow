@@ -295,9 +295,12 @@ async function uploadPhoto(caption, plan) {
       response.url().includes(`/inspection-tasks/${taskId}/photos`) &&
       response.request().method() === 'POST',
   )
-  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
+  await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
   assert.equal((await uploadResponse).status(), 201, 'field photo POST status')
-  await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  await page
+    .locator('.field-result-photos [role="status"]')
+    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .waitFor({ state: 'visible' })
   const [photoRead, evidenceRead] = await Promise.all([
     apiGet(`/field/inspection-tasks/${taskId}/photos`),
     apiGet(`/field/inspection-tasks/${taskId}/evidence`),
@@ -446,7 +449,15 @@ try {
   await page
     .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
     .click()
-  await page.getByText('請填寫此欄位。').first().waitFor()
+  const measurementErrors = page.getByText('請填寫實測值。', { exact: true })
+  await measurementErrors.first().waitFor()
+  assert.equal(
+    await measurementErrors.count(),
+    2,
+    'both numeric fields are required',
+  )
+  await page.getByText('請選擇嚴重度。', { exact: true }).waitFor()
+  await page.getByText('請填寫不符合說明。', { exact: true }).waitFor()
   const focus = await page.evaluate(() => ({
     focused: document.activeElement?.getAttribute('data-error-path'),
     firstInvalid: document
@@ -540,7 +551,10 @@ try {
     ],
   })
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
-  await page.getByText(/資料齊全/).waitFor()
+  await page
+    .getByRole('status')
+    .filter({ hasText: /✓ 都齊了/ })
+    .waitFor({ state: 'visible' })
   await page.getByText(/不符合\s*1\s*項/).waitFor()
   ledger.ok('AC28', 'server pre-check ready with fail_count 1', true)
   await snap('06-field-check-ready')
@@ -898,7 +912,10 @@ try {
       { point: '支撐吊架間距', photoCount: 2, minCount: 2 },
     ],
   })
-  await page.getByText(/資料齊全/).waitFor()
+  await page
+    .getByRole('status')
+    .filter({ hasText: /✓ 都齊了/ })
+    .waitFor({ state: 'visible' })
   await snap('20-field-recheck-ready')
 
   // 代登（CMV-R22、AC36）：吳怡君替專案成員陳柏勳登錄補查結果。

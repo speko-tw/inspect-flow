@@ -72,6 +72,10 @@ export function PhotoEditor({
   onChange,
   onCancel,
   onConfirm,
+  title = '編修現場照片',
+  confirmLabel = '下一步：歸屬與註記',
+  stepLabel = '1／2',
+  allowLayerChange = true,
 }: {
   source: ImageSource
   labels: LayerLabels
@@ -81,6 +85,10 @@ export function PhotoEditor({
   onChange: (next: EditorState) => void
   onCancel: () => void
   onConfirm: () => void
+  title?: string
+  confirmLabel?: string
+  stepLabel?: string
+  allowLayerChange?: boolean
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null)
   // 初次伺服器驗證失敗時保留 FormError 的焦點，不讓標題搶回焦點。
@@ -173,21 +181,21 @@ export function PhotoEditor({
       className="evidence-editor"
       aria-labelledby="evidence-editor-title"
     >
+      <h2
+        aria-label={title}
+        id="evidence-editor-title"
+        ref={heading}
+        tabIndex={-1}
+      >
+        {title}
+        <span aria-hidden="true" className="evidence-step">
+          {stepLabel}
+        </span>
+      </h2>
       <div className="evidence-editor-bar">
         <Button disabled={busy} onClick={onCancel} type="button">
           取消
         </Button>
-        <h2
-          aria-label="編修現場照片"
-          id="evidence-editor-title"
-          ref={heading}
-          tabIndex={-1}
-        >
-          編修現場照片
-          <span aria-hidden="true" className="evidence-step">
-            1／2
-          </span>
-        </h2>
         <Button
           loading={busy}
           loadingText="處理中…"
@@ -195,7 +203,7 @@ export function PhotoEditor({
           type="button"
           variant="primary"
         >
-          下一步：歸屬與註記
+          {confirmLabel}
         </Button>
       </div>
       <div className="evidence-editor-body">
@@ -300,45 +308,47 @@ export function PhotoEditor({
             value={brightness}
           />
         </div>
-        <fieldset className="evidence-layer-controls">
-          <legend>工程標示圖層</legend>
-          <label className="evidence-check">
-            <input
-              checked={layer.enabled}
-              disabled={busy}
+        {allowLayerChange && (
+          <fieldset className="evidence-layer-controls">
+            <legend>工程標示圖層</legend>
+            <label className="evidence-check">
+              <input
+                checked={layer.enabled}
+                disabled={busy}
+                onChange={(event) =>
+                  onChange({
+                    ...state,
+                    layer: { ...layer, enabled: event.target.checked },
+                  })
+                }
+                className="evidence-checkbox"
+                type="checkbox"
+              />
+              顯示工程圖層
+            </label>
+            <label htmlFor="evidence-corner">位置</label>
+            <select
+              disabled={busy || !layer.enabled}
+              id="evidence-corner"
               onChange={(event) =>
                 onChange({
                   ...state,
-                  layer: { ...layer, enabled: event.target.checked },
+                  layer: {
+                    ...layer,
+                    corner: event.target.value as LayerCorner,
+                  },
                 })
               }
-              className="evidence-checkbox"
-              type="checkbox"
-            />
-            顯示工程圖層
-          </label>
-          <label htmlFor="evidence-corner">位置</label>
-          <select
-            disabled={busy || !layer.enabled}
-            id="evidence-corner"
-            onChange={(event) =>
-              onChange({
-                ...state,
-                layer: {
-                  ...layer,
-                  corner: event.target.value as LayerCorner,
-                },
-              })
-            }
-            value={layer.corner}
-          >
-            {CORNERS.map((corner) => (
-              <option key={corner.value} value={corner.value}>
-                {corner.label}
-              </option>
-            ))}
-          </select>
-        </fieldset>
+              value={layer.corner}
+            >
+              {CORNERS.map((corner) => (
+                <option key={corner.value} value={corner.value}>
+                  {corner.label}
+                </option>
+              ))}
+            </select>
+          </fieldset>
+        )}
         <details className="evidence-layer-details">
           <summary>查看圖層完整文字（唯讀）</summary>
           {LABEL_ROWS.map((row) => (

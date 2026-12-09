@@ -127,6 +127,38 @@
   border-radius: var(--radius-md);
 }
 
+.field-redesign .field-correction-photos {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.field-redesign .field-correction-photo {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.field-redesign .field-correction-photo .evidence-thumb {
+  width: min(100%, 14rem);
+}
+
+.field-redesign .field-photo-replacement {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+
+.field-redesign .field-photo-replacement > img {
+  width: 8rem;
+  height: 6rem;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
 .field-redesign .field-result-overviews {
   display: grid;
   gap: var(--space-2);
@@ -215,10 +247,18 @@
     padding: var(--space-3);
     padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
     border-block-start: 1px solid var(--color-border);
-    background: var(--color-bg);
+    background: var(--color-bg-surface);
   }
 
   .field-redesign .field-result-actions button {
+    flex: 1;
+  }
+
+  .field-redesign .field-result-actions button:last-child {
+    flex: 2;
+  }
+
+  .field-redesign .field-result-actions button:only-child {
     flex: 1;
   }
 
@@ -248,6 +288,27 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.field-redesign .field-result-check-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-redesign .field-result-check-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+}
+
+.field-redesign .field-result-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .field-redesign .field-result-card {
@@ -371,14 +432,12 @@
 }
 
 @media (max-width: 26rem) {
-  .field-redesign .field-result-card,
-  .field-redesign .field-result-actions {
+  .field-redesign .field-result-card {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .field-redesign .field-result-card button,
-  .field-redesign .field-result-actions button {
+  .field-redesign .field-result-card button {
     width: 100%;
   }
 }
@@ -472,6 +531,11 @@
   margin-block: var(--space-4) var(--space-6);
   padding: var(--space-6);
   overflow-wrap: anywhere;
+}
+
+.field-redesign .field-detail-hero[hidden],
+.field-redesign .field-action-panel[hidden] {
+  display: none;
 }
 
 .field-redesign .field-detail-hero.is-compact {

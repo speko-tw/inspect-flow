@@ -1091,7 +1091,11 @@ it('近期已完成預設收合，展開顯示筆數與綠色標籤並可唯讀�
     await screen.findByRole('heading', { name: '設備間試壓紀錄' }),
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: '開始查核' })).toBeNull()
-  expect(await screen.findByText(/照片只能查看/)).toBeVisible()
+  expect(
+    await screen.findByText(
+      /一般新增、修改與刪除已停用.*逐項更正照片註記或現場版/,
+    ),
+  ).toBeVisible()
   fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
   expect(
     await screen.findByRole('button', { name: /近期已完成 \(1\)/ }),

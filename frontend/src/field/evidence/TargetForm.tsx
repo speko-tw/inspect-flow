@@ -39,6 +39,7 @@ export function TargetForm({
   onSubmit,
   onBack,
   onReturnToEditor,
+  confirmingAbandon = false,
 }: {
   mode: 'new' | 'modify'
   item: CoverageItem
@@ -58,6 +59,8 @@ export function TargetForm({
   onBack: () => void
   /** 回到第一步時保留本步驟已選的項次與註記。 */
   onReturnToEditor?: (values: TargetValues) => void
+  /** 確認放棄時收起固定列，避免覆蓋頁內確認內容。 */
+  confirmingAbandon?: boolean
 }) {
   const form = useRef<HTMLFormElement | null>(null)
   const [restoreFocus, setRestoreFocus] = useState(0)
@@ -115,11 +118,11 @@ export function TargetForm({
 
   return (
     <section
-      className="evidence-target"
+      className={`evidence-target${pending || confirmingAbandon ? ' evidence-confirming' : ''}`}
       aria-labelledby="evidence-target-title"
     >
       <h2 id="evidence-target-title" ref={heading} tabIndex={-1}>
-        {modify ? '修改說明與項次' : '選擇佐證項次與註記'}
+        {modify ? '修改說明與項次' : '編修完成，請選擇歸屬'}
         {!modify && (
           <span aria-hidden="true" className="evidence-step">
             2／2
@@ -147,49 +150,78 @@ export function TargetForm({
         />
       )}
       <form noValidate onSubmit={submit} ref={form}>
-        <label className="evidence-check">
-          <input
-            checked={overview}
-            disabled={modify}
-            onChange={(event) => {
-              setOverview(event.target.checked)
-              setPointError('')
-            }}
-            className="evidence-checkbox"
-            type="checkbox"
-          />
-          總覽照片（選拍，不計入項次需求）
-        </label>
-        <fieldset
-          aria-describedby={pointError ? 'evidence-point-error' : undefined}
-          className="evidence-points"
-          disabled={overview || busy || Boolean(pending)}
-        >
-          <legend>
-            佐證項次（非總覽必選，可複選）
-            <span aria-hidden="true" className="required-mark" />
-          </legend>
-          {item.points.map((point, index) => (
-            <label className="evidence-check" key={point.id}>
-              <input
-                aria-invalid={pointError ? true : undefined}
-                checked={pointIds.includes(point.id)}
-                onChange={() => toggle(point.id)}
-                ref={index === 0 ? firstPoint : undefined}
-                className="evidence-checkbox"
-                type="checkbox"
-              />
-              {point.sequence}. {point.title}
-            </label>
-          ))}
-          <FieldError
-            focusRequest={focusRequest || undefined}
-            focusTarget={firstPoint}
-            id="evidence-point-error"
+        {modify ? (
+          <label className="evidence-check">
+            <input
+              checked={overview}
+              disabled
+              className="evidence-checkbox"
+              type="checkbox"
+            />
+            總覽照片（選拍，不計入項次需求）
+          </label>
+        ) : (
+          <div aria-label="照片歸屬" className="evidence-target-segment">
+            <Button
+              aria-pressed={!overview}
+              onClick={() => {
+                setOverview(false)
+                setPointError('')
+              }}
+              type="button"
+              variant={!overview ? 'primary' : 'secondary'}
+            >
+              項次佐證
+            </Button>
+            <Button
+              aria-pressed={overview}
+              onClick={() => {
+                setOverview(true)
+                setPointError('')
+              }}
+              type="button"
+              variant={overview ? 'primary' : 'secondary'}
+            >
+              總覽
+            </Button>
+          </div>
+        )}
+        {overview ? (
+          <p className="evidence-overview-explanation">
+            總覽照片屬於整個查核項目，不計入項次需求。
+          </p>
+        ) : (
+          <fieldset
+            aria-describedby={pointError ? 'evidence-point-error' : undefined}
+            className="evidence-points"
+            disabled={busy || Boolean(pending)}
           >
-            {pointError}
-          </FieldError>
-        </fieldset>
+            <legend>
+              佐證項次（非總覽必選，可複選）
+              <span aria-hidden="true" className="required-mark" />
+            </legend>
+            {item.points.map((point, index) => (
+              <label className="evidence-check" key={point.id}>
+                <input
+                  aria-invalid={pointError ? true : undefined}
+                  checked={pointIds.includes(point.id)}
+                  onChange={() => toggle(point.id)}
+                  ref={index === 0 ? firstPoint : undefined}
+                  className="evidence-checkbox"
+                  type="checkbox"
+                />
+                {point.sequence}. {point.title}
+              </label>
+            ))}
+            <FieldError
+              focusRequest={focusRequest || undefined}
+              focusTarget={firstPoint}
+              id="evidence-point-error"
+            >
+              {pointError}
+            </FieldError>
+          </fieldset>
+        )}
         <div className="evidence-control">
           <label htmlFor="evidence-caption">
             照片註記（選填，最多 {CAPTION_LIMIT} 字）
@@ -204,39 +236,53 @@ export function TargetForm({
           />
         </div>
         {error && !pending && <FormError>{error}</FormError>}
-        <div className="evidence-actions">
-          {!modify && onReturnToEditor && (
-            <Button
-              disabled={busy || Boolean(pending)}
-              onClick={() =>
-                onReturnToEditor({
-                  overview,
-                  pointIds: overview ? [] : pointIds,
-                  caption: caption.trim(),
-                })
-              }
-              type="button"
-            >
-              返回編修
-            </Button>
-          )}
+        {!modify && !pending && !confirmingAbandon && (
           <Button
             disabled={busy || Boolean(pending)}
             onClick={onBack}
             type="button"
+            variant="secondary"
           >
-            {modify ? '取消修改' : '放棄照片'}
+            放棄照片
           </Button>
-          <Button
-            disabled={Boolean(pending)}
-            loading={busy}
-            loadingText={modify ? '儲存中…' : '準備上傳…'}
-            type="submit"
-            variant="primary"
-          >
-            {modify ? '儲存修改' : '上傳現場照片'}
-          </Button>
-        </div>
+        )}
+        {!pending && !confirmingAbandon && (
+          <div className="evidence-actions">
+            {!modify && onReturnToEditor && (
+              <Button
+                disabled={busy || Boolean(pending)}
+                onClick={() =>
+                  onReturnToEditor({
+                    overview,
+                    pointIds,
+                    caption: caption.trim(),
+                  })
+                }
+                type="button"
+              >
+                返回編修
+              </Button>
+            )}
+            {modify && (
+              <Button
+                disabled={busy || Boolean(pending)}
+                onClick={onBack}
+                type="button"
+              >
+                取消修改
+              </Button>
+            )}
+            <Button
+              disabled={Boolean(pending)}
+              loading={busy}
+              loadingText={modify ? '儲存中…' : '準備上傳…'}
+              type="submit"
+              variant="primary"
+            >
+              {modify ? '儲存修改' : '上傳這張照片'}
+            </Button>
+          </div>
+        )}
         {pending && (
           <ConfirmBox
             busy={busy}

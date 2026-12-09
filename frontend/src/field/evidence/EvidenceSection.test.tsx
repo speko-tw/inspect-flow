@@ -202,7 +202,7 @@ async function choose(
 
 async function confirmEdit() {
   fireEvent.click(screen.getByRole('button', { name: '下一步：歸屬與註記' }))
-  await screen.findByRole('heading', { name: '選擇佐證項次與註記' })
+  await screen.findByRole('heading', { name: '編修完成，請選擇歸屬' })
 }
 
 let urlCount = 0
@@ -227,6 +227,35 @@ const defaultServer = (overrides: Partial<Server> = {}): Server => ({
 })
 
 describe('照片區顯示', () => {
+  it('把同一個照片管理器 portal 到項次照片區並保持照片編修可用', async () => {
+    const host = document.createElement('section')
+    host.setAttribute('aria-label', '項次照片')
+    document.body.append(host)
+    stubApi(
+      defaultServer({
+        photos: [photo({ id: 'inline-photo', point_ids: ['point-1'] })],
+      }),
+    )
+    const { container } = renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+      photoHost: host,
+    })
+
+    const heading = await screen.findByRole('heading', {
+      name: '本項照片（1 張）',
+    })
+    expect(host).toContainElement(heading)
+    expect(container.querySelector('.evidence-section')).toHaveAttribute(
+      'data-portaled',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /修改說明與項次/ }))
+    await screen.findByRole('heading', { name: '修改說明與項次' })
+    expect(screen.getByLabelText(/照片註記/)).toBeEnabled()
+    host.remove()
+  })
+
   it('單項照片範圍顯示註記與多項標籤，並保留本人刪除確認取消', async () => {
     stubApi(
       defaultServer({
@@ -429,7 +458,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     ).toBeChecked()
     expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留此段註記')
     expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     expect(posts).toHaveLength(1)
     await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(null))
@@ -441,24 +470,36 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     renderSection()
     await choose('拍照，1. 鋼筋間距')
     await confirmEdit()
-    const overview = screen.getByRole('checkbox', {
-      name: /總覽照片（選拍/,
-    })
-    expect(overview).not.toBeChecked()
-    fireEvent.click(overview)
+    const sourcePoint = screen
+      .getAllByRole('checkbox')
+      .find((checkbox) => (checkbox as HTMLInputElement).checked)
+    expect(sourcePoint).toBeDefined()
+    expect(sourcePoint).toBeChecked()
+    const sourcePointName = sourcePoint?.closest('label')?.textContent?.trim()
+    fireEvent.click(screen.getByRole('button', { name: '總覽' }))
     fireEvent.change(screen.getByLabelText(/照片註記/), {
       target: { value: '保留總覽註記' },
     })
     fireEvent.click(screen.getByRole('button', { name: '返回編修' }))
     await screen.findByRole('heading', { name: '編修現場照片' })
     await confirmEdit()
-    expect(
-      screen.getByRole('checkbox', { name: /總覽照片（選拍/ }),
-    ).toBeChecked()
+    expect(screen.getByRole('button', { name: '總覽' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留總覽註記')
     expect(
+      screen.queryByRole('group', { name: '佐證項次（非總覽必選，可複選）' }),
+    ).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '項次佐證' }))
+    expect(
       screen.getByRole('group', { name: '佐證項次（非總覽必選，可複選）' }),
-    ).toBeDisabled()
+    ).toBeVisible()
+    expect(
+      screen.getByRole('checkbox', {
+        name: sourcePointName,
+      }),
+    ).toBeChecked()
   })
 
   it('旋轉與亮度烘進壓縮後的現場版；上傳欄位正確，原圖不傳', async () => {
@@ -497,7 +538,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     fireEvent.change(screen.getByLabelText(/照片註記/), {
       target: { value: '接頭近照' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     const successNotice = await screen.findByText('照片已上傳。')
     await waitFor(() =>
       expect(scrollIntoView.mock.contexts).toContain(successNotice),
@@ -544,7 +585,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
       new File([exif], 'a.jpg', { type: 'image/jpeg' }),
     )
     await confirmEdit()
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     const { form } = posts[0]
     expect(form.get('capture_source')).toBe('library')
@@ -559,8 +600,12 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     renderSection()
     await choose('拍總覽照（選拍），鋼筋工程')
     await confirmEdit()
-    expect(screen.getByRole('checkbox', { name: /總覽照片/ })).toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    expect(screen.getByRole('button', { name: '總覽' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByRole('group', { name: /佐證項次/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     expect(posts[0].form.get('is_overview')).toBe('true')
     expect(posts[0].form.has('point_ids')).toBe(false)
@@ -572,7 +617,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     const page = renderSection()
     await choose('拍總覽照（選拍），鋼筋工程')
     await confirmEdit()
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     page.rerender(
       <CurrentUserProvider
@@ -762,7 +807,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     await confirmEdit()
     const first = screen.getByRole('checkbox', { name: '1. 鋼筋間距' })
     fireEvent.click(first)
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     const error = await screen.findByText('請至少選擇一個佐證項次。')
     expect(error.closest('fieldset')).not.toBeNull()
     expect(first).toHaveAttribute('aria-invalid', 'true')
@@ -800,7 +845,7 @@ async function startUpload(fakeTimers = false) {
   await choose('拍照，1. 鋼筋間距')
   await confirmEdit()
   if (fakeTimers) vi.useFakeTimers()
-  fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+  fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
   if (!fakeTimers) {
     await screen.findByRole('heading', { name: '上傳狀態' })
   }
@@ -849,11 +894,18 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(new Set(posts.map((post) => post.form.get('sha256'))).size).toBe(1)
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
     expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
-    expect(onUploadSuccess).toHaveBeenCalledWith({
-      itemId: 'item-a',
-      pointIds: ['point-1'],
-      overview: false,
-    })
+    expect(onUploadSuccess).toHaveBeenCalledWith(
+      {
+        itemId: 'item-a',
+        pointIds: ['point-1'],
+        overview: false,
+      },
+      {
+        itemId: 'item-a',
+        pointIds: ['point-1'],
+        overview: false,
+      },
+    )
   })
 
   it('持續失敗：照片留在畫面、顯示手動重送，重送沿用同一個鍵', async () => {
@@ -1383,7 +1435,13 @@ describe('T5 修改入口與狀態說明', () => {
       stubApi(defaultServer({ photos: [photo()] }))
       renderSection({ status })
       await screen.findByText('接頭近照')
-      expect(screen.getByText(/任務已.*照片只能查看/)).toBeVisible()
+      expect(
+        screen.getByText(
+          status === 'COMPLETED'
+            ? /一般新增、修改與刪除已停用.*逐項更正照片註記或現場版/
+            : /任務已取消，照片只能查看，無法新增、修改或刪除。/,
+        ),
+      ).toBeVisible()
       expect(
         screen.queryByRole('button', { name: /修改說明與項次|刪除照片/ }),
       ).toBeNull()
@@ -1859,28 +1917,34 @@ describe('照片身分與拍攝資訊', () => {
     renderSection()
     await choose('拍照，1. 鋼筋間距')
     await confirmEdit()
-    const form = screen.getByRole('region', { name: '選擇佐證項次與註記' })
+    const form = screen.getByRole('region', { name: '編修完成，請選擇歸屬' })
     const abandon = within(form).getByRole('button', {
       name: '放棄照片',
     })
     expect(within(form).queryByRole('button', { name: '返回任務' })).toBeNull()
     fireEvent.click(abandon)
     const box = await screen.findByRole('group', { name: /^放棄.*照片/ })
+    expect(form).toHaveClass('evidence-confirming')
+    expect(
+      within(form).queryByRole('button', { name: '上傳這張照片' }),
+    ).toBeNull()
     fireEvent.click(within(box).getByRole('button', { name: '繼續處理' }))
     expect(
-      screen.getByRole('region', { name: '選擇佐證項次與註記' }),
+      screen.getByRole('region', { name: '編修完成，請選擇歸屬' }),
     ).toBeInTheDocument()
   })
 
-  it('未勾總覽核取方塊使用照片區專用外觀class', async () => {
+  it('項次佐證分段預設選取，總覽切換不保留項次提交值', async () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
     await choose('拍照，1. 鋼筋間距')
     await confirmEdit()
-    const overview = screen.getByRole('checkbox', { name: /總覽照片/ })
-    expect(overview).not.toBeChecked()
-    expect(overview).toHaveClass('evidence-checkbox')
+    const overview = screen.getByRole('button', { name: '總覽' })
+    expect(overview).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(overview)
+    expect(screen.queryByRole('group', { name: /佐證項次/ })).toBeNull()
+    expect(screen.getByText(/總覽照片屬於整個查核項目/)).toBeVisible()
   })
 
   it('修改標題下有同源縮圖及alt，確認框也指認原照片', async () => {
@@ -2110,7 +2174,7 @@ describe('照片重讀競態', () => {
         await confirmEdit()
         fireEvent.click(
           screen.getByRole('button', {
-            name: '上傳現場照片',
+            name: '上傳這張照片',
           }),
         )
         await waitFor(() => expect(reads).toBe(count))

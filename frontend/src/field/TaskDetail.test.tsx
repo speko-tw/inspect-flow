@@ -399,6 +399,125 @@ describe('現場任務詳情', () => {
     ).toBeNull()
   })
 
+  it('照片更正完成後退出編修，唯讀本項清單會重讀最新註記', async () => {
+    const completedResult = {
+      point_id: 'point-1',
+      outcome: 'PASS',
+      severity: null,
+      comment: null,
+      na_reason: null,
+      measurements: [],
+      revision: 1,
+      recorded_by: { name_zh: '示範人員', is_me: true },
+      updated_at: '2026-12-01T00:00:00Z',
+    }
+    let caption = '完成後舊註記'
+    let photoListReads = 0
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: [
+              'inspection_task.correct',
+              'inspection_result.read',
+            ],
+          })
+        }
+        if (url.endsWith('/results')) {
+          return Response.json({
+            has_defects: false,
+            items: [
+              {
+                item_id: 'item-a',
+                title: '外牆鋼筋查核',
+                item_status: 'DONE',
+                needs_reinspection: false,
+                points: [
+                  {
+                    point_id: 'point-1',
+                    sequence: 1,
+                    title: '鋼筋間距',
+                    measurement_fields: [field],
+                    result: completedResult,
+                  },
+                ],
+              },
+            ],
+          })
+        }
+        if (url.includes('/corrections')) {
+          return Response.json({ items: [], next_cursor: null })
+        }
+        if (url.endsWith('/caption')) {
+          caption = '完成後更新註記'
+          return Response.json({ id: 'photo-current', caption })
+        }
+        if (url.includes('/evidence')) {
+          return Response.json({
+            all_points_satisfied: false,
+            items: [
+              {
+                item_id: 'item-a',
+                title: '外牆鋼筋查核',
+                overview_count: 0,
+                points: [
+                  {
+                    id: 'point-1',
+                    sequence: 1,
+                    title: '鋼筋間距',
+                    min_count: 1,
+                    photo_count: 1,
+                    missing_count: 0,
+                    satisfied: true,
+                  },
+                ],
+              },
+            ],
+          })
+        }
+        if (url.includes('/photos')) {
+          photoListReads += 1
+          return Response.json({
+            items: [
+              photo({
+                id: 'photo-current',
+                item_id: 'item-a',
+                point_ids: ['point-1'],
+                caption,
+                uploaded_by: { name_zh: '其他人', is_me: false },
+              }),
+            ],
+            next_cursor: null,
+          })
+        }
+        if (init?.method === 'PATCH') {
+          return Response.json(completedResult)
+        }
+        return Response.json({ ...detail, status: 'COMPLETED' })
+      },
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const { container } = renderDetail()
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    expect(await screen.findByText('完成後舊註記')).toBeVisible()
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+    fireEvent.change(screen.getByLabelText('照片註記'), {
+      target: { value: '完成後更新註記' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+
+    const photoRegion = await screen.findByRole('region', {
+      name: '項次照片',
+    })
+    expect(
+      await within(photoRegion).findByText('完成後更新註記'),
+    ).toBeVisible()
+    expect(within(photoRegion).queryByText('完成後舊註記')).toBeNull()
+    expect(container.querySelectorAll('.evidence-photo')).toHaveLength(1)
+    expect(photoListReads).toBeGreaterThan(1)
+  })
+
   it('封存計畫保留照片唯讀提示並停用總覽拍攝入口', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

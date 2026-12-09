@@ -347,6 +347,32 @@ describe('page-level rules that must not flatten the primary button', () => {
   })
 })
 
+describe('field fixed action surfaces', () => {
+  const read = (file: string) => readFileSync(file, 'utf8')
+
+  it('uses an existing opaque surface token for mobile fixed rows', () => {
+    const sources = [
+      read('src/field/field-redesign.css'),
+      read('src/field/evidence/evidence.css'),
+    ]
+    for (const source of sources) {
+      expect(source).not.toMatch(/background:\s*var\(--color-bg\s*\)/)
+      expect(source).toContain('background: var(--color-bg-surface)')
+    }
+    expect(tokens).toContain('--color-bg-surface:')
+  })
+
+  it('gives the primary result action twice the mobile row width', () => {
+    const source = read('src/field/field-redesign.css')
+    expect(source).toMatch(
+      /\.field-result-actions button:last-child\s*\{\s*flex:\s*2;/,
+    )
+    expect(source).toMatch(
+      /\.field-result-actions button:only-child\s*\{\s*flex:\s*1;/,
+    )
+  })
+})
+
 describe('second design review layout rules', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 

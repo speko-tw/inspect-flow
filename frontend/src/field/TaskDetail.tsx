@@ -110,13 +110,16 @@ export default function TaskDetail({
   const [photoDirty, setPhotoDirty] = useState<'upload' | 'edit' | null>(null)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
+  const [photoRefreshKey, setPhotoRefreshKey] = useState(0)
   const [photoScope, setPhotoScope] = useState<PhotoManagementScope | null>(
     null,
   )
+  const [photoHost, setPhotoHost] = useState<HTMLElement | null>(null)
   const [photoFlowActive, setPhotoFlowActive] = useState(false)
   const [resultScreen, setResultScreen] = useState<'list' | 'work'>('list')
   const [photoNotice, setPhotoNotice] = useState<{
     target: CaptureTarget
+    originTarget: CaptureTarget
     text: string
   } | null>(null)
   const [capturePhoto, setCapturePhoto] = useState<
@@ -124,6 +127,12 @@ export default function TaskDetail({
   >(null)
   const onCoverageChange = useCallback((next: Coverage) => {
     setCoverage(next)
+  }, [])
+  const onPhotoCorrected = useCallback((corrected: FieldPhoto) => {
+    setPhotos((current) =>
+      current.map((photo) => (photo.id === corrected.id ? corrected : photo)),
+    )
+    setPhotoRefreshKey((current) => current + 1)
   }, [])
   const onCaptureReady = useCallback(
     (
@@ -140,9 +149,12 @@ export default function TaskDetail({
     },
     [capturePhoto],
   )
-  const onPhotoUploaded = useCallback((target: CaptureTarget) => {
-    setPhotoNotice({ target, text: '照片已上傳。' })
-  }, [])
+  const onPhotoUploaded = useCallback(
+    (target: CaptureTarget, originTarget: CaptureTarget) => {
+      setPhotoNotice({ target, originTarget, text: '照片已上傳。' })
+    },
+    [],
+  )
   const onResultScreenChange = useCallback(
     (next: 'list' | 'work') => {
       if (next !== resultScreen) setPhotoNotice(null)
@@ -249,6 +261,7 @@ export default function TaskDetail({
       {task && (
         <>
           <Card
+            hidden={photoFlowActive}
             className={[
               'field-detail-hero',
               task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
@@ -346,6 +359,7 @@ export default function TaskDetail({
             data-condensed={
               task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
             }
+            hidden={photoFlowActive}
           >
             <h2 className="visually-hidden">任務操作</h2>
             <Card className="field-action-card">
@@ -380,6 +394,8 @@ export default function TaskDetail({
                 }
                 onScreenChange={onResultScreenChange}
                 onPhotoScopeChange={setPhotoScope}
+                onPhotoHostChange={setPhotoHost}
+                onPhotoCorrected={onPhotoCorrected}
                 photoNotice={photoNotice}
                 onUnsavedChange={inDataRouter ? setResultDirty : undefined}
                 task={task}
@@ -457,6 +473,7 @@ export default function TaskDetail({
             onFlowActiveChange={setPhotoFlowActive}
             onUploadSuccess={onPhotoUploaded}
             onPhotosChange={setPhotos}
+            photoRefreshKey={photoRefreshKey}
             presentation={
               task.status === 'PENDING' || task.status === 'CANCELLED'
                 ? 'full'
@@ -467,6 +484,7 @@ export default function TaskDetail({
                     : 'feedback'
             }
             photoScope={photoScope}
+            photoHost={photoHost}
             status={task.status}
             taskId={task.id}
           />

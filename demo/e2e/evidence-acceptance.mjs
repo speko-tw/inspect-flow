@@ -208,7 +208,7 @@ async function upload(caption, loseResponses = false) {
     .click()
   await page.getByLabel(/照片註記/).fill(caption)
   if (loseResponses === 'offline') await page.context().setOffline(true)
-  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
+  await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
   if (['manual', 'offline'].includes(loseResponses)) {
     await page
       .getByRole('button', { name: '手動重送', exact: true })
@@ -241,7 +241,10 @@ async function upload(caption, loseResponses = false) {
     await page.getByRole('button', { name: '留在這一頁', exact: true }).click()
     await page.getByRole('button', { name: '手動重送', exact: true }).click()
   }
-  await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  await page
+    .locator('.field-result-photos [role="status"]')
+    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .waitFor({ state: 'visible' })
   await page.getByText(caption, { exact: true }).first().waitFor()
   if (loseResponses && loseResponses !== 'offline') {
     await page.unroute(pattern)
@@ -275,7 +278,15 @@ async function openPointPhotoScreen() {
   }
   await answer.waitFor({ state: 'visible' })
   await page.locator('.field-result-photos').waitFor({ state: 'visible' })
-  await page.locator('.evidence-photos-title').waitFor({ state: 'visible' })
+  const loadedPhotoHeading = page
+    .locator('.field-result-photos')
+    .getByRole('heading', { name: /本項照片（\d+ 張）/ })
+  await loadedPhotoHeading.waitFor({ state: 'visible' })
+  assert.equal(
+    await loadedPhotoHeading.count(),
+    1,
+    'current photo scope is ready',
+  )
 }
 
 async function mainFlow() {
@@ -506,11 +517,14 @@ async function fieldUpload(entry, caption, prepare) {
     .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
     .click()
   await page.getByLabel(/照片註記/).fill(caption)
-  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
-  await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
+  await page
+    .locator('.field-result-photos [role="status"]')
+    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .waitFor({ state: 'visible' })
   await page
     .locator('.field-result-photos')
-    .getByText('照片已上傳。', { exact: true })
+    .getByText(/照片已上傳：項次 \d+，/)
     .waitFor()
   await page.locator('.evidence-photo').filter({ hasText: caption }).waitFor()
   const [photoRead, coverageRead] = await Promise.all([

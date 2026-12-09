@@ -11,7 +11,38 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, Link } from 'react-router'
 import FieldResults from './FieldResults'
 import type { FieldTaskDetail, FieldResultTable } from '../api'
-import { COVERAGE } from '../evidence/testFixtures'
+import {
+  COVERAGE,
+  photo as fieldPhoto,
+  uploadedPhoto,
+} from '../evidence/testFixtures'
+
+vi.mock('./PhotoReplacementEditor', () => ({
+  PhotoReplacementEditor: ({
+    onPrepared,
+    saving,
+  }: {
+    onPrepared: (draft: never) => void
+    saving: boolean
+  }) => (
+    <button
+      disabled={saving}
+      onClick={() =>
+        onPrepared({
+          file: new Blob(['replacement']),
+          sha256: 'a'.repeat(64),
+          expectedSha256: 'b'.repeat(64),
+          captureSource: 'library',
+          capturedAt: null,
+          fieldEdit: { rotation: 0, brightness: 0 },
+        } as never)
+      }
+      type="button"
+    >
+      完成替換照片編修
+    </button>
+  ),
+}))
 
 const task = {
   id: 'task-1',
@@ -127,6 +158,10 @@ function renderResults(
   onPhotoScopeChange?: Parameters<
     typeof FieldResults
   >[0]['onPhotoScopeChange'],
+  onPhotoHostChange?: Parameters<typeof FieldResults>[0]['onPhotoHostChange'],
+  photoNotice?: Parameters<typeof FieldResults>[0]['photoNotice'],
+  photos: Parameters<typeof FieldResults>[0]['photos'] = [],
+  onPhotoCorrected?: Parameters<typeof FieldResults>[0]['onPhotoCorrected'],
 ) {
   vi.stubGlobal('fetch', fetcher)
   const router = createMemoryRouter(
@@ -143,6 +178,10 @@ function renderResults(
               photoFlowActive={photoFlowActive}
               onCapture={onCapture}
               onPhotoScopeChange={onPhotoScopeChange}
+              onPhotoHostChange={onPhotoHostChange}
+              onPhotoCorrected={onPhotoCorrected}
+              photoNotice={photoNotice}
+              photos={photos}
               onCompleted={vi.fn()}
             />
           </>
@@ -159,6 +198,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('現場逐項結果', () => {
   it('作答與總覽管理畫面只回報目前照片範圍', async () => {
     const onPhotoScopeChange = vi.fn()
+    const onPhotoHostChange = vi.fn()
     const scopedCoverage = {
       ...COVERAGE,
       items: [{ ...COVERAGE.items[0], item_id: 'item-1' }],
@@ -170,6 +210,7 @@ describe('現場逐項結果', () => {
       scopedCoverage,
       false,
       onPhotoScopeChange,
+      onPhotoHostChange,
     )
 
     fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
@@ -178,6 +219,10 @@ describe('現場逐項結果', () => {
         itemId: 'item-1',
         pointId: 'point-1',
       }),
+    )
+    expect(onPhotoHostChange.mock.lastCall?.[0]).toHaveAttribute(
+      'aria-label',
+      '項次照片',
     )
     fireEvent.click(screen.getByRole('button', { name: '返回項次清單' }))
     await screen.findByRole('heading', { name: '查核結果' })
@@ -194,6 +239,70 @@ describe('現場逐項結果', () => {
     await waitFor(() =>
       expect(onPhotoScopeChange).toHaveBeenLastCalledWith(null),
     )
+  })
+
+  it('從項次入口改存總覽後仍回來源照片區並說明本項剩餘張數', async () => {
+    const onCapture = vi.fn()
+    const origin = {
+      itemId: 'item-1',
+      pointIds: ['point-1'],
+      overview: false,
+    }
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      task,
+      undefined,
+      onCapture,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: { itemId: 'item-1', pointIds: [], overview: true },
+        originTarget: origin,
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    expect(
+      await screen.findByText(/總覽照片已上傳；本項照片還差 1 張/),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '再拍一張' }))
+    expect(onCapture).toHaveBeenCalledWith(origin, 'camera')
+  })
+
+  it('NA 項次的上傳提示維持照片選填文案', async () => {
+    const origin = {
+      itemId: 'item-1',
+      pointIds: ['point-1'],
+      overview: false,
+    }
+    const coverage = {
+      ...COVERAGE,
+      items: COVERAGE.items.map((item) => ({ ...item, item_id: 'item-1' })),
+    }
+    renderResults(
+      task,
+      undefined,
+      undefined,
+      coverage,
+      false,
+      undefined,
+      undefined,
+      {
+        target: origin,
+        originTarget: origin,
+        text: '照片已上傳。',
+      },
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(screen.getByRole('button', { name: '不適用' }))
+    expect(
+      screen.getByText('照片已上傳：項次 1，本項照片選填', { exact: true }),
+    ).toBeVisible()
   })
 
   it('標準先於實測與判定；NA 項次仍可選拍且照片選填', async () => {
@@ -226,7 +335,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
     expect(screen.getByRole('button', { name: '拍照' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '從相簿選擇' })).toBeEnabled()
-    expect(screen.getByText('不適用項次的照片為選填。')).toBeVisible()
+    expect(screen.getByText('0 張（選填）')).toBeVisible()
   })
 
   it('只有不符合顯示嚴重度與註解欄位', async () => {
@@ -680,7 +789,7 @@ describe('現場逐項結果', () => {
     expect(
       await screen.findByRole('heading', { name: '完成前檢查' }),
     ).toBeVisible()
-    expect(screen.getByText(/資料齊全/)).toBeVisible()
+    expect(screen.getByText(/都齊了/)).toBeVisible()
     expect(completionReads).toBe(2)
   })
 
@@ -1418,10 +1527,21 @@ function correctionFetcher(
   })
 }
 
-async function beginCorrection(fetcher: typeof fetch, currentTask = task) {
+async function beginCorrection(
+  fetcher: typeof fetch,
+  currentTask = task,
+  photos: Parameters<typeof FieldResults>[0]['photos'] = [],
+) {
   const view = renderResults(
     { ...currentTask, status: 'COMPLETED' } as FieldTaskDetail,
     fetcher,
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    photos,
   )
   fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
   fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
@@ -1429,6 +1549,317 @@ async function beginCorrection(fetcher: typeof fetch, currentTask = task) {
 }
 
 describe('第 2 輪欄位與導覽契約', () => {
+  it('逐項更正只呈現本項照片一次並可更新照片註記', async () => {
+    const requests: string[] = []
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        requests.push(`${init?.method ?? 'GET'} ${url}`)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: [
+              'inspection_task.correct',
+              'inspection_result.read',
+            ],
+          })
+        }
+        if (url.endsWith('/corrections')) {
+          return Response.json({ items: [], next_cursor: null })
+        }
+        if (url.endsWith('/caption')) {
+          return Response.json({ id: 'photo-1', caption: '更新後註記' })
+        }
+        return Response.json(completedTable)
+      },
+    )
+    const original = fieldPhoto({
+      id: 'photo-1',
+      item_id: 'item-1',
+      point_ids: ['point-1'],
+      caption: '原註記',
+      uploaded_by: { name_zh: '其他人', is_me: false },
+    })
+    renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      fetcher,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      [original],
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+
+    expect(screen.getAllByRole('img', { name: '原註記' })).toHaveLength(1)
+    fireEvent.change(screen.getByLabelText('照片註記'), {
+      target: { value: '更新後註記' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+
+    expect(await screen.findByText('已儲存更正。')).toBeVisible()
+    expect(requests).toContain(
+      'PUT /api/v1/inspection-tasks/task-1/photos/photo-1/caption',
+    )
+    expect(
+      requests.filter((entry) => entry.endsWith('/caption')),
+    ).toHaveLength(1)
+  })
+
+  it('照片註記收到422時標示並聚焦該照片欄，修正後清除欄位錯誤', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/workflow-summary')) {
+        return Response.json({
+          viewer_permission_codes: ['inspection_task.correct'],
+        })
+      }
+      if (url.endsWith('/corrections')) {
+        return Response.json({ items: [], next_cursor: null })
+      }
+      if (url.endsWith('/caption')) {
+        return Response.json(
+          {
+            error: {
+              code: 'request.validation_error',
+              fields: [{ path: '/caption', code: 'field.too_long' }],
+            },
+          },
+          { status: 422 },
+        )
+      }
+      return Response.json(completedTable)
+    })
+    const original = fieldPhoto({
+      item_id: 'item-1',
+      point_ids: ['point-1'],
+      caption: '原註記',
+    })
+    await beginCorrection(fetcher, { ...task, status: 'COMPLETED' }, [
+      original,
+    ])
+    fireEvent.change(screen.getByLabelText('照片註記'), {
+      target: { value: '新註記' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    const caption = await screen.findByLabelText('照片註記')
+    await waitFor(() => expect(caption).toHaveFocus())
+    expect(caption).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('輸入內容太長。')).toBeVisible()
+    fireEvent.change(caption, { target: { value: '可用註記' } })
+    expect(caption).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByText('輸入內容太長。')).toBeNull()
+    expect(original.caption).toBe('原註記')
+  })
+
+  it('替換照片完成編修後顯示主儲存並送出FIELD更正', async () => {
+    const replacementForms: FormData[] = []
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: ['inspection_task.correct'],
+          })
+        }
+        if (url.endsWith('/corrections')) {
+          return Response.json({ items: [], next_cursor: null })
+        }
+        if (url.endsWith('/field-version')) {
+          replacementForms.push(init?.body as FormData)
+          return Response.json(
+            uploadedPhoto({
+              id: 'photo-1',
+              item_id: 'item-1',
+              point_ids: ['point-1'],
+              caption: '原註記',
+              capture_source: 'library',
+              captured_at: null,
+            }),
+          )
+        }
+        return Response.json(completedTable)
+      },
+    )
+    const original = fieldPhoto({
+      item_id: 'item-1',
+      point_ids: ['point-1'],
+      caption: '原註記',
+      uploaded_by: { name_zh: '其他人', is_me: false },
+    })
+    await beginCorrection(fetcher, { ...task, status: 'COMPLETED' }, [
+      original,
+    ])
+    fireEvent.click(screen.getByRole('button', { name: '替換現場版' }))
+    expect(screen.queryByRole('button', { name: '儲存更正' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '完成替換照片編修' }))
+    expect(
+      await screen.findByRole('button', { name: '儲存更正' }),
+    ).toBeEnabled()
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '更換模糊照片' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('已儲存更正。')).toBeVisible()
+    expect(replacementForms).toHaveLength(1)
+    expect(replacementForms[0]?.get('capture_source')).toBe('library')
+    expect(replacementForms[0]?.get('expected_sha256')).toBe('b'.repeat(64))
+    expect(replacementForms[0]?.get('reason')).toBe('更換模糊照片')
+    expect(original.caption).toBe('原註記')
+  })
+
+  it('取消未儲存的照片更正會先確認且不送出API', async () => {
+    const requests: string[] = []
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        requests.push(`${init?.method ?? 'GET'} ${url}`)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: [
+              'inspection_task.correct',
+              'inspection_result.read',
+            ],
+          })
+        }
+        if (url.endsWith('/corrections')) {
+          return Response.json({ items: [], next_cursor: null })
+        }
+        return Response.json(completedTable)
+      },
+    )
+    const original = fieldPhoto({
+      id: 'photo-1',
+      item_id: 'item-1',
+      point_ids: ['point-1'],
+      caption: '原註記',
+    })
+    renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      fetcher,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      [original],
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+    fireEvent.change(screen.getByLabelText('照片註記'), {
+      target: { value: '不要送出的註記' },
+    })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: '取消更正' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('照片註記')).toHaveValue('不要送出的註記')
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(true)
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '取消更正' }))
+    expect(
+      await screen.findByRole('button', { name: '更正這一項' }),
+    ).toBeVisible()
+    expect(requests.some((request) => request.endsWith('/caption'))).toBe(
+      false,
+    )
+    confirm.mockRestore()
+  })
+
+  it('部分更正成功後只重送未成功的照片註記', async () => {
+    let captionAttempts = 0
+    let resultPatches = 0
+    const firstCaptionRequest: {
+      resolve?: (response: Response) => void
+    } = {}
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/workflow-summary')) {
+          return Response.json({
+            viewer_permission_codes: [
+              'inspection_task.correct',
+              'inspection_result.read',
+            ],
+          })
+        }
+        if (url.endsWith('/corrections')) {
+          return Response.json({ items: [], next_cursor: null })
+        }
+        if (url.endsWith('/caption')) {
+          captionAttempts += 1
+          return captionAttempts === 1
+            ? new Promise<Response>((resolve) => {
+                firstCaptionRequest.resolve = resolve
+              })
+            : Response.json({ id: 'photo-1', caption: '更新後註記' })
+        }
+        if (init?.method === 'PATCH') {
+          resultPatches += 1
+          return Response.json({
+            ...completedTable.items[0]!.points[0]!.result!,
+            comment: '修正後註解',
+            measurements: [{ field_id: 'field-1', value: '11', unit: 'mm' }],
+            revision: 2,
+          })
+        }
+        return Response.json(completedTable)
+      },
+    )
+    const original = fieldPhoto({
+      id: 'photo-1',
+      item_id: 'item-1',
+      point_ids: ['point-1'],
+      caption: '原註記',
+    })
+    renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      fetcher,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      [original],
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '查看結果' }))
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+    fireEvent.change(screen.getByLabelText(/長度/), {
+      target: { value: '11' },
+    })
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '  修正後註解  ' },
+    })
+    fireEvent.change(screen.getByLabelText('照片註記'), {
+      target: { value: '更新後註記' },
+    })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依現場記錄更正' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('照片註記')).toBeDisabled(),
+    )
+    expect(screen.getByLabelText(/更正原因/)).toBeDisabled()
+    expect(screen.getByRole('button', { name: '儲存中…' })).toBeDisabled()
+    firstCaptionRequest.resolve?.(
+      Response.json({ error: { code: 'network.error' } }, { status: 503 }),
+    )
+    expect(await screen.findByText(/部分更正已儲存（1 項）/)).toBeVisible()
+    expect(screen.getByLabelText(/^註解/)).toHaveValue('修正後註解')
+
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('已儲存更正。')).toBeVisible()
+    expect(resultPatches).toBe(1)
+    expect(captionAttempts).toBe(2)
+  })
+
   it('只填更正原因不算內容變更，也不送出 PATCH', async () => {
     const patch = vi.fn(() => Response.json(completedTable.items[0].points[0]))
     const fetcher = correctionFetcher(patch)
@@ -1507,6 +1938,48 @@ describe('第 2 輪欄位與導覽契約', () => {
       'true',
     )
     expect(screen.getByLabelText(/長度/)).toHaveFocus()
+  })
+
+  it('欄位逐一合法後才清除對應錯誤與頁頂提示', async () => {
+    renderResults(
+      task,
+      vi.fn(async (_input, init) =>
+        init?.method === 'PUT'
+          ? Response.json(
+              {
+                error: {
+                  code: 'inspection_result.invalid',
+                  fields: [
+                    { path: '/severity', code: 'field.required' },
+                    { path: '/measurements/0/value', code: 'field.required' },
+                  ],
+                },
+              },
+              { status: 422 },
+            )
+          : Response.json(table),
+      ),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '開始作答' }))
+    fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
+      }),
+    )
+    await screen.findByText('請檢查標示的欄位。')
+
+    fireEvent.change(screen.getByLabelText(/長度/), {
+      target: { value: '10' },
+    })
+    expect(screen.queryByText('請填寫實測值。')).toBeNull()
+    expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+
+    fireEvent.change(screen.getByLabelText(/嚴重度/), {
+      target: { value: 'MODERATE' },
+    })
+    expect(screen.queryByText('請選擇嚴重度。')).toBeNull()
+    expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
   })
 
   it.each([
