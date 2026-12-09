@@ -34,8 +34,8 @@ def test_aut_ac16_every_business_route_has_exactly_one_declaration() -> None:
 
 def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
     """AUT-AC16: the routes declared 公開 on the real application are
-    exactly the registered public health, version, login, logout and
-    first-setup routes.
+    exactly the registered public health, version, login, logout,
+    first-setup and deployment-profile routes.
     """
     app = create_app()
 
@@ -48,6 +48,7 @@ def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
             ("POST", "/api/v1/auth/logout"),
             ("GET", "/api/v1/setup/status"),
             ("POST", "/api/v1/setup/admin-password"),
+            ("GET", "/api/v1/deployment/profile"),
         }
     )
 
