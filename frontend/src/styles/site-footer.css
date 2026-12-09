@@ -30,9 +30,14 @@
   gap: var(--space-1) var(--space-2);
 }
 
-/* 版權行長度可變（年份區間、窄螢幕），自然換行、不截斷。 */
+/* 版權行長度可變（年份區間、窄螢幕），自然換行、不截斷。兩段各自成塊，
+   換行只會發生在兩段之間，「·」跟著後段、不會孤立在行尾。 */
 .site-footer__copyright {
   margin: 0;
+}
+
+.site-footer__copyright-part {
+  display: inline-block;
 }
 
 .site-footer__meta,

@@ -81,6 +81,11 @@ describe('VersionFooter', () => {
     expect(line?.textContent).toBe(
       '© 2026 思倍秀有限公司 · Special Kingdom Co. Ltd.',
     )
+    // 分隔號跟著後段，窄螢幕換行時不會孤立在行尾。
+    const parts = line?.querySelectorAll('.site-footer__copyright-part')
+    expect(parts).toHaveLength(2)
+    expect(parts?.[0]?.textContent).toBe('© 2026 思倍秀有限公司')
+    expect(parts?.[1]?.textContent).toBe('· Special Kingdom Co. Ltd.')
     // 不寫 All rights reserved，名稱照原文（不是 Co., Ltd.）。
     expect(line).not.toHaveTextContent(/all rights reserved|Co\., Ltd/i)
   })

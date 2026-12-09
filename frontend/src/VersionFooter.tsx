@@ -21,9 +21,10 @@ function copyrightYears(currentYear: number): string {
  * 頁尾不放回報入口（#963）：回報改由帳號選單的支援頁提供，信件格式
  * 由 `reportProblem.ts` 保留供該頁使用。
  *
- * 版權行是法律聲明，用法定名稱而非品牌名 SPEKO：著作權法第 13 條以
- * 通常方法標示的名稱推定權利人，品牌名的推定力較弱，所以寫公司法定
- * 名稱；這是 UDS-R21「頁尾不另寫公司名稱」的例外（#997）。
+ * 版權行是法律聲明，用法定名稱而非品牌名 SPEKO：著作權法第 13 條規定，
+ * 以通常之方法表示著作人之本名或眾所周知之別名者，推定為該著作之著作人；
+ * 品牌名的推定力較弱，所以寫公司法定名稱。這是 UDS-R21「頁尾不另寫公司
+ * 名稱」的例外（#997）。
  *
  * @param year 當年（西元）；由呼叫端帶入，測試才能固定年份。
  */
@@ -62,8 +63,15 @@ export function VersionFooterDisplay({
           />
         </div>
       </div>
+      {/* 分兩段各自成塊：窄螢幕換行只發生在兩段之間，「·」會跟著後段，
+          不會孤立在行尾。 */}
       <p className="site-footer__copyright">
-        © {copyrightYears(year)} 思倍秀有限公司 · Special Kingdom Co. Ltd.
+        <span className="site-footer__copyright-part">
+          © {copyrightYears(year)} 思倍秀有限公司
+        </span>{' '}
+        <span className="site-footer__copyright-part">
+          · Special Kingdom Co. Ltd.
+        </span>
       </p>
     </footer>
   )
