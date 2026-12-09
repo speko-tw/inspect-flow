@@ -44,6 +44,7 @@ export default function UserForm({
   const [saving, setSaving] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const focusedErrorAttempt = useRef(0)
 
   const fieldsDisabled = companyId === ''
   const accountTypeRef = useRef<HTMLInputElement>(null)
@@ -66,7 +67,9 @@ export default function UserForm({
 
   useEffect(() => {
     // 依帳號資料、姓名、帳號類型的表單順序聚焦第一個錯誤欄位。
-    if (!errorAttempt) return
+    // 只有再次送出才跳到錯誤欄位，修正其他欄位時保留游標。
+    if (!errorAttempt || focusedErrorAttempt.current === errorAttempt) return
+    focusedErrorAttempt.current = errorAttempt
     const firstError = [
       'user-account-name',
       'user-email',
