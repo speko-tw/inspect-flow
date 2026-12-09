@@ -1,0 +1,501 @@
+/*
+ * 支援頁（SUP-R06～R10、R43）。
+ *
+ * 只用既有語意 token，不新增色彩語言；360px 單欄、獨立操作元件至少
+ * 44×44px、200% 放大不橫向溢出。複製與寄信的結果用 role="status"，
+ * 不用 alert、confirm、toast，也不用 sticky 或 fixed。
+ */
+
+.support-page {
+  max-width: 70rem;
+}
+
+.support-page,
+.support-page * {
+  /* 設定檔的長字串（電話、信箱）與信件預覽都可換行。 */
+  overflow-wrap: anywhere;
+}
+
+.support-identity {
+  justify-content: flex-start;
+}
+
+.support-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+.support-muted {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.support-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 本頁區塊晶片 */
+.support-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+.support-jump a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: 999px;
+  background: var(--color-bg-surface);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* 三個區塊 */
+.support-block {
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-panel);
+  scroll-margin-top: var(--space-3);
+}
+
+.support-block:focus {
+  outline: none;
+}
+
+.support-block:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.support-block h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: 0;
+}
+
+.support-block h3 {
+  margin: 0 0 var(--space-2);
+}
+
+.support-num {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--color-action-primary);
+  color: var(--color-text-on-primary);
+  font-size: 0.9375rem;
+}
+
+.support-tag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-status-info-bg);
+  color: var(--color-status-info);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.support-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* 窗口卡與入口卡：格線最小欄寬 min(100%, 240px)。 */
+.support-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+
+.support-contact,
+.support-entry {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+
+.support-contact h3 {
+  margin-top: 0;
+}
+
+.support-contact__name,
+.support-contact__scope {
+  margin: var(--space-1) 0;
+}
+
+.support-contact__list {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  align-items: center;
+}
+
+.support-contact__list dt {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.support-contact__list dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.support-contact__list .btn {
+  height: auto;
+  white-space: normal;
+}
+
+.support-contact__email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.support-contact__mail {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+.support-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+  color: inherit;
+  text-decoration: none;
+}
+
+.support-entry small {
+  color: var(--color-text-secondary);
+}
+
+@media (hover: hover) {
+  .support-entry:hover {
+    border-color: var(--color-border-control);
+  }
+}
+
+/* 空狀態與失敗：虛線框，不出現設定檔、環境變數等字眼。 */
+.support-empty {
+  padding: var(--space-3) var(--space-4);
+  border: 2px dashed var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
+}
+
+.support-empty p {
+  margin: 0 0 var(--space-2);
+}
+
+.support-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* 複製與寄信結果：role="status" 的預設外觀是整個方框，這裡改成行內
+   文字，沒有內容時不佔位。 */
+.support-feedback,
+.support-mail-status {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--font-size-small);
+  font-weight: 650;
+}
+
+.support-feedback {
+  color: var(--color-status-success);
+}
+
+.support-feedback:empty,
+.support-mail-status:empty {
+  display: none;
+}
+
+.support-mail-status {
+  margin-top: var(--space-2);
+  font-weight: 400;
+}
+
+.support-mail-status--warn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-status-warning-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-warning-bg);
+  color: var(--color-text-primary);
+}
+
+/* 來源頁的說明提示 */
+.support-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-info-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-info-bg);
+  color: var(--color-text-primary);
+}
+
+/* 搜尋 */
+.support-search {
+  position: relative;
+  margin: var(--space-3) 0;
+}
+
+.support-search input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 7.5rem 0 var(--space-4);
+  font-size: 1.0625rem;
+}
+
+.support-search__hint {
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  transform: translateY(-50%);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+/* `/` 快速鍵的提示只在有實體鍵盤（精準指標）的裝置顯示。 */
+@media (pointer: coarse), (max-width: 41.99rem) {
+  .support-search__hint {
+    display: none;
+  }
+
+  .support-search input {
+    padding-right: 5rem;
+  }
+}
+
+.support-search__clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-link);
+  font-weight: 650;
+}
+
+.support-results {
+  margin: 0 0 var(--space-3);
+}
+
+.support-result-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-result {
+  display: block;
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+
+.support-result small {
+  display: block;
+  color: var(--color-text-secondary);
+}
+
+/* 回報區 */
+.support-triage {
+  margin: 0 0 var(--space-3);
+}
+
+.support-report-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'open'
+    'preview'
+    'manual';
+}
+
+@media (min-width: 56rem) {
+  .support-report-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      'open preview'
+      'manual preview';
+  }
+}
+
+.support-report-open {
+  grid-area: open;
+}
+
+.support-report-preview {
+  grid-area: preview;
+}
+
+.support-report-manual {
+  grid-area: manual;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.support-report-manual:focus {
+  outline: none;
+}
+
+.support-report-manual:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.support-skip {
+  margin: var(--space-2) 0 0;
+}
+
+.support-skip a,
+.support-mail-status a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: 650;
+}
+
+.support-mail {
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-raised);
+  font-size: var(--font-size-small);
+  overflow: hidden;
+}
+
+.support-mail__head,
+.support-mail__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.support-mail__head {
+  justify-content: space-between;
+  background: var(--color-bg-muted);
+  font-weight: 700;
+}
+
+.support-mail__row {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.support-mail__row span:first-child {
+  flex: none;
+  min-width: 3.2em;
+  color: var(--color-text-secondary);
+}
+
+.support-mail__body {
+  padding: var(--space-2) var(--space-3);
+}
+
+.support-mail__body p {
+  margin: 0 0 var(--space-2);
+}
+
+.support-mail__divider {
+  color: var(--color-text-secondary);
+}
+
+.support-mail__sys p {
+  margin: 0;
+}
+
+.support-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.support-copy-row__label {
+  flex: 1 1 100%;
+  font-weight: 650;
+}
+
+.support-copy-row code {
+  flex: 1 1 12rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-small);
+  user-select: all;
+}
+
+.support-copy-row__label code {
+  flex: none;
+  padding: 0 var(--space-1);
+}
+
+.support-remind {
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid var(--color-status-warning-border);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--color-status-warning-bg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+}
+
+/* 窄螢幕：窗口卡單欄，欄位標籤疊在值上面。 */
+@media (max-width: 41.99rem) {
+  .support-contact__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .support-contact__list dt {
+    margin-top: var(--space-2);
+  }
+
+  .support-contact__list .btn {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}

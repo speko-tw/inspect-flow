@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser } from '../auth/api'
@@ -102,6 +102,11 @@ it('強制改密碼時隱藏主導覽但保留登出', () => {
   expect(screen.queryByRole('navigation', { name: '管理功能' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /示範使用者/ }))
   expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
+  // SUP-R04：鎖定狀態下選單仍有「支援」。
+  expect(screen.getByRole('link', { name: '支援' })).toHaveAttribute(
+    'href',
+    '/support',
+  )
 })
 
 describe('AppHeader 窄螢幕導覽（#500）', () => {
@@ -413,6 +418,41 @@ describe('AppHeader', () => {
     view.unmount()
     renderHeader(FIELD)
     expect(names(screen.getByRole('navigation'))).toEqual(['任務'])
+  })
+
+  it('選單依序是「設定」「支援」「登出」，支援帶進入前的 pathname', () => {
+    function Probe() {
+      const location = useLocation()
+      return (
+        <p data-testid="probe">
+          {location.pathname}|{JSON.stringify(location.state)}
+        </p>
+      )
+    }
+    render(
+      <MemoryRouter initialEntries={['/projects/p1/members?x=1#h']}>
+        <CurrentUserProvider value={{ user: OFFICE, clear: vi.fn() }}>
+          <AppHeader
+            navItems={memberNavItems(OFFICE)}
+            navLabel="管理功能"
+            user={OFFICE}
+          />
+          <Probe />
+        </CurrentUserProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '示範使用者 ▾' }))
+    const menu = screen.getByRole('group', { name: '個人選單' })
+    expect(
+      Array.from(menu.querySelectorAll('a, button')).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual([NAV_LABELS.settings, NAV_LABELS.support, NAV_LABELS.logout])
+    fireEvent.click(within(menu).getByRole('link', { name: '支援' }))
+    // 只存 pathname，不含 query 與 hash（SUP-R05）。
+    expect(screen.getByTestId('probe')).toHaveTextContent(
+      '/support|{"from":"/projects/p1/members"}',
+    )
   })
 
   it('個人選單可用鍵盤開啟，Esc 關閉並把焦點還給登入者按鈕', async () => {

@@ -249,6 +249,15 @@ export default function AppHeader({
                     >
                       {NAV_LABELS.settings}
                     </Link>
+                    {/* SUP-R04、R05：帶進入前的頁面，只存 pathname（不含
+                        query 與 hash）。必須改密碼的鎖定狀態下也有。 */}
+                    <Link
+                      onClick={() => setPersonalMenuOpen(false)}
+                      state={{ from: location.pathname }}
+                      to={ROUTES.support.path}
+                    >
+                      {NAV_LABELS.support}
+                    </Link>
                     <LogoutButton onErrorChange={setLogoutError} />
                   </div>
                 )}
