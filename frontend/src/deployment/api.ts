@@ -164,8 +164,8 @@ export async function fetchDeploymentProfile(): Promise<DeploymentProfile> {
   const timer = setTimeout(() => controller.abort(), PROFILE_TIMEOUT_MS)
   try {
     const response = await fetch(withBasePath('/api/v1/deployment/profile'), {
-      // 審查建議的 `omit` 與 AUT-AC30（所有請求一律 same-origin）牴觸，
-      // 公開端點本來就不讀 Cookie，沿用 same-origin 不影響行為。
+      // AUT-AC30 要求所有請求一律 same-origin；公開端點不讀 Cookie，
+      // 不影響行為。
       credentials: 'same-origin',
       signal: controller.signal,
     })

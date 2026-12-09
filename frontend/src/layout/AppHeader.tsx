@@ -117,6 +117,14 @@ export default function AppHeader({
   const scrollerRef = useRef<HTMLElement>(null)
   const location = useLocation()
   const { pathname } = location
+  // 在支援頁（含手冊、Q&A）再按「支援」：沿用原本的來源頁，不把來源
+  // 換成支援頁自己（SUP-R05）；其他頁面傳目前的 pathname。
+  const onSupportPage =
+    pathname === ROUTES.support.path ||
+    pathname.startsWith(`${ROUTES.support.path}/`)
+  const supportLinkState = onSupportPage
+    ? location.state
+    : { from: location.pathname }
   // 窄螢幕導覽列可橫向滑動：換頁後把目前的分頁捲進可見範圍。只動導覽列
   // 自己的 scrollLeft，不會讓整個頁面跟著捲。
   useEffect(() => {
@@ -253,7 +261,7 @@ export default function AppHeader({
                         query 與 hash）。必須改密碼的鎖定狀態下也有。 */}
                     <Link
                       onClick={() => setPersonalMenuOpen(false)}
-                      state={{ from: location.pathname }}
+                      state={supportLinkState}
                       to={ROUTES.support.path}
                     >
                       {NAV_LABELS.support}

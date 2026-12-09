@@ -42,13 +42,15 @@ export default function OptionalSession({
 
   useEffect(() => {
     let cancelled = false
-    const settle = (next: OptionalSessionState) => {
-      if (!cancelled)
-        setStatus((current) => (current.kind === 'loading' ? next : current))
-    }
     const hintTimer = setTimeout(() => {
       if (!cancelled) setShowHint(true)
     }, LOADING_HINT_MS)
+    const settle = (next: OptionalSessionState) => {
+      // 身分一確定就不再需要載入提示，避免它在計時器到點後才冒出來。
+      clearTimeout(hintTimer)
+      if (!cancelled)
+        setStatus((current) => (current.kind === 'loading' ? next : current))
+    }
     const timer = setTimeout(
       () => settle({ kind: 'guest' }),
       SESSION_TIMEOUT_MS,

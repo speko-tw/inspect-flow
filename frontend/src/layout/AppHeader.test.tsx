@@ -455,6 +455,38 @@ describe('AppHeader', () => {
     )
   })
 
+  it('已在支援頁時再按「支援」，沿用原本的來源頁 state', () => {
+    function Probe() {
+      const location = useLocation()
+      return (
+        <p data-testid="probe">
+          {location.pathname}|{JSON.stringify(location.state)}
+        </p>
+      )
+    }
+    render(
+      <MemoryRouter
+        initialEntries={[
+          { pathname: '/support/manual', state: { from: '/tasks' } },
+        ]}
+      >
+        <CurrentUserProvider value={{ user: OFFICE, clear: vi.fn() }}>
+          <AppHeader
+            navItems={memberNavItems(OFFICE)}
+            navLabel="管理功能"
+            user={OFFICE}
+          />
+          <Probe />
+        </CurrentUserProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '示範使用者 ▾' }))
+    fireEvent.click(screen.getByRole('link', { name: '支援' }))
+    expect(screen.getByTestId('probe')).toHaveTextContent(
+      '/support|{"from":"/tasks"}',
+    )
+  })
+
   it('個人選單可用鍵盤開啟，Esc 關閉並把焦點還給登入者按鈕', async () => {
     renderHeader(FIELD)
     const trigger = screen.getByRole('button', {

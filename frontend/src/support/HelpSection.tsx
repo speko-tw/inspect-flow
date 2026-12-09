@@ -15,7 +15,7 @@ const TEXT_INPUT_SELECTOR =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
 /**
- * 區塊 ②：自己找答案（SUP-R08）。搜尋框、「看這一頁的說明」提示與
+ * 區塊 ②：自己找答案（SUP-R09）。搜尋框、「看這一頁的說明」提示與
  * 手冊／Q&A 入口卡；內容與索引來自 `manualIndex`（#971）。
  * 所有站內連結都沿用目前的 `location.state`，保留來源頁（SUP-R05）。
  */

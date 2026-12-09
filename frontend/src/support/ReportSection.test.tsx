@@ -174,6 +174,21 @@ describe('郵件 App 提示在回到前景後清除', () => {
   })
 })
 
+describe('郵件 App 提示：失去焦點也收回', () => {
+  it('計時器到點時頁面已失去焦點（視窗式郵件 App），提示改回空白', () => {
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    render(<ReportSection from={null} />)
+    fireEvent.click(mailLink())
+    const status = screen.getAllByRole('status')[0]
+    expect(status).toHaveTextContent('信件尚未寄出')
+    hasFocus.mockReturnValue(false)
+    act(() => {
+      vi.advanceTimersByTime(MAIL_ESCALATE_MS + 10)
+    })
+    expect(status).toBeEmptyDOMElement()
+  })
+})
+
 describe('SUP-AC08：方法二（手動寄信）', () => {
   function stubClipboard(writeText: (text: string) => Promise<void>) {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })

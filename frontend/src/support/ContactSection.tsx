@@ -114,7 +114,7 @@ function ContactCard({
  * 區塊 ①：先找使用單位的窗口（SUP-R06～R08）。
  *
  * 依 profile 狀態顯示載入中、失敗重試、空狀態或窗口卡；資料全部
- * 以純文字與白名單連結渲染（SUP-R42）。
+ * 以純文字與白名單連結渲染（SUP-R12）。
  */
 export default function ContactSection({
   state,

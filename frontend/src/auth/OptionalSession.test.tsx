@@ -76,6 +76,31 @@ describe('OptionalSession 逾時與載入提示', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
+  it('身分在提示計時器之前確定，之後不會再冒出載入提示', async () => {
+    let resolve!: (response: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((r) => {
+            resolve = r
+          }),
+      ),
+    )
+    const clear = vi.spyOn(globalThis, 'clearTimeout')
+    renderShell()
+    await act(async () => {
+      resolve(new Response(null, { status: 401 }))
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(clear).toHaveBeenCalled()
+    expect(screen.getByTestId('who')).toHaveTextContent('guest')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOADING_HINT_MS * 3)
+    })
+    expect(screen.queryByText('確認登入狀態中…')).toBeNull()
+  })
+
   it('逾時之後才回來的使用者回應不會覆蓋已定案的訪客身分', async () => {
     let resolve!: (response: Response) => void
     vi.stubGlobal(

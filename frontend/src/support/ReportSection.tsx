@@ -54,7 +54,7 @@ function mailInfo(from: string | null, now: Date): ReportMailInfo {
 }
 
 /**
- * 區塊 ③：回報問題給開發商（SUP-R06、R09～R12）。
+ * 區塊 ③：回報問題給開發商（SUP-R06、R10、R11）。
  *
  * 最前面是分流句（SUP-R06），接著是方法一（郵件 App）、信件預覽與
  * 方法二（手動寄信的複製鈕）。`from` 是來源頁 pathname，只用來換成
@@ -124,9 +124,13 @@ export default function ReportSection({ from }: { from: string | null }) {
     if (escalateTimer.current) clearTimeout(escalateTimer.current)
     escalateTimer.current = setTimeout(() => {
       // 郵件 App 開啟時頁面通常會失去焦點或進入背景；仍在前景才
-      // 提示。偵測不可靠，所以文案不說「失敗了」。
+      // 提示。偵測不可靠，所以文案不說「失敗了」。已失去焦點或在背景
+      // 代表郵件 App 多半開了，把「信件尚未寄出」收回，不要一直掛著
+      // （視窗式郵件 App 只搶焦點、頁面不一定進入背景）。
       if (document.visibilityState !== 'hidden' && document.hasFocus()) {
         setMailStatus('maybe-failed')
+      } else {
+        setMailStatus('idle')
       }
     }, MAIL_ESCALATE_MS)
   }
