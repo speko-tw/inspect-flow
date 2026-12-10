@@ -18,6 +18,7 @@ import UserForm from '../admin/UserForm'
 import { ROUTES } from '../routes'
 import { ApiError } from '../auth/api'
 import AuthLayout from '../auth/AuthLayout'
+import '../auth/AuthSupport.css'
 import { RequiredMark } from '../ui/Form'
 import {
   FieldError,
@@ -211,7 +212,7 @@ export default function SetupPage() {
 
   if (step.kind === 'unavailable') {
     return (
-      <AuthLayout title="首次設定">
+      <AuthLayout title="首次設定" deploymentIdentity>
         <p role="alert">無法確認系統狀態，請稍後再試。</p>
       </AuthLayout>
     )
@@ -219,7 +220,11 @@ export default function SetupPage() {
 
   if (step.kind === 'created') {
     return (
-      <AuthLayout title="首次設定" progress={<StepIndicator current={4} />}>
+      <AuthLayout
+        title="首次設定"
+        deploymentIdentity
+        progress={<StepIndicator current={4} />}
+      >
         <section
           aria-labelledby="temporary-password-heading"
           className="notice-success"
@@ -246,6 +251,7 @@ export default function SetupPage() {
     return (
       <AuthLayout
         title="首次設定"
+        deploymentIdentity
         lead="admin 密碼已設定，你已登入。接著新增第一個帳號。"
         progress={<StepIndicator current={3} />}
         wide
@@ -271,6 +277,7 @@ export default function SetupPage() {
     return (
       <AuthLayout
         title="首次設定"
+        deploymentIdentity
         lead="請輸入 make init 印出的首次登入碼。"
         progress={<StepIndicator current={1} />}
       >
@@ -313,6 +320,18 @@ export default function SetupPage() {
               </FieldError>
             ) : null}
           </div>
+          <p className="auth-help auth-help-setup">
+            <span>
+              設定碼或首次設定有問題？請聯絡部署這個系統的人員或開發商
+            </span>
+            <Link
+              className="btn"
+              state={{ from: ROUTES.setup.path }}
+              to={ROUTES.support.path}
+            >
+              需要協助？
+            </Link>
+          </p>
           <FormSubmitButton className="btn-primary">下一步</FormSubmitButton>
         </Form>
       </AuthLayout>
@@ -322,6 +341,7 @@ export default function SetupPage() {
   return (
     <AuthLayout
       title="首次設定"
+      deploymentIdentity
       lead="設定 admin 的密碼，長度 8 到 128 個字元。"
       progress={<StepIndicator current={2} />}
     >

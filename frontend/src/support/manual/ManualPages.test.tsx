@@ -1,0 +1,418 @@
+// 手冊與 Q&A 頁面（SUP-AC07、AC18、AC20、AC21）：經由 `<App />` 的真實
+// 路由渲染，內容用第一批的實際 Markdown。
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+
+import App from '../../App'
+import { resetSessionMemory } from '../../auth/sessionMemory'
+import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { preloadLazyRoutes } from '../../testing/preloadRoutes'
+import { stubSupportBackend } from '../../testing/supportBackend'
+import ManualBlocks from './ManualBlocks'
+import { parseMarkdown } from './markdown'
+
+async function renderAt(
+  path: string,
+  state?: { from?: string; [key: string]: unknown },
+) {
+  await act(async () => {
+    render(
+      <DataMemoryRouter initialEntries={[{ pathname: path, state }]}>
+        <App />
+      </DataMemoryRouter>,
+    )
+  })
+}
+
+beforeAll(preloadLazyRoutes)
+beforeEach(() => {
+  resetSessionMemory()
+  stubSupportBackend({ me: 'guest' })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('SUP-AC18：手冊首頁', () => {
+  it('有三個分頁、依身分開始與章節目錄；沒有內容的章節不出現', async () => {
+    await renderAt('/support/manual')
+    await screen.findByRole('heading', { level: 1, name: '操作手冊' })
+    const tabs = screen.getByRole('navigation', { name: '說明分頁' })
+    expect(
+      within(tabs)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['手冊', '/support/manual'],
+      ['Q&A', '/support/faq'],
+      ['聯絡與回報', '/support#contact'],
+    ])
+    expect(within(tabs).getByRole('link', { name: '手冊' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+
+    const start = screen
+      .getByRole('heading', { name: '依身分開始' })
+      .closest('section')!
+    expect(
+      within(start).getByRole('link', { name: /認識系統與六個常用詞/ }),
+    ).toHaveAttribute('href', '/support/manual/basics-overview')
+    expect(
+      within(start).getByRole('link', { name: /現場人員入門/ }),
+    ).toHaveAttribute('href', '/support/manual/role-field')
+
+    const toc = screen
+      .getByRole('heading', { name: '章節目錄' })
+      .closest('section')!
+    expect(
+      within(toc)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['A 開始使用', 'B 角色入門', 'C 頁面說明'])
+    expect(
+      within(toc)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual([
+      '/support/manual/basics-overview',
+      '/support/manual/basics-login',
+      '/support/manual/role-field',
+      '/support/manual/page-tasks',
+    ])
+  })
+
+  it('Q&A 清單依分類列出六則', async () => {
+    await renderAt('/support/faq')
+    await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
+    ).toEqual(['登入與密碼', '看不到功能', '現場任務', '手機與回報'])
+    expect(
+      screen
+        .getAllByRole('link')
+        .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
+    ).toHaveLength(6)
+  })
+})
+
+describe('手冊文章版型（SUP-R23）', () => {
+  it('標題、本頁目錄、章節目錄、文末求助與適用版本', async () => {
+    await renderAt('/support/manual/basics-login')
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: '登入與第一次改密碼',
+    })
+    // 進文章後焦點在標題。
+    expect(title).toHaveFocus()
+    expect(
+      screen.getByText('第一次登入：設定自己的新密碼', { selector: 'h2' }),
+    ).toBeVisible()
+    const pageToc = screen.getByRole('navigation', { name: '本頁目錄' })
+    expect(within(pageToc).getAllByRole('link').length).toBeGreaterThan(3)
+    const chapters = screen.getByRole('navigation', { name: '手冊章節' })
+    expect(
+      within(chapters).getByRole('link', { name: '登入與第一次改密碼' }),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('本頁依 v0.7 的畫面整理。')).toBeVisible()
+
+    const help = screen
+      .getByRole('heading', { name: '這篇沒有解決你的問題？' })
+      .closest('section')!
+    expect(
+      within(help).getByRole('link', { name: '找你們公司的窗口' }),
+    ).toHaveAttribute('href', '/support#contact')
+    expect(
+      within(help).getByRole('link', { name: '回報給開發商' }),
+    ).toHaveAttribute('href', '/support#report')
+  })
+
+  it('文內的 [[faq:...]] 連到 Q&A，保留來源頁', async () => {
+    await renderAt('/support/manual/basics-login', { from: '/login' })
+    const link = await screen.findByRole('link', {
+      name: '我忘記密碼了，怎麼辦？',
+    })
+    expect(link).toHaveAttribute('href', '/support/faq/faq-forgot')
+    fireEvent.click(link)
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: '我忘記密碼了，怎麼辦？',
+      }),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: '返回登入頁' })).toBeVisible()
+  })
+
+  it('表格在自己的框內捲動，可用鍵盤聚焦', async () => {
+    await renderAt('/support/manual/basics-overview')
+    const table = await screen.findByRole('group', {
+      name: '表格（可左右捲動）',
+    })
+    expect(table).toHaveAttribute('tabindex', '0')
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
+  })
+
+  it('提示框是 note 區塊', async () => {
+    await renderAt('/support/faq/faq-forgot')
+    const note = await screen.findByRole('note')
+    expect(note).toHaveTextContent('注意')
+    expect(note).toHaveTextContent('請不要把密碼問題寄給開發商')
+  })
+
+  it('找不到的 slug 與 id 顯示說明與回目錄的連結', async () => {
+    await renderAt('/support/manual/no-such-page')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '找不到這篇說明' }),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: '看手冊目錄' })).toHaveAttribute(
+      'href',
+      '/support/manual',
+    )
+  })
+})
+
+describe('手機版目錄（SUP-R23、R43）', () => {
+  function stubMedia(matches: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+  }
+
+  it('窄螢幕的目錄收成摺疊區，寬螢幕固定展開', async () => {
+    stubMedia(false)
+    await renderAt('/support/manual/basics-login')
+    const summary = await screen.findByText('章節目錄', {
+      selector: 'summary',
+    })
+    expect(summary.closest('details')).not.toHaveAttribute('open')
+  })
+
+  it('桌機寬度展開', async () => {
+    stubMedia(true)
+    await renderAt('/support/manual/basics-login')
+    const summary = await screen.findByText('章節目錄', {
+      selector: 'summary',
+    })
+    expect(summary.closest('details')).toHaveAttribute('open')
+  })
+})
+
+describe('SUP-AC20：搜尋', () => {
+  it('結果標示類型、Q&A 優先、命中片段反白', async () => {
+    await renderAt('/support/manual')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.change(input, { target: { value: '密碼' } })
+    const results = screen.getAllByRole('listitem')
+    expect(results[0]).toHaveTextContent('Q&A')
+    expect(results[0]).toHaveTextContent('我忘記密碼了')
+    const kinds = results.map(
+      (li) => li.querySelector('.support-tag')?.textContent,
+    )
+    expect(kinds.indexOf('手冊')).toBeGreaterThan(kinds.lastIndexOf('Q&A'))
+    const marks = results[0].querySelectorAll('mark')
+    expect(marks.length).toBeGreaterThan(0)
+    expect(marks[0]).toHaveTextContent('密碼')
+    expect(screen.getByText(/^找到 \d+ 筆（Q&A 優先）$/)).toBeVisible()
+  })
+
+  it('依別名與內文都找得到', async () => {
+    await renderAt('/support/faq')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    const results = () =>
+      within(document.querySelector<HTMLElement>('.support-results')!)
+    fireEvent.change(input, { target: { value: '重設密碼' } })
+    expect(
+      results().getByRole('link', { name: /我忘記密碼了/ }),
+    ).toHaveAttribute('href', '/support/faq/faq-forgot')
+    fireEvent.change(input, { target: { value: '近期已完成' } })
+    expect(results().getByRole('link', { name: /任務清單/ })).toHaveAttribute(
+      'href',
+      '/support/manual/page-tasks',
+    )
+  })
+
+  it('沒有結果時提示換個說法並連到窗口與回報', async () => {
+    await renderAt('/support/manual')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.change(input, { target: { value: '完全沒有的詞' } })
+    expect(
+      screen.getByText('找不到「完全沒有的詞」。換個說法試試，或直接', {
+        exact: false,
+      }),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: '找窗口' })).toHaveAttribute(
+      'href',
+      '/support#contact',
+    )
+    expect(screen.getByRole('link', { name: '回報' })).toHaveAttribute(
+      'href',
+      '/support#report',
+    )
+  })
+
+  it('`/` 聚焦搜尋框、`Esc` 清除；結果區是 aria-live=polite', async () => {
+    await renderAt('/support/faq')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.keyDown(document.body, { key: '/' })
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: '密碼' } })
+    expect(document.querySelector('.support-results')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    )
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input).toHaveValue('')
+  })
+
+  it('點進結果：退出搜尋、焦點在標題、可回到搜尋結果並恢復關鍵字', async () => {
+    await renderAt('/support/manual', { from: '/tasks' })
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.change(input, { target: { value: '密碼' } })
+    fireEvent.click(screen.getByRole('link', { name: /我忘記密碼了/ }))
+
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: '我忘記密碼了，怎麼辦？',
+    })
+    expect(title).toHaveFocus()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    const back = screen.getByRole('link', { name: /回到搜尋結果「密碼」/ })
+    expect(back).toHaveAttribute('href', '/support/manual')
+
+    fireEvent.click(back)
+    expect(
+      await screen.findByRole('searchbox', { name: '搜尋說明' }),
+    ).toHaveValue('密碼')
+    expect(screen.getByRole('link', { name: /我忘記密碼了/ })).toBeVisible()
+    // 來源頁沒有被搜尋吃掉。
+    expect(
+      screen.getByRole('link', { name: /返回我的任務|返回登入頁/ }),
+    ).toBeVisible()
+  })
+
+  it('從支援頁區塊 ② 搜尋，回到的是區塊 ②', async () => {
+    await renderAt('/support')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.change(input, { target: { value: '忘記密碼' } })
+    fireEvent.click(
+      within(
+        document.querySelector<HTMLElement>('.support-results')!,
+      ).getAllByRole('link', { name: /我忘記密碼了/ })[0],
+    )
+    const back = await screen.findByRole('link', {
+      name: /回到搜尋結果「忘記密碼」/,
+    })
+    expect(back).toHaveAttribute('href', '/support#help')
+    fireEvent.click(back)
+    expect(
+      await screen.findByRole('searchbox', { name: '搜尋說明' }),
+    ).toHaveValue('忘記密碼')
+  })
+
+  it('目錄與入口卡不帶搜尋紀錄，後面的文章不會誤顯示「回到搜尋結果」', async () => {
+    await renderAt('/support/manual')
+    const input = await screen.findByRole('searchbox', { name: '搜尋說明' })
+    fireEvent.change(input, { target: { value: '密碼' } })
+    fireEvent.click(screen.getByRole('link', { name: /我忘記密碼了/ }))
+    await screen.findByRole('link', { name: /回到搜尋結果/ })
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Q&A 分類' })).getByRole(
+        'link',
+        { name: /第一次登入為什麼要我改密碼/ },
+      ),
+    )
+    await screen.findByRole('heading', {
+      level: 1,
+      name: '第一次登入為什麼要我改密碼？',
+    })
+    expect(screen.queryByRole('link', { name: /回到搜尋結果/ })).toBeNull()
+  })
+})
+
+describe('SUP-AC07：區塊 ② 對應真實手冊頁', () => {
+  it('已知來源頁時連到該頁；從登入頁來指名「登入與第一次改密碼」', async () => {
+    await renderAt('/support', { from: '/tasks' })
+    const here = await screen.findByRole('link', { name: '看這一頁的說明' })
+    expect(here).toHaveAttribute('href', '/support/manual/page-tasks')
+    fireEvent.click(here)
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '任務清單' }),
+    ).toBeVisible()
+  })
+
+  it('從登入頁來', async () => {
+    await renderAt('/support', { from: '/login' })
+    expect(
+      await screen.findByRole('link', { name: '看「登入與第一次改密碼」' }),
+    ).toHaveAttribute('href', '/support/manual/basics-login')
+  })
+
+  it('沒有對應頁面的來源不顯示提示', async () => {
+    await renderAt('/support', { from: '/projects' })
+    await screen.findByRole('heading', { level: 1, name: '支援' })
+    expect(screen.queryByText('看這一頁的說明')).toBeNull()
+  })
+})
+
+describe('SUP-AC21：渲染不經過 HTML、連結白名單', () => {
+  const hostile = [
+    '## 標題',
+    '',
+    '<script>window.pwned = 1</script>',
+    '',
+    '<img src=x onerror="window.pwned = 2">',
+    '',
+    '[壞連結](javascript:window.pwned=3) 與 [資料](data:text/html,x)',
+    '',
+    '[好連結](https://example.test/doc) 與 [支援](/support#contact)',
+    '',
+    '[登入頁](/login) 與 [郵件](mailto:a@example.test)',
+  ].join('\n')
+
+  it('原始 HTML 只變成文字，非白名單連結沒有 href', () => {
+    const { blocks, issues } = parseMarkdown(hostile)
+    // 建置檢查會擋下這份內容；這裡驗證就算繞過檢查，渲染層仍然安全。
+    expect(issues.length).toBeGreaterThan(0)
+    const { container } = render(
+      <MemoryRouter>
+        <ManualBlocks blocks={blocks} state={undefined} />
+      </MemoryRouter>,
+    )
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[onerror]')).toBeNull()
+    expect(container.textContent).toContain(
+      '<script>window.pwned = 1</script>',
+    )
+    expect(
+      Array.from(container.querySelectorAll('a')).map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['好連結', 'https://example.test/doc'],
+      ['支援', '/support#contact'],
+    ])
+    expect(container.querySelector('a[href^="https"]')).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    )
+    expect(container.textContent).toContain('壞連結')
+    expect((window as unknown as { pwned?: number }).pwned).toBeUndefined()
+  })
+})

@@ -1,0 +1,65 @@
+/*
+ * 登入頁與首次設定頁的求助入口（SUP-R13、R15）。
+ *
+ * 只用既有語意 token；在卡片內單欄排列，360px 寬不橫向溢出。
+ */
+
+.auth-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-small);
+}
+
+.auth-help p {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.auth-help strong {
+  display: block;
+}
+
+/* 卡片內的按鈕預設全寬；求助鈕較窄螢幕才全寬。 */
+.auth-card .auth-help .btn {
+  flex: none;
+  width: auto;
+}
+
+@media (max-width: 30rem) {
+  .auth-card .auth-help .btn {
+    width: 100%;
+  }
+}
+
+/* 錯誤框內的求助句：獨立一行，連結有足夠的點擊高度。 */
+.auth-error-help {
+  display: block;
+  margin-top: var(--space-2);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.auth-error-help a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  font-weight: 700;
+}
+
+/* 首次設定頁的求助列：說明加按鈕，沿用同一個外觀。 */
+.auth-help-setup {
+  margin-top: var(--space-1);
+}
+
+.auth-help-setup span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}

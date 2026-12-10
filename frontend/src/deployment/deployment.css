@@ -1,0 +1,120 @@
+/*
+ * 使用單位識別（SUP-R17、R19、R20）。
+ *
+ * Logo 在文流內，只用 max-height／max-width 限制大小，不用 fixed 或
+ * absolute，也不會出現在頁尾。只用既有語意 token，環境標籤徽章的色彩
+ * 不由使用單位指定。
+ */
+
+.deployment-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  margin: 0 0 var(--space-3);
+}
+
+/* profile 回來後淡入；減少動態偏好時不動畫。 */
+@media (prefers-reduced-motion: no-preference) {
+  .deployment-identity {
+    animation: deployment-fade-in var(--motion-medium) ease-out;
+  }
+}
+
+@keyframes deployment-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.deployment-identity__name {
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.deployment-logo {
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.deployment-logo__img {
+  width: auto;
+  max-width: 100%;
+  /* 高度上限 56px（SUP-R17）；寬高屬性與 aspect-ratio 先預留空間。 */
+  height: auto;
+  max-height: 56px;
+  object-fit: contain;
+}
+
+/* 淺色為預設；兩張圖用同構的三組選擇器依主題切換（對照
+   site-footer.css 與 tokens.css 的主題寫法）。 */
+.deployment-logo__img--dark {
+  display: none;
+}
+
+/* 沒有深色版時，深色主題把同一張圖放在白底板上，不反相、不改色。
+   --color-text-inverse 在兩個主題都是白色。 */
+:root[data-theme='dark'] .deployment-logo--plate {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-text-inverse);
+}
+
+:root[data-theme='dark'] .deployment-logo__img--light {
+  display: none;
+}
+
+:root[data-theme='dark'] .deployment-logo__img--dark {
+  display: inline-block;
+}
+
+:root[data-theme='dark'] .deployment-logo--plate .deployment-logo__img--light {
+  display: inline-block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .deployment-logo--plate,
+  :root[data-theme='system'] .deployment-logo--plate {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-text-inverse);
+  }
+
+  :root:not([data-theme]) .deployment-logo__img--light,
+  :root[data-theme='system'] .deployment-logo__img--light {
+    display: none;
+  }
+
+  :root:not([data-theme]) .deployment-logo__img--dark,
+  :root[data-theme='system'] .deployment-logo__img--dark {
+    display: inline-block;
+  }
+
+  :root:not([data-theme]) .deployment-logo--plate .deployment-logo__img--light,
+  :root[data-theme='system']
+    .deployment-logo--plate
+    .deployment-logo__img--light {
+    display: inline-block;
+  }
+}
+
+.deployment-env-badge {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-status-warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}

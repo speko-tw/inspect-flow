@@ -186,6 +186,31 @@ describe('product route metadata', () => {
     ).toBe(true)
   })
 
+  it('SUP-R01：支援頁、手冊與 Q&A 都登記為公開', () => {
+    const supportRoutes = [
+      ROUTES.support,
+      ROUTES.supportManual,
+      ROUTES.supportManualPage,
+      ROUTES.supportFaq,
+      ROUTES.supportFaqItem,
+    ]
+    expect(supportRoutes.map((route) => route.path)).toEqual([
+      '/support',
+      '/support/manual',
+      '/support/manual/:slug',
+      '/support/faq',
+      '/support/faq/:id',
+    ])
+    for (const route of supportRoutes) {
+      expect(route.permission).toBe('public')
+      expect(canAccessRoute(noAccess, route)).toBe(true)
+    }
+    // 回報信的「頁面」欄用得到：來源是手冊頁時也能換成路由樣板。
+    expect(routeForPath('/support/manual/anything')).toBe(
+      ROUTES.supportManualPage,
+    )
+  })
+
   it('declares a path, page title, and permission for every route', () => {
     for (const [name, route] of Object.entries(ROUTES)) {
       expect(route.path, name).toBeTruthy()
@@ -233,6 +258,11 @@ describe('product route metadata', () => {
       [ROUTES.home, '/'],
       [ROUTES.login, '/login'],
       [ROUTES.setup, '/setup'],
+      [ROUTES.support, '/support'],
+      [ROUTES.supportManual, '/support/manual'],
+      [ROUTES.supportManualPage, '/support/manual/basics-login'],
+      [ROUTES.supportFaq, '/support/faq'],
+      [ROUTES.supportFaqItem, '/support/faq/faq-forgot'],
       [ROUTES.settings, '/settings/profile'],
       [ROUTES.adminAccountNew, '/accounts/new'],
       [ROUTES.adminPeople, '/accounts/person-1'],

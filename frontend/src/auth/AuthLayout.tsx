@@ -1,8 +1,46 @@
 // 登入、變更密碼、首次設定三頁共用的置中卡片版面。只負責外觀
 // （系統名稱、標題、說明文字、卡片寬度），不含任何行為；樣式在
 // `styles.css` 的 `.auth-page`、`.auth-card`。
+//
+// 登入頁與首次設定頁另可顯示使用單位識別（SUP-R17）：卡片頂端的
+// Logo 與名稱，登入頁再加環境標籤徽章（SUP-R19）。資料來自公開的
+// `GET /api/v1/deployment/profile`；失敗或沒有設定時退回通用版，
+// 登入與首次設定照常（SUP-R14）。
 
 import type { ReactNode } from 'react'
+
+import {
+  DeploymentIdentity,
+  EnvironmentBadge,
+  readyProfile,
+} from '../deployment/DeploymentIdentity'
+import { useDeploymentProfile } from '../deployment/useDeploymentProfile'
+
+const SYSTEM_TITLE = 'InspectFlow 工程查核系統'
+
+/** 卡片頂端：使用單位識別加系統名稱（含環境標籤徽章）。 */
+function DeploymentCardHeader({
+  environmentBadge,
+}: {
+  environmentBadge: boolean
+}) {
+  const { state } = useDeploymentProfile()
+  const profile = readyProfile(state)
+  return (
+    <>
+      <DeploymentIdentity profile={profile} />
+      <p className="brand">
+        {SYSTEM_TITLE}
+        {environmentBadge && profile ? (
+          <>
+            {' '}
+            <EnvironmentBadge profile={profile} />
+          </>
+        ) : null}
+      </p>
+    </>
+  )
+}
 
 export default function AuthLayout({
   title,
@@ -10,6 +48,8 @@ export default function AuthLayout({
   progress,
   back,
   wide = false,
+  deploymentIdentity = false,
+  environmentBadge = false,
   children,
 }: {
   title: string
@@ -21,13 +61,21 @@ export default function AuthLayout({
   back?: ReactNode
   /** 內容較長的表單（例如新增使用者）用較寬的卡片。 */
   wide?: boolean
+  /** 在卡片頂端顯示使用單位的 Logo 與名稱（登入、首次設定）。 */
+  deploymentIdentity?: boolean
+  /** 同時顯示環境標籤徽章（登入卡片）；需搭配 `deploymentIdentity`。 */
+  environmentBadge?: boolean
   children: ReactNode
 }) {
   return (
     <main className="auth-page">
       <div className={wide ? 'auth-card auth-card-wide' : 'auth-card'}>
         {back}
-        <p className="brand">InspectFlow 工程查核系統</p>
+        {deploymentIdentity ? (
+          <DeploymentCardHeader environmentBadge={environmentBadge} />
+        ) : (
+          <p className="brand">{SYSTEM_TITLE}</p>
+        )}
         {progress}
         <h1>{title}</h1>
         {lead ? <p className="lead">{lead}</p> : null}

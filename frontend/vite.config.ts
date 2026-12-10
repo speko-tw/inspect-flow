@@ -7,6 +7,8 @@ import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
 import { defineConfig, type Plugin } from 'vitest/config'
 
+import { parseFrontMatter } from './src/support/manual/frontMatter.ts'
+
 /**
  * Strips the leading virtual-module marker (`\0`) that Rollup/Rolldown
  * prepends to synthetic module ids, then converts the id to a path
@@ -107,6 +109,64 @@ function chunkModulesReportPlugin(): Plugin {
           2,
         ),
       })
+    },
+  }
+}
+
+/** 手冊內容檔（`import.meta.glob` 以 `?raw` 載入）的模組 id。 */
+const MANUAL_CONTENT_ID = /[\\/]src[\\/]support[\\/]content[\\/].+\.md\?raw$/
+
+/** 手冊內容檔的分類結果。 */
+export type ManualSourceKind =
+  { kind: 'draft' } | { kind: 'live' } | { kind: 'invalid'; errors: string[] }
+
+/**
+ * 判斷手冊檔是草稿、上線內容，還是檔頭壞掉。
+ *
+ * 直接重用執行期的檔頭解析器，所以 `draft : true`、縮排、CRLF、BOM 等
+ * 寫法與載入端的判斷一致。採 fail-closed：`draft` 只要不是明確的
+ * `false` 就當草稿（例如 `draft: yes`）；檔頭解析失敗回 `invalid`，
+ * 由外掛讓建置失敗，不會在不確定時把原文打進套件（SUP-AC22）。
+ */
+export function classifyManualSource(text: string): ManualSourceKind {
+  const front = parseFrontMatter(text)
+  if (front.errors.length > 0) {
+    return { kind: 'invalid', errors: front.errors }
+  }
+  const draft = front.data.draft
+  return draft === undefined || draft === false
+    ? { kind: 'live' }
+    : { kind: 'draft' }
+}
+
+/** 手冊檔是否為草稿（`invalid` 不算，由外掛另外擋下）。 */
+export function isDraftManualSource(text: string): boolean {
+  return classifyManualSource(text).kind === 'draft'
+}
+
+/**
+ * 正式建置時把 `draft: true` 的手冊檔換成空內容（SUP-R25）：草稿不只
+ * 不顯示，連原文都不會進前端套件。載入端（`manual/validate.ts`）在正式
+ * 建置明示 `allowEmpty` 時，把空字串視為「已排除的草稿」。檔頭壞掉的
+ * 檔案讓建置失敗。開發伺服器與測試不套用，作者才能預覽草稿。
+ */
+export function manualDraftPlugin(): Plugin {
+  return {
+    name: 'manual-draft-exclusion',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!MANUAL_CONTENT_ID.test(id)) {
+        return null
+      }
+      const file = id.slice(0, -'?raw'.length)
+      this.addWatchFile(file)
+      const text = fs.readFileSync(file, 'utf8')
+      const source = classifyManualSource(text)
+      if (source.kind === 'invalid') {
+        this.error(`手冊檔頭有誤（${file}）：${source.errors.join('；')}`)
+      }
+      return `export default ${JSON.stringify(source.kind === 'draft' ? '' : text)}`
     },
   }
 }
@@ -371,6 +431,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     },
     plugins: [
       react(),
+      manualDraftPlugin(),
       chunkModulesReportPlugin(),
       ...(lanAccessPlugin ? [lanAccessPlugin] : []),
     ],
