@@ -178,8 +178,9 @@ export async function correctPhotoCaption(
 export async function fetchFieldPhotoHash(
   taskId: string,
   photoId: string,
+  version: string,
 ): Promise<string> {
-  const response = await fetch(photoImageUrl(taskId, photoId), {
+  const response = await fetch(photoImageUrl(taskId, photoId, version), {
     credentials: 'same-origin',
   })
   if (!response.ok) return throwHttpError(response)

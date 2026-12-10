@@ -618,15 +618,17 @@ def test_defensive_matrix_revalidates_current_snapshot(
 
     world = _result_world(db_session, make_client)
     assert _put(world, {"outcome": "PASS"}).status_code == 201
-    _measurement_fields(db_session, world)
+    fields = _measurement_fields(db_session, world)
     problems = _check(world).json()["problems"]
-    assert {
-        "item_id": str(world["task_item"].id),
-        "point_id": str(world["points"][0].source_point_id),
-        "kind": "result_invalid",
-        "field": "/measurements",
-        "reason": "field.required",
-    } in problems
+    for field in fields:
+        assert {
+            "item_id": str(world["task_item"].id),
+            "point_id": str(world["points"][0].source_point_id),
+            "kind": "result_invalid",
+            "field": "/measurements",
+            "reason": "field.required",
+            "measurement_field_id": str(field.source_field_id),
+        } in problems
     failed = _complete(world)
     assert failed.status_code == 422, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
@@ -1120,3 +1122,103 @@ def test_generic_patch_cannot_complete_task(db_session, make_client):
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
+
+
+@pytest.mark.parametrize("mode", ["self", "member", "external"])
+def test_field_detail_exposes_completion_identity_snapshots(
+    db_session, make_client, monkeypatch, tmp_path, mode
+):
+    """#1004：完成資訊回讀不可由作答者或成員改名後資料推測。"""
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    path = f"/api/v1/field/inspection-tasks/{world['task_id']}"
+    before = world["field"].get(path).json()
+    assert before["completed_by"] is None
+    assert before["actual_inspector"] is None
+    assert before["proxy_entry"] is False
+    actor = world["field_user"]
+    inspector = world["field_user_two"]
+    original_name = actor.name_zh
+    expected_inspector = original_name
+    body = {"proxy_entry": mode != "self"}
+    if mode == "member":
+        body.update(
+            actual_inspector_identity_type="PROJECT_MEMBER",
+            actual_inspector_project_member_id=_member_id(
+                db_session, world["project"], inspector
+            ),
+        )
+        expected_inspector = inspector.name_zh
+    elif mode == "external":
+        body.update(
+            actual_inspector_identity_type="EXTERNAL",
+            actual_inspector="外部檢查王工",
+        )
+        expected_inspector = "外部檢查王工"
+    response = _complete(world, body)
+    assert response.status_code == 200, response.text
+    actor.name_zh = "完成者已改名"
+    inspector.name_zh = "代登成員已改名"
+    db_session.commit()
+    detail = world["field"].get(path)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data["completed_by"] == {"name_zh": original_name, "is_me": True}
+    assert data["actual_inspector"] == expected_inspector
+    assert data["proxy_entry"] is (mode != "self")
+    other = world["field_two"].get(path)
+    assert other.status_code == 200, other.text
+    assert other.json()["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": False,
+    }
+
+
+def test_precheck_maps_stored_measurements_to_display_field_ids(
+    db_session, make_client
+):
+    """預檢索引沿用已存列，欄位 id 不受畫面排序影響。"""
+    from app.models import ResultMeasurement
+    from tests.api.test_results_write import _measurement_fields
+
+    world = _result_world(db_session, make_client)
+    fields = _measurement_fields(db_session, world)
+    stored_order = sorted(fields, key=lambda field: field.source_field_id)
+    for index, field in enumerate(reversed(stored_order)):
+        field.sort_order = index
+    db_session.commit()
+    response = _put(
+        world,
+        {
+            "outcome": "PASS",
+            "measurements": [
+                {
+                    "field_id": str(f.source_field_id),
+                    "value": "1.2" if f.field_type == "number" else "text",
+                }
+                for f in fields
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    numeric = fields[0]
+    row = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == numeric.source_field_id
+        )
+    )
+    row.value = "bad-number"
+    db_session.commit()
+    problems = _check(world).json()["problems"]
+    index = stored_order.index(numeric)
+    assert index != numeric.sort_order
+    expected = {
+        "item_id": str(world["task_item"].id),
+        "point_id": str(world["points"][0].source_point_id),
+        "kind": "result_invalid",
+        "field": f"/measurements/{index}/value",
+        "reason": "field.invalid",
+        "measurement_field_id": str(numeric.source_field_id),
+    }
+    assert expected in problems
+    assert _complete(world).json()["error"]["details"]["problems"] == problems

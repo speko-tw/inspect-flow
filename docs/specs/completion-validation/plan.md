@@ -224,3 +224,20 @@ T8／T10 補上兩主題選中狀態、同行必填標記、合法值即時清�
 淺深色以隔離 demo 截圖驗證，不重排現場版面。Safari 本機登入改用
 `--https-local` 的既有 HTTPS proxy，AUT-AC05 cookie 屬性測試與 WebKit
 登入、重整、登出共同驗證；不更動後端 cookie 配置。
+
+## #1004～#1006 後續驗收
+
+既有現場任務詳情補讀完成者、實際檢查人及代登標記，沿用完成快照；
+後端與前端以自己完成、代登成員、代登外部人員三情境驗證 CMV-AC37。
+預檢實測錯誤只定位群組，不以不同來源的陣列排序推測欄名。
+同文錯誤重複揭露、照片失敗列定位與逆序上傳歸屬由 vitest 回歸。
+
+`demo/scripts/run-photo-corrections-e2e.sh` 重建隔離 demo，再執行
+`demo/e2e/photo-corrections-acceptance.mjs`；CI 的獨立
+`photo-corrections` job 呼叫同一腳本，覆蓋 CMV-R11、FEV-AC34：
+真後端完成任務、註記更正與重新整理、兩份畫面基線衝突（409）、
+相簿替換 FIELD 與縮圖像素／持久化、沒有 crypto.subtle 的雜湊退路。
+loopback HTTP 以移除 subtle 重現 API 缺失，不宣稱已做真實區網 HTTP。
+375px 重送按鈕與固定列的實際幾何、同文錯誤焦點由同腳本驗證。
+照片編修另保存 768px 截圖與幾何；瀏海機型橫向安全區、768px 目視
+仍由負責人實測，不以 jsdom 或 CI 截圖替代。

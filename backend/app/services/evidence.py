@@ -34,6 +34,7 @@ from app.models import (
 )
 from app.services.evidence_images import (
     InvalidEvidenceImageError,
+    field_image_version,
     inspect_jpeg,
     label_timezone,
     render_office,
@@ -122,6 +123,7 @@ def _response(session: Session, evidence: Evidence) -> dict:
     rule = office_variant.label_rule or {}
     return {
         "id": str(evidence.id),
+        "image_version": field_image_version(field_variant.sha256),
         "task_id": str(evidence.task_id),
         "item_id": str(evidence.task_inspection_item_id),
         "is_overview": evidence.is_overview,

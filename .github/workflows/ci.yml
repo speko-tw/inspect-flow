@@ -245,3 +245,44 @@ jobs:
           test "$INSPECTFLOW_UPLOADS_DIR" = "$RUNNER_TEMP/inspectflow-uploads"
           sudo rm -rf -- "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
           rm -f -- "$RUNNER_TEMP/inspectflow-ci-backup.tar.gz"
+
+  photo-corrections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
+      PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
+      BACKEND_PORT: 18430
+      FRONTEND_PORT: 18431
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            demo/package-lock.json
+      - run: make setup
+      - run: npm --prefix demo ci
+      - run: cd demo && npx playwright install --with-deps chrome
+      - name: Real-backend photo corrections and field feedback
+        run: demo/scripts/run-photo-corrections-e2e.sh
+      - name: Show isolated demo logs on failure
+        if: failure()
+        run: |
+          for file in "$DEMO_WORK_DIR"/*.log; do
+            if [ -f "$file" ]; then tail -n 100 "$file"; fi
+          done
+          if [ -f "$PHOTO_CORRECTIONS_DIR/result.json" ]; then
+            cat "$PHOTO_CORRECTIONS_DIR/result.json"
+          fi
