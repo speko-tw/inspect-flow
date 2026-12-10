@@ -371,6 +371,25 @@ describe('field fixed action surfaces', () => {
       /\.field-result-actions button:only-child\s*\{\s*flex:\s*1;/,
     )
   })
+
+  it('places the disabled correction reason above one mobile button row', () => {
+    const source = read('src/field/field-redesign.css')
+    expect(source).toMatch(
+      /\.field-result-actions\.field-correction-actions:not\(\[hidden\]\):has\(\s*\.field-correction-unchanged\s*\)\s*\{[^}]*grid-template-areas:[\s\S]*?'cancel save'/,
+    )
+    expect(source).toMatch(
+      /@media \(max-width: 640px\)[\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);[\s\S]*?grid-template-areas:[\s\S]*?'hint hint'[\s\S]*?'cancel save'/,
+    )
+    expect(source).toMatch(
+      /\.field-result-area:has\([\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\)\s*\{[^}]*padding-block-end: calc\(7rem \+ env\(safe-area-inset-bottom\)\);/,
+    )
+    expect(source).toMatch(
+      /\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)/,
+    )
+    expect(source).toMatch(
+      /\.field-redesign \.field-result-actions\[hidden\]\s*\{\s*display: none;/,
+    )
+  })
 })
 
 describe('second design review layout rules', () => {

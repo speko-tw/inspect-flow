@@ -2574,6 +2574,10 @@ describe('#1000 現場表單即時修正', () => {
       '內容沒有變動，不需要儲存。',
     )
     expect(hint).toBeVisible()
+    const actions = save.closest('.field-correction-actions')
+    expect(actions?.children[0]).toHaveClass('field-correction-cancel')
+    expect(actions?.children[1]).toBe(save)
+    expect(actions?.children[2]).toBe(hint)
     vi.useFakeTimers()
     act(() => vi.advanceTimersByTime(60_000))
     vi.useRealTimers()
@@ -2596,6 +2600,24 @@ describe('#1000 現場表單即時修正', () => {
     expect(
       fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH'),
     ).toBe(false)
+  })
+
+  it('照片流程隱藏更正底列與停用原因', async () => {
+    const fetcher = correctionFetcher(() => Response.json({}))
+    const { container } = renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      fetcher,
+      undefined,
+      undefined,
+      true,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^查看結果，項次 \d+：/ }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '更正這一項' }))
+    const actions = container.querySelector('.field-correction-actions')
+    expect(actions).toHaveAttribute('hidden')
+    expect(screen.getByText('內容沒有變動，不需要儲存。')).not.toBeVisible()
   })
 
   it('後端更正無變動顯示明確訊息並保留草稿', async () => {

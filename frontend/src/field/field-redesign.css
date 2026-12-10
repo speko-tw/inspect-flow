@@ -289,6 +289,53 @@
   .field-redesign .field-result-actions[hidden] {
     display: none;
   }
+
+  .field-redesign
+    .field-result-area:has(
+      .field-correction-actions:not([hidden]) .field-correction-unchanged
+    ) {
+    padding-block-end: calc(7rem + env(safe-area-inset-bottom));
+  }
+
+  .field-redesign
+    .field-result-area:has(
+      .field-correction-actions:not([hidden]) .field-correction-unchanged
+    )
+    .field-result-actions.field-correction-actions:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-areas:
+      'hint hint'
+      'cancel save';
+    gap: var(--space-2);
+  }
+
+  .field-redesign
+    .field-result-area:has(
+      .field-correction-actions:not([hidden]) .field-correction-unchanged
+    )
+    .field-correction-cancel,
+  .field-redesign
+    .field-result-area:has(
+      .field-correction-actions:not([hidden]) .field-correction-unchanged
+    )
+    .field-correction-save {
+    width: 100%;
+  }
+
+  .field-redesign
+    .field-result-area:has(
+      .field-correction-actions:not([hidden]) .field-correction-unchanged
+    )
+    .field-correction-unchanged {
+    justify-self: stretch;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-small);
+    text-align: start;
+  }
 }
 
 .field-redesign .field-result-heading,
@@ -299,6 +346,34 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.field-redesign
+  .field-result-actions.field-correction-actions:not([hidden]):has(
+    .field-correction-unchanged
+  ) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    'cancel save'
+    '. hint';
+  align-items: center;
+}
+
+.field-redesign .field-correction-cancel {
+  grid-area: cancel;
+}
+
+.field-redesign .field-correction-save {
+  grid-area: save;
+  justify-self: end;
+}
+
+.field-redesign .field-correction-unchanged {
+  grid-area: hint;
+  justify-self: end;
+  margin: 0;
+  text-align: end;
 }
 
 .field-redesign .field-result-heading h2,
@@ -400,10 +475,6 @@
   border-color: var(--color-selection);
   background: var(--color-selected-bg);
   font-weight: 700;
-}
-
-.field-redesign .field-result-options button[aria-pressed='true']::after {
-  content: ' ✓';
 }
 
 .field-redesign .field-result-error,

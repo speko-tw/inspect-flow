@@ -2311,40 +2311,44 @@ export default function FieldResults({
                     )}
                   </label>
                   <div
-                    className="field-result-actions"
+                    className="field-result-actions field-correction-actions"
                     hidden={
                       photoFlowActive ||
                       (Boolean(replacementPhoto) && !replacementDraft)
                     }
                   >
                     <Button
+                      className="field-correction-cancel"
                       disabled={saving}
                       variant="secondary"
                       onClick={cancelCorrection}
                     >
                       取消更正
                     </Button>
-                    <div>
-                      <Button
-                        loading={saving}
-                        loadingText="儲存中…"
-                        variant="primary"
-                        disabled={saving || !correctionChanged}
-                        aria-describedby={
-                          !correctionChanged
-                            ? 'field-correction-unchanged'
-                            : undefined
-                        }
-                        onClick={() => void saveCorrection()}
+                    <Button
+                      className="field-correction-save"
+                      loading={saving}
+                      loadingText="儲存中…"
+                      variant="primary"
+                      disabled={saving || !correctionChanged}
+                      aria-describedby={
+                        !correctionChanged
+                          ? 'field-correction-unchanged'
+                          : undefined
+                      }
+                      onClick={() => void saveCorrection()}
+                    >
+                      儲存更正
+                    </Button>
+                    {!correctionChanged && (
+                      <p
+                        className="field-correction-unchanged"
+                        id="field-correction-unchanged"
+                        role="status"
                       >
-                        儲存更正
-                      </Button>
-                      {!correctionChanged && (
-                        <p id="field-correction-unchanged" role="status">
-                          內容沒有變動，不需要儲存。
-                        </p>
-                      )}
-                    </div>
+                        內容沒有變動，不需要儲存。
+                      </p>
+                    )}
                   </div>
                 </>
               ) : (
