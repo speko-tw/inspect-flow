@@ -273,7 +273,8 @@
   .field-redesign .field-result-actions {
     position: fixed;
     z-index: 20;
-    inset-inline: 0;
+    inset-inline-start: env(safe-area-inset-left);
+    inset-inline-end: env(safe-area-inset-right);
     inset-block-end: 0;
     justify-content: stretch;
     padding: var(--space-3);
@@ -932,4 +933,18 @@
 /* 完成任務保留狀態競爭的錯誤處理，但空操作區不佔版面。 */
 .field-redesign .field-action-panel[hidden] {
   display: none;
+}
+
+/* #1006：照片區有時在作答區外；重送列也須避開固定操作列。 */
+@media (max-width: 640px) {
+  .field-redesign .evidence-section [data-upload-id],
+  .field-redesign .evidence-section .evidence-actions button {
+    scroll-margin-block-end: calc(
+      7rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
+  }
+
+  .field-redesign .evidence-section:has(.evidence-uploads) {
+    padding-block-end: calc(7rem + env(safe-area-inset-bottom));
+  }
 }

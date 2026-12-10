@@ -166,12 +166,13 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
       expect(image).toHaveAttribute(
         'src',
         '/inspectflow/api/v1/inspection-tasks/task-1/' +
-          'photos/photo-1/image?variant=field&max_edge=1000',
+          'photos/photo-1/image?variant=field' +
+          '&v=2026-12-01T01%3A00%3A00Z&max_edge=1000',
       )
       expect(image.closest('a')).toHaveAttribute(
         'href',
         '/inspectflow/api/v1/inspection-tasks/task-1/' +
-          'photos/photo-1/image?variant=field',
+          'photos/photo-1/image?variant=field&v=2026-12-01T01%3A00%3A00Z',
       )
     } finally {
       basePath.remove()
@@ -679,4 +680,41 @@ it('T18：有效與作廢卡片只顯示原填寫者，更正者留在歷史', a
   fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
   await screen.findByText('已儲存更正。')
   expect(screen.getAllByText(/填寫者：原填寫人/)).toHaveLength(2)
+})
+
+it('AC27：內業兩欄與已存列不同序，只改第二欄仍聚焦該輸入框', async () => {
+  const reordered = structuredClone(sheet)
+  const point = reordered.items[0].points[1]
+  point.measurement_fields = [
+    { id: 'later-id', name: '畫面第一欄', field_type: 'number', unit: 'm' },
+    { id: 'earlier-id', name: '畫面第二欄', field_type: 'number', unit: 'm' },
+  ]
+  point.result!.measurements = [
+    { field_id: 'earlier-id', value: '2', unit: 'm' },
+    { field_id: 'later-id', value: '1', unit: 'm' },
+  ]
+  vi.mocked(api.getResults).mockResolvedValue(reordered)
+  const error = new HttpError(422)
+  error.fields = [{ path: '/measurements/0/value', code: 'field.invalid' }]
+  vi.mocked(api.correctResult).mockRejectedValueOnce(error)
+  show()
+  await openFail()
+  fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+  const first = screen.getByLabelText(/畫面第一欄/)
+  const second = screen.getByLabelText(/畫面第二欄/)
+  fireEvent.change(second, { target: { value: 'bad' } })
+  fireEvent.change(screen.getByLabelText(/更正原因/), {
+    target: { value: '複核第二欄' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await waitFor(() => expect(second).toHaveFocus())
+  expect(first).not.toHaveFocus()
+  expect(second).toHaveAttribute('aria-invalid', 'true')
+  expect(api.correctResult).toHaveBeenCalledWith(
+    'task',
+    'fail',
+    expect.objectContaining({
+      measurements: [{ field_id: 'earlier-id', value: 'bad' }],
+    }),
+  )
 })

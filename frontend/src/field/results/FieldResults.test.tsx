@@ -754,7 +754,7 @@ describe('現場逐項結果', () => {
     })
     const region = problems.closest('.field-result-area') as HTMLElement
     expect(
-      within(region).getByText(/項次 1：防火填塞，實測值「長度」需要修正/),
+      within(region).getByText(/項次 1：防火填塞，實測值需要修正/),
     ).toBeInTheDocument()
     expect(within(region).queryByText(/\/measurements\/0\/value/)).toBeNull()
     fireEvent.click(within(region).getByRole('button', { name: '去填寫' }))
@@ -1877,6 +1877,14 @@ describe('第 2 輪欄位與導覽契約', () => {
     expect(original.caption).toBe('原註記')
   })
 
+  it('完成後項次照片 host 可聚焦，維持更正與重試入口', async () => {
+    await beginCorrection(correctionFetcher(() => Response.json({})))
+    expect(screen.getByRole('region', { name: '項次照片' })).toHaveAttribute(
+      'tabindex',
+      '-1',
+    )
+  })
+
   it('取消未儲存的照片更正會先確認且不送出API', async () => {
     const requests: string[] = []
     const fetcher = vi.fn(
@@ -2084,6 +2092,7 @@ describe('第 2 輪欄位與導覽契約', () => {
                   code: 'inspection_result.invalid',
                   fields: [
                     { path: '/severity', code: 'field.required' },
+                    { path: '/measurements', code: 'field.required' },
                     { path: '/measurements/0/value', code: 'field.required' },
                   ],
                 },
@@ -2126,6 +2135,7 @@ describe('第 2 輪欄位與導覽契約', () => {
                   code: 'inspection_result.invalid',
                   fields: [
                     { path: '/severity', code: 'field.required' },
+                    { path: '/measurements', code: 'field.required' },
                     { path: '/measurements/0/value', code: 'field.required' },
                   ],
                 },
@@ -2897,4 +2907,100 @@ it('T31：只更正照片註記也要原因，缺漏時不送出', async () => {
   fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
   await waitFor(() => expect(screen.getByLabelText(/更正原因/)).toHaveFocus())
   expect(patch).not.toHaveBeenCalled()
+})
+
+describe('#1006 預檢與同文錯誤', () => {
+  it.each([true, false])(
+    '預檢不同序欄位以 id 定位，缺 id 才退群組：%s',
+    async (hasId) => {
+      const reordered = structuredClone(table)
+      const point = reordered.items[0].points[0]
+      point.measurement_fields = [
+        {
+          id: 'later-id',
+          name: '畫面第一欄',
+          field_type: 'number',
+          unit: 'm',
+        },
+        {
+          id: 'earlier-id',
+          name: '已存第一列',
+          field_type: 'number',
+          unit: 'm',
+        },
+      ]
+      const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/completion-check')
+          ? Response.json({
+              ready: false,
+              problems: [
+                {
+                  item_id: 'item-1',
+                  point_id: 'point-1',
+                  kind: 'result_invalid',
+                  field: '/measurements/0/value',
+                  ...(hasId ? { measurement_field_id: 'earlier-id' } : {}),
+                },
+              ],
+              summary: {},
+            })
+          : Response.json(reordered),
+      )
+      renderResults(task, fetcher)
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: /檢查並完成/,
+        }),
+      )
+      expect(
+        await screen.findByText(
+          hasId ? /已存第一列需要修正/ : /實測值需要修正/,
+        ),
+      ).toBeVisible()
+      expect(screen.queryByText(/畫面第一欄.*需要修正/)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '去填寫' }))
+      const group = await screen.findByRole('group', { name: '實測值' })
+      await waitFor(() =>
+        expect(
+          hasId ? within(group).getByLabelText(/已存第一列/) : group,
+        ).toHaveFocus(),
+      )
+      expect(within(group).getByLabelText(/畫面第一欄/)).not.toHaveFocus()
+    },
+  )
+
+  it('連續同文非欄位錯誤每次都重新捲入並聚焦', async () => {
+    const scroll = vi.fn()
+    const previousScroll = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    renderResults()
+    fireEvent.click(await screen.findByRole('button', { name: /開始作答/ }))
+    fireEvent.change(screen.getByLabelText(/長度/), {
+      target: { value: '123' },
+    })
+    const back = screen.getByRole('button', { name: '返回清單' })
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      back.focus()
+      scroll.mockClear()
+      fireEvent.click(back)
+      const alert = await screen.findByRole('alert')
+      await waitFor(() => expect(alert).toHaveFocus())
+      expect(scroll.mock.contexts).toContain(alert)
+    }
+    if (previousScroll) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        previousScroll,
+      )
+    } else {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+    }
+  })
 })

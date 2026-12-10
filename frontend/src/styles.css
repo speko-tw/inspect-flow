@@ -626,6 +626,12 @@ hr {
 
 /* ---- 版面 ---- */
 
+/* #1006：viewport-fit=cover 後，全站內容仍避開橫向瀏海安全區。 */
+#root {
+  padding-inline-start: env(safe-area-inset-left);
+  padding-inline-end: env(safe-area-inset-right);
+}
+
 main {
   max-width: var(--content-width);
   margin: 0 auto;
@@ -2388,6 +2394,13 @@ a.app-header-tab[aria-current='page'] {
 }
 
 /* 欄位說明與範本灰字共用顏色；尺寸由各元件規則決定（#490）。 */
+
+/* #1006：錯誤框捲入時留白，避免貼頂與次像素取整使上緣超出視窗。 */
+.field-result-error,
+.shared-form-error,
+.notice-error {
+  scroll-margin-top: var(--space-4);
+}
 
 /* UDS-R18：就近回饋留出閱讀空間，使用一般文流而非固定工具列。 */
 .confirm-box,

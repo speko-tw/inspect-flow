@@ -823,3 +823,41 @@ describe('T23 fixed actions reserve the entire footer', () => {
     )
   })
 })
+
+describe('#1006 safe areas and retry visibility', () => {
+  it('leaves 16px above revealed field and shared non-field errors', () => {
+    const selector = '.field-result-error,\n.shared-form-error,\n.notice-error'
+    expect(declarationsOf(selector)['scroll-margin-top']).toBe(
+      'var(--space-4)',
+    )
+    expect(
+      declarationsOf(":root,\n:root[data-theme='light']", tokens)['--space-4'],
+    ).toBe('16px')
+  })
+
+  it('protects both shell edges and viewport-fixed action rows', () => {
+    const shell = declarationsOf('#root')
+    expect(shell['padding-inline-start']).toBe('env(safe-area-inset-left)')
+    expect(shell['padding-inline-end']).toBe('env(safe-area-inset-right)')
+    for (const file of [
+      'src/field/field-redesign.css',
+      'src/field/evidence/evidence.css',
+    ]) {
+      const source = readFileSync(file, 'utf8')
+      expect(source).toContain('inset-inline-start: env(safe-area-inset-left)')
+      expect(source).toContain('inset-inline-end: env(safe-area-inset-right)')
+    }
+  })
+
+  it('reserves space for retries outside the result area', () => {
+    const source = readFileSync('src/field/field-redesign.css', 'utf8')
+    const selector = '.field-redesign .evidence-section [data-upload-id]'
+    const start = source.indexOf(selector)
+    expect(start).toBeGreaterThanOrEqual(0)
+    const rule = source.slice(start).match(/\{[^}]*\}/)
+    expect(rule).not.toBeNull()
+    const row = declarationsIn(rule![0])
+    expect(row['scroll-margin-block-end']).toContain('safe-area-inset-bottom')
+    expect(source).toContain('.evidence-section:has(.evidence-uploads)')
+  })
+})

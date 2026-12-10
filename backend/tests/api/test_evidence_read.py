@@ -415,11 +415,17 @@ def test_ac39_non_realtime_flag_is_office_only(
     )
 
 
-def test_image_stream_and_transient_thumbnail_are_authorized(read_world):
+@pytest.mark.parametrize(
+    "cache_version", [None, "2026-12-10T01:02:03Z", "a" * 64]
+)
+def test_image_stream_and_transient_thumbnail_are_authorized(
+    read_world, cache_version
+):
     w = read_world
     photo = _add_photo(w)
     detail = _paths(w, photo)[2]
     before = {p.name: p.read_bytes() for p in w["root"].iterdir()}
+    query = {"v": cache_version} if cache_version else {}
     for version in ("field", "office"):
         row = w["db"].scalar(
             select(EvidenceVariant).where(
@@ -428,7 +434,9 @@ def test_image_stream_and_transient_thumbnail_are_authorized(read_world):
             )
         )
         image_url = detail + "/image"
-        original = w["reader"].get(image_url, params={"variant": version})
+        original = w["reader"].get(
+            image_url, params={"variant": version, **query}
+        )
         assert original.status_code == 200, original.text
         assert original.content == before[str(row.storage_key)]
         assert original.headers["content-type"] == "image/jpeg"
@@ -439,7 +447,8 @@ def test_image_stream_and_transient_thumbnail_are_authorized(read_world):
             (4096, (1200, 800)),
         ):
             response = w["reader"].get(
-                image_url, params={"variant": version, "max_edge": edge}
+                image_url,
+                params={"variant": version, "max_edge": edge, **query},
             )
             assert response.status_code == 200, response.text
             assert Image.open(io.BytesIO(response.content)).size == size

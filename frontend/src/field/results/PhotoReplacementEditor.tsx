@@ -64,7 +64,11 @@ export function PhotoReplacementEditor({
 
   useEffect(() => {
     let active = true
-    fetchFieldPhotoHash(taskId, photo.id)
+    fetchFieldPhotoHash(
+      taskId,
+      photo.id,
+      photo.image_version ?? photo.uploaded_at,
+    )
       .then((hash) => {
         if (active) setExpectedSha(hash)
       })
@@ -74,7 +78,7 @@ export function PhotoReplacementEditor({
     return () => {
       active = false
     }
-  }, [photo.id, taskId])
+  }, [photo.id, photo.image_version, photo.uploaded_at, taskId])
 
   useEffect(() => {
     mounted.current = true

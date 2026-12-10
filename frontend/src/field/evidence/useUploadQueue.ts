@@ -42,7 +42,10 @@ export interface UploadDraft {
  * 管理待上傳清單。上傳成功就從清單移除並呼叫 `onUploaded`；
  * 放棄會中止進行中的請求並釋放預覽。
  */
-export function useUploadQueue(taskId: string, onUploaded: () => void) {
+export function useUploadQueue(
+  taskId: string,
+  onUploaded: (localId: string) => void,
+) {
   const [uploads, setUploads] = useState<QueuedUpload[]>([])
   // 請求內容與中止器不進 state：它們不影響畫面，且必須維持同一份。
   const requests = useRef(new Map<string, UploadRequest>())
@@ -90,7 +93,7 @@ export function useUploadQueue(taskId: string, onUploaded: () => void) {
         )
         if (result.ok) {
           drop(localId)
-          callback.current()
+          callback.current(localId)
           return
         }
         if (
