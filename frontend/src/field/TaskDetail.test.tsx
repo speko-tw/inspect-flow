@@ -666,11 +666,13 @@ describe('現場任務詳情', () => {
     if (status === 'COMPLETED') {
       expect(screen.queryByText(message)).not.toBeInTheDocument()
       expect(screen.queryByText('3～4 mm')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('region', { name: '任務操作' }),
+      ).not.toBeInTheDocument()
     } else {
       expect(screen.getByText(message)).toBeInTheDocument()
       expect(screen.getByText('3～4 mm')).toBeInTheDocument()
     }
-    expect(screen.getByText(label)).toBeInTheDocument()
     if (status === 'COMPLETED') {
       expect(screen.getByText(label)).toHaveClass('badge', 'badge-success')
     }

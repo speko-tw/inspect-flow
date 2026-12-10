@@ -2039,7 +2039,9 @@ describe('admin projects page', () => {
     expect(JSON.parse(String(init?.body))).toEqual({
       name: '手機更新工程',
     })
-    expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    await waitFor(() =>
+      expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' }),
+    )
     scroll.restore()
   })
 

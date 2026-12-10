@@ -227,3 +227,26 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
     expect(username).toHaveFocus()
   })
 })
+
+it('#1000 共用表單錯誤與摘要依欄位合法值同步清除', async () => {
+  renderForm()
+  fireEvent.submit(
+    screen.getByRole('button', { name: '新增帳號' }).closest('form')!,
+  )
+  const email = screen.getByLabelText(/^Email/)
+  const username = screen.getByLabelText(/^帳號名稱/)
+  await waitFor(() => expect(username).toHaveAttribute('aria-invalid', 'true'))
+  email.focus()
+  fireEvent.change(email, { target: { value: 'invalid' } })
+  expect(email).toHaveFocus()
+  expect(email).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('alert')).toHaveTextContent('Email 尚未填寫')
+  fireEvent.change(email, { target: { value: 'demo@example.test' } })
+  expect(email).not.toHaveAttribute('aria-invalid', 'true')
+  expect(email).toHaveFocus()
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Email 尚未填寫')
+  expect(username).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(username, { target: { value: 'demo.user' } })
+  expect(username).not.toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('帳號名稱尚未填寫')
+})

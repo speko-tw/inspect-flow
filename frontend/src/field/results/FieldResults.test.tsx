@@ -2026,7 +2026,7 @@ describe('第 2 輪欄位與導覽契約', () => {
     fireEvent.change(screen.getByLabelText(/更正原因/), {
       target: { value: '單獨填寫原因' },
     })
-    expect(screen.getByText('內容沒有變動。')).toBeVisible()
+    expect(screen.getByText('內容沒有變動，不需要儲存。')).toBeVisible()
     expect(screen.getByRole('button', { name: '儲存更正' })).toBeDisabled()
     expect(patch).not.toHaveBeenCalled()
   })
@@ -2164,7 +2164,9 @@ describe('第 2 輪欄位與導覽契約', () => {
     expect(screen.getByLabelText(/更正原因/)).toHaveValue(
       path === '/reason' ? '' : '依量測紀錄修正',
     )
-    expect(screen.getByText('更正原因（必填）')).toBeVisible()
+    expect(
+      screen.getByLabelText(/更正原因/).closest('label'),
+    ).toHaveTextContent('必填')
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     await waitFor(() => expect(screen.getByLabelText(label)).toHaveFocus())
     expect(screen.getByLabelText(label)).toHaveAttribute(
@@ -2394,7 +2396,8 @@ it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
   const fetcher = correctionFetcher(() => validationError('/na_reason'))
   await beginCorrection(
     vi.fn(async (input, init) =>
-      String(input).endsWith('/results') && !init?.method
+      String(input).endsWith('/results') &&
+      (!init?.method || init.method === 'GET')
         ? Response.json(naTable)
         : fetcher(input, init),
     ),
@@ -2410,4 +2413,279 @@ it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
     expect(screen.getByLabelText(/^不適用原因/)).toHaveFocus(),
   )
   expect(screen.getByLabelText(/^不適用原因/)).toHaveAccessibleDescription()
+})
+
+describe('#1000 現場表單即時修正', () => {
+  it.each([false, true])(
+    '更正原因超長後清空依數字變動判斷必填（%s）',
+    async (numeric) => {
+      await beginCorrection(
+        correctionFetcher(() => validationError('/reason', 'too_long')),
+      )
+      fireEvent.change(screen.getByLabelText(numeric ? /長度/ : /^註解/), {
+        target: { value: numeric ? '11' : '新註解' },
+      })
+      const reason = screen.getByLabelText(/更正原因/)
+      fireEvent.change(reason, { target: { value: '字'.repeat(201) } })
+      fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+      await waitFor(() =>
+        expect(reason).toHaveAttribute('aria-invalid', 'true'),
+      )
+      fireEvent.change(reason, { target: { value: '' } })
+      expect(reason).toHaveAttribute('aria-invalid', String(numeric))
+      if (numeric) expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+      else expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+    },
+  )
+
+  it.each(['符合', '不適用'])(
+    '作答離開不符合改為%s時清除隱藏註解錯誤與摘要',
+    async (outcome) => {
+      renderResults(
+        task,
+        vi.fn(async (_input, init) =>
+          init?.method === 'PUT'
+            ? validationError('/comment', 'too_long')
+            : Response.json(table),
+        ),
+      )
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: /^開始作答，項次 \d+：/,
+        }),
+      )
+      fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+      fireEvent.change(screen.getByLabelText(/^註解/), {
+        target: { value: '字'.repeat(1001) },
+      })
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
+        }),
+      )
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^註解/)).toHaveAttribute(
+          'aria-invalid',
+          'true',
+        ),
+      )
+      fireEvent.click(screen.getByRole('button', { name: outcome }))
+      expect(screen.queryByLabelText(/^註解/)).toBeNull()
+      expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+      expect(screen.getByLabelText(/^註解/)).toHaveAttribute(
+        'aria-invalid',
+        'false',
+      )
+    },
+  )
+
+  it('更正模式保留仍會送出的超長註解錯誤', async () => {
+    await beginCorrection(
+      correctionFetcher(() => validationError('/comment', 'too_long')),
+    )
+    const comment = screen.getByLabelText(/^註解/)
+    fireEvent.change(comment, { target: { value: '字'.repeat(1001) } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    await waitFor(() =>
+      expect(comment).toHaveAttribute('aria-invalid', 'true'),
+    )
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '補充原因' },
+    })
+    expect(comment).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+    fireEvent.change(comment, { target: { value: '修正註解' } })
+    expect(comment).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+  })
+
+  it('合法值清除欄旁錯誤與摘要，不合法值仍保留且不跳焦', async () => {
+    renderResults(
+      task,
+      vi.fn(async (_input, init) =>
+        init?.method === 'PUT'
+          ? Response.json(
+              {
+                error: {
+                  code: 'inspection_result.invalid',
+                  fields: [
+                    { path: '/measurements/0/value', code: 'field.required' },
+                    { path: '/comment', code: 'field.required' },
+                    { path: '/measurements', code: 'field.required' },
+                  ],
+                },
+              },
+              { status: 422 },
+            )
+          : Response.json(table),
+      ),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /^開始作答，項次 \d+：/,
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/,
+      }),
+    )
+    const length = screen.getByLabelText(/長度/)
+    await waitFor(() => expect(length).toHaveAttribute('aria-invalid', 'true'))
+    for (const value of [' ', 'abc', '1.', '.5']) {
+      fireEvent.change(length, { target: { value } })
+      expect(length).toHaveAttribute('aria-invalid', 'true')
+    }
+    length.focus()
+    fireEvent.change(length, { target: { value: '12.5' } })
+    expect(length).toHaveAttribute('aria-invalid', 'false')
+    expect(length).toHaveFocus()
+    expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '補上說明' },
+    })
+    expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+    expect(screen.queryByText('請填寫此欄位。')).toBeNull()
+  })
+
+  it('必填標記與欄名同行，並保留輔助技術文字', async () => {
+    renderResults()
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: /^開始作答，項次 \d+：/,
+      }),
+    )
+    const label = screen.getByLabelText(/長度/).closest('label')!
+    expect(
+      label.querySelector('.required-mark')?.parentElement,
+    ).toHaveTextContent('長度（mm）（必填）')
+    expect(label.querySelector('.visually-hidden')).toHaveTextContent('必填')
+  })
+
+  it('未更改內容或只填原因不能儲存；還原後也停用', async () => {
+    const fetcher = correctionFetcher(() => Response.json({}))
+    await beginCorrection(fetcher)
+    const save = screen.getByRole('button', { name: '儲存更正' })
+    expect(save).toBeDisabled()
+    expect(save).toHaveAccessibleDescription('內容沒有變動，不需要儲存。')
+    const hint = within(save.parentElement!).getByText(
+      '內容沒有變動，不需要儲存。',
+    )
+    expect(hint).toBeVisible()
+    vi.useFakeTimers()
+    act(() => vi.advanceTimersByTime(60_000))
+    vi.useRealTimers()
+    expect(hint).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '只有原因' },
+    })
+    expect(save).toBeDisabled()
+    expect(hint).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '新註解' },
+    })
+    expect(save).toBeEnabled()
+    expect(screen.queryByText('內容沒有變動，不需要儲存。')).toBeNull()
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '原註解' },
+    })
+    expect(save).toBeDisabled()
+    expect(screen.getByText('內容沒有變動，不需要儲存。')).toBeVisible()
+    expect(
+      fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH'),
+    ).toBe(false)
+  })
+
+  it('後端更正無變動顯示明確訊息並保留草稿', async () => {
+    await beginCorrection(
+      correctionFetcher(() =>
+        Response.json(
+          {
+            error: {
+              code: 'inspection_result.correction_unchanged',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: ' 原註解 ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
+    expect(screen.queryByText(/無法儲存，請稍後再試/)).toBeNull()
+    expect(screen.getByLabelText(/^註解/)).toHaveValue(' 原註解 ')
+  })
+})
+
+it('#1000 更正子集合改變時，錯誤仍綁定原量測欄位', async () => {
+  const multiple = structuredClone(completedTable)
+  const point = multiple.items[0].points[0]
+  point.measurement_fields.push({
+    id: 'field-2',
+    name: '寬度',
+    field_type: 'number',
+    unit: 'mm',
+  })
+  point.result!.measurements.push({
+    field_id: 'field-2',
+    value: '20',
+    unit: 'mm',
+  })
+  const base = correctionFetcher(() =>
+    validationError('/measurements/1/value', 'invalid'),
+  )
+  await beginCorrection(
+    vi.fn(async (input, init) => {
+      if (
+        String(input).endsWith('/results') &&
+        (!init?.method || init.method === 'GET')
+      )
+        return Response.json(multiple)
+      return base(input, init)
+    }),
+  )
+  fireEvent.change(screen.getByLabelText(/長度/), {
+    target: { value: '11' },
+  })
+  fireEvent.change(screen.getByLabelText(/寬度/), {
+    target: { value: 'abc' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await waitFor(() =>
+    expect(screen.getByLabelText(/寬度/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    ),
+  )
+  fireEvent.change(screen.getByLabelText(/長度/), {
+    target: { value: '10' },
+  })
+  expect(screen.getByLabelText(/寬度/)).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.change(screen.getByLabelText(/寬度/), {
+    target: { value: '21' },
+  })
+  expect(screen.getByLabelText(/寬度/)).toHaveAttribute(
+    'aria-invalid',
+    'false',
+  )
+})
+
+it('無變動更正時返回與取消仍可按，不隨儲存鈕停用', async () => {
+  await beginCorrection(correctionFetcher(() => Response.json({})))
+  const back = screen.getByRole('button', { name: '返回查核結果' })
+  const cancel = screen.getByRole('button', { name: '取消更正' })
+  expect(screen.getByRole('button', { name: '儲存更正' })).toBeDisabled()
+  expect(back).toBeEnabled()
+  expect(cancel).toBeEnabled()
+  fireEvent.click(cancel)
+  fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
+  expect(screen.getByRole('button', { name: '取消更正' })).toBeEnabled()
+  fireEvent.click(back)
+  expect(
+    screen.getByRole('button', { name: /^查看結果，項次 \d+：/ }),
+  ).toBeVisible()
 })

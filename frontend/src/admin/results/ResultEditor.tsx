@@ -94,8 +94,9 @@ export function ResultEditor({
   const guard = useSubmitGuard()
   const pendingErrorFocus = useRef(false)
   const [initial] = useState(() => JSON.stringify({ comment, measurements }))
+  const contentChanged = JSON.stringify({ comment, measurements }) !== initial
   const dirty = correction
-    ? JSON.stringify({ comment, measurements }) !== initial || Boolean(reason)
+    ? contentChanged || Boolean(reason)
     : Boolean(outcome || note || uploads.length)
   useLayoutEffect(() => {
     // CMV-R19：父層的單一 blocker 同時保護結果與規劃草稿。
@@ -143,6 +144,10 @@ export function ResultEditor({
   }
 
   async function save() {
+    if (correction && !contentChanged) {
+      setError('內容沒有變動，不需要儲存。')
+      return
+    }
     if (!guard.enter()) return
     const invalid: Record<string, string> = {}
     if (!correction) {
@@ -242,6 +247,11 @@ export function ResultEditor({
           ),
         )
         if (mapped.unmatched.length) setError('資料不符合規則，請檢查欄位。')
+      } else if (
+        caught instanceof HttpError &&
+        caught.code === 'inspection_result.correction_unchanged'
+      ) {
+        setError('內容沒有變動，不需要儲存。')
       } else {
         setError(
           caught instanceof HttpError && caught.status === 409
@@ -429,9 +439,25 @@ export function ResultEditor({
             >
               放棄{correction ? '更正' : '登記'}
             </button>
-            <button className="btn-primary" disabled={busy} type="submit">
-              {busy ? '儲存中…' : correction ? '儲存更正' : '儲存複查'}
-            </button>
+            <div>
+              <button
+                className="btn-primary"
+                disabled={busy || (correction && !contentChanged)}
+                aria-describedby={
+                  correction && !contentChanged
+                    ? 'office-correction-unchanged'
+                    : undefined
+                }
+                type="submit"
+              >
+                {busy ? '儲存中…' : correction ? '儲存更正' : '儲存複查'}
+              </button>
+              {correction && !contentChanged && (
+                <p id="office-correction-unchanged">
+                  內容沒有變動，不需要儲存。
+                </p>
+              )}
+            </div>
           </div>
         )}
       </form>

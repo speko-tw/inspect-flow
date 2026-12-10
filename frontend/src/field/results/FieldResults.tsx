@@ -25,7 +25,11 @@ import {
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import { fieldErrorMessage, revalidateFieldErrors } from '../../ui/fieldErrors'
+import {
+  fieldErrorMessage,
+  revalidateFieldErrors,
+  validFieldText,
+} from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
 import { StatusBadge } from '../../ui/Badge'
@@ -318,6 +322,7 @@ export default function FieldResults({
     useState<PreparedFieldPhotoReplacement | null>(null)
   const rootRef = useRef<HTMLElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
+  const skipErrorFocus = useRef(false)
   const screenHeadingRef = useRef<HTMLHeadingElement>(null)
   const photoContainerRef = useRef<HTMLElement | null>(null)
   const replacementEditorRef = useRef<HTMLDivElement | null>(null)
@@ -533,6 +538,7 @@ export default function FieldResults({
   )
   const correctionReasonRequired =
     numericCorrection || Boolean(replacementPhoto)
+  const correctionChanged = correctionContentChanged
   const correctionTextPath =
     current?.result?.outcome === 'NA' ? '/na_reason' : '/comment'
   const completed = completedLocally || task.status === 'COMPLETED'
@@ -606,6 +612,10 @@ export default function FieldResults({
   }, [screen, selected])
 
   useEffect(() => {
+    if (skipErrorFocus.current) {
+      skipErrorFocus.current = false
+      return
+    }
     const field = findFirstErrorField(Object.keys(fieldErrors))
     if (field) {
       revealElement(field)
@@ -645,30 +655,54 @@ export default function FieldResults({
 
   function updateDraft(update: (value: Draft) => Draft) {
     const next = update(draft)
+    skipErrorFocus.current = true
     setDraft(next)
     const nextErrors = revalidateFieldErrors(fieldErrors, (path, code) => {
+      if (
+        !['field.required', 'field.invalid', 'field.too_long'].includes(code)
+      ) {
+        return false
+      }
       if (path === '/outcome') return Boolean(next.outcome)
       if (path === '/severity') {
         return next.outcome !== 'FAIL' || Boolean(next.severity)
       }
       if (path === '/comment') {
-        return next.outcome !== 'FAIL' || next.comment.trim().length > 0
+        return (
+          next.outcome !== 'FAIL' || validFieldText(next.comment, 1000, true)
+        )
       }
       if (path === '/na_reason') {
-        return next.outcome !== 'NA' || next.naReason.trim().length > 0
+        return (
+          next.outcome !== 'NA' || validFieldText(next.naReason, 500, true)
+        )
       }
-      const measurement = path.match(/^\/measurements\/(\d+)\/value$/)
+      if (path === '/reason') {
+        return validFieldText(correctionReason, 200, correctionReasonRequired)
+      }
+      const validMeasurement = (
+        field: FieldTaskPoint['measurement_fields'][number],
+      ) => {
+        const value = next.measurements[field.id] ?? ''
+        return (
+          validFieldText(
+            value,
+            field.field_type === 'number' ? 32 : 500,
+            next.outcome !== 'NA',
+          ) &&
+          (field.field_type !== 'number' ||
+            !value.trim() ||
+            /^-?[0-9]+(?:\.[0-9]+)?$/.test(value.trim()))
+        )
+      }
+      if (path === '/measurements') {
+        return Boolean(current?.fields.every(validMeasurement))
+      }
+      const measurement = /^\/measurements\/(\d+)\/value$/.exec(path)
       if (!measurement) return false
       const field = current?.fields[Number(measurement[1])]
       if (!field) return false
-      const value = next.measurements[field.id] ?? ''
-      if (code === 'field.required') {
-        return next.outcome === 'NA' || value.trim().length > 0
-      }
-      if (code === 'field.invalid' && field.field_type === 'number') {
-        return /^-?\d+(\.\d+)?$/.test(value.trim())
-      }
-      return code !== 'field.invalid' || !value.includes('\0')
+      return validMeasurement(field)
     })
     setFieldErrors(nextErrors)
     if (
@@ -682,6 +716,7 @@ export default function FieldResults({
   }
 
   function updateCaptionDraft(photoId: string, value: string) {
+    skipErrorFocus.current = true
     const nextDrafts = { ...captionDrafts, [photoId]: value }
     setCaptionDrafts(nextDrafts)
     setPhotoCorrectionDirty(
@@ -709,6 +744,13 @@ export default function FieldResults({
     cause: unknown,
     failureContext: 'result' | { captionPhotoId: string } | null = null,
   ) {
+    if (
+      cause instanceof FieldApiError &&
+      cause.code === 'inspection_result.correction_unchanged'
+    ) {
+      setError('內容沒有變動，不需要儲存。')
+      return
+    }
     if (cause instanceof HttpError && cause.fields?.length) {
       const mapped: Record<string, string> = {}
       for (const item of cause.fields) {
@@ -737,8 +779,8 @@ export default function FieldResults({
       }
       setFieldErrors(mapped)
       const target = findFirstErrorField(Object.keys(mapped))
+      revealElement(target)
       target?.focus({ preventScroll: true })
-      target?.scrollIntoView?.({ block: 'nearest' })
       setError('請檢查標示的欄位。')
     } else {
       setError(
@@ -950,7 +992,7 @@ export default function FieldResults({
   async function saveCorrection() {
     if (!canCorrectResults || !current?.result) return
     if (!correctionContentChanged) {
-      setError('內容沒有變動。')
+      setError('內容沒有變動，不需要儲存。')
       return
     }
     const validationErrors: Record<string, string> = {}
@@ -1266,16 +1308,18 @@ export default function FieldResults({
     <section className="field-result-area" ref={rootRef}>
       {!onUnsavedChange && <ResultLeaveGuard active={dirty} />}
       {notice && <Notice>{notice}</Notice>}
-      {error && (
-        <div
-          className="field-result-error"
-          role="alert"
-          tabIndex={-1}
-          ref={errorRef}
-        >
-          {error}
-        </div>
-      )}
+      {error &&
+        (!['請檢查標示的欄位。', '請先選擇查核結果。'].includes(error) ||
+          Object.keys(fieldErrors).length > 0) && (
+          <div
+            className="field-result-error"
+            role="alert"
+            tabIndex={-1}
+            ref={errorRef}
+          >
+            {error}
+          </div>
+        )}
       {conflictResult &&
         current &&
         (screen === 'answer' || screen === 'detail') && (
@@ -1553,7 +1597,9 @@ export default function FieldResults({
           )}
           <fieldset className="field-result-fieldset">
             <legend>
-              查核結果 <RequiredMark announce />
+              <span>
+                查核結果 <RequiredMark announce />
+              </span>
             </legend>
             <div className="field-result-options">
               {(['PASS', 'FAIL', 'NA'] as const).map((outcome) => (
@@ -1577,7 +1623,9 @@ export default function FieldResults({
           {draft.outcome === 'FAIL' && (
             <>
               <label className="field-result-input">
-                嚴重度 <RequiredMark announce />
+                <span>
+                  嚴重度 <RequiredMark announce />
+                </span>
                 <select
                   {...fieldAttributes('/severity')}
                   value={draft.severity}
@@ -1598,7 +1646,9 @@ export default function FieldResults({
                 )}
               </label>
               <label className="field-result-input">
-                註解 <RequiredMark announce />
+                <span>
+                  註解 <RequiredMark announce />
+                </span>
                 <textarea
                   {...fieldAttributes('/comment')}
                   value={draft.comment}
@@ -1617,7 +1667,9 @@ export default function FieldResults({
           )}
           {draft.outcome === 'NA' && (
             <label className="field-result-input">
-              不適用原因 <RequiredMark announce />
+              <span>
+                不適用原因 <RequiredMark announce />
+              </span>
               <textarea
                 {...fieldAttributes('/na_reason')}
                 value={draft.naReason}
@@ -1906,7 +1958,9 @@ export default function FieldResults({
           {check?.ready && proxy && (
             <div className="field-result-input">
               <label htmlFor="actual-inspector">
-                實際檢查人 <span>必填</span>
+                <span>
+                  實際檢查人 <RequiredMark announce />
+                </span>
               </label>
               <select
                 id="actual-inspector"
@@ -1944,7 +1998,9 @@ export default function FieldResults({
           {check?.ready && proxy && inspectorChoice === EXTERNAL_CHOICE && (
             <div className="field-result-input">
               <label htmlFor="actual-inspector-name">
-                外部人員姓名 <span>必填</span>
+                <span>
+                  外部人員姓名 <RequiredMark announce />
+                </span>
               </label>
               <input
                 id="actual-inspector-name"
@@ -2185,9 +2241,13 @@ export default function FieldResults({
                     )
                   })}
                   <label className="field-result-input">
-                    {current.result.outcome === 'NA' ? '不適用原因' : '註解'}
                     <span>
-                      {current.result.outcome === 'PASS' ? '選填' : '必填'}
+                      {current.result.outcome === 'NA' ? '不適用原因' : '註解'}
+                      {current.result.outcome === 'PASS' ? (
+                        '（選填）'
+                      ) : (
+                        <RequiredMark announce />
+                      )}
                     </span>
                     <textarea
                       {...fieldAttributes(correctionTextPath)}
@@ -2212,14 +2272,39 @@ export default function FieldResults({
                     )}
                   </label>
                   <label className="field-result-input">
-                    更正原因（{correctionReasonRequired ? '必填' : '選填'}）
+                    <span>
+                      更正原因
+                      {correctionReasonRequired ? (
+                        <RequiredMark announce />
+                      ) : (
+                        '（選填）'
+                      )}
+                    </span>
                     <textarea
                       {...fieldAttributes('/reason')}
                       disabled={saving}
                       value={correctionReason}
-                      onChange={(event) =>
-                        setCorrectionReason(event.target.value)
-                      }
+                      onChange={(event) => {
+                        const reason = event.target.value
+                        skipErrorFocus.current = true
+                        setCorrectionReason(reason)
+                        if (
+                          validFieldText(reason, 200, correctionReasonRequired)
+                        ) {
+                          const nextErrors = revalidateFieldErrors(
+                            fieldErrors,
+                            (key) => key === '/reason',
+                          )
+                          setFieldErrors(nextErrors)
+                          if (
+                            Object.keys(nextErrors).length === 0 &&
+                            (error === '請檢查標示的欄位。' ||
+                              error.startsWith('部分更正已儲存（'))
+                          ) {
+                            setError('')
+                          }
+                        }
+                      }}
                     />
                     {fieldError('/reason') && (
                       <small id="/reason-error">{fieldError('/reason')}</small>
@@ -2239,19 +2324,28 @@ export default function FieldResults({
                     >
                       取消更正
                     </Button>
-                    <Button
-                      loading={saving}
-                      loadingText="儲存中…"
-                      variant="primary"
-                      disabled={saving || !correctionContentChanged}
-                      onClick={() => void saveCorrection()}
-                    >
-                      儲存更正
-                    </Button>
+                    <div>
+                      <Button
+                        loading={saving}
+                        loadingText="儲存中…"
+                        variant="primary"
+                        disabled={saving || !correctionChanged}
+                        aria-describedby={
+                          !correctionChanged
+                            ? 'field-correction-unchanged'
+                            : undefined
+                        }
+                        onClick={() => void saveCorrection()}
+                      >
+                        儲存更正
+                      </Button>
+                      {!correctionChanged && (
+                        <p id="field-correction-unchanged" role="status">
+                          內容沒有變動，不需要儲存。
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  {!correctionContentChanged && (
-                    <p role="status">內容沒有變動。</p>
-                  )}
                 </>
               ) : (
                 <Button

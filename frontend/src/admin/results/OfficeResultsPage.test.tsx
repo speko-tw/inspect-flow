@@ -504,3 +504,44 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     expect(screen.queryByText(/此任務於逐項結果上線前完成/)).toBeNull()
   })
 })
+
+it('#1000 內業更正無變動時停用儲存，後端無變動碼就地提示', async () => {
+  show()
+  await openFail()
+  fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+  const save = screen.getByRole('button', { name: '儲存更正' })
+  expect(save).toBeDisabled()
+  expect(save).toHaveAccessibleDescription('內容沒有變動，不需要儲存。')
+  const hint = within(save.parentElement!).getByText(
+    '內容沒有變動，不需要儲存。',
+  )
+  expect(hint).toBeVisible()
+  vi.useFakeTimers()
+  act(() => vi.advanceTimersByTime(60_000))
+  vi.useRealTimers()
+  expect(hint).toBeVisible()
+  fireEvent.change(screen.getByLabelText(/更正原因/), {
+    target: { value: '只有原因' },
+  })
+  expect(save).toBeDisabled()
+  expect(hint).toBeVisible()
+  fireEvent.change(screen.getByLabelText('註解'), {
+    target: { value: '更正內容' },
+  })
+  expect(save).toBeEnabled()
+  expect(screen.queryByText('內容沒有變動，不需要儲存。')).toBeNull()
+  fireEvent.change(screen.getByLabelText('註解'), {
+    target: { value: '固定不完整' },
+  })
+  expect(save).toBeDisabled()
+  expect(screen.getByText('內容沒有變動，不需要儲存。')).toBeVisible()
+  vi.mocked(api.correctResult).mockRejectedValueOnce(
+    new HttpError(422, 'inspection_result.correction_unchanged', 'unchanged'),
+  )
+  fireEvent.change(screen.getByLabelText('註解'), {
+    target: { value: ' 固定不完整 ' },
+  })
+  fireEvent.click(save)
+  expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
+  expect(screen.getByLabelText('註解')).toHaveValue(' 固定不完整 ')
+})

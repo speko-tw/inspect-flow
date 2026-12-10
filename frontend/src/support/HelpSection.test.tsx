@@ -82,7 +82,7 @@ describe('SUP-R05：站內連結保留來源頁', () => {
     )
   })
 
-  it('搜尋結果連結也帶 location.state', () => {
+  it('搜尋結果連結也帶 location.state，並記下搜尋詞與位置（SUP-R23）', () => {
     render(
       <MemoryRouter
         initialEntries={[{ pathname: '/support', state: { from: '/tasks' } }]}
@@ -96,7 +96,8 @@ describe('SUP-R05：站內連結保留來源頁', () => {
     })
     fireEvent.click(screen.getByRole('link', { name: /我忘記密碼了，怎麼辦/ }))
     expect(screen.getByTestId('probe')).toHaveTextContent(
-      '/support/faq/faq-forgot|{"from":"/tasks"}',
+      '/support/faq/faq-forgot|' +
+        '{"from":"/tasks","searchQuery":"密碼","searchReturn":"/support#help"}',
     )
   })
 })

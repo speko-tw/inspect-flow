@@ -23,7 +23,7 @@
 | T11 | #734 回饋擺放範圍變更：共用 ConfirmBox／Form 捲動與焦點、Notice、BatchActionBar、scroll-margin；帳號與權限區套用，補元件／頁面與四種視窗主題驗收 | `frontend/src/ui/`、`frontend/src/styles.css`、帳號／權限／角色／公司／紀錄頁及測試、相關規格與審查準則 | [負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/734#issuecomment-6385278650)；承接既有元件，其他草案任務維持原凍結關卡 | UDS-AC17；ADM-AC27 | #735 |
 | T12 | 將 overview 品牌頁首外框移至共用 AppHeader 樣式；修正品牌 hover、焦點環、鎖定文字與觸控狀態，驗收全站兩主題 | `frontend/src/styles/g7-shell.css`、`styles.css` 頁首段、`DashboardPage.css`、`AdminPage.tsx` 外殼條件、`layout/AppHeader*`、`styles.test.ts`、本規格與計畫 | 既有品牌 token／AppHeader；#737 負責人直接指示，承接 #734 裁定；不改 #739 內頁與 ui/ | UDS-AC18、09 | #737 |
 | T13 | 將品牌主題套用內頁元件：主要按鈕尺寸／字重／留白層級（含外框強調與外框紅）、共用 PageTabs、分段與晶片選取、區塊標題，淺深色同一層級；補主要按鈕、PageTabs 的測試與真頁矩陣對比驗收 | `frontend/src/styles/tokens.css`、`styles.css`、`components/`、`admin/dashboard/`、`admin/people/`、`admin/roles/`、`admin/projects/`、`admin/module-permissions/`、`field/field-redesign.css`、本規格與計畫、對應測試 | T1、T2、T12；[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308) | UDS-AC03、04、09 | #738 |
-| T14 | 建立全站頁尾：版本與「Powered by」＋SPEKO Logo 淺深主題切換（#963 起頁尾不含回報連結）；保留回報信組字（mailto：路由樣式、網域加部署子路徑、UTC 時間，不含 query／hash／ID）供支援頁（#965）使用；補組字函式、頁尾、CSS 與 App 層測試及真瀏覽器截圖驗收 | `frontend/src/VersionFooter.tsx`、`support.ts`、`reportProblem.ts`、`styles/site-footer.css`、`assets/brand/`、`styles.css`（移除舊頁尾規則）、`styles.test.ts`、對應測試、本規格與計畫 | 既有語意 token；[負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)，規格與實作同一個 PR | UDS-AC20、21 | #948 |
+| T14 | 建立全站頁尾：第一行版本與「Powered by」＋SPEKO Logo 淺深主題切換（#963 起頁尾不含回報連結），第二行版權行「© 2026–當年 思倍秀有限公司 · Special Kingdom Co. Ltd.」（#997；年份由瀏覽器當年帶入）；保留回報信組字（mailto：路由樣式、網域加部署子路徑、UTC 時間，不含 query／hash／ID）供支援頁（#965）使用；補組字函式、頁尾、CSS 與 App 層測試及真瀏覽器截圖驗收 | `frontend/src/VersionFooter.tsx`、`support.ts`、`reportProblem.ts`、`styles/site-footer.css`、`assets/brand/`、`styles.css`（移除舊頁尾規則）、`styles.test.ts`、對應測試、本規格與計畫 | 既有語意 token；[負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)，規格與實作同一個 PR | UDS-AC20、21 | #948 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。
@@ -62,7 +62,7 @@
 | UDS-AC15 | `prefers-reduced-motion` 元件測試及瀏覽器偏好切換走查 |
 | UDS-AC17 | 共用元件測試先捲動再聚焦、長區塊起點與 modal 關閉；頁面以 within(來源容器) 驗證位置與訊息生命週期；真瀏覽器以 1280／360、淺／深色截圖及距離／視窗幾何 evidence 驗收 |
 | UDS-AC18 | 共用樣式來源與 AdminPage 外殼來源回歸檢查；真瀏覽器 1280 淺色／360 深色逐頁截圖，驗算 hover、焦點、鎖定文字對比及觸控狀態 |
-| UDS-AC20 | 組字函式單元測試（編碼、無 `+`、長度、路由樣式、未對應路徑、UTC 時間、不含 query／hash／ID）；頁尾測試確認無連結與信箱，組字測試涵蓋有／無子路徑的「網站」欄；頁尾與 App 層測試（登入、首次設定、404）；真瀏覽器 1280／768／375／360、200% 縮放與橫向手機，確認 360 無水平捲動 |
+| UDS-AC20 | 組字函式單元測試（編碼、無 `+`、長度、路由樣式、未對應路徑、UTC 時間、不含 query／hash／ID）；頁尾測試確認無連結與信箱、版權行文案與年份（固定系統時間為 2026 與 2028 兩種），組字測試涵蓋有／無子路徑的「網站」欄；頁尾與 App 層測試（登入、首次設定、404）；真瀏覽器 1280／768／375／360／320、200% 縮放與橫向手機，確認 360 與 320 無水平捲動、版權行不截斷 |
 | UDS-AC21 | CSS 文字測試（三組主題選擇器、無 fixed／sticky、Logo 寬度下限與淨空）；真瀏覽器兩主題截圖；子路徑部署下以請求紀錄證明兩個 Logo 檔載入 |
 
 ## 考慮過但沒採用的做法
@@ -86,3 +86,7 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 ### #948 範圍變更
 
 頁尾由[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)直接指示，規格與實作同一個 PR 落地；T14 不依賴其他草案任務。UDS-AC20 以組字函式單元測試、App 層測試與真瀏覽器截圖驗證，UDS-AC21 以 CSS 文字測試、四種寬度與兩種主題截圖及 Logo 請求紀錄驗證。
+
+### #1000 共用表單重驗
+
+共用欄位錯誤工具集中重驗與過濾，現場作答、新增及編輯帳號共用；既有規劃、專案及範本表單維持各欄的清除生命週期。以多欄錯誤、無效輸入、合法輸入與摘要同步的元件測試驗證 UDS-AC05。

@@ -5,7 +5,7 @@
 // 完全相同；身分只由 `OptionalSession` 的能力旗標推導，不新增 API
 // 呼叫。
 
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 
 import { landingPath } from '../auth/landing'
@@ -28,6 +28,7 @@ export default function SupportFrame({
   lead,
   from,
   deployment,
+  titleRef,
   children,
 }: {
   title: string
@@ -35,6 +36,8 @@ export default function SupportFrame({
   /** 進入前的頁面（pathname）；直接開啟時是 `null`。 */
   from: string | null
   deployment: DeploymentProfileState
+  /** 要把焦點移到標題時傳入（文章頁，SUP-R23）；有值時標題可程式聚焦。 */
+  titleRef?: Ref<HTMLHeadingElement>
   children: ReactNode
 }) {
   const session = useOptionalSession()
@@ -71,7 +74,9 @@ export default function SupportFrame({
           profile={readyProfile(deployment)}
           showEnvironmentBadge
         />
-        <h1>{title}</h1>
+        <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
+          {title}
+        </h1>
         <p className="support-lead">{lead}</p>
         {children}
       </main>

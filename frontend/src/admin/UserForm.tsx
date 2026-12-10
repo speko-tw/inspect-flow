@@ -1,3 +1,4 @@
+import { clearValidControlError } from '../ui/fieldErrors'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import {
@@ -43,6 +44,7 @@ export default function UserForm({
   const [saving, setSaving] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const focusedErrorAttempt = useRef(0)
 
   const fieldsDisabled = companyId === ''
   const accountTypeRef = useRef<HTMLInputElement>(null)
@@ -65,7 +67,9 @@ export default function UserForm({
 
   useEffect(() => {
     // 依帳號資料、姓名、帳號類型的表單順序聚焦第一個錯誤欄位。
-    if (!errorAttempt) return
+    // 只有再次送出才跳到錯誤欄位，修正其他欄位時保留游標。
+    if (!errorAttempt || focusedErrorAttempt.current === errorAttempt) return
+    focusedErrorAttempt.current = errorAttempt
     const firstError = [
       'user-account-name',
       'user-email',
@@ -215,11 +219,13 @@ export default function UserForm({
               name="username"
               onChange={(event) => {
                 setUsername(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.username
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(
+                    fieldErrors,
+                    'username',
+                    event.target,
+                  ),
+                )
                 setError('')
               }}
               pattern="[A-Za-z][A-Za-z0-9._-]{2,31}"
@@ -241,11 +247,9 @@ export default function UserForm({
               name="email"
               onChange={(event) => {
                 setEmail(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.email
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'email', event.target),
+                )
                 setError('')
               }}
               required
@@ -266,11 +270,9 @@ export default function UserForm({
               name="name-zh"
               onChange={(event) => {
                 setNameZh(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.nameZh
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'nameZh', event.target),
+                )
                 setError('')
               }}
               required

@@ -14,9 +14,10 @@ HTTPS=0
 SEED_ONLY=0
 case "${1:-}" in
   --https) HTTPS=1 ;;
+  --https-local) HTTPS=2 ;;
   --seed-only) SEED_ONLY=1 ;;
   '') ;;
-  *) echo "用法：$0 [--https|--seed-only]" >&2; exit 1 ;;
+  *) echo "用法：$0 [--https|--https-local|--seed-only]" >&2; exit 1 ;;
 esac
 
 die() { echo "demo start: $*" >&2; exit 1; }
@@ -99,21 +100,33 @@ WEB_HOST=localhost
 HOST_ARGS=(--host 127.0.0.1)
 CURL_OPTS=()
 LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || true)"
-if [ "$HTTPS" = 1 ]; then
-  [ -n "$LAN_IP" ] || die "找不到區域網路 IP"
+if [ "$HTTPS" != 0 ]; then
+  if [ "$HTTPS" = 1 ]; then
+    [ -n "$LAN_IP" ] || die "找不到區域網路 IP"
+  fi
   command -v mkcert >/dev/null || die "請先安裝 mkcert"
   mkdir -p "$DEMO_WORK_DIR/cert"
+  CERT_HOSTS=(localhost 127.0.0.1)
+  if [ "$HTTPS" = 1 ]; then CERT_HOSTS+=("$LAN_IP"); fi
   mkcert -cert-file "$DEMO_WORK_DIR/cert/demo.pem" \
     -key-file "$DEMO_WORK_DIR/cert/demo-key.pem" \
-    localhost 127.0.0.1 "$LAN_IP" >/dev/null
+    "${CERT_HOSTS[@]}" >/dev/null
   export INSPECTFLOW_DEV_HTTPS_CERT="$DEMO_WORK_DIR/cert/demo.pem"
   export INSPECTFLOW_DEV_HTTPS_KEY="$DEMO_WORK_DIR/cert/demo-key.pem"
-  export INSPECTFLOW_DEV_HOST="$LAN_IP"
-  export INSPECTFLOW_DEV_ALLOWED_CIDR="${LAN_IP%.*}.0/24"
-  HOST_ARGS=()
+  if [ "$HTTPS" = 1 ]; then
+    export INSPECTFLOW_DEV_HOST="$LAN_IP"
+    export INSPECTFLOW_DEV_ALLOWED_CIDR="${LAN_IP%.*}.0/24"
+    HOST_ARGS=()
+  fi
   CURL_OPTS=(-k)
   SCHEME=https
-  WEB_HOST="$LAN_IP"
+  if [ "$HTTPS" = 1 ]; then
+    WEB_HOST="$LAN_IP"
+  else
+    # 本機模式不可繼承外層 shell 的區網綁定位址。
+    export INSPECTFLOW_DEV_HOST=""
+    export INSPECTFLOW_DEV_ALLOWED_CIDR=""
+  fi
 fi
 export VITE_BACKEND_URL="http://127.0.0.1:$BACKEND_PORT"
 (cd "$REPO/frontend"; nohup node_modules/.bin/vite \

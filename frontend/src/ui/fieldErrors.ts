@@ -85,12 +85,38 @@ export function fieldErrorMessage(
   )
 }
 
-/** 只移除已因輸入修正而合法的欄位錯誤，保留仍需處理的錯誤。 */
+/** UDS-R07：只清除已通過本地重驗的欄位，保留其他錯誤。 */
 export function revalidateFieldErrors(
   errors: Record<string, string>,
-  valid: (path: string, code: string) => boolean,
+  valid: (key: string, code: string) => boolean,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(errors).filter(([path, code]) => !valid(path, code)),
+    Object.entries(errors).filter(([key, code]) => !valid(key, code)),
   )
+}
+
+/** 必填文字與長度依 Unicode 字元計算，和後端保持一致。 */
+export function validFieldText(
+  value: string,
+  maximum: number,
+  required = true,
+): boolean {
+  const normalized = value.trim()
+  return (
+    (!required || normalized.length > 0) &&
+    [...normalized].length <= maximum &&
+    !value.includes('\0')
+  )
+}
+
+/** 原生表單共用重驗：格式、範圍與空白仍不合法時保留錯誤。 */
+export function clearValidControlError(
+  errors: Record<string, string>,
+  key: string,
+  control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+): Record<string, string> {
+  const valid =
+    control.validity.valid &&
+    (!control.required || Boolean(control.value.trim()))
+  return revalidateFieldErrors(errors, (field) => field === key && valid)
 }

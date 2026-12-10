@@ -1,0 +1,255 @@
+// 第一批手冊與 Q&A 的實際內容（SUP-AC14、AC18、AC19、AC21、AC22）。
+//
+// 驗證的是 `support/content/` 底下真正的 Markdown：建置檢查全過、章節
+// 與篇數符合第一批範圍、版型符合 SUP-R22、忘記密碼的說法一致、沒有
+// 真實公司名、也沒有從 `docs/user-guide/` 搬運文字。
+
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { ROUTES } from '../../routes'
+import { getContent } from './content'
+import { searchContent } from './search'
+import { buildContent, type RawFile } from './validate'
+import type { Block, FaqItem, ManualPage } from './types'
+
+const CONTENT_DIR = 'src/support/content'
+
+function readFiles(dir: string, base = dir): RawFile[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) return readFiles(full, base)
+    return entry.name.endsWith('.md')
+      ? [
+          {
+            path: full.slice(base.length + 1),
+            text: readFileSync(full, 'utf8'),
+          },
+        ]
+      : []
+  })
+}
+
+const files = readFiles(CONTENT_DIR)
+const { manual, faq } = getContent()
+
+function h2s(blocks: Block[]): string[] {
+  return blocks.flatMap((block) => (block.t === 'h2' ? [block.text] : []))
+}
+
+/** 固定段落要依序出現；段落之間可以多一節（例如「為什麼這樣設計」）。 */
+function inOrder(actual: string[], required: string[]): string[] {
+  let cursor = 0
+  return actual.filter((heading) => {
+    if (heading !== required[cursor]) return false
+    cursor += 1
+    return true
+  })
+}
+
+describe('SUP-AC22：實際內容通過建置檢查', () => {
+  it('沒有錯誤，route 都是系統的路由樣板', () => {
+    const all = Object.values(ROUTES)
+    const result = buildContent(files, {
+      includeDrafts: false,
+      knownRoutes: all.map((route) => route.path),
+      productRoutes: all
+        .filter((r) => r.permission !== 'public' && !r.path.includes('*'))
+        .map((r) => r.path),
+    })
+    expect(result.errors).toEqual([])
+    // 路由對應只是警告：第一批只涵蓋任務頁。
+    expect(result.warnings.length).toBeGreaterThan(0)
+    expect(result.warnings.map((w) => w.file)).not.toContain('/tasks')
+  })
+})
+
+describe('SUP-AC18：第一批範圍', () => {
+  it('四篇手冊、六則 Q&A，沒有草稿', () => {
+    expect(manual.map((page) => [page.section, page.slug])).toEqual([
+      ['A', 'basics-overview'],
+      ['A', 'basics-login'],
+      ['B', 'role-field'],
+      ['C', 'page-tasks'],
+    ])
+    expect(manual.map((page) => page.title)).toEqual([
+      '認識系統與六個常用詞',
+      '登入與第一次改密碼',
+      '現場人員入門',
+      '任務清單',
+    ])
+    expect(faq).toHaveLength(6)
+    expect([...manual, ...faq].some((entry) => entry.draft)).toBe(false)
+  })
+
+  it('六個常用詞都在第一篇', () => {
+    const text = manual[0].text
+    for (const word of ['帳號', '專案', '成員', '角色', '權限', '任務']) {
+      expect(text, word).toContain(word)
+    }
+  })
+
+  it('登入頁與任務頁各有頁面說明對應', () => {
+    expect(manual.find((p) => p.route === '/login')?.slug).toBe('basics-login')
+    expect(manual.find((p) => p.route === '/tasks')?.slug).toBe('page-tasks')
+  })
+
+  it('沒有搬運 docs/user-guide 的內容', () => {
+    const guide = readdirSync('../docs/user-guide')
+      .filter((name) => name.endsWith('.md'))
+      .map((name) => readFileSync(join('../docs/user-guide', name), 'utf8'))
+      .join('\n')
+    const copied: string[] = []
+    for (const file of files) {
+      for (const line of file.text.split('\n')) {
+        const text = line.trim()
+        if (text.length >= 20 && guide.includes(text)) copied.push(text)
+      }
+    }
+    expect(copied).toEqual([])
+  })
+})
+
+describe('SUP-AC19：版型（SUP-R22）', () => {
+  const roleSections = [
+    '你是誰',
+    '你能做、不能做',
+    '典型的一天',
+    '會用到的頁面',
+    '卡住了怎麼辦',
+  ]
+  const pageSections = [
+    '誰看得到',
+    '怎麼進來',
+    '畫面導覽',
+    '可以做的事',
+    '狀態與標籤',
+    '常見狀況',
+    '相關頁面',
+  ]
+
+  it.each(manual.filter((p) => p.section === 'B'))(
+    '角色入門「$title」有固定五段（依序），典型的一天是編號步驟',
+    (page: ManualPage) => {
+      expect(inOrder(h2s(page.blocks), roleSections)).toEqual(roleSections)
+      const afterDay = page.blocks.slice(
+        page.blocks.findIndex((b) => b.t === 'h2' && b.text === '典型的一天') +
+          1,
+      )
+      expect(afterDay.find((b) => b.t === 'ol' || b.t === 'h2')?.t).toBe('ol')
+    },
+  )
+
+  it.each(manual.filter((p) => p.section === 'C'))(
+    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 route 與 updated_for',
+    (page: ManualPage) => {
+      expect(page.blocks[0].t).toBe('p')
+      expect(inOrder(h2s(page.blocks), pageSections)).toEqual(pageSections)
+      expect(page.route).toMatch(/^\//)
+      expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
+    },
+  )
+
+  it.each(faq)(
+    'Q&A「$title」先一句短答，再有編號步驟，最後連到手冊、Q&A 或支援頁',
+    (item: FaqItem) => {
+      expect(item.blocks[0].t).toBe('p')
+      expect(item.blocks.some((b) => b.t === 'ol')).toBe(true)
+      expect(item.aliases.length).toBeGreaterThan(0)
+    },
+  )
+
+  it('所有頁面都有現場情境故事，沒有圖片', () => {
+    for (const entry of [...manual, ...faq]) {
+      const text = entry.text
+      const hasStory =
+        /阿成|小美|示範廠/.test(text) || entry.file.includes('c-pages')
+      expect(hasStory, entry.file).toBe(true)
+    }
+    for (const file of files) expect(file.text).not.toMatch(/!\[/)
+  })
+})
+
+describe('SUP-AC14：忘記密碼的說法一致', () => {
+  const forgot = faq.find((item) => item.id === 'faq-forgot')!
+  const loginPage = readFileSync('src/auth/LoginPage.tsx', 'utf8')
+
+  it('現場故事開頭，說明系統管理員設定臨時密碼、下次登入要改密碼、勿寄給開發商', () => {
+    expect(forgot.title).toContain('忘記密碼')
+    const sections = forgot.blocks.filter((b) => b.t === 'h2')
+    expect(sections[0]).toMatchObject({ text: '一個常見的早晨' })
+    expect(forgot.text).toContain('系統管理員')
+    expect(forgot.text).toContain('臨時密碼')
+    expect(forgot.text).toContain('改成自己的新密碼')
+    expect(forgot.text).toMatch(/開發商無法代為重設一般帳號的密碼/)
+    expect(forgot.text).toContain('請不要把密碼問題寄給開發商')
+  })
+
+  it('搜尋「忘記密碼」第一筆就是這一則', () => {
+    expect(searchContent(getContent(), '忘記密碼')[0]).toMatchObject({
+      kind: 'faq',
+      path: '/support/faq/faq-forgot',
+    })
+  })
+
+  it('手冊、Q&A 與登入頁沒有「不提供自助重設」或暗示之後會有自助找回的字樣', () => {
+    const forbidden =
+      /不提供自助|自助重設|自助找回|之後(會|將)(有|提供)|將來(會|將)|敬請期待/
+    for (const file of files)
+      expect(file.text, file.path).not.toMatch(forbidden)
+    expect(loginPage).not.toMatch(forbidden)
+  })
+
+  it('登入頁與手冊都說「請聯絡貴公司的系統管理員」', () => {
+    expect(loginPage).toContain('請聯絡貴公司的系統管理員')
+    expect(forgot.text).toContain('請聯絡貴公司的系統管理員')
+  })
+})
+
+describe('SUP-AC21：內容不含真實資料', () => {
+  it('沒有真實公司名、專案名或個資樣式', () => {
+    for (const file of files) {
+      expect(file.text, file.path).not.toMatch(
+        /科盛|moldex|coretech|speko\.tw|@[a-z0-9-]+\.(com|tw)\b|09\d{8}/i,
+      )
+    }
+  })
+})
+
+describe('搜尋（SUP-R23）', () => {
+  it.each([
+    ['標題', '登入與第一次改密碼', 'manual', '/support/manual/basics-login'],
+    ['別名', '重設密碼', 'faq', '/support/faq/faq-forgot'],
+    ['內文', '近期已完成', 'manual', '/support/manual/page-tasks'],
+  ])('依%s找得到', (_name, query, kind, path) => {
+    const results = searchContent(getContent(), query)
+    expect(results.map((r) => r.path)).toContain(path)
+    expect(results.find((r) => r.path === path)?.kind).toBe(kind)
+  })
+
+  it('多個詞要同時出現，沒有結果回傳空陣列', () => {
+    expect(
+      searchContent(getContent(), '臨時密碼 開發商').length,
+    ).toBeGreaterThan(0)
+    expect(searchContent(getContent(), '忘記 不存在的詞')).toEqual([])
+    expect(searchContent(getContent(), '   ')).toEqual([])
+  })
+
+  it('Q&A 優先、標題命中優先於內文命中', () => {
+    const results = searchContent(getContent(), '密碼')
+    const kinds = results.map((r) => r.kind)
+    expect(kinds).toEqual(
+      [...kinds].sort((a, b) => (a === 'faq' ? -1 : b === 'faq' ? 1 : 0)),
+    )
+    expect(results[0].title).toContain('忘記密碼')
+  })
+
+  it('命中內文時片段包含關鍵字', () => {
+    const hit = searchContent(getContent(), '近期已完成').find(
+      (r) => r.path === '/support/manual/page-tasks',
+    )
+    expect(hit?.snippet).toContain('近期已完成')
+  })
+})

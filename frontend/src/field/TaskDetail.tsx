@@ -162,6 +162,7 @@ export default function TaskDetail({
     },
     [resultScreen],
   )
+  const [actionFeedback, setActionFeedback] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const [task, setTask] = useState<FieldTaskDetail | null>(null)
@@ -359,7 +360,10 @@ export default function TaskDetail({
             data-condensed={
               task.status === 'IN_PROGRESS' || task.status === 'COMPLETED'
             }
-            hidden={photoFlowActive}
+            hidden={
+              photoFlowActive ||
+              (task.status === 'COMPLETED' && !actionFeedback)
+            }
           >
             <h2 className="visually-hidden">任務操作</h2>
             <Card className="field-action-card">
@@ -371,6 +375,7 @@ export default function TaskDetail({
                 title={heading}
                 back={back}
                 onTask={setTask}
+                onFeedbackChange={setActionFeedback}
                 onListChange={onListChange}
                 onUnauthorized={() =>
                   navigate(ROUTES.login.path, {
