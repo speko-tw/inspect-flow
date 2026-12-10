@@ -54,6 +54,11 @@ class ImageInfo:
     sha256: str
 
 
+def field_image_version(sha256: str) -> str:
+    """由 FIELD 內容產生不透明版本，避免秒級時間碰撞及揭露原始雜湊。"""
+    return hashlib.sha256(f"FIELD-image:{sha256}".encode()).hexdigest()
+
+
 def validate_field_metadata(data: bytes) -> None:
     """FEV-R26：新 FIELD 拒收 APP1、APP13、COM 與 EOI 後的資料。"""
     # WebKit canvas 可能帶 APP1／APP13；後端仍拒絕直接 API 傳入的段，

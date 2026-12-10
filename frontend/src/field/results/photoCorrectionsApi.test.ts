@@ -146,7 +146,9 @@ describe('fetchFieldPhotoHash', () => {
         }),
     )
     vi.stubGlobal('fetch', fetcher)
-    await expect(fetchFieldPhotoHash('task-1', 'photo-1')).resolves.toBe(
+    await expect(
+      fetchFieldPhotoHash('task-1', 'photo-1', 'field-version'),
+    ).resolves.toBe(
       '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
     )
     const [url, init] = fetcher.mock.calls[0] as unknown as [
@@ -154,7 +156,8 @@ describe('fetchFieldPhotoHash', () => {
       RequestInit,
     ]
     expect(url).toBe(
-      '/api/v1/inspection-tasks/task-1/photos/photo-1/image?variant=field',
+      '/api/v1/inspection-tasks/task-1/photos/photo-1/image' +
+        '?variant=field&v=field-version',
     )
     expect(url).not.toContain('max_edge')
     expect(init.credentials).toBe('same-origin')
@@ -171,7 +174,9 @@ describe('fetchFieldPhotoHash', () => {
           }),
       ),
     )
-    await expect(fetchFieldPhotoHash('task-1', 'photo-1')).resolves.toBe(
+    await expect(
+      fetchFieldPhotoHash('task-1', 'photo-1', 'field-version'),
+    ).resolves.toBe(
       '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
     )
   })
@@ -185,7 +190,7 @@ describe('fetchFieldPhotoHash', () => {
       ),
     )
     await expect(
-      fetchFieldPhotoHash('task-1', 'photo-1'),
+      fetchFieldPhotoHash('task-1', 'photo-1', 'field-version'),
     ).rejects.toMatchObject({ status: 401, code: 'auth.required' })
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'inspectflow:session-expired' }),
@@ -210,9 +215,11 @@ describe('fetchFieldPhotoHash', () => {
         ),
       ),
     )
-    const error = await fetchFieldPhotoHash('task-1', 'photo-1').catch(
-      (value: unknown) => value,
-    )
+    const error = await fetchFieldPhotoHash(
+      'task-1',
+      'photo-1',
+      'field-version',
+    ).catch((value: unknown) => value)
     expect(error).toMatchObject({ status: 422 })
     expect(error).not.toHaveProperty('fields')
   })

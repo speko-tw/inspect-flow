@@ -25,7 +25,11 @@ from app.models import (
     TaskSnapshotEvidenceRequirement,
     TaskSnapshotPoint,
 )
-from app.services.evidence_images import label_timezone, office_label_timezone
+from app.services.evidence_images import (
+    field_image_version,
+    label_timezone,
+    office_label_timezone,
+)
 from app.services.evidence_labels import (
     field_upload_time,
     system_labelled_photo_ids,
@@ -244,6 +248,7 @@ def serialize_photos(
         rule = versions["OFFICE"].label_rule or {}
         data = {
             "id": str(photo.id),
+            "image_version": field_image_version(field.sha256),
             "item_id": str(photo.task_inspection_item_id),
             "is_overview": photo.is_overview,
             "point_ids": links[photo.id],

@@ -14,6 +14,7 @@ from app.db.clock import utc_now
 from app.models import (
     Company,
     Evidence,
+    EvidenceVariant,
     InspectionPlan,
     InspectionResult,
     InspectionTask,
@@ -21,6 +22,7 @@ from app.models import (
     User,
 )
 from app.services.audit import record_audit_event
+from app.services.evidence_images import field_image_version
 from app.services.permissions import calculate_effective_access
 
 
@@ -218,14 +220,21 @@ def read_follow_ups(
         ids = [row.id for row in rows]
         photos = defaultdict(list)
         if ids:
-            for photo in db.scalars(
-                select(Evidence)
-                .where(Evidence.follow_up_id.in_(ids))
+            for photo, sha256 in db.execute(
+                select(Evidence, EvidenceVariant.sha256)
+                .join(
+                    EvidenceVariant, EvidenceVariant.evidence_id == Evidence.id
+                )
+                .where(
+                    Evidence.follow_up_id.in_(ids),
+                    EvidenceVariant.variant_type == "FIELD",
+                )
                 .order_by(Evidence.created_at, Evidence.id)
             ):
                 photos[photo.follow_up_id].append(
                     {
                         "id": str(photo.id),
+                        "image_version": field_image_version(sha256),
                         "uploaded_at": format_utc(photo.created_at),
                         "caption": photo.caption,
                     }

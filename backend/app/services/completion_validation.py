@@ -1,5 +1,6 @@
 """CMV-R07～R09：預檢與完成共用目前快照的完整驗證。"""
 
+import re
 from collections import defaultdict
 from uuid import UUID
 
@@ -122,25 +123,52 @@ def check_completion(db: Session, task: InspectionTask) -> dict:
             continue
         summary["answered_count"] += 1
         summary[result.outcome.lower() + "_count"] += 1
+        stored_measurements = measurements[result.id]
         raw = dict(
             outcome=result.outcome,
             severity=result.severity,
             comment=result.comment,
             na_reason=result.na_reason,
-            measurements=measurements[result.id],
+            measurements=stored_measurements,
         )
         try:
             validate_result(raw, fields[point.id])
         except APIError as exc:
+            known = {str(field.source_field_id) for field in fields[point.id]}
+            seen = set()
             for error in exc.fields or []:
-                problems.append(
-                    dict(
+                identifiers = []
+                match = re.fullmatch(
+                    r"/measurements/(\d+)/(?:value|field_id)", error["path"]
+                )
+                if match and int(match[1]) < len(stored_measurements):
+                    identifier = str(
+                        stored_measurements[int(match[1])]["field_id"]
+                    )
+                    if identifier in known:
+                        identifiers = [identifier]
+                elif error["path"] == "/measurements":
+                    filled = {
+                        str(row["field_id"])
+                        for row in stored_measurements
+                        if row["value"].strip()
+                    }
+                    identifiers = sorted(known - filled)
+                # 預檢索引來自已存列；另帶穩定 id，不讓前端猜 sort_order。
+                for identifier in identifiers or [None]:
+                    key = (identifier, error["code"])
+                    if identifier is not None and key in seen:
+                        continue
+                    seen.add(key)
+                    problem = dict(
                         base,
                         kind="result_invalid",
                         field=error["path"],
                         reason=error["code"],
                     )
-                )
+                    if identifier is not None:
+                        problem["measurement_field_id"] = identifier
+                    problems.append(problem)
         if result.outcome != "NA":
             photo = photos.get((str(item_id), str(point.source_point_id)))
             required = photo["min_count"] if photo else 1

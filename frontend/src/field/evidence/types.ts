@@ -61,6 +61,8 @@ export interface FieldPhoto {
   caption: string | null
   captured_at: string | null
   uploaded_at: string
+  /** FIELD 內容的不透明版本；舊回應可省略。 */
+  image_version?: string
   uploaded_by: { name_zh: string | null; is_me: boolean }
   capture_source: CaptureSource | null
   width: number

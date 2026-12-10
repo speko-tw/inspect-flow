@@ -611,6 +611,19 @@ def test_replace_two_versions_idempotency_source_and_office_reset(
         first.json()["variants"]["field"]["sha256"]
         != w["photo"]["variants"]["field"]["sha256"]
     )
+    assert first.json()["image_version"] != w["photo"]["image_version"]
+    assert (
+        first.json()["image_version"]
+        != first.json()["variants"]["field"]["sha256"]
+    )
+    readback = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task_id']}/photos"
+    )
+    assert readback.status_code == 200, readback.text
+    saved = next(
+        p for p in readback.json()["items"] if p["id"] == str(photo_id)
+    )
+    assert saved["image_version"] == first.json()["image_version"]
     replay = _replacement(w, key=key)
     assert replay.status_code == 200 and replay.json() == first.json()
     assert _replacement(w, key=key, reason="另一原因").status_code == 409
