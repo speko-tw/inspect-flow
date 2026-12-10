@@ -940,11 +940,14 @@
   .field-redesign .evidence-section [data-upload-id],
   .field-redesign .evidence-section .evidence-actions button {
     scroll-margin-block-end: calc(
-      7rem + env(safe-area-inset-bottom) + var(--space-3)
+      var(--field-action-bar-tall-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
     );
   }
 
   .field-redesign .evidence-section:has(.evidence-uploads) {
-    padding-block-end: calc(7rem + env(safe-area-inset-bottom));
+    padding-block-end: calc(
+      var(--field-action-bar-tall-height) + env(safe-area-inset-bottom)
+    );
   }
 }
