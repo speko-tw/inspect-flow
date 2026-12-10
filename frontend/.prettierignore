@@ -1,3 +1,6 @@
 dist
 coverage
 package-lock.json
+# 手冊內容的檔頭與表格由 scripts/check-manual.mjs 檢查；
+# prettier 會把長的行內陣列拆成多行，手冊的檔頭解析器不收。
+src/support/content

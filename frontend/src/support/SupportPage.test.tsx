@@ -46,9 +46,9 @@ describe('SUP-AC01：公開路由', () => {
   it.each([
     ['/support', '支援'],
     ['/support/manual', '操作手冊'],
-    ['/support/manual/basics-login', '操作手冊'],
+    ['/support/manual/basics-login', '登入與第一次改密碼'],
     ['/support/faq', '常見問題 Q&A'],
-    ['/support/faq/faq-forgot', '常見問題 Q&A'],
+    ['/support/faq/faq-forgot', '我忘記密碼了，怎麼辦？'],
   ])('未登入開啟 %s 顯示頁面，不導向登入', async (path, heading) => {
     stubSupportBackend({ me: 'guest' })
     await renderAt(path)

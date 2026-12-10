@@ -159,7 +159,7 @@
 | `support.contacts[].hours` | ≤ 80 字 | 否 | 是 | 服務時間 |
 | `support.contacts[].note` | ≤ 200 字 | 否 | 是 | 備註 |
 
-**手冊 front matter**：頁面說明有 `slug`、`title`、`route`、`roles`、`updated_for`、`draft`；Q&A 有 `id`、`title`、`category`、`roles`、`aliases`、`draft`；`slug` 與 `id` 限 `[a-z0-9-]`。
+**手冊 front matter**：頁面說明有 `slug`、`title`、`route`、`roles`、`updated_for`、`draft`；Q&A 有 `id`、`title`、`category`、`roles`、`aliases`、`draft`；`slug` 與 `id` 限 `[a-z0-9-]`。實作的細節（規格澄清，T6）：頁面說明的 `route`、`draft` 可省略（`draft` 預設 `false`；沒有對應產品頁的篇章不寫 `route`），其餘欄位必填，未知欄位視為拼錯而擋下；`roles` 的值是 `all`、`field`、`office`、`manager`、`admin`；`updated_for` 寫「主.次」版本（例如 `0.7`）；Q&A 的 `category` 限 `登入與密碼`、`看不到功能`、`現場任務`、`手機與回報`，`aliases` 必填但可為空陣列。章節不寫在 front matter，由檔案位置決定：`frontend/src/support/content/manual/<章節資料夾>/NN-名稱.md`，資料夾 `a-start`、`b-roles`、`c-pages`、`d-terms` 依序對應 A～D 章，`NN` 決定章內順序；Q&A 放在 `content/faq/NN-名稱.md`。頁面說明的「一句話」是第一個二級標題之前的第一段，其後固定七個二級標題；內容檔不經 prettier（`.prettierignore`），由 `npm run check:manual` 把關。
 
 **範例檔**（`deploy/inspectflow.toml.example`，示範資料）：
 
