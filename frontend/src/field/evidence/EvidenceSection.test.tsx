@@ -2317,3 +2317,61 @@ describe('舊任務異動的閉包', () => {
     },
   )
 })
+
+describe('#1006 上傳歸屬與重試範圍', () => {
+  it('非 scoped 的 host 不會隱藏 section 內的失敗重試列', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const host = document.createElement('section')
+    document.body.append(host)
+    try {
+      renderSection({ photoHost: host })
+      await startUpload(true)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000)
+      })
+      const alert = screen.getByRole('alert')
+      fireEvent.click(
+        within(alert).getByRole('button', {
+          name: '前往重試',
+        }),
+      )
+      expect(
+        screen.getByRole('button', {
+          name: '手動重送',
+        }),
+      ).toHaveFocus()
+      expect(host).toBeEmptyDOMElement()
+    } finally {
+      host.remove()
+    }
+  })
+
+  it('兩張照片逆序完成時，成功通知各自保留來源項次', async () => {
+    stubCanvas()
+    const pending: Array<(value: Response) => void> = []
+    const onUploadSuccess = vi.fn()
+    stubApi(
+      defaultServer({
+        post: () => new Promise<Response>((resolve) => pending.push(resolve)),
+      }),
+    )
+    renderSection({ onUploadSuccess })
+    await choose('拍照，1. 鋼筋間距')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    await choose('拍照，2. 續接器鎖固')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    expect(pending).toHaveLength(2)
+    await act(async () => pending[1](created()))
+    await act(async () => pending[0](created()))
+    expect(onUploadSuccess).toHaveBeenCalledTimes(2)
+    expect(
+      onUploadSuccess.mock.calls.map(([target]) => target.pointIds),
+    ).toEqual([['point-2'], ['point-1']])
+    expect(
+      onUploadSuccess.mock.calls.map(([, origin]) => origin.pointIds),
+    ).toEqual([['point-2'], ['point-1']])
+  })
+})

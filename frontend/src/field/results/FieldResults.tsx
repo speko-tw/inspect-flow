@@ -106,19 +106,34 @@ function itemProblemText(problem: CheckProblem, itemTitle: string): string {
 
 /** CMV-R18：完成前檢查不把後端 JSON Pointer 當畫面文案。 */
 function completionProblemFieldName(
-  path: string,
+  problem: CheckProblem,
   fields: Point['fields'],
 ): string {
-  const measurement = /^\/measurements\/(\d+)\/value$/.exec(path)
-  if (measurement) {
-    const field = fields[Number(measurement[1])]
-    return field ? `實測值「${field.name}」` : '實測值'
+  const path = problem.field ?? ''
+  if (/^\/measurements(?:\/|$)/.test(path)) {
+    return (
+      fields.find((field) => field.id === problem.measurement_field_id)
+        ?.name ?? '實測值'
+    )
   }
   if (path === '/comment') return '註解'
   if (path === '/severity') return '嚴重度'
   if (path === '/na_reason') return '不適用原因'
   if (path === '/outcome') return '查核結果'
   return '資料'
+}
+
+/** 預檢靠穩定 id 對應輸入框；舊回應或已消失的欄位才退回群組。 */
+function completionProblemFocusPath(
+  problem: CheckProblem,
+  fields: Point['fields'],
+): string {
+  if (!problem.field?.startsWith('/measurements'))
+    return problem.field || '/outcome'
+  const index = fields.findIndex(
+    (field) => field.id === problem.measurement_field_id,
+  )
+  return index >= 0 ? `/measurements/${index}/value` : '/measurements'
 }
 
 type Draft = {
@@ -208,10 +223,15 @@ function findErrorField(path: string): HTMLElement | null {
  */
 function findFirstErrorField(paths: string[]): HTMLElement | null {
   const wanted = new Set(paths)
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-error-path]'),
+  ).filter((field) => wanted.has(field.dataset.errorPath ?? ''))
+  // 群組與子欄位同時出錯時，聚焦具體欄位；群組只當無法定位的退路。
   return (
-    Array.from(
-      document.querySelectorAll<HTMLElement>('[data-error-path]'),
-    ).find((field) => wanted.has(field.dataset.errorPath ?? '')) ?? null
+    candidates.find(
+      (field) =>
+        !candidates.some((other) => other !== field && field.contains(other)),
+    ) ?? null
   )
 }
 
@@ -294,7 +314,13 @@ export default function FieldResults({
     }
   })
   const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
+  const [error, setErrorValue] = useState('')
+  const [errorRequest, setErrorRequest] = useState(0)
+  // #1006：同文錯誤也代表新的操作結果，必須再次揭露與聚焦。
+  const setError = useCallback((message: string) => {
+    setErrorValue(message)
+    if (message) setErrorRequest((value) => value + 1)
+  }, [])
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [conflictResult, setConflictResult] =
     useState<FieldInspectionResult | null>(null)
@@ -624,7 +650,7 @@ export default function FieldResults({
       revealElement(errorRef.current)
       errorRef.current?.focus({ preventScroll: true })
     }
-  }, [error, fieldErrors])
+  }, [error, errorRequest, fieldErrors])
 
   useEffect(() => {
     if (!replacementPhotoId) return
@@ -1113,6 +1139,7 @@ export default function FieldResults({
         confirmedPhotoCorrections.current[replacementPhoto.id] = {
           ...replacementPhoto,
           caption: receipt.caption,
+          image_version: receipt.image_version,
           captured_at: receipt.captured_at,
           uploaded_at: receipt.uploaded_at,
           capture_source: receipt.capture_source,
@@ -1556,7 +1583,11 @@ export default function FieldResults({
           )}
           {current.instruction && <p>{current.instruction}</p>}
           {current.fields.length > 0 && (
-            <fieldset className="field-result-fieldset">
+            <fieldset
+              className="field-result-fieldset"
+              data-error-path="/measurements"
+              tabIndex={-1}
+            >
               <legend>實測值</legend>
               {current.fields.map((field, index) => {
                 const path = `/measurements/${index}/value`
@@ -1731,7 +1762,7 @@ export default function FieldResults({
                       labels={photo.labels}
                       layer={photo.layer}
                       render={photo.layer_render}
-                      src={photoImageUrl(taskId ?? '', photo.id, 640)}
+                      src={photoImageUrl(taskId ?? '', photo.id, photo, 640)}
                       timezone={photo.label_timezone}
                       width={photo.width}
                     />
@@ -1889,7 +1920,7 @@ export default function FieldResults({
                           )} 張照片`
                         : problem.field
                           ? `，${completionProblemFieldName(
-                              problem.field,
+                              problem,
                               point?.fields ?? [],
                             )}需要修正`
                           : '尚未填寫'}
@@ -1921,7 +1952,10 @@ export default function FieldResults({
                             onClick={() =>
                               beginAnswer(
                                 pointIndex,
-                                problem.field || '/outcome',
+                                completionProblemFocusPath(
+                                  problem,
+                                  point?.fields ?? [],
+                                ),
                                 true,
                               )
                             }
@@ -2107,6 +2141,7 @@ export default function FieldResults({
               aria-label="項次照片"
               className="field-result-photos"
               ref={photoHostRef}
+              tabIndex={-1}
             >
               {editing && correctionPhotos.length > 0 && (
                 <div className="field-correction-photos">
@@ -2118,7 +2153,7 @@ export default function FieldResults({
                         labels={photo.labels}
                         layer={photo.layer}
                         render={photo.layer_render}
-                        src={photoImageUrl(task.id, photo.id, 640)}
+                        src={photoImageUrl(task.id, photo.id, photo, 640)}
                         timezone={photo.label_timezone}
                         width={photo.width}
                       />

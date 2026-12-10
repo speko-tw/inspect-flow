@@ -125,7 +125,7 @@ export function PhotoList({
                       layer={photo.layer}
                       render={photo.layer_render}
                       timezone={photo.label_timezone}
-                      src={photoImageUrl(taskId, photo.id, 640)}
+                      src={photoImageUrl(taskId, photo.id, photo, 640)}
                     />
                     {photo.layer_render.render_state ===
                       'omitted_too_small' && (

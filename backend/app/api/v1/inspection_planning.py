@@ -513,6 +513,27 @@ def _field_task_summary(
         if starter
         else None
     )
+    # CMV-R22：完成者使用完成當下快照；不能由作答者或改名後資料推測。
+    completer = db.get(User, task.completed_by) if task.completed_by else None
+    name = (
+        task.completed_by_snapshot.get("name_zh")
+        if task.completed_by_snapshot
+        else completer.name_zh
+        if completer
+        else None
+    )
+    completed = task.status == "COMPLETED"
+    result["completed_by"] = (
+        {"name_zh": name, "is_me": task.completed_by == viewer_id}
+        if completed and task.completed_by
+        else None
+    )
+    result["proxy_entry"] = completed and task.proxy_entry
+    result["actual_inspector"] = (
+        (task.actual_inspector if task.proxy_entry else name)
+        if completed
+        else None
+    )
     result["cancellation_reason"] = (
         task.cancellation_reason if task.status == "CANCELLED" else None
     )

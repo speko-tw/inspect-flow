@@ -122,6 +122,8 @@ def test_follow_up_history_and_latest_state_are_append_only(
 
     history = world["admin"].get(url)
     assert history.status_code == 200, history.text
+    history_photo = history.json()["items"][1]["photos"][0]
+    assert history_photo["image_version"] == photo.json()["image_version"]
     assert [row["outcome"] for row in history.json()["items"]] == [
         "NOT_IMPROVED",
         "IMPROVED",

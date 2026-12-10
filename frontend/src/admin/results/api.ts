@@ -64,7 +64,12 @@ export type FollowUp = {
   note: string
   created_at: string
   created_by: Identity
-  photos: Array<{ id: string; caption: string | null; uploaded_at: string }>
+  photos: Array<{
+    id: string
+    caption: string | null
+    uploaded_at: string
+    image_version?: string
+  }>
 }
 
 /** CMV-R11：原檢查人與更正者快照由後端保存，前端不得自行比對。 */

@@ -182,7 +182,8 @@
   .field-redesign .evidence-target form > .evidence-actions {
     position: fixed;
     z-index: 20;
-    inset-inline: 0;
+    inset-inline-start: env(safe-area-inset-left);
+    inset-inline-end: env(safe-area-inset-right);
     inset-block-end: 0;
     padding: var(--space-3);
     padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));

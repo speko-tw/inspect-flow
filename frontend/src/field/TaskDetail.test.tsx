@@ -996,3 +996,40 @@ it('結果草稿與照片區共存時返回任務仍由單一防護攔截', asyn
   fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
   expect(screen.getByRole('textbox', { name: /長度/ })).toHaveValue('12')
 })
+
+describe('#1004 完成者摘要', () => {
+  it.each([
+    ['自己完成', false, '完成人員', '完成人員'],
+    ['代登成員', true, '代登人員', '成員檢查人'],
+    ['代登外部人員', true, '代登人員', '外部王工'],
+  ])(
+    '%s 只使用任務詳情的完成紀錄',
+    async (_name, proxy, completer, inspector) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input)
+          if (url.endsWith('/task-1')) {
+            return Response.json({
+              ...detail,
+              status: 'COMPLETED',
+              completed_by: { name_zh: completer, is_me: false },
+              actual_inspector: inspector,
+              proxy_entry: proxy,
+            })
+          }
+          if (url.endsWith('/results')) {
+            return Response.json({ items: [], has_defects: false })
+          }
+          if (url.endsWith('/evidence')) return Response.json(COVERAGE)
+          return Response.json({ items: [], viewer_permission_codes: [] })
+        }),
+      )
+      renderDetail()
+      expect(await screen.findByText(`完成人：${completer}`)).toBeVisible()
+      expect(
+        screen.getByText(`實際檢查人：${inspector}${proxy ? '（代登）' : ''}`),
+      ).toBeVisible()
+    },
+  )
+})

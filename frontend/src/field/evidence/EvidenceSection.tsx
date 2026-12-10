@@ -175,10 +175,10 @@ export default function EvidenceSection({
   const cameraInput = useRef<HTMLInputElement | null>(null)
   const libraryInput = useRef<HTMLInputElement | null>(null)
   const pendingTarget = useRef<CaptureTarget | null>(null)
-  const uploadedTarget = useRef<{
-    target: CaptureTarget
-    originTarget: CaptureTarget
-  } | null>(null)
+  // 每張上傳各自保存來源；重試與逆序成功不會借用另一張的歸屬。
+  const uploadedTarget = useRef(
+    new Map<string, { target: CaptureTarget; originTarget: CaptureTarget }>(),
+  )
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   useEffect(() => {
@@ -200,11 +200,13 @@ export default function EvidenceSection({
   const photoReadSeq = useRef(0)
   const currentTask = useRef<string | null>(null)
   useLayoutEffect(() => {
+    const targets = uploadedTarget.current
     currentTask.current = taskId
     return () => {
       // FEV-R04：舊任務的異動完成後，不得啟動過時重讀或污染新回饋。
       currentTask.current = null
       photoReadSeq.current += 1
+      targets.clear()
     }
   }, [taskId])
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -265,18 +267,19 @@ export default function EvidenceSection({
 
   const queue = useUploadQueue(
     taskId,
-    useCallback(() => {
-      if (currentTask.current !== taskId) return
-      setMessage({ variant: 'success', text: '照片已上傳。' })
-      if (uploadedTarget.current) {
-        onUploadSuccess?.(
-          uploadedTarget.current.target,
-          uploadedTarget.current.originTarget,
-        )
-        uploadedTarget.current = null
-      }
-      void refresh()
-    }, [onUploadSuccess, refresh, taskId]),
+    useCallback(
+      (localId: string) => {
+        if (currentTask.current !== taskId) return
+        setMessage({ variant: 'success', text: '照片已上傳。' })
+        const uploaded = uploadedTarget.current.get(localId)
+        if (uploaded) {
+          onUploadSuccess?.(uploaded.target, uploaded.originTarget)
+          uploadedTarget.current.delete(localId)
+        }
+        void refresh()
+      },
+      [onUploadSuccess, refresh, taskId],
+    ),
   )
 
   const dirtyKind =
@@ -300,10 +303,13 @@ export default function EvidenceSection({
 
   /** 使用者主動前往失敗列後，聚焦可執行的重送或放棄按鈕。 */
   function goToFailedUpload() {
-    const rows = (
-      photoHost ?? sectionRef.current
-    )?.querySelectorAll<HTMLElement>('[data-upload-id]')
-    const row = Array.from(rows ?? []).find(
+    // #1006：更正頁的 host 不一定承載上傳列，兩個容器都要查找。
+    const rows = [photoHost, sectionRef.current].flatMap((container) =>
+      Array.from(
+        container?.querySelectorAll<HTMLElement>('[data-upload-id]') ?? [],
+      ),
+    )
+    const row = rows.find(
       (element) => element.dataset.uploadId === failedUpload?.localId,
     )
     revealElement(row ?? null)
@@ -484,21 +490,22 @@ export default function EvidenceSection({
       overview: values.overview,
     }
     const origin = pendingTarget.current ?? target
-    uploadedTarget.current = {
+    const uploadId = newIdempotencyKey()
+    uploadedTarget.current.set(uploadId, {
       target,
       originTarget: {
         itemId: origin.itemId,
         pointIds: [...origin.pointIds],
         overview: origin.overview,
       },
-    }
+    })
     // 同一個請求物件（同鍵、同檔）會被送出所有嘗試與手動重送。
     queue.enqueue({
       itemTitle: item.title,
       targetText,
       previewUrl: processed.previewUrl,
       request: {
-        key: newIdempotencyKey(),
+        key: uploadId,
         file: processed.blob,
         sha256: processed.sha256,
         itemId: draft.itemId,
@@ -657,6 +664,7 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
+                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}
@@ -709,6 +717,7 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
+                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}
@@ -878,7 +887,7 @@ export default function EvidenceSection({
             mode="modify"
             existingPhoto={{
               photo,
-              thumbnailUrl: photoImageUrl(taskId, photo.id, 640),
+              thumbnailUrl: photoImageUrl(taskId, photo.id, photo, 640),
             }}
             notice={
               view.busy && message?.variant === 'info'
@@ -949,6 +958,7 @@ export default function EvidenceSection({
             <UploadList
               canResend={canCapture}
               onAbandon={(localId) => {
+                uploadedTarget.current.delete(localId)
                 queue.abandon(localId)
                 setFocusHome((value) => value + 1)
               }}

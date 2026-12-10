@@ -65,6 +65,12 @@ export interface FieldTaskDetail extends Omit<
   suggested_assignee: FieldPerson | null
   /** 實際開始者；尚未開始為 null。 */
   started_by: FieldPerson | null
+  /** CMV-R22：完成者與實際檢查人來自完成紀錄，不從作答者推測。
+   * 舊版詳情快取可能尚無這三欄，畫面需如實顯示未記錄。
+   */
+  completed_by?: FieldPerson | null
+  actual_inspector?: string | null
+  proxy_entry?: boolean
   /** 僅 CANCELLED 任務有值。 */
   cancellation_reason: string | null
   items: Array<{
@@ -146,6 +152,7 @@ export interface FieldCompletionCheck {
     point_id: string | null
     kind: string
     field?: string
+    measurement_field_id?: string
     reason?: string
     required?: number
     covered?: number
@@ -509,6 +516,13 @@ function isFieldTaskDetail(value: unknown): value is FieldTaskDetail {
     (value.suggested_assignee === null ||
       isFieldPerson(value.suggested_assignee)) &&
     (value.started_by === null || isFieldPerson(value.started_by)) &&
+    (value.completed_by === undefined ||
+      value.completed_by === null ||
+      isFieldPerson(value.completed_by)) &&
+    (value.actual_inspector === undefined ||
+      optionalText(value.actual_inspector)) &&
+    (value.proxy_entry === undefined ||
+      typeof value.proxy_entry === 'boolean') &&
     optionalText(value.cancellation_reason) &&
     isFieldTask({
       ...value,

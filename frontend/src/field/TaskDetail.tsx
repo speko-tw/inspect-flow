@@ -295,6 +295,17 @@ export default function TaskDetail({
                 {task.status === 'IN_PROGRESS' && (
                   <span>實際開始者：{personLabel(task.started_by)}</span>
                 )}
+                {task.status === 'COMPLETED' && (
+                  <>
+                    <span>
+                      完成人：{personLabel(task.completed_by ?? null)}
+                    </span>
+                    <span>
+                      實際檢查人：{task.actual_inspector ?? '未記錄'}
+                      {task.proxy_entry ? '（代登）' : ''}
+                    </span>
+                  </>
+                )}
                 {task.suggested_assignee && (
                   <span>
                     建議指派：
