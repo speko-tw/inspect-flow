@@ -45,8 +45,10 @@ async function renderApp(path: string) {
 function expectFooter() {
   const footer = screen.getByRole('contentinfo')
   expect(footer).toHaveTextContent('Powered by')
-  expect(footer).not.toHaveTextContent(
-    /回報問題|思倍秀|平台開發及維護|support@/,
+  expect(footer).not.toHaveTextContent(/回報問題|平台開發及維護|support@/)
+  // 版權行（UDS-R21）：法定名稱與年份，所有頁面一致。
+  expect(footer).toHaveTextContent(
+    /© 2026(–\d{4})? 思倍秀有限公司 · Special Kingdom Co\. Ltd\./,
   )
   expect(footer).toHaveTextContent(`InspectFlow v${__INSPECTFLOW_VERSION__}`)
   expect(footer.querySelector('a')).toBeNull()
