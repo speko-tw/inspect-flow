@@ -2747,12 +2747,14 @@ it('無變動更正時返回與取消仍可按，不隨儲存鈕停用', async (
 })
 
 it.each([
-  { deferred: false, checkFails: false },
-  { deferred: true, checkFails: false },
-  { deferred: false, checkFails: true },
+  { deferred: false, checkFails: false, refreshFails: false },
+  { deferred: true, checkFails: false, refreshFails: false },
+  { deferred: false, checkFails: true, refreshFails: false },
+  { deferred: false, checkFails: false, refreshFails: true },
+  { deferred: false, checkFails: true, refreshFails: true },
 ])(
-  'T24：兩張照片後回預檢，延遲=$deferred，讀取失敗=$checkFails',
-  async ({ deferred, checkFails }) => {
+  'T24：回預檢，延遲=$deferred，預檢失敗=$checkFails，清單失敗=$refreshFails',
+  async ({ deferred, checkFails, refreshFails }) => {
     const origin = { itemId: 'item-1', pointIds: ['point-2'], overview: false }
     const capture = vi.fn()
     const successTable = structuredClone(twoPointTable)
@@ -2769,6 +2771,8 @@ it.each([
     }
     let saved = false
     let failCheck = checkFails
+    let failRefresh = refreshFails
+    let releaseRetry: (() => void) | undefined
     let releaseRead: (() => void) | undefined
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -2800,6 +2804,11 @@ it.each([
           saved = true
           return Response.json(successTable.items[0].points[1].result)
         }
+        if (saved && failRefresh) return Response.json({}, { status: 503 })
+        if (saved && refreshFails)
+          await new Promise<void>((resolve) => {
+            releaseRetry = resolve
+          })
         if (saved && deferred)
           await new Promise<void>((resolve) => {
             releaseRead = resolve
@@ -2875,6 +2884,13 @@ it.each([
       await act(async () => releaseRead?.())
     }
     await screen.findByRole('heading', { name: '完成前檢查' })
+    if (refreshFails) {
+      expect(
+        screen.getByText(
+          '無法更新結果清單，請重新讀取；已儲存的答案不受影響。',
+        ),
+      ).toBeVisible()
+    }
     if (checkFails) {
       expect(
         await screen.findByText('無法取得完成前檢查，請重新讀取。'),
@@ -2888,6 +2904,23 @@ it.each([
       await waitFor(() =>
         expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled(),
       )
+    }
+    if (refreshFails) {
+      failRefresh = false
+      fireEvent.click(screen.getByRole('button', { name: '重新讀取結果清單' }))
+      await waitFor(() => expect(releaseRetry).toBeDefined())
+      expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()
+      expect(
+        screen.getByRole('button', { name: '重新讀取結果清單' }),
+      ).toBeDisabled()
+      await act(async () => releaseRetry?.())
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: '重新讀取結果清單' }),
+        ).toBeNull(),
+      )
+      expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()
+      expect(screen.queryByText('尚未填寫')).toBeNull()
     }
     expect(
       fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT'),

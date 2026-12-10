@@ -405,12 +405,16 @@ export default function FieldResults({
 
   async function refresh() {
     setLoading(true)
-    setLoadError('')
     try {
       const result = await fetchFieldResults(task.id)
       setTable(result)
+      setLoadError('')
     } catch {
-      setLoadError('無法載入查核結果，請重新整理後再試。')
+      setLoadError(
+        table
+          ? '無法更新結果清單，請重新讀取；已儲存的答案不受影響。'
+          : resultCopy.loadError,
+      )
     } finally {
       setLoading(false)
     }
@@ -1252,8 +1256,9 @@ export default function FieldResults({
     }
   }
 
-  if (loading) return <p role="status">正在載入查核結果…</p>
-  if (loadError)
+  // 重讀失敗仍保留畫面，避免已儲存答案後的預檢被整頁錯誤蓋住。
+  if (loading && !table) return <p role="status">正在載入查核結果…</p>
+  if (loadError && !table)
     return (
       <div className="field-result-area">
         <Notice variant="error">{loadError}</Notice>
@@ -1340,6 +1345,18 @@ export default function FieldResults({
   return (
     <section className="field-result-area" ref={rootRef}>
       {!onUnsavedChange && <ResultLeaveGuard active={dirty} />}
+      {loadError && (
+        <Notice variant="error" autoReveal={false}>
+          <p>{loadError}</p>
+          <Button
+            variant="secondary"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            重新讀取結果清單
+          </Button>
+        </Notice>
+      )}
       {notice && notice !== '已儲存更正。' && <Notice>{notice}</Notice>}
       {error &&
         (!['請檢查標示的欄位。', '請先選擇查核結果。'].includes(error) ||
