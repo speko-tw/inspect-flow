@@ -101,3 +101,25 @@
     display: inline;
   }
 }
+
+/* 固定列在 footer 之外，須在全站根節點分享高度，才能保留三行頁尾。 */
+:root {
+  --field-action-bar-height: 5rem;
+  --field-action-bar-tall-height: 7rem;
+}
+
+@media (max-width: 640px) {
+  :root:has(
+    .field-correction-actions:not([hidden]) .field-correction-unchanged
+  ) {
+    --field-action-bar-height: var(--field-action-bar-tall-height);
+  }
+
+  :root:has(.field-result-actions:not([hidden])) .site-footer,
+  :root:has(.evidence-target-actions:not([hidden])) .site-footer {
+    padding-block-end: calc(
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
+    );
+  }
+}

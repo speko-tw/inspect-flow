@@ -216,7 +216,7 @@ export function CorrectionHistory({
                 {displayValue(entry.after[key])}
               </p>
             ))}
-            <p>原因：{entry.reason || '未填寫'}</p>
+            <p>原因：{entry.reason?.trim() || '（舊紀錄，未記錄原因）'}</p>
             <p>更正者：{identityText(entry.corrected_by)}</p>
             <p>是否為原檢查人：{entry.is_original_inspector ? '是' : '否'}</p>
             <p>時間：{timeText(entry.corrected_at)}</p>

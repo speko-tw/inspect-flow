@@ -13,7 +13,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
 import type { InspectionTask } from '../planning/api'
 import { OfficeResultsPage } from './OfficeResultsPage'
-import { ResultPhotos } from './ResultHistory'
+import { CorrectionHistory, ResultPhotos } from './ResultHistory'
 import * as api from './api'
 import { listOfficePhotos } from '../evidence/api'
 import { STATUS_BADGES } from '../../ui/statusBadge'
@@ -25,6 +25,7 @@ vi.mock('./api', () => ({
   correctResult: vi.fn(),
   registerFollowUp: vi.fn(),
   uploadFollowUpPhoto: vi.fn(),
+  FollowUpPhotoError: class extends Error {},
 }))
 vi.mock('../evidence/api', () => ({ listOfficePhotos: vi.fn() }))
 
@@ -333,13 +334,16 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     fireEvent.change(screen.getByLabelText('註解'), {
       target: { value: '更新說明' },
     })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     await screen.findByText('已儲存更正。')
     expect(api.correctResult).toHaveBeenCalledWith('task', 'fail', {
       expected_revision: 1,
       comment: '更新說明',
       measurements: [],
-      reason: '',
+      reason: '依紀錄複核',
     })
     expect(api.registerFollowUp).not.toHaveBeenCalled()
   })
@@ -544,4 +548,135 @@ it('#1000 內業更正無變動時停用儲存，後端無變動碼就地提示'
   fireEvent.click(save)
   expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
   expect(screen.getByLabelText('註解')).toHaveValue(' 固定不完整 ')
+})
+
+it('T31：只更正註解也必填原因', async () => {
+  show()
+  await openFail()
+  fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+  fireEvent.change(screen.getByLabelText('註解'), {
+    target: { value: '新的說明' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await waitFor(() => expect(screen.getByLabelText(/更正原因/)).toHaveFocus())
+  expect(api.correctResult).not.toHaveBeenCalled()
+})
+
+it('T16：改善照片的422顯示格式或內容問題', async () => {
+  vi.mocked(api.uploadFollowUpPhoto).mockRejectedValueOnce(
+    new HttpError(422, 'evidence.invalid_image', 'invalid image'),
+  )
+  show()
+  await openFollowUp()
+  fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
+    target: { value: 'IMPROVED' },
+  })
+  fireEvent.change(screen.getByLabelText('說明（必填）'), {
+    target: { value: '已更換零件' },
+  })
+  const input = document.querySelector(
+    'input[type="file"]',
+  ) as HTMLInputElement
+  expect(input.accept).toBe('image/jpeg,image/png,image/webp')
+  fireEvent.change(input, {
+    target: { files: [new File(['png'], 'photo.png', { type: 'image/png' })] },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+  expect(await screen.findByText(/照片格式或內容不符合規則/)).toBeVisible()
+  expect(api.registerFollowUp).not.toHaveBeenCalled()
+})
+
+it('T26：更正成功就地揭露，標題不能搶回最後捲動', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  )
+  const targets: HTMLElement[] = []
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value(this: HTMLElement) {
+      targets.push(this)
+    },
+  })
+  try {
+    show()
+    await openFail()
+    fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+    fireEvent.change(screen.getByLabelText('註解'), {
+      target: { value: '複核說明' },
+    })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依現場紀錄補正' },
+    })
+    targets.length = 0
+    fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+    const notice = await screen.findByText('已儲存更正。')
+    const action = await screen.findByRole('button', { name: '更正結果' })
+    await waitFor(() => expect(targets.at(-1)).toBe(notice))
+    expect(notice.nextElementSibling).toContainElement(action)
+  } finally {
+    if (descriptor)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        descriptor,
+      )
+    else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
+  }
+})
+
+it('T31：舊更正缺原因明說未記錄，不假裝新規則允許空白', () => {
+  render(
+    <CorrectionHistory
+      entries={[
+        {
+          id: 'old',
+          target_type: 'RESULT',
+          target_id: 'fail',
+          before: { comment: '原值' },
+          after: { comment: '舊更正值' },
+          reason: null,
+          corrected_by: { name_zh: '舊更正者' },
+          is_original_inspector: false,
+          corrected_at: '2026-12-01T01:00:00Z',
+        },
+      ]}
+    />,
+  )
+  expect(
+    screen.getByText(/原因：.*（舊紀錄，未記錄原因）/),
+  ).toBeInTheDocument()
+})
+
+it('T18：有效與作廢卡片只顯示原填寫者，更正者留在歷史', async () => {
+  const original = structuredClone(sheet)
+  original.items[0].points[1].result!.recorded_by = {
+    name_zh: '原填寫人',
+    is_me: false,
+  }
+  vi.mocked(api.getResults).mockResolvedValue(original)
+  vi.mocked(api.readHistory).mockImplementation(async (path) =>
+    path.includes('/voided-results')
+      ? [
+          {
+            ...fail,
+            recorded_by: { name_zh: '原填寫人', is_me: false },
+            voided_at: '2026-12-01T02:00:00Z',
+            void_reason: 'STANDARD_CHANGED',
+          },
+        ]
+      : [],
+  )
+  show()
+  await openFail()
+  fireEvent.click(screen.getByRole('button', { name: '更正結果' }))
+  fireEvent.change(screen.getByLabelText('註解'), {
+    target: { value: '內業修正' },
+  })
+  fireEvent.change(screen.getByLabelText(/更正原因/), {
+    target: { value: '依原始資料補正' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await screen.findByText('已儲存更正。')
+  expect(screen.getAllByText(/填寫者：原填寫人/)).toHaveLength(2)
 })

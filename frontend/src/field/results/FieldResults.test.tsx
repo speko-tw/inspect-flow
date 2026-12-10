@@ -685,6 +685,9 @@ describe('現場逐項結果', () => {
     fireEvent.change(screen.getByLabelText(/^註解/), {
       target: { value: '我的更正草稿' },
     })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText('目前已儲存的內容')).toBeVisible()
     expect(screen.getAllByText('註解：其他人更新的註解')).toHaveLength(2)
@@ -1678,6 +1681,9 @@ describe('第 2 輪欄位與導覽契約', () => {
     fireEvent.change(screen.getByLabelText('照片註記'), {
       target: { value: '更新後註記' },
     })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
 
     expect(await screen.findByText('已儲存更正。')).toBeVisible()
@@ -1749,6 +1755,9 @@ describe('第 2 輪欄位與導覽契約', () => {
     const captions = screen.getAllByLabelText('照片註記')
     fireEvent.change(captions[0]!, { target: { value: '第一張新註記' } })
     fireEvent.change(captions[1]!, { target: { value: '第二張新註記' } })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText(/部分更正已儲存（1 項）/)).toBeVisible()
 
@@ -1797,6 +1806,9 @@ describe('第 2 輪欄位與導覽契約', () => {
     ])
     fireEvent.change(screen.getByLabelText('照片註記'), {
       target: { value: '新註記' },
+    })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     const caption = await screen.findByLabelText('照片註記')
@@ -2251,11 +2263,12 @@ describe('第 2 輪欄位與導覽契約', () => {
     )
   })
 
-  it('含數字欄位只改註解不填原因可成功且 PATCH 不夾帶數字', async () => {
+  it('只改註解也必填原因，PATCH 不夾帶未改數字', async () => {
     const fetcher = correctionFetcher((init) => {
       expect(JSON.parse(String(init.body))).toEqual({
         expected_revision: 1,
         comment: '新註解',
+        reason: '依紀錄複核',
         measurements: [],
       })
       return Response.json({
@@ -2267,6 +2280,9 @@ describe('第 2 輪欄位與導覽契約', () => {
     await beginCorrection(fetcher)
     fireEvent.change(screen.getByLabelText(/^註解/), {
       target: { value: '新註解' },
+    })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText('已儲存更正。')).toBeVisible()
@@ -2408,6 +2424,9 @@ it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
   fireEvent.change(screen.getByLabelText(/^不適用原因/), {
     target: { value: '' },
   })
+  fireEvent.change(screen.getByLabelText(/更正原因/), {
+    target: { value: '依紀錄複核' },
+  })
   fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
   await waitFor(() =>
     expect(screen.getByLabelText(/^不適用原因/)).toHaveFocus(),
@@ -2417,7 +2436,7 @@ it('不適用原因更正的後端錯誤顯示於欄旁並聚焦', async () => {
 
 describe('#1000 現場表單即時修正', () => {
   it.each([false, true])(
-    '更正原因超長後清空依數字變動判斷必填（%s）',
+    '更正原因超長後清空仍必填（數字變動：%s）',
     async (numeric) => {
       await beginCorrection(
         correctionFetcher(() => validationError('/reason', 'too_long')),
@@ -2432,9 +2451,8 @@ describe('#1000 現場表單即時修正', () => {
         expect(reason).toHaveAttribute('aria-invalid', 'true'),
       )
       fireEvent.change(reason, { target: { value: '' } })
-      expect(reason).toHaveAttribute('aria-invalid', String(numeric))
-      if (numeric) expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
-      else expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
+      expect(reason).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
     },
   )
 
@@ -2486,6 +2504,9 @@ describe('#1000 現場表單即時修正', () => {
     )
     const comment = screen.getByLabelText(/^註解/)
     fireEvent.change(comment, { target: { value: '字'.repeat(1001) } })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     await waitFor(() =>
       expect(comment).toHaveAttribute('aria-invalid', 'true'),
@@ -2636,6 +2657,9 @@ describe('#1000 現場表單即時修正', () => {
     fireEvent.change(screen.getByLabelText(/^註解/), {
       target: { value: ' 原註解 ' },
     })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依紀錄複核' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText('內容沒有變動，不需要儲存。')).toBeVisible()
     expect(screen.queryByText(/無法儲存，請稍後再試/)).toBeNull()
@@ -2710,4 +2734,167 @@ it('無變動更正時返回與取消仍可按，不隨儲存鈕停用', async (
   expect(
     screen.getByRole('button', { name: /^查看結果，項次 \d+：/ }),
   ).toBeVisible()
+})
+
+it.each([
+  { deferred: false, checkFails: false },
+  { deferred: true, checkFails: false },
+  { deferred: false, checkFails: true },
+])(
+  'T24：兩張照片後回預檢，延遲=$deferred，讀取失敗=$checkFails',
+  async ({ deferred, checkFails }) => {
+    const origin = { itemId: 'item-1', pointIds: ['point-2'], overview: false }
+    const capture = vi.fn()
+    const successTable = structuredClone(twoPointTable)
+    successTable.items[0].points[1].result = {
+      point_id: 'point-2',
+      outcome: 'PASS',
+      severity: null,
+      comment: null,
+      na_reason: null,
+      measurements: [],
+      revision: 1,
+      recorded_by: { name_zh: '現場人員', is_me: true },
+      updated_at: '2026-12-10T01:00:00Z',
+    }
+    let saved = false
+    let failCheck = checkFails
+    let releaseRead: (() => void) | undefined
+    const fetcher = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/completion-check')) {
+          if (saved && failCheck) return Response.json({}, { status: 503 })
+          return Response.json({
+            ready: saved,
+            summary: {
+              point_count: 2,
+              answered_count: 2,
+              pass_count: 2,
+              fail_count: 0,
+              na_count: 0,
+            },
+            problems: saved
+              ? []
+              : [
+                  {
+                    item_id: 'item-1',
+                    point_id: 'point-2',
+                    kind: 'photos_insufficient',
+                    required: 2,
+                    covered: 0,
+                  },
+                ],
+          })
+        }
+        if (init?.method === 'PUT') {
+          saved = true
+          return Response.json(successTable.items[0].points[1].result)
+        }
+        if (saved && deferred)
+          await new Promise<void>((resolve) => {
+            releaseRead = resolve
+          })
+        return Response.json(saved ? successTable : twoPointTable)
+      },
+    )
+    vi.stubGlobal('fetch', fetcher)
+    const coverageAt = (count: number) => ({
+      all_points_satisfied: count === 2,
+      items: [
+        {
+          item_id: 'item-1',
+          title: '項目',
+          overview_count: 0,
+          points: [
+            {
+              id: 'point-2',
+              sequence: 2,
+              title: '第二項查核',
+              min_count: 2,
+              photo_count: count,
+              missing_count: 2 - count,
+              satisfied: count === 2,
+            },
+          ],
+        },
+      ],
+    })
+    const props = {
+      task: twoPointTask,
+      onCompleted: vi.fn(),
+      onUnsavedChange: vi.fn(),
+      onCapture: capture,
+    }
+    const view = render(<FieldResults {...props} coverage={coverageAt(0)} />)
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '去補拍' }))
+    const notice = {
+      target: origin,
+      originTarget: origin,
+      text: '照片已上傳。',
+    }
+    view.rerender(
+      <FieldResults
+        {...props}
+        coverage={coverageAt(1)}
+        photoNotice={notice}
+        photos={[fieldPhoto({ point_ids: ['point-2'] })]}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '再拍一張' }))
+    expect(capture).toHaveBeenCalledTimes(2)
+    view.rerender(
+      <FieldResults
+        {...props}
+        coverage={coverageAt(2)}
+        photoNotice={{ ...notice }}
+        photos={[
+          fieldPhoto({ point_ids: ['point-2'] }),
+          fieldPhoto({ id: 'photo-2', point_ids: ['point-2'] }),
+        ]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '符合' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '儲存並回完成前檢查',
+      }),
+    )
+    if (deferred) {
+      await waitFor(() => expect(releaseRead).toBeDefined())
+      await act(async () => releaseRead?.())
+    }
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    if (checkFails) {
+      expect(
+        await screen.findByText('無法取得完成前檢查，請重新讀取。'),
+      ).toBeVisible()
+      expect(screen.getByRole('button', { name: '確認完成' })).toBeDisabled()
+      expect(screen.queryByText('還有 0 個問題未完成')).toBeNull()
+      failCheck = false
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取完成前檢查' }),
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled(),
+      )
+    }
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled()
+  },
+)
+
+it('T31：只更正照片註記也要原因，缺漏時不送出', async () => {
+  const patch = vi.fn(() => Response.json({}))
+  await beginCorrection(correctionFetcher(patch), task, [
+    fieldPhoto({ item_id: 'item-1', point_ids: ['point-1'] }),
+  ])
+  fireEvent.change(screen.getByLabelText('照片註記', { exact: true }), {
+    target: { value: '補充照片說明' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
+  await waitFor(() => expect(screen.getByLabelText(/更正原因/)).toHaveFocus())
+  expect(patch).not.toHaveBeenCalled()
 })

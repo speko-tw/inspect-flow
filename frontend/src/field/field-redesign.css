@@ -115,7 +115,10 @@
 }
 
 .field-redesign .field-result-area:has(.field-result-actions) {
-  padding-block-end: max(6rem, calc(5rem + env(safe-area-inset-bottom)));
+  padding-block-end: max(
+    6rem,
+    calc(var(--field-action-bar-height) + env(safe-area-inset-bottom))
+  );
 }
 
 .field-redesign .field-result-standard,
@@ -228,7 +231,10 @@
 }
 
 .field-redesign .evidence-section[data-presentation='scoped'] {
-  padding-block-end: max(6rem, calc(5rem + env(safe-area-inset-bottom)));
+  padding-block-end: max(
+    6rem,
+    calc(var(--field-action-bar-height) + env(safe-area-inset-bottom))
+  );
 }
 
 .field-redesign .field-requirements,
@@ -245,7 +251,8 @@
 @media (max-width: 640px) {
   .field-redesign .field-result-area {
     scroll-margin-block-end: calc(
-      5rem + env(safe-area-inset-bottom) + var(--space-3)
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
     );
   }
 
@@ -258,7 +265,8 @@
   .field-redesign .field-result-area .field-result-photos,
   .field-redesign .field-result-area .field-result-photos > h2 {
     scroll-margin-block-end: calc(
-      5rem + env(safe-area-inset-bottom) + var(--space-3)
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
     );
   }
 
@@ -294,7 +302,9 @@
     .field-result-area:has(
       .field-correction-actions:not([hidden]) .field-correction-unchanged
     ) {
-    padding-block-end: calc(7rem + env(safe-area-inset-bottom));
+    padding-block-end: calc(
+      var(--field-action-bar-height) + env(safe-area-inset-bottom)
+    );
   }
 
   .field-redesign

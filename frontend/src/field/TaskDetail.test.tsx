@@ -528,6 +528,9 @@ describe('現場任務詳情', () => {
     fireEvent.change(screen.getByLabelText('照片註記'), {
       target: { value: '完成後更新註記' },
     })
+    fireEvent.change(screen.getByLabelText(/更正原因/), {
+      target: { value: '依現場照片補正說明' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
 
     const photoRegion = await screen.findByRole('region', {
