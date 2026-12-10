@@ -1,6 +1,6 @@
 // 支援頁（SUP-R01～R12）：公開頁，三個區塊由上到下——① 先找你們公司
-// 的窗口、② 自己找答案、③ 回報問題給開發商。手冊與 Q&A 的內容屬
-// #971，這裡先放入口與「準備中」頁。
+// 的窗口、② 自己找答案、③ 回報問題給開發商。手冊與 Q&A 是同一個
+// 路由元件下的子頁面（`manual/ManualPages.tsx`）。
 //
 // 身分由外層的 `OptionalSession` 提供，未登入、必須改密碼與首次設定
 // 尚未完成都能開。頁面內容、公開端點與回報區不分身分。
@@ -15,43 +15,13 @@ import { routePatternFor } from '../reportProblem'
 import ContactSection from './ContactSection'
 import HelpSection from './HelpSection'
 import { hasManualPage } from './manualIndex'
+import SupportContent from './manual/ManualPages'
 import { supportOriginFrom } from './origin'
 import ReportSection from './ReportSection'
 import SupportFrame from './SupportFrame'
 import './support.css'
 
 const SECTION_IDS = ['contact', 'help', 'report']
-
-/** 手冊與 Q&A 內容上線前的占位頁（#971 會換成真的手冊）。 */
-function ContentPending({ kind }: { kind: 'manual' | 'faq' }) {
-  const location = useLocation()
-  const name = kind === 'manual' ? '操作手冊' : '常見問題 Q&A'
-  return (
-    <section className="support-block">
-      <h2>{name}正在準備中</h2>
-      <p>
-        {name}
-        的內容還在整理，上線前請先找貴公司的窗口；如果是系統本身的錯誤，請回報給開發商。
-      </p>
-      <p className="support-links">
-        <Link
-          className="btn"
-          state={location.state}
-          to={{ hash: '#contact', pathname: ROUTES.support.path }}
-        >
-          找你們公司的窗口
-        </Link>
-        <Link
-          className="btn"
-          state={location.state}
-          to={{ hash: '#report', pathname: ROUTES.support.path }}
-        >
-          回報給開發商
-        </Link>
-      </p>
-    </section>
-  )
-}
 
 /**
  * 支援頁與手冊、Q&A 的路由元件（SUP-R01～R06）。
@@ -80,19 +50,7 @@ export default function SupportPage() {
   }, [location.hash, location.key])
 
   if (!isHome) {
-    const kind = location.pathname.startsWith(ROUTES.supportFaq.path)
-      ? 'faq'
-      : 'manual'
-    return (
-      <SupportFrame
-        deployment={state}
-        from={from}
-        lead="操作手冊與常見問題 Q&A 不需要登入。"
-        title={kind === 'faq' ? '常見問題 Q&A' : '操作手冊'}
-      >
-        <ContentPending kind={kind} />
-      </SupportFrame>
-    )
+    return <SupportContent deployment={state} from={from} />
   }
 
   return (

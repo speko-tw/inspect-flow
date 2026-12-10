@@ -41,10 +41,16 @@ describe('site footer styles', () => {
     expect(css).toMatch(/padding: var\(--space-3\) var\(--space-4\);/)
   })
 
-  it('stacks two rows when narrow and keeps wrapping when wide', () => {
+  it('keeps the copyright line below, and the credit stacks when narrow', () => {
     expect(css).toMatch(/\.site-footer \{[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.site-footer__main \{[^}]*flex-direction: column;/)
+    expect(css).toMatch(/\.site-footer__copyright \{\n\s+margin: 0;/)
+    // 版權行兩段各自成塊：換行只在兩段之間，「·」不會孤立在行尾。
     expect(css).toMatch(
-      /@media \(min-width: 42rem\) \{\n\s+\.site-footer \{\n\s+flex-direction: row;\n\s+flex-wrap: wrap;/,
+      /\.site-footer__copyright-part \{\n\s+display: inline-block;/,
+    )
+    expect(css).toMatch(
+      /@media \(min-width: 42rem\) \{\n\s+\.site-footer__main \{\n\s+flex-direction: row;\n\s+flex-wrap: wrap;/,
     )
   })
 

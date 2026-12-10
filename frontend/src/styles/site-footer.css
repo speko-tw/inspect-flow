@@ -7,11 +7,11 @@
 
 .site-footer {
   display: flex;
-  /* 窄螢幕固定兩行：meta 在上、brand 在下；單行排列見下方 42rem。 */
+  /* 兩行固定上下排列：上為版本與 Powered by，下為版權行。 */
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-secondary);
@@ -19,6 +19,25 @@
   font-size: 0.75rem;
   line-height: 1.5;
   text-align: center;
+}
+
+.site-footer__main {
+  display: flex;
+  /* 窄螢幕時 meta 在上、brand 在下；單行排列見下方 42rem。 */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* 版權行長度可變（年份區間、窄螢幕），自然換行、不截斷。兩段各自成塊，
+   換行只會發生在兩段之間，「·」跟著後段、不會孤立在行尾。 */
+.site-footer__copyright {
+  margin: 0;
+}
+
+.site-footer__copyright-part {
+  display: inline-block;
 }
 
 .site-footer__meta,
@@ -73,7 +92,7 @@
 }
 
 @media (min-width: 42rem) {
-  .site-footer {
+  .site-footer__main {
     flex-direction: row;
     flex-wrap: wrap;
   }
