@@ -114,7 +114,7 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 | **盤點** | 盤點修正（路由、狀態清單）、規則消歧（數量矩陣、危險矩陣、例外詞）、同步規格文字；**不改程式** | `docs/specs/` | — | — | 先於所有實作；負責人 2026-12-10 指示套用後才開 B0 | #1003（本 PR） |
 | **B0** | **只做可向下相容的基礎**：token（pressed 淺深值、字級階）、圓角、輸入欄高、斑馬紋、表頭、訊息、徽章；加入**用詞與數量掃描工具**（可由 CI 跑） | `styles.css`、`styles/tokens.css`、`ui/Form.css`、`styles/form-patterns.css`、`components/*.css`、`index.html`、`styles.test.ts`、`styles/tokens.test.ts`、掃描腳本 | 10～14 | UDS-AC22（掃描）、AC25、AC27（pressed）、AC28～AC31、AC34 | 先做；頁首專用焦點環的 token 與計算在此建立 | 待開 task |
 | **B1** | **既有元件整合加補缺**：盤點 `Button`／`.btn-*` 用量後合併；補 `DataTable`、`SegmentedFilter`、`EmptyState`、`BottomBar`、`Thumb`；以一個真桌機頁（專案成員）加一個真手機流程（`/tasks` 清單與一個作答流程，含 BottomBar 與鍵盤）驗證後再擴散，不把 iOS 鍵盤問題留到最後 | `components/*`、`ui/*`、`admin/projects/ProjectDetailPage.tsx`、`field/FieldPage.tsx`、`field/results/FieldResults.tsx`（試點範圍） | 12～18 | UDS-AC22～AC24、AC32、AC33、AC36、AC38 | 依賴 B0；試點失敗就回頭修元件，不進 B3 | 待開 task |
-| **B3** | 殼層與導覽：頁首單列 56（含專用焦點環）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 B1；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
+| **B3** | 殼層與導覽：頁首品牌列 56（含專用焦點環；手機導覽列另計）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 B1；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
 | **B4a** | 總覽、專案清單、專案首頁、成員、查核項目、分區 | `admin/dashboard/*`、`admin/projects/*`、`admin/projectItems/*`、`admin/planning/ProjectZonesPage.tsx` | 18～24 | UDS-AC22、AC25、AC26、AC32、AC36 | 依賴 B3；一頁一次 | 待開 task |
 | **B4b** | 帳號清單與帳號詳情（標題列動作加危險操作區） | `admin/UsersPage.tsx`、`CursorListSearch.tsx`、`TemporaryPassword.tsx` | 6～10 | UDS-AC22、AC25、AC26、AC32；ADM-AC49 | 依賴 B3；**只動 UsersPage**，與 B9b 不交叉 | 待開 task |
 | **B4c** | 公司、專案角色、操作紀錄 | `admin/CompaniesPage.tsx`、`CompanyReportProfile.tsx`、`admin/roles/*`、`admin/audit-log/*` | 10～14 | UDS-AC22、AC25、AC26、AC32；ADM-AC36、AC37、AC55 | 依賴 B3 | 待開 task |
@@ -152,4 +152,4 @@ T27-1 同時列在 B5／B6 與 B8：兩邊各自處理自己頁面上的部分�
 - **大檔拆分成本**：`PlanningPage.tsx`、`FieldResults.tsx`、`ModulePermissionsPage.tsx` 都超過千行，S1／S2 與 B6 的成本可能高於估計。
 - **電腦內文 15px 改 16px** 會讓電腦版略大，表格密度要再驗。
 - **手機原型 10／22px 改 8／12／full** 是 token 對齊，未做視覺比對；若負責人認為 10px 才是質感來源，改 token 比改原型便宜。
-- **頁首專用焦點環與 56px 單列**需實測：淺色通用焦點環對比約 2.84:1；手機長姓名不得被擠出視窗。
+- **頁首專用焦點環與 56px 品牌列**需實測：淺色通用焦點環對比約 2.84:1；手機長姓名不得被擠出視窗。
