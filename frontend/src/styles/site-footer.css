@@ -116,7 +116,15 @@
   }
 
   :root:has(.field-result-actions:not([hidden])) .site-footer,
-  :root:has(.evidence-target-actions:not([hidden])) .site-footer {
+  :root:has(
+      .field-redesign
+        .evidence-target:not(.evidence-confirming)
+        form
+        > .evidence-actions
+    )
+    .site-footer,
+  :root:has(.field-redesign .evidence-editor-bar:not(.evidence-confirming *))
+    .site-footer {
     padding-block-end: calc(
       var(--field-action-bar-height) + env(safe-area-inset-bottom) +
         var(--space-3)

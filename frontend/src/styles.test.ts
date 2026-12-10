@@ -818,9 +818,9 @@ describe('T23 fixed actions reserve the entire footer', () => {
     )
     expect(field).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
     expect(field).toContain('var(--field-action-bar-height)')
-    expect(footer).toContain(
-      ':root:has(.evidence-target-actions:not([hidden])) .site-footer',
-    )
+    const evidence = readFileSync('src/field/evidence/evidence.css', 'utf8')
+    expect(evidence).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
+    expect(evidence).toContain('var(--field-action-bar-height)')
   })
 })
 
