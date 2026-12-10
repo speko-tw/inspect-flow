@@ -39,6 +39,44 @@ async function snap(stage) {
             requestAnimationFrame(() => requestAnimationFrame(resolve)),
           ),
       )
+      if (stage === 'correction-unchanged' && width === 375) {
+        const hint = page
+          .getByRole('status')
+          .filter({ hasText: '內容沒有變動，不需要儲存。' })
+        await hint.waitFor({ state: 'visible' })
+        const geometry = await page.evaluate(() => {
+          const actions = document.querySelector('.field-correction-actions')
+          const hint = document.getElementById('field-correction-unchanged')
+          const cancel = document.querySelector('.field-correction-cancel')
+          const save = document.querySelector('.field-correction-save')
+          if (!actions || !hint || !cancel || !save) return null
+          const rect = (element) => {
+            const { top, right, bottom, left, width, height } =
+              element.getBoundingClientRect()
+            return { top, right, bottom, left, width, height }
+          }
+          return {
+            actions: rect(actions),
+            cancel: rect(cancel),
+            hint: rect(hint),
+            save: rect(save),
+            position: getComputedStyle(actions).position,
+            viewportHeight: innerHeight,
+          }
+        })
+        assert.ok(geometry)
+        assert.equal(geometry.position, 'fixed')
+        assert.ok(geometry.hint.width > 0 && geometry.hint.height > 0)
+        assert.ok(geometry.hint.top >= 0)
+        assert.ok(geometry.hint.bottom <= geometry.viewportHeight)
+        assert.ok(geometry.hint.left >= geometry.actions.left)
+        assert.ok(geometry.hint.right <= geometry.actions.right)
+        assert.ok(geometry.hint.top >= geometry.actions.top)
+        assert.ok(geometry.hint.bottom <= geometry.actions.bottom)
+        assert.ok(geometry.hint.bottom <= geometry.cancel.top)
+        assert.ok(Math.abs(geometry.cancel.top - geometry.save.top) <= 1)
+        assert.ok(Math.abs(geometry.cancel.bottom - geometry.save.bottom) <= 1)
+      }
       const file = `${stage}-${width}-${theme}.png`
       await page.screenshot({
         path: path.join(output, file),
@@ -75,7 +113,16 @@ try {
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
 
   await page.goto(`${base}/tasks/${seed.tasks.A_completion_walk}`)
-  await page.getByRole('button', { name: '開始作答' }).first().click()
+  const answerPointTitle = '排水橫管坡度'
+  await page
+    .getByRole('button', {
+      name: /^開始作答，項次 1：排水橫管坡度$/,
+    })
+    .click()
+  await page
+    .locator('.field-result-heading h2')
+    .filter({ hasText: answerPointTitle })
+    .waitFor()
   const fail = page.getByRole('button', { name: '不符合', exact: true })
   await fail.click()
   assert.equal(await fail.getAttribute('aria-pressed'), 'true')
@@ -84,50 +131,83 @@ try {
   )
   assert.ok(mark.includes('✓'))
   await snap('answer-selected')
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
-  await page.getByText('請填寫此欄位。').first().waitFor()
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll('button')).find(
-        (button) => button.textContent === '儲存並到下一項',
-      )?.disabled,
-  )
+  const saveAnswer = page.getByRole('button', {
+    name: /^儲存並(?:到下一項|檢查完成|回完成前檢查)$/,
+  })
+  await saveAnswer.click()
+  await page.getByText('請填寫實測值。').first().waitFor()
+  await page.getByText('請檢查標示的欄位。').waitFor()
+  await page.waitForFunction(() => {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (candidate) =>
+        /^儲存並(?:到下一項|檢查完成|回完成前檢查)$/.test(
+          candidate.textContent.trim(),
+        ),
+    )
+    return button !== undefined && !button.disabled
+  })
   await snap('answer-errors')
-  const definitions = await page.evaluate(async () => {
+  const definitions = await page.evaluate(async (pointTitle) => {
     const response = await fetch(
       location.pathname.replace('/tasks/', '/api/v1/field/inspection-tasks/') +
         '/results',
     )
     if (!response.ok) throw new Error('result definitions unavailable')
-    return (await response.json()).items.flatMap((item) =>
-      item.points.flatMap((point) => point.measurement_fields),
-    )
-  })
+    const points = (await response.json()).items.flatMap((item) => item.points)
+    const matches = points.filter((point) => point.title === pointTitle)
+    if (matches.length !== 1) {
+      throw new Error(`expected one result definition for ${pointTitle}`)
+    }
+    return matches[0].measurement_fields
+  }, answerPointTitle)
   const measurements = page.locator('.field-result-fieldset input')
-  for (const input of await measurements.all()) {
+  const inputs = await measurements.all()
+  assert.equal(inputs.length, definitions.length)
+  for (const [index, input] of inputs.entries()) {
     const pointer = await input.getAttribute('data-error-path')
-    const field = definitions.find((row) => pointer.includes(row.id))
+    const field = definitions[index]
+    assert.equal(pointer, `/measurements/${index}/value`)
     assert.ok(field)
     if (field.field_type === 'number') {
       await input.fill('1.')
       assert.equal(await input.getAttribute('aria-invalid'), 'true')
+      assert.equal(
+        await input.evaluate((element) => element === document.activeElement),
+        true,
+      )
     }
     await input.fill(field.field_type === 'number' ? '12.5' : '示範管線')
     assert.equal(await input.getAttribute('aria-invalid'), 'false')
+    assert.equal(
+      await input.evaluate((element) => element === document.activeElement),
+      true,
+    )
   }
   await page.getByLabel(/嚴重度/).selectOption('MODERATE')
   await page.getByLabel(/^註解/).fill('示範現場檢查，待調整固定件。')
   assert.equal(await page.locator('[aria-invalid="true"]').count(), 0)
   assert.equal(await page.getByText('請檢查標示的欄位。').count(), 0)
   await snap('answer-corrected')
-  await page.getByRole('button', { name: '儲存並到下一項' }).click()
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await saveAnswer.click()
+  await page
+    .locator('.field-result-heading h2')
+    .filter({ hasText: '支撐吊架間距' })
+    .waitFor()
+  await page.getByRole('button', { name: '返回清單' }).click()
 
   await page.goto(`${base}/tasks/${seed.tasks.B_completed_severe}`)
-  await page.getByRole('button', { name: '查看結果' }).first().click()
+  await page
+    .getByRole('button', {
+      name: /^查看結果，項次 1：試壓保壓壓力$/,
+    })
+    .click()
   await page.getByRole('button', { name: '更正這一項' }).click()
   const save = page.getByRole('button', { name: '儲存更正' })
   assert.equal(await save.isDisabled(), true)
+  await page
+    .getByRole('status')
+    .filter({ hasText: '內容沒有變動，不需要儲存。' })
+    .waitFor()
   assert.equal(
     await page
       .getByRole('button', {
@@ -150,9 +230,7 @@ try {
   assert.equal(await page.getByRole('region', { name: '任務操作' }).count(), 0)
   await snap('correction-unchanged')
 
-  await page
-    .locator('button[aria-controls="app-header-personal-menu"]')
-    .click()
+  await page.locator('button[aria-controls="app-header-personal-menu"]').click()
   await page.getByRole('button', { name: '登出', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor()
   assert.equal(

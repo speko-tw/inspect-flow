@@ -30,23 +30,52 @@ import {
   revalidateFieldErrors,
   validFieldText,
 } from '../../ui/fieldErrors'
-import { RequiredMark } from '../../ui/Form'
+import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
 import { StatusBadge } from '../../ui/Badge'
+import { RequiredMark } from '../../ui/Form'
+import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { formatRecordedTime } from '../evidence/labelText'
+import type {
+  Coverage,
+  CaptureSource,
+  FieldPhoto,
+  PhotoManagementScope,
+} from '../evidence/types'
+import type { CaptureTarget } from '../evidence/CoverageList'
+import { PhotoThumb } from '../evidence/PhotoThumb'
+import { photoImageUrl } from '../evidence/evidenceApi'
+import { newIdempotencyKey } from '../evidence/imageEdit'
+import {
+  PhotoCorrectionApiError,
+  PhotoCorrectionResponseError,
+  correctPhotoCaption,
+  replaceFieldPhoto,
+  type PreparedFieldPhotoReplacement,
+} from './photoCorrectionsApi'
+import {
+  PhotoReplacementEditor,
+  type FieldPhotoReplacementDraft,
+} from './PhotoReplacementEditor'
 
 type Point = {
+  itemId: string
   itemTitle: string
   sequence: number
   title: string
   instruction: string | null
   pointId: string
+  standard: FieldTaskPoint | null
   fields: FieldTaskPoint['measurement_fields']
   result: FieldInspectionResult | null
 }
 
 type CheckProblem = FieldCompletionCheck['problems'][number]
+
+function pointActionLabel(action: string, point: Point | undefined): string {
+  return `${action}，項次 ${point?.sequence}：${point?.title}`
+}
 
 /**
  * CMV-R09：整理完成前檢查要顯示的缺項。
@@ -73,6 +102,23 @@ function itemProblemText(problem: CheckProblem, itemTitle: string): string {
   return problem.kind === 'needs_reinspection'
     ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
     : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
+}
+
+/** CMV-R18：完成前檢查不把後端 JSON Pointer 當畫面文案。 */
+function completionProblemFieldName(
+  path: string,
+  fields: Point['fields'],
+): string {
+  const measurement = /^\/measurements\/(\d+)\/value$/.exec(path)
+  if (measurement) {
+    const field = fields[Number(measurement[1])]
+    return field ? `實測值「${field.name}」` : '實測值'
+  }
+  if (path === '/comment') return '註解'
+  if (path === '/severity') return '嚴重度'
+  if (path === '/na_reason') return '不適用原因'
+  if (path === '/outcome') return '查核結果'
+  return '資料'
 }
 
 type Draft = {
@@ -183,11 +229,35 @@ export default function FieldResults({
   task,
   onCompleted,
   onUnsavedChange,
+  coverage,
+  photos = [],
+  taskId,
+  photoFlowActive = false,
+  onCapture,
+  onScreenChange,
+  onPhotoScopeChange,
+  onPhotoHostChange,
+  onPhotoCorrected,
+  photoNotice,
 }: {
   task: FieldTaskDetail
   onCompleted: () => void
   /** 任務頁統一結果與照片草稿，避免重複註冊 blocker。 */
   onUnsavedChange?: (dirty: boolean) => void
+  coverage?: Coverage | null
+  photos?: FieldPhoto[]
+  taskId?: string
+  photoFlowActive?: boolean
+  onCapture?: (target: CaptureTarget, source: CaptureSource) => void
+  onScreenChange?: (screen: 'list' | 'work') => void
+  onPhotoScopeChange?: (scope: PhotoManagementScope | null) => void
+  onPhotoHostChange?: (host: HTMLElement | null) => void
+  onPhotoCorrected?: (photo: FieldPhoto) => void
+  photoNotice?: {
+    target: CaptureTarget
+    originTarget?: CaptureTarget
+    text: string
+  } | null
 }) {
   const [table, setTable] = useState<FieldResultTable | null>(null)
   const [completedLocally, setCompletedLocally] = useState(
@@ -195,10 +265,12 @@ export default function FieldResults({
   )
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [screen, setScreen] = useState<'list' | 'answer' | 'check' | 'detail'>(
-    'list',
-  )
+  const [screen, setScreen] = useState<
+    'list' | 'answer' | 'check' | 'detail' | 'overview'
+  >('list')
+  const [overviewItemId, setOverviewItemId] = useState<string | null>(null)
   const [selected, setSelected] = useState(0)
+  const [answerFromCheck, setAnswerFromCheck] = useState(false)
   const focusAfterOpen = useRef<string | null>(null)
   const [draft, setDraft] = useState<Draft>(emptyDraft)
   const [savedDraft, setSavedDraft] = useState<Draft>(emptyDraft)
@@ -231,13 +303,50 @@ export default function FieldResults({
   const [corrections, setCorrections] = useState<FieldCorrection[]>([])
   const [correctionsError, setCorrectionsError] = useState(false)
   const [correctionReason, setCorrectionReason] = useState('')
+  const [captionDrafts, setCaptionDrafts] = useState<Record<string, string>>(
+    {},
+  )
+  const [captionBaselines, setCaptionBaselines] = useState<
+    Record<string, string | null>
+  >({})
+  const confirmedPhotoCorrections = useRef<Record<string, FieldPhoto>>({})
+  const [photoCorrectionDirty, setPhotoCorrectionDirty] = useState(false)
+  const [replacementPhoto, setReplacementPhoto] = useState<FieldPhoto | null>(
+    null,
+  )
+  const [replacementDraft, setReplacementDraft] =
+    useState<FieldPhotoReplacementDraft | null>(null)
+  const replacementPhotoId = replacementPhoto?.id ?? null
+  const replacementReady = replacementDraft !== null
+  const [pendingReplacement, setPendingReplacement] =
+    useState<PreparedFieldPhotoReplacement | null>(null)
   const rootRef = useRef<HTMLElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const skipErrorFocus = useRef(false)
+  const screenHeadingRef = useRef<HTMLHeadingElement>(null)
+  const photoContainerRef = useRef<HTMLElement | null>(null)
+  const replacementEditorRef = useRef<HTMLDivElement | null>(null)
+  const photoHostRef = useCallback(
+    (host: HTMLElement | null) => {
+      photoContainerRef.current = host
+      onPhotoHostChange?.(host)
+    },
+    [onPhotoHostChange],
+  )
+  const viewKey = `${screen}:${selected}:${screen === 'detail' && editing}`
+  const previousViewKey = useRef(viewKey)
+
+  useEffect(() => {
+    onScreenChange?.(screen === 'list' ? 'list' : 'work')
+  }, [onScreenChange, screen])
 
   const dirty =
     (screen === 'answer' && !sameDraft(draft, savedDraft)) ||
-    (editing && (!sameDraft(draft, savedDraft) || correctionReason !== ''))
+    (editing &&
+      (!sameDraft(draft, savedDraft) ||
+        correctionReason !== '' ||
+        photoCorrectionDirty ||
+        Boolean(replacementPhoto)))
   useEffect(() => {
     onUnsavedChange?.(dirty)
     return () => onUnsavedChange?.(false)
@@ -301,19 +410,21 @@ export default function FieldResults({
 
   const points = useMemo<Point[]>(() => {
     if (!table) return []
-    return table.items.flatMap((item) => {
-      const snapshot = task.items.find((row) => row.title === item.title)
+    return table.items.flatMap((item, itemIndex) => {
+      const snapshot = task.items[itemIndex]
       return item.points.map((point, index) => {
         const source =
           snapshot?.inspection_points.find(
             (row) => row.sequence === point.sequence,
           ) ?? snapshot?.inspection_points[index]
         return {
+          itemId: item.item_id,
           itemTitle: item.title,
           sequence: point.sequence,
           title: point.title,
           instruction: source?.instruction ?? null,
           pointId: point.point_id,
+          standard: source ?? null,
           fields: point.measurement_fields,
           result: point.result,
         }
@@ -322,6 +433,87 @@ export default function FieldResults({
   }, [table, task.items])
 
   const current = points[selected]
+  const correctionPhotos = current
+    ? Array.from(
+        new Map(
+          photos
+            .filter(
+              (photo) =>
+                !photo.is_overview &&
+                photo.item_id === current.itemId &&
+                photo.point_ids.includes(current.pointId),
+            )
+            .map((photo) => [photo.id, photo]),
+        ).values(),
+      )
+    : []
+  const changedCaptionPhotos = correctionPhotos.filter((photo) => {
+    const caption = captionDrafts[photo.id] ?? photo.caption ?? ''
+    const baseline = Object.prototype.hasOwnProperty.call(
+      captionBaselines,
+      photo.id,
+    )
+      ? captionBaselines[photo.id]
+      : photo.caption
+    return (caption.trim() || null) !== baseline
+  })
+  useEffect(() => {
+    if (
+      (screen === 'answer' || screen === 'detail') &&
+      current &&
+      !(screen === 'detail' && editing)
+    ) {
+      onPhotoScopeChange?.({
+        itemId: current.itemId,
+        pointId: current.pointId,
+      })
+    } else if (screen === 'overview' && overviewItemId) {
+      onPhotoScopeChange?.({ itemId: overviewItemId, pointId: null })
+    } else {
+      onPhotoScopeChange?.(null)
+    }
+    return () => onPhotoScopeChange?.(null)
+  }, [current, editing, onPhotoScopeChange, overviewItemId, screen])
+
+  const currentCoverage = coverage?.items
+    .find((item) => item.item_id === current?.itemId)
+    ?.points.find((point) => point.id === current?.pointId)
+  const currentPhotoCount = currentCoverage?.photo_count ?? 0
+  const currentPhotoMinimum = currentCoverage?.min_count ?? 0
+  const photoOrigin = photoNotice?.originTarget ?? photoNotice?.target
+  const photoOriginPoint = photoOrigin?.pointIds.length
+    ? points.find(
+        (point) =>
+          point.itemId === photoOrigin.itemId &&
+          photoOrigin.pointIds.includes(point.pointId),
+      )
+    : undefined
+  const photoOriginCoverage = photoOriginPoint
+    ? coverage?.items
+        .find((item) => item.item_id === photoOriginPoint.itemId)
+        ?.points.find((point) => point.id === photoOriginPoint.pointId)
+    : undefined
+  const photoOriginIsNa =
+    photoOriginPoint &&
+    screen === 'answer' &&
+    current?.pointId === photoOriginPoint.pointId &&
+    draft.outcome === 'NA'
+      ? true
+      : photoOriginPoint?.result?.outcome === 'NA'
+  const photoOriginStatus = photoOriginIsNa
+    ? '本項照片選填'
+    : photoOriginCoverage?.missing_count
+      ? `本項照片還差 ${photoOriginCoverage.missing_count} 張`
+      : '本項照片已齊'
+  const photoNoticeText = !photoNotice
+    ? ''
+    : photoNotice.target.overview && photoOriginPoint
+      ? `總覽照片已上傳；${photoOriginStatus}`
+      : photoOriginPoint
+        ? `照片已上傳：項次 ${photoOriginPoint.sequence}，${photoOriginStatus}`
+        : photoNotice.target.overview
+          ? '總覽照片已上傳。'
+          : photoNotice.text
   const shownProblems = visibleCompletionProblems(check?.problems ?? [])
   const changedFields =
     current?.fields.filter(
@@ -329,17 +521,38 @@ export default function FieldResults({
         (draft.measurements[field.id] ?? '') !==
         (savedDraft.measurements[field.id] ?? ''),
     ) ?? []
+  const originalCorrectionText =
+    current?.result?.outcome === 'NA'
+      ? (current.result.na_reason ?? '')
+      : (current?.result?.comment ?? '')
+  const draftCorrectionText =
+    current?.result?.outcome === 'NA' ? draft.naReason : draft.comment
+  const resultCorrectionChanged =
+    changedFields.length > 0 || draftCorrectionText !== originalCorrectionText
+  const correctionContentChanged =
+    resultCorrectionChanged ||
+    changedCaptionPhotos.length > 0 ||
+    Boolean(replacementPhoto)
   const numericCorrection = changedFields.some(
     (field) => field.field_type === 'number',
   )
-  const correctionChanged =
-    changedFields.length > 0 ||
-    draft.comment !== savedDraft.comment ||
-    draft.naReason !== savedDraft.naReason
+  const correctionReasonRequired =
+    numericCorrection || Boolean(replacementPhoto)
+  const correctionChanged = correctionContentChanged
   const correctionTextPath =
     current?.result?.outcome === 'NA' ? '/na_reason' : '/comment'
   const completed = completedLocally || task.status === 'COMPLETED'
   const answered = points.filter((point) => point.result).length
+  const missingAnswers = points.filter((point) => !point.result).length
+  const missingPhotos = coverage?.items.reduce(
+    (total, item) =>
+      total +
+      item.points.reduce((count, point) => {
+        const result = points.find((row) => row.pointId === point.id)?.result
+        return count + (result?.outcome === 'NA' ? 0 : point.missing_count)
+      }, 0),
+    0,
+  )
   const orderedPoints =
     sort === 'issues'
       ? [...points].sort((left, right) => {
@@ -350,9 +563,43 @@ export default function FieldResults({
       : points
 
   useEffect(() => {
-    if (screen !== 'check') return
-    revealElement(rootRef.current, 'start')
-  }, [screen])
+    if (previousViewKey.current === viewKey) return
+    previousViewKey.current = viewKey
+    const heading = screenHeadingRef.current
+    revealElement(heading, 'start')
+    heading?.focus({ preventScroll: true })
+  }, [viewKey])
+
+  useEffect(() => {
+    const origin = photoNotice?.originTarget ?? photoNotice?.target
+    if (!origin || (screen !== 'answer' && screen !== 'overview')) return
+    const matchesAnswer =
+      screen === 'answer' &&
+      current?.itemId === origin.itemId &&
+      origin.pointIds.includes(current.pointId)
+    const matchesOverview =
+      screen === 'overview' &&
+      origin.overview &&
+      overviewItemId === origin.itemId
+    if (matchesAnswer || matchesOverview) {
+      photoContainerRef.current?.scrollIntoView?.({ block: 'center' })
+    }
+  }, [current, overviewItemId, photoNotice, screen])
+
+  useEffect(() => {
+    if (screen !== 'check' || !coverage) return
+    let active = true
+    fetchFieldCompletionCheck(task.id)
+      .then((latest) => {
+        if (active) setCheck(latest)
+      })
+      .catch(() => {
+        // 維持既有預檢內容；再次進入預檢會重新查詢。
+      })
+    return () => {
+      active = false
+    }
+  }, [coverage, screen, task.id])
 
   useEffect(() => {
     const path = focusAfterOpen.current
@@ -371,14 +618,24 @@ export default function FieldResults({
     }
     const field = findFirstErrorField(Object.keys(fieldErrors))
     if (field) {
+      revealElement(field)
       field.focus({ preventScroll: true })
-      field.scrollIntoView?.({ block: 'nearest' })
     } else if (error) {
+      revealElement(errorRef.current)
       errorRef.current?.focus({ preventScroll: true })
     }
   }, [error, fieldErrors])
 
-  function beginAnswer(index: number, focusPath?: string) {
+  useEffect(() => {
+    if (!replacementPhotoId) return
+    const section = replacementEditorRef.current
+    if (!section) return
+    revealElement(section)
+    section.focus({ preventScroll: true })
+  }, [replacementPhotoId, replacementReady])
+
+  function beginAnswer(index: number, focusPath?: string, fromCheck = false) {
+    setAnswerFromCheck(fromCheck)
     setSelected(index)
     const next = draftFrom(points[index]?.result ?? null)
     setDraft(next)
@@ -390,80 +647,103 @@ export default function FieldResults({
     setScreen('answer')
   }
 
-  function updateDraft(change: (value: Draft) => Draft) {
-    const next = change(draft)
-    skipErrorFocus.current = true
-    setDraft(next)
-    const validMeasurement = (
-      field: FieldTaskPoint['measurement_fields'][number],
-    ) => {
-      const value = next.measurements[field.id] ?? ''
-      return (
-        validFieldText(
-          value,
-          field.field_type === 'number' ? 32 : 500,
-          next.outcome !== 'NA',
-        ) &&
-        (!value.trim() ||
-          field.field_type !== 'number' ||
-          /^-?[0-9]+(?:\.[0-9]+)?$/.test(value.trim()))
-      )
-    }
-    setFieldErrors((errors) =>
-      revalidateFieldErrors(errors, (path, code) => {
-        if (
-          !['field.required', 'field.invalid', 'field.too_long'].includes(code)
-        )
-          return false
-        const outcomeChanged = next.outcome !== draft.outcome
-        if (path === '/outcome') return outcomeChanged && Boolean(next.outcome)
-        if (path === '/severity')
-          return (
-            (outcomeChanged || next.severity !== draft.severity) &&
-            (next.outcome !== 'FAIL' || Boolean(next.severity))
-          )
-        if (path === '/comment')
-          // 作答離開不符合後不送註解；更正仍會送出，須保留驗證。
-          return (
-            (screen === 'answer' &&
-              outcomeChanged &&
-              next.outcome !== 'FAIL') ||
-            ((outcomeChanged || next.comment !== draft.comment) &&
-              validFieldText(next.comment, 1000, next.outcome === 'FAIL'))
-          )
-        if (path === '/na_reason')
-          return (
-            (outcomeChanged || next.naReason !== draft.naReason) &&
-            (next.outcome !== 'NA' || validFieldText(next.naReason, 500))
-          )
-        if (path === '/reason')
-          return validFieldText(
-            correctionReason,
-            200,
-            current?.fields.some(
-              (field) =>
-                field.field_type === 'number' &&
-                (next.measurements[field.id] ?? '') !==
-                  (savedDraft.measurements[field.id] ?? ''),
-            ),
-          )
-        if (path === '/measurements')
-          return Boolean(current?.fields.every(validMeasurement))
-        const field = current?.fields.find(
-          (row) => path === `/measurements/${row.id}/value`,
-        )
-        if (
-          !field ||
-          (!outcomeChanged &&
-            next.measurements[field.id] === draft.measurements[field.id])
-        )
-          return false
-        return validMeasurement(field)
-      }),
-    )
+  function captureOverview(itemId: string, source: CaptureSource) {
+    setOverviewItemId(itemId)
+    setScreen('overview')
+    onCapture?.({ itemId, pointIds: [], overview: true }, source)
   }
 
-  function showFieldErrors(cause: unknown) {
+  function updateDraft(update: (value: Draft) => Draft) {
+    const next = update(draft)
+    skipErrorFocus.current = true
+    setDraft(next)
+    const nextErrors = revalidateFieldErrors(fieldErrors, (path, code) => {
+      if (
+        !['field.required', 'field.invalid', 'field.too_long'].includes(code)
+      ) {
+        return false
+      }
+      if (path === '/outcome') return Boolean(next.outcome)
+      if (path === '/severity') {
+        return next.outcome !== 'FAIL' || Boolean(next.severity)
+      }
+      if (path === '/comment') {
+        return (
+          next.outcome !== 'FAIL' || validFieldText(next.comment, 1000, true)
+        )
+      }
+      if (path === '/na_reason') {
+        return (
+          next.outcome !== 'NA' || validFieldText(next.naReason, 500, true)
+        )
+      }
+      if (path === '/reason') {
+        return validFieldText(correctionReason, 200, correctionReasonRequired)
+      }
+      const validMeasurement = (
+        field: FieldTaskPoint['measurement_fields'][number],
+      ) => {
+        const value = next.measurements[field.id] ?? ''
+        return (
+          validFieldText(
+            value,
+            field.field_type === 'number' ? 32 : 500,
+            next.outcome !== 'NA',
+          ) &&
+          (field.field_type !== 'number' ||
+            !value.trim() ||
+            /^-?[0-9]+(?:\.[0-9]+)?$/.test(value.trim()))
+        )
+      }
+      if (path === '/measurements') {
+        return Boolean(current?.fields.every(validMeasurement))
+      }
+      const measurement = /^\/measurements\/(\d+)\/value$/.exec(path)
+      if (!measurement) return false
+      const field = current?.fields[Number(measurement[1])]
+      if (!field) return false
+      return validMeasurement(field)
+    })
+    setFieldErrors(nextErrors)
+    if (
+      Object.keys(nextErrors).length === 0 &&
+      (error === '請檢查標示的欄位。' ||
+        error === '請先選擇查核結果。' ||
+        error.startsWith('部分更正已儲存（'))
+    ) {
+      setError('')
+    }
+  }
+
+  function updateCaptionDraft(photoId: string, value: string) {
+    skipErrorFocus.current = true
+    const nextDrafts = { ...captionDrafts, [photoId]: value }
+    setCaptionDrafts(nextDrafts)
+    setPhotoCorrectionDirty(
+      correctionPhotos.some((photo) => {
+        const caption = nextDrafts[photo.id] ?? photo.caption ?? ''
+        return (caption.trim() || null) !== photo.caption
+      }),
+    )
+    const path = `/photos/${photoId}/caption`
+    const nextErrors = revalidateFieldErrors(
+      fieldErrors,
+      (errorPath, code) =>
+        errorPath === path && code === 'field.too_long' && value.length <= 500,
+    )
+    setFieldErrors(nextErrors)
+    if (
+      Object.keys(nextErrors).length === 0 &&
+      (error === '請檢查標示的欄位。' || error.startsWith('部分更正已儲存（'))
+    ) {
+      setError('')
+    }
+  }
+
+  function showFieldErrors(
+    cause: unknown,
+    failureContext: 'result' | { captionPhotoId: string } | null = null,
+  ) {
     if (
       cause instanceof FieldApiError &&
       cause.code === 'inspection_result.correction_unchanged'
@@ -471,25 +751,36 @@ export default function FieldResults({
       setError('內容沒有變動，不需要儲存。')
       return
     }
-    if (cause instanceof FieldApiError && cause.fields?.length) {
+    if (cause instanceof HttpError && cause.fields?.length) {
       const mapped: Record<string, string> = {}
       for (const item of cause.fields) {
         // 身分種類錯誤與選人是同一個欄位，畫面只有一個選單。
-        const path =
+        let path =
           item.path === '/actual_inspector_identity_type'
             ? '/actual_inspector_project_member_id'
             : item.path
-        // PATCH 的索引隨變更子集合移動；錯誤綁定欄位本身才不會跳欄。
-        const match = /^\/measurements\/(\d+)\/value$/.exec(path)
-        const field = match
-          ? (editing ? changedFields : current?.fields)?.[Number(match[1])]
-          : undefined
-        mapped[field ? `/measurements/${field.id}/value` : path] = item.code
+        if (failureContext === 'result') {
+          const measurement = path.match(/^\/measurements\/(\d+)\/value$/)
+          if (measurement) {
+            const submittedField = changedFields[Number(measurement[1])]
+            const uiIndex = submittedField
+              ? current?.fields.findIndex(
+                  (field) => field.id === submittedField.id,
+                )
+              : -1
+            if (uiIndex != null && uiIndex >= 0) {
+              path = `/measurements/${uiIndex}/value`
+            }
+          }
+        } else if (failureContext && path.startsWith('/caption')) {
+          path = `/photos/${failureContext.captionPhotoId}/caption`
+        }
+        mapped[path] = item.code
       }
       setFieldErrors(mapped)
       const target = findFirstErrorField(Object.keys(mapped))
+      revealElement(target)
       target?.focus({ preventScroll: true })
-      target?.scrollIntoView?.({ block: 'nearest' })
       setError('請檢查標示的欄位。')
     } else {
       setError(
@@ -549,10 +840,10 @@ export default function FieldResults({
       await saveFieldResult(task.id, current.pointId, body)
       await refresh()
       setNotice('已儲存這個項次。')
-      if (selected + 1 < points.length) {
-        beginAnswer(selected + 1, '/outcome')
+      if (answerFromCheck || selected + 1 === points.length) {
+        await openCompletionCheck()
       } else {
-        setScreen('list')
+        beginAnswer(selected + 1, '/outcome')
       }
     } catch (cause) {
       if (
@@ -700,43 +991,151 @@ export default function FieldResults({
 
   async function saveCorrection() {
     if (!canCorrectResults || !current?.result) return
-    if (!correctionChanged) {
+    if (!correctionContentChanged) {
       setError('內容沒有變動，不需要儲存。')
+      return
+    }
+    const validationErrors: Record<string, string> = {}
+    if (correctionReasonRequired && !correctionReason.trim()) {
+      validationErrors['/reason'] = 'field.required'
+    }
+    const invalidNumber = changedFields.find(
+      (field) =>
+        field.field_type === 'number' &&
+        !/^-?\d+(\.\d+)?$/.test((draft.measurements[field.id] ?? '').trim()),
+    )
+    if (invalidNumber) {
+      const fieldIndex = current.fields.indexOf(invalidNumber)
+      validationErrors[`/measurements/${fieldIndex}/value`] = 'field.invalid'
+    }
+    if (replacementPhoto && !replacementDraft) {
+      setError('請先完成替換現場版的編修。')
+      return
+    }
+    if (Object.keys(validationErrors).length) {
+      setFieldErrors(validationErrors)
+      setError('請檢查標示的欄位。')
       return
     }
     setSaving(true)
     setError('')
     setFieldErrors({})
+    let savedMutations = 0
+    const savedCaptionIds = new Set<string>()
+    let failureContext:
+      'result' | 'replacement' | { captionPhotoId: string } | null = null
     try {
-      const corrected = await correctFieldResult(task.id, current.pointId, {
-        expected_revision: current.result.revision,
-        ...(current.result.outcome === 'NA'
-          ? { na_reason: draft.naReason }
-          : { comment: draft.comment }),
-        measurements: changedFields.map((field) => ({
-          field_id: field.id,
-          value: draft.measurements[field.id] ?? '',
-        })),
-        ...(correctionReason.trim()
-          ? { reason: correctionReason.trim() }
-          : {}),
-      })
-      setTable((value) =>
-        value
-          ? {
-              ...value,
-              items: value.items.map((item) => ({
-                ...item,
-                points: item.points.map((point) =>
-                  point.point_id === current.pointId
-                    ? { ...point, result: corrected }
-                    : point,
-                ),
-              })),
-            }
-          : value,
-      )
+      if (resultCorrectionChanged) {
+        failureContext = 'result'
+        const corrected = await correctFieldResult(task.id, current.pointId, {
+          expected_revision: current.result.revision,
+          ...(current.result.outcome === 'NA'
+            ? { na_reason: draft.naReason }
+            : { comment: draft.comment }),
+          measurements: changedFields.map((field) => ({
+            field_id: field.id,
+            value: draft.measurements[field.id] ?? '',
+          })),
+          ...(correctionReason.trim()
+            ? { reason: correctionReason.trim() }
+            : {}),
+        })
+        setTable((value) =>
+          value
+            ? {
+                ...value,
+                items: value.items.map((item) => ({
+                  ...item,
+                  points: item.points.map((point) =>
+                    point.point_id === current.pointId
+                      ? { ...point, result: corrected }
+                      : point,
+                  ),
+                })),
+              }
+            : value,
+        )
+        const canonicalDraft = draftFrom(corrected)
+        setDraft(canonicalDraft)
+        setSavedDraft(canonicalDraft)
+        savedMutations += 1
+        failureContext = null
+      }
+
+      for (const photo of changedCaptionPhotos) {
+        const caption = captionDrafts[photo.id]?.trim() || null
+        failureContext = { captionPhotoId: photo.id }
+        const corrected = await correctPhotoCaption(task.id, photo.id, {
+          expected_caption: Object.prototype.hasOwnProperty.call(
+            captionBaselines,
+            photo.id,
+          )
+            ? captionBaselines[photo.id]
+            : photo.caption,
+          caption,
+          ...(correctionReason.trim()
+            ? { reason: correctionReason.trim() }
+            : {}),
+        })
+        savedCaptionIds.add(photo.id)
+        const correctedPhoto = { ...photo, caption: corrected.caption }
+        confirmedPhotoCorrections.current[photo.id] = correctedPhoto
+        setCaptionBaselines((baseline) => ({
+          ...baseline,
+          [photo.id]: corrected.caption,
+        }))
+        setCaptionDrafts((currentDrafts) => ({
+          ...currentDrafts,
+          [photo.id]: corrected.caption ?? '',
+        }))
+        savedMutations += 1
+        failureContext = null
+      }
+      if (changedCaptionPhotos.length > 0) setPhotoCorrectionDirty(false)
+
+      if (replacementPhoto && replacementDraft) {
+        failureContext = 'replacement'
+        const prepared =
+          pendingReplacement?.reason === correctionReason.trim()
+            ? pendingReplacement
+            : {
+                ...replacementDraft,
+                key: newIdempotencyKey(),
+                reason: correctionReason.trim(),
+              }
+        setPendingReplacement(prepared)
+        const receipt = await replaceFieldPhoto(
+          task.id,
+          replacementPhoto.id,
+          prepared,
+        )
+        const field = receipt.variants.field
+        confirmedPhotoCorrections.current[replacementPhoto.id] = {
+          ...replacementPhoto,
+          caption: receipt.caption,
+          captured_at: receipt.captured_at,
+          uploaded_at: receipt.uploaded_at,
+          capture_source: receipt.capture_source,
+          width: field.width,
+          height: field.height,
+          byte_size: field.byte_size,
+          layer: receipt.layer,
+          layer_render: receipt.layer_render,
+          labels: receipt.labels,
+          label_timezone: receipt.label_timezone,
+        }
+        setReplacementPhoto(null)
+        setReplacementDraft(null)
+        setPendingReplacement(null)
+        savedMutations += 1
+        failureContext = null
+      }
+
+      flushConfirmedPhotoCorrections()
       setEditing(false)
+      setPhotoCorrectionDirty(false)
+      setCaptionDrafts({})
+      setCaptionBaselines({})
       setNotice('已儲存更正。')
       setConflictResult(null)
       if (canReadCorrections) await loadCorrections()
@@ -747,11 +1146,76 @@ export default function FieldResults({
         cause.code === 'inspection_result.revision_conflict'
       ) {
         await showLatestConflict(current.pointId)
+      } else if (cause instanceof PhotoCorrectionResponseError) {
+        setError(
+          `${
+            savedMutations > 0
+              ? `部分更正已儲存（${savedMutations} 項）；`
+              : ''
+          }伺服器回應格式異常，照片更正狀態無法確認；請重新整理後確認。`,
+        )
       } else {
-        showFieldErrors(cause)
+        const remainingCaptions = changedCaptionPhotos.filter(
+          (photo) => !savedCaptionIds.has(photo.id),
+        )
+        setPhotoCorrectionDirty(remainingCaptions.length > 0)
+        if (savedMutations > 0) {
+          if (
+            failureContext === 'result' ||
+            (typeof failureContext === 'object' && failureContext)
+          ) {
+            showFieldErrors(cause, failureContext)
+          }
+          const detail =
+            cause instanceof PhotoCorrectionApiError && cause.status === 409
+              ? '照片已被其他人更正，未覆蓋對方內容。'
+              : '其他未儲存內容仍保留在畫面上。'
+          setError(
+            `部分更正已儲存（${savedMutations} 項）；${detail}請確認後重試。`,
+          )
+        } else if (
+          cause instanceof PhotoCorrectionApiError &&
+          cause.status === 409
+        ) {
+          setError('照片已被其他人更正，草稿仍保留；請重新載入後確認。')
+        } else if (
+          cause instanceof PhotoCorrectionApiError &&
+          cause.status === 403
+        ) {
+          setError('目前沒有照片更正權限，草稿仍保留。')
+        } else if (failureContext === 'replacement') {
+          setError('替換現場版未儲存，草稿仍保留；請確認後重試。')
+        } else {
+          showFieldErrors(cause, failureContext)
+        }
       }
     } finally {
       setSaving(false)
+    }
+  }
+
+  function flushConfirmedPhotoCorrections(): number {
+    const confirmed = Object.values(confirmedPhotoCorrections.current)
+    confirmed.forEach((correctedPhoto) => onPhotoCorrected?.(correctedPhoto))
+    confirmedPhotoCorrections.current = {}
+    return confirmed.length
+  }
+
+  function cancelCorrection() {
+    if (dirty && !window.confirm('有尚未儲存的更正。確定取消並放棄變更嗎？')) {
+      return
+    }
+    const savedPhotoCount = flushConfirmedPhotoCorrections()
+    setEditing(false)
+    setCaptionDrafts({})
+    setCaptionBaselines({})
+    setPhotoCorrectionDirty(false)
+    setReplacementPhoto(null)
+    setReplacementDraft(null)
+    setPendingReplacement(null)
+    setCorrectionReason('')
+    if (savedPhotoCount > 0) {
+      setNotice(`已儲存 ${savedPhotoCount} 項照片更正；其餘草稿已放棄。`)
     }
   }
 
@@ -771,6 +1235,30 @@ export default function FieldResults({
   if (!table || !points.length) return <p>目前沒有查核項次。</p>
 
   const fieldError = (key: string) => {
+    if (key === '/outcome' && fieldErrors[key] === 'field.required') {
+      return '請選擇查核結果。'
+    }
+    if (key === '/severity' && fieldErrors[key] === 'field.required') {
+      return '請選擇嚴重度。'
+    }
+    if (key === '/comment' && fieldErrors[key] === 'field.required') {
+      return '請填寫不符合說明。'
+    }
+    if (key === '/na_reason' && fieldErrors[key] === 'field.required') {
+      return '請填寫不適用原因。'
+    }
+    if (
+      /^\/measurements\/\d+\/value$/.test(key) &&
+      fieldErrors[key] === 'field.required'
+    ) {
+      return '請填寫實測值。'
+    }
+    if (
+      /^\/measurements\/\d+\/value$/.test(key) &&
+      fieldErrors[key] === 'field.invalid'
+    ) {
+      return '請輸入有效的實測數字。'
+    }
     if (key === '/actual_inspector_project_member_id') {
       if (fieldErrors[key] === 'field.required') {
         return '請選擇實際檢查人。'
@@ -796,11 +1284,18 @@ export default function FieldResults({
   })
   const resultAction = (pointIndex: number) =>
     !completed && task.status === 'IN_PROGRESS' ? (
-      <Button onClick={() => beginAnswer(pointIndex)}>
+      <Button
+        aria-label={pointActionLabel(
+          points[pointIndex]?.result ? '修改作答' : '開始作答',
+          points[pointIndex],
+        )}
+        onClick={() => beginAnswer(pointIndex)}
+      >
         {points[pointIndex]?.result ? '修改作答' : '開始作答'}
       </Button>
     ) : (
       <Button
+        aria-label={pointActionLabel('查看結果', points[pointIndex])}
         variant="secondary"
         className="field-result-view"
         onClick={() => void openResult(pointIndex)}
@@ -855,7 +1350,9 @@ export default function FieldResults({
         <>
           <div className="field-result-heading">
             <div>
-              <h2>查核結果</h2>
+              <h2 ref={screenHeadingRef} tabIndex={-1}>
+                查核結果
+              </h2>
               <p>
                 {answered}／{points.length} 項已填
               </p>
@@ -864,6 +1361,68 @@ export default function FieldResults({
               <StatusBadge status="HAS_DEFECTS" />
             )}
           </div>
+          {coverage && (
+            <section aria-label="照片總覽" className="field-result-overviews">
+              <h3>照片總覽（選拍）</h3>
+              {coverage.items.map((item) => {
+                return (
+                  <div className="field-result-overview" key={item.item_id}>
+                    <span>{item.title}</span>
+                    <Button
+                      aria-label={`查看總覽照片，${item.title}`}
+                      onClick={() => {
+                        setOverviewItemId(item.item_id)
+                        setScreen('overview')
+                      }}
+                      type="button"
+                      variant="secondary"
+                    >
+                      查看總覽照片
+                    </Button>
+                    {!completed && task.status === 'IN_PROGRESS' && (
+                      <>
+                        <Button
+                          aria-label={`拍總覽照（選拍），${item.title}`}
+                          disabled={!onCapture}
+                          onClick={() =>
+                            captureOverview(item.item_id, 'camera')
+                          }
+                          type="button"
+                          variant="secondary"
+                        >
+                          拍總覽照（選拍）
+                        </Button>
+                        <Button
+                          aria-label={`從相簿選總覽照（選拍），${item.title}`}
+                          disabled={!onCapture}
+                          onClick={() =>
+                            captureOverview(item.item_id, 'library')
+                          }
+                          type="button"
+                          variant="secondary"
+                        >
+                          從相簿選總覽照
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+              {photoNotice?.originTarget?.overview && (
+                <Notice preserveInputFocus>
+                  <p>{photoNoticeText}</p>
+                  {!completed && onCapture && (
+                    <Button
+                      onClick={() => onCapture(photoOrigin!, 'camera')}
+                      type="button"
+                    >
+                      再拍一張
+                    </Button>
+                  )}
+                </Notice>
+              )}
+            </section>
+          )}
           {completed && (
             <label className="field-result-sort">
               排序
@@ -894,6 +1453,24 @@ export default function FieldResults({
                     <div>
                       <span>項次 {point.sequence}</span>
                       <h3>{point.title}</h3>
+                      {point.standard && (
+                        <p>{formatInspectionStandard(point.standard)}</p>
+                      )}
+                      {coverage &&
+                        (() => {
+                          const photoStatus = coverage.items
+                            .find((item) => item.item_id === point.itemId)
+                            ?.points.find((row) => row.id === point.pointId)
+                          return (
+                            <p>
+                              {point.result?.outcome === 'NA'
+                                ? `照片選填（${photoStatus?.photo_count ?? 0} 張）`
+                                : `照片 ${photoStatus?.photo_count ?? 0}／${
+                                    photoStatus?.min_count ?? 0
+                                  }`}
+                            </p>
+                          )
+                        })()}
                       {point.result && (
                         <p>
                           <span
@@ -920,13 +1497,41 @@ export default function FieldResults({
             })}
           </ol>
           {!completed && task.status === 'IN_PROGRESS' && (
-            <Button
-              variant="primary"
-              onClick={() => void openCompletionCheck()}
-            >
-              檢查並完成任務
-            </Button>
+            <div className="field-result-actions" hidden={photoFlowActive}>
+              <Button
+                variant="primary"
+                onClick={() => void openCompletionCheck()}
+              >
+                {missingAnswers || missingPhotos
+                  ? `檢查並完成（還差 ${missingAnswers} 項、${missingPhotos ?? 0} 張）`
+                  : '檢查並完成'}
+              </Button>
+            </div>
           )}
+        </>
+      )}
+
+      {screen === 'overview' && overviewItemId && (
+        <>
+          <Button
+            onClick={() => setScreen('list')}
+            type="button"
+            variant="secondary"
+          >
+            返回查核結果
+          </Button>
+          <section
+            aria-label="總覽照片"
+            className="field-result-photos"
+            ref={photoHostRef}
+            tabIndex={-1}
+          >
+            <h2 ref={screenHeadingRef} tabIndex={-1}>
+              {coverage?.items.find((item) => item.item_id === overviewItemId)
+                ?.title ?? '查核項目'}
+              總覽照片
+            </h2>
+          </section>
         </>
       )}
 
@@ -937,23 +1542,31 @@ export default function FieldResults({
               <p>
                 項次 {current.sequence}／{points.length}
               </p>
-              <h2>{current.title}</h2>
+              <h2 ref={screenHeadingRef} tabIndex={-1}>
+                {current.title}
+              </h2>
               <p>{current.itemTitle}</p>
             </div>
           </div>
+          {current.standard && (
+            <section className="field-result-standard" aria-label="查核標準">
+              <h3>查核標準</h3>
+              <p>{formatInspectionStandard(current.standard)}</p>
+            </section>
+          )}
           {current.instruction && <p>{current.instruction}</p>}
           {current.fields.length > 0 && (
             <fieldset className="field-result-fieldset">
               <legend>實測值</legend>
-              {current.fields.map((field) => {
-                const path = `/measurements/${field.id}/value`
+              {current.fields.map((field, index) => {
+                const path = `/measurements/${index}/value`
                 return (
                   <label className="field-result-input" key={field.id}>
-                    <span>
+                    <span className="field-result-input-caption">
                       {field.name}
                       {field.unit ? `（${field.unit}）` : ''}
                       {draft.outcome === 'NA' ? (
-                        '（選填）'
+                        <span>（選填）</span>
                       ) : (
                         <RequiredMark announce />
                       )}
@@ -1072,22 +1685,125 @@ export default function FieldResults({
               )}
             </label>
           )}
-          <div className="field-result-actions">
+          <section
+            className="field-result-photos"
+            aria-label="項次照片"
+            ref={photoHostRef}
+            tabIndex={-1}
+          >
+            <h3>項次照片</h3>
+            <p>
+              {draft.outcome === 'NA'
+                ? `${currentPhotoCount} 張（選填）`
+                : `已拍 ${currentPhotoCount} 張，需至少 ${currentPhotoMinimum} 張`}
+            </p>
+            {photoNotice &&
+              photoOrigin &&
+              !photoOrigin.overview &&
+              photoOrigin.itemId === current.itemId &&
+              photoOrigin.pointIds.includes(current.pointId) && (
+                <Notice preserveInputFocus>
+                  <p>{photoNoticeText}</p>
+                  {!completed && onCapture && (
+                    <Button
+                      onClick={() => onCapture(photoOrigin, 'camera')}
+                      type="button"
+                    >
+                      再拍一張
+                    </Button>
+                  )}
+                </Notice>
+              )}
+            {!onPhotoHostChange && (
+              <div className="field-result-photo-thumbs">
+                {photos
+                  .filter(
+                    (photo) =>
+                      !photo.is_overview &&
+                      photo.item_id === current.itemId &&
+                      photo.point_ids.includes(current.pointId),
+                  )
+                  .map((photo) => (
+                    <PhotoThumb
+                      key={photo.id}
+                      alt={`項次 ${current.sequence} 照片標示預覽`}
+                      height={photo.height}
+                      labels={photo.labels}
+                      layer={photo.layer}
+                      render={photo.layer_render}
+                      src={photoImageUrl(taskId ?? '', photo.id, 640)}
+                      timezone={photo.label_timezone}
+                      width={photo.width}
+                    />
+                  ))}
+              </div>
+            )}
+            {photos.some(
+              (photo) =>
+                !photo.is_overview &&
+                photo.item_id === current.itemId &&
+                photo.point_ids.includes(current.pointId),
+            ) && (
+              <small>縮圖的工程標示僅供預覽，現場版照片本身不含標示。</small>
+            )}
+            {!completed && task.status === 'IN_PROGRESS' && (
+              <div className="field-result-photo-actions">
+                <Button
+                  variant="secondary"
+                  disabled={!onCapture}
+                  onClick={() =>
+                    onCapture?.(
+                      {
+                        itemId: current.itemId,
+                        pointIds: [current.pointId],
+                        overview: false,
+                      },
+                      'camera',
+                    )
+                  }
+                >
+                  拍照
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={!onCapture}
+                  onClick={() =>
+                    onCapture?.(
+                      {
+                        itemId: current.itemId,
+                        pointIds: [current.pointId],
+                        overview: false,
+                      },
+                      'library',
+                    )
+                  }
+                >
+                  從相簿選擇
+                </Button>
+              </div>
+            )}
+          </section>
+          <div className="field-result-actions" hidden={photoFlowActive}>
             <Button
+              aria-label="返回清單"
               variant="secondary"
               onClick={() => {
                 if (sameDraft(draft, savedDraft)) setScreen('list')
                 else setError(resultCopy.unsavedError)
               }}
             >
-              返回項次清單
+              返回清單
             </Button>
             <Button
               variant="primary"
               disabled={saving}
               onClick={() => void saveAnswer()}
             >
-              儲存並到下一項
+              {answerFromCheck
+                ? '儲存並回完成前檢查'
+                : selected + 1 < points.length
+                  ? '儲存並到下一項'
+                  : '儲存並檢查完成'}
             </Button>
           </div>
         </>
@@ -1095,15 +1811,53 @@ export default function FieldResults({
 
       {screen === 'check' && (
         <>
-          <h2>完成前檢查</h2>
+          <h2 ref={screenHeadingRef} tabIndex={-1}>
+            完成前檢查
+          </h2>
           {check?.ready ? (
-            <Notice>
-              資料齊全，按下方「確認完成」送出。
-              <br />
-              {check.summary.answered_count} 項已填，其中不符合{' '}
-              {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}
-              項。
-            </Notice>
+            <>
+              <Notice>
+                ✓ 都齊了，按下方「確認完成」送出。
+                <br />
+                {check.summary.answered_count} 項已填，其中不符合{' '}
+                {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}
+                項。
+              </Notice>
+              <ol className="field-result-check-list">
+                {points.map((point) => {
+                  const pointCoverage = coverage?.items
+                    .find((item) => item.item_id === point.itemId)
+                    ?.points.find((row) => row.id === point.pointId)
+                  const photoCount = pointCoverage?.photo_count ?? 0
+                  const minimum = pointCoverage?.min_count ?? 0
+                  const na = point.result?.outcome === 'NA'
+                  return (
+                    <li key={point.pointId}>
+                      <Card className="field-result-check-card">
+                        <div>
+                          <h3>
+                            項次 {point.sequence}：{point.title}
+                          </h3>
+                          <p>
+                            判定：
+                            {point.result
+                              ? resultLabel(point.result.outcome)
+                              : '尚未填寫'}
+                          </p>
+                          <p>作答：{point.result ? '✓ 已完成' : '尚未填寫'}</p>
+                          <p>
+                            照片：
+                            {na
+                              ? `選填（不適用，目前 ${photoCount} 張）`
+                              : `${photoCount}／${minimum} 張`}
+                          </p>
+                        </div>
+                      </Card>
+                    </li>
+                  )
+                })}
+              </ol>
+            </>
           ) : (
             <div className="field-result-problems">
               <h3>還有 {shownProblems.length} 個問題未完成</h3>
@@ -1134,46 +1888,74 @@ export default function FieldResults({
                             (problem.required ?? 0) - (problem.covered ?? 0),
                           )} 張照片`
                         : problem.field
-                          ? `，${problem.field} 尚未完成`
+                          ? `，${completionProblemFieldName(
+                              problem.field,
+                              point?.fields ?? [],
+                            )}需要修正`
                           : '尚未填寫'}
-                      {pointIndex >= 0 && (
-                        <Button
-                          variant="secondary"
-                          onClick={() =>
-                            beginAnswer(
-                              pointIndex,
-                              problem.field || '/outcome',
-                            )
-                          }
-                        >
-                          前往填寫
-                        </Button>
-                      )}
+                      {pointIndex >= 0 &&
+                        problem.kind === 'photos_insufficient' && (
+                          <Button
+                            variant="secondary"
+                            disabled={!onCapture}
+                            onClick={() => {
+                              if (pointIndex < 0 || !onCapture) return
+                              beginAnswer(pointIndex, undefined, true)
+                              onCapture(
+                                {
+                                  itemId: problem.item_id,
+                                  pointIds: [problem.point_id!],
+                                  overview: false,
+                                },
+                                'camera',
+                              )
+                            }}
+                          >
+                            去補拍
+                          </Button>
+                        )}
+                      {pointIndex >= 0 &&
+                        problem.kind !== 'photos_insufficient' && (
+                          <Button
+                            variant="secondary"
+                            onClick={() =>
+                              beginAnswer(
+                                pointIndex,
+                                problem.field || '/outcome',
+                                true,
+                              )
+                            }
+                          >
+                            去填寫
+                          </Button>
+                        )}
                     </li>
                   )
                 })}
               </ul>
             </div>
           )}
-          <div className="field-result-proxy">
-            <label>
-              <input
-                type="checkbox"
-                checked={proxy}
-                onChange={(event) => {
-                  setProxy(event.target.checked)
-                  setInspectorChoice('')
-                  setActualInspector('')
-                  setFieldErrors({})
-                  setError('')
-                  if (event.target.checked) void loadCandidates()
-                }}
-              />{' '}
-              我替別人登錄（代登）
-            </label>
-            <small>勾選後選擇實際檢查人，不在名單內請選「外部人員」</small>
-          </div>
-          {proxy && (
+          {check?.ready && (
+            <div className="field-result-proxy">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={proxy}
+                  onChange={(event) => {
+                    setProxy(event.target.checked)
+                    setInspectorChoice('')
+                    setActualInspector('')
+                    setFieldErrors({})
+                    setError('')
+                    if (event.target.checked) void loadCandidates()
+                  }}
+                />{' '}
+                我替別人登錄（代登）
+              </label>
+              <small>勾選後選擇實際檢查人，不在名單內請選「外部人員」</small>
+            </div>
+          )}
+          {check?.ready && proxy && (
             <div className="field-result-input">
               <label htmlFor="actual-inspector">
                 <span>
@@ -1213,7 +1995,7 @@ export default function FieldResults({
               {fieldError('/actual_inspector_project_member_id')}
             </small>
           )}
-          {proxy && inspectorChoice === EXTERNAL_CHOICE && (
+          {check?.ready && proxy && inspectorChoice === EXTERNAL_CHOICE && (
             <div className="field-result-input">
               <label htmlFor="actual-inspector-name">
                 <span>
@@ -1239,15 +2021,17 @@ export default function FieldResults({
             </small>
           )}
           {!confirming && (
-            <div className="field-result-actions">
+            <div className="field-result-actions" hidden={photoFlowActive}>
               <Button variant="secondary" onClick={() => setScreen('list')}>
-                返回項次清單
+                返回清單
               </Button>
-              {check?.ready && (
-                <Button variant="primary" onClick={() => void requestFinish()}>
-                  確認完成
-                </Button>
-              )}
+              <Button
+                variant="primary"
+                disabled={!check?.ready || saving}
+                onClick={() => void requestFinish()}
+              >
+                確認完成
+              </Button>
             </div>
           )}
           {confirming && (
@@ -1262,8 +2046,8 @@ export default function FieldResults({
               <p>{resultCopy.confirmation}</p>
               {check?.summary.fail_count ? (
                 <p>
-                  本任務有 {check.summary.fail_count} 項不符合，完成後會標示
-                  「有缺失」。
+                  本任務有 {check.summary.fail_count}{' '}
+                  項不符合，完成後會標示「有缺失」。
                 </p>
               ) : null}
             </ConfirmBox>
@@ -1275,13 +2059,19 @@ export default function FieldResults({
         <>
           <Button
             variant="secondary"
+            disabled={saving}
             onClick={() => {
+              if (saving) return
               if (
                 editing &&
-                (!sameDraft(draft, savedDraft) || correctionReason !== '') &&
+                (!sameDraft(draft, savedDraft) ||
+                  correctionReason !== '' ||
+                  photoCorrectionDirty ||
+                  Boolean(replacementPhoto)) &&
                 !window.confirm('有尚未儲存的變更。確定要離開嗎？')
               )
                 return
+              flushConfirmedPhotoCorrections()
               setEditing(false)
               setScreen('list')
             }}
@@ -1289,7 +2079,7 @@ export default function FieldResults({
             返回查核結果
           </Button>
           <Card className="field-result-detail">
-            <h2>
+            <h2 ref={screenHeadingRef} tabIndex={-1}>
               項次 {current.sequence}：{current.title}
             </h2>
             <p>
@@ -1313,26 +2103,121 @@ export default function FieldResults({
                 </p>
               )
             })}
+            <section
+              aria-label="項次照片"
+              className="field-result-photos"
+              ref={photoHostRef}
+            >
+              {editing && correctionPhotos.length > 0 && (
+                <div className="field-correction-photos">
+                  {correctionPhotos.map((photo) => (
+                    <article className="field-correction-photo" key={photo.id}>
+                      <PhotoThumb
+                        alt={photo.caption || '現場照片'}
+                        height={photo.height}
+                        labels={photo.labels}
+                        layer={photo.layer}
+                        render={photo.layer_render}
+                        src={photoImageUrl(task.id, photo.id, 640)}
+                        timezone={photo.label_timezone}
+                        width={photo.width}
+                      />
+                      <p>{photo.caption || '未填註記'}</p>
+                      <small>
+                        {photo.is_overview
+                          ? '總覽照片（不計入項次覆蓋）'
+                          : `佐證項次：${photo.point_ids
+                              .map(
+                                (id) =>
+                                  points.find((point) => point.pointId === id)
+                                    ?.sequence,
+                              )
+                              .filter(
+                                (sequence): sequence is number =>
+                                  sequence != null,
+                              )
+                              .map((sequence) => `項次 ${sequence}`)
+                              .join('、')}`}
+                      </small>
+                      <label className="field-result-input">
+                        照片註記
+                        <input
+                          {...fieldAttributes(`/photos/${photo.id}/caption`)}
+                          disabled={saving}
+                          maxLength={500}
+                          value={
+                            captionDrafts[photo.id] ?? photo.caption ?? ''
+                          }
+                          onChange={(event) =>
+                            updateCaptionDraft(photo.id, event.target.value)
+                          }
+                        />
+                        {fieldError(`/photos/${photo.id}/caption`) && (
+                          <small id={`/photos/${photo.id}/caption-error`}>
+                            {fieldError(`/photos/${photo.id}/caption`)}
+                          </small>
+                        )}
+                      </label>
+                      {!replacementPhoto && (
+                        <Button
+                          disabled={saving}
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            setReplacementPhoto(photo)
+                            setReplacementDraft(null)
+                            setPendingReplacement(null)
+                          }}
+                        >
+                          替換現場版
+                        </Button>
+                      )}
+                    </article>
+                  ))}
+                  {replacementPhoto && (
+                    <div ref={replacementEditorRef} tabIndex={-1}>
+                      <PhotoReplacementEditor
+                        key={replacementPhoto.id}
+                        taskId={task.id}
+                        photo={replacementPhoto}
+                        saving={saving}
+                        onPrepared={(next) => {
+                          setReplacementDraft(next)
+                          setPendingReplacement(null)
+                        }}
+                        onCancel={() => {
+                          setReplacementPhoto(null)
+                          setReplacementDraft(null)
+                          setPendingReplacement(null)
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
             {canCorrectResults && <p>更正會留下紀錄，且不會重新查核。</p>}
             {canCorrectResults &&
               (editing ? (
                 <>
                   {current.fields.map((field) => {
                     // 更正驗證先合併 PATCH 子集合，再接上未更動值。
-                    const path = `/measurements/${field.id}/value`
+                    const index = current.fields.indexOf(field)
+                    const path = `/measurements/${index}/value`
                     return (
                       <label className="field-result-input" key={field.id}>
-                        <span>
+                        <span className="field-result-input-caption">
                           {field.name}
                           {field.unit ? `（${field.unit}）` : ''}
                           {current.result?.outcome === 'NA' ? (
-                            '（選填）'
+                            <span>（選填）</span>
                           ) : (
                             <RequiredMark announce />
                           )}
                         </span>
                         <input
                           {...fieldAttributes(path)}
+                          disabled={saving}
                           value={draft.measurements[field.id] ?? ''}
                           onChange={(event) =>
                             updateDraft((value) => ({
@@ -1366,6 +2251,7 @@ export default function FieldResults({
                     </span>
                     <textarea
                       {...fieldAttributes(correctionTextPath)}
+                      disabled={saving}
                       value={
                         current.result.outcome === 'NA'
                           ? draft.naReason
@@ -1388,7 +2274,7 @@ export default function FieldResults({
                   <label className="field-result-input">
                     <span>
                       更正原因
-                      {numericCorrection ? (
+                      {correctionReasonRequired ? (
                         <RequiredMark announce />
                       ) : (
                         '（選填）'
@@ -1396,18 +2282,27 @@ export default function FieldResults({
                     </span>
                     <textarea
                       {...fieldAttributes('/reason')}
+                      disabled={saving}
                       value={correctionReason}
                       onChange={(event) => {
                         const reason = event.target.value
+                        skipErrorFocus.current = true
                         setCorrectionReason(reason)
-                        if (validFieldText(reason, 200, numericCorrection)) {
-                          skipErrorFocus.current = true
-                          setFieldErrors((errors) =>
-                            revalidateFieldErrors(
-                              errors,
-                              (key) => key === '/reason',
-                            ),
+                        if (
+                          validFieldText(reason, 200, correctionReasonRequired)
+                        ) {
+                          const nextErrors = revalidateFieldErrors(
+                            fieldErrors,
+                            (key) => key === '/reason',
                           )
+                          setFieldErrors(nextErrors)
+                          if (
+                            Object.keys(nextErrors).length === 0 &&
+                            (error === '請檢查標示的欄位。' ||
+                              error.startsWith('部分更正已儲存（'))
+                          ) {
+                            setError('')
+                          }
                         }
                       }}
                     />
@@ -1415,32 +2310,45 @@ export default function FieldResults({
                       <small id="/reason-error">{fieldError('/reason')}</small>
                     )}
                   </label>
-                  <div className="field-result-actions">
+                  <div
+                    className="field-result-actions field-correction-actions"
+                    hidden={
+                      photoFlowActive ||
+                      (Boolean(replacementPhoto) && !replacementDraft)
+                    }
+                  >
                     <Button
+                      className="field-correction-cancel"
+                      disabled={saving}
                       variant="secondary"
-                      onClick={() => setEditing(false)}
+                      onClick={cancelCorrection}
                     >
                       取消更正
                     </Button>
-                    <div>
-                      <Button
-                        variant="primary"
-                        disabled={saving || !correctionChanged}
-                        aria-describedby={
-                          !correctionChanged
-                            ? 'field-correction-unchanged'
-                            : undefined
-                        }
-                        onClick={() => void saveCorrection()}
+                    <Button
+                      className="field-correction-save"
+                      loading={saving}
+                      loadingText="儲存中…"
+                      variant="primary"
+                      disabled={saving || !correctionChanged}
+                      aria-describedby={
+                        !correctionChanged
+                          ? 'field-correction-unchanged'
+                          : undefined
+                      }
+                      onClick={() => void saveCorrection()}
+                    >
+                      儲存更正
+                    </Button>
+                    {!correctionChanged && (
+                      <p
+                        className="field-correction-unchanged"
+                        id="field-correction-unchanged"
+                        role="status"
                       >
-                        儲存更正
-                      </Button>
-                      {!correctionChanged && (
-                        <p id="field-correction-unchanged">
-                          內容沒有變動，不需要儲存。
-                        </p>
-                      )}
-                    </div>
+                        內容沒有變動，不需要儲存。
+                      </p>
+                    )}
                   </div>
                 </>
               ) : (
@@ -1452,6 +2360,27 @@ export default function FieldResults({
                     setSavedDraft(next)
                     setFieldErrors({})
                     setCorrectionReason('')
+                    setCaptionDrafts(
+                      Object.fromEntries(
+                        correctionPhotos.map((photo) => [
+                          photo.id,
+                          photo.caption ?? '',
+                        ]),
+                      ),
+                    )
+                    setCaptionBaselines(
+                      Object.fromEntries(
+                        correctionPhotos.map((photo) => [
+                          photo.id,
+                          photo.caption,
+                        ]),
+                      ),
+                    )
+                    confirmedPhotoCorrections.current = {}
+                    setPhotoCorrectionDirty(false)
+                    setReplacementPhoto(null)
+                    setReplacementDraft(null)
+                    setPendingReplacement(null)
                     setEditing(true)
                   }}
                 >

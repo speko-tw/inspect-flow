@@ -85,10 +85,7 @@ export function fieldErrorMessage(
   )
 }
 
-/**
- * UDS-R07：只清除已通過本地重驗的欄位，未知伺服器規則繼續保留。
- * 呼叫端把同一份結果交給欄旁錯誤與摘要，避免兩處顯示不同步。
- */
+/** UDS-R07：只清除已通過本地重驗的欄位，保留其他錯誤。 */
 export function revalidateFieldErrors(
   errors: Record<string, string>,
   valid: (key: string, code: string) => boolean,

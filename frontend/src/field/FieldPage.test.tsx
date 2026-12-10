@@ -1091,7 +1091,11 @@ it('近期已完成預設收合，展開顯示筆數與綠色標籤並可唯讀�
     await screen.findByRole('heading', { name: '設備間試壓紀錄' }),
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: '開始查核' })).toBeNull()
-  expect(await screen.findByText(/照片只能查看/)).toBeVisible()
+  expect(
+    await screen.findByText(
+      /一般新增、修改與刪除已停用.*逐項更正照片註記或現場版/,
+    ),
+  ).toBeVisible()
   fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
   expect(
     await screen.findByRole('button', { name: /近期已完成 \(1\)/ }),
@@ -1471,9 +1475,7 @@ describe('完成任務後返回清單', () => {
     const card = await screen.findByRole('link', { name: /查看任務/ })
     expect(within(card).getByText('進行中')).toBeInTheDocument()
     fireEvent.click(card)
-    fireEvent.click(
-      await screen.findByRole('button', { name: '檢查並完成任務' }),
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
     fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
     fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
     await screen.findByText('任務已完成。')

@@ -61,6 +61,8 @@ export function targetOf(photo: FieldPhoto, item: CoverageItem): string {
 export function PhotoList({
   taskId,
   headingRef,
+  heading = '已上傳照片',
+  hideGroupHeadings = false,
   coverage,
   photos,
   canChange,
@@ -73,6 +75,8 @@ export function PhotoList({
 }: {
   taskId: string
   headingRef?: Ref<HTMLHeadingElement>
+  heading?: string
+  hideGroupHeadings?: boolean
   coverage: Coverage
   photos: FieldPhoto[]
   canChange: boolean
@@ -90,7 +94,7 @@ export function PhotoList({
   return (
     <>
       <h3 className="evidence-photos-title" ref={headingRef} tabIndex={-1}>
-        已上傳照片（{photos.length} 張）
+        {heading}（{photos.length} 張）
       </h3>
       {feedback && !hasFeedbackItem && (
         <Notice variant={feedback.variant}>{feedback.text}</Notice>
@@ -105,7 +109,7 @@ export function PhotoList({
             className="evidence-photo-group"
             key={item.item_id}
           >
-            <h4>{item.title}</h4>
+            {!hideGroupHeadings && <h4>{item.title}</h4>}
             <ul className="evidence-photo-grid">
               {own.map((photo) => {
                 const mine = canChange && photo.uploaded_by.is_me
@@ -183,8 +187,7 @@ export function PhotoList({
                         </p>
                         {photo.caption?.trim() && <p>註記：{photo.caption}</p>}
                         <p>
-                          刪除後這張照片不再計入「已有幾張」，
-                          現場清單也看不到；需要時請重新拍攝。
+                          刪除後這張照片不再計入「已有幾張」，現場清單也看不到；需要時請重新拍攝。
                         </p>
                         {deleting.error && (
                           <FormError focusRequest={1} tabIndex={-1}>

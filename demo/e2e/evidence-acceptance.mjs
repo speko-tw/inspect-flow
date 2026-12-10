@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
+import { taskIdFromRoute } from './evidence-route.mjs'
 import {
   createLedger,
   diffPixels,
@@ -99,6 +100,28 @@ async function snap(name) {
       `${name}: horizontal overflow ${JSON.stringify(dimensions)}`,
     )
   }
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value
+    }, theme)
+    await settle(page)
+    const nameWithTheme = `${name}-375-${theme}`
+    await page.screenshot({
+      path: path.join(output, `${nameWithTheme}.png`),
+      fullPage: true,
+    })
+    screenshots.push(`${nameWithTheme}.png`)
+    const dimensions = await page.evaluate(() => ({
+      width: innerWidth,
+      scroll: document.documentElement.scrollWidth,
+    }))
+    assert.ok(
+      dimensions.scroll <= dimensions.width,
+      `${nameWithTheme}: horizontal overflow ${JSON.stringify(dimensions)}`,
+    )
+  }
+  await page.evaluate(() => delete document.documentElement.dataset.theme)
   await page.setViewportSize({ width: 1280, height: 960 })
 }
 
@@ -161,10 +184,11 @@ async function upload(caption, loseResponses = false) {
       await route.fulfill({ response })
     })
   }
+  await openPointPhotoScreen()
   const picker = page.waitForEvent('filechooser')
   await page
-    .getByRole('button', { name: /^拍照，/ })
-    .first()
+    .locator('.field-result-photos')
+    .getByRole('button', { name: '拍照', exact: true })
     .click()
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
@@ -179,10 +203,12 @@ async function upload(caption, loseResponses = false) {
   }
   await page.getByRole('button', { name: '旋轉 90°', exact: true }).click()
   await snap(`${caption}-editor`)
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page
+    .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
+    .click()
   await page.getByLabel(/照片註記/).fill(caption)
   if (loseResponses === 'offline') await page.context().setOffline(true)
-  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
+  await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
   if (['manual', 'offline'].includes(loseResponses)) {
     await page
       .getByRole('button', { name: '手動重送', exact: true })
@@ -215,7 +241,10 @@ async function upload(caption, loseResponses = false) {
     await page.getByRole('button', { name: '留在這一頁', exact: true }).click()
     await page.getByRole('button', { name: '手動重送', exact: true }).click()
   }
-  await page.getByText('照片已上傳。', { exact: true }).waitFor()
+  await page
+    .locator('.field-result-photos [role="status"]')
+    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .waitFor({ state: 'visible' })
   await page.getByText(caption, { exact: true }).first().waitFor()
   if (loseResponses && loseResponses !== 'offline') {
     await page.unroute(pattern)
@@ -231,14 +260,44 @@ async function upload(caption, loseResponses = false) {
   }
 }
 
+async function openPointPhotoScreen() {
+  const pointTitle = '閥件標示與開關方向'
+  const answer = page
+    .locator('.field-result-heading h2')
+    .filter({ hasText: pointTitle })
+  if (!(await answer.isVisible())) {
+    await page
+      .getByRole('heading', { name: '查核結果', exact: true })
+      .waitFor()
+    const target = page.locator('.field-result-card').filter({
+      has: page.getByRole('heading', { name: pointTitle, exact: true }),
+    })
+    await target.waitFor({ state: 'visible' })
+    assert.equal(await target.count(), 1, `fixture contains ${pointTitle}`)
+    await target
+      .getByRole('button', {
+        name: new RegExp(`^開始作答，項次 \\d+：${pointTitle}$`),
+      })
+      .click()
+  }
+  await answer.waitFor({ state: 'visible' })
+  await page.locator('.field-result-photos').waitFor({ state: 'visible' })
+  const loadedPhotoHeading = page
+    .locator('.field-result-photos')
+    .getByRole('heading', { name: /本項照片（\d+ 張）/ })
+  await loadedPhotoHeading.waitFor({ state: 'visible' })
+  assert.equal(
+    await loadedPhotoHeading.count(),
+    1,
+    'current photo scope is ready',
+  )
+}
+
 async function mainFlow() {
   await page.goto(base)
   await login('field-a')
   await page.getByText('泵房止水閥標示', { exact: true }).click()
-  await page
-    .getByRole('button', { name: /^拍照，/ })
-    .first()
-    .waitFor()
+  await openPointPhotoScreen()
   await snap('01-seeded-field')
   await upload('DEMO-walkthrough', true)
   await snap('02-uploaded')
@@ -302,15 +361,40 @@ async function mainFlow() {
   await page.getByRole('heading', { name: '修改結果', exact: true }).waitFor()
   await snap('07-standard-changed')
   await officePhotos()
+  const voidedTaskId = taskIdFromRoute(page.url())
+  assert.ok(voidedTaskId, 'office photo route contains the current task id')
+  const voidedList = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === `/api/v1/inspection-tasks/${voidedTaskId}/photos` &&
+      url.searchParams.get('voided') === 'true' &&
+      url.searchParams.get('deleted') === 'false'
+    )
+  })
   await page.getByRole('combobox', { name: /照片狀態/ }).selectOption('voided')
-  await page.getByText(/DEMO-walkthrough/).waitFor()
+  const voidedResponse = await voidedList
+  assert.equal(voidedResponse.status(), 200, 'voided photo list GET status')
+  await page.getByText('正在載入照片…', { exact: true }).waitFor({
+    state: 'hidden',
+  })
+  const voidedPhoto = page
+    .locator('.office-photo-card')
+    .filter({ hasText: 'DEMO-walkthrough' })
+  await voidedPhoto.waitFor({ state: 'visible' })
+  await voidedPhoto.getByText('標準變更作廢', { exact: true }).waitFor()
+  assert.equal(
+    await voidedPhoto.getByRole('button', { name: /^編修內業版/ }).count(),
+    0,
+  )
+  assert.equal(
+    await voidedPhoto.getByRole('button', { name: /^刪除照片/ }).count(),
+    0,
+  )
   await snap('08-voided')
   await login('field-a')
   await page.getByText('泵房止水閥標示', { exact: true }).click()
-  await page
-    .getByRole('button', { name: /^拍照，/ })
-    .first()
-    .waitFor()
+  await openPointPhotoScreen()
   await page.getByText(/DEMO-walkthrough/).waitFor({ state: 'hidden' })
   await snap('09-recapture-needed')
   await upload('DEMO-recapture', 'manual')
@@ -325,6 +409,11 @@ async function mainFlow() {
   await page
     .getByRole('heading', { name: 'DEMO-recapture-updated', exact: true })
     .waitFor()
+  assert.equal(
+    await page.evaluate(() => document.activeElement !== document.body),
+    true,
+    'returning to the scoped photo list retains focus',
+  )
   await snap('10b-field-modified')
   await upload('DEMO-offline', 'offline')
   await login('office')
@@ -342,14 +431,18 @@ async function mainFlow() {
   await page
     .getByRole('combobox', { name: /照片狀態/ })
     .selectOption('deleted')
-  await page.getByText(/DEMO-recapture-updated/).waitFor()
-  await page
-    .locator('.office-photo-badge')
-    .filter({
-      hasText: '已刪除',
-    })
-    .first()
-    .waitFor()
+  const deletedPhoto = page
+    .locator('.office-photo-card')
+    .filter({ hasText: 'DEMO-recapture-updated' })
+  await deletedPhoto.getByText('已刪除', { exact: true }).waitFor()
+  assert.equal(
+    await deletedPhoto.getByRole('button', { name: /^編修內業版/ }).count(),
+    0,
+  )
+  assert.equal(
+    await deletedPhoto.getByRole('button', { name: /^刪除照片/ }).count(),
+    0,
+  )
   await snap('12-deleted')
   await login('field-b')
   await page.getByRole('button', { name: /近期已完成/ }).click()
@@ -360,11 +453,13 @@ async function mainFlow() {
   assert.equal(await completed.locator('.badge-success').innerText(), '已完成')
   await snap('13-completed-list')
   await completed.click()
-  await page.getByRole('heading', {
-    name: '設備間試壓紀錄',
-    level: 1,
-    exact: true,
-  }).waitFor()
+  await page
+    .getByRole('heading', {
+      name: '設備間試壓紀錄',
+      level: 1,
+      exact: true,
+    })
+    .waitFor()
   assert.equal(
     await page.locator('.field-detail-hero .badge-success').innerText(),
     '已完成',
@@ -385,7 +480,6 @@ async function mainFlow() {
 }
 
 const API = `${base}/api/v1`
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const CANVAS = 'canvas[aria-label="現場照片與圖層預覽"]'
 const LIBRARY_CAPTION = 'DEMO-ac-library'
 const LAYER_OFF_CAPTION = 'DEMO-ac-layer-off'
@@ -419,16 +513,40 @@ async function setRange(locator, value) {
 }
 
 async function fieldUpload(entry, caption, prepare) {
+  await openPointPhotoScreen()
   const picker = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: entry }).first().click()
+  await page
+    .locator('.field-result-photos')
+    .getByRole('button', { name: entry, exact: true })
+    .click()
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
   await prepare()
-  await page.getByRole('button', { name: '確認', exact: true }).click()
+  await page
+    .getByRole('button', { name: '下一步：歸屬與註記', exact: true })
+    .click()
   await page.getByLabel(/照片註記/).fill(caption)
-  await page.getByRole('button', { name: '上傳現場照片', exact: true }).click()
-  await page.getByText('照片已上傳。', { exact: true }).waitFor()
-  await page.getByText(caption, { exact: true }).first().waitFor()
+  await page.getByRole('button', { name: '上傳這張照片', exact: true }).click()
+  await page
+    .locator('.field-result-photos [role="status"]')
+    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .waitFor({ state: 'visible' })
+  await page
+    .locator('.field-result-photos')
+    .getByText(/照片已上傳：項次 \d+，/)
+    .waitFor()
+  await page.locator('.evidence-photo').filter({ hasText: caption }).waitFor()
+  const [photoRead, coverageRead] = await Promise.all([
+    getJson(`${API}/field/inspection-tasks/${taskIdForChecks}/photos`),
+    getJson(`${API}/field/inspection-tasks/${taskIdForChecks}/evidence`),
+  ])
+  const saved = photoRead.items.find((photo) => photo.caption === caption)
+  assert.ok(saved, `field photo readback contains ${caption}`)
+  const expectedPoint = coverageRead.items
+    .flatMap((item) => item.points)
+    .find((point) => point.title === '閥件標示與開關方向')
+  assert.ok(expectedPoint, 'coverage contains 閥件標示與開關方向')
+  assert.deepEqual(saved.point_ids, [expectedPoint.id])
 }
 
 async function officeCard(caption) {
@@ -527,15 +645,13 @@ async function extendedFlow() {
   // ── 現場：相簿入口、現場編修器只有簡化控制、圖層開關與四角即時預覽 ──
   await login('field-a')
   await page.getByText('泵房止水閥標示', { exact: true }).click()
-  await page
-    .getByRole('button', { name: /^從相簿選，/ })
-    .first()
-    .waitFor()
-  taskIdForChecks = page.url().match(UUID)?.[0] ?? ''
+  await openPointPhotoScreen()
+  await page.getByRole('button', { name: '從相簿選擇', exact: true }).waitFor()
+  taskIdForChecks = taskIdFromRoute(page.url())
   ledger.ok('AC24', 'task id reachable from UI navigation', taskIdForChecks, {
     url: page.url(),
   })
-  await fieldUpload(/^從相簿選，/, LIBRARY_CAPTION, async () => {
+  await fieldUpload('從相簿選擇', LIBRARY_CAPTION, async () => {
     const editor = page.locator('.evidence-editor')
     ledger.equal(
       'AC03',
@@ -640,7 +756,7 @@ async function extendedFlow() {
     'top_right',
   )
   await snap('17-field-library-list')
-  await fieldUpload(/^拍照，/, LAYER_OFF_CAPTION, async () => {
+  await fieldUpload('拍照', LAYER_OFF_CAPTION, async () => {
     await page.getByRole('checkbox', { name: '顯示工程圖層' }).uncheck()
     await settle(page)
   })
@@ -697,13 +813,19 @@ async function extendedFlow() {
   // 完整編修：旋轉、裁切、拉直、亮度、位置、樣式與三欄覆寫。
   await openOfficeEditor(LIBRARY_CAPTION)
   await page.getByRole('tab', { name: '裁切', exact: true }).click()
+  const advancedCrop = page.getByText('進階裁切數值（X、Y、寬、高）', {
+    exact: true,
+  })
+  await advancedCrop.click()
   for (const [key, value] of [
     ['width', 60],
     ['height', 50],
     ['x', 10],
     ['y', 10],
   ]) {
-    await setRange(page.locator(`#office-crop-${key}`), value)
+    const slider = page.locator(`#office-crop-${key}`)
+    await slider.waitFor({ state: 'visible' })
+    await setRange(slider, value)
   }
   await setRange(page.getByRole('slider', { name: /拉直/ }), 5)
   await page.getByRole('button', { name: '向右旋轉 90°', exact: true }).click()

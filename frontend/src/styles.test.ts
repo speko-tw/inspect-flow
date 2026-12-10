@@ -347,6 +347,51 @@ describe('page-level rules that must not flatten the primary button', () => {
   })
 })
 
+describe('field fixed action surfaces', () => {
+  const read = (file: string) => readFileSync(file, 'utf8')
+
+  it('uses an existing opaque surface token for mobile fixed rows', () => {
+    const sources = [
+      read('src/field/field-redesign.css'),
+      read('src/field/evidence/evidence.css'),
+    ]
+    for (const source of sources) {
+      expect(source).not.toMatch(/background:\s*var\(--color-bg\s*\)/)
+      expect(source).toContain('background: var(--color-bg-surface)')
+    }
+    expect(tokens).toContain('--color-bg-surface:')
+  })
+
+  it('gives the primary result action twice the mobile row width', () => {
+    const source = read('src/field/field-redesign.css')
+    expect(source).toMatch(
+      /\.field-result-actions button:last-child\s*\{\s*flex:\s*2;/,
+    )
+    expect(source).toMatch(
+      /\.field-result-actions button:only-child\s*\{\s*flex:\s*1;/,
+    )
+  })
+
+  it('places the disabled correction reason above one mobile button row', () => {
+    const source = read('src/field/field-redesign.css')
+    expect(source).toMatch(
+      /\.field-result-actions\.field-correction-actions:not\(\[hidden\]\):has\(\s*\.field-correction-unchanged\s*\)\s*\{[^}]*grid-template-areas:[\s\S]*?'cancel save'/,
+    )
+    expect(source).toMatch(
+      /@media \(max-width: 640px\)[\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);[\s\S]*?grid-template-areas:[\s\S]*?'hint hint'[\s\S]*?'cancel save'/,
+    )
+    expect(source).toMatch(
+      /\.field-result-area:has\([\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\)\s*\{[^}]*padding-block-end: calc\(7rem \+ env\(safe-area-inset-bottom\)\);/,
+    )
+    expect(source).toMatch(
+      /\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)/,
+    )
+    expect(source).toMatch(
+      /\.field-redesign \.field-result-actions\[hidden\]\s*\{\s*display: none;/,
+    )
+  })
+})
+
 describe('second design review layout rules', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 

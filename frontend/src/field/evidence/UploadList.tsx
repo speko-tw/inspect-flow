@@ -104,8 +104,8 @@ export function UploadList({
                 variant="danger"
               >
                 <p>
-                  這張照片還沒有上傳（{entry.itemTitle}・{entry.targetText}）。
-                  放棄後無法找回，需要時請重新拍攝。
+                  這張照片還沒有上傳（{entry.itemTitle}・{entry.targetText}
+                  ）。放棄後無法找回，需要時請重新拍攝。
                 </p>
               </ConfirmBox>
             )}

@@ -12,6 +12,10 @@
   outline: none;
 }
 
+.evidence-section[data-portaled='true'] {
+  display: none;
+}
+
 .evidence-section h3,
 .evidence-section h4,
 .evidence-section h5 {
@@ -138,17 +142,96 @@
   min-width: 0;
 }
 
-.evidence-editor-bar {
+.evidence-target-segment {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-  align-items: center;
 }
 
-.evidence-editor-bar h2 {
-  margin: 0;
-  font-size: 1.1rem;
-  text-align: center;
+.evidence-overview-explanation {
+  padding: var(--space-3);
+  border-inline-start: 3px solid var(--color-border);
+  background: var(--color-bg-muted);
+}
+
+.evidence-editor-bar {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.evidence-step {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+@media (max-width: 640px) {
+  .field-redesign .evidence-editor > h2,
+  .field-redesign .evidence-target > h2,
+  .field-redesign .evidence-photos-title {
+    scroll-margin-block-end: calc(
+      5rem + env(safe-area-inset-bottom) + var(--space-3)
+    );
+  }
+
+  .field-redesign .evidence-editor-bar,
+  .field-redesign .evidence-target form > .evidence-actions {
+    position: fixed;
+    z-index: 20;
+    inset-inline: 0;
+    inset-block-end: 0;
+    padding: var(--space-3);
+    padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+  }
+
+  .field-redesign .evidence-editor-bar {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .field-redesign .evidence-target form > .evidence-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .field-redesign .evidence-editor-bar button:first-child,
+  .field-redesign
+    .evidence-target
+    form
+    > .evidence-actions
+    button:first-child {
+    flex: 1;
+  }
+
+  .field-redesign .evidence-editor-bar button:last-child,
+  .field-redesign .evidence-target form > .evidence-actions button:last-child {
+    flex: 2;
+  }
+
+  .field-redesign .evidence-confirming .evidence-editor-bar,
+  .field-redesign
+    .evidence-target.evidence-confirming
+    form
+    > .evidence-actions {
+    display: none;
+  }
+
+  .field-redesign .evidence-editor > h2 {
+    margin: 0;
+  }
+
+  .field-redesign .evidence-editor-body,
+  .field-redesign .evidence-target {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+  }
 }
 
 .evidence-editor-body {
@@ -313,10 +396,8 @@
 
 .evidence-target-preview {
   display: block;
-  width: 100%;
-  max-width: 24rem;
-  height: auto;
-  max-height: 16rem;
+  width: 8rem;
+  height: 6rem;
   border-radius: var(--radius-sm);
   object-fit: contain;
 }

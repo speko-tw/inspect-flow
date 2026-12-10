@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { Button } from '../../components/Button'
@@ -51,6 +52,7 @@ import type {
   CoverageItem,
   FieldPhoto,
   LayerLabels,
+  PhotoManagementScope,
 } from './types'
 import { UploadList } from './UploadList'
 import { useUploadQueue } from './useUploadQueue'
@@ -68,6 +70,7 @@ interface Draft {
   captureSource: CaptureSource
   capturedAt: string | null
   edit: EditorState
+  caption: string
 }
 
 /** 確認編修後壓縮好的現場版，只存在記憶體。 */
@@ -89,7 +92,10 @@ type Message = { variant: 'success' | 'error' | 'info'; text: string }
 /** 釋放流程中持有的記憶體（解碼影像與預覽網址）。 */
 function discard(view: View) {
   if (view.kind === 'editor') view.draft.source.release()
-  if (view.kind === 'target') URL.revokeObjectURL(view.processed.previewUrl)
+  if (view.kind === 'target') {
+    view.draft.source.release()
+    URL.revokeObjectURL(view.processed.previewUrl)
+  }
 }
 
 /** 目前流程（編修、選項次、修改）對應的查核項目識別。 */
@@ -125,17 +131,42 @@ export default function EvidenceSection({
   location,
   planArchived = false,
   onUnsavedChange,
+  onCoverageChange,
+  onCaptureReady,
+  onFlowActiveChange,
+  onPhotosChange,
+  photoRefreshKey = 0,
+  photoScope,
+  photoHost,
+  presentation = 'full',
+  onUploadSuccess,
 }: {
   taskId: string
   /** 任務頁統一管理結果與照片的離開提示。 */
-  onUnsavedChange?: (dirty: boolean) => void
+  onUnsavedChange?: (kind: 'upload' | 'edit' | null) => void
   status: TaskStatus
   /** FEV-R09：計畫封存優先於任務的進行中狀態，照片只供查看。 */
   planArchived?: boolean
   projectName: string
   location: { zone_name: string | null; location_text: string | null }
+  onCoverageChange?: (coverage: Coverage) => void
+  onCaptureReady?: (
+    capture: ((target: CaptureTarget, source: CaptureSource) => void) | null,
+  ) => void
+  onFlowActiveChange?: (active: boolean) => void
+  onPhotosChange?: (photos: FieldPhoto[]) => void
+  /** 更正照片後重讀伺服器資料，避免唯讀清單保留舊快照。 */
+  photoRefreshKey?: number
+  photoScope?: PhotoManagementScope | null
+  photoHost?: HTMLElement | null
+  presentation?: 'full' | 'feedback' | 'workflow' | 'scoped'
+  onUploadSuccess?: (
+    target: CaptureTarget,
+    originTarget: CaptureTarget,
+  ) => void
 }) {
   const { user } = useCurrentUser()
+  const visible = status !== 'PENDING'
   const sectionRef = useRef<HTMLElement | null>(null)
   const photosHeading = useRef<HTMLHeadingElement | null>(null)
   // ref 同步鎖住操作，涵蓋送出與重讀，避免 state 尚未重繪時換卡片重送。
@@ -144,12 +175,27 @@ export default function EvidenceSection({
   const cameraInput = useRef<HTMLInputElement | null>(null)
   const libraryInput = useRef<HTMLInputElement | null>(null)
   const pendingTarget = useRef<CaptureTarget | null>(null)
+  const uploadedTarget = useRef<{
+    target: CaptureTarget
+    originTarget: CaptureTarget
+  } | null>(null)
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
+  useEffect(() => {
+    onPhotosChange?.(photos)
+  }, [onPhotosChange, photos])
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   )
   const [reloadKey, setReloadKey] = useState(0)
+  const photoRequestKey = [taskId, photoRefreshKey, reloadKey, visible].join(
+    ':',
+  )
+  const [loadedPhotoRequestKey, setLoadedPhotoRequestKey] = useState<
+    string | null
+  >(null)
+  const photoLoadState =
+    loadedPhotoRequestKey === photoRequestKey ? loadState : 'loading'
   // FEV-R04：初次載入與上傳後重讀共用序號，保留最新的覆蓋與照片。
   const photoReadSeq = useRef(0)
   const currentTask = useRef<string | null>(null)
@@ -162,6 +208,9 @@ export default function EvidenceSection({
     }
   }, [taskId])
   const [view, setView] = useState<View>({ kind: 'home' })
+  useEffect(() => {
+    onFlowActiveChange?.(view.kind !== 'home')
+  }, [onFlowActiveChange, view.kind])
   const [message, setMessage] = useState<Message | null>(null)
   const [abandoning, setAbandoning] = useState(false)
   const [deleting, setDeleting] = useState<DeleteState | null>(null)
@@ -169,6 +218,7 @@ export default function EvidenceSection({
     null,
   )
   const [focusHome, setFocusHome] = useState(0)
+  const focusedHomeRequest = useRef(0)
   const latestView = useRef(view)
   useEffect(() => {
     latestView.current = view
@@ -187,7 +237,6 @@ export default function EvidenceSection({
   }
 
   const canCapture = status === 'IN_PROGRESS' && !planArchived
-  const visible = status !== 'PENDING'
 
   const refresh = useCallback(async () => {
     if (currentTask.current !== taskId) return false
@@ -199,6 +248,7 @@ export default function EvidenceSection({
       ])
       if (requestId !== photoReadSeq.current) return false
       setCoverage(nextCoverage)
+      onCoverageChange?.(nextCoverage)
       setPhotos(nextPhotos)
       setLoadState('ready')
       return true
@@ -211,22 +261,37 @@ export default function EvidenceSection({
       })
       return false
     }
-  }, [taskId])
+  }, [onCoverageChange, taskId])
 
   const queue = useUploadQueue(
     taskId,
     useCallback(() => {
       if (currentTask.current !== taskId) return
       setMessage({ variant: 'success', text: '照片已上傳。' })
+      if (uploadedTarget.current) {
+        onUploadSuccess?.(
+          uploadedTarget.current.target,
+          uploadedTarget.current.originTarget,
+        )
+        uploadedTarget.current = null
+      }
       void refresh()
-    }, [refresh, taskId]),
+    }, [onUploadSuccess, refresh, taskId]),
   )
 
-  const dirty = view.kind !== 'home' || queue.uploads.length > 0
+  const dirtyKind =
+    queue.uploads.length > 0 ||
+    view.kind === 'opening' ||
+    view.kind === 'editor' ||
+    view.kind === 'target'
+      ? 'upload'
+      : view.kind === 'modify'
+        ? 'edit'
+        : null
   useEffect(() => {
-    onUnsavedChange?.(dirty)
-    return () => onUnsavedChange?.(false)
-  }, [dirty, onUnsavedChange])
+    onUnsavedChange?.(dirtyKind)
+    return () => onUnsavedChange?.(null)
+  }, [dirtyKind, onUnsavedChange])
 
   // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
   const failedUpload = queue.uploads.find(
@@ -235,8 +300,9 @@ export default function EvidenceSection({
 
   /** 使用者主動前往失敗列後，聚焦可執行的重送或放棄按鈕。 */
   function goToFailedUpload() {
-    const rows =
-      sectionRef.current?.querySelectorAll<HTMLElement>('[data-upload-id]')
+    const rows = (
+      photoHost ?? sectionRef.current
+    )?.querySelectorAll<HTMLElement>('[data-upload-id]')
     const row = Array.from(rows ?? []).find(
       (element) => element.dataset.uploadId === failedUpload?.localId,
     )
@@ -251,26 +317,52 @@ export default function EvidenceSection({
       .then(([nextCoverage, nextPhotos]) => {
         if (requestId !== photoReadSeq.current) return
         setCoverage(nextCoverage)
+        onCoverageChange?.(nextCoverage)
         setPhotos(nextPhotos)
         setLoadState('ready')
+        setLoadedPhotoRequestKey(photoRequestKey)
       })
       .catch((error: unknown) => {
         if (requestId !== photoReadSeq.current) return
         console.error('Evidence load failed:', error)
         setLoadState('error')
+        setLoadedPhotoRequestKey(photoRequestKey)
       })
     return () => {
       photoReadSeq.current += 1
     }
-  }, [reloadKey, taskId, visible])
+  }, [
+    onCoverageChange,
+    photoRefreshKey,
+    photoRequestKey,
+    reloadKey,
+    taskId,
+    visible,
+  ])
 
   // 回到清單後把焦點放回區塊，鍵盤與讀報器使用者不會迷路。
   useEffect(() => {
-    if (focusHome > 0) sectionRef.current?.focus({ preventScroll: true })
-  }, [focusHome])
+    if (
+      focusHome === 0 ||
+      focusHome <= focusedHomeRequest.current ||
+      view.kind !== 'home'
+    ) {
+      return
+    }
+    if (presentation === 'workflow') return
+    const target =
+      presentation === 'scoped' && photoHost
+        ? (photosHeading.current ?? photoHost)
+        : sectionRef.current
+    revealElement(target)
+    target?.focus({ preventScroll: true })
+    focusedHomeRequest.current = focusHome
+  }, [focusHome, photoHost, photosHeading, presentation, view.kind])
 
   useEffect(() => {
-    if (focusPhotos > 0) photosHeading.current?.focus({ preventScroll: true })
+    if (focusPhotos === 0) return
+    revealElement(photosHeading.current)
+    photosHeading.current?.focus({ preventScroll: true })
   }, [focusPhotos])
 
   const items = useMemo(() => coverage?.items ?? [], [coverage])
@@ -293,13 +385,20 @@ export default function EvidenceSection({
     if (restoreFocus) setFocusHome((value) => value + 1)
   }
 
-  function startCapture(target: CaptureTarget, source: CaptureSource) {
-    if (!canCapture) return
-    setMessage(null)
-    pendingTarget.current = target
-    const input = source === 'camera' ? cameraInput : libraryInput
-    input.current?.click()
-  }
+  const startCapture = useCallback(
+    (target: CaptureTarget, source: CaptureSource) => {
+      if (!canCapture) return
+      setMessage(null)
+      pendingTarget.current = target
+      const input = source === 'camera' ? cameraInput : libraryInput
+      input.current?.click()
+    },
+    [canCapture],
+  )
+
+  useEffect(() => {
+    onCaptureReady?.(canCapture ? startCapture : null)
+  }, [canCapture, onCaptureReady, startCapture])
 
   async function onFile(
     event: ChangeEvent<HTMLInputElement>,
@@ -328,6 +427,7 @@ export default function EvidenceSection({
           captureSource,
           capturedAt,
           edit: INITIAL_EDITOR_STATE,
+          caption: '',
         },
       })
     } catch (error) {
@@ -350,8 +450,7 @@ export default function EvidenceSection({
       })
       const blob = await canvasToJpeg(canvas)
       const sha256 = await sha256Hex(blob)
-      // 原檔不再需要；只留壓縮後的現場版在記憶體。
-      draft.source.release()
+      // 保留解碼來源，讓第二步可以返回第一步繼續編修。
       setView({
         kind: 'target',
         draft,
@@ -379,6 +478,20 @@ export default function EvidenceSection({
           .filter((point) => values.pointIds.includes(point.id))
           .map(pointLabel)
           .join('、')}`
+    const target = {
+      itemId: draft.itemId,
+      pointIds: values.overview ? [] : values.pointIds,
+      overview: values.overview,
+    }
+    const origin = pendingTarget.current ?? target
+    uploadedTarget.current = {
+      target,
+      originTarget: {
+        itemId: origin.itemId,
+        pointIds: [...origin.pointIds],
+        overview: origin.overview,
+      },
+    }
     // 同一個請求物件（同鍵、同檔）會被送出所有嘗試與手動重送。
     queue.enqueue({
       itemTitle: item.title,
@@ -401,6 +514,7 @@ export default function EvidenceSection({
         captureSource: draft.captureSource,
       },
     })
+    draft.source.release()
     // 預覽網址已交給上傳清單管理，這裡不能釋放。
     setView({ kind: 'home' })
     setFocusHome((value) => value + 1)
@@ -513,6 +627,136 @@ export default function EvidenceSection({
   }
 
   function body(): ReactNode {
+    if (
+      (presentation === 'feedback' && view.kind === 'home') ||
+      (presentation === 'workflow' && view.kind === 'home')
+    ) {
+      return (
+        <>
+          {failedUpload && (
+            <Notice autoReveal preserveInputFocus variant="error">
+              <p>
+                照片上傳失敗。
+                {failedUpload.status === 'failed'
+                  ? '請在下方按「手動重送」，照片仍留在這個頁面。'
+                  : '請在下方查看原因，放棄後重新拍攝或改選照片。'}
+              </p>
+              <Button onClick={goToFailedUpload} type="button">
+                {failedUpload.status === 'failed'
+                  ? '前往重試'
+                  : '查看失敗照片'}
+              </Button>
+            </Notice>
+          )}
+          {!failedUpload && message?.variant !== 'success' && message && (
+            <Notice autoReveal preserveInputFocus variant={message.variant}>
+              {message.text}
+            </Notice>
+          )}
+          {queue.uploads.length > 0 && (
+            <UploadList
+              canResend={canCapture}
+              onAbandon={(localId) => {
+                queue.abandon(localId)
+                setFocusHome((value) => value + 1)
+              }}
+              onResend={queue.resend}
+              uploads={queue.uploads}
+            />
+          )}
+        </>
+      )
+    }
+    if (presentation === 'scoped' && view.kind === 'home') {
+      const scopedPhotos = photos.filter((photo) => {
+        if (!photoScope || photo.item_id !== photoScope.itemId) return false
+        return photoScope.pointId === null
+          ? photo.is_overview
+          : !photo.is_overview && photo.point_ids.includes(photoScope.pointId)
+      })
+      const scopedContent = (
+        <>
+          {failedUpload && (
+            <Notice autoReveal preserveInputFocus variant="error">
+              <p>
+                照片上傳失敗。
+                {failedUpload.status === 'failed'
+                  ? '請在下方按「手動重送」，照片仍留在這個頁面。'
+                  : '請在下方查看原因，放棄後重新拍攝或改選照片。'}
+              </p>
+              <Button onClick={goToFailedUpload} type="button">
+                {failedUpload.status === 'failed'
+                  ? '前往重試'
+                  : '查看失敗照片'}
+              </Button>
+            </Notice>
+          )}
+          {!failedUpload && message?.variant !== 'success' && message && (
+            <Notice autoReveal preserveInputFocus variant={message.variant}>
+              {message.text}
+            </Notice>
+          )}
+          {photoLoadState === 'error' && (
+            <ResourceState
+              message="無法讀取照片。"
+              actionLabel="重試"
+              onAction={() => setReloadKey((value) => value + 1)}
+              state="error"
+              title="照片載入失敗"
+            />
+          )}
+          {queue.uploads.length > 0 && (
+            <UploadList
+              canResend={canCapture}
+              onAbandon={(localId) => {
+                queue.abandon(localId)
+                setFocusHome((value) => value + 1)
+              }}
+              onResend={queue.resend}
+              uploads={queue.uploads}
+            />
+          )}
+          {photoLoadState === 'ready' && coverage && photoScope && (
+            <PhotoList
+              headingRef={photosHeading}
+              heading="本項照片"
+              hideGroupHeadings={status === 'COMPLETED'}
+              canChange={canCapture}
+              coverage={coverage}
+              deleting={canCapture ? deleting : null}
+              feedback={photoFeedback}
+              onAskDelete={(photo) => {
+                if (
+                  !canCapture ||
+                  !photo.uploaded_by.is_me ||
+                  mutationInFlight.current
+                )
+                  return
+                setPhotoFeedback(null)
+                setDeleting({ photoId: photo.id, busy: false, error: '' })
+              }}
+              onCancelDelete={() => setDeleting(null)}
+              onConfirmDelete={confirmDelete}
+              onModify={(photo) => {
+                if (
+                  !canCapture ||
+                  !photo.uploaded_by.is_me ||
+                  mutationInFlight.current
+                )
+                  return
+                setPhotoFeedback(null)
+                setMessage(null)
+                setDeleting(null)
+                setView({ kind: 'modify', photo, busy: false, error: '' })
+              }}
+              photos={scopedPhotos}
+              taskId={taskId}
+            />
+          )}
+        </>
+      )
+      return photoHost ? createPortal(scopedContent, photoHost) : scopedContent
+    }
     if (!visible) {
       return (
         <Card>
@@ -549,7 +793,7 @@ export default function EvidenceSection({
       const { draft } = view
       const item = itemOf(draft.itemId)
       return (
-        <>
+        <div className={abandoning ? 'evidence-confirming' : undefined}>
           {item && (
             <PhotoEditor
               busy={view.busy}
@@ -571,7 +815,7 @@ export default function EvidenceSection({
               what="編修中的照片"
             />
           )}
-        </>
+        </div>
       )
     }
     if (canCapture && view.kind === 'target') {
@@ -585,11 +829,24 @@ export default function EvidenceSection({
               initial={{
                 overview: view.draft.overview,
                 pointIds: view.draft.pointIds,
-                caption: '',
+                caption: view.draft.caption,
               }}
               item={item}
               mode="new"
+              confirmingAbandon={abandoning}
               onBack={() => setAbandoning(true)}
+              onReturnToEditor={(values) => {
+                URL.revokeObjectURL(view.processed.previewUrl)
+                setView({
+                  kind: 'editor',
+                  busy: false,
+                  error: '',
+                  draft: {
+                    ...view.draft,
+                    ...values,
+                  },
+                })
+              }}
               onSubmit={submitTarget}
               preview={view.processed.previewUrl}
             />
@@ -661,14 +918,14 @@ export default function EvidenceSection({
             </Notice>
           )
         )}
-        {loadState === 'loading' && (
+        {photoLoadState === 'loading' && (
           <ResourceState
             message="正在取得照片張數與清單。"
             state="loading"
             title="載入照片資料中"
           />
         )}
-        {loadState === 'error' && (
+        {photoLoadState === 'error' && (
           <div className="field-notice field-notice-error" role="alert">
             <p>無法載入照片資料，請稍後再試。</p>
             <Button
@@ -682,7 +939,7 @@ export default function EvidenceSection({
             </Button>
           </div>
         )}
-        {loadState === 'ready' && coverage && (
+        {photoLoadState === 'ready' && coverage && (
           <>
             <CoverageList
               canCapture={canCapture}
@@ -740,10 +997,20 @@ export default function EvidenceSection({
   return (
     <section
       aria-labelledby={
-        visible && view.kind === 'home' ? 'evidence-heading' : undefined
+        visible && presentation === 'full' && view.kind === 'home'
+          ? 'evidence-heading'
+          : undefined
       }
-      aria-label={visible && view.kind === 'home' ? undefined : '照片佐證'}
+      aria-label={
+        visible && presentation === 'full' && view.kind === 'home'
+          ? undefined
+          : '照片佐證'
+      }
       className="evidence-section"
+      data-presentation={presentation}
+      data-portaled={Boolean(
+        photoHost && presentation === 'scoped' && view.kind === 'home',
+      )}
       ref={sectionRef}
       tabIndex={-1}
     >
@@ -784,8 +1051,13 @@ export default function EvidenceSection({
       )}
       {!planArchived && (status === 'COMPLETED' || status === 'CANCELLED') && (
         <Notice variant="info" autoReveal={false}>
-          {status === 'COMPLETED' ? '任務已完成' : '任務已取消'}
-          ，照片只能查看，無法新增、修改或刪除。
+          {status === 'COMPLETED' ? (
+            <>
+              任務已完成；一般新增、修改與刪除已停用。具更正權限者可在查核結果中逐項更正照片註記或現場版。
+            </>
+          ) : (
+            '任務已取消，照片只能查看，無法新增、修改或刪除。'
+          )}
         </Notice>
       )}
       {body()}
