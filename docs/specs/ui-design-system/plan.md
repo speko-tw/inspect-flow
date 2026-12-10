@@ -26,7 +26,7 @@
 | T14 | 建立全站頁尾：第一行版本與「Powered by」＋SPEKO Logo 淺深主題切換（#963 起頁尾不含回報連結），第二行版權行「© 2026–當年 思倍秀有限公司 · Special Kingdom Co. Ltd.」（#997；年份由瀏覽器當年帶入）；保留回報信組字（mailto：路由樣式、網域加部署子路徑、UTC 時間，不含 query／hash／ID）供支援頁（#965）使用；補組字函式、頁尾、CSS 與 App 層測試及真瀏覽器截圖驗收 | `frontend/src/VersionFooter.tsx`、`support.ts`、`reportProblem.ts`、`styles/site-footer.css`、`assets/brand/`、`styles.css`（移除舊頁尾規則）、`styles.test.ts`、對應測試、本規格與計畫 | 既有語意 token；[負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)，規格與實作同一個 PR | UDS-AC20、21 | #948 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
-- 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。
+- 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋（UDS-AC22～AC38 由下方〈#1003 全系統視覺改版：分批計畫〉的各批涵蓋）。
 - 跨規格依賴於建立 task 時填入實際 issue 編號；本草案不預先建立實作 issue。
 
 ## 並行分組
@@ -64,6 +64,11 @@
 | UDS-AC18 | 共用樣式來源與 AdminPage 外殼來源回歸檢查；真瀏覽器 1280 淺色／360 深色逐頁截圖，驗算 hover、焦點、鎖定文字對比及觸控狀態 |
 | UDS-AC20 | 組字函式單元測試（編碼、無 `+`、長度、路由樣式、未對應路徑、UTC 時間、不含 query／hash／ID）；頁尾測試確認無連結與信箱、版權行文案與年份（固定系統時間為 2026 與 2028 兩種），組字測試涵蓋有／無子路徑的「網站」欄；頁尾與 App 層測試（登入、首次設定、404）；真瀏覽器 1280／768／375／360／320、200% 縮放與橫向手機，確認 360 與 320 無水平捲動、版權行不截斷 |
 | UDS-AC21 | CSS 文字測試（三組主題選擇器、無 fixed／sticky、Logo 寬度下限與淨空）；真瀏覽器兩主題截圖；子路徑部署下以請求紀錄證明兩個 Logo 檔載入 |
+| UDS-AC22～AC27 | 按鈕數量與用詞掃描工具（共用基礎批加入，可由 CI 跑）、各頁元件與頁面測試、真瀏覽器 1280 淺色／360 深色截圖；UDS-AC24 另需 iOS Safari 實機（目前 NOT_RUN），驗證點擊數與誤觸率亦為 NOT_RUN |
+| UDS-AC28～AC30 | 真瀏覽器 computed style 掃描（圓角、陰影、字級、間距、徽章）與元件測試；字級與間距的例外白名單逐項核對 |
+| UDS-AC31～AC33 | 元件與頁面測試（當欄重驗、輸入欄高度、搜尋列、表格與列卡、選項控制、主從同步）；1280／375 截圖 |
+| UDS-AC34～AC36 | 元件測試與真瀏覽器：訊息 30 秒不消失、照片非 4:3 原圖不裁切、五類空狀態文案 |
+| UDS-AC37～AC38 | 各主要頁 1280／375 × 淺深色截圖、頁首對比量測、可點區域量測、鍵盤逐項聚焦與送出中連按 |
 
 ## 考慮過但沒採用的做法
 
@@ -90,3 +95,61 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 ### #1000 共用表單重驗
 
 共用欄位錯誤工具集中重驗與過濾，現場作答、新增及編輯帳號共用；既有規劃、專案及範本表單維持各欄的清除生命週期。以多欄錯誤、無效輸入、合法輸入與摘要同步的元件測試驗證 UDS-AC05。
+
+## #1003 全系統視覺改版：分批計畫
+
+依[負責人指示（#1003）](https://github.com/speko-tw/inspect-flow/issues/1003#issuecomment-7557313759)與 #1009 的「先套用新的設計，再整體檢查」，把 spec.md〈全系統視覺規則〉的 UDS-R23～R39 分批落地。批次不是上方 T1～T14 的延伸：開 task 時再依序編為 T15 起、移入任務表，並填 Issue 欄。
+
+**順序**：盤點與規則消歧 → B0 基礎 → B1 既有元件整合加桌機／手機各一個真頁 → B3 殼層 → B4～B9 依責任遷移 → 全系統回歸。沒有 B2：原「按鈕規則落地」拆進各頁批次。
+
+**原則**：
+
+- 每批獨立一個 PR；**一頁只遷移一次**：頁面的改字、順序、版型、危險分級併在該頁所屬批次，不先全站機械改字、再回頭重做同批頁面。
+- 同波寫入責任區不得重疊（來源檔、共用樣式、lockfile、測試資料都算）。
+- 估檔數含測試檔，是靜態推估，**非完全確定**，不能當工期或完成率。
+- 每批驗收：保留既有行為測試，**新增受影響行為的驗收**（不能只改數值斷言，改測試的數值須有對應的行為驗收）；至少 375／1280 × 淺／深色各驗，加現行規格的 360、390、768、667×375、200% 放大與 iOS 鍵盤的適用項；前後對照截圖、對比檢查（UDS-R11）、`make check`。
+
+| 批 | 內容 | 主要改動的檔案 | 估檔數 | 主要對應 AC | 依賴與備註 | 狀態 |
+|---|---|---|---|---|---|---|
+| **盤點** | 盤點修正（路由、狀態清單）、規則消歧（數量矩陣、危險矩陣、例外詞）、同步規格文字；**不改程式** | `docs/specs/` | — | — | 先於所有實作；負責人 2026-12-10 指示套用後才開 B0 | #1003（本 PR） |
+| **B0** | **只做可向下相容的基礎**：token（pressed 淺深值、字級階）、圓角、輸入欄高、斑馬紋、表頭、訊息、徽章；加入**用詞與數量掃描工具**（可由 CI 跑） | `styles.css`、`styles/tokens.css`、`ui/Form.css`、`styles/form-patterns.css`、`components/*.css`、`index.html`、`styles.test.ts`、`styles/tokens.test.ts`、掃描腳本 | 10～14 | UDS-AC22（掃描）、AC25、AC27（pressed）、AC28～AC31、AC34 | 先做；頁首專用焦點環的 token 與計算在此建立 | 待開 task |
+| **B1** | **既有元件整合加補缺**：盤點 `Button`／`.btn-*` 用量後合併；補 `DataTable`、`SegmentedFilter`、`EmptyState`、`BottomBar`、`Thumb`；以一個真桌機頁（專案成員）加一個真手機流程（`/tasks` 清單與一個作答流程，含 BottomBar 與鍵盤）驗證後再擴散，不把 iOS 鍵盤問題留到最後 | `components/*`、`ui/*`、`admin/projects/ProjectDetailPage.tsx`、`field/FieldPage.tsx`、`field/results/FieldResults.tsx`（試點範圍） | 12～18 | UDS-AC22～AC24、AC32、AC33、AC36、AC38 | 依賴 B0；試點失敗就回頭修元件，不進 B3 | 待開 task |
+| **B3** | 殼層與導覽：頁首單列 56（含專用焦點環）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 B1；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
+| **B4a** | 總覽、專案清單、專案首頁、成員、查核項目、分區 | `admin/dashboard/*`、`admin/projects/*`、`admin/projectItems/*`、`admin/planning/ProjectZonesPage.tsx` | 18～24 | UDS-AC22、AC25、AC26、AC32、AC36 | 依賴 B3；一頁一次 | 待開 task |
+| **B4b** | 帳號清單與帳號詳情（標題列動作加危險操作區） | `admin/UsersPage.tsx`、`CursorListSearch.tsx`、`TemporaryPassword.tsx` | 6～10 | UDS-AC22、AC25、AC26、AC32；ADM-AC49 | 依賴 B3；**只動 UsersPage**，與 B9b 不交叉 | 待開 task |
+| **B4c** | 公司、專案角色、操作紀錄 | `admin/CompaniesPage.tsx`、`CompanyReportProfile.tsx`、`admin/roles/*`、`admin/audit-log/*` | 10～14 | UDS-AC22、AC25、AC26、AC32；ADM-AC36、AC37、AC55 | 依賴 B3 | 待開 task |
+| **S1** | **前置：拆 `PlanningPage.tsx`（約 3600 行），無行為變更** | `admin/planning/PlanningPage.tsx` | 6～10 | — | 獨立 PR、純拆檔；可與 B0／B1 並行（不同檔案） | 待開 task |
+| **B5** | 計畫與任務的視覺與按鈕 | `admin/planning/*` | 6～10 | UDS-AC22～AC27；ADM-AC37 | 依賴 S1、B3 | 待開 task |
+| **B6** | 任務結果主從並列加內業照片 | `admin/results/*`、`admin/evidence/*` | 10～14 | UDS-AC33、AC35、AC22、AC26；CMV-AC30、AC33 | 與 B8 共用 `Thumb`／`BottomBar` 但**不共用業務守門**；重跑完成驗證 e2e、更新 demo 截圖（CMV-R19／AC30／AC33） | 待開 task |
+| **B7** | 範本與建議（主從並列加樹） | `admin/templates/*` | 12～16 | UDS-AC22、AC25、AC32、AC33 | 依賴 B3 | 待開 task |
+| **B8** | 現場手機：列卡、底部列、按鈕組、縮圖；B1 試點已做的不重做 | `field/*` | 10～16 | UDS-AC23～AC25、AC27、AC34、AC35 | 需 iOS 實機驗證（UDS-AC24） | 待開 task |
+| **S2** | **前置：拆 `ModulePermissionsPage.tsx`（約 2800 行），無行為變更** | `admin/module-permissions/*` | 6～10 | — | 獨立 PR，可與其他批並行（不同檔案） | 待開 task |
+| **B9a** | 登入、首次設定、設定、錯誤頁 | `auth/*`、`setup/*`、`NotFoundPage.tsx` | 6～10 | UDS-AC23、AC31、AC37 | 依賴 B3 | 待開 task |
+| **B9b** | 新增帳號精靈加既有帳號的模組權限（含委派者受限視圖） | `admin/module-permissions/*`、`admin/people/PeoplePage.tsx` | 6～10 | UDS-AC22、AC23、AC25、AC26；ADM-AC49 | 依賴 S2；與 B4b 不交叉；精靈與既有帳號權限是同一檔案的不同責任，同一 PR 內改 | 待開 task |
+| 隨專案 | 支援頁（support-center） | support-center | — | UDS-AC22、AC25 | 新頁直接套用同一元件版本，不另開改版批 | — |
+| **回歸** | 全系統回歸：狀態清單逐項（空、載入、失敗、無權限、停用、已完成、有缺失、確認展開、錯誤、鍵盤彈出）、全頁截圖、對比、鍵盤 | — | — | UDS-AC22～AC38 | 最後一關；NOT_RUN 項（iOS 實機、點擊數與誤觸率）在此補證據 | 待開 task |
+
+合計約 14 個 PR（含 2 個純拆檔）、160～230 個檔案（含測試），**非完全確定**。
+
+### #1009 試用回饋第二批併入各批
+
+[#1009](https://github.com/speko-tw/inspect-flow/issues/1009) 的試用第 1 輪回饋，第一批（功能錯誤）先修、不等改版；**第二批（畫面類）併入上表各批，同一頁只改一次**，T 編號對應如下：
+
+| 批 | 併入的 #1009 項目 |
+|---|---|
+| B3 | T19-1 |
+| B4a | T21-1、T34-1、T35-1 |
+| B5、B6 | T18-2、T18-3、T19-2、T22-1、T27-1、T31-1 |
+| B8 | T23-1、T24-1、T25-1、T26-1、T27-1、T29-1、T30-1 |
+| B9a | T33-1 |
+
+T27-1 同時列在 B5／B6 與 B8：兩邊各自處理自己頁面上的部分，不互相等待。
+
+### #1003 風險
+
+- **iOS Safari 的 `sticky` 與鍵盤互動未驗證**：UDS-AC24 的實機證據在 B1 試點取得；試點失敗就回頭修元件，不進 B3。
+- **48／44 尺寸基線未經日照、戴手套驗證**，D4（列內 ≤ 2）也未用點擊數與誤觸率驗證；這兩項在回歸批補實測，結果可能推翻 D4。
+- **大檔拆分成本**：`PlanningPage.tsx`、`FieldResults.tsx`、`ModulePermissionsPage.tsx` 都超過千行，S1／S2 與 B6 的成本可能高於估計。
+- **電腦內文 15px 改 16px** 會讓電腦版略大，表格密度要再驗。
+- **手機原型 10／22px 改 8／12／full** 是 token 對齊，未做視覺比對；若負責人認為 10px 才是質感來源，改 token 比改原型便宜。
+- **頁首專用焦點環與 56px 單列**需實測：淺色通用焦點環對比約 2.84:1；手機長姓名不得被擠出視窗。
