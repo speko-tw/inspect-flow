@@ -249,9 +249,8 @@ jobs:
   photo-corrections:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # runner 內容只能在 step 層級使用，暫存目錄因此放在下方各 step。
     env:
-      DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
-      PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
       BACKEND_PORT: 18430
       FRONTEND_PORT: 18431
     steps:
@@ -277,8 +276,14 @@ jobs:
       - run: cd demo && npx playwright install --with-deps chrome
       - name: Real-backend photo corrections and field feedback
         run: demo/scripts/run-photo-corrections-e2e.sh
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
+          PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
       - name: Show isolated demo logs on failure
         if: failure()
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
+          PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
         run: |
           for file in "$DEMO_WORK_DIR"/*.log; do
             if [ -f "$file" ]; then tail -n 100 "$file"; fi
