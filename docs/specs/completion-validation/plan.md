@@ -215,3 +215,12 @@
 - `tests/db/test_task_corrections.py` 重用 HTTP 案例與現有 PostgreSQL 隔離 schema fixture；不以 SQLite 成功代表 PostgreSQL 已驗收。
 
 - 完整 gate 的 ALG-R24 精確事件集合需納入 T5 新增的 `inspection_task.corrected`；只補列已登記事件，保留精確相等斷言。
+
+### #1000 試用修正驗證
+
+T8／T10 補上兩主題選中狀態、同行必填標記、合法值即時清除錯誤及摘要、
+無變動更正與完成後框移除的元件測試。更正測量欄位錯誤綁定欄位識別，
+避免 PATCH 子集合索引在輸入過程變動時跳到另一欄。375px／1280px、
+淺深色以隔離 demo 截圖驗證，不重排現場版面。Safari 本機登入改用
+`--https-local` 的既有 HTTPS proxy，AUT-AC05 cookie 屬性測試與 WebKit
+登入、重整、登出共同驗證；不更動後端 cookie 配置。

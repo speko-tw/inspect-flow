@@ -2,7 +2,7 @@
 
 ## QA 快速上手
 
-1. 在 repo 根目錄執行 `make setup && demo/scripts/start.sh`，開啟 http://localhost:5300；每次啟動都重建 demo，密碼見下方「示範帳號」。
+1. 在 repo 根目錄執行 `make setup`。Safari 使用下方「Safari 本機走查」的 HTTPS；Chrome 可執行 `demo/scripts/start.sh`，開啟 http://localhost:5300；每次啟動都重建 demo，密碼見下方「示範帳號」。
 2. `admin`：管理所有功能；「管理 → 帳號 → 新增帳號」選「現場查核」並加入 DEMO-B，確認臨時密碼與帳號能力。
 3. `demo-manager`：只讀全公司進度；「總覽 → 專案進度／工程師工作量」查看數字與任務。
 4. `demo-office`：規劃專案；「專案 → DEMO-B → 計畫與任務」派出草稿，「查核項目」套用範本，「進度」看完成／待重查。
@@ -59,6 +59,46 @@ BACKEND_PORT=8301 FRONTEND_PORT=5301 demo/scripts/stop.sh
 CI 使用 `demo/scripts/start.sh --seed-only`：只啟動後端並透過 API 建立及回讀
 示範資料，不需要前端依賴；完成後仍須以相同環境設定呼叫 `stop.sh`。
 
+## Safari 本機走查
+
+Safari 不會在 `http://localhost` 保存帶 `__Host-` 前綴的 Secure cookie。
+請使用本機 HTTPS；不要改 cookie 名稱或移除 Secure。
+
+```bash
+# 僅首次需要；由操作者安裝並信任本機根憑證。
+brew install mkcert
+mkcert -install
+# 只綁 127.0.0.1，不需要區網 IP，也不開放給其他裝置。
+demo/scripts/start.sh --https-local
+```
+
+開啟 `https://localhost:5300/tasks`，使用下方示範帳號登入。重新整理後應維持
+登入，登出後再開任務頁應返回登入頁。若顯示憑證警告，先確認這台電腦已信任
+mkcert 根憑證。自動化 WebKit 可使用 `ignoreHTTPSErrors` 驗證本機流程，
+但這不取代 Safari 的系統憑證信任驗收。
+
+此開關僅控制 demo 的 Vite HTTPS，後端仍綁本機並透過同源 `/api` proxy 存取。
+正式與 demo 後端一律保留 `__Host-inspectflow_session`、`Secure`、`HttpOnly`、
+`SameSite=Strict`、`Path=/` 且不設 Domain；不新增不安全 cookie 模式。
+
+自動 WebKit 驗收（先重建隔離 demo；只使用指定埠）：
+
+```bash
+DEMO_WORK_DIR=/private/tmp/inspectflow-1000-demo \
+BACKEND_PORT=18400 FRONTEND_PORT=15400 \
+demo/scripts/start.sh --https-local
+npm ci --prefix demo
+DEMO_BASE_URL=https://localhost:15400 \
+DEMO_WORK_DIR=/private/tmp/inspectflow-1000-demo \
+DEMO_SCREENSHOTS_DIR=/private/tmp/inspectflow-1000-shots \
+node demo/e2e/field-form-feedback.mjs
+```
+
+需先透過 `demo/node_modules/.bin/playwright install webkit` 安裝對應引擎。
+腳本驗證安全 cookie、登入後重整與登出，並以真後端送出漏填再修正的作答；
+保存 375px／1280px、淺色／深色的選中、欄位錯誤、已修正及無變動更正畫面。
+結果在指定截圖目錄的 `result.json`；每次重跑先重建 demo，避免沿用已寫入結果。
+
 ## HTTPS 手機走查
 
 需安裝 `mkcert` 並在這台電腦信任它的本機根憑證：
@@ -75,7 +115,7 @@ HTTPS 網址。iPhone 首次使用時，依 iOS「設定 → 一般 → 關於�
 設定」信任 mkcert 根憑證；根憑證路徑可用 `mkcert -CAROOT` 查詢。請勿將
 私鑰或根憑證複製到 repo。
 
-不用手機時，以 `http://localhost:5300/tasks` 開啟後切換瀏覽器為 375px 寬。
+不用手機時，Safari 改用上方 `--https-local`，開啟 HTTPS 網址後切換為 375px 寬。
 
 ## 示範帳號
 

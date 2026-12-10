@@ -78,6 +78,7 @@ export default function TaskDetail({
   const inDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const [resultDirty, setResultDirty] = useState(false)
   const [photoDirty, setPhotoDirty] = useState(false)
+  const [actionFeedback, setActionFeedback] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const [task, setTask] = useState<FieldTaskDetail | null>(null)
@@ -233,7 +234,11 @@ export default function TaskDetail({
               />
             </div>
           </Card>
-          <section className="field-action-panel" aria-label="任務操作">
+          <section
+            className="field-action-panel"
+            aria-label="任務操作"
+            hidden={task.status === 'COMPLETED' && !actionFeedback}
+          >
             <h2 className="visually-hidden">任務操作</h2>
             <Card className="field-action-card">
               <StartAction
@@ -241,6 +246,7 @@ export default function TaskDetail({
                 title={heading}
                 back={back}
                 onTask={setTask}
+                onFeedbackChange={setActionFeedback}
                 onListChange={onListChange}
                 onUnauthorized={() =>
                   navigate(ROUTES.login.path, {

@@ -84,3 +84,42 @@ export function fieldErrorMessage(
     UNKNOWN_FIELD_ERROR_MESSAGE
   )
 }
+
+/**
+ * UDS-R07：只清除已通過本地重驗的欄位，未知伺服器規則繼續保留。
+ * 呼叫端把同一份結果交給欄旁錯誤與摘要，避免兩處顯示不同步。
+ */
+export function revalidateFieldErrors(
+  errors: Record<string, string>,
+  valid: (key: string, code: string) => boolean,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(errors).filter(([key, code]) => !valid(key, code)),
+  )
+}
+
+/** 必填文字與長度依 Unicode 字元計算，和後端保持一致。 */
+export function validFieldText(
+  value: string,
+  maximum: number,
+  required = true,
+): boolean {
+  const normalized = value.trim()
+  return (
+    (!required || normalized.length > 0) &&
+    [...normalized].length <= maximum &&
+    !value.includes('\0')
+  )
+}
+
+/** 原生表單共用重驗：格式、範圍與空白仍不合法時保留錯誤。 */
+export function clearValidControlError(
+  errors: Record<string, string>,
+  key: string,
+  control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+): Record<string, string> {
+  const valid =
+    control.validity.valid &&
+    (!control.required || Boolean(control.value.trim()))
+  return revalidateFieldErrors(errors, (field) => field === key && valid)
+}

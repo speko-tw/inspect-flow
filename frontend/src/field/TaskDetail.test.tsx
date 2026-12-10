@@ -288,7 +288,11 @@ describe('現場任務詳情', () => {
       vi.fn(async () => Response.json({ ...detail, status })),
     )
     renderDetail()
-    expect(await screen.findByText(message)).toBeInTheDocument()
+    await screen.findByText('依圖面查核')
+    if (status === 'COMPLETED') {
+      expect(screen.queryByText(message)).toBeNull()
+      expect(screen.queryByRole('region', { name: '任務操作' })).toBeNull()
+    } else expect(screen.getByText(message)).toBeInTheDocument()
     expect(screen.getByText(label)).toBeInTheDocument()
     if (status === 'COMPLETED') {
       expect(screen.getByText(label)).toHaveClass('badge', 'badge-success')
@@ -319,7 +323,7 @@ describe('現場任務詳情', () => {
         ),
       )
       const { container } = renderDetail()
-      await screen.findByText('查核已完成，可查看需求。')
+      await screen.findByText('依圖面查核')
       const badges = container.querySelector('.field-detail-badges')!
       const defect = within(badges as HTMLElement).queryByText(
         STATUS_BADGES.HAS_DEFECTS.label,

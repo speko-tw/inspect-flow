@@ -1,3 +1,4 @@
+import { clearValidControlError } from '../ui/fieldErrors'
 import {
   Fragment,
   useCallback,
@@ -1729,6 +1730,7 @@ function UserDetailsForm({
   const [expiresOn, setExpiresOn] = useState(user.account_expires_on ?? '')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const focusedErrorAttempt = useRef(0)
   const dirty = Boolean(
     username !== user.username ||
     email !== (user.email ?? '') ||
@@ -1742,7 +1744,9 @@ function UserDetailsForm({
   }, [dirty, onDirtyChange])
 
   useEffect(() => {
-    if (!errorAttempt) return
+    // 只有再次送出才跳到錯誤欄位，修正其他欄位時保留游標。
+    if (!errorAttempt || focusedErrorAttempt.current === errorAttempt) return
+    focusedErrorAttempt.current = errorAttempt
     const firstError = [
       'user-edit-username',
       'user-edit-email',
@@ -1840,11 +1844,13 @@ function UserDetailsForm({
               name="username"
               onChange={(event) => {
                 setUsername(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.username
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(
+                    fieldErrors,
+                    'username',
+                    event.target,
+                  ),
+                )
               }}
               required
               value={username}
@@ -1863,11 +1869,9 @@ function UserDetailsForm({
               name="email"
               onChange={(event) => {
                 setEmail(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.email
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'email', event.target),
+                )
               }}
               required
               type="email"
@@ -1887,11 +1891,9 @@ function UserDetailsForm({
               name="name-zh"
               onChange={(event) => {
                 setNameZh(event.target.value)
-                setFieldErrors((current) => {
-                  const next = { ...current }
-                  delete next.nameZh
-                  return next
-                })
+                setFieldErrors(
+                  clearValidControlError(fieldErrors, 'nameZh', event.target),
+                )
               }}
               required
               value={nameZh}

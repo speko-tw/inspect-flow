@@ -189,6 +189,8 @@
 }
 
 .field-redesign .field-result-options button[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  box-shadow: inset 0 0 0 2px var(--color-selection);
   border-color: var(--color-selection);
   background: var(--color-selected-bg);
   font-weight: 700;
@@ -573,4 +575,14 @@
 .field-redesign .field-result-proxy {
   display: grid;
   gap: var(--space-2);
+}
+
+.field-redesign .field-result-options button[aria-pressed='true']::before {
+  margin-inline-end: var(--space-2);
+  content: '✓' / '';
+}
+
+/* 完成任務保留狀態競爭的錯誤處理，但空操作區不佔版面。 */
+.field-redesign .field-action-panel[hidden] {
+  display: none;
 }
