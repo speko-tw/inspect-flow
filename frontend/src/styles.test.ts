@@ -381,7 +381,16 @@ describe('field fixed action surfaces', () => {
       /@media \(max-width: 640px\)[\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);[\s\S]*?grid-template-areas:[\s\S]*?'hint hint'[\s\S]*?'cancel save'/,
     )
     expect(source).toMatch(
-      /\.field-result-area:has\([\s\S]*?\.field-correction-actions:not\(\[hidden\]\) \.field-correction-unchanged[\s\S]*?\)\s*\{[^}]*padding-block-end: calc\(7rem \+ env\(safe-area-inset-bottom\)\);/,
+      new RegExp(
+        [
+          String.raw`\.field-result-area:has\(`,
+          String.raw`[\s\S]*?\.field-correction-actions:not\(\[hidden\]\)`,
+          String.raw` \.field-correction-unchanged[\s\S]*?\)\s*\{[^}]*`,
+          String.raw`padding-block-end: calc\(\s*`,
+          String.raw`var\(--field-action-bar-height\)`,
+          String.raw` \+ env\(safe-area-inset-bottom\)\s*\);`,
+        ].join(''),
+      ),
     )
     expect(source).toMatch(
       /\.field-result-actions\.field-correction-actions:not\(\[hidden\]\)/,
@@ -783,6 +792,35 @@ describe('named row rules', () => {
     expect(declarationsOf('.roles-table tbody th')['white-space']).toBe(
       'nowrap',
     )
+  })
+})
+
+describe('T23 fixed actions reserve the entire footer', () => {
+  it('shares one action height including safe area with the footer', () => {
+    const footer = readFileSync('src/styles/site-footer.css', 'utf8')
+    const field = readFileSync('src/field/field-redesign.css', 'utf8')
+    expect(footer).toContain('--field-action-bar-height: 5rem;')
+    expect(footer).toContain('--field-action-bar-tall-height: 7rem;')
+    expect(footer).toContain(
+      '--field-action-bar-height: var(--field-action-bar-tall-height)',
+    )
+    expect(footer).toMatch(
+      /:root:has\(\.field-result-actions:not\(\[hidden\]\)\) \.site-footer/,
+    )
+    expect(footer).toMatch(
+      new RegExp(
+        [
+          String.raw`padding-block-end: calc\([\s\S]*?`,
+          String.raw`var\(--field-action-bar-height\)[\s\S]*?`,
+          String.raw`env\(safe-area-inset-bottom\)`,
+        ].join(''),
+      ),
+    )
+    expect(field).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
+    expect(field).toContain('var(--field-action-bar-height)')
+    const evidence = readFileSync('src/field/evidence/evidence.css', 'utf8')
+    expect(evidence).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
+    expect(evidence).toContain('var(--field-action-bar-height)')
   })
 })
 

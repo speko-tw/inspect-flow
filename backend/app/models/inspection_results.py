@@ -40,7 +40,7 @@ class InspectionResult(AuditMixin, TimestampedBase):
         nullable=False, default=1, server_default="1"
     )
     # KD-51、CMV-R22：沿用照片的四欄快照結構，不能依賴日後的 User 資料。
-    # name_zh、company_name、department、is_external_collaborator。
+    # 顯示四欄另加內部 user_id，讓更正者不取代填寫者；舊資料不猜身分。
     recorded_by_snapshot: Mapped[dict] = mapped_column(
         JSON(none_as_null=True), nullable=False
     )

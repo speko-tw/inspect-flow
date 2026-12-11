@@ -118,7 +118,7 @@ def _invalid(path: str, code=FieldErrorCode.INVALID):
     )
 
 
-def _reason(raw: str | None, *, required: bool = False) -> str | None:
+def _reason(raw: str | None, *, required: bool = True) -> str | None:
     reason = raw.strip() or None if raw is not None else None
     if required and reason is None:
         raise _invalid("/reason", FieldErrorCode.REQUIRED)
@@ -264,7 +264,6 @@ def correct_result(db, task_id, point_id, user, raw):
     entries = raw.get("measurements", [])
     known = {field.source_field_id: field for field in definitions}
     seen = set()
-    numeric = False
     for i, entry in enumerate(entries):
         key = entry["field_id"]
         if key not in known:
@@ -274,8 +273,7 @@ def correct_result(db, task_id, point_id, user, raw):
                 f"/measurements/{i}/field_id", FieldErrorCode.DUPLICATE
             )
         seen.add(key)
-        numeric |= known[key].field_type == "number"
-    reason = _reason(raw.get("reason"), required=numeric)
+    reason = _reason(raw.get("reason"), required=True)
     merged = {entry["field_id"]: entry["value"] for entry in entries}
     for row in old:
         merged.setdefault(row.source_field_id, row.value)
@@ -324,8 +322,13 @@ def correct_result(db, task_id, point_id, user, raw):
         if str(key) not in new_values:
             db.delete(row)
     result.revision += 1
+    # 舊快照尚無身分鍵時，在第一次更正前保存原作答人的鍵；不改姓名。
+    if "user_id" not in result.recorded_by_snapshot:
+        result.recorded_by_snapshot = {
+            **result.recorded_by_snapshot,
+            "user_id": str(result.updated_by),
+        }
     result.updated_by = user.id
-    result.recorded_by_snapshot = _identity(db, user)
     result.updated_at = utc_now()
     db.flush()
     return serialize_results(db, [result], user.id)[0]

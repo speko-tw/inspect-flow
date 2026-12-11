@@ -10,6 +10,7 @@ import { identityText, timeText } from './ResultHistory'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import {
   correctResult,
+  FollowUpPhotoError,
   registerFollowUp,
   readHistory,
   type FollowUp,
@@ -161,16 +162,7 @@ export function ResultEditor({
         invalid.comment =
           result.outcome === 'NA' ? '請填寫不適用原因。' : '請填寫註解。'
       }
-      const numericChanged = point.measurement_fields.some(
-        (field, index) =>
-          field.field_type === 'number' &&
-          measurements[index].value !==
-            (result.measurements.find((value) => value.field_id === field.id)
-              ?.value ?? ''),
-      )
-      if (numericChanged && !reason.trim()) {
-        invalid.reason = '更正數字實測值時，請填寫更正原因。'
-      }
+      if (!reason.trim()) invalid.reason = '請填寫更正原因。'
     }
     pendingErrorFocus.current = true
     setErrors(invalid)
@@ -218,7 +210,17 @@ export function ResultEditor({
       }
       onSaved()
     } catch (caught) {
-      if (caught instanceof HttpError && caught.fields?.length) {
+      if (
+        !correction &&
+        (caught instanceof FollowUpPhotoError ||
+          (caught instanceof HttpError &&
+            caught.status === 422 &&
+            caught.code?.startsWith('evidence.')))
+      ) {
+        setError(
+          '照片格式或內容不符合規則，請改選 JPEG、PNG 或 WebP 照片後再試。',
+        )
+      } else if (caught instanceof HttpError && caught.fields?.length) {
         const mapped = mapFieldErrors(caught.fields, [
           { path: '/outcome', key: 'outcome' },
           { path: '/note', key: 'note' },
@@ -407,9 +409,7 @@ export function ResultEditor({
                 </div>
               ))}
               <div className="admin-results-field">
-                <label htmlFor="correct-reason">
-                  更正原因（更正數字實測值時必填）
-                </label>
+                <label htmlFor="correct-reason">更正原因（必填）</label>
                 <textarea
                   {...attributes('reason')}
                   id="correct-reason"

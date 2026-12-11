@@ -165,6 +165,7 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
     changed = w["field"].patch(
         _path(w),
         json={
+            "reason": "測試更正原因",
             "expected_revision": 1,
             "comment": "新註解",
             "measurements": [
@@ -201,22 +202,38 @@ def test_partial_result_history_snapshot_actor_and_unchanged(
     db_session.commit()
     for body, code, status in (
         (
-            {"expected_revision": 2, "comment": "新註解"},
+            {
+                "reason": "測試更正原因",
+                "expected_revision": 2,
+                "comment": "新註解",
+            },
             "correction_unchanged",
             422,
         ),
         (
-            {"expected_revision": 1, "comment": "衝突"},
+            {
+                "reason": "測試更正原因",
+                "expected_revision": 1,
+                "comment": "衝突",
+            },
             "revision_conflict",
             409,
         ),
         (
-            {"expected_revision": 2, "outcome": "NA"},
+            {
+                "reason": "測試更正原因",
+                "expected_revision": 2,
+                "outcome": "NA",
+            },
             "correction_not_allowed",
             422,
         ),
         (
-            {"expected_revision": 2, "severity": None},
+            {
+                "reason": "測試更正原因",
+                "expected_revision": 2,
+                "severity": None,
+            },
             "correction_not_allowed",
             422,
         ),
@@ -296,6 +313,7 @@ def test_original_inspector_follows_completion_identity_key(
         response = client.patch(
             _path(w),
             json={
+                "reason": "測試更正原因",
                 "expected_revision": revision,
                 "comment": f"更正 {revision}",
             },
@@ -337,7 +355,12 @@ def test_member_proxy_original_inspector_is_resolved_at_correction_time(
     assert completed.status_code == 200, completed.text
     # 管理員（內業）不是原檢查人，被代登者本人才是。
     response = w["field_two"].patch(
-        _path(w), json={"expected_revision": 1, "comment": "本人更正"}
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "本人更正",
+        },
     )
     assert response.status_code == 200, response.text
     row = db_session.scalars(select(TaskCorrection)).one()
@@ -389,7 +412,12 @@ def test_proxied_member_removed_is_not_original_until_added_again(
     db_session.commit()
     assert _member_id(db_session, w["project"], proxied) != old_id
     response = w["field_two"].patch(
-        _path(w), json={"expected_revision": 1, "comment": "重新加入後更正"}
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "重新加入後更正",
+        },
     )
     assert response.status_code == 200, response.text
     assert _history(w)["items"][-1]["is_original_inspector"] is True
@@ -436,7 +464,12 @@ def test_numbers_reason_matrix_and_partial_field_validation(
         "原文字",
     }
     invalid = w["field"].patch(
-        _path(w), json={"expected_revision": 2, "na_reason": "不適用"}
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 2,
+            "na_reason": "不適用",
+        },
     )
     assert invalid.status_code == 422
     assert invalid.json()["error"]["fields"] == [
@@ -444,14 +477,26 @@ def test_numbers_reason_matrix_and_partial_field_validation(
     ]
     assert (
         w["field"]
-        .patch(_path(w, 1), json={"expected_revision": 1, "comment": " "})
+        .patch(
+            _path(w, 1),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 1,
+                "comment": " ",
+            },
+        )
         .status_code
         == 422
     )
     assert (
         w["field"]
         .patch(
-            _path(w, 2), json={"expected_revision": 1, "na_reason": "尚未施作"}
+            _path(w, 2),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 1,
+                "na_reason": "尚未施作",
+            },
         )
         .status_code
         == 200
@@ -470,7 +515,12 @@ def test_access_status_and_history_permission_matrix(
     for client in (w["reader"], w["outsider"]):
         assert (
             client.patch(
-                _path(w), json={"expected_revision": 1, "comment": "改"}
+                _path(w),
+                json={
+                    "reason": "測試更正原因",
+                    "expected_revision": 1,
+                    "comment": "改",
+                },
             ).status_code
             == 403
         )
@@ -485,7 +535,12 @@ def test_access_status_and_history_permission_matrix(
     )
     db_session.commit()
     response = w["reader"].patch(
-        _path(w), json={"expected_revision": 1, "comment": "內業更正"}
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "內業更正",
+        },
     )
     assert response.status_code == 200, response.text
     assert _history(w)["items"][0]["is_original_inspector"] is False
@@ -499,7 +554,14 @@ def test_access_status_and_history_permission_matrix(
     }
     assert (
         w["admin"]
-        .patch(_path(w), json={"expected_revision": 2, "comment": "管理更正"})
+        .patch(
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 2,
+                "comment": "管理更正",
+            },
+        )
         .status_code
         == 200
     )
@@ -518,7 +580,14 @@ def test_access_status_and_history_permission_matrix(
     db_session.commit()
     assert (
         w["reader"]
-        .patch(_path(w), json={"expected_revision": 3, "comment": "拒絕"})
+        .patch(
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 3,
+                "comment": "拒絕",
+            },
+        )
         .status_code
         == 403
     )
@@ -531,7 +600,12 @@ def test_access_status_and_history_permission_matrix(
         task.cancellation_reason = "取消" if state == "CANCELLED" else None
         db_session.commit()
         response = w["admin"].patch(
-            _path(w), json={"expected_revision": 3, "comment": "拒絕"}
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 3,
+                "comment": "拒絕",
+            },
         )
         assert response.status_code == 409, response.text
     task.status = "COMPLETED"
@@ -542,7 +616,14 @@ def test_access_status_and_history_permission_matrix(
     db_session.commit()
     assert (
         w["admin"]
-        .patch(_path(w), json={"expected_revision": 3, "comment": "拒絕"})
+        .patch(
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 3,
+                "comment": "拒絕",
+            },
+        )
         .status_code
         == 409
     )
@@ -559,7 +640,12 @@ def test_caption_conflict_noop_and_report_reference(
         register_report_reference_checker(lambda db, photo: True)
         url = _photo_path(w) + "/caption"
         response = w["field_two"].put(
-            url, json={"expected_caption": "原註記", "caption": "新註記"}
+            url,
+            json={
+                "reason": "測試更正原因",
+                "expected_caption": "原註記",
+                "caption": "新註記",
+            },
         )
         assert response.status_code == 200, response.text
         assert _history(w)["items"][0]["is_original_inspector"] is False
@@ -569,7 +655,12 @@ def test_caption_conflict_noop_and_report_reference(
             ("新註記", None, 200),
         ):
             response = w["field"].put(
-                url, json={"expected_caption": expected, "caption": caption}
+                url,
+                json={
+                    "reason": "測試更正原因",
+                    "expected_caption": expected,
+                    "caption": caption,
+                },
             )
             assert response.status_code == status, response.text
             if status == 409:
@@ -775,7 +866,12 @@ def test_result_audit_failure_rolls_back_values_version_and_history(
     monkeypatch.setattr(service, "record_audit_event", fail_after_event)
     with pytest.raises(RuntimeError, match="after audit"):
         w["field"].patch(
-            _path(w), json={"expected_revision": 1, "comment": "失敗"}
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 1,
+                "comment": "失敗",
+            },
         )
     assert _history(w)["items"] == []
     assert _logs(w) == []
@@ -799,7 +895,12 @@ def test_concurrent_corrections_one_winner_and_paginated_constant_queries(
     def request(client):
         ready.wait(timeout=10)
         return client.patch(
-            _path(w), json={"expected_revision": 1, "comment": "競爭更正"}
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": 1,
+                "comment": "競爭更正",
+            },
         )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -808,7 +909,12 @@ def test_concurrent_corrections_one_winner_and_paginated_constant_queries(
     assert len(_logs(w)) == 1
     for rev in range(2, 7):
         response = w["field"].patch(
-            _path(w), json={"expected_revision": rev, "comment": f"更正 {rev}"}
+            _path(w),
+            json={
+                "reason": "測試更正原因",
+                "expected_revision": rev,
+                "comment": f"更正 {rev}",
+            },
         )
         assert response.status_code == 200, response.text
     from tests.api.query_count import select_count
@@ -858,7 +964,12 @@ def test_completed_cannot_add_delete_cancel_or_correct_missing_result(
     )
     missing = _path(w).rsplit("/", 1)[0] + "/" + str(uuid4())
     response = w["field"].patch(
-        missing, json={"expected_revision": 1, "comment": "不可新增"}
+        missing,
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "不可新增",
+        },
     )
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "resource.not_found"
@@ -875,7 +986,11 @@ def test_completed_cannot_add_delete_cancel_or_correct_missing_result(
     assert foreign is not None
     response = w["field"].patch(
         _path(w).rsplit("/", 1)[0] + "/" + str(foreign),
-        json={"expected_revision": 1, "comment": "其他項次"},
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "其他項次",
+        },
     )
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "resource.not_found"
@@ -888,7 +1003,12 @@ def test_completed_cannot_add_delete_cancel_or_correct_missing_result(
     row.void_reason = "STANDARD_CHANGED"
     db_session.commit()
     response = w["field"].patch(
-        _path(w), json={"expected_revision": 1, "comment": "不能新增"}
+        _path(w),
+        json={
+            "reason": "測試更正原因",
+            "expected_revision": 1,
+            "comment": "不能新增",
+        },
     )
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == (
@@ -981,6 +1101,7 @@ def test_correction_photo_lock_keeps_fev_reason(
     caption = w["field"].put(
         _photo_path(w) + "/caption",
         json={
+            "reason": "測試更正原因",
             "expected_caption": "原註記",
             "caption": "拒絕",
         },
@@ -1010,7 +1131,11 @@ def test_replacement_replay_before_mutable_checks_after_authorization(
     elif drift == "caption":
         changed = w["field_two"].put(
             _photo_path(w) + "/caption",
-            json={"expected_caption": "原註記", "caption": "後來註記"},
+            json={
+                "reason": "測試更正原因",
+                "expected_caption": "原註記",
+                "caption": "後來註記",
+            },
         )
         assert changed.status_code == 200, changed.text
     else:
@@ -1060,7 +1185,11 @@ def test_photo_correction_access_and_state_matrix(
             return _replacement(w, client=client)
         return client.put(
             _photo_path(w) + "/caption",
-            json={"expected_caption": "原註記", "caption": "拒絕"},
+            json={
+                "reason": "測試更正原因",
+                "expected_caption": "原註記",
+                "caption": "拒絕",
+            },
         )
 
     for client in (w["reader"], w["outsider"]):
@@ -1140,7 +1269,11 @@ def test_concurrent_caption_and_field_version_preserve_both_changes(
             return _replacement(w)
         return w["field_two"].put(
             _photo_path(w) + "/caption",
-            json={"expected_caption": "原註記", "caption": "並行註記"},
+            json={
+                "reason": "測試更正原因",
+                "expected_caption": "原註記",
+                "caption": "並行註記",
+            },
         )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1189,3 +1322,86 @@ def test_concurrent_replacement_idempotency_key_creates_one_correction(
         assert responses[0].json() == responses[1].json()
     assert len(_history(w)["items"]) == len(_logs(w)) == 1
     assert len(list(w["root"].iterdir())) == 2
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_trial_correction_preserves_answerer_in_active_and_voided_results(
+    db_session, make_client, monkeypatch, tmp_path, legacy
+):
+    """更正者只進歷史，不能改寫填寫者與其本人旗標。"""
+    from app.db.clock import utc_now
+
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    result = db_session.scalar(
+        select(InspectionResult).where(
+            InspectionResult.source_point_id == w["points"][0].source_point_id
+        )
+    )
+    original = dict(result.recorded_by_snapshot)
+    if legacy:
+        result.recorded_by_snapshot = {
+            k: v for k, v in original.items() if k != "user_id"
+        }
+        db_session.commit()
+    response = w["admin"].patch(
+        _path(w),
+        json={
+            "expected_revision": 1,
+            "comment": "內業更正",
+            "reason": "依原始紀錄複核",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["recorded_by"] == {
+        "name_zh": original["name_zh"],
+        "is_me": False,
+    }
+    active = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task_id']}/results"
+    )
+    assert active.status_code == 200, active.text
+    answer = active.json()["items"][0]["points"][0]["result"]
+    assert answer["recorded_by"] == {
+        "name_zh": original["name_zh"],
+        "is_me": True,
+    }
+    assert _history(w)["items"][0]["corrected_by"]["name_zh"] == (
+        w["admin_user"].name_zh
+    )
+    result.voided_at = utc_now()
+    result.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+    old = w["admin"].get(
+        f"/api/v1/inspection-tasks/{w['task_id']}/voided-results"
+    )
+    assert old.status_code == 200, old.text
+    assert old.json()["items"][0]["recorded_by"] == {
+        "name_zh": original["name_zh"],
+        "is_me": False,
+    }
+
+
+@pytest.mark.parametrize("target", ["result", "caption", "field"])
+@pytest.mark.parametrize("reason", [None, "", "  "])
+def test_trial_every_new_correction_requires_reason(
+    db_session, make_client, monkeypatch, tmp_path, target, reason
+):
+    """各更正路徑均拒絕新空原因，不把選填歷史當成新寫入規則。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    if target == "result":
+        body = {"expected_revision": 1, "comment": "新註解"}
+        if reason is not None:
+            body["reason"] = reason
+        response = w["admin"].patch(_path(w), json=body)
+    elif target == "caption":
+        body = {"expected_caption": "原註記", "caption": "新註記"}
+        if reason is not None:
+            body["reason"] = reason
+        response = w["admin"].put(_photo_path(w) + "/caption", json=body)
+    else:
+        response = _replacement(w, reason=reason or "")
+    assert response.status_code == 422, response.text
+    assert {"path": "/reason", "code": "field.required"} in (
+        response.json()["error"]["fields"]
+    )
+    assert _history(w)["items"] == []

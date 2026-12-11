@@ -243,6 +243,8 @@ async function changeCaption(target, value, expectedStatus = 200) {
     .first()
     .getByLabel('照片註記', { exact: true })
     .fill(value)
+  // #1009 T31：只改註記也必填更正原因。
+  await target.getByLabel(/更正原因/).fill('E2E 複核後調整註記')
   const saved = target.waitForResponse(
     (r) => r.request().method() === 'PUT' && r.url().endsWith('/caption'),
   )

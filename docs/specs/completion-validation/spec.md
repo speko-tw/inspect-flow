@@ -37,7 +37,7 @@
 - 現場人員開始查核後，逐一打開每個查核項次：看標準、填實測值、選結果、需要時補嚴重度與註解、拍照；每個項次存好就看得到進度。
 - 現場人員按「完成查核」，畫面先說明完成後不能重開、有幾項不符合；伺服器核實後才完成；若缺資料，畫面指出缺哪個項次的哪個欄位。
 - 任務有不符合項次時照常完成，清單與詳情標示「有缺失」。
-- 完成後發現資料有誤，現場或內業在完成後更正註解、原因、文字或數字實測值、照片註記或換一張現場版照片（更正數字與換照片要填更正原因），留下更正紀錄，任務仍是已完成。
+- 完成後發現資料有誤，現場或內業在完成後更正註解、原因、文字或數字實測值、照片註記或換一張現場版照片（所有新增更正都要填更正原因），留下更正紀錄，任務仍是已完成。
 - 內業在任務結果頁看到所有不符合項次，登記「已改善」或「改善中」的複查結果（說明必填、已改善要附照片）；全部改善後仍標示「有缺失」，清單另外顯示「已改善 n／n」。
 - 內業修改專案查核項目並選「要」重新查核後，該項目的舊結果與照片標示「標準變更作廢」並保留，現場補查後再完成。
 
@@ -57,7 +57,7 @@
 | CMV-R08 | 完成驗證**必須**核實照片覆蓋：結果為符合或不符合的項次，有效非總覽照片數**必須**達該項次需求快照的 `min_count`（至少 1）；結果為不適用的項次照片選填，不要求覆蓋；總覽照片、已刪除與已作廢的照片不計入。覆蓋數**必須**沿用 `field-evidence` 的覆蓋計算，不得另寫第二份。 | 必須／不得 | [KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)（不適用照片選填）、`field-evidence` FEV-R04；不適用豁免的套用位置為規格設計（D7） |
 | CMV-R09 | 完成**必須**只由伺服器判定：完成端點不接受也不讀取前端回報的任何結果、覆蓋數或「已齊全」旗標，只收 CMV-R22 的兩個選填代登欄位；系統**必須**另提供唯讀的完成預檢，與完成端點共用同一個驗證函式；驗證失敗**必須**整筆不寫入（任務維持原狀、計畫不變），並一次回傳**全部**缺項，每項指出項目、項次與欄位；成功時在同一交易寫入完成者與時間（含代登欄位）並重算 Plan 狀態；完成與作答的並行**必須**序列化。 | 必須 | [PR-01](../../intents/02-principles.md#pr-01)、[PR-16](../../intents/02-principles.md#pr-16)、[SM-Q06](../state-machines/spec.md#sm-q06)、[STM-R10](../state-machines/spec.md#需求)；預檢端點、缺項格式與序列化方式為規格設計（D6、D8） |
 | CMV-R10 | 任務含「不符合」結果時，只要資料齊全就**必須**可以完成，嚴重度不阻擋完成；完成後任務清單與詳情**必須**明顯標示「有缺失」。「有缺失」是旗標、不是狀態值，**必須**由目前有效（未作廢）的不符合結果即時推導，不另存欄位；`defect_count` 為 0 時不顯示紅色「有缺失」標籤。全部不符合都登記「已改善」後仍標示「有缺失」（結果是歷史事實），另外顯示「已改善 n／n」（CMV-R14；負責人裁定 [CMV-Q11](#cmv-q11)）。 | 必須 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[STM-R10](../state-machines/spec.md#需求)、[負責人裁定（2026-10-10，第 15 題）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)、[負責人直接指示（2026-10-10，#106）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)；即時推導為規格設計（D9） |
-| CMV-R11 | 任務完成後，具更正權限的使用者（現場與內業皆得）**得**更正資料；更正**不得**使任務離開已完成狀態、不要求重新完成。可更正的範圍**必須**是：結果的註解、不適用原因、文字與數字實測值，以及照片的註記與現場版；**不得**更正結果與嚴重度（要改判斷只能走 KD-55 重新查核），也**不得**補拍或刪除照片。更正**必須**記錄更正者的身分快照、時間與改了什麼（前後值）；更正數字實測值與取代現場版**必須**填更正原因，其餘更正的原因選填。更正者不是完成紀錄中的原檢查人時，紀錄**必須**能分辨出來；原檢查人依完成時記錄的身分鍵判定：非代登為完成者身分鍵，代登為實際檢查人身分鍵；只有外部姓名而無身分鍵時不以顯示名稱比對；原檢查人重簽屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)（0.8.x）。取代現場版**必須**遵守 `field-evidence` 的已核發報告引用保護（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）。 | 得／必須／不得 | [KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[STM-R03](../state-machines/spec.md#需求)、[IP-R08](../inspection-planning/spec.md#需求)、[負責人裁定（2026-10-10，第 7、8 題，含更正原因必填的條件）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)；原檢查人的比對方式與紀錄方式為規格設計（D10、D11、D21、D24） |
+| CMV-R11 | 任務完成後，具更正權限的使用者（現場與內業皆得）**得**更正資料；更正**不得**使任務離開已完成狀態、不要求重新完成。可更正的範圍**必須**是：結果的註解、不適用原因、文字與數字實測值，以及照片的註記與現場版；**不得**更正結果與嚴重度（要改判斷只能走 KD-55 重新查核），也**不得**補拍或刪除照片。更正**必須**記錄更正者的身分快照、時間與改了什麼（前後值）；所有新增更正**必須**填寫去除前後空白後非空的更正原因；既有缺原因紀錄顯示「（舊紀錄，未記錄原因）」。更正者不是完成紀錄中的原檢查人時，紀錄**必須**能分辨出來；原檢查人依完成時記錄的身分鍵判定：非代登為完成者身分鍵，代登為實際檢查人身分鍵；只有外部姓名而無身分鍵時不以顯示名稱比對；原檢查人重簽屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)（0.8.x）。取代現場版**必須**遵守 `field-evidence` 的已核發報告引用保護（報告引用僅阻擋刪除與現場版替換，不阻擋依 FEV-R03、R10 整理內業版）。 | 得／必須／不得 | [KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[STM-R03](../state-machines/spec.md#需求)、[IP-R08](../inspection-planning/spec.md#需求)、[負責人裁定（2026-10-10，第 7、8 題，含更正原因必填的條件）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)；原檢查人的比對方式與紀錄方式為規格設計（D10、D11、D21、D24） |
 | CMV-R12 | 系統**不得**提供重新開啟已完成任務的端點，也**不得**取消已完成任務；需要重新查核只能走 KD-55（內業修改專案查核項目並選「要」）。本規格不新增任何會令 `COMPLETED` Task 離開完成狀態的端點。 | 不得 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[STM-R13](../state-machines/spec.md#需求)、[IP-R08](../inspection-planning/spec.md#需求) |
 | CMV-R13 | 內業**得**對已完成任務中、目前有效的「不符合」結果登記複查，附說明與照片；清單與詳情**必須**顯示改善狀態。本規格**不得**做限期提醒、逾期、自動通知，**不得**依標準值自動判定改善結果；改善登記不改變原結果、嚴重度與任務完成。複查結果分 `IMPROVED`、`NOT_IMPROVED` 兩種，說明一律**必須**填；登記 `IMPROVED` **必須**附至少一張照片，`NOT_IMPROVED` 照片選填；登記只增不改，最新一筆決定改善狀態（`OPEN`、`NOT_IMPROVED`、`IMPROVED`）；**只**在任務已完成時可登記，進行中的任務不可登記。`NOT_IMPROVED` 的畫面用語為「改善中」。 | 得／必須／不得 | [KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[負責人裁定（2026-10-10，第 9、10、13 題）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)；照片張數規則以外的只增不改與三種狀態、畫面用語為規格設計（D12、D13） |
 | CMV-R14 | 任務清單與詳情**必須**顯示改善狀態，內業結果頁逐項次顯示改善狀態；作廢結果不計入。呈現所需的 Task 回應新增欄位 `has_defects`、`defect_count`、`improved_count` 是對 `inspection-planning` 契約的範圍變更，依負責人直接指示在本 PR 落地（[IP-R15](../inspection-planning/spec.md#需求)；[CMV-Q10](#cmv-q10)）。計數只納入目前有效結果；作廢結果不計入 `defect_count` 或 `improved_count`。全部不符合都已改善後 `has_defects` 仍為真，畫面另外顯示「已改善 n／n」（[CMV-Q11](#cmv-q11)）。待補查項次須獨立顯示，不併入缺失或改善計數；缺失為 0 時不顯示紅色缺失標籤。報告端如何呈現屬 `report-delivery`，本規格只保證資料可讀（以結果與快照為準）。 | 必須 | [KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)；欄位名稱為規格設計（D9） |
@@ -80,7 +80,7 @@
 | 實測值（資料表 `result_measurements`） | `result_id`、`source_field_id`（快照實測欄位穩定識別）、`value`（字串，保存使用者輸入的文字）、`unit`（作答時由快照複製，文字欄位為空）；`(result_id, source_field_id)` 唯一。 |
 | 改善登記（資料表 `result_follow_ups`） | `result_id`、`outcome`（`IMPROVED`、`NOT_IMPROVED`）、`note`（必填）、建立者（含身分快照）與時間；只增不改不刪。改善狀態由最新一筆推導，不另存。 |
 | 改善照片 | 沿用 `field-evidence` 的 `Evidence` 與兩版模型，新增可空的 `result_id`、`follow_up_id`；沒有項次對應、不是總覽，因此不計入任何項次的覆蓋數。T6 以 migration 加欄位。 |
-| 更正紀錄（資料表 `task_corrections`） | `task_id`、`target_type`（`RESULT`、`PHOTO_CAPTION`、`PHOTO_FIELD_VERSION`）、目標識別（項次或照片）、`before`／`after`（JSON 文字，只含被更正的欄位；照片現場版只記雜湊與大小，不含儲存鍵）、`reason`（更正數字實測值與取代現場版時必填，其餘選填）、更正者（含身分快照）與時間；「更正者是否為原檢查人」在更正時依完成紀錄中的身分鍵判定並保存；非代登以完成者身分鍵為準，代登以實際檢查人身分鍵為準；只有外部姓名而無身分鍵時不得以顯示名稱比對，任務重開再完成後不改寫既有判定。 |
+| 更正紀錄（資料表 `task_corrections`） | `task_id`、`target_type`（`RESULT`、`PHOTO_CAPTION`、`PHOTO_FIELD_VERSION`）、目標識別（項次或照片）、`before`／`after`（JSON 文字，只含被更正的欄位；照片現場版只記雜湊與大小，不含儲存鍵）、`reason`（新增更正一律必填；舊紀錄可空）、更正者（含身分快照）與時間；「更正者是否為原檢查人」在更正時依完成紀錄中的身分鍵判定並保存；非代登以完成者身分鍵為準，代登以實際檢查人身分鍵為準；只有外部姓名而無身分鍵時不得以顯示名稱比對，任務重開再完成後不改寫既有判定。 |
 | 任務完成資訊（`inspection_tasks` 新增欄位） | `proxy_entry`（布林，預設 `false`）、`actual_inspector`（姓名文字，可空，100 字元內；`proxy_entry` 為真時必填）、`actual_inspector_identity_type`（`PROJECT_MEMBER` 或 `EXTERNAL`）、`actual_inspector_project_member_id`（成員身分鍵；外部檢查人為空）、`actual_inspector_user_id`（該成員對應的使用者鍵，供原檢查人判定；外部檢查人為空）。只有 `EXTERNAL` 時以外部標記與保存的姓名組成身分資料，不作姓名相等比對。任務開始者與完成者的身分快照欄位屬 [#550](https://github.com/speko-tw/inspect-flow/issues/550)。 |
 
 規則：
@@ -151,8 +151,8 @@
 
 **完成後更正請求**（皆要求 Task 為 `COMPLETED`、Plan 未封存、呼叫者具 `inspection_task.correct`）：
 
-- `PATCH .../results/{point_id}`：`expected_revision`（必填）、`comment`、`na_reason`、`measurements`（只列要改的 `field_id`）、`reason`（更正含數字實測值時必填，否則選填，上限 200 字元）；只改有帶的欄位，其餘不變；帶 `outcome` 或 `severity` 一律拒絕；更正後的內容仍須符合欄位允許矩陣（例如不符合的註解不能改成空白）；更正成功版本加 1。
-- `PUT .../photos/{photo_id}/caption`：`caption`、`expected_caption`（目前註記，無註記為 `null`）、`reason`（選填）。
+- `PATCH .../results/{point_id}`：`expected_revision`（必填）、`comment`、`na_reason`、`measurements`（只列要改的 `field_id`）、`reason`（必填，去除前後空白後非空，上限 200 字元）；只改有帶的欄位，其餘不變；帶 `outcome` 或 `severity` 一律拒絕；更正後的內容仍須符合欄位允許矩陣（例如不符合的註解不能改成空白）；更正成功版本加 1。
+- `PUT .../photos/{photo_id}/caption`：`caption`、`expected_caption`（目前註記，無註記為 `null`）、`reason`（必填）。
 - `PUT .../photos/{photo_id}/field-version`：multipart，欄位同 `field-evidence` 的上傳（`file`、`sha256`、標頭冪等鍵、選填 `field_edit`），另帶 `expected_sha256`（目前現場版的雜湊）與必填 `reason`（上限 200 字元）；被已核發報告引用的照片拒絕取代（呼叫 `field-evidence` 登記的引用檢查）。
 - 內容與現值完全相同時回「更正無變動」，不寫更正紀錄、不寫稽核事件、不加版本（與 [ALG-R09](../audit-log/spec.md) 的「前後相同不寫紀錄」一致）；`expected_*` 與目前值不符回「版本衝突」，回應帶目前內容，資料不變。
 
@@ -284,7 +284,7 @@
 | D18 | 欄位錯誤統一使用 api-conventions 的頂層 `error.fields[{path, code}]`（API-R10～API-R13）；前端依 JSON Pointer `path` 對應欄位並聚焦，沒有可定位路徑時顯示一般錯誤並保留草稿 | 滿足 PR-19 的「可定位錯誤顯示在欄位旁」與「不臆測位置」 |
 | D19 | 兩個稽核事件代碼，皆填 `project_id`（ALG-R24）；結果每次儲存不寫稽核事件（建立與修改者、時間已在資料列上）；更正無變動時不寫事件 | 高頻寫入會淹沒稽核；只有更正與改善登記是事後的、需要追溯的操作；符合 ALG-R09 的無變動不寫 |
 | D20 | 畫面配置、文案、顏色與互動細節 | 實作前依原型關卡由負責人核可後定案 |
-| D21 | 更正請求本文與並行：結果更正帶 `expected_revision`，註記帶 `expected_caption`，現場版取代帶 `expected_sha256`；不符回「版本衝突」；內容相同回「更正無變動」；更正數字實測值與取代現場版時更正原因必填，其餘選填 | 與作答共用同一種並行策略，更正才不會悄悄覆蓋別人剛改的內容；無變動不寫紀錄符合 ALG-R09 |
+| D21 | 更正請求本文與並行：結果更正帶 `expected_revision`，註記帶 `expected_caption`，現場版取代帶 `expected_sha256`；不符回「版本衝突」；內容相同回「更正無變動」；所有新增更正的更正原因必填 | 與作答共用同一種並行策略，更正才不會悄悄覆蓋別人剛改的內容；無變動不寫紀錄符合 ALG-R09 |
 | D22 | 欄位允許矩陣與空值規則（必填缺漏或空白歸 `required`，不屬於該結果的欄位歸 `not_allowed`，不適用的空實測值視為未填） | 讓每種結果的資料形狀只有一種合法寫法，完成驗證與畫面錯誤定位才不會各說各話 |
 | D23 | 完成端點的選填欄位 `proxy_entry`（布林）、`actual_inspector`（文字，100 字元內）、`actual_inspector_identity_type` 與 `actual_inspector_project_member_id`：代登必填實際檢查人；專案成員使用 ProjectMember id，外部人員用 `EXTERNAL` 加姓名；未代登不得帶代登身分資料。先於完成缺項驗證，錯誤指到欄位；值隨完成寫入 `inspection_tasks` | KD-51 規定代登須提供實際檢查人；以身分鍵避免同名判定的細節依負責人直接指示（#881）；欄位名稱與上限為規格設計 |
 | D24 | 「原檢查人」依任務完成紀錄中的身分鍵判定：非代登時使用完成者身分鍵；代登時使用實際檢查人的 ProjectMember id。只有 `EXTERNAL` 與姓名時不得以顯示名稱比對。更正時依該完成紀錄判定並保存 `is_original_inspector`，任務重開再完成不改寫舊紀錄 | 完成紀錄的身分鍵可判定同一人；相同顯示名稱不足以證明同一人；保存更正時的判定避免任務重開後改寫歷史；重簽屬 #77；代登判定依[負責人直接指示（#881）](https://github.com/speko-tw/inspect-flow/issues/881#issuecomment-7335408095) |
@@ -394,3 +394,25 @@ CMV-AC13：沒有更改內容（包含只填更正原因）時停用「儲存更
 - 規格澄清（#1003，全系統視覺規則）：CMV-R01、R18、R19、AC30、AC33 補明結果仍初始不選、底部操作列依 UDS-R24、結果頁改主從並列只改版面不改行為（只有「登記複查」「更正」入口、不新增刪除結果）、有缺失的顏色依 UDS-R31；R11、R15 的業務規則不變。
 - 範圍變更（協調者工作單，#1004）：既有現場任務詳情補完成者、實際檢查人與代登標記；完成後摘要顯示同一紀錄，新增 CMV-AC37。不新增端點或更動完成寫入規則。
 - 規格澄清（#1006）：完成預檢實測錯誤不以陣列索引推測欄名；錯誤再次發生仍揭露，照片失敗列與固定列安全區沿用 CMV-R18、FEV-R15。
+
+### 試用第1輪功能澄清（#1009 第一批）
+
+- CMV-R05、R06、R11、R22：完成後更正不改寫原作答者快照或本人旗標。
+  作答快照另存內部 user_id，對外仍只回姓名與 is_me；更正者保存在更正歷史。
+  舊快照無身分鍵時，首次更正前保存原作答列保留的身分，不猜測已遺失資料。
+- CMV-R11、D10、D21、AC13、AC14：所有新更正（註解、不適用原因、
+  文字／數字實測、照片註記、現場版取代）均要求原因；前後端都驗非空與200字
+  上限。既有缺原因紀錄顯示「（舊紀錄，未記錄原因）」。上述新增規則優先於
+  舊裁定紀錄中的選填描述，裁定歷程保留，不改寫歷史紀錄。
+- CMV-R13、AC18：改善上傳沿用現場前端的解碼、長邊2560縮放、JPEG重編碼
+  及metadata清理；支援瀏覽器可解碼的JPEG、PNG、WebP，捕捉時間於清理前讀取。
+  解碼或後端影像422要明示照片格式／內容問題，原檔不得直接上傳。
+- CMV-R18、AC27：作答儲存成功後，即使預檢讀取失敗也進入預檢頁，
+  清除舊預檢內容並停用完成；提供重新讀取，重試不得再次送出答案。
+  儲存後結果清單重讀失敗不得以整頁錯誤遮蔽預檢，應保留內容並就地提示、
+  提供只重讀清單的重試；是否可完成仍依預檢回應判定。
+- CMV-R18、AC27：更正成功提示位於操作附近並捲入視窗，隨後的標題移焦不得
+  把提示推出畫面；手機固定操作列以共用CSS列高變數加安全區保留內容與頁尾
+  空間，頁尾三行可完整捲入。這是功能遮擋修正，不改視覺系統。
+
+以上依 #1009 第一批工作單同步，未新增結果狀態、端點或更正範圍。

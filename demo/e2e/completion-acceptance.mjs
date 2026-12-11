@@ -812,6 +812,8 @@ try {
   await page.getByRole('button', { name: '更正結果' }).click()
   await page.getByRole('heading', { name: '更正結果' }).waitFor()
   await page.getByLabel('註解').fill('DEMO 內業更正：補充施工位置。')
+  // #1009 T31：所有更正都必填原因。
+  await page.getByLabel(/更正原因/).fill('DEMO 內業補充施工位置。')
   await page.getByRole('button', { name: '儲存更正' }).click()
   await page.getByText('已儲存更正。').waitFor()
   await page.locator('summary', { hasText: '更正紀錄' }).click()

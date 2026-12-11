@@ -361,6 +361,7 @@ export default function FieldResults({
   )
   const viewKey = `${screen}:${selected}:${screen === 'detail' && editing}`
   const previousViewKey = useRef(viewKey)
+  const savedCorrectionReveal = useRef(false)
 
   useEffect(() => {
     onScreenChange?.(screen === 'list' ? 'list' : 'work')
@@ -404,12 +405,16 @@ export default function FieldResults({
 
   async function refresh() {
     setLoading(true)
-    setLoadError('')
     try {
       const result = await fetchFieldResults(task.id)
       setTable(result)
+      setLoadError('')
     } catch {
-      setLoadError('無法載入查核結果，請重新整理後再試。')
+      setLoadError(
+        table
+          ? '無法更新結果清單，請重新讀取；已儲存的答案不受影響。'
+          : resultCopy.loadError,
+      )
     } finally {
       setLoading(false)
     }
@@ -559,11 +564,7 @@ export default function FieldResults({
     resultCorrectionChanged ||
     changedCaptionPhotos.length > 0 ||
     Boolean(replacementPhoto)
-  const numericCorrection = changedFields.some(
-    (field) => field.field_type === 'number',
-  )
-  const correctionReasonRequired =
-    numericCorrection || Boolean(replacementPhoto)
+  const correctionReasonRequired = true
   const correctionChanged = correctionContentChanged
   const correctionTextPath =
     current?.result?.outcome === 'NA' ? '/na_reason' : '/comment'
@@ -591,6 +592,11 @@ export default function FieldResults({
   useEffect(() => {
     if (previousViewKey.current === viewKey) return
     previousViewKey.current = viewKey
+    // 成功提示已由 Notice 就地揭露，不再讓標題捲動把它移出視窗。
+    if (savedCorrectionReveal.current) {
+      savedCorrectionReveal.current = false
+      return
+    }
     const heading = screenHeadingRef.current
     revealElement(heading, 'start')
     heading?.focus({ preventScroll: true })
@@ -896,7 +902,10 @@ export default function FieldResults({
       setActualInspector('')
       setScreen('check')
     } catch {
-      setError('無法取得完成前檢查，請稍後再試。')
+      // 答案可能已儲存，讀取失敗不能迫使用者再送一次答案。
+      setCheck(null)
+      setScreen('check')
+      setError('無法取得完成前檢查，請重新讀取。')
     }
   }
 
@@ -1158,6 +1167,7 @@ export default function FieldResults({
         failureContext = null
       }
 
+      savedCorrectionReveal.current = true
       flushConfirmedPhotoCorrections()
       setEditing(false)
       setPhotoCorrectionDirty(false)
@@ -1246,8 +1256,9 @@ export default function FieldResults({
     }
   }
 
-  if (loading) return <p role="status">正在載入查核結果…</p>
-  if (loadError)
+  // 重讀失敗仍保留畫面，避免已儲存答案後的預檢被整頁錯誤蓋住。
+  if (loading && !table) return <p role="status">正在載入查核結果…</p>
+  if (loadError && !table)
     return (
       <div className="field-result-area">
         <Notice variant="error">{loadError}</Notice>
@@ -1334,7 +1345,19 @@ export default function FieldResults({
   return (
     <section className="field-result-area" ref={rootRef}>
       {!onUnsavedChange && <ResultLeaveGuard active={dirty} />}
-      {notice && <Notice>{notice}</Notice>}
+      {loadError && (
+        <Notice variant="error" autoReveal={false}>
+          <p>{loadError}</p>
+          <Button
+            variant="secondary"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            重新讀取結果清單
+          </Button>
+        </Notice>
+      )}
+      {notice && notice !== '已儲存更正。' && <Notice>{notice}</Notice>}
       {error &&
         (!['請檢查標示的欄位。', '請先選擇查核結果。'].includes(error) ||
           Object.keys(fieldErrors).length > 0) && (
@@ -1845,7 +1868,14 @@ export default function FieldResults({
           <h2 ref={screenHeadingRef} tabIndex={-1}>
             完成前檢查
           </h2>
-          {check?.ready ? (
+          {!check ? (
+            <Button
+              variant="secondary"
+              onClick={() => void openCompletionCheck()}
+            >
+              重新讀取完成前檢查
+            </Button>
+          ) : check.ready ? (
             <>
               <Notice>
                 ✓ 都齊了，按下方「確認完成」送出。
@@ -2232,6 +2262,9 @@ export default function FieldResults({
               )}
             </section>
             {canCorrectResults && <p>更正會留下紀錄，且不會重新查核。</p>}
+            {!editing && notice === '已儲存更正。' && (
+              <Notice>{notice}</Notice>
+            )}
             {canCorrectResults &&
               (editing ? (
                 <>
@@ -2462,7 +2495,9 @@ export default function FieldResults({
                           </p>
                         )
                       })}
-                      {row.reason && <p>原因：{row.reason}</p>}
+                      <p>
+                        原因：{row.reason?.trim() || '（舊紀錄，未記錄原因）'}
+                      </p>
                       <p>
                         更正者：
                         {row.corrected_by.name_zh ?? '未提供姓名'}

@@ -174,7 +174,8 @@
   .field-redesign .evidence-target > h2,
   .field-redesign .evidence-photos-title {
     scroll-margin-block-end: calc(
-      5rem + env(safe-area-inset-bottom) + var(--space-3)
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
     );
   }
 
@@ -231,7 +232,9 @@
 
   .field-redesign .evidence-editor-body,
   .field-redesign .evidence-target {
-    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+    padding-block-end: calc(
+      var(--field-action-bar-height) + env(safe-area-inset-bottom)
+    );
   }
 }
 

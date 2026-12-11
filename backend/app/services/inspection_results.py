@@ -124,7 +124,10 @@ def serialize_results(
             "revision": result.revision,
             "recorded_by": {
                 "name_zh": result.recorded_by_snapshot["name_zh"],
-                "is_me": result.updated_by == user_id,
+                "is_me": result.recorded_by_snapshot.get(
+                    "user_id", str(result.updated_by)
+                )
+                == str(user_id),
             },
             "updated_at": format_utc(result.updated_at),
         }
@@ -453,6 +456,8 @@ def write_result(
     values, measurements = validate_result(raw, definitions)
     company = db.get(Company, user.company_id) if user.company_id else None
     identity = {
+        # 更正會更新 updated_by；填寫者身分需隨作答快照獨立固定。
+        "user_id": str(user.id),
         "name_zh": user.name_zh,
         "company_name": company.name if company else None,
         "department": user.department,

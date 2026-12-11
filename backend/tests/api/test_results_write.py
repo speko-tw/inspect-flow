@@ -872,6 +872,7 @@ def test_non_assignee_updates_actual_actor_without_replacing_creator(
     assert row.created_by == world["field_user"].id
     assert row.updated_by == world["field_user_two"].id
     assert row.recorded_by_snapshot == {
+        "user_id": str(world["field_user_two"].id),
         "name_zh": world["field_user_two"].name_zh,
         "company_name": company.name,
         "department": world["field_user_two"].department,

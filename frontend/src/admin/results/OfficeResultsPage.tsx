@@ -135,6 +135,7 @@ function ResultsContent({
   const [editor, setEditor] = useState<'follow-up' | 'correction' | null>(null)
   const [notice, setNotice] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
+  const savedNoticeReveal = useRef(false)
   useEffect(() => {
     let active = true
     void Promise.all([
@@ -180,6 +181,10 @@ function ResultsContent({
     }
   }, [task.id, canReadPhotos, version])
   useEffect(() => {
+    if (savedNoticeReveal.current) {
+      savedNoticeReveal.current = false
+      return
+    }
     if (selectedId || editor) {
       revealElement(heading.current, 'start')
       heading.current?.focus({ preventScroll: true })
@@ -272,7 +277,6 @@ function ResultsContent({
           此任務於逐項結果上線前完成，沒有逐項結果。
         </Notice>
       )}
-      {notice && <Notice preserveInputFocus>{notice}</Notice>}
       {sheet && !legacy && !editor && !selection && (
         <>
           <div className="admin-results-filters">
@@ -455,6 +459,7 @@ function ResultsContent({
               </details>
             )}
           </article>
+          {notice && <Notice preserveInputFocus>{notice}</Notice>}
           {writable && loadedVersion === version && (
             <div className="admin-results-actions">
               {canFollowUp && selection.point.result?.outcome === 'FAIL' && (
@@ -490,6 +495,7 @@ function ResultsContent({
             onDirtyChange={onDirtyChange}
             onCancel={() => setEditor(null)}
             onSaved={() => {
+              savedNoticeReveal.current = true
               setEditor(null)
               setNotice(
                 editor === 'follow-up' ? '已儲存複查。' : '已儲存更正。',

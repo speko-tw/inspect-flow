@@ -1,4 +1,20 @@
 import { collectPages, request } from '../../http'
+import {
+  canvasToJpeg,
+  loadImageSource,
+  renderFieldVersion,
+  sha256Hex,
+  type ImageSource,
+} from '../../field/evidence/imageEdit'
+import { readCaptureTime } from '../../field/evidence/captureTime'
+
+/** 解碼或重新編碼失敗時，讓表單指出照片內容問題而非一般儲存失敗。 */
+export class FollowUpPhotoError extends Error {
+  constructor() {
+    super('照片格式或內容無法處理，請改選 JPEG、PNG 或 WebP 照片。')
+    this.name = 'FollowUpPhotoError'
+  }
+}
 
 /** CMV-R22：歷程使用寫入時的身分快照，不回查目前帳號。 */
 export type Identity = {
@@ -108,17 +124,27 @@ export async function uploadFollowUpPhoto(
   file: File,
   uploadKey: string,
 ): Promise<{ id: string }> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    await file.arrayBuffer(),
-  )
-  const sha256 = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
+  let source: ImageSource | undefined
+  let prepared: Blob
+  let capturedAt: string | null
+  try {
+    source = await loadImageSource(file)
+    capturedAt = await readCaptureTime(file)
+    // 與現場共用縮放／JPEG／metadata 清理，不能把原檔送給只收 JPEG 的 API。
+    prepared = await canvasToJpeg(
+      renderFieldVersion(source, { rotation: 0, brightness: 0 }),
+    )
+  } catch {
+    throw new FollowUpPhotoError()
+  } finally {
+    source?.release()
+  }
+  const sha256 = await sha256Hex(prepared)
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', prepared, 'photo.jpg')
   form.append('sha256', sha256)
   form.append('capture_source', 'library')
+  if (capturedAt) form.append('captured_at', capturedAt)
   return request(
     `/inspection-tasks/${taskId}/results/${pointId}/follow-up-photos`,
     {
