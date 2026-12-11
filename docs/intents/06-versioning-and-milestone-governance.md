@@ -71,7 +71,7 @@ Phase N 對應 Milestone 0.N.x；Phase 與能力的對應以本文件路線圖�
 <a id="roadmap"></a>
 ## 3. Pre-1.0 路線圖
 
-**依據**：負責人決定（2026-09-26）；本路線圖依負責人裁定（[#375](https://github.com/speko-tw/inspect-flow/issues/375)，2026-10-04）；簡易部署提前依 [#758](https://github.com/speko-tw/inspect-flow/issues/758)（2026-10-27）；離線上傳佇列與重載恢復移至 0.7.x 依 [#811](https://github.com/speko-tw/inspect-flow/issues/811)；客戶伺服器部署與上線移至 0.7.x 依負責人指示（2026-11-29，[#871](https://github.com/speko-tw/inspect-flow/issues/871)）；支援中心第一批隨 v0.7.0 上線依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）。
+**依據**：負責人決定（2026-09-26）；本路線圖依負責人裁定（[#375](https://github.com/speko-tw/inspect-flow/issues/375)，2026-10-04）；簡易部署提前依 [#758](https://github.com/speko-tw/inspect-flow/issues/758)（2026-10-27）；離線上傳佇列與重載恢復移至 0.7.x 依 [#811](https://github.com/speko-tw/inspect-flow/issues/811)；客戶伺服器部署與上線移至 0.7.x 依負責人指示（2026-11-29，[#871](https://github.com/speko-tw/inspect-flow/issues/871)）；支援中心第一批納入 0.7.x 依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）。
 
 | Milestone | 能力 | 目標 | 主要範圍 | 不包含／備註 | 對應 Phase |
 |---|---|---|---|---|---|
@@ -153,7 +153,7 @@ Milestone 不代表 Sprint、開發者、Priority、Effort 或 Issue 狀態；**
 | Spec／Plan | 跟著該能力的 Milestone | 撰寫 template-system spec → 0.3.x |
 | 開發基礎治理（AGENTS.md、metadata 規則、CI、審查準則、版本治理） | 歸 0.1.x | — |
 | 離線上傳佇列與重載恢復（#811） | 0.7.x | 依負責人指示（[#811](https://github.com/speko-tw/inspect-flow/issues/811)）排入 0.7.x；未上傳照片與編修設定在重載後恢復，含有網路時遭系統重載 |
-| 支援中心第一批（#965） | 0.7.x | 依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）隨 v0.7.0 上線；手冊後續各批依功能穩定程度分批，不限 0.7.x |
+| 支援中心第一批（#965） | 0.7.x | 依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）排入 0.7.x |
 | Docker 試用部署（#758）與客戶伺服器部署上線（#109、#769、#86、#98、#220、#872） | Docker image、Compose、試用安裝說明依負責人指示（2026-10-27，[#758](https://github.com/speko-tw/inspect-flow/issues/758)）歸 0.6.x；客戶伺服器部署與上線依負責人指示（2026-11-29，[#871](https://github.com/speko-tw/inspect-flow/issues/871)）歸 0.7.x；客戶伺服器正式部署與上線範圍見上列 0.7.x 路線圖 | 試用 Docker 安裝見 [安裝說明](../deployment/pilot-install.md) |
 
 規格索引標為「延後」的能力（例如 `external-identity-sync`）排進路線圖前**不**開 Issue，因此不需要 Milestone；決定要做時，再依 [VG-06](#vg-06)（新增系列的條件）或排入 1.0 之後的版本。（依據：負責人決定（2026-09-27））
