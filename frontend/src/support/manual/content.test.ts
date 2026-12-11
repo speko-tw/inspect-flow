@@ -211,8 +211,9 @@ describe('SUP-AC14：忘記密碼的說法一致', () => {
 describe('SUP-AC21：內容不含真實資料', () => {
   it('沒有真實公司名、專案名或個資樣式', () => {
     for (const file of files) {
+      // repo 公開，真實名稱不寫進測試；只擋聯絡資料與個資樣式
       expect(file.text, file.path).not.toMatch(
-        /科盛|moldex|coretech|speko\.tw|@[a-z0-9-]+\.(com|tw)\b|09\d{8}/i,
+        /speko\.tw|@[a-z0-9-]+\.(com|tw)\b|09\d{8}/i,
       )
     }
   })
