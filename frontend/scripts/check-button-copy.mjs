@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { scanQuantity } from './button-quantity.mjs'
 
 const forbidden = new Set([
   '確定',
@@ -178,7 +179,7 @@ export function scanSource(file, source) {
     ts.forEachChild(node, visit)
   }
   visit(ast)
-  return { findings, labelsChecked, dynamicLabels }
+  return { findings, labelsChecked, dynamicLabels, ...scanQuantity(file, ast) }
 }
 
 /** @param {string} directory @returns {string[]} */
@@ -201,6 +202,8 @@ export function report() {
   let total = 0
   let labels = 0
   let dynamic = 0
+  let quantity = 0
+  let manual = 0
   for (const file of files) {
     const result = scanSource(
       path.relative(root, file).replaceAll('\\', '/'),
@@ -209,6 +212,21 @@ export function report() {
     labels += result.labelsChecked
     dynamic += result.dynamicLabels
     total += result.findings.length
+    quantity += result.candidates.length
+    manual += result.manual.length
+    for (const { label, items } of [
+      { label: '數量候選', items: result.candidates },
+      { label: '待人工核對', items: result.manual },
+    ]) {
+      for (const item of items) {
+        console.log(
+          `[${label}] ${item.file}:${item.line} ${item.scope} ` +
+            `primary=${item.counts.primary} ` +
+            `secondary=${item.counts.secondary} ` +
+            `visible=${item.counts.visible} — ${item.reason}`,
+        )
+      }
+    }
     for (const item of result.findings) {
       console.log(
         `${item.file}:${item.line} ${JSON.stringify(item.label)}` +
@@ -220,8 +238,12 @@ export function report() {
     `按鈕文案掃描（報告模式）：${total} 筆待遷移；` +
       `${files.length} 檔，${labels} 個文字分支，${dynamic} 個含動態值。`,
   )
-  console.log('限制：不執行頁面；動態標籤、讀寫語意與按鈕數量須後續人工驗收。')
-  return { total, labels, dynamic }
+  console.log(
+    `數量掃描（報告模式）：${quantity} 筆數量候選；` +
+      `${manual} 筆待人工核對。`,
+  )
+  console.log('限制：不執行頁面；條件、迴圈、動態樣式與跨元件內容須人工驗收。')
+  return { total, labels, dynamic, quantity, manual }
 }
 
 if (

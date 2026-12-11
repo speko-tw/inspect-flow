@@ -78,3 +78,132 @@ test('圖示按鈕名稱也要檢查，解析失敗不能假報沒有違規', ()
     ),
   )
 })
+
+test('同一卡片操作列三顆主要鈕要列數量候選與來源', () => {
+  const result = scanSource(
+    'src/CardProbe.tsx',
+    `
+    <div className="card-actions">
+      <button className="btn-primary">新增專案</button>
+      <button className="btn-primary">儲存資料</button>
+      <button className="btn-primary">派出任務</button>
+    </div>`,
+  )
+  assert.equal(result.candidates.length, 1)
+  assert.equal(result.candidates[0]?.line, 2)
+  assert.equal(result.candidates[0]?.counts.primary, 3)
+  assert.equal(result.candidates[0]?.counts.visible, 3)
+  assert.match(result.candidates[0]?.reason ?? '', /visible=3>2/)
+})
+
+test('電腦操作列允許兩次要加一主要，手機底列與卡片依不同矩陣', () => {
+  const buttons = `<Button>取消</Button><Button>上一步</Button>
+    <Button variant="primary">儲存資料</Button>`
+  const desktop = scanSource(
+    'src/Probe.tsx',
+    `<div className="form-actions">${buttons}</div>`,
+  )
+  assert.equal(desktop.candidates.length, 0)
+  assert.equal(desktop.manual.length, 0)
+  assert.equal(
+    scanSource(
+      'src/Probe.tsx',
+      `<div className="mobile-bottom-actions">${buttons}</div>`,
+    ).candidates.length,
+    1,
+  )
+  assert.equal(
+    scanSource('src/Probe.tsx', '<Card><Button>查看專案</Button></Card>')
+      .candidates.length,
+    0,
+  )
+})
+
+test('條件分支與map不累加成可見數量，改列待人工核對', () => {
+  const result = scanSource(
+    'src/Probe.tsx',
+    `
+    <div className="actions">
+      {editing ? <Button variant="primary">儲存資料</Button> :
+        <Button variant="primary">新增資料</Button>}
+      {rows.map(row => <Button>{row.name}</Button>)}
+    </div>`,
+  )
+  assert.equal(result.candidates.length, 0)
+  assert.equal(result.manual.length, 1)
+  assert.match(result.manual[0]?.reason ?? '', /map／迴圈/)
+})
+
+test('單一元件頁級主要鈕計數不包含確認框或卡片操作', () => {
+  const result = scanSource(
+    'src/Page.tsx',
+    `
+    function Page() { return <main>
+      <Button variant="primary">新增專案</Button>
+      <Button variant="primary">新增任務</Button>
+      <ConfirmBox><Button variant="primary">確認刪除</Button></ConfirmBox>
+      <div className="actions"><Button variant="primary">儲存資料</Button></div>
+    </main> }`,
+  )
+  assert.equal(result.candidates.length, 1)
+  assert.equal(result.candidates[0]?.scope, 'page')
+  assert.equal(result.candidates[0]?.counts.primary, 2)
+})
+
+test('隱藏列不算可見，條件祖先及動態層級只列待核對', () => {
+  const hidden = scanSource(
+    'src/Probe.tsx',
+    `
+    <section hidden><div className="actions">
+      <Button variant="primary">新增專案</Button>
+      <Button variant="primary">新增任務</Button>
+    </div></section>`,
+  )
+  assert.equal(hidden.candidates.length, 0)
+  const conditional = scanSource(
+    'src/Probe.tsx',
+    `
+    <>{show && <div className="actions">
+      <Button variant={variant}>儲存資料</Button>
+      <Button variant="primary">新增任務</Button>
+    </div>}</>`,
+  )
+  assert.equal(conditional.candidates.length, 0)
+  assert.equal(conditional.manual.length, 1)
+})
+
+test('動態文字與頁尾版本不應假裝是動態按鈕群組', () => {
+  const result = scanSource(
+    'src/Probe.tsx',
+    `
+    <><Card><h3>{name}</h3><Button>查看專案</Button></Card>
+    <footer>{version}</footer></>`,
+  )
+  assert.equal(result.candidates.length, 0)
+  assert.equal(result.manual.length, 0)
+})
+
+test('卡片與表格列內的操作列沿用資料範圍矩陣，不降成一般表單列', () => {
+  const card = scanSource(
+    'src/Probe.tsx',
+    `<Card><div className="actions">
+    <Button>查看專案</Button><Button>查看任務</Button><Button>查看照片</Button>
+  </div></Card>`,
+  )
+  assert.equal(card.candidates.length, 1)
+  assert.equal(card.candidates[0]?.scope, 'card')
+  assert.equal(card.candidates[0]?.counts.visible, 3)
+  const row = scanSource(
+    'src/Probe.tsx',
+    `<tr><td className="actions">
+    <Button variant="primary">新增資料</Button></td></tr>`,
+  )
+  assert.equal(row.candidates.length, 1)
+  assert.equal(row.candidates[0]?.scope, 'row')
+  const nested = scanSource(
+    'src/Probe.tsx',
+    `<Card><Card>
+    <Button>查看專案</Button></Card><Card><Button>查看任務</Button></Card></Card>`,
+  )
+  assert.equal(nested.candidates.length, 0)
+})

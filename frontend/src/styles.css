@@ -2750,3 +2750,8 @@ textarea[aria-invalid='true'] {
   background: var(--color-status-warning-bg);
   color: var(--color-status-warning);
 }
+
+/* 常駐 live region 要先存在才能播報，空白時只抑制裝飾，不能移除節點。 */
+[role='status']:empty::before {
+  content: none;
+}
