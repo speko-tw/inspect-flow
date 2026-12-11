@@ -2,7 +2,7 @@
 //
 // 驗證的是 `support/content/` 底下真正的 Markdown：建置檢查全過、章節
 // 與篇數符合第一批範圍、版型符合 SUP-R22、忘記密碼的說法一致、沒有
-// 真實公司名、也沒有從 `docs/user-guide/` 搬運文字。
+// 聯絡資料與個資樣式、也沒有從 `docs/user-guide/` 搬運文字。
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -209,10 +209,11 @@ describe('SUP-AC14：忘記密碼的說法一致', () => {
 })
 
 describe('SUP-AC21：內容不含真實資料', () => {
-  it('沒有真實公司名、專案名或個資樣式', () => {
+  it('沒有聯絡資料與個資樣式', () => {
     for (const file of files) {
+      // repo 公開，真實名稱不寫進測試；只擋聯絡資料與個資樣式
       expect(file.text, file.path).not.toMatch(
-        /科盛|moldex|coretech|speko\.tw|@[a-z0-9-]+\.(com|tw)\b|09\d{8}/i,
+        /speko\.tw|@[a-z0-9-]+\.(com|tw)\b|09\d{8}/i,
       )
     }
   })
