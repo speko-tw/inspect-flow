@@ -23,7 +23,7 @@
   --font-sans: var(--font-family-sans);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --radius: var(--radius-md);
+  --radius: var(--radius-lg);
   --content-width: 72rem;
   /* 窄螢幕下保留原觸控目標尺寸，避免這次 token 化改變操作幾何。 */
   --touch-target: 2.75rem;
@@ -59,7 +59,7 @@
   --info-text: var(--color-status-info);
   --info-border: var(--color-status-info-border);
   --focus: var(--color-focus);
-  --shadow: var(--shadow-panel);
+  --shadow: none;
 }
 
 /* Field task list follows the approved narrow mobile layout. */
@@ -558,8 +558,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 1rem;
-  line-height: 1.6;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -591,16 +591,16 @@ h3 {
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: var(--font-size-h1);
 }
 
 h2 {
-  font-size: 1.2rem;
+  font-size: var(--font-size-h2);
   margin-top: var(--space-5);
 }
 
 h3 {
-  font-size: 1.05rem;
+  font-size: var(--font-size-h3);
 }
 
 p {
@@ -707,10 +707,10 @@ input:not([type='checkbox'], [type='radio']),
 select,
 textarea {
   width: 100%;
-  min-height: 2.5rem;
+  min-height: var(--control-input-height);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -773,7 +773,7 @@ button,
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -1002,13 +1002,16 @@ td {
 thead th {
   background: var(--surface-alt);
   color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
   white-space: nowrap;
 }
 
-tbody tr:nth-child(even) {
-  background: var(--surface-alt);
+/* UDS-R29：以細線分列，避免斑馬紋與狀態底色互相干擾。 */
+@media (hover: hover) {
+  tbody tr:hover {
+    background: var(--surface-alt);
+  }
 }
 
 tbody th {
@@ -1144,8 +1147,9 @@ td .btn {
   margin: 0 0 var(--space-3);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--error-border);
-  border-left-width: 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-body);
+  font-weight: 600;
   background: var(--error-bg);
   color: var(--error-text);
 }
@@ -1173,8 +1177,9 @@ td .btn {
   margin: 0 0 var(--space-4);
   padding: var(--space-3) var(--space-4);
   border: 1px solid;
-  border-left-width: 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-body);
+  font-weight: 600;
 }
 
 .notice-success {
@@ -1248,7 +1253,7 @@ output {
   max-width: 26rem;
   padding: var(--space-6) var(--space-5);
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.5);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -1466,9 +1471,9 @@ output {
   gap: var(--space-1);
   padding: var(--space-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-raised);
+  box-shadow: var(--shadow-panel);
 }
 
 .app-header-personal-menu a,
@@ -1512,9 +1517,9 @@ output {
   min-width: 9rem;
   padding: 0.25rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-raised);
+  box-shadow: var(--shadow-panel);
 }
 .app-header-management-menu a {
   display: block;
@@ -1779,14 +1784,16 @@ a.app-header-tab[aria-current='page'] {
 /* ---- 狀態標籤（#501）：五種變體，狀態對照表在 ui/statusBadge.ts ---- */
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
   flex: none;
-  padding: 2px var(--space-2);
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: 0.78rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.4;
   white-space: nowrap;
@@ -2411,7 +2418,7 @@ a.app-header-tab[aria-current='page'] {
 }
 
 .notice {
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
@@ -2690,4 +2697,56 @@ output.temporary-password {
     color: #ffe2e2;
     background: #701c1c;
   }
+}
+
+/* B0：訊息符號保留文字以外的線索，欄位錯誤仍由 Form.css 單獨呈現。 */
+.notice-success::before {
+  content: '✓ ';
+}
+.notice-info::before {
+  content: 'ⓘ ';
+}
+.notice-warning::before {
+  content: '！ ';
+}
+.notice-error::before {
+  content: '⚠ ';
+}
+
+@media (max-width: 40rem) {
+  h1 {
+    font-size: var(--font-size-h1-mobile);
+  }
+  input:not([type='checkbox'], [type='radio']),
+  select {
+    min-height: var(--control-input-height-mobile);
+  }
+}
+
+/* 欄位角色固定為內文大小，避免密集表格的字級傳入輸入欄。 */
+input:not([type='checkbox'], [type='radio']),
+select,
+textarea {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-control);
+}
+td {
+  font-size: var(--font-size-small);
+}
+input:not([type='checkbox'], [type='radio'])[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border: 2px solid var(--color-status-danger);
+}
+
+:where([role='alert'])::before {
+  content: '⚠ ';
+}
+:where([role='status'])::before {
+  content: 'ⓘ ';
+}
+.notice-warning {
+  border-color: var(--color-status-warning-border);
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
 }

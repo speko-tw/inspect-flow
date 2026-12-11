@@ -205,6 +205,8 @@ check-frontend:
 	cd frontend && npm run lint
 	cd frontend && npm run typecheck
 	cd frontend && npm run check:manual
+	cd frontend && node --test scripts/check-button-copy.node-test.mjs
+	cd frontend && node scripts/check-button-copy.mjs
 	cd frontend && npm run test
 	cd frontend && npm run build
 	cd frontend && node scripts/check-pwa.mjs
