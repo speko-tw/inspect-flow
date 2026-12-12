@@ -90,8 +90,8 @@ export function CoverageList({
   return (
     <>
       {coverage.all_points_satisfied && coverage.items.length > 0 && (
-        <p className="evidence-all-done" role="status">
-          ✓ 每個項次都已有足夠的照片。
+        <p className="evidence-all-done notice-success" role="status">
+          每個項次都已有足夠的照片。
         </p>
       )}
       {coverage.items.map((item) => {

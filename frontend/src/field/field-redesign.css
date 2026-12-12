@@ -21,52 +21,6 @@
   color: var(--color-text-secondary);
 }
 
-.field-redesign .field-scope {
-  width: fit-content;
-  max-width: 100%;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-color: var(--color-border);
-  background: var(--color-bg-muted);
-}
-
-.field-redesign .field-filter-button {
-  min-height: 44px;
-  border-color: transparent;
-  background: transparent;
-}
-
-.field-redesign .field-filter-button[aria-pressed='true'] {
-  border-color: var(--color-selection);
-  background: var(--color-selected-bg);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-panel);
-  font-weight: 600;
-}
-
-/* UDS-AC03：選取不只靠顏色，前面再加勾號（替代文字為空，朗讀不重複）。 */
-.field-redesign .field-filter-button[aria-pressed='true']::before {
-  margin-inline-end: var(--space-2);
-  content: '✓' / '';
-}
-
-.field-redesign .field-filter {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-block: var(--space-4) var(--space-2);
-}
-
-.field-redesign .field-filter .field-filter-button {
-  border-color: var(--color-border-control);
-  border-radius: var(--radius-sm);
-}
-
-.field-redesign .field-filter .field-filter-button[aria-pressed='true'] {
-  border-color: var(--color-selection);
-  background: var(--color-selected-bg);
-  color: var(--color-text-primary);
-}
-
 .field-redesign .field-count {
   margin-block: var(--space-3);
   color: var(--color-text-secondary);
@@ -877,20 +831,6 @@
 }
 
 @media (max-width: 600px) {
-  .field-redesign .field-scope {
-    width: 100%;
-  }
-
-  .field-redesign .field-filter {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .field-redesign .field-filter .field-filter-button {
-    padding-inline: var(--space-2);
-    white-space: normal;
-  }
-
   .field-redesign .field-task-card {
     padding: var(--space-4);
   }

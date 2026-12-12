@@ -1883,7 +1883,7 @@ export default function FieldResults({
           ) : check.ready ? (
             <>
               <Notice>
-                ✓ 都齊了，按下方「確認完成」送出。
+                都齊了，按下方「確認完成」送出。
                 <br />
                 {check.summary.answered_count} 項已填，其中不符合{' '}
                 {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}

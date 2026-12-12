@@ -376,7 +376,7 @@ describe('照片區顯示', () => {
     )
     renderSection()
     expect(
-      await screen.findByText('✓ 每個項次都已有足夠的照片。'),
+      await screen.findByText('每個項次都已有足夠的照片。'),
     ).toBeInTheDocument()
   })
 

@@ -6,12 +6,15 @@ export function EmptyState({
   kind,
   subject,
   title,
+  headingLevel = 2,
   description,
   action,
 }: {
   kind: 'empty' | 'filtered' | 'forbidden' | 'error' | 'loading'
   subject: string
   title?: string
+  /** 呼叫端依頁面標題結構選擇層級，避免跳級。 */
+  headingLevel?: 2 | 3 | 4 | 5 | 6
   description?: string
   action?: { label: string; onClick: () => void }
 }) {
@@ -22,6 +25,7 @@ export function EmptyState({
     error: `無法載入${subject}`,
     loading: '載入中…',
   }
+  const Heading = `h${headingLevel}` as const
   return (
     <section
       className="empty-state"
@@ -29,7 +33,7 @@ export function EmptyState({
         kind === 'loading' ? 'status' : kind === 'error' ? 'alert' : undefined
       }
     >
-      <h3>{title ?? titles[kind]}</h3>
+      <Heading>{title ?? titles[kind]}</Heading>
       {description && <p>{description}</p>}
       {action && (
         <Button
