@@ -70,14 +70,13 @@
 .field-redesign .field-result-actions[data-bottom-bar] {
   --bottom-bar-safe-area: env(safe-area-inset-bottom, 0px);
   display: grid;
-  /* 左欄設下限：360px 寬時「返回清單」不被 1:2 擠成兩行。 */
-  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr);
+  /* 電腦依內容靠右；手機才需要全寬的流程操作配置。 */
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  justify-content: end;
   gap: var(--space-2);
   align-items: center;
   background: var(--color-bg-surface);
-}
-.bottom-bar[data-actions='1'] {
-  grid-template-columns: minmax(0, 1fr);
 }
 .bottom-bar[hidden] {
   display: none;
@@ -152,6 +151,10 @@
   .bottom-bar,
   .field-redesign .field-result-actions[data-bottom-bar] {
     position: sticky;
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    /* 左欄設下限：360px 寬時「返回清單」不被 1:2 擠成兩行。 */
+    grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr);
     inset-block-end: 0;
     inset-inline: auto;
     z-index: 20;
@@ -161,6 +164,10 @@
     padding: var(--space-3) var(--space-4);
     padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
     border-top: 1px solid var(--color-border);
+  }
+  .bottom-bar[data-actions='1'],
+  .field-redesign .field-result-actions[data-bottom-bar][data-actions='1'] {
+    grid-template-columns: minmax(0, 1fr);
   }
   .bottom-bar[data-keyboard-open='true'],
   .field-redesign
@@ -189,13 +196,6 @@
 
 .data-table-value {
   min-width: 0;
-}
-
-/* 已遷移列在文流內，不再疊加舊 fixed 預留；未遷移列仍保留原規則。 */
-@media (max-width: 40rem) {
-  .field-redesign .field-result-area:has(> .bottom-bar[data-bottom-bar]) {
-    padding-block-end: 0;
-  }
 }
 
 /* 桌機不拉滿整列：分段控制依內容寬度，避免兩三個選項各佔數百 px。 */

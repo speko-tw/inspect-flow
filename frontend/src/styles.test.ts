@@ -869,3 +869,170 @@ describe('#1006 safe areas and retry visibility', () => {
     expect(source).toContain('.evidence-section:has(.evidence-uploads)')
   })
 })
+
+describe('#1022 BottomBar 與舊 fixed 列的樣式邊界', () => {
+  const field = readFileSync('src/field/field-redesign.css', 'utf8')
+  const patterns = readFileSync('src/components/patterns.css', 'utf8')
+  const footer = readFileSync('src/styles/site-footer.css', 'utf8')
+
+  // 依實際選擇器匹配結構，避免只確認 CSS 有排除字樣卻仍套用舊規則。
+  function matchingRules(source: string, node: Element, width = 375) {
+    const style = document.createElement('style')
+    style.textContent = source
+    document.head.append(style)
+    const matched: CSSStyleRule[] = []
+    function visit(rules: CSSRuleList) {
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSMediaRule) {
+          const bounds = [
+            ...rule.conditionText.matchAll(
+              /(min|max)-(width|height):\s*([\d.]+)(px|rem)/g,
+            ),
+          ]
+          const applies = bounds.every(([, kind, axis, size, unit]) => {
+            const limit = Number(size) * (unit === 'rem' ? 16 : 1)
+            const sizeAtViewport = axis === 'width' ? width : 900
+            return kind === 'max'
+              ? sizeAtViewport <= limit
+              : sizeAtViewport >= limit
+          })
+          if (applies) visit(rule.cssRules)
+        } else if (rule instanceof CSSStyleRule) {
+          if (node.matches(rule.selectorText)) matched.push(rule)
+        }
+      }
+    }
+    visit(style.sheet!.cssRules)
+    style.remove()
+    return matched
+  }
+
+  function fixture(extra = '') {
+    const root = document.createElement('div')
+    root.className = 'field-redesign'
+    root.innerHTML = `
+      <section class="field-result-area">
+        <div class="bottom-bar field-result-actions"
+          data-bottom-bar data-actions="2">
+          <button class="btn btn-secondary">返回清單</button>
+          <button class="btn btn-primary">儲存結果</button>
+        </div>${extra}
+      </section>
+      <section class="evidence-section" data-presentation="scoped">
+        <p>本項照片</p>
+      </section>
+      <section class="evidence-section" data-presentation="feedback">
+        <div class="evidence-uploads">等待重送</div>
+      </section>
+      <footer class="site-footer">頁尾</footer>`
+    document.body.append(root)
+    return root
+  }
+
+  it('舊 44px 作答鈕規則不匹配 BottomBar，主要仍 48、次要 44', () => {
+    const root = fixture()
+    try {
+      for (const [variant, height] of [
+        ['primary', 48],
+        ['secondary', 44],
+      ]) {
+        const button = root.querySelector(`.btn-${variant}`)!
+        expect(
+          matchingRules(field, button).filter((rule) =>
+            rule.style.getPropertyValue('min-height'),
+          ),
+        ).toEqual([])
+        expect(matchingRules(css, button).at(-1)).toBeDefined()
+        const heights = matchingRules(css, button)
+          .map((rule) => rule.style.getPropertyValue('min-height'))
+          .filter(Boolean)
+        const resolved = heights
+          .at(-1)!
+          .replace(
+            /var\((--[\w-]+)\)/g,
+            (_, name: string) => declarationsOf(':root')[name],
+          )
+        const pixels =
+          Number.parseFloat(resolved) * (resolved.endsWith('rem') ? 16 : 1)
+        expect(pixels).toBe(height)
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
+  it.each([375, 1280])('底列在 %i 寬使用對應的欄寬與對齊', (width) => {
+    const root = fixture()
+    try {
+      const bar = root.querySelector('[data-bottom-bar]')!
+      const values = Object.assign(
+        {},
+        ...matchingRules(patterns, bar, width).map((rule) =>
+          declarationsIn(rule.cssText),
+        ),
+      )
+      if (width <= 640) {
+        expect(values['grid-template-columns']).toBe(
+          'minmax(6.5rem, 1fr) minmax(0, 2fr)',
+        )
+        expect(values.position).toBe('sticky')
+      } else {
+        expect(values['grid-template-columns']).toBeUndefined()
+        expect(values['grid-auto-columns']).toBe('max-content')
+        expect(values['grid-auto-flow']).toBe('column')
+        expect(values['justify-content']).toBe('end')
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
+  it.each([
+    ['', false, false],
+    ['<div class="field-result-actions" hidden></div>', false, false],
+    ['<div class="field-result-actions"></div>', true, true],
+    [
+      '<div class="evidence-target"><form>' +
+        '<div class="evidence-actions"></div></form></div>',
+      false,
+      true,
+    ],
+    ['<div class="evidence-editor-bar"></div>', false, true],
+  ])(
+    'sticky 與 fixed 共存時各自保留必要留白：%s',
+    (extra, areaReserve, footerReserve) => {
+      const root = fixture(extra as string)
+      try {
+        const area = root.querySelector('.field-result-area')!
+        const endRules = matchingRules(field, area).filter((rule) =>
+          rule.style.getPropertyValue('padding-block-end'),
+        )
+        expect(endRules.length > 0).toBe(areaReserve)
+        const endFooter = matchingRules(
+          footer,
+          root.querySelector('.site-footer')!,
+        ).filter((rule) => rule.style.getPropertyValue('padding-block-end'))
+        expect(endFooter.length > 0).toBe(footerReserve)
+        for (const [mode, reserve] of [
+          ['scoped', areaReserve],
+          ['feedback', footerReserve],
+        ]) {
+          const section = root.querySelector(`[data-presentation="${mode}"]`)!
+          expect(
+            matchingRules(field, section).some((rule) =>
+              rule.style.getPropertyValue('padding-block-end'),
+            ),
+          ).toBe(reserve)
+        }
+        // 不再用另一份 CSS 的零值覆寫，否則混合 fixed 列也可能被清空。
+        expect(
+          matchingRules(patterns, area).filter((rule) =>
+            rule.style.getPropertyValue('padding-block-end'),
+          ),
+        ).toEqual([])
+      } finally {
+        root.remove()
+      }
+    },
+  )
+})
