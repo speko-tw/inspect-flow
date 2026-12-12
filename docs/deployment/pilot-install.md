@@ -140,7 +140,7 @@ docker compose run --rm --no-deps app \
 )
 ```
 
-80 轉 443；VPN 環境不須對網際網路開放。換證時替換 Nginx 的 fullchain 與私鑰，重新 `nginx -t` 及 reload。手機顯示不安全時，檢查完整憑證鏈、公司 CA 信任與 VPN DNS。範例上限為 32 MiB，大於後端照片單檔預設 30 MiB，預留 multipart 欄位與標頭空間；讀取逾時為 60 秒。Compose 將照片寫入已掛載的 `/uploads`，下方手動備份會同時打包 `/data` 與 `/uploads`。
+80 轉 443；VPN 環境不須對網際網路開放。換證時替換 Nginx 的 fullchain 與私鑰，重新 `nginx -t` 及 reload。手機顯示不安全時，檢查完整憑證鏈、公司 CA 信任與 VPN DNS。範例上限為 32 MiB，大於後端照片單檔預設 30 MiB，預留 multipart 欄位與標頭空間；讀取逾時為 60 秒。Compose 將照片寫入已掛載的 `/uploads`，下方備份章節的停機備份會同時打包 `/data` 與 `/uploads`，線上備份也涵蓋兩者。
 
 Nginx 範例會送出一年期 HSTS。瀏覽器記住後會強制 HTTPS，換證出錯可能讓使用者無法連線，也無法用 HTTP 暫時繞過。先修復有效憑證與完整鏈；若要撤回 HSTS，須在可正常驗證的 HTTPS 上回傳 `Strict-Transport-Security: max-age=0` 並讓用戶端成功連線，單純刪掉標頭不會清除已快取政策。
 
@@ -184,12 +184,140 @@ docker compose run --rm --no-deps app python -m app.cli.reset_admin_password
 - 日誌有「部署設定檔已載入」一行，且 `略過` 為 0（有放設定檔時）。
 - 開啟登入頁與支援頁，**確認支援頁的窗口正確、登入頁的使用單位名稱與 Logo 正確**，淺色與深色主題各看一次；非正式環境另確認有環境標籤徽章，正式環境沒有。
 - 從另一台 VPN 用戶端用 HTTPS 開啟（見第 2 節「安裝後必驗」）。
+- 備份：執行一次線上備份（4.1）與 `integrity_report --backup`（4.3），都通過；排程已建立。
 
-## 4. 手動備份
+## 4. 備份
 
-> **注意**：若 admin 尚未設定密碼就停機（`docker compose down`），原 initialize logs 會消失，重啟也不會重印設定碼（碼只存雜湊、無法重新顯示）。此時請用第 3 節的救援指令重新簽發；舊碼會因此作廢。建議在設定 admin 密碼之後再備份。
+兩種備份並存，用途不同：
+
+| | 線上備份（4.1） | 停機備份（4.2） |
+|---|---|---|
+| 用在 | 日常排程；app 不停機 | 升級前、搬機；停機後打包 |
+| 指令 | `python -m app.cli.backup` | `docker compose down` 後以 tar 打包 |
+| 一致性 | 資料庫為單一時間點的快照；照片在快照之後複製 | 停機，沒有寫入空窗 |
+| 目標 | 試營運 RPO 24 小時；正式大量使用後資料庫 RPO ≤ 4 小時（#98） | 升級前的還原點（PR-13） |
+
+兩者**不互相取代**：升級前一律做 4.2。
+
+### 4.1 線上備份（不停機）
+
+指令在 app 容器內以服務使用者執行，用 SQLite online backup API 取得資料庫快照，再複製 `/uploads` 的照片，最後驗證備份本身並寫入 `manifest.json`。
+
+**一次性設定：** `app` 的根檔案系統是唯讀，備份需要一個可寫的備份目錄。在 `compose.yaml` 同目錄新增 `compose.override.yaml`（Compose 會自動合併，不必改官方 `compose.yaml`），把主機的備份資料夾掛進 `app`：
+
+```yaml
+services:
+  app:
+    volumes:
+      - ./online-backups:/backups
+```
+
+使用 SELinux 的主機在路徑後加 `:z`。先建立資料夾並交付給容器使用者（UID/GID 999），再讓設定生效：
+
+```sh
+( set -eu
+  sudo install -d -o 999 -g 999 -m 700 online-backups
+  docker compose up -d --wait --wait-timeout 120
+)
+```
+
+備份目錄必須在資料卷、照片目錄與 repo 之外；指令會拒絕寫進照片目錄、`.git` 工作樹與靜態檔路徑。備份由 UID 999 擁有、權限 0700（異地傳送前不被其他帳號讀取），主機端讀取（`sha256sum`、`rsync`、`flock`）請加 `sudo`。
+
+**執行：** manifest 必須記錄目前 image 的名稱與 sha256 digest（備份只能還原到相同 image），由主機端查出後以參數傳入；缺 digest 不會備份：
+
+```sh
+( set -eu
+  REF="$(docker image inspect "$(docker compose images -q app)" \
+    --format '{{index .RepoDigests 0}}')"   # ghcr.io/…/inspect-flow@sha256:…
+  docker compose exec -T app python -m app.cli.backup --output /backups \
+    --image "${REF%@*}" --image-digest "${REF#*@}"
+)
+```
+
+app 沒有在跑、或不想改 compose 時，可改用一次性容器直接掛主機資料夾（同樣不停機，`--no-deps` 不會動到其他服務；它掛同一個資料 volume，所以與 app 共用儲存鎖）：
+
+```sh
+docker compose run --rm --no-deps -T -v "$PWD/online-backups:/backups" \
+  app python -m app.cli.backup --output /backups \
+  --image "${REF%@*}" --image-digest "${REF#*@}"
+```
+
+| 參數／環境變數 | 說明 |
+|---|---|
+| `--output`／`INSPECTFLOW_BACKUP_DIR` | 備份根目錄（必填） |
+| `--keep N`／`INSPECTFLOW_BACKUP_KEEP` | 保留最新 N 份（預設 14；0 表示不清理）。只清理本指令產生的輪替備份 |
+| `--keep-forever` | 本份不輪替（例如升級前備份），目錄名加 `-keep` |
+| `--full` | 不重用上一份的硬連結，整份重新複製並重算雜湊（建議每週一次） |
+| `--lock-file`／`INSPECTFLOW_MAINTENANCE_LOCK` | 維運鎖路徑（預設 `<output>/.maintenance.lock`） |
+| `--lock-timeout 秒` | 等鎖的時間（預設 0，拿不到立刻失敗） |
+| `--timeout 秒` | 整體時限（預設 3600；0 不限） |
+| `--image`、`--image-digest`／`INSPECTFLOW_IMAGE`、`INSPECTFLOW_IMAGE_DIGEST` | 目前 image 名稱與 `sha256:` digest（必填） |
+| `--storage-lock`／`INSPECTFLOW_STORAGE_LOCK` | 儲存鎖路徑（預設資料庫檔旁，即 `/data` 內；app 與備份必須相同，通常不用改） |
+| `--storage-lock-timeout 秒` | 等進行中的刪檔寫入結束的秒數（預設 60；逾時結束碼 3） |
+| `--json` | stdout 輸出 manifest JSON |
+
+**結束碼：**
+
+| 碼 | 意思 |
+|---|---|
+| 0 | 成功，驗證通過（孤兒檔警告不影響） |
+| 1 | 執行失敗（I/O、資料庫錯誤）；不留半成品 |
+| 2 | 參數或環境錯誤（沒給 `--output`、缺 image 名稱或 digest、不是 SQLite、輸出位置不安全） |
+| 3 | 升級、還原或另一個備份持有維運鎖，或進行中的刪檔寫入（內業編修等）超過等待時間未結束，本次沒有備份 |
+| 4 | 備份已寫出但驗證不完整（快照引用的照片缺漏或雜湊不符）；目錄改名 `-incomplete` 保留供調查，不會輪替刪掉任何舊備份 |
+| 5 | 超過時限，已清除半成品 |
+
+排程把非 0 視為失敗並通知；4 與 5 尤其要處理，不能靠下一次成功蓋過。
+
+**備份目錄內容：**
+
+```text
+online-backups/inspectflow-backup-20261213T020000Z/
+  manifest.json        app 版本、image 名稱與 digest、alembic revision、各表筆數、照片數與位元組、每個檔案的 sha256、驗證結果
+  SHA256SUMS           sha256sum -c 可直接驗證整份備份
+  database/inspectflow.db   一致性快照（單一檔案，無 -wal／-shm）
+  uploads/<uuid>       照片（與上一份相同的檔案用硬連結，不重複佔空間）
+```
+
+manifest 與 `integrity_report` 共用同一組欄位（`tables`、`photos`、`uploads` 等）。備份只能還原到**相同 image 與 alembic revision**（`manifest.json` 的 `image.digest`、`alembic.revision`）。
+
+**照片與資料庫的一致性：** 內業編修、更正取代與更換公司 Logo 會換掉檔案並刪除舊檔（前兩者先刪舊檔、後提交資料庫），所以備份與這些寫入用同一把鎖互斥：
+
+1. 備份先取得**排他儲存鎖**（鎖檔 `.storage-delete.lock` 在資料庫檔旁，也就是 `/data`，app 與備份指令共用；`docker compose run` 的一次性容器掛同一個 volume，同樣有效）。進行中的刪檔寫入會先做完。
+2. 持鎖期間才取資料庫快照、複製照片並驗證，全部完成才放鎖。這段時間內想刪檔的寫入會等鎖，等超過 10 秒（`INSPECTFLOW_STORAGE_LOCK_TIMEOUT_SECONDS`，目前 `compose.yaml` 不轉送這個變數，沿用預設）就回**可重試的 503**（含 `Retry-After`），而且還沒動任何檔案；使用者稍後重試即可。備份通常只持鎖數秒到數分鐘，視照片量而定。
+3. **新上傳不受影響**：上傳不刪舊檔、不取這把鎖，備份期間照常。快照之後新上傳的照片可能被一併複製，但不在快照裡，驗證時算「孤兒檔」警告（結束碼仍為 0）。還原後這些檔案不被引用，可用 `check_evidence_storage` 找出。
+4. 備份最後驗證：快照引用的每個檔案都在備份裡、大小與 sha256 相符。缺任何一個就是結束碼 4。
+5. 照片以 UUID 命名、寫入後不變，所以與上一份大小相同的檔案直接硬連結，不重讀不重存；每日多份備份不會佔多倍空間。硬連結的代價是各份共用同一份磁碟內容，位元腐敗會一起壞，因此每週加 `--full`，並定期以 4.3 驗證備份。
+6. 備份與還原在同一台主機的同一個磁碟，不能防磁碟損毀；請依 4.4 異地保存。
+7. 鎖靠同一個本機磁碟上的檔案鎖（`flock`），資料目錄不可放 NFS／CIFS（見文末「進階」）。鎖檔建立失敗（例如資料目錄唯讀）時 app 的刪檔寫入只記警告、照常進行，但備份取不到鎖會失敗，不會默默不一致。
+
+**排程範例**（主機 crontab，以部署目錄為工作目錄；指令內建維運鎖，上一份還沒跑完時下一份會以結束碼 3 離開，不會重疊）：
+
+先把上節的「查 digest 並備份」包成腳本 `/opt/inspectflow/online-backup.sh`（參數原樣傳給 `python -m app.cli.backup`），排程只呼叫它：
+
+```sh
+#!/bin/sh
+set -eu
+cd /opt/inspectflow
+REF="$(docker image inspect "$(docker compose images -q app)" \
+  --format '{{index .RepoDigests 0}}')"
+exec docker compose exec -T app python -m app.cli.backup --output /backups \
+  --image "${REF%@*}" --image-digest "${REF#*@}" "$@"
+```
+
+```cron
+# 試營運（RPO 24 小時）：每天 02:00，保留 14 份
+0 2 * * *     /opt/inspectflow/online-backup.sh --keep 14
+# 正式大量使用（資料庫 RPO ≤ 4 小時）：每 4 小時一份，保留 42 份（7 天），週日整份重新複製
+0 */4 * * 1-6 /opt/inspectflow/online-backup.sh --keep 42
+0 */4 * * 0   /opt/inspectflow/online-backup.sh --keep 42 --full
+```
+
+### 4.2 停機備份（升級前專用）
 
 先停止所有寫入，再由容器 tar 將資料庫與照片上傳目錄打包到主機，不需要 sudo 或查 volume 名稱。具名與 bind 模式使用完全相同的指令。保留原本 `.env` 及相同版本的 Compose（另行安全備份）。
+
+> **注意**：若 admin 尚未設定密碼就停機（`docker compose down`），原 initialize logs 會消失，重啟也不會重印設定碼（碼只存雜湊、無法重新顯示）。此時請用第 3 節的救援指令重新簽發；舊碼會因此作廢。建議在設定 admin 密碼之後再備份。
 
 ```sh
 ( set -eu
@@ -204,6 +332,73 @@ docker compose run --rm --no-deps app python -m app.cli.reset_admin_password
 )
 ```
 
+### 4.3 驗證資料完整性（唯讀報告）
+
+`python -m app.cli.integrity_report` 對指定的資料庫與照片目錄做**唯讀**檢查（資料庫以 `mode=ro` 開啟，不寫入、不刪除）：
+
+- `PRAGMA integrity_check`、`PRAGMA foreign_key_check`；
+- alembic revision 與 head（或 `--expect-revision`）比對；
+- 各表筆數、照片數與位元組；
+- 資料庫引用的檔案（照片各版本、公司 Logo、報告與範本檔）是否存在、大小與 sha256 是否相符；
+- 孤兒檔（有檔案、資料庫沒有引用）與非預期的項目。
+
+```sh
+# 驗證運行中的正式資料
+docker compose exec -T app python -m app.cli.integrity_report
+# 輸出 JSON 供腳本比對
+docker compose exec -T app python -m app.cli.integrity_report --json > report.json
+# 驗證一份線上備份（資料庫、照片、manifest 都取自該目錄；備份目錄內容由 UID 999 擁有）
+docker compose exec -T app python -m app.cli.integrity_report --backup /backups/inspectflow-backup-20261213T020000Z
+```
+
+| 參數 | 說明 |
+|---|---|
+| `--database`、`--uploads` | 指定檔案；預設用容器內的 `INSPECTFLOW_DATABASE_URL` 與照片根目錄 |
+| `--backup DIR` | 驗證備份：另比對 `manifest.json` 的資料庫 sha256、各表筆數、每個照片檔；manifest 缺 image digest 視為無效 |
+| `--manifest FILE` | 還原後驗證：以 manifest 比對目前的筆數與照片檔（不比資料庫檔雜湊） |
+| `--expect-revision REV` | 預期的 alembic revision（預設 head；有 manifest 則用其記錄） |
+| `--no-hash` | 只比大小、不重算 sha256（快速檢查；抓不到大小不變的內容損壞） |
+| `--strict` | 警告也視為失敗 |
+| `--json`／`--json-out FILE` | stdout 輸出 JSON／另存 JSON（權限 0600） |
+
+**結束碼與判定規則：** 0＝沒有錯誤；1＝發現問題；2＝指令無法執行（參數錯誤、找不到資料庫）。
+
+| 情況 | 等級 |
+|---|---|
+| `integrity_check` 或 `foreign_key_check` 未通過、revision 不符、資料庫損毀 | 錯誤（1） |
+| **未刪除、未作廢**的照片、公司 Logo、報告與範本檔缺檔、大小或雜湊不符 | 錯誤（1） |
+| **已刪除或已作廢**的照片缺檔 | 只記資訊，不影響結束碼 |
+| 有檔案但資料庫沒有引用（孤兒檔，例如上傳回滾、內業版重產留下的）；照片目錄內的非預期項目 | 警告：結束碼 0，`--strict` 時為 1 |
+
+唯讀連線對 WAL 模式的資料庫可能建立空的 `-wal`、`-shm` 輔助檔，主檔不會被改動。
+
+### 4.4 異地保存
+
+備份目錄整份保存到異地即可：`sudo rsync -aH online-backups/ <目的地>/`（`-H` 保留硬連結，否則每份都會變成完整副本）；或每份各自 `tar -czf`。傳送與加密由部署端負責；到異地後以 `SHA256SUMS` 驗證。**保留份數之外的升級前備份**用 `--keep-forever` 另存，不會被輪替。
+
+### 4.5 從線上備份還原
+
+還原會取代目前資料，只能還原到**相同 image、相同 alembic revision**（`manifest.json` 的 `image.digest`、`alembic.revision`，與目前 `docker compose images` 的 digest 比對；不同就先切回該 image）。先驗證備份，再停機還原，最後以 manifest 比對還原結果；任何一步失敗就停止，不要 `up`：
+
+```sh
+( set -eu
+  NAME=inspectflow-backup-YYYYmmddTHHMMSSZ
+  docker compose exec -T app python -m app.cli.integrity_report \
+    --backup "/backups/$NAME"
+  docker compose down
+  docker compose run --rm --no-deps -T --entrypoint /bin/sh app -ec "
+    find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    cp /backups/$NAME/database/inspectflow.db /data/inspectflow.db
+    find /backups/$NAME/uploads -type f -exec cp {} /uploads/ ';'
+  "
+  docker compose run --rm --no-deps -T app python -m app.cli.integrity_report \
+    --manifest "/backups/$NAME/manifest.json"
+  docker compose up -d --wait --wait-timeout 120
+)
+```
+
+第一步在 app 還在跑時驗證備份；`--manifest` 驗證還原後的資料庫筆數、revision 與每個照片檔都與備份當時相同。快照之後新上傳、不在備份內的照片會消失，這是備份時間點之後的資料，屬 RPO 內的損失。
+
 ## 5. 更新與失敗還原
 
 更新前先記下目前 image 的 digest，保存到備份旁：
@@ -215,19 +410,44 @@ docker image inspect "$(docker compose images -q app)" \
 
 記下 `ghcr.io/speko-tw/inspect-flow@sha256:...` 的 digest；回滾時 `.env` 可填 `INSPECTFLOW_IMAGE_TAG=pilot-test@sha256:...`，鎖定原 image，避免同名 tag 已被覆蓋。
 
-更新專用的備份流程如下；完成後維持停機，避免備份後又產生未納入備份的寫入（PR-13）。
+更新專用的備份流程如下：先停機，再對**停機狀態**做唯讀完整性檢查並存成基準報告（有錯誤就在這裡中止，不會把壞資料當成還原點），然後打包。完成後維持停機，避免備份後又產生未納入備份的寫入（PR-13）。維護時段若有排程中的線上備份，用維運鎖互斥（見 4.1）：把整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，會等進行中的備份結束，也讓排程備份在升級期間以結束碼 3 離開。
 
 ```sh
 ( set -eu
   docker compose down
   mkdir -p backups
   BACKUP="backups/inspectflow-$(date +%Y%m%d-%H%M%S).tar.gz"
+  docker compose run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json > "$BACKUP.report.json"
   docker compose run --rm --no-deps -T --entrypoint tar app \
     -czf - /data /uploads > "$BACKUP.part"
   gzip -t "$BACKUP.part"
   mv "$BACKUP.part" "$BACKUP"
 )
 ```
+
+**同一份備份立即在隔離區還原驗證**（#86）：在另一個專用 Compose 目錄與獨立 `.env`（見文末「暫時驗收環境」；`INSPECTFLOW_IMAGE_TAG` 與正式環境目前版本相同，bind mount 指向全新的驗收資料夾，不碰正式 volume）還原剛做好的備份，再跑完整性報告並與基準報告比對。`integrity_report` 非 0 或 `diff` 有輸出都代表這份備份不可用，不得升級：
+
+```sh
+( set -eu
+  BACKUP=/絕對路徑/backups/inspectflow-YYYYmmdd-HHMMSS.tar.gz
+  cd /絕對路徑/inspectflow-trial
+  gzip -t "$BACKUP"
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    --entrypoint /bin/sh app \
+    -ec 'find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    --entrypoint tar app -xzf - -C / < "$BACKUP"
+  docker compose -p inspectflow-trial run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json > "$BACKUP.restored.json"
+  KEEP='{alembic: .alembic.revisions, tables, photos,
+         files: .uploads.file_count, bytes: .uploads.total_bytes}'
+  diff <(jq -S "$KEEP" "$BACKUP.report.json") \
+       <(jq -S "$KEEP" "$BACKUP.restored.json")
+)
+```
+
+這一步涵蓋 `integrity_check`、`foreign_key_check`、alembic revision、各表筆數與照片引用完整性。通過後清除隔離區（`docker compose -p inspectflow-trial down`，清空驗收資料夾），再進行下面的升級。
 
 既有客戶升級時，建議重新下載同版根目錄或子路徑 Nginx 範例另存比較，將 HSTS、nosniff、CSP、X-Frame-Options 與 Referrer-Policy 等安全標頭合入自己的設定；保留網域、憑證路徑與代理位址，執行 `nginx -t` 後才 reload。
 
@@ -281,6 +501,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 1. 依上列區塊停機、驗證並還原備份。
 2. 將 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改回備份時的舊版 tag 或先前記下的 `pilot-test@sha256:...`。若升級時設定檔的 `schema_version` 也升過版，**連 `config/` 裡的設定檔一起換回舊版對應的內容**（舊 image 讀到較新的版本號會降級成通用模式）。
 3. 執行 `docker compose up -d --wait --wait-timeout 120`，確認 healthy 與原資料後才恢復使用。
+4. 回滾後再跑 `docker compose exec -T app python -m app.cli.integrity_report`，結果須通過，且各表筆數與升級前的基準報告（`*.report.json`）相同。舊版 image 若沒有這個指令，改用較新的 image 以 `docker compose run --rm --no-deps -T app python -m app.cli.integrity_report --expect-revision <基準報告的 revision>` 檢查。
 
 一般停止用 `docker compose down`。**不要加 `-v`**，那會刪除具名資料 volume。
 

@@ -1,0 +1,763 @@
+"""不停機線上備份（DPL-R13）：資料庫一致快照＋照片＋manifest。
+
+在 backend 執行 ``uv run --locked python -m app.cli.backup --output DIR``；
+容器內（備份目錄須是 app 服務可寫的掛載，見 docs/deployment）：
+
+    docker compose exec -T app python -m app.cli.backup --output /backups
+
+一致性取捨（#947）：照片不只新增——內業編修、更正取代與 Logo 更換會
+建立新檔、換掉儲存鍵並**刪除舊檔**（內業編修與更正取代是「先刪舊檔、
+後提交資料庫」）。因此備份與這些刪檔寫入以 ``flock`` 互斥（鎖檔在資料
+volume，見 ``app.storage.lock``）：
+
+1. 先取得**排他**儲存鎖，等進行中的刪檔寫入提交完畢；之後想刪檔的
+   寫入會等鎖（逾時回可重試的 503），不會動任何檔案。
+2. 持鎖期間用 SQLite online backup API 在**單一讀取交易**取得資料庫
+   快照，再複製照片，最後驗證備份，全部做完才放鎖。
+3. 新上傳不刪舊檔、不取這把鎖，備份期間照常進行：快照之後新上傳的
+   檔案會被一併複製，但不在快照裡，報告中是「孤兒檔」警告，不是錯誤。
+4. 驗證「快照引用的每個檔案都在備份裡且大小、雜湊相符」；缺任何一個
+   即視為不完整（結束碼 4）。
+5. manifest 必須記錄 app image 名稱與 sha256 digest（``--image``、
+   ``--image-digest`` 或同名環境變數）；缺 digest 不備份（結束碼 2），
+   因為備份只能還原到相同 image。
+
+照片檔以 UUID 命名且寫入後不再變動，因此與上一份備份大小相同的檔案
+改用硬連結，不重複佔用空間也不必重讀；用 ``--full`` 強制整份重新複製。
+
+結束碼：0 成功；1 執行失敗；2 參數或環境錯誤；3 已有升級／還原／備份
+持有維運鎖，或進行中的刪檔寫入遲遲未結束；4 備份已寫出但驗證不完整；
+5 超過時限。
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from app.cli.integrity_report import build_report
+from app.cli.ops_common import (
+    BACKUP_DATABASE,
+    BACKUP_UPLOADS,
+    DB_ERRORS,
+    MANIFEST_KIND,
+    MANIFEST_NAME,
+    MANIFEST_SCHEMA,
+    OpsError,
+    alembic_heads,
+    env_path,
+    human_bytes,
+    is_within,
+    iso_utc,
+    open_readonly,
+    open_writable,
+    resolve_database_path,
+    resolve_uploads_root,
+    sha256_file,
+    utc_now,
+)
+from app.storage.lock import (
+    StorageLockTimeoutError,
+    hold_lock,
+    lock_path_for,
+)
+from app.version import get_commit, get_version
+
+DEFAULT_KEEP = 14
+DEFAULT_STORAGE_LOCK_TIMEOUT = 60.0
+DEFAULT_TIMEOUT_SECONDS = 3600
+SUMS_NAME = "SHA256SUMS"
+_PREFIX = "inspectflow-backup-"
+# 只有這個格式的目錄才會被輪替刪除；-keep（升級前備份）與
+# -incomplete（驗證不完整）永遠不會被自動清除。
+_ROTATING = re.compile(r"^inspectflow-backup-\d{8}T\d{6}Z$")
+_FINISHED = re.compile(r"^inspectflow-backup-\d{8}T\d{6}Z(-keep)?$")
+_DIGEST = re.compile(r"^(sha256:)?[0-9a-f]{64}$")
+_STALE_PART = re.compile(r"^\.inspectflow-backup-.*\.part$")
+_UUID_NAME = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+_CHUNK = 1024 * 1024
+
+
+class LockBusyError(OpsError):
+    """維運鎖已被升級、還原或另一個備份持有。"""
+
+
+class BackupTimeoutError(OpsError):
+    """超過 ``--timeout`` 設定的時限。"""
+
+
+class BackupIncompleteError(OpsError):
+    """備份已寫出，但驗證發現快照引用的檔案缺漏或資料損壞。"""
+
+    def __init__(self, message: str, path: Path) -> None:
+        super().__init__(message)
+        self.path = path
+
+
+@dataclass(frozen=True)
+class BackupOptions:
+    """一次備份的設定；``lock_file`` 預設在輸出目錄內，``storage_lock``
+    預設在資料庫檔旁（與 app 的刪檔寫入共用，見 ``app.storage.lock``）。"""
+
+    database: Path
+    uploads: Path
+    output: Path
+    lock_file: Path
+    # 備份只能還原到相同 image，所以名稱與 digest 都是必填（DPL-R13）。
+    image: str
+    image_digest: str
+    storage_lock: Path | None = None
+    storage_lock_timeout: float = DEFAULT_STORAGE_LOCK_TIMEOUT
+    keep: int = DEFAULT_KEEP
+    lock_timeout: float = 0
+    timeout: float = DEFAULT_TIMEOUT_SECONDS
+    full: bool = False
+    keep_forever: bool = False
+
+
+@contextmanager
+def maintenance_lock(path: Path, timeout: float) -> Iterator[None]:
+    """取得升級／還原／備份共用的排他檔案鎖。
+
+    用 ``flock(2)``，部署端的腳本可用 ``flock -x <鎖檔> <指令>`` 與它互斥。
+    鎖在行程結束時由作業系統釋放，不會因當機殘留。
+    """
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(descriptor)
+                raise LockBusyError(
+                    f"maintenance lock is held by another process: {path}"
+                ) from None
+            time.sleep(0.5)
+    try:
+        os.ftruncate(descriptor, 0)
+        os.write(descriptor, f"backup pid={os.getpid()}\n".encode())
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+@contextmanager
+def _exclusive_storage(options: BackupOptions) -> Iterator[None]:
+    """取得與刪檔寫入互斥的儲存鎖；逾時視為「忙碌」（結束碼 3）。"""
+    path = options.storage_lock or lock_path_for(options.database)
+    try:
+        with hold_lock(
+            path, exclusive=True, timeout=options.storage_lock_timeout
+        ):
+            yield
+    except StorageLockTimeoutError:
+        raise LockBusyError(
+            "storage lock is held by a file deletion still in progress: "
+            f"{path}"
+        ) from None
+
+
+def normalize_digest(value: str) -> str:
+    """接受 ``sha256:<64 位十六進位>`` 或純雜湊，統一成前者。"""
+    text = value.strip().lower()
+    if not _DIGEST.match(text):
+        raise OpsError("image digest must be sha256:<64 hex digits>")
+    return text if text.startswith("sha256:") else f"sha256:{text}"
+
+
+def assert_safe_output(output: Path, uploads: Path) -> None:
+    """備份不得寫進照片目錄、repo 工作樹或靜態檔公開路徑。"""
+    if is_within(output, uploads):
+        raise OpsError(f"backup output must not be inside uploads: {output}")
+    static = env_path("INSPECTFLOW_STATIC_DIR")
+    if static and is_within(output, Path(static)):
+        raise OpsError(f"backup output must not be a public path: {output}")
+    for parent in (output, *output.parents):
+        if (parent / ".git").exists():
+            raise OpsError(
+                f"backup output must not be inside a git work tree: {output}"
+            )
+
+
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _snapshot_database(source: Path, target: Path) -> None:
+    """單步驟 online backup：在一個讀取交易內複製全部分頁。
+
+    ``backup()`` 預設 ``pages=-1``，一次複製完畢，來源期間被其他連線
+    寫入也不會重來或得到半新半舊的內容。複本改成 DELETE 日誌模式，
+    讓它是自足的單一檔案，之後可直接唯讀開啟。
+    """
+    reader = open_readonly(source)
+    try:
+        writer = open_writable(target)
+        try:
+            reader.driver_connection.backup(writer.driver_connection)
+            # db-dependency: sqlite
+            writer.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            writer.close()
+    finally:
+        reader.close()
+    os.chmod(target, 0o600)
+    descriptor = os.open(target, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _copy_stable(source: Path, target: Path) -> tuple[int, str] | None:
+    """複製並同時算雜湊；來源在複製期間變動則重試一次後放棄。
+
+    回傳 ``None`` 代表來源消失（例如失敗交易回滾刪檔）或持續變動；
+    這類檔案不會被快照引用，略過即可。
+    """
+    for _attempt in range(2):
+        try:
+            descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(descriptor, "rb") as reader:
+            before = os.fstat(reader.fileno())
+            digest = sha256()
+            copied = 0
+            out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(out, "wb") as writer:
+                while chunk := reader.read(_CHUNK):
+                    writer.write(chunk)
+                    digest.update(chunk)
+                    copied += len(chunk)
+                writer.flush()
+                os.fsync(writer.fileno())
+            after = os.fstat(reader.fileno())
+        if (
+            copied == before.st_size == after.st_size
+            and before.st_mtime_ns == after.st_mtime_ns
+        ):
+            return copied, digest.hexdigest()
+        target.unlink(missing_ok=True)
+    return None
+
+
+def _finished_backups(output: Path) -> list[Path]:
+    """依時間由舊到新列出已完成的備份目錄（只認嚴格的名稱格式）。"""
+    if not output.is_dir():
+        return []
+    found = [
+        entry
+        for entry in output.iterdir()
+        if _FINISHED.match(entry.name)
+        and entry.is_dir()
+        and not entry.is_symlink()
+        and (entry / MANIFEST_NAME).is_file()
+    ]
+    return sorted(found, key=lambda entry: entry.name[: len(_PREFIX) + 16])
+
+
+def _previous_files(output: Path) -> tuple[Path, dict[str, dict]] | None:
+    """最近一份備份的照片清單，供硬連結重用；讀不懂就當作沒有。"""
+    for candidate in reversed(_finished_backups(output)):
+        try:
+            data = json.loads((candidate / MANIFEST_NAME).read_text("utf-8"))
+            files = {
+                Path(item["path"]).name: item
+                for item in data["uploads"]["files"]
+            }
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        return candidate, files
+    return None
+
+
+def _copy_one(
+    source: Path,
+    target: Path,
+    previous: tuple[Path, dict[str, dict]] | None,
+    *,
+    full: bool,
+) -> dict[str, Any] | None:
+    """複製一個照片檔，回傳 manifest 項目；來源消失或持續變動回傳 None。
+
+    與上一份備份大小相同的檔案用硬連結重用（UUID 檔名寫入後不變）。
+    """
+    name = source.name
+    destination = target / name
+    try:
+        size = source.lstat().st_size
+    except FileNotFoundError:
+        return None
+    digest: str | None = None
+    linked = False
+    if previous is not None and not full:
+        old = previous[1].get(name)
+        old_path = previous[0] / BACKUP_UPLOADS / name
+        if (
+            old is not None
+            and old["size"] == size
+            and old_path.is_file()
+            and old_path.stat().st_size == size
+        ):
+            try:
+                os.link(old_path, destination)
+                digest, linked = old["sha256"], True
+            except OSError:
+                digest = None  # 不同檔案系統等：退回複製。
+    if digest is None:
+        copied = _copy_stable(source, destination)
+        if copied is None:
+            return None
+        size, digest = copied
+    return {
+        "path": f"{BACKUP_UPLOADS}/{name}",
+        "size": size,
+        "sha256": digest,
+        "linked": linked,
+    }
+
+
+def _copy_uploads(
+    source: Path,
+    target: Path,
+    previous: tuple[Path, dict[str, dict]] | None,
+    *,
+    full: bool,
+    check_deadline: Callable[[], None],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """第一輪：複製照片目錄現有的檔案；回傳項目清單與被略過的項目。"""
+    entries: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    if not source.is_dir():
+        return entries, skipped
+    for entry in sorted(os.scandir(source), key=lambda item: item.name):
+        check_deadline()
+        if (
+            not _UUID_NAME.match(entry.name)
+            or entry.is_symlink()
+            or not entry.is_file()
+        ):
+            skipped.append({"name": entry.name, "reason": "unexpected_entry"})
+            continue
+        item = _copy_one(Path(entry.path), target, previous, full=full)
+        if item is None:
+            skipped.append({"name": entry.name, "reason": "unstable"})
+            continue
+        entries.append(item)
+    return entries, skipped
+
+
+def _write_sums(root: Path, manifest: dict[str, Any]) -> None:
+    """寫 ``SHA256SUMS``，讓部署端在備份目錄內 ``sha256sum -c`` 即可驗證。"""
+    lines = [f"{manifest['database']['sha256']}  {BACKUP_DATABASE}"]
+    lines += [
+        f"{item['sha256']}  {item['path']}"
+        for item in manifest["uploads"]["files"]
+    ]
+    lines.append(f"{sha256_file(root / MANIFEST_NAME)}  {MANIFEST_NAME}")
+    _write_text(root / SUMS_NAME, "\n".join(lines) + "\n")
+
+
+def _write_text(path: Path, text: str) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+        target.write(text)
+        target.flush()
+        os.fsync(target.fileno())
+
+
+def _prune(output: Path, keep: int) -> list[str]:
+    """只保留最新 ``keep`` 份輪替備份；``keep`` 為 0 表示不清理。"""
+    if keep <= 0:
+        return []
+    rotating = [
+        entry
+        for entry in _finished_backups(output)
+        if _ROTATING.match(entry.name)
+    ]
+    removed = []
+    for entry in rotating[: max(0, len(rotating) - keep)]:
+        shutil.rmtree(entry)
+        removed.append(entry.name)
+    return removed
+
+
+def _manifest(
+    *,
+    name: str,
+    started: datetime,
+    finished: datetime,
+    snapshot_at: datetime,
+    report: dict[str, Any],
+    database_sha: str,
+    entries: list[dict[str, Any]],
+    skipped: list[dict[str, str]],
+    options: BackupOptions,
+) -> dict[str, Any]:
+    heads = alembic_heads()
+    revisions = report["alembic"]["revisions"]
+    revision = revisions[0] if len(revisions) == 1 else None
+    uploads = report["uploads"]
+    return {
+        "schema": MANIFEST_SCHEMA,
+        "kind": MANIFEST_KIND,
+        "name": name,
+        "created_at": iso_utc(started),
+        "finished_at": iso_utc(finished),
+        "duration_seconds": round((finished - started).total_seconds(), 3),
+        "app": {"version": get_version(), "commit": get_commit()},
+        "image": {"name": options.image, "digest": options.image_digest},
+        "alembic": {
+            "revision": revision,
+            "head": heads[0] if len(heads) == 1 else None,
+            "matches_head": revisions == list(heads),
+        },
+        "database": {
+            "path": BACKUP_DATABASE,
+            "size_bytes": report["database"]["size_bytes"],
+            "sha256": database_sha,
+            "integrity_check": report["integrity_check"]["ok"],
+            "foreign_key_check": report["foreign_key_check"]["ok"],
+        },
+        "tables": report["tables"],
+        "photos": report["photos"],
+        "uploads": {
+            "path": BACKUP_UPLOADS,
+            "file_count": uploads["file_count"],
+            "total_bytes": uploads["total_bytes"],
+            "files": entries,
+            "skipped": skipped,
+        },
+        "consistency": {
+            "order": "database snapshot, then uploads, under an "
+            "exclusive storage lock that blocks file deletions",
+            "database_snapshot_at": iso_utc(snapshot_at),
+            "referenced_files_missing": report["references"]["missing_count"],
+            "referenced_files_mismatched": report["references"][
+                "mismatched_count"
+            ],
+            "extra_files_not_in_snapshot": report["orphans"]["count"],
+        },
+        "verification": {
+            **report["summary"],
+            "findings": report["findings"],
+        },
+        "options": {
+            "full": options.full,
+            "keep": options.keep,
+            "keep_forever": options.keep_forever,
+        },
+    }
+
+
+def run_backup(
+    options: BackupOptions,
+    *,
+    _hook: Callable[[str], None] | None = None,
+) -> tuple[Path, dict[str, Any], list[str]]:
+    """執行一次備份；成功回傳（備份目錄、manifest、被輪替刪除的名稱）。
+
+    ``_hook`` 只供測試在關鍵時點（``after_lock``：取得儲存鎖後；
+    ``after_snapshot``：快照後、複製照片前）插入寫入或編修，驗證備份期間
+    發生變動時的一致性與互斥。
+    """
+    output = options.output.resolve()
+    assert_safe_output(output, options.uploads)
+    previous_umask = os.umask(0o077)
+    try:
+        with maintenance_lock(options.lock_file, options.lock_timeout):
+            return _run_locked(output, options, _hook)
+    finally:
+        os.umask(previous_umask)
+
+
+def _run_locked(
+    output: Path,
+    options: BackupOptions,
+    hook: Callable[[str], None] | None,
+) -> tuple[Path, dict[str, Any], list[str]]:
+    deadline = (
+        time.monotonic() + options.timeout if options.timeout > 0 else None
+    )
+
+    def check_deadline() -> None:
+        if deadline is not None and time.monotonic() > deadline:
+            raise BackupTimeoutError("backup exceeded the time limit")
+
+    output.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # 已持有排他鎖，殘留的 .part 一定是先前當機留下的。
+    for entry in output.iterdir():
+        if _STALE_PART.match(entry.name) and entry.is_dir():
+            shutil.rmtree(entry)
+    started = utc_now()
+    name = _PREFIX + started.strftime("%Y%m%dT%H%M%SZ")
+    if options.keep_forever:
+        name += "-keep"
+    final = output / name
+    if final.exists():
+        raise OpsError(f"backup already exists: {final}")
+    work = output / f".{name}.part"
+    (work / "database").mkdir(parents=True, mode=0o700)
+    (work / BACKUP_UPLOADS).mkdir(mode=0o700)
+    try:
+        previous = _previous_files(output)
+        database_copy = work / BACKUP_DATABASE
+        uploads_copy = work / BACKUP_UPLOADS
+        # 快照到照片複製完成整段持排他鎖：這段時間內不會有刪檔的寫入
+        # 提交，所以快照引用的檔案不會在複製前消失。
+        with _exclusive_storage(options):
+            if hook is not None:
+                hook("after_lock")
+            _snapshot_database(options.database, database_copy)
+            snapshot_at = utc_now()
+            if hook is not None:
+                hook("after_snapshot")
+            check_deadline()
+            entries, skipped = _copy_uploads(
+                options.uploads,
+                uploads_copy,
+                previous,
+                full=options.full,
+                check_deadline=check_deadline,
+            )
+            check_deadline()
+            # 驗證的是備份本身；雜湊重用複製時算的值，不重讀整批照片。
+            report = build_report(
+                database_copy,
+                uploads_copy,
+                check_revision=False,
+                known_hashes={
+                    Path(item["path"]).name: item["sha256"] for item in entries
+                },
+            )
+        manifest = _manifest(
+            name=name,
+            started=started,
+            finished=utc_now(),
+            snapshot_at=snapshot_at,
+            report=report,
+            database_sha=sha256_file(database_copy),
+            entries=entries,
+            skipped=skipped,
+            options=options,
+        )
+        _write_text(
+            work / MANIFEST_NAME,
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        )
+        _write_sums(work, manifest)
+        _fsync_directory(work)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    if manifest["verification"]["status"] == "fail":
+        # 保留現場供調查；不輪替、不刪除任何舊備份。
+        incomplete = output / f"{name}-incomplete"
+        os.rename(work, incomplete)
+        raise BackupIncompleteError(
+            "backup is incomplete: "
+            f"{manifest['verification']['errors']} verification error(s)",
+            incomplete,
+        )
+    os.rename(work, final)
+    _fsync_directory(output)
+    removed = _prune(output, options.keep)
+    return final, manifest, removed
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m app.cli.backup",
+        description="不停機備份資料庫與照片，並寫入 manifest。",
+    )
+    parser.add_argument(
+        "--output",
+        help="備份根目錄；預設用 INSPECTFLOW_BACKUP_DIR",
+    )
+    parser.add_argument(
+        "--keep",
+        type=int,
+        help=f"保留份數（0 不清理）；預設 INSPECTFLOW_BACKUP_KEEP 或 "
+        f"{DEFAULT_KEEP}",
+    )
+    parser.add_argument(
+        "--keep-forever",
+        action="store_true",
+        help="本份標為不輪替（例如升級前備份），目錄名加 -keep",
+    )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="不重用上一份的硬連結，整份重新複製並重算雜湊",
+    )
+    parser.add_argument(
+        "--lock-file",
+        help="維運鎖路徑；預設 INSPECTFLOW_MAINTENANCE_LOCK 或"
+        "輸出目錄內的 .maintenance.lock",
+    )
+    parser.add_argument(
+        "--lock-timeout",
+        type=float,
+        default=0,
+        help="等待鎖的秒數；預設 0（拿不到立刻以結束碼 3 離開）",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT_SECONDS,
+        help=f"整體時限秒數（0 不限）；預設 {DEFAULT_TIMEOUT_SECONDS}",
+    )
+    parser.add_argument(
+        "--image",
+        help="目前 app 的 image 名稱（寫入 manifest）；預設 INSPECTFLOW_IMAGE",
+    )
+    parser.add_argument(
+        "--image-digest",
+        help="目前 app image 的 sha256 digest（必填，缺少則不備份）；"
+        "預設 INSPECTFLOW_IMAGE_DIGEST",
+    )
+    parser.add_argument(
+        "--storage-lock",
+        help="儲存鎖路徑；預設 INSPECTFLOW_STORAGE_LOCK 或資料庫檔旁",
+    )
+    parser.add_argument(
+        "--storage-lock-timeout",
+        type=float,
+        default=DEFAULT_STORAGE_LOCK_TIMEOUT,
+        help="等進行中的刪檔寫入結束的秒數；預設 "
+        f"{DEFAULT_STORAGE_LOCK_TIMEOUT:g}，逾時以結束碼 3 離開",
+    )
+    parser.add_argument("--database", help="SQLite 檔；預設用應用程式設定")
+    parser.add_argument("--uploads", help="照片目錄；預設用應用程式設定")
+    parser.add_argument(
+        "--json", action="store_true", help="stdout 輸出 manifest JSON"
+    )
+    return parser
+
+
+def _options(args: argparse.Namespace) -> BackupOptions:
+    output_text = args.output or env_path("INSPECTFLOW_BACKUP_DIR")
+    if not output_text:
+        raise OpsError("--output or INSPECTFLOW_BACKUP_DIR is required")
+    keep = args.keep
+    if keep is None:
+        raw = env_path("INSPECTFLOW_BACKUP_KEEP")
+        try:
+            keep = int(raw) if raw else DEFAULT_KEEP
+        except ValueError:
+            raise OpsError(
+                "INSPECTFLOW_BACKUP_KEEP must be an integer"
+            ) from None
+    if (
+        keep < 0
+        or args.timeout < 0
+        or args.lock_timeout < 0
+        or args.storage_lock_timeout < 0
+    ):
+        raise OpsError("--keep and the timeouts must be >= 0")
+    image = args.image or env_path("INSPECTFLOW_IMAGE")
+    digest = args.image_digest or env_path("INSPECTFLOW_IMAGE_DIGEST")
+    if not image or not digest:
+        raise OpsError(
+            "the image name and sha256 digest are required "
+            "(--image/--image-digest or INSPECTFLOW_IMAGE/"
+            "INSPECTFLOW_IMAGE_DIGEST); a backup without them is not valid"
+        )
+    storage_lock = args.storage_lock or env_path("INSPECTFLOW_STORAGE_LOCK")
+    output = Path(output_text)
+    lock = args.lock_file or env_path("INSPECTFLOW_MAINTENANCE_LOCK")
+    return BackupOptions(
+        database=resolve_database_path(args.database),
+        uploads=resolve_uploads_root(args.uploads),
+        output=output,
+        lock_file=Path(lock) if lock else output / ".maintenance.lock",
+        image=image.strip(),
+        image_digest=normalize_digest(digest),
+        storage_lock=Path(storage_lock) if storage_lock else None,
+        storage_lock_timeout=args.storage_lock_timeout,
+        keep=keep,
+        lock_timeout=args.lock_timeout,
+        timeout=args.timeout,
+        full=args.full,
+        keep_forever=args.keep_forever,
+    )
+
+
+def _summary(path: Path, manifest: dict[str, Any], removed: list[str]) -> str:
+    uploads = manifest["uploads"]
+    linked = sum(1 for item in uploads["files"] if item["linked"])
+    verification = manifest["verification"]
+    return "\n".join(
+        [
+            f"backup: {path}",
+            f"  database: {human_bytes(manifest['database']['size_bytes'])}"
+            f" sha256={manifest['database']['sha256']}",
+            f"  revision: {manifest['alembic']['revision']}"
+            f" (head matches: {manifest['alembic']['matches_head']})",
+            f"  uploads: {uploads['file_count']} files, "
+            f"{human_bytes(uploads['total_bytes'])} "
+            f"(hard-linked {linked}, copied {len(uploads['files']) - linked})",
+            f"  verification: {verification['status']} "
+            f"({verification['errors']} errors, "
+            f"{verification['warnings']} warnings)",
+            f"  rotation: removed {len(removed)} old backup(s)",
+        ]
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """指令入口；回傳結束碼（見模組說明）。"""
+    args = _parser().parse_args(argv)
+    try:
+        options = _options(args)
+        path, manifest, removed = run_backup(options)
+    except LockBusyError as error:
+        print(f"backup: {error}", file=sys.stderr)
+        return 3
+    except BackupTimeoutError as error:
+        print(f"backup: {error}", file=sys.stderr)
+        return 5
+    except BackupIncompleteError as error:
+        print(
+            f"backup: {error}; kept for inspection: {error.path}",
+            file=sys.stderr,
+        )
+        return 4
+    except OpsError as error:
+        print(f"backup: {error}", file=sys.stderr)
+        return 2
+    except (OSError, *DB_ERRORS) as error:
+        print(f"backup failed: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        json.dump(manifest, sys.stdout, ensure_ascii=False, indent=2)
+        print()
+    else:
+        print(_summary(path, manifest, removed))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
