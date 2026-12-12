@@ -583,3 +583,63 @@ def test_swapping_contacts_with_identical_masked_text_is_still_audited(
         len(audit_rows(db_session, company_id, "company.contacts_updated"))
         == 2
     )
+
+
+def test_resending_a_contact_without_id_replaces_it_with_a_distinct_audit(
+    vendor_api, db_session
+):
+    """不帶 id 重送相同內容＝刪舊建新：回 200，稽核前後可區別且不含個資。"""
+    client, path, _ = vendor_api
+    company_id = path.rsplit("/", 1)[1]
+    body = {"items": [contact("示範窗口", "0900-000-123", is_primary=True)]}
+    old_id = client.put(path + "/contacts", json=body).json()["items"][0]["id"]
+    replaced = client.put(path + "/contacts", json=body)
+    assert replaced.status_code == 200
+    new_id = replaced.json()["items"][0]["id"]
+    assert new_id != old_id
+    logs = audit_rows(db_session, company_id, "company.contacts_updated")
+    assert len(logs) == 2
+    assert logs[1].before != logs[1].after
+    assert any("已移除" in line for line in logs[1].before["contacts"])
+    assert any("新窗口" in line for line in logs[1].after["contacts"])
+    assert "0900-000-123" not in str(logs[1].before) + str(logs[1].after)
+
+
+def test_masked_collisions_never_break_a_valid_replacement(
+    vendor_api, db_session
+):
+    """兩位遮罩後完全相同的窗口，各種替換都要成功且每次都有紀錄。"""
+    client, path, _ = vendor_api
+    company_id = path.rsplit("/", 1)[1]
+    same = {"title": "經理"}
+    first = client.put(
+        path + "/contacts",
+        json={
+            "items": [
+                contact("示範窗口", "0900-111-789", is_primary=True, **same),
+                contact("示範窗口", "0900-222-789", **same),
+            ]
+        },
+    ).json()["items"]
+    steps = [
+        # 兩位都不帶 id 重送（全部刪舊建新）。
+        [
+            contact("示範窗口", "0900-111-789", is_primary=True, **same),
+            contact("示範窗口", "0900-222-789", **same),
+        ],
+        # 只換掉第二位的中間碼且不帶 id。
+        [
+            contact("示範窗口", "0900-111-789", is_primary=True, **same),
+            contact("示範窗口", "0900-333-789", **same),
+        ],
+    ]
+    expected = 1
+    assert first
+    for items in steps:
+        response = client.put(path + "/contacts", json={"items": items})
+        assert response.status_code == 200, response.text
+        expected += 1
+        logs = audit_rows(db_session, company_id, "company.contacts_updated")
+        assert len(logs) == expected
+        assert logs[-1].before != logs[-1].after
+        assert "0900-333-789" not in str(logs[-1].after)

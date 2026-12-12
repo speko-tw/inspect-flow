@@ -272,9 +272,16 @@ def replace_contacts(
         contact_id: contact.position
         for contact_id, contact in existing.items()
     }
+    # 沒有出現在新清單的舊窗口標「已移除」；不帶 id 重送相同內容（刪舊建
+    # 新）時，前後文字因此可以區別，且不含個資。
     before = [
-        _audit_line(row, order=index, primary=row.is_primary)
-        for index, row in enumerate(old.values(), start=1)
+        _audit_line(
+            row,
+            order=index,
+            primary=row.is_primary,
+            marker="" if contact_id in ids else "已移除",
+        )
+        for index, (contact_id, row) in enumerate(old.items(), start=1)
     ]
     # 有無變動以原始快照（含 id、順序與完整欄位）判斷，不看遮罩後的文字：
     # 遮罩會讓兩位只差中間碼的窗口看起來一模一樣。
@@ -316,6 +323,7 @@ def replace_contacts(
                 updated_by=operator,
             )
             session.add(contact)
+            marker = "新窗口"
         else:
             contact = existing[row.id]
             previous = old[row.id]
@@ -352,6 +360,10 @@ def replace_contacts(
         )
     session.flush()
     if raw_before != raw_after:
+        if sorted(before) == sorted(after):
+            # 保險：任何遮罩碰撞都不能讓稽核因「前後相同」而拋錯，原始資料
+            # 既然有變，一律補上可區別的標記。
+            after = [f"{line}｜窗口資料已調整" for line in after]
         company.updated_by = operator
         record_audit_event(
             session,
