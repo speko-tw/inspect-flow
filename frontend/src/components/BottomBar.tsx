@@ -12,7 +12,9 @@ export function BottomBar({
 }: HTMLAttributes<HTMLDivElement>) {
   const bar = useRef<HTMLDivElement>(null)
   const count = Children.toArray(children).length
-  if (count > 2) throw new Error('BottomBar 至多提供兩個操作')
+  // 呼叫端的配置錯誤應在開發期提示，不讓正式作答流程整頁中斷。
+  if (import.meta.env.DEV && count > 2)
+    console.error('BottomBar 至多提供兩個操作')
   useLayoutEffect(() => {
     const element = bar.current
     if (!element || hidden) return

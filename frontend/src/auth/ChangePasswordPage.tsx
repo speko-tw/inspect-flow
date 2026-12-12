@@ -327,7 +327,11 @@ export default function ChangePasswordPage() {
             {error}
           </FormError>
         ) : null}
-        {success && !forced && <p role="status">{success}</p>}
+        {success && !forced && (
+          <p className="notice-success" role="status">
+            {success}
+          </p>
+        )}
         <FormSubmitButton className="btn-primary">變更密碼</FormSubmitButton>
       </Form>
       <div className="settings-logout">

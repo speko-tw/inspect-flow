@@ -1,4 +1,5 @@
 .shared-form-error {
+  --message-prefix: '⚠ ';
   margin: var(--space-2) 0;
   color: var(--error-text);
 }
@@ -14,8 +15,8 @@
 }
 
 /* 欄位錯誤不是面板，保留貼欄位的短提示與警告線索。 */
-.field-error::before {
-  content: '⚠ ';
+.field-error:not(:empty):not(:where([role='alert'] *))::before {
+  content: '⚠ ' / '';
 }
 .shared-form-error {
   padding: var(--space-3) var(--space-4);
@@ -25,6 +26,6 @@
   font-size: var(--font-size-body);
   font-weight: 600;
 }
-.shared-form-error::before {
-  content: '⚠ ';
+.shared-form-error:not(:empty)::before {
+  content: '⚠ ' / '';
 }
