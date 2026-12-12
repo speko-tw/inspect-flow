@@ -7,6 +7,7 @@ import os
 import sqlite3
 import stat
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -543,3 +544,138 @@ def test_dpl_ac15_report_verifies_a_backup_and_detects_tampering(
     raw_execute(database, "CREATE TABLE tamper (x)")
     assert hashlib.sha256(database.read_bytes()).hexdigest() != digest_before
     assert integrity_report.main(["--backup", str(path), "--json"]) == 1
+
+
+def _corrupt_same_size(path: Path) -> None:
+    original = path.read_bytes()
+    path.chmod(0o600)
+    path.write_bytes(bytes(b ^ 0xFF for b in original))
+
+
+def test_dpl_ac14_reuse_verifies_old_backup_content_not_the_manifest(
+    world: World, out: Path, clock: None
+) -> None:
+    """舊備份的檔案同大小但已損毀：不得硬連結重用，要從來源重新複製。"""
+    photo = add_photo(world)
+    orphan = world.uploads / "11111111-2222-3333-4444-555555555555"
+    orphan.write_bytes(b"orphan-bytes-0123456789")
+    assert _backup(out) == 0
+    first = out / _finished(out)[0]
+    _corrupt_same_size(first / "uploads" / str(photo.key))
+    _corrupt_same_size(first / "uploads" / orphan.name)
+    assert _backup(out) == 0
+    second = out / _finished(out)[-1]
+    files = {
+        Path(f["path"]).name: f for f in _manifest(second)["uploads"]["files"]
+    }
+    assert files[str(photo.key)]["linked"] is False
+    assert files[orphan.name]["linked"] is False
+    assert (second / "uploads" / str(photo.key)).read_bytes() == photo.content
+    assert (second / "uploads" / orphan.name).read_bytes() == (
+        b"orphan-bytes-0123456789"
+    )
+    assert _manifest(second)["verification"]["status"] in {"ok", "warn"}
+    assert integrity_report.main(["--backup", str(second)]) in {0}
+
+
+def test_dpl_ac14_source_file_differing_from_database_hash_is_incomplete(
+    world: World, out: Path
+) -> None:
+    """來源檔本身與資料庫記錄的雜湊不符：重新複製仍不符，備份不完整。"""
+    photo = add_photo(world)
+    _corrupt_same_size(world.uploads / str(photo.key))
+    assert _backup(out) == 4
+    manifest = _manifest(out / _finished(out)[0])
+    assert manifest["verification"]["status"] == "fail"
+    assert manifest["consistency"]["referenced_files_mismatched"] == 1
+
+
+class _Clock:
+    """可控的整體時限時鐘：``arm`` 之後每次讀取前進 ``step`` 秒。"""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.step = 0.0
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    fake = _Clock()
+    monkeypatch.setattr(backup, "_monotonic", fake)
+    return fake
+
+
+def test_dpl_ac15_time_limit_covers_the_snapshot_phase(
+    world: World,
+    out: Path,
+    fake_clock: _Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: None,
+) -> None:
+    add_photo(world)
+    assert _backup(out) == 0  # 先有一份舊備份：逾時不得輪替掉它
+    monkeypatch.setattr(backup, "_SNAPSHOT_PAGES", 4)
+    seen: list[str] = []
+
+    def hook(phase: str) -> None:
+        seen.append(phase)
+        if phase == "after_lock":
+            fake_clock.step = 10.0  # 快照分段的每次進度回呼都會讓時限逼近
+
+    options = _options(world, out, timeout=100.0, keep=1)
+    with pytest.raises(backup.BackupTimeoutError):
+        backup.run_backup(options, _hook=hook)
+    assert "after_snapshot" not in seen
+    assert len(_finished(out)) == 1
+    assert not [p for p in out.iterdir() if p.name.endswith(".part")]
+    # 鎖已釋放：之後的備份可以再取得鎖。
+    fake_clock.step = 0.0
+    assert _backup(out, "--keep", "5") == 0
+
+
+def test_dpl_ac15_time_limit_covers_the_verification_phase(
+    world: World,
+    out: Path,
+    fake_clock: _Clock,
+    clock: None,
+) -> None:
+    for _ in range(12):
+        add_photo(world)
+    assert _backup(out) == 0
+    seen: list[str] = []
+
+    def hook(phase: str) -> None:
+        seen.append(phase)
+        if phase == "after_copy":
+            fake_clock.step = 10.0  # 驗證時逐檔檢查，很快就超過
+
+    options = _options(world, out, timeout=100.0, keep=1)
+    with pytest.raises(backup.BackupTimeoutError):
+        backup.run_backup(options, _hook=hook)
+    assert "after_copy" in seen
+    assert len(_finished(out)) == 1  # 沒有新備份、舊備份沒被輪替
+    assert not [p for p in out.iterdir() if p.name.endswith(".part")]
+
+
+def test_dpl_ac15_time_limit_also_caps_the_wait_for_the_lock(
+    world: World,
+    out: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    add_photo(world)
+    out.mkdir(mode=0o700)
+    holder = os.open(out / ".maintenance.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    try:
+        started = time.monotonic()
+        code = _backup(out, "--lock-timeout", "60", "--timeout", "0.3")
+        assert code == 5
+        assert time.monotonic() - started < 10
+    finally:
+        fcntl.flock(holder, fcntl.LOCK_UN)
+        os.close(holder)
+    assert "time limit" in capsys.readouterr().err

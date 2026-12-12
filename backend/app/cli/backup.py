@@ -12,7 +12,8 @@ volume，見 ``app.storage.lock``）：
 
 1. 先取得**排他**儲存鎖，等進行中的刪檔寫入提交完畢；之後想刪檔的
    寫入會等鎖（逾時回可重試的 503），不會動任何檔案。
-2. 持鎖期間用 SQLite online backup API 在**單一讀取交易**取得資料庫
+2. 持鎖期間用 SQLite online backup API（分段複製、每段檢查時限；來源被
+   改動時 API 會自動重來，結果仍是單一時間點）取得資料庫
    快照，再複製照片，最後驗證備份，全部做完才放鎖。
 3. 新上傳不刪舊檔、不取這把鎖，備份期間照常進行：快照之後新上傳的
    檔案會被一併複製，但不在快照裡，報告中是「孤兒檔」警告，不是錯誤。
@@ -23,7 +24,8 @@ volume，見 ``app.storage.lock``）：
    因為備份只能還原到相同 image。
 
 照片檔以 UUID 命名且寫入後不再變動，因此與上一份備份大小相同的檔案
-改用硬連結，不重複佔用空間也不必重讀；用 ``--full`` 強制整份重新複製。
+改用硬連結，不重複佔用空間；重用前會實際讀取舊檔、與來源雜湊比對，
+不符（舊備份被損毀）就從來源重新複製。用 ``--full`` 強制整份重新複製。
 
 結束碼：0 成功；1 執行失敗；2 參數或環境錯誤；3 已有升級／還原／備份
 持有維運鎖，或進行中的刪檔寫入遲遲未結束；4 備份已寫出但驗證不完整；
@@ -38,7 +40,7 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -46,7 +48,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from app.cli.integrity_report import build_report
+from app.cli.integrity_report import build_report, expected_hashes
 from app.cli.ops_common import (
     BACKUP_DATABASE,
     BACKUP_UPLOADS,
@@ -89,6 +91,40 @@ _UUID_NAME = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
 _CHUNK = 1024 * 1024
+# 每段複製的分頁數；整份資料庫通常只有幾千頁，段數不多。
+_SNAPSHOT_PAGES = 128
+
+
+def _monotonic() -> float:
+    """整體時限用的時鐘；獨立成函式讓測試可以快轉。"""
+    return time.monotonic()
+
+
+class Deadline:
+    """整體時限（``--timeout``）：從 ``run_backup`` 開始就計，涵蓋等鎖、
+    快照、複製、驗證與寫 manifest，到輪替之前。``seconds`` 為 0 表示不限。"""
+
+    def __init__(self, seconds: float) -> None:
+        self._at = _monotonic() + seconds if seconds > 0 else None
+
+    def remaining(self) -> float | None:
+        """剩餘秒數；不限時回 ``None``。"""
+        return None if self._at is None else self._at - _monotonic()
+
+    def expired(self) -> bool:
+        """是否已超過時限。"""
+        left = self.remaining()
+        return left is not None and left <= 0
+
+    def check(self) -> None:
+        """超過時限就丟 ``BackupTimeoutError``。"""
+        if self.expired():
+            raise BackupTimeoutError("backup exceeded the time limit")
+
+    def wait_limit(self, wanted: float) -> float:
+        """等鎖的上限：``wanted`` 與剩餘時限取小者。"""
+        left = self.remaining()
+        return wanted if left is None else max(0.0, min(wanted, left))
 
 
 class LockBusyError(OpsError):
@@ -129,7 +165,9 @@ class BackupOptions:
 
 
 @contextmanager
-def maintenance_lock(path: Path, timeout: float) -> Iterator[None]:
+def maintenance_lock(
+    path: Path, timeout: float, deadline: Deadline
+) -> Iterator[None]:
     """取得升級／還原／備份共用的排他檔案鎖。
 
     用 ``flock(2)``，部署端的腳本可用 ``flock -x <鎖檔> <指令>`` 與它互斥。
@@ -137,18 +175,20 @@ def maintenance_lock(path: Path, timeout: float) -> Iterator[None]:
     """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    deadline = time.monotonic() + timeout
+    give_up = time.monotonic() + deadline.wait_limit(timeout)
     while True:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             break
         except BlockingIOError:
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= give_up:
                 os.close(descriptor)
+                # 等鎖的時間被整體時限截斷時，算逾時而不是「忙碌」。
+                deadline.check()
                 raise LockBusyError(
                     f"maintenance lock is held by another process: {path}"
                 ) from None
-            time.sleep(0.5)
+            time.sleep(min(0.5, max(0.01, give_up - time.monotonic())))
     try:
         os.ftruncate(descriptor, 0)
         os.write(descriptor, f"backup pid={os.getpid()}\n".encode())
@@ -159,15 +199,20 @@ def maintenance_lock(path: Path, timeout: float) -> Iterator[None]:
 
 
 @contextmanager
-def _exclusive_storage(options: BackupOptions) -> Iterator[None]:
+def _exclusive_storage(
+    options: BackupOptions, deadline: Deadline
+) -> Iterator[None]:
     """取得與刪檔寫入互斥的儲存鎖；逾時視為「忙碌」（結束碼 3）。"""
     path = options.storage_lock or lock_path_for(options.database)
     try:
         with hold_lock(
-            path, exclusive=True, timeout=options.storage_lock_timeout
+            path,
+            exclusive=True,
+            timeout=deadline.wait_limit(options.storage_lock_timeout),
         ):
             yield
     except StorageLockTimeoutError:
+        deadline.check()
         raise LockBusyError(
             "storage lock is held by a file deletion still in progress: "
             f"{path}"
@@ -204,18 +249,27 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def _snapshot_database(source: Path, target: Path) -> None:
-    """單步驟 online backup：在一個讀取交易內複製全部分頁。
+def _snapshot_database(source: Path, target: Path, deadline: Deadline) -> None:
+    """用 online backup API 取得一致快照，分段複製並在每段檢查時限。
 
-    ``backup()`` 預設 ``pages=-1``，一次複製完畢，來源期間被其他連線
-    寫入也不會重來或得到半新半舊的內容。複本改成 DELETE 日誌模式，
-    讓它是自足的單一檔案，之後可直接唯讀開啟。
+    分段之間若來源被其他連線改動，API 會自動從頭重來，最後得到的仍是
+    單一時間點的一致快照；時限讓「一直被改動而重來」不會卡住備份。
+    複本改成 DELETE 日誌模式，讓它是自足的單一檔案，之後可直接唯讀開啟。
     """
+
+    def progress(status: int, remaining: int, total: int) -> None:
+        deadline.check()
+
     reader = open_readonly(source)
     try:
         writer = open_writable(target)
         try:
-            reader.driver_connection.backup(writer.driver_connection)
+            reader.driver_connection.backup(
+                writer.driver_connection,
+                pages=_SNAPSHOT_PAGES,
+                progress=progress,
+                sleep=0.05,
+            )
             # db-dependency: sqlite
             writer.execute("PRAGMA journal_mode=DELETE")
         finally:
@@ -297,12 +351,16 @@ def _copy_one(
     source: Path,
     target: Path,
     previous: tuple[Path, dict[str, dict]] | None,
+    expected: Mapping[str, str],
     *,
     full: bool,
 ) -> dict[str, Any] | None:
     """複製一個照片檔，回傳 manifest 項目；來源消失或持續變動回傳 None。
 
-    與上一份備份大小相同的檔案用硬連結重用（UUID 檔名寫入後不變）。
+    與上一份備份大小相同的檔案，**實際讀取並計算 sha256**，與來源的
+    雜湊（資料庫記錄；沒有記錄的引用或孤兒檔則是來源檔本身的雜湊）
+    相符才用硬連結重用；不符（舊備份被損毀）就從來源重新複製，不沿用
+    舊 manifest 記載的雜湊。
     """
     name = source.name
     destination = target / name
@@ -321,11 +379,16 @@ def _copy_one(
             and old_path.is_file()
             and old_path.stat().st_size == size
         ):
-            try:
-                os.link(old_path, destination)
-                digest, linked = old["sha256"], True
-            except OSError:
-                digest = None  # 不同檔案系統等：退回複製。
+            actual = sha256_file(old_path)
+            truth = expected.get(name)
+            if truth is None:
+                truth = sha256_file(source)
+            if actual == truth:
+                try:
+                    os.link(old_path, destination)
+                    digest, linked = actual, True
+                except OSError:
+                    digest = None  # 不同檔案系統等：退回複製。
     if digest is None:
         copied = _copy_stable(source, destination)
         if copied is None:
@@ -343,17 +406,18 @@ def _copy_uploads(
     source: Path,
     target: Path,
     previous: tuple[Path, dict[str, dict]] | None,
+    expected: Mapping[str, str],
     *,
     full: bool,
-    check_deadline: Callable[[], None],
+    deadline: Deadline,
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """第一輪：複製照片目錄現有的檔案；回傳項目清單與被略過的項目。"""
+    """複製照片目錄現有的檔案；回傳項目清單與被略過的項目。"""
     entries: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
     if not source.is_dir():
         return entries, skipped
     for entry in sorted(os.scandir(source), key=lambda item: item.name):
-        check_deadline()
+        deadline.check()
         if (
             not _UUID_NAME.match(entry.name)
             or entry.is_symlink()
@@ -361,7 +425,9 @@ def _copy_uploads(
         ):
             skipped.append({"name": entry.name, "reason": "unexpected_entry"})
             continue
-        item = _copy_one(Path(entry.path), target, previous, full=full)
+        item = _copy_one(
+            Path(entry.path), target, previous, expected, full=full
+        )
         if item is None:
             skipped.append({"name": entry.name, "reason": "unstable"})
             continue
@@ -479,16 +545,22 @@ def run_backup(
 ) -> tuple[Path, dict[str, Any], list[str]]:
     """執行一次備份；成功回傳（備份目錄、manifest、被輪替刪除的名稱）。
 
+    整體時限（``options.timeout``）從這裡開始計，涵蓋等鎖、快照、複製、
+    驗證與寫 manifest，到輪替之前；逾時會清除半成品並釋放鎖。
+
     ``_hook`` 只供測試在關鍵時點（``after_lock``：取得儲存鎖後；
-    ``after_snapshot``：快照後、複製照片前）插入寫入或編修，驗證備份期間
-    發生變動時的一致性與互斥。
+    ``after_snapshot``：快照後、複製照片前；``after_copy``：複製後、
+    驗證前）插入寫入、編修或快轉時鐘。
     """
+    deadline = Deadline(options.timeout)
     output = options.output.resolve()
     assert_safe_output(output, options.uploads)
     previous_umask = os.umask(0o077)
     try:
-        with maintenance_lock(options.lock_file, options.lock_timeout):
-            return _run_locked(output, options, _hook)
+        with maintenance_lock(
+            options.lock_file, options.lock_timeout, deadline
+        ):
+            return _run_locked(output, options, _hook, deadline)
     finally:
         os.umask(previous_umask)
 
@@ -497,15 +569,9 @@ def _run_locked(
     output: Path,
     options: BackupOptions,
     hook: Callable[[str], None] | None,
+    deadline: Deadline,
 ) -> tuple[Path, dict[str, Any], list[str]]:
-    deadline = (
-        time.monotonic() + options.timeout if options.timeout > 0 else None
-    )
-
-    def check_deadline() -> None:
-        if deadline is not None and time.monotonic() > deadline:
-            raise BackupTimeoutError("backup exceeded the time limit")
-
+    check_deadline = deadline.check
     output.mkdir(parents=True, exist_ok=True, mode=0o700)
     # 已持有排他鎖，殘留的 .part 一定是先前當機留下的。
     for entry in output.iterdir():
@@ -527,10 +593,11 @@ def _run_locked(
         uploads_copy = work / BACKUP_UPLOADS
         # 快照到照片複製完成整段持排他鎖：這段時間內不會有刪檔的寫入
         # 提交，所以快照引用的檔案不會在複製前消失。
-        with _exclusive_storage(options):
+        with _exclusive_storage(options, deadline):
             if hook is not None:
                 hook("after_lock")
-            _snapshot_database(options.database, database_copy)
+            check_deadline()
+            _snapshot_database(options.database, database_copy, deadline)
             snapshot_at = utc_now()
             if hook is not None:
                 hook("after_snapshot")
@@ -539,19 +606,21 @@ def _run_locked(
                 options.uploads,
                 uploads_copy,
                 previous,
+                expected_hashes(database_copy),
                 full=options.full,
-                check_deadline=check_deadline,
+                deadline=deadline,
             )
+            if hook is not None:
+                hook("after_copy")
             check_deadline()
-            # 驗證的是備份本身；雜湊重用複製時算的值，不重讀整批照片。
+            # 驗證的是備份本身，每個檔案都重新計算雜湊，不信任複製時的值。
             report = build_report(
                 database_copy,
                 uploads_copy,
                 check_revision=False,
-                known_hashes={
-                    Path(item["path"]).name: item["sha256"] for item in entries
-                },
+                check_deadline=check_deadline,
             )
+        check_deadline()
         manifest = _manifest(
             name=name,
             started=started,
@@ -563,12 +632,14 @@ def _run_locked(
             skipped=skipped,
             options=options,
         )
+        check_deadline()
         _write_text(
             work / MANIFEST_NAME,
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         )
         _write_sums(work, manifest)
         _fsync_directory(work)
+        check_deadline()
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
@@ -583,6 +654,8 @@ def _run_locked(
         )
     os.rename(work, final)
     _fsync_directory(output)
+    # 輪替前最後一次檢查：逾時就不刪任何舊備份（本份已完整保留）。
+    check_deadline()
     removed = _prune(output, options.keep)
     return final, manifest, removed
 

@@ -19,7 +19,7 @@ import json
 import os
 import sys
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -227,15 +227,16 @@ def _check_references(
     files: dict[str, int],
     *,
     check_hash: bool,
-    known_hashes: Mapping[str, str],
     findings: _Findings,
+    check_deadline: Callable[[], None],
 ) -> dict[str, Any]:
     """逐筆比對引用與實際檔案；每個檔案最多只算一次雜湊。"""
-    hashes: dict[str, str] = dict(known_hashes)
+    hashes: dict[str, str] = {}
     missing: list[dict[str, Any]] = []
     mismatched: list[dict[str, Any]] = []
 
     def digest(key: str) -> str:
+        check_deadline()
         if key not in hashes:
             hashes[key] = sha256_file(root / key)
         return hashes[key]
@@ -367,6 +368,33 @@ def _check_manifest(
     }
 
 
+def _no_deadline() -> None:
+    """沒有時限時的預設檢查：什麼都不做。"""
+
+
+def _arm_deadline(connection: Any, check: Callable[[], None]) -> None:
+    """讓長時間的 SQLite 查詢（如 integrity_check）也能被時限中斷。"""
+
+    def interrupt() -> int:
+        try:
+            check()
+        except Exception:
+            return 1  # 非零：SQLite 中止目前的查詢。
+        return 0
+
+    connection.driver_connection.set_progress_handler(interrupt, 20000)
+
+
+def expected_hashes(db_path: Path) -> dict[str, str]:
+    """資料庫記錄的檔案雜湊（儲存鍵→sha256）；沒有雜湊欄位的引用不在內。"""
+    connection = open_readonly(db_path)
+    try:
+        refs, _invalid = _collect_references(connection)
+    finally:
+        connection.close()
+    return {ref.key: ref.sha256 for ref in refs if ref.sha256}
+
+
 def build_report(
     db_path: Path,
     uploads_root: Path,
@@ -376,15 +404,18 @@ def build_report(
     check_hash: bool = True,
     manifest: Mapping[str, Any] | None = None,
     verify_database_file: bool = False,
-    known_hashes: Mapping[str, str] | None = None,
+    check_deadline: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """對資料庫與照片目錄做唯讀檢查，回傳可轉成 JSON 的報告。
 
-    ``known_hashes`` 讓呼叫端（備份指令）重用複製時已算過的雜湊，避免
-    把整批照片再讀一遍。``check_revision=False`` 供備份使用：備份只記錄
+    不盲信任何呼叫端提供的雜湊：每個被檢查的檔案都由本函式重新計算。
+    ``check_deadline`` 讓呼叫端（備份指令）在各階段與逐檔、以及資料庫
+    查詢進行中（SQLite 進度回呼）檢查整體時限；它丟出的例外會直接往外傳，
+    不被當成資料問題。``check_revision=False`` 供備份使用：備份只記錄
     revision，不因為它不是 head 而失敗。
     """
     findings = _Findings()
+    check = check_deadline or _no_deadline
     started = utc_now()
     report: dict[str, Any] = {
         "schema": REPORT_SCHEMA,
@@ -400,7 +431,13 @@ def build_report(
     except DB_ERRORS as error:
         raise OpsError(f"cannot open database read-only: {error}") from error
     files, unexpected, total_bytes = _scan_uploads(uploads_root)
+    report["uploads"] = {
+        "root": str(uploads_root),
+        "file_count": len(files),
+        "total_bytes": total_bytes,
+    }
     try:
+        _arm_deadline(connection, check)
         _inspect_database(
             connection,
             report,
@@ -415,9 +452,10 @@ def build_report(
             check_hash=check_hash,
             manifest=manifest,
             verify_database_file=verify_database_file,
-            known_hashes=known_hashes or {},
+            check_deadline=check,
         )
     except DATABASE_ERROR as error:
+        check()  # 查詢是被時限中斷的：以逾時處理，不算資料問題。
         # 資料庫損毀到連查詢都失敗：仍要產出報告與非零結束碼。
         findings.add("error", "database", f"資料庫無法讀取：{error}")
     finally:
@@ -448,8 +486,9 @@ def _inspect_database(
     check_hash: bool,
     manifest: Mapping[str, Any] | None,
     verify_database_file: bool,
-    known_hashes: Mapping[str, str],
+    check_deadline: Callable[[], None],
 ) -> None:
+    check = check_deadline
     tables = _tables(connection)
 
     # 1. Alembic revision：預設與程式碼內的 head 比對。
@@ -482,6 +521,7 @@ def _inspect_database(
             f"資料庫 revision {revisions or '（無）'}，預期 {expected}",
         )
 
+    check()
     # 2. SQLite 自身的一致性檢查。
     # db-dependency: sqlite
     messages = [r[0] for r in connection.execute("PRAGMA integrity_check")]
@@ -510,6 +550,7 @@ def _inspect_database(
             count=len(violations),
         )
 
+    check()
     # 3. 各表筆數。
     counts = {
         name: connection.execute(f'SELECT count(*) FROM "{name}"').fetchone()[
@@ -519,6 +560,7 @@ def _inspect_database(
     }
     report["tables"] = counts
 
+    check()
     # 4. 照片：數量、引用完整性與孤兒檔。
     variants = (
         connection.execute(
@@ -533,11 +575,6 @@ def _inspect_database(
         "variant_count": variants[0],
         "variant_bytes": variants[1],
     }
-    report["uploads"] = {
-        "root": str(uploads_root),
-        "file_count": len(files),
-        "total_bytes": total_bytes,
-    }
     refs, invalid = _collect_references(connection)
     if not uploads_root.is_dir():
         findings.add(
@@ -551,7 +588,7 @@ def _inspect_database(
         uploads_root,
         files,
         check_hash=check_hash,
-        known_hashes=known_hashes,
+        check_deadline=check,
         findings=findings,
     )
     referenced = {ref.key for ref in refs}
@@ -600,68 +637,97 @@ def exit_code(report: Mapping[str, Any], *, strict: bool = False) -> int:
 
 
 def render_text(report: Mapping[str, Any]) -> str:
-    """給人看的摘要；完整明細在 JSON。"""
+    """給人看的摘要；完整明細在 JSON。
+
+    資料庫損毀等情況會讓部分檢查沒有執行（報告裡沒有該欄位），
+    這些項目顯示「未執行」，原因見下方列出的錯誤。
+    """
     lines = ["InspectFlow 資料完整性報告"]
-    app = report["app"]
-    lines.append(f"  版本：{app['version']}（{app['commit'] or '無 commit'}）")
-    database = report["database"]
-    size = human_bytes(database["size_bytes"])
-    lines.append(f"  資料庫：{database['path']}（{size}）")
-    uploads = report["uploads"]
+    app = report.get("app", {})
     lines.append(
-        f"  照片目錄：{uploads['root']}"
-        f"（{uploads['file_count']} 個檔案，"
-        f"{human_bytes(uploads['total_bytes'])}）"
+        f"  版本：{app.get('version')}（{app.get('commit') or '無 commit'}）"
     )
-    alembic = report["alembic"]
-    if alembic["expected"] is None:
+    database = report.get("database", {})
+    size = human_bytes(database.get("size_bytes", 0))
+    lines.append(f"  資料庫：{database.get('path')}（{size}）")
+    uploads = report.get("uploads")
+    if uploads:
+        lines.append(
+            f"  照片目錄：{uploads['root']}"
+            f"（{uploads['file_count']} 個檔案，"
+            f"{human_bytes(uploads['total_bytes'])}）"
+        )
+    alembic = report.get("alembic")
+    if alembic is None:
+        lines.append("  [未執行] revision")
+    elif alembic["expected"] is None:
         lines.append(f"  [略過] revision：{', '.join(alembic['revisions'])}")
     else:
         mark = "OK" if alembic["ok"] else "錯誤"
         found = ", ".join(alembic["revisions"]) or "（無）"
         want = ", ".join(alembic["expected"])
         lines.append(f"  [{mark}] revision：{found}（預期 {want}）")
-    integrity = report["integrity_check"]
-    lines.append(
-        f"  [{'OK' if integrity['ok'] else '錯誤'}] integrity_check："
-        + ("ok" if integrity["ok"] else "；".join(integrity["messages"][:3]))
-    )
-    fk = report["foreign_key_check"]
-    lines.append(
-        f"  [{'OK' if fk['ok'] else '錯誤'}] foreign_key_check："
-        f"{fk['count']} 筆違規"
-    )
-    counts = report["tables"]
-    lines.append(
-        f"  [OK] 資料表：{len(counts)} 張，共 {sum(counts.values())} 筆"
-    )
-    references = report["references"]
-    bad = references["missing_count"] + references["mismatched_count"]
-    lines.append(
-        f"  [{'錯誤' if bad else 'OK'}] 檔案引用：檢查 "
-        f"{references['checked']} 項，缺檔 {references['missing_count']}、"
-        f"大小或雜湊不符 {references['mismatched_count']}"
-    )
-    orphans = report["orphans"]
-    lines.append(
-        f"  [{'警告' if orphans['count'] else 'OK'}] 孤兒檔："
-        f"{orphans['count']} 個（不影響結束碼）"
-    )
+    integrity = report.get("integrity_check")
+    if integrity is None:
+        lines.append("  [未執行] integrity_check")
+    else:
+        lines.append(
+            f"  [{'OK' if integrity['ok'] else '錯誤'}] integrity_check："
+            + (
+                "ok"
+                if integrity["ok"]
+                else "；".join(integrity["messages"][:3])
+            )
+        )
+    fk = report.get("foreign_key_check")
+    if fk is None:
+        lines.append("  [未執行] foreign_key_check")
+    else:
+        lines.append(
+            f"  [{'OK' if fk['ok'] else '錯誤'}] foreign_key_check："
+            f"{fk['count']} 筆違規"
+        )
+    counts = report.get("tables")
+    if counts is None:
+        lines.append("  [未執行] 資料表筆數")
+    else:
+        lines.append(
+            f"  [OK] 資料表：{len(counts)} 張，共 {sum(counts.values())} 筆"
+        )
+    references = report.get("references")
+    if references is None:
+        lines.append("  [未執行] 檔案引用")
+    else:
+        bad = references["missing_count"] + references["mismatched_count"]
+        lines.append(
+            f"  [{'錯誤' if bad else 'OK'}] 檔案引用：檢查 "
+            f"{references['checked']} 項，缺檔 {references['missing_count']}、"
+            f"大小或雜湊不符 {references['mismatched_count']}"
+        )
+    orphans = report.get("orphans")
+    if orphans is None:
+        lines.append("  [未執行] 孤兒檔")
+    else:
+        lines.append(
+            f"  [{'警告' if orphans['count'] else 'OK'}] 孤兒檔："
+            f"{orphans['count']} 個（不影響結束碼）"
+        )
     for item in report["findings"]:
         if item["level"] != "info":
             tag = "錯誤" if item["level"] == "error" else "警告"
             lines.append(f"    - [{tag}] {item['message']}")
-    for entry in (references["missing"] + references["mismatched"])[:10]:
-        if entry["level"] == "error":
-            lines.append(
-                f"    * {entry['table']}.{entry['column']} "
-                f"{entry['row_id']} → {entry['key']}"
-                + (
+    if references is not None:
+        for entry in (references["missing"] + references["mismatched"])[:10]:
+            if entry["level"] == "error":
+                reason = (
                     f"（{entry['reason']}）"
                     if "reason" in entry
                     else "（缺檔）"
                 )
-            )
+                lines.append(
+                    f"    * {entry['table']}.{entry['column']} "
+                    f"{entry['row_id']} → {entry['key']}{reason}"
+                )
     summary = report["summary"]
     verdict = {"ok": "通過", "warn": "通過（有警告）", "fail": "失敗"}
     lines.append(

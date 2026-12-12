@@ -51,8 +51,8 @@
 | DPL-AC11 | `python3 scripts/check-compose-config.py` 驗證預設與 bind render：`app` 服務有 `/config` 唯讀 bind 與環境變數、其他服務沒有；負向案例（移除 `:ro`、掛到 `migrate`）讓檢查失敗；`.env.example` 內容檢視。 |
 | DPL-AC12 | 安裝說明逐項檢視；實機執行 `docker compose run --rm --no-deps app python -m app.cli.validate_deployment_config`（`read_only` 與 tmpfs 下），**實機前標 NOT_RUN**。 |
 | DPL-AC13 | 安裝說明逐項檢視（對照 DPL-R12 清單）；照說明在乾淨目錄走一遍並啟動，確認登入頁與支援頁顯示填寫的資料。 |
-| DPL-AC14 | `backend/tests/cli/test_backup.py`：manifest 欄位與 image digest、快照後新上傳、並行寫入執行緒下的快照一致性、缺檔結束碼 4、硬連結與 `--full`；本機 demo 資料庫（埠 18498／18499）實跑一次備份。 |
-| DPL-AC15 | 同檔：維運鎖（以 `flock` 模擬升級腳本）、自訂鎖路徑、保留份數與 `-keep`／`-incomplete`、不安全輸出位置、逾時、殘留 `.part`。 |
+| DPL-AC14 | `backend/tests/cli/test_backup.py`：manifest 欄位與 image digest、快照後新上傳、並行寫入執行緒下的快照一致性、缺檔結束碼 4、硬連結與 `--full`、舊備份同大小損毀時重新複製、來源與資料庫雜湊不符結束碼 4；本機 demo 資料庫（埠 18498／18499）實跑一次備份。 |
+| DPL-AC15 | 同檔：維運鎖（以 `flock` 模擬升級腳本）、自訂鎖路徑、保留份數與 `-keep`／`-incomplete`、不安全輸出位置、逾時（上傳複製、快照階段、驗證階段與等鎖，以可快轉的時鐘測試）、殘留 `.part`。 |
 | DPL-AC16 | `backend/tests/cli/test_integrity_report.py`：各檢查的正反案例、唯讀保證（執行前後 sha256 與 mtime、寫入嘗試失敗）；`--backup` 驗證見 `test_backup.py`；demo 資料庫實跑報告。 |
 | DPL-AC18 | `backend/tests/api/test_backup_storage_lock.py`：內業編修、更正取代、Logo 更換各兩個情境（備份持鎖時寫入回 503 且檔案不動；寫入刪檔中備份不快照）；`backend/tests/cli/test_storage_lock.py`：跨行程互斥與持有者被結束後釋放；已驗證拿掉鎖後這些測試會失敗。跨容器（同一資料 volume）實機驗證 **NOT_RUN**。 |
 | DPL-AC17 | 安裝說明逐項檢視；`docker compose exec` 實機驗證 **NOT_RUN**（需部署端環境）。 |

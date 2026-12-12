@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from app.api.errors import APIError
+from app.services.storage_guard import deletion_guard
 from app.storage.lock import (
     STORAGE_LOCK_ENV,
     STORAGE_LOCK_TIMEOUT_ENV,
@@ -120,13 +122,21 @@ def test_dpl_ac18_timeout_setting_is_validated(
             lock_timeout_seconds()
 
 
-def test_dpl_ac18_unwritable_lock_location_does_not_disable_deletions(
+def test_dpl_ac18_unwritable_lock_location_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """鎖檔建不起來時不放行刪檔：一致性優先，呼叫端回可重試的 503。"""
     blocker = tmp_path / "file"
     blocker.write_text("not a directory")
     monkeypatch.setenv(STORAGE_LOCK_ENV, str(blocker / "x.lock"))
     ran = []
-    with shared_deletion_lock(timeout=0.1):
-        ran.append(True)
-    assert ran == [True]
+    with pytest.raises(StorageLockTimeoutError):
+        with shared_deletion_lock(timeout=0.1):
+            ran.append(True)
+    assert ran == []
+    with pytest.raises(APIError) as raised:
+        with deletion_guard():
+            ran.append(True)
+    assert ran == []
+    assert raised.value.status_code == 503
+    assert raised.value.headers == {"Retry-After": "5"}

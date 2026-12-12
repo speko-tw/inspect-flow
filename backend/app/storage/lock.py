@@ -33,7 +33,8 @@ logger = logging.getLogger(__name__)
 
 
 class StorageLockTimeoutError(Exception):
-    """在時限內取不到儲存鎖；呼叫端應回可重試的錯誤，且不得動任何檔案。"""
+    """取不到儲存鎖（逾時，或鎖檔無法建立）；呼叫端應回可重試的錯誤，
+    且不得動任何檔案。"""
 
 
 def lock_path_for(database: Path | None = None) -> Path:
@@ -103,8 +104,9 @@ def hold_lock(
 def shared_deletion_lock(timeout: float | None = None) -> Iterator[None]:
     """會刪除已提交資料可能引用之檔案的寫入，在整個交易外層持有。
 
-    鎖檔無法建立（例如唯讀目錄）時只記警告並放行，不讓刪檔功能因維運
-    設定問題整個失效；此時線上備份取不到同一把鎖也會失敗，不會默默不一致。
+    鎖檔無法建立（例如資料目錄唯讀）時 **fail-closed**：同樣丟
+    ``StorageLockTimeoutError``（呼叫端回可重試的 503、不動任何檔案）。
+    一致性優先：沒有鎖就無法保證備份不會與刪檔交錯。
     """
     path = lock_path_for()
     limit = lock_timeout_seconds() if timeout is None else timeout
@@ -112,9 +114,8 @@ def shared_deletion_lock(timeout: float | None = None) -> Iterator[None]:
         guard = hold_lock(path, exclusive=False, timeout=limit)
         guard.__enter__()
     except OSError:
-        logger.warning("storage lock unavailable: %s", path)
-        yield
-        return
+        logger.error("storage lock unavailable, refusing the write: %s", path)
+        raise StorageLockTimeoutError(str(path)) from None
     try:
         yield
     finally:

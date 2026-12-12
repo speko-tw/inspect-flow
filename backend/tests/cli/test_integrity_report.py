@@ -214,6 +214,23 @@ def test_dpl_ac15_corrupt_database_fails_instead_of_crashing(
     assert _levels(report, "database") == ["error"]
 
 
+def test_dpl_ac15_corrupt_database_text_output_marks_checks_not_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """損毀資料庫：預設文字輸出不得拋例外，未完成的檢查顯示「未執行」。"""
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"this is not a sqlite database" * 100)
+    code = integrity_report.main(
+        ["--database", str(broken), "--uploads", str(tmp_path)]
+    )
+    text = capsys.readouterr().out
+    assert code == 1
+    assert "[未執行] integrity_check" in text
+    assert "[未執行] 檔案引用" in text
+    assert "資料庫無法讀取" in text
+    assert "結果：失敗" in text
+
+
 def test_dpl_ac15_missing_database_is_a_usage_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
