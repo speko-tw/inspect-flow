@@ -214,7 +214,9 @@ export default function AppHeader({
         ))}
       </span>
       {lockedNote && (
-        <span className="app-header-locked-note">{lockedNote}</span>
+        <span className="app-header-locked-note" title={lockedNote}>
+          {lockedNote}
+        </span>
       )}
     </div>
   ) : (

@@ -582,6 +582,20 @@ describe('Shared brand header interaction tokens', () => {
     expect(locked.color).toBe('var(--color-text-inverse)')
   })
 
+  it('keeps the locked header on one row on desktop (AC18)', () => {
+    const block = /@media \(min-width: 40\.0625rem\) \{([\s\S]*?)\n\}/.exec(
+      shellCss,
+    )?.[1]
+    expect(block, '找不到桌機鎖定導覽規則').toBeDefined()
+    // 實際 56px 高度由 Playwright 在 1280 量測；這裡只防規則被拿掉。
+    expect(block).toMatch(
+      /\.app-header \.app-header-nav-locked \{[^}]*flex-wrap: nowrap;/,
+    )
+    expect(block).toMatch(
+      /\.app-header \.app-header-locked-note \{[^}]*white-space: nowrap;/,
+    )
+  })
+
   it('preserves muted locked tabs with AA contrast (UDS-R11)', () => {
     const locked = declarationsOf(
       '.app-header .app-header-nav-locked .app-header-tab',

@@ -269,6 +269,29 @@ body .field-shell.field-redesign {
   padding-inline: var(--space-8);
 }
 
+/* 鎖定導覽（有說明句）桌機也要維持單列 56px（UDS-R19／AC18）：
+ * 分頁與說明並排，說明放不下時以省略號截斷，完整文字在 title。
+ * 手機（max-width: 40rem）仍沿用換行版，才讀得完整句。 */
+@media (min-width: 40.0625rem) {
+  .app-header .app-header-nav-locked {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .app-header .app-header-nav-locked .app-header-tabs {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .app-header .app-header-locked-note {
+    flex: 1 1 0;
+    align-self: center;
+    min-width: 0;
+    padding: 0 var(--space-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 40rem) {
   header.app-header {
     padding-inline: var(--space-4);
