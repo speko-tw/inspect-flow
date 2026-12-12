@@ -83,7 +83,16 @@ function ContactCard({
                   複製
                 </button>
               </span>
-              <span className="support-feedback" role="status">
+              <span
+                className={`support-feedback ${
+                  copyState === 'copied'
+                    ? 'notice-success'
+                    : copyState === 'failed'
+                      ? 'notice-error'
+                      : ''
+                }`}
+                role="status"
+              >
                 {copyState === 'copied'
                   ? '已複製'
                   : copyState === 'failed'
