@@ -16,3 +16,9 @@ export {
 } from './forms/FormPatterns'
 
 export { PageTabs } from './PageTabs'
+
+export { DataTable, type DataColumn } from './DataTable'
+export { SegmentedFilter } from './SegmentedFilter'
+export { EmptyState } from './EmptyState'
+export { BottomBar } from './BottomBar'
+export { Thumb } from './Thumb'

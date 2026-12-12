@@ -161,7 +161,7 @@ describe('專案成員批次角色（#414）', () => {
       const gate = deferred()
       const { calls } = renderMembers(false, ['role-a'], true, gate)
       const name = await screen.findByText('林鮑伯')
-      const card = name.closest('li')!
+      const card = name.closest('tr')!
       const list = card.parentElement!
       let scrollIntoView: ReturnType<typeof vi.fn> | undefined
       if (action === '批次改角色') {

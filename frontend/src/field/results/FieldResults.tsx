@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../components/Button'
+import { BottomBar } from '../../components/BottomBar'
 import { Card } from '../../components/Card'
 import {
   FieldApiError,
@@ -1837,7 +1838,11 @@ export default function FieldResults({
               </div>
             )}
           </section>
-          <div className="field-result-actions" hidden={photoFlowActive}>
+          <BottomBar
+            aria-label="作答操作"
+            className="field-result-actions"
+            hidden={photoFlowActive}
+          >
             <Button
               aria-label="返回清單"
               variant="secondary"
@@ -1859,7 +1864,7 @@ export default function FieldResults({
                   ? '儲存並到下一項'
                   : '儲存並檢查完成'}
             </Button>
-          </div>
+          </BottomBar>
         </>
       )}
 

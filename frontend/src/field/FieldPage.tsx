@@ -12,6 +12,8 @@ import {
 import { landingPath } from '../auth/landing'
 import { useCurrentUser } from '../auth/useCurrentUser'
 import { Button } from '../components/Button'
+import { SegmentedFilter } from '../components/SegmentedFilter'
+import { EmptyState } from '../components/EmptyState'
 import { ResourceState } from '../components/layout/LayoutPatterns'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { isForbidden } from '../http'
@@ -462,40 +464,25 @@ function TaskList({
       )}
       {error !== 'forbidden' && (
         <>
-          <div className="field-scope" aria-label="任務範圍">
-            {(['mine', 'all'] as const).map((value) => (
-              <Button
-                key={value}
-                variant="secondary"
-                type="button"
-                aria-pressed={scope === value}
-                className="field-filter-button"
-                onClick={() => updateFilter(value, status)}
-              >
-                {value === 'mine' ? '我的任務' : '全部'}
-              </Button>
-            ))}
-          </div>
-          <div className="field-filter" aria-label="任務狀態">
-            {(['all', 'PENDING', 'IN_PROGRESS'] as const).map((value) => (
-              <Button
-                key={value}
-                variant="secondary"
-                type="button"
-                aria-pressed={status === value}
-                className="field-filter-button"
-                onClick={() => updateFilter(scope, value)}
-              >
-                {
-                  {
-                    all: '所有狀態',
-                    PENDING: '待開始',
-                    IN_PROGRESS: '進行中',
-                  }[value]
-                }
-              </Button>
-            ))}
-          </div>
+          <SegmentedFilter
+            label="任務範圍"
+            value={scope}
+            options={[
+              { value: 'mine', label: '我的任務' },
+              { value: 'all', label: '全部' },
+            ]}
+            onChange={(value) => updateFilter(value, status)}
+          />
+          <SegmentedFilter
+            label="任務狀態"
+            value={status}
+            options={[
+              { value: 'all', label: '所有狀態' },
+              { value: 'PENDING', label: '待開始' },
+              { value: 'IN_PROGRESS', label: '進行中' },
+            ]}
+            onChange={(value) => updateFilter(scope, value)}
+          />
         </>
       )}
       {loading && !state && (
@@ -531,24 +518,26 @@ function TaskList({
             {state.items.length} 筆
           </p>
           {state.items.length === 0 ? (
-            <section className="field-notice">
-              <h2>
-                {scope === 'mine' && status === 'all'
+            <EmptyState
+              kind={
+                scope === 'mine' && status === 'all' ? 'empty' : 'filtered'
+              }
+              subject="任務"
+              title={
+                scope === 'mine' && status === 'all'
                   ? '目前沒有指派給你的任務'
-                  : '目前沒有符合的任務'}
-              </h2>
-              <p>你有現場查核權限，但目前沒有符合範圍與狀態的任務。</p>
-              {scope === 'mine' && (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  className="field-inline-action"
-                  onClick={() => updateFilter('all', status)}
-                >
-                  查看全部任務
-                </Button>
-              )}
-            </section>
+                  : '目前沒有符合的任務'
+              }
+              description="你有現場查核權限，但目前沒有符合範圍與狀態的任務。"
+              action={
+                scope === 'mine'
+                  ? {
+                      label: '查看全部任務',
+                      onClick: () => updateFilter('all', status),
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <div className="field-task-list">
               {state.items.map((task) => (

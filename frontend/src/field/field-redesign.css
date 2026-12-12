@@ -114,7 +114,11 @@
   margin-block: var(--space-4);
 }
 
-.field-redesign .field-result-area:has(.field-result-actions) {
+/* sticky 列已在文流內；只有可見的舊 fixed 列需要額外預留高度。 */
+.field-redesign
+  .field-result-area:has(
+    .field-result-actions:not([hidden]):not([data-bottom-bar])
+  ) {
   padding-block-end: max(
     6rem,
     calc(var(--field-action-bar-height) + env(safe-area-inset-bottom))
@@ -230,7 +234,9 @@
   display: none;
 }
 
-.field-redesign .evidence-section[data-presentation='scoped'] {
+/* 本項照片跟著作答流程顯示；sticky 作答列不需要照片區再墊一份高度。 */
+.field-redesign:has(.field-result-actions:not([hidden]):not([data-bottom-bar]))
+  .evidence-section[data-presentation='scoped'] {
   padding-block-end: max(
     6rem,
     calc(var(--field-action-bar-height) + env(safe-area-inset-bottom))
@@ -428,7 +434,7 @@
 }
 
 .field-redesign .field-result-card button,
-.field-redesign .field-result-actions button,
+.field-redesign .field-result-actions:not([data-bottom-bar]) button,
 .field-redesign .field-result-options button,
 .field-redesign .field-result-sort select {
   min-height: 44px;
@@ -945,9 +951,23 @@
     );
   }
 
-  .field-redesign .evidence-section:has(.evidence-uploads) {
+  /* 上傳回饋只為仍可見的 fixed 列預留空間，不能把空白留給 sticky 頁。 */
+  .field-redesign:has(
+      .field-result-actions:not([hidden]):not([data-bottom-bar]),
+      .evidence-target:not(.evidence-confirming) form > .evidence-actions,
+      .evidence-editor-bar:not(.evidence-confirming *)
+    )
+    .evidence-section:has(.evidence-uploads) {
     padding-block-end: calc(
       var(--field-action-bar-tall-height) + env(safe-area-inset-bottom)
     );
   }
+}
+
+/* B1 任務清單試點：沿用可點整列，層次交給邊框與間距。 */
+.field-redesign .field-task-card {
+  min-height: 72px;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-4);
 }

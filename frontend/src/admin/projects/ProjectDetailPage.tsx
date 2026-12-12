@@ -13,6 +13,7 @@ import {
   useParams,
 } from 'react-router'
 
+import { DataTable } from '../../components/DataTable'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { isForbidden } from '../../http'
@@ -228,7 +229,7 @@ function ProjectMembersSection({
     userId: string
     text: string
   }>()
-  const memberRows = useRef(new Map<string, HTMLLIElement>())
+  const memberRows = useRef(new Map<string, HTMLTableRowElement>())
   const memberNotices = useRef(new Map<string, HTMLParagraphElement>())
   const [highlightedMemberId, setHighlightedMemberId] = useState<
     string | null
@@ -993,99 +994,115 @@ function ProjectMembersSection({
               </p>
             </div>
           ) : (
-            <ul className="member-list">
-              {members.map((member) => (
-                <li
-                  className={
-                    member.is_effectively_active
-                      ? 'member-card'
-                      : 'member-card member-card-inactive'
-                  }
-                  key={member.id}
-                  ref={(element) => {
-                    if (element)
-                      memberRows.current.set(member.user_id, element)
-                    else memberRows.current.delete(member.user_id)
-                  }}
-                  style={
-                    highlightedMemberId === member.user_id
-                      ? { backgroundColor: 'var(--success-bg)' }
-                      : undefined
-                  }
-                >
-                  <div className="member-card-main">
-                    {rowNotice?.userId === member.user_id && (
-                      <p
-                        className="notice-success"
-                        ref={(element) => {
-                          if (element) {
-                            memberNotices.current.set(member.user_id, element)
-                          } else {
-                            memberNotices.current.delete(member.user_id)
-                          }
-                        }}
-                        role="status"
-                      >
-                        {rowNotice.text}
-                      </p>
-                    )}
-                    <label className="member-batch-select">
-                      <input
-                        aria-label={`選取 ${personLabel(member)} 的角色`}
-                        checked={selectedMemberIds.includes(member.user_id)}
-                        disabled={
-                          busy ||
-                          !member.is_active ||
-                          member.user_id === currentUser.id
-                        }
-                        aria-describedby={
-                          !member.is_active
-                            ? `inactive-member-${member.id}`
-                            : undefined
-                        }
-                        onChange={(event) =>
-                          setSelectedMemberIds((current) =>
-                            event.target.checked
-                              ? [...current, member.user_id]
-                              : current.filter((id) => id !== member.user_id),
-                          )
-                        }
-                        type="checkbox"
-                        value={member.user_id}
-                      />
-                      選取
-                    </label>
-                    {!member.is_active && (
-                      <p
-                        className="field-hint"
-                        id={`inactive-member-${member.id}`}
-                      >
-                        此帳號已停用，不能批次修改角色。
-                      </p>
-                    )}
-                    <p className="member-card-name">
-                      {isAdmin ? (
-                        <Link to={memberAccountPath(member)}>
-                          {member.name_zh ?? member.username}
-                        </Link>
-                      ) : (
-                        (member.name_zh ?? member.username)
+            <DataTable
+              className="project-member-table"
+              label="專案成員"
+              rows={members}
+              rowKey={(member) => member.id}
+              rowClassName={(member) =>
+                member.is_effectively_active
+                  ? 'member-row'
+                  : 'member-row member-card-inactive'
+              }
+              rowRef={(member, element) => {
+                if (element) memberRows.current.set(member.user_id, element)
+                else memberRows.current.delete(member.user_id)
+              }}
+              rowStyle={(member) =>
+                highlightedMemberId === member.user_id
+                  ? { backgroundColor: 'var(--success-bg)' }
+                  : undefined
+              }
+              columns={[
+                {
+                  key: 'member',
+                  label: '成員',
+                  render: (member) => (
+                    <div className="member-card-main">
+                      {rowNotice?.userId === member.user_id && (
+                        <p
+                          className="notice-success"
+                          ref={(element) => {
+                            if (element) {
+                              memberNotices.current.set(
+                                member.user_id,
+                                element,
+                              )
+                            } else {
+                              memberNotices.current.delete(member.user_id)
+                            }
+                          }}
+                          role="status"
+                        >
+                          {rowNotice.text}
+                        </p>
                       )}
-                      {!member.is_active ? (
-                        <span>（已停用）</span>
-                      ) : !member.is_effectively_active ? (
-                        <span>（已到期）</span>
-                      ) : null}
-                    </p>
-                    <p className="field-hint">
-                      {[
-                        member.name_zh ? member.username : null,
-                        member.company_name ?? '未連結公司',
-                        member.email,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
+                      <label className="member-batch-select">
+                        <input
+                          aria-label={`選取 ${personLabel(member)} 的角色`}
+                          checked={selectedMemberIds.includes(member.user_id)}
+                          disabled={
+                            busy ||
+                            !member.is_active ||
+                            member.user_id === currentUser.id
+                          }
+                          aria-describedby={
+                            !member.is_active
+                              ? `inactive-member-${member.id}`
+                              : undefined
+                          }
+                          onChange={(event) =>
+                            setSelectedMemberIds((current) =>
+                              event.target.checked
+                                ? [...current, member.user_id]
+                                : current.filter(
+                                    (id) => id !== member.user_id,
+                                  ),
+                            )
+                          }
+                          type="checkbox"
+                          value={member.user_id}
+                        />
+                        選取
+                      </label>
+                      {!member.is_active && (
+                        <p
+                          className="field-hint"
+                          id={`inactive-member-${member.id}`}
+                        >
+                          此帳號已停用，不能批次修改角色。
+                        </p>
+                      )}
+                      <p className="member-card-name">
+                        {isAdmin ? (
+                          <Link to={memberAccountPath(member)}>
+                            {member.name_zh ?? member.username}
+                          </Link>
+                        ) : (
+                          (member.name_zh ?? member.username)
+                        )}
+                        {!member.is_active ? (
+                          <span>（已停用）</span>
+                        ) : !member.is_effectively_active ? (
+                          <span>（已到期）</span>
+                        ) : null}
+                      </p>
+                      <p className="field-hint">
+                        {[
+                          member.name_zh ? member.username : null,
+                          member.company_name ?? '未連結公司',
+                          member.email,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'roles',
+                  label: '角色',
+                  render: (member) => (
                     <p className="member-card-roles">
                       {member.role_ids.length === 0 ? (
                         <span className="member-warning">
@@ -1096,94 +1113,98 @@ function ProjectMembersSection({
                         member.role_names.join('、')
                       )}
                     </p>
-                  </div>
-                  {removing?.id === member.id ? (
-                    <ConfirmBox
-                      busy={busy}
-                      confirmLabel="確認移出"
-                      label="移出確認"
-                      onCancel={() => setRemoving(null)}
-                      onConfirm={confirmRemove}
-                      variant="danger"
-                    >
-                      <p>
-                        {`要把「${personLabel(member)}」移出專案嗎？` +
-                          '移出後這個人在本專案的角色會一併移除；' +
-                          '不影響他在其他專案的角色。'}
-                      </p>
-                      {alertFor('remove')}
-                    </ConfirmBox>
-                  ) : (
-                    <div className="member-card-actions">
-                      <Link
-                        className={
-                          busy ||
-                          !rolesReady ||
-                          member.user_id === currentUser.id
-                            ? 'btn btn-sm'
-                            : 'btn btn-sm btn-emphasis'
-                        }
-                        aria-label={memberEditLabel(member)}
-                        aria-describedby={
-                          member.user_id === currentUser.id
-                            ? `self-role-warning-${member.id}`
-                            : undefined
-                        }
-                        aria-disabled={
-                          busy ||
-                          !rolesReady ||
-                          member.user_id === currentUser.id
-                        }
-                        tabIndex={
-                          busy ||
-                          !rolesReady ||
-                          member.user_id === currentUser.id
-                            ? -1
-                            : undefined
-                        }
-                        onClick={(event) => {
-                          if (
-                            busy ||
-                            !rolesReady ||
-                            member.user_id === currentUser.id
-                          ) {
-                            event.preventDefault()
-                          } else {
-                            clearMessages()
-                            setRemoving(null)
-                          }
-                        }}
-                        to={memberEditPath(memberListPath, member)}
-                        state={{ returnTo: memberListPath }}
-                      >
-                        修改角色
-                      </Link>
-                      <button
-                        aria-label={memberRemoveLabel(member)}
-                        className="btn-danger-outline"
-                        disabled={busy || member.user_id === currentUser.id}
-                        onClick={() => {
-                          clearMessages()
-                          setRemoving(member)
-                        }}
-                        type="button"
-                      >
-                        移出專案
-                      </button>
-                    </div>
-                  )}
-                  {member.user_id === currentUser.id && (
-                    <p
-                      className="field-hint"
-                      style={{ flexBasis: '100%', margin: 0 }}
-                      id={`self-role-warning-${member.id}`}
-                    >
-                      不能修改自己的角色或把自己移出專案。
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  label: '操作',
+                  render: (member) => (
+                    <>
+                      {removing?.id === member.id ? (
+                        <ConfirmBox
+                          busy={busy}
+                          confirmLabel="確認移出"
+                          label="移出確認"
+                          onCancel={() => setRemoving(null)}
+                          onConfirm={confirmRemove}
+                          variant="danger"
+                        >
+                          <p>
+                            {`要把「${personLabel(member)}」移出專案嗎？` +
+                              '移出後這個人在本專案的角色會一併移除；' +
+                              '不影響他在其他專案的角色。'}
+                          </p>
+                          {alertFor('remove')}
+                        </ConfirmBox>
+                      ) : (
+                        <div className="member-card-actions">
+                          <Link
+                            className="btn btn-secondary"
+                            aria-label={memberEditLabel(member)}
+                            aria-describedby={
+                              member.user_id === currentUser.id
+                                ? `self-role-warning-${member.id}`
+                                : undefined
+                            }
+                            aria-disabled={
+                              busy ||
+                              !rolesReady ||
+                              member.user_id === currentUser.id
+                            }
+                            tabIndex={
+                              busy ||
+                              !rolesReady ||
+                              member.user_id === currentUser.id
+                                ? -1
+                                : undefined
+                            }
+                            onClick={(event) => {
+                              if (
+                                busy ||
+                                !rolesReady ||
+                                member.user_id === currentUser.id
+                              ) {
+                                event.preventDefault()
+                              } else {
+                                clearMessages()
+                                setRemoving(null)
+                              }
+                            }}
+                            to={memberEditPath(memberListPath, member)}
+                            state={{ returnTo: memberListPath }}
+                          >
+                            修改角色
+                          </Link>
+                          <button
+                            aria-label={memberRemoveLabel(member)}
+                            className="btn-danger-outline"
+                            disabled={
+                              busy || member.user_id === currentUser.id
+                            }
+                            onClick={() => {
+                              clearMessages()
+                              setRemoving(member)
+                            }}
+                            type="button"
+                          >
+                            移出專案
+                          </button>
+                        </div>
+                      )}
+                      {member.user_id === currentUser.id && (
+                        <p
+                          className="field-hint"
+                          style={{ flexBasis: '100%', margin: 0 }}
+                          id={`self-role-warning-${member.id}`}
+                        >
+                          不能修改自己的角色或把自己移出專案。
+                        </p>
+                      )}
+                    </>
+                  ),
+                },
+              ]}
+            />
           )}
         </>
       )}

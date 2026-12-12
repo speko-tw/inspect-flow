@@ -1,100 +1,28 @@
+/* B1：舊 module class 只保留相容名稱，外觀由全域按鈕規則單一維護。 */
 .button {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: 9px var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  font: inherit;
-  font-weight: 500;
-  line-height: 1.3;
-  text-align: center;
-  text-decoration: none;
-  word-break: keep-all;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-fast),
-    border-color var(--motion-fast),
-    color var(--motion-fast),
-    transform var(--motion-fast);
+  composes: btn from global;
 }
-
-.button:focus-visible,
+.primary {
+  composes: btn-primary from global;
+}
+.secondary {
+  composes: btn-secondary from global;
+}
+.tertiary {
+  composes: btn-text from global;
+}
+.destructive {
+  composes: btn-danger from global;
+}
+.destructiveOutline {
+  composes: btn-danger-outline from global;
+}
 .iconButton:focus-visible,
 .interactiveCard:focus-visible,
 .input:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
   box-shadow: var(--shadow-focus);
-}
-
-.button:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.button:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
-}
-
-.primary {
-  /* 與全域 .btn-primary 同尺寸：比觸控目標更高、更寬、字更粗，讓主要
-     操作不只靠顏色辨識（#534 裁定、UDS-R04）。 */
-  min-width: min(8rem, 100%);
-  min-height: 3rem;
-  padding: 9px var(--space-6);
-  border-width: 2px;
-  font-weight: 700;
-  background: var(--color-action-primary);
-  color: var(--color-text-on-primary);
-}
-
-.primary:hover:not(:disabled) {
-  background: var(--color-action-primary-hover);
-}
-
-.secondary {
-  border-color: var(--color-border-strong);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-}
-
-.secondary:hover:not(:disabled) {
-  border-color: var(--color-selection);
-  background: var(--color-bg-muted);
-}
-
-.tertiary {
-  background: transparent;
-  color: var(--color-link);
-}
-
-.tertiary:hover:not(:disabled) {
-  background: var(--color-bg-muted);
-}
-
-.destructive {
-  background: var(--color-status-danger);
-  color: var(--color-text-on-danger);
-}
-
-.destructive:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.destructiveOutline {
-  /* 刪除等不可逆操作的觸發鈕：外框紅；實心紅只給確認框內的確認鈕。 */
-  border-width: 2px;
-  border-color: var(--color-status-danger);
-  background: var(--color-bg-surface);
-  color: var(--color-status-danger);
-  font-weight: 600;
-}
-
-.destructiveOutline:hover:not(:disabled) {
-  background: var(--color-status-danger-bg);
 }
 
 .iconButton {
@@ -361,13 +289,6 @@
   background: var(--color-bg-muted);
   color: var(--color-text-secondary);
   font-weight: 600;
-}
-
-.primary:active:not(:disabled) {
-  background: var(--color-action-primary-pressed);
-}
-.destructive:active:not(:disabled) {
-  background: var(--color-action-danger-pressed);
 }
 
 @media (max-width: 40rem) {

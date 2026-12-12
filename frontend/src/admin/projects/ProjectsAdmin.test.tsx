@@ -2544,7 +2544,7 @@ describe('admin project members', () => {
     )
   })
 
-  it('shows member cards with company and role summary, not a table', async () => {
+  it('shows a member table with company and role summary', async () => {
     projectFetch({
       members: [
         memberAnna,
@@ -2564,8 +2564,11 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
 
     await screen.findByText('鄧安娜')
-    expect(screen.queryByRole('table')).toBeNull()
-    const cards = screen.getAllByRole('listitem')
+    const table = screen.getByRole('table', { name: '專案成員' })
+    expect(
+      within(table).getByRole('columnheader', { name: '角色' }),
+    ).toBeVisible()
+    const cards = within(table).getAllByRole('row').slice(1)
     const annaCard = cards.find((card) => card.textContent?.includes('鄧安娜'))
     expect(within(annaCard as HTMLElement).getByText(/示範公司/)).toBeVisible()
     expect(within(annaCard as HTMLElement).getByText('查核員')).toBeVisible()
@@ -2585,7 +2588,9 @@ describe('admin project members', () => {
     })
     renderAt('/projects/project-1/members')
 
-    const card = await screen.findByRole('listitem')
+    const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
+      'tr',
+    )!
     expect(within(card).getByText('（已停用）')).toBeVisible()
     expect(card).toHaveClass('member-card-inactive')
   })
@@ -2602,7 +2607,9 @@ describe('admin project members', () => {
     })
     renderAt('/projects/project-1/members')
 
-    const card = await screen.findByRole('listitem')
+    const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
+      'tr',
+    )!
     expect(within(card).getByText('（已到期）')).toBeVisible()
     expect(card).toHaveClass('member-card-inactive')
   })
@@ -2619,7 +2626,9 @@ describe('admin project members', () => {
     })
     renderAt('/projects/project-1/members')
 
-    const card = await screen.findByRole('listitem')
+    const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
+      'tr',
+    )!
     expect(within(card).queryByText('（已到期）')).not.toBeInTheDocument()
     expect(card).not.toHaveClass('member-card-inactive')
   })
@@ -2681,7 +2690,7 @@ describe('admin project members', () => {
       '已加入「林鮑伯（bob.lin）」。',
     )
     expect(screen.getByRole('status')).toHaveClass('notice-success')
-    const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('li')
+    const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
     await waitFor(() => {
       expect(addedRow).toHaveStyle({ backgroundColor: 'var(--success-bg)' })
     })
@@ -2717,7 +2726,7 @@ describe('admin project members', () => {
 
     expect(await screen.findByRole('link', { name: '林鮑伯' })).toBeVisible()
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(2)
-    const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('li')
+    const addedRow = screen.getByRole('link', { name: '林鮑伯' }).closest('tr')
     const rowNotice = within(addedRow as HTMLElement).getByRole('status')
     expect(rowNotice).toHaveTextContent('已加入「林鮑伯（bob.lin）」。')
     expect(scroll.scrollIntoView.mock.contexts).not.toContain(rowNotice)
@@ -2970,7 +2979,7 @@ describe('admin project members', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('已更新')
     const card = (await screen.findByRole('link', { name: '鄧安娜' })).closest(
-      'li',
+      'tr',
     ) as HTMLElement
     await waitFor(() => expect(card).toHaveTextContent('審核者'))
     expect(card).not.toHaveTextContent('查核員')
@@ -3064,10 +3073,10 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    // 每張成員卡的動作：修改角色為外框強調，移出專案為外框紅；
+    // 成員列的動作：修改角色為次要，移出專案為外框紅；
     // 實心紅只留給確認框。
     expect(screen.getByRole('link', { name: /修改「.*」的角色/ })).toHaveClass(
-      'btn-emphasis',
+      'btn-secondary',
     )
     const removeTrigger = screen.getByRole('button', { name: /移出專案/ })
     expect(removeTrigger).toHaveClass('btn-danger-outline')

@@ -777,10 +777,13 @@ button,
   background: var(--surface);
   color: var(--text);
   font: inherit;
+  line-height: var(--line-height-control);
+  font-size: var(--font-size-body);
   /* 次要按鈕字重比主要低一階。系統中文字型（PingFang）最粗只到 600，
      主要用 700 時會貼齊 600；次要必須降到 500 才拉得開層級。 */
   font-weight: 500;
   text-align: center;
+  overflow-wrap: anywhere;
   text-decoration: none;
   cursor: pointer;
 }
@@ -868,11 +871,11 @@ section > .btn-primary {
   }
 }
 
-/* 表格內與緊湊處的小尺寸（表格內的 button 自動套用同尺寸）。 */
+/* 舊小鈕別名保留，實際命中區與次要鈕同為44px。 */
 .btn-sm {
-  min-height: 2rem;
+  min-height: var(--touch-target);
   padding: var(--space-1) var(--space-3);
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 }
 
 button:disabled {
@@ -1019,10 +1022,10 @@ tbody th {
 }
 
 td button {
-  min-height: 2rem;
+  min-height: var(--touch-target);
   padding: var(--space-1) var(--space-3);
   margin: 0 var(--space-1) var(--space-1) 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 }
 
 td form {
@@ -1444,7 +1447,7 @@ output {
 
 .app-header-account button {
   flex: none;
-  min-height: 2rem;
+  min-height: var(--touch-target);
   padding: var(--space-1) var(--space-3);
   font-size: 0.875rem;
 }
@@ -2754,4 +2757,59 @@ textarea[aria-invalid='true'] {
 /* 常駐 live region 要先存在才能播報，空白時只抑制裝飾，不能移除節點。 */
 [role='status']:empty::before {
   content: none;
+}
+
+/* B1：Button 與舊 btn-* 都使用這一套四層外觀與 pressed token。 */
+.btn-text {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-link);
+  font-weight: 600;
+}
+/* 延續既有觸控防殘留策略，pressed 與 hover 都只在有滑鼠時套用。 */
+@media (hover: hover) {
+  .btn-secondary:active:not(:disabled) {
+    background: var(--color-action-secondary-pressed);
+  }
+  .btn-primary:active:not(:disabled) {
+    background: var(--color-action-primary-pressed);
+    border-color: var(--color-action-primary-pressed);
+  }
+  .btn-danger:active:not(:disabled) {
+    background: var(--color-action-danger-pressed);
+  }
+}
+@media (hover: hover) {
+  .btn-text:hover:not(:disabled) {
+    border-color: transparent;
+    background: transparent;
+    text-decoration: underline;
+  }
+}
+
+/* 載入文案疊在原標籤上，原內容保留版寬但不重複播報。 */
+[data-shared-button] {
+  display: inline-grid;
+}
+.button-content,
+.button-loading {
+  grid-area: 1 / 1;
+}
+.button-content[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+/* 小鈕別名不能把主要層壓回44px。 */
+.btn-primary.btn-sm {
+  min-height: var(--control-primary-height);
+  font-size: var(--font-size-body);
+}
+
+/* 舊 Button 的圖示與標籤間距也由共用內容槽保留。 */
+.button-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
