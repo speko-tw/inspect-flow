@@ -238,7 +238,7 @@ def _check_references(
     def digest(key: str) -> str:
         check_deadline()
         if key not in hashes:
-            hashes[key] = sha256_file(root / key)
+            hashes[key] = sha256_file(root / key, check_deadline)
         return hashes[key]
 
     for ref in refs:
@@ -321,6 +321,7 @@ def _check_manifest(
     counts: Mapping[str, int],
     check_hash: bool,
     findings: _Findings,
+    check_deadline: Callable[[], None],
 ) -> dict[str, Any]:
     """比對備份 manifest：資料庫檔、各表筆數與每個照片檔。"""
     problems = 0
@@ -332,7 +333,7 @@ def _check_manifest(
             "error", "manifest", "manifest 缺少 image digest，備份無效"
         )
     if verify_database_file:
-        if sha256_file(db_path) != database.get("sha256"):
+        if sha256_file(db_path, check_deadline) != database.get("sha256"):
             problems += 1
             findings.add(
                 "error", "manifest", "資料庫檔的 sha256 與 manifest 不符"
@@ -352,7 +353,10 @@ def _check_manifest(
         actual = files.get(name)
         if actual is None or actual != entry["size"]:
             bad_files += 1
-        elif check_hash and sha256_file(root / name) != entry["sha256"]:
+        elif (
+            check_hash
+            and sha256_file(root / name, check_deadline) != entry["sha256"]
+        ):
             bad_files += 1
     if bad_files:
         problems += bad_files
@@ -625,6 +629,7 @@ def _inspect_database(
             counts=counts,
             check_hash=check_hash,
             findings=findings,
+            check_deadline=check,
         )
 
 

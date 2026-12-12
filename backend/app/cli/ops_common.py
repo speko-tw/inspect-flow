@@ -7,6 +7,7 @@ sha256、取得 Alembic head。
 
 import hashlib
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -45,11 +46,20 @@ def iso_utc(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def sha256_file(path: Path) -> str:
-    """串流計算檔案 sha256，避免大型照片一次讀進記憶體。"""
+def sha256_file(path: Path, check: Callable[[], None] | None = None) -> str:
+    """串流計算檔案 sha256，避免大型照片一次讀進記憶體。
+
+    ``check`` 在每讀一塊之前呼叫（例如整體時限檢查），讓大檔或慢磁碟
+    也能在中途中止；沒有傳入時行為不變。
+    """
     digest = hashlib.sha256()
     with open(path, "rb") as source:
-        while chunk := source.read(_CHUNK):
+        while True:
+            if check is not None:
+                check()
+            chunk = source.read(_CHUNK)
+            if not chunk:
+                break
             digest.update(chunk)
     return digest.hexdigest()
 

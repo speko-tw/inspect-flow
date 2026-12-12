@@ -284,7 +284,9 @@ def _snapshot_database(source: Path, target: Path, deadline: Deadline) -> None:
         os.close(descriptor)
 
 
-def _copy_stable(source: Path, target: Path) -> tuple[int, str] | None:
+def _copy_stable(
+    source: Path, target: Path, deadline: Deadline
+) -> tuple[int, str] | None:
     """複製並同時算雜湊；來源在複製期間變動則重試一次後放棄。
 
     回傳 ``None`` 代表來源消失（例如失敗交易回滾刪檔）或持續變動；
@@ -301,7 +303,11 @@ def _copy_stable(source: Path, target: Path) -> tuple[int, str] | None:
             copied = 0
             out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(out, "wb") as writer:
-                while chunk := reader.read(_CHUNK):
+                while True:
+                    deadline.check()  # 每塊都檢查，大檔也能中途中止
+                    chunk = reader.read(_CHUNK)
+                    if not chunk:
+                        break
                     writer.write(chunk)
                     digest.update(chunk)
                     copied += len(chunk)
@@ -352,6 +358,7 @@ def _copy_one(
     target: Path,
     previous: tuple[Path, dict[str, dict]] | None,
     expected: Mapping[str, str],
+    deadline: Deadline,
     *,
     full: bool,
 ) -> dict[str, Any] | None:
@@ -379,10 +386,10 @@ def _copy_one(
             and old_path.is_file()
             and old_path.stat().st_size == size
         ):
-            actual = sha256_file(old_path)
+            actual = sha256_file(old_path, deadline.check)
             truth = expected.get(name)
             if truth is None:
-                truth = sha256_file(source)
+                truth = sha256_file(source, deadline.check)
             if actual == truth:
                 try:
                     os.link(old_path, destination)
@@ -390,7 +397,7 @@ def _copy_one(
                 except OSError:
                     digest = None  # 不同檔案系統等：退回複製。
     if digest is None:
-        copied = _copy_stable(source, destination)
+        copied = _copy_stable(source, destination, deadline)
         if copied is None:
             return None
         size, digest = copied
@@ -426,7 +433,7 @@ def _copy_uploads(
             skipped.append({"name": entry.name, "reason": "unexpected_entry"})
             continue
         item = _copy_one(
-            Path(entry.path), target, previous, expected, full=full
+            Path(entry.path), target, previous, expected, deadline, full=full
         )
         if item is None:
             skipped.append({"name": entry.name, "reason": "unstable"})
@@ -435,14 +442,17 @@ def _copy_uploads(
     return entries, skipped
 
 
-def _write_sums(root: Path, manifest: dict[str, Any]) -> None:
+def _write_sums(
+    root: Path, manifest: dict[str, Any], deadline: Deadline
+) -> None:
     """寫 ``SHA256SUMS``，讓部署端在備份目錄內 ``sha256sum -c`` 即可驗證。"""
     lines = [f"{manifest['database']['sha256']}  {BACKUP_DATABASE}"]
     lines += [
         f"{item['sha256']}  {item['path']}"
         for item in manifest["uploads"]["files"]
     ]
-    lines.append(f"{sha256_file(root / MANIFEST_NAME)}  {MANIFEST_NAME}")
+    digest = sha256_file(root / MANIFEST_NAME, deadline.check)
+    lines.append(f"{digest}  {MANIFEST_NAME}")
     _write_text(root / SUMS_NAME, "\n".join(lines) + "\n")
 
 
@@ -627,7 +637,7 @@ def _run_locked(
             finished=utc_now(),
             snapshot_at=snapshot_at,
             report=report,
-            database_sha=sha256_file(database_copy),
+            database_sha=sha256_file(database_copy, deadline.check),
             entries=entries,
             skipped=skipped,
             options=options,
@@ -637,7 +647,7 @@ def _run_locked(
             work / MANIFEST_NAME,
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         )
-        _write_sums(work, manifest)
+        _write_sums(work, manifest, deadline)
         _fsync_directory(work)
         check_deadline()
     except BaseException:

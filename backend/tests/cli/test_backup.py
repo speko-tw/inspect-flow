@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.cli import backup, integrity_report
+from app.cli import backup, integrity_report, ops_common
 from app.cli.ops_common import alembic_heads, open_readonly, sha256_file
 from app.storage.lock import (
     StorageLockTimeoutError,
@@ -679,3 +679,53 @@ def test_dpl_ac15_time_limit_also_caps_the_wait_for_the_lock(
         fcntl.flock(holder, fcntl.LOCK_UN)
         os.close(holder)
     assert "time limit" in capsys.readouterr().err
+
+
+class _CountingClock(_Clock):
+    """同 ``_Clock``，另記錄被讀取的次數，用來證明沒有讀完整個檔案。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def __call__(self) -> float:
+        self.calls += 1
+        return super().__call__()
+
+
+@pytest.mark.parametrize("phase", ["copy", "reuse", "verify"])
+def test_dpl_ac15_time_limit_interrupts_a_single_large_file(
+    world: World,
+    out: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: None,
+    phase: str,
+) -> None:
+    """單一大檔處理到一半時限到了：不讀完整檔就中止（不再持鎖到檔案結束）。"""
+    chunks = 400
+    monkeypatch.setattr(backup, "_CHUNK", 1024)
+    monkeypatch.setattr(ops_common, "_CHUNK", 1024)
+    add_photo(world, content=bytes(range(256)) * 4 * chunks)
+    assert _backup(out) == 0  # 舊備份：逾時不得輪替掉它
+    fake = _CountingClock()
+    monkeypatch.setattr(backup, "_monotonic", fake)
+    # copy：不重用舊檔（--full）；reuse：重用前要讀舊檔驗證；verify：驗證階段。
+    arm_at = "after_copy" if phase == "verify" else "after_snapshot"
+    armed = []
+
+    def hook(phase_name: str) -> None:
+        if phase_name == arm_at:
+            fake.step = 0.5  # 約 200 次檢查才到期：只有逐塊檢查才可能湊到
+            armed.append(fake.calls)
+
+    options = _options(world, out, timeout=100.0, keep=1, full=phase == "copy")
+    with pytest.raises(backup.BackupTimeoutError):
+        backup.run_backup(options, _hook=hook)
+    # 約 200 次檢查後到期：其他階段的檢查加起來遠不到這個數，所以到期一定
+    # 發生在檔案中途（整個檔案有 400 塊），而不是處理完才檢查。
+    ticks = fake.calls - armed[0]
+    assert 150 <= ticks < chunks
+    assert len(_finished(out)) == 1
+    assert not [p for p in out.iterdir() if p.name.endswith(".part")]
+    fake.step = 0.0  # 鎖已釋放：再備份一次可以成功
+    assert _backup(out, "--keep", "5") == 0
