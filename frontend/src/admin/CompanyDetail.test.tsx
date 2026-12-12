@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -118,4 +118,33 @@ it('同一時間只修改一個區塊：其他區塊的修改鈕鎖住並說明�
   await user.click(screen.getByRole('button', { name: '取消' }))
   await waitFor(() => expect(contactsButton).toBeEnabled())
   expect(onEditingChange).toHaveBeenLastCalledWith(false)
+})
+
+it('其他區塊修改中，空狀態的入口不能繞過鎖定，草稿不會被丟掉', async () => {
+  const user = userEvent.setup()
+  stubRoutes({
+    ...emptyRoutes,
+    'GET /companies/demo/checks': Response.json({
+      missing_for_vendor: [],
+      tax_id_duplicates: [],
+    }),
+  })
+  mount()
+  await user.click(await screen.findByRole('button', { name: '修改基本資料' }))
+  const form = screen.getByRole('form', { name: '修改基本資料' })
+  await user.type(within(form).getByLabelText('備註'), '尚未儲存的草稿')
+  // 聯絡窗口與工項類別都是空狀態：入口被收起並說明原因，而不是照常開啟。
+  expect(await screen.findByText(/才能新增聯絡窗口/)).toBeVisible()
+  expect(screen.getByText(/才能選擇工項類別/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '新增聯絡窗口' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '選擇工項類別' })).toBeNull()
+  expect(screen.queryByRole('form', { name: '修改聯絡窗口' })).toBeNull()
+  expect(within(form).getByLabelText('備註')).toHaveValue('尚未儲存的草稿')
+  // 取消後（捨棄草稿）入口恢復。
+  await user.click(within(form).getByRole('button', { name: '取消' }))
+  await user.click(screen.getByRole('button', { name: '捨棄變更' }))
+  expect(
+    await screen.findByRole('button', { name: '新增聯絡窗口' }),
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: '選擇工項類別' })).toBeVisible()
 })

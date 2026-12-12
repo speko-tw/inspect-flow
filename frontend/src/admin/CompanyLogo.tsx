@@ -26,6 +26,7 @@ export function CompanyLogo({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [revision, setRevision] = useState(0)
+  const [focusError, setFocusError] = useState(0)
   const sequence = useRef(0)
   const input = useRef<HTMLInputElement>(null)
 
@@ -47,6 +48,13 @@ export function CompanyLogo({
       sequence.current += 1
     }
   }, [load])
+
+  // 上傳中選檔欄位是停用的；等處理結束、錯誤已進入畫面，才能聚焦。
+  useEffect(() => {
+    if (focusError === 0 || busy) return
+    input.current?.scrollIntoView?.({ block: 'nearest' })
+    input.current?.focus({ preventScroll: true })
+  }, [focusError, busy])
 
   useEffect(() => {
     onDirty(file !== null)
@@ -73,6 +81,7 @@ export function CompanyLogo({
     } catch (caught) {
       const field =
         caught instanceof HttpError ? caught.fields?.[0] : undefined
+      if (field?.path === '/logo') setFocusError((value) => value + 1)
       setError(
         field?.path === '/logo'
           ? field.code === 'field.processed_too_large'

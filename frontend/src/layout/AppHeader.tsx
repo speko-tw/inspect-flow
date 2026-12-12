@@ -47,6 +47,7 @@ type HeaderUser = Pick<
 const ADMIN_MANAGEMENT_ITEMS: HeaderNavItem[] = [
   { to: '/accounts', label: PAGE_TITLES.account },
   { to: ROUTES.adminCompanies.path, label: PAGE_TITLES.company },
+  { to: ROUTES.adminWorkCategories.path, label: PAGE_TITLES.workCategory },
   { to: ROUTES.adminRoles.path, label: NAV_LABELS.roles },
   { to: ROUTES.adminAuditLogs.path, label: NAV_LABELS.records },
 ]

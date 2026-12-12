@@ -168,7 +168,7 @@ export function CompanyContacts({
   }, [dirty, onDirty])
 
   function start() {
-    if (!saved) return
+    if (!saved || editing.locked) return
     const existing = toRows(saved)
     // 預設至少顯示 3 列，讓第一次登記的人不必先找「新增」。
     const padded = [...existing]
@@ -398,8 +398,16 @@ export function CompanyContacts({
           kind="empty"
           subject="聯絡窗口"
           headingLevel={3}
-          description="加入專案作為廠商前，至少要有一位聯絡窗口。"
-          action={{ label: '新增聯絡窗口', onClick: start }}
+          description={
+            editing.locked
+              ? '請先儲存或取消正在修改的區塊，才能新增聯絡窗口。'
+              : '加入專案作為廠商前，至少要有一位聯絡窗口。'
+          }
+          action={
+            editing.locked
+              ? undefined
+              : { label: '新增聯絡窗口', onClick: start }
+          }
         />
       )}
       {saved && !editing.active && saved.length > 0 && (

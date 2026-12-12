@@ -42,6 +42,9 @@ it('上傳失敗保留選檔並說明限制，移除先確認', async () => {
   await user.upload(input, file)
   await user.click(screen.getByRole('button', { name: '更換 Logo' }))
   expect(await screen.findByText(/Logo 須為/)).toBeVisible()
+  // 錯誤進入畫面、處理中解除後，焦點回到選檔欄位。
+  await waitFor(() => expect(input).toHaveFocus())
+  expect(input).toHaveAttribute('aria-invalid', 'true')
   expect((input as HTMLInputElement).files?.[0]).toBe(file)
   await user.click(screen.getByRole('button', { name: '移除 Logo' }))
   expect(

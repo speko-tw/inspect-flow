@@ -654,7 +654,7 @@ it('修改基本資料鎖住狀態按鈕，取消與儲存都回復焦點', asyn
   fireEvent.click(edit)
   expect(screen.getByRole('button', { name: '停用公司' })).toBeDisabled()
   // 同一時間只修改一個區塊，其他區塊的修改鈕先鎖住並說明原因。
-  expect(screen.getByText(/請先儲存或取消正在修改的區塊/)).toBeVisible()
+  expect(screen.getAllByText(/請先儲存或取消正在修改的區塊/)[0]).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '修改基本資料' })).toHaveFocus(),

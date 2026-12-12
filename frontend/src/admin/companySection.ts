@@ -26,10 +26,14 @@ export function useSectionEditing(
         ?.focus({ preventScroll: true })
     was.current = active
   }, [active, id])
+  const locked = props.activeSection !== null && !active
   return {
     active,
-    locked: props.activeSection !== null && !active,
-    start: () => props.onActiveSectionChange(id),
+    locked,
+    // 另一個區塊正在修改時一律拒絕，空狀態等其他入口也不能繞過鎖定。
+    start: () => {
+      if (!locked) props.onActiveSectionChange(id)
+    },
     stop: () => props.onActiveSectionChange(null),
   }
 }

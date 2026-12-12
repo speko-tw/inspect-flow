@@ -178,3 +178,56 @@ it('刪除先確認；仍被公司使用時顯示原因並保留確認框', asyn
   await user.click(screen.getByRole('button', { name: '確認刪除工項類別' }))
   expect(await screen.findByText('已刪除工項類別「水電」。')).toBeVisible()
 })
+
+it('有未儲存變更時切換編輯對象先確認：繼續編輯保留草稿，捨棄變更才切換', async () => {
+  const user = userEvent.setup()
+  stubRoutes({ 'GET /work-categories': list([electric, hvac]) })
+  mount()
+  await user.click(
+    await screen.findByRole('button', { name: '修改工項類別 水電' }),
+  )
+  const form = screen.getByRole('form', { name: '修改工項類別' })
+  const name = within(form).getByLabelText(/^名稱/)
+  await user.clear(name)
+  await user.type(name, '機電草稿')
+  // 切到另一列：先確認，原草稿仍在。
+  await user.click(screen.getByRole('button', { name: '修改工項類別 空調' }))
+  expect(screen.getByText('捨棄工項類別的變更？')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '繼續編輯' }))
+  expect(within(form).getByLabelText(/^名稱/)).toHaveValue('機電草稿')
+  // 確認捨棄後才切到空調。
+  await user.click(screen.getByRole('button', { name: '修改工項類別 空調' }))
+  await user.click(screen.getByRole('button', { name: '捨棄變更' }))
+  await waitFor(() =>
+    expect(
+      within(
+        screen.getByRole('form', { name: '修改工項類別' }),
+      ).getByLabelText(/^名稱/),
+    ).toHaveValue('空調'),
+  )
+})
+
+it('新增表單有內容時切到既有列修改，同樣先確認；沒改動則直接切換', async () => {
+  const user = userEvent.setup()
+  stubRoutes({ 'GET /work-categories': list([electric]) })
+  mount()
+  await user.click(await screen.findByRole('button', { name: '新增工項類別' }))
+  expect(screen.getByRole('form', { name: '新增工項類別' })).toBeVisible()
+  // 沒有任何輸入時直接切換，不跳確認。
+  await user.click(screen.getByRole('button', { name: '修改工項類別 水電' }))
+  expect(screen.queryByText('捨棄工項類別的變更？')).toBeNull()
+  let form = screen.getByRole('form', { name: '修改工項類別' })
+  await user.click(within(form).getByRole('button', { name: '取消' }))
+  await user.click(screen.getByRole('button', { name: '新增工項類別' }))
+  form = screen.getByRole('form', { name: '新增工項類別' })
+  await user.type(within(form).getByLabelText(/^名稱/), '尚未儲存')
+  await user.click(screen.getByRole('button', { name: '修改工項類別 水電' }))
+  expect(screen.getByText('捨棄工項類別的變更？')).toBeVisible()
+  expect(
+    screen.getByRole('form', { name: '新增工項類別' }),
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '捨棄變更' }))
+  expect(
+    await screen.findByRole('form', { name: '修改工項類別' }),
+  ).toBeVisible()
+})

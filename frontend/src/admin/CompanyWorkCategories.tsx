@@ -90,6 +90,7 @@ export function CompanyWorkCategories({
   }, [dirty, onDirty])
 
   function start() {
+    if (editing.locked) return
     setSelected(savedIds)
     setFormError('')
     setNotice('')
@@ -187,8 +188,16 @@ export function CompanyWorkCategories({
             kind="empty"
             subject="這家公司的工項類別"
             headingLevel={3}
-            description="加入專案作為廠商前，至少要選一個工項類別。"
-            action={{ label: '選擇工項類別', onClick: start }}
+            description={
+              editing.locked
+                ? '請先儲存或取消正在修改的區塊，才能選擇工項類別。'
+                : '加入專案作為廠商前，至少要選一個工項類別。'
+            }
+            action={
+              editing.locked
+                ? undefined
+                : { label: '選擇工項類別', onClick: start }
+            }
           />
         )}
       {saved && saved.length > 0 && !editing.active && (

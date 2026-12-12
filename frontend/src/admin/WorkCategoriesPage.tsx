@@ -124,6 +124,8 @@ function WorkCategoriesScreen() {
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // 有未儲存變更時要切換編輯對象，先等使用者決定繼續編輯或捨棄。
+  const [pendingSwitch, setPendingSwitch] = useState<(() => void) | null>(null)
   const [removing, setRemoving] = useState<WorkCategory | null>(null)
   const [removeError, setRemoveError] = useState('')
   const [notice, setNotice] = useState('')
@@ -161,6 +163,11 @@ function WorkCategoriesScreen() {
   useEffect(() => {
     if (form) formRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [form])
+
+  function guardSwitch(action: () => void) {
+    if (form && dirty) setPendingSwitch(() => action)
+    else action()
+  }
 
   function open(next: FormState) {
     setForm(next)
@@ -288,7 +295,9 @@ function WorkCategoriesScreen() {
             variant="secondary"
             disabled={saving}
             aria-label={`修改工項類別 ${row.name}`}
-            onClick={() => open({ kind: 'edit', category: row })}
+            onClick={() =>
+              guardSwitch(() => open({ kind: 'edit', category: row }))
+            }
           >
             修改
           </Button>
@@ -296,11 +305,14 @@ function WorkCategoriesScreen() {
             variant="danger"
             disabled={saving}
             aria-label={`刪除工項類別 ${row.name}`}
-            onClick={() => {
-              setRemoving(row)
-              setRemoveError('')
-              setNotice('')
-            }}
+            onClick={() =>
+              guardSwitch(() => {
+                close()
+                setRemoving(row)
+                setRemoveError('')
+                setNotice('')
+              })
+            }
           >
             刪除
           </Button>
@@ -418,15 +430,24 @@ function WorkCategoriesScreen() {
             </Button>
           </div>
           {formError && <Notice variant="error">{formError}</Notice>}
-          {confirmDiscard && (
+          {(confirmDiscard || pendingSwitch) && (
             <ConfirmBox
               title="捨棄工項類別的變更？"
               cancelLabel="繼續編輯"
               confirmLabel="捨棄變更"
               variant="danger"
               headingLevel={3}
-              onCancel={() => setConfirmDiscard(false)}
-              onConfirm={close}
+              onCancel={() => {
+                setConfirmDiscard(false)
+                setPendingSwitch(null)
+              }}
+              onConfirm={() => {
+                const next = pendingSwitch
+                setPendingSwitch(null)
+                setConfirmDiscard(false)
+                if (next) next()
+                else close()
+              }}
             >
               <p>尚未儲存的內容會消失。</p>
             </ConfirmBox>
