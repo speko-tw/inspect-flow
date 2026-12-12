@@ -9,6 +9,22 @@
   border: 0;
   background: transparent;
   color: var(--error-text);
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+/* 欄位錯誤不是面板，保留貼欄位的短提示與警告線索。 */
+.field-error::before {
+  content: '⚠ ';
+}
+.shared-form-error {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-status-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-danger-bg);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+.shared-form-error::before {
+  content: '⚠ ';
 }

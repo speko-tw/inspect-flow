@@ -6,7 +6,7 @@
   gap: var(--space-2);
   padding: 9px var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font: inherit;
   font-weight: 500;
   line-height: 1.3;
@@ -104,7 +104,7 @@
   place-items: center;
   padding: var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
@@ -130,13 +130,13 @@
 .badge,
 .tag {
   display: inline-flex;
-  min-height: 24px;
+  height: 24px;
   align-items: center;
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  font-size: var(--font-size-small);
-  font-weight: 600;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
   line-height: 1.3;
 }
 
@@ -174,7 +174,7 @@
   min-width: 0;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
 }
@@ -253,7 +253,7 @@
   height: 2px;
   flex: none;
   margin-top: 0.68rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-brand-accent);
 }
 
@@ -270,7 +270,7 @@
 }
 
 .fieldLabel {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .required {
@@ -280,13 +280,14 @@
 
 .input {
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-input-height);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font: inherit;
+  line-height: var(--line-height-control);
 }
 
 .input[aria-invalid='true'] {
@@ -329,7 +330,7 @@
   min-width: 0;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
 }
 
@@ -340,7 +341,8 @@
 }
 
 .statValue {
-  font-size: 1.5rem;
+  font-size: var(--font-size-kpi);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   line-height: var(--line-height-heading);
   overflow-wrap: anywhere;
@@ -350,5 +352,26 @@
   .infoRow {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
+  }
+}
+
+/* Tag 不承載狀態語意，避免沿用 neutral 變體的狀態邊框。 */
+.tag {
+  border: 0;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.primary:active:not(:disabled) {
+  background: var(--color-action-primary-pressed);
+}
+.destructive:active:not(:disabled) {
+  background: var(--color-action-danger-pressed);
+}
+
+@media (max-width: 40rem) {
+  .input {
+    min-height: var(--control-input-height-mobile);
   }
 }

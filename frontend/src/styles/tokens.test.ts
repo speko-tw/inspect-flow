@@ -119,6 +119,18 @@ const requiredTokens = [
   '--radius-md',
   '--radius-lg',
   '--radius-xl',
+  '--radius-full',
+  '--font-size-h1-mobile',
+  '--font-size-h1',
+  '--font-size-h2',
+  '--font-size-h3',
+  '--font-size-micro',
+  '--font-size-kpi',
+  '--color-action-primary-pressed',
+  '--color-action-secondary-pressed',
+  '--color-action-danger-pressed',
+  '--color-header-focus',
+  '--shadow-header-focus',
   '--shadow-header',
   '--shadow-panel',
   '--shadow-focus',
@@ -212,7 +224,7 @@ describe('semantic design tokens', () => {
       '--primary': 'var(--color-action-primary)',
       '--danger': 'var(--color-status-danger)',
       '--focus': 'var(--color-focus)',
-      '--shadow': 'var(--shadow-panel)',
+      '--shadow': 'none',
     })
     const fieldStart = stylesCss.indexOf("input:not([type='checkbox']")
     const fieldOpen = stylesCss.indexOf('{', fieldStart)
@@ -340,6 +352,32 @@ describe('selected segment background', () => {
     ).toBeGreaterThanOrEqual(4.5)
     expect(
       contrastRatio(map['--color-selection']!, map['--color-selected-bg']!),
+    ).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('B0 pressed and header focus roles', () => {
+  it.each([
+    ['light', light],
+    ['dark', dark],
+    ['system', systemDark],
+  ])('%s keeps pressed distinct and header focus readable', (_name, map) => {
+    expect(map['--color-action-primary-pressed']).not.toBe(
+      map['--color-action-primary-hover'],
+    )
+    for (const kind of ['primary', 'danger']) {
+      expect(
+        contrastRatio(
+          map[`--color-text-on-${kind}`]!,
+          map[`--color-action-${kind}-pressed`]!,
+        ),
+      ).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(
+      contrastRatio(
+        map['--color-text-inverse']!,
+        map['--color-brand-primary']!,
+      ),
     ).toBeGreaterThanOrEqual(3)
   })
 })
