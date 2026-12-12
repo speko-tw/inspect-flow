@@ -64,7 +64,9 @@ function LicenseItem({ item }: { item: LicensePackage }) {
                 aria-label={`${item.name} 的授權全文`}
                 className="support-license__text"
                 key={index}
-                // 長文可捲動，鍵盤使用者要能聚焦才捲得動。
+                // 長文可捲動，鍵盤使用者要能聚焦才捲得動；可聚焦的捲動
+                // 區要有 region 角色與名稱，輔助科技才讀得出來。
+                role="region"
                 tabIndex={0}
               >
                 {text}
@@ -93,6 +95,7 @@ export default function LicensesSection({
   const [query, setQuery] = useState('')
   // 連按「重試」時，只採用最後一次的結果。
   const attempt = useRef(0)
+  const searchInput = useRef<HTMLInputElement>(null)
 
   const start = useCallback(() => {
     const current = ++attempt.current
@@ -130,8 +133,8 @@ export default function LicensesSection({
   } else if (state.status === 'error') {
     body = (
       <EmptyState
-        action={{ label: '重試', onClick: start }}
-        description="清單沒有載入成功，請稍後重試。"
+        action={{ label: '重新載入', onClick: start }}
+        description="清單沒有載入成功，請稍後重新載入。"
         kind="error"
         subject="開源授權清單"
       />
@@ -175,6 +178,7 @@ export default function LicensesSection({
                 if (event.key === 'Escape') setQuery('')
               }}
               placeholder="搜尋套件或授權，例如：react、MIT"
+              ref={searchInput}
               type="search"
               value={query}
             />
@@ -185,7 +189,27 @@ export default function LicensesSection({
               : `找到 ${shown.length} 個套件`}
           </p>
           {shown.length === 0 ? (
-            <EmptyState kind="filtered" subject="套件" />
+            <EmptyState
+              action={{
+                label: '清除搜尋',
+                onClick: () => {
+                  setQuery('')
+                  setEcosystem('all')
+                  searchInput.current?.focus()
+                },
+              }}
+              description={[
+                query.trim() ? `搜尋字：「${query.trim()}」` : '',
+                ecosystem === 'all'
+                  ? ''
+                  : `範圍：${ECOSYSTEM_LABEL[ecosystem]}`,
+              ]
+                .filter(Boolean)
+                .join('，')}
+              kind="filtered"
+              subject="授權"
+              title="找不到符合的授權"
+            />
           ) : (
             <ul className="support-license-list">
               {shown.map((item) => (

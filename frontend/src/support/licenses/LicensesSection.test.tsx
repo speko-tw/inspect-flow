@@ -1,5 +1,5 @@
 // 支援頁「開源授權」區（SUP-AC37）：預設收合、展開才載入、搜尋、
-// 全文收合、失敗重試與純文字渲染。
+// 全文收合、失敗重新載入與純文字渲染。
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -73,6 +73,8 @@ describe('開源授權區', () => {
     fireEvent.click(screen.getByText('psycopg'))
     const text = screen.getByLabelText('psycopg 的授權全文')
     expect(text.tagName).toBe('PRE')
+    expect(text).toHaveAttribute('role', 'region')
+    expect(text).toHaveAttribute('tabindex', '0')
     expect(text.textContent).toContain('<script>alert(1)</script>')
     expect(text.querySelector('script')).toBeNull()
     fireEvent.click(screen.getByText('psycopg'))
@@ -82,10 +84,10 @@ describe('開源授權區', () => {
   it('只有 https 的專案網址會變成連結', async () => {
     await open()
     fireEvent.click(screen.getByText('react'))
-    expect(screen.getByRole('link', { name: /專案網站/ })).toHaveAttribute(
-      'href',
-      'https://react.dev/',
-    )
+    const link = screen.getByRole('link', { name: /專案網站/ })
+    expect(link).toHaveAttribute('href', 'https://react.dev/')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer noopener')
     fireEvent.click(screen.getByText('psycopg'))
     expect(screen.getAllByRole('link')).toHaveLength(1)
   })
@@ -104,12 +106,20 @@ describe('開源授權區', () => {
     fireEvent.change(screen.getByRole('searchbox'), {
       target: { value: 'nothing-here' },
     })
-    expect(screen.getByText('找不到符合的套件')).toBeInTheDocument()
+    expect(screen.getByText('找不到符合的授權')).toBeInTheDocument()
+    expect(screen.getByText('搜尋字：「nothing-here」')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除搜尋' }))
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+    expect(screen.getByText('react')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'nothing-here' },
+    })
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' })
     expect(screen.getByText('react')).toBeInTheDocument()
   })
 
-  it('載入失敗顯示錯誤與重試，重試成功後顯示清單', async () => {
+  it('載入失敗顯示錯誤與重新載入，成功後顯示清單', async () => {
     const load = vi
       .fn<() => Promise<LicenseList>>()
       .mockRejectedValueOnce(new Error('network'))
@@ -119,7 +129,7 @@ describe('開源授權區', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '無法載入開源授權清單',
     )
-    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     await waitFor(() => expect(screen.getByText('react')).toBeInTheDocument())
     expect(screen.queryByRole('alert')).toBeNull()
   })
