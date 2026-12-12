@@ -1,0 +1,213 @@
+"""``scripts/generate-release-metadata.py`` 與 release.json 結構檢查。
+
+以前一版 tag（v0.7.0）對目前的 HEAD 試算一次，確認腳本能在本 repo
+執行、輸出符合 ``release/release.schema.json``，且與實際 migration
+與 metadata 一致（issue #1032）。
+"""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/generate-release-metadata.py"
+SCHEMA = ROOT / "release/release.schema.json"
+# 以此 tag 對 HEAD 試算：它已發布、不會再變。
+BASELINE_TAG = "v0.7.0"
+
+
+def load_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("release_metadata", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # 不在 scripts/ 留下 __pycache__（未被 git 忽略）。
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def _git_has(ref: str) -> bool:
+    return (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+            cwd=ROOT,
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+def _require_environment() -> None:
+    """CI 缺 tag 或 docker 要失敗；本機缺少時略過。"""
+    problems = []
+    if not _git_has(BASELINE_TAG):
+        problems.append(f"git tag {BASELINE_TAG} is missing")
+    if shutil.which("docker") is None:
+        problems.append("docker CLI is missing")
+    if problems and os.environ.get("CI"):
+        pytest.fail("; ".join(problems))
+    if problems:
+        pytest.skip("; ".join(problems))
+
+
+@pytest.fixture(scope="module")
+def metadata() -> dict:
+    _require_environment()
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--previous-tag",
+            BASELINE_TAG,
+            "--image-digest",
+            "sha256:" + "0" * 64,
+            "--require-digest",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_generated_metadata_matches_the_schema(metadata: dict) -> None:
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    load_script().validate(metadata, schema)
+
+
+def test_metadata_matches_the_repository(metadata: dict) -> None:
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.strip()
+    assert metadata["version"] == version
+    assert metadata["commit"] == head
+    assert metadata["previous"]["tag"] == BASELINE_TAG
+    assert metadata["image"]["tag"] == version
+    assert {e["event_type"] for e in metadata["audit_events"]} >= {
+        "user.active_changed",
+        "user.account_expiry_changed",
+    }
+
+
+def test_alembic_head_matches_the_scripts_in_the_repo(metadata: dict) -> None:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "backend/alembic"))
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert heads == [metadata["alembic"]["head"]]
+    migrated = (
+        metadata["alembic"]["head"] != metadata["alembic"]["previous_head"]
+    )
+    assert metadata["alembic"]["has_migration"] is migrated
+
+
+def test_new_tables_match_the_current_models(metadata: dict) -> None:
+    import app.models  # noqa: F401  註冊所有資料表
+    from app.db.base import Base
+
+    new = {table["name"] for table in metadata["tables"]["new"]}
+    assert new <= set(Base.metadata.tables)
+    for table in metadata["tables"]["new"]:
+        assert table["expected_rows"] >= 0
+
+
+def test_schema_rejects_a_broken_document(metadata: dict) -> None:
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    module = load_script()
+    broken = {**metadata, "commit": "not-a-sha"}
+    with pytest.raises(module.ReleaseMetadataError):
+        module.validate(broken, schema)
+    missing = {k: v for k, v in metadata.items() if k != "alembic"}
+    with pytest.raises(module.ReleaseMetadataError):
+        module.validate(missing, schema)
+    extra = {**metadata, "unexpected": 1}
+    with pytest.raises(module.ReleaseMetadataError):
+        module.validate(extra, schema)
+
+
+def test_compose_diff_reports_hardening_changes() -> None:
+    module = load_script()
+    before = {
+        "app": {
+            "image": "img:TAG",
+            "environment": {"A": "1"},
+            "volumes": [{"type": "volume", "source": "d", "target": "/d"}],
+        }
+    }
+    after = {
+        "app": {
+            "image": "img:TAG",
+            "read_only": True,
+            "tmpfs": ["/tmp:rw"],
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "environment": {"A": "2", "B": "3"},
+            "volumes": [
+                {"type": "volume", "source": "d", "target": "/d"},
+                {
+                    "type": "bind",
+                    "source": "/abs/config",
+                    "target": "/config",
+                    "read_only": True,
+                },
+            ],
+        },
+        "extra": {"image": "img:TAG"},
+    }
+
+    diff = module.compare_compose(before, after)
+
+    assert diff["has_changes"] is True
+    assert diff["services_added"] == ["extra"]
+    changed = diff["services_changed"]["app"]
+    assert changed["read_only"] == {"before": False, "after": True}
+    assert changed["environment_names"] == {"added": ["B"], "removed": []}
+    assert changed["cap_drop"]["added"] == ["ALL"]
+    # bind 來源是機器路徑，不得進入輸出。
+    assert changed["mounts"]["added"] == [
+        {"type": "bind", "target": "/config", "read_only": True}
+    ]
+    assert "A" not in json.dumps(changed["environment_names"])
+
+
+def test_table_overrides_apply_and_reject_stale_entries() -> None:
+    module = load_script()
+    overrides = {
+        "new_table_rows": {"t_new": {"expected_rows": 3, "reason": "seed"}},
+        "may_change_rows": [{"table": "t_old", "reason": "backfill"}],
+    }
+
+    tables = module.compare_tables(
+        ["t_old"], ["t_old", "t_new", "t_plain"], overrides
+    )
+
+    assert tables["new"] == [
+        {"name": "t_new", "expected_rows": 3, "reason": "seed"},
+        {"name": "t_plain", "expected_rows": 0, "reason": ""},
+    ]
+    assert tables["may_change_rows"] == overrides["may_change_rows"]
+    with pytest.raises(module.ReleaseMetadataError):
+        module.compare_tables(
+            ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}
+        )
