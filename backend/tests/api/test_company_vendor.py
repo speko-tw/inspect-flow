@@ -490,3 +490,54 @@ def test_non_admin_cannot_read_or_write(vendor_api, db_session, make_client):
         )
     anonymous = make_client()
     assert anonymous.get(path + "/contacts").status_code == 401
+
+
+def test_reordering_contacts_is_saved_and_audited_with_masked_values(
+    vendor_api, db_session
+):
+    client, path, _ = vendor_api
+    company_id = path.rsplit("/", 1)[1]
+    first = client.put(
+        path + "/contacts",
+        json={
+            "items": [
+                contact("示範窗口一", "0900-000-111", is_primary=True),
+                contact("示範窗口二", "0900-000-222"),
+            ]
+        },
+    ).json()["items"]
+    swapped = [first[1], first[0]]
+    again = client.put(path + "/contacts", json={"items": swapped})
+    assert again.status_code == 200
+    assert [item["name"] for item in again.json()["items"]] == [
+        "示範窗口二",
+        "示範窗口一",
+    ]
+    # 主要窗口沒變，內容也沒變；只有順序不同，仍要寫稽核。
+    logs = audit_rows(db_session, company_id, "company.contacts_updated")
+    assert len(logs) == 2
+    assert logs[1].before != logs[1].after
+    assert any(
+        line.startswith("第1位｜示範窗口二")
+        for line in logs[1].after["contacts"]
+    )
+    serialized = str(logs[1].after) + str(logs[1].before)
+    assert "0900-000-222" not in serialized
+    # 相同順序重送不再寫稽核。
+    client.put(path + "/contacts", json={"items": again.json()["items"]})
+    assert (
+        len(audit_rows(db_session, company_id, "company.contacts_updated"))
+        == 2
+    )
+
+
+def test_contacts_have_no_item_count_limit(vendor_api):
+    client, path, _ = vendor_api
+    items = [
+        contact(f"示範窗口{n}", f"0900-{n:06d}", is_primary=n == 0)
+        for n in range(201)
+    ]
+    saved = client.put(path + "/contacts", json={"items": items})
+    assert saved.status_code == 200, saved.text
+    assert len(saved.json()["items"]) == 201
+    assert len(client.get(path + "/contacts").json()["items"]) == 201
