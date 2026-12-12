@@ -1,5 +1,6 @@
 .PHONY: help setup setup-backend setup-frontend check \
-	check-env check-version check-backend check-postgres check-frontend \
+	check-env check-version check-licenses licenses check-backend \
+	check-postgres check-frontend \
 	migrate init reset-admin-password run-backend run-frontend \
 	dev-cert run-frontend-https version
 
@@ -15,6 +16,7 @@ help:
 		'  make init                   Create admin and first-login code' \
 		'  make reset-admin-password   Reset the built-in admin password' \
 		'  make version                Show the release version and commit' \
+		'  make licenses               Regenerate the third-party license list' \
 		'  make run-backend            Start the backend development server' \
 		'  make run-frontend           Start the frontend development server' \
 		'  make dev-cert               Create the local HTTPS certificate' \
@@ -133,6 +135,7 @@ run-frontend-https: dev-cert
 check:
 	$(MAKE) --no-print-directory check-env
 	$(MAKE) --no-print-directory check-version
+	$(MAKE) --no-print-directory check-licenses
 	$(MAKE) --no-print-directory check-backend
 	$(MAKE) --no-print-directory check-postgres
 	$(MAKE) --no-print-directory check-frontend
@@ -158,11 +161,25 @@ check-env:
 check-version:
 	python3 scripts/check-version.py
 
+# Third-party license list for the support page (SUP-R44). `licenses`
+# rewrites frontend/src/support/licenses/third-party-licenses.json from
+# the installed frontend and backend packages (run after changing a
+# lockfile, then commit the result); `check-licenses` only compares the
+# committed list with package-lock.json and uv.lock, so CI needs no
+# install for it and fails when a lockfile changed without a refresh.
+licenses:
+	cd backend && uv run --locked python ../scripts/licenses.py
+
+check-licenses:
+	cd backend && uv run --locked python ../scripts/licenses.py --check
+
 check-backend:
 	cd backend && uv run --locked ruff format --check \
-		--config pyproject.toml ../scripts/check-compose-config.py
+		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/licenses.py
 	cd backend && uv run --locked ruff check \
-		--config pyproject.toml ../scripts/check-compose-config.py
+		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/licenses.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
 	cd backend && uv run --locked pyright
