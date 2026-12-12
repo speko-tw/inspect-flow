@@ -139,6 +139,10 @@ class TestDomAc36CompanyFieldsAndConstraints:
         "website",
         "logo_key",
         "logo_digest",
+        # DOM-R48、R80（#1034）
+        "vendor_code",
+        "erp_vendor_code",
+        "remarks",
         "created_at",
         "updated_at",
         "created_by",
