@@ -2,12 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Form, FormSubmitButton } from '../ui/Form'
-import {
-  MaintenanceBanner,
-  MaintenanceHint,
-  waitText,
-} from './MaintenanceBanner'
+import { MaintenanceBanner, waitText } from './MaintenanceBanner'
 import {
   enterMaintenance,
   getMaintenanceState,
@@ -47,10 +42,9 @@ describe('MaintenanceBanner（UDS-R40）', () => {
     })
     const banner = screen.getByRole('status')
     expect(banner).toHaveClass('notice-warning')
-    expect(banner).toHaveTextContent('系統維護中')
-    expect(banner).toHaveTextContent('約 2 分鐘後自動重試')
+    expect(banner).toHaveTextContent('系統維護中，約 2 分鐘後恢復')
     expect(banner).toHaveTextContent('已儲存的資料不會遺失')
-    expect(banner).toHaveTextContent('恢復後請再操作一次')
+    expect(banner).toHaveTextContent('恢復後自動繼續上傳')
   })
 
   it('502／504：說明連不上伺服器', () => {
@@ -58,8 +52,9 @@ describe('MaintenanceBanner（UDS-R40）', () => {
     act(() => {
       noteOutage(504, TEMP, { reason: 'upstream_unavailable' })
     })
-    expect(screen.getByRole('status')).toHaveTextContent('暫時連不上伺服器')
+    expect(screen.getByRole('status')).toHaveTextContent('系統暫時無法連線')
     expect(screen.getByRole('status')).toHaveTextContent('約 30 秒後')
+    expect(screen.getByRole('status')).not.toHaveTextContent('維護')
   })
 
   it('非維護的 503 不顯示橫幅', () => {
@@ -91,7 +86,7 @@ describe('MaintenanceBanner（UDS-R40）', () => {
     await act(() => vi.advanceTimersByTimeAsync(1_000))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     // 仍在維護：改成新的 60 秒間隔，橫幅不消失。
-    expect(screen.getByRole('status')).toHaveTextContent('約 1 分鐘後')
+    expect(screen.getByRole('status')).toHaveTextContent('約 1 分鐘後恢復')
 
     await act(() => vi.advanceTimersByTimeAsync(59_000))
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -101,8 +96,8 @@ describe('MaintenanceBanner（UDS-R40）', () => {
     const recovered = screen.getByRole('status')
     expect(recovered).toHaveClass('notice-success')
     expect(recovered).toHaveTextContent('系統已恢復')
-    expect(recovered).toHaveTextContent('請再操作一次')
-    // 恢復只會提示，不會自動重送任何寫入，也不會再輪詢。
+    expect(recovered).toHaveTextContent('自動繼續上傳')
+    // 恢復後不會再輪詢。
     await act(() => vi.advanceTimersByTimeAsync(300_000))
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
@@ -122,37 +117,5 @@ describe('MaintenanceBanner（UDS-R40）', () => {
     await user.click(screen.getByRole('button', { name: '現在重試' }))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(getMaintenanceState().active).toBe(false)
-  })
-})
-
-describe('維護中暫停送出', () => {
-  it('FormSubmitButton 停用並在旁邊說明原因，恢復後回復可按', async () => {
-    const onSubmit = vi.fn()
-    render(
-      <Form onSubmit={onSubmit}>
-        <FormSubmitButton>儲存設定</FormSubmitButton>
-      </Form>,
-    )
-    const button = screen.getByRole('button', { name: '儲存設定' })
-    expect(button).toBeEnabled()
-
-    act(() => enterMaintenance('maintenance', 30))
-    expect(button).toBeDisabled()
-    expect(button).toHaveAccessibleDescription(/系統維護中，暫時無法送出/)
-
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({})))
-    const { checkHealth } = await import('./maintenanceState')
-    await act(() => checkHealth())
-    expect(button).toBeEnabled()
-    expect(button).not.toHaveAccessibleDescription(/系統維護中/)
-    // 恢復後不會自動送出。
-    expect(onSubmit).not.toHaveBeenCalled()
-  })
-
-  it('MaintenanceHint 只在維護中出現', () => {
-    render(<MaintenanceHint>暫停原因</MaintenanceHint>)
-    expect(screen.queryByText('暫停原因')).not.toBeInTheDocument()
-    act(() => enterMaintenance('upstream', 30))
-    expect(screen.getByText('暫停原因')).toBeInTheDocument()
   })
 })

@@ -1,11 +1,5 @@
 import { withBasePath } from './basePath'
-import {
-  BLOCKED_ERROR_CODE,
-  BLOCKED_ERROR_DETAILS,
-  noteOutage,
-  outageKindOf,
-  writesBlocked,
-} from './maintenance/maintenanceState'
+import { noteOutage, outageKindOf } from './maintenance/maintenanceState'
 
 // 共用 HTTP 層：JSON 請求、錯誤 envelope 解析、游標分頁與錯誤文案。
 //
@@ -92,10 +86,6 @@ export async function request<T>(
   init?: RequestInit,
   ErrorClass: HttpErrorClass = HttpError,
 ): Promise<T> {
-  // UDS-R40：維護中不送出寫入，讓畫面顯示同一套說明，恢復後由使用者重做。
-  if (writesBlocked(init?.method)) {
-    throw new ErrorClass(503, BLOCKED_ERROR_CODE, BLOCKED_ERROR_DETAILS)
-  }
   const response = await fetch(withBasePath(`${API_BASE}${path}`), {
     ...init,
     credentials: 'same-origin',

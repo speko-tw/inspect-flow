@@ -1,4 +1,5 @@
-// 維護狀態：偵測反向代理的維護頁與上游中斷（UDS-R40），並暫停寫入。
+// 維護狀態：偵測反向代理的維護頁與上游中斷（UDS-R40）；照片上傳在維護
+// 中暫停、恢復後續傳。
 //
 // 反向代理在維護時對 API 路徑回 503、`Retry-After`、
 // `error.code=server.temporarily_unavailable`、`details.reason=maintenance`；
@@ -21,7 +22,6 @@ export const MAX_RETRY_SECONDS = 120
 
 const TEMPORARILY_UNAVAILABLE = 'server.temporarily_unavailable'
 const HEALTH_PATH = '/api/v1/health'
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /** `maintenance`：代理維護頁；`upstream`：代理連不上 app（502／504）。 */
 export type OutageKind = 'maintenance' | 'upstream'
@@ -80,11 +80,6 @@ export function useMaintenance(): MaintenanceState {
     getMaintenanceState,
     getMaintenanceState,
   )
-}
-
-/** 維護中是否該暫停寫入與上傳；按鈕據此停用並說明原因。 */
-export function useWritesPaused(): boolean {
-  return useMaintenance().active
 }
 
 /**
@@ -172,7 +167,7 @@ export function noteOutage(
 }
 
 /**
- * 給不經 `request()` 的 fetch 呼叫（登入、`me`、照片上傳）用：
+ * 給不經 `request()` 的 fetch 呼叫（認證、`me`）用：
  * 只看 502／503／504，讀 clone 的本文判斷，絕不影響原本的回應。
  */
 export function observeResponse(response: Response) {
@@ -195,19 +190,57 @@ export function observeResponse(response: Response) {
   })()
 }
 
-/** 維護中擋掉的寫入方法（不含 GET／HEAD／OPTIONS）。 */
-export function isWriteMethod(method: string | undefined): boolean {
-  return !SAFE_METHODS.has((method ?? 'GET').toUpperCase())
+function abortError() {
+  return new DOMException('Aborted', 'AbortError')
 }
 
-/** 維護中且要送寫入請求：呼叫端應直接拒絕，不送出。 */
-export function writesBlocked(method: string | undefined): boolean {
-  return state.active && isWriteMethod(method)
+/**
+ * 等到不在維護中才 resolve（沒在維護就立刻 resolve）。照片上傳用它暫停
+ * 自動送出，恢復後續傳；`signal` 中止時以 `AbortError` 結束。
+ */
+export function waitForRecovery(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError())
+    if (!state.active) return resolve()
+    const finish = (settle: () => void) => {
+      unsubscribe()
+      signal?.removeEventListener('abort', onAbort)
+      settle()
+    }
+    const unsubscribe = subscribeMaintenance(() => {
+      if (!state.active) finish(resolve)
+    })
+    const onAbort = () => finish(() => reject(abortError()))
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
-/** 擋下寫入時拋出的錯誤內容；讓畫面用同一套文案處理。 */
-export const BLOCKED_ERROR_CODE = TEMPORARILY_UNAVAILABLE
-export const BLOCKED_ERROR_DETAILS = { reason: 'maintenance' }
+/**
+ * 可被維護打斷的等待：計時到或開始維護就 resolve（並清掉計時器），
+ * 讓退避中的重試不會跨過維護後又自己送出；`signal` 中止時以
+ * `AbortError` 結束。
+ */
+export function sleepUnlessMaintenance(
+  ms: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError())
+    if (state.active) return resolve()
+    const finish = (settle: () => void) => {
+      clearTimeout(timer)
+      unsubscribe()
+      signal?.removeEventListener('abort', onAbort)
+      settle()
+    }
+    const timer = setTimeout(() => finish(resolve), ms)
+    const unsubscribe = subscribeMaintenance(() => {
+      if (state.active) finish(resolve)
+    })
+    const onAbort = () => finish(() => reject(abortError()))
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 /**
  * 打一次健康檢查端點。成功就離開維護狀態並標記「剛恢復」；

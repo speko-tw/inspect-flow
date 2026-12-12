@@ -14,7 +14,8 @@ import {
   observeResponse,
   outageKindOf,
   parseRetryAfter,
-  writesBlocked,
+  sleepUnlessMaintenance,
+  waitForRecovery,
 } from './maintenanceState'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -146,32 +147,28 @@ describe('request() 偵測代理維護', () => {
     expect(getMaintenanceState().active).toBe(false)
   })
 
-  it('維護中擋下寫入、不送出請求，讀取照常送出', async () => {
+  it('維護中不預先攔截請求（不做唯讀模式），寫入照常送出', async () => {
     enterMaintenance('maintenance', 30)
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
-      await expect(request('/things', { method })).rejects.toMatchObject({
-        status: 503,
-        code: TEMP,
-        details: { reason: 'maintenance' },
-      })
-    }
-    expect(fetchMock).not.toHaveBeenCalled()
-
-    await expect(request('/things')).resolves.toEqual({ ok: true })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(writesBlocked('POST')).toBe(true)
-    expect(writesBlocked('GET')).toBe(false)
-    expect(writesBlocked(undefined)).toBe(false)
-  })
-
-  it('非維護時寫入照常送出', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
     await request('/things', { method: 'POST', body: '{}' })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await request('/things')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('寫入收到維護回應時，就地拿到「未儲存」文案', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(proxyResponse(503, 'maintenance')),
+    )
+    const error = await request('/things', {
+      method: 'POST',
+      body: '{}',
+    }).catch((e) => e)
+    expect(httpErrorMessage(error)).toBe(MAINTENANCE_MESSAGE)
+    expect(getMaintenanceState().active).toBe(true)
   })
 
   it('維護與上游中斷各有專屬文案，其他 5xx 不變', () => {
@@ -282,5 +279,51 @@ describe('checkHealth', () => {
       generation,
       retryAfterSeconds: 30,
     })
+  })
+})
+
+describe('waitForRecovery／sleepUnlessMaintenance', () => {
+  it('沒在維護就立刻 resolve；維護中等到恢復才 resolve', async () => {
+    await expect(waitForRecovery()).resolves.toBeUndefined()
+    enterMaintenance('maintenance', 30)
+    let done = false
+    const waiting = waitForRecovery().then(() => {
+      done = true
+    })
+    await Promise.resolve()
+    expect(done).toBe(false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({})))
+    await checkHealth()
+    await waiting
+    expect(done).toBe(true)
+  })
+
+  it('等待可被中止', async () => {
+    enterMaintenance('maintenance', 30)
+    const controller = new AbortController()
+    const waiting = waitForRecovery(controller.signal)
+    controller.abort()
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('睡眠到時間就醒；開始維護時提早醒並清掉計時器', async () => {
+    vi.useFakeTimers()
+    try {
+      const slept = vi.fn()
+      void sleepUnlessMaintenance(1000).then(slept)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(slept).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(slept).toHaveBeenCalledTimes(1)
+
+      const early = vi.fn()
+      void sleepUnlessMaintenance(60_000).then(early)
+      enterMaintenance('maintenance', 30)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(early).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

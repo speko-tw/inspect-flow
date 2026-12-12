@@ -56,7 +56,6 @@ import type {
 } from './types'
 import { UploadList } from './UploadList'
 import { useUploadQueue } from './useUploadQueue'
-import { useWritesPaused } from '../../maintenance/maintenanceState'
 import './evidence.css'
 
 /** 任務詳情已知的狀態；照片寫入只在進行中開放（FEV-R09）。 */
@@ -403,11 +402,9 @@ export default function EvidenceSection({
     [canCapture],
   )
 
-  // UDS-R40：維護中不提供拍照入口（null 會讓查核結果的拍照鈕停用）。
-  const paused = useWritesPaused()
   useEffect(() => {
-    onCaptureReady?.(canCapture && !paused ? startCapture : null)
-  }, [canCapture, onCaptureReady, paused, startCapture])
+    onCaptureReady?.(canCapture ? startCapture : null)
+  }, [canCapture, onCaptureReady, startCapture])
 
   async function onFile(
     event: ChangeEvent<HTMLInputElement>,

@@ -147,9 +147,9 @@ T27-1 同時列在 B5／B6 與 B8：兩邊各自處理自己頁面上的部分�
 
 ### #1007 維護橫幅
 
-UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新增 `frontend/src/maintenance/`（狀態、橫幅、按鈕旁說明）；`http.ts` 的 `request()` 偵測並擋下維護中的寫入；`evidenceApi.ts` 的上傳同樣擋下且不自動退避重試；`Form` 的送出鈕與照片流程的拍照、重送、修改、刪除鈕停用並說明原因；`App.tsx` 只加一行掛載。維護中不碰 B3 正在改的 `layout/*`、`VersionFooter.tsx`。
+UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新增 `frontend/src/maintenance/`（狀態、橫幅、輪詢）；`http.ts`、`auth/api.ts` 與 `evidenceApi.ts` 收到代理維護回應時進入維護狀態；`uploadRetry.ts`／`useUploadQueue.ts` 在維護中暫停自動上傳與退避、恢復後同一冪等鍵續傳一次；`App.tsx` 只加一行掛載。維護中不碰 B3 正在改的 `layout/*`、`VersionFooter.tsx`。
 
-**限制（非完全確定）**：沒有經過 `Form` 送出鈕或照片流程的其他寫入按鈕（例如各頁自己的確認框）不會預先停用，而是在送出時被 `request()` 擋下、以同一套維護文案顯示在原本的錯誤位置；全面預先停用留給各頁所屬批次順手套用。
+**不做唯讀模式**（#1007 AC4）：沒有預先停用按鈕或攔截寫入；寫入收到維護回應時，由 `httpErrorMessage` 的維護文案就地顯示。
 
 ### #1003 風險
 

@@ -1,4 +1,4 @@
-/* UDS-R40：維護橫幅與按鈕旁的原因說明。訊息外觀沿用 B0 的 .notice-*
+/* UDS-R40：維護橫幅。訊息外觀沿用 B0 的 .notice-*
  * （前綴符號由 .notice-warning／.notice-success 提供）。 */
 .maintenance-banner {
   box-sizing: border-box;
@@ -21,14 +21,6 @@
 .maintenance-banner .maintenance-notice .btn {
   display: flex;
   margin-top: var(--space-3);
-}
-
-.maintenance-hint {
-  flex: 1 1 100%;
-  margin: var(--space-2) 0 0;
-  font-size: var(--font-size-small);
-  line-height: 1.5;
-  color: var(--text-muted);
 }
 
 @media (min-width: 48rem) {

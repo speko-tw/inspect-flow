@@ -6,9 +6,7 @@ import {
   checkHealth,
   dismissRecovered,
   useMaintenance,
-  useWritesPaused,
 } from './maintenanceState'
-import type { ReactNode } from 'react'
 
 /** 「約 N 秒／分鐘」；不做逐秒倒數，避免輔助科技反覆播報。 */
 export function waitText(seconds: number): string {
@@ -19,7 +17,7 @@ export function waitText(seconds: number): string {
 /**
  * 全站維護橫幅（UDS-R40）：反向代理維護或連不上 app 時顯示在頁面最上方，
  * 依 `Retry-After` 輪詢健康檢查，恢復後換成「已恢復」提示，由使用者
- * 關閉。恢復不會自動重送任何寫入。
+ * 關閉。恢復只會續傳待上傳的照片，不會自動重送其他寫入。
  */
 export function MaintenanceBanner() {
   const maintenance = useMaintenance()
@@ -55,9 +53,11 @@ export function MaintenanceBanner() {
         >
           <p>
             {maintenance.kind === 'upstream'
-              ? '暫時連不上伺服器。'
-              : '系統維護中。'}
-            {`約 ${waitText(retryAfterSeconds)}後自動重試；已儲存的資料不會遺失。維護期間暫停上傳照片與送出變更，恢復後請再操作一次。`}
+              ? `系統暫時無法連線，約 ${waitText(retryAfterSeconds)}後自動重試。`
+              : `系統維護中，約 ${waitText(retryAfterSeconds)}後恢復。`}
+            已儲存的資料不會遺失；待上傳的照片會留在畫面，恢復後自動繼續上傳。
+            {maintenance.kind === 'upstream' ? '連線恢復前' : '維護期間'}
+            送出的變更可能沒有儲存，請依畫面提示再操作一次。
           </p>
           <Button
             loading={maintenance.checking}
@@ -73,31 +73,14 @@ export function MaintenanceBanner() {
           className="notice notice-success maintenance-notice"
           role="status"
         >
-          <p>系統已恢復。剛才暫停的上傳與變更沒有送出，請再操作一次。</p>
+          <p>
+            系統已恢復，待上傳的照片會自動繼續上傳。期間沒有完成的操作請再做一次。
+          </p>
           <Button onClick={dismissRecovered} type="button">
             知道了
           </Button>
         </div>
       )}
     </div>
-  )
-}
-
-/**
- * 維護中顯示在被停用的按鈕旁，說明為什麼不能按（UDS-R40）。
- * 不是 live region：頂端橫幅已經播報過，這裡只提供就近的原因。
- */
-export function MaintenanceHint({
-  children = '系統維護中，暫時無法送出，恢復後請再操作一次。',
-  id,
-}: {
-  children?: ReactNode
-  id?: string
-}) {
-  if (!useWritesPaused()) return null
-  return (
-    <p className="maintenance-hint" id={id}>
-      {children}
-    </p>
   )
 }

@@ -1,8 +1,6 @@
 import { useState } from 'react'
 
 import { Button } from '../../components/Button'
-import { MaintenanceHint } from '../../maintenance/MaintenanceBanner'
-import { useWritesPaused } from '../../maintenance/maintenanceState'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import type { QueuedUpload } from './useUploadQueue'
 import { MAX_AUTO_RETRIES } from './uploadRetry'
@@ -10,6 +8,9 @@ import { MAX_AUTO_RETRIES } from './uploadRetry'
 /** 一張待上傳照片的進度說明；失敗訊息已由 `messages.ts` 轉成白話。 */
 function statusText(entry: QueuedUpload): string {
   if (entry.status === 'sending') return '上傳中…'
+  if (entry.status === 'paused') {
+    return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
+  }
   if (entry.status === 'retrying') {
     return `網路不穩，自動重試中 ${entry.retry}／${MAX_AUTO_RETRIES}…`
   }
@@ -34,8 +35,6 @@ export function UploadList({
   onAbandon: (localId: string) => void
 }) {
   const [confirming, setConfirming] = useState<string | null>(null)
-  // UDS-R40：維護中暫停手動重送；恢復後由使用者自己按，不自動重送。
-  const paused = useWritesPaused()
   if (uploads.length === 0) return null
   return (
     <section className="evidence-uploads" aria-labelledby="evidence-uploads">
@@ -78,7 +77,7 @@ export function UploadList({
             <div className="evidence-actions">
               {entry.status === 'failed' && (
                 <Button
-                  disabled={!canResend || paused}
+                  disabled={!canResend}
                   onClick={() => onResend(entry.localId)}
                   type="button"
                   variant="primary"
@@ -93,11 +92,6 @@ export function UploadList({
               >
                 放棄這張照片
               </Button>
-              {entry.status === 'failed' && (
-                <MaintenanceHint>
-                  系統維護中，暫時不能重送，恢復後請再按「手動重送」。
-                </MaintenanceHint>
-              )}
             </div>
             {confirming === entry.localId && (
               <ConfirmBox

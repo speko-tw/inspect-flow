@@ -5,8 +5,6 @@ import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError, FormError } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
-import { MaintenanceHint } from '../../maintenance/MaintenanceBanner'
-import { useWritesPaused } from '../../maintenance/maintenanceState'
 import { photoIdentity } from './PhotoList'
 import { PhotoThumb } from './PhotoThumb'
 import type { CoverageItem, FieldPhoto } from './types'
@@ -76,8 +74,6 @@ export function TargetForm({
   const [focusRequest, setFocusRequest] = useState(0)
   const [pending, setPending] = useState<TargetValues | null>(null)
   const modify = mode === 'modify'
-  // UDS-R40：維護中暫停送出；填好的內容保留，恢復後再按一次。
-  const paused = useWritesPaused()
   const existingPhotoLabel = existingPhoto
     ? existingPhoto.photo.caption || photoIdentity(existingPhoto.photo)
     : ''
@@ -284,7 +280,7 @@ export function TargetForm({
               </Button>
             )}
             <Button
-              disabled={Boolean(pending) || paused}
+              disabled={Boolean(pending)}
               loading={busy}
               loadingText={modify ? '儲存中…' : '準備上傳…'}
               type="submit"
@@ -292,18 +288,12 @@ export function TargetForm({
             >
               {modify ? '儲存修改' : '上傳這張照片'}
             </Button>
-            <MaintenanceHint>
-              {modify
-                ? '系統維護中，暫時不能儲存，內容會保留，恢復後請再按一次。'
-                : '系統維護中，暫時不能上傳，照片會保留在這個畫面，恢復後請再按一次。'}
-            </MaintenanceHint>
           </div>
         )}
         {pending && (
           <ConfirmBox
             busy={busy}
             cancelLabel="返回修改"
-            confirmDisabled={paused}
             confirmLabel="確認儲存"
             onCancel={() => {
               setPending(null)
@@ -327,9 +317,6 @@ export function TargetForm({
                     .join('、')}
             </p>
             <p>儲存後會更新照片說明及項次張數，照片影像保持原樣。</p>
-            <MaintenanceHint>
-              系統維護中，暫時不能儲存，恢復後請再按一次。
-            </MaintenanceHint>
             {notice && <Notice variant="info">{notice}</Notice>}
             {error && (
               <FormError focusRequest={1} tabIndex={-1}>

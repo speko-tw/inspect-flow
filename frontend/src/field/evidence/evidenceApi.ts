@@ -10,12 +10,7 @@ import {
   listAllPages,
   request,
 } from '../../http'
-import {
-  BLOCKED_ERROR_CODE,
-  BLOCKED_ERROR_DETAILS,
-  noteOutage,
-  writesBlocked,
-} from '../../maintenance/maintenanceState'
+import { noteOutage } from '../../maintenance/maintenanceState'
 import type {
   Coverage,
   FieldPhoto,
@@ -294,10 +289,6 @@ export async function uploadPhoto(
   upload: UploadRequest,
   signal?: AbortSignal,
 ): Promise<UploadResponse> {
-  // UDS-R40：維護中暫停上傳；照片留在畫面，恢復後由使用者手動重送。
-  if (writesBlocked('POST')) {
-    throw new EvidenceApiError(503, BLOCKED_ERROR_CODE, BLOCKED_ERROR_DETAILS)
-  }
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {

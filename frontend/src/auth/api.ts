@@ -152,6 +152,7 @@ export async function logout(): Promise<void> {
     method: 'POST',
     credentials: 'same-origin',
   })
+  observeResponse(response)
 
   if (!response.ok) {
     throw new ApiError(response.status)
@@ -183,6 +184,7 @@ export async function changePassword(
       new_password: newPassword,
     }),
   })
+  observeResponse(response)
 
   if (!response.ok) {
     throw new ApiError(response.status, await readErrorCode(response))
@@ -199,6 +201,7 @@ export async function saveAppearance(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ appearance }),
   })
+  observeResponse(response)
   if (!response.ok) {
     throw new ApiError(response.status, await readErrorCode(response))
   }
