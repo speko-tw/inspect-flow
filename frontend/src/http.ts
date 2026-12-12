@@ -204,6 +204,18 @@ export function isNotFound(error: unknown): boolean {
   )
 }
 
+/**
+ * 代理維護或上游中斷（UDS-R40）的就地文案；不是這類錯誤回 `null`。
+ * 不經 `HttpError` 的認證、首次設定等呼叫端也用它，區分「未儲存」與
+ * 「可能沒完成」。
+ */
+export function outageErrorMessage(error: unknown): string | null {
+  const outage = outageKindOf(error)
+  if (outage === 'maintenance') return MAINTENANCE_MESSAGE
+  if (outage === 'upstream') return UPSTREAM_UNAVAILABLE_MESSAGE
+  return null
+}
+
 export interface ErrorMessageOptions {
   /** 各頁自己的 `error.code` 特例；優先於狀態碼對應。 */
   codes?: Record<string, string>
@@ -225,9 +237,8 @@ export function httpErrorMessage(
   if (error.code && options.codes?.[error.code]) {
     return options.codes[error.code]
   }
-  const outage = outageKindOf(error)
-  if (outage === 'maintenance') return MAINTENANCE_MESSAGE
-  if (outage === 'upstream') return UPSTREAM_UNAVAILABLE_MESSAGE
+  const outage = outageErrorMessage(error)
+  if (outage) return outage
   if (error.status === 401) return SESSION_EXPIRED_MESSAGE
   if (isForbidden(error)) return FORBIDDEN_MESSAGE
   if (error.status >= 500) return SERVER_ERROR_MESSAGE
