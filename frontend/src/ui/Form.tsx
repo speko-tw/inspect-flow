@@ -2,6 +2,7 @@ import {
   createContext,
   useEffect,
   useContext,
+  useId,
   useRef,
   useState,
   type FormEvent,
@@ -14,6 +15,8 @@ import {
 import { blockImeEnter } from './submitGuard'
 import type { SubmitGuard } from './submitGuard'
 import { GENERIC_FAILURE_MESSAGE } from '../http'
+import { MaintenanceHint } from '../maintenance/MaintenanceBanner'
+import { useWritesPaused } from '../maintenance/maintenanceState'
 import './Form.css'
 import { revealElement } from './reveal'
 
@@ -115,7 +118,10 @@ export function Form({
   )
 }
 
-/** A submit button disabled while its shared form is pending. */
+/**
+ * A submit button disabled while its shared form is pending, and while the
+ * proxy is in maintenance (UDS-R40): the reason is shown next to the button.
+ */
 export function FormSubmitButton({
   children,
   pendingContent,
@@ -125,14 +131,24 @@ export function FormSubmitButton({
   pendingContent?: ReactNode
 }) {
   const context = useContext(FormContext)
+  const paused = useWritesPaused()
+  const hintId = useId()
   return (
-    <button
-      {...props}
-      disabled={disabled || Boolean(context?.pending)}
-      type="submit"
-    >
-      {context?.pending && pendingContent ? pendingContent : children}
-    </button>
+    <>
+      <button
+        {...props}
+        aria-describedby={
+          paused
+            ? [props['aria-describedby'], hintId].filter(Boolean).join(' ')
+            : props['aria-describedby']
+        }
+        disabled={disabled || paused || Boolean(context?.pending)}
+        type="submit"
+      >
+        {context?.pending && pendingContent ? pendingContent : children}
+      </button>
+      <MaintenanceHint id={hintId} />
+    </>
   )
 }
 

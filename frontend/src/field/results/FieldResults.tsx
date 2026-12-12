@@ -45,6 +45,8 @@ import type {
   PhotoManagementScope,
 } from '../evidence/types'
 import type { CaptureTarget } from '../evidence/CoverageList'
+import { MaintenanceHint } from '../../maintenance/MaintenanceBanner'
+import { useWritesPaused } from '../../maintenance/maintenanceState'
 import { PhotoThumb } from '../evidence/PhotoThumb'
 import { photoImageUrl } from '../evidence/evidenceApi'
 import { newIdempotencyKey } from '../evidence/imageEdit'
@@ -254,7 +256,7 @@ export default function FieldResults({
   photos = [],
   taskId,
   photoFlowActive = false,
-  onCapture,
+  onCapture: startCapture,
   onScreenChange,
   onPhotoScopeChange,
   onPhotoHostChange,
@@ -280,6 +282,9 @@ export default function FieldResults({
     text: string
   } | null
 }) {
+  // UDS-R40：維護中不提供拍照入口，各處的拍照鈕沿用「沒有入口就停用」。
+  const paused = useWritesPaused()
+  const onCapture = paused ? undefined : startCapture
   const [table, setTable] = useState<FieldResultTable | null>(null)
   const [completedLocally, setCompletedLocally] = useState(
     task.status === 'COMPLETED',
@@ -1415,6 +1420,11 @@ export default function FieldResults({
           {coverage && (
             <section aria-label="照片總覽" className="field-result-overviews">
               <h3>照片總覽（選拍）</h3>
+              {!completed && task.status === 'IN_PROGRESS' && (
+                <MaintenanceHint>
+                  系統維護中，暫時不能拍照上傳，恢復後請再操作一次。
+                </MaintenanceHint>
+              )}
               {coverage.items.map((item) => {
                 return (
                   <div className="field-result-overview" key={item.item_id}>
@@ -1835,6 +1845,9 @@ export default function FieldResults({
                 >
                   從相簿選擇
                 </Button>
+                <MaintenanceHint>
+                  系統維護中，暫時不能拍照上傳，恢復後請再操作一次。
+                </MaintenanceHint>
               </div>
             )}
           </section>

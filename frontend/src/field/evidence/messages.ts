@@ -2,6 +2,7 @@
 // 只用 `error.code` 與狀態碼對應，不顯示技術細節或識別碼（FEV-R15）。
 
 import { errorDetailStrings, HttpError } from '../../http'
+import { outageKindOf } from '../../maintenance/maintenanceState'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
@@ -32,9 +33,20 @@ export const OFFLINE_MESSAGE =
 const SERVER_BUSY_MESSAGE =
   '伺服器暫時無法處理，照片仍留在這個畫面。請稍後按「手動重送」。'
 
+/** 代理維護（UDS-R40）：上傳暫停，恢復後由使用者重送。 */
+const MAINTENANCE_PAUSED_MESSAGE =
+  '系統維護中，上傳已暫停，照片仍留在這個畫面。恢復後請按「手動重送」。'
+
+/** 代理連不上 app（502／504）：照片不一定已收到，重送時以冪等鍵去重。 */
+const UPSTREAM_PAUSED_MESSAGE =
+  '暫時連不上伺服器，照片仍留在這個畫面。恢復後請按「手動重送」。'
+
 /** 上傳失敗的說明文字；會帶出下一步（重送或放棄）。 */
 export function uploadFailureMessage(error: unknown): string {
   if (error instanceof UploadTimeoutError) return OFFLINE_MESSAGE
+  const outage = outageKindOf(error)
+  if (outage === 'maintenance') return MAINTENANCE_PAUSED_MESSAGE
+  if (outage === 'upstream') return UPSTREAM_PAUSED_MESSAGE
   if (!(error instanceof HttpError)) return OFFLINE_MESSAGE
   if (error.code && CODE_MESSAGES[error.code]) {
     return CODE_MESSAGES[error.code]
@@ -76,10 +88,10 @@ export function mutationFailureMessage(error: unknown): string {
 
 /**
  * 上傳失敗後是否仍提供「手動重送」：可重試的失敗用盡自動次數後，
- * 以及傳輸不完整（雜湊不符）；其餘 4xx 只能放棄後重拍（FEV-R08）。
+ * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）；其餘 4xx 只能放棄後重拍（FEV-R08）。
  */
 export function canResend(error: unknown, retryable: boolean): boolean {
-  if (retryable) return true
+  if (retryable || outageKindOf(error)) return true
   return (
     error instanceof HttpError && error.code === 'evidence.sha256_mismatch'
   )

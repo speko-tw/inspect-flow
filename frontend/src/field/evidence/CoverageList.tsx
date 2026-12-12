@@ -1,5 +1,7 @@
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { MaintenanceHint } from '../../maintenance/MaintenanceBanner'
+import { useWritesPaused } from '../../maintenance/maintenanceState'
 import type { Coverage, CoverageItem, CoveragePoint } from './types'
 
 /** 按下拍照或相簿時要拍哪個目標；`pointIds` 是預先勾選的項次。 */
@@ -30,6 +32,7 @@ function PointRow({
   canCapture: boolean
   onCapture: (target: CaptureTarget, source: 'camera' | 'library') => void
 }) {
+  const paused = useWritesPaused()
   const target: CaptureTarget = {
     itemId: item.item_id,
     pointIds: [point.id],
@@ -54,6 +57,7 @@ function PointRow({
         <div className="evidence-actions">
           <Button
             aria-label={`拍照，${label}`}
+            disabled={paused}
             onClick={() => onCapture(target, 'camera')}
             type="button"
             variant={point.satisfied ? 'secondary' : 'primary'}
@@ -62,6 +66,7 @@ function PointRow({
           </Button>
           <Button
             aria-label={`從相簿選，${label}`}
+            disabled={paused}
             onClick={() => onCapture(target, 'library')}
             type="button"
           >
@@ -87,6 +92,8 @@ export function CoverageList({
   canCapture: boolean
   onCapture: (target: CaptureTarget, source: 'camera' | 'library') => void
 }) {
+  // UDS-R40：維護中暫停拍照與選照片（之後無法上傳），原因顯示在項目內。
+  const paused = useWritesPaused()
   return (
     <>
       {coverage.all_points_satisfied && coverage.items.length > 0 && (
@@ -103,6 +110,11 @@ export function CoverageList({
         return (
           <Card className="evidence-item" key={item.item_id}>
             <h3>{item.title}</h3>
+            {canCapture && (
+              <MaintenanceHint>
+                系統維護中，暫時不能拍照上傳，恢復後請再操作一次。
+              </MaintenanceHint>
+            )}
             {item.points.map((point) => (
               <PointRow
                 canCapture={canCapture}
@@ -119,6 +131,7 @@ export function CoverageList({
               <div className="evidence-actions">
                 <Button
                   aria-label={`拍總覽照（選拍），${item.title}`}
+                  disabled={paused}
                   onClick={() => onCapture(overview, 'camera')}
                   type="button"
                 >
@@ -126,6 +139,7 @@ export function CoverageList({
                 </Button>
                 <Button
                   aria-label={`從相簿選總覽照，${item.title}`}
+                  disabled={paused}
                   onClick={() => onCapture(overview, 'library')}
                   type="button"
                 >

@@ -1,4 +1,5 @@
 import { withBasePath } from '../basePath'
+import { observeResponse } from '../maintenance/maintenanceState'
 
 // 認證相關 API 的 fetch 包裝（AUT-R05、AUT-R07、AUT-R08）。
 //
@@ -94,6 +95,8 @@ export async function fetchCurrentUser(): Promise<CurrentUser | null> {
   const response = await fetch(withBasePath(`${AUTH_BASE}/me`), {
     credentials: 'same-origin',
   })
+  // UDS-R40：開啟頁面時就遇到代理維護，頂端橫幅也要出現。
+  observeResponse(response)
 
   if (response.status === 401) {
     return null
@@ -126,6 +129,7 @@ export async function login(
     },
     body: JSON.stringify({ login, password }),
   })
+  observeResponse(response)
 
   if (!response.ok) {
     throw new ApiError(response.status)

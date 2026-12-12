@@ -3,6 +3,8 @@ import { Button } from '../../components/Button'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { FormError } from '../../ui/Form'
+import { MaintenanceHint } from '../../maintenance/MaintenanceBanner'
+import { useWritesPaused } from '../../maintenance/maintenanceState'
 import { pointLabel } from './CoverageList'
 import { photoImageUrl } from './evidenceApi'
 import { PhotoThumb } from './PhotoThumb'
@@ -88,6 +90,8 @@ export function PhotoList({
   onConfirmDelete: (photo: FieldPhoto) => Promise<void>
 }) {
   const deleteTrigger = useRef<HTMLButtonElement | null>(null)
+  // UDS-R40：維護中暫停修改與刪除，原因就近顯示。
+  const paused = useWritesPaused()
   const hasFeedbackItem = coverage.items.some(
     (item) => item.item_id === feedback?.itemId,
   )
@@ -143,7 +147,7 @@ export function PhotoList({
                       <div className="evidence-actions">
                         <Button
                           aria-label={`修改說明與項次，${photoIdentity(photo)}`}
-                          disabled={Boolean(deleting?.busy)}
+                          disabled={Boolean(deleting?.busy) || paused}
                           onClick={() => onModify(photo)}
                           type="button"
                         >
@@ -152,7 +156,7 @@ export function PhotoList({
                         <Button
                           aria-label={`刪除照片，${photoIdentity(photo)}`}
                           className="btn-danger-outline"
-                          disabled={Boolean(deleting?.busy)}
+                          disabled={Boolean(deleting?.busy) || paused}
                           onClick={(event) => {
                             deleteTrigger.current = event.currentTarget
                             onAskDelete(photo)
@@ -161,6 +165,9 @@ export function PhotoList({
                         >
                           刪除照片
                         </Button>
+                        <MaintenanceHint>
+                          系統維護中，暫時不能修改或刪除照片，恢復後請再操作一次。
+                        </MaintenanceHint>
                       </div>
                     )}
                     {feedback?.photoId === photo.id && (
@@ -172,6 +179,7 @@ export function PhotoList({
                       <ConfirmBox
                         busy={deleting.busy}
                         cancelLabel="保留照片"
+                        confirmDisabled={paused}
                         confirmLabel="刪除照片"
                         headingLevel={3}
                         onCancel={() => {
@@ -189,6 +197,9 @@ export function PhotoList({
                         <p>
                           刪除後這張照片不再計入「已有幾張」，現場清單也看不到；需要時請重新拍攝。
                         </p>
+                        <MaintenanceHint>
+                          系統維護中，暫時不能刪除，恢復後請再按一次。
+                        </MaintenanceHint>
                         {deleting.error && (
                           <FormError focusRequest={1} tabIndex={-1}>
                             {deleting.error}

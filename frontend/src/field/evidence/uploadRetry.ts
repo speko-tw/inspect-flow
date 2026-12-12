@@ -5,6 +5,7 @@
 // 內容自然沿用；後端靠冪等鍵確保只留一筆照片（FEV-R07）。
 
 import { HttpError } from '../../http'
+import { outageKindOf } from '../../maintenance/maintenanceState'
 
 /** 自動重試次數（不含第一次送出）；之後改手動重送（FEV-R08）。 */
 export const MAX_AUTO_RETRIES = 3
@@ -16,9 +17,11 @@ const JITTER = 0.25
 /**
  * 判斷失敗能不能自動重試：沒有回應（斷線、逾時）、5xx、408、429
  * 可以；其餘 4xx（413、422、403、409 等）重試也不會變好，直接交給
- * 畫面說明（FEV-R08、D10）。
+ * 畫面說明（FEV-R08、D10）。代理維護或上游中斷（UDS-R40）也不自動重試：
+ * 退避幾秒內不會恢復，改由頂端橫幅輪詢，恢復後使用者手動重送。
  */
 export function isRetryable(error: unknown): boolean {
+  if (outageKindOf(error)) return false
   if (!(error instanceof HttpError)) return true
   return error.status >= 500 || error.status === 408 || error.status === 429
 }
