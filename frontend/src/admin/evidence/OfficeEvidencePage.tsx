@@ -655,7 +655,10 @@ export function OfficeEvidencePage({
                       </p>
                       <p>對應項次：{photo.point_ids.length}</p>
                       {noticeByPhoto[photo.id] && (
-                        <p className="office-success-notice" role="status">
+                        <p
+                          className="office-success-notice notice-success"
+                          role="status"
+                        >
                           {noticeByPhoto[photo.id]}
                         </p>
                       )}

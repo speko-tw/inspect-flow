@@ -83,43 +83,6 @@
   color: var(--text-muted);
   font-size: 0.92rem;
 }
-.field-scope {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.field-scope button {
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.field-scope button[aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-.field-filter {
-  display: flex;
-  gap: 8px;
-  margin: 14px 0 9px;
-}
-.field-filter button {
-  min-height: 44px;
-  padding: 5px 12px;
-  border-radius: 24px;
-}
-.field-filter button[aria-pressed='true'] {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: var(--surface-alt);
-  font-weight: 700;
-}
 .field-count {
   margin: 4px 0 10px;
   color: var(--text-muted);
@@ -312,6 +275,7 @@
 .field-action-panel .field-inline-error {
   margin: 12px 0 0;
   color: var(--error-text);
+  --message-prefix: '⚠ ';
 }
 .field-start-ok {
   margin: 12px 0;
@@ -1189,24 +1153,28 @@ td .btn {
   border-color: var(--success-border);
   background: var(--success-bg);
   color: var(--success-text);
+  --message-prefix: '✓ ';
 }
 
 .notice-info {
   border-color: var(--info-border);
   background: var(--info-bg);
   color: var(--info-text);
+  --message-prefix: 'ⓘ ';
 }
 
 .notice-warning {
   border-color: var(--warning-border);
   background: var(--warning-bg);
   color: var(--warning-text);
+  --message-prefix: '！ ';
 }
 
 .notice-error {
   border-color: var(--error-border);
   background: var(--error-bg);
   color: var(--error-text);
+  --message-prefix: '⚠ ';
 }
 
 .notice-success h2,
@@ -2702,18 +2670,50 @@ output.temporary-password {
   }
 }
 
-/* B0：訊息符號保留文字以外的線索，欄位錯誤仍由 Form.css 單獨呈現。 */
-.notice-success::before {
-  content: '✓ ';
+/* 前綴不納入朗讀；區塊標題承接符號，避免生成獨立的一行。 */
+:where([role='alert']) {
+  --message-prefix: '⚠ ';
 }
-.notice-info::before {
-  content: 'ⓘ ';
+:where([role='status']) {
+  --message-prefix: 'ⓘ ';
 }
-.notice-warning::before {
-  content: '！ ';
+:where(
+    [role='alert'],
+    [role='status'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error
+  ):where(:not(.empty-state)):not(:empty)::before {
+  content: var(--message-prefix) / '';
 }
-.notice-error::before {
-  content: '⚠ ';
+:where(
+    [role='alert'],
+    [role='status'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error
+  ):where(:not(.empty-state)):has(
+    > :where(h1, h2, h3, h4, h5, h6, p, div, section, ul, ol):first-child
+  )::before {
+  content: none;
+}
+:where(
+    [role='alert'],
+    [role='status'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error
+  ):where(:not(.empty-state))
+  > :where(h1, h2, h3, h4, h5, h6, p, div, section, ul, ol):first-child:not(
+    :empty
+  )::before {
+  content: var(--message-prefix) / '';
 }
 
 @media (max-width: 40rem) {
@@ -2742,20 +2742,17 @@ textarea[aria-invalid='true'] {
   border: 2px solid var(--color-status-danger);
 }
 
-:where([role='alert'])::before {
-  content: '⚠ ';
-}
-:where([role='status'])::before {
-  content: 'ⓘ ';
-}
-.notice-warning {
-  border-color: var(--color-status-warning-border);
-  background: var(--color-status-warning-bg);
-  color: var(--color-status-warning);
-}
-
 /* 常駐 live region 要先存在才能播報，空白時只抑制裝飾，不能移除節點。 */
-[role='status']:empty::before {
+:where(
+    [role='status'],
+    [role='alert'],
+    .notice-success,
+    .notice-info,
+    .notice-warning,
+    .notice-error,
+    .shared-form-error,
+    .field-error
+  ):empty::before {
   content: none;
 }
 
@@ -2778,8 +2775,6 @@ textarea[aria-invalid='true'] {
   .btn-danger:active:not(:disabled) {
     background: var(--color-action-danger-pressed);
   }
-}
-@media (hover: hover) {
   .btn-text:hover:not(:disabled) {
     border-color: transparent;
     background: transparent;
@@ -2787,11 +2782,15 @@ textarea[aria-invalid='true'] {
   }
 }
 
+/* 基底 button 的 inline-flex 也會蓋過瀏覽器 hidden，需明確保留隱藏。 */
+[data-shared-button][hidden] {
+  display: none;
+}
+
 /* 載入文案疊在原標籤上，原內容保留版寬但不重複播報。 */
-[data-shared-button] {
+:where([data-shared-button]):not([hidden]) {
   display: inline-grid;
 }
-.button-content,
 .button-loading {
   grid-area: 1 / 1;
 }
@@ -2807,6 +2806,7 @@ textarea[aria-invalid='true'] {
 
 /* 舊 Button 的圖示與標籤間距也由共用內容槽保留。 */
 .button-content {
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
