@@ -9,14 +9,14 @@
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
 | T0 | **已落地，不開任務**：容器硬化與 CI 靜態檢查、部署順序（migrate → initialize → app）、health／version、Origin 檢查、digest 與 `.env.example` 的做法 | `compose.yaml`、`scripts/check-compose-config.py`、`backend/app/api/v1/health.py`、`backend/app/api/v1/version.py` | — | PDP-AC01、PDP-AC04、PDP-AC05、PDP-AC24、PDP-AC33 | #758、#769、#933 |
-| T1 | 唯讀資料報告 CLI：版本、alembic revision、`integrity_check`、`foreign_key_check`、各表筆數、照片數與 bytes、資料庫引用→檔案缺漏與孤兒檔分列、結束碼規則；備份驗證與升級步驟只改到引用此 CLI 的最小範圍 | `backend/app/cli/`（新增，名稱以任務為準）、`backend/tests/cli/`、`docs/deployment/pilot-install.md`（備份驗證與升級步驟的引用） | — | PDP-AC14 | #955 |
-| T2 | 不停機線上備份 CLI：SQLite online backup API、照片依「先資料庫快照、後複製照片」順序複製、manifest 欄位與 T1 共用、排程範例 | `backend/app/cli/`（新增，名稱以任務為準）、`backend/tests/cli/`、`docs/deployment/pilot-install.md`（排程範例） | T1（manifest 欄位共用） | PDP-AC17、PDP-AC18、PDP-AC23 | #947 |
+| T1 | 唯讀資料報告 CLI：版本、alembic revision、`integrity_check`、`foreign_key_check`、各表筆數、照片數與 bytes、資料庫引用→檔案缺漏與孤兒檔分列、結束碼規則。**不改** `pilot-install.md`：備份驗證與升級步驟改引用此 CLI，由 T5、T6 完成（對 #955 範圍的計畫調整，避免同檔並行） | `backend/app/cli/`（新增，名稱以任務為準）、`backend/tests/cli/` | — | PDP-AC14 | #955 |
+| T2 | 不停機線上備份 CLI：SQLite online backup API；互斥鎖（PDP-R22）：共用鎖 helper 放資料 volume，備份持鎖取快照並複製照片，會刪檔的寫入（內業編修、結果更正取代、公司 Logo 更換，以程式碼為準）持共用鎖到 commit 之後；manifest 欄位與 T1 共用，**必填 image 名稱與 sha256 digest**（digest 由部署設定傳入，缺則備份不計有效）；還原在 manifest 缺 digest 時於破壞現有資料前拒絕；排程範例 | `backend/app/cli/`（新增，名稱以任務為準）、`backend/app/storage/`（鎖 helper）、`backend/app/services/evidence_office.py`、`backend/app/services/result_corrections.py`、`backend/app/services/company_profile.py`、`backend/tests/`、`docs/deployment/pilot-install.md`（排程範例） | T1（manifest 欄位共用） | PDP-AC17、PDP-AC18、PDP-AC21（還原拒絕的程式部分）、PDP-AC23 | #947 |
 | T3 | 發版產生 `release.json` 並由 CI 驗證結構與一致性；Release Notes 與 `.env.example` 附 digest；發版前檢查加「新增對外呼叫」；公開稽核事件契約清單與變更須進 Release Notes 的規則（清單落點見 spec PDP-Q5） | `.github/workflows/`、`scripts/`（新增產生與驗證腳本）、`docs/release.md`、`deploy/.env.example`；若在 `audit-log` 事件目錄加「公開」欄，另開 spec-change（範圍變更） | — | PDP-AC06、PDP-AC28、PDP-AC29、PDP-AC30、PDP-AC32 | #1032 |
 | T4 | 前端消費維護契約：503 `maintenance`、502／504 `upstream_unavailable` 的橫幅、暫停自動送出、依 `Retry-After` 輪詢 `health` 恢復；契約本身以 spec PDP-R15 為準，不另寫第二份 | `frontend/src/`（網路層與全域橫幅）、對應測試 | 本規格 | PDP-AC11 | #1007 |
-| T5 | 升級流程文件：隔離區演練（含開／清隔離區步驟與記錄項目）、預設流程 B、必要時流程 A、失敗回滾、維護頁契約、升級驗收清單；把現行 §5 重寫成與 spec 一致 | `docs/deployment/pilot-install.md`（第 5 節與相關排錯） | T1（引用資料報告）、T3（引用 `release.json`） | PDP-AC07、PDP-AC08、PDP-AC09、PDP-AC10、PDP-AC12、PDP-AC13 | 待開 task |
+| T5 | 升級流程文件：隔離區演練（含開／清隔離區步驟與記錄項目）、預設流程 B、必要時流程 A、失敗回滾、維護頁契約、升級驗收清單；把現行 §5 重寫成與 spec 一致 | `docs/deployment/pilot-install.md`（第 5 節與相關排錯） | T1（引用資料報告 CLI，並接手 #955 要求的備份驗證與升級步驟改寫）、T3（引用 `release.json`） | PDP-AC07、PDP-AC08、PDP-AC09、PDP-AC10、PDP-AC12、PDP-AC13 | 待開 task |
 | T6 | 備份與還原文件：備份組範圍、RPO／RTO、驗證與 manifest、保留與輪替、還原程序與版本對應、鎖與維護旗標、已知風險（異地備份，排 0.10.x） | `docs/deployment/pilot-install.md`（第 4 節與還原段） | T2、T5（同檔，排在 T5 之後） | PDP-AC15、PDP-AC16、PDP-AC17、PDP-AC19、PDP-AC20、PDP-AC21、PDP-AC22 | 待開 task |
-| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則（只寫規則與欄位，信箱地址不進 repo）、憑證與 HSTS 過渡說明（Nginx 範例註解）、時間同步狀態、已知風險清單、Deployment DoD 清單 | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
-| T8 | **選配**：官方隔離演練的 Compose override 範例（獨立 project、bind mount、另一組 port 與子網），或讓 volume 名稱可依 project 設定；取決於 spec PDP-Q6 | `deploy/`（新增範例）、`scripts/check-compose-config.py`、`docs/deployment/pilot-install.md`（演練段改引用） | T5 | 支援 PDP-AC07（不新增 AC） | #934（待裁定是否開 task） |
+| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則（只寫規則與欄位，信箱地址不進 repo）、憑證與 HSTS 過渡說明（Nginx 範例註解）、時間同步狀態、已知風險清單、Deployment DoD 清單（0.7.x 階段檢查與完整交付 DoD 兩層對照，依 spec PDP-R38 的對照表，並對照架構基準 §22A.20 補漏） | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
+| T8 | **選配**：官方隔離演練的 Compose override 範例（獨立 project、bind mount、另一組 port 與子網），或讓 volume 名稱可依 project 設定；取決於 spec PDP-Q6 | `deploy/`（新增範例）、`scripts/check-compose-config.py`、`docs/deployment/pilot-install.md`（演練段改引用） | T7（同檔，排在 T7 之後） | 支援 PDP-AC07（不新增 AC） | #934（待裁定是否開 task） |
 | T9 | 實機驗收與去識別紀錄（無 PR）：依 spec 逐條在正式機與隔離區驗證；紀錄貼在 #109 留言，不含主機名、網域、IP 或聯絡資料。最後一個任務沒有 PR，所以另開收尾 task 把規格改為「已完成」 | 無（證據貼 issue 留言）；收尾時改 `docs/specs/pilot-deployment/spec.md` 與 `docs/specs/README.md` 索引 | T1～T7 | PDP-AC02、PDP-AC03、PDP-AC07～PDP-AC10、PDP-AC12、PDP-AC13、PDP-AC16、PDP-AC20～PDP-AC22、PDP-AC25、PDP-AC26、PDP-AC31 | 待開 task |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收（T9 除外，證據是留言）。
@@ -27,25 +27,28 @@
 
 ## 並行分組
 
-依「改動的檔案」分波；同一波內的任務檔案不重疊。`docs/deployment/pilot-install.md` 是多個任務共用的檔案，一律**循序**，後合併者 rebase。
+依「改動的檔案」與完整依賴分波；同一波內的任務檔案不重疊。**所有改 `docs/deployment/pilot-install.md` 的任務（T2、T5、T6、T7、T8）不得同波，逐一循序**，後合併者 rebase，每個任務只改自己的段落。
 
-- 第 1 波：T1（`backend/`）、T3（`.github/`、`scripts/`、`docs/release.md`）、T4（`frontend/`）。三者檔案不重疊；T1 只在 `pilot-install.md` 加引用，T3 不碰它。
-- 第 2 波：T2（依 T1 的 manifest 欄位）、T7（只新增檔案與 Nginx 範例註解；依 T3 的 `release.json` 欄位名）。T2 動 `backend/` 與 `pilot-install.md` 的排程範例，T7 只在 `pilot-install.md` 加一行，不同段落，後合併者 rebase。
-- 第 3 波：T5。
-- 第 4 波：T6（與 T5 同檔，排在後面）；T8（選配）。
-- 第 5 波：T9（實機驗收）。
+- 第 1 波：T1（`backend/app/cli/`）、T3（`.github/`、`scripts/`、`docs/release.md`、`deploy/.env.example`）、T4（`frontend/`）。三者檔案不重疊，也都不碰 `pilot-install.md`。
+- 第 2 波：T2（依 T1；`backend/`、`pilot-install.md` 排程範例）。
+- 第 3 波：T5（依 T1、T3；`pilot-install.md` 第 5 節）。
+- 第 4 波：T6（依 T2、T5；`pilot-install.md` 第 4 節）。
+- 第 5 波：T7（依 T3、T5、T6；新增檢查清單、Nginx 範例註解、`pilot-install.md` 加一行連結）。
+- 第 6 波：T8（選配，依 T7；`deploy/`、`pilot-install.md` 演練段）。
+- 第 7 波：T9（實機驗收，依 T1～T7）。
 
-碰到[共用檔案](../README.md#parallel)的任務：lockfile（T1、T2 預期不新增相依；若有，先合併者先動）、`backend/app/main.py`（預期不動）、`compose.yaml`（T8 若改 volume 名稱才會碰）。
+碰到[共用檔案](../README.md#parallel)的任務：lockfile（T1、T2 預期不新增相依；若有，先合併者先動）、`backend/app/main.py`（預期不動）、`compose.yaml`（T2 若要把 image digest 傳給備份 CLI、T8 若改 volume 名稱才會碰；兩者不同波）。
 
 ## 風險
 
 - **本規格是整理，不是裁定**：升級流程與 RPO／RTO 來自負責人 2026-12-08 裁定，告警、NTP、異地備份來自 2026-12-13 裁定；其餘（需求措辭、強度、驗收條件）是協調者整理，負責人可推翻。規格 PR 合併才凍結，任務不得在凍結前開工。
 - **部署端與 app 端契約漂移**：維護契約（PDP-R15）由代理產生、前端消費，app 端沒有程式能驗證；稽核事件契約（PDP-R34）也是跨界面。降低方式：`release.json` 把公開事件清單列出並由 CI 檢查，T4 的測試用固定 JSON 夾具，T9 實機對照。
 - **演練佔用磁碟**：同機隔離區會再還原一份資料複本，加上備份與正式資料，磁碟峰值可能到平常的三倍，並觸發 85% 警告。演練前必須檢查可用空間（PDP-Q3 的建議規則），並記錄峰值。目前資料量很小（資料庫不到 1 MB、照片 0），但照片上線後會變；資料量實測見 PDP-Q2。
+- **備份一致性鎖的跨容器行為**：互斥鎖放資料 volume，由 app 與備份 CLI 兩個容器共用，advisory lock 在共用 volume 上是否可靠**非完全確定**；T2 必須有並行測試（備份進行中編修、更正取代、Logo 更換），不可靠時改用資料庫層鎖（需 migration，屬計畫調整）。
 - **備份在同一台主機**：已裁定需要異地備份、排 0.10.x，之前是已知風險。T6 與 T7 必須把它寫在風險清單，不能因為「已裁定」就從文件消失。
 - **流程 A 的還原前閘門不一定抓得到全部寫入**：只看 `created_by`／`updated_by`、`auth_sessions.last_seen_at` 與代理寫入請求來源（PDP-Q7）；新增寫入路徑時要回頭檢查。**非完全確定**。
 - **HSTS 與範例衝突**：Nginx 範例預設送一年期 HSTS，與 PDP-R04（正式憑證前不得開）不一致；T7 要在範例加註解說明過渡期並讓開關容易切換，否則自簽期間照抄範例會被瀏覽器記住 HSTS。
-- **`pilot-install.md` 的一檔多手**：T1、T2、T5、T6、T7 都改這一份；以「循序、後合併者 rebase」處理，每個任務只改自己的段落。
+- **`pilot-install.md` 的一檔多手**：T2、T5、T6、T7、T8 都改這一份；以「逐一循序（見並行分組）、後合併者 rebase」處理，每個任務只改自己的段落。
 - **並行 PR 的編號衝突**：本規格新增 PDP-R01～R38、PDP-AC01～AC34。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
 - **現況會變**：規格的「現況對照」是 2026-12-13 的快照；不要因為現況改變而改規則，現況變了更新對照表即可。
 
@@ -69,11 +72,11 @@
 | PDP-AC14 | `backend/tests/cli/` 的測試：正常、缺檔、孤兒檔三種資料；停機副本的 sha256 前後相同。 |
 | PDP-AC15 | 檢視一份實際備份的內容清單與檔案權限。 |
 | PDP-AC16 | 試營運：檢視最近備份時間；正式大量使用後：線上備份間隔與一次計時還原演練。 |
-| PDP-AC17 | 檢視 manifest 欄位；故意破壞備份確認驗證失敗並不計入；升級前備份在隔離區還原。測試放 `backend/tests/cli/`。 |
-| PDP-AC18 | 測試：備份進行中同時上傳照片，還原後驗資料庫引用的檔案都存在、多出的檔案只在孤兒清單。 |
+| PDP-AC17 | 檢視 manifest 欄位（含 image 名稱與 digest）；移除 digest 後確認不計入有效備份；故意破壞備份確認驗證失敗並不計入；升級前備份在隔離區還原。測試放 `backend/tests/`。 |
+| PDP-AC18 | 並行測試：備份進行中同時執行新上傳、內業編修、結果更正取代與公司 Logo 更換，還原後驗資料庫引用的檔案都存在；持鎖期間編修被延後或逾時回 503 且舊檔仍在；多出的檔案只在孤兒清單。 |
 | PDP-AC19 | 在測試目錄放超過 14 組備份與一組升級前備份，觸發輪替後檢視結果。 |
 | PDP-AC20 | 檢視上線前風險清單的內容與註記（0.10.x）。 |
-| PDP-AC21 | 隔離區：損壞備份在刪除前停止、正常備份還原後與 manifest 比對；用不同版本啟動時確認走升級演練。 |
+| PDP-AC21 | 隔離區：損壞備份與缺 digest 的 manifest 都在刪除現有資料前停止、現有資料不變；正常備份還原後與 manifest 比對；用不同版本啟動時確認走升級演練。 |
 | PDP-AC22 | 實機：在維護期間觸發每日備份，檢視鎖、旗標、輪替暫停與清單式刪除。 |
 | PDP-AC23 | 測試：備份期間持續打 `health` 與寫入，還原後驗 `integrity_check` 與照片可讀。 |
 | PDP-AC24 | 後端既有 health／version 測試；以 curl 驗回應內容；停掉代理後確認容器 healthcheck 仍為健康。 |
@@ -86,7 +89,7 @@
 | PDP-AC31 | 實機：交付後依 PDP-R35 清單做免登入驗證；檢查稽核紀錄沒有測試痕跡。 |
 | PDP-AC32 | 檢視 `docs/release.md` 的檢查項，以及一次實際發版的檢查紀錄。 |
 | PDP-AC33 | 既有 `backend/tests/` 的 AUT-AC83 測試；再用 curl 對有、無代理規則的環境各送請求。 |
-| PDP-AC34 | 檢視上線檢查清單是否涵蓋 PDP-R38 的每一項並附證據位置。 |
+| PDP-AC34 | 檢視上線檢查清單：0.7.x 階段檢查涵蓋 spec 對照表（1）的每一項並附證據位置；完整交付 DoD（2）每項都保留並標依據與所屬版本，未到版本標「未到」；清單沒有在（2）未完成時寫「完整 DoD 通過」。 |
 
 ## 考慮過但沒採用的做法
 
@@ -97,3 +100,6 @@
 - **在每份備份只存資料庫、照片另外備份**：不採用；只還原其中一邊會讓資料列與檔案對不上（[PR-12](../../intents/02-principles.md#pr-12)）。
 - **停用每日備份排程來避開維護時段**：不採用；改用鎖與維護旗標（含逾時）與清單式刪除，避免忘記重新啟用。
 - **把部署端腳本放進本 repo**：不採用；腳本含主機專屬設定與操作權限政策，本規格只定 app 端介面與驗收契約。
+- **備份一致性：延後清理**（刪檔改為先標記，超過保留期且不在任何進行中備份時才實刪）：不採用為必須。可避免寫入等待，但要新增標記資料（migration）與背景清理工作，並改動所有刪檔路徑的語意；目前備份複製時間短、受影響的寫入少，互斥鎖的成本較小。若實測鎖等待造成使用者可感知的延遲，改採此做法屬計畫調整。
+- **備份一致性：先複製照片、後取資料庫快照，再以 manifest 對帳**：不採用為保證機制。先複製後快照時，快照可能引用複製之後才新建的檔（例如內業編修換出的新 key），對帳只能偵測缺檔、不能防止；仍保留對帳（PDP-R21）作為驗證層。
+- **「照片只新增與軟刪除」當一致性前提**：不成立（內業編修、結果更正取代、公司 Logo 更換都會刪舊檔），已於 PR #1035 審查中修正。
