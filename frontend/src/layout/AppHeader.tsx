@@ -1,8 +1,8 @@
 // 登入後各頁共用的頁首（#494）：Admin 與 Field 都用同一個外殼。
 //
-// 上列：左邊是系統名稱（連到這個帳號的落點）與可選的標籤，右邊是
+// 品牌列：左邊是系統名稱（連到這個帳號的落點）與可選的標籤，右邊是
 // 帳號區（「登入者：名字」加登出鈕，兩者包成一組，窄螢幕不會被拆開）。
-// 下列：分頁式導覽，目前所在的頁面用同一種 selected 樣式。導覽永遠是
+// 桌機導覽同列，手機另列：分頁式導覽，目前所在的頁面用同一種 selected 樣式。導覽永遠是
 // 單列，放不下時在列內橫向滑動，目前的分頁會被捲進可見範圍。
 // 登出失敗的錯誤顯示在頁首下方，不擠進按鈕列。
 //
@@ -204,20 +204,118 @@ export default function AppHeader({
     if (!personalMenuOpen) return
     personalMenuRef.current?.querySelector<HTMLElement>('a, button')?.focus()
   }, [personalMenuOpen])
+  const navigation = user.must_change_password ? null : locked ? (
+    <div className="app-header-nav app-header-nav-locked">
+      <span aria-hidden="true" className="app-header-tabs" ref={scrollerRef}>
+        {orderedNavItems.map((item) => (
+          <span className="app-header-tab" key={item.to}>
+            {item.label}
+          </span>
+        ))}
+      </span>
+      {lockedNote && (
+        <span className="app-header-locked-note">{lockedNote}</span>
+      )}
+    </div>
+  ) : (
+    <nav aria-label={navLabel} className="app-header-nav" ref={scrollerRef}>
+      {orderedNavItems.map((item) => (
+        <NavLink
+          className="app-header-tab"
+          key={item.to}
+          onClick={onNavigate}
+          state={item.state}
+          to={item.to}
+        >
+          {item.label}
+        </NavLink>
+      ))}
+      {!locked && managementItems.length === 1 && (
+        <NavLink
+          className="app-header-tab"
+          onClick={onNavigate}
+          to={managementItems[0].to}
+        >
+          {managementItems[0].label}
+        </NavLink>
+      )}
+      {!locked && managementItems.length > 1 && (
+        <div className="app-header-management">
+          <button
+            aria-controls="app-header-management-menu"
+            aria-current={
+              managementItems.some(
+                (item) =>
+                  pathname === item.to || pathname.startsWith(`${item.to}/`),
+              )
+                ? 'page'
+                : undefined
+            }
+            aria-expanded={managementMenuOpen}
+            className="app-header-tab app-header-management-trigger"
+            onClick={() => {
+              if (managementMenuOpen) {
+                setManagementMenuOpen(false)
+              } else {
+                openManagementMenu()
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' && !managementMenuOpen) {
+                event.preventDefault()
+                openManagementMenu()
+              }
+            }}
+            ref={managementMenuButtonRef}
+            type="button"
+          >
+            {NAV_LABELS.management} ▾
+          </button>
+          {managementMenuOpen && (
+            <div
+              aria-label={NAV_LABELS.management}
+              className="app-header-management-menu"
+              id="app-header-management-menu"
+              ref={managementMenuRef}
+              role="group"
+              style={managementMenuPosition}
+            >
+              {managementItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  onClick={() => {
+                    setManagementMenuOpen(false)
+                    onNavigate?.()
+                  }}
+                  state={item.state}
+                  to={item.to}
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </nav>
+  )
   const name = user.name_zh ?? user.username
   return (
     <>
       <header className="app-header">
         <div className="app-header-bar">
-          {locked ? (
-            <span className="topbar-brand">{SYSTEM_NAME}</span>
-          ) : (
-            <Link className="topbar-brand" to={landingPath(user)}>
-              {SYSTEM_NAME}
-            </Link>
-          )}
-          {badge ??
-            (user.is_admin ? <p className="topbar-badge">Admin</p> : null)}
+          <div className="app-header-brand-group">
+            {locked ? (
+              <span className="topbar-brand">{SYSTEM_NAME}</span>
+            ) : (
+              <Link className="topbar-brand" to={landingPath(user)}>
+                {SYSTEM_NAME}
+              </Link>
+            )}
+            {badge ??
+              (user.is_admin ? <p className="topbar-badge">Admin</p> : null)}
+          </div>
+          {navigation}
           <div className="app-header-account">
             {locked ? (
               <span className="topbar-user">登入者：{name}</span>
@@ -238,7 +336,7 @@ export default function AppHeader({
                   ref={personalMenuButtonRef}
                   type="button"
                 >
-                  {name} ▾
+                  <span className="app-header-user-name">{name}</span> ▾
                 </button>
                 {personalMenuOpen && (
                   <div
@@ -273,110 +371,6 @@ export default function AppHeader({
             )}
           </div>
         </div>
-        {user.must_change_password ? null : locked ? (
-          <div className="app-header-nav app-header-nav-locked">
-            <span
-              aria-hidden="true"
-              className="app-header-tabs"
-              ref={scrollerRef}
-            >
-              {orderedNavItems.map((item) => (
-                <span className="app-header-tab" key={item.to}>
-                  {item.label}
-                </span>
-              ))}
-            </span>
-            {lockedNote && (
-              <span className="app-header-locked-note">{lockedNote}</span>
-            )}
-          </div>
-        ) : (
-          <nav
-            aria-label={navLabel}
-            className="app-header-nav"
-            ref={scrollerRef}
-          >
-            {orderedNavItems.map((item) => (
-              <NavLink
-                className="app-header-tab"
-                key={item.to}
-                onClick={onNavigate}
-                state={item.state}
-                to={item.to}
-              >
-                {item.label}
-              </NavLink>
-            ))}
-            {!locked && managementItems.length === 1 && (
-              <NavLink
-                className="app-header-tab"
-                onClick={onNavigate}
-                to={managementItems[0].to}
-              >
-                {managementItems[0].label}
-              </NavLink>
-            )}
-            {!locked && managementItems.length > 1 && (
-              <div className="app-header-management">
-                <button
-                  aria-controls="app-header-management-menu"
-                  aria-current={
-                    managementItems.some(
-                      (item) =>
-                        pathname === item.to ||
-                        pathname.startsWith(`${item.to}/`),
-                    )
-                      ? 'page'
-                      : undefined
-                  }
-                  aria-expanded={managementMenuOpen}
-                  className="app-header-tab app-header-management-trigger"
-                  onClick={() => {
-                    if (managementMenuOpen) {
-                      setManagementMenuOpen(false)
-                    } else {
-                      openManagementMenu()
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'ArrowDown' && !managementMenuOpen) {
-                      event.preventDefault()
-                      openManagementMenu()
-                    }
-                  }}
-                  ref={managementMenuButtonRef}
-                  type="button"
-                >
-                  {NAV_LABELS.management} ▾
-                </button>
-                {managementMenuOpen && (
-                  <div
-                    aria-label={NAV_LABELS.management}
-                    className="app-header-management-menu"
-                    id="app-header-management-menu"
-                    ref={managementMenuRef}
-                    role="group"
-                    style={managementMenuPosition}
-                  >
-                    {managementItems.map((item) => (
-                      <NavLink
-                        key={item.to}
-                        onClick={() => {
-                          setManagementMenuOpen(false)
-                          onNavigate?.()
-                        }}
-                        state={item.state}
-                        to={item.to}
-                      >
-                        {item.label}
-                      </NavLink>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </nav>
-        )}
       </header>
       {logoutError && (
         <p className="app-header-error" role="alert">

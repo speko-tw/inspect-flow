@@ -1,3 +1,87 @@
-.project-home-layout .project-section-menu-button {
+/* ADM-R17：同一份區段連結在桌機作頁籤、手機作抽屜，避免選中重複。 */
+.project-home-layout {
+  width: 100%;
+}
+.project-home-layout .project-home-body {
+  display: block;
+  padding-block: var(--space-4);
+}
+.project-home-layout .project-home-header {
+  padding-bottom: var(--space-3);
+  border-bottom: 0;
+}
+.project-breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+}
+.project-breadcrumbs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-breadcrumbs li + li::before {
+  content: '/' / '';
+  margin-inline-end: var(--space-2);
+  color: var(--color-text-secondary);
+}
+.project-breadcrumbs a {
+  display: inline-flex;
+  min-width: 44px;
+  align-items: center;
   min-height: 44px;
+}
+.project-home-layout .project-section-nav {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-bottom: 1px solid var(--color-border);
+}
+.project-home-layout .project-section-nav a {
+  flex: none;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 0;
+  /* 頂部分頁只留底線，不沿用舊側欄的左側選中條。 */
+  border-inline-start: 0;
+  border-bottom: 3px solid transparent;
+  white-space: nowrap;
+}
+.project-home-layout .project-section-nav a[aria-current='page'] {
+  border-bottom-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+.project-home-layout .project-section-nav a:focus-visible {
+  outline-offset: -3px;
+}
+.project-home-layout .project-section-menu-button {
+  display: none;
+  min-height: 44px;
+}
+.project-home-layout .project-section-tabs[hidden] {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .project-home-layout .project-section-menu-button {
+    display: block;
+    width: 100%;
+    margin-block: var(--space-3);
+  }
+  .project-home-layout .project-section-nav {
+    display: grid;
+    padding: var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg-surface);
+  }
+  .project-home-layout .project-section-nav a {
+    border-radius: var(--radius-md);
+    white-space: normal;
+  }
 }

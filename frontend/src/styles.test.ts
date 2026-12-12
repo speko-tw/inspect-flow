@@ -574,7 +574,7 @@ describe('Shared brand header interaction tokens', () => {
     expect(css).toContain(
       'a.topbar-brand:hover {\n    color: var(--color-text-inverse);',
     )
-    expect(shellCss).toContain('outline: 3px solid var(--color-brand-accent);')
+    expect(shellCss).toContain('outline: 3px solid var(--color-header-focus);')
     const locked = declarationsOf(
       '.app-header .app-header-locked-note',
       shellCss,
