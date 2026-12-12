@@ -191,9 +191,17 @@ def _masked(row: _Row) -> tuple[str, str | None]:
     return mask_phone(row.phone), mask_email(row.email) if row.email else None
 
 
-def _audit_line(row: _Row, *, primary: bool, marker: str = "") -> str:
+def _audit_line(
+    row: _Row, *, order: int, primary: bool, marker: str = ""
+) -> str:
     """一位窗口的稽核文字；手機與 Email 是個資，只記遮罩後的值。"""
-    parts = [row.name, row.title or "", "手機 " + mask_phone(row.phone)]
+    # 窗口順序是保存的資料（畫面依序顯示），只換順序也要留下紀錄。
+    parts = [
+        f"第{order}位",
+        row.name,
+        row.title or "",
+        "手機 " + mask_phone(row.phone),
+    ]
     if row.email:
         parts.append("Email " + mask_email(row.email))
     if primary:
@@ -264,7 +272,10 @@ def replace_contacts(
         contact_id: contact.position
         for contact_id, contact in existing.items()
     }
-    before = [_audit_line(row, primary=row.is_primary) for row in old.values()]
+    before = [
+        _audit_line(row, order=index, primary=row.is_primary)
+        for index, row in enumerate(old.values(), start=1)
+    ]
     operator = get_current_operator(session).id
     for contact_id, contact in existing.items():
         if contact_id not in ids:
@@ -318,7 +329,11 @@ def replace_contacts(
             contact.is_primary = primary
             contact.position = position
         saved.append(contact)
-        after.append(_audit_line(row, primary=primary, marker=marker))
+        after.append(
+            _audit_line(
+                row, order=position + 1, primary=primary, marker=marker
+            )
+        )
     session.flush()
     if sorted(before) != sorted(after):
         company.updated_by = operator

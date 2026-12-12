@@ -185,6 +185,8 @@ class TestDomAc36CompanyFieldsAndConstraints:
         unique_names = {
             u["name"] for u in inspector.get_unique_constraints("companies")
         }
+        # DOM-R48（#1034）：廠商代碼的唯一索引是新規格，不是舊的 code 約束。
+        index_names.discard("ix_companies_vendor_code_lower")
         for name in index_names | unique_names:
             assert "code" not in name
             assert "tax_id" not in name

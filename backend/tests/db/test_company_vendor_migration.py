@@ -1,7 +1,9 @@
 """DOM-AC84：廠商基本資料 migration 升降版、既有公司與資料庫約束。"""
 
+from uuid import UUID, uuid4
+
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Uuid, bindparam, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,20 +17,30 @@ NEW_COLUMNS = {"vendor_code", "erp_vendor_code", "remarks"}
 NEW_TABLES = {"work_categories", "company_work_categories", "company_contacts"}
 
 
+def _run(conn, sql, **params):
+    """UUID 參數以 Uuid 型別綁定：SQLite 存 CHAR(32)、PostgreSQL 存 uuid。"""
+    statement = text(sql).bindparams(
+        *(
+            bindparam(key, type_=Uuid())
+            for key, value in params.items()
+            if isinstance(value, UUID)
+        )
+    )
+    return conn.execute(statement, params)
+
+
 def _insert_category(conn, code, name, actor):
-    conn.execute(
-        text(
-            "INSERT INTO work_categories (id, name, code, created_by, "
-            "updated_by, created_at, updated_at) VALUES "
-            "(:id, :name, :code, :actor, :actor, CURRENT_TIMESTAMP, "
-            "CURRENT_TIMESTAMP)"
-        ),
-        {
-            "id": code.ljust(32, "0"),
-            "name": name,
-            "code": code,
-            "actor": actor,
-        },
+    # 主鍵是真正的 UUID，和工項代碼無關。
+    _run(
+        conn,
+        "INSERT INTO work_categories (id, name, code, created_by, "
+        "updated_by, created_at, updated_at) VALUES "
+        "(:id, :name, :code, :actor, :actor, CURRENT_TIMESTAMP, "
+        "CURRENT_TIMESTAMP)",
+        id=uuid4(),
+        name=name,
+        code=code,
+        actor=actor,
     )
 
 
@@ -48,12 +60,11 @@ def test_round_trip_keeps_existing_companies_and_new_fields_are_empty(db_url):
         assert NEW_COLUMNS <= columns
         assert NEW_TABLES <= set(inspect(engine).get_table_names())
         with engine.connect() as conn:
-            row = conn.execute(
-                text(
-                    "SELECT name, vendor_code, erp_vendor_code, remarks "
-                    "FROM companies WHERE id = :id"
-                ),
-                {"id": company_id.hex},
+            row = _run(
+                conn,
+                "SELECT name, vendor_code, erp_vendor_code, remarks "
+                "FROM companies WHERE id = :id",
+                id=company_id,
             ).one()
         assert row.name
         assert (row.vendor_code, row.erp_vendor_code, row.remarks) == (
@@ -68,9 +79,10 @@ def test_round_trip_keeps_existing_companies_and_new_fields_are_empty(db_url):
             {c["name"] for c in inspector.get_columns("companies")}
         )
         with engine.connect() as conn:
-            kept = conn.execute(
-                text("SELECT name FROM companies WHERE id = :id"),
-                {"id": company_id.hex},
+            kept = _run(
+                conn,
+                "SELECT name FROM companies WHERE id = :id",
+                id=company_id,
             ).scalar_one()
         assert kept == row.name
         command.upgrade(config, "head")
@@ -84,7 +96,7 @@ def test_database_enforces_case_insensitive_uniqueness(db_url):
     try:
         with Session(engine) as db:
             actor = create_root_user_with_company(db, "VENDOR-UNIQ")
-            actor_id = actor.id.hex
+            actor_id = actor.id
             db.add_all(
                 [
                     Company(
@@ -139,21 +151,18 @@ def test_database_allows_one_primary_contact_per_company(db_url):
             db.commit()
 
         def add(session, name, primary):
-            session.execute(
-                text(
-                    "INSERT INTO company_contacts (id, company_id, name, "
-                    "phone, is_primary, position, created_by, updated_by, "
-                    "created_at, updated_at) VALUES (:id, :company, :name, "
-                    "'0900-000-000', :primary, 0, :actor, :actor, "
-                    "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-                ),
-                {
-                    "id": name.encode().hex().ljust(32, "0"),
-                    "company": company_id.hex,
-                    "name": name,
-                    "primary": primary,
-                    "actor": actor_id.hex,
-                },
+            _run(
+                session,
+                "INSERT INTO company_contacts (id, company_id, name, "
+                "phone, is_primary, position, created_by, updated_by, "
+                "created_at, updated_at) VALUES (:id, :company, :name, "
+                "'0900-000-000', :primary, 0, :actor, :actor, "
+                "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                id=uuid4(),
+                company=company_id,
+                name=name,
+                primary=primary,
+                actor=actor_id,
             )
 
         with engine.begin() as conn:

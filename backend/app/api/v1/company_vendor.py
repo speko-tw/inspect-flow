@@ -38,7 +38,7 @@ router = APIRouter(
 
 # 傳輸層上限：高於各欄位的領域上限，讓領域檢查自己回報超長。
 _TEXT_MAX = 4096
-_CONTACTS_MAX = 200
+_CATEGORY_IDS_MAX = 200
 
 
 class _Body(BaseModel):
@@ -68,7 +68,7 @@ class WorkCategoryRef(BaseModel):
 
 
 class CompanyWorkCategoriesRequest(_Body):
-    work_category_ids: list[UUID] = Field(max_length=_CONTACTS_MAX)
+    work_category_ids: list[UUID] = Field(max_length=_CATEGORY_IDS_MAX)
 
 
 class CompanyWorkCategoriesResponse(BaseModel):
@@ -87,7 +87,8 @@ class ContactBody(_Body):
 
 
 class ContactsRequest(_Body):
-    items: list[ContactBody] = Field(max_length=_CONTACTS_MAX)
+    # DOM-R85：聯絡窗口不設筆數上限，請求大小交給全域請求上限。
+    items: list[ContactBody]
 
 
 class ContactResponse(BaseModel):

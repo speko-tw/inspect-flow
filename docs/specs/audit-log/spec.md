@@ -334,7 +334,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 |---|---|---|---|
 | `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號或備註有變動（修改；欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks` |
 | `company.work_categories_updated` | 公司的工項類別集合改變（修改） | `company` | `work_category_codes`（代碼清單） |
-| `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：姓名、職稱、遮罩後的手機與 Email、是否主要窗口） |
+| `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
 | `work_category.created` | 新增工項類別 | `work_category` | 空值／`name`、`code`、`name_en`、`sort_order` |
 | `work_category.updated` | 修改工項類別（只記有變動者） | `work_category` | `name`、`code`、`name_en`、`sort_order` |
 | `work_category.deleted` | 刪除工項類別 | `work_category` | `name`、`code`、`name_en`、`sort_order`／空值 |
