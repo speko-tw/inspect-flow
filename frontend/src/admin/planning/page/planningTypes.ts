@@ -20,8 +20,10 @@ export type NoticeArea = 'plans' | 'plan-detail' | 'tasks'
 /** 成功提示的內容與位置。 */
 export type PlanningNotice = { area: NoticeArea; text: string }
 
-// 必填錯誤等送出才顯示，避免輸入前就出現錯誤；錯誤列在欄位旁
-// 並聚焦（PR-19、ADM-R28），讓使用者能找到修正位置。
+/**
+ * 可顯示欄位錯誤的欄位代號。必填錯誤等送出才顯示，避免輸入前就出現
+ * 錯誤；錯誤列在欄位旁並聚焦（PR-19、ADM-R28），讓使用者能找到修正位置。
+ */
 export type FieldKey =
   | 'plan-date'
   | 'plan-date-update'

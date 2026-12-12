@@ -23,8 +23,6 @@ export type PlanningPermissions = {
   canDispatchTask: boolean
   canDeleteTask: boolean
   canCancelTask: boolean
-  /** 讀取名單只依有效權限，403 切唯讀不得重載並清掉頁面錯誤。 */
-  canLoadAssignees: boolean
   /** 沒有任何規劃寫入權限，或後端回 403 後被切成唯讀。 */
   readOnly: boolean
   /** 除了建立計畫與取消封存外，這個計畫是否還有可用操作。 */
@@ -73,7 +71,6 @@ export function getPlanningPermissions(
     canDispatchTask: canWrite('inspection_task.dispatch'),
     canDeleteTask: canWrite('inspection_task.delete_draft'),
     canCancelTask: canWrite('inspection_task.cancel'),
-    canLoadAssignees: canLoadAssignees(viewerPermissions),
     readOnly: !WRITE_CODES.some(canWrite),
     hasPlanOperation: WRITE_CODES.some(
       (code) =>
