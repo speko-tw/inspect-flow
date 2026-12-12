@@ -1,0 +1,216 @@
+/* B1 以同一份 DOM 保留資料與控制語意，不複製桌機／手機的互動狀態。 */
+.data-table-container {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+.data-table {
+  width: 100%;
+  margin: 0;
+}
+.data-table th,
+.data-table td {
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.data-table thead th {
+  padding-block: var(--space-2);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-micro);
+}
+.data-table td {
+  font-size: var(--font-size-small);
+}
+.data-table .data-table-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.data-table tr:last-child td {
+  border-bottom: 0;
+}
+.segmented-filter {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-segment-inset);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-muted);
+}
+.segmented-filter .segmented-filter-option {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2);
+  border: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+.segmented-filter .segmented-filter-option[aria-pressed='true'] {
+  border-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+.empty-state {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  max-width: 28rem;
+  margin-inline: auto;
+  padding: var(--space-4);
+  text-align: center;
+}
+.empty-state h3 {
+  font-size: var(--font-size-h3);
+}
+.empty-state p {
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+.bottom-bar,
+.field-redesign .field-result-actions[data-bottom-bar] {
+  --bottom-bar-safe-area: env(safe-area-inset-bottom, 0px);
+  display: grid;
+  /* 左欄設下限：360px 寬時「返回清單」不被 1:2 擠成兩行。 */
+  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr);
+  gap: var(--space-2);
+  align-items: center;
+  background: var(--color-bg-surface);
+}
+.bottom-bar[data-actions='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bottom-bar[hidden] {
+  display: none;
+}
+.thumb {
+  width: 120px;
+  margin: 0;
+}
+.thumb-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  /* 照片框使用規格指定的深底，不改變頁面與語意色。 */
+  background: var(--color-bg-photo);
+  overflow: hidden;
+}
+.thumb-image img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.thumb figcaption {
+  font-size: var(--font-size-micro);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .data-table-container {
+    border: 0;
+    background: transparent;
+  }
+  .data-table {
+    display: block;
+  }
+  .data-table tbody {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .data-table tr {
+    display: block;
+    min-height: 72px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+    border-radius: var(--radius-lg);
+  }
+  .data-table td {
+    display: grid;
+    grid-template-columns: minmax(4rem, 1fr) minmax(0, 3fr);
+    gap: var(--space-2);
+    border: 0;
+    font-size: var(--font-size-body);
+  }
+  .data-table td::before {
+    content: attr(data-label);
+    color: var(--color-text-secondary);
+  }
+  .bottom-bar,
+  .field-redesign .field-result-actions[data-bottom-bar] {
+    position: sticky;
+    inset-block-end: 0;
+    inset-inline: auto;
+    z-index: 20;
+    margin-top: var(--space-4);
+    /* 抵銷頁面左右內距，讓底列跟舊固定列一樣貼齊螢幕邊緣。 */
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-3) var(--space-4);
+    padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
+    border-top: 1px solid var(--color-border);
+  }
+  .bottom-bar[data-keyboard-open='true'],
+  .field-redesign
+    .field-result-actions[data-bottom-bar][data-keyboard-open='true'] {
+    position: static;
+  }
+  .thumb {
+    width: 96px;
+  }
+}
+@media (max-height: 30rem) {
+  .bottom-bar,
+  .field-redesign .field-result-actions[data-bottom-bar] {
+    position: static;
+  }
+}
+
+/* 舊固定列仍供未遷移流程使用，只讓本批的 BottomBar 回到文流。 */
+.field-redesign .field-result-actions[data-bottom-bar][hidden] {
+  display: none;
+}
+
+.empty-state::before {
+  content: none;
+}
+
+.data-table-value {
+  min-width: 0;
+}
+
+/* 已遷移列在文流內，不再疊加舊 fixed 預留；未遷移列仍保留原規則。 */
+@media (max-width: 40rem) {
+  .field-redesign .field-result-area:has(> .bottom-bar[data-bottom-bar]) {
+    padding-block-end: 0;
+  }
+}
+
+/* 桌機不拉滿整列：分段控制依內容寬度，避免兩三個選項各佔數百 px。 */
+@media (min-width: 40.0625rem) {
+  .segmented-filter {
+    width: fit-content;
+    max-width: 100%;
+  }
+  .segmented-filter .segmented-filter-option {
+    flex: 0 1 auto;
+    min-width: 6rem;
+    padding-inline: var(--space-4);
+  }
+}
+
+.segmented-filter .button-content {
+  gap: var(--space-1);
+}

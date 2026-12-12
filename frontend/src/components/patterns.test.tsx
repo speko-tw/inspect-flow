@@ -1,0 +1,257 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { useState } from 'react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  BottomBar,
+  Button,
+  DataTable,
+  EmptyState,
+  SegmentedFilter,
+  Thumb,
+} from './index'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('DataTable保留欄名、儲存格與資料列身分，重讀不拆掉同一列', () => {
+  const columns = [
+    {
+      key: 'name',
+      label: '成員',
+      render: (row: { id: string; name: string }) => row.name,
+    },
+    { key: 'action', label: '操作', render: () => <Button>查看角色</Button> },
+  ]
+  const props = {
+    label: '專案成員',
+    columns,
+    rowKey: (row: { id: string }) => row.id,
+  }
+  const view = render(
+    <DataTable {...props} rows={[{ id: '1', name: '示範成員' }]} />,
+  )
+  const row = screen.getByText('示範成員').closest('tr')
+  expect(screen.getByRole('table', { name: '專案成員' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: '成員' })).toHaveAttribute(
+    'scope',
+    'col',
+  )
+  expect(screen.getByText('示範成員').closest('td')).toHaveAttribute(
+    'data-label',
+    '成員',
+  )
+  expect(within(row!).getByRole('button', { name: '查看角色' })).toBeEnabled()
+  view.rerender(
+    <DataTable {...props} rows={[{ id: '1', name: '更新成員' }]} />,
+  )
+  expect(screen.getByText('更新成員').closest('tr')).toBe(row)
+})
+
+it('SegmentedFilter支援鍵盤、停用選項、pressed與可見勾選', () => {
+  const changed = vi.fn()
+  function Harness() {
+    const [value, setValue] = useState('all')
+    return (
+      <SegmentedFilter
+        label="狀態"
+        value={value}
+        options={[
+          { value: 'all', label: '全部', count: 3 },
+          { value: 'locked', label: '鎖定', disabled: true },
+          { value: 'open', label: '啟用' },
+        ]}
+        onChange={(next) => {
+          changed(next)
+          setValue(next)
+        }}
+      />
+    )
+  }
+  render(<Harness />)
+  const all = screen.getByRole('button', { name: '全部 3' })
+  all.focus()
+  fireEvent.keyDown(all, { key: 'ArrowRight' })
+  const open = screen.getByRole('button', { name: '啟用' })
+  expect(open).toHaveFocus()
+  expect(open).toHaveAttribute('aria-pressed', 'true')
+  expect(open).toHaveTextContent('✓')
+  fireEvent.click(screen.getByRole('button', { name: '鎖定' }))
+  expect(changed).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(open, { key: 'Home' })
+  expect(all).toHaveFocus()
+  expect(all).toHaveAttribute('aria-pressed', 'true')
+})
+
+it.each([
+  ['empty', '還沒有任務'],
+  ['filtered', '找不到符合的任務'],
+  ['forbidden', '沒有權限查看任務'],
+  ['error', '無法載入任務'],
+  ['loading', '載入中…'],
+] as const)('EmptyState %s有不同原因及至多一個補救動作', (kind, title) => {
+  const action = vi.fn()
+  render(
+    <EmptyState
+      kind={kind}
+      subject="任務"
+      description="請依提示繼續。"
+      action={
+        kind === 'loading' ? undefined : { label: '查看任務', onClick: action }
+      }
+    />,
+  )
+  expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+  if (kind === 'loading') {
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  } else {
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '查看任務' }))
+    expect(action).toHaveBeenCalledTimes(1)
+  }
+})
+
+it('Thumb保留原圖與圖下說明，原比例入口可由鍵盤啟動', async () => {
+  const open = vi.fn()
+  render(
+    <Thumb
+      src="/example.jpg"
+      alt="示範查核照片"
+      caption="圖下說明"
+      onOpen={open}
+    />,
+  )
+  const image = screen.getByRole('img', { name: '示範查核照片' })
+  expect(image).toHaveAttribute('src', '/example.jpg')
+  expect(screen.getByText('圖下說明').tagName).toBe('FIGCAPTION')
+  const button = screen.getByRole('button', { name: '看原比例：示範查核照片' })
+  button.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
+describe('BottomBar', () => {
+  it('共用實量列高且清理後恢復，鍵盤視窗縮小時改回文流', () => {
+    const viewport = Object.assign(new EventTarget(), { height: 700 })
+    vi.stubGlobal('visualViewport', viewport)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      height: 88,
+    } as DOMRect)
+    const root = document.documentElement
+    root.style.setProperty('--field-action-bar-height', '80px')
+    const view = render(
+      <BottomBar aria-label="作答操作">
+        <Button>返回清單</Button>
+        <Button variant="primary">儲存結果</Button>
+      </BottomBar>,
+    )
+    const bar = screen.getByLabelText('作答操作')
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(root.style.getPropertyValue('--field-action-bar-height')).toBe(
+      '88px',
+    )
+    viewport.height = 250
+    act(() => viewport.dispatchEvent(new Event('resize')))
+    expect(bar).toHaveAttribute('data-keyboard-open', 'true')
+    viewport.height = 700
+    act(() => viewport.dispatchEvent(new Event('resize')))
+    expect(bar).toHaveAttribute('data-keyboard-open', 'false')
+    view.unmount()
+    expect(root.style.getPropertyValue('--field-action-bar-height')).toBe(
+      '80px',
+    )
+    root.style.removeProperty('--field-action-bar-height')
+  })
+  it('拒絕第三顆操作，不讓底列默默違反數量矩陣', () => {
+    expect(() =>
+      render(
+        <BottomBar>
+          <button>一</button>
+          <button>二</button>
+          <button>三</button>
+        </BottomBar>,
+      ),
+    ).toThrow('至多提供兩個操作')
+  })
+})
+
+it.each([
+  ['text', 'btn-text'],
+  ['danger', 'btn-danger-outline'],
+  ['dangerConfirm', 'btn-danger'],
+  ['tertiary', 'btn-text'],
+  ['destructiveOutline', 'btn-danger-outline'],
+  ['destructive', 'btn-danger'],
+] as const)('Button %s與舊別名共用%s外觀', (variant, className) => {
+  render(<Button variant={variant}>查看資料</Button>)
+  expect(screen.getByRole('button')).toHaveClass(className)
+})
+
+it('BottomBar不再觸發fixed頁尾留白，舊操作列仍保留保護', () => {
+  const css = readFileSync('src/styles/site-footer.css', 'utf8')
+  const selectors = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => body.includes('padding-block-end: calc('))
+    .map(([, selector]) => selector!.trim())
+  expect(selectors.length).toBeGreaterThan(0)
+  const view = render(
+    <>
+      <BottomBar className="field-result-actions">
+        <Button>返回清單</Button>
+        <Button variant="primary">儲存結果</Button>
+      </BottomBar>
+      <footer className="site-footer">頁尾</footer>
+    </>,
+  )
+  expect(
+    selectors.some((rule) => screen.getByRole('contentinfo').matches(rule)),
+  ).toBe(false)
+  view.rerender(
+    <>
+      <div className="field-result-actions">
+        <button>儲存</button>
+      </div>
+      <footer className="site-footer">頁尾</footer>
+    </>,
+  )
+  expect(
+    selectors.some((rule) => screen.getByRole('contentinfo').matches(rule)),
+  ).toBe(true)
+})
+
+it('危險觸發鈕在表單內不會成為預設提交鈕', () => {
+  const submit = vi.fn((event) => event.preventDefault())
+  const trigger = vi.fn()
+  render(
+    <form onSubmit={submit}>
+      <Button variant="danger" onClick={trigger}>
+        停用資料
+      </Button>
+    </form>,
+  )
+  const button = screen.getByRole('button', { name: '停用資料' })
+  expect(button).toHaveAttribute('type', 'button')
+  fireEvent.click(button)
+  expect(trigger).toHaveBeenCalledTimes(1)
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('BottomBar操作變空時移除整列，重新提供操作後仍可使用', () => {
+  const view = render(<BottomBar aria-label="作答操作">{null}</BottomBar>)
+  expect(screen.queryByRole('group', { name: '作答操作' })).toBeNull()
+  view.rerender(
+    <BottomBar aria-label="作答操作">
+      <Button>儲存結果</Button>
+    </BottomBar>,
+  )
+  expect(screen.getByRole('group', { name: '作答操作' })).toHaveAttribute(
+    'data-actions',
+    '1',
+  )
+  view.rerender(<BottomBar aria-label="作答操作">{null}</BottomBar>)
+  expect(screen.queryByRole('group', { name: '作答操作' })).toBeNull()
+})

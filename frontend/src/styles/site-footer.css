@@ -115,7 +115,8 @@
     --field-action-bar-height: var(--field-action-bar-tall-height);
   }
 
-  :root:has(.field-result-actions:not([hidden])) .site-footer,
+  :root:has(.field-result-actions:not([hidden]):not([data-bottom-bar]))
+    .site-footer,
   :root:has(
       .field-redesign
         .evidence-target:not(.evidence-confirming)

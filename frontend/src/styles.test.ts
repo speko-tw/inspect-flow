@@ -465,11 +465,14 @@ describe('shared component button geometry', () => {
 
   it('matches the global primary button size', () => {
     const primary = rule('.primary')
-    expect(primary['min-height']).toBe('3rem')
-    expect(primary['min-width']).toContain('8rem')
-    expect(primary.padding).toContain('var(--space-6)')
-    expect(Number(primary['font-weight'])).toBeGreaterThan(
-      Number(rule('.button')['font-weight']),
+    expect(primary.composes).toBe('btn-primary from global')
+    expect(rule('.button').composes).toBe('btn from global')
+    const canonical = declarationsOf('.btn-primary')
+    expect(canonical['min-height']).toBe('var(--control-primary-height)')
+    expect(canonical['min-width']).toContain('--control-primary-min-width')
+    expect(canonical.padding).toContain('var(--space-6)')
+    expect(Number(canonical['font-weight'])).toBeGreaterThan(
+      Number(declarationsOf('button,\n.btn')['font-weight']),
     )
   })
 })
@@ -805,7 +808,12 @@ describe('T23 fixed actions reserve the entire footer', () => {
       '--field-action-bar-height: var(--field-action-bar-tall-height)',
     )
     expect(footer).toMatch(
-      /:root:has\(\.field-result-actions:not\(\[hidden\]\)\) \.site-footer/,
+      new RegExp(
+        [
+          String.raw`:root:has\(\.field-result-actions:not\(\[hidden\]\)`,
+          String.raw`:not\(\[data-bottom-bar\]\)\)\s+\.site-footer`,
+        ].join(''),
+      ),
     )
     expect(footer).toMatch(
       new RegExp(

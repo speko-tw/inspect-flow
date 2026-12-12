@@ -951,3 +951,11 @@
     );
   }
 }
+
+/* B1 任務清單試點：沿用可點整列，層次交給邊框與間距。 */
+.field-redesign .field-task-card {
+  min-height: 72px;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-4);
+}

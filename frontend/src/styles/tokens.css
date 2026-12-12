@@ -11,6 +11,8 @@
   --color-bg-surface: #ffffff;
   --color-bg-raised: #ffffff;
   --color-bg-muted: #eaf0f7;
+  /* UDS-R36：照片以固定深底呈現，不與頁面主題表面混用。 */
+  --color-bg-photo: #0e1722;
   --color-text-primary: #101828;
   --color-text-secondary: #536174;
   --color-text-inverse: #ffffff;
