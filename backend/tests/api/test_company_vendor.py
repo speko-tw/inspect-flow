@@ -541,3 +541,45 @@ def test_contacts_have_no_item_count_limit(vendor_api):
     assert saved.status_code == 200, saved.text
     assert len(saved.json()["items"]) == 201
     assert len(client.get(path + "/contacts").json()["items"]) == 201
+
+
+def test_swapping_contacts_with_identical_masked_text_is_still_audited(
+    vendor_api, db_session
+):
+    """同名同職稱、手機只差中間碼：遮罩後文字相同，互換仍要有紀錄。"""
+    client, path, _ = vendor_api
+    company_id = path.rsplit("/", 1)[1]
+    first = client.put(
+        path + "/contacts",
+        json={
+            "items": [
+                contact(
+                    "示範窗口", "0900-111-789", title="經理", is_primary=True
+                ),
+                contact("示範窗口", "0900-222-789", title="經理"),
+            ]
+        },
+    ).json()["items"]
+    swapped = client.put(
+        path + "/contacts", json={"items": [first[1], first[0]]}
+    )
+    assert swapped.status_code == 200
+    assert [item["id"] for item in swapped.json()["items"]] == [
+        first[1]["id"],
+        first[0]["id"],
+    ]
+    logs = audit_rows(db_session, company_id, "company.contacts_updated")
+    # 建立一筆、互換一筆；互換那筆前後不同且不含個資。
+    assert len(logs) == 2
+    assert logs[1].before != logs[1].after
+    serialized = str(logs[1].before) + str(logs[1].after)
+    assert "窗口順序已調整（原第2位）" in serialized
+    assert "窗口順序已調整（原第1位）" in serialized
+    assert "0900-111-789" not in serialized
+    assert "0900-222-789" not in serialized
+    # 再送一次相同內容不寫稽核。
+    client.put(path + "/contacts", json={"items": swapped.json()["items"]})
+    assert (
+        len(audit_rows(db_session, company_id, "company.contacts_updated"))
+        == 2
+    )

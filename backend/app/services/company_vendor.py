@@ -276,6 +276,17 @@ def replace_contacts(
         _audit_line(row, order=index, primary=row.is_primary)
         for index, row in enumerate(old.values(), start=1)
     ]
+    # 有無變動以原始快照（含 id、順序與完整欄位）判斷，不看遮罩後的文字：
+    # 遮罩會讓兩位只差中間碼的窗口看起來一模一樣。
+    old_order = {contact_id: n for n, contact_id in enumerate(old, start=1)}
+    raw_before = [
+        (row.id, row.name, row.title, row.phone, row.email, row.is_primary)
+        for row in old.values()
+    ]
+    raw_after = [
+        (row.id, row.name, row.title, row.phone, row.email, n in primaries)
+        for n, row in enumerate(rows)
+    ]
     operator = get_current_operator(session).id
     for contact_id, contact in existing.items():
         if contact_id not in ids:
@@ -315,6 +326,11 @@ def replace_contacts(
             if hidden_changed and _masked(previous) == _masked(row):
                 # 遮罩後看不出差異時，仍要讓稽核留下「有變更」的痕跡。
                 marker = "聯絡方式已變更"
+            if old_order[row.id] != position + 1:
+                # 只標新舊位置，不帶任何個資；遮罩後文字相同的窗口互換
+                # 時，這是前後紀錄唯一的差異。
+                moved = f"窗口順序已調整（原第{old_order[row.id]}位）"
+                marker = f"{marker}｜{moved}" if marker else moved
             if (
                 (previous.name, previous.title, previous.is_primary)
                 != (row.name, row.title, primary)
@@ -335,7 +351,7 @@ def replace_contacts(
             )
         )
     session.flush()
-    if sorted(before) != sorted(after):
+    if raw_before != raw_after:
         company.updated_by = operator
         record_audit_event(
             session,
