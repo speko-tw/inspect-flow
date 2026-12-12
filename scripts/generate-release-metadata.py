@@ -28,15 +28,23 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "release/release.schema.json"
-AUDIT_CONTRACT_PATH = ROOT / "release/audit-events.json"
-OVERRIDES_PATH = ROOT / "release/overrides.json"
+# 這兩個檔隨版本演進，必須從被比較的 ref 取出，不能讀目前 checkout。
+AUDIT_CONTRACT_FILE = "release/audit-events.json"
+OVERRIDES_FILE = "release/overrides.json"
 DEFAULT_IMAGE_NAME = "ghcr.io/speko-tw/inspect-flow"
 STABLE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # 與 compose.yaml 的 ${INSPECTFLOW_IMAGE_TAG:-…} 對應；固定值讓兩邊的
 # image 欄位只在映像名稱改變時才有差異。
 COMPOSE_IMAGE_TAG = "TAG"
 # 要從 git 取出的路徑；缺的路徑（舊 tag 沒有 compose.yaml）會被略過。
-EXPORT_PATHS = ("VERSION", "compose.yaml", "backend/app", "backend/alembic")
+EXPORT_PATHS = (
+    "VERSION",
+    "compose.yaml",
+    "backend/app",
+    "backend/alembic",
+    AUDIT_CONTRACT_FILE,
+    OVERRIDES_FILE,
+)
 TABLES_SCRIPT = (
     "import json\n"
     "import app.models\n"
@@ -298,6 +306,25 @@ def previous_stable_tag(version: str) -> str:
     return max(candidates)[1]
 
 
+def read_ref_contract(tree: Path, version: str) -> tuple[Any, list, str]:
+    """從取出的 ref 讀稽核事件契約與該版的筆數覆寫。
+
+    #1032 之前的版本（例如 v0.7.0 以前）沒有這兩個檔：契約回空陣列並
+    標 ``audit_events_source`` 為 ``absent``，覆寫視為空。部署端據此
+    分辨「該版沒有契約」與「契約為空」，不會把目前 checkout 的契約
+    錯當成歷史版本的內容。
+    """
+    contract_path = tree / AUDIT_CONTRACT_FILE
+    if contract_path.exists():
+        events = load_json(contract_path)["events"]
+        source = "ref"
+    else:
+        events, source = [], "absent"
+    overrides_path = tree / OVERRIDES_FILE
+    overrides = load_json(overrides_path) if overrides_path.exists() else {}
+    return events, overrides.get(version, {}), source
+
+
 def load_json(path: Path) -> Any:
     """讀 repo 內的 JSON 設定；缺檔給明確訊息。"""
     try:
@@ -391,7 +418,9 @@ def build_metadata(
         version = read_version(current_tree)
         previous_head, previous_revisions = alembic_state(previous_tree)
         head, revisions = alembic_state(current_tree)
-        overrides = load_json(OVERRIDES_PATH).get(version, {})
+        audit_events, overrides, audit_source = read_ref_contract(
+            current_tree, version
+        )
         tables = compare_tables(
             table_names(previous_tree), table_names(current_tree), overrides
         )
@@ -420,7 +449,8 @@ def build_metadata(
         },
         "tables": tables,
         "compose": compose,
-        "audit_events": load_json(AUDIT_CONTRACT_PATH)["events"],
+        "audit_events": audit_events,
+        "audit_events_source": audit_source,
     }
 
 

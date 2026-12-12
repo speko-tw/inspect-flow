@@ -211,3 +211,64 @@ def test_table_overrides_apply_and_reject_stale_entries() -> None:
         module.compare_tables(
             ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}
         )
+
+
+def test_contract_files_are_read_from_the_exported_ref(
+    tmp_path: Path,
+) -> None:
+    """契約與覆寫採匯出的 ref 內容，而非目前 checkout 的檔案。"""
+    module = load_script()
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "audit-events.json").write_text(
+        json.dumps({"events": [{"event_type": "only.in_ref"}]}),
+        encoding="utf-8",
+    )
+    (release / "overrides.json").write_text(
+        json.dumps({"9.9.9": {"may_change_rows": [{"table": "t"}]}}),
+        encoding="utf-8",
+    )
+
+    events, overrides, source = module.read_ref_contract(tmp_path, "9.9.9")
+
+    assert events == [{"event_type": "only.in_ref"}]
+    assert overrides == {"may_change_rows": [{"table": "t"}]}
+    assert source == "ref"
+    # 目前 checkout 的契約內容不同，不得混入。
+    current = json.loads(
+        (ROOT / "release/audit-events.json").read_text(encoding="utf-8")
+    )
+    assert events != current["events"]
+
+
+def test_ref_without_contract_files_reports_absent(tmp_path: Path) -> None:
+    module = load_script()
+
+    events, overrides, source = module.read_ref_contract(tmp_path, "0.7.0")
+
+    assert (events, overrides, source) == ([], {}, "absent")
+
+
+def test_historic_ref_does_not_inherit_the_current_contract() -> None:
+    """v0.7.0 沒有契約檔：不得套用目前 checkout 的契約。"""
+    _require_environment()
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--previous-tag",
+            "v0.6.3",
+            "--current-ref",
+            BASELINE_TAG,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    produced = json.loads(result.stdout)
+    assert produced["audit_events"] == []
+    assert produced["audit_events_source"] == "absent"
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    load_script().validate(produced, schema)

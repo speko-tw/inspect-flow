@@ -134,7 +134,8 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 | `tables.removed` | 本版移除的資料表 | 同上 |
 | `tables.may_change_rows` | 升級可能改變既有表筆數的表與原因 | 只來自覆寫檔 |
 | `compose` | 與前一版 `compose.yaml` 的差異（`services_added`、`services_removed`、`services_changed`），以及本版各 service 的快照 | `docker compose config` 正規化後比較 |
-| `audit_events` | 公開稽核事件契約 | `release/audit-events.json` |
+| `audit_events` | 公開稽核事件契約 | 本版 ref 內的 `release/audit-events.json` |
+| `audit_events_source` | `ref`：契約取自本版；`absent`：該版沒有契約檔（#1032 之前的版本），`audit_events` 為空陣列 | 腳本 |
 
 - `compose` 比較的欄位：`image`、`read_only`、`tmpfs`、`cap_drop`、`security_opt`、掛載（`mounts`）、環境變數**名稱**；不含任何值，bind mount 也不含來源路徑。
 - **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。覆寫指到不是新增的表時腳本會失敗，避免過期設定殘留。
@@ -160,7 +161,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 
 - 契約是**公開介面**：新增、改名、移除事件或欄位，或改變條件值，都要寫進該版 Release Notes 的「公開介面變動」。
 - 單一權威檔就是 `release/audit-events.json`；後端測試 `tests/contract/test_release_audit_contract.py` 確認其中每個事件已登錄、欄位存在、字串確實出現在後端程式。改了契約或程式使測試失敗時，兩邊要一起改。
-- 契約內容會原樣寫進每個 `release.json` 的 `audit_events`。
+- 契約內容會原樣寫進每個 `release.json` 的 `audit_events`。契約與 `release/overrides.json` 一律從 `--current-ref` 指定的 ref 讀取，不讀目前的 checkout；該 ref 沒有這些檔（例如 v0.7.0 以前）時，`audit_events` 為空、`audit_events_source` 為 `absent`，覆寫視為空。
 
 ## 不做
 

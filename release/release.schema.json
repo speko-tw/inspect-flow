@@ -12,7 +12,8 @@
     "alembic",
     "tables",
     "compose",
-    "audit_events"
+    "audit_events",
+    "audit_events_source"
   ],
   "properties": {
     "schema_version": { "const": 1 },
@@ -155,9 +156,9 @@
         }
       }
     },
+    "audit_events_source": { "enum": ["ref", "absent"] },
     "audit_events": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
