@@ -61,7 +61,7 @@ docs/specs/
 | [`admin-dashboard`](admin-dashboard/spec.md) | P5 | 功能 | 草稿 | 無 OQ／G；模組權限與委派畫面、權限組合 API（沒有維護畫面）依賴 [KD-69](../intents/03-decisions-and-stack.md#kd-69) 與 `domain-model`、`authentication` 後續任務；ALG-Q2 已由負責人[裁定選 C](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)，T5a 同步至 `audit-log` 後由 T5b 實作 |
 | [`ui-design-system`](ui-design-system/spec.md) | P4–P7 | 共用 | 草稿 | 專案成員數依已凍結 DOM-R77 呈現；#515 已由 authentication AUT-R55／domain-model DOM-R78 承接（[負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)）；共用 UI 依功能規格逐批套用，0.5.0 第四波權限畫面依 `admin-dashboard` T4 與 `domain-model` L／N／O、`authentication` P |
 | [`report-delivery`](report-delivery/spec.md) | P8 | 功能 | 草稿 | OQ-07（樣板匯入格式、缺圖處理）、G-07（RPT-R12 草稿更新方案待團隊審查採納）、OQ-19（照片調整標示）；已裁定狀態依 KD-75，其他 Report 欄位由本規格定義 |
-| `pilot-deployment` | P7 | 功能 | 未開始 | [OQ-18](../intents/05-open-questions.md#oq-18)；歸 0.7.x，排在 v0.7.0 之後的小版本（#109 撰寫規格與計畫），不在 v0.7.0 範圍 |
+| [`pilot-deployment`](pilot-deployment/spec.md) | P7 | 功能 | 草稿 | 無硬性阻擋；[OQ-18](../intents/05-open-questions.md#oq-18)、[G-10](../intents/05-open-questions.md#g-10) 部分裁定（餘伺服器規格與資料量門檻待實測數據、備份範圍其餘項目，見[待釐清](pilot-deployment/spec.md#待釐清)）；歸 0.7.x，排在 v0.7.0 之後的小版本（#109）；以部署端正式機現況為準，部署端專屬腳本不在本 repo；異地備份與主機時間同步已裁定排 0.10.x |
 | （尚無專屬規格） | P10 | 功能 | 未開始 | — |
 
 ## 狀態

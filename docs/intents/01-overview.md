@@ -149,7 +149,7 @@ Distributed Transaction          完整 Offline Sync Engine
 架構刻意保留以下能力的擴充空間；它們是被排序延後的能力，不是被否決的能力 （依據：架構基準 §35、§1、§10、§22.7、§33）：
 
 ```text
-離線上傳佇列（0.7.x；#811）                NCR / 缺失（Defect）追蹤
+離線上傳佇列（0.8.x；#811）                NCR / 缺失（Defect）追蹤
 完整 Offline Sync（仍延後）
 QR Code 掃描                             Re-inspection（複查）
 GPS                                      Approval Workflow（簽核流程）
