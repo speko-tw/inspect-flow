@@ -191,12 +191,22 @@
     flex: 1 1 100%;
   }
 
-  .member-card-actions button {
+  .member-card-actions button,
+  .member-card-actions a {
     flex: 1 1 8rem;
+    justify-content: center;
   }
 
   .member-actions button,
   .member-actions a.btn {
     flex: 1 1 8rem;
+  }
+}
+
+/* 試點改用真表格，手機逐筆角色頁仍可完成批次功能的逐筆版本。 */
+@media (max-width: 40rem) {
+  .project-member-table .member-batch-select,
+  .member-batch-roles {
+    display: none;
   }
 }

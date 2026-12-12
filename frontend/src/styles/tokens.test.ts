@@ -74,6 +74,7 @@ const requiredTokens = [
   '--color-bg-surface',
   '--color-bg-raised',
   '--color-bg-muted',
+  '--color-bg-photo',
   '--color-text-primary',
   '--color-text-secondary',
   '--color-text-inverse',
