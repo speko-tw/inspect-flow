@@ -110,7 +110,8 @@
 | SUP-R40 | 設定檔與 Logo 以同一個目錄唯讀掛載，只掛給提供 HTTP 的服務；compose、`.env.example`、`check-compose-config.py` 與安裝說明的需求寫在 `pilot-install` 的 DPL-R10～DPL-R12，本規格不重複。 | 必須 | 負責人裁定（[#965：部署時從設定檔讀取](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516299096)）；DPL-R10～DPL-R12 |
 | SUP-R41 | 設定檔修改後**必須**重啟才生效，**不做**熱載入。流程為：改檔、部署前檢查、重啟、看日誌摘要、開登入頁與支援頁核對（淺色與深色主題各一次）。日誌記載入摘要，**不得**記錄聯絡內容。設定檔變更由部署單位的變更管理負責（建議放維運 repo 並以 PR 審查），應用層沒有稽核。回滾映像時**應**連設定檔一起換回對應版本。部署文件**應**提醒窗口欄位填職稱與共用信箱或總機，不要填個人手機與私人信箱。 | 必須；應（回滾、提醒） | 專家設計；[PR-14](../../intents/02-principles.md#pr-14) |
 | SUP-R42 | 以三份固定的測試設定（空、最小、完整）載入同一份程式，**必須**得到三種不同的登入頁、首次設定頁與支援頁外觀，且三種情況下 SPEKO 頁尾都存在、符合 UDS-R22。 | 必須 | [KD-77](../../intents/03-decisions-and-stack.md#kd-77)（同一映像檔多使用單位）；專家設計 |
-| SUP-R43 | 支援頁、手冊與登入頁新增元素在 360px **必須**單欄；獨立操作元件（按鈕、晶片、複製、撥打、摺疊標題、麵包屑與目錄連結）**應**至少 44×44px（行內文字連結不在此限）；放大 200%（等效 180 CSS px）**必須**不橫向溢出；淺色與深色只用既有語意 token，不新增色彩語言。複製與寄信結果**必須**用 `role=status`、搜尋結果 `aria-live=polite`，**不得**用 alert、confirm、toast，也不用 sticky 或 fixed。 | 必須；應（44px） | [PR-19](../../intents/02-principles.md#pr-19)；UDS-R11、UDS-R12；專家設計 |
+| SUP-R43 | 支援頁、手冊與登入頁新增元素在 360px **必須**單欄；獨立操作元件（按鈕、晶片、複製、撥打、摺疊標題、麵包屑與目錄連結）**應**至少 44×44px（行內文字連結不在此限）；放大 200%（等效 180 CSS px）**必須**不橫向溢出；淺色與深色只用既有語意 token，不新增色彩語言。複製與寄信結果**必須**用 `role=status`、搜尋結果 `aria-live=polite`，**不得**用 alert、confirm、toast，也不用 sticky 或 fixed；唯一例外是手冊桌機（≥60rem）左右目錄可用 sticky，頂端留白使用既有間距 token（頁首若固定須加其高度），高度不超過視窗扣除頂端留白，超高內容在目錄內捲動。手機仍為摺疊目錄，不使用 sticky。 | 必須；應（44px） | [PR-19](../../intents/02-principles.md#pr-19)；UDS-R11、UDS-R12；專家設計；[#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046) |
+| SUP-R44 | 手冊與 Q&A 文章右側本頁目錄**必須**以 IntersectionObserver 追蹤目前閱讀的段落，以 `aria-current="location"` 與既有選中樣式標示，任一時間至多一項；段落標題離開視窗後仍保留標示。點擊目錄連結後焦點移至對應標題，保留預設錨點捲動，`prefers-reduced-motion` 時不得平滑捲動。 | 必須 | [#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046) |
 
 **降級規則（SUP-R31）**
 
@@ -271,7 +272,7 @@ profile 回應範例：
 | SUP-AC33 | `deploy/inspectflow.toml.example`；CI | 在 CI 載入並驗證範例檔；掃描範例檔內容 | 範例檔全數通過驗證且沒有警告；只含示範資料（示範公司、`example.test`、`0000` 電話），沒有真實公司名或網域；頂端警語四項俱全 | SUP-R39 |
 | SUP-AC34 | `compose.yaml`、`.env.example`、安裝說明 | 執行 `scripts/check-compose-config.py` 並檢視安裝說明 | 符合 DPL-AC11～DPL-AC13 | SUP-R40 |
 | SUP-AC35 | 已啟動的服務；修改設定檔；日誌擷取 | 不重啟讀 profile；重啟後再讀；檢視日誌與部署文件 | 重啟前 profile 不變、重啟後生效；日誌有載入摘要、沒有聯絡內容；文件列出改檔、檢查、重啟、核對流程、回滾連同設定檔、隱私提醒 | SUP-R41 |
-| SUP-AC36 | 支援頁、手冊與登入頁；1280 與 360 寬 × 淺色與深色；放大 200% | 逐頁檢視；以輔助科技與鍵盤操作；複製與寄信 | 360 單欄；獨立操作元件 ≥ 44×44px；無橫向溢出；複製與寄信結果為 `role=status`、搜尋結果 `aria-live=polite`；沒有 alert、confirm、toast、sticky、fixed；只用既有語意 token；保存真瀏覽器截圖 | SUP-R43 |
+| SUP-AC36 | 支援頁、手冊與登入頁；1280 與 360 寬 × 淺色與深色；放大 200% | 逐頁檢視；以輔助科技與鍵盤操作；複製與寄信 | 360 單欄；獨立操作元件 ≥ 44×44px；無橫向溢出；複製與寄信結果為 `role=status`、搜尋結果 `aria-live=polite`；沒有 alert、confirm、toast、fixed；sticky 僅允許手冊桌機（≥60rem）兩側目錄（依 #1046 內文〈負責人指示（2026-12-13）〉），手機與放大後單欄不使用 sticky；只用既有語意 token；保存真瀏覽器截圖 | SUP-R43 |
 
 ## 待釐清
 
@@ -294,5 +295,7 @@ profile 回應範例：
 - **SUP-Q5：`docs-manual` label**。設計初稿曾提議用 `docs-manual` label 追蹤說明有誤的回報；label 固定為 7 個，新增需先開 issue 說明（`docs/specs/README.md`），本規格不採用，追蹤方式改為一般 issue。
 
 ## 變更紀錄
+
+- 範圍變更（依負責人指示，#1046）：SUP-R43、SUP-AC36 僅允許手冊桌機兩側目錄 sticky；新增 SUP-R44 的目前段落標示、錨點焦點與減少動態效果要求。
 
 - 新增規格（草稿，#968）：依[負責人 2026-12-08 的裁定與確認](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516314705)撰寫；同一個 PR 同步 `authentication`、`ui-design-system`、`api-conventions`、`pilot-install` 與意圖 KD-77。
