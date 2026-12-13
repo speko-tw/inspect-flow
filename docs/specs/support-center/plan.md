@@ -25,6 +25,7 @@
 | T12 | 手冊批 7：報告與交付（產生與下載報告）；Q&A | `frontend/src/support/content/` | T6；`report-delivery` 已上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
 | T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼自助方案見 #966（目前採方案 A，手冊與畫面文案不預告） | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
+| T15 | 第三方開源授權：`scripts/licenses.py` 產生清單、`make licenses`／`check-licenses`（併入 `make check`）、支援頁底部的「開源授權」區（收合、展開才載入、搜尋、全文收合）；LGPL 套件的額外聲明；系統套件另案 | `scripts/licenses.py`、`scripts/licenses-extra.json`、`backend/tests/test_licenses_script.py`、`Makefile`、`frontend/.prettierignore`、`frontend/src/support/licenses/`、`frontend/src/support/SupportPage.tsx`、`frontend/src/support/SupportPage.test.tsx`、`frontend/src/support/support.css` | T5 | SUP-AC37 | #994 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。T7～T13 的共同驗收是：新增的頁面符合版型與建置檢查，且「對應 route 的『這一頁的說明』可從支援頁到達」。
@@ -57,7 +58,7 @@
 - **公開資料的隱私**：窗口資料對任何連得到網站的人可見。部署文件與範例檔頭提醒填職稱與共用信箱，不填個人手機與私人信箱；`name` 選填，範例不填。
 - **登入頁耦合**：`LoginPage` 不得 import 支援頁本體，否則登入首屏變重、被支援頁錯誤拖累；以 `check:split` 與 SUP-AC12 把關。
 - **`OptionalSession` 細節未覆核**：以現行 `auth/api.ts` 的 `fetchCurrentUser`（401 回 `null`、不發 `SESSION_EXPIRED`）為準，實作時覆核；`setup_required` 為 `true` 時對 `/support*` 的導向例外要有測試（SUP-AC02）。**非完全確定**。
-- **並行 PR 的編號衝突**：本規格新增 SUP-R01～R43、SUP-AC01～AC36、DPL-R10～R12、DPL-AC11～AC13、API-R16、API-AC20。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
+- **並行 PR 的編號衝突**：本規格新增 SUP-R01～R44、SUP-AC01～AC37、DPL-R10～R12、DPL-AC11～AC13、API-R16、API-AC20。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
 - **定稿前的假設**：SUP-D1～D5 是協調者暫定，負責人若推翻（例如登入頁不顯示使用單位識別），T4 的範圍與 SUP-AC15～AC17 要跟著調整。
 
 ## 驗證（Proof）
@@ -102,6 +103,7 @@
 | SUP-AC34 | `python3 scripts/check-compose-config.py`；安裝說明逐項檢視（同 DPL-AC11～DPL-AC13） |
 | SUP-AC35 | 後端測試（不重啟不變、重啟後生效）；日誌斷言；文件檢視 |
 | SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試 |
+| SUP-AC37 | `backend/tests/test_licenses_script.py`（缺授權或全文、Windows 專屬邊排除、`--check` 對多、少、版本不符、全文 id 懸空與額外聲明未套用都失敗並指名）；解析、搜尋的單元測試（含壞資料與非 https 網址）；`LicensesSection` 元件測試（收合、延後載入、篩選、失敗重新載入、純文字）；`make check-licenses` 對故意不同步的清單失敗；真瀏覽器 1280／360 × 淺深截圖 |
 
 ## 延後
 
