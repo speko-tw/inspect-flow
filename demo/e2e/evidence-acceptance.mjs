@@ -238,7 +238,7 @@ async function upload(caption, loseResponses = false) {
       assert.deepEqual(storage, { databases: 0, caches: 0, serviceWorkers: 0 })
       await page.context().setOffline(false)
     }
-    await page.getByRole('button', { name: '留在這一頁', exact: true }).click()
+    await page.getByRole('button', { name: '繼續編輯', exact: true }).click()
     await page.getByRole('button', { name: '手動重送', exact: true }).click()
   }
   await page
