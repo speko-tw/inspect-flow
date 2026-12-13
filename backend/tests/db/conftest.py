@@ -307,7 +307,7 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
         revision = session.scalar(
             text("SELECT version_num FROM alembic_version")
         )
-        assert revision != "c873a1b2c3d4", (
+        assert revision != "b1034c0a1d2e", (
             "current company schema is incomplete"
         )
         # SQLite 反射 UUID 會變 CHAR；沿用型別處理器，避免失去 UUID 綁定。

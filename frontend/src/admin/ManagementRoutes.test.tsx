@@ -5,6 +5,7 @@ import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import AdminPage from './AdminPage'
+import { companySubResourceResponse } from './companyTestFixtures'
 
 const user: CurrentUser = {
   id: 'admin-id',
@@ -159,19 +160,8 @@ function backend() {
           next_cursor: null,
         })
       }
-      if (path.endsWith('/report-profile') && method === 'GET') {
-        return Response.json({
-          report_name: null,
-          report_name_en: null,
-          tax_id: null,
-          address: null,
-          phone: null,
-          fax: null,
-          email: null,
-          website: null,
-          has_logo: false,
-        })
-      }
+      const companySubResource = companySubResourceResponse(path, method)
+      if (companySubResource) return companySubResource
       if (path.endsWith('/active-users')) {
         return Response.json({ users: [], count: 0 })
       }
@@ -558,9 +548,9 @@ describe('ADM-AC55 返回與資源消失', () => {
     backend()
     mount('/companies/c1?q=甲')
     fireEvent.click(
-      await screen.findByRole('button', { name: '修改公司名稱' }),
+      await screen.findByRole('button', { name: '修改基本資料' }),
     )
-    fireEvent.change(screen.getByRole('textbox', { name: '公司名稱' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: /^簡稱/ }), {
       target: { value: '尚未儲存' },
     })
     fireEvent.click(screen.getByRole('link', { name: '切換公司' }))
@@ -657,22 +647,27 @@ it('新增角色只讀權限登記表，不讀預設角色', async () => {
   ])
 })
 
-it('公司改名鎖住狀態按鈕，取消與儲存都回復焦點', async () => {
+it('修改基本資料鎖住狀態按鈕，取消與儲存都回復焦點', async () => {
   backend()
   mount('/companies/c1')
-  const rename = await screen.findByRole('button', { name: '修改公司名稱' })
-  fireEvent.click(rename)
+  const edit = await screen.findByRole('button', { name: '修改基本資料' })
+  fireEvent.click(edit)
   expect(screen.getByRole('button', { name: '停用公司' })).toBeDisabled()
-  expect(rename).toBeDisabled()
+  // 同一時間只修改一個區塊，其他區塊的修改鈕先鎖住並說明原因。
+  expect(screen.getAllByText(/請先儲存或取消正在修改的區塊/)[0]).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
-  await waitFor(() => expect(rename).toHaveFocus())
-  fireEvent.click(rename)
-  fireEvent.change(screen.getByLabelText('公司名稱'), {
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '修改基本資料' })).toHaveFocus(),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
+  fireEvent.change(screen.getByLabelText(/^簡稱/), {
     target: { value: '新公司' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '儲存公司名稱' }))
-  await screen.findByText('已將公司名稱更新為「新公司」。')
-  await waitFor(() => expect(rename).toHaveFocus())
+  fireEvent.click(screen.getByRole('button', { name: '儲存基本資料' }))
+  await screen.findByText('基本資料已儲存。')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '修改基本資料' })).toHaveFocus(),
+  )
 })
 
 it('公司狀態以操作時最新回應決定，避免舊畫面反向操作', async () => {

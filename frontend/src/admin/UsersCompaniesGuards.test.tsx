@@ -2130,21 +2130,18 @@ describe('#734 T7 公司操作回饋位置', () => {
     )
   })
 
-  it('改名會聚焦表單，成功提示留在送出處', async () => {
+  it('修改基本資料的成功提示留在送出處', async () => {
     stubBackend()
     renderCompanies()
     fireEvent.click(await screen.findByRole('link', { name: '示範公司' }))
     fireEvent.click(
-      await screen.findByRole('button', { name: '修改公司名稱' }),
+      await screen.findByRole('button', { name: '修改基本資料' }),
     )
-    const input = screen.getByLabelText('公司名稱')
-    await waitFor(() => expect(input).toHaveFocus())
+    const input = screen.getByLabelText(/^簡稱/)
     const form = input.closest('form') as HTMLElement
     fireEvent.change(input, { target: { value: '新公司名稱' } })
-    fireEvent.click(within(form).getByRole('button', { name: '儲存公司名稱' }))
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '已將公司名稱更新為「新公司名稱」。',
-    )
+    fireEvent.click(within(form).getByRole('button', { name: '儲存基本資料' }))
+    expect(await screen.findByText('基本資料已儲存。')).toBeVisible()
   })
 
   it('公司批次的確認與結果同屬工具列容器', async () => {

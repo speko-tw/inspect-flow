@@ -325,6 +325,22 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 `company.report_profile_updated`（修改，entity_type `company`）與公司資料同交易；可記欄位：`tax_id`、`report_name`、`report_name_en`、`address`、`phone`、`fax`、`email`、`website`、`logo_digest`，皆可清空，依既有規則只記有變動欄位。Logo 摘要用於辨識更換，不含影像、儲存鍵或公開網址。操作者與時間沿用既有單一入口。範圍變更（負責人指示，2026-11-29，[#873](https://github.com/speko-tw/inspect-flow/issues/873)），同 PR 配合 domain-model DOM-R82。
 
+
+## 公司廠商資料事件（#1034）
+
+依 domain-model DOM-R89 登記，與資料同交易、無變動不寫（ALG-R09）。範圍變更（負責人指示，2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)），同 PR 配合 domain-model DOM-AC89。
+
+| 事件代碼 | 什麼時候寫 | `entity_type` | `before`／`after` 欄位 |
+|---|---|---|---|
+| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號或備註有變動（修改；欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks` |
+| `company.work_categories_updated` | 公司的工項類別集合改變（修改） | `company` | `work_category_codes`（代碼清單） |
+| `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
+| `work_category.created` | 新增工項類別 | `work_category` | 空值／`name`、`code`、`name_en`、`sort_order` |
+| `work_category.updated` | 修改工項類別（只記有變動者） | `work_category` | `name`、`code`、`name_en`、`sort_order` |
+| `work_category.deleted` | 刪除工項類別 | `work_category` | `name`、`code`、`name_en`、`sort_order`／空值 |
+
+聯絡窗口的手機與 Email 屬個資，`company.contacts_updated` **不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域；只改了遮罩看不出的部分時，該窗口那一行附「聯絡方式已變更」。此遮罩是協調者判斷（現行規格沒有個資稽核規則），非負責人裁定。
+
 ## 資料
 
 | 實體 | 共通結構（`database-foundation`） | 本規格定義 | 狀態 |

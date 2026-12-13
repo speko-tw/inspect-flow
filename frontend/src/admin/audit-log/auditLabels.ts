@@ -8,6 +8,10 @@ import type { AuditLogEntry } from './api'
  */
 const EVENT_LABELS: Record<string, string> = {
   'inspection_plan.completion_date_changed': '修改計畫預定查完日',
+  'company.contacts_updated': '修改公司聯絡窗口',
+  'company.report_profile_updated': '修改公司報告用資料',
+  'company.vendor_profile_updated': '修改公司廠商資料',
+  'company.work_categories_updated': '修改公司工項類別',
   'creator_role.changed': '變更專案建立者的預設角色',
   'inspection_task.cancelled': '取消任務',
   'inspection_task.deleted': '刪除任務',
@@ -60,10 +64,14 @@ const EVENT_LABELS: Record<string, string> = {
   'user.locked': '登入失敗過多，帳號被鎖定',
   'user.password_set': '設定帳號密碼',
   'user.username_changed': '修改帳號名稱',
+  'work_category.created': '建立工項類別',
+  'work_category.deleted': '刪除工項類別',
+  'work_category.updated': '修改工項類別',
 }
 
 /** 對象類型的白話名稱；查不到時只說「對象」，不露出英文類型碼。 */
 const ENTITY_LABELS: Record<string, string> = {
+  company: '公司',
   creator_role: '角色',
   inspection_plan: '計畫',
   inspection_task: '任務',
@@ -79,6 +87,7 @@ const ENTITY_LABELS: Record<string, string> = {
   template_category: '工程類別',
   template_system: '系統',
   user: '帳號',
+  work_category: '工項類別',
 }
 
 export const UNKNOWN_EVENT_LABEL = '其他操作'
