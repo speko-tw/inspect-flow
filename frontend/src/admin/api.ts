@@ -359,6 +359,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   'user.email_conflict': '電子郵件已被使用。',
   'user.employee_no_conflict': '這家公司已有相同工號。',
   'company.name_conflict': '公司名稱已被使用。',
+  'company.vendor_code_conflict': '廠商代碼已被其他公司使用。',
+  'work_category.name_conflict': '工項類別名稱已被使用。',
+  'work_category.code_conflict': '工項類別代碼已被使用。',
+  'work_category.in_use':
+    '還有公司使用這個工項類別，請先到各公司取消後再刪除。',
   'project.member_conflict': '這個帳號已經是此專案的成員。',
   'project.company_role_reason_required': '改本公司角色必須填寫變更原因。',
   'auth.password_invalid': '密碼長度不符合要求。',

@@ -15,6 +15,7 @@ from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.companies import router as companies_router
+from app.api.v1.company_vendor import router as company_vendor_router
 from app.api.v1.completion_validation import (
     router as completion_validation_router,
 )
@@ -57,6 +58,7 @@ from app.api.v1.users import (
     router as users_router,
 )
 from app.api.v1.version import router as version_router
+from app.api.v1.work_categories import router as work_categories_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
@@ -131,6 +133,8 @@ def create_app() -> FastAPI:
     app.include_router(module_delegate_router, prefix="/api/v1")
     app.include_router(module_permission_router, prefix="/api/v1")
     app.include_router(companies_router, prefix="/api/v1")
+    app.include_router(company_vendor_router, prefix="/api/v1")
+    app.include_router(work_categories_router, prefix="/api/v1")
     app.include_router(category_router, prefix="/api/v1")
     app.include_router(system_router, prefix="/api/v1")
     app.include_router(template_router, prefix="/api/v1")

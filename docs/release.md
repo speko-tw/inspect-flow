@@ -65,6 +65,7 @@
    fi
    ```
    印出「fetch 失敗或 main 已變動」時不會建 tag 或 Release：fetch 失敗就排除網路或權限問題後重跑；`main` 已變動（第 5 步之後又有合併）就回到第 5 步。建 tag 之後任一行失敗也會停在該行；不要整段重跑，先用 `git rev-parse v0.X.Y^{commit}` 確認 tag 指向第 5 步的 commit，再從中斷的那行（push 或 `gh release create`）接著執行。tag 指向別的 commit 就停下，找負責人處理。
+   推 tag 後 `Publish Docker image` workflow 會自動產生 `release.json` 並附到這個 Release（見下方〈release.json〉）；不需要手動操作。
 8. **收尾**：關閉 Release 追蹤 issue，留言附 Release 連結。
    - Milestone `0.X.x` 保持開啟，之後的 PATCH（例：`v0.2.1`）照樣放在同一個 Milestone；確定這個系列不用再修 bug，或確認沒問題要進入下一個階段後才關閉。
 
@@ -76,6 +77,7 @@
 | 修正 | bug fix、安全性修正（PATCH 版的主體） |
 | 已知限制 | 這版還不能做的事、延後處理的檢查項目（附 issue） |
 | 升級或初始化步驟 | 從上一版升級，或第一次安裝要執行的指令（例：migration、初始化指令）；沒有就寫「無」 |
+| 公開介面變動 | 稽核事件契約（`release/audit-events.json`）有新增、改名、移除或條件值變動時逐項列出；沒有就寫「無」 |
 
 沒有內容的段落寫「無」，不要刪掉，讀者才知道有檢查過。
 
@@ -94,8 +96,73 @@
 ## 升級或初始化步驟
 1. `make migrate`
 2. …
+
+## 公開介面變動
+- 無
 ```
+
+## release.json
+
+每個穩定版 Release 都附一個機器可讀的 `release.json`，給部署端的升級腳本讀，取代人工查 digest、migration 與 compose 差異（#1032）。
+
+**怎麼產生**：推 `v0.X.Y` tag 後，`publish-image.yml` 的 `release-metadata` job 在 image 推完之後執行：
+
+1. 用 `scripts/generate-release-metadata.py` 比較「前一個穩定 tag」與本版，輸出 `release.json` 並依 `release/release.schema.json` 驗證。
+2. 以 digest 取回實際推出的 image，確認內含的 alembic head 與 `VERSION` 和 `release.json` 一致；不一致就失敗，不附檔。
+3. 等 Release 建立後用 `gh release upload` 附檔。這個 job 只附檔，不建立也不修改 Release 內文；等不到 Release（30 分鐘）就失敗，建好 Release 後重跑該 job 即可。
+
+預發版與手動測試建置（`workflow_dispatch`）不產生。
+
+**本機試算**（不需發版；要 Docker CLI 與 `git fetch --tags`）：
+
+```bash
+cd backend
+uv run --locked python ../scripts/generate-release-metadata.py \
+  --previous-tag v0.7.0
+```
+
+`--current-ref` 可指定本版 ref（預設 `HEAD`）；沒有 `--image-digest` 時 `image.digest` 為 `null`。`make check` 會以 `v0.7.0` 對 `HEAD` 試算一次，驗證結構與腳本可執行。
+
+| 欄位 | 內容 | 來源 |
+|---|---|---|
+| `schema_version` | `release.json` 格式版本，目前 `1`；欄位有不相容變動時才遞增 | 腳本 |
+| `version`、`commit` | 本版版號與完整 commit SHA | `VERSION`、tag |
+| `previous` | 比較對象：前一版 `tag`、`version`、`commit` | 版號小於本版的最大穩定 tag |
+| `image` | `name`、`tag`、`digest`（`sha256:…`） | push 後 workflow 取得 |
+| `alembic` | `head`、`previous_head`、`has_migration`、`new_revisions` | 兩版的 migration 腳本 |
+| `tables.new` | 本版新增的資料表與升級後預期筆數（預設 0） | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫 |
+| `tables.removed` | 本版移除的資料表 | 同上 |
+| `tables.may_change_rows` | 升級可能改變既有表筆數的表與原因 | 只來自覆寫檔 |
+| `compose` | 與前一版 `compose.yaml` 的差異（`services_added`、`services_removed`、`services_changed`），以及本版各 service 的快照 | `docker compose config` 正規化後比較 |
+| `audit_events` | 公開稽核事件契約 | 本版 ref 內的 `release/audit-events.json` |
+| `audit_events_source` | `ref`：契約取自本版；`absent`：該版沒有契約檔（#1032 之前的版本），`audit_events` 為空陣列 | 腳本 |
+
+- `compose` 比較的欄位：`image`、`read_only`、`tmpfs`、`cap_drop`、`security_opt`、掛載（`mounts`）、環境變數**名稱**；不含任何值，bind mount 也不含來源路徑。
+- **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。覆寫指到不是新增的表時腳本會失敗，避免過期設定殘留。
+
+  ```json
+  {
+    "0.8.0": {
+      "new_table_rows": {
+        "some_new_table": { "expected_rows": 3, "reason": "migration 寫入預設值" }
+      },
+      "may_change_rows": [
+        { "table": "some_old_table", "reason": "migration 回填欄位並刪除重複列" }
+      ]
+    }
+  }
+  ```
+
+- `tables`、`alembic`、`compose` 只比較「前一版 tag 與本版」；跨多版升級時，部署端要依序讀每個中間版本的 `release.json`。
+
+## 稽核事件契約是公開介面
+
+`release/audit-events.json` 列出外部（部署端、報表、監控）可以依賴的稽核事件：事件代碼、欄位，以及具特定意義的欄位值。例如帳號到期由系統自動停用，會寫 `user.active_changed` 且 `after.reason=account_expired`；管理者改到期日寫 `user.account_expiry_changed`。
+
+- 契約是**公開介面**：新增、改名、移除事件或欄位，或改變條件值，都要寫進該版 Release Notes 的「公開介面變動」。
+- 單一權威檔就是 `release/audit-events.json`；後端測試 `tests/contract/test_release_audit_contract.py` 確認其中每個事件已登錄、欄位存在、字串確實出現在後端程式。改了契約或程式使測試失敗時，兩邊要一起改。
+- 契約內容會原樣寫進每個 `release.json` 的 `audit_events`。契約與 `release/overrides.json` 一律從 `--current-ref` 指定的 ref 讀取，不讀目前的 checkout；該 ref 沒有這些檔（例如 v0.7.0 以前）時，`audit_events` 為空、`audit_events_source` 為 `absent`，覆寫視為空。
 
 ## 不做
 
-- 自動化發布（release workflow）：目前手動，需要時再開 issue。
+- 自動建立 tag 與 Release、自動撰寫 Release Notes：維持手動（負責人操作）。除了附 `release.json`，發布流程沒有其他自動化；需要時再開 issue。
