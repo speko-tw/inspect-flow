@@ -102,13 +102,12 @@ export function TaskActions({
       <div className="named-row-actions">
         {task.status === 'DRAFT' && canDispatchTask && (
           <Button
-            variant="primary"
+            variant={nameEditing ? 'secondary' : 'primary'}
             aria-describedby={
               Object.values(dispatchBlockers(task)).some(Boolean)
                 ? `dispatch-needs-${task.id}`
                 : undefined
             }
-            className={nameEditing ? undefined : 'btn-primary'}
             disabled={
               busy || Object.values(dispatchBlockers(task)).some(Boolean)
             }

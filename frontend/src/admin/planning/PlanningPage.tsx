@@ -712,7 +712,7 @@ function PlanningContent({
         <p>
           {selectedPlan.status === 'ARCHIVED'
             ? '取消封存後依目前任務重算計畫狀態。'
-            : '封存期間任務將唯讀。'}
+            : '封存期間任務將唯讀；之後可取消封存。'}
         </p>
       ),
       action: () =>
@@ -726,7 +726,7 @@ function PlanningContent({
             ? '已取消封存計畫。'
             : '已封存計畫。',
       },
-      danger: selectedPlan.status !== 'ARCHIVED',
+      danger: false,
     })
   }
 
