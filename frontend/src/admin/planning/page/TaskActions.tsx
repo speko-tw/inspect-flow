@@ -145,7 +145,7 @@ export function TaskActions({
             )}
             {canManageTask && (
               <Button
-                variant="secondary"
+                variant={nameEditing ? 'tertiary' : 'secondary'}
                 disabled={busy}
                 onClick={(event) => onEditLocation(task, event)}
                 type="button"
@@ -155,7 +155,7 @@ export function TaskActions({
             )}
             {canManageTask && task.status === 'DRAFT' && (
               <Button
-                variant="secondary"
+                variant="tertiary"
                 disabled={busy}
                 onClick={() => onEditItems(task)}
                 ref={itemsTriggerRef}
@@ -166,7 +166,7 @@ export function TaskActions({
             )}
             {canManageTask && (
               <Button
-                variant="secondary"
+                variant="tertiary"
                 disabled={busy}
                 onClick={(event) => onEditName(task, event)}
                 type="button"

@@ -23,6 +23,7 @@ export function PlanRenameForm({
   act,
   feedback,
   onCancel,
+  confirming = false,
 }: {
   plan: InspectionPlan
   name: string
@@ -34,6 +35,7 @@ export function PlanRenameForm({
   act: PlanningAct
   feedback: PlanningFeedback
   onCancel: () => void
+  confirming?: boolean
 }) {
   const {
     error,
@@ -52,6 +54,7 @@ export function PlanRenameForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (confirming) return
         if (rejectBlank('plan-rename', !name.trim())) {
           return
         }
@@ -134,6 +137,7 @@ export function PlanRenameForm({
         submitLabel="儲存計畫資料"
         loadingText="儲存中…"
         busy={busy}
+        confirming={confirming}
       />
     </form>
   )

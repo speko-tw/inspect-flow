@@ -15,7 +15,7 @@ import { deferred, expectImeEnterIgnored } from '../../testing/submitGuard'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { ManagementApiError } from '../api'
-import type { InspectionTask, PlanningClient } from './api'
+import type { InspectionTask, PlanningClient, SuggestedAssignee } from './api'
 import { createMockPlanningClient } from './api.mock'
 import planNameValidation from './fixtures/name-too-long-422.json'
 import taskAssigneeValidation from './fixtures/task-assignee-validation-422.json'
@@ -111,6 +111,26 @@ async function click(element: Element) {
   await act(async () => {
     fireEvent.click(element)
   })
+}
+
+function buttonsHaveDisabledState(group: HTMLElement, expected: boolean) {
+  const buttons = within(group).getAllByRole('button') as HTMLButtonElement[]
+  return buttons.every((button) => button.disabled === expected)
+}
+
+/** 依 field 的真實控件選擇單選值，不假裝 radio 是 native select。 */
+function chooseField(container: ParentNode, name: string, value: string) {
+  const field = container.querySelector<HTMLElement>(`[data-field="${name}"]`)
+  if (!field) throw new Error(`找不到欄位：${name}`)
+  if (field instanceof HTMLFieldSetElement) {
+    const radio = Array.from(
+      field.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+    ).find((option) => option.value === value)
+    if (!radio) throw new Error(`找不到選項：${name}=${value}`)
+    fireEvent.click(radio)
+    return
+  }
+  fireEvent.change(field, { target: { value } })
 }
 
 async function openPlanCreationForm() {
@@ -388,11 +408,11 @@ describe('planning management page', () => {
 
       await click(await screen.findByLabelText(/混凝土外觀/))
       await click(await screen.findByLabelText(/鋼筋保護層/))
-      fireEvent.change(screen.getByLabelText(/任務分區/), {
-        target: {
-          value: (await client.listProjectZones('project-demo-1'))[0].id,
-        },
-      })
+      chooseField(
+        document,
+        'task-zone',
+        (await client.listProjectZones('project-demo-1'))[0].id,
+      )
       fireEvent.change(screen.getByLabelText('補充地點'), {
         target: { value: '東側二樓' },
       })
@@ -405,9 +425,7 @@ describe('planning management page', () => {
       await click(secondItem)
       await click(secondItem)
       expect(taskNameInput).toHaveValue('橋梁外牆複查')
-      fireEvent.change(screen.getByLabelText('建議指派人'), {
-        target: { value: 'project-a-member-1' },
-      })
+      chooseField(document, 'task-assignee', 'project-a-member-1')
       await click(screen.getByRole('button', { name: '建立草稿任務' }))
 
       const taskHeading = await screen.findByRole('heading', {
@@ -779,8 +797,15 @@ describe('planning management page', () => {
     expect(selector).toHaveAttribute('aria-describedby', hint.id)
     expect(within(form).getByRole('option', { name: '不指定' })).toBeVisible()
     await click(within(form).getByRole('button', { name: '重試' }))
-    await waitFor(() => expect(selector).toBeEnabled())
-    await waitFor(() => expect(selector).toHaveFocus())
+    const readyGroup = await within(form).findByRole('group', {
+      name: '建議指派人',
+    })
+    expect(within(readyGroup).getAllByRole('radio')).toHaveLength(3)
+    await waitFor(() =>
+      expect(
+        within(readyGroup).getByRole('radio', { name: '不指定' }),
+      ).toHaveFocus(),
+    )
     expect(
       within(form).queryByText('成員名單暫時載入失敗'),
     ).not.toBeInTheDocument()
@@ -880,9 +905,7 @@ describe('planning management page', () => {
     const zone = (await client.listProjectZones('project-demo-1')).find(
       (entry) => entry.name === '北區',
     )!
-    fireEvent.change(screen.getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    chooseField(document, 'task-zone', zone.id)
     fireEvent.change(screen.getByLabelText('補充地點'), {
       target: { value: '東側二樓' },
     })
@@ -1346,9 +1369,7 @@ describe('planning management page', () => {
     await openTaskCreationForm()
 
     await click(await screen.findByLabelText(/材料進場查驗/))
-    fireEvent.change(screen.getByLabelText('建議指派人'), {
-      target: { value: 'project-b-member-1' },
-    })
+    chooseField(document, 'task-assignee', 'project-b-member-1')
     await click(screen.getByRole('button', { name: '建立草稿任務' }))
     await screen.findByText('建議指派：專案 B 現場人員')
   })
@@ -1455,7 +1476,7 @@ describe('planning management page', () => {
       expect((await client.getPlan(plan.id)).tasks ?? []).toHaveLength(0)
 
       // 選了分區，錯誤就消失，再送出就會建立。
-      fireEvent.change(select, { target: { value: zone.id } })
+      chooseField(document, 'task-zone', zone.id)
       expect(screen.queryByText('請選擇任務分區。')).toBeNull()
       await click(screen.getByRole('button', { name: '建立草稿任務' }))
       await expectNotice('已建立草稿任務，派出後現場才看得到。')
@@ -1481,6 +1502,7 @@ describe('planning management page', () => {
 
     it('confirms before leaving changed forms or unloading the page', async () => {
       const client = createMockPlanningClient()
+      const createPlan = vi.spyOn(client, 'createPlan')
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
       renderWithoutRouter(
         <DataMemoryRouter
@@ -1520,9 +1542,26 @@ describe('planning management page', () => {
       })
       expect(confirm).not.toHaveBeenCalled()
       expect(screen.queryByText('已離開計畫頁')).toBeNull()
+      const form = document.querySelector(
+        '[data-error-context="plan-create"]',
+      ) as HTMLFormElement
+      const bar = within(form).getByRole('group', { name: '表單操作' })
+      expect(within(bar).getByRole('button', { name: '取消' })).toBeDisabled()
+      expect(
+        within(bar).getByRole('button', { name: '建立計畫' }),
+      ).toBeDisabled()
+      const hint = within(form).getByText('請先回答上方的確認')
+      expect(hint).toBeVisible()
+      const hintId = hint.getAttribute('id')
+      expect(bar).toHaveAttribute('aria-describedby', hintId)
+      fireEvent.submit(form)
+      expect(createPlan).not.toHaveBeenCalled()
 
       await click(within(box).getByRole('button', { name: '保留編輯' }))
       expect(screen.getByLabelText(/計畫名稱/)).toHaveValue('尚未儲存的計畫')
+      expect(
+        within(bar).getByRole('button', { name: '建立計畫' }),
+      ).toBeEnabled()
 
       await click(screen.getByRole('link', { name: '切換頁面' }))
       await click(
@@ -1566,9 +1605,7 @@ describe('planning management page', () => {
       await click(await screen.findByRole('button', { name: '＋ 新增任務' }))
       const item = await screen.findByLabelText(/混凝土外觀/)
       await click(item)
-      fireEvent.change(screen.getByLabelText(/任務分區/), {
-        target: { value: zone.id },
-      })
+      chooseField(document, 'task-zone', zone.id)
       fireEvent.change(screen.getByLabelText('補充地點'), {
         target: { value: '東側二樓' },
       })
@@ -1588,7 +1625,11 @@ describe('planning management page', () => {
       await click(screen.getByRole('link', { name: '返回計畫詳情' }))
       await click(screen.getByRole('button', { name: '＋ 新增任務' }))
       expect(screen.getByLabelText(/混凝土外觀/)).not.toBeChecked()
-      expect(screen.getByLabelText(/任務分區/)).toHaveValue('')
+      expect(
+        within(screen.getByRole('group', { name: /任務分區/ }))
+          .getAllByRole('radio')
+          .every((radio) => !(radio as HTMLInputElement).checked),
+      ).toBe(true)
       expect(screen.getByLabelText('補充地點')).toHaveValue('')
     })
   })
@@ -1810,9 +1851,7 @@ describe('planning forms guard (#507)', () => {
     await openPlan(client, 'new')
     const form = formByContext('task')
     await click(within(form).getByLabelText(/鋼筋保護層/))
-    fireEvent.change(within(form).getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    await click(within(form).getByRole('radio', { name: zone.name }))
     fireEvent.change(within(form).getByLabelText('補充地點'), {
       target: { value: '東側' },
     })
@@ -1878,9 +1917,7 @@ describe('planning forms guard (#507)', () => {
     await openPlan(client, 'new')
     const form = formByContext('task')
     await click(within(form).getByLabelText(/鋼筋保護層/))
-    fireEvent.change(within(form).getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    await click(within(form).getByRole('radio', { name: zone.name }))
     const input = within(form).getByLabelText(/任務名稱/)
     await click(within(form).getByRole('button', { name: '建立草稿任務' }))
 
@@ -1934,9 +1971,7 @@ describe('planning forms guard (#507)', () => {
       within(article).getByRole('button', { name: '指定建議指派人' }),
     )
     const form = formByContext('assignee')
-    fireEvent.change(within(form).getByLabelText('建議指派人'), {
-      target: { value: 'project-a-member-1' },
-    })
+    chooseField(form, 'suggested-assignee', 'project-a-member-1')
     await click(assigneeSubmitButton(form))
 
     expect(
@@ -1947,7 +1982,9 @@ describe('planning forms guard (#507)', () => {
       'true',
     )
     await waitFor(() =>
-      expect(within(form).getByLabelText('建議指派人')).toHaveFocus(),
+      expect(
+        within(form).getByRole('group', { name: '建議指派人' }),
+      ).toHaveFocus(),
     )
     expect(within(form).queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -2125,9 +2162,7 @@ describe('planning forms guard (#507)', () => {
     await openPlan(client, 'new')
     const form = formByContext('task')
     await click(within(form).getByLabelText(/鋼筋保護層/))
-    fireEvent.change(within(form).getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    chooseField(form, 'task-zone', zone.id)
 
     fireEvent.submit(form)
     fireEvent.submit(form)
@@ -2162,9 +2197,7 @@ describe('planning forms guard (#507)', () => {
     await openPlan(client, 'new')
     const form = formByContext('task')
     await click(within(form).getByLabelText(/鋼筋保護層/))
-    fireEvent.change(within(form).getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    chooseField(form, 'task-zone', zone.id)
 
     expectImeEnterIgnored(within(form).getByLabelText('補充地點'))
 
@@ -2222,9 +2255,7 @@ describe('planning forms guard (#507)', () => {
     )
 
     await openAssigneeForm(article)
-    fireEvent.change(within(article).getByLabelText('建議指派人'), {
-      target: { value: 'project-a-member-1' },
-    })
+    chooseField(article, 'suggested-assignee', 'project-a-member-1')
     await click(within(article).getByRole('button', { name: '取消' }))
     prompt = within(article).getByRole('group', {
       name: '有尚未儲存的變更',
@@ -2344,9 +2375,7 @@ describe('planning forms guard (#507)', () => {
     expect(
       assigneeSubmitButton(formByContext('assignee')),
     ).toHaveAccessibleName('指定建議指派人')
-    fireEvent.change(within(article).getByLabelText('建議指派人'), {
-      target: { value: 'project-a-member-1' },
-    })
+    chooseField(article, 'suggested-assignee', 'project-a-member-1')
     await click(assigneeSubmitButton(formByContext('assignee')))
     await waitFor(() => {
       expect(
@@ -2520,8 +2549,8 @@ describe('planning forms guard (#507)', () => {
           within(article).queryByRole('button', { name: '派出任務' }),
         ).toBeNull()
         for (const [label, allowed, field] of [
-          ['指定建議指派人', assign, /建議指派人/],
-          ['填寫地點', manage, /分區/],
+          ['指定建議指派人', assign, '建議指派人'],
+          ['填寫地點', manage, '分區'],
         ] as const) {
           if (!allowed) {
             expect(
@@ -2532,7 +2561,11 @@ describe('planning forms guard (#507)', () => {
           const shortcut = within(article).getByRole('button', { name: label })
           await click(shortcut)
           await waitFor(() =>
-            expect(within(article).getByLabelText(field)).toHaveFocus(),
+            expect(
+              within(
+                within(article).getByRole('group', { name: field }),
+              ).getAllByRole('radio')[0],
+            ).toHaveFocus(),
           )
           await click(within(article).getByRole('button', { name: '取消' }))
           article = await screen.findByRole('article')
@@ -2631,7 +2664,11 @@ describe('planning forms guard (#507)', () => {
         screen.getByRole('heading', { name: /^修改地點｜/, level: 2 }),
       ).toBeVisible()
       await waitFor(() =>
-        expect(within(article).getByLabelText(/分區/)).toHaveFocus(),
+        expect(
+          within(
+            within(article).getByRole('group', { name: '分區' }),
+          ).getAllByRole('radio')[0],
+        ).toHaveFocus(),
       )
     })
 
@@ -3070,9 +3107,7 @@ describe('planning forms guard (#507)', () => {
         await openPlan(client, 'new')
         const form = formByContext('task')
         await click(within(form).getByLabelText(/鋼筋保護層/))
-        fireEvent.change(within(form).getByLabelText(/任務分區/), {
-          target: { value: zone.id },
-        })
+        chooseField(form, 'task-zone', zone.id)
         await click(within(form).getByRole('button', { name: '建立草稿任務' }))
 
         const field = within(form).getByLabelText(label)
@@ -3093,11 +3128,11 @@ describe('planning forms guard (#507)', () => {
       await openPlan(client, 'new')
       const form = formByContext('task')
       await click(within(form).getByLabelText(/鋼筋保護層/))
-      fireEvent.change(within(form).getByLabelText(/任務分區/), {
-        target: {
-          value: (await client.listProjectZones('project-demo-1'))[0].id,
-        },
-      })
+      chooseField(
+        form,
+        'task-zone',
+        (await client.listProjectZones('project-demo-1'))[0].id,
+      )
       await click(within(form).getByRole('button', { name: '建立草稿任務' }))
 
       const fieldset = within(form).getByRole('group', {
@@ -3123,9 +3158,7 @@ describe('planning forms guard (#507)', () => {
         await openPlan(client, 'new')
         const form = formByContext('task')
         await click(within(form).getByLabelText(/鋼筋保護層/))
-        fireEvent.change(within(form).getByLabelText(/任務分區/), {
-          target: { value: zone.id },
-        })
+        chooseField(form, 'task-zone', zone.id)
         await click(within(form).getByRole('button', { name: '建立草稿任務' }))
 
         const fieldset = within(form).getByRole('group', {
@@ -3175,9 +3208,7 @@ describe('planning forms guard (#507)', () => {
       const article = await openPlan(client)
       await openAssigneeForm(article)
       const form = formByContext('assignee')
-      fireEvent.change(within(form).getByLabelText('建議指派人'), {
-        target: { value: 'project-a-member-1' },
-      })
+      chooseField(form, 'suggested-assignee', 'project-a-member-1')
       await click(assigneeSubmitButton(form))
 
       const selector = within(form).getByLabelText('建議指派人')
@@ -3197,10 +3228,28 @@ describe('planning trial fixes (#634)', () => {
       dispatched?: boolean
       cancelledTwin?: boolean
       otherPlan?: boolean
+      zoneCount?: number
+      assigneeCount?: number
     } = {},
   ) {
     const client = createMockPlanningClient()
     const zone = await client.createZone('project-demo-1', '北區')
+    for (let index = 1; index < (options.zoneCount ?? 1); index += 1) {
+      await client.createZone('project-demo-1', `分區${index + 1}`)
+    }
+    if (options.assigneeCount !== undefined) {
+      const existing = await client.listProjectAssignees('project-demo-1')
+      const members: SuggestedAssignee[] = [...existing]
+      while (members.length < options.assigneeCount) {
+        const index = members.length + 1
+        members.push({
+          id: `generated-member-${index}`,
+          username: `field-${index}`,
+          name_zh: `人員${index}`,
+        })
+      }
+      client.listProjectAssignees = vi.fn().mockResolvedValue(members)
+    }
     const plan = await client.createPlan('project-demo-1', {
       name: '橋梁查核',
     })
@@ -3235,6 +3284,106 @@ describe('planning trial fixes (#634)', () => {
 
   const creationForm = () =>
     document.querySelector('#task-creation-form') as HTMLElement | null
+
+  it('uses radios for four valid zone options', async () => {
+    await setup({ zoneCount: 4 })
+    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
+    const form = creationForm() as HTMLElement
+    const zoneGroup = within(form).getByRole('group', { name: '任務分區' })
+    expect(within(zoneGroup).getAllByRole('radio')).toHaveLength(4)
+    expect(zoneGroup).toHaveAttribute('aria-required', 'true')
+    expect(zoneGroup).toHaveAttribute('data-field', 'task-zone')
+  })
+
+  it('uses a select for five valid zone options', async () => {
+    await setup({ zoneCount: 5 })
+    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
+    const selectForm = creationForm() as HTMLElement
+    expect(within(selectForm).getByLabelText(/任務分區/).tagName).toBe(
+      'SELECT',
+    )
+    expect(
+      within(selectForm).queryByRole('group', { name: '任務分區' }),
+    ).toBeNull()
+  })
+
+  it('uses the same zone choice rule in the location edit form', async () => {
+    await setup({ zoneCount: 4 })
+    await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: /混凝土外觀/ })
+      .closest('article') as HTMLElement
+    await click(within(article).getByRole('button', { name: '修改地點' }))
+    const form = within(article).getByRole('form', {
+      name: /^修改地點｜混凝土外觀/,
+    })
+    const group = within(form).getByRole('group', { name: '分區' })
+    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+    expect(group).toHaveAttribute('aria-required', 'true')
+  })
+
+  it('counts 不指定 in the task assignee edit choices', async () => {
+    await setup({ assigneeCount: 3 })
+    await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: /混凝土外觀/ })
+      .closest('article') as HTMLElement
+    await click(
+      within(article).getByRole('button', { name: '指定建議指派人' }),
+    )
+    const form = within(article).getByRole('form', {
+      name: /^指定建議指派人｜混凝土外觀/,
+    })
+    const group = within(form).getByRole('group', { name: '建議指派人' })
+    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+    expect(within(group).getByRole('radio', { name: '不指定' })).toBeChecked()
+  })
+
+  it('counts 不指定 as the fourth valid create assignee option', async () => {
+    await setup({ assigneeCount: 3 })
+    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
+    const form = creationForm() as HTMLElement
+    const assigneeGroup = within(form).getByRole('group', {
+      name: '建議指派人',
+    })
+    expect(within(assigneeGroup).getAllByRole('radio')).toHaveLength(4)
+    expect(
+      within(assigneeGroup).getByRole('radio', { name: '不指定' }),
+    ).toBeChecked()
+  })
+
+  it('uses a select when 不指定 makes five valid assignee options', async () => {
+    await setup({ assigneeCount: 4 })
+    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
+    const selectForm = creationForm() as HTMLElement
+    expect(within(selectForm).getByLabelText('建議指派人').tagName).toBe(
+      'SELECT',
+    )
+    expect(
+      within(selectForm).queryByRole('group', { name: '建議指派人' }),
+    ).toBeNull()
+  })
+
+  it('keeps one primary action while editing a zero-task plan', async () => {
+    const client = createMockPlanningClient()
+    await client.createPlan('project-demo-1', { name: '零任務計畫' })
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await click(await screen.findByRole('link', { name: '零任務計畫' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
+
+    const form = document.querySelector(
+      '[data-error-context="plan-rename"]',
+    ) as HTMLElement
+    expect(
+      within(form).getByRole('button', { name: '儲存計畫資料' }),
+    ).toHaveClass('btn-primary')
+    expect(
+      screen.queryByRole('button', { name: '＋ 新增任務' }),
+    ).not.toBeInTheDocument()
+    expect(
+      document.querySelectorAll('.planning-page .btn-primary'),
+    ).toHaveLength(1)
+  })
 
   async function renameWithNotice() {
     await click(screen.getByRole('button', { name: '修改計畫資料' }))
@@ -3295,26 +3444,122 @@ describe('planning trial fixes (#634)', () => {
     )
   })
 
-  it('drops a pending discard prompt once the task is created', async () => {
-    const { zone } = await setup()
+  it('blocks submission while discard is unanswered and resumes after a choice', async () => {
+    const { client, zone } = await setup()
+    const createTask = vi.spyOn(client, 'createTask')
     await click(screen.getByRole('button', { name: '＋ 新增任務' }))
     const form = creationForm() as HTMLElement
     await click(within(form).getByLabelText(/鋼筋保護層/))
-    fireEvent.change(within(form).getByLabelText(/任務分區/), {
-      target: { value: zone.id },
-    })
+    await click(within(form).getByRole('radio', { name: zone.name }))
     await click(within(form).getByRole('button', { name: '取消' }))
     expect(screen.getByText(/新增任務內容尚未儲存/)).toBeVisible()
+    const bar = within(form).getByRole('group', { name: '表單操作' })
+    expect(within(bar).getByRole('button', { name: '取消' })).toBeDisabled()
+    expect(
+      within(bar).getByRole('button', { name: '建立草稿任務' }),
+    ).toBeDisabled()
+    const confirmation = within(form).getByRole('group', {
+      name: '有尚未儲存的變更',
+    })
+    const hint = within(form).getByText('請先回答上方的確認')
+    const hintId = hint.getAttribute('id')
+    expect(bar).toHaveAttribute('aria-describedby', hintId)
+    expect(
+      confirmation.compareDocumentPosition(bar) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      hint.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
 
-    await click(screen.getByRole('button', { name: '建立草稿任務' }))
+    fireEvent.submit(form)
+    expect(createTask).not.toHaveBeenCalled()
+    await click(screen.getByRole('button', { name: '保留編輯' }))
+    expect(within(bar).getByRole('button', { name: '取消' })).toBeEnabled()
+    expect(
+      within(bar).getByRole('button', { name: '建立草稿任務' }),
+    ).toBeEnabled()
+    await click(within(bar).getByRole('button', { name: '建立草稿任務' }))
     await expectNotice('已建立草稿任務，派出後現場才看得到。')
-    expect(creationForm()).toBeNull()
-
-    await click(screen.getByRole('link', { name: '返回計畫詳情' }))
-    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
-    expect(screen.queryByText(/新增任務內容尚未儲存/)).toBeNull()
-    expect(screen.queryByRole('button', { name: '捨棄變更' })).toBeNull()
+    expect(createTask).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['name', 'items', 'location', 'assignee'] as const)(
+    'guards the %s editor bar until its discard prompt is answered',
+    async (kind) => {
+      const { client } = await setup()
+      const mutation =
+        kind === 'name'
+          ? vi.spyOn(client, 'updateTaskName')
+          : kind === 'items'
+            ? vi.spyOn(client, 'updateTaskItems')
+            : kind === 'location'
+              ? vi.spyOn(client, 'updateLocation')
+              : vi.spyOn(client, 'setSuggestedAssignee')
+      await openTaskDetail()
+      const article = screen
+        .getByRole('heading', { name: /混凝土外觀/ })
+        .closest('article') as HTMLElement
+      const labels = {
+        name: '修改名稱',
+        items: '修改查核項目',
+        location: '修改地點',
+        assignee: '指定建議指派人',
+      }
+      await click(within(article).getByRole('button', { name: labels[kind] }))
+      const context = kind === 'name' ? 'task-rename' : kind
+      const form = article.querySelector(
+        `[data-error-context="${context}"]`,
+      ) as HTMLFormElement
+      if (kind === 'name') {
+        fireEvent.change(within(form).getByLabelText(/任務名稱/), {
+          target: { value: '修改後任務名稱' },
+        })
+      } else if (kind === 'items') {
+        await click(within(form).getByLabelText(/鋼筋保護層/))
+      } else if (kind === 'location') {
+        fireEvent.change(within(form).getByLabelText('補充地點'), {
+          target: { value: '修改後地點' },
+        })
+      } else {
+        chooseField(form, 'suggested-assignee', 'project-a-member-1')
+      }
+      await click(within(form).getByRole('button', { name: '取消' }))
+
+      const confirmation = within(form).getByRole('group', {
+        name: '有尚未儲存的變更',
+      })
+      const hint = within(form).getByText('請先回答上方的確認')
+      const bar = within(form).getByRole('group', { name: '表單操作' })
+      expect(
+        confirmation.compareDocumentPosition(bar) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(confirmation.nextElementSibling).toBe(hint)
+      expect(hint.nextElementSibling).toBe(bar)
+      expect(bar).toHaveAttribute('aria-describedby', hint.id)
+      expect(buttonsHaveDisabledState(bar, true)).toBe(true)
+      fireEvent.submit(form)
+      expect(mutation).not.toHaveBeenCalled()
+
+      await click(
+        within(confirmation).getByRole('button', { name: '保留編輯' }),
+      )
+      expect(buttonsHaveDisabledState(bar, false)).toBe(true)
+      await click(within(form).getByRole('button', { name: '取消' }))
+      await click(
+        within(
+          within(form).getByRole('group', {
+            name: '有尚未儲存的變更',
+          }),
+        ).getByRole('button', { name: '捨棄變更' }),
+      )
+      expect(
+        article.querySelector(`[data-error-context="${context}"]`),
+      ).toBeNull()
+      expect(mutation).not.toHaveBeenCalled()
+    },
+  )
 
   it('shortcuts clear notices and return focus to their button', async () => {
     await setup()
@@ -3334,7 +3579,9 @@ describe('planning trial fixes (#634)', () => {
     })
     expect(form).toBeVisible()
     await waitFor(() =>
-      expect(within(form).getByLabelText('建議指派人')).toHaveFocus(),
+      expect(
+        within(form).getByRole('radio', { name: '不指定' }),
+      ).toHaveFocus(),
     )
     await click(
       within(form).getByRole('button', {
@@ -3347,6 +3594,104 @@ describe('planning trial fixes (#634)', () => {
         screen.getByRole('button', { name: '指定建議指派人' }),
       ).toHaveFocus(),
     )
+  })
+
+  it('guards task and plan edit bars during external leave confirmation', async () => {
+    const client = createMockPlanningClient()
+    const zone = await client.createZone('project-demo-1', '北區')
+    const plan = await client.createPlan('project-demo-1', {
+      name: '離頁防護計畫',
+    })
+    const [item] = await client.listProjectItems('project-demo-1')
+    const task = await client.createTask(plan.id, {
+      name: '離頁防護任務',
+      item_ids: [item.id],
+      suggested_assignee_id: null,
+      zone_id: zone.id,
+      location_text: null,
+    })
+    const updateLocation = vi.spyOn(client, 'updateLocation')
+    const updatePlan = vi.spyOn(client, 'updatePlan')
+    const planningPath = `/projects/project-demo-1/planning/${plan.id}`
+    renderWithoutRouter(
+      <DataMemoryRouter initialEntries={[planningPath]}>
+        <Routes>
+          <Route
+            element={
+              <>
+                <PlanningPage
+                  client={client}
+                  initialProjectId="project-demo-1"
+                />
+                <Link to="/outside">切換頁面</Link>
+              </>
+            }
+            path="/projects/:projectId/planning/*"
+          />
+          <Route
+            element={
+              <>
+                <p>已離開計畫頁</p>
+                <Link to={planningPath}>返回計畫</Link>
+              </>
+            }
+            path="/outside"
+          />
+        </Routes>
+      </DataMemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: /離頁防護計畫/ })
+    await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: new RegExp(task.name) })
+      .closest('article') as HTMLElement
+    await click(within(article).getByRole('button', { name: '修改地點' }))
+    const taskForm = document.querySelector(
+      '[data-error-context="location"]',
+    ) as HTMLFormElement
+    fireEvent.change(within(taskForm).getByLabelText('補充地點'), {
+      target: { value: '尚未儲存位置' },
+    })
+    await click(screen.getByRole('link', { name: '切換頁面' }))
+    const globalPrompt = await screen.findByRole('group', {
+      name: '有尚未儲存的變更',
+    })
+    const taskBar = within(taskForm).getByRole('group', { name: '表單操作' })
+    const taskHint = within(taskForm).getByText('請先回答上方的確認')
+    expect(taskBar.previousElementSibling).toBe(taskHint)
+    expect(buttonsHaveDisabledState(taskBar, true)).toBe(true)
+    fireEvent.submit(taskForm)
+    expect(updateLocation).not.toHaveBeenCalled()
+    await click(within(globalPrompt).getByRole('button', { name: '保留編輯' }))
+    expect(buttonsHaveDisabledState(taskBar, false)).toBe(true)
+    await click(within(taskBar).getByRole('button', { name: '儲存地點' }))
+    await expectNotice('已更新任務地點。')
+    expect(updateLocation).toHaveBeenCalledTimes(1)
+
+    await click(screen.getByRole('link', { name: '返回計畫詳情' }))
+    await click(screen.getByRole('button', { name: '修改計畫資料' }))
+    const planForm = document.querySelector(
+      '[data-error-context="plan-rename"]',
+    ) as HTMLFormElement
+    fireEvent.change(within(planForm).getByLabelText(/計畫名稱/), {
+      target: { value: '修改後離頁計畫' },
+    })
+    await click(screen.getByRole('link', { name: '切換頁面' }))
+    const planPrompt = await screen.findByRole('group', {
+      name: '有尚未儲存的變更',
+    })
+    const planBar = within(planForm).getByRole('group', { name: '表單操作' })
+    expect(planBar.previousElementSibling).toHaveTextContent(
+      '請先回答上方的確認',
+    )
+    expect(buttonsHaveDisabledState(planBar, true)).toBe(true)
+    fireEvent.submit(planForm)
+    expect(updatePlan).not.toHaveBeenCalled()
+    await click(within(planPrompt).getByRole('button', { name: '保留編輯' }))
+    expect(buttonsHaveDisabledState(planBar, false)).toBe(true)
+    await click(within(planBar).getByRole('button', { name: '儲存計畫資料' }))
+    await expectNotice('已更新計畫資料。')
+    expect(updatePlan).toHaveBeenCalledTimes(1)
   })
 
   it('clears notices when renaming the plan again', async () => {
@@ -3488,6 +3833,32 @@ describe('#727c 各動作依實際權限', () => {
     await screen.findByRole('table', { name: '計畫任務' })
     return { client, plan, tasks, loadAssignees }
   }
+  it('limits secondary actions per task row in draft, pending, and name editing', async () => {
+    await setup(allWrites)
+    for (const [name, expectedPrimary] of [
+      ['草稿案例', 1],
+      ['待開始案例', 0],
+    ] as const) {
+      await click(await screen.findByRole('link', { name }))
+      const article = screen
+        .getByRole('heading', { name: new RegExp(name) })
+        .closest('article') as HTMLElement
+      const actionRow = article.querySelector('.named-row-actions')
+      expect(actionRow?.querySelectorAll('.btn-primary')).toHaveLength(
+        expectedPrimary,
+      )
+      expect(
+        actionRow?.querySelectorAll('.btn-secondary').length,
+      ).toBeLessThanOrEqual(2)
+      if (name === '草稿案例') {
+        await click(within(article).getByRole('button', { name: '修改名稱' }))
+        expect(
+          actionRow?.querySelectorAll('.btn-secondary').length,
+        ).toBeLessThanOrEqual(2)
+      }
+      await click(screen.getByRole('link', { name: '返回計畫詳情' }))
+    }
+  })
   it('全權內業可見全部寫入入口，封存後可取消封存', async () => {
     await setup(allWrites)
     for (const name of [

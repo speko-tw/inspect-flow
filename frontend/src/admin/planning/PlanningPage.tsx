@@ -38,7 +38,6 @@ import { OfficeEvidencePage } from '../evidence/OfficeEvidencePage'
 import { OfficeResultsPage } from '../results/OfficeResultsPage'
 import { TaskResultSummary } from '../results/ResultBadges'
 import { ConfirmationDialog } from './page/ConfirmationDialog'
-import { DiscardChangesBox } from './page/DiscardChangesBox'
 import { DispatchBlockers } from './page/DispatchBlockers'
 import { PlanActions } from './page/PlanActions'
 import { PlanCreateForm } from './page/PlanCreateForm'
@@ -1310,6 +1309,7 @@ function PlanningContent({
                   feedback={feedback}
                   onSubmit={(event) => void createPlan(event)}
                   onCancel={() => navigate(base)}
+                  confirming={leaveGuard.pending}
                 />
               )}
             </section>
@@ -1381,6 +1381,7 @@ function PlanningContent({
                       client={client}
                       act={act}
                       feedback={feedback}
+                      confirming={leaveGuard.pending}
                       onCancel={() => {
                         setEditingPlanName(false)
                         clearFieldError('plan-rename')
@@ -1419,10 +1420,12 @@ function PlanningContent({
                       headingLevel={4}
                       description="新增任務後，現場人員才能開始查核。"
                       actionRef={
-                        canModify && canCreateTask ? addTaskTrigger : undefined
+                        canModify && canCreateTask && !editingPlanName
+                          ? addTaskTrigger
+                          : undefined
                       }
                       action={
-                        canModify && canCreateTask
+                        canModify && canCreateTask && !editingPlanName
                           ? {
                               label: '＋ 新增任務',
                               onClick: openTaskCreate,
@@ -1508,6 +1511,12 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={discardingTaskForm === 'name'}
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('name')
                                   }
@@ -1525,6 +1534,12 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={discardingTaskForm === 'items'}
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('items')
                                   }
@@ -1542,6 +1557,14 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={
+                                    discardingTaskForm === 'location'
+                                  }
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('location')
                                   }
@@ -1563,27 +1586,17 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
-                                  onCancel={() =>
-                                    requestTaskFormCancel('assignee')
+                                  confirming={leaveGuard.pending}
+                                  discarding={
+                                    discardingTaskForm === 'assignee'
                                   }
-                                />
-                              )}
-                            {discardingTaskForm &&
-                              discardingTaskForm !== 'new-task' &&
-                              ((discardingTaskForm === 'location' &&
-                                editingLocation?.task.id === task.id) ||
-                                (discardingTaskForm === 'items' &&
-                                  editingTaskItems?.task.id === task.id) ||
-                                (discardingTaskForm === 'assignee' &&
-                                  editingAssignee?.task.id === task.id) ||
-                                (discardingTaskForm === 'name' &&
-                                  editingName?.task.id === task.id)) && (
-                                <DiscardChangesBox
-                                  message="修改內容尚未儲存；捨棄後無法復原。"
                                   onKeepEditing={() =>
                                     setDiscardingTaskForm(null)
                                   }
                                   onDiscard={discardTaskForm}
+                                  onCancel={() =>
+                                    requestTaskFormCancel('assignee')
+                                  }
                                 />
                               )}
                           </>
@@ -1618,6 +1631,7 @@ function PlanningContent({
                       discarding={discardingTaskForm === 'new-task'}
                       onKeepEditing={() => setDiscardingTaskForm(null)}
                       onDiscard={discardTaskForm}
+                      confirming={leaveGuard.pending}
                     />
                   )}
               </section>

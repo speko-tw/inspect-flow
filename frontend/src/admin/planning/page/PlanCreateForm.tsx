@@ -19,6 +19,7 @@ export function PlanCreateForm({
   feedback,
   onSubmit,
   onCancel,
+  confirming = false,
 }: {
   planName: string
   planDate: string
@@ -28,6 +29,7 @@ export function PlanCreateForm({
   feedback: PlanningFeedback
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   onCancel: () => void
+  confirming?: boolean
 }) {
   const {
     error,
@@ -43,7 +45,13 @@ export function PlanCreateForm({
       onKeyDown={blockImeEnter}
       data-error-context="plan-create"
       noValidate
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (confirming) {
+          event.preventDefault()
+          return
+        }
+        onSubmit(event)
+      }}
     >
       <label>
         <span className="required-label">
@@ -107,6 +115,7 @@ export function PlanCreateForm({
         submitLabel="建立計畫"
         loadingText="建立中…"
         busy={busy}
+        confirming={confirming}
       />
     </form>
   )
