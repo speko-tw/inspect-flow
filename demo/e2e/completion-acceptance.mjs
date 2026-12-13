@@ -181,7 +181,7 @@ async function fieldOpenTask() {
 async function fieldOpenCompletedTaskAsMember() {
   await page.getByRole('link', { name: '任務', exact: true }).click()
   await page
-    .locator('.field-scope')
+    .getByRole('group', { name: '任務範圍' })
     .getByRole('button', { name: '全部', exact: true })
     .click()
   await page.getByRole('button', { name: /近期已完成/ }).click()
@@ -591,7 +591,7 @@ try {
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
   await page
     .getByRole('status')
-    .filter({ hasText: /✓ 都齊了/ })
+    .filter({ hasText: /都齊了/ })
     .waitFor({ state: 'visible' })
   await page.getByText(/不符合\s*1\s*項/).waitFor()
   ledger.ok('AC28', 'server pre-check ready with fail_count 1', true)
@@ -965,7 +965,7 @@ try {
   })
   await page
     .getByRole('status')
-    .filter({ hasText: /✓ 都齊了/ })
+    .filter({ hasText: /都齊了/ })
     .waitFor({ state: 'visible' })
   await snap('20-field-recheck-ready')
 

@@ -10,6 +10,7 @@ import {
   listAllPages,
   request,
 } from '../../http'
+import { noteOutage } from '../../maintenance/maintenanceState'
 import type {
   Coverage,
   FieldPhoto,
@@ -266,6 +267,12 @@ async function failure(response: Response): Promise<EvidenceApiError> {
   } catch {
     // 非 JSON 錯誤回應只以狀態碼處理。
   }
+  noteOutage(
+    response.status,
+    code,
+    details,
+    response.headers?.get?.('Retry-After'),
+  )
   return new EvidenceApiError(response.status, code, details)
 }
 

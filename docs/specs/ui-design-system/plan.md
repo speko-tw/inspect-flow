@@ -24,6 +24,10 @@
 | T12 | 將 overview 品牌頁首外框移至共用 AppHeader 樣式；修正品牌 hover、焦點環、鎖定文字與觸控狀態，驗收全站兩主題 | `frontend/src/styles/g7-shell.css`、`styles.css` 頁首段、`DashboardPage.css`、`AdminPage.tsx` 外殼條件、`layout/AppHeader*`、`styles.test.ts`、本規格與計畫 | 既有品牌 token／AppHeader；#737 負責人直接指示，承接 #734 裁定；不改 #739 內頁與 ui/ | UDS-AC18、09 | #737 |
 | T13 | 將品牌主題套用內頁元件：主要按鈕尺寸／字重／留白層級（含外框強調與外框紅）、共用 PageTabs、分段與晶片選取、區塊標題，淺深色同一層級；補主要按鈕、PageTabs 的測試與真頁矩陣對比驗收 | `frontend/src/styles/tokens.css`、`styles.css`、`components/`、`admin/dashboard/`、`admin/people/`、`admin/roles/`、`admin/projects/`、`admin/module-permissions/`、`field/field-redesign.css`、本規格與計畫、對應測試 | T1、T2、T12；[負責人裁定（#534，2026-10-26）](https://github.com/speko-tw/inspect-flow/issues/534#issuecomment-6410354308) | UDS-AC03、04、09 | #738 |
 | T14 | 建立全站頁尾：第一行版本與「Powered by」＋SPEKO Logo 淺深主題切換（#963 起頁尾不含回報連結），第二行版權行「© 2026–當年 思倍秀有限公司 · Special Kingdom Co. Ltd.」（#997；年份由瀏覽器當年帶入）；保留回報信組字（mailto：路由樣式、網域加部署子路徑、UTC 時間，不含 query／hash／ID）供支援頁（#965）使用；補組字函式、頁尾、CSS 與 App 層測試及真瀏覽器截圖驗收 | `frontend/src/VersionFooter.tsx`、`support.ts`、`reportProblem.ts`、`styles/site-footer.css`、`assets/brand/`、`styles.css`（移除舊頁尾規則）、`styles.test.ts`、對應測試、本規格與計畫 | 既有語意 token；[負責人裁定（#948）](https://github.com/speko-tw/inspect-flow/issues/948#issuecomment-7489377854)，規格與實作同一個 PR | UDS-AC20、21 | #948 |
+| T15 | B0：**只做可向下相容的基礎**：token（pressed 淺深值、字級階）、圓角、輸入欄高、斑馬紋、表頭、訊息、徽章；加入**用詞與數量掃描工具**（可由 CI 跑） | `styles.css`、`styles/tokens.css`、`ui/Form.css`、`styles/form-patterns.css`、`components/*.css`、`index.html`、`styles.test.ts`、`styles/tokens.test.ts`、掃描腳本 | 先做；頁首專用焦點環的 token 與計算在此建立 | UDS-AC22（掃描）、AC25、AC27（pressed）、AC28～AC31、AC34 | #1012；PR #1018 已合併 |
+| T16 | B1：**既有元件整合加補缺**：盤點 `Button`／`.btn-*` 用量後合併；補 `DataTable`、`SegmentedFilter`、`EmptyState`、`BottomBar`、`Thumb`；以一個真桌機頁（專案成員）加一個真手機流程（`/tasks` 清單與一個作答流程，含 BottomBar 與鍵盤）驗證後再擴散，不把 iOS 鍵盤問題留到最後 | `components/*`、`ui/*`、`admin/projects/ProjectDetailPage.tsx`、`field/FieldPage.tsx`、`field/results/FieldResults.tsx`（試點範圍） | 依賴 B0；試點失敗就回頭修元件，不進 B3 | UDS-AC22～AC24、AC32、AC33、AC36、AC38 | #1019；PR #1022 已合併；iOS 實機 NOT_RUN，B3 關卡未解除 |
+| T17 | S1：**前置：拆 `PlanningPage.tsx`（約 3600 行），無行為變更** | `admin/planning/PlanningPage.tsx` | 獨立 PR、純拆檔；可與 B0／B1 並行（不同檔案） | — | #1020；PR #1021 已合併 |
+| T18 | 發版前修正全域訊息前綴與成功語意、hidden 按鈕、EmptyState 標題及 BottomBar 開發期提示；移除死碼並同步進度 | `frontend/src/`、`demo/e2e/completion-acceptance.mjs`、本規格與計畫 | T15～T17 已合併；不解除 B3 實機關卡 | UDS-AC24、27、34、36、38 | #1026 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋（UDS-AC22～AC38 由下方〈#1003 全系統視覺改版：分批計畫〉的各批涵蓋）。
@@ -98,7 +102,9 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 
 ## #1003 全系統視覺改版：分批計畫
 
-依[負責人指示（#1003）](https://github.com/speko-tw/inspect-flow/issues/1003#issuecomment-7557313759)與 #1009 的「先套用新的設計，再整體檢查」，把 spec.md〈全系統視覺規則〉的 UDS-R23～R39 分批落地。批次不是上方 T1～T14 的延伸：開 task 時再依序編為 T15 起、移入任務表，並填 Issue 欄。
+依[負責人指示（#1003）](https://github.com/speko-tw/inspect-flow/issues/1003#issuecomment-7557313759)與 #1009 的「先套用新的設計，再整體檢查」，把 spec.md〈全系統視覺規則〉的 UDS-R23～R39 分批落地。批次在開 task 時依序編為 T15 起、移入任務表，並填 Issue 欄；B0、B1、S1 已移為 T15～T17，本修正批為 T18。
+
+**已移入任務表**：B0 → T15／#1012（PR #1018）；B1 → T16／#1019（PR #1022）；S1 → T17／#1020（PR #1021），三批均已合併。B1 的 iOS 實機仍為 NOT_RUN，B3 關卡未解除。
 
 **順序**：盤點與規則消歧 → B0 基礎 → B1 既有元件整合加桌機／手機各一個真頁 → B3 殼層 → B4～B9 依責任遷移 → 全系統回歸。沒有 B2：原「按鈕規則落地」拆進各頁批次。
 
@@ -111,14 +117,11 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 
 | 批 | 內容 | 主要改動的檔案 | 估檔數 | 主要對應 AC | 依賴與備註 | 狀態 |
 |---|---|---|---|---|---|---|
-| **盤點** | 盤點修正（路由、狀態清單）、規則消歧（數量矩陣、危險矩陣、例外詞）、同步規格文字；**不改程式** | `docs/specs/` | — | — | 先於所有實作；負責人 2026-12-10 指示套用後才開 B0 | #1003（本 PR） |
-| **B0** | **只做可向下相容的基礎**：token（pressed 淺深值、字級階）、圓角、輸入欄高、斑馬紋、表頭、訊息、徽章；加入**用詞與數量掃描工具**（可由 CI 跑） | `styles.css`、`styles/tokens.css`、`ui/Form.css`、`styles/form-patterns.css`、`components/*.css`、`index.html`、`styles.test.ts`、`styles/tokens.test.ts`、掃描腳本 | 10～14 | UDS-AC22（掃描）、AC25、AC27（pressed）、AC28～AC31、AC34 | 先做；頁首專用焦點環的 token 與計算在此建立 | 待開 task |
-| **B1** | **既有元件整合加補缺**：盤點 `Button`／`.btn-*` 用量後合併；補 `DataTable`、`SegmentedFilter`、`EmptyState`、`BottomBar`、`Thumb`；以一個真桌機頁（專案成員）加一個真手機流程（`/tasks` 清單與一個作答流程，含 BottomBar 與鍵盤）驗證後再擴散，不把 iOS 鍵盤問題留到最後 | `components/*`、`ui/*`、`admin/projects/ProjectDetailPage.tsx`、`field/FieldPage.tsx`、`field/results/FieldResults.tsx`（試點範圍） | 12～18 | UDS-AC22～AC24、AC32、AC33、AC36、AC38 | 依賴 B0；試點失敗就回頭修元件，不進 B3 | 待開 task |
-| **B3** | 殼層與導覽：頁首品牌列 56（含專用焦點環；手機導覽列另計）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 B1；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
+| **盤點** | 盤點修正（路由、狀態清單）、規則消歧（數量矩陣、危險矩陣、例外詞）、同步規格文字；**不改程式** | `docs/specs/` | — | — | 先於所有實作；負責人 2026-12-10 指示套用後才開 B0 | #1003（PR #1010 已合併） |
+| **B3** | 殼層與導覽：頁首品牌列 56（含專用焦點環；手機導覽列另計）、頁尾、專案工作區頂部分頁籤加麵包屑（ADM-R17／AC17）、手機抽屜、路由權限回歸 | `layout/AppHeader.tsx`、`admin/projectHome/*`、`styles/g7-shell.css`、`VersionFooter.tsx` | 10～14 | UDS-AC18、AC20、AC37、AC38；ADM-AC17 | 依賴 T16（B1）；iOS 實機 NOT_RUN，關卡未解除；先於頁面大批遷移；回歸涵蓋 Admin 與現場、手機與電腦 | 待開 task |
 | **B4a** | 總覽、專案清單、專案首頁、成員、查核項目、分區 | `admin/dashboard/*`、`admin/projects/*`、`admin/projectItems/*`、`admin/planning/ProjectZonesPage.tsx` | 18～24 | UDS-AC22、AC25、AC26、AC32、AC36 | 依賴 B3；一頁一次 | 待開 task |
 | **B4b** | 帳號清單與帳號詳情（標題列動作加危險操作區） | `admin/UsersPage.tsx`、`CursorListSearch.tsx`、`TemporaryPassword.tsx` | 6～10 | UDS-AC22、AC25、AC26、AC32；ADM-AC49 | 依賴 B3；**只動 UsersPage**，與 B9b 不交叉 | 待開 task |
 | **B4c** | 公司、專案角色、操作紀錄 | `admin/CompaniesPage.tsx`、`CompanyReportProfile.tsx`、`admin/roles/*`、`admin/audit-log/*` | 10～14 | UDS-AC22、AC25、AC26、AC32；ADM-AC36、AC37、AC55 | 依賴 B3 | 待開 task |
-| **S1** | **前置：拆 `PlanningPage.tsx`（約 3600 行），無行為變更** | `admin/planning/PlanningPage.tsx` | 6～10 | — | 獨立 PR、純拆檔；可與 B0／B1 並行（不同檔案） | 待開 task |
 | **B5** | 計畫與任務的視覺與按鈕 | `admin/planning/*` | 6～10 | UDS-AC22～AC27；ADM-AC37 | 依賴 S1、B3 | 待開 task |
 | **B6** | 任務結果主從並列加內業照片 | `admin/results/*`、`admin/evidence/*` | 10～14 | UDS-AC33、AC35、AC22、AC26；CMV-AC30、AC33 | 與 B8 共用 `Thumb`／`BottomBar` 但**不共用業務守門**；重跑完成驗證 e2e、更新 demo 截圖（CMV-R19／AC30／AC33） | 待開 task |
 | **B7** | 範本與建議（主從並列加樹） | `admin/templates/*` | 12～16 | UDS-AC22、AC25、AC32、AC33 | 依賴 B3 | 待開 task |
@@ -144,6 +147,12 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 | B9a | T33-1 |
 
 T27-1 同時列在 B5／B6 與 B8：兩邊各自處理自己頁面上的部分，不互相等待。
+
+### #1007 維護橫幅
+
+UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新增 `frontend/src/maintenance/`（狀態、橫幅、輪詢）；`http.ts`、`auth/api.ts` 與 `evidenceApi.ts` 收到代理維護回應時進入維護狀態；`uploadRetry.ts`／`useUploadQueue.ts` 在維護中暫停自動上傳與退避、恢復後同一冪等鍵續傳一次；`App.tsx` 只加一行掛載。維護中不碰 B3 正在改的 `layout/*`、`VersionFooter.tsx`。
+
+**不做唯讀模式**（#1007 AC4）：沒有預先停用按鈕或攔截寫入；寫入收到維護回應時，由 `httpErrorMessage` 的維護文案就地顯示。
 
 ### #1003 風險
 

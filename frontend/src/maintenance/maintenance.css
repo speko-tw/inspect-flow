@@ -1,0 +1,30 @@
+/* UDS-R40：維護橫幅。訊息外觀沿用 B0 的 .notice-*
+ * （前綴符號由 .notice-warning／.notice-success 提供）。 */
+.maintenance-banner {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+.maintenance-banner .maintenance-notice {
+  margin: 0;
+}
+
+/* 前綴符號（::before）與文字同一行，按鈕另起一行。 */
+.maintenance-banner .maintenance-notice p {
+  display: inline;
+  margin: 0;
+}
+
+.maintenance-banner .maintenance-notice .btn {
+  display: flex;
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 48rem) {
+  .maintenance-banner {
+    padding-inline: 32px;
+  }
+}

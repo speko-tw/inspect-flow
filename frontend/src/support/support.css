@@ -246,6 +246,11 @@
   color: var(--color-status-success);
 }
 
+/* 複製失敗沿用錯誤色，不與 ⚠ 前綴互相矛盾。 */
+.support-feedback.notice-error {
+  color: var(--error-text);
+}
+
 /*
  * 結果訊息的 `role=status` 容器要一直留在無障礙樹裡，內容出現時
  * 螢幕閱讀器才會報讀（SUP-R43）；所以空的時候不用 `display: none`，

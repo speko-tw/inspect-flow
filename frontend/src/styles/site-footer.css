@@ -6,6 +6,9 @@
  */
 
 .site-footer {
+  /* 與 B3 內容外框對齊；fixed 列的額外留白仍由下方條件負責。 */
+  width: min(100%, 1200px);
+  margin-inline: auto;
   display: flex;
   /* 兩行固定上下排列：上為版本與 Powered by，下為版權行。 */
   flex-direction: column;
