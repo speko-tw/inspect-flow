@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { getLayerBox } from '../../evidence/layerGeometry'
+import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
 import { FormError } from '../../ui/Form'
 import { revealElement } from '../../ui/reveal'
@@ -195,20 +196,6 @@ export function PhotoEditor({
           {stepLabel}
         </span>
       </h2>
-      <div className="evidence-editor-bar">
-        <Button disabled={busy} onClick={onCancel} type="button">
-          取消
-        </Button>
-        <Button
-          loading={busy}
-          loadingText="處理中…"
-          onClick={onConfirm}
-          type="button"
-          variant="primary"
-        >
-          {confirmLabel}
-        </Button>
-      </div>
       <div className="evidence-editor-body">
         <div className="evidence-stage">
           <canvas
@@ -256,7 +243,7 @@ export function PhotoEditor({
           >
             旋轉 90°
           </Button>
-          <button
+          <Button
             className="evidence-compare-button"
             disabled={busy}
             onBlur={() => setComparing(false)}
@@ -278,11 +265,14 @@ export function PhotoEditor({
             type="button"
           >
             按住比較編修前
-          </button>
+          </Button>
+        </div>
+        <div className="evidence-actions">
           <Button
             disabled={nothingToReset || busy}
             onClick={() => onChange({ ...state, rotation: 0, brightness: 0 })}
             type="button"
+            variant="text"
           >
             重設旋轉與亮度
           </Button>
@@ -375,6 +365,20 @@ export function PhotoEditor({
           </FormError>
         )}
       </div>
+      <BottomBar aria-label="照片操作" className="evidence-bar">
+        <Button disabled={busy} onClick={onCancel} type="button">
+          取消
+        </Button>
+        <Button
+          loading={busy}
+          loadingText="處理中…"
+          onClick={onConfirm}
+          type="button"
+          variant="primary"
+        >
+          {confirmLabel}
+        </Button>
+      </BottomBar>
     </section>
   )
 }

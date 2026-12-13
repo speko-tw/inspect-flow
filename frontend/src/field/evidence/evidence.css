@@ -64,15 +64,6 @@
   content: '✓' / '';
 }
 
-.evidence-all-done {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-status-success-border);
-  border-radius: var(--radius-md);
-  background: var(--color-status-success-bg);
-  color: var(--color-status-success);
-  font-weight: 600;
-}
-
 .evidence-photos-title {
   margin-block-start: var(--space-4);
 }
@@ -98,31 +89,74 @@
 .evidence-photo,
 .evidence-upload {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-content: start;
-  gap: var(--space-2);
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
 }
 
-.evidence-thumb {
+/* 卡片的第二欄之外（動作、預覽、訊息）橫跨整列。 */
+.evidence-photo > :not(.thumb):not(.evidence-photo-text),
+.evidence-upload > :not(.thumb):not(.evidence-upload-text) {
+  grid-column: 1 / -1;
+}
+
+.evidence-photo-text,
+.evidence-upload-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* UDS-R36：縮圖 4:3 黑底框、contain 不裁切；畫布、圖與缺圖提示都填滿框。 */
+.thumb-image .evidence-thumb {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  max-width: 100%;
-  height: auto;
-  max-height: 14rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-muted);
+  height: 100%;
+  max-width: none;
+  max-height: none;
   object-fit: contain;
+}
+
+button.thumb-image {
+  cursor: pointer;
 }
 
 .evidence-thumb-missing {
   display: grid;
-  min-height: 6rem;
   place-items: center;
-  color: var(--color-text-secondary);
+  margin: 0;
+  color: #fff;
+  font-size: var(--font-size-micro);
+  text-align: center;
+}
+
+/* 大預覽依原比例，圓角 12。 */
+.thumb.thumb-preview {
+  width: 100%;
+}
+
+.thumb-image.thumb-image-preview {
+  aspect-ratio: auto;
+  max-height: 70vh;
+  border-radius: var(--radius-lg);
+}
+
+.evidence-photo-preview {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.evidence-photo-preview .thumb {
+  justify-self: stretch;
 }
 
 .evidence-upload-title {
@@ -142,24 +176,66 @@
   min-width: 0;
 }
 
-.evidence-target-segment {
+/* UDS-R34：選項按鈕組；選中有 ✓、2px 主色框與粗體，高手機 48／電腦 44。 */
+.evidence-option-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
+.evidence-option-group button {
+  min-height: 44px;
+}
+
+.evidence-option-group button[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  box-shadow: inset 0 0 0 2px var(--color-selection);
+  border-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+.evidence-option-group button[aria-pressed='true'] .button-content::before {
+  margin-inline-end: var(--space-2);
+  content: '✓' / '';
+}
+
+@media (max-width: 40rem) {
+  .evidence-option-group button {
+    min-height: 48px;
+  }
+}
+
 .evidence-overview-explanation {
   padding: var(--space-3);
-  border-inline-start: 3px solid var(--color-border);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   background: var(--color-bg-muted);
 }
 
-.evidence-editor-bar {
+/* 修改頁底部的危險操作區：與送出列分區，說明加一顆外框紅觸發鈕。 */
+.evidence-danger {
   display: grid;
-  grid-template-columns: max-content max-content;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  margin-block: var(--space-6) var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.evidence-danger h3 {
+  font-size: var(--font-size-h3);
+}
+
+.evidence-danger-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
+}
+
+.evidence-danger-row p {
+  flex: 1 1 14rem;
 }
 
 .evidence-step {
@@ -179,62 +255,8 @@
     );
   }
 
-  .field-redesign .evidence-editor-bar,
-  .field-redesign .evidence-target form > .evidence-actions {
-    position: fixed;
-    z-index: 20;
-    inset-inline-start: env(safe-area-inset-left);
-    inset-inline-end: env(safe-area-inset-right);
-    inset-block-end: 0;
-    padding: var(--space-3);
-    padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
-    border-block-start: 1px solid var(--color-border);
-    background: var(--color-bg-surface);
-  }
-
-  .field-redesign .evidence-editor-bar {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  .field-redesign .evidence-target form > .evidence-actions {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  .field-redesign .evidence-editor-bar button:first-child,
-  .field-redesign
-    .evidence-target
-    form
-    > .evidence-actions
-    button:first-child {
-    flex: 1;
-  }
-
-  .field-redesign .evidence-editor-bar button:last-child,
-  .field-redesign .evidence-target form > .evidence-actions button:last-child {
-    flex: 2;
-  }
-
-  .field-redesign .evidence-confirming .evidence-editor-bar,
-  .field-redesign
-    .evidence-target.evidence-confirming
-    form
-    > .evidence-actions {
-    display: none;
-  }
-
   .field-redesign .evidence-editor > h2 {
     margin: 0;
-  }
-
-  .field-redesign .evidence-editor-body,
-  .field-redesign .evidence-target {
-    padding-block-end: calc(
-      var(--field-action-bar-height) + env(safe-area-inset-bottom)
-    );
   }
 }
 
@@ -303,7 +325,11 @@
   margin: 0;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+}
+
+.evidence-bar {
+  margin-block-start: var(--space-4);
 }
 
 .evidence-check {
@@ -398,14 +424,6 @@
   gap: var(--space-2);
 }
 
-.evidence-target-preview {
-  display: block;
-  width: 8rem;
-  height: 6rem;
-  border-radius: var(--radius-sm);
-  object-fit: contain;
-}
-
 @media (min-width: 48rem) {
   .evidence-section {
     gap: var(--space-5);
@@ -415,4 +433,9 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
+}
+
+/* 捨棄確認展開時收起編修列，確認框就在原處回答（FEV-R15）。 */
+.evidence-confirming .evidence-bar {
+  display: none;
 }

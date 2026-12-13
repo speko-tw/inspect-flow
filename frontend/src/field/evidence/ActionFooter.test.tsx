@@ -46,8 +46,10 @@ function renderWithFooter(content: ReactNode) {
   }
 }
 
+// UDS-R24：現場照片流程的操作列是文流內 sticky 的 BottomBar，不再用
+// position: fixed，所以頁尾不需要額外留白；舊的固定列規則不得再命中它。
 it.each(['new', 'modify'] as const)(
-  '照片歸屬 %s 的實際操作列會命中頁尾留白規則',
+  '照片歸屬 %s 的操作列是文流內底部列，不命中固定列與頁尾留白規則',
   (mode) => {
     const view = renderWithFooter(
       <TargetForm
@@ -60,19 +62,23 @@ it.each(['new', 'modify'] as const)(
         onBack={vi.fn()}
       />,
     )
-    const action = screen.getByRole('button', {
-      name: mode === 'new' ? '上傳這張照片' : '儲存修改',
-    }).parentElement!
+    const action = screen
+      .getByRole('button', {
+        name: mode === 'new' ? '上傳這張照片' : '儲存修改',
+      })
+      .closest('[data-bottom-bar]')!
+    expect(action).not.toBeNull()
+    expect(action).toHaveAttribute('aria-label', '照片操作')
     expect(
       selectorsFor('src/field/evidence/evidence.css', 'position: fixed;').some(
         (selector) => action.matches(selector),
       ),
-    ).toBe(true)
-    expect(view.footerHasSpace()).toBe(true)
+    ).toBe(false)
+    expect(view.footerHasSpace()).toBe(false)
   },
 )
 
-it('照片編修的實際操作列會命中頁尾留白，確認放棄時不佔位', () => {
+it('照片編修的操作列是文流內底部列；確認捨棄時由樣式收起', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage: vi.fn(),
   } as unknown as CanvasRenderingContext2D)
@@ -93,18 +99,22 @@ it('照片編修的實際操作列會命中頁尾留白，確認放棄時不佔�
       onConfirm={vi.fn()}
     />,
   )
-  const action = screen.getByRole('button', {
-    name: '下一步：歸屬與註記',
-  }).parentElement!
+  const action = screen
+    .getByRole('button', { name: '下一步：歸屬與註記' })
+    .closest('[data-bottom-bar]')!
+  expect(action).not.toBeNull()
   expect(
     selectorsFor('src/field/evidence/evidence.css', 'position: fixed;').some(
       (selector) => action.matches(selector),
     ),
-  ).toBe(true)
-  expect(view.footerHasSpace()).toBe(true)
-  // 確認狀態由外層 EvidenceSection 管理，固定列依該祖先收起。
-  action.closest('.field-redesign')!.classList.add('evidence-confirming')
+  ).toBe(false)
   expect(view.footerHasSpace()).toBe(false)
+  // 確認狀態由外層 EvidenceSection 管理，依祖先 class 把編修列收起。
+  expect(
+    selectorsFor('src/field/evidence/evidence.css', 'display: none;').some(
+      (selector) => selector.endsWith('.evidence-confirming .evidence-bar'),
+    ),
+  ).toBe(true)
 })
 
 it('文流內的照片重試列不會誤觸固定列的頁尾留白', () => {

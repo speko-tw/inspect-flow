@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { EmptyState } from '../../components/EmptyState'
 import { SectionHeader } from '../../components/SectionHeader'
 import { ResourceState } from '../../components/layout/LayoutPatterns'
 import { ConfirmBox } from '../../ui/ConfirmBox'
@@ -44,6 +45,7 @@ import {
   INITIAL_EDITOR_STATE,
   PhotoEditor,
 } from './PhotoEditor'
+import { PhotoDeleteZone } from './PhotoDeleteZone'
 import { type DeleteState, type PhotoFeedback, PhotoList } from './PhotoList'
 import { TargetForm, type TargetValues } from './TargetForm'
 import type {
@@ -480,10 +482,10 @@ export default function EvidenceSection({
     if (!item) return
     const targetText = values.overview
       ? '總覽照片（選拍）'
-      : `佐證項次：${item.points
+      : item.points
           .filter((point) => values.pointIds.includes(point.id))
           .map(pointLabel)
-          .join('、')}`
+          .join('、')
     const target = {
       itemId: draft.itemId,
       pointIds: values.overview ? [] : values.pointIds,
@@ -612,8 +614,10 @@ export default function EvidenceSection({
           ? '已刪除照片。'
           : '已刪除，但畫面可能不是最新，請重新整理。',
       })
-      // 保持卡片鎖定直到重讀完成，避免已刪照片被再次送出。
+      // 保持修改頁鎖定直到重讀完成，避免已刪照片被再次送出。
       setDeleting(null)
+      // 刪除入口在修改頁；成功後回到清單，結果訊息留在原項目。
+      if (latestView.current.kind === 'modify') goHome(null, false)
       if (updated) setFocusPhotos((value) => value + 1)
       setMessage(null)
     } catch (error) {
@@ -646,7 +650,7 @@ export default function EvidenceSection({
                 照片上傳失敗。
                 {failedUpload.status === 'failed'
                   ? '請在下方按「手動重送」，照片仍留在這個頁面。'
-                  : '請在下方查看原因，放棄後重新拍攝或改選照片。'}
+                  : '請在下方查看原因，捨棄後重新拍攝或改選照片。'}
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
@@ -690,7 +694,7 @@ export default function EvidenceSection({
                 照片上傳失敗。
                 {failedUpload.status === 'failed'
                   ? '請在下方按「手動重送」，照片仍留在這個頁面。'
-                  : '請在下方查看原因，放棄後重新拍攝或改選照片。'}
+                  : '請在下方查看原因，捨棄後重新拍攝或改選照片。'}
               </p>
               <Button onClick={goToFailedUpload} type="button">
                 {failedUpload.status === 'failed'
@@ -707,7 +711,7 @@ export default function EvidenceSection({
           {photoLoadState === 'error' && (
             <ResourceState
               message="無法讀取照片。"
-              actionLabel="重試"
+              actionLabel="重新載入"
               onAction={() => setReloadKey((value) => value + 1)}
               state="error"
               title="照片載入失敗"
@@ -729,23 +733,10 @@ export default function EvidenceSection({
             <PhotoList
               headingRef={photosHeading}
               heading="本項照片"
-              hideGroupHeadings={status === 'COMPLETED'}
+              hideGroupHeadings
               canChange={canCapture}
               coverage={coverage}
-              deleting={canCapture ? deleting : null}
               feedback={photoFeedback}
-              onAskDelete={(photo) => {
-                if (
-                  !canCapture ||
-                  !photo.uploaded_by.is_me ||
-                  mutationInFlight.current
-                )
-                  return
-                setPhotoFeedback(null)
-                setDeleting({ photoId: photo.id, busy: false, error: '' })
-              }}
-              onCancelDelete={() => setDeleting(null)}
-              onConfirmDelete={confirmDelete}
               onModify={(photo) => {
                 if (
                   !canCapture ||
@@ -790,12 +781,12 @@ export default function EvidenceSection({
     ) {
       // 查核項目在流程中被更新（例如標準變更）時，舊項次已不存在。
       return (
-        <div className="field-notice field-notice-error" role="alert">
+        <Notice variant="error">
           <p>這個查核項目剛更新，請返回重新操作。</p>
           <Button onClick={() => goHome(null)} type="button">
             返回任務
           </Button>
-        </div>
+        </Notice>
       )
     }
     if (canCapture && view.kind === 'editor') {
@@ -897,6 +888,26 @@ export default function EvidenceSection({
             onClearError={() => setView({ ...view, error: '' })}
             onBack={() => goHome(null)}
             onSubmit={(values) => saveModify(photo, values)}
+            dangerZone={
+              <PhotoDeleteZone
+                photo={photo}
+                item={item}
+                deleting={deleting}
+                disabled={view.busy}
+                onAsk={(target) => {
+                  if (
+                    !canCapture ||
+                    !target.uploaded_by.is_me ||
+                    mutationInFlight.current
+                  )
+                    return
+                  setPhotoFeedback(null)
+                  setDeleting({ photoId: target.id, busy: false, error: '' })
+                }}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+              />
+            }
           />
         )
       )
@@ -914,7 +925,7 @@ export default function EvidenceSection({
               照片上傳失敗。
               {failedUpload.status === 'failed'
                 ? '請到下方上傳狀態按「手動重送」，照片仍留在這個頁面。'
-                : '請到下方查看原因，放棄後重新拍攝或改選照片。'}
+                : '請到下方查看原因，捨棄後重新拍攝或改選照片。'}
             </p>
             <Button onClick={goToFailedUpload} type="button">
               {failedUpload.status === 'failed' ? '前往重試' : '查看失敗照片'}
@@ -935,18 +946,19 @@ export default function EvidenceSection({
           />
         )}
         {photoLoadState === 'error' && (
-          <div className="field-notice field-notice-error" role="alert">
-            <p>無法載入照片資料，請稍後再試。</p>
-            <Button
-              onClick={() => {
+          <EmptyState
+            kind="error"
+            subject="照片資料"
+            description="請稍後再試。"
+            headingLevel={3}
+            action={{
+              label: '重新載入',
+              onClick: () => {
                 setLoadState('loading')
                 setReloadKey((value) => value + 1)
-              }}
-              type="button"
-            >
-              重試
-            </Button>
-          </div>
+              },
+            }}
+          />
         )}
         {photoLoadState === 'ready' && coverage && (
           <>
@@ -970,19 +982,6 @@ export default function EvidenceSection({
               canChange={canCapture}
               feedback={photoFeedback}
               coverage={coverage}
-              deleting={canCapture ? deleting : null}
-              onAskDelete={(photo) => {
-                if (
-                  !canCapture ||
-                  !photo.uploaded_by.is_me ||
-                  mutationInFlight.current
-                )
-                  return
-                setPhotoFeedback(null)
-                setDeleting({ photoId: photo.id, busy: false, error: '' })
-              }}
-              onCancelDelete={() => setDeleting(null)}
-              onConfirmDelete={confirmDelete}
               onModify={(photo) => {
                 if (
                   !canCapture ||
@@ -1063,7 +1062,7 @@ export default function EvidenceSection({
         <Notice variant="info" autoReveal={false}>
           {status === 'COMPLETED' ? (
             <>
-              任務已完成；一般新增、修改與刪除已停用。具更正權限者可在查核結果中逐項更正照片註記或現場版。
+              任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」（需有更正權限）。
             </>
           ) : (
             '任務已取消，照片只能查看，無法新增、修改或刪除。'
@@ -1075,7 +1074,7 @@ export default function EvidenceSection({
   )
 }
 
-/** 放棄尚未上傳的照片前的頁內確認；說明對象與後果（FEV-R15）。 */
+/** 捨棄尚未上傳的照片前的頁內確認；說明對象與後果（FEV-R15）。 */
 function AbandonBox({
   what,
   onCancel,
@@ -1087,15 +1086,15 @@ function AbandonBox({
 }) {
   return (
     <ConfirmBox
-      cancelLabel="繼續處理"
-      confirmLabel="放棄照片"
+      cancelLabel="繼續編輯"
+      confirmLabel="捨棄變更"
       headingLevel={3}
       onCancel={onCancel}
       onConfirm={onConfirm}
-      title="放棄這張照片？"
+      title="捨棄這張照片？"
       variant="danger"
     >
-      <p>要放棄{what}。照片還沒有上傳，放棄後無法找回；需要時請重新拍攝。</p>
+      <p>要捨棄{what}。照片還沒有上傳，捨棄後無法找回；需要時請重新拍攝。</p>
     </ConfirmBox>
   )
 }
