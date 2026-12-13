@@ -148,6 +148,12 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 
 T27-1 同時列在 B5／B6 與 B8：兩邊各自處理自己頁面上的部分，不互相等待。
 
+### #1007 維護橫幅
+
+UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新增 `frontend/src/maintenance/`（狀態、橫幅、輪詢）；`http.ts`、`auth/api.ts` 與 `evidenceApi.ts` 收到代理維護回應時進入維護狀態；`uploadRetry.ts`／`useUploadQueue.ts` 在維護中暫停自動上傳與退避、恢復後同一冪等鍵續傳一次；`App.tsx` 只加一行掛載。維護中不碰 B3 正在改的 `layout/*`、`VersionFooter.tsx`。
+
+**不做唯讀模式**（#1007 AC4）：沒有預先停用按鈕或攔截寫入；寫入收到維護回應時，由 `httpErrorMessage` 的維護文案就地顯示。
+
 ### #1003 風險
 
 - **iOS Safari 的 `sticky` 與鍵盤互動未驗證**：UDS-AC24 的實機證據在 B1 試點取得；試點失敗就回頭修元件，不進 B3。

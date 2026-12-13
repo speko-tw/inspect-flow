@@ -11,6 +11,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 
 import { ApiError, login } from './api'
 import AuthLayout from './AuthLayout'
+import { outageErrorMessage } from '../http'
 import { RequiredMark } from '../ui/Form'
 import { loginTarget } from './landing'
 import { previousSession } from './sessionMemory'
@@ -74,7 +75,11 @@ export default function LoginPage() {
       // 也不帶帳號資訊。503 是伺服器暫時無法寫入、其他非 401 多半是
       // 連不上伺服器，都不應誤導成帳密錯誤。
       const status = caught instanceof ApiError ? caught.status : null
-      if (status === 401) {
+      // UDS-R40：代理維護（未登入）或上游中斷，不誤導成忙碌或網路問題。
+      const outage = outageErrorMessage(caught)
+      if (outage) {
+        setError(outage)
+      } else if (status === 401) {
         setError(GENERIC_ERROR_MESSAGE)
         setErrorHelp('contact')
       } else {

@@ -4,6 +4,7 @@
 // 公司或使用者資料。
 
 import { withBasePath } from '../basePath'
+import { observeResponse } from '../maintenance/maintenanceState'
 
 /** 單一主題的 Logo：內容雜湊版本與像素尺寸（用來預留版面）。 */
 export interface DeploymentLogoImage {
@@ -170,6 +171,8 @@ export async function fetchDeploymentProfile(): Promise<DeploymentProfile> {
       signal: controller.signal,
     })
     if (!response.ok) {
+      // UDS-R40：代理維護或上游中斷時，頂端橫幅也要出現。
+      observeResponse(response)
       throw new Error(`deployment profile ${response.status}`)
     }
     const profile = parseDeploymentProfile(await response.json())

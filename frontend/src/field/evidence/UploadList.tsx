@@ -8,6 +8,9 @@ import { MAX_AUTO_RETRIES } from './uploadRetry'
 /** 一張待上傳照片的進度說明；失敗訊息已由 `messages.ts` 轉成白話。 */
 function statusText(entry: QueuedUpload): string {
   if (entry.status === 'sending') return '上傳中…'
+  if (entry.status === 'paused') {
+    return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
+  }
   if (entry.status === 'retrying') {
     return `網路不穩，自動重試中 ${entry.retry}／${MAX_AUTO_RETRIES}…`
   }
