@@ -1418,12 +1418,14 @@ function PlanningContent({
                       subject="任務"
                       headingLevel={4}
                       description="新增任務後，現場人員才能開始查核。"
+                      actionRef={
+                        canModify && canCreateTask ? addTaskTrigger : undefined
+                      }
                       action={
                         canModify && canCreateTask
                           ? {
                               label: '＋ 新增任務',
                               onClick: openTaskCreate,
-                              ref: addTaskTrigger,
                             }
                           : undefined
                       }

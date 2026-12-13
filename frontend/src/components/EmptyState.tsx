@@ -10,6 +10,7 @@ export function EmptyState({
   headingLevel = 2,
   description,
   action,
+  actionRef,
 }: {
   kind: 'empty' | 'filtered' | 'forbidden' | 'error' | 'loading'
   subject: string
@@ -17,10 +18,11 @@ export function EmptyState({
   /** 呼叫端依頁面標題結構選擇層級，避免跳級。 */
   headingLevel?: 2 | 3 | 4 | 5 | 6
   description?: string
+  /** 將補救動作按鈕交給頁面管理焦點復原。 */
+  actionRef?: Ref<HTMLButtonElement>
   action?: {
     label: string
     onClick: () => void
-    ref?: Ref<HTMLButtonElement>
   }
 }) {
   const titles = {
@@ -51,7 +53,7 @@ export function EmptyState({
                 : 'text'
           }
           onClick={action.onClick}
-          ref={action.ref}
+          ref={actionRef}
         >
           {action.label}
         </Button>
