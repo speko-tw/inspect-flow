@@ -223,3 +223,11 @@
 實作範圍為 `frontend/src/ui/ConfirmBox.tsx` 與其測試，以及 `frontend/src/admin/templates/suggestions/SuggestionDetailPage.tsx` 與其測試。共用元件維持現有 props 相容，統一取消行為並尊重呼叫頁已指定的焦點；成功與一般卸載的焦點由呼叫頁管理。不修改 `frontend/src/field/`，供照片功能繼續沿用既有 API。
 
 驗證：四個確認框各覆蓋取消、Esc、成功結果焦點；共用元件覆蓋 StrictMode、呼叫頁指定焦點、已移除或停用的觸發者及確認成功。完整 `make check-frontend` 覆蓋其他既有呼叫頁，另以獨立真後端及 Chrome 純鍵盤走四個流程，截圖與原始結果置於工作單指定的 repo 外目錄。
+
+## 專案自建來源（#1065）
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T21 | 配合 IP T16 放寬來源欄位；確認來源為空的項目仍依既有規則存為範本、提議及核准；不改範本管理／使用授權 | `backend/app/models/template_system.py`、共用項目序列化；`backend/tests/api/test_project_item_creation.py` 的存入與提議整合驗收；必要時修正 `services/project_templates.py`／`template_suggestions.py`，migration 只由 IP T16 新增一支 | IP-R34、IP T16；既有 TPL-R26、TPL-R29～R36 | TPL-AC44、IP-AC37 | #1065 |
+
+驗證完整項次、文字／數值標準、欄位綁定及照片需求複製；來源四欄仍為 null，複製後內容獨立；SQL migrations 以 SQLite 與 PostgreSQL 執行並保留既有套用來源。前端留待 #1054 後另單處理。

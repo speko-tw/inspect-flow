@@ -194,3 +194,11 @@ T13 純前端沿用事件目錄：只列變動且認得的欄位，既有帳號�
 以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
+
+## 專案直接建立查核項目（#1065）
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T9 | 登記專案範圍的 `project_inspection_item.created`；僅宣告 `project_id`、`title`，建立前為 null，與項目及子結構同交易；注入失敗驗證全數回滾 | `backend/app/services/inspection_planning.py`；`backend/tests/services/test_audit.py`、`backend/tests/api/test_project_item_creation.py` 及事件目錄守門測試；不新增稽核資料表 migration | IP T16；既有稽核入口及 ALG-R24 | ALG-AC33、IP-AC36 | #1065 |
+
+API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失敗後以新交易確認項目、全部子結構及建立事件均不存在。純服務目錄測試不代替 API 回滾證據。
