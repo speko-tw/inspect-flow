@@ -793,10 +793,19 @@ export default function EvidenceSection({
       const { draft } = view
       const item = itemOf(draft.itemId)
       return (
-        <div className={abandoning ? 'evidence-confirming' : undefined}>
+        <div>
           {item && (
             <PhotoEditor
               busy={view.busy}
+              confirmation={
+                abandoning && (
+                  <AbandonBox
+                    onCancel={() => setAbandoning(false)}
+                    onConfirm={() => goHome(null)}
+                    what="編修中的照片"
+                  />
+                )
+              }
               error={view.error}
               labels={labelsFor(item)}
               onCancel={() => setAbandoning(true)}
@@ -806,13 +815,6 @@ export default function EvidenceSection({
               onConfirm={() => void confirmEdit(draft)}
               source={draft.source}
               state={draft.edit}
-            />
-          )}
-          {abandoning && (
-            <AbandonBox
-              onCancel={() => setAbandoning(false)}
-              onConfirm={() => goHome(null)}
-              what="編修中的照片"
             />
           )}
         </div>

@@ -2455,6 +2455,37 @@ describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
     expect(requests.some((request) => request.method === 'DELETE')).toBe(false)
   })
 
+  it('編修頁展開捨棄確認時，底部列停用並提示，不整列隱藏（UDS-R24）', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection()
+    await choose('拍照，項次 1：鋼筋間距')
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    const cancel = within(bar).getByRole('button', { name: '取消' })
+    const next = within(bar).getByRole('button', {
+      name: '下一步：歸屬與註記',
+    })
+    expect(cancel).toBeEnabled()
+    fireEvent.click(cancel)
+    const box = await screen.findByRole('group', { name: '捨棄這張照片？' })
+    // 列還在、兩顆都停用，原因在列的上方，確認框在原因之上。
+    expect(bar).toBeVisible()
+    expect(cancel).toBeDisabled()
+    expect(next).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(next).toHaveAccessibleDescription('請先回答上方的確認')
+    expect(
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(cancel).toBeEnabled()
+    expect(next).toBeEnabled()
+  })
+
   it('歸屬用選項按鈕組：選中標 aria-pressed，兩個選項互斥', async () => {
     stubCanvas()
     stubApi(defaultServer())

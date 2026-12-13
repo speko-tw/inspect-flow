@@ -435,7 +435,9 @@ button.thumb-image {
   }
 }
 
-/* 捨棄確認展開時收起編修列，確認框就在原處回答（FEV-R15）。 */
-.evidence-confirming .evidence-bar {
-  display: none;
+/* 捨棄確認展開時底部列停用，原因寫在列的上方（UDS-R24、R27）。 */
+.evidence-bar-reason {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
 }

@@ -78,7 +78,7 @@ it.each(['new', 'modify'] as const)(
   },
 )
 
-it('照片編修的操作列是文流內底部列；確認捨棄時由樣式收起', () => {
+it('照片編修的操作列是文流內底部列', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage: vi.fn(),
   } as unknown as CanvasRenderingContext2D)
@@ -109,12 +109,12 @@ it('照片編修的操作列是文流內底部列；確認捨棄時由樣式收�
     ),
   ).toBe(false)
   expect(view.footerHasSpace()).toBe(false)
-  // 確認狀態由外層 EvidenceSection 管理，依祖先 class 把編修列收起。
+  // 捨棄確認展開時不再用樣式收起編修列，而是由元件停用並提示（UDS-R24）。
   expect(
     selectorsFor('src/field/evidence/evidence.css', 'display: none;').some(
-      (selector) => selector.endsWith('.evidence-confirming .evidence-bar'),
+      (selector) => selector.endsWith('.evidence-bar'),
     ),
-  ).toBe(true)
+  ).toBe(false)
 })
 
 it('文流內的照片重試列不會誤觸固定列的頁尾留白', () => {

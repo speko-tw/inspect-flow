@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { getLayerBox } from '../../evidence/layerGeometry'
 import { BottomBar } from '../../components/BottomBar'
@@ -78,6 +78,7 @@ export function PhotoEditor({
   confirmLabel = '下一步：歸屬與註記',
   stepLabel = '1／2',
   allowLayerChange = true,
+  confirmation,
 }: {
   source: ImageSource
   labels: LayerLabels
@@ -91,6 +92,11 @@ export function PhotoEditor({
   confirmLabel?: string
   stepLabel?: string
   allowLayerChange?: boolean
+  /**
+   * 捨棄確認等需要先回答的頁內確認；有值時顯示在底部列正上方，
+   * 底部列停用並提示「請先回答上方的確認」（UDS-R24）。
+   */
+  confirmation?: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null)
   // 初次伺服器驗證失敗時保留 FormError 的焦點，不讓標題搶回焦點。
@@ -365,11 +371,25 @@ export function PhotoEditor({
           </FormError>
         )}
       </div>
+      {confirmation}
+      {confirmation && (
+        <p className="evidence-bar-reason" id="evidence-editor-reason">
+          請先回答上方的確認
+        </p>
+      )}
       <BottomBar aria-label="照片操作" className="evidence-bar">
-        <Button disabled={busy} onClick={onCancel} type="button">
+        <Button
+          disabled={busy || Boolean(confirmation)}
+          onClick={onCancel}
+          type="button"
+        >
           取消
         </Button>
         <Button
+          aria-describedby={
+            confirmation ? 'evidence-editor-reason' : undefined
+          }
+          disabled={Boolean(confirmation)}
           loading={busy}
           loadingText="處理中…"
           onClick={onConfirm}
