@@ -191,7 +191,7 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
 })
 
 describe('SUP-AC05：區塊與窗口卡', () => {
-  it('三個區塊由上到下，窗口卡呈現各欄位與分流句', async () => {
+  it('三個編號區塊由上到下、底部是未編號的開源授權區，窗口卡呈現各欄位與分流句', async () => {
     stubSupportBackend({ profile: FULL_PROFILE_BODY })
     await renderAt('/support')
     const contactCards = await screen.findAllByRole('article')
@@ -204,6 +204,8 @@ describe('SUP-AC05：區塊與窗口卡', () => {
       '1先找你們公司的窗口',
       '2自己找答案：操作手冊與 Q&A',
       '3回報問題給開發商（SPEKO）',
+      // SUP-R44：未編號，不算 SUP-R06 的三個區塊。
+      '開源授權',
     ])
     expect(
       screen.getByText('，才回報給開發商。', { exact: false }),

@@ -18,6 +18,7 @@ import RouteLoadErrorBoundary, {
 import SetupGate from './setup/SetupGate'
 import VersionFooter from './VersionFooter'
 import { SESSION_EXPIRED_EVENT } from './http'
+import { MaintenanceBanner } from './maintenance/MaintenanceBanner'
 import { Notice } from './ui/Notice'
 import { ROUTES } from './routes'
 
@@ -104,6 +105,7 @@ export default function App() {
 
   return (
     <div className="app-root">
+      <MaintenanceBanner />
       <div className="app-content">
         {sessionExpiredKey === location.key &&
         location.pathname !== '/login' ? (

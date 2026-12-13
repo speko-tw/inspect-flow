@@ -31,6 +31,7 @@ import LogoutButton from './LogoutButton'
 import { isSafeRedirectPath } from './safeRedirect'
 import { useCurrentUser } from './useCurrentUser'
 import { FormErrorSummary, FormField, FormGroup } from '../components'
+import { outageErrorMessage } from '../http'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
 
 // AUT-R04：新密碼長度必須介於 8～128 個字元（含兩端），以 Unicode
@@ -155,14 +156,18 @@ export default function ChangePasswordPage() {
       )
     } catch (caught) {
       const code = caught instanceof ApiError ? caught.code : undefined
+      // UDS-R40：代理維護（未儲存）或上游中斷（可能未完成）。
+      const outage = outageErrorMessage(caught)
       setError(
-        (code === 'auth.current_password_incorrect'
-          ? currentIncorrect
-          : code === 'auth.password_unchanged' && forced
-            ? '新密碼與臨時密碼相同。請改用不同的新密碼。'
-            : code !== undefined
-              ? ERROR_MESSAGES_BY_CODE[code]
-              : undefined) ?? GENERIC_ERROR_MESSAGE,
+        outage ??
+          (code === 'auth.current_password_incorrect'
+            ? currentIncorrect
+            : code === 'auth.password_unchanged' && forced
+              ? '新密碼與臨時密碼相同。請改用不同的新密碼。'
+              : code !== undefined
+                ? ERROR_MESSAGES_BY_CODE[code]
+                : undefined) ??
+          GENERIC_ERROR_MESSAGE,
       )
       if (code === 'auth.current_password_incorrect') {
         setErrorField('current')
