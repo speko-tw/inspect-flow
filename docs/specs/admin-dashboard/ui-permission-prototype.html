@@ -1470,9 +1470,9 @@
         margin: var(--space-6) auto 0;
       }
       .welcome .steps {
-  margin-top: var(--space-4);
-}
-.welcome h1 {
+        margin-top: var(--space-4);
+      }
+      .welcome h1 {
         margin-bottom: var(--space-2);
       }
       .perm-grid {
@@ -1889,7 +1889,6 @@
               ['u8', 'viewer'],
               ['u9', 'viewer'],
               ['u2', 'viewer'],
-              ['u16', 'checker'],
             ],
           },
           {
@@ -2059,7 +2058,7 @@
             ti: 'A 棟地下室機房',
             st: 'done',
             ago: 9,
-            who: 'u6',
+            who: 'u16',
           },
           {
             id: 't7',
@@ -4234,8 +4233,8 @@
             title: '刪除這位人員？',
             obj: `${esc(x.name)}（${esc(x.acct)}）`,
             body:
-              '<p>刪除後<b>無法復原</b>：他的聯絡資料會清除並永久停用，成員名冊改顯示「已刪除人員」。</p>' +
-              '<p class="muted small">他做過的查核結果、照片、報告與操作紀錄會保留，並記著當時的姓名。</p>' +
+              '<p>刪除後<b>無法復原</b>：他的聯絡資料會清除並永久停用，並移出所有專案。</p>' +
+              '<p class="muted small">他做過的查核結果、照片、報告與操作紀錄會保留，歷史紀錄中他顯示為「已刪除人員」。</p>' +
               `<div class="field"><label for="f-acctIn">輸入帳號名稱 <b>${esc(x.acct)}</b> 以確認刪除</label>` +
               `<input type="text" id="f-acctIn" name="acctIn" autocomplete="off" aria-describedby="acctIn-h" ` +
               `data-gate="#btn-delp" data-eq="${esc(x.acct)}">` +
@@ -5220,10 +5219,13 @@
           x.acct = '—'
           x.co = null
           x.mg = {}
+          DB.projects.forEach((p) => {
+            p.members = p.members.filter((m) => m[0] !== x.id)
+          })
           log('刪除人員', old)
           flash(
             'success',
-            `已刪除 ${esc(old)}。名冊改顯示「已刪除人員」，他做過的紀錄保留當時的姓名。`,
+            `已刪除 ${esc(old)}，並移出所有專案。他做過的紀錄會保留，歷史紀錄中他顯示為「已刪除人員」。`,
             true,
           )
           reset()
