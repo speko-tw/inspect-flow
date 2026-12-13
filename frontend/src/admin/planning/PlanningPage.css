@@ -94,7 +94,7 @@
   min-height: 44px;
   align-items: center;
   border: 2px solid var(--border);
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   padding: 0.5rem 0.75rem;
   cursor: pointer;
 }
