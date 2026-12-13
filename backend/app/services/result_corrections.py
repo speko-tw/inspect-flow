@@ -54,6 +54,7 @@ from app.services.inspection_results import (
     validate_result,
 )
 from app.services.permissions import calculate_effective_access
+from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 
 
@@ -404,6 +405,7 @@ def read_corrections(db, task_id, user, *, cursor, limit):
     )
 
 
+@guarded
 def replace_field(db, task_id, photo_id, user, key, raw, content):
     """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
     task, plan = _lock_task(db, task_id, user)
