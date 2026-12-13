@@ -326,7 +326,7 @@ try {
     label: 'DEMO-B／示範廠擴建機電工程',
   })
   await page.getByRole('button', { name: '下一步' }).click()
-  await page.getByRole('button', { name: '建立帳號' }).click()
+  await page.getByRole('button', { name: '新增帳號', exact: true }).click()
   await page.getByRole('heading', {
     name: '林以安', level: 1, exact: true,
   }).waitFor()
@@ -433,7 +433,9 @@ try {
   const diagnosticResponse = page.waitForResponse(
     (response) => response.url().includes('/effective-access'),
   )
-  await page.getByRole('button', { name: '檢查', exact: true }).click()
+  await page
+    .getByRole('button', { name: '檢查帳號權限', exact: true })
+    .click()
   const diagnostic = await (await diagnosticResponse).json()
   assert.equal(
     diagnostic.diagnostics.find(
@@ -445,8 +447,9 @@ try {
     diagnostic.diagnostics.find((item) => item.action === 'task_list').allowed,
     true,
   )
-  // 診斷提示也有專案與角色名稱；用成員連結區分真正的參與清單列。
-  const participation = page.getByRole('listitem').filter({
+  // 診斷提示也有專案與角色名稱；用成員連結區分真正的參與清單列
+  // （參與專案已改為表格，每個專案一列）。
+  const participation = page.getByRole('row').filter({
     has: page.getByRole('link', {
       name: 'DEMO-B／示範廠擴建機電工程', exact: true,
     }),
