@@ -176,9 +176,11 @@ check-licenses:
 check-backend:
 	cd backend && uv run --locked ruff format --check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/generate-release-metadata.py \
 		../scripts/licenses.py
 	cd backend && uv run --locked ruff check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/generate-release-metadata.py \
 		../scripts/licenses.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
