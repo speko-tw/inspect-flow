@@ -1223,7 +1223,9 @@ describe('planning management page', () => {
       screen.getByRole('heading', { name: /封存這個計畫？/ }),
     ).toBeVisible()
     expect(
-      within(screen.getByRole('dialog')).getByText('封存期間任務將唯讀。'),
+      within(screen.getByRole('dialog')).getByText(
+        '封存期間任務將唯讀；之後可取消封存。',
+      ),
     ).toBeVisible()
     await click(
       within(screen.getByRole('dialog')).getByRole('button', {
