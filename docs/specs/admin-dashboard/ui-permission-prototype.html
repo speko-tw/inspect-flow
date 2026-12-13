@@ -1856,7 +1856,7 @@
           },
           {
             id: 'u16',
-            name: '已刪除人員',
+            name: '孫立德',
             acct: '—',
             co: null,
             mg: {},
@@ -2227,7 +2227,12 @@
       const proj = (id) => DB.projects.find((p) => p.id === id)
       const pname = (id) => {
         const p = person(id)
-        return p ? (p.deleted ? '已刪除人員' : p.name) : '—'
+        return p ? p.name : '—'
+      }
+      // 歷史紀錄保留當時姓名；已刪除的人旁邊加小標籤。
+      const nameTag = (id) => {
+        const p = person(id)
+        return esc(pname(id)) + (p && p.deleted ? ' ' + tag('已刪除') : '')
       }
       const coName = (u) => (u && u.co ? comp(u.co).short : '')
       const PER = () => PERSONAS.find((x) => x.k === S.as)
@@ -3231,7 +3236,7 @@
                   `<tr><td class="nm" data-label="任務">${esc(t.ti)}</td>` +
                   `<td data-label="專案">${esc(proj(t.p).name)}</td>` +
                   `<td class="hide-sm" data-label="查核計畫">${esc(t.plan)}</td>` +
-                  `<td data-label="建議指派"><span>${esc(pname(t.who))}${t.who === u.id ? ' ' + tag('你') : ''}</span></td>` +
+                  `<td data-label="建議指派"><span>${nameTag(t.who)}${t.who === u.id ? ' ' + tag('你') : ''}</span></td>` +
                   `<td data-label="狀態"><span class="tags">${st(t.st)}${stalled ? badge('danger', '停滯') : ''}</span></td>` +
                   `<td class="hide-sm" data-label="派出">${ago(t.ago)}</td>` +
                   `<td class="acts-cell">${B('', t.st === 'doing' ? '繼續查核' : '開始查核', da('stub', { m: '原型不含查核作答畫面（現場流程見 #1003 的設計）。這一頁只示範「誰看得到哪些任務」。' }))}</td></tr>`
@@ -3520,7 +3525,7 @@
               (t) =>
                 `<tr><td class="nm" data-label="任務">${esc(t.ti)}</td>` +
                 `<td class="hide-sm" data-label="查核計畫">${esc(t.plan)}</td>` +
-                `<td data-label="建議指派">${esc(pname(t.who))}</td>` +
+                `<td data-label="建議指派">${nameTag(t.who)}</td>` +
                 `<td data-label="狀態"><span class="tags">${st(t.st)}${t.st !== 'done' && t.ago >= 7 ? badge('danger', '停滯') : ''}</span></td>` +
                 `<td class="hide-sm" data-label="派出">${ago(t.ago)}</td>` +
                 (o.noAct
@@ -3690,7 +3695,7 @@
                   const c = (s) =>
                     all.filter((x) => x.who === id && x.st === s).length
                   return (
-                    `<tr><td class="nm" data-label="成員">${esc(pname(id))}</td>` +
+                    `<tr><td class="nm" data-label="成員">${nameTag(id)}</td>` +
                     `<td class="r" data-label="待開始">${c('todo')}</td>` +
                     `<td class="r" data-label="進行中">${c('doing')}</td>` +
                     `<td class="r" data-label="已完成">${c('done')}</td></tr>`
@@ -4027,7 +4032,8 @@
         let body = ''
         if (tab === 'people') {
           const q = K.q.trim().toLowerCase()
-          const list = DB.people.filter(
+          const live = DB.people.filter((p) => !p.deleted)
+          const list = live.filter(
             (p) =>
               (K.f === 'all' || (K.f === 'on' ? p.active : !p.active)) &&
               (!q ||
@@ -4041,9 +4047,9 @@
               'pf',
               '狀態',
               [
-                ['all', '全部', DB.people.length],
-                ['on', '啟用中', DB.people.filter((p) => p.active).length],
-                ['off', '已停用', DB.people.filter((p) => !p.active).length],
+                ['all', '全部', live.length],
+                ['on', '啟用中', live.filter((p) => p.active).length],
+                ['off', '已停用', live.filter((p) => !p.active).length],
               ],
               K.f,
             ) +
@@ -4234,7 +4240,7 @@
             obj: `${esc(x.name)}（${esc(x.acct)}）`,
             body:
               '<p>刪除後<b>無法復原</b>：他的聯絡資料會清除並永久停用，並移出所有專案。</p>' +
-              '<p class="muted small">他做過的查核結果、照片、報告與操作紀錄會保留，歷史紀錄中他顯示為「已刪除人員」。</p>' +
+              '<p class="muted small">他做過的查核結果、照片、報告與操作紀錄會保留當時的姓名，姓名旁會標示「已刪除」。</p>' +
               `<div class="field"><label for="f-acctIn">輸入帳號名稱 <b>${esc(x.acct)}</b> 以確認刪除</label>` +
               `<input type="text" id="f-acctIn" name="acctIn" autocomplete="off" aria-describedby="acctIn-h" ` +
               `data-gate="#btn-delp" data-eq="${esc(x.acct)}">` +
@@ -5225,7 +5231,7 @@
           log('刪除人員', old)
           flash(
             'success',
-            `已刪除 ${esc(old)}，並移出所有專案。他做過的紀錄會保留，歷史紀錄中他顯示為「已刪除人員」。`,
+            `已刪除 ${esc(old)}，並移出所有專案。他做過的查核結果、照片、報告與操作紀錄會保留當時的姓名，姓名旁會標示「已刪除」。`,
             true,
           )
           reset()
