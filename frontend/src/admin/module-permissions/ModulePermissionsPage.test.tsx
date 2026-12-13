@@ -4001,7 +4001,9 @@ describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
       .map((button) => button.textContent)
     expect(labels).toEqual(['取消', '確認收回'])
     // 預設焦點在取消；Esc 等同取消、不送出。
-    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus(),
+    )
     fireEvent.keyDown(box, { key: 'Escape' })
     await waitFor(() =>
       expect(
@@ -4074,6 +4076,44 @@ describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
     pickProfile('主管')
     fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
     expect(screen.getByLabelText('加入專案（可略過）')).toBeDisabled()
+  })
+
+  it('必填欄位有紅色星號、required 與 aria-required；選填欄位沒有', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    for (const label of ['帳號名稱', '姓名', '電子郵件']) {
+      const input = screen.getByLabelText(label)
+      expect(input).toBeRequired()
+      expect(input).toHaveAttribute('aria-required', 'true')
+      const mark = document
+        .querySelector(`label[for="${input.id}"]`)!
+        .querySelector('.required-mark')
+      expect(mark).toHaveAttribute('aria-hidden', 'true')
+    }
+    for (const label of ['公司']) {
+      const field = screen.getByLabelText(label)
+      expect(field).not.toBeRequired()
+      expect(field).not.toHaveAttribute('aria-required')
+      expect(
+        document
+          .querySelector(`label[for="${field.id}"]`)!
+          .querySelector('.required-mark'),
+      ).toBeNull()
+    }
+    await fillIdentity('required.marks')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    const job = screen.getByRole('combobox', { name: '選擇職務' })
+    expect(job).toBeRequired()
+    expect(job).toHaveAttribute('aria-required', 'true')
+    expect(
+      document
+        .querySelector(`label[for="${job.id}"]`)!
+        .querySelector('.required-mark'),
+    ).toHaveAttribute('aria-hidden', 'true')
+    pickProfile('內業規劃')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
+    const project = screen.getByLabelText('加入專案（可略過）')
+    expect(project).not.toBeRequired()
   })
 
   it('步驟列以 data-state 標示已完成、目前與未到', async () => {

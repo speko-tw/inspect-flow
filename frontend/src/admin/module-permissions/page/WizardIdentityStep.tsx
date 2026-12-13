@@ -57,6 +57,8 @@ export function WizardIdentityStep({
           {(control) => (
             <Input
               {...control}
+              aria-required="true"
+              required
               aria-describedby={[
                 control['aria-describedby'],
                 'wizard-username-hint',
@@ -81,6 +83,8 @@ export function WizardIdentityStep({
           {(control) => (
             <Input
               {...control}
+              aria-required="true"
+              required
               value={values.name}
               disabled={locked}
               onChange={(event) => onChange('name', event.target.value)}
@@ -96,6 +100,8 @@ export function WizardIdentityStep({
           {(control) => (
             <Input
               {...control}
+              aria-required="true"
+              required
               type="email"
               value={values.email}
               disabled={locked}

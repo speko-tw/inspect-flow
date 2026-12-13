@@ -25,7 +25,7 @@ export function WizardProfileStep({
   const selected = PROFILE_OPTIONS.find((option) => option.id === profile)
   return (
     <>
-      <FormField id="wizard-profile" label="選擇職務">
+      <FormField id="wizard-profile" label="選擇職務" required>
         {(control) => (
           <select
             {...control}
@@ -37,7 +37,9 @@ export function WizardProfileStep({
               .filter(Boolean)
               .join(' ')}
             aria-invalid={profileError ? true : undefined}
+            aria-required="true"
             disabled={locked}
+            required
             value={profile ?? ''}
             onChange={(event) => {
               const next = PROFILE_OPTIONS.find(
