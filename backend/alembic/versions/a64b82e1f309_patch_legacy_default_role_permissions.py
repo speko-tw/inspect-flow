@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
+from sqlalchemy.engine import RowMapping
 
 from alembic import op
 
@@ -198,7 +199,7 @@ def _timestamp() -> datetime:
 
 def _find_roles_to_patch(
     connection,
-) -> list[tuple[object, set[str], set[str]]]:
+) -> list[tuple[RowMapping, set[str], set[str]]]:
     """Return only roles whose complete stored shape matches a frozen set."""
     patches = []
     for name, assignable, external_allowed, old_sets, target in _ROLE_PATCHES:
