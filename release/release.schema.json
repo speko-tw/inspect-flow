@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InspectFlow release.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "version",
+    "commit",
+    "previous",
+    "image",
+    "alembic",
+    "tables",
+    "compose",
+    "audit_events",
+    "audit_events_source"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "previous": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag", "version", "commit"],
+      "properties": {
+        "tag": { "type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+$" },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "tag", "digest"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9./-]+$" },
+        "tag": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$" },
+        "digest": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "alembic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["head", "previous_head", "has_migration", "new_revisions"],
+      "properties": {
+        "head": { "type": "string", "pattern": "^[0-9a-f]+$" },
+        "previous_head": { "type": "string", "pattern": "^[0-9a-f]+$" },
+        "has_migration": { "type": "boolean" },
+        "new_revisions": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9a-f]+$" }
+        }
+      }
+    },
+    "tables": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["new", "removed", "may_change_rows"],
+      "properties": {
+        "new": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "expected_rows", "reason"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "expected_rows": { "type": "integer", "minimum": 0 },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+        },
+        "may_change_rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["table", "reason"],
+            "properties": {
+              "table": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "reason": { "type": "string", "pattern": "\\S" }
+            }
+          }
+        }
+      }
+    },
+    "compose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_changes",
+        "services_added",
+        "services_removed",
+        "services_changed",
+        "services"
+      ],
+      "properties": {
+        "has_changes": { "type": "boolean" },
+        "services_added": { "type": "array", "items": { "type": "string" } },
+        "services_removed": { "type": "array", "items": { "type": "string" } },
+        "services_changed": {
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        },
+        "services": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "image",
+              "read_only",
+              "tmpfs",
+              "cap_drop",
+              "security_opt",
+              "mounts",
+              "environment_names"
+            ],
+            "properties": {
+              "image": { "type": "string" },
+              "read_only": { "type": "boolean" },
+              "tmpfs": { "type": "array", "items": { "type": "string" } },
+              "cap_drop": { "type": "array", "items": { "type": "string" } },
+              "security_opt": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "mounts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["type", "target", "read_only"],
+                  "properties": {
+                    "type": { "type": "string" },
+                    "source": { "type": "string" },
+                    "target": { "type": "string" },
+                    "read_only": { "type": "boolean" }
+                  }
+                }
+              },
+              "environment_names": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "audit_events_source": { "enum": ["ref", "absent"] },
+    "audit_events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_type",
+          "entity_type",
+          "description",
+          "fields",
+          "conditions"
+        ],
+        "properties": {
+          "event_type": { "type": "string", "pattern": "^[a-z_]+\\.[a-z_]+$" },
+          "entity_type": { "type": "string" },
+          "description": { "type": "string" },
+          "fields": { "type": "array", "items": { "type": "string" } },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "equals", "meaning"],
+              "properties": {
+                "field": { "type": "string" },
+                "equals": { "type": "string" },
+                "meaning": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

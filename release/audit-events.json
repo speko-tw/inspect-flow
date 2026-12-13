@@ -1,0 +1,27 @@
+{
+  "events": [
+    {
+      "event_type": "user.active_changed",
+      "entity_type": "user",
+      "description": "帳號啟用狀態改變；外部協作者到期時由系統自動停用。",
+      "fields": ["after.is_active", "after.reason"],
+      "conditions": [
+        {
+          "field": "after.reason",
+          "equals": "account_expired",
+          "meaning": "帳號到期日已過，系統自動停用（系統事件）"
+        }
+      ]
+    },
+    {
+      "event_type": "user.account_expiry_changed",
+      "entity_type": "user",
+      "description": "管理者變更帳號到期日；身分轉換連帶清除到期日時也會寫入。",
+      "fields": [
+        "before.account_expires_on",
+        "after.account_expires_on"
+      ],
+      "conditions": []
+    }
+  ]
+}

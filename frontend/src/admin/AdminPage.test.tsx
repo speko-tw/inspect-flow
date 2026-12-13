@@ -14,6 +14,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import AdminPage from './AdminPage'
+import { companySubResourceResponse } from './companyTestFixtures'
 import { preloadLazyRoutes } from '../testing/preloadRoutes'
 import {
   managementErrorMessage,
@@ -360,19 +361,11 @@ function managementFetch({
       if (userPath && method === 'GET') {
         return Response.json(rows.find((user) => user.id === userPath[1]))
       }
-      if (parsed.pathname.endsWith('/report-profile') && method === 'GET') {
-        return Response.json({
-          tax_id: null,
-          report_name: null,
-          report_name_en: null,
-          address: null,
-          phone: null,
-          fax: null,
-          email: null,
-          website: null,
-          has_logo: false,
-        })
-      }
+      const companySubResource = companySubResourceResponse(
+        parsed.pathname,
+        method,
+      )
+      if (companySubResource) return companySubResource
       if (parsed.pathname === '/api/v1/companies' && method === 'GET') {
         const query = parsed.searchParams.get('q')?.toLowerCase() ?? ''
         const filtered = companies.filter((row) =>
@@ -698,7 +691,17 @@ describe('admin user and company pages', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['總覽', '任務', '專案', '範本', '帳號', '公司', '角色', '紀錄'])
+    ).toEqual([
+      '總覽',
+      '任務',
+      '專案',
+      '範本',
+      '帳號',
+      '公司',
+      '工項類別',
+      '角色',
+      '紀錄',
+    ])
     expect(within(nav).getByRole('link', { name: '帳號' })).toHaveAttribute(
       'href',
       '/accounts',
@@ -753,9 +756,9 @@ describe('admin user and company pages', () => {
     renderAdmin('/companies')
     fireEvent.click(await screen.findByRole('link', { name: '示範公司' }))
     fireEvent.click(
-      await screen.findByRole('button', { name: '修改公司名稱' }),
+      await screen.findByRole('button', { name: '修改基本資料' }),
     )
-    fireEvent.change(screen.getByLabelText('公司名稱'), {
+    fireEvent.change(screen.getByLabelText(/^簡稱/), {
       target: { value: '更新公司' },
     })
     const event = new Event('beforeunload', { cancelable: true })
@@ -2543,6 +2546,11 @@ describe('admin user and company pages', () => {
         const url = String(input)
         const parsed = new URL(url, 'http://testserver')
         const method = init?.method ?? 'GET'
+        const companySubResource = companySubResourceResponse(
+          parsed.pathname,
+          method,
+        )
+        if (companySubResource) return companySubResource
         if (parsed.pathname === '/api/v1/companies' && method === 'GET') {
           return Response.json({ items: rows, next_cursor: null })
         }
@@ -2597,12 +2605,12 @@ describe('admin user and company pages', () => {
     fireEvent.click(await screen.findByRole('link', { name: '示範公司' }))
 
     fireEvent.click(
-      await screen.findByRole('button', { name: '修改公司名稱' }),
+      await screen.findByRole('button', { name: '修改基本資料' }),
     )
-    fireEvent.change(screen.getByLabelText('公司名稱'), {
+    fireEvent.change(screen.getByLabelText(/^簡稱/), {
       target: { value: '更新後公司' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存公司名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存基本資料' }))
     expect(
       await screen.findByRole('heading', { name: '更新後公司' }),
     ).toBeInTheDocument()
@@ -2610,6 +2618,8 @@ describe('admin user and company pages', () => {
     const deactivate = screen.getAllByRole('button', { name: '停用公司' })[0]
     // 停用的觸發鈕用外框紅，實心紅只留給確認框內的確認鈕。
     expect(deactivate).toHaveClass('btn-danger-outline')
+    // 基本資料儲存完成、區塊鎖解除後才能操作停用。
+    await waitFor(() => expect(deactivate).toBeEnabled())
     fireEvent.click(deactivate)
     expect(
       await screen.findByText(
