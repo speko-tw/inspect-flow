@@ -2,7 +2,13 @@
 // 用完整的 `App` 與路由驗證，後端以 fetch 替身模擬：格式不對的 id 回 422、
 // 不存在的回 404、無權限的回 403（無權限頁維持原樣）。
 
-import { act, render, screen } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { DataMemoryRouter } from './testing/DataMemoryRouter'
 import {
   afterEach,
@@ -325,10 +331,8 @@ describe('任務 id 無效或不存在', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回首頁' })).toHaveAttribute(
-      'href',
-      '/tasks',
-    )
+    // 回首頁改為空狀態的唯一動作「前往我的首頁」（UDS-R37）。
+    expect(screen.getByRole('button', { name: '前往我的首頁' })).toBeVisible()
   })
 
   it('同時有內業權限的帳號：找不到任務時回首頁連到落點', async () => {
@@ -338,9 +342,12 @@ describe('任務 id 無效或不存在', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這筆任務' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回首頁' })).toHaveAttribute(
-      'href',
-      '/projects',
+    fireEvent.click(screen.getByRole('button', { name: '前往我的首頁' }))
+    // 有內業權限的帳號落點是專案頁，找不到的提示隨之離開。
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', { name: '找不到這筆任務' }),
+      ).toBeNull(),
     )
   })
 })
