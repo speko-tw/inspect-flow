@@ -24,7 +24,7 @@ from app.models import (
 )
 from app.services.access_summary import summarize_access
 from app.services.permissions import calculate_effective_access
-from tests.db.conftest import create_root_user_with_company
+from tests.db.conftest import create_root_user_with_company, make_system_admin
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -149,6 +149,16 @@ def test_template_admin_conversion_preserves_internal_and_external_read(
     finally:
         old_engine.dispose()
 
+    command.upgrade(_cfg(), "b1034c0a1d2e")
+    engine = create_engine_from_settings(db_url)
+    try:
+        with Session(engine) as session:
+            assert session.scalars(select(AuditLog)).all() == []
+            system = create_root_user_with_company(session, "M579SYS")
+            make_system_admin(system)
+            session.commit()
+    finally:
+        engine.dispose()
     command.upgrade(_cfg(), "head")
     engine = create_engine_from_settings(db_url)
     try:
@@ -227,7 +237,6 @@ def test_template_admin_conversion_preserves_internal_and_external_read(
             ).all()
             assert len(external_permissions) == 1
             assert external_permissions[0].source == "backfill"
-            assert session.scalars(select(AuditLog)).all() == []
     finally:
         engine.dispose()
 
@@ -325,7 +334,7 @@ def test_downgrade_rejects_internal_backfill_without_changes(db_url):
     finally:
         old_engine.dispose()
 
-    command.upgrade(_cfg(), "head")
+    command.upgrade(_cfg(), _CONVERSION_REVISION)
     command.downgrade(_cfg(), _CONVERSION_REVISION)
     _assert_downgrade_rejected_without_changes(
         db_url, manager_id, ("template.manage", "backfill")
@@ -352,7 +361,7 @@ def test_downgrade_rejects_external_manual_use_without_changes(db_url):
     finally:
         old_engine.dispose()
 
-    command.upgrade(_cfg(), "head")
+    command.upgrade(_cfg(), _CONVERSION_REVISION)
     command.downgrade(_cfg(), _CONVERSION_REVISION)
     _assert_downgrade_rejected_without_changes(
         db_url, external_id, ("template.use", "manual")
