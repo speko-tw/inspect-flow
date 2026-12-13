@@ -1,4 +1,5 @@
 import { withBasePath } from './basePath'
+import { noteOutage, outageKindOf } from './maintenance/maintenanceState'
 
 // 共用 HTTP 層：JSON 請求、錯誤 envelope 解析、游標分頁與錯誤文案。
 //
@@ -117,6 +118,12 @@ export async function request<T>(
     } catch {
       // 非 JSON 錯誤回應以狀態碼處理。
     }
+    noteOutage(
+      response.status,
+      code,
+      details,
+      response.headers?.get?.('Retry-After'),
+    )
     const error = new ErrorClass(response.status, code, details)
     if (fields !== undefined) error.fields = fields
     throw error
@@ -170,6 +177,12 @@ export const SESSION_EXPIRED_EVENT = 'inspectflow:session-expired'
 export const FORBIDDEN_MESSAGE = '你沒有權限執行這項操作。'
 export const SERVER_ERROR_MESSAGE = '伺服器暫時無法處理，請稍後再試。'
 export const GENERIC_FAILURE_MESSAGE = '操作失敗，請稍後再試。'
+/** 代理維護頁（503）：請求沒有到達 app，內容一定沒有儲存。 */
+export const MAINTENANCE_MESSAGE =
+  '系統維護中，這項操作沒有送出，內容尚未儲存。恢復後請再操作一次。'
+/** 代理連不上 app（502／504）：寫入有可能已經完成，要先確認。 */
+export const UPSTREAM_UNAVAILABLE_MESSAGE =
+  '暫時連不上伺服器，這項操作可能沒有完成。恢復後請先確認內容，再決定要不要重做。'
 
 /** 403，或錯誤碼是 `permission.denied`（兩者都代表沒有權限）。 */
 export function isForbidden(error: unknown): boolean {
@@ -191,6 +204,18 @@ export function isNotFound(error: unknown): boolean {
   )
 }
 
+/**
+ * 代理維護或上游中斷（UDS-R40）的就地文案；不是這類錯誤回 `null`。
+ * 不經 `HttpError` 的認證、首次設定等呼叫端也用它，區分「未儲存」與
+ * 「可能沒完成」。
+ */
+export function outageErrorMessage(error: unknown): string | null {
+  const outage = outageKindOf(error)
+  if (outage === 'maintenance') return MAINTENANCE_MESSAGE
+  if (outage === 'upstream') return UPSTREAM_UNAVAILABLE_MESSAGE
+  return null
+}
+
 export interface ErrorMessageOptions {
   /** 各頁自己的 `error.code` 特例；優先於狀態碼對應。 */
   codes?: Record<string, string>
@@ -200,7 +225,8 @@ export interface ErrorMessageOptions {
 
 /**
  * 錯誤文案對應表：非 HTTP 錯誤＝網路問題；401＝登入失效；
- * 403／`permission.denied`＝沒有權限；5xx＝伺服器暫時無法處理。
+ * 403／`permission.denied`＝沒有權限；代理維護或上游中斷（UDS-R40）有專屬
+ * 文案；其他 5xx＝伺服器暫時無法處理。
  * 各頁只用 `codes`、`fallback` 覆寫自己的特例。
  */
 export function httpErrorMessage(
@@ -211,6 +237,8 @@ export function httpErrorMessage(
   if (error.code && options.codes?.[error.code]) {
     return options.codes[error.code]
   }
+  const outage = outageErrorMessage(error)
+  if (outage) return outage
   if (error.status === 401) return SESSION_EXPIRED_MESSAGE
   if (isForbidden(error)) return FORBIDDEN_MESSAGE
   if (error.status >= 500) return SERVER_ERROR_MESSAGE

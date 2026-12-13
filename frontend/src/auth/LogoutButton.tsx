@@ -7,6 +7,7 @@
 
 import { useState } from 'react'
 
+import { outageErrorMessage } from '../http'
 import { logout } from './api'
 import { useCurrentUser } from './useCurrentUser'
 import { NAV_LABELS } from '../layout/navigationLabels'
@@ -24,18 +25,20 @@ export default function LogoutButton({
 } = {}) {
   const { clear } = useCurrentUser()
   const [loggingOut, setLoggingOut] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
 
   async function handleClick() {
     setLoggingOut(true)
-    setError(false)
+    setError('')
     onErrorChange?.(null)
     try {
       await logout()
       clear()
-    } catch {
-      setError(true)
-      onErrorChange?.(ERROR_MESSAGE)
+    } catch (caught) {
+      // UDS-R40：代理維護或上游中斷時說明原因（登出沒有完成）。
+      const message = outageErrorMessage(caught) ?? ERROR_MESSAGE
+      setError(message)
+      onErrorChange?.(message)
       setLoggingOut(false)
     }
   }
@@ -45,7 +48,7 @@ export default function LogoutButton({
       <button type="button" onClick={handleClick} disabled={loggingOut}>
         {NAV_LABELS.logout}
       </button>
-      {error && !onErrorChange && <p role="alert">{ERROR_MESSAGE}</p>}
+      {error && !onErrorChange && <p role="alert">{error}</p>}
     </>
   )
 }

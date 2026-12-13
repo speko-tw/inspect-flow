@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 
+import { outageErrorMessage } from '../http'
 import { SettingsSuggestionsSection } from '../admin/templates/suggestions'
 import { FormGroup } from '../components'
 import { APPEARANCE_LABELS } from '../terms'
@@ -38,8 +39,14 @@ export default function AppearanceSettings() {
     try {
       await savePreference(value)
       setSaved(true)
-    } catch {
-      setError('外觀儲存失敗，已回復原設定。請再試一次。')
+    } catch (caught) {
+      // UDS-R40：維護中沒有儲存；上游中斷時可能沒完成。兩者都已回復畫面。
+      const outage = outageErrorMessage(caught)
+      setError(
+        outage
+          ? `${outage}已回復原設定。`
+          : '外觀儲存失敗，已回復原設定。請再試一次。',
+      )
     } finally {
       inFlight.current = false
       setBusy(false)
