@@ -19,15 +19,16 @@ export function PermissionBundlesCard({
   return (
     <Card>
       <h2>套用權限組合</h2>
-      <ul>
+      <ul className="permission-bundle-list">
         {bundles.map((bundle) => (
           <li className="permission-bundle-row" key={bundle.id}>
             <span>{bundle.name}</span>{' '}
             <Button
               disabled={!selectedUser || busy}
               onClick={() => onApply(bundle)}
+              type="button"
             >
-              套用
+              套用{bundle.name}
             </Button>
             {operationFeedback(`bundle:${bundle.id}`)}
           </li>

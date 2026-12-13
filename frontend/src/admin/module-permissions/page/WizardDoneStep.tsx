@@ -4,6 +4,7 @@ import TemporaryPassword from '../../TemporaryPassword'
 /**
  * 新增帳號精靈的完成頁。臨時密碼離開頁面就看不到，所以放在標題
  * 正下方、最先看到的位置；重新套用職務時沒有密碼可顯示。
+ * 按鈕列依 UDS-R24：退出類在左、唯一的主要動作在最右。
  */
 export function WizardDoneStep({
   existingAccount,
@@ -43,11 +44,19 @@ export function WizardDoneStep({
           ? '下一步可以查看此人的能力摘要。'
           : '下一步可以新增另一個帳號，或查看這個帳號的能力摘要。'}
       </p>
-      {!existingAccount && (
-        <Button onClick={onStartAnother}>新增另一個帳號</Button>
-      )}
-      <Button onClick={onBackToList}>回清單</Button>
-      <Button onClick={onViewCreated}>查看這個帳號的能力</Button>
+      <div className="wizard-done-actions">
+        <Button onClick={onBackToList} type="button">
+          返回帳號清單
+        </Button>
+        {!existingAccount && (
+          <Button onClick={onStartAnother} type="button">
+            新增另一個帳號
+          </Button>
+        )}
+        <Button onClick={onViewCreated} type="button" variant="primary">
+          查看這個帳號的能力
+        </Button>
+      </div>
     </section>
   )
 }

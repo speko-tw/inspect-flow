@@ -24,7 +24,7 @@ export function DelegationCard({
       <p>收回委派不會移除對方已授予帳號的權限。</p>
       {selectedUser &&
         DELEGABLE_MODULES.map((module) => (
-          <div key={module}>
+          <div className="permission-checklist" key={module}>
             <label>
               <input
                 disabled={accessLoadedFor !== selectedUser}

@@ -1,16 +1,30 @@
+/* B9b：新增帳號精靈、既有帳號的模組權限與委派者視圖（UDS-R23～R39）。
+   圓角只用 4／8／12，結構間距只用 4／8／12／16／20／24／32。 */
+
+/* ---- 診斷補救的候選角色：單選清單，選中有 ✓、2px 主色框與粗體 ---- */
 .role-candidate {
   display: grid;
   gap: var(--space-2);
   margin-block: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-lg);
+}
+
+.role-candidate:has(input:checked) {
+  padding: calc(var(--space-3) - 1px);
+  border: 2px solid var(--color-selection);
+}
+
+.role-candidate:has(input:checked) strong::before {
+  content: '✓ ' / '';
 }
 
 .role-candidate > label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 44px;
 }
 
 .role-candidate > p {
@@ -18,8 +32,26 @@
   font-weight: 600;
 }
 
+/* ---- 進階設定：摘要列命中區 44，內容是獨立功能區 ---- */
 .permission-advanced-settings {
   margin-block: var(--space-4);
+}
+
+.permission-advanced-settings > summary,
+.wizard-more-details > summary {
+  /* list-item 才保留原生三角；行高撐出 44 的命中區。 */
+  display: list-item;
+  min-height: 44px;
+  line-height: 44px;
+  color: var(--color-link);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.permission-bundle-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .permission-bundle-row {
@@ -41,25 +73,245 @@
   }
 }
 
-/* 精靈的上一步／下一步與上方欄位拉開距離，主要按鈕才不會貼著輸入框。 */
-.wizard-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  margin-block-start: var(--space-5);
-  margin-block-end: var(--space-3);
+/* 卡片裡的欄位群組不再畫第二層框（UDS-R29：面板內不放多餘的結構面板）。 */
+.permission-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-/* 「檢查」緊接在下拉選單後面，補上與欄位的間距。 */
-.permission-check-button {
+.permission-fieldset > legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+/* ---- 權限勾選：每列命中區 ≥ 44，電腦與手機相同（UDS-R39） ---- */
+.permission-checklist label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+/* 表單底部按鈕列：與上方欄位留距，主要鈕靠右對齊欄寬（UDS-R24）。 */
+.permission-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
   margin-block-start: var(--space-4);
 }
 
+.permission-diagnostic-form {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+/* 「重新套用職務」是次要動作，說明文字放在它下方，不與它搶位置。 */
+.permission-job-reapply {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.permission-job-reapply > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+/* ---- 精靈步驟列：目前步驟粗體加底線，已完成步驟加 ✓ ---- */
 .wizard-steps {
   margin-block-end: var(--space-4);
 }
 
 .wizard-steps [aria-current='step'] {
   font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.wizard-steps [data-state='done']::before {
+  content: '✓ ' / '';
+}
+
+/* ---- 確認步驟：唯讀資料用 description list ---- */
+.wizard-confirmation {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.wizard-confirmation > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.wizard-confirmation dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.wizard-confirmation dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .wizard-confirmation > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+/* ---- 職務選項：單選清單，選中 ✓＋2px 主色框＋粗體 ---- */
+.wizard-profile-group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wizard-profile-group > legend {
+  padding: 0;
+  margin-block-end: var(--space-3);
+  font-weight: 700;
+}
+
+/* 全域的 label:has(> input[type='radio']) 是 flex、置中；這裡要上對齊的
+   兩欄格線，所以選擇器補到比它高。 */
+label.wizard-profile-option:has(> input[type='radio']) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  min-height: 72px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+label.wizard-profile-option:has(> input[type='radio']:checked) {
+  padding: calc(var(--space-3) - 1px) calc(var(--space-4) - 1px);
+  border: 2px solid var(--color-selection);
+}
+
+label.wizard-profile-option:has(> input[type='radio']:disabled) {
+  cursor: default;
+}
+
+.wizard-profile-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wizard-profile-option:has(input:checked) strong::before {
+  content: '✓ ' / '';
+}
+
+.wizard-profile-text small {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.wizard-block-reason {
+  margin-block: var(--space-4) 0;
+}
+
+/* ---- 精靈操作列（UDS-R24 專用配置） ----
+   電腦：取消與上一步靠左組、前進靠右；手機：底部 sticky 列，
+   上一步與前進 1:2，第一步只有前進鈕，不放第三顆取消。 */
+.bottom-bar.wizard-bottom-bar {
+  justify-content: space-between;
+  margin-block-start: var(--space-6);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.wizard-exit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wizard-forward {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wizard-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-start: var(--space-6);
+}
+
+@media (max-width: 40rem) {
+  .bottom-bar.wizard-bottom-bar {
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-3) var(--space-4);
+    padding-bottom: calc(var(--space-3) + var(--bottom-bar-safe-area));
+    border-top: 1px solid var(--color-border);
+    background: var(--color-bg-surface);
+  }
+
+  .wizard-cancel {
+    display: none;
+  }
+
+  .wizard-bottom-bar[data-first-step='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wizard-bottom-bar[data-first-step='true'] .wizard-exit {
+    display: none;
+  }
+
+  .wizard-exit > .btn,
+  .wizard-forward > .btn {
+    width: 100%;
+  }
+
+  .wizard-exit,
+  .wizard-forward {
+    display: grid;
+  }
+
+  .wizard-done-actions {
+    display: grid;
+    justify-content: stretch;
+  }
+}
+
+/* 診斷結果：共用樣式會把訊息前綴掛在第一個區塊子元素（這裡是清單）的
+   ::before，清單若是一般區塊，前綴會自成一行。改成兩欄格線：前綴在左欄，
+   每個項目在右欄。 */
+.diagnostic-result-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diagnostic-result-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  align-items: center;
+  gap: var(--space-2);
 }

@@ -570,11 +570,11 @@ async function createAccountThroughWizard(
   fireEvent.change(screen.getByLabelText('電子郵件'), {
     target: { value: email },
   })
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+  fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
   if (expectSuccess) {
     await screen.findByRole('heading', { level: 1, name })
   }

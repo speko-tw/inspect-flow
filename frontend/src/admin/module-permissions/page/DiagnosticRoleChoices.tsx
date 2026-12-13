@@ -40,7 +40,7 @@ export function DiagnosticRoleChoices({
     <section aria-label="可選專案角色">
       <h3>可補上的專案角色</h3>
       {safeCandidateRole ? (
-        <Button disabled={busy} onClick={onRepair}>
+        <Button disabled={busy} onClick={onRepair} type="button">
           補上「現場工程師」角色
         </Button>
       ) : (
@@ -71,6 +71,7 @@ export function DiagnosticRoleChoices({
             <Button
               disabled={busy || !selectedCandidateRole}
               onClick={onRepair}
+              type="button"
             >
               指派所選角色
             </Button>

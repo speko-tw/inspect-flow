@@ -1,3 +1,54 @@
-.account-created-result > p:last-child {
+/* UDS-R38：頁標題列。電腦主要動作靠右，手機放在標題下並全寬。 */
+.people-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.people-page-header > h1 {
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .people-page-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+}
+
+.account-created-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-4);
+}
+
+/* UDS-R32：搜尋框與搜尋鈕同列，輸入欄吃掉剩餘寬度。 */
+/* 全域 form 是可換行、子元素各佔一列；這裡用更高的特異性改回同列。 */
+form.people-account-search {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  max-width: none;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+form.people-account-search > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.people-load-more {
   margin-block-start: var(--space-4);
+}
+
+form.people-account-search > button {
+  flex: none;
+  white-space: nowrap;
 }

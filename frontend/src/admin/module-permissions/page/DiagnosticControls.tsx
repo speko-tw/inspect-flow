@@ -1,4 +1,5 @@
-import { Button } from '../../../components'
+import { Button, FormField } from '../../../components'
+import { Notice } from '../../../ui/Notice'
 import type { Project } from '../../projects/api'
 
 /** 診斷時需要先選專案的操作類型。 */
@@ -8,7 +9,8 @@ export function diagnosticNeedsProject(action: string): boolean {
 
 /**
  * 診斷表單的輸入區：要檢查的操作、專案（部分操作才需要）、
- * 專案選項載入失敗的重試，以及「檢查」按鈕。
+ * 專案選項載入失敗的重試，以及「檢查帳號權限」按鈕。
+ * 檢查只讀取不寫入，所以按鈕是次要層級，不與頁面其他主要動作競爭。
  */
 export function DiagnosticControls({
   diagnosticAction,
@@ -34,55 +36,61 @@ export function DiagnosticControls({
   onCheck: () => void
 }) {
   return (
-    <>
-      <label>
-        要檢查的操作
-        <select
-          value={diagnosticAction}
-          onChange={(event) => onActionChange(event.target.value)}
-        >
-          <option value="task-list">查看任務清單</option>
-          <option value="create-project">建立專案</option>
-          <option value="template">管理範本庫</option>
-          <option value="members">管理專案成員</option>
-        </select>
-      </label>
-      {diagnosticNeedsProject(diagnosticAction) && (
-        <label>
-          專案
+    <div className="permission-diagnostic-form">
+      <FormField id="diagnostic-action" label="要檢查的操作">
+        {(control) => (
           <select
-            value={diagnosticProject}
-            disabled={projectOptionsStatus !== 'ready'}
-            onChange={(event) => onProjectChange(event.target.value)}
+            {...control}
+            value={diagnosticAction}
+            onChange={(event) => onActionChange(event.target.value)}
           >
-            <option value="" disabled={projectOptionsStatus !== 'ready'}>
-              {projectOptionsStatus === 'error'
-                ? '無法載入專案'
-                : projectOptionsStatus !== 'ready'
-                  ? '載入專案中…'
-                  : '選擇專案'}
-            </option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.project_code}／{project.name}
-              </option>
-            ))}
+            <option value="task-list">查看任務清單</option>
+            <option value="create-project">建立專案</option>
+            <option value="template">管理範本庫</option>
+            <option value="members">管理專案成員</option>
           </select>
-        </label>
+        )}
+      </FormField>
+      {diagnosticNeedsProject(diagnosticAction) && (
+        <FormField id="diagnostic-project" label="專案">
+          {(control) => (
+            <select
+              {...control}
+              value={diagnosticProject}
+              disabled={projectOptionsStatus !== 'ready'}
+              onChange={(event) => onProjectChange(event.target.value)}
+            >
+              <option value="" disabled={projectOptionsStatus !== 'ready'}>
+                {projectOptionsStatus === 'error'
+                  ? '無法載入專案'
+                  : projectOptionsStatus !== 'ready'
+                    ? '載入專案中…'
+                    : '選擇專案'}
+              </option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.project_code}／{project.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
       )}
       {projectOptionsStatus === 'error' && (
         <div>
-          <p role="alert">專案選項載入失敗：{projectOptionsError}</p>
-          <Button onClick={onReloadProjects}>重新載入專案選項</Button>
+          <Notice autoReveal={false} variant="error">
+            專案選項載入失敗：{projectOptionsError}
+          </Notice>
+          <Button onClick={onReloadProjects} type="button">
+            重新載入專案選項
+          </Button>
         </div>
       )}
-      <Button
-        className="permission-check-button"
-        disabled={checkDisabled}
-        onClick={onCheck}
-      >
-        檢查
-      </Button>
-    </>
+      <div className="permission-form-actions">
+        <Button disabled={checkDisabled} onClick={onCheck} type="button">
+          檢查帳號權限
+        </Button>
+      </div>
+    </div>
   )
 }

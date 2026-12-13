@@ -222,7 +222,7 @@ describe('PeoplePage', () => {
 
     const input = await screen.findByRole('textbox', { name: '搜尋帳號' })
     fireEvent.change(input, { target: { value: 'field.member' } })
-    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    fireEvent.click(screen.getByRole('button', { name: '搜尋帳號' }))
 
     expect(await screen.findByRole('link', { name: '林沐青' })).toBeVisible()
     expect(peopleApiMock.request).toHaveBeenCalledWith(
@@ -417,3 +417,175 @@ function RouteProbe() {
     </>
   )
 }
+
+describe('B9b 帳號頁的新設計行為', () => {
+  beforeEach(() => {
+    peopleApiMock.isAdmin = true
+    peopleApiMock.request.mockReset()
+  })
+
+  it('頁級唯一的主要動作在標題列內，與標題同一列', () => {
+    peopleApiMock.request.mockResolvedValue({ items: [] })
+    render(
+      <DataMemoryRouter initialEntries={['/accounts']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    const header = screen
+      .getByRole('heading', { name: '帳號' })
+      .closest('.people-page-header') as HTMLElement
+    expect(header).not.toBeNull()
+    const primary = screen.getByRole('link', { name: '新增帳號' })
+    expect(header).toContainElement(primary)
+    expect(document.querySelectorAll('.btn-primary')).toHaveLength(1)
+  })
+
+  it('新增帳號頁：返回帳號清單在頁首最上方，標題列沒有第二個主要動作', () => {
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    const back = screen.getByRole('link', { name: '返回帳號清單' })
+    const title = screen.getByRole('heading', { name: '新增帳號' })
+    expect(
+      back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByRole('link', { name: '新增帳號' })).toBeNull()
+  })
+
+  it('建立完成後的「新增另一個帳號」是次要連結，用詞與精靈完成頁一致', async () => {
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <AccountCreationProvider>
+          <PeoplePage onTemporaryPassword={vi.fn()} />
+        </AccountCreationProvider>
+      </DataMemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '完成建立' }))
+    const link = await screen.findByRole('link', { name: '新增另一個帳號' })
+    expect(link).toHaveClass('btn-secondary')
+    expect(link).not.toHaveClass('btn-primary')
+    expect(screen.queryByText('再新增一個帳號')).toBeNull()
+  })
+
+  it('委派者清單：搜尋無結果顯示條件與「清除搜尋」，清除後回到完整清單', async () => {
+    peopleApiMock.isAdmin = false
+    peopleApiMock.request.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.includes('q=nobody')
+          ? { items: [], next_cursor: null }
+          : {
+              items: [
+                { id: 'p1', username: 'field.other', name_zh: '其他帳號' },
+              ],
+              next_cursor: null,
+            },
+      ),
+    )
+    render(
+      <DataMemoryRouter initialEntries={['/accounts?q=nobody']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    expect(await screen.findByText('找不到符合的帳號')).toBeVisible()
+    expect(screen.getByText('目前的搜尋條件：nobody')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '清除搜尋' }))
+    expect(await screen.findByRole('link', { name: '其他帳號' })).toBeVisible()
+    expect(screen.queryByText('找不到符合的帳號')).toBeNull()
+  })
+
+  it('委派者清單：沒有任何可管理帳號時顯示空狀態，不顯示空表格', async () => {
+    peopleApiMock.isAdmin = false
+    peopleApiMock.request.mockResolvedValue({ items: [], next_cursor: null })
+    render(
+      <DataMemoryRouter initialEntries={['/accounts']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    expect(await screen.findByText('還沒有可管理權限的帳號')).toBeVisible()
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('委派者清單：載入失敗顯示原因與「重新載入」，重新載入會重打同一組條件', async () => {
+    peopleApiMock.isAdmin = false
+    let attempts = 0
+    peopleApiMock.request.mockImplementation(() => {
+      attempts += 1
+      return attempts === 1
+        ? Promise.reject(new Error('boom'))
+        : Promise.resolve({
+            items: [
+              { id: 'p1', username: 'field.other', name_zh: '其他帳號' },
+            ],
+            next_cursor: null,
+          })
+    })
+    render(
+      <DataMemoryRouter initialEntries={['/accounts']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    expect(await screen.findByText('無法載入帳號清單')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '目前無法載入帳號清單，請重試。',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    expect(await screen.findByRole('link', { name: '其他帳號' })).toBeVisible()
+    expect(attempts).toBe(2)
+  })
+
+  it('委派者清單：用表格呈現姓名與帳號，「載入更多帳號」是次要鈕且載入中換進行式', async () => {
+    peopleApiMock.isAdmin = false
+    const more = deferred<{
+      items: Array<{ id: string; username: string; name_zh: string }>
+      next_cursor: null
+    }>()
+    peopleApiMock.request.mockImplementation((path: string) =>
+      path.includes('cursor=')
+        ? more.promise
+        : Promise.resolve({
+            items: [
+              { id: 'p1', username: 'field.other', name_zh: '其他帳號' },
+            ],
+            next_cursor: 'next',
+          }),
+    )
+    render(
+      <DataMemoryRouter initialEntries={['/accounts']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    const table = await screen.findByRole('table', { name: '帳號清單' })
+    expect(
+      Array.from(table.querySelectorAll('th')).map((th) => th.textContent),
+    ).toEqual(['姓名', '帳號'])
+    fireEvent.click(screen.getByRole('button', { name: '載入更多帳號' }))
+    const busy = await screen.findByRole('button', { name: '載入中…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toBeDisabled()
+    more.resolve({
+      items: [{ id: 'p2', username: 'field.two', name_zh: '第二位人員' }],
+      next_cursor: null,
+    })
+    expect(
+      await screen.findByRole('link', { name: '第二位人員' }),
+    ).toBeVisible()
+  })
+
+  it('委派者清單：搜尋框的名稱是視覺隱藏的 label，搜尋鈕說出對象', async () => {
+    peopleApiMock.isAdmin = false
+    peopleApiMock.request.mockResolvedValue({ items: [], next_cursor: null })
+    render(
+      <DataMemoryRouter initialEntries={['/accounts']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    const input = await screen.findByRole('textbox', { name: '搜尋帳號' })
+    const label = document.querySelector('label[for="people-account-search"]')
+    expect(label).toHaveClass('visually-hidden')
+    expect(input.closest('form')).toContainElement(
+      screen.getByRole('button', { name: '搜尋帳號' }),
+    )
+  })
+})

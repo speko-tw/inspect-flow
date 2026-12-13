@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode, RefObject } from 'react'
 import { Button, Card } from '../../../components'
+import { Notice } from '../../../ui/Notice'
 import type { ModulePermission } from '../api'
 
 /** 非管理員（被委派者）看到的權限開通卡片的載入狀態。 */
@@ -24,6 +25,7 @@ export function DelegatedPermissionsCard({
   accessDraft,
   userAccess,
   accessChangeLabel,
+  accessChangeVariant,
   feedback,
   revokePanel,
   onToggle,
@@ -40,6 +42,7 @@ export function DelegatedPermissionsCard({
   accessDraft: string[]
   userAccess: string[]
   accessChangeLabel: string
+  accessChangeVariant: 'primary' | 'danger'
   feedback: ReactNode
   /** 只在收回確認屬於本卡片時傳入。 */
   revokePanel: ReactNode
@@ -56,30 +59,46 @@ export function DelegatedPermissionsCard({
       {catalogErrors}
       {accessLoad.userId === selectedUser && accessLoad.status === 'error' && (
         <>
-          <p role="status">目前無法載入</p>
-          <p role="alert">{accessLoad.error}</p>
-          <Button onClick={onReloadAccess}>重新載入權限</Button>
+          <Notice autoReveal={false} variant="error">
+            <p>目前無法載入</p>
+            <p>{accessLoad.error}</p>
+          </Notice>
+          <Button onClick={onReloadAccess} type="button">
+            重新載入權限
+          </Button>
         </>
       )}
-      <fieldset disabled={busy || !capabilitySummaryReady}>
+      <fieldset
+        className="permission-fieldset"
+        disabled={busy || !capabilitySummaryReady}
+      >
         <legend>可開通的功能</legend>
-        {visiblePermissions.map((item) => (
-          <label key={item.code}>
-            <input
-              checked={accessDraft.includes(item.code)}
-              type="checkbox"
-              onChange={(event) => onToggle(item.code, event.target.checked)}
-            />{' '}
-            {item.description.replace('模組', '功能')}
-          </label>
-        ))}
+        <div className="permission-checklist">
+          {visiblePermissions.map((item) => (
+            <label key={item.code}>
+              <input
+                checked={accessDraft.includes(item.code)}
+                type="checkbox"
+                onChange={(event) => onToggle(item.code, event.target.checked)}
+              />{' '}
+              {item.description.replace('模組', '功能')}
+            </label>
+          ))}
+        </div>
       </fieldset>
       {capabilitySummaryReady &&
         JSON.stringify([...accessDraft].sort()) !==
           JSON.stringify([...userAccess].sort()) && (
-          <Button disabled={busy} onClick={onSubmit}>
-            {accessChangeLabel}
-          </Button>
+          <div className="permission-form-actions">
+            <Button
+              disabled={busy}
+              onClick={onSubmit}
+              type="button"
+              variant={accessChangeVariant}
+            >
+              {accessChangeLabel}
+            </Button>
+          </div>
         )}
       {feedback}
       {revokePanel}

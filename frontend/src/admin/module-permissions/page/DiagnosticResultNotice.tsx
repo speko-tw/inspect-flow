@@ -37,7 +37,7 @@ export function DiagnosticResultNotice({
 }) {
   return (
     <Notice variant="info">
-      <ul>
+      <ul className="diagnostic-result-list">
         {result.nonmember && (
           <li>
             {NONMEMBER_MESSAGE}
@@ -53,7 +53,7 @@ export function DiagnosticResultNotice({
                 `；${result.roleMessage}`
               : result.moduleMessage}
             {result.missingModuleCodes.length > 0 && (
-              <Button disabled={busy} onClick={onRepairModules}>
+              <Button disabled={busy} onClick={onRepairModules} type="button">
                 {repairModulesLabel(diagnosticAction)}
               </Button>
             )}

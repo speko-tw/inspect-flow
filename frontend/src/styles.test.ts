@@ -420,7 +420,7 @@ describe('second design review layout rules', () => {
     ).toBe('center')
     expect(
       declarationsOf(
-        '.wizard-actions',
+        '.wizard-exit',
         read('src/admin/module-permissions/ModulePermissionsPage.css'),
       )['align-items'],
     ).toBe('center')

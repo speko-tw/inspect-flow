@@ -1,3 +1,4 @@
+import { FormField } from '../../../components'
 import type { Project } from '../../projects/api'
 import type { Profile } from './moduleProfiles'
 
@@ -21,26 +22,30 @@ export function WizardProjectStep({
   onChange: (projectId: string) => void
 }) {
   return (
-    <label>
-      加入專案（可略過）
-      <select
-        aria-label="加入專案（可略過）"
-        disabled={locked || profile === 'manager' || loading}
-        value={projectId}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">{loading ? '載入專案中…' : '稍後再加入'}</option>
-        {projects.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.project_code}／{project.name}
-          </option>
-        ))}
-      </select>
-      <span className="field-hint">
-        {profile === 'manager'
+    <FormField
+      description={
+        profile === 'manager'
           ? '主管只看全公司進度，不需要加入專案。'
-          : '現場查核與外部協作人員要先加入專案，才看得到任務。'}
-      </span>
-    </label>
+          : '現場查核與外部協作人員要先加入專案，才看得到任務。'
+      }
+      id="wizard-project"
+      label="加入專案（可略過）"
+    >
+      {(control) => (
+        <select
+          {...control}
+          disabled={locked || profile === 'manager' || loading}
+          value={projectId}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">{loading ? '載入專案中…' : '稍後再加入'}</option>
+          {projects.map((project) => (
+            <option key={project.id} value={project.id}>
+              {project.project_code}／{project.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </FormField>
   )
 }

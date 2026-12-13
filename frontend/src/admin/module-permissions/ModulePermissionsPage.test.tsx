@@ -707,9 +707,9 @@ function deferred<T>() {
 }
 
 async function chooseProfile(profile: string, projectId?: string) {
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   fireEvent.click(screen.getByRole('radio', { name: new RegExp(profile) }))
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   if (projectId) {
     const projectSelect = screen.getByLabelText('加入專案（可略過）')
     await within(projectSelect).findByRole('option', {
@@ -719,7 +719,7 @@ async function chooseProfile(profile: string, projectId?: string) {
       target: { value: projectId },
     })
   }
-  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 }
 
 async function fillIdentity(username: string) {
@@ -806,21 +806,21 @@ describe('ModulePermissionsPage', () => {
 
     await fillIdentity('lazy.options')
     // 精靈每一步只有「下一步」是主要按鈕，「上一步」維持次要。
-    expect(screen.getByRole('button', { name: '下一步' })).toHaveClass(
+    expect(screen.getByRole('button', { name: /^下一步/ })).toHaveClass(
       buttonStyles.primary,
     )
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(screen.getByRole('button', { name: '上一步' })).not.toHaveClass(
       buttonStyles.primary,
     )
     fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/projects')).toBe(true),
     )
     expect(calls.some((call) => call.path === '/roles')).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/roles')).toBe(true),
     )
@@ -861,7 +861,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('conflict.account')
     await chooseProfile('系統管理')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '電子郵件已被使用。',
@@ -874,7 +874,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('handoff.account')
     await chooseProfile('系統管理')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     await waitFor(() =>
       expect(onTemporaryPassword).toHaveBeenCalledWith(
@@ -1299,7 +1299,7 @@ describe('ModulePermissionsPage', () => {
       '不移除既有功能或角色',
     )
     fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     const projectSelect = screen.getByLabelText('加入專案（可略過）')
     await within(projectSelect).findByRole('option', {
       name: 'DEMO-B／示範工程',
@@ -1307,7 +1307,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(projectSelect, {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     const applyButtons = screen.getAllByRole('button', { name: '套用職務' })
     fireEvent.click(applyButtons[applyButtons.length - 1])
 
@@ -1353,8 +1353,8 @@ describe('ModulePermissionsPage', () => {
       await screen.findByRole('button', { name: '重新套用職務' }),
     )
     fireEvent.click(screen.getByRole('radio', { name: /外部協作/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
       screen.getAllByRole('button', { name: '套用職務' }).at(-1)!,
     )
@@ -1377,8 +1377,8 @@ describe('ModulePermissionsPage', () => {
       await screen.findByRole('button', { name: '重新套用職務' }),
     )
     fireEvent.click(screen.getByRole('radio', { name: /外部協作/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
       screen.getAllByRole('button', { name: '套用職務' }).at(-1)!,
     )
@@ -1490,7 +1490,7 @@ describe('ModulePermissionsPage', () => {
         expect(within(summary).queryByLabelText('專案')).toBeNull()
       }
       const checkButton = within(summary).getByRole('button', {
-        name: '檢查',
+        name: '檢查帳號權限',
       })
       expect(
         Boolean(
@@ -1505,7 +1505,7 @@ describe('ModulePermissionsPage', () => {
     permissionPage()
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('plain.jobs')
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 
     const managerOption = screen
       .getByRole('radio', { name: /主管/ })
@@ -1540,7 +1540,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('previous.nav')
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(
       screen
         .getByRole('navigation', { name: '新增帳號步驟' })
@@ -1555,9 +1555,9 @@ describe('ModulePermissionsPage', () => {
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('帳號資料')
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(
       screen
         .getByRole('navigation', { name: '新增帳號步驟' })
@@ -1572,8 +1572,8 @@ describe('ModulePermissionsPage', () => {
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('職務')
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(
       screen
         .getByRole('navigation', { name: '新增帳號步驟' })
@@ -1610,7 +1610,7 @@ describe('ModulePermissionsPage', () => {
             `林沐青將建立為「${String(label)}」帳號。`,
         ),
       ).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+      fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
       await waitFor(() => {
         expect(
@@ -1644,7 +1644,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('retry.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByText(/帳號已建立；後續權限/)).toBeVisible()
     expect(await screen.findByRole('heading', { name: '確認' })).toBeVisible()
@@ -1665,7 +1665,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('pending.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     await applyStarted.promise
     expect(
@@ -1692,7 +1692,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('retry.only')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(
       await screen.findByRole('button', { name: '重試未完成的步驟' }),
@@ -1736,7 +1736,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('another.staff')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     expect(
       await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
     ).toBeVisible()
@@ -1770,12 +1770,12 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('back.to.list')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     expect(
       await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
     ).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: '回清單' }))
+    fireEvent.click(screen.getByRole('button', { name: '返回帳號清單' }))
     expect(requestLeave).toHaveBeenCalledOnce()
     expect(onWizardBackToList).not.toHaveBeenCalled()
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
@@ -1799,7 +1799,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('view.account')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     expect(
       await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
     ).toBeVisible()
@@ -1821,7 +1821,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('member.retry')
     await chooseProfile('內業規劃', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(
       await screen.findByText(/帳號已建立；後續權限或專案加入未完成/),
@@ -1862,7 +1862,7 @@ describe('ModulePermissionsPage', () => {
       await screen.findByRole('heading', { name: '帳號資料' })
       await fillIdentity(`member.${conflictMembershipState}`)
       await chooseProfile('內業規劃', 'project-1')
-      fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+      fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
       await screen.findByText(/帳號已建立；後續權限或專案加入未完成/)
       fireEvent.click(screen.getByRole('button', { name: '重試未完成的步驟' }))
 
@@ -1888,7 +1888,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('preflight.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
     expect(
@@ -1901,7 +1901,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('renamed.defaults')
     await chooseProfile('內業規劃', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(
       await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
@@ -1928,7 +1928,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('tampered.bundle')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
     expect(
@@ -1941,7 +1941,7 @@ describe('ModulePermissionsPage', () => {
     permissionPage()
     await screen.findByRole('heading', { name: '帳號資料' })
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 
     expect(
       screen
@@ -1969,7 +1969,7 @@ describe('ModulePermissionsPage', () => {
     expect(screen.getByLabelText('姓名')).toBeValid()
     // 補好的欄位要從錯誤摘要消失。
     expect(within(screen.getByRole('alert')).queryByText(/姓名/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(
       screen
         .getByRole('navigation', { name: '新增帳號步驟' })
@@ -1987,7 +1987,7 @@ describe('ModulePermissionsPage', () => {
       target: { value: '   ' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 
     expect(
       screen
@@ -2017,9 +2017,9 @@ describe('ModulePermissionsPage', () => {
     await fillIdentity('busy.create')
     await chooseProfile('內業規劃')
 
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
-    const button = await screen.findByRole('button', { name: '建立帳號' })
+    const button = await screen.findByRole('button', { name: '新增帳號' })
     expect(button).toBeDisabled()
     expect(button).toHaveAccessibleDescription('正在建立帳號，請稍候。')
     expect(screen.getByText('正在建立帳號，請稍候。')).toBeVisible()
@@ -2031,7 +2031,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('done.page')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     const password = await screen.findByLabelText('臨時密碼')
     const done = screen.getByRole('region', { name: '建立完成' })
@@ -2052,7 +2052,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('done.advanced')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     await screen.findByRole('region', { name: '建立完成' })
     expect(screen.queryByText('進階設定')).not.toBeInTheDocument()
@@ -2086,7 +2086,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('password.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'temporary-secret',
@@ -2099,7 +2099,7 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('field.account')
     await chooseProfile('現場查核', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'temporary-secret',
@@ -2131,7 +2131,7 @@ describe('ModulePermissionsPage', () => {
       target: { value: 'E-123' },
     })
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     await waitFor(() => {
       const create = calls.find(
@@ -2242,7 +2242,7 @@ describe('ModulePermissionsPage', () => {
     )
     expect(
       await screen.findByRole('heading', {
-        name: '確認收回權限',
+        name: '收回這項權限？',
       }),
     ).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -2250,7 +2250,7 @@ describe('ModulePermissionsPage', () => {
     await waitFor(() => {
       expect(
         screen.queryByRole('heading', {
-          name: '確認收回權限',
+          name: '收回這項權限？',
         }),
       ).not.toBeInTheDocument()
     })
@@ -2273,7 +2273,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     expect(await screen.findByText(/缺少查核功能的權限/)).toBeVisible()
     const summary = screen.getByRole('region', {
       name: '為什麼他不能做這件事？',
@@ -2335,13 +2335,13 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
 
     const result = await screen.findByText(/缺少查核功能的權限/)
     const heading = screen.getByRole('heading', {
       name: '為什麼他不能做這件事？',
     })
-    const check = screen.getByRole('button', { name: '檢查' })
+    const check = screen.getByRole('button', { name: '檢查帳號權限' })
     const follows = (earlier: Element, later: Element) =>
       Boolean(
         earlier.compareDocumentPosition(later) &
@@ -2364,7 +2364,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
 
     expect(
       await screen.findByText(/沒有可以查看或執行任務的角色/),
@@ -2423,7 +2423,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
 
     expect(
       await screen.findByRole('button', { name: '補上「現場工程師」角色' }),
@@ -2438,7 +2438,7 @@ describe('ModulePermissionsPage', () => {
     const { calls } = permissionPage()
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('five.jobs')
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 
     for (const job of [
       '系統管理',
@@ -2480,7 +2480,7 @@ describe('ModulePermissionsPage', () => {
     await fillIdentity('admin.new')
     await chooseProfile('系統管理', 'project-1')
     expect(screen.getByText(/預設專案角色「專案工程師」/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
 
     expect(
       await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
@@ -2507,7 +2507,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     expect(
       await screen.findByText(/沒有可以查看或執行任務的角色/),
     ).toBeVisible()
@@ -2532,12 +2532,12 @@ describe('ModulePermissionsPage', () => {
     await screen.findByRole('heading', { name: '能做什麼' })
     await screen.findByText(/可使用功能：/)
     const link = await screen.findByRole('link', { name: 'PR-1／示範工程' })
-    expect(link.closest('li')).toHaveTextContent('：專案工程師')
-    expect(link.closest('li')).not.toHaveTextContent('現場工程師')
+    expect(link.closest('tr')).toHaveTextContent('專案工程師')
+    expect(link.closest('tr')).not.toHaveTextContent('現場工程師')
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     expect(
       await screen.findByText(/沒有可以查看或執行任務的角色/),
     ).toBeVisible()
@@ -2546,8 +2546,8 @@ describe('ModulePermissionsPage', () => {
 
     await waitFor(() => {
       const refreshed = screen.getByRole('link', { name: 'PR-1／示範工程' })
-      expect(refreshed.closest('li')).toHaveTextContent(
-        '：專案工程師、現場工程師',
+      expect(refreshed.closest('tr')).toHaveTextContent(
+        '專案工程師、現場工程師',
       )
     })
   })
@@ -2559,11 +2559,11 @@ describe('ModulePermissionsPage', () => {
     })
     await screen.findByRole('heading', { name: '能做什麼' })
     await screen.findByText(/可使用功能：/)
-    expect(await screen.findByText('目前沒有參與專案。')).toBeVisible()
+    expect(await screen.findByText('還沒有參與的專案')).toBeVisible()
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     expect(
       await screen.findByText(/沒有可以查看或執行任務的角色/),
     ).toBeVisible()
@@ -2573,8 +2573,8 @@ describe('ModulePermissionsPage', () => {
     const refreshed = await screen.findByRole('link', {
       name: 'PR-1／示範工程',
     })
-    expect(refreshed.closest('li')).toHaveTextContent('：現場工程師')
-    expect(screen.queryByText('目前沒有參與專案。')).toBeNull()
+    expect(refreshed.closest('tr')).toHaveTextContent('現場工程師')
+    expect(screen.queryByText('還沒有參與的專案')).toBeNull()
   })
 
   it('keeps membership when role assignment fails', async () => {
@@ -2590,7 +2590,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(screen.getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     expect(
       await screen.findByText(/沒有可以查看或執行任務的角色/),
     ).toBeVisible()
@@ -2604,7 +2604,7 @@ describe('ModulePermissionsPage', () => {
     ).toHaveLength(1)
     expect(
       screen.getByRole('region', { name: '帳號能力摘要' }),
-    ).toHaveTextContent('PR-1／示範工程：專案工程師')
+    ).toHaveTextContent(/PR-1／示範工程.*專案工程師/)
   })
 
   it('retains direct grants when delegated authority is removed', async () => {
@@ -2733,7 +2733,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(projectSelect, {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
 
     expect(
       await screen.findByText(
@@ -2769,7 +2769,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.change(within(area).getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+    fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
 
     expect(await within(area).findByRole('status')).toHaveTextContent(
       '林沐青在「示範工程」尚未被指派角色，所以不能管理成員。',
@@ -2801,9 +2801,11 @@ describe('ModulePermissionsPage', () => {
       selectedUserId: 'person',
     })
     fireEvent.click(screen.getByText('進階設定', { exact: true }))
-    await screen.findAllByRole('button', { name: '套用' })
+    await screen.findAllByRole('button', { name: /^套用(?!職務)/ })
 
-    const bundleButton = screen.getAllByRole('button', { name: '套用' })[0]
+    const bundleButton = screen.getAllByRole('button', {
+      name: /^套用(?!職務)/,
+    })[0]
     expect(bundleButton.closest('li')).toHaveClass('permission-bundle-row')
   })
 })
@@ -2822,8 +2824,8 @@ describe('帳號審查修正（#414）', () => {
     const beforeApply = accessCalls()
     fireEvent.click(screen.getByRole('button', { name: '重新套用職務' }))
     fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
       screen.getAllByRole('button', { name: '套用職務' }).at(-1)!,
     )
@@ -2839,7 +2841,9 @@ describe('帳號審查修正（#414）', () => {
       name: 'DEMO-B／示範工程',
     })
     fireEvent.change(select, { target: { value: 'project-1' } })
-    expect(within(summary).getByRole('button', { name: '檢查' })).toBeEnabled()
+    expect(
+      within(summary).getByRole('button', { name: '檢查帳號權限' }),
+    ).toBeEnabled()
     expect(accessCalls()).toBe(beforeView + 1)
   })
 
@@ -2853,7 +2857,7 @@ describe('帳號審查修正（#414）', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('partial.summary')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     await screen.findByText(/帳號已建立；後續權限/)
     const summary = screen.getByRole('region', { name: '帳號能力摘要' })
     expect(await within(summary).findByText(/尚未開通功能/)).toBeVisible()
@@ -2913,11 +2917,7 @@ describe('帳號審查修正（#414）', () => {
     const toggle = screen.getByText('進階設定', { exact: true })
     const details = toggle.closest('details')!
     fireEvent.click(toggle)
-    expect(
-      await within(details).findByText('載入中…', {
-        selector: 'p[role="status"]',
-      }),
-    ).toBeVisible()
+    expect(await within(details).findByRole('status')).toBeVisible()
     fireEvent.click(toggle)
     fireEvent.click(toggle)
     await act(async () =>
@@ -3075,7 +3075,7 @@ describe('#727 診斷錯誤白話', () => {
     fireEvent.change(await screen.findByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '檢查' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查帳號權限' }))
     const alert = await screen.findByText(
       failure === 404
         ? '他還不是這個專案的成員，請先到專案成員頁加入。'
@@ -3107,7 +3107,7 @@ describe('#734 T5/T6 診斷區塊與完整缺口', () => {
     fireEvent.change(within(area).getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+    fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
     return area
   }
 
@@ -3309,7 +3309,7 @@ describe('#734 T5/T6 診斷區塊與完整缺口', () => {
           call.method === 'PUT' && call.path.endsWith('/inspection.use'),
       ),
     ).toHaveLength(0)
-    fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+    fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
     await within(area).findByText('缺少查核功能的權限。')
     expect(within(area).queryByText(/已補上.*角色；還缺/)).toBeNull()
   })
@@ -3329,11 +3329,11 @@ it('T5：較晚回來的舊問題不能覆蓋目前區塊的診斷', async () =>
   fireEvent.change(within(area).getByLabelText('專案'), {
     target: { value: 'project-1' },
   })
-  fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+  fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
   fireEvent.change(within(area).getByLabelText('要檢查的操作'), {
     target: { value: 'create-project' },
   })
-  fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+  fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
   expect(await within(area).findByText('缺少建立專案的權限。')).toBeVisible()
   await act(async () => {
     finish(
@@ -3375,7 +3375,7 @@ describe('#734 T7 其他權限寫入的就近回饋', () => {
     ).closest('li') as HTMLElement
     fireEvent.click(
       within(row).getByRole('button', {
-        name: '套用',
+        name: /^套用/,
       }),
     )
     expect(await within(row).findByRole('status')).toHaveTextContent(
@@ -3446,7 +3446,7 @@ it('T6 直接補救只送 API 需求差集，不提交或遺失其他權限草�
   fireEvent.change(within(area).getByLabelText('專案'), {
     target: { value: 'project-1' },
   })
-  fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+  fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
   const direct = await within(area).findByRole('button', {
     name: '開通查核功能',
   })
@@ -3481,7 +3481,7 @@ it('診斷缺功能後套用組合會自動重查，缺口與開通鈕消失', a
   fireEvent.change(within(area).getByLabelText('專案'), {
     target: { value: 'project-1' },
   })
-  fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+  fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
   expect(await within(area).findByText('缺少查核功能的權限。')).toBeVisible()
   expect(
     within(area).getByRole('button', { name: '開通查核功能' }),
@@ -3497,7 +3497,7 @@ it('診斷缺功能後套用組合會自動重查，缺口與開通鈕消失', a
   ).closest('li')!
   fireEvent.click(
     within(row).getByRole('button', {
-      name: '套用',
+      name: /^套用/,
     }),
   )
   await within(area).findByText('這個人具備此操作所需的有效權限。')
@@ -3537,7 +3537,7 @@ it.each([['inspection.use'], []])(
     fireEvent.change(within(area).getByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
+    fireEvent.click(within(area).getByRole('button', { name: '檢查帳號權限' }))
     const result = await within(area).findByRole('status')
     expect(result).toHaveTextContent('缺少查核功能的權限。')
     expect(within(result).getAllByRole('listitem')).toHaveLength(1)
@@ -3562,14 +3562,14 @@ it('收回失敗取消後重開清舊錯誤，成功後回到區塊標題', asyn
   fireEvent.click(assigned)
   const trigger = within(area).getByRole('button', { name: '收回所選權限' })
   fireEvent.click(trigger)
-  let box = await within(area).findByRole('region', { name: '確認收回權限' })
+  let box = await within(area).findByRole('region', { name: '收回這項權限？' })
   expect(box).toHaveTextContent('要收回的權限：使用專案功能')
   fireEvent.click(within(box).getByRole('button', { name: '確認收回' }))
   await within(box).findByRole('alert')
   fireEvent.click(within(box).getByRole('button', { name: '取消' }))
   await waitFor(() => expect(trigger).toHaveFocus())
   fireEvent.click(trigger)
-  box = await within(area).findByRole('region', { name: '確認收回權限' })
+  box = await within(area).findByRole('region', { name: '收回這項權限？' })
   expect(within(box).queryByRole('alert')).toBeNull()
   fireEvent.click(within(box).getByRole('button', { name: '確認收回' }))
   const heading = within(area).getByRole('heading', { name: '已設定的權限' })
@@ -3597,7 +3597,7 @@ it('沒有影響成員或管理權專案時不顯示影響行', async () => {
   fireEvent.click(assigned)
   fireEvent.click(within(area).getByRole('button', { name: '收回所選權限' }))
   const box = await within(area).findByRole('region', {
-    name: '確認收回權限',
+    name: '收回這項權限？',
   })
   expect(within(box).queryByText(/影響 .* 位專案成員/)).toBeNull()
 })
@@ -3612,10 +3612,10 @@ it('收回成功仍有其他未送出草稿時，焦點回到原觸發鈕', asyn
   await waitFor(() => expect(assigned).toBeChecked())
   fireEvent.click(assigned)
   fireEvent.click(within(area).getByRole('checkbox', { name: '使用查核功能' }))
-  const trigger = within(area).getByRole('button', { name: '套用變更' })
+  const trigger = within(area).getByRole('button', { name: '儲存權限變更' })
   fireEvent.click(trigger)
   const box = await within(area).findByRole('region', {
-    name: '確認收回權限',
+    name: '收回這項權限？',
   })
   fireEvent.click(within(box).getByRole('button', { name: '確認收回' }))
   await waitFor(() => expect(trigger).toHaveFocus())
@@ -3623,7 +3623,7 @@ it('收回成功仍有其他未送出草稿時，焦點回到原觸發鈕', asyn
     within(area).getByRole('checkbox', { name: '使用查核功能' }),
   ).toBeChecked()
   expect(
-    within(area).queryByRole('region', { name: '確認收回權限' }),
+    within(area).queryByRole('region', { name: '收回這項權限？' }),
   ).toBeNull()
 })
 
@@ -3631,8 +3631,8 @@ describe('W-635-b6-r2 精靈回歸', () => {
   it('未選職務停在職務步驟，錯誤關聯 fieldset 且不載入專案', async () => {
     const { calls } = permissionPage()
     await fillIdentity('profile.required')
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     const group = screen.getByRole('group', { name: '選擇職務' })
     expect(group).toHaveAccessibleDescription(
       '請先選一個職務，系統才知道要開通哪些功能。',
@@ -3655,7 +3655,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     fireEvent.change(screen.getByLabelText('電子郵件'), {
       target: { value: email },
     })
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(screen.getByLabelText(label)).toBeInvalid()
     expect(screen.getByRole('alert', { name: '請修正以下問題' })).toHaveFocus()
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
@@ -3681,7 +3681,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     })
     await fillIdentity('conflict.account')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     const summary = await screen.findByRole('alert', {
       name: '請修正以下問題',
     })
@@ -3698,25 +3698,29 @@ describe('W-635-b6-r2 精靈回歸', () => {
   it('主管專案停用、確認省略專案，取消與上一步在建立之前', async () => {
     permissionPage()
     await fillIdentity('manager.account')
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('radio', { name: /主管/ }))
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(screen.getByLabelText('加入專案（可略過）')).toBeDisabled()
     expect(
       screen.getByText('主管只看全公司進度，不需要加入專案。'),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-    expect(screen.getByText('帳號名稱：manager.account')).toBeVisible()
-    expect(screen.getByText('公司：未連結公司')).toBeVisible()
-    expect(screen.queryByText(/^加入專案：/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
+    // 確認資料是 description list：欄名與值分開，不再是一整句。
+    const summary = screen.getByText('帳號名稱').closest('dl')!
+    expect(within(summary).getByText('manager.account')).toBeVisible()
+    expect(
+      within(summary).getByText('公司').nextElementSibling,
+    ).toHaveTextContent('未連結公司')
+    expect(within(summary).queryByText('加入專案')).toBeNull()
     expect(screen.queryByText(/預設專案角色/)).toBeNull()
     expect(screen.queryByText('進階設定')).toBeNull()
-    const create = screen.getByRole('button', { name: '建立帳號' })
+    const create = screen.getByRole('button', { name: '新增帳號' })
     expect(
-      within(create.parentElement!)
+      within(create.closest('[data-bottom-bar]') as HTMLElement)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['上一步', '建立帳號'])
+    ).toEqual(['上一步', '新增帳號'])
   })
 
   it('套用組合 403 留在操作旁邊且頁面不換', async () => {
@@ -3735,7 +3739,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     const row = (
       await screen.findByText('公司主管', { selector: 'span' })
     ).closest('li')!
-    fireEvent.click(within(row).getByRole('button', { name: '套用' }))
+    fireEvent.click(within(row).getByRole('button', { name: /^套用(?!職務)/ }))
     expect(await within(row).findByRole('alert')).toHaveTextContent(
       '你沒有權限執行這項操作。',
     )
@@ -3758,7 +3762,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     })
     await fillIdentity('retry.forbidden')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '你沒有權限執行這項操作。',
     )
@@ -3778,5 +3782,282 @@ describe('W-635-b6-r2 精靈回歸', () => {
     expect(
       calls.filter((call) => call.method === 'POST' && call.path === '/users'),
     ).toHaveLength(1)
+  })
+})
+
+describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('精靈的前進鈕說出下一步名稱，最後一步與入口同詞', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    // 第一步沒有上一步，只有前進鈕。
+    expect(screen.queryByRole('button', { name: '上一步' })).toBeNull()
+    expect(
+      screen.getByRole('button', { name: '下一步：職務' }),
+    ).toBeInTheDocument()
+    await fillIdentity('wording.check')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步：確認' }))
+    // 新增表單的送出鈕與入口「新增帳號」同詞，不再用「建立」。
+    expect(
+      screen.getByRole('button', { name: '新增帳號' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '建立帳號' })).toBeNull()
+  })
+
+  it('精靈操作列：退出類在前、主要鈕在最後，至多兩個區塊，且只有一個主要鈕', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('layout.check')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
+
+    const bar = screen.getByRole('group', { name: '精靈操作' })
+    expect(bar).toHaveAttribute('data-actions', '2')
+    expect(bar).not.toHaveAttribute('data-first-step')
+    const labels = within(bar)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+    expect(labels).toEqual(['上一步', '下一步：確認'])
+    expect(
+      within(bar).getByRole('button', { name: '下一步：確認' }),
+    ).toHaveClass(buttonStyles.primary)
+    expect(
+      within(bar).getByRole('button', { name: '上一步' }),
+    ).not.toHaveClass(buttonStyles.primary)
+  })
+
+  it('第一步的操作列標示 data-first-step，手機版據此不留空的退出欄', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    expect(screen.getByRole('group', { name: '精靈操作' })).toHaveAttribute(
+      'data-first-step',
+      'true',
+    )
+  })
+
+  it('新增中：按鈕換進行式文字、設 aria-busy，快速連按只送一次', async () => {
+    const pending = deferred<Response>()
+    const { calls } = permissionPage({ createUserResponse: pending.promise })
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('double.click')
+    await chooseProfile('內業規劃')
+
+    const create = screen.getByRole('button', { name: '新增帳號' })
+    // 同一個 tick 內連按：busy 尚未重繪，擋重複要靠提交端守門。
+    fireEvent.click(create)
+    fireEvent.click(create)
+    const busy = await screen.findByRole('button', { name: '新增中…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toBeDisabled()
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1)
+  })
+
+  it('失敗訊息出現在操作列上方，而不是列的下面', async () => {
+    permissionPage({ failCreate: true })
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('message.order')
+    await chooseProfile('系統管理')
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+
+    const alert = await screen.findByRole('alert')
+    const bar = screen.getByRole('group', { name: '精靈操作' })
+    expect(
+      alert.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('新增中的原因文字在操作列上方，並以 aria-describedby 關聯到按鈕', async () => {
+    const pending = deferred<Response>()
+    permissionPage({ createUserResponse: pending.promise })
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('reason.order')
+    await chooseProfile('內業規劃')
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+
+    const busy = await screen.findByRole('button', { name: '新增中…' })
+    const reason = screen.getByText('正在建立帳號，請稍候。')
+    const bar = screen.getByRole('group', { name: '精靈操作' })
+    expect(busy).toHaveAccessibleDescription('正在建立帳號，請稍候。')
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('完成頁的按鈕：退出類在左，唯一的主要鈕「查看這個帳號的能力」在最右', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('done.order')
+    await chooseProfile('內業規劃')
+    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    const done = await screen.findByRole('region', { name: '建立完成' })
+    // 「複製」屬於臨時密碼區塊，不計入完成頁的操作列。
+    const buttons = within(done)
+      .getAllByRole('button')
+      .filter((button) => button.textContent !== '複製')
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      '返回帳號清單',
+      '新增另一個帳號',
+      '查看這個帳號的能力',
+    ])
+    expect(
+      buttons.filter((button) => button.className.includes('primary')),
+    ).toEqual([buttons[2]])
+    expect(buttons[2]).toHaveClass(buttonStyles.primary)
+  })
+
+  it('收回權限的觸發鈕是外框紅，授權的觸發鈕是主要；兩者都不是實心紅', async () => {
+    permissionPage({
+      openWizard: false,
+      permissionCodes: ['project.use'],
+    })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    await screen.findByText(/可使用功能：/)
+    fireEvent.click(screen.getByText('進階設定'))
+    const panel = screen.getByRole('region', { name: '已設定的權限' })
+    const revokeBox = await within(panel).findByRole('checkbox', {
+      name: '使用專案功能',
+    })
+    await waitFor(() => expect(revokeBox).toBeChecked())
+    fireEvent.click(revokeBox)
+    const revoke = within(panel).getByRole('button', {
+      name: '收回所選權限',
+    })
+    expect(revoke).toHaveClass(buttonStyles.destructiveOutline)
+    expect(revoke).toHaveAttribute('type', 'button')
+    // 補回勾選後再多勾一項授權：沒有收回時是一般主要鈕。
+    fireEvent.click(revokeBox)
+    fireEvent.click(
+      within(panel).getByRole('checkbox', { name: '使用查核功能' }),
+    )
+    const grant = within(panel).getByRole('button', {
+      name: '開通所選權限',
+    })
+    expect(grant).toHaveClass(buttonStyles.primary)
+    expect(grant).not.toHaveClass(buttonStyles.destructiveOutline)
+  })
+
+  it('同時授權與收回時的觸發鈕用「儲存權限變更」，不用裸的「套用」', async () => {
+    permissionPage({
+      openWizard: false,
+      permissionCodes: ['project.use'],
+    })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    await screen.findByText(/可使用功能：/)
+    fireEvent.click(screen.getByText('進階設定'))
+    const panel = screen.getByRole('region', { name: '已設定的權限' })
+    const used = await within(panel).findByRole('checkbox', {
+      name: '使用專案功能',
+    })
+    await waitFor(() => expect(used).toBeChecked())
+    fireEvent.click(used)
+    fireEvent.click(
+      within(panel).getByRole('checkbox', { name: '使用查核功能' }),
+    )
+    expect(
+      within(panel).getByRole('button', { name: '儲存權限變更' }),
+    ).toHaveClass(buttonStyles.primary)
+  })
+
+  it('收回確認框依確認框格式：動詞開頭的標題，取消在確認前，確認鈕是確認＋動詞', async () => {
+    permissionPage({
+      openWizard: false,
+      permissionCodes: ['project.use'],
+    })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    await screen.findByText(/可使用功能：/)
+    fireEvent.click(screen.getByText('進階設定'))
+    const panel = screen.getByRole('region', { name: '已設定的權限' })
+    const used = await within(panel).findByRole('checkbox', {
+      name: '使用專案功能',
+    })
+    await waitFor(() => expect(used).toBeChecked())
+    fireEvent.click(used)
+    fireEvent.click(
+      within(panel).getByRole('button', { name: '收回所選權限' }),
+    )
+    const box = await within(panel).findByRole('region', {
+      name: '收回這項權限？',
+    })
+    const labels = within(box)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+    expect(labels).toEqual(['取消', '確認收回'])
+    // 預設焦點在取消；Esc 等同取消、不送出。
+    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
+    fireEvent.keyDown(box, { key: 'Escape' })
+    await waitFor(() =>
+      expect(
+        within(panel).queryByRole('region', { name: '收回這項權限？' }),
+      ).toBeNull(),
+    )
+  })
+
+  it('診斷按鈕說出對象，且是次要層級', async () => {
+    permissionPage({ openWizard: false })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    const check = screen.getByRole('button', { name: '檢查帳號權限' })
+    expect(check).not.toHaveClass(buttonStyles.primary)
+    expect(screen.queryByRole('button', { name: '檢查' })).toBeNull()
+  })
+
+  it('權限套用按鈕帶出組合名稱，列內只有一顆', async () => {
+    permissionPage({ openWizard: false })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    fireEvent.click(screen.getByText('進階設定', { selector: 'summary' }))
+    const row = (
+      await screen.findByText('公司主管', { selector: 'span' })
+    ).closest('li') as HTMLElement
+    expect(within(row).getAllByRole('button')).toHaveLength(1)
+    expect(
+      within(row).getByRole('button', { name: '套用公司主管' }),
+    ).toBeInTheDocument()
+  })
+
+  it('沒有參與專案時顯示空狀態，說明誰會出現在這裡', async () => {
+    permissionPage({ openWizard: false })
+    await screen.findByRole('heading', { name: '能做什麼' })
+    expect(await screen.findByText('還沒有參與的專案')).toBeVisible()
+    expect(
+      screen.getByText('加入專案後，這裡會列出他在各專案的角色。'),
+    ).toBeVisible()
+  })
+
+  it('職務選項選中時有 ✓ 的 CSS 依據：選中的 radio 屬於 wizard-profile-option', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('profile.mark')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    const radio = screen.getByRole('radio', { name: /現場查核/ })
+    fireEvent.click(radio)
+    expect(radio).toBeChecked()
+    expect(radio.closest('label')).toHaveClass('wizard-profile-option')
+    expect(radio.closest('fieldset')).toHaveClass('wizard-profile-group')
+  })
+
+  it('步驟列以 data-state 標示已完成、目前與未到', async () => {
+    permissionPage()
+    await screen.findByRole('heading', { name: '帳號資料' })
+    await fillIdentity('steps.state')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    const steps = screen.getByRole('navigation', { name: '新增帳號步驟' })
+    expect(within(steps).getByText('帳號資料')).toHaveAttribute(
+      'data-state',
+      'done',
+    )
+    expect(within(steps).getByText('職務')).toHaveAttribute(
+      'data-state',
+      'current',
+    )
+    expect(within(steps).getByText('專案')).toHaveAttribute(
+      'data-state',
+      'todo',
+    )
   })
 })

@@ -15,6 +15,7 @@ export function AccessPermissionsCard({
   accessDraft,
   visiblePermissions,
   accessChangeLabel,
+  accessChangeVariant,
   feedback,
   revokePanel,
   onToggle,
@@ -28,6 +29,8 @@ export function AccessPermissionsCard({
   accessDraft: string[]
   visiblePermissions: ModulePermission[]
   accessChangeLabel: string
+  /** 只有收回時用外框紅（UDS-R26：收回屬立即撤權）。 */
+  accessChangeVariant: 'primary' | 'danger'
   feedback: ReactNode
   /** 只在收回確認屬於本卡片時傳入。 */
   revokePanel: ReactNode
@@ -42,30 +45,42 @@ export function AccessPermissionsCard({
       <p>這裡顯示帳號已開通的權限；專案內能力請查看「參與專案與角色」。</p>
       {selectedUser && (
         <>
-          <fieldset disabled={busy || accessLoadedFor !== selectedUser}>
+          <fieldset
+            className="permission-fieldset"
+            disabled={busy || accessLoadedFor !== selectedUser}
+          >
             <legend>
               {'權限（已選取 '}
               {userAccess.length}
               {' 項）'}
             </legend>
-            {visiblePermissions.map((item) => (
-              <label key={item.code}>
-                <input
-                  checked={accessDraft.includes(item.code)}
-                  type="checkbox"
-                  onChange={(event) =>
-                    onToggle(item.code, event.target.checked)
-                  }
-                />{' '}
-                {item.description.replace('模組', '功能')}
-              </label>
-            ))}
+            <div className="permission-checklist">
+              {visiblePermissions.map((item) => (
+                <label key={item.code}>
+                  <input
+                    checked={accessDraft.includes(item.code)}
+                    type="checkbox"
+                    onChange={(event) =>
+                      onToggle(item.code, event.target.checked)
+                    }
+                  />{' '}
+                  {item.description.replace('模組', '功能')}
+                </label>
+              ))}
+            </div>
           </fieldset>
           {JSON.stringify([...accessDraft].sort()) !==
             JSON.stringify([...userAccess].sort()) && (
-            <Button disabled={busy} onClick={onSubmit}>
-              {accessChangeLabel}
-            </Button>
+            <div className="permission-form-actions">
+              <Button
+                disabled={busy}
+                onClick={onSubmit}
+                type="button"
+                variant={accessChangeVariant}
+              >
+                {accessChangeLabel}
+              </Button>
+            </div>
           )}
         </>
       )}

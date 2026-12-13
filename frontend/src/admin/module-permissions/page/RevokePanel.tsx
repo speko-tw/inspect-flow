@@ -25,7 +25,7 @@ export function RevokePanel({
 }) {
   return (
     <ConfirmBox
-      title="確認收回權限"
+      title="收回這項權限？"
       variant="danger"
       confirmLabel="確認收回"
       busy={busy}

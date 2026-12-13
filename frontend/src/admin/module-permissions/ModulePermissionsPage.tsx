@@ -10,7 +10,7 @@ import {
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { isForbidden, isNotFound } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
-import { Button, Card } from '../../components'
+import { Button, Card, EmptyState } from '../../components'
 import { Notice } from '../../ui/Notice'
 import {
   UnsavedLeaveBox,
@@ -86,7 +86,8 @@ import {
 import { useOperationFeedback } from './page/useOperationFeedback'
 import { useRevokeFocus, type RevokeRequest } from './page/useRevokeFocus'
 import { useParticipation, useUserAccess } from './page/useUserAccess'
-import { WizardActions } from './page/WizardActions'
+import { useSubmitGuard } from '../../ui/submitGuard'
+import { WizardActions, WIZARD_STEP_LABELS } from './page/WizardActions'
 import { WizardConfirmStep } from './page/WizardConfirmStep'
 import { WizardDoneStep } from './page/WizardDoneStep'
 import { WizardIdentityStep } from './page/WizardIdentityStep'
@@ -234,6 +235,8 @@ function ModulePermissionsPageContent({
   } = useOperationFeedback(selectedUser, diagnosticProject, diagnosticAction)
 
   const [busy, setBusy] = useState(false)
+  // UDS-R27：busy 要等重繪才生效，快速連按要在提交端同步擋下。
+  const createGuard = useSubmitGuard()
   const [revoke, setRevoke] = useState<RevokeRequest | null>(null)
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -1310,9 +1313,11 @@ function ModulePermissionsPageContent({
   const hasRevokes = userAccess.some((code) => !accessDraft.includes(code))
   const accessChangeLabel = hasGrants
     ? hasRevokes
-      ? '套用變更'
+      ? '儲存權限變更'
       : '開通所選權限'
     : '收回所選權限'
+  // UDS-R26：只有收回（立即撤權）的觸發鈕用外框紅，其餘是一般主要。
+  const accessChangeVariant = !hasGrants && hasRevokes ? 'danger' : 'primary'
 
   const revokePanel = revoke && (
     <RevokePanel
@@ -1398,6 +1403,7 @@ function ModulePermissionsPageContent({
           accessDraft={accessDraft}
           userAccess={userAccess}
           accessChangeLabel={accessChangeLabel}
+          accessChangeVariant={accessChangeVariant}
           feedback={operationFeedback('access')}
           revokePanel={revoke?.scope === 'access' && revokePanel}
           onToggle={toggleAccessDraft}
@@ -1433,9 +1439,7 @@ function ModulePermissionsPageContent({
           ) : (
             <>
               <h2 ref={wizardHeadingRef} tabIndex={-1}>
-                {existingAccount
-                  ? '重新套用職務'
-                  : ['帳號資料', '職務', '專案', '確認'][step]}
+                {existingAccount ? '重新套用職務' : WIZARD_STEP_LABELS[step]}
               </h2>
               <p>帳號資料與職務，建立後都能在帳號頁修改。</p>
               <nav
@@ -1443,10 +1447,20 @@ function ModulePermissionsPageContent({
                 aria-label="新增帳號步驟"
                 className="wizard-steps"
               >
-                {['帳號資料', '職務', '專案', '確認'].map((label, index) => (
+                {WIZARD_STEP_LABELS.map((label, index) => (
                   <span key={label}>
                     {index > 0 && <span aria-hidden="true"> › </span>}
-                    <span aria-current={step === index ? 'step' : undefined}>
+                    {/* 已完成的步驟前面補 ✓（CSS），不只靠粗體辨認目前步驟。 */}
+                    <span
+                      aria-current={step === index ? 'step' : undefined}
+                      data-state={
+                        step === index
+                          ? 'current'
+                          : step > index
+                            ? 'done'
+                            : 'todo'
+                      }
+                    >
                       {label}
                     </span>
                   </span>
@@ -1517,22 +1531,10 @@ function ModulePermissionsPageContent({
                 />
               )}
               {step === 3 && !existingAccount && !createdId && (
-                <p>
+                <p className="notice-info">
                   按下後會產生一組臨時密碼，只顯示這一次。請先準備好複製或抄寫。
                 </p>
               )}
-              <WizardActions
-                step={step}
-                busy={busy}
-                createdId={createdId}
-                existingAccount={existingAccount}
-                createBlockReason={createBlockReason}
-                canCancel={Boolean(onWizardCancel)}
-                onCancel={() => onWizardCancel?.()}
-                onBack={() => goToStep(step - 1)}
-                onCreate={() => void createStaff()}
-                onNext={() => goToStep(step + 1)}
-              />
               <WizardMessages
                 step={step}
                 error={error}
@@ -1544,6 +1546,18 @@ function ModulePermissionsPageContent({
                     setOptionsError(message(caught)),
                   )
                 }}
+              />
+              <WizardActions
+                step={step}
+                busy={busy}
+                createdId={createdId}
+                existingAccount={existingAccount}
+                createBlockReason={createBlockReason}
+                canCancel={Boolean(onWizardCancel)}
+                onCancel={() => onWizardCancel?.()}
+                onBack={() => goToStep(step - 1)}
+                onCreate={() => void createGuard.run(createStaff)}
+                onNext={() => goToStep(step + 1)}
               />
             </>
           )}
@@ -1557,8 +1571,8 @@ function ModulePermissionsPageContent({
             currentUser.is_admin &&
             selectedAccount &&
             !selectedAccount.is_admin && (
-              <div className="wizard-actions">
-                <Button className="btn-emphasis" onClick={startExistingJob}>
+              <div className="permission-job-reapply">
+                <Button onClick={startExistingJob} type="button">
                   重新套用職務
                 </Button>
                 <p>{JOB_REAPPLY_EXPLANATION}</p>
@@ -1581,9 +1595,12 @@ function ModulePermissionsPageContent({
             {accessLoad.userId === selectedUser &&
               accessLoad.status === 'error' && (
                 <>
-                  <p role="alert">{accessLoad.error}</p>
+                  <Notice autoReveal={false} variant="error">
+                    {accessLoad.error}
+                  </Notice>
                   <Button
                     onClick={() => restartAccessLoad(selectedUser, true)}
+                    type="button"
                   >
                     重新載入權限
                   </Button>
@@ -1649,11 +1666,18 @@ function ModulePermissionsPageContent({
             }}
           >
             <summary>進階設定</summary>
-            {advancedStatus === 'loading' && <p role="status">載入中…</p>}
+            {advancedStatus === 'loading' && (
+              <EmptyState kind="loading" subject="進階設定" />
+            )}
             {advancedStatus === 'error' && (
               <div>
-                <p role="alert">進階設定載入失敗：{advancedError}</p>
-                <Button onClick={() => void refresh().catch(() => undefined)}>
+                <Notice autoReveal={false} variant="error">
+                  進階設定載入失敗：{advancedError}
+                </Notice>
+                <Button
+                  onClick={() => void refresh().catch(() => undefined)}
+                  type="button"
+                >
                   重新載入進階設定
                 </Button>
               </div>
@@ -1667,6 +1691,7 @@ function ModulePermissionsPageContent({
               accessDraft={accessDraft}
               visiblePermissions={visiblePermissions}
               accessChangeLabel={accessChangeLabel}
+              accessChangeVariant={accessChangeVariant}
               feedback={operationFeedback('access')}
               revokePanel={revoke?.scope === 'access' && revokePanel}
               onToggle={toggleAccessDraft}

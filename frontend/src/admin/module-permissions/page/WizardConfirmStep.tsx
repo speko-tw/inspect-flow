@@ -65,28 +65,42 @@ export function WizardConfirmStep({
         {profileLabel}
         」帳號。
       </p>
+      {/* UDS-R32：唯讀資料用 description list，不放灰色輸入欄。 */}
       {!existingAccount && (
-        <div className="wizard-confirmation">
-          <p>帳號名稱：{username}</p>
-          <p>姓名：{name}</p>
-          <p>電子郵件：{email}</p>
-          <p>
-            公司：
-            {companies.find((item) => item.id === companyId)?.name ||
-              '未連結公司'}
-          </p>
-          <p>
-            職務：
-            {profileLabel}
-          </p>
+        <dl className="wizard-confirmation">
+          <div>
+            <dt>帳號名稱</dt>
+            <dd>{username}</dd>
+          </div>
+          <div>
+            <dt>姓名</dt>
+            <dd>{name}</dd>
+          </div>
+          <div>
+            <dt>電子郵件</dt>
+            <dd>{email}</dd>
+          </div>
+          <div>
+            <dt>公司</dt>
+            <dd>
+              {companies.find((item) => item.id === companyId)?.name ||
+                '未連結公司'}
+            </dd>
+          </div>
+          <div>
+            <dt>職務</dt>
+            <dd>{profileLabel}</dd>
+          </div>
           {profile !== 'manager' && (
-            <p>
-              加入專案：
-              {projects.find((item) => item.id === projectId)?.name ||
-                '稍後再加入'}
-            </p>
+            <div>
+              <dt>加入專案</dt>
+              <dd>
+                {projects.find((item) => item.id === projectId)?.name ||
+                  '稍後再加入'}
+              </dd>
+            </div>
           )}
-        </div>
+        </dl>
       )}
       <section aria-label="可以做">
         <h4>可以做</h4>
@@ -127,7 +141,7 @@ export function WizardConfirmStep({
             <p role="status">正在完成…</p>
           ) : (
             <>
-              <p role="status">
+              <p className="notice-warning" role="status">
                 {partial} 請確認已建立的帳號資料，並完成尚未成功的步驟。
               </p>
               {temporaryPassword && (
@@ -136,7 +150,9 @@ export function WizardConfirmStep({
                   <TemporaryPassword password={temporaryPassword} />
                 </>
               )}
-              <Button onClick={onRetry}>重試未完成的步驟</Button>
+              <Button onClick={onRetry} type="button">
+                重試未完成的步驟
+              </Button>
             </>
           )}
         </>

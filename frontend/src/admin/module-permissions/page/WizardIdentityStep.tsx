@@ -104,6 +104,7 @@ export function WizardIdentityStep({
           )}
         </FormField>
         <details
+          className="wizard-more-details"
           open={moreOpen}
           onToggle={(event) => onMoreToggle(event.currentTarget.open)}
         >

@@ -21,6 +21,7 @@ import RouteNotFound from '../../RouteNotFound'
 import { routePath, ROUTES } from '../../routes'
 import { BackLink } from '../../layout/BackLink'
 import { Notice } from '../../ui/Notice'
+import { Button, DataTable, EmptyState } from '../../components'
 import TemporaryPassword from '../TemporaryPassword'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { ConfirmBox } from '../../ui/ConfirmBox'
@@ -243,24 +244,29 @@ function PeopleRoute({
       ) : (
         <UnsavedLeaveBox guard={pageGuard} />
       )}
-      {!personId && (
-        <h1 id="people-heading">
-          {createWizardOpen ? '新增帳號' : ACCOUNT_LABEL}
-        </h1>
-      )}
-      {personId || createWizardOpen ? (
+      {/* UDS-R38：回上一層放在頁首最上方，頁標題列右側（手機在標題下）
+          放唯一的頁級主要動作。 */}
+      {(personId || createWizardOpen) && (
         <BackLink to={listPath}>返回帳號清單</BackLink>
-      ) : user.is_admin ? (
-        <Link
-          className="btn btn-primary"
-          to={{
-            pathname: ROUTES.adminAccountNew.path,
-            search: location.search,
-          }}
-        >
-          新增帳號
-        </Link>
-      ) : null}
+      )}
+      {!personId && (
+        <div className="people-page-header">
+          <h1 id="people-heading">
+            {createWizardOpen ? '新增帳號' : ACCOUNT_LABEL}
+          </h1>
+          {user.is_admin && !createWizardOpen && (
+            <Link
+              className="btn btn-primary"
+              to={{
+                pathname: ROUTES.adminAccountNew.path,
+                search: location.search,
+              }}
+            >
+              新增帳號
+            </Link>
+          )}
+        </div>
+      )}
       {created && (
         <section aria-label="建立完成" className="account-created-result">
           <Notice>
@@ -274,9 +280,14 @@ function PeopleRoute({
             對方第一次登入時必須改成自己的密碼。這組密碼只顯示這一次，離開這頁後就無法再查看。
           </div>
           <TemporaryPassword password={created.temporary_password} />
-          <p>
-            <Link to={ROUTES.adminAccountNew.path}>再新增一個帳號</Link>
-          </p>
+          <div className="account-created-actions">
+            <Link
+              className="btn btn-secondary"
+              to={ROUTES.adminAccountNew.path}
+            >
+              新增另一個帳號
+            </Link>
+          </div>
         </section>
       )}
       {!user.is_admin && personId && (
@@ -370,7 +381,9 @@ function DelegatedPersonHeading({ userId }: { userId: string }) {
     return (
       <>
         <h1 id="delegated-person-heading">帳號詳情</h1>
-        <p role="alert">{currentResult.error}</p>
+        <Notice variant="error" autoReveal={false}>
+          {currentResult.error}
+        </Notice>
       </>
     )
   }
@@ -378,7 +391,12 @@ function DelegatedPersonHeading({ userId }: { userId: string }) {
     return (
       <>
         <h1 id="delegated-person-heading">帳號詳情</h1>
-        <p role="status">載入帳號…</p>
+        <EmptyState
+          headingLevel={2}
+          kind="loading"
+          subject="帳號"
+          title="載入帳號…"
+        />
       </>
     )
   const person = currentResult.person
@@ -392,6 +410,10 @@ function DelegatedPersonHeading({ userId }: { userId: string }) {
   )
 }
 
+/**
+ * 委派者的受限視圖：只列出可管理權限的帳號（ADM-R56）。
+ * 清單沿用後端搜尋與 cursor（UDS-R33、R15），不新增頁碼契約。
+ */
 function DelegatedPeopleList({
   currentUserId,
   query,
@@ -404,7 +426,9 @@ function DelegatedPeopleList({
   visible: boolean
 }) {
   const [input, setInput] = useState(query)
-  const requestKey = `${visible}:${query}`
+  // 重新載入要重打同一組條件，所以把次數併進請求 key。
+  const [reloadCount, setReloadCount] = useState(0)
+  const requestKey = `${visible}:${query}:${reloadCount}`
   const [result, setResult] = useState<{
     key: string
     items: DelegatePerson[]
@@ -420,7 +444,7 @@ function DelegatedPeopleList({
   useEffect(() => {
     if (!visible) return
     let active = true
-    const key = `${visible}:${query}`
+    const key = `${visible}:${query}:${reloadCount}`
     const params = new URLSearchParams({ limit: '50' })
     if (query.trim()) params.set('q', query.trim())
     void request<DelegatePersonPage>(
@@ -448,7 +472,7 @@ function DelegatedPeopleList({
     return () => {
       active = false
     }
-  }, [query, visible])
+  }, [query, visible, reloadCount])
 
   async function loadMore() {
     if (!cursor || loading) return
@@ -477,8 +501,13 @@ function DelegatedPeopleList({
 
   if (!visible) return null
 
+  // 自己不在可授權名單內，列表只顯示他人。
+  const people = items.filter((person) => person.id !== currentUserId)
+  const initialLoading = loading && !loadingMore
+
   return (
     <section aria-label="可管理權限的帳號">
+      {/* UDS-R32：搜尋框與搜尋鈕同一列，名稱用視覺隱藏的 label。 */}
       <form
         className="people-account-search"
         onSubmit={(event) => {
@@ -486,37 +515,62 @@ function DelegatedPeopleList({
           updateQuery(input.trim())
         }}
       >
-        <label>
+        <label className="visually-hidden" htmlFor="people-account-search">
           搜尋帳號
-          <input
-            placeholder="輸入姓名或帳號"
-            onChange={(event) => setInput(event.target.value)}
-            value={input}
-          />
         </label>
-        <button type="submit">搜尋</button>
+        <input
+          id="people-account-search"
+          placeholder="輸入姓名或帳號"
+          onChange={(event) => setInput(event.target.value)}
+          value={input}
+        />
+        <Button type="submit" variant="secondary">
+          搜尋帳號
+        </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">載入中…</p>}
-      <div
-        aria-label="帳號清單，可水平捲動"
-        className="users-table-scroll"
-        role="region"
-        tabIndex={0}
-      >
-        <table className="users-account-table">
-          <thead>
-            <tr>
-              <th scope="col">姓名</th>
-              <th scope="col">帳號</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items
-              .filter((person) => person.id !== currentUserId)
-              .map((person) => (
-                <tr key={person.id}>
-                  <th scope="row">
+      {initialLoading ? (
+        <EmptyState kind="loading" subject="帳號" />
+      ) : error && items.length === 0 ? (
+        <EmptyState
+          action={{
+            label: '重新載入',
+            onClick: () => setReloadCount((count) => count + 1),
+          }}
+          description={error}
+          kind="error"
+          subject="帳號清單"
+        />
+      ) : (
+        <>
+          {error && (
+            <Notice autoReveal={false} variant="error">
+              {error}
+            </Notice>
+          )}
+          {people.length === 0 && !error ? (
+            query ? (
+              <EmptyState
+                action={{
+                  label: '清除搜尋',
+                  onClick: () => {
+                    setInput('')
+                    updateQuery('')
+                  },
+                }}
+                description={`目前的搜尋條件：${query}`}
+                kind="filtered"
+                subject="帳號"
+              />
+            ) : (
+              <EmptyState kind="empty" subject="可管理權限的帳號" />
+            )
+          ) : (
+            <DataTable
+              columns={[
+                {
+                  key: 'name',
+                  label: '姓名',
+                  render: (person) => (
                     <Link
                       className="users-account-name-link"
                       to={{
@@ -528,21 +582,33 @@ function DelegatedPeopleList({
                     >
                       {person.name_zh || person.username}
                     </Link>
-                  </th>
-                  <td data-label="帳號">{person.username}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+                  ),
+                },
+                {
+                  key: 'username',
+                  label: '帳號',
+                  render: (person) => person.username,
+                },
+              ]}
+              label="帳號清單"
+              rowKey={(person) => person.id}
+              rows={people}
+            />
+          )}
+        </>
+      )}
       {cursor && (
-        <button
+        <Button
+          className="people-load-more"
           disabled={loading}
+          loading={loadingMore}
+          loadingText="載入中…"
           onClick={() => void loadMore()}
           type="button"
+          variant="secondary"
         >
-          載入更多
-        </button>
+          載入更多帳號
+        </Button>
       )}
     </section>
   )
