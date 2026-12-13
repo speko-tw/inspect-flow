@@ -4,6 +4,8 @@ import { blockImeEnter } from '../../../ui/submitGuard'
 import { describedBy } from './planningHelpers'
 import type { PlanningFeedback } from './usePlanningFeedback'
 import { PlanningFormActions } from './PlanningFormActions'
+import { UnsavedLeaveBox } from '../../../ui/navigation'
+import type { UnsavedNavigationGuard } from '../../../ui/navigation'
 
 /**
  * 建立計畫表單（名稱必填、預定查完日選填）。
@@ -20,6 +22,7 @@ export function PlanCreateForm({
   onSubmit,
   onCancel,
   confirming = false,
+  leaveGuard,
 }: {
   planName: string
   planDate: string
@@ -30,6 +33,7 @@ export function PlanCreateForm({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   onCancel: () => void
   confirming?: boolean
+  leaveGuard: UnsavedNavigationGuard
 }) {
   const {
     error,
@@ -110,6 +114,7 @@ export function PlanCreateForm({
           {error}
         </p>
       )}
+      <UnsavedLeaveBox guard={leaveGuard} />
       <PlanningFormActions
         onCancel={onCancel}
         submitLabel="建立計畫"

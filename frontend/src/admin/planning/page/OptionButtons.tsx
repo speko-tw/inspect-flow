@@ -52,6 +52,11 @@ export function OptionButtons({
             value={option.value}
           />
           <span>{option.label}</span>
+          {value === option.value && (
+            <span aria-hidden="true" className="planning-option-mark">
+              ✓
+            </span>
+          )}
         </label>
       ))}
     </fieldset>

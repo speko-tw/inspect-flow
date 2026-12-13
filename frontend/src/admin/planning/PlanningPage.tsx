@@ -1251,7 +1251,7 @@ function PlanningContent({
           {routeTask ? `／${routeTask.name}` : ''}
         </p>
       )}
-      <UnsavedLeaveBox guard={leaveGuard} />
+      {view !== 'plan-new' && <UnsavedLeaveBox guard={leaveGuard} />}
       {projects[0] && (view === 'list' || view === 'plan') && (
         <p>專案：{projects[0].name}</p>
       )}
@@ -1310,6 +1310,7 @@ function PlanningContent({
                   onSubmit={(event) => void createPlan(event)}
                   onCancel={() => navigate(base)}
                   confirming={leaveGuard.pending}
+                  leaveGuard={leaveGuard}
                 />
               )}
             </section>

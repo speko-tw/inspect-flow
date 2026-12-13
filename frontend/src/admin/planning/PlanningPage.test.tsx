@@ -337,6 +337,49 @@ describe('planning management page', () => {
     ).toEqual(['取消', '建立計畫'])
   })
 
+  it('底部取消的離頁確認緊貼計畫操作列上方', async () => {
+    const client = createMockPlanningClient()
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await openPlanCreationForm()
+    fireEvent.change(screen.getByLabelText(/計畫名稱/), {
+      target: { value: '尚未儲存的計畫' },
+    })
+
+    const form = document.querySelector(
+      '[data-error-context="plan-create"]',
+    ) as HTMLFormElement
+    const cancelButton = within(form).getByRole('button', { name: '取消' })
+    cancelButton.focus()
+    await click(cancelButton)
+
+    const confirmation = await screen.findByRole('group', {
+      name: '有尚未儲存的變更',
+    })
+    const hint = within(form).getByText('請先回答上方的確認')
+    const bar = within(form).getByRole('group', { name: '表單操作' })
+    expect(confirmation.parentElement).toBe(form)
+    expect(confirmation.nextElementSibling).toBe(hint)
+    expect(hint.nextElementSibling).toBe(bar)
+    expect(within(form).getByRole('button', { name: '取消' })).toBeDisabled()
+    expect(hint).toBeVisible()
+
+    await click(within(confirmation).getByRole('button', { name: '保留編輯' }))
+    expect(screen.getByLabelText(/計畫名稱/)).toHaveValue('尚未儲存的計畫')
+    await waitFor(() => expect(cancelButton).toHaveFocus())
+    expect(
+      within(form).getByRole('button', { name: '建立計畫' }),
+    ).toBeEnabled()
+    await click(within(form).getByRole('button', { name: '取消' }))
+    await click(
+      within(
+        await screen.findByRole('group', { name: '有尚未儲存的變更' }),
+      ).getByRole('button', { name: '捨棄變更' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/計畫名稱/)).not.toBeInTheDocument(),
+    )
+  })
+
   it('任務詳情以所屬計畫連結取代計畫層介紹與狀態', async () => {
     const client = createMockPlanningClient()
     const plan = await client.createPlan('project-demo-1', {
@@ -3293,6 +3336,43 @@ describe('planning trial fixes (#634)', () => {
     expect(within(zoneGroup).getAllByRole('radio')).toHaveLength(4)
     expect(zoneGroup).toHaveAttribute('aria-required', 'true')
     expect(zoneGroup).toHaveAttribute('data-field', 'task-zone')
+  })
+
+  it('只在選中的單選按鈕顯示勾號，切換時同步移動', async () => {
+    const { zone } = await setup({ zoneCount: 4 })
+    await click(screen.getByRole('button', { name: '＋ 新增任務' }))
+    const form = creationForm() as HTMLElement
+    const zoneGroup = within(form).getByRole('group', { name: '任務分區' })
+    const first = within(zoneGroup).getByRole('radio', { name: zone.name })
+    const [, second] = within(zoneGroup).getAllByRole('radio')
+
+    expect(first).not.toBeChecked()
+    expect(
+      first.closest('label')?.querySelector('.planning-option-mark'),
+    ).toBeNull()
+    await click(first)
+    expect(first).toBeChecked()
+    const selectedMark = first
+      .closest('label')
+      ?.querySelector('.planning-option-mark')
+    expect(selectedMark).toHaveTextContent('✓')
+    expect(selectedMark).toHaveAttribute('aria-hidden', 'true')
+    expect(first).toHaveAccessibleName('北區')
+    expect(
+      second.closest('label')?.querySelector('.planning-option-mark'),
+    ).toBeNull()
+
+    await click(second)
+    expect(second).toBeChecked()
+    const secondMark = second
+      .closest('label')
+      ?.querySelector('.planning-option-mark')
+    expect(secondMark).toHaveTextContent('✓')
+    expect(secondMark).toHaveAttribute('aria-hidden', 'true')
+    expect(second).toHaveAccessibleName('分區2')
+    expect(
+      first.closest('label')?.querySelector('.planning-option-mark'),
+    ).toBeNull()
   })
 
   it('uses a select for five valid zone options', async () => {

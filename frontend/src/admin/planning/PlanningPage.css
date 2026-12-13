@@ -99,6 +99,12 @@
   cursor: pointer;
 }
 
+.planning-option-mark {
+  margin-inline-start: 0.375rem;
+  color: var(--primary);
+  font-weight: 700;
+}
+
 .planning-option-button:has(input:checked) {
   border-color: var(--primary);
   font-weight: 700;
