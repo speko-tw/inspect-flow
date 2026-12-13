@@ -1,43 +1,56 @@
+/* UDS-R34：三態單選各自成鈕，選中以勾號、輪廓及字重辨識。 */
 .appearance-options {
   display: grid;
   gap: var(--space-2);
 }
 
-/* UDS-AC09：原生深色細外圈會受瀏覽器抗鋸齒影響，明確使用控制邊界 token。 */
-.appearance-options input[type='radio'] {
-  appearance: none;
-  display: grid;
-  flex-shrink: 0;
-  place-content: center;
+.appearance-options label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
   border: 2px solid var(--color-border-control);
-  border-radius: 50%;
+  border-radius: var(--radius-md);
   background: var(--color-bg-surface);
+  cursor: pointer;
 }
 
-.appearance-options input[type='radio']::before {
-  content: '';
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: var(--color-action-primary);
-  transform: scale(0);
+.appearance-options label:has(input:checked) {
+  border-color: var(--color-action-primary);
+  font-weight: 700;
 }
 
-.appearance-options input[type='radio']:checked::before {
-  transform: scale(1);
+/* 原生 radio 覆蓋整個標籤，保留方向鍵與實際命中區。 */
+.appearance-options input[type='radio'] {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
-.appearance-feedback[data-error='true'] {
-  color: var(--color-status-danger);
+.appearance-options label:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.appearance-check {
+  min-width: 1em;
+  color: var(--color-action-primary);
+}
+
+@media (max-width: 40rem) {
+  .appearance-options label {
+    min-height: 48px;
+  }
 }
 
 @media (forced-colors: active) {
-  /* 高對比模式由瀏覽器提供系統色與原生選取狀態。 */
-  .appearance-options input[type='radio'] {
-    appearance: auto;
-  }
-
-  .appearance-options input[type='radio']::before {
-    display: none;
+  .appearance-options label:has(input:checked) {
+    border-color: Highlight;
   }
 }

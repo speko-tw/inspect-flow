@@ -9,6 +9,8 @@
 
 import type { ReactNode } from 'react'
 
+import './AuthLayout.css'
+
 import {
   DeploymentIdentity,
   EnvironmentBadge,

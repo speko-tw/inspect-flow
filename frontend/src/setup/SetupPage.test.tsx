@@ -636,7 +636,17 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     fillPassword('code-123', VALID_PASSWORD)
     await screen.findByRole('heading', { name: '新增帳號' })
 
-    fireEvent.click(screen.getByRole('link', { name: '略過，進入管理頁' }))
+    const skip = screen.getByRole('link', { name: '略過，進入管理頁' })
+    const form = screen
+      .getByRole('button', { name: '新增帳號' })
+      .closest('form')!
+    expect(
+      skip.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0)
+    for (const input of form.querySelectorAll('input[required]')) {
+      expect(input).toHaveAttribute('aria-required', 'true')
+    }
+    fireEvent.click(skip)
     expect(
       await screen.findByRole('heading', { name: '管理頁' }),
     ).toBeInTheDocument()
