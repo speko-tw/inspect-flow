@@ -168,6 +168,8 @@ export default function SetupPage() {
 
   function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // UDS-R32：本地驗證結果不能沿用上次伺服器錯誤的來源。
+    setServerError(false)
     if (code.trim() === '') {
       setError('請輸入首次登入碼。')
       setErrorField('code')
@@ -176,7 +178,6 @@ export default function SetupPage() {
     }
     setError('')
     setErrorField(null)
-    setServerError(false)
     setStep({ kind: 'password' })
   }
 
