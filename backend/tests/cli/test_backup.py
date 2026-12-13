@@ -330,8 +330,10 @@ def test_dpl_ac14_snapshot_stays_consistent_under_concurrent_writer(
     for name in names:
         reader = open_readonly(out / name / "database" / "inspectflow.db")
         try:
+            # CI 負載高時，快照可能早於寫入者的第一個交易；空表的
+            # max(id) 是 NULL，以 0 計才能同樣檢查「成對且無缺號」。
             count, highest = reader.execute(
-                "SELECT count(*), max(id) FROM probe"
+                "SELECT count(*), coalesce(max(id), 0) FROM probe"
             ).fetchone()
             assert count == highest and count % 2 == 0
             assert (
