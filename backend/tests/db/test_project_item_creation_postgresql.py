@@ -117,7 +117,7 @@ def test_direct_creation_serializes_with_other_name_writers(
         system_id=system.id,
         title=other_name,
         instruction="",
-        sequence=1,
+        sequence=11,
         created_by=world.admin_id,
         updated_by=world.admin_id,
     )
@@ -170,6 +170,22 @@ def test_direct_creation_serializes_with_other_name_writers(
         sum(title.strip().casefold() == "target name" for title, _ in rows)
         == 1
     )
-    assert sorted(sequence for _, sequence in rows) == list(
-        range(1, len(rows) + 1)
+    # TPL-R08 套用保留範本序號；IP-R34 只有直接建立取當下最大值加一。
+    # 範本刻意用 11，驗證先套用再建立會配 12，而非只計算資料筆數。
+    expected_sequences = [1]
+    for action, response in zip(
+        (first_action, second_action), results, strict=True
+    ):
+        if response.status_code not in (200, 201):
+            continue
+        if action == "other" and other_action == "rename":
+            continue
+        if action == "other" and other_action == "apply":
+            expected_sequences.append(11)
+        else:
+            expected = max(expected_sequences) + 1
+            assert response.json()["sequence"] == expected
+            expected_sequences.append(expected)
+    assert sorted(sequence for _, sequence in rows) == sorted(
+        expected_sequences
     )
