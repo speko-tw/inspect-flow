@@ -1,5 +1,6 @@
 import { HttpError, SESSION_EXPIRED_EVENT, request } from '../../http'
 import type { HttpFieldError } from '../../http'
+import { noteOutage } from '../../maintenance/maintenanceState'
 import { photoImageUrl } from '../evidence/evidenceApi'
 import type {
   CaptureSource,
@@ -99,6 +100,12 @@ async function throwHttpError(response: Response): Promise<never> {
   } catch {
     // 非 JSON 錯誤回應仍保留狀態碼供畫面判斷。
   }
+  noteOutage(
+    response.status,
+    code,
+    details,
+    response.headers?.get?.('Retry-After'),
+  )
   const error = new PhotoCorrectionApiError(response.status, code, details)
   if (fields !== undefined) error.fields = fields
   throw error
