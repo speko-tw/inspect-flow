@@ -8,6 +8,7 @@ import {
 } from './planningHelpers'
 import type { PlanningPermissions } from './planningPermissions'
 import type { ConfirmationRequest, PlanningPageClient } from './planningTypes'
+import { Button } from '../../../components/Button'
 
 // ADM-R28：列出分區與指派資訊，並讓改名後仍能辨認任務項目。
 function dispatchConfirmation(task: InspectionTask) {
@@ -100,7 +101,8 @@ export function TaskActions({
     <div className="planning-task-actions">
       <div className="named-row-actions">
         {task.status === 'DRAFT' && canDispatchTask && (
-          <button
+          <Button
+            variant="primary"
             aria-describedby={
               Object.values(dispatchBlockers(task)).some(Boolean)
                 ? `dispatch-needs-${task.id}`
@@ -125,12 +127,13 @@ export function TaskActions({
             type="button"
           >
             派出任務
-          </button>
+          </Button>
         )}
         {['DRAFT', 'PENDING', 'IN_PROGRESS'].includes(task.status) && (
           <>
             {canAssignTask && !assigneeShortcut && (
-              <button
+              <Button
+                variant="secondary"
                 disabled={busy}
                 onClick={(event) => onEditAssignee(task, event)}
                 type="button"
@@ -139,50 +142,44 @@ export function TaskActions({
                 {task.assignee?.is_active === false
                   ? inactiveAssigneeNotice(task.status, planArchived)
                   : ''}
-              </button>
+              </Button>
             )}
             {canManageTask && (
-              <button
+              <Button
+                variant="secondary"
                 disabled={busy}
                 onClick={(event) => onEditLocation(task, event)}
                 type="button"
               >
                 修改地點
-              </button>
+              </Button>
             )}
             {canManageTask && task.status === 'DRAFT' && (
-              <button
+              <Button
+                variant="secondary"
                 disabled={busy}
                 onClick={() => onEditItems(task)}
                 ref={itemsTriggerRef}
                 type="button"
               >
                 修改查核項目
-              </button>
+              </Button>
             )}
             {canManageTask && (
-              <button
+              <Button
+                variant="secondary"
                 disabled={busy}
                 onClick={(event) => onEditName(task, event)}
                 type="button"
               >
                 修改名稱
-              </button>
+              </Button>
             )}
           </>
         )}
-        {['PENDING', 'IN_PROGRESS'].includes(task.status) && canCancelTask && (
-          <button
-            className="btn-danger-outline"
-            disabled={busy}
-            onClick={(event) => onCancelTask(task, event)}
-            type="button"
-          >
-            取消任務
-          </button>
-        )}
         {task.status === 'CANCELLED' && canCancelTask && (
-          <button
+          <Button
+            variant="primary"
             disabled={busy}
             onClick={() =>
               confirm({
@@ -199,35 +196,49 @@ export function TaskActions({
             type="button"
           >
             恢復任務
-          </button>
+          </Button>
         )}
       </div>
-      {task.status === 'DRAFT' && canDeleteTask && (
-        <div className="planning-task-delete">
-          <button
-            className="btn-danger-outline"
-            disabled={busy}
-            onClick={() =>
-              confirm({
-                title: '刪除這個草稿？',
-                confirmLabel: '確認刪除',
-                action: () => client.deleteDraftTask(task.id),
-                success: {
-                  area: 'tasks',
-                  text: '已刪除草稿任務。',
-                },
-                danger: true,
-                details: (
-                  <p>
-                    {`任務${draftTaskSummary(task)}。` + '刪除後無法復原。'}
-                  </p>
-                ),
-              })
-            }
-            type="button"
-          >
-            刪除草稿
-          </button>
+      {((['PENDING', 'IN_PROGRESS'].includes(task.status) && canCancelTask) ||
+        (task.status === 'DRAFT' && canDeleteTask)) && (
+        <div className="planning-danger-actions" aria-label="危險操作">
+          {['PENDING', 'IN_PROGRESS'].includes(task.status) &&
+            canCancelTask && (
+              <Button
+                variant="destructiveOutline"
+                disabled={busy}
+                onClick={(event) => onCancelTask(task, event)}
+                type="button"
+              >
+                取消任務
+              </Button>
+            )}
+          {task.status === 'DRAFT' && canDeleteTask && (
+            <Button
+              variant="destructiveOutline"
+              disabled={busy}
+              onClick={() =>
+                confirm({
+                  title: '刪除這個草稿？',
+                  confirmLabel: '確認刪除',
+                  action: () => client.deleteDraftTask(task.id),
+                  success: {
+                    area: 'tasks',
+                    text: '已刪除草稿任務。',
+                  },
+                  danger: true,
+                  details: (
+                    <p>
+                      {`任務${draftTaskSummary(task)}。` + '刪除後無法復原。'}
+                    </p>
+                  ),
+                })
+              }
+              type="button"
+            >
+              刪除草稿
+            </Button>
+          )}
         </div>
       )}
     </div>

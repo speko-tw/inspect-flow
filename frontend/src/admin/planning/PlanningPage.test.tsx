@@ -96,7 +96,13 @@ function render(ui: ReactElement, user = currentUserFixture()) {
 }
 
 async function expectNotice(text: string) {
-  const notice = await screen.findByText(text)
+  const notice = await waitFor(() => {
+    const candidate = screen
+      .queryAllByRole('status')
+      .find((element) => element.textContent?.includes(text))
+    if (!candidate) throw new Error(`找不到提示：${text}`)
+    return candidate
+  })
   expect(notice).toHaveAttribute('role', 'status')
   return notice
 }
@@ -111,14 +117,16 @@ async function openPlanCreationForm() {
   const back = screen.queryByRole('link', { name: '返回計畫清單' })
   if (!screen.queryByRole('link', { name: '建立計畫' }) && back)
     await click(back)
-  await click(await screen.findByRole('link', { name: '建立計畫' }))
+  const createLink = screen.queryByRole('link', { name: '建立計畫' })
+  await click(
+    createLink ?? (await screen.findByRole('button', { name: '建立計畫' })),
+  )
   await screen.findByLabelText(/計畫名稱/)
 }
 
 async function openTaskDetail() {
   const link = document.querySelector<HTMLAnchorElement>(
-    // 結果與照片頁籤也含 tasks；此 helper 只開任務詳情。
-    'article a[href*="/tasks/"]:not([href*="?"])',
+    '.planning-task-table a[href]',
   )
   if (link) await click(link)
 }
@@ -128,10 +136,122 @@ async function openTaskCreationForm(): Promise<void> {
     name: '＋ 新增任務',
   })
   await click(button)
-  expect(screen.queryByText('尚未建立任務。')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('heading', { name: '還沒有任務' }),
+  ).not.toBeInTheDocument()
 }
 
 describe('planning management page', () => {
+  it('計畫與任務清單分欄顯示狀態，任務詳情以分段控制切換', async () => {
+    const client = createMockPlanningClient()
+    const plan = await client.createPlan('project-demo-1', {
+      name: '資料表格計畫',
+    })
+    const [item] = await client.listProjectItems('project-demo-1')
+    await client.createTask(plan.id, {
+      name: '資料表格任務',
+      item_ids: [item.id],
+      suggested_assignee_id: null,
+      zone_id: null,
+      location_text: null,
+    })
+    const getPlan = client.getPlan.bind(client)
+    client.getPlan = vi.fn(async (id) => {
+      const detail = await getPlan(id)
+      return {
+        ...detail,
+        tasks: detail.tasks?.map((task) => ({
+          ...task,
+          has_defects: true,
+          defect_count: 1,
+          improved_count: 1,
+        })),
+      }
+    })
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    const planTable = await screen.findByRole('table', { name: '查核計畫' })
+    const planLink = within(planTable).getByRole('link', {
+      name: '資料表格計畫',
+    })
+    expect(planLink.closest('tr')).toHaveTextContent('草稿')
+    await click(planLink)
+    const taskTable = await screen.findByRole('table', { name: '計畫任務' })
+    const taskLink = within(taskTable).getByRole('link', {
+      name: '資料表格任務',
+    })
+    expect(taskLink.closest('tr')).toHaveTextContent('草稿')
+    expect(taskLink.closest('tr')).toHaveTextContent('有缺失')
+    expect(taskLink.closest('tr')).toHaveTextContent('已改善 1／1')
+    await click(taskLink)
+    const tabs = screen.getByRole('group', { name: '任務分頁' })
+    expect(within(tabs).getByRole('button', { name: /任務/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(tabs).getByRole('button', { name: '結果' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('空任務清單建立入口取消後還焦點', async () => {
+    const client = createMockPlanningClient()
+    const plan = await client.createPlan('project-demo-1', {
+      name: '空任務計畫',
+    })
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await click(await screen.findByRole('link', { name: '空任務計畫' }))
+    const createTask = screen.getByRole('button', { name: '＋ 新增任務' })
+    await click(createTask)
+    await click(await screen.findByRole('button', { name: '取消' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '＋ 新增任務' }),
+      ).toHaveFocus(),
+    )
+    expect(plan.id).toBeTruthy()
+  })
+
+  it('已完成任務顯示可得的完成人且不顯示可修改提示', async () => {
+    const client = createMockPlanningClient()
+    const plan = await client.createPlan('project-demo-1', {
+      name: '完成任務計畫',
+    })
+    const [item] = await client.listProjectItems('project-demo-1')
+    const task = await client.createTask(plan.id, {
+      name: '已完成任務',
+      item_ids: [item.id],
+      suggested_assignee_id: null,
+      zone_id: null,
+      location_text: null,
+    })
+    const getPlan = client.getPlan.bind(client)
+    client.getPlan = vi.fn(async (id) => {
+      const detail = await getPlan(id)
+      return {
+        ...detail,
+        tasks: detail.tasks?.map((entry) =>
+          entry.id === task.id
+            ? {
+                ...entry,
+                status: 'COMPLETED' as const,
+                completed_by_user: {
+                  id: 'inspector-1',
+                  name_zh: '查核人員甲',
+                },
+              }
+            : entry,
+        ),
+      }
+    })
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await click(await screen.findByRole('link', { name: '完成任務計畫' }))
+    await openTaskDetail()
+    expect(screen.getByText('完成者：查核人員甲')).toBeVisible()
+    expect(screen.queryByText(/建議指派：/)).toBeNull()
+    expect(screen.queryByText(/不能更換查核項目/)).toBeNull()
+  })
+
   it.each([
     ['PENDING', true],
     ['IN_PROGRESS', true],
@@ -182,6 +302,21 @@ describe('planning management page', () => {
     },
   )
 
+  it('計畫表單用底部操作列且退出在前、主要操作在後', async () => {
+    const client = createMockPlanningClient()
+    render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
+    await openPlanCreationForm()
+
+    const actions = screen.getByRole('group', { name: '表單操作' })
+    expect(actions).toHaveAttribute('data-bottom-bar', 'true')
+    expect(actions).toHaveAttribute('data-actions', '2')
+    expect(
+      within(actions)
+        .getAllByRole('button')
+        .map((button) => button.textContent?.trim()),
+    ).toEqual(['取消', '建立計畫'])
+  })
+
   it('任務詳情以所屬計畫連結取代計畫層介紹與狀態', async () => {
     const client = createMockPlanningClient()
     const plan = await client.createPlan('project-demo-1', {
@@ -200,10 +335,10 @@ describe('planning management page', () => {
     const taskLink = await screen.findByRole('link', {
       name: '任務詳情案例',
     })
-    expect(taskLink.querySelector('h4 .planning-task-name')).toHaveTextContent(
-      '任務詳情案例',
-    )
-    expect(taskLink.querySelector('.planning-task-summary')).toBeVisible()
+    expect(taskLink).toHaveTextContent('任務詳情案例')
+    expect(
+      taskLink.closest('tr')?.querySelector('.planning-task-summary'),
+    ).toBeVisible()
     await click(taskLink)
 
     expect(screen.queryByText(/^專案：/)).toBeNull()
@@ -229,7 +364,7 @@ describe('planning management page', () => {
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
 
-      await screen.findByRole('heading', { name: '計畫與任務' })
+      await screen.findByRole('heading', { name: /計畫與任務/ })
 
       // 初次載入完成後欄位才存在，避免同步查找早於資料載入。
       await openPlanCreationForm()
@@ -240,13 +375,13 @@ describe('planning management page', () => {
       await expectNotice('已建立計畫，接著新增任務。')
       await click(screen.getByRole('link', { name: '返回計畫清單' }))
       const planButton = await screen.findByRole('link', {
-        name: '橋梁查核（草稿）',
+        name: '橋梁查核',
       })
 
       await click(planButton)
       await waitFor(() =>
         expect(
-          screen.getByRole('heading', { name: '橋梁查核' }),
+          screen.getByRole('heading', { name: /橋梁查核/ }),
         ).toHaveFocus(),
       )
       await click(await screen.findByRole('button', { name: '＋ 新增任務' }))
@@ -276,7 +411,7 @@ describe('planning management page', () => {
       await click(screen.getByRole('button', { name: '建立草稿任務' }))
 
       const taskHeading = await screen.findByRole('heading', {
-        name: /橋梁外牆複查\s+（草稿）/,
+        name: /橋梁外牆複查/,
       })
       await expectNotice('已建立草稿任務，派出後現場才看得到。')
       const taskArticle = taskHeading.closest('article')
@@ -328,7 +463,7 @@ describe('planning management page', () => {
       )
       expect(
         within(screen.getByRole('dialog')).getByRole('heading', {
-          name: '派出這個任務？',
+          name: /派出這個任務？/,
         }),
       ).toBeVisible()
       expect(
@@ -342,13 +477,13 @@ describe('planning management page', () => {
       )
       await click(screen.getByRole('button', { name: '確認派出' }))
       await screen.findByRole('heading', {
-        name: /橋梁外牆複查\s+（待開始）/,
+        name: /橋梁外牆複查/,
       })
       await expectNotice('已派出任務，現場可以查看了。')
 
       const refreshedTask = screen
         .getByRole('heading', {
-          name: /橋梁外牆複查\s+（待開始）/,
+          name: /橋梁外牆複查/,
         })
         .closest('article') as HTMLElement
       await click(
@@ -377,7 +512,7 @@ describe('planning management page', () => {
 
       const cancelledTask = screen
         .getByRole('heading', {
-          name: /橋梁外牆複查\s+（已取消）/,
+          name: /橋梁外牆複查/,
         })
         .closest('article') as HTMLElement
       await click(
@@ -389,11 +524,11 @@ describe('planning management page', () => {
         '任務將恢復至取消前狀態。',
       )
       expect(
-        screen.getByRole('heading', { name: '恢復這個任務？' }),
+        screen.getByRole('heading', { name: /恢復這個任務？/ }),
       ).toBeVisible()
       await click(screen.getByRole('button', { name: '確認恢復' }))
       await screen.findByRole('heading', {
-        name: /橋梁外牆複查\s+（待開始）/,
+        name: /橋梁外牆複查/,
       })
       await expectNotice('已恢復任務。')
     },
@@ -413,7 +548,7 @@ describe('planning management page', () => {
       </CurrentUserProvider>,
     )
 
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '拒絕的計畫' },
@@ -442,7 +577,7 @@ describe('planning management page', () => {
     )
 
     expect(
-      await screen.findByRole('heading', { name: '無權限' }),
+      await screen.findByRole('heading', { name: /無權限/ }),
     ).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(
       '你沒有使用這個頁面的權限',
@@ -482,7 +617,7 @@ describe('planning management page', () => {
       )
 
       expect(
-        await screen.findByRole('heading', { name: '找不到專案' }),
+        await screen.findByRole('heading', { name: /找不到專案/ }),
       ).toBeInTheDocument()
       expect(screen.queryByText('專案：示範工程 A')).not.toBeInTheDocument()
     },
@@ -496,7 +631,7 @@ describe('planning management page', () => {
     render(<PlanningPage client={client} initialProjectId="project-locked" />)
 
     expect(
-      await screen.findByRole('heading', { name: '無權限' }),
+      await screen.findByRole('heading', { name: /無權限/ }),
     ).toBeInTheDocument()
   })
 
@@ -506,7 +641,7 @@ describe('planning management page', () => {
       throw new ManagementApiError(422, 'validation.invalid')
     }
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
 
     await openPlanCreationForm()
     const form = screen.getByLabelText(/計畫名稱/).closest('form')
@@ -534,7 +669,7 @@ describe('planning management page', () => {
       throw new ManagementApiError(409, 'inspection_plan.archived')
     }
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(await screen.findByRole('link', { name: '既有計畫（草稿）' }))
+    await click(await screen.findByRole('link', { name: '既有計畫' }))
     expect(await screen.findByText(plan.name)).toBeInTheDocument()
     await click(screen.getByRole('button', { name: '修改計畫資料' }))
 
@@ -558,7 +693,7 @@ describe('planning management page', () => {
   it('shows a plan-detail read error at page level', async () => {
     const client = createMockPlanningClient()
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
 
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
@@ -568,7 +703,7 @@ describe('planning management page', () => {
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
     const planButton = await screen.findByRole('link', {
-      name: '既有計畫（草稿）',
+      name: '既有計畫',
     })
 
     client.getPlan = async () => {
@@ -598,12 +733,12 @@ describe('planning management page', () => {
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: /查核計畫/ }),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /無權限/ })).toBeNull()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    await click(await screen.findByRole('link', { name: '唯讀計畫（草稿）' }))
+    await click(await screen.findByRole('link', { name: '唯讀計畫' }))
     await openTaskCreationForm()
     const form = document.querySelector(
       '[data-error-context="task"]',
@@ -632,9 +767,7 @@ describe('planning management page', () => {
         '計畫的狀態會跟著任務自動更新；任務派出後，現場才看得到。',
       ),
     ).toBeVisible()
-    await click(
-      await screen.findByRole('link', { name: '人員查詢失敗（草稿）' }),
-    )
+    await click(await screen.findByRole('link', { name: '人員查詢失敗' }))
     await openTaskCreationForm()
 
     const form = document.querySelector(
@@ -664,7 +797,7 @@ describe('planning management page', () => {
       throw new ManagementApiError(503, 'inspection_task.unavailable')
     }
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(await screen.findByRole('link', { name: '重試失敗（草稿）' }))
+    await click(await screen.findByRole('link', { name: '重試失敗' }))
     await openTaskCreationForm()
     const form = document.querySelector(
       '[data-error-context="task"]',
@@ -699,7 +832,7 @@ describe('planning management page', () => {
     const { rerender } = render(
       <PlanningPage client={client} initialProjectId="project-demo-1" />,
     )
-    await click(await screen.findByRole('link', { name: 'A 專案（草稿）' }))
+    await click(await screen.findByRole('link', { name: 'A 專案' }))
     await openTaskCreationForm()
     const form = document.querySelector(
       '[data-error-context="task"]',
@@ -713,7 +846,7 @@ describe('planning management page', () => {
       <PlanningPage client={client} initialProjectId="project-demo-2" />,
     )
     expect(await screen.findByText('專案：示範工程 B')).toBeInTheDocument()
-    await click(await screen.findByRole('link', { name: 'B 專案（草稿）' }))
+    await click(await screen.findByRole('link', { name: 'B 專案' }))
     await openTaskCreationForm()
     const nextForm = document.querySelector(
       '[data-error-context="task"]',
@@ -733,7 +866,7 @@ describe('planning management page', () => {
     const client = createMockPlanningClient()
     await client.createZone('project-demo-1', '北區')
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '草稿刪除' },
@@ -741,7 +874,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(await screen.findByRole('link', { name: '草稿刪除（草稿）' }))
+    await click(await screen.findByRole('link', { name: '草稿刪除' }))
     await openTaskCreationForm()
     await click(await screen.findByLabelText(/混凝土外觀/))
     const zone = (await client.listProjectZones('project-demo-1')).find(
@@ -755,7 +888,7 @@ describe('planning management page', () => {
     })
     await click(screen.getByRole('button', { name: '建立草稿任務' }))
     const task = await screen.findByRole('heading', {
-      name: /混凝土外觀－北區\s+（草稿）/,
+      name: /混凝土外觀－北區/,
     })
     const article = task.closest('article') as HTMLElement
     await openTaskDetail()
@@ -767,7 +900,7 @@ describe('planning management page', () => {
     expect(dialog).toHaveClass('confirm-box-danger')
     await waitFor(() =>
       expect(
-        within(dialog).getByRole('heading', { name: '刪除這個草稿？' }),
+        within(dialog).getByRole('heading', { name: /刪除這個草稿？/ }),
       ).toHaveFocus(),
     )
     expect(dialog).toHaveTextContent(
@@ -787,14 +920,22 @@ describe('planning management page', () => {
       within(dialog).getByRole('button', { name: '取消' }),
     ).not.toHaveClass('btn-danger')
     await click(remove)
-    expect(await screen.findByText('尚未建立任務。')).toBeInTheDocument()
+    const emptyState = (
+      await screen.findByRole('heading', {
+        name: '還沒有任務',
+      })
+    ).closest('.empty-state') as HTMLElement
+    expect(
+      within(emptyState).getByRole('button', { name: '＋ 新增任務' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('table', { name: '計畫任務' })).toBeNull()
     await expectNotice('已刪除草稿任務。')
   })
 
   it('marks the selected plan in the plan list (#500)', async () => {
     const client = createMockPlanningClient()
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '選取樣式' },
@@ -804,16 +945,16 @@ describe('planning management page', () => {
     await click(create)
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    const plan = await screen.findByRole('link', {
-      name: '選取樣式（草稿）',
-    })
-    expect(plan.closest('ul')).toHaveClass('plan-list')
+    const table = await screen.findByRole('table', { name: '查核計畫' })
+    const plan = within(table).getByRole('link', { name: '選取樣式' })
+    expect(plan.closest('.plan-list')).toBeInTheDocument()
+    expect(plan.closest('tr')).toBeInTheDocument()
     expect(plan.getAttribute('href')).toMatch(/\/planning\/[^/]+$/)
     await click(plan)
     expect(
-      await screen.findByRole('heading', { name: '選取樣式' }),
+      await screen.findByRole('heading', { name: /選取樣式/ }),
     ).toHaveFocus()
-    expect(screen.queryByRole('link', { name: '選取樣式（草稿）' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '選取樣式' })).toBeNull()
   })
 
   it('scrolls to and focuses the selected plan heading', async () => {
@@ -829,10 +970,8 @@ describe('planning management page', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await click(
-        await screen.findByRole('link', { name: '定位計畫（草稿）' }),
-      )
-      const heading = await screen.findByRole('heading', { name: '定位計畫' })
+      await click(await screen.findByRole('link', { name: '定位計畫' }))
+      const heading = await screen.findByRole('heading', { name: /定位計畫/ })
       await waitFor(() => expect(heading).toHaveFocus())
       expect(scroll).toHaveBeenCalledWith({ block: 'start' })
     } finally {
@@ -850,7 +989,7 @@ describe('planning management page', () => {
   it('lists items to choose without per-template numbers (#487)', async () => {
     const client = createMockPlanningClient()
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '項次檢查' },
@@ -858,7 +997,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(await screen.findByRole('link', { name: '項次檢查（草稿）' }))
+    await click(await screen.findByRole('link', { name: '項次檢查' }))
     await openTaskCreationForm()
     const label = (await screen.findByLabelText(/混凝土外觀/)).closest('label')
     expect(label?.textContent).toMatch(/^混凝土外觀/)
@@ -881,9 +1020,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(
-      await screen.findByRole('link', { name: '無說明項目（草稿）' }),
-    )
+    await click(await screen.findByRole('link', { name: '無說明項目' }))
     await openTaskCreationForm()
 
     const itemLabel = (await screen.findByLabelText(/混凝土外觀/)).closest(
@@ -903,7 +1040,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(await screen.findByRole('link', { name: '單項名稱（草稿）' }))
+    await click(await screen.findByRole('link', { name: '單項名稱' }))
     await openTaskCreationForm()
     await click(await screen.findByLabelText(/鋼筋保護層/))
     expect(screen.getByLabelText(/任務名稱/)).toHaveValue('鋼筋保護層')
@@ -928,7 +1065,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(await screen.findByRole('link', { name: '名稱長度（草稿）' }))
+    await click(await screen.findByRole('link', { name: '名稱長度' }))
     await openTaskCreationForm()
     await click(await screen.findByLabelText(/甲{5}/))
     expect(screen.getByLabelText(/任務名稱/)).toHaveValue('甲'.repeat(128))
@@ -948,9 +1085,7 @@ describe('planning management page', () => {
       location_text: null,
     })
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(
-      await screen.findByRole('link', { name: '既有任務清單（草稿）' }),
-    )
+    await click(await screen.findByRole('link', { name: '既有任務清單' }))
 
     expect(
       screen.queryByRole('button', { name: '建立草稿任務' }),
@@ -998,14 +1133,12 @@ describe('planning management page', () => {
       location_text: null,
     })
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(
-      await screen.findByRole('link', { name: '任務名稱編輯（草稿）' }),
-    )
+    await click(await screen.findByRole('link', { name: '任務名稱編輯' }))
+    await openTaskDetail()
     const heading = await screen.findByRole('heading', {
-      name: /原任務名稱\s+（草稿）/,
+      name: /原任務名稱/,
     })
     const article = heading.closest('article') as HTMLElement
-    await openTaskDetail()
     await click(within(article).getByRole('button', { name: '修改名稱' }))
     const nameInput = within(article).getByLabelText(/任務名稱/)
     fireEvent.change(nameInput, { target: { value: '取消的名稱' } })
@@ -1038,7 +1171,7 @@ describe('planning management page', () => {
     )
     expect(
       within(article).getByRole('heading', {
-        name: /原任務名稱\s+（草稿）/,
+        name: /原任務名稱/,
       }),
     ).toBeInTheDocument()
 
@@ -1049,7 +1182,7 @@ describe('planning management page', () => {
     await click(within(article).getByRole('button', { name: '儲存名稱' }))
     expect(
       await within(article).findByRole('heading', {
-        name: /更新後名稱\s+（草稿）/,
+        name: /更新後名稱/,
       }),
     ).toBeInTheDocument()
     await expectNotice('已更新任務名稱。')
@@ -1071,25 +1204,23 @@ describe('planning management page', () => {
     })
     await client.dispatchTask(task.id)
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(
-      await screen.findByRole('link', { name: '封存驗收（進行中）' }),
-    )
-    const article = (
-      await screen.findByRole('heading', {
-        name: /混凝土外觀\s+（待開始）/,
-      })
-    ).closest('article') as HTMLElement
+    await click(await screen.findByRole('link', { name: '封存驗收' }))
+    const taskTable = await screen.findByRole('table', { name: '計畫任務' })
+    const taskRow = within(taskTable)
+      .getByRole('link', { name: '混凝土外觀' })
+      .closest('tr') as HTMLElement
+    expect(taskRow).toBeVisible()
     const archiveButton = screen.getByRole('button', { name: '封存計畫' })
     // 封存鈕與「修改計畫資料」同一列，間距只由「任務」標題的上邊距提供。
     expect(archiveButton.parentElement).toBe(
       screen.getByRole('button', { name: '修改計畫資料' }).parentElement,
     )
     expect(
-      screen.getByRole('heading', { name: '任務' }).parentElement,
+      screen.getByRole('heading', { name: /任務/ }).parentElement,
     ).toHaveClass('planning-section-title')
     await click(screen.getByRole('button', { name: '封存計畫' }))
     expect(
-      screen.getByRole('heading', { name: '封存這個計畫？' }),
+      screen.getByRole('heading', { name: /封存這個計畫？/ }),
     ).toBeVisible()
     expect(
       within(screen.getByRole('dialog')).getByText('封存期間任務將唯讀。'),
@@ -1106,9 +1237,12 @@ describe('planning management page', () => {
     )
     await expectNotice('已封存計畫。')
     await openTaskDetail()
+    let article = screen
+      .getByRole('heading', { name: /混凝土外觀/, level: 2 })
+      .closest('article') as HTMLElement
     expect(
       screen.getByRole('heading', {
-        name: /混凝土外觀.*（待開始）/,
+        name: /混凝土外觀/,
         level: 2,
       }),
     ).toBeVisible()
@@ -1121,7 +1255,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('link', { name: '返回計畫詳情' }))
     await click(screen.getByRole('button', { name: '取消封存' }))
     expect(
-      screen.getByRole('heading', { name: '取消封存這個計畫？' }),
+      screen.getByRole('heading', { name: /取消封存這個計畫？/ }),
     ).toBeVisible()
     expect(
       within(screen.getByRole('dialog')).getByText(
@@ -1135,6 +1269,9 @@ describe('planning management page', () => {
     )
     await expectNotice('已取消封存計畫。')
     await openTaskDetail()
+    article = screen
+      .getByRole('heading', { name: /混凝土外觀/, level: 2 })
+      .closest('article') as HTMLElement
     expect(
       await within(article).findByRole('button', { name: '修改地點' }),
     ).toBeInTheDocument()
@@ -1153,7 +1290,7 @@ describe('planning management page', () => {
       <PlanningPage client={client} initialProjectId="project-demo-1" />,
     )
 
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await client.createZone('project-demo-1', 'A 專用分區')
 
     await openPlanCreationForm()
@@ -1163,7 +1300,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await screen.findByRole('link', { name: 'A 專用計畫（草稿）' })
+    await screen.findByRole('link', { name: 'A 專用計畫' })
 
     vi.spyOn(client, 'getProject').mockRejectedValueOnce(
       new ManagementApiError(404, 'resource.not_found'),
@@ -1178,9 +1315,7 @@ describe('planning management page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '網址中的專案不存在或已刪除',
     )
-    expect(
-      screen.queryByRole('link', { name: 'A 專用計畫（草稿）' }),
-    ).toBeNull()
+    expect(screen.queryByRole('link', { name: 'A 專用計畫' })).toBeNull()
     expect(screen.queryByLabelText(/混凝土外觀/)).toBeNull()
   })
 
@@ -1194,7 +1329,7 @@ describe('planning management page', () => {
       />,
     )
 
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: 'B 專案計畫' },
@@ -1203,7 +1338,7 @@ describe('planning management page', () => {
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
     const planButton = await screen.findByRole('link', {
-      name: 'B 專案計畫（草稿）',
+      name: 'B 專案計畫',
     })
     await click(planButton)
     await openTaskCreationForm()
@@ -1225,7 +1360,7 @@ describe('planning management page', () => {
         initialProjectId="project-demo-2"
       />,
     )
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    await screen.findByRole('heading', { name: /計畫與任務/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '無分區計畫' },
@@ -1233,9 +1368,7 @@ describe('planning management page', () => {
     await click(screen.getByRole('button', { name: '建立計畫' }))
     await expectNotice('已建立計畫，接著新增任務。')
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(
-      await screen.findByRole('link', { name: '無分區計畫（草稿）' }),
-    )
+    await click(await screen.findByRole('link', { name: '無分區計畫' }))
     await openTaskCreationForm()
     await screen.findByLabelText(/材料進場查驗/)
     expect(screen.queryByLabelText('任務分區')).toBeNull()
@@ -1267,9 +1400,7 @@ describe('planning management page', () => {
     await client.dispatchTask(cancelled.id)
     await client.cancelTask(cancelled.id, '取消驗收')
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(
-      await screen.findByRole('link', { name: '唯讀狀態（已完成）' }),
-    )
+    await click(await screen.findByRole('link', { name: '唯讀狀態' }))
     for (const name of ['已完成任務', '已取消任務']) {
       await click(await screen.findByRole('link', { name }))
       expect(
@@ -1303,9 +1434,7 @@ describe('planning management page', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await click(
-        await screen.findByRole('link', { name: '橋梁查核（草稿）' }),
-      )
+      await click(await screen.findByRole('link', { name: '橋梁查核' }))
       await click(await screen.findByRole('button', { name: '＋ 新增任務' }))
       await click(await screen.findByLabelText(/混凝土外觀/))
 
@@ -1336,7 +1465,7 @@ describe('planning management page', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await screen.findByRole('heading', { name: '查核計畫' })
+      await screen.findByRole('heading', { name: /查核計畫/ })
       await openPlanCreationForm()
       const input = screen.getByLabelText(/計畫名稱/)
       await click(screen.getByRole('button', { name: '建立計畫' }))
@@ -1395,9 +1524,11 @@ describe('planning management page', () => {
 
       await click(screen.getByRole('link', { name: '切換頁面' }))
       await click(
-        within(await screen.findByRole('group')).getByRole('button', {
-          name: '捨棄變更',
-        }),
+        within(
+          await screen.findByRole('group', {
+            name: '有尚未儲存的變更',
+          }),
+        ).getByRole('button', { name: '捨棄變更' }),
       )
       expect(await screen.findByText('已離開計畫頁')).toBeVisible()
       confirm.mockRestore()
@@ -1410,7 +1541,7 @@ describe('planning management page', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await screen.findByRole('heading', { name: '查核計畫' })
+      await screen.findByRole('heading', { name: /查核計畫/ })
       await openPlanCreationForm()
       fireEvent.change(screen.getByLabelText(/計畫名稱/), {
         target: { value: '橋梁查核' },
@@ -1429,9 +1560,7 @@ describe('planning management page', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await click(
-        await screen.findByRole('link', { name: '橋梁查核（草稿）' }),
-      )
+      await click(await screen.findByRole('link', { name: '橋梁查核' }))
       await click(await screen.findByRole('button', { name: '＋ 新增任務' }))
       const item = await screen.findByLabelText(/混凝土外觀/)
       await click(item)
@@ -1451,7 +1580,7 @@ describe('planning management page', () => {
       expect(returnLink).toBeVisible()
       await waitFor(() =>
         expect(
-          screen.getByRole('heading', { name: /混凝土外觀.*（草稿）/ }),
+          screen.getByRole('heading', { name: /混凝土外觀/ }),
         ).toHaveFocus(),
       )
       await click(screen.getByRole('link', { name: '返回計畫詳情' }))
@@ -1520,17 +1649,22 @@ describe('planning forms guard (#507)', () => {
   ) {
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
     const originalPlanButton = await screen.findByRole('link', {
-      name: /橋梁查核（/,
+      name: '橋梁查核',
     })
     await click(originalPlanButton)
     if (mode === 'new') {
       await openTaskCreationForm()
       return document.querySelector('#task-creation-form') as HTMLElement
     }
-    if (mode === 'task') await openTaskDetail()
-    return (
-      await screen.findByRole('heading', { name: /混凝土外觀/ })
-    ).closest('article') as HTMLElement
+    if (mode === 'task') {
+      await openTaskDetail()
+      return (
+        await screen.findByRole('heading', { name: /混凝土外觀/ })
+      ).closest('article') as HTMLElement
+    }
+    const heading = await screen.findByRole('heading', { name: '橋梁查核' })
+    await screen.findByRole('table', { name: '計畫任務' })
+    return heading.closest('section') as HTMLElement
   }
 
   const formByContext = (context: string) =>
@@ -1599,7 +1733,7 @@ describe('planning forms guard (#507)', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
     const originalPlanButton = await screen.findByRole('link', {
-      name: /橋梁查核（/,
+      name: '橋梁查核',
     })
     await click(originalPlanButton)
     await openTaskCreationForm()
@@ -1615,14 +1749,14 @@ describe('planning forms guard (#507)', () => {
     const locationInput = screen.getByLabelText('補充地點')
     expect(locationInput).toHaveValue('尚未儲存的地點')
     expect(
-      screen.getByRole('heading', { name: '新增任務', level: 2 }),
+      screen.getByRole('heading', { name: /新增任務/, level: 2 }),
     ).toBeVisible()
 
     await click(screen.getByRole('button', { name: '捨棄變更' }))
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(screen.getByRole('link', { name: /第二計畫（/ }))
+    await click(screen.getByRole('link', { name: '第二計畫' }))
     expect(
-      await screen.findByRole('heading', { name: '第二計畫' }),
+      await screen.findByRole('heading', { name: /第二計畫/ }),
     ).toBeVisible()
     expect(screen.queryByLabelText('補充地點')).toBeNull()
     const addTaskButton = screen.getByRole('button', {
@@ -1898,7 +2032,7 @@ describe('planning forms guard (#507)', () => {
     const client = createMockPlanningClient()
     const { gate, spy } = hold(client, 'createPlan')
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核' },
@@ -1918,7 +2052,7 @@ describe('planning forms guard (#507)', () => {
     const client = createMockPlanningClient()
     const spy = watch(client, 'createPlan')
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核' },
@@ -1936,7 +2070,7 @@ describe('planning forms guard (#507)', () => {
     })
     client.createPlan = spy
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '橋梁查核' },
@@ -2301,7 +2435,7 @@ describe('planning forms guard (#507)', () => {
       render(
         <PlanningPage client={client} initialProjectId="project-demo-1" />,
       )
-      await click(await screen.findByRole('link', { name: /橋梁查核（/ }))
+      await click(await screen.findByRole('link', { name: '橋梁查核' }))
       await openTaskDetail()
       return screen.findByRole('article')
     }
@@ -2368,7 +2502,7 @@ describe('planning forms guard (#507)', () => {
             ]}
           />,
         )
-        await click(await screen.findByRole('link', { name: /橋梁查核（/ }))
+        await click(await screen.findByRole('link', { name: '橋梁查核' }))
         await openTaskDetail()
         let article = await screen.findByRole('article')
         let list = within(article).getByRole('list', { name: BLOCKERS })
@@ -2442,7 +2576,7 @@ describe('planning forms guard (#507)', () => {
           viewerPermissions={['inspection_plan.read', 'inspection_task.read']}
         />,
       )
-      await click(await screen.findByRole('link', { name: /橋梁查核（/ }))
+      await click(await screen.findByRole('link', { name: '橋梁查核' }))
       await openTaskDetail()
       const article = await screen.findByRole('article')
       const list = within(article).getByRole('list', { name: BLOCKERS })
@@ -2556,7 +2690,7 @@ describe('planning forms guard (#507)', () => {
       await click(secondItem)
       await click(within(form).getByRole('button', { name: '取消' }))
       expect(
-        screen.getByRole('heading', { name: '有尚未儲存的變更' }),
+        screen.getByRole('heading', { name: /有尚未儲存的變更/ }),
       ).toBeVisible()
       await click(screen.getByRole('button', { name: '保留編輯' }))
       expect(secondItem).toBeChecked()
@@ -2576,7 +2710,7 @@ describe('planning forms guard (#507)', () => {
 
       await expectNotice('已更新草稿任務的查核項目。')
       await screen.findByRole('heading', {
-        name: /混凝土外觀\s+（草稿）/,
+        name: /混凝土外觀/,
       })
       const selectedItems = '查核項目：混凝土外觀、鋼筋保護層'
       expect(await within(article).findByText(selectedItems)).toBeVisible()
@@ -2739,7 +2873,7 @@ describe('planning forms guard (#507)', () => {
       expect(list).toHaveTextContent('尚未選擇查核項目')
       expect(within(list).queryByRole('button')).toBeNull()
       expect(within(list).queryByRole('link')).toBeNull()
-      expect(screen.queryByRole('heading', { name: '新增任務' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: /新增任務/ })).toBeNull()
       expect(
         within(article).queryByRole('button', { name: '修改查核項目' }),
       ).toBeNull()
@@ -2793,12 +2927,7 @@ describe('planning forms guard (#507)', () => {
       let disconnectUnloadObserver = () => {}
       const unloadAfterHide = new Promise<boolean>((resolve) => {
         const observer = new MutationObserver(() => {
-          if (
-            within(article).queryByRole('button', { name: '儲存地點' }) !==
-            null
-          ) {
-            return
-          }
+          if (article.querySelector('.planning-form-actions')) return
           observer.disconnect()
           const unload = new Event('beforeunload', {
             cancelable: true,
@@ -2813,9 +2942,7 @@ describe('planning forms guard (#507)', () => {
       try {
         await click(within(article).getByRole('button', { name: '儲存地點' }))
         await waitFor(() =>
-          expect(
-            within(article).queryByRole('button', { name: '儲存地點' }),
-          ).toBeNull(),
+          expect(article.querySelector('.planning-form-actions')).toBeNull(),
         )
 
         expect(await unloadAfterHide).toBe(false)
@@ -2852,14 +2979,15 @@ describe('planning forms guard (#507)', () => {
           </DataMemoryRouter>
         </CurrentUserProvider>,
       )
+      await screen.findByRole('link', { name: '橋梁查核' })
       await openPlanCreationForm()
       fireEvent.change(await screen.findByLabelText(/計畫名稱/), {
         target: { value: '尚未儲存的計畫' },
       })
       await click(screen.getByRole('link', { name: '返回計畫清單' }))
       await click(screen.getByRole('button', { name: '捨棄變更' }))
-      await click(await screen.findByRole('link', { name: /橋梁查核（/ }))
-      await screen.findByRole('heading', { name: '無權限' })
+      await click(await screen.findByRole('link', { name: '橋梁查核' }))
+      await screen.findByRole('heading', { name: /無權限/ })
 
       await click(screen.getByRole('link', { name: '回到我的首頁' }))
 
@@ -3098,11 +3226,9 @@ describe('planning trial fixes (#634)', () => {
       await client.createPlan('project-demo-1', { name: '乙計畫' })
     }
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(await screen.findByRole('link', { name: /橋梁查核（/ }))
-    const article = (
-      await screen.findAllByRole('heading', { name: /混凝土外觀/ })
-    )[0].closest('article') as HTMLElement
-    return { client, plan, task, article, item, item2, zone }
+    await click(await screen.findByRole('link', { name: '橋梁查核' }))
+    await screen.findByRole('table', { name: '計畫任務' })
+    return { client, plan, task, item, item2, zone }
   }
 
   const creationForm = () =>
@@ -3121,12 +3247,18 @@ describe('planning trial fixes (#634)', () => {
   }
 
   it('focuses the first field on open and returns focus on cancel', async () => {
-    const { article } = await setup()
+    await setup()
     await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: /混凝土外觀/ })
+      .closest('article') as HTMLElement
     await click(
       within(article).getByRole('button', { name: '指定建議指派人' }),
     )
     await click(screen.getByRole('button', { name: '取消' }))
+    expect(
+      screen.queryByRole('form', { name: /^指定建議指派人｜/ }),
+    ).not.toBeInTheDocument()
     await click(screen.getByRole('link', { name: '返回計畫詳情' }))
     await click(screen.getByRole('button', { name: '＋ 新增任務' }))
     const form = creationForm() as HTMLElement
@@ -3138,11 +3270,6 @@ describe('planning trial fixes (#634)', () => {
     await click(within(form).getByRole('button', { name: '取消' }))
 
     expect(creationForm()).toBeNull()
-    expect(
-      within(article).queryByRole('form', {
-        name: /^指定建議指派人｜/,
-      }),
-    ).not.toBeInTheDocument()
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: '＋ 新增任務' }),
@@ -3188,10 +3315,13 @@ describe('planning trial fixes (#634)', () => {
   })
 
   it('shortcuts clear notices and return focus to their button', async () => {
-    const { article } = await setup()
+    await setup()
     await renameWithNotice()
 
     await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: /混凝土外觀/ })
+      .closest('article') as HTMLElement
     const shortcut = within(article).getByRole('button', {
       name: '指定建議指派人',
     })
@@ -3227,10 +3357,13 @@ describe('planning trial fixes (#634)', () => {
   })
 
   it('clears notices when opening the cancel-task dialog', async () => {
-    const { article } = await setup({ dispatched: true })
+    await setup({ dispatched: true })
     await renameWithNotice()
 
     await openTaskDetail()
+    const article = screen
+      .getByRole('heading', { name: /混凝土外觀/ })
+      .closest('article') as HTMLElement
     await click(within(article).getByRole('button', { name: '取消任務' }))
 
     expect(screen.queryByText('已更新計畫資料。')).toBeNull()
@@ -3238,7 +3371,11 @@ describe('planning trial fixes (#634)', () => {
 
   it('does not count cancelled tasks in the per-item totals', async () => {
     await setup({ dispatched: true, cancelledTwin: true })
-    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(
+      screen
+        .getByRole('table', { name: '計畫任務' })
+        .querySelectorAll('tbody tr'),
+    ).toHaveLength(2)
 
     await click(screen.getByRole('button', { name: '＋ 新增任務' }))
 
@@ -3256,8 +3393,8 @@ describe('planning trial fixes (#634)', () => {
     await click(screen.getByRole('link', { name: '返回計畫詳情' }))
     await click(screen.getByRole('button', { name: '捨棄變更' }))
     await click(screen.getByRole('link', { name: '返回計畫清單' }))
-    await click(await screen.findByRole('link', { name: '乙計畫（草稿）' }))
-    await screen.findByRole('heading', { name: '乙計畫' })
+    await click(await screen.findByRole('link', { name: '乙計畫' }))
+    await screen.findByRole('heading', { name: /乙計畫/ })
 
     expect(creationForm()).toBeNull()
     await click(screen.getByRole('button', { name: '＋ 新增任務' }))
@@ -3346,7 +3483,7 @@ describe('#727c 各動作依實際權限', () => {
       />,
     )
     await click(await screen.findByRole('link', { name: /權限驗收/ }))
-    await screen.findByRole('heading', { name: /草稿案例/ })
+    await screen.findByRole('table', { name: '計畫任務' })
     return { client, plan, tasks, loadAssignees }
   }
   it('全權內業可見全部寫入入口，封存後可取消封存', async () => {
@@ -3435,23 +3572,29 @@ describe('#727c 各動作依實際權限', () => {
     ['inspection_task.cancel', '取消任務'],
   ])('只持 %s 時僅開放對應操作', async (code, button) => {
     const { loadAssignees } = await setup([code])
-    if (
-      code.startsWith('inspection_task.') &&
-      code !== 'inspection_task.create'
-    ) {
-      await click(
-        screen.getByRole('link', {
-          name: code === 'inspection_task.cancel' ? '待開始案例' : '草稿案例',
-        }),
-      )
-    }
-    expect(screen.getAllByRole('button', { name: button })[0]).toBeVisible()
-    expect(screen.queryByRole('button', { name: '建立計畫' })).toBeNull()
-    const entryNames = [
+    const planControls = [
       '修改計畫資料',
       '封存計畫',
       '取消封存',
       '＋ 新增任務',
+    ]
+    for (const name of planControls) {
+      const permitted =
+        (name === '修改計畫資料' && code === 'inspection_plan.manage') ||
+        (name === '封存計畫' && code === 'inspection_plan.archive') ||
+        (name === '＋ 新增任務' && code === 'inspection_task.create')
+      if (permitted) {
+        expect(screen.getByRole('button', { name })).toBeVisible()
+      } else {
+        expect(screen.queryByRole('button', { name })).toBeNull()
+      }
+    }
+    await click(
+      screen.getByRole('link', {
+        name: code === 'inspection_task.cancel' ? '待開始案例' : '草稿案例',
+      }),
+    )
+    const taskControls = [
       '修改查核項目',
       '修改名稱',
       '修改地點',
@@ -3460,12 +3603,14 @@ describe('#727c 各動作依實際權限', () => {
       '刪除草稿',
       '取消任務',
     ]
-    for (const name of entryNames) {
+    for (const name of taskControls) {
       const permitted =
         name === button ||
         (code === 'inspection_task.manage' &&
           ['修改名稱', '修改地點'].includes(name))
-      if (!permitted) {
+      if (permitted) {
+        expect(screen.getByRole('button', { name })).toBeVisible()
+      } else {
         expect(screen.queryByRole('button', { name })).toBeNull()
       }
     }
@@ -3544,6 +3689,14 @@ describe('#727c 各動作依實際權限', () => {
     const plan = await client.createPlan('project-demo-1', {
       name: '僅取消封存計畫',
     })
+    const [item] = await client.listProjectItems('project-demo-1')
+    await client.createTask(plan.id, {
+      name: '唯讀草稿任務',
+      item_ids: [item.id],
+      suggested_assignee_id: null,
+      zone_id: null,
+      location_text: null,
+    })
     await client.archivePlan(plan.id)
     render(
       <PlanningPage
@@ -3554,11 +3707,14 @@ describe('#727c 各動作依實際權限', () => {
     )
     await click(await screen.findByRole('link', { name: /僅取消封存計畫/ }))
     expect(screen.getByRole('button', { name: '取消封存' })).toBeVisible()
+    await click(screen.getByRole('link', { name: '返回計畫清單' }))
+    expect(screen.queryByRole('link', { name: '建立計畫' })).toBeNull()
+    await click(await screen.findByRole('link', { name: /僅取消封存計畫/ }))
+    for (const name of ['修改計畫資料', '封存計畫']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    await click(screen.getByRole('link', { name: '唯讀草稿任務' }))
     for (const name of [
-      '建立計畫',
-      '修改計畫資料',
-      '封存計畫',
-      '＋ 新增任務',
       '修改查核項目',
       '修改名稱',
       '修改地點',
@@ -3628,7 +3784,7 @@ it('IP-AC24：新增不選停用項目，草稿只保留原有停用項目', asy
   ])
   const updateItems = vi.spyOn(client, 'updateTaskItems')
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /停用保留計畫（/ }))
+  await click(await screen.findByRole('link', { name: '停用保留計畫' }))
   await openTaskCreationForm()
   const newForm = document.querySelector(
     '[data-error-context="task"]',
@@ -3678,7 +3834,7 @@ it('IP-AC24：項目重載裁除剛停用的勾選，提交只含啟用項目', 
   const view = render(
     <PlanningPage client={client} initialProjectId={projectId} />,
   )
-  await click(await screen.findByRole('link', { name: /重載測試（/ }))
+  await click(await screen.findByRole('link', { name: '重載測試' }))
   await openTaskCreationForm()
   await click(screen.getByLabelText(new RegExp(items[0].title)))
   await click(screen.getByLabelText(new RegExp(items[1].title)))
@@ -3734,7 +3890,7 @@ it('停用的建議指派人顯示改派提醒並靠近修改入口', async () =
     }
   })
   render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-  await click(await screen.findByRole('link', { name: /停用改派（/ }))
+  await click(await screen.findByRole('link', { name: '停用改派' }))
   expect(await screen.findByText('（已停用，請改派）')).toBeVisible()
   await openTaskDetail()
   expect(
@@ -3780,7 +3936,7 @@ it.each([
       }
     })
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await click(await screen.findByRole('link', { name: /歷史計畫（/ }))
+    await click(await screen.findByRole('link', { name: '歷史計畫' }))
     expect(await screen.findByText('（已停用）')).toBeVisible()
     expect(screen.queryByText(/請改派/)).toBeNull()
   },
@@ -3808,7 +3964,8 @@ it('IP-AC24：取消勾選停用項目後焦點移到選單群組，警告綁在
     items[1],
   ])
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /焦點計畫（/ }))
+  await click(await screen.findByRole('link', { name: '焦點計畫' }))
+  await openTaskDetail()
   const article = (
     await screen.findByRole('heading', { name: /保留停用/ })
   ).closest('article')!
@@ -3840,7 +3997,7 @@ it('IP-AC24：送出時項目剛被停用，自動重載並保留其他欄位', 
     throw new ManagementApiError(409, 'project_inspection_item.inactive')
   })
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /自動重載計畫（/ }))
+  await click(await screen.findByRole('link', { name: '自動重載計畫' }))
   await openTaskCreationForm()
   await click(screen.getByLabelText(new RegExp(items[0].title)))
   await click(screen.getByLabelText(new RegExp(items[1].title)))
@@ -3860,7 +4017,7 @@ it('IP-AC24：送出時項目剛被停用，自動重載並保留其他欄位', 
   )
   expect(
     await screen.findByText(
-      '所選的查核項目剛被停用，清單已更新並取消勾選，請確認後再送出。',
+      /所選的查核項目剛被停用，清單已更新並取消勾選，請確認後再送出。/,
     ),
   ).toBeVisible()
   expect(
@@ -3899,7 +4056,8 @@ it('IP-AC24：修改草稿時新勾選的項目剛被停用，重載後裁掉並
     return realUpdate(taskId, body)
   })
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /草稿重載計畫（/ }))
+  await click(await screen.findByRole('link', { name: '草稿重載計畫' }))
+  await openTaskDetail()
   const article = (
     await screen.findByRole('heading', { name: /草稿重載任務/ })
   ).closest('article')!
@@ -3918,7 +4076,7 @@ it('IP-AC24：修改草稿時新勾選的項目剛被停用，重載後裁掉並
   )
   expect(
     await within(form).findByText(
-      '所選的查核項目剛被停用，清單已更新並取消勾選，請確認後再送出。',
+      /所選的查核項目剛被停用，清單已更新並取消勾選，請確認後再送出。/,
     ),
   ).toBeVisible()
   await waitFor(() =>
@@ -3972,7 +4130,8 @@ it('IP-AC24：修改草稿重載後伺服器集合已不含某停用項目時，
     throw new ManagementApiError(409, 'project_inspection_item.inactive')
   })
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /伺服器已改計畫（/ }))
+  await click(await screen.findByRole('link', { name: '伺服器已改計畫' }))
+  await openTaskDetail()
   const article = (
     await screen.findByRole('heading', { name: /伺服器已改任務/ })
   ).closest('article')!
@@ -3997,7 +4156,7 @@ it('IP-AC24：專案項目全被停用時，新增任務提示先新增或恢復
     items.map((item) => ({ ...item, is_active: false })),
   )
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /全停用計畫（/ }))
+  await click(await screen.findByRole('link', { name: '全停用計畫' }))
   await openTaskCreationForm()
   expect(
     await screen.findByText(
@@ -4013,7 +4172,7 @@ it('IP-AC24：專案沒有任何查核項目時用另一句提示', async () => 
   const { client, projectId } = await seedDraftWithItems('無項目計畫')
   client.listProjectItems = vi.fn(async () => [])
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /無項目計畫（/ }))
+  await click(await screen.findByRole('link', { name: '無項目計畫' }))
   await openTaskCreationForm()
   expect(
     await screen.findByText(
@@ -4029,7 +4188,7 @@ describe('#778 預定查完日', () => {
     const create = vi.spyOn(client, 'createPlan')
     const update = vi.spyOn(client, 'updatePlan')
     render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-    await screen.findByRole('heading', { name: '查核計畫' })
+    await screen.findByRole('heading', { name: /查核計畫/ })
     await openPlanCreationForm()
     fireEvent.change(screen.getByLabelText(/計畫名稱/), {
       target: { value: '日期計畫' },
@@ -4067,7 +4226,7 @@ it('#778 focuses a server date error and links its description', async () => {
     }),
   )
   render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-  await screen.findByRole('heading', { name: '查核計畫' })
+  await screen.findByRole('heading', { name: /查核計畫/ })
   await openPlanCreationForm()
   fireEvent.change(screen.getByLabelText(/計畫名稱/), {
     target: { value: '日期錯誤' },
@@ -4084,7 +4243,7 @@ it('#778 focuses a server date error and links its description', async () => {
 it('#778 protects a date-only draft before leaving the create form', async () => {
   const client = createMockPlanningClient()
   render(<PlanningPage client={client} initialProjectId="project-demo-1" />)
-  await screen.findByRole('heading', { name: '查核計畫' })
+  await screen.findByRole('heading', { name: /查核計畫/ })
   await openPlanCreationForm()
   const date = screen.getByLabelText('預定查完日（選填）')
   fireEvent.change(date, { target: { value: '2026-11-29' } })
@@ -4094,7 +4253,7 @@ it('#778 protects a date-only draft before leaving the create form', async () =>
   })
   expect(date).toHaveValue('2026-11-29')
   await click(within(prompt).getByRole('button', { name: '捨棄變更' }))
-  await screen.findByRole('heading', { name: '查核計畫' })
+  await screen.findByRole('heading', { name: /查核計畫/ })
   expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
 })
 
@@ -4109,7 +4268,7 @@ it('#778 編輯日期錯誤綁定欄位並保留日期髒值離頁保護', async
     }),
   )
   render(<PlanningPage client={client} initialProjectId={projectId} />)
-  await click(await screen.findByRole('link', { name: /編輯日期計畫（/ }))
+  await click(await screen.findByRole('link', { name: '編輯日期計畫' }))
   await click(screen.getByRole('button', { name: '修改計畫資料' }))
   const date = screen.getByLabelText('預定查完日（選填）')
   fireEvent.change(date, { target: { value: '2026-11-29' } })
@@ -4128,7 +4287,7 @@ it('#778 編輯日期錯誤綁定欄位並保留日期髒值離頁保護', async
   expect(date).toHaveValue('2026-11-29')
   await click(within(prompt).getByRole('button', { name: '捨棄變更' }))
   expect(
-    await screen.findByRole('link', { name: /編輯日期計畫（/ }),
+    await screen.findByRole('link', { name: '編輯日期計畫' }),
   ).toBeVisible()
   expect(screen.queryByDisplayValue('2026-11-29')).toBeNull()
 })

@@ -29,16 +29,14 @@
   text-align: start;
 }
 
-.planning-task-row {
+.planning-task-name-link {
   display: block;
   min-height: 44px;
   padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   text-decoration: none;
 }
 
-.planning-task-row p {
+.planning-task-name-link p {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -46,7 +44,7 @@
   text-decoration: none;
 }
 
-.planning-task-row h4 {
+.planning-task-name-link h4 {
   text-decoration: none;
 }
 
@@ -60,6 +58,29 @@
 
 .planning-task-delete {
   margin-block-start: var(--space-4);
+}
+
+.planning-danger-actions,
+.planning-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+}
+
+.planning-task-actions .named-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+@media (max-width: 40rem) {
+  .planning-danger-actions,
+  .planning-plan-actions,
+  .planning-task-actions .named-row-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .planning-item-label {

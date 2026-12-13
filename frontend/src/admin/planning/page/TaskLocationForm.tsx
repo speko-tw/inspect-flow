@@ -12,6 +12,7 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 
 /**
  * 修改任務地點表單（分區加補充地點）。
@@ -109,6 +110,7 @@ export function TaskLocationForm({
                 clearFieldError('location-zone')
               }}
               data-field="location-zone"
+              aria-required="true"
               required
               value={draft.zoneId}
             >
@@ -149,12 +151,12 @@ export function TaskLocationForm({
         />
       </label>
       {fieldErrorText('location-text')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存地點
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存地點"
+        loadingText="儲存中…"
+        busy={busy}
+      />
       {error && errorContext === 'location' && (
         <p ref={errorMessage} role="alert" tabIndex={-1}>
           {error}

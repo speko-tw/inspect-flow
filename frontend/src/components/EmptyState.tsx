@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Button } from './Button'
 import './patterns.css'
 
@@ -16,7 +17,11 @@ export function EmptyState({
   /** 呼叫端依頁面標題結構選擇層級，避免跳級。 */
   headingLevel?: 2 | 3 | 4 | 5 | 6
   description?: string
-  action?: { label: string; onClick: () => void }
+  action?: {
+    label: string
+    onClick: () => void
+    ref?: Ref<HTMLButtonElement>
+  }
 }) {
   const titles = {
     empty: `還沒有${subject}`,
@@ -46,6 +51,7 @@ export function EmptyState({
                 : 'text'
           }
           onClick={action.onClick}
+          ref={action.ref}
         >
           {action.label}
         </Button>

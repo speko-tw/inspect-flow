@@ -10,6 +10,7 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 
 /**
  * 修改任務名稱表單。
@@ -93,17 +94,18 @@ export function TaskNameForm({
             })
             clearFieldError('task-rename')
           }}
+          aria-required="true"
           required
           value={draft.name}
         />
       </label>
       {fieldErrorText('task-rename')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存名稱
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存名稱"
+        loadingText="儲存中…"
+        busy={busy}
+      />
       {error && errorContext === 'task-rename' && (
         <p ref={errorMessage} role="alert" tabIndex={-1}>
           {error}

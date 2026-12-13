@@ -11,6 +11,7 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 
 /** IP-R24：項目文字與停用標記共用容器，窄螢幕不拆成兩個 flex 欄。 */
 function ItemChoiceLabel({ item }: { item: ProjectItemData }) {
@@ -96,6 +97,7 @@ export function TaskItemsForm({
           `task-${task.id}-items-hint`,
           hasFieldError('edit-task-items') && fieldErrorId('edit-task-items'),
         )}
+        aria-required="true"
         aria-invalid={hasFieldError('edit-task-items')}
         data-field="edit-task-items"
         tabIndex={-1}
@@ -185,12 +187,12 @@ export function TaskItemsForm({
           {error}
         </p>
       )}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存查核項目
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存查核項目"
+        loadingText="儲存中…"
+        busy={busy}
+      />
     </form>
   )
 }

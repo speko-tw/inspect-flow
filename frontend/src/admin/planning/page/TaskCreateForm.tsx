@@ -6,6 +6,7 @@ import type { InspectionTask, ProjectZone, SuggestedAssignee } from '../api'
 import { DiscardChangesBox } from './DiscardChangesBox'
 import { describedBy, taskTitle, tasksForItem } from './planningHelpers'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 import type { TaskCreateDraft } from './useTaskCreateDraft'
 
 /**
@@ -110,6 +111,7 @@ export function TaskCreateForm({
             setTaskNameTouched(true)
             clearFieldError('task-name')
           }}
+          aria-required="true"
           required
           value={taskNameTouched ? taskName : suggestedName}
         />
@@ -120,6 +122,7 @@ export function TaskCreateForm({
           'task-items-hint',
           hasFieldError('task-items') && fieldErrorId('task-items'),
         )}
+        aria-required="true"
         aria-invalid={hasFieldError('task-items')}
         data-field="task-items"
         tabIndex={-1}
@@ -213,6 +216,7 @@ export function TaskCreateForm({
                 clearFieldError('task-zone')
               }}
               data-field="task-zone"
+              aria-required="true"
               required
               value={taskZoneId}
             >
@@ -303,12 +307,12 @@ export function TaskCreateForm({
         </button>
       )}
       {fieldErrorText('task-assignee')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        建立草稿任務
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="建立草稿任務"
+        loadingText="建立中…"
+        busy={busy}
+      />
       {discarding && (
         <DiscardChangesBox
           message="新增任務內容尚未儲存；捨棄後無法復原。"

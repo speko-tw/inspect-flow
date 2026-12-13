@@ -11,6 +11,7 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 
 /**
  * 修改（或第一次指定）建議指派人的表單。
@@ -151,12 +152,14 @@ export function TaskAssigneeForm({
           {error}
         </p>
       )}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        {draft.task.assignee_id ? '修改建議指派' : '指定建議指派人'}
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel={
+          draft.task.assignee_id ? '修改建議指派' : '指定建議指派人'
+        }
+        loadingText="儲存中…"
+        busy={busy}
+      />
     </form>
   )
 }

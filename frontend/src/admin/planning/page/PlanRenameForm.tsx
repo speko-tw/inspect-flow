@@ -5,6 +5,7 @@ import { PLAN_RENAME_BINDINGS } from './planningFields'
 import { describedBy } from './planningHelpers'
 import type { PlanningAct, PlanningPageClient } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
 
 /**
  * 修改計畫名稱與預定查完日的表單。
@@ -86,6 +87,7 @@ export function PlanRenameForm({
             clearFieldError('plan-rename')
           }}
           data-field="plan-rename"
+          aria-required="true"
           required
           value={name}
         />
@@ -127,17 +129,12 @@ export function PlanRenameForm({
           {error}
         </p>
       )}
-      <button
-        aria-label="取消編輯"
-        disabled={busy}
-        onClick={onCancel}
-        type="button"
-      >
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存計畫資料
-      </button>
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存計畫資料"
+        loadingText="儲存中…"
+        busy={busy}
+      />
     </form>
   )
 }
