@@ -281,7 +281,11 @@ export default function ProjectItemLinks({
           要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <p className="notice-success" role="status">
+          {notice}
+        </p>
+      )}
       {loading && <p>載入中…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && activeItems.length === 0 && (
@@ -296,7 +300,10 @@ export default function ProjectItemLinks({
           {activeItems.map((item) => (
             <li key={item.id}>
               {highlightedItemIds.has(item.id) && (
-                <p className="project-item-applied-notice" role="status">
+                <p
+                  className="project-item-applied-notice notice-success"
+                  role="status"
+                >
                   剛套用
                 </p>
               )}

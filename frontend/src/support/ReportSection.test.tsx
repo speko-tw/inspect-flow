@@ -231,6 +231,9 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
       check(writeText.mock.calls.at(-1)![0] as string)
       const row = screen.getByRole('button', { name }).parentElement!
       expect(row.querySelector('[role="status"]')).toHaveTextContent('已複製')
+      expect(row.querySelector('[role="status"]')).toHaveClass(
+        'notice-success',
+      )
     }
   })
 

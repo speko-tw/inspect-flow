@@ -106,19 +106,21 @@
 | `Button`（四層：主要、次要、文字、危險） | UDS-R23～R28 | 現有 `Button`／`.btn-*` 先盤點用量再合併，不並存兩套；列內小鈕改 44 |
 | `Badge`、`Tag`、計數膠囊 | UDS-R31 | 狀態文字與顏色只讀 `ui/statusBadge.ts`；新增狀態只改該檔 |
 | `Field`、`Input`、搜尋列 | UDS-R32 | 當欄重驗的共用工具沿用 #1000 的欄位錯誤工具 |
-| 分段篩選（規劃 `SegmentedFilter`）、選項按鈕組、晶片 | UDS-R34 | 分段項目高 44、軌道 8px、項目 4px；一組 `button`＋`aria-pressed`，群組以 `role="group"`＋`aria-label` 命名 |
-| 表格與列卡（規劃 `DataTable`） | UDS-R33 | 手機表頭視覺隱藏但保留欄位語意（每格以 `data-label` 顯示欄名），不能只留 `aria-label` |
+| 分段篩選（`SegmentedFilter`；已實作，#1019／PR #1022）、選項按鈕組、晶片 | UDS-R34 | 分段項目高 44、軌道 8px、項目 4px；一組 `button`＋`aria-pressed`，群組以 `role="group"`＋`aria-label` 命名 |
+| 表格與列卡（`DataTable`；已實作，#1019／PR #1022） | UDS-R33 | 手機表頭視覺隱藏但保留欄位語意（每格以 `data-label` 顯示欄名），不能只留 `aria-label` |
 | `InfoRow`、description list | UDS-R38 | 每列 3 欄（1280）／1 欄（手機）；欄名 12.5／600、值 16／500 |
 | `Notice` | UDS-R35 | 前綴符號：成功 ✓、資訊 ⓘ、警告 ！、錯誤 ⚠；資訊類可附「關閉」文字鈕 |
-| 空狀態（規劃 `EmptyState`） | UDS-R37 | 標題 16／700、說明 14、動作鈕在下方；最大寬 28rem |
-| 底部操作列（規劃 `BottomBar`） | UDS-R24 | 見下節 |
-| 縮圖與預覽（規劃 `Thumb`） | UDS-R36 | 4:3；手機寬 96、電腦寬 120；黑底 `#0e1722`、`contain` |
+| 空狀態（`EmptyState`；已實作，#1019／PR #1022） | UDS-R37 | 標題 16／700、說明 14、動作鈕在下方；最大寬 28rem |
+| 底部操作列（`BottomBar`；已實作，#1019／PR #1022） | UDS-R24 | 見下節 |
+| 縮圖與預覽（`Thumb`；已實作，#1019／PR #1022） | UDS-R36 | 4:3；手機寬 96、電腦寬 120；黑底 `#0e1722`、`contain` |
 | 頁首、麵包屑、頁籤、頁標題列 | UDS-R38、R19 | 見下節 |
+
+- `EmptyState` 預設標題為 h2，呼叫端可用 `headingLevel` 指定 2～6，依頁面結構避免跳級。
 
 ### 底部操作列的實作要點
 
 - 實作：放在主內容區最後、頁尾之前，文流內 `position: sticky; bottom: 0`，**不用 `fixed`**，捲到底仍看得到內容與頁尾（相容 UDS-R21）。
-- 外觀：`--color-bg-surface` 底、頂端 1px `--color-border`；內距 12 16，底部 `calc(12px + env(safe-area-inset-bottom))`；`index.html` 的 viewport 要補 `viewport-fit=cover`（目前沒有，也沒有任何 `safe-area` 用法）。
+- 外觀：`--color-bg-surface` 底、頂端 1px `--color-border`；內距 12 16，底部 `calc(12px + env(safe-area-inset-bottom))`；`index.html` 的 viewport 已補 `viewport-fit=cover`（B0 已補上，B1 沿用共用安全區）。
 - 說明行：主要鈕停用時，列上方一行原因（例：「還差 2 項才能完成」），`aria-describedby` 指向。
 - 鍵盤彈出：輸入欄 `scroll-margin-bottom` ≥ 列高 ＋ 16。實作參考（**待實機測定，不是必須**）：`visualViewport` 縮小超過一定比例時列改回文流；橫向手機（667×375）列高佔視窗過高時改回文流；還需處理縮放、瀏覽器工具列與文字放大。
 - 標籤長度：主要鈕建議 ≤ 10 字；超過讓按鈕自然換行增高，不縮字、不截斷。

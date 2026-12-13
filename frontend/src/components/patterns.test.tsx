@@ -167,16 +167,20 @@ describe('BottomBar', () => {
     )
     root.style.removeProperty('--field-action-bar-height')
   })
-  it('拒絕第三顆操作，不讓底列默默違反數量矩陣', () => {
-    expect(() =>
-      render(
-        <BottomBar>
-          <button>一</button>
-          <button>二</button>
-          <button>三</button>
-        </BottomBar>,
-      ),
-    ).toThrow('至多提供兩個操作')
+  it.each([true, false])('第三顆操作只在 DEV=%s 提示，不中斷畫面', (dev) => {
+    vi.stubEnv('DEV', dev)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <BottomBar aria-label="測試操作">
+        <button>一</button>
+        <button>二</button>
+        <button>三</button>
+      </BottomBar>,
+    )
+    expect(screen.getAllByRole('button')).toHaveLength(3)
+    expect(error).toHaveBeenCalledTimes(dev ? 1 : 0)
+    if (dev) expect(error).toHaveBeenCalledWith('BottomBar 至多提供兩個操作')
+    vi.unstubAllEnvs()
   })
 })
 
@@ -254,4 +258,20 @@ it('BottomBar操作變空時移除整列，重新提供操作後仍可使用', (
   )
   view.rerender(<BottomBar aria-label="作答操作">{null}</BottomBar>)
   expect(screen.queryByRole('group', { name: '作答操作' })).toBeNull()
+})
+
+it('EmptyState預設接續頁面h1，呼叫端也能指定巢狀層級', () => {
+  const view = render(
+    <>
+      <h1>任務</h1>
+      <EmptyState kind="empty" subject="任務" />
+    </>,
+  )
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+    '還沒有任務',
+  )
+  view.rerender(<EmptyState headingLevel={3} kind="empty" subject="照片" />)
+  expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(
+    '還沒有照片',
+  )
 })

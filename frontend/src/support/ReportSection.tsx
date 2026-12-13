@@ -287,7 +287,16 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製信箱
             </button>
-            <span className="support-feedback" role="status">
+            <span
+              className={`support-feedback ${
+                copied?.key === 'email'
+                  ? copied.ok
+                    ? 'notice-success'
+                    : 'notice-error'
+                  : ''
+              }`}
+              role="status"
+            >
               {feedback('email')}
             </span>
           </div>
@@ -305,7 +314,16 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製主旨
             </button>
-            <span className="support-feedback" role="status">
+            <span
+              className={`support-feedback ${
+                copied?.key === 'subject'
+                  ? copied.ok
+                    ? 'notice-success'
+                    : 'notice-error'
+                  : ''
+              }`}
+              role="status"
+            >
               {feedback('subject')}
             </span>
           </div>
@@ -326,7 +344,16 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製系統資訊
             </button>
-            <span className="support-feedback" role="status">
+            <span
+              className={`support-feedback ${
+                copied?.key === 'sys'
+                  ? copied.ok
+                    ? 'notice-success'
+                    : 'notice-error'
+                  : ''
+              }`}
+              role="status"
+            >
               {feedback('sys')}
             </span>
           </div>
@@ -351,7 +378,16 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製整封範本
             </button>
-            <span className="support-feedback" role="status">
+            <span
+              className={`support-feedback ${
+                copied?.key === 'full'
+                  ? copied.ok
+                    ? 'notice-success'
+                    : 'notice-error'
+                  : ''
+              }`}
+              role="status"
+            >
               {feedback('full')}
             </span>
           </div>

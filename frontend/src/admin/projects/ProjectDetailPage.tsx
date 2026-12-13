@@ -976,7 +976,11 @@ function ProjectMembersSection({
                     {batchRoleError}
                   </p>
                 )}
-                {batchRoleNotice && <p role="status">{batchRoleNotice}</p>}
+                {batchRoleNotice && (
+                  <p className="notice-success" role="status">
+                    {batchRoleNotice}
+                  </p>
+                )}
               </section>
             )}
           {membersState.status === 'failed' ? (
