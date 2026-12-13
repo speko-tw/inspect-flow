@@ -296,6 +296,6 @@ profile 回應範例：
 
 ## 變更紀錄
 
-- 範圍變更（依負責人指示，#1046）：SUP-R43、SUP-AC36 僅允許手冊桌機兩側目錄 sticky；新增 SUP-R44 的目前段落標示、錨點焦點與減少動態效果要求。
+- 範圍變更（依負責人指示，[#1046 內文〈負責人指示（2026-12-13）〉](https://github.com/speko-tw/inspect-flow/issues/1046)）：SUP-R43、SUP-AC36 僅允許手冊桌機兩側目錄 sticky；新增 SUP-R44 的目前段落標示、錨點焦點與減少動態效果要求。
 
 - 新增規格（草稿，#968）：依[負責人 2026-12-08 的裁定與確認](https://github.com/speko-tw/inspect-flow/issues/965#issuecomment-7516314705)撰寫；同一個 PR 同步 `authentication`、`ui-design-system`、`api-conventions`、`pilot-install` 與意圖 KD-77。
