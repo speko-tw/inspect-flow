@@ -1863,6 +1863,14 @@
             active: false,
             deleted: true,
           },
+          {
+            id: 'u17',
+            name: '賴冠宇',
+            acct: 'lai.gy',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
         ],
         /* 專案：done／doing／todo 是任務數；members 是專案成員與角色。 */
         projects: [
@@ -1908,6 +1916,7 @@
             plans: 2,
             members: [
               ['u4', 'pm'],
+              ['u17', 'pm'],
               ['u7', 'checker'],
             ],
           },
@@ -2180,12 +2189,31 @@
       const PERSONAS = [
         { k: 'admin', label: '系統管理員', uid: 'u1' },
         { k: 'ceo', label: '總經理', uid: 'u2', sub: '跨專案管理' },
-        { k: 'pm', label: '專案經理', uid: 'u3' },
+        {
+          k: 'pm',
+          label: '專案經理',
+          chip: '專案經理（多專案）',
+          uid: 'u3',
+          sub: '多個專案',
+        },
+        {
+          k: 'pm1',
+          label: '專案經理',
+          chip: '專案經理（單一專案）',
+          uid: 'u17',
+          sub: '只有一個專案',
+        },
         { k: 'eng', label: '專案工程師', uid: 'u5' },
         { k: 'field', label: '現場人員', uid: 'u6', sub: '專案查核人員' },
         { k: 'owner', label: '業主', uid: 'u8', sub: '專案查閱人員' },
         { k: 'new', label: '新人', uid: 'u12' },
-        { k: 'hr', label: '人員管理', uid: 'u10', sub: '只有這項管理權' },
+        {
+          k: 'hr',
+          label: '人員管理',
+          uid: 'u10',
+          sub: '只有這項管理權',
+          sep: true,
+        },
         { k: 'tpl', label: '範本管理', uid: 'u11', sub: '只有這項管理權' },
       ]
 
@@ -2283,7 +2311,9 @@
             href: '#/tasks',
             n: myTasks(u).length,
           })
-        if (mp.length) t.push({ k: 'mine', label: '我的專案', href: '#/mine' })
+        // A3：系統管理員一律有「我的專案」，位置固定。
+        if (mp.length || c.admin)
+          t.push({ k: 'mine', label: '我的專案', href: '#/mine' })
         if (c.tmpl || mp.some((p) => RANK[memberRole(u, p)] >= 3))
           t.push({ k: 'templates', label: '範本', href: '#/templates' })
         if (c.people)
@@ -2291,17 +2321,19 @@
         if (c.admin) t.push({ k: 'audit', label: '操作紀錄', href: '#/audit' })
         return t
       }
-      /* 登入落點：全部專案 → 我的任務（有待辦才去）→ 唯一專案 →
-   我的專案 → 只有範本或人員管理者到該頁 → 新人歡迎卡。 */
+      /* 登入落點（負責人裁定 A1）：有跨專案管理 → 全部專案；
+   專案查核人員、專案工程師 → 我的任務；專案經理 → 我的專案
+   （只有一個專案時直接進該專案的概況）；專案查閱人員只有一個專案時
+   進進度；只有範本或人員管理者到該頁；新人歡迎卡。 */
       function landing(u) {
         const t = tabsFor(u)
         const has = (k) => t.some((x) => x.k === k)
         if (has('all')) return '#/all'
-        if (has('tasks') && myTasks(u).length) return '#/tasks'
         const mp = myProjects(u)
+        const top = Math.max(0, ...mp.map((p) => RANK[memberRole(u, p)]))
+        if ((top === 2 || top === 3) && has('tasks')) return '#/tasks'
         if (mp.length === 1) {
-          const first =
-            RANK[memberRole(u, mp[0])] === 1 ? 'progress' : 'overview'
+          const first = top === 1 ? 'progress' : 'overview'
           return `#/p/${mp[0].id}/${first}`
         }
         if (has('mine')) return '#/mine'
@@ -2676,12 +2708,12 @@
           '<div class="chips" role="group" aria-label="身分切換">' +
           PERSONAS.map(
             (x, i) =>
-              (i === 7
+              (x.sep
                 ? '<span class="chip-sep" aria-hidden="true"></span>'
                 : '') +
               `<button type="button" class="chip" ` +
               `aria-pressed="${x.k === S.as}" data-fk="as-${x.k}" ` +
-              `${da('as', { v: x.k })}>${x.label}</button>`,
+              `${da('as', { v: x.k })}>${x.chip || x.label}</button>`,
           ).join('') +
           '</div>' +
           `<p class="proto-who" role="status">${whoHtml()}</p>` +
@@ -3187,10 +3219,17 @@
               })
               .join('') +
             '</div>'
-          : emptyState(
-              K.v === 'archived' ? '沒有已封存的專案' : '還沒有使用中的專案',
-              '專案經理把你加入專案後，專案會出現在這裡。',
-            )
+          : !mp.length
+            ? emptyState(
+                '你還沒有加入任何專案',
+                '系統管理員不用加入專案，也能從「全部專案」開啟任何專案。' +
+                  '要看照片與查核結果，需要專案經理把你加入。',
+                A('btn-primary', '前往全部專案', '#/all'),
+              )
+            : emptyState(
+                K.v === 'archived' ? '沒有已封存的專案' : '還沒有使用中的專案',
+                '專案經理把你加入專案後，專案會出現在這裡。',
+              )
         return (
           '<div class="stack">' +
           titlebar('我的專案', { meta: `你加入的專案，共 ${mp.length} 個` }) +
