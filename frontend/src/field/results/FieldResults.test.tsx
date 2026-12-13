@@ -3331,3 +3331,52 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     expect(screen.queryByRole('combobox', { name: '排序' })).toBeNull()
   })
 })
+
+describe('B8 更正頁捨棄確認（UDS-R24、R27）', () => {
+  async function dirtyCorrection() {
+    await beginCorrection(correctionFetcher(() => Response.json({})))
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '尚未儲存的新註解' },
+    })
+    const bar = screen.getByRole('group', { name: '更正操作' })
+    return {
+      bar,
+      save: within(bar).getByRole('button', { name: '儲存更正' }),
+      cancel: within(bar).getByRole('button', { name: '取消' }),
+    }
+  }
+
+  it.each([
+    ['底部「取消」', () => screen.getByRole('group', { name: '更正操作' })],
+    ['頁首「返回查核結果」', () => document.body],
+  ])(
+    '由%s展開捨棄確認：底部列停用並說明原因，取消後恢復',
+    async (_n, root) => {
+      const { bar, save, cancel } = await dirtyCorrection()
+      expect(save).toBeEnabled()
+      fireEvent.click(
+        _n === '底部「取消」'
+          ? within(root() as HTMLElement).getByRole('button', { name: '取消' })
+          : screen.getByRole('button', { name: '返回查核結果' }),
+      )
+      const box = await screen.findByRole('group', { name: '捨棄這些更正？' })
+      expect(bar).toBeVisible()
+      expect(save).toBeDisabled()
+      expect(cancel).toBeDisabled()
+      const reason = screen.getByText('請先回答上方的確認')
+      expect(save).toHaveAccessibleDescription('請先回答上方的確認')
+      expect(cancel).toHaveAccessibleDescription('請先回答上方的確認')
+      expect(
+        reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+      expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+      expect(
+        screen.queryByRole('group', { name: '捨棄這些更正？' }),
+      ).toBeNull()
+      expect(save).toBeEnabled()
+      expect(cancel).toBeEnabled()
+      expect(screen.getByLabelText(/^註解/)).toHaveValue('尚未儲存的新註解')
+    },
+  )
+})

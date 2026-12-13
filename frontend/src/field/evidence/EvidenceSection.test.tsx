@@ -2000,13 +2000,58 @@ describe('照片身分與拍攝資訊', () => {
     fireEvent.click(abandon)
     const box = await screen.findByRole('group', { name: /^捨棄.*照片/ })
     expect(form).toHaveClass('evidence-confirming')
+    // UDS-R24：底部列留著但停用，原因在確認框與列之間，不卸載。
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    const upload = within(bar).getByRole('button', { name: '上傳這張照片' })
+    const back = within(bar).getByRole('button', { name: '上一步' })
+    expect(upload).toBeDisabled()
+    expect(back).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(upload).toHaveAccessibleDescription('請先回答上方的確認')
     expect(
-      within(form).queryByRole('button', { name: '上傳這張照片' }),
-    ).toBeNull()
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
     expect(
       screen.getByRole('region', { name: '編修完成，請選擇歸屬' }),
     ).toBeInTheDocument()
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(upload).toBeEnabled()
+    expect(back).toBeEnabled()
+  })
+
+  it('修改頁按「儲存修改」後的確認框：底部列停用並提示，不卸載', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^修改說明與項次/ }),
+    )
+    const bar = await screen.findByRole('group', { name: '照片操作' })
+    const save = within(bar).getByRole('button', { name: '儲存修改' })
+    const cancel = within(bar).getByRole('button', { name: '取消' })
+    fireEvent.click(save)
+    const box = await screen.findByRole('group', {
+      name: '儲存照片說明與項次？',
+    })
+    expect(bar).toBeVisible()
+    expect(save).toBeDisabled()
+    expect(cancel).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(save).toHaveAccessibleDescription('請先回答上方的確認')
+    expect(
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(save).toBeEnabled()
+    expect(cancel).toBeEnabled()
   })
 
   it('項次佐證分段預設選取，總覽切換不保留項次提交值', async () => {

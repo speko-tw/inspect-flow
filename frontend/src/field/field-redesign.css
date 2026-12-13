@@ -808,7 +808,8 @@
 
 /* 左側具名返回（「返回項次清單」）在 360px 也不折行。 */
 @media (max-width: 40rem) {
-  .field-redesign .field-result-actions.field-result-actions[data-bottom-bar] {
+  .field-redesign
+    .field-result-actions.field-result-actions[data-bottom-bar][data-actions='2'] {
     grid-template-columns: minmax(8.5rem, 1fr) minmax(0, 2fr);
   }
 }

@@ -2473,7 +2473,16 @@ export default function FieldResults({
                     )}
                   </label>
                   {discardAction === 'cancel' && discardBox}
-                  {!correctionChanged && (
+                  {discardAction && (
+                    <p
+                      className="field-correction-unchanged"
+                      id="field-correction-discard-reason"
+                      hidden={correctionBarHidden}
+                    >
+                      請先回答上方的確認
+                    </p>
+                  )}
+                  {!discardAction && !correctionChanged && (
                     <p
                       className="field-correction-unchanged"
                       id="field-correction-unchanged"
@@ -2490,6 +2499,11 @@ export default function FieldResults({
                   >
                     <Button
                       className="field-correction-cancel"
+                      aria-describedby={
+                        discardAction
+                          ? 'field-correction-discard-reason'
+                          : undefined
+                      }
                       disabled={saving || Boolean(discardAction)}
                       variant="secondary"
                       onClick={() => cancelCorrection()}
@@ -2505,9 +2519,11 @@ export default function FieldResults({
                         saving || !correctionChanged || Boolean(discardAction)
                       }
                       aria-describedby={
-                        !correctionChanged
-                          ? 'field-correction-unchanged'
-                          : undefined
+                        discardAction
+                          ? 'field-correction-discard-reason'
+                          : !correctionChanged
+                            ? 'field-correction-unchanged'
+                            : undefined
                       }
                       onClick={() => void saveCorrection()}
                     >

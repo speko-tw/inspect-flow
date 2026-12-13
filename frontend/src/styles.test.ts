@@ -950,6 +950,40 @@ describe('#1022 BottomBar 與舊 fixed 列的樣式邊界', () => {
     }
   })
 
+  // 單一按鈕的底部列必須全寬；雙欄 1:2 只給兩顆按鈕的列（review 4903107154）。
+  it.each([
+    [1, 'minmax(0, 1fr)'],
+    [2, 'minmax(8.5rem, 1fr) minmax(0, 2fr)'],
+  ])('現場底部列有 %i 顆按鈕時 360 寬的欄數', (count, columns) => {
+    const root = document.createElement('div')
+    root.className = 'field-redesign'
+    root.innerHTML = `<div class="bottom-bar field-result-actions"
+      data-bottom-bar data-actions="${count}"></div>`
+    document.body.append(root)
+    try {
+      const bar = root.querySelector('[data-bottom-bar]')!
+      const own = matchingRules(field, bar, 360).filter((rule) =>
+        rule.style.getPropertyValue('grid-template-columns'),
+      )
+      const shared = matchingRules(patterns, bar, 360).filter(
+        (rule) =>
+          rule.selectorText.includes("data-actions='1'") &&
+          rule.style.getPropertyValue('grid-template-columns') === columns,
+      )
+      if (count === 1) {
+        // 共用的單鈕全寬規則仍生效，現場樣式不得再覆寫成雙欄。
+        expect(shared.length).toBeGreaterThan(0)
+        expect(own).toEqual([])
+      } else {
+        expect(
+          own.at(-1)!.style.getPropertyValue('grid-template-columns'),
+        ).toBe(columns)
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
   it.each([375, 1280])('底列在 %i 寬使用對應的欄寬與對齊', (width) => {
     const root = fixture()
     try {

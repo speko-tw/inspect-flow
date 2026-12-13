@@ -49,6 +49,7 @@ export function TargetForm({
   onBack,
   onReturnToEditor,
   confirmingAbandon = false,
+  abandonConfirmation,
   dangerZone,
 }: {
   mode: 'new' | 'modify'
@@ -71,6 +72,8 @@ export function TargetForm({
   onReturnToEditor?: (values: TargetValues) => void
   /** 確認放棄時收起固定列，避免覆蓋頁內確認內容。 */
   confirmingAbandon?: boolean
+  /** 捨棄確認框；顯示在底部列正上方，底部列停用並提示（UDS-R24）。 */
+  abandonConfirmation?: ReactNode
   /** 修改頁底部的危險操作區（UDS-R23：危險鈕不放在送出列）。 */
   dangerZone?: ReactNode
 }) {
@@ -85,6 +88,8 @@ export function TargetForm({
   const [focusRequest, setFocusRequest] = useState(0)
   const [pending, setPending] = useState<TargetValues | null>(null)
   const modify = mode === 'modify'
+  // 確認框展開時底部列保留但停用，不卸載（UDS-R24）。
+  const locked = Boolean(pending) || confirmingAbandon
   const existingPhotoLabel = existingPhoto
     ? existingPhoto.photo.caption || photoIdentity(existingPhoto.photo)
     : ''
@@ -274,44 +279,6 @@ export function TargetForm({
           </Button>
         )}
         {modify && dangerZone}
-        {!pending && !confirmingAbandon && (
-          <BottomBar aria-label="照片操作" className="evidence-bar">
-            {modify ? (
-              <Button
-                disabled={busy || Boolean(pending)}
-                onClick={onBack}
-                type="button"
-              >
-                取消
-              </Button>
-            ) : (
-              onReturnToEditor && (
-                <Button
-                  disabled={busy || Boolean(pending)}
-                  onClick={() =>
-                    onReturnToEditor({
-                      overview,
-                      pointIds,
-                      caption: caption.trim(),
-                    })
-                  }
-                  type="button"
-                >
-                  上一步
-                </Button>
-              )
-            )}
-            <Button
-              disabled={Boolean(pending)}
-              loading={busy}
-              loadingText={modify ? '儲存中…' : '準備上傳…'}
-              type="submit"
-              variant="primary"
-            >
-              {modify ? '儲存修改' : '上傳這張照片'}
-            </Button>
-          </BottomBar>
-        )}
         {pending && (
           <ConfirmBox
             busy={busy}
@@ -347,6 +314,45 @@ export function TargetForm({
             )}
           </ConfirmBox>
         )}
+        {confirmingAbandon && abandonConfirmation}
+        {locked && (
+          <p className="evidence-bar-reason" id="evidence-target-reason">
+            請先回答上方的確認
+          </p>
+        )}
+        <BottomBar aria-label="照片操作" className="evidence-bar">
+          {modify ? (
+            <Button disabled={busy || locked} onClick={onBack} type="button">
+              取消
+            </Button>
+          ) : (
+            onReturnToEditor && (
+              <Button
+                disabled={busy || locked}
+                onClick={() =>
+                  onReturnToEditor({
+                    overview,
+                    pointIds,
+                    caption: caption.trim(),
+                  })
+                }
+                type="button"
+              >
+                上一步
+              </Button>
+            )
+          )}
+          <Button
+            aria-describedby={locked ? 'evidence-target-reason' : undefined}
+            disabled={locked}
+            loading={busy}
+            loadingText={modify ? '儲存中…' : '準備上傳…'}
+            type="submit"
+            variant="primary"
+          >
+            {modify ? '儲存修改' : '上傳這張照片'}
+          </Button>
+        </BottomBar>
       </form>
     </section>
   )

@@ -836,6 +836,13 @@ export default function EvidenceSection({
               item={item}
               mode="new"
               confirmingAbandon={abandoning}
+              abandonConfirmation={
+                <AbandonBox
+                  onCancel={() => setAbandoning(false)}
+                  onConfirm={() => goHome(null)}
+                  what="這張尚未上傳的照片"
+                />
+              }
               onBack={() => setAbandoning(true)}
               onReturnToEditor={(values) => {
                 URL.revokeObjectURL(view.processed.previewUrl)
@@ -851,13 +858,6 @@ export default function EvidenceSection({
               }}
               onSubmit={submitTarget}
               preview={view.processed.previewUrl}
-            />
-          )}
-          {abandoning && (
-            <AbandonBox
-              onCancel={() => setAbandoning(false)}
-              onConfirm={() => goHome(null)}
-              what="這張尚未上傳的照片"
             />
           )}
         </>
