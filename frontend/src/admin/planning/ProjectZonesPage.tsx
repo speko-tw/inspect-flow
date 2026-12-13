@@ -13,6 +13,7 @@ import {
   useParams,
 } from 'react-router'
 
+import { BottomBar, DataTable, EmptyState } from '../../components'
 import { HttpError, isForbidden } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
@@ -26,6 +27,7 @@ import { UnsavedLeaveBox } from '../../ui/navigation'
 import { BackLink } from '../../layout/BackLink'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import ProjectDeniedPage from '../projectHome/ProjectDeniedPage'
+import '../projects/ProjectCards.css'
 
 // 業務錯誤碼（非 422 欄位清單）直接對應到名稱欄，與 ADM-R28 的欄旁錯誤一致。
 const NAME_FIELD_CODES: ReadonlySet<string> = new Set([
@@ -76,6 +78,7 @@ export default function ProjectZonesPage({
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [notice, setNotice] = useState('')
+  const [focusResult, setFocusResult] = useState(false)
   const [createdNotice, setCreatedNotice] = useState<{
     zoneId: string
     text: string
@@ -86,7 +89,7 @@ export default function ProjectZonesPage({
     zoneId: string
     active: boolean
   } | null>(null)
-  const zoneRows = useRef(new Map<string, HTMLLIElement>())
+  const zoneRows = useRef(new Map<string, HTMLTableRowElement>())
   const zoneNotices = useRef(new Map<string, HTMLParagraphElement>())
   const visibleNotice = notice
   const [nameError, setNameError] = useState(false)
@@ -122,6 +125,7 @@ export default function ProjectZonesPage({
     setEditing(null)
     setDeleting(null)
     setNotice('')
+    setFocusResult(false)
     setDeleteError('')
   }
   const nameInput = useRef<HTMLInputElement>(null)
@@ -298,6 +302,7 @@ export default function ProjectZonesPage({
     event.preventDefault()
     // ADM-R28：新操作包含欄位驗證，需清掉舊成功提示。
     setNotice('')
+    setFocusResult(false)
     setCreatedNotice(null)
     if (!name.trim()) {
       setError('')
@@ -310,6 +315,7 @@ export default function ProjectZonesPage({
     setError('')
     clearNameErrors()
     setNotice('')
+    setFocusResult(false)
     try {
       if (editing && !isAddPage) {
         const updated = await client.renameZone(projectId, editing.id, name)
@@ -363,13 +369,13 @@ export default function ProjectZonesPage({
     setError('')
     setDeleteError('')
     setNotice('')
+    setFocusResult(false)
     try {
       await client.deleteZone(projectId, zone.id)
       setZones((current) => current.filter((item) => item.id !== zone.id))
+      setFocusResult(true)
       setNotice(`已刪除分區「${zone.name}」。`)
       setDeleting(null)
-      // 觸發鈕所在的列已經不在了，焦點回到頁面標題。
-      queueMicrotask(() => pageHeading.current?.focus())
     } catch (caught) {
       // #734 T7：保留列內確認框，讓錯誤與補救動作留在原處。
       if (isForbidden(caught)) {
@@ -407,13 +413,19 @@ export default function ProjectZonesPage({
             }
             aria-invalid={nameError || Boolean(serverNameError)}
             aria-required="true"
+            required
             ref={nameInput}
             maxLength={128}
             onChange={(event) => {
               setName(event.target.value)
-              clearNameErrors()
+              setNameError((current) => current && !event.target.value.trim())
+              setServerNameError((current) =>
+                current ? '待驗證：請儲存後確認名稱是否可用。' : '',
+              )
+              setCreatedNotice(null)
               setError('')
               setNotice('')
+              setFocusResult(false)
             }}
             onKeyDown={handleNameKeyDown}
             data-field="project-zone-name"
@@ -425,7 +437,7 @@ export default function ProjectZonesPage({
             {nameError ? '請輸入分區名稱。' : serverNameError}
           </p>
         )}
-        <div className="named-row-actions">
+        <BottomBar aria-label="分區表單操作">
           {isEditing ? (
             <button
               className="btn"
@@ -440,10 +452,15 @@ export default function ProjectZonesPage({
               取消
             </Link>
           )}
-          <button className="btn btn-primary" disabled={busy} type="submit">
-            {isEditing ? '儲存名稱' : '新增分區'}
+          <button
+            className="btn btn-primary"
+            aria-busy={busy}
+            disabled={busy}
+            type="submit"
+          >
+            {busy ? '正在儲存分區…' : isEditing ? '儲存分區' : '新增分區'}
           </button>
-        </div>
+        </BottomBar>
       </form>
     )
   }
@@ -489,9 +506,19 @@ export default function ProjectZonesPage({
 
   return (
     <section aria-labelledby="project-zones-heading">
-      <h2 id="project-zones-heading" ref={pageHeading} tabIndex={-1}>
-        分區
-      </h2>
+      <div className="project-page-heading">
+        {' '}
+        <h2 id="project-zones-heading" ref={pageHeading} tabIndex={-1}>
+          分區
+        </h2>{' '}
+        {canManage && !editing && !loading && !loadFailed && (
+          <div className="card-actions">
+            <Link className="btn btn-primary" to={`${listPath}/new`}>
+              新增分區
+            </Link>
+          </div>
+        )}
+      </div>
       <p>
         {/* IP-R10 允許專案零個分區；無分區時任務改填文字地點。 */}
         管理專案內可供任務選擇的地點分區。沒有分區時，可在任務填寫文字地點。
@@ -502,7 +529,7 @@ export default function ProjectZonesPage({
           {error}
         </p>
       )}
-      {loading ? <p>載入中…</p> : null}
+      {loading ? <EmptyState kind="loading" subject="分區" /> : null}
       {!loading && loadFailed ? (
         <button
           className="btn"
@@ -516,110 +543,128 @@ export default function ProjectZonesPage({
         </button>
       ) : null}
       {!loading && !loadFailed && zones.length === 0 ? (
-        <p>尚未設定分區。</p>
+        <EmptyState
+          kind="empty"
+          subject="分區"
+          description="沒有分區時，可在任務填寫文字地點。"
+        />
       ) : null}
-      {visibleNotice && <Notice>{visibleNotice}</Notice>}
-      {canManage && !editing && !loading && !loadFailed && (
-        <p>
-          <Link className="btn btn-primary" to={`${listPath}/new`}>
-            新增分區
-          </Link>
-        </p>
+      {visibleNotice && (
+        <Notice focusResult={focusResult}>{visibleNotice}</Notice>
       )}
-      <ul className="named-list">
-        {zones.map((zone) => (
-          <li
-            className="named-row"
-            key={zone.id}
-            ref={(element) => {
-              if (element) zoneRows.current.set(zone.id, element)
-              else zoneRows.current.delete(zone.id)
-            }}
-            style={
-              highlightedZoneId === zone.id
-                ? { backgroundColor: 'var(--success-bg)' }
-                : undefined
-            }
-          >
-            {createdNotice?.zoneId === zone.id && (
-              <p
-                className="notice-success"
-                ref={(element) => {
-                  if (element) zoneNotices.current.set(zone.id, element)
-                  else zoneNotices.current.delete(zone.id)
-                }}
-                role="status"
-              >
-                {createdNotice.text}
-              </p>
-            )}
-            {/* 改名表單留在原列，新增則使用獨立網址（ADM-R52）。 */}
-            {editing?.id === zone.id ? (
-              renderNameForm(true)
-            ) : (
-              <span className="named-row-name">{zone.name}</span>
-            )}
-            {canManage && editing?.id !== zone.id && (
-              <span className="named-row-actions">
-                <button
-                  className="btn btn-sm"
-                  ref={(element) => {
-                    if (element) rowTriggers.current.set(zone.id, element)
-                    else rowTriggers.current.delete(zone.id)
-                  }}
-                  disabled={busy}
-                  onClick={(event) => {
-                    rowTrigger.current = event.currentTarget
-                    focusRowId.current = zone.id
-                    setDeleting(null)
-                    setName(zone.name)
-                    setEditing(zone)
-                    setError('')
-                    // ADM-R28：原列改名時清除舊成功提示。
-                    setNotice('')
-                    clearNameErrors()
-                  }}
-                  type="button"
-                >
-                  重新命名
-                </button>
-                <button
-                  className="btn btn-sm btn-danger-outline"
-                  disabled={busy}
-                  onClick={(event) => {
-                    rowTrigger.current = event.currentTarget
-                    setError('')
-                    setDeleteError('')
-                    setNotice('')
-                    setDeleting(zone)
-                  }}
-                  type="button"
-                >
-                  刪除
-                </button>
-              </span>
-            )}
-            {canManage && deleting?.id === zone.id && (
-              <ConfirmBox
-                busy={busy}
-                confirmLabel="確認刪除"
-                headingLevel={3}
-                onCancel={closeDelete}
-                onConfirm={() => remove(zone)}
-                title={`刪除分區「${zone.name}」？`}
-                variant="danger"
-              >
-                <p>刪除後無法復原；已有任務使用的分區無法刪除。</p>
-                {deleteError && (
-                  <p ref={deleteErrorMessage} role="alert" tabIndex={-1}>
-                    {deleteError}
-                  </p>
-                )}
-              </ConfirmBox>
-            )}
-          </li>
-        ))}
-      </ul>
+      {zones.length > 0 && (
+        <DataTable
+          label="專案分區"
+          rows={zones}
+          rowKey={(zone) => zone.id}
+          rowRef={(zone, element) => {
+            if (element) zoneRows.current.set(zone.id, element)
+            else zoneRows.current.delete(zone.id)
+          }}
+          rowStyle={(zone) =>
+            highlightedZoneId === zone.id
+              ? { backgroundColor: 'var(--success-bg)' }
+              : undefined
+          }
+          columns={[
+            {
+              key: 'name',
+              label: '分區名稱',
+              render: (zone) => (
+                <>
+                  {createdNotice?.zoneId === zone.id && (
+                    <p
+                      className="notice-success"
+                      ref={(element) => {
+                        if (element) zoneNotices.current.set(zone.id, element)
+                        else zoneNotices.current.delete(zone.id)
+                      }}
+                      role="status"
+                    >
+                      {createdNotice.text}
+                    </p>
+                  )}
+                  {/* 改名表單留在原列，新增則使用獨立網址（ADM-R52）。 */}
+                  {editing?.id === zone.id ? (
+                    renderNameForm(true)
+                  ) : (
+                    <span className="named-row-name">{zone.name}</span>
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'actions',
+              label: '操作',
+              render: (zone) => (
+                <>
+                  {canManage && editing?.id !== zone.id && (
+                    <span className="named-row-actions">
+                      <button
+                        className="btn btn-sm"
+                        ref={(element) => {
+                          if (element)
+                            rowTriggers.current.set(zone.id, element)
+                          else rowTriggers.current.delete(zone.id)
+                        }}
+                        disabled={busy || deleting?.id === zone.id}
+                        onClick={(event) => {
+                          rowTrigger.current = event.currentTarget
+                          focusRowId.current = zone.id
+                          setDeleting(null)
+                          setName(zone.name)
+                          setEditing(zone)
+                          setError('')
+                          // ADM-R28：原列改名時清除舊成功提示。
+                          setNotice('')
+                          setFocusResult(false)
+                          clearNameErrors()
+                        }}
+                        type="button"
+                      >
+                        重新命名
+                      </button>
+                      <button
+                        className="btn btn-sm btn-danger-outline"
+                        disabled={busy || deleting?.id === zone.id}
+                        onClick={(event) => {
+                          rowTrigger.current = event.currentTarget
+                          setError('')
+                          setDeleteError('')
+                          setNotice('')
+                          setFocusResult(false)
+                          setDeleting(zone)
+                        }}
+                        type="button"
+                      >
+                        刪除
+                      </button>
+                    </span>
+                  )}
+                  {canManage && deleting?.id === zone.id && (
+                    <ConfirmBox
+                      busy={busy}
+                      confirmLabel="確認刪除"
+                      headingLevel={3}
+                      onCancel={closeDelete}
+                      onConfirm={() => remove(zone)}
+                      title={`刪除分區「${zone.name}」？`}
+                      variant="danger"
+                    >
+                      <p>刪除後無法復原；已有任務使用的分區無法刪除。</p>
+                      {deleteError && (
+                        <p ref={deleteErrorMessage} role="alert" tabIndex={-1}>
+                          {deleteError}
+                        </p>
+                      )}
+                    </ConfirmBox>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
+      )}
     </section>
   )
 }

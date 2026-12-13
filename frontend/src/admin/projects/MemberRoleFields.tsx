@@ -44,6 +44,8 @@ export default function MemberRoleFields({
                 aria-describedby={error ? `${descId} ${errorId}` : descId}
                 aria-invalid={error ? true : undefined}
                 aria-labelledby={nameId}
+                aria-required="true"
+                required={index === 0 && selected.length === 0}
                 checked={selected.includes(role.id)}
                 onChange={(event) =>
                   onChange(

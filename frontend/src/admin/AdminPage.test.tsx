@@ -2527,7 +2527,7 @@ describe('admin user and company pages', () => {
     renderAdmin('/projects/project-1/inspection-items', false)
     fireEvent.click(
       await screen.findByRole('link', {
-        name: '檢視「混凝土表面」',
+        name: '查看「混凝土表面」',
       }),
     )
     expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()

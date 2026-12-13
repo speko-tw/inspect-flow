@@ -822,7 +822,7 @@ describe('專案範本套用與存為範本（#429）', () => {
         within(dialog).getByRole('button', { name: '取消' }),
       ).toHaveFocus(),
     )
-    fireEvent.click(within(dialog).getByRole('button', { name: '確定套用' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認套用' }))
     expect(await screen.findByText('PROJECT_DETAIL')).toBeInTheDocument()
     expect(calls).toHaveBeenCalledWith(
       '/api/v1/projects/project-1/inspection-items:apply-template',
@@ -911,7 +911,7 @@ describe('專案範本套用與存為範本（#429）', () => {
       '套用後可在查核項目修改或刪除；已有任務使用的項目不能刪除。',
     )
     expect(dialog).not.toHaveTextContent('改名')
-    fireEvent.click(within(dialog).getByRole('button', { name: '確定套用' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認套用' }))
     expect(await screen.findByText('PROJECT_DETAIL')).toBeInTheDocument()
     expect(calls).toHaveBeenCalledWith(
       '/api/v1/projects/project-1/inspection-items:apply-template',
@@ -1394,7 +1394,7 @@ describe('專案範本套用與存為範本：防連點（#507）', () => {
     expect(applyCalls(calls)).toHaveLength(1)
   })
 
-  it('整系統套用的確認框連點「確定套用」只送出一次', async () => {
+  it('整系統套用的確認框連點「確認套用」只送出一次', async () => {
     const calls = mockApi()
     renderPage()
     await chooseSystem()
@@ -1402,7 +1402,7 @@ describe('專案範本套用與存為範本：防連點（#507）', () => {
     fireEvent.click(screen.getByRole('button', { name: '套用至專案' }))
     const confirm = within(screen.getByRole('alertdialog')).getByRole(
       'button',
-      { name: '確定套用' },
+      { name: '確認套用' },
     )
     const gate = holdRequests(calls, 'POST', /apply-template$/)
 
@@ -1547,5 +1547,30 @@ it('TPL-AC32：存為範本遇來源已停用，說明先恢復而非同名衝�
   fireEvent.click(screen.getByRole('button', { name: '存入這個系統' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '來源項目已停用，請先到已停用清單恢復，才能存為範本。',
+  )
+})
+
+it('B4a UDS-R34 單選超過四個使用下拉，選擇後仍送單項契約', async () => {
+  const templates = Array.from({ length: 4 }, (_, index) => ({
+    ...TEMPLATE,
+    id: `choice-${index}`,
+    title: `候選項目 ${index + 1}`,
+  }))
+  const calls = mockApi({ templates })
+  renderPage()
+  await chooseSystem('候選項目 1')
+  const select = await screen.findByRole('combobox', { name: '要套用什麼' })
+  expect(within(select).getAllByRole('option')).toHaveLength(5)
+  expect(screen.queryByRole('radio', { name: /整個系統/ })).toBeNull()
+  expect(select).toBeRequired()
+  expect(select).toHaveAttribute('aria-required', 'true')
+  fireEvent.change(select, { target: { value: 'choice-2' } })
+  fireEvent.click(screen.getByRole('button', { name: '套用至專案' }))
+  await screen.findByText('PROJECT_DETAIL')
+  expect(calls).toHaveBeenCalledWith(
+    '/api/v1/projects/project-1/inspection-items:apply-template',
+    expect.objectContaining({
+      body: JSON.stringify({ template_id: 'choice-2' }),
+    }),
   )
 })

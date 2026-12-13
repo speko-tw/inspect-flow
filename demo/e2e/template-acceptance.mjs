@@ -57,7 +57,7 @@ async function api(pathname, method = 'GET', body) {
 
 async function openApply(projectName) {
   await page.getByRole('link', { name: '專案', exact: true }).click()
-  const project = page.locator('article').filter({ hasText: projectName })
+  const project = page.getByRole('row').filter({ hasText: projectName })
   await project.getByRole('link', { name: '套用範本' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
 }
@@ -80,7 +80,7 @@ try {
   const applyResponse = page.waitForResponse(
     (response) => response.url().includes('apply-template'),
   )
-  await page.getByRole('button', { name: '確定套用' }).click()
+  await page.getByRole('button', { name: '確認套用' }).click()
   const appliedResponse = await applyResponse
   assert.equal(appliedResponse.status(), 201)
   const applyResult = await appliedResponse.json()
@@ -136,7 +136,7 @@ try {
   )
 
   await page.getByRole('link', { name: '專案', exact: true }).click()
-  const projectA = page.locator('article').filter({
+  const projectA = page.getByRole('row').filter({
     hasText: '示範大樓機電工程',
   })
   await projectA.getByRole('link', { name: '套用範本' }).click()
@@ -167,10 +167,12 @@ try {
 
   await signIn('admin', 'DemoAdmin2026')
   await page.getByRole('link', { name: '專案', exact: true }).click()
-  const projectB = page.locator('article').filter({
+  const projectB = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
-  await projectB.getByRole('link', { name: '套用範本' }).click()
+  await projectB.getByRole('link', { name: '開啟專案' }).click()
+  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '從範本新增查核項目' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
   const sourceItem = page.locator('.tpl-project-items li').filter({
     hasText: '接地電阻量測',
@@ -188,7 +190,7 @@ try {
   })
 
   await signIn('demo-consultant', 'DemoConsultant2026')
-  const externalProjectCards = page.locator('article')
+  const externalProjectCards = page.getByRole('row')
   await page.getByRole('link', { name: '專案', exact: true }).click()
   const externalProject = externalProjectCards.filter({
     hasText: '示範廠擴建機電工程',
@@ -297,7 +299,7 @@ try {
       (theme) => document.documentElement.dataset.theme === theme,
       scheme,
     )
-    const itemRow = page.locator('.project-item-list > li').filter({
+    const itemRow = page.getByRole('row').filter({
       has: page.getByRole('link', {
         name: `修改「${activationItem.title}」`,
         exact: true,

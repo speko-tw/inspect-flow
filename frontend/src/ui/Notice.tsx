@@ -9,6 +9,7 @@ export function Notice({
   id,
   autoReveal = true,
   preserveInputFocus = false,
+  focusResult = false,
 }: {
   children: ReactNode
   variant?: 'success' | 'error' | 'info'
@@ -17,6 +18,8 @@ export function Notice({
   autoReveal?: boolean
   /** 非同步操作結果仍揭露，但保留正在輸入的焦點。 */
   preserveInputFocus?: boolean
+  /** UDS-R18：來源在成功後消失時，讓結果承接焦點；一般成功仍不搶焦點。 */
+  focusResult?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const previous = useRef<{
@@ -38,17 +41,20 @@ export function Notice({
     const editing = document.activeElement?.closest(
       'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
     )
-    if (variant === 'error' && !(preserveInputFocus && editing)) {
+    if (
+      (variant === 'error' || focusResult) &&
+      !(preserveInputFocus && editing)
+    ) {
       root.current?.focus({ preventScroll: true })
     }
-  }, [children, variant, autoReveal, preserveInputFocus])
+  }, [children, variant, autoReveal, preserveInputFocus, focusResult])
   return (
     <div
       className={`notice notice-${variant}`}
       id={id}
       ref={root}
       role={variant === 'error' ? 'alert' : 'status'}
-      tabIndex={variant === 'error' ? -1 : undefined}
+      tabIndex={variant === 'error' || focusResult ? -1 : undefined}
     >
       {children}
     </div>

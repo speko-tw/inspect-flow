@@ -273,6 +273,7 @@ describe('專案成員批次角色（#414）', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '批次收回角色' }),
     )
+    fireEvent.click(screen.getByRole('button', { name: '確認收回角色' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '至少保留一個角色',
@@ -292,6 +293,7 @@ describe('專案成員批次角色（#414）', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '批次收回角色' }),
     )
+    fireEvent.click(screen.getByRole('button', { name: '確認收回角色' }))
 
     await waitFor(() =>
       expect(
@@ -304,4 +306,34 @@ describe('專案成員批次角色（#414）', () => {
       }),
     )
   })
+})
+
+it('B4a 勾選才顯示批次列；撤權先確認，Esc 不呼叫寫入 API', async () => {
+  const { calls } = renderMembers(false, ['role-a', 'role-b'])
+  const selection = await screen.findByRole('checkbox', { name: /林鮑伯/ })
+  expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
+  fireEvent.click(selection)
+  const toolbar = screen.getByRole('region', { name: '批次角色操作' })
+  expect(
+    within(toolbar).getByRole('button', { name: '批次收回角色' }),
+  ).toHaveAccessibleDescription('請先選擇要指派或收回的角色。')
+  expect(within(toolbar).getByLabelText(/批次角色/)).toBeRequired()
+
+  fireEvent.change(within(toolbar).getByLabelText('批次角色'), {
+    target: { value: 'role-a' },
+  })
+  fireEvent.click(
+    within(toolbar).getByRole('button', { name: '批次收回角色' }),
+  )
+  const confirm = screen.getByRole('group', { name: '收回專案角色' })
+  expect(
+    within(confirm).getByRole('button', { name: '確認收回角色' }),
+  ).toHaveClass('btn-danger')
+  expect(within(confirm).getByRole('button', { name: '取消' })).toHaveFocus()
+  fireEvent.keyDown(confirm, { key: 'Escape' })
+  expect(
+    calls.some((call) => call.path.endsWith('/members:batch-roles')),
+  ).toBe(false)
+  fireEvent.click(selection)
+  expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
 })
