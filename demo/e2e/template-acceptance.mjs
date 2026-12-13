@@ -397,6 +397,8 @@ try {
           hovered: el.matches(':hover'),
           focused: el === document.activeElement,
           focusVisible: el.matches(':focus-visible'),
+          textDecorationLine: getComputedStyle(el).textDecorationLine,
+          textButton: el.classList.contains('btn-text'),
           background: getComputedStyle(el).backgroundColor,
           outline: getComputedStyle(el).outlineStyle,
         }))
@@ -434,7 +436,12 @@ try {
         await itemEdit.hover()
         await settleButton()
         const hover = await buttonState()
-        assert.notEqual(hover.background, neutral.background)
+        if (neutral.textButton) {
+          assert.equal(hover.background, neutral.background)
+          assert.match(hover.textDecorationLine, /underline/)
+        } else {
+          assert.notEqual(hover.background, neutral.background)
+        }
         await neutralize()
         await settleButton()
         await itemEdit.focus()
@@ -478,6 +485,8 @@ try {
                   ? 'danger-outline'
                   : el.classList.contains('btn-emphasis')
                     ? 'emphasis'
+                  : el.classList.contains('btn-text')
+                    ? 'tertiary'
               : el.classList.contains('segmented-filter-option') &&
                   el.getAttribute('aria-pressed') === 'true'
                 ? 'selected-segment'
@@ -513,7 +522,7 @@ try {
             )
             assert.equal(control.fontWeight, 500)
           } else {
-            // main 的 2px 外框變體字重 600，自然高度可大於 44px。
+            // 文字鈕與 main 的 2px 外框變體字重 600，高度至少 44px。
             assert.ok(control.height >= 44, JSON.stringify(control))
             if (control.kind !== 'row-link') {
               assert.equal(control.fontWeight, 600)
