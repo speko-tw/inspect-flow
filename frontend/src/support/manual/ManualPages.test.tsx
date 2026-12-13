@@ -480,6 +480,63 @@ describe('本頁目錄目前段落（SUP-R44）', () => {
     expect(disconnect).toHaveBeenCalledTimes(2)
   })
 
+  it('到達底部兩像素容差時標示最後可見標題，不提前或選到視窗外', async () => {
+    let notify!: IntersectionObserverCallback
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function (callback: IntersectionObserverCallback) {
+        notify = callback
+        return { observe: vi.fn(), disconnect: vi.fn() }
+      }),
+    )
+    vi.stubGlobal('innerHeight', 667)
+    vi.stubGlobal('scrollY', 1330)
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(
+      2000,
+    )
+    await renderAt('/support/manual/basics-overview')
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    expect(links.length).toBeGreaterThan(2)
+    const positions = links.map(() => 1000)
+    positions[0] = -1000
+    positions[links.length - 2] = 100
+    positions[links.length - 1] = 200
+    links.forEach((link, index) => {
+      const target = document.getElementById(
+        link.getAttribute('href')!.split('#')[1],
+      )!
+      vi.spyOn(target, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            top: positions[index],
+            bottom: positions[index] + 30,
+          }) as DOMRect,
+      )
+    })
+    const update = () => act(() => notify([], {} as IntersectionObserver))
+    const expectCurrent = (index: number) => {
+      expect(toc.querySelectorAll('[aria-current="location"]')).toHaveLength(1)
+      expect(links[index]).toHaveAttribute('aria-current', 'location')
+    }
+    update()
+    expectCurrent(0)
+    // 還差 3px 不算到底；進入 2px 容差才覆寫閱讀線的判定。
+    vi.stubGlobal('scrollY', 1331)
+    update()
+    expectCurrent(links.length - 1)
+    // 最後標題若在視窗下緣之外，只能標示前一個可見標題。
+    positions[links.length - 1] = 667
+    update()
+    expectCurrent(links.length - 2)
+    positions[links.length - 1] = 662
+    update()
+    expectCurrent(links.length - 1)
+    vi.stubGlobal('scrollY', 1330)
+    update()
+    expectCurrent(0)
+  })
+
   it('大幅跳捲略過交會通知時仍校正段落，離頁後清除排程', async () => {
     vi.stubGlobal(
       'IntersectionObserver',

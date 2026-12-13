@@ -237,7 +237,7 @@ function FaqToc({
   )
 }
 
-/** 右側「本頁目錄」：文章的二級標題。 */
+/** 右側本頁目錄與目前段落標示（SUP-R44）。 */
 function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   const location = useLocation()
   const headings = blocks.filter(
@@ -261,10 +261,23 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
     let readingEdge = 1
     let scrollTimer: number | undefined
     const updateCurrent = () => {
-      const passed = targets.filter(
-        (target) => target.getBoundingClientRect().top <= readingEdge,
-      )
-      setCurrent((passed.at(-1) ?? targets[0]).id)
+      const positioned = targets.map((target) => ({
+        target,
+        rect: target.getBoundingClientRect(),
+      }))
+      // SUP-R44：短文末可能永遠到不了閱讀線；到底時改取最後可見標題。
+      const atBottom =
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 2
+      const lastVisible = atBottom
+        ? positioned
+            .filter(
+              ({ rect }) => rect.top < window.innerHeight && rect.bottom > 0,
+            )
+            .at(-1)
+        : undefined
+      const passed = positioned.filter(({ rect }) => rect.top <= readingEdge)
+      setCurrent((lastVisible ?? passed.at(-1) ?? positioned[0]).target.id)
     }
     // PageDown 或大幅跳捲可能在兩幀之間略過整條閱讀線，沒有交會通知；
     // 捲動停止後再校正一次，不在每個 scroll 事件重讀全部標題位置。

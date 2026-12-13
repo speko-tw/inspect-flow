@@ -25,6 +25,7 @@
 | T12 | 手冊批 7：報告與交付（產生與下載報告）；Q&A | `frontend/src/support/content/` | T6；`report-delivery` 已上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
 | T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼自助方案見 #966（目前採方案 A，手冊與畫面文案不預告） | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
+| T15 | 手冊桌機左右目錄 sticky、本頁目錄目前段落標示與錨點焦點；短文末捲到底時標示最後可見段落；手機維持摺疊、減少動態效果時不平滑捲動 | `frontend/src/support/manual/ManualPages.tsx`、`frontend/src/support/manual/ManualBlocks.tsx`、`frontend/src/support/manual/manual.css`（來源）；`frontend/src/support/manual/ManualPages.test.tsx`、`frontend/src/support/manual/manual.styles.test.ts`（測試）；`docs/specs/support-center/spec.md` | T6；[#1046 內文負責人指示](https://github.com/speko-tw/inspect-flow/issues/1046) | SUP-AC36（SUP-R43、SUP-R44） | #1046 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。T7～T13 的共同驗收是：新增的頁面符合版型與建置檢查，且「對應 route 的『這一頁的說明』可從支援頁到達」。
@@ -101,7 +102,7 @@
 | SUP-AC33 | pytest 載入範例檔斷言無錯誤無警告；內容掃描；CI |
 | SUP-AC34 | `python3 scripts/check-compose-config.py`；安裝說明逐項檢視（同 DPL-AC11～DPL-AC13） |
 | SUP-AC35 | 後端測試（不重啟不變、重啟後生效）；日誌斷言；文件檢視 |
-| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試 |
+| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試。T15 的 SUP-R43 以 `manual.styles.test.ts` 驗證僅 ≥60rem 的左右目錄可 sticky、既有 token／高度上限／內捲，並以 1280×800、1280×667 × 淺深色長文章底部截圖與 360／200% 等效單欄量測驗證；SUP-R44 以 `ManualPages.test.tsx` mock IntersectionObserver、段落幾何與捲動位置，涵蓋目前項唯一、上下／跨段／大幅跳捲、底部 2px 容差下最後可見標題、離頁清理與錨點焦點；真瀏覽器確認目前項、預設捲動與 reduced-motion，並重拍 bottom 截圖 |
 
 ## 延後
 
