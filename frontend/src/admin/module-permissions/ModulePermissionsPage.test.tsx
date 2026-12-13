@@ -706,9 +706,18 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+/** 職務是下拉：以選項文字找到值再切換，與使用者的選法一致。 */
+function pickProfile(job: string) {
+  const select = screen.getByLabelText('選擇職務')
+  const option = within(select).getByRole('option', {
+    name: new RegExp(job),
+  }) as HTMLOptionElement
+  fireEvent.change(select, { target: { value: option.value } })
+}
+
 async function chooseProfile(profile: string, projectId?: string) {
   fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
-  fireEvent.click(screen.getByRole('radio', { name: new RegExp(profile) }))
+  pickProfile(profile)
   fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   if (projectId) {
     const projectSelect = screen.getByLabelText('加入專案（可略過）')
@@ -813,7 +822,7 @@ describe('ModulePermissionsPage', () => {
     expect(screen.getByRole('button', { name: '上一步' })).not.toHaveClass(
       buttonStyles.primary,
     )
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/projects')).toBe(true),
@@ -1298,7 +1307,7 @@ describe('ModulePermissionsPage', () => {
     expect(screen.getByText(/依職務補上功能/)).toHaveTextContent(
       '不移除既有功能或角色',
     )
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     const projectSelect = screen.getByLabelText('加入專案（可略過）')
     await within(projectSelect).findByRole('option', {
@@ -1352,7 +1361,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '重新套用職務' }),
     )
-    fireEvent.click(screen.getByRole('radio', { name: /外部協作/ }))
+    pickProfile('外部協作')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
@@ -1376,7 +1385,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '重新套用職務' }),
     )
-    fireEvent.click(screen.getByRole('radio', { name: /外部協作/ }))
+    pickProfile('外部協作')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
@@ -1507,18 +1516,15 @@ describe('ModulePermissionsPage', () => {
     await fillIdentity('plain.jobs')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
 
-    const managerOption = screen
-      .getByRole('radio', { name: /主管/ })
-      .closest('label')
-    const externalOption = screen
-      .getByRole('radio', { name: /外部協作/ })
-      .closest('label')
-    expect(managerOption).toHaveTextContent('查看全公司專案進度')
-    expect(managerOption).not.toHaveTextContent('權限組合')
-    expect(managerOption).not.toHaveTextContent('外部可用功能')
-    expect(externalOption).toHaveTextContent('只看被加入的專案')
-    expect(externalOption).not.toHaveTextContent('權限組合')
-    expect(externalOption).not.toHaveTextContent('外部可用功能')
+    const preview = () => document.getElementById('wizard-profile-preview')!
+    pickProfile('主管')
+    expect(preview()).toHaveTextContent('查看全公司專案進度')
+    expect(preview()).not.toHaveTextContent('權限組合')
+    expect(preview()).not.toHaveTextContent('外部可用功能')
+    pickProfile('外部協作')
+    expect(preview()).toHaveTextContent('只看被加入的專案')
+    expect(preview()).not.toHaveTextContent('權限組合')
+    expect(preview()).not.toHaveTextContent('外部可用功能')
     expect(screen.queryByText(/系統管理者不套用/)).toBeNull()
   })
 
@@ -1556,7 +1562,7 @@ describe('ModulePermissionsPage', () => {
     ).toHaveTextContent('帳號資料')
 
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(
       screen
@@ -2447,10 +2453,14 @@ describe('ModulePermissionsPage', () => {
       '現場查核',
       '外部協作',
     ]) {
-      const option = screen.getByRole('radio', { name: new RegExp(job) })
-      expect(option).toBeVisible()
-      expect(option).not.toBeChecked()
+      expect(
+        within(screen.getByLabelText('選擇職務')).getByRole('option', {
+          name: new RegExp(job),
+        }),
+      ).toBeInTheDocument()
     }
+    // 還沒選時不預設任何職務。
+    expect(screen.getByLabelText('選擇職務')).toHaveValue('')
     expect(screen.queryByLabelText('身分')).toBeNull()
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
@@ -2823,7 +2833,7 @@ describe('帳號審查修正（#414）', () => {
       calls.filter((c) => c.path === '/users/person/module-permissions').length
     const beforeApply = accessCalls()
     fireEvent.click(screen.getByRole('button', { name: '重新套用職務' }))
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(
@@ -3628,15 +3638,16 @@ it('收回成功仍有其他未送出草稿時，焦點回到原觸發鈕', asyn
 })
 
 describe('W-635-b6-r2 精靈回歸', () => {
-  it('未選職務停在職務步驟，錯誤關聯 fieldset 且不載入專案', async () => {
+  it('未選職務停在職務步驟，錯誤關聯職務下拉且不載入專案', async () => {
     const { calls } = permissionPage()
     await fillIdentity('profile.required')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
-    const group = screen.getByRole('group', { name: '選擇職務' })
-    expect(group).toHaveAccessibleDescription(
-      '請先選一個職務，系統才知道要開通哪些功能。',
+    const select = screen.getByRole('combobox', { name: '選擇職務' })
+    expect(select).toHaveAccessibleDescription(
+      /請先選一個職務，系統才知道要開通哪些功能。/,
     )
+    expect(select).toBeInvalid()
     expect(screen.getByRole('alert')).toHaveFocus()
     expect(calls.some((call) => call.path === '/projects')).toBe(false)
     expect(screen.queryByRole('button', { name: '重新載入選項' })).toBeNull()
@@ -3699,7 +3710,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     permissionPage()
     await fillIdentity('manager.account')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
-    fireEvent.click(screen.getByRole('radio', { name: /主管/ }))
+    pickProfile('主管')
     fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
     expect(screen.getByLabelText('加入專案（可略過）')).toBeDisabled()
     expect(
@@ -3800,7 +3811,7 @@ describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
     ).toBeInTheDocument()
     await fillIdentity('wording.check')
     fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
     fireEvent.click(screen.getByRole('button', { name: '下一步：確認' }))
     // 新增表單的送出鈕與入口「新增帳號」同詞，不再用「建立」。
@@ -3815,7 +3826,7 @@ describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
     await screen.findByRole('heading', { name: '帳號資料' })
     await fillIdentity('layout.check')
     fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
-    fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+    pickProfile('內業規劃')
     fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
 
     const bar = screen.getByRole('group', { name: '精靈操作' })
@@ -4029,16 +4040,40 @@ describe('B9b 新設計的行為（UDS-AC22、AC23、AC25、AC26）', () => {
     ).toBeVisible()
   })
 
-  it('職務選項選中時有 ✓ 的 CSS 依據：選中的 radio 屬於 wizard-profile-option', async () => {
+  it('職務下拉：label 關聯下拉，切換職務時預覽跟著換，未選時有提示', async () => {
     permissionPage()
     await screen.findByRole('heading', { name: '帳號資料' })
-    await fillIdentity('profile.mark')
+    await fillIdentity('profile.preview')
     fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
-    const radio = screen.getByRole('radio', { name: /現場查核/ })
-    fireEvent.click(radio)
-    expect(radio).toBeChecked()
-    expect(radio.closest('label')).toHaveClass('wizard-profile-option')
-    expect(radio.closest('fieldset')).toHaveClass('wizard-profile-group')
+    const select = screen.getByRole('combobox', { name: '選擇職務' })
+    const preview = document.getElementById('wizard-profile-preview')!
+    expect(select).toHaveValue('')
+    expect(preview).toHaveTextContent('選好職務後，這裡會說明他可以做什麼。')
+    expect(select).toHaveAccessibleDescription(/選好職務後/)
+
+    pickProfile('現場查核')
+    expect(preview).toHaveTextContent('執行指派的現場查核工作')
+    expect(preview).toHaveTextContent('可做：查看已加入的專案、使用查核任務')
+    expect(preview).not.toHaveTextContent('選好職務後')
+    pickProfile('內業規劃')
+    expect(preview).toHaveTextContent('規劃與管理已授權專案')
+    expect(preview).not.toHaveTextContent('執行指派的現場查核工作')
+    expect(select).toHaveAccessibleDescription(/規劃與管理已授權專案/)
+  })
+
+  it('職務下拉：欄位錯誤以 aria-describedby 與 aria-invalid 關聯，選好後仍可繼續', async () => {
+    permissionPage()
+    await fillIdentity('profile.error')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：職務' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
+    const select = screen.getByRole('combobox', { name: '選擇職務' })
+    const message = '請先選一個職務，系統才知道要開通哪些功能。'
+    expect(select).toBeInvalid()
+    expect(select).toHaveAccessibleDescription(new RegExp(message))
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    pickProfile('主管')
+    fireEvent.click(screen.getByRole('button', { name: '下一步：專案' }))
+    expect(screen.getByLabelText('加入專案（可略過）')).toBeDisabled()
   })
 
   it('步驟列以 data-state 標示已完成、目前與未到', async () => {

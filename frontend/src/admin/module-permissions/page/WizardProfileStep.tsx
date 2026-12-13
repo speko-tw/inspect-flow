@@ -1,3 +1,4 @@
+import { FormField } from '../../../components'
 import { Notice } from '../../../ui/Notice'
 import {
   PROFILE_ACCESS,
@@ -6,12 +7,9 @@ import {
 } from './moduleProfiles'
 
 /**
- * 新增帳號精靈第二步：以職務起手，每個選項附白話說明與「可做」清單。
- * 帳號建立後選項鎖定（locked）。
- *
- * 職務有 5 個且各帶說明，超過 UDS-R34 單選按鈕組的 4 個上限；
- * 但改成下拉會看不到「可做」預覽，所以維持單選清單，
- * 選中以 ✓、2px 主色框與粗體表示（樣式在 ModulePermissionsPage.css）。
+ * 新增帳號精靈第二步：以職務起手，用下拉選職務（UDS-R34：單選超過
+ * 4 個改下拉），所選職務的白話說明與「可做」清單顯示在下拉下方，
+ * 換選項就跟著換；還沒選時顯示提示。帳號建立後選項鎖定（locked）。
  */
 export function WizardProfileStep({
   profile,
@@ -24,33 +22,59 @@ export function WizardProfileStep({
   locked: boolean
   onSelect: (profile: Profile) => void
 }) {
+  const selected = PROFILE_OPTIONS.find((option) => option.id === profile)
   return (
-    <fieldset
-      aria-describedby={profileError ? 'wizard-profile-error' : undefined}
-      className="wizard-profile-group"
-    >
-      <legend>選擇職務</legend>
+    <>
+      <FormField id="wizard-profile" label="選擇職務">
+        {(control) => (
+          <select
+            {...control}
+            aria-describedby={[
+              control['aria-describedby'],
+              profileError && 'wizard-profile-error',
+              'wizard-profile-preview',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-invalid={profileError ? true : undefined}
+            disabled={locked}
+            value={profile ?? ''}
+            onChange={(event) => {
+              const next = PROFILE_OPTIONS.find(
+                (option) => option.id === event.target.value,
+              )
+              if (next) onSelect(next.id)
+            }}
+          >
+            <option value="">請選擇職務</option>
+            {PROFILE_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </FormField>
       {profileError && (
         <Notice variant="error" id="wizard-profile-error">
           {profileError}
         </Notice>
       )}
-      {PROFILE_OPTIONS.map((option) => (
-        <label className="wizard-profile-option" key={option.id}>
-          <input
-            checked={profile === option.id}
-            disabled={locked}
-            name="profile"
-            type="radio"
-            onChange={() => onSelect(option.id)}
-          />
-          <span className="wizard-profile-text">
-            <strong>{option.label}</strong>
-            <span>{option.summary}</span>
-            <small>可做：{PROFILE_ACCESS[option.id].can.join('、')}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
+      <div
+        aria-live="polite"
+        className="wizard-profile-preview"
+        id="wizard-profile-preview"
+      >
+        {selected ? (
+          <>
+            <strong>{selected.label}</strong>
+            <span>{selected.summary}</span>
+            <small>可做：{PROFILE_ACCESS[selected.id].can.join('、')}</small>
+          </>
+        ) : (
+          <span>選好職務後，這裡會說明他可以做什麼。</span>
+        )}
+      </div>
+    </>
   )
 }

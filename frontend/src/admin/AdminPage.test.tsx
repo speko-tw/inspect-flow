@@ -571,7 +571,9 @@ async function createAccountThroughWizard(
     target: { value: email },
   })
   fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
-  fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
+  fireEvent.change(screen.getByLabelText('選擇職務'), {
+    target: { value: 'office' },
+  })
   fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   fireEvent.click(screen.getByRole('button', { name: /^下一步/ }))
   fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))

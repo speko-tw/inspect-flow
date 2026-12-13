@@ -320,7 +320,9 @@ try {
     'demo-role-check@example.test',
   )
   await page.getByRole('button', { name: '下一步' }).click()
-  await page.getByRole('radio', { name: /現場查核/ }).check()
+  await page.getByLabel('選擇職務', { exact: true }).selectOption({
+    label: '現場查核',
+  })
   await page.getByRole('button', { name: '下一步' }).click()
   await page.getByLabel('加入專案（可略過）').selectOption({
     label: 'DEMO-B／示範廠擴建機電工程',

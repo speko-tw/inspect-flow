@@ -168,58 +168,14 @@
   }
 }
 
-/* ---- 職務選項：單選清單，選中 ✓＋2px 主色框＋粗體 ---- */
-.wizard-profile-group {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.wizard-profile-group > legend {
-  padding: 0;
-  margin-block-end: var(--space-3);
-  font-weight: 700;
-}
-
-/* 全域的 label:has(> input[type='radio']) 是 flex、置中；這裡要上對齊的
-   兩欄格線，所以選擇器補到比它高。 */
-label.wizard-profile-option:has(> input[type='radio']) {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-3);
-  min-height: 72px;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface);
-  font-weight: 400;
-  cursor: pointer;
-}
-
-label.wizard-profile-option:has(> input[type='radio']:checked) {
-  padding: calc(var(--space-3) - 1px) calc(var(--space-4) - 1px);
-  border: 2px solid var(--color-selection);
-}
-
-label.wizard-profile-option:has(> input[type='radio']:disabled) {
-  cursor: default;
-}
-
-.wizard-profile-text {
+/* ---- 職務預覽：顯示在職務下拉下方，不另畫面板 ---- */
+.wizard-profile-preview {
   display: grid;
   gap: var(--space-1);
-  min-width: 0;
+  margin-block: var(--space-3) 0;
 }
 
-.wizard-profile-option:has(input:checked) strong::before {
-  content: '✓ ' / '';
-}
-
-.wizard-profile-text small {
+.wizard-profile-preview small {
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
