@@ -1,11 +1,11 @@
-"""Repair only the known legacy snapshots of the three default roles.
+"""只修補符合已知舊快照的三個預設角色。
 
 Revision ID: a64b82e1f309
 Revises: b1034c0a1d2e
 Create Date: 2026-12-13
 
-The legacy role sets and current targets are frozen here. A role is changed
-only when its complete old permission set and both assignment flags match.
+舊角色集合與目前目標固定於此。僅在完整舊權限集合及兩個指派旗標皆符合時修改。
+規則依 DOM-AC63；逐角色權限變更稽核依 ALG-R27。
 """
 
 import uuid
@@ -200,7 +200,7 @@ def _timestamp() -> datetime:
 def _find_roles_to_patch(
     connection,
 ) -> list[tuple[RowMapping, set[str], set[str]]]:
-    """Return only roles whose complete stored shape matches a frozen set."""
+    """只回傳完整資料形狀符合固定舊集合的角色（DOM-AC63）。"""
     patches = []
     for name, assignable, external_allowed, old_sets, target in _ROLE_PATCHES:
         rows = (
@@ -233,7 +233,7 @@ def _find_roles_to_patch(
 
 
 def _system_actor(connection) -> tuple[uuid.UUID, str] | None:
-    """Resolve the built-in system user without falling back to a person."""
+    """只解析內建系統使用者；不可改用一般人員代替（ALG-R27）。"""
     rows = (
         connection.execute(
             sa.select(
@@ -285,7 +285,7 @@ def _write_role_update(
     actor_snapshot: str,
     now: datetime,
 ) -> None:
-    """Append the same changed-field shape as a service role.updated event."""
+    """依服務層 role.updated 格式追加完整權限差異（ALG-R27）。"""
     before = {"permission_codes": sorted(before_codes)}
     after = {"permission_codes": sorted(after_codes)}
     connection.execute(
@@ -304,7 +304,7 @@ def _write_role_update(
 
 
 def upgrade() -> None:
-    """Patch known old default roles atomically and audit each changed role."""
+    """原子修補已知舊預設角色，並逐一寫入稽核（DOM-AC63、ALG-R27）。"""
     connection = op.get_bind()
     patches = _find_roles_to_patch(connection)
     if not patches:
@@ -350,5 +350,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Keep repaired role permissions and immutable audit records."""
+    """保留已補齊的角色權限與不可變更的稽核紀錄（ALG-R27）。"""
     pass

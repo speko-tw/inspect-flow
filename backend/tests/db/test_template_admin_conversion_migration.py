@@ -149,6 +149,7 @@ def test_template_admin_conversion_preserves_internal_and_external_read(
     finally:
         old_engine.dispose()
 
+    # 完整升版會檢查舊角色補權稽核，先建立合法系統操作者（DOM-AC63、ALG-R27）。
     command.upgrade(_cfg(), "b1034c0a1d2e")
     engine = create_engine_from_settings(db_url)
     try:

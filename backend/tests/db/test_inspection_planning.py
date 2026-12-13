@@ -761,7 +761,7 @@ def test_ip_ac02_ac04_ac11_schema_constraints_and_round_trip(
             ).scalar_one()
             == "既有項次"
         )
-    # The final role repair needs the built-in system actor for its audit row.
+    # 完整升版可能補齊舊角色，稽核需唯一系統操作者（DOM-AC63、ALG-R27）。
     command.upgrade(Config(str(_ALEMBIC_INI)), "b1034c0a1d2e")
     with Session(engine) as repair_session:
         system = create_root_user_with_company(repair_session, "IPMIGSYS")

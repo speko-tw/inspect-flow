@@ -1,4 +1,4 @@
-"""DOM-AC63 / ALG-AC33 for the #1064 legacy default-role repair."""
+"""驗證 #1064 舊版預設角色補權與稽核規則（DOM-AC63、ALG-AC33）。"""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import AuditLog, Role, RolePermission
+from app.services.default_permissions import _role_presets
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -20,8 +21,8 @@ _CONFIG = Config(str(_BACKEND_DIR / "alembic.ini"))
 _PARENT_REVISION = "b1034c0a1d2e"
 _REVISION = "a64b82e1f309"
 
-# These frozen values intentionally duplicate the migration snapshots. The
-# fixture source is the c13 migration or v0.6.x make-init tag, never app code.
+# 這些固定值刻意與 migration 快照重複；fixture 來源是 c13 migration
+# 或 v0.6.x make init tag，不取自應用程式預設值。
 _PROJECT_ENGINEER_C13 = {
     "project_member.manage",
     "project.update",
@@ -109,7 +110,7 @@ _ROLE_SPECS = {
 
 @pytest.fixture
 def migration_database(db_url: str) -> Iterator[Session]:
-    """Start from the migration parent and isolate the database engine."""
+    """從 migration parent 起始，並隔離資料庫引擎。"""
     command.upgrade(_CONFIG, _PARENT_REVISION)
     engine = create_engine_from_settings(db_url)
     try:
@@ -189,12 +190,21 @@ def test_repairs_each_known_role_snapshot_and_audits_once(
     command.upgrade(_CONFIG, _REVISION)
 
     with Session(session.get_bind()) as migrated:
+        default_roles = {
+            name: (set(codes), assignable, external_allowed)
+            for name, codes, assignable, external_allowed in _role_presets()
+        }
         for name, role_id in ((name, role.id) for name, role in roles.items()):
             role = migrated.get(Role, role_id)
             assert role is not None
-            assert {item.code for item in role.permission_codes} == (
-                _ROLE_SPECS[name][2]
-            )
+            actual_codes = {item.code for item in role.permission_codes}
+            # DOM-AC63：升級後角色須符合初始化預設，並由 wizard 契約核對前端。
+            assert actual_codes == _ROLE_SPECS[name][2]
+            assert (
+                actual_codes,
+                role.is_assignable,
+                role.is_external_allowed,
+            ) == default_roles[name]
             assert role.updated_by == actor.id
         events = list(
             migrated.scalars(
@@ -217,8 +227,7 @@ def test_repairs_each_known_role_snapshot_and_audits_once(
                 "permission_codes": sorted(_ROLE_SPECS[role_name][2])
             }
 
-    # Reapplying a completed revision must not append another event or mutate
-    # the repaired permission sets.
+    # 重套已完成的 revision 不應重複寫稽核或改動補齊後的權限集合。
     command.downgrade(_CONFIG, _PARENT_REVISION)
     command.upgrade(_CONFIG, _REVISION)
     with Session(session.get_bind()) as migrated:
