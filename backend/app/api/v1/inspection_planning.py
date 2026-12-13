@@ -16,7 +16,13 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -71,6 +77,7 @@ from app.services.inspection_planning import (
     complete_inspection_task,
     create_inspection_plan,
     create_inspection_task,
+    create_project_inspection_item,
     create_project_zone,
     delete_draft_inspection_task,
     delete_project_inspection_item,
@@ -221,6 +228,24 @@ class ProjectItemPatchBody(StrictBody):
         default=None, max_length=POINTS_MAX
     )
     reinspect: bool | None = None
+
+
+class ProjectItemCreateBody(StrictBody):
+    """IP-R34：只收自建內容，來源、配號、修訂與重查選擇不由用戶端指定。"""
+
+    title: str = Field(min_length=1, max_length=TITLE_MAX)
+    instruction: str = Field(default="", max_length=LONG_TEXT_MAX)
+    inspection_points: list[ProjectPointBody] = Field(
+        default_factory=list, max_length=POINTS_MAX
+    )
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, title: str) -> str:
+        """空白名稱須回 title 欄位錯誤，不能儲存看似空白的項目。"""
+        if not title.strip():
+            raise ValueError("title cannot be blank")
+        return title.strip()
 
 
 def _call(function, *args, **kwargs):
@@ -1754,6 +1779,29 @@ def unarchive(plan_id: UUID, db: Session = _db_dependency):
 def _project_exists(db: Session, project_id: UUID) -> None:
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+
+
+@router.post(
+    "/projects/{project_id}/inspection-items",
+    status_code=201,
+    dependencies=[
+        Depends(
+            require_project_permission(
+                "project_inspection_item.edit", param_name="project_id"
+            ),
+            scope="function",
+        )
+    ],
+)
+def create_project_item(
+    project_id: UUID,
+    body: ProjectItemCreateBody,
+    db: Session = _db_dependency,
+):
+    """IP-R34：不要求範本權限，直接建立專案自有查核項目。"""
+    return _call(
+        create_project_inspection_item, db, project_id=project_id, body=body
+    )
 
 
 @router.patch(

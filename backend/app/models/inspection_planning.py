@@ -328,7 +328,7 @@ class TaskRequirementSnapshot(AuditMixin, TimestampedBase):
     source_standard_revision: Mapped[int] = mapped_column(nullable=False)
     title: Mapped[str] = mapped_column(String, nullable=False)
     instruction: Mapped[str] = mapped_column(String, nullable=False)
-    source_template_name: Mapped[str] = mapped_column(String, nullable=False)
+    source_template_name: Mapped[str | None] = mapped_column(String)
     is_current: Mapped[bool] = mapped_column(nullable=False, default=True)
     superseded_reason: Mapped[str | None] = mapped_column(String(32))
     superseded_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

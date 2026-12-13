@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.errors import APIError, ErrorCode
+from app.api.limits import TITLE_MAX
 from app.company_roles import company_role_inspection_level
 from app.db.base import uuid7
 from app.db.clock import utc_now
@@ -129,6 +130,12 @@ for _event, _entity, _kind, _fields in (
         "project_inspection_item.deleted",
         "project_inspection_item",
         AuditEventKind.DELETED,
+        ("project_id", "title"),
+    ),
+    (
+        "project_inspection_item.created",
+        "project_inspection_item",
+        AuditEventKind.CREATED,
         ("project_id", "title"),
     ),
     (
@@ -1528,6 +1535,81 @@ __all__ = [
 ]
 
 
+def create_project_inspection_item(
+    db: Session, *, project_id: UUID, body: Any
+) -> dict[str, Any]:
+    """IP-R34：直接建立完整結構；名稱、配號及稽核與套用保持序列化。"""
+    actor_id = _require_permission(
+        db, project_id, "project_inspection_item.edit"
+    )
+    title = body.title.strip()
+    if not title or len(title) > TITLE_MAX:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    lock_project_item_names(db, project_id)
+    project = db.scalar(
+        select(Project).where(Project.id == project_id).with_for_update()
+    )
+    if project is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    existing = db.execute(
+        select(
+            ProjectInspectionItem.title,
+            ProjectInspectionItem.is_active,
+            ProjectInspectionItem.sequence,
+        ).where(ProjectInspectionItem.project_id == project_id)
+    ).all()
+    conflicts = [
+        active
+        for name, active, _ in existing
+        if name.strip().casefold() == title.casefold()
+    ]
+    if conflicts:
+        raise APIError(
+            ErrorCode.PROJECT_INSPECTION_ITEM_DUPLICATE_NAME
+            if any(conflicts)
+            else ErrorCode.PROJECT_INSPECTION_ITEM_INACTIVE_NAME,
+            409,
+            details=[title],
+        )
+    item = ProjectInspectionItem(
+        id=uuid7(),
+        project_id=project_id,
+        sequence=max((sequence for _, _, sequence in existing), default=0) + 1,
+        title=title,
+        instruction=body.instruction,
+        source_template_name=None,
+        source_category_name=None,
+        source_system_name=None,
+        applied_at=None,
+        is_active=True,
+        standard_revision=1,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    # 在任何新增前驗證結構與伺服器識別，失敗不留下半套項目。
+    _validate_project_points(
+        db,
+        item,
+        body.inspection_points,
+        has_tasks=False,
+        reinspect=None,
+        creating=True,
+    )
+    db.add(item)
+    db.flush()
+    _replace_project_points(db, item, body.inspection_points)
+    db.flush()
+    record_audit_event(
+        db,
+        "project_inspection_item.created",
+        entity_id=item.id,
+        project_id=project_id,
+        before=None,
+        after={"project_id": str(project_id), "title": item.title},
+    )
+    return project_inspection_item_detail(db, item)
+
+
 def edit_project_inspection_item(
     db: Session,
     *,
@@ -1772,6 +1854,23 @@ def _project_item_patch_matches_current(
     return True
 
 
+def _validate_project_structure(points: list[Any]) -> None:
+    """TPL-R24：結構違規沿用完整欄位錯誤，不洩漏請求原始值。"""
+    try:
+        validate_template_structure(
+            {"inspection_points": [point.model_dump() for point in points]}
+        )
+    except InvalidTemplateError as exc:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[
+                {"path": field.path, "code": field.code}
+                for field in exc.fields
+            ],
+        ) from exc
+
+
 def _validate_project_points(
     db: Session,
     item: ProjectInspectionItem,
@@ -1779,6 +1878,7 @@ def _validate_project_points(
     *,
     has_tasks: bool,
     reinspect: bool | None,
+    creating: bool = False,
 ) -> None:
     """依 IP-R13、IP-R14 先驗證完整結構，再動任何資料列。
 
@@ -1788,6 +1888,9 @@ def _validate_project_points(
     的修改前端送 `reinspect=true`，依 IP-R04 在同一 Task 更新 Snapshot。
     有任何 Task 使用時不得把項次清空（422）。
     """
+    # 建立時先收集完整欄位錯誤；既有 PATCH 保留身分與重查 guard 順序。
+    if creating:
+        _validate_project_structure(points)
     existing_points = db.scalars(
         select(ProjectInspectionPoint).where(
             ProjectInspectionPoint.project_inspection_item_id == item.id
@@ -1838,7 +1941,6 @@ def _validate_project_points(
         }
 
     point_identities: list[UUID | None] = []
-    normalized_points = []
     seen_point_ids: set[UUID] = set()
     for point in points:
         point_id = point.id
@@ -1880,20 +1982,8 @@ def _validate_project_points(
                 if owner != index:
                     raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
 
-        normalized = point.model_dump()
-        normalized_points.append(normalized)
-
-    try:
-        validate_template_structure({"inspection_points": normalized_points})
-    except InvalidTemplateError as exc:
-        raise APIError(
-            ErrorCode.REQUEST_VALIDATION_FAILED,
-            422,
-            fields=[
-                {"path": field.path, "code": field.code}
-                for field in exc.fields
-            ],
-        ) from exc
+    if not creating:
+        _validate_project_structure(points)
 
     if has_tasks and not points:
         raise APIError(ErrorCode.PROJECT_INSPECTION_ITEM_POINTS_REQUIRED, 422)
