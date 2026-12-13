@@ -832,9 +832,22 @@ describe('admin user and company pages', () => {
     renderAdmin()
 
     expect(await screen.findByText('anna.deng')).toBeInTheDocument()
+    const accountTable = screen.getByRole('table', { name: '帳號清單' })
+    expect(accountTable).toBeInTheDocument()
     expect(
-      screen.getByRole('region', { name: '帳號清單，可水平捲動' }),
-    ).toBeInTheDocument()
+      within(accountTable)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['選取', '姓名', '帳號', '公司', '狀態'])
+    const accountRows = [...accountTable.querySelectorAll('tbody tr')]
+    expect(accountRows.length).toBeGreaterThan(0)
+    for (const row of accountRows) {
+      expect(
+        [...row.querySelectorAll('td[data-label]')].map((cell) =>
+          cell.getAttribute('data-label'),
+        ),
+      ).toEqual(['選取', '姓名', '帳號', '公司', '狀態'])
+    }
     // #713：頁面標題只有一個「帳號」，清單沒有重複標題與「能力摘要」欄。
     expect(
       screen.getAllByRole('heading', { level: 1, name: '帳號' }),
@@ -1063,11 +1076,7 @@ describe('admin user and company pages', () => {
       }),
     )
     expect(screen.getByRole('navigation', { name: '管理功能' })).toBeVisible()
-    fireEvent.click(
-      within(screen.getByRole('banner')).getByRole('button', {
-        name: /^admin/,
-      }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: /^admin/ }))
     expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
     expect(
       screen.getAllByRole('heading', { name: '已建立帳號：李柏' }),
@@ -1093,7 +1102,9 @@ describe('admin user and company pages', () => {
     renderAdmin('/accounts/user-1')
     await screen.findByRole('heading', { name: '鄧安娜' })
     fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+    )
 
     expect(
       await screen.findByRole('heading', { name: '已重設鄧安娜的臨時密碼' }),
@@ -1124,7 +1135,9 @@ describe('admin user and company pages', () => {
     // #499：等待非同步重設完成與結果頁的導覽 guard 掛載。
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
-      fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+      fireEvent.click(
+        await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+      )
     })
     await screen.findByRole('heading', { name: '已重設鄧安娜的臨時密碼' })
     fireEvent.click(screen.getByRole('link', { name: '測試 SPA 管理頁導覽' }))
@@ -1157,7 +1170,9 @@ describe('admin user and company pages', () => {
     // #499：等待非同步重設完成與結果頁的導覽 guard 掛載。
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
-      fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+      fireEvent.click(
+        await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+      )
     })
     await screen.findByRole('heading', { name: '已重設鄧安娜的臨時密碼' })
     await waitFor(() =>
@@ -1506,7 +1521,7 @@ describe('admin user and company pages', () => {
     const buttons = within(confirmation).getAllByRole('button')
     expect(buttons.map((button) => button.textContent)).toEqual([
       '取消',
-      '確認',
+      '確認設為系統管理者',
     ])
     // 設為系統管理者是授予權限，確認用主要色；停用與收回才用危險色。
     expect(buttons[1]).toHaveClass('btn-primary')
@@ -1519,7 +1534,7 @@ describe('admin user and company pages', () => {
     )
     fireEvent.click(
       within(confirmation).getByRole('button', {
-        name: '確認',
+        name: '確認設為系統管理者',
       }),
     )
     expect(await within(confirmation).findByRole('alert')).toHaveTextContent(
@@ -1562,14 +1577,16 @@ describe('admin user and company pages', () => {
         basic.queryByRole('heading', { name: '修改帳號資料' }),
       ).not.toBeInTheDocument()
     })
-    expect(basic.getByText('帳號：anna.new')).toBeInTheDocument()
+    expect(basic.getByText('anna.new', { exact: true })).toBeInTheDocument()
     fireEvent.click(basic.getByRole('button', { name: '設為系統管理者' }))
     const assignment = basic.getByRole('region', { name: '操作確認' })
     expect(assignment).toHaveTextContent('anna.new')
     expect(assignment).toHaveTextContent('系統全部權限')
     // 授予權限用主要色；立刻剝奪他人存取的動作才用危險色（#500）。
     expect(
-      within(assignment).getByRole('button', { name: '確認' }),
+      within(assignment).getByRole('button', {
+        name: '確認設為系統管理者',
+      }),
     ).toHaveClass('btn-primary')
     // 同一列換另一個動作時確認框重新掛載，焦點回到取消（#501 審查）。
     await waitFor(() =>
@@ -1607,7 +1624,7 @@ describe('admin user and company pages', () => {
     fireEvent.click(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認設為系統管理者' },
       ),
     )
     await waitFor(() => {
@@ -1622,7 +1639,7 @@ describe('admin user and company pages', () => {
     expect(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認收回管理者' },
       ),
     ).toHaveClass('btn-danger')
     const adminActionsBeforeCancel = fetchMock.mock.calls.filter(
@@ -1646,7 +1663,7 @@ describe('admin user and company pages', () => {
     fireEvent.click(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認收回管理者' },
       ),
     )
     await waitFor(() => {
@@ -1722,19 +1739,23 @@ describe('admin user and company pages', () => {
       }),
     )
     await waitFor(() => {
-      expect(basic.getByText('狀態：已停用')).toBeInTheDocument()
+      expect(basic.getByText('已停用')).toBeInTheDocument()
     })
 
     fireEvent.click(basic.getByRole('button', { name: '啟用帳號' }))
     const activation = basic.getByRole('region', { name: '操作確認' })
     await waitFor(() =>
       expect(
-        within(activation).getByRole('button', { name: '確認' }),
+        within(activation).getByRole('button', {
+          name: '確認啟用帳號',
+        }),
       ).toBeEnabled(),
     )
-    fireEvent.click(within(activation).getByRole('button', { name: '確認' }))
+    fireEvent.click(
+      within(activation).getByRole('button', { name: '確認啟用帳號' }),
+    )
     await waitFor(() => {
-      expect(basic.getByText('狀態：啟用中')).toBeInTheDocument()
+      expect(basic.getByText('啟用中')).toBeInTheDocument()
     })
 
     expect(
@@ -2764,7 +2785,7 @@ describe('直接開啟帳號詳情（#414）', () => {
       userRows: [...firstPage, regularUser],
     })
     renderAdmin('/accounts/user-1')
-    expect(await screen.findByText('公司：示範公司／工程部')).toBeVisible()
+    expect(await screen.findByText('示範公司／工程部')).toBeVisible()
     expect(
       fetchMock.mock.calls.some(
         ([input]) =>

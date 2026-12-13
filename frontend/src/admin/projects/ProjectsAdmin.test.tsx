@@ -1001,7 +1001,7 @@ describe('admin projects page', () => {
     fireEvent.change(screen.getByLabelText('搜尋專案'), {
       target: { value: 'demo-050' },
     })
-    fireEvent.click(screen.getByText('搜尋', { selector: 'button' }))
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
     await screen.findAllByText('目標工程')
     expect(
       screen.getByText('目標工程', { selector: 'h3' }),

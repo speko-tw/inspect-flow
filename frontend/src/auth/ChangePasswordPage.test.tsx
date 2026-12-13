@@ -719,7 +719,8 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
     await submitChange()
 
     await screen.findByRole('heading', { name: '帳號', level: 1 })
-    await screen.findByText('目前沒有帳號。')
+    await screen.findByRole('heading', { name: '還沒有帳號' })
+    expect(screen.getByText('目前沒有可管理的帳號。')).toBeVisible()
     expect(screen.getByRole('status').textContent).toBe('密碼已變更。')
   })
 

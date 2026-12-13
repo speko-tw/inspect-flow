@@ -1,9 +1,164 @@
+.account-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.account-detail-heading h1 {
+  margin: 0;
+}
+
 .account-detail-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
+.account-detail-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+
+.account-detail-list > div {
+  padding-block-end: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-detail-list dt {
+  margin-block-end: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.account-detail-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-detail-management {
+  margin-block-start: var(--space-6);
+  padding-block-end: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-detail-management h2,
+.account-danger-zone h2 {
+  margin-block: 0 var(--space-3);
+  font-size: var(--font-size-h2);
+}
+
+.account-detail-management p {
+  color: var(--color-text-secondary);
+}
+
+.account-danger-zone {
+  display: grid;
+  gap: var(--space-4);
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-6);
+  border-top: 2px solid var(--color-status-danger-border);
+}
+
+.account-danger-zone h2 {
+  color: var(--color-status-danger);
+}
+
+.account-danger-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block-end: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-danger-action h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-body);
+}
+
+.account-danger-action p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
 .account-edit-title {
   margin-block-start: var(--space-6);
+}
+
+.users-list-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.users-search-label {
+  min-width: 0;
+}
+
+.users-result-table {
+  margin-block: var(--space-4);
+}
+
+.users-result-table .data-table {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+}
+
+.users-result-table .data-table tr:hover {
+  background: var(--color-bg-muted);
+}
+
+.users-result-table .users-account-name-link {
+  color: var(--color-link);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.users-result-table input[type='checkbox'] {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+@media (max-width: 40rem) {
+  .account-detail-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .account-detail-actions {
+    width: 100%;
+  }
+
+  .account-detail-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .account-danger-action {
+    align-items: stretch;
+  }
+
+  .account-danger-action > .btn {
+    width: 100%;
+  }
+
+  .users-list-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .users-result-table .data-table td:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
 }

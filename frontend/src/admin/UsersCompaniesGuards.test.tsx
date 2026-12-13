@@ -497,7 +497,7 @@ describe('UsersPage 帳號詳情', () => {
     expect(
       await screen.findByRole('heading', { name: '鄧安娜' }),
     ).toBeVisible()
-    expect(screen.getByText('帳號：anna.deng')).toBeVisible()
+    expect(screen.getByText('anna.deng', { exact: true })).toBeVisible()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
   })
@@ -514,15 +514,15 @@ describe('UsersPage 帳號詳情', () => {
     const labels = within(actions)
       .getAllByRole('button')
       .map((button) => button.textContent)
-    expect(labels).toEqual([
-      '修改資料',
-      '修改公司連結',
-      '設為系統管理者',
-      '停用帳號',
-      '重設臨時密碼',
-    ])
+    expect(labels).toEqual(['修改資料', '修改公司連結'])
+    const danger = screen.getByRole('region', { name: '危險操作' })
+    expect(
+      within(danger)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['停用帳號', '重設臨時密碼'])
     // 觸發鈕只用外框紅，實心紅留給確認框裡的最終確認鈕。
-    const trigger = within(actions).getByRole('button', { name: '停用帳號' })
+    const trigger = within(danger).getByRole('button', { name: '停用帳號' })
     expect(trigger).toHaveClass('btn-danger-outline')
     expect(trigger).not.toHaveClass('btn-danger')
   })
@@ -610,7 +610,9 @@ describe('UsersPage 帳號詳情', () => {
     renderUsers({ detailUserId: 'user-1', onTemporaryPassword })
     await screen.findByRole('heading', { name: '鄧安娜' })
     fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+    )
 
     await waitFor(() => {
       expect(
@@ -633,7 +635,9 @@ describe('UsersPage 帳號詳情', () => {
     renderUsers({ detailUserId: 'user-1', onTemporaryPassword })
     await screen.findByRole('heading', { name: '鄧安娜' })
     fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+    )
 
     expect(await screen.findByRole('alert')).toBeVisible()
     expect(screen.getByRole('heading', { name: '鄧安娜' })).toBeVisible()
@@ -684,6 +688,71 @@ describe('UsersPage 帳號清單導覽', () => {
       screen.queryByRole('button', { name: '鄧安娜' }),
     ).not.toBeInTheDocument()
   })
+
+  it('搜尋無結果時說明條件，清除後回到有欄位語意的帳號表格', async () => {
+    const backend = stubBackend({
+      users: [regularUser],
+      usersByQuery: { missing: [] },
+    })
+    renderUsers({ initialQuery: 'missing' })
+
+    expect(
+      await screen.findByRole('heading', { name: '找不到符合的帳號' }),
+    ).toBeVisible()
+    expect(screen.getByText('目前的條件：「missing」')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '清除搜尋' }))
+
+    expect(
+      await screen.findByRole('table', { name: '帳號清單' }),
+    ).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: '姓名' })).toBeVisible()
+    expect(screen.getByRole('columnheader', { name: '狀態' })).toBeVisible()
+    const table = screen.getByRole('table', { name: '帳號清單' })
+    expect(
+      [...table.querySelectorAll('td[data-label]')].map((cell) =>
+        cell.getAttribute('data-label'),
+      ),
+    ).toEqual(['選取', '姓名', '帳號', '公司', '狀態'])
+    expect(
+      await screen.findByRole('row', { name: /anna\.deng/ }),
+    ).toBeVisible()
+    expect(
+      backend.calls.filter((call) => call.path === '/api/v1/users'),
+    ).toHaveLength(2)
+  })
+})
+
+it('詳情頁把停用與重設放入危險操作區，確認後才送出重設', async () => {
+  const backend = stubBackend({ temporaryPassword: 'One-Time-123' })
+  renderUsers({ detailUserId: 'user-1' })
+  await screen.findByRole('heading', { name: '鄧安娜' })
+
+  const titleActions = document.querySelector(
+    '.account-detail-heading',
+  ) as HTMLElement
+  expect(within(titleActions).getAllByRole('button')).toHaveLength(2)
+  const danger = screen.getByRole('region', { name: '危險操作' })
+  expect(within(danger).getByRole('button', { name: '停用帳號' })).toHaveClass(
+    'btn-danger-outline',
+  )
+  const reset = within(danger).getByRole('button', { name: '重設臨時密碼' })
+  expect(reset).toHaveClass('btn-danger-outline')
+
+  fireEvent.click(reset)
+  const confirmation = await screen.findByRole('region', { name: '操作確認' })
+  const confirm = within(confirmation).getByRole('button', {
+    name: '確認重設臨時密碼',
+  })
+  expect(confirm).toHaveClass('btn-danger')
+  expect(
+    backend.count('POST', '/api/v1/users/user-1/temporary-password'),
+  ).toBe(0)
+  fireEvent.click(confirm)
+  await waitFor(() =>
+    expect(
+      backend.count('POST', '/api/v1/users/user-1/temporary-password'),
+    ).toBe(1),
+  )
 })
 
 describe('自己的帳號保護（#414）', () => {
@@ -1331,7 +1400,9 @@ describe('UsersPage 操作確認框（#507）', () => {
     })
     renderUsers({ detailUserId: 'user-1' })
     const box = await openConfirm()
-    const confirm = within(box).getByRole('button', { name: '確認' })
+    const confirm = within(box).getByRole('button', {
+      name: '確認設為系統管理者',
+    })
 
     fireEvent.click(confirm)
     fireEvent.click(confirm)
@@ -1347,7 +1418,9 @@ describe('UsersPage 操作確認框（#507）', () => {
     const backend = stubBackend({ fail: (call) => call.method === 'PUT' })
     renderUsers({ detailUserId: 'user-1' })
     const box = await openConfirm()
-    const confirm = within(box).getByRole('button', { name: '確認' })
+    const confirm = within(box).getByRole('button', {
+      name: '確認設為系統管理者',
+    })
 
     fireEvent.click(confirm)
     await within(box).findByRole('alert')
@@ -1394,8 +1467,8 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     return screen.getByRole('region', { name: '操作確認' })
   }
 
-  function confirmButton(box: HTMLElement) {
-    return within(box).getByRole('button', { name: '確認' })
+  function confirmButton(box: HTMLElement, name: string) {
+    return within(box).getByRole('button', { name })
   }
 
   it('停用是紅色', async () => {
@@ -1417,12 +1490,14 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     const box = await openFor(/anna\.deng/, '啟用')
 
     expect(box).toHaveClass('confirm-box-neutral')
-    expect(confirmButton(box)).toHaveClass('btn-primary')
+    expect(confirmButton(box, '確認啟用帳號')).toHaveClass('btn-primary')
     expect(box).toHaveTextContent('可以再次登入')
     expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(0)
 
-    await waitFor(() => expect(confirmButton(box)).toBeEnabled())
-    fireEvent.click(confirmButton(box))
+    await waitFor(() =>
+      expect(confirmButton(box, '確認啟用帳號')).toBeEnabled(),
+    )
+    fireEvent.click(confirmButton(box, '確認啟用帳號'))
 
     const restoreRequestCount = () =>
       backend.count('POST', '/api/v1/users/user-1:reactivate')
@@ -1461,8 +1536,10 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     const membership = within(box).getByLabelText(/P-1／測試專案/)
     fireEvent.click(permission)
     fireEvent.click(membership)
-    await waitFor(() => expect(confirmButton(box)).toBeEnabled())
-    fireEvent.click(confirmButton(box))
+    await waitFor(() =>
+      expect(confirmButton(box, '確認啟用帳號')).toBeEnabled(),
+    )
+    fireEvent.click(confirmButton(box, '確認啟用帳號'))
 
     await waitFor(() =>
       expect(
@@ -1533,7 +1610,7 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     expect(await within(box).findByRole('alert')).toHaveTextContent(
       '外部帳號已到期',
     )
-    expect(confirmButton(box)).toBeDisabled()
+    expect(confirmButton(box, '確認啟用帳號')).toBeDisabled()
   })
 
   it('設為系統管理者是一般主色', async () => {
@@ -1542,7 +1619,7 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     const box = await openFor(/anna\.deng/, '設為系統管理者')
 
     expect(box).toHaveClass('confirm-box-neutral')
-    expect(confirmButton(box)).toHaveClass('btn-primary')
+    expect(confirmButton(box, '確認設為系統管理者')).toHaveClass('btn-primary')
   })
 
   it('收回管理者是紅色', async () => {
@@ -1551,7 +1628,7 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     const box = await openFor(/amy\.admin/, '收回管理者')
 
     expect(box).toHaveClass('confirm-box-danger')
-    expect(confirmButton(box)).toHaveClass('btn-danger')
+    expect(confirmButton(box, '確認收回管理者')).toHaveClass('btn-danger')
   })
 
   it('管理者帳號停用是紅色，停用後再啟用是一般主色', async () => {
@@ -1574,8 +1651,12 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
 
     const activation = await openFor(/amy\.admin/, '啟用')
     expect(activation).toHaveClass('confirm-box-neutral')
-    expect(confirmButton(activation)).toHaveClass('btn-primary')
-    expect(confirmButton(activation)).not.toHaveClass('btn-danger')
+    expect(confirmButton(activation, '確認啟用帳號')).toHaveClass(
+      'btn-primary',
+    )
+    expect(confirmButton(activation, '確認啟用帳號')).not.toHaveClass(
+      'btn-danger',
+    )
   })
 })
 
@@ -1768,7 +1849,9 @@ describe('帳號詳情與批次的審查修正（#414）', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '重設臨時密碼' }),
     )
-    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+    )
     const alert = await screen.findByRole('alert')
     expect(alert.closest('.account-detail-actions')).toBeNull()
   })
@@ -1821,7 +1904,9 @@ describe('第二輪審查的帳號錯誤隔離（#414）', () => {
         name: '重設臨時密碼',
       }),
     )
-    fireEvent.click(await screen.findByRole('button', { name: '確認重設' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認重設臨時密碼' }),
+    )
     await screen.findByRole('alert')
     view.rerender(
       <DataMemoryRouter>
@@ -1844,9 +1929,9 @@ describe('#727 帳號操作保護', () => {
     )
     const box = screen.getByRole('region', { name: '操作確認' })
     expect(box).toHaveTextContent('他目前的密碼與登入狀態會立刻失效')
-    expect(within(box).getByRole('button', { name: '確認重設' })).toHaveClass(
-      'btn-danger',
-    )
+    expect(
+      within(box).getByRole('button', { name: '確認重設臨時密碼' }),
+    ).toHaveClass('btn-danger')
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(backend.count('POST', /temporary-password$/)).toBe(0)
@@ -1985,7 +2070,9 @@ describe('#727 重設確認的預覽錯誤隔離', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '重設臨時密碼' }))
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('button', { name: '確認重設' })).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: '確認重設臨時密碼' }),
+    ).toBeEnabled()
   })
 })
 
@@ -2986,13 +3073,11 @@ it('帳號詳情：資料寫入中互鎖停用、重設及儲存，完成後恢�
   fireEvent.click(
     within(screen.getByRole('region', { name: '操作確認' })).getByRole(
       'button',
-      { name: '確認' },
+      { name: '確認設為系統管理者' },
     ),
   )
   expect(screen.getByRole('button', { name: '停用帳號' })).toBeDisabled()
-  expect(
-    screen.getByRole('button', { name: '正在重設臨時密碼…' }),
-  ).toBeDisabled()
+  expect(screen.getByRole('button', { name: '重設臨時密碼' })).toBeDisabled()
   expect(screen.getByRole('button', { name: '儲存資料' })).toBeDisabled()
   gate.resolve()
   await waitFor(() =>

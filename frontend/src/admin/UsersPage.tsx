@@ -1,6 +1,5 @@
 import { clearValidControlError } from '../ui/fieldErrors'
 import {
-  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -12,7 +11,15 @@ import { isNotFound } from '../http'
 import RouteNotFound from '../RouteNotFound'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
-import { FormErrorSummary, FormField, FormGroup } from '../components'
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+  type DataColumn,
+} from '../components'
 import { StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { BatchActionBar } from '../ui/BatchActionBar'
@@ -878,6 +885,66 @@ export default function UsersPage({
     (batchActivationPreview?.users.length ?? 0) - expiredBatchUsers.length
 
   const detail = detailUserId ? detailUser : null
+  const userColumns: DataColumn<User>[] = [
+    {
+      key: 'selection',
+      label: '選取',
+      render: (user) => (
+        <>
+          <input
+            aria-label={`選取 ${user.username}`}
+            checked={selectedBatchUserIds.includes(user.id)}
+            disabled={
+              user.is_system ||
+              user.id === currentUser.id ||
+              batchDeactivationBusy ||
+              batchActivationBusy
+            }
+            onChange={(event) =>
+              setSelectedBatchUserIds((current) =>
+                event.target.checked
+                  ? [...current, user.id]
+                  : current.filter((id) => id !== user.id),
+              )
+            }
+            type="checkbox"
+            value={user.id}
+            aria-describedby={
+              user.id === currentUser.id ? `self-batch-${user.id}` : undefined
+            }
+          />
+          {user.id === currentUser.id && (
+            <p className="field-hint" id={`self-batch-${user.id}`}>
+              不能批次停用自己的帳號。
+            </p>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'name',
+      label: '姓名',
+      render: (user) => (
+        <Link
+          className="users-account-name-link"
+          to={'/accounts/' + encodeURIComponent(user.id) + location.search}
+        >
+          {user.name_zh || user.username}
+        </Link>
+      ),
+    },
+    { key: 'username', label: '帳號', render: (user) => user.username },
+    {
+      key: 'company',
+      label: '公司',
+      render: (user) => companyLabel(user, companies),
+    },
+    {
+      key: 'status',
+      label: '狀態',
+      render: (user) => <StatusBadge status={activeStatus(user.is_active)} />,
+    },
+  ]
 
   if (detailNotFound) {
     return (
@@ -916,74 +983,133 @@ export default function UsersPage({
           {!detail && !detailError && <p role="status">載入中…</p>}
           {detail && (
             <>
-              <h1 id="person-basic-heading">
-                {detail.name_zh || detail.username}
-              </h1>
-              <p>帳號：{detail.username}</p>
-              {detail.is_external_collaborator && <p>外部協作人員</p>}
-              <p>電子郵件：{detail.email || '未填寫'}</p>
-              <p>公司：{companyLabel(detail, companies)}</p>
-              <p>狀態：{detail.is_active ? '啟用中' : '已停用'}</p>
-              <div className="account-detail-actions">
-                <button
-                  disabled={detail.is_system || detail.auth_source !== 'local'}
-                  onClick={() => {
-                    setExpiryEditorUser(null)
-                    setEditingUser(detail.id)
-                  }}
-                  type="button"
-                >
-                  修改資料
-                </button>
-                <button
-                  disabled={detail.is_system || detail.auth_source !== 'local'}
-                  onClick={() => {
-                    setEditingCompany(detail.id)
-                    void loadCompanies()
-                  }}
-                  type="button"
-                >
-                  修改公司連結
-                </button>
-                <button
-                  disabled={detail.is_system || busyUser !== null}
-                  onClick={() => toggleAdmin(detail)}
-                  type="button"
-                >
-                  {detail.is_admin ? '收回管理者' : '設為系統管理者'}
-                </button>
-                <button
-                  className={
-                    detail.is_active ? 'btn-danger-outline' : undefined
-                  }
-                  disabled={detail.is_system || busyUser !== null}
-                  onClick={() =>
-                    requestAction(
-                      detail,
-                      detail.is_active ? 'deactivate' : 'activate',
-                    )
-                  }
-                  type="button"
-                >
-                  {detail.is_active ? '停用帳號' : '啟用帳號'}
-                </button>
-                <button
-                  disabled={
-                    detail.is_system ||
-                    detail.id === currentUser.id ||
-                    detail.auth_source !== 'local' ||
-                    busyUser !== null
-                  }
-                  onClick={() => requestAction(detail, 'reset')}
-                  type="button"
-                >
-                  {busyUser === detail.id
-                    ? '正在重設臨時密碼…'
-                    : '重設臨時密碼'}
-                </button>
+              <div className="account-detail-heading">
+                <h1 id="person-basic-heading">
+                  {detail.name_zh || detail.username}
+                </h1>
+                <div className="account-detail-actions">
+                  <Button
+                    disabled={
+                      detail.is_system || detail.auth_source !== 'local'
+                    }
+                    aria-describedby={
+                      detail.is_system || detail.auth_source !== 'local'
+                        ? 'account-edit-disabled-reason'
+                        : undefined
+                    }
+                    variant="secondary"
+                    onClick={() => {
+                      setExpiryEditorUser(null)
+                      setEditingUser(detail.id)
+                    }}
+                  >
+                    修改資料
+                  </Button>
+                  <Button
+                    disabled={
+                      detail.is_system || detail.auth_source !== 'local'
+                    }
+                    aria-describedby={
+                      detail.is_system || detail.auth_source !== 'local'
+                        ? 'account-edit-disabled-reason'
+                        : undefined
+                    }
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingCompany(detail.id)
+                      void loadCompanies()
+                    }}
+                  >
+                    修改公司連結
+                  </Button>
+                </div>
               </div>
+              {(detail.is_system || detail.auth_source !== 'local') && (
+                <p className="field-hint" id="account-edit-disabled-reason">
+                  系統帳號或外部登入帳號不能修改資料與公司連結。
+                </p>
+              )}
+              {(detail.is_system || busyUser !== null) && (
+                <p
+                  className="field-hint"
+                  id="account-operation-disabled-reason"
+                >
+                  {detail.is_system
+                    ? '系統帳號不能執行這項操作。'
+                    : '帳號操作正在進行，請稍候。'}
+                </p>
+              )}
+              <dl className="account-detail-list">
+                <div>
+                  <dt>帳號</dt>
+                  <dd>{detail.username}</dd>
+                </div>
+                <div>
+                  <dt>身分</dt>
+                  <dd>
+                    {detail.is_external_collaborator
+                      ? '外部協作人員'
+                      : '一般帳號'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>電子郵件</dt>
+                  <dd>{detail.email || '—'}</dd>
+                </div>
+                <div>
+                  <dt>公司</dt>
+                  <dd>{companyLabel(detail, companies)}</dd>
+                </div>
+                <div>
+                  <dt>狀態</dt>
+                  <dd>{detail.is_active ? '啟用中' : '已停用'}</dd>
+                </div>
+              </dl>
+              {!detail.is_active && (
+                <section
+                  className="account-detail-management"
+                  aria-label="帳號操作"
+                >
+                  <h2>帳號操作</h2>
+                  <Button
+                    disabled={detail.is_system || busyUser !== null}
+                    aria-describedby={
+                      detail.is_system || busyUser !== null
+                        ? 'account-operation-disabled-reason'
+                        : undefined
+                    }
+                    onClick={() => requestAction(detail, 'activate')}
+                    variant="secondary"
+                  >
+                    啟用帳號
+                  </Button>
+                </section>
+              )}
+              {!detail.is_admin && (
+                <section
+                  className="account-detail-management"
+                  aria-label="管理者權限"
+                >
+                  <h2>管理者權限</h2>
+                  <p>設為系統管理者後，這個帳號可管理系統設定與帳號。</p>
+                  <Button
+                    disabled={detail.is_system || busyUser !== null}
+                    aria-describedby={
+                      detail.is_system || busyUser !== null
+                        ? 'account-operation-disabled-reason'
+                        : undefined
+                    }
+                    onClick={() => toggleAdmin(detail)}
+                    variant="secondary"
+                  >
+                    設為系統管理者
+                  </Button>
+                </section>
+              )}
               {detail.id === currentUser.id && (
-                <p className="field-hint">請到設定變更自己的密碼。</p>
+                <p className="field-hint" id="account-self-password-reason">
+                  請到設定變更自己的密碼。
+                </p>
               )}
               {passwordResetError?.userId === detail.id && (
                 <Notice variant="error">{passwordResetError.message}</Notice>
@@ -1005,10 +1131,14 @@ export default function UsersPage({
                   key={`${detail.id}:${pendingAction.kind}`}
                   confirmLabel={
                     pendingAction.kind === 'reset'
-                      ? '確認重設'
+                      ? '確認重設臨時密碼'
                       : pendingAction.kind === 'deactivate'
                         ? '確認停用帳號'
-                        : '確認'
+                        : pendingAction.kind === 'activate'
+                          ? '確認啟用帳號'
+                          : pendingAction.user.is_admin
+                            ? '確認收回管理者'
+                            : '確認設為系統管理者'
                   }
                   label="操作確認"
                   onCancel={cancelPendingAction}
@@ -1085,6 +1215,92 @@ export default function UsersPage({
                   user={detail}
                 />
               )}
+              <section className="account-danger-zone" aria-label="危險操作">
+                <h2>危險操作</h2>
+                {detail.is_active && (
+                  <div className="account-danger-action">
+                    <div>
+                      <h3>停用帳號</h3>
+                      <p>帳號會立即登出且不能再登入；過去的資料會保留。</p>
+                    </div>
+                    <Button
+                      disabled={detail.is_system || busyUser !== null}
+                      aria-describedby={
+                        detail.is_system || busyUser !== null
+                          ? 'account-operation-disabled-reason'
+                          : undefined
+                      }
+                      onClick={() => requestAction(detail, 'deactivate')}
+                      variant="danger"
+                    >
+                      停用帳號
+                    </Button>
+                  </div>
+                )}
+                {detail.is_admin && (
+                  <div className="account-danger-action">
+                    <div>
+                      <h3>收回管理者</h3>
+                      <p>這個帳號將立即失去系統管理權限。</p>
+                    </div>
+                    <Button
+                      disabled={detail.is_system || busyUser !== null}
+                      aria-describedby={
+                        detail.is_system || busyUser !== null
+                          ? 'account-operation-disabled-reason'
+                          : undefined
+                      }
+                      onClick={() => toggleAdmin(detail)}
+                      variant="danger"
+                    >
+                      收回管理者
+                    </Button>
+                  </div>
+                )}
+                <div className="account-danger-action">
+                  <div>
+                    <h3>重設臨時密碼</h3>
+                    <p>舊密碼會立即失效，新密碼只顯示這一次。</p>
+                  </div>
+                  <div>
+                    {detail.auth_source !== 'local' && (
+                      <p
+                        className="field-hint"
+                        id="reset-password-disabled-reason"
+                      >
+                        外部登入帳號不能重設臨時密碼。
+                      </p>
+                    )}
+                    <Button
+                      disabled={
+                        detail.is_system ||
+                        detail.id === currentUser.id ||
+                        detail.auth_source !== 'local' ||
+                        busyUser !== null
+                      }
+                      aria-describedby={
+                        detail.id === currentUser.id
+                          ? 'account-self-password-reason'
+                          : detail.auth_source !== 'local'
+                            ? 'reset-password-disabled-reason'
+                            : detail.is_system || busyUser !== null
+                              ? 'account-operation-disabled-reason'
+                              : undefined
+                      }
+                      loading={
+                        busyUser === detail.id &&
+                        pendingAction?.kind === 'reset'
+                      }
+                      loadingText="正在重設臨時密碼…"
+                      onClick={() => requestAction(detail, 'reset')}
+                      type="button"
+                      variant="danger"
+                    >
+                      重設臨時密碼
+                    </Button>
+                  </div>
+                </div>
+              </section>
               {editingCompany === detail.id && (
                 <>
                   {companyListError && (
@@ -1229,112 +1445,40 @@ export default function UsersPage({
               query={query}
             />
             <FormError>{userListError || companyListError}</FormError>
-            {!loading && users.length === 0 ? (
-              appliedQuery ? (
-                <p>
-                  找不到符合「{appliedQuery}」的帳號。{' '}
-                  <button
-                    onClick={() => {
-                      invalidateBatchDeactivationPreview()
-                      void clearSearch().then(() => {
-                        clearBatchMessages()
-                        setSelectedBatchUserIds([])
-                        onQueryApplied?.('')
-                      })
-                    }}
-                    type="button"
-                  >
-                    清除搜尋
-                  </button>
-                </p>
-              ) : (
-                <p>目前沒有{ACCOUNT_LABEL}。</p>
-              )
-            ) : null}
+            {!loading && users.length === 0 && (
+              <EmptyState
+                kind={appliedQuery ? 'filtered' : 'empty'}
+                subject={ACCOUNT_LABEL}
+                description={
+                  appliedQuery
+                    ? `目前的條件：「${appliedQuery}」`
+                    : '目前沒有可管理的帳號。'
+                }
+                action={
+                  appliedQuery
+                    ? {
+                        label: '清除搜尋',
+                        onClick: () => {
+                          invalidateBatchDeactivationPreview()
+                          void clearSearch().then(() => {
+                            clearBatchMessages()
+                            setSelectedBatchUserIds([])
+                            onQueryApplied?.('')
+                          })
+                        },
+                      }
+                    : undefined
+                }
+              />
+            )}
             {users.length > 0 && (
-              <div
-                aria-label={`${ACCOUNT_LABEL}清單，可水平捲動`}
-                className="users-table-scroll"
-                role="region"
-                tabIndex={0}
-              >
-                <table className="users-account-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">
-                        <span className="visually-hidden">選取</span>
-                      </th>
-                      <th scope="col">姓名</th>
-                      <th scope="col">帳號</th>
-                      <th scope="col">公司</th>
-                      <th scope="col">狀態</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((user) => (
-                      <Fragment key={user.id}>
-                        <tr>
-                          <td data-label="選取">
-                            <input
-                              aria-label={`選取 ${user.username}`}
-                              checked={selectedBatchUserIds.includes(user.id)}
-                              disabled={
-                                user.is_system ||
-                                user.id === currentUser.id ||
-                                batchDeactivationBusy ||
-                                batchActivationBusy
-                              }
-                              onChange={(event) =>
-                                setSelectedBatchUserIds((current) =>
-                                  event.target.checked
-                                    ? [...current, user.id]
-                                    : current.filter((id) => id !== user.id),
-                                )
-                              }
-                              type="checkbox"
-                              value={user.id}
-                              aria-describedby={
-                                user.id === currentUser.id
-                                  ? `self-batch-${user.id}`
-                                  : undefined
-                              }
-                            />
-                            {user.id === currentUser.id && (
-                              <p
-                                className="field-hint"
-                                id={`self-batch-${user.id}`}
-                              >
-                                不能批次停用自己的帳號。
-                              </p>
-                            )}
-                          </td>
-                          <th scope="row">
-                            <Link
-                              className="users-account-name-link"
-                              to={
-                                '/accounts/' +
-                                encodeURIComponent(user.id) +
-                                location.search
-                              }
-                            >
-                              {user.name_zh || user.username}
-                            </Link>
-                          </th>
-                          <td data-label="帳號">{user.username}</td>
-                          <td data-label="公司">
-                            {companyLabel(user, companies)}
-                          </td>
-                          <td data-label="狀態">
-                            <StatusBadge
-                              status={activeStatus(user.is_active)}
-                            />
-                          </td>
-                        </tr>
-                      </Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                className="users-result-table"
+                label={`${ACCOUNT_LABEL}清單`}
+                rows={users}
+                columns={userColumns}
+                rowKey={(user) => user.id}
+              />
             )}
             {nextCursor && (
               <button

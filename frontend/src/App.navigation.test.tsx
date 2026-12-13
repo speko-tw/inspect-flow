@@ -835,7 +835,7 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
     fireEvent.click(
       within(screen.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認收回管理者' },
       ),
     )
 
@@ -876,7 +876,7 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
     fireEvent.click(
       within(screen.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認收回管理者' },
       ),
     )
 
@@ -911,7 +911,7 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
     fireEvent.click(
       within(screen.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
-        { name: '確認' },
+        { name: '確認收回管理者' },
       ),
     )
 

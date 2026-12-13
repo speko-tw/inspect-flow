@@ -3,6 +3,8 @@
 // 寫入剪貼簿時顯示提示，請使用者自行選取。
 
 import { useState } from 'react'
+import { Button } from '../components'
+import { Notice } from '../ui/Notice'
 
 // 以密碼當 key：換成新的一組密碼時重新掛載，複製狀態自然歸零，
 // 不會把上一組的「已複製」沿用到新密碼。
@@ -34,11 +36,11 @@ function CopyablePassword({ password }: { password: string }) {
           </span>
         ))}
       </output>
-      <button onClick={() => void copy()} type="button">
+      <Button onClick={() => void copy()} type="button" variant="secondary">
         {state === 'copied' ? '已複製' : '複製'}
-      </button>
+      </Button>
       {state === 'failed' && (
-        <p role="alert">無法複製，請自行選取臨時密碼。</p>
+        <Notice variant="error">無法複製，請自行選取臨時密碼。</Notice>
       )}
     </>
   )
