@@ -205,11 +205,11 @@ check-backend-types:
 check-backend-compile:
 	cd backend && uv run --locked python -m compileall -q app
 
-# CI 將 SQLite 全量測試平衡分成三份，並在每份內使用多個 worker。
+# CI 將 SQLite 測試依檔案案例數平衡分成六個獨立 job。
 check-sqlite-shard:
-	cd backend && uv run --locked pytest -n auto --dist=loadfile \
+	cd backend && uv run --locked pytest \
 		-p tests.ci_shard --ci-shard-index $(INSPECTFLOW_CI_SHARD_INDEX) \
-		--ci-shard-count 3 tests
+		--ci-shard-count 6 tests
 
 # PostgreSQL compatibility check (DBF-R10, DBF-AC08). Includes
 # role API regressions alongside migration and tests/db (#741). Uses
