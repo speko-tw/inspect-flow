@@ -5,6 +5,9 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
+import AuthLayout from './AuthLayout'
+import { Notice } from '../ui/Notice'
+
 import { fetchCurrentUser } from './api'
 import { resolveLandingPath } from './landing'
 
@@ -44,7 +47,13 @@ export default function HomeRedirect() {
   }
 
   if (status.kind === 'error') {
-    return <p role="alert">無法確認登入狀態，請稍後再試。</p>
+    return (
+      <AuthLayout title="無法確認登入狀態">
+        <Notice variant="error" autoReveal={false}>
+          無法確認登入狀態，請稍後再試。
+        </Notice>
+      </AuthLayout>
+    )
   }
 
   // 把進來時帶的 state（例如變更密碼成功的 `notice`）轉給落點頁。

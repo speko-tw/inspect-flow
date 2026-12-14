@@ -161,12 +161,14 @@ function ModulePermissionsPageContent({
     companies: false,
     projects: false,
     roles: false,
+    bundles: false,
   })
   const wizardOptionsRequests = useRef<{
     companies: Promise<void> | null
     projects: Promise<void> | null
     roles: Promise<void> | null
-  }>({ companies: null, projects: null, roles: null })
+    bundles: Promise<void> | null
+  }>({ companies: null, projects: null, roles: null, bundles: null })
   const wizardRoleData = useRef<{
     roles: Role[]
     bundles: PermissionBundle[]
@@ -396,7 +398,7 @@ function ModulePermissionsPageContent({
       if (!embedded || !currentUser.is_admin || !wizardOpen) return
       // 同一步可能由導覽與送出觸發；共用請求，但失敗後必須允許重試。
       const loadOnce = async (
-        key: 'companies' | 'projects' | 'roles',
+        key: 'companies' | 'projects' | 'roles' | 'bundles',
         load: () => Promise<void>,
       ) => {
         if (wizardOptionsLoaded.current[key]) return
@@ -427,23 +429,29 @@ function ModulePermissionsPageContent({
         await loadProjectOptions()
       }
       if (nextStep >= 3) {
-        await loadOnce('roles', async () => {
-          const [roleRows, bundleRows, creatorRole] = await Promise.all([
-            listRoles(),
-            listPermissionBundles(),
-            getCreatorRole(),
-          ])
-          setRoles(roleRows)
+        await loadOnce('bundles', async () => {
+          const bundleRows = await listPermissionBundles()
           setBundles(bundleRows)
-          setCreatorRoleId(creatorRole.role_id)
-          // 同次送出接著要選角色；ref 讓它不必等待 React 提交 state。
-          wizardRoleData.current = {
-            roles: roleRows,
-            bundles: bundleRows,
-            creatorRoleId: creatorRole.role_id,
-          }
-          wizardOptionsLoaded.current.roles = true
+          wizardRoleData.current.bundles = bundleRows
+          wizardOptionsLoaded.current.bundles = true
         })
+        if (projectId) {
+          await loadOnce('roles', async () => {
+            const [roleRows, creatorRole] = await Promise.all([
+              listRoles(),
+              getCreatorRole(),
+            ])
+            setRoles(roleRows)
+            setCreatorRoleId(creatorRole.role_id)
+            // 同次送出接著要選角色；ref 讓它不必等待 React 提交 state。
+            wizardRoleData.current = {
+              ...wizardRoleData.current,
+              roles: roleRows,
+              creatorRoleId: creatorRole.role_id,
+            }
+            wizardOptionsLoaded.current.roles = true
+          })
+        }
       }
     },
     [
@@ -451,6 +459,7 @@ function ModulePermissionsPageContent({
       embedded,
       existingAccount,
       loadProjectOptions,
+      projectId,
       wizardOpen,
     ],
   )
@@ -805,18 +814,20 @@ function ModulePermissionsPageContent({
         : bundles,
       profile,
     )
-    const role = profileDefaultRole(
-      wizardRoleData.current.roles.length
-        ? wizardRoleData.current.roles
-        : roles,
-      profile,
-      wizardRoleData.current.creatorRoleId || creatorRoleId,
-    )
+    const role = projectId
+      ? profileDefaultRole(
+          wizardRoleData.current.roles.length
+            ? wizardRoleData.current.roles
+            : roles,
+          profile,
+          wizardRoleData.current.creatorRoleId || creatorRoleId,
+        )
+      : null
     if (bundleName && !matchingBundle) {
       setError(`無法新增人員：找不到唯一的預設權限組合「${bundleName}」。`)
       return
     }
-    if (!role && profile !== 'manager') {
+    if (projectId && !role && profile !== 'manager') {
       setError(
         `無法新增人員：找不到唯一且符合權限需求的預設專案角色「${PROFILE_ACCESS[profile].projectRole}」。`,
       )

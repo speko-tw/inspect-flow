@@ -20,6 +20,7 @@ describe('FormPatterns', () => {
 
     const input = screen.getByRole('textbox', { name: /帳號名稱/ })
     expect(input).toBeRequired()
+    expect(input).toHaveAttribute('aria-required', 'true')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAccessibleDescription(
       '3～32 字元。 帳號名稱尚未填寫。請輸入有效帳號名稱。',

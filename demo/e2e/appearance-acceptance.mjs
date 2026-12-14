@@ -108,8 +108,11 @@ async function measureRadio(page, theme) {
     .locator('.appearance-options input:not(:checked)')
     .first()
     .evaluate((input) => {
-      const style = getComputedStyle(input)
-      let ancestor = input.parentElement
+      // B9a：可見輪廓移到選項按鈕，radio 本身覆蓋整個命中區。
+      const option = input.closest('label')
+      const style = getComputedStyle(option)
+      const hit = input.getBoundingClientRect()
+      let ancestor = option.parentElement
       while (
         ancestor &&
         ['transparent', 'rgba(0, 0, 0, 0)'].includes(
@@ -118,6 +121,8 @@ async function measureRadio(page, theme) {
       )
         ancestor = ancestor.parentElement
       return {
+        hitWidth: hit.width,
+        hitHeight: hit.height,
         border: style.borderTopColor,
         width: Number.parseFloat(style.borderTopWidth),
         inside: style.backgroundColor,
@@ -142,6 +147,7 @@ async function measureRadio(page, theme) {
   const inside = ratio(values.border, values.inside)
   const outside = ratio(values.border, values.outside)
   assert.ok(values.width >= 2)
+  assert.ok(values.hitWidth >= 44 && values.hitHeight >= 44)
   assert.ok(inside >= 3 && outside >= 3)
   contrasts.push({
     theme,

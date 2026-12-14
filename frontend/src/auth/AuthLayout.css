@@ -1,0 +1,102 @@
+/* UDS-R38：登入類面板以邊界分層，所有步驟沿用同一欄寬。 */
+.auth-page .auth-card {
+  max-width: 28rem;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+.auth-card .brand {
+  font-size: var(--font-size-small);
+  letter-spacing: normal;
+}
+
+.auth-card .auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.auth-card .auth-actions > button {
+  width: auto;
+}
+
+/* 單一步驟登入表單保留文流，避免虛擬鍵盤與固定操作列競爭。 */
+@media (max-width: 40rem) {
+  .auth-card .auth-actions > button {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .auth-card .auth-actions > .btn-primary {
+    flex: 2;
+  }
+}
+
+/* 首次設定重用帳號表單，單選仍沿用原生方向鍵與必填語意。 */
+.auth-card .form-pattern-group-fields > label:has(input[type='radio']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-input-height);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+}
+
+.auth-card
+  .form-pattern-group-fields
+  > label:has(input[type='radio']:checked) {
+  border-color: var(--color-action-primary);
+  font-weight: 700;
+}
+
+.auth-card
+  .form-pattern-group-fields
+  > label:has(input[type='radio'])::before {
+  content: '';
+  min-width: 1em;
+  margin-right: var(--space-2);
+}
+
+.auth-card
+  .form-pattern-group-fields
+  > label:has(input[type='radio']:checked)::before {
+  content: '✓';
+}
+
+.auth-card .form-pattern-group-fields > label > input[type='radio'] {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  margin: 0;
+  opacity: 0;
+}
+
+.auth-card .form-pattern-group-fields > label:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 40rem) {
+  .auth-card .form-pattern-group-fields > label:has(input[type='radio']) {
+    min-height: var(--control-input-height-mobile);
+  }
+}
+
+/* D9：電腦的前進動作對齊表單右緣；手機維持單一主要全寬。 */
+@media (min-width: 40.001rem) {
+  .auth-card form > .btn-primary {
+    justify-self: end;
+    width: auto;
+  }
+}
+
+/* 單選群組只保留語意；不在登入面板內再套一層外框容器（R29）。 */
+.auth-card fieldset[role='radiogroup'] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
