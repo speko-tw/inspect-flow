@@ -39,7 +39,7 @@ const REINSPECTION_CHOICE_ERROR = [
 
 const ARCHIVED_PLAN_ERROR = [
   '此項目有任務位於封存計畫，',
-  '取消封存後才能修改。',
+  '恢復計畫後才能修改。',
 ].join('')
 
 const NO_RESULT_TEXT = '這個任務尚未填寫結果，將直接改用新標準'

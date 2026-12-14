@@ -256,7 +256,11 @@ function AdminProjectsPage() {
                     >
                       修改專案
                     </Link>
-                    <Link className="btn" to={'/projects/' + project.id}>
+                    <Link
+                      className="btn"
+                      state={stateQuery}
+                      to={'/projects/' + project.id}
+                    >
                       開啟專案
                     </Link>
                   </div>

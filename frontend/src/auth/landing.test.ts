@@ -211,8 +211,49 @@ describe('loginTarget：登入後要去哪（#489）', () => {
 
   it('只有查閱權且唯一專案時進專案進度', async () => {
     await expect(
-      resolveLandingPath(OFFICE, async () => [{ id: 'p1' } as never]),
+      resolveLandingPath(
+        OFFICE,
+        async () => [{ id: 'p1' } as never],
+        async () => ({
+          viewer_permission_codes: ['project.read', 'inspection_task.read'],
+        }),
+      ),
     ).resolves.toBe('/projects/p1/progress')
+  })
+
+  it('只有 project.read 時落在概況，讓實際頁面依摘要顯示可讀內容', async () => {
+    let lookedUpProjectId: string | null = null
+    const getPermissions = async (projectId: string) => {
+      lookedUpProjectId = projectId
+      return { viewer_permission_codes: ['project.read'] }
+    }
+    await expect(
+      resolveLandingPath(
+        OFFICE,
+        async () => [{ id: 'p1' } as never],
+        getPermissions,
+      ),
+    ).resolves.toBe('/projects/p1')
+    expect(lookedUpProjectId).toBe('p1')
+  })
+
+  it('無法確認單案有效讀取權時回我的專案', async () => {
+    await expect(
+      resolveLandingPath(
+        OFFICE,
+        async () => [{ id: 'p1' } as never],
+        async () => {
+          throw new Error('summary unavailable')
+        },
+      ),
+    ).resolves.toBe('/projects')
+    await expect(
+      resolveLandingPath(
+        OFFICE,
+        async () => [{ id: 'p1' } as never],
+        async () => ({ viewer_permission_codes: [] }),
+      ),
+    ).resolves.toBe('/projects')
   })
 
   it('多專案成員回到我的專案清單', async () => {
@@ -225,9 +266,18 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   })
 
   it('有查核與管理摘要時依管理者優先進單一專案概況', async () => {
+    let permissionLookupCalled = false
     await expect(
-      resolveLandingPath(FIELD_PROJECT, async () => [{ id: 'p1' } as never]),
+      resolveLandingPath(
+        FIELD_PROJECT,
+        async () => [{ id: 'p1' } as never],
+        async () => {
+          permissionLookupCalled = true
+          return { viewer_permission_codes: [] }
+        },
+      ),
     ).resolves.toBe('/projects/p1')
+    expect(permissionLookupCalled).toBe(false)
   })
 
   it('跨專案主管保留全部專案，不因唯一 membership 改變落點', async () => {

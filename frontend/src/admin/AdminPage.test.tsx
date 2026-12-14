@@ -2715,6 +2715,7 @@ describe('management error messages', () => {
     ['user.builtin_protected', '內建 admin 帳號不可修改或停用。'],
     ['user.last_admin', '系統至少要保留一位啟用中的系統管理員。'],
     ['user.external_managed', '此帳號的基本資料由外部來源管理。'],
+    ['user.external_not_qualified', '外部協作人員不可指派系統管理員權限。'],
     ['company.inactive', '不能把帳號連結到已停用的公司。'],
     ['user.username_conflict', '帳號名稱已被使用。'],
     ['user.email_conflict', '電子郵件已被使用。'],

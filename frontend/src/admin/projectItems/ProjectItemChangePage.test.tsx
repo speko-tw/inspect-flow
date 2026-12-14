@@ -968,7 +968,9 @@ describe('ProjectItemChangePage', () => {
     renderPage(api)
     await confirm('yes')
     expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('封存計畫')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '此項目有任務位於封存計畫，恢復計畫後才能修改。',
+    )
   })
 
   it('explains that structural changes require choosing reinspection', async () => {

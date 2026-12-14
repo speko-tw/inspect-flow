@@ -992,6 +992,13 @@ describe('roleErrorMessage', () => {
   it('maps role error codes and falls back to the shared messages', () => {
     expect(
       roleErrorMessage(
+        new ManagementApiError(422, 'role.creator_role_requires_permissions'),
+      ),
+    ).toBe(
+      '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
+    )
+    expect(
+      roleErrorMessage(
         new ManagementApiError(422, 'role.permission_code_invalid'),
       ),
     ).toBe('權限代碼無效，請重新整理頁面後再選擇。')

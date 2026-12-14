@@ -467,7 +467,7 @@ describe('ADM-AC55 領域保護與批次確認', () => {
       'role.creator_role_requires_permissions',
       '權限',
       'group',
-      '這是新專案預設角色，必須保留「檢視專案」「調整專案」「管理專案成員與其角色」三項權限。',
+      '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
     ],
     [
       'role.external_allowed_invalid',

@@ -817,9 +817,9 @@ describe('admin projects page', () => {
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       /^\/projects\/manage$/,
     )
-    expect(screen.getByTestId('member-search')).toHaveTextContent(
-      '?q=DEMO-001',
-    )
+    expect(
+      JSON.parse(screen.getByTestId('member-state').textContent ?? 'null'),
+    ).toEqual({ projectQuery: 'DEMO-001' })
     expect(
       calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
     ).toHaveLength(2)
@@ -868,6 +868,63 @@ describe('admin projects page', () => {
     await screen.findByRole('link', { name: '修改專案「示範工程」' })
     expect(screen.queryByText('第二示範工程')).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /修改專案「/ })).toHaveLength(1)
+    expect(
+      calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
+    ).toHaveLength(2)
+  })
+
+  it('管理清單篩選後開啟既有專案，切分頁再沿麵包屑返回', async () => {
+    const fetchMock = projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          project_code: 'DEMO-002',
+          name: '第二示範工程',
+        }),
+      ],
+      viewerPermissions: [
+        'project.read',
+        'project_member.manage',
+        'inspection_plan.read',
+      ],
+    })
+    renderAt('/projects/manage')
+    await screen.findAllByText('示範工程')
+    fireEvent.change(screen.getByLabelText('搜尋專案'), {
+      target: { value: 'DEMO-001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await screen.findByRole('link', { name: '開啟專案' })
+    expect(screen.queryByText('第二示範工程')).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: '開啟專案' }))
+    await screen.findByRole('heading', { name: '概況' })
+    expect(screen.getByTestId('member-state')).toHaveTextContent(
+      JSON.stringify({
+        returnTo: '/projects/manage',
+        returnQuery: 'DEMO-001',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('link', { name: '成員' }))
+    await screen.findByRole('heading', { name: '成員' })
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案管理' },
+      ),
+    )
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('搜尋專案')).toHaveValue('DEMO-001'),
+    )
+    expect(screen.getByTestId('member-path')).toHaveTextContent(
+      /^\/projects\/manage$/,
+    )
+    expect(
+      JSON.parse(screen.getByTestId('member-state').textContent ?? 'null'),
+    ).toEqual({ projectQuery: 'DEMO-001' })
+    expect(screen.queryByText('第二示範工程')).toBeNull()
     expect(
       calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
     ).toHaveLength(2)

@@ -5,6 +5,7 @@ import { canAccessRoute, routeForPath, ROUTES } from '../routes'
 import type { LandingLabelKey } from '../terms'
 import { landingLabel as getLandingLabel } from '../terms'
 import { listMyProjects } from '../projects/myProjects'
+import { getProjectWorkflowPermissions } from '../projects/workflowSummary'
 
 type AccessSummary = Pick<
   CurrentUser,
@@ -78,6 +79,7 @@ export function landingPath(user: AccessSummary): string {
 export async function resolveLandingPath(
   user: AccessSummary,
   getProjects: typeof listMyProjects = listMyProjects,
+  getPermissions: typeof getProjectWorkflowPermissions = getProjectWorkflowPermissions,
 ): Promise<string> {
   const defaultPath = landingPath(user)
   if (defaultPath !== ROUTES.adminProjects.path) return defaultPath
@@ -89,10 +91,19 @@ export async function resolveLandingPath(
     const projects = await getProjects()
     if (projects.length !== 1) return landingPath(user)
     const project = projects[0]
-    const section = user.can_manage_project_planning_or_members
-      ? ROUTES.projectHome.path
-      : ROUTES.projectProgress.path
-    return section.replace(':projectId', project.id)
+    if (user.can_manage_project_planning_or_members) {
+      return ROUTES.projectHome.path.replace(':projectId', project.id)
+    }
+    const summary = await getPermissions(project.id)
+    const codes = summary.viewer_permission_codes
+    const section = codes.includes('inspection_task.read')
+      ? ROUTES.projectProgress.path
+      : codes.includes('project.read')
+        ? ROUTES.projectHome.path
+        : null
+    return section
+      ? section.replace(':projectId', project.id)
+      : landingPath(user)
   } catch {
     return landingPath(user)
   }
@@ -128,6 +139,7 @@ export async function loginTarget(
   from: unknown,
   previous: PreviousSession,
   getProjects: typeof listMyProjects = listMyProjects,
+  getPermissions: typeof getProjectWorkflowPermissions = getProjectWorkflowPermissions,
 ): Promise<string> {
   const mayReturn =
     previous.kind === 'none' ||
@@ -135,5 +147,5 @@ export async function loginTarget(
   if (mayReturn && isSafeRedirectPath(from) && canVisit(user, from)) {
     return from
   }
-  return resolveLandingPath(user, getProjects)
+  return resolveLandingPath(user, getProjects, getPermissions)
 }

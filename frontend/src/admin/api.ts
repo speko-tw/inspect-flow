@@ -337,7 +337,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'role.external_allowed_invalid':
     '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作人員可用」。',
   'role.creator_role_requires_permissions':
-    '這是新專案預設角色，必須保留「檢視專案」「調整專案」「管理專案成員與其角色」三項權限。',
+    '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
 
   'request.validation_failed': '資料格式不正確，請檢查輸入內容。',
   'resource.not_found': '找不到這筆資料，請重新整理後再試。',
@@ -347,7 +347,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'user.restore_selection_invalid': '恢復項目已變動，請重新載入預覽。',
   'user.reactivation_required': '請使用恢復預覽選取要重新啟用的項目。',
   'user.external_managed': '此帳號的基本資料由外部來源管理。',
-  'user.external_not_qualified': '外部協作人員不可指派系統管理者權限。',
+  'user.external_not_qualified': '外部協作人員不可指派系統管理員權限。',
   'company.inactive': '不能把帳號連結到已停用的公司。',
   'user.username_conflict': '帳號名稱已被使用。',
   'user.email_conflict': '電子郵件已被使用。',
