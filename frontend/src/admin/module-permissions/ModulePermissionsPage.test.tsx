@@ -787,7 +787,7 @@ describe('ModulePermissionsPage', () => {
     )
   })
 
-  it('新增精靈依步驟載入公司、專案與職務選項', async () => {
+  it('新增精靈只在選專案時載入專案角色，權限組合仍照常載入', async () => {
     const { calls } = permissionPage({
       embedded: true,
       openWizard: false,
@@ -820,6 +820,11 @@ describe('ModulePermissionsPage', () => {
     )
     expect(calls.some((call) => call.path === '/roles')).toBe(false)
 
+    const projectSelect = screen.getByLabelText('加入專案（可略過）')
+    await within(projectSelect).findByRole('option', {
+      name: 'DEMO-B／示範工程',
+    })
+    fireEvent.change(projectSelect, { target: { value: 'project-1' } })
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/roles')).toBe(true),
@@ -1339,6 +1344,41 @@ describe('ModulePermissionsPage', () => {
           call.method === 'DELETE' &&
           call.path.includes('/module-permissions/'),
       ),
+    ).toBe(false)
+  })
+
+  it('未選專案重新套用職務時不查預設角色仍套用權限組合', async () => {
+    const { calls } = permissionPage({
+      openWizard: false,
+      embedded: true,
+      selectedUserId: 'person',
+      extraFieldRead: true,
+    })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '重新套用職務' }),
+    )
+    fireEvent.click(screen.getByRole('radio', { name: /現場查核/ }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '套用職務' }).at(-1)!,
+    )
+
+    expect(
+      await screen.findByText('林沐青的職務與權限設定已完成。'),
+    ).toBeVisible()
+    expect(calls.some((call) => call.path === '/roles')).toBe(false)
+    expect(calls.some((call) => call.path === '/roles/creator-role')).toBe(
+      false,
+    )
+    expect(
+      calls.some((call) =>
+        call.path.endsWith('/permission-bundles/field-bundle:apply'),
+      ),
+    ).toBe(true)
+    expect(
+      calls.some((call) => call.path === '/projects/project-1/members'),
     ).toBe(false)
   })
 
@@ -1881,19 +1921,51 @@ describe('ModulePermissionsPage', () => {
   )
 
   it.each([
-    ['權限組合', { missingBundle: true }],
-    ['預設專案角色', { missingRole: true }],
-  ])('preflights the %s before creating an account', async (_, options) => {
-    const { calls } = permissionPage(options)
+    ['權限組合', { missingBundle: true }, undefined],
+    ['預設專案角色', { missingRole: true }, 'project-1'],
+  ])(
+    'preflights the %s before creating an account',
+    async (_, options, projectId) => {
+      const { calls } = permissionPage(options)
+      await screen.findByRole('heading', { name: '帳號資料' })
+      await fillIdentity('preflight.user')
+      await chooseProfile('內業規劃', projectId)
+      fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
+      expect(
+        calls.filter(
+          (call) => call.path === '/users' && call.method === 'POST',
+        ),
+      ).toHaveLength(0)
+    },
+  )
+
+  it('未選專案時略過角色查找並照常建立帳號與套用組合', async () => {
+    const { calls } = permissionPage({ extraFieldRead: true })
     await screen.findByRole('heading', { name: '帳號資料' })
-    await fillIdentity('preflight.user')
-    await chooseProfile('內業規劃')
+    await fillIdentity('no.project.role')
+    await chooseProfile('現場查核')
     fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
     expect(
-      calls.filter((call) => call.path === '/users' && call.method === 'POST'),
-    ).toHaveLength(0)
+      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+    ).toBeVisible()
+    expect(
+      calls.some((call) => call.method === 'POST' && call.path === '/users'),
+    ).toBe(true)
+    expect(calls.some((call) => call.path === '/roles')).toBe(false)
+    expect(calls.some((call) => call.path === '/roles/creator-role')).toBe(
+      false,
+    )
+    expect(
+      calls.some((call) =>
+        call.path.endsWith('/permission-bundles/field-bundle:apply'),
+      ),
+    ).toBe(true)
+    expect(
+      calls.some((call) => call.path === '/projects/project-1/members'),
+    ).toBe(false)
   })
 
   it('resolves renamed defaults from API identity and permission signature', async () => {
