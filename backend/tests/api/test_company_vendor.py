@@ -1,4 +1,4 @@
-"""DOM-AC84～AC88：廠商基本資料、聯絡窗口、工項類別的 HTTP 行為。
+"""DOM-AC84～AC91：公司廠商資料、承接工項與聯絡窗口的 HTTP 行為。
 
 測試資料一律是示範值；手機號碼用明顯的假值（0900-000-xxx）。
 """
@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.main import create_app
 from app.models import AuditLog, Company, CompanyContact
 from app.services.company_vendor import (
     VendorRequirementsError,
@@ -29,14 +30,6 @@ def vendor_api(db_session, make_client):
     created = client.post("/api/v1/companies", json={"name": "示範廠商甲"})
     assert created.status_code == 201
     return client, f"/api/v1/companies/{created.json()['id']}", admin
-
-
-def make_category(client, name="水電", code="EL"):
-    response = client.post(
-        "/api/v1/work-categories", json={"name": name, "code": code}
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
 
 
 def contact(name, phone="0900-000-001", **extra):
@@ -63,9 +56,9 @@ def test_new_columns_default_to_empty(vendor_api):
         "vendor_code": None,
         "erp_vendor_code": None,
         "remarks": None,
+        "work_scope": None,
     }
     assert client.get(path + "/contacts").json() == {"items": []}
-    assert client.get(path + "/work-categories").json() == {"items": []}
 
 
 def test_vendor_profile_trims_clears_and_audits(vendor_api, db_session):
@@ -76,10 +69,12 @@ def test_vendor_profile_trims_clears_and_audits(vendor_api, db_session):
             "vendor_code": "  XX-01  ",
             "erp_vendor_code": "ERP-0001",
             "remarks": "示範備註",
+            "work_scope": "  空調\n消防  ",
         },
     )
     assert saved.status_code == 200
     assert saved.json()["vendor_code"] == "XX-01"
+    assert saved.json()["work_scope"] == "空調\n消防"
     cleared = client.patch(
         path + "/vendor-profile", json={"erp_vendor_code": "  "}
     )
@@ -87,19 +82,46 @@ def test_vendor_profile_trims_clears_and_audits(vendor_api, db_session):
         "vendor_code": "XX-01",
         "erp_vendor_code": None,
         "remarks": "示範備註",
+        "work_scope": "空調\n消防",
     }
+    # 省略保留；null/空白清空，純文字可超過備註上限。
+    assert (
+        client.patch(path + "/vendor-profile", json={}).json()["work_scope"]
+        == "空調\n消防"
+    )
+    null_scope = client.patch(
+        path + "/vendor-profile", json={"work_scope": None}
+    )
+    assert null_scope.json()["work_scope"] is None
+    long_text = "承接工項" * 600
+    long_saved = client.patch(
+        path + "/vendor-profile", json={"work_scope": long_text}
+    )
+    assert long_saved.status_code == 200
+    assert long_saved.json()["work_scope"] == long_text
+    cleared_scope = client.patch(
+        path + "/vendor-profile", json={"work_scope": "   "}
+    )
+    assert cleared_scope.json()["work_scope"] is None
     # 無變動不寫稽核。
     assert client.patch(path + "/vendor-profile", json={}).status_code == 200
     company_id = path.rsplit("/", 1)[1]
     logs = audit_rows(db_session, company_id, "company.vendor_profile_updated")
-    assert len(logs) == 2
+    assert len(logs) == 5
     assert logs[0].before == {
         "vendor_code": None,
         "erp_vendor_code": None,
         "remarks": None,
+        "work_scope": None,
     }
     assert logs[1].before == {"erp_vendor_code": "ERP-0001"}
     assert logs[1].after == {"erp_vendor_code": None}
+    assert logs[0].after["work_scope"] == "空調\n消防"
+    assert logs[2].before == {"work_scope": "空調\n消防"}
+    assert logs[2].after == {"work_scope": None}
+    assert logs[3].before == {"work_scope": None}
+    assert logs[4].before == {"work_scope": long_text}
+    assert logs[4].after == {"work_scope": None}
     assert db_session.get(Company, UUID(company_id)).updated_by == admin.id
 
 
@@ -338,43 +360,6 @@ def test_contact_audit_masks_personal_data(vendor_api, db_session):
     )
 
 
-def test_company_work_categories_replace_and_audit(vendor_api, db_session):
-    client, path, _ = vendor_api
-    electric = make_category(client, "水電", "EL")
-    hvac = make_category(client, "空調", "HV")
-    saved = client.put(
-        path + "/work-categories",
-        json={"work_category_ids": [electric, hvac]},
-    )
-    assert saved.status_code == 200
-    assert {item["code"] for item in saved.json()["items"]} == {"EL", "HV"}
-    replaced = client.put(
-        path + "/work-categories", json={"work_category_ids": [hvac]}
-    )
-    assert [item["code"] for item in replaced.json()["items"]] == ["HV"]
-    # 相同集合重送不寫稽核。
-    client.put(path + "/work-categories", json={"work_category_ids": [hvac]})
-    company_id = path.rsplit("/", 1)[1]
-    logs = audit_rows(
-        db_session, company_id, "company.work_categories_updated"
-    )
-    assert [log.after for log in logs] == [
-        {"work_category_codes": ["EL", "HV"]},
-        {"work_category_codes": ["HV"]},
-    ]
-    unknown = client.put(
-        path + "/work-categories",
-        json={"work_category_ids": ["018f0000-0000-7000-8000-000000000000"]},
-    )
-    assert unknown.status_code == 422
-    assert unknown.json()["error"]["fields"][0]["path"] == "/work_category_ids"
-    duplicate = client.put(
-        path + "/work-categories",
-        json={"work_category_ids": [hvac, hvac]},
-    )
-    assert duplicate.status_code == 422
-
-
 def test_checks_report_missing_vendor_fields_and_tax_id_duplicates(
     vendor_api, db_session
 ):
@@ -384,17 +369,14 @@ def test_checks_report_missing_vendor_fields_and_tax_id_duplicates(
         "missing_for_vendor": [
             "/report_name",
             "/vendor_code",
-            "/work_category_ids",
+            "/work_scope",
             "/contacts",
         ],
         "tax_id_duplicates": [],
     }
-    category = make_category(client)
     client.patch(path + "/report-profile", json={"report_name": "示範全名"})
     client.patch(path + "/vendor-profile", json={"vendor_code": "XX-01"})
-    client.put(
-        path + "/work-categories", json={"work_category_ids": [category]}
-    )
+    client.patch(path + "/vendor-profile", json={"work_scope": "空調"})
     client.put(path + "/contacts", json={"items": [contact("示範窗口")]})
     assert client.get(path + "/checks").json()["missing_for_vendor"] == []
     company = db_session.get(Company, UUID(path.rsplit("/", 1)[1]))
@@ -432,7 +414,7 @@ def test_require_vendor_ready_names_every_missing_field(
     assert caught.value.missing == [
         "/report_name",
         "/vendor_code",
-        "/work_category_ids",
+        "/work_scope",
         "/contacts",
     ]
 
@@ -447,12 +429,9 @@ def test_existing_company_flows_do_not_require_vendor_fields(vendor_api):
     )
 
 
-def test_company_deletion_cascades_contacts_and_links(vendor_api, db_session):
+def test_company_deletion_cascades_contacts(vendor_api, db_session):
     client, path, _ = vendor_api
-    category = make_category(client)
-    client.put(
-        path + "/work-categories", json={"work_category_ids": [category]}
-    )
+    client.patch(path + "/vendor-profile", json={"work_scope": "空調"})
     client.put(path + "/contacts", json={"items": [contact("示範窗口")]})
     company = db_session.get(Company, UUID(path.rsplit("/", 1)[1]))
     db_session.expire_all()
@@ -460,6 +439,44 @@ def test_company_deletion_cascades_contacts_and_links(vendor_api, db_session):
     db_session.delete(company)
     db_session.commit()
     assert db_session.scalars(select(CompanyContact)).all() == []
+
+
+def test_retired_audit_event_remains_readable(vendor_api, db_session):
+    client, path, admin = vendor_api
+    company_id = UUID(path.rsplit("/", 1)[1])
+    row = AuditLog(
+        created_by=admin.id,
+        actor_snapshot="管理者．示範公司",
+        event_type="company.work_categories_updated",
+        entity_type="company",
+        entity_id=company_id,
+        before={"work_category_codes": ["EL"]},
+        after={"work_category_codes": ["HV"]},
+    )
+    db_session.add(row)
+    db_session.commit()
+    response = client.get(
+        "/api/v1/audit-logs",
+        params={"event_type": "company.work_categories_updated"},
+    )
+    assert response.status_code == 200
+    item = next(
+        entry
+        for entry in response.json()["items"]
+        if entry["id"] == str(row.id)
+    )
+    assert item["event_type"] == "company.work_categories_updated"
+    assert item["before"] == {"work_category_codes": ["EL"]}
+    assert item["after"] == {"work_category_codes": ["HV"]}
+
+
+def test_retired_work_category_routes_are_absent(vendor_api):
+    client, path, _ = vendor_api
+    assert client.get("/api/v1/work-categories").status_code == 404
+    assert client.get(path + "/work-categories").status_code == 404
+    paths = create_app().openapi()["paths"]
+    assert "/api/v1/work-categories" not in paths
+    assert f"{path.removeprefix('/api/v1')}/work-categories" not in paths
 
 
 def test_non_admin_cannot_read_or_write(vendor_api, db_session, make_client):
@@ -471,18 +488,11 @@ def test_non_admin_cannot_read_or_write(vendor_api, db_session, make_client):
     db_session.commit()
     client = make_client()
     client.cookies.set(SESSION_COOKIE_NAME, token)
-    category = "018f0000-0000-7000-8000-000000000000"
     for method, suffix, kwargs in (
         ("get", "/vendor-profile", {}),
         ("patch", "/vendor-profile", {"json": {"vendor_code": "X1"}}),
         ("get", "/contacts", {}),
         ("put", "/contacts", {"json": {"items": []}}),
-        ("get", "/work-categories", {}),
-        (
-            "put",
-            "/work-categories",
-            {"json": {"work_category_ids": [category]}},
-        ),
         ("get", "/checks", {}),
     ):
         assert (

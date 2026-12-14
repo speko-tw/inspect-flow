@@ -57,6 +57,7 @@ const FIELDS = [
   { key: 'email', label: '公司 Email', limit: 254, group: 'contact' },
   { key: 'website', label: '網站', limit: 512, group: 'contact' },
   { key: 'remarks', label: '備註', limit: 2000, group: 'remarks' },
+  { key: 'work_scope', label: '承接工項', group: 'vendor' },
 ] as const
 
 const GROUPS = [
@@ -79,7 +80,12 @@ const REPORT_KEYS = [
   'email',
   'website',
 ] as const
-const VENDOR_KEYS = ['vendor_code', 'erp_vendor_code', 'remarks'] as const
+const VENDOR_KEYS = [
+  'vendor_code',
+  'erp_vendor_code',
+  'remarks',
+  'work_scope',
+] as const
 
 const fieldId = (key: FieldKey) => `company-basics-${key}`
 
@@ -101,7 +107,7 @@ function validate(values: Values): Partial<Record<FieldKey, string>> {
   for (const field of FIELDS) {
     const text = values[field.key].trim()
     if ('required' in field && !text) errors[field.key] = '請填寫簡稱。'
-    else if (text.length > field.limit)
+    else if ('limit' in field && text.length > field.limit)
       errors[field.key] = `最多 ${field.limit} 個字元。`
   }
   if (values.tax_id.trim() && !/^[0-9]{8}$/.test(values.tax_id.trim()))
@@ -111,8 +117,9 @@ function validate(values: Values): Partial<Record<FieldKey, string>> {
 
 /** 後端欄位錯誤碼與衝突碼的白話訊息。 */
 function serverFieldMessage(key: FieldKey, code: string): string {
-  const limit = FIELDS.find((field) => field.key === key)?.limit ?? 0
-  if (code === 'field.too_long') return `最多 ${limit} 個字元。`
+  const field = FIELDS.find((item) => item.key === key)
+  const limit = field && 'limit' in field ? field.limit : undefined
+  if (code === 'field.too_long' && limit) return `最多 ${limit} 個字元。`
   if (key === 'tax_id') return '統一編號有填時須恰為 8 位數字。'
   if (code === 'field.required') return '請填寫此欄位。'
   return '欄位內容不符合規則，請檢查後再試。'
@@ -434,11 +441,14 @@ export function CompanyBasics({
                       error={errors[field.key]}
                     >
                       {(control) =>
-                        field.key === 'remarks' ? (
+                        field.key === 'remarks' ||
+                        field.key === 'work_scope' ? (
                           <textarea
                             {...control}
                             rows={4}
-                            maxLength={field.limit}
+                            maxLength={
+                              'limit' in field ? field.limit : undefined
+                            }
                             value={draft[field.key]}
                             onChange={(event) =>
                               change(field.key, event.target.value)
@@ -450,7 +460,9 @@ export function CompanyBasics({
                             inputMode={
                               field.key === 'tax_id' ? 'numeric' : undefined
                             }
-                            maxLength={field.limit}
+                            maxLength={
+                              'limit' in field ? field.limit : undefined
+                            }
                             value={draft[field.key]}
                             onChange={(event) =>
                               change(field.key, event.target.value)

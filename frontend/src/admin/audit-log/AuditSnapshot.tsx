@@ -16,6 +16,7 @@ const FIELD_LABELS: Record<string, string> = {
   is_external_collaborator: '外部協作人員',
   account_expires_on: '帳號到期日',
   company_id: '公司',
+  work_scope: '承接工項',
   employee_no: '工號',
   department: '部門',
   location: '辦公地點',

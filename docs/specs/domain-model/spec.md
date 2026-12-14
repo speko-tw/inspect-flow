@@ -4,11 +4,11 @@
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
 **被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
-**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、`WorkCategory` 與公司工項類別連結（DOM-R85～R90、DOM-AC84～AC90；依 #1023 第一階段，#1034）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、外部身分預留欄位）、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact` 與 `Company.work_scope`（DOM-R85、R88～R91、DOM-AC84～AC91；#1034、#1088）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、角色管理 API、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（含 #538 新增的人員模組權限、模組委派、權限組合、建立者角色、建立專案交易、預建角色、單一權限計算入口、成員指派限制與外部協作人員，見 DOM-R59～DOM-R75；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
 ## 目的
 
-人員、公司、角色與專案成員有一份確定的資料模型：人員有帳號名稱、業務欄位與系統欄位，並預留外部身分來源的欄位，不一定屬於公司；公司有名稱、啟用狀態、DOM-R80～R82 定義的選填報告資料與 Logo、DOM-R48 定義的廠商代碼與 ERP 廠商代號，另有聯絡窗口與工項類別（DOM-R85～R90）；系統管理者是人員身上的開關，專案角色可以自訂、掛在專案成員上、權限加總；角色只存在專案內，全公司層級的能力改用人員模組權限、可委派授予（依 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。初始化指令建立內建 `admin`、三個預建專案角色與預設權限組合（DOM-R53、DOM-R68）；其他角色由 Admin 之後在系統內新增。第一個使用者與公司由首次設定流程在網頁上建立；登入功能完成前的資料一律以內建 `admin` 為操作者。後續的 `authentication`、`admin-dashboard` 與資料表實作都依這份定義進行（依據：負責人決定，#63，2026-09-26；取代架構基準 §12.1 的最小欄位假設與 §17 的範例矩陣；帳號、公司與初始化的部分由負責人裁定改寫，[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）。
+人員、公司、角色與專案成員有一份確定的資料模型：人員有帳號名稱、業務欄位與系統欄位，並預留外部身分來源的欄位，不一定屬於公司；公司有名稱、啟用狀態、DOM-R80～R82 定義的選填報告資料與 Logo、DOM-R48 定義的廠商代碼與 ERP 廠商代號，另有聯絡窗口與承接工項（DOM-R85～R91）；系統管理者是人員身上的開關，專案角色可以自訂、掛在專案成員上、權限加總；角色只存在專案內，全公司層級的能力改用人員模組權限、可委派授予（依 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。初始化指令建立內建 `admin`、三個預建專案角色與預設權限組合（DOM-R53、DOM-R68）；其他角色由 Admin 之後在系統內新增。第一個使用者與公司由首次設定流程在網頁上建立；登入功能完成前的資料一律以內建 `admin` 為操作者。後續的 `authentication`、`admin-dashboard` 與資料表實作都依這份定義進行（依據：負責人決定，#63，2026-09-26；取代架構基準 §12.1 的最小欄位假設與 §17 的範例矩陣；帳號、公司與初始化的部分由負責人裁定改寫，[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）。
 
 ## 範圍
 
@@ -91,7 +91,7 @@
 
 ### `Company`（凍結）
 
-管理 UI 依 ADM-R55：清單、詳情與新增各有網址；公司名稱於詳情原地修改，報告用資料與 Logo 有獨立編輯區，啟用／停用先確認。既有 DOM-R32／R33、DOM-AC23 與 API 契約不變。#1034 起公司詳情頁改版（DOM-R90）：基本資料區合併名稱、報告用資料、廠商代碼與備註，另有聯絡窗口與工項類別區。
+管理 UI 依 ADM-R55：清單、詳情與新增各有網址；公司名稱於詳情原地修改，報告用資料與 Logo 有獨立編輯區，啟用／停用先確認。既有 DOM-R32／R33、DOM-AC23 與 API 契約不變。#1034 起公司詳情頁改版（DOM-R90），#1088 將承接工項改為基本資料區的純文字欄位。
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
@@ -108,11 +108,10 @@
 | DOM-R81 | 公司管理頁**必須**可上傳、更換、移除與預覽選填 Logo；上傳使用 `multipart/form-data`；只接受實際可解碼的單張 PNG／JPEG／WebP，MPO 多圖 JPEG 接受第一張；SVG、動畫（MPO 除外）、毀損、超過 2 MiB 或 400 萬像素的檔案回 422 `/logo` 欄位錯誤；**不得**信任副檔名或 Content-Type。串流讀取在檔案超過 2 MiB 時停止；依 EXIF 方向校正後轉為 RGBA PNG，縮放至最長邊不超過 1600 像素以降低照片式影像的重編輸出體積，去除附加內容；處理後檔案仍超過 2 MiB 時回明確欄位錯誤。圖片**必須**沿用照片的 Storage／UUID 鍵與設定根目錄，與資料庫納入同一備份範圍；API 不回儲存鍵、沒有公開網址，讀取禁止快取。更換先存新檔、提交資料與稽核後才清舊檔；失敗保留原 Logo、清除未提交新檔；孤兒盤點必須包含有效公司 Logo。格式、大小、像素與正規化方式為規格設計（非負責人裁定）。 | 必須／不得 | [負責人指示 #873](https://github.com/speko-tw/inspect-flow/issues/873)；[PR-12](../../intents/02-principles.md#pr-12)、FEV-R17 | DOM-AC80、AC81 |
 | DOM-R82 | 報告資料與 Logo 的讀寫**必須**沿用公司管理權限（Admin）；變更**必須**記錄 `company.report_profile_updated` 稽核前後值，Logo 記內容摘要而非影像或儲存鍵；無變動不寫事件。頁面新增獨立「修改報告用公司資料」入口，欄位錯誤顯示於欄位旁並聚焦，保留未存內容；移除 Logo 先頁內確認，360px 與鍵盤可操作，淺深色都可讀。報告依角色帶入對應公司的方向見 DOM-R80；實際角色對應與報告產出由 0.8.x #108 定義。 | 必須 | [#873](https://github.com/speko-tw/inspect-flow/issues/873)；PR-19、DOM-R15；「本公司」與報告編輯屬 0.8.x #108 | DOM-AC80、AC81 |
 | DOM-R85 | `CompanyContact` 表示公司的一位聯絡窗口，**必須**具備：`company_id`（外鍵指向 `Company`，刪除公司時連帶刪除）、姓名 `name`（必填，最多 128 字元）、職稱 `title`（選填，128）、手機 `phone`（必填，32）、Email `email`（選填，254，一筆一個信箱，不要求格式，同 DOM-R80）、`is_primary`、畫面順序 `position`，加上共通結構（DOM-R15）；字串存放前去除前後空白，必填欄位空白視為缺漏、選填空白轉空值（DOM-R31）。每家公司可有零或多位窗口、不設上限；有窗口時**必須**恰好一位主要窗口：資料庫以部分唯一索引保證至多一位，Service 整批替換時保證恰好一位（只有一位時自動設為主要窗口；兩位以上卻沒有或有多位主要時拒絕）。表單預設顯示 3 列、可再新增。聯絡窗口只是資料，**不得**是系統帳號、**不得**授權或改變 `ProjectMember` 與任何權限（DOM-R52）。「至少一位窗口」只在公司被加入專案作為廠商時檢查（DOM-R88） | 必須／不得 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（#1023「公司聯絡窗口」與暫定決議 4、5）；欄位長度為規格設計（非負責人裁定） | DOM-AC84、AC86、AC89 |
-| DOM-R86 | `WorkCategory`（工項類別）是 Admin 維護的獨立清單，**必須**具備：名稱 `name`（必填，最多 64 字元，不分大小寫唯一）、代碼 `code`（必填，2～8 碼 ASCII 英文字母或數字，不分大小寫唯一）、英文名稱 `name_en`（選填，128）、排序 `sort_order`（選填，0～9999 整數），加上共通結構（DOM-R15）；唯一比對寫法比照 DOM-R49，名稱與代碼各自保留輸入原樣。只有 Admin 能新增、修改與刪除；仍被任何公司使用的工項類別**不得**刪除（409 `work_category.in_use`）。工項類別與範本庫的工程類別（`TemplateCategory`，TPL-R03）**必須**分開：不共用資料表、不互相引用，也不做範本與工項類別的連動。列表依 `sort_order`（空值排最後）、`code` 排列 | 必須／不得 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（#1023 暫定決議 3）；長度與排序範圍為規格設計（非負責人裁定） | DOM-AC84、AC87、AC89 |
-| DOM-R87 | 公司與工項類別**必須**是多對多：以 `(company_id, work_category_id)` 複合主鍵的連結表保存；刪除公司時連帶清除連結。Admin 以完整集合取代某公司的工項類別；集合內的 id 必須存在且不得重複，否則 422 指到 `/work_category_ids`。「至少一個工項類別」只在公司被加入專案作為廠商時檢查（DOM-R88） | 必須 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（#1023「工項類別，可複選」） | DOM-AC84、AC87 |
-| DOM-R88 | 公司被加入專案作為廠商時，**必須**已具備：全名 `report_name`、廠商代碼 `vendor_code`、至少一個工項類別、至少一位聯絡窗口（姓名與手機必填、恰好一位主要）；既有的本公司、業主等公司**不**因此被要求補填，建立與修改公司時也不強制這些欄位。加入專案作為廠商的入口屬第二階段（`ProjectVendor`，0.8.x），本批**必須**提供可重用的檢查：Service 函式 `check_vendor_requirements(session, company)` 回傳缺漏的欄位路徑清單（`/report_name`、`/vendor_code`、`/work_category_ids`、`/contacts`，空清單代表可加入），`require_vendor_ready` 在有缺漏時拋出 `VendorRequirementsError`（帶缺漏清單）；第二階段的加入入口**必須**呼叫它。本批另以 `GET /companies/{id}/checks` 的 `missing_for_vendor` 在公司頁提醒，不阻擋任何儲存 | 必須 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（#1023 暫定決議 5：必填只在加入專案作為廠商時檢查）；函式與缺漏路徑為規格設計（非負責人裁定） | DOM-AC88 |
-| DOM-R89 | 廠商資料的 API 沿用公司管理的 Admin 授權與子資源風格（見[公司廠商資料、聯絡窗口與工項類別 API](#company-vendor-api)），未登入 401、非 Admin 403。變更**必須**與資料同交易寫稽核，無變動不寫：`company.vendor_profile_updated`（`vendor_code`、`erp_vendor_code`、`remarks` 的前後值）、`company.work_categories_updated`（工項類別代碼清單前後值）、`company.contacts_updated`、`work_category.created`／`updated`／`deleted`（`name`、`code`、`name_en`、`sort_order`）。聯絡窗口的手機與 Email 屬個資，稽核**不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域，姓名與職稱照記；窗口順序是保存的資料，只換順序也要寫稽核；遮罩後前後看不出差異（例如只改手機中間碼）時，該窗口記為「聯絡方式已變更」。個資遮罩是協調者判斷：現行規格沒有個資稽核規則，公司報告資料與帳號 Email 的稽核則記完整值（ALG-R31），非負責人裁定 | 必須／不得 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)；DOM-R22、DOM-R82、ALG-R07～R09；事件代碼、欄位與遮罩為規格設計 | DOM-AC89 |
-| DOM-R90 | 公司詳情頁**必須**改版為：基本資料區（簡稱、全名、廠商代碼、ERP 廠商代號、統一編號、地址、電話、傳真、Email、英文名稱、網站、備註）、聯絡窗口區（預設顯示 3 列、可新增、可選主要窗口）、工項類別多選區與既有 Logo 區；Admin 管理選單下新增「工項類別」管理頁（清單與新增、修改、刪除）。畫面**必須**使用共用元件（`DataTable`、`EmptyState`、Button 四層）與按鈕用詞（新增、修改、捨棄變更、繼續編輯，UDS-R23～R40），欄位錯誤顯示在欄位旁並聚焦，結果訊息靠近觸發的操作、套用訊息前綴；有未儲存變更時離開須確認；同統編重複與尚缺的廠商必填項目以提示呈現、不阻擋儲存；360px～1280px 與淺深色都可操作 | 必須 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)；DOM-R82、PR-19、UDS-R23～R40 | DOM-AC90 |
+| DOM-R88 | 公司被加入專案作為廠商時，**必須**已具備：全名 `report_name`、廠商代碼 `vendor_code`、承接工項 `work_scope`（至少一個非空白字元）、至少一位聯絡窗口（姓名與手機必填、恰好一位主要）；既有的本公司、業主等公司**不**因此被要求補填，建立與修改公司時也不強制這些欄位。加入專案作為廠商的入口屬第二階段（`ProjectVendor`，0.8.x），本批**必須**提供可重用的檢查：Service 函式 `check_vendor_requirements(session, company)` 回傳缺漏欄位路徑清單（`/report_name`、`/vendor_code`、`/work_scope`、`/contacts`，空清單代表可加入），`require_vendor_ready` 在有缺漏時拋出 `VendorRequirementsError`（帶缺漏清單）；第二階段的加入入口**必須**呼叫它。本批另以 `GET /companies/{id}/checks` 的 `missing_for_vendor` 在公司頁提醒，不阻擋任何儲存 | 必須 | 負責人指示（#1023 暫定決議 5 的檢查時機；欄位對應依 #1088）；檢查函式與缺漏路徑為規格設計 | DOM-AC88、DOM-AC91 |
+| DOM-R89 | 公司廠商資料與聯絡窗口 API 沿用公司管理的 Admin 授權，未登入 401、非 Admin 403。變更**必須**與資料同交易寫稽核，無變動不寫：`company.vendor_profile_updated`（`vendor_code`、`erp_vendor_code`、`remarks`、`work_scope` 的前後值）、`company.contacts_updated`；不再產生工項類別清單的事件。聯絡窗口手機與 Email 屬個資，稽核**不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域，姓名與職稱照記；窗口順序是保存資料，只換順序也要寫稽核；遮罩後前後看不出差異時，該窗口記為「聯絡方式已變更」。承接工項沿用廠商資料稽核規則，記錄實際變動的前後文字，清空以 `null` 記錄 | 必須／不得 | [#1088](https://github.com/speko-tw/inspect-flow/issues/1088)；DOM-R22、DOM-R82、ALG-R07～R09；窗口遮罩為既有規格 | DOM-AC89、DOM-AC91 |
+| DOM-R90 | 公司詳情頁**必須**包含基本資料區（簡稱、全名、廠商代碼、ERP 廠商代號、統一編號、地址、電話、傳真、Email、英文名稱、網站、備註、承接工項）、聯絡窗口區（預設顯示 3 列、可新增、可選主要窗口）與既有 Logo 區；**不得**提供工項類別管理頁、入口或路由。承接工項在基本資料區以可清空的多行文字欄位編輯，與基本資料一起儲存，不設字數上限；範本庫工程類別不共用此欄位。畫面**必須**使用共用元件（`DataTable`、`EmptyState`、Button 四層）與按鈕用詞（新增、修改、捨棄變更、繼續編輯，UDS-R23～R40），欄位錯誤顯示在欄位旁並聚焦，結果訊息靠近觸發的操作、套用訊息前綴；有未儲存變更時離開須確認；同統編重複與尚缺的廠商必填項目以提示呈現、不阻擋儲存；360px～1280px 與淺深色都可操作 | 必須／不得 | [#1088](https://github.com/speko-tw/inspect-flow/issues/1088)；DOM-R82、PR-19、UDS-R23～R40 | DOM-AC90、DOM-AC91 |
+| DOM-R91 | `Company.work_scope` 表示公司承接的工程項目，為可空值 SQL `Text` 欄位，透過 `vendor-profile` 讀取與修改，並顯示在公司詳情頁基本資料區。本文省略時保留原值；傳入 `null`、空字串或純空白字串時清空為資料庫 `null`；儲存前移除整段文字外側空白，保留內部文字原樣。不另設字數上限。它是單一自由文字欄位，不拆分、解析、去重或與範本庫工程類別連結 | 必須 | [負責人直接指示（#1088）](https://github.com/speko-tw/inspect-flow/issues/1088)；欄位 key、型別與正規化為本規格設計；其文字欄位與可清空要求依負責人指示。正規化沿用既有公司選填文字慣例 | DOM-AC84、DOM-AC85、DOM-AC88～AC91 |
 
 ### `Role`（凍結）
 
@@ -218,7 +217,7 @@
 | `User` | UUID 主鍵、`employee_no`（同一家公司內唯一，DBF-R13）、`created_at`、`updated_at`、`created_by`、`updated_by`（DBF-R11～DBF-R14） | 帳號名稱、基本欄位、聯絡與補充欄位、`is_admin`、`is_system`、外觀偏好 `appearance`（DOM-R78）、外部身分預留欄位（DOM-R02～DOM-R10、DOM-R45～DOM-R47、DOM-R50、DOM-R51；DOM-R01 已被取代）；字串欄位的長度與格式，含 `employee_no` 的長度（DOM-R28）；認證欄位歸 `authentication` | 凍結 |
 | `Company` | 沿用同一套共通結構（DOM-R15） | `name`、`is_active`（DOM-R48、DOM-R49）；選填報告資料與 Logo（DOM-R80～R82）；選填廠商代碼 `vendor_code`、ERP 廠商代號 `erp_vendor_code`、備註 `remarks`（DOM-R48、DOM-R80）；公司連結的規則（DOM-R18）；DOM-R16、DOM-R17、DOM-R29 已被取代 | 凍結 |
 | `CompanyContact` | 沿用同一套共通結構（DOM-R15） | `company_id`、`name`、`title`、`phone`、`email`、`is_primary`、`position`；每家公司至多一位主要窗口（DOM-R85） | 凍結（依 #1023 第一階段，#1034） |
-| `WorkCategory`／公司工項類別連結 | `WorkCategory` 沿用同一套共通結構（DOM-R15）；連結表為 `(company_id, work_category_id)` 複合主鍵 | `name`、`code`、`name_en`、`sort_order`；公司與工項類別多對多（DOM-R86、DOM-R87） | 凍結（依 #1023 第一階段，#1034） |
+| `Company.work_scope` | 沿用 `Company` 共通結構；可空值 SQL `Text`，沒有字數上限 | 單一承接工項純文字欄位（DOM-R91） | 凍結（#1088） |
 | `Role` | 沿用同一套共通結構（DOM-R15） | `name`、`is_assignable`、權限代碼集合（DOM-R19～DOM-R24）；名稱與權限代碼的長度及格式（DOM-R30）；名稱不分大小寫唯一（DOM-R34）；權限代碼須已登記（DOM-R35） | 凍結 |
 | `ProjectMember` | 沿用同一套共通結構（DOM-R15） | `project_id`、`user_id`、角色指派（DOM-R25～DOM-R27） | 凍結 |
 | `UserModulePermission` | 沿用同一套共通結構（DOM-R15） | `user_id`、`permission_code`（模組範圍，DOM-R59、DOM-R62） | 凍結（意圖變更跟進，#538） |
@@ -311,18 +310,16 @@
 未登入沿用 401，無 Admin 權限回 403；上傳等待本文後重新檢查帳號啟用與 Admin 旗標，提交資料前權限已撤銷時拒絕。Logo 更新的交易／檔案順序依 DOM-R81。
 
 <a id="company-vendor-api"></a>
-### 公司廠商資料、聯絡窗口與工項類別 API（#1034）
+### 公司廠商資料、聯絡窗口與承接工項 API（#1034、#1088）
 
-端點均在 `/api/v1` 下，沿用公司管理的 Admin 與登入限制；每一塊資料各自一個子資源（同 `report-profile` 風格），聯絡窗口與工項類別用 `PUT` 整批取代，讓「恰好一位主要窗口」與稽核前後值在同一交易完成。欄位錯誤回 422 `request.validation_failed`，`error.fields` 的 `path` 指到出錯欄位（聯絡窗口為 `/contacts/<列索引>/<欄位>`）。此介面為規格設計，依 #1023 負責人指示在同一 PR 落地。
+端點均在 `/api/v1` 下，沿用公司管理的 Admin 與登入限制；廠商資料沿用 `vendor-profile` 子資源，聯絡窗口以 `PUT` 整批取代，讓「恰好一位主要窗口」與稽核前後值在同一交易完成。欄位錯誤回 422 `request.validation_failed`，`error.fields` 的 `path` 指到出錯欄位（聯絡窗口為 `/contacts/<列索引>/<欄位>`）。範圍依 #1088 負責人指示於同一 PR 更新規格與實作。
 
 | 方法與路徑 | 本文 | 成功／錯誤 |
 |---|---|---|
-| `GET`、`PATCH /companies/{id}/vendor-profile` | `vendor_code`、`erp_vendor_code`、`remarks`；省略保留、`null`／空白清空、未知欄位拒絕 | 200 三欄；超長 422；廠商代碼重複 409 `company.vendor_code_conflict` |
-| `GET`、`PUT /companies/{id}/work-categories` | `{work_category_ids: [id]}` 完整取代 | 200 `{items: [{id, name, code}]}`；不存在或重複的 id 422 `/work_category_ids` |
+| `GET`、`PATCH /companies/{id}/vendor-profile` | `vendor_code`、`erp_vendor_code`、`remarks`、`work_scope`；省略保留，選填欄位 `null`／空白清空，未知欄位拒絕 | 200 四欄；廠商代碼重複 409 `company.vendor_code_conflict`；承接工項不設字數上限 |
 | `GET`、`PUT /companies/{id}/contacts` | `{items: [{id?, name, title?, phone, email?, is_primary}]}` 完整取代，沒有 `id` 為新增、未列出者刪除，空陣列清空 | 200 `{items: [{id, name, title, phone, email, is_primary}]}`；缺姓名或手機、超長、主要窗口不是恰好一位（`/contacts`）、`id` 不屬於該公司 422 |
-| `GET /companies/{id}/checks` | 無 | 200 `{missing_for_vendor: [路徑], tax_id_duplicates: [{id, name}]}`，只供提醒（DOM-R88、DOM-R80） |
-| `GET`、`POST /work-categories` | 清單為 cursor 分頁；新增本文 `{name, code, name_en?, sort_order?}` | 201／200；名稱重複 409 `work_category.name_conflict`、代碼重複 409 `work_category.code_conflict`；欄位不合法 422 |
-| `GET`、`PATCH`、`DELETE /work-categories/{id}` | PATCH 省略保留、選填欄位 `null`／空白清空 | 200／204；被公司使用的刪除 409 `work_category.in_use`；不存在 404 |
+| `GET /companies/{id}/checks` | 無 | 200 `{missing_for_vendor: [路徑], tax_id_duplicates: [{id, name}]}`，只供提醒（DOM-R88、DOM-R80）；缺承接工項時含 `/work_scope` |
+
 
 ### 專案管理 API（#275）
 
@@ -382,8 +379,6 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 - `user.employee_no_conflict` — HTTP 409：指派或變更公司連結時，同一家公司已有相同工號。
 - `company.name_conflict` — HTTP 409：新增或修改公司名稱時，名稱已被其他公司使用（不分大小寫）。
 - `company.vendor_code_conflict` — HTTP 409：儲存廠商代碼時，代碼已被其他公司使用（不分大小寫，DOM-R48；#1034，規格設計）。
-- `work_category.name_conflict`、`work_category.code_conflict` — HTTP 409：新增或修改工項類別時，名稱或代碼已被其他工項類別使用（不分大小寫，DOM-R86；#1034，規格設計）。
-- `work_category.in_use` — HTTP 409：刪除仍被公司使用的工項類別（DOM-R86；#1034，規格設計）。
 - `project.member_conflict` — HTTP 409：同一人已是該專案成員。
 - `project.member_roles_required` — HTTP 422：加入成員或取代角色集合時沒有指定任何角色（ADM-R20；資料層仍允許沒有角色，見 DOM-R36）。
 - `project.role_not_assignable` — HTTP 422：非 Admin 指派、移除或替換了不是 `is_assignable` 的角色，或移出持有這類角色的成員（DOM-R70；#538，規格設計）。
@@ -468,17 +463,17 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 | DOM-AC80 | Admin 公司詳情與非 Admin 帳號 | 修改、清空各欄；逐欄試長度邊界；上傳三種圖片後重載、更換、移除；手機／鍵盤與淺深色走查 | 正確資料持久保存；超長／非法圖片 422 指欄位且保留草稿；非 Admin 讀寫 403；有稽核前後值；未存離開提示、移除先確認 | DOM-R80～R82 |
 | DOM-AC81 | 程式產生的測試圖及隔離共用儲存區 | 備份根目錄還原後讀取；模擬提交失敗；試 SVG、截斷圖、偽 Content-Type、過大／過多像素與動畫 | Logo 位於照片同一根目錄，還原副本配對 DB 可讀；有效 Logo 非孤兒；錯誤不更動原圖／資料／稽核且不殘留新檔；不洩漏鍵 | DOM-R81、R82 |
 
-#### 廠商基本資料、聯絡窗口與工項類別（#1034）
+#### 廠商基本資料、聯絡窗口與承接工項（#1034、#1088）
 
 | 編號 | 前置 | 操作 | 預期 | 對應需求 |
 |---|---|---|---|---|
-| DOM-AC84 | SQLite 與 PostgreSQL，升版前已有公司與人員 | migration 升版、降版再升版；用 inspector 檢查資料表、欄位與索引 | 既有公司資料保留且 `vendor_code`、`erp_vendor_code`、`remarks` 為空；新增 `work_categories`、`company_work_categories`、`company_contacts`；降版移除新表與新欄位並保留既有公司；資料庫以不分大小寫唯一索引擋下重複的廠商代碼、工項類別名稱與代碼，並以部分唯一索引擋下同公司第二位主要窗口；空的廠商代碼可有多筆 | DOM-R48、R85～R87 |
-| DOM-AC85 | Admin；兩家公司 | 對 `vendor-profile` 逐欄試 32／33、2000／2001 字元邊界、前後空白與空白清空；一家填 `Demo-01` 後另一家填 `DEMO-01`；兩家都不填；兩家填同一統編後讀 `checks` | 邊界內成功、超長 422 `field.too_long` 指到該欄；空白清空為空值；大小寫重複 409 `company.vendor_code_conflict`，空值不衝突；統編重複兩家都儲存成功，`checks` 的 `tax_id_duplicates` 列出對方；未知欄位 422 | DOM-R48、R80 |
+| DOM-AC84 | SQLite 與 PostgreSQL，從 #1034 後的結構升級 | 建立既有公司與聯絡窗口，準備有類別關聯及無關聯的公司；跑 #1088 upgrade、downgrade、再 upgrade；用 inspector 檢查表、欄位、索引及約束 | 公司資料保留；`work_scope` 依 DOM-AC91 回填；只剩 `company_contacts`，兩張舊表及其索引消失；downgrade 恢復舊表結構/約束/索引但不從文字重建關聯 | DOM-R85、R91 |
+| DOM-AC85 | Admin；兩家公司 | 對 `vendor_code`、`erp_vendor_code` 試 32／33 字元邊界，對 `remarks` 試 2000／2001 字元邊界；另測前後空白與空白清空；一家填 `Demo-01` 後另一家填 `DEMO-01`；兩家都不填；兩家填同一統編後讀 `checks` | 三個既有欄位在邊界內成功，超長回 422 `field.too_long` 並指到該欄；空白清空為空值；大小寫重複回 409 `company.vendor_code_conflict`，空值不衝突；統編重複兩家都儲存成功，`checks` 的 `tax_id_duplicates` 列出對方；未知欄位回 422；`work_scope` 依 DOM-AC89 驗證超過 2000 字元仍保存 | DOM-R48、R80、R91 |
 | DOM-AC86 | Admin；一家沒有窗口的公司 | 整批替換聯絡窗口：一位（未標主要）、三位（標第二位為主要）、換主要、只換順序、刪除一位、清空、一次送 201 位；另送缺姓名、缺手機、姓名 129 字元、手機 33 字元、Email 255 字元、沒有或兩位主要窗口、他家公司的 `id`、重複的 `id` | 一位時自動為主要；三位時順序與主要窗口正確保存；換主要不撞唯一索引；只換順序時順序保存且寫稽核；201 位可保存（不設筆數上限）；清空後為零位；錯誤 422 且資料不變，`path` 指到 `/contacts/<列>/<欄位>` 或 `/contacts`；刪除公司時窗口連帶刪除 | DOM-R85 |
-| DOM-AC87 | Admin；一般帳號；兩家公司 | 新增工項類別（含代碼 1、2、8、9 碼與非英數）、名稱或代碼大小寫重複、修改、設定公司的工項類別（含不存在與重複的 id）、刪除已被使用與未被使用者 | 代碼 2～8 碼英數成功、其餘 422 指到 `/code`；重複 409 `work_category.name_conflict`／`work_category.code_conflict`；公司工項類別以集合取代；被使用的刪除 409 `work_category.in_use`，解除後可刪；一般帳號 403、未登入 401；範本庫工程類別不受影響 | DOM-R86、R87 |
-| DOM-AC88 | 只有名稱的公司；逐步補齊全名、廠商代碼、工項類別、聯絡窗口 | 呼叫 `check_vendor_requirements`、`require_vendor_ready` 與 `GET checks` | 缺漏路徑依序為 `/report_name`、`/vendor_code`、`/work_category_ids`、`/contacts`，補齊一項少一項；全部補齊回空清單、`require_vendor_ready` 不拋錯；缺漏時拋 `VendorRequirementsError` 並帶完整清單；建立、改名、停用公司不受影響 | DOM-R48、R88 |
-| DOM-AC89 | Admin 與稽核紀錄；窗口手機 `0900-000-123`、Email `demo.person@example.test` | 設定廠商資料、工項類別、聯絡窗口與工項類別清單；重送相同內容；只改手機中間碼；非 Admin 與未登入呼叫各端點 | 各事件與資料同交易、一次變更一筆、無變動不寫；聯絡窗口稽核不含完整手機與 Email（只見末三碼與 `d***@example.test`），只改中間碼時記「聯絡方式已變更」；非 Admin 403、未登入 401 | DOM-R85、R89 |
-| DOM-AC90 | Admin 開真後端與瀏覽器 | 走查公司詳情頁（修改基本資料、3 列聯絡窗口並選主要、工項類別多選、Logo）與工項類別頁（新增、修改、刪除）；375 與 1280 寬度、淺深色；故意造成欄位錯誤、重複代碼與有未儲存變更時離開 | 欄位錯誤顯示在欄位旁並聚焦；重複代碼與統編提示清楚；用詞與按鈕層級符合 UDS；未存離開有確認；兩種寬度與淺深色都無截斷或重疊 | DOM-R90 |
+| DOM-AC88 | 只有名稱的公司；逐步補齊全名、廠商代碼、承接工項、聯絡窗口 | 呼叫 `check_vendor_requirements`、`require_vendor_ready` 與 `GET checks` | 缺漏路徑依序為 `/report_name`、`/vendor_code`、`/work_scope`、`/contacts`，補齊一項少一項；全部補齊回空清單、`require_vendor_ready` 不拋錯；缺漏時拋 `VendorRequirementsError` 並帶完整清單；建立、改名、停用公司不受影響 | DOM-R48、R88、R91 |
+| DOM-AC89 | Admin 與稽核紀錄；廠商資料及聯絡窗口 | 修改 `work_scope`、清空、只送其他欄位與重送相同內容；只改聯絡方式中間碼；非 Admin 與未登入呼叫 | `company.vendor_profile_updated` 記錄 `work_scope` 有變動的前後值，清空記為 null；省略與 no-op 不寫事件；各事件與資料同交易；聯絡窗口遮罩規則維持；舊類別 audit rows仍可讀，事件標籤走 unknown fallback；非 Admin 403、未登入 401 | DOM-R85、R89、R91 |
+| DOM-AC90 | Admin 開真後端與瀏覽器 | 走查公司詳情頁基本資料（含承接工項）、3 列聯絡窗口並選主要、Logo；修改與清空承接工項並同其他基本欄位儲存；375 與 1280 寬度、淺深色 | 欄位錯誤顯示在欄位旁並聚焦；未存離開有確認；承接工項可編輯、清空且持久保存；沒有類別管理入口或路由；兩種寬度與淺深色無截斷或重疊 | DOM-R90、R91 |
+| DOM-AC91 | SQLite／PostgreSQL migration fixture；一家公司連結多個類別並含 null/non-null sort_order、相同排序與 code tie-break；另一家公司無關聯；另有未被公司關聯的類別 | 升級時檢查各公司轉換與兩舊表 | 只拼公司既有關聯的 name，排序為 sort_order null 最後、sort_order、code；名稱以「、」連接，名稱內容不修剪、不解析、不去重；無關聯公司 work_scope 為 null；未關聯類別不影響文字；兩舊表皆空時升級仍成功且公司資料不受損 | DOM-R91 |
 ### `Role` 與 `ProjectMember`
 
 | 編號 | Given | When | Then | 對應需求 |
@@ -700,4 +695,6 @@ HTTP 存取層級依每個操作的既有授權規則，不以 Issue 文字中�
 
 - 範圍追加（負責人指示，2026-11-30，#873）：報告需要的公司資訊統一在公司頁設定，所有公司均有同一組選填欄位，新增英文名稱；報告依角色帶入、未填不印，報告流程留給 #108。欄位清單為協調者整理。[追加裁定](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
 
-- 範圍變更（負責人指示，2026-12-13，#1034）：依 [#1023 負責人指示與暫定決議 1～5](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，第一階段提前到 0.7.x。DOM-R48 新增選填廠商代碼（32 字元、不分大小寫全系統唯一、使用者填或匯入、系統不自動編）與 ERP 廠商代號（32 字元），並註明 KD-51 不限制廠商資料；DOM-R80 新增備註（2000 字元）、畫面標示「簡稱」「全名」與統編重複只提示；新增 DOM-R85（`CompanyContact`）、DOM-R86（`WorkCategory`）、DOM-R87（公司與工項類別多對多）、DOM-R88（加入專案作為廠商時才檢查必填，提供可重用檢查函式）、DOM-R89（API、授權與稽核）、DOM-R90（畫面），驗收 DOM-AC84～AC90。必填檢查的加入入口（`ProjectVendor`）與 Excel 匯入屬第二、三階段（0.8.x），不在本批。欄位上限、API 形狀、稽核事件與個資遮罩為規格設計與協調者判斷（非負責人裁定）。
+- 範圍變更（負責人指示，2026-12-14，#1088）：公司承接工項改為 `Company.work_scope` 純文字；新 migration 依既有排序以「、」轉換舊關聯後移除兩張資料表，退役類別管理頁/API/服務與事件。新增 DOM-R91、DOM-AC91，更新 DOM-R88～R90、AC84～AC90、API 與錯誤碼契約；既有稽核資料維持 append-only，舊事件使用既有未知事件顯示「其他操作」。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。
+
+- 範圍變更（負責人指示，2026-12-13，#1034）：依 [#1023 負責人指示與暫定決議 1～5](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，第一階段提前到 0.7.x。DOM-R48 新增選填廠商代碼（32 字元、不分大小寫全系統唯一、使用者填或匯入、系統不自動編）與 ERP 廠商代號（32 字元），並註明 KD-51 不限制廠商資料；DOM-R80 新增備註（2000 字元）、畫面標示「簡稱」「全名」與統編重複只提示；新增 DOM-R85（`CompanyContact`）、DOM-R88（加入專案作為廠商時才檢查必填，提供可重用檢查函式）、DOM-R89（API、授權與稽核）、DOM-R90（畫面），驗收 DOM-AC84～AC90。必填檢查的加入入口（`ProjectVendor`）與 Excel 匯入屬第二、三階段（0.8.x），不在本批。欄位上限、API 形狀、稽核事件與個資遮罩為規格設計與協調者判斷（非負責人裁定）。
