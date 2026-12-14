@@ -80,9 +80,9 @@ try {
   await page.context().setOffline(true)
   await page.getByRole('button', { name: '待開始' }).click()
   await page.getByRole('heading', { name: '無法載入任務' }).waitFor()
-  await page.getByRole('button', { name: '重試' }).waitFor()
+  await page.getByRole('button', { name: '重新載入' }).waitFor()
   await page.context().setOffline(false)
-  await page.getByRole('button', { name: '重試' }).click()
+  await page.getByRole('button', { name: '重新載入' }).click()
   await page.getByText('待開始').first().waitFor()
   await mkdir(screenshots, { recursive: true })
   await page.screenshot({

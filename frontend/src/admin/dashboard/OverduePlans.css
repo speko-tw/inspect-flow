@@ -2,7 +2,7 @@
   margin-block: var(--space-6);
   padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
 }
@@ -36,7 +36,7 @@
 
 .dashboard-overdue-list dd {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .dashboard-overdue-list dt {

@@ -175,7 +175,7 @@ export function PhotoReplacementEditor({
           type="button"
           variant="secondary"
         >
-          返回編修
+          上一步
         </Button>
       </section>
     )
@@ -193,7 +193,7 @@ export function PhotoReplacementEditor({
         onCancel={onCancel}
         onConfirm={() => void prepareReplacement()}
         title="更正現場版"
-        confirmLabel="完成編修"
+        confirmLabel="下一步：預覽現場版"
         allowLayerChange={false}
       />
     )
@@ -229,14 +229,14 @@ export function PhotoReplacementEditor({
         ref={libraryInput}
         type="file"
       />
-      <div className="evidence-actions">
+      <div className="evidence-actions evidence-capture-pair">
         <Button
           disabled={saving || !expectedSha}
           onClick={() => cameraInput.current?.click()}
           type="button"
           variant="secondary"
         >
-          使用相機
+          拍照
         </Button>
         <Button
           disabled={saving || !expectedSha}
@@ -246,13 +246,15 @@ export function PhotoReplacementEditor({
         >
           從相簿選擇
         </Button>
+      </div>
+      <div className="evidence-actions">
         <Button
           disabled={saving}
           onClick={onCancel}
           type="button"
-          variant="secondary"
+          variant="text"
         >
-          取消替換
+          取消
         </Button>
       </div>
     </section>

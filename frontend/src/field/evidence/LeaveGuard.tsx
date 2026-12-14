@@ -30,8 +30,8 @@ function RouterLeaveBox({
   const editing = kind === 'edit'
   return (
     <ConfirmBox
-      cancelLabel="留在這一頁"
-      confirmLabel={editing ? '離開並放棄修改' : '離開並放棄照片'}
+      cancelLabel="繼續編輯"
+      confirmLabel="捨棄變更"
       headingLevel={3}
       onCancel={guard.stay}
       onConfirm={guard.leave}
