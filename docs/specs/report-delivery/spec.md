@@ -1,7 +1,7 @@
 # 正式報告交付（Report Delivery）
 
-**代碼**：`RPT`　**Phase**：P8　**狀態**：部分凍結
-**凍結範圍**：僅 DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收。其餘仍為草稿，未放行 pipeline、正式掛載、權限或核發流程。
+**代碼**：`RPT`　**Phase**：P1、P3、P4、P8　**狀態**：部分凍結
+**凍結範圍**：DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收；以及 #1071 的角色矩陣、封存報告例外與逐切片交付（RPT-R23～R26、RPT-AC26～AC27）。其餘仍為草稿，未放行 pipeline、正式掛載或核發流程。
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76
 **被擋議題**：無。#1071 B1～B6 已由 RPT-R23～R26 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。

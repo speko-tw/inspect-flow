@@ -1,9 +1,10 @@
 # 完成驗證（completion-validation）
 
-**代碼**：`CMV`　**Phase**：P7　**狀態**：已完成
+**代碼**：`CMV`　**Phase**：P3、P7　**狀態**：部分凍結
 **前置規格**：`field-evidence`、`field-ui`、`inspection-planning`、`state-machines`、`template-system`、`authentication`、`audit-log`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[PR-07](../../intents/02-principles.md#pr-07)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-10](../../intents/02-principles.md#pr-10)、[PR-16](../../intents/02-principles.md#pr-16)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[KD-52](../../intents/03-decisions-and-stack.md#kd-52)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)、[KD-66](../../intents/03-decisions-and-stack.md#kd-66)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)
 **被擋議題**：無。原待負責人裁定的項目已於 2026-10-10 全部裁定（見[裁定紀錄](#裁定紀錄)與[裁定紀錄留言](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6094452837)），範圍變更依[負責人直接指示](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438)在本 PR 同步 `inspection-planning`。仍待定、但不擋本規格的：改善狀態的畫面用語（原型時確認）、更正者不是原檢查人時的重簽（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.8.x）、報告缺圖處理（[OQ-07](../../intents/05-open-questions.md#oq-07)，0.8.x）；依賴 [#550](https://github.com/speko-tw/inspect-flow/issues/550)（身分快照格式、外部協作人員的任務範圍限制）與 [#576](https://github.com/speko-tw/inspect-flow/issues/576)（authentication 任務 P：模組權限存取層級與兩層檢查，存取分類見 D14）。[KD-54](../../intents/03-decisions-and-stack.md#kd-54) 已裁定；改善追蹤範圍依 [KD-65](../../intents/03-decisions-and-stack.md#kd-65)（負責人裁定，#542，2026-10-13 確認）。逐項比對見[開工門檻比對](#開工門檻比對)。
+**凍結範圍**：既有需求與驗收條件（計畫 T0～T11 已合併並驗收）；#1071 的現場結果與完成權限依專案查核人員以上角色、完成後更正與改善、內業照片寫入依各自門檻（CMV-R04、CMV-R11、CMV-R16；計畫 T12 承接）。被擋議題所列仍待定項目維持草稿。
 
 ## 目的
 
@@ -418,3 +419,5 @@ CMV-AC13：沒有更改內容（包含只填更正原因）時停用「儲存更
   空間，頁尾三行可完整捲入。這是功能遮擋修正，不改視覺系統。
 
 以上依 #1009 第一批工作單同步，未新增結果狀態、端點或更正範圍。
+
+- 範圍變更（負責人裁定，#1071）：CMV-R04、R11、R16 與 CMV-AC01、AC05～AC07、AC13、AC16、AC17、AC20、AC29 的完成與更正權限改依固定角色：現場結果與完成限專案查核人員以上，完成後更正、改善與內業照片寫入各依其門檻，不將所有照片寫入降權；舊模組與旗標授權移除。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)。

@@ -16,6 +16,7 @@
 | T6 | 以真實後端及真實資料完成端對端「登入 → 今日／全部任務 → 查看快照 → 開始查核」演示，提供 #381 demo 所需種子資料／情境；不得使用 mocked API response。 | E2E 測試、後端 seed 與其專用資料；精確檔案依 #381 實際責任區 | T1–T4；#381 示範流程整合 | FUI-AC01–08、AC10、AC12 | #381（示範流程） |
 | T7 | 將現有範本瀏覽與專案套用範本移至 Admin 路由，將舊 `/field` 範本路徑轉址至對應 `/admin/...` 頁，確認 Field 首頁與個人操作入口不洩漏管理功能。 | 共用路由、範本頁路由與測試；Admin 目標路由依 `admin-dashboard` 責任安排 | `admin-dashboard` 目標路由；與 #363 的內業 Plan／Task UI 共用 route/API client 需先協調責任，不能假設其為前端基礎 | FUI-AC12 | — |
 | T8 | 整合並完成真實 API 驗收、Manifest／viewport／觸控尺寸及 Field/Admin chunk 檢查；mock 僅留單元／元件測試。以真實後端重跑受影響 AC，彙整可供審查的證據。 | Field 整合與瀏覽器測試、build 驗收設定（如需）；不得以 fake response 代替後端 | T1–T7；#363 若同時變更共用 routes／API client，需依共用檔案規則串行整合 | FUI-AC01–12 | — |
+| T9 | P1/P3 現場我的任務與角色覆核：讓查核人員以上可在「我的任務」及執行入口看到其可執行任務；驗收工程師被指派後看見並完成查核，保留 cursor、排序、已完成區及草稿遮蔽 | Field 任務頁、API 權限測試、端到端 AC | inspection-planning 指派契約；authentication 登入角色 | FUI-R02、R04～R06、FUI-AC17；檢查所有角色、未指派、草稿與封存情境 | #1073 P1/P3 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收；需跨任務共用路由或 API client 時依責任區串行。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。
@@ -37,8 +38,6 @@
 - `state-machines`、`authentication`、`domain-model`、`api-conventions`：狀態、Session、權限、cursor 契約依其凍結內容；需求快照依 [KD-55](../../intents/03-decisions-and-stack.md#kd-55) 接受指定的文字更正例外，Field 讀取 Task API 的權威內容。要更動共用規格或登記表時另開適當任務。
 - `#231`：區網開發伺服器防護、mkcert 根憑證信任步驟及 iPhone 實機 Session 驗收，納入 T5；實際 Vite 限制方式依能力選定並做可重現驗證。
 - `#381`：提供真實後端及 seed 的端到端示範，依賴 Field 清單、詳情與開始流程，不以 mock 或假回應驗收。
-
-| T9 | P1/P3 現場我的任務與角色覆核：讓查核人員以上可在「我的任務」及執行入口看到其可執行任務；驗收工程師被指派後看見並完成查核，保留 cursor、排序、已完成區及草稿遮蔽 | Field 任務頁、API 權限測試、端到端 AC | inspection-planning 指派契約；authentication 登入角色 | FUI-R02、R04～R06、FUI-AC17；檢查所有角色、未指派、草稿與封存情境 | #1073 P1/P3 |
 
 ## 並行分組
 

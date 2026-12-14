@@ -23,6 +23,7 @@
 | T14 | 專案進度區段所需的後端：專案 Task 清單的 `status`、`needs_reinspection=true` 篩選、排序與每筆 `plan`／`item_summary`（IP-R18），單筆 Task 讀取加 `plan`、`started_by_user`、`completed_by_user`（IP-R19）；以資料庫與批次載入完成；補 API 測試與前後端契約 fixture | 依當時程式碼盤點，預計 `backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/tests/api/` | T3、T7 | IP-AC18、IP-AC19 | 待開 task（母 issue [#452](https://github.com/speko-tw/inspect-flow/issues/452)；先於 `admin-dashboard` T21 合併） |
 | T15 | 將專案查核項目 PATCH 的查詢、驗證、寫入與受影響 Task 組裝移入 Service 層；同一來源項目的 Task 以批次查詢載入，每個受影響 Plan 只重算一次；以服務層委派契約、既有 PATCH 行為測試及多 Plan／多 Task 回歸測試驗證行為不變 | `backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/tests/contract/test_project_item_edit_service_boundary.py`、`backend/tests/services/test_inspection_planning.py` | T2、T3、T12 | IP-AC03～IP-AC05 | #622 |
 | T13 | 草稿 Task 修改查核項目（IP-R20）：新增 `PUT /api/v1/inspection-tasks/{task_id}/items` 與服務層；入口先預檢封存 Plan 與 Task 狀態、鎖後複檢，依來源項目、Plan、Task 的鎖序在同一交易重建明細與 Snapshot，持鎖後重讀舊項目集合，並寫入 `inspection_task.items_updated`；計畫頁草稿任務加「修改查核項目」獨立表單頁（IP-R28，含取消、未儲存提醒、錯誤在欄位旁），缺查核項目的派出阻擋捷徑改開此表單；補後端、PostgreSQL 並行與前端測試 | `backend/app/services/inspection_planning.py`、`backend/app/api/v1/inspection_planning.py`、`backend/tests/services/test_inspection_planning.py`、`backend/tests/api/test_inspection_planning_api.py`、`backend/tests/db/test_project_item_edit_concurrency.py`、`backend/tests/services/test_audit.py`、`frontend/src/admin/planning/` | T3、T4、T12 | IP-AC20、ADM-AC42 | [#615](https://github.com/speko-tw/inspect-flow/issues/615) |
+| T16 | P3 角色切換與任務指派權限：實作指派候選查詢與建立／派出／調整端點的角色分離；候選限同專案啟用查核人員以上，規劃操作者限工程師以上；保留 Task／Plan 狀態、revision、快照、分區及排序分頁 | 指派 API／service、授權測試及 `inspection-planning` 規格 | domain-model／authentication P3 授權契約；不依賴 P4 完成 | IP-R05、R09、R12；候選／操作者拒絕與交易回滾測試 | #1073 P3 |
 
 - 每個 task issue 開立前，應將路徑清單縮到具體檔案，並依共用 migration、model registry、router、API client 等實際重疊情況調整責任界線。
 - 所有 AC 至少由一個 task 涵蓋（IP-AC11 由 T1～T4 涵蓋；IP-AC12 由 T7 涵蓋，其 `project.read` 分支與 IP-R12、IP-AC13 由 `authentication` 任務 P 涵蓋）；IP-Q 業務裁定已納入 KD-55／KD-56；KD-55 項目級補充依負責人留言 5970063986，`state-machines` 的 SM-Q03 已同步並凍結。本規格 Plan／Task 原範圍已凍結；依 #369 擴增的 ProjectZone、Task 地點與對應驗收納入本次凍結範圍。
@@ -30,8 +31,6 @@
 - IP-R18、IP-R19 與 IP-AC18、IP-AC19 由 T14 涵蓋，是 `admin-dashboard` 專案進度區段（[#452](https://github.com/speko-tw/inspect-flow/issues/452)）的後端契約。
 - IP-R13～IP-R15 與 IP-AC14～IP-AC15 屬 [負責人直接指示（2026-10-10，#106）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438) 的範圍變更；實作不在本計畫另開任務：點位與實測欄位帶 `id`、選「不要」不得增減項次、零項次擋下與 `has_result` 納入有效照片由 `field-evidence` T5 實作，Task 回應新增三個欄位與 `has_result` 納入結果由 [`completion-validation`](../completion-validation/plan.md) T3、T4、T6 實作。
 - IP-R20 與 IP-AC20 屬負責人指示的範圍變更（[#615](https://github.com/speko-tw/inspect-flow/issues/615)，2026-10-12 裁定），由 T13 在同一 PR 落地；IP-R17～IP-R19、IP-AC17～IP-AC19 由 #497、#452 使用。
-
-| T16 | P3 角色切換與任務指派權限：實作指派候選查詢與建立／派出／調整端點的角色分離；候選限同專案啟用查核人員以上，規劃操作者限工程師以上；保留 Task／Plan 狀態、revision、快照、分區及排序分頁 | 指派 API／service、授權測試及 `inspection-planning` 規格 | domain-model／authentication P3 授權契約；不依賴 P4 完成 | IP-R05、R09、R12；候選／操作者拒絕與交易回滾測試 | #1073 P3 |
 
 ## 並行分組
 

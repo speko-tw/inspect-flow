@@ -71,7 +71,7 @@ GitHub Issue 上使用的非正式用語 **work order**，在架構基準文件�
 | 系統管理員 | `Admin`（既有 `User.is_admin`） | 管理全系統且可查看所有專案內容的系統身分；僅系統管理員可授予管理權、重設臨時密碼及查看操作紀錄（依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[KD-24](03-decisions-and-stack.md#kd-24)）。 | 與專案角色及一般管理權分開。 |
 | 角色 | 專案成員的固定角色 | 四層由低至高為專案查閱人員、專案查核人員、專案工程師、專案經理；高一層包含低一層（依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[KD-26](03-decisions-and-stack.md#kd-26)）。 | 一位成員在同一專案只有一個角色。 |
 | 管理權 | 人員管理、跨專案管理、範本管理 | 系統管理員分別授予，可多項；管理事務不給專案內容（依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[KD-78](03-decisions-and-stack.md#kd-78)）。 | 專案內容仍由成員角色決定。 |
-| 任務指派候選 | 符合被指派資格的專案成員 | 專案查核人員以上（含工程師、經理）；不代表可建立、派出或調整指派（[KD-78](03-decisions-and-stack.md#kd-78)）。 | 操作者資格另依角色、業務狀態判定。 |
+| 任務指派候選 | 符合被指派資格的專案成員 | 專案查核人員以上（含工程師、經理）；不代表可建立、派出或調整指派（[KD-78](03-decisions-and-stack.md#kd-78)；含工程師與經理為協調者判斷，待負責人確認）。 | 操作者資格另依角色、業務狀態判定。 |
 | 承接工項 | 公司純文字欄位 | 可輸入、修改與清空；不設獨立清單／頁面、不連結範本工程類別、不作廠商篩選；是否必填待負責人裁定（#1088、[KD-78](03-decisions-and-stack.md#kd-78)）。 | 公司資料，不是 Role 或 Template Category。 |
 | 成員 | `ProjectMember` | 人員加入某專案後的身分；該專案給予一個角色，加入即生效（依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[KD-27](03-decisions-and-stack.md#kd-27)）。 | 不同專案可有不同角色，公司只供提醒。 |
 | 範本管理 | 三種管理權之一 | 可維護範本、審核建議副本及管理 DOCX 報告樣板；不取得專案內容，DOCX 樣板管理不構成第四權（[KD-78](03-decisions-and-stack.md#kd-78)）。 | 工程師以上可套用及提出建議；範本導覽隱藏不收回讀取權。 |

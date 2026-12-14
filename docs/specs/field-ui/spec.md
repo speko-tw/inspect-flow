@@ -1,9 +1,10 @@
 # 現場介面（field-ui）
 
-**代碼**：`FUI`　**Phase**：P5　**狀態**：草稿
+**代碼**：`FUI`　**Phase**：P1、P3　**狀態**：部分凍結
 **前置規格**：`inspection-planning`、`state-machines`、`authentication`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-10](../../intents/02-principles.md#pr-10)、[KD-21](../../intents/03-decisions-and-stack.md#kd-21)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)、[06 路線圖](../../intents/06-versioning-and-milestone-governance.md#roadmap)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)
 **被擋議題**：無。`KD-12` 已裁定；Plan／Task 行為依已凍結的 `state-machines` 與 `inspection-planning`。
+**凍結範圍**：我的任務與查核入口涵蓋專案查核人員以上，工程師被指派後可在我的任務看到並完成查核（FUI-R02、FUI-R04～R06、FUI-AC08、FUI-AC17；工程師部分為協調者判斷、待負責人確認，見 [KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；分頁、排序與草稿安全沿既有契約。未列入者為草稿。
 
 ## 目的
 
@@ -103,6 +104,7 @@
 | FUI-AC14 | Field 清單與詳情有待開始、進行中、已完成、已取消的任務；有權限者開始查核 | 檢視狀態標籤；開啟開始查核確認，按 Tab 與 Esc | 狀態標籤顏色與管理頁同一份對照（待開始黃、進行中藍、已完成綠、已取消灰）；確認為一般主色、順序［取消］［確認］、焦點在「取消」、Esc 不送出並關閉、在原地展開 | FUI-R13、ADM-R37～R39 |
 | FUI-AC15 | Field 清單有單項與多項目任務，其中一筆的名稱已被內業改成與項目名稱不同的文字 | 開啟今日任務清單與該任務詳情 | 卡片與詳情標題都是任務名稱；卡片以次要文字顯示「首項名稱等 N 項」（單項只顯示項目名稱）；詳情仍逐項列出需求 | FUI-R03 |
 | FUI-AC16 | Field 身分（查閱者、查核人員、工程師及經理）；範本套用所需專案各一；舊 `/field/...` 與 `/admin/...` UI 路徑樣本 | 檢查 build 產物、manifest 與 iOS meta；從 `/tasks` 點開任務及有權限入口；從導覽開啟設定；另直接輸入新路由、舊路由及未知路徑 | manifest 含名稱、圖示、`display: standalone`、`start_url: /tasks/`、主題色；iOS 圖示及 meta 可用，未註冊快取型 Service Worker；Field 路由群組不載入管理 chunk；任務清單與詳情使用 `/tasks`、`/tasks/:id`；任務頁內容沒有範本操作入口；範本入口按角色／管理權顯示；低角色隱藏導覽但保留既有讀取權，範本管理不授予專案或報告內容存取；「設定」頁提供個人資料、變更密碼及登出入口；舊 UI 路徑不轉址並回 404；`/api/v1/...` 路徑不變 | FUI-R01、R09、R11、R12、R14、ADM-R50 |
+| FUI-AC17 | 專案工程師被指派一筆已派出、未封存且未完成的 Task | 以工程師帳號登入，開啟「我的任務」，進入該 Task 開始並完成查核，依完成檢查提交結果 | Task 出現在工程師「我的任務」；工程師可進入、開始並完成查核，完成者與實際操作者記錄正確 | FUI-R02、FUI-R04～R06、IP-R05、CMV-R04 |
 
 ## 待釐清
 
@@ -110,8 +112,6 @@
 - Field 安全詳情對 DRAFT 與不具同專案查核人員以上角色者回 `404 resource.not_found`；不得以一般進度詳情端點取代 Field 白名單回應。
 - #231 的區網限制落實方式須依 Vite 能力於實作時選定；若 Vite 無法限制來源網段或介面，先提出可驗證替代設計再實作。
 - 範本頁遷移需要 `admin-dashboard` 提供目標路由；若時程交錯，維持此項為明確整合依賴，不得保留在 Field。
-
-| FUI-AC17 | 專案工程師被指派一筆已派出、未封存且未完成的 Task | 以工程師帳號登入，開啟「我的任務」，進入該 Task 開始並完成查核，依完成檢查提交結果 | Task 出現在工程師「我的任務」；工程師可進入、開始並完成查核，完成者與實際操作者記錄正確 | FUI-R02、FUI-R04～R06、IP-R05、CMV-R04 |
 
 ## 變更紀錄
 
@@ -137,3 +137,5 @@
 - 規格澄清（負責人試用回饋 #734，W-734R）：FUI-R02、FUI-AC01 補明發版前重測行為，依 [#734](https://github.com/speko-tw/inspect-flow/issues/734) 同步實作與驗收。
 - 規格澄清（#734，第 2 輪審查）：釐清空清單與停用建議人的提醒，補上歷史任務驗收情境。
 - 範圍變更（維護者裁定，#728，2026-10-28）：FUI-R02、FUI-AC01 明定預設範圍決定前顯示中性標題「任務」，決定後才顯示範圍標題 — [維護者裁定](https://github.com/speko-tw/inspect-flow/issues/728#issuecomment-6437129344)
+
+- 範圍變更（負責人裁定，#1071）：FUI-R02、R04～R06、R12 與 FUI-AC01、AC02、AC04、AC05、AC08、AC16 的現場權限改為專案查核人員以上，新增 FUI-AC17（工程師被指派後可在我的任務看到並完成查核；工程師部分屬協調者判斷、待負責人確認，[KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；導覽隱藏範本入口不收回讀取權。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[#1071 A1～A3](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)。

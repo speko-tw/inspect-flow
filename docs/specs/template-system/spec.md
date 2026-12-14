@@ -1,9 +1,9 @@
 # 範本系統（template-system）
 
-**代碼**：`TPL`　**Phase**：P3、P6　**狀態**：已凍結<br>
+**代碼**：`TPL`　**Phase**：P1、P3、P6　**狀態**：部分凍結<br>
 **前置規格**：`database-foundation`（UUID 與稽核欄位）、`domain-model`（`User`、`Project`、`ProjectMember` 與專案權限）、`authentication`（登入者與權限檢查）、`api-conventions`（API 共用契約）<br>
 **引用意圖**：[PR-19](../../intents/02-principles.md#pr-19)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-16](../../intents/02-principles.md#pr-16)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[PR-09](../../intents/02-principles.md#pr-09)、[PR-10](../../intents/02-principles.md#pr-10)、[KD-03](../../intents/03-decisions-and-stack.md#kd-03)、[KD-36](../../intents/03-decisions-and-stack.md#kd-36)、[KD-37](../../intents/03-decisions-and-stack.md#kd-37)、[KD-47](../../intents/03-decisions-and-stack.md#kd-47)～[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-40](../../intents/03-decisions-and-stack.md#kd-40)、[KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-53](../../intents/03-decisions-and-stack.md#kd-53)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)<br>
-**凍結狀態**：本規格的需求、資料模型、介面及驗收條件已凍結；0.6.x 建議流程依負責人裁定寫入[專節](#template-suggestions)，不代表產品已實作。以下設計決定是本規格設計，不代表負責人另行裁定。
+**凍結範圍**：既有需求、資料模型、介面及驗收條件，含 0.6.x 建議流程專節（TPL-R29～R36、TPL-AC33～AC43）；#1071 的範本讀取、導覽、套用、建議審核及 DOCX 樣板管理權限（TPL-R09、TPL-AC25）。僅「封存專案成員的範本讀取細節」待負責人裁定，維持草稿。凍結不代表產品已實作；以下設計決定是本規格設計，不代表負責人另行裁定。
 
 ## 目的
 
@@ -356,3 +356,5 @@ stateDiagram-v2
 - 規格澄清（負責人核可原型，#805）：TPL-R34 對齊專案捷徑直接開本人本案清單、依進入來源返回專案或設定、N 為 0 仍可進入空白狀態；設定頁保留另一入口，不改權限、計數範圍或全域導覽。依據：[負責人核可與調整指示](https://github.com/speko-tw/inspect-flow/issues/805#issuecomment-6541910039)。
 
 - 規格澄清（#806）：依已核可 T18 步驟 21 對齊管理清單的最近送審時間排序與 cursor，明列 ALL／q 查詢；本人清單維持建立時間排序。主件摘要補最新名稱、最後編輯者及最近送審時間，修訂／審核／歷程只在原有可見範圍投影目前人員顯示名稱；不授予查詢全域帳號或來源專案的能力，不改不可變內容與操作者 ID。HTTP 回應沿用 content、reviews、transitions，畫面事件由前端對照 review_id 衍生。
+
+- 範圍變更（負責人裁定，#1071）：TPL-R09、R23、R25～R27、R29、R33、R34 與 TPL-AC06、AC08、AC11、AC21～AC23、AC25、AC29、AC30、AC33、AC37、AC40 的權限與入口改依四固定角色及三種管理權：任何專案成員可讀範本、工程師以上套用及提出建議、範本管理權審核建議與管理 DOCX 樣板；隱藏範本導覽不收回讀取權，僅封存專案成員的範本讀取細節待負責人裁定。來源：[#1071 A2](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)、[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)。
