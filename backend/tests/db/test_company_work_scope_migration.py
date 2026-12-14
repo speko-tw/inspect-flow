@@ -133,7 +133,7 @@ def test_upgrade_converts_only_linked_names_and_downgrade_restores_schema(
                 "phone, email, is_primary, position, created_by, updated_by, "
                 "created_at, updated_at) VALUES "
                 "(:id, :company, :name, :title, "
-                ":phone, :email, 1, 0, :actor, :actor, CURRENT_TIMESTAMP, "
+                ":phone, :email, TRUE, 0, :actor, :actor, CURRENT_TIMESTAMP, "
                 "CURRENT_TIMESTAMP)",
                 id=uuid7(),
                 company=first_id,
