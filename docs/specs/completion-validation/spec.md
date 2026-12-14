@@ -204,7 +204,7 @@
 | `inspection_result.follow_up` | 專案 | 登記複查結果與改善照片 | 專案工程師 |
 | `inspection_task.correct` | 專案 | 完成後更正結果文字、實測值與照片 | 現場工程師、專案工程師 |
 
-三個代碼都屬查核模組：專案內動作要先通過 `inspection.use`，再看專案角色（CMV-R16）。存取分類見 D14。預建角色的初始內容見 CMV-R16 與計畫 T1（規格設計）；既有資料庫的預建角色依 [DOM-R68](../domain-model/spec.md#需求) 不被覆寫，由 Admin 於角色編輯勾選。
+三個代碼都屬查核模組：專案內動作要先通過 `inspection.use`，再看專案角色（CMV-R16）。存取分類見 D14。預建角色的初始內容見 CMV-R16 與計畫 T1（規格設計）；既有資料庫的預建角色一般依 [DOM-R68](../domain-model/spec.md#需求) 不被覆寫，由 Admin 於角色編輯勾選；唯一例外是 #1064 列明的完整舊版預設集合，依 DOM-AC63 僅補已裁定的權限且逐角色寫入 `role.updated`，不修改自訂或未知集合。
 
 **稽核事件**（登記到 `audit-log` 事件目錄，規格設計）：`inspection_task.corrected`（`project_id`、Task、更正目標、前後值、更正者、時間）、`inspection_result.follow_up_registered`（`project_id`、Task、項次、複查結果、說明、照片數）。兩者都不是「每次都寫」的事件：更正無變動時直接拒絕，不呼叫稽核入口。作廢沿用 `project_inspection_item.updated`，不另寫新事件。
 
@@ -343,6 +343,8 @@
 - **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
 ## 變更紀錄
+
+- 規格澄清（#1064）：既有預建角色不覆寫原則保留；只對已知舊版預設集合套用負責人指定的精確補權例外，依[第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)。
 
 - 狀態更新（#983，協調者判斷，非負責人裁定）：計畫 T0～T11 已全部合併、#884 真後端走查通過，狀態由「已凍結」改為「已完成」並同步規格索引；#550 未定案不擋完成（見 CMV-Q19），不改任何需求或 AC。
 

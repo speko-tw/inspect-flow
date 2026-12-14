@@ -682,7 +682,7 @@ def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     assert set(_planning_index_columns(engine).values()) == {None}
     assert row_counts() == before
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, migration_revision)
     assert _planning_index_columns(engine) == expected
     assert row_counts() == before
     engine.dispose()
@@ -870,7 +870,7 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
     for table in indexes:
         assert remaining(table) == set(kept.values())
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, migration_revision)
     assert unique_indexes(engine) == dict.fromkeys(indexes, True)
     for table in indexes:
         assert remaining(table) == set(kept.values())
