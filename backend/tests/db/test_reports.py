@@ -305,9 +305,9 @@ def _commit_issue_with_photo(
     session.flush()
 
 
-def _synthetic_photo():
+def _synthetic_photo(color: str = "teal"):
     image = BytesIO()
-    Image.new("RGB", (24, 16), "teal").save(image, format="JPEG")
+    Image.new("RGB", (24, 16), color).save(image, format="JPEG")
     return image.getvalue()
 
 
@@ -859,26 +859,30 @@ def test_photo_blob_project_scope_and_rollback_cleanup(world, tmp_path):
     assert list(session.scalars(select(ReportPhotoBlob))) == []
 
 
+@pytest.mark.sqlite_only
 def test_photo_blob_acquire_rejects_external_sqlite_savepoint(world, tmp_path):
     session, actor, project, *_ = world
     engine = session.get_bind()
     storage = LocalStorage(tmp_path / "uploads")
     content = _synthetic_photo()
-    worker = Session(engine)
-    nested = worker.begin_nested()
-    with pytest.raises(
-        ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
-    ):
-        acquire_report_photo_blob(
-            worker,
-            storage,
-            project_id=project.id,
-            source_sha256=sha256(content).hexdigest(),
-            source_bytes=content,
-            actor_id=actor.id,
-        )
-    nested.rollback()
-    worker.close()
+    with Session(engine) as worker:
+        nested = worker.begin_nested()
+        try:
+            with pytest.raises(
+                ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
+            ):
+                acquire_report_photo_blob(
+                    worker,
+                    storage,
+                    project_id=project.id,
+                    source_sha256=sha256(content).hexdigest(),
+                    source_bytes=content,
+                    actor_id=actor.id,
+                )
+        finally:
+            if nested.is_active:
+                nested.rollback()
+            worker.rollback()
     assert list(storage.iter_keys()) == []
     assert (
         session.scalar(select(func.count()).select_from(ReportPhotoBlob)) == 0
@@ -886,6 +890,7 @@ def test_photo_blob_acquire_rejects_external_sqlite_savepoint(world, tmp_path):
 
 
 @pytest.mark.parametrize("remove_blob_file", [False, True])
+@pytest.mark.sqlite_only
 def test_existing_photo_blob_acquire_rejects_external_sqlite_savepoint(
     world, tmp_path, remove_blob_file
 ):
@@ -908,22 +913,24 @@ def test_existing_photo_blob_acquire_rejects_external_sqlite_savepoint(
         storage.delete(storage_key)
     before_keys = set(storage.iter_keys())
 
-    worker = Session(engine)
-    nested = worker.begin_nested()
-    with pytest.raises(
-        ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
-    ):
-        acquire_report_photo_blob(
-            worker,
-            storage,
-            project_id=project_id,
-            source_sha256=digest,
-            source_bytes=content,
-            actor_id=actor.id,
-        )
-    nested.rollback()
-    worker.rollback()
-    worker.close()
+    with Session(engine) as worker:
+        nested = worker.begin_nested()
+        try:
+            with pytest.raises(
+                ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
+            ):
+                acquire_report_photo_blob(
+                    worker,
+                    storage,
+                    project_id=project_id,
+                    source_sha256=digest,
+                    source_bytes=content,
+                    actor_id=actor.id,
+                )
+        finally:
+            if nested.is_active:
+                nested.rollback()
+            worker.rollback()
 
     assert set(storage.iter_keys()) == before_keys
     with Session(engine) as unchanged:
@@ -1075,7 +1082,10 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
     first_content = _synthetic_photo()
     _office_variant(world, first_ref.evidence_id, first_content)
     second_ref = _photo(world, first_report)
-    second_content = _synthetic_photo()
+    second_content = _synthetic_photo("orange")
+    first_digest = sha256(first_content).hexdigest()
+    second_digest = sha256(second_content).hexdigest()
+    assert first_digest != second_digest
     _office_variant(world, second_ref.evidence_id, second_content)
     second_report = _draft(world)
     session.add(
@@ -1104,12 +1114,12 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
     batch = [
         (
             first_ref.evidence_id,
-            sha256(first_content).hexdigest(),
+            first_digest,
             first_content,
         ),
         (
             second_ref.evidence_id,
-            sha256(second_content).hexdigest(),
+            second_digest,
             second_content,
         ),
     ]
@@ -1117,6 +1127,8 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
 
     def acquire(report_id, photos):
         with Session(engine) as worker:
+            worker.execute(text("SET LOCAL lock_timeout = '5s'"))
+            worker.execute(text("SET LOCAL statement_timeout = '10s'"))
             barrier.wait(timeout=10)
             create_issued_photo_references(
                 worker,
@@ -1136,10 +1148,7 @@ def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
         reverse.result(timeout=20)
 
     blobs = list(session.scalars(select(ReportPhotoBlob)))
-    assert {blob.sha256 for blob in blobs} == {
-        sha256(first_content).hexdigest(),
-        sha256(second_content).hexdigest(),
-    }
+    assert {blob.sha256 for blob in blobs} == {first_digest, second_digest}
     assert storage.restore_count == 2
     for blob in blobs:
         references = list(
@@ -1237,6 +1246,7 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
         }
 
 
+@pytest.mark.sqlite_only
 def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
     world, tmp_path
 ):
