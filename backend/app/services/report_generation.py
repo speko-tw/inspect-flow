@@ -139,39 +139,60 @@ def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
 def _demo_template(
     db: Session, storage: Storage, actor_id: UUID
 ) -> ReportTemplateVersion:
-    """確保內建合成樣板有不可變版本並存入現行 Storage。"""
-    template = db.scalar(
-        select(ReportTemplate).where(
-            ReportTemplate.project_id.is_(None),
-            ReportTemplate.name == _DEMO_TEMPLATE_NAME,
-        )
-    )
-    if template is None:
+    """只重用 active DOCX bytes 與內建 asset 完全相同的版本。"""
+    content = _DEMO_TEMPLATE_PATH.read_bytes()
+    asset_sha256 = hashlib.sha256(content).hexdigest()
+
+    for _ in range(8):
+        templates = db.scalars(
+            select(ReportTemplate)
+            .where(
+                ReportTemplate.project_id.is_(None),
+                ReportTemplate.name.like(f"{_DEMO_TEMPLATE_NAME}%"),
+            )
+            .order_by(ReportTemplate.name, ReportTemplate.id)
+        ).all()
+        for template in templates:
+            if template.active_version_id is None:
+                continue
+            version = db.get(ReportTemplateVersion, template.active_version_id)
+            if version is None or version.template_id != template.id:
+                continue
+            try:
+                active_content = read_global_template_docx(
+                    db,
+                    storage,
+                    template_id=template.id,
+                    version_id=version.id,
+                )
+            except ReportTemplateError:
+                continue
+            if hashlib.sha256(active_content).hexdigest() == asset_sha256:
+                return version
+
+        names = {template.name for template in templates}
+        suffix = 0
+        while True:
+            suffix += 1
+            name = (
+                _DEMO_TEMPLATE_NAME
+                if suffix == 1
+                else f"{_DEMO_TEMPLATE_NAME} (built-in {suffix})"
+            )
+            if name not in names:
+                break
         try:
             template, version = create_template_version(
                 db,
                 storage,
-                name=_DEMO_TEMPLATE_NAME,
-                content=_DEMO_TEMPLATE_PATH.read_bytes(),
+                name=name,
+                content=content,
                 actor_id=actor_id,
             )
         except ReportTemplateError as exc:
-            if exc.code != "TEMPLATE_NAME_CONFLICT":
-                raise
-            template = db.scalar(
-                select(ReportTemplate).where(
-                    ReportTemplate.project_id.is_(None),
-                    ReportTemplate.name == _DEMO_TEMPLATE_NAME,
-                )
-            )
-            if template is None:
-                raise
-            version = db.get(ReportTemplateVersion, template.active_version_id)
-            if version is None:
-                raise ReportTemplateError(
-                    "TEMPLATE_VERSION_NOT_FOUND"
-                ) from exc
-            return version
+            if exc.code == "TEMPLATE_NAME_CONFLICT":
+                continue
+            raise
         activate_template_version(
             db,
             template_id=template.id,
@@ -179,10 +200,7 @@ def _demo_template(
             actor_id=actor_id,
         )
         return version
-    version = db.get(ReportTemplateVersion, template.active_version_id)
-    if version is None:
-        raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
-    return version
+    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
 
 
 def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
@@ -306,7 +324,20 @@ def generate_report(
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
     now = utc_now()
-    template_version = _demo_template(db, storage, actor_id)
+    try:
+        template_version = _demo_template(db, storage, actor_id)
+    except OSError:
+        return GenerationFailure(
+            503,
+            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+            {"code": "STORAGE_UNAVAILABLE"},
+        )
+    except ReportTemplateError:
+        return GenerationFailure(
+            503,
+            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+            {"code": "INVALID_TEMPLATE"},
+        )
     report = create_draft(
         db,
         project_id=project_id,

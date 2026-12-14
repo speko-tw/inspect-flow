@@ -19,9 +19,15 @@ from app.models import (
     Report,
     ReportGenerationAttempt,
     ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
 )
 from app.services import report_generation as generation
 from app.services.report_pdf import PdfConversionError
+from app.services.report_templates import (
+    activate_template_version,
+    create_template_version,
+)
 from app.storage import LocalStorage
 from tests.db.conftest import create_root_user_with_company
 from tests.services.test_report_selection import _world
@@ -192,6 +198,123 @@ def test_generate_creates_fresh_report_attempt_and_downloads_both_files(
             AuditLog.event_type == "report.generation_failed"
         )
     ).all()
+
+
+def test_builtin_template_identity_survives_name_collision_and_active_change(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENTEMPLATE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    storage = LocalStorage(storage_root)
+    custom_docx = (
+        Path(__file__).parents[2]
+        / "tests"
+        / "fixtures"
+        / "report_templates"
+        / "demo.docx"
+    ).read_bytes()
+    collision, collision_version = create_template_version(
+        db_session,
+        storage,
+        name="InspectFlow R2 demonstration",
+        content=custom_docx,
+        actor_id=user.id,
+    )
+    activate_template_version(
+        db_session,
+        template_id=collision.id,
+        version_id=collision_version.id,
+        actor_id=user.id,
+    )
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+    url = f"/api/v1/projects/{world['project'].id}/reports:generate"
+    body = {"selections": _selections(world)}
+
+    first = client.post(url, json=body)
+    second = client.post(url, json=body)
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    first_report = db_session.get(Report, UUID(first.json()["report_id"]))
+    first_version = db_session.get(
+        ReportTemplateVersion, first_report.template_version_id
+    )
+    first_template = db_session.get(ReportTemplate, first_version.template_id)
+    assert first_template.id != collision.id
+    assert "InspectFlow R2 demonstration" in first_template.name
+    assert first_template.active_version_id == first_version.id
+    assert collision.active_version_id == collision_version.id
+
+    changed_version = create_template_version(
+        db_session,
+        storage,
+        name=first_template.name,
+        template_id=first_template.id,
+        content=custom_docx,
+        actor_id=user.id,
+    )[1]
+    activate_template_version(
+        db_session,
+        template_id=first_template.id,
+        version_id=changed_version.id,
+        actor_id=user.id,
+    )
+    db_session.commit()
+
+    third = client.post(url, json=body)
+    fourth = client.post(url, json=body)
+    assert third.status_code == 201, third.text
+    assert fourth.status_code == 201, fourth.text
+    third_report = db_session.get(Report, UUID(third.json()["report_id"]))
+    fourth_report = db_session.get(Report, UUID(fourth.json()["report_id"]))
+    third_version = db_session.get(
+        ReportTemplateVersion, third_report.template_version_id
+    )
+    fourth_version = db_session.get(
+        ReportTemplateVersion, fourth_report.template_version_id
+    )
+    fallback_template = db_session.get(
+        ReportTemplate, third_version.template_id
+    )
+    assert fallback_template.id != first_template.id
+    assert fallback_template.active_version_id == third_version.id
+    assert third_version.id == fourth_version.id
+    assert first_template.active_version_id == changed_version.id
+
+    asset_path = (
+        Path(__file__).parents[2] / "app" / "templates" / "report_demo.docx"
+    )
+    asset = asset_path.read_bytes()
+    with storage.open(UUID(third_version.docx_storage_key)) as source:
+        assert sha256(source.read()).digest() == sha256(asset).digest()
+    rendered = client.get(fourth.json()["downloads"]["docx"])
+    assert rendered.status_code == 200
+    with ZipFile(BytesIO(rendered.content)) as archive:
+        xml = "\n".join(
+            archive.read(name).decode("utf-8")
+            for name in archive.namelist()
+            if name.endswith(".xml")
+        )
+    assert "合成查核項目" in xml
+    assert "符合" in xml
+    assert "12.5" in xml
+    assert (
+        db_session.scalar(
+            select(ReportTemplate.id).where(
+                ReportTemplate.name == fallback_template.name
+            )
+        )
+        == fallback_template.id
+    )
 
 
 def test_missing_photo_returns_422_and_commits_failed_attempt_and_audit(
@@ -479,6 +602,62 @@ def test_storage_failure_cleans_generated_docx_and_commits_failure(
         is not None
     )
     assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_builtin_template_storage_failure_returns_503_before_attempt(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENTEMPLATEIO")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+
+    def fail_template_save(self, source):
+        raise OSError("synthetic initial template storage failure")
+
+    monkeypatch.setattr(LocalStorage, "save", fail_template_save)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "server.temporarily_unavailable",
+            "details": {"code": "STORAGE_UNAVAILABLE"},
+        }
+    }
+    reports = db_session.scalars(
+        select(Report).where(Report.project_id == world["project"].id)
+    ).all()
+    assert [report.id for report in reports] == [world["report"].id]
+    assert (
+        db_session.scalar(
+            select(ReportGenerationAttempt.id).where(
+                ReportGenerationAttempt.report_id == world["report"].id
+            )
+        )
+        is None
+    )
+    assert (
+        db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.event_type == "report.generation_failed"
+            )
+        )
+        is None
+    )
+    assert not db_session.scalars(
+        select(ReportTemplate.id).where(
+            ReportTemplate.name.like("InspectFlow R2 demonstration%")
+        )
+    ).all()
+    assert list(LocalStorage(storage_root).iter_keys()) == []
 
 
 def test_audit_failure_rolls_back_failed_attempt_and_template_files(
