@@ -428,7 +428,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
 | ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；主管改期數一致，前端白話呈現日期前後值。 | ALG-R33 |
-| ALG-AC33 | 產製 attempt 分別因缺／壞照片、PDF 轉換、Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在且沒有半成品。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R22、RPT-AC25 |
+| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R22、RPT-AC25 |
 
 ## 待釐清
 

@@ -9,13 +9,14 @@ from uuid import uuid4
 import pytest
 from alembic.config import Config
 from PIL import Image
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
+    AuditLog,
     Evidence,
     EvidenceVariant,
     InspectionPlan,
@@ -36,6 +37,8 @@ from app.models import (
     TaskInspectionItem,
     TaskRequirementSnapshot,
 )
+from app.services import audit as audit_service
+from app.services import report_generation as generation
 from app.services.report_photo_assets import (
     ReportPhotoBlobError,
     acquire_report_photo_blob,
@@ -190,6 +193,251 @@ def _issue(world, report, previous=None):
         # RPT-R15：同交易先釋放現行版索引，再登記新版。
         session.flush([previous])
     session.flush()
+
+
+def _report_generation_world(session, actor):
+    from tests.services.test_report_selection import _world as selection_world
+
+    return selection_world(session, actor)
+
+
+def _report_generation_selections(world):
+    return [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "result",
+            "source_record_id": world["result"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "measurement",
+            "source_record_id": world["measurement"].id,
+            "selected": True,
+        },
+    ]
+
+
+def _assert_report_generation_failure(
+    session, project_id, source_report_id, *, error_code, snapshot_expected
+):
+    session.commit()
+    engine = session.get_bind()
+    with Session(engine) as verify:
+        reports = verify.scalars(
+            select(Report).where(
+                Report.project_id == project_id,
+                Report.id != source_report_id,
+            )
+        ).all()
+        assert len(reports) == 1
+        report = reports[0]
+        attempts = verify.scalars(
+            select(ReportGenerationAttempt).where(
+                ReportGenerationAttempt.report_id == report.id
+            )
+        ).all()
+        assert len(attempts) == 1
+        attempt = attempts[0]
+        events = verify.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == report.id,
+            )
+        ).all()
+        assert len(events) == 1
+        assert events[0].project_id == project_id
+        assert events[0].created_by == report.created_by
+        assert events[0].before is None
+        assert events[0].after == {
+            "attempt_id": str(attempt.id),
+            "error_code": error_code,
+        }
+        assert report.status == "DRAFT"
+        assert report.preview_docx_storage_key is None
+        assert report.preview_pdf_storage_key is None
+        assert attempt.status == "FAILED"
+        assert attempt.error_code == error_code
+        if snapshot_expected:
+            assert report.snapshot_id is not None
+            assert attempt.snapshot_id == report.snapshot_id
+            assert verify.get(ReportSnapshot, report.snapshot_id) is not None
+        else:
+            assert report.snapshot_id is None
+            assert attempt.snapshot_id is None
+            assert (
+                verify.scalar(
+                    select(ReportSnapshot.id).where(
+                        ReportSnapshot.report_id == report.id
+                    )
+                )
+                is None
+            )
+        return report.id
+
+
+def test_report_generation_view_model_failure_persists_on_database_backend(
+    world, tmp_path, monkeypatch
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage = LocalStorage(tmp_path / "uploads")
+    view_model_calls = 0
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+
+    def fail_view_model(*args, **kwargs):
+        nonlocal view_model_calls
+        view_model_calls += 1
+        raise generation.ReportGenerationError("GENERATION_FAILED")
+
+    monkeypatch.setattr(generation, "build_report_view_model", fail_view_model)
+    result = generation.generate_report(
+        session,
+        storage,
+        project_id=selections["project"].id,
+        actor_id=actor.id,
+        selections=_report_generation_selections(selections),
+    )
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert view_model_calls == 1
+    assert result.status_code == 503
+    assert result.details == {"code": "GENERATION_FAILED"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="GENERATION_FAILED",
+        snapshot_expected=False,
+    )
+
+
+def test_report_generation_snapshot_check_failure_persists_on_database_backend(
+    world, tmp_path, monkeypatch, caplog
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage = LocalStorage(tmp_path / "uploads")
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+
+    check_attempts = 0
+
+    def violate_snapshot_check(target, flush_context, instances):
+        nonlocal check_attempts
+        for snapshot in target.new:
+            if isinstance(snapshot, ReportSnapshot):
+                check_attempts += 1
+                snapshot.form_revision = 0
+
+    event.listen(Session, "before_flush", violate_snapshot_check)
+    try:
+        result = generation.generate_report(
+            session,
+            storage,
+            project_id=selections["project"].id,
+            actor_id=actor.id,
+            selections=_report_generation_selections(selections),
+        )
+    finally:
+        event.remove(Session, "before_flush", violate_snapshot_check)
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert check_attempts == 1
+    assert "error_type=IntegrityError" in caplog.text
+    assert result.status_code == 503
+    assert result.details == {"code": "GENERATION_FAILED"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="GENERATION_FAILED",
+        snapshot_expected=False,
+    )
+
+
+def test_pdf_and_delete_failure_persist_on_database_backend(
+    world, tmp_path, monkeypatch, caplog
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage_root = tmp_path / "uploads"
+    storage = LocalStorage(storage_root)
+    original_save = LocalStorage.save
+    saved_keys = []
+    save_count = 0
+    deleted_keys = []
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+
+    def fail_pdf_save(self, source):
+        nonlocal save_count
+        save_count += 1
+        if save_count == 3:
+            raise OSError("synthetic PDF save failure")
+        key = original_save(self, source)
+        saved_keys.append(key)
+        return key
+
+    def fail_delete(self, key):
+        deleted_keys.append(key)
+        raise OSError("synthetic artifact delete failure")
+
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+    monkeypatch.setattr(LocalStorage, "save", fail_pdf_save)
+    monkeypatch.setattr(LocalStorage, "delete", fail_delete)
+    result = generation.generate_report(
+        session,
+        storage,
+        project_id=selections["project"].id,
+        actor_id=actor.id,
+        selections=_report_generation_selections(selections),
+    )
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert save_count == 3
+    assert result.status_code == 503
+    assert result.details == {"code": "STORAGE_UNAVAILABLE"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="STORAGE_UNAVAILABLE",
+        snapshot_expected=True,
+    )
+    assert len(saved_keys) == 2
+    orphan_key = saved_keys[-1]
+    assert deleted_keys == [orphan_key]
+    assert str(orphan_key) in caplog.text
+    assert (storage_root / str(orphan_key)).is_file()
+    assert set(storage.iter_keys()) == set(saved_keys)
 
 
 def _photo(world, report):
@@ -1233,17 +1481,10 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
     with pytest.raises(RuntimeError, match="cannot downgrade shared"):
         command.downgrade(config, "b1034c0a1d2e")
 
-    expected_revision = (
-        initial_revision
-        if engine.dialect.name == "postgresql"
-        else "c204d5e6f7a8"
-    )
     with engine.connect() as connection:
-        # 本案 migration 設定下，PostgreSQL 會整體回滾；
-        # SQLite 會保留先前已完成的 revision stamp。
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == expected_revision
+            == initial_revision
         )
     with Session(engine) as unchanged:
         assert unchanged.get(ReportPhotoBlob, blob_id) is not None
@@ -1290,6 +1531,11 @@ def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
     blob_only.issued = True
     session.commit()
     engine = session.get_bind()
+    with engine.connect() as connection:
+        initial_revision = connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+    assert initial_revision is not None
     blob_id = blob.id
     refs = (legacy_and_blob.id, blob_only.id)
     storage_key = blob.storage_key
@@ -1314,7 +1560,7 @@ def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "c204d5e6f7a8"
+            == initial_revision
         )
         assert (
             connection.scalar(

@@ -11,9 +11,11 @@ from zipfile import ZipFile
 from docx import Document
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.cli.integrity_report import build_report as build_integrity_report
 from app.models import (
     AuditLog,
     Report,
@@ -670,6 +672,200 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     assert report.preview_pdf_storage_key is None
 
 
+def test_view_model_failure_commits_failed_attempt_and_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENVMFAIL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    view_model_calls = 0
+
+    def fail_view_model(*args, **kwargs):
+        nonlocal view_model_calls
+        view_model_calls += 1
+        raise generation.ReportGenerationError("GENERATION_FAILED")
+
+    monkeypatch.setattr(generation, "build_report_view_model", fail_view_model)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert view_model_calls == 1
+    assert response.json()["error"]["details"] == {"code": "GENERATION_FAILED"}
+    report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.snapshot_id is None
+    assert attempt.status == "FAILED"
+    assert attempt.snapshot_id is None
+    events = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed",
+            AuditLog.entity_id == report.id,
+        )
+    ).all()
+    assert len(events) == 1
+    assert events[0].after == {
+        "attempt_id": str(attempt.id),
+        "error_code": "GENERATION_FAILED",
+    }
+    assert (
+        db_session.scalar(
+            select(ReportSnapshot.id).where(
+                ReportSnapshot.report_id == report.id
+            )
+        )
+        is None
+    )
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_snapshot_serialization_failure_commits_failed_attempt_and_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENJSONFAIL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    original_builder = generation.build_report_view_model
+
+    def unserializable_snapshot(*args, **kwargs):
+        view_model = original_builder(*args, **kwargs)
+        view_model["unexpected"] = object()
+        return view_model
+
+    monkeypatch.setattr(
+        generation, "build_report_view_model", unserializable_snapshot
+    )
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"code": "GENERATION_FAILED"}
+    report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert attempt.status == "FAILED"
+    assert attempt.snapshot_id is None
+    assert report.snapshot_id is None
+    assert (
+        len(
+            db_session.scalars(
+                select(AuditLog.id).where(
+                    AuditLog.event_type == "report.generation_failed",
+                    AuditLog.entity_id == report.id,
+                )
+            ).all()
+        )
+        == 1
+    )
+    assert (
+        db_session.scalar(
+            select(ReportSnapshot.id).where(
+                ReportSnapshot.report_id == report.id
+            )
+        )
+        is None
+    )
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_snapshot_check_failure_keeps_outer_session_usable(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENCHECKFAIL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+
+    def violate_snapshot_check(session, flush_context, instances):
+        for snapshot in session.new:
+            if isinstance(snapshot, ReportSnapshot):
+                snapshot.form_revision = 0
+
+    event.listen(Session, "before_flush", violate_snapshot_check)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{world['project'].id}/reports:generate",
+            json={"selections": _selections(world)},
+        )
+    finally:
+        event.remove(Session, "before_flush", violate_snapshot_check)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"code": "GENERATION_FAILED"}
+    report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.snapshot_id is None
+    assert attempt.status == "FAILED"
+    assert attempt.snapshot_id is None
+    assert (
+        len(
+            db_session.scalars(
+                select(AuditLog.id).where(
+                    AuditLog.event_type == "report.generation_failed",
+                    AuditLog.entity_id == report.id,
+                )
+            ).all()
+        )
+        == 1
+    )
+    assert (
+        db_session.scalar(
+            select(ReportSnapshot.id).where(
+                ReportSnapshot.report_id == report.id
+            )
+        )
+        is None
+    )
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
 def test_corrupt_photo_returns_problem_id_and_commits_audit(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
@@ -776,6 +972,86 @@ def test_storage_failure_cleans_generated_docx_and_commits_failure(
         is not None
     )
     assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_pdf_save_and_artifact_delete_failure_still_commits_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path, caplog
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENCLEANFAIL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    original_save = LocalStorage.save
+    saved_keys = []
+    deleted_keys = []
+    calls = 0
+
+    def fail_pdf(self, source):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise OSError("synthetic PDF save failure")
+        key = original_save(self, source)
+        saved_keys.append(key)
+        return key
+
+    def fail_delete(self, key):
+        deleted_keys.append(key)
+        raise OSError("synthetic artifact delete failure")
+
+    monkeypatch.setattr(LocalStorage, "save", fail_pdf)
+    monkeypatch.setattr(LocalStorage, "delete", fail_delete)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert calls == 3
+    assert response.json()["error"]["details"] == {
+        "code": "STORAGE_UNAVAILABLE"
+    }
+    report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert attempt.status == "FAILED"
+    assert (
+        len(
+            db_session.scalars(
+                select(AuditLog.id).where(
+                    AuditLog.event_type == "report.generation_failed",
+                    AuditLog.entity_id == report.id,
+                )
+            ).all()
+        )
+        == 1
+    )
+    assert len(saved_keys) == 2
+    assert set(LocalStorage(storage_root).iter_keys()) == set(saved_keys)
+    orphan_key = saved_keys[-1]
+    assert deleted_keys == [orphan_key]
+    assert str(orphan_key) in caplog.text
+    assert (storage_root / str(orphan_key)).is_file()
+    assert report.preview_docx_storage_key is None
+    assert report.preview_pdf_storage_key is None
+    database_path = Path(str(db_session.get_bind().url.database))
+    integrity = build_integrity_report(database_path, storage_root)
+    assert str(orphan_key) in {
+        item["key"] for item in integrity["orphans"]["files"]
+    }
 
 
 def test_builtin_template_storage_failure_returns_503_before_attempt(

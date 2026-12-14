@@ -162,8 +162,13 @@ def _forget_key(db: Session, storage: Storage, key: UUID) -> None:
 
 def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
     for key in keys:
-        storage.delete(key)
-        _forget_key(db, storage, key)
+        try:
+            storage.delete(key)
+        except OSError:
+            # RPT-R22：清理失敗不得遮蔽產製錯誤，UUID 留供完整性盤點。
+            logger.exception("報告產物清理失敗，殘檔 UUID=%s", key)
+        else:
+            _forget_key(db, storage, key)
 
 
 def _demo_template(
@@ -404,29 +409,56 @@ def generate_report(
     db.flush()
     start_preview(report, attempt)
 
-    view_model = build_report_view_model(
-        db,
-        report.id,
-        generated_by=actor_id,
-        generated_at=now,
-    )
-    snapshot_id = uuid4()
-    view_model["report"]["snapshot_id"] = str(snapshot_id)
-    snapshot_sha256 = _snapshot_hash(view_model)
-    snapshot = ReportSnapshot(
-        id=snapshot_id,
-        report_id=report.id,
-        form_revision=report.form_revision,
-        source_revision_hash=view_model["source_revision_hash"],
-        data_snapshot_json=view_model,
-        snapshot_sha256=snapshot_sha256,
-        created_by=actor_id,
-        updated_by=actor_id,
-    )
-    db.add(snapshot)
-    db.flush()
-    report.snapshot_id = snapshot.id
-    attempt.snapshot_id = snapshot.id
+    try:
+        # RPT-R22：快照失敗只回滾此範圍，保留外層 attempt 與失敗稽核。
+        with db.begin_nested():
+            view_model = build_report_view_model(
+                db,
+                report.id,
+                generated_by=actor_id,
+                generated_at=now,
+            )
+            snapshot_id = uuid4()
+            view_model["report"]["snapshot_id"] = str(snapshot_id)
+            snapshot_sha256 = _snapshot_hash(view_model)
+            snapshot = ReportSnapshot(
+                id=snapshot_id,
+                report_id=report.id,
+                form_revision=report.form_revision,
+                source_revision_hash=view_model["source_revision_hash"],
+                data_snapshot_json=view_model,
+                snapshot_sha256=snapshot_sha256,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            db.add(snapshot)
+            db.flush()
+            report.snapshot_id = snapshot.id
+            attempt.snapshot_id = snapshot.id
+    except Exception as exc:
+        error_code = (
+            exc.code
+            if isinstance(exc, ReportGenerationError)
+            else "GENERATION_FAILED"
+        )
+        photo_ids = (
+            exc.photo_ids if isinstance(exc, ReportGenerationError) else ()
+        )
+        logger.error(
+            "報告快照建立失敗 report_id=%s error_type=%s",
+            report.id,
+            type(exc).__name__,
+        )
+        _record_failure(
+            db,
+            report,
+            attempt,
+            actor_id=actor_id,
+            error_code=error_code,
+            photo_ids=photo_ids,
+            now=utc_now(),
+        )
+        return _failure_response(error_code, photo_ids)
 
     generated_keys: list[UUID] = []
     try:

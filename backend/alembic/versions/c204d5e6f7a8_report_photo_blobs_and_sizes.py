@@ -17,7 +17,7 @@ from sqlalchemy import CheckConstraint
 from alembic import op
 
 revision = "c204d5e6f7a8"
-down_revision = "b1034c0a1d2e"
+down_revision = "a64b82e1f309"
 branch_labels = None
 depends_on = None
 
