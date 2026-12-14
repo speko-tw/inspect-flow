@@ -83,6 +83,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectTask,
   ROUTES.projectTaskEdit,
   ROUTES.projectProgress,
+  ROUTES.projectReports,
   ROUTES.projectProgressTask,
   ROUTES.projectItemChange,
 ]
@@ -295,6 +296,10 @@ const PROJECT_ROUTES = (
     <Route
       element={<ProjectSectionPage section="progress" />}
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
+    />
+    <Route
+      element={<ProjectSectionPage section="reports" />}
+      path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
     />
     <Route
       element={<ProjectSectionPage section="progress" />}

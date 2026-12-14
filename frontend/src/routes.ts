@@ -270,6 +270,11 @@ export const ROUTES = {
     title: PAGE_TITLES.projectProgress,
     permission: 'project-access',
   },
+  projectReports: {
+    path: '/projects/:projectId/reports',
+    title: PAGE_TITLES.projectReports,
+    permission: 'project-access',
+  },
   projectProgressTask: {
     path: '/projects/:projectId/progress/tasks/:taskId',
     title: PAGE_TITLES.projectTask,

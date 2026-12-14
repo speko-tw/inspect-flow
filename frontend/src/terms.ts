@@ -50,6 +50,7 @@ export const PAGE_TITLES = {
   projectZoneNew: '新增分區',
   projectPlanning: '計畫與任務',
   projectProgress: '進度',
+  projectReports: '報告',
   projectTask: '任務詳情',
   projectItemChange: '修改專案查核項目',
 } as const
