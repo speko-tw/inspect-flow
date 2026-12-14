@@ -1028,11 +1028,36 @@ export default function ProjectTemplatesPage({
                               >
                                 單一項目：{item.title}
                                 {isAlreadyApplied(item, projectItemNames)
-                                  ? '（已套用）'
+                                  ? isInactiveConflict(item)
+                                    ? '（已停用）'
+                                    : '（已套用）'
                                   : ''}
                               </option>
                             ))}
                           </select>
+                          {/* TPL-R28：停用選項仍須在下拉旁保留補救入口。 */}
+                          {templates
+                            .filter((item) =>
+                              isAlreadyApplied(item, projectItemNames),
+                            )
+                            .map((item) => (
+                              <p
+                                className="tpl-conflict-hint muted-text"
+                                key={item.id}
+                              >
+                                {item.title}：
+                                {isInactiveConflict(item) ? (
+                                  <>
+                                    同名項目已停用，可在已停用清單恢復{' '}
+                                    <Link to={projectItemsPath}>
+                                      前往已停用清單
+                                    </Link>
+                                  </>
+                                ) : (
+                                  '專案已有同名項目，需要第二份請先改名'
+                                )}
+                              </p>
+                            ))}
                         </>
                       ) : (
                         <>

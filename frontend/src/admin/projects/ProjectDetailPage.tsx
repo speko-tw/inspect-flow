@@ -238,6 +238,7 @@ function ProjectMembersSection({
   const [batchRoleError, setBatchRoleError] = useState('')
   const batchRoleErrorRef = useRef<HTMLParagraphElement | null>(null)
   const [batchRoleNotice, setBatchRoleNotice] = useState('')
+  const batchRoleNoticeRef = useRef<HTMLParagraphElement | null>(null)
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
   const [batchRoleId, setBatchRoleId] = useState('')
   const [batchRevokeOpen, setBatchRevokeOpen] = useState(false)
@@ -318,6 +319,13 @@ function ProjectMembersSection({
   useEffect(() => {
     if (batchRoleError) revealMemberAlert(batchRoleErrorRef.current)
   }, [batchRoleError])
+
+  useEffect(() => {
+    if (!batchRoleNotice) return
+    // UDS-R18：成功會卸載批次列，結果接手消失的觸發鈕焦點。
+    revealElement(batchRoleNoticeRef.current)
+    batchRoleNoticeRef.current?.focus({ preventScroll: true })
+  }, [batchRoleNotice])
 
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
 
@@ -975,7 +983,12 @@ function ProjectMembersSection({
         <>
           <h3>成員列表</h3>
           {batchRoleNotice && (
-            <p className="notice-success" role="status">
+            <p
+              ref={batchRoleNoticeRef}
+              className="notice-success"
+              role="status"
+              tabIndex={-1}
+            >
               {batchRoleNotice}
             </p>
           )}
@@ -1137,7 +1150,9 @@ function ProjectMembersSection({
                               ? `inactive-member-${member.id}`
                               : undefined
                           }
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            // UDS-R33：對象一變就撤銷舊確認，避免沿用危險操作。
+                            setBatchRevokeOpen(false)
                             setSelectedMemberIds((current) =>
                               event.target.checked
                                 ? [...current, member.user_id]
@@ -1145,7 +1160,7 @@ function ProjectMembersSection({
                                     (id) => id !== member.user_id,
                                   ),
                             )
-                          }
+                          }}
                           type="checkbox"
                           value={member.user_id}
                         />

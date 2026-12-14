@@ -1574,3 +1574,52 @@ it('B4a UDS-R34 單選超過四個使用下拉，選擇後仍送單項契約', a
     }),
   )
 })
+
+it('TPL-AC32：超過四個選項的下拉區分停用與啟用同名並保留恢復入口', async () => {
+  const templates = Array.from({ length: 4 }, (_, index) => ({
+    ...TEMPLATE,
+    id: `choice-${index}`,
+    title: `候選項目 ${index + 1}`,
+  }))
+  mockApi({
+    templates,
+    projectItems: [
+      { ...PROJECT_ITEM, title: '候選項目 1', is_active: false },
+      { ...PROJECT_ITEM, id: 'copy-2', title: '候選項目 2', is_active: true },
+    ],
+  })
+  renderPage()
+  await chooseSystem('候選項目 1')
+  const select = screen.getByRole('combobox', { name: '要套用什麼' })
+  expect(within(select).getAllByRole('option')).toHaveLength(5)
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 1（已停用）',
+    }),
+  ).toBeDisabled()
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 2（已套用）',
+    }),
+  ).toBeDisabled()
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 3',
+    }),
+  ).toBeEnabled()
+  const choices = select.parentElement!
+  expect(
+    within(choices).getByText(
+      /候選項目 1：同名項目已停用，可在已停用清單恢復/,
+    ),
+  ).toBeVisible()
+  expect(
+    within(choices).getByText(
+      '候選項目 2：專案已有同名項目，需要第二份請先改名',
+    ),
+  ).toBeVisible()
+  const link = within(choices).getByRole('link', { name: '前往已停用清單' })
+  expect(link).toHaveAttribute('href', '/projects/project-1/inspection-items')
+  fireEvent.click(link)
+  expect(await screen.findByText('PROJECT_DETAIL')).toBeVisible()
+})

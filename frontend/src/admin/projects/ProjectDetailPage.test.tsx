@@ -73,10 +73,12 @@ function renderMembers(
   bobRoleIds = ['role-a'],
   active = true,
   reloadGate?: Deferred<void>,
+  extraMembers: ReturnType<typeof createMember>[] = [],
 ) {
   const members = [
     createMember('user-1', 'anna.deng', ['role-a']),
     createMember('user-2', 'bob.lin', bobRoleIds),
+    ...extraMembers,
   ]
   members[1].is_active = active
   const calls: Array<{ method: string; path: string; body: string }> = []
@@ -337,3 +339,74 @@ it('B4a 勾選才顯示批次列；撤權先確認，Esc 不呼叫寫入 API', a
   fireEvent.click(selection)
   expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
 })
+
+// UDS-R18：成功後批次列卸載，結果必須接住鍵盤使用者的焦點。
+it.each(['assign', 'revoke'] as const)(
+  '批次 %s 成功後結果捲入視窗並接手焦點',
+  async (action) => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    renderMembers(false, ['role-a', 'role-b'])
+    fireEvent.click(await screen.findByRole('checkbox', { name: /bob.lin/ }))
+    fireEvent.change(screen.getByLabelText('批次角色'), {
+      target: { value: 'role-a' },
+    })
+    const toolbar = screen.getByRole('region', { name: '批次角色操作' })
+    const trigger = within(toolbar).getByRole('button', {
+      name: action === 'assign' ? '批次指派角色' : '批次收回角色',
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+    if (action === 'revoke') {
+      const confirm = within(toolbar).getByRole('button', {
+        name: '確認收回角色',
+      })
+      confirm.focus()
+      fireEvent.click(confirm)
+    }
+    const result = await screen.findByRole('status')
+    expect(result).toHaveTextContent(
+      action === 'assign' ? '指派角色「檢視者」' : '收回角色「檢視者」',
+    )
+    await waitFor(() => expect(result).toHaveFocus())
+    expect(scrollIntoView.mock.contexts).toContain(result)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
+  },
+)
+
+it.each(['清空', '增加對象'] as const)(
+  '收回確認後%s選取集合，必須重新開啟確認',
+  async (change) => {
+    const { calls } = renderMembers(
+      false,
+      ['role-a', 'role-b'],
+      true,
+      undefined,
+      [createMember('user-3', 'charlie.lin', ['role-a', 'role-b'])],
+    )
+    const selection = await screen.findByRole('checkbox', { name: /bob.lin/ })
+    fireEvent.click(selection)
+    fireEvent.change(screen.getByLabelText('批次角色'), {
+      target: { value: 'role-a' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '批次收回角色' }))
+    expect(screen.getByRole('group', { name: '收回專案角色' })).toBeVisible()
+    if (change === '清空') {
+      fireEvent.click(selection)
+      fireEvent.click(selection)
+    } else {
+      fireEvent.click(screen.getByRole('checkbox', { name: /charlie.lin/ }))
+    }
+    expect(screen.queryByRole('group', { name: '收回專案角色' })).toBeNull()
+    expect(screen.getByLabelText('批次角色')).toBeEnabled()
+    expect(
+      calls.filter((call) => call.path.endsWith('/members:batch-roles')),
+    ).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '批次收回角色' }))
+    expect(screen.getByRole('group', { name: '收回專案角色' })).toBeVisible()
+  },
+)
