@@ -691,17 +691,7 @@ describe('admin user and company pages', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual([
-      '總覽',
-      '任務',
-      '專案',
-      '範本',
-      '帳號',
-      '公司',
-      '工項類別',
-      '角色',
-      '紀錄',
-    ])
+    ).toEqual(['總覽', '任務', '專案', '範本', '帳號', '公司', '角色', '紀錄'])
     expect(within(nav).getByRole('link', { name: '帳號' })).toHaveAttribute(
       'href',
       '/accounts',

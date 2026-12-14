@@ -321,20 +321,6 @@ describe('AppHeader', () => {
     ).toEqual(['帳號', '公司', '角色', '紀錄'])
   })
 
-  it('管理者的預設管理選單含「工項類別」並連到工項類別頁', () => {
-    renderHeader(ADMIN)
-    fireEvent.click(screen.getByRole('button', { name: /管理/ }))
-    const menu = screen.getByRole('group', { name: '管理' })
-    expect(
-      within(menu)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(['帳號', '公司', '工項類別', '角色', '紀錄'])
-    expect(
-      within(menu).getByRole('link', { name: '工項類別' }),
-    ).toHaveAttribute('href', '/work-categories')
-  })
-
   it('管理項目為空時不顯示管理入口，主導覽依固定順序呈現', () => {
     renderHeader(ADMIN, {
       navItems: [

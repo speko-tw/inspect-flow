@@ -1,7 +1,7 @@
-"""公司廠商基本資料、工項類別與聯絡窗口端點（DOM-R48、R85～R87）。
+"""公司廠商基本資料與聯絡窗口端點（DOM-R48、R85、R88～R91）。
 
 沿用公司管理的 Admin 授權與子資源風格（同 ``report-profile``）：
-每一塊資料各自一個子資源，聯絡窗口與工項類別用 ``PUT`` 整批取代，
+每一塊資料各自一個子資源，聯絡窗口用 ``PUT`` 整批取代，
 讓「恰好一位主要窗口」與稽核前後值都在同一個交易內完成。
 """
 
@@ -18,15 +18,12 @@ from app.auth.access import require_admin
 from app.auth.dependencies import get_db
 from app.models import Company, CompanyContact
 from app.models.company import InvalidProfileFieldError
-from app.models.work_category import WorkCategory
 from app.services.company_vendor import (
     ContactInput,
     check_vendor_requirements,
     find_tax_id_duplicates,
-    list_company_work_categories,
     list_contacts,
     replace_contacts,
-    set_company_work_categories,
     update_vendor_profile,
 )
 
@@ -38,7 +35,6 @@ router = APIRouter(
 
 # 傳輸層上限：高於各欄位的領域上限，讓領域檢查自己回報超長。
 _TEXT_MAX = 4096
-_CATEGORY_IDS_MAX = 200
 
 
 class _Body(BaseModel):
@@ -51,28 +47,14 @@ class VendorProfileRequest(_Body):
     vendor_code: str | None = Field(default=None, max_length=_TEXT_MAX)
     erp_vendor_code: str | None = Field(default=None, max_length=_TEXT_MAX)
     remarks: str | None = Field(default=None, max_length=_TEXT_MAX * 2)
+    work_scope: str | None = Field(default=None)
 
 
 class VendorProfileResponse(BaseModel):
     vendor_code: str | None
     erp_vendor_code: str | None
     remarks: str | None
-
-
-class WorkCategoryRef(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    name: str
-    code: str
-
-
-class CompanyWorkCategoriesRequest(_Body):
-    work_category_ids: list[UUID] = Field(max_length=_CATEGORY_IDS_MAX)
-
-
-class CompanyWorkCategoriesResponse(BaseModel):
-    items: list[WorkCategoryRef]
+    work_scope: str | None
 
 
 class ContactBody(_Body):
@@ -138,20 +120,13 @@ def _vendor_response(company: Company) -> VendorProfileResponse:
         vendor_code=company.vendor_code,
         erp_vendor_code=company.erp_vendor_code,
         remarks=company.remarks,
+        work_scope=company.work_scope,
     )
 
 
 def _contacts_response(rows: list[CompanyContact]) -> ContactsResponse:
     return ContactsResponse(
         items=[ContactResponse.model_validate(row) for row in rows]
-    )
-
-
-def _categories_response(
-    rows: list[WorkCategory],
-) -> CompanyWorkCategoriesResponse:
-    return CompanyWorkCategoriesResponse(
-        items=[WorkCategoryRef.model_validate(row) for row in rows]
     )
 
 
@@ -182,31 +157,6 @@ def patch_vendor_profile(
     except InvalidProfileFieldError as exc:
         raise _field_error(exc) from exc
     return _vendor_response(company)
-
-
-@router.get("/{company_id}/work-categories")
-def get_company_work_categories(
-    company_id: UUID,
-    db: Session = Depends(get_db, scope="function"),  # noqa
-) -> CompanyWorkCategoriesResponse:
-    """DOM-R87：公司目前的工項類別。"""
-    company = _get_company(db, company_id)
-    return _categories_response(list_company_work_categories(db, company))
-
-
-@router.put("/{company_id}/work-categories")
-def put_company_work_categories(
-    company_id: UUID,
-    body: CompanyWorkCategoriesRequest,
-    db: Session = Depends(get_db, scope="function"),  # noqa
-) -> CompanyWorkCategoriesResponse:
-    """DOM-R87：以完整集合取代；不存在或重複的工項類別回 422。"""
-    company = _get_company(db, company_id)
-    try:
-        rows = set_company_work_categories(db, company, body.work_category_ids)
-    except InvalidProfileFieldError as exc:
-        raise _field_error(exc) from exc
-    return _categories_response(rows)
 
 
 @router.get("/{company_id}/contacts")

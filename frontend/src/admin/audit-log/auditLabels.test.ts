@@ -42,6 +42,13 @@ describe('稽核事件白話對照', () => {
     expect(eventLabel(auditLogEntryFixture({ event_type: 'x.unknown' }))).toBe(
       UNKNOWN_EVENT_LABEL,
     )
+    expect(
+      eventLabel(
+        auditLogEntryFixture({
+          event_type: 'company.work_categories_updated',
+        }),
+      ),
+    ).toBe(UNKNOWN_EVENT_LABEL)
   })
 
   it('對象優先顯示事件快照名稱，不使用目前人員清單名稱', () => {
