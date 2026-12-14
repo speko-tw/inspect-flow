@@ -14,15 +14,18 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches
-from docx.table import _Row
+from docx.table import Table, _Row
+from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from PIL import Image
 
 from app.report_template_syntax import (
     BLOCK_RE,
+    FIELD_RE,
     SMART_QUOTES,
     TemplatePackageError,
     TemplateSyntaxError,
+    _container_blocks,
     parse_template,
 )
 from app.services.report_docx_template import build_mvp_template
@@ -92,12 +95,20 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
         )
 
 
-def _row_paragraphs(row):
+def _row_cells(row):
+    # RPT-R05：續接格指回根格；只處理本列擁有的根格，避免重解來源文字。
     seen = set()
     for cell in row.cells:
-        if cell._tc not in seen:
+        if cell._tc.getparent() is row._tr and cell._tc not in seen:
             seen.add(cell._tc)
-            yield from cell.paragraphs
+            yield cell
+
+
+def _row_paragraphs(row):
+    for cell in _row_cells(row):
+        for element in _container_blocks(cell._element):
+            if element.tag == qn("w:p"):
+                yield Paragraph(element, cell)
 
 
 def _render_table(table, context, fields, photos, preview):
@@ -117,26 +128,29 @@ def _render_table(table, context, fields, photos, preview):
                 child for current in contexts for child in expand(current)
             ]
         # 複查只投影本報告已收錄的不符合項次，不能重新讀取來源補入。
-        if any(name in text for name in ("{{缺失項次}}", "{{缺失說明}}")):
+        names = {m.group(1).strip() for m in FIELD_RE.finditer(text)}
+        if names & {"缺失項次", "缺失說明"}:
             contexts = [c for c in contexts if c.point and failed(c.point)]
         for current in contexts:
             clone = deepcopy(element)
             element.addprevious(clone)
             rendered = _Row(clone, table)
-            seen = set()
-            for cell in rendered.cells:
-                if id(cell._tc) in seen:
-                    continue
-                seen.add(id(cell._tc))
+            for cell in _row_cells(rendered):
                 _render_container(cell, current, fields, photos, preview)
         table._tbl.remove(element)
 
 
 def _render_container(container, context, fields, photos, preview):
-    for paragraph in container.paragraphs:
-        _render_paragraph(paragraph, context, fields, photos, preview)
-    for table in container.tables:
-        _render_table(table, context, fields, photos, preview)
+    # RPT-R06／R08：沿用 T4 的透明容器走訪，驗證接受的區塊均須渲染。
+    for element in list(_container_blocks(container._element)):
+        if element.tag == qn("w:p"):
+            _render_paragraph(
+                Paragraph(element, container), context, fields, photos, preview
+            )
+        elif element.tag == qn("w:tbl"):
+            _render_table(
+                Table(element, container), context, fields, photos, preview
+            )
 
 
 def _render_paragraph(paragraph, context, fields, photos, preview):

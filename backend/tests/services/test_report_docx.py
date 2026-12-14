@@ -8,6 +8,8 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from PIL import Image
 
 from app.report_template_syntax import parse_template
@@ -548,3 +550,126 @@ def test_required_display_override_cannot_clear_the_identifier(world):
     model["report"]["text_fields"] = {"header.project.name": ""}
     with pytest.raises(ReportRenderError, match="REQUIRED_FIELD_EMPTY"):
         render_report_docx(model, photo_bytes=images)
+
+
+@pytest.mark.parametrize("field", ["缺失項次", "缺失說明"])
+@pytest.mark.parametrize("split_runs", [False, True])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_deficiency_rows_use_parsed_spaced_fields(
+    world, field, split_runs, wrapped
+):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    paragraph = document.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    paragraph.add_run("{{#項次}}")
+    marker = "{{ " + field + " }}"
+    if split_runs:
+        paragraph.add_run(marker[:5]).bold = True
+        paragraph.add_run(marker[5:]).italic = True
+    else:
+        paragraph.add_run(marker)
+    paragraph.add_run("{{/項次}}")
+    if wrapped:
+        wrapper = OxmlElement("w:sdt")
+        content = OxmlElement("w:sdtContent")
+        paragraph._p.getparent().replace(paragraph._p, wrapper)
+        wrapper.append(content)
+        content.append(paragraph._p)
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    output = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=images,
+                template_docx=template,
+                preview=False,
+            )
+        )
+    )
+    rows = output.tables[0].rows
+    assert len(rows) == 1
+    text = "".join(n.text or "" for n in rows[0]._tr.iter(qn("w:t")))
+    assert text == ("2" if field == "缺失項次" else "待整理")
+
+
+@pytest.mark.parametrize("wrapper_tag", ["w:sdt", "w:customXml"])
+@pytest.mark.parametrize("block_kind", ["paragraph", "table"])
+@pytest.mark.parametrize("location", ["body", "header", "footer", "cell"])
+def test_transparent_containers_render_validated_blocks(
+    world, wrapper_tag, block_kind, location
+):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{文件編號}}")
+    if block_kind == "paragraph":
+        element = document.add_paragraph("{{工程名稱}}")._p
+    else:
+        table = document.add_table(rows=1, cols=1)
+        table.cell(0, 0).text = "{{工程名稱}}"
+        element = table._tbl
+    wrapper = OxmlElement(wrapper_tag)
+    element.getparent().replace(element, wrapper)
+    content = wrapper
+    if wrapper_tag == "w:sdt":
+        content = OxmlElement("w:sdtContent")
+        wrapper.append(content)
+    content.append(element)
+    if location != "body":
+        if location == "cell":
+            container = document.add_table(rows=1, cols=1).cell(0, 0)
+        else:
+            container = getattr(document.sections[0], location)
+        container._element.append(wrapper)
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    text = _texts(raw)
+    assert "DEMO 工程" in text
+    assert "{{工程名稱}}" not in text
+    assert "{{文件編號}}" not in text
+    assert "RPT-000001" in text
+    assert wrapper_tag[2:] in text
+
+
+@pytest.mark.parametrize("literal", ["{{文件編號}}", "{{原文}}", "{{#項次}}"])
+@pytest.mark.parametrize("merged", [False, True])
+def test_vertical_merge_projects_literal_data_only_once(
+    world, literal, merged
+):
+    model, images = world
+    model["project"]["name"] = "DEMO " + literal + " <原文>"
+    before = deepcopy(model)
+    document = Document()
+    document.add_paragraph("{{文件編號}}")
+    table = document.add_table(rows=2, cols=2)
+    root = table.cell(0, 0)
+    if merged:
+        root = root.merge(table.cell(1, 0))
+    root.text = "{{工程名稱}}"
+    table.cell(0, 1).text = "首列"
+    table.cell(1, 1).text = "次列"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    before["template_version"] = deepcopy(model["template_version"])
+    output = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=images,
+                template_docx=template,
+                preview=False,
+            )
+        )
+    )
+    rendered = output.tables[0]
+    assert len(rendered.rows) == 2
+    assert rendered.cell(0, 0).text == model["project"]["name"]
+    assert rendered.cell(1, 1).text == "次列"
+    assert model == before
+    if merged:
+        assert rendered.cell(0, 0)._tc is rendered.cell(1, 0)._tc
+        assert len(list(rendered._tbl.iter(qn("w:vMerge")))) == 2
