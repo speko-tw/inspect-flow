@@ -809,7 +809,7 @@
 ## KD-78：以專案為中心，用固定角色與管理權分開授權
 
 - **決策**：每個專案是一個工作空間；每位成員在同一專案恰有一個固定角色，四角色逐層包含：專案查閱人員、專案查核人員、專案工程師、專案經理。同一人可在不同專案有不同角色。公司業務角色（承攬施工方／監造方）不是人員角色。
-- **任務指派與執行**：被指派候選資格自專案查核人員以上，含專案工程師及專案經理；建立、派出及調整指派的操作者仍須專案工程師以上。我的任務與查核執行入口涵蓋查核人員以上全部角色；被指派的專案工程師可在我的任務看到並完成查核。其他 Task／Plan 狀態、revision/CAS、需求快照、分區、排序、分頁及 DRAFT 安全契約不因候選資格改變。
+- **任務指派與執行**：被指派候選資格自專案查核人員以上，含專案工程師及專案經理；建立、派出及調整指派的操作者仍須專案工程師以上。我的任務與查核執行入口涵蓋查核人員以上全部角色；被指派的專案工程師可在我的任務看到並完成查核。**此條為協調者判斷，待負責人確認**：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) 裁定四角色逐層包含與「查核人員可做同專案任何任務」，但沒有逐字裁定工程師與經理得被指派候選及完成查核。其他 Task／Plan 狀態、revision/CAS、需求快照、分區、排序、分頁及 DRAFT 安全契約不因候選資格改變。
 - **成員與經理**：建立專案必須指定經理，可指定自己；可有多位經理，經理不得互相移出或降級，交接使用「轉移專案經理」。每專案至少一位啟用中經理；沒有時由 Admin 或跨專案管理者代指定，不能指定自己。加入成員即生效，不需對方接受；加入其他公司只提醒、不阻擋；授予經理角色須確認。名冊顯示姓名、公司、角色，不顯示 email／電話；搜尋至少 2 字、最多 20 筆。
 - **管理權**：人員管理、跨專案管理、範本管理三權彼此獨立、可多項；僅 Admin 可授予或收回。純管理權只處理事務，不給專案內容、照片、查核結果或報告內容讀取。Admin 保留全域管理例外，但仍遵守業務狀態、交易與資料完整性，不得以管理身分繞過。重設臨時密碼、授收管理權、查看操作紀錄只限 Admin。
 - **三種管理權**：人員管理可管理人員及公司；跨專案管理可看全部專案進度、建立／結案／封存／恢復／移出專案並替缺少啟用中經理的專案指定經理，但不讀照片或結果；範本管理可新增／修改／刪除範本、審核範本建議副本及管理 DOCX 報告樣板。DOCX 樣板管理屬範本管理權，不是第四權。工程師以上可套用範本及提出建議；範本管理審核副本，不提供任選專案存為範本入口。隱藏範本導覽不收回既有讀取權。
@@ -818,12 +818,12 @@
 - **報告產製（B1–B3）**：同一報告編號重產是同一 Report 的新 attempt，各 attempt 留不可修改快照，DOCX／PDF 來自同一快照；來源查核資料或照片變更後草稿標示過期，已核發內容保持原樣（#95 B1）。必要照片缺失或損壞時產製失敗、列出問題照片且不輸出替代圖或占位（#77 B2）。報告不標示照片曾裁切／轉向等調整，也不加開關；系統內留操作者、時間、原圖雜湊供稽核（#87 B3）。依負責人裁定：[B1](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)、[B2](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)、[B3](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)。
 - **專案生命週期（#1076）**：專案分結案與封存兩段。結案鎖住查核資料，報告仍依既有角色與快照門檻新增草稿、產製、核發、出新版及作廢；封存後所有寫入凍結，只能查看、下載及重新打包既有成果。一般專案移出線上系統是獨立動作：30 天冷靜期從申請起算，重開或內容變動即取消；移出前完整封存包須驗證、交付指定保管人並登記位置。#1105 上線前以紅字警示及另存勾選提示但不硬擋；上線後須先匯出已核發報告，Admin 得填理由並留紀錄例外，但不能略過完整包與交接。移出後保留目錄卡、不可重用 Project UUID、各核發報告 hash 與封存包 ID，不 cascade 銷毀核發成果。測試／示範專案只有在提交當下確認從未核發報告才可直接刪除。正式銷毀另須保存期滿、無保全及核可；30 天不是保存期限，期限未明不得銷毀。還原備份後須先重套台帳中的移出／刪除與退場紀錄才可上線。依據：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)。公司與人員的停用／刪除依 [KD-21](#kd-21) 與 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)。
 - **公司承接工項**：公司資料有純文字承接工項，可輸入、修改與清空；不另設工項清單或管理頁、不連結範本工程類別、不提供依工項篩選廠商。欄位是否為供應商必填仍待負責人裁定（#1088）；不得把技術欄位名當成新政策。
-- **尚待負責人裁定**：ProjectCompany API 角色門檻、供應商承接工項是否必填、僅封存專案成員讀取範本細節。一般 companyContact 規則不因此改為待決。
+- **尚待負責人裁定**：ProjectCompany API 角色門檻、供應商承接工項是否必填、僅封存專案成員讀取範本細節；以及任務指派候選資格含專案工程師與經理、工程師完成查核（協調者判斷，待負責人確認）。一般 companyContact 規則不因此改為待決。
 - **代價**：既有人員的能力需逐一比對與確認；管理頁不能因為可管理事務就讀取專案內容。多家公司在同一專案時，#550 完成前可互看，競爭廠商須分專案。
 - **什麼情況要重新討論**：實際使用需要新增角色或管理權，或 #550 的公司間隔離規則定案時。
 - **為什麼選這個**：讓一般人員與使用單位窗口一看就懂、能自己設定；寧可少一個設定，不多一層概念。
-- **狀態與上版**：以上裁定已決；規格、原型、實作與手冊依 [#1089](https://github.com/speko-tw/inspect-flow/issues/1089) 逐版交付。P1 只改導覽與名稱；P2 人員／公司管理獨立交付；P3 一次切換固定角色授權；P4 交付管理台與生命週期。每個切片在各自 PR 寫回並放行對應規格，不全量等待。#1084、#977 手冊每版跟進。報告 P3 前沿用既有授權，不新增舊碼。
-- **依據**：負責人指示與裁定 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[A1–A3](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)、[B4](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682924878)、[專案生命週期裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)、[#95](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)、[#77](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)、[#87](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)、[#1088](https://github.com/speko-tw/inspect-flow/issues/1088)、[#1089](https://github.com/speko-tw/inspect-flow/issues/1089)。
+- **狀態與上版**：以上裁定已決（任務指派候選資格與工程師完成查核除外，屬協調者判斷、待負責人確認）；規格、原型、實作與手冊依 [#1089](https://github.com/speko-tw/inspect-flow/issues/1089) 逐版交付。P1 只改導覽與名稱；P2 人員／公司管理獨立交付；P3 一次切換固定角色授權；P4 交付管理台與生命週期。每個切片在各自 PR 寫回並放行對應規格，不全量等待。#1084、#977 手冊每版跟進。報告 P3 前沿用既有授權，不新增舊碼。
+- **依據**：負責人指示（2026-12-13）與裁定 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；架構基準 §17 的授權模型依本次指示調整；任務指派候選資格與工程師完成查核為協調者判斷（待負責人確認）；來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[A1–A3](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)、[B4](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682924878)、[專案生命週期裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)、[#95](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)、[#77](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)、[#87](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)、[#1088](https://github.com/speko-tw/inspect-flow/issues/1088)、[#1089](https://github.com/speko-tw/inspect-flow/issues/1089)。
 
 ## 技術棧卡片
 

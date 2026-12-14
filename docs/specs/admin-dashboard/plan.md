@@ -37,7 +37,6 @@
 | T22 | P3 Admin 唯讀有效能力診斷：回傳三種管理權與專案唯一固定角色摘要，不回傳舊模組／委派／權限組合來源，不寫入資料 | `backend/app/api/v1/users.py`、API 測試、規格 | authentication `/auth/me`、domain-model 固定角色契約 | ADM-R45～46、ADM-AC46～47 | #702；#1073 P3 |
 | T23 | 跨切片易用性驗收：核對導覽、管理權入口、固定角色名冊、候選資格、查核入口及手機／鍵盤操作；不得新增自訂角色、模組授權或委派流程 | Admin layout、people、roles、projects、dashboard 頁及相關測試 | 各 P1～P4 契約；不跨期等待 | ADM-AC49、61～66 | #582、#583、#584、#704、#1073 |
 | T24 | #734 帳號與權限區試用修正：回饋就近、白話停用後果、清單訊息生命週期、臨時密碼安全、固定角色／公司確認及稽核快照呈現；維持共用視覺與操作回饋 | `frontend/src/admin/UsersPage.tsx`、`AdminPage.tsx`、`people/`、`roles/`、`CompaniesPage.tsx`、audit-log 與相關測試；本規格 | #734 裁定；按目前固定角色與管理權契約更新，不保留模組／委派 UI | ADM-AC27；UDS-AC17 | #735 |
-
 | T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
 | T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 與本次停用／刪除生命週期由 #1077 於 v0.7.5 承接，人員管理權不取得專案內容，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
 | T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
@@ -100,7 +99,6 @@
 | ADM-AC36～38 | 前端元件與頁面測試：確認框的顏色變體、按鈕順序、初始焦點與 Esc（`ConfirmBox.test.tsx`、`UsersCompaniesGuards.test.tsx`）、狀態標籤對照（`Badge.test.tsx`）；程式於 v0.3.1 已有這些測試，本規格只補對照，截圖需要時附在 PR |
 | ADM-AC39～41 | 前端元件測試：新增專案表單的欄位位置、預設值、提示與明確送出的請求本體；專案首頁顯示角色與資料來源；改角色確認框的按鈕、取消不送出、缺原因擋下、無權限者唯讀；SQLite 真後端、Vite 與無頭瀏覽器走查 1280px 與 360px，截圖附在 PR |
 | ADM-AC43、44 | 前端元件測試：七個篩選與數字取自摘要、「全部」為合計、網址 `status` 的保留與不認得值、首頁連結（含「待開始」「進行中」並列）與不可點條件、卡片欄位與標記、載入更多、失敗重新載入、詳情欄位、返回保留篩選／頁數／捲動、找不到與無權限；契約 fixture 與 `inspection-planning` T13 一致；SQLite 真後端、Vite 與無頭瀏覽器走查 1280px 與 360px，截圖附在 PR |
-
 | ADM-AC46 | API 測試覆蓋 Admin 唯讀診斷、固定角色／三管理權摘要、即時撤權、停用目標、403／404 及最小欄位；SQLite 定向驗證，專用 PostgreSQL 驗證同一路由契約 |
 | ADM-AC47 | SQLite 與 PostgreSQL API 測試：僅 Admin 可查診斷；回應不含舊模組、委派或權限組合來源；跨專案管理權不擴大 membership 範圍 |
 | ADM-AC49 | 人員／公司、角色目錄、AppHeader、Dashboard 與專案首頁前端測試驗入口權限、搜尋、鍵盤、手機版型、提醒及錯誤回饋；API 驗證僅 Admin 授予管理權；工程師指派後可由我的任務完成查核依 AC66 單獨驗收 |

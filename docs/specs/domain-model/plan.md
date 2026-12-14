@@ -4,7 +4,7 @@
 
 計畫記錄「為什麼這樣拆」。實作中發現更好的拆法就直接更新本檔（屬於「計畫調整」）；進度看 issue，不在這裡打勾。
 
-本計畫涵蓋 spec 標頭「凍結範圍」內的部分（DOM-R01～DOM-R36、DOM-R40～DOM-R55、DOM-R59～DOM-R75、DOM-AC01～DOM-AC50、DOM-AC55～DOM-AC72，已被取代的條目除外；DOM-R59～DOM-R75 由[兩層權限模型後續實作](#1073-固定角色及管理權分期實作)涵蓋；DOM-R76、DOM-AC73～DOM-AC74 由[本公司角色後續實作](#本公司角色後續實作)涵蓋）。T1～T8 是本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）之前完成的任務，內容保持當時的樣子；本次變更對 `User`、`Company`、初始化的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～H 接手。DOM-R22（稽核紀錄）的資料模型與驗收由 `audit-log` 規格定義（[#203](https://github.com/speko-tw/inspect-flow/issues/203)），本計畫不建稽核紀錄的資料表。會寫入權限與角色變更的入口集中在 T7，T7 等 `audit-log` T2（[#216](https://github.com/speko-tw/inspect-flow/issues/216)）建好稽核紀錄的寫入入口後才開工；其餘任務只建資料表、只做讀取，或依 DOM-R22 不寫稽核紀錄（T6 初始化）。`Project` 業務欄位（DOM-R40～DOM-R44）由 T8 負責，依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 裁定（[#246](https://github.com/speko-tw/inspect-flow/issues/246)）從草稿轉為正式後才開工。其他實體在擴大凍結範圍後，再於同一份計畫補任務。
+本計畫涵蓋 spec 標頭「凍結範圍」內的部分（DOM-R01～DOM-R36、DOM-R40～DOM-R55、DOM-R59～DOM-R75、DOM-AC01～DOM-AC50、DOM-AC55～DOM-AC72，已被取代或撤回的條目除外（DOM-R23、R71～R73、R86、R87 與 DOM-AC17、AC48、AC49、AC55～AC62、AC64～AC72、AC75 已撤回，現行驗收見 DOM-AC92～AC105）；DOM-R59～DOM-R75 由[兩層權限模型後續實作](#1073-固定角色及管理權分期實作)涵蓋；DOM-R76、DOM-AC73～DOM-AC74 由[本公司角色後續實作](#本公司角色後續實作)涵蓋）。T1～T8 是本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）之前完成的任務，內容保持當時的樣子；本次變更對 `User`、`Company`、初始化的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～H 接手。DOM-R22（稽核紀錄）的資料模型與驗收由 `audit-log` 規格定義（[#203](https://github.com/speko-tw/inspect-flow/issues/203)），本計畫不建稽核紀錄的資料表。會寫入權限與角色變更的入口集中在 T7，T7 等 `audit-log` T2（[#216](https://github.com/speko-tw/inspect-flow/issues/216)）建好稽核紀錄的寫入入口後才開工；其餘任務只建資料表、只做讀取，或依 DOM-R22 不寫稽核紀錄（T6 初始化）。`Project` 業務欄位（DOM-R40～DOM-R44）由 T8 負責，依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 裁定（[#246](https://github.com/speko-tw/inspect-flow/issues/246)）從草稿轉為正式後才開工。其他實體在擴大凍結範圍後，再於同一份計畫補任務。
 
 ## 任務
 
@@ -64,7 +64,7 @@
 | P1 | 導覽名稱與入口相容 | 只調整名稱及導覽；沿用當前授權與 API，不能宣稱四角色已生效 | 可與 P2、P3 並行 | #1089 v0.7.4；ADM／UDS 導覽 AC |
 | P2 | 人員與公司單頁資料 | 保留 User、Company、CompanyContact 原欄位約束、FK、長度、唯一性、稽核與 API 回應；新增三項管理權資料接點；CompanyContact 不可登入；承接工項純文字且可清空。ProjectCompany 公司刪除引用接點仍待決 | #1088；P1 可並行，不依賴 P3 | DOM-R46～R52、R85～R90；DOM-AC84～90；ADM P2 AC |
 | P3 | 固定角色與授權切換 | 保留 ProjectMember 非空 FK、唯一約束及原非授權資料行為；四角色單一指派、逐層包含；保留已裁定遷移映射；三管理權與專案內容隔離；建立專案必指定經理、專案修改工程師以上、成員管理經理/Admin、Admin 專屬管理操作；同步 auth/me 與 me/projects。候選資格查核人員以上，不能推出候選可操作指派 | P2 資料模型；#1071；身份映射只有未知項待決；auth/admin UI 可並行準備 | DOM-R19～R27、R34～R36、R59～R70；DOM-AC14～27、47、50；AUT R18～22、51、54；對應 AC |
-| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用維持待決 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R73～R75、R84；DOM-AC83；相關 lifecycle AC |
+| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用維持待決 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R94、R74、R75、R84；DOM-AC83；相關 lifecycle AC |
 
 **非授權契約檢查點**：所有階段沿用 baseline 的 API 路徑、參數、排序／分頁、回應資料、錯誤狀態、資料庫非空／FK／唯一約束、revision CAS、同交易及既有狀態語意；變更只限本表列出的授權或政策。Proof 歷史保留原文，不代表本輪產品 AC 已實作。
 
@@ -82,7 +82,7 @@ R 新增一支 migration；與其他新增 migration 的任務不同波（共用
 
 | 任務 | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| PostgreSQL 鎖定順序 | 依 DOM-R72、DOM-R73，角色指派、角色限制修改、外部協作標記轉換與建立者角色更新都先依 Role UUID 升冪鎖角色，再依 User UUID 升冪鎖人員並重讀判斷；SQLite 的列鎖為 no-op，既有行為不變。以 PostgreSQL T1/T2 併發測試驗證互斥寫入，另測過期 ORM 人員物件不會繞過外部角色限制 | `backend/app/services/module_permissions.py`、`backend/app/services/roles.py`、`backend/app/services/users.py`、`backend/tests/db/test_role_user_lock_order.py`（新增）、`backend/tests/services/test_module_permissions.py` | DOM-R72、DOM-R73 | DOM-AC68～DOM-AC70 | #621 |
+| PostgreSQL 鎖定順序 | （歷史任務，已完成；對應的 DOM-R72、DOM-R73 已於 #1071 撤回，不再新增實作）依 DOM-R72、DOM-R73，角色指派、角色限制修改、外部協作標記轉換與建立者角色更新都先依 Role UUID 升冪鎖角色，再依 User UUID 升冪鎖人員並重讀判斷；SQLite 的列鎖為 no-op，既有行為不變。以 PostgreSQL T1/T2 併發測試驗證互斥寫入，另測過期 ORM 人員物件不會繞過外部角色限制 | `backend/app/services/module_permissions.py`、`backend/app/services/roles.py`、`backend/app/services/users.py`、`backend/tests/db/test_role_user_lock_order.py`（新增）、`backend/tests/services/test_module_permissions.py` | DOM-R72、DOM-R73 | DOM-AC68～DOM-AC70 | #621 |
 
 ## 並行分組
 

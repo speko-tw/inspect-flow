@@ -1,9 +1,10 @@
 # 現場照片佐證（field-evidence）
 
-**代碼**：`FEV`　**Phase**：P6　**狀態**：已凍結
+**代碼**：`FEV`　**Phase**：P3、P6　**狀態**：部分凍結
 **前置規格**：`field-ui`、`inspection-planning`、`state-machines`、`template-system`、`authentication`、`audit-log`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-02](../../intents/02-principles.md#pr-02)、[PR-05](../../intents/02-principles.md#pr-05)、[PR-07](../../intents/02-principles.md#pr-07)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-10](../../intents/02-principles.md#pr-10)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[KD-34](../../intents/03-decisions-and-stack.md#kd-34)、[KD-35](../../intents/03-decisions-and-stack.md#kd-35)、[KD-38](../../intents/03-decisions-and-stack.md#kd-38)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-50](../../intents/03-decisions-and-stack.md#kd-50)、[KD-53](../../intents/03-decisions-and-stack.md#kd-53)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[KD-64](../../intents/03-decisions-and-stack.md#kd-64)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)
 **被擋議題**：無。原六項待負責人裁定（[FEV-Q1](#fev-q1)、[FEV-Q6](#fev-q6)、[FEV-Q12](#fev-q12)～[FEV-Q15](#fev-q15)）已於 2026-10-10 裁定，見[裁定紀錄](#裁定紀錄)；工程標示五欄已依 [#588 修正裁定](https://github.com/speko-tw/inspect-flow/issues/588#issuecomment-6231300749) 定案；已核發報告引用照片的凍結規則依 [#95 裁定](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472) 更新於 FEV-R03、R10，具體凍結方式與保存位置由 report-delivery 規格制定。[KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-63](../../intents/03-decisions-and-stack.md#kd-63) 已由負責人裁定（#542，2026-10-13 確認），見 [KD-61](../../intents/03-decisions-and-stack.md#kd-61)～[KD-63](../../intents/03-decisions-and-stack.md#kd-63)；[KD-32](../../intents/03-decisions-and-stack.md#kd-32)、[KD-64](../../intents/03-decisions-and-stack.md#kd-64) 亦已裁定。[KD-34](../../intents/03-decisions-and-stack.md#kd-34) 的未定餘項（缺圖能否出報表）與 [OQ-19](../../intents/05-open-questions.md#oq-19)（報告是否標示「照片已調整」）屬 0.8.x report-delivery，只寫成依賴，不擋本規格；逐項比對見[開工門檻比對](#開工門檻比對)。
+**凍結範圍**：既有凍結契約（含照片雜湊、引用與保留不變式）；#1071 的有效／歷史照片可見範圍、現場寫入與工程師以上內業編修門檻分開（FEV-R12、FEV-R24）。未列入者為草稿。
 
 ## 目的
 
@@ -448,3 +449,5 @@ FEV-R02、R06、R26與CMV-R13：內業改善照片也使用現場共用前端管
 將瀏覽器可解碼的JPEG、PNG、WebP重新編碼為JPEG、縮放到長邊不超過2560，
 並移除metadata與尾端資料。captured_at於清理前讀取、capture_source為library；
 後端仍只接受既有乾淨JPEG契約，不放寬中繼資料或尺寸驗證。
+
+- 範圍變更（負責人裁定，#1071）：FEV-R09、R10、R12、R13、R16、R24 與 FEV-AC01、AC02、AC13、AC14、AC29、AC36 改依固定角色：有效照片專案查閱人員以上可讀，作廢與歷史照片查核人員以上可讀，現場寫入限查核人員以上，內業編修限工程師以上；照片雜湊、引用與保留不變式不變。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)。

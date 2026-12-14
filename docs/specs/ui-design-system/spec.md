@@ -1,6 +1,6 @@
 # 前端設計系統（ui-design-system）
 
-**代碼**：`UDS`　**Phase**：P4–P7（跨階段共用）　**狀態**：草稿
+**代碼**：`UDS`　**Phase**：P1、P4–P7（跨階段共用）　**狀態**：草稿
 **前置規格**：無；Field 與 Admin 頁面依其功能規格逐批套用
 **引用意圖**：[PR-10](../../intents/02-principles.md#pr-10)、[PR-18](../../intents/02-principles.md#pr-18)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-70](../../intents/03-decisions-and-stack.md#kd-70)
 **被擋議題**：無；#515 已由 authentication AUT-R55／domain-model DOM-R78 承接，依[負責人同意](https://github.com/speko-tw/inspect-flow/issues/515#issuecomment-6370968608)於同一 PR 同步規格與實作。

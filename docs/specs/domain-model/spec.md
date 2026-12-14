@@ -3,8 +3,10 @@
 **代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P8　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
-**被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。Project 生命週期 DOM-R43、DOM-R73～R74、DOM-AC106～AC107 依 #1076 新裁定更新，隨本 PR 合併後凍結；來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
-**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、身分同步來源預留欄位（供既有外部認證整合及歷史／遷移相容，不代表本系統內外部人員分類或現行授權旗標））、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、承接工項純文字（DOM-R85～R90、DOM-AC84～AC90；依 #1023 第一階段，#1034）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、固定角色指派介面、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-AC01～DOM-AC76（固定角色、三管理權及 P1／P3 分期，見 DOM-R19～DOM-R22、DOM-R92；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代的條目見各條）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+**被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
+**凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、身分同步來源預留欄位（供既有外部認證整合及歷史／遷移相容，不代表本系統內外部人員分類或現行授權旗標））、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、承接工項純文字（DOM-R85～R90、DOM-AC84～AC90；依 #1023 第一階段，#1034）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、固定角色指派介面、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-R92～DOM-R94、DOM-AC01～DOM-AC76、DOM-AC92～DOM-AC105（固定角色、三管理權及 P1／P3 分期，見 DOM-R19～DOM-R22、DOM-R92；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代或已撤回的條目見各條，不在凍結範圍）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
+
+**本 PR 生命週期條文**：DOM-R43、DOM-R94～R95、DOM-AC106～AC107 依 [#1076 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)，本 PR 合併後納入凍結範圍；未來實作須新增 migration。
 
 ## 目的
 
@@ -42,7 +44,7 @@
 
 - 使用者加入專案時恰有一個固定角色；專案查閱人員、專案查核人員、專案工程師、專案經理依序逐層包含，不以多角色聯集計算權限。
 - 專案管理員建立專案時必須同時指定一位專案經理並建立其成員關係；管理員可指定自己。既有專案沒有經理時，必須先補指定經理才可完成需要經理的管理操作。
-- 專案經理或 Admin 可查看完整成員名冊、加入／調整／移出一般成員及轉移經理責任；一般移出或降級不得移除其他經理。管理成員責任須透過轉移操作換人。
+- 全體專案成員可讀成員名冊（姓名、公司、角色，不含 email 與電話）；加入、調整、移出一般成員及轉移經理責任限專案經理或 Admin；一般移出或降級不得移除其他經理。管理成員責任須透過轉移操作換人。
 - 專案工程師、專案經理或 Admin 可修改專案資料。只有 Admin 或具有跨專案管理權者可建立專案；跨專案管理權本身不授予專案成員身分或專案內容權限，建立時仍須指定經理。
 - `/api/v1/me/projects` 只列登入者實際參與的專案。Admin 沒有 ProjectMember 時也得到空列表；固定顯示「我的專案」入口不代表可讀取全部專案內容。全部專案管理入口另依 Admin 或跨專案管理權顯示。
 - 跨專案管理者可查看管理台允許的進度數字、異常與任務清單，不可因此讀取照片、查核結果或加入他人專案。人員／公司管理由 Admin 或人員管理權執行；重設臨時密碼、授予／收回 Admin、授予／收回管理權及帳號操作紀錄僅 Admin 可執行。
@@ -111,9 +113,9 @@
 | DOM-R81 | 公司管理頁**必須**可上傳、更換、移除與預覽選填 Logo；上傳使用 `multipart/form-data`；只接受實際可解碼的單張 PNG／JPEG／WebP，MPO 多圖 JPEG 接受第一張；SVG、動畫（MPO 除外）、毀損、超過 2 MiB 或 400 萬像素的檔案回 422 `/logo` 欄位錯誤；**不得**信任副檔名或 Content-Type。串流讀取在檔案超過 2 MiB 時停止；依 EXIF 方向校正後轉為 RGBA PNG，縮放至最長邊不超過 1600 像素以降低照片式影像的重編輸出體積，去除附加內容；處理後檔案仍超過 2 MiB 時回明確欄位錯誤。圖片**必須**沿用照片的 Storage／UUID 鍵與設定根目錄，與資料庫納入同一備份範圍；API 不回儲存鍵、沒有公開網址，讀取禁止快取。更換先存新檔、提交資料與稽核後才清舊檔；失敗保留原 Logo、清除未提交新檔；孤兒盤點必須包含有效公司 Logo。格式、大小、像素與正規化方式為規格設計（非負責人裁定）。 | 必須／不得 | [負責人指示 #873](https://github.com/speko-tw/inspect-flow/issues/873)；[PR-12](../../intents/02-principles.md#pr-12)、FEV-R17 | DOM-AC80、AC81 |
 | DOM-R82 | 報告資料與 Logo 的讀寫由 Admin 或人員管理權持有人執行。變更必須記錄 `company.report_profile_updated` 稽核前後值；Logo 記內容摘要而非影像或儲存鍵；無變動不寫事件。頁面須有獨立「修改報告用公司資料」入口，欄位錯誤顯示於欄位旁並聚焦、保留未存內容；移除 Logo 須先確認；360px 與鍵盤可操作，淺深色可讀。報告依角色帶入對應公司的方向見 DOM-R80；實際角色對應與報告產出由 0.8.x #108 定義。 | 必須 | #873、#1071；PR-19、DOM-R15；報告輸出依 #108 | DOM-AC80、AC81 |
 | DOM-R85 | `CompanyContact` 表示公司的一位聯絡窗口，**必須**具備：`company_id`（外鍵指向 `Company`，公司實體刪除或永久退場時清除窗口；不得連帶刪除工程紀錄）、姓名 `name`（必填，最多 128 字元）、職稱 `title`（選填，128）、手機 `phone`（必填，32）、Email `email`（選填，254，一筆一個信箱，不要求格式，同 DOM-R80）、`is_primary`、畫面順序 `position`，加上共通結構（DOM-R15）；字串存放前去除前後空白，必填欄位空白視為缺漏、選填空白轉空值（DOM-R31）。每家公司可有零或多位窗口、不設上限；有窗口時**必須**恰好一位主要窗口：資料庫以部分唯一索引保證至多一位，Service 整批替換時保證恰好一位（只有一位時自動設為主要窗口；兩位以上卻沒有或有多位主要時拒絕）。表單預設顯示 3 列、可再新增。聯絡窗口只是資料，**不得**是系統帳號、**不得**授權或改變 `ProjectMember` 與任何權限（DOM-R52）。「至少一位窗口」只在公司被加入專案作為廠商時檢查（DOM-R88） | 必須／不得 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（#1023「公司聯絡窗口」）；ProjectCompany 不觸發加入廠商檢查依 [#1049 第 2 點裁定](https://github.com/speko-tw/inspect-flow/issues/1049)；欄位長度為規格設計（非負責人裁定） | DOM-AC84、AC86、AC89 |
-
+| DOM-R86 | **已撤回**（由 #1088 取代為公司純文字承接工項，見 DOM-R90）。原規定：`WorkCategory`（工項類別）是 Admin 維護的獨立清單（名稱、代碼、英文名稱、排序；仍被公司使用不得刪除），且與範本庫工程類別分開。公司改為保存純文字承接工項，不再有工項類別清單，現行規則見 DOM-R90。 | 撤回 | 原依據：負責人指示（2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)）；撤回依據：[#1088](https://github.com/speko-tw/inspect-flow/issues/1088) | 原驗收：DOM-AC84、DOM-AC87、DOM-AC89（已隨取代條文改寫） |
+| DOM-R87 | **已撤回**（由 #1088 取代為公司純文字承接工項，見 DOM-R90）。原規定：公司與工項類別為多對多，以 `(company_id, work_category_id)` 連結表保存；Admin 以完整集合取代某公司的工項類別。公司改為保存純文字承接工項，不再有連結表，現行規則見 DOM-R90。 | 撤回 | 原依據：負責人指示（2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)）；撤回依據：[#1088](https://github.com/speko-tw/inspect-flow/issues/1088) | 原驗收：DOM-AC84、DOM-AC87（已隨取代條文改寫） |
 | DOM-R88 | 公司被加入專案作為廠商時，**必須**已具備：全名 `report_name`、廠商代碼 `vendor_code`、至少一位聯絡窗口（姓名與手機必填、恰好一位主要）；既有的本公司、業主等公司**不**因此被要求補填，建立與修改公司時也不強制這些欄位。加入專案作為廠商的入口屬第二階段（`ProjectVendor`，0.8.x），本批**必須**提供可重用的檢查：Service 函式 `check_vendor_requirements(session, company)` 回傳缺漏的欄位路徑清單（`/report_name`、`/vendor_code`、`/contacts`，空清單代表可加入），`require_vendor_ready` 在有缺漏時拋出 `VendorRequirementsError`（帶缺漏清單）；第二階段的加入入口**必須**呼叫它。承接工項純文字是否為加入 ProjectVendor 的必填條件：待決（負責人）；Company 可輸入、修改及清空，不新增拒絕儲存 gate。ProjectCompany 關係不構成 ProjectVendor 加入，不執行本條檢查（#1049 採用第 2 點） | 必須 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)（vendor_code、report_name 與至少一位聯絡窗口只在加入 ProjectVendor 時檢查）；ProjectCompany 不觸發該檢查依 [#1049 第 2 點裁定](https://github.com/speko-tw/inspect-flow/issues/1049)及 #904 第 4 點；僅承接工項必填情境待決（負責人）；函式與缺漏路徑為規格設計（非負責人裁定） | DOM-AC88 |
-
 | DOM-R89 | 廠商資料的 API 沿用公司管理的 Admin 或人員管理權授權與子資源風格（見[公司廠商資料與聯絡窗口 API](#company-vendor-api)），未登入 401、無人員管理權且非 Admin 403。變更**必須**與資料同交易寫稽核，無變動不寫：`company.vendor_profile_updated`（`vendor_code`、`erp_vendor_code`、`remarks` 的前後值）、`company.contacts_updated`。聯絡窗口的手機與 Email 屬個資，稽核**不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域，姓名與職稱照記；窗口順序是保存的資料，只換順序也要寫稽核；遮罩後前後看不出差異（例如只改手機中間碼）時，該窗口記為「聯絡方式已變更」。個資遮罩是協調者判斷：現行規格沒有個資稽核規則，公司報告資料與帳號 Email 的稽核則記完整值（ALG-R31），非負責人裁定 | 必須／不得 | [負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)；DOM-R22、DOM-R82、ALG-R07～R09；事件代碼、欄位與遮罩為規格設計 | DOM-AC89 |
 | DOM-R90 | 公司詳情必須呈現基本資料、聯絡窗口及承接工項純文字，允許新增、修改、清空；不得提供工項類別字典管理頁。API／schema 欄位表示屬技術設計，與 #1088 的純文字承接工項契約對齊；承接工項於 ProjectVendor 情境是否必填待決（負責人）。 | 必須；待決（負責人） | #1088；欄位表示與頁面細節為規格設計 | DOM-AC90 |
 
@@ -123,8 +125,9 @@
 |---|---|---|---|---|
 | DOM-R19 | 專案成員每個專案恰有一個固定角色：專案查閱人員、專案查核人員、專案工程師或專案經理。角色依此順序逐層包含；高階角色包含低階角色能力，不得多角色並存、合併權限或以權限聯集授權。 | 必須 | #1071 | DOM-AC14 |
 | DOM-R20 | 固定角色定義只讀，系統提供上述四個角色；不得提供自訂角色新增、改名、刪除、權限集合或角色範本管理。 | 必須／不得 | #1071 | DOM-AC14、DOM-AC47 |
-| DOM-R21 | 單一專案角色決定該專案權限；專案查核人員以上（含工程師、經理）具有被指派候選、我的任務可見與執行查核資格。規劃、派出及調整指派的操作者須為專案工程師以上。 | 必須 | #1071；候選與入口範圍依工作單補充 | 由 inspection-planning、field-ui 驗收 |
+| DOM-R21 | 單一專案角色決定該專案權限；專案查核人員以上（含工程師、經理）具有被指派候選、我的任務可見與執行查核資格。規劃、派出及調整指派的操作者須為專案工程師以上。 | 必須 | #1071 四角色逐層包含；候選資格含專案工程師與經理、工程師完成查核：協調者判斷，待負責人確認（[KD-78](../../intents/03-decisions-and-stack.md#kd-78)） | 由 inspection-planning、field-ui 驗收 |
 | DOM-R22 | 權限與角色變更必須寫稽核紀錄；包括固定角色指派、專案成員新增／移除、全域管理權授予／收回及專案生命週期操作。稽核資料模型及事件內容由 audit-log 定義。 | 必須 | KD-29；#1071；事件細節由 audit-log 驗收 | 由 audit-log 驗收 |
+| DOM-R23 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限）。原規定：Service 層應能算出一個 `Role` 的影響範圍（持有它的 `ProjectMember` 筆數與涉及的不重複 `User` 人數），供修改或刪除前顯示。四個固定角色唯讀，不再有角色的修改或刪除，這條隨之撤回。 | 撤回 | 原依據：[PR-18](../../intents/02-principles.md#pr-18)、[KD-26](../../intents/03-decisions-and-stack.md#kd-26)；撤回依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) | 原驗收：DOM-AC17（同樣撤回） |
 | DOM-R24 | **已被取代**（已取消，沒有取代條目，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原規定：替 `kind = customer` 的 `Company` 所屬人員指派「有修改能力」的角色時，功能規格必須顯示確認提示、但不阻擋，Service 層提供「有修改能力」的判斷（角色的權限代碼中只要有一個動作不是 `read` 就算）；公司不再有類型，這個提示與判斷一併取消，沒有取代條目。 | 已取代 | 原依據（已取消）：負責人決定（#63，2026-09-26）；判斷規則為負責人裁定（[DOM-Q3](#dom-q3)，[#123](https://github.com/speko-tw/inspect-flow/issues/123)，2026-09-27）：規則簡單，寧可多提醒一次；讀取的動作一律寫成 `read` 為負責人裁定（[PR #205](https://github.com/speko-tw/inspect-flow/pull/205#issuecomment-5851837293)，2026-09-27），見 DOM-R35；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | 原驗收：DOM-AC26（判斷）；確認提示由提供指派操作的功能規格驗收（已隨取代條文改寫） |
 | DOM-R25 | `ProjectMember` 表示一個 `User` 參與一個 `Project`：**必須**具備 `project_id`（外鍵指向 `Project`）與 `user_id`（外鍵指向 `User`），皆不可空值；同一個 `Project` 與 `User` 的組合**必須**唯一。每筆 `ProjectMember` **必須**恰有一個 DOM-R19 定義的固定角色，不得有零個或多個角色。以上由資料庫約束保證。成員的角色下限與移出方式見 DOM-R36 | 必須 | [KD-27](../../intents/03-decisions-and-stack.md#kd-27)；成員不依賴公司見 DOM-R52 | DOM-AC18 |
 | DOM-R26 | 一人在一專案的權限完全由其唯一固定角色依 DOM-R19 逐層包含決定，不使用多角色聯集；非成員無專案權限。 | 必須 | #1071 | DOM-AC15 |
@@ -145,7 +148,7 @@
 |---|---|---|---|---|
 | DOM-R59 | P3 切換後，取得專案內容權限必須由單一授權入口依 User 有效狀態、該專案 ProjectMember 的唯一固定角色及 DOM-R19 階層矩陣判斷。端點、`/auth/me` 與 `/me/projects` 不得各自以多角色聯集或舊模組權限重算。 | 必須 | #1071；集中計算為規格設計 | AUT-R19、AUT-R51 |
 | DOM-R60 | 三項全域管理權（人員管理、跨專案管理、範本管理）必須與專案內容授權分離；持有者只有對應管理功能，不因該權限成為專案成員或取得專案資料。具體權限實體及 API 欄位屬技術設計。 | 必須 | #1071 | DOM-R92、ADM-R09、ADM-R10、ADM-R46 |
-| DOM-R61 | 三項管理權（人員管理、跨專案管理、範本管理）的授予與收回只由 Admin 執行；不得以專案角色或權限組合表達。 | 必須 | #1071 | ADM-R62 |
+| DOM-R61 | 三項管理權（人員管理、跨專案管理、範本管理）的授予與收回只由 Admin 執行；不得以專案角色或權限組合表達。 | 必須 | #1071 | ADM-R09 |
 | DOM-R62 | 全域管理權只授予對應管理範圍；跨專案管理權可存取的摘要欄位依 admin-dashboard 白名單，範本管理權只管理範本庫，均不得授予 Project 的讀寫內容權。 | 必須 | #1071 A1～A3 | DOM-AC92 |
 | DOM-R63 | 專案固定角色及三項全域管理權不得經由可組合、可套用的權限組合授權；使用者每專案只有 DOM-R19 的一個角色。 | 必須 | #1071 | DOM-AC47、DOM-AC92 |
 | DOM-R64 | 已不使用獨立建立者角色。建立或轉移專案管理責任由專案經理固定角色承接；每個有效專案須維持至少一位專案經理，依 DOM-R65～R67。 | 必須 | #1071 | DOM-AC93 |
@@ -154,9 +157,13 @@
 | DOM-R67 | 每個專案至少須有一位專案經理。經理責任須以明確轉移操作交給另一位成員；一般移出／降級不得移除最後一位經理，轉移前後狀態須在同一交易更新。帳號停用仍依 DOM-R06、DOM-R07、AUT-R14。刪除人員前，若其仍是任一專案唯一 PM，須先完成原子轉移；不能因其已停用、專案已封存或保留刪除識別列，就略過交接。 | 必須 | #1071；既有停用契約 | DOM-AC95 |
 | DOM-R68 | P3 遷移保留已裁定映射：舊專案工程師→專案經理、舊現場工程師→專案查核人員、舊專案查閱人員→專案查閱人員；「看全部專案進度」→跨專案管理、「管理範本」→範本管理。自建角色、無角色及其他無唯一對應資料逐筆待決（負責人）。 **P3 切換前的 #1064 歷史 migration** 與上述 P3 固定角色映射分開：只接受 `c13b5e7a9d20` 與 0.6.x `make init` 的兩種已知完整舊快照；名稱不分大小寫、`is_assignable`、`is_external_allowed` 及完整舊權限集合均須匹配，六種已知集合只補缺碼到固定目標，自訂或任何未知集合不動。固定目標與屬性沿用 #1064 原契約：「專案工程師」＝固定 24 個專案範圍代碼，含 `project.read`、`project.update`、`project_member.manage`、建立計畫、派出任務、查核項目讀取與編輯、`evidence.manage`、`evidence.read`、`inspection_result.read`、`inspection_result.follow_up`、`inspection_task.correct`，不含 `inspection_task.inspect`；「現場工程師」＝七碼：`project.read`、`project_inspection_item.read`、`project_zone.read`、`inspection_plan.read`、`inspection_task.read`、`inspection_task.inspect`、`inspection_task.correct`，不含 `evidence.read` 與 `inspection_result.read`；「專案查閱人員」＝七個唯讀碼：`project.read`、`project_inspection_item.read`、`project_zone.read`、`inspection_plan.read`、`inspection_task.read`、`evidence.read`、`inspection_result.read`；`is_assignable` 預設「現場工程師」「專案查閱人員」為 `true`、「專案工程師」為 `false`；`is_external_allowed` 預設只有「專案查閱人員」為 `true`（不預建外部寫入角色）；初始化與一般資料回填遇同名角色不覆蓋其內容與兩個屬性；#1064 migration 僅修復 DOM-AC63 列明的完整舊版快照。每個被修改角色恰一筆 `role.updated`，before／after 是完整排序集合，actor 為 `is_system = true` 的系統使用者，角色修改與事件同交易；有待補角色卻無系統使用者時全數回滾，沒有待補角色則可前進；重跑不再修改或重複稽核。DOM-AC63 原文只驗收此歷史升級路徑；其「初始化／一般回填」指 #1064 當時的舊模型，不要求 P3 新安裝建立三個舊角色、建立者角色設定或權限組合。P3 新安裝與四固定角色初始化仍依 DOM-R53／DOM-AC43。 | 必須；待決（負責人） | #1071；[#1064 第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)、[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809) | AUT-AC74；DOM-AC63；ALG-R27、ALG-AC33 |
 | DOM-R69 | `GET /api/v1/me/projects` 只回傳登入者具有 ProjectMember 身分的專案及其單一角色；Admin 或跨專案管理權不擴大列表範圍。 | 必須 | #1071 A3 | DOM-AC50、ADM-AC65 |
-| DOM-R70 | 成員名冊可由專案經理或 Admin 查看；加入、一般角色調整、移出及經理責任轉移由專案經理或 Admin 操作。一般移出／降級不得移除其他經理；候選資格與指派操作者權限分離。成員 API 精確路徑、回應及錯誤契約依介面表保留。 | 必須 | #1071；工作單裁定 | DOM-AC27、ADM-R64 |
-| DOM-R73 | 專案狀態為進行中、結案或封存；結案鎖定查核資料，報告操作仍依 RPT-R25 及既有角色／快照檢查；封存凍結所有寫入，只能查看、下載及重新打包既有成果。專案經理、跨專案管理者或 Admin 得執行結案、封存與恢復；封存專案恢復至結案，結案專案重新開案至進行中，兩種操作均必須填原因。人員管理權與範本管理權不授予專案生命週期操作權。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；權限沿用 #1071 | state-machines／report-delivery／admin-dashboard 驗收 |
-| DOM-R74 | 一般專案的移出申請自提出時起算 30 天冷靜期；恢復專案或任何內容變動即取消申請。移出線上系統前必須產生並驗證完整封存包、交給指定保管人並登記位置；#1105 上線前顯示紅字警示並要求確認另行保存報告但不硬擋，#1105 上線後必須先匯出已核發報告，Admin 得填理由例外並留紀錄。此例外不豁免完整封存包與保管交接。移出後保留目錄卡（專案識別、已核發報告編號與版次、保管人、位置）、不可重用 Project UUID、逐份已核發報告 hash、封存包 ID；移出不等於正式銷毀。測試／示範專案只有在提交當下確認從未核發報告時得直接刪除。保存期滿、無保全且經核可才得正式銷毀；未明定保存期不得銷毀。備份還原後，重新套用台帳中的移出／刪除與退場紀錄，再允許服務上線。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040) | DOM-AC107；RPT-R25；audit-log |
+| DOM-R70 | 專案成員名冊全體專案成員可讀（姓名、公司、角色，不含 email 與電話）；寫入限專案經理或 Admin：加入、一般角色調整、移出及經理責任轉移。一般移出／降級不得移除其他經理；候選資格與指派操作者權限分離。成員 API 精確路徑、回應及錯誤契約依介面表保留。 | 必須 | [#1071 已定案的模型](https://github.com/speko-tw/inspect-flow/issues/1071)（負責人 2026-12-13 指示：「成員名冊人人可看（姓名、公司、角色），不顯示 email 與電話」）；ADM-R27；[權限模型](../../intents/07-permission-model.md) | DOM-AC27、ADM-R64 |
+| DOM-R71 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限）。原規定：`User.is_external_collaborator` 外部協作人員標記（Admin 建立帳號時必選、沒有預設值；外部身分只看標記、不看所屬公司，與 `auth_source = external` 是兩件事）。「不分內部外部，只看公司」後，外部協作人員概念整個拿掉。 | 撤回 | 原依據：負責人裁定（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-10）；撤回依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) | 原驗收：DOM-AC67、DOM-AC69（同樣撤回） |
+| DOM-R72 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限）。原規定：外部可用角色與寫入口檢查：`Role.is_external_allowed`、權限代碼登記表的 `external_allowed`，外部協作人員只能被指派外部可用的角色，Admin 也不得破例。 | 撤回 | 原依據：負責人裁定（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-10）；撤回依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) | 原驗收：DOM-AC68、DOM-AC69（同樣撤回） |
+| DOM-R73 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限）。原規定：改標記或改角色：外部協作標記任一方向變更都須以 `confirm_external_transition` 明確確認；內部改外部、或角色取消「外部可用」時，不合格者須擋下並列出角色與人員（`user.external_not_qualified`），外部改內部確認後放行並寫稽核。專案封存、恢復及刪除的現行規則改由 DOM-R94 承接。 | 撤回 | 原依據：負責人裁定（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-10）；撤回依據：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071) | 原驗收：DOM-AC70（同樣撤回） |
+| DOM-R94 | Project 狀態為進行中、結案或封存；結案鎖定查核資料寫入，報告仍依 RPT-R25 及既有角色／快照檢查；封存凍結所有寫入，只能查看、下載及重新打包既有成果。專案經理、跨專案管理者或 Admin 得結案、封存與恢復；封存恢復至結案，結案重新開案至進行中，兩種操作均須填原因。人員管理權與範本管理權不授予專案生命週期操作權。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；權限沿用 #1071 | DOM-AC106；STM-R19；RPT-R25 |
+| DOM-R74 | **已撤回並由 DOM-R95 取代**：原規定為刪除前顯示所含 Report 筆數，並依舊 B5/B6 連同報告刪除。新裁定將線上移出與正式銷毀分開，原刪除條件不再適用；保留本編號供既有引用追蹤，不得重用。 | 撤回／由 DOM-R95 取代 | 原依據：舊 #1071 B5；取代依據：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040) | DOM-AC107 改驗 DOM-R95 |
+| DOM-R95 | 一般移出申請提出後 30 天才可執行；恢復或任何內容變動即取消。移出前必須產生並驗證完整封存包、交給指定保管人並登記位置；#1105 上線前以紅字及另存確認提醒但不硬擋，上線後須先匯出已核發報告，Admin 得填理由作匯出例外並留紀錄，此例外不得豁免完整包與交接。移出後保留目錄卡（專案識別、已核發報告編號與版次、保管人、位置）、不可重用 Project UUID、各核發報告 hash、封存包 ID；移出不等於正式銷毀。測試／示範專案僅於提交時確認從未核發報告才得直接刪除。正式銷毀另須保存期滿、無保全且經核可；保存期未明不得銷毀。還原備份後須先重套移出／刪除與退場台帳再上線。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040) | DOM-AC107；RPT-R25；audit-log |
 | DOM-R75 | 公司刪除須先停用、輸入名稱確認且旗下沒有 User（含停用但未刪除者）；刪除 User 同時清 company_id。公司曾被任何紀錄引用時，不 DELETE 主檔，改永久退場：原 UUID／既有工程關係保留、名錄與候選永久排除、既有專案標「（已刪除）」，保留最小歷史識別及報告需要的公司資料／Logo，清除 CompanyContact，後續報告仍可帶入。從未引用者才實體刪除；名稱及 vendor_code 仍在同一唯一命名空間保留，不能釋放給新公司。刪除不得 cascade 報告或改歷史操作者，永久退場不得啟用；目前引用歸零不等於從未引用，也不觸發自動實體清除。引用、資料、FK 與 revision 技術契約見[生命週期資料契約](#deletion-contract)。 | 必須 | [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；KD-21 | DOM-AC98～AC105；RPT-AC28 |
 | DOM-R76 | **本公司角色**：`Project` **必須**具備 `company_role`（本公司在這個案子的角色），資料庫不可空值，一個專案只有一個值。值取自程式內登記的列舉（比照 DOM-R35 的登記表，不用資料庫 enum，新增角色不需改資料表）：目前只有 `contractor`（承攬施工方）與 `supervisor`（監造方）。每個角色值在登記表中對應一個檢查層級：`contractor` 對應 `self_inspection`（一級自主檢查）、`supervisor` 對應 `spot_check`（二級抽查（驗））；角色標籤與檢查層級分開登記，之後新增角色（例如 PCM 屬二級）只加標籤並指定其層級，其他角色（例如第三方檢驗）加入時再決定它屬哪一級、要出哪種報表（[KD-51](../../intents/03-decisions-and-stack.md#kd-51)）。建立 `Project` 時呼叫端得省略，省略時為 `contractor`；帶 `null` 或未登記的值回 422（共用驗證錯誤，資料不變），前端**必須**明確送出選取值、不依賴後端預設（`admin-dashboard` ADM-R40），選項由唯讀端點 `GET /api/v1/project-company-roles` 提供（專案管理 API 表）。登記表**必須**在 ORM model 寫入前檢查並拒絕未登記的值（比照 DOM-R35，涵蓋所有經 ORM model 的寫入）。既有專案由 migration 一律回填 `contractor`；migration 只新增欄位與更新資料、不重建資料表，回填寫字面值 `contractor`，不 import app 內的登記表或 model。**修改**：專案工程師、專案經理或 Admin 得修改；修改時**必須**同時提供 `company_role_change_reason`（原因，去除前後空白後 1～256 字元），缺少或去除前後空白後為空回 422 專用錯誤碼（改角色需填原因），超過上限回共用驗證錯誤；`company_role` 沒有變動時不需要原因、也不寫稽核。修改只影響之後新建的 `Inspection Task`（檢查層級於建立時帶入、派出時固定，`inspection-planning` IP-R16）；已建立的任務與已核發的報表不變；改角色後重新產生的報表若層級不同，視為新文件，不接續舊版次（適用情境與版次邊界隨報表規格與 [G-07](../../intents/05-open-questions.md#g-07)）。修改成功**必須**在同一交易寫 `project.updated`，記下 `company_role` 的前後值與 `company_role_change_reason`（`audit-log`）。畫面規則（開案欄位、專案頁顯示與改角色確認框）見 `admin-dashboard` ADM-R40～ADM-R42 | 必須／得 | 負責人裁定（[#559 六題裁定](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093033801)、[#559 專家審視後修正](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093171971)、[#559 最後一題](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093217072)，2026-10-10；衝突處以修正為準）：必填、預設承攬施工方、既有專案補承攬施工方、一案一角色、角色先兩種且標籤與層級分開存、開案後可改且限專案工程師以上或系統管理者、改角色寫稽核（舊值、新值、原因）、只影響新建任務、已核發報表不變（「修改原因必填」是規格設計（非負責人裁定），#1071 的最終角色門檻為專案工程師以上或 Admin）；[KD-51](../../intents/03-decisions-and-stack.md#kd-51)、[KD-39](../../intents/03-decisions-and-stack.md#kd-39)；欄位名、列舉值、migration 回填寫法、原因長度、確認框文字與專用錯誤碼為規格設計（非負責人裁定） | DOM-AC73、DOM-AC74 |
 | DOM-R77 | 專案成員人數必須計算 `User.is_active = true` 的 ProjectMember；具體有效成員統計在專案清單、首頁摘要及成員數摘要間共用同一口徑。不依舊協作者標記或到期日判斷有效成員。 | 必須 | #286；固定角色模型依 #1071 | DOM-AC76 |
@@ -234,12 +241,10 @@
 | `Company` | 沿用同一套共通結構（DOM-R15） | `name`、`is_active`（DOM-R48、DOM-R49）；deleted_at、has_ever_been_referenced（DOM-R75）；選填報告資料與 Logo（DOM-R80～R82）；選填廠商代碼 `vendor_code`、ERP 廠商代號 `erp_vendor_code`、備註 `remarks`（DOM-R48、DOM-R80）；公司連結的規則（DOM-R18）；DOM-R16、DOM-R17、DOM-R29 已被取代 | 凍結 |
 | `CompanyContact` | 沿用同一套共通結構（DOM-R15） | `company_id`、`name`、`title`、`phone`、`email`、`is_primary`、`position`；每家公司至多一位主要窗口（DOM-R85） | 凍結（依 #1023 第一階段，#1034） |
 | 承接工項純文字 | 物理欄位表示由技術設計決定 | 公司保留可輸入、修改、清空的純文字承接工項，不建立字典或多對多連結；僅 ProjectVendor 情境的必填條件待決（負責人） | 凍結業務語意；必填情境待決 |
-| 固定專案角色 | 四個固定角色的識別、階層及授權矩陣由程式定義；不設使用者可編輯的 Role、權限組合或委派實體 | DOM-R19、DOM-R20、DOM-R35、DOM-R68 | 凍結 |
-| `ProjectMember` | `project_id`、`user_id` 非空外鍵及組合唯一；恰有一個固定角色；移出時角色關聯隨成員刪除（DOM-R25、DOM-R36） | 凍結 |
-| 全域管理權 | 人員管理、跨專案管理、範本管理授予狀態；資料表示待技術設計（DOM-R92） | 凍結業務語意；表示待設計 |
-| 全域管理權 | 三項獨立管理權的授予狀態；具體儲存表示由技術設計決定 | DOM-R92 | 凍結業務語意 |
-
-| 專案經理設定 | 每專案需有一位專案經理成員；最後一位經理保護，技術表示待設計（DOM-R65、DOM-R67） | 凍結業務契約 |
+| 固定專案角色 | 程式定義，不設資料表 | 四個固定角色的識別、階層及授權矩陣；不設使用者可編輯的 Role、權限組合或委派實體（DOM-R19、DOM-R20、DOM-R35、DOM-R68） | 凍結 |
+| `ProjectMember` | 沿用同一套共通結構（DOM-R15） | `project_id`、`user_id` 非空外鍵及組合唯一；恰有一個固定角色；移出時角色關聯隨成員刪除（DOM-R25、DOM-R36） | 凍結 |
+| 全域管理權 | 具體儲存表示由技術設計決定 | 人員管理、跨專案管理、範本管理三項獨立管理權的授予狀態（DOM-R92） | 凍結業務語意；表示待設計 |
+| 專案經理設定 | 不另設資料表，技術表示待設計 | 每專案需有一位專案經理成員；最後一位經理保護（DOM-R65、DOM-R67） | 凍結業務契約 |
 | `Project` | UUID 主鍵、`project_code`（得重複，DBF-R13）、建立與修改紀錄（DBF-R11～DBF-R14） | 必填業務欄位（含 `company_role`）、選填業務欄位、重複查詢介面、字串長度（`project_code` 暫定 32、待確認）（DOM-R40～DOM-R44、DOM-R76） | 凍結 |
 | `ProjectCompanySet`／`ProjectCompany` | `ProjectCompanySet.project_id` 同時為 PK/FK、保存 revision（初值 0）；`ProjectCompany` UUID、`project_id`、`role_key`、`company_id` 與建立／修改紀錄 | 每專案關係集合版本及公司角色關係；`UNIQUE(project_id, role_key)`；Company 永久退場保留引用、不 cascade；整案刪除沿專案既定策略；僅集合真正變更交易遞增 revision（DOM-R84） | 定稿（#917；隨本 PR 合併凍結） |
 | `Inspection Plan` | UUID 主鍵與建立／修改紀錄（database-foundation） | 與 Project 的關聯（DOM-R56） | 凍結 |
@@ -260,8 +265,8 @@
 | `User` | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | interval 歸屬（KD-36）提到輸入 `Inspection Plan` 參數的**管理者**；報告選圖與核可（KD-34）涉及是否需要**核可者**（KD-34 已定不設獨立核可） | 無關，凍結 | KD-36 的「管理者」指輸入 `Inspection Plan` 參數的人，議題只在問 interval 放在哪一張表，不涉及 `User` 欄位。KD-61 的照片流程由負責人裁定（#542，2026-10-13 確認），見 KD-61，未改變 `User` 欄位、狀態或規則。KD-34 由負責人依 #92 裁定不設獨立核可，該決定未改變 `User` 欄位、狀態或規則。 |
 | `Company` | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無 | 無關，凍結 | 門檻內沒有任何議題提到公司、客戶或組織 |
 | `ProjectCompany`／`ProjectCompanySet` | G-07；並核對 OQ-07、OQ-19、G-10 與 KD-36 的未定餘項 | G-07 僅點名 Report／ReportSnapshot；OQ-07 為樣板／缺圖，OQ-19 為照片標示，G-10 為備份整合，KD-36 為未來 interval 歸屬 | 無關，依 #917 定稿，隨本 PR 合併凍結 | 各選項均不改專案公司關係、角色唯一性或集合 revision；Report 只引用公司 ID、欄值與來源 revision，其草稿更新實體邊界仍留在 report-delivery，本次不凍結 Report。 |
-| 固定專案角色 | 四個固定角色的識別、階層及授權矩陣由程式定義；不設使用者可編輯的 Role、權限組合或委派實體 | DOM-R19、DOM-R20、DOM-R35、DOM-R68 | 凍結 |
-| `ProjectMember` | `project_id`、`user_id` 非空外鍵及組合唯一；恰有一個固定角色；移出時角色關聯隨成員刪除（DOM-R25、DOM-R36） | 凍結 |
+| 固定專案角色 | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 無直接命中；報告選圖與核可（KD-34）涉及的核可者與核可流程可能延伸到「誰有權核可」 | 無關，凍結 | KD-34 已由負責人依 #92 裁定不設獨立核可，故固定角色不需新增核可權限；四個角色的識別、階層與授權矩陣由程式定義（KD-78） |
+| `ProjectMember` | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02）以 `Project` UUID 組成 | 無關，凍結 | 路徑裡的是 `Project` 的 UUID，不是 `ProjectMember`，本身就不算命中 `ProjectMember`；`ProjectMember` 只以 UUID 外鍵引用 `Project`、`User`，不依賴 `Project` 的業務欄位 |
 | `Project`（業務欄位） | KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62） | 架構基準 §13.1 的儲存鍵範例路徑（KD-32、PR-02；同 `database-foundation` 的比對） | 無關，凍結 | 路徑只以 UUID 引用 `Project`，適用規則 1 的「只用 ID 引用」例外，結論同 `database-foundation`；門檻外的 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 已裁定（負責人，#71，2026-09-28），因此擴大凍結範圍，不再維持草稿 |
 
 `User` 的命中屬於規則 1 的「只用 ID 引用」例外（不影響 `User` 本身），或只是泛稱。KD-34 已由負責人依 #92 裁定不設獨立核可，因此不要求新增 `User` 核可者欄位或 `Role` 核可權限；此決定不改變兩者的欄位、狀態或規則。
@@ -296,6 +301,7 @@
 ## 介面
 
 本規格定義固定角色與ProjectMember資料契約（DOM-R19～R27、DOM-R55）、專案管理 API（#275）、我的專案 API（#290），以及依 #917 定稿的 ProjectCompany GET／PUT（DOM-R84）。對開發者的程式介面如下；具體模組、函式與指令名稱由計畫決定。
+
 | 介面 | 內容 | 對應需求 |
 |---|---|---|
 | 指令 | 初始化指令：不詢問任何資料，建立內建 `admin`，並交由 `authentication` 印出首次登入碼；已初始化時不重複建立 | DOM-R13、DOM-R53 |
@@ -340,7 +346,7 @@
 
 | 方法與路徑 | 行為 | 存取層級 |
 |---|---|---|
-| `GET /api/v1/projects/{project_id}` | 專案成員依既有回應格式讀取專案基本欄位（含 `company_role` 與生命週期狀態）；專案工程師、專案經理與 Admin 可取得可修改欄位；狀態與操作依 DOM-R43、DOM-R73 | 專案成員；Admin 僅依固定系統管理例外，管理權不授予專案內容讀取 |
+| `GET /api/v1/projects/{project_id}` | 專案成員依既有回應格式讀取專案基本欄位（含 `company_role` 與生命週期狀態）；專案工程師、專案經理與 Admin 可取得可修改欄位；狀態與操作依 DOM-R43、DOM-R94 | 專案成員；Admin 僅依固定系統管理例外，管理權不授予專案內容讀取 |
 | `GET /api/v1/projects/{project_id}/companies`、`PUT /api/v1/projects/{project_id}/companies` | GET 回關係、Company 啟用狀態與 revision；PUT 以 `expected_revision` 完整替換，伺服器重驗候選及授權，成功與稽核同交易 | GET／PUT／候選 API 精確角色門檻待決（負責人）；保留 `expected_revision`、完整替換與候選／scope 驗證契約。其他 scope 403、停用／不合資格 Company 422、revision 衝突 409；依 DOM-R84 |
 | `GET /api/v1/projects?q=&cursor=&limit=` | `{items: [{id, project_code, name, client_name, site_location, company_role, planned_start_date, planned_completion_date, warnings, member_count}], next_cursor}`；`client_name`（客戶名稱）與 `site_location`（地點）屬專案基本資料，依跨專案摘要白名單提供；`warnings` 為 `[{code: "project_code.duplicate"}]` 或空陣列；`member_count` 依 DOM-R77 計算有效啟用成員；依 `(name,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；`q` 省略或空白時不篩選，否則以不分大小寫子字串搜尋 `name`、`project_code`；無效 cursor、超長 `q` 或超出範圍的 `limit` 回 422 | Admin 或跨專案管理權可進入跨專案摘要；僅提供核准的進度數字、異常與任務清單，不含照片或查核結果；`GET /me/projects` 僅本人 ProjectMember 範圍（DOM-R69） |
 | `POST /api/v1/projects` | 新增專案；同一交易必須指定一位專案經理並建立其 ProjectMember（DOM-R65）；建立者可指定自己；不得使用獨立建立者角色或自動套用建立者角色。可帶 `company_role`，省略為 `contractor`（DOM-R76）；寫 `project.created` | Admin 或跨專案管理權 |
@@ -487,6 +493,34 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 | DOM-AC74 | 專案 P（`contractor`）已有一筆 Task（層級 `self_inspection`）；Admin A、專案工程師 E、專案經理 M、專案查核人員 C、專案查閱人員 V | E、M 及 A 依序修改 `company_role` 並提供原因；C、V 嘗試修改；比較原因 256／257 字元；修改後新建 Task | E、M、A 可修改並依原原因格式與交易規則寫稽核；C、V 回 403；原有 Task 層級不變，新 Task 使用新層級；原因 256 字元成功、257 字元回共用驗證錯誤、空白回專用錯誤；保留原欄位、revision、錯誤格式及交易契約 | DOM-R76、DOM-R66 |
 | DOM-AC76 | 專案 P 有兩位 `User.is_active = true` 成員及一位停用成員；成員可有任一固定角色 | 分別取得專案清單、專案首頁與成員人數摘要 | 三處都只計兩位啟用成員；不以角色、外部標記或帳號到期狀態改變計數 | DOM-R77 |
 
+### 已撤回的驗收條件（#1071）
+
+以下驗收條件原驗收模組權限、權限組合、委派、外部協作人員與可編輯角色；#1071 改為固定四角色與三項管理權後撤回，保留編號不重複使用。現行驗收見上方各節與 DOM-AC92～DOM-AC105。
+
+| 編號 | Given | When | Then | 對應需求 |
+|---|---|---|---|---|
+| DOM-AC17 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：角色被三筆 `ProjectMember` 持有、分屬兩個 `User` 時，計算角色的影響範圍。 | — | — | 原對應：DOM-R23 |
+| DOM-AC48 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：角色名稱重複（不分大小寫）、未登記或格式錯誤的權限代碼、空更新與重複代碼清單的拒絕與去重規則。 | — | — | 原對應：DOM-R30、R34、R35、R55 |
+| DOM-AC49 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：權限代碼清單端點在空表與測試登記後的回應，且只允許 Admin。 | — | — | 原對應：DOM-R35、R55、AUT-R20 |
+| DOM-AC55 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：權限代碼登記表的範圍（專案範圍可放進 `Role`、模組範圍只能逐人授予）與所屬模組。 | — | — | 原對應：DOM-R19、R35、R59 |
+| DOM-AC56 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：`UserModulePermission` 資料表的欄位、唯一性與外鍵約束。 | — | — | 原對應：DOM-R59 |
+| DOM-AC57 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：專案模組與人員模組之間的 Service 介面邊界（授權檢查不得直接引用 `User`、`Company`、`UserModulePermission`）。 | — | — | 原對應：DOM-R60 |
+| DOM-AC58 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：模組委派者授予與收回模組權限的範圍，以及越權、自我授權的拒絕。 | — | — | 原對應：DOM-R61、R62 |
+| DOM-AC59 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：權限組合的套用、修改，以及被委派者逐項驗權。 | — | — | 原對應：DOM-R63 |
+| DOM-AC60 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：建立者角色須保留三項權限，不得刪除或改設缺項的角色。 | — | — | 原對應：DOM-R64 |
+| DOM-AC61 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：具 `project.create` 者開設專案時，同一交易成為建立者角色成員；Admin 開設不自動成為成員。 | — | — | 原對應：DOM-R65 |
+| DOM-AC62 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：停用人員前的提醒、`AuthSession` 清除、權限與委派保留但不生效，以及重新啟用預覽。 | — | — | 原對應：DOM-R67 |
+| DOM-AC64 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：有效權限在存取檢查、`/auth/me`、`GET /me/projects` 與專案端點之間一致，沒有其他路徑重算。 | — | — | 原對應：DOM-R69 |
+| DOM-AC65 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：非管理者指派專案角色的限制：只能指派可指派角色、不能改自己、不能移除最後一位持管理成員權限者。 | — | — | 原對應：DOM-R70（舊版內容） |
+| DOM-AC66 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：專案修改權限：含 `project.update` 的角色可改，其他角色與看全部專案進度者被拒絕。 | — | — | 原對應：DOM-R66（舊版內容；現行驗收見 DOM-AC96） |
+| DOM-AC67 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：外部協作人員標記：建立時必選、資料庫無預設值、外部身分同步不覆蓋、換公司後不變。 | — | — | 原對應：DOM-R71 |
+| DOM-AC68 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：外部可用角色的標記規則，以及外部人員只能被指派外部可用角色。 | — | — | 原對應：DOM-R72、R20 |
+| DOM-AC69 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：外部協作人員的各寫入口一律拒絕（含 Admin）。 | — | — | 原對應：DOM-R71、R72 |
+| DOM-AC70 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：外部協作標記轉換須確認，不合格時擋下並列出角色、委派等項目。 | — | — | 原對應：DOM-R73（舊版內容） |
+| DOM-AC71 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：稽核紀錄的操作者身分快照（姓名．外部協作人員．單位）。 | — | — | 原對應：舊版 DOM-R74（專案移出規則已由 DOM-R95 承接；DOM-R74 保留撤回紀錄） |
+| DOM-AC72 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：外部協作人員在無專案或帳號到期後的自動停用與重新啟用。 | — | — | 原對應：舊版 DOM-R75（現行 DOM-R75 已是公司刪除規則） |
+| DOM-AC75 | **已撤回**（無取代條目；固定四角色與三管理權，不再有自訂角色、外部協作人員與模組權限，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)）。原驗收：模組委派不得授予 Admin 目標，且錯誤與模組權限授予拒絕 Admin 相同。 | — | — | 原對應：DOM-R61 |
+
 ### 角色管理 API
 
 | 編號 | Given | When | Then | 對應需求 |
@@ -519,7 +553,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 |---|---|---|---|---|
 | DOM-AC63 | 空資料庫與停在 `c13b5e7a9d20`、0.6.x `make init` 後的舊資料庫（含示範與試用資料） | 分別執行初始化指令與改造 migration；舊資料庫中的三個角色分別置為兩種已知舊版完整權限集合，並各自重跑 migration；另測試管理員已修改權限、名稱或旗標、角色名稱大小寫、缺少系統使用者時的待補角色與空資料庫 | 初始化與一般資料回填維持冪等且不覆寫；migration 只修改名稱（不分大小寫）、兩個旗標及完整權限集合都符合已知舊版快照的角色，補齊後精確等於固定目標集合；自訂或任何未知集合不動。每個補權角色恰有一筆 `role.updated`。有待補角色卻無 `is_system` 使用者時，migration 失敗並回滾，不留下權限或稽核部分寫入；沒有待補角色的空資料庫可正常前進。 | DOM-R68、DOM-R53、ALG-R27、ALG-AC33 |
 | DOM-AC97 | 專案 P 有查核人員、工程師與經理各一位成員；另有一人企圖同時指派兩個角色 | 查詢有效角色並提交雙角色指派 | 每個成員只有一個角色；工程師與經理分別沿階層包含查核人員能力；雙角色指派拒絕，不得聯集 | DOM-R19～R21 |
-| DOM-AC98 | 已停用、旗下無人員、從未被任何紀錄引用且無附屬窗口的公司（可有主檔 Logo 欄值） | 輸入正確名稱刪除，另試名稱錯誤與未先停用 | 零引用主檔實體移除，清除窗口；保留必要稽核與名稱／廠商代碼保留鍵；失敗不部分刪除或占用新鍵 | DOM-R10、R67、R75、R84、R93 |
+| DOM-AC98 | 已停用、旗下無人員、從未被任何紀錄引用，且有附屬聯絡窗口的公司（可有主檔 Logo 欄值） | 輸入正確名稱刪除，另試名稱錯誤與未先停用 | 零引用主檔實體移除，附屬聯絡窗口一併清除；保留必要稽核與名稱／廠商代碼保留鍵；失敗不部分刪除或占用新鍵 | DOM-R10、R67、R75、R84、R93 |
 | DOM-AC99 | 公司被使用中／封存專案、報告或其他工程紀錄引用；目前無 User；另有現行引用歸零但曾被引用者 | 先停用後刪除，再移除最後現行引用、重送刪除與嘗試啟用 | 均永久退場且原 UUID／關係、報告資料／Logo保留；窗口清除、名錄候選排除、既有專案標已刪除；引用歸零不變實體刪除，不重複事件、不可恢復 | DOM-R10、R67、R75、R84、R93 |
 | DOM-AC100 | 啟用／停用／已刪除的公司與人員，含公司旗下仍有啟用人員 | 比較停用、啟用、刪除與連帶停用確認 | 停用公司不自動停用人員，只有明確勾選才逐人停用；人員停用保留成員。停用可恢復，刪除不可恢復；新專案／新人員不能選停用或刪除公司，已刪除人員不能登入或新指派 | DOM-R10、R67、R75、R84、R93 |
 | DOM-AC101 | 已有工程／會員引用且已停用的 User，含完整帳號聯絡／公司／外部來源資料及舊 AuthSession | 刪除並查主檔、名冊、工程顯示，再試啟用、密碼重設、批次更新與外部同步 | 原 UUID／FK 保留，DOM-R93 個資清空、內部佔位帳號合格式且唯一、deleted_at不可回空；全部憑證失效。名冊為已刪除人員，既有當時姓名與操作者不變；缺快照來源如實標示，不復活 | DOM-R10、R67、R75、R84、R93 |
@@ -527,8 +561,8 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 | DOM-AC103 | 人員仍連結公司，該公司另有啟用／停用人員的變體；另有從未被引用 User | 先嘗試刪公司，再刪人員並重查；對未引用 User 執行刪除 | 公司有任何未刪 User 仍不可刪；刪人員同交易清 company_id、部門／地點／工號，刪除識別列不占公司人數；從未引用者實體刪除；既有公司歷史引用仍決定永久退場分支 | DOM-R10、R67、R75、R84、R93 |
 | DOM-AC104 | 已停用、永久退場與零引用已實體刪除公司的名稱／vendor_code；另有同報告全名或統編的不同公司 | 建立或改名成相同識別，含前後空白／大小寫，再測一般 User 原 username／email 重用 | 公司管理名稱與廠商代碼不釋放且提示重名／代碼衝突；不新增 report_name／tax_id 唯一。原 User 帳號個資清除後可建立新 UUID，但不接回舊身分、成員或授權 | DOM-R10、R67、R75、R84、R93 |
 | DOM-AC105 | 不同專案多角色引用同公司；人員管理權者未加入其中私有專案；確認後又新增引用或人員 | 讀刪除預覽、直接呼叫刪除與 ProjectCompany 整批 PUT，注入稽核失敗 | 專案數按不同專案計，僅具人員管理權者只收數量，專案名稱／內容須另依原授權；提交重新驗證、與刪除／清理／事件同交易，失敗全回滾；未變的停用／刪除關係可保存，新選用仍拒絕 | DOM-R10、R67、R75、R84、R93 |
-| DOM-AC106 | 新專案、既有專案資料庫、專案經理／跨專案管理者／Admin及無權成員 | 建立新專案並升級舊資料庫；依序結案、封存、恢復；嘗試非法狀態及無權操作 | 新專案狀態為進行中且立即可用；migration 保留既有專案並給有效狀態；合法生命週期操作依權限成功，恢復需原因；無權及非法狀態操作被拒絕且資料不變 | DOM-R43、R73 |
-| DOM-AC107 | 一般專案有已核發報告；另有從未核發報告的測試／示範專案；#1105 上線前後兩種部署 | 建立移出申請、經過冷靜期；重開或修改內容後重試；測試未驗證／完整包錯誤／缺保管人或位置／Admin 未匯出理由；在提交時重查測試專案是否已有核發報告；還原舊備份後查台帳 | 30 天自申請日起算且重開／修改取消；一般移出只有完整封存包驗證並交接後成功；#1105 上線前未匯出提示不硬擋，上線後必須匯出或由 Admin 留理由，理由例外仍不得略過完整包和交接；移出後保留目錄卡、UUID、報告 hash 與封存包 ID；測試／示範直接刪除在提交時確認無已核發報告；服務上線前已重套台帳紀錄 | DOM-R74、RPT-R25 |
+| DOM-AC106 | 新專案、既有專案資料庫、專案經理／跨專案管理者／Admin及無權成員 | 建立新專案並升級舊資料庫；依序結案、封存、恢復；嘗試非法狀態及無權操作 | 新專案狀態為進行中且立即可用；migration 保留既有專案並給有效狀態；合法生命週期操作依權限成功，恢復需原因；無權及非法狀態操作被拒絕且資料不變 | DOM-R43、R94 |
+| DOM-AC107 | 一般專案有已核發報告；另有從未核發報告的測試／示範專案；#1105 上線前後兩種部署 | 建立移出申請、經過冷靜期；重開或修改內容後重試；測試未驗證／完整包錯誤／缺保管人或位置／Admin 未匯出理由；在提交時重查測試專案是否已有核發報告；還原舊備份後查台帳 | 30 天自申請日起算且重開／修改取消；一般移出只有完整封存包驗證並交接後成功；#1105 上線前未匯出提示不硬擋，上線後必須匯出或由 Admin 留理由，理由例外仍不得略過完整包和交接；移出後保留目錄卡、UUID、報告 hash 與封存包 ID；測試／示範直接刪除在提交時確認無已核發報告；服務上線前已重套台帳紀錄 | DOM-R95、RPT-R25 |
 | DOM-AC92 | 人員管理權、跨專案管理權、範本管理權各持有者；均非專案 P 成員 | 分別查詢三管理功能及專案內容 API | 對應管理功能允許；專案內容一律不因管理權放行；專案列表僅回本人 ProjectMember 範圍 | DOM-R92 |
 | DOM-AC93 | 專案 P 有唯一經理 M；另有工程師 E | 嘗試移除／降級 M、先提升 E 再移除 M | 未先指定替代經理不得讓專案失去經理；替代經理生效後才允許轉移 | DOM-R65～R67 |
 | DOM-AC94 | Admin 或跨專案管理者建立新專案；其中一位候選經理亦可為建立者 | 分別成功建立並省略經理、指定經理、指定建立者自己；再於建立 Project 或新增 ProjectMember 的交易中注入失敗 | 未指定經理的建立被拒且不留資料；兩種合法指定均成功；任一步失敗 Project 與 ProjectMember 全部回滾；保留既有 Project 欄位、警告與錯誤契約 | DOM-R65 |
@@ -611,7 +645,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 ## 變更紀錄
 
-- 範圍／意圖變更（負責人直接指示，#1076）：Project 新增生命週期狀態，明定結案、封存、恢復、移出、保全與正式銷毀規則及驗收；DOM-R43、DOM-R73～R74、DOM-AC106～AC107 於本 PR 合併後凍結。來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；追蹤：[issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。未來實作須新增 migration。
+- 範圍／意圖變更（負責人直接指示，#1076）：Project 新增生命週期狀態，明定結案、封存、恢復、移出、保全與正式銷毀規則及驗收；DOM-R43、DOM-R94～R95、DOM-AC106～AC107 於本 PR 合併後凍結。來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；追蹤：[issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。未來實作須新增 migration。
 
 - 範圍變更（負責人裁定，#1071）：公司與人員採停用可恢復／刪除永久退場，明定清除主檔、歷史保留、引用與報告交界及驗收；來源：[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，由 #1077 於 v0.7.5（P2）承接程式。
 
