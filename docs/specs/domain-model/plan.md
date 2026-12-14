@@ -4,7 +4,7 @@
 
 計畫記錄「為什麼這樣拆」。實作中發現更好的拆法就直接更新本檔（屬於「計畫調整」）；進度看 issue，不在這裡打勾。
 
-本計畫涵蓋 spec 標頭「凍結範圍」內的部分（DOM-R01～DOM-R36、DOM-R40～DOM-R55、DOM-R59～DOM-R75、DOM-AC01～DOM-AC50、DOM-AC55～DOM-AC72，已被取代的條目除外；DOM-R59～DOM-R75 由[兩層權限模型後續實作](#兩層權限模型後續實作)涵蓋；DOM-R76、DOM-AC73～DOM-AC74 由[本公司角色後續實作](#本公司角色後續實作)涵蓋）。T1～T8 是本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）之前完成的任務，內容保持當時的樣子；本次變更對 `User`、`Company`、初始化的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～H 接手。DOM-R22（稽核紀錄）的資料模型與驗收由 `audit-log` 規格定義（[#203](https://github.com/speko-tw/inspect-flow/issues/203)），本計畫不建稽核紀錄的資料表。會寫入權限與角色變更的入口集中在 T7，T7 等 `audit-log` T2（[#216](https://github.com/speko-tw/inspect-flow/issues/216)）建好稽核紀錄的寫入入口後才開工；其餘任務只建資料表、只做讀取，或依 DOM-R22 不寫稽核紀錄（T6 初始化）。`Project` 業務欄位（DOM-R40～DOM-R44）由 T8 負責，依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 裁定（[#246](https://github.com/speko-tw/inspect-flow/issues/246)）從草稿轉為正式後才開工。其他實體在擴大凍結範圍後，再於同一份計畫補任務。
+本計畫涵蓋 spec 標頭「凍結範圍」內的部分（DOM-R01～DOM-R36、DOM-R40～DOM-R55、DOM-R59～DOM-R75、DOM-AC01～DOM-AC50、DOM-AC55～DOM-AC72，已被取代的條目除外；DOM-R59～DOM-R75 由[兩層權限模型後續實作](#1073-固定角色及管理權分期實作)涵蓋；DOM-R76、DOM-AC73～DOM-AC74 由[本公司角色後續實作](#本公司角色後續實作)涵蓋）。T1～T8 是本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）之前完成的任務，內容保持當時的樣子；本次變更對 `User`、`Company`、初始化的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～H 接手。DOM-R22（稽核紀錄）的資料模型與驗收由 `audit-log` 規格定義（[#203](https://github.com/speko-tw/inspect-flow/issues/203)），本計畫不建稽核紀錄的資料表。會寫入權限與角色變更的入口集中在 T7，T7 等 `audit-log` T2（[#216](https://github.com/speko-tw/inspect-flow/issues/216)）建好稽核紀錄的寫入入口後才開工；其餘任務只建資料表、只做讀取，或依 DOM-R22 不寫稽核紀錄（T6 初始化）。`Project` 業務欄位（DOM-R40～DOM-R44）由 T8 負責，依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 裁定（[#246](https://github.com/speko-tw/inspect-flow/issues/246)）從草稿轉為正式後才開工。其他實體在擴大凍結範圍後，再於同一份計畫補任務。
 
 ## 任務
 
@@ -55,18 +55,18 @@
 - B 與 E 都改 `backend/app/services/users.py`、`backend/app/services/companies.py` 與 migration 鏈，不同波；C 改初始化指令與 `Makefile`，與 E 檔案不重疊，B 完成後可並行。
 - 這些任務的檔案清單，開 issue 時依當時的程式碼盤點，不在這裡預先寫死。
 
-## 兩層權限模型後續實作
+## #1073 固定角色及管理權分期實作
 
-依據：負責人裁定（[#538](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。本次是意圖變更跟進；規格合併後才開任務，每個任務一個 PR，先開 issue 再動工，檔案清單開 issue 時依當時程式碼盤點。**過渡期結束＝`authentication` 任務 Q 合併**；在此之前現行 `template_admin` 與只有 Admin 能開設專案的行為不變。
+依 #1089 分片交付，P1 導覽不等待 P3 授權。角色遷移採已裁定映射；僅自建角色、無角色及其他無唯一映射資料逐筆待決（負責人）。P2 可先落地人員／公司模型與管理權資料結構，P3 再切換授權，P4 最後處理專案生命週期。
 
-| 任務 | 內容 | 依賴 | 對應 AC | Issue |
+| 切片 | 實際任務 | 改動範圍與保留契約 | 依賴 | 對應規格／AC |
 |---|---|---|---|---|
-| L | 權限登記表加範圍與所屬模組、補登 `project.update`、`project.read`、`project_inspection_item.read` 與模組權限代碼；新增 `UserModulePermission`（含 `source`）、`UserModuleDelegation`、`PermissionBundle`、建立者角色設定、`Role.is_assignable`、`Role.is_external_allowed`、`User.is_external_collaborator`（必選、無預設）、`User.account_expires_on` 與權限碼 `external_allowed` 屬性的資料表與一支 migration；集中的寫入口檢查函式（DOM-R72：外部協作人員、白名單與互斥，所有寫入口都呼叫）與改標記、改角色規則（DOM-R73）；人員模組的 Service 介面（四種查詢、授予與收回、委派、組合、自動蘊含）；**單一權限計算入口**（DOM-R69），把 `access_summary`、`auth/access` 與只看成員身分的端點改走它；契約測試守住專案模組不直接讀人員資料與查核資料表；`Role` 拒絕模組範圍代碼；稽核事件寫入 | 本計畫 T3、T7；`audit-log` plan 任務 T6（事件目錄） | DOM-AC55～DOM-AC59、DOM-AC64、DOM-AC67～DOM-AC70（含 DOM-R73 的 DOM-AC70） | #574 |
-| M | 預建專案角色、建立者角色設定與三組預設權限組合（初始化指令與 migration，以名稱冪等建立，DOM-R68）；上線自動回填：既有專案成員補專案與查核模組「可使用」、`template_admin` 轉為範本模組 `template.manage` 並含 `template.use`、可套用範本者補 `template.use`、既有專案角色含任何專案範圍權限碼者補 `project.read`（寫進 `Role` 的權限內容，`Role` 的權限沒有 `source` 欄，只由 migration 寫入並以測試比對；`source = backfill` 只用在模組權限列 `UserModulePermission`，DOM-R59；唯讀碼分類為行為變更，見 AUT-R08、AUT-R50；舊現場專屬角色因此多了專案基本資料的檢視，屬輕微擴權，ADM-R18 已同步）；以自動化測試比對新舊有效權限一致（涵蓋示範與試用資料庫；允許的唯一差異是補上 `project.read`，屬輕微擴權，負責人裁定，[#542](https://github.com/speko-tw/inspect-flow/issues/542)，2026-10-13）；過渡期保留舊路由直到前端切換 | L | DOM-AC56、DOM-AC63；`authentication` AUT-AC74 | #575 |
-| N | 專案新增與修改：非管理者同一交易加入建立者、Admin 不自動成為成員並可選填建立者角色人選、建立者角色保護（DOM-R64）、`project.update` 與 `project.read`、`GET /projects/{id}` 完整欄位、`project.created`／`project.updated` 事件（基本欄位已由任務 R（#559）寫入，N 只補 `creator_role_user_id` 與成員事件，接在同一處）；指派專案角色的限制（可指派角色、不能改自己、外部協作人員的外部可用限制、最後一位管理者、`project_member.assignment_denied`，DOM-R70）；指派驗證排除已停用者；各指派入口呼叫任務 L 的集中檢查（DOM-R72）；候選端點依現行 ADM-R26 提供跨公司候選、公司／外部標記／兩個模組狀態與搜尋，角色端點只向非 Admin 列出可指派角色 | L、M；`authentication` 任務 P | DOM-AC60、DOM-AC61、DOM-AC65、DOM-AC66；API 行為覆蓋 `backend/tests/api/test_projects.py`，Service 規則覆蓋 `backend/tests/services/test_project_members.py` | #577 |
-| O | 停用與重新啟用：停用時刪除所有登入狀態、停用前提醒唯一的專案工程師、外部人員最後一個專案身分移除自動停用與到期日、「無專案的外部人員」與「無人管理的專案」清單、重新啟用預覽與勾選恢復、`user.active_changed` 記下恢復與移除項目；停用、session 撤銷、稽核同交易；預覽唯讀；恢復時重驗勾選角色 | L | DOM-AC62、DOM-AC72；`backend/tests/services/test_user_lifecycle.py`、API/session tests | #578 |
+| P1 | 導覽名稱與入口相容 | 只調整名稱及導覽；沿用當前授權與 API，不能宣稱四角色已生效 | 可與 P2、P3 並行 | #1089 v0.7.4；ADM／UDS 導覽 AC |
+| P2 | 人員與公司單頁資料 | 保留 User、Company、CompanyContact 原欄位約束、FK、長度、唯一性、稽核與 API 回應；新增三項管理權資料接點；CompanyContact 不可登入；承接工項純文字且可清空。ProjectCompany 公司刪除引用接點仍待決 | #1088；P1 可並行，不依賴 P3 | DOM-R46～R52、R85～R90；DOM-AC84～90；ADM P2 AC |
+| P3 | 固定角色與授權切換 | 保留 ProjectMember 非空 FK、唯一約束及原非授權資料行為；四角色單一指派、逐層包含；保留已裁定遷移映射；三管理權與專案內容隔離；建立專案必指定經理、專案修改工程師以上、成員管理經理/Admin、Admin 專屬管理操作；同步 auth/me 與 me/projects。候選資格查核人員以上，不能推出候選可操作指派 | P2 資料模型；#1071；身份映射只有未知項待決；auth/admin UI 可並行準備 | DOM-R19～R27、R34～R36、R59～R70；DOM-AC14～27、47、50；AUT R18～22、51、54；對應 AC |
+| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用維持待決 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R73～R75、R84；DOM-AC83；相關 lifecycle AC |
 
-L 與 M 都新增 migration，不同波；N、O 不新增 migration，N 與 O 改的檔案不重疊時可並行（開 issue 時確認）。
+**非授權契約檢查點**：所有階段沿用 baseline 的 API 路徑、參數、排序／分頁、回應資料、錯誤狀態、資料庫非空／FK／唯一約束、revision CAS、同交易及既有狀態語意；變更只限本表列出的授權或政策。Proof 歷史保留原文，不代表本輪產品 AC 已實作。
 
 ## 本公司角色後續實作
 
@@ -134,7 +134,7 @@ R 新增一支 migration；與其他新增 migration 的任務不同波（共用
 | DOM-AC04 | `backend/tests/services/test_users.py`：呼叫人工修改入口，斷言外部帳號的基本欄位被拒絕且值不變、聯絡欄位成功；`make check` |
 | DOM-AC05 | `backend/tests/services/test_users.py`（T7）：對 `is_system` 帳號停用與取消 Admin，斷言被拒絕且資料不變；`make check`；本次變更後的前置資料與操作者（內建 `admin` 加另一位 Admin，本人與他人各試一次）依 DOM-AC05 更新 |
 | DOM-AC06 | `backend/tests/services/test_users.py`（T7）：只有一位 Admin 時取消與停用都被拒絕；新增第二位後取消成功；`make check` |
-| DOM-AC07 | `backend/tests/db/test_user_fields.py`：刪除被 `created_by` 引用的 `User`，斷言 `IntegrityError` 且資料不變；`make check` |
+| DOM-AC07 | #1077：業務刪除的永久退場與零引用實體刪除、姓名快照／個資清除／憑證撤銷／FK保留／失敗回滾；既有直接 SQL DELETE 的 FK 防護測試仍可保留，但不能單獨當新版業務刪除驗收通過 |
 | DOM-AC08 | **已被取代**（由 DOM-AC43 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原驗證（互動輸入公司與兩個帳號）隨初始化改寫作廢。 |
 | DOM-AC09 | **已被取代**（由 DOM-AC44 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原驗證的重跑規則改由 DOM-AC44 驗收。 |
 | DOM-AC10 | `backend/tests/services/test_companies.py`：初始化後以 Service 層新增與修改 `Company`，斷言 `created_by`、`updated_by` 等於 `admin` 的 UUID；`make check` |
@@ -265,16 +265,22 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 專案設定頁由 admin-dashboard T25（#923）獨立承接，依賴 PC1；#904 等 PC1 與設定頁完成後接續。後端、UI、Report 檔案責任互斥，不同波修改共用 router／API client。PC1 以 SQLite／PostgreSQL migration、唯一鍵、scope／模組 gate、停用候選、空集合、並行更新及失敗回滾驗收，執行 make check；未實跑項明列。
 
 
-## 公司廠商基本資料、聯絡窗口與工項類別（#1034）
+## 公司基本資料、聯絡窗口與承接工項（#1034、#1088）
 
-依[負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，#1023 第一階段提前到 0.7.x，同一 PR 落地規格與實作（範圍變更，依 README 的負責人直接指示條件）。第二階段 `ProjectVendor`、第三階段 Excel 匯入維持 0.8.x，不在本批。
-
-| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC |
+| 任務 | 內容 | 改動檔案 | 依賴 | 對應驗收 |
 |---|---|---|---|---|
-| V1 | `Company` 新增 `vendor_code`／`erp_vendor_code`／`remarks`；`CompanyContact`、`WorkCategory` 與連結表；單一可逆 migration（既有公司新欄位為空，降版不走 batch 以免 SQLite 重建 `companies`） | `backend/app/models/company.py`、`company_contact.py`、`work_category.py`、`backend/alembic/versions/b1034c0a1d2e_company_vendor_basics_contacts.py` | 無 | DOM-AC84 |
-| V2 | 服務、API、稽核：`vendor-profile`、`contacts`、`work-categories`、`checks` 子資源與工項類別 CRUD；可重用的 `check_vendor_requirements`；稽核事件與聯絡窗口個資遮罩 | `backend/app/services/company_vendor.py`、`work_categories.py`、`audit.py`、`backend/app/api/v1/company_vendor.py`、`work_categories.py`、`_management_errors.py`、`backend/app/api/errors.py` | V1 | DOM-AC85～AC89 |
-| V3 | 前端：公司詳情頁改版（基本資料、聯絡窗口、工項類別、Logo）與工項類別管理頁，套用共用元件與按鈕用詞 | `frontend/src/admin/` 公司與工項類別相關檔案、`frontend/src/admin/audit-log/auditLabels.ts` | V2 | DOM-AC90 |
+| V1 | 保留公司報告資料與 CompanyContact 原契約；承接工項改為純文字輸入、修改、清空，不新增 WorkCategory 或多對多連結。欄位名屬技術設計，必填情境標待決（負責人）。 | 公司 model、migration、公司 API/UI（開 issue 時盤點） | #1088 | DOM-AC84～DOM-AC87、DOM-AC90 |
+| V2 | 僅實作已裁定的保存、顯示及清空行為；不得增加字典 CRUD 或工項必填；公司引用刪除依 DOM-R75／R84，不得再當未裁定拒絕 gate。聯絡窗口不得建立登入帳號。 | service、API、audit 與 UI（依權責規格盤點） | V1；CompanyContact 既定規則 | DOM-AC85～DOM-AC90 |
 
-API 風格選子資源加整批 `PUT`、而非把窗口內嵌進公司 `PUT`：現有公司 API 本來就依資料塊拆成 `report-profile`、`logo`，沿用可讓每塊各自授權與稽核，整批取代又讓「恰好一位主要窗口」在單一交易內成立。公司頁「基本資料」一次儲存會依序呼叫 `vendor-profile`、公司改名、`report-profile`；前兩者才可能衝突（廠商代碼、名稱），放在前面，最後的報告資料只會因已在前端預先檢查的長度與統編格式失敗。
+物理欄位與 API payload 在 #1088 實作接點確認；不以 `accepted_trades` 作負責人裁定。
 
-驗證：`make check`；`backend/tests/api/test_company_vendor.py`、`test_work_categories.py`、`backend/tests/db/test_company_vendor_migration.py`；前端公司與工項類別頁元件測試；真後端截圖（375／1280、淺深）。PostgreSQL 版 migration 走 `make check-postgres`，本機未設定連線時標為未跑。
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T12 | P2 公司／人員生命週期：deleted_at、歷史引用標記、個資清除與佔位值、User CHECK／唯一性、公司名稱代碼保留、FK／CAS與報告資料；盤點舊資料並保留可追溯姓名，不自動合併或偽造歷史 | User／Company model-service-API、認證清理、單一新 migration、API／service／SQLite／PostgreSQL tests；必要報告 FK 接點 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | DOM-AC07、AC83、AC98～AC105；RPT-AC28 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

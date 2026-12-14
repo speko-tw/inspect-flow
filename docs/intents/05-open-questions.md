@@ -3,43 +3,31 @@
 **這份文件回答**：哪些議題還沒有定案，以及本資料夾（尤其 [02-principles.md](02-principles.md)）為釐清這些落差暫定採用的實作基線。
 **什麼時候讀**：規劃 Domain Model／API 之前；遇到「文件沒寫清楚」或「兩處說法對不上」時，先來這裡查有沒有已知的落差紀錄，不要把自己的假設當成既定事實。
 
-本文件只列仍待決的議題；議題一經裁定，就併入對應的決策（[03-decisions-and-stack.md](03-decisions-and-stack.md)）或原則，並從這裡移除，編號不重用。「目前暫定」記錄來源傾向或本文件的暫定判讀，**均待團隊確認**。
+本文件列待決議題及因外部引用而保留錨點的已裁定結論；議題裁定後更新結論並保留原錨點，編號不重用。「目前暫定」記錄來源傾向或本文件的暫定判讀，**均待團隊確認**。
 
 ## A. 報告與交付待決
 
 <a id="oq-07"></a>
 
-### OQ-07：正式報表樣板匯入格式與缺圖處理（部分裁定）
+### OQ-07：正式報表樣板與缺圖處理（已裁定本期範圍）
 
-**裁定**：報告以單一專案查核紀錄為範圍；選取內容、樣板及欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)。核發、不送審及錯誤時以新版取代舊版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印後親簽且角色由樣板決定，依 [KD-76](03-decisions-and-stack.md#kd-76) 與 [#77 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)。結果與嚴重度呈現依據見 [KD-72](03-decisions-and-stack.md#kd-72)。
+**已裁定**：報告範圍、選取內容、樣板欄位帶入、文件編號與版次依 [KD-72](03-decisions-and-stack.md#kd-72)；核發、不送審與出新版依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。照片使用內業版，查驗流程與報表樣板分離，依 [KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-41](03-decisions-and-stack.md#kd-41)。簽名欄留白、列印親簽且角色由樣板決定依 [KD-76](03-decisions-and-stack.md#kd-76)。B1 同一報告編號重產為新 attempt、每次有不可變快照、DOCX/PDF 同快照、來源異動使草稿過期；B2 必要照片缺損時產製失敗、不輸出占位；B3 報告不標照片調整並留內部操作者、時間及原圖雜湊。
 
-**部分裁定**：樣板匯入格式依負責人於 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154) 裁定採選項 A「受限文字標記」；具體語法契約見 `report-delivery` RPT-R06。**未定**：缺圖時是否允許出報表；報告是否標示「照片已調整」（[OQ-19](#oq-19)）。
+**仍未定**：受限標記匯入以外的欄位呈現或簽認延伸細節；需要時先由負責人裁定，不自行增設電子簽署。這些細節不重開 B1、B2、B3。
 
-**為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05)（DOCX/PDF 核心交付物）與 [04-glossary.md](04-glossary.md) 中 `Report`／`Report Template` 的完整欄位設計。
-
-**誰決定、何時**：樣板匯入語法由負責人於 2026-12-02 裁定；缺圖規則由團隊決定，時間未指定。
+**為什麼要先決定**：影響 [KD-05](03-decisions-and-stack.md#kd-05) 及 Report／Report Template 欄位設計。
 
 **影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)、[KD-41](03-decisions-and-stack.md#kd-41)。
 
-**依據**：架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38；負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)、[#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-7267531825)、[#871 報告通則](https://github.com/speko-tw/inspect-flow/issues/871#issuecomment-7254297543)、[#95 照片凍結](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
-
+**依據**：架構基準 §0、§15、§20.3–20.12、§20.19、§20.21、§38；[#77](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7331067154)、[#95](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)、[#77 B2](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)、[#87 B3](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)。
 
 <a id="oq-19"></a>
 
-### OQ-19：報告是否需要在文件上標示「照片已調整」？
+### OQ-19：報告是否標示照片已調整？（已裁定）
 
-**為什麼要先決定**：影響報告版面設計與是否需要在 Report View Model 增加對應欄位。
-
-**選項**：顯示／不顯示。
-
-**目前暫定**：是否顯示由業主／標案規範決定，但系統內部至少要記錄現場版與內業版各自的建立者、時間與雜湊（[PR-08](02-principles.md#pr-08)），以及內業版的編修操作，供日後稽核需要時完整提出。
-
-**誰決定、何時**：業主／標案規範；時間未指定。
+**已裁定**：報告不標示照片曾裁切、轉向等調整，也不增加使用者開關；系統內保留操作者、時間與原圖雜湊供稽核。此結論依負責人 B3，見 [KD-78](03-decisions-and-stack.md#kd-78)、[#87 B3](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)。
 
 **影響的原則**：[PR-05](02-principles.md#pr-05)、[PR-08](02-principles.md#pr-08)。
-
-**依據**：架構基準 §13A.10
-
 ## B. 技術與維運待決
 
 <a id="oq-18"></a>
@@ -64,24 +52,11 @@
 
 <a id="g-07"></a>
 
-### G-07：報告快照的草稿更新實體邊界仍待規格整合（部分裁定）
+### G-07：報告快照與草稿更新實體邊界（已裁定）
 
-**關聯註記**：[#313](https://github.com/speko-tw/inspect-flow/issues/313) 提到簽認屬 [#77](https://github.com/speko-tw/inspect-flow/issues/77)；簽認時點與報告版次／快照的關聯由報告規格處理。這只是關聯，**不是**裁定。
+**已裁定**：同一報告編號重新產製建立同一 Report 的新 attempt；每次 attempt 留不可修改的來源快照，DOCX 與 PDF 由同一快照產生。來源查核資料或照片變更後，草稿標示過期並於核發前重新產生；已核發版維持原內容。已核發照片內容由該版報告檔與快照固定，不新增 Evidence 圖片版本。依 [KD-78](03-decisions-and-stack.md#kd-78)、[PR-06](02-principles.md#pr-06) 及負責人 [#95 B1](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)。
 
-**已裁定**：已核發版本所收錄的照片內容由該版報告檔與快照固定且可重現，不新增 Evidence 圖片版本；草稿不鎖照片，照片異動後標示過期並於核發前重新產生。依據：[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)，見 [PR-06](02-principles.md#pr-06)。
-
-**為什麼要先決定**：已核發內容的不可變邊界已定；草稿重產實體與快照邊界已在 RPT-R12 提案，待團隊審查採納。
-
-**待規格採納**：架構基準 §20.13、§20.16–20.18 未說明草稿重新產生是否沿用同一個 `Report` 實體，以及 DOCX、PDF 與草稿快照的更新邊界。`report-delivery` RPT-R12 提出沿用同一草稿 `Report` 實體與版次、每次重產另建產製嘗試及快照的方案；此為規格設計，仍待團隊審查採納，非負責人裁定。此處不重新開放已核發版本照片內容的凍結規則。
-
-**目前暫定**：以 RPT-R12 提案作討論基線，合併採納前仍屬未定。
-
-**誰決定、何時**：負責人已於 #95 裁定核發照片與草稿過期規則；草稿實體邊界由規格整合。
-
-**影響的原則**：[KD-05](03-decisions-and-stack.md#kd-05)、[PR-06](02-principles.md#pr-06)。
-
-**依據**：架構基準 §20.7、§20.13、§20.16–20.18；草稿實體方案為 RPT-R12 規格設計；照片凍結依[負責人裁定（#95 留言）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7220686472)。
-
+此為已裁定業務邊界；實作細節依 report-delivery 規格，不沿用舊 RPT-R12 草稿作為待採納決策。
 
 <a id="g-10"></a>
 
@@ -102,7 +77,7 @@
 <a id="gate"></a>
 ## D. 開工門檻（Domain Model／API 契約凍結前必須裁定）
 
-未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，含報告狀態依 KD-75；記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-78](03-decisions-and-stack.md#kd-78)，不再擋門檻。
+未解除的項目仍須先有單一答案，才能讓不同實作者做出相容實作。其餘原門檻項目（原圖來源、報告選圖與核可、Result 語意、權限模型、照片流程、Evidence 刪除、照片上傳、影像編輯、Result 欄位、報告治理）都已裁定，含報告狀態依 KD-75；記錄在 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-34](03-decisions-and-stack.md#kd-34)、[KD-35](03-decisions-and-stack.md#kd-35)、[KD-54](03-decisions-and-stack.md#kd-54)、[KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)、[KD-61](03-decisions-and-stack.md#kd-61)～[KD-65](03-decisions-and-stack.md#kd-65)、[KD-78](03-decisions-and-stack.md#kd-78)，不再擋門檻。 權限模型與報告 B1–B6 均已裁定；其餘未決項只限制各自相關範圍，不自動成為全域凍結。
 
 **定方向、歸屬另裁，不擋 MVP 凍結**：
 
@@ -110,7 +85,8 @@
 
 **仍在擋門檻**：
 
-- **[G-07](#g-07)（部分裁定）**（報告快照與草稿更新實體邊界）：已核發照片內容固定及來源異動後草稿過期已裁定；核發、不送審與新版取代依 [KD-57](03-decisions-and-stack.md#kd-57)、[KD-75](03-decisions-and-stack.md#kd-75)。草稿重產沿用同一 Report 實體與版次是 RPT-R12 規格設計提案，仍待團隊審查採納；此待決項只限制 Report 規格，不代表其他實體一律受阻。
+- G-07（見錨點）及 OQ-19 已裁定，不再阻擋報告或 Domain Model／API 契約。OQ-07 尚未定的呈現與簽認延伸細節，只在相關契約需要時先取得負責人裁定。
+- KD-78 列出的 ProjectCompany API 門檻與其他具體待決事項只限制各自相關範圍，不推定為其他實體的全域凍結。
 
 [README.md](README.md) 亦連結至本節；規劃 Domain Model／API Specification 前，請先確認上列項目是否已有團隊裁定的答案。本節的「凍結」對應規格文件的「已凍結」狀態，以及「部分凍結」規格標頭列出的凍結範圍（見 [docs/specs/README.md](../specs/README.md)）；門檻未裁定前，確認與門檻無關的實體得先凍結，其餘維持草稿（做法見 [docs/specs/README.md 部分凍結](../specs/README.md#partial-freeze)）。
 

@@ -68,14 +68,16 @@
 - 簡便版的使用者與公司管理屬 0.2.x（E 的 API、G 的頁面）；搜尋、分頁、批次等進階功能仍屬 `admin-dashboard`（[#107](https://github.com/speko-tw/inspect-flow/issues/107)）。
 - 這些任務的檔案清單，開 issue 時依當時的程式碼盤點，不在這裡預先寫死。
 
-## 兩層權限模型後續實作
+## #1073 授權切換分期
 
-依據：負責人裁定（[#538](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。本次是意圖變更跟進；規格合併後才開任務，每個任務一個 PR，先開 issue 再動工，檔案清單開 issue 時依當時程式碼盤點。過渡期結束＝任務 Q 合併；過渡期內既有行為不變（AUT-R50）。
+P1 是相容導覽版本，底層授權仍沿用當前行為；P3 才把 API 授權、`/auth/me` 與 `/me/projects` 同步切換到 #1071。P3 不作為 P1 前置。
 
-| 任務 | 內容 | 依賴 | 對應 AC | Issue |
-|---|---|---|---|---|
-| P | 存取層級：新增「需模組權限」「需模組委派」「模組權限或任一專案權限」宣告與檢查（AUT-R48、AUT-R49）、專案內檢查加模組「可使用」（AUT-R19）、經單一權限計算入口（AUT-R51）、被委派者用的最小欄位人員查詢僅回 `id`、`username`、`name_zh`、安全布林 `is_external_collaborator`；前端依旗標隱藏外部目標不可獲授的模組權限選項，後端不允許的授權仍回 422；指派專案角色的限制（AUT-R22）、`me` 加 `can_create_project`、`has_project_access`、`is_external_collaborator`、`can_manage_project_planning_or_members`（依 AUT-R54）、`module_permissions`、`delegated_modules`，存取摘要的權限碼分類加「唯讀碼」（AUT-R08）；路由宣告檢查納入新層級；`workflow-summary` 讀取碼加 `project.read`（IP-R30）、可指派成員端點依查核模組「可使用」過濾（IP-R12） | `domain-model` 任務 L（資料、Service 介面與單一入口）與任務 M（回填與轉換 migration）；兩層檢查不得早於 M 生效 | AUT-AC71～AUT-AC73、AUT-AC75～AUT-AC77；`inspection-planning` IP-AC12（`project.read` 分支）、IP-AC13；既有 AUT-AC18、AUT-AC19、AUT-AC44、AUT-AC70 補測試資料 | #576 |
-| Q | 模組權限端點的存取層級（AUT-R49）與過渡行為驗收：`template_admin` 轉換後前後逐人比對有效權限；舊系統角色層級在轉換完成後移除 | P、`domain-model` 任務 M、`template-system` 對應任務 | AUT-AC73、AUT-AC74 | #579 |
+| 切片 | 實際任務 | 依賴 | 對應 AC |
+|---|---|---|---|
+| P1 | 保留登入／me 原安全契約，只讓入口摘要與新導覽相容顯示；舊底層授權保持現況 | 可獨立交付；不依賴 P3 | AUT-AC73、ADM／UDS 導覽 AC |
+| P2 | 單頁人員／公司 API 的認證與權限整合；人員管理權或 Admin 可管理一般資料；臨時密碼重設、Admin 權限及管理權授予／收回僅 Admin；保留 Cookie、CSRF、401/403、密碼流程 | domain-model P2、#1088；P1 可並行 | AUT-AC08、AUT-AC75；ADM P2 AC |
+| P3 | 單一授權來源切換；`auth/me` 回本人每專案唯一角色與三管理權摘要，`me/projects` 僅本人 ProjectMember；Admin 無成員時空列表；管理權不轉成專案內容權；已定舊資料映射照 #1071，未知／無角色／自建角色才逐筆待決 | domain-model P3；P2 可獨立上線，不作技術阻擋；#1071 | AUT-R18～R22、R50～R54；AUT-AC18～19、71～79 |
+| P4 | 對齊封存／恢復／刪除 API 的登入與授權檢查；保留現有登入安全和 session 行為 | state-machines P4、domain-model P4 | 專案 lifecycle AC |
 
 ## 並行分組
 

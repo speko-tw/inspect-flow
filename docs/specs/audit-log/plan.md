@@ -6,6 +6,8 @@
 
 ## 任務
 
+T1～T8 與下列早期切片記錄各自當時的已完成工作；現行授權事件以 P2／P3／P4 T9 及 ALG-R25～R28、R35 為準。舊事件目錄供歷史紀錄讀取、標籤與篩選，不再作為現行機制新增事件。
+
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
 | T1 | `AuditLog` 資料表與「只能新增」的保護：model 用 `Base` 加 `id`、`created_at`、`created_by`，不繼承 `TimestampedBase`（它帶 `updated_at`）；`before`、`after` 用 `sa.JSON`；`entity_id` 用 `Uuid`、不設外鍵；在 SQLAlchemy 的 `before_cursor_execute` 事件統一攔截：送往資料庫的 SQL 若是對 `audit_logs` 的 `UPDATE` 或 `DELETE` 就拋錯，ORM、Core、`text()` 都走這一層，一處就涵蓋（掛在 `Engine` 類別上，測試自建的 engine 也適用）；新增一支 migration | `backend/app/models/audit_log.py`（新增）、`backend/app/models/__init__.py`（加一行 import）、`backend/alembic/versions/`（新增一支）、`backend/tests/db/test_audit_log.py`（新增） | — | ALG-AC01、ALG-AC02、ALG-AC03 | #215 |
@@ -48,14 +50,13 @@
 |---|---|---|---|---|
 | T5b | 新增 `AuditLog.project_id` 可空值欄位與索引的 migration（既有資料不回填）；寫入入口及各專案事件呼叫端依 ALG-R24 填值，無專案事件留空；事件目錄以 `project_scoped` 標示所有專案事件，兩種寫入路徑對缺少 `project_id` 的專案事件立即拒絕，並以遍歷目錄的測試守門；實作 Admin 唯讀稽核查詢 API 與管理後台頁面，依專案、操作者、時間及事件類型篩選，採穩定 cursor 分頁，合法但不存在的 `project_id` 回 200 空頁。原列檔案範圍依 [admin-dashboard T5b](../admin-dashboard/plan.md#任務)，另需 `backend/app/models/audit_log.py`、`backend/alembic/versions/`、稽核寫入入口及對應測試；#412 開工時依規格流程同步其 issue／plan 檔案清單 | #411 合併；`authentication` Admin 存取檢查 | ALG-AC01（新增欄位）、ALG-AC17、ALG-AC18；ADM-AC06、ADM-AC07、ADM-AC13 | [#412](https://github.com/speko-tw/inspect-flow/issues/412) |
 
-## 兩層權限模型後續實作
+## P2／P3／P4 管理與生命週期稽核
 
-依據：負責人裁定（[#538](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09 與 2026-10-10，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。本次是意圖變更跟進；規格合併後才開任務，每個任務一個 PR，先開 issue 再動工。
+本切片依固定專案角色與三種全域管理權契約實作稽核事件，不建立模組權限、權限組合、委派或外部旗標等現行授權事件。舊目錄與紀錄保留歷史讀取、標籤及篩選；新寫入依 ALG-R25～R28、R35，涵蓋管理權、成員固定角色、經理移轉、專案生命週期、人員／公司刪除與資料轉換。管理權授撤是全域 user 事件；專案事件依 ALG-R24 帶專案脈絡；轉換事件只記實際轉換，不改寫舊紀錄。
 
 | 任務 | 內容 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|
-| T6 | 事件目錄登記模組權限事件、專案事件、`user.external_flag_changed`，補 `user.active_changed` 的欄位與「得為系統事件」；授權拒絕與違規指派在獨立交易寫入（ALG-R25～ALG-R28）；授權事件含 `source`；本任務只驗事件目錄與獨立交易寫入入口，端到端驗收由 `domain-model` 任務 L、N、O 承接 | 本計畫 T2 | ALG-AC19～ALG-AC24、ALG-AC26、ALG-AC27 | #573 |
-| T7 | 操作者身分快照：`AuditLog.actor_snapshot` 不可空值欄位的 migration（先加可空值欄位、回填後設為不可空值；既有紀錄依 created_by 回填一次）與寫入入口組成快照（ALG-R29）；`domain-model` DOM-R74 的驗收。具體檔案：`backend/app/models/audit_log.py`、`backend/app/services/audit.py`、`backend/alembic/versions/`（新增一支）、`backend/tests/db/test_audit_actor_snapshot_migration.py`、`backend/tests/db/test_audit_log.py`、`backend/tests/services/test_audit.py`、`backend/tests/api/test_audit_logs.py`、本規格與 `domain-model` 規格 | T6；`domain-model` 任務 L（`User.is_external_collaborator`，快照需要此欄位） | ALG-AC25、DOM-AC71 | #580 |
+| T9 | 依 ALG-R25～R28 對齊現行目錄：`user.management_right_changed`／`user.management_right_grant_denied`、`project.manager_transferred`、`project.lifecycle_changed`、`user.deleted`、`company.deleted`、`user.permission_migrated`；管理權事件屬全域 user 事件，經理轉移保留兩位成員前後值，專案生命週期含封存／恢復／刪除及報告筆數。一般成功事件與業務操作同交易；安全拒絕依獨立交易保存；無變更不寫成功事件；P3 轉換記錄實際轉換而不仿造人工授撤權。舊 module／role／delegation／external flag 等事件保留可讀與篩選，但不再以舊機制新增 | domain-model、authentication P2/P3/P4 固定角色、三管理權與生命週期契約；#1083 轉換清單與負責人確認 | ALG-AC19～AC22、AC26、AC33～AC34 | #1073 P2/P3/P4 |
 
 ## 本公司角色後續實作
 
@@ -72,6 +73,7 @@
 | 任務 | 內容 | 主要檔案 | 驗收 | Issue |
 |---|---|---|---|---|
 | 範本稽核 | 登記事件目錄並由範本庫與套用 Service 在同一交易寫入；整系統套用一筆帶實際項目數的事件；補 auditLabels 白話標籤。整系統覆蓋由逐項事件呈現，無差異與空系統不留事件 | `backend/app/services/audit.py`、`template_library.py`、`project_templates.py`、範本與套用 API 測試、`frontend/src/admin/audit-log/auditLabels.ts` 及測試、兩份規格 | ALG-AC31、TPL-AC28 | [#382](https://github.com/speko-tw/inspect-flow/issues/382) |
+
 
 ## 並行分組
 
@@ -194,3 +196,14 @@ T13 純前端沿用事件目錄：只列變動且認得的欄位，既有帳號�
 以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
+
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T14 | P2 登記 company.active_changed、user.deleted、company.deleted 的分支與最小payload，與資料清理同交易；窗口清理不偽造成逐筆人工變更；不複製刪除聯絡個資、歷史事件不改 | 既有 audit 單一入口／事件目錄、生命週期 service、標籤、transaction／privacy tests | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | ALG-AC19、AC36；DOM-AC101～AC105 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
