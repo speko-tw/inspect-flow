@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version-file: backend/.python-version
@@ -38,13 +39,52 @@ jobs:
           trap 'demo/scripts/stop.sh' EXIT
           demo/scripts/start.sh --seed-only
 
-  check:
+  backend-static:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - run: make check-env check-version check-licenses check-backend-static
+
+  backend-sqlite:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          # release metadata 測試會讀取上一個穩定 tag 與該版程式樹。
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - run: make check-sqlite-shard INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     env:
-      # Consumed by `make check`'s check-postgres target (DBF-R10).
-      # Points at the postgres service container below; that
-      # container only ever holds this run's throwaway data, so a
-      # fixed CI-only username/password here is not a secret.
+      # 各 matrix job 都有獨立的暫存 PostgreSQL service 資料庫。
       INSPECTFLOW_TEST_POSTGRES_URL: "postgresql+psycopg://inspectflow:\
         inspectflow@localhost:5432/inspectflow_test"
     services:
@@ -69,30 +109,62 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          # release.json 試算（#1032）要讀前一版 tag 的程式與 compose.yaml。
-          fetch-depth: 0
-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: backend/.python-version
-
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - run: >-
+          make check-postgres-shard
+          INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
+          INSPECTFLOW_CI_SHARD_COUNT=3
+      - name: PostgreSQL role API regression
+        if: matrix.shard == 0
+        env:
+          INSPECTFLOW_TEST_ROLE_API_POSTGRES: "1"
+        run: >-
+          cd backend && uv run --locked pytest
+          tests/api/test_roles_api.py
 
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
+      - run: make check-frontend
 
-      - run: make setup
-
-      - run: make check
+  check:
+    if: ${{ always() }}
+    needs: [backend-static, backend-sqlite, backend-postgres, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check component to pass
+        env:
+          BACKEND_STATIC: ${{ needs.backend-static.result }}
+          BACKEND_SQLITE: ${{ needs.backend-sqlite.result }}
+          BACKEND_POSTGRES: ${{ needs.backend-postgres.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+        run: |
+          for result in "$BACKEND_STATIC" "$BACKEND_SQLITE" \
+            "$BACKEND_POSTGRES" "$FRONTEND"; do
+            if [ "$result" != success ]; then
+              echo "A required check component ended with: $result" >&2
+              exit 1
+            fi
+          done
 
   docker:
     runs-on: ubuntu-latest
