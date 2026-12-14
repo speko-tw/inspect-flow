@@ -91,6 +91,91 @@ def _install_output_stubs(monkeypatch) -> None:
     )
 
 
+def test_builtin_demo_template_is_generated_with_stable_semantics():
+    first = generation._canonicalize_demo_template(
+        generation.build_mvp_template()
+    )
+    second = generation._canonicalize_demo_template(
+        generation.build_mvp_template()
+    )
+
+    def xml_parts(content: bytes) -> dict[str, str]:
+        with ZipFile(BytesIO(content)) as archive:
+            return {
+                name: archive.read(name).decode("utf-8")
+                for name in archive.namelist()
+                if name.endswith(".xml")
+            }
+
+    first_text = xml_parts(first)
+    second_text = xml_parts(second)
+    assert first_text == second_text
+    assert "DEMO 自主檢查表" in first_text["docProps/core.xml"]
+    assert "{{標準}}" in first_text["word/document.xml"]
+    assert "{{結果}}" in first_text["word/document.xml"]
+    assert "{{照片}}" in first_text["word/document.xml"]
+
+    with ZipFile(BytesIO(first)) as archive:
+        names = archive.namelist()
+        assert "word/document.xml" in names
+        assert all(
+            entry.date_time == generation._DEMO_TEMPLATE_ZIP_TIMESTAMP
+            for entry in archive.infolist()
+        )
+        assert not any(name.startswith("word/media/") for name in names)
+
+
+def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENLEGACY")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    storage = LocalStorage(storage_root)
+    legacy_content = generation.build_mvp_template()
+    template, legacy_version = create_template_version(
+        db_session,
+        storage,
+        name="InspectFlow R2 demonstration",
+        content=legacy_content,
+        actor_id=user.id,
+    )
+    activate_template_version(
+        db_session,
+        template_id=template.id,
+        version_id=legacy_version.id,
+        actor_id=user.id,
+    )
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 201, response.text
+    report = db_session.get(Report, UUID(response.json()["report_id"]))
+    assert report.template_version_id == legacy_version.id
+    assert template.active_version_id == legacy_version.id
+    assert (
+        db_session.scalar(
+            select(ReportTemplate.id).where(
+                ReportTemplate.name.like("InspectFlow R2 demonstration%")
+            )
+        )
+        == template.id
+    )
+
+
 def _store_synthetic_photo(world, storage_root: Path) -> bytes:
     """寫入一張生成式圖片，供 API 實際呼叫 #903 renderer。"""
     image = BytesIO()
@@ -200,6 +285,60 @@ def test_generate_creates_fresh_report_attempt_and_downloads_both_files(
     ).all()
 
 
+def test_builtin_template_skips_malformed_active_candidate(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENBADZIP")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    storage = LocalStorage(storage_root)
+    custom_docx = (
+        Path(__file__).parents[2]
+        / "tests"
+        / "fixtures"
+        / "report_templates"
+        / "demo.docx"
+    ).read_bytes()
+    candidate, candidate_version = create_template_version(
+        db_session,
+        storage,
+        name="InspectFlow R2 demonstration",
+        content=custom_docx,
+        actor_id=user.id,
+    )
+    activate_template_version(
+        db_session,
+        template_id=candidate.id,
+        version_id=candidate_version.id,
+        actor_id=user.id,
+    )
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    _install_output_stubs(monkeypatch)
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"not a DOCX package",
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 201, response.text
+    report = db_session.get(Report, UUID(response.json()["report_id"]))
+    active_version = db_session.get(
+        ReportTemplateVersion, report.template_version_id
+    )
+    assert active_version.id != candidate_version.id
+    assert active_version.template_id != candidate.id
+    assert candidate.active_version_id == candidate_version.id
+
+
 def test_builtin_template_identity_survives_name_collision_and_active_change(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
@@ -290,12 +429,36 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     assert third_version.id == fourth_version.id
     assert first_template.active_version_id == changed_version.id
 
-    asset_path = (
-        Path(__file__).parents[2] / "app" / "templates" / "report_demo.docx"
-    )
-    asset = asset_path.read_bytes()
     with storage.open(UUID(third_version.docx_storage_key)) as source:
-        assert sha256(source.read()).digest() == sha256(asset).digest()
+        stored_template = source.read()
+    template_document = Document(BytesIO(stored_template))
+    template_text = "\n".join(
+        [paragraph.text for paragraph in template_document.paragraphs]
+        + [
+            cell.text
+            for table in template_document.tables
+            for row in table.rows
+            for cell in row.cells
+        ]
+    )
+    assert template_document.core_properties.title == "DEMO 自主檢查表"
+    for marker in (
+        "自主檢查表",
+        "查驗照片頁",
+        "{{標準}}",
+        "{{結果}}",
+        "{{照片}}",
+    ):
+        assert marker in template_text
+    with ZipFile(BytesIO(stored_template)) as archive:
+        assert all(
+            entry.date_time == generation._DEMO_TEMPLATE_ZIP_TIMESTAMP
+            for entry in archive.infolist()
+        )
+        assert not any(
+            name.startswith("word/media/") for name in archive.namelist()
+        )
+
     rendered = client.get(fourth.json()["downloads"]["docx"])
     assert rendered.status_code == 200
     with ZipFile(BytesIO(rendered.content)) as archive:

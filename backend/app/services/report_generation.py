@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import zlib
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import lru_cache
 from io import BytesIO
-from pathlib import Path
 from uuid import UUID, uuid4
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
@@ -29,6 +31,7 @@ from app.services.audit import (
     record_audit_event,
     register_audit_event,
 )
+from app.services.report_docx_template import build_mvp_template
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
 from app.services.report_renderer import ReportRendererError, render_report
 from app.services.report_selection import save_report_selections
@@ -52,9 +55,7 @@ from app.storage import Storage
 logger = logging.getLogger(__name__)
 
 _DEMO_TEMPLATE_NAME = "InspectFlow R2 demonstration"
-_DEMO_TEMPLATE_PATH = (
-    Path(__file__).resolve().parents[1] / "templates" / "report_demo.docx"
-)
+_DEMO_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 _CLEANUP_KEY = "report_generation_storage_cleanup"
 _SAFE_ERROR_CODES = frozenset(
     {
@@ -68,6 +69,32 @@ _SAFE_ERROR_CODES = frozenset(
         "GENERATION_FAILED",
     }
 )
+
+
+def _canonicalize_demo_template(content: bytes) -> bytes:
+    """穩定 ZIP metadata，讓生成樣板的內容身份跨請求與程序一致。"""
+    source = ZipFile(BytesIO(content))
+    output = BytesIO()
+    with source, ZipFile(output, "w", compression=ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            stable_entry = ZipInfo(
+                entry.filename, date_time=_DEMO_TEMPLATE_ZIP_TIMESTAMP
+            )
+            stable_entry.compress_type = entry.compress_type
+            stable_entry.create_system = entry.create_system
+            stable_entry.external_attr = entry.external_attr
+            stable_entry.internal_attr = entry.internal_attr
+            stable_entry.comment = entry.comment
+            target.writestr(stable_entry, source.read(entry.filename))
+    return output.getvalue()
+
+
+@lru_cache(maxsize=1)
+def _demo_template_content() -> bytes:
+    """首次需要時由合成欄位 builder 產生並快取內建樣板。"""
+    # RPT-R07：樣板以程式生成，讓審查保留可讀文字 diff 與可重現來源；
+    # 不提交 DOCX binary，也不包含真實公司、人員、業主或客戶資料。
+    return _canonicalize_demo_template(build_mvp_template())
 
 
 class ReportGenerationError(RuntimeError):
@@ -139,9 +166,9 @@ def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
 def _demo_template(
     db: Session, storage: Storage, actor_id: UUID
 ) -> ReportTemplateVersion:
-    """只重用 active DOCX bytes 與內建 asset 完全相同的版本。"""
-    content = _DEMO_TEMPLATE_PATH.read_bytes()
-    asset_sha256 = hashlib.sha256(content).hexdigest()
+    """只重用 active bytes 與生成樣板內容身份相同的版本。"""
+    content = _demo_template_content()
+    content_sha256 = hashlib.sha256(content).hexdigest()
 
     for _ in range(8):
         templates = db.scalars(
@@ -167,7 +194,13 @@ def _demo_template(
                 )
             except ReportTemplateError:
                 continue
-            if hashlib.sha256(active_content).hexdigest() == asset_sha256:
+            try:
+                active_identity = hashlib.sha256(
+                    _canonicalize_demo_template(active_content)
+                ).hexdigest()
+            except (BadZipFile, EOFError, RuntimeError, zlib.error):
+                continue
+            if active_identity == content_sha256:
                 return version
 
         names = {template.name for template in templates}
