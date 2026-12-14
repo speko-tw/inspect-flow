@@ -18,6 +18,7 @@ import { resetSessionMemory } from '../../auth/sessionMemory'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { preloadLazyRoutes } from '../../testing/preloadRoutes'
 import { stubSupportBackend } from '../../testing/supportBackend'
+import { getContent } from './content'
 import ManualBlocks from './ManualBlocks'
 import { parseMarkdown } from './markdown'
 
@@ -47,6 +48,24 @@ describe('SUP-AC18：手冊首頁', () => {
   it('有三個分頁、依身分開始與章節目錄；沒有內容的章節不出現', async () => {
     await renderAt('/support/manual')
     await screen.findByRole('heading', { level: 1, name: '操作手冊' })
+    const { manual } = getContent()
+    const publishedSlugs = manual
+      .filter((page) => !page.draft)
+      .map((page) => page.slug)
+    const draftLinks = new Set(
+      manual
+        .filter((page) => page.draft)
+        .map((page) => `/support/manual/${page.slug}`),
+    )
+    expect(publishedSlugs).toEqual([
+      'basics-overview',
+      'basics-login',
+      'role-field',
+      'page-tasks',
+    ])
+    expect(
+      manual.filter((page) => page.draft).map((page) => page.slug),
+    ).toEqual(['page-report-selection', 'page-report-download'])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
     expect(
       within(tabs)
@@ -80,11 +99,11 @@ describe('SUP-AC18：手冊首頁', () => {
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent),
     ).toEqual(['A 開始使用', 'B 角色入門', 'C 頁面說明'])
-    expect(
-      within(toc)
-        .getAllByRole('link')
-        .map((a) => a.getAttribute('href')),
-    ).toEqual([
+    const publishedLinks = within(toc)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => !draftLinks.has(href ?? ''))
+    expect(publishedLinks).toEqual([
       '/support/manual/basics-overview',
       '/support/manual/basics-login',
       '/support/manual/role-field',
