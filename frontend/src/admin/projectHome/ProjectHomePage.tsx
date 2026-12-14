@@ -7,6 +7,9 @@ import {
   useParams,
 } from 'react-router'
 
+import { EmptyState } from '../../components'
+import './ProjectHomePage.css'
+import '../projects/ProjectCards.css'
 import { landingPath } from '../../auth/landing'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { isForbidden, isNotFound } from '../../http'
@@ -209,8 +212,35 @@ export default function ProjectHomePage() {
       projectId={projectId}
       viewerPermissions={summary?.viewer_permission_codes ?? []}
     >
-      <section aria-labelledby="project-home-heading">
-        <h2 id="project-home-heading">專案首頁</h2>
+      <section
+        className="project-home-page"
+        aria-labelledby="project-home-heading"
+      >
+        <div className="project-page-heading">
+          <h2 id="project-home-heading">專案首頁</h2>
+          {summary && (
+            <>
+              {' '}
+              {(user.is_admin ||
+                summary.viewer_permission_codes.includes(
+                  'project.update',
+                )) && (
+                <div className="card-actions">
+                  <Link
+                    className="btn"
+                    state={{ returnTo: base }}
+                    to={ROUTES.projectEdit.path.replace(
+                      ':projectId',
+                      projectId,
+                    )}
+                  >
+                    修改專案
+                  </Link>
+                </div>
+              )}
+            </>
+          )}
+        </div>
         {projectNotice && (
           <p className="notice-success" ref={noticeRef} role="status">
             {projectNotice}
@@ -230,7 +260,7 @@ export default function ProjectHomePage() {
             </button>
           </div>
         )}
-        {loading && <p>載入中…</p>}
+        {loading && <EmptyState kind="loading" subject="專案首頁" />}
         {error && <p role="alert">{error}</p>}
         {summary && (
           <>
@@ -247,18 +277,6 @@ export default function ProjectHomePage() {
                     )?.label ?? summary.project.company_role)}
               </strong>
             </p>
-            {(user.is_admin ||
-              summary.viewer_permission_codes.includes('project.update')) && (
-              <div className="card-actions">
-                <Link
-                  className="btn btn-emphasis"
-                  state={{ returnTo: base }}
-                  to={ROUTES.projectEdit.path.replace(':projectId', projectId)}
-                >
-                  編輯專案
-                </Link>
-              </div>
-            )}
             {showNextStep && (
               <section
                 aria-labelledby="project-next-step-heading"
@@ -301,12 +319,7 @@ export default function ProjectHomePage() {
                 <dt className="muted-text">查核項目</dt>
                 <dd>{summary.inspection_item_count} 項</dd>
               </div>
-              {summary.task_counts_visible === false ? (
-                <div>
-                  <dt className="muted-text">任務數字</dt>
-                  <dd>無權查看任務</dd>
-                </div>
-              ) : (
+              {summary.task_counts_visible !== false && (
                 <>
                   <div>
                     <dt className="muted-text">草稿任務</dt>

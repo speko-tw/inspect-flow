@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import type { User } from '../api'
 import { listAllPages, managementErrorMessage } from '../api'
-import { FormErrorSummary, FormField, FormGroup } from '../../components'
+import {
+  BottomBar,
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+} from '../../components'
 import { Input } from '../../components/Input'
 import { HttpError } from '../../http'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
@@ -235,6 +240,7 @@ export function ProjectCreationForm({
             <select
               {...control}
               required
+              aria-required="true"
               value={draft.company_role}
               onChange={(event) => change('company_role', event.target.value)}
             >
@@ -262,6 +268,7 @@ export function ProjectCreationForm({
               {...control}
               maxLength={32}
               required
+              aria-required="true"
               value={draft.project_code}
               onChange={(event) => change('project_code', event.target.value)}
             />
@@ -278,6 +285,7 @@ export function ProjectCreationForm({
               {...control}
               maxLength={128}
               required
+              aria-required="true"
               value={draft.name}
               onChange={(event) => change('name', event.target.value)}
             />
@@ -294,6 +302,7 @@ export function ProjectCreationForm({
               {...control}
               maxLength={128}
               required
+              aria-required="true"
               value={draft.client_name}
               onChange={(event) => change('client_name', event.target.value)}
             />
@@ -310,6 +319,7 @@ export function ProjectCreationForm({
               {...control}
               maxLength={256}
               required
+              aria-required="true"
               value={draft.site_location}
               onChange={(event) => change('site_location', event.target.value)}
             />
@@ -369,18 +379,29 @@ export function ProjectCreationForm({
           {error}
         </p>
       )}
-      <div className="card-actions">
+      {(optionsLoading || loadError) && (
+        <p id="project-options-help" className="field-hint">
+          {optionsLoading
+            ? '正在載入專案選項，完成後即可新增。'
+            : '請先重新載入專案選項。'}
+        </p>
+      )}
+      <BottomBar aria-label="專案表單操作">
         <button disabled={saving} onClick={cancel} type="button">
           取消
         </button>
         <button
           className="btn-primary"
+          aria-busy={saving}
+          aria-describedby={
+            optionsLoading || loadError ? 'project-options-help' : undefined
+          }
           disabled={saving || optionsLoading || Boolean(loadError)}
           type="submit"
         >
-          {saving ? '建立中…' : '新增專案'}
+          {saving ? '正在新增專案…' : '新增專案'}
         </button>
-      </div>
+      </BottomBar>
     </form>
   )
 }

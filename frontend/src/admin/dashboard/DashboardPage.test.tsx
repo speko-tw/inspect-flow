@@ -111,9 +111,13 @@ afterEach(() => vi.useRealTimers())
 
 describe('Dashboard 頁面', () => {
   it('全專案進度主管可從專案清單開啟任務清單', async () => {
+    // 固定搜尋 debounce 的時間，避免完整套件併行時等待實際排程。
+    vi.useFakeTimers()
     setup()
-
-    fireEvent.click(await screen.findByRole('button', { name: '東區工程' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(180)
+    })
+    fireEvent.click(screen.getByRole('button', { name: '東區工程' }))
 
     expect(navigateMock).toHaveBeenCalledWith(
       '/overview/projects/project-1/tasks',
@@ -244,7 +248,7 @@ describe('Dashboard 頁面', () => {
     setup(false)
     await screen.findByText('45%')
     expect(api.getDashboardSummary).toHaveBeenCalledWith('project-1')
-    fireEvent.click(screen.getByRole('tab', { name: '工程師工作量' }))
+    fireEvent.click(screen.getByRole('button', { name: '工程師工作量' }))
     expect(
       screen.getByRole('heading', { level: 1, name: '工程師工作量' }),
     ).toBeInTheDocument()
@@ -313,7 +317,7 @@ describe('Dashboard 頁面', () => {
 
   it('專案切換後忽略較晚回來的舊工程師分頁', async () => {
     setup(false)
-    fireEvent.click(screen.getByRole('tab', { name: '工程師工作量' }))
+    fireEvent.click(screen.getByRole('button', { name: '工程師工作量' }))
     await screen.findByText('陳工程師（engineer-1）')
     const stalePage = deferred<{
       items: (typeof engineer)[]
@@ -362,7 +366,7 @@ describe('Dashboard 頁面', () => {
 
   it('工程師搜尋與範圍切換在 debounce 期間隱藏舊列與分頁', async () => {
     setup(false)
-    fireEvent.click(screen.getByRole('tab', { name: '工程師工作量' }))
+    fireEvent.click(screen.getByRole('button', { name: '工程師工作量' }))
     await screen.findByRole('button', { name: '載入更多工程師' })
     vi.useFakeTimers()
 
@@ -493,3 +497,20 @@ it('無專案範圍不掛載逾期區塊也不發送全域查詢', async () => {
   expect(screen.queryByRole('region', { name: '查核逾期' })).toBeNull()
   expect(api.listOverduePlans).not.toHaveBeenCalled()
 })
+
+it('B4a 分段篩選使用 pressed 與勾選線索，鍵盤可切換工作量', async () => {
+  setup()
+  const filter = screen.getByRole('group', { name: 'Dashboard 檢視' })
+  const projects = within(filter).getByRole('button', { name: '專案進度' })
+  expect(projects).toHaveAttribute('aria-pressed', 'true')
+  expect(projects).toHaveTextContent('✓')
+  fireEvent.keyDown(projects, { key: 'ArrowRight' })
+  expect(
+    within(filter).getByRole('button', { name: '工程師工作量' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(
+    await screen.findByRole('table', { name: '工程師工作量清單' }),
+  ).toHaveAccessibleDescription(ENGINEER_DESCRIPTION)
+})
+const ENGINEER_DESCRIPTION =
+  '前兩欄依建議指派人計，第三欄依實際開始的人計，最後一欄是實際完成的累計件數；同一件任務可能重複計入，不能加總。'
