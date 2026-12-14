@@ -94,8 +94,8 @@ export function usePlanningData({
   const assigneeRequest = useRef(0)
   const retryFocusTarget = useRef<{
     projectId: string
-    select: HTMLSelectElement
-    fallback: HTMLElement
+    form: HTMLFormElement
+    field: string
   } | null>(null)
   const wasRetryingMembers = useRef(false)
 
@@ -282,12 +282,12 @@ export function usePlanningData({
   ])
 
   async function retryAssigneeList(
-    select: HTMLSelectElement,
-    fallback: HTMLElement,
+    form: HTMLFormElement,
+    field: string,
   ): Promise<void> {
     if (!projectId || retryingMembers) return
     const requestId = ++assigneeRequest.current
-    retryFocusTarget.current = { projectId, select, fallback }
+    retryFocusTarget.current = { projectId, form, field }
     setRetryingMembers(true)
     try {
       const result = await client.listProjectAssignees(projectId)
@@ -307,11 +307,22 @@ export function usePlanningData({
   useEffect(() => {
     if (wasRetryingMembers.current && !retryingMembers) {
       const target = retryFocusTarget.current
-      if (target?.projectId === projectId) {
-        const focusTarget = target.select.disabled
-          ? target.fallback
-          : target.select
-        if (focusTarget.isConnected) focusTarget.focus()
+      if (target?.projectId === projectId && target.form.isConnected) {
+        const field = target.form.querySelector<HTMLElement>(
+          `[data-field="${target.field}"]`,
+        )
+        const unavailable = target.form.querySelector<HTMLElement>(
+          '.assignee-list-unavailable',
+        )
+        const focusTarget =
+          field instanceof HTMLSelectElement && field.disabled
+            ? unavailable
+            : field instanceof HTMLFieldSetElement
+              ? (field.querySelector<HTMLInputElement>(
+                  'input[type="radio"]',
+                ) ?? field)
+              : field
+        if (focusTarget?.isConnected) focusTarget.focus()
       }
       retryFocusTarget.current = null
     }
@@ -320,13 +331,9 @@ export function usePlanningData({
 
   function retryAssigneeListFrom(button: HTMLButtonElement, field: string) {
     const form = button.closest('form')
-    const select = form?.querySelector<HTMLSelectElement>(
-      `[data-field="${field}"]`,
-    )
-    const fallback = form?.querySelector<HTMLElement>(
-      '.assignee-list-unavailable',
-    )
-    if (select && fallback) void retryAssigneeList(select, fallback)
+    const target = form?.querySelector(`[data-field="${field}"]`)
+    const fallback = form?.querySelector('.assignee-list-unavailable')
+    if (form && target && fallback) void retryAssigneeList(form, field)
   }
 
   const membersFailureText =
