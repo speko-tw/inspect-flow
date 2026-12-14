@@ -11,6 +11,7 @@ import {
 import ProjectDeniedPage from '../projectHome/ProjectDeniedPage'
 import { hasDuplicateCodeWarning, type Project } from './api'
 import { ProjectCreationForm } from './ProjectCreationForm'
+import './ProjectCards.css'
 
 /** ADM-R54：管理者與可開案成員共用的獨立新增頁。 */
 export default function ProjectCreatePage() {

@@ -164,8 +164,13 @@ const minePath = (id) => `${base}/settings/template-suggestions/${id}`
 const reviewPath = (id) => `${base}/templates/suggestions/${id}`
 const projectItems = `${base}/projects/${world.project}/inspection-items`
 
+async function openSourceItem(page, title) {
+  await page.goto(`${projectItems}/${world.items[title]}`)
+  await page.getByRole('heading', { name: '修改專案查核項目' }).waitFor()
+}
+
 async function propose(page, title) {
-  await page.goto(projectItems)
+  await openSourceItem(page, title)
   const button = page.getByRole('button', {
     name: `建議「${title}」加入範本庫`,
     exact: true,
@@ -538,7 +543,7 @@ async function flowKeyboard() {
   const spare = '素材5'
   await resize(360)
 
-  await linPage.goto(projectItems)
+  await openSourceItem(linPage, title)
   const trigger = linPage.getByRole('button', {
     name: `建議「${title}」加入範本庫`,
     exact: true,
@@ -694,7 +699,7 @@ async function flowKeyboard() {
   await say(wuPage, '已核准第')
   note('keyboard: reviewer picks destination by typing and approves')
 
-  await linPage.goto(projectItems)
+  await openSourceItem(linPage, spare)
   await tabTo(
     linPage,
     linPage.getByRole('button', {
@@ -779,7 +784,7 @@ async function flowKeyboardReview() {
   await resize(360)
 
   // 前置：提議、退回、本人修改重送，全部只用鍵盤。
-  await linPage.goto(projectItems)
+  await openSourceItem(linPage, title)
   await keyboardPress(linPage, 'button', `建議「${title}」加入範本庫`)
   await linPage.getByRole('heading', { name: '確認提出建議' }).waitFor()
   await linPage.keyboard.press('Tab')
