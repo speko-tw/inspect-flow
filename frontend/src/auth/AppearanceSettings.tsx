@@ -74,12 +74,16 @@ export default function AppearanceSettings() {
             <label key={value}>
               <input
                 type="radio"
+                aria-label={APPEARANCE_LABELS[value]}
                 name="appearance"
                 value={value}
                 checked={preference === value}
                 ref={preference === value ? selectedRadio : undefined}
                 onChange={() => void choose(value)}
               />
+              <span aria-hidden="true" className="appearance-check">
+                {preference === value ? '✓' : ''}
+              </span>
               {APPEARANCE_LABELS[value]}
             </label>
           ))}
@@ -87,8 +91,13 @@ export default function AppearanceSettings() {
         <p
           aria-live="polite"
           aria-atomic="true"
-          className="appearance-feedback"
-          data-error={Boolean(error)}
+          className={
+            feedback
+              ? `appearance-feedback notice-${
+                  error ? 'error' : saved ? 'success' : 'info'
+                }`
+              : 'appearance-feedback'
+          }
         >
           {feedback}
         </p>

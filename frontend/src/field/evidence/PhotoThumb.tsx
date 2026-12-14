@@ -8,6 +8,9 @@ import type { LayerLabels, LayerRender, StoredLayer } from './types'
  * （FEV-R23）。不取內業版檔案，圖層放不下就只顯示照片，不影響保存。
  *
  * 瀏覽器不支援畫布時退回一般 `<img>`，照片仍看得到。
+ *
+ * UDS-R36：縮圖固定 4:3 黑底框、`contain` 不裁切；`size="preview"` 的
+ * 大預覽依原比例顯示。傳入 `onOpen` 時整張縮圖是「看原比例」的入口。
  */
 export function PhotoThumb({
   src,
@@ -18,6 +21,9 @@ export function PhotoThumb({
   height,
   render,
   timezone,
+  size = 'thumb',
+  onOpen,
+  expanded,
 }: {
   src: string
   alt: string
@@ -27,9 +33,16 @@ export function PhotoThumb({
   height: number
   render: LayerRender
   timezone: string
+  size?: 'thumb' | 'preview'
+  /** 縮圖才有：開啟原比例預覽。 */
+  onOpen?: () => void
+  /** 原比例預覽目前是否展開，供輔助科技讀出。 */
+  expanded?: boolean
 }) {
-  // RG-M25：先保留來源比例，避免縮圖載入後把操作結果推離視窗。
-  const geometry = { aspectRatio: `${width} / ${height}` }
+  // RG-M25：框先佔住位置，圖片載入後不會把操作結果推離視窗；
+  // 縮圖固定 4:3，大預覽依來源比例。
+  const frameStyle =
+    size === 'preview' ? { aspectRatio: `${width} / ${height}` } : undefined
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const [mode, setMode] = useState<'canvas' | 'plain' | 'error'>('canvas')
 
@@ -73,30 +86,57 @@ export function PhotoThumb({
     }
   }, [labels, layer, src, render, timezone, width, height])
 
+  let content
   if (mode === 'plain') {
-    return (
-      <img alt={alt} className="evidence-thumb" src={src} style={geometry} />
-    )
-  }
-  if (mode === 'error') {
-    return (
+    content = <img alt={alt} className="evidence-thumb" src={src} />
+  } else if (mode === 'error') {
+    content = (
       <p
         className="evidence-thumb evidence-thumb-missing"
         role="img"
-        style={geometry}
         aria-label={alt}
       >
         照片預覽無法載入
       </p>
     )
+  } else {
+    content = (
+      <canvas
+        aria-label={alt}
+        className="evidence-thumb"
+        ref={canvas}
+        role="img"
+      />
+    )
   }
+  const frameClass = [
+    'thumb-image',
+    size === 'preview' ? 'thumb-image-preview' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
   return (
-    <canvas
-      aria-label={alt}
-      className="evidence-thumb"
-      ref={canvas}
-      style={geometry}
-      role="img"
-    />
+    <figure
+      className={['thumb', size === 'preview' ? 'thumb-preview' : '']
+        .filter(Boolean)
+        .join(' ')}
+    >
+      {onOpen ? (
+        <button
+          type="button"
+          className={frameClass}
+          style={frameStyle}
+          onClick={onOpen}
+          aria-expanded={expanded}
+          aria-label={`看原比例：${alt}`}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={frameClass} style={frameStyle}>
+          {content}
+        </div>
+      )}
+    </figure>
   )
 }

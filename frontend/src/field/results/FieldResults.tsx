@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { BottomBar } from '../../components/BottomBar'
 import { Card } from '../../components/Card'
+import { SegmentedFilter } from '../../components/SegmentedFilter'
 import {
   FieldApiError,
   type FieldCompletionCheck,
@@ -33,11 +34,13 @@ import {
 } from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
-import { StatusBadge } from '../../ui/Badge'
+import { Badge, StatusBadge } from '../../ui/Badge'
+import type { BadgeVariant } from '../../ui/statusBadge'
 import { RequiredMark } from '../../ui/Form'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { formatRecordedTime } from '../evidence/labelText'
+import { photoCountText } from '../fieldTime'
 import type {
   Coverage,
   CaptureSource,
@@ -175,16 +178,19 @@ const resultCopy = {
   ),
   unsavedError: joinCopy(
     '本項有未儲存的修改。請先儲存，',
-    '或重新載入後放棄。',
+    '或重新載入後捨棄。',
   ),
-  confirmation: joinCopy(
-    '完成後不能重開；有權限者只能更正註解、不適用原因、實測值、',
-    '照片註記或現場版，且會留下紀錄。',
-  ),
+  // T25-1：一句講完，細節留給更正頁。
+  confirmation: '完成後不能重開，之後只能逐項更正，並會留下紀錄。',
 } as const
 
 function resultLabel(outcome: FieldInspectionResult['outcome']) {
   return { PASS: '符合', FAIL: '不符合', NA: '不適用' }[outcome]
+}
+
+/** UDS-R31：判定徽章必有 ✓／✗／– 前綴，不單靠顏色。 */
+function resultBadgeText(outcome: FieldInspectionResult['outcome']) {
+  return `${{ PASS: '✓', FAIL: '✗', NA: '–' }[outcome]} ${resultLabel(outcome)}`
 }
 
 function severityLabel(severity: FieldInspectionResult['severity']) {
@@ -314,6 +320,12 @@ export default function FieldResults({
       return 'order'
     }
   })
+  // T23-1：選拍的照片總覽預設收合，不佔手機第一屏。
+  const [overviewOpen, setOverviewOpen] = useState(false)
+  // 尚未儲存的更正要離開時，先以頁內確認取代瀏覽器對話框（UDS-R26）。
+  const [discardAction, setDiscardAction] = useState<'cancel' | 'back' | null>(
+    null,
+  )
   const [notice, setNotice] = useState('')
   const [error, setErrorValue] = useState('')
   const [errorRequest, setErrorRequest] = useState(0)
@@ -413,7 +425,7 @@ export default function FieldResults({
     } catch {
       setLoadError(
         table
-          ? '無法更新結果清單，請重新讀取；已儲存的答案不受影響。'
+          ? '無法更新結果清單，請重新載入；已儲存的答案不受影響。'
           : resultCopy.loadError,
       )
     } finally {
@@ -680,12 +692,6 @@ export default function FieldResults({
     setScreen('answer')
   }
 
-  function captureOverview(itemId: string, source: CaptureSource) {
-    setOverviewItemId(itemId)
-    setScreen('overview')
-    onCapture?.({ itemId, pointIds: [], overview: true }, source)
-  }
-
   function updateDraft(update: (value: Draft) => Draft) {
     const next = update(draft)
     skipErrorFocus.current = true
@@ -906,7 +912,7 @@ export default function FieldResults({
       // 答案可能已儲存，讀取失敗不能迫使用者再送一次答案。
       setCheck(null)
       setScreen('check')
-      setError('無法取得完成前檢查，請重新讀取。')
+      setError('無法取得完成前檢查，請重新載入。')
     }
   }
 
@@ -1239,10 +1245,12 @@ export default function FieldResults({
     return confirmed.length
   }
 
-  function cancelCorrection() {
-    if (dirty && !window.confirm('有尚未儲存的更正。確定取消並放棄變更嗎？')) {
+  function cancelCorrection(confirmed = false) {
+    if (dirty && !confirmed) {
+      setDiscardAction('cancel')
       return
     }
+    setDiscardAction(null)
     const savedPhotoCount = flushConfirmedPhotoCorrections()
     setEditing(false)
     setCaptionDrafts({})
@@ -1253,7 +1261,7 @@ export default function FieldResults({
     setPendingReplacement(null)
     setCorrectionReason('')
     if (savedPhotoCount > 0) {
-      setNotice(`已儲存 ${savedPhotoCount} 項照片更正；其餘草稿已放棄。`)
+      setNotice(`已儲存 ${savedPhotoCount} 項照片更正；其餘草稿已捨棄。`)
     }
   }
 
@@ -1343,6 +1351,37 @@ export default function FieldResults({
       </Button>
     )
 
+  // 有尚未儲存的更正時，離開或取消都要先經過頁內確認。
+  const correctionDirty =
+    editing &&
+    (!sameDraft(draft, savedDraft) ||
+      correctionReason !== '' ||
+      photoCorrectionDirty ||
+      Boolean(replacementPhoto))
+  // 照片替換編修中，更正底列與停用原因一起收起。
+  const correctionBarHidden =
+    photoFlowActive || (Boolean(replacementPhoto) && !replacementDraft)
+  function leaveDetail() {
+    setDiscardAction(null)
+    flushConfirmedPhotoCorrections()
+    setEditing(false)
+    setScreen('list')
+  }
+  const discardBox = discardAction && (
+    <ConfirmBox
+      title="捨棄這些更正？"
+      variant="danger"
+      cancelLabel="繼續編輯"
+      confirmLabel="捨棄變更"
+      onCancel={() => setDiscardAction(null)}
+      onConfirm={() =>
+        discardAction === 'cancel' ? cancelCorrection(true) : leaveDetail()
+      }
+    >
+      <p>尚未儲存的更正會消失；已儲存的照片更正不受影響。</p>
+    </ConfirmBox>
+  )
+
   return (
     <section className="field-result-area" ref={rootRef}>
       {!onUnsavedChange && <ResultLeaveGuard active={dirty} />}
@@ -1354,7 +1393,7 @@ export default function FieldResults({
             disabled={loading}
             onClick={() => void refresh()}
           >
-            重新讀取結果清單
+            重新載入結果清單
           </Button>
         </Notice>
       )}
@@ -1412,132 +1451,73 @@ export default function FieldResults({
               <StatusBadge status="HAS_DEFECTS" />
             )}
           </div>
-          {coverage && (
-            <section aria-label="照片總覽" className="field-result-overviews">
-              <h3>照片總覽（選拍）</h3>
-              {coverage.items.map((item) => {
-                return (
-                  <div className="field-result-overview" key={item.item_id}>
-                    <span>{item.title}</span>
-                    <Button
-                      aria-label={`查看總覽照片，${item.title}`}
-                      onClick={() => {
-                        setOverviewItemId(item.item_id)
-                        setScreen('overview')
-                      }}
-                      type="button"
-                      variant="secondary"
-                    >
-                      查看總覽照片
-                    </Button>
-                    {!completed && task.status === 'IN_PROGRESS' && (
-                      <>
-                        <Button
-                          aria-label={`拍總覽照（選拍），${item.title}`}
-                          disabled={!onCapture}
-                          onClick={() =>
-                            captureOverview(item.item_id, 'camera')
-                          }
-                          type="button"
-                          variant="secondary"
-                        >
-                          拍總覽照（選拍）
-                        </Button>
-                        <Button
-                          aria-label={`從相簿選總覽照（選拍），${item.title}`}
-                          disabled={!onCapture}
-                          onClick={() =>
-                            captureOverview(item.item_id, 'library')
-                          }
-                          type="button"
-                          variant="secondary"
-                        >
-                          從相簿選總覽照
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-              {photoNotice?.originTarget?.overview && (
-                <Notice preserveInputFocus>
-                  <p>{photoNoticeText}</p>
-                  {!completed && onCapture && (
-                    <Button
-                      onClick={() => onCapture(photoOrigin!, 'camera')}
-                      type="button"
-                    >
-                      再拍一張
-                    </Button>
-                  )}
-                </Notice>
-              )}
-            </section>
-          )}
           {completed && (
-            <label className="field-result-sort">
-              排序
-              <select
-                value={sort}
-                onChange={(event) => {
-                  const value = event.target.value as 'order' | 'issues'
-                  setSort(value)
-                  try {
-                    localStorage.setItem('field-result-sort', value)
-                  } catch {
-                    // 私密瀏覽器可能停用儲存；排序仍在目前
-                    // 畫面生效。
-                  }
-                }}
-              >
-                <option value="order">依項次</option>
-                <option value="issues">不符合優先</option>
-              </select>
-            </label>
+            // UDS-R34：切換檢視用分段篩選，不用下拉。
+            <SegmentedFilter
+              label="排序"
+              value={sort}
+              options={[
+                { value: 'order', label: '依項次' },
+                { value: 'issues', label: '不符合優先' },
+              ]}
+              onChange={(value) => {
+                setSort(value)
+                try {
+                  localStorage.setItem('field-result-sort', value)
+                } catch {
+                  // 私密瀏覽器可能停用儲存；排序仍在目前畫面生效。
+                }
+              }}
+            />
           )}
           <ol className="field-result-list">
             {orderedPoints.map((point) => {
               const index = points.indexOf(point)
+              const photoStatus = coverage?.items
+                .find((item) => item.item_id === point.itemId)
+                ?.points.find((row) => row.id === point.pointId)
               return (
                 <li key={point.pointId}>
                   <Card className="field-result-card">
-                    <div>
-                      <span>項次 {point.sequence}</span>
+                    <div className="field-result-card-body">
+                      <span className="field-point-number">
+                        項次 {point.sequence}
+                      </span>
                       <h3>{point.title}</h3>
+                      {/* UDS-R31、T29-1：判定標籤在標題下方同一列。 */}
+                      {point.result && (
+                        <p className="field-result-badges">
+                          <Badge
+                            variant={
+                              {
+                                PASS: 'success',
+                                FAIL: 'danger',
+                                NA: 'neutral',
+                              }[point.result.outcome] as BadgeVariant
+                            }
+                          >
+                            {resultBadgeText(point.result.outcome)}
+                          </Badge>
+                          {point.result.outcome === 'FAIL' &&
+                            point.result.severity && (
+                              <Badge variant="neutral">
+                                嚴重度：{severityLabel(point.result.severity)}
+                              </Badge>
+                            )}
+                        </p>
+                      )}
                       {point.standard && (
                         <p>{formatInspectionStandard(point.standard)}</p>
                       )}
-                      {coverage &&
-                        (() => {
-                          const photoStatus = coverage.items
-                            .find((item) => item.item_id === point.itemId)
-                            ?.points.find((row) => row.id === point.pointId)
-                          return (
-                            <p>
-                              {point.result?.outcome === 'NA'
-                                ? `照片選填（${photoStatus?.photo_count ?? 0} 張）`
-                                : `照片 ${photoStatus?.photo_count ?? 0}／${
-                                    photoStatus?.min_count ?? 0
-                                  }`}
-                            </p>
-                          )
-                        })()}
-                      {point.result && (
+                      {coverage && (
                         <p>
-                          <span
-                            className={[
-                              'field-result-outcome',
-                              `is-${point.result.outcome.toLowerCase()}`,
-                            ].join(' ')}
-                          >
-                            {resultLabel(point.result.outcome)}
-                          </span>
-                          {point.result.outcome === 'FAIL' &&
-                            point.result.severity && (
-                              <span className="field-result-severity">
-                                {severityLabel(point.result.severity)}
-                              </span>
-                            )}
+                          {point.result?.outcome === 'NA'
+                            ? `照片選填（已拍 ${photoStatus?.photo_count ?? 0} 張）`
+                            : photoCountText(
+                                photoStatus?.photo_count ?? 0,
+                                photoStatus?.min_count ?? 0,
+                                photoStatus?.missing_count,
+                              )}
                         </p>
                       )}
                     </div>
@@ -1547,8 +1527,48 @@ export default function FieldResults({
               )
             })}
           </ol>
+          {coverage && (
+            <section aria-label="照片總覽" className="field-result-overviews">
+              <h3>
+                <Button
+                  aria-controls="field-result-overview-list"
+                  aria-expanded={overviewOpen}
+                  onClick={() => setOverviewOpen((value) => !value)}
+                  type="button"
+                  variant="text"
+                >
+                  <span aria-hidden="true">{overviewOpen ? '▾' : '▸'}</span>{' '}
+                  照片總覽（選拍）
+                </Button>
+              </h3>
+              {overviewOpen && (
+                <div id="field-result-overview-list">
+                  {coverage.items.map((item) => (
+                    <div className="field-result-overview" key={item.item_id}>
+                      <span>{item.title}</span>
+                      <Button
+                        aria-label={`查看總覽照片，${item.title}`}
+                        onClick={() => {
+                          setOverviewItemId(item.item_id)
+                          setScreen('overview')
+                        }}
+                        type="button"
+                        variant="secondary"
+                      >
+                        查看總覽照片
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
           {!completed && task.status === 'IN_PROGRESS' && (
-            <div className="field-result-actions" hidden={photoFlowActive}>
+            <BottomBar
+              aria-label="作答操作"
+              className="field-result-actions"
+              hidden={photoFlowActive}
+            >
               <Button
                 variant="primary"
                 onClick={() => void openCompletionCheck()}
@@ -1557,7 +1577,7 @@ export default function FieldResults({
                   ? `檢查並完成（還差 ${missingAnswers} 項、${missingPhotos ?? 0} 張）`
                   : '檢查並完成'}
               </Button>
-            </div>
+            </BottomBar>
           )}
         </>
       )}
@@ -1567,7 +1587,7 @@ export default function FieldResults({
           <Button
             onClick={() => setScreen('list')}
             type="button"
-            variant="secondary"
+            variant="text"
           >
             返回查核結果
           </Button>
@@ -1582,6 +1602,47 @@ export default function FieldResults({
                 ?.title ?? '查核項目'}
               總覽照片
             </h2>
+            {photoNotice?.originTarget?.overview && (
+              <Notice preserveInputFocus>
+                <p>{photoNoticeText}</p>
+              </Notice>
+            )}
+            {!completed && task.status === 'IN_PROGRESS' && (
+              <div className="evidence-actions evidence-capture-pair">
+                <Button
+                  disabled={!onCapture}
+                  onClick={() =>
+                    onCapture?.(
+                      {
+                        itemId: overviewItemId,
+                        pointIds: [],
+                        overview: true,
+                      },
+                      'camera',
+                    )
+                  }
+                  type="button"
+                >
+                  拍照
+                </Button>
+                <Button
+                  disabled={!onCapture}
+                  onClick={() =>
+                    onCapture?.(
+                      {
+                        itemId: overviewItemId,
+                        pointIds: [],
+                        overview: true,
+                      },
+                      'library',
+                    )
+                  }
+                  type="button"
+                >
+                  從相簿選擇
+                </Button>
+              </div>
+            )}
           </section>
         </>
       )}
@@ -1658,7 +1719,7 @@ export default function FieldResults({
             </legend>
             <div className="field-result-options">
               {(['PASS', 'FAIL', 'NA'] as const).map((outcome) => (
-                <button
+                <Button
                   key={outcome}
                   type="button"
                   aria-pressed={draft.outcome === outcome}
@@ -1668,7 +1729,7 @@ export default function FieldResults({
                   }
                 >
                   {resultLabel(outcome)}
-                </button>
+                </Button>
               ))}
             </div>
             {fieldError('/outcome') && (
@@ -1677,29 +1738,37 @@ export default function FieldResults({
           </fieldset>
           {draft.outcome === 'FAIL' && (
             <>
-              <label className="field-result-input">
-                <span>
-                  嚴重度 <RequiredMark announce />
-                </span>
-                <select
-                  {...fieldAttributes('/severity')}
-                  value={draft.severity}
-                  onChange={(event) =>
-                    updateDraft((value) => ({
-                      ...value,
-                      severity: event.target.value as Draft['severity'],
-                    }))
-                  }
-                >
-                  <option value="">請選擇</option>
-                  <option value="MINOR">輕微</option>
-                  <option value="MODERATE">一般</option>
-                  <option value="SEVERE">嚴重</option>
-                </select>
+              <fieldset className="field-result-fieldset">
+                <legend>
+                  <span>
+                    嚴重度 <RequiredMark announce />
+                  </span>
+                </legend>
+                <div className="field-result-options">
+                  {(
+                    [
+                      ['MINOR', '輕微'],
+                      ['MODERATE', '一般'],
+                      ['SEVERE', '嚴重'],
+                    ] as const
+                  ).map(([severity, text]) => (
+                    <Button
+                      key={severity}
+                      type="button"
+                      aria-pressed={draft.severity === severity}
+                      {...fieldAttributes('/severity')}
+                      onClick={() =>
+                        updateDraft((value) => ({ ...value, severity }))
+                      }
+                    >
+                      {text}
+                    </Button>
+                  ))}
+                </div>
                 {fieldError('/severity') && (
                   <small id="/severity-error">{fieldError('/severity')}</small>
                 )}
-              </label>
+              </fieldset>
               <label className="field-result-input">
                 <span>
                   註解 <RequiredMark announce />
@@ -1749,8 +1818,12 @@ export default function FieldResults({
             <h3>項次照片</h3>
             <p>
               {draft.outcome === 'NA'
-                ? `${currentPhotoCount} 張（選填）`
-                : `已拍 ${currentPhotoCount} 張，需至少 ${currentPhotoMinimum} 張`}
+                ? `已拍 ${currentPhotoCount} 張（選填）`
+                : photoCountText(
+                    currentPhotoCount,
+                    currentPhotoMinimum,
+                    currentCoverage?.missing_count,
+                  )}
             </p>
             {photoNotice &&
               photoOrigin &&
@@ -1759,14 +1832,6 @@ export default function FieldResults({
               photoOrigin.pointIds.includes(current.pointId) && (
                 <Notice preserveInputFocus>
                   <p>{photoNoticeText}</p>
-                  {!completed && onCapture && (
-                    <Button
-                      onClick={() => onCapture(photoOrigin, 'camera')}
-                      type="button"
-                    >
-                      再拍一張
-                    </Button>
-                  )}
                 </Notice>
               )}
             {!onPhotoHostChange && (
@@ -1802,7 +1867,7 @@ export default function FieldResults({
               <small>縮圖的工程標示僅供預覽，現場版照片本身不含標示。</small>
             )}
             {!completed && task.status === 'IN_PROGRESS' && (
-              <div className="field-result-photo-actions">
+              <div className="field-result-photo-actions evidence-capture-pair">
                 <Button
                   variant="secondary"
                   disabled={!onCapture}
@@ -1844,14 +1909,14 @@ export default function FieldResults({
             hidden={photoFlowActive}
           >
             <Button
-              aria-label="返回清單"
+              aria-label="返回項次清單"
               variant="secondary"
               onClick={() => {
                 if (sameDraft(draft, savedDraft)) setScreen('list')
                 else setError(resultCopy.unsavedError)
               }}
             >
-              返回清單
+              返回項次清單
             </Button>
             <Button
               variant="primary"
@@ -1878,12 +1943,12 @@ export default function FieldResults({
               variant="secondary"
               onClick={() => void openCompletionCheck()}
             >
-              重新讀取完成前檢查
+              重新載入完成前檢查
             </Button>
           ) : check.ready ? (
             <>
               <Notice>
-                都齊了，按下方「確認完成」送出。
+                都齊了，按下方「確認完成任務」。
                 <br />
                 {check.summary.answered_count} 項已填，其中不符合{' '}
                 {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}
@@ -1914,8 +1979,12 @@ export default function FieldResults({
                           <p>
                             照片：
                             {na
-                              ? `選填（不適用，目前 ${photoCount} 張）`
-                              : `${photoCount}／${minimum} 張`}
+                              ? `選填（不適用，已拍 ${photoCount} 張）`
+                              : photoCountText(
+                                  photoCount,
+                                  minimum,
+                                  pointCoverage?.missing_count,
+                                )}
                           </p>
                         </div>
                       </Card>
@@ -1925,7 +1994,7 @@ export default function FieldResults({
               </ol>
             </>
           ) : (
-            <div className="field-result-problems">
+            <div className="field-result-problems" role="group">
               <h3>還有 {shownProblems.length} 個問題未完成</h3>
               <ul>
                 {shownProblems.map((problem, index) => {
@@ -1946,19 +2015,21 @@ export default function FieldResults({
                   const point = points[pointIndex]
                   return (
                     <li key={key}>
-                      項次 {point?.sequence ?? '—'}：
-                      {point?.title ?? '查核項目'}
-                      {problem.kind === 'photos_insufficient'
-                        ? `還差 ${Math.max(
-                            0,
-                            (problem.required ?? 0) - (problem.covered ?? 0),
-                          )} 張照片`
-                        : problem.field
-                          ? `，${completionProblemFieldName(
-                              problem,
-                              point?.fields ?? [],
-                            )}需要修正`
-                          : '尚未填寫'}
+                      <span>
+                        項次 {point?.sequence ?? '—'}：
+                        {point?.title ?? '查核項目'}
+                        {problem.kind === 'photos_insufficient'
+                          ? `，還差 ${Math.max(
+                              0,
+                              (problem.required ?? 0) - (problem.covered ?? 0),
+                            )} 張照片`
+                          : problem.field
+                            ? `，${completionProblemFieldName(
+                                problem,
+                                point?.fields ?? [],
+                              )}需要修正`
+                            : '，尚未填寫'}
+                      </span>
                       {pointIndex >= 0 &&
                         problem.kind === 'photos_insufficient' && (
                           <Button
@@ -1977,7 +2048,7 @@ export default function FieldResults({
                               )
                             }}
                           >
-                            去補拍
+                            補拍這個項次的照片
                           </Button>
                         )}
                       {pointIndex >= 0 &&
@@ -1995,7 +2066,7 @@ export default function FieldResults({
                               )
                             }
                           >
-                            去填寫
+                            填寫這個項次
                           </Button>
                         )}
                     </li>
@@ -2089,25 +2160,11 @@ export default function FieldResults({
               {fieldError('/actual_inspector')}
             </small>
           )}
-          {!confirming && (
-            <div className="field-result-actions" hidden={photoFlowActive}>
-              <Button variant="secondary" onClick={() => setScreen('list')}>
-                返回清單
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!check?.ready || saving}
-                onClick={() => void requestFinish()}
-              >
-                確認完成
-              </Button>
-            </div>
-          )}
           {confirming && (
             <ConfirmBox
-              title="確認完成查核？"
-              confirmLabel="確認完成"
-              cancelLabel="返回檢查"
+              title="確認完成這個任務？"
+              confirmLabel="確認完成任務"
+              cancelLabel="取消"
               onCancel={() => setConfirming(false)}
               onConfirm={finish}
               busy={saving}
@@ -2121,32 +2178,64 @@ export default function FieldResults({
               ) : null}
             </ConfirmBox>
           )}
+          {/* UDS-R27：停用原因放在底部列上方，以 aria-describedby 關聯。 */}
+          {confirming ? (
+            <p className="field-result-reason" id="field-finish-reason">
+              請先回答上方的確認
+            </p>
+          ) : (
+            check &&
+            !check.ready && (
+              <p className="field-result-reason" id="field-finish-reason">
+                還有項目沒完成，請先處理上方的缺項。
+              </p>
+            )
+          )}
+          <BottomBar
+            aria-label="完成操作"
+            className="field-result-actions"
+            hidden={photoFlowActive}
+          >
+            <Button
+              variant="secondary"
+              disabled={confirming}
+              onClick={() => setScreen('list')}
+            >
+              返回項次清單
+            </Button>
+            <Button
+              variant="primary"
+              aria-describedby={
+                confirming || (check && !check.ready)
+                  ? 'field-finish-reason'
+                  : undefined
+              }
+              disabled={!check?.ready || saving || confirming}
+              onClick={() => void requestFinish()}
+            >
+              確認完成任務
+            </Button>
+          </BottomBar>
         </>
       )}
 
       {screen === 'detail' && current?.result && (
         <>
           <Button
-            variant="secondary"
+            variant="text"
             disabled={saving}
             onClick={() => {
               if (saving) return
-              if (
-                editing &&
-                (!sameDraft(draft, savedDraft) ||
-                  correctionReason !== '' ||
-                  photoCorrectionDirty ||
-                  Boolean(replacementPhoto)) &&
-                !window.confirm('有尚未儲存的變更。確定要離開嗎？')
-              )
+              if (correctionDirty) {
+                setDiscardAction('back')
                 return
-              flushConfirmedPhotoCorrections()
-              setEditing(false)
-              setScreen('list')
+              }
+              leaveDetail()
             }}
           >
             返回查核結果
           </Button>
+          {discardAction === 'back' && discardBox}
           <Card className="field-result-detail">
             <h2 ref={screenHeadingRef} tabIndex={-1}>
               項次 {current.sequence}：{current.title}
@@ -2383,46 +2472,64 @@ export default function FieldResults({
                       <small id="/reason-error">{fieldError('/reason')}</small>
                     )}
                   </label>
-                  <div
+                  {discardAction === 'cancel' && discardBox}
+                  {discardAction && (
+                    <p
+                      className="field-correction-unchanged"
+                      id="field-correction-discard-reason"
+                      hidden={correctionBarHidden}
+                    >
+                      請先回答上方的確認
+                    </p>
+                  )}
+                  {!discardAction && !correctionChanged && (
+                    <p
+                      className="field-correction-unchanged"
+                      id="field-correction-unchanged"
+                      role="status"
+                      hidden={correctionBarHidden}
+                    >
+                      內容沒有變動，不需要儲存。
+                    </p>
+                  )}
+                  <BottomBar
+                    aria-label="更正操作"
                     className="field-result-actions field-correction-actions"
-                    hidden={
-                      photoFlowActive ||
-                      (Boolean(replacementPhoto) && !replacementDraft)
-                    }
+                    hidden={correctionBarHidden}
                   >
                     <Button
                       className="field-correction-cancel"
-                      disabled={saving}
+                      aria-describedby={
+                        discardAction
+                          ? 'field-correction-discard-reason'
+                          : undefined
+                      }
+                      disabled={saving || Boolean(discardAction)}
                       variant="secondary"
-                      onClick={cancelCorrection}
+                      onClick={() => cancelCorrection()}
                     >
-                      取消更正
+                      取消
                     </Button>
                     <Button
                       className="field-correction-save"
                       loading={saving}
                       loadingText="儲存中…"
                       variant="primary"
-                      disabled={saving || !correctionChanged}
+                      disabled={
+                        saving || !correctionChanged || Boolean(discardAction)
+                      }
                       aria-describedby={
-                        !correctionChanged
-                          ? 'field-correction-unchanged'
-                          : undefined
+                        discardAction
+                          ? 'field-correction-discard-reason'
+                          : !correctionChanged
+                            ? 'field-correction-unchanged'
+                            : undefined
                       }
                       onClick={() => void saveCorrection()}
                     >
                       儲存更正
                     </Button>
-                    {!correctionChanged && (
-                      <p
-                        className="field-correction-unchanged"
-                        id="field-correction-unchanged"
-                        role="status"
-                      >
-                        內容沒有變動，不需要儲存。
-                      </p>
-                    )}
-                  </div>
+                  </BottomBar>
                 </>
               ) : (
                 <Button

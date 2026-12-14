@@ -1,9 +1,23 @@
 # 正式報告交付（Report Delivery）
 
-**代碼**：`RPT`　**Phase**：P8　**狀態**：草稿
+**代碼**：`RPT`　**Phase**：P8　**狀態**：部分凍結
+**凍結範圍**：僅 DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收。其餘仍為草稿，未放行 pipeline、正式掛載、權限或核發流程。
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76
 **被擋議題**：無。#1071 B1～B6 已由 RPT-R23～R26 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。
+
+## DOCX 渲染範圍（B7 部分定案）
+
+依[負責人 B7 裁定（2026-12-14）](https://github.com/speko-tw/inspect-flow/issues/903#issuecomment-7682975348)，#903 可先實作以下範圍；不將其他報告任務一起凍結或放行：
+
+- 只讀固定 Report View Model，輸出 DOCX；不得查詢資料庫、即時 UI 或 Storage。照片位元組由同份快照提供，以 View Model 的 SHA-256 定址並校驗，不接受可重新讀取即時來源的 callback。
+- 照片遺失、損壞或與快照雜湊不符時，渲染失敗並列出問題照片 ID，不回傳半成品，不放替代圖／空白框。依[負責人 B2 裁定](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)；狀態與修復後重試由 T2 承接。
+- 報告不標示照片曾調整，不新增使用者開關。依[負責人 B3 裁定](https://github.com/speko-tw/inspect-flow/issues/87#issuecomment-7682759490)；調整紀錄仍由既有來源保存，renderer 不改動。
+- 簽名欄留白，角色由樣板靜態定義，不帶入操作者／人員姓名或假簽核值；延續 RPT-R18。
+- 通用 MVP 產生自主檢查表及照片頁；封面、申請單依固定輸入選擇，缺失複查頁僅由已收錄且結果不符合的項次觸發。自訂樣板沿用 T4 的受限文字標記與 mapping，不新增任意程式語法。
+- DOCX 預覽含版次旁標記與每頁淡斜浮水印；正式產物從原樣板與相同固定資料重新渲染去除標記，不以修改已存在的預覽檔取代正式核發流程。
+
+本段是 #903 的開工邊界澄清。B1～B6 的全規格同步、Report 狀態、授權、封存／刪除、快照持久化、PDF／Storage 串接及核發仍由各自任務承接；既有章節尚待同步的「未定」文字不推翻本段已明示的 B2／B3 渲染規則。
 
 ## 目的
 

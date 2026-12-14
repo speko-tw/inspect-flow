@@ -85,7 +85,7 @@ describe('IP-AC23：停用與恢復', () => {
     expect(trigger).toHaveClass('btn-danger-outline')
     fireEvent.click(trigger)
     const confirm = screen.getByRole('group', { name: '停用查核項目' })
-    expect(confirm.closest('li')).toHaveTextContent(item.title)
+    expect(confirm.closest('tr')).toHaveTextContent(item.title)
     expect(confirm).toHaveTextContent('既有任務與查核紀錄不受影響')
     expect(calls).toEqual([])
     fireEvent.click(within(confirm).getByRole('button', { name: '取消' }))

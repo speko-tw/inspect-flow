@@ -127,7 +127,7 @@ modal 預設不 reveal；背景 Notice 可關閉自動捲動與聚焦，主動�
 | **B5** | 計畫與任務的視覺與按鈕 | `admin/planning/*` | 6～10 | UDS-AC22～AC27；ADM-AC37 | 依賴 S1、B3 | 待開 task |
 | **B6** | 任務結果主從並列加內業照片 | `admin/results/*`、`admin/evidence/*` | 10～14 | UDS-AC33、AC35、AC22、AC26；CMV-AC30、AC33 | 與 B8 共用 `Thumb`／`BottomBar` 但**不共用業務守門**；重跑完成驗證 e2e、更新 demo 截圖（CMV-R19／AC30／AC33） | 待開 task |
 | **B7** | 範本與建議（主從並列加樹） | `admin/templates/*` | 12～16 | UDS-AC22、AC25、AC32、AC33 | 依賴 B3 | 待開 task |
-| **B8** | 現場手機：列卡、底部列、按鈕組、縮圖；B1 試點已做的不重做 | `field/*` | 10～16 | UDS-AC23～AC25、AC27、AC34、AC35 | 需 iOS 實機驗證（UDS-AC24） | 待開 task |
+| **B8** | 現場手機：列卡、底部列、按鈕組、縮圖；B1 試點已做的不重做 | `field/*` | 10～16 | UDS-AC23～AC25、AC27、AC34、AC35 | 需 iOS 實機驗證（UDS-AC24） | #1042；PR #1060 |
 | **S2** | **前置：拆 `ModulePermissionsPage.tsx`（約 2800 行），無行為變更** | `admin/module-permissions/*` | 6～10 | — | 獨立 PR，可與其他批並行（不同檔案） | 待開 task |
 | **B9a** | 登入、首次設定、設定、錯誤頁 | `auth/*`、`setup/*`、`NotFoundPage.tsx` | 6～10 | UDS-AC23、AC31、AC37 | 依賴 B3 | 待開 task |
 | **B9b** | 新增帳號精靈加既有帳號的模組權限（含委派者受限視圖） | `admin/module-permissions/*`、`admin/people/PeoplePage.tsx` | 6～10 | UDS-AC22、AC23、AC25、AC26；ADM-AC49 | 依賴 S2；與 B4b 不交叉；精靈與既有帳號權限是同一檔案的不同責任，同一 PR 內改 | 待開 task |

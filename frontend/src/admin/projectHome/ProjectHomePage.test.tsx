@@ -672,7 +672,9 @@ describe('project home', () => {
 
     renderAt()
 
-    expect(await screen.findByText('無權查看任務')).toBeVisible()
+    await screen.findByText('啟用成員')
+    expect(screen.queryByText('無權查看任務')).toBeNull()
+    expect(screen.queryByText('任務數字')).toBeNull()
     expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
     expect(screen.queryByText('待重查')).not.toBeInTheDocument()
   })
@@ -823,7 +825,8 @@ describe('project home', () => {
     expect(
       await screen.findByRole('heading', { name: '專案首頁' }),
     ).toBeVisible()
-    expect(screen.getByText('無權查看任務')).toBeVisible()
+    expect(screen.queryByText('無權查看任務')).toBeNull()
+    expect(screen.queryByText('任務數字')).toBeNull()
     expect(screen.queryByText('Field 工作台')).not.toBeInTheDocument()
   })
 
@@ -1061,4 +1064,30 @@ describe('project home', () => {
       await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeVisible()
   })
+})
+
+it('B4a T34-1 以 API 可見性隱藏整組任務 KPI，保留可讀的成員與項目', async () => {
+  mocks.getWorkflowSummary.mockResolvedValue(
+    summary({
+      task_counts_visible: false,
+      task_counts: {
+        DRAFT: 0,
+        PENDING: 0,
+        IN_PROGRESS: 0,
+        COMPLETED: 0,
+        CANCELLED: 0,
+      },
+      primary_step: null,
+      viewer_permission_codes: ['project.read'],
+    }),
+  )
+  renderAt()
+  await screen.findByText('啟用成員')
+  const numbers = screen.getByLabelText('專案關鍵數字')
+  expect(within(numbers).getByText('2 人')).toBeVisible()
+  expect(within(numbers).getByText('3 項')).toBeVisible()
+  expect(numbers.querySelectorAll(':scope > div')).toHaveLength(2)
+  for (const label of ['草稿任務', '已派出未完成', '待重查', '任務數字']) {
+    expect(within(numbers).queryByText(label)).toBeNull()
+  }
 })

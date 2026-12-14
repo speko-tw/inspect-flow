@@ -13,7 +13,7 @@
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依 #77 負責人裁定的 RPT-R06 | `backend/app/report_template_syntax.py`、`backend/app/services/report_templates.py`、獨立 API adapter `backend/app/api/v1/report_templates.py`、`backend/pyproject.toml`／`backend/uv.lock`、合成 DOCX fixture 與 tests | T1；欄位目錄 RPT-R08；依 #77 裁定 | RPT-AC06、AC15（映射與版本資料契約；渲染由 T6 驗收） | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
-| T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | DOCX renderer、合成模板 fixture 與 tests | T3；RPT-R08 欄位目錄 | RPT-AC03、AC07、AC15 | #903 |
+| T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印 | `backend/app/services/report_docx.py`、`report_docx_values.py`、`report_docx_template.py`、`backend/tests/services/test_report_docx.py` 與 `fixtures/report_docx/` | T3；RPT-R08 欄位目錄；依 #903 B7 僅放行純渲染 | RPT-AC03、AC07、AC15 | #903 |
 | T7-0 | 依 #917 採 C 裁定定稿 ProjectCompany 與報告帶入規則；角色鍵、候選、授權與稽核為規格設計，實作分由 #922／#923 承接 | `domain-model`、`admin-dashboard`、`report-delivery` spec／plan | 依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)；本 PR 人工審查合併 | DOM-AC83、ADM-AC60、RPT-AC20 | #917 |
 | T7-A | 公司角色映射、預設候選順位、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | 依本 PR 的 domain-model 新需求 DOM-R84；#922 model／migration／GET/PUT 與 #923 專案設定頁完成；T1；#873 Company 欄位；RPT-R09 | RPT-AC08、AC20 | #904 |
 | T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
@@ -39,6 +39,16 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 - **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
 - **第 6 波**：T10 預覽、下載及核發 UI 等 T2/T5/T6 的 PDF/API 穩定後進行。
 - **第 7 波**：T8 最後整合驗收，補寫本計畫 Proof 的實際驗收證據。
+
+## T6 固定輸入契約
+
+`render_report_docx(view_model, photo_bytes=..., template_docx=None, preview=True)` 是純渲染入口，不注入 Session、Storage 或授權依賴。View Model 沿用 T3 的 project／report／inspection_items／template_version；項目、項次、結果、照片與註記均已由 T3 完成選取投影。renderer 不回來源補入未收錄資料。
+
+- `photo_bytes` 是同一快照的圖片資產，鍵為 `office_sha256`；選用的公司 Logo／改善圖片亦以其固定欄位的 hash 定址。不得傳入檔案路徑或即時 Storage callback；所有收錄照片先校驗 hash 與解碼，再渲染。
+- 未提供自訂樣板時使用合成通用 MVP。`report.optional_pages` 為固定輸入內的 `cover`／`application` 選項；未給則不產生。T2 從持久化表單組成快照時承接此投影，不在 T6 增加資料表或 API。
+- 自訂樣板必須附 T4 `report-template-mapping-v1` mapping，欄位與 source_path 須符合欄位目錄，依樣板位置輸出；不允許改指向未公告的個人資料。
+- 報告文字覆寫以 `report.text_fields["header.<source_path>"]`、`form.*`、`cover.*`、`application.*` 提供，僅投影公司／報告文字與專案表頭；不可覆寫來源結果、照片、鎖定編號或簽認值。缺少的選填來源輸出空值，不查詢即時資料猜值。
+- `ReportRenderError.code`／`photo_ids` 供 T2 記錄產製失敗、顯示問題照片與重試。T6 不寫 attempt／狀態、不產 PDF、不發布 Storage 檔案。正式版以相同固定資料重產，不能把預覽存檔直接改成已核發。
 
 ## 共用檔案與責任界線
 

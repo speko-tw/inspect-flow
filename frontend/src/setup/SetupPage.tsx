@@ -16,6 +16,7 @@ import { listCompanies, type Company, type CreatedUser } from '../admin/api'
 import TemporaryPassword from '../admin/TemporaryPassword'
 import UserForm from '../admin/UserForm'
 import { ROUTES } from '../routes'
+import { Notice } from '../ui/Notice'
 import { ApiError } from '../auth/api'
 import AuthLayout from '../auth/AuthLayout'
 import '../auth/AuthSupport.css'
@@ -95,6 +96,7 @@ export default function SetupPage() {
     'code' | 'password' | 'confirmation' | 'form' | null
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const [serverError, setServerError] = useState(false)
   const submitButtonProps = {
     className: 'btn-primary',
     pendingContent: '設定中…',
@@ -134,8 +136,40 @@ export default function SetupPage() {
     }
   }
 
+  /** UDS-R32：沿用既有驗證，保留未通過或尚待伺服器確認的錯誤。 */
+  function revalidate(
+    field: 'code' | 'password' | 'confirmation',
+    value: string,
+  ) {
+    if (errorField === 'form') {
+      setError('')
+      setErrorField(null)
+      return
+    }
+    if (errorField !== field) return
+    if (serverError) {
+      setError((message) =>
+        message.includes('待驗證') ? message : `${message}（待驗證）`,
+      )
+      return
+    }
+    const length = [...value].length
+    const valid =
+      field === 'code'
+        ? value.trim() !== ''
+        : field === 'password'
+          ? length >= MIN_PASSWORD_LENGTH && length <= MAX_PASSWORD_LENGTH
+          : value === password
+    if (valid) {
+      setError('')
+      setErrorField(null)
+    }
+  }
+
   function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // UDS-R32：本地驗證結果不能沿用上次伺服器錯誤的來源。
+    setServerError(false)
     if (code.trim() === '') {
       setError('請輸入首次登入碼。')
       setErrorField('code')
@@ -152,6 +186,7 @@ export default function SetupPage() {
     setError('')
     setErrorField(null)
     setCompleted(false)
+    setServerError(false)
 
     // 長度以 Unicode 字元（code point）計算，與後端一致（AUT-R04）。
     const length = [...password].length
@@ -179,6 +214,7 @@ export default function SetupPage() {
       setStep({ kind: 'first-user' })
       void loadCompanies()
     } catch (caught) {
+      setServerError(true)
       setError(setupErrorMessage(caught))
       if (caught instanceof ApiError && caught.status === 409) {
         setCompleted(true)
@@ -213,7 +249,9 @@ export default function SetupPage() {
   if (step.kind === 'unavailable') {
     return (
       <AuthLayout title="首次設定" deploymentIdentity>
-        <p role="alert">無法確認系統狀態，請稍後再試。</p>
+        <Notice variant="error" autoReveal={false}>
+          無法確認系統狀態，請稍後再試。
+        </Notice>
       </AuthLayout>
     )
   }
@@ -257,18 +295,20 @@ export default function SetupPage() {
         wide
       >
         {companiesError && (
-          <p role="alert">無法載入公司清單，帳號將先不連結公司。</p>
+          <Notice variant="error" autoReveal={false}>
+            無法載入公司清單，帳號將先不連結公司。
+          </Notice>
         )}
-        <UserForm
-          companies={companies}
-          onCreated={(user) => setStep({ kind: 'created', user })}
-        />
         <Link
-          className="btn"
+          className="btn btn-text"
           to={ROUTES.adminPeople.path.replace('/:personId?', '')}
         >
           略過，進入管理頁
         </Link>
+        <UserForm
+          companies={companies}
+          onCreated={(user) => setStep({ kind: 'created', user })}
+        />
       </AuthLayout>
     )
   }
@@ -298,6 +338,7 @@ export default function SetupPage() {
               spellCheck={false}
               ref={codeInput}
               required
+              aria-required="true"
               value={code}
               aria-invalid={errorField === 'code'}
               aria-describedby={
@@ -305,8 +346,7 @@ export default function SetupPage() {
               }
               onChange={(event) => {
                 setCode(event.target.value)
-                setError('')
-                setErrorField(null)
+                revalidate('code', event.target.value)
               }}
             />
             {errorField === 'code' && error ? (
@@ -325,7 +365,7 @@ export default function SetupPage() {
               設定碼或首次設定有問題？請聯絡部署這個系統的人員或開發商
             </span>
             <Link
-              className="btn"
+              className="btn btn-text"
               state={{ from: ROUTES.setup.path }}
               to={ROUTES.support.path}
             >
@@ -363,6 +403,7 @@ export default function SetupPage() {
             autoComplete="new-password"
             ref={passwordInput}
             required
+            aria-required="true"
             value={password}
             aria-invalid={errorField === 'password'}
             aria-describedby={
@@ -370,8 +411,7 @@ export default function SetupPage() {
             }
             onChange={(event) => {
               setPassword(event.target.value)
-              setError('')
-              setErrorField(null)
+              revalidate('password', event.target.value)
               setCompleted(false)
             }}
           />
@@ -397,6 +437,7 @@ export default function SetupPage() {
             autoComplete="new-password"
             ref={confirmationInput}
             required
+            aria-required="true"
             value={confirmation}
             aria-invalid={errorField === 'confirmation'}
             aria-describedby={
@@ -406,8 +447,7 @@ export default function SetupPage() {
             }
             onChange={(event) => {
               setConfirmation(event.target.value)
-              setError('')
-              setErrorField(null)
+              revalidate('confirmation', event.target.value)
               setCompleted(false)
             }}
           />
@@ -423,18 +463,20 @@ export default function SetupPage() {
           ) : null}
         </div>
         {completed && <Link to="/login">前往登入頁</Link>}
-        <FormActionButton
-          onClick={() => {
-            setError('')
-            setErrorField(null)
-            setCompleted(false)
-            setStep({ kind: 'code' })
-          }}
-          type="button"
-        >
-          上一步
-        </FormActionButton>
-        <FormSubmitButton {...submitButtonProps}>設定密碼</FormSubmitButton>
+        <div className="auth-actions">
+          <FormActionButton
+            onClick={() => {
+              setError('')
+              setErrorField(null)
+              setCompleted(false)
+              setStep({ kind: 'code' })
+            }}
+            type="button"
+          >
+            上一步
+          </FormActionButton>
+          <FormSubmitButton {...submitButtonProps}>設定密碼</FormSubmitButton>
+        </div>
       </Form>
     </AuthLayout>
   )

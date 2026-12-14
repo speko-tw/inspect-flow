@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
-import { FormError } from '../../ui/Form'
+import { DataTable, EmptyState, Tag } from '../../components'
+import { projectDate } from './projectPresentation'
 import { managementErrorMessage } from '../api'
-import { CursorListSearch } from '../CursorListSearch'
+import { Form, FormSubmitButton } from '../../ui/Form'
 import { useCursorList } from '../useCursorList'
 import {
   hasDuplicateCodeWarning,
@@ -126,10 +127,15 @@ function AdminProjectsPage() {
     : { returnTo: '/projects' }
 
   return (
-    <section aria-labelledby="projects-heading">
-      <h1 id="projects-heading" ref={pageHeadingRef} tabIndex={-1}>
-        專案
-      </h1>
+    <section className="project-list-page" aria-labelledby="projects-heading">
+      <div className="project-list-heading">
+        <h1 id="projects-heading" ref={pageHeadingRef} tabIndex={-1}>
+          專案
+        </h1>
+        <Link className="btn btn-primary" to={ROUTES.projectNew.path}>
+          新增專案
+        </Link>
+      </div>
       {notice && (
         <p className="notice-success" ref={noticeRef} role="status">
           {notice}
@@ -140,106 +146,140 @@ function AdminProjectsPage() {
           警告：專案代號「{duplicateProjectCode}」與其他專案重複，仍已儲存。
         </p>
       )}
-      <Link className="btn btn-primary" to={ROUTES.projectNew.path}>
-        新增專案
-      </Link>
-      {loading ? <p>載入中…</p> : null}
-      <CursorListSearch
-        disabled={loading}
-        label="搜尋專案"
-        onQueryChange={setQuery}
-        onSearch={(event) => {
+
+      {loading ? <EmptyState kind="loading" subject="專案" /> : null}
+      <Form
+        onSubmit={(event) => {
           event.preventDefault()
           void search(query)
         }}
-        query={query}
-      />
-      <FormError>{listError}</FormError>
-      {projects.length > 0 && (
+      >
+        <div className="project-search-row">
+          <label className="visually-hidden" htmlFor="project-search">
+            搜尋專案
+          </label>
+          <input
+            id="project-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <FormSubmitButton disabled={loading} aria-busy={loading}>
+            搜尋
+          </FormSubmitButton>
+        </div>
+      </Form>
+      {listError && (
+        <EmptyState
+          kind="error"
+          subject="專案"
+          description={listError}
+          action={{
+            label: '重新載入',
+            onClick: () => void search(appliedQuery),
+          }}
+        />
+      )}
+
+      {!listError && projects.length > 0 && (
         <section aria-labelledby="project-workspace-heading">
           <h2 id="project-workspace-heading">專案工作台</h2>
-          <div className="project-workspace-grid">
-            {projects.map((project) => {
-              const applyTemplatesPath = [
-                '/projects',
-                project.id,
-                'inspection-items',
-                'templates',
-              ].join('/')
-              return (
-                <article
-                  className="project-workspace-card"
-                  id={'project-card-' + project.id}
-                  key={project.id}
-                  tabIndex={-1}
-                >
-                  <p className="project-code">
-                    {project.project_code}
-                    {hasDuplicateCodeWarning(project) ? (
-                      <span>（代號重複）</span>
-                    ) : null}
-                  </p>
-                  <h3>{project.name}</h3>
-                  <p>{project.site_location}</p>
-                  {project.client_name ? (
-                    <p>{'業主：' + project.client_name}</p>
-                  ) : null}
-                  <p>本公司角色：{roleLabel(roles, project.company_role)}</p>
-                  <p>啟用成員 {project.member_count} 人</p>
-                  {project.planned_start_date ? (
-                    <p>{'預定開工：' + project.planned_start_date}</p>
-                  ) : null}
-                  {project.planned_completion_date ? (
-                    <p>{'預定完工：' + project.planned_completion_date}</p>
-                  ) : null}
+          <DataTable
+            label="專案工作台"
+            className="project-list-table"
+            rows={projects}
+            rowKey={(project) => project.id}
+            columns={[
+              {
+                key: 'project',
+                label: '專案',
+                render: (project) => (
+                  <>
+                    <Tag className="project-code">
+                      {project.project_code}
+                      {hasDuplicateCodeWarning(project) && (
+                        <span>（代號重複）</span>
+                      )}
+                    </Tag>
+                    <h3>{project.name}</h3>
+                    <p>{project.site_location}</p>
+                    {project.client_name && <p>業主：{project.client_name}</p>}
+                  </>
+                ),
+              },
+              {
+                key: 'role',
+                label: '本公司角色',
+                render: (project) => (
+                  <span>
+                    本公司角色：{roleLabel(roles, project.company_role)}
+                  </span>
+                ),
+              },
+              {
+                key: 'members',
+                label: '啟用成員',
+                numeric: true,
+                render: (project) => `啟用成員 ${project.member_count} 人`,
+              },
+              {
+                key: 'dates',
+                label: '預定日期',
+                render: (project) => (
+                  <>
+                    <p>預定開工：{projectDate(project.planned_start_date)}</p>
+                    <p>
+                      預定完工：{projectDate(project.planned_completion_date)}
+                    </p>
+                  </>
+                ),
+              },
+              {
+                key: 'actions',
+                label: '操作',
+                render: (project) => (
                   <div className="card-actions project-card-actions">
                     <Link
-                      className="btn btn-emphasis"
-                      to={'/projects/' + project.id}
-                    >
-                      開啟專案
-                    </Link>
-                    <Link className="btn" to={applyTemplatesPath}>
-                      套用範本
-                    </Link>
-                    <Link
-                      className="btn"
-                      to={'/projects/' + project.id + '/members'}
-                    >
-                      成員
-                    </Link>
-                    <Link
-                      aria-label={'編輯專案「' + project.name + '」'}
-                      className="btn"
+                      className="btn btn-text"
                       state={stateQuery}
+                      aria-label={'修改專案「' + project.name + '」'}
                       to={ROUTES.projectEdit.path.replace(
                         ':projectId',
                         project.id,
                       )}
                     >
-                      編輯
+                      修改專案
+                    </Link>
+                    <Link className="btn" to={'/projects/' + project.id}>
+                      開啟專案
                     </Link>
                   </div>
-                </article>
-              )
-            })}
-          </div>
+                ),
+              },
+            ]}
+          />
         </section>
       )}
-      {!loading && projects.length === 0 ? (
+      {!loading && !listError && projects.length === 0 ? (
         appliedQuery ? (
-          <p>
-            找不到符合「{appliedQuery}」的專案。{' '}
-            <button onClick={() => void clearSearch()} type="button">
-              清除搜尋
-            </button>
-          </p>
+          <EmptyState
+            kind="filtered"
+            subject="專案"
+            description={`搜尋條件：「${appliedQuery}」`}
+            action={{ label: '清除搜尋', onClick: () => void clearSearch() }}
+          />
         ) : (
-          <p>目前沒有專案。</p>
+          <EmptyState
+            kind="empty"
+            subject="專案"
+            description="使用上方「新增專案」建立第一個專案。"
+          />
         )
       ) : null}
       {nextCursor && (
         <button
+          className="btn"
+          aria-busy={loadingMore}
           disabled={loading || loadingMore}
           onClick={() => void loadMore()}
           type="button"

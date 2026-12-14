@@ -1,5 +1,7 @@
 .PHONY: help setup setup-backend setup-frontend check \
 	check-env check-version check-licenses licenses check-backend \
+	check-backend-static check-backend-lint check-backend-types \
+	check-backend-compile check-sqlite-shard check-postgres-shard \
 	check-postgres check-frontend \
 	migrate init reset-admin-password run-backend run-frontend \
 	dev-cert run-frontend-https version
@@ -174,6 +176,18 @@ check-licenses:
 	cd backend && uv run --locked python ../scripts/licenses.py --check
 
 check-backend:
+	$(MAKE) --no-print-directory check-backend-lint
+	$(MAKE) --no-print-directory check-backend-types
+	cd backend && uv run --locked pytest
+	$(MAKE) --no-print-directory check-backend-compile
+
+# CI 將靜態檢查和 SQLite 分片同時執行，縮短最慢路徑等待。
+check-backend-static:
+	$(MAKE) --no-print-directory check-backend-lint
+	$(MAKE) --no-print-directory check-backend-types
+	$(MAKE) --no-print-directory check-backend-compile
+
+check-backend-lint:
 	cd backend && uv run --locked ruff format --check \
 		--config pyproject.toml ../scripts/check-compose-config.py \
 		../scripts/generate-release-metadata.py \
@@ -184,9 +198,18 @@ check-backend:
 		../scripts/licenses.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
+
+check-backend-types:
 	cd backend && uv run --locked pyright
-	cd backend && uv run --locked pytest
+
+check-backend-compile:
 	cd backend && uv run --locked python -m compileall -q app
+
+# CI 將 SQLite 測試依檔案案例數平衡分成六個獨立 job。
+check-sqlite-shard:
+	cd backend && uv run --locked pytest \
+		-p tests.ci_shard --ci-shard-index $(INSPECTFLOW_CI_SHARD_INDEX) \
+		--ci-shard-count 6 tests
 
 # PostgreSQL compatibility check (DBF-R10, DBF-AC08). Includes
 # role API regressions alongside migration and tests/db (#741). Uses
@@ -208,6 +231,26 @@ check-postgres:
 	uv run --locked pytest tests/db --db-backend=postgresql && \
 	INSPECTFLOW_TEST_ROLE_API_POSTGRES=1 \
 		uv run --locked pytest tests/api/test_roles_api.py
+
+# 每個 CI PostgreSQL 分片使用獨立 service，避免測試重設 schema 時互撞。
+check-postgres-shard:
+	@if [ -z "$(INSPECTFLOW_CI_SHARD_INDEX)" ] || \
+		[ "$(INSPECTFLOW_CI_SHARD_COUNT)" != "3" ]; then \
+		echo "check-postgres-shard requires index and count=3" >&2; \
+		exit 1; \
+	fi
+	@if [ -z "$$INSPECTFLOW_TEST_POSTGRES_URL" ]; then \
+		echo "check-postgres-shard requires INSPECTFLOW_TEST_POSTGRES_URL" \
+			>&2; \
+		exit 1; \
+	fi
+	cd backend && uv run --locked python -m tests.db.reset_postgres_schema
+	cd backend && INSPECTFLOW_DATABASE_URL="$$INSPECTFLOW_TEST_POSTGRES_URL" \
+		uv run --locked alembic upgrade head
+	cd backend && uv run --locked pytest -p tests.ci_shard \
+		--ci-shard-index $(INSPECTFLOW_CI_SHARD_INDEX) \
+		--ci-shard-count $(INSPECTFLOW_CI_SHARD_COUNT) \
+		--db-backend=postgresql tests/db
 
 # Fails fast if frontend deps are missing. Not auto-installed here:
 # CI runs its own `npm ci`, so installing on demand would hide
