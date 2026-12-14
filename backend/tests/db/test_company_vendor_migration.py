@@ -13,8 +13,8 @@ from tests.db.conftest import create_root_user_with_company
 from tests.db.test_migrations import _alembic_config
 
 PARENT = "a927b1c2d3e4"
-NEW_COLUMNS = {"vendor_code", "erp_vendor_code", "remarks"}
-NEW_TABLES = {"work_categories", "company_work_categories", "company_contacts"}
+NEW_COLUMNS = {"vendor_code", "erp_vendor_code", "remarks", "work_scope"}
+NEW_TABLES = {"company_contacts"}
 
 
 def _run(conn, sql, **params):
@@ -27,21 +27,6 @@ def _run(conn, sql, **params):
         )
     )
     return conn.execute(statement, params)
-
-
-def _insert_category(conn, code, name, actor):
-    # 主鍵是真正的 UUID，和工項代碼無關。
-    _run(
-        conn,
-        "INSERT INTO work_categories (id, name, code, created_by, "
-        "updated_by, created_at, updated_at) VALUES "
-        "(:id, :name, :code, :actor, :actor, CURRENT_TIMESTAMP, "
-        "CURRENT_TIMESTAMP)",
-        id=uuid4(),
-        name=name,
-        code=code,
-        actor=actor,
-    )
 
 
 def test_round_trip_keeps_existing_companies_and_new_fields_are_empty(db_url):
@@ -96,7 +81,6 @@ def test_database_enforces_case_insensitive_uniqueness(db_url):
     try:
         with Session(engine) as db:
             actor = create_root_user_with_company(db, "VENDOR-UNIQ")
-            actor_id = actor.id
             db.add_all(
                 [
                     Company(
@@ -130,11 +114,6 @@ def test_database_enforces_case_insensitive_uniqueness(db_url):
             with pytest.raises(IntegrityError):
                 db.flush()
             db.rollback()
-        with engine.begin() as conn:
-            _insert_category(conn, "EL", "水電", actor_id)
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_category(conn, "el", "電力", actor_id)
     finally:
         engine.dispose()
 

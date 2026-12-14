@@ -200,18 +200,6 @@ class ErrorCode(DescribedStrEnum):
         "company.vendor_code_conflict",
         "The vendor code is already in use.",
     )
-    WORK_CATEGORY_NAME_CONFLICT = (
-        "work_category.name_conflict",
-        "The work category name is already in use.",
-    )
-    WORK_CATEGORY_CODE_CONFLICT = (
-        "work_category.code_conflict",
-        "The work category code is already in use.",
-    )
-    WORK_CATEGORY_IN_USE = (
-        "work_category.in_use",
-        "The work category is still used by companies.",
-    )
     PROJECT_COMPANY_ROLE_REASON_REQUIRED = (
         "project.company_role_reason_required",
         "Changing the company role requires a change reason.",

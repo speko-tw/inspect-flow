@@ -21,7 +21,8 @@ function renderShell(
     | 'inspection-items'
     | 'zones'
     | 'planning'
-    | 'progress' = 'home',
+    | 'progress'
+    | 'reports' = 'home',
 ) {
   return render(
     <MemoryRouter
@@ -137,6 +138,20 @@ describe('project section navigation state', () => {
 
     expect(screen.queryByRole('link', { name: '成員' })).toBeNull()
     expect(screen.queryByRole('link', { name: '計畫與任務' })).toBeNull()
+  })
+
+  it('shows the reports tab only with inspection result read permission', () => {
+    renderShell(
+      '/projects/:projectId/reports',
+      ['inspection_result.read'],
+      'reports',
+    )
+    expect(screen.getByRole('link', { name: '報告' })).toBeInTheDocument()
+  })
+
+  it('hides the reports tab without inspection result read permission', () => {
+    renderShell('/projects/:projectId/reports', [], 'reports')
+    expect(screen.queryByRole('link', { name: '報告' })).toBeNull()
   })
 
   it('hides the zones section from a member who can only manage zones', () => {

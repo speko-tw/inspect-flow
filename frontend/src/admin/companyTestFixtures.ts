@@ -28,17 +28,12 @@ export function companySubResourceResponse(
       vendor_code: null,
       erp_vendor_code: null,
       remarks: null,
+      work_scope: null,
     })
   }
   if (path.endsWith('/contacts')) return Response.json({ items: [] })
   if (path.endsWith('/checks')) {
     return Response.json({ missing_for_vendor: [], tax_id_duplicates: [] })
-  }
-  if (path === '/work-categories') {
-    return Response.json({ items: [], next_cursor: null })
-  }
-  if (/^\/companies\/[^/]+\/work-categories$/.test(path)) {
-    return Response.json({ items: [] })
   }
   return null
 }
