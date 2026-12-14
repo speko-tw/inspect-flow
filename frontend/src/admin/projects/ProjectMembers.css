@@ -173,9 +173,9 @@
 
 .member-empty {
   padding: var(--space-4);
-  border: 1px dashed var(--border-strong);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: transparent;
 }
 
 .member-empty p {
@@ -209,4 +209,11 @@
   .member-batch-roles {
     display: none;
   }
+}
+
+.member-actions {
+  justify-content: end;
+}
+.member-role-choice .role-permission-summary {
+  margin-left: var(--space-6);
 }

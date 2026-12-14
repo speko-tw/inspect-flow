@@ -14,6 +14,8 @@ import { useCurrentUser } from '../../auth/useCurrentUser'
 import { TemplateLibraryNav } from '../templates/TemplateLibraryNav'
 import { isForbidden, isNotFound } from '../../http'
 import { BackButton, BackLink } from '../../layout/BackLink'
+import { RequiredMark } from '../../ui/Form'
+import './ProjectCards.css'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { formatInspectionStandard } from '../../ui/inspectionStandard'
@@ -678,7 +680,7 @@ export default function ProjectTemplatesPage({
   if (projectMissing) return <ProjectNotFound />
 
   return (
-    <section className="tpl-page">
+    <section className="tpl-page project-templates-page">
       <BackLink
         to={
           standalone ? '/templates' : `/projects/${projectId}/inspection-items`
@@ -977,90 +979,179 @@ export default function ProjectTemplatesPage({
                   </p>
                   <h2>套用範本：{selectedSystem.name}</h2>
                   {!noApplicableSelectedTemplates && (
-                    <fieldset>
-                      <legend>要套用什麼</legend>
-                      <label>
-                        <input
-                          aria-describedby={
-                            allSystemItemsApplied
-                              ? 'system-applied-help'
-                              : undefined
-                          }
-                          checked={mode === 'system'}
-                          disabled={allSystemItemsApplied}
-                          name="apply-target"
-                          onChange={() => {
-                            setSelected({
-                              type: 'system',
-                              id: selectedSystem.id,
-                            })
-                            setApplyError('')
-                            setApplyErrorCode('')
-                            setApplyConfirm(false)
-                          }}
-                          type="radio"
-                        />
-                        整個系統（{templates.length} 個項目）
-                      </label>
-                      {templates.map((item) => (
-                        <div className="tpl-apply-item-option" key={item.id}>
+                    <fieldset className="project-template-targets">
+                      <legend>
+                        要套用什麼 <RequiredMark />
+                      </legend>
+                      {templates.length + 1 > 4 ? (
+                        <>
+                          <label
+                            className="visually-hidden"
+                            htmlFor="project-template-target"
+                          >
+                            要套用什麼
+                          </label>
+                          <select
+                            id="project-template-target"
+                            required
+                            aria-required="true"
+                            value={
+                              activeSelection?.type === 'item'
+                                ? activeSelection.id
+                                : 'system'
+                            }
+                            onChange={(event) => {
+                              setSelected(
+                                event.target.value === 'system'
+                                  ? { type: 'system', id: selectedSystem.id }
+                                  : { type: 'item', id: event.target.value },
+                              )
+                              setApplyError('')
+                              setApplyErrorCode('')
+                              setApplyConfirm(false)
+                            }}
+                          >
+                            <option
+                              value="system"
+                              disabled={allSystemItemsApplied}
+                            >
+                              整個系統（{templates.length} 個項目）
+                            </option>
+                            {templates.map((item) => (
+                              <option
+                                key={item.id}
+                                value={item.id}
+                                disabled={isAlreadyApplied(
+                                  item,
+                                  projectItemNames,
+                                )}
+                              >
+                                單一項目：{item.title}
+                                {isAlreadyApplied(item, projectItemNames)
+                                  ? isInactiveConflict(item)
+                                    ? '（已停用）'
+                                    : '（已套用）'
+                                  : ''}
+                              </option>
+                            ))}
+                          </select>
+                          {/* TPL-R28：停用選項仍須在下拉旁保留補救入口。 */}
+                          {templates
+                            .filter((item) =>
+                              isAlreadyApplied(item, projectItemNames),
+                            )
+                            .map((item) => (
+                              <p
+                                className="tpl-conflict-hint muted-text"
+                                key={item.id}
+                              >
+                                {item.title}：
+                                {isInactiveConflict(item) ? (
+                                  <>
+                                    同名項目已停用，可在已停用清單恢復{' '}
+                                    <Link to={projectItemsPath}>
+                                      前往已停用清單
+                                    </Link>
+                                  </>
+                                ) : (
+                                  '專案已有同名項目，需要第二份請先改名'
+                                )}
+                              </p>
+                            ))}
+                        </>
+                      ) : (
+                        <>
                           <label>
                             <input
                               aria-describedby={
-                                isAlreadyApplied(item, projectItemNames)
-                                  ? `applied-template-${item.id}`
+                                allSystemItemsApplied
+                                  ? 'system-applied-help'
                                   : undefined
                               }
-                              aria-label={`單一項目：${item.title}`}
-                              checked={
-                                mode === 'item' &&
-                                activeSelection?.type === 'item' &&
-                                activeSelection.id === item.id
-                              }
-                              disabled={isAlreadyApplied(
-                                item,
-                                projectItemNames,
-                              )}
+                              checked={mode === 'system'}
+                              disabled={allSystemItemsApplied}
                               name="apply-target"
                               onChange={() => {
                                 setSelected({
-                                  type: 'item',
-                                  id: item.id ?? '',
+                                  type: 'system',
+                                  id: selectedSystem.id,
                                 })
                                 setApplyError('')
                                 setApplyErrorCode('')
                                 setApplyConfirm(false)
                               }}
+                              required
+                              aria-required="true"
                               type="radio"
                             />
-                            <span>單一項目：{item.title}</span>
-                            {isAlreadyApplied(item, projectItemNames) && (
-                              <span className="tpl-applied-status muted-text">
-                                {isInactiveConflict(item)
-                                  ? '已停用'
-                                  : '已套用'}
-                              </span>
-                            )}
+                            整個系統（{templates.length} 個項目）
                           </label>
-                          {isAlreadyApplied(item, projectItemNames) && (
-                            <p
-                              className="tpl-conflict-hint muted-text"
-                              id={`applied-template-${item.id}`}
+                          {templates.map((item) => (
+                            <div
+                              className="tpl-apply-item-option"
+                              key={item.id}
                             >
-                              {isInactiveConflict(item) ? (
-                                <>
-                                  同名項目已停用，可在已停用清單恢復{' '}
-                                  <Link to={projectItemsPath}>
-                                    前往已停用清單
-                                  </Link>
-                                </>
-                              ) : (
-                                '專案已有同名項目，需要第二份請先改名'
+                              <label>
+                                <input
+                                  aria-describedby={
+                                    isAlreadyApplied(item, projectItemNames)
+                                      ? `applied-template-${item.id}`
+                                      : undefined
+                                  }
+                                  aria-label={`單一項目：${item.title}`}
+                                  checked={
+                                    mode === 'item' &&
+                                    activeSelection?.type === 'item' &&
+                                    activeSelection.id === item.id
+                                  }
+                                  disabled={isAlreadyApplied(
+                                    item,
+                                    projectItemNames,
+                                  )}
+                                  name="apply-target"
+                                  onChange={() => {
+                                    setSelected({
+                                      type: 'item',
+                                      id: item.id ?? '',
+                                    })
+                                    setApplyError('')
+                                    setApplyErrorCode('')
+                                    setApplyConfirm(false)
+                                  }}
+                                  required
+                                  aria-required="true"
+                                  type="radio"
+                                />
+                                <span>單一項目：{item.title}</span>
+                                {isAlreadyApplied(item, projectItemNames) && (
+                                  <span className="tpl-applied-status muted-text">
+                                    {isInactiveConflict(item)
+                                      ? '已停用'
+                                      : '已套用'}
+                                  </span>
+                                )}
+                              </label>
+                              {isAlreadyApplied(item, projectItemNames) && (
+                                <p
+                                  className="tpl-conflict-hint muted-text"
+                                  id={`applied-template-${item.id}`}
+                                >
+                                  {isInactiveConflict(item) ? (
+                                    <>
+                                      同名項目已停用，可在已停用清單恢復{' '}
+                                      <Link to={projectItemsPath}>
+                                        前往已停用清單
+                                      </Link>
+                                    </>
+                                  ) : (
+                                    '專案已有同名項目，需要第二份請先改名'
+                                  )}
+                                </p>
                               )}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                            </div>
+                          ))}
+                        </>
+                      )}
                     </fieldset>
                   )}
                   {noApplicableSelectedTemplates && (
@@ -1171,7 +1262,7 @@ export default function ProjectTemplatesPage({
                   ) : applyConfirm ? (
                     <ConfirmBox
                       busy={busy}
-                      confirmLabel="確定套用"
+                      confirmLabel="確認套用"
                       label="套用確認"
                       onCancel={() => setApplyConfirm(false)}
                       onConfirm={submitApply}

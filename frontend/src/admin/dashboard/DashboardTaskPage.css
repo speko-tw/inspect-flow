@@ -45,14 +45,14 @@
 .dashboard-task-eyebrow {
   margin: 0 0 var(--space-1);
   color: var(--color-text-secondary);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .dashboard-task-notice {
   margin: 0 0 var(--space-5);
   padding: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--color-status-info);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-status-info);
+  border-radius: var(--radius-md);
   background: var(--color-status-info-bg);
 }
 
@@ -62,7 +62,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-panel);
 }
 
 .dashboard-task-panel-heading {
@@ -146,7 +145,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-panel);
 }
 
 .dashboard-task-detail-heading {
@@ -217,4 +215,18 @@
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.dashboard-task-notice {
+  font-weight: 600;
+}
+.dashboard-task-notice::before {
+  content: 'ⓘ ' / '';
+}
+.dashboard-task-panel,
+.dashboard-task-detail {
+  border-radius: var(--radius-lg);
+}
+.dashboard-task-row {
+  min-height: 72px;
 }

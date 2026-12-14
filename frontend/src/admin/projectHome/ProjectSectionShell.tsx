@@ -90,6 +90,7 @@ export default function ProjectSectionShell({
   const routeState = location.state as {
     highlightedItemIds?: unknown
     returnTo?: unknown
+    returnQuery?: unknown
   } | null
   const sectionBackTo =
     routeState?.returnTo === ROUTES.projectListManage.path
@@ -97,6 +98,20 @@ export default function ProjectSectionShell({
       : ROUTES.adminProjects.path
   const sectionBackLabel =
     sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
+  const sectionReturnState =
+    sectionBackTo === ROUTES.projectListManage.path
+      ? {
+          returnTo: ROUTES.projectListManage.path,
+          ...(typeof routeState?.returnQuery === 'string'
+            ? { returnQuery: routeState.returnQuery }
+            : {}),
+        }
+      : undefined
+  const sectionBackState =
+    sectionBackTo === ROUTES.projectListManage.path &&
+    typeof routeState?.returnQuery === 'string'
+      ? { projectQuery: routeState.returnQuery }
+      : undefined
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
         (id): id is string => typeof id === 'string',
@@ -177,9 +192,9 @@ export default function ProjectSectionShell({
             state={
               section.id === 'inspection-items' &&
               highlightedItemIds.length > 0
-                ? { returnTo: routeState?.returnTo, highlightedItemIds }
+                ? { ...(sectionReturnState ?? {}), highlightedItemIds }
                 : routeState?.returnTo === ROUTES.projectListManage.path
-                  ? { returnTo: routeState.returnTo }
+                  ? sectionReturnState
                   : undefined
             }
             to={section.route!.path.replace(':projectId', projectId)}
@@ -197,7 +212,10 @@ export default function ProjectSectionShell({
         <nav aria-label="麵包屑" className="project-breadcrumbs">
           <ol>
             <li>
-              <Link state={backState} to={backTo ?? sectionBackTo}>
+              <Link
+                state={backState ?? sectionBackState}
+                to={backTo ?? sectionBackTo}
+              >
                 {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
               </Link>
             </li>

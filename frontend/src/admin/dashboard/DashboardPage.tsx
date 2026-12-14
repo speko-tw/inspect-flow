@@ -15,7 +15,7 @@ import {
 } from './api'
 import './DashboardPage.css'
 import { OverduePlans } from './OverduePlans'
-import { PageTabs } from '../../components/PageTabs'
+import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { Notice } from '../../ui/Notice'
 import { PAGE_TITLES } from '../../terms'
 
@@ -310,22 +310,14 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
         </p>
       </div>
 
-      <PageTabs
+      <SegmentedFilter
         label="全部專案查看範圍"
-        onChange={(next) => setTab(next as Tab)}
-        tabs={[
-          {
-            id: 'projects',
-            label: '專案進度',
-            panelId: 'dashboard-panel-projects',
-          },
-          {
-            id: 'engineers',
-            label: '工程師工作量',
-            panelId: 'dashboard-panel-engineers',
-          },
-        ]}
         value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'projects', label: '專案進度' },
+          { value: 'engineers', label: '工程師工作量' },
+        ]}
       />
 
       <div className="dashboard-scope">
@@ -391,7 +383,6 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           aria-labelledby="dashboard-projects-heading"
           className="dashboard-panel"
           id="dashboard-panel-projects"
-          role="tabpanel"
           tabIndex={0}
         >
           <div className="dashboard-section-heading">
@@ -422,22 +413,20 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           )}
           {visibleProjectListState === 'ready' &&
             visibleProjects.length === 0 && (
-              <div className="notice dashboard-empty-notice">
-                <p>
-                  {projectQuery.trim()
-                    ? `找不到符合「${projectQuery.trim()}」的專案。`
-                    : '目前沒有可查看的專案進度。'}
-                </p>
-                {projectQuery && (
-                  <button
-                    className="btn"
-                    onClick={() => setProjectQuery('')}
-                    type="button"
-                  >
-                    清除搜尋
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                kind={projectQuery.trim() ? 'filtered' : 'empty'}
+                subject="專案"
+                description={
+                  projectQuery.trim()
+                    ? `搜尋條件：「${projectQuery.trim()}」`
+                    : '目前沒有可查看的專案進度。'
+                }
+                action={
+                  projectQuery
+                    ? { label: '清除搜尋', onClick: () => setProjectQuery('') }
+                    : undefined
+                }
+              />
             )}
           {visibleProjectListState === 'ready' &&
             visibleProjects.length > 0 && (
@@ -473,7 +462,6 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           aria-labelledby="dashboard-engineers-heading"
           className="dashboard-panel"
           id="dashboard-panel-engineers"
-          role="tabpanel"
           tabIndex={0}
         >
           <div className="dashboard-section-heading">
@@ -503,22 +491,23 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           )}
           {visibleEngineerState === 'ready' &&
             visibleEngineers.length === 0 && (
-              <div className="notice dashboard-empty-notice">
-                <p>
-                  {engineerQuery.trim()
-                    ? `找不到符合「${engineerQuery.trim()}」的工程師。`
-                    : '目前範圍沒有工程師工作量資料。'}
-                </p>
-                {engineerQuery && (
-                  <button
-                    className="btn"
-                    onClick={() => setEngineerQuery('')}
-                    type="button"
-                  >
-                    清除搜尋
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                kind={engineerQuery.trim() ? 'filtered' : 'empty'}
+                subject="工程師"
+                description={
+                  engineerQuery.trim()
+                    ? `搜尋條件：「${engineerQuery.trim()}」`
+                    : '目前範圍沒有工程師工作量資料。'
+                }
+                action={
+                  engineerQuery
+                    ? {
+                        label: '清除搜尋',
+                        onClick: () => setEngineerQuery(''),
+                      }
+                    : undefined
+                }
+              />
             )}
           {visibleEngineerState === 'ready' && visibleEngineers.length > 0 && (
             <>
@@ -563,6 +552,7 @@ function Metric({ label, value }: { label: string; value: number }) {
   )
 }
 
+/** UDS-R33：原生表頭在手機保留欄位語意；資料仍由後端計算。 */
 function ProjectList({
   onSelect,
   projects,
@@ -571,136 +561,92 @@ function ProjectList({
   projects: DashboardProject[]
 }) {
   return (
-    <div
-      aria-label="專案進度清單"
-      className="dashboard-project-list"
-      role="table"
-    >
-      <div className="dashboard-project-head" role="row">
-        <span role="columnheader">專案</span>
-        <span role="columnheader">待開始</span>
-        <span role="columnheader">進行中</span>
-        <span role="columnheader">已完成</span>
-        <span role="columnheader">派出總數</span>
-        <span role="columnheader">完成率</span>
-      </div>
-      {projects.map((project) => (
-        <div
-          className="dashboard-project-row"
-          key={project.project_id}
-          role="row"
-        >
-          <span className="dashboard-project-name" role="cell">
+    <DataTable
+      label="專案進度清單"
+      rows={projects}
+      rowKey={(project) => project.project_id}
+      columns={[
+        {
+          key: 'name',
+          label: '專案',
+          render: (project) => (
             <button
-              className="dashboard-project-link"
-              onClick={() => onSelect(project.project_id)}
+              className="btn btn-text dashboard-project-link"
               type="button"
+              onClick={() => onSelect(project.project_id)}
             >
               {project.name}
             </button>
-          </span>
-          <span
-            aria-label={`待開始：${project.pending_count}`}
-            className="dashboard-count"
-            data-label="待開始"
-            role="cell"
-          >
-            {project.pending_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`進行中：${project.in_progress_count}`}
-            className="dashboard-count"
-            data-label="進行中"
-            role="cell"
-          >
-            {project.in_progress_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`已完成：${project.completed_count}`}
-            className="dashboard-count"
-            data-label="已完成"
-            role="cell"
-          >
-            {project.completed_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`派出總數：${project.completion_denominator_count}`}
-            className="dashboard-count"
-            data-label="派出總數"
-            role="cell"
-          >
-            {project.completion_denominator_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`完成率：${formatRate(project.completion_rate)}`}
-            className="dashboard-rate"
-            data-label="完成率"
-            role="cell"
-          >
-            <strong>{formatRate(project.completion_rate)}</strong>
-            <progress
-              aria-label={[
-                project.name,
-                `完成率 ${formatRate(project.completion_rate)}`,
-              ].join(' ')}
-              max="1"
-              value={project.completion_rate}
-            />
-          </span>
-        </div>
-      ))}
-    </div>
+          ),
+        },
+        ...(
+          [
+            ['pending_count', '待開始'],
+            ['in_progress_count', '進行中'],
+            ['completed_count', '已完成'],
+            ['completion_denominator_count', '派出總數'],
+          ] as const
+        ).map(([key, label]) => ({
+          key,
+          label,
+          numeric: true,
+          render: (project: DashboardProject) => (
+            <span aria-label={`${label}：${project[key]}`}>
+              {project[key].toLocaleString('zh-TW')}
+            </span>
+          ),
+        })),
+        {
+          key: 'rate',
+          label: '完成率',
+          numeric: true,
+          render: (project) => (
+            <div className="dashboard-rate">
+              <strong>{formatRate(project.completion_rate)}</strong>
+              <progress
+                aria-label={`${project.name} 完成率 ${formatRate(project.completion_rate)}`}
+                max="1"
+                value={project.completion_rate}
+              />
+            </div>
+          ),
+        },
+      ]}
+    />
   )
 }
 
+/** 工作量四項口徑分欄呈現，不改為前端加總。 */
 function EngineerList({ engineers }: { engineers: DashboardEngineer[] }) {
   return (
-    <div
-      aria-describedby="dashboard-workload-guidance"
-      aria-label="工程師工作量清單"
-      className="dashboard-engineer-list"
-      role="table"
-    >
-      <div className="dashboard-engineer-head" role="row">
-        <span role="columnheader">工程師</span>
-        <span role="columnheader">待開始</span>
-        <span role="columnheader">進行中</span>
-        <span role="columnheader">實際進行</span>
-        <span role="columnheader">累計完成</span>
-      </div>
-      {engineers.map((engineer) => (
-        <div
-          className="dashboard-engineer-row"
-          key={engineer.user_id}
-          role="row"
-        >
-          <strong role="cell">{formatPerson(engineer)}</strong>
-          <CountCell label="待開始" value={engineer.assigned_pending_count} />
-          <CountCell
-            label="進行中"
-            value={engineer.assigned_in_progress_count}
-          />
-          <CountCell
-            label="實際進行"
-            value={engineer.started_in_progress_count}
-          />
-          <CountCell label="累計完成" value={engineer.completed_by_count} />
-        </div>
-      ))}
+    <div aria-describedby="dashboard-workload-guidance">
+      <DataTable
+        label="工程師工作量清單"
+        describedBy="dashboard-workload-guidance"
+        rows={engineers}
+        rowKey={(engineer) => engineer.user_id}
+        columns={[
+          { key: 'name', label: '工程師', render: formatPerson },
+          ...(
+            [
+              ['assigned_pending_count', '待開始'],
+              ['assigned_in_progress_count', '進行中'],
+              ['started_in_progress_count', '實際進行'],
+              ['completed_by_count', '累計完成'],
+            ] as const
+          ).map(([key, label]) => ({
+            key,
+            label,
+            numeric: true,
+            render: (engineer: DashboardEngineer) => (
+              <span aria-label={`${label}：${engineer[key]}`}>
+                {engineer[key].toLocaleString('zh-TW')}
+              </span>
+            ),
+          })),
+        ]}
+      />
     </div>
-  )
-}
-
-function CountCell({ label, value }: { label: string; value: number }) {
-  return (
-    <span
-      aria-label={`${label}：${value}`}
-      className="dashboard-count-cell"
-      data-label={label}
-      role="cell"
-    >
-      {value.toLocaleString('zh-TW')}
-    </span>
   )
 }
 

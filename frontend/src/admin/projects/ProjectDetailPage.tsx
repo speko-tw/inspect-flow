@@ -13,7 +13,7 @@ import {
   useParams,
 } from 'react-router'
 
-import { DataTable } from '../../components/DataTable'
+import { BottomBar, EmptyState, DataTable } from '../../components'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { isForbidden } from '../../http'
@@ -45,6 +45,7 @@ import {
   type Role,
 } from './api'
 import './ProjectMembers.css'
+import './ProjectCards.css'
 
 // ADM-R20：加入成員與取代角色集合至少要一個角色，後端以這個錯誤碼回
 // 422；資料層仍允許沒有角色的舊成員（DOM-R36），所以只有 API 會擋。
@@ -237,8 +238,10 @@ function ProjectMembersSection({
   const [batchRoleError, setBatchRoleError] = useState('')
   const batchRoleErrorRef = useRef<HTMLParagraphElement | null>(null)
   const [batchRoleNotice, setBatchRoleNotice] = useState('')
+  const batchRoleNoticeRef = useRef<HTMLParagraphElement | null>(null)
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
   const [batchRoleId, setBatchRoleId] = useState('')
+  const [batchRevokeOpen, setBatchRevokeOpen] = useState(false)
 
   // 加入表單草稿只在新增路由內保留；確認離開後由路由身分重設。
   const [newUserId, setNewUserId] = useState('')
@@ -317,6 +320,13 @@ function ProjectMembersSection({
     if (batchRoleError) revealMemberAlert(batchRoleErrorRef.current)
   }, [batchRoleError])
 
+  useEffect(() => {
+    if (!batchRoleNotice) return
+    // UDS-R18：成功會卸載批次列，結果接手消失的觸發鈕焦點。
+    revealElement(batchRoleNoticeRef.current)
+    batchRoleNoticeRef.current?.focus({ preventScroll: true })
+  }, [batchRoleNotice])
+
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
 
   useEffect(() => {
@@ -393,6 +403,7 @@ function ProjectMembersSection({
           ? `已為 ${items.length} 位成員指派角色「${role?.name ?? ''}」。`
           : `已為 ${items.length} 位成員收回角色「${role?.name ?? ''}」。`,
       )
+      setBatchRevokeOpen(false)
       setSelectedMemberIds([])
       setBatchRoleId('')
       reload()
@@ -669,7 +680,9 @@ function ProjectMembersSection({
         >
           {rolesState.status === 'failed' ? (
             <div className="member-load-error">
-              <p role="alert">無法載入角色：{rolesState.message}</p>
+              <p id="member-roles-load-error" role="alert">
+                無法載入角色：{rolesState.message}
+              </p>
               <button className="btn" onClick={reload} type="button">
                 重新載入
               </button>
@@ -691,7 +704,7 @@ function ProjectMembersSection({
           {editing.confirmDiscard ? (
             <ConfirmBox
               cancelLabel="繼續編輯"
-              confirmLabel="捨棄修改"
+              confirmLabel="捨棄變更"
               label="捨棄確認"
               onCancel={() =>
                 setEditing((current) =>
@@ -709,7 +722,7 @@ function ProjectMembersSection({
               <p>角色還沒儲存，要捨棄這次的修改嗎？</p>
             </ConfirmBox>
           ) : (
-            <div className="member-actions">
+            <BottomBar aria-label="成員表單操作">
               <button
                 className="btn"
                 disabled={busy}
@@ -720,12 +733,19 @@ function ProjectMembersSection({
               </button>
               <button
                 className="btn btn-primary"
+                aria-label="儲存角色"
+                aria-busy={busy}
+                aria-describedby={
+                  rolesState.status !== 'ready'
+                    ? 'member-roles-load-error'
+                    : undefined
+                }
                 disabled={busy || rolesState.status !== 'ready'}
                 type="submit"
               >
-                儲存角色
+                {busy ? '正在儲存角色…' : '儲存角色'}
               </button>
-            </div>
+            </BottomBar>
           )}
         </form>
       </section>
@@ -742,37 +762,44 @@ function ProjectMembersSection({
       {mode === 'add' ? (
         <BackLink to={memberListPath}>返回成員清單</BackLink>
       ) : null}
-      <h2 id="project-heading">{mode === 'add' ? '加入成員' : '成員'}</h2>
+      <div className="project-page-heading">
+        {' '}
+        <h2 id="project-heading">
+          {mode === 'add' ? '加入成員' : '成員'}
+        </h2>{' '}
+        {mode === 'list' ? (
+          <div className="card-actions">
+            <Link
+              className="btn btn-primary member-add-link"
+              onClick={() => {
+                clearMessages()
+                setRemoving(null)
+              }}
+              to={`${memberListPath}/new`}
+            >
+              加入成員
+            </Link>
+          </div>
+        ) : null}
+      </div>
       {mode === 'list' && projectInfo && (
         <p className="field-hint">
           專案代號 {projectInfo.project_code}；業主／委託單位{' '}
           {projectInfo.client_name}；工程地點 {projectInfo.site_location}
         </p>
       )}
-      {notice && <Notice>{notice}</Notice>}
+      {notice && <Notice focusResult>{notice}</Notice>}
 
       <UnsavedLeaveBox guard={leaveGuard} />
       {mode === 'list' && rolesState.status === 'failed' ? (
         <div className="member-load-error">
-          <p role="alert">無法載入角色：{rolesState.message}</p>
+          <p id="member-roles-load-error" role="alert">
+            無法載入角色：{rolesState.message}
+          </p>
           <button className="btn" onClick={reload} type="button">
             重新載入
           </button>
         </div>
-      ) : null}
-      {mode === 'list' ? (
-        <p>
-          <Link
-            className="btn btn-primary member-add-link"
-            onClick={() => {
-              clearMessages()
-              setRemoving(null)
-            }}
-            to={`${memberListPath}/new`}
-          >
-            加入成員
-          </Link>
-        </p>
       ) : null}
       {mode === 'add' ? (
         <>
@@ -826,6 +853,8 @@ function ProjectMembersSection({
                       setRolesError('')
                     }}
                     ref={userRef}
+                    required
+                    aria-required="true"
                     value={newUserId}
                   >
                     <option value="">請選擇成員</option>
@@ -867,7 +896,9 @@ function ProjectMembersSection({
               <>
                 {rolesState.status === 'failed' ? (
                   <div className="member-load-error">
-                    <p role="alert">無法載入角色：{rolesState.message}</p>
+                    <p id="member-roles-load-error" role="alert">
+                      無法載入角色：{rolesState.message}
+                    </p>
                     <button onClick={reload} type="button">
                       重新載入
                     </button>
@@ -902,13 +933,35 @@ function ProjectMembersSection({
                 )}
               </>
             )}
-            <div className="member-actions">
-              <Link className="btn" to={memberListPath}>
+            {!noCandidates &&
+              (!candidatesReady || !rolesReady || roles.length === 0) && (
+                <p className="field-hint" id="member-options-help">
+                  請先載入可加入的成員與可指派角色。
+                </p>
+              )}
+            {alertFor('add')}
+            <BottomBar aria-label="成員表單操作">
+              <Link
+                className="btn"
+                to={memberListPath}
+                aria-disabled={busy}
+                tabIndex={busy ? -1 : undefined}
+                onClick={(event) => {
+                  if (busy) event.preventDefault()
+                }}
+              >
                 取消
               </Link>
               {!noCandidates && (
                 <button
                   className="btn btn-primary"
+                  aria-label="加入成員"
+                  aria-busy={busy}
+                  aria-describedby={
+                    !candidatesReady || !rolesReady || roles.length === 0
+                      ? 'member-options-help'
+                      : undefined
+                  }
                   disabled={
                     busy ||
                     !candidatesReady ||
@@ -918,11 +971,10 @@ function ProjectMembersSection({
                   }
                   type="submit"
                 >
-                  加入成員
+                  {busy ? '正在加入成員…' : '加入成員'}
                 </button>
               )}
-            </div>
-            {alertFor('add')}
+            </BottomBar>
           </form>
         </>
       ) : null}
@@ -930,8 +982,19 @@ function ProjectMembersSection({
       {mode === 'list' && (
         <>
           <h3>成員列表</h3>
+          {batchRoleNotice && (
+            <p
+              ref={batchRoleNoticeRef}
+              className="notice-success"
+              role="status"
+              tabIndex={-1}
+            >
+              {batchRoleNotice}
+            </p>
+          )}
           {membersState.status === 'ready' &&
             members.length > 0 &&
+            selectedMemberIds.length > 0 &&
             rolesReady && (
               <section
                 aria-label="批次角色操作"
@@ -939,9 +1002,11 @@ function ProjectMembersSection({
               >
                 <p>已選取 {selectedMemberIds.length} 位成員。</p>
                 <label>
-                  批次角色
+                  批次角色 <RequiredMark />
                   <select
-                    disabled={busy}
+                    required
+                    aria-required="true"
+                    disabled={busy || batchRevokeOpen}
                     onChange={(event) => setBatchRoleId(event.target.value)}
                     value={batchRoleId}
                   >
@@ -954,8 +1019,15 @@ function ProjectMembersSection({
                   </select>
                 </label>
                 <button
+                  aria-busy={busy}
+                  aria-describedby={
+                    !batchRoleId ? 'batch-role-help' : undefined
+                  }
                   disabled={
-                    busy || !batchRoleId || selectedMemberIds.length === 0
+                    busy ||
+                    batchRevokeOpen ||
+                    !batchRoleId ||
+                    selectedMemberIds.length === 0
                   }
                   onClick={() => void submitBatchRole('assign')}
                   type="button"
@@ -963,22 +1035,46 @@ function ProjectMembersSection({
                   {busy ? '正在更新角色…' : '批次指派角色'}
                 </button>
                 <button
-                  disabled={
-                    busy || !batchRoleId || selectedMemberIds.length === 0
+                  aria-busy={busy}
+                  aria-describedby={
+                    !batchRoleId ? 'batch-role-help' : undefined
                   }
-                  onClick={() => void submitBatchRole('revoke')}
+                  disabled={
+                    busy ||
+                    batchRevokeOpen ||
+                    !batchRoleId ||
+                    selectedMemberIds.length === 0
+                  }
+                  className="btn-danger-outline"
+                  onClick={() => setBatchRevokeOpen(true)}
                   type="button"
                 >
                   {busy ? '正在更新角色…' : '批次收回角色'}
                 </button>
+                {!batchRoleId && (
+                  <p className="field-hint" id="batch-role-help">
+                    請先選擇要指派或收回的角色。
+                  </p>
+                )}
+                {batchRevokeOpen && (
+                  <ConfirmBox
+                    busy={busy}
+                    confirmLabel="確認收回角色"
+                    title="收回專案角色"
+                    variant="danger"
+                    onCancel={() => setBatchRevokeOpen(false)}
+                    onConfirm={() => submitBatchRole('revoke')}
+                  >
+                    <p>
+                      將從 {selectedMemberIds.length} 位成員收回「
+                      {roles.find((role) => role.id === batchRoleId)?.name}
+                      」角色；這些成員會立即失去該角色在本專案授予的權限。
+                    </p>
+                  </ConfirmBox>
+                )}
                 {batchRoleError && (
                   <p ref={batchRoleErrorRef} role="alert" tabIndex={-1}>
                     {batchRoleError}
-                  </p>
-                )}
-                {batchRoleNotice && (
-                  <p className="notice-success" role="status">
-                    {batchRoleNotice}
                   </p>
                 )}
               </section>
@@ -991,12 +1087,11 @@ function ProjectMembersSection({
               </button>
             </div>
           ) : members.length === 0 ? (
-            <div className="member-empty">
-              <p>目前沒有成員。</p>
-              <p className="field-hint">
-                使用上方「加入成員」加入第一位成員。
-              </p>
-            </div>
+            <EmptyState
+              kind="empty"
+              subject="成員"
+              description="使用上方「加入成員」加入第一位成員。"
+            />
           ) : (
             <DataTable
               className="project-member-table"
@@ -1055,7 +1150,9 @@ function ProjectMembersSection({
                               ? `inactive-member-${member.id}`
                               : undefined
                           }
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            // UDS-R33：對象一變就撤銷舊確認，避免沿用危險操作。
+                            setBatchRevokeOpen(false)
                             setSelectedMemberIds((current) =>
                               event.target.checked
                                 ? [...current, member.user_id]
@@ -1063,7 +1160,7 @@ function ProjectMembersSection({
                                     (id) => id !== member.user_id,
                                   ),
                             )
-                          }
+                          }}
                           type="checkbox"
                           value={member.user_id}
                         />
@@ -1124,7 +1221,66 @@ function ProjectMembersSection({
                   label: '操作',
                   render: (member) => (
                     <>
-                      {removing?.id === member.id ? (
+                      <div className="member-card-actions">
+                        <Link
+                          className="btn btn-secondary"
+                          aria-label={memberEditLabel(member)}
+                          aria-describedby={
+                            member.user_id === currentUser.id
+                              ? `self-role-warning-${member.id}`
+                              : undefined
+                          }
+                          aria-disabled={
+                            removing?.id === member.id ||
+                            busy ||
+                            !rolesReady ||
+                            member.user_id === currentUser.id
+                          }
+                          tabIndex={
+                            removing?.id === member.id ||
+                            busy ||
+                            !rolesReady ||
+                            member.user_id === currentUser.id
+                              ? -1
+                              : undefined
+                          }
+                          onClick={(event) => {
+                            if (
+                              removing?.id === member.id ||
+                              busy ||
+                              !rolesReady ||
+                              member.user_id === currentUser.id
+                            ) {
+                              event.preventDefault()
+                            } else {
+                              clearMessages()
+                              setRemoving(null)
+                            }
+                          }}
+                          to={memberEditPath(memberListPath, member)}
+                          state={{ returnTo: memberListPath }}
+                        >
+                          修改角色
+                        </Link>
+                        <button
+                          aria-label={memberRemoveLabel(member)}
+                          className="btn-danger-outline"
+                          disabled={
+                            removing?.id === member.id ||
+                            busy ||
+                            member.user_id === currentUser.id
+                          }
+                          onClick={() => {
+                            clearMessages()
+                            setRemoving(member)
+                          }}
+                          type="button"
+                        >
+                          移出專案
+                        </button>
+                      </div>
+
+                      {removing?.id === member.id && (
                         <ConfirmBox
                           busy={busy}
                           confirmLabel="確認移出"
@@ -1140,60 +1296,6 @@ function ProjectMembersSection({
                           </p>
                           {alertFor('remove')}
                         </ConfirmBox>
-                      ) : (
-                        <div className="member-card-actions">
-                          <Link
-                            className="btn btn-secondary"
-                            aria-label={memberEditLabel(member)}
-                            aria-describedby={
-                              member.user_id === currentUser.id
-                                ? `self-role-warning-${member.id}`
-                                : undefined
-                            }
-                            aria-disabled={
-                              busy ||
-                              !rolesReady ||
-                              member.user_id === currentUser.id
-                            }
-                            tabIndex={
-                              busy ||
-                              !rolesReady ||
-                              member.user_id === currentUser.id
-                                ? -1
-                                : undefined
-                            }
-                            onClick={(event) => {
-                              if (
-                                busy ||
-                                !rolesReady ||
-                                member.user_id === currentUser.id
-                              ) {
-                                event.preventDefault()
-                              } else {
-                                clearMessages()
-                                setRemoving(null)
-                              }
-                            }}
-                            to={memberEditPath(memberListPath, member)}
-                            state={{ returnTo: memberListPath }}
-                          >
-                            修改角色
-                          </Link>
-                          <button
-                            aria-label={memberRemoveLabel(member)}
-                            className="btn-danger-outline"
-                            disabled={
-                              busy || member.user_id === currentUser.id
-                            }
-                            onClick={() => {
-                              clearMessages()
-                              setRemoving(member)
-                            }}
-                            type="button"
-                          >
-                            移出專案
-                          </button>
-                        </div>
                       )}
                       {member.user_id === currentUser.id && (
                         <p

@@ -482,3 +482,13 @@ describe('ConfirmBox 取消焦點（#822）', () => {
     expect(document.body).toHaveFocus()
   })
 })
+
+it('B4a 停用確認鈕以文字描述未滿足的條件', () => {
+  setup({
+    confirmDisabled: true,
+    confirmDisabledReason: '請先選擇是否重新查核。',
+  })
+  const confirm = screen.getByRole('button', { name: '確認刪除' })
+  expect(confirm).toBeDisabled()
+  expect(confirm).toHaveAccessibleDescription('請先選擇是否重新查核。')
+})

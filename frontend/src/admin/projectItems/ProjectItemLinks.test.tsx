@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import ProjectItemLinks from './ProjectItemLinks'
+import { ProjectItemLibraryActions } from './ProjectItemLibraryActions'
 
 // 範本建議入口（件數、提出確認）自己讀寫 API，由 suggestions 目錄的
 // 元件測試涵蓋；這裡只驗證它們在哪些人、哪些位置出現，以及提出成功後
@@ -250,7 +251,7 @@ describe('ProjectItemLinks', () => {
     expect(screen.queryByRole('button', { name: /刪除/ })).toBeNull()
     const viewLinkName = '查看「管線查核」'
     const viewLink = screen.getByRole('link', { name: viewLinkName })
-    expect(viewLink).toHaveTextContent('查看')
+    expect(viewLink).toHaveTextContent('查看查核項目')
     expect(viewLink).toHaveAttribute(
       'href',
       '/projects/project-1/inspection-items/copy-1',
@@ -363,7 +364,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
     )
     expect(
       within(panel).queryByRole('button', { name: '確認刪除' }),
@@ -376,7 +377,7 @@ describe('#435 刪除專案查核項目', () => {
     renderItems(vi.fn().mockResolvedValueOnce(itemList(2)))
     const item = await screen
       .findByText('未使用項目')
-      .then((title) => title.closest('li'))
+      .then((title) => title.closest('tr'))
     expect(item).not.toBeNull()
     expect(
       await within(item!).findByText('使用中（2 個任務）'),
@@ -392,7 +393,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(alert).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
     )
     expect(within(panel).getByRole('button', { name: '知道了' })).toBeVisible()
     expect(
@@ -411,12 +412,8 @@ describe('#435 刪除專案查核項目', () => {
     renderItems(vi.fn().mockResolvedValueOnce(itemList()))
     const item = await screen
       .findByText('未使用項目')
-      .then((title) => title.closest('li'))
-    expect(
-      screen.getByText(
-        '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
-      ),
-    ).toBeInTheDocument()
+      .then((title) => title.closest('tr'))
+    expect(screen.queryByText(/需要「管理範本庫」/)).toBeNull()
     const actions = within(item!).getByRole('link', {
       name: '修改「未使用項目」',
     }).parentElement
@@ -447,10 +444,29 @@ describe('#435 刪除專案查核項目', () => {
       vi.fn().mockResolvedValueOnce(itemList()),
       currentUserFixture({ can_manage_template_library: true }),
     )
-    const item = await screen
-      .findByText('未使用項目')
-      .then((title) => title.closest('li'))
-    const saveLink = within(item!).getByRole('link', {
+    await screen.findByText('未使用項目')
+    expect(
+      screen.queryByRole('link', { name: '將「未使用項目」存為範本' }),
+    ).toBeNull()
+    render(
+      <CurrentUserProvider
+        value={{
+          user: currentUserFixture({ can_manage_template_library: true }),
+          clear: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <LocationProbe />
+          <ProjectItemLibraryActions
+            projectId="p1"
+            itemId="i1"
+            title="未使用項目"
+            editable
+          />
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+    const saveLink = screen.getByRole('link', {
       name: '將「未使用項目」存為範本',
     })
     expect(saveLink).toHaveAttribute(
@@ -459,7 +475,7 @@ describe('#435 刪除專案查核項目', () => {
     )
     fireEvent.click(saveLink)
     await waitFor(() =>
-      expect(screen.getByTestId('route-state')).toHaveTextContent(
+      expect(screen.getAllByTestId('route-state').at(-1)).toHaveTextContent(
         '"saveItemId":"i1"',
       ),
     )
@@ -585,7 +601,7 @@ it('存檔提示只顯示一次，清 history state 並保留其他欄位', asyn
 })
 
 describe('TPL-AC33 範本建議入口只給可編輯者', () => {
-  function renderList(permissions: string[]) {
+  function renderList(permissions: string[], renderItemList = false) {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -609,7 +625,16 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
         <MemoryRouter>
-          <ProjectItemLinks projectId="p1" viewerPermissions={permissions} />
+          {renderItemList ? (
+            <ProjectItemLinks projectId="p1" viewerPermissions={permissions} />
+          ) : (
+            <ProjectItemLibraryActions
+              projectId="p1"
+              itemId="i1"
+              title="鋼筋綁紮"
+              editable={permissions.includes('project_inspection_item.edit')}
+            />
+          )}
         </MemoryRouter>
       </CurrentUserProvider>,
     )
@@ -621,7 +646,7 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
   ])(
     '查核項目頁依分區讀取權限顯示入口（%s）',
     async (_label, permissions, canReadZones) => {
-      renderList(permissions as string[])
+      renderList(permissions as string[], true)
       if (canReadZones) {
         expect(
           await screen.findByRole('link', { name: '分區' }),
@@ -656,8 +681,42 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
 
   it('只有唯讀權限者看不到任何提議入口', async () => {
     renderList([])
-    await screen.findByText('鋼筋綁紮')
+    expect(screen.getByRole('heading', { name: '範本操作' })).toBeVisible()
     expect(screen.queryByText(/建議加入範本庫/)).toBeNull()
     expect(screen.queryByRole('link', { name: /我的範本建議/ })).toBeNull()
   })
+})
+
+it('B4a 詳情範本提議依專案編輯權，不拿結果重查唯讀推測', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    Response.json({
+      viewer_permission_codes: [
+        'project.read',
+        'project_inspection_item.edit',
+      ],
+    }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  render(
+    <CurrentUserProvider
+      value={{ user: currentUserFixture(), clear: vi.fn() }}
+    >
+      <MemoryRouter>
+        <ProjectItemLibraryActions
+          projectId="p1"
+          itemId="i1"
+          title="獨立的範本權限"
+        />
+      </MemoryRouter>
+    </CurrentUserProvider>,
+  )
+  expect(
+    await screen.findByRole('button', {
+      name: '建議加入範本庫：獨立的範本權限',
+    }),
+  ).toBeVisible()
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/v1/projects/p1/workflow-summary',
+    expect.any(Object),
+  )
 })

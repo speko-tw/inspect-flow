@@ -155,7 +155,9 @@ describe('dedicated project create route integration', () => {
       }),
     ).toBeVisible()
     await waitFor(() =>
-      expect(screen.getByTestId('route-state')).toHaveTextContent('null'),
+      expect(
+        JSON.parse(screen.getByTestId('route-state').textContent ?? 'null'),
+      ).toEqual({ returnTo: '/projects/manage' }),
     )
     fireEvent.click(screen.getByRole('link', { name: '離開專案首頁' }))
     fireEvent.click(screen.getByRole('link', { name: '重新開啟專案首頁' }))

@@ -11,6 +11,7 @@ import {
 import ProjectDeniedPage from '../projectHome/ProjectDeniedPage'
 import { hasDuplicateCodeWarning, type Project } from './api'
 import { ProjectCreationForm } from './ProjectCreationForm'
+import './ProjectCards.css'
 
 /** ADM-R54：管理者與可開案成員共用的獨立新增頁。 */
 export default function ProjectCreatePage() {
@@ -25,15 +26,16 @@ export default function ProjectCreatePage() {
     returnTo?: unknown
   } | null
   const returnTo =
-    routeState?.returnTo === ROUTES.projectListManage.path
-      ? ROUTES.projectListManage.path
-      : ROUTES.adminProjects.path
+    routeState?.returnTo === ROUTES.adminProjects.path
+      ? ROUTES.adminProjects.path
+      : ROUTES.projectListManage.path
   const returnQuery =
     returnTo === ROUTES.projectListManage.path &&
     typeof routeState?.returnQuery === 'string' &&
     !/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(routeState.returnQuery.trim())
       ? routeState.returnQuery
       : ''
+  const returnState = returnQuery ? { projectQuery: returnQuery } : undefined
   const returnPath = returnQuery
     ? `${returnTo}?q=${encodeURIComponent(returnQuery)}`
     : returnTo
@@ -50,7 +52,7 @@ export default function ProjectCreatePage() {
   }
 
   function cancel() {
-    navigate(returnPath)
+    navigate(returnPath, { state: returnState })
   }
 
   function created(project: Project) {
@@ -71,7 +73,7 @@ export default function ProjectCreatePage() {
   return (
     <section aria-label="新增專案">
       <UnsavedLeaveBox guard={guard} />
-      <BackLink to={returnPath}>
+      <BackLink state={returnState} to={returnPath}>
         {returnTo === ROUTES.projectListManage.path
           ? '返回專案管理'
           : '返回我的專案'}

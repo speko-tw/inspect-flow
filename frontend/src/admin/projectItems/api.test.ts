@@ -492,3 +492,25 @@ describe('projectItemApi', () => {
     })
   })
 })
+
+it('B4a T21-1 同項目不同任務保留後端各自名稱', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ items: [item], next_cursor: null }))
+    .mockResolvedValueOnce(
+      Response.json({
+        items: [
+          { ...task, id: 'task-1', name: '北棟初查' },
+          { ...task, id: 'task-2', name: '南棟複查' },
+        ],
+        next_cursor: null,
+      }),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await projectItemApi.loadPreview('project-1', 'item-1')
+  expect(result.affectedTasks.map((entry) => entry.name)).toEqual([
+    '北棟初查',
+    '南棟複查',
+  ])
+  expect(result.affectedTasks[0].planName).toBe('地下室計畫')
+})

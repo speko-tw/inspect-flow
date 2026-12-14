@@ -163,14 +163,14 @@ describe('project zones section', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '已新增分區「北區」。',
     )
-    const northRow = screen.getByText('北區').closest('li')
+    const northRow = screen.getByText('北區').closest('tr')
     fireEvent.click(
       within(northRow as HTMLElement).getByRole('button', {
         name: '重新命名',
       }),
     )
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('分區名稱').closest('li')).toBe(northRow)
+    expect(screen.getByLabelText('分區名稱').closest('tr')).toBe(northRow)
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     await openAddForm()
     fireEvent.click(await screen.findByRole('button', { name: '新增分區' }))
@@ -284,14 +284,14 @@ describe('project zones section', () => {
       </DataMemoryRouter>,
     )
 
-    const northRow = (await screen.findByText('北區')).closest('li')
+    const northRow = (await screen.findByText('北區')).closest('tr')
     fireEvent.click(
       within(northRow as HTMLElement).getByRole('button', {
         name: '重新命名',
       }),
     )
     const inlineInput = screen.getByLabelText('分區名稱')
-    expect(inlineInput.closest('li')).toBe(northRow)
+    expect(inlineInput.closest('tr')).toBe(northRow)
     expect(
       within(northRow as HTMLElement).getByRole('heading', {
         name: '修改分區「北區」',
@@ -300,7 +300,7 @@ describe('project zones section', () => {
     fireEvent.change(inlineInput, {
       target: { value: '' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存分區' }))
     expect(await screen.findByText('請輸入分區名稱。')).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -349,7 +349,7 @@ describe('project zones section', () => {
         </Routes>
       </DataMemoryRouter>,
     )
-    const row = (await screen.findByText('北區')).closest('li') as HTMLElement
+    const row = (await screen.findByText('北區')).closest('tr') as HTMLElement
     const trigger = within(row).getByRole('button', { name: '重新命名' })
     fireEvent.click(trigger)
     expect(
@@ -361,12 +361,12 @@ describe('project zones section', () => {
     fireEvent.change(screen.getByLabelText('分區名稱'), {
       target: { value: '北一區' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存分區' }))
 
     expect(await screen.findByText('北一區')).toBeVisible()
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled())
     await waitFor(() => {
-      const row = screen.getByText('北一區').closest('li') as HTMLElement
+      const row = screen.getByText('北一區').closest('tr') as HTMLElement
       const trigger = within(row).getByRole('button', { name: '重新命名' })
       expect(trigger).toHaveFocus()
       const triggerFocusIndex = focus.mock.contexts.findLastIndex(
@@ -481,7 +481,7 @@ describe('project zones section', () => {
       </DataMemoryRouter>,
     )
 
-    const northRow = (await screen.findByText('北區')).closest('li')
+    const northRow = (await screen.findByText('北區')).closest('tr')
     fireEvent.click(
       within(northRow as HTMLElement).getByRole('button', {
         name: '重新命名',
@@ -490,13 +490,13 @@ describe('project zones section', () => {
     fireEvent.change(screen.getByLabelText('分區名稱'), {
       target: { value: '超出伺服器限制的分區名稱' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存分區' }))
 
     const input = screen.getByLabelText('分區名稱')
     expect(await screen.findByText('輸入內容太長。')).toBeVisible()
     expect(input).toHaveAttribute('aria-invalid', 'true')
 
-    const southRow = screen.getByText('南區').closest('li')
+    const southRow = screen.getByText('南區').closest('tr')
     expect(
       within(northRow as HTMLElement).queryByRole('button', {
         name: '重新命名',
@@ -590,7 +590,9 @@ describe('project zones section', () => {
 
     fireEvent.click(screen.getByRole('link', { name: '切換頁面' }))
     fireEvent.click(
-      within(await screen.findByRole('group')).getByRole('button', {
+      within(
+        await screen.findByRole('group', { name: '有尚未儲存的變更' }),
+      ).getByRole('button', {
         name: '捨棄變更',
       }),
     )
@@ -672,7 +674,7 @@ function mount(
 }
 
 function rowOf(name: string) {
-  return screen.getByText(name).closest('li') as HTMLElement
+  return screen.getByText(name).closest('tr') as HTMLElement
 }
 
 describe('adding and renaming zones', () => {
@@ -708,7 +710,7 @@ describe('adding and renaming zones', () => {
     fireEvent.click(screen.getByRole('link', { name: '新增分區' }))
     await screen.findByLabelText('分區名稱')
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
-    await screen.findByText('尚未設定分區。')
+    await screen.findByText('還沒有分區')
 
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -725,7 +727,7 @@ describe('adding and renaming zones', () => {
     ).toBeVisible()
     const input = screen.getByLabelText('分區名稱')
     expect(input).toBeVisible()
-    const actions = input.closest('form')?.querySelector('.named-row-actions')
+    const actions = input.closest('form')?.querySelector('[data-bottom-bar]')
     expect(actions).not.toBeNull()
     const cancel = within(actions as HTMLElement).getByRole('link', {
       name: '取消',
@@ -758,7 +760,7 @@ describe('adding and renaming zones', () => {
         'null',
       )
     })
-    const row = zoneName.closest('li')
+    const row = zoneName.closest('tr')
     const rowNotice = within(row as HTMLElement).getByRole('status')
     expect(rowNotice).toHaveTextContent('已新增分區「新增分區」。')
     await waitFor(() => {
@@ -989,7 +991,9 @@ describe('adding and renaming zones', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '新增分區' }))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '新增分區' })).toBeDisabled(),
+      expect(
+        screen.getByRole('button', { name: '正在儲存分區…' }),
+      ).toBeDisabled(),
     )
     create.gate.resolve()
     await screen.findByText('南區')
@@ -1000,10 +1004,12 @@ describe('adding and renaming zones', () => {
     fireEvent.change(screen.getByLabelText('分區名稱'), {
       target: { value: '北側' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存分區' }))
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '儲存名稱' })).toBeDisabled(),
+      expect(
+        screen.getByRole('button', { name: '正在儲存分區…' }),
+      ).toBeDisabled(),
     )
     expect(screen.getByRole('button', { name: '取消' })).toBeDisabled()
     rename.gate.resolve()
@@ -1044,7 +1050,7 @@ describe('adding and renaming zones', () => {
     const input = screen.getByLabelText('分區名稱')
     fireEvent.change(input, { target: { value: '北區' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '儲存名稱' }))
+    fireEvent.click(screen.getByRole('button', { name: '儲存分區' }))
 
     expect(
       await screen.findByText('同一專案已有相同名稱的分區。'),
@@ -1190,7 +1196,7 @@ describe('loading zones', () => {
     mount(client)
 
     expect(await screen.findByRole('alert')).toBeVisible()
-    expect(screen.queryByText('尚未設定分區。')).toBeNull()
+    expect(screen.queryByText('還沒有分區')).toBeNull()
     expect(screen.queryByLabelText('分區名稱')).toBeNull()
     expect(screen.queryByRole('heading', { name: '新增分區' })).toBeNull()
   })

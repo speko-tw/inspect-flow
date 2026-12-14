@@ -2237,7 +2237,7 @@ describe('admin user and company pages', () => {
       expect(
         await screen.findByRole('heading', { name: '我的專案' }),
       ).toBeInTheDocument()
-      expect(await screen.findByText(/目前沒有可查看的專案/)).toBeVisible()
+      expect(await screen.findByText(/目前沒有可查閱的專案/)).toBeVisible()
     })
 
     it.each([

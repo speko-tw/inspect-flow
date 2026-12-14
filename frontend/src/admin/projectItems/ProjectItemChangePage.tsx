@@ -4,6 +4,9 @@ import { useParams } from 'react-router'
 import { httpErrorMessage, isForbidden, isNotFound } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import RouteNotFound from '../../RouteNotFound'
+import { ProjectItemLibraryActions } from './ProjectItemLibraryActions'
+import './ProjectItemLinks.css'
+import { RequiredMark } from '../../ui/Form'
 import { StatusBadge } from '../../ui/Badge'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
@@ -39,11 +42,11 @@ const ARCHIVED_PLAN_ERROR = [
   '取消封存後才能修改。',
 ].join('')
 
-const NO_RESULT_TEXT = '任務尚未填寫結果，直接改用新標準'
+const NO_RESULT_TEXT = '這個任務尚未填寫結果，將直接改用新標準'
 
 const HAS_RESULT_TEXT = [
-  '舊結果與照片會保留可查，標示「標準變更作廢」，',
-  '任務需要重新查核',
+  '舊結果與照片會保留並標示「標準變更作廢」；',
+  '這個任務需要重新查核',
 ].join('')
 
 // 依 IP-R04 說明實際影響：後端結果只帶任務動作，是否已有結果用修改前的
@@ -501,7 +504,7 @@ export default function ProjectItemChangePage({
 
   useEffect(() => {
     if (confirming) {
-      dialogHeadingRef.current?.focus()
+      // UDS-R26：確認框初始焦點由共用元件移至取消，避免誤送。
       // 手機確認框在表單下方；對齊框底，讓確認按鈕留在可視範圍。
       if (
         typeof window.matchMedia === 'function' &&
@@ -911,6 +914,9 @@ export default function ProjectItemChangePage({
                 requestError={focusSaveError ? error : ''}
                 saveItem={submitItem}
                 saveLabel="儲存變更"
+                saveDisabled={confirming}
+                saveBusy={busy}
+                nameRequired
                 selected={null}
                 setConfirmField={setConfirmField}
                 setGuard={() => {}}
@@ -973,10 +979,14 @@ export default function ProjectItemChangePage({
                   reinspectionChoice === false &&
                   hasStructuralChange)
               }
+              confirmDisabledReason={
+                readOnly
+                  ? '目前只能查看這個查核項目。'
+                  : '請先選擇是否重新查核；結構變更必須重新查核。'
+              }
               confirmLabel="確認儲存"
               headingRef={dialogHeadingRef}
               rootRef={confirmBoxRef}
-              initialFocus="none"
               onCancel={() => setConfirming(false)}
               onConfirm={() =>
                 draftOnly
@@ -990,13 +1000,17 @@ export default function ProjectItemChangePage({
               {needsChoice && (
                 <>
                   <fieldset className="tpl-card" disabled={readOnly || busy}>
-                    <legend>這次修改要不要重新查核？</legend>
+                    <legend>
+                      這次修改要不要重新查核？ <RequiredMark />
+                    </legend>
                     <label className="tpl-radio-option">
                       <input
                         aria-describedby="reinspect-yes-hint"
                         checked={reinspectionChoice === true}
                         onChange={() => setReinspect(true)}
                         name="reinspect"
+                        required
+                        aria-required="true"
                         type="radio"
                       />
                       要，用新標準重新查核
@@ -1011,6 +1025,8 @@ export default function ProjectItemChangePage({
                         disabled={hasStructuralChange}
                         onChange={() => setReinspect(false)}
                         name="reinspect"
+                        required
+                        aria-required="true"
                         type="radio"
                       />
                       不要，只更正文字與標準值
@@ -1084,6 +1100,13 @@ export default function ProjectItemChangePage({
             </ConfirmBox>
           )}
 
+          {preview.item.is_active !== false && (
+            <ProjectItemLibraryActions
+              projectId={projectId ?? ''}
+              itemId={preview.item.id}
+              title={preview.item.title}
+            />
+          )}
           <UnsavedLeaveBox guard={leaveGuard} />
 
           {result && (

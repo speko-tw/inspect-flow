@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
+import { DataTable, EmptyState, Tag } from '../../components'
+import { projectDate } from './projectPresentation'
 import { managementErrorMessage } from '../api'
 import { ROUTES } from '../../routes'
 import { listMyProjects, type MyProject } from './api'
@@ -57,20 +59,32 @@ export default function MyProjectsPage({
   }, [reloadKey])
 
   return (
-    <section aria-labelledby="my-projects-heading">
-      <h1 id="my-projects-heading">我的專案</h1>
+    <section
+      className="project-list-page"
+      aria-labelledby="my-projects-heading"
+    >
+      <div className="project-page-heading">
+        {' '}
+        <h1 id="my-projects-heading">我的專案</h1>{' '}
+        {canCreateProject && (
+          <Link
+            className="btn btn-primary"
+            state={{ returnTo: ROUTES.adminProjects.path }}
+            to={ROUTES.projectNew.path}
+          >
+            新增專案
+          </Link>
+        )}
+      </div>
       <p>你參與的專案會列在這裡。</p>
-      {canCreateProject && (
-        <Link className="btn btn-primary" to={ROUTES.projectNew.path}>
-          新增專案
-        </Link>
+      {state.kind === 'loading' && (
+        <EmptyState kind="loading" subject="專案" />
       )}
       {canManageProjectList && (
         <Link className="btn" to={ROUTES.projectListManage.path}>
           專案管理
         </Link>
       )}
-      {state.kind === 'loading' && <p role="status">載入專案中…</p>}
       {state.kind === 'error' && (
         <div>
           <p role="alert">{state.message}</p>
@@ -86,49 +100,78 @@ export default function MyProjectsPage({
         </div>
       )}
       {state.kind === 'ready' && state.projects.length === 0 && (
-        <>
-          <p>
-            {canCreateProject
-              ? '你還沒有參與的專案，可新增專案。'
-              : '目前沒有可查看的專案。請聯絡系統管理員，將你加入專案。'}
-          </p>
+        <div>
+          <EmptyState
+            kind="empty"
+            subject="專案"
+            description={
+              canCreateProject
+                ? '你還沒有參與的專案，可新增專案。'
+                : '目前沒有可查閱的專案。請聯絡系統管理員，將你加入專案。'
+            }
+          />
           {isSystemAdmin && (
             <Link className="btn btn-emphasis" to={ROUTES.dashboardIndex.path}>
               前往全部專案
             </Link>
           )}
-        </>
+        </div>
       )}
       {state.kind === 'ready' && state.projects.length > 0 && (
-        <div className="project-workspace-grid">
-          {state.projects.map((project) => {
-            const templatePath = projectTemplatePath(project.id)
-            return (
-              <article className="project-workspace-card" key={project.id}>
-                <p className="project-code">{project.project_code}</p>
-                <h2>{project.name}</h2>
-                <p>{project.site_location}</p>
-                {project.role_names.length > 0 && (
-                  <p>我的角色：{project.role_names.join('、')}</p>
-                )}
+        <DataTable
+          label="我的專案"
+          className="project-list-table"
+          rows={state.projects}
+          rowKey={(project) => project.id}
+          columns={[
+            {
+              key: 'project',
+              label: '專案',
+              render: (project) => (
+                <>
+                  <Tag className="project-code">{project.project_code}</Tag>
+                  <h2>{project.name}</h2>
+                  <p>{project.site_location}</p>
+                  {project.role_names.length > 0 && (
+                    <p>我的角色：{project.role_names.join('、')}</p>
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'dates',
+              label: '預定日期',
+              render: (project) => (
+                <>
+                  <p>預定開工：{projectDate(project.planned_start_date)}</p>
+                  <p>
+                    預定完工：{projectDate(project.planned_completion_date)}
+                  </p>
+                </>
+              ),
+            },
+            {
+              key: 'actions',
+              label: '操作',
+              render: (project) => (
                 <div className="card-actions project-card-actions">
-                  <Link
-                    className="btn btn-emphasis"
-                    to={`/projects/${project.id}`}
-                  >
-                    開啟專案
-                  </Link>
                   {project.has_office_access &&
                     project.can_apply_templates && (
-                      <Link className="btn" to={templatePath}>
+                      <Link
+                        className="btn btn-text"
+                        to={projectTemplatePath(project.id)}
+                      >
                         套用範本
                       </Link>
                     )}
+                  <Link className="btn" to={`/projects/${project.id}`}>
+                    開啟專案
+                  </Link>
                 </div>
-              </article>
-            )
-          })}
-        </div>
+              ),
+            },
+          ]}
+        />
       )}
     </section>
   )
