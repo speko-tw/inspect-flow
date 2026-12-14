@@ -22,13 +22,15 @@
 | T9 | 手冊批 4：管理員與主管（B 的主管、系統管理員，含〈維護支援窗口資料〉完整版；C 的總覽、帳號、公司、專案角色、紀錄）；Q&A 管理員類。**完成後**才在 `docs/user-guide/README.md` 標「以支援頁為準」並處理 #962，不刪 `images/`（`acceptance-t10.md` 引用） | `frontend/src/support/content/`、`docs/user-guide/README.md` | T6；`admin-dashboard`、`audit-log` 穩定 | SUP-AC18、SUP-AC19、SUP-AC22、SUP-AC31 | #974 |
 | T10 | 手冊批 5：內業人員（B 的內業、C 的專案清單、專案詳情、範本庫）；Q&A 內業類 | `frontend/src/support/content/` | T6；`inspection-planning`、`template-system` 穩定 | SUP-AC18、SUP-AC19、SUP-AC22 | #975 |
 | T11 | 手冊批 6：現場證據與完成驗證（拍照上傳、完成驗證）；**同批補**故事式 Q&A「工地拍完照片，上傳一直失敗」（可安全確認的步驟、應提供的錯誤訊息、求助入口） | `frontend/src/support/content/` | T6；`field-evidence`、`completion-validation` **已上線** | SUP-AC18、SUP-AC19、SUP-AC22 | #976 |
-| T12 | 手冊批 7：報告與交付（產生與下載報告）；Q&A | `frontend/src/support/content/` | T6；`report-delivery` 已上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
+| T12 | 手冊批 7：報告與交付及 Q&A，依 #977／#1089 的 R1～R5 逐版切片；R1 選取預覽、R2 示範樣板產檔下載先交付草稿，R3 表單與重產、R4 核發生命週期、R5 樣板匯入與公司角色隨各版補齊 | `frontend/src/support/content/`、`frontend/src/support/manual/content.test.ts`、`frontend/src/support/manual/ManualPages.test.tsx`、`docs/specs/support-center/plan.md`（本項計畫調整） | T6；草稿可先合併，正式發布依賴 `report-delivery` 對應 R1～R5 切片已上線，不等待全數上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
 | T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼自助方案見 #966（目前採方案 A，手冊與畫面文案不預告） | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
 | T15 | 第三方開源授權：`scripts/licenses.py` 產生清單、`make licenses`／`check-licenses`（併入 `make check`）、支援頁底部的「開源授權」區（收合、展開才載入、搜尋、全文收合）；LGPL 套件的額外聲明；系統套件另案 | `scripts/licenses.py`、`scripts/licenses-extra.json`、`backend/tests/test_licenses_script.py`、`Makefile`、`frontend/.prettierignore`、`frontend/src/support/licenses/`、`frontend/src/support/SupportPage.tsx`、`frontend/src/support/SupportPage.test.tsx`、`frontend/src/support/support.css` | T5 | SUP-AC37 | #994 |
+| T16 | 手冊桌機左右目錄 sticky、本頁目錄目前段落標示與錨點焦點；短文末捲到底時標示最後可見段落；手機維持摺疊、減少動態效果時不平滑捲動 | `frontend/src/support/manual/ManualPages.tsx`、`frontend/src/support/manual/ManualBlocks.tsx`、`frontend/src/support/manual/manual.css`（來源）；`frontend/src/support/manual/ManualPages.test.tsx`、`frontend/src/support/manual/manual.styles.test.ts`（測試）；`docs/specs/support-center/spec.md` | T6；[#1046 內文負責人指示](https://github.com/speko-tw/inspect-flow/issues/1046) | SUP-AC36（SUP-R43、SUP-R45） | #1046 |
 
-- 每個任務一個 PR 就能完成，並能單獨驗收。
+- 每個任務原則上一個 PR 就能完成，並能單獨驗收；T12 依 #977／#1089 按 R1～R5 拆成多個可獨立驗收的 PR。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。T7～T13 的共同驗收是：新增的頁面符合版型與建置檢查，且「對應 route 的『這一頁的說明』可從支援頁到達」。
+- T12 分草稿與發布兩階段驗收：R1／R2 章節先以 `draft: true` 合併，驗證版型、front matter、連結與正式目錄及建置排除草稿；此時不宣稱正式手冊可到達。各功能上線的那一版才移除對應章節的 draft、核對當版路由與權限、補示範資料截圖，並以實機驗證「從支援頁可到達對應頁面說明」。R3～R5 的章節與 Q&A 隨各版切片補齊，發布時同樣完成上述驗收；不把 R1／R2 草稿通過視為 T12 全部完成。
 - #969 的內容分三個 PR 做（969a、969b、部署與檢查）；開 sub-issue 時沿用這個切法。#969、#970 的內文仍寫舊端點名稱與舊欄位，開工前依本規格更新。
 - 跨規格的依賴寫 issue 編號。
 
@@ -58,7 +60,7 @@
 - **公開資料的隱私**：窗口資料對任何連得到網站的人可見。部署文件與範例檔頭提醒填職稱與共用信箱，不填個人手機與私人信箱；`name` 選填，範例不填。
 - **登入頁耦合**：`LoginPage` 不得 import 支援頁本體，否則登入首屏變重、被支援頁錯誤拖累；以 `check:split` 與 SUP-AC12 把關。
 - **`OptionalSession` 細節未覆核**：以現行 `auth/api.ts` 的 `fetchCurrentUser`（401 回 `null`、不發 `SESSION_EXPIRED`）為準，實作時覆核；`setup_required` 為 `true` 時對 `/support*` 的導向例外要有測試（SUP-AC02）。**非完全確定**。
-- **並行 PR 的編號衝突**：本規格新增 SUP-R01～R44、SUP-AC01～AC37、DPL-R10～R12、DPL-AC11～AC13、API-R16、API-AC20。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
+- **並行 PR 的編號衝突**：本規格新增 SUP-R01～R45、SUP-AC01～AC37、DPL-R10～R12、DPL-AC11～AC13、API-R16、API-AC20。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
 - **定稿前的假設**：SUP-D1～D5 是協調者暫定，負責人若推翻（例如登入頁不顯示使用單位識別），T4 的範圍與 SUP-AC15～AC17 要跟著調整。
 
 ## 驗證（Proof）
@@ -102,7 +104,7 @@
 | SUP-AC33 | pytest 載入範例檔斷言無錯誤無警告；內容掃描；CI |
 | SUP-AC34 | `python3 scripts/check-compose-config.py`；安裝說明逐項檢視（同 DPL-AC11～DPL-AC13） |
 | SUP-AC35 | 後端測試（不重啟不變、重啟後生效）；日誌斷言；文件檢視 |
-| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試 |
+| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試。T16 的 SUP-R43 以 `manual.styles.test.ts` 驗證僅 ≥60rem 的左右目錄可 sticky、既有 token／高度上限／內捲，並以 1280×800、1280×667 × 淺深色長文章底部截圖與 360／200% 等效單欄量測驗證；SUP-R45 以 `ManualPages.test.tsx` mock IntersectionObserver、段落幾何與捲動位置，涵蓋目前項唯一、上下／跨段／大幅跳捲、底部 2px 容差下最後可見標題、離頁清理與錨點焦點；真瀏覽器確認目前項、預設捲動與 reduced-motion，並重拍 bottom 截圖 |
 | SUP-AC37 | `backend/tests/test_licenses_script.py`（缺授權或全文、Windows 專屬邊排除、`--check` 對多、少、版本不符、全文 id 懸空與額外聲明未套用都失敗並指名）；解析、搜尋的單元測試（含壞資料與非 https 網址）；`LicensesSection` 元件測試（收合、延後載入、篩選、失敗重新載入、純文字）；`make check-licenses` 對故意不同步的清單失敗；真瀏覽器 1280／360 × 淺深截圖 |
 
 ## 延後

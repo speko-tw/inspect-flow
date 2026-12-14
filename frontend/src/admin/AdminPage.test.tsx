@@ -700,7 +700,7 @@ describe('admin user and company pages', () => {
       within(peopleNav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['人員', '公司', '工項類別', '專案角色'])
+    ).toEqual(['人員', '公司', '專案角色'])
     expect(
       within(peopleNav).getByRole('link', { name: '人員' }),
     ).toHaveAttribute('href', '/accounts?q=anna')

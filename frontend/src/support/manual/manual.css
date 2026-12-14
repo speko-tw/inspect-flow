@@ -3,7 +3,7 @@
  *
  * 只用既有語意 token；360px 單欄、獨立操作元件至少 44×44px、200%
  * 放大不橫向溢出。桌機（≥60rem）三欄：左側目錄、文章、右側本頁
- * 目錄；手機目錄收成文章上方的摺疊區。不用 sticky 或 fixed。
+ * 目錄；桌機兩側目錄可 sticky（#1046），手機仍為摺疊區。不用 fixed。
  */
 
 /* 頁頂三個分頁 */
@@ -110,7 +110,8 @@
   text-decoration: none;
 }
 
-.manual-toc li a[aria-current='page'] {
+.manual-toc li a[aria-current='page'],
+.manual-pagetoc li a[aria-current='location'] {
   background: var(--color-selected-bg);
   box-shadow: inset 3px 0 0 var(--color-action-primary);
   font-weight: 700;
@@ -122,6 +123,15 @@
 }
 
 @media (min-width: 60rem) {
+  /* 頁首隨文件捲動，不需額外預留頁首高度。只讓桌機目錄停留。 */
+  .manual-toc,
+  .manual-pagetoc {
+    position: sticky;
+    top: var(--space-4);
+    max-height: calc(100vh - var(--space-4));
+    overflow: auto;
+  }
+
   .manual-layout {
     grid-template-columns: 15rem minmax(0, 1fr) 12rem;
   }

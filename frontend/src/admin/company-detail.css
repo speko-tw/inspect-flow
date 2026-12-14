@@ -135,41 +135,6 @@
   height: 1.25rem;
 }
 
-.company-category-options {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.company-category-options legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-  font-weight: 700;
-}
-
-.company-category-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 44px;
-}
-
-.company-category-option input {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.company-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .company-logo img {
   display: block;
   width: 192px;

@@ -37,6 +37,22 @@ it('只列真的變更欄位，查核項次以數量呈現', () => {
   expect(within(area).queryByRole('row', { name: /順序/ })).toBeNull()
 })
 
+it('工項文字更新與清空都以承接工項顯示前後值', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ work_scope: '空調、消防' }}
+      after={{ work_scope: null }}
+    />,
+  )
+  const row = screen.getByRole('row', { name: /承接工項/ })
+  expect(
+    within(row)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent),
+  ).toEqual(['空調、消防', '未設定'])
+})
+
 it('已知帳號與專案換名稱，未知識別碼整欄隱藏', () => {
   const unknown = '00000000-0000-0000-0000-000000000735'
   render(

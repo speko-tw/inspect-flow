@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,9 +25,7 @@ def _tool(tmp_path: Path, body: str) -> str:
 
 
 def _convert(tmp_path: Path, tool: str, data: bytes = b"docx") -> bytes:
-    return convert_docx_to_pdf(
-        data, temporary_root=tmp_path, executable=tool, timeout_seconds=3
-    )
+    return convert_docx_to_pdf(data, temporary_root=tmp_path, executable=tool)
 
 
 def test_success_isolates_home_profile_and_cleans_workspace(tmp_path: Path):
@@ -106,7 +105,7 @@ def test_invalid_timeout_is_rejected(timeout: float):
 
 @pytest.mark.parametrize("timeout", [True, False])
 def test_process_group_is_cleaned_on_timeout_and_success(
-    tmp_path: Path, timeout: bool
+    tmp_path: Path, timeout: bool, monkeypatch: pytest.MonkeyPatch
 ):
     """真實 fork 子程序證明清理群組，而非只終止啟動腳本。"""
     pidfile = tmp_path / "child.pid"
@@ -123,6 +122,39 @@ def test_process_group_is_cleaned_on_timeout_and_success(
             else "(root / 'input.pdf').write_bytes(b'%PDF-1.7\\n%%EOF')\n"
         ),
     )
+    original_wait = subprocess.Popen.wait
+    ready_processes: set[int] = set()
+
+    def wait_after_child_is_ready(
+        process: subprocess.Popen[bytes], timeout: float | None = None
+    ) -> int:
+        # 負載下先等 fork 寫好子程序 PID，再開始真正的一秒逾時計時，
+        # 避免把工具啟動延遲誤判為群組清理失敗。
+        if (
+            timeout is not None
+            and process.pid is not None
+            and process.pid not in ready_processes
+            and isinstance(process.args, list)
+            and process.args[0] == tool
+        ):
+            deadline = time.monotonic() + 10
+            child = None
+            while child is None and time.monotonic() < deadline:
+                try:
+                    candidate = int(pidfile.read_text())
+                    if candidate > 0:
+                        child = candidate
+                        break
+                except (FileNotFoundError, ValueError):
+                    pass
+                if process.poll() is not None:
+                    pytest.fail("tool exited before its child became ready")
+                time.sleep(0.01)
+            assert child is not None, "child process did not become ready"
+            ready_processes.add(process.pid)
+        return original_wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", wait_after_child_is_ready)
     if timeout:
         with pytest.raises(PdfConversionError, match="timeout"):
             convert_docx_to_pdf(

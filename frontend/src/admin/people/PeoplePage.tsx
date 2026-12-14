@@ -248,7 +248,6 @@ function PeopleRoute({
         <nav aria-label="人員與公司管理" className="admin-sub-navigation">
           <Link to={listPath}>人員</Link>
           <Link to={ROUTES.adminCompanies.path}>公司</Link>
-          <Link to={ROUTES.adminWorkCategories.path}>工項類別</Link>
           <Link to={ROUTES.adminRoles.path}>專案角色</Link>
         </nav>
       )}

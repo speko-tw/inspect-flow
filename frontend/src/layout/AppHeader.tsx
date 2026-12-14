@@ -67,11 +67,7 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
     items.push({
       to: ROUTES.adminPeople.path.replace('/:personId?', ''),
       label: NAV_LABELS.people,
-      activePaths: [
-        ROUTES.adminCompanies.path,
-        ROUTES.adminWorkCategories.path,
-        ROUTES.adminRoles.path,
-      ],
+      activePaths: [ROUTES.adminCompanies.path, ROUTES.adminRoles.path],
     })
   }
   if (canAccessRoute(user, ROUTES.adminAuditLogs)) {

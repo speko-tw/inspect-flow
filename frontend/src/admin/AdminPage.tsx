@@ -35,7 +35,6 @@ import RequireValidRouteIds from '../RequireValidRouteIds'
 import RouteNotFound from '../RouteNotFound'
 import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
-import WorkCategoriesPage from './WorkCategoriesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
 import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
@@ -84,6 +83,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectTask,
   ROUTES.projectTaskEdit,
   ROUTES.projectProgress,
+  ROUTES.projectReports,
   ROUTES.projectProgressTask,
   ROUTES.projectItemChange,
 ]
@@ -298,6 +298,10 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
+      element={<ProjectSectionPage section="reports" />}
+      path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    <Route
       element={<ProjectSectionPage section="progress" />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
     />
@@ -509,13 +513,6 @@ function AdminPageContent() {
             <Route
               path={nestedRoutePath(ROUTES.adminCompanies, ROUTES.adminShell)}
               element={<CompaniesPage />}
-            />
-            <Route
-              path={nestedRoutePath(
-                ROUTES.adminWorkCategories,
-                ROUTES.adminShell,
-              )}
-              element={<WorkCategoriesPage />}
             />
             <Route
               path={nestedRoutePath(ROUTES.adminRoles, ROUTES.adminShell)}

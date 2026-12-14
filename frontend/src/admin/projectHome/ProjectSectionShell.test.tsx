@@ -21,7 +21,8 @@ function renderShell(
     | 'inspection-items'
     | 'zones'
     | 'planning'
-    | 'progress' = 'home',
+    | 'progress'
+    | 'reports' = 'home',
 ) {
   return render(
     <MemoryRouter
@@ -137,6 +138,20 @@ describe('project section navigation state', () => {
     expect(screen.queryByRole('link', { name: '查核計畫' })).toBeNull()
   })
 
+  it('shows the reports tab only with inspection result read permission', () => {
+    renderShell(
+      '/projects/:projectId/reports',
+      ['inspection_result.read'],
+      'reports',
+    )
+    expect(screen.getByRole('link', { name: '報告' })).toBeInTheDocument()
+  })
+
+  it('hides the reports tab without inspection result read permission', () => {
+    renderShell('/projects/:projectId/reports', [], 'reports')
+    expect(screen.queryByRole('link', { name: '報告' })).toBeNull()
+  })
+
   it('hides the zones section from a member who can only manage zones', () => {
     // 該 API 只讓 project_zone.read 讀列表，只有 manage 的人看到入口
     // 會得到 403，所以導覽不顯示（ADM-R17）。
@@ -152,13 +167,5 @@ describe('project section navigation state', () => {
 
     expect(screen.queryByRole('link', { name: '分區' })).toBeNull()
     expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
-  })
-
-  it('keeps report visible but disabled and without a destination', () => {
-    renderShell('/projects/:projectId')
-    const report = screen.getByText('報告')
-    expect(report).toHaveAttribute('aria-disabled', 'true')
-    expect(report).toHaveAccessibleDescription('報告功能尚未開放。')
-    expect(report.closest('a')).toBeNull()
   })
 })

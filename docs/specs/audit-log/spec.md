@@ -326,18 +326,14 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 `company.report_profile_updated`（修改，entity_type `company`）與公司資料同交易；可記欄位：`tax_id`、`report_name`、`report_name_en`、`address`、`phone`、`fax`、`email`、`website`、`logo_digest`，皆可清空，依既有規則只記有變動欄位。Logo 摘要用於辨識更換，不含影像、儲存鍵或公開網址。操作者與時間沿用既有單一入口。範圍變更（負責人指示，2026-11-29，[#873](https://github.com/speko-tw/inspect-flow/issues/873)），同 PR 配合 domain-model DOM-R82。
 
 
-## 公司廠商資料事件（#1034）
+## 公司廠商資料事件（#1034、#1088）
 
 依 domain-model DOM-R89 登記，與資料同交易、無變動不寫（ALG-R09）。範圍變更（負責人指示，2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)），同 PR 配合 domain-model DOM-AC89。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before`／`after` 欄位 |
 |---|---|---|---|
-| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號或備註有變動（修改；欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks` |
-| `company.work_categories_updated` | 公司的工項類別集合改變（修改） | `company` | `work_category_codes`（代碼清單） |
+| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號、備註或承接工項有變動（修改；選填欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks`、`work_scope` |
 | `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
-| `work_category.created` | 新增工項類別 | `work_category` | 空值／`name`、`code`、`name_en`、`sort_order` |
-| `work_category.updated` | 修改工項類別（只記有變動者） | `work_category` | `name`、`code`、`name_en`、`sort_order` |
-| `work_category.deleted` | 刪除工項類別 | `work_category` | `name`、`code`、`name_en`、`sort_order`／空值 |
 
 聯絡窗口的手機與 Email 屬個資，`company.contacts_updated` **不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域；只改了遮罩看不出的部分時，該窗口那一行附「聯絡方式已變更」。此遮罩是協調者判斷（現行規格沒有個資稽核規則），非負責人裁定。
 
@@ -494,3 +490,6 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - 規格澄清（#795）：照片圖層事件移至事件區；具名完整 layer／labels 一律記錄、檢驗時間保存 UTC；其餘三事件由 T5 登記，專案內照片歷程與 Admin 全域查詢分開。依據：[#795 審查決定](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6541659296)。
 
 - 範圍變更（負責人指示，#873）：登記公司報告資料修改事件，配合 domain-model DOM-R82；來源：[原始指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)、[報告用欄位追加](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
+
+
+#1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。

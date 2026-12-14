@@ -121,6 +121,12 @@ function renderAt(
               開啟計畫區段
             </Link>
             <Link
+              aria-label="測試導覽至報告區段"
+              to="/projects/project-1/reports"
+            >
+              開啟報告區段
+            </Link>
+            <Link
               aria-label="測試導覽至成員區段"
               to="/projects/project-1/members"
             >
@@ -156,6 +162,10 @@ function renderAt(
               <Route
                 element={<ProjectSectionPage section="progress" />}
                 path="/projects/:projectId/progress"
+              />
+              <Route
+                element={<ProjectSectionPage section="reports" />}
+                path="/projects/:projectId/reports"
               />
               <Route
                 element={
@@ -590,6 +600,30 @@ describe('project home', () => {
     const currentLinks = screen.getAllByRole('link', { current: 'page' })
     expect(currentLinks).toHaveLength(1)
     expect(currentLinks[0]).toHaveAccessibleName(label)
+  })
+
+  it('shows the report tab and page to a report-readable member', async () => {
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({ viewer_permission_codes: ['inspection_result.read'] }),
+    )
+
+    renderAt('/projects/project-1/reports')
+
+    expect(await screen.findByRole('heading', { name: '報告' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '報告' })).toBeVisible()
+  })
+
+  it('denies a direct report route without inspection result permission', async () => {
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({ viewer_permission_codes: ['project.read'] }),
+    )
+
+    renderAt('/projects/project-1/reports')
+
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '報告' })).toBeNull()
   })
 
   it('keeps the item list visible without edit permission', async () => {
