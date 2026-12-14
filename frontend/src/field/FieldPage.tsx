@@ -134,6 +134,7 @@ export default function FieldPage() {
             <TaskList
               key={`${user.id}:${taskListKey.toString()}`}
               userId={user.id}
+              canViewProjects={canAccessRoute(user, ROUTES.adminProjects)}
               memory={listMemory}
               returnKeys={returnKeys}
               completedMemory={completedMemory}
@@ -148,12 +149,14 @@ export default function FieldPage() {
 
 function TaskList({
   userId,
+  canViewProjects,
   memory,
   returnKeys,
   completedMemory,
   completedReturnKeys,
 }: {
   userId: string
+  canViewProjects: boolean
   memory: Map<string, ListState>
   returnKeys: Set<string>
   completedMemory: Map<string, CompletedListState>
@@ -511,26 +514,33 @@ function TaskList({
             {state.items.length} 筆
           </p>
           {state.items.length === 0 ? (
-            <EmptyState
-              kind={
-                scope === 'mine' && status === 'all' ? 'empty' : 'filtered'
-              }
-              subject="任務"
-              title={
-                scope === 'mine' && status === 'all'
-                  ? '目前沒有指派給你的任務'
-                  : '目前沒有符合的任務'
-              }
-              description="你有現場查核權限，但目前沒有符合範圍與狀態的任務。"
-              action={
-                scope === 'mine'
-                  ? {
-                      label: '查看全部任務',
-                      onClick: () => updateFilter('all', status),
-                    }
-                  : undefined
-              }
-            />
+            <>
+              <EmptyState
+                kind={
+                  scope === 'mine' && status === 'all' ? 'empty' : 'filtered'
+                }
+                subject="任務"
+                title={
+                  scope === 'mine' && status === 'all'
+                    ? '目前沒有指派給你的任務'
+                    : '目前沒有符合的任務'
+                }
+                description="你有現場查核權限，但目前沒有符合範圍與狀態的任務。"
+                action={
+                  scope === 'mine'
+                    ? {
+                        label: '查看全部任務',
+                        onClick: () => updateFilter('all', status),
+                      }
+                    : undefined
+                }
+              />
+              {scope === 'mine' && canViewProjects && (
+                <Link className="btn" to={ROUTES.adminProjects.path}>
+                  前往我的專案
+                </Link>
+              )}
+            </>
           ) : (
             <div className="field-task-list">
               {state.items.map((task) => (

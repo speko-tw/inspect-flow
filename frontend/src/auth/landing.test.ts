@@ -236,13 +236,17 @@ describe('loginTarget：登入後要去哪（#489）', () => {
     ).resolves.toBe('/overview')
   })
 
-  it('同時有人員與範本管理權時依序先進人員與公司', async () => {
+  it('同時有範本與人員管理權時先進範本', async () => {
     const peopleAndTemplates = {
       ...TEMPLATE,
       delegated_modules: ['account.manage'],
     }
     await expect(resolveLandingPath(peopleAndTemplates)).resolves.toBe(
-      '/accounts',
+      '/templates',
     )
+  })
+
+  it('只有人員管理權時進人員與公司', async () => {
+    await expect(resolveLandingPath(DELEGATE)).resolves.toBe('/accounts')
   })
 })

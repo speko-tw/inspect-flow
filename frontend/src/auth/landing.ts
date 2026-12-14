@@ -64,10 +64,11 @@ export function landingPath(user: AccessSummary): string {
   if (canAccessRoute(user, ROUTES.fieldTasks)) return ROUTES.fieldTasks.path
   if (canAccessRoute(user, ROUTES.adminProjects))
     return ROUTES.adminProjects.path
-  if (canAccessRoute(user, ROUTES.adminPeople))
-    return ROUTES.adminPeople.path.replace('/:personId?', '')
+  // #1071 裁定：無專案角色時，範本管理優先於人員管理。
   if (canAccessRoute(user, ROUTES.adminTemplates))
     return ROUTES.adminTemplates.path
+  if (canAccessRoute(user, ROUTES.adminPeople))
+    return ROUTES.adminPeople.path.replace('/:personId?', '')
   if (canAccessRoute(user, ROUTES.adminAuditLogs))
     return ROUTES.adminAuditLogs.path
   return ROUTES.welcome.path

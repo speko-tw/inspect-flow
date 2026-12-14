@@ -557,19 +557,44 @@ describe('今日任務首頁', () => {
     expect(screen.getByText('密碼頁')).toBeInTheDocument()
   })
 
-  it('有權限但無任務時顯示空狀態', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json({
-          items: [],
-          next_cursor: null,
-        }),
-      ),
+  it('我的任務為空且可進專案時提供我的專案入口', async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        items: [],
+        next_cursor: null,
+      }),
     )
-    renderPage()
+    vi.stubGlobal('fetch', fetcher)
+    renderPage({ user: { has_project_access: true } })
     expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看全部任務' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '我的任務' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('scope=mine'),
+    )
+    expect(screen.getByRole('link', { name: '前往我的專案' })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+  })
+
+  it('我的任務為空但無專案路由權限時不顯示專案入口', async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        items: [],
+        next_cursor: null,
+      }),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    renderPage()
+    expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '我的任務' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('scope=mine'),
+    )
+    expect(
+      screen.queryByRole('link', { name: '前往我的專案' }),
+    ).not.toBeInTheDocument()
   })
 
   it('沒有查核權限但有專案權限時，不呼叫任務 API 並提供專案入口', () => {
