@@ -196,3 +196,14 @@ T13 純前端沿用事件目錄：只列變動且認得的欄位，既有帳號�
 以 API／service／migration／前端測試驗收，補真瀏覽器 1280px／360px 淺深色視覺檢查，執行完整 make check。未設定 PostgreSQL 時列 SKIPPED，不冒充實跑。責任檔案為兩個 planning／dashboard model-service-router、單一新 migration、planning／dashboard 前端、稽核標籤與其測試；其他同時進行中的規格與 CMV-* 編號不修改。本次同步 #893 後保留 main 的公司資料編號，預定查完日使用 DOM-R83／DOM-AC82；需求與驗收內容不變。
 
 本工作單完整檔案責任見 [inspection-planning 的 #778 檔案清單](../inspection-planning/plan.md#issue-778-files)，各規格只修改本單所需條目。
+
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T14 | P2 登記 company.active_changed、user.deleted、company.deleted 的分支與最小payload，與資料清理同交易；窗口清理不偽造成逐筆人工變更；不複製刪除聯絡個資、歷史事件不改 | 既有 audit 單一入口／事件目錄、生命週期 service、標籤、transaction／privacy tests | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | ALG-AC19、AC36；DOM-AC101～AC105 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

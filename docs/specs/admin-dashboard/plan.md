@@ -39,9 +39,9 @@
 | T24 | #734 帳號與權限區試用修正：回饋就近、白話停用後果、清單訊息生命週期、臨時密碼安全、固定角色／公司確認及稽核快照呈現；維持共用視覺與操作回饋 | `frontend/src/admin/UsersPage.tsx`、`AdminPage.tsx`、`people/`、`roles/`、`CompaniesPage.tsx`、audit-log 與相關測試；本規格 | #734 裁定；按目前固定角色與管理權契約更新，不保留模組／委派 UI | ADM-AC27；UDS-AC17 | #735 |
 
 | T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
-| T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 由人員管理權執行，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
+| T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 與本次停用／刪除生命週期由 #1077 於 v0.7.5 承接，人員管理權不取得專案內容，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
 | T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
-| T29 | P4 跨專案摘要、封存與刪除：摘要僅呈現核定欄位；封存唯讀例外、刪除前顯示報告筆數並一併刪除報告，保留稽核；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；ProjectCompany 刪除引用仍待決 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及生命週期來源；不作 P1/P2 前置 | ADM-R06、R23～R24、R59～R60；ADM-AC71～AC72；lifecycle AC | #1073 P4 |
+| T29 | P4 跨專案摘要、封存與刪除：摘要僅呈現核定欄位；封存唯讀例外、刪除前顯示報告筆數並一併刪除報告，保留稽核；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；ProjectCompany 公司刪除接點依 DOM-R75／R84 已定，只有精確 API 角色門檻仍待決 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及生命週期來源；不作 P1/P2 前置 | ADM-R06、R23～R24、R59～R60；ADM-AC71～AC72；lifecycle AC | #1073 P4 |
 
 - 每個 task 一個 PR 即可單獨驗收；每個 AC 至少由一個 task 涵蓋。
 - T5a 是已裁定選項 C 的 audit-log 契約同步，T5b 是依同步契約進行實作；兩者不得合併成同一 PR。決議已完成，T5b 只等待 T5a 合併。
@@ -180,3 +180,14 @@
 | T25 | 專案設定頁選填「專案相關公司」、公司角色資料、唯讀與可編輯狀態；GET／PUT／候選 API 門檻及公司刪除／ProjectCompany 關聯待負責人裁定、來源停用提示、保存／移除與 revision 衝突草稿保留 | frontend/src/admin/projects/ 設定頁與獨立公司元件、API client 及其測試；本計畫驗收證據 | DOM-R84 與 #917 採 C；ProjectCompany GET／PUT／候選 gate 及刪除關聯待決（負責人）；#922 API 完成後按裁定實作；若屬重大畫面先依 README 完成原型核可 | ADM-AC60 | #923 |
 
 驗收 Admin 無公司、非 Admin 可編輯／唯讀／越權、同名／停用／零與多候選；以真後端契約、桌面／360px／鍵盤走查及 make check 驗證。UI 不改 migration 或 Report 映射；report-delivery T7-A（#904）待 #922／#923 完成。
+
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權 | people/company 詳情、刪除預覽 API client、ProjectCompany UI、表單／契約／瀏覽器測試 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

@@ -134,7 +134,7 @@ R 新增一支 migration；與其他新增 migration 的任務不同波（共用
 | DOM-AC04 | `backend/tests/services/test_users.py`：呼叫人工修改入口，斷言外部帳號的基本欄位被拒絕且值不變、聯絡欄位成功；`make check` |
 | DOM-AC05 | `backend/tests/services/test_users.py`（T7）：對 `is_system` 帳號停用與取消 Admin，斷言被拒絕且資料不變；`make check`；本次變更後的前置資料與操作者（內建 `admin` 加另一位 Admin，本人與他人各試一次）依 DOM-AC05 更新 |
 | DOM-AC06 | `backend/tests/services/test_users.py`（T7）：只有一位 Admin 時取消與停用都被拒絕；新增第二位後取消成功；`make check` |
-| DOM-AC07 | `backend/tests/db/test_user_fields.py`：刪除被 `created_by` 引用的 `User`，斷言 `IntegrityError` 且資料不變；`make check` |
+| DOM-AC07 | #1077：業務刪除的永久退場與零引用實體刪除、姓名快照／個資清除／憑證撤銷／FK保留／失敗回滾；既有直接 SQL DELETE 的 FK 防護測試仍可保留，但不能單獨當新版業務刪除驗收通過 |
 | DOM-AC08 | **已被取代**（由 DOM-AC43 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原驗證（互動輸入公司與兩個帳號）隨初始化改寫作廢。 |
 | DOM-AC09 | **已被取代**（由 DOM-AC44 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原驗證的重跑規則改由 DOM-AC44 驗收。 |
 | DOM-AC10 | `backend/tests/services/test_companies.py`：初始化後以 Service 層新增與修改 `Company`，斷言 `created_by`、`updated_by` 等於 `admin` 的 UUID；`make check` |
@@ -270,6 +270,17 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 | 任務 | 內容 | 改動檔案 | 依賴 | 對應驗收 |
 |---|---|---|---|---|
 | V1 | 保留公司報告資料與 CompanyContact 原契約；承接工項改為純文字輸入、修改、清空，不新增 WorkCategory 或多對多連結。欄位名屬技術設計，必填情境標待決（負責人）。 | 公司 model、migration、公司 API/UI（開 issue 時盤點） | #1088 | DOM-AC84～DOM-AC87、DOM-AC90 |
-| V2 | 僅實作已裁定的保存、顯示及清空行為；不得增加字典 CRUD、工項必填或被 ProjectCompany 引用時的未裁定拒絕 gate。聯絡窗口不得建立登入帳號。 | service、API、audit 與 UI（依權責規格盤點） | V1；CompanyContact 既定規則 | DOM-AC85～DOM-AC90 |
+| V2 | 僅實作已裁定的保存、顯示及清空行為；不得增加字典 CRUD 或工項必填；公司引用刪除依 DOM-R75／R84，不得再當未裁定拒絕 gate。聯絡窗口不得建立登入帳號。 | service、API、audit 與 UI（依權責規格盤點） | V1；CompanyContact 既定規則 | DOM-AC85～DOM-AC90 |
 
 物理欄位與 API payload 在 #1088 實作接點確認；不以 `accepted_trades` 作負責人裁定。
+
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T12 | P2 公司／人員生命週期：deleted_at、歷史引用標記、個資清除與佔位值、User CHECK／唯一性、公司名稱代碼保留、FK／CAS與報告資料；盤點舊資料並保留可追溯姓名，不自動合併或偽造歷史 | User／Company model-service-API、認證清理、單一新 migration、API／service／SQLite／PostgreSQL tests；必要報告 FK 接點 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | DOM-AC07、AC83、AC98～AC105；RPT-AC28 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

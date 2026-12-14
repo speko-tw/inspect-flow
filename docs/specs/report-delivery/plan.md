@@ -90,3 +90,14 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 
 - 以瀏覽器列印 HTML 作為正式 PDF：不採用，DOCX 與 PDF 都是正式交付物，轉換須在目標 Docker 環境驗證。
 - 草稿每次重產都產生新版 Report：不採用（RPT-R12 規格設計），未核發草稿仍沿用同一 Report 與版次；嘗試和快照分開追溯。
+
+
+## #1071 公司與人員生命週期（v0.7.5／P2）
+
+依 [公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，本節是現行實作接點，不以早期歷史計畫的「User 不刪除」或舊 Company RESTRICT 作為業務拒絕。程式由 #1077 承接；同一 migration 鏈、reports model／service 等共用檔案須錯開責任，不改寫既有 migration。P2 不以整套 P3 角色切換或 R5 報告上線為前置；但唯一 PM 交接保護不能略過，前 P3 相容識別依已裁映射及技術設計，不能猜測未定資料。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T12 | 公司／人員刪除交界：P2保留報告公司資料／Logo，mapping.company_id可空且SET NULL；報告來源區分單純停用與已刪除既有關係，歷史姓名讀快照。不得把全套R5當P2前置 | #1077 的 report company FK／保留資料 migration 接點；#904／R3～R5來源service與對應報告契約測試，與T1/T2錯開共用檔案 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | RPT-AC20、AC28；DOM-AC99、AC101 | #1077 |
+
+實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
