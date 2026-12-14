@@ -417,7 +417,7 @@ describe('SUP-AC21：渲染不經過 HTML、連結白名單', () => {
   })
 })
 
-describe('本頁目錄目前段落（SUP-R44）', () => {
+describe('本頁目錄目前段落（SUP-R45）', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('觀察文章標題，向下、跨段跳轉與向上捲動均只標一項', async () => {

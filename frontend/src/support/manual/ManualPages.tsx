@@ -237,7 +237,7 @@ function FaqToc({
   )
 }
 
-/** 右側本頁目錄與目前段落標示（SUP-R44）。 */
+/** 右側本頁目錄與目前段落標示（SUP-R45）。 */
 function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   const location = useLocation()
   const headings = blocks.filter(
@@ -265,7 +265,7 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
         target,
         rect: target.getBoundingClientRect(),
       }))
-      // SUP-R44：短文末可能永遠到不了閱讀線；到底時改取最後可見標題。
+      // SUP-R45：短文末可能永遠到不了閱讀線；到底時改取最後可見標題。
       const atBottom =
         window.scrollY + window.innerHeight >=
         document.documentElement.scrollHeight - 2

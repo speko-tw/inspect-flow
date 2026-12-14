@@ -375,7 +375,11 @@ try {
     const activationPlanLabel = await activationPlanButton.innerText()
     assert.equal(
       activationPlanLabel.replace(/\s/g, ''),
-      `${planName}（草稿）`.replace(/\s/g, ''),
+      planName.replace(/\s/g, ''),
+    )
+    assert.match(
+      await activationPlanButton.locator('xpath=ancestor::tr').innerText(),
+      /草稿/,
     )
     process.stdout.write(JSON.stringify({ activationPlanLabel }) + '\n')
     // IP-AC27～29：沿站內入口走過六種獨立頁，以真 Chrome 留證。
@@ -393,6 +397,8 @@ try {
           hovered: el.matches(':hover'),
           focused: el === document.activeElement,
           focusVisible: el.matches(':focus-visible'),
+          textDecorationLine: getComputedStyle(el).textDecorationLine,
+          textButton: el.classList.contains('btn-text'),
           background: getComputedStyle(el).backgroundColor,
           outline: getComputedStyle(el).outlineStyle,
         }))
@@ -430,7 +436,12 @@ try {
         await itemEdit.hover()
         await settleButton()
         const hover = await buttonState()
-        assert.notEqual(hover.background, neutral.background)
+        if (neutral.textButton) {
+          assert.equal(hover.background, neutral.background)
+          assert.match(hover.textDecorationLine, /underline/)
+        } else {
+          assert.notEqual(hover.background, neutral.background)
+        }
         await neutralize()
         await settleButton()
         await itemEdit.focus()
@@ -474,6 +485,11 @@ try {
                   ? 'danger-outline'
                   : el.classList.contains('btn-emphasis')
                     ? 'emphasis'
+                  : el.classList.contains('btn-text')
+                    ? 'tertiary'
+              : el.classList.contains('segmented-filter-option') &&
+                  el.getAttribute('aria-pressed') === 'true'
+                ? 'selected-segment'
                     : el.classList.contains('btn-danger')
                       ? 'danger'
                       : 'secondary',
@@ -494,6 +510,9 @@ try {
         if (control.kind === 'primary') {
           assert.ok(control.height >= 48, JSON.stringify(control))
           assert.equal(control.fontWeight, 700)
+        } else if (control.kind === 'selected-segment') {
+          assert.ok(control.height >= 44, JSON.stringify(control))
+          assert.equal(control.fontWeight, 700)
         } else {
           if (control.kind === 'secondary') {
             assert.equal(
@@ -503,7 +522,7 @@ try {
             )
             assert.equal(control.fontWeight, 500)
           } else {
-            // main 的 2px 外框變體字重 600，自然高度可大於 44px。
+            // 文字鈕與 main 的 2px 外框變體字重 600，高度至少 44px。
             assert.ok(control.height >= 44, JSON.stringify(control))
             if (control.kind !== 'row-link') {
               assert.equal(control.fontWeight, 600)
@@ -539,10 +558,10 @@ try {
         exact: true,
       })
       .waitFor()
-    await page.getByText('已建立計畫，接著新增任務。').waitFor()
+    await page.getByText(/已建立計畫，接著新增任務。/).waitFor()
     await page.waitForFunction(() => history.state?.usr == null)
     await page.reload()
-    assert.equal(await page.getByText('已建立計畫，接著新增任務。').count(), 0)
+    assert.equal(await page.getByText(/已建立計畫，接著新增任務。/).count(), 0)
     await page.goBack()
     await activationPlanButton.waitFor()
     await activationPlanButton.click()
@@ -551,7 +570,22 @@ try {
       name: `保留停用項目 ${width}`,
       exact: true,
     })
-    assert.ok((await taskRow.boundingBox()).height >= 44)
+    const taskRowBox = await taskRow.boundingBox()
+    const taskRowStyle = await taskRow.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        height: style.height,
+        minHeight: style.minHeight,
+        display: style.display,
+        visibility: style.visibility,
+        clientHeight: element.clientHeight,
+        offsetHeight: element.offsetHeight,
+      }
+    })
+    process.stdout.write(
+      JSON.stringify({ width, taskRowBox, taskRowStyle }) + '\n',
+    )
+    assert.ok(taskRowBox && taskRowBox.height >= 44)
     await planningShot('plan-detail')
     await page.getByRole('button', { name: '＋ 新增任務' }).click()
     await page.getByRole('button', { name: '建立草稿任務' }).waitFor()
@@ -590,7 +624,7 @@ try {
     await planningShot('task-edit')
     await locationForm.getByLabel('補充地點').fill(`北側 ${width}`)
     await locationForm.getByRole('button', { name: '儲存地點' }).click()
-    await page.getByText('已更新任務地點。', { exact: true }).waitFor()
+    await page.getByText(/已更新任務地點。/).waitFor()
     assert.equal((await api(taskPath)).data.location_text, `北側 ${width}`)
     await page
       .getByRole('button', { name: '指定建議指派人', exact: true })
@@ -608,7 +642,7 @@ try {
       const pagePath = `${planningBase}/${plan.data.id}`
       const taskPage = `${pagePath}/tasks/${draft.data.id}`
       await page.goto(`${base}${taskPage}`)
-      await page.getByText('任務已派出，不能更換查核項目').waitFor()
+      await page.getByText(/任務已派出，不能更換查核項目/).waitFor()
       await planningShot('task-dispatched')
       assert.equal(
         (await api(`/inspection-plans/${plan.data.id}:archive`, 'POST'))
@@ -617,7 +651,7 @@ try {
       )
       await page.goto(`${base}${pagePath}`)
       await page
-        .getByText('計畫已封存。取消封存後才能新增、修改或派出任務。')
+        .getByText(/計畫已封存。取消封存後才能新增、修改或派出任務。/)
         .waitFor()
       await planningShot('plan-archived')
       assert.equal(

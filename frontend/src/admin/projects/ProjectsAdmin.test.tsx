@@ -1972,8 +1972,13 @@ describe('admin projects page', () => {
     await expectFilteredList('after cancel')
 
     await openProjectEdit()
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
-    await expectFilteredList('after BackLink')
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案清單' },
+      ),
+    )
+    await expectFilteredList('after breadcrumb')
 
     await openProjectEdit()
     fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
@@ -2016,15 +2021,30 @@ describe('admin projects page', () => {
     fireEvent.change(screen.getByLabelText(/工程名稱/), {
       target: { value: '尚未儲存的名稱' },
     })
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案清單' },
+      ),
+    )
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
     fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('尚未儲存的名稱')
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: '返回專案清單' })).toHaveFocus(),
+      expect(
+        within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+          'link',
+          { name: '專案清單' },
+        ),
+      ).toHaveFocus(),
     )
 
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案清單' },
+      ),
+    )
     prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
     fireEvent.click(within(prompt).getByRole('button', { name: '捨棄變更' }))
     expect(screen.queryByLabelText(/工程名稱/)).toBeNull()
