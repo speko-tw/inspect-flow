@@ -21,7 +21,7 @@
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
 | T9-B | 樣板匯入／啟用 UI | `frontend/src/admin/reports/ReportTemplate*`、樣板路由與 tests | T4；重大畫面原型先依 README 核可；API 契約完成 | RPT-AC06～AC07、AC22 | #908 |
 | T10 | 預覽下載／列印、已核發與被取代版本下載、核發及狀態 UI | `frontend/src/admin/reports/ReportVersion*`、`ReportPreview*`、核發路由與 tests | T2、T5、T6；API 契約完成 | RPT-AC11～AC13、AC17、AC22 | #909 |
-| T11 | R3/R4 權限、快照與封存：按 RPT-R22～R25 實作 attempt 不可變快照、雙格式同源、角色矩陣、封存報告例外與滿 30 日專案刪除；不同切片可獨立交付 | Report pipeline/API 授權、revision 與 archive 整合測試 | R1/R2 既有報告基礎；P3 角色契約；不等待全部 P4 專案管理台 | RPT-AC25、AC26；另驗證缺損照片失敗無占位、封存後其餘查核資料唯讀 | #1073 R3/R4 |
+| T11 | R3/R4 權限、快照與封存：按 RPT-R23～R26 實作 attempt 不可變快照、雙格式同源、角色矩陣、封存報告例外與滿 30 日專案刪除；不同切片可獨立交付 | Report pipeline/API 授權、revision 與 archive 整合測試 | R1/R2 既有報告基礎；P3 角色契約；不等待全部 P4 專案管理台 | RPT-AC26、AC27；另驗證缺損照片失敗無占位、封存後其餘查核資料唯讀 | #1073 R3/R4 |
 
 T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字覆寫欄位，以落實 RPT-AC05；查核結果、實測值與照片仍唯讀。此為既有行為的資料欄位澄清，由 T1 的 #898 PR 同步更新 RPT-R20，不新增需求或改變任務歸屬。
 
