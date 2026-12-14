@@ -31,6 +31,8 @@
 - IP-R13～IP-R15 與 IP-AC14～IP-AC15 屬 [負責人直接指示（2026-10-10，#106）](https://github.com/speko-tw/inspect-flow/issues/106#issuecomment-6093842438) 的範圍變更；實作不在本計畫另開任務：點位與實測欄位帶 `id`、選「不要」不得增減項次、零項次擋下與 `has_result` 納入有效照片由 `field-evidence` T5 實作，Task 回應新增三個欄位與 `has_result` 納入結果由 [`completion-validation`](../completion-validation/plan.md) T3、T4、T6 實作。
 - IP-R20 與 IP-AC20 屬負責人指示的範圍變更（[#615](https://github.com/speko-tw/inspect-flow/issues/615)，2026-10-12 裁定），由 T13 在同一 PR 落地；IP-R17～IP-R19、IP-AC17～IP-AC19 由 #497、#452 使用。
 
+| T16 | P3 角色切換與任務指派權限：實作指派候選查詢與建立／派出／調整端點的角色分離；候選限同專案啟用查核人員以上，規劃操作者限工程師以上；保留 Task／Plan 狀態、revision、快照、分區及排序分頁 | 指派 API／service、授權測試及 `inspection-planning` 規格 | domain-model／authentication P3 授權契約；不依賴 P4 完成 | IP-R05、R09、R12；候選／操作者拒絕與交易回滾測試 | #1073 P3 |
+
 ## 並行分組
 
 依檔案責任與資料相依分波。下列為初步安排，具體檔案清單須在開 task 前再檢查；Alembic migration 鏈是共用檔案，每波最多一支 migration，並按 [共用檔案規則](../README.md#parallel) 處理。

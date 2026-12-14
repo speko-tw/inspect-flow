@@ -29,7 +29,7 @@
 目前 UI 路由依 `spec.md` FUI-R14 與 `admin-dashboard` ADM-R50；本計畫早期 `/field/...`、`/admin/...` 字樣只描述當時任務背景，不作為現行路由或轉址契約。Field 任務入口為 `/tasks` 與 `/tasks/:id`，舊 UI 網址回 404；API 路徑保持原樣。現場有 `can_inspect_tasks` 且沒有建立專案、專案成員管理或計畫管理權限時，登入落點為 `/tasks`，即使同時有唯讀專案入口；總覽只對 Admin 或 `all_project_progress.read` 開放，專案層進度由「專案 → 進度」提供。
 
 - `#361`：inspection-planning T3，提供 Plan、Task 與專案項目 API（含 Task 詳情、開始及 Field 所需查詢）。依 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)，Field 使用專案範圍的現場查核權限；`inspection_task.inspect` 是本規格所選的代碼名稱（依 [權限表](../../intents/07-permission-model.md#permission-table)，代碼命名由規格決定）。API/RBAC 契約若不符，先更新來源規格與 issue，不以 UI mock 代替。派送時間契約已由 #416 維護者裁定並納入本次實作。
-- [KD-69](../../intents/03-decisions-and-stack.md#kd-69)：兩層權限（人員模組權限加專案角色）的改造排入 0.5.x。Field 的專案權限須由 `authentication`／`inspection-planning` 契約及 seed 提供；角色管理 UI 屬 Admin 任務，不作為 Field 畫面的依賴。
+- P1/P3 現行切片依四個固定專案角色與逐層包含契約授權；Field 讀取與執行入口涵蓋查核人員以上，規劃／派出操作者門檻仍由 `inspection-planning` 控制。角色管理 UI 依 `admin-dashboard` 責任，不作為 Field 畫面的先決依賴。
 - `#363`：inspection-planning T4，內業 Plan／Task 管理 UI，不是 Field 前端基礎；它可能同時修改共用路由或 API client。由責任方先協調共用檔案及接合順序，Field 任務不將 #363 寫成基礎設施前置。
 - 前端基礎與認證路由已由 0.1／0.2 建立；Field 依現有單一 React app 與 code-splitting 契約增補 `/field/*`。
 - `admin-dashboard`：提供範本頁搬遷目標路由；若尚未完成，T7 需作為依賴協調，不把內業範本功能留在 Field。
@@ -37,6 +37,8 @@
 - `state-machines`、`authentication`、`domain-model`、`api-conventions`：狀態、Session、權限、cursor 契約依其凍結內容；需求快照依 [KD-55](../../intents/03-decisions-and-stack.md#kd-55) 接受指定的文字更正例外，Field 讀取 Task API 的權威內容。要更動共用規格或登記表時另開適當任務。
 - `#231`：區網開發伺服器防護、mkcert 根憑證信任步驟及 iPhone 實機 Session 驗收，納入 T5；實際 Vite 限制方式依能力選定並做可重現驗證。
 - `#381`：提供真實後端及 seed 的端到端示範，依賴 Field 清單、詳情與開始流程，不以 mock 或假回應驗收。
+
+| T9 | P1/P3 現場我的任務與角色覆核：讓查核人員以上可在「我的任務」及執行入口看到其可執行任務；驗收工程師被指派後看見並完成查核，保留 cursor、排序、已完成區及草稿遮蔽 | Field 任務頁、API 權限測試、端到端 AC | inspection-planning 指派契約；authentication 登入角色 | FUI-R02、R04～R06、FUI-AC17；檢查所有角色、未指派、草稿與封存情境 | #1073 P1/P3 |
 
 ## 並行分組
 
@@ -52,7 +54,7 @@
 
 - `#361` 未提供 Field 跨專案列表或安全詳情契約時，真實 API AC 不能通過；不可用 fixture／mock 報稱完成。
 - 歷史非 DRAFT Task 的 `dispatched_at` 由 migration 以 `created_at` 近似回填；新 DRAFT 保持空值，Field 清單不含 DRAFT。
-- Task 指派是建議而非排他權限。清單預設只影響本人篩選，開始權限仍由後端依同專案 `inspection_task.inspect` 覆核。
+- Task 指派是建議而非排他權限。清單預設只影響本人篩選，開始權限仍由後端依同專案查核人員以上角色覆核。
 - 登入 Cookie 帶 `Secure`；iPhone／iPad 區網測試需 HTTPS、憑證 SAN 涵蓋 IP、裝置明確信任根憑證且開發伺服器限制來源。CA 私鑰留在開發機。
 - Task 詳情的需求快照唯讀；Evidence／Result 實體仍受各自階段規格限制，不提前實作照片上傳、結果輸入或完成動作。
 - 範本路由移轉須有 Admin 目標路由；與 `admin-dashboard`／#363 的共用 route 檔案要串行安排。

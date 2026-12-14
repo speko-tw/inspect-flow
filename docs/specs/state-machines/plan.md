@@ -18,6 +18,8 @@ Plan／Task 已裁定的狀態行為依部分凍結規則於 spec 中凍結；Ev
 - 涉及資料模型的任務須等 `domain-model` 凍結相關實體；跨規格依賴由後續 issue 確認。
 - 若任務檔案範圍重疊，依共用檔案規則重新分波；本計畫不預先授權同時修改共用 model、migration 或服務檔案。
 
+| T9 | 專案封存與報告生命週期接點：只新增封存查核唯讀與 Report 允許操作的邊界，不改 Plan／Task 既有轉換；驗收滿 30 日刪除的時點及報告計數交由 report-delivery | state service contract、archive/API tests、規格對照 | P4 lifecycle 及 RPT-R25 | STM-R16；Regression 確認其他 Plan／Task 轉換不變 | #1073 P4 |
+
 ## 並行分組
 
 - 待依賴：T1、T2 僅涵蓋本規格已凍結範圍；拆分前須有 `inspection-planning` 契約及 `domain-model` Plan／Task 實體凍結。
