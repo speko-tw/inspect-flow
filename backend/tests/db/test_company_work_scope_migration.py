@@ -2,6 +2,7 @@
 
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import (
     Column,
     MetaData,
@@ -18,7 +19,11 @@ from alembic import command
 from app.db import clock
 from app.db.base import uuid7
 from app.models import Company
-from tests.db.conftest import _historical_user, build_root_user
+from tests.db.conftest import (
+    _historical_user,
+    build_root_user,
+    create_root_user_with_company,
+)
 from tests.db.test_migrations import _alembic_config
 
 BASELINE = "b1034c0a1d2e"
@@ -256,5 +261,23 @@ def test_upgrade_succeeds_when_both_retired_tables_are_empty(db_url):
         assert {"work_categories", "company_work_categories"}.isdisjoint(
             inspect(engine).get_table_names()
         )
+    finally:
+        engine.dispose()
+
+
+def test_current_head_missing_work_scope_is_rejected(db_url):
+    config = _alembic_config()
+    command.upgrade(config, "head")
+    engine = create_engine(db_url)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE companies DROP COLUMN work_scope"
+            )
+        with Session(engine) as db:
+            with pytest.raises(
+                AssertionError, match="current company schema is incomplete"
+            ):
+                create_root_user_with_company(db, "WORKSCOPEGUARD")
     finally:
         engine.dispose()
