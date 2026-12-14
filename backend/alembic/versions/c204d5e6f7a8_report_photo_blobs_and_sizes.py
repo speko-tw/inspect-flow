@@ -1,4 +1,4 @@
-"""Project-scoped report photo blobs and report artifact sizes.
+"""建立專案範圍的報告照片 blob 與報告產物大小欄位。
 
 Revision ID: c204d5e6f7a8
 Revises: b1034c0a1d2e

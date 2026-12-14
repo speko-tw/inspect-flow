@@ -301,8 +301,7 @@ def acquire_report_photo_blob(
         session.flush()
         return blob
 
-    # The metadata row survives a missing legacy object. Use a new UUID rather
-    # than restoring over a possibly damaged or still referenced key.
+    # 舊 metadata 列的檔案不存在時改用新 UUID，避免覆寫損壞或仍被引用的鍵。
     replacement_key = uuid4()
     storage.restore(replacement_key, BytesIO(source_bytes))
     _queue_rollback_file(session, storage, replacement_key)
@@ -340,7 +339,7 @@ def create_issued_photo_references(
             continue
         by_evidence[evidence_id] = (digest, content)
 
-    # Every multi-photo operation takes project/hash locks in the same order.
+    # 多照片操作都依 project/hash 相同順序取得鎖。
     ordered_photos = sorted(
         (
             (evidence_id, digest, content)
@@ -461,8 +460,8 @@ def release_report_photo_references(
         if blob_ids
         else []
     )
-    # Acquire and release lock Report → sorted blob → reference, avoiding
-    # acquire(blob→reference) / release(reference→blob) deadlocks.
+    # acquire 與 release 都依 Report → 排序後的 blob → reference 取得鎖，避免
+    # acquire(blob→reference) / release(reference→blob) 造成死鎖。
     references = list(
         session.scalars(
             select(ReportPhotoReference)
