@@ -21,7 +21,7 @@
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
 | T9-B | 樣板匯入／啟用 UI | `frontend/src/admin/reports/ReportTemplate*`、樣板路由與 tests | T4；重大畫面原型先依 README 核可；API 契約完成 | RPT-AC06～AC07、AC22 | #908 |
 | T10 | 預覽下載／列印、已核發與被取代版本下載、核發及狀態 UI | `frontend/src/admin/reports/ReportVersion*`、`ReportPreview*`、核發路由與 tests | T2、T5、T6；API 契約完成 | RPT-AC11～AC13、AC17、AC22 | #909 |
-| T11 | R1 專案報告頁籤、篩選、查核項目暫存選取與摘要預覽；新增 project-scoped 唯讀來源 adapter，沿用 #900 查詢及查核結果授權，不建立 Report 草稿、不持久化 ReportSelection、不產檔 | API：`backend/app/api/v1/report_preview.py`、`backend/app/main.py`、`backend/tests/api/test_report_preview.py`；UI：`frontend/src/admin/reports/r1/ReportSelectionPage.tsx`、`ReportSelectionPage.css`、`api.ts`、`ReportSelectionPage.test.tsx`；接線：`frontend/src/routes.ts`、`frontend/src/admin/AdminPage.tsx`、`frontend/src/terms.ts`、`frontend/src/admin/projectHome/ProjectSectionShell.tsx`、`ProjectSectionPage.tsx` 與對應測試 | #913（#900 selection query）；本 PR RPT-R22；R1 授權沿用現行 `inspection_result.read` 讀取守門；照片影像仍遵守 `evidence.read` | RPT-AC25 | #1090 |
+| T11 | R1 專案報告頁籤、空報告 landing、篩選、查核項目暫存選取與摘要預覽；新增 project-scoped 唯讀來源 adapter，沿用 #900 查詢及查核結果授權，不建立 Report 草稿、不持久化 ReportSelection、不產檔 | API：`backend/app/api/v1/report_preview.py`、`backend/app/main.py`、`backend/tests/api/test_report_preview.py`；UI：`frontend/src/admin/reports/ReportPreviewPage.tsx`、`ReportPreviewPage.css`、`api.ts`、`ReportPreviewPage.test.tsx`、`api.test.ts`；導覽／直接路由守門：`frontend/src/routes.ts`、`frontend/src/admin/AdminPage.tsx`、`frontend/src/terms.ts`、`frontend/src/admin/projectHome/ProjectSectionShell.tsx`、`ProjectSectionPage.tsx`、`ProjectSectionShell.test.tsx`、`ProjectHomePage.test.tsx`；UDS-R31 判定與嚴重度對照：`frontend/src/ui/statusBadge.ts`、`Badge.test.tsx` | #913（#900 selection query）；本 PR RPT-R22；R1 授權沿用現行 `inspection_result.read` 讀取守門；照片影像仍遵守 `evidence.read`；日期篩選以 UTC 含起訖日 | RPT-AC25 | #1090 |
 
 T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字覆寫欄位，以落實 RPT-AC05；查核結果、實測值與照片仍唯讀。此為既有行為的資料欄位澄清，由 T1 的 #898 PR 同步更新 RPT-R20，不新增需求或改變任務歸屬。
 
@@ -84,7 +84,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC20～AC22 | Company 角色候選、API 權限代碼及列版／樣板／取消草稿 UI 對照 spec 驗收條件。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
 | RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
-| RPT-AC25 | 後端 `tests/api/test_report_preview.py` 驗證 Admin／`inspection_result.read`／缺權限者、同專案隔離、DRAFT guard、唯讀 DTO 不含 storage key、Evidence URL 繼續受 `evidence.read` 守門、照片 metadata 去重；前端 `ReportSelectionPage.test.tsx` 與 project navigation/Admin route tests 驗證篩選競態、暫存勾選、不可選原因、RPT-R04 禁止混層級與混層全選、摘要、精確空狀態／停用產生按鈕；另以真實 app 375px 與 1280／1440px 淺／深色走查。 |
+| RPT-AC25 | 後端 `tests/api/test_report_preview.py` 驗證 Admin／真實 `inspection_result.read` 成員／缺權限者、跨專案拒絕、DRAFT guard、UTC日期範圍與逆區間拒絕、唯讀 DTO 不含 storage key、Evidence URL 繼續受 `evidence.read` 守門、照片 metadata 去重；前端 `ReportPreviewPage.test.tsx`、`api.test.ts`、`ProjectSectionShell.test.tsx` 與 `ProjectHomePage.test.tsx` 驗證頁籤可見性與直接路由拒絕、空報告新增／返回、篩選競態、暫存勾選、不可選原因、RPT-R04 禁止混層級與混層全選、摘要、照片唯讀檢視、精確空狀態／停用產生按鈕；另以真實 app 375px 與 1280／1440px 淺／深色走查。 |
 
 ## 考慮過但沒採用的做法
 
