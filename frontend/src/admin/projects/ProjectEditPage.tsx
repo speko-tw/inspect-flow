@@ -5,7 +5,12 @@ import { useCurrentUser } from '../../auth/useCurrentUser'
 import { BackLink } from '../../layout/BackLink'
 import { ProjectNotFound } from '../../RouteNotFound'
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import { FormErrorSummary, FormField, FormGroup } from '../../components'
+import {
+  BottomBar,
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+} from '../../components'
 import { FieldError, FormSubmitButton, RequiredMark } from '../../ui/Form'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -436,12 +441,16 @@ export default function ProjectEditPage() {
       projectId={projectId}
       viewerPermissions={ready.viewerPermissions}
     >
-      <section aria-labelledby="project-edit-heading">
+      <section
+        className="project-edit-page"
+        aria-labelledby="project-edit-heading"
+      >
         <UnsavedLeaveBox guard={leaveGuard} />
         <h2 id="project-edit-heading" ref={headingRef} tabIndex={-1}>
           修改專案
         </h2>
         <form
+          id="project-edit-form"
           className="project-create-form"
           onKeyDown={blockImeEnter}
           onSubmit={submit}
@@ -467,6 +476,7 @@ export default function ProjectEditPage() {
                 id="edit-company-role"
                 label="本公司在這個案子的角色"
                 required
+                aria-required="true"
               >
                 {(control) => (
                   <select
@@ -477,6 +487,7 @@ export default function ProjectEditPage() {
                     }
                     ref={roleSelectRef}
                     required
+                    aria-required="true"
                     value={draft.company_role}
                   >
                     {companyRoles.map((role) => (
@@ -507,6 +518,7 @@ export default function ProjectEditPage() {
                 id="edit-project-code"
                 label="專案代號"
                 required
+                aria-required="true"
               >
                 {(control) => (
                   <Input
@@ -516,6 +528,7 @@ export default function ProjectEditPage() {
                       change('project_code', event.target.value)
                     }
                     required
+                    aria-required="true"
                     value={draft.project_code}
                   />
                 )}
@@ -525,6 +538,7 @@ export default function ProjectEditPage() {
                 id="edit-project-name"
                 label="工程名稱"
                 required
+                aria-required="true"
               >
                 {(control) => (
                   <Input
@@ -532,6 +546,7 @@ export default function ProjectEditPage() {
                     maxLength={128}
                     onChange={(event) => change('name', event.target.value)}
                     required
+                    aria-required="true"
                     value={draft.name}
                   />
                 )}
@@ -541,6 +556,7 @@ export default function ProjectEditPage() {
                 id="edit-client-name"
                 label="業主／委託單位"
                 required
+                aria-required="true"
               >
                 {(control) => (
                   <Input
@@ -550,6 +566,7 @@ export default function ProjectEditPage() {
                       change('client_name', event.target.value)
                     }
                     required
+                    aria-required="true"
                     value={draft.client_name}
                   />
                 )}
@@ -559,6 +576,7 @@ export default function ProjectEditPage() {
                 id="edit-site-location"
                 label="整體工程地點"
                 required
+                aria-required="true"
               >
                 {(control) => (
                   <Input
@@ -568,6 +586,7 @@ export default function ProjectEditPage() {
                       change('site_location', event.target.value)
                     }
                     required
+                    aria-required="true"
                     value={draft.site_location}
                   />
                 )}
@@ -603,30 +622,13 @@ export default function ProjectEditPage() {
               {error}
             </p>
           )}
-          <div className="card-actions">
-            <button
-              className="btn"
-              onClick={() => navigate(returnTo, { state: returnState })}
-              type="button"
-            >
-              取消
-            </button>
-            <FormSubmitButton
-              className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
-              disabled={
-                confirmRoleChangeOpen || saving || roleStatus === 'loading'
-              }
-            >
-              {saving ? '儲存中…' : '儲存專案'}
-            </FormSubmitButton>
-          </div>
         </form>
         {confirmRoleChangeOpen && (
           <ConfirmBox
             asForm
             busy={saving}
             cancelLabel="取消"
-            confirmLabel="確認"
+            confirmLabel="確認修改角色"
             label="修改本公司角色"
             noValidate
             onCancel={() => {
@@ -665,6 +667,7 @@ export default function ProjectEditPage() {
                 }}
                 ref={reasonRef}
                 required
+                aria-required="true"
                 value={reason}
               />
             </label>
@@ -673,6 +676,43 @@ export default function ProjectEditPage() {
             </FieldError>
           </ConfirmBox>
         )}
+        {confirmRoleChangeOpen && (
+          <p id="project-confirm-help" className="field-hint">
+            請先回答上方的確認
+          </p>
+        )}
+        {roleStatus === 'loading' && (
+          <p id="project-role-help" className="field-hint">
+            正在載入角色選項，完成後即可儲存。
+          </p>
+        )}
+        <BottomBar className="project-edit-actions" aria-label="專案表單操作">
+          <button
+            className="btn"
+            disabled={saving || confirmRoleChangeOpen}
+            onClick={() => navigate(returnTo, { state: returnState })}
+            type="button"
+          >
+            取消
+          </button>
+          <FormSubmitButton
+            form="project-edit-form"
+            aria-busy={saving}
+            className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
+            aria-describedby={
+              confirmRoleChangeOpen
+                ? 'project-confirm-help'
+                : roleStatus === 'loading'
+                  ? 'project-role-help'
+                  : undefined
+            }
+            disabled={
+              confirmRoleChangeOpen || saving || roleStatus === 'loading'
+            }
+          >
+            {saving ? '儲存中…' : '儲存專案'}
+          </FormSubmitButton>
+        </BottomBar>
       </section>
     </ProjectSectionShell>
   )

@@ -65,6 +65,12 @@ type Props = {
   contextLabel?: string
   /** 儲存鈕文字；專案項目頁是「儲存變更」而非「儲存查核項目」。 */
   saveLabel?: string
+  /** 呼叫端展開確認時只停用儲存，不把整份草稿改成唯讀。 */
+  saveDisabled?: boolean
+  /** 同一筆交易送出中，保留操作並呈現忙碌狀態。 */
+  saveBusy?: boolean
+  /** 由已遷移頁選用原生必填語意；錯誤仍由既有驗證處理。 */
+  nameRequired?: boolean
   /** 搭配 `cancelHref` 的返回連結文字；專案項目頁用來離開編輯頁。 */
   cancelLabel?: string
   /** 有值時取消改成導覽連結，離開前由外層的未儲存攔截處理。 */
@@ -115,6 +121,9 @@ export function TemplateItemEditor({
   structureLockReason,
   contextLabel,
   saveLabel = '儲存查核項目',
+  saveDisabled = false,
+  saveBusy = false,
+  nameRequired = false,
   cancelLabel = '取消',
   cancelHref,
   cancelState,
@@ -221,6 +230,7 @@ export function TemplateItemEditor({
     <form
       aria-label="查核項目編輯器"
       className="tpl-editor"
+      noValidate={nameRequired}
       onKeyDown={(event) => {
         if (blockImeEnter(event)) return
         if (event.key !== 'Escape') return
@@ -231,6 +241,10 @@ export function TemplateItemEditor({
         }
       }}
       onSubmit={(event) => {
+        if (saveDisabled || saveBusy) {
+          event.preventDefault()
+          return
+        }
         void saveItem(event).then((invalidPoints) => {
           if (invalidPoints !== null) {
             setErrorOpen(new Set(invalidPoints))
@@ -253,6 +267,11 @@ export function TemplateItemEditor({
         {cancelHref ? (
           <Link
             aria-label={cancelLabel}
+            aria-disabled={saveBusy || undefined}
+            tabIndex={saveBusy ? -1 : undefined}
+            onClick={(event) => {
+              if (saveBusy) event.preventDefault()
+            }}
             className="btn"
             state={cancelState}
             to={cancelHref}
@@ -313,6 +332,7 @@ export function TemplateItemEditor({
             <input
               aria-invalid={Boolean(inputError('title'))}
               aria-required="true"
+              required={nameRequired}
               data-error-key="title"
               id="item-title"
               onChange={(event) => updateDraft({ title: event.target.value })}
@@ -613,6 +633,11 @@ export function TemplateItemEditor({
         {cancelHref ? (
           <Link
             aria-label={cancelLabel}
+            aria-disabled={saveBusy || undefined}
+            tabIndex={saveBusy ? -1 : undefined}
+            onClick={(event) => {
+              if (saveBusy) event.preventDefault()
+            }}
             className="btn"
             state={cancelState}
             to={cancelHref}
@@ -621,6 +646,7 @@ export function TemplateItemEditor({
           </Link>
         ) : (
           <button
+            disabled={saveBusy}
             onClick={() => {
               if (dirty) {
                 setGuard(selected ?? { type: 'system', id: systemId })
@@ -631,8 +657,14 @@ export function TemplateItemEditor({
             取消
           </button>
         )}
-        <button className="btn-primary" disabled={readOnly} type="submit">
-          {saveLabel}
+        <button
+          className="btn-primary"
+          aria-label={saveLabel}
+          aria-busy={saveBusy}
+          disabled={readOnly || saveDisabled || saveBusy}
+          type="submit"
+        >
+          {saveBusy ? '正在儲存查核項目…' : saveLabel}
         </button>
       </div>
     </form>

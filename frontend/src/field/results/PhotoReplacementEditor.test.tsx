@@ -76,7 +76,9 @@ describe('PhotoReplacementEditor', () => {
       fireEvent.change(screen.getByLabelText('從相簿替換現場照片'), {
         target: { files: [file] },
       })
-      fireEvent.click(await screen.findByRole('button', { name: '完成編修' }))
+      fireEvent.click(
+        await screen.findByRole('button', { name: '下一步：預覽現場版' }),
+      )
       await waitFor(() => expect(onPrepared).toHaveBeenCalledTimes(1))
       expect(readCaptureTime).toHaveBeenCalledWith(file)
       expect(onPrepared).toHaveBeenCalledWith(
