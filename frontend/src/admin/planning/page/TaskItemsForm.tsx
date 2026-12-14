@@ -11,6 +11,8 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { DiscardChangesBox } from './DiscardChangesBox'
 
 /** IP-R24：項目文字與停用標記共用容器，窄螢幕不拆成兩個 flex 欄。 */
 function ItemChoiceLabel({ item }: { item: ProjectItemData }) {
@@ -45,6 +47,10 @@ export function TaskItemsForm({
   act,
   feedback,
   onCancel,
+  confirming = false,
+  discarding = false,
+  onKeepEditing = () => {},
+  onDiscard = () => {},
 }: {
   draft: ItemsDraft
   onChange: (draft: ItemsDraft) => void
@@ -55,6 +61,10 @@ export function TaskItemsForm({
   act: PlanningAct
   feedback: PlanningFeedback
   onCancel: () => void
+  confirming?: boolean
+  discarding?: boolean
+  onKeepEditing?: () => void
+  onDiscard?: () => void
 }) {
   const {
     error,
@@ -69,6 +79,7 @@ export function TaskItemsForm({
   const task = draft.task
   async function updateTaskItems(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (confirming || discarding) return
     if (rejectBlank('edit-task-items', draft.itemIds.length === 0)) {
       return
     }
@@ -96,6 +107,7 @@ export function TaskItemsForm({
           `task-${task.id}-items-hint`,
           hasFieldError('edit-task-items') && fieldErrorId('edit-task-items'),
         )}
+        aria-required="true"
         aria-invalid={hasFieldError('edit-task-items')}
         data-field="edit-task-items"
         tabIndex={-1}
@@ -185,12 +197,20 @@ export function TaskItemsForm({
           {error}
         </p>
       )}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存查核項目
-      </button>
+      {discarding && (
+        <DiscardChangesBox
+          message="修改內容尚未儲存；捨棄後無法復原。"
+          onKeepEditing={onKeepEditing}
+          onDiscard={onDiscard}
+        />
+      )}
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存查核項目"
+        loadingText="儲存中…"
+        busy={busy}
+        confirming={confirming || discarding}
+      />
     </form>
   )
 }

@@ -12,6 +12,9 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { DiscardChangesBox } from './DiscardChangesBox'
+import { OptionButtons } from './OptionButtons'
 
 /**
  * 修改任務地點表單（分區加補充地點）。
@@ -32,6 +35,10 @@ export function TaskLocationForm({
   act,
   feedback,
   onCancel,
+  confirming = false,
+  discarding = false,
+  onKeepEditing = () => {},
+  onDiscard = () => {},
 }: {
   draft: LocationDraft
   onChange: (draft: LocationDraft) => void
@@ -42,6 +49,10 @@ export function TaskLocationForm({
   act: PlanningAct
   feedback: PlanningFeedback
   onCancel: () => void
+  confirming?: boolean
+  discarding?: boolean
+  onKeepEditing?: () => void
+  onDiscard?: () => void
 }) {
   const {
     error,
@@ -62,6 +73,7 @@ export function TaskLocationForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (confirming || discarding) return
         if (
           rejectBlank(
             'location-zone',
@@ -89,37 +101,62 @@ export function TaskLocationForm({
     >
       {zones.length > 0 && !zonesDenied && (
         <div>
-          <label>
-            <span className="required-label">
-              分區 <RequiredMark />
-            </span>
-            <select
+          {zones.length <= 4 ? (
+            <OptionButtons
+              name="location-zone"
+              label="分區"
+              value={draft.zoneId}
               autoFocus
-              aria-describedby={describedBy(
+              options={zones.map((zone) => ({
+                value: zone.id,
+                label: zone.name,
+              }))}
+              required
+              describedBy={describedBy(
                 'location-zone-hint',
                 hasFieldError('location-zone') &&
                   fieldErrorId('location-zone'),
               )}
-              aria-invalid={hasFieldError('location-zone')}
-              onChange={(event) => {
-                onChange({
-                  ...draft,
-                  zoneId: event.target.value,
-                })
+              invalid={hasFieldError('location-zone')}
+              onChange={(value) => {
+                onChange({ ...draft, zoneId: value })
                 clearFieldError('location-zone')
               }}
-              data-field="location-zone"
-              required
-              value={draft.zoneId}
-            >
-              <option value="">請選擇分區</option>
-              {zones.map((zone) => (
-                <option key={zone.id} value={zone.id}>
-                  {zone.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          ) : (
+            <label>
+              <span className="required-label">
+                分區 <RequiredMark />
+              </span>
+              <select
+                autoFocus
+                aria-describedby={describedBy(
+                  'location-zone-hint',
+                  hasFieldError('location-zone') &&
+                    fieldErrorId('location-zone'),
+                )}
+                aria-invalid={hasFieldError('location-zone')}
+                onChange={(event) => {
+                  onChange({
+                    ...draft,
+                    zoneId: event.target.value,
+                  })
+                  clearFieldError('location-zone')
+                }}
+                data-field="location-zone"
+                aria-required="true"
+                required
+                value={draft.zoneId}
+              >
+                <option value="">請選擇分區</option>
+                {zones.map((zone) => (
+                  <option key={zone.id} value={zone.id}>
+                    {zone.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="field-hint" id="location-zone-hint">
             必填，從專案分區中選一個。
           </span>
@@ -149,12 +186,20 @@ export function TaskLocationForm({
         />
       </label>
       {fieldErrorText('location-text')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存地點
-      </button>
+      {discarding && (
+        <DiscardChangesBox
+          message="修改內容尚未儲存；捨棄後無法復原。"
+          onKeepEditing={onKeepEditing}
+          onDiscard={onDiscard}
+        />
+      )}
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存地點"
+        loadingText="儲存中…"
+        busy={busy}
+        confirming={confirming || discarding}
+      />
       {error && errorContext === 'location' && (
         <p ref={errorMessage} role="alert" tabIndex={-1}>
           {error}
