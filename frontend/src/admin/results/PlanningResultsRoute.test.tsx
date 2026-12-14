@@ -138,7 +138,7 @@ describe('T9 與既有任務路由整合', () => {
 
   it('任務結果入口使用既有路由並接真實結果模組', async () => {
     await show(['inspection_task.read', 'inspection_result.read'])
-    fireEvent.click(await screen.findByRole('link', { name: '結果' }))
+    fireEvent.click(await screen.findByRole('button', { name: '結果' }))
     expect(await screen.findByLabelText('結果篩選')).toBeVisible()
     expect(getResults).toHaveBeenCalledTimes(1)
   })

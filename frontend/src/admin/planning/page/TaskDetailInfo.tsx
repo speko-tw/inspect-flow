@@ -64,26 +64,32 @@ export function TaskDetailInfo({
       {(view === 'task' || editSection === 'items') && (
         <p>查核項目：{taskItemsSummary(task)}</p>
       )}
-      {(view === 'task' || editSection === 'assignee') && (
-        <p>
-          建議指派：
-          {task.assignee?.name_zh ?? task.assignee?.username ?? '未指派'}
-          {task.assignee?.is_active === false &&
-            (inactiveAssigneeNotice(task.status, planArchived).includes(
-              '請改派',
-            ) ? (
-              <strong className="field-error">（已停用，請改派）</strong>
-            ) : (
-              <span className="muted-text">（已停用）</span>
-            ))}
-        </p>
+      {(view === 'task' || editSection === 'assignee') &&
+        task.status !== 'COMPLETED' && (
+          <p>
+            建議指派：
+            {task.assignee?.name_zh ?? task.assignee?.username ?? '未指派'}
+            {task.assignee?.is_active === false &&
+              (inactiveAssigneeNotice(task.status, planArchived).includes(
+                '請改派',
+              ) ? (
+                <strong className="field-error">（已停用，請改派）</strong>
+              ) : (
+                <span className="muted-text">（已停用）</span>
+              ))}
+          </p>
+        )}
+      {view === 'task' && task.status === 'COMPLETED' && (
+        <p>完成者：{task.completed_by_user?.name_zh ?? '未記錄'}</p>
       )}
       {task.status === 'CANCELLED' && (
         <p>取消原因：{task.cancellation_reason}</p>
       )}
-      {view === 'task' && task.status !== 'DRAFT' && (
-        <p className="notice notice-info">任務已派出，不能更換查核項目</p>
-      )}
+      {view === 'task' &&
+        task.status !== 'DRAFT' &&
+        task.status !== 'COMPLETED' && (
+          <p className="notice notice-info">任務已派出，不能更換查核項目</p>
+        )}
     </>
   )
 }
