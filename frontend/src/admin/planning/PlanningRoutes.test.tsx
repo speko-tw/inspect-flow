@@ -181,9 +181,11 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
       expect(input).toHaveValue('尚未儲存')
       await click(screen.getByRole('link', { name: '返回計畫清單' }))
       await click(
-        within(await screen.findByRole('group')).getByRole('button', {
-          name: '捨棄變更',
-        }),
+        within(
+          await screen.findByRole('group', {
+            name: '有尚未儲存的變更',
+          }),
+        ).getByRole('button', { name: '捨棄變更' }),
       )
       await click(await screen.findByRole('link', { name: '建立計畫' }))
       expect(await screen.findByLabelText(/計畫名稱/)).toHaveValue('')
@@ -733,6 +735,13 @@ describe('動作與表單一致性', () => {
       .map((b) => b.textContent?.trim())
     expect(buttons).toEqual(['取消', submit])
     expect(document.querySelectorAll('.btn-primary')).toHaveLength(1)
+    if (kind === 'name') {
+      const dispatch = screen.getByRole('button', { name: '派出任務' })
+      expect(dispatch).toHaveClass('btn-secondary')
+      await click(screen.getByRole('button', { name: '取消' }))
+      expect(dispatch).toHaveClass('btn-primary')
+      expect(document.querySelectorAll('.btn-primary')).toHaveLength(1)
+    }
   })
 
   it(
@@ -754,7 +763,7 @@ describe('動作與表單一致性', () => {
       expect(buttons[0]).toHaveClass('btn-primary')
       expect(buttons[4]).toHaveClass('btn-danger-outline')
       expect(buttons[4]).not.toHaveClass('btn-danger')
-      expect(buttons[4].parentElement).toHaveClass('planning-task-delete')
+      expect(buttons[4].parentElement).toHaveClass('planning-danger-actions')
     },
   )
 
@@ -777,23 +786,30 @@ describe('動作與表單一致性', () => {
     },
   )
 
-  it(
-    'uses an outline archive trigger ' + 'and solid archive confirmation',
-    async () => {
-      const { client, plan } = await seeded()
-      open(client, `${base}/${plan.id}`)
-      const trigger = await screen.findByRole('button', {
-        name: '封存計畫',
-      })
-      expect(trigger).toHaveClass('btn-danger-outline')
-      await click(trigger)
-      expect(
-        within(screen.getByRole('dialog')).getByRole('button', {
-          name: '確認封存',
-        }),
-      ).toHaveClass('btn-danger')
-    },
-  )
+  it('uses a secondary archive trigger and general confirmation', async () => {
+    const { client, plan } = await seeded()
+    open(client, `${base}/${plan.id}`)
+    const trigger = await screen.findByRole('button', {
+      name: '封存計畫',
+    })
+    expect(trigger).toHaveClass('btn-secondary')
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    await click(trigger)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText(/之後可取消封存/)).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: '確認封存' }),
+    ).toHaveClass('btn-primary')
+    await click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(trigger).toHaveFocus()
+
+    trigger.focus()
+    await click(trigger)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
 
   it(
     'uses an outline cancel trigger ' + 'and solid task confirmation',
