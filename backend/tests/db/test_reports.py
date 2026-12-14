@@ -1223,14 +1223,27 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
     blob_id, reference_ids = blob.id, (first.id, second.id, legacy_only.id)
     session.close()
 
+    with engine.connect() as connection:
+        initial_revision = connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+    assert initial_revision is not None
+
     config = Config(str(_CONFIG))
     with pytest.raises(RuntimeError, match="cannot downgrade shared"):
         command.downgrade(config, "b1034c0a1d2e")
 
+    expected_revision = (
+        initial_revision
+        if engine.dialect.name == "postgresql"
+        else "c204d5e6f7a8"
+    )
     with engine.connect() as connection:
+        # 本案 migration 設定下，PostgreSQL 會整體回滾；
+        # SQLite 會保留先前已完成的 revision stamp。
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "c204d5e6f7a8"
+            == expected_revision
         )
     with Session(engine) as unchanged:
         assert unchanged.get(ReportPhotoBlob, blob_id) is not None
