@@ -12,6 +12,9 @@
 | T4 | 執行期路徑與 Nginx HTTPS、停機備份及安全回滾驗收 | `deploy/nginx/*`、`frontend/index.html`、`frontend/src/**`、`frontend/vite.config.ts`、`scripts/check-pilot-browser.mjs`、`docs/deployment/pilot-install.md` | T1、T2、T3 | DPL-AC09、DPL-AC10 | #758 |
 | T5 | 設定碼被保留而略過簽發時輸出救援提示，並補手冊的停機與備份注意事項（規格澄清，無新增 AC；行為關聯 DPL-AC03） | `backend/app/cli/ensure_initial_setup.py`、`backend/tests/cli/test_ensure_initial_setup.py`、`docs/deployment/pilot-install.md`（第 3、4 節）、`docs/specs/pilot-install/spec.md`（變更紀錄） | T2、T3 | DPL-AC03（驗證：`test_initialize_only_when_needed` 驗有效舊碼時輸出提示、其餘狀態無提示且未簽發；`test_notice_skips_write_and_rescue_voids_old_code` 驗略過時不寫資料、救援後舊碼作廢新碼可用） | #939 |
 | T6 | 使用單位部署設定檔的掛載、部署前檢查流程與安裝說明（DPL-R10～DPL-R12）：由 `support-center` T3（#969）落地，不另開 PR | `compose.yaml`、`deploy/.env.example`、`scripts/check-compose-config.py`、`docs/deployment/pilot-install.md`、`deploy/inspectflow.toml.example` | T2、T3（已完成）；`support-center` T1、T2 的驗證與 Logo 處理 | DPL-AC11～DPL-AC13 | #969 |
+| T7 | 唯讀資料完整性報告（DPL-R15）：新增 CLI、與備份共用的維運工具、測試 | `backend/app/cli/integrity_report.py`、`backend/app/cli/ops_common.py`、`backend/tests/cli/test_integrity_report.py`、`backend/tests/cli/ops_support.py` | T2 | DPL-AC16 | #955 |
+| T8 | 不停機線上備份（DPL-R13、DPL-R14）、安裝說明對應（DPL-R16）與規格同步；與 T7 同一個 PR | `backend/app/cli/backup.py`、`backend/tests/cli/test_backup.py`、`docs/deployment/pilot-install.md`、`docs/specs/pilot-install/` | T7、T9 | DPL-AC14、DPL-AC15、DPL-AC17 | #947 |
+| T9 | 儲存鎖（DPL-R17）：共用鎖原語、會刪檔的三個寫入套用、備份持排他鎖；與 T7、T8 同一個 PR | `backend/app/storage/lock.py`、`backend/app/services/storage_guard.py`、`backend/app/services/evidence_office.py`、`backend/app/services/result_corrections.py`、`backend/app/services/company_profile.py`、`backend/tests/cli/test_storage_lock.py`、`backend/tests/api/test_backup_storage_lock.py` | T2 | DPL-AC18 | #947 |
 
 ## 並行分組
 
@@ -21,6 +24,7 @@
 - 第 4 波：T4；沿用前波文件與程式進行驗收。
 - 第 5 波：T5（#939）；在 T2、T3 已落地的首次設定流程與手冊上做小幅修正。
 - 第 6 波：T6（#969）；隨 `support-center` T3 的 PR 落地，改 `compose.yaml`、`.env.example` 等共用檔案，與其他修改這些檔案的 PR 錯開。
+- 第 7 波：T7、T9、T8（#955、#947）；同一個 PR，依序做 T7、T9（儲存鎖）、T8。不改 `compose.yaml`：備份目錄由部署端以 `compose.override.yaml` 掛載，避免牽動 `check-compose-config.py` 的掛載斷言。
 
 ## 風險
 
@@ -47,6 +51,11 @@
 | DPL-AC11 | `python3 scripts/check-compose-config.py` 驗證預設與 bind render：`app` 服務有 `/config` 唯讀 bind 與環境變數、其他服務沒有；負向案例（移除 `:ro`、掛到 `migrate`）讓檢查失敗；`.env.example` 內容檢視。 |
 | DPL-AC12 | 安裝說明逐項檢視；實機執行 `docker compose run --rm --no-deps app python -m app.cli.validate_deployment_config`（`read_only` 與 tmpfs 下），**實機前標 NOT_RUN**。 |
 | DPL-AC13 | 安裝說明逐項檢視（對照 DPL-R12 清單）；照說明在乾淨目錄走一遍並啟動，確認登入頁與支援頁顯示填寫的資料。 |
+| DPL-AC14 | `backend/tests/cli/test_backup.py`：manifest 欄位與 image digest、快照後新上傳、並行寫入執行緒下的快照一致性、缺檔結束碼 4、硬連結與 `--full`、舊備份同大小損毀時重新複製、來源與資料庫雜湊不符結束碼 4；本機 demo 資料庫（埠 18498／18499）實跑一次備份。 |
+| DPL-AC15 | 同檔：維運鎖（以 `flock` 模擬升級腳本）、自訂鎖路徑、保留份數與 `-keep`／`-incomplete`、不安全輸出位置、逾時（上傳複製、快照階段、驗證階段與等鎖，以可快轉的時鐘測試）、殘留 `.part`。 |
+| DPL-AC16 | `backend/tests/cli/test_integrity_report.py`：各檢查的正反案例、唯讀保證（執行前後 sha256 與 mtime、寫入嘗試失敗）；`--backup` 驗證見 `test_backup.py`；demo 資料庫實跑報告。 |
+| DPL-AC18 | `backend/tests/api/test_backup_storage_lock.py`：內業編修、更正取代、Logo 更換各兩個情境（備份持鎖時寫入回 503 且檔案不動；寫入刪檔中備份不快照）；`backend/tests/cli/test_storage_lock.py`：跨行程互斥與持有者被結束後釋放；已驗證拿掉鎖後這些測試會失敗。跨容器（同一資料 volume）實機驗證 **NOT_RUN**。 |
+| DPL-AC17 | 安裝說明逐項檢視；`docker compose exec` 實機驗證 **NOT_RUN**（需部署端環境）。 |
 
 ## 範圍調整紀錄
 
@@ -70,3 +79,7 @@
 - 第 3 輪依負責人指示將原 AC09～AC11 重編為 AC08～AC10，消除缺號；T4 與 Proof 涵蓋原 AC10／AC11。
 
 - 範圍變更（負責人指示，#968）：新增 T6 與 DPL-AC11～DPL-AC13，納入部署設定檔掛載、部署前檢查與安裝說明；格式與行為見 `support-center`。
+
+- 範圍變更（負責人指示，#947、#955）：新增 T7～T9 與 DPL-AC14～DPL-AC18，見規格變更紀錄。
+- 備份目錄掛載不改 `compose.yaml`：app 根檔案系統唯讀，需要可寫的備份目錄，但 `check-compose-config.py` 對 `app` 掛載有明確斷言；改由安裝說明教部署端用 `compose.override.yaml` 掛載，也可用 `docker compose run -v` 一次性掛載。若日後要內建，另開任務連同檢查腳本一起改。
+- 照片一致性採互斥鎖（與部署規格 PDP-R22 一致）：內業編修與更正取代「先刪舊檔、後提交資料庫」，更換 Logo 在提交後刪舊檔，因此只靠「先快照再複製」或「先複製再快照再對帳重試」都有空窗；改為會刪檔的寫入持共用鎖到交易結束，備份持排他鎖做完快照與複製。新上傳不刪舊檔、不取鎖。曾做過「先複製、再快照、再對帳重試」的版本，已移除。

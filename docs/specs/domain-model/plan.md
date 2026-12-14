@@ -263,3 +263,18 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 | PC1 | ProjectCompany／ProjectCompanySet model、單一可逆 migration、GET/PUT、候選與授權、revision CAS 及同交易稽核 | backend 的 project_companies model／service／router、必要註冊、單一 Alembic migration 及 model／service／API／migration tests | 本 PR 合併；#873 公司資料 | DOM-AC83 | #922 |
 
 專案設定頁由 admin-dashboard T25（#923）獨立承接，依賴 PC1；#904 等 PC1 與設定頁完成後接續。後端、UI、Report 檔案責任互斥，不同波修改共用 router／API client。PC1 以 SQLite／PostgreSQL migration、唯一鍵、scope／模組 gate、停用候選、空集合、並行更新及失敗回滾驗收，執行 make check；未實跑項明列。
+
+
+## 公司廠商基本資料、聯絡窗口與工項類別（#1034）
+
+依[負責人指示（2026-12-13，#1023）](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，#1023 第一階段提前到 0.7.x，同一 PR 落地規格與實作（範圍變更，依 README 的負責人直接指示條件）。第二階段 `ProjectVendor`、第三階段 Excel 匯入維持 0.8.x，不在本批。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC |
+|---|---|---|---|---|
+| V1 | `Company` 新增 `vendor_code`／`erp_vendor_code`／`remarks`；`CompanyContact`、`WorkCategory` 與連結表；單一可逆 migration（既有公司新欄位為空，降版不走 batch 以免 SQLite 重建 `companies`） | `backend/app/models/company.py`、`company_contact.py`、`work_category.py`、`backend/alembic/versions/b1034c0a1d2e_company_vendor_basics_contacts.py` | 無 | DOM-AC84 |
+| V2 | 服務、API、稽核：`vendor-profile`、`contacts`、`work-categories`、`checks` 子資源與工項類別 CRUD；可重用的 `check_vendor_requirements`；稽核事件與聯絡窗口個資遮罩 | `backend/app/services/company_vendor.py`、`work_categories.py`、`audit.py`、`backend/app/api/v1/company_vendor.py`、`work_categories.py`、`_management_errors.py`、`backend/app/api/errors.py` | V1 | DOM-AC85～AC89 |
+| V3 | 前端：公司詳情頁改版（基本資料、聯絡窗口、工項類別、Logo）與工項類別管理頁，套用共用元件與按鈕用詞 | `frontend/src/admin/` 公司與工項類別相關檔案、`frontend/src/admin/audit-log/auditLabels.ts` | V2 | DOM-AC90 |
+
+API 風格選子資源加整批 `PUT`、而非把窗口內嵌進公司 `PUT`：現有公司 API 本來就依資料塊拆成 `report-profile`、`logo`，沿用可讓每塊各自授權與稽核，整批取代又讓「恰好一位主要窗口」在單一交易內成立。公司頁「基本資料」一次儲存會依序呼叫 `vendor-profile`、公司改名、`report-profile`；前兩者才可能衝突（廠商代碼、名稱），放在前面，最後的報告資料只會因已在前端預先檢查的長度與統編格式失敗。
+
+驗證：`make check`；`backend/tests/api/test_company_vendor.py`、`test_work_categories.py`、`backend/tests/db/test_company_vendor_migration.py`；前端公司與工項類別頁元件測試；真後端截圖（375／1280、淺深）。PostgreSQL 版 migration 走 `make check-postgres`，本機未設定連線時標為未跑。

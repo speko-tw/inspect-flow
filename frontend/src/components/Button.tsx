@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 import styles from './components.module.css'
 
@@ -17,21 +17,27 @@ export type ButtonVariant =
  * 依優先順序呈現操作，載入時阻擋重複觸發。
  * @remarks 對應 UDS-R04、R05。
  */
-export function Button({
-  variant = 'secondary',
-  loading = false,
-  loadingText = '載入中…',
-  disabled = false,
-  children,
-  className,
-  onClick,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: ButtonVariant
-  loading?: boolean
-  loadingText?: ReactNode
-  children: ReactNode
-}) {
+export const Button = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: ButtonVariant
+    loading?: boolean
+    loadingText?: ReactNode
+    children: ReactNode
+  }
+>(function Button(
+  {
+    variant = 'secondary',
+    loading = false,
+    loadingText = '載入中…',
+    disabled = false,
+    children,
+    className,
+    onClick,
+    ...props
+  },
+  ref,
+) {
   const legacy =
     variant === 'text'
       ? 'tertiary'
@@ -59,6 +65,7 @@ export function Button({
   return (
     <button
       {...props}
+      ref={ref}
       type={legacy === 'destructiveOutline' ? 'button' : props.type}
       data-shared-button
       aria-busy={loading || undefined}
@@ -74,4 +81,4 @@ export function Button({
       {loading && <span className="button-loading">{loadingText}</span>}
     </button>
   )
-}
+})

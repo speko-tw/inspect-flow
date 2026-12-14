@@ -1,0 +1,200 @@
+/* DOM-R90：公司詳情頁的區塊版面。只用語意 token，不另取色票。 */
+.company-detail {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.company-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.company-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.company-section-header h2,
+.company-field-group h3 {
+  margin: 0;
+}
+
+.company-field-group {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.company-field-group h3 {
+  font-size: 1rem;
+}
+
+/* UDS-R38：欄名在上、值在下；1280 以上三欄，手機單欄。 */
+.company-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.company-fields > div {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.company-fields dt {
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.company-fields dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.company-field-note {
+  display: block;
+  margin-top: var(--space-1);
+  font-weight: 400;
+}
+
+.company-form,
+.company-form-fields {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.company-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.company-contact-list {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.company-contact-row {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.company-contact-row h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.company-contact-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+
+.company-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.company-primary-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.company-primary-choice input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.company-category-options {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.company-category-options legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+  font-weight: 700;
+}
+
+.company-category-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.company-category-option input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.company-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.company-logo img {
+  display: block;
+  width: 192px;
+  max-width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--color-border);
+}
+
+.company-logo-file {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (max-width: 40rem) {
+  .company-section {
+    padding: var(--space-3);
+  }
+
+  .company-actions {
+    justify-content: stretch;
+  }
+
+  .company-actions > * {
+    flex: 1 1 auto;
+  }
+}

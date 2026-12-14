@@ -36,7 +36,7 @@ from app.models import (
     TaskSnapshotPoint,
     TaskSnapshotTextStandard,
 )
-from tests.db.conftest import create_root_user_with_company
+from tests.db.conftest import create_root_user_with_company, make_system_admin
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -761,6 +761,12 @@ def test_ip_ac02_ac04_ac11_schema_constraints_and_round_trip(
             ).scalar_one()
             == "既有項次"
         )
+    # 完整升版可能補齊舊角色，稽核需唯一系統操作者（DOM-AC63、ALG-R27）。
+    command.upgrade(Config(str(_ALEMBIC_INI)), "b1034c0a1d2e")
+    with Session(engine) as repair_session:
+        system = create_root_user_with_company(repair_session, "IPMIGSYS")
+        make_system_admin(system)
+        repair_session.commit()
     command.upgrade(Config(str(_ALEMBIC_INI)), "head")
     assert "inspection_plans" in inspect(engine).get_table_names()
     with engine.connect() as connection:

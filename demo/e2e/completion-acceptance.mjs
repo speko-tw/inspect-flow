@@ -215,7 +215,7 @@ async function officeOpenTask() {
 async function officeResultsTab() {
   await officeOpenTask()
   await page.getByRole('link', { name: TASK, exact: true }).click()
-  await page.getByRole('link', { name: '結果', exact: true }).click()
+  await page.getByRole('button', { name: '結果', exact: true }).click()
   await page.getByRole('heading', { name: `${TASK}｜結果` }).waitFor()
 }
 

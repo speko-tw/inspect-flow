@@ -6,6 +6,8 @@ import type { InspectionTask, ProjectZone, SuggestedAssignee } from '../api'
 import { DiscardChangesBox } from './DiscardChangesBox'
 import { describedBy, taskTitle, tasksForItem } from './planningHelpers'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { OptionButtons } from './OptionButtons'
 import type { TaskCreateDraft } from './useTaskCreateDraft'
 
 /**
@@ -40,6 +42,7 @@ export function TaskCreateForm({
   discarding,
   onKeepEditing,
   onDiscard,
+  confirming = false,
 }: {
   draft: TaskCreateDraft
   suggestedName: string
@@ -61,6 +64,7 @@ export function TaskCreateForm({
   discarding: boolean
   onKeepEditing: () => void
   onDiscard: () => void
+  confirming?: boolean
 }) {
   const {
     error,
@@ -92,7 +96,13 @@ export function TaskCreateForm({
       onKeyDown={blockImeEnter}
       data-error-context="task"
       noValidate
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (confirming || discarding) {
+          event.preventDefault()
+          return
+        }
+        onSubmit(event)
+      }}
     >
       <label>
         <span className="required-label">
@@ -110,6 +120,7 @@ export function TaskCreateForm({
             setTaskNameTouched(true)
             clearFieldError('task-name')
           }}
+          aria-required="true"
           required
           value={taskNameTouched ? taskName : suggestedName}
         />
@@ -120,6 +131,7 @@ export function TaskCreateForm({
           'task-items-hint',
           hasFieldError('task-items') && fieldErrorId('task-items'),
         )}
+        aria-required="true"
         aria-invalid={hasFieldError('task-items')}
         data-field="task-items"
         tabIndex={-1}
@@ -198,32 +210,55 @@ export function TaskCreateForm({
       {fieldErrorText('task-items')}
       {zones.length > 0 && !zonesDenied && (
         <div>
-          <label>
-            <span className="required-label">
-              任務分區 <RequiredMark />
-            </span>
-            <select
-              aria-describedby={describedBy(
+          {zones.length <= 4 ? (
+            <OptionButtons
+              name="task-zone"
+              label="任務分區"
+              value={taskZoneId}
+              options={zones.map((zone) => ({
+                value: zone.id,
+                label: zone.name,
+              }))}
+              required
+              describedBy={describedBy(
                 'task-zone-hint',
                 hasFieldError('task-zone') && fieldErrorId('task-zone'),
               )}
-              aria-invalid={hasFieldError('task-zone')}
-              onChange={(event) => {
-                setTaskZoneId(event.target.value)
+              invalid={hasFieldError('task-zone')}
+              onChange={(value) => {
+                setTaskZoneId(value)
                 clearFieldError('task-zone')
               }}
-              data-field="task-zone"
-              required
-              value={taskZoneId}
-            >
-              <option value="">請選擇分區</option>
-              {zones.map((zone) => (
-                <option key={zone.id} value={zone.id}>
-                  {zone.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          ) : (
+            <label>
+              <span className="required-label">
+                任務分區 <RequiredMark />
+              </span>
+              <select
+                aria-describedby={describedBy(
+                  'task-zone-hint',
+                  hasFieldError('task-zone') && fieldErrorId('task-zone'),
+                )}
+                aria-invalid={hasFieldError('task-zone')}
+                onChange={(event) => {
+                  setTaskZoneId(event.target.value)
+                  clearFieldError('task-zone')
+                }}
+                data-field="task-zone"
+                aria-required="true"
+                required
+                value={taskZoneId}
+              >
+                <option value="">請選擇分區</option>
+                {zones.map((zone) => (
+                  <option key={zone.id} value={zone.id}>
+                    {zone.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="field-hint" id="task-zone-hint">
             必填，從專案分區中選一個。
           </span>
@@ -254,36 +289,61 @@ export function TaskCreateForm({
         />
       </label>
       {fieldErrorText('task-location')}
-      <label>
-        建議指派人
-        <select
-          aria-describedby={
-            [
-              hasFieldError('task-assignee')
-                ? fieldErrorId('task-assignee')
-                : '',
-              membersUnavailable ? 'assignee-list-unavailable-create' : '',
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined
+      {membersUnavailable || members.length + 1 > 4 ? (
+        <label>
+          建議指派人
+          <select
+            aria-describedby={
+              [
+                hasFieldError('task-assignee')
+                  ? fieldErrorId('task-assignee')
+                  : '',
+                membersUnavailable ? 'assignee-list-unavailable-create' : '',
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+            aria-invalid={hasFieldError('task-assignee')}
+            onChange={(event) => {
+              setAssigneeId(event.target.value)
+              clearFieldError('task-assignee')
+            }}
+            disabled={membersUnavailable}
+            data-field="task-assignee"
+            value={assigneeId}
+          >
+            <option value="">不指定</option>
+            {members.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name_zh ?? member.username}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <OptionButtons
+          name="task-assignee"
+          label="建議指派人"
+          value={assigneeId}
+          options={[
+            { value: '', label: '不指定' },
+            ...members.map((member) => ({
+              value: member.id,
+              label: member.name_zh ?? member.username,
+            })),
+          ]}
+          describedBy={
+            hasFieldError('task-assignee')
+              ? fieldErrorId('task-assignee')
+              : undefined
           }
-          aria-invalid={hasFieldError('task-assignee')}
-          onChange={(event) => {
-            setAssigneeId(event.target.value)
+          invalid={hasFieldError('task-assignee')}
+          onChange={(value) => {
+            setAssigneeId(value)
             clearFieldError('task-assignee')
           }}
-          disabled={membersUnavailable}
-          data-field="task-assignee"
-          value={assigneeId}
-        >
-          <option value="">不指定</option>
-          {members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name_zh ?? member.username}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      )}
       {membersUnavailable && (
         <p
           className="assignee-list-unavailable"
@@ -303,12 +363,6 @@ export function TaskCreateForm({
         </button>
       )}
       {fieldErrorText('task-assignee')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        建立草稿任務
-      </button>
       {discarding && (
         <DiscardChangesBox
           message="新增任務內容尚未儲存；捨棄後無法復原。"
@@ -316,6 +370,13 @@ export function TaskCreateForm({
           onDiscard={onDiscard}
         />
       )}
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="建立草稿任務"
+        loadingText="建立中…"
+        busy={busy}
+        confirming={discarding || confirming}
+      />
     </form>
   )
 }
