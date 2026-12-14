@@ -204,7 +204,7 @@
 | 工程師以上角色 | 專案 | 登記複查結果與改善照片 | 專案工程師 |
 | 依 CMV-R11 角色門檻 | 專案 | 完成後更正結果文字、實測值與照片 | 現場工程師、專案工程師 |
 
-結果讀取、現場寫入、完成後更正與改善登記直接依 CMV-R16 及各操作條文的角色條件判斷，不再要求額外的人員模組權限、委派或外部旗標。D14 保留原存取分類的歷史設計脈絡；如內部操作識別仍使用舊代碼，其存在不構成授權條件。固定角色逐層包含及預建角色內容依 #1071 與 authentication 現行契約；既有資料轉換不得猜測或覆寫未對齊資料。
+結果讀取、現場寫入、完成後更正與改善登記直接依 CMV-R16 及各操作條文的角色條件判斷，不再要求額外的人員模組權限、委派或外部旗標。D14 保留原存取分類的歷史設計脈絡；如內部操作識別仍使用舊代碼，其存在不構成授權條件。固定角色逐層包含及預建角色內容依 #1071 與 authentication 現行契約；既有資料轉換不得猜測或覆寫未對齊資料。 P3 切換前的 #1064 歷史 migration 僅對名稱（不分大小寫）、兩個旗標及完整權限集合均符合已知舊版預設角色快照者，只補缺碼到固定目標，並逐角色寫入 `role.updated`；自訂及未知集合不動，每個被補角色的 `role.updated` 保存完整排序的 before／after 權限集合，操作者為 `is_system = true` 的系統使用者，與角色修改同交易。重跑不再修改或重複稽核；有待補角色卻找不到系統使用者時，角色與稽核寫入全部回滾；沒有待補角色時可無系統使用者前進。精確舊快照與驗收依 domain-model DOM-AC63、audit-log ALG-R27／ALG-AC33；此例外僅描述 #1064 既有資料庫升級，不為 P3 建立舊模組權限、可編輯預設角色或新的補權 runtime。
 
 **稽核事件**（登記到 `audit-log` 事件目錄，規格設計）：`inspection_task.corrected`（`project_id`、Task、更正目標、前後值、更正者、時間）、`inspection_result.follow_up_registered`（`project_id`、Task、項次、複查結果、說明、照片數）。兩者都不是「每次都寫」的事件：更正無變動時直接拒絕，不呼叫稽核入口。作廢沿用 `project_inspection_item.updated`，不另寫新事件。
 
@@ -341,6 +341,8 @@
 - **CMV-Q16：** `domain-model` 的 `Result` 草稿條目已由 `field-evidence` 規格同步指向本規格；`state-machines`（STM-R10、STM-AC08、完成與更正段落）、`inspection-planning`（`:complete` 的介面列、IP-R08、`has_result` 與項目影響列表）、`audit-log`（事件目錄）、`admin-dashboard` 計畫 T8、`api-conventions`（`error.details`）與 `authentication`（AUT-R08 分類例外）的同步見計畫 T0。
 
 ## 變更紀錄
+
+- 規格澄清（#1064）：既有預建角色不覆寫原則保留；只對已知舊版預設集合套用負責人指定的精確補權例外，依[第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)。
 
 - 狀態更新（#983，協調者判斷，非負責人裁定）：計畫 T0～T11 已全部合併、#884 真後端走查通過，狀態由「已凍結」改為「已完成」並同步規格索引；#550 未定案不擋完成（見 CMV-Q19），不改任何需求或 AC。
 
