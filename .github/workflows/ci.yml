@@ -75,6 +75,13 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: make setup-backend
+      # 後端契約測試會用 Vite 載入產品 TypeScript，需保留完整 setup 前提。
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
       - run: make check-sqlite-shard INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
 
   backend-postgres:
@@ -120,6 +127,13 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: make setup-backend
+      # 後端契約測試會用 Vite 載入產品 TypeScript，需保留完整 setup 前提。
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
       - run: >-
           make check-postgres-shard
           INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
