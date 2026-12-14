@@ -722,7 +722,7 @@ describe('出路與 404（#480）', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這個頁面' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/projects',
     )
@@ -740,7 +740,7 @@ describe('出路與 404（#480）', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這個頁面' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/',
     )

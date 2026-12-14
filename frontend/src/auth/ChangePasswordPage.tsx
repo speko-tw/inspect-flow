@@ -32,6 +32,7 @@ import { isSafeRedirectPath } from './safeRedirect'
 import { useCurrentUser } from './useCurrentUser'
 import { FormErrorSummary, FormField, FormGroup } from '../components'
 import { outageErrorMessage } from '../http'
+import { Notice } from '../ui/Notice'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
 
 // AUT-R04：新密碼長度必須介於 8～128 個字元（含兩端），以 Unicode
@@ -88,6 +89,7 @@ export default function ChangePasswordPage() {
     'current' | 'new' | 'confirmation' | 'form' | null
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const [serverError, setServerError] = useState(false)
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
     Boolean(currentPassword || newPassword || confirmPassword),
   )
@@ -102,10 +104,31 @@ export default function ChangePasswordPage() {
     document.getElementById(fieldIds[errorField])?.focus()
   }, [errorAttempt, errorField])
 
+  /** UDS-R32：僅清除通過原驗證的當欄錯誤，後端結果留待再次送出。 */
+  function revalidate(
+    field: 'current' | 'new' | 'confirmation',
+    value: string,
+  ) {
+    if (errorField !== field) return
+    if (serverError) {
+      setError((message) =>
+        message?.includes('待驗證') ? message : `${message}（待驗證）`,
+      )
+      return
+    }
+    const valid =
+      value !== '' && (field !== 'confirmation' || value === newPassword)
+    if (valid) {
+      setError(null)
+      setErrorField(null)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
     setSuccess(null)
+    setServerError(false)
     setErrorField(null)
 
     if (currentPassword === '') {
@@ -155,6 +178,7 @@ export default function ChangePasswordPage() {
         }),
       )
     } catch (caught) {
+      setServerError(true)
       const code = caught instanceof ApiError ? caught.code : undefined
       // UDS-R40：代理維護（未儲存）或上游中斷（可能未完成）。
       const outage = outageErrorMessage(caught)
@@ -258,11 +282,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 required
+                aria-required="true"
                 value={currentPassword}
                 onChange={(event) => {
                   setCurrentPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('current', event.target.value)
                 }}
               />
             )}
@@ -285,11 +309,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
+                aria-required="true"
                 value={newPassword}
                 onChange={(event) => {
                   setNewPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('new', event.target.value)
                 }}
               />
             )}
@@ -309,11 +333,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
+                aria-required="true"
                 value={confirmPassword}
                 onChange={(event) => {
                   setConfirmPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('confirmation', event.target.value)
                 }}
               />
             )}
@@ -332,11 +356,7 @@ export default function ChangePasswordPage() {
             {error}
           </FormError>
         ) : null}
-        {success && !forced && (
-          <p className="notice-success" role="status">
-            {success}
-          </p>
-        )}
+        {success && !forced && <Notice>{success}</Notice>}
         <FormSubmitButton className="btn-primary">變更密碼</FormSubmitButton>
       </Form>
       <div className="settings-logout">

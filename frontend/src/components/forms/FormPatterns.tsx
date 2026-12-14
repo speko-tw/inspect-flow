@@ -6,6 +6,7 @@ import '../../styles/form-patterns.css'
 /** 讓表單欄位能一致傳入識別與無障礙錯誤狀態。 */
 export type FormFieldControlProps = {
   id: string
+  'aria-required'?: true
   'aria-invalid'?: true
   'aria-describedby'?: string
 }
@@ -75,6 +76,7 @@ export function FormField({
       </label>
       {children({
         id: inputId,
+        'aria-required': required ? true : undefined,
         'aria-invalid': error ? true : undefined,
         'aria-describedby': describedBy || undefined,
       })}
