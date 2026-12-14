@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { getLayerBox } from '../../evidence/layerGeometry'
+import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
 import { FormError } from '../../ui/Form'
 import { revealElement } from '../../ui/reveal'
@@ -77,6 +78,7 @@ export function PhotoEditor({
   confirmLabel = '下一步：歸屬與註記',
   stepLabel = '1／2',
   allowLayerChange = true,
+  confirmation,
 }: {
   source: ImageSource
   labels: LayerLabels
@@ -90,6 +92,11 @@ export function PhotoEditor({
   confirmLabel?: string
   stepLabel?: string
   allowLayerChange?: boolean
+  /**
+   * 捨棄確認等需要先回答的頁內確認；有值時顯示在底部列正上方，
+   * 底部列停用並提示「請先回答上方的確認」（UDS-R24）。
+   */
+  confirmation?: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null)
   // 初次伺服器驗證失敗時保留 FormError 的焦點，不讓標題搶回焦點。
@@ -195,20 +202,6 @@ export function PhotoEditor({
           {stepLabel}
         </span>
       </h2>
-      <div className="evidence-editor-bar">
-        <Button disabled={busy} onClick={onCancel} type="button">
-          取消
-        </Button>
-        <Button
-          loading={busy}
-          loadingText="處理中…"
-          onClick={onConfirm}
-          type="button"
-          variant="primary"
-        >
-          {confirmLabel}
-        </Button>
-      </div>
       <div className="evidence-editor-body">
         <div className="evidence-stage">
           <canvas
@@ -256,7 +249,7 @@ export function PhotoEditor({
           >
             旋轉 90°
           </Button>
-          <button
+          <Button
             className="evidence-compare-button"
             disabled={busy}
             onBlur={() => setComparing(false)}
@@ -278,11 +271,14 @@ export function PhotoEditor({
             type="button"
           >
             按住比較編修前
-          </button>
+          </Button>
+        </div>
+        <div className="evidence-actions">
           <Button
             disabled={nothingToReset || busy}
             onClick={() => onChange({ ...state, rotation: 0, brightness: 0 })}
             type="button"
+            variant="text"
           >
             重設旋轉與亮度
           </Button>
@@ -375,6 +371,34 @@ export function PhotoEditor({
           </FormError>
         )}
       </div>
+      {confirmation}
+      {confirmation && (
+        <p className="evidence-bar-reason" id="evidence-editor-reason">
+          請先回答上方的確認
+        </p>
+      )}
+      <BottomBar aria-label="照片操作" className="evidence-bar">
+        <Button
+          disabled={busy || Boolean(confirmation)}
+          onClick={onCancel}
+          type="button"
+        >
+          取消
+        </Button>
+        <Button
+          aria-describedby={
+            confirmation ? 'evidence-editor-reason' : undefined
+          }
+          disabled={Boolean(confirmation)}
+          loading={busy}
+          loadingText="處理中…"
+          onClick={onConfirm}
+          type="button"
+          variant="primary"
+        >
+          {confirmLabel}
+        </Button>
+      </BottomBar>
     </section>
   )
 }

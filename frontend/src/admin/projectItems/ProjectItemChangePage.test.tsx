@@ -225,9 +225,7 @@ describe('ProjectItemChangePage', () => {
       expect(dialog).not.toHaveClass('confirm-box-modal')
       await waitFor(() =>
         expect(
-          within(dialog).getByRole('heading', {
-            name: '儲存前確認是否重新查核',
-          }),
+          within(dialog).getByRole('button', { name: '取消' }),
         ).toHaveFocus(),
       )
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
@@ -304,7 +302,7 @@ describe('ProjectItemChangePage', () => {
       screen.getByText(/二樓東側.*已完成任務退回進行中/),
     ).toHaveTextContent('尚未填寫結果，直接改用新標準')
     expect(
-      screen.getByText('任務尚未填寫結果，直接改用新標準。'),
+      screen.getByText('這個任務尚未填寫結果，將直接改用新標準。'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/已標記作廢/)).toBeNull()
     expect(screen.getByText(/草稿任務已更新為新內容/)).toBeInTheDocument()
@@ -313,12 +311,12 @@ describe('ProjectItemChangePage', () => {
   })
 
   const retainedResultText = [
-    '舊結果與照片會保留可查，標示「標準變更作廢」，',
-    '任務需要重新查核。',
+    '舊結果與照片會保留並標示「標準變更作廢」；',
+    '這個任務需要重新查核。',
   ].join('')
 
   it.each([
-    ['無照片也無結果', false, '任務尚未填寫結果，直接改用新標準。'],
+    ['無照片也無結果', false, '這個任務尚未填寫結果，將直接改用新標準。'],
     ['只有照片', true, retainedResultText],
     ['已有結果與照片', true, retainedResultText],
   ] as const)(
@@ -359,8 +357,8 @@ describe('ProjectItemChangePage', () => {
     expect(
       await screen.findByText(
         [
-          '已有照片或結果的任務：舊結果與照片會保留可查，',
-          '標示「標準變更作廢」，任務需要重新查核；',
+          '已有照片或結果的任務：舊結果與照片會保留並標示「標準變更作廢」；',
+          '這個任務需要重新查核；',
           '尚未填寫結果的任務：直接改用新標準。',
         ].join(''),
       ),
@@ -375,7 +373,7 @@ describe('ProjectItemChangePage', () => {
     renderPage(api)
     await confirm('yes')
     expect(
-      await screen.findByText('任務尚未填寫結果，直接改用新標準。'),
+      await screen.findByText('這個任務尚未填寫結果，將直接改用新標準。'),
     ).toBeInTheDocument()
     const resultSection = screen
       .getByRole('heading', { name: '修改結果' })
@@ -688,7 +686,11 @@ describe('ProjectItemChangePage', () => {
     fireEvent.submit(form)
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toBeInTheDocument()
-    await waitFor(() => expect(dialog.querySelector('h2')).toHaveFocus())
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: '取消' }),
+      ).toHaveFocus(),
+    )
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     expect(api.update).not.toHaveBeenCalled()
   })
@@ -1197,6 +1199,63 @@ describe('ProjectItemChangePage numeric standard display (#482)', () => {
 })
 
 describe('ProjectItemChangePage double submit and IME Enter (#507)', () => {
+  it('確認期間停用原儲存並阻擋表單重送，取消後恢復', async () => {
+    const api = apiWith()
+    renderPage(api)
+    const title = await screen.findByLabelText('查核項目名稱')
+    expect(title).toBeRequired()
+    expect(title).toHaveAttribute('aria-required', 'true')
+    const form = title.closest('form') as HTMLFormElement
+    const save = screen.getByRole('button', { name: '儲存變更' })
+    fireEvent.click(save)
+    const dialog = await screen.findByRole('dialog')
+    expect(save).toBeDisabled()
+    fireEvent.submit(form)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(api.update).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('送出期間呈現忙碌並停用同交易取消，仍只送出一次', async () => {
+    const gate = deferred<ProjectItemChangeResult>()
+    const api = apiWith({ update: vi.fn(() => gate.promise) })
+    renderPage(api)
+    const title = await screen.findByLabelText('查核項目名稱')
+    fireEvent.change(title, { target: { value: '新版檢查項目' } })
+    const form = title.closest('form') as HTMLFormElement
+    const save = screen.getByRole('button', { name: '儲存變更' })
+    fireEvent.click(save)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(
+      within(dialog).getByRole('radio', {
+        name: reinspectChoice,
+      }),
+    )
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: '確認儲存',
+      }),
+    )
+    expect(save).toBeDisabled()
+    expect(save).toHaveAttribute('aria-busy', 'true')
+    expect(save).toHaveTextContent('正在儲存查核項目…')
+    for (const cancel of screen.getAllByRole('link', {
+      name: '返回專案查核項目',
+    })) {
+      expect(cancel).toHaveAttribute('aria-disabled', 'true')
+      fireEvent.click(cancel)
+    }
+    fireEvent.submit(form)
+    expect(api.update).toHaveBeenCalledTimes(1)
+    gate.resolve(changed)
+    await screen.findByText(/二樓東側.*已完成任務退回進行中/)
+    expect(api.update).toHaveBeenCalledTimes(1)
+    expect(save).toHaveAttribute('aria-busy', 'false')
+  })
+
   it('saves once when the confirm button is clicked twice', async () => {
     const gate = deferred<ProjectItemChangeResult>()
     const api = apiWith({ update: vi.fn(() => gate.promise) })

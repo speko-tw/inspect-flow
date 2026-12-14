@@ -73,6 +73,8 @@ export type ConfirmBoxProps = {
   confirmLabel: string
   busy?: boolean
   confirmDisabled?: boolean
+  /** UDS-R27：停用原因放在操作列上方，並由確認鈕描述關聯。 */
+  confirmDisabledReason?: string
   /** 只保留取消及內容中的自訂操作，不接受隱含的確認送出。 */
   hideConfirm?: boolean
   onCancel: () => void
@@ -104,12 +106,14 @@ export function ConfirmBox({
   confirmLabel,
   busy = false,
   confirmDisabled = false,
+  confirmDisabledReason,
   hideConfirm = false,
   onCancel,
   onConfirm,
   children,
 }: ConfirmBoxProps) {
   const headingId = useId()
+  const disabledReasonId = useId()
   const localRoot = useRef<HTMLElement | null>(null)
   const localCancel = useRef<HTMLButtonElement | null>(null)
   const localHeading = useRef<HTMLHeadingElement | null>(null)
@@ -214,6 +218,11 @@ export function ConfirmBox({
         {children}
         {confirmError ? <FormError>{confirmError}</FormError> : null}
       </div>
+      {confirmDisabled && confirmDisabledReason && (
+        <p className="field-hint" id={disabledReasonId}>
+          {confirmDisabledReason}
+        </p>
+      )}
       <div className="confirm-box-actions">
         <button
           disabled={busy}
@@ -229,6 +238,11 @@ export function ConfirmBox({
         {!hideConfirm && (
           <button
             className={variant === 'danger' ? 'btn-danger' : 'btn-primary'}
+            aria-describedby={
+              confirmDisabled && confirmDisabledReason
+                ? disabledReasonId
+                : undefined
+            }
             disabled={busy || confirmDisabled}
             onClick={asForm ? undefined : confirm}
             type={asForm ? 'submit' : 'button'}
