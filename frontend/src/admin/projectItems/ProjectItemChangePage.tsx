@@ -839,7 +839,7 @@ export default function ProjectItemChangePage({
       <h2 id="project-item-heading">修改專案查核項目</h2>
       {readOnly && (
         <p className="notice-info" role="status">
-          唯讀瀏覽
+          唯讀查看
         </p>
       )}
       {error && !preview && (

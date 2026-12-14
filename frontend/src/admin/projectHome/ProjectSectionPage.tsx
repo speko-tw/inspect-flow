@@ -25,6 +25,7 @@ const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   zones: PAGE_TITLES.projectZones,
   planning: PAGE_TITLES.projectPlanning,
   progress: PAGE_TITLES.projectProgress,
+  report: PAGE_TITLES.projectReport,
 }
 
 /**

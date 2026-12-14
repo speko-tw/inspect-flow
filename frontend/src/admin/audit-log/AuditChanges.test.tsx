@@ -105,6 +105,21 @@ it('重設臨時密碼只說明事件，不顯示敏感內容', () => {
   expect(screen.queryByText('這次沒有可顯示的欄位變更。')).toBeNull()
 })
 
+it('外部協作資格快照以人員用語標示固定欄位', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ is_external_allowed: false }}
+      after={{ is_external_allowed: true }}
+    />,
+  )
+
+  const row = screen.getByRole('row', { name: /外部協作人員可用/ })
+  expect(row).toHaveTextContent('否')
+  expect(row).toHaveTextContent('是')
+  expect(screen.queryByText('外部協作帳號可用')).toBeNull()
+})
+
 it('本人更改非臨時密碼時使用符合事件語意的說明', () => {
   render(
     <AuditChanges

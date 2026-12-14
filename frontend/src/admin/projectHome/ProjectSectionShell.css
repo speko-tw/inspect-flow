@@ -52,6 +52,14 @@
   border-bottom: 3px solid transparent;
   white-space: nowrap;
 }
+.project-home-layout .project-section-disabled {
+  flex: none;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-secondary);
+  opacity: 0.65;
+  white-space: nowrap;
+}
 .project-home-layout .project-section-nav a[aria-current='page'] {
   border-bottom-color: var(--color-selection);
   background: var(--color-selected-bg);

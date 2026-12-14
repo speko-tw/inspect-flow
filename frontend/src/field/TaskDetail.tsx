@@ -245,7 +245,7 @@ export default function TaskDetail({
                 setRetry((value) => value + 1)
               }}
             >
-              重試
+              重新載入
             </Button>
           )}
           {error === 'missing' ? (

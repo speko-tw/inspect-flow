@@ -8,6 +8,7 @@ import {
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { ACCOUNT_LABEL } from '../../layout/navigationLabels'
+import { PAGE_TITLES } from '../../terms'
 import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
@@ -190,7 +191,7 @@ function PeopleRoute({
 
   // ADM-R56：委派不包含建立帳號，直接開網址也不能載入精靈選項。
   if (isCreateRoute && !user.is_admin) {
-    return <AccessDeniedPage message="新增帳號只有系統管理者能操作。" />
+    return <AccessDeniedPage message="新增人員只有系統管理員能操作。" />
   }
   // ADM-R56：只有載入遭拒才整頁提示；寫入失敗保留密碼與重試流程。
   if (accessDenied) return <AccessDeniedPage />
@@ -243,13 +244,21 @@ function PeopleRoute({
       ) : (
         <UnsavedLeaveBox guard={pageGuard} />
       )}
+      {user.is_admin && (
+        <nav aria-label="人員與公司管理" className="admin-sub-navigation">
+          <Link to={listPath}>人員</Link>
+          <Link to={ROUTES.adminCompanies.path}>公司</Link>
+          <Link to={ROUTES.adminWorkCategories.path}>工項類別</Link>
+          <Link to={ROUTES.adminRoles.path}>專案角色</Link>
+        </nav>
+      )}
       {!personId && (
         <h1 id="people-heading">
-          {createWizardOpen ? '新增帳號' : ACCOUNT_LABEL}
+          {createWizardOpen ? PAGE_TITLES.personNew : ACCOUNT_LABEL}
         </h1>
       )}
       {personId || createWizardOpen ? (
-        <BackLink to={listPath}>返回帳號清單</BackLink>
+        <BackLink to={listPath}>返回人員清單</BackLink>
       ) : user.is_admin ? (
         <Link
           className="btn btn-primary"
@@ -258,13 +267,13 @@ function PeopleRoute({
             search: location.search,
           }}
         >
-          新增帳號
+          {PAGE_TITLES.personNew}
         </Link>
       ) : null}
       {created && (
-        <section aria-label="建立完成" className="account-created-result">
+        <section aria-label="新增完成" className="account-created-result">
           <Notice>
-            <h2>已建立帳號：{created.name_zh || created.username}</h2>
+            <h2>已新增人員：{created.name_zh || created.username}</h2>
           </Notice>
           <p>帳號：{created.username}</p>
           <div className="notice notice-warning" role="status">
@@ -442,7 +451,7 @@ function DelegatedPeopleList({
             key,
             items: [],
             cursor: null,
-            error: '目前無法載入帳號清單，請重試。',
+            error: '目前無法載入人員清單，請重新載入。',
           }),
       )
     return () => {
@@ -468,7 +477,7 @@ function DelegatedPeopleList({
     } catch {
       setResult((current) => ({
         ...current,
-        error: '目前無法載入更多帳號，請重試。',
+        error: '目前無法載入更多人員，請重新載入。',
       }))
     } finally {
       setLoadingMore(false)

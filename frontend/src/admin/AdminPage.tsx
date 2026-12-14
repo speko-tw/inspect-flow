@@ -18,12 +18,13 @@ import {
 } from '../auth/landing'
 import { useCurrentUser } from '../auth/useCurrentUser'
 import ChangePasswordPage from '../auth/ChangePasswordPage'
+import WelcomePage from '../auth/WelcomePage'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import { useUnsavedNavigationGuard } from '../ui/navigation'
 import AppHeader, { memberNavItems } from '../layout/AppHeader'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
-import { NAV_LABELS, PAGE_TITLES } from '../layout/navigationLabels'
+import { NAV_LABELS } from '../layout/navigationLabels'
 import {
   canAccessRoute,
   nestedRoutePath,
@@ -40,9 +41,9 @@ import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
+import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import ProjectsPage from './projects/ProjectsPage'
 import { projectItemApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
@@ -448,7 +449,7 @@ function AdminPageContent() {
               tabIndex={-1}
             >
               {temporaryPassword.source === 'created'
-                ? `已建立帳號：${passwordRecipient}`
+                ? `已新增人員：${passwordRecipient}`
                 : `已重設${passwordRecipient}的臨時密碼`}
             </h1>
             <p>帳號：{temporaryPassword.username}</p>
@@ -464,6 +465,7 @@ function AdminPageContent() {
           </TemporaryPasswordResult>
         ) : (
           <Routes>
+            <Route path={ROUTES.welcome.path} element={<WelcomePage />} />
             <Route
               index
               element={
@@ -549,7 +551,16 @@ function AdminPageContent() {
             </Route>
             <Route
               path={nestedRoutePath(ROUTES.adminProjects, ROUTES.adminShell)}
-              element={<ProjectsPage />}
+              element={
+                <MyProjectsPage
+                  canCreateProject={user.can_create_project}
+                  isSystemAdmin
+                  canManageProjectList={canAccessRoute(
+                    user,
+                    ROUTES.projectListManage,
+                  )}
+                />
+              }
             />
             <Route
               element={<ProjectCreatePage />}
@@ -566,6 +577,13 @@ function AdminPageContent() {
                   <AuditLogPage />
                 </AdminRouteSuspense>
               }
+            />
+            <Route
+              path={nestedRoutePath(
+                ROUTES.projectListManage,
+                ROUTES.adminShell,
+              )}
+              element={<ProjectsPage />}
             />
             {PROJECT_ROUTES}
             <Route
@@ -637,22 +655,13 @@ function MemberAdminShell({
     <div className="app-shell">
       <AppHeader
         navItems={memberNavigationItems(user, dashboardAccess)}
-        managementItems={
-          canManageAccounts
-            ? [
-                {
-                  to: ROUTES.adminPeople.path.replace('/:personId?', ''),
-                  label: PAGE_TITLES.account,
-                },
-              ]
-            : []
-        }
-        navLabel="管理功能"
+        navLabel="全站導覽"
         user={user}
       />
       <main>
         {typeof notice === 'string' && <Notice>{notice}</Notice>}
         <Routes>
+          <Route path={ROUTES.welcome.path} element={<WelcomePage />} />
           <Route
             index
             element={
@@ -668,7 +677,13 @@ function MemberAdminShell({
             element={
               // 專案查閱權限可進入唯讀清單，不改變現場帳號的首頁落點。
               canAccessRoute(user, ROUTES.adminProjects) ? (
-                <MyProjectsPage canCreateProject={user.can_create_project} />
+                <MyProjectsPage
+                  canCreateProject={user.can_create_project}
+                  canManageProjectList={canAccessRoute(
+                    user,
+                    ROUTES.projectListManage,
+                  )}
+                />
               ) : (
                 <AccessDeniedPage />
               )
@@ -691,6 +706,16 @@ function MemberAdminShell({
           <Route
             path={nestedRoutePath(ROUTES.dashboard, ROUTES.adminShell)}
             element={<DashboardRoute access={dashboardAccess} user={user} />}
+          />
+          <Route
+            path={nestedRoutePath(ROUTES.projectListManage, ROUTES.adminShell)}
+            element={
+              canAccessRoute(user, ROUTES.projectListManage) ? (
+                <ProjectsPage />
+              ) : (
+                <AccessDeniedPage />
+              )
+            }
           />
           {PROJECT_ROUTES}
           {canAccessRoute(user, ROUTES.templateSaveFromProject) && (

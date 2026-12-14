@@ -153,7 +153,7 @@ function ResultsContent({
         }
       },
       () => {
-        if (active) setError('結果載入失敗，請重試。')
+        if (active) setError('結果載入失敗，請重新載入。')
       },
     )
     return () => {
@@ -266,7 +266,7 @@ function ResultsContent({
         <Notice variant="error" autoReveal={false}>
           {error}
           <button onClick={() => setVersion((old) => old + 1)} type="button">
-            重試
+            重新載入
           </button>
         </Notice>
       )}

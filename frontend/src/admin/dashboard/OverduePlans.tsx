@@ -99,7 +99,7 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
       )}
       {failed && (
         <Notice variant="error" autoReveal={interacted}>
-          <p>查核逾期載入失敗，請重試。</p>
+          <p>查核逾期載入失敗，請重新載入。</p>
           <button
             type="button"
             className="btn"

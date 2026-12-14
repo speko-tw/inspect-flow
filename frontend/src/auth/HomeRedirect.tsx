@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
 import { fetchCurrentUser } from './api'
-import { landingPath } from './landing'
+import { resolveLandingPath } from './landing'
 
 type Status =
   { kind: 'loading' } | { kind: 'error' } | { kind: 'redirect'; to: string }
@@ -19,11 +19,11 @@ export default function HomeRedirect() {
     let cancelled = false
 
     fetchCurrentUser()
-      .then((user) => {
+      .then(async (user) => {
         if (!cancelled) {
           setStatus({
             kind: 'redirect',
-            to: user === null ? '/login' : landingPath(user),
+            to: user === null ? '/login' : await resolveLandingPath(user),
           })
         }
       })

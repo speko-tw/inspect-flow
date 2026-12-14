@@ -25,8 +25,12 @@ function projectTemplatePath(projectId: string): string {
  */
 export default function MyProjectsPage({
   canCreateProject = false,
+  isSystemAdmin = false,
+  canManageProjectList = false,
 }: {
   canCreateProject?: boolean
+  isSystemAdmin?: boolean
+  canManageProjectList?: boolean
 }) {
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -61,6 +65,11 @@ export default function MyProjectsPage({
           新增專案
         </Link>
       )}
+      {canManageProjectList && (
+        <Link className="btn" to={ROUTES.projectListManage.path}>
+          專案管理
+        </Link>
+      )}
       {state.kind === 'loading' && <p role="status">載入專案中…</p>}
       {state.kind === 'error' && (
         <div>
@@ -77,11 +86,18 @@ export default function MyProjectsPage({
         </div>
       )}
       {state.kind === 'ready' && state.projects.length === 0 && (
-        <p>
-          {canCreateProject
-            ? '你還沒有參與的專案，可新增專案。'
-            : '目前沒有可檢視的專案。請聯絡系統管理者，將你加入專案。'}
-        </p>
+        <>
+          <p>
+            {canCreateProject
+              ? '你還沒有參與的專案，可新增專案。'
+              : '目前沒有可查看的專案。請聯絡系統管理員，將你加入專案。'}
+          </p>
+          {isSystemAdmin && (
+            <Link className="btn btn-emphasis" to={ROUTES.dashboardIndex.path}>
+              前往全部專案
+            </Link>
+          )}
+        </>
       )}
       {state.kind === 'ready' && state.projects.length > 0 && (
         <div className="project-workspace-grid">

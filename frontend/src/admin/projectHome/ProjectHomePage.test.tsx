@@ -263,7 +263,7 @@ describe('project home', () => {
   it.each([
     ['add_members', '加入專案成員'],
     ['add_inspection_items', '新增查核項目'],
-    ['create_plan', '建立第一個計畫'],
+    ['create_plan', '新增第一份查核計畫'],
     ['dispatch_draft_tasks', '完成草稿任務並派出'],
   ] as const)('外部協作看不到「%s」的寫入入口', async (step, label) => {
     mocks.getProject.mockResolvedValue(project)
@@ -291,9 +291,7 @@ describe('project home', () => {
     expect(
       screen.queryByRole('link', { name: `前往${label}` }),
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: '成員' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
   })
 
   it.each([
@@ -411,7 +409,7 @@ describe('project home', () => {
     fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '計畫與任務' }),
+      await screen.findByRole('heading', { name: '查核計畫' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -423,8 +421,8 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    fireEvent.click(screen.getByRole('link', { name: '計畫與任務' }))
-    await screen.findByRole('heading', { name: '計畫與任務' })
+    fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
+    await screen.findByRole('heading', { name: '查核計畫' })
     fireEvent.click(screen.getByRole('link', { name: '成員' }))
 
     await waitFor(() =>
@@ -468,7 +466,7 @@ describe('project home', () => {
     resolveSummary(summary())
 
     expect(
-      await screen.findByRole('heading', { name: '計畫與任務' }),
+      await screen.findByRole('heading', { name: '查核計畫' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -525,10 +523,10 @@ describe('project home', () => {
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     vi.setSystemTime(new Date(30_001))
-    fireEvent.click(screen.getByRole('link', { name: '計畫與任務' }))
+    fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
 
     expect(
-      await screen.findByRole('heading', { name: '計畫與任務' }),
+      await screen.findByRole('heading', { name: '查核計畫' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
@@ -547,7 +545,7 @@ describe('project home', () => {
     fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '計畫與任務' }),
+      await screen.findByRole('heading', { name: '查核計畫' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
@@ -578,10 +576,10 @@ describe('project home', () => {
   })
 
   it.each([
-    ['/projects/project-1', '專案首頁'],
+    ['/projects/project-1', '概況'],
     ['/projects/project-1/members', '成員'],
     ['/projects/project-1/inspection-items', '查核項目'],
-    ['/projects/project-1/planning', '計畫與任務'],
+    ['/projects/project-1/planning', '查核計畫'],
   ])('marks only %s as the current project section', async (path, label) => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(summary())
@@ -605,11 +603,9 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(
-      screen.queryByRole('link', { name: '成員' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '查核項目' })).toBeVisible()
-    expect(screen.getByRole('link', { name: '計畫與任務' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
     expect(
       screen.queryByRole('link', { name: '進度' }),
     ).not.toBeInTheDocument()
@@ -622,12 +618,11 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(screen.getByRole('link', { name: '分區' })).toBeVisible()
     expect(screen.getByRole('link', { name: '進度' })).toHaveAttribute(
       'href',
       '/projects/project-1/progress',
     )
-    expect(screen.getByRole('link', { name: '計畫與任務' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
   })
 
   it('hides the zones section without zone read or manage permission', async () => {
@@ -649,7 +644,7 @@ describe('project home', () => {
   it.each([
     ['add_members', '加入專案成員', '前往加入專案成員'],
     ['add_inspection_items', '新增查核項目', '前往新增查核項目'],
-    ['create_plan', '建立第一個計畫', '前往建立第一個計畫'],
+    ['create_plan', '新增第一份查核計畫', '前往新增查核計畫'],
     ['dispatch_draft_tasks', '完成草稿任務並派出', '前往完成草稿任務並派出'],
     ['complete_reinspection', '追蹤任務進度', '前往追蹤任務進度'],
   ] as const)('uses primary step %s', async (code, label, action) => {
@@ -820,9 +815,7 @@ describe('project home', () => {
       has_field_access: true,
     })
 
-    expect(
-      await screen.findByRole('heading', { name: '專案首頁' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
     expect(screen.getByText('無權查看任務')).toBeVisible()
     expect(screen.queryByText('Field 工作台')).not.toBeInTheDocument()
   })
@@ -923,16 +916,16 @@ describe('project home', () => {
 
     renderAt()
     const button = await screen.findByRole('button', {
-      name: '切換專案頁面，目前在專案首頁',
+      name: '切換專案頁面，目前在概況',
     })
-    expect(button).toHaveTextContent('專案首頁 ▾')
+    expect(button).toHaveTextContent('概況 ▾')
     fireEvent.click(button)
 
-    expect(button).toHaveTextContent('專案首頁 ▴')
+    expect(button).toHaveTextContent('概況 ▴')
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(
       screen
-        .getAllByRole('link', { name: '計畫與任務' })
+        .getAllByRole('link', { name: '查核計畫' })
         .some(
           (link) =>
             link.getAttribute('href') === '/projects/project-1/planning',

@@ -8,7 +8,7 @@ import { UnsavedLeaveBox } from '../../../ui/navigation'
 import type { UnsavedNavigationGuard } from '../../../ui/navigation'
 
 /**
- * 建立計畫表單（名稱必填、預定查完日選填）。
+ * 新增查核計畫表單（名稱必填、預定查完日選填）。
  * 拆出來是因為它只需要兩個欄位值與共用的回饋控制；送出流程需要
  * 導頁與離頁防護，所以交給主頁的 `onSubmit` 處理。
  */
@@ -117,8 +117,8 @@ export function PlanCreateForm({
       <UnsavedLeaveBox guard={leaveGuard} />
       <PlanningFormActions
         onCancel={onCancel}
-        submitLabel="建立計畫"
-        loadingText="建立中…"
+        submitLabel="新增查核計畫"
+        loadingText="新增中…"
         busy={busy}
         confirming={confirming}
       />

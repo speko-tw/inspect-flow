@@ -35,8 +35,8 @@ const STEP_CONTENT: Record<
     suffix: '/inspection-items',
   },
   create_plan: {
-    label: '建立第一個計畫',
-    action: '前往建立第一個計畫',
+    label: '新增第一份查核計畫',
+    action: '前往新增查核計畫',
     suffix: '/planning',
   },
   dispatch_draft_tasks: {
@@ -210,7 +210,7 @@ export default function ProjectHomePage() {
       viewerPermissions={summary?.viewer_permission_codes ?? []}
     >
       <section aria-labelledby="project-home-heading">
-        <h2 id="project-home-heading">專案首頁</h2>
+        <h2 id="project-home-heading">概況</h2>
         {projectNotice && (
           <p className="notice-success" ref={noticeRef} role="status">
             {projectNotice}

@@ -196,10 +196,9 @@ describe('今日任務首頁', () => {
       within(banner).getByRole('button', { name: '示範查核員 ▾' }),
     )
     expect(within(banner).getByRole('button', { name: '登出' })).toBeVisible()
-    expect(within(banner).getByRole('link', { name: '任務' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    expect(
+      within(banner).getByRole('link', { name: '我的任務' }),
+    ).toHaveAttribute('aria-current', 'page')
   })
 
   it('兩種權限都有的帳號可從現場頁回我的專案；純現場沒有（#480）', async () => {
@@ -208,14 +207,13 @@ describe('今日任務首頁', () => {
       vi.fn(async () => Response.json({ items: [], next_cursor: null })),
     )
     const mixed = renderPage({ user: { has_project_access: true } })
-    expect(await screen.findByRole('link', { name: '專案' })).toHaveAttribute(
-      'href',
-      '/projects',
-    )
+    expect(
+      await screen.findByRole('link', { name: '我的專案' }),
+    ).toHaveAttribute('href', '/projects')
     mixed.unmount()
     renderPage()
     await screen.findByRole('heading', { name: '全部任務' })
-    expect(screen.queryByRole('link', { name: '專案' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
   })
 
   it('範本管理權限在頂端列與無權限區塊各有入口，兩種權限都有就都顯示（#480）', async () => {
@@ -243,7 +241,7 @@ describe('今日任務首頁', () => {
     expect(
       await screen.findByRole('link', { name: '回到我的首頁' }),
     ).toHaveAttribute('href', '/projects')
-    expect(screen.getByRole('link', { name: '專案' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '我的專案' })).toHaveAttribute(
       'href',
       '/projects',
     )
@@ -439,7 +437,7 @@ describe('今日任務首頁', () => {
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
     expect(await screen.findByText('無法載入任務')).toBeInTheDocument()
     expect(screen.getByText('外牆查核任務')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     expect(
       await screen.findByRole('link', { name: /第二項目/ }),
     ).toBeInTheDocument()
@@ -573,7 +571,7 @@ describe('今日任務首頁', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
     expect(fetcher).not.toHaveBeenCalled()
   })
@@ -825,7 +823,7 @@ describe('開始查核後返回清單', () => {
   })
 })
 
-it('管理者沒有指派任務時預設全部，仍有共用管理選單與 Admin 標記', async () => {
+it('管理者沒有指派任務時預設全部，仍有管理頁入口與 Admin 標記', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'https://testserver')
     const mine = url.searchParams.get('assigned_to_me') === 'true'
@@ -842,8 +840,7 @@ it('管理者沒有指派任務時預設全部，仍有共用管理選單與 Adm
   expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
   expect(screen.getByRole('heading', { name: '全部任務' })).toBeVisible()
   expect(screen.getByText('Admin')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '管理 ▾' }))
-  expect(screen.getByRole('link', { name: '帳號' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '人員與公司' })).toHaveAttribute(
     'href',
     '/accounts',
   )
@@ -1355,7 +1352,7 @@ it('近期已完成顯示空狀態與載入錯誤重試', async () => {
     '無法載入近期已完成任務',
   )
   failCompleted = false
-  fireEvent.click(screen.getByRole('button', { name: '重試' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   expect(await screen.findByText('最近 14 天沒有已完成的任務。')).toBeVisible()
 })
 

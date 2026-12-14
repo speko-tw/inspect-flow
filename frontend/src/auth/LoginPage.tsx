@@ -67,7 +67,7 @@ export default function LoginPage() {
       const user = await login(account, password)
 
       const state = location.state as RedirectState | null
-      navigate(loginTarget(user, state?.from, previousSession()), {
+      navigate(await loginTarget(user, state?.from, previousSession()), {
         replace: true,
       })
     } catch (caught) {

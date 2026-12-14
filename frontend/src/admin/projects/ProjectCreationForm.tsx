@@ -378,7 +378,7 @@ export function ProjectCreationForm({
           disabled={saving || optionsLoading || Boolean(loadError)}
           type="submit"
         >
-          {saving ? '建立中…' : '新增專案'}
+          {saving ? '新增中…' : '新增專案'}
         </button>
       </div>
     </form>

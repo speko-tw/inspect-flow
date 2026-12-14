@@ -300,7 +300,7 @@ export function TemplateItemEditor({
       )}
       {readOnly && (
         <p className="tpl-hint muted-text">
-          以下內容是尚未儲存的草稿，僅供唯讀檢視。
+          以下內容是尚未儲存的草稿，僅供唯讀查看。
         </p>
       )}
       <fieldset className="tpl-editor-body" disabled={readOnly}>

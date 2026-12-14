@@ -1,6 +1,8 @@
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
 import { listAllPages, request } from '../api'
+export { listMyProjects } from '../../projects/myProjects'
+export type { MyProject } from '../../projects/myProjects'
 
 export interface ProjectWarning {
   code: string
@@ -223,23 +225,4 @@ export function personLabel(person: {
   return person.name_zh
     ? `${person.name_zh}（${person.username}）`
     : person.username
-}
-
-/** `GET /me/projects` 的一筆：我參與的專案（#290、#480）。 */
-export interface MyProject {
-  id: string
-  project_code: string
-  name: string
-  client_name: string
-  site_location: string
-  planned_start_date: string | null
-  planned_completion_date: string | null
-  role_names: string[]
-  /** 我在這個專案有內業權限碼；唯讀專案此值為 false。 */
-  has_office_access: boolean
-  can_apply_templates: boolean
-}
-
-export function listMyProjects(): Promise<MyProject[]> {
-  return request('/me/projects')
 }

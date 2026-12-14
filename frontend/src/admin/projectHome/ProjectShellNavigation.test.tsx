@@ -12,11 +12,11 @@ const permissions = [
   'inspection_task.read',
 ]
 const sections = [
-  ['home', '', '專案首頁'],
+  ['home', '', '概況'],
   ['members', '/members', '成員'],
   ['inspection-items', '/inspection-items', '查核項目'],
-  ['zones', '/zones', '分區'],
-  ['planning', '/planning', '計畫與任務'],
+  ['zones', '/zones', '查核項目'],
+  ['planning', '/planning', '查核計畫'],
   ['progress', '/progress', '進度'],
 ] as const
 
@@ -70,10 +70,10 @@ it.each(sections)(
     const breadcrumbs = screen.getByRole('navigation', { name: '麵包屑' })
     expect(
       within(breadcrumbs).getByRole('link', {
-        name: '專案清單',
+        name: '我的專案',
       }),
     ).toHaveAttribute('href', '/projects')
-    expect(screen.queryByRole('link', { name: '返回專案清單' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '返回我的專案' })).toBeNull()
     expect(container.querySelector('aside')).toBeNull()
   },
 )
@@ -84,16 +84,20 @@ function renderWithPath(path: string) {
 }
 
 it.each([
-  [[], ['專案首頁', '查核項目']],
-  [['project_member.manage'], ['專案首頁', '成員', '查核項目']],
-  [['project_zone.manage'], ['專案首頁', '查核項目']],
-  [['project_zone.read'], ['專案首頁', '查核項目', '分區']],
-  [['inspection_plan.read'], ['專案首頁', '查核項目', '計畫與任務']],
-  [['inspection_task.inspect'], ['專案首頁', '查核項目']],
-  [['inspection_task.read'], ['專案首頁', '查核項目', '進度']],
+  [[], ['概況', '報告', '查核項目', '成員']],
+  [['project_member.manage'], ['概況', '報告', '查核項目', '成員']],
+  [['project_zone.manage'], ['概況', '報告', '查核項目', '成員']],
+  [['project_zone.read'], ['概況', '報告', '查核項目', '成員']],
+  [['inspection_plan.read'], ['概況', '報告', '查核計畫', '查核項目', '成員']],
+  [['inspection_task.inspect'], ['概況', '報告', '查核項目', '成員']],
+  [['inspection_task.read'], ['概況', '進度', '報告', '查核項目', '成員']],
 ])('只顯示讀取摘要允許的區段：%j', (access, labels) => {
   open('/projects/project-1', access)
   const nav = screen.getByRole('navigation', { name: '專案區段' })
+  expect(within(nav).getByText('報告')).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
   expect(
     within(nav)
       .getAllByRole('link')
@@ -108,7 +112,7 @@ it('T19-1 深層任務切頁再點計畫分頁，一律回首頁且不帶舊查�
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   fireEvent.click(within(nav).getByRole('link', { name: '成員' }))
   await screen.findByText('/projects/project-1/members')
-  fireEvent.click(within(nav).getByRole('link', { name: '計畫與任務' }))
+  fireEvent.click(within(nav).getByRole('link', { name: '查核計畫' }))
   await screen.findByText('/projects/project-1/planning')
   expect(router.state.location.search).toBe('')
   expect(router.state.location.hash).toBe('')
@@ -117,7 +121,7 @@ it('T19-1 深層任務切頁再點計畫分頁，一律回首頁且不帶舊查�
   await act(() => router.navigate(1))
   expect(router.state.location.pathname).toBe('/projects/project-1/planning')
   // 已在分頁首頁再點同一分頁，也不恢復上次的任務畫面。
-  fireEvent.click(within(nav).getByRole('link', { name: '計畫與任務' }))
+  fireEvent.click(within(nav).getByRole('link', { name: '查核計畫' }))
   expect(router.state.location.pathname).toBe('/projects/project-1/planning')
 })
 
@@ -129,12 +133,12 @@ it('手機抽屜開啟後聚焦目前頁，Esc 關閉並還焦點；轉桌機不
   )
   open('/projects/project-1/planning/plan-1')
   const button = screen.getByRole('button', {
-    name: '切換專案頁面，目前在計畫與任務',
+    name: '切換專案頁面，目前在查核計畫',
   })
   expect(screen.queryByRole('navigation', { name: '專案區段' })).toBeNull()
   fireEvent.click(button)
   const nav = screen.getByRole('navigation', { name: '專案區段' })
-  expect(within(nav).getByRole('link', { name: '計畫與任務' })).toHaveFocus()
+  expect(within(nav).getByRole('link', { name: '查核計畫' })).toHaveFocus()
   fireEvent.keyDown(window, { key: 'Escape', isComposing: true })
   expect(button).toHaveAttribute('aria-expanded', 'true')
   fireEvent.keyDown(window, { key: 'Escape' })

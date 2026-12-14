@@ -2,12 +2,14 @@
 
 import {
   errorDetailStrings,
-  HttpError,
   httpErrorMessage,
   listAllPages as listAllHttpPages,
   request as httpRequest,
   type PageParams,
 } from '../http'
+import { ManagementApiError } from '../shared/managementApiError'
+
+export { ManagementApiError } from '../shared/managementApiError'
 
 export interface User {
   id: string
@@ -145,14 +147,6 @@ export interface BatchUserStatusInput {
   user_ids: string[]
   is_active: boolean
   restore?: BatchUserStatusItem[]
-}
-
-/** API 管理錯誤的 code 是錯誤 envelope 內的 `error.code`。 */
-export class ManagementApiError extends HttpError {
-  constructor(status: number, code?: string, details?: unknown) {
-    super(status, code, details)
-    this.name = 'ManagementApiError'
-  }
 }
 
 export function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -339,16 +333,16 @@ export function listActiveCompanyUsers(
 
 const ERROR_MESSAGES: Record<string, string> = {
   'role.external_in_use':
-    '目前有外部協作人員持有這個角色，不能取消「外部協作帳號可用」。請先移除他們的這個角色。',
+    '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。請先移除他們的這個角色。',
   'role.external_allowed_invalid':
-    '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作帳號可用」。',
+    '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作人員可用」。',
   'role.creator_role_requires_permissions':
     '這是新專案預設角色，必須保留「檢視專案」「調整專案」「管理專案成員與其角色」三項權限。',
 
   'request.validation_failed': '資料格式不正確，請檢查輸入內容。',
   'resource.not_found': '找不到這筆資料，請重新整理後再試。',
   'user.builtin_protected': '內建 admin 帳號不可修改或停用。',
-  'user.last_admin': '系統至少要保留一位啟用中的管理者。',
+  'user.last_admin': '系統至少要保留一位啟用中的系統管理員。',
   'user.account_expiry_passed': '外部帳號已到期，請先延長或清除到期日。',
   'user.restore_selection_invalid': '恢復項目已變動，請重新載入預覽。',
   'user.reactivation_required': '請使用恢復預覽選取要重新啟用的項目。',

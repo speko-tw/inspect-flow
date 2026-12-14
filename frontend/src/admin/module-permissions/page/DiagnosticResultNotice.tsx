@@ -12,7 +12,7 @@ function repairModulesLabel(diagnosticAction: string): string {
       ? '開通專案管理功能'
       : diagnosticAction === 'template'
         ? '開通範本管理權限'
-        : '開通建立專案權限'
+        : '開通新增專案權限'
 }
 
 /**

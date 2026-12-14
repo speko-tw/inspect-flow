@@ -337,7 +337,7 @@ function ProjectMembersSection({
       setRolesState(next)
       setRolesRefreshing(false)
     })
-    // 專案基本資料只給系統管理者看；專案身分由外層區段殼顯示，
+    // 專案基本資料只給系統管理員看；專案身分由外層區段殼顯示，
     // 內業不必為此多打一支需要別的權限的 API。
     if (isAdmin) track(getProject(projectId), setProjectState)
     return () => {
@@ -799,11 +799,11 @@ function ProjectMembersSection({
                 {isAdmin ? (
                   <p className="field-hint">
                     要加入新的人，請先到
-                    <Link to="/accounts">{ACCOUNT_LABEL}</Link>建立帳號。
+                    <Link to="/accounts">{ACCOUNT_LABEL}</Link>新增人員。
                   </p>
                 ) : (
                   <p className="field-hint">
-                    可加入尚未參與這個專案的成員；需要新增帳號請洽系統管理者。
+                    可加入尚未參與這個專案的成員；需要新增人員請洽系統管理員。
                   </p>
                 )}
               </>
@@ -847,10 +847,10 @@ function ProjectMembersSection({
                       {[
                         selectedCandidate.module_status.project_use
                           ? null
-                          : '尚未開通專案權限，請系統管理者或被委派者開通',
+                          : '尚未開通專案權限，請系統管理員或受委派人員開通',
                         selectedCandidate.module_status.inspection_use
                           ? null
-                          : '尚未開通查核權限，請系統管理者或被委派者開通',
+                          : '尚未開通查核權限，請系統管理員或受委派人員開通',
                       ]
                         .filter(Boolean)
                         .join('；')}
@@ -881,10 +881,10 @@ function ProjectMembersSection({
                       {isAdmin ? (
                         <>
                           請先到<Link to="/roles">角色</Link>
-                          建立角色，才能把人加入專案。
+                          新增角色，才能把人加入專案。
                         </>
                       ) : (
-                        '還沒有可指派的角色，請洽系統管理者建立。'
+                        '還沒有可指派的角色，請洽系統管理員新增。'
                       )}
                     </p>
                   </>
@@ -994,7 +994,7 @@ function ProjectMembersSection({
             <div className="member-empty">
               <p>目前沒有成員。</p>
               <p className="field-hint">
-                使用上方「加入成員」建立第一筆成員資料。
+                使用上方「加入成員」加入第一位成員。
               </p>
             </div>
           ) : (

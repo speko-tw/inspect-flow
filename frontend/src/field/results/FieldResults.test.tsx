@@ -2324,7 +2324,7 @@ describe('第 2 輪欄位與導覽契約', () => {
           name: '有尚未儲存的變更',
         }),
       ).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+      fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
       expect(screen.getByLabelText(/長度/)).toHaveValue('11')
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
       await act(async () => {
@@ -2899,7 +2899,7 @@ it.each([
       expect(screen.queryByText('還有 0 個問題未完成')).toBeNull()
       failCheck = false
       fireEvent.click(
-        screen.getByRole('button', { name: '重新讀取完成前檢查' }),
+        screen.getByRole('button', { name: '重新載入完成前檢查' }),
       )
       await waitFor(() =>
         expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled(),
@@ -2907,16 +2907,16 @@ it.each([
     }
     if (refreshFails) {
       failRefresh = false
-      fireEvent.click(screen.getByRole('button', { name: '重新讀取結果清單' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新載入結果清單' }))
       await waitFor(() => expect(releaseRetry).toBeDefined())
       expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()
       expect(
-        screen.getByRole('button', { name: '重新讀取結果清單' }),
+        screen.getByRole('button', { name: '重新載入結果清單' }),
       ).toBeDisabled()
       await act(async () => releaseRetry?.())
       await waitFor(() =>
         expect(
-          screen.queryByRole('button', { name: '重新讀取結果清單' }),
+          screen.queryByRole('button', { name: '重新載入結果清單' }),
         ).toBeNull(),
       )
       expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()

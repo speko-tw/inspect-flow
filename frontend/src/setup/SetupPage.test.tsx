@@ -373,7 +373,7 @@ describe('首次設定：碼與密碼（AUT-R29、AUT-R44）', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe(INVALID_CODE_MESSAGE)
     })
-    expect(screen.queryByRole('heading', { name: '新增帳號' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '新增人員' })).toBeNull()
   })
 
   it('步驟 1 沒有輸入碼時不進入步驟 2', async () => {
@@ -470,7 +470,7 @@ describe('首次設定：碼與密碼（AUT-R29、AUT-R44）', () => {
 
     fillPassword('code-123', '一二三四五六七八')
 
-    await screen.findByRole('heading', { name: '新增帳號' })
+    await screen.findByRole('heading', { name: '新增人員' })
     expect(
       backend.calls.some((call) => call.url.endsWith('/admin-password')),
     ).toBe(true)
@@ -562,7 +562,7 @@ describe('首次設定第 3 步完成畫面的臨時密碼（#284 第 7 項）',
     renderApp('/setup')
     await screen.findByLabelText('首次登入碼')
     fillPassword('code-123', VALID_PASSWORD)
-    await screen.findByRole('heading', { name: '新增帳號' })
+    await screen.findByRole('heading', { name: '新增人員' })
     fireEvent.change(screen.getByLabelText(/^帳號名稱/), {
       target: { value: 'anna.deng' },
     })
@@ -573,7 +573,7 @@ describe('首次設定第 3 步完成畫面的臨時密碼（#284 第 7 項）',
       target: { value: '鄧安娜' },
     })
     fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     await screen.findByLabelText('臨時密碼')
     expect(screen.getByRole('button', { name: '複製' })).toBeInTheDocument()
@@ -589,7 +589,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     fillPassword(' code-123 ', VALID_PASSWORD)
 
     // 設定成功後狀態變 false，流程不可被導走。
-    await screen.findByRole('heading', { name: '新增帳號' })
+    await screen.findByRole('heading', { name: '新增人員' })
     const passwordCall = backend.calls.find((call) =>
       call.url.endsWith('/admin-password'),
     )
@@ -597,7 +597,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
       code: 'code-123',
       password: VALID_PASSWORD,
     })
-    expect(screen.getByLabelText('指派系統管理者權限')).not.toBeChecked()
+    expect(screen.getByLabelText('授予系統管理員身分')).not.toBeChecked()
 
     fireEvent.change(screen.getByLabelText(/^帳號名稱/), {
       target: { value: 'anna.deng' },
@@ -609,7 +609,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
       target: { value: '鄧安娜' },
     })
     fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'Tmp-PassW0rd-123',
@@ -634,7 +634,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     await screen.findByLabelText('首次登入碼')
 
     fillPassword('code-123', VALID_PASSWORD)
-    await screen.findByRole('heading', { name: '新增帳號' })
+    await screen.findByRole('heading', { name: '新增人員' })
 
     fireEvent.click(screen.getByRole('link', { name: '略過，進入管理頁' }))
     expect(
@@ -647,7 +647,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     renderApp('/setup')
     await screen.findByLabelText('首次登入碼')
     fillPassword('code-123', VALID_PASSWORD)
-    await screen.findByRole('heading', { name: '新增帳號' })
+    await screen.findByRole('heading', { name: '新增人員' })
 
     const original = globalThis.fetch
     vi.stubGlobal(
@@ -676,7 +676,7 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
       target: { value: '鄧安娜' },
     })
     fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '帳號名稱已被使用。',

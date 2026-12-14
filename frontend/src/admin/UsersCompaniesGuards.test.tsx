@@ -499,7 +499,7 @@ describe('UsersPage 帳號詳情', () => {
     ).toBeVisible()
     expect(screen.getByText('帳號：anna.deng')).toBeVisible()
     expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
   })
 
   it('詳情保留主要操作順序並提供臨時密碼重設', async () => {
@@ -517,7 +517,7 @@ describe('UsersPage 帳號詳情', () => {
     expect(labels).toEqual([
       '修改資料',
       '修改公司連結',
-      '設為系統管理者',
+      '設為系統管理員',
       '停用帳號',
       '重設臨時密碼',
     ])
@@ -599,7 +599,7 @@ describe('UsersPage 帳號詳情', () => {
     expect(screen.getByRole('button', { name: '修改資料' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '修改公司連結' })).toBeDisabled()
     expect(
-      screen.getByRole('button', { name: '設為系統管理者' }),
+      screen.getByRole('button', { name: '設為系統管理員' }),
     ).toBeDisabled()
     expect(screen.getByRole('button', { name: '停用帳號' })).toBeDisabled()
   })
@@ -1129,7 +1129,7 @@ describe('使用者管理搜尋共用表單', () => {
     })
     renderUsers()
     await screen.findByRole('row', { name: /anna\.deng/ })
-    const input = screen.getByLabelText('搜尋帳號')
+    const input = screen.getByLabelText('搜尋人員')
     const button = screen.getByRole('button', { name: '搜尋' })
     const form = button.closest('form')!
 
@@ -1319,7 +1319,7 @@ describe('UsersPage 操作確認框（#507）', () => {
       await screen.findByRole('heading', { name: '鄧安娜' })
     ).closest('section')!
     fireEvent.click(
-      within(row).getByRole('button', { name: '設為系統管理者' }),
+      within(row).getByRole('button', { name: '設為系統管理員' }),
     )
     return screen.getByRole('region', { name: '操作確認' })
   }
@@ -1536,19 +1536,19 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     expect(confirmButton(box)).toBeDisabled()
   })
 
-  it('設為系統管理者是一般主色', async () => {
+  it('設為系統管理員是一般主色', async () => {
     stubBackend()
     renderUsers({ detailUserId: 'user-1' })
-    const box = await openFor(/anna\.deng/, '設為系統管理者')
+    const box = await openFor(/anna\.deng/, '設為系統管理員')
 
     expect(box).toHaveClass('confirm-box-neutral')
     expect(confirmButton(box)).toHaveClass('btn-primary')
   })
 
-  it('收回管理者是紅色', async () => {
+  it('收回系統管理員權限是紅色', async () => {
     stubBackend({ users: [adminUser] })
     renderUsers({ detailUserId: 'user-9' })
-    const box = await openFor(/amy\.admin/, '收回管理者')
+    const box = await openFor(/amy\.admin/, '收回系統管理員權限')
 
     expect(box).toHaveClass('confirm-box-danger')
     expect(confirmButton(box)).toHaveClass('btn-danger')
@@ -2224,7 +2224,7 @@ it.each(['詳情', '批次'])(
     })
     expect(
       await within(box).findByRole('link', {
-        name: '計畫與任務：P-1／示範工地',
+        name: '查核計畫：P-1／示範工地',
       }),
     ).toHaveAttribute('href', '/projects/project-1/planning')
     expect(box).not.toHaveTextContent('將沒有啟用中的管理成員')
@@ -2257,7 +2257,7 @@ it('提醒自動載入失敗才顯示錯誤與重試，重試成功無提醒則�
   renderUsers()
   await screen.findByRole('alert')
   failed = false
-  fireEvent.click(screen.getByRole('button', { name: '重試' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   expect(backend.count('GET', /external-without-project/)).toBe(2)
   expect(screen.queryByText(/提醒：/)).toBeNull()
@@ -2400,14 +2400,14 @@ it('提醒背景失敗不搶搜尋焦點，主動重試失敗才聚焦錯誤', a
     fail: (call) => call.path.endsWith('/external-without-project'),
   })
   renderUsers()
-  const search = screen.getByLabelText('搜尋帳號')
+  const search = screen.getByLabelText('搜尋人員')
   search.focus()
   fireEvent.change(search, { target: { value: '林' } })
   const alert = await screen.findByRole('alert')
   expect(search).toHaveFocus()
   expect(search).toHaveValue('林')
   expect(alert).not.toHaveFocus()
-  fireEvent.click(screen.getByRole('button', { name: '重試' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
   expect(backend.count('GET', /external-without-project/)).toBe(2)
 })
@@ -2438,7 +2438,7 @@ it('批次兩個帳號共用專案只顯示一個改派連結', async () => {
   const box = await screen.findByRole('region', { name: '批次停用確認' })
   expect(
     within(box).getAllByRole('link', {
-      name: '計畫與任務：P-1／共同工地',
+      name: '查核計畫：P-1／共同工地',
     }),
   ).toHaveLength(1)
 })
@@ -2664,7 +2664,7 @@ describe('W-741 R4 回歸', () => {
       fireEvent.click(await screen.findByRole('button', { name: action }))
       const form = (
         await screen.findByRole('heading', {
-          name: action === '修改資料' ? '修改帳號資料' : '連結公司',
+          name: action === '修改資料' ? '修改人員資料' : '連結公司',
         })
       ).closest('form')!
       if (action === '修改資料') {
@@ -2678,7 +2678,7 @@ describe('W-741 R4 回歸', () => {
         })
       }
       fireEvent.click(screen.getByRole('button', { name: '測試返回清單' }))
-      fireEvent.click(await screen.findByRole('button', { name: '保留編輯' }))
+      fireEvent.click(await screen.findByRole('button', { name: '繼續編輯' }))
       expect(form).toBeInTheDocument()
       fireEvent.click(within(form).getByRole('button', { name: '取消' }))
       fireEvent.click(screen.getByRole('button', { name: '測試返回清單' }))
@@ -2686,7 +2686,7 @@ describe('W-741 R4 回歸', () => {
         await screen.findByRole('checkbox', { name: '選取 anna.deng' }),
       ).toBeVisible()
       expect(
-        screen.queryByRole('button', { name: '保留編輯' }),
+        screen.queryByRole('button', { name: '繼續編輯' }),
       ).not.toBeInTheDocument()
     },
   )
@@ -2730,7 +2730,7 @@ describe('W-741 R4 回歸', () => {
       await act(async () => gates[0].resolve())
       await act(async () => gates[1].resolve())
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        '系統至少要保留一位啟用中的管理者。',
+        '系統至少要保留一位啟用中的系統管理員。',
       )
       expect(screen.queryByRole('region', { name: '批次停用確認' })).toBeNull()
     } finally {
@@ -2789,7 +2789,7 @@ describe('W-741 R4 回歸', () => {
           await screen.findByRole('heading', { name: '鄧安娜' })
           fireEvent.click(screen.getByRole('button', { name: '測試清單' }))
         } else {
-          fireEvent.change(screen.getByLabelText('搜尋帳號'), {
+          fireEvent.change(screen.getByLabelText('搜尋人員'), {
             target: { value: transition === '搜尋' ? '新查詢' : '' },
           })
           fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
@@ -2979,7 +2979,7 @@ it('帳號詳情：資料寫入中互鎖停用、重設及儲存，完成後恢�
   fireEvent.change(screen.getByLabelText('中文姓名'), {
     target: { value: '鄧安娜更新' },
   })
-  fireEvent.click(screen.getByRole('button', { name: '設為系統管理者' }))
+  fireEvent.click(screen.getByRole('button', { name: '設為系統管理員' }))
   fireEvent.click(
     within(screen.getByRole('region', { name: '操作確認' })).getByRole(
       'button',

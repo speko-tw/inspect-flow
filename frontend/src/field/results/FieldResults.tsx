@@ -1354,7 +1354,7 @@ export default function FieldResults({
             disabled={loading}
             onClick={() => void refresh()}
           >
-            重新讀取結果清單
+            重新載入結果清單
           </Button>
         </Notice>
       )}
@@ -1878,7 +1878,7 @@ export default function FieldResults({
               variant="secondary"
               onClick={() => void openCompletionCheck()}
             >
-              重新讀取完成前檢查
+              重新載入完成前檢查
             </Button>
           ) : check.ready ? (
             <>

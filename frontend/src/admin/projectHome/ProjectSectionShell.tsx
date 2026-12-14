@@ -9,9 +9,15 @@ import './ProjectSectionShell.css'
 const SECTIONS = [
   { id: 'home', label: PAGE_TITLES.projectHome, route: ROUTES.projectHome },
   {
-    id: 'members',
-    label: PAGE_TITLES.projectMembers,
-    route: ROUTES.projectMembers,
+    id: 'progress',
+    label: PAGE_TITLES.projectProgress,
+    route: ROUTES.projectProgress,
+  },
+  { id: 'report', label: PAGE_TITLES.projectReport, route: null },
+  {
+    id: 'planning',
+    label: PAGE_TITLES.projectPlanning,
+    route: ROUTES.projectPlanning,
   },
   {
     id: 'inspection-items',
@@ -19,27 +25,18 @@ const SECTIONS = [
     route: ROUTES.projectItems,
   },
   {
-    id: 'zones',
-    label: PAGE_TITLES.projectZones,
-    route: ROUTES.projectZones,
-  },
-  {
-    id: 'planning',
-    label: PAGE_TITLES.projectPlanning,
-    route: ROUTES.projectPlanning,
-  },
-  {
-    id: 'progress',
-    label: PAGE_TITLES.projectProgress,
-    route: ROUTES.projectProgress,
+    id: 'members',
+    label: PAGE_TITLES.projectMembers,
+    route: ROUTES.projectMembers,
   },
 ]
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   home: [],
-  members: ['project_member.manage'],
+  members: [],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   'inspection-items': [],
+  report: [],
   // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，
   // 所以導覽可見的人一定讀得到列表。inspection_plan.read 只為了顯示計畫用
   // 的分區名稱，不單獨開出分區區段；只有 manage 沒有 read 者不顯示入口
@@ -50,7 +47,7 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = (typeof SECTIONS)[number]['id']
+export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
@@ -90,14 +87,27 @@ export default function ProjectSectionShell({
       window.matchMedia?.('(max-width: 40rem)').matches ??
       window.innerWidth <= 640,
   )
-  const routeState = location.state as { highlightedItemIds?: unknown } | null
+  const routeState = location.state as {
+    highlightedItemIds?: unknown
+    returnTo?: unknown
+  } | null
+  const sectionBackTo =
+    routeState?.returnTo === ROUTES.projectListManage.path
+      ? ROUTES.projectListManage.path
+      : ROUTES.adminProjects.path
+  const sectionBackLabel =
+    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
         (id): id is string => typeof id === 'string',
       )
     : []
   const currentSection =
-    SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0]
+    SECTIONS.find(
+      (section) =>
+        section.id === activeSection ||
+        (activeSection === 'zones' && section.id === 'inspection-items'),
+    ) ?? SECTIONS[0]
 
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 40rem)')
@@ -137,25 +147,47 @@ export default function ProjectSectionShell({
     <nav aria-label="專案區段" className="project-section-nav">
       {SECTIONS.filter(
         (section) =>
+          section.id === 'report' ||
           SECTION_PERMISSIONS[section.id].length === 0 ||
           SECTION_PERMISSIONS[section.id].some((permission) =>
             viewerPermissions.includes(permission),
           ),
-      ).map((section) => (
-        <Link
-          aria-current={activeSection === section.id ? 'page' : undefined}
-          key={section.id}
-          onClick={() => setMenuOpen(false)}
-          state={
-            section.id === 'inspection-items' && highlightedItemIds.length > 0
-              ? { highlightedItemIds }
-              : undefined
-          }
-          to={section.route.path.replace(':projectId', projectId)}
-        >
-          {section.label}
-        </Link>
-      ))}
+      ).map((section) =>
+        section.id === 'report' ? (
+          <span
+            aria-describedby="project-report-unavailable"
+            aria-disabled="true"
+            className="project-section-disabled"
+            key={section.id}
+            role="link"
+            tabIndex={0}
+          >
+            {section.label}
+          </span>
+        ) : (
+          <Link
+            aria-current={
+              activeSection === section.id ||
+              (activeSection === 'zones' && section.id === 'inspection-items')
+                ? 'page'
+                : undefined
+            }
+            key={section.id}
+            onClick={() => setMenuOpen(false)}
+            state={
+              section.id === 'inspection-items' &&
+              highlightedItemIds.length > 0
+                ? { returnTo: routeState?.returnTo, highlightedItemIds }
+                : routeState?.returnTo === ROUTES.projectListManage.path
+                  ? { returnTo: routeState.returnTo }
+                  : undefined
+            }
+            to={section.route!.path.replace(':projectId', projectId)}
+          >
+            {section.label}
+          </Link>
+        ),
+      )}
     </nav>
   )
 
@@ -165,8 +197,8 @@ export default function ProjectSectionShell({
         <nav aria-label="麵包屑" className="project-breadcrumbs">
           <ol>
             <li>
-              <Link state={backState} to={backTo ?? ROUTES.adminProjects.path}>
-                {backLabel?.replace(/^返回/, '') ?? '專案清單'}
+              <Link state={backState} to={backTo ?? sectionBackTo}>
+                {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
               </Link>
             </li>
             <li>
@@ -221,6 +253,9 @@ export default function ProjectSectionShell({
       >
         {navigation}
       </div>
+      <p className="sr-only" id="project-report-unavailable">
+        報告功能尚未開放。
+      </p>
       <div className="project-home-body">
         <div className="project-section-content">{children}</div>
       </div>

@@ -777,18 +777,18 @@ describe('ProjectItemChangePage', () => {
     })
     expect(leaveDialog).toHaveClass('confirm-box-danger')
     expect(
-      within(leaveDialog).getByRole('button', { name: '保留編輯' }),
+      within(leaveDialog).getByRole('button', { name: '繼續編輯' }),
     ).toBeInTheDocument()
     expect(leaveDialog).toHaveTextContent(
       '離開後，已填寫但尚未儲存的內容會消失',
     )
     await waitFor(() =>
       expect(
-        within(leaveDialog).getByRole('button', { name: '保留編輯' }),
+        within(leaveDialog).getByRole('button', { name: '繼續編輯' }),
       ).toHaveFocus(),
     )
     fireEvent.click(
-      within(leaveDialog).getByRole('button', { name: '保留編輯' }),
+      within(leaveDialog).getByRole('button', { name: '繼續編輯' }),
     )
     await waitFor(() =>
       expect(
@@ -904,7 +904,7 @@ describe('ProjectItemChangePage', () => {
     const archived = structuredClone(preview)
     archived.affectedTasks[0].planArchived = true
     renderPage(apiWith({ loadPreview: vi.fn(async () => archived) }))
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('封存計畫')
     expect(screen.getByRole('button', { name: '儲存變更' })).toBeDisabled()
   })
@@ -913,7 +913,7 @@ describe('ProjectItemChangePage', () => {
     const readOnlyPreview = { ...structuredClone(preview), readOnly: true }
     renderPage(apiWith({ loadPreview: vi.fn(async () => readOnlyPreview) }))
 
-    expect(await screen.findByText('唯讀瀏覽')).toBeVisible()
+    expect(await screen.findByText('唯讀查看')).toBeVisible()
     expect(screen.getByLabelText('查核項目名稱')).toHaveValue('混凝土表面檢查')
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('你沒有權限修改此專案查核項目。')
@@ -951,7 +951,7 @@ describe('ProjectItemChangePage', () => {
     })
     renderPage(api)
     await confirm('no')
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('權限')
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
@@ -965,7 +965,7 @@ describe('ProjectItemChangePage', () => {
     })
     renderPage(api)
     await confirm('yes')
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('封存計畫')
   })
 
@@ -1728,7 +1728,7 @@ describe('IP-AC23：停用項目唯讀', () => {
     inactive.item.is_active = false
     inactive.readOnly = true
     renderPage(apiWith({ loadPreview: vi.fn(async () => inactive) }))
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
       '此查核項目已停用，請先在已停用清單恢復。',
     )
@@ -1742,7 +1742,7 @@ describe('IP-AC23：停用項目唯讀', () => {
     })
     renderPage(api)
     await confirm('yes')
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
       '此查核項目已停用，請先在已停用清單恢復。',

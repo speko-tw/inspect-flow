@@ -703,15 +703,15 @@ function PlanningContent({
     confirm({
       title:
         selectedPlan.status === 'ARCHIVED'
-          ? '取消封存這個計畫？'
+          ? '恢復這個計畫？'
           : '封存這個計畫？',
       confirmLabel:
-        selectedPlan.status === 'ARCHIVED' ? '確認取消封存' : '確認封存',
+        selectedPlan.status === 'ARCHIVED' ? '確認恢復計畫' : '確認封存',
       details: (
         <p>
           {selectedPlan.status === 'ARCHIVED'
-            ? '取消封存後依目前任務重算計畫狀態。'
-            : '封存期間任務將唯讀；之後可取消封存。'}
+            ? '恢復計畫後依目前任務重算計畫狀態。'
+            : '封存期間任務將唯讀；之後可恢復計畫。'}
         </p>
       ),
       action: () =>
@@ -721,9 +721,7 @@ function PlanningContent({
       success: {
         area: 'plan-detail',
         text:
-          selectedPlan.status === 'ARCHIVED'
-            ? '已取消封存計畫。'
-            : '已封存計畫。',
+          selectedPlan.status === 'ARCHIVED' ? '已恢復計畫。' : '已封存計畫。',
       },
       danger: false,
     })
@@ -860,7 +858,7 @@ function PlanningContent({
           ...(planDate ? { planned_completion_date: planDate } : {}),
         })
       },
-      { area: 'plan-detail', text: '已建立計畫，接著新增任務。' },
+      { area: 'plan-detail', text: '已新增查核計畫，接著新增查核任務。' },
       'plan-create',
       PLAN_CREATE_BINDINGS,
     )
@@ -874,7 +872,7 @@ function PlanningContent({
           state: {
             planningNotice: {
               area: 'plan-detail',
-              text: '已建立計畫，接著新增任務。',
+              text: '已新增查核計畫，接著新增查核任務。',
             },
           },
         }),
@@ -911,7 +909,7 @@ function PlanningContent({
         })
         pendingTaskHeading.current = task.id
       },
-      { area: 'tasks', text: '已建立草稿任務，派出後現場才看得到。' },
+      { area: 'tasks', text: '已新增草稿查核任務，派出後現場才看得到。' },
       'task',
       TASK_CREATE_BINDINGS,
       TASK_CREATE_CODE_FIELDS,
@@ -924,7 +922,7 @@ function PlanningContent({
           state: {
             planningNotice: {
               area: 'tasks',
-              text: '已建立草稿任務，派出後現場才看得到。',
+              text: '已新增草稿查核任務，派出後現場才看得到。',
             },
           },
         }),
@@ -1014,7 +1012,7 @@ function PlanningContent({
     }
   }
 
-  // ADM-R38：確認捨棄後才清除編輯狀態，保留編輯則不碰原輸入。
+  // ADM-R38：確認捨棄後才清除編輯狀態，繼續編輯則不碰原輸入。
   function discardTaskForm(): void {
     if (discardingTaskForm) closeTaskForm(discardingTaskForm)
   }
@@ -1041,7 +1039,7 @@ function PlanningContent({
           網址中的專案不存在或已刪除。
         </p>
         <Link className="btn" to="/projects">
-          返回專案清單
+          返回我的專案
         </Link>
       </section>
     )
@@ -1224,7 +1222,7 @@ function PlanningContent({
           tabIndex={-1}
         >
           {view === 'plan-new'
-            ? '建立計畫'
+            ? '新增查核計畫'
             : view === 'task-new'
               ? '新增任務'
               : view === 'task-edit'
@@ -1239,7 +1237,7 @@ function PlanningContent({
                   }｜${routeTask?.name ?? '載入中…'}`
                 : view === 'plan'
                   ? (selectedPlanDetail?.name ?? '載入中…')
-                  : '計畫與任務'}
+                  : '查核計畫'}
         </h2>
       )}
       {(view === 'list' || view === 'plan') && (
@@ -1340,8 +1338,8 @@ function PlanningContent({
                 {selectedPlanDetail.status === 'ARCHIVED' ? (
                   <p className="notice notice-info" role="status">
                     {view === 'plan' && !canToggleArchive
-                      ? '這個計畫已封存。你沒有取消封存的權限，如需取消封存，請洽有權限的專案管理者。'
-                      : '計畫已封存。取消封存後才能新增、修改或派出任務。'}
+                      ? '這個計畫已封存。你沒有恢復計畫的權限，如需恢復計畫，請洽有權限的專案管理者。'
+                      : '計畫已封存。恢復計畫後才能新增、修改或派出任務。'}
                   </p>
                 ) : (
                   view === 'plan' &&

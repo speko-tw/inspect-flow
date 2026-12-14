@@ -713,17 +713,17 @@ export default function ProjectTemplatesPage({
         <p className="notice-info" role="status">
           {readDenied
             ? '範本讀取權限不足，無法載入其他內容。'
-            : '目前只能瀏覽範本。'}
+            : '目前只能查看範本。'}
         </p>
       )}
       {itemsDenied && (
         <p className="notice-info" role="status">
-          目前只能瀏覽專案查核項目。
+          目前只能查看專案查核項目。
         </p>
       )}
       {canEditProjectItems && !saveAllowed && (
         <p className="notice-info">
-          要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。
+          要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -919,7 +919,7 @@ export default function ProjectTemplatesPage({
               )}
               {saveDenied && (
                 <p className="notice-info" role="status">
-                  目前只能瀏覽查核項目。
+                  目前只能查看查核項目。
                 </p>
               )}
             </>

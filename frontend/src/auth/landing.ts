@@ -4,6 +4,7 @@ import type { PreviousSession } from './sessionMemory'
 import { canAccessRoute, routeForPath, ROUTES } from '../routes'
 import type { LandingLabelKey } from '../terms'
 import { landingLabel as getLandingLabel } from '../terms'
+import { listMyProjects } from '../projects/myProjects'
 
 type AccessSummary = Pick<
   CurrentUser,
@@ -54,38 +55,57 @@ export function canBrowseTemplates(user: {
 
 /** 依權限摘要選擇固定的登入落點順序。 */
 export function landingPath(user: AccessSummary): string {
-  // ADM-R23：唯讀專案入口不取代現場人員的任務首頁。
-  if (
-    !user.is_admin &&
-    user.can_inspect_tasks &&
-    !user.can_create_project &&
-    !user.can_manage_project_planning_or_members
-  ) {
-    return ROUTES.fieldTasks.path
+  if (canAccessRoute(user, ROUTES.dashboardIndex))
+    return ROUTES.dashboardIndex.path
+  // P1 先以現有權限摘要暫代角色，P3 再改用四種專案角色。
+  // 這個摘要旗標也包含計畫管理權限。
+  if (user.can_manage_project_planning_or_members && user.has_project_access)
+    return ROUTES.adminProjects.path
+  if (canAccessRoute(user, ROUTES.fieldTasks)) return ROUTES.fieldTasks.path
+  if (canAccessRoute(user, ROUTES.adminProjects))
+    return ROUTES.adminProjects.path
+  if (canAccessRoute(user, ROUTES.adminPeople))
+    return ROUTES.adminPeople.path.replace('/:personId?', '')
+  if (canAccessRoute(user, ROUTES.adminTemplates))
+    return ROUTES.adminTemplates.path
+  if (canAccessRoute(user, ROUTES.adminAuditLogs))
+    return ROUTES.adminAuditLogs.path
+  return ROUTES.welcome.path
+}
+
+/** 登入時依專案數把專案經理或唯讀成員送進單一專案。 */
+export async function resolveLandingPath(
+  user: AccessSummary,
+  getProjects: typeof listMyProjects = listMyProjects,
+): Promise<string> {
+  const defaultPath = landingPath(user)
+  if (defaultPath !== ROUTES.adminProjects.path) return defaultPath
+  const memberCanLandInsideProject =
+    user.has_project_access &&
+    (user.can_manage_project_planning_or_members || !user.can_inspect_tasks)
+  if (!memberCanLandInsideProject) return landingPath(user)
+  try {
+    const projects = await getProjects()
+    if (projects.length !== 1) return landingPath(user)
+    const project = projects[0]
+    const section = user.can_manage_project_planning_or_members
+      ? ROUTES.projectHome.path
+      : ROUTES.projectProgress.path
+    return section.replace(':projectId', project.id)
+  } catch {
+    return landingPath(user)
   }
-  const candidates = [
-    ROUTES.dashboardIndex,
-    ROUTES.adminProjects,
-    ROUTES.fieldTasks,
-    ROUTES.adminTemplates,
-    ROUTES.adminIndex,
-  ]
-  const destination = candidates.find((route) => canAccessRoute(user, route))
-  if (destination) {
-    return destination === ROUTES.adminIndex
-      ? ROUTES.adminIndex.path
-      : destination.path
-  }
-  return ROUTES.settings.path
 }
 
 /** 落點的白話名稱，用在「返回…」連結上。 */
 export function landingLabel(path: string): string {
   const labels: Array<[string, LandingLabelKey]> = [
-    [ROUTES.adminPeople.path.replace('/:personId?', ''), 'account'],
+    [ROUTES.adminPeople.path.replace('/:personId?', ''), 'people'],
     [ROUTES.adminProjects.path, 'projects'],
     [ROUTES.dashboardIndex.path, 'overview'],
     [ROUTES.adminTemplates.path, 'templates'],
+    [ROUTES.adminAuditLogs.path, 'records'],
+    [ROUTES.welcome.path, 'welcome'],
     [ROUTES.settings.path, 'settings'],
     [ROUTES.fieldTasks.path, 'tasks'],
   ]
@@ -102,16 +122,17 @@ export function canVisit(user: AccessSummary, path: string): boolean {
 }
 
 /** 驗證安全的原頁與前次登入身分後，決定登入成功目的地。 */
-export function loginTarget(
+export async function loginTarget(
   user: AccessSummary & Pick<CurrentUser, 'id'>,
   from: unknown,
   previous: PreviousSession,
-): string {
+  getProjects: typeof listMyProjects = listMyProjects,
+): Promise<string> {
   const mayReturn =
     previous.kind === 'none' ||
     (previous.kind === 'user' && previous.userId === user.id)
   if (mayReturn && isSafeRedirectPath(from) && canVisit(user, from)) {
     return from
   }
-  return landingPath(user)
+  return resolveLandingPath(user, getProjects)
 }

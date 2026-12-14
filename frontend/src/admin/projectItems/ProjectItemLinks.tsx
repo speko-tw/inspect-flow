@@ -5,6 +5,7 @@ import { canManageTemplateLibrary } from '../../auth/landing'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { errorDetailStrings, httpErrorMessage, isForbidden } from '../../http'
+import { ROUTES } from '../../routes'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import {
   ProjectSuggestionLink,
@@ -262,6 +263,14 @@ export default function ProjectItemLinks({
       <h2 id="project-items-heading" ref={heading} tabIndex={-1}>
         專案查核項目
       </h2>
+      {viewerPermissions.includes('project_zone.read') && (
+        <Link
+          className="btn"
+          to={ROUTES.projectZones.path.replace(':projectId', projectId)}
+        >
+          分區
+        </Link>
+      )}
       {canEdit && (
         <Link
           className="btn btn-primary"
@@ -278,7 +287,7 @@ export default function ProjectItemLinks({
       )}
       {canEdit && !canManageTemplates && (
         <p className="project-item-template-hint">
-          要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。
+          要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。
         </p>
       )}
       {notice && (
@@ -348,11 +357,11 @@ export default function ProjectItemLinks({
               </time>
               <div className="project-item-actions">
                 <Link
-                  aria-label={`${canEdit ? '修改' : '檢視'}「${item.title}」`}
+                  aria-label={`${canEdit ? '修改' : '查看'}「${item.title}」`}
                   className="btn btn-sm"
                   to={`/projects/${projectId}/inspection-items/${item.id}`}
                 >
-                  {canEdit ? '修改' : '檢視'}
+                  {canEdit ? '修改' : '查看'}
                 </Link>
                 {canEdit && (
                   <ProposeSuggestion
@@ -500,7 +509,7 @@ function blockedDeleteMessage(count: number): string {
     `為什麼不能刪：已有 ${count} 個任務使用這個項目，草稿與已取消的任務也算；` +
     '為保留查核紀錄，不能刪除。\n' +
     '可以怎麼做：若只是寫錯名稱或標準，請改用「修改」；若都是草稿，' +
-    '到「計畫與任務」刪除草稿後即可刪除。'
+    '到「查核計畫」刪除草稿後即可刪除。'
   )
 }
 

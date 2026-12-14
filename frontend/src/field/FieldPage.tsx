@@ -507,7 +507,7 @@ function TaskList({
               setRetry((value) => value + 1)
             }}
           >
-            重試
+            重新載入
           </button>
         </section>
       )}
@@ -620,7 +620,7 @@ function TaskList({
                     type="button"
                     onClick={() => void loadMore()}
                   >
-                    重試
+                    重新載入
                   </Button>
                 </section>
               )}
@@ -663,7 +663,7 @@ function TaskList({
                     type="button"
                     onClick={retryRecent}
                   >
-                    重試
+                    重新載入
                   </Button>
                 </section>
               )}

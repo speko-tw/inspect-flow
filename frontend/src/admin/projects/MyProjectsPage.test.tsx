@@ -140,10 +140,28 @@ describe('我的專案頁', () => {
 
     expect(
       await screen.findByText(
-        '目前沒有可檢視的專案。請聯絡系統管理者，將你加入專案。',
+        '目前沒有可查看的專案。請聯絡系統管理員，將你加入專案。',
       ),
     ).toBeVisible()
     expect(screen.queryByRole('link', { name: '新增專案' })).toBeNull()
+  })
+
+  it('系統管理員沒有 membership 時保留我的專案空狀態並可前往全部專案', async () => {
+    vi.mocked(listMyProjects).mockResolvedValue([])
+    render(
+      <MemoryRouter>
+        <MyProjectsPage isSystemAdmin canManageProjectList />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('link', { name: '前往全部專案' }),
+    ).toHaveAttribute('href', '/overview')
+    expect(screen.getByText(/目前沒有可查看的專案/)).toBeVisible()
+    expect(screen.getByRole('link', { name: '專案管理' })).toHaveAttribute(
+      'href',
+      '/projects/manage',
+    )
   })
 
   it('非 Admin 的建立表單不顯示 Admin 專用建立者人選', async () => {

@@ -313,10 +313,10 @@ describe('ConfirmBox', () => {
   })
 
   it('uses the given cancel label for discard prompts', () => {
-    setup({ cancelLabel: '保留編輯', confirmLabel: '捨棄' })
+    setup({ cancelLabel: '繼續編輯', confirmLabel: '捨棄' })
     expect(
       screen.getAllByRole('button').map((button) => button.textContent),
-    ).toEqual(['保留編輯', '捨棄'])
+    ).toEqual(['繼續編輯', '捨棄'])
   })
   describe('double submit and IME Enter (#507)', () => {
     it('confirms once on a double click while pending', async () => {

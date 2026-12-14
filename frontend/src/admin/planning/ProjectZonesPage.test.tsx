@@ -585,7 +585,7 @@ describe('project zones section', () => {
     expect(confirm).not.toHaveBeenCalled()
     expect(screen.queryByText('已離開分區頁')).toBeNull()
 
-    fireEvent.click(within(box).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('分區名稱')).toHaveValue('尚未儲存')
 
     fireEvent.click(screen.getByRole('link', { name: '切換頁面' }))

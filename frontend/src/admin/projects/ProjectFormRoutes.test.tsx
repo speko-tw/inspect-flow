@@ -150,7 +150,7 @@ describe('dedicated project create route integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增專案' }))
 
     expect(
-      await screen.findByText('已建立專案「新建工程」', {
+      await screen.findByText('已新增專案「新建工程」', {
         selector: 'p.notice-success',
       }),
     ).toBeVisible()
@@ -160,9 +160,9 @@ describe('dedicated project create route integration', () => {
     fireEvent.click(screen.getByRole('link', { name: '離開專案首頁' }))
     fireEvent.click(screen.getByRole('link', { name: '重新開啟專案首頁' }))
 
-    await screen.findByRole('heading', { name: '專案首頁' })
+    await screen.findByRole('heading', { name: '概況' })
     expect(
-      screen.queryByText('已建立專案「新建工程」'),
+      screen.queryByText('已新增專案「新建工程」'),
     ).not.toBeInTheDocument()
     expect(api.createProject).toHaveBeenCalledTimes(1)
   })

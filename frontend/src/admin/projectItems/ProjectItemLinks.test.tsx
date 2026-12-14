@@ -248,9 +248,9 @@ describe('ProjectItemLinks', () => {
     expect(screen.getByText('來源範本：舊來源名稱')).toBeInTheDocument()
     expect(screen.getByText('來源分類／系統： 未記錄')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /刪除/ })).toBeNull()
-    const viewLinkName = '檢視「管線查核」'
+    const viewLinkName = '查看「管線查核」'
     const viewLink = screen.getByRole('link', { name: viewLinkName })
-    expect(viewLink).toHaveTextContent('檢視')
+    expect(viewLink).toHaveTextContent('查看')
     expect(viewLink).toHaveAttribute(
       'href',
       '/projects/project-1/inspection-items/copy-1',
@@ -363,7 +363,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
     )
     expect(
       within(panel).queryByRole('button', { name: '確認刪除' }),
@@ -392,7 +392,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(alert).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
     )
     expect(within(panel).getByRole('button', { name: '知道了' })).toBeVisible()
     expect(
@@ -414,7 +414,7 @@ describe('#435 刪除專案查核項目', () => {
       .then((title) => title.closest('li'))
     expect(
       screen.getByText(
-        '要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。',
+        '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
       ),
     ).toBeInTheDocument()
     const actions = within(item!).getByRole('link', {
@@ -614,6 +614,23 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
       </CurrentUserProvider>,
     )
   }
+
+  it.each([
+    ['有權限', ['project_zone.read'], true],
+    ['沒有權限', [], false],
+  ])(
+    '查核項目頁依分區讀取權限顯示入口（%s）',
+    async (_label, permissions, canReadZones) => {
+      renderList(permissions as string[])
+      if (canReadZones) {
+        expect(
+          await screen.findByRole('link', { name: '分區' }),
+        ).toHaveAttribute('href', '/projects/p1/zones')
+      } else {
+        expect(screen.queryByRole('link', { name: '分區' })).toBeNull()
+      }
+    },
+  )
 
   it('可編輯者看到專案連結與每個項目的提議入口', async () => {
     renderList(['project_inspection_item.edit'])

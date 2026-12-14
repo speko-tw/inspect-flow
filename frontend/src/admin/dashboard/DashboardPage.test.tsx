@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -80,7 +81,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function setup(global = true) {
+function setup(global = true, isAdmin = false) {
   api.listAllDashboardProjects.mockResolvedValue([projectOne, projectTwo])
   api.getDashboardSummary.mockResolvedValue(summary)
   api.listDashboardProjects.mockResolvedValue({
@@ -93,10 +94,14 @@ function setup(global = true) {
   })
   const user = currentUserFixture({
     has_office_access: true,
-    is_admin: false,
+    is_admin: isAdmin,
     module_permissions: global ? ['all_project_progress.read'] : [],
   })
-  render(<DashboardPage user={user} />)
+  render(
+    <MemoryRouter>
+      <DashboardPage user={user} />
+    </MemoryRouter>,
+  )
 }
 
 beforeEach(() => {
@@ -110,6 +115,15 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Dashboard 頁面', () => {
+  it('可從全部專案前往專案管理清單', () => {
+    setup(true, true)
+
+    expect(screen.getByRole('link', { name: '專案管理' })).toHaveAttribute(
+      'href',
+      '/projects/manage',
+    )
+  })
+
   it('全專案進度主管可從專案清單開啟任務清單', async () => {
     setup()
 
@@ -134,7 +148,7 @@ describe('Dashboard 頁面', () => {
     expect(api.getDashboardSummary).toHaveBeenCalledWith(undefined)
 
     expect(
-      screen.getByRole('heading', { name: '專案進度總覽' }),
+      screen.getByRole('heading', { name: '全部專案' }),
     ).toBeInTheDocument()
     expect(screen.queryByText('管理後台')).not.toBeInTheDocument()
     expect(
@@ -151,7 +165,7 @@ describe('Dashboard 頁面', () => {
     ).not.toBeInTheDocument()
     expect(document.querySelector('.dashboard-project-name small')).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('檢視範圍'), {
+    fireEvent.change(screen.getByLabelText('查看範圍'), {
       target: { value: 'project-1' },
     })
 
@@ -335,7 +349,7 @@ describe('Dashboard 頁面', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '載入更多工程師' }),
     )
-    fireEvent.change(screen.getByLabelText('檢視範圍'), {
+    fireEvent.change(screen.getByLabelText('查看範圍'), {
       target: { value: 'project-2' },
     })
     expect(
@@ -380,7 +394,7 @@ describe('Dashboard 頁面', () => {
       '正在載入工程師工作量',
     )
 
-    fireEvent.change(screen.getByLabelText('檢視範圍'), {
+    fireEvent.change(screen.getByLabelText('查看範圍'), {
       target: { value: 'project-2' },
     })
     expect(
@@ -399,12 +413,14 @@ describe('Dashboard 頁面', () => {
       next_cursor: null,
     })
     render(
-      <DashboardPage
-        user={currentUserFixture({
-          is_admin: false,
-          module_permissions: ['all_project_progress.read'],
-        })}
-      />,
+      <MemoryRouter>
+        <DashboardPage
+          user={currentUserFixture({
+            is_admin: false,
+            module_permissions: ['all_project_progress.read'],
+          })}
+        />
+      </MemoryRouter>,
     )
 
     expect(
@@ -419,12 +435,14 @@ describe('Dashboard 頁面', () => {
       .mockResolvedValue(summary)
     api.listDashboardProjects.mockRejectedValueOnce(new Error('network'))
     render(
-      <DashboardPage
-        user={currentUserFixture({
-          is_admin: false,
-          module_permissions: ['all_project_progress.read'],
-        })}
-      />,
+      <MemoryRouter>
+        <DashboardPage
+          user={currentUserFixture({
+            is_admin: false,
+            module_permissions: ['all_project_progress.read'],
+          })}
+        />
+      </MemoryRouter>,
     )
 
     const retry = await screen.findAllByRole('button', { name: '重新載入' })
@@ -447,7 +465,7 @@ it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', asyn
   expect(document.querySelector('.dashboard-overdue details')).toHaveAttribute(
     'open',
   )
-  fireEvent.change(screen.getByLabelText('檢視範圍'), {
+  fireEvent.change(screen.getByLabelText('查看範圍'), {
     target: { value: 'project-1' },
   })
   await waitFor(() =>
@@ -456,7 +474,7 @@ it('逾期區塊依全域與專案範圍掛載，切換會清除舊明細', asyn
   expect(
     document.querySelector('.dashboard-overdue details'),
   ).not.toHaveAttribute('open')
-  fireEvent.change(screen.getByLabelText('檢視範圍'), {
+  fireEvent.change(screen.getByLabelText('查看範圍'), {
     target: { value: '' },
   })
   await waitFor(() =>
@@ -477,19 +495,21 @@ it('無專案範圍不掛載逾期區塊也不發送全域查詢', async () => {
   api.listDashboardProjects.mockResolvedValue({ items: [], next_cursor: null })
   api.listAllDashboardProjects.mockResolvedValue([])
   render(
-    <DashboardPage
-      user={currentUserFixture({
-        is_admin: false,
-        has_office_access: true,
-        module_permissions: [],
-      })}
-    />,
+    <MemoryRouter>
+      <DashboardPage
+        user={currentUserFixture({
+          is_admin: false,
+          has_office_access: true,
+          module_permissions: [],
+        })}
+      />
+    </MemoryRouter>,
   )
   await act(async () => {
     await api.listAllDashboardProjects.mock.results[0]?.value
   })
   expect(api.listAllDashboardProjects).toHaveBeenCalledOnce()
-  expect(screen.getByRole('heading', { name: '專案進度總覽' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: '全部專案' })).toBeVisible()
   expect(screen.queryByRole('region', { name: '查核逾期' })).toBeNull()
   expect(api.listOverduePlans).not.toHaveBeenCalled()
 })

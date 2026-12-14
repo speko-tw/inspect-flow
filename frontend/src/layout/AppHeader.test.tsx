@@ -125,10 +125,9 @@ describe('AppHeader 窄螢幕導覽（#500）', () => {
       renderHeader(ADMIN, {}, '/projects')
       const nav = screen.getByRole('navigation', { name: '管理功能' })
       expect(nav).toHaveClass('app-header-nav')
-      expect(within(nav).getByRole('link', { name: '專案' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      )
+      expect(
+        within(nav).getByRole('link', { name: '我的專案' }),
+      ).toHaveAttribute('aria-current', 'page')
       // 目前分頁右緣 580，可視寬度 328：往右捲到右緣對齊再留 8px。
       expect(nav.scrollLeft).toBe(580 - 328 + 8)
     } finally {
@@ -199,13 +198,17 @@ describe('AppHeader 導覽的「還有更多」提示（#500）', () => {
 
 describe('AppHeader', () => {
   it.each([
-    ['Admin', ADMIN, ['總覽', '任務', '專案', '範本']],
-    ['全專案進度主管', SUPERVISOR, ['總覽', '專案']],
-    ['內業工程師', OFFICE, ['專案']],
-    ['現場工程師', FIELD, ['任務']],
+    [
+      'Admin',
+      ADMIN,
+      ['全部專案', '我的任務', '我的專案', '範本', '人員與公司', '操作紀錄'],
+    ],
+    ['全專案進度主管', SUPERVISOR, ['全部專案', '我的專案']],
+    ['內業工程師', OFFICE, ['我的專案']],
+    ['現場工程師', FIELD, ['我的任務']],
     ['範本管理者', TEMPLATE_MANAGER, ['範本']],
-    ['委派者', DELEGATE, []],
-    ['外部協作', EXTERNAL, ['專案']],
+    ['委派者', DELEGATE, ['人員與公司']],
+    ['外部協作', EXTERNAL, ['我的專案']],
     ['全無權限', currentUserFixture(), []],
   ])('%s 只看到符合權限的固定順序導覽', (_role, user, labels) => {
     expect(memberNavItems(user).map((item) => item.label)).toEqual(labels)
@@ -248,7 +251,7 @@ describe('AppHeader', () => {
     renderHeader(OFFICE, {
       managementItems: [{ to: '/accounts', label: NAV_LABELS.account }],
     })
-    expect(screen.getByRole('link', { name: '帳號' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '人員' })).toHaveAttribute(
       'href',
       '/accounts',
     )
@@ -318,21 +321,23 @@ describe('AppHeader', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['帳號', '公司', '角色', '紀錄'])
+    ).toEqual(['人員', '公司', '角色', '操作紀錄'])
   })
 
-  it('管理者的預設管理選單含「工項類別」並連到工項類別頁', () => {
+  it('系統管理員的全站頁籤依新固定順序呈現', () => {
     renderHeader(ADMIN)
-    fireEvent.click(screen.getByRole('button', { name: /管理/ }))
-    const menu = screen.getByRole('group', { name: '管理' })
     expect(
-      within(menu)
+      within(screen.getByRole('navigation'))
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['帳號', '公司', '工項類別', '角色', '紀錄'])
-    expect(
-      within(menu).getByRole('link', { name: '工項類別' }),
-    ).toHaveAttribute('href', '/work-categories')
+    ).toEqual([
+      '全部專案',
+      '我的任務',
+      '我的專案',
+      '範本',
+      '人員與公司',
+      '操作紀錄',
+    ])
   })
 
   it('管理項目為空時不顯示管理入口，主導覽依固定順序呈現', () => {
@@ -350,7 +355,7 @@ describe('AppHeader', () => {
       within(screen.getByRole('navigation'))
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['總覽', '任務', '專案', '範本'])
+    ).toEqual(['全部專案', '我的任務', '我的專案', '範本'])
   })
 
   it.each([
@@ -428,10 +433,13 @@ describe('AppHeader', () => {
       within(container)
         .getAllByRole('link')
         .map((link) => link.textContent)
-    expect(names(screen.getByRole('navigation'))).toEqual(['任務', '專案'])
+    expect(names(screen.getByRole('navigation'))).toEqual([
+      '我的任務',
+      '我的專案',
+    ])
     view.unmount()
     renderHeader(FIELD)
-    expect(names(screen.getByRole('navigation'))).toEqual(['任務'])
+    expect(names(screen.getByRole('navigation'))).toEqual(['我的任務'])
   })
 
   it('選單依序是「設定」「支援」「登出」，支援帶進入前的 pathname', () => {
@@ -521,23 +529,32 @@ describe('AppHeader', () => {
   it('現場加唯讀專案權限可由頁首進入專案清單', () => {
     renderHeader(FIELD_PROJECT)
     const nav = screen.getByRole('navigation', { name: '管理功能' })
-    expect(within(nav).getByRole('link', { name: '專案' })).toHaveAttribute(
-      'href',
-      '/projects',
-    )
-    expect(within(nav).getByRole('link', { name: '任務' })).toBeVisible()
+    expect(
+      within(nav).getByRole('link', { name: '我的專案' }),
+    ).toHaveAttribute('href', '/projects')
+    expect(within(nav).getByRole('link', { name: '我的任務' })).toBeVisible()
   })
 
   it('目前所在的頁面用 aria-current 標示，其他不標', () => {
     renderHeader(MIXED, {}, '/projects/p1/members')
-    expect(screen.getByRole('link', { name: '專案' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '我的專案' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(screen.getByRole('link', { name: '任務' })).not.toHaveAttribute(
+    expect(screen.getByRole('link', { name: '我的任務' })).not.toHaveAttribute(
       'aria-current',
     )
   })
+
+  it.each(['/accounts/user-1', '/accounts/new', '/companies/1', '/roles/new'])(
+    '人員與公司分頁在所屬管理路徑 %s 標示目前頁面',
+    (path) => {
+      renderHeader(ADMIN, {}, path)
+      const tab = screen.getByRole('link', { name: '人員與公司' })
+      expect(tab).toHaveAttribute('href', '/accounts')
+      expect(tab).toHaveAttribute('aria-current', 'page')
+    },
+  )
 
   it('顯示呼叫端給的標籤', () => {
     renderHeader(ADMIN, { badge: <h1 className="topbar-badge">Admin</h1> })
@@ -575,6 +592,8 @@ describe('AppHeader', () => {
     expect(screen.getByText(/登入者：示範使用者/)).toBeVisible()
     expect(screen.getByText('請先抄下臨時密碼')).toBeVisible()
     // 灰字的導覽項目只是外觀，不進無障礙樹。
-    expect(screen.getByText('專案').closest('[aria-hidden]')).not.toBe(null)
+    expect(screen.getByText('我的專案').closest('[aria-hidden]')).not.toBe(
+      null,
+    )
   })
 })
