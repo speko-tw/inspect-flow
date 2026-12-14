@@ -25,6 +25,7 @@ from tests.cli.ops_support import (
     Photo,
     World,
     add_photo,
+    add_shared_report_photo_references,
     build_world,
     database_file,
     raw_execute,
@@ -519,6 +520,34 @@ def test_dpl_ac14_requires_output_and_sqlite(
     monkeypatch.setenv("INSPECTFLOW_DATABASE_URL", "postgresql://x/y")
     assert _backup(out) == 2
     assert "SQLite" in capsys.readouterr().err
+
+
+def test_report_blob_shared_uuid_is_backed_up_once_and_verified(
+    world: World, out: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = [
+        add_photo(world, content=b"shared-report-photo"),
+        add_photo(world, content=b"shared-report-photo"),
+    ]
+    key = add_shared_report_photo_references(world, photos)
+
+    assert _backup(out) == 0
+    path = out / _finished(out)[0]
+    manifest = _manifest(path)
+    copies = [
+        entry
+        for entry in manifest["uploads"]["files"]
+        if entry["path"].endswith(str(key))
+    ]
+    assert len(copies) == 1
+    assert manifest["tables"]["report_photo_blobs"] == 1
+    assert manifest["tables"]["report_photo_references"] == 2
+    assert manifest["verification"]["status"] == "ok"
+
+    capsys.readouterr()
+    assert integrity_report.main(["--backup", str(path), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["manifest"]["problems"] == 0
 
 
 def test_dpl_ac15_report_verifies_a_backup_and_detects_tampering(

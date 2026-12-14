@@ -33,6 +33,9 @@ from app.services.audit import (
 )
 from app.services.report_docx_template import build_mvp_template
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from app.services.report_photo_assets import (
+    schedule_unreferenced_storage_cleanup,
+)
 from app.services.report_renderer import ReportRendererError, render_report
 from app.services.report_selection import save_report_selections
 from app.services.report_state import (
@@ -451,8 +454,10 @@ def generate_report(
             pdf_key=str(pdf_key),
             docx_sha256=hashlib.sha256(docx).hexdigest(),
             pdf_sha256=hashlib.sha256(pdf).hexdigest(),
+            docx_byte_size=len(docx),
+            pdf_byte_size=len(pdf),
         )
-        complete_preview(
+        replaced_keys = complete_preview(
             report,
             attempt,
             snapshot,
@@ -463,6 +468,8 @@ def generate_report(
         report.updated_by = actor_id
         attempt.updated_by = actor_id
         db.flush()
+        for old_key in replaced_keys:
+            schedule_unreferenced_storage_cleanup(db, storage, old_key)
     except ReportGenerationError as exc:
         _delete_artifacts(db, storage, generated_keys)
         _record_failure(

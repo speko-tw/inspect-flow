@@ -586,19 +586,30 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     assert "合成查核項目" in xml
     assert "符合" in xml
     assert "12.5" in xml
-    assert [sha256(blob).hexdigest() for blob in image_blobs] == [
-        sha256(photo).hexdigest()
-    ]
+    assert len(image_blobs) == 1
+    with Image.open(BytesIO(image_blobs[0])) as embedded:
+        assert embedded.size == (80, 50)
+        embedded_pixels = embedded.convert("RGB").tobytes()
+    with Image.open(BytesIO(photo)) as original:
+        assert embedded_pixels == original.convert("RGB").tobytes()
     db_session.expire_all()
     report = db_session.get(Report, UUID(data["report_id"]))
     attempt = db_session.get(ReportGenerationAttempt, UUID(data["attempt_id"]))
     snapshot = db_session.get(ReportSnapshot, report.snapshot_id)
     assert attempt.snapshot_id == report.snapshot_id
     assert snapshot.snapshot_sha256 == data["snapshot_sha256"]
+    snapshot_digests = {
+        item_photo["office_sha256"]
+        for item in snapshot.data_snapshot_json["inspection_items"]
+        for item_photo in item["photos"]
+    }
+    assert sha256(photo).hexdigest() in snapshot_digests
     docx_sha256 = sha256(docx_response.content).hexdigest()
     pdf_sha256 = sha256(pdf_response.content).hexdigest()
     assert report.preview_docx_sha256 == docx_sha256
     assert report.preview_pdf_sha256 == pdf_sha256
+    assert report.preview_docx_byte_size == len(docx_response.content)
+    assert report.preview_pdf_byte_size == len(pdf_response.content)
 
 
 def test_pdf_conversion_failure_commits_failed_attempt_and_audit(

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import (
@@ -17,6 +18,12 @@ from app.models import (
     InspectionTask,
     Project,
     ProjectInspectionItem,
+    Report,
+    ReportPhotoBlob,
+    ReportPhotoReference,
+    ReportSeries,
+    ReportTemplate,
+    ReportTemplateVersion,
     TaskInspectionItem,
     TaskRequirementSnapshot,
 )
@@ -164,6 +171,81 @@ def add_photo(
         )
         session.commit()
     return photo
+
+
+def add_shared_report_photo_references(
+    world: World, photos: list[Photo]
+) -> UUID:
+    """建立兩筆報告照片引用共用一個專案 UUID blob 的 CLI fixture。"""
+    if len(photos) < 2 or len({photo.sha256 for photo in photos}) != 1:
+        raise ValueError("photos must contain matching content twice")
+    blob_key = uuid4()
+    content = photos[0].content
+    (world.uploads / str(blob_key)).write_bytes(content)
+    template_key = uuid4()
+    (world.uploads / str(template_key)).write_bytes(b"synthetic template")
+    audit = {"created_by": world.actor_id, "updated_by": world.actor_id}
+    with world.session_factory() as session:
+        template = ReportTemplate(name=f"CLI 示範樣板 {uuid4().hex}", **audit)
+        session.add(template)
+        session.flush()
+        version = ReportTemplateVersion(
+            template_id=template.id,
+            version=1,
+            docx_storage_key=str(template_key),
+            mapping_json={},
+            **audit,
+        )
+        session.add(version)
+        session.flush()
+        template.active_version_id = version.id
+        series = ReportSeries(
+            project_id=world.project_id,
+            document_number=f"CLI-{uuid4().hex[:16]}",
+            **audit,
+        )
+        session.add(series)
+        session.flush()
+        report = Report(
+            series_id=series.id,
+            project_id=world.project_id,
+            revision=1,
+            template_version_id=version.id,
+            **audit,
+        )
+        session.add(report)
+        session.flush()
+        evidence_ids = [
+            session.scalar(
+                select(EvidenceVariant.evidence_id).where(
+                    EvidenceVariant.storage_key == photo.key
+                )
+            )
+            for photo in photos
+        ]
+        blob = ReportPhotoBlob(
+            project_id=world.project_id,
+            sha256=photos[0].sha256,
+            storage_key=blob_key,
+            byte_size=len(content),
+            **audit,
+        )
+        session.add(blob)
+        session.flush()
+        session.add_all(
+            ReportPhotoReference(
+                report_id=report.id,
+                evidence_id=evidence_id,
+                source_sha256=photos[0].sha256,
+                blob_id=blob.id,
+                report_storage_key=str(blob_key),
+                issued=False,
+                **audit,
+            )
+            for evidence_id in evidence_ids
+        )
+        session.commit()
+    return blob_key
 
 
 def set_logo(world: World, *, content: bytes, write_file: bool = True) -> UUID:
