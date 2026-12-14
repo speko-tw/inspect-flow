@@ -23,7 +23,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version-file: backend/.python-version
@@ -61,6 +60,24 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
+    env:
+      # SQLite 測試也會在有 URL 時執行 PostgreSQL 參數案例。
+      INSPECTFLOW_TEST_POSTGRES_URL: "postgresql+psycopg://inspectflow:\
+        inspectflow@localhost:5432/inspectflow_test"
+    services:
+      postgres:
+        image: postgres:18@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+        env:
+          POSTGRES_USER: inspectflow
+          POSTGRES_PASSWORD: inspectflow
+          POSTGRES_DB: inspectflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
