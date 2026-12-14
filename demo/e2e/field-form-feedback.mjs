@@ -44,6 +44,8 @@ async function snap(stage) {
           .getByRole('status')
           .filter({ hasText: '內容沒有變動，不需要儲存。' })
         await hint.waitFor({ state: 'visible' })
+        // 說明在文流內（不在固定列），先捲到可見位置再量幾何。
+        await hint.scrollIntoViewIfNeeded()
         const geometry = await page.evaluate(() => {
           const actions = document.querySelector('.field-correction-actions')
           const hint = document.getElementById('field-correction-unchanged')
@@ -65,17 +67,19 @@ async function snap(stage) {
           }
         })
         assert.ok(geometry)
-        assert.equal(geometry.position, 'fixed')
+        // UDS-R24、R27：底部列是文流內 sticky；停用原因在列的正上方。
+        assert.equal(geometry.position, 'sticky')
         assert.ok(geometry.hint.width > 0 && geometry.hint.height > 0)
         assert.ok(geometry.hint.top >= 0)
         assert.ok(geometry.hint.bottom <= geometry.viewportHeight)
-        assert.ok(geometry.hint.left >= geometry.actions.left)
-        assert.ok(geometry.hint.right <= geometry.actions.right)
-        assert.ok(geometry.hint.top >= geometry.actions.top)
-        assert.ok(geometry.hint.bottom <= geometry.actions.bottom)
-        assert.ok(geometry.hint.bottom <= geometry.cancel.top)
-        assert.ok(Math.abs(geometry.cancel.top - geometry.save.top) <= 1)
-        assert.ok(Math.abs(geometry.cancel.bottom - geometry.save.bottom) <= 1)
+        assert.ok(geometry.hint.bottom <= geometry.actions.top + 1)
+        assert.ok(geometry.cancel.top >= geometry.actions.top)
+        assert.ok(geometry.save.bottom <= geometry.actions.bottom)
+        // 主要鈕 48、次要鈕 44（UDS-R28）：以垂直中心對齊判斷同一列。
+        const center = (box) => (box.top + box.bottom) / 2
+        assert.ok(
+          Math.abs(center(geometry.cancel) - center(geometry.save)) <= 1,
+        )
       }
       const file = `${stage}-${width}-${theme}.png`
       await page.screenshot({
@@ -126,8 +130,11 @@ try {
   const fail = page.getByRole('button', { name: '不符合', exact: true })
   await fail.click()
   assert.equal(await fail.getAttribute('aria-pressed'), 'true')
+  // ✓ 畫在按鈕內容的 ::before，才會與文字同一行。
   const mark = await fail.evaluate(
-    (button) => getComputedStyle(button, '::before').content,
+    (button) =>
+      getComputedStyle(button.querySelector('.button-content'), '::before')
+        .content,
   )
   assert.ok(mark.includes('✓'))
   await snap('answer-selected')
@@ -183,7 +190,7 @@ try {
       true,
     )
   }
-  await page.getByLabel(/嚴重度/).selectOption('MODERATE')
+  await page.getByRole('button', { name: '一般', exact: true }).click()
   await page.getByLabel(/^註解/).fill('示範現場檢查，待調整固定件。')
   assert.equal(await page.locator('[aria-invalid="true"]').count(), 0)
   assert.equal(await page.getByText('請檢查標示的欄位。').count(), 0)
@@ -193,7 +200,7 @@ try {
     .locator('.field-result-heading h2')
     .filter({ hasText: '支撐吊架間距' })
     .waitFor()
-  await page.getByRole('button', { name: '返回清單' }).click()
+  await page.getByRole('button', { name: '返回項次清單' }).click()
 
   await page.goto(`${base}/tasks/${seed.tasks.B_completed_severe}`)
   await page
@@ -220,7 +227,7 @@ try {
   assert.equal(
     await page
       .getByRole('button', {
-        name: '取消更正',
+        name: '取消',
         exact: true,
       })
       .isEnabled(),

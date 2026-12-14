@@ -1,13 +1,12 @@
 import { SuggestedAssignee } from '../ui/SuggestedAssignee'
 import { useCallback, useContext, useEffect, useState } from 'react'
 import {
-  Link,
   UNSAFE_DataRouterContext,
   useLocation,
   useNavigate,
 } from 'react-router'
 
-import { Button } from '../components/Button'
+import { EmptyState } from '../components/EmptyState'
 import { Card } from '../components/Card'
 import { InfoRow } from '../components/InfoRow'
 import { ResourceState } from '../components/layout/LayoutPatterns'
@@ -31,6 +30,7 @@ import type {
   FieldPhoto,
   PhotoManagementScope,
 } from './evidence/types'
+import { formatFieldTime } from './fieldTime'
 import StartAction, { type TaskListChange } from './StartAction'
 import { personLabel } from './startMessages'
 import FieldResults from './results/FieldResults'
@@ -56,8 +56,8 @@ export function TaskLeaveBox({
     const editing = photoKind === 'edit'
     return (
       <ConfirmBox
-        cancelLabel="留在這一頁"
-        confirmLabel={editing ? '離開並放棄修改' : '離開並放棄照片'}
+        cancelLabel="繼續編輯"
+        confirmLabel="捨棄變更"
         headingLevel={3}
         onCancel={guard.stay}
         onConfirm={guard.leave}
@@ -78,16 +78,6 @@ export function TaskLeaveBox({
       <UnsavedLeaveBox guard={guard} />
     </>
   )
-}
-
-function displayTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('zh-TW', {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(date)
 }
 
 /**
@@ -222,42 +212,30 @@ export default function TaskDetail({
       )}
       {error === 'forbidden' ? (
         <AccessDeniedPage />
+      ) : error === 'missing' ? (
+        <EmptyState
+          kind="empty"
+          subject="任務"
+          title="找不到這筆任務"
+          description="任務不存在，或你目前無法查看這筆任務。"
+          action={{
+            label: '前往我的首頁',
+            onClick: () => navigate(homePath),
+          }}
+        />
       ) : error ? (
-        <section
-          className="field-notice field-notice-error field-detail-error"
-          role="alert"
-        >
-          <h1>
-            {error === 'missing' ? '找不到這筆任務' : '無法載入任務詳情'}
-          </h1>
-          <p>
-            {error === 'missing'
-              ? '任務不存在，或你目前無法查看這筆任務。'
-              : '請稍後再試。'}
-          </p>
-          {error === 'other' && (
-            <Button
-              variant="secondary"
-              type="button"
-              className="field-inline-action"
-              onClick={() => {
-                setError(null)
-                setRetry((value) => value + 1)
-              }}
-            >
-              重新載入
-            </Button>
-          )}
-          {error === 'missing' ? (
-            <Link className="btn" to={homePath}>
-              回首頁
-            </Link>
-          ) : (
-            <Link className="btn" to={back} state={{ restoreTaskList: true }}>
-              返回任務清單
-            </Link>
-          )}
-        </section>
+        <EmptyState
+          kind="error"
+          subject="任務詳情"
+          description="請稍後再試。"
+          action={{
+            label: '重新載入',
+            onClick: () => {
+              setError(null)
+              setRetry((value) => value + 1)
+            },
+          }}
+        />
       ) : null}
       {task && (
         <>
@@ -277,10 +255,9 @@ export default function TaskDetail({
               .join(' ')}
           >
             <div className="field-detail-heading">
-              <div>
-                <p className="field-detail-project">{task.project_name}</p>
-                <h1>{heading}</h1>
-              </div>
+              <p className="field-detail-project">{task.project_name}</p>
+              <h1>{heading}</h1>
+              {/* UDS-R31、T29-1：狀態標籤一律在標題下方同一列。 */}
               <span className="field-detail-badges">
                 <StatusBadge status={task.status} />
                 {/* CMV-AC33：頁頭與結果區使用同一個共用「有缺失」標示。 */}
@@ -360,7 +337,7 @@ export default function TaskDetail({
                 <InfoRow
                   className="field-detail-meta"
                   label="派送時間"
-                  value={displayTime(task.dispatched_at)}
+                  value={formatFieldTime(task.dispatched_at)}
                 />
               </div>
             )}

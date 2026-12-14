@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 
 import { Button } from '../components/Button'
 import { ConfirmationPanel } from '../components/layout/LayoutPatterns'
+import { Notice } from '../ui/Notice'
 import {
   fetchFieldTaskDetail,
   FieldApiError,
@@ -64,12 +65,8 @@ export default function StartAction({
   const [failure, setFailure] = useState<Failure | null>(null)
   const [started, setStarted] = useState(false)
   const guard = useSubmitGuard()
-  const errorRef = useRef<HTMLDivElement>(null)
   const startedRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (failure) errorRef.current?.focus()
-  }, [failure])
   useEffect(() => {
     // 依 UDS-R18 例外：成功後觸發按鈕會消失，焦點移到結果狀態區。
     if (started) startedRef.current?.focus()
@@ -200,7 +197,7 @@ export default function StartAction({
   if (task.status === 'IN_PROGRESS') {
     return (
       <>
-        {failure && <FailureBox failure={failure} errorRef={errorRef} />}
+        {failure && <FailureBox failure={failure} />}
         {(started || !compact) && (
           <div
             className={[
@@ -233,7 +230,7 @@ export default function StartAction({
       <>
         {failure ? (
           <>
-            <FailureBox failure={failure} errorRef={errorRef} />
+            <FailureBox failure={failure} />
             <TaskListLink back={back} />
           </>
         ) : (
@@ -253,7 +250,7 @@ export default function StartAction({
 
   return (
     <>
-      {failure && <FailureBox failure={failure} errorRef={errorRef} />}
+      {failure && <FailureBox failure={failure} />}
       {failed ? (
         <TaskListLink back={back} />
       ) : confirming ? (
@@ -305,30 +302,19 @@ export default function StartAction({
   )
 }
 
-/** 開始失敗的說明；`role="alert"` 並可聚焦，錯誤出現時由外層聚焦。 */
-function FailureBox({
-  failure,
-  errorRef,
-}: {
-  failure: Failure
-  errorRef: React.RefObject<HTMLDivElement | null>
-}) {
-  return (
-    <div
-      className="field-inline-error"
-      role="alert"
-      tabIndex={-1}
-      ref={errorRef}
-    >
-      {failure.message}
-    </div>
-  )
+/** 開始失敗的說明；共用 Notice 在錯誤出現時揭露並聚焦（UDS-R35）。 */
+function FailureBox({ failure }: { failure: Failure }) {
+  return <Notice variant="error">{failure.message}</Notice>
 }
 
 /** 返回任務清單，`restoreTaskList` 讓清單還原原本的篩選與捲動位置。 */
 function TaskListLink({ back }: { back: string }) {
   return (
-    <Link className="btn" to={back} state={{ restoreTaskList: true }}>
+    <Link
+      className="btn btn-secondary"
+      to={back}
+      state={{ restoreTaskList: true }}
+    >
       返回任務清單
     </Link>
   )

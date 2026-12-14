@@ -159,6 +159,41 @@ describe('今日任務首頁', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('T29-1：任務卡的狀態標籤在標題下方同一列，卡片沒有左側色條', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ items: [TASK], next_cursor: null })),
+    )
+    renderPage()
+    const title = await screen.findByText('外牆查核任務')
+    const badges = title.nextElementSibling as HTMLElement
+    expect(title).toHaveClass('field-card-title')
+    expect(badges).toHaveClass('field-card-badges')
+    expect(within(badges).getByText(/待開始|進行中/)).toBeVisible()
+    expect(title.closest('a')).not.toHaveClass('progress')
+  })
+
+  it('載入失敗用共用空狀態：標題、原因與「重新載入」（UDS-R37）', async () => {
+    let fail = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        fail
+          ? Response.json({}, { status: 500 })
+          : Response.json({ items: [TASK], next_cursor: null }),
+      ),
+    )
+    renderPage()
+    const alert = await screen.findByRole('alert')
+    expect(
+      within(alert).getByRole('heading', { name: '無法載入任務' }),
+    ).toBeVisible()
+    expect(within(alert).queryByRole('button', { name: '重試' })).toBeNull()
+    fail = false
+    fireEvent.click(within(alert).getByRole('button', { name: '重新載入' }))
+    expect(await screen.findByText('外牆查核任務')).toBeVisible()
+  })
+
   it('顯示任務入口，個人資料改由設定頁管理', async () => {
     vi.stubGlobal(
       'fetch',
@@ -361,7 +396,7 @@ describe('今日任務首頁', () => {
     ).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: /近期已完成/ }))
-    await screen.findByText('最近 14 天沒有已完成的任務。')
+    await screen.findByRole('heading', { name: '還沒有已完成的任務' })
 
     expect(fieldTaskCalls(fetcher)).toHaveLength(2)
     expect(
@@ -399,9 +434,11 @@ describe('今日任務首頁', () => {
     currentStatus = 'IN_PROGRESS'
     fireEvent.click(screen.getByRole('button', { name: '所有狀態' }))
     await waitFor(() => expect(fieldTaskCalls(fetcher)).toHaveLength(3))
-    expect(screen.getByText('外牆查核任務').closest('a')).toHaveClass(
-      'progress',
-    )
+    expect(
+      within(screen.getByText('外牆查核任務').closest('a')!).getByText(
+        '進行中',
+      ),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '待開始' }))
     expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
     expect(screen.queryByText('外牆查核任務')).not.toBeInTheDocument()
@@ -481,7 +518,6 @@ describe('今日任務首頁', () => {
     expect(firstLocation).toBeInTheDocument()
     const secondCard = screen.getByText('單一查核任務').closest('a')
     expect(within(secondCard!).getByText('單一查核項目')).toBeInTheDocument()
-    expect(secondCard).toHaveClass('progress')
     expect(within(secondCard!).getByText('進行中')).toBeInTheDocument()
     const secondZone = within(secondCard!).getByText('分區：二樓')
     expect(secondZone).toBeInTheDocument()
@@ -732,9 +768,8 @@ describe('開始查核後返回清單', () => {
     fireEvent.click(screen.getByRole('link', { name: /返回任務/ }))
     const cards = await screen.findAllByRole('link', { name: /查看任務/ })
     expect(cards).toHaveLength(2)
-    expect(cards[0]).toHaveClass('progress')
     expect(within(cards[0]).getByText('進行中')).toBeInTheDocument()
-    expect(cards[1]).not.toHaveClass('progress')
+    expect(within(cards[1]).queryByText('進行中')).toBeNull()
     expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -1010,7 +1045,7 @@ it('切換我的任務與全部會同步篩選近期已完成', async () => {
   await screen.findByRole('button', { name: '近期已完成 (0)' })
   expect(completedCalls).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: /近期已完成/ }))
-  await screen.findByText('最近 14 天沒有已完成的任務。')
+  await screen.findByRole('heading', { name: '還沒有已完成的任務' })
   expect(completedCalls).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '全部' }))
   await waitFor(() => expect(completedCalls).toHaveLength(2))
@@ -1090,7 +1125,7 @@ it('近期已完成預設收合，展開顯示筆數與綠色標籤並可唯讀�
   expect(screen.queryByRole('button', { name: '開始查核' })).toBeNull()
   expect(
     await screen.findByText(
-      /一般新增、修改與刪除已停用.*逐項更正照片註記或現場版/,
+      /任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」/,
     ),
   ).toBeVisible()
   fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
@@ -1353,7 +1388,9 @@ it('近期已完成顯示空狀態與載入錯誤重試', async () => {
   )
   failCompleted = false
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-  expect(await screen.findByText('最近 14 天沒有已完成的任務。')).toBeVisible()
+  expect(
+    await screen.findByRole('heading', { name: '還沒有已完成的任務' }),
+  ).toBeVisible()
 })
 
 describe('完成任務後返回清單', () => {
@@ -1473,8 +1510,15 @@ describe('完成任務後返回清單', () => {
     expect(within(card).getByText('進行中')).toBeInTheDocument()
     fireEvent.click(card)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認完成任務' }),
+    )
+    const confirmBox = await screen.findByRole('group', {
+      name: '確認完成這個任務？',
+    })
+    fireEvent.click(
+      within(confirmBox).getByRole('button', { name: '確認完成任務' }),
+    )
     await screen.findByText('任務已完成。')
     fireEvent.click(screen.getByRole('link', { name: /返回任務/ }))
 
@@ -1482,7 +1526,6 @@ describe('完成任務後返回清單', () => {
     fireEvent.click(await screen.findByRole('button', { name: /近期已完成/ }))
     const done = await screen.findByRole('link', { name: /查看任務/ })
     expect(within(done).getByText('已完成')).toBeInTheDocument()
-    expect(done).not.toHaveClass('progress')
     expect(screen.getAllByRole('link', { name: /查看任務/ })).toHaveLength(1)
   })
 })

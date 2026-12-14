@@ -133,7 +133,9 @@ async function checkFieldFeedback() {
   await input.fill('E2E 改動')
   for (let n = 0; n < 2; n += 1) {
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
-    await page.getByRole('button', { name: '返回清單', exact: true }).click()
+    await page
+      .getByRole('button', { name: '返回項次清單', exact: true })
+      .click()
     const alert = page.locator('.field-result-error')
     await alert.waitFor()
     await page.waitForFunction(() =>
@@ -184,7 +186,7 @@ async function checkFieldFeedback() {
   await page
     .getByRole('button', { name: '手動重送', exact: true })
     .waitFor({ timeout: 30000 })
-  await page.getByRole('button', { name: '返回清單', exact: true }).click()
+  await page.getByRole('button', { name: '返回項次清單', exact: true }).click()
   await page.getByRole('button', { name: '前往重試', exact: true }).click()
   const retry = page.getByRole('button', { name: '手動重送', exact: true })
   assert.equal(await retry.evaluate((e) => e === document.activeElement), true)
@@ -265,15 +267,15 @@ try {
   const taskUrl = page.url()
   await checkFieldFeedback()
   await page.getByRole('button', { name: /檢查並完成/ }).click()
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
   const completed = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&
       r.url().endsWith(taskPath + ':complete'),
   )
   await page
-    .getByRole('group', { name: '確認完成查核？' })
-    .getByRole('button', { name: '確認完成', exact: true })
+    .getByRole('group', { name: '確認完成這個任務？' })
+    .getByRole('button', { name: '確認完成任務', exact: true })
     .click()
   assert.equal((await completed).status(), 200)
   await page.getByText('任務已完成。', { exact: true }).waitFor()
@@ -351,7 +353,7 @@ try {
   for (const width of [375, 768]) {
     await page.setViewportSize({ width, height: 667 })
     const confirm = editor.getByRole('button', {
-      name: '完成編修',
+      name: '下一步：預覽現場版',
       exact: true,
     })
     await confirm.scrollIntoViewIfNeeded()
@@ -368,7 +370,9 @@ try {
     })
   }
   await page.setViewportSize({ width: 375, height: 667 })
-  await editor.getByRole('button', { name: '完成編修', exact: true }).click()
+  await editor
+    .getByRole('button', { name: '下一步：預覽現場版', exact: true })
+    .click()
   await page
     .getByRole('region', { name: '替換現場版確認', exact: true })
     .getByRole('heading', { name: '更正現場版 2／2', exact: true })

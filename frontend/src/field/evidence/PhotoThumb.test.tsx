@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { PhotoThumb } from './PhotoThumb'
@@ -43,11 +43,50 @@ it('縮圖載入前預留來源比例，載入縮圖後仍維持版面比例', (
   const canvas = screen.getByRole('img', {
     name: '現場照片',
   }) as HTMLCanvasElement
-  expect(canvas.style.aspectRatio).toBe('1200 / 800')
+  // UDS-R36：縮圖固定在 4:3 的黑底框內（比例由框決定），畫布本身不帶比例。
+  const frame = canvas.closest('.thumb-image')
+  expect(frame).not.toBeNull()
+  expect((frame as HTMLElement).style.aspectRatio).toBe('')
+  expect(canvas.style.aspectRatio).toBe('')
   act(() => images[0].onload?.())
   expect(canvas.width).toBe(640)
   expect(canvas.height).toBe(427)
-  expect(canvas.style.aspectRatio).toBe('1200 / 800')
+})
+
+it('大預覽依原比例顯示，縮圖可作為看原比例的入口', () => {
+  const p = photo()
+  const onOpen = vi.fn()
+  const view = render(
+    <>
+      <PhotoThumb
+        src="/photo"
+        alt="現場照片"
+        layer={{ ...p.layer, enabled: false }}
+        labels={p.labels}
+        render={p.layer_render}
+        timezone={p.label_timezone}
+        width={1200}
+        height={800}
+        onOpen={onOpen}
+      />
+      <PhotoThumb
+        src="/photo"
+        alt="現場照片（原比例）"
+        layer={{ ...p.layer, enabled: false }}
+        labels={p.labels}
+        render={p.layer_render}
+        timezone={p.label_timezone}
+        width={1200}
+        height={800}
+        size="preview"
+      />
+    </>,
+  )
+  const open = screen.getByRole('button', { name: '看原比例：現場照片' })
+  fireEvent.click(open)
+  expect(onOpen).toHaveBeenCalledTimes(1)
+  const preview = view.container.querySelector('.thumb-image-preview')
+  expect((preview as HTMLElement).style.aspectRatio).toBe('1200 / 800')
 })
 
 it.each(['omitted_too_small', 'applied'] as const)(
