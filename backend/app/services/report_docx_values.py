@@ -1,0 +1,208 @@
+"""RPT-R05／R08：將固定 View Model 投影至樣板欄位，不讀取來源服務。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from app.services.report_templates import FIELD_CATALOG
+
+_TEXT_PATHS = frozenset(
+    field[1]
+    for field in FIELD_CATALOG.values()
+    if field[2] and field[1] not in {"report.document_number", "company.logo"}
+)
+
+
+@dataclass(frozen=True)
+class RenderContext:
+    """保留重複列所屬的項目、項次與照片，避免跨項目混入資料。"""
+
+    model: Mapping[str, Any]
+    item: Mapping[str, Any] | None = None
+    point: Mapping[str, Any] | None = None
+    photo: Mapping[str, Any] | None = None
+    photo_number: int = 0
+
+
+def read_path(value: Any, path: str) -> Any:
+    """只讀字典路徑，禁止樣板呼叫函式或物件屬性。"""
+    for key in path.split("."):
+        if not isinstance(value, Mapping):
+            return None
+        value = value.get(key)
+    return value
+
+
+def failed(point: Mapping[str, Any]) -> bool:
+    """RPT-AC07：只讓已收錄且不符合的項次觸發缺失複查頁。"""
+    return read_path(point, "result.outcome") == "FAIL"
+
+
+def point_contexts(context: RenderContext) -> list[RenderContext]:
+    """展開已收錄項次；照片內的項次區塊只讀該照片的關聯。"""
+    if context.point is not None:
+        return [context]
+    result = []
+    items = (
+        [context.item] if context.item else context.model["inspection_items"]
+    )
+    for item in items:
+        for point in item.get("points", []):
+            if context.photo and point["id"] not in context.photo["point_ids"]:
+                continue
+            result.append(
+                RenderContext(
+                    context.model,
+                    item,
+                    point,
+                    context.photo,
+                    context.photo_number,
+                )
+            )
+    return result
+
+
+def photo_contexts(context: RenderContext) -> list[RenderContext]:
+    """RPT-R03：每項目的總覽照先列，項次內僅展開關聯照片。"""
+    if context.photo is not None:
+        return [context]
+    result = []
+    items = (
+        [context.item] if context.item else context.model["inspection_items"]
+    )
+    number = 0
+    for item in items:
+        photos = sorted(
+            item.get("photos", []), key=lambda p: not p["is_overview"]
+        )
+        for photo in photos:
+            number += 1
+            if context.point and context.point["id"] not in photo["point_ids"]:
+                continue
+            result.append(
+                RenderContext(
+                    context.model, item, context.point, photo, number
+                )
+            )
+    return result
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return "；".join(filter(None, (_text(v) for v in value)))
+    if isinstance(value, dict):
+        return "；".join(f"{k}：{_text(v)}" for k, v in value.items())
+    return str(value)
+
+
+def _outcome(result: Mapping[str, Any]) -> str:
+    value = {"PASS": "符合", "FAIL": "不符合", "NA": "不適用"}.get(
+        str(result.get("outcome", "")), str(result.get("outcome", ""))
+    )
+    if result.get("severity"):
+        value += f"（嚴重度：{result['severity']}）"
+    if result.get("na_reason"):
+        value += f"：{result['na_reason']}"
+    return value
+
+
+def _measurements(point: Mapping[str, Any], result: Mapping[str, Any]) -> str:
+    fields = {str(f["id"]): f for f in point.get("measurement_fields", [])}
+    values = []
+    for measurement in result.get("measurements", []):
+        field = fields.get(str(measurement.get("field_id")), {})
+        label = field.get("name", "實測值")
+        value = measurement.get("value")
+        if value is not None:
+            unit = measurement.get("unit") or field.get("unit") or ""
+            values.append(f"{label}：{value}{(' ' + unit) if unit else ''}")
+    return "；".join(values)
+
+
+def _standard(point: Mapping[str, Any]) -> str:
+    if point.get("text_standard"):
+        return str(point["text_standard"])
+    numeric = point.get("numeric_standard") or {}
+    condition = str(numeric.get("condition", ""))
+    unit = numeric.get("unit") or ""
+    if condition == "range":
+        if numeric.get("range_form") == "interval":
+            value = (
+                f"{numeric.get('lower_bound')}～{numeric.get('upper_bound')}"
+            )
+        else:
+            value = f"{numeric.get('value')} ± {numeric.get('tolerance')}"
+    else:
+        symbol = {"<=": "≤", ">=": "≥", "=": "="}.get(condition, "")
+        value = f"{symbol} {numeric.get('value', '')}".strip()
+    return f"{value} {unit}".strip()
+
+
+def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
+    """依目錄路徑解析文字；簽名／業主簽認值永遠留白。"""
+    if path in {"template.signature_role", "template.client_review"}:
+        return ""
+    model, item, point = context.model, context.item or {}, context.point or {}
+    photo = context.photo or {}
+    result = point.get("result") or {}
+    if path == "report.revision_label":
+        value = _text(read_path(model, path))
+        return value + ("（預覽）／PREVIEW" if preview else "")
+    # RPT-R02：只有表單文字區可覆寫，查核結果與照片仍由固定來源取得。
+    fields = model.get("report", {}).get("text_fields", {})
+    for prefix in ("header", "form", "cover", "application"):
+        key = f"{prefix}.{path}"
+        if key in fields and path in _TEXT_PATHS:
+            return _text(fields[key])
+    if path.startswith("company."):
+        role = path.split(".", 1)[1]
+        value = read_path(model, path)
+        for mapping in model.get("company_roles", []):
+            if mapping["role_key"] == role and value is None:
+                value = mapping.get("field_overrides", {}).get("name")
+        return _text(value)
+    projections = {
+        "project.business_number": read_path(model, "project.project_code"),
+        "project.location": read_path(model, "project.site_location"),
+        "inspection_item.section": item.get("title"),
+        "inspection_item.location": item.get("location_text"),
+        "inspection_item.date": item.get("completed_at"),
+        "inspection_result.item_number": point.get("sequence"),
+        "inspection_result.standard": _standard(point),
+        "inspection_result.actual_condition": _measurements(point, result),
+        "inspection_result.result": _outcome(result),
+        "inspection_result.note": result.get("comment"),
+        "evidence.number": context.photo_number if photo else None,
+        "evidence.note": photo.get("caption"),
+        "evidence.created_at": photo.get(
+            "created_at", item.get("completed_at")
+        ),
+        "evidence.location": item.get("location_text"),
+    }
+    if path.startswith(
+        ("inspection_item.", "inspection_result.", "evidence.")
+    ):
+        value = projections.get(path)
+    else:
+        value = read_path(model, path)
+        if value is None:
+            value = projections.get(path)
+    if path == "report.result_summary":
+        outcomes = [
+            read_path(p, "result.outcome")
+            for i in model["inspection_items"]
+            for p in i.get("points", [])
+        ]
+        value = "、".join(
+            f"{label} {outcomes.count(code)}"
+            for code, label in (
+                ("PASS", "符合"),
+                ("FAIL", "不符合"),
+                ("NA", "不適用"),
+            )
+        )
+    return _text(value)
