@@ -9,6 +9,7 @@ import {
 import { useParams } from 'react-router'
 
 import { StatusBadge } from '../../ui/Badge'
+import { revealElement } from '../../ui/reveal'
 import { STATUS_BADGES } from '../../ui/statusBadge'
 import {
   getReportPreviewSources,
@@ -50,25 +51,36 @@ export default function ReportPreviewPage() {
   const [filterOptions, setFilterOptions] = useState<ReportPreviewItem[]>([])
   const [expanded, setExpanded] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [dateError, setDateError] = useState<string | null>(null)
+  const [sourceError, setSourceError] = useState<{
+    message: string
+    focus: boolean
+  } | null>(null)
   const [requestVersion, setRequestVersion] = useState(0)
   const [selectionNotice, setSelectionNotice] = useState('')
   const [levelNotice, setLevelNotice] = useState('')
   const [photo, setPhoto] = useState<ReportPreviewPhoto | null>(null)
   const photoTriggerRef = useRef<HTMLButtonElement>(null)
   const dateErrorRef = useRef<HTMLParagraphElement>(null)
+  const sourceErrorRef = useRef<HTMLParagraphElement>(null)
+  const focusSourceError = useRef(false)
 
   useEffect(() => {
-    if (error) dateErrorRef.current?.focus({ preventScroll: true })
-  }, [error])
+    if (!dateError) return
+    revealElement(dateErrorRef.current)
+    dateErrorRef.current?.focus({ preventScroll: true })
+  }, [dateError])
 
   useEffect(() => {
     if (!choosing) return
+    const focusFailure = focusSourceError.current
+    focusSourceError.current = false
     const controller = new AbortController()
     let active = true
     getReportPreviewSources(projectId, filters, controller.signal)
       .then((result) => {
         if (!active) return
+        setSourceError(null)
         setItems(result.items.map((item) => ({ ...item, selected: false })))
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
@@ -76,9 +88,11 @@ export default function ReportPreviewPage() {
       })
       .catch((caught: unknown) => {
         if (active && !controller.signal.aborted) {
-          setError(
-            caught instanceof Error ? caught.message : '無法載入查核項目。',
-          )
+          setSourceError({
+            message:
+              caught instanceof Error ? caught.message : '無法載入查核項目。',
+            focus: focusFailure,
+          })
         }
       })
       .finally(() => {
@@ -89,6 +103,12 @@ export default function ReportPreviewPage() {
       controller.abort()
     }
   }, [choosing, filters, projectId, requestVersion])
+
+  useEffect(() => {
+    if (!sourceError?.focus) return
+    revealElement(sourceErrorRef.current)
+    sourceErrorRef.current?.focus({ preventScroll: true })
+  }, [sourceError])
 
   const selectedLevels = useMemo(
     () =>
@@ -115,16 +135,18 @@ export default function ReportPreviewPage() {
     const start = draft.completed_from
     const end = draft.completed_to
     if (start && end && start > end) {
-      setError('完成日期起日不可晚於迄日。')
+      setDateError('完成日期起日不可晚於迄日。')
       return
     }
+    setDateError(null)
     if (JSON.stringify(filters) === JSON.stringify(draft)) return
+    focusSourceError.current = true
     setSelectionNotice(
       items.some((item) => item.selected) ? '已清除已勾選項目。' : '',
     )
     setLevelNotice('')
     setLoading(true)
-    setError(null)
+    setSourceError(null)
     setItems([])
     setExpanded([])
     setFilters({ ...draft })
@@ -134,9 +156,18 @@ export default function ReportPreviewPage() {
   function startSelection() {
     setChoosing(true)
     setLoading(true)
-    setError(null)
+    focusSourceError.current = false
+    setDateError(null)
+    setSourceError(null)
     setItems([])
     setExpanded([])
+  }
+
+  function retrySourceLoad() {
+    focusSourceError.current = true
+    setLoading(true)
+    setSourceError(null)
+    setRequestVersion((version) => version + 1)
   }
 
   function toggleItem(id: string, checked: boolean) {
@@ -288,14 +319,14 @@ export default function ReportPreviewPage() {
         <p className="report-preview-filter-note">
           日期以 UTC 日曆日含起訖日；變更篩選會清除已勾選項目。
         </p>
-        {error && (
+        {dateError && (
           <p
             className="notice notice-error"
             ref={dateErrorRef}
             role="alert"
             tabIndex={-1}
           >
-            {error}
+            {dateError}
           </p>
         )}
       </form>
@@ -339,18 +370,20 @@ export default function ReportPreviewPage() {
               載入查核項目…
             </p>
           )}
-          {error && (
-            <p className="notice notice-error" role="alert">
-              {error}{' '}
-              <button
-                onClick={() => setRequestVersion((value) => value + 1)}
-                type="button"
-              >
+          {sourceError && (
+            <p
+              className="notice notice-error"
+              ref={sourceErrorRef}
+              role="alert"
+              tabIndex={-1}
+            >
+              {sourceError.message}{' '}
+              <button onClick={retrySourceLoad} type="button">
                 重新載入
               </button>
             </p>
           )}
-          {!loading && !error && items.length === 0 && (
+          {!loading && !sourceError && items.length === 0 && (
             <p className="report-preview-empty">
               目前篩選條件沒有可顯示的查核項目。
             </p>
@@ -489,27 +522,22 @@ function ReportItem({
             ))}
           </ol>
           <div aria-label="查核照片" className="report-preview-photos">
-            {[...item.photos]
-              .sort(
-                (left, right) =>
-                  Number(right.overview) - Number(left.overview),
-              )
-              .map((entry) => (
-                <figure key={entry.id}>
-                  <button
-                    onClick={(event) => onPhoto(entry, event.currentTarget)}
-                    type="button"
-                  >
-                    <ProtectedThumbnail photo={entry} />
-                    <span>開啟原比例</span>
-                  </button>
-                  <figcaption>
-                    {entry.overview
-                      ? '總覽照片'
-                      : pointLabels(entry.point_ids, item.points)}
-                  </figcaption>
-                </figure>
-              ))}
+            {orderedPhotos(item.photos, item.points).map((entry) => (
+              <figure key={entry.id}>
+                <button
+                  onClick={(event) => onPhoto(entry, event.currentTarget)}
+                  type="button"
+                >
+                  <ProtectedThumbnail photo={entry} />
+                  <span>開啟原比例</span>
+                </button>
+                <figcaption>
+                  {entry.overview
+                    ? '總覽照片'
+                    : pointLabels(entry.point_ids, item.points)}
+                </figcaption>
+              </figure>
+            ))}
           </div>
         </div>
       )}
@@ -518,10 +546,43 @@ function ReportItem({
 }
 
 function pointLabels(pointIds: string[], points: ReportPreviewItem['points']) {
-  const linked = points.filter((point) => pointIds.includes(point.id))
+  const linked = points
+    .map((point, index) => ({ point, index }))
+    .filter(({ point }) => pointIds.includes(point.id))
+    .sort(
+      (left, right) =>
+        left.point.sequence - right.point.sequence || left.index - right.index,
+    )
   return linked.length
-    ? `項次 ${linked.map((point) => point.sequence).join('、')}`
+    ? `項次 ${linked.map(({ point }) => point.sequence).join('、')}`
     : '未連結項次'
+}
+
+function orderedPhotos(
+  photos: ReportPreviewPhoto[],
+  points: ReportPreviewItem['points'],
+) {
+  const sequenceByPointId = new Map(
+    points.map((point) => [point.id, point.sequence]),
+  )
+  return photos
+    .map((photo, index) => {
+      const sequences = photo.point_ids
+        .map((pointId) => sequenceByPointId.get(pointId))
+        .filter((sequence): sequence is number => sequence !== undefined)
+      return {
+        photo,
+        index,
+        firstSequence: sequences.length ? Math.min(...sequences) : Infinity,
+      }
+    })
+    .sort(
+      (left, right) =>
+        Number(right.photo.overview) - Number(left.photo.overview) ||
+        left.firstSequence - right.firstSequence ||
+        left.index - right.index,
+    )
+    .map(({ photo }) => photo)
 }
 
 function unique(

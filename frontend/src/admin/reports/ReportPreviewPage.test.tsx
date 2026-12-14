@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -176,10 +177,115 @@ describe('ReportPreviewPage', () => {
   })
 
   it('rejects a reversed date range without dropping the current selection', async () => {
+    const previousScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    render(page())
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+      await screen.findByText('查核項目 1', { selector: 'strong' })
+      fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+      fireEvent.change(screen.getByLabelText('完成日期（起）'), {
+        target: { value: '2026-12-01' },
+      })
+      fireEvent.change(screen.getByLabelText('完成日期（迄）'), {
+        target: { value: '2026-11-30' },
+      })
+      focus.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: '套用篩選' }))
+      expect(
+        within(document.querySelector('form')!).getByText(
+          '完成日期起日不可晚於迄日。',
+        ),
+      ).toBeVisible()
+      expect(document.activeElement).toHaveAttribute('role', 'alert')
+      expect(selectedItemCount()).toHaveTextContent('1')
+      expect(scrollIntoView).toHaveBeenCalled()
+      const scrollCall = scrollIntoView.mock.invocationCallOrder[0]
+      const focusCall = focus.mock.invocationCallOrder.at(-1)
+      expect(focusCall).toBeDefined()
+      expect(scrollCall).toBeLessThan(focusCall!)
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    } finally {
+      focus.mockRestore()
+      if (previousScrollIntoView) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          previousScrollIntoView,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
+  it('clears a source error after retry and shows the empty result', async () => {
+    vi.mocked(getReportPreviewSources)
+      .mockRejectedValueOnce(new Error('來源載入失敗'))
+      .mockResolvedValueOnce({ items: [] })
     render(page())
     fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    const list = await screen.findByRole('region', {
+      name: '查核項目清單',
+    })
+    expect(within(list).getByText('來源載入失敗')).toBeVisible()
+    fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
+    await waitFor(() =>
+      expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
+    )
+    expect(
+      await screen.findByText('目前篩選條件沒有可顯示的查核項目。'),
+    ).toBeVisible()
+    expect(screen.queryByText('來源載入失敗')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新載入' })).toBeNull()
+  })
+
+  it('clears the source error while retrying and restores loaded items', async () => {
+    let resolveRetry!: (value: { items: ReportPreviewItem[] }) => void
+    vi.mocked(getReportPreviewSources)
+      .mockRejectedValueOnce(new Error('來源載入失敗'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve
+          }),
+      )
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    const list = await screen.findByRole('region', {
+      name: '查核項目清單',
+    })
+    await within(list).findByText('來源載入失敗')
+    fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
+    await waitFor(() =>
+      expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
+    )
+    expect(within(list).queryByText('來源載入失敗')).toBeNull()
+    expect(within(list).getByText('載入查核項目…')).toBeVisible()
+    resolveRetry({ items: initialItems })
     await screen.findByText('查核項目 1', { selector: 'strong' })
-    fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+    expect(within(list).queryByRole('alert')).toBeNull()
+    expect(within(list).queryByRole('button', { name: '重新載入' })).toBeNull()
+  })
+
+  it('keeps a date validation error when the background source request succeeds', async () => {
+    let resolveSources!: (value: { items: ReportPreviewItem[] }) => void
+    vi.mocked(getReportPreviewSources).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSources = resolve
+        }),
+    )
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
     fireEvent.change(screen.getByLabelText('完成日期（起）'), {
       target: { value: '2026-12-01' },
     })
@@ -187,13 +293,175 @@ describe('ReportPreviewPage', () => {
       target: { value: '2026-11-30' },
     })
     fireEvent.click(screen.getByRole('button', { name: '套用篩選' }))
-    expect(
-      within(document.querySelector('form')!).getByText(
-        '完成日期起日不可晚於迄日。',
-      ),
-    ).toBeVisible()
-    expect(document.activeElement).toHaveAttribute('role', 'alert')
-    expect(selectedItemCount()).toHaveTextContent('1')
+    expect(screen.getByText('完成日期起日不可晚於迄日。')).toBeVisible()
+    resolveSources({ items: initialItems })
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expect(screen.getByText('完成日期起日不可晚於迄日。')).toBeVisible()
+  })
+
+  it('does not move focus or scroll when a background source request fails', async () => {
+    let rejectBackground!: (reason: Error) => void
+    vi.mocked(getReportPreviewSources).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectBackground = reject
+        }),
+    )
+    const previousScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    render(page())
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+      await waitFor(() =>
+        expect(getReportPreviewSources).toHaveBeenCalledTimes(1),
+      )
+      const zone = screen.getByLabelText('分區')
+      zone.focus()
+      focus.mockClear()
+      await act(async () => {
+        rejectBackground(new Error('背景載入失敗'))
+        await Promise.resolve()
+      })
+      const list = await screen.findByRole('region', {
+        name: '查核項目清單',
+      })
+      expect(within(list).getByText('背景載入失敗')).toBeVisible()
+      expect(document.activeElement).toBe(zone)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(focus).not.toHaveBeenCalled()
+    } finally {
+      focus.mockRestore()
+      if (previousScrollIntoView) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          previousScrollIntoView,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
+  it('reveals and focuses an error after an active source retry fails', async () => {
+    let rejectRetry!: (reason: Error) => void
+    vi.mocked(getReportPreviewSources)
+      .mockRejectedValueOnce(new Error('初次載入失敗'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectRetry = reject
+          }),
+      )
+    const previousScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    render(page())
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+      const list = await screen.findByRole('region', {
+        name: '查核項目清單',
+      })
+      await within(list).findByText('初次載入失敗')
+      fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
+      await waitFor(() =>
+        expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
+      )
+      focus.mockClear()
+      await act(async () => {
+        rejectRetry(new Error('主動重試失敗'))
+        await Promise.resolve()
+      })
+      const retryError = within(list).getByRole('alert')
+      expect(retryError).toHaveTextContent('主動重試失敗')
+      expect(document.activeElement).toBe(retryError)
+      expect(scrollIntoView).toHaveBeenCalled()
+      const scrollCall = scrollIntoView.mock.invocationCallOrder[0]
+      const focusCall = focus.mock.invocationCallOrder.at(-1)
+      expect(focusCall).toBeDefined()
+      expect(scrollCall).toBeLessThan(focusCall!)
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    } finally {
+      focus.mockRestore()
+      if (previousScrollIntoView) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          previousScrollIntoView,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
+  it('sorts overview and linked photos by sequence with stable unlinked order', async () => {
+    const item = source('1')
+    item.points = [1, 2, 3].map((sequence) => ({
+      id: `point-${sequence}`,
+      sequence,
+      title: `項次 ${sequence}`,
+      instruction: '確認內容',
+      judgment: 'PASS',
+      severity: null,
+    }))
+    const photo = (id: string, point_ids: string[], overview = false) => ({
+      id,
+      overview,
+      point_ids,
+      thumbnail_url: `/protected/${id}?max_edge=320`,
+      image_url: `/protected/${id}`,
+    })
+    item.photos = [
+      photo('overview-first', ['point-3', 'point-1'], true),
+      photo('linked-last', ['point-3']),
+      photo('linked-first-a', ['point-1']),
+      photo('overview-second', [], true),
+      photo('linked-first-multi', ['point-3', 'point-1']),
+      photo('unknown-link', ['deleted-point']),
+      photo('linked-first-b', ['point-1']),
+      photo('unlinked', []),
+    ]
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    const row = await screen.findByText('查核項目 1', { selector: 'strong' })
+    fireEvent.click(
+      within(row.closest('li')!).getByRole('button', {
+        name: /展開項次與照片/,
+      }),
+    )
+    const photoArea = within(row.closest('li')!).getByLabelText('查核照片')
+    const urls = [...photoArea.querySelectorAll('img')].map((image) =>
+      image.getAttribute('src'),
+    )
+    expect(urls).toEqual([
+      '/protected/overview-first?max_edge=320',
+      '/protected/overview-second?max_edge=320',
+      '/protected/linked-first-a?max_edge=320',
+      '/protected/linked-first-multi?max_edge=320',
+      '/protected/linked-first-b?max_edge=320',
+      '/protected/linked-last?max_edge=320',
+      '/protected/unknown-link?max_edge=320',
+      '/protected/unlinked?max_edge=320',
+    ])
+    expect(within(photoArea).getByText('項次 1、3')).toBeVisible()
+    expect(within(photoArea).getAllByText('未連結項次')).toHaveLength(2)
   })
 
   it('shows linked point labels and opens the protected original photo', async () => {
