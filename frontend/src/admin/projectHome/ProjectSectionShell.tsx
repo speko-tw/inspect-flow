@@ -33,6 +33,11 @@ const SECTIONS = [
     label: PAGE_TITLES.projectProgress,
     route: ROUTES.projectProgress,
   },
+  {
+    id: 'reports',
+    label: PAGE_TITLES.projectReports,
+    route: ROUTES.projectReports,
+  },
 ]
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
@@ -47,6 +52,7 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   zones: ['project_zone.read'],
   planning: ['inspection_plan.read'],
   progress: ['inspection_task.read'],
+  reports: ['inspection_result.read'],
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */

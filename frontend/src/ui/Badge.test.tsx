@@ -24,6 +24,12 @@ describe('status badge table', () => {
         ]),
       ),
     ).toEqual({
+      PASS: 'success',
+      FAIL: 'danger',
+      NA: 'neutral',
+      MINOR: 'neutral',
+      MODERATE: 'neutral',
+      SEVERE: 'neutral',
       DRAFT: 'neutral',
       PENDING: 'warning',
       IN_PROGRESS: 'info',

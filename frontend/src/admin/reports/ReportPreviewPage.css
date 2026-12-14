@@ -1,0 +1,261 @@
+.report-preview {
+  color: var(--color-text-primary);
+}
+.report-preview-header,
+.report-preview-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.report-preview-header h2 {
+  margin-block: 0 var(--space-1);
+}
+.report-preview-header p,
+.report-preview-filter-note {
+  color: var(--color-text-secondary);
+}
+.report-preview-new {
+  min-height: 48px;
+}
+.report-preview-return {
+  min-height: 44px;
+}
+.report-preview-new-link {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+}
+.report-preview-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.report-preview-empty-state {
+  margin-block: var(--space-3);
+}
+.report-preview-generate {
+  min-height: 44px;
+  margin-block-start: var(--space-3);
+}
+.report-preview-generate-help {
+  margin-inline-start: var(--space-2);
+  color: var(--color-text-secondary);
+}
+.report-preview-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  margin-block: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+.report-preview-filters label {
+  display: grid;
+  gap: var(--space-1);
+}
+.report-preview-filters input,
+.report-preview-filters select {
+  min-height: 44px;
+  min-width: 0;
+}
+.report-preview-filter-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.report-preview-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem);
+  align-items: start;
+  gap: var(--space-4);
+}
+.report-preview-list,
+.report-preview-summary {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+.report-preview-list-heading {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.report-preview-list-heading label,
+.report-preview-item-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.report-preview-list-heading span,
+.report-preview-item-main em,
+.report-preview-disabled-reason,
+.report-preview-selection-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.report-preview-list ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.report-preview-item {
+  padding-block: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.report-preview-item-main {
+  min-height: 44px;
+}
+.report-preview-item-main > span {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+.report-preview-item-main small {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.report-preview-item-main em {
+  margin-inline-start: auto;
+  font-style: normal;
+}
+.report-preview-item > button {
+  min-height: 44px;
+  margin-inline-start: 1.5rem;
+}
+.report-preview-disabled-reason {
+  margin-inline-start: 1.5rem;
+}
+.report-preview-details {
+  margin: var(--space-2) 0 0 1.5rem;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+.report-preview-details ol {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: 1.5rem;
+}
+.report-preview-details li p {
+  margin-block: var(--space-1);
+}
+.report-preview-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.report-preview-photos figure {
+  width: 120px;
+  margin: 0;
+}
+.report-preview-photos button {
+  display: grid;
+  min-height: 44px;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  text-align: center;
+}
+.report-preview-photos img,
+.report-preview-photo-unavailable {
+  display: grid;
+  box-sizing: border-box;
+  width: 120px;
+  height: 90px;
+  place-items: center;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 8px;
+  background: #000;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+.report-preview-photos figcaption {
+  padding-block: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  text-align: center;
+}
+.report-preview-photo-dialog {
+  width: min(92vw, 70rem);
+  max-width: 92vw;
+  max-height: 92vh;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+.report-preview-photo-dialog::backdrop {
+  background: rgb(0 0 0 / 72%);
+}
+.report-preview-photo-dialog > img {
+  display: block;
+  max-width: 100%;
+  max-height: 82vh;
+  margin: var(--space-3) auto 0;
+  object-fit: contain;
+}
+.report-preview-summary h3 {
+  margin-top: 0;
+}
+.report-preview-summary dl {
+  display: grid;
+  gap: var(--space-2);
+}
+.report-preview-summary dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+.report-preview-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.report-preview-empty {
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+@media (max-width: 48rem) {
+  .report-preview-header {
+    align-items: flex-start;
+  }
+  .report-preview-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-preview-summary {
+    position: static;
+  }
+  .report-preview-filters input,
+  .report-preview-filters select {
+    min-height: 48px;
+  }
+  .report-preview-photos figure {
+    width: 96px;
+  }
+  .report-preview-photos img,
+  .report-preview-photo-unavailable {
+    width: 96px;
+    height: 72px;
+  }
+  .report-preview-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3);
+  }
+}
+@media (max-width: 24rem) {
+  .report-preview-header {
+    flex-direction: column;
+  }
+}
