@@ -52,7 +52,10 @@ describe('版面（FEV-R15、FEV-AC22）', () => {
     expect(css).toMatch(
       /\.evidence-check input\[type='checkbox'\] \{[^}]*24px/,
     )
-    expect(css).toMatch(/\.evidence-thumb \{[^}]*max-width: 100%/)
+    // UDS-R36：縮圖填滿 4:3 框並 contain，不裁切。
+    expect(css).toMatch(
+      /\.thumb-image \.evidence-thumb \{[^}]*object-fit: contain/,
+    )
     expect(css).toMatch(/minmax\(min\(100%, 15rem\), 1fr\)/)
   })
 

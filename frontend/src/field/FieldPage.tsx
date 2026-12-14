@@ -30,6 +30,7 @@ import {
   type CompletedFieldTask,
   type FieldTask,
 } from './api'
+import { formatFieldTime } from './fieldTime'
 import type { TaskListChange } from './StartAction'
 import TaskDetail from './TaskDetail'
 import './field-redesign.css'
@@ -74,16 +75,6 @@ function applyListChange(
 
 function taskTitle(task: FieldTask) {
   return task.name
-}
-
-function displayTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('zh-TW', {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(date)
 }
 
 /**
@@ -455,12 +446,15 @@ function TaskList({
       </h1>
       <p className="field-intro">已派出的未完成任務，依派送時間排列。</p>
       {noAssignedTasks && scope === 'mine' && Boolean(state?.items.length) && (
-        <section className="field-notice" aria-label="我的任務提醒">
+        <Notice variant="info" autoReveal={false}>
           <p>目前沒有指派給你的任務。</p>
-          <Button onClick={() => updateFilter('all', 'all')}>
+          <Button
+            variant="secondary"
+            onClick={() => updateFilter('all', 'all')}
+          >
             查看全部任務
           </Button>
-        </section>
+        </Notice>
       )}
       {error !== 'forbidden' && (
         <>
@@ -494,22 +488,21 @@ function TaskList({
       )}
       {error === 'forbidden' && <AccessDeniedPage headingLevel={2} />}
       {error === 'other' && !state?.nextCursor && (
-        <section className="field-notice field-notice-error" role="alert">
-          <h2>無法載入任務</h2>
-          <p>請稍後再試。</p>
-          <button
-            type="button"
-            onClick={() => {
+        <EmptyState
+          kind="error"
+          subject="任務"
+          description="請稍後再試。"
+          action={{
+            label: '重新載入',
+            onClick: () => {
               memory.delete(key)
               setState(null)
               setError(null)
               setLoading(true)
               setRetry((value) => value + 1)
-            }}
-          >
-            重試
-          </button>
-        </section>
+            },
+          }}
+        />
       )}
       {state && error !== 'forbidden' && (
         <>
@@ -542,7 +535,7 @@ function TaskList({
             <div className="field-task-list">
               {state.items.map((task) => (
                 <Link
-                  className={`field-task-card ${task.status === 'IN_PROGRESS' ? 'progress' : ''}`}
+                  className="field-task-card"
                   key={task.id}
                   to={`${ROUTES.fieldTask.path.replace(
                     ':id',
@@ -558,8 +551,10 @@ function TaskList({
                       })
                   }}
                 >
-                  <span className="field-card-top">
-                    <strong>{taskTitle(task)}</strong>
+                  <strong className="field-card-title">
+                    {taskTitle(task)}
+                  </strong>
+                  <span className="field-card-badges">
                     <StatusBadge status={task.status} />
                   </span>
                   {task.item_summary.first_title && (
@@ -590,7 +585,7 @@ function TaskList({
                     </span>
                   </span>
                   <span className="field-card-foot">
-                    <span>派送 {displayTime(task.dispatched_at)}</span>
+                    <span>派送 {formatFieldTime(task.dispatched_at)}</span>
                     <strong>查看任務</strong>
                   </span>
                 </Link>
@@ -609,20 +604,15 @@ function TaskList({
                 {loading ? '載入中…' : '載入更多'}
               </Button>
               {error === 'other' && (
-                <section
-                  className="field-notice field-notice-error"
-                  role="alert"
-                >
-                  <h2>無法載入任務</h2>
-                  <p>請稍後再試。</p>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => void loadMore()}
-                  >
-                    重試
-                  </Button>
-                </section>
+                <EmptyState
+                  kind="error"
+                  subject="任務"
+                  description="請稍後再試。"
+                  action={{
+                    label: '重新載入',
+                    onClick: () => void loadMore(),
+                  }}
+                />
               )}
             </>
           )}
@@ -632,7 +622,7 @@ function TaskList({
         <section className="field-recent-completed">
           <h2>
             <Button
-              variant="secondary"
+              variant="text"
               type="button"
               aria-expanded={recentExpanded}
               aria-controls="recent-completed-list"
@@ -652,25 +642,21 @@ function TaskList({
                 />
               )}
               {recentError && (
-                <section
-                  className="field-notice field-notice-error"
-                  role="alert"
-                >
-                  <h3>無法載入近期已完成任務</h3>
-                  <p>請稍後再試。</p>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={retryRecent}
-                  >
-                    重試
-                  </Button>
-                </section>
+                <EmptyState
+                  kind="error"
+                  subject="近期已完成任務"
+                  headingLevel={3}
+                  description="請稍後再試。"
+                  action={{ label: '重新載入', onClick: retryRecent }}
+                />
               )}
               {!recentLoading && !recentError && recentTasks.length === 0 && (
-                <section className="field-notice">
-                  <p>最近 14 天沒有已完成的任務。</p>
-                </section>
+                <EmptyState
+                  kind="empty"
+                  subject="已完成的任務"
+                  headingLevel={3}
+                  description="最近 14 天完成的任務會列在這裡。"
+                />
               )}
               {recentTasks.length > 0 && (
                 <div className="field-task-list">
@@ -702,15 +688,13 @@ function TaskList({
                         }
                       }}
                     >
-                      <span className="field-card-top">
-                        <strong>{task.name}</strong>
-                        <span className="field-card-badges">
-                          <StatusBadge status="COMPLETED" />
-                          {/* CMV-AC33：有缺失時與「已完成」並列，不混淆。 */}
-                          {task.has_defects && (
-                            <StatusBadge status="HAS_DEFECTS" />
-                          )}
-                        </span>
+                      <strong className="field-card-title">{task.name}</strong>
+                      <span className="field-card-badges">
+                        <StatusBadge status="COMPLETED" />
+                        {/* CMV-AC33：有缺失時與「已完成」並列，不混淆。 */}
+                        {task.has_defects && (
+                          <StatusBadge status="HAS_DEFECTS" />
+                        )}
                       </span>
                       {task.item_summary.first_title && (
                         <span className="field-card-item-summary">
@@ -731,7 +715,7 @@ function TaskList({
                         )}
                       </span>
                       <span className="field-card-foot">
-                        <span>完成 {displayTime(task.completed_at)}</span>
+                        <span>完成 {formatFieldTime(task.completed_at)}</span>
                         <strong>查看任務</strong>
                       </span>
                     </Link>

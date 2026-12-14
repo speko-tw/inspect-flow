@@ -226,11 +226,12 @@ describe('現場逐項結果', () => {
       'aria-label',
       '項次照片',
     )
-    fireEvent.click(screen.getByRole('button', { name: '返回清單' }))
+    fireEvent.click(screen.getByRole('button', { name: '返回項次清單' }))
     await screen.findByRole('heading', { name: '查核結果' })
     await waitFor(() =>
       expect(onPhotoScopeChange).toHaveBeenLastCalledWith(null),
     )
+    fireEvent.click(screen.getByRole('button', { name: /照片總覽（選拍）/ }))
     fireEvent.click(
       screen.getByRole('button', { name: '查看總覽照片，鋼筋工程' }),
     )
@@ -276,7 +277,13 @@ describe('現場逐項結果', () => {
     expect(
       await screen.findByText(/總覽照片已上傳；本項照片還差 1 張/),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '再拍一張' }))
+    // T24-1：照片區只留一組「拍照｜從相簿選擇」，不再另放「再拍一張」。
+    expect(screen.queryByRole('button', { name: '再拍一張' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: '拍照' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '從相簿選擇' })).toHaveLength(
+      1,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '拍照' }))
     expect(onCapture).toHaveBeenCalledWith(origin, 'camera')
   })
 
@@ -345,7 +352,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
     expect(screen.getByRole('button', { name: '拍照' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '從相簿選擇' })).toBeEnabled()
-    expect(screen.getByText('0 張（選填）')).toBeVisible()
+    expect(screen.getByText('已拍 0 張（選填）')).toBeVisible()
   })
 
   it('只有不符合顯示嚴重度與註解欄位', async () => {
@@ -353,15 +360,15 @@ describe('現場逐項結果', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
     )
-    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    expect(screen.queryByRole('group', { name: /嚴重度/ })).toBeNull()
     expect(screen.queryByLabelText(/註解/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '符合' }))
-    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    expect(screen.queryByRole('group', { name: /嚴重度/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '不符合' }))
-    expect(screen.getByLabelText(/嚴重度/)).toBeVisible()
+    expect(screen.getByRole('group', { name: /嚴重度/ })).toBeVisible()
     expect(screen.getByLabelText(/註解/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '不適用' }))
-    expect(screen.queryByLabelText(/嚴重度/)).toBeNull()
+    expect(screen.queryByRole('group', { name: /嚴重度/ })).toBeNull()
     expect(screen.queryByLabelText(/註解/)).toBeNull()
     expect(screen.getByLabelText(/不適用原因/)).toBeVisible()
   })
@@ -715,7 +722,9 @@ describe('現場逐項結果', () => {
     })
     renderResults(task, fetcher)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '去填寫' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '填寫這個項次' }),
+    )
     expect(await screen.findByRole('button', { name: '符合' })).toHaveFocus()
   })
 
@@ -757,7 +766,9 @@ describe('現場逐項結果', () => {
       within(region).getByText(/項次 1：防火填塞，實測值需要修正/),
     ).toBeInTheDocument()
     expect(within(region).queryByText(/\/measurements\/0\/value/)).toBeNull()
-    fireEvent.click(within(region).getByRole('button', { name: '去填寫' }))
+    fireEvent.click(
+      within(region).getByRole('button', { name: '填寫這個項次' }),
+    )
     expect(
       await screen.findByRole('heading', { name: '防火填塞' }),
     ).toBeVisible()
@@ -795,9 +806,11 @@ describe('現場逐項結果', () => {
     }
     renderResults(task, fetcher, onCapture, coverage)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    const photoAction = await screen.findByRole('button', { name: '去補拍' })
+    const photoAction = await screen.findByRole('button', {
+      name: '補拍這個項次的照片',
+    })
     expect(photoAction).toBeVisible()
-    expect(screen.queryByRole('button', { name: '去填寫' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '填寫這個項次' })).toBeNull()
     fireEvent.click(photoAction)
     expect(onCapture).toHaveBeenCalledWith(
       { itemId: 'item-1', pointIds: ['point-1'], overview: false },
@@ -849,7 +862,9 @@ describe('現場逐項結果', () => {
     )
     renderResults(task, fetcher)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '去填寫' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '填寫這個項次' }),
+    )
     fireEvent.click(screen.getByRole('button', { name: '符合' }))
     expect(
       screen.getByRole('button', { name: '儲存並回完成前檢查' }),
@@ -894,9 +909,11 @@ describe('現場逐項結果', () => {
     })
     const region = heading.closest('.field-result-area') as HTMLElement
     expect(within(region).queryByText(/項次 —/)).toBeNull()
-    expect(within(region).getByText(/項次 1：防火填塞尚未填寫/)).toBeVisible()
     expect(
-      within(region).getAllByRole('button', { name: '去填寫' }),
+      within(region).getByText(/項次 1：防火填塞，尚未填寫/),
+    ).toBeVisible()
+    expect(
+      within(region).getAllByRole('button', { name: '填寫這個項次' }),
     ).toHaveLength(1)
   })
 
@@ -931,7 +948,9 @@ describe('現場逐項結果', () => {
       ),
     ).toBeVisible()
     expect(within(region).queryByText(/項次 —/)).toBeNull()
-    expect(within(region).queryByRole('button', { name: '去填寫' })).toBeNull()
+    expect(
+      within(region).queryByRole('button', { name: '填寫這個項次' }),
+    ).toBeNull()
   })
 
   it('首次完成確認驗證代登姓名並聚焦欄位', async () => {
@@ -986,7 +1005,7 @@ describe('現場逐項結果', () => {
       }),
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
     expect(await screen.findByText('請選擇實際檢查人。')).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByLabelText(/實際檢查人/)).toHaveFocus()
@@ -994,11 +1013,11 @@ describe('現場逐項結果', () => {
     fireEvent.change(screen.getByLabelText(/實際檢查人/), {
       target: { value: '__external__' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
     expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
     expect(screen.getByLabelText(/外部人員姓名/)).toHaveFocus()
     expect(
-      screen.queryByRole('heading', { name: '確認完成查核？' }),
+      screen.queryByRole('heading', { name: '確認完成這個任務？' }),
     ).toBeNull()
   })
 
@@ -1046,7 +1065,9 @@ describe('現場逐項結果', () => {
     })
     renderResults(task, fetcher)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '確認完成' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認完成任務' }),
+    )
     expect(await screen.findByText(/本任務有 2 項不符合/)).toBeVisible()
     expect(
       screen.getByText(
@@ -1135,8 +1156,12 @@ describe('現場逐項結果', () => {
     ).toEqual(['請選擇', '王小明', '陳工頭', '外部人員'])
     expect(screen.queryByLabelText(/外部人員姓名/)).toBeNull()
     fireEvent.change(select, { target: { value: 'member-1' } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(
+      within(
+        await screen.findByRole('group', { name: '確認完成這個任務？' }),
+      ).getByRole('button', { name: '確認完成任務' }),
+    )
     await waitFor(() =>
       expect(fetcher).toHaveBeenCalledWith(
         expect.stringContaining(':complete'),
@@ -1173,8 +1198,12 @@ describe('現場逐項結果', () => {
     const select = await screen.findByLabelText(/實際檢查人/)
     await screen.findByRole('option', { name: '王小明' })
     fireEvent.change(select, { target: { value: 'member-2' } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^確認完成$/ }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(
+      within(
+        await screen.findByRole('group', { name: '確認完成這個任務？' }),
+      ).getByRole('button', { name: '確認完成任務' }),
+    )
     expect(
       await screen.findByText('這位成員目前無法代登，請重新選擇。'),
     ).toBeVisible()
@@ -1248,7 +1277,7 @@ describe('現場逐項結果', () => {
     })
     const inspector = screen.getByLabelText(/外部人員姓名/)
     fireEvent.change(inspector, { target: { value: '😀'.repeat(101) } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
     expect(
       await screen.findByText('實際檢查人姓名最多 100 個字元。'),
     ).toBeVisible()
@@ -1258,11 +1287,15 @@ describe('現場逐項結果', () => {
       expect.anything(),
     )
     fireEvent.change(inspector, { target: { value: `${'😀'.repeat(100)} ` } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
     expect(
-      await screen.findByRole('heading', { name: '確認完成查核？' }),
+      await screen.findByRole('heading', { name: '確認完成這個任務？' }),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: /^確認完成$/ }))
+    fireEvent.click(
+      within(
+        await screen.findByRole('group', { name: '確認完成這個任務？' }),
+      ).getByRole('button', { name: '確認完成任務' }),
+    )
     await waitFor(() =>
       expect(fetcher).toHaveBeenCalledWith(
         expect.stringContaining(':complete'),
@@ -1543,7 +1576,7 @@ describe('現場逐項結果', () => {
       vi.fn(async () => Response.json(withDefect)),
     )
     expect(await screen.findByText('有缺失')).toBeVisible()
-    expect(screen.getByText('嚴重')).toBeVisible()
+    expect(screen.getByText('嚴重度：嚴重')).toBeVisible()
     expect(screen.queryByText(/完成時間與完成者資訊|目前無法顯示/)).toBeNull()
   })
 })
@@ -1761,8 +1794,12 @@ describe('第 2 輪欄位與導覽契約', () => {
     fireEvent.click(screen.getByRole('button', { name: '儲存更正' }))
     expect(await screen.findByText(/部分更正已儲存（1 項）/)).toBeVisible()
 
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '返回查核結果' }))
+    fireEvent.click(
+      within(
+        await screen.findByRole('group', { name: '捨棄這些更正？' }),
+      ).getByRole('button', { name: '捨棄變更' }),
+    )
     expect(
       await screen.findByRole('heading', { name: '查核結果' }),
     ).toBeVisible()
@@ -1929,23 +1966,28 @@ describe('第 2 輪欄位與導覽契約', () => {
     fireEvent.change(screen.getByLabelText('照片註記'), {
       target: { value: '不要送出的註記' },
     })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    fireEvent.click(screen.getByRole('button', { name: '取消更正' }))
-    expect(confirm).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    // 先在頁內確認，不用瀏覽器對話框（UDS-R26）；選「繼續編輯」保留草稿。
+    const box = await screen.findByRole('group', { name: '捨棄這些更正？' })
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+    expect(screen.queryByRole('group', { name: '捨棄這些更正？' })).toBeNull()
     expect(screen.getByLabelText('照片註記')).toHaveValue('不要送出的註記')
     const leave = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(leave)
     expect(leave.defaultPrevented).toBe(true)
 
-    confirm.mockReturnValue(true)
-    fireEvent.click(screen.getByRole('button', { name: '取消更正' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(
+      within(
+        await screen.findByRole('group', { name: '捨棄這些更正？' }),
+      ).getByRole('button', { name: '捨棄變更' }),
+    )
     expect(
       await screen.findByRole('button', { name: '更正這一項' }),
     ).toBeVisible()
     expect(requests.some((request) => request.endsWith('/caption'))).toBe(
       false,
     )
-    confirm.mockRestore()
   })
 
   it('部分更正成功後只重送未成功的照片註記', async () => {
@@ -2112,7 +2154,8 @@ describe('第 2 輪欄位與導覽契約', () => {
       }),
     )
     await waitFor(() =>
-      expect(screen.getByLabelText(/嚴重度/)).toHaveAttribute(
+      // UDS-R34：嚴重度只有 3 個選項，用選項按鈕組；錯誤標在每個按鈕上。
+      expect(screen.getByRole('button', { name: '輕微' })).toHaveAttribute(
         'aria-invalid',
         'true',
       ),
@@ -2162,9 +2205,7 @@ describe('第 2 輪欄位與導覽契約', () => {
     expect(screen.queryByText('請填寫實測值。')).toBeNull()
     expect(screen.getByText('請檢查標示的欄位。')).toBeVisible()
 
-    fireEvent.change(screen.getByLabelText(/嚴重度/), {
-      target: { value: 'MODERATE' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: '一般' }))
     expect(screen.queryByText('請選擇嚴重度。')).toBeNull()
     expect(screen.queryByText('請檢查標示的欄位。')).toBeNull()
   })
@@ -2601,14 +2642,17 @@ describe('#1000 現場表單即時修正', () => {
     const save = screen.getByRole('button', { name: '儲存更正' })
     expect(save).toBeDisabled()
     expect(save).toHaveAccessibleDescription('內容沒有變動，不需要儲存。')
-    const hint = within(save.parentElement!).getByText(
-      '內容沒有變動，不需要儲存。',
-    )
+    const hint = screen.getByText('內容沒有變動，不需要儲存。')
     expect(hint).toBeVisible()
+    // UDS-R27：停用原因在底部列上方，底部列只有兩顆按鈕。
     const actions = save.closest('.field-correction-actions')
+    expect(actions?.children).toHaveLength(2)
     expect(actions?.children[0]).toHaveClass('field-correction-cancel')
     expect(actions?.children[1]).toBe(save)
-    expect(actions?.children[2]).toBe(hint)
+    expect(
+      hint.compareDocumentPosition(actions!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     vi.useFakeTimers()
     act(() => vi.advanceTimersByTime(60_000))
     vi.useRealTimers()
@@ -2733,13 +2777,13 @@ it('#1000 更正子集合改變時，錯誤仍綁定原量測欄位', async () =
 it('無變動更正時返回與取消仍可按，不隨儲存鈕停用', async () => {
   await beginCorrection(correctionFetcher(() => Response.json({})))
   const back = screen.getByRole('button', { name: '返回查核結果' })
-  const cancel = screen.getByRole('button', { name: '取消更正' })
+  const cancel = screen.getByRole('button', { name: '取消' })
   expect(screen.getByRole('button', { name: '儲存更正' })).toBeDisabled()
   expect(back).toBeEnabled()
   expect(cancel).toBeEnabled()
   fireEvent.click(cancel)
   fireEvent.click(screen.getByRole('button', { name: '更正這一項' }))
-  expect(screen.getByRole('button', { name: '取消更正' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '取消' })).toBeEnabled()
   fireEvent.click(back)
   expect(
     screen.getByRole('button', { name: /^查看結果，項次 \d+：/ }),
@@ -2846,7 +2890,9 @@ it.each([
     }
     const view = render(<FieldResults {...props} coverage={coverageAt(0)} />)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '去補拍' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '補拍這個項次的照片' }),
+    )
     const notice = {
       target: origin,
       originTarget: origin,
@@ -2860,7 +2906,8 @@ it.each([
         photos={[fieldPhoto({ point_ids: ['point-2'] })]}
       />,
     )
-    fireEvent.click(await screen.findByRole('button', { name: '再拍一張' }))
+    expect(screen.queryByRole('button', { name: '再拍一張' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: '拍照' }))
     expect(capture).toHaveBeenCalledTimes(2)
     view.rerender(
       <FieldResults
@@ -2887,36 +2934,40 @@ it.each([
     if (refreshFails) {
       expect(
         screen.getByText(
-          '無法更新結果清單，請重新讀取；已儲存的答案不受影響。',
+          '無法更新結果清單，請重新載入；已儲存的答案不受影響。',
         ),
       ).toBeVisible()
     }
     if (checkFails) {
       expect(
-        await screen.findByText('無法取得完成前檢查，請重新讀取。'),
+        await screen.findByText('無法取得完成前檢查，請重新載入。'),
       ).toBeVisible()
-      expect(screen.getByRole('button', { name: '確認完成' })).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: '確認完成任務' }),
+      ).toBeDisabled()
       expect(screen.queryByText('還有 0 個問題未完成')).toBeNull()
       failCheck = false
       fireEvent.click(
-        screen.getByRole('button', { name: '重新讀取完成前檢查' }),
+        screen.getByRole('button', { name: '重新載入完成前檢查' }),
       )
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled(),
+        expect(
+          screen.getByRole('button', { name: '確認完成任務' }),
+        ).toBeEnabled(),
       )
     }
     if (refreshFails) {
       failRefresh = false
-      fireEvent.click(screen.getByRole('button', { name: '重新讀取結果清單' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新載入結果清單' }))
       await waitFor(() => expect(releaseRetry).toBeDefined())
       expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()
       expect(
-        screen.getByRole('button', { name: '重新讀取結果清單' }),
+        screen.getByRole('button', { name: '重新載入結果清單' }),
       ).toBeDisabled()
       await act(async () => releaseRetry?.())
       await waitFor(() =>
         expect(
-          screen.queryByRole('button', { name: '重新讀取結果清單' }),
+          screen.queryByRole('button', { name: '重新載入結果清單' }),
         ).toBeNull(),
       )
       expect(screen.getByRole('heading', { name: '完成前檢查' })).toBeVisible()
@@ -2925,7 +2976,7 @@ it.each([
     expect(
       fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT'),
     ).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '確認完成' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '確認完成任務' })).toBeEnabled()
   },
 )
 
@@ -2991,7 +3042,7 @@ describe('#1006 預檢與同文錯誤', () => {
         ),
       ).toBeVisible()
       expect(screen.queryByText(/畫面第一欄.*需要修正/)).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: '去填寫' }))
+      fireEvent.click(screen.getByRole('button', { name: '填寫這個項次' }))
       const group = await screen.findByRole('group', { name: '實測值' })
       await waitFor(() =>
         expect(
@@ -3017,7 +3068,7 @@ describe('#1006 預檢與同文錯誤', () => {
     fireEvent.change(screen.getByLabelText(/長度/), {
       target: { value: '123' },
     })
-    const back = screen.getByRole('button', { name: '返回清單' })
+    const back = screen.getByRole('button', { name: '返回項次清單' })
     for (let attempt = 0; attempt < 2; attempt += 1) {
       back.focus()
       scroll.mockClear()
@@ -3036,4 +3087,296 @@ describe('#1006 預檢與同文錯誤', () => {
       delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView
     }
   })
+})
+
+/** B8（#1042）：現場手機頁套用全系統視覺規則後新增的行為驗收。 */
+describe('B8 現場視覺改版（UDS-R23～R39）', () => {
+  const failResult = {
+    point_id: 'point-1',
+    outcome: 'FAIL' as const,
+    severity: 'MODERATE' as const,
+    comment: '縫隙過大',
+    na_reason: null,
+    measurements: [{ field_id: 'field-1', value: '3', unit: 'mm' }],
+    revision: 1,
+    recorded_by: { name_zh: '王小明', is_me: true },
+    updated_at: '2026-12-01T00:00:00Z',
+  }
+  const answeredTable: FieldResultTable = {
+    ...table,
+    items: [
+      {
+        ...table.items[0]!,
+        points: [{ ...table.items[0]!.points[0]!, result: failResult }],
+      },
+    ],
+  }
+  const coverageOf = (count: number) => ({
+    all_points_satisfied: count >= 2,
+    items: [
+      {
+        item_id: 'item-1',
+        title: '示範查核項目',
+        overview_count: 0,
+        points: [
+          {
+            id: 'point-1',
+            sequence: 1,
+            title: '防火填塞',
+            min_count: 2,
+            photo_count: count,
+            missing_count: Math.max(0, 2 - count),
+            satisfied: count >= 2,
+          },
+        ],
+      },
+    ],
+  })
+
+  it('T29-1：判定標籤在項次標題下方同一列，判定有 ✗ 前綴、嚴重度是中性標籤', async () => {
+    renderResults(
+      task,
+      vi.fn(async () => Response.json(answeredTable)),
+      undefined,
+      coverageOf(1),
+    )
+    const heading = await screen.findByRole('heading', { name: '防火填塞' })
+    const badges = heading.nextElementSibling as HTMLElement
+    expect(badges).toHaveClass('field-result-badges')
+    expect(within(badges).getByText('✗ 不符合')).toHaveClass('badge-danger')
+    expect(within(badges).getByText('嚴重度：一般')).toHaveClass(
+      'badge-neutral',
+    )
+  })
+
+  it.each([
+    [1, '已拍 1 張，需至少 2 張，還差 1 張'],
+    [2, '已拍 2 張，需至少 2 張 ✓'],
+  ])('T27-1：項次清單的照片張數說法（已拍 %i 張）', async (count, text) => {
+    renderResults(
+      task,
+      vi.fn(async () => Response.json(answeredTable)),
+      undefined,
+      coverageOf(count),
+    )
+    expect(await screen.findByText(text)).toBeVisible()
+    expect(screen.queryByText(/照片 \d+[／/]\d+/)).toBeNull()
+  })
+
+  it('T23-1、T24-1：選拍總覽在清單下方且預設收合；總覽頁只有一組拍照｜從相簿選擇', async () => {
+    const onCapture = vi.fn()
+    renderResults(
+      task,
+      vi.fn(async () => Response.json(answeredTable)),
+      onCapture,
+      coverageOf(1),
+    )
+    const toggle = await screen.findByRole('button', {
+      name: /照片總覽（選拍）/,
+    })
+    const list = screen.getByRole('list')
+    expect(
+      list.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /總覽照片/ })).toBeNull()
+    fireEvent.click(toggle)
+    // 清單列只留「查看」，拍照入口收到總覽頁，不在清單重複出現。
+    expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
+    fireEvent.click(
+      screen.getByRole('button', { name: '查看總覽照片，示範查核項目' }),
+    )
+    await screen.findByRole('heading', { name: /總覽照片/ })
+    expect(screen.getAllByRole('button', { name: '拍照' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: '從相簿選擇' })).toHaveLength(
+      1,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '從相簿選擇' }))
+    expect(onCapture).toHaveBeenCalledWith(
+      { itemId: 'item-1', pointIds: [], overview: true },
+      'library',
+    )
+  })
+
+  it('T25-1、UDS-R24：完成確認一句話說完；確認展開時底部列停用並說明原因', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 0,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      return Response.json(answeredTable)
+    })
+    renderResults(task, fetcher, undefined, coverageOf(2))
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    const finish = screen.getByRole('button', { name: '確認完成任務' })
+    expect(finish).toBeEnabled()
+    fireEvent.click(finish)
+    const box = await screen.findByRole('group', {
+      name: '確認完成這個任務？',
+    })
+    expect(box).toHaveTextContent(
+      '完成後不能重開，之後只能逐項更正，並會留下紀錄。',
+    )
+    expect(within(box).getByRole('button', { name: '取消' })).toBeVisible()
+    // 底部列留在原處但停用，原因寫在列的上方並以 aria-describedby 關聯。
+    const bar = screen.getByRole('group', { name: '完成操作' })
+    const barFinish = within(bar).getByRole('button', {
+      name: '確認完成任務',
+    })
+    expect(barFinish).toBeDisabled()
+    expect(
+      within(bar).getByRole('button', { name: '返回項次清單' }),
+    ).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(barFinish).toHaveAccessibleDescription('請先回答上方的確認')
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(barFinish).toBeEnabled())
+  })
+
+  it('UDS-R27：預檢缺項時入口仍可點，最終確認停用並在列上方說明原因', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/completion-check')
+        ? Response.json({
+            ready: false,
+            problems: [
+              {
+                item_id: 'item-1',
+                point_id: 'point-1',
+                kind: 'photos_insufficient',
+                field: null,
+                required: 2,
+                covered: 1,
+              },
+            ],
+            summary: {
+              point_count: 1,
+              answered_count: 1,
+              pass_count: 0,
+              fail_count: 1,
+              na_count: 0,
+            },
+          })
+        : Response.json(answeredTable),
+    )
+    renderResults(task, fetcher, vi.fn(), coverageOf(1))
+    const entry = await screen.findByRole('button', { name: /檢查並完成/ })
+    expect(entry).toBeEnabled()
+    fireEvent.click(entry)
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    const finish = screen.getByRole('button', { name: '確認完成任務' })
+    expect(finish).toBeDisabled()
+    expect(finish).toHaveAccessibleDescription(
+      '還有項目沒完成，請先處理上方的缺項。',
+    )
+    expect(
+      screen.getByRole('button', { name: '補拍這個項次的照片' }),
+    ).toBeEnabled()
+  })
+
+  it('UDS-R34：嚴重度只有三個選項，用選項按鈕組並標示選中', async () => {
+    renderResults(
+      task,
+      vi.fn(async () => Response.json(table)),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '不符合' }))
+    const group = screen.getByRole('group', { name: /嚴重度/ })
+    const options = within(group).getAllByRole('button')
+    expect(options.map((option) => option.textContent)).toEqual([
+      '輕微',
+      '一般',
+      '嚴重',
+    ])
+    expect(
+      options.every((o) => o.getAttribute('aria-pressed') === 'false'),
+    ).toBe(true)
+    fireEvent.click(within(group).getByRole('button', { name: '嚴重' }))
+    expect(
+      within(group).getByRole('button', { name: '嚴重' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(group).getByRole('button', { name: '輕微' }),
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('UDS-R34：完成後的排序是分段篩選，不是下拉', async () => {
+    renderResults(
+      { ...task, status: 'COMPLETED' } as FieldTaskDetail,
+      vi.fn(async () => Response.json(answeredTable)),
+    )
+    const sort = await screen.findByRole('group', { name: '排序' })
+    expect(
+      within(sort).getByRole('button', { name: /依項次/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(sort).getByRole('button', { name: '不符合優先' }))
+    expect(
+      within(sort).getByRole('button', { name: /不符合優先/ }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('combobox', { name: '排序' })).toBeNull()
+  })
+})
+
+describe('B8 更正頁捨棄確認（UDS-R24、R27）', () => {
+  async function dirtyCorrection() {
+    await beginCorrection(correctionFetcher(() => Response.json({})))
+    fireEvent.change(screen.getByLabelText(/^註解/), {
+      target: { value: '尚未儲存的新註解' },
+    })
+    const bar = screen.getByRole('group', { name: '更正操作' })
+    return {
+      bar,
+      save: within(bar).getByRole('button', { name: '儲存更正' }),
+      cancel: within(bar).getByRole('button', { name: '取消' }),
+    }
+  }
+
+  it.each([
+    ['底部「取消」', () => screen.getByRole('group', { name: '更正操作' })],
+    ['頁首「返回查核結果」', () => document.body],
+  ])(
+    '由%s展開捨棄確認：底部列停用並說明原因，取消後恢復',
+    async (_n, root) => {
+      const { bar, save, cancel } = await dirtyCorrection()
+      expect(save).toBeEnabled()
+      fireEvent.click(
+        _n === '底部「取消」'
+          ? within(root() as HTMLElement).getByRole('button', { name: '取消' })
+          : screen.getByRole('button', { name: '返回查核結果' }),
+      )
+      const box = await screen.findByRole('group', { name: '捨棄這些更正？' })
+      expect(bar).toBeVisible()
+      expect(save).toBeDisabled()
+      expect(cancel).toBeDisabled()
+      const reason = screen.getByText('請先回答上方的確認')
+      expect(save).toHaveAccessibleDescription('請先回答上方的確認')
+      expect(cancel).toHaveAccessibleDescription('請先回答上方的確認')
+      expect(
+        reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+      expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+      expect(
+        screen.queryByRole('group', { name: '捨棄這些更正？' }),
+      ).toBeNull()
+      expect(save).toBeEnabled()
+      expect(cancel).toBeEnabled()
+      expect(screen.getByLabelText(/^註解/)).toHaveValue('尚未儲存的新註解')
+    },
+  )
 })

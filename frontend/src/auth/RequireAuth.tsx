@@ -5,6 +5,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
+import AuthLayout from './AuthLayout'
+import { Notice } from '../ui/Notice'
+
 import { fetchCurrentUser, type CurrentUser } from './api'
 import { markSignedOut, rememberUser } from './sessionMemory'
 import { CurrentUserProvider } from './useCurrentUser'
@@ -75,7 +78,13 @@ export default function RequireAuth({
   }
 
   if (status.kind === 'error') {
-    return <p role="alert">無法確認登入狀態，請稍後再試。</p>
+    return (
+      <AuthLayout title="無法確認登入狀態">
+        <Notice variant="error" autoReveal={false}>
+          無法確認登入狀態，請稍後再試。
+        </Notice>
+      </AuthLayout>
+    )
   }
 
   if (status.kind === 'unauthenticated') {

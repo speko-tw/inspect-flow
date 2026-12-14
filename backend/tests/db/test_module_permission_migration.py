@@ -24,6 +24,7 @@ from tests.db.conftest import create_root_user_with_company
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
 _PARENT_REVISION = "f6c142a90b7d"
+_REVISION = "6eaaafbe0ef2"
 
 
 @pytest.fixture(autouse=True)
@@ -142,7 +143,7 @@ def test_existing_user_is_backfilled_without_server_default(db_url):
     finally:
         old_engine.dispose()
 
-    command.upgrade(_cfg(), "head")
+    command.upgrade(_cfg(), _REVISION)
     new_engine = create_engine_from_settings(db_url)
     try:
         inspector = inspect(new_engine)

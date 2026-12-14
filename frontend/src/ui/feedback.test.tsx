@@ -245,3 +245,9 @@ it('背景錯誤不捲動或聚焦；切為主動操作才處理同一錯誤', a
   expect(scroll).toHaveBeenCalledTimes(1)
   await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
 })
+
+it('B4a 來源消失的成功結果承接焦點，一般成功仍維持預設', () => {
+  render(<Notice focusResult>已移出來源成員。</Notice>)
+  expect(screen.getByRole('status')).toHaveFocus()
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+})
