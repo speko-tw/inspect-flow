@@ -1,0 +1,532 @@
+"""R2 一次產製、失敗稽核及預覽下載 API 驗收。"""
+
+from __future__ import annotations
+
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from uuid import UUID
+from zipfile import ZipFile
+
+from docx import Document
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import select
+
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.models import (
+    AuditLog,
+    Report,
+    ReportGenerationAttempt,
+    ReportSnapshot,
+)
+from app.services import report_generation as generation
+from app.services.report_pdf import PdfConversionError
+from app.storage import LocalStorage
+from tests.db.conftest import create_root_user_with_company
+from tests.services.test_report_selection import _world
+
+
+def _make_client(make_client, db_session, user) -> TestClient:
+    _, token = create_session(db_session, user)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
+
+
+def _selections(world, *, include_photo: bool = False) -> list[dict]:
+    selections = [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": str(world["task_item"].id),
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": str(world["point"].id),
+            "selected": True,
+        },
+        {
+            "selection_type": "result",
+            "source_record_id": str(world["result"].id),
+            "selected": True,
+        },
+        {
+            "selection_type": "measurement",
+            "source_record_id": str(world["measurement"].id),
+            "selected": True,
+        },
+    ]
+    if include_photo:
+        selections.extend(
+            [
+                {
+                    "selection_type": "evidence",
+                    "source_record_id": str(world["overview"].id),
+                    "selected": True,
+                }
+            ]
+        )
+    return selections
+
+
+def _install_output_stubs(monkeypatch) -> None:
+    """只驗證 T2 orchestration；不代表 T6 renderer 整合通過。"""
+    monkeypatch.setattr(
+        generation,
+        "render_report",
+        lambda view_model, **kwargs: b"synthetic-rendered-docx",
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+
+
+def _store_synthetic_photo(world, storage_root: Path) -> bytes:
+    """寫入一張生成式圖片，供 API 實際呼叫 #903 renderer。"""
+    image = BytesIO()
+    Image.new("RGB", (80, 50), "green").save(image, format="JPEG")
+    content = image.getvalue()
+    storage = LocalStorage(storage_root)
+    key = storage.save(BytesIO(content))
+    variant = next(
+        item
+        for item in world["variants"]
+        if item.evidence_id == world["overview"].id
+    )
+    variant.storage_key = key
+    variant.sha256 = sha256(content).hexdigest()
+    variant.byte_size = len(content)
+    variant.content_type = "image/jpeg"
+    return content
+
+
+def test_generate_creates_fresh_report_attempt_and_downloads_both_files(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENOK")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    outsider = create_root_user_with_company(db_session, "R2GENOUTSIDE")
+    outsider.is_admin = False
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    unauthenticated = make_client().post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+    outsider_client = _make_client(make_client, db_session, outsider)
+    unauthorized = outsider_client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+    assert unauthenticated.status_code == 401
+    assert unauthorized.status_code == 403
+    url = f"/api/v1/projects/{world['project'].id}/reports:generate"
+    body = {"selections": _selections(world)}
+
+    first = client.post(url, json=body)
+    second = client.post(url, json=body)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    first_data = first.json()
+    second_data = second.json()
+    assert first_data["report_id"] != second_data["report_id"]
+    assert first_data["attempt_id"] != second_data["attempt_id"]
+    assert first_data["status"] == "PENDING_ISSUE"
+    assert first_data["downloads"] == {
+        "docx": (
+            f"/api/v1/projects/{world['project'].id}/reports/"
+            f"{first_data['report_id']}/preview.docx"
+        ),
+        "pdf": (
+            f"/api/v1/projects/{world['project'].id}/reports/"
+            f"{first_data['report_id']}/preview.pdf"
+        ),
+    }
+    assert first_data["snapshot_sha256"]
+    assert first_data["source_revision_hash"]
+
+    docx_response = client.get(first_data["downloads"]["docx"])
+    pdf_response = client.get(first_data["downloads"]["pdf"])
+    cross_project = client.get(
+        first_data["downloads"]["docx"].replace(
+            f"/projects/{world['project'].id}/",
+            f"/projects/{UUID(int=0)}/",
+        )
+    )
+    assert docx_response.status_code == 200
+    assert docx_response.content == b"synthetic-rendered-docx"
+    assert docx_response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml"
+    )
+    assert pdf_response.status_code == 200
+    assert pdf_response.content == b"%PDF-1.7\nsynthetic\n%%EOF"
+    assert pdf_response.headers["content-type"] == "application/pdf"
+    assert cross_project.status_code == 404
+
+    db_session.expire_all()
+    report = db_session.get(Report, UUID(first_data["report_id"]))
+    attempt = db_session.get(
+        ReportGenerationAttempt, UUID(first_data["attempt_id"])
+    )
+    snapshot = db_session.get(ReportSnapshot, report.snapshot_id)
+    assert report.status == "PENDING_ISSUE"
+    assert attempt.status == "SUCCEEDED"
+    assert attempt.snapshot_id == report.snapshot_id
+    assert snapshot.snapshot_sha256 == first_data["snapshot_sha256"]
+    assert snapshot.data_snapshot_json["report"]["snapshot_id"] == str(
+        snapshot.id
+    )
+    assert not db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed"
+        )
+    ).all()
+
+
+def test_missing_photo_returns_422_and_commits_failed_attempt_and_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENPHOTO")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world, include_photo=True)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"] == {
+        "code": "request.validation_failed",
+        "details": {
+            "code": "PHOTO_UNAVAILABLE",
+            "photo_ids": [str(world["overview"].id)],
+        },
+    }
+    reports = db_session.scalars(
+        select(Report).where(Report.project_id == world["project"].id)
+    ).all()
+    failed = [row for row in reports if row.id != world["report"].id]
+    assert len(failed) == 1
+    report = failed[0]
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.preview_docx_storage_key is None
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "PHOTO_UNAVAILABLE"
+    events = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed",
+            AuditLog.entity_id == report.id,
+        )
+    ).all()
+    assert len(events) == 1
+    assert events[0].project_id == world["project"].id
+    assert events[0].created_by == user.id
+    assert events[0].before is None
+    assert events[0].after == {
+        "attempt_id": str(attempt.id),
+        "error_code": "PHOTO_UNAVAILABLE",
+        "photo_ids": [str(world["overview"].id)],
+    }
+    # 只保留 DB 中不可變的內建樣板；失敗產製未發布任何檔案。
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENREAL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    photo = _store_synthetic_photo(world, storage_root)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    converted: list[bytes] = []
+
+    def convert(docx: bytes) -> bytes:
+        converted.append(docx)
+        return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world, include_photo=True)},
+    )
+
+    assert response.status_code == 201, response.text
+    data = response.json()
+    docx_response = client.get(data["downloads"]["docx"])
+    pdf_response = client.get(data["downloads"]["pdf"])
+    assert docx_response.status_code == 200
+    assert pdf_response.status_code == 200
+    assert converted == [docx_response.content]
+    Document(BytesIO(docx_response.content))
+    with ZipFile(BytesIO(docx_response.content)) as archive:
+        xml = "\n".join(
+            archive.read(name).decode("utf-8")
+            for name in archive.namelist()
+            if name.endswith(".xml")
+        )
+        image_blobs = [
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+    assert "自主檢查表" in xml
+    assert "合成查核項目" in xml
+    assert "符合" in xml
+    assert "12.5" in xml
+    assert [sha256(blob).hexdigest() for blob in image_blobs] == [
+        sha256(photo).hexdigest()
+    ]
+    db_session.expire_all()
+    report = db_session.get(Report, UUID(data["report_id"]))
+    attempt = db_session.get(ReportGenerationAttempt, UUID(data["attempt_id"]))
+    snapshot = db_session.get(ReportSnapshot, report.snapshot_id)
+    assert attempt.snapshot_id == report.snapshot_id
+    assert snapshot.snapshot_sha256 == data["snapshot_sha256"]
+    docx_sha256 = sha256(docx_response.content).hexdigest()
+    pdf_sha256 = sha256(pdf_response.content).hexdigest()
+    assert report.preview_docx_sha256 == docx_sha256
+    assert report.preview_pdf_sha256 == pdf_sha256
+
+
+def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENPDF")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+
+    def fail_conversion(docx: bytes) -> bytes:
+        raise PdfConversionError("conversion")
+
+    monkeypatch.setattr(
+        generation,
+        "render_report",
+        lambda *args, **kwargs: b"docx",
+    )
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", fail_conversion)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"] == {
+        "code": "server.temporarily_unavailable",
+        "details": {"code": "PDF_CONVERSION_FAILED"},
+    }
+    report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert attempt.status == "FAILED"
+    assert (
+        db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == report.id,
+            )
+        )
+        is not None
+    )
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+    assert report.preview_docx_storage_key is None
+    assert report.preview_pdf_storage_key is None
+
+
+def test_corrupt_photo_returns_problem_id_and_commits_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENCORRUPT")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    storage = LocalStorage(storage_root)
+    photo_key = world["variants"][0].storage_key
+    storage.save(BytesIO(b"not an image"))
+    world["variants"][0].sha256 = sha256(b"not an image").hexdigest()
+    world["variants"][0].storage_key = next(
+        key
+        for key in storage.iter_keys()
+        if key != world["variants"][1].storage_key
+    )
+    db_session.commit()
+    storage.delete(photo_key)
+    client = _make_client(make_client, db_session, user)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world, include_photo=True)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["details"] == {
+        "code": "PHOTO_UNAVAILABLE",
+        "photo_ids": [str(world["overview"].id)],
+    }
+    event_row = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed",
+            AuditLog.entity_id != world["report"].id,
+        )
+    )
+    assert event_row is not None
+    assert event_row.after["photo_ids"] == [str(world["overview"].id)]
+    failed_report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    assert failed_report.status == "DRAFT"
+    assert failed_report.preview_docx_storage_key is None
+    assert failed_report.preview_pdf_storage_key is None
+    assert len(list(storage.iter_keys())) == 2
+
+
+def test_storage_failure_cleans_generated_docx_and_commits_failure(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENSTORAGE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    original_save = LocalStorage.save
+    calls = 0
+
+    def fail_pdf(self, source):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise OSError("synthetic storage failure")
+        return original_save(self, source)
+
+    monkeypatch.setattr(LocalStorage, "save", fail_pdf)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {
+        "code": "STORAGE_UNAVAILABLE"
+    }
+    failed_report = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    assert failed_report.status == "DRAFT"
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == failed_report.id
+        )
+    )
+    assert attempt.status == "FAILED"
+    assert (
+        db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == failed_report.id,
+            )
+        )
+        is not None
+    )
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_audit_failure_rolls_back_failed_attempt_and_template_files(
+    db_session, monkeypatch, tmp_path: Path
+):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENAUDIT")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    _, token = create_session(db_session, user)
+    db_session.commit()
+
+    def reject_audit(*args, **kwargs):
+        raise RuntimeError("audit writer unavailable")
+
+    monkeypatch.setattr(generation, "record_audit_event", reject_audit)
+    client = TestClient(
+        create_app(),
+        base_url="https://testserver",
+        raise_server_exceptions=False,
+    )
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world, include_photo=True)},
+    )
+    assert response.status_code == 500
+    assert response.json() == {"error": {"code": "server.internal_error"}}
+    reports = db_session.scalars(
+        select(Report).where(Report.project_id == world["project"].id)
+    ).all()
+    assert [row.id for row in reports] == [world["report"].id]
+    assert (
+        list(
+            db_session.scalars(
+                select(ReportGenerationAttempt.id).where(
+                    ReportGenerationAttempt.report_id == world["report"].id
+                )
+            )
+        )
+        == []
+    )
+    assert list(LocalStorage(storage_root).iter_keys()) == []
