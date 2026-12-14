@@ -370,9 +370,16 @@ def test_report_text_overrides_never_rewrite_results_or_identifiers(world):
     assert "RPT-000001" in text and "不符合" in text
 
 
-def test_synthetic_fixture_is_accepted_by_t4():
-    path = Path(__file__).parents[1] / "fixtures/report_docx/mvp.docx"
-    raw = path.read_bytes()
+@pytest.fixture
+def synthetic_template(tmp_path: Path) -> Path:
+    """不提交二進位樣板，讓審查有文字 diff 且內容可重現。"""
+    path = tmp_path / "mvp.docx"
+    path.write_bytes(build_mvp_template())
+    return path
+
+
+def test_synthetic_fixture_is_accepted_by_t4(synthetic_template: Path):
+    raw = synthetic_template.read_bytes()
     assert _mapping(raw)["fields"]
     assert "DEMO" in Document(BytesIO(raw)).core_properties.title
     assert parse_template(
