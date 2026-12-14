@@ -83,9 +83,17 @@ const CALLOUT_LABELS = { tip: '小提醒', warn: '注意' } as const
 function BlockNode({ block, state }: { block: Block; state: unknown }) {
   switch (block.t) {
     case 'h2':
-      return <h2 id={block.id}>{block.text}</h2>
+      return (
+        <h2 id={block.id} tabIndex={-1}>
+          {block.text}
+        </h2>
+      )
     case 'h3':
-      return <h3 id={block.id}>{block.text}</h3>
+      return (
+        <h3 id={block.id} tabIndex={-1}>
+          {block.text}
+        </h3>
+      )
     case 'p':
       return (
         <p>
