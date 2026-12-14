@@ -4,7 +4,7 @@
 
 計畫記錄「為什麼這樣拆」。實作中發現更好的拆法就直接更新本檔（屬於「計畫調整」）；進度看 issue，不在這裡打勾。
 
-目前 UI 路由、導覽及落點依規格 ADM-R50；P1 沿用既有授權，P3 依四固定角色與三種管理權切換。本計畫較早任務中的 `/admin/...` 字樣只保留為當時背景，不代表現行 UI 路徑。API 路徑不隨 UI 路由調整。
+目前 UI 路由、導覽及落點依規格 ADM-R50；P1 沿用既有授權，例外先修範本先於人員與公司落點順序；P3 依 ADM-R23 固定優先序及專案固定角色判斷 PM，封存上線時 /me/projects 帶生命週期狀態。本計畫較早任務中的 `/admin/...` 字樣只保留為當時背景，不代表現行 UI 路徑。API 路徑不隨 UI 路由調整。
 
 ## 任務
 
@@ -38,10 +38,10 @@
 | T23 | 跨切片易用性驗收：核對導覽、管理權入口、固定角色名冊、候選資格、查核入口及手機／鍵盤操作；不得新增自訂角色、模組授權或委派流程 | Admin layout、people、roles、projects、dashboard 頁及相關測試 | 各 P1～P4 契約；不跨期等待 | ADM-AC49、61～66 | #582、#583、#584、#704、#1073 |
 | T24 | #734 帳號與權限區試用修正：回饋就近、白話停用後果、清單訊息生命週期、臨時密碼安全、固定角色／公司確認及稽核快照呈現；維持共用視覺與操作回饋 | `frontend/src/admin/UsersPage.tsx`、`AdminPage.tsx`、`people/`、`roles/`、`CompaniesPage.tsx`、audit-log 與相關測試；本規格 | #734 裁定；按目前固定角色與管理權契約更新，不保留模組／委派 UI | ADM-AC27；UDS-AC17 | #735 |
 
-| T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61 | #1073 P1 |
+| T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
 | T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 由人員管理權執行，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
-| T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、A1 落點及會員範圍；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～66 | #1073 P3 |
-| T29 | P4 跨專案摘要、封存與刪除：摘要僅呈現核定欄位；封存唯讀例外、刪除前顯示報告筆數並一併刪除報告，保留稽核；ProjectCompany 刪除引用仍待決 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及生命週期來源；不作 P1/P2 前置 | ADM-R06、R59～R60；lifecycle AC | #1073 P4 |
+| T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
+| T29 | P4 跨專案摘要、封存與刪除：摘要僅呈現核定欄位；封存唯讀例外、刪除前顯示報告筆數並一併刪除報告，保留稽核；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；ProjectCompany 刪除引用仍待決 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及生命週期來源；不作 P1/P2 前置 | ADM-R06、R23～R24、R59～R60；ADM-AC71～AC72；lifecycle AC | #1073 P4 |
 
 - 每個 task 一個 PR 即可單獨驗收；每個 AC 至少由一個 task 涵蓋。
 - T5a 是已裁定選項 C 的 audit-log 契約同步，T5b 是依同步契約進行實作；兩者不得合併成同一 PR。決議已完成，T5b 只等待 T5a 合併。
@@ -104,7 +104,8 @@
 | ADM-AC46 | API 測試覆蓋 Admin 唯讀診斷、固定角色／三管理權摘要、即時撤權、停用目標、403／404 及最小欄位；SQLite 定向驗證，專用 PostgreSQL 驗證同一路由契約 |
 | ADM-AC47 | SQLite 與 PostgreSQL API 測試：僅 Admin 可查診斷；回應不含舊模組、委派或權限組合來源；跨專案管理權不擴大 membership 範圍 |
 | ADM-AC49 | 人員／公司、角色目錄、AppHeader、Dashboard 與專案首頁前端測試驗入口權限、搜尋、鍵盤、手機版型、提醒及錯誤回饋；API 驗證僅 Admin 授予管理權；工程師指派後可由我的任務完成查核依 AC66 單獨驗收 |
-| ADM-AC61～66 | 各切片契約測試：P1 名稱／入口且授權不變；P2 單頁人員管理、Admin-only grants、CompanyContact 及可清空承接工項；P3 固定角色、候選、經理保護、工程師受派後在我的任務完成查核、A1 落點；P4 摘要白名單、封存唯讀、刪除報告數確認及稽核 |
+| ADM-AC61～66 | 各切片契約測試：P1 名稱／入口且授權不變；P2 單頁人員管理、Admin-only grants、CompanyContact 及可清空承接工項；P3 固定角色、候選、經理保護、工程師受派後在我的任務完成查核、ADM-R23 固定優先序；P4 摘要白名單、封存唯讀、刪除報告數確認及稽核 |
+| ADM-AC67～74 | P1 先驗無專案角色的範本／人員管理落點順序；P3 驗 A 案 PM＋B 案查核、工程師兼查核與零待辦、全查閱兼範本管理、完整會員唯一性及清單失敗、安全深連結與切換帳號；封存上線時再驗生命週期狀態、排除封存後計唯一但角色判斷仍計入 |
 純文件規格 PR 不跑 `make setup`／`make check`。產品實作 task 依範圍執行必要檢查及資料庫驗收；PostgreSQL 未設定時記為 SKIPPED，不能當成 PASS。
 
 ## #735 第二輪追加

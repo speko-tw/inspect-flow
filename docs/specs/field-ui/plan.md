@@ -26,7 +26,7 @@
 
 ### 路由基準（#705）
 
-目前 UI 路由依 `spec.md` FUI-R14 與 `admin-dashboard` ADM-R50；本計畫早期 `/field/...`、`/admin/...` 字樣只描述當時任務背景，不作為現行路由或轉址契約。Field 任務入口為 `/tasks` 與 `/tasks/:id`，舊 UI 網址回 404；API 路徑保持原樣。現場有 `can_inspect_tasks` 且沒有建立專案、專案成員管理或計畫管理權限時，登入落點為 `/tasks`，即使同時有唯讀專案入口；總覽只對 Admin 或 `all_project_progress.read` 開放，專案層進度由「專案 → 進度」提供。
+目前 UI 路由依 `spec.md` FUI-R14 與 `admin-dashboard` ADM-R50；本計畫早期 `/field/...`、`/admin/...` 字樣只描述當時任務背景，不作為現行路由或轉址契約。Field 任務入口為 `/tasks` 與 `/tasks/:id`，舊 UI 網址回 404；API 路徑保持原樣。登入落點依 ADM-R23 固定優先序；P3 有任一專案 PM 固定角色者先採我的專案分支，不以 can_manage_project_planning_or_members 代判 PM；無 PM 但有工程師或查核角色才到我的任務，零待辦也不改落點；總覽只對 Admin 或 `all_project_progress.read` 開放，專案層進度由「專案 → 進度」提供。
 
 - `#361`：inspection-planning T3，提供 Plan、Task 與專案項目 API（含 Task 詳情、開始及 Field 所需查詢）。依 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)，Field 使用專案範圍的現場查核權限；`inspection_task.inspect` 是本規格所選的代碼名稱（依 [權限表](../../intents/07-permission-model.md#permission-table)，代碼命名由規格決定）。API/RBAC 契約若不符，先更新來源規格與 issue，不以 UI mock 代替。派送時間契約已由 #416 維護者裁定並納入本次實作。
 - P1/P3 現行切片依四個固定專案角色與逐層包含契約授權；Field 讀取與執行入口涵蓋查核人員以上，規劃／派出操作者門檻仍由 `inspection-planning` 控制。角色管理 UI 依 `admin-dashboard` 責任，不作為 Field 畫面的先決依賴。

@@ -130,7 +130,7 @@
 | DOM-R34 | 四個固定角色的名稱必須彼此唯一且唯讀；角色值與名稱映射由程式集中維護，不提供自訂角色 CRUD。 | 必須 | #1071 | DOM-AC24 |
 | DOM-R36 | 有效的 `ProjectMember` 必須恰有一個 DOM-R19 固定角色。把人移出專案時**必須**刪除該筆 `ProjectMember`，不保留「已移除」的紀錄；它的角色指派**必須**一併刪除，由資料庫外鍵的連帶刪除保證。其他成員的指派與 `Role` 本身不受影響；成員在專案中建立的其他資料不因移出而改變 | 必須 | 負責人裁定（[DOM-Q5](#dom-q5)，[#125](https://github.com/speko-tw/inspect-flow/issues/125)，2026-09-27）；[KD-21](../../intents/03-decisions-and-stack.md#kd-21) 只規範人員停用；移出專案的稽核紀錄見 DOM-R22 | DOM-AC27 |
 | DOM-R35 | 專案固定角色所需的權限動作碼必須集中登記於程式內一份登記表，不另建可由使用者編輯的權限代碼資料表。所有功能規格登記使用的代碼及其所屬功能；代碼在登記表中唯一，寫入未登記代碼必須拒絕，檢查涵蓋所有 ORM 寫入。格式須符合 `<資料>.<動作>`、ASCII 小寫 snake_case，動作讀取一律命名 `read`；代碼長度最多 64 字元，見 DOM-R31。固定角色授權矩陣只引用已登記代碼，不得新增自訂 Role 權限集合。 | 必須 | DOM-Q3、#121、PR-03；固定角色依 #1071 | DOM-AC25 |
-| DOM-R92 | 三項全域管理權為人員管理、跨專案管理、範本管理，逐人授予或收回；不得表示為專案角色或使持有人取得任何專案內容權限。管理權實體及 API 表示屬規格設計；跨專案管理權依 A1 進全部專案；僅 A1 未涵蓋的跨專案不同固定角色組合、僅查閱者及僅人員／範本管理權帳號落點列為待決（負責人）。 | 必須 | #1071 | DOM-AC92 |
+| DOM-R92 | 三項全域管理權為人員管理、跨專案管理、範本管理，逐人授予或收回；不得表示為專案角色或使持有人取得任何專案內容權限。管理權實體及 API 表示屬規格設計。登入落點依 [ADM-R23 固定優先序](../admin-dashboard/spec.md#landing-priority)；全查閱成員不論另有範本／人員管理，仍採我的專案分支；無專案角色而兼具範本與人員管理權者到範本。角色判斷計入封存會員；唯一使用中專案依完整本人會員集合排除封存後判定，清單失敗／唯一性不明留在我的專案。落點不增加內容權限。 | 必須 | [#1071 多重角色登入落點裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7704163689) | DOM-AC92；ADM-AC67～AC74 |
 | DOM-R55 | 系統提供四個固定角色的唯讀定義；ProjectMember 建立或變更只接受一個固定角色，不提供 Role CRUD 或任意權限集合 API。 | 必須／不得 | #1071 | DOM-AC47 |
 | DOM-R52 | 專案成員只依 `user_id` 關聯人員，**不得**要求人員有所屬公司：沒有公司的人（獨立或外部人員）也**必須**能加入專案、被指派角色。專案角色跟著人，不跟著公司：人員換公司、解除連結或所屬公司被停用，都**不得**改變他的 `ProjectMember` 與角色指派；DOM-R84 的公司關係不得改變此權限規則 | 必須 | [KD-46](../../intents/03-decisions-and-stack.md#kd-46)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：沒有公司的人也可加入專案，專案角色跟著人 | DOM-AC42 |
 
@@ -347,7 +347,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 | 方法與路徑 | 行為 | 存取層級 |
 |---|---|---|
-| `GET /api/v1/me/projects` | 回傳屬於目前使用者的 ProjectMember 專案陣列，不分頁，依 `project_code`、`name`、`id` 排序。每筆含 `id`、`project_code`、`name`、`client_name`、`site_location`、選填 `planned_start_date`、`planned_completion_date` 及本人唯一固定角色摘要；不含他人專案或角色。Admin 也只看到自己參與的專案，未參與任何專案時回空陣列。 | 需登入；未登入 401（AUT-R18） |
+| `GET /api/v1/me/projects` | 回傳屬於目前使用者的 ProjectMember 專案陣列，不分頁，依 `project_code`、`name`、`id` 排序。每筆含 `id`、`project_code`、`name`、`client_name`、`site_location`、選填 `planned_start_date`、`planned_completion_date` 及本人唯一固定角色摘要；專案封存功能上線時，每筆另帶足以區分使用中／已封存的生命週期狀態，具體欄位表示由該功能技術設計承接。完整本人會員集合保留封存專案的角色資訊供 ADM-R23 判斷角色，唯一使用中專案只在完整集合排除封存後計數，不以 PM 角色或管理權再過濾；不含他人專案或角色。Admin 也只看到自己參與的專案，未參與任何專案時回空陣列。 | 需登入；未登入 401（AUT-R18） |
 
 固定角色讀取 API 不提供寫入操作；專案成員加入、角色更新、移出及經理轉移沿用共用錯誤 envelope，未登入 401、未授權 403、無效輸入 422。ProjectCompany API 的 GET／PUT／候選權限門檻仍待決（負責人），revision 衝突維持 409。
 
@@ -574,6 +574,8 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - **DOM-Q16：檢查人員身分快照與代登**（已裁定，落地在 `completion-validation`）。裁定：不設必填的「由誰檢查」欄位，檢查人員取提交者的身分快照；代登時必須勾選「代登」並以文字填寫實際檢查人（不必是系統帳號），印在報表檢查人員欄旁，不得只放在一般備註（[#559 專家審視後修正](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093171971)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)）。落地：`completion-validation` 的 CMV-R22、CMV-AC36、D23（#546）已把提交者身分快照與代登欄位寫成需求，本規格不重複；任務開始者與完成者的身分快照屬 #550（0.7.x）；只剩報表如何呈現（0.8.x 報表規格）待處理，追蹤在 [#559](https://github.com/speko-tw/inspect-flow/issues/559)。
 
 ## 變更紀錄
+
+- 範圍變更（負責人裁定，#1071）：寫入固定登入落點優先序、完整使用中會員專案唯一判定、深連結／切換帳號保護與 P1／P3／封存分期；來源：[多重角色登入落點裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7704163689)。
 
 - 範圍變更（負責人指示，#1064）：已知舊版預建角色權限修補列為一般不覆寫規則的特例，只接受固定舊快照、補到固定目標，並逐角色寫入稽核；依 [第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)。
 
