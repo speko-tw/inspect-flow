@@ -230,6 +230,6 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T21 | 配合 IP T16 放寬來源欄位；確認來源為空的項目仍依既有規則存為範本、提議及核准；不改範本管理／使用授權 | `backend/app/models/template_system.py`、共用項目序列化；`backend/tests/api/test_project_item_creation.py` 的存入與提議整合驗收；必要時修正 `services/project_templates.py`／`template_suggestions.py`，migration 只由 IP T16 新增一支 | IP-R34、IP T16；既有 TPL-R26、TPL-R29～R36 | TPL-AC44、IP-AC37 | #1065 |
+| T22 | 配合 IP T17 放寬來源欄位；確認來源為空的項目仍依既有規則存為範本、提議及核准；不改範本管理／使用授權 | `backend/app/models/template_system.py`、共用項目序列化；`backend/tests/api/test_project_item_creation.py` 的存入與提議整合驗收；必要時修正 `services/project_templates.py`／`template_suggestions.py`，migration 只由 IP T17 新增一支 | IP-R34、IP T17；既有 TPL-R26、TPL-R29～R36 | TPL-AC44、IP-AC37 | #1065 |
 
 驗證完整項次、文字／數值標準、欄位綁定及照片需求複製；來源四欄仍為 null，複製後內容獨立；SQL migrations 以 SQLite 與 PostgreSQL 執行並保留既有套用來源。前端留待 #1054 後另單處理。
