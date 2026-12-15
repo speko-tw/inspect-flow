@@ -22,7 +22,7 @@ from app.models import (
 )
 from tests.db.conftest import create_root_user_with_company
 
-PARENT = "2f1088c7d4a1"
+PARENT = "c204d5e6f7a8"
 REVISION = "a1065c0b1d2e"
 CFG = str(Path(__file__).resolve().parents[2] / "alembic.ini")
 

@@ -431,7 +431,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 | ID | 前提 | 操作 | 預期 | 對應需求 |
 |---|---|---|---|---|
-| ALG-AC34 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；IP-R34 |
+| ALG-AC35 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；IP-R34 |
 
 ## 待釐清
 
@@ -453,7 +453,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 ## 變更紀錄
 
-- 範圍變更（負責人指示，#1065）：事件目錄新增 `project_inspection_item.created` 及 ALG-AC34，同交易建立與回滾依 IP-R34。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
+- 範圍變更（負責人指示，#1065）：事件目錄新增 `project_inspection_item.created` 及 ALG-AC35，同交易建立與回滾依 IP-R34。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
 
 - 範圍變更（負責人指示，#1064）：三個已知舊版預建角色修補為 audit exception，依[第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)。
 
