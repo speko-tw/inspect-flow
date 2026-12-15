@@ -1,10 +1,10 @@
 # 正式報告交付（Report Delivery）
 
-**代碼**：`RPT`　**Phase**：P8　**狀態**：部分凍結
-**凍結範圍**：僅 DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收。其餘仍為草稿，未放行 pipeline、正式掛載、權限或核發流程。
+**代碼**：`RPT`　**Phase**：P1、P3、P4、P8　**狀態**：部分凍結
+**凍結範圍**：DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收；以及 #1071 的角色矩陣、封存報告例外與逐切片交付（RPT-R24～R27、RPT-AC27～AC28）。其餘仍為草稿，未放行 pipeline、正式掛載或核發流程。
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76
-**被擋議題**：OQ-07（缺圖處理）、G-07（RPT-R12 草稿更新方案待團隊審查採納）、OQ-19（照片調整標示）
+**被擋議題**：無。#1071 B1～B6 已由 RPT-R24～R27 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。
 
 ## DOCX 渲染範圍（B7 部分定案）
 
@@ -65,13 +65,13 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
-| RPT-R09 | 公司角色 Company **必須**依專案既有設定建立預設帶入；報告人得在本份 Report 為每個角色選擇一個符合 DOM-R84 候選範圍的 Company，或只覆寫本份報告公司欄值，此選擇與覆寫不回寫 Project、ProjectCompany 或 Company。角色無預設時，報告人得明確選擇或留空；每個角色在單一 Report 至多一家公司，同一家公司可對應多角色。Company 的 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站均為選填；有值才輸出，未填不印。Report 快照**必須**保存通用角色鍵、Company ID、預填與覆寫欄值及來源修訂；既有快照不可變，來源變更依 RPT-R12、RPT-R14 標示過期並守住重產／核發檢查。既裁定部分依[負責人裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)及[負責人追加裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿：專案設定為首順位；第二順位只以啟用中的出報告者 `User.company_id` 作「本公司」候選，`Project.company_role` 現行只將 `contractor`→`contractor`、`supervisor`→`supervisor`，未知值不猜，報告人可更改。第三順位僅對 `owner` 顯示 `Project.client_name` 名稱建議；不以 client_name 比對 Company 或寫關係。都沒有則留空讓人填；不得沿用上一份報告的公司。每個公司欄位皆可修改，修改只屬該份報告。新草稿跳過停用關係公司、繼續順位並提示來源失效；既有草稿的預填只在建立時執行；來源變更不靜默覆蓋表單選擇。報告人明確要求刷新時才重新計算預填，保留已有人工選擇；新表單修訂使舊產製快照保持不可變並標 stale，核發仍須通過 RPT-R12／RPT-R14 的來源 revision 檢查。非 Admin 候選限專案既有關係及本人啟用公司；Admin 沿用既有公司管理授權挑選啟用公司。ProjectCompany 依 DOM-R84；角色鍵、候選/API 契約及並行更新細節為規格設計；公司關係不授予存取權。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 追加留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；ProjectCompany 與順位依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565) |
+| RPT-R09 | 公司角色 Company **必須**依專案既有設定建立預設帶入；報告人得在本份 Report 為每個角色選擇一個符合 DOM-R84 候選範圍的 Company，或只覆寫本份報告公司欄值，此選擇與覆寫不回寫 Project、ProjectCompany 或 Company。角色無預設時，報告人得明確選擇或留空；每個角色在單一 Report 至多一家公司，同一家公司可對應多角色。Company 的 Logo、完整名稱、英文名稱、統一編號、地址、電話、傳真、email、網站均為選填；有值才輸出，未填不印。Report 快照**必須**保存通用角色鍵、Company ID、預填與覆寫欄值及來源修訂；既有快照不可變，來源變更依 RPT-R12、RPT-R14 標示過期並守住重產／核發檢查。既裁定部分依[負責人裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)及[負責人追加裁定 #873](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿：專案設定為首順位；第二順位只以啟用中的出報告者 `User.company_id` 作「本公司」候選，`Project.company_role` 現行只將 `contractor`→`contractor`、`supervisor`→`supervisor`，未知值不猜，報告人可更改。第三順位僅對 `owner` 顯示 `Project.client_name` 名稱建議；不以 client_name 比對 Company 或寫關係。都沒有則留空讓人填；不得沿用上一份報告的公司。每個公司欄位皆可修改，修改只屬該份報告。新草稿對單純停用的關係／公司維持跳過、繼續順位並提示；公司已刪除但既有啟用 ProjectCompany 關係仍在時，須由其保留的歷史識別與報告公司資料帶入，不因該公司 is_active=false 而套用停用跳過分支或換成另一家公司。已刪除公司不因此回到一般名錄／新選候選；原本已停用的關係也不因公司刪除而重新生效。既有草稿的預填只在建立時執行；來源變更不靜默覆蓋表單選擇。報告人明確要求刷新時才重新計算預填，保留已有人工選擇；新表單修訂使舊產製快照保持不可變並標 stale，核發仍須通過 RPT-R12／RPT-R14 的來源 revision 檢查。非 Admin 新選候選限專案既有可選關係及本人啟用且未刪除公司；既有已刪除公司僅以原關係保留資料帶入，不授新選用能力；Admin 沿用既有公司管理授權挑選啟用且未刪除公司。ProjectCompany 依 DOM-R84；角色鍵、候選/API 契約及並行更新細節為規格設計；公司關係不授予存取權。 | 必須 | 負責人裁定 [#873 留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264571526)、[#873 追加留言](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)、KD-73、KD-72；ProjectCompany 與順位依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565) |
 | RPT-R10 | 規格設計：文件系列以不可變的 `ReportSeries.id`（`series_id`）識別；`(project_id, document_number)` 僅在未釋放的系列間唯一，同一 `series_id` 的每個 revision 唯一。初版取消並釋放編號後，使用原編號建立的是新 `series_id`，revision 從 1 起，與舊系列 tombstone 分開。文件編號預設格式為每個 Project 各自遞增的 `RPT-{sequence:06d}`（每個 Project 從 `RPT-000001` 起）；畫面顯示 `REV.{revision}`。預設序號不因取消倒退；已釋放編號可由使用者明確指定重用。文件編號由 Report 模組產生、使用者可修改且在同專案未釋放系列間唯一；核發時鎖定。revision≥2 的新版草稿文件編號唯讀並沿用原系列編號（KD-57）。錯誤更正沿用同一 `series_id` 並建立下一版；不同檢查層級屬不同文件系列。 | 必須 | KD-57、KD-72；系列識別、編號保留與唯一約束為規格設計 |
 | RPT-R11 | 狀態流程必須為草稿（表單）→ 產出中 → 待核發（預覽）→ 核發；舊核發版只在新版成功核發後轉為已被取代。規格設計：待核發可直接重新產製預覽，不要求先修改表單；每個預覽 attempt 保存起始狀態。預覽產製失敗須可辨識並可重試：從草稿開始者回草稿；從待核發開始者回待核發並標過期，不得核發。正式檔產製失敗依 RPT-R13 留在待核發並可重試。預覽重試必須使用單一快照產出 DOCX 與 PDF。 | 必須 | KD-75、PR-15；重產與失敗返回規則為規格設計 |
 | RPT-R12 | 規格設計：草稿或待核發重新產製沿用同一 Report 實體與版次序號；每次嘗試有獨立識別、起始狀態、開始／結束時間與結果。來源異動後可從待核發直接重產，不修改表單或增加 form revision。產製開始時凍結新的輸入快照，DOCX、PDF 共用該快照；只有全數成功才可切換待核發並清除過期標記，提交時仍須符合來源／表單 revision。失敗時依 RPT-R11 返回起始狀態，保留失敗紀錄與前次預覽供下載檢視，但明確標示過期且禁止核發；無前次成功預覽時沒有可下載預覽。 | 必須 | PR-06、PR-15；規格設計 |
 | RPT-R13 | 待核發版本僅可下載 DOCX／PDF 預覽與列印；每頁有淡斜向「預覽 PREVIEW」浮水印。正式 DOCX 與 PDF 僅於核發請求時，以同一凍結快照重新產生去標記 DOCX 並轉換 PDF；兩檔完成儲存、可讀性與 SHA-256 驗證後才可核發。轉換或驗證失敗維持待核發，可重試，不得標已核發。核發前不可下載正式檔；預覽與正式檔使用各自唯一儲存鍵。 | 必須 | 負責人裁定 [#94 留言](https://github.com/speko-tw/inspect-flow/issues/94#issuecomment-7267531825)；同快照雙產物為規格設計 |
 | RPT-R14 | 核發必須記錄操作者與時間，不需送審。核發交易必須在來源修訂、報告表單修訂、文件編號、快照 SHA-256、正式 DOCX/PDF 可讀性與檔案 SHA-256 皆通過檢查後，原子提交核發狀態並將前一核發版標為取代；來源或表單修訂、編號、任一檔案檢查不符時不得核發，回 409 並標示草稿過期。來源更新與核發須以共同鎖或等價 compare-and-swap 協定序列化。 | 必須 | KD-57、KD-75、PR-06；原子提交協定為規格設計 |
-| RPT-R15 | 已核發的 DOCX、PDF、快照、SHA-256 與版次不可覆蓋或刪除；系統須能依 Report 及來源 Evidence 找回當時輸出內容。只有新版成功核發時，才在同一交易將前一核發版標示「已被新版取代」；新版草稿、產製失敗、預覽過期或核發檢查失敗時，舊核發版維持現行。 | 必須 | PR-06、PR-07、KD-57 |
+| RPT-R15 | 已核發的 DOCX、PDF、快照、SHA-256 與版次不可覆蓋或個別刪除；RPT-R25 封存滿 30 日後的整案刪除為明確例外；系統須能依 Report 及來源 Evidence 找回當時輸出內容。只有新版成功核發時，才在同一交易將前一核發版標示「已被新版取代」；新版草稿、產製失敗、預覽過期或核發檢查失敗時，舊核發版維持現行。 | 必須 | PR-06、PR-07、KD-57 |
 | RPT-R16 | 已核發版照片內容由報告檔與快照固定，可重現，不得新增 Evidence 圖片版本。報告端必須註冊既有 `register_report_reference_checker`（`backend/app/services/evidence_office.py`）。草稿引用不新增照片鎖；照片異動仍依 `field-evidence`／`completion-validation` 的既有權限與狀態守門。已核發 Report 引用才額外阻止刪除或現場版替換。建立照片快照前先驗原始位元組與來源 SHA-256；以 `(project_id, sha256)` 唯一的 `ReportPhotoBlob` 在同專案跨 Report／revision 共用一份原始 bytes，`storage_key` 維持平面 UUID，跨專案不得共用。引用以 `blob_id` 指向共用副本；實際引用列數是唯一引用計數，最後引用釋放並成功提交後才清除實體 UUID，rollback 不得刪除舊副本。DOCX 嵌圖階段按比例將長邊縮至最多 1600px，不放大小圖；來源快照、原始 bytes 與 SHA-256 不改成縮圖內容。新 blob 與 DOCX／PDF 檔案保存實際 byte size；無法從既有 hash 推導的舊資料允許 `NULL`，讀取並驗證後才可補值。預覽被替換時，舊檔僅在外層交易成功後且無其他引用才清除。R2 只提供內部 blob acquire／release 契約，不新增公開核發或版本刪除 API；R4 公開 lifecycle caller 仍須接線，正式核發後的預覽清理亦待該 caller。SQLite acquire 必須在擁有外層交易的 UOW 呼叫，不接受已建立的外部 nested transaction，避免 SAVEPOINT-only 被當成完整交易。照片副本與共用 SHA 的裁定依[負責人 #1076 留言](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7707357628)；checker、既有照片異動守門依 #95 留言、FEV-R03、FEV-R10、PR-06、PR-07。 | 必須 | 負責人 #1076 留言、#95 留言、FEV-R03、FEV-R10、PR-06、PR-07 |
 | RPT-R17 | 轉換 DOCX→PDF 採 Docker 內 LibreOffice Headless，於客戶主機處理並打包中文字型。轉換或字型失敗須留產製失敗狀態且可重試，不可核發半成品。以 0.8.x 六份合成範例驗證中文、表格、圖片、頁首頁尾、頁碼、分頁、簽名欄；正式上線前再確認。 | 必須 | 負責人裁定（[#84](https://github.com/speko-tw/inspect-flow/issues/84)）、PR-15 |
 | RPT-R18 | 簽名欄必須留白供列印後親筆簽名，角色由樣板設定（負責人裁定 [#77 留言](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7267532159)）。符合／不符合／不適用與嚴重度呈現依 [KD-72](../../intents/03-decisions-and-stack.md#kd-72)。 | 必須 | #77 負責人裁定；KD-72 |
@@ -80,6 +80,10 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | RPT-R21 | 草稿取消時必須釋放該草稿的勾選照片引用。規格設計：初版尚無已核發 revision 時，在同一交易將 Report 留作已取消 tombstone，並設定所屬 ReportSeries.released_at 以釋放編號；已釋放系列不可恢復或再建 revision。以原編號重建時建立新 series_id 與 REV.1，舊系列及 tombstone 仍保存。新版草稿沿用既有系列，不釋放該編號；已取消 revision 在同一 series_id 內永不重用，下一份草稿 revision 取該系列最高已核發或已取消 revision 加一。已核發版不得取消。 | 必須 | KD-57、KD-75；取消保留規則為規格設計 |
 | RPT-R22 | **R1（v0.7.3）暫行切片**：Project 的「報告」頁籤與挑選／摘要預覽只對 Admin 或符合現行查核結果讀取授權的專案成員開放；非 Admin 沿用 `inspection_result.read` 專案權限、`inspection.use` 模組權限、有效專案成員與查核結果 API 的 DRAFT 可見性守門，不另創權限碼。此為協調者暫行判斷，非負責人權限裁定；P3（v0.7.6）改依 B4 四角色規則。空報告頁顯示「還沒有報告。先勾選要放進報告的查核項目。」；「新增報告」只進入本次暫存挑選畫面，不建立草稿，並提供返回報告頁入口。R1 以分區、工項、查核完成日期區間與查核計畫篩選；日期欄位代表 UTC 日曆日且起訖兩日皆包含，迄日轉為當日 23:59:59.999999Z；起日晚於迄日須拒絕套用並保留目前選取。只在套用實際變更的篩選時清除暫存選取，並於篩選區說明此行為。勾選單位為查核項目，展開後唯讀檢視項次與照片；判定遵循 UDS-R31 的唯一對照表顯示，未完成或待重查項目仍顯示但不可選並說明原因；全選只作用於目前篩選結果中的可選項目。所有暫存選取仍須遵守 RPT-R04：不得混合不同檢查層級；使用者逐項嘗試混選時須阻止並說明需另建報告，若目前結果含多個檢查層級，全選須停用並說明逐項選取時仍會遵守層級限制。即時摘要顯示查核項目數、項次數、判定數及依照片 ID 去重後的照片數，桌機置右、手機置於內容下方。此切片的選取只保存在目前前端操作狀態，不建立 Report 草稿、不寫入 ReportSelection、不寫入檔案；「產生報告」一律停用，並以 `aria-describedby` 關聯「下一版開放產生 DOCX／PDF」。照片依總覽優先、再依關聯項次顯示；縮圖可開啟原比例檢視。照片數量與來源 metadata 依 `inspection_result.read` 讀取；照片影像仍走受保護的 Evidence 讀取 URL，並另外遵守既有 `evidence.read`／`inspection.use` 規則，不得由 R1 adapter 暴露 storage key 或繞過既有照片授權；缺少影像子權限或載入失敗時顯示可理解的佔位，不得使整頁失敗或重複自動請求。R1 依 UDS-R06、R11、R27、R38、R39，於 375px 與 1280／1440px、淺色與深色主題可讀可操作。RPT-R02 的樣板先選與 RPT-R03 的完整三層持久化勾選屬後續切片；本 R1 暫行選取不改變其後續契約。 | 必須 | 範圍：負責人直接指示（#1089、#1090）；暫行授權：協調者判斷（非負責人權限裁定）；P3：#1089；UDS-R06、R11、R27、R38、R39 |
 | RPT-R23 | R2 初次產製請求必須建立新的 Report 草稿、獨立 attempt 與不可變 View Model snapshot；同一 snapshot 必須同時作為 DOCX renderer 的輸入，並由該 DOCX 位元組轉換 PDF。兩檔必須各自保存 storage key 與 SHA-256，僅兩檔完成後才轉為待核發並可下載。Report／attempt 建立後的產製失敗（含選用照片缺檔、損壞或 hash 不符）必須列出問題 photo ID（若有）、不提供半成品，並在同交易留下失敗 attempt 與 `report.generation_failed` 稽核事件。內建樣板初始化若在有效 template version 建立前失敗，回安全服務錯誤，不建立 Report、attempt 或事件。每次 R2 請求建立新草稿；同一草稿重產與已核發生命週期不屬 R2。依負責人 B1 裁定，後續 R3 的同報告重新產製沿用報告編號並建立新 attempt 與 snapshot。權限暫用既有 `project_inspection_item.edit`，Admin 沿用既有通行規則；不得新增權限碼。 | 必須 | R2 切片依 #899（2026-12-14）；同快照依[負責人 B1 裁定（#95）](https://github.com/speko-tw/inspect-flow/issues/95#issuecomment-7682758889)；缺／壞照片依[負責人 B2 裁定（#77）](https://github.com/speko-tw/inspect-flow/issues/77#issuecomment-7682759186)；暫用權限與切片範圍依 #899（協調者判斷，非負責人裁定） |
+| RPT-R24 | 報告存取與操作依專案四角色及系統管理例外分權：已核發現行版本查閱限查閱人員以上；歷史、草稿及被取代版本查閱限查核人員以上；草稿產製、編修及重產限工程師以上；核發、作廢及建立新版限專案經理。DOCX 樣板管理依範本管理權，該權限本身不授予報告內容讀取；Admin 例外依系統管理規則。P3 切換前維持既有報告授權，不新增舊模組權限碼。 | 必須 | [#1071 B4](https://github.com/speko-tw/inspect-flow/issues/1071)、[#1089](https://github.com/speko-tw/inspect-flow/issues/1089) |
+| RPT-R25 | 專案封存後，報告功能仍允許新增草稿、重產、核發、建立新版及作廢；其他查核資料維持唯讀。專案封存滿 30 日即可刪除整個專案及其報告，包含已核發報告；刪除確認必須顯示將刪除的報告筆數並留下稽核。公司刪除政策與專案刪除分開驗收；公司被引用時永久退場、保留公司資料且不 cascade 報告，未被引用才實體刪除，依 DOM-R75／R93；不再列待決。 | 必須 | [#1071 B5、B6](https://github.com/speko-tw/inspect-flow/issues/1071)、[#903](https://github.com/speko-tw/inspect-flow/issues/903) |
+| RPT-R26 | 每次產製必須建立同一報告編號下的新產製 attempt，保存不可變來源快照及其雜湊；DOCX 與 PDF 必須由同一快照產生。來源或表單修訂改變時，既有草稿標示過期；過期草稿不得核發，須以新 attempt 重新產製並通過現有來源 revision 檢查。 | 必須 | [#95](https://github.com/speko-tw/inspect-flow/issues/95)、PR-06、PR-15 |
+| RPT-R27 | 產製遇到缺失或毀損的必要照片時必須失敗，列出每張缺損照片及所屬項目；不得以空白圖、占位圖或略過照片繼續產製。報告不得新增「照片已調整」標示或使用者開關。 | 必須／不得 | [#77](https://github.com/speko-tw/inspect-flow/issues/77)、[#87](https://github.com/speko-tw/inspect-flow/issues/87) |
 
 ## 資料
 
@@ -95,7 +99,7 @@ RPT-R08 欄位目錄（可修改範圍只限本報告表單值；查核來源結
 | ReportTemplate | `id`、`project_id`（nullable）、`name`、`active_version_id`、`created_by` | 全域或屬於一個 Project；`(project_id, name)` 於相同作用域唯一（全域與 Project 範圍分別維持唯一）。 |
 | ReportTemplateVersion | `id`、`template_id`、`version`、`docx_storage_key`、`mapping_json`、`created_at`、`created_by` | 多版本屬於一個 Template；`(template_id, version)` 唯一；檔案與 mapping 不可變。 |
 | ReportSelection | `id`、`report_id`、`source_record_id`、`selection_type`、`selected`、`display_order` | 多筆選擇屬於一個 Report；`(report_id, source_record_id, selection_type)` 唯一；來源 ID 指向所選查核項目、項次、內容、照片或註記。 |
-| ReportCompanyRoleMapping | `id`、`report_id`、`role_key`、`company_id`、`field_overrides_json`、`source_revision` | 多個角色映射屬於一個 Report；`(report_id, role_key)` 唯一；Company 可供多個 Report／角色引用。 |
+| ReportCompanyRoleMapping | `id`、`report_id`、`role_key`、`company_id`（nullable）、`field_overrides_json`、`source_revision` | 多個角色映射屬於一個 Report；`(report_id, role_key)` 唯一；Company 可供多個 Report／角色引用。 ReportCompanyRoleMapping.company_id 採可空 FK／ON DELETE SET NULL，替換現有 RESTRICT 的阻擋；原 Company UUID 與報告欄值仍由快照保存，FK 不是唯一顯示來源。有引用公司依 DOM-R75 只永久退場，保留該 FK／關係，不改已核發檔案或快照；實體刪除分支不得連帶刪除 mapping／報告。 |
 | ReportPhotoBlob | `id`、`project_id`、`sha256`、`storage_key`（UUID）、`byte_size`（nullable） | `(project_id, sha256)` 與 `storage_key` 各自唯一；同專案相同原始內容只保存一份，跨專案隔離。legacy size 未驗證前為 `NULL`；`storage_key` 維持 Storage 平面 UUID。 |
 | ReportPhotoReference | `id`、`report_id`、`evidence_id`、`source_sha256`、`blob_id`（nullable）、`report_storage_key`（nullable legacy key）、`issued` | 多筆照片引用屬於一個 Report 並連結 Evidence；`(report_id, evidence_id)` 唯一；新引用指向共享 blob，保留 legacy key 供安全回填／相容，該欄不再唯一。引用數以實際 reference 列計算。 |
 
@@ -126,20 +130,22 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 
 ## 介面
 
-下列功能與核發權限代碼由本規格定義；API 路徑與 schema 由 T2 實作並依本表驗收。核發權限碼為 `report.issue`，由本規格定義並於 `07-permission-model` 的 Report 模組權限表登記，符合 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)。
+API 路徑與 schema 由 T2 實作並依本表驗收。以下 P3 角色門檻依 RPT-R24；「工程師以上」與「查核人員以上」依 #1071 四角色逐層包含。系統管理員例外依系統管理規則。DOCX 樣板管理權與報告內容讀取分開判斷。P3 切換前，各操作維持既有報告授權，不新增舊模組權限碼。
 
-| 操作 | 用途 | 權限 |
-|---|---|---|
-| 列出 Report 與版本 | 依專案列出草稿、待核發、已核發及已被取代版本 | 專案報告讀取權限 |
-| 列出可選查核紀錄 | 依 Project 與篩選條件回傳可選／不可選狀態 | 報告模組讀取權限與專案成員權限 |
-| 匯入／啟用樣板 | 建立樣板版本、驗證並切換啟用版本 | 報告樣板管理權限 |
-| 建立／更新草稿表單 | 儲存樣板、公司角色資料、文字欄位、文件編號及三層勾選 | 報告產製權限 |
-| 產製／重試 | 建立一次性快照並產生 DOCX/PDF 預覽 | 報告產製權限 |
-| 下載／列印預覽 | 取得含 PREVIEW 標記與浮水印的檔案 | 專案報告讀取權限 |
-| 核發 | 驗證檔案與來源未過期並正式封存 | `report.issue` |
-| 下載正式版與被取代舊版 | 取得指定已核發版本 DOCX/PDF | 專案報告讀取權限 |
-| 取消草稿 | 捨棄尚未核發的草稿並釋放尚未核發的文件編號保留 | 報告產製權限 |
-| 建立新版 | 複製已核發 Report 的表單與收錄選擇為新版本草稿 | 報告產製權限 |
+| 操作 | 用途 | P3 角色門檻／管理權 | P3 切換前授權 |
+|---|---|---|---|
+| 列出 Report 與版本 | 依專案列出 Report，並依版本狀態及呼叫者角色顯示可讀版本 | 已核發現行版本限查閱人員以上；草稿、歷史及被取代版本限查核人員以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 列出可選查核紀錄 | 依 Project 與篩選條件回傳建立報告可選／不可選狀態 | 專案工程師以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 匯入／啟用樣板 | 建立樣板版本、驗證並切換啟用版本 | 範本管理權；系統管理員例外依系統管理規則；此權限不授予報告內容讀取 | 維持既有樣板管理授權 |
+| 建立／更新草稿表單 | 儲存樣板、公司角色資料、文字欄位、文件編號及三層勾選 | 專案工程師以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 產製／重試 | 建立一次性快照並產生 DOCX/PDF 預覽 | 專案工程師以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 下載／列印預覽 | 取得含 PREVIEW 標記與浮水印的檔案 | 對應草稿及預覽限查核人員以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 核發 | 驗證檔案與來源未過期並正式封存 | 專案經理；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 作廢 | 作廢已核發 Report | 專案經理；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 下載正式版與被取代舊版 | 取得指定已核發版本 DOCX/PDF | 現行已核發版本限查閱人員以上；被取代舊版限查核人員以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 取消草稿 | 捨棄尚未核發的草稿並依系列狀態處理文件編號保留 | 專案工程師以上；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+| 建立新版 | 複製已核發 Report 的表單與收錄選擇為新版本草稿 | 專案經理；系統管理員例外依系統管理規則 | 維持既有報告授權 |
+
 
 ## 驗收條件
 
@@ -163,15 +169,17 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 | RPT-AC16 | 六份版面驗收案例 | 以 Docker 內 LibreOffice Headless 轉換 | 中文、表格、圖片、頁首頁尾、頁碼、分頁、簽名欄均可核對；錯誤定位到樣板或轉換 | RPT-R17 |
 | RPT-AC17 | 兩個核發請求與來源／表單更新並行，或正式 DOCX/PDF 任一檔案不可讀、hash 不符 | 執行核發提交 | 只有仍符合來源 revision、表單 revision、編號、雙檔可讀/hash 與版本狀態檢查的單一請求原子成功；競態輸者回 409／過期，舊核發版不被替代 | RPT-R14、RPT-R15 |
 | RPT-AC18 | 快照建立、預覽 DOCX、預覽 PDF、正式 DOCX、正式 PDF、Storage 寫入、檔案讀取及 hash 驗證各有可注入失敗點 | 逐一注入失敗後重試 | 每次寫入使用唯一 storage key；失敗半成品一律標記不可下載且不可核發，由後續 Storage 保留政策清除；重試建立新 attempt 與新 key，不覆蓋預覽或任何已核發檔 | RPT-R11～RPT-R15 |
-
 | RPT-AC19 | 空資料庫已套用 Report migration | 檢視資料表及欄位責任對照 | 本規格列出的所有 Report 相關表與欄位均由 report-delivery 定義；domain-model/state-machines 只有引用且無循環引用 | RPT-R20 |
-| RPT-AC20 | Company 有選填報告欄位；同公司多角色；同名／多候選 Company 以 Company ID 區別；ProjectCompany 有明確／停用關係，報告人 `User.company_id` 有啟用與停用案例；`Project.company_role` 有支援／未知值 | 建立新草稿、編輯及明確刷新草稿、覆寫欄值、修改 Company／關係後嘗試核發 | 欄位有值才輸出、覆寫不回寫、快照不變。依 #917 定稿順位：專案設定→啟用的本公司 User.company_id（contractor／supervisor 僅同名映射，可改）→僅 owner 顯示 client_name 名稱建議（不比對 Company）→留空；未知值不猜。Company 同名時以 ID 作識別，可輔以名稱、可用統編或短 ID 區別，不新增名稱／統編唯一限制。停用關係與停用 User.company_id 均不作候選，跳過並提示來源失效；建立時自動預填，之後僅明確刷新未人工覆寫欄位；非 Admin 不可用越權 ID 繞過候選，無候選可覆寫／留空。舊快照不可變且 stale 核發受現行 revision 守門；都沒有留空讓人填，不沿用上一份報告；每個公司欄位皆可修改且只屬該報告 | RPT-R09、RPT-R12、RPT-R14 |
+| RPT-AC20 | Company 有選填報告欄位；同公司多角色；同報告全名／多候選 Company 以 Company ID 區別；含已刪除與單純停用公司；ProjectCompany 有明確／停用關係，報告人 `User.company_id` 有啟用與停用案例；`Project.company_role` 有支援／未知值 | 建立新草稿、編輯及明確刷新草稿、覆寫欄值、修改 Company／關係後嘗試核發 | 欄位有值才輸出、覆寫不回寫、快照不變。依 #917 定稿順位：專案設定→啟用的本公司 User.company_id（contractor／supervisor 僅同名映射，可改）→僅 owner 顯示 client_name 名稱建議（不比對 Company）→留空；未知值不猜。不同 Company 報告全名相同時以 ID 作識別，可輔以管理名稱、統編或短 ID 區別；report_name／tax_id 不新增唯一限制，但 Company.name／vendor_code 依 DOM-R48／R49／R75 含已刪除唯一，新增重名提示。單純停用關係／公司與停用 User.company_id 仍跳過並提示；既有啟用關係中的已刪除公司以保留資料帶入，不另列新候選，也不因刪除復活停用關係；建立時自動預填，之後僅明確刷新未人工覆寫欄位；非 Admin 不可用越權 ID 繞過候選，無候選可覆寫／留空。舊快照不可變且 stale 核發受現行 revision 守門；都沒有留空讓人填，不沿用上一份報告；每個公司欄位皆可修改且只屬該報告 | RPT-R09、RPT-R12、RPT-R14 |
 | RPT-AC21 | Evidence 分別只被草稿引用、已核發 Report 引用，並為每種異動設定既有權限／狀態允許與拒絕案例 | 執行刪除、現場版替換、內業版整理 | 草稿引用不新增鎖，允許／拒絕依既有守門結果；已核發引用透過 `register_report_reference_checker` 額外拒絕刪除及現場版替換，內業版整理依既有守門結果 | RPT-R16 |
-| RPT-AC22 | 使用者具／不具報告讀取、產製、樣板管理、核發權限；有草稿、核發版與取代舊版 | 操作列表、下載、匯入／啟用樣板、取消草稿及核發 | 列表列出 Report 及全部版次；已核發版與取代舊版可下載；樣板可匯入及啟用；取消草稿釋放草稿照片引用並刪除草稿產物；初版取消釋放文件編號保留，新版取消保留仍屬已核發系列的文件編號；取消的 revision 在同一 series_id 內永不重用；無 `report.issue` 者核發遭拒、有權者成功 | 介面契約、狀態轉移、RPT-R10～RPT-R16 |
+| RPT-AC22 | 專案查閱人員、查核人員、工程師、經理；另含範本管理權持有人與系統管理員；有草稿、核發版及被取代舊版 | 各角色分別操作列表與版本下載、建立／更新／產製／取消草稿、匯入／啟用樣板、核發、作廢及建立新版 | 已核發現行版本限查閱人員以上；草稿、歷史及被取代版本限查核人員以上；草稿建立／編修／產製／重試／取消限工程師以上；核發／作廢／建立新版限經理；樣板操作只需範本管理權且不因此讀取報告內容；系統管理員例外依系統管理規則。拒絕操作不改資料。取消草稿釋放草稿照片引用並刪除草稿產物；初版取消釋放文件編號保留，新版取消保留仍屬已核發系列的文件編號；取消的 revision 在同一 series_id 內永不重用 | RPT-R24、介面契約、狀態轉移、RPT-R10～R16 |
 | RPT-AC23 | Report 有多個同一 idempotency key 觸發的並行請求、不同 key 競爭、或已過 lease 的產製中 attempt | 併發觸發產製；或由回收程序處理過期 lease | 同 key 僅一個 attempt；不同 key 僅單一符合 draft revision 的結果可提交，其餘回 409；卡死 attempt 記失敗並依 origin_status 回草稿或待核發，前次預覽仍可檢視但標過期且不可核發，半成品不可下載 | 狀態轉移、RPT-R11、RPT-R12、RPT-R20 |
 | RPT-AC24 | 同專案有未核發系列 A 的 RPT-000001／REV.1，另有系列 C 的已核發 REV.1 及新版草稿 REV.2 | 取消 A 的初版後，明確以原文件編號 RPT-000001 建立新系列 B 的 REV.1；並行嘗試建立另一未釋放同編號系列；取消 C 的 REV.2 後再建新版 | A 的 released_at 已設定且 tombstone 保留，B.series_id ≠ A.series_id；B 的同編號 REV.1 成功且與 A 不撞唯一鍵，另一未釋放同編號系列被拒；A 不可恢復或新增 revision。C 不釋放既有編號，取消 REV.2 留 tombstone，重建仍屬 C 且使用 REV.3，文件編號與其 REV.1 相同；同一 series_id 的已取消 revision 不可重用。兩草稿照片引用皆釋放，C 的已核發 REV.1 引用仍鎖定 | RPT-R10、RPT-R20、RPT-R21 |
 | RPT-AC25 | 專案來源含已完成、未完成、待重查項目、多個項次及跨多個項次關聯的照片；使用者分別具 Admin、`inspection_result.read` 並符合現行查核讀取守門、或缺少其中任一讀取條件 | 開啟報告頁、進入挑選、套用四種篩選、展開查核項目、全選目前結果、切換專案與篩選並快速觸發不同查詢 | 有權者看到報告入口與其專案來源；無權者看不到頁籤且唯讀 API 回拒絕。篩選結果與回應 project scope 一致；未完成／待重查仍可見但停用並有原因；全選只選可選的當前結果；項目可展開唯讀項次／照片，照片摘要以唯一 Evidence ID 計數，同一照片連多項次不重複；photo URL 依既有 Evidence 讀取授權，回應不包含 storage key。摘要即時且數值正確；換專案／篩選後不殘留前一查詢的資料或選取。新報告空狀態與入口文字符合 RPT-R22；產生報告按鈕 disabled 並以 `aria-describedby` 關聯說明。375px、1280／1440px 淺／深色均可讀可操作；全流程不建立 Report、ReportSelection 或檔案 | RPT-R22 |
 | RPT-AC26 | 專案 Admin 與具／不具暫用產製權限者；有效與缺／壞的已選照片；可注入 PDF 與 Storage 失敗 | 分別呼叫 R2 產製、取得 DOCX／PDF、跨專案下載，並注入各種產製失敗 | 未登入為 401、未授權為 403、錯專案下載為 404；Admin 每次成功呼叫各建立新 Report／attempt，待核發草稿使用同一 snapshot，renderer 的 DOCX bytes 原樣送入 PDF converter，兩檔保存各自 SHA-256 並可下載。DOCX 含選取的項目、結果、量測與照片；缺／壞照片回傳問題 photo IDs。attempt 建立後的 PDF／產物 Storage 失敗留下 FAILED attempt 與事件，草稿不可下載且沒有半成品；內建樣板首次儲存失敗則回安全 503、不留下 Report／attempt／事件／樣板檔或列。稽核寫入失敗時 Report、attempt 與未提交產物一併回滾。 | RPT-R23；B1、B2；ALG-R34 |
+| RPT-AC27 | 四角色、範本管理者、Admin；含現行核發、草稿、歷史版、封存專案及封存滿30日專案 | 逐角色讀取、產製、編修、重產、核發、作廢、新版、範本管理及專案刪除 | 權限矩陣依RPT-R24執行；範本管理單獨不能讀報告；封存仍允許RPT-R25所列報告操作、其他查核資料唯讀；滿30日可連報告刪除，確認顯示報告數且留稽核 | RPT-R24～R25 |
+| RPT-AC28 | 同一報告有來源未變、來源已變、產製失敗及缺損必要照片的情境 | 產製兩次並比較快照、DOCX/PDF來源；修改來源後重產；注入缺圖及毀損圖片 | 每次建立新attempt且不可覆寫舊快照；DOCX/PDF源自同一快照；來源變更使草稿過期並阻止核發；缺損或毀損圖片使產製失敗並逐張列明，沒有占位圖 | RPT-R11～R14、R26、R27 |
+| RPT-AC29 | 使用中與封存專案仍引用公司 C；C 停用、永久退場的變體，既有草稿與已核發版各一；歷史查核／拍照人也已刪除 | 刪除 C 與人員後建立／刷新草稿、產製與補發／出新版，另嘗試新選退場公司 | C 單純停用維持 RPT-R09 原跳過／提示；已刪除則原啟用關係仍帶必要名稱、統編、地址及 Logo，不換新公司、不恢復名錄候選；公司 FK 不阻擋業務刪除。已核發檔與快照不變、不 cascade；新報告的歷史姓名依原快照，不拿接任者替換；既有 revision／stale 守門與人工覆寫保留 | RPT-R09、R15、R20、R25；DOM-R75、R93 |
 
 ## 待釐清
 
@@ -189,5 +197,7 @@ R2 依既有稽核單一入口只登記產製失敗事件 `report.generation_fai
 ## 變更紀錄
 
 - 範圍變更（負責人直接指示，#1089、#1090）：加入 v0.7.3 R1 頁籤、暫存挑選與摘要預覽切片；R1 權限暫用 `inspection_result.read` 為協調者判斷（非負責人裁定），P3（v0.7.6）改為 B4 四角色規則。R1 不建立 Report、持久化選取或產生檔案；R2～R5 與 OQ/G 維持草稿及待決狀態。
+- 範圍變更（負責人裁定，#1071）：公司與人員採停用可恢復／刪除永久退場，明定清除主檔、歷史保留、引用與報告交界及驗收；來源：[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，由 #1077 於 v0.7.5（P2）承接程式。
+
 - 範圍變更（負責人指示，#917）：依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿公司來源順序、client_name 僅名稱建議、報告逐欄可改且不回寫及不沿用上份報告（RPT-R09、RPT-AC20）。保留 #873 公司欄位與快照規則；候選與刷新／並行處理為規格設計。
 - 初版依 #108 工作單建立，引用 #94、#95、#77、#80、#84、#871、#873 的裁定及來源；依審查意見重整資料歸屬、狀態、API、AC 與任務計畫。

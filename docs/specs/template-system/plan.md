@@ -2,7 +2,7 @@
 
 **規格**：[spec.md](spec.md)
 
-本計畫依已凍結的 `template-system` 規格拆分任務。專案查核項目副本的最小資料表由本規格的 T1、套用寫入由 T4 負責；專案查核項目編輯權限代碼為 `project_inspection_item.edit`。
+本計畫依 `template-system` 現行需求拆分任務。T1～T20 保留歷史實作拆分與 Proof；其中提及 `SystemRoleAssignment`、`template_admin`、範本管理員跨專案讀取／存檔的任務內容只描述舊切片，不構成現行授權。現行 P1／P3 交接由 T21 承接，依 TPL-R09 與 TPL-AC25；專案內直接存範本與其 API 保留待決，不續用舊跨專案能力。專案查核項目副本的最小資料表由本規格的 T1、套用寫入由 T4 負責；專案查核項目編輯權限代碼為 `project_inspection_item.edit`。
 
 ## 任務
 
@@ -22,6 +22,7 @@
 | T12 | 範本編輯器依 `error.fields` 顯示欄位錯誤（TPL-R18、TPL-R24）：把 `path` 對應到標題、項次、實測欄位、數值標準與照片數欄位，展開有錯誤的項次並聚焦第一個錯誤，對不到欄位的併入一般提示；待修正數量由畫面自己的欄位錯誤計算，不拿 `fields.length` 當總數（`fields` 不保證涵蓋全部錯誤，也可能被截在 100 筆）；沒有 `fields` 時維持現行一般提示與草稿保留；接真實 API | `frontend/src/admin/templates/TemplateItemEditor.tsx`、`InspectionPointCard.tsx`、`MeasurementFieldEditor.tsx`、`NumericStandardEditor.tsx`、`templateEditorUtils.ts`、`TemplatesPage.tsx`、`frontend/src/admin/projectItems/api.ts`、`frontend/src/admin/projectItems/api.test.ts` 與對應前端測試 | api-conventions T8；T11（真 API） | TPL-AC27、TPL-AC16 | #432 |
 | T13 | 套用來源路徑顯示（#667）：新增可空來源類別／系統快照欄位；單項與系統套用都在同一交易讀取來源並保存名稱；專案項目 API 回傳兩欄，前端統一顯示「類別／系統」，舊資料顯示未記錄、不從來源範本名稱推測；migration 可升降版 | `backend/app/models/template_system.py`、`backend/app/services/project_templates.py`、`backend/app/services/inspection_details.py`、`backend/app/api/v1/project_inspection_items.py`、`backend/alembic/versions/`、`backend/tests/api/test_project_template_application.py`、`backend/tests/db/test_migrations.py`、`frontend/src/admin/projectItems/`、`docs/specs/template-system/`、`docs/specs/inspection-planning/` | T1、T3、T4 | TPL-R08、TPL-AC05 | #667 |
 | T14 | 存為範本時可選擇名稱（#434）：API 接受 optional `name`，省略沿用來源名稱；依範本名稱規則 trim、限制 256 字元並由系統內唯一索引拒絕同名；稽核事件保存最終名稱；UI 預填來源名稱，衝突後可修改名稱重試 | `backend/app/api/v1/project_inspection_items.py`、`backend/app/services/project_templates.py`、`backend/app/services/audit.py`、`backend/tests/api/test_project_template_application.py`、`frontend/src/admin/projects/ProjectTemplatesPage.tsx`、`ProjectTemplatesPage.test.tsx`、`projectTemplatesApi.ts`、`docs/specs/template-system/spec.md`、`plan.md` | T3、T6；#382 稽核事件 | TPL-R26、TPL-AC22、TPL-AC29 | #434 |
+| T21 | P1／P3 現行讀取、套用、建議審核與管理權切換：任何專案成員可讀可用範本不因隱藏導覽而撤權；工程師以上套用及提出建議；範本管理權可管理範本庫與 DOCX 樣板並審核獨立副本，不取得專案或報告內容權限。移除範本頁任選專案存檔入口及舊 `template_admin` 跨專案能力。專案內直接存範本入口與 `POST /projects/{project_id}/templates` 的去留及授權依 TPL-R09 待決，不延用舊權力；封存專案成員的範本讀取細節亦待決。逐項驗收：低角色直連讀取、導航隱藏、角色包含、審核副本、DOCX 管理隔離、來源／報告內容拒絕及 Admin 例外 | 範本導覽、讀取／套用／建議／審核 API、DOCX 管理與權限測試；移除任選專案入口；待決 direct-save 確認後再拆後端改動 | P1 導覽；P3 固定角色與管理權；report-delivery 樣板管理接點；direct-save 待決不阻擋已裁定的讀取／套用／建議切片 | TPL-R09、TPL-AC25；#1071；R3／R4 各自依賴本規格，不等待全部 P4 | #1073 P1/P3 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收；任務 issue 開立前應把表內概略檔案責任換成實際檔案清單。
 - 每條本規格 AC 至少由一個任務涵蓋；TPL-AC01、AC08 涵蓋權限及管理員指派稽核，AC02～AC04 涵蓋結構與不版本化，AC05～AC06 涵蓋複製與權限，AC07 涵蓋標準及照片需求，AC09 涵蓋實測欄位結構與單位。
@@ -32,7 +33,7 @@
 - #365（PR #370）補上專案查核項目列表與存成範本 API；#357（PR #376）補上畫面，納入 T7 收尾驗收。
 - #389（負責人依 #387 指示）：Admin 與範本管理員可管理範本庫、存成範本及跨專案瀏覽；一般專案成員維持 403。此變更採用 `backend/app/auth/access.py` 的共用授權判斷，並由 TPL-AC08 API／契約測試及前端 Admin 控制項測試驗證。
 - TPL-AC07 在本規格只驗收範本端每項次恰好一筆必填照片需求（多送一筆回 422）、`min_count >= 1`、無上限、固定照片類型，以及拒絕 `overview`／`is_overview` 總覽標記（範本沒有此欄位，因此總覽照不計入項次最低數量）；現場覆蓋與總覽照行為移交 P6 `field-evidence` #105。
-- #538（負責人裁定，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）：範本庫管理改為範本模組權限（`template.manage`、`template.use`；委派不附帶編輯能力，TPL-R09、TPL-AC25）；`template_admin` 與 `SystemRoleAssignment`（T1、T2）僅過渡期保留，改造時逐人轉換、不得失去權限，由 [`domain-model` 後續任務 M](../domain-model/plan.md#兩層權限模型後續實作) 與 `authentication` 任務 Q 接手；本計畫 T1～T10 已完成的內容不改寫。規格合併到程式完成前，T2 的行為維持不變。
+- #538（負責人裁定，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）：範本庫管理改為範本模組權限（`template.manage`、`template.use`；委派不附帶編輯能力，TPL-R09、TPL-AC25）；`template_admin` 與 `SystemRoleAssignment`（T1、T2）僅過渡期保留，改造時逐人轉換、不得失去權限，由 [`domain-model` 後續任務 M](../domain-model/plan.md#1073-固定角色及管理權分期實作) 與 `authentication` 任務 Q 接手；本計畫 T1～T10 已完成的內容不改寫。規格合併到程式完成前，T2 的行為維持不變。
 - #429 原型核可後，TPL-AC21～TPL-AC22 覆蓋套用、存為範本及內業專案工作台；互動與文案依原型，技術細節標為規格設計。正式套用網址為 `/projects/{id}/inspection-items/templates`；舊 `/admin/projects/{id}/inspection-items/templates` 與 `/admin/projects/{id}/templates` 回 404、不轉址（#705）。
 - #482（v0.3.0 走查缺陷修正）：套用頁依登入本體的 `has_template_access`（#484）顯示「存為範本」，並新增 TPL-AC23～TPL-AC24；#486 將 TPL-AC24 的格式化函式共用至範本編輯器與現場詳情。驗證由 `inspectionStandard.test.ts`、`TemplatesPage.test.tsx`、`ProjectTemplatesPage.test.tsx`、`ProjectItemChangePage.test.tsx`、`TaskDetail.test.tsx` 負責。
 - #434（負責人直接指示的範圍變更）：新增 T14，涵蓋存為範本 API 的可選名稱、重用範本標題 trim/長度/同系統不分大小寫唯一規則、UI 名稱預填與衝突後改名重試，以及 `template_item.created_from_project` 的最終名稱稽核。TPL-R23／TPL-AC22 先前「不得有名稱欄」由本項目修正；不需另開 spec-change issue。
@@ -40,7 +41,7 @@
 
 ## 並行分組
 
-依實際改動檔案及依賴拆波；以下僅為預排，開 issue 前需依 `domain-model` 最終責任表覆核，避免共用 migration、model registry、router 或授權檔案重疊。
+T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權敘述不覆蓋 T21 與現行 TPL-R09。依實際改動檔案及依賴拆波；以下僅為預排，開 issue 前需依 `domain-model` 最終責任表覆核，避免共用 migration、model registry、router 或授權檔案重疊。
 
 - 第 1 波：T1（範本與全系統角色資料模型、migration；共用 migration 鏈，單獨執行）。
 - 第 2 波：T2（授權與稽核；依賴 T1）。
@@ -53,7 +54,8 @@
 ## 風險
 
 - **專案列表授權影響**：範本管理員跨專案瀏覽需調整既有 `/api/v1/projects` 授權；T2 應與 `domain-model`／projects 契約對齊並驗證其他呼叫者。
-- **全系統角色模型**：本規格定義新增的全系統角色與指派模型；不得依賴目前尚未定義的角色實體。指派／收回稽核依 TPL-R09、KD-29 納入 T1/T2，並在拆 task 時核對 `audit-log` 事件契約。
+- **歷史全系統角色模型**：T1/T2 當時使用的 `SystemRoleAssignment`／`template_admin` 不屬現行授權；新任務依四角色與範本管理權契約執行，不新增舊角色指派路由或跨專案內容權。範本管理權授撤稽核依 TPL-R09 與 audit-log 現行事件目錄。
+- **待決 direct-save**：專案內存為範本入口及 POST API 的保留範圍／門檻待負責人裁定；不影響既定讀取、套用、建議及審核工作，也不授予舊範本管理員能力。
 - **專案副本與任務快照界線**：專案副本欄位及修改後作廢／重查／更正流程由 P4 `inspection-planning` 定義；T4、T6 只依本規格處理套用複製與來源名稱／時間，不依賴 KD-56。
 - **照片欄位與證據類型**：MVP 只收照片且照片無張數上限；MVP 不建立 `TEXT` Evidence 類型。
 - **分類名稱唯一性**：名稱先去除前後空白，再以不分大小寫的方式於相同父層比較；T1 依此規則建立與驗證唯一性約束。
