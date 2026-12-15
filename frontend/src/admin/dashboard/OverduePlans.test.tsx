@@ -33,9 +33,13 @@ it('shows the server counts and expands the complete whitelist', async () => {
   expect(screen.getAllByText('1 天')).toHaveLength(2)
   const region = screen.getByRole('region', { name: '查核逾期' })
   expect(region).toHaveTextContent('逾期計畫 2 個')
+  expect(region).not.toHaveTextContent('；')
   expect(region).toHaveTextContent('未設日期 1 個')
   expect(region).toHaveTextContent('以臺灣 2026/11/30 判定')
-  expect(screen.getByText(/未設日期/)).toHaveClass('badge-warning')
+  // 徽章是單一字串：裡面不再放 <strong>，否則 inline-flex 會吃掉空白。
+  const badge = screen.getByText('未設日期 1 個')
+  expect(badge).toHaveClass('badge-warning')
+  expect(badge.querySelector('strong')).toBeNull()
   expect(screen.queryByRole('link')).toBeNull()
 })
 

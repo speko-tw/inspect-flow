@@ -925,6 +925,35 @@ describe('admin role management page', () => {
   })
 })
 
+// 區段頁籤要出現在角色清單、詳情、新增與找不到角色頁，
+// 且只有「專案角色」是目前頁籤，才回得到人員與公司。
+describe('角色頁的人員與公司區段頁籤', () => {
+  it.each([
+    ['清單', '/roles', '專案角色'],
+    ['詳情', '/roles/r1', 'Coordinator'],
+    ['新增', '/roles/new', '新增角色'],
+    ['找不到', '/roles/missing', '找不到這個角色'],
+  ])('%s頁有三個頁籤，只有專案角色是目前頁', async (_name, path, heading) => {
+    rolesFetch({ roles: [makeRole('r1', 'Coordinator', [MANAGE.code])] })
+    renderRoles(path)
+
+    // 等頁面內容出現，才確認頁籤不是載入前的殘影。
+    await screen.findByRole('heading', { name: heading, level: 1 })
+    const tabs = screen.getByRole('navigation', { name: '人員與公司管理' })
+    const links = within(tabs).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      '人員',
+      '公司',
+      '專案角色',
+    ])
+    expect(
+      links
+        .filter((link) => link.getAttribute('aria-current') === 'page')
+        .map((link) => link.textContent),
+    ).toEqual(['專案角色'])
+  })
+})
+
 describe.each([['角色管理新增／編輯', '新增角色']])(
   '%s 共用表單',
   (_name, submitLabel) => {

@@ -107,6 +107,39 @@
 .project-page-heading .card-actions {
   margin: 0;
 }
+/* 我的專案的標題區：h1 與頁級動作同列、說明在下一列（UDS-R38）。DOM
+   順序是 h1、說明、動作，手機沿用這個順序；桌面由 grid 區域排列。
+   只限這個頁面（.project-list-page 的直接子層），其他頁的標題動作區
+   不在此規則內，避免三顆以上不收縮的按鈕（例如項目連結頁）在
+   641–700px 溢出。 */
+@media (min-width: 40.0625rem) {
+  .project-list-page > .project-page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title actions'
+      'desc desc';
+    gap: var(--space-2) var(--space-4);
+  }
+  .project-list-page > .project-page-heading h1 {
+    grid-area: title;
+  }
+  .project-list-page > .project-page-heading .project-page-description {
+    grid-area: desc;
+  }
+  .project-list-page > .project-page-heading .card-actions {
+    grid-area: actions;
+    /* 全域 .btn-primary 的百分比 min-width 在依內容定寬的容器裡不計入
+       容器寬，會讓兩顆鈕疊成兩列或超出右緣，所以改用固定下限且不換行。 */
+    flex-wrap: nowrap;
+  }
+  .project-list-page > .project-page-heading .card-actions .btn-primary {
+    min-width: var(--control-primary-min-width);
+  }
+}
+.project-page-description {
+  margin: 0;
+}
 @media (max-width: 40rem) {
   .project-page-heading {
     align-items: stretch;
@@ -118,5 +151,8 @@
   }
   .project-page-heading .btn-primary {
     width: 100%;
+  }
+  .project-list-page > .project-page-heading {
+    gap: var(--space-2);
   }
 }
