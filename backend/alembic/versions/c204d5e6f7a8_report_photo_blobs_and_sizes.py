@@ -21,6 +21,23 @@ down_revision = "2f1088c7d4a1"
 branch_labels = None
 depends_on = None
 
+MAY_CHANGE_ROWS = [
+    {
+        "table": "reports",
+        "reason": (
+            "保守列入；僅新增 nullable 欄位，未回填既有列"
+        ),
+    },
+    {
+        "table": "report_photo_references",
+        "reason": "將既有引用列連結到新建立的照片 blob",
+    },
+    {
+        "table": "report_photo_blobs",
+        "reason": "依既有已核發照片引用建立去重後的 blob 列",
+    },
+]
+
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
 
 
