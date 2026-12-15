@@ -83,7 +83,7 @@ async function click(element: Element) {
   })
 }
 
-describe('IP-AC27～29：計畫與任務獨立網址', () => {
+describe('IP-AC27～29：查核計畫獨立網址', () => {
   it('separates list, plan detail, task detail and edit pages', async () => {
     const { client, plan, task } = await seeded()
     open(client, base)
@@ -121,7 +121,7 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
   })
 
   it.each([
-    ['new', '建立計畫'],
+    ['new', '新增查核計畫'],
     ['plan/tasks/new', '新增任務'],
     ['plan/tasks/task/edit?section=location', '修改任務'],
     ['plan/tasks/task/edit?section=items', '修改任務'],
@@ -177,7 +177,7 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
       const confirm = await screen.findByRole('group', {
         name: '有尚未儲存的變更',
       })
-      await click(within(confirm).getByRole('button', { name: '保留編輯' }))
+      await click(within(confirm).getByRole('button', { name: '繼續編輯' }))
       expect(input).toHaveValue('尚未儲存')
       await click(screen.getByRole('link', { name: '返回計畫清單' }))
       await click(
@@ -187,7 +187,7 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
           }),
         ).getByRole('button', { name: '捨棄變更' }),
       )
-      await click(await screen.findByRole('link', { name: '建立計畫' }))
+      await click(await screen.findByRole('link', { name: '新增查核計畫' }))
       expect(await screen.findByLabelText(/計畫名稱/)).toHaveValue('')
     },
   )
@@ -209,14 +209,14 @@ describe('IP-AC27～29：計畫與任務獨立網址', () => {
                 : `${planPath}/tasks/${task.id}`
       const heading =
         view === 'plan-new'
-          ? '建立計畫'
+          ? '新增查核計畫'
           : view === 'task-new'
             ? '新增任務'
             : view === 'plan'
               ? '橋梁計畫'
               : view === 'task'
                 ? /橋面查核/
-                : '計畫與任務'
+                : '查核計畫'
       const first = open(client, path)
       await screen.findByRole('heading', { name: heading, level: 2 })
       first.unmount()
@@ -303,7 +303,7 @@ describe('載入、重試與明細一致性', () => {
     open(client, `${base}/${plan.id}`)
     expect(
       await screen.findByText(
-        '計畫已封存。取消封存後才能新增、修改或派出任務。',
+        '計畫已封存。恢復計畫後才能新增、修改或派出任務。',
       ),
     ).toBeVisible()
   })
@@ -378,7 +378,7 @@ describe('載入、重試與明細一致性', () => {
       fireEvent.change(screen.getByLabelText(/任務名稱/), {
         target: { value: '第一筆任務' },
       })
-      await click(screen.getByRole('button', { name: '建立草稿任務' }))
+      await click(screen.getByRole('button', { name: '新增草稿查核任務' }))
       expect(screen.getByText('載入中…')).toBeVisible()
       expect(screen.queryByText('尚未建立任務。')).toBeNull()
       await act(async () => gate.resolve())
@@ -410,7 +410,7 @@ describe('載入、重試與明細一致性', () => {
       fireEvent.change(screen.getByLabelText(/任務名稱/), {
         target: { value: '延遲回應的新任務' },
       })
-      await click(screen.getByRole('button', { name: '建立草稿任務' }))
+      await click(screen.getByRole('button', { name: '新增草稿查核任務' }))
       expect(screen.queryByRole('heading', { name: '找不到任務' })).toBeNull()
       expect(screen.getAllByText('載入中…').length).toBeGreaterThan(0)
       await act(async () => {
@@ -644,24 +644,23 @@ describe('網址、返回與草稿邊界', () => {
     async () => {
       const { client } = await seeded()
       open(client, base)
-      await click(await screen.findByRole('link', { name: '建立計畫' }))
+      await click(await screen.findByRole('link', { name: '新增查核計畫' }))
       const form = document.querySelector('form')!
       expect(
         within(form)
           .getAllByRole('button')
           .map((b) => b.textContent?.trim()),
-      ).toEqual(['取消', '建立計畫'])
+      ).toEqual(['取消', '新增查核計畫'])
       fireEvent.change(screen.getByLabelText(/計畫名稱/), {
         target: { value: '新計畫' },
       })
-      await click(screen.getByRole('button', { name: '建立計畫' }))
+      await click(screen.getByRole('button', { name: '新增查核計畫' }))
       expect(
         await screen.findByRole('heading', { name: '新計畫', level: 2 }),
       ).toBeVisible()
-      expect(screen.getByText('已建立計畫，接著新增任務。')).toHaveAttribute(
-        'role',
-        'status',
-      )
+      expect(
+        screen.getByText('已新增查核計畫，接著新增查核任務。'),
+      ).toHaveAttribute('role', 'status')
       expect(screen.getByRole('button', { name: '＋ 新增任務' })).toHaveClass(
         'btn-primary',
       )
@@ -672,7 +671,7 @@ describe('網址、返回與草稿邊界', () => {
       await click(screen.getByRole('button', { name: '上一頁' }))
       expect(await screen.findByRole('link', { name: /新計畫/ })).toBeVisible()
       expect(screen.queryByLabelText(/計畫名稱/)).toBeNull()
-      expect(screen.queryByText('已建立計畫，接著新增任務。')).toBeNull()
+      expect(screen.queryByText('已新增查核計畫，接著新增任務。')).toBeNull()
     },
   )
 
@@ -688,7 +687,7 @@ describe('網址、返回與草稿邊界', () => {
       const prompt = await screen.findByRole('group', {
         name: '有尚未儲存的變更',
       })
-      await click(within(prompt).getByRole('button', { name: '保留編輯' }))
+      await click(within(prompt).getByRole('button', { name: '繼續編輯' }))
       expect(screen.getByLabelText(/計畫名稱/)).toHaveValue('未儲存')
       await click(screen.getByRole('button', { name: '取消' }))
       await click(screen.getByRole('button', { name: '捨棄變更' }))
@@ -702,7 +701,7 @@ describe('網址、返回與草稿邊界', () => {
 
 describe('動作與表單一致性', () => {
   it.each([
-    ['new-task', '建立草稿任務'],
+    ['new-task', '新增草稿查核任務'],
     ['location', '儲存地點'],
     ['assignee', '指定建議指派人'],
     ['items', '儲存查核項目'],
@@ -797,7 +796,7 @@ describe('動作與表單一致性', () => {
     expect(trigger).toHaveFocus()
     await click(trigger)
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText(/之後可取消封存/)).toBeVisible()
+    expect(within(dialog).getByText(/之後可恢復計畫/)).toBeVisible()
     expect(
       within(dialog).getByRole('button', { name: '確認封存' }),
     ).toHaveClass('btn-primary')

@@ -116,7 +116,7 @@ describe('SUP-AC02：可選登入外殼', () => {
       '/api/v1/deployment/profile',
     ])
     // 已登入：返回來源頁、有共用頁首。
-    expect(screen.getByRole('link', { name: /返回總覽/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /返回全部專案/ })).toHaveAttribute(
       'href',
       '/overview',
     )
@@ -172,7 +172,7 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
     ).get('body')!
     expect(body.split('\r\n')).toContain('頁面：/projects/:projectId')
     expect(body).not.toMatch(/abc-123|x=1|#h/)
-    expect(screen.getByRole('link', { name: /返回專案首頁/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /返回概況/ })).toHaveAttribute(
       'href',
       '/projects/abc-123',
     )
@@ -314,7 +314,7 @@ describe('SUP-AC06：空狀態與失敗重試', () => {
 
     backend.set({ profile: FULL_PROFILE_BODY })
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '重試' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     })
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     expect(screen.queryByText('暫時無法載入聯絡窗口資料。')).toBeNull()

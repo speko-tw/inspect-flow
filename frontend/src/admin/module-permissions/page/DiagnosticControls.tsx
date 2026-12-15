@@ -42,7 +42,7 @@ export function DiagnosticControls({
           onChange={(event) => onActionChange(event.target.value)}
         >
           <option value="task-list">查看任務清單</option>
-          <option value="create-project">建立專案</option>
+          <option value="create-project">新增專案</option>
           <option value="template">管理範本庫</option>
           <option value="members">管理專案成員</option>
         </select>

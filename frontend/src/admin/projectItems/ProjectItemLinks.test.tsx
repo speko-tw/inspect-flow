@@ -601,7 +601,7 @@ it('存檔提示只顯示一次，清 history state 並保留其他欄位', asyn
 })
 
 describe('TPL-AC33 範本建議入口只給可編輯者', () => {
-  function renderList(permissions: string[]) {
+  function renderList(permissions: string[], renderItemList = false) {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -625,16 +625,37 @@ describe('TPL-AC33 範本建議入口只給可編輯者', () => {
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
         <MemoryRouter>
-          <ProjectItemLibraryActions
-            projectId="p1"
-            itemId="i1"
-            title="鋼筋綁紮"
-            editable={permissions.includes('project_inspection_item.edit')}
-          />
+          {renderItemList ? (
+            <ProjectItemLinks projectId="p1" viewerPermissions={permissions} />
+          ) : (
+            <ProjectItemLibraryActions
+              projectId="p1"
+              itemId="i1"
+              title="鋼筋綁紮"
+              editable={permissions.includes('project_inspection_item.edit')}
+            />
+          )}
         </MemoryRouter>
       </CurrentUserProvider>,
     )
   }
+
+  it.each([
+    ['有權限', ['project_zone.read'], true],
+    ['沒有權限', [], false],
+  ])(
+    '查核項目頁依分區讀取權限顯示入口（%s）',
+    async (_label, permissions, canReadZones) => {
+      renderList(permissions as string[], true)
+      if (canReadZones) {
+        expect(
+          await screen.findByRole('link', { name: '分區' }),
+        ).toHaveAttribute('href', '/projects/p1/zones')
+      } else {
+        expect(screen.queryByRole('link', { name: '分區' })).toBeNull()
+      }
+    },
+  )
 
   it('可編輯者看到專案連結與每個項目的提議入口', async () => {
     renderList(['project_inspection_item.edit'])

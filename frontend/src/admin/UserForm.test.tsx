@@ -127,7 +127,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
     fireEvent.change(screen.getByLabelText(/^中文姓名/), {
       target: { value: '林本' },
     })
-    const submit = screen.getByRole('button', { name: '新增帳號' })
+    const submit = screen.getByRole('button', { name: '新增人員' })
     fireEvent.submit(submit.closest('form')!)
 
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -147,7 +147,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
       target: { value: 'ben@example.com' },
     })
     fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       '中文姓名尚未填寫。請輸入帳號持有人的姓名。',
@@ -157,7 +157,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
   it('外部協作人員不可為 Admin，切回內部後可重新指派', () => {
     renderForm()
     const adminCheckbox = screen.getByRole('checkbox', {
-      name: '指派系統管理者權限',
+      name: '授予系統管理員身分',
     })
     fireEvent.click(adminCheckbox)
     expect(adminCheckbox).toBeChecked()
@@ -200,7 +200,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
       target: { value: '林本' },
     })
     fireEvent.click(screen.getByRole('radio', { name: label }))
-    const submit = screen.getByRole('button', { name: '新增帳號' })
+    const submit = screen.getByRole('button', { name: '新增人員' })
     fireEvent.submit(submit.closest('form')!)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -215,7 +215,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
     renderForm()
     const username = screen.getByLabelText(/^帳號名稱/)
     fireEvent.change(username, { target: { value: 'ab' } })
-    fireEvent.click(screen.getByRole('button', { name: '新增帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent(
       '帳號名稱格式不符。請依欄位說明修正後再試一次。',
@@ -231,7 +231,7 @@ describe('UserForm 帳號類型（DOM-R71）', () => {
 it('#1000 共用表單錯誤與摘要依欄位合法值同步清除', async () => {
   renderForm()
   fireEvent.submit(
-    screen.getByRole('button', { name: '新增帳號' }).closest('form')!,
+    screen.getByRole('button', { name: '新增人員' }).closest('form')!,
   )
   const email = screen.getByLabelText(/^Email/)
   const username = screen.getByLabelText(/^帳號名稱/)

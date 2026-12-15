@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { errorDetailStrings, httpErrorMessage, isForbidden } from '../../http'
+import { ROUTES } from '../../routes'
 import { Notice } from '../../ui/Notice'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { ProjectSuggestionLink } from '../templates/suggestions'
@@ -253,11 +254,18 @@ export default function ProjectItemLinks({
   return (
     <section aria-labelledby="project-items-heading">
       <div className="project-page-heading">
-        {' '}
         <h2 id="project-items-heading" ref={heading} tabIndex={-1}>
           專案查核項目
         </h2>
         <div className="card-actions">
+          {viewerPermissions.includes('project_zone.read') && (
+            <Link
+              className="btn"
+              to={ROUTES.projectZones.path.replace(':projectId', projectId)}
+            >
+              分區
+            </Link>
+          )}
           {canEdit && (
             <Link
               className="btn btn-primary"

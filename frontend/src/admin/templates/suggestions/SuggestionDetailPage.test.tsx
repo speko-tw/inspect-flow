@@ -187,7 +187,7 @@ describe('TPL-AC36 提議人讀自己各版與原因', () => {
     expect(history).toHaveTextContent('退回 · 吳經理')
     expect(history).toHaveTextContent('退回原因：請補充間距與照片要求')
     expect(history).toHaveTextContent('第 2 版')
-    fireEvent.change(screen.getByLabelText('檢視版本'), {
+    fireEvent.change(screen.getByLabelText('查看版本'), {
       target: { value: '1' },
     })
     expect(
@@ -430,7 +430,7 @@ describe('TPL-R33 管理者審核', () => {
     load(detail, [makeRevision(1), makeRevision(2)])
     renderDetail('review', WU.id)
     await screen.findByRole('button', { name: '核准入庫' })
-    fireEvent.change(screen.getByLabelText('檢視版本'), {
+    fireEvent.change(screen.getByLabelText('查看版本'), {
       target: { value: '1' },
     })
     expect(await screen.findByText('請切回最新版才能核准')).toBeVisible()
@@ -477,7 +477,7 @@ describe('TPL-R33 管理者審核', () => {
     load(makeDetail({ current_revision: latest }), [makeRevision(1), latest])
     renderDetail('review', WU.id)
     await chooseTarget()
-    fireEvent.change(screen.getByLabelText('檢視版本'), {
+    fireEvent.change(screen.getByLabelText('查看版本'), {
       target: { value: '1' },
     })
     await screen.findByText('請切回最新版才能核准')
@@ -559,7 +559,7 @@ describe('TPL-R33 管理者審核', () => {
     fireEvent.click(screen.getByRole('button', { name: '核准入庫' }))
     const box = await screen.findByRole('group', { name: '確認核准入庫' })
     expect(box).toHaveTextContent(
-      '將第 1 版「鋼筋綁紮」建立為「建築工程／結構工程」',
+      '將第 1 版「鋼筋綁紮」新增為「建築工程／結構工程」',
     )
     expect(box).toHaveTextContent('不覆蓋既有範本，也不改來源專案')
     fireEvent.click(within(box).getByRole('button', { name: '取消' }))

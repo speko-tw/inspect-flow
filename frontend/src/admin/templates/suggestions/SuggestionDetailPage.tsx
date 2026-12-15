@@ -316,7 +316,7 @@ export default function SuggestionDetailPage({
         </p>
       )}
       <div className="suggestion-version-picker">
-        <label htmlFor="suggestion-version">檢視版本</label>
+        <label htmlFor="suggestion-version">查看版本</label>
         <select
           id="suggestion-version"
           onChange={(event) => setSelectedNo(Number(event.target.value))}
@@ -481,7 +481,7 @@ export default function SuggestionDetailPage({
             >
               <p>
                 撤回「{displayTitle(latest.content.title)}
-                」後不再審核；各版與退回原因保留，本件不能再重送。需要再次提議時請建立新件。
+                」後不再審核；各版與退回原因保留，本件不能再重送。需要再次提議時請新增一件建議。
               </p>
               {confirmError && <p role="alert">{confirmError}</p>}
             </ConfirmBox>

@@ -6,7 +6,7 @@ import { ConfirmBox } from '../../../ui/ConfirmBox'
  * 不同，所以抽成一個元件避免五處各寫一份。
  *
  * @param message 說明這個表單的內容尚未儲存。
- * @param onKeepEditing 保留編輯，不碰原本的輸入。
+ * @param onKeepEditing 繼續編輯，不碰原本的輸入。
  * @param onDiscard 確認捨棄，由主頁收起對應的表單。
  */
 export function DiscardChangesBox({
@@ -20,7 +20,7 @@ export function DiscardChangesBox({
 }) {
   return (
     <ConfirmBox
-      cancelLabel="保留編輯"
+      cancelLabel="繼續編輯"
       confirmLabel="捨棄變更"
       onCancel={onKeepEditing}
       onConfirm={onDiscard}

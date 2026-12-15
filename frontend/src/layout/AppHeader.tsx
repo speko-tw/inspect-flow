@@ -17,13 +17,15 @@ import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
 import { canAccessRoute, ROUTES } from '../routes'
-import { NAV_LABELS, PAGE_TITLES } from '../terms'
+import { NAV_LABELS } from '../terms'
 
 export const SYSTEM_NAME = 'InspectFlow 工程查核系統'
 
 export type HeaderNavItem = {
   to: string
   label: string
+  /** 同一導覽分頁涵蓋的其他管理路徑。 */
+  activePaths?: string[]
   /** 導覽時帶的 location state（例如變更密碼的返回位置）。 */
   state?: unknown
 }
@@ -43,14 +45,6 @@ type HeaderUser = Pick<
   | 'must_change_password'
 >
 
-/** T16：各外殼共用管理入口，任務頁不再遺漏管理選單。 */
-const ADMIN_MANAGEMENT_ITEMS: HeaderNavItem[] = [
-  { to: '/accounts', label: PAGE_TITLES.account },
-  { to: ROUTES.adminCompanies.path, label: PAGE_TITLES.company },
-  { to: ROUTES.adminRoles.path, label: NAV_LABELS.roles },
-  { to: ROUTES.adminAuditLogs.path, label: NAV_LABELS.records },
-]
-
 /**
  * 非系統管理者（內業、現場、範本管理、混合）共用的導覽項目：只列後端
  * 存取摘要確認有權限的項目，不出現點了才 403 的入口（#480）。
@@ -69,6 +63,19 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
   if (canAccessRoute(user, ROUTES.adminTemplates)) {
     items.push({ to: ROUTES.adminTemplates.path, label: NAV_LABELS.templates })
   }
+  if (canAccessRoute(user, ROUTES.adminPeople)) {
+    items.push({
+      to: ROUTES.adminPeople.path.replace('/:personId?', ''),
+      label: NAV_LABELS.people,
+      activePaths: [ROUTES.adminCompanies.path, ROUTES.adminRoles.path],
+    })
+  }
+  if (canAccessRoute(user, ROUTES.adminAuditLogs)) {
+    items.push({
+      to: ROUTES.adminAuditLogs.path,
+      label: NAV_LABELS.records,
+    })
+  }
   return items
 }
 
@@ -83,7 +90,7 @@ export default function AppHeader({
   user,
   navLabel,
   navItems,
-  managementItems = user.is_admin ? ADMIN_MANAGEMENT_ITEMS : [],
+  managementItems = [],
   badge,
   locked = false,
   lockedNote,
@@ -186,6 +193,8 @@ export default function AppHeader({
       NAV_LABELS.tasks,
       NAV_LABELS.projects,
       NAV_LABELS.templates,
+      NAV_LABELS.people,
+      NAV_LABELS.records,
     ]
     return order.indexOf(a.label) - order.indexOf(b.label)
   })
@@ -221,17 +230,36 @@ export default function AppHeader({
     </div>
   ) : (
     <nav aria-label={navLabel} className="app-header-nav" ref={scrollerRef}>
-      {orderedNavItems.map((item) => (
-        <NavLink
-          className="app-header-tab"
-          key={item.to}
-          onClick={onNavigate}
-          state={item.state}
-          to={item.to}
-        >
-          {item.label}
-        </NavLink>
-      ))}
+      {orderedNavItems.map((item) =>
+        item.activePaths ? (
+          <Link
+            aria-current={
+              [item.to, ...item.activePaths].some(
+                (path) => pathname === path || pathname.startsWith(`${path}/`),
+              )
+                ? 'page'
+                : undefined
+            }
+            className="app-header-tab"
+            key={item.to}
+            onClick={onNavigate}
+            state={item.state}
+            to={item.to}
+          >
+            {item.label}
+          </Link>
+        ) : (
+          <NavLink
+            className="app-header-tab"
+            key={item.to}
+            onClick={onNavigate}
+            state={item.state}
+            to={item.to}
+          >
+            {item.label}
+          </NavLink>
+        ),
+      )}
       {!locked && managementItems.length === 1 && (
         <NavLink
           className="app-header-tab"

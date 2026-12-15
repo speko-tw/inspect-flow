@@ -274,7 +274,7 @@ export default function AuditLogPage() {
   return (
     <section className="audit-page" aria-labelledby="audit-page-title">
       <h1 id="audit-page-title">{PAGE_TITLES.records}</h1>
-      <p>查詢系統操作紀錄。這個頁面只提供檢視，不會修改紀錄。</p>
+      <p>查詢系統操作紀錄。這個頁面只提供查看，不會修改紀錄。</p>
       {optionsError && <p role="alert">篩選選項載入失敗：{optionsError}</p>}
       <form className="audit-filters" onSubmit={search}>
         <label>

@@ -60,13 +60,13 @@ export function OfficePhotoViewer({
       ref={dialogRef}
     >
       <header className="office-photo-viewer-header">
-        <h2 id="office-photo-viewer-title">大圖檢視｜{identity}</h2>
+        <h2 id="office-photo-viewer-title">查看大圖｜{identity}</h2>
         <button onClick={closeViewer} ref={closeRef} type="button">
-          關閉大圖檢視
+          關閉大圖
         </button>
       </header>
       <p className="office-photo-viewer-help">
-        檢視保存版本；下載維持原尺寸。
+        查看保存版本；下載維持原尺寸。
       </p>
       <div className="office-photo-viewer-grid">
         <section aria-label="現場版大圖" className="office-photo-viewer-panel">

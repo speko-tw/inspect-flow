@@ -47,10 +47,13 @@ export function PlanList({
         <EmptyState
           kind="empty"
           subject="計畫"
-          description="建立計畫後，就能新增任務與安排查核工作。"
+          description="新增查核計畫後，就能新增查核任務與安排查核工作。"
           action={
             canCreatePlan
-              ? { label: '建立計畫', onClick: () => navigate(`${base}/new`) }
+              ? {
+                  label: '新增查核計畫',
+                  onClick: () => navigate(`${base}/new`),
+                }
               : undefined
           }
         />
@@ -62,7 +65,7 @@ export function PlanList({
     <div className="plan-list">
       {canCreatePlan && (
         <Link className="btn btn-primary" to={`${base}/new`}>
-          建立計畫
+          新增查核計畫
         </Link>
       )}
       <DataTable

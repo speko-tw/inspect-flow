@@ -49,7 +49,7 @@ it('retries failures and loads remaining details without losing prior rows', asy
     })
     .mockResolvedValueOnce({ ...contract, items: [contract.items[1]] })
   render(<OverduePlans />)
-  await screen.findByText('查核逾期載入失敗，請重試。')
+  await screen.findByText('查核逾期載入失敗，請重新載入。')
   fireEvent.click(screen.getByRole('button', { name: '重新載入查核逾期' }))
   await screen.findByText('展開逾期明細')
   fireEvent.click(screen.getByText('展開逾期明細'))

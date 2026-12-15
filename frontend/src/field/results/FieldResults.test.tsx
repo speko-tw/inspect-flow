@@ -2365,7 +2365,7 @@ describe('第 2 輪欄位與導覽契約', () => {
           name: '有尚未儲存的變更',
         }),
       ).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+      fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
       expect(screen.getByLabelText(/長度/)).toHaveValue('11')
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
       await act(async () => {

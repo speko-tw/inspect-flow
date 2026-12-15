@@ -5,7 +5,7 @@ import { useBlocker, useLocation } from 'react-router'
 export interface UnsavedNavigationGuard {
   /** 有導覽待決時為 true。 */
   pending: boolean
-  /** 保留編輯並取消導覽。 */
+  /** 繼續編輯並取消導覽。 */
   stay: () => void
   /** 捨棄編輯並繼續導覽。 */
   leave: () => void
