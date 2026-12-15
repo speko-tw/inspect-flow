@@ -543,6 +543,10 @@ describe('ADM-AC55 返回與資源消失', () => {
     expect(screen.getByRole('link', { name: back })).toBeVisible()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(api.fetcher).toHaveBeenCalled()
+    // 找不到頁也要留著區段頁籤，才回得到人員與公司。
+    expect(
+      screen.getByRole('navigation', { name: '人員與公司管理' }),
+    ).toBeVisible()
   })
   it('公司改名切換資源不帶出草稿', async () => {
     backend()

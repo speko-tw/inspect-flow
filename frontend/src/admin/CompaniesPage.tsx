@@ -450,6 +450,7 @@ function CompanyScreen({
   if (notFound)
     return (
       <section>
+        <PeopleCompanyTabs active="companies" />
         <BackLink replace={mode === 'new'} to={listPath}>
           返回公司清單
         </BackLink>

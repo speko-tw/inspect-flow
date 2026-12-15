@@ -462,6 +462,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
   if (notFound)
     return (
       <section>
+        <PeopleCompanyTabs active="roles" />
         <BackLink to={listPath}>返回角色清單</BackLink>
         <h1>找不到這個角色</h1>
       </section>
