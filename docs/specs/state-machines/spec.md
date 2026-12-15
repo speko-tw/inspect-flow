@@ -4,7 +4,7 @@
 **前置規格**：[domain-model](../domain-model/spec.md)、[api-conventions](../api-conventions/spec.md)
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-04](../../intents/02-principles.md#pr-04)、[PR-05](../../intents/02-principles.md#pr-05)、[PR-06](../../intents/02-principles.md#pr-06)、[PR-15](../../intents/02-principles.md#pr-15)、[PR-16](../../intents/02-principles.md#pr-16)、[KD-03](../../intents/03-decisions-and-stack.md#kd-03)、[KD-24](../../intents/03-decisions-and-stack.md#kd-24)、[KD-25](../../intents/03-decisions-and-stack.md#kd-25)、[KD-26](../../intents/03-decisions-and-stack.md#kd-26)、[KD-27](../../intents/03-decisions-and-stack.md#kd-27)、[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-42](../../intents/03-decisions-and-stack.md#kd-42)、[KD-53](../../intents/03-decisions-and-stack.md#kd-53)、[KD-54](../../intents/03-decisions-and-stack.md#kd-54)、[KD-55](../../intents/03-decisions-and-stack.md#kd-55)、[KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[KD-57](../../intents/03-decisions-and-stack.md#kd-57)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[KD-61](../../intents/03-decisions-and-stack.md#kd-61)、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)、[KD-63](../../intents/03-decisions-and-stack.md#kd-63)、[KD-64](../../intents/03-decisions-and-stack.md#kd-64)、[KD-65](../../intents/03-decisions-and-stack.md#kd-65)
 **被擋議題**：無；Report 產製狀態及快照由 [`report-delivery`](../report-delivery/spec.md) 定義
-**凍結範圍**：Plan／Task 的 STM-R01～R06、STM-R09～R11、STM-R13～R18 中適用於 Plan／Task 的內容，以及 STM-AC01～AC05、STM-AC08～AC15；STM-R16 的 Plan 封存角色，以及 STM-R19 的專案封存、Report 五項操作例外及 30 日刪除接點已定；Evidence／Report 其他狀態需求與 AC 維持草稿。
+**凍結範圍**：Plan／Task 的 STM-R01～R06、STM-R09～R11、STM-R13～R18 中適用於 Plan／Task 的內容，以及 STM-AC01～AC05、STM-AC08～AC15；STM-R16 規範 Plan 封存；Project 生命週期 STM-R19／STM-AC16 依 #1076 新裁定於本規格 PR 合併後納入；Evidence／Report 其他狀態需求與 AC 維持草稿。
 
 ## 目的
 
@@ -57,9 +57,9 @@
 | STM-R14 | 已取消 Task 得由沿用取消權限代碼的內業恢復至取消前狀態；不要求恢復原因。恢復後 Plan 狀態依目前 Task 集合重新推導。 | 得；權限與原因屬規格設計 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[#103 留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5969654262) |
 | STM-R15 | 未派出的草稿 Task 得直接刪除；已派出的 Task 不得刪除，只能依 STM-R13 取消。 | 得 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[#103 補充留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5970063986) |
 | STM-R16 | 任一狀態的 Plan 得由專案工程師以上封存；封存後其 Task 必須唯讀，專案成員不能查核、取消、恢復或修改該 Plan 下的查核資料。須先取消封存才能修改標準或執行 Task 動作。 | 得封存；唯讀與限制動作：必須 | [KD-56](../../intents/03-decisions-and-stack.md#kd-56)、[#103 留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5969654262)、[#103 補充留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5970063986)；封存者角色依 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071) 四角色逐層包含 |
-| STM-R19 | 專案封存與刪除的接點（與 STM-R16 的 Plan 封存是兩件事）：專案封存後，查核資料（任務、結果、照片等）唯讀，但不凍結 Report：封存專案仍可依 `report-delivery` 新增草稿、重產、核發、建立新版及作廢報告。封存滿 30 日後得刪除專案及其全部報告（包含已核發版），刪除前確認列出報告筆數並於同一生命週期操作留下稽核。 | 得；封存唯讀與刪除行為：必須 | [#1071 B5、B6](https://github.com/speko-tw/inspect-flow/issues/1071)、[RPT-R25](../report-delivery/spec.md#需求)；未改 Plan／Task 狀態轉換 |
 | STM-R17 | Plan 派出前與空 Plan 使用 `DRAFT`，不設 `READY`；Plan 狀態由目前 Task 集合重新推導，新增草稿、刪除草稿、恢復 Task 或取消封存後重新判定。草稿存在時不得判為已完成或已取消。 | 規格設計（非負責人裁定） | [KD-56](../../intents/03-decisions-and-stack.md#kd-56) 已裁定邊界；本規格設計選擇 |
 | STM-R18 | Task 取消期間，若專案查核項目標準被修改，恢復該 Task 時改用目前標準；原本已有結果的被修改項目標示待重查。 | 必須 | [#103 補充留言](https://github.com/speko-tw/inspect-flow/issues/103#issuecomment-5970733042)；KD-56 補寫見 [PR #351](https://github.com/speko-tw/inspect-flow/pull/351) |
+| STM-R19 | Project 由進行中轉為結案，再由結案轉為封存；結案鎖住查核資料，但報告依 RPT-R25 可產製與管理；封存後所有查核及報告寫入均被拒絕，只能查看、下載及重新打包既有成果。封存專案恢復至結案，結案專案重新開案至進行中，兩種操作均須填原因；兩者都取消待移出申請，內容變動也取消申請。一般移出申請提出後 30 天才可執行，完整封存包驗證、指定保管人及存放位置均為必要條件；#1105 上線前提示另存報告但不硬擋，上線後須先匯出，Admin 可填理由作報告匯出例外，此例外不得略過完整包與交接。測試／示範專案僅在提交時確認無已核發報告可直接刪除。正式銷毀另須保存期滿、無保全及核可；冷靜期不代表保存期。還原備份後須在重新上線前重套台帳。 | 必須 | [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；DOM-R43、DOM-R94～R95、RPT-R25 |
 
 ## 資料
 
@@ -135,7 +135,7 @@ MVP 的 Evidence 只收照片；照片保存現場版與內業版，不保存原
 | 已保存 | 內業編修內業版 → 已保存（更新同一張內業版） | 具 `evidence.manage` 者；Task 須為 `IN_PROGRESS` 或 `COMPLETED` | 由現場版依參數重新產生，不另增版本或中間檔（PR-05、FEV-R03）。完成後現場版與註記的更正依 KD-42 移至 0.7.x。 |
 | 已保存 | 所屬項目依 KD-55 作廢 → 標準變更作廢 | 系統 | 作廢對象是被修改的項目：同一交易標記該項目全部照片作廢並保留；不計入覆蓋、不得用於報告、不得刪除；同 Task 其他項目不受影響。只有照片、尚無結果的項目也作廢並標待重查；已取消 Task 在恢復時才作廢（FEV-R11；負責人裁定 FEV-Q6、FEV-Q15）。 |
 | 已保存 | 刪除 → 已刪除（軟刪除） | 仍具同專案查核人員以上角色的拍照者，或同專案工程師以上角色者；Task 完成前；未作廢；未被核發報告引用 | 檔案與記錄保留並寫稽核事件；任務完成後不可刪除，只能依 KD-42 修正（FEV-R10、[KD-62](../../intents/03-decisions-and-stack.md#kd-62)）。 |
-| 已刪除、作廢 | 保留期限到期 | — | MVP 不做自動清除，保存期限隨專案。 |
+| 已刪除、作廢 | 保留期限到期 | — | MVP 不做自動清除；保存期限依核定的使用單位保存政策，未明定時不得正式銷毀。 |
 
 Evidence 沒有另設「核可」階段（[KD-34](../../intents/03-decisions-and-stack.md#kd-34)）。內業版在同一請求內產生，因此沒有後端的「內業版產製中／失敗」階段；若日後改為非同步產製，須補狀態並同步本規格（FEV-Q10）。MVP 不含非照片 Evidence（KD-53）。KD-55 作廢以項目為單位標記其結果與照片，保留並供內業查找，不另設整個 Task 的作廢狀態。
 
@@ -173,6 +173,7 @@ Report 的唯一欄位與狀態流程、草稿重產、核發及被取代版本�
 | STM-AC13 | Plan 處於任何狀態 | 內業封存 Plan，或在封存後請求 Task 動作 | Plan 進入 `ARCHIVED`；Task 查核、取消及恢復請求遭拒；取消封存後狀態依目前 Task 集合重新推導 | STM-R16、STM-R17 |
 | STM-AC14 | Task 為未派出的草稿 | 內業刪除；或嘗試刪除已派出 Task | 草稿刪除成功且 Plan 狀態重新推導；已派出 Task 刪除遭拒，須使用取消動作 | STM-R15、STM-R17 |
 | STM-AC15 | Task 取消期間專案查核項目標準被修改，且 Task 已取消 | 恢復 Task | 恢復後使用目前標準，原本已有結果的受修改項目標示待重查；Task 在完成待重查前不得完成 | STM-R18、STM-R10 |
+| STM-AC16 | 進行中、結案、封存專案；有報告草稿、有效／歷史核發版；一般移出申請、測試／示範專案及備份還原情境 | 逐項嘗試查核寫入、報告五種操作、恢復、內容變更、移出及銷毀；於 #1105 上線前後重跑匯出門檻；在服務啟動前執行台帳重套 | 結案只鎖查核寫入且報告依 RPT-R25 可操作；封存阻擋所有寫入；封存恢復至結案、結案重新開案至進行中，兩者均需原因並取消申請；一般移出從申請日起滿 30 天、完整包已驗證且已交接才成功；Admin 匯出例外只免除 #1105 匯出，不免除完整包／交接；測試／示範直刪只在提交時確認沒有已核發報告；保存期未定、未屆滿或有保全／未核可時正式銷毀被拒；備份重套完成前服務不上線 | STM-R19、DOM-R43、DOM-R94～R95、RPT-R25 |
 
 STM-AC08 的結果欄位驗證與寫入屬 0.7.x，不屬本規格本輪實作範圍；只保留完成時伺服器覆核的介面責任。Plan／Task 凍結範圍如標頭所列；STM-AC07 及 Evidence／Report 仍維持草稿並受各自議題阻擋。
 
@@ -219,7 +220,7 @@ STM-AC08 的結果欄位驗證與寫入屬 0.7.x，不屬本規格本輪實作�
 <a id="sm-q07"></a>
 ### SM-Q07：Evidence 照片是否可獨立刪除，如何保留？（已決定）
 
-- **裁定**：任務完成前，照片得由拍照者或內業軟刪除並寫稽核；任務完成後不可刪除，只能依 KD-42 修正；已被核發報告引用的照片不刪除；KD-55 作廢資料保留；MVP 不自動清除，保存期限隨專案。依負責人裁定（#542，2026-10-13 確認），見 [KD-62](../../intents/03-decisions-and-stack.md#kd-62)。
+- **裁定**：任務完成前，照片得由拍照者或內業軟刪除並寫稽核；任務完成後不可刪除，只能依 KD-42 修正；已被核發報告引用的照片不刪除；KD-55 作廢資料保留；MVP 不自動清除；保存期限依核定的使用單位保存政策，未明定時不得正式銷毀。依負責人裁定（#542，2026-10-13 確認），見 [KD-62](../../intents/03-decisions-and-stack.md#kd-62)。
 - **已規格化**：權限代碼、API、具體狀態表示及各操作的驗收由 0.6.x [`field-evidence`](../field-evidence/spec.md)（FEV-R09～R14、FEV-AC12～AC18）定義。本條更新裁定狀態，不判定 Evidence 是否可凍結。
 - 原選項不再作為待選方案；裁定由 KD-62 取代。
 
@@ -283,6 +284,8 @@ Report 狀態依 [KD-75](../../intents/03-decisions-and-stack.md#kd-75) 及 [`re
 - Report 狀態及快照已移至 `report-delivery` RPT-R11～RPT-R16；SM-R07/R08/AC06 為歷史交接錨點，不再代表尚待裁定事項。
 
 ## 變更紀錄
+
+- 範圍／意圖變更（負責人直接指示，#1076）：新增 Project 結案、封存、恢復、移出及正式銷毀狀態規則與驗收；STM-R19／STM-AC16 於本 PR 合併後納入凍結範圍。來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；追蹤：[issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。
 
 - 對齊 #375 路線圖，將本規格涵蓋的 Report Phase 由 P9 更新為 P8 — [#375](https://github.com/speko-tw/inspect-flow/issues/375)
 
