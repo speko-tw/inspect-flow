@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -17,6 +17,7 @@ from app.models import Report, User
 from app.services.report_generation import (
     GenerationFailure,
     generate_report,
+    recover_expired_attempts,
 )
 from app.storage import LocalStorage, get_storage_settings
 
@@ -42,11 +43,17 @@ class SelectionEntry(BaseModel):
     selected: StrictBool
 
 
+# 單一請求的勾選筆數上限：一個查核項目連同項次、結果、量測、照片與註記
+# 約 10～30 筆，1 萬筆可涵蓋數百個項目；再大的請求多半是誤用，
+# 在進入資料庫查詢與快照之前就擋下。
+MAX_SELECTIONS = 10_000
+
+
 class GenerateReportBody(BaseModel):
     """R2 一次產製只接受已確認的來源選取，不接受自訂樣板。"""
 
     model_config = ConfigDict(extra="forbid")
-    selections: list[SelectionEntry]
+    selections: list[SelectionEntry] = Field(max_length=MAX_SELECTIONS)
 
 
 @router.post(
@@ -78,6 +85,7 @@ def generate_project_report(
                     "details": result.details,
                 }
             },
+            headers=result.headers,
         )
     result["downloads"] = {
         extension: (
@@ -95,11 +103,17 @@ def _preview_response(
     *,
     project_id: UUID,
     report_id: UUID,
+    actor_id: UUID,
     extension: Literal["docx", "pdf"],
 ) -> Response:
     """只從該專案報告已提交的預覽鍵讀取檔案。"""
     report = db.get(Report, report_id)
     if report is None or report.project_id != project_id:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    # 讀取時順手回收已過 lease 的卡死產製，讓狀態回到可重試的起始狀態。
+    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    report = db.get(Report, report_id)
+    if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     key_value = (
         report.preview_docx_storage_key
@@ -125,7 +139,9 @@ def _preview_response(
         headers={
             "Content-Disposition": (
                 f'inline; filename="report-{report.id}-preview.{extension}"'
-            )
+            ),
+            # 與 evidence_read 一致：不讓瀏覽器猜測內容型別。
+            "X-Content-Type-Options": "nosniff",
         },
     )
 
@@ -137,7 +153,7 @@ def download_preview_docx(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    _user: User = _USER,
+    user: User = _USER,
 ) -> Response:
     """下載或預覽報告 DOCX。"""
     return _preview_response(
@@ -145,6 +161,7 @@ def download_preview_docx(
         LocalStorage(get_storage_settings().root),
         project_id=project_id,
         report_id=report_id,
+        actor_id=user.id,
         extension="docx",
     )
 
@@ -156,7 +173,7 @@ def download_preview_pdf(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    _user: User = _USER,
+    user: User = _USER,
 ) -> Response:
     """下載或預覽報告 PDF。"""
     return _preview_response(
@@ -164,5 +181,6 @@ def download_preview_pdf(
         LocalStorage(get_storage_settings().root),
         project_id=project_id,
         report_id=report_id,
+        actor_id=user.id,
         extension="pdf",
     )

@@ -75,6 +75,18 @@ class ErrorCode(DescribedStrEnum):
         "server.temporarily_unavailable",
         "The server is temporarily unavailable. Please retry.",
     )
+    REPORT_GENERATION_BUSY = (
+        "report.generation_busy",
+        "Too many report generations are in progress. Please retry later.",
+    )
+    REPORT_SOURCE_CHANGED = (
+        "report.source_changed",
+        "The report source changed while it was generating. Please retry.",
+    )
+    REPORT_ATTEMPT_SUPERSEDED = (
+        "report.attempt_superseded",
+        "The generation attempt expired before it finished. Please retry.",
+    )
     AUTH_NOT_AUTHENTICATED = (
         "auth.not_authenticated",
         "Authentication is required for this request.",
