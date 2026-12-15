@@ -765,7 +765,11 @@ export default function ProjectTemplatesPage({
                   .map((item) => (
                     <li key={item.id}>
                       <strong>{item.title}</strong>
-                      <span>來源範本：{item.source_template_name}</span>
+                      <span>
+                        {item.source_template_name === null
+                          ? '專案自建項目'
+                          : `來源範本：${item.source_template_name}`}
+                      </span>
                       {item.applied_at && (
                         <time dateTime={item.applied_at}>
                           {formatTime(item.applied_at)}

@@ -108,6 +108,21 @@ export interface ProjectItemApi {
   ): Promise<ProjectItemChangeResult>
 }
 
+/** IP-R34：直接建立專案項目的輸入；來源、序號與修訂由後端配置。 */
+export interface ProjectItemCreateInput {
+  title: string
+  instruction: string
+  inspection_points: InspectionPoint[]
+}
+
+/** 提供不經範本庫的建立；與修改 API 分開，兩邊的測試替身互不牽連。 */
+export interface ProjectItemCreateApi {
+  create(
+    projectId: string,
+    input: ProjectItemCreateInput,
+  ): Promise<ProjectItemData>
+}
+
 /** 列出專案項目所有分頁，避免確認畫面遺漏項目。 */
 export function listProjectItems(
   projectId: string,
@@ -191,6 +206,23 @@ export const projectItemApi: ProjectItemApi = {
         ...(change.reinspect === undefined
           ? {}
           : { reinspect: change.reinspect }),
+      }),
+    })
+  },
+}
+
+/**
+ * IP-R34：POST 建立自建項目，成功回 201 與完整項目。新項目尚無 id，
+ * 欄位以 client_id 綁定數值標準，所以序列化不帶 id。
+ */
+export const projectItemCreateApi: ProjectItemCreateApi = {
+  create(projectId, input) {
+    return request(`/projects/${projectId}/inspection-items`, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: input.title,
+        instruction: input.instruction,
+        inspection_points: serializeProjectItemPoints(input.inspection_points),
       }),
     })
   },

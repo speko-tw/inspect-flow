@@ -67,6 +67,35 @@ function renderPage(canManage: boolean) {
 }
 
 describe('SaveTemplateFromProjectPage', () => {
+  it('IP-R34：自建項目沒有來源範本，不顯示空的來源', async () => {
+    vi.mocked(listAllProjects).mockResolvedValue([
+      { id: 'p1', project_code: 'P-1', name: '工程一' },
+    ])
+    vi.mocked(listTemplateCategories).mockResolvedValue([])
+    vi.mocked(listTemplateSystems).mockResolvedValue([])
+    vi.mocked(listProjectItems).mockResolvedValue([
+      {
+        id: 'i1',
+        project_id: 'p1',
+        sequence: 1,
+        title: '自建查核',
+        instruction: '',
+        source_template_name: null,
+        applied_at: null,
+        task_count: 0,
+        inspection_points: [{ sequence: 1 } as never],
+      },
+    ])
+
+    renderPage(true)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'P-1 · 工程一' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /自建查核/ }))
+    expect(screen.getByText('1 個查核項次・專案自建項目')).toBeVisible()
+    expect(screen.queryByText(/來源範本/)).toBeNull()
+  })
+
   it('拒絕唯讀範本使用者且不讀取任何跨專案資料', () => {
     renderPage(false)
 

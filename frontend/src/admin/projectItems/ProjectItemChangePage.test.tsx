@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Link, Route, Routes } from 'react-router'
+import { Link, Route, Routes, useLocation } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -1808,5 +1808,70 @@ describe('IP-AC23：停用項目唯讀', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '此查核項目已停用，請先在已停用清單恢復。',
     )
+  })
+})
+
+function LocationStateProbe() {
+  const location = useLocation()
+  return (
+    <output aria-label="導覽狀態">{JSON.stringify(location.state)}</output>
+  )
+}
+
+describe('ProjectItemChangePage 剛新增完（IP-R34）', () => {
+  function renderCreated(state: unknown, api: ProjectItemApi = apiWith()) {
+    return render(
+      <DataMemoryRouter
+        initialEntries={[{ pathname: '/projects/p/items/item-1', state }]}
+      >
+        <CurrentUserProvider
+          value={{
+            user: currentUserFixture({ is_admin: true }),
+            clear: vi.fn(),
+          }}
+        >
+          <LocationStateProbe />
+          <Routes>
+            <Route
+              element={<ProjectItemChangePage api={api} />}
+              path="/projects/:projectId/items/:itemId"
+            />
+          </Routes>
+        </CurrentUserProvider>
+      </DataMemoryRouter>,
+    )
+  }
+
+  it('shows a success notice at the top for a self-built item', async () => {
+    const selfBuilt = structuredClone(preview)
+    selfBuilt.item.source_template_name = null
+    selfBuilt.item.source_category_name = null
+    selfBuilt.item.source_system_name = null
+    selfBuilt.item.applied_at = null
+    selfBuilt.affectedTasks = []
+    renderCreated(
+      { createdItemTitle: '混凝土表面檢查' },
+      apiWith({ loadPreview: vi.fn(async () => selfBuilt) }),
+    )
+    expect(
+      await screen.findByText(/已新增「混凝土表面檢查」，現在可以用在新任務/),
+    ).toBeVisible()
+    expect(screen.queryByText(/來源範本|undefined/)).toBeNull()
+  })
+
+  it('shows no notice without the creation state', async () => {
+    renderCreated(null)
+    await screen.findByLabelText('查核項目名稱')
+    expect(screen.queryByText(/已新增「/)).toBeNull()
+  })
+
+  it('plays the notice once by clearing the history state', async () => {
+    renderCreated({ createdItemTitle: '混凝土表面檢查' })
+    expect(await screen.findByText(/已新增「/)).toBeVisible()
+    // 重新整理或返回時 state 已清空，不會再播放一次；畫面上的提示保留。
+    await waitFor(() =>
+      expect(screen.getByLabelText('導覽狀態')).toHaveTextContent('null'),
+    )
+    expect(screen.getByText(/已新增「/)).toBeVisible()
   })
 })

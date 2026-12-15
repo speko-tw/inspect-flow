@@ -43,7 +43,7 @@ import ProjectCreatePage from './projects/ProjectCreatePage'
 import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import { projectItemApi } from './projectItems/api'
+import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
@@ -59,6 +59,9 @@ const SuggestionRoutes = lazy(
 )
 const ProjectTemplatesPage = lazy(
   () => import('./projects/ProjectTemplatesPage'),
+)
+const ProjectItemCreatePage = lazy(
+  () => import('./projectItems/ProjectItemCreatePage'),
 )
 const ProjectItemChangePage = lazy(
   () => import('./projectItems/ProjectItemChangePage'),
@@ -76,6 +79,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectZones,
   ROUTES.projectZoneNew,
   ROUTES.projectInspectionTemplates,
+  ROUTES.projectItemNew,
   ROUTES.projectPlanning,
   ROUTES.projectPlanNew,
   ROUTES.projectPlan,
@@ -304,6 +308,21 @@ const PROJECT_ROUTES = (
     <Route
       element={<ProjectSectionPage section="progress" />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="inspection-items">
+          {(viewerPermissions) => (
+            <AdminRouteSuspense>
+              <ProjectItemCreatePage
+                api={projectItemCreateApi}
+                viewerPermissions={viewerPermissions}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectItemNew, ROUTES.adminShell)}
     />
     <Route
       element={

@@ -223,14 +223,14 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 
 ## 專案直接建立查核項目（#1065）
 
-依 [#1065](https://github.com/speko-tw/inspect-flow/issues/1065) 分兩階段；第一個 commit 先更新規格與本計畫，前端待 #1054（B4a）合併後另開工作單。
+依 [#1065](https://github.com/speko-tw/inspect-flow/issues/1065) 分兩階段；第一個 commit 先更新規格與本計畫，前端（T18）在 #1054（B4a）合併後落地。
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
 | T17 | 規格與後端：直接建立 API、沿用名稱鎖與序號配置、完整子結構驗證與同交易稽核；單支 migration 放寬來源名稱／時間及 Task Snapshot 來源名稱為可空值，保留舊資料；空來源能存為範本及提議／核准 | `backend/app/api/v1/inspection_planning.py`、`project_inspection_items.py`；`backend/app/services/inspection_planning.py`、`inspection_details.py`；`backend/app/models/template_system.py`、`backend/app/models/inspection_planning.py`；`backend/alembic/versions/` 一支；`backend/tests/api/test_project_item_creation.py`、`backend/tests/db/test_project_item_creation_migration.py`、`test_project_item_creation_postgresql.py`、既有路由／稽核目錄契約測試；必要時調整 `project_templates.py`／`template_suggestions.py` 及對應測試 | 既有 PATCH、名稱鎖、範本結構與授權；先確認 Alembic 唯一 head | IP-AC32～IP-AC37、TPL-AC44、ALG-AC38 | #1065 |
-| T18 | 前端：新增主要入口與沿用既有編輯器、成功回清單定位新項目、來源空值顯示；本階段不實作 | 待第二階段盤點 `frontend/src/admin/projectItems/` 及共用編輯器；避免與 #1054 責任檔衝突 | T17；#1054 合併；另開工作單 | IP-AC32～IP-AC35 的畫面部分及 issue 的 UI 驗收 | #1065 |
+| T18 | 前端：專案「查核項目」頁籤新增「新增查核項目」入口（僅需 `project_inspection_item.edit`，不綁範本管理權）；新增頁沿用 `TemplateItemEditor`，422 `error.fields` 對到欄位、409 同名貼在名稱欄；成功直接開啟新項目詳情並在頁首顯示一次性提示；清單與其他列出專案項目處對空來源顯示「專案自建項目」 | `frontend/src/admin/projectItems/`（新增 `ProjectItemCreatePage.tsx`、`createdItemNotice.ts`，調整 `api.ts`、`ProjectItemLinks.tsx`、`ProjectItemChangePage.tsx`）、`frontend/src/admin/templates/TemplateItemEditor.tsx`（可覆寫標題）、`SaveTemplateFromProjectPage.tsx`、`frontend/src/admin/projects/ProjectTemplatesPage.tsx`、`frontend/src/routes.ts`、`terms.ts`、`AdminPage.tsx`；`frontend/src/support/content/`、`demo/README.md` | T17；#1054 已合併 | IP-AC32～IP-AC35 的畫面部分及 issue 的 UI 驗收 | #1065 |
 
-T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型別／測試相容修正，逐檔列入回報，不新增入口、表單或改版。規格以 IP-R34 為主，TPL-R08／R24 與稽核事件目錄同步。
+T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型別／測試相容修正，逐檔列入回報，不新增入口、表單或改版；入口與表單由 T18 落地（v0.7.4）。規格以 IP-R34 為主，TPL-R08／R24 與稽核事件目錄同步。
 
 ### 驗證與風險
 

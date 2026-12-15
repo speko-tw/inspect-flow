@@ -269,6 +269,14 @@ export default function ProjectItemLinks({
           {canEdit && (
             <Link
               className="btn btn-primary"
+              to={ROUTES.projectItemNew.path.replace(':projectId', projectId)}
+            >
+              新增查核項目
+            </Link>
+          )}
+          {canEdit && (
+            <Link
+              className="btn"
               to={`/projects/${projectId}/inspection-items/templates`}
             >
               從範本新增查核項目
@@ -289,7 +297,7 @@ export default function ProjectItemLinks({
           description={
             inactiveItems.length > 0
               ? '已停用的項目可在下方清單恢復。'
-              : '使用上方入口從範本新增查核項目。'
+              : '使用上方入口新增查核項目，或從範本新增。'
           }
         />
       )}
@@ -343,13 +351,20 @@ export default function ProjectItemLinks({
                       )}
                   </div>
                   <p>{item.inspection_points.length} 個查核項次</p>
-                  <p>來源範本：{item.source_template_name}</p>
-                  <p>
-                    來源分類／系統：{' '}
-                    {item.source_category_name && item.source_system_name
-                      ? `${item.source_category_name} / ${item.source_system_name}`
-                      : '未記錄'}
-                  </p>
+                  {item.source_template_name === null ? (
+                    // IP-R34：自建項目沒有來源，不顯示空的來源欄位。
+                    <p>專案自建項目</p>
+                  ) : (
+                    <>
+                      <p>來源範本：{item.source_template_name}</p>
+                      <p>
+                        來源分類／系統：{' '}
+                        {item.source_category_name && item.source_system_name
+                          ? `${item.source_category_name} / ${item.source_system_name}`
+                          : '未記錄'}
+                      </p>
+                    </>
+                  )}
                   {item.applied_at && (
                     <time
                       className="project-item-applied-time"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 
 import { httpErrorMessage, isForbidden, isNotFound } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
@@ -9,11 +9,13 @@ import './ProjectItemLinks.css'
 import { RequiredMark } from '../../ui/Form'
 import { StatusBadge } from '../../ui/Badge'
 import { ConfirmBox } from '../../ui/ConfirmBox'
+import { Notice } from '../../ui/Notice'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { ManagementApiError } from '../api'
+import { readCreatedItemNotice } from './createdItemNotice'
 import { TemplateItemEditor } from '../templates/TemplateItemEditor'
 import { validateItemFields } from '../templates/itemFieldValidation'
 import {
@@ -344,6 +346,10 @@ export default function ProjectItemChangePage({
   api: ProjectItemApi
 }) {
   const { projectId, itemId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  // IP-R34：剛新增完才會帶來；顯示在頁首，就在使用者剛按下的操作旁。
+  const [createdNotice] = useState(() => readCreatedItemNotice(location.state))
   const [preview, setPreview] = useState<ProjectItemPreview | null>(null)
   const [title, setTitle] = useState('')
   const [instruction, setInstruction] = useState('')
@@ -416,6 +422,17 @@ export default function ProjectItemChangePage({
         point.evidence_requirements[0]?.min_count,
     ),
   )
+
+  const noticeCleared = useRef(false)
+  useEffect(() => {
+    if (!createdNotice || noticeCleared.current) return
+    noticeCleared.current = true
+    // 提示只播放一次：清掉 history state，重新整理與返回不再出現。
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: null },
+    )
+  }, [createdNotice, location.pathname, location.search, navigate])
 
   useEffect(() => {
     const current = structureSignature(inspectionPoints, photoDraft)
@@ -840,6 +857,12 @@ export default function ProjectItemChangePage({
   return (
     <section aria-labelledby="project-item-heading">
       <h2 id="project-item-heading">修改專案查核項目</h2>
+      {createdNotice && (
+        <Notice focusResult>
+          {`已新增「${createdNotice.createdItemTitle}」，現在可以用在新任務。` +
+            '要讓其他專案也能用，可在下方「範本操作」處理。'}
+        </Notice>
+      )}
       {readOnly && (
         <p className="notice-info" role="status">
           唯讀查看

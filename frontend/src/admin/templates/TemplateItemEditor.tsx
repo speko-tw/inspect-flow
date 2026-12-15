@@ -63,6 +63,8 @@ type Props = {
   structureLockReason?: string
   /** 覆寫標題上方的麵包屑；專案項目頁不屬於範本庫，需自訂。 */
   contextLabel?: string
+  /** 覆寫標題文字；專案內直接新增時沒有「系統」可寫進預設標題。 */
+  heading?: string
   /** 儲存鈕文字；專案項目頁是「儲存變更」而非「儲存查核項目」。 */
   saveLabel?: string
   /** 呼叫端展開確認時只停用儲存，不把整份草稿改成唯讀。 */
@@ -120,6 +122,7 @@ export function TemplateItemEditor({
   structureLocked = false,
   structureLockReason,
   contextLabel,
+  heading,
   saveLabel = '儲存查核項目',
   saveDisabled = false,
   saveBusy = false,
@@ -259,9 +262,10 @@ export function TemplateItemEditor({
               `範本庫 / ${selectedCategory?.name} / ${selectedSystem?.name}`}
           </p>
           <h2>
-            {mode === 'create-item'
-              ? `在「${selectedSystem?.name}」新增查核項目`
-              : `編輯「${itemDraft.title || '未命名查核項目'}」`}
+            {heading ??
+              (mode === 'create-item'
+                ? `在「${selectedSystem?.name}」新增查核項目`
+                : `編輯「${itemDraft.title || '未命名查核項目'}」`)}
           </h2>
         </div>
         {cancelHref ? (

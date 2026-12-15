@@ -63,6 +63,7 @@ describe('SUP-AC18：手冊首頁', () => {
       'role-field',
       'page-tasks',
       'page-report-selection',
+      'page-project-items',
     ])
     expect(
       manual.filter((page) => page.draft).map((page) => page.slug),
@@ -110,10 +111,11 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/role-field',
       '/support/manual/page-tasks',
       '/support/manual/page-report-selection',
+      '/support/manual/page-project-items',
     ])
   })
 
-  it('Q&A 清單依分類列出七則', async () => {
+  it('Q&A 清單依分類列出八則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -123,7 +125,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(7)
+    ).toHaveLength(8)
   })
 })
 
