@@ -5,19 +5,21 @@ from __future__ import annotations
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 from zipfile import ZipFile
 
 from docx import Document
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import event, select
+from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.cli.integrity_report import build_report as build_integrity_report
 from app.models import (
     AuditLog,
+    Project,
     Report,
     ReportGenerationAttempt,
     ReportSnapshot,
@@ -25,6 +27,7 @@ from app.models import (
     ReportTemplateVersion,
 )
 from app.services import report_generation as generation
+from app.services import report_generation_limits as limits
 from app.services.report_pdf import PdfConversionError
 from app.services.report_templates import (
     activate_template_version,
@@ -258,6 +261,8 @@ def test_generate_creates_fresh_report_attempt_and_downloads_both_files(
         )
     )
     assert docx_response.status_code == 200
+    assert docx_response.headers["x-content-type-options"] == "nosniff"
+    assert pdf_response.headers["x-content-type-options"] == "nosniff"
     assert docx_response.content == b"synthetic-rendered-docx"
     assert docx_response.headers["content-type"].startswith(
         "application/vnd.openxmlformats-officedocument.wordprocessingml"
@@ -1110,9 +1115,14 @@ def test_builtin_template_storage_failure_returns_503_before_attempt(
     assert list(LocalStorage(storage_root).iter_keys()) == []
 
 
-def test_audit_failure_rolls_back_failed_attempt_and_template_files(
+def test_audit_failure_leaves_running_attempt_for_lease_recovery(
     db_session, monkeypatch, tmp_path: Path
 ):
+    """F1：RUNNING attempt 在檔案 I/O 前已提交；失敗紀錄是另一個交易。
+
+    稽核寫入失敗時，失敗 attempt 與稽核事件仍一起回滾（不會只留一半），
+    但已提交的 Report／attempt 維持 RUNNING，交由 lease 到期回收。
+    """
     from fastapi.testclient import TestClient
 
     from app.main import create_app
@@ -1144,18 +1154,355 @@ def test_audit_failure_rolls_back_failed_attempt_and_template_files(
     )
     assert response.status_code == 500
     assert response.json() == {"error": {"code": "server.internal_error"}}
-    reports = db_session.scalars(
-        select(Report).where(Report.project_id == world["project"].id)
+    db_session.expire_all()
+    stuck = db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+    assert stuck.status == "GENERATING"
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == stuck.id
+        )
+    )
+    assert attempt.status == "RUNNING"
+    assert attempt.error_code is None
+    assert attempt.lease_expires_at > attempt.started_at
+    assert not db_session.scalars(
+        select(AuditLog.id).where(
+            AuditLog.event_type == "report.generation_failed"
+        )
     ).all()
-    assert [row.id for row in reports] == [world["report"].id]
-    assert (
-        list(
-            db_session.scalars(
-                select(ReportGenerationAttempt.id).where(
-                    ReportGenerationAttempt.report_id == world["report"].id
+    # 只剩已提交的內建樣板；產製失敗沒有發布任何預覽檔。
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+    assert stuck.preview_docx_storage_key is None
+
+
+_PDF = b"%PDF-1.7\nsynthetic\n%%EOF"
+
+
+def _new_report(db_session, world) -> Report:
+    db_session.expire_all()
+    return db_session.scalar(
+        select(Report).where(
+            Report.project_id == world["project"].id,
+            Report.id != world["report"].id,
+        )
+    )
+
+
+def test_other_writes_succeed_while_generation_converts_pdf(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """F1：轉 PDF 期間不得持有寫鎖，否則其他請求會 database is locked。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENLOCK")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    other_client = _make_client(make_client, db_session, user)
+    # 0.5 秒逾時：若產製仍占著寫鎖，觀察者的寫入會很快失敗而不是等 5 秒。
+    observer = create_engine(
+        db_session.get_bind().url, connect_args={"timeout": 0.5}
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda view_model, **kw: b"docx"
+    )
+    seen: dict[str, Any] = {}
+
+    def convert(docx: bytes) -> bytes:
+        # 例外要吞下並記錄；直接 assert 會被產製流程當成失敗而掩蓋原因。
+        try:
+            with Session(observer) as other:
+                other.execute(
+                    update(Project)
+                    .where(Project.id == world["project"].id)
+                    .values(updated_at=Project.updated_at)
                 )
+                other.commit()
+                seen["wrote"] = True
+                report = other.scalar(
+                    select(Report).where(
+                        Report.project_id == world["project"].id,
+                        Report.id != world["report"].id,
+                    )
+                )
+                assert report is not None
+                attempt = other.scalar(
+                    select(ReportGenerationAttempt).where(
+                        ReportGenerationAttempt.report_id == report.id
+                    )
+                )
+                assert attempt is not None
+                seen["states"] = (
+                    report.status,
+                    attempt.status,
+                    attempt.snapshot_id is not None,
+                )
+            # 每個已認證請求都會寫 last_seen_at，是實際被卡住的寫入。
+            seen["me"] = other_client.get("/api/v1/auth/me").status_code
+        except Exception as exc:
+            seen["error"] = repr(exc)
+        return _PDF
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{world['project'].id}/reports:generate",
+            json={"selections": _selections(world)},
+        )
+    finally:
+        observer.dispose()
+
+    assert response.status_code == 201, response.text
+    assert seen == {
+        "wrote": True,
+        # RUNNING attempt 與快照在檔案 I/O 之前已提交。
+        "states": ("GENERATING", "RUNNING", True),
+        "me": 200,
+    }
+    report = _new_report(db_session, world)
+    assert report.status == "PENDING_ISSUE"
+    # 提交後清理佇列已放掉：預覽檔必須留在 Storage。
+    stored = set(LocalStorage(storage_root).iter_keys())
+    assert {
+        UUID(report.preview_docx_storage_key),
+        UUID(report.preview_pdf_storage_key),
+    } <= stored
+
+
+def test_unexpected_renderer_error_records_failed_attempt_and_audit(
+    db_session, make_client, monkeypatch, tmp_path: Path, caplog
+):
+    """F2：renderer 的非預期例外也要留下失敗紀錄，且不洩漏例外內文。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENUNEXPECTED")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+
+    def explode(view_model, **kwargs):
+        raise ValueError("private-source-text")
+
+    monkeypatch.setattr(generation, "render_report", explode)
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"code": "GENERATION_FAILED"}
+    report = _new_report(db_session, world)
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.preview_stale is True
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "GENERATION_FAILED"
+    assert attempt.snapshot_id is not None
+    events = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed",
+            AuditLog.entity_id == report.id,
+        )
+    ).all()
+    assert [event.after["error_code"] for event in events] == [
+        "GENERATION_FAILED"
+    ]
+    assert "private-source-text" not in caplog.text
+    assert "ValueError" in caplog.text
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_xml_illegal_characters_in_source_text_are_stripped(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """F2：資料庫可存 \\x0b／\\x0c，輸出 DOCX 前須清掉，產製不可失敗。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENCONTROL")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    world["result"].comment = "前段\x0b後段\x0c結尾"
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 201, response.text
+    docx = client.get(response.json()["downloads"]["docx"]).content
+    with ZipFile(BytesIO(docx)) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8")
+    assert "前段後段結尾" in xml
+    db_session.expire_all()
+    # 來源紀錄不改：清理只發生在輸出。
+    assert world["result"].comment == "前段\x0b後段\x0c結尾"
+
+
+def test_failure_after_files_saved_deletes_them_and_records_failure(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """F1：完成預覽的短交易失敗時，兩個已存檔案要清掉並留失敗紀錄。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENCOMPLETE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+
+    def stale(*args, **kwargs):
+        raise generation.ReportStateError("STALE_PREVIEW")
+
+    monkeypatch.setattr(generation, "complete_preview", stale)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"] == {"code": "GENERATION_FAILED"}
+    report = _new_report(db_session, world)
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.preview_docx_storage_key is None
+    assert attempt.status == "FAILED"
+    assert (
+        db_session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == report.id,
             )
         )
-        == []
+        is not None
     )
-    assert list(LocalStorage(storage_root).iter_keys()) == []
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_generation_limits_reject_with_429_and_release_slots(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """F3：同一使用者與全站各有並行上限；被擋的請求不建立草稿。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENBUSY")
+    user.is_admin = True
+    second_user = create_root_user_with_company(db_session, "R2GENBUSY2")
+    second_user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    same_user = _make_client(make_client, db_session, user)
+    other_user = _make_client(make_client, db_session, second_user)
+    monkeypatch.setattr(limits, "MAX_CONCURRENT_GENERATIONS", 1)
+    monkeypatch.setattr(
+        generation, "render_report", lambda view_model, **kw: b"docx"
+    )
+    url = f"/api/v1/projects/{world['project'].id}/reports:generate"
+    body = {"selections": _selections(world)}
+    blocked: dict[str, Any] = {}
+
+    def convert(docx: bytes) -> bytes:
+        try:
+            blocked["user"] = same_user.post(url, json=body)
+            blocked["server"] = other_user.post(url, json=body)
+        except Exception as exc:
+            blocked["error"] = repr(exc)
+        return _PDF
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    first = client.post(url, json=body)
+
+    assert first.status_code == 201, first.text
+    assert "error" not in blocked
+    for scope in ("user", "server"):
+        rejected = blocked[scope]
+        assert rejected.status_code == 429
+        assert rejected.json() == {
+            "error": {
+                "code": "report.generation_busy",
+                "details": {"code": "GENERATION_BUSY", "scope": scope},
+            }
+        }
+        assert rejected.headers["retry-after"] == str(
+            limits.RETRY_AFTER_SECONDS
+        )
+    db_session.expire_all()
+    # 兩個被擋的請求沒有留下 Report；只有範例報告與成功的那一份。
+    assert (
+        len(
+            db_session.scalars(
+                select(Report).where(Report.project_id == world["project"].id)
+            ).all()
+        )
+        == 2
+    )
+    # 名額已歸還：成功後同一使用者可再產製一次。
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    assert client.post(url, json=body).status_code == 201
+
+    # 失敗路徑同樣歸還名額。
+    def boom(docx: bytes) -> bytes:
+        raise PdfConversionError("conversion")
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", boom)
+    assert client.post(url, json=body).status_code == 503
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    assert client.post(url, json=body).status_code == 201
+
+
+def test_generate_rejects_oversized_selection_list(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """F3：selections 超過上限時在驗證層回 422，不碰資料庫。"""
+    from app.api.v1.report_generation import MAX_SELECTIONS
+
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    user = create_root_user_with_company(db_session, "R2GENBIG")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    entry = _selections(world)[0]
+
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": [entry] * (MAX_SELECTIONS + 1)},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "request.validation_failed"
+    assert response.json()["error"]["fields"] == [
+        {"path": "/selections", "code": "field.too_long"}
+    ]
+    db_session.expire_all()
+    assert db_session.scalars(
+        select(Report.id).where(Report.project_id == world["project"].id)
+    ).all() == [world["report"].id]

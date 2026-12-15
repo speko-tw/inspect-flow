@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -42,11 +42,17 @@ class SelectionEntry(BaseModel):
     selected: StrictBool
 
 
+# 單一請求的勾選筆數上限：一個查核項目連同項次、結果、量測、照片與註記
+# 約 10～30 筆，1 萬筆可涵蓋數百個項目；再大的請求多半是誤用，
+# 在進入資料庫查詢與快照之前就擋下。
+MAX_SELECTIONS = 10_000
+
+
 class GenerateReportBody(BaseModel):
     """R2 一次產製只接受已確認的來源選取，不接受自訂樣板。"""
 
     model_config = ConfigDict(extra="forbid")
-    selections: list[SelectionEntry]
+    selections: list[SelectionEntry] = Field(max_length=MAX_SELECTIONS)
 
 
 @router.post(
@@ -78,6 +84,7 @@ def generate_project_report(
                     "details": result.details,
                 }
             },
+            headers=result.headers,
         )
     result["downloads"] = {
         extension: (
@@ -125,7 +132,9 @@ def _preview_response(
         headers={
             "Content-Disposition": (
                 f'inline; filename="report-{report.id}-preview.{extension}"'
-            )
+            ),
+            # 與 evidence_read 一致：不讓瀏覽器猜測內容型別。
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

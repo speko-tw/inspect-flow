@@ -718,3 +718,99 @@ def test_vertical_merge_projects_literal_data_only_once(
     if merged:
         assert rendered.cell(0, 0)._tc is rendered.cell(1, 0)._tc
         assert len(list(rendered._tbl.iter(qn("w:vMerge")))) == 2
+
+
+def _embedded_blobs(rendered: bytes) -> list[bytes]:
+    with ZipFile(BytesIO(rendered)) as archive:
+        return [
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+
+
+def _large_photo(world, image: Image.Image, fmt: str) -> bytes:
+    """把指定圖片換成 DOCX 內第一張照片，回傳來源位元組。"""
+    model, images = world
+    source = BytesIO()
+    image.save(source, format=fmt)
+    raw = source.getvalue()
+    digest = sha256(raw).hexdigest()
+    model["inspection_items"][0]["photos"][0]["office_sha256"] = digest
+    images[digest] = raw
+    return raw
+
+
+def test_large_opaque_photo_is_embedded_as_jpeg(world):
+    """F4：無透明度的大圖改 JPEG，避免 PNG 讓相片膨脹數倍。"""
+    model, images = world
+    # 帶雜訊的漸層近似相片；純色圖 PNG 反而更小，不能代表現場照片。
+    noisy = Image.effect_noise((3200, 2000), 64).convert("RGB")
+    raw = _large_photo(world, noisy, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    assert large[0].startswith(b"\xff\xd8\xff")
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "JPEG"
+    assert len(large[0]) < len(raw)
+    assert (
+        sha256(images[sha256(raw).hexdigest()]).hexdigest()
+        == sha256(raw).hexdigest()
+    )
+
+
+def test_large_photo_with_alpha_stays_png(world):
+    """F4：帶透明度的圖維持無損 PNG，不把透明區壓成黑底。"""
+    model, images = world
+    translucent = Image.new("RGBA", (3200, 2000), (10, 200, 30, 0))
+    _large_photo(world, translucent, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "PNG"
+        assert embedded.mode == "RGBA"
+        assert embedded.getchannel("A").getpixel((0, 0)) == 0
+
+
+def test_large_palette_photo_with_transparency_stays_png(world):
+    """F4：調色盤模式靠 info 帶透明度，也要視為有 alpha。"""
+    model, images = world
+    palette = Image.new("P", (3200, 2000), 0)
+    palette.putpalette([0, 0, 0, 255, 0, 0])
+    palette.info["transparency"] = 0
+    _large_photo(world, palette, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "PNG"
+
+
+def test_xml_illegal_characters_are_dropped_from_field_text():
+    """F2：lxml 拒收 \x0b 等字元；欄位文字投影要先清掉。"""
+    from app.services.report_docx_values import _text
+
+    assert _text("a\x0bb\x0cc\x00d") == "abcd"
+    assert _text(["x\x1fy", None, {"k": "v\x08"}]) == "xy；k：v"
+    # 合法的空白與中文、補充平面字元不受影響。
+    assert _text("中\t文\n😀") == "中\t文\n😀"

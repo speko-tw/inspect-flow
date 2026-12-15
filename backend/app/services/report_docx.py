@@ -95,6 +95,9 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
         )
 
 
+_JPEG_QUALITY = 88
+
+
 def _docx_thumbnail(raw: bytes) -> bytes:
     """只縮小 DOCX 內嵌圖；原快照位元組與 SHA-256 保持不變。"""
     with Image.open(BytesIO(raw)) as source:
@@ -103,8 +106,13 @@ def _docx_thumbnail(raw: bytes) -> bytes:
         image = source.copy()
     image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     output = BytesIO()
-    mode = "RGBA" if "A" in image.getbands() else "RGB"
-    image.convert(mode).save(output, format="PNG")
+    # 現場照片幾乎都是相片：PNG 會讓大圖膨脹數倍，DOCX／PDF 隨之變大、
+    # 轉換變慢。只有帶透明度時才需要無損 PNG，其餘改 JPEG。
+    has_alpha = "A" in image.getbands() or "transparency" in image.info
+    if has_alpha:
+        image.convert("RGBA").save(output, format="PNG")
+    else:
+        image.convert("RGB").save(output, format="JPEG", quality=_JPEG_QUALITY)
     return output.getvalue()
 
 

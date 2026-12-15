@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import lru_cache
 from io import BytesIO
@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.api.errors import ErrorCode
 from app.db.clock import utc_now
@@ -32,6 +32,11 @@ from app.services.audit import (
     register_audit_event,
 )
 from app.services.report_docx_template import build_mvp_template
+from app.services.report_generation_limits import (
+    RETRY_AFTER_SECONDS,
+    GenerationBusyError,
+    generation_slot,
+)
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
 from app.services.report_photo_assets import (
     schedule_unreferenced_storage_cleanup,
@@ -116,6 +121,7 @@ class GenerationFailure:
     status_code: int
     error_code: ErrorCode
     details: dict[str, object]
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 register_audit_event(
@@ -337,6 +343,70 @@ def _failure_response(
     )
 
 
+def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
+    """把產製階段的例外轉成可安全寫入 attempt 的代碼與問題照片 ID。"""
+    if isinstance(exc, (ReportGenerationError, ReportRendererError)):
+        return exc.code, exc.photo_ids
+    if isinstance(exc, PdfConversionError):
+        code = (
+            "PDF_CONVERSION_UNAVAILABLE"
+            if exc.reason in {"unavailable", "workspace"}
+            else "PDF_CONVERSION_FAILED"
+        )
+        return code, ()
+    if isinstance(exc, ReportTemplateError):
+        return "INVALID_TEMPLATE", ()
+    if isinstance(exc, OSError):
+        return "STORAGE_UNAVAILABLE", ()
+    # RPT-R23：renderer 或狀態機的任何非預期例外（例如 lxml 拒絕 XML
+    # 不合法字元）也必須落成失敗 attempt，不能讓整個交易靜默回滾。
+    # 只記錄例外型別，避免 DB 文字經由例外訊息進入 log。
+    logger.error("報告產製發生非預期例外 error_type=%s", type(exc).__name__)
+    return "GENERATION_FAILED", ()
+
+
+def _fail_generation(
+    db: Session,
+    storage: Storage,
+    *,
+    report_id: UUID,
+    attempt_id: UUID,
+    actor_id: UUID,
+    error_code: str,
+    photo_ids: tuple[str, ...],
+    generated_keys: list[UUID],
+) -> GenerationFailure:
+    """RPT-R23：以新的短交易提交失敗 attempt 與 `generation_failed` 稽核。
+
+    RUNNING attempt 在檔案 I/O 之前就已提交，因此失敗紀錄不能依賴
+    原交易回滾；這裡先清掉未發布的檔案，再另開交易寫失敗狀態。
+    """
+    _delete_artifacts(db, storage, generated_keys)
+    # 清理失敗的殘檔 UUID 已留在 log 供盤點；不讓回滾監聽器重試刪除。
+    db.info.pop(_CLEANUP_KEY, None)
+    db.rollback()
+    report = db.get(Report, report_id)
+    attempt = db.get(ReportGenerationAttempt, attempt_id)
+    try:
+        if report is None or attempt is None:
+            raise ReportStateError("INVALID_ATTEMPT")
+        _record_failure(
+            db,
+            report,
+            attempt,
+            actor_id=actor_id,
+            error_code=error_code,
+            photo_ids=photo_ids,
+            now=utc_now(),
+        )
+        db.commit()
+    except ReportStateError:
+        # attempt 已被 lease 回收等路徑結案時，不覆寫它的終態。
+        db.rollback()
+        logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
+    return _failure_response(error_code, photo_ids)
+
+
 def generate_report(
     db: Session,
     storage: Storage,
@@ -345,7 +415,12 @@ def generate_report(
     actor_id: UUID,
     selections: list[dict[str, object]],
 ) -> dict[str, object] | GenerationFailure:
-    """建立新報告、attempt 與不可變輸入，並保存同源 DOCX／PDF。"""
+    """建立新報告、attempt 與不可變輸入，並保存同源 DOCX／PDF。
+
+    交易切成三段，避免 SQLite 寫鎖或 PostgreSQL 專案列鎖跨越檔案 I/O：
+    一、提交 RUNNING attempt 與快照；二、無寫入交易下渲染、轉 PDF、
+    存檔；三、以新的短交易完成預覽（失敗則另開交易寫失敗紀錄）。
+    """
     if not any(
         item.get("selection_type") == "inspection_item"
         and item.get("selected") is True
@@ -364,6 +439,32 @@ def generate_report(
 
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
+    try:
+        with generation_slot(actor_id):
+            return _generate_in_slot(
+                db,
+                storage,
+                project_id=project_id,
+                actor_id=actor_id,
+                selections=selections,
+            )
+    except GenerationBusyError as exc:
+        return GenerationFailure(
+            429,
+            ErrorCode.REPORT_GENERATION_BUSY,
+            {"code": "GENERATION_BUSY", "scope": exc.scope},
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
+
+
+def _generate_in_slot(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    actor_id: UUID,
+    selections: list[dict[str, object]],
+) -> dict[str, object] | GenerationFailure:
     now = utc_now()
     try:
         template_version = _demo_template(db, storage, actor_id)
@@ -460,14 +561,25 @@ def generate_report(
         )
         return _failure_response(error_code, photo_ids)
 
+    # 先取出純值：提交後 ORM 物件會過期，後續檔案 I/O 階段不再碰它們。
+    report_id = report.id
+    attempt_id = attempt.id
+    template_id = template_version.template_id
+    template_version_id = template_version.id
+    source_revision_hash = view_model["source_revision_hash"]
+    # F1：寫鎖／列鎖只涵蓋 attempt 與快照的短交易，不跨越檔案 I/O。
+    db.commit()
+
     generated_keys: list[UUID] = []
     try:
         template_docx = read_global_template_docx(
             db,
             storage,
-            template_id=template_version.template_id,
-            version_id=template_version.id,
+            template_id=template_id,
+            version_id=template_version_id,
         )
+        # 結束讀取用的交易；此時佇列尚空，不會誤清任何待清理檔案。
+        db.commit()
         photo_bytes = _read_photos(storage, view_model)
         docx = render_report(
             view_model,
@@ -489,12 +601,23 @@ def generate_report(
             docx_byte_size=len(docx),
             pdf_byte_size=len(pdf),
         )
+        # 新的短交易：重新載入列並沿用 complete_preview 的狀態與快照檢查。
+        report = db.get(Report, report_id)
+        attempt = db.get(ReportGenerationAttempt, attempt_id)
+        # 只需快照的識別欄位，略過體積大的 JSON。
+        snapshot = db.get(
+            ReportSnapshot,
+            snapshot_id,
+            options=[defer(ReportSnapshot.data_snapshot_json)],
+        )
+        if report is None or attempt is None or snapshot is None:
+            raise ReportStateError("INVALID_ATTEMPT")
         replaced_keys = complete_preview(
             report,
             attempt,
             snapshot,
             files,
-            source_revision_hash=view_model["source_revision_hash"],
+            source_revision_hash=source_revision_hash,
             now=utc_now(),
         )
         report.updated_by = actor_id
@@ -502,83 +625,29 @@ def generate_report(
         db.flush()
         for old_key in replaced_keys:
             schedule_unreferenced_storage_cleanup(db, storage, old_key)
-    except ReportGenerationError as exc:
-        _delete_artifacts(db, storage, generated_keys)
-        _record_failure(
+        result: dict[str, object] = {
+            "report_id": report_id,
+            "attempt_id": attempt_id,
+            "status": report.status,
+            "snapshot_sha256": snapshot.snapshot_sha256,
+            "source_revision_hash": snapshot.source_revision_hash,
+            "downloads": {
+                "docx": "preview.docx",
+                "pdf": "preview.pdf",
+            },
+        }
+        # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
+        db.commit()
+    except Exception as exc:
+        error_code, photo_ids = _classify_failure(exc)
+        return _fail_generation(
             db,
-            report,
-            attempt,
-            actor_id=actor_id,
-            error_code=exc.code,
-            photo_ids=exc.photo_ids,
-            now=utc_now(),
-        )
-        return _failure_response(exc.code, exc.photo_ids)
-    except ReportRendererError as exc:
-        _delete_artifacts(db, storage, generated_keys)
-        _record_failure(
-            db,
-            report,
-            attempt,
-            actor_id=actor_id,
-            error_code=exc.code,
-            photo_ids=exc.photo_ids,
-            now=utc_now(),
-        )
-        return _failure_response(exc.code, exc.photo_ids)
-    except PdfConversionError as exc:
-        _delete_artifacts(db, storage, generated_keys)
-        error_code = (
-            "PDF_CONVERSION_UNAVAILABLE"
-            if exc.reason in {"unavailable", "workspace"}
-            else "PDF_CONVERSION_FAILED"
-        )
-        _record_failure(
-            db,
-            report,
-            attempt,
+            storage,
+            report_id=report_id,
+            attempt_id=attempt_id,
             actor_id=actor_id,
             error_code=error_code,
-            photo_ids=(),
-            now=utc_now(),
+            photo_ids=photo_ids,
+            generated_keys=generated_keys,
         )
-        return _failure_response(error_code, ())
-    except (OSError, ReportTemplateError) as exc:
-        _delete_artifacts(db, storage, generated_keys)
-        error_code = "STORAGE_UNAVAILABLE"
-        if isinstance(exc, ReportTemplateError):
-            error_code = "INVALID_TEMPLATE"
-        _record_failure(
-            db,
-            report,
-            attempt,
-            actor_id=actor_id,
-            error_code=error_code,
-            photo_ids=(),
-            now=utc_now(),
-        )
-        return _failure_response(error_code, ())
-    except ReportStateError:
-        _delete_artifacts(db, storage, generated_keys)
-        _record_failure(
-            db,
-            report,
-            attempt,
-            actor_id=actor_id,
-            error_code="GENERATION_FAILED",
-            photo_ids=(),
-            now=utc_now(),
-        )
-        return _failure_response("GENERATION_FAILED", ())
-
-    return {
-        "report_id": report.id,
-        "attempt_id": attempt.id,
-        "status": report.status,
-        "snapshot_sha256": snapshot.snapshot_sha256,
-        "source_revision_hash": snapshot.source_revision_hash,
-        "downloads": {
-            "docx": "preview.docx",
-            "pdf": "preview.pdf",
-        },
-    }
+    return result

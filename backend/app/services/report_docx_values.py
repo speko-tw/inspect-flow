@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -89,6 +90,14 @@ def photo_contexts(context: RenderContext) -> list[RenderContext]:
     return result
 
 
+# XML 1.0 只允許 TAB、LF、CR 與 #x20 以上的非代理碼位；資料庫文字
+# 只擋了 NUL，\x0b、\x0c 等控制字元仍可能存在。lxml 遇到這些字元
+# 會直接丟 ValueError，整份報告因單一欄位無法產製。
+_XML_ILLEGAL = re.compile(
+    r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]"
+)
+
+
 def _text(value: Any) -> str:
     if value is None:
         return ""
@@ -96,7 +105,8 @@ def _text(value: Any) -> str:
         return "；".join(filter(None, (_text(v) for v in value)))
     if isinstance(value, dict):
         return "；".join(f"{k}：{_text(v)}" for k, v in value.items())
-    return str(value)
+    # 來源紀錄不可改，這裡只在輸出時移除 XML 不合法字元，不回寫資料。
+    return _XML_ILLEGAL.sub("", str(value))
 
 
 def _outcome(result: Mapping[str, Any]) -> str:
