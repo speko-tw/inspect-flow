@@ -219,6 +219,21 @@ class ProjectPointBody(PointBody):
     )
 
 
+class ProjectCreateMeasurementFieldBody(ProjectMeasurementFieldBody):
+    """IP-R34：新項目尚無欄位身分，id 只能省略或為 null。"""
+
+    id: None = None
+
+
+class ProjectCreatePointBody(ProjectPointBody):
+    """IP-R34：新項目尚無項次身分；非空 id 由請求模型回欄位錯誤。"""
+
+    id: None = None
+    measurement_fields: list[ProjectCreateMeasurementFieldBody] = Field(
+        default_factory=list, max_length=MEASUREMENT_FIELDS_MAX
+    )
+
+
 class ProjectItemPatchBody(StrictBody):
     """承載完整結構及 KD-55 的重新查核選擇。"""
 
@@ -235,7 +250,7 @@ class ProjectItemCreateBody(StrictBody):
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     instruction: str = Field(default="", max_length=LONG_TEXT_MAX)
-    inspection_points: list[ProjectPointBody] = Field(
+    inspection_points: list[ProjectCreatePointBody] = Field(
         default_factory=list, max_length=POINTS_MAX
     )
 

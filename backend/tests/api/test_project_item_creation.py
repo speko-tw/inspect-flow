@@ -528,6 +528,35 @@ def test_null_source_can_be_saved_proposed_and_approved(world):
 
 
 @pytest.mark.parametrize(
+    "target,expected_path",
+    [
+        ("point", "/inspection_points/0/id"),
+        ("field", "/inspection_points/0/measurement_fields/0/id"),
+    ],
+)
+def test_creation_rejects_client_supplied_ids_with_fields(
+    world, engine, target, expected_path
+):
+    """IP-AC35：新項目不接受用戶端給的項次或欄位 id，且回可定位欄位。"""
+    body = item_body()
+    point = body["inspection_points"][0]
+    if target == "point":
+        point["id"] = str(uuid4())
+    else:
+        point["measurement_fields"][0]["id"] = str(uuid4())
+    result = world.office.post(path(world), json=body)
+    assert result.status_code == 422, result.text
+    fields = result.json()["error"]["fields"]
+    assert expected_path in {f["path"] for f in fields}
+    assert counts(engine) == [0] * 7
+    # 合法對照：同一請求去掉非空 id 即可建立，證明被拒的只有 id。
+    point.pop("id", None)
+    point["measurement_fields"][0].pop("id", None)
+    ok = world.office.post(path(world), json=body)
+    assert ok.status_code == 201, ok.text
+
+
+@pytest.mark.parametrize(
     "field",
     [
         "sequence",
