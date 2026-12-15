@@ -256,6 +256,47 @@ describe('ProjectItemCreatePage', () => {
       ).toBeGreaterThan(0)
     })
 
+    it('expands every point with an error and focuses the first (TPL-R18)', async () => {
+      renderPage(
+        apiWith(
+          failWith(422, 'request.validation_failed', [
+            { path: '/inspection_points/0/title', code: 'field.too_long' },
+            { path: '/inspection_points/2/title', code: 'field.too_long' },
+          ]),
+        ),
+      )
+      fillMinimum()
+      for (const title of ['第二項', '第三項']) {
+        fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+        const titles = screen.getAllByLabelText(/項次標題/)
+        fireEvent.change(titles[titles.length - 1], {
+          target: { value: title },
+        })
+      }
+      // 收合所有卡片，讓錯誤文字只有在展開後才看得到。
+      const cards = () =>
+        Array.from(
+          document.querySelectorAll<HTMLDetailsElement>(
+            'details.tpl-point-card',
+          ),
+        )
+      expect(cards()).toHaveLength(3)
+      // 新增項次會展開新卡片，所以收合的是最後一張。
+      fireEvent.click(cards()[2].querySelector('summary')!)
+      await waitFor(() => expect(cards()[2].open).toBe(false))
+      expect(cards().map((card) => card.open)).toEqual([false, false, false])
+
+      submit()
+
+      await waitFor(() =>
+        expect(cards().map((card) => card.open)).toEqual([true, false, true]),
+      )
+      const titles = screen.getAllByLabelText(/項次標題/)
+      expect(titles[0].parentElement).toHaveTextContent('輸入內容太長')
+      expect(titles[2].parentElement).toHaveTextContent('輸入內容太長')
+      await waitFor(() => expect(titles[0]).toHaveFocus())
+    })
+
     it('keeps unmapped field errors in the general message', async () => {
       renderPage(
         apiWith(

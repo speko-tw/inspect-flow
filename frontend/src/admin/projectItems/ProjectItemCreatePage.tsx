@@ -267,6 +267,7 @@ export default function ProjectItemCreatePage({
           contextLabel="專案查核項目 / 新增"
           dirty={dirty}
           errors={{ ...serverFieldErrors, ...localErrors }}
+          expandPointsWithErrors
           focusRequest={focusRequest}
           heading="新增專案查核項目"
           itemDraft={draft}
