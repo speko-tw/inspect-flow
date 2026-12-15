@@ -187,7 +187,7 @@ export default function ProjectSectionShell({
                 ? sectionReturnState
                 : undefined
           }
-          to={section.route!.path.replace(':projectId', projectId)}
+          to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
         </Link>

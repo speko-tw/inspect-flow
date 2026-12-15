@@ -7,8 +7,9 @@ import {
   within,
 } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { HttpError, SERVER_ERROR_MESSAGE } from '../../http'
 import ReportPreviewPage from './ReportPreviewPage'
 import { getReportPreviewSources, type ReportPreviewItem } from './api'
 
@@ -86,6 +87,10 @@ function itemRow(id: string) {
 }
 
 describe('ReportPreviewPage', () => {
+  afterEach(() => {
+    document.head.querySelector('meta[name="inspectflow-base-path"]')?.remove()
+  })
+
   beforeEach(() => {
     vi.mocked(getReportPreviewSources).mockReset()
     vi.mocked(getReportPreviewSources).mockResolvedValue({
@@ -229,14 +234,14 @@ describe('ReportPreviewPage', () => {
 
   it('clears a source error after retry and shows the empty result', async () => {
     vi.mocked(getReportPreviewSources)
-      .mockRejectedValueOnce(new Error('來源載入失敗'))
+      .mockRejectedValueOnce(new HttpError(400))
       .mockResolvedValueOnce({ items: [] })
     render(page())
     fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
     const list = await screen.findByRole('region', {
       name: '查核項目清單',
     })
-    expect(within(list).getByText('來源載入失敗')).toBeVisible()
+    expect(within(list).getByText('無法載入查核項目。')).toBeVisible()
     fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
     await waitFor(() =>
       expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
@@ -244,14 +249,14 @@ describe('ReportPreviewPage', () => {
     expect(
       await screen.findByText('目前篩選條件沒有可顯示的查核項目。'),
     ).toBeVisible()
-    expect(screen.queryByText('來源載入失敗')).toBeNull()
+    expect(screen.queryByText('無法載入查核項目。')).toBeNull()
     expect(screen.queryByRole('button', { name: '重新載入' })).toBeNull()
   })
 
   it('clears the source error while retrying and restores loaded items', async () => {
     let resolveRetry!: (value: { items: ReportPreviewItem[] }) => void
     vi.mocked(getReportPreviewSources)
-      .mockRejectedValueOnce(new Error('來源載入失敗'))
+      .mockRejectedValueOnce(new HttpError(400))
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -263,12 +268,12 @@ describe('ReportPreviewPage', () => {
     const list = await screen.findByRole('region', {
       name: '查核項目清單',
     })
-    await within(list).findByText('來源載入失敗')
+    await within(list).findByText('無法載入查核項目。')
     fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
     await waitFor(() =>
       expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
     )
-    expect(within(list).queryByText('來源載入失敗')).toBeNull()
+    expect(within(list).queryByText('無法載入查核項目。')).toBeNull()
     expect(within(list).getByText('載入查核項目…')).toBeVisible()
     resolveRetry({ items: initialItems })
     await screen.findByText('查核項目 1', { selector: 'strong' })
@@ -300,7 +305,7 @@ describe('ReportPreviewPage', () => {
   })
 
   it('does not move focus or scroll when a background source request fails', async () => {
-    let rejectBackground!: (reason: Error) => void
+    let rejectBackground!: (reason: unknown) => void
     vi.mocked(getReportPreviewSources).mockImplementationOnce(
       () =>
         new Promise((_, reject) => {
@@ -327,13 +332,13 @@ describe('ReportPreviewPage', () => {
       zone.focus()
       focus.mockClear()
       await act(async () => {
-        rejectBackground(new Error('背景載入失敗'))
+        rejectBackground(new HttpError(400))
         await Promise.resolve()
       })
       const list = await screen.findByRole('region', {
         name: '查核項目清單',
       })
-      expect(within(list).getByText('背景載入失敗')).toBeVisible()
+      expect(within(list).getByText('無法載入查核項目。')).toBeVisible()
       expect(document.activeElement).toBe(zone)
       expect(scrollIntoView).not.toHaveBeenCalled()
       expect(focus).not.toHaveBeenCalled()
@@ -352,9 +357,9 @@ describe('ReportPreviewPage', () => {
   })
 
   it('reveals and focuses an error after an active source retry fails', async () => {
-    let rejectRetry!: (reason: Error) => void
+    let rejectRetry!: (reason: unknown) => void
     vi.mocked(getReportPreviewSources)
-      .mockRejectedValueOnce(new Error('初次載入失敗'))
+      .mockRejectedValueOnce(new HttpError(400))
       .mockImplementationOnce(
         () =>
           new Promise((_, reject) => {
@@ -377,18 +382,18 @@ describe('ReportPreviewPage', () => {
       const list = await screen.findByRole('region', {
         name: '查核項目清單',
       })
-      await within(list).findByText('初次載入失敗')
+      await within(list).findByText('無法載入查核項目。')
       fireEvent.click(within(list).getByRole('button', { name: '重新載入' }))
       await waitFor(() =>
         expect(getReportPreviewSources).toHaveBeenCalledTimes(2),
       )
       focus.mockClear()
       await act(async () => {
-        rejectRetry(new Error('主動重試失敗'))
+        rejectRetry(new HttpError(500))
         await Promise.resolve()
       })
       const retryError = within(list).getByRole('alert')
-      expect(retryError).toHaveTextContent('主動重試失敗')
+      expect(retryError).toHaveTextContent(SERVER_ERROR_MESSAGE)
       expect(document.activeElement).toBe(retryError)
       expect(scrollIntoView).toHaveBeenCalled()
       const scrollCall = scrollIntoView.mock.invocationCallOrder[0]
@@ -472,7 +477,7 @@ describe('ReportPreviewPage', () => {
       within(itemRow('1')).getByRole('button', { name: /展開項次與照片/ }),
     )
     expect(screen.getByText('項次 1')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: /開啟原比例/ }))
+    fireEvent.click(screen.getByRole('button', { name: /看原比例/ }))
     const dialog = await screen.findByRole('dialog', {
       name: '查核照片原比例查看',
     })
@@ -482,6 +487,32 @@ describe('ReportPreviewPage', () => {
     )
     fireEvent.click(within(dialog).getByRole('button', { name: '關閉照片' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('prefixes photo URLs with the deploy base path (DPL-R09)', async () => {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = '/inspect'
+    document.head.append(meta)
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    fireEvent.click(
+      within(itemRow('1')).getByRole('button', { name: /展開項次與照片/ }),
+    )
+    const photoArea = within(itemRow('1')).getByLabelText('查核照片')
+    expect(photoArea.querySelector('img')).toHaveAttribute(
+      'src',
+      '/inspect/protected/photo?max_edge=320',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /看原比例/ }))
+    const dialog = await screen.findByRole('dialog', {
+      name: '查核照片原比例查看',
+    })
+    expect(within(dialog).getByRole('img')).toHaveAttribute(
+      'src',
+      '/inspect/protected/photo',
+    )
   })
 
   it('discards an earlier project response when a newer project finishes first', async () => {

@@ -783,7 +783,7 @@ describe('現場任務詳情', () => {
         '你沒有使用這個頁面的權限',
       )
       expect(
-        screen.getByRole('link', { name: '回到我的首頁' }),
+        screen.getByRole('link', { name: '前往我的首頁' }),
       ).toHaveAttribute('href', '/tasks')
     } else {
       // 讀取失敗用「重新載入」；回上一層由頁首的返回連結承擔。

@@ -208,9 +208,9 @@ try {
   await page.getByText('你沒有使用這個頁面的權限', {
     exact: true,
   }).waitFor()
-  await page.getByRole('link', { name: '回到我的首頁' }).waitFor()
+  await page.getByRole('link', { name: '前往我的首頁' }).waitFor()
   assert.equal(
-    await page.getByRole('link', { name: '回到我的首頁' }).getAttribute('href'),
+    await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
     '/projects',
   )
   await page.goto(

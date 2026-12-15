@@ -682,7 +682,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/templates',
     )
@@ -703,7 +703,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )
@@ -844,7 +844,7 @@ describe('出路與 404（#480）', () => {
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: /新增/ })).toBeNull()
-    fireEvent.click(screen.getByRole('link', { name: '回到我的首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '前往我的首頁' }))
     expect(
       await screen.findByRole('heading', { name: '我的專案', level: 1 }),
     ).toBeVisible()
@@ -1315,7 +1315,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/tasks',
     )
@@ -1360,7 +1360,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/templates',
     )

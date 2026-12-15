@@ -69,6 +69,7 @@ describe('canVisit：新帳號看得到的頁面（#489）', () => {
     [ADMIN, '/tasks/t1?scope=all'],
     [OFFICE, '/projects'],
     [OFFICE, '/projects/p1/planning?x=1#top'],
+    [OFFICE, '/projects/p1/reports'],
     [FIELD_PROJECT, '/projects'],
     [FIELD_PROJECT, '/projects/p1'],
     [FIELD, '/tasks'],
@@ -129,6 +130,12 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   it('沒有任何記錄時（深層連結、重新整理後），沿用看得到的原頁面', async () => {
     expect(await loginTarget(OFFICE, '/projects/p1', NOBODY_BEFORE)).toBe(
       '/projects/p1',
+    )
+  })
+
+  it('報告頁重新登入後回到原頁面', async () => {
+    expect(await loginTarget(OFFICE, '/projects/p1/reports', user('u1'))).toBe(
+      '/projects/p1/reports',
     )
   })
 

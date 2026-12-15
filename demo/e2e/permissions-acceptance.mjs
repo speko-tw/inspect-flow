@@ -200,7 +200,7 @@ try {
   }).waitFor()
   assert.equal(new URL(page.url()).pathname, '/projects')
   assert.equal(
-    await page.getByRole('link', { name: '回到我的首頁' }).getAttribute('href'),
+    await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
     '/templates',
   )
   assert.equal((await api('/users')).status, 403)
