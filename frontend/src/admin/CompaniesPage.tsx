@@ -38,6 +38,7 @@ import {
   type Company,
 } from './api'
 import { CompanyDetail } from './CompanyDetail'
+import { PeopleCompanyTabs } from './PeopleCompanyTabs'
 import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
@@ -458,6 +459,7 @@ function CompanyScreen({
   return (
     <section aria-labelledby="companies-heading">
       <UnsavedLeaveBox guard={leaveGuard} />
+      <PeopleCompanyTabs active="companies" />
       {mode !== 'list' && (
         <BackLink replace={mode === 'new'} to={listPath}>
           返回公司清單

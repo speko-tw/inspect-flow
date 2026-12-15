@@ -18,6 +18,7 @@ import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { PAGE_TITLES } from '../../layout/navigationLabels'
 import RolePermissionSummary from '../projects/RolePermissionSummary'
+import { PeopleCompanyTabs } from '../PeopleCompanyTabs'
 import '../../styles/g7-shell.css'
 import './RolesPage.css'
 import {
@@ -468,6 +469,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
   return (
     <section aria-labelledby="roles-heading" className="roles-page">
       <UnsavedLeaveBox guard={leaveGuard} />
+      <PeopleCompanyTabs active="roles" />
       {mode !== 'list' && (
         <BackLink
           replace={mode === 'edit' || mode === 'new'}

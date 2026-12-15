@@ -724,6 +724,61 @@ describe('admin user and company pages', () => {
     )
   })
 
+  // 區段頁籤要出現在人員、公司、專案角色三頁（含詳情與新增），
+  // 且只有所屬區段是目前頁籤；曾只有人員頁有，進到另兩頁就回不去。
+  it.each([
+    ['/accounts', '人員'],
+    ['/accounts/user-1', '人員'],
+    ['/companies', '公司'],
+    ['/companies/new', '公司'],
+    ['/companies/company-1', '公司'],
+    ['/roles', '專案角色'],
+    ['/roles/new', '專案角色'],
+  ])(
+    'Admin 在 %s 看得到三個區段頁籤，目前頁籤是 %s',
+    async (path, current) => {
+      managementFetch()
+      renderAdmin(path)
+
+      const tabs = await screen.findByRole('navigation', {
+        name: '人員與公司管理',
+      })
+      const links = within(tabs).getAllByRole('link')
+      expect(links.map((link) => link.textContent)).toEqual([
+        '人員',
+        '公司',
+        '專案角色',
+      ])
+      for (const link of links)
+        if (link.textContent === current)
+          expect(link).toHaveAttribute('aria-current', 'page')
+        else expect(link).not.toHaveAttribute('aria-current')
+    },
+  )
+
+  it('Admin 能用區段頁籤在人員、公司、專案角色之間來回切換', async () => {
+    managementFetch()
+    renderAdmin('/companies')
+
+    const open = async (name: string, pathname: string) => {
+      const tabs = await screen.findByRole('navigation', {
+        name: '人員與公司管理',
+      })
+      fireEvent.click(within(tabs).getByRole('link', { name }))
+      await waitFor(() =>
+        expect(screen.getByTestId('pathname')).toHaveTextContent(pathname),
+      )
+      expect(
+        within(
+          await screen.findByRole('navigation', { name: '人員與公司管理' }),
+        ).getByRole('link', { name }),
+      ).toHaveAttribute('aria-current', 'page')
+    }
+    await open('專案角色', '/roles')
+    await open('人員', '/accounts')
+    await open('公司', '/companies')
+  })
+
   it.each(['/admin/users', '/admin/permissions'])(
     'does not retain the unpublished route %s',
     async (path) => {

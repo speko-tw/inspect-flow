@@ -19,6 +19,16 @@ it('B3 頁首使用 56px 品牌列與獨立高對比焦點 token', () => {
   expect(shell).toContain('text-overflow: ellipsis')
 })
 
+const peopleTabs = readFileSync('src/admin/PeopleCompanyTabs.css', 'utf8')
+
+it('人員與公司頁籤與專案頁籤同外觀：無連結底線、手機可橫向捲動', () => {
+  expect(peopleTabs).toContain('overflow-x: auto')
+  expect(peopleTabs).toContain('text-decoration: none')
+  expect(peopleTabs).toContain("a[aria-current='page']")
+  expect(peopleTabs).toContain('min-height: 44px')
+  expect(peopleTabs).toContain('outline-offset: -3px')
+})
+
 it('專案頁籤是單列路由連結，手機可展開且焦點環不被裁切', () => {
   expect(project).toContain('overflow-x: auto')
   expect(project).toContain("a[aria-current='page']")
