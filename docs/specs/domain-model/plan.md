@@ -287,6 +287,6 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T12 | P2 公司／人員生命週期：deleted_at、歷史引用標記、個資清除與佔位值、User CHECK／唯一性、公司名稱代碼保留、FK／CAS與報告資料；盤點舊資料並保留可追溯姓名，不自動合併或偽造歷史 | User／Company model-service-API、認證清理、單一新 migration、API／service／SQLite／PostgreSQL tests；必要報告 FK 接點 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | DOM-AC07、AC83、AC98～AC105；RPT-AC28 | #1077 |
+| T12 | P2 公司／人員生命週期：deleted_at、歷史引用標記、個資清除與佔位值、User CHECK／唯一性、公司名稱代碼保留、FK／CAS與報告資料；盤點舊資料並保留可追溯姓名，不自動合併或偽造歷史 | User／Company model-service-API、認證清理、單一新 migration、API／service／SQLite／PostgreSQL tests；必要報告 FK 接點 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | DOM-AC07、AC83、AC98～AC105；RPT-AC29 | #1077 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

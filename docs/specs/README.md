@@ -60,7 +60,7 @@ docs/specs/
 | [`completion-validation`](completion-validation/spec.md) | P3、P7 | 功能 | 部分凍結 | 現場結果與完成權限依查核人員以上角色；完成後更正及改善、內業照片寫入依各自門檻（CMV-R04、R11、R16）。 |
 | [`admin-dashboard`](admin-dashboard/spec.md) | P1、P2、P3、P4、P5 | 功能 | 草稿 | 依 [#1089](https://github.com/speko-tw/inspect-flow/issues/1089) 分批：P1 全站導覽與落點、P2 人員／公司與三管理權、P3 專案成員固定角色與經理保護、P4 全部專案及封存／恢復／刪除。登入落點依[#1071 固定優先序裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7704163689)及 ADM-R23／ADM-AC67～AC74 已定；P1 先修範本先於人員與公司，P3 改以固定角色判斷 PM，封存上線時會員專案 API 帶生命週期狀態。ProjectCompany API 門檻依 domain-model 待決，承接工項已裁定為選填；公司／人員刪除依 ADM-R61／ADM-AC75～AC79 已定，由 #1077 在 v0.7.5（P2）承接；一般 CompanyContact 規則不待決。稽核唯讀查詢依 ALG-Q2／ADM-R08 |
 | [`ui-design-system`](ui-design-system/spec.md) | P1、P4–P7 | 共用 | 草稿 | 共用導覽名稱、入口及登入落點依 UDS-R19／AC18 與 [#1071 A1–A3](https://github.com/speko-tw/inspect-flow/issues/1071)；低角色隱藏導航不撤回 API 讀取權，入口依既定管理能力。所有登入落點組合依[固定優先序裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7704163689)與 ADM-R23 已定；唯一專案需完整使用中會員集合，深連結與切換帳號保護維持。B3 原型關卡尚未解除 |
-| [`report-delivery`](report-delivery/spec.md) | P1、P3、P4、P8 | 功能 | 部分凍結 | main 已由 #903／B7 部分凍結 DOCX 渲染（RPT-AC03／07／15），其餘報告任務仍逐項放行；#1071 的 B1～B5、角色矩陣、封存報告例外與逐切片交付依 RPT-R23～R26、AC26～AC27；R3～R4 不等待所有 P4 功能完成。 |
+| [`report-delivery`](report-delivery/spec.md) | P1、P3、P4、P8 | 功能 | 部分凍結 | main 已由 #903／B7 部分凍結 DOCX 渲染（RPT-AC03／07／15），其餘報告任務仍逐項放行；#1071 的 B1～B5、角色矩陣、封存報告例外與逐切片交付依 RPT-R24～R27、AC27～AC28；R3～R4 不等待所有 P4 功能完成。 |
 | `pilot-deployment` | P7 | 功能 | 未開始 | [OQ-18](../intents/05-open-questions.md#oq-18)；歸 0.7.x，排在 v0.7.0 之後的小版本（#109 撰寫規格與計畫），不在 v0.7.0 範圍 |
 | （尚無專屬規格） | P10 | 功能 | 未開始 | — |
 

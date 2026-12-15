@@ -56,7 +56,7 @@ T1～T8 與下列早期切片記錄各自當時的已完成工作；現行授權
 
 | 任務 | 內容 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|
-| T9 | 依 ALG-R25～R28 對齊現行目錄：`user.management_right_changed`／`user.management_right_grant_denied`、`project.manager_transferred`、`project.lifecycle_changed`、`user.deleted`、`company.deleted`、`user.permission_migrated`；管理權事件屬全域 user 事件，經理轉移保留兩位成員前後值，專案生命週期含封存／恢復／刪除及報告筆數。一般成功事件與業務操作同交易；安全拒絕依獨立交易保存；無變更不寫成功事件；P3 轉換記錄實際轉換而不仿造人工授撤權。舊 module／role／delegation／external flag 等事件保留可讀與篩選，但不再以舊機制新增 | domain-model、authentication P2/P3/P4 固定角色、三管理權與生命週期契約；#1083 轉換清單與負責人確認 | ALG-AC19～AC22、AC26、AC33～AC34 | #1073 P2/P3/P4 |
+| T9 | 依 ALG-R25～R28 對齊現行目錄：`user.management_right_changed`／`user.management_right_grant_denied`、`project.manager_transferred`、`project.lifecycle_changed`、`user.deleted`、`company.deleted`、`user.permission_migrated`；管理權事件屬全域 user 事件，經理轉移保留兩位成員前後值，專案生命週期含封存／恢復／刪除及報告筆數。一般成功事件與業務操作同交易；安全拒絕依獨立交易保存；無變更不寫成功事件；P3 轉換記錄實際轉換而不仿造人工授撤權。舊 module／role／delegation／external flag 等事件保留可讀與篩選，但不再以舊機制新增 | domain-model、authentication P2/P3/P4 固定角色、三管理權與生命週期契約；#1083 轉換清單與負責人確認 | ALG-AC19～AC22、AC26、AC33、AC37 | #1073 P2/P3/P4 |
 
 ## 本公司角色後續實作
 

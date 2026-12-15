@@ -20,8 +20,12 @@ from app.services.report_state import (
 )
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
-_FILES = VerifiedReportFiles("preview/docx", "preview/pdf", "a" * 64, "b" * 64)
-_ISSUED = VerifiedReportFiles("issued/docx", "issued/pdf", "c" * 64, "d" * 64)
+_FILES = VerifiedReportFiles(
+    "preview/docx", "preview/pdf", "a" * 64, "b" * 64, 101, 202
+)
+_ISSUED = VerifiedReportFiles(
+    "issued/docx", "issued/pdf", "c" * 64, "d" * 64, 303, 404
+)
 
 
 def _records(status="DRAFT"):
@@ -123,6 +127,10 @@ def test_stale_pending_can_regenerate_without_edit_then_issue():
         now=_NOW,
     )
     assert report.status == "ISSUED" and report.issued_at == _NOW
+    assert (report.issued_docx_byte_size, report.issued_pdf_byte_size) == (
+        303,
+        404,
+    )
     keys = report.issued_docx_storage_key, report.issued_pdf_storage_key
     mark_source_changed(report)
     assert keys == (
@@ -130,6 +138,33 @@ def test_stale_pending_can_regenerate_without_edit_then_issue():
         report.issued_pdf_storage_key,
     )
     assert not report.preview_stale
+
+
+def test_complete_preview_returns_only_replaced_keys_and_records_sizes():
+    report, snapshot, attempt = _records("PENDING_ISSUE")
+    report.preview_docx_storage_key = "old/preview.docx"
+    report.preview_pdf_storage_key = _FILES.docx_key
+    start_preview(report, attempt)
+
+    old_keys = complete_preview(
+        report,
+        attempt,
+        snapshot,
+        _FILES,
+        source_revision_hash="e" * 64,
+        now=_NOW,
+    )
+
+    assert old_keys == ("old/preview.docx",)
+    assert (report.preview_docx_byte_size, report.preview_pdf_byte_size) == (
+        101,
+        202,
+    )
+
+
+def test_verified_files_require_positive_integer_sizes():
+    with pytest.raises(ReportStateError, match="INVALID_FILES"):
+        VerifiedReportFiles("docx", "pdf", "a" * 64, "b" * 64, 0, 1).validate()
 
 
 @pytest.mark.parametrize(
@@ -171,7 +206,7 @@ def test_preview_rejects_stale_or_wrong_input_without_marking_success(
     elif mismatch == "snapshot":
         attempt.snapshot_id = uuid4()
     else:
-        files = VerifiedReportFiles("same", "same", "a" * 64, "b" * 64)
+        files = VerifiedReportFiles("same", "same", "a" * 64, "b" * 64, 1, 1)
     with pytest.raises(ReportStateError):
         complete_preview(
             report,
@@ -218,7 +253,7 @@ def test_failed_formal_generation_does_not_replace_old_issued_report():
         issue_verified_report(
             replacement,
             snapshot,
-            VerifiedReportFiles("bad", "bad", "a" * 64, "b" * 64),
+            VerifiedReportFiles("bad", "bad", "a" * 64, "b" * 64, 1, 1),
             source_revision_hash="e" * 64,
             actor_id=uuid4(),
             now=_NOW,
