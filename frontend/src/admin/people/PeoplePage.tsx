@@ -14,6 +14,7 @@ import {
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
 import UsersPage from '../UsersPage'
+import { PeopleCompanyTabs } from '../PeopleCompanyTabs'
 import ModulePermissionsPage from '../module-permissions/ModulePermissionsPage'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { request } from '../api'
@@ -244,15 +245,7 @@ function PeopleRoute({
       ) : (
         <UnsavedLeaveBox guard={pageGuard} />
       )}
-      {user.is_admin && (
-        <nav aria-label="人員與公司管理" className="admin-sub-navigation">
-          <Link aria-current="page" to={listPath}>
-            人員
-          </Link>
-          <Link to={ROUTES.adminCompanies.path}>公司</Link>
-          <Link to={ROUTES.adminRoles.path}>專案角色</Link>
-        </nav>
-      )}
+      <PeopleCompanyTabs active="people" peopleTo={listPath} />
       {!personId && (
         <h1 id="people-heading">
           {createWizardOpen ? PAGE_TITLES.personNew : ACCOUNT_LABEL}
