@@ -124,7 +124,7 @@ describe('Dashboard 頁面', () => {
     )
   })
 
-  it('專案管理鈕與標題同列，說明在標題之後', () => {
+  it('專案管理鈕、說明與 h1 同一標題區，順序為 h1、說明、按鈕', () => {
     setup(true, true)
 
     const heading = screen.getByRole('heading', { level: 1 })
@@ -132,14 +132,15 @@ describe('Dashboard 頁面', () => {
     const description = screen.getByText(
       '顯示你有權限查看的專案進度與工程師工作量。',
     )
-    // 三者同屬一個標題區，DOM 順序是 h1、按鈕、說明。
+    // 手機版直接沿用 DOM 順序（不靠 CSS order），桌面由 grid 區域排版。
     expect(heading.parentElement).toBe(link.parentElement)
     expect(heading.parentElement).toBe(description.parentElement)
     expect(
-      heading.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
+      heading.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(
-      link.compareDocumentPosition(description) &
+      description.compareDocumentPosition(link) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
@@ -286,6 +287,15 @@ describe('Dashboard 頁面', () => {
       screen.queryByRole('button', { name: '載入更多專案' }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('正在載入專案進度')
+  })
+
+  it('非全域範圍仍顯示只列出有權限專案的提示', async () => {
+    setup(false)
+    await screen.findByText('45%')
+
+    expect(
+      screen.getByText('只會列出你具備進度查看權限的專案。'),
+    ).toBeInTheDocument()
   })
 
   it('保留四種工程師歸屬且以目前專案查詢', async () => {

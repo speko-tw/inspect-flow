@@ -746,6 +746,21 @@ describe('PageTabs focus and contrast modes', () => {
     expect(block).toContain('border-bottom: 3px solid Highlight')
   })
 
+  it('lays the dashboard heading out as a grid without right-aligned text', () => {
+    // UDS-R38：h1 與頁級動作同列、說明在下方靠左；說明不得再被 text-align 推到右側。
+    expect(declarationsOf('.dashboard-heading', dashboardCss).display).toBe(
+      'grid',
+    )
+    expect(
+      declarationsOf('.dashboard-description', dashboardCss),
+    ).not.toHaveProperty('text-align')
+  })
+
+  it('switches the dashboard to the mobile layout at the UDS 40rem breakpoint', () => {
+    expect(dashboardCss).toContain('@media (max-width: 40rem)')
+    expect(dashboardCss).not.toContain('max-width: 760px')
+  })
+
   it('does not let the dashboard focus ring override the tab ring', () => {
     expect(dashboardCss).toContain(
       ".dashboard-page button:not([role='tab']):focus-visible",

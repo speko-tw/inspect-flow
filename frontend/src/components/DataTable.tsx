@@ -6,6 +6,7 @@ export interface DataColumn<T> {
   key: string
   label: string
   render: (row: T) => ReactNode
+  /** 表頭與儲存格同為靠右（UDS-R33）。 */
   numeric?: boolean
 }
 

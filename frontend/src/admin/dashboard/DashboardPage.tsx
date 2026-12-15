@@ -298,6 +298,9 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
         <h1 id="dashboard-heading">
           {tab === 'projects' ? PAGE_TITLES.overview : '工程師工作量'}
         </h1>
+        <p className="dashboard-description">
+          顯示你有權限查看的專案進度與工程師工作量。
+        </p>
         {canAccessRoute(user, ROUTES.projectListManage) && (
           <Link
             className="btn dashboard-heading-action"
@@ -306,9 +309,6 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             專案管理
           </Link>
         )}
-        <p className="dashboard-description">
-          顯示你有權限查看的專案進度與工程師工作量。
-        </p>
       </div>
 
       <SegmentedFilter
@@ -336,6 +336,9 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             </option>
           ))}
         </select>
+        {/* 全域範圍的下拉第一項已寫明「全部可查看專案」，再補一句「依權限
+            決定」是同義反覆；只有非全域使用者需要被告知清單為什麼只列
+            部分專案。 */}
         {!globalAccess && (
           <span className="dashboard-scope-hint">
             只會列出你具備進度查看權限的專案。

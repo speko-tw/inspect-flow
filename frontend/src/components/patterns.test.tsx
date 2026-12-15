@@ -52,6 +52,36 @@ it('DataTable保留欄名、儲存格與資料列身分，重讀不拆掉同一�
   expect(screen.getByText('更新成員').closest('tr')).toBe(row)
 })
 
+it('DataTable的numeric欄表頭與儲存格同時帶靠右樣式，其他欄不帶', () => {
+  render(
+    <DataTable
+      label="進度"
+      rows={[{ id: '1', name: '示範專案', total: 6 }]}
+      rowKey={(row) => row.id}
+      columns={[
+        { key: 'name', label: '專案', render: (row) => row.name },
+        {
+          key: 'total',
+          label: '派出總數',
+          numeric: true,
+          render: (row) => row.total,
+        },
+      ]}
+    />,
+  )
+
+  expect(screen.getByRole('columnheader', { name: '派出總數' })).toHaveClass(
+    'data-table-number',
+  )
+  expect(screen.getByText('6').closest('td')).toHaveClass('data-table-number')
+  expect(screen.getByRole('columnheader', { name: '專案' })).not.toHaveClass(
+    'data-table-number',
+  )
+  expect(screen.getByText('示範專案').closest('td')).not.toHaveClass(
+    'data-table-number',
+  )
+})
+
 it('SegmentedFilter支援鍵盤、停用選項、pressed與可見勾選', () => {
   const changed = vi.fn()
   function Harness() {

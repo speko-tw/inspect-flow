@@ -66,6 +66,7 @@ export default function MyProjectsPage({
       <div className="project-page-heading">
         {' '}
         <h1 id="my-projects-heading">我的專案</h1>{' '}
+        <p className="project-page-description">你參與的專案會列在這裡。</p>
         {(canManageProjectList || canCreateProject) && (
           <div className="card-actions">
             {canManageProjectList && (
@@ -85,7 +86,6 @@ export default function MyProjectsPage({
           </div>
         )}
       </div>
-      <p>你參與的專案會列在這裡。</p>
       {state.kind === 'loading' && (
         <EmptyState kind="loading" subject="專案" />
       )}
