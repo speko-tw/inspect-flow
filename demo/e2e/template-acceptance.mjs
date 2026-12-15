@@ -55,8 +55,19 @@ async function api(pathname, method = 'GET', body) {
   }, { pathname, method, body })
 }
 
+/**
+ * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
+ * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
+ */
+async function openMyProjects() {
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
+}
+
 async function openApply(projectName) {
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const project = page.getByRole('row').filter({ hasText: projectName })
   await project.getByRole('link', { name: '套用範本' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
@@ -135,7 +146,7 @@ try {
     beforeDuplicate.data.items.length,
   )
 
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const projectA = page.getByRole('row').filter({
     hasText: '示範大樓機電工程',
   })
@@ -166,7 +177,8 @@ try {
   assert.equal(copiedPoint.measurement_fields[0].unit, 'Ω')
 
   await signIn('admin', 'DemoAdmin2026')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
+  await page.getByRole('link', { name: '專案管理', exact: true }).click()
   const projectB = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
@@ -191,7 +203,7 @@ try {
 
   await signIn('demo-consultant', 'DemoConsultant2026')
   const externalProjectCards = page.getByRole('row')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const externalProject = externalProjectCards.filter({
     hasText: '示範廠擴建機電工程',
   })
@@ -369,7 +381,7 @@ try {
         name: /切換專案頁面/,
       }).click()
     }
-    await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
+    await page.getByRole('link', { name: '查核計畫', exact: true }).click()
     const activationPlanButton = page
       .locator('.plan-list')
       .getByRole('link', { name: new RegExp(planName) })
@@ -547,23 +559,23 @@ try {
       })
     }
     await planningShot('plan-list')
-    await page.getByRole('link', { name: '建立計畫', exact: true }).click()
+    await page.getByRole('link', { name: '新增查核計畫', exact: true }).click()
     await page.getByLabel('計畫名稱', { exact: false }).waitFor()
     await planningShot('plan-new')
     await page
       .getByLabel('計畫名稱', { exact: false })
       .fill(`獨立頁計畫 ${width}`)
-    await page.getByRole('button', { name: '建立計畫', exact: true }).click()
+    await page.getByRole('button', { name: '新增查核計畫', exact: true }).click()
     await page
       .getByRole('heading', {
         name: `獨立頁計畫 ${width}`,
         exact: true,
       })
       .waitFor()
-    await page.getByText(/已建立計畫，接著新增任務。/).waitFor()
+    await page.getByText(/已新增查核計畫，接著新增查核任務。/).waitFor()
     await page.waitForFunction(() => history.state?.usr == null)
     await page.reload()
-    assert.equal(await page.getByText(/已建立計畫，接著新增任務。/).count(), 0)
+    assert.equal(await page.getByText(/已新增查核計畫，接著新增查核任務。/).count(), 0)
     await page.goBack()
     await activationPlanButton.waitFor()
     await activationPlanButton.click()
@@ -590,7 +602,7 @@ try {
     assert.ok(taskRowBox && taskRowBox.height >= 44)
     await planningShot('plan-detail')
     await page.getByRole('button', { name: '＋ 新增任務' }).click()
-    await page.getByRole('button', { name: '建立草稿任務' }).waitFor()
+    await page.getByRole('button', { name: '新增草稿查核任務' }).waitFor()
     await planningShot('task-new')
     const taskForm = page.locator('[data-error-context="task"]')
     assert.equal(
@@ -653,7 +665,7 @@ try {
       )
       await page.goto(`${base}${pagePath}`)
       await page
-        .getByText(/計畫已封存。取消封存後才能新增、修改或派出任務。/)
+        .getByText(/計畫已封存。恢復計畫後才能新增、修改或派出任務。/)
         .waitFor()
       await planningShot('plan-archived')
       assert.equal(
