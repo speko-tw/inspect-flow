@@ -674,7 +674,7 @@ describe('ReportPreviewPage generation', () => {
     vi.mocked(generateReport).mockResolvedValue(generated)
     await openAndSelect()
     fireEvent.click(generateButton())
-    const result = await screen.findByRole('region', { name: '預覽已產生' })
+    const result = await screen.findByRole('status', { name: '預覽已產生' })
     expect(result).toHaveTextContent('預覽 PREVIEW')
     expect(result).toHaveTextContent('不是正式報告')
     expect(result).toHaveTextContent('同一份報告的「重新產生」下一版開放')
@@ -697,11 +697,124 @@ describe('ReportPreviewPage generation', () => {
     expect(result.textContent).not.toMatch(/R[234]/)
   })
 
+  it('scrolls a failure into view and focuses it without scrolling again', async () => {
+    const scroll = vi.fn()
+    const previous = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      const alert = await failWith(new HttpError(409, 'report.source_changed'))
+      await waitFor(() => expect(alert).toHaveFocus())
+      expect(alert).toHaveAttribute('tabindex', '-1')
+      expect(scroll.mock.contexts).toContain(alert)
+      const call = focus.mock.calls.find(
+        (_, index) => focus.mock.contexts[index] === alert,
+      )
+      expect(call?.[0]).toEqual({ preventScroll: true })
+    } finally {
+      focus.mockRestore()
+      if (previous) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          previous,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
+  it('scrolls a success into view as a status and keeps focus where it was', async () => {
+    const scroll = vi.fn()
+    const previous = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    vi.mocked(generateReport).mockResolvedValue(generated)
+    try {
+      await openAndSelect()
+      generateButton().focus()
+      fireEvent.click(generateButton())
+      const result = await screen.findByRole('status', {
+        name: '預覽已產生',
+      })
+      await waitFor(() => expect(scroll.mock.contexts).toContain(result))
+      expect(result).not.toHaveAttribute('tabindex')
+      expect(result).not.toContainElement(
+        document.activeElement as HTMLElement | null,
+      )
+      expect(document.activeElement).toBe(generateButton())
+    } finally {
+      if (previous) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          previous,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
+  it('counts only the photos that go into the report and explains the rest', async () => {
+    const item = source('1')
+    item.points[0]!.id = 'point-1'
+    item.photos = [
+      {
+        id: 'overview',
+        overview: true,
+        point_ids: [],
+        thumbnail_url: '/p/overview?max_edge=320',
+        image_url: '/p/overview',
+      },
+      {
+        id: 'linked',
+        overview: false,
+        point_ids: ['point-1'],
+        thumbnail_url: '/p/linked?max_edge=320',
+        image_url: '/p/linked',
+      },
+      {
+        id: 'follow-up',
+        overview: false,
+        point_ids: [],
+        thumbnail_url: '/p/follow-up?max_edge=320',
+        image_url: '/p/follow-up',
+      },
+    ]
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    await openAndSelect()
+    const summary = screen.getByLabelText('目前選取摘要')
+    expect(
+      within(summary).getByText('照片').nextElementSibling,
+    ).toHaveTextContent('2')
+    const row = itemRow('1')
+    const toggle = within(row).getByRole('button', {
+      name: '展開項次與照片（1 項次、3 張照片，1 張不放進報告）',
+    })
+    fireEvent.click(toggle)
+    const reasons = within(row).getAllByText('未連結到已選項次，不會放進報告')
+    expect(reasons).toHaveLength(1)
+    expect(reasons[0]!.closest('figure')).toHaveTextContent('未連結項次')
+  })
+
   it('keeps the earlier preview when a later attempt fails', async () => {
     vi.mocked(generateReport).mockResolvedValueOnce(generated)
     await openAndSelect()
     fireEvent.click(generateButton())
-    await screen.findByRole('region', { name: '預覽已產生' })
+    await screen.findByRole('status', { name: '預覽已產生' })
     vi.mocked(generateReport).mockRejectedValueOnce(
       new HttpError(409, 'report.source_changed'),
     )
@@ -709,7 +822,7 @@ describe('ReportPreviewPage generation', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '資料剛被修改，請重新產生。',
     )
-    expect(screen.getByRole('region', { name: '預覽已產生' })).toBeVisible()
+    expect(screen.getByRole('status', { name: '預覽已產生' })).toBeVisible()
     expect(generateButton()).toBeEnabled()
   })
 
@@ -777,8 +890,8 @@ describe('ReportPreviewPage generation', () => {
     vi.mocked(generateReport).mockResolvedValue(generated)
     await openAndSelect()
     fireEvent.click(generateButton())
-    await screen.findByRole('region', { name: '預覽已產生' })
+    await screen.findByRole('status', { name: '預覽已產生' })
     fireEvent.click(screen.getByRole('button', { name: '返回報告' }))
-    expect(screen.getByRole('region', { name: '預覽已產生' })).toBeVisible()
+    expect(screen.getByRole('status', { name: '預覽已產生' })).toBeVisible()
   })
 })

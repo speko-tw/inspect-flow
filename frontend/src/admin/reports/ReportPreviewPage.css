@@ -307,3 +307,7 @@
 .report-generation-note {
   color: var(--color-text-secondary);
 }
+.report-preview-photo-excluded {
+  display: block;
+  color: var(--color-text-secondary);
+}

@@ -19,6 +19,7 @@ import {
   type ReportPreviewItem,
   type ReportPreviewPhoto,
 } from './api'
+import { EXCLUDED_PHOTO_REASON, isReportPhoto } from './generation'
 import ReportGenerationStatus from './ReportGenerationStatus'
 import { useReportGeneration } from './useReportGeneration'
 import './ReportPreviewPage.css'
@@ -27,11 +28,18 @@ const EMPTY_FILTERS: ReportPreviewFilters = {}
 
 type SelectableItem = ReportPreviewItem & { selected: boolean }
 
-/** 依 RPT-R22 計算目前暫存選項摘要，照片以 Evidence ID 去重。 */
+/**
+ * 依 RPT-R22 計算目前暫存選項摘要，照片以 Evidence ID 去重，
+ * 且只計會放進報告的照片（沒連到項次的非總覽照片不會放進去）。
+ */
 function summarize(items: SelectableItem[]) {
   const selected = items.filter((item) => item.selected)
   const photoIds = new Set(
-    selected.flatMap((item) => item.photos.map((photo) => photo.id)),
+    selected.flatMap((item) =>
+      item.photos
+        .filter((photo) => isReportPhoto(item, photo))
+        .map((photo) => photo.id),
+    ),
   )
   return {
     items: selected.length,
@@ -496,6 +504,9 @@ function ReportItem({
   onSelect: (checked: boolean) => void
   onToggle: () => void
 }) {
+  const excludedCount = item.photos.filter(
+    (photo) => !isReportPhoto(item, photo),
+  ).length
   return (
     <li className="report-preview-item">
       <label className="report-preview-item-main">
@@ -530,7 +541,7 @@ function ReportItem({
       <button aria-expanded={expanded} onClick={onToggle} type="button">
         {expanded
           ? '收合項次與照片'
-          : `展開項次與照片（${item.points.length} 項次、${item.photos.length} 張照片）`}
+          : `展開項次與照片（${item.points.length} 項次、${item.photos.length} 張照片${excludedCount ? `，${excludedCount} 張不放進報告` : ''}）`}
       </button>
       {expanded && (
         <div className="report-preview-details">
@@ -567,6 +578,11 @@ function ReportItem({
                   {entry.overview
                     ? '總覽照片'
                     : pointLabels(entry.point_ids, item.points)}
+                  {!isReportPhoto(item, entry) && (
+                    <small className="report-preview-photo-excluded">
+                      {EXCLUDED_PHOTO_REASON}
+                    </small>
+                  )}
                 </figcaption>
               </figure>
             ))}
