@@ -54,6 +54,7 @@ export const PAGE_TITLES = {
   projectProgress: '進度',
   projectReports: '報告',
   projectTask: '任務詳情',
+  projectItemNew: '新增專案查核項目',
   projectItemChange: '修改專案查核項目',
 } as const
 

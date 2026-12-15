@@ -6,6 +6,7 @@ import { mapFieldErrors } from '../../ui/fieldErrors'
 import {
   listProjectItems,
   projectItemApi,
+  projectItemCreateApi,
   serializeProjectItemPoints,
 } from './api'
 import boundUnitFixture from './fixtures/project-patch-bound-unit.json'
@@ -513,4 +514,140 @@ it('B4a T21-1 同項目不同任務保留後端各自名稱', async () => {
     '南棟複查',
   ])
   expect(result.affectedTasks[0].planName).toBe('地下室計畫')
+})
+
+describe('projectItemCreateApi（IP-R34）', () => {
+  const clientId = 'client-field-1065'
+  const points: InspectionPoint[] = [
+    {
+      sequence: 1,
+      title: '厚度',
+      instruction: '',
+      text_standard: null,
+      numeric_standard: {
+        value: '2.5',
+        condition: '=',
+        unit: 'mm',
+        tolerance: null,
+        range_form: null,
+        lower_bound: null,
+        upper_bound: null,
+        measurement_field_client_key: clientId,
+      },
+      measurement_fields: [
+        {
+          client_id: clientId,
+          clientKey: clientId,
+          name: '厚度',
+          field_type: 'number',
+          unit: 'mm',
+        },
+      ],
+      evidence_requirements: [{ min_count: 2 }],
+    },
+  ]
+
+  it('POSTs a body with no ids, source or reinspect', async () => {
+    const created = {
+      ...item,
+      source_template_name: null,
+      source_category_name: null,
+      source_system_name: null,
+      applied_at: null,
+    }
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json(created, { status: 201 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await projectItemCreateApi.create('project-1', {
+      title: '新項目',
+      instruction: '說明',
+      inspection_points: points,
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/v1/projects/project-1/inspection-items')
+    expect(init.method).toBe('POST')
+    const body = JSON.parse(init.body as string)
+    expect(Object.keys(body).sort()).toEqual([
+      'inspection_points',
+      'instruction',
+      'title',
+    ])
+    expect(body.inspection_points[0]).not.toHaveProperty('id')
+    expect(body.inspection_points[0].measurement_fields[0]).not.toHaveProperty(
+      'id',
+    )
+    expect(body.inspection_points[0].measurement_fields[0].client_id).toBe(
+      clientId,
+    )
+    expect(
+      body.inspection_points[0].numeric_standard.measurement_field_client_id,
+    ).toBe(clientId)
+    expect(body.inspection_points[0].evidence_requirements).toEqual([
+      { min_count: 2 },
+    ])
+    expect(result.source_template_name).toBeNull()
+    expect(result.applied_at).toBeNull()
+  })
+
+  it('exposes 422 error.fields JSON pointers to the caller', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () =>
+        Response.json(
+          {
+            error: {
+              code: 'request.validation_failed',
+              fields: [
+                {
+                  path: '/inspection_points/0/measurement_fields/0/name',
+                  code: 'field.required',
+                },
+              ],
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    await expect(
+      projectItemCreateApi.create('project-1', {
+        title: 'x',
+        instruction: '',
+        inspection_points: points,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      fields: [
+        {
+          path: '/inspection_points/0/measurement_fields/0/name',
+          code: 'field.required',
+        },
+      ],
+    })
+  })
+
+  it('keeps the 409 same-name code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () =>
+        Response.json(
+          { error: { code: 'project_inspection_item.duplicate_name' } },
+          { status: 409 },
+        ),
+      ),
+    )
+    await expect(
+      projectItemCreateApi.create('project-1', {
+        title: 'x',
+        instruction: '',
+        inspection_points: points,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'project_inspection_item.duplicate_name',
+    })
+  })
 })

@@ -295,6 +295,7 @@ describe('product route metadata', () => {
         ROUTES.projectInspectionTemplates,
         '/projects/p1/inspection-items/templates',
       ],
+      [ROUTES.projectItemNew, '/projects/p1/inspection-items/new'],
       [ROUTES.projectPlanning, '/projects/p1/planning'],
       [ROUTES.projectProgress, '/projects/p1/progress'],
       [ROUTES.projectReports, '/projects/p1/reports'],

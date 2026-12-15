@@ -234,6 +234,12 @@ export const ROUTES = {
     title: PAGE_TITLES.projectZoneNew,
     permission: 'project-access',
   },
+  // IP-R34：不經範本庫直接新增；靜態段須排在 :itemId 之前比對。
+  projectItemNew: {
+    path: '/projects/:projectId/inspection-items/new',
+    title: PAGE_TITLES.projectItemNew,
+    permission: 'project-access',
+  },
   projectInspectionTemplates: {
     path: '/projects/:projectId/inspection-items/templates',
     title: PAGE_TITLES.templates,
@@ -391,6 +397,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.adminRoles, end: false },
   { route: ROUTES.adminAuditLogs, end: false },
   { route: ROUTES.projectInspectionTemplates, end: true },
+  { route: ROUTES.projectItemNew, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },

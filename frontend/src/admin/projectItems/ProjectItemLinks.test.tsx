@@ -720,3 +720,89 @@ it('B4a 詳情範本提議依專案編輯權，不拿結果重查唯讀推測', 
     expect.any(Object),
   )
 })
+
+describe('IP-R34 專案內直接新增入口', () => {
+  const selfBuilt = {
+    id: 'own-1',
+    project_id: 'project-1',
+    sequence: 1,
+    title: '自建的試壓檢查',
+    instruction: '',
+    // 自建項目沒有來源與套用時間。
+    source_template_name: null,
+    source_category_name: null,
+    source_system_name: null,
+    applied_at: null,
+    task_count: 0,
+    inspection_points: [],
+  }
+
+  function renderList(viewerPermissions: string[]) {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ items: [selfBuilt], next_cursor: null }),
+        ),
+    )
+    return render(
+      <CurrentUserProvider
+        value={{
+          // 沒有任何範本模組權限：入口不能綁在 template.manage 上。
+          user: currentUserFixture({
+            module_permissions: ['project.use', 'inspection.use'],
+          }),
+          clear: vi.fn(),
+        }}
+      >
+        <MemoryRouter
+          initialEntries={['/projects/project-1/inspection-items']}
+        >
+          <Routes>
+            <Route
+              element={
+                <ProjectItemLinks
+                  projectId="project-1"
+                  viewerPermissions={viewerPermissions}
+                />
+              }
+              path="/projects/:projectId/inspection-items"
+            />
+          </Routes>
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+  }
+
+  it('shows 新增查核項目 beside the template entry for editors', async () => {
+    renderList(['project_inspection_item.edit'])
+    await screen.findByText('自建的試壓檢查')
+    expect(screen.getByRole('link', { name: '新增查核項目' })).toHaveAttribute(
+      'href',
+      '/projects/project-1/inspection-items/new',
+    )
+    expect(
+      screen.getByRole('link', { name: '從範本新增查核項目' }),
+    ).toBeVisible()
+  })
+
+  it('hides the entry without project_inspection_item.edit', async () => {
+    renderList(['project.read', 'inspection_plan.read'])
+    await screen.findByText('自建的試壓檢查')
+    expect(screen.queryByRole('link', { name: '新增查核項目' })).toBeNull()
+    expect(
+      screen.queryByRole('link', { name: '從範本新增查核項目' }),
+    ).toBeNull()
+  })
+
+  it('renders an item without a source cleanly', async () => {
+    renderList(['project_inspection_item.edit'])
+    await screen.findByText('自建的試壓檢查')
+    expect(screen.getByText('專案自建項目')).toBeVisible()
+    expect(screen.queryByText(/來源範本/)).toBeNull()
+    expect(screen.queryByText(/來源分類／系統/)).toBeNull()
+    expect(screen.queryByText(/套用時間/)).toBeNull()
+    expect(screen.queryByText(/null|undefined|—/)).toBeNull()
+  })
+})

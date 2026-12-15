@@ -420,6 +420,25 @@ describe('專案範本套用與存為範本（#429）', () => {
     )
   })
 
+  it('IP-R34：自建項目沒有來源，不顯示空的來源與時間', async () => {
+    mockApi({
+      canSave: true,
+      projectItems: [
+        {
+          ...PROJECT_ITEM,
+          title: '自建的試壓檢查',
+          source_template_name: null,
+          applied_at: null,
+        },
+      ],
+    })
+    renderPage({ ...USER, has_template_access: true })
+
+    expect(await screen.findByText('自建的試壓檢查')).toBeVisible()
+    expect(screen.getByText('專案自建項目')).toBeVisible()
+    expect(screen.queryByText(/來源範本/)).toBeNull()
+  })
+
   it('非成員套用頁沒有專案頁框，標題從 h1 開始（F-O08）', async () => {
     mockApi({ canSave: true })
     renderPage({ ...USER, has_template_access: true }, [], false, true)
