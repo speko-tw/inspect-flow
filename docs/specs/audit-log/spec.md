@@ -123,7 +123,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | 編號 | 需求 | 等級 | 依據 |
 |---|---|---|---|
 | ALG-R33 | 預定查完日變更**必須**在相同交易透過既有單一入口寫 `inspection_plan.completion_date_changed`（entity_type=`inspection_plan`，project_scoped）；`entity_id` 為 Plan，`before`／`after` 各包含 `planned_completion_date`，以 ISO 日期或 JSON null 表示。操作者與時間由既有入口取得。從空設定、更換及清空都記一次，相同值、失敗、回滾與建立時設定不寫改期事件；查詢事件筆數作為改期次數，不提供任何修改或刪除稽核的路徑。 | 必須 | KD-74、#778；事件碼、形狀及計數為規格設計（非負責人裁定） |
-| ALG-R34 | Report 產製 attempt 失敗時，必須在同一交易以既有單一入口寫恰好一筆 `report.generation_failed`（entity_type=`report`，`entity_id` 為新草稿 Report ID，`project_scoped=true`，`project_id` 為所屬專案）。`before` 為空；`after` 僅含 attempt ID、安全 error code，及非空時的問題 photo IDs。操作者與時間沿用共用入口；事件不得包含文件內容、儲存鍵、路徑或敏感錯誤。稽核寫入失敗時 Report、attempt 與產物同交易回滾。事件使用 `CREATED` kind 代表新增失敗紀錄，不表示 Report 產製成功。 | 必須 | RPT-R22（範圍依 #899 R2；事件欄位與 kind 為規格設計，非負責人裁定），ALG-R07～ALG-R09、ALG-R14 |
+| ALG-R34 | Report 產製 attempt 失敗時，必須在同一交易以既有單一入口寫恰好一筆 `report.generation_failed`（entity_type=`report`，`entity_id` 為新草稿 Report ID，`project_scoped=true`，`project_id` 為所屬專案）。`before` 為空；`after` 僅含 attempt ID、安全 error code，及非空時的問題 photo IDs。操作者與時間沿用共用入口；事件不得包含文件內容、儲存鍵、路徑或敏感錯誤。稽核寫入失敗時 Report、attempt 與產物同交易回滾。事件使用 `CREATED` kind 代表新增失敗紀錄，不表示 Report 產製成功。 | 必須 | RPT-R23（範圍依 #899 R2；事件欄位與 kind 為規格設計，非負責人裁定），ALG-R07～ALG-R09、ALG-R14 |
 
 ## 第一批事件
 
@@ -328,7 +328,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 ## Report 產製事件（#899 R2）
 
-依 report-delivery RPT-R22 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗則 Report、attempt 及產物一併回滾。
+依 report-delivery RPT-R23 登記一筆產製失敗事件。該事件用 `CREATED` kind 表示新增失敗紀錄；不表示 Report 產製成功。attempt 與事件同交易，事件寫入失敗則 Report、attempt 及產物一併回滾。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `entity_id` | `project_scoped` | `before` | `after` |
 |---|---|---|---|---|---|---|
@@ -337,18 +337,14 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 事件不含文件內容、儲存鍵、路徑或 converter／renderer 原始錯誤。操作者與時間由既有單一入口取得，`project_id` 必填；對應 ALG-R34。欄位形狀與 `CREATED` kind 是規格設計（非負責人裁定）。
 
 
-## 公司廠商資料事件（#1034）
+## 公司廠商資料事件（#1034、#1088）
 
 依 domain-model DOM-R89 登記，與資料同交易、無變動不寫（ALG-R09）。範圍變更（負責人指示，2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)），同 PR 配合 domain-model DOM-AC89。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before`／`after` 欄位 |
 |---|---|---|---|
-| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號或備註有變動（修改；欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks` |
-| `company.work_categories_updated` | 公司的工項類別集合改變（修改） | `company` | `work_category_codes`（代碼清單） |
+| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號、備註或承接工項有變動（修改；選填欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks`、`work_scope` |
 | `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
-| `work_category.created` | 新增工項類別 | `work_category` | 空值／`name`、`code`、`name_en`、`sort_order` |
-| `work_category.updated` | 修改工項類別（只記有變動者） | `work_category` | `name`、`code`、`name_en`、`sort_order` |
-| `work_category.deleted` | 刪除工項類別 | `work_category` | `name`、`code`、`name_en`、`sort_order`／空值 |
 
 聯絡窗口的手機與 Email 屬個資，`company.contacts_updated` **不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域；只改了遮罩看不出的部分時，該窗口那一行附「聯絡方式已變更」。此遮罩是協調者判斷（現行規格沒有個資稽核規則），非負責人裁定。
 
@@ -428,7 +424,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | 編號 | 條件與操作 | 預期結果 | 需求 |
 |---|---|---|---|
 | ALG-AC32 | 建立日期、空轉日期、改期、相同值重送、清空、無權限／封存失敗、注入稽核失敗或 rollback | 僅三次成功變更各一筆，保留前後日期／操作者／時間／專案；回滾不留主資料或稽核；主管改期數一致，前端白話呈現日期前後值。 | ALG-R33 |
-| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R22、RPT-AC25 |
+| ALG-AC34 | 產製 attempt 分別因 View Model、快照序列化／保存、缺／壞照片、PDF 轉換或 Storage 失敗；另注入 AuditLog 寫入失敗 | 每個產製失敗且 AuditLog 可寫時恰有一筆 project-scoped `report.generation_failed`，Report entity ID、操作者、project ID、空 `before` 及安全 `after` 欄位正確，無文件內容或路徑；失敗 attempt 同時持久存在，且沒有可下載或被預覽欄位引用的半成品。若 Storage 清理失敗，須記錄可診斷 UUID，並由 `integrity_report` 辨識孤兒檔。AuditLog 寫入失敗時 Report、attempt、事件及產物皆回滾 | ALG-R34、RPT-R23、RPT-AC26 |
 
 ## 待釐清
 
@@ -506,3 +502,6 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - 規格澄清（#795）：照片圖層事件移至事件區；具名完整 layer／labels 一律記錄、檢驗時間保存 UTC；其餘三事件由 T5 登記，專案內照片歷程與 Admin 全域查詢分開。依據：[#795 審查決定](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6541659296)。
 
 - 範圍變更（負責人指示，#873）：登記公司報告資料修改事件，配合 domain-model DOM-R82；來源：[原始指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)、[報告用欄位追加](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
+
+
+#1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。

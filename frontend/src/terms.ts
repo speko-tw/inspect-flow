@@ -32,7 +32,6 @@ export const PAGE_TITLES = {
   mySuggestions: '我的範本建議',
   account: '帳號',
   company: '公司',
-  workCategory: '工項類別',
   projectRoles: '專案角色',
   records: '操作紀錄',
   personalSettings: '個人設定',
@@ -50,6 +49,7 @@ export const PAGE_TITLES = {
   projectZoneNew: '新增分區',
   projectPlanning: '計畫與任務',
   projectProgress: '進度',
+  projectReports: '報告',
   projectTask: '任務詳情',
   projectItemChange: '修改專案查核項目',
 } as const

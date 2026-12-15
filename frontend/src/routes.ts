@@ -95,12 +95,6 @@ export const ROUTES = {
     title: PAGE_TITLES.company,
     permission: 'admin-only',
   },
-  // DOM-R86、R90：Admin 維護工項類別；入口在公司管理頁。
-  adminWorkCategories: {
-    path: '/work-categories',
-    title: PAGE_TITLES.workCategory,
-    permission: 'admin-only',
-  },
   adminRoles: {
     path: '/roles',
     title: PAGE_TITLES.projectRoles,
@@ -270,6 +264,11 @@ export const ROUTES = {
     title: PAGE_TITLES.projectProgress,
     permission: 'project-access',
   },
+  projectReports: {
+    path: '/projects/:projectId/reports',
+    title: PAGE_TITLES.projectReports,
+    permission: 'project-access',
+  },
   projectProgressTask: {
     path: '/projects/:projectId/progress/tasks/:taskId',
     title: PAGE_TITLES.projectTask,
@@ -378,7 +377,6 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.adminRoleDetail, end: true },
   { route: ROUTES.adminRoleEdit, end: true },
   { route: ROUTES.adminCompanies, end: false },
-  { route: ROUTES.adminWorkCategories, end: false },
   { route: ROUTES.adminRoles, end: false },
   { route: ROUTES.adminAuditLogs, end: false },
   { route: ROUTES.projectInspectionTemplates, end: true },

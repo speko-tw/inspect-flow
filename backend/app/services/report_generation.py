@@ -165,7 +165,7 @@ def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
         try:
             storage.delete(key)
         except OSError:
-            # RPT-R22：清理失敗不得遮蔽產製錯誤，UUID 留供完整性盤點。
+            # RPT-R23：清理失敗不得遮蔽產製錯誤，UUID 留供完整性盤點。
             logger.exception("報告產物清理失敗，殘檔 UUID=%s", key)
         else:
             _forget_key(db, storage, key)
@@ -410,7 +410,7 @@ def generate_report(
     start_preview(report, attempt)
 
     try:
-        # RPT-R22：快照失敗只回滾此範圍，保留外層 attempt 與失敗稽核。
+        # RPT-R23：快照失敗只回滾此範圍，保留外層 attempt 與失敗稽核。
         with db.begin_nested():
             view_model = build_report_view_model(
                 db,

@@ -35,6 +35,7 @@ from app.api.v1.project_inspection_items import (
 )
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
+from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_follow_ups import router as result_follow_ups_router
 from app.api.v1.roles import router as roles_router
@@ -59,7 +60,6 @@ from app.api.v1.users import (
     router as users_router,
 )
 from app.api.v1.version import router as version_router
-from app.api.v1.work_categories import router as work_categories_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
@@ -123,6 +123,7 @@ def create_app() -> FastAPI:
     app.include_router(inspection_results_router, prefix="/api/v1")
     app.include_router(result_corrections_router, prefix="/api/v1")
     app.include_router(result_follow_ups_router, prefix="/api/v1")
+    app.include_router(report_preview_router, prefix="/api/v1")
     app.include_router(completion_validation_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
@@ -136,7 +137,6 @@ def create_app() -> FastAPI:
     app.include_router(module_permission_router, prefix="/api/v1")
     app.include_router(companies_router, prefix="/api/v1")
     app.include_router(company_vendor_router, prefix="/api/v1")
-    app.include_router(work_categories_router, prefix="/api/v1")
     app.include_router(category_router, prefix="/api/v1")
     app.include_router(system_router, prefix="/api/v1")
     app.include_router(template_router, prefix="/api/v1")

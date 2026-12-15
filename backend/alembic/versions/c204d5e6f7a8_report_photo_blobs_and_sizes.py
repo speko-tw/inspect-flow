@@ -1,7 +1,7 @@
 """建立專案範圍的報告照片 blob 與報告產物大小欄位。
 
 Revision ID: c204d5e6f7a8
-Revises: b1034c0a1d2e
+Revises: 2f1088c7d4a1
 Create Date: 2026-12-15
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy import CheckConstraint
 from alembic import op
 
 revision = "c204d5e6f7a8"
-down_revision = "a64b82e1f309"
+down_revision = "2f1088c7d4a1"
 branch_labels = None
 depends_on = None
 

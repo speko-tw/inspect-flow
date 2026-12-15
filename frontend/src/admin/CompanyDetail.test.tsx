@@ -22,15 +22,9 @@ const emptyRoutes = {
     vendor_code: null,
     erp_vendor_code: null,
     remarks: null,
+    work_scope: null,
   }),
   'GET /companies/demo/contacts': Response.json({ items: [] }),
-  'GET /companies/demo/work-categories': Response.json({ items: [] }),
-  'GET /work-categories': Response.json({
-    items: [
-      { id: 'c1', name: '水電', code: 'EL', name_en: null, sort_order: null },
-    ],
-    next_cursor: null,
-  }),
 }
 
 afterEach(() => {
@@ -57,7 +51,7 @@ it('尚缺廠商必填資料時提示補哪些，且不阻擋其他操作', asyn
       missing_for_vendor: [
         '/report_name',
         '/vendor_code',
-        '/work_category_ids',
+        '/work_scope',
         '/contacts',
       ],
       tax_id_duplicates: [],
@@ -65,7 +59,7 @@ it('尚缺廠商必填資料時提示補哪些，且不阻擋其他操作', asyn
   })
   mount()
   expect(
-    await screen.findByText(/還需要補齊：全名、廠商代碼、工項類別、聯絡窗口/),
+    await screen.findByText(/還需要補齊：全名、廠商代碼、承接工項、聯絡窗口/),
   ).toBeVisible()
   expect(screen.getByRole('button', { name: '修改基本資料' })).toBeEnabled()
 })
@@ -133,11 +127,9 @@ it('其他區塊修改中，空狀態的入口不能繞過鎖定，草稿不會�
   await user.click(await screen.findByRole('button', { name: '修改基本資料' }))
   const form = screen.getByRole('form', { name: '修改基本資料' })
   await user.type(within(form).getByLabelText('備註'), '尚未儲存的草稿')
-  // 聯絡窗口與工項類別都是空狀態：入口被收起並說明原因，而不是照常開啟。
+  // 聯絡窗口空狀態會說明新增條件；基本資料草稿仍保留。
   expect(await screen.findByText(/才能新增聯絡窗口/)).toBeVisible()
-  expect(screen.getByText(/才能選擇工項類別/)).toBeVisible()
   expect(screen.queryByRole('button', { name: '新增聯絡窗口' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '選擇工項類別' })).toBeNull()
   expect(screen.queryByRole('form', { name: '修改聯絡窗口' })).toBeNull()
   expect(within(form).getByLabelText('備註')).toHaveValue('尚未儲存的草稿')
   // 取消後（捨棄草稿）入口恢復。
@@ -146,5 +138,4 @@ it('其他區塊修改中，空狀態的入口不能繞過鎖定，草稿不會�
   expect(
     await screen.findByRole('button', { name: '新增聯絡窗口' }),
   ).toBeVisible()
-  expect(screen.getByRole('button', { name: '選擇工項類別' })).toBeVisible()
 })

@@ -11,7 +11,7 @@
 | T1 | Report 資料模型與 migration：列出 ReportSequence、ReportSeries、Report、ReportGenerationAttempt、ReportSnapshot、ReportTemplate、ReportTemplateVersion、ReportSelection、ReportCompanyRoleMapping、ReportPhotoReference 全部十張新表；實作狀態 service，僅用替身驗證狀態轉移 | Report model/state service、單一 Alembic migration、model/state tests | 本規格 RPT-R20 欄位與關聯定義凍結 | RPT-AC09、AC19、AC24 | #898 |
 | T2 | 產製流程串接與 API：快照→View Model→DOCX→PDF→Storage→狀態；建立產製、重試、核發、下載、取代舊版端點與權限檢查；實作來源 revision/hash compare-and-swap。R2 擴充 `ReportPhotoBlob` schema；內部照片資產服務依 project+SHA 共用原始 UUID blob，並以外層 commit／rollback 管理新檔與舊檔清理。SQLite acquire 要在外層交易中呼叫，拒絕外部 nested caller；不新增公開核發／刪版端點，R4 caller 待後續接線 | Report model／additive migration、pipeline/photo asset service、Report API/router、API 與整合 tests | T1；DOCX renderer 與 PDF converter 契約完成 | RPT-AC10～AC13、AC17～AC18、AC22～AC25 | #899 |
 
-依 #1089 的上版切片，#899 目前只交付 R2（v0.7.4）：每次請求建立新 Report 草稿與 attempt、產生固定 snapshot，以同份輸入產生 DOCX／PDF 預覽及下載；缺／壞照片失敗並列出 photo ID。本 PR 同步落實 RPT-R16：加入內部 photo asset acquire/release 契約，依專案與原始 SHA 共用平面 UUID blob，DOCX 嵌圖長邊最多 1600px 且不放大，legacy 未知檔案大小維持 NULL。這些內部契約與測試不表示公開 R2 產製端點已串接核發照片生命週期；R4 必須接入核發、刪版與正式預覽清理 caller。R2 不實作同草稿重新產製、過期提示、核發、出新版、作廢或有效版本切換；分別留待 R3／R4 切片。內建樣板首次保存若在有效 template version 建立前失敗，回安全 503，且不建立 Report、attempt 或稽核事件。API、失敗稽核及驗收依 RPT-R22、RPT-AC25；權限暫用既有 `project_inspection_item.edit`，P3 依 B4 切換，不新增舊模組權限碼。此切片來源為 #899（協調者判斷，非負責人裁定）；B1 同快照與 B2 缺／壞照片分別引用 spec 所列負責人留言。
+依 #1089 的上版切片，#899 目前只交付 R2（v0.7.4）：每次請求建立新 Report 草稿與 attempt、產生固定 snapshot，以同份輸入產生 DOCX／PDF 預覽及下載；缺／壞照片失敗並列出 photo ID。本 PR 同步落實 RPT-R16：加入內部 photo asset acquire/release 契約，依專案與原始 SHA 共用平面 UUID blob，DOCX 嵌圖長邊最多 1600px 且不放大，legacy 未知檔案大小維持 NULL。這些內部契約與測試不表示公開 R2 產製端點已串接核發照片生命週期；R4 必須接入核發、刪版與正式預覽清理 caller。R2 不實作同草稿重新產製、過期提示、核發、出新版、作廢或有效版本切換；分別留待 R3／R4 切片。內建樣板首次保存若在有效 template version 建立前失敗，回安全 503，且不建立 Report、attempt 或稽核事件。API、失敗稽核及驗收依 RPT-R23、RPT-AC26；權限暫用既有 `project_inspection_item.edit`，P3 依 B4 切換，不新增舊模組權限碼。此切片來源為 #899（協調者判斷，非負責人裁定）；B1 同快照與 B2 缺／壞照片分別引用 spec 所列負責人留言。
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依 #77 負責人裁定的 RPT-R06 | `backend/app/report_template_syntax.py`、`backend/app/services/report_templates.py`、獨立 API adapter `backend/app/api/v1/report_templates.py`、`backend/pyproject.toml`／`backend/uv.lock`、合成 DOCX fixture 與 tests | T1；欄位目錄 RPT-R08；依 #77 裁定 | RPT-AC06、AC15（映射與版本資料契約；渲染由 T6 驗收） | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
@@ -23,6 +23,7 @@
 | T9-A | 報告列表、表單與三層勾選 UI、取消草稿；先依 T1/T3 凍結的 API 契約與替身完成 UI 驗證，不等待 T2/PDF；T2 完成後的實際 API 串接由 T8 驗收 | 列表：`frontend/src/admin/reports/ReportList*`、列表路由及列表 tests；表單：`ReportForm*`、表單路由及表單 tests；兩組子檔責任互斥，均不碰 `ReportTemplate*`、`ReportVersion*`、`ReportPreview*` 或核發路由/tests | T1、T3；凍結 API 契約，先用替身驗證；重大畫面原型先依 README 核可 | RPT-AC01～AC05、AC08、AC22、AC24 | #907 |
 | T9-B | 樣板匯入／啟用 UI | `frontend/src/admin/reports/ReportTemplate*`、樣板路由與 tests | T4；重大畫面原型先依 README 核可；API 契約完成 | RPT-AC06～AC07、AC22 | #908 |
 | T10 | 預覽下載／列印、已核發與被取代版本下載、核發及狀態 UI | `frontend/src/admin/reports/ReportVersion*`、`ReportPreview*`、核發路由與 tests | T2、T5、T6；API 契約完成 | RPT-AC11～AC13、AC17、AC22 | #909 |
+| T11 | R1 專案報告頁籤、空報告 landing、篩選、查核項目暫存選取與摘要預覽；新增 project-scoped 唯讀來源 adapter，沿用 #900 查詢及查核結果授權，不建立 Report 草稿、不持久化 ReportSelection、不產檔 | API：`backend/app/api/v1/report_preview.py`、`backend/app/main.py`、`backend/tests/api/test_report_preview.py`；UI：`frontend/src/admin/reports/ReportPreviewPage.tsx`、`ReportPreviewPage.css`、`api.ts`、`ReportPreviewPage.test.tsx`、`api.test.ts`；導覽／直接路由守門：`frontend/src/routes.ts`、`frontend/src/admin/AdminPage.tsx`、`frontend/src/terms.ts`、`frontend/src/admin/projectHome/ProjectSectionShell.tsx`、`ProjectSectionPage.tsx`、`ProjectSectionShell.test.tsx`、`ProjectHomePage.test.tsx`；UDS-R31 判定與嚴重度對照：`frontend/src/ui/statusBadge.ts`、`Badge.test.tsx` | #913（#900 selection query）；本 PR RPT-R22；R1 授權沿用現行 `inspection_result.read` 讀取守門；照片影像仍遵守 `evidence.read`；日期篩選以 UTC 含起訖日 | RPT-AC25 | #1090 |
 
 T1 補列 RPT-R02／RPT-R08 已定義的本報告名稱與表頭／說明文字覆寫欄位，以落實 RPT-AC05；查核結果、實測值與照片仍唯讀。此為既有行為的資料欄位澄清，由 T1 的 #898 PR 同步更新 RPT-R20，不新增需求或改變任務歸屬。
 
@@ -34,7 +35,8 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 - **第 1 波**：T1（資料表與狀態 service）、T5（Docker/LibreOffice converter）可並行；T5 不依賴 T1～T4，僅以合成 DOCX 測試。
 - **第 2 波**：T3（View Model 與勾選）及 T4（樣板管理）待 T1 完成後可並行；service/API 子模組與 tests 不重疊。T4 提供需由 T2 注入授權、Session、Storage 與操作者依賴的 API adapter；production router 註冊及 report 權限 registry 由 T2 負責，T4 不設定預設授權。此 adapter 只操作全域樣板，不列出或修改 project-scoped 樣板。樣板 blob 由 T4 service 寫入 Storage；資料庫交易由 request Unit of Work 提交，rollback 時清理 blob；匯入 service 不接受 nested transaction。
-- **第 3 波**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴本 PR 定稿 DOM-R84，及 #922 schema／migration／GET/PUT、#923 專案設定頁已實際落地；T9-A（列表／表單 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。
+- **R1 切片（v0.7.3）**：T11 依賴已合併的 #913 查詢服務與本 PR RPT-R22，獨立提供只讀來源 adapter 與前端暫存選取／摘要。權限暫用 `inspection_result.read` 是協調者判斷（非負責人裁定）；照片影像仍由 Evidence 端點另外驗 `evidence.read`。T11 不建立 Report、ReportSelection 或檔案，也不需 migration。
+- **第 3 波及後續**：T6（DOCX renderer）依賴 T3 與 R08 欄位目錄；T7-A（公司角色映射）依賴本 PR 定稿 DOM-R84，及 #922 schema／migration／GET/PUT、#923 專案設定頁已實際落地；T9-A（後續列表／表單與完整持久化勾選 UI）依 T1/T3 凍結 API 契約及替身先行；T9-B（樣板 UI）依賴 T4。T9-A 列表與表單子檔、T9-B 樣板子檔，以及 T6/T7-A 的責任檔案互斥；T9-A 不等待 T2/PDF。R1 T11 僅負責其表列檔案，不提前實作 R2～R5。
 - **第 4 波**：T2 串接 API/pipeline，依賴 T1、T3、T5、T6；核發與來源 revision/hash 的共同鎖或 CAS 契約由 T2 與 T7-B 共同驗收，來源側參與時列入 T7-B 的工作範圍。
 - **第 5 波**：僅 T7-B（照片引用守門），依賴 T2。
 - **第 6 波**：T10 預覽、下載及核發 UI 等 T2/T5/T6 的 PDF/API 穩定後進行。
@@ -94,6 +96,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC20～AC22 | Company 角色候選、API 權限代碼及列版／樣板／取消草稿 UI 對照 spec 驗收條件。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
 | RPT-AC24 | 初版取消後以原編號建立新 series_id 的 REV.1，舊系列 tombstone 保留且不可恢復；並行保留同編號被拒；新版取消仍於原系列從 REV.2 遞增至 REV.3，確認編號保留及照片引用分別釋放。 |
+| RPT-AC25 | 後端 `tests/api/test_report_preview.py` 驗證 Admin／真實 `inspection_result.read` 成員／缺權限者、跨專案拒絕、DRAFT guard、UTC日期範圍與逆區間拒絕、唯讀 DTO 不含 storage key、Evidence URL 繼續受 `evidence.read` 守門、照片 metadata 去重；前端 `ReportPreviewPage.test.tsx`、`api.test.ts`、`ProjectSectionShell.test.tsx` 與 `ProjectHomePage.test.tsx` 驗證頁籤可見性與直接路由拒絕、空報告新增／返回、篩選競態、暫存勾選、不可選原因、RPT-R04 禁止混層級與混層全選、摘要、照片唯讀檢視、精確空狀態／停用產生按鈕；另以真實 app 375px 與 1280／1440px 淺／深色走查。 |
 
 ## 考慮過但沒採用的做法
 

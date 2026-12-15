@@ -269,7 +269,6 @@ describe('product route metadata', () => {
       [ROUTES.adminCompanies, '/companies'],
       [ROUTES.adminCompanyNew, '/companies/new'],
       [ROUTES.adminCompanyDetail, '/companies/c1'],
-      [ROUTES.adminWorkCategories, '/work-categories'],
       [ROUTES.adminRoleNew, '/roles/new'],
       [ROUTES.adminRoleDetail, '/roles/r1'],
       [ROUTES.adminRoleEdit, '/roles/r1/edit'],
