@@ -63,10 +63,9 @@ describe('SUP-AC18：手冊首頁', () => {
       'role-field',
       'page-tasks',
       'page-report-selection',
+      'page-report-download',
     ])
-    expect(
-      manual.filter((page) => page.draft).map((page) => page.slug),
-    ).toEqual(['page-report-download'])
+    expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
     expect(
       within(tabs)
@@ -110,6 +109,7 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/role-field',
       '/support/manual/page-tasks',
       '/support/manual/page-report-selection',
+      '/support/manual/page-report-download',
     ])
   })
 

@@ -19,6 +19,8 @@ import {
   type ReportPreviewItem,
   type ReportPreviewPhoto,
 } from './api'
+import ReportGenerationStatus from './ReportGenerationStatus'
+import { useReportGeneration } from './useReportGeneration'
 import './ReportPreviewPage.css'
 
 const EMPTY_FILTERS: ReportPreviewFilters = {}
@@ -43,9 +45,17 @@ function summarize(items: SelectableItem[]) {
   }
 }
 
-/** 專案報告 R1：在前端暫存勾選，僅讀取來源且不建立草稿。 */
-export default function ReportPreviewPage() {
+/**
+ * 專案報告頁：在前端暫存勾選，按「產生報告」才送出並建立一份預覽。
+ * `canGenerate` 與後端產製端點的授權一致（project_inspection_item.edit）。
+ */
+export default function ReportPreviewPage({
+  canGenerate = false,
+}: {
+  canGenerate?: boolean
+}) {
   const { projectId = '' } = useParams()
+  const generation = useReportGeneration(projectId)
   const [choosing, setChoosing] = useState(false)
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
@@ -123,6 +133,7 @@ export default function ReportPreviewPage() {
     [items],
   )
   const totals = summarize(items)
+  const generating = generation.run.phase === 'generating'
   const eligibleItems = items.filter((item) => item.eligible)
   const levels = new Set(eligibleItems.map((item) => item.inspection_level))
   const canSelectAll = levels.size <= 1
@@ -227,6 +238,7 @@ export default function ReportPreviewPage() {
         <p className="report-preview-empty-state">
           還沒有報告。先勾選要放進報告的查核項目。
         </p>
+        <ReportGenerationStatus generation={generation} />
       </section>
     )
   }
@@ -426,17 +438,31 @@ export default function ReportPreviewPage() {
           </dl>
         </aside>
       </div>
-      <button
-        aria-describedby="report-generate-help"
-        className="report-preview-generate"
-        disabled
-        type="button"
-      >
-        產生報告
-      </button>
-      <span className="report-preview-generate-help" id="report-generate-help">
-        下一版開放產生 DOCX／PDF
-      </span>
+      <div className="report-preview-generate-row">
+        <button
+          aria-busy={generating}
+          aria-describedby="report-generate-help"
+          className="report-preview-generate"
+          disabled={!canGenerate || totals.items === 0 || generating}
+          onClick={() =>
+            void generation.generate(items.filter((item) => item.selected))
+          }
+          type="button"
+        >
+          {generating ? '產生中…' : '產生報告'}
+        </button>
+        <span
+          className="report-preview-generate-help"
+          id="report-generate-help"
+        >
+          {!canGenerate
+            ? '你在這個專案沒有產生報告的權限，需要的話請洽專案管理人。'
+            : totals.items === 0
+              ? '先勾選至少一個查核項目。'
+              : '用內建示範樣板產生預覽，DOCX 與 PDF 會一起產出。'}
+        </span>
+      </div>
+      <ReportGenerationStatus generation={generation} />
       {photo && (
         <PhotoDialog
           onClose={() => setPhoto(null)}

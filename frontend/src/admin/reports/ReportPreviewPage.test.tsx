@@ -11,9 +11,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError, SERVER_ERROR_MESSAGE } from '../../http'
 import ReportPreviewPage from './ReportPreviewPage'
-import { getReportPreviewSources, type ReportPreviewItem } from './api'
+import {
+  generateReport,
+  getReportPreviewSources,
+  type ReportPreviewItem,
+} from './api'
 
-vi.mock('./api', () => ({ getReportPreviewSources: vi.fn() }))
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  getReportPreviewSources: vi.fn(),
+  generateReport: vi.fn(),
+}))
 
 const source = (
   id: string,
@@ -39,6 +47,8 @@ const source = (
       sequence: Number(id),
       title: '鋼筋位置',
       instruction: '確認間距',
+      result_id: `result-${id}`,
+      measurement_ids: [`measurement-${id}`],
       judgment: 'PASS',
       severity: null,
     },
@@ -61,7 +71,7 @@ const initialItems = [
   source('4'),
 ]
 
-function page(projectId = 'project-1') {
+function page(projectId = 'project-1', canGenerate = false) {
   return (
     <MemoryRouter
       key={projectId}
@@ -70,7 +80,7 @@ function page(projectId = 'project-1') {
       <Routes>
         <Route
           path="/projects/:projectId/reports"
-          element={<ReportPreviewPage />}
+          element={<ReportPreviewPage canGenerate={canGenerate} />}
         />
       </Routes>
     </MemoryRouter>
@@ -135,12 +145,18 @@ describe('ReportPreviewPage', () => {
     expect(
       screen.getByText('此項目待重查，完成複查後即可選取。'),
     ).toBeVisible()
+    // 沒有產製權限：維持停用，並說明原因（不是「下一版」）。
     expect(screen.getByRole('button', { name: '產生報告' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '產生報告' })).toHaveAttribute(
       'aria-describedby',
       'report-generate-help',
     )
-    expect(screen.getByText('下一版開放產生 DOCX／PDF')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '你在這個專案沒有產生報告的權限，需要的話請洽專案管理人。',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/下一版開放產生/)).not.toBeInTheDocument()
   })
 
   it('sends every applied filter and keeps selection until filters are applied', async () => {
@@ -422,6 +438,8 @@ describe('ReportPreviewPage', () => {
       sequence,
       title: `項次 ${sequence}`,
       instruction: '確認內容',
+      result_id: null,
+      measurement_ids: [],
       judgment: 'PASS',
       severity: null,
     }))
@@ -546,5 +564,221 @@ describe('ReportPreviewPage', () => {
       {},
       expect.any(AbortSignal),
     )
+  })
+})
+
+describe('ReportPreviewPage generation', () => {
+  const generated = {
+    report_id: 'report-1',
+    attempt_id: 'attempt-1',
+    status: 'PENDING_ISSUE',
+    snapshot_sha256: 'abc',
+    downloads: {
+      docx: '/api/v1/projects/project-1/reports/report-1/preview.docx',
+      pdf: '/api/v1/projects/project-1/reports/report-1/preview.pdf',
+    },
+  }
+
+  afterEach(() => {
+    document.head.querySelector('meta[name="inspectflow-base-path"]')?.remove()
+  })
+
+  beforeEach(() => {
+    vi.mocked(getReportPreviewSources).mockReset()
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: initialItems,
+    })
+    vi.mocked(generateReport).mockReset()
+  })
+
+  async function openAndSelect(canGenerate = true) {
+    render(page('project-1', canGenerate))
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+  }
+
+  const generateButton = () => screen.getByRole('button', { name: /^產生/ })
+
+  async function failWith(error: HttpError) {
+    vi.mocked(generateReport).mockRejectedValue(error)
+    await openAndSelect()
+    fireEvent.click(generateButton())
+    return screen.findByRole('alert')
+  }
+
+  it('keeps the button off until something is selected', async () => {
+    await openAndSelect()
+    expect(generateButton()).toBeEnabled()
+    expect(
+      screen.getByText('用內建示範樣板產生預覽，DOCX 與 PDF 會一起產出。'),
+    ).toBeVisible()
+    fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+    expect(generateButton()).toBeDisabled()
+    expect(screen.getByText('先勾選至少一個查核項目。')).toBeVisible()
+  })
+
+  it('posts every layer of the checked items, once, while generating', async () => {
+    let finish!: (value: typeof generated) => void
+    vi.mocked(generateReport).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    await openAndSelect()
+    fireEvent.click(generateButton())
+    fireEvent.click(generateButton())
+    expect(generateReport).toHaveBeenCalledTimes(1)
+    expect(generateReport).toHaveBeenCalledWith('project-1', [
+      {
+        selection_type: 'inspection_item',
+        source_record_id: '1',
+        selected: true,
+      },
+      {
+        selection_type: 'inspection_point',
+        source_record_id: 'point-1',
+        selected: true,
+      },
+      {
+        selection_type: 'result',
+        source_record_id: 'result-1',
+        selected: true,
+      },
+      {
+        selection_type: 'measurement',
+        source_record_id: 'measurement-1',
+        selected: true,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'photo-shared',
+        selected: true,
+      },
+    ])
+    // 產生中：按鈕停用並標示忙碌，旁邊有進度說明。
+    const busy = screen.getByRole('button', { name: '產生中…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('產生中')
+    await act(async () => finish(generated))
+    expect(screen.queryByText(/產生中…已等/)).not.toBeInTheDocument()
+    expect(generateButton()).toBeEnabled()
+  })
+
+  it('shows the preview with watermark wording and base-path download links', async () => {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = '/inspectflow'
+    document.head.append(meta)
+    vi.mocked(generateReport).mockResolvedValue(generated)
+    await openAndSelect()
+    fireEvent.click(generateButton())
+    const result = await screen.findByRole('region', { name: '預覽已產生' })
+    expect(result).toHaveTextContent('預覽 PREVIEW')
+    expect(result).toHaveTextContent('不是正式報告')
+    expect(result).toHaveTextContent('同一份報告的「重新產生」下一版開放')
+    expect(
+      within(result).getByRole('link', { name: '下載 DOCX 預覽' }),
+    ).toHaveAttribute(
+      'href',
+      '/inspectflow/api/v1/projects/project-1/reports/report-1/preview.docx',
+    )
+    expect(
+      within(result).getByRole('link', { name: '下載 PDF 預覽' }),
+    ).toHaveAttribute(
+      'href',
+      '/inspectflow/api/v1/projects/project-1/reports/report-1/preview.pdf',
+    )
+    // 不用 download 屬性；交給瀏覽器依回應標頭處理。
+    expect(
+      within(result).getByRole('link', { name: '下載 DOCX 預覽' }),
+    ).not.toHaveAttribute('download')
+    expect(result.textContent).not.toMatch(/R[234]/)
+  })
+
+  it('keeps the earlier preview when a later attempt fails', async () => {
+    vi.mocked(generateReport).mockResolvedValueOnce(generated)
+    await openAndSelect()
+    fireEvent.click(generateButton())
+    await screen.findByRole('region', { name: '預覽已產生' })
+    vi.mocked(generateReport).mockRejectedValueOnce(
+      new HttpError(409, 'report.source_changed'),
+    )
+    fireEvent.click(generateButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '資料剛被修改，請重新產生。',
+    )
+    expect(screen.getByRole('region', { name: '預覽已產生' })).toBeVisible()
+    expect(generateButton()).toBeEnabled()
+  })
+
+  it('says how long to wait when the server is busy', async () => {
+    const error = new HttpError(429, 'report.generation_busy')
+    error.retryAfterSeconds = 15
+    expect(await failWith(error)).toHaveTextContent('請等 15 秒後再按')
+    expect(generateButton()).toBeEnabled()
+  })
+
+  it('maps the two 409 codes', async () => {
+    expect(
+      await failWith(new HttpError(409, 'report.source_changed')),
+    ).toHaveTextContent('資料剛被修改，請重新產生。')
+  })
+
+  it('maps superseded attempts', async () => {
+    expect(
+      await failWith(new HttpError(409, 'report.attempt_superseded')),
+    ).toHaveTextContent('等太久，已被系統收回，請重新產生。')
+  })
+
+  it('lists the missing photos by where they belong', async () => {
+    const alert = await failWith(
+      new HttpError(422, 'request.validation_failed', {
+        code: 'PHOTO_UNAVAILABLE',
+        photo_ids: ['photo-shared', 'unknown-photo-id'],
+      }),
+    )
+    expect(alert).toHaveTextContent('有照片讀不到或已損壞')
+    const rows = within(alert).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('查核項目 1：項次 1 的照片')
+    expect(rows[1]).toHaveTextContent('照片 unknown-')
+  })
+
+  it.each([
+    ['PDF_CONVERSION_UNAVAILABLE', '無法轉成 PDF'],
+    ['PDF_CONVERSION_FAILED', '轉成 PDF 時失敗'],
+    ['STORAGE_UNAVAILABLE', '檔案暫時存不進去'],
+    ['INVALID_TEMPLATE', '內建報告樣板有問題'],
+    ['GENERATION_FAILED', '產生報告時發生錯誤'],
+  ])('explains the 503 failure %s and allows a retry', async (code, text) => {
+    const alert = await failWith(
+      new HttpError(503, 'server.temporarily_unavailable', { code }),
+    )
+    expect(alert).toHaveTextContent(text)
+    expect(alert).toHaveTextContent('沒有產出任何檔案')
+    expect(generateButton()).toBeEnabled()
+  })
+
+  it('falls back to the shared messages for other failures', async () => {
+    expect(
+      await failWith(new HttpError(403, 'permission.denied')),
+    ).toHaveTextContent('你沒有權限執行這項操作。')
+  })
+
+  it('never offers generation without the edit permission', async () => {
+    await openAndSelect(false)
+    expect(generateButton()).toBeDisabled()
+    fireEvent.click(generateButton())
+    expect(generateReport).not.toHaveBeenCalled()
+  })
+
+  it('keeps the preview links when going back to the report landing', async () => {
+    vi.mocked(generateReport).mockResolvedValue(generated)
+    await openAndSelect()
+    fireEvent.click(generateButton())
+    await screen.findByRole('region', { name: '預覽已產生' })
+    fireEvent.click(screen.getByRole('button', { name: '返回報告' }))
+    expect(screen.getByRole('region', { name: '預覽已產生' })).toBeVisible()
   })
 })

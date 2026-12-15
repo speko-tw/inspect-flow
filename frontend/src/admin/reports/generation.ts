@@ -1,0 +1,171 @@
+import {
+  errorDetailStrings,
+  HttpError,
+  httpErrorMessage,
+  outageErrorMessage,
+} from '../../http'
+import type { ReportPreviewItem, ReportSelectionEntry } from './api'
+
+/** 後端單次請求的勾選筆數上限（RPT-R23）；超過會回 422。 */
+export const MAX_SELECTIONS = 10_000
+
+/**
+ * 把「勾選的查核項目」展開成後端要的逐層勾選：項目、全部項次、
+ * 各項次的判定結果與量測、全部可選的照片。
+ *
+ * 後端只收有明列的層級，沒列的層級不會進報告；R1 摘要數字（項次、
+ * 判定、照片）算的就是整個項目，所以這裡整個項目全選。
+ */
+export function buildSelections(
+  items: ReportPreviewItem[],
+): ReportSelectionEntry[] {
+  const entries: ReportSelectionEntry[] = []
+  const add = (
+    selection_type: ReportSelectionEntry['selection_type'],
+    source_record_id: string,
+  ) => entries.push({ selection_type, source_record_id, selected: true })
+  for (const item of items) {
+    add('inspection_item', item.id)
+    const pointIds = new Set(item.points.map((point) => point.id))
+    for (const point of item.points) {
+      add('inspection_point', point.id)
+      if (point.result_id) {
+        add('result', point.result_id)
+        for (const measurementId of point.measurement_ids) {
+          add('measurement', measurementId)
+        }
+      }
+    }
+    for (const photo of item.photos) {
+      // 後端規定：非總覽照片必須連到已勾選的項次，否則整批 422。
+      // 沒連到任何項次的照片（如複查補拍）不放進報告。
+      if (
+        photo.overview ||
+        photo.point_ids.some((pointId) => pointIds.has(pointId))
+      ) {
+        add('evidence', photo.id)
+      }
+    }
+  }
+  return entries
+}
+
+/** 照片 id → 使用者看得懂的位置說明，用於「哪些照片有問題」。 */
+export function photoLabels(items: ReportPreviewItem[]): Map<string, string> {
+  const labels = new Map<string, string>()
+  for (const item of items) {
+    const sequenceById = new Map(
+      item.points.map((point) => [point.id, point.sequence]),
+    )
+    for (const photo of item.photos) {
+      const sequences = photo.point_ids
+        .map((pointId) => sequenceById.get(pointId))
+        .filter((value): value is number => value !== undefined)
+        .sort((left, right) => left - right)
+      const where = photo.overview
+        ? '總覽照片'
+        : sequences.length
+          ? `項次 ${sequences.join('、')} 的照片`
+          : '照片'
+      labels.set(photo.id, `${item.title}：${where}`)
+    }
+  }
+  return labels
+}
+
+/** 產生失敗時要顯示的文字；`photos` 非空時要逐張列出。 */
+export interface GenerationFailure {
+  message: string
+  photos: string[]
+}
+
+function detailsCode(details: unknown): string | undefined {
+  return details && typeof details === 'object' && 'code' in details
+    ? String((details as { code: unknown }).code)
+    : undefined
+}
+
+function detailsPhotoIds(details: unknown): string[] {
+  if (!details || typeof details !== 'object' || !('photo_ids' in details)) {
+    return []
+  }
+  const ids = (details as { photo_ids: unknown }).photo_ids
+  return Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === 'string')
+    : []
+}
+
+const NO_FILE_NOTE = '本次沒有產出任何檔案。'
+
+// 503 的 details.code 是後端的產製失敗分類（RPT-R23）。
+const RETRY_NOTE = '可以再試一次；一直失敗請聯絡系統管理員。'
+const TEMPLATE_BROKEN = `內建報告樣板有問題，${NO_FILE_NOTE}請聯絡系統管理員。`
+const SERVER_FAILURE_MESSAGES: Record<string, string> = {
+  PDF_CONVERSION_UNAVAILABLE:
+    `這台伺服器目前無法轉成 PDF，${NO_FILE_NOTE}` +
+    '稍後可以再試一次；一直失敗請聯絡系統管理員。',
+  PDF_CONVERSION_FAILED: `轉成 PDF 時失敗，${NO_FILE_NOTE}${RETRY_NOTE}`,
+  STORAGE_UNAVAILABLE: `檔案暫時存不進去，${NO_FILE_NOTE}稍後再試一次。`,
+  INVALID_TEMPLATE: TEMPLATE_BROKEN,
+  TEMPLATE_MAPPING_MISMATCH: TEMPLATE_BROKEN,
+  GENERATION_FAILED: `產生報告時發生錯誤，${NO_FILE_NOTE}${RETRY_NOTE}`,
+}
+
+/** 把產生報告的錯誤轉成白話文字；各分支對應 RPT-R23 的失敗類型。 */
+export function describeGenerationError(
+  error: unknown,
+  labels: Map<string, string>,
+): GenerationFailure {
+  if (!(error instanceof HttpError)) {
+    return { message: httpErrorMessage(error), photos: [] }
+  }
+  const outage = outageErrorMessage(error)
+  if (outage) return { message: outage, photos: [] }
+  const code = detailsCode(error.details)
+
+  if (error.code === 'report.generation_busy') {
+    const wait = error.retryAfterSeconds
+    return {
+      message: wait
+        ? `目前同時有太多報告在產生，請等 ${wait} 秒後再按「產生報告」。`
+        : '目前同時有太多報告在產生，請稍等一會兒再按「產生報告」。',
+      photos: [],
+    }
+  }
+  if (error.code === 'report.source_changed') {
+    return { message: `資料剛被修改，請重新產生。${NO_FILE_NOTE}`, photos: [] }
+  }
+  if (error.code === 'report.attempt_superseded') {
+    return {
+      message: `這次產生等太久，已被系統收回，請重新產生。${NO_FILE_NOTE}`,
+      photos: [],
+    }
+  }
+  if (error.status === 422 && code === 'PHOTO_UNAVAILABLE') {
+    const ids = detailsPhotoIds(error.details)
+    return {
+      message:
+        '有照片讀不到或已損壞。系統不會用空白或替代圖補上，' +
+        `${NO_FILE_NOTE}請修復這些照片，或取消勾選含有它們的項目後再產生：`,
+      photos: ids.map((id) => labels.get(id) ?? `照片 ${id.slice(0, 8)}`),
+    }
+  }
+  if (error.status === 422 || error.status === 409) {
+    const details = errorDetailStrings(error.details)
+    return {
+      message: details.length
+        ? details.join('；')
+        : '選取的內容已經不符合產生條件，請重新整理後再選一次。',
+      photos: [],
+    }
+  }
+  if (error.status === 503 && code && SERVER_FAILURE_MESSAGES[code]) {
+    return { message: SERVER_FAILURE_MESSAGES[code], photos: [] }
+  }
+  return {
+    message: httpErrorMessage(error, {
+      fallback: '無法產生報告，請稍後再試。',
+    }),
+    photos: [],
+  }
+}
