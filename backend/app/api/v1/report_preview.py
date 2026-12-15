@@ -72,6 +72,19 @@ def _serialize_item(item: dict) -> dict:
             "sequence": point["sequence"],
             "title": point["title"],
             "instruction": point["instruction"],
+            # R2 產製要逐層明列 result／measurement 的勾選（RPT-R03），
+            # 前端只能從這份唯讀來源取得 id；只給 id，不給 storage 位址。
+            "result_id": (
+                point["result"]["id"] if point["result"] is not None else None
+            ),
+            "measurement_ids": [
+                measurement["id"]
+                for measurement in (
+                    point["result"]["measurements"]
+                    if point["result"] is not None
+                    else []
+                )
+            ],
             "judgment": (
                 point["result"]["outcome"]
                 if point["result"] is not None

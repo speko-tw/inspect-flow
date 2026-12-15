@@ -1,3 +1,4 @@
+import { withBasePath } from '../../basePath'
 import { request } from '../../http'
 
 /** 報告預覽中單一查核項次的唯讀判定資料。 */
@@ -6,6 +7,10 @@ export interface ReportPreviewPoint {
   sequence: number
   title: string
   instruction: string
+  /** 此項次的判定結果 id；尚未判定為 null。產生報告時要逐層勾選。 */
+  result_id: string | null
+  /** 判定結果底下的量測 id；產生報告時要逐層勾選。 */
+  measurement_ids: string[]
   judgment: 'PASS' | 'FAIL' | 'NA' | null
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
 }
@@ -68,4 +73,44 @@ export async function getReportPreviewSources(
   return request(`/projects/${projectId}/report-preview/sources${suffix}`, {
     signal,
   })
+}
+
+/** 產生報告時送出的單一來源勾選（對應後端 RPT-R03 的逐層勾選）。 */
+export interface ReportSelectionEntry {
+  selection_type:
+    | 'inspection_item'
+    | 'inspection_point'
+    | 'result'
+    | 'measurement'
+    | 'evidence'
+  source_record_id: string
+  selected: boolean
+}
+
+/** 產生成功的回應；`downloads` 是不含部署前綴的預覽檔路徑。 */
+export interface GeneratedReport {
+  report_id: string
+  attempt_id: string
+  status: string
+  snapshot_sha256: string
+  downloads: { docx: string; pdf: string }
+}
+
+/** 送出勾選，產生一份新的預覽報告（內建 DEMO 樣板）。 */
+export function generateReport(
+  projectId: string,
+  selections: ReportSelectionEntry[],
+): Promise<GeneratedReport> {
+  return request(`/projects/${projectId}/reports:generate`, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  })
+}
+
+/**
+ * 預覽檔下載網址。後端回的是不含前綴的路徑，連結由瀏覽器直接開啟、
+ * 不經 http.ts，所以要自己補部署子路徑（DPL-R09）。
+ */
+export function previewDownloadUrl(path: string): string {
+  return withBasePath(path)
 }
