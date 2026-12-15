@@ -340,6 +340,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "template_suggestion.returned",
         "template_suggestion.approved",
         "template_suggestion.withdrawn",
+        "report.generation_failed",
     }
     project_entities = {
         "evidence",
@@ -351,6 +352,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "inspection_result",
         "project_inspection_item",
         "template_suggestion",
+        "report",
     }
     actual = {
         event_type

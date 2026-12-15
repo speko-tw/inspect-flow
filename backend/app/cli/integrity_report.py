@@ -134,19 +134,24 @@ def _simple_refs(
     column: str,
     digest_column: str | None = None,
     *,
+    size_column: str | None = None,
     nullable: bool = True,
 ) -> list[tuple]:
     columns = _columns(connection, table)
     if not {"id", column} <= columns:
         return []
+    size = size_column if size_column and size_column in columns else None
     digest = (
         digest_column if digest_column and digest_column in columns else None
     )
+    size_value = size or "NULL"
+    digest_value = digest or "NULL"
     where = f" WHERE {column} IS NOT NULL" if nullable else ""
     rows = connection.execute(
-        f"SELECT id, {column}, {digest or 'NULL'} FROM {table}{where}"
+        f"SELECT id, {column}, {size_value}, {digest_value} "
+        f"FROM {table}{where}"
     )
-    return [(table, column, r[0], r[1], None, r[2], True) for r in rows]
+    return [(table, column, r[0], r[1], r[2], r[3], True) for r in rows]
 
 
 def _collect_references(
@@ -158,7 +163,11 @@ def _collect_references(
     raw += _simple_refs(connection, "companies", "logo_key", "logo_digest")
     for prefix in ("preview_docx", "preview_pdf", "issued_docx", "issued_pdf"):
         raw += _simple_refs(
-            connection, "reports", f"{prefix}_storage_key", f"{prefix}_sha256"
+            connection,
+            "reports",
+            f"{prefix}_storage_key",
+            f"{prefix}_sha256",
+            size_column=f"{prefix}_byte_size",
         )
     raw += _simple_refs(
         connection,
@@ -167,7 +176,18 @@ def _collect_references(
         nullable=False,
     )
     raw += _simple_refs(
-        connection, "report_photo_references", "report_storage_key"
+        connection,
+        "report_photo_blobs",
+        "storage_key",
+        "sha256",
+        size_column="byte_size",
+        nullable=False,
+    )
+    raw += _simple_refs(
+        connection,
+        "report_photo_references",
+        "report_storage_key",
+        "source_sha256",
     )
     refs: list[_Ref] = []
     invalid: list[dict[str, Any]] = []
