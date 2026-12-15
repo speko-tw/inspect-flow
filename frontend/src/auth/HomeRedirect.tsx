@@ -5,8 +5,11 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
+import AuthLayout from './AuthLayout'
+import { Notice } from '../ui/Notice'
+
 import { fetchCurrentUser } from './api'
-import { landingPath } from './landing'
+import { resolveLandingPath } from './landing'
 
 type Status =
   { kind: 'loading' } | { kind: 'error' } | { kind: 'redirect'; to: string }
@@ -19,11 +22,11 @@ export default function HomeRedirect() {
     let cancelled = false
 
     fetchCurrentUser()
-      .then((user) => {
+      .then(async (user) => {
         if (!cancelled) {
           setStatus({
             kind: 'redirect',
-            to: user === null ? '/login' : landingPath(user),
+            to: user === null ? '/login' : await resolveLandingPath(user),
           })
         }
       })
@@ -44,7 +47,13 @@ export default function HomeRedirect() {
   }
 
   if (status.kind === 'error') {
-    return <p role="alert">無法確認登入狀態，請稍後再試。</p>
+    return (
+      <AuthLayout title="無法確認登入狀態">
+        <Notice variant="error" autoReveal={false}>
+          無法確認登入狀態，請稍後再試。
+        </Notice>
+      </AuthLayout>
+    )
   }
 
   // 把進來時帶的 state（例如變更密碼成功的 `notice`）轉給落點頁。

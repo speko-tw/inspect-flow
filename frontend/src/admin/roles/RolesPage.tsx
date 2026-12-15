@@ -332,7 +332,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
           name: name.trim(),
           permission_codes: selected,
         })
-        saved(created.id, `已建立角色「${created.name}」。`)
+        saved(created.id, `已新增角色「${created.name}」。`)
         return
       }
       // 後端拒絕沒有實際變更的更新，所以只送有變的欄位。
@@ -569,7 +569,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
               id="creator-role-panel"
             >
               <h2 id="creator-role-heading">新專案預設角色</h2>
-              <p>新專案會把這個角色指派給負責建立專案的人。</p>
+              <p>新增專案時會把這個角色指派給專案負責人。</p>
               <label>
                 新專案預設角色
                 <select
@@ -617,7 +617,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
             value={role.is_assignable ? '是' : '否'}
           />
           <InfoRow
-            label="外部協作帳號可用"
+            label="外部協作人員可用"
             value={role.is_external_allowed ? '是' : '否'}
           />
           <h2>權限（共 {role.permission_codes.length} 項）</h2>
@@ -737,7 +737,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
               <legend>權限</legend>
               {editing?.id === creatorRoleId && (
                 <p className="field-hint">
-                  這是新專案預設角色，必須保留「檢視專案」「調整專案」「管理專案成員與其角色」三項權限。
+                  這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。
                 </p>
               )}
               <p className="field-hint">
@@ -849,7 +849,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
                   非管理者可指派
                 </label>
                 <p className="field-hint">
-                  勾選後，具「管理專案成員與其角色」權限的專案成員也能把這個角色指派給別人；不勾選就只有系統管理者能指派。
+                  勾選後，具「管理專案成員與其角色」權限的專案成員也能把這個角色指派給別人；不勾選就只有系統管理員能指派。
                 </p>
                 <label>
                   <input
@@ -866,7 +866,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
                     }
                     type="checkbox"
                   />
-                  外部協作帳號可用
+                  外部協作人員可用
                 </label>
                 <p className="field-hint">
                   勾選後，外部協作人員（業主代表、監造等）可以被指派這個角色；角色內的權限必須全部開放給外部人員。
@@ -875,7 +875,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
             )}
             {mode === 'new' && (
               <p className="field-hint">
-                建立後，可以在「修改角色」設定指派範圍。
+                新增後，可以在「修改角色」設定指派範圍。
               </p>
             )}
             {(fieldError?.field === 'assignable' ||
@@ -899,7 +899,7 @@ function RoleScreen({ mode, roleId }: { mode: RoleMode; roleId: string }) {
                 className="btn-primary"
                 disabled={saving || loading || locked}
               >
-                {editing ? '儲存角色' : '建立角色'}
+                {editing ? '儲存角色' : '新增角色'}
               </FormSubmitButton>
             </div>
             {pending && (

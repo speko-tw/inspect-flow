@@ -97,7 +97,7 @@
 | ALG-R24 | 事件目錄**必須**以 `project_scoped` 標記具專案脈絡的事件（包含 `project.*`）；一般與獨立交易寫入入口收到這類事件但未提供 `project_id` 時**必須**在寫入或延後寫入前拒絕。寫入時**必須**將事件當下的專案 UUID 寫入 `AuditLog.project_id`：`project.*` 取該專案本身的 UUID；已登記的 `project_member.*`、`project_zone.*`、`inspection_task.*`、`project_inspection_item.*` 取其所屬專案，`template_item.created_from_project` 取來源專案；日後登記的 Plan／Task 事件若具專案脈絡，須標 `project_scoped` 並填入。無專案脈絡的 `role.*`、`user.*` 等寫空值。刪除或修改事件即使 `before`／`after` 未列 `project_id`，仍須從被操作資料的所屬專案取得。帶 `project_id` 篩選只回欄位相符的紀錄，排除空值；不帶時回全部。既有紀錄不回填，歷史事件的 `project_id` 為空，無法由專案篩選找回 | 必須 | 規格設計（非負責人裁定）：為 [ALG-Q2](#alg-q2) 的專案篩選建立明確、可索引且不依賴已刪除 entity 的依據；不回填避免猜測歷史事件的專案歸屬 | ALG-AC18 |
 | ALG-R25 | `User.is_active` 改變（停用或啟用）成功時，**必須**在同一個交易裡寫恰好一筆 `user.active_changed`；改前改後相同不寫；被拒絕（例如停用最後一位 Admin、內建 `admin`）不寫。經由停用公司而一併停用的人員，逐人各寫一筆（DOM-R33）。重新啟用時，事件另記下 Admin 勾選的恢復項目與被移除的項目（含模組委派，DOM-R67），未勾選而被收回與移除的項目另依各自事件（`module_permission.revoked`、`module_delegation.revoked`、`project_member.removed`）在同一交易寫稽核；外部協作人員的自動停用是系統事件，到期只寫一次（DOM-R75） | 必須 | 負責人裁定（[#538 第 5 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 23 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）（補停用與啟用稽核事件、重新啟用前勾選確認）；「恰好一筆」比照 ALG-R14；逐人各寫與恢復項目的記錄方式是規格設計（非負責人裁定） | ALG-AC19 |
 | ALG-R26 | 事件目錄**必須**包含[模組權限事件](#模組權限事件)；DOM-R59～DOM-R64 的每一種變更成功時，**必須**在同一個交易裡寫恰好一筆對應事件，授權事件含 `source`；變更被拒絕、回滾或冪等（重複授予、重複收回）時**不得**留下紀錄。套用權限組合只寫 `permission_bundle.applied` 一筆，整組被拒絕時不寫；自動蘊含的授權（`project.create` 一併授予 `project.use`）各寫一筆 | 必須 | 負責人裁定（[#538 第 8 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 13 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）、負責人裁定（[#538 第 19 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）（模組權限與委派的授予、收回都寫稽核、開設專案蘊含可使用、套用組合逐項驗權）；權限組合與建立者角色設定的事件、套用組合只寫一筆、標示授權來源是規格設計（非負責人裁定）（兩位專家審查建議）；比照 [KD-29](../../intents/03-decisions-and-stack.md#kd-29) 與刪除角色只寫一筆（ALG-R14） | ALG-AC20、ALG-AC21 |
-| ALG-R27 | 初始化指令的預建資料（三個專案角色、建立者角色設定、三組預設權限組合，DOM-R68）與改造 migration 的資料轉換（`template_admin` 轉為 `template.manage`、既有成員回填「可使用」，`source = backfill`）**不寫**稽核紀錄，與初始化指令同樣屬於系統搬遷、不含任何人工授權（ALG-R12）；轉換前後的有效權限比對由改造任務驗收（DOM-AC63、AUT-AC74）；回填的授權靠 `source` 欄位追溯 | 必須 | 負責人裁定（[#538 第 14 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）（回填只寫在 migration、以自動化測試驗證）；不寫稽核與以 `source` 追溯是規格設計（非負責人裁定）（比照 ALG-R12 的初始化規則）；見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69) | ALG-AC22 |
+| ALG-R27 | 初始化指令的預建資料（三個專案角色、建立者角色設定、三組預設權限組合，DOM-R68）與一般改造 migration 資料轉換（`template_admin` 轉為 `template.manage`、既有成員回填「可使用」，`source = backfill`）**不寫**稽核紀錄，與初始化指令同樣屬於系統搬遷、不含任何人工授權（ALG-R12）；但 #1064 依負責人決定，僅對名稱、`is_assignable`、`is_external_allowed` 與完整舊版權限集合完全相符的三個舊版預設角色補權時，每個被修改角色**必須**寫一筆 `role.updated`，`before`／`after` 各記完整 `permission_codes` 集合，操作者為 `is_system = true` 的系統使用者；若存在待補角色但找不到系統使用者，migration 必須失敗且回滾，不可留下無稽核的權限修改；沒有待補角色時不需系統使用者。其他回填仍不寫稽核；其授權靠 `source` 欄位追溯 | 必須 | 一般初始化與回填依負責人裁定（[#538 第 14 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）；預建角色補權及逐角色稽核依[負責人決定第一批](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)；見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69) | ALG-AC22、ALG-AC33 |
 | ALG-R28 | 專案事件（[專案事件](#專案事件)）：新增專案**必須**在同一交易寫 `project.created`，修改專案基本欄位**必須**在同一交易寫 `project.updated`；指派被 DOM-R70 或 DOM-R72 擋下、授權被 DOM-R62 或 DOM-R63 拒絕時，後端**必須**分別寫 `project_member.assignment_denied`、`module_permission.grant_denied`，且在獨立交易寫入，使請求失敗後仍保留，這是 ALG-R14「被拒絕不留紀錄」的唯一例外 | 必須 | 負責人裁定（[#538 第 18 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09）（後端擋下違規並寫稽核）；`project.created`、`project.updated`、獨立交易的做法與授權拒絕事件是規格設計（非負責人裁定）（兩位專家審查建議） | ALG-AC23、ALG-AC24 |
 | ALG-R29 | **操作者身分快照**：每筆稽核紀錄**必須**保存寫入當下的操作者身分快照（欄位 `actor_snapshot`，文字，由寫入入口依操作者當下的姓名、外部協作人員標記與單位組成）：有 `name_zh` 的外部協作人員為「姓名．外部協作人員．單位」，沒有單位時為「外部協作人員（未填單位）」；有 `name_zh` 的內部人員為「姓名．單位」（沒有單位時只有姓名）；沒有 `name_zh` 時以 `username` 作為快照姓名，有單位仍依身分組成，有單位以外的缺項則省略（例如無姓名、無單位的外部帳號只保存 `username`）；日後人員資料變更不影響已寫入的快照；這是 ALG-R05 的欄位補充，新增一支 migration 加不可空值欄位（既有紀錄以當時 `created_by` 的現值回填一次），事件目錄不變 | 必須 | 負責人裁定（[#538 第 25 點](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-10）第 6 點：每筆紀錄保存寫入當下的身分快照；欄位名稱、組成方式與既有紀錄的回填是規格設計（非負責人裁定）；沒有姓名時以 `username` 作快照姓名並省略不存在的單位，依維護者決定（#580，2026-10-16） | ALG-AC25 |
 | ALG-R30 | 稽核查詢以 `created_at DESC, id DESC` 穩定分頁；為操作者與事件類型篩選，資料庫**必須**分別建立 `(created_by, created_at, id)` 與 `(event_type, created_at, id)` 複合索引。索引依實際查詢條件及排序設計；只新增或移除索引的 migration 不得重建 `audit_logs` | 必須 | 維護者決定（#624，2026-10-16）：依 `query_audit_events` 的篩選欄位與分頁排序新增複合索引 | ALG-AC29 |
@@ -327,18 +327,14 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 `company.report_profile_updated`（修改，entity_type `company`）與公司資料同交易；可記欄位：`tax_id`、`report_name`、`report_name_en`、`address`、`phone`、`fax`、`email`、`website`、`logo_digest`，皆可清空，依既有規則只記有變動欄位。Logo 摘要用於辨識更換，不含影像、儲存鍵或公開網址。操作者與時間沿用既有單一入口。範圍變更（負責人指示，2026-11-29，[#873](https://github.com/speko-tw/inspect-flow/issues/873)），同 PR 配合 domain-model DOM-R82。
 
 
-## 公司廠商資料事件（#1034）
+## 公司廠商資料事件（#1034、#1088）
 
 依 domain-model DOM-R89 登記，與資料同交易、無變動不寫（ALG-R09）。範圍變更（負責人指示，2026-12-13，[#1023](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)），同 PR 配合 domain-model DOM-AC89。
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before`／`after` 欄位 |
 |---|---|---|---|
-| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號或備註有變動（修改；欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks` |
-| `company.work_categories_updated` | 公司的工項類別集合改變（修改） | `company` | `work_category_codes`（代碼清單） |
+| `company.vendor_profile_updated` | 廠商代碼、ERP 廠商代號、備註或承接工項有變動（修改；選填欄位可清空，只記有變動者） | `company` | `vendor_code`、`erp_vendor_code`、`remarks`、`work_scope` |
 | `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
-| `work_category.created` | 新增工項類別 | `work_category` | 空值／`name`、`code`、`name_en`、`sort_order` |
-| `work_category.updated` | 修改工項類別（只記有變動者） | `work_category` | `name`、`code`、`name_en`、`sort_order` |
-| `work_category.deleted` | 刪除工項類別 | `work_category` | `name`、`code`、`name_en`、`sort_order`／空值 |
 
 聯絡窗口的手機與 Email 屬個資，`company.contacts_updated` **不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域；只改了遮罩看不出的部分時，該窗口那一行附「聯絡方式已變更」。此遮罩是協調者判斷（現行規格沒有個資稽核規則），非負責人裁定。
 
@@ -401,7 +397,8 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 | ALG-AC19 | 非 Admin 的使用者 U、已停用的 V、被停用公司 C 一併選中的兩位人員；U 有模組權限、專案成員身分與未完成任務 | 停用 U；對已啟用的 U 再次「啟用」；停用後重新啟用 U 並只勾選部分恢復項目；嘗試停用最後一位 Admin；停用公司 C 並一併停用兩位人員 | 停用與啟用各恰有一筆 `user.active_changed`（`before`、`after` 為 `is_active` 的前後值），重新啟用的事件另含恢復與移除的項目；重複啟用與被拒絕的停用不寫；一併停用的兩位人員各一筆 | ALG-R25 |
 | ALG-AC20 | Admin A；被委派 `template` 的 D；使用者 W；事件目錄已登記模組權限事件 | A 為 W 授予 `template.use` 與重複授予一次；A 授予 W `project.create`（自動蘊含 `project.use`）；D 收回後重複收回；A 指派 D 的委派後重複指派；A 收回委派；D 授予時看紀錄的 `created_by`；D 嘗試授予專案模組代碼與替自己授權（被拒絕） | 每次成功的授予、收回、委派指派與收回各恰有一筆對應事件，授權事件含 `source`；`project.create` 與蘊含的 `project.use` 各一筆；重複與被拒絕的操作不留紀錄；D 授予的紀錄 `created_by` 是 D；集合欄位為排序後的陣列 | ALG-R26 |
 | ALG-AC21 | Admin A；組合 B1（含三個代碼）；被委派 `template` 的 D；使用者 U（已有其中一個代碼）、U2（都沒有）、U3 | A 新增 B1、改名並修改內容、套用到 U、套用到 U2、再套用到已全數具備的 U2、D 套用含其他模組代碼的 B1 到 U3、刪除 B1 | 新增、修改、刪除各一筆 `permission_bundle.*`；套用到 U 只寫一筆 `permission_bundle.applied`，`permission_codes` 為 U 實際新增的兩個；套用到 U2 一筆含三個；再次套用不寫；D 的套用整組被拒絕、不寫；沒有任何逐項 `module_permission.granted` | ALG-R26 |
-| ALG-AC22 | 有 `system_role_assignment` 資料列與既有專案成員的資料庫（過渡期資料），以及空資料庫 | 執行初始化指令與 `template_admin` 轉換與回填 migration | 轉換前後每個人的有效權限一致，回填的權限 `source` 為 `backfill`；預建角色與組合建立；`audit_logs` 筆數不變；過渡期的 `system_role_assignment.*` 事件在 Admin 操作舊路由時仍照常寫入 | ALG-R27 |
+| ALG-AC22 | 有 `system_role_assignment` 資料列與既有專案成員的資料庫（過渡期資料），以及空資料庫 | 執行初始化指令與 `template_admin` 轉換與回填 migration | 轉換前後每個人的有效權限一致，回填的權限 `source` 為 `backfill`；預建角色與組合建立；此轉換與一般回填的 `audit_logs` 筆數不變（#1064 預設角色補權另依 ALG-AC33 驗證）；過渡期的 `system_role_assignment.*` 事件在 Admin 操作舊路由時仍照常寫入 | ALG-R27 |
+| ALG-AC33 | SQLite 與可用的 PostgreSQL 資料庫；三個預設角色分別處於 `c13b5e7a9d20` 快照與 0.6.x `make init` 快照；另有自訂角色、未知權限集合及無 `is_system` 使用者的待補角色 | 執行 #1064 migration；記錄遷移前後角色權限集合、角色欄位及 `audit_logs` | 六種已知舊集合只補缺碼到固定目標；自訂與未知集合完全不變；每個被補角色恰有一筆 `role.updated`，before／after 是完整排序權限碼集合，`created_by` 指向系統使用者；重跑不再修改或重複稽核；若有待補角色但無系統使用者則 migration 失敗且所有角色／稽核寫入回滾；若沒有待補角色則可無系統使用者前進 | ALG-R27、DOM-AC63 |
 | ALG-AC23 | 非管理者 U 具 `project.create`；Admin A；專案 P | U 新增專案；A 新增專案；持 `project.update` 者修改 P 的名稱與預計日期，再以相同內容修改一次；新增時讓成員寫入失敗（故障注入） | `project.created` 各恰有一筆且與成員加入事件同一交易；`project.updated` 只記有變動的欄位，無變動不寫；故障注入時專案、成員與事件全數回滾 | ALG-R28 |
 | ALG-AC24 | 非管理者 M 持 `project_member.manage`；可指派角色與不可指派的角色；外部協作人員 Y；M 是專案最後一位管理者 | M 指派不可指派的角色；M 修改自己的角色；M 把 Y 指派為不是外部可用的角色；M 移除最後一位管理者；M 做一次合法指派 | 前三種違規（含移除不可指派角色的嘗試）各寫一筆 `project_member.assignment_denied`（含原因代碼，請求回 422 後仍保留）；最後一位管理者規則被擋下不寫；合法指派寫 `project_member.roles_changed` 而不寫 denied | ALG-R28 |
 | ALG-AC25 | 外部協作人員 L（單位為公司 A）、有姓名但沒有單位的外部協作人員 L2、內部人員 X、沒有姓名與單位的內建系統帳號 `admin`（外部標記為 true） | 四個操作者各寫一筆稽核紀錄；之後修改 L 的姓名、公司與標記；列出紀錄；既有紀錄經 migration | `actor_snapshot` 依 ALG-R29 的格式保存（L 為「姓名．外部協作人員．公司 A」、L2 為「外部協作人員（未填單位）」、X 為「姓名．單位」、內建帳號為 `admin`）；人員資料變更後舊快照不變；欄位不可空值，既有紀錄已回填 | ALG-R29 |
@@ -422,7 +419,7 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 | ID | 前提 | 操作 | 預期 | 對應需求 |
 |---|---|---|---|---|
-| ALG-AC33 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；IP-R34 |
+| ALG-AC34 | 可直接建立專案項目的內業；可注入稽核失敗 | 直接建立一次，再於另一請求注入稽核失敗 | 成功恰一筆 `project_inspection_item.created`，`entity_type`、項目 UUID、專案 UUID、操作者正確，`before=null`，`after` 僅含 `project_id`、`title`；失敗請求不留下項目、子結構或建立事件；事件目錄標為 `project_scoped` | ALG-R06、ALG-R07～ALG-R09、ALG-R24；IP-R34 |
 
 ## 待釐清
 
@@ -444,7 +441,9 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 
 ## 變更紀錄
 
-- 範圍變更（負責人指示，#1065）：事件目錄新增 `project_inspection_item.created` 及 ALG-AC33，同交易建立與回滾依 IP-R34。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
+- 範圍變更（負責人指示，#1065）：事件目錄新增 `project_inspection_item.created` 及 ALG-AC34，同交易建立與回滾依 IP-R34。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
+
+- 範圍變更（負責人指示，#1064）：三個已知舊版預建角色修補為 audit exception，依[第一批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7672221489)與[第二批決定](https://github.com/speko-tw/inspect-flow/issues/1064#issuecomment-7675190809)。
 
 - 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 
@@ -500,3 +499,6 @@ Alembic batch migration。ALG-R30 的「不得重建」只約束新增或移除
 - 規格澄清（#795）：照片圖層事件移至事件區；具名完整 layer／labels 一律記錄、檢驗時間保存 UTC；其餘三事件由 T5 登記，專案內照片歷程與 Admin 全域查詢分開。依據：[#795 審查決定](https://github.com/speko-tw/inspect-flow/issues/795#issuecomment-6541659296)。
 
 - 範圍變更（負責人指示，#873）：登記公司報告資料修改事件，配合 domain-model DOM-R82；來源：[原始指示](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264543452)、[報告用欄位追加](https://github.com/speko-tw/inspect-flow/issues/873#issuecomment-7264660671)。
+
+
+#1088 退役工項類別事件產生器與事件目錄登記（`company.work_categories_updated`、`work_category.created`、`work_category.updated`、`work_category.deleted`），不修改或刪除既有 audit rows（AuditLog 仍為 append-only）。歷史 `event_type` 仍由 API 作字串讀取；前端對沒有事件標籤的舊事件沿既有未知事件 fallback 顯示「其他操作」，未登記的 payload 欄位沿既有行為不顯示。承接工項的變更沿用 `company.vendor_profile_updated`，同交易記錄有變動的 `work_scope` 前後值，清空值為 null，無變更不寫。來源：[Issue #1088](https://github.com/speko-tw/inspect-flow/issues/1088)。

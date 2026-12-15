@@ -552,8 +552,8 @@ async function createAccountThroughWizard(
   name = '李柏',
   expectSuccess = true,
 ) {
-  fireEvent.click(await screen.findByRole('link', { name: '新增帳號' }))
-  await screen.findByRole('heading', { name: '帳號資料', level: 2 })
+  fireEvent.click(await screen.findByRole('link', { name: '新增人員' }))
+  await screen.findByRole('heading', { name: '人員資料', level: 2 })
   fireEvent.change(screen.getByLabelText('帳號名稱'), {
     target: { value: username },
   })
@@ -567,7 +567,7 @@ async function createAccountThroughWizard(
   fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
-  fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+  fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
   if (expectSuccess) {
     await screen.findByRole('heading', { level: 1, name })
   }
@@ -589,7 +589,7 @@ afterEach(() => {
 describe('管理表單未儲存導覽防護', () => {
   const cases = [
     {
-      label: '帳號',
+      label: '人員',
       path: '/accounts',
       entries: ['/roles', '/accounts', '/companies'],
       input: /^帳號名稱/,
@@ -612,11 +612,11 @@ describe('管理表單未儲存導覽防護', () => {
       index: 1,
     })
     await screen.findByRole('heading', {
-      name: item.label === '帳號' ? '帳號' : '新增公司',
+      name: item.label === '人員' ? '人員' : '新增公司',
     })
-    if (item.label === '帳號') {
-      fireEvent.click(screen.getByRole('link', { name: '新增帳號' }))
-      await screen.findByRole('heading', { name: '帳號資料', level: 2 })
+    if (item.label === '人員') {
+      fireEvent.click(screen.getByRole('link', { name: '新增人員' }))
+      await screen.findByRole('heading', { name: '人員資料', level: 2 })
     }
     fireEvent.change(screen.getByLabelText(item.input), {
       target: { value: item.value },
@@ -626,7 +626,7 @@ describe('管理表單未儲存導覽防護', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
 
     fireEvent.click(screen.getByRole('button', { name: '測試瀏覽器上一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
@@ -634,17 +634,17 @@ describe('管理表單未儲存導覽防護', () => {
       '有尚未儲存的變更。確定要離開嗎？',
     )
     expect(screen.getByTestId('pathname')).toHaveTextContent(
-      item.label === '帳號' ? '/accounts/new' : item.path,
+      item.label === '人員' ? '/accounts/new' : item.path,
     )
 
     confirm.mockReturnValue(true)
     fireEvent.click(
       screen.getByRole('button', {
-        name: item.label === '帳號' ? '測試瀏覽器上一頁' : '測試瀏覽器下一頁',
+        name: item.label === '人員' ? '測試瀏覽器上一頁' : '測試瀏覽器下一頁',
       }),
     )
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
-    const nextHeading = item.label === '帳號' ? '帳號' : '專案角色'
+    const nextHeading = item.label === '人員' ? '人員' : '專案角色'
     expect(
       await screen.findByRole('heading', { name: nextHeading }),
     ).toBeInTheDocument()
@@ -654,11 +654,11 @@ describe('管理表單未儲存導覽防護', () => {
     managementFetch()
     renderAdmin(item.path)
     await screen.findByRole('heading', {
-      name: item.label === '帳號' ? '帳號' : '新增公司',
+      name: item.label === '人員' ? '人員' : '新增公司',
     })
-    if (item.label === '帳號') {
-      fireEvent.click(screen.getByRole('link', { name: '新增帳號' }))
-      await screen.findByRole('heading', { name: '帳號資料', level: 2 })
+    if (item.label === '人員') {
+      fireEvent.click(screen.getByRole('link', { name: '新增人員' }))
+      await screen.findByRole('heading', { name: '人員資料', level: 2 })
     }
     fireEvent.change(screen.getByLabelText(item.input), {
       target: { value: item.value },
@@ -677,7 +677,7 @@ describe('admin user and company pages', () => {
     renderAdmin('/accounts?q=anna')
 
     expect(
-      await screen.findByRole('heading', { name: '帳號', level: 1 }),
+      await screen.findByRole('heading', { name: '人員', level: 1 }),
     ).toBeVisible()
     expect(screen.getByTestId('pathname')).toHaveTextContent('/accounts')
     const nav = screen.getByRole('navigation', { name: '管理功能' })
@@ -685,31 +685,28 @@ describe('admin user and company pages', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['總覽', '任務', '專案', '範本'])
-    fireEvent.click(within(nav).getByRole('button', { name: /管理/ }))
+    ).toEqual([
+      '全部專案',
+      '我的任務',
+      '我的專案',
+      '範本',
+      '人員與公司',
+      '操作紀錄',
+    ])
+    const peopleNav = screen.getByRole('navigation', {
+      name: '人員與公司管理',
+    })
     expect(
-      within(nav)
+      within(peopleNav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual([
-      '總覽',
-      '任務',
-      '專案',
-      '範本',
-      '帳號',
-      '公司',
-      '工項類別',
-      '角色',
-      '紀錄',
-    ])
-    expect(within(nav).getByRole('link', { name: '帳號' })).toHaveAttribute(
-      'href',
-      '/accounts',
-    )
-    expect(within(nav).getByRole('link', { name: '角色' })).toHaveAttribute(
-      'href',
-      '/roles',
-    )
+    ).toEqual(['人員', '公司', '專案角色'])
+    expect(
+      within(peopleNav).getByRole('link', { name: '人員' }),
+    ).toHaveAttribute('href', '/accounts?q=anna')
+    expect(
+      within(peopleNav).getByRole('link', { name: '專案角色' }),
+    ).toHaveAttribute('href', '/roles')
     expect(within(nav).queryByRole('link', { name: '設定' })).toBeNull()
 
     fireEvent.click(await screen.findByRole('link', { name: '鄧安娜' }))
@@ -739,7 +736,7 @@ describe('admin user and company pages', () => {
     await openAccountDetails('anna.deng', '鄧安娜')
     fireEvent.click(screen.getByRole('button', { name: '修改資料' }))
     const form = screen
-      .getByRole('heading', { name: '修改帳號資料' })
+      .getByRole('heading', { name: '修改人員資料' })
       .closest('form') as HTMLFormElement
     fireEvent.change(within(form).getByLabelText('帳號名稱'), {
       target: { value: 'changed-user' },
@@ -836,11 +833,11 @@ describe('admin user and company pages', () => {
 
     expect(await screen.findByText('anna.deng')).toBeInTheDocument()
     expect(
-      screen.getByRole('region', { name: '帳號清單，可水平捲動' }),
+      screen.getByRole('region', { name: '人員清單，可水平捲動' }),
     ).toBeInTheDocument()
     // #713：頁面標題只有一個「帳號」，清單沒有重複標題與「能力摘要」欄。
     expect(
-      screen.getAllByRole('heading', { level: 1, name: '帳號' }),
+      screen.getAllByRole('heading', { level: 1, name: '人員' }),
     ).toHaveLength(1)
     expect(
       screen.queryByRole('heading', { name: '帳號清單' }),
@@ -858,7 +855,9 @@ describe('admin user and company pages', () => {
     await screen.findByRole('heading', { name: 'admin', level: 1 })
     expect(screen.getByRole('button', { name: '修改資料' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '修改公司連結' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '收回管理者' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '收回系統管理員權限' }),
+    ).toBeDisabled()
     expect(screen.getByRole('button', { name: '停用帳號' })).toBeDisabled()
   })
 
@@ -894,13 +893,13 @@ describe('admin user and company pages', () => {
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
     expect(await screen.findByText('paging.user.50')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('搜尋帳號'), {
+    fireEvent.change(screen.getByLabelText('搜尋人員'), {
       target: { value: '人員' },
     })
     fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
     expect(await screen.findByText('paging.user.0')).toBeInTheDocument()
     expect(screen.queryByText('paging.user.50')).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('搜尋帳號'), {
+    fireEvent.change(screen.getByLabelText('搜尋人員'), {
       target: { value: '草稿不應套用' },
     })
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
@@ -957,9 +956,9 @@ describe('admin user and company pages', () => {
 
   it.each([
     {
-      label: '帳號',
+      label: '人員',
       path: '/accounts',
-      searchLabel: '搜尋帳號',
+      searchLabel: '搜尋人員',
       query: 'anna',
       result: 'anna.deng',
       endpoint: '/api/v1/users',
@@ -973,8 +972,8 @@ describe('admin user and company pages', () => {
       endpoint: '/api/v1/companies',
     },
     {
-      label: '專案',
-      path: '/projects',
+      label: '全部專案',
+      path: '/projects/manage',
       searchLabel: '搜尋專案',
       query: '示範工程',
       result: '示範工程',
@@ -1009,7 +1008,7 @@ describe('admin user and company pages', () => {
     },
   )
 
-  it('搜尋帳號時不會載入全公司清單', async () => {
+  it('搜尋人員時不會載入全公司清單', async () => {
     const fetchMock = managementFetch()
     renderAdmin()
     expect(await screen.findByText('anna.deng')).toBeInTheDocument()
@@ -1021,7 +1020,7 @@ describe('admin user and company pages', () => {
       }).length
     expect(companyRequests()).toBe(0)
 
-    fireEvent.change(screen.getByLabelText('搜尋帳號'), {
+    fireEvent.change(screen.getByLabelText('搜尋人員'), {
       target: { value: 'anna' },
     })
     fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
@@ -1045,7 +1044,7 @@ describe('admin user and company pages', () => {
     await createAccountThroughWizard('bob.lee')
 
     const passwordHeading = await screen.findByRole('heading', {
-      name: '已建立帳號：李柏',
+      name: '已新增人員：李柏',
       level: 2,
     })
     expect(
@@ -1055,7 +1054,7 @@ describe('admin user and company pages', () => {
     ).toHaveLength(1)
     expect(passwordHeading).toBeVisible()
     expect(screen.getByLabelText('臨時密碼')).toHaveTextContent(password)
-    expect(screen.getByRole('link', { name: '返回帳號清單' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '返回人員清單' })).toBeVisible()
     expectNoPasswordPersistence(password)
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1073,10 +1072,10 @@ describe('admin user and company pages', () => {
     )
     expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
     expect(
-      screen.getAllByRole('heading', { name: '已建立帳號：李柏' }),
+      screen.getAllByRole('heading', { name: '已新增人員：李柏' }),
     ).toHaveLength(1)
     expectNoPasswordPersistence(password)
-    fireEvent.click(screen.getByRole('link', { name: '返回帳號清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回人員清單' }))
     expect(
       await screen.findByRole('heading', { name: '臨時密碼抄下了嗎？' }),
     ).toBeVisible()
@@ -1084,9 +1083,9 @@ describe('admin user and company pages', () => {
     fireEvent.click(screen.getByRole('button', { name: '留在此頁' }))
     expect(screen.getByLabelText('臨時密碼')).toHaveTextContent(password)
 
-    fireEvent.click(screen.getByRole('link', { name: '返回帳號清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回人員清單' }))
     fireEvent.click(screen.getByRole('button', { name: '離開此頁' }))
-    expect(await screen.findByRole('heading', { name: '帳號' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '人員' })).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).not.toBeInTheDocument()
     expect(screen.queryByText(password)).not.toBeInTheDocument()
   })
@@ -1116,7 +1115,7 @@ describe('admin user and company pages', () => {
     fireEvent.click(
       screen.getByRole('button', { name: '已交給他，回到帳號清單' }),
     )
-    expect(await screen.findByRole('heading', { name: '帳號' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '人員' })).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).not.toBeInTheDocument()
   })
 
@@ -1223,7 +1222,7 @@ describe('admin user and company pages', () => {
       await screen.findByRole('button', { name: '已複製' }),
     ).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('link', { name: '返回帳號清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回人員清單' }))
     expect(
       await screen.findByRole('heading', { name: '臨時密碼抄下了嗎？' }),
     ).toBeVisible()
@@ -1270,7 +1269,7 @@ describe('admin user and company pages', () => {
     )
     expect(
       await screen.findByRole('heading', {
-        name: '已建立帳號：李柏',
+        name: '已新增人員：李柏',
         level: 2,
       }),
     ).toBeVisible()
@@ -1332,7 +1331,7 @@ describe('admin user and company pages', () => {
     confirm.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '測試瀏覽器上一頁' }))
     expect(
-      await screen.findByRole('heading', { name: '帳號' }),
+      await screen.findByRole('heading', { name: '人員' }),
     ).toBeInTheDocument()
     expect(screen.queryByLabelText('臨時密碼')).not.toBeInTheDocument()
     expectNoPasswordPersistence('back-navigation-password')
@@ -1345,7 +1344,7 @@ describe('admin user and company pages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '修改資料' }))
     const editForm = screen
-      .getByRole('heading', { name: '修改帳號資料' })
+      .getByRole('heading', { name: '修改人員資料' })
       .closest('form')!
     expect(editForm).toBeInTheDocument()
     expect(screen.getByLabelText('帳號名稱')).toHaveValue('anna.deng')
@@ -1381,16 +1380,9 @@ describe('admin user and company pages', () => {
     managementFetch()
     renderAdmin('/companies')
     const nav = await screen.findByRole('navigation', { name: '管理功能' })
-    const management = within(nav).getByRole('button', { name: /管理/ })
-    expect(management).toHaveAttribute('aria-current', 'page')
-    fireEvent.click(management)
-    expect(within(nav).getByRole('link', { name: '公司' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
     expect(
-      within(nav).getByRole('link', { name: '帳號' }),
-    ).not.toHaveAttribute('aria-current')
+      within(nav).getByRole('link', { name: '人員與公司' }),
+    ).toHaveAttribute('aria-current', 'page')
   })
 
   it('opens the audit log page from the Admin navigation', async () => {
@@ -1401,15 +1393,9 @@ describe('admin user and company pages', () => {
       await screen.findByRole('heading', { name: '操作紀錄' }),
     ).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: '管理功能' })
-    expect(within(nav).getByRole('button', { name: /管理/ })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    fireEvent.click(within(nav).getByRole('button', { name: /管理/ }))
-    expect(within(nav).getByRole('link', { name: '紀錄' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    expect(
+      within(nav).getByRole('link', { name: '操作紀錄' }),
+    ).toHaveAttribute('aria-current', 'page')
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(([url]) =>
@@ -1503,7 +1489,7 @@ describe('admin user and company pages', () => {
     managementFetch({ failAdminAction: true })
     renderAdmin()
     await openAccountDetails('anna.deng', '鄧安娜')
-    fireEvent.click(screen.getByRole('button', { name: '設為系統管理者' }))
+    fireEvent.click(screen.getByRole('button', { name: '設為系統管理員' }))
     const confirmation = screen.getByRole('region', { name: '操作確認' })
     // 確認與取消固定排成 [取消][確認]，只有最終確認是危險色（#500）。
     const buttons = within(confirmation).getAllByRole('button')
@@ -1511,7 +1497,7 @@ describe('admin user and company pages', () => {
       '取消',
       '確認',
     ])
-    // 設為系統管理者是授予權限，確認用主要色；停用與收回才用危險色。
+    // 設為系統管理員是授予權限，確認用主要色；停用與收回才用危險色。
     expect(buttons[1]).toHaveClass('btn-primary')
     expect(buttons[0]).not.toHaveClass('btn-danger', 'btn-primary')
     // ConfirmBox 的初始焦點由 effect 設定，等待它完成後再檢查。
@@ -1546,7 +1532,7 @@ describe('admin user and company pages', () => {
     const basic = within(section as HTMLElement)
     fireEvent.click(basic.getByRole('button', { name: '修改資料' }))
     const editForm = screen
-      .getByRole('heading', { name: '修改帳號資料' })
+      .getByRole('heading', { name: '修改人員資料' })
       .closest('form')
     expect(editForm).not.toBeNull()
     fireEvent.change(
@@ -1562,11 +1548,11 @@ describe('admin user and company pages', () => {
     )
     await waitFor(() => {
       expect(
-        basic.queryByRole('heading', { name: '修改帳號資料' }),
+        basic.queryByRole('heading', { name: '修改人員資料' }),
       ).not.toBeInTheDocument()
     })
     expect(basic.getByText('帳號：anna.new')).toBeInTheDocument()
-    fireEvent.click(basic.getByRole('button', { name: '設為系統管理者' }))
+    fireEvent.click(basic.getByRole('button', { name: '設為系統管理員' }))
     const assignment = basic.getByRole('region', { name: '操作確認' })
     expect(assignment).toHaveTextContent('anna.new')
     expect(assignment).toHaveTextContent('系統全部權限')
@@ -1592,7 +1578,7 @@ describe('admin user and company pages', () => {
       ).toHaveFocus(),
     )
     fireEvent.click(within(switched).getByRole('button', { name: '取消' }))
-    fireEvent.click(basic.getByRole('button', { name: '設為系統管理者' }))
+    fireEvent.click(basic.getByRole('button', { name: '設為系統管理員' }))
     fireEvent.click(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
@@ -1606,7 +1592,7 @@ describe('admin user and company pages', () => {
           init?.method === 'PUT',
       ),
     ).toBe(false)
-    fireEvent.click(basic.getByRole('button', { name: '設為系統管理者' }))
+    fireEvent.click(basic.getByRole('button', { name: '設為系統管理員' }))
     fireEvent.click(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
@@ -1615,10 +1601,10 @@ describe('admin user and company pages', () => {
     )
     await waitFor(() => {
       expect(
-        basic.getByRole('button', { name: '收回管理者' }),
+        basic.getByRole('button', { name: '收回系統管理員權限' }),
       ).toBeInTheDocument()
     })
-    fireEvent.click(basic.getByRole('button', { name: '收回管理者' }))
+    fireEvent.click(basic.getByRole('button', { name: '收回系統管理員權限' }))
     expect(basic.getByRole('region', { name: '操作確認' })).toHaveTextContent(
       'anna.new',
     )
@@ -1645,7 +1631,7 @@ describe('admin user and company pages', () => {
           init?.method === 'PUT',
       ),
     ).toHaveLength(adminActionsBeforeCancel)
-    fireEvent.click(basic.getByRole('button', { name: '收回管理者' }))
+    fireEvent.click(basic.getByRole('button', { name: '收回系統管理員權限' }))
     fireEvent.click(
       within(basic.getByRole('region', { name: '操作確認' })).getByRole(
         'button',
@@ -1654,7 +1640,7 @@ describe('admin user and company pages', () => {
     )
     await waitFor(() => {
       expect(
-        basic.getByRole('button', { name: '設為系統管理者' }),
+        basic.getByRole('button', { name: '設為系統管理員' }),
       ).toBeInTheDocument()
     })
     fireEvent.click(basic.getByRole('button', { name: '停用帳號' }))
@@ -1812,7 +1798,7 @@ describe('admin user and company pages', () => {
       .getByText('你沒有使用這個頁面的權限', { exact: true })
       .closest('p[role="status"]')
     expect(permissionNotice).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
     expect(permissionNotice).toHaveAttribute('role', 'status')
     expect(permissionNotice).toHaveClass('notice-info')
@@ -1820,7 +1806,7 @@ describe('admin user and company pages', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
   })
 
@@ -1841,7 +1827,7 @@ describe('admin user and company pages', () => {
       expect(
         screen.getByRole('link', { name: '回到我的首頁' }),
       ).toBeInTheDocument()
-      expect(screen.queryByRole('link', { name: '紀錄' })).toBeNull()
+      expect(screen.queryByRole('link', { name: '操作紀錄' })).toBeNull()
     },
   )
 
@@ -1866,8 +1852,10 @@ describe('admin user and company pages', () => {
     })
     renderAdmin('/projects/project-demo-1/planning')
 
-    await screen.findByRole('heading', { name: '計畫與任務' })
-    fireEvent.click(await screen.findByRole('link', { name: '建立計畫' }))
+    await screen.findByRole('heading', { name: '查核計畫' })
+    fireEvent.click(
+      await screen.findByRole('button', { name: '新增查核計畫' }),
+    )
     const planName = await screen.findByLabelText(/計畫名稱/)
     fireEvent.change(planName, {
       target: { value: '尚未儲存的計畫名稱' },
@@ -1875,29 +1863,29 @@ describe('admin user and company pages', () => {
 
     const sections = screen.getByRole('navigation', { name: '專案區段' })
     const planningLink = within(sections).getByRole('link', {
-      name: '計畫與任務',
+      name: '查核計畫',
     })
     fireEvent.click(planningLink)
     const selfLinkPrompt = await screen.findByRole('group', {
       name: '有尚未儲存的變更',
     })
     fireEvent.click(
-      within(selfLinkPrompt).getByRole('button', { name: '保留編輯' }),
+      within(selfLinkPrompt).getByRole('button', { name: '繼續編輯' }),
     )
     expect(planName).toHaveValue('尚未儲存的計畫名稱')
 
     const adminNav = screen.getByRole('navigation', { name: '管理功能' })
-    fireEvent.click(within(adminNav).getByRole('link', { name: '專案' }))
+    fireEvent.click(within(adminNav).getByRole('link', { name: '我的專案' }))
     const topNavPrompt = await screen.findByRole('group', {
       name: '有尚未儲存的變更',
     })
     fireEvent.click(
-      within(topNavPrompt).getByRole('button', { name: '保留編輯' }),
+      within(topNavPrompt).getByRole('button', { name: '繼續編輯' }),
     )
     expect(planName).toHaveValue('尚未儲存的計畫名稱')
 
     const projectHomeLink = within(sections).getByRole('link', {
-      name: '專案首頁',
+      name: '概況',
     })
     fireEvent.click(projectHomeLink)
     fireEvent.click(
@@ -1905,9 +1893,7 @@ describe('admin user and company pages', () => {
         await screen.findByRole('group', { name: '有尚未儲存的變更' }),
       ).getByRole('button', { name: '捨棄變更' }),
     )
-    expect(
-      await screen.findByRole('heading', { name: '專案首頁' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
   })
 
   it('allows non-admin users to open project planning routes', async () => {
@@ -1915,16 +1901,16 @@ describe('admin user and company pages', () => {
     renderAdmin('/projects/project-demo-1/planning', false)
 
     expect(
-      await screen.findByRole('heading', { name: '計畫與任務' }),
+      await screen.findByRole('heading', { name: '查核計畫' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('link', { name: '計畫與任務', current: 'page' }),
+      screen.getByRole('link', { name: '查核計畫', current: 'page' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
-    expect(screen.queryByRole('link', { name: '帳號' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '人員' })).toBeNull()
   })
 
   it('returns 404 for the retired project template shortcut', () => {
@@ -2149,7 +2135,7 @@ describe('admin user and company pages', () => {
       screen
         .getByText('你沒有使用這個頁面的權限', { exact: true })
         .closest('p[role="status"]'),
-    ).toHaveTextContent('你沒有使用這個頁面的權限。如需使用，請洽系統管理者。')
+    ).toHaveTextContent('你沒有使用這個頁面的權限。如需使用，請洽系統管理員。')
     expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
     expect(
       fetchMock.mock.calls.some(([input]) =>
@@ -2159,19 +2145,19 @@ describe('admin user and company pages', () => {
   })
 
   describe('non-admin navigation (#480)', () => {
-    const nav = () => screen.getByRole('navigation', { name: '管理功能' })
+    const nav = () => screen.getByRole('navigation', { name: '全站導覽' })
     const labels = () =>
       within(nav())
         .queryAllByRole('link')
         .map((link) => link.textContent)
 
     it.each([
-      ['內業工程師', '/projects', { has_project_access: true }, ['專案']],
+      ['內業工程師', '/projects', { has_project_access: true }, ['我的專案']],
       [
         '現場工程師',
         '/projects',
         { has_field_access: true, can_inspect_tasks: true },
-        ['任務'],
+        ['我的任務'],
       ],
       [
         '範本管理者',
@@ -2186,7 +2172,7 @@ describe('admin user and company pages', () => {
         '外部協作',
         '/projects',
         { has_project_access: true, is_external_collaborator: true },
-        ['專案'],
+        ['我的專案'],
       ],
       ['全無權限', '/settings', {}, []],
     ] as const)(
@@ -2207,7 +2193,7 @@ describe('admin user and company pages', () => {
         expect(
           within(nav()).queryByRole('button', { name: /管理/ }),
         ).toBeNull()
-        for (const label of ['帳號', '公司', '角色', '紀錄']) {
+        for (const label of ['人員與公司', '操作紀錄']) {
           expect(within(nav()).queryByRole('link', { name: label })).toBeNull()
         }
       },
@@ -2227,10 +2213,10 @@ describe('admin user and company pages', () => {
         module_permissions: ['all_project_progress.read'],
       })
 
-      await screen.findByRole('link', { name: '總覽' })
-      expect(labels()).toEqual(['總覽', '專案'])
+      await screen.findByRole('link', { name: '全部專案' })
+      expect(labels()).toEqual(['全部專案', '我的專案'])
       expect(within(nav()).queryByRole('button', { name: /管理/ })).toBeNull()
-      for (const label of ['任務', '範本', '帳號', '公司', '角色', '紀錄']) {
+      for (const label of ['我的任務', '範本', '操作紀錄']) {
         expect(within(nav()).queryByRole('link', { name: label })).toBeNull()
       }
     })
@@ -2246,12 +2232,12 @@ describe('admin user and company pages', () => {
         can_create_project: false,
       })
 
-      expect(labels()).toEqual(['專案'])
+      expect(labels()).toEqual(['我的專案'])
       expect(screen.queryByRole('button', { name: /管理/ })).toBeNull()
       expect(
         await screen.findByRole('heading', { name: '我的專案' }),
       ).toBeInTheDocument()
-      expect(await screen.findByText(/目前沒有可檢視的專案/)).toBeVisible()
+      expect(await screen.findByText(/目前沒有可查閱的專案/)).toBeVisible()
     })
 
     it.each([
@@ -2267,7 +2253,7 @@ describe('admin user and company pages', () => {
         ...access,
       })
 
-      expect(labels()).toEqual(['專案'])
+      expect(labels()).toEqual(['我的專案'])
       expect(
         await screen.findByRole('heading', { name: '我的專案' }),
       ).toBeInTheDocument()
@@ -2322,26 +2308,23 @@ describe('admin user and company pages', () => {
       expect(within(nav()).queryByRole('button', { name: /管理/ })).toBeNull()
     })
 
-    it('shows a direct account link to a delegated account', async () => {
+    it('shows the people and company tab to a delegated account', async () => {
       managementFetch()
       renderAdmin('/accounts', false, {
         delegated_modules: ['template.manage'],
       })
       const navElement = nav()
       expect(
-        within(navElement).getByRole('link', { name: '帳號' }),
-      ).toHaveAttribute('href', '/accounts')
-      expect(
         within(navElement).queryByRole('button', { name: /管理/ }),
       ).toBeNull()
       expect(
-        within(navElement).queryByRole('link', { name: '公司' }),
+        within(navElement).getByRole('link', { name: '人員與公司' }),
+      ).toHaveAttribute('href', '/accounts')
+      expect(
+        screen.queryByRole('navigation', { name: '人員與公司管理' }),
       ).toBeNull()
       expect(
-        within(navElement).queryByRole('link', { name: '角色' }),
-      ).toBeNull()
-      expect(
-        within(navElement).queryByRole('link', { name: '紀錄' }),
+        within(navElement).queryByRole('link', { name: '操作紀錄' }),
       ).toBeNull()
     })
 
@@ -2383,10 +2366,10 @@ describe('admin user and company pages', () => {
       })
 
       expect(
-        await screen.findByRole('heading', { name: '帳號', level: 1 }),
+        await screen.findByRole('heading', { name: '人員', level: 1 }),
       ).toBeVisible()
       expect(await screen.findByRole('link', { name: '鄧安娜' })).toBeVisible()
-      expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
       expect(screen.queryByRole('heading', { name: '基本資料' })).toBeNull()
 
       fireEvent.click(screen.getByRole('link', { name: '鄧安娜' }))
@@ -2397,7 +2380,7 @@ describe('admin user and company pages', () => {
       expect(screen.getByTestId('pathname')).toHaveTextContent(
         '/accounts/user-1',
       )
-      expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
       expect(screen.queryByRole('button', { name: '修改資料' })).toBeNull()
       expect(screen.queryByRole('heading', { name: '基本資料' })).toBeNull()
       expect(
@@ -2429,8 +2412,8 @@ describe('admin user and company pages', () => {
         has_template_access: false,
       })
 
-      expect(labels()).toEqual(['任務', '專案'])
-      expect(screen.getByRole('link', { name: '任務' })).toHaveAttribute(
+      expect(labels()).toEqual(['我的任務', '我的專案'])
+      expect(screen.getByRole('link', { name: '我的任務' })).toHaveAttribute(
         'href',
         '/tasks',
       )
@@ -2456,7 +2439,7 @@ describe('admin user and company pages', () => {
           .getByText('你沒有使用這個頁面的權限', { exact: true })
           .closest('p[role="status"]'),
       ).toHaveTextContent(
-        '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+        '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
       )
     })
 
@@ -2473,7 +2456,7 @@ describe('admin user and company pages', () => {
       expect(
         screen.getByRole('heading', { name: '無權限' }),
       ).toBeInTheDocument()
-      expect(labels()).toEqual(['專案'])
+      expect(labels()).toEqual(['我的專案'])
     })
   })
 
@@ -2530,10 +2513,10 @@ describe('admin user and company pages', () => {
     renderAdmin('/projects/project-1/inspection-items', false)
     fireEvent.click(
       await screen.findByRole('link', {
-        name: '檢視「混凝土表面」',
+        name: '查看「混凝土表面」',
       }),
     )
-    expect(await screen.findByText('唯讀瀏覽')).toBeInTheDocument()
+    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
     expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
     expect(screen.getByRole('alert')).toHaveTextContent('沒有權限修改')
   })
@@ -2730,8 +2713,9 @@ describe('management error messages', () => {
     ['resource.not_found', '找不到這筆資料，請重新整理後再試。'],
     ['permission.denied', '你沒有權限執行這項操作。'],
     ['user.builtin_protected', '內建 admin 帳號不可修改或停用。'],
-    ['user.last_admin', '系統至少要保留一位啟用中的管理者。'],
+    ['user.last_admin', '系統至少要保留一位啟用中的系統管理員。'],
     ['user.external_managed', '此帳號的基本資料由外部來源管理。'],
+    ['user.external_not_qualified', '外部協作人員不可指派系統管理員權限。'],
     ['company.inactive', '不能把帳號連結到已停用的公司。'],
     ['user.username_conflict', '帳號名稱已被使用。'],
     ['user.email_conflict', '電子郵件已被使用。'],
@@ -2805,9 +2789,9 @@ it('建立完成有臨時密碼時標題帶姓名，頂端取消隱藏', async (
   })
   renderAdmin()
   await createAccountThroughWizard('trial.new', 'trial@example.test', '王新進')
-  const done = await screen.findByRole('region', { name: '建立完成' })
+  const done = await screen.findByRole('region', { name: '新增完成' })
   expect(
-    within(done).getByRole('heading', { name: '已建立帳號：王新進' }),
+    within(done).getByRole('heading', { name: '已新增人員：王新進' }),
   ).toBeVisible()
   expect(within(done).getByText('帳號：trial.new')).toBeVisible()
   expect(
@@ -2825,7 +2809,7 @@ it('建立完成有臨時密碼時標題帶姓名，頂端取消隱藏', async (
   )
 })
 
-it('ADM-AC56：直接開新增帳號有單一 h1，重新進頁回到第一步', async () => {
+it('ADM-AC56：直接開新增人員有單一 h1，重新進頁回到第一步', async () => {
   const fetchMock = managementFetch()
   const view = renderAdmin('/accounts/new?q=anna')
   await screen.findByLabelText('帳號名稱')
@@ -2836,9 +2820,9 @@ it('ADM-AC56：直接開新增帳號有單一 h1，重新進頁回到第一步',
   ).toBe(false)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-    '新增帳號',
+    '新增人員',
   )
-  expect(screen.getByRole('link', { name: '返回帳號清單' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '返回人員清單' })).toHaveAttribute(
     'href',
     '/accounts?q=anna',
   )
@@ -2850,7 +2834,7 @@ it('ADM-AC56：直接開新增帳號有單一 h1，重新進頁回到第一步',
   expect(await screen.findByLabelText('帳號名稱')).toHaveValue('')
   expect(
     screen
-      .getByRole('navigation', { name: '新增帳號步驟' })
+      .getByRole('navigation', { name: '新增人員步驟' })
       .querySelector('[aria-current="step"]'),
   ).toBeVisible()
   expect(screen.getByTestId('pathname')).toHaveTextContent('/accounts/new')
@@ -2866,10 +2850,10 @@ it.each([{ delegated_modules: [] }, { delegated_modules: ['project'] }])(
     ).toBeVisible()
     expect(
       screen
-        .getByText('新增帳號只有系統管理者能操作。', { exact: true })
+        .getByText('新增人員只有系統管理員能操作。', { exact: true })
         .closest('p[role="status"]'),
     ).toBeVisible()
-    expect(screen.queryByText(/如需使用，請洽系統管理者/)).toBeNull()
+    expect(screen.queryByText(/如需使用，請洽系統管理員/)).toBeNull()
     expect(screen.queryByLabelText('帳號名稱')).toBeNull()
     expect(
       fetchMock.mock.calls.some(([url]) =>

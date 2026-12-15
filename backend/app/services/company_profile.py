@@ -16,6 +16,7 @@ from app.models.company import (
 from app.services.audit import record_audit_event
 from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
+from app.services.storage_guard import guarded
 from app.storage import LocalStorage, Storage, get_storage_settings
 
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -82,6 +83,7 @@ def normalize_logo(content: bytes) -> bytes:
         raise InvalidProfileFieldError("logo", code) from exc
 
 
+@guarded
 def replace_logo(
     session: Session,
     company: Company,

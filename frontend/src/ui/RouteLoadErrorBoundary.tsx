@@ -81,7 +81,7 @@ export default class RouteLoadErrorBoundary extends Component<
         return (
           <main className="page-load-error" role="alert">
             <h1>頁面發生錯誤</h1>
-            <p>這個頁面發生錯誤，請重新載入；若持續發生請聯絡管理者。</p>
+            <p>這個頁面發生錯誤，請重新載入；若持續發生請聯絡系統管理員。</p>
             <button
               className="btn-primary"
               onClick={this.props.onReload ?? (() => window.location.reload())}

@@ -822,7 +822,7 @@ describe('專案範本套用與存為範本（#429）', () => {
         within(dialog).getByRole('button', { name: '取消' }),
       ).toHaveFocus(),
     )
-    fireEvent.click(within(dialog).getByRole('button', { name: '確定套用' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認套用' }))
     expect(await screen.findByText('PROJECT_DETAIL')).toBeInTheDocument()
     expect(calls).toHaveBeenCalledWith(
       '/api/v1/projects/project-1/inspection-items:apply-template',
@@ -911,7 +911,7 @@ describe('專案範本套用與存為範本（#429）', () => {
       '套用後可在查核項目修改或刪除；已有任務使用的項目不能刪除。',
     )
     expect(dialog).not.toHaveTextContent('改名')
-    fireEvent.click(within(dialog).getByRole('button', { name: '確定套用' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認套用' }))
     expect(await screen.findByText('PROJECT_DETAIL')).toBeInTheDocument()
     expect(calls).toHaveBeenCalledWith(
       '/api/v1/projects/project-1/inspection-items:apply-template',
@@ -1122,12 +1122,12 @@ describe('專案範本套用與存為範本（#429）', () => {
     renderPage(USER, ['project_inspection_item.edit'])
 
     const hint = await screen.findByText(
-      '要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。',
+      '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
     )
     expect(hint).toBeInTheDocument()
     expect(
       screen.getAllByText(
-        '要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。',
+        '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
       ),
     ).toHaveLength(1)
     expect(screen.queryByRole('button', { name: '存為範本' })).toBeNull()
@@ -1299,7 +1299,7 @@ describe('專案範本套用與存為範本（#429）', () => {
       '你沒有權限執行這項操作。',
     )
     expect(screen.getByRole('status')).toHaveTextContent(
-      '目前只能瀏覽查核項目。',
+      '目前只能查看查核項目。',
     )
     expect(screen.getByRole('button', { name: '存入這個系統' })).toBeDisabled()
   })
@@ -1394,7 +1394,7 @@ describe('專案範本套用與存為範本：防連點（#507）', () => {
     expect(applyCalls(calls)).toHaveLength(1)
   })
 
-  it('整系統套用的確認框連點「確定套用」只送出一次', async () => {
+  it('整系統套用的確認框連點「確認套用」只送出一次', async () => {
     const calls = mockApi()
     renderPage()
     await chooseSystem()
@@ -1402,7 +1402,7 @@ describe('專案範本套用與存為範本：防連點（#507）', () => {
     fireEvent.click(screen.getByRole('button', { name: '套用至專案' }))
     const confirm = within(screen.getByRole('alertdialog')).getByRole(
       'button',
-      { name: '確定套用' },
+      { name: '確認套用' },
     )
     const gate = holdRequests(calls, 'POST', /apply-template$/)
 
@@ -1548,4 +1548,78 @@ it('TPL-AC32：存為範本遇來源已停用，說明先恢復而非同名衝�
   expect(await screen.findByRole('alert')).toHaveTextContent(
     '來源項目已停用，請先到已停用清單恢復，才能存為範本。',
   )
+})
+
+it('B4a UDS-R34 單選超過四個使用下拉，選擇後仍送單項契約', async () => {
+  const templates = Array.from({ length: 4 }, (_, index) => ({
+    ...TEMPLATE,
+    id: `choice-${index}`,
+    title: `候選項目 ${index + 1}`,
+  }))
+  const calls = mockApi({ templates })
+  renderPage()
+  await chooseSystem('候選項目 1')
+  const select = await screen.findByRole('combobox', { name: '要套用什麼' })
+  expect(within(select).getAllByRole('option')).toHaveLength(5)
+  expect(screen.queryByRole('radio', { name: /整個系統/ })).toBeNull()
+  expect(select).toBeRequired()
+  expect(select).toHaveAttribute('aria-required', 'true')
+  fireEvent.change(select, { target: { value: 'choice-2' } })
+  fireEvent.click(screen.getByRole('button', { name: '套用至專案' }))
+  await screen.findByText('PROJECT_DETAIL')
+  expect(calls).toHaveBeenCalledWith(
+    '/api/v1/projects/project-1/inspection-items:apply-template',
+    expect.objectContaining({
+      body: JSON.stringify({ template_id: 'choice-2' }),
+    }),
+  )
+})
+
+it('TPL-AC32：超過四個選項的下拉區分停用與啟用同名並保留恢復入口', async () => {
+  const templates = Array.from({ length: 4 }, (_, index) => ({
+    ...TEMPLATE,
+    id: `choice-${index}`,
+    title: `候選項目 ${index + 1}`,
+  }))
+  mockApi({
+    templates,
+    projectItems: [
+      { ...PROJECT_ITEM, title: '候選項目 1', is_active: false },
+      { ...PROJECT_ITEM, id: 'copy-2', title: '候選項目 2', is_active: true },
+    ],
+  })
+  renderPage()
+  await chooseSystem('候選項目 1')
+  const select = screen.getByRole('combobox', { name: '要套用什麼' })
+  expect(within(select).getAllByRole('option')).toHaveLength(5)
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 1（已停用）',
+    }),
+  ).toBeDisabled()
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 2（已套用）',
+    }),
+  ).toBeDisabled()
+  expect(
+    within(select).getByRole('option', {
+      name: '單一項目：候選項目 3',
+    }),
+  ).toBeEnabled()
+  const choices = select.parentElement!
+  expect(
+    within(choices).getByText(
+      /候選項目 1：同名項目已停用，可在已停用清單恢復/,
+    ),
+  ).toBeVisible()
+  expect(
+    within(choices).getByText(
+      '候選項目 2：專案已有同名項目，需要第二份請先改名',
+    ),
+  ).toBeVisible()
+  const link = within(choices).getByRole('link', { name: '前往已停用清單' })
+  expect(link).toHaveAttribute('href', '/projects/project-1/inspection-items')
+  fireEvent.click(link)
+  expect(await screen.findByText('PROJECT_DETAIL')).toBeVisible()
 })

@@ -5,7 +5,6 @@ import type { Company } from './api'
 import { CompanyBasics } from './CompanyBasics'
 import { CompanyContacts } from './CompanyContacts'
 import { CompanyLogo } from './CompanyLogo'
-import { CompanyWorkCategories } from './CompanyWorkCategories'
 import {
   getCompanyChecks,
   VENDOR_MISSING_LABELS,
@@ -13,10 +12,10 @@ import {
 } from './companyVendorApi'
 import './company-detail.css'
 
-type SectionId = 'basics' | 'contacts' | 'categories' | 'logo'
+type SectionId = 'basics' | 'contacts' | 'logo'
 
 /**
- * DOM-R90：公司詳情的各資料區塊。基本資料、聯絡窗口、工項類別各自
+ * DOM-R90：公司詳情的各資料區塊。基本資料與聯絡窗口各自
  * 修改與儲存，同一時間只開一個；未儲存狀態由上層合併成離開頁面的確認。
  */
 export function CompanyDetail({
@@ -121,10 +120,6 @@ function CompanyDetailSections({
         onCompanyChange={onCompanyChange}
       />
       <CompanyContacts {...section('contacts')} companyId={company.id} />
-      <CompanyWorkCategories
-        {...section('categories')}
-        companyId={company.id}
-      />
       <CompanyLogo companyId={company.id} onDirty={section('logo').onDirty} />
     </div>
   )

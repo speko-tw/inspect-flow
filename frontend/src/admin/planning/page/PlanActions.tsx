@@ -1,4 +1,5 @@
 import type { InspectionPlan } from '../api'
+import { Button } from '../../../components/Button'
 
 /**
  * 計畫詳情上的兩個操作：修改計畫資料、封存或取消封存。
@@ -21,28 +22,27 @@ export function PlanActions({
   onToggleArchive: () => void
 }) {
   return (
-    <>
+    <div className="planning-plan-actions">
       {canManagePlan && (
-        <button
+        <Button
+          variant="secondary"
           disabled={busy || plan.status === 'ARCHIVED'}
           onClick={onRename}
           type="button"
         >
           修改計畫資料
-        </button>
-      )}{' '}
+        </Button>
+      )}
       {canToggleArchive && (
-        <button
-          className={
-            plan.status !== 'ARCHIVED' ? 'btn-danger-outline' : undefined
-          }
+        <Button
+          variant="secondary"
           disabled={busy}
           onClick={onToggleArchive}
           type="button"
         >
-          {plan.status === 'ARCHIVED' ? '取消封存' : '封存計畫'}
-        </button>
+          {plan.status === 'ARCHIVED' ? '恢復計畫' : '封存計畫'}
+        </Button>
       )}
-    </>
+    </div>
   )
 }

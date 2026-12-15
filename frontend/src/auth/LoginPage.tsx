@@ -67,7 +67,7 @@ export default function LoginPage() {
       const user = await login(account, password)
 
       const state = location.state as RedirectState | null
-      navigate(loginTarget(user, state?.from, previousSession()), {
+      navigate(await loginTarget(user, state?.from, previousSession()), {
         replace: true,
       })
     } catch (caught) {
@@ -110,6 +110,7 @@ export default function LoginPage() {
             autoComplete="username"
             ref={accountInput}
             required
+            aria-required="true"
             value={account}
             aria-invalid={errorField === 'account'}
             aria-describedby={
@@ -117,8 +118,14 @@ export default function LoginPage() {
             }
             onChange={(event) => {
               setAccount(event.target.value)
-              setError(null)
-              setErrorField(null)
+              // UDS-R32：只重驗當欄，不清掉另一欄的錯誤。
+              if (
+                errorField === 'form' ||
+                (errorField === 'account' && event.target.value.trim() !== '')
+              ) {
+                setError(null)
+                setErrorField(null)
+              }
             }}
           />
           {errorField === 'account' && error !== null ? (
@@ -143,6 +150,7 @@ export default function LoginPage() {
             autoComplete="current-password"
             ref={passwordInput}
             required
+            aria-required="true"
             value={password}
             aria-invalid={errorField === 'password'}
             aria-describedby={
@@ -150,8 +158,14 @@ export default function LoginPage() {
             }
             onChange={(event) => {
               setPassword(event.target.value)
-              setError(null)
-              setErrorField(null)
+              // UDS-R32：只重驗當欄，不清掉另一欄的錯誤。
+              if (
+                errorField === 'form' ||
+                (errorField === 'password' && event.target.value !== '')
+              ) {
+                setError(null)
+                setErrorField(null)
+              }
             }}
           />
           {errorField === 'password' && error !== null ? (
@@ -171,7 +185,7 @@ export default function LoginPage() {
             請聯絡貴公司的系統管理員。
           </p>
           <Link
-            className="btn"
+            className="btn btn-text"
             state={{ from: ROUTES.login.path }}
             to={ROUTES.support.path}
           >

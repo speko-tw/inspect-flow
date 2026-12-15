@@ -66,22 +66,37 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
   })
 })
 
-describe('SUP-AC18：第一批範圍', () => {
-  it('四篇手冊、六則 Q&A，沒有草稿', () => {
-    expect(manual.map((page) => [page.section, page.slug])).toEqual([
+describe('SUP-AC18：正式目錄範圍', () => {
+  it('只列四篇已發布手冊與六則 Q&A，草稿不進正式目錄', () => {
+    const production = buildContent(files, { includeDrafts: false })
+    expect(production.errors).toEqual([])
+    expect(
+      production.content.manual.map((page) => [page.section, page.slug]),
+    ).toEqual([
       ['A', 'basics-overview'],
       ['A', 'basics-login'],
       ['B', 'role-field'],
       ['C', 'page-tasks'],
     ])
-    expect(manual.map((page) => page.title)).toEqual([
+    expect(production.content.manual.map((page) => page.title)).toEqual([
       '認識系統與六個常用詞',
       '登入與第一次改密碼',
       '現場人員入門',
       '任務清單',
     ])
-    expect(faq).toHaveLength(6)
-    expect([...manual, ...faq].some((entry) => entry.draft)).toBe(false)
+    expect(production.content.faq).toHaveLength(6)
+    expect(production.content.manual.every((page) => !page.draft)).toBe(true)
+
+    const drafts = manual.filter((page) => page.draft)
+    expect(drafts.map((page) => page.slug)).toEqual([
+      'page-report-selection',
+      'page-report-download',
+    ])
+    expect(
+      production.content.manual.some((page) =>
+        drafts.some((draft) => draft.slug === page.slug),
+      ),
+    ).toBe(false)
   })
 
   it('六個常用詞都在第一篇', () => {
@@ -143,14 +158,30 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
   )
 
   it.each(manual.filter((p) => p.section === 'C'))(
-    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 route 與 updated_for',
+    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 updated_for',
     (page: ManualPage) => {
       expect(page.blocks[0].t).toBe('p')
       expect(inOrder(h2s(page.blocks), pageSections)).toEqual(pageSections)
-      expect(page.route).toMatch(/^\//)
       expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
     },
   )
+
+  it('有 route 的頁面說明以 / 開頭且互不重複', () => {
+    const pages = manual.filter((page) => page.section === 'C')
+    const routes = pages
+      .map((page) => page.route)
+      .filter((route) => route !== null && route !== undefined)
+
+    expect(routes).toContain('/projects/:projectId')
+    for (const route of routes) {
+      expect(route).toEqual(expect.any(String))
+      expect(route).toMatch(/^\//)
+    }
+    expect(new Set(routes).size).toBe(routes.length)
+    expect(
+      manual.find((page) => page.slug === 'page-report-download')?.route,
+    ).toBeNull()
+  })
 
   it.each(faq)(
     'Q&A「$title」先一句短答，再有編號步驟，最後連到手冊、Q&A 或支援頁',

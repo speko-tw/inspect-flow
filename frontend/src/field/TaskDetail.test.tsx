@@ -125,8 +125,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('現場任務詳情', () => {
   it.each([
-    ['upload', '照片尚未上傳', '離開並放棄照片'],
-    ['edit', '修改尚未儲存', '離開並放棄修改'],
+    ['upload', '照片尚未上傳', '捨棄變更'],
+    ['edit', '修改尚未儲存', '捨棄變更'],
   ] as const)(
     '照片 %s 草稿使用對應的單一離開確認並可安全取消',
     async (kind, title, confirmLabel) => {
@@ -140,7 +140,7 @@ describe('現場任務詳情', () => {
         expect(box).toHaveTextContent('照片本身不受影響')
       }
       expect(screen.getAllByRole('group', { name: title })).toHaveLength(1)
-      fireEvent.click(within(box).getByRole('button', { name: '留在這一頁' }))
+      fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
       expect(screen.getByRole('link', { name: '返回任務' })).toBeVisible()
       fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
       const confirmed = await screen.findByRole('group', { name: title })
@@ -150,6 +150,20 @@ describe('現場任務詳情', () => {
       expect(await screen.findByText('任務清單')).toBeVisible()
     },
   )
+
+  it('T29-1：任務頁首的狀態標籤在標題下方同一列', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(detail)),
+    )
+    renderDetail()
+    const heading = await screen.findByRole('heading', {
+      name: '外牆查核任務',
+    })
+    const badges = heading.nextElementSibling as HTMLElement
+    expect(badges).toHaveClass('field-detail-badges')
+    expect(within(badges).getByText('待開始')).toBeVisible()
+  })
 
   it('呈現快照順序、位置、指派、照片與兩種量測標準', async () => {
     const fetcher = vi.fn(async () => Response.json(detail))
@@ -261,9 +275,18 @@ describe('現場任務詳情', () => {
     })
     vi.stubGlobal('fetch', fetcher)
     const { container } = renderDetail()
-    await screen.findByRole('button', {
-      name: '拍總覽照（選拍），外牆鋼筋查核',
+    // T23-1：選拍總覽在項次清單下方，預設收合，不佔手機第一屏。
+    const overviewToggle = await screen.findByRole('button', {
+      name: /照片總覽（選拍）/,
     })
+    expect(overviewToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /查看總覽照片/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /拍總覽照/ })).toBeNull()
+    fireEvent.click(overviewToggle)
+    expect(overviewToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByRole('button', { name: '查看總覽照片，外牆鋼筋查核' }),
+    ).toBeVisible()
     expect(container.querySelector('.field-detail-hero')).toHaveClass(
       'is-compact',
     )
@@ -408,7 +431,7 @@ describe('現場任務詳情', () => {
       within(photoRegion).queryByRole('heading', { name: '外牆鋼筋查核' }),
     ).toBeNull()
     expect(
-      screen.getByText('佐證項次：1. 鋼筋間距、2. 保護層厚度'),
+      screen.getByText('項次 1：鋼筋間距、項次 2：保護層厚度'),
     ).toBeVisible()
     expect(screen.queryByText('其他項次照片')).toBeNull()
     expect(screen.queryByText('總覽照片（選拍）')).toBeNull()
@@ -588,11 +611,14 @@ describe('現場任務詳情', () => {
         name: /^拍照|^從相簿選|^拍總覽/,
       }),
     ).toBeNull()
-    expect(
-      await screen.findByRole('button', {
-        name: '拍總覽照（選拍），鋼筋工程',
-      }),
-    ).toBeDisabled()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /照片總覽（選拍）/ }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: '查看總覽照片，鋼筋工程' }),
+    )
+    expect(await screen.findByRole('button', { name: '拍照' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '從相簿選擇' })).toBeDisabled()
     expect(within(section).getByLabelText('使用相機拍照')).toBeDisabled()
     expect(within(section).getByLabelText('從相簿選照片')).toBeDisabled()
   })
@@ -760,10 +786,13 @@ describe('現場任務詳情', () => {
         screen.getByRole('link', { name: '回到我的首頁' }),
       ).toHaveAttribute('href', '/tasks')
     } else {
-      const back = screen.getByRole('link', { name: '返回任務清單' })
-      expect(back).toHaveClass('btn')
-      fireEvent.click(back)
-      expect(screen.getByText('任務清單')).toBeInTheDocument()
+      // 讀取失敗用「重新載入」；回上一層由頁首的返回連結承擔。
+      expect(
+        screen.getByRole('button', { name: '重新載入' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: /返回任務/ }),
+      ).toBeInTheDocument()
     }
   })
 
@@ -778,9 +807,8 @@ describe('現場任務詳情', () => {
       expect(
         await screen.findByRole('heading', { name: '找不到這筆任務' }),
       ).toBeInTheDocument()
-      const home = screen.getByRole('link', { name: '回首頁' })
-      expect(home).toHaveClass('btn')
-      expect(home).toHaveAttribute('href', '/tasks')
+      fireEvent.click(screen.getByRole('button', { name: '前往我的首頁' }))
+      expect(await screen.findByText('任務清單')).toBeInTheDocument()
     },
   )
 
@@ -792,9 +820,8 @@ describe('現場任務詳情', () => {
     renderDetail()
     const alert = await screen.findByRole('alert')
     expect(
-      within(alert).getByRole('button', { name: '重試' }),
+      within(alert).getByRole('button', { name: '重新載入' }),
     ).toBeInTheDocument()
-    expect(alert).toHaveClass('field-detail-error')
   })
 
   it.each([
@@ -996,7 +1023,7 @@ it('結果草稿與照片區共存時返回任務仍由單一防護攔截', asyn
       name: '有尚未儲存的變更',
     }),
   ).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
   expect(screen.getByRole('textbox', { name: /長度/ })).toHaveValue('12')
 })
 

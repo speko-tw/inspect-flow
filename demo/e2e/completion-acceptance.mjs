@@ -51,6 +51,12 @@ function git(args) {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim()
 }
 
+/** 確認框內的最終確認鈕；底部列同名的鈕在確認展開期間是停用的。 */
+const confirmFinish = () =>
+  page
+    .getByRole('group', { name: '確認完成這個任務？' })
+    .getByRole('button', { name: '確認完成任務', exact: true })
+
 const TASK = '完成驗證走查任務'
 const PROJECT = '示範大樓機電工程'
 const ITEM = '排水管坡度檢查'
@@ -209,7 +215,7 @@ async function officeOpenTask() {
 async function officeResultsTab() {
   await officeOpenTask()
   await page.getByRole('link', { name: TASK, exact: true }).click()
-  await page.getByRole('link', { name: '結果', exact: true }).click()
+  await page.getByRole('button', { name: '結果', exact: true }).click()
   await page.getByRole('heading', { name: `${TASK}｜結果` }).waitFor()
 }
 
@@ -271,7 +277,9 @@ async function uploadPhoto(caption, plan) {
     .locator('.field-result-problems li')
     .filter({ hasText: plan.sourcePoint })
   assert.equal(await problem.count(), 1, `${caption} source problem`)
-  await problem.getByRole('button', { name: '去補拍', exact: true }).click()
+  await problem
+    .getByRole('button', { name: '補拍這個項次的照片', exact: true })
+    .click()
   await answerHeading(plan.sourcePoint).waitFor()
   await (await picker).setFiles(fixture)
   await page.getByRole('heading', { name: '編修現場照片' }).waitFor()
@@ -383,7 +391,7 @@ async function completionCheck() {
 }
 
 async function backToList() {
-  await page.getByRole('button', { name: '返回清單' }).click()
+  await page.getByRole('button', { name: '返回項次清單' }).click()
   await answerList()
 }
 
@@ -422,7 +430,7 @@ try {
     'NA reason appears only for NA; severity hidden',
     [
       await page.getByLabel(/不適用原因/).count(),
-      await page.getByLabel(/嚴重度/).count(),
+      await page.getByRole('group', { name: /嚴重度/ }).count(),
     ],
     [1, 0],
   )
@@ -432,7 +440,7 @@ try {
     'PASS shows no severity, comment or NA reason',
     [
       await page.getByLabel(/不適用原因/).count(),
-      await page.getByLabel(/嚴重度/).count(),
+      await page.getByRole('group', { name: /嚴重度/ }).count(),
       await page.getByLabel(/^註解/).count(),
     ],
     [0, 0, 0],
@@ -442,7 +450,7 @@ try {
     'AC27',
     'severity and comment appear only for FAIL',
     [
-      await page.getByLabel(/嚴重度/).count(),
+      await page.getByRole('group', { name: /嚴重度/ }).count(),
       await page.getByLabel(/^註解/).count(),
     ],
     [1, 1],
@@ -526,7 +534,7 @@ try {
 
   await measure(/管線編號/).fill('DEMO-P01')
   await measure(/實測坡度/).fill('0.5')
-  await page.getByLabel(/嚴重度/).selectOption('MODERATE')
+  await page.getByRole('button', { name: '一般', exact: true }).click()
   await page.getByLabel(/^註解/).fill('DEMO 坡度偏小，需調整固定件。')
   await page
     .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
@@ -535,7 +543,7 @@ try {
 
   // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: '返回清單' }).click()
+  await page.getByRole('button', { name: '返回項次清單' }).click()
   await page.getByText(/本項有未儲存的修改/).waitFor()
   ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
   await measure(/吊架間距/).fill('1.55')
@@ -560,7 +568,7 @@ try {
     [
       (await page.getByText(/還差 \d+ 張照片/).count()) >= 1,
       await page
-        .getByRole('button', { name: '確認完成', exact: true })
+        .getByRole('button', { name: '確認完成任務', exact: true })
         .isDisabled(),
     ],
     [true, true],
@@ -596,12 +604,12 @@ try {
   await page.getByText(/不符合\s*1\s*項/).waitFor()
   ledger.ok('AC28', 'server pre-check ready with fail_count 1', true)
   await snap('06-field-check-ready')
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
-  await page.getByText('確認完成查核？').waitFor()
+  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByText('確認完成這個任務？').waitFor()
   await page.getByText(/完成後不能重開/).waitFor()
   await page.getByText(/完成後會標示/).waitFor()
   await snap('07-field-complete-confirm')
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await confirmFinish().click()
   await page.getByText('任務已完成。').waitFor()
   await snap('08-field-completed')
 
@@ -657,7 +665,7 @@ try {
     'correction form cannot change outcome or severity',
     [
       await page.locator('.field-result-options button').count(),
-      await page.getByLabel(/嚴重度/).count(),
+      await page.getByRole('group', { name: /嚴重度/ }).count(),
     ],
     [0, 0],
   )
@@ -922,11 +930,11 @@ try {
     'AC21',
     'completion is blocked until the changed item is answered again',
     await page
-      .getByRole('button', { name: '確認完成', exact: true })
+      .getByRole('button', { name: '確認完成任務', exact: true })
       .isDisabled(),
     true,
   )
-  await page.getByRole('button', { name: '去填寫' }).first().click()
+  await page.getByRole('button', { name: '填寫這個項次' }).first().click()
   await answerHeading('排水橫管坡度').waitFor()
   await measure(/管線編號/).fill('DEMO-P01')
   await measure(/實測坡度/).fill('1.5')
@@ -935,7 +943,7 @@ try {
     .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
     .click()
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
-  await page.getByRole('button', { name: '去填寫' }).click()
+  await page.getByRole('button', { name: '填寫這個項次' }).click()
   await answerHeading('支撐吊架間距').waitFor()
   await measure(/吊架間距/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
@@ -993,7 +1001,7 @@ try {
     .getByLabel(/^實際檢查人/)
     .locator('option', { hasText: '陳柏勳' })
     .waitFor({ state: 'attached' })
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
   await page
     .locator('[id="/actual_inspector_project_member_id-error"]')
     .waitFor()
@@ -1002,14 +1010,14 @@ try {
     'proxy without an actual inspector is rejected beside the field',
     [
       await page.locator('#actual-inspector').getAttribute('aria-invalid'),
-      await page.getByText('確認完成查核？').count(),
+      await page.getByText('確認完成這個任務？').count(),
     ],
     ['true', 0],
   )
   await snap('20b-field-proxy-inspector-required')
   await page.getByLabel(/^實際檢查人/).selectOption({ label: '外部人員' })
   await page.getByLabel(/^外部人員姓名/).waitFor()
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
   await page.locator('[id="/actual_inspector-error"]').waitFor()
   ledger.equal(
     'AC36',
@@ -1018,7 +1026,7 @@ try {
       await page
         .locator('#actual-inspector-name')
         .getAttribute('aria-invalid'),
-      await page.getByText('確認完成查核？').count(),
+      await page.getByText('確認完成這個任務？').count(),
     ],
     ['true', 0],
   )
@@ -1031,8 +1039,8 @@ try {
     0,
   )
   await snap('20d-field-proxy-member-selected')
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
-  await page.getByText('確認完成查核？').waitFor()
+  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByText('確認完成這個任務？').waitFor()
   // 「已完成」與唯讀畫面由樂觀更新立即出現，has_defects 要等詳情回讀；
   // 先掛上回讀的等待，再按確認，回讀回來才斷言沒有「有缺失」。
   const detailPath = `/api/v1/field/inspection-tasks/${taskId}`
@@ -1041,7 +1049,7 @@ try {
       response.request().method() === 'GET' &&
       new URL(response.url()).pathname === detailPath,
   )
-  await page.getByRole('button', { name: '確認完成', exact: true }).click()
+  await confirmFinish().click()
   await detailReloaded
   await page.getByText('任務已完成。').waitFor()
   // 先等唯讀畫面與「已完成」標示出現，再斷言沒有「有缺失」。

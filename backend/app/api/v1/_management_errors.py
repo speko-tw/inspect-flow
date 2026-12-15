@@ -10,8 +10,6 @@ _CONFLICT_CODES = {
     ErrorCode.USER_EMPLOYEE_NO_CONFLICT,
     ErrorCode.COMPANY_NAME_CONFLICT,
     ErrorCode.COMPANY_VENDOR_CODE_CONFLICT,
-    ErrorCode.WORK_CATEGORY_NAME_CONFLICT,
-    ErrorCode.WORK_CATEGORY_CODE_CONFLICT,
 }
 
 
@@ -43,14 +41,6 @@ def integrity_error_code(exc: IntegrityError) -> ErrorCode | None:
         "ix_companies_vendor_code_lower" in details
     ):
         return ErrorCode.COMPANY_VENDOR_CODE_CONFLICT
-    if constraint == "ix_work_categories_name_lower" or (
-        "ix_work_categories_name_lower" in details
-    ):
-        return ErrorCode.WORK_CATEGORY_NAME_CONFLICT
-    if constraint == "ix_work_categories_code_lower" or (
-        "ix_work_categories_code_lower" in details
-    ):
-        return ErrorCode.WORK_CATEGORY_CODE_CONFLICT
     validation_constraints = (
         "ck_users_company_fields_need_company",
         "ck_users_email_and_name_zh_required",

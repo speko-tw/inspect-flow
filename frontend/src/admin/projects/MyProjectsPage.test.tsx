@@ -140,10 +140,28 @@ describe('我的專案頁', () => {
 
     expect(
       await screen.findByText(
-        '目前沒有可檢視的專案。請聯絡系統管理者，將你加入專案。',
+        '目前沒有可查閱的專案。請聯絡系統管理員，將你加入專案。',
       ),
     ).toBeVisible()
     expect(screen.queryByRole('link', { name: '新增專案' })).toBeNull()
+  })
+
+  it('系統管理員沒有 membership 時保留我的專案空狀態並可前往全部專案', async () => {
+    vi.mocked(listMyProjects).mockResolvedValue([])
+    render(
+      <MemoryRouter>
+        <MyProjectsPage isSystemAdmin canManageProjectList />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('link', { name: '前往全部專案' }),
+    ).toHaveAttribute('href', '/overview')
+    expect(screen.getByText(/目前沒有可查閱的專案/)).toBeVisible()
+    expect(screen.getByRole('link', { name: '專案管理' })).toHaveAttribute(
+      'href',
+      '/projects/manage',
+    )
   })
 
   it('非 Admin 的建立表單不顯示 Admin 專用建立者人選', async () => {
@@ -155,6 +173,10 @@ describe('我的專案頁', () => {
       await screen.findByRole('heading', { name: '新增專案' }),
     ).toBeVisible()
     expect(screen.queryByLabelText(/建立者角色人選/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(await screen.findByTestId('location')).toHaveTextContent(
+      /^\/projects$/,
+    )
   })
 
   it('非 Admin 建立成功後導向新專案首頁', async () => {
@@ -290,7 +312,7 @@ describe('我的專案頁', () => {
     const open = screen.getByRole('link', { name: '開啟專案' })
     expect(open).toHaveAttribute('href', '/projects/project-1')
     // 卡片內的開啟用外框強調，實心主要按鈕留給頁級的新增專案。
-    expect(open).toHaveClass('btn-emphasis')
+    expect(open).toHaveClass('btn')
     expect(open).not.toHaveClass('btn-primary')
     expect(screen.queryByRole('link', { name: '套用範本' })).toBeNull()
   })

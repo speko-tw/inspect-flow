@@ -17,7 +17,12 @@ import RouteNotFound from '../../RouteNotFound'
 
 import { HttpError, isForbidden } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
+import { DataTable } from '../../components/DataTable'
+import type { DataColumn } from '../../components/DataTable'
+import { EmptyState } from '../../components/EmptyState'
+import { PlanningTaskTabs } from './page/PlanningTaskTabs'
 import { StatusBadge } from '../../ui/Badge'
+import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import type { FieldErrorBinding } from '../../ui/fieldErrors'
 import { useSubmitGuard } from '../../ui/submitGuard'
@@ -31,8 +36,8 @@ import type { InspectionPlan, InspectionTask } from './api'
 import './PlanningPage.css'
 import { OfficeEvidencePage } from '../evidence/OfficeEvidencePage'
 import { OfficeResultsPage } from '../results/OfficeResultsPage'
+import { TaskResultSummary } from '../results/ResultBadges'
 import { ConfirmationDialog } from './page/ConfirmationDialog'
-import { DiscardChangesBox } from './page/DiscardChangesBox'
 import { DispatchBlockers } from './page/DispatchBlockers'
 import { PlanActions } from './page/PlanActions'
 import { PlanCreateForm } from './page/PlanCreateForm'
@@ -59,6 +64,7 @@ import {
   sameItemSet,
   showsAssigneeShortcut,
   suggestedTaskName,
+  taskItemsSummary,
   taskTitle,
 } from './page/planningHelpers'
 import {
@@ -192,6 +198,46 @@ function PlanningContent({
   const planPath = `${base}/${encodeURIComponent(planId)}`
   const taskUrl = (id: string) => `${planPath}/tasks/${encodeURIComponent(id)}`
   const taskPath = taskUrl(taskId)
+  const taskColumns: DataColumn<InspectionTask>[] = [
+    {
+      key: 'task',
+      label: '任務',
+      render: (task) => <TaskSummaryRow task={task} to={taskUrl(task.id)} />,
+    },
+    {
+      key: 'status',
+      label: '狀態',
+      render: (task) => <StatusBadge status={task.status} />,
+    },
+    {
+      key: 'result',
+      label: '結果摘要',
+      render: (task) => <TaskResultSummary task={task} />,
+    },
+    {
+      key: 'scope',
+      label: '查核項目與地點',
+      render: (task) => (
+        <span className="planning-task-summary" id={`task-${task.id}-summary`}>
+          {taskItemsSummary(task)}
+          <br />
+          {task.zone?.name ?? task.location_text ?? '未填地點'}
+        </span>
+      ),
+    },
+    {
+      key: 'assignee',
+      label: '建議指派',
+      render: (task) => (
+        <SuggestedAssignee
+          person={task.assignee}
+          status={task.status}
+          archived={selectedPlanDetail?.archived ?? false}
+          unassignedLabel="未指派"
+        />
+      ),
+    },
+  ]
   const [editReturnFocus, setEditReturnFocus] = useState(
     () => (location.state as { returnFocus?: string } | null)?.returnFocus,
   )
@@ -657,15 +703,15 @@ function PlanningContent({
     confirm({
       title:
         selectedPlan.status === 'ARCHIVED'
-          ? '取消封存這個計畫？'
+          ? '恢復這個計畫？'
           : '封存這個計畫？',
       confirmLabel:
-        selectedPlan.status === 'ARCHIVED' ? '確認取消封存' : '確認封存',
+        selectedPlan.status === 'ARCHIVED' ? '確認恢復計畫' : '確認封存',
       details: (
         <p>
           {selectedPlan.status === 'ARCHIVED'
-            ? '取消封存後依目前任務重算計畫狀態。'
-            : '封存期間任務將唯讀。'}
+            ? '恢復計畫後依目前任務重算計畫狀態。'
+            : '封存期間任務將唯讀；之後可恢復計畫。'}
         </p>
       ),
       action: () =>
@@ -675,11 +721,9 @@ function PlanningContent({
       success: {
         area: 'plan-detail',
         text:
-          selectedPlan.status === 'ARCHIVED'
-            ? '已取消封存計畫。'
-            : '已封存計畫。',
+          selectedPlan.status === 'ARCHIVED' ? '已恢復計畫。' : '已封存計畫。',
       },
-      danger: selectedPlan.status !== 'ARCHIVED',
+      danger: false,
     })
   }
 
@@ -814,7 +858,7 @@ function PlanningContent({
           ...(planDate ? { planned_completion_date: planDate } : {}),
         })
       },
-      { area: 'plan-detail', text: '已建立計畫，接著新增任務。' },
+      { area: 'plan-detail', text: '已新增查核計畫，接著新增查核任務。' },
       'plan-create',
       PLAN_CREATE_BINDINGS,
     )
@@ -828,7 +872,7 @@ function PlanningContent({
           state: {
             planningNotice: {
               area: 'plan-detail',
-              text: '已建立計畫，接著新增任務。',
+              text: '已新增查核計畫，接著新增查核任務。',
             },
           },
         }),
@@ -865,7 +909,7 @@ function PlanningContent({
         })
         pendingTaskHeading.current = task.id
       },
-      { area: 'tasks', text: '已建立草稿任務，派出後現場才看得到。' },
+      { area: 'tasks', text: '已新增草稿查核任務，派出後現場才看得到。' },
       'task',
       TASK_CREATE_BINDINGS,
       TASK_CREATE_CODE_FIELDS,
@@ -878,7 +922,7 @@ function PlanningContent({
           state: {
             planningNotice: {
               area: 'tasks',
-              text: '已建立草稿任務，派出後現場才看得到。',
+              text: '已新增草稿查核任務，派出後現場才看得到。',
             },
           },
         }),
@@ -968,9 +1012,16 @@ function PlanningContent({
     }
   }
 
-  // ADM-R38：確認捨棄後才清除編輯狀態，保留編輯則不碰原輸入。
+  // ADM-R38：確認捨棄後才清除編輯狀態，繼續編輯則不碰原輸入。
   function discardTaskForm(): void {
     if (discardingTaskForm) closeTaskForm(discardingTaskForm)
+  }
+
+  function openTaskCreate(): void {
+    clearFieldError()
+    setError('')
+    setNotice(null)
+    navigate(`${planPath}/tasks/new`)
   }
 
   const readDenied = accessDenied || currentPlanFailure?.kind === 'forbidden'
@@ -984,9 +1035,11 @@ function PlanningContent({
     return (
       <section>
         <h2>找不到專案</h2>
-        <p role="alert">網址中的專案不存在或已刪除。</p>
+        <p className="notice notice-error" role="alert">
+          網址中的專案不存在或已刪除。
+        </p>
         <Link className="btn" to="/projects">
-          返回專案清單
+          返回我的專案
         </Link>
       </section>
     )
@@ -1001,7 +1054,7 @@ function PlanningContent({
     return (
       <section>
         <h2>無權限</h2>
-        <p className="notice-info" role="status">
+        <p className="notice notice-info" role="status">
           你沒有使用這個頁面的權限
         </p>
         <Link className="btn" to={base}>
@@ -1065,26 +1118,34 @@ function PlanningContent({
     const allowed = (code: string) =>
       viewerPermissions === undefined || viewerPermissions.includes(code)
     return (
-      <OfficeResultsPage
-        task={{
-          ...routeTask,
-          plan: {
-            ...routeTask.plan,
-            archived: selectedPlanDetail.archived || routeTask.plan.archived,
-          },
-        }}
-        projectName={
-          projects.find((project) => project.id === initialProjectId)?.name ??
-          ''
-        }
-        taskPath={taskPath}
-        navigationGuard={leaveGuard}
-        onDirtyChange={setResultDirty}
-        canRead={allowed('inspection_result.read')}
-        canFollowUp={allowed('inspection_result.follow_up')}
-        canCorrect={allowed('inspection_task.correct')}
-        canReadPhotos={allowed('evidence.read')}
-      />
+      <>
+        <PlanningTaskTabs
+          active="results"
+          taskPath={taskPath}
+          showResults={allowed('inspection_result.read')}
+          showPhotos={routeTask.status !== 'DRAFT'}
+        />
+        <OfficeResultsPage
+          task={{
+            ...routeTask,
+            plan: {
+              ...routeTask.plan,
+              archived: selectedPlanDetail.archived || routeTask.plan.archived,
+            },
+          }}
+          projectName={
+            projects.find((project) => project.id === initialProjectId)
+              ?.name ?? ''
+          }
+          taskPath={taskPath}
+          navigationGuard={leaveGuard}
+          onDirtyChange={setResultDirty}
+          canRead={allowed('inspection_result.read')}
+          canFollowUp={allowed('inspection_result.follow_up')}
+          canCorrect={allowed('inspection_task.correct')}
+          canReadPhotos={allowed('evidence.read')}
+        />
+      </>
     )
   }
 
@@ -1097,22 +1158,34 @@ function PlanningContent({
         viewerPermissions.includes('evidence.manage'),
     )
     return (
-      <OfficeEvidencePage
-        canEdit={photoCapabilities.canEdit}
-        canDelete={photoCapabilities.canDelete}
-        taskStatus={routeTask.status}
-        planArchived={planArchived}
-        items={routeTask.items}
-        planId={planId}
-        projectId={initialProjectId}
-        taskId={taskId}
-        taskName={taskTitle(routeTask)}
-      />
+      <>
+        <PlanningTaskTabs
+          active="photos"
+          taskPath={taskPath}
+          showResults={
+            viewerPermissions === undefined ||
+            viewerPermissions.includes('inspection_result.read')
+          }
+          showPhotos
+        />
+        <OfficeEvidencePage
+          canEdit={photoCapabilities.canEdit}
+          canDelete={photoCapabilities.canDelete}
+          taskStatus={routeTask.status}
+          planArchived={planArchived}
+          items={routeTask.items}
+          planId={planId}
+          projectId={initialProjectId}
+          taskId={taskId}
+          taskName={taskTitle(routeTask)}
+        />
+      </>
     )
   }
 
   return (
     <section
+      className="planning-page"
       aria-labelledby={
         view === 'task' && routeTask
           ? `task-${routeTask.id}-heading`
@@ -1149,7 +1222,7 @@ function PlanningContent({
           tabIndex={-1}
         >
           {view === 'plan-new'
-            ? '建立計畫'
+            ? '新增查核計畫'
             : view === 'task-new'
               ? '新增任務'
               : view === 'task-edit'
@@ -1164,7 +1237,7 @@ function PlanningContent({
                   }｜${routeTask?.name ?? '載入中…'}`
                 : view === 'plan'
                   ? (selectedPlanDetail?.name ?? '載入中…')
-                  : '計畫與任務'}
+                  : '查核計畫'}
         </h2>
       )}
       {(view === 'list' || view === 'plan') && (
@@ -1176,12 +1249,12 @@ function PlanningContent({
           {routeTask ? `／${routeTask.name}` : ''}
         </p>
       )}
-      <UnsavedLeaveBox guard={leaveGuard} />
+      {view !== 'plan-new' && <UnsavedLeaveBox guard={leaveGuard} />}
       {projects[0] && (view === 'list' || view === 'plan') && (
         <p>專案：{projects[0].name}</p>
       )}
       {readOnly && !(view === 'plan' && selectedPlanDetail) && (
-        <p className="notice-info" role="status">
+        <p className="notice notice-info" role="status">
           {READ_ONLY_NOTICE}
         </p>
       )}
@@ -1234,6 +1307,8 @@ function PlanningContent({
                   feedback={feedback}
                   onSubmit={(event) => void createPlan(event)}
                   onCancel={() => navigate(base)}
+                  confirming={leaveGuard.pending}
+                  leaveGuard={leaveGuard}
                 />
               )}
             </section>
@@ -1263,8 +1338,8 @@ function PlanningContent({
                 {selectedPlanDetail.status === 'ARCHIVED' ? (
                   <p className="notice notice-info" role="status">
                     {view === 'plan' && !canToggleArchive
-                      ? '這個計畫已封存。你沒有取消封存的權限，如需取消封存，請洽有權限的專案管理者。'
-                      : '計畫已封存。取消封存後才能新增、修改或派出任務。'}
+                      ? '這個計畫已封存。你沒有恢復計畫的權限，如需恢復計畫，請洽有權限的專案管理者。'
+                      : '計畫已封存。恢復計畫後才能新增、修改或派出任務。'}
                   </p>
                 ) : (
                   view === 'plan' &&
@@ -1305,6 +1380,7 @@ function PlanningContent({
                       client={client}
                       act={act}
                       feedback={feedback}
+                      confirming={leaveGuard.pending}
                       onCancel={() => {
                         setEditingPlanName(false)
                         clearFieldError('plan-rename')
@@ -1312,25 +1388,19 @@ function PlanningContent({
                     />
                   )}
 
-                {/* 標題列負責區隔計畫操作與任務區段，按鈕維持同一列。 */}
                 {view === 'plan' && (
                   <div className="planning-section-title">
                     <h3>任務</h3>
-                    {view === 'plan' &&
-                      canModify &&
+                    {canModify &&
                       canCreateTask &&
-                      !taskFormOpen && (
+                      !taskFormOpen &&
+                      (selectedPlanDetail.tasks ?? []).length > 0 && (
                         <button
                           className={
                             editingPlanName ? undefined : 'btn-primary'
                           }
                           disabled={busy}
-                          onClick={() => {
-                            clearFieldError()
-                            setError('')
-                            setNotice(null)
-                            navigate(`${planPath}/tasks/new`)
-                          }}
+                          onClick={openTaskCreate}
                           ref={addTaskTrigger}
                           type="button"
                         >
@@ -1341,26 +1411,59 @@ function PlanningContent({
                 )}
                 {noticeFor('tasks')}
                 {view === 'plan' &&
-                !planPending &&
-                (selectedPlanDetail.tasks ?? []).length === 0 ? (
-                  <p>尚未建立任務。</p>
-                ) : null}
-                <ul className="planning-task-list" role="list">
-                  {(view === 'task-new'
-                    ? []
-                    : (selectedPlanDetail.tasks ?? []).filter(
-                        (task) => view === 'plan' || task.id === taskId,
-                      )
-                  ).map((task) => (
-                    <li key={task.id}>
-                      <article>
-                        {view === 'plan' ? (
-                          <TaskSummaryRow
-                            task={task}
-                            to={taskUrl(task.id)}
-                            planArchived={selectedPlanDetail.archived}
-                          />
-                        ) : (
+                  !planPending &&
+                  (selectedPlanDetail.tasks ?? []).length === 0 && (
+                    <EmptyState
+                      kind="empty"
+                      subject="任務"
+                      headingLevel={4}
+                      description="新增任務後，現場人員才能開始查核。"
+                      actionRef={
+                        canModify && canCreateTask && !editingPlanName
+                          ? addTaskTrigger
+                          : undefined
+                      }
+                      action={
+                        canModify && canCreateTask && !editingPlanName
+                          ? {
+                              label: '＋ 新增任務',
+                              onClick: openTaskCreate,
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+                {view === 'plan' &&
+                  (selectedPlanDetail.tasks ?? []).length > 0 && (
+                    <DataTable
+                      label="計畫任務"
+                      rows={selectedPlanDetail.tasks ?? []}
+                      columns={taskColumns}
+                      rowKey={(task) => task.id}
+                      className="planning-task-table"
+                    />
+                  )}
+                {view === 'task' && routeTask && (
+                  <PlanningTaskTabs
+                    active="task"
+                    taskPath={taskPath}
+                    showResults={
+                      viewerPermissions === undefined ||
+                      viewerPermissions.includes('inspection_result.read')
+                    }
+                    showPhotos={routeTask.status !== 'DRAFT'}
+                  />
+                )}
+                {view !== 'plan' && (
+                  <ul className="planning-task-list" role="list">
+                    {(view === 'task-new'
+                      ? []
+                      : (selectedPlanDetail.tasks ?? []).filter(
+                          (task) => task.id === taskId,
+                        )
+                    ).map((task) => (
+                      <li key={task.id}>
+                        <article>
                           <>
                             <TaskDetailInfo
                               task={task}
@@ -1397,26 +1500,6 @@ function PlanningContent({
                                 onCancelTask={startTaskCancel}
                               />
                             )}
-                            {view === 'task' &&
-                              (viewerPermissions === undefined ||
-                                viewerPermissions.includes(
-                                  'inspection_result.read',
-                                )) && (
-                                <Link
-                                  className="btn"
-                                  to={`${taskPath}?tab=results`}
-                                >
-                                  結果
-                                </Link>
-                              )}
-                            {view === 'task' && task.status !== 'DRAFT' && (
-                              <Link
-                                className="btn"
-                                to={`${taskPath}?tab=photos`}
-                              >
-                                照片與內業編修
-                              </Link>
-                            )}
                             {canModify &&
                               canManageTask &&
                               editingName?.task.id === task.id && (
@@ -1427,6 +1510,12 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={discardingTaskForm === 'name'}
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('name')
                                   }
@@ -1444,6 +1533,12 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={discardingTaskForm === 'items'}
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('items')
                                   }
@@ -1461,6 +1556,14 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={
+                                    discardingTaskForm === 'location'
+                                  }
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('location')
                                   }
@@ -1482,35 +1585,25 @@ function PlanningContent({
                                   client={client}
                                   act={act}
                                   feedback={feedback}
+                                  confirming={leaveGuard.pending}
+                                  discarding={
+                                    discardingTaskForm === 'assignee'
+                                  }
+                                  onKeepEditing={() =>
+                                    setDiscardingTaskForm(null)
+                                  }
+                                  onDiscard={discardTaskForm}
                                   onCancel={() =>
                                     requestTaskFormCancel('assignee')
                                   }
                                 />
                               )}
-                            {discardingTaskForm &&
-                              discardingTaskForm !== 'new-task' &&
-                              ((discardingTaskForm === 'location' &&
-                                editingLocation?.task.id === task.id) ||
-                                (discardingTaskForm === 'items' &&
-                                  editingTaskItems?.task.id === task.id) ||
-                                (discardingTaskForm === 'assignee' &&
-                                  editingAssignee?.task.id === task.id) ||
-                                (discardingTaskForm === 'name' &&
-                                  editingName?.task.id === task.id)) && (
-                                <DiscardChangesBox
-                                  message="修改內容尚未儲存；捨棄後無法復原。"
-                                  onKeepEditing={() =>
-                                    setDiscardingTaskForm(null)
-                                  }
-                                  onDiscard={discardTaskForm}
-                                />
-                              )}
                           </>
-                        )}
-                      </article>
-                    </li>
-                  ))}
-                </ul>
+                        </article>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 {canModify &&
                   canCreateTask &&
@@ -1537,6 +1630,7 @@ function PlanningContent({
                       discarding={discardingTaskForm === 'new-task'}
                       onKeepEditing={() => setDiscardingTaskForm(null)}
                       onDiscard={discardTaskForm}
+                      confirming={leaveGuard.pending}
                     />
                   )}
               </section>

@@ -34,6 +34,8 @@ interface TaskItem {
 }
 
 interface ImpactTask {
+  /** 既有任務 API 的名稱，不能拿查核項目快照標題代替（T21-1）。 */
+  name?: string | null
   id: string
   status: TaskStatus
   zone: { id: string; name: string } | null
@@ -161,8 +163,10 @@ export const projectItemApi: ProjectItemApi = {
       affectedTasks: tasks.map((task) => ({
         id: task.id,
         name:
-          task.items.find((entry) => entry.id === itemId)?.current_snapshot
-            ?.title ?? item.title,
+          task.name?.trim() ||
+          (task.items.find((entry) => entry.id === itemId)?.current_snapshot
+            ?.title ??
+            item.title),
         planName: task.plan_name ?? '未命名計畫',
         zoneName: task.zone?.name ?? null,
         locationText: task.location_text,

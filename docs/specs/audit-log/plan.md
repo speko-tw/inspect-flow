@@ -199,6 +199,6 @@ T13 純前端沿用事件目錄：只列變動且認得的欄位，既有帳號�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T9 | 登記專案範圍的 `project_inspection_item.created`；僅宣告 `project_id`、`title`，建立前為 null，與項目及子結構同交易；注入失敗驗證全數回滾 | `backend/app/services/inspection_planning.py`；`backend/tests/services/test_audit.py`、`backend/tests/api/test_project_item_creation.py` 及事件目錄守門測試；不新增稽核資料表 migration | IP T16；既有稽核入口及 ALG-R24 | ALG-AC33、IP-AC36 | #1065 |
+| T9 | 登記專案範圍的 `project_inspection_item.created`；僅宣告 `project_id`、`title`，建立前為 null，與項目及子結構同交易；注入失敗驗證全數回滾 | `backend/app/services/inspection_planning.py`；`backend/tests/services/test_audit.py`、`backend/tests/api/test_project_item_creation.py` 及事件目錄守門測試；不新增稽核資料表 migration | IP T16；既有稽核入口及 ALG-R24 | ALG-AC34、IP-AC36 | #1065 |
 
 API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失敗後以新交易確認項目、全部子結構及建立事件均不存在。純服務目錄測試不代替 API 回滾證據。

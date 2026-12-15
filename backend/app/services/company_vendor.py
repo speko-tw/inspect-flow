@@ -1,4 +1,4 @@
-"""DOM-R48、R85～R87：公司的廠商基本資料、聯絡窗口與工項類別。
+"""DOM-R48、R85、R88～R91：公司的廠商基本資料、承接工項與聯絡窗口。
 
 所有寫入都在呼叫端的交易內完成，並以 ``flush`` 讓唯一性衝突在
 同一個呼叫內浮現（由 API 層轉成欄位錯誤）。必填檢查不在這裡強制
@@ -14,22 +14,20 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models import Company, CompanyContact, CompanyWorkCategory
+from app.models import Company, CompanyContact
 from app.models.company import (
     VENDOR_LIMITS,
     InvalidProfileFieldError,
     normalize_profile_field,
 )
 from app.models.company_contact import normalize_contact_field
-from app.models.work_category import WorkCategory
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
 
-# 加入專案作為廠商時必填的欄位（DOM-R48）；值是 API 欄位路徑。
+# 加入專案作為廠商時必填的欄位（DOM-R88）；值是 API 欄位路徑。
 VENDOR_REQUIRED_FIELDS = (
     "/report_name",
     "/vendor_code",
-    "/work_category_ids",
     "/contacts",
 )
 
@@ -57,12 +55,15 @@ class ContactInput:
 def update_vendor_profile(
     session: Session, company: Company, values: dict[str, str | None]
 ) -> Company:
-    """更新廠商代碼、ERP 廠商代號與備註；先驗證全部欄位再寫入。"""
-    clean = {
-        name: normalize_profile_field(name, value)
-        for name, value in values.items()
-        if name in VENDOR_LIMITS
-    }
+    """更新廠商資料與承接工項；先驗證全部欄位再寫入。"""
+    clean: dict[str, str | None] = {}
+    for name, value in values.items():
+        if name == "work_scope":
+            if value is not None and not isinstance(value, str):
+                raise InvalidProfileFieldError(name)
+            clean[name] = value.strip() or None if value is not None else None
+        elif name in VENDOR_LIMITS:
+            clean[name] = normalize_profile_field(name, value)
     changed = {
         name: value
         for name, value in clean.items()
@@ -84,73 +85,6 @@ def update_vendor_profile(
     # 立即 flush，廠商代碼重複才會在這個呼叫內被資料庫擋下。
     session.flush()
     return company
-
-
-def list_company_work_categories(
-    session: Session, company: Company
-) -> list[WorkCategory]:
-    """公司目前的工項類別，依排序、代碼排列。"""
-    return list(
-        session.scalars(
-            select(WorkCategory)
-            .join(
-                CompanyWorkCategory,
-                CompanyWorkCategory.work_category_id == WorkCategory.id,
-            )
-            .where(CompanyWorkCategory.company_id == company.id)
-            .order_by(
-                WorkCategory.sort_order.is_(None),
-                WorkCategory.sort_order,
-                WorkCategory.code,
-            )
-        )
-    )
-
-
-def set_company_work_categories(
-    session: Session, company: Company, category_ids: Sequence[UUID]
-) -> list[WorkCategory]:
-    """以完整集合取代公司的工項類別；未知或重複的 id 視為欄位錯誤。"""
-    unique_ids = list(dict.fromkeys(category_ids))
-    if len(unique_ids) != len(category_ids):
-        raise InvalidProfileFieldError("work_category_ids", "duplicate")
-    found = {
-        category.id: category
-        for category in session.scalars(
-            select(WorkCategory).where(WorkCategory.id.in_(unique_ids))
-        )
-    }
-    if found.keys() != set(unique_ids):
-        raise InvalidProfileFieldError("work_category_ids")
-    current = list_company_work_categories(session, company)
-    if {item.id for item in current} == set(unique_ids):
-        return current
-    for link in session.scalars(
-        select(CompanyWorkCategory).where(
-            CompanyWorkCategory.company_id == company.id
-        )
-    ):
-        if link.work_category_id not in found:
-            session.delete(link)
-    existing = {item.id for item in current}
-    for category_id in unique_ids:
-        if category_id not in existing:
-            session.add(
-                CompanyWorkCategory(
-                    company_id=company.id, work_category_id=category_id
-                )
-            )
-    company.updated_by = get_current_operator(session).id
-    record_audit_event(
-        session,
-        "company.work_categories_updated",
-        entity_id=company.id,
-        before={"work_category_codes": [item.code for item in current]},
-        after={"work_category_codes": [item.code for item in found.values()]},
-    )
-    session.flush()
-    session.expire(company)
-    return list_company_work_categories(session, company)
 
 
 def list_contacts(session: Session, company: Company) -> list[CompanyContact]:
@@ -379,17 +313,16 @@ def replace_contacts(
 def check_vendor_requirements(session: Session, company: Company) -> list[str]:
     """回傳公司作為廠商時尚缺的欄位路徑；空清單代表可加入專案。
 
-    DOM-R48：簡稱、全名、廠商代碼、至少一個工項類別、至少一位聯絡
-    窗口（姓名與手機必填、恰好一位主要）。第二階段加入專案廠商的
-    入口須呼叫本函式，有缺漏時拒絕（:class:`VendorRequirementsError`）。
+    DOM-R88：全名、廠商代碼、至少一位聯絡窗口（姓名與手機必填、
+    恰好一位主要）。承接工項 ``work_scope`` 是選填（負責人裁定，#1088），
+    空白也不列為缺漏。第二階段加入專案廠商的入口須呼叫本函式，
+    有缺漏時拒絕（:class:`VendorRequirementsError`）。
     """
     missing: list[str] = []
     if not company.report_name:
         missing.append("/report_name")
     if not company.vendor_code:
         missing.append("/vendor_code")
-    if not list_company_work_categories(session, company):
-        missing.append("/work_category_ids")
     contacts = list_contacts(session, company)
     if not contacts or sum(1 for c in contacts if c.is_primary) != 1:
         missing.append("/contacts")

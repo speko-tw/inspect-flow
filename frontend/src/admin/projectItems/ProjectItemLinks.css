@@ -30,14 +30,6 @@
   gap: var(--space-2);
 }
 
-.project-item-usage {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  background: var(--surface-alt);
-  color: var(--text-muted);
-  font-size: 0.875rem;
-}
-
 .project-item-actions {
   display: flex;
   flex-wrap: wrap;
@@ -55,7 +47,6 @@
   width: min(100%, 42rem);
   padding: var(--space-3);
   border: 1px solid var(--warning-border);
-  border-inline-start-width: 0.25rem;
   border-radius: var(--radius);
   background: var(--warning-bg);
 }
@@ -90,4 +81,24 @@
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.project-item-table {
+  margin-top: var(--space-4);
+}
+.project-item-table p {
+  margin-block: var(--space-2);
+}
+.project-item-library-actions {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+/* 共享編輯器在本頁只作欄位分組，避免表面再包多層面板。 */
+[aria-labelledby='project-item-heading'] .tpl-card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-inline: 0;
 }

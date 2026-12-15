@@ -161,12 +161,14 @@ function ModulePermissionsPageContent({
     companies: false,
     projects: false,
     roles: false,
+    bundles: false,
   })
   const wizardOptionsRequests = useRef<{
     companies: Promise<void> | null
     projects: Promise<void> | null
     roles: Promise<void> | null
-  }>({ companies: null, projects: null, roles: null })
+    bundles: Promise<void> | null
+  }>({ companies: null, projects: null, roles: null, bundles: null })
   const wizardRoleData = useRef<{
     roles: Role[]
     bundles: PermissionBundle[]
@@ -360,7 +362,7 @@ function ModulePermissionsPageContent({
   const createBlockReason = busy
     ? existingAccount
       ? '正在套用職務，請稍候。'
-      : '正在建立帳號，請稍候。'
+      : '正在新增人員，請稍候。'
     : missingForCreate.length > 0
       ? `還缺${missingForCreate.join('、')}，請回到第一步補上。`
       : ''
@@ -396,7 +398,7 @@ function ModulePermissionsPageContent({
       if (!embedded || !currentUser.is_admin || !wizardOpen) return
       // 同一步可能由導覽與送出觸發；共用請求，但失敗後必須允許重試。
       const loadOnce = async (
-        key: 'companies' | 'projects' | 'roles',
+        key: 'companies' | 'projects' | 'roles' | 'bundles',
         load: () => Promise<void>,
       ) => {
         if (wizardOptionsLoaded.current[key]) return
@@ -427,23 +429,29 @@ function ModulePermissionsPageContent({
         await loadProjectOptions()
       }
       if (nextStep >= 3) {
-        await loadOnce('roles', async () => {
-          const [roleRows, bundleRows, creatorRole] = await Promise.all([
-            listRoles(),
-            listPermissionBundles(),
-            getCreatorRole(),
-          ])
-          setRoles(roleRows)
+        await loadOnce('bundles', async () => {
+          const bundleRows = await listPermissionBundles()
           setBundles(bundleRows)
-          setCreatorRoleId(creatorRole.role_id)
-          // 同次送出接著要選角色；ref 讓它不必等待 React 提交 state。
-          wizardRoleData.current = {
-            roles: roleRows,
-            bundles: bundleRows,
-            creatorRoleId: creatorRole.role_id,
-          }
-          wizardOptionsLoaded.current.roles = true
+          wizardRoleData.current.bundles = bundleRows
+          wizardOptionsLoaded.current.bundles = true
         })
+        if (projectId) {
+          await loadOnce('roles', async () => {
+            const [roleRows, creatorRole] = await Promise.all([
+              listRoles(),
+              getCreatorRole(),
+            ])
+            setRoles(roleRows)
+            setCreatorRoleId(creatorRole.role_id)
+            // 同次送出接著要選角色；ref 讓它不必等待 React 提交 state。
+            wizardRoleData.current = {
+              ...wizardRoleData.current,
+              roles: roleRows,
+              creatorRoleId: creatorRole.role_id,
+            }
+            wizardOptionsLoaded.current.roles = true
+          })
+        }
       }
     },
     [
@@ -451,6 +459,7 @@ function ModulePermissionsPageContent({
       embedded,
       existingAccount,
       loadProjectOptions,
+      projectId,
       wizardOpen,
     ],
   )
@@ -805,20 +814,22 @@ function ModulePermissionsPageContent({
         : bundles,
       profile,
     )
-    const role = profileDefaultRole(
-      wizardRoleData.current.roles.length
-        ? wizardRoleData.current.roles
-        : roles,
-      profile,
-      wizardRoleData.current.creatorRoleId || creatorRoleId,
-    )
+    const role = projectId
+      ? profileDefaultRole(
+          wizardRoleData.current.roles.length
+            ? wizardRoleData.current.roles
+            : roles,
+          profile,
+          wizardRoleData.current.creatorRoleId || creatorRoleId,
+        )
+      : null
     if (bundleName && !matchingBundle) {
-      setError(`無法建立帳號：找不到唯一的預設權限組合「${bundleName}」。`)
+      setError(`無法新增人員：找不到唯一的預設權限組合「${bundleName}」。`)
       return
     }
-    if (!role && profile !== 'manager') {
+    if (projectId && !role && profile !== 'manager') {
       setError(
-        `無法建立帳號：找不到唯一且符合權限需求的預設專案角色「${PROFILE_ACCESS[profile].projectRole}」。`,
+        `無法新增人員：找不到唯一且符合權限需求的預設專案角色「${PROFILE_ACCESS[profile].projectRole}」。`,
       )
       return
     }
@@ -826,18 +837,18 @@ function ModulePermissionsPageContent({
       ? users.find((user) => user.id === selectedUser)
       : undefined
     if (existingAccount && (!existing || existing.is_admin)) {
-      setError('找不到可套用職務的帳號，請重新選取。')
+      setError('找不到可套用職務的人員，請重新選取。')
       return
     }
     if (existingAccount && profile === 'system') {
-      setError('系統管理者不套用一般職務。')
+      setError('系統管理員不套用一般職務。')
       return
     }
     if (
       existing &&
       existing.is_external_collaborator !== (profile === 'external')
     ) {
-      setError('帳號外部身分與所選職務不符，未變更權限。')
+      setError('人員外部身分與所選職務不符，未變更權限。')
       return
     }
     setBusy(true)
@@ -948,7 +959,7 @@ function ModulePermissionsPageContent({
       setPartial(
         next.mergeExistingRoles
           ? '帳號資料保留；後續權限或專案加入未完成。'
-          : '帳號已建立；後續權限或專案加入未完成。',
+          : '人員已新增；後續權限或專案加入未完成。',
       )
       return false
     }
@@ -1119,7 +1130,7 @@ function ModulePermissionsPageContent({
         (code) => !assigned.has(code),
       )
       const actionMessages: Record<string, string> = {
-        create_project: '缺少建立專案的權限。',
+        create_project: '缺少新增專案的權限。',
         manage_template_library: '缺少管理範本庫的權限。',
         manage_project_members: '缺少專案管理功能的權限。',
         task_list: '缺少查核功能的權限。',
@@ -1435,15 +1446,15 @@ function ModulePermissionsPageContent({
               <h2 ref={wizardHeadingRef} tabIndex={-1}>
                 {existingAccount
                   ? '重新套用職務'
-                  : ['帳號資料', '職務', '專案', '確認'][step]}
+                  : ['人員資料', '職務', '專案', '確認'][step]}
               </h2>
-              <p>帳號資料與職務，建立後都能在帳號頁修改。</p>
+              <p>人員資料與職務，新增後都能在人員頁修改。</p>
               <nav
                 ref={wizardStepsRef}
-                aria-label="新增帳號步驟"
+                aria-label="新增人員步驟"
                 className="wizard-steps"
               >
-                {['帳號資料', '職務', '專案', '確認'].map((label, index) => (
+                {['人員資料', '職務', '專案', '確認'].map((label, index) => (
                   <span key={label}>
                     {index > 0 && <span aria-hidden="true"> › </span>}
                     <span aria-current={step === index ? 'step' : undefined}>

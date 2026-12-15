@@ -157,7 +157,7 @@ async function officePhotos() {
   await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
   await page.getByRole('link', { name: /示範廠擴建機電工程查核計畫/ }).click()
   await page.getByRole('link', { name: '泵房止水閥標示', exact: true }).click()
-  await page.getByRole('link', { name: '照片與內業編修', exact: true }).click()
+  await page.getByRole('button', { name: '照片與內業編修', exact: true }).click()
   await page.getByRole('heading', { name: '泵房止水閥標示｜照片' }).waitFor()
 }
 
@@ -238,7 +238,7 @@ async function upload(caption, loseResponses = false) {
       assert.deepEqual(storage, { databases: 0, caches: 0, serviceWorkers: 0 })
       await page.context().setOffline(false)
     }
-    await page.getByRole('button', { name: '留在這一頁', exact: true }).click()
+    await page.getByRole('button', { name: '繼續編輯', exact: true }).click()
     await page.getByRole('button', { name: '手動重送', exact: true }).click()
   }
   await page
@@ -469,9 +469,10 @@ async function mainFlow() {
   await project()
   await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
   await page.getByRole('link', { name: /示範廠擴建機電工程查核計畫/ }).click()
-  const officeCompleted = page.locator('article').filter({
-    hasText: '設備間試壓紀錄',
-  })
+  const officeCompleted = page
+    .getByRole('table', { name: '計畫任務' })
+    .getByRole('row')
+    .filter({ hasText: '設備間試壓紀錄' })
   assert.match(
     await officeCompleted.locator('.badge-success').innerText(),
     /已完成/,

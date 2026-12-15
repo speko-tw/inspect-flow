@@ -140,6 +140,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/workflow-summary",
     )
+    report_preview_sources = (
+        "GET",
+        "/api/v1/projects/{project_id}/report-preview/sources",
+    )
     batch_member_roles = (
         "POST",
         "/api/v1/projects/{project_id}/members:batch-roles",
@@ -213,6 +217,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             cross_project_list,
             planning_project_get,
             workflow_summary,
+            report_preview_sources,
             batch_member_roles,
             apply_template,
             save_template,
@@ -238,6 +243,9 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert declaration.level is AccessLevel.PROJECT_PERMISSION
     assert declaration.permission_code == "project.read"
     declaration = routes[workflow_summary]
+    assert declaration is not None
+    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    declaration = routes[report_preview_sources]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
     # ADM-R13 adds batch role replacement under the same project access

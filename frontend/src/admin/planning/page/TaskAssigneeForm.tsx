@@ -11,6 +11,9 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { DiscardChangesBox } from './DiscardChangesBox'
+import { OptionButtons } from './OptionButtons'
 
 /**
  * 修改（或第一次指定）建議指派人的表單。
@@ -36,6 +39,10 @@ export function TaskAssigneeForm({
   act,
   feedback,
   onCancel,
+  confirming = false,
+  discarding = false,
+  onKeepEditing = () => {},
+  onDiscard = () => {},
 }: {
   draft: AssigneeDraft
   onChange: (draft: AssigneeDraft) => void
@@ -50,6 +57,10 @@ export function TaskAssigneeForm({
   act: PlanningAct
   feedback: PlanningFeedback
   onCancel: () => void
+  confirming?: boolean
+  discarding?: boolean
+  onKeepEditing?: () => void
+  onDiscard?: () => void
 }) {
   const {
     error,
@@ -68,6 +79,7 @@ export function TaskAssigneeForm({
       data-error-context="assignee"
       onSubmit={(event) => {
         event.preventDefault()
+        if (confirming || discarding) return
         void act(
           () => client.setSuggestedAssignee(task.id, draft.assigneeId || null),
           {
@@ -82,49 +94,77 @@ export function TaskAssigneeForm({
         )
       }}
     >
-      <label>
-        建議指派人
-        <select
+      {membersUnavailable || members.length + 1 > 4 ? (
+        <label>
+          建議指派人
+          <select
+            autoFocus
+            aria-describedby={
+              [
+                hasFieldError('suggested-assignee')
+                  ? fieldErrorId('suggested-assignee')
+                  : '',
+                membersUnavailable
+                  ? 'assignee-list-unavailable-' + task.id
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
+            aria-invalid={hasFieldError('suggested-assignee')}
+            onChange={(event) => {
+              onChange({
+                ...draft,
+                assigneeId: event.target.value,
+              })
+              clearFieldError('suggested-assignee')
+            }}
+            disabled={membersUnavailable}
+            data-field="suggested-assignee"
+            value={draft.assigneeId}
+          >
+            <option value="">不指定</option>
+            {membersUnavailable &&
+              draft.assigneeId &&
+              !members.some((member) => member.id === draft.assigneeId) && (
+                <option value={draft.assigneeId}>
+                  {draft.task.assignee?.name_zh ??
+                    draft.task.assignee?.username ??
+                    '既有指派'}
+                </option>
+              )}
+            {members.map((member) => (
+              <option key={member.id} value={member.id}>
+                {member.name_zh ?? member.username}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <OptionButtons
+          name="suggested-assignee"
+          label="建議指派人"
+          value={draft.assigneeId}
+          options={[
+            { value: '', label: '不指定' },
+            ...members.map((member) => ({
+              value: member.id,
+              label: member.name_zh ?? member.username,
+            })),
+          ]}
           autoFocus
-          aria-describedby={
-            [
-              hasFieldError('suggested-assignee')
-                ? fieldErrorId('suggested-assignee')
-                : '',
-              membersUnavailable ? 'assignee-list-unavailable-' + task.id : '',
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined
+          describedBy={
+            hasFieldError('suggested-assignee')
+              ? fieldErrorId('suggested-assignee')
+              : undefined
           }
-          aria-invalid={hasFieldError('suggested-assignee')}
-          onChange={(event) => {
-            onChange({
-              ...draft,
-              assigneeId: event.target.value,
-            })
+          invalid={hasFieldError('suggested-assignee')}
+          onChange={(value) => {
+            onChange({ ...draft, assigneeId: value })
             clearFieldError('suggested-assignee')
           }}
-          disabled={membersUnavailable}
-          data-field="suggested-assignee"
-          value={draft.assigneeId}
-        >
-          <option value="">不指定</option>
-          {membersUnavailable &&
-            draft.assigneeId &&
-            !members.some((member) => member.id === draft.assigneeId) && (
-              <option value={draft.assigneeId}>
-                {draft.task.assignee?.name_zh ??
-                  draft.task.assignee?.username ??
-                  '既有指派'}
-              </option>
-            )}
-          {members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name_zh ?? member.username}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      )}
       {membersUnavailable && (
         <p
           className="assignee-list-unavailable"
@@ -142,7 +182,7 @@ export function TaskAssigneeForm({
           }
           type="button"
         >
-          {retryingMembers ? '重試中…' : '重試'}
+          {retryingMembers ? '重新載入中…' : '重新載入'}
         </button>
       )}
       {fieldErrorText('suggested-assignee')}
@@ -151,12 +191,22 @@ export function TaskAssigneeForm({
           {error}
         </p>
       )}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        {draft.task.assignee_id ? '修改建議指派' : '指定建議指派人'}
-      </button>
+      {discarding && (
+        <DiscardChangesBox
+          message="修改內容尚未儲存；捨棄後無法復原。"
+          onKeepEditing={onKeepEditing}
+          onDiscard={onDiscard}
+        />
+      )}
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel={
+          draft.task.assignee_id ? '修改建議指派' : '指定建議指派人'
+        }
+        loadingText="儲存中…"
+        busy={busy}
+        confirming={confirming || discarding}
+      />
     </form>
   )
 }

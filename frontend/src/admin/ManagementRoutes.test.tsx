@@ -286,12 +286,12 @@ describe('ADM-AC55 角色與公司網址', () => {
       })
       fireEvent.click(
         screen.getByRole('button', {
-          name: kind === 'roles' ? '建立角色' : '新增公司',
+          name: kind === 'roles' ? '新增角色' : '新增公司',
         }),
       )
       await screen.findByRole('heading', { name: '新資料', level: 1 })
       expect(
-        screen.getByText(/已(?:建立角色|新增公司)「新資料」。/, {
+        screen.getByText(/已(?:新增角色|新增公司)「新資料」。/, {
           selector: '.notice',
         }),
       ).toBeVisible()
@@ -306,7 +306,7 @@ describe('ADM-AC55 角色與公司網址', () => {
       fireEvent.click(screen.getByRole('button', { name: '測試下一頁' }))
       await screen.findByRole('heading', { name: '新資料', level: 1 })
       expect(
-        screen.queryByText(/已(?:建立角色|新增公司)「新資料」。/, {
+        screen.queryByText(/已(?:新增角色|新增公司)「新資料」。/, {
           selector: '.notice',
         }),
       ).not.toBeInTheDocument()
@@ -364,7 +364,7 @@ describe('ADM-AC55 角色與公司網址', () => {
       fireEvent.change(field, { target: { value: '保留草稿' } })
       fireEvent.click(
         screen.getByRole('button', {
-          name: kind === 'roles' ? '建立角色' : '新增公司',
+          name: kind === 'roles' ? '新增角色' : '新增公司',
         }),
       )
       await waitFor(() => expect(field).toHaveFocus())
@@ -420,7 +420,7 @@ describe('ADM-AC55 表單狀態隔離', () => {
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: kind === 'roles' ? '建立角色' : '新增公司',
+        name: kind === 'roles' ? '新增角色' : '新增公司',
       }),
     )
     await screen.findByRole('heading', { name: '無權限' })
@@ -429,7 +429,7 @@ describe('ADM-AC55 表單狀態隔離', () => {
   it.each([
     ['/permission_codes/0', '權限', 'group'],
     ['/is_assignable', '非管理者可指派', 'checkbox'],
-    ['/is_external_allowed', '外部協作帳號可用', 'checkbox'],
+    ['/is_external_allowed', '外部協作人員可用', 'checkbox'],
   ])('角色欄位 %s 的 422 定位正確', async (path, name, role) => {
     const api = backend()
     api.fail({
@@ -467,19 +467,19 @@ describe('ADM-AC55 領域保護與批次確認', () => {
       'role.creator_role_requires_permissions',
       '權限',
       'group',
-      '這是新專案預設角色，必須保留「檢視專案」「調整專案」「管理專案成員與其角色」三項權限。',
+      '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
     ],
     [
       'role.external_allowed_invalid',
-      '外部協作帳號可用',
+      '外部協作人員可用',
       'checkbox',
-      '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作帳號可用」。',
+      '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作人員可用」。',
     ],
     [
       'role.external_in_use',
-      '外部協作帳號可用',
+      '外部協作人員可用',
       'checkbox',
-      '目前有外部協作人員持有這個角色，不能取消「外部協作帳號可用」。請先移除他們的這個角色。',
+      '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。請先移除他們的這個角色。',
     ],
   ])('%s 無 fields 時仍定位到對應欄位', async (code, name, role, message) => {
     const api = backend()
@@ -608,6 +608,16 @@ it('角色名稱連結強調進入詳情，完整權限使用一般次按鈕', a
   expect(summary).not.toHaveClass('btn-emphasis')
 })
 
+it('角色詳情以人員用語標示外部協作資格', async () => {
+  const api = backend()
+  api.roles[0].is_external_allowed = true
+  mount('/roles/r1')
+
+  await screen.findByRole('heading', { name: '角色1', level: 1 })
+  expect(screen.getByText('外部協作人員可用')).toBeVisible()
+  expect(screen.queryByText('外部協作帳號可用')).toBeNull()
+})
+
 it('大寫 UUID 單筆回應可以正常顯示', async () => {
   const api = backend()
   const id = 'abcdefab-1234-4234-8234-abcdefabcdef'
@@ -707,7 +717,7 @@ it.each(['roles', 'companies'])(
     )
     fireEvent.click(
       screen.getByRole('button', {
-        name: kind === 'roles' ? '建立角色' : '新增公司',
+        name: kind === 'roles' ? '新增角色' : '新增公司',
       }),
     )
     await screen.findByRole('heading', { name: '立即返回驗收', level: 1 })

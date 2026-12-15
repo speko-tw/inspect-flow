@@ -164,7 +164,7 @@ export default function ContactSection({
       <div className="support-empty" role="status">
         <p>暫時無法載入聯絡窗口資料。</p>
         <button className="btn" onClick={onRetry} type="button">
-          重試
+          重新載入
         </button>
       </div>
     )
@@ -182,7 +182,7 @@ export default function ContactSection({
             回報系統問題
           </button>
           {adminLink ? (
-            <span>系統管理員：窗口資料怎麼建立，請看〈{adminLink}〉。</span>
+            <span>系統管理員：窗口資料怎麼新增，請看〈{adminLink}〉。</span>
           ) : null}
         </div>
       </div>

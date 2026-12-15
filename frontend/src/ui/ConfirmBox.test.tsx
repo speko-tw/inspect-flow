@@ -313,10 +313,10 @@ describe('ConfirmBox', () => {
   })
 
   it('uses the given cancel label for discard prompts', () => {
-    setup({ cancelLabel: '保留編輯', confirmLabel: '捨棄' })
+    setup({ cancelLabel: '繼續編輯', confirmLabel: '捨棄' })
     expect(
       screen.getAllByRole('button').map((button) => button.textContent),
-    ).toEqual(['保留編輯', '捨棄'])
+    ).toEqual(['繼續編輯', '捨棄'])
   })
   describe('double submit and IME Enter (#507)', () => {
     it('confirms once on a double click while pending', async () => {
@@ -481,4 +481,14 @@ describe('ConfirmBox 取消焦點（#822）', () => {
     await act(async () => {})
     expect(document.body).toHaveFocus()
   })
+})
+
+it('B4a 停用確認鈕以文字描述未滿足的條件', () => {
+  setup({
+    confirmDisabled: true,
+    confirmDisabledReason: '請先選擇是否重新查核。',
+  })
+  const confirm = screen.getByRole('button', { name: '確認刪除' })
+  expect(confirm).toBeDisabled()
+  expect(confirm).toHaveAccessibleDescription('請先選擇是否重新查核。')
 })

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { projectDate } from '../projects/projectPresentation'
+import { EmptyState } from '../../components'
 import { Notice } from '../../ui/Notice'
 import { listOverduePlans, type OverduePlanPage } from './api'
 import './OverduePlans.css'
@@ -52,11 +54,18 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
               未設日期 <strong>{page.undated_count}</strong> 個
             </span>
           </p>
-          <p>以臺灣 {page.as_of_date} 判定，未完成件數包含未派出任務。</p>
+          <p>
+            以臺灣 {projectDate(page.as_of_date)}{' '}
+            判定，未完成件數包含未派出任務。
+          </p>
           <details>
             <summary>展開逾期明細</summary>
             {page.items.length === 0 ? (
-              <p>目前沒有查核逾期計畫。</p>
+              <EmptyState
+                kind="empty"
+                subject="查核逾期計畫"
+                description="目前可查看的計畫都沒有逾期。"
+              />
             ) : (
               <ul className="dashboard-overdue-list">
                 {page.items.map((plan) => (
@@ -65,7 +74,7 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
                     <dl>
                       <div>
                         <dt>預定查完日</dt>
-                        <dd>{plan.planned_completion_date}</dd>
+                        <dd>{projectDate(plan.planned_completion_date)}</dd>
                       </div>
                       <div>
                         <dt>逾期天數</dt>
@@ -88,6 +97,7 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
               <button
                 type="button"
                 className="btn"
+                aria-busy={busy}
                 disabled={busy}
                 onClick={() => void loadMore()}
               >
@@ -99,7 +109,7 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
       )}
       {failed && (
         <Notice variant="error" autoReveal={interacted}>
-          <p>查核逾期載入失敗，請重試。</p>
+          <p>查核逾期載入失敗，請重新載入。</p>
           <button
             type="button"
             className="btn"
