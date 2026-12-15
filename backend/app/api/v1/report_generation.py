@@ -17,6 +17,7 @@ from app.models import Report, User
 from app.services.report_generation import (
     GenerationFailure,
     generate_report,
+    recover_expired_attempts,
 )
 from app.storage import LocalStorage, get_storage_settings
 
@@ -102,11 +103,17 @@ def _preview_response(
     *,
     project_id: UUID,
     report_id: UUID,
+    actor_id: UUID,
     extension: Literal["docx", "pdf"],
 ) -> Response:
     """只從該專案報告已提交的預覽鍵讀取檔案。"""
     report = db.get(Report, report_id)
     if report is None or report.project_id != project_id:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    # 讀取時順手回收已過 lease 的卡死產製，讓狀態回到可重試的起始狀態。
+    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    report = db.get(Report, report_id)
+    if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     key_value = (
         report.preview_docx_storage_key
@@ -146,7 +153,7 @@ def download_preview_docx(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    _user: User = _USER,
+    user: User = _USER,
 ) -> Response:
     """下載或預覽報告 DOCX。"""
     return _preview_response(
@@ -154,6 +161,7 @@ def download_preview_docx(
         LocalStorage(get_storage_settings().root),
         project_id=project_id,
         report_id=report_id,
+        actor_id=user.id,
         extension="docx",
     )
 
@@ -165,7 +173,7 @@ def download_preview_pdf(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    _user: User = _USER,
+    user: User = _USER,
 ) -> Response:
     """下載或預覽報告 PDF。"""
     return _preview_response(
@@ -173,5 +181,6 @@ def download_preview_pdf(
         LocalStorage(get_storage_settings().root),
         project_id=project_id,
         report_id=report_id,
+        actor_id=user.id,
         extension="pdf",
     )

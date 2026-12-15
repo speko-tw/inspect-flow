@@ -13,7 +13,7 @@ from io import BytesIO
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session, defer
 
 from app.api.errors import ErrorCode
@@ -48,6 +48,7 @@ from app.services.report_state import (
     VerifiedReportFiles,
     complete_preview,
     create_draft,
+    expire_preview,
     fail_preview,
     start_preview,
 )
@@ -407,6 +408,84 @@ def _fail_generation(
     return _failure_response(error_code, photo_ids)
 
 
+def recover_expired_attempts(
+    db: Session,
+    *,
+    actor_id: UUID,
+    project_id: UUID | None = None,
+    report_id: UUID | None = None,
+) -> int:
+    """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
+
+    attempt 在檔案 I/O 前就已提交，程序中斷或失敗紀錄寫入失敗都會留下
+    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。以
+    條件式 UPDATE 先搶占（SQLite 取寫鎖、PostgreSQL 取列鎖，沿用
+    `_lock_series` 的作法），輸的一方看到 0 筆就略過，因此並行與重複
+    呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
+    完全交給 `expire_preview`，不在此重寫。
+    """
+    now = utc_now()
+    query = (
+        select(ReportGenerationAttempt.id)
+        .join(Report, Report.id == ReportGenerationAttempt.report_id)
+        .where(
+            ReportGenerationAttempt.status == "RUNNING",
+            ReportGenerationAttempt.lease_expires_at <= now,
+            Report.status == "GENERATING",
+        )
+    )
+    if project_id is not None:
+        query = query.where(Report.project_id == project_id)
+    if report_id is not None:
+        query = query.where(Report.id == report_id)
+    recovered = 0
+    claimed_any = False
+    for attempt_id in db.scalars(query).all():
+        claimed = db.scalar(
+            update(ReportGenerationAttempt)
+            .where(
+                ReportGenerationAttempt.id == attempt_id,
+                ReportGenerationAttempt.status == "RUNNING",
+                ReportGenerationAttempt.lease_expires_at <= now,
+            )
+            .values(updated_at=ReportGenerationAttempt.updated_at)
+            .returning(ReportGenerationAttempt.id)
+        )
+        if claimed is None:
+            continue
+        claimed_any = True
+        attempt = db.get(ReportGenerationAttempt, attempt_id)
+        assert attempt is not None
+        db.refresh(attempt)
+        report = db.get(Report, attempt.report_id)
+        assert report is not None
+        db.refresh(report)
+        try:
+            expire_preview(report, attempt, now=now)
+        except ReportStateError:
+            # 狀態已被別的路徑結案；不覆寫它的終態。
+            continue
+        report.updated_by = actor_id
+        attempt.updated_by = actor_id
+        db.flush()
+        record_audit_event(
+            db,
+            "report.generation_failed",
+            entity_id=report.id,
+            before=None,
+            after={
+                "attempt_id": str(attempt.id),
+                "error_code": "LEASE_EXPIRED",
+            },
+            project_id=report.project_id,
+        )
+        recovered += 1
+    if claimed_any:
+        # 立即提交：之後的 404 或產製失敗不得把回收一併回滾。
+        db.commit()
+    return recovered
+
+
 def generate_report(
     db: Session,
     storage: Storage,
@@ -439,6 +518,8 @@ def generate_report(
 
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
+    # 先回收同專案已過 lease 的卡死產製，避免留下無人結案的 GENERATING。
+    recover_expired_attempts(db, actor_id=actor_id, project_id=project_id)
     try:
         with generation_slot(actor_id):
             return _generate_in_slot(

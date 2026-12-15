@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 from docx import Document
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.cli.integrity_report import build_report as build_integrity_report
+from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Project,
@@ -29,6 +31,7 @@ from app.models import (
 from app.services import report_generation as generation
 from app.services import report_generation_limits as limits
 from app.services.report_pdf import PdfConversionError
+from app.services.report_state import create_draft, start_preview
 from app.services.report_templates import (
     activate_template_version,
     create_template_version,
@@ -1506,3 +1509,157 @@ def test_generate_rejects_oversized_selection_list(
     assert db_session.scalars(
         select(Report.id).where(Report.project_id == world["project"].id)
     ).all() == [world["report"].id]
+
+
+def _stuck_report(db_session, storage_root: Path, world, user, *, lease):
+    """模擬程序中斷後留下的 GENERATING 報告與 RUNNING attempt。"""
+    version = generation._demo_template(
+        db_session, LocalStorage(storage_root), user.id
+    )
+    report = create_draft(
+        db_session,
+        project_id=world["project"].id,
+        template_version_id=version.id,
+        actor_id=user.id,
+    )
+    now = utc_now()
+    attempt = ReportGenerationAttempt(
+        report_id=report.id,
+        idempotency_key=str(uuid4()),
+        snapshot_id=None,
+        status="RUNNING",
+        origin_status="DRAFT",
+        started_at=now - timedelta(minutes=30),
+        finished_at=None,
+        error_code=None,
+        lease_expires_at=now + lease,
+        worker_heartbeat_at=now - timedelta(minutes=30),
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(attempt)
+    db_session.flush()
+    start_preview(report, attempt)
+    db_session.commit()
+    return report.id, attempt.id
+
+
+def _lease_events(db_session, report_id) -> list[dict]:
+    """回傳該報告 `report.generation_failed` 稽核事件的 after 內容。"""
+    db_session.expire_all()
+    rows = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.generation_failed",
+            AuditLog.entity_id == report_id,
+        )
+    )
+    return [row.after or {} for row in rows]
+
+
+def test_stale_running_attempt_is_expired_on_next_generate(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """過 lease 的 RUNNING 在下次產製時回收（回起始狀態、留稽核），且冪等。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENSTALE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    stuck_id, attempt_id = _stuck_report(
+        db_session,
+        storage_root,
+        world,
+        user,
+        lease=timedelta(minutes=-1),
+    )
+    client = _make_client(make_client, db_session, user)
+    url = f"/api/v1/projects/{world['project'].id}/reports:generate"
+    body = {"selections": _selections(world)}
+
+    first = client.post(url, json=body)
+    second = client.post(url, json=body)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    db_session.expire_all()
+    stuck = db_session.get(Report, stuck_id)
+    attempt = db_session.get(ReportGenerationAttempt, attempt_id)
+    assert stuck.status == "DRAFT"
+    assert stuck.preview_stale is True
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "LEASE_EXPIRED"
+    assert attempt.finished_at is not None
+    events = _lease_events(db_session, stuck_id)
+    # 第二次產製不會重複回收：只有一筆稽核。
+    assert [event["error_code"] for event in events] == ["LEASE_EXPIRED"]
+    assert events[0]["attempt_id"] == str(attempt_id)
+    assert (
+        db_session.get(Report, UUID(first.json()["report_id"])).status
+        == "PENDING_ISSUE"
+    )
+
+
+def test_unexpired_running_attempt_is_left_alone(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    _install_output_stubs(monkeypatch)
+    user = create_root_user_with_company(db_session, "R2GENFRESH")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    stuck_id, attempt_id = _stuck_report(
+        db_session,
+        storage_root,
+        world,
+        user,
+        lease=timedelta(minutes=5),
+    )
+    client = _make_client(make_client, db_session, user)
+
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports:generate",
+        json={"selections": _selections(world)},
+    )
+
+    assert response.status_code == 201, response.text
+    db_session.expire_all()
+    assert db_session.get(Report, stuck_id).status == "GENERATING"
+    assert db_session.get(ReportGenerationAttempt, attempt_id).status == (
+        "RUNNING"
+    )
+    assert _lease_events(db_session, stuck_id) == []
+
+
+def test_preview_read_expires_stale_attempt(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENREADSTALE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    stale_id, stale_attempt_id = _stuck_report(
+        db_session, storage_root, world, user, lease=timedelta(minutes=-1)
+    )
+    client = _make_client(make_client, db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/{stale_id}"
+        "/preview.docx"
+    )
+
+    first = client.get(url)
+    second = client.get(url)
+
+    # 沒有預覽可下載，但卡死的產製已被回收且 404 沒有把回收回滾。
+    assert first.status_code == second.status_code == 404
+    db_session.expire_all()
+    assert db_session.get(Report, stale_id).status == "DRAFT"
+    assert db_session.get(
+        ReportGenerationAttempt, stale_attempt_id
+    ).status == ("FAILED")
+    assert len(_lease_events(db_session, stale_id)) == 1
