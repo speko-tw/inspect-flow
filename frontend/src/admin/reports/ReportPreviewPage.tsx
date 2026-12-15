@@ -8,6 +8,8 @@ import {
 } from 'react'
 import { useParams } from 'react-router'
 
+import { withBasePath } from '../../basePath'
+import { httpErrorMessage } from '../../http'
 import { StatusBadge } from '../../ui/Badge'
 import { revealElement } from '../../ui/reveal'
 import { STATUS_BADGES } from '../../ui/statusBadge'
@@ -89,8 +91,9 @@ export default function ReportPreviewPage() {
       .catch((caught: unknown) => {
         if (active && !controller.signal.aborted) {
           setSourceError({
-            message:
-              caught instanceof Error ? caught.message : '無法載入查核項目。',
+            message: httpErrorMessage(caught, {
+              fallback: '無法載入查核項目。',
+            }),
             focus: focusFailure,
           })
         }
@@ -207,7 +210,7 @@ export default function ReportPreviewPage() {
 
   if (!choosing) {
     return (
-      <main
+      <section
         className="report-preview"
         aria-labelledby="report-preview-heading"
       >
@@ -224,12 +227,15 @@ export default function ReportPreviewPage() {
         <p className="report-preview-empty-state">
           還沒有報告。先勾選要放進報告的查核項目。
         </p>
-      </main>
+      </section>
     )
   }
 
   return (
-    <main className="report-preview" aria-labelledby="report-preview-heading">
+    <section
+      className="report-preview"
+      aria-labelledby="report-preview-heading"
+    >
       <header className="report-preview-header">
         <div>
           <h2 id="report-preview-heading">挑選查核項目</h2>
@@ -438,7 +444,7 @@ export default function ReportPreviewPage() {
           triggerRef={photoTriggerRef}
         />
       )}
-    </main>
+    </section>
   )
 }
 
@@ -529,7 +535,7 @@ function ReportItem({
                   type="button"
                 >
                   <ProtectedThumbnail photo={entry} />
-                  <span>開啟原比例</span>
+                  <span>看原比例</span>
                 </button>
                 <figcaption>
                   {entry.overview
@@ -599,6 +605,10 @@ function unique(
   return [...values].map(([id, name]) => ({ id, name }))
 }
 
+/**
+ * 照片網址由 <img> 直接請求、不經 http.ts，後端回傳的又是不含前綴的
+ * 路徑，所以顯示前要自己補部署子路徑（DPL-R09）。
+ */
 function ProtectedThumbnail({ photo }: { photo: ReportPreviewPhoto }) {
   const [failed, setFailed] = useState(false)
   return failed ? (
@@ -608,7 +618,7 @@ function ProtectedThumbnail({ photo }: { photo: ReportPreviewPhoto }) {
       alt={photo.overview ? '查核總覽照片' : '查核項次照片'}
       loading="lazy"
       onError={() => setFailed(true)}
-      src={photo.thumbnail_url}
+      src={withBasePath(photo.thumbnail_url)}
     />
   )
 }
@@ -660,7 +670,7 @@ function PhotoDialog({
         <img
           alt="查核照片原比例"
           onError={() => setFailed(true)}
-          src={photo.image_url}
+          src={withBasePath(photo.image_url)}
         />
       )}
     </dialog>

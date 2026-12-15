@@ -393,6 +393,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectInspectionTemplates, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
+  { route: ROUTES.projectReports, end: true },
   { route: ROUTES.projectPlanNew, end: true },
   { route: ROUTES.projectTaskNew, end: true },
   { route: ROUTES.projectTaskEdit, end: true },

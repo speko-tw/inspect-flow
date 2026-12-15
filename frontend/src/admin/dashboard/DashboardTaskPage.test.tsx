@@ -222,7 +222,7 @@ describe('Dashboard 任務唯讀頁', () => {
     expect(
       await screen.findByText('你沒有使用這個頁面的權限'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/overview',
     )

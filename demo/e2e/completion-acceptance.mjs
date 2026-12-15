@@ -199,14 +199,25 @@ async function fieldOpenCompletedTaskAsMember() {
   await page.getByRole('heading', { name: '查核結果' }).waitFor()
 }
 
+/**
+ * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
+ * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
+ */
+async function openMyProjects() {
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
+}
+
 async function officeOpenTask() {
-  const sidebar = page.getByRole('link', { name: '計畫與任務', exact: true })
+  const sidebar = page.getByRole('link', { name: '查核計畫', exact: true })
   if (!(await sidebar.count())) {
-    await page.getByRole('link', { name: '專案', exact: true }).click()
+    await openMyProjects()
     const card = page.locator('article').filter({ hasText: PROJECT })
     await card.getByRole('link', { name: '開啟專案' }).click()
   }
-  await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
+  await page.getByRole('link', { name: '查核計畫', exact: true }).click()
   await page
     .getByRole('link', { name: new RegExp(`${PROJECT}查核計畫`) })
     .click()
@@ -858,7 +869,7 @@ try {
   await snap('16b-office-plan-has-defects')
 
   // ── 5. 內業改標準選「要」重查（CMV-AC21）───────────────────
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const card = page.locator('article').filter({ hasText: PROJECT })
   await card.getByRole('link', { name: '開啟專案' }).click()
   await page.getByRole('link', { name: '查核項目', exact: true }).click()
@@ -881,7 +892,7 @@ try {
   await page.getByRole('heading', { name: '修改結果', exact: true }).waitFor()
   await snap('17b-office-standard-changed')
   // 回到專案清單再進任務，不手改網址。
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   await page.waitForURL((url) => url.pathname === '/projects')
   await page.getByRole('heading', { name: '我的專案' }).waitFor()
   await page.waitForLoadState('networkidle')

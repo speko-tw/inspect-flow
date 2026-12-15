@@ -705,6 +705,12 @@ describe('admin user and company pages', () => {
       within(peopleNav).getByRole('link', { name: '人員' }),
     ).toHaveAttribute('href', '/accounts?q=anna')
     expect(
+      within(peopleNav).getByRole('link', { name: '人員' }),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(
+      within(peopleNav).getByRole('link', { name: '公司' }),
+    ).not.toHaveAttribute('aria-current')
+    expect(
       within(peopleNav).getByRole('link', { name: '專案角色' }),
     ).toHaveAttribute('href', '/roles')
     expect(within(nav).queryByRole('link', { name: '設定' })).toBeNull()
@@ -1113,7 +1119,7 @@ describe('admin user and company pages', () => {
       ),
     ).toHaveLength(1)
     fireEvent.click(
-      screen.getByRole('button', { name: '已交給他，回到帳號清單' }),
+      screen.getByRole('button', { name: '已交給他，回到人員清單' }),
     )
     expect(await screen.findByRole('heading', { name: '人員' })).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).not.toBeInTheDocument()
@@ -1804,7 +1810,7 @@ describe('admin user and company pages', () => {
     expect(permissionNotice).toHaveClass('notice-info')
     expect(permissionNotice).not.toHaveClass('notice-error')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )
@@ -1825,7 +1831,7 @@ describe('admin user and company pages', () => {
       ).toHaveAttribute('role', 'status')
       expect(screen.queryByRole('alert')).toBeNull()
       expect(
-        screen.getByRole('link', { name: '回到我的首頁' }),
+        screen.getByRole('link', { name: '前往我的首頁' }),
       ).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: '操作紀錄' })).toBeNull()
     },
