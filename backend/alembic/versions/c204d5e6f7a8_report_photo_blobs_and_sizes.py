@@ -24,9 +24,7 @@ depends_on = None
 MAY_CHANGE_ROWS = [
     {
         "table": "reports",
-        "reason": (
-            "保守列入；僅新增 nullable 欄位，未回填既有列"
-        ),
+        "reason": "保守列入；只加 nullable 欄位，未回填既有值",
     },
     {
         "table": "report_photo_references",
