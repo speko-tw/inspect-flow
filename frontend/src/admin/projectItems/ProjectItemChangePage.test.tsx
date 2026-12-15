@@ -1058,6 +1058,48 @@ describe('ProjectItemChangePage', () => {
     await waitFor(() => expect(title).toHaveFocus())
   })
 
+  it('422 展開第 1、3 項次並聚焦第一個錯誤', async () => {
+    const threePoints = structuredClone(preview)
+    threePoints.item.inspection_points = [
+      { ...structuredClone(point), id: 'point-1', sequence: 1 },
+      { ...structuredClone(point), id: 'point-2', sequence: 2 },
+      { ...structuredClone(point), id: 'point-3', sequence: 3 },
+    ]
+    const api = apiWith({
+      loadPreview: vi.fn(async () => threePoints),
+      update: vi.fn(async () => {
+        const error = new ManagementApiError(422, 'request.validation_failed')
+        error.fields = [
+          { path: '/inspection_points/0/title', code: 'field.required' },
+          { path: '/inspection_points/2/title', code: 'field.required' },
+        ]
+        throw error
+      }),
+    })
+    renderPage(api)
+    await screen.findAllByLabelText('項次標題')
+    const cards = () =>
+      Array.from(
+        document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
+      )
+    for (const card of cards()) {
+      if (card.open) fireEvent.click(card.querySelector('summary')!)
+    }
+    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+      target: { value: '修改後名稱' },
+    })
+    await confirm('yes')
+
+    await waitFor(() => {
+      expect(cards()[0].open).toBe(true)
+      expect(cards()[2].open).toBe(true)
+    })
+    expect(cards()[1].open).toBe(false)
+    const title = screen.getAllByLabelText('項次標題')[0]
+    await waitFor(() => expect(title).toHaveFocus())
+    expect(api.update).toHaveBeenCalledTimes(1)
+  })
+
   it('refreshes the impact list when a choice becomes required', async () => {
     const initial = { ...preview, affectedTasks: [] }
     const api = apiWith({

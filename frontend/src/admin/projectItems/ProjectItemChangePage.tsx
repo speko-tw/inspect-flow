@@ -768,6 +768,9 @@ export default function ProjectItemChangePage({
         )
         const firstErrorKey = Object.keys(messages)[0]
         if (firstErrorKey) {
+          // 欄位錯誤交由編輯器聚焦，避免關閉確認框後
+          // 搶回焦點。
+          returnFocusRef.current = null
           focusRequestId.current += 1
           setFocusRequest({ id: focusRequestId.current, key: firstErrorKey })
         }
@@ -908,6 +911,7 @@ export default function ProjectItemChangePage({
                 contextLabel={`專案查核項目 / ${preview.item.title}`}
                 dirty={dirty}
                 errors={{ ...serverFieldErrors, ...localErrors }}
+                expandPointsWithErrors
                 focusRequest={focusRequest}
                 itemDraft={currentDraft}
                 mode="edit-item"

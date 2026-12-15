@@ -964,6 +964,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           ...serverFieldErrors,
           ...(attemptedSave ? validateItem() : errors),
         }}
+        expandPointsWithErrors
         focusRequest={focusRequest}
         requestError={error}
         itemDraft={itemDraft}

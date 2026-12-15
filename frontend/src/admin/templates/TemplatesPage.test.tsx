@@ -1618,6 +1618,11 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getAllByLabelText(/項次標題/)[1], {
       target: { value: '寬度' },
     })
+    const collapsedCards =
+      document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card')
+    for (const card of collapsedCards) {
+      if (card.open) fireEvent.click(card.querySelector('summary')!)
+    }
     fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
 
     expect(await screen.findAllByText('請填寫此欄位。')).toHaveLength(4)
@@ -1654,6 +1659,85 @@ describe('TemplatesPage', () => {
     expect(
       screen.queryByText(/measurement_fields\/0\/client_id/),
     ).not.toBeInTheDocument()
+  })
+
+  it('編輯範本的 422 展開錯誤項次並聚焦首錯', async () => {
+    const editedItem = structuredClone(sampleItem)
+    const secondPoint = {
+      ...structuredClone(editedItem.inspection_points[0]),
+      id: 'point-2',
+      sequence: 2,
+      title: '第二項次',
+    }
+    secondPoint.measurement_fields = secondPoint.measurement_fields.map(
+      (field, index) => ({ ...field, id: `point-2-field-${index + 1}` }),
+    )
+    secondPoint.numeric_standard = {
+      ...secondPoint.numeric_standard!,
+      measurement_field_id: 'point-2-field-1',
+    }
+    const thirdPoint = {
+      ...structuredClone(editedItem.inspection_points[0]),
+      id: 'point-3',
+      sequence: 3,
+      title: '第三項次',
+    }
+    thirdPoint.measurement_fields = thirdPoint.measurement_fields.map(
+      (field, index) => ({ ...field, id: `point-3-field-${index + 1}` }),
+    )
+    thirdPoint.numeric_standard = {
+      ...thirdPoint.numeric_standard!,
+      measurement_field_id: 'point-3-field-1',
+    }
+    editedItem.inspection_points.push(secondPoint, thirdPoint)
+    const fetchMock = templateFetch({
+      items: [editedItem],
+      writeError: 422,
+      writeFields: [
+        { path: '/inspection_points/0/title', code: 'field.required' },
+        { path: '/inspection_points/2/title', code: 'field.required' },
+      ],
+    })
+    render(<TemplatesPage canManage />)
+    await openSystem()
+    fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    const cards = () =>
+      Array.from(
+        document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
+      )
+    for (const card of cards()) {
+      if (card.open) fireEvent.click(card.querySelector('summary')!)
+    }
+    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+      target: { value: '欄杆尺寸新版' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/templates/template-1') &&
+            init?.method === 'PUT',
+        ),
+      ).toBe(true),
+    )
+    await waitFor(() => {
+      expect(cards()[0].open).toBe(true)
+      expect(cards()[2].open).toBe(true)
+    })
+    expect(cards()[1].open).toBe(false)
+    await waitFor(() =>
+      expect(screen.getAllByLabelText(/項次標題/)[0]).toHaveFocus(),
+    )
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/templates/template-1') &&
+          init?.method === 'PUT',
+      ),
+    ).toBe(true)
   })
 
   it('clears a server field error when its point is edited', async () => {
