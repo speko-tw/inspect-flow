@@ -16,7 +16,9 @@
 | T4 | 建立清單＋詳情、獨立新增／修改、空／載入／失敗及手機逐層版面模式；定義 CJK 斷行與 reduced-motion 基礎 | `frontend/src/components/layout/`、`frontend/src/styles/`、元件測試 | T1、T2 | UDS-AC02、10、11、15 | 待開 task |
 | T5 | 將 tokens、共用元件及版面模式套用至 Field UI 主要清單與任務詳情，驗收 360px、鍵盤、狀態與任務操作 | `frontend/src/field/`、Field 頁面測試 | T2～T4；`field-ui` 與 `inspection-planning` 對應契約已凍結 | UDS-AC02、03、07、10、11、15 | 待開 task |
 | T6 | 將 tokens、元件及清單／詳情模式套用至 Admin 專案清單與摘要；依凍結 API 顯示 `member_count`、搜尋及 cursor，不以前端推算替代 | `frontend/src/admin/projects/ProjectsPage.tsx`、專案清單測試與契約 fixture | T2～T4；#413 搜尋／cursor 契約與已凍結 DOM-R77；未管理專案清單計數由 #414 先合併後再共用 | UDS-AC02～05、12、13、16 | 待開 task |
-| T7 | 在人員模組權限、委派及權限組合頁套用共用元件並驗收狀態、錯誤與確認互動；功能與授權規則仍由 `admin-dashboard` T4 負責，不重做其契約 | `frontend/src/admin/module-permissions/` 專用樣式與測試；不改 `AdminPage.tsx` 或權限 API | T1～T4 已完成；`domain-model` 任務 L／N／O、`authentication` 任務 P 與 `admin-dashboard` T4（#581、#582）已合併 | UDS-AC03、05～07、09、10 | 待開 task |
+| T7 | P1 導覽名稱與入口：沿用舊授權來源，更新全站／專案 tab 名稱、導覽呈現與 AC18，先修範本先於人員與公司的落點順序；可獨立交付，不宣稱完成四角色切換 | `frontend/src/components/layout/AppHeader*`、全站／專案導覽測試與截圖 | T1～T4 的共用元件；不依賴 P3 角色切換 | UDS-AC18 | #1073（P1） |
+| T19 | P2 人員與公司導覽承接：頁面使用「人員與公司」名稱，不建立 WorkCategory 導覽頁；公司承接工項以純文字呈現，沿用既定管理權入口 | Admin 人員／公司頁、導覽與頁面測試；本規格與功能規格同步 | P1 可先完成名稱；P2 人員／公司管理可獨立交付，不等待 P3 | UDS-AC18 | #1073（P2）；#1088 |
+| T20 | P3 固定角色導覽與首頁落點：按 ADM-R23 固定優先序，直接以專案固定角色判斷 PM，不沿用 can_manage_project_planning_or_members；驗完整使用中會員唯一性、深連結／切換帳號保護與工程師零待辦出口；Admin 固定我的專案，範本入口與讀取能力保留 | `AppHeader*`、登入後路由、專案工作區導覽及角色矩陣測試 | 各責任規格凍結後接入；P1 順序修正不等待 P3；封存上線時 /me/projects 必須帶生命週期狀態 | UDS-AC18；ADM-AC67～AC74 | #1073（P3）；[#1071 多重角色登入落點裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7704163689) |
 | T8 | 套用共用表單、錯誤與回饋模式至 Admin 新增／修改與密碼流程，驗收新增修改分離、未儲存提醒、IME、送出生命週期 | 指定的 Admin／Auth 表單檔案及相關測試 | T2、T3；各頁功能規格與 API 契約已凍結 | UDS-AC02、05～07、09 | 待開 task |
 | T9 | 依 #515／AUT-R55／DOM-R78 契約實作外觀三態、跨裝置保存與首次繪製快取；確認頁首、內容與狀態一同切換 | 指定的 Auth 外觀設定檔案、共用樣式入口及契約測試 | T1、T2；#515 負責人直接指示的範圍變更，於同一任務同步 authentication／domain-model 契約與實作 | UDS-AC04、08、14 | #515（本任務實作與驗收） |
 | T10 | 補齊元件規範、使用指引、設計系統回饋及跨頁視覺／無障礙驗收；追蹤各功能頁的套用範圍 | `docs/`、`frontend/src/components/`、相關測試 | T1～T9；前端主要路由已套用 | UDS-AC01、09～16 | 待開 task |
@@ -40,13 +42,13 @@
 - 第 1 波：T1；tokens 先合併，作為後續共用基礎。
 - 第 2 波：T2；依賴 T1，完成後 T3、T4 可依檔案責任錯開實作。
 - 第 3 波：T3、T4 合併後，T5 與 T6 可在不共用元件／路由檔案時平行；同一頁或共用入口需錯開。
-- 第 4 波（v0.5.0 權限畫面）：`admin-dashboard` T4（#581、#582）負責功能與授權；須等 T1～T4 的基礎元件及 `domain-model` L／N／O、`authentication` P 合併後才開始。UDS T7 只處理其後的設計系統套用與驗收，避免重複功能工作，也不因 UI 規格先行而繞過權限模型依賴。
+- P1：T7 依共用元件完成導覽名稱／入口，並先修範本先於人員與公司的落點順序；其他授權沿用既有契約。P2：T19 人員／公司切片獨立交付。P3：T20 依 ADM-R23 固定優先序，以專案固定角色判斷 PM；專案封存上線時 /me/projects 帶生命週期狀態，完整會員集合排除封存後才判唯一，角色判斷仍計入封存會員。
 - 後續波：T8、T9 依帳號及表單 API 契約安排；T10 在主要頁面採用後收斂規範與驗收證據。
 
 ## 風險
 
 - **計畫仍是草案**：規格未合併凍結前，不能依本表開實作 issue；若最終 AC 有變，先更新 task 對照。
-- **第四波權限依賴**：T7 同時依賴 UI 基礎與權限資料／存取契約；任何一項未合併都不得開始，以免畫面推論授權規則。
+- **導覽分期**：落點已由 #1071 固定優先序裁定；P1 先修範本先於人員與公司，P2 獨立，P3 才以固定角色判斷 PM；封存上線時提供會員專案生命週期狀態。清單失敗／不完整留在我的專案，安全深連結及切換帳號保護依 ADM-R23。落點與頁籤可見性不授予額外權限。
 - **共用樣式衝突**：T1／T2 影響全站；任何其他頁面同時改 `frontend/src/styles.css` 或共用元件時須錯開。
 - **未管理專案清單計數**：該端點由 #414 先行更新；#413 不得修改 `users.py` 或 `/admin/projects/unmanaged`，後續分支在 #414 合併後共用 DOM-R77 計數。
 - **#515 契約已確認**：authentication AUT-R55 承接本人 API，domain-model DOM-R78 承接欄位；依負責人直接指示於同一任務同步規格與實作。本人 PATCH 不放寬臨時密碼 gate；驗收跨帳號快取覆寫及保存失敗回復。
