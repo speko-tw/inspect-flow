@@ -1,10 +1,25 @@
 .dashboard-overdue {
   margin-block: var(--space-6);
+  /* 與查看範圍卡、KPI 面板共用同一個內距（--space-4）。 */
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
+}
+
+/* 全域 h2、p 帶有預設外距，會把只有兩行字的卡撐得比內容高；
+   這裡重設，由卡片內距與下列的小間距決定高度。 */
+.dashboard-overdue > h2 {
+  margin: 0 0 var(--space-2);
+}
+
+.dashboard-overdue > p {
+  margin: 0;
+}
+
+.dashboard-overdue > p + p {
+  margin-top: var(--space-1);
 }
 
 .dashboard-overdue summary {
@@ -18,6 +33,7 @@
 }
 
 .dashboard-overdue-list {
+  margin: var(--space-3) 0 0;
   list-style: none;
   padding: 0;
 }

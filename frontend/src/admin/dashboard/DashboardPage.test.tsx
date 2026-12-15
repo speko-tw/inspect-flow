@@ -124,6 +124,26 @@ describe('Dashboard 頁面', () => {
     )
   })
 
+  it('專案管理鈕與標題同列，說明在標題之後', () => {
+    setup(true, true)
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    const link = screen.getByRole('link', { name: '專案管理' })
+    const description = screen.getByText(
+      '顯示你有權限查看的專案進度與工程師工作量。',
+    )
+    // 三者同屬一個標題區，DOM 順序是 h1、按鈕、說明。
+    expect(heading.parentElement).toBe(link.parentElement)
+    expect(heading.parentElement).toBe(description.parentElement)
+    expect(
+      heading.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      link.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('全專案進度主管可從專案清單開啟任務清單', async () => {
     // 固定搜尋 debounce 的時間，避免完整套件併行時等待實際排程。
     vi.useFakeTimers()
@@ -160,6 +180,17 @@ describe('Dashboard 頁面', () => {
     ).toBeInTheDocument()
     expect(await screen.findByLabelText('派出總數：6')).toHaveTextContent('6')
     expect(
+      screen.getByText('顯示你有權限查看的專案進度與工程師工作量。'),
+    ).toBeInTheDocument()
+    // 全域範圍的同義反覆提示已移除；數字欄表頭與數字同為靠右。
+    expect(screen.queryByText('範圍依你擁有的權限決定。')).toBeNull()
+    expect(screen.getByRole('columnheader', { name: '派出總數' })).toHaveClass(
+      'data-table-number',
+    )
+    expect(screen.getByRole('columnheader', { name: '專案' })).not.toHaveClass(
+      'data-table-number',
+    )
+    expect(
       screen.getAllByRole('columnheader').map((node) => node.textContent),
     ).toEqual(['專案', '待開始', '進行中', '已完成', '派出總數', '完成率'])
     expect(
@@ -167,7 +198,6 @@ describe('Dashboard 頁面', () => {
         '狀態為完成的任務',
       ),
     ).not.toBeInTheDocument()
-    expect(document.querySelector('.dashboard-project-name small')).toBeNull()
 
     fireEvent.change(screen.getByLabelText('查看範圍'), {
       target: { value: 'project-1' },

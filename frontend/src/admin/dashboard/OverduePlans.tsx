@@ -49,9 +49,9 @@ export function OverduePlans({ projectId }: { projectId?: string }) {
       {page && (
         <>
           <p>
-            逾期計畫 <strong>{page.overdue_count}</strong> 個；{' '}
+            逾期計畫 <strong>{page.overdue_count}</strong> 個{' '}
             <span className="badge badge-warning">
-              未設日期 <strong>{page.undated_count}</strong> 個
+              未設日期 {page.undated_count} 個
             </span>
           </p>
           <p>

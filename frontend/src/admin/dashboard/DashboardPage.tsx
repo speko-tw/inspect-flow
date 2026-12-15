@@ -295,18 +295,19 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
   return (
     <section aria-labelledby="dashboard-heading" className="dashboard-page">
       <div className="dashboard-heading">
-        <div>
-          <h1 id="dashboard-heading">
-            {tab === 'projects' ? PAGE_TITLES.overview : '工程師工作量'}
-          </h1>
-          {canAccessRoute(user, ROUTES.projectListManage) && (
-            <Link className="btn" to={ROUTES.projectListManage.path}>
-              專案管理
-            </Link>
-          )}
-        </div>
+        <h1 id="dashboard-heading">
+          {tab === 'projects' ? PAGE_TITLES.overview : '工程師工作量'}
+        </h1>
+        {canAccessRoute(user, ROUTES.projectListManage) && (
+          <Link
+            className="btn dashboard-heading-action"
+            to={ROUTES.projectListManage.path}
+          >
+            專案管理
+          </Link>
+        )}
         <p className="dashboard-description">
-          專案進度與工程師工作量依目前可查看的範圍呈現。
+          顯示你有權限查看的專案進度與工程師工作量。
         </p>
       </div>
 
@@ -335,11 +336,11 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             </option>
           ))}
         </select>
-        <span className="dashboard-scope-hint">
-          {globalAccess
-            ? '範圍依你擁有的權限決定。'
-            : '只會列出你具備進度查看權限的專案。'}
-        </span>
+        {!globalAccess && (
+          <span className="dashboard-scope-hint">
+            只會列出你具備進度查看權限的專案。
+          </span>
+        )}
       </div>
 
       {summaryState === 'loading' && (

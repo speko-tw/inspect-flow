@@ -7,31 +7,35 @@
   color: var(--color-text-primary);
 }
 
+/* UDS-R38：頁級動作在標題列右側，說明放在 h1 下方靠左。用 grid 讓 h1 與
+   按鈕同列、說明獨佔下一列；沒有按鈕（無權限）時 h1 仍佔滿整列。 */
 .dashboard-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--space-6);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title action'
+    'desc desc';
+  align-items: center;
+  gap: var(--space-2) var(--space-6);
   margin-bottom: var(--space-6);
 }
 
-.dashboard-eyebrow {
-  margin: 0 0 var(--space-1);
-  color: var(--color-text-secondary);
-  font-weight: 600;
-}
-
 .dashboard-heading h1 {
+  grid-area: title;
   margin: 0;
   font-size: var(--font-size-heading);
   line-height: 1.25;
 }
 
+.dashboard-heading-action {
+  grid-area: action;
+}
+
 .dashboard-description {
-  max-width: 28rem;
+  grid-area: desc;
+  max-width: 40rem;
   margin: 0;
   color: var(--color-text-secondary);
-  text-align: right;
 }
 
 /* 分頁（role=tab）的焦點環由 PageTabs 自己負責；這裡排除它，否則
@@ -49,9 +53,10 @@
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-4);
   margin-top: var(--space-5);
-  padding: var(--space-3) var(--space-4);
+  /* 查看範圍、KPI、逾期三張卡共用 --space-4 內距與 12px 圓角。 */
+  padding: var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
 }
 
@@ -70,8 +75,9 @@
   font: inherit;
 }
 
+/* 全域 select 是 width:100%，會把下拉撐滿整張卡；桌面上限 20rem。 */
 .dashboard-scope select {
-  min-width: min(100%, 20rem);
+  width: min(100%, 20rem);
 }
 
 .dashboard-scope-hint {
@@ -95,7 +101,7 @@
   min-width: 0;
   flex-direction: column;
   justify-content: flex-start;
-  padding: var(--space-5);
+  padding: var(--space-4);
 }
 
 .dashboard-summary-card + .dashboard-summary-card {
@@ -165,53 +171,6 @@
   width: min(20rem, 34vw);
 }
 
-.dashboard-project-list,
-.dashboard-engineer-list {
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.dashboard-project-head,
-.dashboard-project-row,
-.dashboard-engineer-head,
-.dashboard-engineer-row {
-  display: grid;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
-.dashboard-project-head,
-.dashboard-project-row {
-  grid-template-columns:
-    minmax(12rem, 1.6fr) repeat(4, minmax(4.5rem, 0.65fr))
-    minmax(7rem, 0.85fr);
-}
-
-.dashboard-engineer-head,
-.dashboard-engineer-row {
-  grid-template-columns: minmax(0, 1.3fr) repeat(4, minmax(0, 0.8fr));
-}
-
-.dashboard-project-head,
-.dashboard-engineer-head {
-  background: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.dashboard-project-row,
-.dashboard-engineer-row {
-  min-height: 4.5rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.dashboard-project-name {
-  min-width: 0;
-}
-
 .dashboard-project-link {
   padding: 0;
   border: 0;
@@ -226,12 +185,6 @@
   cursor: pointer;
 }
 
-.dashboard-count,
-.dashboard-count-cell {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
 .dashboard-rate strong {
   font-variant-numeric: tabular-nums;
 }
@@ -242,21 +195,9 @@
   color: var(--color-text-secondary);
 }
 
-/* 沿用改用共用 .notice 之前的外觀：虛線框加柔和底色，與錯誤、成功提示
-   區隔，也與白色面板分得出來。 */
-.dashboard-empty-notice {
-  margin-block: var(--space-3);
-  border-style: dashed;
-  background: var(--color-bg-muted);
-}
-
 /* 頁面層級的失敗提示（摘要、專案清單）與上方區塊保留 12px 距離。 */
 .dashboard-page > .notice {
   margin-top: var(--space-3);
-}
-
-.dashboard-empty-notice p {
-  margin-bottom: var(--space-2);
 }
 
 .dashboard-load-row {
@@ -265,26 +206,30 @@
   padding-top: var(--space-4);
 }
 
-@media (max-width: 760px) {
+/* 斷點與 UDS 一致（≤ 40rem 為手機）。 */
+@media (max-width: 40rem) {
   .dashboard-page {
     padding: 0 0 var(--space-8);
   }
 
+  /* 手機：h1、說明、按鈕由上而下，按鈕全寬以利單手點擊。 */
   .dashboard-heading {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
     margin-bottom: var(--space-4);
   }
 
-  .dashboard-description {
-    margin-top: var(--space-2);
-    text-align: left;
+  .dashboard-heading-action {
+    order: 1;
+    margin-top: var(--space-1);
   }
 
   .dashboard-scope {
     align-items: stretch;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-3);
   }
 
   .dashboard-scope select {
@@ -301,7 +246,6 @@
 
   .dashboard-summary-card {
     min-height: 6.5rem;
-    padding: var(--space-4);
   }
 
   .dashboard-summary-card + .dashboard-summary-card {
@@ -318,7 +262,6 @@
 
   .dashboard-panel {
     margin-top: var(--space-6);
-    padding: var(--space-3);
   }
 
   .dashboard-section-heading {
@@ -330,51 +273,17 @@
   .dashboard-search input {
     width: 100%;
   }
-
-  .dashboard-project-head,
-  .dashboard-engineer-head {
-    display: none;
-  }
-
-  .dashboard-project-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3) var(--space-4);
-    padding: var(--space-4);
-  }
-
-  .dashboard-project-name {
-    grid-column: 1 / -1;
-  }
-
-  .dashboard-project-row [data-label]::before,
-  .dashboard-engineer-row [data-label]::before {
-    display: block;
-    margin-bottom: 2px;
-    color: var(--color-text-secondary);
-    content: attr(data-label);
-    font-size: 0.75rem;
-    font-weight: 600;
-  }
-
-  .dashboard-engineer-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3) var(--space-4);
-    padding: var(--space-4);
-  }
-
-  .dashboard-engineer-row > strong {
-    grid-column: 1 / -1;
-  }
 }
 
-/* UDS-R33：保留共用表格的手機欄位標籤，不再隱藏表頭語意。 */
-.dashboard-panel .data-table-number {
-  font-variant-numeric: tabular-nums;
+/* UDS-R33：手機欄位標籤與數字靠右由 DataTable 負責。全域 td 是
+   vertical-align:top，數字欄與換行的專案名稱會上下錯開；本頁表格改成置中，
+   不動共用元件，避免波及其他 DataTable。 */
+.dashboard-panel .data-table th,
+.dashboard-panel .data-table td {
+  vertical-align: middle;
 }
+
 .dashboard-project-link {
   min-height: 44px;
   font-weight: 700;
-}
-.dashboard-panel {
-  padding: 0;
 }

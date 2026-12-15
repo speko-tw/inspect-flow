@@ -158,9 +158,11 @@ describe('我的專案頁', () => {
       await screen.findByRole('link', { name: '前往全部專案' }),
     ).toHaveAttribute('href', '/overview')
     expect(screen.getByText(/目前沒有可查閱的專案/)).toBeVisible()
-    expect(screen.getByRole('link', { name: '專案管理' })).toHaveAttribute(
-      'href',
-      '/projects/manage',
+    const manage = screen.getByRole('link', { name: '專案管理' })
+    expect(manage).toHaveAttribute('href', '/projects/manage')
+    // 頁級動作與 h1 同在標題列內，不浮在說明或內容之間（UDS-R38）。
+    expect(manage.closest('.project-page-heading')).toContainElement(
+      screen.getByRole('heading', { level: 1, name: '我的專案' }),
     )
   })
 

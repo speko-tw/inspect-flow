@@ -47,7 +47,11 @@ export function DataTable<T>({
         <thead role="rowgroup">
           <tr role="row">
             {columns.map((column) => (
-              <th key={column.key} scope="col">
+              <th
+                key={column.key}
+                scope="col"
+                className={column.numeric ? 'data-table-number' : undefined}
+              >
                 {column.label}
               </th>
             ))}

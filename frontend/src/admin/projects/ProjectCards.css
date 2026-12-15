@@ -104,8 +104,15 @@
 .project-list-heading :is(h1, h2) {
   margin: 0;
 }
+/* 電腦版不換行，且主要鈕改用固定下限：全域 .btn-primary 的百分比
+   min-width 在「依內容定寬」的容器裡不計入容器寬，會讓兩顆鈕疊成兩列，
+   或讓主要鈕超出右緣。手機版（下方）才允許換行。 */
 .project-page-heading .card-actions {
+  flex-wrap: nowrap;
   margin: 0;
+}
+.project-page-heading .card-actions .btn-primary {
+  min-width: var(--control-primary-min-width);
 }
 @media (max-width: 40rem) {
   .project-page-heading {

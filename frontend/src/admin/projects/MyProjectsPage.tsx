@@ -66,24 +66,28 @@ export default function MyProjectsPage({
       <div className="project-page-heading">
         {' '}
         <h1 id="my-projects-heading">我的專案</h1>{' '}
-        {canCreateProject && (
-          <Link
-            className="btn btn-primary"
-            state={{ returnTo: ROUTES.adminProjects.path }}
-            to={ROUTES.projectNew.path}
-          >
-            新增專案
-          </Link>
+        {(canManageProjectList || canCreateProject) && (
+          <div className="card-actions">
+            {canManageProjectList && (
+              <Link className="btn" to={ROUTES.projectListManage.path}>
+                專案管理
+              </Link>
+            )}
+            {canCreateProject && (
+              <Link
+                className="btn btn-primary"
+                state={{ returnTo: ROUTES.adminProjects.path }}
+                to={ROUTES.projectNew.path}
+              >
+                新增專案
+              </Link>
+            )}
+          </div>
         )}
       </div>
       <p>你參與的專案會列在這裡。</p>
       {state.kind === 'loading' && (
         <EmptyState kind="loading" subject="專案" />
-      )}
-      {canManageProjectList && (
-        <Link className="btn" to={ROUTES.projectListManage.path}>
-          專案管理
-        </Link>
       )}
       {state.kind === 'error' && (
         <div>
