@@ -1663,3 +1663,187 @@ def test_preview_read_expires_stale_attempt(
         ReportGenerationAttempt, stale_attempt_id
     ).status == ("FAILED")
     assert len(_lease_events(db_session, stale_id)) == 1
+
+
+def test_source_change_during_conversion_rejects_stale_output(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """RPT-R12：轉檔期間來源被改，提交時要重算修訂並拒絕過期產物。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENSRC")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    observer = create_engine(
+        db_session.get_bind().url, connect_args={"timeout": 0.5}
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda view_model, **kw: b"docx"
+    )
+    result_type = type(world["result"])
+    result_id = world["result"].id
+    changed: dict[str, Any] = {}
+
+    def convert(docx: bytes) -> bytes:
+        try:
+            with Session(observer) as other:
+                row = other.get(result_type, result_id)
+                assert row is not None
+                row.comment = "轉檔期間更新"
+                other.commit()
+                changed["ok"] = True
+        except Exception as exc:
+            changed["error"] = repr(exc)
+        return _PDF
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{world['project'].id}/reports:generate",
+            json={"selections": _selections(world)},
+        )
+    finally:
+        observer.dispose()
+
+    assert changed == {"ok": True}
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": {
+            "code": "report.source_changed",
+            "details": {"code": "SOURCE_CHANGED"},
+        }
+    }
+    report = _new_report(db_session, world)
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert report.status == "DRAFT"
+    assert report.preview_stale is True
+    assert report.preview_docx_storage_key is None
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "SOURCE_CHANGED"
+    assert [e["error_code"] for e in _lease_events(db_session, report.id)] == [
+        "SOURCE_CHANGED"
+    ]
+    # 過期產物已刪除，只剩內建樣板。
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_late_worker_cannot_overwrite_recovered_attempt(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """RPT-AC23：lease 被回收後，晚到的 worker 不能把 attempt 寫成成功。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENLATE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    other_client = _make_client(make_client, db_session, user)
+    observer = create_engine(
+        db_session.get_bind().url, connect_args={"timeout": 0.5}
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda view_model, **kw: b"docx"
+    )
+    seen: dict[str, Any] = {}
+
+    def convert(docx: bytes) -> bytes:
+        # worker 已載入並開始轉檔；此時 lease 到期，另一個請求讀預覽而回收。
+        try:
+            with Session(observer) as other:
+                report = other.scalar(
+                    select(Report).where(
+                        Report.project_id == world["project"].id,
+                        Report.id != world["report"].id,
+                    )
+                )
+                assert report is not None
+                attempt = other.scalar(
+                    select(ReportGenerationAttempt).where(
+                        ReportGenerationAttempt.report_id == report.id
+                    )
+                )
+                assert attempt is not None
+                attempt.lease_expires_at = utc_now() - timedelta(minutes=1)
+                other.commit()
+                seen["report_id"] = report.id
+            seen["read"] = other_client.get(
+                f"/api/v1/projects/{world['project'].id}/reports/"
+                f"{seen['report_id']}/preview.docx"
+            ).status_code
+        except Exception as exc:
+            seen["error"] = repr(exc)
+        return _PDF
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{world['project'].id}/reports:generate",
+            json={"selections": _selections(world)},
+        )
+    finally:
+        observer.dispose()
+
+    assert seen["read"] == 404, seen
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": {
+            "code": "report.attempt_superseded",
+            "details": {"code": "ATTEMPT_SUPERSEDED"},
+        }
+    }
+    db_session.expire_all()
+    report = db_session.get(Report, seen["report_id"])
+    attempt = db_session.scalar(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == report.id
+        )
+    )
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "LEASE_EXPIRED"
+    assert report.status == "DRAFT"
+    assert report.preview_docx_storage_key is None
+    # 只有回收留下的一筆稽核；晚到的 worker 不補寫失敗紀錄。
+    assert [e["error_code"] for e in _lease_events(db_session, report.id)] == [
+        "LEASE_EXPIRED"
+    ]
+    assert len(list(LocalStorage(storage_root).iter_keys())) == 1
+
+
+def test_attempt_claim_is_won_by_exactly_one_side(
+    db_session, monkeypatch, tmp_path: Path
+):
+    """RPT-AC23：完成、失敗與回收共用同一個條件式搶占，輸家拿到 False。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2GENCLAIM")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    _, attempt_id = _stuck_report(
+        db_session, storage_root, world, user, lease=timedelta(minutes=5)
+    )
+    claim = generation._claim_running_attempt
+
+    # 未過 lease：回收程序（帶 expired_before）搶不到，worker 搶得到。
+    assert claim(db_session, attempt_id, expired_before=utc_now()) is False
+    assert claim(db_session, attempt_id) is True
+    db_session.rollback()
+
+    # 回收程序先把 attempt 結案：晚到的 worker 之後搶不到。
+    db_session.execute(
+        update(ReportGenerationAttempt)
+        .where(ReportGenerationAttempt.id == attempt_id)
+        .values(status="FAILED", finished_at=utc_now())
+    )
+    db_session.commit()
+    assert claim(db_session, attempt_id) is False
+    assert claim(db_session, attempt_id, expired_before=utc_now()) is False

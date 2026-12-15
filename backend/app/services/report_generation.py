@@ -7,7 +7,7 @@ import json
 import logging
 import zlib
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
 from uuid import UUID, uuid4
@@ -42,10 +42,14 @@ from app.services.report_photo_assets import (
     schedule_unreferenced_storage_cleanup,
 )
 from app.services.report_renderer import ReportRendererError, render_report
-from app.services.report_selection import save_report_selections
+from app.services.report_selection import (
+    load_source_tree,
+    save_report_selections,
+)
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
+    _lock_project,
     complete_preview,
     create_draft,
     expire_preview,
@@ -76,6 +80,9 @@ _SAFE_ERROR_CODES = frozenset(
         "PDF_CONVERSION_FAILED",
         "STORAGE_UNAVAILABLE",
         "GENERATION_FAILED",
+        # 完成預覽時來源已變，或 attempt 已被 lease 回收（晚到的 worker）。
+        "SOURCE_CHANGED",
+        "ATTEMPT_SUPERSEDED",
     }
 )
 
@@ -337,11 +344,45 @@ def _failure_response(
         return GenerationFailure(
             422, ErrorCode.REQUEST_VALIDATION_FAILED, details
         )
+    if error_code == "SOURCE_CHANGED":
+        return GenerationFailure(
+            409, ErrorCode.REPORT_SOURCE_CHANGED, {"code": error_code}
+        )
+    if error_code == "ATTEMPT_SUPERSEDED":
+        return GenerationFailure(
+            409, ErrorCode.REPORT_ATTEMPT_SUPERSEDED, {"code": error_code}
+        )
     return GenerationFailure(
         503,
         ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
         {"code": error_code},
     )
+
+
+def _claim_running_attempt(
+    db: Session, attempt_id: UUID, *, expired_before: datetime | None = None
+) -> bool:
+    """以條件式 UPDATE 搶占仍為 RUNNING 的 attempt；只有一方能成功。
+
+    SQLite 取得寫鎖、PostgreSQL 取得列鎖，輸的一方（回收程序或晚到的
+    worker）拿到 0 筆，必須放棄自己的終態寫入。`expired_before` 供回收
+    程序限定只搶占已過 lease 者。
+    """
+    conditions = [
+        ReportGenerationAttempt.id == attempt_id,
+        ReportGenerationAttempt.status == "RUNNING",
+    ]
+    if expired_before is not None:
+        conditions.append(
+            ReportGenerationAttempt.lease_expires_at <= expired_before
+        )
+    claimed = db.scalar(
+        update(ReportGenerationAttempt)
+        .where(*conditions)
+        .values(updated_at=ReportGenerationAttempt.updated_at)
+        .returning(ReportGenerationAttempt.id)
+    )
+    return claimed is not None
 
 
 def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
@@ -386,8 +427,16 @@ def _fail_generation(
     # 清理失敗的殘檔 UUID 已留在 log 供盤點；不讓回滾監聽器重試刪除。
     db.info.pop(_CLEANUP_KEY, None)
     db.rollback()
-    report = db.get(Report, report_id)
-    attempt = db.get(ReportGenerationAttempt, attempt_id)
+    # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
+    # worker 不得再覆寫，只回錯誤給呼叫端。
+    if not _claim_running_attempt(db, attempt_id):
+        db.rollback()
+        logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
+        return _failure_response(error_code, photo_ids)
+    report = db.get(Report, report_id, populate_existing=True)
+    attempt = db.get(
+        ReportGenerationAttempt, attempt_id, populate_existing=True
+    )
     try:
         if report is None or attempt is None:
             raise ReportStateError("INVALID_ATTEMPT")
@@ -402,7 +451,6 @@ def _fail_generation(
         )
         db.commit()
     except ReportStateError:
-        # attempt 已被 lease 回收等路徑結案時，不覆寫它的終態。
         db.rollback()
         logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
     return _failure_response(error_code, photo_ids)
@@ -441,17 +489,7 @@ def recover_expired_attempts(
     recovered = 0
     claimed_any = False
     for attempt_id in db.scalars(query).all():
-        claimed = db.scalar(
-            update(ReportGenerationAttempt)
-            .where(
-                ReportGenerationAttempt.id == attempt_id,
-                ReportGenerationAttempt.status == "RUNNING",
-                ReportGenerationAttempt.lease_expires_at <= now,
-            )
-            .values(updated_at=ReportGenerationAttempt.updated_at)
-            .returning(ReportGenerationAttempt.id)
-        )
-        if claimed is None:
+        if not _claim_running_attempt(db, attempt_id, expired_before=now):
             continue
         claimed_any = True
         attempt = db.get(ReportGenerationAttempt, attempt_id)
@@ -682,17 +720,32 @@ def _generate_in_slot(
             docx_byte_size=len(docx),
             pdf_byte_size=len(pdf),
         )
-        # 新的短交易：重新載入列並沿用 complete_preview 的狀態與快照檢查。
-        report = db.get(Report, report_id)
-        attempt = db.get(ReportGenerationAttempt, attempt_id)
+        # 新的短交易：先鎖專案（沿用 create_draft 的共同鎖）並搶占 attempt，
+        # 再重新載入列；鎖在 commit 前一直持有，檢查到提交之間沒有空窗。
+        _lock_project(db, project_id)
+        if not _claim_running_attempt(db, attempt_id):
+            # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
+            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+        report = db.get(Report, report_id, populate_existing=True)
+        attempt = db.get(
+            ReportGenerationAttempt, attempt_id, populate_existing=True
+        )
         # 只需快照的識別欄位，略過體積大的 JSON。
         snapshot = db.get(
             ReportSnapshot,
             snapshot_id,
             options=[defer(ReportSnapshot.data_snapshot_json)],
+            populate_existing=True,
         )
         if report is None or attempt is None or snapshot is None:
             raise ReportStateError("INVALID_ATTEMPT")
+        # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
+        # 不能只拿快照跟自己比。
+        current = load_source_tree(
+            db, project_id, report_id=report_id
+        ).revision_hash
+        if current != source_revision_hash:
+            raise ReportGenerationError("SOURCE_CHANGED")
         replaced_keys = complete_preview(
             report,
             attempt,
