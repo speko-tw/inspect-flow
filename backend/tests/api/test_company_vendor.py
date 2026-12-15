@@ -369,14 +369,13 @@ def test_checks_report_missing_vendor_fields_and_tax_id_duplicates(
         "missing_for_vendor": [
             "/report_name",
             "/vendor_code",
-            "/work_scope",
             "/contacts",
         ],
         "tax_id_duplicates": [],
     }
     client.patch(path + "/report-profile", json={"report_name": "示範全名"})
     client.patch(path + "/vendor-profile", json={"vendor_code": "XX-01"})
-    client.patch(path + "/vendor-profile", json={"work_scope": "空調"})
+    # DOM-R88：承接工項選填，沒填也已齊全（負責人裁定，#1088）。
     client.put(path + "/contacts", json={"items": [contact("示範窗口")]})
     assert client.get(path + "/checks").json()["missing_for_vendor"] == []
     company = db_session.get(Company, UUID(path.rsplit("/", 1)[1]))
@@ -414,9 +413,25 @@ def test_require_vendor_ready_names_every_missing_field(
     assert caught.value.missing == [
         "/report_name",
         "/vendor_code",
-        "/work_scope",
         "/contacts",
     ]
+
+
+@pytest.mark.parametrize("work_scope", [None, "", "   ", "空調\n消防"])
+def test_work_scope_never_counts_as_missing_for_vendor(
+    vendor_api, db_session, work_scope
+):
+    """DOM-R88：承接工項選填，空白、清空或有值的檢查結果都相同。"""
+    client, path, _ = vendor_api
+    client.patch(path + "/report-profile", json={"report_name": "示範全名"})
+    client.patch(path + "/vendor-profile", json={"vendor_code": "XX-01"})
+    client.put(path + "/contacts", json={"items": [contact("示範窗口")]})
+    if work_scope is not None:
+        client.patch(path + "/vendor-profile", json={"work_scope": work_scope})
+    assert client.get(path + "/checks").json()["missing_for_vendor"] == []
+    company = db_session.get(Company, UUID(path.rsplit("/", 1)[1]))
+    assert check_vendor_requirements(db_session, company) == []
+    require_vendor_ready(db_session, company)
 
 
 def test_existing_company_flows_do_not_require_vendor_fields(vendor_api):

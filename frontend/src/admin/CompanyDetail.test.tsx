@@ -48,18 +48,13 @@ it('尚缺廠商必填資料時提示補哪些，且不阻擋其他操作', asyn
   stubRoutes({
     ...emptyRoutes,
     'GET /companies/demo/checks': Response.json({
-      missing_for_vendor: [
-        '/report_name',
-        '/vendor_code',
-        '/work_scope',
-        '/contacts',
-      ],
+      missing_for_vendor: ['/report_name', '/vendor_code', '/contacts'],
       tax_id_duplicates: [],
     }),
   })
   mount()
   expect(
-    await screen.findByText(/還需要補齊：全名、廠商代碼、承接工項、聯絡窗口/),
+    await screen.findByText(/還需要補齊：全名、廠商代碼、聯絡窗口/),
   ).toBeVisible()
   expect(screen.getByRole('button', { name: '修改基本資料' })).toBeEnabled()
 })
