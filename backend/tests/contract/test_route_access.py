@@ -181,6 +181,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
     planning_routes = {
+        ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         ("GET", "/api/v1/projects/{project_id}/inspection-plans"),
         ("POST", "/api/v1/projects/{project_id}/inspection-plans"),
         ("GET", "/api/v1/projects/{project_id}/zones"),
@@ -313,6 +314,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]
+            or route[1].endswith("/inspection-items")
         ):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (

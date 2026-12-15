@@ -83,7 +83,15 @@
 | IP-R32 | 日期以 `YYYY-MM-DD` 或 `null` 傳輸；省略建立日期為空、省略修改日期保留原值、明確 `null` 清空。Plan 建立／清單／詳情／修改回應均包含 `planned_completion_date`；PATCH 得同時改名稱與日期，空 body、null 名稱與無效日期回 422，封存回 409。名稱與日期同一交易提交，失敗皆回滾。 | 必須 | #778；契約為規格設計（非負責人裁定） |
 | IP-R33 | 前端建立與修改計畫資料表單**必須**提供選填日期及留空、不通知的說明，詳情顯示日期或「未設日期」；日期草稿納入離頁保護，無權限或封存不得修改；改期依 ALG-R33 寫稽核。 | 必須 | KD-74、#778；介面為規格設計（非負責人裁定） |
 
+### 專案直接建立查核項目（#1065）
+
+| ID | 需求 | 等級 | 依據 |
+|---|---|---|---|
+| IP-R34 | Admin，或具該專案工程師以上角色者（不再檢查模組開通旗標，依專案角色），**得**不經範本庫直接建立 `ProjectInspectionItem`；不要求 `template.use` 或 `template.manage`。請求欄位、長度及結構驗證沿用專案項目 PATCH 與 TPL-R24；名稱 trim 後非空，以 Unicode casefold 比對同專案全部項目，包含停用項目，並沿用 IP-R22／IP-R25 的名稱鎖與 409 錯誤。新序號為該專案全部項目最大序號加一（無項目從 1 開始），配號與建立同交易且與套用序列化。初始啟用、標準修訂為 1；`source_template_name`、`applied_at`、`source_category_name`、`source_system_name` 均為空值，不偽造來源或套用時間。成功回 201 與完整項目，恰好寫一筆 `project_inspection_item.created`；項目、全部子結構及稽核同交易，失敗全數回滾。自建項目可依既有規則建立 Task、存為範本及建議加入範本庫，且不改既有授權與內容複製規則。 | 得／必須 | [KD-47](../../intents/03-decisions-and-stack.md#kd-47)、TPL-R01；[負責人指示（#1065）](https://github.com/speko-tw/inspect-flow/issues/1065) |
+
 ## 資料
+
+`ProjectInspectionItem.source_template_name` 與 `applied_at` 改為可空值，另兩個來源路徑欄位維持可空值；套用而來的項目仍必須保存來源，直接建立的四欄一律空值。單一 migration 在 SQLite 與 PostgreSQL 保留所有既有來源值、子結構、Task 引用及索引；自建項目的 Task Snapshot 來源範本名稱亦得為空值。
 
 共通 UUID、建立／修改時間及操作者欄位沿用 `database-foundation`。完整的 `Inspection Plan`、`Inspection Task`、`Task Requirement Snapshot` 欄位與關聯由本規格補充；`Project`、`User`、`ProjectMember` 沿用 `domain-model`；`ProjectInspectionItem` 的範本結構與子表沿用 `template-system`，本規格只定義 P4 擴充部分。
 
@@ -143,6 +151,7 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 | GET | `/api/v1/inspection-tasks/{task_id}` | 讀取任務及需求快照；回應內嵌所屬分區 `{id, name}`，不另要求 `project_zone.read`；另含 `plan`、`started_by_user`、`completed_by_user`（IP-R19） | 具專案查閱權 或 查核人員以上角色（非 DRAFT）；DRAFT 另須 IP-R09 的同專案內業存取權，否則回 404（#914 澄清） |
 | POST | `/api/v1/inspection-plans/{plan_id}:archive` | 封存任何有效狀態的計畫 | `inspection_plan.archive` |
 | POST | `/api/v1/inspection-plans/{plan_id}:unarchive` | 取消封存並依目前 Task 狀態重算 Plan 有效狀態 | `inspection_plan.unarchive` |
+| POST | `/api/v1/projects/{project_id}/inspection-items` | 直接建立專案查核項目，成功回 201 與完整項目；來源四欄為 null，依 IP-R34 驗證、配號及同交易稽核 | 工程師以上角色，Admin 例外；不要求範本模組權限 |
 | PATCH | `/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}` | 修改專案查核項目及子表；契約見下 | 工程師以上角色 |
 | DELETE | `/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}` | 僅刪除未被任何 Task 明細引用的專案項目；成功 204、有引用 409 `project_inspection_item.in_use`，同交易清除變更紀錄並寫稽核（IP-R21） | 工程師以上角色 |
 | POST | `/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:deactivate` | 停用來源，回 200 項目詳情，不變更既有 Task | （不再檢查模組開通旗標；依專案角色） ＋ 工程師以上角色，Admin 例外 |
@@ -183,6 +192,8 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 修改專案查核項目的 PATCH body 可帶項目欄位及完整子表集合；未提供的頂層欄位不變，若提供查核項次、標準、實測欄位或照片需求集合，該集合以完整取代方式處理，並套用與範本相同的結構驗證（每個項次恰好一筆照片需求、項次 `sequence` 不重複等），不符回 422。若有 Task 使用此專案查核項目，body **必須**帶布林值 `reinspect`；未提供時回 422 `project_inspection_item.reinspection_choice_required`。沒有任何 Task 使用時可省略，由後端判斷。整次修改、KD-55 選擇、Snapshot 更新／項目級結果及照片作廢須在同一交易內完成；任何一步失敗則全部回滾。「要」時只將相關 Task 明細中的受影響項目標示「標準變更作廢」，保留可搜尋的舊 Snapshot、結果與照片；`COMPLETED` Task 回到 `IN_PROGRESS`，`PENDING`／`IN_PROGRESS` Task 維持原狀，僅將受影響項目標記待重查；原 Task 為 `DRAFT` 則更新同一 Task 的標準與 Snapshot，不作廢、不改狀態。「不要」時更新相關 Task 的 Snapshot 文字，結果、照片、狀態不變。已取消 Task 遇標準變更時，在恢復操作依目前標準處理，規則見 IP-R07。
 
 ### API 表示與請求契約（規格設計，非負責人裁定）
+
+- 直接建立專案項目的 body 為 `{ "title": string, "instruction"?: string, "inspection_points"?: ProjectPoint[] }`：`title` 必填並 trim，請求上限 256 字元；`instruction` 預設空字串、上限 2000 字元；`inspection_points` 預設空集合、最多 200 筆，未使用項目得暫時沒有項次（IP-R14）。子結構沿用 PATCH 的欄位與 TPL-R24 驗證，新項次／欄位的伺服器 `id` 不接受非空值，`client_id` 與數值標準綁定仍依既有契約。來源、序號、狀態、修訂與 `reinspect` 由伺服器決定，不得提交。422 欄位錯誤依共用請求驗證與 TPL-R24 回 `error.fields`；名稱衝突沿用 IP-R25 的 code 與 `details`。回應為項目詳情（含項次完整結構），四個來源欄位均為 JSON null。
 
 - 單一專案 GET 對具 `inspection_plan.read` 的專案成員只回 `id`、`project_code`、`name`、`planned_start_date`、`planned_completion_date`。Admin 回傳 `client_name`、`site_location` 與 `warnings` 等完整欄位。Project 沒有狀態欄位（DOM-R43），因此回應不含 `status`；依 #361 審查裁決不新增衍生狀態。Plan 建立 body 為 `{ "name": string, "planned_completion_date"?: "YYYY-MM-DD" | null }`；PATCH 得選填名稱與日期，至少帶一個欄位，省略日期保留原值、明確 null 清空（IP-R32），禁止提交狀態。Plan 回應含 `id`、`project_id`、`name`、`status`、`archived`、`planned_completion_date`（日期字串或 null）、`created_at`、`updated_at`。計畫列表為 `{items, next_cursor}`，不內嵌 Tasks；單筆 Plan 詳情可內嵌 Tasks。
 - 建立 Task body 為 `{ "name": string, "item_ids": UUID[], "zone_id": UUID|null, "location_text": string|null, "suggested_assignee_id": UUID|null }`。`name` 必填，trim 後 1～128 字元，Task 回應回傳 trim 後的值（IP-R17）。Task 回應含 `id`、`project_id`、`plan_id`、`name`、`status`、`inspection_level`、`dispatched_at`、`zone_id`、`zone: {id,name}|null`、`location_text`、`assignee_id`、`assignee: {id,username,name_zh}|null`、`started_by`、`completed_by`、`cancellation_reason`、`cancelled_from`、`items`、建立與修改時間。`items` 含項目 ID、明細狀態、`needs_reinspection`、目前及歷史 Snapshot；Snapshot 含修訂、來源標準修訂、項目名稱／指示、來源範本名稱、有效性、作廢原因／時間與完整查核項次。
@@ -246,6 +257,17 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 | IP-AC30 | 專案工程師以上建立有日期與無日期計畫並修改、清空及省略日期；專案查核人員、查閱人員、其他專案成員嘗試修改；封存計畫、空 body 與無效日期；注入名稱／日期原子提交失敗 | 日期符合 IP-R32；不具工程師以上角色或封存狀態拒絕且無寫入；同請求名稱與日期原子提交 | IP-R31、R32 |
 | IP-AC31 | 前端建立／編輯、取消、離頁、失敗修正及清空 | 正確送出日期或 null，省略表示保留；唯讀呈現、草稿保護與重新載入正確。 | IP-R33 |
 
+### 專案直接建立驗收（#1065）
+
+| ID | 前提 | 操作 | 預期 | 對應需求 |
+|---|---|---|---|---|
+| IP-AC32 | 具本專案工程師以上角色、沒有範本管理權的內業；專案已有不同序號的項目 | POST 建立含文字／數值標準、實測欄位及照片需求的項目，讀回清單並用於建立 Task | 回 201；名稱 trim、序號接全專案最大值後、啟用且初始修訂 1；結構及欄位綁定正確，四個來源欄位均 null；Task 建立成功且 Snapshot 保留結構及空來源名稱 | IP-R34、IP-R14 |
+| IP-AC33 | 專案存在啟用或停用的同名項目 | 分別以空白差異、大小寫與 Unicode casefold 等價名稱 POST；同時與套用／改名競爭 | 啟用衝突 409 `project_inspection_item.duplicate_name`；僅停用衝突 409 `project_inspection_item.inactive_name`；`details` 含 trim 後名稱；不新增項目、子結構或建立稽核；名稱檢查與配號序列化 | IP-R34、IP-R22、IP-R25 |
+| IP-AC34 | 專案查核人員或查閱人員、非專案成員、僅具範本管理權或只在其他專案具工程師以上角色者；另有 Admin | POST 有效內容 | 無權限者 403 且不建立；Admin 依既有規則放行，不存在專案 404 | IP-R34、IP-R23 |
+| IP-AC35 | 合法權限者 | POST 空白／超長名稱、超大集合、錯誤子結構、重複序號、照片需求筆數錯誤或無效數值綁定 | 422；請求與結構錯誤依 TPL-R24 回可定位的 `error.fields`，不含原始值；資料與建立稽核不變 | IP-R34、TPL-R24 |
+| IP-AC36 | 合法權限者；可注入稽核寫入失敗 | POST 成功一次，再注入失敗重做 | 成功恰好一筆 `project_inspection_item.created`，`before=null`、`after` 含 `project_id`、`title`，專案與操作者正確；失敗時項目、全部子結構與建立稽核均不存在 | IP-R34、ALG-R06、ALG-R24 |
+| IP-AC37 | 上一版含已套用項目、來源路徑、子結構與 Task 引用的資料庫 | 在 SQLite 與 PostgreSQL 升級，再讀回舊項目及建立來源空值的新項目 | 舊來源欄位、時間、子結構及引用不變，外鍵與索引有效；兩個必填來源欄位變可空值，自建項目可寫入與讀回 | IP-R34、TPL-R08 |
+
 ## 決議追蹤
 
 以下記錄 IP-Q01～IP-Q11 的處理狀態，供既有錨點連結使用。IP-Q02/Q05/Q06/Q09/Q10 已依 KD-55／KD-56 裁定更新；IP-Q11 已依負責人裁定改為恢復需求。逐條對照表見[開工門檻逐項比對](#開工門檻逐實體比對)；已裁定部分依 KD-54～KD-57 與 state-machines 凍結範圍引用，技術細節不得表述成負責人裁定。
@@ -272,6 +294,8 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 - **IP-Q10：已裁定。** Plan 任何狀態都得封存；封存期間所屬 Task 唯讀。取消封存後依當前 Task 狀態重算 Plan 有效狀態，不依封存前狀態直接還原。引用 KD-56；`state-machines` 仍須在其責任範圍內與本規格狀態規則對齊。
 
 ## 變更紀錄
+
+- 範圍變更（負責人指示，#1065）：新增 IP-R34、IP-AC32～IP-AC37、直接建立端點、空來源契約及原子稽核。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
 
 - 範圍變更（負責人指示，#778）：新增選填預定查完日、查核逾期與改期軌跡，依 [負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；意圖依 KD-74。介面、事件碼與測試細節為規格設計（非負責人裁定）。
 

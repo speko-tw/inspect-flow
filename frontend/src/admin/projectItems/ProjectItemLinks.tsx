@@ -350,12 +350,14 @@ export default function ProjectItemLinks({
                       ? `${item.source_category_name} / ${item.source_system_name}`
                       : '未記錄'}
                   </p>
-                  <time
-                    className="project-item-applied-time"
-                    dateTime={item.applied_at}
-                  >
-                    套用時間：{formatAppliedAt(item.applied_at)}
-                  </time>
+                  {item.applied_at && (
+                    <time
+                      className="project-item-applied-time"
+                      dateTime={item.applied_at}
+                    >
+                      套用時間：{formatAppliedAt(item.applied_at)}
+                    </time>
+                  )}
                 </>
               ),
             },

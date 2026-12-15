@@ -1471,6 +1471,9 @@ def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
     blob_id, reference_ids = blob.id, (first.id, second.id, legacy_only.id)
     session.close()
 
+    # 失敗必須發生在 c204 的降版；先降回 c204，才不會把更新的 head
+    # 成功降版誤判成「失敗後版本被改動」。
+    command.downgrade(Config(str(_CONFIG)), "c204d5e6f7a8")
     with engine.connect() as connection:
         initial_revision = connection.scalar(
             text("SELECT version_num FROM alembic_version")
@@ -1531,6 +1534,9 @@ def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
     blob_only.issued = True
     session.commit()
     engine = session.get_bind()
+    # 失敗必須發生在 c204 的降版；先降回 c204，才不會把更新的 head
+    # 成功降版誤判成「失敗後版本被改動」。
+    command.downgrade(Config(str(_CONFIG)), "c204d5e6f7a8")
     with engine.connect() as connection:
         initial_revision = connection.scalar(
             text("SELECT version_num FROM alembic_version")

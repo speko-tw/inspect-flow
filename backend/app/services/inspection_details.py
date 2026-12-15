@@ -165,7 +165,11 @@ def project_inspection_item_details(
             "source_template_name": item.source_template_name,
             "source_category_name": item.source_category_name,
             "source_system_name": item.source_system_name,
-            "applied_at": format_utc(item.applied_at),
+            "applied_at": (
+                format_utc(item.applied_at)
+                if item.applied_at is not None
+                else None
+            ),
             "inspection_points": points.get(item.id, []),
         }
         for item in items

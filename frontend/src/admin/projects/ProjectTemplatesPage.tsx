@@ -766,9 +766,11 @@ export default function ProjectTemplatesPage({
                     <li key={item.id}>
                       <strong>{item.title}</strong>
                       <span>來源範本：{item.source_template_name}</span>
-                      <time dateTime={item.applied_at}>
-                        {formatTime(item.applied_at)}
-                      </time>
+                      {item.applied_at && (
+                        <time dateTime={item.applied_at}>
+                          {formatTime(item.applied_at)}
+                        </time>
+                      )}
                       {saveAllowed &&
                         !readDenied &&
                         !saveDenied &&

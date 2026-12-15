@@ -16,10 +16,10 @@ export interface ProjectItemData {
   sequence: number
   title: string
   instruction: string
-  source_template_name: string
+  source_template_name: string | null
   source_category_name?: string | null
   source_system_name?: string | null
-  applied_at: string
+  applied_at: string | null
   inspection_points: InspectionPoint[]
 }
 

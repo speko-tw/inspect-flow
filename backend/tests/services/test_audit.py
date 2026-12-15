@@ -329,6 +329,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "inspection_task.renamed",
         "inspection_task.items_updated",
         "inspection_result.follow_up_registered",
+        "project_inspection_item.created",
         "project_inspection_item.updated",
         "project_inspection_item.deleted",
         "project_inspection_item.deactivated",
