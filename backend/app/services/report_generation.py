@@ -22,6 +22,7 @@ from app.models import (
     InspectionPlan,
     InspectionTask,
     Project,
+    ProjectZone,
     Report,
     ReportGenerationAttempt,
     ReportSnapshot,
@@ -368,29 +369,32 @@ _SOURCE_LOCK_TIMEOUT = "10s"
 def _lock_source_for_completion(db: Session, project_id: UUID) -> None:
     """RPT-R12：持有來源列的共享鎖到提交，使來源修訂檢查到 commit 無空窗。
 
-    來源寫入者（更正結果、上傳或作廢照片、改點位或計畫）沿用既有鎖序：
-    先鎖 Plan、再鎖 Task（或只鎖 Task），UPDATE／DELETE 也需要列鎖。
-    這裡在讀取來源前，改以 FOR SHARE 鎖住同專案全部 Plan 與 Task 列
-    （同樣 Plan → Task、依 id 排序），寫入者因此要等本交易提交，
-    寫入者彼此仍不互鎖。這是沿用既有序列化協定的等價作法，不必修改每
-    條寫入路徑，也不增加與既有鎖序相反的死結風險。SQLite 的寫鎖已由
-    `_lock_project` 取得並涵蓋整個交易，故不需額外動作。
+    雜湊讀的列分三類：Plan／Task（含其下的項目、結果、照片、快照）、
+    分區名稱，以及 Project 本身。前者的寫入者（更正結果、上傳或作廢
+    照片、改點位、改計畫）沿用既有鎖序：Plan 再 Task（或只鎖 Task），
+    UPDATE／DELETE 也需要列鎖；改分區名稱只更新分區列。這裡在讀取來源前，
+    以 FOR SHARE 依序鎖住同專案全部 Plan、Task 與 ProjectZone 列（各依 id
+    排序），寫入者因此要等本交易提交，寫入者彼此仍不互鎖。Project 列由
+    呼叫端緊接著的 `_lock_project` 以 UPDATE 鎖住，專案基本資料的寫入者
+    會與它互斥。
+
+    取鎖順序必須是「來源項目 → Plan → Task → …→ 專案」：建立任務等既有
+    路徑在持有 Plan 鎖之後才以 FOR SHARE 讀專案列（見
+    `_current_inspection_level`），若本交易先鎖專案再等 Plan 會與之死結。
+    ProjectInspectionItem 的欄位不在雜湊內（只用 id；標題等來自快照），
+    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的寫鎖由
+    `_lock_project` 取得並涵蓋整個交易，故此處不需額外動作。
     """
     if db.get_bind().dialect.name != "postgresql":
         return
     db.execute(text(f"SET LOCAL lock_timeout = '{_SOURCE_LOCK_TIMEOUT}'"))
-    db.execute(
-        select(InspectionPlan.id)
-        .where(InspectionPlan.project_id == project_id)
-        .order_by(InspectionPlan.id)
-        .with_for_update(read=True)
-    ).all()
-    db.execute(
-        select(InspectionTask.id)
-        .where(InspectionTask.project_id == project_id)
-        .order_by(InspectionTask.id)
-        .with_for_update(read=True)
-    ).all()
+    for model in (InspectionPlan, InspectionTask, ProjectZone):
+        db.execute(
+            select(model.id)
+            .where(model.project_id == project_id)
+            .order_by(model.id)
+            .with_for_update(read=True)
+        ).all()
 
 
 def _claim_running_attempt(
@@ -754,10 +758,11 @@ def _generate_in_slot(
             docx_byte_size=len(docx),
             pdf_byte_size=len(pdf),
         )
-        # 新的短交易：先鎖專案（沿用 create_draft 的共同鎖）與來源列、再搶占
-        # attempt，之後才重新載入列；鎖持有到 commit，檢查到提交之間沒有空窗。
-        _lock_project(db, project_id)
+        # 新的短交易：先鎖來源列（Plan→Task→分區），再鎖專案（沿用
+        # create_draft 的共同鎖）、搶占 attempt，之後才重新載入列；鎖持有
+        # 到 commit，檢查到提交之間沒有空窗。
         _lock_source_for_completion(db, project_id)
+        _lock_project(db, project_id)
         if not _claim_running_attempt(db, attempt_id):
             # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
             raise ReportGenerationError("ATTEMPT_SUPERSEDED")

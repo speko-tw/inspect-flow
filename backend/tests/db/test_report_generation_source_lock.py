@@ -8,11 +8,11 @@
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.models import InspectionPlan, InspectionTask, Report
+from app.models import InspectionPlan, InspectionTask, ProjectZone, Report
 from app.services import report_generation as generation
 from app.services.report_selection import detect_stale_preview
 from tests.api.test_report_generation import (
@@ -57,10 +57,10 @@ def test_source_writer_waits_between_recheck_and_commit(
     probes: dict[str, bool] = {}
 
     def writer_is_blocked() -> bool:
-        """另開連線模擬來源寫入者（鎖 Plan／Task 再改值）；回傳是否被擋。"""
+        """另開連線模擬來源寫入者（鎖 Plan／Task、改分區名）；回傳是否被擋。"""
         if engine.dialect.name == "postgresql":
             blocked = []
-            for model in (InspectionPlan, InspectionTask):
+            for model in (InspectionPlan, InspectionTask, ProjectZone):
                 with Session(engine) as writer:
                     try:
                         writer.execute(
@@ -73,15 +73,29 @@ def test_source_writer_waits_between_recheck_and_commit(
                         blocked.append(True)
                     finally:
                         writer.rollback()
+            # rename_project_zone 只 UPDATE 分區列：等不到鎖就會逾時。
+            with Session(engine) as writer:
+                try:
+                    writer.execute(text("SET LOCAL lock_timeout = '300ms'"))
+                    writer.execute(
+                        update(ProjectZone)
+                        .where(ProjectZone.project_id == project_id)
+                        .values(name=ProjectZone.name)
+                    )
+                    blocked.append(False)
+                except OperationalError:
+                    blocked.append(True)
+                finally:
+                    writer.rollback()
             return all(blocked)
         # SQLite：0.5 秒逾時，寫鎖仍在產製交易手上就會 database is locked。
         short = create_engine(engine.url, connect_args={"timeout": 0.5})
         try:
             with Session(short) as writer:
                 writer.execute(
-                    update(InspectionTask)
-                    .where(InspectionTask.project_id == project_id)
-                    .values(updated_at=InspectionTask.updated_at)
+                    update(ProjectZone)
+                    .where(ProjectZone.project_id == project_id)
+                    .values(updated_at=ProjectZone.updated_at)
                 )
                 writer.commit()
             return False
