@@ -124,6 +124,27 @@ describe('Dashboard 頁面', () => {
     )
   })
 
+  it('專案管理鈕、說明與 h1 同一標題區，順序為 h1、說明、按鈕', () => {
+    setup(true, true)
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    const link = screen.getByRole('link', { name: '專案管理' })
+    const description = screen.getByText(
+      '顯示你有權限查看的專案進度與工程師工作量。',
+    )
+    // 手機版直接沿用 DOM 順序（不靠 CSS order），桌面由 grid 區域排版。
+    expect(heading.parentElement).toBe(link.parentElement)
+    expect(heading.parentElement).toBe(description.parentElement)
+    expect(
+      heading.compareDocumentPosition(description) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      description.compareDocumentPosition(link) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('全專案進度主管可從專案清單開啟任務清單', async () => {
     // 固定搜尋 debounce 的時間，避免完整套件併行時等待實際排程。
     vi.useFakeTimers()
@@ -160,6 +181,17 @@ describe('Dashboard 頁面', () => {
     ).toBeInTheDocument()
     expect(await screen.findByLabelText('派出總數：6')).toHaveTextContent('6')
     expect(
+      screen.getByText('顯示你有權限查看的專案進度與工程師工作量。'),
+    ).toBeInTheDocument()
+    // 全域範圍的同義反覆提示已移除；數字欄表頭與數字同為靠右。
+    expect(screen.queryByText('範圍依你擁有的權限決定。')).toBeNull()
+    expect(screen.getByRole('columnheader', { name: '派出總數' })).toHaveClass(
+      'data-table-number',
+    )
+    expect(screen.getByRole('columnheader', { name: '專案' })).not.toHaveClass(
+      'data-table-number',
+    )
+    expect(
       screen.getAllByRole('columnheader').map((node) => node.textContent),
     ).toEqual(['專案', '待開始', '進行中', '已完成', '派出總數', '完成率'])
     expect(
@@ -167,7 +199,6 @@ describe('Dashboard 頁面', () => {
         '狀態為完成的任務',
       ),
     ).not.toBeInTheDocument()
-    expect(document.querySelector('.dashboard-project-name small')).toBeNull()
 
     fireEvent.change(screen.getByLabelText('查看範圍'), {
       target: { value: 'project-1' },
@@ -256,6 +287,15 @@ describe('Dashboard 頁面', () => {
       screen.queryByRole('button', { name: '載入更多專案' }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('正在載入專案進度')
+  })
+
+  it('非全域範圍仍顯示只列出有權限專案的提示', async () => {
+    setup(false)
+    await screen.findByText('45%')
+
+    expect(
+      screen.getByText('只會列出你具備進度查看權限的專案。'),
+    ).toBeInTheDocument()
   })
 
   it('保留四種工程師歸屬且以目前專案查詢', async () => {

@@ -6,6 +6,7 @@ export interface DataColumn<T> {
   key: string
   label: string
   render: (row: T) => ReactNode
+  /** 表頭與儲存格同為靠右（UDS-R33）。 */
   numeric?: boolean
 }
 
@@ -47,7 +48,11 @@ export function DataTable<T>({
         <thead role="rowgroup">
           <tr role="row">
             {columns.map((column) => (
-              <th key={column.key} scope="col">
+              <th
+                key={column.key}
+                scope="col"
+                className={column.numeric ? 'data-table-number' : undefined}
+              >
                 {column.label}
               </th>
             ))}
