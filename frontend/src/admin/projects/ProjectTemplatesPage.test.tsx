@@ -1122,12 +1122,12 @@ describe('專案範本套用與存為範本（#429）', () => {
     renderPage(USER, ['project_inspection_item.edit'])
 
     const hint = await screen.findByText(
-      '要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。',
+      '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
     )
     expect(hint).toBeInTheDocument()
     expect(
       screen.getAllByText(
-        '要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。',
+        '要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。',
       ),
     ).toHaveLength(1)
     expect(screen.queryByRole('button', { name: '存為範本' })).toBeNull()
@@ -1299,7 +1299,7 @@ describe('專案範本套用與存為範本（#429）', () => {
       '你沒有權限執行這項操作。',
     )
     expect(screen.getByRole('status')).toHaveTextContent(
-      '目前只能瀏覽查核項目。',
+      '目前只能查看查核項目。',
     )
     expect(screen.getByRole('button', { name: '存入這個系統' })).toBeDisabled()
   })

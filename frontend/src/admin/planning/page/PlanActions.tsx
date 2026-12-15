@@ -40,7 +40,7 @@ export function PlanActions({
           onClick={onToggleArchive}
           type="button"
         >
-          {plan.status === 'ARCHIVED' ? '取消封存' : '封存計畫'}
+          {plan.status === 'ARCHIVED' ? '恢復計畫' : '封存計畫'}
         </Button>
       )}
     </div>

@@ -129,7 +129,7 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
     expect(screen.queryByText('林沐青')).toBeNull()
     expect(await screen.findByPlaceholderText('輸入姓名或帳號')).toBeVisible()
     fireEvent.click(await screen.findByRole('link', { name: '其他帳號' }))
@@ -139,7 +139,7 @@ describe('PeoplePage', () => {
       screen.getByRole('heading', { name: '其他帳號' }),
     ).toBeInTheDocument()
     expect(screen.getByText('帳號：field.other')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增帳號' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '基本資料' })).toBeNull()
     expect(screen.queryByRole('button', { name: '修改資料' })).toBeNull()
     expect(screen.queryByRole('button', { name: /公司/ })).toBeNull()
@@ -238,12 +238,12 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    expect(await screen.findByRole('link', { name: '新增帳號' })).toHaveClass(
+    expect(await screen.findByRole('link', { name: '新增人員' })).toHaveClass(
       'btn-primary',
     )
   })
 
-  it.each(['返回帳號清單', '取消'])(
+  it.each(['返回人員清單', '取消'])(
     'ADM-AC56：%s 保留搜尋且遵守各自歷史行為',
     async (action) => {
       render(
@@ -291,7 +291,7 @@ describe('PeoplePage', () => {
       '/accounts/person-1?q=anna',
     )
     expect(
-      screen.getByRole('heading', { name: '已建立帳號：新帳號' }),
+      screen.getByRole('heading', { name: '已新增人員：新帳號' }),
     ).toBeVisible()
     expect(screen.getByLabelText('臨時密碼')).toHaveTextContent(
       'once-only-password',
@@ -304,7 +304,7 @@ describe('PeoplePage', () => {
     confirm.mockRestore()
   })
 
-  it.each(['新增帳號', '開啟林沐青'])(
+  it.each(['新增人員', '開啟林沐青'])(
     '清單到 %s 使用一般導頁，上一頁回清單',
     async (label) => {
       render(
@@ -383,11 +383,11 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: '帳號' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '人員' })).toBeInTheDocument()
     expect(screen.getByText('搜尋：林沐')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: '開啟林沐青' }))
 
-    expect(screen.getByRole('link', { name: '返回帳號清單' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '返回人員清單' })).toHaveAttribute(
       'href',
       '/accounts?q=%E6%9E%97%E6%B2%90',
     )

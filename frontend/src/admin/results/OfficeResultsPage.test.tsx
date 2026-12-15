@@ -441,7 +441,7 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
     vi.mocked(api.getResults).mockRejectedValue(new Error('offline'))
     show()
     expect(
-      await screen.findByText('結果載入失敗，請重試。'),
+      await screen.findByText('結果載入失敗，請重新載入。'),
     ).toBeInTheDocument()
     expect(screen.getByRole('alert')).not.toHaveFocus()
   })

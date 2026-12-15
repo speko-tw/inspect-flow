@@ -14,6 +14,7 @@ from app.cli.ops_common import alembic_heads, open_readonly
 from tests.cli.ops_support import (
     World,
     add_photo,
+    add_shared_report_photo_references,
     build_world,
     database_file,
     raw_execute,
@@ -69,6 +70,33 @@ def test_dpl_ac15_clean_data_passes_with_full_report(
     # 2 個照片版本＋1 個 Logo，且都有實體檔。
     assert report["references"]["checked"] == 3
     assert report["orphans"]["count"] == 0
+
+
+def test_report_blob_and_multiple_references_are_verified_once_by_key(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = [
+        add_photo(world, content=b"shared-report-photo"),
+        add_photo(world, content=b"shared-report-photo"),
+    ]
+    key = add_shared_report_photo_references(world, photos)
+
+    code, report = _run(capsys)
+
+    assert code == 0
+    assert report["summary"]["status"] == "ok"
+    assert report["tables"]["report_photo_blobs"] == 1
+    assert report["tables"]["report_photo_references"] == 2
+    assert report["references"]["checked"] == 6
+    assert report["references"]["missing_count"] == 0
+    assert report["references"]["mismatched_count"] == 0
+    assert (
+        sum(
+            finding["key"] == str(key)
+            for finding in report["references"]["missing"]
+        )
+        == 0
+    )
 
 
 def test_dpl_ac15_text_summary_is_human_readable(

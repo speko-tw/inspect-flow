@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
@@ -111,6 +112,10 @@ class Report(AuditMixin, TimestampedBase):
     preview_pdf_sha256: Mapped[str | None] = mapped_column(String(64))
     issued_docx_sha256: Mapped[str | None] = mapped_column(String(64))
     issued_pdf_sha256: Mapped[str | None] = mapped_column(String(64))
+    preview_docx_byte_size: Mapped[int | None] = mapped_column(BigInteger)
+    preview_pdf_byte_size: Mapped[int | None] = mapped_column(BigInteger)
+    issued_docx_byte_size: Mapped[int | None] = mapped_column(BigInteger)
+    issued_pdf_byte_size: Mapped[int | None] = mapped_column(BigInteger)
     issued_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT")
     )
@@ -150,6 +155,15 @@ class Report(AuditMixin, TimestampedBase):
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
         CheckConstraint("form_revision >= 1", name="form_revision_positive"),
+        CheckConstraint(
+            "(preview_docx_byte_size IS NULL OR preview_docx_byte_size >= 0) "
+            "AND (preview_pdf_byte_size IS NULL OR "
+            "preview_pdf_byte_size >= 0) "
+            "AND (issued_docx_byte_size IS NULL OR "
+            "issued_docx_byte_size >= 0) "
+            "AND (issued_pdf_byte_size IS NULL OR issued_pdf_byte_size >= 0)",
+            name="file_byte_sizes_nonnegative",
+        ),
         CheckConstraint(
             "status IN ('DRAFT', 'GENERATING', 'PENDING_ISSUE', "
             "'ISSUED', 'SUPERSEDED', 'CANCELLED')",
@@ -344,6 +358,29 @@ class ReportCompanyRoleMapping(AuditMixin, TimestampedBase):
     __table_args__ = (UniqueConstraint("report_id", "role_key"),)
 
 
+class ReportPhotoBlob(AuditMixin, TimestampedBase):
+    """RPT-R16：專案內以原始照片 SHA-256 共用不可變 UUID blob。"""
+
+    __tablename__ = "report_photo_blobs"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False
+    )
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    # 舊資料大小無法由 SHA 推導；首次驗證讀取後才回填。
+    byte_size: Mapped[int | None] = mapped_column(BigInteger)
+    __table_args__ = (
+        UniqueConstraint("project_id", "sha256"),
+        UniqueConstraint("storage_key"),
+        CheckConstraint("length(sha256) = 64", name="sha256_length"),
+        CheckConstraint(
+            "byte_size IS NULL OR byte_size >= 0",
+            name="byte_size_nonnegative",
+        ),
+    )
+
+
 class ReportPhotoReference(AuditMixin, TimestampedBase):
     """RPT-R16：草稿引用可釋放，核發引用固定報告自己的照片副本。"""
 
@@ -356,9 +393,10 @@ class ReportPhotoReference(AuditMixin, TimestampedBase):
         ForeignKey("evidence.id", ondelete="RESTRICT"), nullable=False
     )
     source_sha256: Mapped[str | None] = mapped_column(String(64))
-    report_storage_key: Mapped[str | None] = mapped_column(
-        String(500), unique=True
+    blob_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("report_photo_blobs.id", ondelete="RESTRICT")
     )
+    report_storage_key: Mapped[str | None] = mapped_column(String(500))
     issued: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default=text("false")
     )
@@ -366,7 +404,7 @@ class ReportPhotoReference(AuditMixin, TimestampedBase):
         UniqueConstraint("report_id", "evidence_id"),
         CheckConstraint(
             "NOT issued OR (source_sha256 IS NOT NULL "
-            "AND report_storage_key IS NOT NULL)",
+            "AND (blob_id IS NOT NULL OR report_storage_key IS NOT NULL))",
             name="issued_copy_required",
         ),
     )

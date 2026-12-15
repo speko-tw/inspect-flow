@@ -123,8 +123,11 @@ function AdminProjectsPage() {
   }, [])
 
   const stateQuery = appliedQuery
-    ? { returnTo: '/projects', returnQuery: appliedQuery }
-    : { returnTo: '/projects' }
+    ? {
+        returnTo: ROUTES.projectListManage.path,
+        returnQuery: appliedQuery,
+      }
+    : { returnTo: ROUTES.projectListManage.path }
 
   return (
     <section className="project-list-page" aria-labelledby="projects-heading">
@@ -132,7 +135,11 @@ function AdminProjectsPage() {
         <h1 id="projects-heading" ref={pageHeadingRef} tabIndex={-1}>
           專案
         </h1>
-        <Link className="btn btn-primary" to={ROUTES.projectNew.path}>
+        <Link
+          className="btn btn-primary"
+          state={stateQuery}
+          to={ROUTES.projectNew.path}
+        >
           新增專案
         </Link>
       </div>
@@ -146,7 +153,6 @@ function AdminProjectsPage() {
           警告：專案代號「{duplicateProjectCode}」與其他專案重複，仍已儲存。
         </p>
       )}
-
       {loading ? <EmptyState kind="loading" subject="專案" /> : null}
       <Form
         onSubmit={(event) => {
@@ -250,7 +256,11 @@ function AdminProjectsPage() {
                     >
                       修改專案
                     </Link>
-                    <Link className="btn" to={'/projects/' + project.id}>
+                    <Link
+                      className="btn"
+                      state={stateQuery}
+                      to={'/projects/' + project.id}
+                    >
                       開啟專案
                     </Link>
                   </div>
@@ -272,7 +282,7 @@ function AdminProjectsPage() {
           <EmptyState
             kind="empty"
             subject="專案"
-            description="使用上方「新增專案」建立第一個專案。"
+            description="使用上方「新增專案」新增第一個專案。"
           />
         )
       ) : null}

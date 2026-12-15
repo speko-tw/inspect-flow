@@ -1023,7 +1023,7 @@ it('結果草稿與照片區共存時返回任務仍由單一防護攔截', asyn
       name: '有尚未儲存的變更',
     }),
   ).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
   expect(screen.getByRole('textbox', { name: /長度/ })).toHaveValue('12')
 })
 

@@ -82,7 +82,7 @@ export function ProjectItemLibraryActions({
       )}
       {canPropose && !canSave && (
         <p className="field-hint">
-          要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。
+          要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理員開通。
         </p>
       )}
     </section>

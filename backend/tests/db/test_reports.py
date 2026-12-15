@@ -1,19 +1,24 @@
 """RPT-AC09、AC19、AC24：合成資料，經正式 migration 寫入雙資料庫。"""
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import inspect, select
+from PIL import Image
+from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.db.engine import create_engine_from_settings
 from app.models import (
+    AuditLog,
     Evidence,
+    EvidenceVariant,
     InspectionPlan,
     InspectionTask,
     Project,
@@ -21,6 +26,7 @@ from app.models import (
     Report,
     ReportCompanyRoleMapping,
     ReportGenerationAttempt,
+    ReportPhotoBlob,
     ReportPhotoReference,
     ReportSelection,
     ReportSequence,
@@ -30,6 +36,15 @@ from app.models import (
     ReportTemplateVersion,
     TaskInspectionItem,
     TaskRequirementSnapshot,
+)
+from app.services import audit as audit_service
+from app.services import report_generation as generation
+from app.services.report_photo_assets import (
+    ReportPhotoBlobError,
+    acquire_report_photo_blob,
+    create_issued_photo_references,
+    release_report_photo_references,
+    schedule_unreferenced_storage_cleanup,
 )
 from app.services.report_state import (
     ReportStateError,
@@ -44,6 +59,7 @@ from app.services.report_state import (
     start_preview,
     supersede_report,
 )
+from app.storage import LocalStorage
 from tests.db.conftest import create_root_user_with_company
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -58,6 +74,7 @@ _MODELS = (
     ReportTemplateVersion,
     ReportSelection,
     ReportCompanyRoleMapping,
+    ReportPhotoBlob,
     ReportPhotoReference,
 )
 
@@ -137,6 +154,8 @@ def _preview(world, report):
         f"{attempt.id}/preview.pdf",
         "b" * 64,
         "c" * 64,
+        123,
+        456,
     )
     complete_preview(
         report,
@@ -158,6 +177,8 @@ def _issue(world, report, previous=None):
         f"{attempt.id}/issued.pdf",
         "d" * 64,
         "e" * 64,
+        789,
+        1011,
     )
     issue_verified_report(
         report,
@@ -172,6 +193,251 @@ def _issue(world, report, previous=None):
         # RPT-R15：同交易先釋放現行版索引，再登記新版。
         session.flush([previous])
     session.flush()
+
+
+def _report_generation_world(session, actor):
+    from tests.services.test_report_selection import _world as selection_world
+
+    return selection_world(session, actor)
+
+
+def _report_generation_selections(world):
+    return [
+        {
+            "selection_type": "inspection_item",
+            "source_record_id": world["task_item"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "inspection_point",
+            "source_record_id": world["point"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "result",
+            "source_record_id": world["result"].id,
+            "selected": True,
+        },
+        {
+            "selection_type": "measurement",
+            "source_record_id": world["measurement"].id,
+            "selected": True,
+        },
+    ]
+
+
+def _assert_report_generation_failure(
+    session, project_id, source_report_id, *, error_code, snapshot_expected
+):
+    session.commit()
+    engine = session.get_bind()
+    with Session(engine) as verify:
+        reports = verify.scalars(
+            select(Report).where(
+                Report.project_id == project_id,
+                Report.id != source_report_id,
+            )
+        ).all()
+        assert len(reports) == 1
+        report = reports[0]
+        attempts = verify.scalars(
+            select(ReportGenerationAttempt).where(
+                ReportGenerationAttempt.report_id == report.id
+            )
+        ).all()
+        assert len(attempts) == 1
+        attempt = attempts[0]
+        events = verify.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == report.id,
+            )
+        ).all()
+        assert len(events) == 1
+        assert events[0].project_id == project_id
+        assert events[0].created_by == report.created_by
+        assert events[0].before is None
+        assert events[0].after == {
+            "attempt_id": str(attempt.id),
+            "error_code": error_code,
+        }
+        assert report.status == "DRAFT"
+        assert report.preview_docx_storage_key is None
+        assert report.preview_pdf_storage_key is None
+        assert attempt.status == "FAILED"
+        assert attempt.error_code == error_code
+        if snapshot_expected:
+            assert report.snapshot_id is not None
+            assert attempt.snapshot_id == report.snapshot_id
+            assert verify.get(ReportSnapshot, report.snapshot_id) is not None
+        else:
+            assert report.snapshot_id is None
+            assert attempt.snapshot_id is None
+            assert (
+                verify.scalar(
+                    select(ReportSnapshot.id).where(
+                        ReportSnapshot.report_id == report.id
+                    )
+                )
+                is None
+            )
+        return report.id
+
+
+def test_report_generation_view_model_failure_persists_on_database_backend(
+    world, tmp_path, monkeypatch
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage = LocalStorage(tmp_path / "uploads")
+    view_model_calls = 0
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+
+    def fail_view_model(*args, **kwargs):
+        nonlocal view_model_calls
+        view_model_calls += 1
+        raise generation.ReportGenerationError("GENERATION_FAILED")
+
+    monkeypatch.setattr(generation, "build_report_view_model", fail_view_model)
+    result = generation.generate_report(
+        session,
+        storage,
+        project_id=selections["project"].id,
+        actor_id=actor.id,
+        selections=_report_generation_selections(selections),
+    )
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert view_model_calls == 1
+    assert result.status_code == 503
+    assert result.details == {"code": "GENERATION_FAILED"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="GENERATION_FAILED",
+        snapshot_expected=False,
+    )
+
+
+def test_report_generation_snapshot_check_failure_persists_on_database_backend(
+    world, tmp_path, monkeypatch, caplog
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage = LocalStorage(tmp_path / "uploads")
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+
+    check_attempts = 0
+
+    def violate_snapshot_check(target, flush_context, instances):
+        nonlocal check_attempts
+        for snapshot in target.new:
+            if isinstance(snapshot, ReportSnapshot):
+                check_attempts += 1
+                snapshot.form_revision = 0
+
+    event.listen(Session, "before_flush", violate_snapshot_check)
+    try:
+        result = generation.generate_report(
+            session,
+            storage,
+            project_id=selections["project"].id,
+            actor_id=actor.id,
+            selections=_report_generation_selections(selections),
+        )
+    finally:
+        event.remove(Session, "before_flush", violate_snapshot_check)
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert check_attempts == 1
+    assert "error_type=IntegrityError" in caplog.text
+    assert result.status_code == 503
+    assert result.details == {"code": "GENERATION_FAILED"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="GENERATION_FAILED",
+        snapshot_expected=False,
+    )
+
+
+def test_pdf_and_delete_failure_persist_on_database_backend(
+    world, tmp_path, monkeypatch, caplog
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    storage_root = tmp_path / "uploads"
+    storage = LocalStorage(storage_root)
+    original_save = LocalStorage.save
+    saved_keys = []
+    save_count = 0
+    deleted_keys = []
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+
+    def fail_pdf_save(self, source):
+        nonlocal save_count
+        save_count += 1
+        if save_count == 3:
+            raise OSError("synthetic PDF save failure")
+        key = original_save(self, source)
+        saved_keys.append(key)
+        return key
+
+    def fail_delete(self, key):
+        deleted_keys.append(key)
+        raise OSError("synthetic artifact delete failure")
+
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"docx"
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+    monkeypatch.setattr(LocalStorage, "save", fail_pdf_save)
+    monkeypatch.setattr(LocalStorage, "delete", fail_delete)
+    result = generation.generate_report(
+        session,
+        storage,
+        project_id=selections["project"].id,
+        actor_id=actor.id,
+        selections=_report_generation_selections(selections),
+    )
+
+    assert isinstance(result, generation.GenerationFailure)
+    assert save_count == 3
+    assert result.status_code == 503
+    assert result.details == {"code": "STORAGE_UNAVAILABLE"}
+    _assert_report_generation_failure(
+        session,
+        selections["project"].id,
+        selections["report"].id,
+        error_code="STORAGE_UNAVAILABLE",
+        snapshot_expected=True,
+    )
+    assert len(saved_keys) == 2
+    orphan_key = saved_keys[-1]
+    assert deleted_keys == [orphan_key]
+    assert str(orphan_key) in caplog.text
+    assert (storage_root / str(orphan_key)).is_file()
+    assert set(storage.iter_keys()) == set(saved_keys)
 
 
 def _photo(world, report):
@@ -236,6 +502,63 @@ def _photo(world, report):
     return ref
 
 
+def _office_variant(world, evidence_id, content):
+    session, actor, *_ = world
+    variant = EvidenceVariant(
+        evidence_id=evidence_id,
+        variant_type="OFFICE",
+        storage_key=uuid4(),
+        content_type="image/jpeg",
+        byte_size=len(content),
+        sha256=sha256(content).hexdigest(),
+        width=10,
+        height=10,
+        **dict(created_by=actor.id, updated_by=actor.id),
+    )
+    session.add(variant)
+    session.flush()
+    return variant
+
+
+def _commit_issue_with_photo(
+    world, report, evidence_id, content, storage, *, previous=None
+):
+    session, actor, *_ = world
+    snapshot, _ = _preview(world, report)
+    create_issued_photo_references(
+        session,
+        storage,
+        report_id=report.id,
+        actor_id=actor.id,
+        photos=[(evidence_id, sha256(content).hexdigest(), content)],
+    )
+    issue_verified_report(
+        report,
+        snapshot,
+        VerifiedReportFiles(
+            f"{report.id}/issued.docx",
+            f"{report.id}/issued.pdf",
+            "d" * 64,
+            "e" * 64,
+            789,
+            1011,
+        ),
+        source_revision_hash="a" * 64,
+        actor_id=actor.id,
+        now=_NOW,
+    )
+    if previous is not None:
+        supersede_report(previous, report)
+        session.flush([previous])
+    session.flush()
+
+
+def _synthetic_photo(color: str = "teal"):
+    image = BytesIO()
+    Image.new("RGB", (24, 16), color).save(image, format="JPEG")
+    return image.getvalue()
+
+
 def test_schema_fields_and_circular_foreign_keys(world):
     """AC19：九表欄位無遺漏，實際 schema 具有循環外鍵。"""
     session, *_ = world
@@ -250,7 +573,7 @@ def test_schema_fields_and_circular_foreign_keys(world):
     ):
         assert fk in {f["name"] for f in inspector.get_foreign_keys(table)}
     assert "document_number" not in Report.__table__.columns
-    assert len(_MODELS) == 10
+    assert len(_MODELS) == 11
 
 
 def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
@@ -266,6 +589,8 @@ def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
     session.commit()
     assert report.status == "CANCELLED"
     assert report.snapshot_id is None
+    assert report.preview_docx_byte_size is None
+    assert report.preview_pdf_byte_size is None
     assert session.get(ReportPhotoReference, photo_id) is None
     assert session.get(ReportSeries, old_series_id).released_at is not None
     new = _draft(world, number)
@@ -666,7 +991,7 @@ def test_current_issued_unique_index(world):
     issue_verified_report(
         revision,
         snapshot,
-        VerifiedReportFiles("new/docx", "new/pdf", "a" * 64, "b" * 64),
+        VerifiedReportFiles("new/docx", "new/pdf", "a" * 64, "b" * 64, 12, 34),
         source_revision_hash="a" * 64,
         actor_id=actor.id,
         now=_NOW,
@@ -675,6 +1000,283 @@ def test_current_issued_unique_index(world):
         session.flush()
     session.rollback()
     assert session.get(Report, first_id).status == "ISSUED"
+
+
+def test_report_photo_blob_is_shared_until_last_reference(world, tmp_path):
+    session, actor, *_ = world
+    storage = LocalStorage(tmp_path / "uploads")
+    content = _synthetic_photo()
+    first = _draft(world)
+    first_reference = _photo(world, first)
+    evidence_id = first_reference.evidence_id
+    _office_variant(world, evidence_id, content)
+    _commit_issue_with_photo(world, first, evidence_id, content, storage)
+    session.commit()
+    original_snapshot_id = first.snapshot_id
+
+    second = create_revision(session, first, actor_id=actor.id)
+    second_reference = ReportPhotoReference(
+        report_id=second.id,
+        evidence_id=evidence_id,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(second_reference)
+    session.flush()
+    _commit_issue_with_photo(
+        world, second, evidence_id, content, storage, previous=first
+    )
+    session.commit()
+
+    references = list(
+        session.scalars(
+            select(ReportPhotoReference).where(
+                ReportPhotoReference.report_id.in_([first.id, second.id])
+            )
+        )
+    )
+    blobs = list(session.scalars(select(ReportPhotoBlob)))
+    assert len(references) == 2
+    assert len(blobs) == 1
+    assert {reference.blob_id for reference in references} == {blobs[0].id}
+    assert all(
+        reference.source_sha256 == sha256(content).hexdigest()
+        for reference in references
+    )
+    assert blobs[0].byte_size == len(content)
+    assert len(list(storage.iter_keys())) == 1
+    with storage.open(blobs[0].storage_key) as saved:
+        assert saved.read() == content
+
+    assert (
+        release_report_photo_references(session, storage, report_id=first.id)
+        == ()
+    )
+    session.commit()
+    assert storage.open(blobs[0].storage_key).read() == content
+    assert session.get(ReportSnapshot, original_snapshot_id) is not None
+    assert session.get(ReportTemplateVersion, first.template_version_id)
+
+    release_keys = release_report_photo_references(
+        session, storage, report_id=second.id
+    )
+    assert release_keys == (blobs[0].storage_key,)
+    with storage.open(blobs[0].storage_key) as saved:
+        assert saved.read() == content
+    session.commit()
+    assert list(storage.iter_keys()) == []
+    assert session.get(ReportSnapshot, second.snapshot_id) is not None
+
+
+def test_photo_blob_project_scope_and_rollback_cleanup(world, tmp_path):
+    session, actor, project, *_ = world
+    storage = LocalStorage(tmp_path / "uploads")
+    content = _synthetic_photo()
+    digest = sha256(content).hexdigest()
+    first = acquire_report_photo_blob(
+        session,
+        storage,
+        project_id=project.id,
+        source_sha256=digest,
+        source_bytes=content,
+        actor_id=actor.id,
+    )
+    other_project = Project(
+        project_code="RPT898-OTHER",
+        name="隔離工程",
+        client_name="示範業主",
+        site_location="示範現場",
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(other_project)
+    session.flush()
+    second = acquire_report_photo_blob(
+        session,
+        storage,
+        project_id=other_project.id,
+        source_sha256=digest,
+        source_bytes=content,
+        actor_id=actor.id,
+    )
+    assert first.id != second.id
+    assert first.storage_key != second.storage_key
+    assert len(list(storage.iter_keys())) == 2
+    session.rollback()
+    assert list(storage.iter_keys()) == []
+    assert list(session.scalars(select(ReportPhotoBlob))) == []
+
+
+@pytest.mark.sqlite_only
+def test_photo_blob_acquire_rejects_external_sqlite_savepoint(world, tmp_path):
+    session, actor, project, *_ = world
+    engine = session.get_bind()
+    storage = LocalStorage(tmp_path / "uploads")
+    content = _synthetic_photo()
+    with Session(engine) as worker:
+        nested = worker.begin_nested()
+        try:
+            with pytest.raises(
+                ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
+            ):
+                acquire_report_photo_blob(
+                    worker,
+                    storage,
+                    project_id=project.id,
+                    source_sha256=sha256(content).hexdigest(),
+                    source_bytes=content,
+                    actor_id=actor.id,
+                )
+        finally:
+            if nested.is_active:
+                nested.rollback()
+            worker.rollback()
+    assert list(storage.iter_keys()) == []
+    assert (
+        session.scalar(select(func.count()).select_from(ReportPhotoBlob)) == 0
+    )
+
+
+@pytest.mark.parametrize("remove_blob_file", [False, True])
+@pytest.mark.sqlite_only
+def test_existing_photo_blob_acquire_rejects_external_sqlite_savepoint(
+    world, tmp_path, remove_blob_file
+):
+    session, actor, project, *_ = world
+    engine = session.get_bind()
+    storage = LocalStorage(tmp_path / "uploads")
+    content = _synthetic_photo()
+    digest = sha256(content).hexdigest()
+    blob = acquire_report_photo_blob(
+        session,
+        storage,
+        project_id=project.id,
+        source_sha256=digest,
+        source_bytes=content,
+        actor_id=actor.id,
+    )
+    session.commit()
+    blob_id, project_id, storage_key = blob.id, project.id, blob.storage_key
+    if remove_blob_file:
+        storage.delete(storage_key)
+    before_keys = set(storage.iter_keys())
+
+    with Session(engine) as worker:
+        nested = worker.begin_nested()
+        try:
+            with pytest.raises(
+                ReportPhotoBlobError, match="NESTED_TRANSACTION_UNSUPPORTED"
+            ):
+                acquire_report_photo_blob(
+                    worker,
+                    storage,
+                    project_id=project_id,
+                    source_sha256=digest,
+                    source_bytes=content,
+                    actor_id=actor.id,
+                )
+        finally:
+            if nested.is_active:
+                nested.rollback()
+            worker.rollback()
+
+    assert set(storage.iter_keys()) == before_keys
+    with Session(engine) as unchanged:
+        persisted = unchanged.get(ReportPhotoBlob, blob_id)
+        assert persisted is not None
+        assert persisted.storage_key == storage_key
+        assert persisted.sha256 == digest
+        assert persisted.byte_size == len(content)
+
+
+def test_blob_release_rollback_and_nested_rollback_keep_shared_bytes(
+    world, tmp_path
+):
+    session, actor, *_ = world
+    storage = LocalStorage(tmp_path / "uploads")
+    content = _synthetic_photo()
+    report = _draft(world)
+    reference = _photo(world, report)
+    _office_variant(world, reference.evidence_id, content)
+    _commit_issue_with_photo(
+        world, report, reference.evidence_id, content, storage
+    )
+    session.commit()
+    blob = session.scalar(select(ReportPhotoBlob))
+    assert blob is not None
+    key = blob.storage_key
+
+    nested = session.begin_nested()
+    assert release_report_photo_references(
+        session, storage, report_id=report.id
+    ) == (key,)
+    nested.rollback()
+    session.commit()
+    assert storage.open(key).read() == content
+    assert session.scalar(select(ReportPhotoReference.id)) is not None
+
+    release_report_photo_references(session, storage, report_id=report.id)
+    session.rollback()
+    assert storage.open(key).read() == content
+    assert session.get(ReportPhotoBlob, blob.id) is not None
+
+    release_report_photo_references(session, storage, report_id=report.id)
+    session.commit()
+    assert list(storage.iter_keys()) == []
+
+
+@pytest.mark.parametrize("commit", [True, False])
+def test_replaced_preview_cleanup_waits_for_outer_commit(
+    world, tmp_path, commit
+):
+    session, actor, *_ = world
+    storage = LocalStorage(tmp_path / "uploads")
+    report = _draft(world)
+    old_keys = (uuid4(), uuid4())
+    for key in old_keys:
+        storage.restore(key, BytesIO(b"old preview"))
+    report.preview_docx_storage_key = str(old_keys[0])
+    report.preview_pdf_storage_key = str(old_keys[1])
+    session.commit()
+
+    _preview(world, report)
+    assert schedule_unreferenced_storage_cleanup(
+        session, storage, str(old_keys[0])
+    )
+    assert schedule_unreferenced_storage_cleanup(
+        session, storage, str(old_keys[1])
+    )
+    if commit:
+        session.commit()
+        for key in old_keys:
+            with pytest.raises(FileNotFoundError):
+                storage.open(key)
+    else:
+        session.rollback()
+        for key in old_keys:
+            with storage.open(key) as saved:
+                assert saved.read() == b"old preview"
+        session.refresh(report)
+        assert report.preview_docx_storage_key == str(old_keys[0])
+        assert report.preview_pdf_storage_key == str(old_keys[1])
+
+
+def test_photo_blob_rejects_wrong_source_digest(world, tmp_path):
+    session, actor, project, *_ = world
+    storage = LocalStorage(tmp_path / "uploads")
+    with pytest.raises(ReportPhotoBlobError, match="PHOTO_UNAVAILABLE"):
+        acquire_report_photo_blob(
+            session,
+            storage,
+            project_id=project.id,
+            source_sha256="0" * 64,
+            source_bytes=_synthetic_photo(),
+            actor_id=actor.id,
+        )
+    assert list(storage.iter_keys()) == []
+    assert (
+        session.scalar(select(func.count()).select_from(ReportPhotoBlob)) == 0
+    )
 
 
 def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
@@ -699,6 +1301,288 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
     assert {m.__tablename__ for m in _MODELS} <= set(
         inspect(engine).get_table_names()
     )
+
+
+def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(
+    world, tmp_path
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+
+    session, actor, project, *_ = world
+    if session.get_bind().dialect.name != "postgresql":
+        pytest.skip("requires PostgreSQL row-level blob locking")
+
+    class CountingStorage(LocalStorage):
+        def __init__(self, root):
+            super().__init__(root)
+            self.restore_count = 0
+            self.lock = Lock()
+
+        def restore(self, key, source):
+            with self.lock:
+                self.restore_count += 1
+            super().restore(key, source)
+
+    storage = CountingStorage(tmp_path / "shared-uploads")
+    first_report = _draft(world)
+    first_ref = _photo(world, first_report)
+    first_content = _synthetic_photo()
+    _office_variant(world, first_ref.evidence_id, first_content)
+    second_ref = _photo(world, first_report)
+    second_content = _synthetic_photo("orange")
+    first_digest = sha256(first_content).hexdigest()
+    second_digest = sha256(second_content).hexdigest()
+    assert first_digest != second_digest
+    _office_variant(world, second_ref.evidence_id, second_content)
+    second_report = _draft(world)
+    session.add(
+        ReportPhotoReference(
+            report_id=second_report.id,
+            evidence_id=first_ref.evidence_id,
+            created_by=actor.id,
+            updated_by=actor.id,
+        )
+    )
+    session.add(
+        ReportPhotoReference(
+            report_id=second_report.id,
+            evidence_id=second_ref.evidence_id,
+            created_by=actor.id,
+            updated_by=actor.id,
+        )
+    )
+    _preview(world, first_report)
+    _preview(world, second_report)
+    actor_id = actor.id
+    first_report_id, second_report_id = first_report.id, second_report.id
+    engine = session.get_bind()
+    session.commit()
+
+    batch = [
+        (
+            first_ref.evidence_id,
+            first_digest,
+            first_content,
+        ),
+        (
+            second_ref.evidence_id,
+            second_digest,
+            second_content,
+        ),
+    ]
+    barrier = Barrier(2)
+
+    def acquire(report_id, photos):
+        with Session(engine) as worker:
+            worker.execute(text("SET LOCAL lock_timeout = '5s'"))
+            worker.execute(text("SET LOCAL statement_timeout = '10s'"))
+            barrier.wait(timeout=10)
+            create_issued_photo_references(
+                worker,
+                storage,
+                report_id=report_id,
+                actor_id=actor_id,
+                photos=photos,
+            )
+            worker.commit()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        forward = executor.submit(acquire, first_report_id, batch)
+        reverse = executor.submit(
+            acquire, second_report_id, list(reversed(batch))
+        )
+        forward.result(timeout=20)
+        reverse.result(timeout=20)
+
+    blobs = list(session.scalars(select(ReportPhotoBlob)))
+    assert {blob.sha256 for blob in blobs} == {first_digest, second_digest}
+    assert storage.restore_count == 2
+    for blob in blobs:
+        references = list(
+            session.scalars(
+                select(ReportPhotoReference).where(
+                    ReportPhotoReference.blob_id == blob.id
+                )
+            )
+        )
+        assert len(references) == 2
+
+
+def test_migration_backfills_legacy_photo_blob_with_unknown_size(world):
+    session, actor, project, *_ = world
+    report = _draft(world)
+    _issue(world, report)
+    reference = _photo(world, report)
+    key = uuid4()
+    digest = "a" * 64
+    reference.source_sha256 = digest
+    reference.report_storage_key = str(key)
+    reference.issued = True
+    reference_id = reference.id
+    project_id = project.id
+    session.commit()
+    engine = session.get_bind()
+    session.close()
+
+    config = Config(str(_CONFIG))
+    command.downgrade(config, "b1034c0a1d2e")
+    command.upgrade(config, "head")
+
+    with Session(engine) as migrated:
+        saved = migrated.get(ReportPhotoReference, reference_id)
+        assert saved is not None and saved.report_storage_key == str(key)
+        assert saved.blob_id is not None
+        blob = migrated.get(ReportPhotoBlob, saved.blob_id)
+        assert blob is not None
+        assert blob.project_id == project_id
+        assert blob.sha256 == digest
+        assert blob.storage_key == key
+        assert blob.byte_size is None
+
+
+def test_downgrade_rejects_shared_report_photo_blob_before_ddl(world):
+    session, actor, project, *_ = world
+    report = _draft(world)
+    first = _photo(world, report)
+    second = _photo(world, report)
+    legacy_only = _photo(world, report)
+    digest = "b" * 64
+    blob = ReportPhotoBlob(
+        project_id=project.id,
+        sha256=digest,
+        storage_key=uuid4(),
+        byte_size=123,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(blob)
+    session.flush()
+    for reference in (first, second):
+        reference.source_sha256 = digest
+        reference.blob_id = blob.id
+        reference.report_storage_key = None
+        reference.issued = True
+    legacy_only.source_sha256 = digest
+    legacy_only.report_storage_key = str(blob.storage_key)
+    legacy_only.issued = True
+    session.commit()
+    engine = session.get_bind()
+    blob_id, reference_ids = blob.id, (first.id, second.id, legacy_only.id)
+    session.close()
+
+    with engine.connect() as connection:
+        initial_revision = connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+    assert initial_revision is not None
+
+    config = Config(str(_CONFIG))
+    with pytest.raises(RuntimeError, match="cannot downgrade shared"):
+        command.downgrade(config, "b1034c0a1d2e")
+
+    with engine.connect() as connection:
+        assert (
+            connection.scalar(text("SELECT version_num FROM alembic_version"))
+            == initial_revision
+        )
+    with Session(engine) as unchanged:
+        assert unchanged.get(ReportPhotoBlob, blob_id) is not None
+        assert all(
+            unchanged.get(ReportPhotoReference, reference_id) is not None
+            for reference_id in reference_ids
+        )
+        assert "blob_id" in {
+            column["name"]
+            for column in inspect(unchanged.connection()).get_columns(
+                "report_photo_references"
+            )
+        }
+
+
+@pytest.mark.sqlite_only
+def test_downgrade_normalizes_mixed_uuid_reference_keys_before_writing(
+    world, tmp_path
+):
+    session, actor, project, *_ = world
+    report = _draft(world)
+    legacy_and_blob = _photo(world, report)
+    blob_only = _photo(world, report)
+    digest = "c" * 64
+    blob = ReportPhotoBlob(
+        project_id=project.id,
+        sha256=digest,
+        storage_key=uuid4(),
+        byte_size=123,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(blob)
+    session.flush()
+    storage = LocalStorage(tmp_path / "uploads")
+    storage.restore(blob.storage_key, BytesIO(b"synthetic photo bytes"))
+    legacy_and_blob.blob_id = blob.id
+    legacy_and_blob.source_sha256 = digest
+    legacy_and_blob.report_storage_key = str(blob.storage_key)
+    legacy_and_blob.issued = True
+    blob_only.blob_id = blob.id
+    blob_only.source_sha256 = digest
+    blob_only.report_storage_key = None
+    blob_only.issued = True
+    session.commit()
+    engine = session.get_bind()
+    with engine.connect() as connection:
+        initial_revision = connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+    assert initial_revision is not None
+    blob_id = blob.id
+    refs = (legacy_and_blob.id, blob_only.id)
+    storage_key = blob.storage_key
+    expected_key = str(storage_key)
+    legacy_key = legacy_and_blob.report_storage_key
+    session.close()
+
+    with engine.connect() as connection:
+        stored_key = connection.scalar(
+            text("SELECT storage_key FROM report_photo_blobs WHERE id=:id"),
+            {"id": blob_id.hex},
+        )
+    assert stored_key is not None and legacy_key is not None
+    assert stored_key == storage_key.hex
+    assert legacy_key == expected_key
+    assert len(stored_key) == 32 and len(legacy_key) == 36
+
+    config = Config(str(_CONFIG))
+    with pytest.raises(RuntimeError, match="cannot downgrade shared"):
+        command.downgrade(config, "b1034c0a1d2e")
+
+    with engine.connect() as connection:
+        assert (
+            connection.scalar(text("SELECT version_num FROM alembic_version"))
+            == initial_revision
+        )
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT count(*) FROM report_photo_references "
+                    "WHERE report_storage_key IS NULL"
+                )
+            )
+            == 1
+        )
+    with Session(engine) as unchanged:
+        persisted = unchanged.get(ReportPhotoBlob, blob_id)
+        assert persisted is not None
+        assert str(persisted.storage_key) == expected_key
+        legacy_row = unchanged.get(ReportPhotoReference, refs[0])
+        blob_row = unchanged.get(ReportPhotoReference, refs[1])
+        assert legacy_row is not None
+        assert blob_row is not None
+        assert legacy_row.report_storage_key == expected_key
+        assert blob_row.report_storage_key is None
+    with storage.open(storage_key) as photo:
+        assert photo.read() == b"synthetic photo bytes"
 
 
 def test_concurrent_duplicate_reservation_rejected(world):

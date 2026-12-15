@@ -404,7 +404,7 @@ export function SuggestionApprovalArea({
           >
             <p>
               將第 {latest.revision_no} 版「{displayTitle(title)}
-              」建立為「{categoryName?.name}／{systemName?.name}
+              」新增為「{categoryName?.name}／{systemName?.name}
               」的一筆獨立範本；不覆蓋既有範本，也不改來源專案。
             </p>
             {confirmError && <p role="alert">{confirmError}</p>}

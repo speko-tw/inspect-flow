@@ -197,10 +197,20 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     assert {sha256(image).hexdigest() for image in media} == set(images)
     # 原始照片順序是 detail、overview，輸出必須是 overview、detail。
     embeds = document.tables[1]._tbl.xpath(".//a:blip/@r:embed")
-    assert [document.part.related_parts[r].blob for r in embeds] == [
+    expected_images = [
         images[model["inspection_items"][0]["photos"][1]["office_sha256"]],
         images[model["inspection_items"][0]["photos"][0]["office_sha256"]],
     ]
+    assert [
+        Image.open(BytesIO(document.part.related_parts[r].blob))
+        .convert("RGBA")
+        .tobytes()
+        for r in embeds
+    ] == [
+        Image.open(BytesIO(image)).convert("RGBA").tobytes()
+        for image in expected_images
+    ]
+    assert all(max(Image.open(BytesIO(image)).size) <= 1600 for image in media)
     assert model == before
 
 
@@ -440,11 +450,46 @@ def test_portrait_photo_is_fitted_without_distortion(world):
     digest = sha256(raw).hexdigest()
     model["inspection_items"][0]["photos"][0]["office_sha256"] = digest
     images[digest] = raw
-    document = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    rendered = render_report_docx(model, photo_bytes=images)
+    document = Document(BytesIO(rendered))
     portrait = document.inline_shapes[1]
     assert portrait.height <= 2 * 914400
     assert portrait.width <= 2.5 * 914400
     assert portrait.height / portrait.width == pytest.approx(10)
+    with ZipFile(BytesIO(rendered)) as archive:
+        images = [
+            Image.open(BytesIO(archive.read(name)))
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+    assert (50, 500) in {image.size for image in images}
+
+
+def test_large_photo_is_throttled_to_1600px_without_changing_source(world):
+    model, images = world
+    photo = model["inspection_items"][0]["photos"][0]
+    source = BytesIO()
+    Image.new("RGB", (3200, 2000), "purple").save(source, format="PNG")
+    raw = source.getvalue()
+    digest = sha256(raw).hexdigest()
+    photo["office_sha256"] = digest
+    images[digest] = raw
+    before = bytes(images[digest])
+
+    rendered = render_report_docx(model, photo_bytes=images)
+    with ZipFile(BytesIO(rendered)) as archive:
+        embedded = [
+            Image.open(BytesIO(archive.read(name)))
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+
+    assert all(max(image.size) <= 1600 for image in embedded)
+    large = next(image for image in embedded if image.size == (1600, 1000))
+    assert max(large.size) == 1600
+    assert large.width / large.height == pytest.approx(1.6)
+    assert sha256(images[digest]).hexdigest() == digest
+    assert images[digest] == before == raw
 
 
 def test_frozen_logo_is_embedded_instead_of_printing_its_hash(world):

@@ -22,7 +22,7 @@ export function capabilitySummaryText({
   if (loading) return '載入中…'
   if (error) return '目前無法載入'
   if (!ready) return '載入中…'
-  if (targetIsAdmin) return '系統管理者可使用全部功能。'
+  if (targetIsAdmin) return '系統管理員可使用全部功能。'
   return (
     permissions
       .filter((item) => userAccess.includes(item.code))

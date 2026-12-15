@@ -68,7 +68,7 @@ describe('RouteLoadErrorBoundary', () => {
     expect(
       await screen.findByRole('heading', { name: '頁面發生錯誤' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/若持續發生請聯絡管理者/)).toBeInTheDocument()
+    expect(screen.getByText(/若持續發生請聯絡系統管理員/)).toBeInTheDocument()
     expect(screen.queryByText(/可能是網路中斷/)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '回首頁' })).toHaveAttribute(
       'href',

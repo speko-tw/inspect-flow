@@ -58,12 +58,12 @@ export function WizardConfirmStep({
   )?.label
   return (
     <div>
-      <h3>{existingAccount ? '套用前確認' : '建立前確認'}</h3>
+      <h3>{existingAccount ? '套用前確認' : '新增前確認'}</h3>
       <p>
         {displayName}
-        將建立為「
+        將新增為「
         {profileLabel}
-        」帳號。
+        」人員。
       </p>
       {!existingAccount && (
         <div className="wizard-confirmation">
@@ -128,7 +128,7 @@ export function WizardConfirmStep({
           ) : (
             <>
               <p role="status">
-                {partial} 請確認已建立的帳號資料，並完成尚未成功的步驟。
+                {partial} 請確認已新增的人員資料，並完成尚未成功的步驟。
               </p>
               {temporaryPassword && (
                 <>

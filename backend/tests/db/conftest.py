@@ -303,11 +303,11 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
     }
     future = {c.name for c in Company.__table__.columns} - columns
     if future:
-        # DOM-AC79：僅歷史 migration 允許舊形狀；新 head 缺欄不得隱藏。
+        # DOM-AC79、DOM-R91：c204沿用2f的 Company 欄位完整性契約。
         revision = session.scalar(
             text("SELECT version_num FROM alembic_version")
         )
-        assert revision != "b1034c0a1d2e", (
+        assert revision not in {"2f1088c7d4a1", "c204d5e6f7a8"}, (
             "current company schema is incomplete"
         )
         # SQLite 反射 UUID 會變 CHAR；沿用型別處理器，避免失去 UUID 綁定。

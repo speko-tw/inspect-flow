@@ -51,7 +51,7 @@ export function WizardActions({
               onClick={onCreate}
               variant="primary"
             >
-              {existingAccount ? '套用職務' : '建立帳號'}
+              {existingAccount ? '套用職務' : '新增人員'}
             </Button>
           )}
           {step < 3 && (

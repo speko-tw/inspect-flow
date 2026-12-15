@@ -38,7 +38,7 @@ column type entirely and is not covered by DOM-R31 here.
 
 from uuid import UUID
 
-from sqlalchemy import Boolean, Index, String, Uuid, func, true
+from sqlalchemy import Boolean, Index, String, Text, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import TimestampedBase
@@ -161,6 +161,7 @@ class Company(AuditMixin, TimestampedBase):
         _profile_type("erp_vendor_code")
     )
     remarks: Mapped[str | None] = mapped_column(_profile_type("remarks"))
+    work_scope: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         # DOM-R49: case-insensitive uniqueness on ``name``, without
@@ -175,8 +176,12 @@ class Company(AuditMixin, TimestampedBase):
         ),
     )
 
-    @validates(*PROFILE_LIMITS, *VENDOR_LIMITS)
+    @validates(*PROFILE_LIMITS, *VENDOR_LIMITS, "work_scope")
     def _validate_profile(self, key: str, value: str | None) -> str | None:
+        if key == "work_scope":
+            if value is not None and not isinstance(value, str):
+                raise InvalidProfileFieldError(key)
+            return value.strip() or None if value is not None else None
         return normalize_profile_field(key, value)
 
     @validates("name")

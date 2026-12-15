@@ -498,9 +498,6 @@ function CompanyScreen({
             <Link className="btn btn-primary" to={`/companies/new${suffix}`}>
               新增公司
             </Link>
-            <Link className="btn btn-text" to="/work-categories">
-              管理工項類別
-            </Link>
           </div>
           {loading ? <p>載入中…</p> : null}
           <CursorListSearch

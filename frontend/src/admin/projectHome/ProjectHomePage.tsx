@@ -38,8 +38,8 @@ const STEP_CONTENT: Record<
     suffix: '/inspection-items',
   },
   create_plan: {
-    label: '建立第一個計畫',
-    action: '前往建立第一個計畫',
+    label: '新增第一份查核計畫',
+    action: '前往新增查核計畫',
     suffix: '/planning',
   },
   dispatch_draft_tasks: {
@@ -123,9 +123,12 @@ export default function ProjectHomePage() {
         ? state.duplicateProjectCode
         : ''
     if (!nextNotice && !nextDuplicate) return
+    const navigationState = { ...state }
+    delete navigationState.projectNotice
+    delete navigationState.duplicateProjectCode
     navigate(`${location.pathname}${location.search}`, {
       replace: true,
-      state: null,
+      state: Object.keys(navigationState).length > 0 ? navigationState : null,
     })
   }, [
     location.key,
@@ -217,7 +220,7 @@ export default function ProjectHomePage() {
         aria-labelledby="project-home-heading"
       >
         <div className="project-page-heading">
-          <h2 id="project-home-heading">專案首頁</h2>
+          <h2 id="project-home-heading">概況</h2>
           {summary && (
             <>
               {' '}
@@ -260,7 +263,7 @@ export default function ProjectHomePage() {
             </button>
           </div>
         )}
-        {loading && <EmptyState kind="loading" subject="專案首頁" />}
+        {loading && <EmptyState kind="loading" subject="概況" />}
         {error && <p role="alert">{error}</p>}
         {summary && (
           <>

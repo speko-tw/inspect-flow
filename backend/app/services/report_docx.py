@@ -95,6 +95,19 @@ def _check_photos(context: RenderContext, photos: Mapping[str, bytes]) -> None:
         )
 
 
+def _docx_thumbnail(raw: bytes) -> bytes:
+    """只縮小 DOCX 內嵌圖；原快照位元組與 SHA-256 保持不變。"""
+    with Image.open(BytesIO(raw)) as source:
+        if max(source.size) <= 1600:
+            return raw
+        image = source.copy()
+    image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+    output = BytesIO()
+    mode = "RGBA" if "A" in image.getbands() else "RGB"
+    image.convert(mode).save(output, format="PNG")
+    return output.getvalue()
+
+
 def _row_cells(row):
     # RPT-R05：續接格指回根格；只處理本列擁有的根格，避免重解來源文字。
     seen = set()
@@ -210,11 +223,14 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                 raise ReportRenderError("ASSET_UNAVAILABLE")
             run = Run(OxmlElement("w:r"), paragraph)
             try:
+                embedded = _docx_thumbnail(raw)
                 with Image.open(BytesIO(raw)) as image:
                     scale = min(2.5 / image.width, 2 / image.height)
                     width, height = image.width * scale, image.height * scale
                 run.add_picture(
-                    BytesIO(raw), width=Inches(width), height=Inches(height)
+                    BytesIO(embedded),
+                    width=Inches(width),
+                    height=Inches(height),
                 )
             except Exception as exc:
                 raise ReportRenderError("ASSET_UNAVAILABLE") from exc

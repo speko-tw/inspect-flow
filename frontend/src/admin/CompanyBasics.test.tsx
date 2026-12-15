@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -20,7 +26,12 @@ const report = {
   website: null,
   has_logo: false,
 }
-const vendor = { vendor_code: null, erp_vendor_code: null, remarks: null }
+const vendor = {
+  vendor_code: null,
+  erp_vendor_code: null,
+  remarks: null,
+  work_scope: null,
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -88,6 +99,7 @@ it('讀取後顯示全部基本欄位，未填顯示「—」', async () => {
     '公司 Email',
     '網站',
     '備註',
+    '承接工項',
   ])
     expect(screen.getByText(label, { selector: 'dt' })).toBeVisible()
   expect(screen.getByText('DEMO-01')).toBeVisible()
@@ -122,11 +134,16 @@ it('一次儲存：先廠商資料、再簡稱、最後報告資料，且只送�
   await user.type(within(form).getByLabelText(/^簡稱/), '新簡稱')
   await user.type(within(form).getByLabelText('全名'), '示範廠商有限公司')
   await user.type(within(form).getByLabelText('備註'), '示範備註')
+  await user.type(within(form).getByLabelText('承接工項'), '  空調\n消防  ')
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(await screen.findByText('基本資料已儲存。')).toBeVisible()
   expect(order).toEqual(['vendor', 'name', 'report'])
   expect(sentBodies(fetcher, 'PATCH', '/vendor-profile')).toEqual([
-    { vendor_code: 'XX-01', remarks: '示範備註' },
+    {
+      vendor_code: 'XX-01',
+      remarks: '示範備註',
+      work_scope: '空調\n消防',
+    },
   ])
   expect(sentBodies(fetcher, 'PATCH', '/companies/demo')).toEqual([
     { name: '新簡稱' },
@@ -137,6 +154,27 @@ it('一次儲存：先廠商資料、再簡稱、最後報告資料，且只送�
   expect(onCompanyChange).toHaveBeenCalledWith({ ...company, name: '新簡稱' })
   expect(onChanged).toHaveBeenCalled()
   expect(screen.getByRole('button', { name: '修改基本資料' })).toHaveFocus()
+})
+
+it('承接工項不設字數上限，內部換行保留並隨基本資料送出', async () => {
+  const user = userEvent.setup()
+  const fetcher = stubRoutes({
+    'GET /companies/demo/report-profile': Response.json(report),
+    'GET /companies/demo/vendor-profile': Response.json(vendor),
+    'PATCH /companies/demo/vendor-profile': (init) =>
+      Response.json({ ...vendor, ...JSON.parse(String(init?.body)) }),
+  })
+  mount()
+  const form = await openForm(user)
+  const field = within(form).getByLabelText('承接工項')
+  const longText = `\n${'承接項目'.repeat(600)}\n水電\n消防  `
+  fireEvent.change(field, { target: { value: longText } })
+  expect(field).not.toHaveAttribute('maxLength')
+  await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
+  expect(await screen.findByText('基本資料已儲存。')).toBeVisible()
+  expect(sentBodies(fetcher, 'PATCH', '/vendor-profile')).toEqual([
+    { work_scope: `${'承接項目'.repeat(600)}\n水電\n消防` },
+  ])
 })
 
 it('廠商代碼重複：錯誤指到欄位、聚焦、保留草稿，且沒有儲存任何欄位', async () => {

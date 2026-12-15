@@ -40,6 +40,7 @@ from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
     ReportGenerationAttempt,
+    ReportPhotoBlob,
     ReportPhotoReference,
     ReportSelection,
     ReportSequence,
@@ -76,13 +77,13 @@ from app.models.template_system import (
 )
 from app.models.user import User
 from app.models.user_password import UserPassword
-from app.models.work_category import CompanyWorkCategory, WorkCategory
 
 __all__ = [
     "Report",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
     "ReportPhotoReference",
+    "ReportPhotoBlob",
     "ReportSelection",
     "ReportSequence",
     "ReportSeries",
@@ -95,8 +96,6 @@ __all__ = [
     "AuthSession",
     "Company",
     "CompanyContact",
-    "CompanyWorkCategory",
-    "WorkCategory",
     "Evidence",
     "EvidencePointLink",
     "EvidenceVariant",

@@ -47,7 +47,7 @@ export function WizardIdentityStep({
           }))}
         focusRequest={focusRequest}
       />
-      <FormGroup title="帳號資料" description="設定登入帳號與基本資料。">
+      <FormGroup title="人員資料" description="設定登入名稱與基本資料。">
         <FormField
           error={errors.username}
           id={IDENTITY_FIELDS.username.id}
