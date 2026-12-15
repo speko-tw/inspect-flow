@@ -65,20 +65,20 @@ describe('project section navigation state', () => {
     )
 
     const button = screen.getByRole('button', {
-      name: '切換專案頁面，目前在計畫與任務',
+      name: '切換專案頁面，目前在查核計畫',
     })
-    expect(button).toHaveTextContent('計畫與任務 ▾')
+    expect(button).toHaveTextContent('查核計畫 ▾')
     expect(button).toHaveAttribute('aria-controls', 'project-mobile-sections')
     expect(button).toHaveAttribute('aria-expanded', 'false')
 
     fireEvent.click(button)
 
-    expect(button).toHaveTextContent('計畫與任務 ▴')
+    expect(button).toHaveTextContent('查核計畫 ▴')
     expect(button).toHaveAttribute('aria-expanded', 'true')
     const drawer = document.getElementById('project-mobile-sections')
     expect(drawer).not.toBeNull()
     const planningLink = within(drawer as HTMLElement).getByRole('link', {
-      name: '計畫與任務',
+      name: '查核計畫',
     })
     expect(planningLink).toBeVisible()
     expect(planningLink).toHaveAttribute(
@@ -92,9 +92,9 @@ describe('project section navigation state', () => {
 
     expect(
       screen.getByRole('button', {
-        name: '切換專案頁面，目前在專案首頁',
+        name: '切換專案頁面，目前在概況',
       }),
-    ).toHaveTextContent('專案首頁 ▾')
+    ).toHaveTextContent('概況 ▾')
   })
 
   it('passes applied item highlights to the inspection items section only', () => {
@@ -121,23 +121,21 @@ describe('project section navigation state', () => {
     expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
   })
 
-  it('shows member and planning sections to viewers with read access', () => {
+  it('shows member section without manage permission and planning with read access', () => {
     renderShell('/projects/:projectId/planning', [
       'project_member.manage',
       'inspection_plan.read',
     ])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: '計畫與任務' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查核計畫' })).toBeInTheDocument()
   })
 
   it('hides sections without their permissions', () => {
     renderShell('/projects/:projectId/planning', [])
 
-    expect(screen.queryByRole('link', { name: '成員' })).toBeNull()
-    expect(screen.queryByRole('link', { name: '計畫與任務' })).toBeNull()
+    expect(screen.getByRole('link', { name: '成員' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '查核計畫' })).toBeNull()
   })
 
   it('shows the reports tab only with inspection result read permission', () => {
@@ -164,9 +162,10 @@ describe('project section navigation state', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shows the zones section to a member with zone read access', () => {
+  it('routes the legacy zones section under inspection items', () => {
     renderShell('/projects/:projectId/zones', ['project_zone.read'])
 
-    expect(screen.getByRole('link', { name: '分區' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '分區' })).toBeNull()
+    expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
   })
 })

@@ -100,6 +100,5 @@ export function getCompanyChecks(id: string): Promise<CompanyChecks> {
 export const VENDOR_MISSING_LABELS: Record<string, string> = {
   '/report_name': '全名',
   '/vendor_code': '廠商代碼',
-  '/work_scope': '承接工項',
   '/contacts': '聯絡窗口',
 }

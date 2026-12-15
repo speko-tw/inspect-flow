@@ -291,7 +291,7 @@ function TaskList({
       {state === 'error' && (
         <ResourceState
           actionLabel="重新載入"
-          message="任務清單載入失敗，請重試。"
+          message="任務清單載入失敗，請重新載入。"
           onAction={onRetry}
           state="error"
           title="無法載入任務"
@@ -369,7 +369,7 @@ function TaskDetail({
     return (
       <ResourceState
         actionLabel="重新載入"
-        message="任務明細載入失敗，請重試。"
+        message="任務明細載入失敗，請重新載入。"
         onAction={onRetry}
         state="error"
         title="無法載入任務明細"

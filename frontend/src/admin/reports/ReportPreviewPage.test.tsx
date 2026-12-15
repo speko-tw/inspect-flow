@@ -474,7 +474,7 @@ describe('ReportPreviewPage', () => {
     expect(screen.getByText('項次 1')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: /開啟原比例/ }))
     const dialog = await screen.findByRole('dialog', {
-      name: '查核照片原比例檢視',
+      name: '查核照片原比例查看',
     })
     expect(within(dialog).getByRole('img')).toHaveAttribute(
       'src',

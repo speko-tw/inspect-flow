@@ -110,13 +110,13 @@ async function renderReadyPage() {
   expect(screen.getByLabelText('臨時密碼')).toBeVisible()
   expect(
     screen.getByText(
-      '你用的是管理者給的臨時密碼，設定自己的密碼後才能繼續使用。',
+      '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。',
     ),
   ).toBeVisible()
 }
 
 describe('全無權限帳號的設定落點（role-tasks.md）', () => {
-  it('變更密碼後留在設定頁並隱藏返回自身的連結', async () => {
+  it('變更密碼後留在設定頁，並可返回歡迎頁', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = requestUrl(input)
       if (url.endsWith('/api/v1/auth/me')) return jsonResponse(NO_FEATURE_USER)
@@ -131,7 +131,10 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
     await screen.findByRole('heading', { name: '個人設定' })
     expect(screen.getByLabelText('目前密碼')).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).toBeNull()
-    expect(screen.queryByRole('link', { name: /^返回/ })).toBeNull()
+    expect(screen.getByRole('link', { name: '返回歡迎使用' })).toHaveAttribute(
+      'href',
+      '/welcome',
+    )
     fireEvent.change(screen.getByLabelText(/^(目前密碼|臨時密碼)$/), {
       target: { value: 'old-password' },
     })
@@ -174,7 +177,7 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
 
     await screen.findByRole('heading', { name: '請先設定新密碼' })
     expect(screen.getByRole('status')).toHaveTextContent(
-      '你的帳號尚未開通任何功能，請洽系統管理者開通。',
+      '你的帳號尚未開通任何功能，請洽系統管理員開通。',
     )
     expect(screen.getByLabelText(/^(目前密碼|臨時密碼)$/)).toBeVisible()
   })
@@ -217,11 +220,11 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
     await screen.findByRole('heading', { name: '請先設定新密碼' })
     expect(
       screen.getByText(
-        '你用的是管理者給的臨時密碼，設定自己的密碼後才能繼續使用。',
+        '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。',
       ),
     ).toBeVisible()
     expect(screen.getByRole('status')).toHaveTextContent(
-      '你的帳號尚未開通任何功能，請洽系統管理者開通。',
+      '你的帳號尚未開通任何功能，請洽系統管理員開通。',
     )
   })
 
@@ -258,7 +261,7 @@ describe('變更密碼草稿導覽防護', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     fireEvent.click(screen.getByRole('button', { name: '密碼頁上一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
     expect(
@@ -709,7 +712,7 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
     )
   })
 
-  it('導回新管理路徑時也顯示提示', async () => {
+  it('改密碼後返回人員管理頁時也顯示提示', async () => {
     stubFetch({ ...TEMP_PASSWORD_USER, is_admin: true })
     renderAt({
       pathname: '/settings',
@@ -718,8 +721,8 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
 
     await submitChange()
 
-    await screen.findByRole('heading', { name: '帳號', level: 1 })
-    await screen.findByText('目前沒有帳號。')
+    await screen.findByRole('heading', { name: '人員', level: 1 })
+    await screen.findByText('目前沒有人員。')
     expect(screen.getByRole('status').textContent).toBe('密碼已變更。')
   })
 
@@ -768,7 +771,7 @@ it('無功能權限帳號完成強制改密碼後切回一般設定文案', asyn
   }
   expect(screen.getByRole('heading', { name: '個人設定' })).toBeVisible()
   expect(screen.getByLabelText('目前密碼')).toBeVisible()
-  expect(screen.queryByText(/你用的是管理者給的臨時密碼/)).toBeNull()
+  expect(screen.queryByText(/你用的是系統管理員提供的臨時密碼/)).toBeNull()
 })
 
 it('強制模式的必填錯誤、摘要與表單說明使用臨時密碼', async () => {

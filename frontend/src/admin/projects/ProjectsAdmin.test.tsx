@@ -18,6 +18,7 @@ import {
   type Deferred,
 } from '../../testing/submitGuard'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
+import { ROUTES } from '../../routes'
 import AdminPage from '../AdminPage'
 import type { User } from '../api'
 import type { MemberCandidate, Project, ProjectMember, Role } from './api'
@@ -166,9 +167,23 @@ function renderAt(
     backOnCreated?: boolean
   },
 ) {
+  const initialPath =
+    user.is_admin && path === ROUTES.adminProjects.path
+      ? ROUTES.projectListManage.path
+      : path
+  const initialEntries = history?.entries.map((entry) => {
+    if (typeof entry === 'string') {
+      return entry === ROUTES.adminProjects.path && user.is_admin
+        ? ROUTES.projectListManage.path
+        : entry
+    }
+    return entry.pathname === ROUTES.adminProjects.path && user.is_admin
+      ? { ...entry, pathname: ROUTES.projectListManage.path }
+      : entry
+  })
   return render(
     <DataMemoryRouter
-      initialEntries={history?.entries ?? [path]}
+      initialEntries={initialEntries ?? [initialPath]}
       initialIndex={history?.index}
     >
       <Routes>
@@ -238,7 +253,9 @@ function MemberTestNavigation() {
   return (
     <>
       <span data-testid="member-path">{location.pathname}</span>
-      <Link to="/projects">離開成員頁</Link>
+      <span data-testid="member-search">{location.search}</span>
+      <span data-testid="member-state">{JSON.stringify(location.state)}</span>
+      <Link to={ROUTES.projectListManage.path}>離開成員頁</Link>
       <button onClick={() => navigate(-1)} type="button">
         成員頁上一頁
       </button>
@@ -750,10 +767,10 @@ describe('admin projects page', () => {
     expect(screen.getByRole('heading', { name: '新增專案' })).toBeVisible()
     expect(screen.getByLabelText(/專案代號/)).toHaveValue('')
 
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回專案管理' }))
     await openProjectEdit()
     expect(screen.getByRole('heading', { name: '修改專案' })).toBeVisible()
-    expect(screen.getByRole('link', { name: '專案首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '概況' })).toHaveAttribute(
       'aria-current',
       'page',
     )
@@ -765,6 +782,152 @@ describe('admin projects page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByLabelText(/專案代號/)).not.toBeInTheDocument()
+  })
+
+  it('取消管理清單的新增流程後保留原搜尋條件', async () => {
+    const fetchMock = projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          project_code: 'DEMO-002',
+          name: '第二示範工程',
+        }),
+      ],
+    })
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    fireEvent.change(screen.getByLabelText('搜尋專案'), {
+      target: { value: 'DEMO-001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('搜尋專案')).toHaveValue('DEMO-001'),
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: '新增專案' }))
+    expect(
+      await screen.findByRole('heading', { name: '新增專案' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('搜尋專案')).toHaveValue('DEMO-001'),
+    )
+    expect(screen.getByTestId('member-path')).toHaveTextContent(
+      /^\/projects\/manage$/,
+    )
+    expect(
+      JSON.parse(screen.getByTestId('member-state').textContent ?? 'null'),
+    ).toEqual({ projectQuery: 'DEMO-001' })
+    expect(
+      calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
+    ).toHaveLength(2)
+  })
+
+  it('新增完成後從概況返回管理清單仍保留原搜尋條件', async () => {
+    const fetchMock = projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          project_code: 'DEMO-002',
+          name: '第二示範工程',
+        }),
+      ],
+    })
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    fireEvent.change(screen.getByLabelText('搜尋專案'), {
+      target: { value: 'DEMO-001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await screen.findByRole('link', { name: '修改專案「示範工程」' })
+    fireEvent.click(screen.getByRole('link', { name: '新增專案' }))
+    await screen.findByRole('heading', { name: '新增專案' })
+    fillProjectForm()
+    fireEvent.click(screen.getByRole('button', { name: '新增專案' }))
+    await screen.findByRole('heading', { name: '概況' })
+
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案管理' },
+      ),
+    )
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('搜尋專案')).toHaveValue('DEMO-001'),
+    )
+    expect(screen.getByTestId('member-path')).toHaveTextContent(
+      /^\/projects\/manage$/,
+    )
+    expect(
+      JSON.parse(screen.getByTestId('member-state').textContent ?? 'null'),
+    ).toEqual({ projectQuery: 'DEMO-001' })
+    await screen.findByRole('link', { name: '修改專案「示範工程」' })
+    expect(screen.queryByText('第二示範工程')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /修改專案「/ })).toHaveLength(1)
+    expect(
+      calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
+    ).toHaveLength(2)
+  })
+
+  it('管理清單篩選後開啟既有專案，切分頁再沿麵包屑返回', async () => {
+    const fetchMock = projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          project_code: 'DEMO-002',
+          name: '第二示範工程',
+        }),
+      ],
+      viewerPermissions: [
+        'project.read',
+        'project_member.manage',
+        'inspection_plan.read',
+      ],
+    })
+    renderAt('/projects/manage')
+    await screen.findAllByText('示範工程')
+    fireEvent.change(screen.getByLabelText('搜尋專案'), {
+      target: { value: 'DEMO-001' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await screen.findByRole('link', { name: '開啟專案' })
+    expect(screen.queryByText('第二示範工程')).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: '開啟專案' }))
+    await screen.findByRole('heading', { name: '概況' })
+    expect(screen.getByTestId('member-state')).toHaveTextContent(
+      JSON.stringify({
+        returnTo: '/projects/manage',
+        returnQuery: 'DEMO-001',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('link', { name: '成員' }))
+    await screen.findByRole('heading', { name: '成員' })
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
+        'link',
+        { name: '專案管理' },
+      ),
+    )
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('搜尋專案')).toHaveValue('DEMO-001'),
+    )
+    expect(screen.getByTestId('member-path')).toHaveTextContent(
+      /^\/projects\/manage$/,
+    )
+    expect(
+      JSON.parse(screen.getByTestId('member-state').textContent ?? 'null'),
+    ).toEqual({ projectQuery: 'DEMO-001' })
+    expect(screen.queryByText('第二示範工程')).toBeNull()
+    expect(
+      calls(fetchMock, 'GET', /\/projects\?[^ ]*q=DEMO-001/),
+    ).toHaveLength(2)
   })
 
   it('resets edit state when browser history changes the project ID', async () => {
@@ -862,7 +1025,7 @@ describe('admin projects page', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
 
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('未儲存的名稱')
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -905,7 +1068,8 @@ describe('admin projects page', () => {
       ],
     })
     renderAt('/accounts')
-    fireEvent.click(await screen.findByRole('link', { name: '專案' }))
+    fireEvent.click(await screen.findByRole('link', { name: '我的專案' }))
+    fireEvent.click(await screen.findByRole('link', { name: '專案管理' }))
 
     expect(
       await screen.findByRole('heading', { level: 1, name: '專案' }),
@@ -954,12 +1118,12 @@ describe('admin projects page', () => {
     renderAt('/projects/project-1')
 
     expect(
-      await screen.findByRole('heading', { name: '專案首頁' }),
+      await screen.findByRole('heading', { name: '概況' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '計畫與任務' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '查核計畫' })).toHaveAttribute(
       'href',
       '/projects/project-1/planning',
     )
@@ -1392,7 +1556,7 @@ describe('admin projects page', () => {
       .getAllByRole('button')
       .filter((button) => button.classList.contains('btn-primary'))
 
-    expect(box).toHaveTextContent('已建立的任務與已產生的報表維持原樣')
+    expect(box).toHaveTextContent('既有查核任務與已產生的報告維持原樣')
     expect(box).toHaveTextContent('由「承攬施工方」改為「監造方」')
     expect(saveButton).toBeDisabled()
     expect(saveButton).not.toHaveClass('btn-primary')
@@ -1682,7 +1846,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     fireEvent.click(
@@ -1740,7 +1904,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     fireEvent.click(
@@ -1798,7 +1962,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     fireEvent.click(
@@ -1862,7 +2026,7 @@ describe('admin projects page', () => {
       }),
     ).toBeVisible()
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '已建立專案「第二示範工程」',
+      '已新增專案「第二示範工程」',
     )
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-3',
@@ -1994,7 +2158,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     await expectFilteredList('after breadcrumb')
@@ -2043,17 +2207,17 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('尚未儲存的名稱')
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
           'link',
-          { name: '專案清單' },
+          { name: '專案管理' },
         ),
       ).toHaveFocus(),
     )
@@ -2061,7 +2225,7 @@ describe('admin projects page', () => {
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '麵包屑' })).getByRole(
         'link',
-        { name: '專案清單' },
+        { name: '專案管理' },
       ),
     )
     prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
@@ -2139,14 +2303,14 @@ describe('admin projects page', () => {
     fireEvent.change(screen.getByLabelText(/工程名稱/), {
       target: { value: '未儲存的新工程' },
     })
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回專案管理' }))
 
     const prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    expectCancelThenDanger(prompt, ['保留編輯', '捨棄變更'])
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    expectCancelThenDanger(prompt, ['繼續編輯', '捨棄變更'])
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('未儲存的新工程')
 
-    fireEvent.click(screen.getByRole('link', { name: '返回專案清單' }))
+    fireEvent.click(screen.getByRole('link', { name: '返回專案管理' }))
     fireEvent.click(
       within(
         screen.getByRole('group', { name: '有尚未儲存的變更' }),
@@ -2165,17 +2329,15 @@ describe('admin projects page', () => {
       target: { value: '保留或捨棄的名稱' },
     })
 
-    fireEvent.click(screen.getByRole('link', { name: '專案首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '概況' }))
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('保留或捨棄的名稱')
 
-    fireEvent.click(screen.getByRole('link', { name: '專案首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '概況' }))
     prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
     fireEvent.click(within(prompt).getByRole('button', { name: '捨棄變更' }))
-    expect(
-      await screen.findByRole('heading', { name: '專案首頁' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
     expect(
       screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
     ).toBeVisible()
@@ -2194,7 +2356,7 @@ describe('admin projects page', () => {
     expect(screen.queryByRole('link', { name: '新增專案' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('未儲存的修改')
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -2225,19 +2387,17 @@ describe('admin projects page', () => {
       target: { value: '未儲存的修改' },
     })
 
-    expect(screen.getByRole('link', { name: '專案首頁' })).toBeVisible()
-    fireEvent.click(screen.getByRole('link', { name: '專案首頁' }))
+    expect(screen.getByRole('link', { name: '概況' })).toBeVisible()
+    fireEvent.click(screen.getByRole('link', { name: '概況' }))
     let prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('未儲存的修改')
 
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('未儲存的修改')
-    fireEvent.click(screen.getByRole('link', { name: '專案首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '概況' }))
     prompt = screen.getByRole('group', { name: '有尚未儲存的變更' })
     fireEvent.click(within(prompt).getByRole('button', { name: '捨棄變更' }))
-    expect(
-      await screen.findByRole('heading', { name: '專案首頁' }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
     expect(screen.queryByLabelText(/工程名稱/)).toBeNull()
   })
 
@@ -2357,7 +2517,7 @@ describe('專案成員表單未儲存導覽防護', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
 
     fireEvent.click(screen.getByRole('button', { name: '成員頁上一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
@@ -3205,7 +3365,7 @@ describe('admin project members', () => {
     const prompt = screen.getByRole('group', {
       name: '有尚未儲存的變更',
     })
-    fireEvent.click(within(prompt).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: '繼續編輯' }))
 
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(bob.id)
     expect(within(addForm()).getByLabelText('審核者')).toBeChecked()
@@ -3622,11 +3782,11 @@ describe('project members for an office user (not admin, #481)', () => {
       await screen.findByRole('heading', { name: '無權限', level: 2 }),
     ).toBeVisible()
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
     expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
     expect(screen.queryByRole('button', { name: '加入成員' })).toBeNull()
     expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
@@ -3647,7 +3807,7 @@ describe('project members for an office user (not admin, #481)', () => {
     await openMemberAddForm()
 
     expect(await screen.findByText('沒有可加入的成員。')).toBeVisible()
-    expect(screen.getByText(/需要新增帳號請洽系統管理者/)).toBeVisible()
+    expect(screen.getByText(/需要新增人員請洽系統管理員/)).toBeVisible()
     expect(screen.getByText(/可加入尚未參與這個專案的成員/)).toBeVisible()
     expect(screen.queryByText(/只能加入和你同公司/)).toBeNull()
     // 內業沒有系統管理頁，不放連結。
@@ -3807,7 +3967,7 @@ describe('project members forms guard (#507)', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增專案' }))
 
     expect(await screen.findByRole('status', { name: '' })).toHaveTextContent(
-      '已建立專案「第二示範工程」',
+      '已新增專案「第二示範工程」',
     )
     expect(calls(fetchMock, 'POST', /\/projects$/)).toHaveLength(1)
     expect(screen.getByTestId('member-path')).toHaveTextContent(
@@ -3816,7 +3976,7 @@ describe('project members forms guard (#507)', () => {
     fireEvent.click(screen.getByRole('button', { name: '成員頁上一頁' }))
     await waitFor(() =>
       expect(screen.getByTestId('member-path')).toHaveTextContent(
-        /^\/projects$/,
+        /^\/projects\/manage$/,
       ),
     )
     expect(screen.queryByRole('heading', { name: '新增專案' })).toBeNull()
@@ -3837,7 +3997,9 @@ describe('project members forms guard (#507)', () => {
     })
 
     expect(calls(fetchMock, 'POST', /\/projects$/)).toHaveLength(1)
-    expect(screen.getByTestId('member-path')).toHaveTextContent(/^\/projects$/)
+    expect(screen.getByTestId('member-path')).toHaveTextContent(
+      /^\/projects\/manage$/,
+    )
     expect(screen.queryByRole('heading', { name: '新增專案' })).toBeNull()
   })
 
@@ -3882,7 +4044,7 @@ describe('project members forms guard (#507)', () => {
     projectFetch({ viewerPermissions: ['project.read'] })
     const readonlyMember = { ...officeUser, has_project_access: true }
     renderAt('/projects/project-1', readonlyMember)
-    await screen.findByRole('heading', { name: '專案首頁' })
+    await screen.findByRole('heading', { name: '概況' })
     expect(
       screen.queryByRole('link', { name: '修改專案' }),
     ).not.toBeInTheDocument()
@@ -3913,7 +4075,7 @@ describe('project members forms guard (#507)', () => {
     fireEvent.click(screen.getByRole('button', { name: '成員頁上一頁' }))
     await waitFor(() =>
       expect(screen.getByTestId('member-path')).toHaveTextContent(
-        /^\/projects$/,
+        /^\/projects\/manage$/,
       ),
     )
     expect(screen.queryByRole('heading', { name: /修改專案/ })).toBeNull()
@@ -4012,7 +4174,10 @@ describe('project members forms guard (#507)', () => {
           '/projects',
           {
             pathname: '/projects/project-1/edit',
-            state: { returnTo: '/projects', returnQuery: projectQuery },
+            state: {
+              returnTo: ROUTES.projectListManage.path,
+              returnQuery: projectQuery,
+            },
           },
         ],
         index: 1,
@@ -4023,7 +4188,7 @@ describe('project members forms guard (#507)', () => {
       const search = await screen.findByLabelText('搜尋專案')
       await waitFor(() => expect(search).toHaveValue(''))
       expect(screen.getByTestId('member-path')).toHaveTextContent(
-        /^\/projects$/,
+        /^\/projects\/manage$/,
       )
     },
   )
@@ -4204,7 +4369,7 @@ describe('B4a 專案清單與流程表單驗收', () => {
     expect(screen.getByRole('table', { name: '專案工作台' })).toBeVisible()
     expect(within(row).getAllByRole('link')).toHaveLength(2)
     fireEvent.click(within(row).getByRole('link', { name: '開啟專案' }))
-    await screen.findByRole('heading', { name: '專案首頁' })
+    await screen.findByRole('heading', { name: '概況' })
     expect(screen.getByRole('link', { name: '成員' })).toHaveAttribute(
       'href',
       '/projects/project-1/members',

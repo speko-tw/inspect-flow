@@ -640,7 +640,7 @@ function PhotoDialog({
   }, [triggerRef])
   return (
     <dialog
-      aria-label="查核照片原比例檢視"
+      aria-label="查核照片原比例查看"
       aria-modal="true"
       className="report-preview-photo-dialog"
       onCancel={(event) => {

@@ -200,7 +200,7 @@ export function TaskCreateForm({
                 )}
                 {selected && existingTasks.length > 0 && (
                   <p className="field-hint">
-                    此項目已在本計畫任務中使用；仍可建立另一筆任務。
+                    此項目已在本計畫任務中使用；仍可新增另一筆查核任務。
                   </p>
                 )}
               </div>
@@ -359,7 +359,7 @@ export function TaskCreateForm({
           onClick={(event) => onRetry(event.currentTarget, 'task-assignee')}
           type="button"
         >
-          {retryingMembers ? '重試中…' : '重試'}
+          {retryingMembers ? '重新載入中…' : '重新載入'}
         </button>
       )}
       {fieldErrorText('task-assignee')}
@@ -372,8 +372,8 @@ export function TaskCreateForm({
       )}
       <PlanningFormActions
         onCancel={onCancel}
-        submitLabel="建立草稿任務"
-        loadingText="建立中…"
+        submitLabel="新增草稿查核任務"
+        loadingText="新增中…"
         busy={busy}
         confirming={discarding || confirming}
       />

@@ -60,11 +60,11 @@ describe('OfficePhotoViewer', () => {
     fireEvent.click(trigger)
 
     const viewer = await screen.findByRole('dialog', {
-      name: /大圖檢視｜林檢查員/,
+      name: /查看大圖｜林檢查員/,
     })
     expect(viewer).toHaveAttribute('aria-modal', 'true')
     expect(
-      screen.getByText('檢視保存版本；下載維持原尺寸。'),
+      screen.getByText('查看保存版本；下載維持原尺寸。'),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '現場版' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '內業版' })).toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('OfficePhotoViewer', () => {
         `工程_項目_項次1_20261001-1000_photo-1_${version}版.jpg`,
       )
     }
-    expect(screen.getByRole('button', { name: '關閉大圖檢視' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: '關閉大圖' })).toHaveFocus()
     expect(screen.getByAltText(/現場版原尺寸/)).toHaveAttribute(
       'src',
       '/api/v1/inspection-tasks/task-1/photos/photo-1/image' +

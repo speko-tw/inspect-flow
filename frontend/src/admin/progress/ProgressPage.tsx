@@ -285,10 +285,10 @@ function ProgressList({
       {state?.items.length === 0 && (
         <p>
           {filter === 'all'
-            ? '還沒有任務，請到計畫與任務建立。'
+            ? '還沒有查核任務，請到查核計畫新增。'
             : '這個狀態目前沒有任務。'}{' '}
           {filter === 'all' && canViewPlanning && (
-            <Link to={`${base}/planning`}>前往計畫與任務</Link>
+            <Link to={`${base}/planning`}>前往查核計畫</Link>
           )}
         </p>
       )}
@@ -505,7 +505,7 @@ function ProgressDetail({
             ))}
           </ul>
           {canViewPlanning && (
-            <Link to={`${base}/planning`}>前往計畫與任務</Link>
+            <Link to={`${base}/planning`}>前往查核計畫</Link>
           )}
         </>
       )}

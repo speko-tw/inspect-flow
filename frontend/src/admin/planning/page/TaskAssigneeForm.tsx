@@ -182,7 +182,7 @@ export function TaskAssigneeForm({
           }
           type="button"
         >
-          {retryingMembers ? '重試中…' : '重試'}
+          {retryingMembers ? '重新載入中…' : '重新載入'}
         </button>
       )}
       {fieldErrorText('suggested-assignee')}

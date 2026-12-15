@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import type { CurrentUser } from '../../auth/api'
+import { canAccessRoute, ROUTES } from '../../routes'
 import {
   hasGlobalDashboardAccess,
   getDashboardSummary,
@@ -16,6 +17,7 @@ import './DashboardPage.css'
 import { OverduePlans } from './OverduePlans'
 import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { Notice } from '../../ui/Notice'
+import { PAGE_TITLES } from '../../terms'
 
 type LoadState = 'loading' | 'ready' | 'error'
 type Tab = 'projects' | 'engineers'
@@ -295,8 +297,13 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
       <div className="dashboard-heading">
         <div>
           <h1 id="dashboard-heading">
-            {tab === 'projects' ? '專案進度總覽' : '工程師工作量'}
+            {tab === 'projects' ? PAGE_TITLES.overview : '工程師工作量'}
           </h1>
+          {canAccessRoute(user, ROUTES.projectListManage) && (
+            <Link className="btn" to={ROUTES.projectListManage.path}>
+              專案管理
+            </Link>
+          )}
         </div>
         <p className="dashboard-description">
           專案進度與工程師工作量依目前可查看的範圍呈現。
@@ -304,7 +311,7 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
       </div>
 
       <SegmentedFilter
-        label="Dashboard 檢視"
+        label="全部專案查看範圍"
         value={tab}
         onChange={setTab}
         options={[
@@ -314,7 +321,7 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
       />
 
       <div className="dashboard-scope">
-        <label htmlFor="dashboard-project-scope">檢視範圍</label>
+        <label htmlFor="dashboard-project-scope">查看範圍</label>
         <select
           disabled={projectsState === 'loading' || projectsState === 'error'}
           id="dashboard-project-scope"
@@ -342,7 +349,7 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
       )}
       {summaryState === 'error' && (
         <Notice autoReveal={false} variant="error">
-          <p>進度摘要載入失敗，請重試。</p>
+          <p>進度摘要載入失敗，請重新載入。</p>
           <button className="btn" onClick={retry} type="button">
             重新載入
           </button>
@@ -399,7 +406,10 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             </p>
           )}
           {visibleProjectListState === 'error' && (
-            <RetryNotice onRetry={retry} text="專案進度載入失敗，請重試。" />
+            <RetryNotice
+              onRetry={retry}
+              text="專案進度載入失敗，請重新載入。"
+            />
           )}
           {visibleProjectListState === 'ready' &&
             visibleProjects.length === 0 && (
@@ -476,7 +486,7 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           {visibleEngineerState === 'error' && (
             <RetryNotice
               onRetry={retry}
-              text="工程師工作量載入失敗，請重試。"
+              text="工程師工作量載入失敗，請重新載入。"
             />
           )}
           {visibleEngineerState === 'ready' &&
@@ -524,7 +534,10 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
         </section>
       )}
       {projectsState === 'error' && (
-        <RetryNotice onRetry={retry} text="可查看專案清單載入失敗，請重試。" />
+        <RetryNotice
+          onRetry={retry}
+          text="可查看專案清單載入失敗，請重新載入。"
+        />
       )}
     </section>
   )

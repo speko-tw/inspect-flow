@@ -61,11 +61,11 @@ describe('Dashboard 導覽與路由權限', () => {
     )
     expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
     expect(screen.queryByRole('alert')).toBeNull()
     expect(
-      screen.queryByRole('link', { name: '總覽' }),
+      screen.queryByRole('link', { name: '全部專案' }),
     ).not.toBeInTheDocument()
   })
 
@@ -94,7 +94,7 @@ describe('Dashboard 導覽與路由權限', () => {
     expect(
       await screen.findByRole('heading', { name: 'Dashboard 測試頁' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '總覽' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '全部專案' })).toBeInTheDocument()
   })
 
   it('專案範圍權限不能直開全部任務明細', async () => {
@@ -109,7 +109,7 @@ describe('Dashboard 導覽與路由權限', () => {
     )
     expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
     expect(screen.queryByRole('alert')).toBeNull()
     expect(

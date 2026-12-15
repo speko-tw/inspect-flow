@@ -21,6 +21,7 @@ import {
 import { HttpError, isForbidden, isNotFound } from '../../http'
 import { Input } from '../../components/Input'
 import { managementErrorMessage } from '../api'
+import { ROUTES } from '../../routes'
 import ProjectDeniedPage from '../projectHome/ProjectDeniedPage'
 import ProjectSectionShell from '../projectHome/ProjectSectionShell'
 import { getWorkflowSummary } from '../projectHome/api'
@@ -84,7 +85,11 @@ function toInput(draft: Draft): ProjectInput {
 
 /** ADM-R54：只接受清單或同專案首頁，避免回傳 state 導向其他路由。 */
 function safeReturnTo(value: unknown, projectId: string): string {
-  if (value === '/projects') return value
+  if (
+    value === ROUTES.adminProjects.path ||
+    value === ROUTES.projectListManage.path
+  )
+    return value
   return `/projects/${projectId}`
 }
 
@@ -104,9 +109,17 @@ export default function ProjectEditPage() {
   const routeState = location.state as ReturnState | null
   const returnTo = safeReturnTo(routeState?.returnTo, projectId)
   const returnQuery =
-    returnTo === '/projects' ? safeProjectQuery(routeState?.returnQuery) : ''
+    returnTo === ROUTES.adminProjects.path ||
+    returnTo === ROUTES.projectListManage.path
+      ? safeProjectQuery(routeState?.returnQuery)
+      : ''
   const returnState = returnQuery ? { projectQuery: returnQuery } : null
-  const backLabel = returnTo === '/projects' ? '返回專案清單' : '返回專案首頁'
+  const backLabel =
+    returnTo === ROUTES.projectListManage.path
+      ? '返回專案管理'
+      : returnTo === ROUTES.adminProjects.path
+        ? '返回我的專案'
+        : '返回概況'
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
   const [draftState, setDraftState] = useState<{
@@ -509,7 +522,7 @@ export default function ProjectEditPage() {
                 <p role="alert">
                   無法載入角色選項。{' '}
                   <button onClick={() => void retryRoles()} type="button">
-                    重試
+                    重新載入
                   </button>
                 </p>
               )}
@@ -648,7 +661,7 @@ export default function ProjectEditPage() {
               」嗎？
             </p>
             <p>
-              之後新建的任務改為新的檢查層級，已建立的任務與已產生的報表維持原樣。
+              之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
             </p>
             <label htmlFor="edit-company-role-reason">
               <span className="required-label">

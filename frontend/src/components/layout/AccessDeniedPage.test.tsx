@@ -8,7 +8,7 @@ import AccessDeniedPage from './AccessDeniedPage'
 
 describe('AccessDeniedPage', () => {
   it.each([
-    [currentUserFixture(), '/settings'],
+    [currentUserFixture(), '/welcome'],
     [currentUserFixture({ has_project_access: true }), '/projects'],
     [currentUserFixture({ can_inspect_tasks: true }), '/tasks'],
     [
@@ -30,7 +30,7 @@ describe('AccessDeniedPage', () => {
       screen.getByRole('heading', { level: 2, name: '無權限' }),
     ).toBeVisible()
     expect(screen.getByRole('status')).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
     expect(screen.getByRole('heading', { name: '無權限' })).toHaveClass(
       'access-denied-heading',
@@ -49,16 +49,16 @@ describe('AccessDeniedPage', () => {
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
         <MemoryRouter>
-          <AccessDeniedPage message="新增帳號只有系統管理者能操作。" />
+          <AccessDeniedPage message="新增人員只有系統管理員能操作。" />
         </MemoryRouter>
       </CurrentUserProvider>,
     )
 
     expect(screen.getByRole('status')).toHaveTextContent(
-      '新增帳號只有系統管理者能操作。',
+      '新增人員只有系統管理員能操作。',
     )
     expect(screen.getByRole('status')).not.toHaveTextContent(
-      '如需使用，請洽系統管理者',
+      '如需使用，請洽系統管理員',
     )
   })
 
@@ -74,7 +74,7 @@ describe('AccessDeniedPage', () => {
     )
 
     expect(screen.getByRole('status')).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
     expect(screen.getByRole('status')).not.toHaveTextContent(/^。/)
   })

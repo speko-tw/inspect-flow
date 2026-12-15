@@ -879,7 +879,7 @@ function OfficePhotoHistory({
         <div role="alert">
           <p>歷程讀取失敗，請再試一次。</p>
           <button onClick={onRetry} type="button">
-            重試
+            重新載入
           </button>
         </div>
       ) : history.length === 0 ? (

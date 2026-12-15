@@ -23,8 +23,8 @@ export function WizardDoneStep({
   onViewCreated: () => void
 }) {
   return (
-    <section aria-label="建立完成">
-      <h2>{existingAccount ? '職務已套用' : `已建立帳號：${createdName}`}</h2>
+    <section aria-label="新增完成">
+      <h2>{existingAccount ? '職務已套用' : `已新增人員：${createdName}`}</h2>
       {/* 臨時密碼離開就看不到，所以放在標題正下方最先看到。 */}
       {!existingAccount && (
         <>

@@ -128,7 +128,7 @@ export function FollowUpHistory({
         <Notice variant="error" autoReveal={false}>
           改善複查歷程載入失敗。
           <button onClick={() => setRetry((old) => old + 1)} type="button">
-            重試
+            重新載入
           </button>
         </Notice>
       )}

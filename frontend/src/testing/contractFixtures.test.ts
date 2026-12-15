@@ -73,7 +73,7 @@ describe('landingPath (#480)', () => {
         has_field_access: false,
         can_inspect_tasks: false,
       },
-      '/settings',
+      '/welcome',
     ],
     [
       'template admin only',

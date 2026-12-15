@@ -24,6 +24,7 @@ import { ApiError, changePassword } from './api'
 import AuthLayout from './AuthLayout'
 import AppearanceSettings from './AppearanceSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
+import { ROUTES } from '../routes'
 import { UnsavedLeaveBox } from '../ui/navigation'
 import * as navigationGuard from '../ui/navigation'
 import { landingLabel, landingPath } from './landing'
@@ -73,7 +74,7 @@ export default function ChangePasswordPage() {
   const navigate = useNavigate()
   const { user } = useCurrentUser()
   const target = landingPath(user)
-  const hasFeatureAccess = target !== '/settings'
+  const hasFeatureAccess = target !== ROUTES.welcome.path
   const [showPassword, setShowPassword] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -210,7 +211,7 @@ export default function ChangePasswordPage() {
   return (
     <AuthLayout
       back={
-        forced || !hasFeatureAccess ? undefined : (
+        forced ? undefined : (
           <BackLink to={target}>返回{landingLabel(target)}</BackLink>
         )
       }
@@ -219,7 +220,7 @@ export default function ChangePasswordPage() {
         !forced && !hasFeatureAccess
           ? undefined
           : forced
-            ? '你用的是管理者給的臨時密碼，設定自己的密碼後才能繼續使用。'
+            ? '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。'
             : '調整外觀或變更密碼。'
       }
     >
@@ -227,7 +228,7 @@ export default function ChangePasswordPage() {
         <p className="notice-info settings-no-access" role="status">
           {/* 分成兩段語意完整的文字，讓窄螢幕優先在逗號處換行。 */}
           <span>你的帳號尚未開通任何功能，</span>
-          <span>請洽系統管理者開通。</span>
+          <span>請洽系統管理員開通。</span>
         </p>
       )}
       {!forced && <AppearanceSettings />}

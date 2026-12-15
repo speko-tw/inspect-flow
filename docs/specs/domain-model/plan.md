@@ -270,14 +270,14 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 | 任務 | 內容 | 改動檔案 | 依賴 | 對應驗收 |
 |---|---|---|---|---|
 | V1 | `Company` 新增 `vendor_code`／`erp_vendor_code`／`remarks`；`CompanyContact`；原始工項類別模型與關聯由 #1034 建立、#1088 以後續 migration 轉換並移除 | `backend/app/models/company.py`、`company_contact.py`、原始 migration（不修改）及 #1088 單一新 migration | #1034 migration | DOM-AC84、AC91 |
-| V2 | 服務、API、稽核：`vendor-profile`（含 `work_scope`）、`contacts`、`checks`；保留 `check_vendor_requirements` 並改查承接工項；移除類別 CRUD、公司關聯子資源及類別稽核事件 | `backend/app/services/company_vendor.py`、`audit.py`、`backend/app/api/v1/company_vendor.py`、移除類別 router 註冊與相關錯誤碼 | V1 | DOM-AC85、AC88、AC89、AC91 |
+| V2 | 服務、API、稽核：`vendor-profile`（含 `work_scope`）、`contacts`、`checks`；保留 `check_vendor_requirements`（承接工項選填，不列入缺漏，#1111）；移除類別 CRUD、公司關聯子資源及類別稽核事件 | `backend/app/services/company_vendor.py`、`audit.py`、`backend/app/api/v1/company_vendor.py`、移除類別 router 註冊與相關錯誤碼 | V1 | DOM-AC85、AC88、AC89、AC91 |
 | V3 | 前端：公司基本資料區加入承接工項 textarea 並隨基本資料儲存；移除工項類別頁、選單入口、路由、元件、樣式與舊事件標籤 | `frontend/src/admin/` 公司詳情相關檔案、`audit-log/auditLabels.ts`、`terms.ts` | V2 | DOM-AC90、AC91 |
 
 驗證：SQLite migration 覆蓋有關聯與空關聯兩種情境，檢查排序、頓號回填、無關聯為 null、兩張舊表消失，downgrade 恢復結構且不反向重建文字；API、公司詳情、稽核及退役頁面測試；完整 `make check`。PostgreSQL migration 若無環境只標 SKIPPED。
 
 ## 承接工項純文字欄位（#1088）
 
-依負責人 2026-12-14 指示，同一 PR 更新規格與實作。V1 新增 nullable `Company.work_scope`（SQL `Text`，無額外字數上限），沿用 `vendor-profile` GET/PATCH 和公司基本資料儲存流程；省略保留、null／空字串／純空白清空為 null，外側 trim、內部原樣。V2 以既有 `sort_order`（null 最後）、`sort_order`、`code` 順序把已關聯名稱以「、」串接回填，然後刪除 join/category 表；無關聯回填 null。Downgrade 恢復兩表結構、索引與約束，但不從純文字反向重建對應。公司必填檢查保留原時機，只將缺漏路徑改為 `/work_scope`（承接工項是否為廠商必填條件待決，見 DOM-R88）。
+依負責人 2026-12-14 指示，同一 PR 更新規格與實作。V1 新增 nullable `Company.work_scope`（SQL `Text`，無額外字數上限），沿用 `vendor-profile` GET/PATCH 和公司基本資料儲存流程；省略保留、null／空字串／純空白清空為 null，外側 trim、內部原樣。V2 以既有 `sort_order`（null 最後）、`sort_order`、`code` 順序把已關聯名稱以「、」串接回填，然後刪除 join/category 表；無關聯回填 null。Downgrade 恢復兩表結構、索引與約束，但不從純文字反向重建對應。公司必填檢查保留原時機，承接工項後經[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)為選填，缺漏檢查不列 `/work_scope`，實作由 #1111 修正。
 
 責任檔案集中在公司 model/service/router、單一新 Alembic migration、公司 API/DB migration tests、CompanyBasics／CompanyDetail、移除工項類別專用頁/API/服務與測試、audit registry/labels、詞彙表及 `terms.ts`。不修改 #1034 舊 migration，不碰 ProjectCompany／#922 或權限服務。migration 基線 main 完整 SHA `0f8c8d5be9ec652fd1a14756d576c833c587641e`、Alembic revision `b1034c0a1d2e`；#1087、#922 也新增 migration，合併時須接當時最新 head 並重驗。
 

@@ -138,11 +138,11 @@ describe('unsaved navigation guard with a data router', () => {
     })
     expect(confirm).not.toHaveBeenCalled()
     expect(screen.getByText('編輯中 /one')).toBeInTheDocument()
-    // ADM-R38：開啟時焦點在第一個按鈕「保留編輯」。
+    // ADM-R38：開啟時焦點在第一個按鈕「繼續編輯」。
     // UnsavedLeaveBox 在 effect 聚焦，等 effect 完成再檢查。
     await waitFor(() =>
       expect(
-        within(box).getByRole('button', { name: '保留編輯' }),
+        within(box).getByRole('button', { name: '繼續編輯' }),
       ).toHaveFocus(),
     )
     expect(within(box).getByRole('button', { name: '捨棄變更' })).toHaveClass(
@@ -167,7 +167,7 @@ describe('unsaved navigation guard with a data router', () => {
       expect(scroll).toHaveBeenCalledWith({ block: 'center' })
       await waitFor(() =>
         expect(
-          within(box).getByRole('button', { name: '保留編輯' }),
+          within(box).getByRole('button', { name: '繼續編輯' }),
         ).toHaveFocus(),
       )
     } finally {
@@ -189,7 +189,7 @@ describe('unsaved navigation guard with a data router', () => {
       name: '有尚未儲存的變更',
     })
 
-    fireEvent.click(within(box).getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
     expect(screen.queryByRole('group')).toBeNull()
     expect(screen.getByText('編輯中 /one')).toBeInTheDocument()
     expect(screen.getByTestId('plain-link')).toHaveFocus()

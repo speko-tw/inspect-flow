@@ -9,26 +9,6 @@ import './ProjectSectionShell.css'
 const SECTIONS = [
   { id: 'home', label: PAGE_TITLES.projectHome, route: ROUTES.projectHome },
   {
-    id: 'members',
-    label: PAGE_TITLES.projectMembers,
-    route: ROUTES.projectMembers,
-  },
-  {
-    id: 'inspection-items',
-    label: PAGE_TITLES.projectItems,
-    route: ROUTES.projectItems,
-  },
-  {
-    id: 'zones',
-    label: PAGE_TITLES.projectZones,
-    route: ROUTES.projectZones,
-  },
-  {
-    id: 'planning',
-    label: PAGE_TITLES.projectPlanning,
-    route: ROUTES.projectPlanning,
-  },
-  {
     id: 'progress',
     label: PAGE_TITLES.projectProgress,
     route: ROUTES.projectProgress,
@@ -38,11 +18,26 @@ const SECTIONS = [
     label: PAGE_TITLES.projectReports,
     route: ROUTES.projectReports,
   },
+  {
+    id: 'planning',
+    label: PAGE_TITLES.projectPlanning,
+    route: ROUTES.projectPlanning,
+  },
+  {
+    id: 'inspection-items',
+    label: PAGE_TITLES.projectItems,
+    route: ROUTES.projectItems,
+  },
+  {
+    id: 'members',
+    label: PAGE_TITLES.projectMembers,
+    route: ROUTES.projectMembers,
+  },
 ]
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   home: [],
-  members: ['project_member.manage'],
+  members: [],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   'inspection-items': [],
   // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，
@@ -56,7 +51,7 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = (typeof SECTIONS)[number]['id']
+export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
@@ -96,14 +91,42 @@ export default function ProjectSectionShell({
       window.matchMedia?.('(max-width: 40rem)').matches ??
       window.innerWidth <= 640,
   )
-  const routeState = location.state as { highlightedItemIds?: unknown } | null
+  const routeState = location.state as {
+    highlightedItemIds?: unknown
+    returnTo?: unknown
+    returnQuery?: unknown
+  } | null
+  const sectionBackTo =
+    routeState?.returnTo === ROUTES.projectListManage.path
+      ? ROUTES.projectListManage.path
+      : ROUTES.adminProjects.path
+  const sectionBackLabel =
+    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
+  const sectionReturnState =
+    sectionBackTo === ROUTES.projectListManage.path
+      ? {
+          returnTo: ROUTES.projectListManage.path,
+          ...(typeof routeState?.returnQuery === 'string'
+            ? { returnQuery: routeState.returnQuery }
+            : {}),
+        }
+      : undefined
+  const sectionBackState =
+    sectionBackTo === ROUTES.projectListManage.path &&
+    typeof routeState?.returnQuery === 'string'
+      ? { projectQuery: routeState.returnQuery }
+      : undefined
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
         (id): id is string => typeof id === 'string',
       )
     : []
   const currentSection =
-    SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0]
+    SECTIONS.find(
+      (section) =>
+        section.id === activeSection ||
+        (activeSection === 'zones' && section.id === 'inspection-items'),
+    ) ?? SECTIONS[0]
 
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 40rem)')
@@ -149,15 +172,22 @@ export default function ProjectSectionShell({
           ),
       ).map((section) => (
         <Link
-          aria-current={activeSection === section.id ? 'page' : undefined}
+          aria-current={
+            activeSection === section.id ||
+            (activeSection === 'zones' && section.id === 'inspection-items')
+              ? 'page'
+              : undefined
+          }
           key={section.id}
           onClick={() => setMenuOpen(false)}
           state={
             section.id === 'inspection-items' && highlightedItemIds.length > 0
-              ? { highlightedItemIds }
-              : undefined
+              ? { ...(sectionReturnState ?? {}), highlightedItemIds }
+              : routeState?.returnTo === ROUTES.projectListManage.path
+                ? sectionReturnState
+                : undefined
           }
-          to={section.route.path.replace(':projectId', projectId)}
+          to={section.route!.path.replace(':projectId', projectId)}
         >
           {section.label}
         </Link>
@@ -171,8 +201,11 @@ export default function ProjectSectionShell({
         <nav aria-label="麵包屑" className="project-breadcrumbs">
           <ol>
             <li>
-              <Link state={backState} to={backTo ?? ROUTES.adminProjects.path}>
-                {backLabel?.replace(/^返回/, '') ?? '專案清單'}
+              <Link
+                state={backState ?? sectionBackState}
+                to={backTo ?? sectionBackTo}
+              >
+                {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
               </Link>
             </li>
             <li>

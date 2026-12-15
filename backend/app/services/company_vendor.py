@@ -24,11 +24,10 @@ from app.models.company_contact import normalize_contact_field
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
 
-# 加入專案作為廠商時必填的欄位（DOM-R48）；值是 API 欄位路徑。
+# 加入專案作為廠商時必填的欄位（DOM-R88）；值是 API 欄位路徑。
 VENDOR_REQUIRED_FIELDS = (
     "/report_name",
     "/vendor_code",
-    "/work_scope",
     "/contacts",
 )
 
@@ -314,17 +313,16 @@ def replace_contacts(
 def check_vendor_requirements(session: Session, company: Company) -> list[str]:
     """回傳公司作為廠商時尚缺的欄位路徑；空清單代表可加入專案。
 
-    DOM-R48：全名、廠商代碼、承接工項、至少一位聯絡
-    窗口（姓名與手機必填、恰好一位主要）。第二階段加入專案廠商的
-    入口須呼叫本函式，有缺漏時拒絕（:class:`VendorRequirementsError`）。
+    DOM-R88：全名、廠商代碼、至少一位聯絡窗口（姓名與手機必填、
+    恰好一位主要）。承接工項 ``work_scope`` 是選填（負責人裁定，#1088），
+    空白也不列為缺漏。第二階段加入專案廠商的入口須呼叫本函式，
+    有缺漏時拒絕（:class:`VendorRequirementsError`）。
     """
     missing: list[str] = []
     if not company.report_name:
         missing.append("/report_name")
     if not company.vendor_code:
         missing.append("/vendor_code")
-    if not company.work_scope or not company.work_scope.strip():
-        missing.append("/work_scope")
     contacts = list_contacts(session, company)
     if not contacts or sum(1 for c in contacts if c.is_primary) != 1:
         missing.append("/contacts")
