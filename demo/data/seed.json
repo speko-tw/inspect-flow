@@ -1,5 +1,6 @@
 {
   "company": "示範公司",
+  "company_work_scope": "機電設備安裝、給排水與消防工程",
   "admin": {
     "username": "admin",
     "password": "DemoAdmin2026"
@@ -202,6 +203,7 @@
           "status": "COMPLETED",
           "name": "設備間試壓紀錄",
           "scenario": "general",
+          "overview_photo": true,
           "correction_by": "field_b",
           "follow_up": true
         },
@@ -214,6 +216,7 @@
           "status": "COMPLETED",
           "name": "嚴重缺失與非原檢查人更正",
           "scenario": "severe",
+          "overview_photo": true,
           "correction_by": "field_a"
         },
         {

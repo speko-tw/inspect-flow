@@ -67,7 +67,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列四篇已發布手冊與六則 Q&A，草稿不進正式目錄', () => {
+  it('只列五篇已發布手冊與七則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -77,21 +77,20 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['A', 'basics-login'],
       ['B', 'role-field'],
       ['C', 'page-tasks'],
+      ['C', 'page-report-selection'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
       '認識系統與六個常用詞',
       '登入與第一次改密碼',
       '現場人員入門',
       '任務清單',
+      '挑選報告內容與預覽',
     ])
-    expect(production.content.faq).toHaveLength(6)
+    expect(production.content.faq).toHaveLength(7)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)
-    expect(drafts.map((page) => page.slug)).toEqual([
-      'page-report-selection',
-      'page-report-download',
-    ])
+    expect(drafts.map((page) => page.slug)).toEqual(['page-report-download'])
     expect(
       production.content.manual.some((page) =>
         drafts.some((draft) => draft.slug === page.slug),
@@ -101,7 +100,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
 
   it('六個常用詞都在第一篇', () => {
     const text = manual[0].text
-    for (const word of ['帳號', '專案', '成員', '角色', '權限', '任務']) {
+    for (const word of ['人員', '專案', '成員', '角色', '管理權', '任務']) {
       expect(text, word).toContain(word)
     }
   })
@@ -172,7 +171,7 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
       .map((page) => page.route)
       .filter((route) => route !== null && route !== undefined)
 
-    expect(routes).toContain('/projects/:projectId')
+    expect(routes).toContain('/projects/:projectId/reports')
     for (const route of routes) {
       expect(route).toEqual(expect.any(String))
       expect(route).toMatch(/^\//)
