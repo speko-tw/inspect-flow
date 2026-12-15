@@ -62,10 +62,11 @@ describe('SUP-AC18：手冊首頁', () => {
       'basics-login',
       'role-field',
       'page-tasks',
+      'page-report-selection',
     ])
     expect(
       manual.filter((page) => page.draft).map((page) => page.slug),
-    ).toEqual(['page-report-selection', 'page-report-download'])
+    ).toEqual(['page-report-download'])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
     expect(
       within(tabs)
@@ -108,10 +109,11 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/basics-login',
       '/support/manual/role-field',
       '/support/manual/page-tasks',
+      '/support/manual/page-report-selection',
     ])
   })
 
-  it('Q&A 清單依分類列出六則', async () => {
+  it('Q&A 清單依分類列出七則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -121,7 +123,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(6)
+    ).toHaveLength(7)
   })
 })
 
