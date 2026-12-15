@@ -275,15 +275,62 @@ def create_task(
     return task_id
 
 
+def upload_overview_photo(
+    api: Api, task_id: str, item_id: str, caption: str
+) -> dict:
+    """以正式上傳端點建立一張總覽照片（不連結任何項次）。
+
+    為什麼：報告頁籤要能示範「總覽照片排在最前面」，總覽照片必須
+    `is_overview=true` 且不帶 point_ids（見 evidence 服務的檢查）。
+    """
+    import hashlib
+
+    from evidence_photos import synthetic_photo
+
+    image = synthetic_photo(7)
+    boundary = f"demo-{uuid.uuid4()}"
+    fields = {
+        "sha256": hashlib.sha256(image).hexdigest(),
+        "item_id": item_id,
+        "is_overview": "true",
+        "capture_source": "library",
+        "caption": caption,
+        "layer": json.dumps({"enabled": True, "corner": "bottom_right"}),
+    }
+    parts = [
+        f"--{boundary}\r\nContent-Disposition: form-data; "
+        f'name="{name}"\r\n\r\n{value}\r\n'.encode()
+        for name, value in fields.items()
+    ]
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        'filename="demo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode()
+        + image
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    return api.send(
+        "POST",
+        f"/inspection-tasks/{task_id}/photos",
+        b"".join(parts),
+        {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        (201,),
+    )
+
+
 def complete_task(
     api: Api,
     task_id: str,
     scenario: str = "pass",
     proxy_member_name: str | None = None,
+    overview_photo: bool = False,
 ) -> list[tuple[dict, dict]]:
     """依現行 API 建立結果與足量照片後完成任務。
 
     proxy_member_name 有值時以代登完成，實際檢查人是該姓名的專案成員。
+    overview_photo 為真時每個項目另補一張總覽照片，供報告頁籤示範。
     """
     from evidence_photos import upload_photo
 
@@ -347,6 +394,10 @@ def complete_task(
                 },
                 index,
                 caption=f"DEMO 完成查核佐證 {index + 1:02d}",
+            )
+        if overview_photo:
+            upload_overview_photo(
+                api, task_id, item["item_id"], "DEMO 現場整體概況"
             )
     complete_body = None
     if proxy_member_name:
@@ -412,6 +463,14 @@ def seed(base: str, code: str) -> dict:
             "name": data["company"],
         },
     )
+    work_scope = data.get("company_work_scope")
+    if work_scope:
+        # 承接工項是選填的文字欄位（DOM-R88），不是類別清單。
+        admin.call(
+            "PATCH",
+            f"/companies/{company['id']}/vendor-profile",
+            {"work_scope": work_scope},
+        )
     users, sessions = create_accounts(base, admin, company["id"], data)
     account_names = {}
     for account in data["accounts"]:
@@ -493,6 +552,7 @@ def seed(base: str, code: str) -> dict:
             tasks[key],
             task.get("scenario", "pass"),
             account_names.get(task.get("proxy_member", "")),
+            task.get("overview_photo", False),
         )
         completed_records[key] = records
         office_results = sessions["office"].call(
