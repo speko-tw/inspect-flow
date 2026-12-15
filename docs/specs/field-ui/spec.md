@@ -4,7 +4,7 @@
 **前置規格**：`inspection-planning`、`state-machines`、`authentication`、`domain-model`、`api-conventions`
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-10](../../intents/02-principles.md#pr-10)、[KD-21](../../intents/03-decisions-and-stack.md#kd-21)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)、[06 路線圖](../../intents/06-versioning-and-milestone-governance.md#roadmap)、[KD-58](../../intents/03-decisions-and-stack.md#kd-58)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[KD-12](../../intents/03-decisions-and-stack.md#kd-12)
 **被擋議題**：無。`KD-12` 已裁定；Plan／Task 行為依已凍結的 `state-machines` 與 `inspection-planning`。
-**凍結範圍**：我的任務與查核入口涵蓋專案查核人員以上，工程師被指派後可在我的任務看到並完成查核（FUI-R02、FUI-R04～R06、FUI-AC08、FUI-AC17；工程師部分為協調者判斷、待負責人確認，見 [KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；分頁、排序與草稿安全沿既有契約。未列入者為草稿。
+**凍結範圍**：我的任務與查核入口涵蓋專案查核人員以上，工程師被指派後可在我的任務看到並完成查核（FUI-R02、FUI-R04～R06、FUI-AC08、FUI-AC17；依據負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)），見 [KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；分頁、排序與草稿安全沿既有契約。未列入者為草稿。
 
 ## 目的
 
@@ -138,4 +138,4 @@
 - 規格澄清（#734，第 2 輪審查）：釐清空清單與停用建議人的提醒，補上歷史任務驗收情境。
 - 範圍變更（維護者裁定，#728，2026-10-28）：FUI-R02、FUI-AC01 明定預設範圍決定前顯示中性標題「任務」，決定後才顯示範圍標題 — [維護者裁定](https://github.com/speko-tw/inspect-flow/issues/728#issuecomment-6437129344)
 
-- 範圍變更（負責人裁定，#1071）：FUI-R02、R04～R06、R12 與 FUI-AC01、AC02、AC04、AC05、AC08、AC16 的現場權限改為專案查核人員以上，新增 FUI-AC17（工程師被指派後可在我的任務看到並完成查核；工程師部分屬協調者判斷、待負責人確認，[KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；導覽隱藏範本入口不收回讀取權。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[#1071 A1～A3](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)。
+- 範圍變更（負責人裁定，#1071）：FUI-R02、R04～R06、R12 與 FUI-AC01、AC02、AC04、AC05、AC08、AC16 的現場權限改為專案查核人員以上，新增 FUI-AC17（工程師被指派後可在我的任務看到並完成查核；依據負責人裁定（2026-12-15，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7720731381)），[KD-78](../../intents/03-decisions-and-stack.md#kd-78)）；導覽隱藏範本入口不收回讀取權。來源：[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[#1071 A1～A3](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7682427413)。
