@@ -49,7 +49,8 @@ EXPORT_PATHS = (
     OVERRIDES_FILE,
 )
 ROW_CHANGE_SQL = re.compile(
-    r"\b(?:UPDATE\s+[a-z_][a-z0-9_]*|INSERT\s+INTO\s+[a-z_][a-z0-9_]*)\b",
+    r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
+    r"[a-z_][a-z0-9_]*\b",
     re.IGNORECASE,
 )
 TABLES_SCRIPT = (
@@ -309,19 +310,25 @@ def _has_row_change_operation(tree: ast.Module, source: str) -> bool:
     """判斷 migration 是否含需明確說明的資料操作。"""
     if ROW_CHANGE_SQL.search(source):
         return True
+    dml_names = {"bulk_insert"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module != "sqlalchemy" and not (node.module or "").startswith(
+            "sqlalchemy."
+        ):
+            continue
+        for alias in node.names:
+            if alias.name in {"update", "insert", "delete"}:
+                dml_names.add(alias.asname or alias.name)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         function = node.func
-        if (
-            isinstance(function, ast.Name) and function.id == "bulk_insert"
-        ) or (
-            isinstance(function, ast.Attribute)
-            and function.attr == "bulk_insert"
-        ):
+        if isinstance(function, ast.Name) and function.id in dml_names:
             return True
         if isinstance(function, ast.Attribute):
-            if function.attr in {"insert", "update"}:
+            if function.attr in {"bulk_insert", "delete", "insert", "update"}:
                 return True
             if (
                 function.attr == "execute"

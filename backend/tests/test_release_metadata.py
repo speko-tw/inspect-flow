@@ -241,8 +241,10 @@ def test_migration_row_declarations_merge_and_allow_overrides() -> None:
         "op.bulk_insert(table, rows)",
         'sa.text("UPDATE companies SET work_scope = :value")',
         'sa.text("INSERT INTO roles (id) VALUES (:id)")',
+        'sa.text("DELETE FROM roles WHERE id = :id")',
         "sa.update(table)",
         "table.insert()",
+        "table.delete()",
     ],
 )
 def test_new_migration_row_operations_require_declarations(
@@ -303,6 +305,59 @@ def test_release_range_rejects_unmarked_migration_after_policy_baseline(
     assert (
         module.collect_migration_row_changes(tmp_path, {"new_revision"}) == []
     )
+
+
+@pytest.mark.parametrize(
+    ("imports", "operation"),
+    [
+        ("", "connection.execute(table.delete())"),
+        (
+            "import sqlalchemy as sa\n",
+            'connection.execute(sa.text("DELETE FROM roles WHERE id = :id"))',
+        ),
+        (
+            "from sqlalchemy import update\n",
+            'connection.execute(update(table).values(name="new"))',
+        ),
+        (
+            "from sqlalchemy import insert\n",
+            "connection.execute(insert(table).values(id=1))",
+        ),
+        (
+            "from sqlalchemy import delete\n",
+            "connection.execute(delete(table).where(table.c.id == 1))",
+        ),
+        (
+            "",
+            "    from sqlalchemy import delete as remove_rows\n"
+            "    connection.execute(remove_rows(table))",
+        ),
+    ],
+)
+def test_release_range_rejects_unmarked_sqlalchemy_dml(
+    tmp_path: Path, imports: str, operation: str
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n',
+        encoding="utf-8",
+    )
+    indented_operation = operation
+    if not operation.startswith("    "):
+        indented_operation = f"    {operation}"
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        f"{imports}"
+        "def upgrade():\n"
+        f"{indented_operation}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
 
 
 def test_historic_migrations_before_policy_baseline_are_grandfathered(

@@ -138,7 +138,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 | `audit_events_source` | `ref`：契約取自本版；`absent`：該版沒有契約檔（#1032 之前的版本），`audit_events` 為空陣列 | 腳本 |
 
 - `compose` 比較的欄位：`image`、`read_only`、`tmpfs`、`cap_drop`、`security_opt`、掛載（`mounts`）、環境變數**名稱**；不含任何值，bind mount 也不含來源路徑。
-- **migration 資料異動宣告**：migration 若含資料操作，必須在模組層宣告 `MAY_CHANGE_ROWS`，格式為 `[{"table": "表名", "reason": "原因"}]`；結構操作被偵測到但不改資料時，明寫 `MAY_CHANGE_ROWS = []`。純新增空表與純新增可空欄位不需列為受影響表。從 `a64b82e1f309` 及其後代 revisions 起，發版腳本會檢查比較範圍內新增的 revisions 是否包含 `op.execute`、`bulk_insert`、SQL `UPDATE`／`INSERT` 或 SQLAlchemy `update()`／`insert()`；若有而未宣告就失敗。更早的歷史 migration 不追溯要求；舊 ref 尚未包含基準 revision 時略過此規則。每個 revision 的宣告不執行 migration 程式碼，而由 AST 讀取常數。
+- **migration 資料異動宣告**：migration 若含資料操作，必須在模組層宣告 `MAY_CHANGE_ROWS`，格式為 `[{"table": "表名", "reason": "原因"}]`；結構操作被偵測到但不改資料時，明寫 `MAY_CHANGE_ROWS = []`。純新增空表與純新增可空欄位不需列為受影響表。從 `a64b82e1f309` 及其後代 revisions 起，發版腳本會檢查比較範圍內新增的 revisions 是否包含 `op.execute`、`bulk_insert`、SQL `UPDATE`／`INSERT`／`DELETE` 或 SQLAlchemy `update()`／`insert()`／`delete()`（含直接匯入）；若有而未宣告就失敗。更早的歷史 migration 不追溯要求；舊 ref 尚未包含基準 revision 時略過此規則。每個 revision 的宣告不執行 migration 程式碼，而由 AST 讀取常數。
 - 同一張表的 migration 原因會排序後合併；`release/overrides.json` 中同名表的項目會覆寫宣告原因，其他表則補充。覆寫指到目前不存在的表時腳本會失敗，避免過期設定殘留。
 - **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。
 
