@@ -63,6 +63,12 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
         if row["id"] == str(world["task_item"].id)
     )
     assert source["eligible"] is True
+    # R2 產製需要逐層勾選：來源要帶出 result 與 measurement 的 id。
+    point = next(
+        row for row in source["points"] if row["id"] == str(world["point"].id)
+    )
+    assert point["result_id"] == str(world["result"].id)
+    assert point["measurement_ids"] == [str(world["measurement"].id)]
     assert source["photos"]
     assert all("storage_key" not in str(row) for row in source["photos"])
     assert all("sha256" not in str(row) for row in source["photos"])

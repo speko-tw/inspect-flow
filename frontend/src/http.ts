@@ -54,6 +54,8 @@ export class HttpError extends Error {
   readonly code?: string
   readonly details?: unknown
   declare fields?: HttpFieldError[]
+  /** 回應帶了可解讀的 `Retry-After`（整數秒）時的等待秒數，如 429。 */
+  declare retryAfterSeconds?: number
 
   constructor(status: number, code?: string, details?: unknown) {
     super(`API 錯誤（狀態碼 ${status}）`)
@@ -118,14 +120,15 @@ export async function request<T>(
     } catch {
       // 非 JSON 錯誤回應以狀態碼處理。
     }
-    noteOutage(
-      response.status,
-      code,
-      details,
-      response.headers?.get?.('Retry-After'),
-    )
+    const retryAfter = response.headers?.get?.('Retry-After')
+    noteOutage(response.status, code, details, retryAfter)
     const error = new ErrorClass(response.status, code, details)
     if (fields !== undefined) error.fields = fields
+    // 429 等限流回應用它告訴使用者要等多久；只認整數秒，
+    // HTTP-date 格式不解析（後端與代理都只送秒數）。
+    if (retryAfter && /^\d{1,6}$/.test(retryAfter.trim())) {
+      error.retryAfterSeconds = Number(retryAfter.trim())
+    }
     throw error
   }
 

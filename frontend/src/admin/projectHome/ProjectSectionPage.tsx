@@ -156,7 +156,14 @@ export default function ProjectSectionPage({
         <ProgressPage viewerPermissions={currentResult.viewerPermissions} />
       )
     } else if (section === 'reports') {
-      content = <ReportPreviewPage key={projectId} />
+      content = (
+        <ReportPreviewPage
+          canGenerate={currentResult.viewerPermissions.includes(
+            'project_inspection_item.edit',
+          )}
+          key={projectId}
+        />
+      )
     } else {
       content = (
         <section aria-labelledby="project-section-heading">
