@@ -272,17 +272,17 @@ def test_readme_account_table_matches_seed_accounts():
     """README 帳號表的帳號、密碼與登入落點必須與 seed 一致。"""
     data = load_seed_data()
     expected = {
-        data["admin"]["username"]: (data["admin"]["password"], "總覽"),
+        data["admin"]["username"]: (data["admin"]["password"], "全部專案"),
     }
     landings = {
-        "office": "專案",
-        "manager": "總覽",
-        "field_a": "任務",
-        "field_b": "任務",
-        "consultant": "專案",
-        "template_delegate": "帳號",
+        "office": "我的專案",
+        "manager": "全部專案",
+        "field_a": "我的任務",
+        "field_b": "我的任務",
+        "consultant": "我的專案",
+        "template_delegate": "人員與公司",
         "template_manager": "範本",
-        "no_access": "設定",
+        "no_access": "歡迎使用",
     }
     for account in data["accounts"]:
         expected[account["username"]] = (
