@@ -31,7 +31,7 @@ export default function AccessDeniedPage({
         {!message && <span>。如需使用，請洽系統管理員。</span>}
       </p>
       <Link className="btn" to={landingPath(user)}>
-        回到我的首頁
+        前往我的首頁
       </Link>
     </section>
   )

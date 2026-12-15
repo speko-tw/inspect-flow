@@ -645,7 +645,7 @@ describe('planning management page', () => {
       '你沒有使用這個頁面的權限',
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )
@@ -3074,7 +3074,7 @@ describe('planning forms guard (#507)', () => {
       await click(await screen.findByRole('link', { name: '橋梁查核' }))
       await screen.findByRole('heading', { name: /無權限/ })
 
-      await click(screen.getByRole('link', { name: '回到我的首頁' }))
+      await click(screen.getByRole('link', { name: '前往我的首頁' }))
 
       expect(await screen.findByText('歡迎使用')).toBeVisible()
       expect(screen.queryByRole('group')).toBeNull()

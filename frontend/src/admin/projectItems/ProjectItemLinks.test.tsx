@@ -106,7 +106,7 @@ describe('ProjectItemLinks', () => {
         await screen.findByText('你沒有使用這個頁面的權限', { exact: true })
       ).closest('p[role="status"]'),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/overview',
     )
@@ -364,7 +364,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
     )
     expect(
       within(panel).queryByRole('button', { name: '確認刪除' }),
@@ -393,7 +393,7 @@ describe('#435 刪除專案查核項目', () => {
     expect(alert).toHaveTextContent(
       '為什麼不能刪：已有 2 個任務使用這個項目，草稿與已取消的任務也算；' +
         '為保留查核紀錄，不能刪除。 可以怎麼做：若只是寫錯名稱或標準，' +
-        '請改用「修改」；若都是草稿，到「計畫與任務」刪除草稿後即可刪除。',
+        '請改用「修改」；若都是草稿，到「查核計畫」刪除草稿後即可刪除。',
     )
     expect(within(panel).getByRole('button', { name: '知道了' })).toBeVisible()
     expect(

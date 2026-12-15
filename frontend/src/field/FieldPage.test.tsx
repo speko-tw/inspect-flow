@@ -274,7 +274,7 @@ describe('今日任務首頁', () => {
     })
 
     expect(
-      await screen.findByRole('link', { name: '回到我的首頁' }),
+      await screen.findByRole('link', { name: '前往我的首頁' }),
     ).toHaveAttribute('href', '/projects')
     expect(screen.getByRole('link', { name: '我的專案' })).toHaveAttribute(
       'href',
@@ -614,7 +614,7 @@ describe('今日任務首頁', () => {
       '你沒有使用這個頁面的權限',
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    const link = screen.getByRole('link', { name: '回到我的首頁' })
+    const link = screen.getByRole('link', { name: '前往我的首頁' })
     expect(link).toHaveAttribute('href', '/projects')
     expect(link).toHaveClass('btn')
     expect(fetcher).not.toHaveBeenCalled()
@@ -630,7 +630,7 @@ describe('今日任務首頁', () => {
       '你沒有使用這個頁面的權限',
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )
@@ -655,7 +655,7 @@ describe('今日任務首頁', () => {
         await screen.findByText('你沒有使用這個頁面的權限', { exact: true })
       ).closest('p[role="status"]'),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/tasks',
     )

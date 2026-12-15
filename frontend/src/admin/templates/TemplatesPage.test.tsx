@@ -2070,7 +2070,7 @@ describe('TemplatesPage', () => {
     )
     expect(screen.getByRole('status')).toHaveClass('notice-info')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )

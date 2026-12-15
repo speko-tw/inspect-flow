@@ -3784,7 +3784,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/welcome',
     )

@@ -357,7 +357,7 @@ function TemporaryPasswordResult({
           title="臨時密碼抄下了嗎？"
         >
           <p>離開後就無法再次查看臨時密碼。</p>
-          <p>忘了抄也沒關係，可以在帳號頁按「重設臨時密碼」重新產生。</p>
+          <p>忘了抄也沒關係，可以在人員頁按「重設臨時密碼」重新產生。</p>
         </ConfirmBox>
       )}
       <section
@@ -367,7 +367,7 @@ function TemporaryPasswordResult({
       >
         {children}
         <button onClick={() => guard.allowNavigation(onDone)} type="button">
-          已交給他，回到帳號清單
+          已交給他，回到人員清單
         </button>
       </section>
     </>

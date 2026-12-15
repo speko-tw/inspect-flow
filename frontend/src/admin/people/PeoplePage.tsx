@@ -228,7 +228,7 @@ function PeopleRoute({
           title="臨時密碼抄下了嗎？"
         >
           <p>離開後就無法再次查看臨時密碼。</p>
-          <p>忘了抄也沒關係，可以在帳號頁按「重設臨時密碼」重新產生。</p>
+          <p>忘了抄也沒關係，可以在人員頁按「重設臨時密碼」重新產生。</p>
         </ConfirmBox>
       ) : (wizardHasTemporaryPassword || created) && pageGuard.pending ? (
         <ConfirmBox
@@ -239,14 +239,16 @@ function PeopleRoute({
           title="臨時密碼抄下了嗎？"
         >
           <p>離開後就無法再次查看臨時密碼。</p>
-          <p>忘了抄也沒關係，可以在帳號頁按「重設臨時密碼」重新產生。</p>
+          <p>忘了抄也沒關係，可以在人員頁按「重設臨時密碼」重新產生。</p>
         </ConfirmBox>
       ) : (
         <UnsavedLeaveBox guard={pageGuard} />
       )}
       {user.is_admin && (
         <nav aria-label="人員與公司管理" className="admin-sub-navigation">
-          <Link to={listPath}>人員</Link>
+          <Link aria-current="page" to={listPath}>
+            人員
+          </Link>
           <Link to={ROUTES.adminCompanies.path}>公司</Link>
           <Link to={ROUTES.adminRoles.path}>專案角色</Link>
         </nav>
@@ -507,7 +509,7 @@ function DelegatedPeopleList({
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">載入中…</p>}
       <div
-        aria-label="帳號清單，可水平捲動"
+        aria-label="人員清單，可水平捲動"
         className="users-table-scroll"
         role="region"
         tabIndex={0}

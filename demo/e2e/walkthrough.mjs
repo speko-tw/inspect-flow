@@ -48,6 +48,17 @@ async function signIn(key) {
   await page.waitForURL((url) => url.pathname === landing)
 }
 
+/**
+ * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
+ * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
+ */
+async function openMyProjects() {
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
+}
+
 async function saveScreenshot(name) {
   await mkdir(screenshots, { recursive: true })
   await page.screenshot({
@@ -58,13 +69,13 @@ async function saveScreenshot(name) {
 
 try {
   await signIn('office')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
-  const projectCard = page.locator('article').filter({
+  await openMyProjects()
+  const projectCard = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
   await projectCard.getByRole('link', { name: '開啟專案' }).click()
-  await page.getByRole('link', { name: '計畫與任務' }).click()
-  await page.getByRole('heading', { name: '計畫與任務' }).waitFor()
+  await page.getByRole('link', { name: '查核計畫' }).click()
+  await page.getByRole('heading', { name: '查核計畫' }).first().waitFor()
   await page.getByRole('link', {
     name: '示範廠擴建機電工程查核計畫',
   }).click()
@@ -90,8 +101,11 @@ try {
   await saveScreenshot('03-field-task-started.png')
 
   await signIn('admin')
-  await page.getByRole('link', { name: '總覽', exact: true }).click()
-  await page.getByRole('heading', { name: '專案進度總覽' }).waitFor()
+  await page
+    .getByRole('navigation', { name: '管理功能' })
+    .getByRole('link', { name: '全部專案', exact: true })
+    .click()
+  await page.getByRole('heading', { name: '全部專案', exact: true }).waitFor()
   await assertDashboard(page)
   await saveScreenshot('04-dashboard-progress.png')
   await page.getByRole('tab', { name: '工程師工作量' }).click()
