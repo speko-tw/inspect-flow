@@ -40,7 +40,7 @@
 | T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
 | T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 與本次停用／刪除生命週期由 #1077 於 v0.7.5 承接，人員管理權不取得專案內容，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
 | T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
-| T29 | P4 跨專案摘要、結案／封存與專案移出：摘要僅呈現核定欄位；結案鎖查核資料但依報告角色允許報告操作；封存凍結全部寫入；一般專案移出採申請後 30 天冷靜期、完整封存包驗證與保管交接，保留目錄卡，不等於正式銷毀；測試／示範專案只在提交時確認從未核發報告才可直接刪除；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；精確 API 角色門檻仍待決；ProjectCompany 接點依 DOM-R75／R84 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及 lifecycle spec；完整封存包依賴 #1106、報告匯出依賴 #1105 | ADM-R06、R23～R24、R59～R60；ADM-AC71～AC72；lifecycle AC | #1073 P4 |
+| T29 | P4 跨專案摘要、結案／封存與專案移出：摘要僅呈現核定欄位，今日工作量、跨專案進度、逾期計數與明細排除封存專案（ADM-R62），封存會員仍供角色判斷；結案鎖查核資料但依報告角色允許報告操作；封存凍結全部寫入；一般專案移出採申請後 30 天冷靜期、完整封存包驗證與保管交接，保留目錄卡，不等於正式銷毀；測試／示範專案只在提交時確認從未核發報告才可直接刪除；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；精確 API 角色門檻仍待決；ProjectCompany 接點依 DOM-R75／R84 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及 lifecycle spec；完整封存包依賴 #1106、報告匯出依賴 #1105 | ADM-R06、R23～R24、R57、R59～R60、R62；ADM-AC57、AC71～AC72、AC80～AC81；lifecycle AC | #1073 P4 |
 
 - 每個 task 一個 PR 即可單獨驗收；每個 AC 至少由一個 task 涵蓋。
 - T5a 是已裁定選項 C 的 audit-log 契約同步，T5b 是依同步契約進行實作；兩者不得合併成同一 PR。決議已完成，T5b 只等待 T5a 合併。
