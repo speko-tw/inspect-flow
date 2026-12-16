@@ -16,7 +16,7 @@ def test_wizard_profile_matches_default_role(profile, role_name):
     """精確核對固定角色職務；內業與系統職務另由建立者角色設定決定。"""
     source = (
         Path(__file__).resolve().parents[3]
-        / "frontend/src/admin/module-permissions/ModulePermissionsPage.tsx"
+        / "frontend/src/admin/module-permissions/page/moduleProfiles.ts"
     ).read_text(encoding="utf-8")
     shared = re.search(
         r"const PROJECT_READ_ROLE_CODES = \[(.*?)\]", source, re.S

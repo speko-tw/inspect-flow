@@ -5,7 +5,7 @@ import { useBlocker, useLocation } from 'react-router'
 export interface UnsavedNavigationGuard {
   /** 有導覽待決時為 true。 */
   pending: boolean
-  /** 保留編輯並取消導覽。 */
+  /** 繼續編輯並取消導覽。 */
   stay: () => void
   /** 捨棄編輯並繼續導覽。 */
   leave: () => void
@@ -28,6 +28,7 @@ export function useUnsavedNavigationGuard(
     'POP' | 'PUSH' | 'REPLACE' | null
   >(null)
   const pendingFocus = useRef<HTMLElement | null>(null)
+  const restoreFocusAfterReset = useRef(false)
   const allowNavigation = useRef(false)
   const activeChanges = useRef(hasUnsavedChanges)
 
@@ -98,12 +99,28 @@ export function useUnsavedNavigationGuard(
   }, [hasUnsavedChanges])
 
   useEffect(() => {
-    if (!hasUnsavedChanges && blocker.state === 'blocked') {
-      blocker.reset()
-      handledPop.current = null
-      return
+    if (!hasUnsavedChanges) {
+      pendingFocus.current = null
+      restoreFocusAfterReset.current = false
+      if (blocker.state === 'blocked') {
+        blocker.reset()
+        handledPop.current = null
+        return
+      }
     }
     if (blocker.state !== 'blocked') {
+      if (restoreFocusAfterReset.current) {
+        restoreFocusAfterReset.current = false
+        const target = pendingFocus.current
+        pendingFocus.current = null
+        if (
+          target?.isConnected &&
+          !target.matches(':disabled') &&
+          !target.closest('[hidden], [inert]')
+        ) {
+          target.focus()
+        }
+      }
       handledPop.current = null
       return
     }
@@ -112,24 +129,47 @@ export function useUnsavedNavigationGuard(
     // Back／Forward 用原生確認；站內連結由頁內確認框處理。
     if (blockedAction !== 'POP') return
     handledPop.current = blocker.location.key
-    if (window.confirm(popMessage)) {
+    const shouldLeave = window.confirm(popMessage)
+    pendingFocus.current = null
+    restoreFocusAfterReset.current = false
+    if (shouldLeave) {
       blocker.proceed()
     } else {
       blocker.reset()
     }
-  }, [blocker, blockedAction, hasUnsavedChanges, location.key, popMessage])
+  }, [
+    blocker,
+    blocker.state,
+    blockedAction,
+    hasUnsavedChanges,
+    location.key,
+    popMessage,
+  ])
 
   return {
     pending: blocker.state === 'blocked' && blockedAction !== 'POP',
     stay: () => {
-      if (blocker.state === 'blocked') blocker.reset()
-      pendingFocus.current?.focus()
-      pendingFocus.current = null
+      if (blocker.state !== 'blocked') return
+      const target = pendingFocus.current
+      restoreFocusAfterReset.current = false
+      if (target?.isConnected && target.matches(':disabled')) {
+        restoreFocusAfterReset.current = true
+      } else {
+        pendingFocus.current = null
+        if (target?.isConnected && !target.closest('[hidden], [inert]')) {
+          target.focus()
+        }
+      }
+      blocker.reset()
     },
     leave: () => {
+      pendingFocus.current = null
+      restoreFocusAfterReset.current = false
       if (blocker.state === 'blocked') blocker.proceed()
     },
     allowNavigation: (action) => {
+      pendingFocus.current = null
+      restoreFocusAfterReset.current = false
       allowNavigation.current = true
       try {
         action()

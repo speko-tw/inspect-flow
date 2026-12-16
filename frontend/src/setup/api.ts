@@ -5,7 +5,8 @@ import { withBasePath } from '../basePath'
 // 登入 Cookie，由瀏覽器依同源規則處理，前端不讀取也不轉存
 // （AUT-R30）。
 
-import { ApiError, readErrorCode } from '../auth/api'
+import { ApiError, apiFailure } from '../auth/api'
+import { outageErrorMessage } from '../http'
 
 const SETUP_BASE = '/api/v1/setup'
 
@@ -21,7 +22,7 @@ export async function fetchSetupRequired(): Promise<boolean> {
   })
 
   if (!response.ok) {
-    throw new ApiError(response.status)
+    throw await apiFailure(response)
   }
 
   const body = (await response.json()) as { setup_required?: unknown }
@@ -49,7 +50,7 @@ export async function setAdminPassword(
   })
 
   if (!response.ok) {
-    throw new ApiError(response.status, await readErrorCode(response))
+    throw await apiFailure(response)
   }
 }
 
@@ -65,6 +66,8 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 /** 把首次設定 API 的失敗轉成給使用者看的繁中訊息。 */
 export function setupErrorMessage(error: unknown): string {
+  const outage = outageErrorMessage(error)
+  if (outage) return outage
   if (!(error instanceof ApiError)) {
     return '無法連線到伺服器，請稍後再試。'
   }

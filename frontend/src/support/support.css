@@ -521,3 +521,73 @@
     width: 100%;
   }
 }
+
+/*
+ * 開源授權區（SUP-R44）：清單預設收合，每個套件一列，全文再各自
+ * 展開。列標題與按鈕至少 44px 高；全文可換行、超長時在框內捲動。
+ */
+.support-licenses .segmented-filter {
+  margin-top: var(--space-3);
+}
+
+.support-licenses .support-search {
+  margin: var(--space-3) 0;
+}
+
+.support-license-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-license {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+
+.support-license summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+}
+
+.support-license summary:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.support-license__tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.support-license__body {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.support-license__body p {
+  margin: 0 0 var(--space-2);
+}
+
+.support-license__text {
+  max-height: 20rem;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-muted);
+  font-size: var(--font-size-small);
+  white-space: pre-wrap;
+}

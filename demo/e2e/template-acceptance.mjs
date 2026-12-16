@@ -55,9 +55,20 @@ async function api(pathname, method = 'GET', body) {
   }, { pathname, method, body })
 }
 
+/**
+ * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
+ * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
+ */
+async function openMyProjects() {
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
+}
+
 async function openApply(projectName) {
-  await page.getByRole('link', { name: '專案', exact: true }).click()
-  const project = page.locator('article').filter({ hasText: projectName })
+  await openMyProjects()
+  const project = page.getByRole('row').filter({ hasText: projectName })
   await project.getByRole('link', { name: '套用範本' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
 }
@@ -80,7 +91,7 @@ try {
   const applyResponse = page.waitForResponse(
     (response) => response.url().includes('apply-template'),
   )
-  await page.getByRole('button', { name: '確定套用' }).click()
+  await page.getByRole('button', { name: '確認套用' }).click()
   const appliedResponse = await applyResponse
   assert.equal(appliedResponse.status(), 201)
   const applyResult = await appliedResponse.json()
@@ -135,8 +146,8 @@ try {
     beforeDuplicate.data.items.length,
   )
 
-  await page.getByRole('link', { name: '專案', exact: true }).click()
-  const projectA = page.locator('article').filter({
+  await openMyProjects()
+  const projectA = page.getByRole('row').filter({
     hasText: '示範大樓機電工程',
   })
   await projectA.getByRole('link', { name: '套用範本' }).click()
@@ -166,11 +177,14 @@ try {
   assert.equal(copiedPoint.measurement_fields[0].unit, 'Ω')
 
   await signIn('admin', 'DemoAdmin2026')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
-  const projectB = page.locator('article').filter({
+  await openMyProjects()
+  await page.getByRole('link', { name: '專案管理', exact: true }).click()
+  const projectB = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
-  await projectB.getByRole('link', { name: '套用範本' }).click()
+  await projectB.getByRole('link', { name: '開啟專案' }).click()
+  await page.getByRole('link', { name: '查核項目', exact: true }).click()
+  await page.getByRole('link', { name: '從範本新增查核項目' }).click()
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
   const sourceItem = page.locator('.tpl-project-items li').filter({
     hasText: '接地電阻量測',
@@ -188,8 +202,8 @@ try {
   })
 
   await signIn('demo-consultant', 'DemoConsultant2026')
-  const externalProjectCards = page.locator('article')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  const externalProjectCards = page.getByRole('row')
+  await openMyProjects()
   const externalProject = externalProjectCards.filter({
     hasText: '示範廠擴建機電工程',
   })
@@ -206,9 +220,9 @@ try {
   await page.getByText('你沒有使用這個頁面的權限', {
     exact: true,
   }).waitFor()
-  await page.getByRole('link', { name: '回到我的首頁' }).waitFor()
+  await page.getByRole('link', { name: '前往我的首頁' }).waitFor()
   assert.equal(
-    await page.getByRole('link', { name: '回到我的首頁' }).getAttribute('href'),
+    await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
     '/projects',
   )
   await page.goto(
@@ -297,7 +311,7 @@ try {
       (theme) => document.documentElement.dataset.theme === theme,
       scheme,
     )
-    const itemRow = page.locator('.project-item-list > li').filter({
+    const itemRow = page.getByRole('row').filter({
       has: page.getByRole('link', {
         name: `修改「${activationItem.title}」`,
         exact: true,
@@ -367,7 +381,7 @@ try {
         name: /切換專案頁面/,
       }).click()
     }
-    await page.getByRole('link', { name: '計畫與任務', exact: true }).click()
+    await page.getByRole('link', { name: '查核計畫', exact: true }).click()
     const activationPlanButton = page
       .locator('.plan-list')
       .getByRole('link', { name: new RegExp(planName) })
@@ -375,7 +389,11 @@ try {
     const activationPlanLabel = await activationPlanButton.innerText()
     assert.equal(
       activationPlanLabel.replace(/\s/g, ''),
-      `${planName}（草稿）`.replace(/\s/g, ''),
+      planName.replace(/\s/g, ''),
+    )
+    assert.match(
+      await activationPlanButton.locator('xpath=ancestor::tr').innerText(),
+      /草稿/,
     )
     process.stdout.write(JSON.stringify({ activationPlanLabel }) + '\n')
     // IP-AC27～29：沿站內入口走過六種獨立頁，以真 Chrome 留證。
@@ -393,6 +411,8 @@ try {
           hovered: el.matches(':hover'),
           focused: el === document.activeElement,
           focusVisible: el.matches(':focus-visible'),
+          textDecorationLine: getComputedStyle(el).textDecorationLine,
+          textButton: el.classList.contains('btn-text'),
           background: getComputedStyle(el).backgroundColor,
           outline: getComputedStyle(el).outlineStyle,
         }))
@@ -430,7 +450,12 @@ try {
         await itemEdit.hover()
         await settleButton()
         const hover = await buttonState()
-        assert.notEqual(hover.background, neutral.background)
+        if (neutral.textButton) {
+          assert.equal(hover.background, neutral.background)
+          assert.match(hover.textDecorationLine, /underline/)
+        } else {
+          assert.notEqual(hover.background, neutral.background)
+        }
         await neutralize()
         await settleButton()
         await itemEdit.focus()
@@ -474,6 +499,11 @@ try {
                   ? 'danger-outline'
                   : el.classList.contains('btn-emphasis')
                     ? 'emphasis'
+                  : el.classList.contains('btn-text')
+                    ? 'tertiary'
+              : el.classList.contains('segmented-filter-option') &&
+                  el.getAttribute('aria-pressed') === 'true'
+                ? 'selected-segment'
                     : el.classList.contains('btn-danger')
                       ? 'danger'
                       : 'secondary',
@@ -494,6 +524,9 @@ try {
         if (control.kind === 'primary') {
           assert.ok(control.height >= 48, JSON.stringify(control))
           assert.equal(control.fontWeight, 700)
+        } else if (control.kind === 'selected-segment') {
+          assert.ok(control.height >= 44, JSON.stringify(control))
+          assert.equal(control.fontWeight, 700)
         } else {
           if (control.kind === 'secondary') {
             assert.equal(
@@ -503,7 +536,7 @@ try {
             )
             assert.equal(control.fontWeight, 500)
           } else {
-            // main 的 2px 外框變體字重 600，自然高度可大於 44px。
+            // 文字鈕與 main 的 2px 外框變體字重 600，高度至少 44px。
             assert.ok(control.height >= 44, JSON.stringify(control))
             if (control.kind !== 'row-link') {
               assert.equal(control.fontWeight, 600)
@@ -526,23 +559,23 @@ try {
       })
     }
     await planningShot('plan-list')
-    await page.getByRole('link', { name: '建立計畫', exact: true }).click()
+    await page.getByRole('link', { name: '新增查核計畫', exact: true }).click()
     await page.getByLabel('計畫名稱', { exact: false }).waitFor()
     await planningShot('plan-new')
     await page
       .getByLabel('計畫名稱', { exact: false })
       .fill(`獨立頁計畫 ${width}`)
-    await page.getByRole('button', { name: '建立計畫', exact: true }).click()
+    await page.getByRole('button', { name: '新增查核計畫', exact: true }).click()
     await page
       .getByRole('heading', {
         name: `獨立頁計畫 ${width}`,
         exact: true,
       })
       .waitFor()
-    await page.getByText('已建立計畫，接著新增任務。').waitFor()
+    await page.getByText(/已新增查核計畫，接著新增查核任務。/).waitFor()
     await page.waitForFunction(() => history.state?.usr == null)
     await page.reload()
-    assert.equal(await page.getByText('已建立計畫，接著新增任務。').count(), 0)
+    assert.equal(await page.getByText(/已新增查核計畫，接著新增查核任務。/).count(), 0)
     await page.goBack()
     await activationPlanButton.waitFor()
     await activationPlanButton.click()
@@ -551,10 +584,25 @@ try {
       name: `保留停用項目 ${width}`,
       exact: true,
     })
-    assert.ok((await taskRow.boundingBox()).height >= 44)
+    const taskRowBox = await taskRow.boundingBox()
+    const taskRowStyle = await taskRow.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        height: style.height,
+        minHeight: style.minHeight,
+        display: style.display,
+        visibility: style.visibility,
+        clientHeight: element.clientHeight,
+        offsetHeight: element.offsetHeight,
+      }
+    })
+    process.stdout.write(
+      JSON.stringify({ width, taskRowBox, taskRowStyle }) + '\n',
+    )
+    assert.ok(taskRowBox && taskRowBox.height >= 44)
     await planningShot('plan-detail')
     await page.getByRole('button', { name: '＋ 新增任務' }).click()
-    await page.getByRole('button', { name: '建立草稿任務' }).waitFor()
+    await page.getByRole('button', { name: '新增草稿查核任務' }).waitFor()
     await planningShot('task-new')
     const taskForm = page.locator('[data-error-context="task"]')
     assert.equal(
@@ -590,7 +638,7 @@ try {
     await planningShot('task-edit')
     await locationForm.getByLabel('補充地點').fill(`北側 ${width}`)
     await locationForm.getByRole('button', { name: '儲存地點' }).click()
-    await page.getByText('已更新任務地點。', { exact: true }).waitFor()
+    await page.getByText(/已更新任務地點。/).waitFor()
     assert.equal((await api(taskPath)).data.location_text, `北側 ${width}`)
     await page
       .getByRole('button', { name: '指定建議指派人', exact: true })
@@ -608,7 +656,7 @@ try {
       const pagePath = `${planningBase}/${plan.data.id}`
       const taskPage = `${pagePath}/tasks/${draft.data.id}`
       await page.goto(`${base}${taskPage}`)
-      await page.getByText('任務已派出，不能更換查核項目').waitFor()
+      await page.getByText(/任務已派出，不能更換查核項目/).waitFor()
       await planningShot('task-dispatched')
       assert.equal(
         (await api(`/inspection-plans/${plan.data.id}:archive`, 'POST'))
@@ -617,7 +665,7 @@ try {
       )
       await page.goto(`${base}${pagePath}`)
       await page
-        .getByText('計畫已封存。取消封存後才能新增、修改或派出任務。')
+        .getByText(/計畫已封存。恢復計畫後才能新增、修改或派出任務。/)
         .waitFor()
       await planningShot('plan-archived')
       assert.equal(

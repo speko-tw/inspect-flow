@@ -1,12 +1,158 @@
+/* UDS-R33：清單的搜尋、表格與手機列卡使用相同資料及 cursor。 */
+.project-list-page > .btn-primary {
+  margin-block: var(--space-3);
+}
+.project-list-table {
+  margin-top: var(--space-4);
+}
+.project-list-table :is(h2, h3) {
+  margin-block: var(--space-2);
+  font-size: var(--font-size-h3);
+}
+.project-list-table p {
+  margin-block: var(--space-1);
+}
+.project-list-table .project-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 @media (max-width: 40rem) {
-  .project-workspace-card .project-card-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .project-workspace-card .project-card-actions > a {
-    box-sizing: border-box;
-    min-width: 0;
+  .project-list-page > .btn-primary {
     width: 100%;
+  }
+  .project-list-table .project-card-actions {
+    width: 100%;
+  }
+  .project-list-table .project-card-actions > a {
+    flex: 1;
+  }
+}
+
+.project-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.project-search-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.project-search-row input {
+  flex: 1;
+  min-width: 0;
+}
+.project-create-form .form-pattern-group,
+.project-create-form > fieldset {
+  border: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 40rem) {
+  .project-list-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.project-templates-page .tpl-card {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding-inline: 0;
+}
+.project-template-targets label:has(input[type='radio']) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+}
+.project-template-targets label:has(input:checked) {
+  border-color: var(--color-selection);
+  font-weight: 700;
+  background: var(--color-selected-bg);
+}
+.project-template-targets label:has(input:checked)::before {
+  content: '✓ ' / '';
+}
+.project-template-targets label:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.project-edit-actions,
+.project-edit-page > .confirm-box {
+  max-width: 40rem;
+}
+
+/* UDS-R38：頁級動作與標題同列；手機依相同順序放在標題下方。 */
+.project-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.project-page-heading :is(h1, h2),
+.project-list-heading :is(h1, h2) {
+  margin: 0;
+}
+.project-page-heading .card-actions {
+  margin: 0;
+}
+/* 我的專案的標題區：h1 與頁級動作同列、說明在下一列（UDS-R38）。DOM
+   順序是 h1、說明、動作，手機沿用這個順序；桌面由 grid 區域排列。
+   只限這個頁面（.project-list-page 的直接子層），其他頁的標題動作區
+   不在此規則內，避免三顆以上不收縮的按鈕（例如項目連結頁）在
+   641–700px 溢出。 */
+@media (min-width: 40.0625rem) {
+  .project-list-page > .project-page-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title actions'
+      'desc desc';
+    gap: var(--space-2) var(--space-4);
+  }
+  .project-list-page > .project-page-heading h1 {
+    grid-area: title;
+  }
+  .project-list-page > .project-page-heading .project-page-description {
+    grid-area: desc;
+  }
+  .project-list-page > .project-page-heading .card-actions {
+    grid-area: actions;
+    /* 全域 .btn-primary 的百分比 min-width 在依內容定寬的容器裡不計入
+       容器寬，會讓兩顆鈕疊成兩列或超出右緣，所以改用固定下限且不換行。 */
+    flex-wrap: nowrap;
+  }
+  .project-list-page > .project-page-heading .card-actions .btn-primary {
+    min-width: var(--control-primary-min-width);
+  }
+}
+.project-page-description {
+  margin: 0;
+}
+@media (max-width: 40rem) {
+  .project-page-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .project-page-heading .card-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .project-page-heading .btn-primary {
+    width: 100%;
+  }
+  .project-list-page > .project-page-heading {
+    gap: var(--space-2);
   }
 }

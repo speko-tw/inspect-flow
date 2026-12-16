@@ -2,14 +2,15 @@
 // 只用 `error.code` 與狀態碼對應，不顯示技術細節或識別碼（FEV-R15）。
 
 import { errorDetailStrings, HttpError } from '../../http'
+import { outageKindOf } from '../../maintenance/maintenanceState'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
-  'evidence.file_too_large': '照片檔案太大，無法上傳。請放棄後重新拍攝。',
-  'evidence.invalid_image': '照片格式無法辨識。請放棄後重新拍攝。',
+  'evidence.file_too_large': '照片檔案太大，無法上傳。請捨棄後重新拍攝。',
+  'evidence.invalid_image': '照片格式無法辨識。請捨棄後重新拍攝。',
   'evidence.sha256_mismatch': '照片在傳輸中不完整。請按「手動重送」再試一次。',
   'evidence.invalid_target':
-    '選的項次與這個查核項目不符。請放棄後重新選擇項次。',
+    '選的項次與這個查核項目不符。請捨棄後重新選擇項次。',
   'evidence.requirement_changed':
     '這個查核項目的標準剛更新，舊項次已失效。請重新整理頁面後再拍。',
   'evidence.task_locked':
@@ -17,7 +18,7 @@ const CODE_MESSAGES: Record<string, string> = {
   'inspection_plan.archived':
     '所屬計畫已封存，照片只能查看，無法新增、修改或刪除。',
   'evidence.idempotency_conflict':
-    '這張照片的上傳內容有衝突。請放棄後重新拍攝。',
+    '這張照片的上傳內容有衝突。請捨棄後重新拍攝。',
   'evidence.photo_deleted': '這張照片已被刪除。',
   'evidence.photo_locked': '這張照片已被鎖定，不能修改或刪除。',
   'permission.denied':
@@ -32,9 +33,20 @@ export const OFFLINE_MESSAGE =
 const SERVER_BUSY_MESSAGE =
   '伺服器暫時無法處理，照片仍留在這個畫面。請稍後按「手動重送」。'
 
-/** 上傳失敗的說明文字；會帶出下一步（重送或放棄）。 */
+/** 代理維護（UDS-R40）：上傳暫停，恢復後由使用者重送。 */
+const MAINTENANCE_PAUSED_MESSAGE =
+  '系統維護中，上傳已暫停，照片仍留在這個畫面。恢復後請按「手動重送」。'
+
+/** 代理連不上 app（502／504）：照片不一定已收到，重送時以冪等鍵去重。 */
+const UPSTREAM_PAUSED_MESSAGE =
+  '暫時連不上伺服器，照片仍留在這個畫面。恢復後請按「手動重送」。'
+
+/** 上傳失敗的說明文字；會帶出下一步（重送或捨棄）。 */
 export function uploadFailureMessage(error: unknown): string {
   if (error instanceof UploadTimeoutError) return OFFLINE_MESSAGE
+  const outage = outageKindOf(error)
+  if (outage === 'maintenance') return MAINTENANCE_PAUSED_MESSAGE
+  if (outage === 'upstream') return UPSTREAM_PAUSED_MESSAGE
   if (!(error instanceof HttpError)) return OFFLINE_MESSAGE
   if (error.code && CODE_MESSAGES[error.code]) {
     return CODE_MESSAGES[error.code]
@@ -48,7 +60,7 @@ export function uploadFailureMessage(error: unknown): string {
   if (error.status >= 500 || error.status === 408 || error.status === 429) {
     return SERVER_BUSY_MESSAGE
   }
-  return '照片無法上傳。請放棄後重新拍攝，若仍失敗請聯絡管理員。'
+  return '照片無法上傳。請捨棄後重新拍攝，若仍失敗請聯絡管理員。'
 }
 
 /** 修改註記、對應與刪除失敗的說明文字。 */
@@ -76,10 +88,10 @@ export function mutationFailureMessage(error: unknown): string {
 
 /**
  * 上傳失敗後是否仍提供「手動重送」：可重試的失敗用盡自動次數後，
- * 以及傳輸不完整（雜湊不符）；其餘 4xx 只能放棄後重拍（FEV-R08）。
+ * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）；其餘 4xx 只能捨棄後重拍（FEV-R08）。
  */
 export function canResend(error: unknown, retryable: boolean): boolean {
-  if (retryable) return true
+  if (retryable || outageKindOf(error)) return true
   return (
     error instanceof HttpError && error.code === 'evidence.sha256_mismatch'
   )

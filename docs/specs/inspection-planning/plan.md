@@ -23,6 +23,7 @@
 | T14 | 專案進度區段所需的後端：專案 Task 清單的 `status`、`needs_reinspection=true` 篩選、排序與每筆 `plan`／`item_summary`（IP-R18），單筆 Task 讀取加 `plan`、`started_by_user`、`completed_by_user`（IP-R19）；以資料庫與批次載入完成；補 API 測試與前後端契約 fixture | 依當時程式碼盤點，預計 `backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/tests/api/` | T3、T7 | IP-AC18、IP-AC19 | 待開 task（母 issue [#452](https://github.com/speko-tw/inspect-flow/issues/452)；先於 `admin-dashboard` T21 合併） |
 | T15 | 將專案查核項目 PATCH 的查詢、驗證、寫入與受影響 Task 組裝移入 Service 層；同一來源項目的 Task 以批次查詢載入，每個受影響 Plan 只重算一次；以服務層委派契約、既有 PATCH 行為測試及多 Plan／多 Task 回歸測試驗證行為不變 | `backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/tests/contract/test_project_item_edit_service_boundary.py`、`backend/tests/services/test_inspection_planning.py` | T2、T3、T12 | IP-AC03～IP-AC05 | #622 |
 | T13 | 草稿 Task 修改查核項目（IP-R20）：新增 `PUT /api/v1/inspection-tasks/{task_id}/items` 與服務層；入口先預檢封存 Plan 與 Task 狀態、鎖後複檢，依來源項目、Plan、Task 的鎖序在同一交易重建明細與 Snapshot，持鎖後重讀舊項目集合，並寫入 `inspection_task.items_updated`；計畫頁草稿任務加「修改查核項目」獨立表單頁（IP-R28，含取消、未儲存提醒、錯誤在欄位旁），缺查核項目的派出阻擋捷徑改開此表單；補後端、PostgreSQL 並行與前端測試 | `backend/app/services/inspection_planning.py`、`backend/app/api/v1/inspection_planning.py`、`backend/tests/services/test_inspection_planning.py`、`backend/tests/api/test_inspection_planning_api.py`、`backend/tests/db/test_project_item_edit_concurrency.py`、`backend/tests/services/test_audit.py`、`frontend/src/admin/planning/` | T3、T4、T12 | IP-AC20、ADM-AC42 | [#615](https://github.com/speko-tw/inspect-flow/issues/615) |
+| T16 | P3 角色切換與任務指派權限：實作指派候選查詢與建立／派出／調整端點的角色分離；候選限同專案啟用查核人員以上，規劃操作者限工程師以上；保留 Task／Plan 狀態、revision、快照、分區及排序分頁 | 指派 API／service、授權測試及 `inspection-planning` 規格 | domain-model／authentication P3 授權契約；不依賴 P4 完成 | IP-R05、R09、R12；候選／操作者拒絕與交易回滾測試 | #1073 P3 |
 
 - 每個 task issue 開立前，應將路徑清單縮到具體檔案，並依共用 migration、model registry、router、API client 等實際重疊情況調整責任界線。
 - 所有 AC 至少由一個 task 涵蓋（IP-AC11 由 T1～T4 涵蓋；IP-AC12 由 T7 涵蓋，其 `project.read` 分支與 IP-R12、IP-AC13 由 `authentication` 任務 P 涵蓋）；IP-Q 業務裁定已納入 KD-55／KD-56；KD-55 項目級補充依負責人留言 5970063986，`state-machines` 的 SM-Q03 已同步並凍結。本規格 Plan／Task 原範圍已凍結；依 #369 擴增的 ProjectZone、Task 地點與對應驗收納入本次凍結範圍。
@@ -219,3 +220,21 @@ Issue #406 補齊以下測試對應，不變更產品行為：
 
 - 責任檔案：`backend/app/services/access_summary.py`、`backend/app/services/inspection_planning.py`、`backend/app/services/admin_dashboard.py`、`backend/app/api/v1/inspection_planning.py`、`backend/tests/api/test_draft_task_visibility.py`、`backend/tests/api/test_project_workflow_summary.py`，以及兩份規格的 `spec.md`／`plan.md`。
 - 驗收：現場加讀取碼及純唯讀角色，任務清單／計畫內嵌清單／流程摘要不含草稿，直接草稿詳情回 404；儀表板不得洩漏草稿，逾期入口回 403；Admin 與同專案有效內業保留草稿存取。執行 API 回歸、`make check` 與 CI。
+
+## 專案直接建立查核項目（#1065）
+
+依 [#1065](https://github.com/speko-tw/inspect-flow/issues/1065) 分兩階段；第一個 commit 先更新規格與本計畫，前端（T18）在 #1054（B4a）合併後落地。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T17 | 規格與後端：直接建立 API、沿用名稱鎖與序號配置、完整子結構驗證與同交易稽核；單支 migration 放寬來源名稱／時間及 Task Snapshot 來源名稱為可空值，保留舊資料；空來源能存為範本及提議／核准 | `backend/app/api/v1/inspection_planning.py`、`project_inspection_items.py`；`backend/app/services/inspection_planning.py`、`inspection_details.py`；`backend/app/models/template_system.py`、`backend/app/models/inspection_planning.py`；`backend/alembic/versions/` 一支；`backend/tests/api/test_project_item_creation.py`、`backend/tests/db/test_project_item_creation_migration.py`、`test_project_item_creation_postgresql.py`、既有路由／稽核目錄契約測試；必要時調整 `project_templates.py`／`template_suggestions.py` 及對應測試 | 既有 PATCH、名稱鎖、範本結構與授權；先確認 Alembic 唯一 head | IP-AC32～IP-AC37、TPL-AC44、ALG-AC38 | #1065 |
+| T18 | 前端：專案「查核項目」頁籤新增「新增查核項目」入口（僅需 `project_inspection_item.edit`，不綁範本管理權）；新增頁沿用 `TemplateItemEditor`，422 `error.fields` 對到欄位、409 同名貼在名稱欄；成功直接開啟新項目詳情並在頁首顯示一次性提示；清單與其他列出專案項目處對空來源顯示「專案自建項目」 | `frontend/src/admin/projectItems/`（新增 `ProjectItemCreatePage.tsx`、`createdItemNotice.ts`，調整 `api.ts`、`ProjectItemLinks.tsx`、`ProjectItemChangePage.tsx`）、`frontend/src/admin/templates/TemplateItemEditor.tsx`（可覆寫標題）、`SaveTemplateFromProjectPage.tsx`、`frontend/src/admin/projects/ProjectTemplatesPage.tsx`、`frontend/src/routes.ts`、`terms.ts`、`AdminPage.tsx`；`frontend/src/support/content/`、`demo/README.md` | T17；#1054 已合併 | IP-AC32～IP-AC35 的畫面部分及 issue 的 UI 驗收 | #1065 |
+
+T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型別／測試相容修正，逐檔列入回報，不新增入口、表單或改版；入口與表單由 T18 落地（v0.7.4）。規格以 IP-R34 為主，TPL-R08／R24 與稽核事件目錄同步。
+
+### 驗證與風險
+
+- API 測試：沒有範本權限的內業可建立完整結構並建立 Task；啟用／停用同名、403、422 欄位路徑、配號與名稱鎖、稽核失敗不留父子資料。
+- SQLite／PostgreSQL migration：升級前後保留來源四欄、時間、子結構、Task 引用、外鍵與索引；新空來源可寫入。降級若仍有空來源項目須拒絕，不回填偽造來源；需回滾資料時使用升級前備份。
+- TPL-AC44：建立的自有項目分別存為範本、提議及核准，對照完整結構與原項目不變；既有套用／存入／提議規則不變。
+- `make check` 為最終 gate；PostgreSQL 實跑與 SQLite 分開留證，缺環境標 NOT_RUN，不用方言編譯或 SQLite 代替。

@@ -170,9 +170,9 @@ export default function UserForm({
       error={error}
       onSubmit={submit}
       noValidate
-      unexpectedErrorMessage="新增帳號失敗。請檢查資料後再試一次，或聯絡系統管理員。"
+      unexpectedErrorMessage="新增人員失敗。請檢查資料後再試一次，或聯絡系統管理員。"
     >
-      <h2>新增帳號</h2>
+      <h2>新增人員</h2>
       <FormErrorSummary
         errors={[
           ...Object.entries(fieldErrors).map(([field, message]) => ({
@@ -202,7 +202,7 @@ export default function UserForm({
         ]}
         focusRequest={0}
       />
-      <FormGroup title="帳號資料" description="設定登入與聯絡資訊。">
+      <FormGroup title="人員資料" description="設定登入與聯絡資訊。">
         <FormField
           label="帳號名稱"
           id="user-account-name"
@@ -406,11 +406,11 @@ export default function UserForm({
             disabled={isExternalCollaborator === true}
             type="checkbox"
           />
-          指派系統管理者權限
+          授予系統管理員身分
         </label>
       </FormGroup>
       <FormSubmitButton className="btn-primary" disabled={saving}>
-        {saving ? '建立中…' : '新增帳號'}
+        {saving ? '新增中…' : '新增人員'}
       </FormSubmitButton>
     </Form>
   )

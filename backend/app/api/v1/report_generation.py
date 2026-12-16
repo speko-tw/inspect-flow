@@ -1,0 +1,186 @@
+"""R2 API：一次產製及預覽 DOCX／PDF 下載。"""
+
+from __future__ import annotations
+
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy.orm import Session
+
+from app.api.errors import APIError, ErrorCode
+from app.auth.access import require_project_permission
+from app.auth.dependencies import get_db
+from app.models import Report, User
+from app.services.report_generation import (
+    GenerationFailure,
+    generate_report,
+    recover_expired_attempts,
+)
+from app.storage import LocalStorage, get_storage_settings
+
+router = APIRouter(tags=["report-generation"])
+_EDIT = require_project_permission("project_inspection_item.edit")
+_DB = Depends(get_db, scope="function")
+_USER = Depends(_EDIT, scope="function")
+
+
+class SelectionEntry(BaseModel):
+    """RPT-R03：產製請求中的單一來源勾選。"""
+
+    model_config = ConfigDict(extra="forbid")
+    selection_type: Literal[
+        "inspection_item",
+        "inspection_point",
+        "result",
+        "measurement",
+        "evidence",
+        "evidence_caption",
+    ]
+    source_record_id: UUID
+    selected: StrictBool
+
+
+# 單一請求的勾選筆數上限：一個查核項目連同項次、結果、量測、照片與註記
+# 約 10～30 筆，1 萬筆可涵蓋數百個項目；再大的請求多半是誤用，
+# 在進入資料庫查詢與快照之前就擋下。
+MAX_SELECTIONS = 10_000
+
+
+class GenerateReportBody(BaseModel):
+    """R2 一次產製只接受已確認的來源選取，不接受自訂樣板。"""
+
+    model_config = ConfigDict(extra="forbid")
+    selections: list[SelectionEntry] = Field(max_length=MAX_SELECTIONS)
+
+
+@router.post(
+    "/projects/{project_id}/reports:generate",
+    status_code=201,
+    response_model=None,
+)
+def generate_project_report(
+    project_id: UUID,
+    body: GenerateReportBody,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict | JSONResponse:
+    """R2：每次產製建立新 Report、attempt 與兩份預覽檔。"""
+    storage = LocalStorage(get_storage_settings().root)
+    result = generate_report(
+        db,
+        storage,
+        project_id=project_id,
+        actor_id=user.id,
+        selections=[item.model_dump() for item in body.selections],
+    )
+    if isinstance(result, GenerationFailure):
+        return JSONResponse(
+            status_code=result.status_code,
+            content={
+                "error": {
+                    "code": result.error_code.value,
+                    "details": result.details,
+                }
+            },
+            headers=result.headers,
+        )
+    result["downloads"] = {
+        extension: (
+            f"/api/v1/projects/{project_id}/reports/{result['report_id']}"
+            f"/preview.{extension}"
+        )
+        for extension in ("docx", "pdf")
+    }
+    return result
+
+
+def _preview_response(
+    db: Session,
+    storage: LocalStorage,
+    *,
+    project_id: UUID,
+    report_id: UUID,
+    actor_id: UUID,
+    extension: Literal["docx", "pdf"],
+) -> Response:
+    """只從該專案報告已提交的預覽鍵讀取檔案。"""
+    report = db.get(Report, report_id)
+    if report is None or report.project_id != project_id:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    # 讀取時順手回收已過 lease 的卡死產製，讓狀態回到可重試的起始狀態。
+    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    report = db.get(Report, report_id)
+    if report is None:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    key_value = (
+        report.preview_docx_storage_key
+        if extension == "docx"
+        else report.preview_pdf_storage_key
+    )
+    if report.status != "PENDING_ISSUE" or not key_value:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    try:
+        key = UUID(key_value)
+        with storage.open(key) as source:
+            content = source.read()
+    except (ValueError, OSError) as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    media_type = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if extension == "docx"
+        else "application/pdf"
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'inline; filename="report-{report.id}-preview.{extension}"'
+            ),
+            # 與 evidence_read 一致：不讓瀏覽器猜測內容型別。
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/projects/{project_id}/reports/{report_id}/preview.docx",
+)
+def download_preview_docx(
+    project_id: UUID,
+    report_id: UUID,
+    db: Session = _DB,
+    user: User = _USER,
+) -> Response:
+    """下載或預覽報告 DOCX。"""
+    return _preview_response(
+        db,
+        LocalStorage(get_storage_settings().root),
+        project_id=project_id,
+        report_id=report_id,
+        actor_id=user.id,
+        extension="docx",
+    )
+
+
+@router.get(
+    "/projects/{project_id}/reports/{report_id}/preview.pdf",
+)
+def download_preview_pdf(
+    project_id: UUID,
+    report_id: UUID,
+    db: Session = _DB,
+    user: User = _USER,
+) -> Response:
+    """下載或預覽報告 PDF。"""
+    return _preview_response(
+        db,
+        LocalStorage(get_storage_settings().root),
+        project_id=project_id,
+        report_id=report_id,
+        actor_id=user.id,
+        extension="pdf",
+    )

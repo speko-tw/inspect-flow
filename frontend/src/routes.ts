@@ -70,6 +70,11 @@ export const ROUTES = {
     title: PAGE_TITLES.personalSettings,
     permission: 'authenticated',
   },
+  welcome: {
+    path: '/welcome',
+    title: PAGE_TITLES.welcome,
+    permission: 'authenticated',
+  },
   adminShell: {
     path: '/*',
     title: PAGE_TITLES.admin,
@@ -82,7 +87,7 @@ export const ROUTES = {
   },
   adminAccountNew: {
     path: '/accounts/new',
-    title: '新增帳號',
+    title: PAGE_TITLES.personNew,
     permission: 'admin-only',
   },
   adminPeople: {
@@ -129,6 +134,11 @@ export const ROUTES = {
   adminProjects: {
     path: '/projects',
     title: PAGE_TITLES.projects,
+    permission: 'project-list-access',
+  },
+  projectListManage: {
+    path: '/projects/manage',
+    title: '專案管理',
     permission: 'project-list-access',
   },
   projectNew: {
@@ -224,6 +234,12 @@ export const ROUTES = {
     title: PAGE_TITLES.projectZoneNew,
     permission: 'project-access',
   },
+  // IP-R34：不經範本庫直接新增；靜態段須排在 :itemId 之前比對。
+  projectItemNew: {
+    path: '/projects/:projectId/inspection-items/new',
+    title: PAGE_TITLES.projectItemNew,
+    permission: 'project-access',
+  },
   projectInspectionTemplates: {
     path: '/projects/:projectId/inspection-items/templates',
     title: PAGE_TITLES.templates,
@@ -236,7 +252,7 @@ export const ROUTES = {
   },
   projectPlanNew: {
     path: '/projects/:projectId/planning/new',
-    title: '建立計畫',
+    title: '新增查核計畫',
     permission: 'project-access',
   },
   projectPlan: {
@@ -262,6 +278,11 @@ export const ROUTES = {
   projectProgress: {
     path: '/projects/:projectId/progress',
     title: PAGE_TITLES.projectProgress,
+    permission: 'project-access',
+  },
+  projectReports: {
+    path: '/projects/:projectId/reports',
+    title: PAGE_TITLES.projectReports,
     permission: 'project-access',
   },
   projectProgressTask: {
@@ -359,6 +380,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.supportFaq, end: true },
   { route: ROUTES.support, end: true },
   { route: ROUTES.mySuggestions, end: false },
+  { route: ROUTES.welcome, end: true },
   { route: ROUTES.settings, end: false },
   { route: ROUTES.dashboardTask, end: true },
   { route: ROUTES.dashboardTasks, end: true },
@@ -375,8 +397,10 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.adminRoles, end: false },
   { route: ROUTES.adminAuditLogs, end: false },
   { route: ROUTES.projectInspectionTemplates, end: true },
+  { route: ROUTES.projectItemNew, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
+  { route: ROUTES.projectReports, end: true },
   { route: ROUTES.projectPlanNew, end: true },
   { route: ROUTES.projectTaskNew, end: true },
   { route: ROUTES.projectTaskEdit, end: true },
@@ -392,6 +416,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectZoneNew, end: true },
   { route: ROUTES.projectMembers, end: true },
   { route: ROUTES.projectNew, end: true },
+  { route: ROUTES.projectListManage, end: true },
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
   { route: ROUTES.templateSaveFromProject, end: true },

@@ -18,11 +18,11 @@ InspectFlow 是**工程查核系統**，涵蓋施工查驗、材料設備（進�
 | 承攬施工方 | 一級：自主檢查 | 自主檢查表 | 近期以這類案子居多；試營運先用它驗證，報表格式先做自主檢查表。 |
 | 監造方 | 二級：抽查（驗），主體包含主辦機關、PCM 與監造單位 | 抽查（驗）紀錄表 | 用同一套範本機制，之後補。 |
 
-MVP 核心是本公司人員自己的查核流程（內業派工、現場查核、拍照、出報表），與層級無關。對方人員以外部協作人員加入專案：承攬案由主辦機關、PCM 或監造單位的人員進來抽查（驗）；監造案由廠商進來填自主檢查（見 [權限模型](07-permission-model.md)）。報表的層級依任務的檢查層級決定，表單類別（施工、材料設備、設備運轉測試）預設依查核項目帶入。
+MVP 核心是本公司人員自己的查核流程（內業派工、現場查核、拍照、出報表），與層級無關。其他公司的人員以成員身分加入專案：承攬案由主辦機關、PCM 或監造單位的人員進來抽查（驗）；監造案由廠商進來填自主檢查（見 [權限模型](07-permission-model.md)）。報表的層級依任務的檢查層級決定，表單類別（施工、材料設備、設備運轉測試）預設依查核項目帶入。
 
-檢查時機與停留點，MVP 不做，之後再加；缺失改善追蹤（[#76](https://github.com/speko-tw/inspect-flow/issues/76)，0.7.x）與簽認（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.8.x）另有版本處理。
+檢查時機與停留點，MVP 不做，之後再加；缺失改善追蹤（[#76](https://github.com/speko-tw/inspect-flow/issues/76)，0.7.x）與簽認（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.7.x）另有版本處理。
 
-主管總覽顯示查核計畫的「查核逾期」與未設日期計畫；預定查完日選填、不從專案工期推算，只顯示、不通知、不表示施工進度（依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；[KD-74](03-decisions-and-stack.md#kd-74)）。
+跨專案管理台顯示查核計畫的「查核逾期」與未設日期計畫；預定查完日選填、不從專案工期推算，只顯示、不通知、不表示施工進度（依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；[KD-74](03-decisions-and-stack.md#kd-74)）。
 
 `Dashboard` 用來監控；DOCX／PDF 才是正式交付與歸檔產物（依據：架構基準 §20.1、§20.22）。Pilot 還要驗證現場操作、排程、網路、容量、備份與報告產製時間（依據：架構基準 §31）。
 
@@ -41,38 +41,36 @@ MVP 核心是本公司人員自己的查核流程（內業派工、現場查核�
 
 ## 服務對象
 
-系統內部角色與後台／現場的職責分工（依據：架構基準 §6.1–6.2）如下：
+人員加入專案、取得一個角色，就決定能看與能做什麼。管理權分開授予，只處理管理事務，不給專案照片與查核結果；系統管理員例外（依據：負責人 2026-12-13 指示，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)、[KD-78](03-decisions-and-stack.md#kd-78)）。
 
-| 角色 | 職責 |
+| 身分或能力 | 職責 |
 |---|---|
-| 系統管理者（Admin，人員身上的開關，不是角色） | 管理系統設定、人員、公司、角色定義、模組權限與委派；可直接查看、修改所有專案（依據：負責人決定（#63，2026-09-26）；取代架構基準 §17 的範例矩陣，見 [KD-24](03-decisions-and-stack.md#kd-24)）。 |
-| 專案角色（可自訂，掛在專案成員上） | 依指派的角色決定在該專案能做什麼，例如建立計畫與任務、派出任務、指派現場工程師、監看進度，或唯讀存取；一個人在同一專案可同時擁有多個角色，權限加總（依據：負責人決定（#63，2026-09-26）；取代架構基準 §17 的範例矩陣，見 [KD-26](03-decisions-and-stack.md#kd-26)、[KD-27](03-decisions-and-stack.md#kd-27)）。 |
-| 範本模組管理權限（模組權限「管理範本庫」） | 範本模組的模組權限，逐人勾選，由 Admin 或被委派管理範本模組的人授予；具此權限的人可維護範本庫，包含跨專案瀏覽查核項目並存成範本，但不因此取得任何專案內的查核權限；Admin 擁有全部權限。範本建議與審核排入 0.6.x，由可編輯專案項目者提議、範本管理權者審核，待審數量與個人清單呈現結果，不另通知（[#314 裁定](https://github.com/speko-tw/inspect-flow/issues/314#issuecomment-6231392325)）（依據：負責人裁定（[#538](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09），沿用 #313 的範本管理行為；見 [KD-49](03-decisions-and-stack.md#kd-49)、[KD-69](03-decisions-and-stack.md#kd-69)、[權限表](07-permission-model.md#permission-table)）。 |
-| 現場工程師（Inspector / Field Engineer） | 查看今日指派任務，依要求拍照、填寫必要說明，並將任務標記完成；屬於現場查核這類專案角色的典型職責（依據：架構基準 §6.1）。 |
+| 專案查閱人員 | 看專案進度、計畫、項目、成員、範本、目前有效的照片與結果。 |
+| 專案查核人員 | 包含查閱能力，並可拍照、填結果、更正及查看歷次紀錄；可處理同專案任何任務。 |
+| 專案工程師 | 包含查核能力，並可規劃項目與分區、新增計畫及任務並派出、內業編修、修改專案資料、套用範本及提出範本建議。 |
+| 專案經理 | 包含工程師能力，並可管理成員、交接經理及結案封存、恢復專案。 |
+| 人員管理、跨專案管理、範本管理 | 系統管理員分別授予的管理權，可多項；只處理各自事務，不取得專案內容。 |
+| 系統管理員 | 可管理全系統並查看所有專案內容；重設臨時密碼、授予管理權及查看操作紀錄只限此身分。 |
 
-系統採兩層權限模型：第 1 層是人員模組的逐人模組權限（專案、查核、範本等模組各自的「可使用」與管理類權限，範圍是全公司），第 2 層是專案角色（只存在專案內，指派給某人在某專案，是專案內動作權限的套餐）；系統不設全公司角色。專案外的事只看模組權限，專案內的事兩層都要通過，Admin 兩層都放行；模組權限不會自動給專案內的查核權限，人員必須先是專案成員並被指派專案角色。模組權限可由 Admin 或被委派管理該模組的人授予。模組邊界單向：專案模組做權限判斷時只向人員模組問「他是誰、帳號有效嗎、是不是系統管理者、有沒有模組權限 X」。完整權限表見 [07-permission-model.md](07-permission-model.md#permission-table)，決策與裁定見 [KD-69](03-decisions-and-stack.md#kd-69)。
+完整邊界見 [權限模型](07-permission-model.md)；用語依 [用詞表](04-glossary.md#terminology)。
 
-### 人員、公司與權限的實體關係
+### 人員、公司與成員的關係
 
 ```mermaid
 flowchart LR
-  Company["Company（公司）"] -.->|可選，最多一家| User["User（人員）"]
-  User -->|一人可掛多筆| ProjectMember["ProjectMember（專案成員）"]
-  Project["Project（專案）"] -->|一專案多筆成員| ProjectMember
-  Role["Role（專案角色）"] -.->|一筆成員可掛多個角色，權限加總| ProjectMember
-  User -.->|is_admin 開關，不經 Role| Admin["系統管理者權限"]
-  User -.->|逐人勾選，範圍是全公司| ModulePermission["模組權限（專案、查核、範本等模組）"]
+  Company["公司"] -.->|可選，最多一家| Person["人員"]
+  Person -->|加入專案| Member["成員"]
+  Project["專案"] --> Member
+  Role["四個固定角色"] -->|每位成員一個| Member
+  Person -.->|系統管理員分別授予| Management["三種管理權：管事務，不給內容"]
+  Person -.->|全系統例外| Admin["系統管理員"]
 ```
 
-- `User` 不一定屬於 `Company`，最多連結一家：`Company` 與 `User` 是一對多、且為可選；本系統帳號的公司可隨時修改，外部帳號以外部來源為準、不能在系統內修改。沒有公司的人也能加入專案、被指派角色，專案角色跟著人、不跟著公司。見 [KD-23](03-decisions-and-stack.md#kd-23)、[KD-46](03-decisions-and-stack.md#kd-46)（依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29））。
-- `ProjectMember` 是 `User`、`Project`、`Role` 三者的關聯實體：同一人在同一 `Project` 下可掛多個 `Role`，權限加總，見 [KD-27](03-decisions-and-stack.md#kd-27)。
-- `Role` 全系統共用一份清單，可自訂、可刪除，修改時立即影響所有持有者，見 [KD-26](03-decisions-and-stack.md#kd-26)。
-- 系統管理者（`is_admin`）是 `User` 身上的開關，不透過 `Role` 授予，見 [KD-24](03-decisions-and-stack.md#kd-24)。內建 `admin` 代表系統本身，不屬於任何公司、永遠是系統管理者，見 [KD-44](03-decisions-and-stack.md#kd-44)。
-- 模組權限（全公司範圍）逐人勾選，不經 `Role`，且不會自動給專案內的動作權限；專案內動作由 `ProjectMember` 上的 `Role` 決定。Admin 可委派他人管理某個模組的權限，見 [KD-69](03-decisions-and-stack.md#kd-69)。
+公司供辨識與提醒，不阻擋加入；新進人員在加入專案或獲管理權前看不到工作資料。加入成員直接生效，每個專案至少保留一位啟用中的專案經理；交接使用「轉移專案經理」（依據：[KD-78](03-decisions-and-stack.md#kd-78)）。
 
-除了系統內部角色之外，正式報告（DOCX／PDF）另有一群**文件收受方**：業主、監造單位、品管、政府標案審查方，以及文件歸檔／管理系統，他們不一定是系統的登入使用者，而是報告的閱讀與簽核對象 （依據：架構基準 §20.1、§20.12–20.13）。設計現場與後台流程時，需要區分「誰是系統使用者」與「誰只是最終文件的收受者」。
+除了系統內部角色之外，正式報告（DOCX／PDF）另有一群**文件收受方**：業主、監造單位、品管、政府標案審查方，以及文件歸檔／管理系統，他們不一定是系統的登入人員，而是報告的閱讀與簽核對象 （依據：架構基準 §20.1、§20.12–20.13）。設計現場與後台流程時，需要區分「誰是系統人員」與「誰只是最終文件的收受者」。
 
-InspectFlow 的管理介面與現場介面共用單一 React application，依路由群組拆分程式碼，且入口與登入落點依帳號有效權限決定；使用者畫面不以 `/admin/*` 或 `/field/*` 網址前綴區分（路由方向見 [KD-12](03-decisions-and-stack.md#kd-12) 與 [ADM-R50](../specs/admin-dashboard/spec.md#需求)）。
+InspectFlow 的管理介面與現場介面共用單一 React application，依路由群組拆分程式碼，且入口與登入落點依帳號有效權限決定；人員畫面不以 `/admin/*` 或 `/field/*` 網址前綴區分（路由方向見 [KD-12](03-decisions-and-stack.md#kd-12) 與 [ADM-R50](../specs/admin-dashboard/spec.md#需求)）。
 
 ## 查核生命週期
 
@@ -99,13 +97,15 @@ flowchart LR
 第一階段的目標是完成一個完整閉環，不是打造大平台（依據：架構基準 §1）。下列 Phase 1～10 依 Milestone 路線圖與負責人裁定對齊；架構基準 §30 提供 MVP 功能範圍與原開發階段的參考：
 
 - **Phase 1 — Core Foundation（核心基礎）**：Repository 骨架、健康檢查、CI、後端／前端基礎、API 慣例、SQLAlchemy + Alembic + SQLite、`User`、`Company`、`Project` 與共用基礎。
-- **Phase 2 — Identity & Access（身分與存取）**：登入 / 登出 / 目前使用者、角色、權限與存取檢查。
+- **Phase 2 — Identity & Access（身分與存取）**：登入 / 登出 / 目前人員、角色、權限與存取檢查。
 - **Phase 3 — Template System**：範本庫（獨立於專案、套用即複製、範本不版本化，見 [KD-03](03-decisions-and-stack.md#kd-03)、[KD-47](03-decisions-and-stack.md#kd-47)）、`Template`、`TemplateItem`、`EvidenceRequirement`；範本只存結構、分類固定兩層（[KD-48](03-decisions-and-stack.md#kd-48)）、檢查標準分文字與數值兩種（[KD-52](03-decisions-and-stack.md#kd-52)）。
 - **Phase 4 — Inspection Planning**：`InspectionPlan`、`InspectionTask`、任務需求快照；查驗項目與查驗點由內業事先給定，MVP 不以間距（interval）自動切分任務為必要流程（見 [KD-36](03-decisions-and-stack.md#kd-36)）。
 - **Phase 5 — Field UI & Admin Dashboard（現場介面與管理後台）**：今日任務、任務詳情、證據檢查清單、狀態；後台交付原定的今日工作量、完成數、完成率、專案進度、工程師進度、唯讀總覽、管理畫面及 Dashboard 查詢 API。完成數與完成率於 0.5.x 依 Task 狀態計算，0.7.x 完成驗證上線後，同一指標改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)）；沒有其他需依證據或伺服器完成驗證才得出的指標。
 - **Phase 6 — Evidence（證據）**：拍照、現場編修並確認產生現場版、上傳、內業加工產生內業版（內業之後編修直接更新內業版本身，不另存新版本）、儲存、Evidence 紀錄（見 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-61](03-decisions-and-stack.md#kd-61)）。
-- **Phase 7 — Completion Validation（完成驗證）**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不因完成驗證另拆儀表板指標；另依 [KD-74](03-decisions-and-stack.md#kd-74) 顯示查核計畫逾期及未設日期資訊，只顯示、不通知、不碰施工進度；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。
-- **Phase 8 — Formal Report Delivery**：Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。MVP 簽名欄留白並列印後親筆簽名，角色由樣板決定（[KD-76](03-decisions-and-stack.md#kd-76)；其他簽核流程仍待另行裁定）（依據：架構基準 §15、§20.12）。
+- **Phase 7 — Completion Validation、權限改版與報告交付**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不因完成驗證另拆儀表板指標；另依 [KD-74](03-decisions-and-stack.md#kd-74) 顯示查核計畫逾期及未設日期資訊，只顯示、不通知、不碰施工進度；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。 權限改版（[KD-78](03-decisions-and-stack.md#kd-78)）與專案報告產生並列近期最優先，依 [負責人指示](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7675303946)。
+
+  報告交付包含 Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。MVP 簽名欄留白並列印後親筆簽名，角色由樣板決定（[KD-76](03-decisions-and-stack.md#kd-76)；其他簽核流程仍待另行裁定）（依據：架構基準 §15、§20.12）。
+- **Phase 8 — Formal Report Delivery**：專案報告產生與治理已依負責人指示提前併入 Phase 7／0.7.x，本階段不重複排入；範圍與來源見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)。
 
 - **Phase 9 — Pilot Deployment**：客戶伺服器部署與上線已依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。Docker 試用部署已提前在 0.6.x（#758）落地：單一 Linux 主機、Docker Compose、持久化儲存；瀏覽器經主機反向代理 HTTPS 連入，代理以 HTTP 轉送同時提供前端與 API 的單一容器（見 [KD-09](03-decisions-and-stack.md#kd-09)）。
 - **Phase 10 — Pilot Hardening & Release Readiness（試營運強化與發布整備）**：依試營運回饋修正問題，強化效能、資安與維運，驗證相容性、備份／還原及報告正確性，完成發布整備。
@@ -118,7 +118,7 @@ Phase N 對應哪個 Milestone、各 Phase 的能力範圍，以[版本路線圖
 
 ### MVP 的證據類型邊界
 
-MVP 的佐證**只收照片**；額外文件拍照並以照片註記說明，報告功能（0.8.x）再提供「補充文件」區；文件、量測數值、簽名、影片等類型未來可能擴充，由負責人在有需要時裁定（依據：負責人裁定（[#88 留言](https://github.com/speko-tw/inspect-flow/issues/88#issuecomment-5956040233)，2026-10-02），見 [KD-53](03-decisions-and-stack.md#kd-53)；架構基準 §12.6 暫定的 `PHOTO`／`TEXT` 不採用）。不建立 `TEXT` 類型是規格設計（TPL-Q4，非負責人裁定），見 KD-53。
+MVP 的佐證**只收照片**；額外文件拍照並以照片註記說明，報告功能（0.7.x）再提供「補充文件」區；文件、量測數值、簽名、影片等類型未來可能擴充，由負責人在有需要時裁定（依據：負責人裁定（[#88 留言](https://github.com/speko-tw/inspect-flow/issues/88#issuecomment-5956040233)，2026-10-02），見 [KD-53](03-decisions-and-stack.md#kd-53)；架構基準 §12.6 暫定的 `PHOTO`／`TEXT` 不採用）。不建立 `TEXT` 類型是規格設計（TPL-Q4，非負責人裁定），見 KD-53。
 
 ### 目前的運作前提（屬第一階段基準，非永久限制）
 
@@ -223,7 +223,7 @@ flowchart LR
 依據：架構基準 §2.3、§13.1–13.3
 
 - 照片實體檔案永遠不進關聯式資料庫；資料庫只存 metadata 與 `storage_key`（見 [PR-02](02-principles.md#pr-02)）。
-- `storage_key` 由後端以 Evidence 的 UUID 產生，不用使用者原始檔名。
+- `storage_key` 由後端以 Evidence 的 UUID 產生，不用人員原始檔名。
 - 具體儲存鍵路徑格式尚未統一，見 [04-glossary.md](04-glossary.md) `storage_key` 條目。
 
 ### 報表產製管線
@@ -242,7 +242,7 @@ flowchart LR
 
 - 報表資料由後端重新組裝，前端不拼正式文件（見 [PR-06](02-principles.md#pr-06)）。
 - DOCX 與 PDF 共用同一份 Report View Model，確保兩種格式內容一致。
-- 正式環境採用 LibreOffice Headless 並隨 Docker 部署，0.8.x 實測、0.9.x 上線前複核（[PDF 轉換](03-decisions-and-stack.md#stack-report-pdf)）。
+- 正式環境採用 LibreOffice Headless 並隨 Docker 部署，隨 0.7.x 報告功能實測、上線前複核（[PDF 轉換](03-decisions-and-stack.md#stack-report-pdf)）。
 
 ### 主要實體關係
 

@@ -377,7 +377,16 @@ class TestDomAc45BackfillOnExistingData:
             "logo_key",
             "logo_digest",
         }
-        assert columns == old_company_columns | report_profile_columns
+        # DOM-R48、R80（#1034）：廠商代碼、ERP 廠商代號與備註。
+        vendor_columns = {"vendor_code", "erp_vendor_code", "remarks"}
+        # DOM-R91（#1088）：新 head 的公司表另含純文字承接工項。
+        work_scope_columns = {"work_scope"}
+        assert columns == (
+            old_company_columns
+            | report_profile_columns
+            | vendor_columns
+            | work_scope_columns
+        )
 
 
 class TestDomQ9BackfillRules:

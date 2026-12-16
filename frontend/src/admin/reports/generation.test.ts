@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+
+import { HttpError } from '../../http'
+import type { ReportPreviewItem } from './api'
+import {
+  buildSelections,
+  describeGenerationError,
+  photoLabels,
+} from './generation'
+
+const item = {
+  id: 'item-1',
+  title: '給水管試壓',
+  points: [
+    {
+      id: 'p1',
+      sequence: 1,
+      result_id: 'r1',
+      measurement_ids: ['m1', 'm2'],
+    },
+    { id: 'p2', sequence: 2, result_id: null, measurement_ids: [] },
+  ],
+  photos: [
+    { id: 'overview', overview: true, point_ids: [] },
+    { id: 'linked', overview: false, point_ids: ['p2'] },
+    // 沒連到項次的非總覽照片：後端會整批 422，所以不能送。
+    { id: 'unlinked', overview: false, point_ids: [] },
+    { id: 'stray', overview: false, point_ids: ['other-item-point'] },
+  ],
+} as unknown as ReportPreviewItem
+
+describe('buildSelections', () => {
+  it('selects the item, all points, results, measurements and usable photos', () => {
+    expect(
+      buildSelections([item]).map((entry) => [
+        entry.selection_type,
+        entry.source_record_id,
+      ]),
+    ).toEqual([
+      ['inspection_item', 'item-1'],
+      ['inspection_point', 'p1'],
+      ['result', 'r1'],
+      ['measurement', 'm1'],
+      ['measurement', 'm2'],
+      ['inspection_point', 'p2'],
+      ['evidence', 'overview'],
+      ['evidence', 'linked'],
+    ])
+    expect(buildSelections([item]).every((entry) => entry.selected)).toBe(true)
+  })
+})
+
+describe('photoLabels', () => {
+  it('names photos by item and where they belong', () => {
+    const labels = photoLabels([item])
+    expect(labels.get('overview')).toBe('給水管試壓：總覽照片')
+    expect(labels.get('linked')).toBe('給水管試壓：項次 2 的照片')
+    expect(labels.get('unlinked')).toBe('給水管試壓：照片')
+  })
+})
+
+describe('describeGenerationError', () => {
+  const labels = new Map<string, string>()
+
+  it('treats a non-HTTP failure as a network problem', () => {
+    expect(describeGenerationError(new TypeError('x'), labels).message).toBe(
+      '無法連線到伺服器，請稍後再試。',
+    )
+  })
+
+  it('does not promise a wait time the server did not give', () => {
+    const error = new HttpError(429, 'report.generation_busy')
+    expect(describeGenerationError(error, labels).message).toContain(
+      '請稍等一會兒',
+    )
+  })
+
+  it('shows API detail strings for other 422 and 409 failures', () => {
+    expect(
+      describeGenerationError(
+        new HttpError(422, 'request.validation_failed', [
+          '不同檢查層級不可混合，請另建報告。',
+        ]),
+        labels,
+      ).message,
+    ).toBe('不同檢查層級不可混合，請另建報告。')
+    expect(
+      describeGenerationError(
+        new HttpError(409, 'request.validation_failed'),
+        labels,
+      ).message,
+    ).toContain('重新整理後再選一次')
+  })
+
+  it('falls back to the shared server error for an unknown 503 code', () => {
+    expect(
+      describeGenerationError(
+        new HttpError(503, 'server.temporarily_unavailable', { code: 'X' }),
+        labels,
+      ).message,
+    ).toBe('伺服器暫時無法處理，請稍後再試。')
+  })
+})

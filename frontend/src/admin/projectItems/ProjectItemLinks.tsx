@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
-import { canManageTemplateLibrary } from '../../auth/landing'
-import { useCurrentUser } from '../../auth/useCurrentUser'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { errorDetailStrings, httpErrorMessage, isForbidden } from '../../http'
+import { ROUTES } from '../../routes'
+import { Notice } from '../../ui/Notice'
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import {
-  ProjectSuggestionLink,
-  ProposeSuggestion,
-} from '../templates/suggestions'
+import { ProjectSuggestionLink } from '../templates/suggestions'
+import { DataTable, EmptyState, Tag } from '../../components'
 import { revealElement } from '../../ui/reveal'
 import { ManagementApiError } from '../api'
 import {
@@ -23,6 +21,7 @@ import {
   type ProjectItemsLocationState,
 } from './templateSaveNotice'
 import './ProjectItemLinks.css'
+import '../projects/ProjectCards.css'
 
 /**
  * 依 ADM-R17 列出專案查核項目；只有編輯權限者顯示修改入口。
@@ -37,7 +36,6 @@ export default function ProjectItemLinks({
 }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user } = useCurrentUser()
   const [items, setItems] = useState<ProjectItemListData[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -52,7 +50,6 @@ export default function ProjectItemLinks({
   const activationAlert = useRef<HTMLParagraphElement | null>(null)
   const [notice, setNotice] = useState('')
   // 提出建議成功後遞增，讓「我的範本建議（本案共 N 件）」重讀件數。
-  const [suggestionRefresh, setSuggestionRefresh] = useState(0)
 
   const savedNotice = useRef<HTMLParagraphElement | null>(null)
   const deleteTrigger = useRef<HTMLButtonElement | null>(null)
@@ -81,7 +78,6 @@ export default function ProjectItemLinks({
       : [],
   )
   const canEdit = viewerPermissions.includes('project_inspection_item.edit')
-  const canManageTemplates = canManageTemplateLibrary(user)
   const isInUse = (deleting?.task_count ?? 0) > 0
   const deleteAlert = useRef<HTMLParagraphElement | null>(null)
 
@@ -150,7 +146,6 @@ export default function ProjectItemLinks({
       setItems((current) => current.filter((item) => item.id !== deleting.id))
       setNotice(`已刪除「${deleting.title}」。`)
       setDeleting(null)
-      heading.current?.focus()
     } catch (caught) {
       // #435：任務數由後端持鎖後計算，不能信任列表載入時的引用狀況。
       if (
@@ -204,7 +199,6 @@ export default function ProjectItemLinks({
       )
       setActivation(null)
       setDeleting(null)
-      heading.current?.focus()
     } catch (caught) {
       setActivationError(
         httpErrorMessage(caught, {
@@ -259,206 +253,234 @@ export default function ProjectItemLinks({
 
   return (
     <section aria-labelledby="project-items-heading">
-      <h2 id="project-items-heading" ref={heading} tabIndex={-1}>
-        專案查核項目
-      </h2>
-      {canEdit && (
-        <Link
-          className="btn btn-primary"
-          to={`/projects/${projectId}/inspection-items/templates`}
-        >
-          從範本新增查核項目
-        </Link>
-      )}
-      {canEdit && (
-        <ProjectSuggestionLink
-          projectId={projectId}
-          refreshKey={suggestionRefresh}
-        />
-      )}
-      {canEdit && !canManageTemplates && (
-        <p className="project-item-template-hint">
-          要把項目存回範本庫，需要「管理範本庫」功能，請找系統管理者開通。
-        </p>
-      )}
-      {notice && (
-        <p className="notice-success" role="status">
-          {notice}
-        </p>
-      )}
-      {loading && <p>載入中…</p>}
+      <div className="project-page-heading">
+        <h2 id="project-items-heading" ref={heading} tabIndex={-1}>
+          專案查核項目
+        </h2>
+        <div className="card-actions">
+          {viewerPermissions.includes('project_zone.read') && (
+            <Link
+              className="btn"
+              to={ROUTES.projectZones.path.replace(':projectId', projectId)}
+            >
+              分區
+            </Link>
+          )}
+          {canEdit && (
+            <Link
+              className="btn btn-primary"
+              to={ROUTES.projectItemNew.path.replace(':projectId', projectId)}
+            >
+              新增查核項目
+            </Link>
+          )}
+          {canEdit && (
+            <Link
+              className="btn"
+              to={`/projects/${projectId}/inspection-items/templates`}
+            >
+              從範本新增查核項目
+            </Link>
+          )}
+          {canEdit && (
+            <ProjectSuggestionLink projectId={projectId} refreshKey={0} />
+          )}
+        </div>
+      </div>{' '}
+      {notice && <Notice focusResult>{notice}</Notice>}
+      {loading && <EmptyState kind="loading" subject="查核項目" />}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && activeItems.length === 0 && (
-        <p>
-          {inactiveItems.length > 0
-            ? '目前沒有啟用的查核項目。'
-            : '目前沒有查核項目。'}
-        </p>
+        <EmptyState
+          kind="empty"
+          subject="啟用的查核項目"
+          description={
+            inactiveItems.length > 0
+              ? '已停用的項目可在下方清單恢復。'
+              : '使用上方入口新增查核項目，或從範本新增。'
+          }
+        />
       )}
       {activeItems.length > 0 && (
-        <ul className="project-item-list">
-          {activeItems.map((item) => (
-            <li key={item.id}>
-              {highlightedItemIds.has(item.id) && (
-                <p
-                  className="project-item-applied-notice notice-success"
-                  role="status"
-                >
-                  剛套用
-                </p>
-              )}
-              {saveResult?.savedFromItemId === item.id && (
-                <p className="notice-success" ref={savedNotice} role="status">
-                  已將「{saveResult.savedTemplateTitle}」存為範本。{' '}
-                  <Link
-                    to="/templates"
-                    state={{
-                      savedTemplateId: saveResult.savedTemplateId,
-                      savedCategoryId: saveResult.savedCategoryId,
-                      savedSystemId: saveResult.savedSystemId,
-                    }}
-                  >
-                    到範本庫查看
-                  </Link>
-                </p>
-              )}
-              <div className="project-item-title">
-                <strong>{item.title}</strong>
-                {canEdit &&
-                  item.task_count !== null &&
-                  item.task_count > 0 && (
-                    <span className="project-item-usage">
-                      使用中（{item.task_count} 個任務）
-                    </span>
-                  )}
-              </div>
-              <p>{item.inspection_points.length} 個查核項次</p>
-              <p>來源範本：{item.source_template_name}</p>
-              <p>
-                來源分類／系統：{' '}
-                {item.source_category_name && item.source_system_name
-                  ? `${item.source_category_name} / ${item.source_system_name}`
-                  : '未記錄'}
-              </p>
-              <time
-                className="project-item-applied-time"
-                dateTime={item.applied_at}
-              >
-                套用時間：{formatAppliedAt(item.applied_at)}
-              </time>
-              <div className="project-item-actions">
-                <Link
-                  aria-label={`${canEdit ? '修改' : '檢視'}「${item.title}」`}
-                  className="btn btn-sm"
-                  to={`/projects/${projectId}/inspection-items/${item.id}`}
-                >
-                  {canEdit ? '修改' : '檢視'}
-                </Link>
-                {canEdit && (
-                  <ProposeSuggestion
-                    itemId={item.id}
-                    itemTitle={item.title}
-                    onProposed={() => setSuggestionRefresh((n) => n + 1)}
-                    projectId={projectId}
-                  />
-                )}
-                {canManageTemplates && (
-                  <Link
-                    aria-label={`將「${item.title}」存為範本`}
-                    className="btn btn-sm"
-                    state={{ saveItemId: item.id }}
-                    to={`/projects/${projectId}/inspection-items/templates`}
-                  >
-                    存為範本
-                  </Link>
-                )}
-                {canEdit && (
-                  <button
-                    aria-label={`刪除「${item.title}」`}
-                    className="btn btn-sm btn-danger-outline"
-                    disabled={busy}
-                    onClick={(event) => {
-                      deleteTrigger.current = event.currentTarget
-                      setDeleting(item)
-                      setActivation(null)
-                      setActivationError('')
-                      setSaveResult(null)
-                      setDeleteError(
-                        (item.task_count ?? 0) > 0
-                          ? blockedDeleteMessage(item.task_count ?? 0)
-                          : '',
-                      )
-                      setNotice('')
-                    }}
-                    type="button"
-                  >
-                    刪除
-                  </button>
-                )}
-              </div>
-              {deleting?.id === item.id && isInUse && !activation && (
-                <div
-                  aria-label="無法刪除查核項目"
-                  className="project-item-delete-blocked"
-                  role="group"
-                >
-                  <p ref={deleteAlert} role="alert" tabIndex={-1}>
-                    {deleteError || blockedDeleteMessage(item.task_count ?? 0)}
-                  </p>
-                  <div className="project-item-actions">
-                    <button
-                      className="btn btn-sm btn-danger-outline"
-                      disabled={busy}
-                      onClick={() => {
-                        setActivation({ item, active: false })
-                        setActivationError('')
-                      }}
-                      type="button"
+        <DataTable
+          label="專案查核項目"
+          className="project-item-table"
+          rows={activeItems}
+          rowKey={(item) => item.id}
+          columns={[
+            {
+              key: 'item',
+              label: '查核項目',
+              render: (item) => (
+                <>
+                  {highlightedItemIds.has(item.id) && (
+                    <p
+                      className="project-item-applied-notice notice-success"
+                      role="status"
                     >
-                      停用這個項目
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      onClick={cancelDelete}
-                      type="button"
-                    >
-                      知道了
-                    </button>
-                    <Link
-                      className="btn btn-sm"
-                      onClick={() => setDeleting(null)}
-                      to={`/projects/${projectId}/inspection-items/${item.id}`}
-                    >
-                      前往修改
-                    </Link>
-                  </div>
-                </div>
-              )}
-              {activationConfirmation(item)}
-              {deleting?.id === item.id && !isInUse && (
-                <ConfirmBox
-                  busy={busy}
-                  confirmLabel="確認刪除"
-                  headingLevel={3}
-                  onCancel={cancelDelete}
-                  onConfirm={removeItem}
-                  title="刪除查核項目"
-                  variant="danger"
-                >
-                  <p>確定刪除「{item.title}」？刪除後無法復原。</p>
-                  <p>
-                    只有沒有任務引用的項目可以刪除，草稿與已取消任務也算引用。
-                  </p>
-                  {deleteError && (
-                    <p ref={deleteAlert} role="alert" tabIndex={-1}>
-                      {deleteError}
+                      剛套用
                     </p>
                   )}
-                </ConfirmBox>
-              )}
-            </li>
-          ))}
-        </ul>
+                  {saveResult?.savedFromItemId === item.id && (
+                    <p
+                      className="notice-success"
+                      ref={savedNotice}
+                      role="status"
+                    >
+                      已將「{saveResult.savedTemplateTitle}」存為範本。{' '}
+                      <Link
+                        to="/templates"
+                        state={{
+                          savedTemplateId: saveResult.savedTemplateId,
+                          savedCategoryId: saveResult.savedCategoryId,
+                          savedSystemId: saveResult.savedSystemId,
+                        }}
+                      >
+                        到範本庫查看
+                      </Link>
+                    </p>
+                  )}
+                  <div className="project-item-title">
+                    <strong>{item.title}</strong>
+                    {canEdit &&
+                      item.task_count !== null &&
+                      item.task_count > 0 && (
+                        <Tag className="project-item-usage">
+                          使用中（{item.task_count} 個任務）
+                        </Tag>
+                      )}
+                  </div>
+                  <p>{item.inspection_points.length} 個查核項次</p>
+                  {item.source_template_name === null ? (
+                    // IP-R34：自建項目沒有來源，不顯示空的來源欄位。
+                    <p>專案自建項目</p>
+                  ) : (
+                    <>
+                      <p>來源範本：{item.source_template_name}</p>
+                      <p>
+                        來源分類／系統：{' '}
+                        {item.source_category_name && item.source_system_name
+                          ? `${item.source_category_name} / ${item.source_system_name}`
+                          : '未記錄'}
+                      </p>
+                    </>
+                  )}
+                  {item.applied_at && (
+                    <time
+                      className="project-item-applied-time"
+                      dateTime={item.applied_at}
+                    >
+                      套用時間：{formatAppliedAt(item.applied_at)}
+                    </time>
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'actions',
+              label: '操作',
+              render: (item) => (
+                <>
+                  <div className="project-item-actions">
+                    <Link
+                      aria-label={`${canEdit ? '修改' : '查看'}「${item.title}」`}
+                      className="btn btn-sm"
+                      to={`/projects/${projectId}/inspection-items/${item.id}`}
+                    >
+                      {canEdit ? '修改' : '查看查核項目'}
+                    </Link>
+                    {canEdit && (
+                      <button
+                        aria-label={`刪除「${item.title}」`}
+                        className="btn btn-sm btn-danger-outline"
+                        disabled={
+                          busy || (deleting?.id === item.id && !isInUse)
+                        }
+                        onClick={(event) => {
+                          deleteTrigger.current = event.currentTarget
+                          setDeleting(item)
+                          setActivation(null)
+                          setActivationError('')
+                          setSaveResult(null)
+                          setDeleteError(
+                            (item.task_count ?? 0) > 0
+                              ? blockedDeleteMessage(item.task_count ?? 0)
+                              : '',
+                          )
+                          setNotice('')
+                        }}
+                        type="button"
+                      >
+                        刪除
+                      </button>
+                    )}
+                  </div>
+                  {deleting?.id === item.id && isInUse && !activation && (
+                    <div
+                      aria-label="無法刪除查核項目"
+                      className="project-item-delete-blocked"
+                      role="group"
+                    >
+                      <p ref={deleteAlert} role="alert" tabIndex={-1}>
+                        {deleteError ||
+                          blockedDeleteMessage(item.task_count ?? 0)}
+                      </p>
+                      <div className="project-item-actions">
+                        <button
+                          className="btn btn-sm btn-danger-outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setActivation({ item, active: false })
+                            setActivationError('')
+                          }}
+                          type="button"
+                        >
+                          停用這個項目
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          onClick={cancelDelete}
+                          type="button"
+                        >
+                          知道了
+                        </button>
+                        <Link
+                          className="btn btn-sm"
+                          onClick={() => setDeleting(null)}
+                          to={`/projects/${projectId}/inspection-items/${item.id}`}
+                        >
+                          前往修改
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                  {activationConfirmation(item)}
+                  {deleting?.id === item.id && !isInUse && (
+                    <ConfirmBox
+                      busy={busy}
+                      confirmLabel="確認刪除"
+                      headingLevel={3}
+                      onCancel={cancelDelete}
+                      onConfirm={removeItem}
+                      title="刪除查核項目"
+                      variant="danger"
+                    >
+                      <p>確定刪除「{item.title}」？刪除後無法復原。</p>
+                      <p>
+                        只有沒有任務引用的項目可以刪除，草稿與已取消任務也算引用。
+                      </p>
+                      {deleteError && (
+                        <p ref={deleteAlert} role="alert" tabIndex={-1}>
+                          {deleteError}
+                        </p>
+                      )}
+                    </ConfirmBox>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
       )}
       {inactiveItems.length > 0 && (
         <details className="project-item-inactive">
@@ -500,7 +522,7 @@ function blockedDeleteMessage(count: number): string {
     `為什麼不能刪：已有 ${count} 個任務使用這個項目，草稿與已取消的任務也算；` +
     '為保留查核紀錄，不能刪除。\n' +
     '可以怎麼做：若只是寫錯名稱或標準，請改用「修改」；若都是草稿，' +
-    '到「計畫與任務」刪除草稿後即可刪除。'
+    '到「查核計畫」刪除草稿後即可刪除。'
   )
 }
 
@@ -509,8 +531,8 @@ function formatAppliedAt(value: string): string {
   if (Number.isNaN(date.getTime())) return '未記錄'
   const datePart = new Intl.DateTimeFormat('zh-TW', {
     year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    month: 'numeric',
+    day: 'numeric',
   })
     .format(date)
     .replace(/-/g, '/')

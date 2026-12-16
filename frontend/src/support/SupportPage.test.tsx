@@ -116,7 +116,7 @@ describe('SUP-AC02：可選登入外殼', () => {
       '/api/v1/deployment/profile',
     ])
     // 已登入：返回來源頁、有共用頁首。
-    expect(screen.getByRole('link', { name: /返回總覽/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /返回全部專案/ })).toHaveAttribute(
       'href',
       '/overview',
     )
@@ -172,7 +172,7 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
     ).get('body')!
     expect(body.split('\r\n')).toContain('頁面：/projects/:projectId')
     expect(body).not.toMatch(/abc-123|x=1|#h/)
-    expect(screen.getByRole('link', { name: /返回專案首頁/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /返回概況/ })).toHaveAttribute(
       'href',
       '/projects/abc-123',
     )
@@ -191,7 +191,7 @@ describe('SUP-AC04：來源頁只存 pathname', () => {
 })
 
 describe('SUP-AC05：區塊與窗口卡', () => {
-  it('三個區塊由上到下，窗口卡呈現各欄位與分流句', async () => {
+  it('三個編號區塊由上到下、底部是未編號的開源授權區，窗口卡呈現各欄位與分流句', async () => {
     stubSupportBackend({ profile: FULL_PROFILE_BODY })
     await renderAt('/support')
     const contactCards = await screen.findAllByRole('article')
@@ -204,6 +204,8 @@ describe('SUP-AC05：區塊與窗口卡', () => {
       '1先找你們公司的窗口',
       '2自己找答案：操作手冊與 Q&A',
       '3回報問題給開發商（SPEKO）',
+      // SUP-R44：未編號，不算 SUP-R06 的三個區塊。
+      '開源授權',
     ])
     expect(
       screen.getByText('，才回報給開發商。', { exact: false }),
@@ -312,7 +314,7 @@ describe('SUP-AC06：空狀態與失敗重試', () => {
 
     backend.set({ profile: FULL_PROFILE_BODY })
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '重試' }))
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     })
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     expect(screen.queryByText('暫時無法載入聯絡窗口資料。')).toBeNull()

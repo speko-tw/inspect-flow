@@ -4,3 +4,7 @@ package-lock.json
 # 手冊內容的檔頭與表格由 scripts/check-manual.mjs 檢查；
 # prettier 會把長的行內陣列拆成多行，手冊的檔頭解析器不收。
 src/support/content
+
+# 第三方授權清單由 scripts/licenses.py 產生（SUP-R44）；格式以產生器為準，
+# 內容是否與鎖定檔同步由 `make check-licenses` 檢查。
+src/support/licenses/third-party-licenses.json

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import type { CurrentUser } from '../../auth/api'
+import { canAccessRoute, ROUTES } from '../../routes'
 import {
   hasGlobalDashboardAccess,
   getDashboardSummary,
@@ -14,8 +15,9 @@ import {
 } from './api'
 import './DashboardPage.css'
 import { OverduePlans } from './OverduePlans'
-import { PageTabs } from '../../components/PageTabs'
+import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { Notice } from '../../ui/Notice'
+import { PAGE_TITLES } from '../../terms'
 
 type LoadState = 'loading' | 'ready' | 'error'
 type Tab = 'projects' | 'engineers'
@@ -293,36 +295,34 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
   return (
     <section aria-labelledby="dashboard-heading" className="dashboard-page">
       <div className="dashboard-heading">
-        <div>
-          <h1 id="dashboard-heading">
-            {tab === 'projects' ? '專案進度總覽' : '工程師工作量'}
-          </h1>
-        </div>
+        <h1 id="dashboard-heading">
+          {tab === 'projects' ? PAGE_TITLES.overview : '工程師工作量'}
+        </h1>
         <p className="dashboard-description">
-          專案進度與工程師工作量依目前可查看的範圍呈現。
+          顯示你有權限查看的專案進度與工程師工作量。
         </p>
+        {canAccessRoute(user, ROUTES.projectListManage) && (
+          <Link
+            className="btn dashboard-heading-action"
+            to={ROUTES.projectListManage.path}
+          >
+            專案管理
+          </Link>
+        )}
       </div>
 
-      <PageTabs
-        label="Dashboard 檢視"
-        onChange={(next) => setTab(next as Tab)}
-        tabs={[
-          {
-            id: 'projects',
-            label: '專案進度',
-            panelId: 'dashboard-panel-projects',
-          },
-          {
-            id: 'engineers',
-            label: '工程師工作量',
-            panelId: 'dashboard-panel-engineers',
-          },
-        ]}
+      <SegmentedFilter
+        label="全部專案查看範圍"
         value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'projects', label: '專案進度' },
+          { value: 'engineers', label: '工程師工作量' },
+        ]}
       />
 
       <div className="dashboard-scope">
-        <label htmlFor="dashboard-project-scope">檢視範圍</label>
+        <label htmlFor="dashboard-project-scope">查看範圍</label>
         <select
           disabled={projectsState === 'loading' || projectsState === 'error'}
           id="dashboard-project-scope"
@@ -336,11 +336,14 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             </option>
           ))}
         </select>
-        <span className="dashboard-scope-hint">
-          {globalAccess
-            ? '範圍依你擁有的權限決定。'
-            : '只會列出你具備進度查看權限的專案。'}
-        </span>
+        {/* 全域範圍的下拉第一項已寫明「全部可查看專案」，再補一句「依權限
+            決定」是同義反覆；只有非全域使用者需要被告知清單為什麼只列
+            部分專案。 */}
+        {!globalAccess && (
+          <span className="dashboard-scope-hint">
+            只會列出你具備進度查看權限的專案。
+          </span>
+        )}
       </div>
 
       {summaryState === 'loading' && (
@@ -350,7 +353,7 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
       )}
       {summaryState === 'error' && (
         <Notice autoReveal={false} variant="error">
-          <p>進度摘要載入失敗，請重試。</p>
+          <p>進度摘要載入失敗，請重新載入。</p>
           <button className="btn" onClick={retry} type="button">
             重新載入
           </button>
@@ -384,7 +387,6 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           aria-labelledby="dashboard-projects-heading"
           className="dashboard-panel"
           id="dashboard-panel-projects"
-          role="tabpanel"
           tabIndex={0}
         >
           <div className="dashboard-section-heading">
@@ -408,26 +410,27 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
             </p>
           )}
           {visibleProjectListState === 'error' && (
-            <RetryNotice onRetry={retry} text="專案進度載入失敗，請重試。" />
+            <RetryNotice
+              onRetry={retry}
+              text="專案進度載入失敗，請重新載入。"
+            />
           )}
           {visibleProjectListState === 'ready' &&
             visibleProjects.length === 0 && (
-              <div className="notice dashboard-empty-notice">
-                <p>
-                  {projectQuery.trim()
-                    ? `找不到符合「${projectQuery.trim()}」的專案。`
-                    : '目前沒有可查看的專案進度。'}
-                </p>
-                {projectQuery && (
-                  <button
-                    className="btn"
-                    onClick={() => setProjectQuery('')}
-                    type="button"
-                  >
-                    清除搜尋
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                kind={projectQuery.trim() ? 'filtered' : 'empty'}
+                subject="專案"
+                description={
+                  projectQuery.trim()
+                    ? `搜尋條件：「${projectQuery.trim()}」`
+                    : '目前沒有可查看的專案進度。'
+                }
+                action={
+                  projectQuery
+                    ? { label: '清除搜尋', onClick: () => setProjectQuery('') }
+                    : undefined
+                }
+              />
             )}
           {visibleProjectListState === 'ready' &&
             visibleProjects.length > 0 && (
@@ -463,7 +466,6 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           aria-labelledby="dashboard-engineers-heading"
           className="dashboard-panel"
           id="dashboard-panel-engineers"
-          role="tabpanel"
           tabIndex={0}
         >
           <div className="dashboard-section-heading">
@@ -488,27 +490,28 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
           {visibleEngineerState === 'error' && (
             <RetryNotice
               onRetry={retry}
-              text="工程師工作量載入失敗，請重試。"
+              text="工程師工作量載入失敗，請重新載入。"
             />
           )}
           {visibleEngineerState === 'ready' &&
             visibleEngineers.length === 0 && (
-              <div className="notice dashboard-empty-notice">
-                <p>
-                  {engineerQuery.trim()
-                    ? `找不到符合「${engineerQuery.trim()}」的工程師。`
-                    : '目前範圍沒有工程師工作量資料。'}
-                </p>
-                {engineerQuery && (
-                  <button
-                    className="btn"
-                    onClick={() => setEngineerQuery('')}
-                    type="button"
-                  >
-                    清除搜尋
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                kind={engineerQuery.trim() ? 'filtered' : 'empty'}
+                subject="工程師"
+                description={
+                  engineerQuery.trim()
+                    ? `搜尋條件：「${engineerQuery.trim()}」`
+                    : '目前範圍沒有工程師工作量資料。'
+                }
+                action={
+                  engineerQuery
+                    ? {
+                        label: '清除搜尋',
+                        onClick: () => setEngineerQuery(''),
+                      }
+                    : undefined
+                }
+              />
             )}
           {visibleEngineerState === 'ready' && visibleEngineers.length > 0 && (
             <>
@@ -535,7 +538,10 @@ export default function DashboardPage({ user }: { user: CurrentUser }) {
         </section>
       )}
       {projectsState === 'error' && (
-        <RetryNotice onRetry={retry} text="可查看專案清單載入失敗，請重試。" />
+        <RetryNotice
+          onRetry={retry}
+          text="可查看專案清單載入失敗，請重新載入。"
+        />
       )}
     </section>
   )
@@ -550,6 +556,7 @@ function Metric({ label, value }: { label: string; value: number }) {
   )
 }
 
+/** UDS-R33：原生表頭在手機保留欄位語意；資料仍由後端計算。 */
 function ProjectList({
   onSelect,
   projects,
@@ -558,136 +565,92 @@ function ProjectList({
   projects: DashboardProject[]
 }) {
   return (
-    <div
-      aria-label="專案進度清單"
-      className="dashboard-project-list"
-      role="table"
-    >
-      <div className="dashboard-project-head" role="row">
-        <span role="columnheader">專案</span>
-        <span role="columnheader">待開始</span>
-        <span role="columnheader">進行中</span>
-        <span role="columnheader">已完成</span>
-        <span role="columnheader">派出總數</span>
-        <span role="columnheader">完成率</span>
-      </div>
-      {projects.map((project) => (
-        <div
-          className="dashboard-project-row"
-          key={project.project_id}
-          role="row"
-        >
-          <span className="dashboard-project-name" role="cell">
+    <DataTable
+      label="專案進度清單"
+      rows={projects}
+      rowKey={(project) => project.project_id}
+      columns={[
+        {
+          key: 'name',
+          label: '專案',
+          render: (project) => (
             <button
-              className="dashboard-project-link"
-              onClick={() => onSelect(project.project_id)}
+              className="btn btn-text dashboard-project-link"
               type="button"
+              onClick={() => onSelect(project.project_id)}
             >
               {project.name}
             </button>
-          </span>
-          <span
-            aria-label={`待開始：${project.pending_count}`}
-            className="dashboard-count"
-            data-label="待開始"
-            role="cell"
-          >
-            {project.pending_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`進行中：${project.in_progress_count}`}
-            className="dashboard-count"
-            data-label="進行中"
-            role="cell"
-          >
-            {project.in_progress_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`已完成：${project.completed_count}`}
-            className="dashboard-count"
-            data-label="已完成"
-            role="cell"
-          >
-            {project.completed_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`派出總數：${project.completion_denominator_count}`}
-            className="dashboard-count"
-            data-label="派出總數"
-            role="cell"
-          >
-            {project.completion_denominator_count.toLocaleString('zh-TW')}
-          </span>
-          <span
-            aria-label={`完成率：${formatRate(project.completion_rate)}`}
-            className="dashboard-rate"
-            data-label="完成率"
-            role="cell"
-          >
-            <strong>{formatRate(project.completion_rate)}</strong>
-            <progress
-              aria-label={[
-                project.name,
-                `完成率 ${formatRate(project.completion_rate)}`,
-              ].join(' ')}
-              max="1"
-              value={project.completion_rate}
-            />
-          </span>
-        </div>
-      ))}
-    </div>
+          ),
+        },
+        ...(
+          [
+            ['pending_count', '待開始'],
+            ['in_progress_count', '進行中'],
+            ['completed_count', '已完成'],
+            ['completion_denominator_count', '派出總數'],
+          ] as const
+        ).map(([key, label]) => ({
+          key,
+          label,
+          numeric: true,
+          render: (project: DashboardProject) => (
+            <span aria-label={`${label}：${project[key]}`}>
+              {project[key].toLocaleString('zh-TW')}
+            </span>
+          ),
+        })),
+        {
+          key: 'rate',
+          label: '完成率',
+          numeric: true,
+          render: (project) => (
+            <div className="dashboard-rate">
+              <strong>{formatRate(project.completion_rate)}</strong>
+              <progress
+                aria-label={`${project.name} 完成率 ${formatRate(project.completion_rate)}`}
+                max="1"
+                value={project.completion_rate}
+              />
+            </div>
+          ),
+        },
+      ]}
+    />
   )
 }
 
+/** 工作量四項口徑分欄呈現，不改為前端加總。 */
 function EngineerList({ engineers }: { engineers: DashboardEngineer[] }) {
   return (
-    <div
-      aria-describedby="dashboard-workload-guidance"
-      aria-label="工程師工作量清單"
-      className="dashboard-engineer-list"
-      role="table"
-    >
-      <div className="dashboard-engineer-head" role="row">
-        <span role="columnheader">工程師</span>
-        <span role="columnheader">待開始</span>
-        <span role="columnheader">進行中</span>
-        <span role="columnheader">實際進行</span>
-        <span role="columnheader">累計完成</span>
-      </div>
-      {engineers.map((engineer) => (
-        <div
-          className="dashboard-engineer-row"
-          key={engineer.user_id}
-          role="row"
-        >
-          <strong role="cell">{formatPerson(engineer)}</strong>
-          <CountCell label="待開始" value={engineer.assigned_pending_count} />
-          <CountCell
-            label="進行中"
-            value={engineer.assigned_in_progress_count}
-          />
-          <CountCell
-            label="實際進行"
-            value={engineer.started_in_progress_count}
-          />
-          <CountCell label="累計完成" value={engineer.completed_by_count} />
-        </div>
-      ))}
+    <div aria-describedby="dashboard-workload-guidance">
+      <DataTable
+        label="工程師工作量清單"
+        describedBy="dashboard-workload-guidance"
+        rows={engineers}
+        rowKey={(engineer) => engineer.user_id}
+        columns={[
+          { key: 'name', label: '工程師', render: formatPerson },
+          ...(
+            [
+              ['assigned_pending_count', '待開始'],
+              ['assigned_in_progress_count', '進行中'],
+              ['started_in_progress_count', '實際進行'],
+              ['completed_by_count', '累計完成'],
+            ] as const
+          ).map(([key, label]) => ({
+            key,
+            label,
+            numeric: true,
+            render: (engineer: DashboardEngineer) => (
+              <span aria-label={`${label}：${engineer[key]}`}>
+                {engineer[key].toLocaleString('zh-TW')}
+              </span>
+            ),
+          })),
+        ]}
+      />
     </div>
-  )
-}
-
-function CountCell({ label, value }: { label: string; value: number }) {
-  return (
-    <span
-      aria-label={`${label}：${value}`}
-      className="dashboard-count-cell"
-      data-label={label}
-      role="cell"
-    >
-      {value.toLocaleString('zh-TW')}
-    </span>
   )
 }
 

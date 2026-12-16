@@ -18,6 +18,7 @@ import { resetSessionMemory } from '../../auth/sessionMemory'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { preloadLazyRoutes } from '../../testing/preloadRoutes'
 import { stubSupportBackend } from '../../testing/supportBackend'
+import { getContent } from './content'
 import ManualBlocks from './ManualBlocks'
 import { parseMarkdown } from './markdown'
 
@@ -47,6 +48,25 @@ describe('SUP-AC18：手冊首頁', () => {
   it('有三個分頁、依身分開始與章節目錄；沒有內容的章節不出現', async () => {
     await renderAt('/support/manual')
     await screen.findByRole('heading', { level: 1, name: '操作手冊' })
+    const { manual } = getContent()
+    const publishedSlugs = manual
+      .filter((page) => !page.draft)
+      .map((page) => page.slug)
+    const draftLinks = new Set(
+      manual
+        .filter((page) => page.draft)
+        .map((page) => `/support/manual/${page.slug}`),
+    )
+    expect(publishedSlugs).toEqual([
+      'basics-overview',
+      'basics-login',
+      'role-field',
+      'page-tasks',
+      'page-report-selection',
+      'page-report-download',
+      'page-project-items',
+    ])
+    expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
     expect(
       within(tabs)
@@ -80,19 +100,22 @@ describe('SUP-AC18：手冊首頁', () => {
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent),
     ).toEqual(['A 開始使用', 'B 角色入門', 'C 頁面說明'])
-    expect(
-      within(toc)
-        .getAllByRole('link')
-        .map((a) => a.getAttribute('href')),
-    ).toEqual([
+    const publishedLinks = within(toc)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => !draftLinks.has(href ?? ''))
+    expect(publishedLinks).toEqual([
       '/support/manual/basics-overview',
       '/support/manual/basics-login',
       '/support/manual/role-field',
       '/support/manual/page-tasks',
+      '/support/manual/page-report-selection',
+      '/support/manual/page-report-download',
+      '/support/manual/page-project-items',
     ])
   })
 
-  it('Q&A 清單依分類列出六則', async () => {
+  it('Q&A 清單依分類列出八則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -102,7 +125,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(6)
+    ).toHaveLength(8)
   })
 })
 
@@ -414,5 +437,187 @@ describe('SUP-AC21：渲染不經過 HTML、連結白名單', () => {
     )
     expect(container.textContent).toContain('壞連結')
     expect((window as unknown as { pwned?: number }).pwned).toBeUndefined()
+  })
+})
+
+describe('本頁目錄目前段落（SUP-R45）', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('觀察文章標題，向下、跨段跳轉與向上捲動均只標一項', async () => {
+    let notify!: IntersectionObserverCallback
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    const observer = vi.fn(function (callback: IntersectionObserverCallback) {
+      notify = callback
+      return { observe, disconnect }
+    })
+    vi.stubGlobal('IntersectionObserver', observer)
+    await renderAt('/support/manual/basics-overview')
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    const targets = links.map((link) =>
+      document.getElementById(link.getAttribute('href')!.split('#')[1])!,
+    )
+    expect(targets.length).toBeGreaterThan(2)
+    expect(observer).toHaveBeenCalledWith(expect.any(Function), {
+      rootMargin: `0px 0px -${window.innerHeight - 1}px 0px`,
+    })
+    expect(observe.mock.calls.map(([target]) => target)).toEqual(targets)
+
+    const positions = targets.map(() => 1000)
+    targets.forEach((target, index) => {
+      vi.spyOn(target, 'getBoundingClientRect').mockImplementation(
+        () => ({ top: positions[index] }) as DOMRect,
+      )
+    })
+    const update = () => act(() => notify([], {} as IntersectionObserver))
+    const expectCurrent = (index: number) => {
+      expect(toc.querySelectorAll('[aria-current="location"]')).toHaveLength(1)
+      expect(links[index]).toHaveAttribute('aria-current', 'location')
+    }
+    positions[0] = 100
+    update()
+    expectCurrent(0)
+    positions[0] = -1000
+    positions[1] = 0
+    update()
+    expectCurrent(1)
+    // 長段落中標題都在視窗上方時，仍保留最後經過的段落。
+    positions[1] = -200
+    update()
+    expectCurrent(1)
+    positions.fill(-1000)
+    update()
+    expectCurrent(links.length - 1)
+    positions.fill(1000)
+    positions[0] = -10
+    // 短段落同時出現在視窗上方時，不提前選到尚未經過的標題。
+    positions[1] = 100
+    positions[2] = 200
+    update()
+    expectCurrent(0)
+    fireEvent(window, new Event('resize'))
+    expect(observer).toHaveBeenCalledTimes(2)
+    expect(observe).toHaveBeenCalledTimes(targets.length * 2)
+    fireEvent.click(screen.getByRole('link', { name: 'Q&A' }))
+    expect(disconnect).toHaveBeenCalledTimes(2)
+  })
+
+  it('到達底部兩像素容差時標示最後可見標題，不提前或選到視窗外', async () => {
+    let notify!: IntersectionObserverCallback
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function (callback: IntersectionObserverCallback) {
+        notify = callback
+        return { observe: vi.fn(), disconnect: vi.fn() }
+      }),
+    )
+    vi.stubGlobal('innerHeight', 667)
+    vi.stubGlobal('scrollY', 1330)
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(
+      2000,
+    )
+    await renderAt('/support/manual/basics-overview')
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    expect(links.length).toBeGreaterThan(2)
+    const positions = links.map(() => 1000)
+    positions[0] = -1000
+    positions[links.length - 2] = 100
+    positions[links.length - 1] = 200
+    links.forEach((link, index) => {
+      const target = document.getElementById(
+        link.getAttribute('href')!.split('#')[1],
+      )!
+      vi.spyOn(target, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            top: positions[index],
+            bottom: positions[index] + 30,
+          }) as DOMRect,
+      )
+    })
+    const update = () => act(() => notify([], {} as IntersectionObserver))
+    const expectCurrent = (index: number) => {
+      expect(toc.querySelectorAll('[aria-current="location"]')).toHaveLength(1)
+      expect(links[index]).toHaveAttribute('aria-current', 'location')
+    }
+    update()
+    expectCurrent(0)
+    // 還差 3px 不算到底；進入 2px 容差才覆寫閱讀線的判定。
+    vi.stubGlobal('scrollY', 1331)
+    update()
+    expectCurrent(links.length - 1)
+    // 最後標題若在視窗下緣之外，只能標示前一個可見標題。
+    positions[links.length - 1] = 667
+    update()
+    expectCurrent(links.length - 2)
+    positions[links.length - 1] = 662
+    update()
+    expectCurrent(links.length - 1)
+    vi.stubGlobal('scrollY', 1330)
+    update()
+    expectCurrent(0)
+  })
+
+  it('大幅跳捲略過交會通知時仍校正段落，離頁後清除排程', async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function () {
+        return { observe: vi.fn(), disconnect: vi.fn() }
+      }),
+    )
+    await renderAt('/support/manual/basics-overview')
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    expect(links.length).toBeGreaterThan(2)
+    const reads = links.map((link, index) => {
+      const target = document.getElementById(
+        link.getAttribute('href')!.split('#')[1],
+      )!
+      return vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+        top: index === links.length - 1 ? 1000 : -1000,
+      } as DOMRect)
+    })
+    vi.useFakeTimers()
+    try {
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(50))
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(99))
+      expect(links[0]).toHaveAttribute('aria-current', 'location')
+      act(() => vi.advanceTimersByTime(1))
+      expect(links.at(-2)).toHaveAttribute('aria-current', 'location')
+      expect(reads[0]).toHaveBeenCalledOnce()
+      fireEvent.scroll(window)
+      fireEvent.click(screen.getByRole('link', { name: 'Q&A' }))
+      act(() => vi.advanceTimersByTime(100))
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(100))
+      expect(reads[0]).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('無 observer 仍可點目錄，聚焦標題並沿用預設捲動', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    await renderAt('/support/manual/basics-overview')
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const link = within(toc).getAllByRole('link')[1]
+    const target = document.getElementById(
+      link.getAttribute('href')!.split('#')[1],
+    )!
+    const scroll = vi.fn()
+    target.scrollIntoView = scroll
+    fireEvent.click(link)
+    expect(target).toHaveFocus()
+    expect(target).toHaveAttribute('tabindex', '-1')
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+    // 重複點同一錨點也要重新移焦與捲動。
+    link.focus()
+    fireEvent.click(link)
+    expect(target).toHaveFocus()
+    expect(scroll).toHaveBeenCalledTimes(2)
   })
 })

@@ -66,27 +66,45 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
   })
 })
 
-describe('SUP-AC18：第一批範圍', () => {
-  it('四篇手冊、六則 Q&A，沒有草稿', () => {
-    expect(manual.map((page) => [page.section, page.slug])).toEqual([
+describe('SUP-AC18：正式目錄範圍', () => {
+  it('只列七篇已發布手冊與八則 Q&A，草稿不進正式目錄', () => {
+    const production = buildContent(files, { includeDrafts: false })
+    expect(production.errors).toEqual([])
+    expect(
+      production.content.manual.map((page) => [page.section, page.slug]),
+    ).toEqual([
       ['A', 'basics-overview'],
       ['A', 'basics-login'],
       ['B', 'role-field'],
       ['C', 'page-tasks'],
+      ['C', 'page-report-selection'],
+      ['C', 'page-report-download'],
+      ['C', 'page-project-items'],
     ])
-    expect(manual.map((page) => page.title)).toEqual([
+    expect(production.content.manual.map((page) => page.title)).toEqual([
       '認識系統與六個常用詞',
       '登入與第一次改密碼',
       '現場人員入門',
       '任務清單',
+      '挑選報告內容與預覽',
+      '產生報告並下載 DOCX／PDF 預覽',
+      '新增與管理專案查核項目',
     ])
-    expect(faq).toHaveLength(6)
-    expect([...manual, ...faq].some((entry) => entry.draft)).toBe(false)
+    expect(production.content.faq).toHaveLength(8)
+    expect(production.content.manual.every((page) => !page.draft)).toBe(true)
+
+    const drafts = manual.filter((page) => page.draft)
+    expect(drafts).toEqual([])
+    expect(
+      production.content.manual.some((page) =>
+        drafts.some((draft) => draft.slug === page.slug),
+      ),
+    ).toBe(false)
   })
 
   it('六個常用詞都在第一篇', () => {
     const text = manual[0].text
-    for (const word of ['帳號', '專案', '成員', '角色', '權限', '任務']) {
+    for (const word of ['人員', '專案', '成員', '角色', '管理權', '任務']) {
       expect(text, word).toContain(word)
     }
   })
@@ -143,14 +161,30 @@ describe('SUP-AC19：版型（SUP-R22）', () => {
   )
 
   it.each(manual.filter((p) => p.section === 'C'))(
-    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 route 與 updated_for',
+    '頁面說明「$title」先有一句話，再有固定七段（依序），並標 updated_for',
     (page: ManualPage) => {
       expect(page.blocks[0].t).toBe('p')
       expect(inOrder(h2s(page.blocks), pageSections)).toEqual(pageSections)
-      expect(page.route).toMatch(/^\//)
       expect(page.updatedFor).toMatch(/^\d+\.\d+$/)
     },
   )
+
+  it('有 route 的頁面說明以 / 開頭且互不重複', () => {
+    const pages = manual.filter((page) => page.section === 'C')
+    const routes = pages
+      .map((page) => page.route)
+      .filter((route) => route !== null && route !== undefined)
+
+    expect(routes).toContain('/projects/:projectId/reports')
+    for (const route of routes) {
+      expect(route).toEqual(expect.any(String))
+      expect(route).toMatch(/^\//)
+    }
+    expect(new Set(routes).size).toBe(routes.length)
+    expect(
+      manual.find((page) => page.slug === 'page-report-download')?.route,
+    ).toBeNull()
+  })
 
   it.each(faq)(
     'Q&A「$title」先一句短答，再有編號步驟，最後連到手冊、Q&A 或支援頁',

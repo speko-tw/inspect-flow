@@ -237,12 +237,79 @@ function FaqToc({
   )
 }
 
-/** 右側「本頁目錄」：文章的二級標題。 */
+/** 右側本頁目錄與目前段落標示（SUP-R45）。 */
 function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   const location = useLocation()
   const headings = blocks.filter(
     (block): block is Extract<Block, { t: 'h2' | 'h3' }> => block.t === 'h2',
   )
+  const [current, setCurrent] = useState<string | null>(null)
+  useEffect(() => {
+    if (typeof IntersectionObserver !== 'function') return
+    const targets = blocks
+      .filter(
+        (block): block is Extract<Block, { t: 'h2' | 'h3' }> =>
+          block.t === 'h2',
+      )
+      .map((block) => document.getElementById(block.id))
+      .filter((target): target is HTMLElement => target !== null)
+    if (targets.length < 2) return
+    // 以錨點的頂端留白作為閱讀線；多留 1px 容納捲動座標取整。
+    // 保留已經過的最後標題，長段落中途也有標示；每批重讀位置，
+    // 不依賴通知順序，向上捲動與跳到錨點都能更新。
+    let observer: IntersectionObserver
+    let readingEdge = 1
+    let scrollTimer: number | undefined
+    const updateCurrent = () => {
+      const positioned = targets.map((target) => ({
+        target,
+        rect: target.getBoundingClientRect(),
+      }))
+      // SUP-R45：短文末可能永遠到不了閱讀線；到底時改取最後可見標題。
+      const atBottom =
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 2
+      const lastVisible = atBottom
+        ? positioned
+            .filter(
+              ({ rect }) => rect.top < window.innerHeight && rect.bottom > 0,
+            )
+            .at(-1)
+        : undefined
+      const passed = positioned.filter(({ rect }) => rect.top <= readingEdge)
+      setCurrent((lastVisible ?? passed.at(-1) ?? positioned[0]).target.id)
+    }
+    // PageDown 或大幅跳捲可能在兩幀之間略過整條閱讀線，沒有交會通知；
+    // 捲動停止後再校正一次，不在每個 scroll 事件重讀全部標題位置。
+    const settleScroll = () => {
+      window.clearTimeout(scrollTimer)
+      scrollTimer = window.setTimeout(updateCurrent, 100)
+    }
+    const observe = () => {
+      observer?.disconnect()
+      readingEdge =
+        (parseFloat(getComputedStyle(targets[0]).scrollMarginTop) || 0) + 1
+      observer = new IntersectionObserver(updateCurrent, {
+        rootMargin: `0px 0px -${Math.max(
+          0,
+          window.innerHeight - readingEdge,
+        )}px 0px`,
+      })
+      targets.forEach((target) => observer.observe(target))
+    }
+    observe()
+    window.addEventListener('resize', observe)
+    window.addEventListener('scroll', settleScroll, { passive: true })
+    return () => {
+      window.clearTimeout(scrollTimer)
+      window.removeEventListener('scroll', settleScroll)
+      window.removeEventListener('resize', observe)
+      observer.disconnect()
+    }
+  }, [blocks])
+  const active = headings.some((heading) => heading.id === current)
+    ? current
+    : headings[0]?.id
   if (headings.length < 2) return null
   return (
     <nav aria-label="本頁目錄" className="manual-pagetoc">
@@ -251,6 +318,7 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
         {headings.map((heading) => (
           <li key={heading.id}>
             <Link
+              aria-current={heading.id === active ? 'location' : undefined}
               state={state}
               to={{ hash: `#${heading.id}`, pathname: location.pathname }}
             >
@@ -300,7 +368,9 @@ function useArticleFocus(key: string) {
   }, [key, location.hash])
   useEffect(() => {
     const id = location.hash.slice(1)
-    if (id) document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
+    const target = id ? document.getElementById(id) : null
+    target?.scrollIntoView?.({ block: 'start' })
+    target?.focus({ preventScroll: true })
   }, [location.hash, location.key])
   return title
 }

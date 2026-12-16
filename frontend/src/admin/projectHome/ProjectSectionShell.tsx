@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, useLocation } from 'react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
 
-import { BackLink } from '../../layout/BackLink'
 import { ROUTES } from '../../routes'
 import { PAGE_TITLES } from '../../terms'
 
@@ -10,19 +9,14 @@ import './ProjectSectionShell.css'
 const SECTIONS = [
   { id: 'home', label: PAGE_TITLES.projectHome, route: ROUTES.projectHome },
   {
-    id: 'members',
-    label: PAGE_TITLES.projectMembers,
-    route: ROUTES.projectMembers,
+    id: 'progress',
+    label: PAGE_TITLES.projectProgress,
+    route: ROUTES.projectProgress,
   },
   {
-    id: 'inspection-items',
-    label: PAGE_TITLES.projectItems,
-    route: ROUTES.projectItems,
-  },
-  {
-    id: 'zones',
-    label: PAGE_TITLES.projectZones,
-    route: ROUTES.projectZones,
+    id: 'reports',
+    label: PAGE_TITLES.projectReports,
+    route: ROUTES.projectReports,
   },
   {
     id: 'planning',
@@ -30,17 +24,21 @@ const SECTIONS = [
     route: ROUTES.projectPlanning,
   },
   {
-    id: 'progress',
-    label: PAGE_TITLES.projectProgress,
-    route: ROUTES.projectProgress,
+    id: 'inspection-items',
+    label: PAGE_TITLES.projectItems,
+    route: ROUTES.projectItems,
+  },
+  {
+    id: 'members',
+    label: PAGE_TITLES.projectMembers,
+    route: ROUTES.projectMembers,
   },
 ]
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   home: [],
-  members: ['project_member.manage'],
-  // The list endpoint allows every project member to read applied items.
-  // Editing and template application remain separately permission-gated.
+  members: [],
+  // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   'inspection-items': [],
   // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，
   // 所以導覽可見的人一定讀得到列表。inspection_plan.read 只為了顯示計畫用
@@ -49,10 +47,11 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   zones: ['project_zone.read'],
   planning: ['inspection_plan.read'],
   progress: ['inspection_task.read'],
+  reports: ['inspection_result.read'],
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = (typeof SECTIONS)[number]['id']
+export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
 /**
  * 依 ADM-R17 篩選專案區段入口並提供共用頁面外殼。
@@ -79,25 +78,89 @@ export default function ProjectSectionShell({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
-  const isProjectEditRoute =
-    location.pathname ===
-    ROUTES.projectEdit.path.replace(':projectId', projectId)
-  const routeState = location.state as { highlightedItemIds?: unknown } | null
+  const [menuRoute, setMenuRoute] = useState(location.key)
+  if (menuRoute !== location.key) {
+    // 在新區段提交前收合，避免先畫出舊抽屜再由 effect 觸發第二次渲染。
+    setMenuRoute(location.key)
+    setMenuOpen(false)
+  }
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const navigationRef = useRef<HTMLDivElement>(null)
+  const [mobile, setMobile] = useState(
+    () =>
+      window.matchMedia?.('(max-width: 40rem)').matches ??
+      window.innerWidth <= 640,
+  )
+  const routeState = location.state as {
+    highlightedItemIds?: unknown
+    returnTo?: unknown
+    returnQuery?: unknown
+  } | null
+  const sectionBackTo =
+    routeState?.returnTo === ROUTES.projectListManage.path
+      ? ROUTES.projectListManage.path
+      : ROUTES.adminProjects.path
+  const sectionBackLabel =
+    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
+  const sectionReturnState =
+    sectionBackTo === ROUTES.projectListManage.path
+      ? {
+          returnTo: ROUTES.projectListManage.path,
+          ...(typeof routeState?.returnQuery === 'string'
+            ? { returnQuery: routeState.returnQuery }
+            : {}),
+        }
+      : undefined
+  const sectionBackState =
+    sectionBackTo === ROUTES.projectListManage.path &&
+    typeof routeState?.returnQuery === 'string'
+      ? { projectQuery: routeState.returnQuery }
+      : undefined
   const highlightedItemIds = Array.isArray(routeState?.highlightedItemIds)
     ? routeState.highlightedItemIds.filter(
         (id): id is string => typeof id === 'string',
       )
     : []
   const currentSection =
-    SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0]
+    SECTIONS.find(
+      (section) =>
+        section.id === activeSection ||
+        (activeSection === 'zones' && section.id === 'inspection-items'),
+    ) ?? SECTIONS[0]
 
   useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 40rem)')
+    function updateViewport() {
+      const narrow = media?.matches ?? window.innerWidth <= 640
+      setMobile(narrow)
+      if (!narrow) setMenuOpen(false)
+      else if (navigationRef.current?.contains(document.activeElement))
+        // 轉回手機會收起導覽，焦點不能留在即將 hidden 的連結。
+        triggerRef.current?.focus({ preventScroll: true })
+    }
+    media?.addEventListener('change', updateViewport)
+    window.addEventListener('resize', updateViewport)
+    return () => {
+      media?.removeEventListener('change', updateViewport)
+      window.removeEventListener('resize', updateViewport)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    // 抽屜是文流內的 disclosure；開啟後直接到目前頁，不困住 Tab。
+    const nav = navigationRef.current
+    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    ;(selected ?? nav?.querySelector<HTMLElement>('a'))?.focus()
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      setMenuOpen(false)
+      triggerRef.current?.focus()
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [])
+  }, [menuOpen])
 
   const navigation = (
     <nav aria-label="專案區段" className="project-section-nav">
@@ -108,20 +171,26 @@ export default function ProjectSectionShell({
             viewerPermissions.includes(permission),
           ),
       ).map((section) => (
-        <NavLink
-          aria-current={activeSection === section.id ? 'page' : undefined}
-          end={section.id === 'home' && !isProjectEditRoute}
+        <Link
+          aria-current={
+            activeSection === section.id ||
+            (activeSection === 'zones' && section.id === 'inspection-items')
+              ? 'page'
+              : undefined
+          }
           key={section.id}
           onClick={() => setMenuOpen(false)}
           state={
             section.id === 'inspection-items' && highlightedItemIds.length > 0
-              ? { highlightedItemIds }
-              : undefined
+              ? { ...(sectionReturnState ?? {}), highlightedItemIds }
+              : routeState?.returnTo === ROUTES.projectListManage.path
+                ? sectionReturnState
+                : undefined
           }
           to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
-        </NavLink>
+        </Link>
       ))}
     </nav>
   )
@@ -129,9 +198,36 @@ export default function ProjectSectionShell({
   return (
     <div className="project-home-layout">
       <header className="project-home-header">
-        <BackLink state={backState} to={backTo ?? ROUTES.adminProjects.path}>
-          {backLabel ?? '返回專案清單'}
-        </BackLink>
+        <nav aria-label="麵包屑" className="project-breadcrumbs">
+          <ol>
+            <li>
+              <Link
+                state={backState ?? sectionBackState}
+                to={backTo ?? sectionBackTo}
+              >
+                {backLabel?.replace(/^返回/, '') ?? sectionBackLabel}
+              </Link>
+            </li>
+            <li>
+              {activeSection === 'home' ? (
+                <span aria-current="page">
+                  {project?.project_code ?? '專案'}
+                </span>
+              ) : (
+                <Link
+                  to={ROUTES.projectHome.path.replace(':projectId', projectId)}
+                >
+                  {project?.project_code ?? '專案'}
+                </Link>
+              )}
+            </li>
+            {activeSection !== 'home' && (
+              <li>
+                <span aria-current="page">{currentSection.label}</span>
+              </li>
+            )}
+          </ol>
+        </nav>
         <h1>
           {project ? (
             <>
@@ -150,20 +246,21 @@ export default function ProjectSectionShell({
         aria-controls="project-mobile-sections"
         aria-label={`切換專案頁面，目前在${currentSection.label}`}
         className="project-section-menu-button"
+        ref={triggerRef}
         onClick={() => setMenuOpen((open) => !open)}
         type="button"
       >
         {currentSection.label} {menuOpen ? '▴' : '▾'}
       </button>
+      <div
+        className="project-section-tabs"
+        hidden={mobile && !menuOpen}
+        id="project-mobile-sections"
+        ref={navigationRef}
+      >
+        {navigation}
+      </div>
       <div className="project-home-body">
-        <aside className="project-section-sidebar">{navigation}</aside>
-        <div
-          className="project-section-drawer"
-          hidden={!menuOpen}
-          id="project-mobile-sections"
-        >
-          {navigation}
-        </div>
         <div className="project-section-content">{children}</div>
       </div>
     </div>

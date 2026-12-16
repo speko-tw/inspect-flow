@@ -388,7 +388,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     setNotice('')
     setError(
       isForbidden(caught)
-        ? '目前帳號只有瀏覽權限，已切換為唯讀模式。'
+        ? '目前人員只有查看權限，已切換為唯讀模式。'
         : apiMessage(caught),
     )
     if (isForbidden(caught)) setReadOnly(true)
@@ -1001,7 +1001,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       return (
         <ConfirmBox
           key={guard.key}
-          cancelLabel="保留編輯"
+          cancelLabel="繼續編輯"
           confirmLabel="捨棄變更"
           label="尚未儲存的變更"
           onCancel={() => setGuard(null)}
@@ -1015,7 +1015,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         >
           <p>
             <strong>這裡有尚未儲存的變更。</strong>
-            要保留編輯，還是捨棄變更？
+            要繼續編輯，還是捨棄變更？
           </p>
         </ConfirmBox>
       )
@@ -1298,7 +1298,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       <UnsavedLeaveBox guard={leaveGuard} />
       <header className="tpl-page-heading">
         <h1 id="templates-heading">{PAGE_TITLES.templates}</h1>
-        {readOnly && <span className="tpl-readonly">唯讀瀏覽</span>}
+        {readOnly && <span className="tpl-readonly">唯讀查看</span>}
         {canManage && (
           <Link className="btn" to="/templates/from-project">
             從專案存為範本

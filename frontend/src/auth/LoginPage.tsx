@@ -11,6 +11,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 
 import { ApiError, login } from './api'
 import AuthLayout from './AuthLayout'
+import { outageErrorMessage } from '../http'
 import { RequiredMark } from '../ui/Form'
 import { loginTarget } from './landing'
 import { previousSession } from './sessionMemory'
@@ -66,7 +67,7 @@ export default function LoginPage() {
       const user = await login(account, password)
 
       const state = location.state as RedirectState | null
-      navigate(loginTarget(user, state?.from, previousSession()), {
+      navigate(await loginTarget(user, state?.from, previousSession()), {
         replace: true,
       })
     } catch (caught) {
@@ -74,7 +75,11 @@ export default function LoginPage() {
       // 也不帶帳號資訊。503 是伺服器暫時無法寫入、其他非 401 多半是
       // 連不上伺服器，都不應誤導成帳密錯誤。
       const status = caught instanceof ApiError ? caught.status : null
-      if (status === 401) {
+      // UDS-R40：代理維護（未登入）或上游中斷，不誤導成忙碌或網路問題。
+      const outage = outageErrorMessage(caught)
+      if (outage) {
+        setError(outage)
+      } else if (status === 401) {
         setError(GENERIC_ERROR_MESSAGE)
         setErrorHelp('contact')
       } else {
@@ -105,6 +110,7 @@ export default function LoginPage() {
             autoComplete="username"
             ref={accountInput}
             required
+            aria-required="true"
             value={account}
             aria-invalid={errorField === 'account'}
             aria-describedby={
@@ -112,8 +118,14 @@ export default function LoginPage() {
             }
             onChange={(event) => {
               setAccount(event.target.value)
-              setError(null)
-              setErrorField(null)
+              // UDS-R32：只重驗當欄，不清掉另一欄的錯誤。
+              if (
+                errorField === 'form' ||
+                (errorField === 'account' && event.target.value.trim() !== '')
+              ) {
+                setError(null)
+                setErrorField(null)
+              }
             }}
           />
           {errorField === 'account' && error !== null ? (
@@ -138,6 +150,7 @@ export default function LoginPage() {
             autoComplete="current-password"
             ref={passwordInput}
             required
+            aria-required="true"
             value={password}
             aria-invalid={errorField === 'password'}
             aria-describedby={
@@ -145,8 +158,14 @@ export default function LoginPage() {
             }
             onChange={(event) => {
               setPassword(event.target.value)
-              setError(null)
-              setErrorField(null)
+              // UDS-R32：只重驗當欄，不清掉另一欄的錯誤。
+              if (
+                errorField === 'form' ||
+                (errorField === 'password' && event.target.value !== '')
+              ) {
+                setError(null)
+                setErrorField(null)
+              }
             }}
           />
           {errorField === 'password' && error !== null ? (
@@ -166,7 +185,7 @@ export default function LoginPage() {
             請聯絡貴公司的系統管理員。
           </p>
           <Link
-            className="btn"
+            className="btn btn-text"
             state={{ from: ROUTES.login.path }}
             to={ROUTES.support.path}
           >

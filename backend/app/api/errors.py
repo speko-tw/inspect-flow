@@ -75,6 +75,18 @@ class ErrorCode(DescribedStrEnum):
         "server.temporarily_unavailable",
         "The server is temporarily unavailable. Please retry.",
     )
+    REPORT_GENERATION_BUSY = (
+        "report.generation_busy",
+        "Too many report generations are in progress. Please retry later.",
+    )
+    REPORT_SOURCE_CHANGED = (
+        "report.source_changed",
+        "The report source changed while it was generating. Please retry.",
+    )
+    REPORT_ATTEMPT_SUPERSEDED = (
+        "report.attempt_superseded",
+        "The generation attempt expired before it finished. Please retry.",
+    )
     AUTH_NOT_AUTHENTICATED = (
         "auth.not_authenticated",
         "Authentication is required for this request.",
@@ -195,6 +207,10 @@ class ErrorCode(DescribedStrEnum):
     COMPANY_NAME_CONFLICT = (
         "company.name_conflict",
         "The company name is already in use.",
+    )
+    COMPANY_VENDOR_CODE_CONFLICT = (
+        "company.vendor_code_conflict",
+        "The vendor code is already in use.",
     )
     PROJECT_COMPANY_ROLE_REASON_REQUIRED = (
         "project.company_role_reason_required",

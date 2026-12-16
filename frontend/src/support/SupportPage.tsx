@@ -16,6 +16,7 @@ import ContactSection from './ContactSection'
 import HelpSection from './HelpSection'
 import { hasManualPage } from './manualIndex'
 import SupportContent from './manual/ManualPages'
+import LicensesSection from './licenses/LicensesSection'
 import { supportOriginFrom } from './origin'
 import ReportSection from './ReportSection'
 import SupportFrame from './SupportFrame'
@@ -98,6 +99,7 @@ export default function SupportPage() {
         routePattern={from ? routePatternFor(from) : null}
       />
       <ReportSection from={from} />
+      <LicensesSection />
     </SupportFrame>
   )
 }

@@ -54,6 +54,8 @@ class VerifiedReportFiles:
     pdf_key: str
     docx_sha256: str
     pdf_sha256: str
+    docx_byte_size: int
+    pdf_byte_size: int
 
     def validate(self) -> None:
         """拒絕缺檔、共用鍵及非 SHA-256 值；不執行 Storage I/O。"""
@@ -65,6 +67,12 @@ class VerifiedReportFiles:
             or len(self.pdf_key) > 500
             or not re.fullmatch(r"[0-9a-f]{64}", self.docx_sha256)
             or not re.fullmatch(r"[0-9a-f]{64}", self.pdf_sha256)
+            or not isinstance(self.docx_byte_size, int)
+            or isinstance(self.docx_byte_size, bool)
+            or self.docx_byte_size <= 0
+            or not isinstance(self.pdf_byte_size, int)
+            or isinstance(self.pdf_byte_size, bool)
+            or self.pdf_byte_size <= 0
         ):
             raise ReportStateError("INVALID_FILES")
 
@@ -105,8 +113,8 @@ def complete_preview(
     *,
     source_revision_hash: str,
     now: datetime,
-) -> None:
-    """RPT-R12：僅同一快照、表單及來源仍一致的結果能提交預覽。"""
+) -> tuple[str, ...]:
+    """RPT-R12：提交新預覽並回傳被替換、待服務層檢查的舊鍵。"""
     _running(report, attempt)
     files.validate()
     if (
@@ -116,6 +124,16 @@ def complete_preview(
         or snapshot.source_revision_hash != source_revision_hash
     ):
         raise ReportStateError("STALE_PREVIEW")
+    old_keys = tuple(
+        dict.fromkeys(
+            key
+            for key in (
+                report.preview_docx_storage_key,
+                report.preview_pdf_storage_key,
+            )
+            if key is not None and key not in {files.docx_key, files.pdf_key}
+        )
+    )
     report.snapshot_id = snapshot.id
     report.preview_docx_storage_key = files.docx_key
     report.preview_pdf_storage_key = files.pdf_key
@@ -125,6 +143,9 @@ def complete_preview(
     report.preview_stale = False
     attempt.status = "SUCCEEDED"
     attempt.finished_at = now
+    report.preview_docx_byte_size = files.docx_byte_size
+    report.preview_pdf_byte_size = files.pdf_byte_size
+    return old_keys
 
 
 def fail_preview(
@@ -194,6 +215,8 @@ def issue_verified_report(
     report.issued_pdf_storage_key = files.pdf_key
     report.issued_docx_sha256 = files.docx_sha256
     report.issued_pdf_sha256 = files.pdf_sha256
+    report.issued_docx_byte_size = files.docx_byte_size
+    report.issued_pdf_byte_size = files.pdf_byte_size
     report.issued_by = actor_id
     report.issued_at = now
     report.status = "ISSUED"
@@ -469,6 +492,8 @@ def cancel_draft(
     report.preview_pdf_storage_key = None
     report.preview_docx_sha256 = None
     report.preview_pdf_sha256 = None
+    report.preview_docx_byte_size = None
+    report.preview_pdf_byte_size = None
     report.snapshot_id = None
     report.updated_by = actor_id
     session.execute(

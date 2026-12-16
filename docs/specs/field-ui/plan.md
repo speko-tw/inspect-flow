@@ -16,6 +16,7 @@
 | T6 | 以真實後端及真實資料完成端對端「登入 → 今日／全部任務 → 查看快照 → 開始查核」演示，提供 #381 demo 所需種子資料／情境；不得使用 mocked API response。 | E2E 測試、後端 seed 與其專用資料；精確檔案依 #381 實際責任區 | T1–T4；#381 示範流程整合 | FUI-AC01–08、AC10、AC12 | #381（示範流程） |
 | T7 | 將現有範本瀏覽與專案套用範本移至 Admin 路由，將舊 `/field` 範本路徑轉址至對應 `/admin/...` 頁，確認 Field 首頁與個人操作入口不洩漏管理功能。 | 共用路由、範本頁路由與測試；Admin 目標路由依 `admin-dashboard` 責任安排 | `admin-dashboard` 目標路由；與 #363 的內業 Plan／Task UI 共用 route/API client 需先協調責任，不能假設其為前端基礎 | FUI-AC12 | — |
 | T8 | 整合並完成真實 API 驗收、Manifest／viewport／觸控尺寸及 Field/Admin chunk 檢查；mock 僅留單元／元件測試。以真實後端重跑受影響 AC，彙整可供審查的證據。 | Field 整合與瀏覽器測試、build 驗收設定（如需）；不得以 fake response 代替後端 | T1–T7；#363 若同時變更共用 routes／API client，需依共用檔案規則串行整合 | FUI-AC01–12 | — |
+| T9 | P1/P3 現場我的任務與角色覆核：讓查核人員以上可在「我的任務」及執行入口看到其可執行任務；驗收工程師被指派後看見並完成查核，保留 cursor、排序、已完成區及草稿遮蔽 | Field 任務頁、API 權限測試、端到端 AC | inspection-planning 指派契約；authentication 登入角色 | FUI-R02、R04～R06、FUI-AC17；檢查所有角色、未指派、草稿與封存情境 | #1073 P1/P3 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收；需跨任務共用路由或 API client 時依責任區串行。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。
@@ -26,10 +27,10 @@
 
 ### 路由基準（#705）
 
-目前 UI 路由依 `spec.md` FUI-R14 與 `admin-dashboard` ADM-R50；本計畫早期 `/field/...`、`/admin/...` 字樣只描述當時任務背景，不作為現行路由或轉址契約。Field 任務入口為 `/tasks` 與 `/tasks/:id`，舊 UI 網址回 404；API 路徑保持原樣。現場有 `can_inspect_tasks` 且沒有建立專案、專案成員管理或計畫管理權限時，登入落點為 `/tasks`，即使同時有唯讀專案入口；總覽只對 Admin 或 `all_project_progress.read` 開放，專案層進度由「專案 → 進度」提供。
+目前 UI 路由依 `spec.md` FUI-R14 與 `admin-dashboard` ADM-R50；本計畫早期 `/field/...`、`/admin/...` 字樣只描述當時任務背景，不作為現行路由或轉址契約。Field 任務入口為 `/tasks` 與 `/tasks/:id`，舊 UI 網址回 404；API 路徑保持原樣。登入落點依 ADM-R23 固定優先序；P3 有任一專案 PM 固定角色者先採我的專案分支，不以 can_manage_project_planning_or_members 代判 PM；無 PM 但有工程師或查核角色才到我的任務，零待辦也不改落點；總覽只對 Admin 或 `all_project_progress.read` 開放，專案層進度由「專案 → 進度」提供。
 
 - `#361`：inspection-planning T3，提供 Plan、Task 與專案項目 API（含 Task 詳情、開始及 Field 所需查詢）。依 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)，Field 使用專案範圍的現場查核權限；`inspection_task.inspect` 是本規格所選的代碼名稱（依 [權限表](../../intents/07-permission-model.md#permission-table)，代碼命名由規格決定）。API/RBAC 契約若不符，先更新來源規格與 issue，不以 UI mock 代替。派送時間契約已由 #416 維護者裁定並納入本次實作。
-- [KD-69](../../intents/03-decisions-and-stack.md#kd-69)：兩層權限（人員模組權限加專案角色）的改造排入 0.5.x。Field 的專案權限須由 `authentication`／`inspection-planning` 契約及 seed 提供；角色管理 UI 屬 Admin 任務，不作為 Field 畫面的依賴。
+- P1/P3 現行切片依四個固定專案角色與逐層包含契約授權；Field 讀取與執行入口涵蓋查核人員以上，規劃／派出操作者門檻仍由 `inspection-planning` 控制。角色管理 UI 依 `admin-dashboard` 責任，不作為 Field 畫面的先決依賴。
 - `#363`：inspection-planning T4，內業 Plan／Task 管理 UI，不是 Field 前端基礎；它可能同時修改共用路由或 API client。由責任方先協調共用檔案及接合順序，Field 任務不將 #363 寫成基礎設施前置。
 - 前端基礎與認證路由已由 0.1／0.2 建立；Field 依現有單一 React app 與 code-splitting 契約增補 `/field/*`。
 - `admin-dashboard`：提供範本頁搬遷目標路由；若尚未完成，T7 需作為依賴協調，不把內業範本功能留在 Field。
@@ -52,7 +53,7 @@
 
 - `#361` 未提供 Field 跨專案列表或安全詳情契約時，真實 API AC 不能通過；不可用 fixture／mock 報稱完成。
 - 歷史非 DRAFT Task 的 `dispatched_at` 由 migration 以 `created_at` 近似回填；新 DRAFT 保持空值，Field 清單不含 DRAFT。
-- Task 指派是建議而非排他權限。清單預設只影響本人篩選，開始權限仍由後端依同專案 `inspection_task.inspect` 覆核。
+- Task 指派是建議而非排他權限。清單預設只影響本人篩選，開始權限仍由後端依同專案查核人員以上角色覆核。
 - 登入 Cookie 帶 `Secure`；iPhone／iPad 區網測試需 HTTPS、憑證 SAN 涵蓋 IP、裝置明確信任根憑證且開發伺服器限制來源。CA 私鑰留在開發機。
 - Task 詳情的需求快照唯讀；Evidence／Result 實體仍受各自階段規格限制，不提前實作照片上傳、結果輸入或完成動作。
 - 範本路由移轉須有 Admin 目標路由；與 `admin-dashboard`／#363 的共用 route 檔案要串行安排。

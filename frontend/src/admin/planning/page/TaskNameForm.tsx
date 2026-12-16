@@ -10,6 +10,8 @@ import type {
   PlanningPageClient,
 } from './planningTypes'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { DiscardChangesBox } from './DiscardChangesBox'
 
 /**
  * 修改任務名稱表單。
@@ -27,6 +29,10 @@ export function TaskNameForm({
   act,
   feedback,
   onCancel,
+  confirming = false,
+  discarding = false,
+  onKeepEditing = () => {},
+  onDiscard = () => {},
 }: {
   draft: NameDraft
   onChange: (draft: NameDraft) => void
@@ -35,6 +41,10 @@ export function TaskNameForm({
   act: PlanningAct
   feedback: PlanningFeedback
   onCancel: () => void
+  confirming?: boolean
+  discarding?: boolean
+  onKeepEditing?: () => void
+  onDiscard?: () => void
 }) {
   const {
     error,
@@ -54,6 +64,7 @@ export function TaskNameForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (confirming || discarding) return
         if (rejectBlank('task-rename', !draft.name.trim())) {
           return
         }
@@ -93,17 +104,26 @@ export function TaskNameForm({
             })
             clearFieldError('task-rename')
           }}
+          aria-required="true"
           required
           value={draft.name}
         />
       </label>
       {fieldErrorText('task-rename')}
-      <button disabled={busy} onClick={onCancel} type="button">
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        儲存名稱
-      </button>
+      {discarding && (
+        <DiscardChangesBox
+          message="修改內容尚未儲存；捨棄後無法復原。"
+          onKeepEditing={onKeepEditing}
+          onDiscard={onDiscard}
+        />
+      )}
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="儲存名稱"
+        loadingText="儲存中…"
+        busy={busy}
+        confirming={confirming || discarding}
+      />
       {error && errorContext === 'task-rename' && (
         <p ref={errorMessage} role="alert" tabIndex={-1}>
           {error}

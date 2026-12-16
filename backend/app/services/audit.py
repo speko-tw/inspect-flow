@@ -1368,6 +1368,29 @@ register_audit_event(
 )
 
 
+# DOM-R85、R89、R91（#1034、#1088）：廠商基本資料與聯絡窗口。聯絡窗口
+# 的手機與 Email 屬個資，稽核只記遮罩後的值（見 company_vendor.py），
+# 其餘事件沿用公司報告資料的做法，變更前後的完整值都記錄。
+register_audit_event(
+    "company.vendor_profile_updated",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=("vendor_code", "erp_vendor_code", "remarks", "work_scope"),
+    nullable_fields=(
+        "vendor_code",
+        "erp_vendor_code",
+        "remarks",
+        "work_scope",
+    ),
+)
+register_audit_event(
+    "company.contacts_updated",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=("contacts",),
+)
+
+
 # CMV-R11、R17：目標固定，值只帶實際差異，與更正資料同交易。
 register_audit_event(
     "inspection_task.corrected",

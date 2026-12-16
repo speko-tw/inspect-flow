@@ -87,8 +87,29 @@ describe('Vite LAN HTTP and WebSocket access integration', () => {
     })
 
     try {
-      await server.listen()
       const httpServer = server.httpServer
+      if (!httpServer) {
+        throw new Error('Vite did not create an HTTP server')
+      }
+      // Vite 的 port:0 會先關閉探測埠，再綁正式 server；直接綁定
+      // 既有 server，避免其他測試搶占探測後的埠。
+      await new Promise<void>((resolve, reject) => {
+        const onListening = () => {
+          cleanup()
+          resolve()
+        }
+        const onError = (error: Error) => {
+          cleanup()
+          reject(error)
+        }
+        const cleanup = () => {
+          httpServer.off('listening', onListening)
+          httpServer.off('error', onError)
+        }
+        httpServer.once('listening', onListening)
+        httpServer.once('error', onError)
+        httpServer.listen(0, '::')
+      })
       const address = httpServer?.address()
       if (!address || typeof address === 'string') {
         throw new Error('Vite did not expose a TCP address')

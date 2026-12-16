@@ -1929,15 +1929,15 @@ describe('TemplatesPage', () => {
     const guard = screen.getByRole('alertdialog', {
       name: '尚未儲存的變更',
     })
-    // [取消][確認]：保留編輯是次要，捨棄變更才是危險色（#500）。
+    // [取消][確認]：繼續編輯是次要，捨棄變更才是危險色（#500）。
     const guardButtons = within(guard).getAllByRole('button')
     expect(guardButtons.map((button) => button.textContent)).toEqual([
-      '保留編輯',
+      '繼續編輯',
       '捨棄變更',
     ])
     expect(guardButtons[0]).not.toHaveClass('btn-primary', 'btn-danger')
     expect(guardButtons[1]).toHaveClass('btn-danger')
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
   })
 
@@ -1958,7 +1958,7 @@ describe('TemplatesPage', () => {
     expect(
       screen.queryByRole('heading', { name: '新增工程類別' }),
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
 
     fireEvent.click(screen.getByRole('button', { name: '新增工程類別' }))
@@ -2070,9 +2070,9 @@ describe('TemplatesPage', () => {
     )
     expect(screen.getByRole('status')).toHaveClass('notice-info')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
   })
 

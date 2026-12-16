@@ -93,7 +93,7 @@ describe('稽核查詢頁', () => {
     const fetcher = mockFetch()
     render(<AuditLogPage />)
     expect(
-      await screen.findByText('建立分區', { selector: 'h2' }),
+      await screen.findByText('新增分區', { selector: 'h2' }),
     ).toBeInTheDocument()
     expect(
       await screen.findByRole('option', { name: '班 (ben)' }),
@@ -211,7 +211,7 @@ describe('稽核查詢頁', () => {
 
     expect(await screen.findByText('停用帳號')).toBeVisible()
     expect(screen.getByText('開通權限', { selector: 'h2' })).toBeVisible()
-    expect(screen.getByText('建立角色', { selector: 'h2' })).toBeVisible()
+    expect(screen.getByText('新增角色', { selector: 'h2' })).toBeVisible()
     expect(screen.getByText('其他操作')).toBeVisible()
     await waitFor(() =>
       expect(screen.getAllByText('帳號：anna')).toHaveLength(4),
@@ -232,7 +232,7 @@ describe('稽核查詢頁', () => {
   it('拒絕反向時間範圍且不送出查詢', async () => {
     const fetcher = mockFetch()
     render(<AuditLogPage />)
-    await screen.findByText('建立分區', { selector: 'h2' })
+    await screen.findByText('新增分區', { selector: 'h2' })
     const before = fetcher.mock.calls.length
     fireEvent.change(screen.getByLabelText('起始時間（含）'), {
       target: { value: '2026-10-11T08:00' },
@@ -250,7 +250,7 @@ describe('稽核查詢頁', () => {
     expect(toInput).toHaveAttribute('aria-describedby', 'audit-to-error')
     expect(fetcher.mock.calls).toHaveLength(before)
     expect(
-      screen.getByText('建立分區', { selector: 'h2' }),
+      screen.getByText('新增分區', { selector: 'h2' }),
     ).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('起始時間（含）'), {
@@ -276,13 +276,13 @@ describe('稽核查詢頁', () => {
   it('事件類型是白話下拉，含「全部」，送出時仍傳事件碼', async () => {
     const fetcher = mockFetch()
     render(<AuditLogPage />)
-    await screen.findByText('建立分區', { selector: 'h2' })
+    await screen.findByText('新增分區', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     expect(select).toHaveValue('')
     const options = within(select).getAllByRole('option')
     expect(options[0]).toHaveTextContent('全部')
     expect(
-      within(select).getByRole('option', { name: '建立分區' }),
+      within(select).getByRole('option', { name: '新增分區' }),
     ).toHaveValue('project_zone.created')
     expect(
       within(select).getByRole('option', { name: '停用或啟用帳號' }),
@@ -323,7 +323,7 @@ describe('稽核查詢頁', () => {
   it('在第二頁更改篩選後重新查第一頁', async () => {
     const fetcher = mockFetch()
     render(<AuditLogPage />)
-    await screen.findByText('建立分區', { selector: 'h2' })
+    await screen.findByText('新增分區', { selector: 'h2' })
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await screen.findByText('第 2 頁')
     fireEvent.change(screen.getByLabelText('事件類型'), {
@@ -356,7 +356,7 @@ describe('稽核查詢頁', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.queryByText('載入稽核紀錄中…')).toBeNull()
-    expect(screen.queryByText('建立分區', { selector: 'h2' })).toBeNull()
+    expect(screen.queryByText('新增分區', { selector: 'h2' })).toBeNull()
   })
 
   it('顯示空結果狀態', async () => {

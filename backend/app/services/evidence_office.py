@@ -38,6 +38,7 @@ from app.services.evidence_labels import (
     uploader_display_name,
     with_system_uploader,
 )
+from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.base import Storage
 
@@ -435,6 +436,7 @@ def _snapshot(photo: Evidence, office: EvidenceVariant) -> dict:
     )
 
 
+@guarded
 def edit_office(
     session: Session,
     *,

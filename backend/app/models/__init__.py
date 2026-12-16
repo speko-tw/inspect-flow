@@ -9,6 +9,7 @@ so each model registers its table as a side effect of that import;
 from app.models.audit_log import AuditLog
 from app.models.auth_session import AuthSession
 from app.models.company import Company
+from app.models.company_contact import CompanyContact
 from app.models.evidence import Evidence, EvidencePointLink, EvidenceVariant
 from app.models.inspection_planning import (
     InspectionPlan,
@@ -39,6 +40,7 @@ from app.models.reports import (
     Report,
     ReportCompanyRoleMapping,
     ReportGenerationAttempt,
+    ReportPhotoBlob,
     ReportPhotoReference,
     ReportSelection,
     ReportSequence,
@@ -81,6 +83,7 @@ __all__ = [
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
     "ReportPhotoReference",
+    "ReportPhotoBlob",
     "ReportSelection",
     "ReportSequence",
     "ReportSeries",
@@ -92,6 +95,7 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Company",
+    "CompanyContact",
     "Evidence",
     "EvidencePointLink",
     "EvidenceVariant",

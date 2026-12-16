@@ -63,8 +63,16 @@ type Props = {
   structureLockReason?: string
   /** 覆寫標題上方的麵包屑；專案項目頁不屬於範本庫，需自訂。 */
   contextLabel?: string
+  /** 覆寫標題文字；專案內直接新增時沒有「系統」可寫進預設標題。 */
+  heading?: string
   /** 儲存鈕文字；專案項目頁是「儲存變更」而非「儲存查核項目」。 */
   saveLabel?: string
+  /** 呼叫端展開確認時只停用儲存，不把整份草稿改成唯讀。 */
+  saveDisabled?: boolean
+  /** 同一筆交易送出中，保留操作並呈現忙碌狀態。 */
+  saveBusy?: boolean
+  /** 由已遷移頁選用原生必填語意；錯誤仍由既有驗證處理。 */
+  nameRequired?: boolean
   /** 搭配 `cancelHref` 的返回連結文字；專案項目頁用來離開編輯頁。 */
   cancelLabel?: string
   /** 有值時取消改成導覽連結，離開前由外層的未儲存攔截處理。 */
@@ -73,6 +81,11 @@ type Props = {
   cancelState?: unknown
   /** 以 clientKey／id 而非索引組錯誤 key，避免刪除項次後錯誤錯位。 */
   stablePointErrorKeys?: boolean
+  /**
+   * TPL-R18：伺服器回報的欄位錯誤要讓所有出錯項次的卡片展開，
+   * 不只展開取得焦點的那一張；專案內直接新增選用，其他頁維持原行為。
+   */
+  expandPointsWithErrors?: boolean
   /** TPL-AC36：由建議頁選擇初始展開項次；null 表示全部收合。 */
   initialOpenPoint?: number | null
   /** T19 才傳入重排操作；正式範本與結構鎖定流程不受影響。 */
@@ -114,12 +127,17 @@ export function TemplateItemEditor({
   structureLocked = false,
   structureLockReason,
   contextLabel,
+  heading,
   saveLabel = '儲存查核項目',
+  saveDisabled = false,
+  saveBusy = false,
+  nameRequired = false,
   cancelLabel = '取消',
   cancelHref,
   cancelState,
   stablePointErrorKeys = false,
   initialOpenPoint = 0,
+  expandPointsWithErrors = false,
   movePoint,
   moveField,
 }: Props) {
@@ -212,6 +230,22 @@ export function TemplateItemEditor({
     field.focus()
     completedFocusRequest.current = focusRequest.id
   }, [draftPoints, errorOpen, focusRequest, stablePointErrorKeys])
+  // errors 物件每次 render 都是新的，改用錯誤 key 的字串判斷「錯誤集合
+  // 有沒有變」；變了才在 render 期間調整展開狀態（React 建議的寫法，
+  // 避免在 effect 內 setState）。只增不減，使用者手動收合仍然有效。
+  const errorKeySignature = Object.keys(errors).sort().join('\n')
+  const [seenErrorSignature, setSeenErrorSignature] = useState('')
+  if (expandPointsWithErrors && seenErrorSignature !== errorKeySignature) {
+    setSeenErrorSignature(errorKeySignature)
+    const keys = errorKeySignature.split('\n')
+    const withErrors = (draftPoints ?? []).flatMap((point, index) => {
+      const prefix = `point:${errorIdentity(point, index, stablePointErrorKeys)}:`
+      return keys.some((key) => key.startsWith(prefix)) ? [index] : []
+    })
+    if (withErrors.length > 0) {
+      setErrorOpen((current) => new Set([...current, ...withErrors]))
+    }
+  }
   if (!itemDraft) return null
   const alert =
     Object.keys(errors).length > 0
@@ -221,6 +255,7 @@ export function TemplateItemEditor({
     <form
       aria-label="查核項目編輯器"
       className="tpl-editor"
+      noValidate={nameRequired}
       onKeyDown={(event) => {
         if (blockImeEnter(event)) return
         if (event.key !== 'Escape') return
@@ -231,6 +266,10 @@ export function TemplateItemEditor({
         }
       }}
       onSubmit={(event) => {
+        if (saveDisabled || saveBusy) {
+          event.preventDefault()
+          return
+        }
         void saveItem(event).then((invalidPoints) => {
           if (invalidPoints !== null) {
             setErrorOpen(new Set(invalidPoints))
@@ -245,14 +284,20 @@ export function TemplateItemEditor({
               `範本庫 / ${selectedCategory?.name} / ${selectedSystem?.name}`}
           </p>
           <h2>
-            {mode === 'create-item'
-              ? `在「${selectedSystem?.name}」新增查核項目`
-              : `編輯「${itemDraft.title || '未命名查核項目'}」`}
+            {heading ??
+              (mode === 'create-item'
+                ? `在「${selectedSystem?.name}」新增查核項目`
+                : `編輯「${itemDraft.title || '未命名查核項目'}」`)}
           </h2>
         </div>
         {cancelHref ? (
           <Link
             aria-label={cancelLabel}
+            aria-disabled={saveBusy || undefined}
+            tabIndex={saveBusy ? -1 : undefined}
+            onClick={(event) => {
+              if (saveBusy) event.preventDefault()
+            }}
             className="btn"
             state={cancelState}
             to={cancelHref}
@@ -300,7 +345,7 @@ export function TemplateItemEditor({
       )}
       {readOnly && (
         <p className="tpl-hint muted-text">
-          以下內容是尚未儲存的草稿，僅供唯讀檢視。
+          以下內容是尚未儲存的草稿，僅供唯讀查看。
         </p>
       )}
       <fieldset className="tpl-editor-body" disabled={readOnly}>
@@ -313,6 +358,7 @@ export function TemplateItemEditor({
             <input
               aria-invalid={Boolean(inputError('title'))}
               aria-required="true"
+              required={nameRequired}
               data-error-key="title"
               id="item-title"
               onChange={(event) => updateDraft({ title: event.target.value })}
@@ -613,6 +659,11 @@ export function TemplateItemEditor({
         {cancelHref ? (
           <Link
             aria-label={cancelLabel}
+            aria-disabled={saveBusy || undefined}
+            tabIndex={saveBusy ? -1 : undefined}
+            onClick={(event) => {
+              if (saveBusy) event.preventDefault()
+            }}
             className="btn"
             state={cancelState}
             to={cancelHref}
@@ -621,6 +672,7 @@ export function TemplateItemEditor({
           </Link>
         ) : (
           <button
+            disabled={saveBusy}
             onClick={() => {
               if (dirty) {
                 setGuard(selected ?? { type: 'system', id: systemId })
@@ -631,8 +683,14 @@ export function TemplateItemEditor({
             取消
           </button>
         )}
-        <button className="btn-primary" disabled={readOnly} type="submit">
-          {saveLabel}
+        <button
+          className="btn-primary"
+          aria-label={saveLabel}
+          aria-busy={saveBusy}
+          disabled={readOnly || saveDisabled || saveBusy}
+          type="submit"
+        >
+          {saveBusy ? '正在儲存查核項目…' : saveLabel}
         </button>
       </div>
     </form>

@@ -17,6 +17,7 @@ import { useWorkflowSummary } from './WorkflowSummaryProvider'
 import { canViewIndoorSections } from './permissions'
 import ProjectDeniedPage from './ProjectDeniedPage'
 import ProgressPage from '../progress/ProgressPage'
+import ReportPreviewPage from '../reports/ReportPreviewPage'
 import { PAGE_TITLES } from '../../terms'
 
 const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
@@ -25,6 +26,7 @@ const SECTION_TITLES: Record<Exclude<ProjectSection, 'home'>, string> = {
   zones: PAGE_TITLES.projectZones,
   planning: PAGE_TITLES.projectPlanning,
   progress: PAGE_TITLES.projectProgress,
+  reports: PAGE_TITLES.projectReports,
 }
 
 /**
@@ -117,6 +119,12 @@ export default function ProjectSectionPage({
   ) {
     return <ProjectDeniedPage headingLevel={2} />
   }
+  if (
+    section === 'reports' &&
+    !currentResult.viewerPermissions.includes('inspection_result.read')
+  ) {
+    return <ProjectDeniedPage headingLevel={2} />
+  }
 
   const childContent =
     typeof children === 'function'
@@ -146,6 +154,15 @@ export default function ProjectSectionPage({
     } else if (section === 'progress') {
       content = (
         <ProgressPage viewerPermissions={currentResult.viewerPermissions} />
+      )
+    } else if (section === 'reports') {
+      content = (
+        <ReportPreviewPage
+          canGenerate={currentResult.viewerPermissions.includes(
+            'project_inspection_item.edit',
+          )}
+          key={projectId}
+        />
       )
     } else {
       content = (

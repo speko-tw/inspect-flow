@@ -6,6 +6,7 @@ export interface DataColumn<T> {
   key: string
   label: string
   render: (row: T) => ReactNode
+  /** 表頭與儲存格同為靠右（UDS-R33）。 */
   numeric?: boolean
 }
 
@@ -14,6 +15,7 @@ export interface DataColumn<T> {
  */
 export function DataTable<T>({
   label,
+  describedBy,
   rows,
   columns,
   rowKey,
@@ -23,6 +25,8 @@ export function DataTable<T>({
   className,
 }: {
   label: string
+  /** 表格進入時一併播報口徑說明，手機與桌機沿用同一描述。 */
+  describedBy?: string
   className?: string
   rows: readonly T[]
   columns: readonly DataColumn<T>[]
@@ -35,11 +39,20 @@ export function DataTable<T>({
     <div
       className={['data-table-container', className].filter(Boolean).join(' ')}
     >
-      <table className="data-table" aria-label={label} role="table">
+      <table
+        className="data-table"
+        aria-label={label}
+        aria-describedby={describedBy}
+        role="table"
+      >
         <thead role="rowgroup">
           <tr role="row">
             {columns.map((column) => (
-              <th key={column.key} scope="col">
+              <th
+                key={column.key}
+                scope="col"
+                className={column.numeric ? 'data-table-number' : undefined}
+              >
                 {column.label}
               </th>
             ))}

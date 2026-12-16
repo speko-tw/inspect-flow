@@ -73,7 +73,7 @@ function emptyRestorePreviewSelection(): RestorePreviewSelection {
   }
 }
 
-const SELF_REVOKED_NOTICE = '已收回你的管理者權限。'
+const SELF_REVOKED_NOTICE = '已收回你的系統管理員權限。'
 const NEEDS_COMPANY_HINT = '連結公司後才能填寫'
 /** 停用對象獨立標示，避免姓名看起來像另一項後果。 */
 function deactivationAccountText(user: User): string {
@@ -129,12 +129,12 @@ function DeactivationReassignmentLinks({
   if (!projects.length) return null
   return (
     <section aria-label="改派未完成任務">
-      <p>請由內業前往計畫與任務改派未完成任務。</p>
+      <p>請由內業前往查核計畫改派未完成任務。</p>
       <ul>
         {projects.map((project) => (
           <li key={project.id}>
             <Link to={`/projects/${project.id}/planning`}>
-              計畫與任務：{project.project_code}／{project.name}
+              查核計畫：{project.project_code}／{project.name}
             </Link>
           </li>
         ))}
@@ -831,10 +831,10 @@ export default function UsersPage({
     }
     if (user.is_admin) {
       return user.id === currentUser.id
-        ? `收回 ${user.username} 的管理者權限後，你將無法再進入管理頁。`
-        : `收回 ${user.username} 的管理者權限後，該帳號將失去系統管理權限。`
+        ? `收回 ${user.username} 的系統管理員權限後，你將無法再進入管理頁。`
+        : `收回 ${user.username} 的系統管理員權限後，該帳號將失去系統管理權限。`
     }
-    return `指派 ${user.username} 為管理者後，該帳號將擁有系統全部權限。`
+    return `授予 ${user.username} 系統管理員身分後，該人員將擁有系統全部權限。`
   }
 
   function requestAction(user: User, kind: PendingAction['kind']) {
@@ -950,7 +950,7 @@ export default function UsersPage({
                   onClick={() => toggleAdmin(detail)}
                   type="button"
                 >
-                  {detail.is_admin ? '收回管理者' : '設為系統管理者'}
+                  {detail.is_admin ? '收回系統管理員權限' : '設為系統管理員'}
                 </button>
                 <button
                   className={
@@ -1209,7 +1209,7 @@ export default function UsersPage({
                 onClick={() => void loadLifecycleLists(true)}
                 type="button"
               >
-                重試
+                重新載入
               </button>
             </div>
           )}
@@ -1812,7 +1812,7 @@ function UserDetailsForm({
       noValidate
       unexpectedErrorMessage="修改帳號失敗。請檢查資料後再試一次，或聯絡系統管理員。"
     >
-      <h3 className="account-edit-title">修改帳號資料</h3>
+      <h3 className="account-edit-title">修改人員資料</h3>
       <FormErrorSummary
         errors={Object.entries(fieldErrors).map(([field, message]) => ({
           fieldId:
@@ -1831,7 +1831,7 @@ function UserDetailsForm({
         }))}
         focusRequest={0}
       />
-      <FormGroup title="帳號資料" description="修改登入帳號與姓名資料。">
+      <FormGroup title="人員資料" description="修改登入名稱與姓名資料。">
         <FormField
           label="帳號名稱"
           id="user-edit-username"

@@ -18,12 +18,13 @@ import {
 } from '../auth/landing'
 import { useCurrentUser } from '../auth/useCurrentUser'
 import ChangePasswordPage from '../auth/ChangePasswordPage'
+import WelcomePage from '../auth/WelcomePage'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import { useUnsavedNavigationGuard } from '../ui/navigation'
 import AppHeader, { memberNavItems } from '../layout/AppHeader'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
-import { NAV_LABELS, PAGE_TITLES } from '../layout/navigationLabels'
+import { NAV_LABELS } from '../layout/navigationLabels'
 import {
   canAccessRoute,
   nestedRoutePath,
@@ -39,10 +40,10 @@ import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
+import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import ProjectsPage from './projects/ProjectsPage'
-import { projectItemApi } from './projectItems/api'
+import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
@@ -58,6 +59,9 @@ const SuggestionRoutes = lazy(
 )
 const ProjectTemplatesPage = lazy(
   () => import('./projects/ProjectTemplatesPage'),
+)
+const ProjectItemCreatePage = lazy(
+  () => import('./projectItems/ProjectItemCreatePage'),
 )
 const ProjectItemChangePage = lazy(
   () => import('./projectItems/ProjectItemChangePage'),
@@ -75,6 +79,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectZones,
   ROUTES.projectZoneNew,
   ROUTES.projectInspectionTemplates,
+  ROUTES.projectItemNew,
   ROUTES.projectPlanning,
   ROUTES.projectPlanNew,
   ROUTES.projectPlan,
@@ -82,6 +87,7 @@ const PROJECT_PAGE_ROUTES = [
   ROUTES.projectTask,
   ROUTES.projectTaskEdit,
   ROUTES.projectProgress,
+  ROUTES.projectReports,
   ROUTES.projectProgressTask,
   ROUTES.projectItemChange,
 ]
@@ -296,8 +302,27 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
+      element={<ProjectSectionPage section="reports" />}
+      path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
+    />
+    <Route
       element={<ProjectSectionPage section="progress" />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="inspection-items">
+          {(viewerPermissions) => (
+            <AdminRouteSuspense>
+              <ProjectItemCreatePage
+                api={projectItemCreateApi}
+                viewerPermissions={viewerPermissions}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectItemNew, ROUTES.adminShell)}
     />
     <Route
       element={
@@ -351,7 +376,7 @@ function TemporaryPasswordResult({
           title="臨時密碼抄下了嗎？"
         >
           <p>離開後就無法再次查看臨時密碼。</p>
-          <p>忘了抄也沒關係，可以在帳號頁按「重設臨時密碼」重新產生。</p>
+          <p>忘了抄也沒關係，可以在人員頁按「重設臨時密碼」重新產生。</p>
         </ConfirmBox>
       )}
       <section
@@ -361,7 +386,7 @@ function TemporaryPasswordResult({
       >
         {children}
         <button onClick={() => guard.allowNavigation(onDone)} type="button">
-          已交給他，回到帳號清單
+          已交給他，回到人員清單
         </button>
       </section>
     </>
@@ -447,7 +472,7 @@ function AdminPageContent() {
               tabIndex={-1}
             >
               {temporaryPassword.source === 'created'
-                ? `已建立帳號：${passwordRecipient}`
+                ? `已新增人員：${passwordRecipient}`
                 : `已重設${passwordRecipient}的臨時密碼`}
             </h1>
             <p>帳號：{temporaryPassword.username}</p>
@@ -463,6 +488,7 @@ function AdminPageContent() {
           </TemporaryPasswordResult>
         ) : (
           <Routes>
+            <Route path={ROUTES.welcome.path} element={<WelcomePage />} />
             <Route
               index
               element={
@@ -541,7 +567,16 @@ function AdminPageContent() {
             </Route>
             <Route
               path={nestedRoutePath(ROUTES.adminProjects, ROUTES.adminShell)}
-              element={<ProjectsPage />}
+              element={
+                <MyProjectsPage
+                  canCreateProject={user.can_create_project}
+                  isSystemAdmin
+                  canManageProjectList={canAccessRoute(
+                    user,
+                    ROUTES.projectListManage,
+                  )}
+                />
+              }
             />
             <Route
               element={<ProjectCreatePage />}
@@ -558,6 +593,13 @@ function AdminPageContent() {
                   <AuditLogPage />
                 </AdminRouteSuspense>
               }
+            />
+            <Route
+              path={nestedRoutePath(
+                ROUTES.projectListManage,
+                ROUTES.adminShell,
+              )}
+              element={<ProjectsPage />}
             />
             {PROJECT_ROUTES}
             <Route
@@ -629,22 +671,13 @@ function MemberAdminShell({
     <div className="app-shell">
       <AppHeader
         navItems={memberNavigationItems(user, dashboardAccess)}
-        managementItems={
-          canManageAccounts
-            ? [
-                {
-                  to: ROUTES.adminPeople.path.replace('/:personId?', ''),
-                  label: PAGE_TITLES.account,
-                },
-              ]
-            : []
-        }
-        navLabel="管理功能"
+        navLabel="全站導覽"
         user={user}
       />
       <main>
         {typeof notice === 'string' && <Notice>{notice}</Notice>}
         <Routes>
+          <Route path={ROUTES.welcome.path} element={<WelcomePage />} />
           <Route
             index
             element={
@@ -660,7 +693,13 @@ function MemberAdminShell({
             element={
               // 專案查閱權限可進入唯讀清單，不改變現場帳號的首頁落點。
               canAccessRoute(user, ROUTES.adminProjects) ? (
-                <MyProjectsPage canCreateProject={user.can_create_project} />
+                <MyProjectsPage
+                  canCreateProject={user.can_create_project}
+                  canManageProjectList={canAccessRoute(
+                    user,
+                    ROUTES.projectListManage,
+                  )}
+                />
               ) : (
                 <AccessDeniedPage />
               )
@@ -683,6 +722,16 @@ function MemberAdminShell({
           <Route
             path={nestedRoutePath(ROUTES.dashboard, ROUTES.adminShell)}
             element={<DashboardRoute access={dashboardAccess} user={user} />}
+          />
+          <Route
+            path={nestedRoutePath(ROUTES.projectListManage, ROUTES.adminShell)}
+            element={
+              canAccessRoute(user, ROUTES.projectListManage) ? (
+                <ProjectsPage />
+              ) : (
+                <AccessDeniedPage />
+              )
+            }
           />
           {PROJECT_ROUTES}
           {canAccessRoute(user, ROUTES.templateSaveFromProject) && (

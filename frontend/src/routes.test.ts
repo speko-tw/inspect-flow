@@ -276,6 +276,7 @@ describe('product route metadata', () => {
       [ROUTES.adminRoles, '/roles'],
       [ROUTES.adminAuditLogs, '/logs'],
       [ROUTES.adminProjects, '/projects'],
+      [ROUTES.projectListManage, '/projects/manage'],
       [ROUTES.projectNew, '/projects/new'],
       [ROUTES.dashboardIndex, '/overview'],
       [ROUTES.dashboardTasks, '/overview/projects/p1/tasks'],
@@ -294,8 +295,10 @@ describe('product route metadata', () => {
         ROUTES.projectInspectionTemplates,
         '/projects/p1/inspection-items/templates',
       ],
+      [ROUTES.projectItemNew, '/projects/p1/inspection-items/new'],
       [ROUTES.projectPlanning, '/projects/p1/planning'],
       [ROUTES.projectProgress, '/projects/p1/progress'],
+      [ROUTES.projectReports, '/projects/p1/reports'],
       [ROUTES.projectProgressTask, '/projects/p1/progress/tasks/t1'],
       [ROUTES.projectItemChange, '/projects/p1/inspection-items/i1'],
       [ROUTES.fieldTasks, '/tasks'],
@@ -325,6 +328,19 @@ describe('product route metadata', () => {
       }),
     ).toBe(true)
     expect(canVisit(delegate, '/roles')).toBe(false)
+  })
+
+  it('管理清單沿用專案列表權限且靜態路由優先於專案識別碼', () => {
+    const managementRoute = routeForPath('/projects/manage')
+
+    expect(managementRoute).toBe(ROUTES.projectListManage)
+    expect(canAccessRoute(noAccess, ROUTES.projectListManage)).toBe(false)
+    expect(
+      canAccessRoute(
+        { ...noAccess, can_create_project: true },
+        ROUTES.projectListManage,
+      ),
+    ).toBe(true)
   })
 
   it('limits project creation to admins and users with create permission', () => {

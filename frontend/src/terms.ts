@@ -3,15 +3,16 @@
  * 避免相同用語在入口間分歧。
  */
 export const NAV_LABELS = {
-  tasks: '任務',
-  projects: '專案',
-  overview: '總覽',
+  tasks: '我的任務',
+  projects: '我的專案',
+  overview: '全部專案',
   templates: '範本',
+  people: '人員與公司',
+  records: '操作紀錄',
   management: '管理',
-  account: '帳號',
+  account: '人員',
   company: '公司',
   roles: '角色',
-  records: '紀錄',
   settings: '設定',
   support: '支援',
   logout: '登出',
@@ -20,17 +21,19 @@ export const NAV_LABELS = {
 /** 各主要頁面的完整標題，供路由、頁面與導覽共用。 */
 export const PAGE_TITLES = {
   home: '首頁',
+  welcome: '歡迎使用',
   login: '登入',
   setup: '初始設定',
   admin: '管理',
   tasks: '我的任務',
-  projects: '專案',
+  projects: '我的專案',
   myProjects: '我的專案',
-  overview: '總覽',
+  overview: '全部專案',
   templates: '查核範本',
   templateSuggestions: '範本建議審核',
   mySuggestions: '我的範本建議',
-  account: '帳號',
+  account: '人員',
+  personNew: '新增人員',
   company: '公司',
   projectRoles: '專案角色',
   records: '操作紀錄',
@@ -38,7 +41,7 @@ export const PAGE_TITLES = {
   support: '支援',
   supportManual: '操作手冊',
   supportFaq: '常見問題 Q&A',
-  projectHome: '專案首頁',
+  projectHome: '概況',
   projectNew: '新增專案',
   projectEdit: '修改專案',
   projectMembers: '成員',
@@ -47,23 +50,36 @@ export const PAGE_TITLES = {
   projectItems: '查核項目',
   projectZones: '分區',
   projectZoneNew: '新增分區',
-  projectPlanning: '計畫與任務',
+  projectPlanning: '查核計畫',
   projectProgress: '進度',
+  projectReports: '報告',
   projectTask: '任務詳情',
+  projectItemNew: '新增專案查核項目',
   projectItemChange: '修改專案查核項目',
 } as const
 
-/** 帳號管理頁面使用的共用名稱。 */
+/** 人員管理頁面使用的共用名稱。 */
 export const ACCOUNT_LABEL = PAGE_TITLES.account
 
 export type LandingLabelKey =
-  'account' | 'projects' | 'overview' | 'templates' | 'settings' | 'tasks'
+  | 'account'
+  | 'projects'
+  | 'overview'
+  | 'templates'
+  | 'people'
+  | 'records'
+  | 'welcome'
+  | 'settings'
+  | 'tasks'
 
 const LANDING_LABELS: Record<LandingLabelKey, string> = {
   account: PAGE_TITLES.account,
   projects: PAGE_TITLES.projects,
   overview: PAGE_TITLES.overview,
   templates: PAGE_TITLES.templates,
+  people: NAV_LABELS.people,
+  records: NAV_LABELS.records,
+  welcome: PAGE_TITLES.welcome,
   settings: PAGE_TITLES.personalSettings,
   tasks: PAGE_TITLES.tasks,
 }

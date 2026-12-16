@@ -3,9 +3,12 @@ import { RequiredMark } from '../../../ui/Form'
 import { blockImeEnter } from '../../../ui/submitGuard'
 import { describedBy } from './planningHelpers'
 import type { PlanningFeedback } from './usePlanningFeedback'
+import { PlanningFormActions } from './PlanningFormActions'
+import { UnsavedLeaveBox } from '../../../ui/navigation'
+import type { UnsavedNavigationGuard } from '../../../ui/navigation'
 
 /**
- * 建立計畫表單（名稱必填、預定查完日選填）。
+ * 新增查核計畫表單（名稱必填、預定查完日選填）。
  * 拆出來是因為它只需要兩個欄位值與共用的回饋控制；送出流程需要
  * 導頁與離頁防護，所以交給主頁的 `onSubmit` 處理。
  */
@@ -18,6 +21,8 @@ export function PlanCreateForm({
   feedback,
   onSubmit,
   onCancel,
+  confirming = false,
+  leaveGuard,
 }: {
   planName: string
   planDate: string
@@ -27,6 +32,8 @@ export function PlanCreateForm({
   feedback: PlanningFeedback
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   onCancel: () => void
+  confirming?: boolean
+  leaveGuard: UnsavedNavigationGuard
 }) {
   const {
     error,
@@ -42,7 +49,13 @@ export function PlanCreateForm({
       onKeyDown={blockImeEnter}
       data-error-context="plan-create"
       noValidate
-      onSubmit={onSubmit}
+      onSubmit={(event) => {
+        if (confirming) {
+          event.preventDefault()
+          return
+        }
+        onSubmit(event)
+      }}
     >
       <label>
         <span className="required-label">
@@ -60,6 +73,7 @@ export function PlanCreateForm({
             clearFieldError('plan-name')
           }}
           data-field="plan-name"
+          aria-required="true"
           required
           value={planName}
         />
@@ -100,12 +114,14 @@ export function PlanCreateForm({
           {error}
         </p>
       )}
-      <button disabled={busy} type="button" onClick={onCancel}>
-        取消
-      </button>
-      <button className="btn-primary" disabled={busy} type="submit">
-        建立計畫
-      </button>
+      <UnsavedLeaveBox guard={leaveGuard} />
+      <PlanningFormActions
+        onCancel={onCancel}
+        submitLabel="新增查核計畫"
+        loadingText="新增中…"
+        busy={busy}
+        confirming={confirming}
+      />
     </form>
   )
 }

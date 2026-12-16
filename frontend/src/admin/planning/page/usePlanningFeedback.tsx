@@ -1,11 +1,6 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation } from 'react-router'
+import { Notice } from '../../../ui/Notice'
 import { FIELD_ERROR } from './planningFields'
 import type { FieldKey, NoticeArea, PlanningNotice } from './planningTypes'
 
@@ -45,10 +40,6 @@ export function usePlanningFeedback(
       )?.planningNotice ?? null,
   )
   const errorMessage = useRef<HTMLParagraphElement | null>(null)
-
-  const revealNotice = useCallback((node: HTMLParagraphElement | null) => {
-    node?.scrollIntoView?.({ block: 'nearest' })
-  }, [])
 
   useEffect(() => {
     if (!error || serverFieldFocus) return
@@ -112,14 +103,9 @@ export function usePlanningFeedback(
 
   const noticeFor = (area: NoticeArea) =>
     notice?.area === area ? (
-      <p
-        className="notice notice-success"
-        key={notice.text}
-        ref={revealNotice}
-        role="status"
-      >
+      <Notice key={notice.text} preserveInputFocus>
         {notice.text}
-      </p>
+      </Notice>
     ) : null
 
   return {
