@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -20,16 +20,21 @@ _TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def _photo_time(value: Any) -> str | None:
-    """以照片圖層相同的台灣格式呈現原照片時間，不改變其來源。"""
+    """依原時間值格式化照片時間；壞值回退來源文字避免報告中止。"""
     if value is None:
         return None
-    timestamp = (
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        if isinstance(value, str)
-        else value
-    )
+    if isinstance(value, str):
+        try:
+            timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return _text(value)
+    else:
+        timestamp = value
     if not isinstance(timestamp, datetime):
         return _text(value)
+    if timestamp.tzinfo is None:
+        # UTCDateTime 的 naive 相容值固定按 UTC 解讀，不依主機時區漂移。
+        timestamp = timestamp.replace(tzinfo=UTC)
     return timestamp.astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M")
 
 

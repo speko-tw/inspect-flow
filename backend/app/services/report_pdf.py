@@ -9,10 +9,11 @@ import re
 import signal
 import subprocess
 import tempfile
+import zlib
 from io import BytesIO
 from pathlib import Path
 from typing import Literal
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, LargeZipFile, ZipFile
 
 import lxml.etree as etree
 
@@ -31,6 +32,9 @@ class PdfConversionError(RuntimeError):
 
 _VML = "urn:schemas-microsoft-com:vml"
 _WATERMARK_ID = re.compile(r"^InspectFlowPreviewWatermark[0-9]+$")
+_MAX_PREVIEW_ZIP_ENTRY_BYTES = 32 * 1024 * 1024
+# 限制解壓總量，避免多個合法大小的 entry 累積耗盡記憶體。
+_MAX_PREVIEW_ZIP_TOTAL_BYTES = 512 * 1024 * 1024
 _SAFE_XML = etree.XMLParser(
     resolve_entities=False,
     no_network=True,
@@ -39,25 +43,53 @@ _SAFE_XML = etree.XMLParser(
 
 
 def _preview_docx_copy(docx: bytes) -> bytes:
-    """只從轉檔副本移除本 renderer 的 WordArt，保留下載 DOCX 原樣。"""
-    source = ZipFile(BytesIO(docx))
-    output = BytesIO()
-    with source, ZipFile(output, "w") as target:
-        for entry in source.infolist():
-            content = source.read(entry.filename)
-            if re.fullmatch(r"word/header[0-9]*\.xml", entry.filename):
-                root = etree.fromstring(content, parser=_SAFE_XML)
-                for shape in root.iter(f"{{{_VML}}}shape"):
-                    if _WATERMARK_ID.fullmatch(shape.get("id", "")):
-                        shape.getparent().remove(shape)
-                content = etree.tostring(
-                    root,
-                    xml_declaration=True,
-                    encoding="UTF-8",
-                    standalone=True,
-                )
-            target.writestr(entry, content)
-    return output.getvalue()
+    """只移除本系統的預覽浮水印；管理者上傳的 ZIP 可能不可信。"""
+    try:
+        source = ZipFile(BytesIO(docx))
+        output = BytesIO()
+        with source, ZipFile(output, "w") as target:
+            entries = source.infolist()
+            metadata_total = 0
+            for entry in entries:
+                if entry.file_size > _MAX_PREVIEW_ZIP_ENTRY_BYTES:
+                    raise PdfConversionError("conversion")
+                metadata_total += entry.file_size
+                if metadata_total > _MAX_PREVIEW_ZIP_TOTAL_BYTES:
+                    raise PdfConversionError("conversion")
+            actual_total = 0
+            for entry in entries:
+                remaining = _MAX_PREVIEW_ZIP_TOTAL_BYTES - actual_total
+                read_limit = min(_MAX_PREVIEW_ZIP_ENTRY_BYTES, remaining)
+                with source.open(entry) as zipped_entry:
+                    content = zipped_entry.read(read_limit + 1)
+                if len(content) > read_limit:
+                    raise PdfConversionError("conversion")
+                actual_total += len(content)
+                if re.fullmatch(r"word/header[0-9]*\.xml", entry.filename):
+                    root = etree.fromstring(content, parser=_SAFE_XML)
+                    for shape in root.iter(f"{{{_VML}}}shape"):
+                        if _WATERMARK_ID.fullmatch(shape.get("id", "")):
+                            shape.getparent().remove(shape)
+                    content = etree.tostring(
+                        root,
+                        xml_declaration=True,
+                        encoding="UTF-8",
+                        standalone=True,
+                    )
+                target.writestr(entry, content)
+        return output.getvalue()
+    except PdfConversionError:
+        raise
+    except (
+        BadZipFile,
+        LargeZipFile,
+        RuntimeError,
+        NotImplementedError,
+        EOFError,
+        zlib.error,
+        etree.XMLSyntaxError,
+    ):
+        raise PdfConversionError("conversion") from None
 
 
 def convert_docx_to_pdf(
@@ -68,7 +100,7 @@ def convert_docx_to_pdf(
     temporary_root: Path = Path("/tmp"),
     executable: str = "libreoffice",
 ) -> bytes:
-    """將受信任 renderer 的 DOCX 轉為 PDF；逾時或無有效檔案即拒絕。
+    """將 DOCX 轉為 PDF；預覽輸入可能含管理者上傳的樣板。
 
     呼叫端負責 Report 狀態及 Storage；本函式不寫資料庫、不發布產物。
     timeout 限制工具執行時間，HOME/profile/輸入輸出均於離開時清除。
@@ -109,10 +141,7 @@ def _convert(
         encoding="utf-8",
     )
     source = workspace / "input.docx"
-    try:
-        conversion_input = _preview_docx_copy(docx) if preview else docx
-    except (BadZipFile, etree.XMLSyntaxError):
-        raise PdfConversionError("conversion") from None
+    conversion_input = _preview_docx_copy(docx) if preview else docx
     source.write_bytes(conversion_input)
     environment = os.environ.copy()
     environment.update(
