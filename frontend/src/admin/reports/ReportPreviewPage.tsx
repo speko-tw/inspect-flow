@@ -343,7 +343,7 @@ export default function ReportPreviewPage({
         </label>
         <button type="submit">套用篩選</button>
         <p className="report-preview-filter-note">
-          日期以 UTC 日曆日含起訖日；變更篩選會清除已勾選項目。
+          日期以 Asia/Taipei 日曆日含起訖日；變更篩選會清除已勾選項目。
         </p>
         {dateError && (
           <p

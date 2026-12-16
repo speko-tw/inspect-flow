@@ -61,13 +61,7 @@ export async function getReportPreviewSources(
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (!value) continue
-    if (key === 'completed_from') {
-      query.set(key, `${value}T00:00:00Z`)
-    } else if (key === 'completed_to') {
-      query.set(key, `${value}T23:59:59.999999Z`)
-    } else {
-      query.set(key, value)
-    }
+    query.set(key, value)
   }
   const suffix = query.size ? `?${query.toString()}` : ''
   return request(`/projects/${projectId}/report-preview/sources${suffix}`, {

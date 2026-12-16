@@ -545,11 +545,13 @@ def test_dashboard_tasks_require_global_permission_and_revoke_immediately(
     )
     assert set(row) == {
         "task_id",
+        "name",
         "status",
         "plan_archived",
         "location",
         "suggested_assignee",
     }
+    assert row["name"] == task.name
     assert row["plan_archived"] is False
     assert row["location"] == {
         "zone_name": "A 棟 2 樓",

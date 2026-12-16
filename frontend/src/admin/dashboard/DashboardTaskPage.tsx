@@ -321,6 +321,7 @@ function TaskList({
                 >
                   <span className="dashboard-task-row-title">
                     <strong>{taskLocation(task)}</strong>
+                    <span>任務名稱：{task.name}</span>
                     <Badge variant={status.variant}>{status.label}</Badge>
                   </span>
                   <span className="dashboard-task-row-meta">
@@ -390,6 +391,7 @@ function TaskDetail({
       <div className="dashboard-task-facts">
         <InfoRow label="狀態" value={status.label} />
         <InfoRow label="地點" value={taskLocation(detail)} />
+        <InfoRow label="任務名稱" value={detail.name} />
         <InfoRow label="建議指派" value={assignee} />
       </div>
       <footer className="dashboard-task-detail-footer">

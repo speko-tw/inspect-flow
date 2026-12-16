@@ -181,13 +181,14 @@ def test_report_preview_hides_draft_sources_without_task_read(
     )
 
 
-def test_report_preview_date_filters_include_full_utc_day(db_session):
+def test_report_preview_date_filters_use_taiwan_calendar_days(db_session):
     operator = create_root_user_with_company(db_session, "RPT1090DATE")
     make_system_admin(operator)
     db_session.flush()
     world = _world(db_session, operator)
     task = db_session.get(InspectionTask, world["task_item"].task_id)
-    task.completed_at = datetime(2026, 11, 30, 12, 30, tzinfo=UTC)
+    # 台灣 12/1 07:59 是 UTC 11/30 23:59，必須屬於台灣 12/1。
+    task.completed_at = datetime(2026, 11, 30, 23, 59, tzinfo=UTC)
     db_session.flush()
     app = create_app()
 
@@ -203,8 +204,8 @@ def test_report_preview_date_filters_include_full_utc_day(db_session):
     same_day = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-11-30T00:00:00Z",
-            "completed_to": "2026-11-30T23:59:59.999999Z",
+            "completed_from": "2026-12-01",
+            "completed_to": "2026-12-01",
         },
     )
     assert same_day.status_code == 200, same_day.text
@@ -214,40 +215,81 @@ def test_report_preview_date_filters_include_full_utc_day(db_session):
     )
     next_day_only = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-12-01T00:00:00Z"},
+        params={"completed_from": "2026-12-02"},
     )
     assert next_day_only.status_code == 200, next_day_only.text
     assert next_day_only.json()["items"] == []
     reversed_range = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-12-01T00:00:00Z",
-            "completed_to": "2026-11-30T23:59:59.999999Z",
+            "completed_from": "2026-12-02",
+            "completed_to": "2026-12-01",
         },
     )
     assert reversed_range.status_code == 422
     mixed_timezone = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
         params={
-            "completed_from": "2026-11-30T00:00:00",
-            "completed_to": "2026-11-30T23:59:59Z",
+            "completed_from": "2026-12-01T00:00:00",
+            "completed_to": "2026-12-01T23:59:59Z",
         },
     )
     assert mixed_timezone.status_code == 422
     naive_single_bound = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-11-30T00:00:00"},
+        params={"completed_from": "2026-12-01T00:00:00"},
     )
     assert naive_single_bound.status_code == 422
     one_sided_aware = client.get(
         f"/api/v1/projects/{world['project'].id}/report-preview/sources",
-        params={"completed_from": "2026-11-30T00:00:00Z"},
+        params={"completed_from": "2026-12-01T00:00:00Z"},
     )
     assert one_sided_aware.status_code == 200, one_sided_aware.text
+    assert one_sided_aware.json()["items"] == []
+    prior_aware = client.get(
+        f"/api/v1/projects/{world['project'].id}/report-preview/sources",
+        params={"completed_from": "2026-11-30T00:00:00Z"},
+    )
+    assert prior_aware.status_code == 200, prior_aware.text
     assert any(
         row["id"] == str(world["task_item"].id)
-        for row in one_sided_aware.json()["items"]
+        for row in prior_aware.json()["items"]
     )
+
+
+def test_report_preview_taiwan_day_boundaries_are_inclusive(db_session):
+    operator = create_root_user_with_company(db_session, "RPTDATEEDGE")
+    make_system_admin(operator)
+    db_session.flush()
+    world = _world(db_session, operator)
+    task = db_session.get(InspectionTask, world["task_item"].task_id)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[require_login_access] = lambda: operator
+    client = TestClient(app, base_url="https://testserver")
+    url = f"/api/v1/projects/{world['project'].id}/report-preview/sources"
+
+    for instant, expected in (
+        (datetime(2026, 11, 30, 16, 0, tzinfo=UTC), True),
+        (datetime(2026, 12, 1, 15, 59, 59, 999999, tzinfo=UTC), True),
+        (datetime(2026, 11, 30, 15, 59, 59, 999999, tzinfo=UTC), False),
+        (datetime(2026, 12, 1, 16, 0, tzinfo=UTC), False),
+    ):
+        task.completed_at = instant
+        db_session.flush()
+        response = client.get(
+            url,
+            params={
+                "completed_from": "2026-12-01",
+                "completed_to": "2026-12-01",
+            },
+        )
+        assert response.status_code == 200, response.text
+        included = any(
+            row["id"] == str(world["task_item"].id)
+            for row in response.json()["items"]
+        )
+        assert included is expected
 
 
 def test_non_admin_member_reads_only_granted_project_sources(db_session):
