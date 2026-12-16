@@ -134,7 +134,10 @@ it('一次儲存：先廠商資料、再簡稱、最後報告資料，且只送�
   await user.type(within(form).getByLabelText(/^簡稱/), '新簡稱')
   await user.type(within(form).getByLabelText('全名'), '示範廠商有限公司')
   await user.type(within(form).getByLabelText('備註'), '示範備註')
-  await user.type(within(form).getByLabelText('承接工項'), '  空調\n消防  ')
+  await user.type(
+    within(form).getByLabelText('承接工項（選填）'),
+    '  空調\n消防  ',
+  )
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(await screen.findByText('基本資料已儲存。')).toBeVisible()
   expect(order).toEqual(['vendor', 'name', 'report'])
@@ -166,7 +169,7 @@ it('承接工項不設字數上限，內部換行保留並隨基本資料送出'
   })
   mount()
   const form = await openForm(user)
-  const field = within(form).getByLabelText('承接工項')
+  const field = within(form).getByLabelText('承接工項（選填）')
   const longText = `\n${'承接項目'.repeat(600)}\n水電\n消防  `
   fireEvent.change(field, { target: { value: longText } })
   expect(field).not.toHaveAttribute('maxLength')

@@ -51,7 +51,7 @@ function git(args) {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim()
 }
 
-/** 確認框內的最終確認鈕；底部列同名的鈕在確認展開期間是停用的。 */
+/** 確認框內的最終確認鈕；底部「檢查並完成」在確認展開期間停用。 */
 const confirmFinish = () =>
   page
     .getByRole('group', { name: '確認完成這個任務？' })
@@ -579,7 +579,7 @@ try {
     [
       (await page.getByText(/還差 \d+ 張照片/).count()) >= 1,
       await page
-        .getByRole('button', { name: '確認完成任務', exact: true })
+        .getByRole('button', { name: '檢查並完成', exact: true })
         .isDisabled(),
     ],
     [true, true],
@@ -615,7 +615,7 @@ try {
   await page.getByText(/不符合\s*1\s*項/).waitFor()
   ledger.ok('AC28', 'server pre-check ready with fail_count 1', true)
   await snap('06-field-check-ready')
-  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
   await page.getByText('確認完成這個任務？').waitFor()
   await page.getByText(/完成後不能重開/).waitFor()
   await page.getByText(/完成後會標示/).waitFor()
@@ -941,7 +941,7 @@ try {
     'AC21',
     'completion is blocked until the changed item is answered again',
     await page
-      .getByRole('button', { name: '確認完成任務', exact: true })
+      .getByRole('button', { name: '檢查並完成', exact: true })
       .isDisabled(),
     true,
   )
@@ -1012,7 +1012,7 @@ try {
     .getByLabel(/^實際檢查人/)
     .locator('option', { hasText: '陳柏勳' })
     .waitFor({ state: 'attached' })
-  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
   await page
     .locator('[id="/actual_inspector_project_member_id-error"]')
     .waitFor()
@@ -1028,7 +1028,7 @@ try {
   await snap('20b-field-proxy-inspector-required')
   await page.getByLabel(/^實際檢查人/).selectOption({ label: '外部人員' })
   await page.getByLabel(/^外部人員姓名/).waitFor()
-  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
   await page.locator('[id="/actual_inspector-error"]').waitFor()
   ledger.equal(
     'AC36',
@@ -1050,7 +1050,7 @@ try {
     0,
   )
   await snap('20d-field-proxy-member-selected')
-  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
   await page.getByText('確認完成這個任務？').waitFor()
   // 「已完成」與唯讀畫面由樂觀更新立即出現，has_defects 要等詳情回讀；
   // 先掛上回讀的等待，再按確認，回讀回來才斷言沒有「有缺失」。

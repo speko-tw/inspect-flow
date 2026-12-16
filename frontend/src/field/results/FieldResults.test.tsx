@@ -355,6 +355,29 @@ describe('現場逐項結果', () => {
     expect(screen.getByText('已拍 0 張（選填）')).toBeVisible()
   })
 
+  it('空白儲存同時標示判定與實測值，焦點到畫面第一個錯誤', async () => {
+    renderResults()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^開始作答，項次 \d+：/ }),
+    )
+    const measurement = screen.getByLabelText(/長度/)
+    fireEvent.click(screen.getByRole('button', { name: '儲存並檢查完成' }))
+    expect(measurement).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: '符合' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    await waitFor(() => expect(measurement).toHaveFocus())
+    expect(screen.getByText('請填寫實測值。')).toBeVisible()
+    expect(screen.getByText('請選擇查核結果。')).toBeVisible()
+    fireEvent.change(measurement, { target: { value: '10' } })
+    expect(measurement).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByRole('button', { name: '符合' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
   it('只有不符合顯示嚴重度與註解欄位', async () => {
     renderResults()
     fireEvent.click(
@@ -1005,7 +1028,7 @@ describe('現場逐項結果', () => {
       }),
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(await screen.findByText('請選擇實際檢查人。')).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByLabelText(/實際檢查人/)).toHaveFocus()
@@ -1013,7 +1036,7 @@ describe('現場逐項結果', () => {
     fireEvent.change(screen.getByLabelText(/實際檢查人/), {
       target: { value: '__external__' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
     expect(screen.getByLabelText(/外部人員姓名/)).toHaveFocus()
     expect(
@@ -1065,9 +1088,8 @@ describe('現場逐項結果', () => {
     })
     renderResults(task, fetcher)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(
-      await screen.findByRole('button', { name: '確認完成任務' }),
-    )
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    fireEvent.click(await screen.findByRole('button', { name: '檢查並完成' }))
     expect(await screen.findByText(/本任務有 2 項不符合/)).toBeVisible()
     expect(
       screen.getByText(
@@ -1156,7 +1178,7 @@ describe('現場逐項結果', () => {
     ).toEqual(['請選擇', '王小明', '陳工頭', '外部人員'])
     expect(screen.queryByLabelText(/外部人員姓名/)).toBeNull()
     fireEvent.change(select, { target: { value: 'member-1' } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     fireEvent.click(
       within(
         await screen.findByRole('group', { name: '確認完成這個任務？' }),
@@ -1198,7 +1220,7 @@ describe('現場逐項結果', () => {
     const select = await screen.findByLabelText(/實際檢查人/)
     await screen.findByRole('option', { name: '王小明' })
     fireEvent.change(select, { target: { value: 'member-2' } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     fireEvent.click(
       within(
         await screen.findByRole('group', { name: '確認完成這個任務？' }),
@@ -1277,7 +1299,7 @@ describe('現場逐項結果', () => {
     })
     const inspector = screen.getByLabelText(/外部人員姓名/)
     fireEvent.change(inspector, { target: { value: '😀'.repeat(101) } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(
       await screen.findByText('實際檢查人姓名最多 100 個字元。'),
     ).toBeVisible()
@@ -1287,7 +1309,7 @@ describe('現場逐項結果', () => {
       expect.anything(),
     )
     fireEvent.change(inspector, { target: { value: `${'😀'.repeat(100)} ` } })
-    fireEvent.click(screen.getByRole('button', { name: '確認完成任務' }))
+    fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(
       await screen.findByRole('heading', { name: '確認完成這個任務？' }),
     ).toBeVisible()
@@ -2942,9 +2964,7 @@ it.each([
       expect(
         await screen.findByText('無法取得完成前檢查，請重新載入。'),
       ).toBeVisible()
-      expect(
-        screen.getByRole('button', { name: '確認完成任務' }),
-      ).toBeDisabled()
+      expect(screen.getByRole('button', { name: '檢查並完成' })).toBeDisabled()
       expect(screen.queryByText('還有 0 個問題未完成')).toBeNull()
       failCheck = false
       fireEvent.click(
@@ -2952,7 +2972,7 @@ it.each([
       )
       await waitFor(() =>
         expect(
-          screen.getByRole('button', { name: '確認完成任務' }),
+          screen.getByRole('button', { name: '檢查並完成' }),
         ).toBeEnabled(),
       )
     }
@@ -2976,7 +2996,7 @@ it.each([
     expect(
       fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT'),
     ).toHaveLength(1)
-    expect(screen.getByRole('button', { name: '確認完成任務' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '檢查並完成' })).toBeEnabled()
   },
 )
 
@@ -3219,7 +3239,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     renderResults(task, fetcher, undefined, coverageOf(2))
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
     await screen.findByRole('heading', { name: '完成前檢查' })
-    const finish = screen.getByRole('button', { name: '確認完成任務' })
+    const finish = screen.getByRole('button', { name: '檢查並完成' })
     expect(finish).toBeEnabled()
     fireEvent.click(finish)
     const box = await screen.findByRole('group', {
@@ -3232,7 +3252,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     // 底部列留在原處但停用，原因寫在列的上方並以 aria-describedby 關聯。
     const bar = screen.getByRole('group', { name: '完成操作' })
     const barFinish = within(bar).getByRole('button', {
-      name: '確認完成任務',
+      name: '檢查並完成',
     })
     expect(barFinish).toBeDisabled()
     expect(
@@ -3277,7 +3297,7 @@ describe('B8 現場視覺改版（UDS-R23～R39）', () => {
     expect(entry).toBeEnabled()
     fireEvent.click(entry)
     await screen.findByRole('heading', { name: '完成前檢查' })
-    const finish = screen.getByRole('button', { name: '確認完成任務' })
+    const finish = screen.getByRole('button', { name: '檢查並完成' })
     expect(finish).toBeDisabled()
     expect(finish).toHaveAccessibleDescription(
       '還有項目沒完成，請先處理上方的缺項。',

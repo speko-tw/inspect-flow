@@ -345,7 +345,7 @@ export default function AppHeader({
             {badge ??
               (user.is_admin ? <p className="topbar-badge">Admin</p> : null)}
           </div>
-          {navigation}
+          <div className="app-header-nav-wrap">{navigation}</div>
           <div className="app-header-account">
             {locked ? (
               <span className="topbar-user">登入者：{name}</span>

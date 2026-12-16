@@ -850,9 +850,19 @@ export default function FieldResults({
   }
 
   async function saveAnswer() {
-    if (!current || !draft.outcome) {
-      setFieldErrors({ '/outcome': 'field.required' })
-      setError('請先選擇查核結果。')
+    if (!current) return
+    if (!draft.outcome) {
+      // CMV-R02：缺少判定時不能送 API，也要同時標出所有必填實測值。
+      const missing: Record<string, string> = {
+        '/outcome': 'field.required',
+      }
+      current.fields.forEach((field, index) => {
+        if (!(draft.measurements[field.id] ?? '').trim()) {
+          missing[`/measurements/${index}/value`] = 'field.required'
+        }
+      })
+      setFieldErrors(missing)
+      setError('請檢查標示的欄位。')
       return
     }
     setSaving(true)
@@ -1948,7 +1958,7 @@ export default function FieldResults({
           ) : check.ready ? (
             <>
               <Notice>
-                都齊了，按下方「確認完成任務」。
+                都齊了，按下方「檢查並完成」，再確認完成任務。
                 <br />
                 {check.summary.answered_count} 項已填，其中不符合{' '}
                 {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}
@@ -2213,7 +2223,7 @@ export default function FieldResults({
               disabled={!check?.ready || saving || confirming}
               onClick={() => void requestFinish()}
             >
-              確認完成任務
+              檢查並完成
             </Button>
           </BottomBar>
         </>
