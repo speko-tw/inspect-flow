@@ -9,6 +9,7 @@ from sqlalchemy import event, select
 
 from app.db.engine import get_engine
 from app.models import InspectionPlan, InspectionTask, Role, TaskInspectionItem
+from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_planning_query_counts import (
     _create_permission_test_project,
@@ -75,6 +76,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
             task.started_by = world["field_user"].id
         if index == 3:
             task.completed_by = world["field_user_two"].id
+            task.completed_by_snapshot = {"name_zh": "完成當下的歷史姓名"}
         if index in (1, 2, 5, 6):
             item = db_session.scalar(
                 select(TaskInspectionItem).where(
@@ -265,6 +267,15 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     assert all(row["status"] != "DRAFT" for row in field_list.json()["items"])
     assert len(field_list.json()["items"]) == len(identifiers) - 1
 
+    plan_tasks = admin.get(f"/api/v1/inspection-plans/{plan_ids[0]}/tasks")
+    assert plan_tasks.status_code == 200, plan_tasks.text
+    plan_rows = {row["id"]: row for row in plan_tasks.json()["items"]}
+    assert plan_rows[str(identifiers[3])]["completed_by_user"] == {
+        "id": str(world["field_user_two"].id),
+        "name_zh": "完成當下的歷史姓名",
+    }
+    assert plan_rows[str(identifiers[0])]["completed_by_user"] is None
+
     _grant_permission(
         db_session, world, world["plain_user"], "inspection_task.read"
     )
@@ -277,7 +288,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     }
     assert detail.json()["completed_by_user"] == {
         "id": str(world["field_user_two"].id),
-        "name_zh": world["field_user_two"].name_zh,
+        "name_zh": "完成當下的歷史姓名",
     }
     assert set(detail.json()["started_by_user"]) == set(contract["actor_keys"])
     assert set(detail.json()["completed_by_user"]) == set(
@@ -315,3 +326,60 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         return len(statements)
 
     assert select_count(4) == select_count(6)
+
+
+def test_completed_actor_fallback_is_batched(db_session, make_client):
+    """舊任務沒有身分快照時批次取姓名，不隨任務數增加查詢。"""
+    world = _planning_world(db_session, make_client)
+    admin = world["admin"]
+    project_id = world["project"].id
+    plan = admin.post(
+        f"/api/v1/projects/{project_id}/inspection-plans",
+        json={"name": "舊任務完成者"},
+    )
+    assert plan.status_code == 201, plan.text
+    actors = (world["field_user"], world["field_user_two"])
+    expected = {}
+    for index in range(6):
+        created = admin.post(
+            f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
+            json={
+                "name": f"舊完成任務 {index}",
+                "item_ids": [str(world["item"].id)],
+            },
+        )
+        assert created.status_code == 201, created.text
+        actor = actors[index % len(actors)]
+        task = db_session.get(InspectionTask, UUID(created.json()["id"]))
+        assert task is not None
+        task.status = "COMPLETED"
+        task.completed_by = actor.id
+        task.completed_by_snapshot = None
+        expected[str(task.id)] = {
+            "id": str(actor.id),
+            "name_zh": actor.name_zh,
+        }
+        db_session.commit()
+    prefix = f"/api/v1/projects/{project_id}/inspection-tasks"
+    page = admin.get(prefix)
+    assert page.status_code == 200, page.text
+    assert {
+        row["id"]: row["completed_by_user"] for row in page.json()["items"]
+    } == expected
+    reader = world["field_reader_user"]
+    reader.is_external_collaborator = True
+    db_session.commit()
+    external_plan = world["field_reader"].get(
+        f"/api/v1/inspection-plans/{plan.json()['id']}"
+    )
+    assert external_plan.status_code == 200, external_plan.text
+    assert {
+        row["id"]: row["completed_by_user"]
+        for row in external_plan.json()["tasks"]
+    } == expected
+    # 兩頁都有需查人員的舊任務，避免比較空批次與非空批次的固定差異。
+    small_count, small_size = select_count(admin, prefix, limit=4)
+    large_count, large_size = select_count(admin, prefix, limit=6)
+    assert small_size == 4 and large_size == 6
+    assert small_count > 0
+    assert small_count == large_count

@@ -415,25 +415,30 @@ export default function ReportPreviewPage({
             </p>
           )}
           <ul>
-            {items.map((item) => (
-              <ReportItem
-                expanded={expanded.includes(item.id)}
-                item={item}
-                key={item.id}
-                onPhoto={(selectedPhoto, trigger) => {
-                  photoTriggerRef.current = trigger
-                  setPhoto(selectedPhoto)
-                }}
-                onToggle={() =>
-                  setExpanded((current) =>
-                    current.includes(item.id)
-                      ? current.filter((id) => id !== item.id)
-                      : [...current, item.id],
-                  )
-                }
-                onSelect={(checked) => toggleItem(item.id, checked)}
-              />
-            ))}
+            {[...items]
+              .sort(
+                (left, right) =>
+                  Number(right.eligible) - Number(left.eligible),
+              )
+              .map((item) => (
+                <ReportItem
+                  expanded={expanded.includes(item.id)}
+                  item={item}
+                  key={item.id}
+                  onPhoto={(selectedPhoto, trigger) => {
+                    photoTriggerRef.current = trigger
+                    setPhoto(selectedPhoto)
+                  }}
+                  onToggle={() =>
+                    setExpanded((current) =>
+                      current.includes(item.id)
+                        ? current.filter((id) => id !== item.id)
+                        : [...current, item.id],
+                    )
+                  }
+                  onSelect={(checked) => toggleItem(item.id, checked)}
+                />
+              ))}
           </ul>
         </section>
         <aside aria-label="目前選取摘要" className="report-preview-summary">

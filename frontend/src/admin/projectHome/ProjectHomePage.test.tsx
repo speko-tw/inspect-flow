@@ -230,7 +230,10 @@ describe('project home', () => {
     renderAt()
 
     expect(await screen.findByText(label)).toBeVisible()
-    expect(screen.getByText(/本公司角色/)).toBeVisible()
+    expect(screen.getByText(/本公司角色：/)).toBeVisible()
+    expect(
+      screen.getByText('這是專案設定的本公司角色，與成員所屬公司無關。'),
+    ).toBeVisible()
     expect(mocks.getProject).not.toHaveBeenCalled()
   })
 
@@ -384,7 +387,7 @@ describe('project home', () => {
 
     renderAt()
 
-    expect(await screen.findByText(/本公司角色/)).toBeVisible()
+    expect(await screen.findByText(/本公司角色：/)).toBeVisible()
     // 登記表還沒回來：不顯示英文值，也沒有中文標籤。
     expect(screen.queryByText('contractor')).toBeNull()
     expect(screen.queryByText('承攬施工方')).toBeNull()
