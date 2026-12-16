@@ -4,6 +4,18 @@
 
 計畫記錄「為什麼這樣拆」。實作中發現更好的拆法就直接更新本檔（屬於「計畫調整」）；進度看 issue，不在這裡打勾。部署主機上的腳本（備份排程、監控、維護頁、還原工具）由部署端維護，不在本計畫的任務裡；本計畫只拆 repo 內要做的東西，以及部署端要拿來對照的文件與實機驗收。
 
+## 現況盤點
+
+以下是 repo 來源快照，不代表正式部署端驗收通過：
+
+- T0 容器硬化與部署順序已有 `compose.yaml`、`scripts/check-compose-config.py`、health/version 程式碼。
+- T1 資料報告 CLI 已有 `backend/app/cli/integrity_report.py`；實際執行與部署端比對證據仍待 T9。
+- T2 備份 CLI 已有 `backend/app/cli/backup.py` 與 manifest／鎖測試；正式機排程與還原證據待部署端驗收。
+- T3 release metadata 已有 `scripts/generate-release-metadata.py`、`release/release.schema.json`、`release/overrides.json` 及 `docs/release.md` 的 `release.json` 契約；正式 Release 實測證據依 AC28～30 補齊。
+- T4 maintenance UI 與契約程式碼已有 `frontend/src/maintenance/`；代理實機契約與正式端驗收仍待 T9。
+- T1～T4 的既有程式與 CI／文件需依 AC 做差距驗收，不應重做已存在功能；T5～T7 的部署操作文件與三層上線檢查清單仍待本計畫任務落地；部署端專屬工具仍由部署端維護。
+- 工作單轉述部署端 2026-12-15 已升級至 v0.7.3 且回報 OK；這不是本次獨立實測或逐項 AC 驗證。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
@@ -15,7 +27,7 @@
 | T4 | 前端消費維護契約：503 `maintenance`、502／504 `upstream_unavailable` 的橫幅、暫停自動送出、依 `Retry-After` 輪詢 `health` 恢復；契約本身以 spec PDP-R15 為準，不另寫第二份 | `frontend/src/`（網路層與全域橫幅）、對應測試 | 本規格 | PDP-AC11 | #1007 |
 | T5 | 升級流程文件：隔離區演練（含開／清隔離區步驟與記錄項目）、預設流程 B、必要時流程 A、失敗回滾、維護頁契約、升級驗收清單；把現行 §5 重寫成與 spec 一致 | `docs/deployment/pilot-install.md`（第 5 節與相關排錯） | T1（引用資料報告 CLI，並接手 #955 要求的備份驗證與升級步驟改寫）、T3（引用 `release.json`） | PDP-AC07、PDP-AC08、PDP-AC09、PDP-AC10、PDP-AC12、PDP-AC13 | 待開 task |
 | T6 | 備份與還原文件：備份組範圍、RPO／RTO、驗證與 manifest、保留與輪替、還原程序與版本對應、鎖與維護旗標、已知風險（異地備份，排 0.10.x） | `docs/deployment/pilot-install.md`（第 4 節與還原段） | T2、T5（同檔，排在 T5 之後） | PDP-AC15、PDP-AC16、PDP-AC17、PDP-AC19、PDP-AC20、PDP-AC21、PDP-AC22 | 待開 task |
-| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則（只寫規則與欄位，信箱地址不進 repo）、憑證與 HSTS 過渡說明（Nginx 範例註解）、時間同步狀態、已知風險清單、Deployment DoD 清單（0.7.x 階段檢查與完整交付 DoD 兩層對照，依 spec PDP-R38 的對照表，並對照架構基準 §22A.20 補漏） | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
+| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則（只寫規則與欄位，信箱地址不進 repo）、憑證與 HSTS 過渡說明（Nginx 範例註解）、時間同步狀態、已知風險清單、三層上線條件清單（種子上線前、上線後 N 週、1.0 前）；不依賴已遺失原文，N 與硬門檻列待負責人確認 | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
 | T8 | **選配**：官方隔離演練的 Compose override 範例（獨立 project、bind mount、另一組 port 與子網），或讓 volume 名稱可依 project 設定；取決於 spec PDP-Q6 | `deploy/`（新增範例）、`scripts/check-compose-config.py`、`docs/deployment/pilot-install.md`（演練段改引用） | T7（同檔，排在 T7 之後） | 支援 PDP-AC07（不新增 AC） | #934（待裁定是否開 task） |
 | T9 | 實機驗收與去識別紀錄（無 PR）：依 spec 逐條在正式機與隔離區驗證；紀錄貼在 #109 留言，不含主機名、網域、IP 或聯絡資料。最後一個任務沒有 PR，所以另開收尾 task 把規格改為「已完成」 | 無（證據貼 issue 留言）；收尾時改 `docs/specs/pilot-deployment/spec.md` 與 `docs/specs/README.md` 索引 | T1～T7 | PDP-AC02、PDP-AC03、PDP-AC07～PDP-AC10、PDP-AC12、PDP-AC13、PDP-AC16、PDP-AC20～PDP-AC22、PDP-AC25、PDP-AC26、PDP-AC31 | 待開 task |
 
@@ -23,11 +35,11 @@
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋（PDP-AC01～AC34 全部出現在上表）。
 - 跨規格的依賴寫 issue 編號。
 - 部署端要做的事（流程 A 的還原工具、監控腳本的 email 推播、維護頁、備份排程）**不開 repo 任務**；它們的驗收證據走 T9。
-- 異地備份與主機時間同步已裁定排在 0.10.x，不在本計畫的 0.7.x 任務內；本計畫只要求它們出現在已知風險清單（PDP-R24、PDP-R31）。
+- 異地備份與主機時間同步已裁定排在 0.10.x，不在本計畫任務內；本計畫只要求它們出現在已知風險清單（PDP-R24、PDP-R31）。
 
 ## 並行分組
 
-依「改動的檔案」與完整依賴分波；同一波內的任務檔案不重疊。**所有改 `docs/deployment/pilot-install.md` 的任務（T2、T5、T6、T7、T8）不得同波，逐一循序**，後合併者 rebase，每個任務只改自己的段落。
+依「改動的檔案」與完整依賴分波；同一波內的任務檔案不重疊。**所有改 `docs/deployment/pilot-install.md` 的任務（T2、T5、T6、T7、T8）不得同波，逐一循序**，後續變更先 `git merge origin/main`，每個任務只改自己的段落。
 
 - 第 1 波：T1（`backend/app/cli/`）、T3（`.github/`、`scripts/`、`docs/release.md`、`deploy/.env.example`）、T4（`frontend/`）。三者檔案不重疊，也都不碰 `pilot-install.md`。
 - 第 2 波：T2（依 T1；`backend/`、`pilot-install.md` 排程範例）。
@@ -48,7 +60,7 @@
 - **備份在同一台主機**：已裁定需要異地備份、排 0.10.x，之前是已知風險。T6 與 T7 必須把它寫在風險清單，不能因為「已裁定」就從文件消失。
 - **流程 A 的還原前閘門不一定抓得到全部寫入**：只看 `created_by`／`updated_by`、`auth_sessions.last_seen_at` 與代理寫入請求來源（PDP-Q7）；新增寫入路徑時要回頭檢查。**非完全確定**。
 - **HSTS 與範例衝突**：Nginx 範例預設送一年期 HSTS，與 PDP-R04（正式憑證前不得開）不一致；T7 要在範例加註解說明過渡期並讓開關容易切換，否則自簽期間照抄範例會被瀏覽器記住 HSTS。
-- **`pilot-install.md` 的一檔多手**：T2、T5、T6、T7、T8 都改這一份；以「逐一循序（見並行分組）、後合併者 rebase」處理，每個任務只改自己的段落。
+- **`pilot-install.md` 的一檔多手**：T2、T5、T6、T7、T8 都改這一份；以「逐一循序（見並行分組）、後續變更先 `git merge origin/main`」處理，每個任務只改自己的段落。
 - **並行 PR 的編號衝突**：本規格新增 PDP-R01～R38、PDP-AC01～AC34。其他 PR 若同時搶同一批編號，後合併者改號並同步 PR 說明；以合併時的 `main` 為準。
 - **現況會變**：規格的「現況對照」是 2026-12-13 的快照；不要因為現況改變而改規則，現況變了更新對照表即可。
 
@@ -89,7 +101,7 @@
 | PDP-AC31 | 實機：交付後依 PDP-R35 清單做免登入驗證；檢查稽核紀錄沒有測試痕跡。 |
 | PDP-AC32 | 檢視 `docs/release.md` 的檢查項，以及一次實際發版的檢查紀錄。 |
 | PDP-AC33 | 既有 `backend/tests/` 的 AUT-AC83 測試；再用 curl 對有、無代理規則的環境各送請求。 |
-| PDP-AC34 | 檢視上線檢查清單：0.7.x 階段檢查涵蓋 spec 對照表（1）的每一項並附證據位置；完整交付 DoD（2）每項都保留並標依據與所屬版本，未到版本標「未到」；清單沒有在（2）未完成時寫「完整 DoD 通過」。 |
+| PDP-AC34 | 檢視三層上線條件清單：每條含來源、對應需求／AC、現況及證據；未驗證明確標示；N 週及未裁定硬門檻不自行定值。 |
 
 ## 考慮過但沒採用的做法
 

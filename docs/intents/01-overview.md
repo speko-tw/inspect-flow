@@ -114,7 +114,7 @@ flowchart LR
 
 Phase N 對應哪個 Milestone、各 Phase 的能力範圍，以[版本路線圖](06-versioning-and-milestone-governance.md#roadmap)為準。
 
-一個版本要視為「可部署」，**必須**滿足 §22A.20 的完整 Deployment Definition of Done，包括 DOCX／PDF 可產出、重啟後資料不消失等條件（依據：架構基準 §22A.20）。
+部署策略依負責人指示近期先讓種子使用者上線，並採滾動式更新；分階段上線條件由 [`pilot-deployment`](../specs/pilot-deployment/spec.md#三層上線條件對照) 規格列明。尚未裁定的觀察期及硬門檻待負責人確認；已裁定的升級與備份規則仍依原裁定執行。架構基準 §22A.20 原文已遺失，不作驗收依據（依據：[負責人 #109 指示（2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343)）。
 
 ### MVP 的證據類型邊界
 
@@ -149,7 +149,7 @@ Distributed Transaction          完整 Offline Sync Engine
 架構刻意保留以下能力的擴充空間；它們是被排序延後的能力，不是被否決的能力 （依據：架構基準 §35、§1、§10、§22.7、§33）：
 
 ```text
-離線上傳佇列（0.8.x；#811）                NCR / 缺失（Defect）追蹤
+離線上傳佇列（0.7.x；#811）                NCR / 缺失（Defect）追蹤
 完整 Offline Sync（仍延後）
 QR Code 掃描                             Re-inspection（複查）
 GPS                                      Approval Workflow（簽核流程）
