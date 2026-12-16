@@ -64,6 +64,7 @@ export interface CurrentUser {
   responsibilities?: string | null
 }
 
+/** 本人可修改的六欄聯絡資料，不包含帳號或授權欄位。 */
 export type PersonalContactInput = Pick<
   CurrentUser,
   | 'mobile'

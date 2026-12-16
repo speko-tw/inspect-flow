@@ -11,7 +11,7 @@ type DeletionImpact = {
   visible_projects: Array<{ id: string; name: string }>
 }
 
-/** DOM-R lifecycle：永久退場前要求停用狀態與公司名稱確認。 */
+/** DOM-R75：永久退場前要求停用狀態與公司名稱確認。 */
 export function CompanyDeleteAction({
   company,
   disabled = false,

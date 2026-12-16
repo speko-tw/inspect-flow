@@ -47,6 +47,7 @@ export interface UserDetail extends User {
   company_name: string | null
 }
 
+/** 系統管理員可讀的人員參與專案與角色摘要。 */
 export interface UserParticipatingProject {
   id: string
   project_code: string
@@ -54,12 +55,14 @@ export interface UserParticipatingProject {
   roles: Array<{ id: string; name: string }>
 }
 
+/** P2 三項全域管理權，與專案角色授權分開。 */
 export interface UserManagementRights {
   people: boolean
   all_projects: boolean
   templates: boolean
 }
 
+/** 指定人員的管理權查詢與更新回應。 */
 export interface UserManagementRightsResponse {
   user_id: string
   management_rights: UserManagementRights
@@ -118,6 +121,7 @@ export interface CompanyListItem extends Company {
   contact_count: number
 }
 
+/** 公司可見名冊中的一般帳號，不包含聯絡窗口資料。 */
 export interface CompanyUser {
   id: string
   username: string
@@ -126,6 +130,7 @@ export interface CompanyUser {
   deleted_at: string | null
 }
 
+/** 未刪除旗下人員的完整可見名冊，不使用游標分頁。 */
 export interface CompanyUsersResponse {
   items: CompanyUser[]
 }
@@ -141,10 +146,12 @@ export interface Page<T> {
   next_cursor: string | null
 }
 
+/** 人員清單固定帶退場時間，供介面辨識已刪除人員。 */
 export interface UserListItem extends User {
   deleted_at: string | null
 }
 
+/** 保留非狀態篩選的全量計數，不受游標頁面限制。 */
 export interface UserListCounts {
   all: number
   active: number
@@ -152,6 +159,7 @@ export interface UserListCounts {
   deleted: number
 }
 
+/** 人員游標分頁與伺服器全量狀態計數。 */
 export interface UserPage extends Page<UserListItem> {
   counts: UserListCounts
 }
@@ -282,12 +290,14 @@ export function setUserAdmin(
   })
 }
 
+/** 供系統管理員讀取指定人員的三項管理權。 */
 export function getUserManagementRights(
   id: string,
 ): Promise<UserManagementRightsResponse> {
   return request(`/users/${encodeURIComponent(id)}/management-rights`)
 }
 
+/** 供系統管理員更新他人的三項管理權。 */
 export function setUserManagementRights(
   id: string,
   managementRights: UserManagementRights,
@@ -381,6 +391,7 @@ export function getCompany(id: string): Promise<Company> {
   return request(`/companies/${encodeURIComponent(id)}`)
 }
 
+/** 取得公司的可見一般人員名冊，包含停用帳號。 */
 export function getCompanyUsers(id: string): Promise<CompanyUsersResponse> {
   return request(`/companies/${encodeURIComponent(id)}/users`)
 }

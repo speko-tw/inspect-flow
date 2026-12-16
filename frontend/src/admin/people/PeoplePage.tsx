@@ -170,7 +170,7 @@ function PeopleRoute({
     setSearchParams(next)
   }
 
-  // ADM-R56：建立人員僅限系統管理員，直接輸入網址也須拒絕。
+  // ADM-R56：系統管理員或人員管理者才可新增，直接網址同樣檢查。
   if (isCreateRoute && !canManagePeople(user)) {
     return <AccessDeniedPage message="你沒有新增人員的權限。" />
   }
