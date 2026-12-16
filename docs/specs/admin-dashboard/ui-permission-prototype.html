@@ -1,0 +1,5520 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>權限與導覽原型（#1074）</title>
+    <!--
+  #1074 可點原型：以專案為中心的權限、全站頁籤、跨專案管理台、
+  專案內六個頁籤、成員頁、人員與公司、範本。
+  - 單一自足檔案，不連外部資源；資料全是虛構的示範資料。
+  - 視覺 token 與元件規則沿用 UDS（docs/specs/ui-design-system）。
+  - 頂端「原型控制列」只用來切換身分與主題，不是產品畫面。
+  - 資料只存在記憶體，重新整理或按「重設示範資料」就回到初始。
+-->
+    <style>
+      :root,
+      :root[data-theme='light'] {
+        color-scheme: light;
+        --color-brand-primary: #002060;
+        --color-brand-accent: #ffc200;
+        --color-bg-page: #f3f6fa;
+        --color-bg-surface: #ffffff;
+        --color-bg-raised: #ffffff;
+        --color-bg-muted: #eaf0f7;
+        --color-text-primary: #101828;
+        --color-text-secondary: #536174;
+        --color-text-inverse: #ffffff;
+        --color-text-on-accent: #202b3b;
+        --color-border: #d4dce7;
+        --color-border-control: #7d8a9a;
+        --color-focus: #1670a6;
+        --color-selection: #002060;
+        --color-selected-bg: #ffffff;
+        --color-link: #174f9b;
+        --color-action-primary: #002060;
+        --color-action-primary-hover: #123b79;
+        --color-action-primary-pressed: #001744;
+        --color-action-secondary-pressed: #dce5f0;
+        --color-action-danger-pressed: #781b16;
+        --color-text-on-primary: #ffffff;
+        --color-text-on-danger: #ffffff;
+        --color-status-success: #176b3a;
+        --color-status-success-bg: #e6f5eb;
+        --color-status-warning: #765000;
+        --color-status-warning-bg: #fff3cf;
+        --color-status-danger: #a12b25;
+        --color-status-danger-bg: #fff0ed;
+        --color-status-info: #00577d;
+        --color-status-info-bg: #e5f4fb;
+        --color-status-neutral: #46566b;
+        --color-status-neutral-bg: #edf1f5;
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+        --radius-sm: 4px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-full: 999px;
+        --font-family-sans:
+          'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui,
+          sans-serif;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --color-bg-page: #0b1422;
+        --color-bg-surface: #111f32;
+        --color-bg-raised: #172941;
+        --color-bg-muted: #1c3049;
+        --color-text-primary: #eff4fb;
+        --color-text-secondary: #b8c5d6;
+        --color-border: #344960;
+        --color-border-control: #8298b2;
+        --color-focus: #82c9f2;
+        --color-selection: #8cc4ff;
+        --color-selected-bg: #2a4666;
+        --color-link: #aad0ff;
+        --color-action-primary: #8cc4ff;
+        --color-action-primary-hover: #a8d2ff;
+        --color-action-primary-pressed: #6ca9e8;
+        --color-action-secondary-pressed: #304c6a;
+        --color-action-danger-pressed: #ed9188;
+        --color-text-on-primary: #0b1422;
+        --color-text-on-danger: #24100e;
+        --color-status-success: #8de1aa;
+        --color-status-success-bg: #153b2a;
+        --color-status-warning: #ffda82;
+        --color-status-warning-bg: #45371a;
+        --color-status-danger: #ffaaa0;
+        --color-status-danger-bg: #482722;
+        --color-status-info: #9cddf3;
+        --color-status-info-bg: #15384b;
+        --color-status-neutral: #c2cfdd;
+        --color-status-neutral-bg: #283a4e;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        background: var(--color-bg-page);
+        color: var(--color-text-primary);
+        font-family: var(--font-family-sans);
+        font-size: 1rem;
+        line-height: 1.58;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+      h1:focus {
+        outline: none;
+      }
+      h1 {
+        font-size: 1.375rem;
+        font-weight: 700;
+      }
+      h2 {
+        font-size: 1.125rem;
+        font-weight: 700;
+      }
+      h3 {
+        font-size: 1rem;
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+      }
+      ul,
+      ol {
+        margin: 0;
+        padding-left: var(--space-6);
+      }
+      a {
+        color: var(--color-link);
+      }
+      :focus-visible {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--color-text-secondary);
+      }
+      .small {
+        font-size: 0.875rem;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        min-height: 100dvh;
+      }
+
+      /* ===== 原型控制列（非產品畫面） ===== */
+      .proto {
+        padding: var(--space-3) var(--space-4);
+        border-bottom: 1px dashed var(--color-border-control);
+        background: var(--color-bg-muted);
+      }
+      .proto-in {
+        display: grid;
+        gap: var(--space-2);
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      .proto-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-4);
+      }
+      .proto-tag {
+        padding: 0 var(--space-2);
+        border: 1px solid var(--color-status-warning);
+        border-radius: var(--radius-sm);
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+        font-size: 0.78125rem;
+        font-weight: 700;
+      }
+      .proto-who {
+        font-size: 0.875rem;
+        color: var(--color-text-secondary);
+      }
+      .proto-who b {
+        color: var(--color-text-primary);
+      }
+      .proto-tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin-left: auto;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-full);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.3;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .chip[aria-pressed='true'] {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+        background: var(--color-selected-bg);
+        font-weight: 700;
+      }
+      .chip[aria-pressed='true']::before {
+        content: '✓';
+      }
+      .chip .warn-sym {
+        color: var(--color-status-danger);
+        font-weight: 700;
+      }
+      .chip-sep {
+        width: 1px;
+        margin: var(--space-2) var(--space-1);
+        background: var(--color-border-control);
+      }
+      @media (max-width: 40rem) {
+        .proto .chips {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          padding-bottom: var(--space-1);
+        }
+        .proto .chip {
+          flex: none;
+        }
+        .proto-tools {
+          margin-left: 0;
+        }
+      }
+
+      /* ===== 頁首與全站頁籤 ===== */
+      header.app-header {
+        border-bottom: 3px solid var(--color-brand-accent);
+        background: var(--color-brand-primary);
+        color: var(--color-text-inverse);
+      }
+      .hdr {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: var(--space-4);
+        max-width: 1200px;
+        min-height: 53px;
+        margin: 0 auto;
+        padding: 0 var(--space-8);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        color: var(--color-text-inverse);
+        font-size: 1.125rem;
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .brand-badge {
+        padding: 0 var(--space-2);
+        border: 1px solid var(--color-brand-accent);
+        border-radius: var(--radius-sm);
+        color: var(--color-brand-accent);
+        font-size: 0.78125rem;
+        font-weight: 700;
+      }
+      .nav {
+        display: flex;
+        align-self: stretch;
+        gap: var(--space-1);
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .nav::-webkit-scrollbar {
+        display: none;
+      }
+      .nav a {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 50px;
+        padding: 0 var(--space-4);
+        border-bottom: 3px solid transparent;
+        color: var(--color-text-inverse);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .nav a[aria-current='page'] {
+        border-bottom-color: var(--color-brand-accent);
+        background: rgb(255 255 255 / 15%);
+        color: var(--color-brand-accent);
+        font-weight: 600;
+      }
+      .nav a:focus-visible,
+      .brand:focus-visible,
+      .acct:focus-visible {
+        outline: 3px solid var(--color-text-inverse);
+        outline-offset: -3px;
+      }
+      @media (hover: hover) {
+        .nav a:hover {
+          background: rgb(255 255 255 / 11%);
+        }
+      }
+      .nav .pill {
+        background: var(--color-brand-accent);
+        color: var(--color-text-on-accent);
+      }
+      .acct {
+        display: inline-flex;
+        align-items: center;
+        max-width: 12rem;
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--color-brand-accent);
+        border-radius: var(--radius-md);
+        background: transparent;
+        color: var(--color-text-inverse);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .acct span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 40rem) {
+        .hdr {
+          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-rows: 53px auto;
+          gap: 0 var(--space-2);
+          padding: 0 var(--space-4);
+        }
+        .nav {
+          grid-column: 1 / -1;
+          grid-row: 2;
+          margin: 0 calc(var(--space-4) * -1);
+          padding: 0 var(--space-2);
+          border-top: 1px solid rgb(255 255 255 / 18%);
+        }
+        .nav a {
+          min-height: 47px;
+        }
+        .acct {
+          grid-column: 2;
+          grid-row: 1;
+          max-width: 9rem;
+        }
+        .brand {
+          grid-column: 1;
+          grid-row: 1;
+        }
+      }
+
+      /* ===== 頁面骨架 ===== */
+      main {
+        flex: 1;
+        width: 100%;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: var(--space-4) var(--space-4) var(--space-8);
+      }
+      main:focus {
+        outline: none;
+      }
+      .stack > * + * {
+        margin-top: var(--space-6);
+      }
+      .crumbs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-2);
+        margin-bottom: var(--space-2);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .crumbs a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+      }
+      .titlebar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-3) var(--space-4);
+        margin-bottom: var(--space-4);
+      }
+      .ttl {
+        flex: 1 1 18rem;
+        min-width: 0;
+      }
+      .title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .title-line h1:focus {
+        outline: none;
+      }
+      .meta {
+        margin-top: var(--space-1);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .sec-h {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-1) var(--space-4);
+        margin-bottom: var(--space-3);
+      }
+      .sec-h p {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .panel {
+        min-width: 0;
+        padding: var(--space-4);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .panel > * + * {
+        margin-top: var(--space-4);
+      }
+      .panel > h2 + p {
+        margin-top: var(--space-2);
+      }
+      .sep {
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--color-border);
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3) var(--space-4);
+      }
+      .footer {
+        max-width: 1200px;
+        width: 100%;
+        margin: 0 auto;
+        padding: var(--space-4) var(--space-4) var(--space-6);
+        border-top: 1px solid var(--color-border);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      @media (max-width: 40rem) {
+        .acts {
+          width: 100%;
+        }
+        .acts > .btn {
+          flex: 1 1 auto;
+        }
+        .acts > .btn-primary {
+          flex-basis: 100%;
+          order: -1;
+        }
+      }
+      @media (min-width: 40.0625rem) {
+        h1 {
+          font-size: 1.5rem;
+        }
+        main {
+          padding: var(--space-5) var(--space-8) var(--space-8);
+        }
+        .panel {
+          padding: var(--space-5);
+        }
+        .footer {
+          padding-inline: var(--space-8);
+        }
+      }
+
+      /* ===== 按鈕（UDS-R23～R28） ===== */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.3;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn-primary {
+        min-width: 8rem;
+        min-height: 48px;
+        padding: 0 var(--space-6);
+        border: 2px solid var(--color-action-primary);
+        background: var(--color-action-primary);
+        color: var(--color-text-on-primary);
+        font-weight: 700;
+      }
+      .btn-text {
+        min-width: 44px;
+        padding: 0 var(--space-2);
+        border: 0;
+        background: transparent;
+        color: var(--color-link);
+        font-weight: 600;
+      }
+      .btn-entry {
+        border: 2px solid var(--color-action-primary);
+        color: var(--color-action-primary);
+        font-weight: 600;
+      }
+      .btn-danger {
+        border: 2px solid var(--color-status-danger);
+        color: var(--color-status-danger);
+        font-weight: 600;
+      }
+      .btn-solid-danger {
+        border: 2px solid var(--color-status-danger);
+        background: var(--color-status-danger);
+        color: var(--color-text-on-danger);
+        font-weight: 700;
+      }
+      .btn[disabled],
+      .btn[aria-disabled='true'] {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      @media (hover: hover) {
+        .btn:hover:not([disabled]) {
+          background: var(--color-bg-muted);
+        }
+        .btn-primary:hover:not([disabled]) {
+          background: var(--color-action-primary-hover);
+          border-color: var(--color-action-primary-hover);
+        }
+        .btn-text:hover:not([disabled]) {
+          background: transparent;
+          text-decoration: underline;
+        }
+        .btn-solid-danger:hover:not([disabled]) {
+          background: var(--color-status-danger);
+          filter: brightness(0.92);
+        }
+      }
+      .btn:active:not([disabled]) {
+        background: var(--color-action-secondary-pressed);
+      }
+      .btn-primary:active:not([disabled]) {
+        background: var(--color-action-primary-pressed);
+      }
+      .btnrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: var(--space-2);
+      }
+      .btnrow.start {
+        justify-content: flex-start;
+      }
+      @media (max-width: 40rem) {
+        .confirm .btnrow > .btn {
+          flex: 1 1 100%;
+        }
+      }
+
+      /* ===== 徽章、標籤、計數 ===== */
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        height: 24px;
+        padding: 0 var(--space-2);
+        border: 1px solid currentColor;
+        border-radius: var(--radius-sm);
+        font-size: 0.78125rem;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .b-success {
+        background: var(--color-status-success-bg);
+        color: var(--color-status-success);
+      }
+      .b-warning {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .b-danger {
+        background: var(--color-status-danger-bg);
+        color: var(--color-status-danger);
+      }
+      .b-info {
+        background: var(--color-status-info-bg);
+        color: var(--color-status-info);
+      }
+      .b-neutral {
+        background: var(--color-status-neutral-bg);
+        color: var(--color-status-neutral);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-muted);
+        color: var(--color-text-primary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .tag-warn {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+      }
+      .pill {
+        display: inline-block;
+        min-width: 24px;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-full);
+        background: var(--color-bg-muted);
+        font-size: 0.78125rem;
+        font-weight: 700;
+        line-height: 24px;
+        text-align: center;
+      }
+
+      /* ===== 分段篩選（UDS-R34） ===== */
+      .seg {
+        display: inline-flex;
+        max-width: 100%;
+        padding: 3px;
+        gap: 3px;
+        overflow-x: auto;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-muted);
+      }
+      .seg button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1 1 auto;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--color-selected-bg);
+        box-shadow: inset 0 0 0 2px var(--color-selection);
+        font-weight: 700;
+      }
+      .seg button[aria-pressed='true']::before {
+        content: '✓';
+      }
+      .seg-full {
+        display: flex;
+      }
+      @media (min-width: 40.0625rem) {
+        .seg button {
+          padding: 0 var(--space-4);
+        }
+      }
+
+      /* ===== 訊息（UDS-R35） ===== */
+      .notice {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-4);
+        border: 1px solid currentColor;
+        border-radius: var(--radius-md);
+        font-weight: 600;
+      }
+      .notice .sym {
+        flex: none;
+        min-width: 1.25em;
+        font-weight: 700;
+        text-align: center;
+      }
+      .notice .nb {
+        flex: 1;
+        min-width: 0;
+        color: var(--color-text-primary);
+      }
+      .notice .nb b {
+        font-weight: 700;
+      }
+      .notice .nb span.sub {
+        display: block;
+        font-weight: 400;
+        font-size: 0.875rem;
+      }
+      .notice .btn-text {
+        flex: none;
+        min-height: 24px;
+      }
+      .n-success {
+        background: var(--color-status-success-bg);
+        color: var(--color-status-success);
+      }
+      .n-info {
+        background: var(--color-status-info-bg);
+        color: var(--color-status-info);
+      }
+      .n-warn {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .n-error {
+        background: var(--color-status-danger-bg);
+        color: var(--color-status-danger);
+      }
+
+      /* ===== 表單（UDS-R32） ===== */
+      .form {
+        max-width: 40rem;
+      }
+      .field {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+        margin: 0 0 var(--space-4);
+        padding: 0;
+        border: 0;
+      }
+      .field > label,
+      .field > legend,
+      .lbl {
+        padding: 0;
+        font-weight: 700;
+      }
+      .req {
+        color: var(--color-status-danger);
+      }
+      .hint {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .err {
+        color: var(--color-status-danger);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .field input[type='text'],
+      .field input[type='search'],
+      .field input[type='date'],
+      .field select,
+      .field textarea {
+        width: 100%;
+        min-height: 48px;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+      }
+      .field textarea {
+        min-height: 96px;
+        padding: var(--space-3);
+      }
+      .field [aria-invalid='true'] {
+        border-color: var(--color-status-danger);
+        box-shadow: 0 0 0 1px var(--color-status-danger);
+      }
+      .field :disabled {
+        background: var(--color-bg-muted);
+        color: var(--color-text-secondary);
+      }
+      @media (min-width: 40.0625rem) {
+        .field input[type='text'],
+        .field input[type='search'],
+        .field input[type='date'],
+        .field select {
+          min-height: 44px;
+        }
+      }
+      .searchrow {
+        display: flex;
+        gap: var(--space-2);
+      }
+      .searchrow input {
+        flex: 1;
+      }
+      .chk {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-height: 44px;
+        padding: var(--space-2) 0;
+        cursor: pointer;
+      }
+      .chk input {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        accent-color: var(--color-action-primary);
+      }
+      .chk .cb {
+        min-width: 0;
+      }
+      .chk .cb b {
+        display: block;
+      }
+      .chk.is-off {
+        cursor: not-allowed;
+        opacity: 0.8;
+      }
+      .formbar {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-2);
+        margin-top: var(--space-6);
+      }
+      @media (max-width: 40rem) {
+        .formbar {
+          position: sticky;
+          bottom: 0;
+          z-index: 2;
+          display: grid;
+          grid-template-columns: 1fr 2fr;
+          margin-inline: calc(var(--space-4) * -1);
+          padding: var(--space-3) var(--space-4)
+            calc(var(--space-3) + env(safe-area-inset-bottom));
+          border-top: 1px solid var(--color-border);
+          background: var(--color-bg-surface);
+        }
+        .formbar > .btn:only-child {
+          grid-column: 1 / -1;
+        }
+      }
+
+      /* 角色選項按鈕組（UDS-R34）與人員挑選 */
+      .ropts {
+        display: grid;
+        gap: var(--space-2);
+      }
+      .ropt {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-height: 48px;
+        padding: var(--space-3);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        cursor: pointer;
+      }
+      .ropt input {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 2px 0 0;
+        accent-color: var(--color-action-primary);
+      }
+      .ropt:has(input:checked) {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+        background: var(--color-selected-bg);
+      }
+      .ropt:has(input:focus-visible) {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+      }
+      .ropt-body {
+        flex: 1;
+        min-width: 0;
+      }
+      .ropt-name {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+        font-weight: 600;
+      }
+      .ropt:has(input:checked) .ropt-name {
+        font-weight: 700;
+      }
+      .ropt:has(input:checked) .ropt-name::before {
+        content: '✓';
+      }
+      .ropt-desc {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .plist {
+        display: grid;
+        gap: var(--space-2);
+        margin-top: var(--space-2);
+      }
+      .prow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2) var(--space-4);
+        padding: var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+      }
+      .prow.picked {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+      }
+      .prow .who {
+        flex: 1 1 12rem;
+        min-width: 0;
+      }
+      .prow .who b {
+        display: block;
+      }
+
+      /* ===== 表格與列卡（UDS-R33） ===== */
+      .tablewrap {
+        min-width: 0;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .dt {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.875rem;
+      }
+      .dt th {
+        padding: var(--space-2) var(--space-4);
+        background: var(--color-bg-muted);
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+        text-align: left;
+        white-space: nowrap;
+      }
+      .dt td {
+        padding: var(--space-3) var(--space-4);
+        border-top: 1px solid var(--color-border);
+        vertical-align: middle;
+      }
+      .dt .r {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .dt .nm {
+        font-weight: 600;
+      }
+      .dt .nm a {
+        text-decoration: none;
+      }
+      .dt .sub {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 400;
+      }
+      .dt .acts-cell {
+        white-space: nowrap;
+      }
+      .dt .acts-cell .btn {
+        margin-right: var(--space-1);
+      }
+      .dt tr.rp > td {
+        padding: var(--space-4);
+        background: var(--color-bg-muted);
+      }
+      .dt tr.dim td:not(.acts-cell) {
+        color: var(--color-text-secondary);
+      }
+      @media (hover: hover) {
+        .dt tbody tr:not(.rp):hover td {
+          background: var(--color-bg-muted);
+        }
+      }
+      .dt :focus-visible {
+        outline-offset: -3px;
+      }
+      .dt .btn:focus-visible {
+        outline-offset: 2px;
+      }
+      .warn-n {
+        color: var(--color-status-danger);
+        font-weight: 700;
+      }
+      @media (max-width: 40rem) {
+        .tablewrap {
+          overflow: visible;
+          border: 0;
+          background: transparent;
+        }
+        .dt,
+        .dt tbody,
+        .dt tr,
+        .dt td {
+          display: block;
+          font-size: 1rem;
+        }
+        .dt thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        .dt tr {
+          margin-bottom: var(--space-3);
+          padding: var(--space-3) var(--space-4);
+          border: 1px solid var(--color-border);
+          border-radius: var(--radius-lg);
+          background: var(--color-bg-surface);
+        }
+        .dt td {
+          display: grid;
+          grid-template-columns: 6.5rem minmax(0, 1fr);
+          gap: var(--space-2);
+          padding: var(--space-1) 0;
+          border: 0;
+        }
+        .dt td::before {
+          content: attr(data-label);
+          color: var(--color-text-secondary);
+          font-size: 0.78125rem;
+          font-weight: 600;
+          line-height: 1.8;
+        }
+        .dt td.mini {
+          display: inline-flex;
+          align-items: baseline;
+          gap: var(--space-2);
+          margin-right: var(--space-4);
+        }
+        .dt td.nm,
+        .dt td.full {
+          display: block;
+        }
+        .dt td.nm::before,
+        .dt td.full::before {
+          content: none;
+        }
+        .dt td.nm {
+          padding-bottom: var(--space-2);
+          font-size: 1.125rem;
+        }
+        .dt td.acts-cell {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--space-2);
+          padding-top: var(--space-2);
+        }
+        .dt td.acts-cell::before {
+          content: none;
+        }
+        .dt .hide-sm {
+          display: none;
+        }
+        .dt .r {
+          text-align: left;
+        }
+        .dt tr.rp {
+          padding: 0;
+          border: 0;
+          background: transparent;
+        }
+        .dt tr.rp > td {
+          display: block;
+          margin-top: calc(var(--space-2) * -1);
+          padding: 0;
+          background: transparent;
+        }
+        .dt tr.rp > td::before {
+          content: none;
+        }
+      }
+
+      /* ===== KPI、進度、說明列表 ===== */
+      .kpi {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 1px;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-border);
+      }
+      .kpi > div {
+        padding: var(--space-4);
+        background: var(--color-bg-surface);
+      }
+      .kpi .l {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .kpi .n {
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi .n small {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+      .kpi.k3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      @media (max-width: 60rem) {
+        .kpi {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 40rem) {
+        .kpi,
+        .kpi.k3 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .bar {
+        height: 8px;
+        overflow: hidden;
+        border-radius: var(--radius-full);
+        background: var(--color-bg-muted);
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        border-radius: var(--radius-full);
+        background: var(--color-action-primary);
+      }
+      .prog {
+        display: grid;
+        gap: 6px;
+        min-width: 6rem;
+      }
+      .prog .t {
+        font-variant-numeric: tabular-nums;
+      }
+      .dl {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--space-4) var(--space-6);
+      }
+      .panel > .dl {
+        margin-top: var(--space-4);
+      }
+      .dl dt {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .dl dd {
+        margin: 0;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 40rem) {
+        .dl {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* ===== 專案內頁籤 ===== */
+      .ptabs {
+        display: flex;
+        gap: var(--space-1);
+        margin-bottom: var(--space-5);
+        overflow-x: auto;
+        border-bottom: 1px solid var(--color-border);
+        scrollbar-width: none;
+      }
+      .ptabs a {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        margin-bottom: -1px;
+        padding: 0 var(--space-4);
+        border-bottom: 3px solid transparent;
+        color: var(--color-text-secondary);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .ptabs a[aria-current='page'] {
+        border-bottom-color: var(--color-selection);
+        color: var(--color-text-primary);
+        font-weight: 700;
+      }
+      .ptabs a:focus-visible {
+        outline-offset: -3px;
+      }
+      @media (hover: hover) {
+        .ptabs a:hover {
+          color: var(--color-text-primary);
+        }
+      }
+      .pmenu {
+        display: none;
+        margin-bottom: var(--space-4);
+      }
+      .pmenu > button {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        min-height: 48px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .pmenu ul {
+        margin-top: var(--space-2);
+        padding: 0;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-raised);
+        list-style: none;
+      }
+      .pmenu li + li {
+        border-top: 1px solid var(--color-border);
+      }
+      .pmenu a {
+        display: block;
+        min-height: 44px;
+        padding: var(--space-2) var(--space-4);
+        color: var(--color-text-primary);
+        text-decoration: none;
+      }
+      .pmenu a[aria-current='page'] {
+        background: var(--color-selected-bg);
+        box-shadow: inset 4px 0 0 var(--color-selection);
+        font-weight: 700;
+      }
+      .pmenu a small {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+        font-weight: 400;
+      }
+      @media (max-width: 40rem) {
+        .ptabs.in-project {
+          display: none;
+        }
+        .pmenu {
+          display: block;
+        }
+      }
+
+      /* ===== 確認框、空狀態、卡片格 ===== */
+      .confirm {
+        display: grid;
+        gap: var(--space-3);
+        padding: var(--space-4);
+        border: 2px solid var(--color-border-control);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .confirm.danger {
+        border-color: var(--color-status-danger);
+      }
+      .confirm .obj {
+        font-weight: 600;
+      }
+      .confirm ul {
+        margin: 0;
+      }
+      .confirm > * {
+        margin: 0;
+      }
+      .empty {
+        max-width: 28rem;
+        margin: 0 auto;
+        padding: var(--space-8) var(--space-4);
+        text-align: center;
+      }
+      .empty h2 {
+        margin-bottom: var(--space-2);
+        font-size: 1rem;
+      }
+      .empty p {
+        margin-bottom: var(--space-4);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(
+          auto-fill,
+          minmax(min(100%, 19rem), 1fr)
+        );
+        gap: var(--space-4);
+      }
+      .pcard {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        min-width: 0;
+        padding: var(--space-4);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .pcard .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+      }
+      .pcard h3 {
+        font-size: 1.125rem;
+      }
+      .pcard .push {
+        margin-top: auto;
+      }
+      .pcard .btnrow {
+        justify-content: stretch;
+      }
+      .pcard .btnrow > .btn {
+        flex: 1 1 auto;
+      }
+      .dz {
+        display: grid;
+        gap: var(--space-4);
+      }
+      .dz-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2) var(--space-6);
+      }
+      .dz-row + .dz-row {
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--color-border);
+      }
+      .dz-row > div {
+        flex: 1 1 18rem;
+        min-width: 0;
+      }
+      .dz h2 {
+        color: var(--color-status-danger);
+        font-size: 1rem;
+      }
+      .tempw {
+        display: inline-block;
+        padding: var(--space-2) var(--space-3);
+        border: 1px dashed var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+      .steps {
+        display: grid;
+        gap: var(--space-4);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: s;
+      }
+      .steps li {
+        display: flex;
+        gap: var(--space-3);
+        counter-increment: s;
+      }
+      .steps li::before {
+        content: counter(s);
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: var(--radius-full);
+        background: var(--color-action-primary);
+        color: var(--color-text-on-primary);
+        font-weight: 700;
+      }
+      .welcome {
+        max-width: 40rem;
+        margin: var(--space-6) auto 0;
+      }
+      .welcome .steps {
+        margin-top: var(--space-4);
+      }
+      .welcome h1 {
+        margin-bottom: var(--space-2);
+      }
+      .perm-grid {
+        display: grid;
+        gap: var(--space-1);
+      }
+      .listrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2) var(--space-4);
+        padding: var(--space-3) 0;
+      }
+      .listrow + .listrow {
+        border-top: 1px solid var(--color-border);
+      }
+      .listrow .grow {
+        flex: 1 1 14rem;
+        min-width: 0;
+      }
+      ul.plain {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .flash {
+        margin-bottom: var(--space-4);
+      }
+      .chip[aria-pressed='true'] .warn-sym {
+        display: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <div class="proto" id="proto"></div>
+      <header class="app-header" id="hdr"></header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="footer">
+        InspectFlow 權限與導覽原型（#1074）・全部是虛構的示範資料，
+        不連線、不儲存；按下按鈕只會改變這一頁的記憶體資料。
+      </footer>
+    </div>
+    <script>
+      'use strict'
+
+      /* ===================== 示範資料 ===================== */
+
+      /* 四個固定角色，由低到高（#1071）。 */
+      const ROLES = [
+        {
+          k: 'viewer',
+          name: '專案查閱人員',
+          tag: '只能查看',
+          desc:
+            '看進度、查核計畫、查核項目、成員名冊、範本，' +
+            '以及目前有效的照片與結果。',
+        },
+        {
+          k: 'checker',
+          name: '專案查核人員',
+          tag: '可執行查核',
+          desc:
+            '多了：執行查核（拍照、填結果、更正），' +
+            '並看得到作廢與更正紀錄。',
+        },
+        {
+          k: 'engineer',
+          name: '專案工程師',
+          tag: '可執行查核',
+          desc:
+            '多了：規劃查核項目與分區、新增查核計畫與任務並派出、' +
+            '內業編修、改專案資料、提出範本建議。',
+        },
+        {
+          k: 'pm',
+          name: '專案經理',
+          tag: '可執行查核',
+          desc:
+            '多了：加入成員、修改角色、移出、轉移專案經理、' +
+            '結案封存與恢復專案。',
+        },
+      ]
+      const RANK = { viewer: 1, checker: 2, engineer: 3, pm: 4 }
+      const ROLE = Object.fromEntries(ROLES.map((r) => [r.k, r]))
+
+      /* 三種管理權（#1071）。 */
+      const MGS = [
+        {
+          k: 'people',
+          name: '人員管理',
+          can:
+            '新增、修改、停用、啟用、刪除人員；新增、修改、停用、' +
+            '刪除公司。',
+          not: '不能重設臨時密碼、不能變更系統管理員、看不到專案內容。',
+        },
+        {
+          k: 'cross',
+          name: '跨專案管理',
+          can:
+            '使用「全部專案」；新增、結案封存、恢復、刪除專案；' +
+            '替沒有專案經理的專案指定。',
+          not: '看不到照片與查核結果，也不能把自己加進別人的專案。',
+        },
+        {
+          k: 'tmpl',
+          name: '範本管理',
+          can: '新增、修改、刪除範本；審核範本建議；匯入 Excel 範本。',
+          not: '看不到專案內容。',
+        },
+      ]
+
+      const SEED = {
+        companies: [
+          {
+            id: 'c1',
+            short: '示範公司',
+            full: '示範公司股份有限公司',
+            en: 'Demo Company Ltd.',
+            tax: '12345670',
+            addr: '示範市示範區示範路 1 號',
+            phone: '(02) 5555-0100',
+            vendor: '—',
+            erp: '—',
+            note: '使用單位本身',
+            cats: [],
+            active: true,
+            report: false,
+            contacts: [
+              {
+                n: '何秘書',
+                t: '總機窗口',
+                p: '(02) 5555-0100',
+                e: 'desk@example.test',
+              },
+            ],
+          },
+          {
+            id: 'c2',
+            short: '甲乙機電',
+            full: '甲乙機電工程有限公司',
+            en: 'Jia-Yi MEP Co.',
+            tax: '23456781',
+            addr: '示範市示範區機電街 8 號',
+            phone: '(02) 5555-0212',
+            vendor: 'V-0012',
+            erp: 'ERP-A012',
+            note: 'A 棟機電承攬廠商',
+            cats: ['機電', '弱電'],
+            active: true,
+            report: true,
+            contacts: [
+              {
+                n: '孫課長',
+                t: '業務窗口',
+                p: '0900-000-111',
+                e: 'sun@example.test',
+              },
+              {
+                n: '羅工地主任',
+                t: '現場窗口',
+                p: '0900-000-222',
+                e: 'luo@example.test',
+              },
+            ],
+          },
+          {
+            id: 'c3',
+            short: '丙丁監造顧問',
+            full: '丙丁監造顧問有限公司',
+            en: 'Bing-Ding Consulting',
+            tax: '34567892',
+            addr: '示範市示範區顧問路 3 號',
+            phone: '(02) 5555-0333',
+            vendor: 'V-0031',
+            erp: 'ERP-C031',
+            note: '',
+            cats: ['監造'],
+            active: true,
+            report: true,
+            contacts: [
+              {
+                n: '蕭經理',
+                t: '專案窗口',
+                p: '0900-000-333',
+                e: 'hsiao@example.test',
+              },
+            ],
+          },
+          {
+            id: 'c4',
+            short: '示範業主集團',
+            full: '示範業主集團股份有限公司',
+            en: 'Demo Owner Group',
+            tax: '45678903',
+            addr: '示範市示範區業主大道 99 號',
+            phone: '(02) 5555-0444',
+            vendor: '—',
+            erp: '—',
+            note: '工程的委託單位',
+            cats: [],
+            active: true,
+            report: true,
+            contacts: [
+              {
+                n: '施管理師',
+                t: '工務窗口',
+                p: '0900-000-444',
+                e: 'shih@example.test',
+              },
+            ],
+          },
+          {
+            id: 'c5',
+            short: '戊己空調',
+            full: '戊己空調工程有限公司',
+            en: 'Wu-Ji HVAC',
+            tax: '56789014',
+            addr: '示範市示範區空調路 5 號',
+            phone: '(02) 5555-0555',
+            vendor: 'V-0045',
+            erp: 'ERP-E045',
+            note: 'B 廠空調承攬廠商',
+            cats: ['空調'],
+            active: true,
+            report: true,
+            contacts: [],
+          },
+          {
+            id: 'c6',
+            short: '示範設備行',
+            full: '示範設備行',
+            en: '',
+            tax: '67890125',
+            addr: '示範市示範區設備路 2 號',
+            phone: '(02) 5555-0666',
+            vendor: 'V-0050',
+            erp: 'ERP-S050',
+            note: '尚未合作',
+            cats: ['給排水'],
+            active: true,
+            report: false,
+            contacts: [
+              {
+                n: '紀老闆',
+                t: '負責人',
+                p: '0900-000-666',
+                e: 'ji@example.test',
+              },
+            ],
+          },
+        ],
+        people: [
+          {
+            id: 'u1',
+            name: '王志遠',
+            acct: 'admin',
+            co: null,
+            admin: true,
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u2',
+            name: '周明德',
+            acct: 'zhou.md',
+            co: 'c1',
+            mg: { cross: true },
+            active: true,
+          },
+          {
+            id: 'u3',
+            name: '林建宏',
+            acct: 'lin.jh',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u4',
+            name: '陳雅婷',
+            acct: 'chen.yt',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u5',
+            name: '蔡宗翰',
+            acct: 'tsai.zh',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u6',
+            name: '張家豪',
+            acct: 'chang.jh',
+            co: 'c2',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u7',
+            name: '李佩珊',
+            acct: 'li.ps',
+            co: 'c2',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u8',
+            name: '吳國棟',
+            acct: 'wu.gd',
+            co: 'c4',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u9',
+            name: '鄭文凱',
+            acct: 'cheng.wk',
+            co: 'c3',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u10',
+            name: '許雅惠',
+            acct: 'hsu.yh',
+            co: 'c1',
+            mg: { people: true },
+            active: true,
+          },
+          {
+            id: 'u11',
+            name: '蘇柏翰',
+            acct: 'su.ph',
+            co: 'c1',
+            mg: { tmpl: true },
+            active: true,
+          },
+          {
+            id: 'u12',
+            name: '趙子涵',
+            acct: 'chao.zh',
+            co: null,
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u13',
+            name: '劉承恩',
+            acct: 'liu.ce',
+            co: 'c3',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u14',
+            name: '劉凱倫',
+            acct: 'liu.kl',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
+          {
+            id: 'u15',
+            name: '方啟文',
+            acct: 'fang.qw',
+            co: 'c5',
+            mg: {},
+            active: false,
+          },
+          {
+            id: 'u16',
+            name: '孫立德',
+            acct: '—',
+            co: null,
+            mg: {},
+            active: false,
+            deleted: true,
+          },
+          {
+            id: 'u17',
+            name: '賴冠宇',
+            acct: 'lai.gy',
+            co: 'c1',
+            mg: {},
+            active: true,
+          },
+        ],
+        /* 專案：done／doing／todo 是任務數；members 是專案成員與角色。 */
+        projects: [
+          {
+            id: 'A',
+            code: 'DEMO-A',
+            name: 'A 棟機電',
+            status: 'active',
+            done: 18,
+            doing: 4,
+            todo: 2,
+            overdue: 2,
+            stalled: 1,
+            undisp: 0,
+            finish: '2027-03-31',
+            last: '今天',
+            report: true,
+            plans: 3,
+            members: [
+              ['u3', 'pm'],
+              ['u5', 'engineer'],
+              ['u6', 'checker'],
+              ['u7', 'checker'],
+              ['u8', 'viewer'],
+              ['u9', 'viewer'],
+              ['u2', 'viewer'],
+            ],
+          },
+          {
+            id: 'B',
+            code: 'DEMO-B',
+            name: 'B 廠空調',
+            status: 'active',
+            done: 30,
+            doing: 2,
+            todo: 1,
+            overdue: 0,
+            stalled: 3,
+            undisp: 1,
+            finish: '2027-01-15',
+            last: '1 天前',
+            report: true,
+            plans: 2,
+            members: [
+              ['u4', 'pm'],
+              ['u17', 'pm'],
+              ['u7', 'checker'],
+            ],
+          },
+          {
+            id: 'C',
+            code: 'DEMO-C',
+            name: 'C 區消防',
+            status: 'active',
+            done: 5,
+            doing: 8,
+            todo: 7,
+            overdue: 1,
+            stalled: 2,
+            undisp: 1,
+            finish: '2027-05-20',
+            last: '3 天前',
+            report: false,
+            plans: 2,
+            members: [
+              ['u3', 'pm'],
+              ['u6', 'checker'],
+              ['u14', 'engineer'],
+            ],
+          },
+          {
+            id: 'D',
+            code: 'DEMO-D',
+            name: 'D 區給排水',
+            status: 'active',
+            done: 0,
+            doing: 0,
+            todo: 0,
+            overdue: 0,
+            stalled: 0,
+            undisp: 0,
+            finish: '2027-06-30',
+            last: '12 天前',
+            report: false,
+            plans: 0,
+            members: [],
+          },
+          {
+            id: 'E',
+            code: 'DEMO-E',
+            name: 'E 區電梯',
+            status: 'archived',
+            done: 12,
+            doing: 0,
+            todo: 0,
+            overdue: 0,
+            stalled: 0,
+            undisp: 0,
+            finish: '2026-11-30',
+            last: '12 天前',
+            report: false,
+            plans: 1,
+            archivedDays: 12,
+            members: [['u3', 'pm']],
+          },
+          {
+            id: 'F',
+            code: 'DEMO-F',
+            name: 'F 棟弱電',
+            status: 'archived',
+            done: 9,
+            doing: 0,
+            todo: 0,
+            overdue: 0,
+            stalled: 0,
+            undisp: 0,
+            finish: '2026-09-30',
+            last: '45 天前',
+            report: false,
+            plans: 1,
+            archivedDays: 45,
+            members: [['u4', 'pm']],
+          },
+          {
+            id: 'G',
+            code: 'DEMO-G',
+            name: 'G 廠房擴建',
+            status: 'archived',
+            done: 41,
+            doing: 0,
+            todo: 0,
+            overdue: 0,
+            stalled: 0,
+            undisp: 0,
+            finish: '2026-08-31',
+            last: '60 天前',
+            report: true,
+            plans: 4,
+            archivedDays: 60,
+            members: [['u4', 'pm']],
+          },
+        ],
+        /* 任務：st = todo／doing／done；ago = 派出（或開始）幾天。 */
+        tasks: [
+          {
+            id: 't1',
+            p: 'A',
+            plan: '第 1 期 水電配管查核',
+            ti: 'A 棟 3F 電氣配管',
+            st: 'todo',
+            ago: 2,
+            who: 'u6',
+          },
+          {
+            id: 't2',
+            p: 'A',
+            plan: '第 1 期 水電配管查核',
+            ti: 'A 棟 2F 配電盤',
+            st: 'doing',
+            ago: 3,
+            who: 'u6',
+          },
+          {
+            id: 't3',
+            p: 'C',
+            plan: '第 1 期 受信設備查核',
+            ti: 'C 區受信總機',
+            st: 'todo',
+            ago: 9,
+            who: 'u6',
+          },
+          {
+            id: 't4',
+            p: 'A',
+            plan: '第 2 期 接地與避雷',
+            ti: 'A 棟屋頂避雷針',
+            st: 'todo',
+            ago: 1,
+            who: 'u7',
+          },
+          {
+            id: 't5',
+            p: 'A',
+            plan: '第 1 期 水電配管查核',
+            ti: 'A 棟 1F 管道間',
+            st: 'done',
+            ago: 6,
+            who: 'u7',
+          },
+          {
+            id: 't6',
+            p: 'A',
+            plan: '第 1 期 水電配管查核',
+            ti: 'A 棟地下室機房',
+            st: 'done',
+            ago: 9,
+            who: 'u16',
+          },
+          {
+            id: 't7',
+            p: 'B',
+            plan: '第 1 期 冰水主機',
+            ti: 'B 廠冰水主機試車',
+            st: 'todo',
+            ago: 8,
+            who: 'u7',
+          },
+          {
+            id: 't8',
+            p: 'C',
+            plan: '第 1 期 受信設備查核',
+            ti: 'C 區撒水管',
+            st: 'doing',
+            ago: 8,
+            who: 'u14',
+          },
+        ],
+        plans: [
+          {
+            id: 'pl1',
+            p: 'A',
+            name: '第 1 期 水電配管查核',
+            due: '2026-12-10',
+            st: 'doing',
+            tasks: 12,
+            late: true,
+          },
+          {
+            id: 'pl2',
+            p: 'A',
+            name: '第 2 期 接地與避雷',
+            due: '2026-12-05',
+            st: 'doing',
+            tasks: 6,
+            late: true,
+          },
+          {
+            id: 'pl3',
+            p: 'A',
+            name: '第 3 期 弱電與消防聯動',
+            due: '2027-02-15',
+            st: 'draft',
+            tasks: 6,
+            late: false,
+          },
+        ],
+        templates: [
+          {
+            id: 'tp1',
+            name: '電氣配管查核',
+            cat: '機電',
+            items: 18,
+            upd: '2026-11-20',
+          },
+          {
+            id: 'tp2',
+            name: '配電盤與接地',
+            cat: '機電',
+            items: 14,
+            upd: '2026-11-02',
+          },
+          {
+            id: 'tp3',
+            name: '冰水主機試車',
+            cat: '空調',
+            items: 22,
+            upd: '2026-10-18',
+          },
+          {
+            id: 'tp4',
+            name: '消防受信總機',
+            cat: '消防',
+            items: 16,
+            upd: '2026-09-30',
+          },
+        ],
+        sugg: [
+          {
+            id: 's1',
+            name: '機房管道間查核',
+            from: 'A 棟機電',
+            by: 'u5',
+            items: 9,
+            st: 'pending',
+          },
+          {
+            id: 's2',
+            name: '屋頂設備基座',
+            from: 'C 區消防',
+            by: 'u14',
+            items: 7,
+            st: 'pending',
+          },
+        ],
+        cats: ['機電', '空調', '消防', '給排水', '弱電', '監造'],
+        log: [
+          {
+            t: '今天 09:12',
+            who: '王志遠',
+            act: '授予管理權「跨專案管理」',
+            obj: '周明德',
+          },
+          { t: '昨天 16:40', who: '許雅惠', act: '新增人員', obj: '趙子涵' },
+          { t: '昨天 14:05', who: '周明德', act: '新增專案', obj: 'DEMO-D' },
+          { t: '12-10 10:30', who: '陳雅婷', act: '結案封存', obj: 'DEMO-F' },
+          {
+            t: '12-09 17:22',
+            who: '林建宏',
+            act: '加入成員',
+            obj: 'DEMO-A／李佩珊',
+          },
+        ],
+      }
+
+      /* 身分切換：每個身分對應示範資料裡的一位人員。 */
+      const PERSONAS = [
+        { k: 'admin', label: '系統管理員', uid: 'u1' },
+        { k: 'ceo', label: '總經理', uid: 'u2', sub: '跨專案管理' },
+        {
+          k: 'pm',
+          label: '專案經理',
+          chip: '專案經理（多專案）',
+          uid: 'u3',
+          sub: '多個專案',
+        },
+        {
+          k: 'pm1',
+          label: '專案經理',
+          chip: '專案經理（單一專案）',
+          uid: 'u17',
+          sub: '只有一個專案',
+        },
+        { k: 'eng', label: '專案工程師', uid: 'u5' },
+        { k: 'field', label: '現場人員', uid: 'u6', sub: '專案查核人員' },
+        { k: 'owner', label: '業主', uid: 'u8', sub: '專案查閱人員' },
+        { k: 'new', label: '新人', uid: 'u12' },
+        {
+          k: 'hr',
+          label: '人員管理',
+          uid: 'u10',
+          sub: '只有這項管理權',
+          sep: true,
+        },
+        { k: 'tpl', label: '範本管理', uid: 'u11', sub: '只有這項管理權' },
+      ]
+
+      /* ===================== 狀態與基本工具 ===================== */
+
+      let DB
+      const S = {
+        as: 'admin',
+        theme: 'light',
+        f: {}, // 表單欄位值（用 name 當鍵）
+        ui: {}, // 目前頁面的展開面板等暫時狀態，換頁就清掉
+        pick: {}, // 人員搜尋的狀態
+        keep: {}, // 換頁仍保留的偏好（篩選、頁籤）
+        from: null,
+        flash: null,
+        focus: null,
+      }
+      const resetDb = () => {
+        DB = JSON.parse(JSON.stringify(SEED))
+      }
+      resetDb()
+
+      const $ = (s, r = document) => r.querySelector(s)
+      const esc = (s) =>
+        String(s ?? '').replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              '&': '&amp;',
+              '<': '&lt;',
+              '>': '&gt;',
+              '"': '&quot;',
+              "'": '&#39;',
+            })[c],
+        )
+      const pct = (a, b) => (b ? Math.round((a * 100) / b) : 0)
+      const person = (id) => DB.people.find((p) => p.id === id)
+      const comp = (id) => DB.companies.find((c) => c.id === id)
+      const proj = (id) => DB.projects.find((p) => p.id === id)
+      const pname = (id) => {
+        const p = person(id)
+        return p ? p.name : '—'
+      }
+      // 歷史紀錄保留當時姓名；已刪除的人旁邊加小標籤。
+      const nameTag = (id) => {
+        const p = person(id)
+        return esc(pname(id)) + (p && p.deleted ? ' ' + tag('已刪除') : '')
+      }
+      const coName = (u) => (u && u.co ? comp(u.co).short : '')
+      const PER = () => PERSONAS.find((x) => x.k === S.as)
+      const me = () => person(PER().uid)
+
+      /* 角色與管理權 */
+      const memberRole = (u, p) =>
+        (p.members.find((m) => m[0] === u.id) || [])[1]
+      const pmsOf = (p) =>
+        p.members
+          .filter((m) => m[1] === 'pm' && person(m[0]).active)
+          .map((m) => m[0])
+      const caps = (u) => ({
+        admin: !!u.admin,
+        people: !!(u.admin || u.mg.people),
+        cross: !!(u.admin || u.mg.cross),
+        tmpl: !!(u.admin || u.mg.tmpl),
+      })
+      /* 專案內的存取：成員用自己的角色；系統管理員視同可管理；
+   只有跨專案管理的人不是成員時，只能看進度摘要。 */
+      function access(u, p) {
+        const r = memberRole(u, p)
+        if (r)
+          return { mode: 'full', role: r, rank: RANK[r], label: ROLE[r].name }
+        if (u.admin)
+          return { mode: 'full', role: 'admin', rank: 4, label: '系統管理員' }
+        if (caps(u).cross) return { mode: 'summary', rank: 0, label: '非成員' }
+        return { mode: 'none', rank: 0 }
+      }
+      const myProjects = (u) => DB.projects.filter((p) => memberRole(u, p))
+      const myTasks = (u) =>
+        DB.tasks.filter((t) => t.who === u.id && t.st !== 'done')
+      const mgNames = (u) => {
+        const n = MGS.filter((m) => u.mg[m.k]).map((m) => m.name)
+        return u.admin ? ['系統管理員'] : n
+      }
+
+      /* 全站頁籤與登入落點（#1071）。 */
+      function tabsFor(u) {
+        const c = caps(u)
+        const mp = myProjects(u)
+        const t = []
+        if (c.cross) t.push({ k: 'all', label: '全部專案', href: '#/all' })
+        if (mp.some((p) => RANK[memberRole(u, p)] >= 2))
+          t.push({
+            k: 'tasks',
+            label: '我的任務',
+            href: '#/tasks',
+            n: myTasks(u).length,
+          })
+        // A3：系統管理員一律有「我的專案」，位置固定。
+        if (mp.length || c.admin)
+          t.push({ k: 'mine', label: '我的專案', href: '#/mine' })
+        if (c.tmpl || mp.some((p) => RANK[memberRole(u, p)] >= 3))
+          t.push({ k: 'templates', label: '範本', href: '#/templates' })
+        if (c.people)
+          t.push({ k: 'people', label: '人員與公司', href: '#/people' })
+        if (c.admin) t.push({ k: 'audit', label: '操作紀錄', href: '#/audit' })
+        return t
+      }
+      /* 登入落點（負責人裁定 A1）：有跨專案管理 → 全部專案；
+   專案查核人員、專案工程師 → 我的任務；專案經理 → 我的專案
+   （只有一個專案時直接進該專案的概況）；專案查閱人員只有一個專案時
+   進進度；只有範本或人員管理者到該頁；新人歡迎卡。 */
+      function landing(u) {
+        const t = tabsFor(u)
+        const has = (k) => t.some((x) => x.k === k)
+        if (has('all')) return '#/all'
+        const mp = myProjects(u)
+        const top = Math.max(0, ...mp.map((p) => RANK[memberRole(u, p)]))
+        if ((top === 2 || top === 3) && has('tasks')) return '#/tasks'
+        if (mp.length === 1) {
+          const first = top === 1 ? 'progress' : 'overview'
+          return `#/p/${mp[0].id}/${first}`
+        }
+        if (has('mine')) return '#/mine'
+        if (t.length) return t[0].href
+        return '#/welcome'
+      }
+      function landingLabel(u) {
+        const h = landing(u)
+        const t = tabsFor(u).find((x) => x.href === h)
+        if (t) return t.label
+        if (h === '#/welcome') return '新人歡迎卡'
+        return h.endsWith('progress') ? '唯一專案的進度' : '唯一專案的概況'
+      }
+
+      /* ===================== 路由 ===================== */
+
+      function parseRoute() {
+        const s = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+        const [a, b, c, d] = s
+        if (!a) return { k: 'home' }
+        if (a === 'all') return b === 'new' ? { k: 'newproj' } : { k: 'all' }
+        if (['tasks', 'mine', 'templates', 'audit', 'welcome'].includes(a))
+          return { k: a }
+        if (a === 'people') {
+          if (b === 'new') return { k: 'newperson' }
+          if (b === 'u') return { k: 'person', id: c, edit: d === 'edit' }
+          if (b === 'c') return { k: 'company', id: c }
+          return { k: 'people' }
+        }
+        if (a === 'p')
+          return { k: 'project', id: b, tab: c || 'overview', sub: d }
+        return { k: 'home' }
+      }
+      function allowed(r, u) {
+        const c = caps(u)
+        switch (r.k) {
+          case 'all':
+          case 'newproj':
+            return c.cross
+          case 'people':
+          case 'newperson':
+          case 'person':
+          case 'company':
+            return c.people
+          case 'audit':
+            return c.admin
+          case 'tasks':
+          case 'mine':
+          case 'templates':
+            return tabsFor(u).some((t) => t.k === r.k)
+          case 'project': {
+            const p = proj(r.id)
+            return !!p && access(u, p).mode !== 'none'
+          }
+          case 'welcome':
+            return true
+          default:
+            return false
+        }
+      }
+      function go(h) {
+        if (location.hash === h) render(true)
+        else location.hash = h
+      }
+      function flash(kind, html, nav) {
+        S.flash = { kind, html, fresh: !!nav }
+      }
+      const ago = (n) => (n === 0 ? '今天' : `${n} 天前`)
+      const log = (act, obj) =>
+        DB.log.unshift({ t: '剛剛', who: me().name, act, obj })
+
+      /* ===================== 小元件 ===================== */
+
+      const SYM = { success: '✓', info: 'ⓘ', warn: '！', error: '⚠' }
+      const notice = (k, body, extra = '') =>
+        `<div class="notice n-${k}" role="${k === 'error' ? 'alert' : 'status'}">` +
+        `<span class="sym" aria-hidden="true">${SYM[k]}</span>` +
+        `<div class="nb">${body}</div>${extra}</div>`
+      const badge = (v, t) => `<span class="badge b-${v}">${t}</span>`
+      const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`
+      const da = (act, o = {}) =>
+        `data-act="${act}"` +
+        Object.entries(o)
+          .map(([k, v]) => ` data-${k}="${esc(v)}"`)
+          .join('')
+      const B = (cls, label, attrs = '') =>
+        `<button type="button" class="btn ${cls}" ${attrs}>${label}</button>`
+      const A = (cls, label, href, attrs = '') =>
+        `<a class="btn ${cls}" href="${href}" ${attrs}>${label}</a>`
+      const bar = (d, t) => {
+        const v = pct(d, t)
+        return (
+          `<div class="prog"><span class="t">${d}／${t}` +
+          `${t ? ` ・ ${v}%` : ''}</span>` +
+          `<div class="bar" role="img" aria-label="完成率 ${v}%">` +
+          `<i style="width:${v}%"></i></div></div>`
+        )
+      }
+      const STATUS = {
+        active: ['success', '使用中'],
+        archived: ['neutral', '已封存'],
+        on: ['success', '啟用'],
+        off: ['neutral', '停用'],
+        todo: ['warning', '待開始'],
+        doing: ['info', '進行中'],
+        done: ['success', '已完成'],
+        draft: ['neutral', '草稿'],
+        pending: ['warning', '待審核'],
+      }
+      const st = (k) => badge(STATUS[k][0], STATUS[k][1])
+      const personSt = (p) => st(p.active ? 'on' : 'off')
+      const coTag = (u) =>
+        u.co ? esc(coName(u)) : tag('未填公司', 'tag-warn')
+
+      function field(o) {
+        const id = 'f-' + o.n
+        const d = []
+        if (o.hint) d.push(id + '-h')
+        if (o.err) d.push(id + '-e')
+        const tp = o.type || 'text'
+        const v = S.f[o.n] ?? o.val ?? ''
+        return (
+          `<div class="field"><label for="${id}">${o.label}` +
+          `${o.req ? ' <span class="req" aria-hidden="true">*</span>' : ''}` +
+          `</label>` +
+          (o.select
+            ? `<select id="${id}" name="${o.n}" ${o.req ? 'required' : ''}` +
+              `${o.err ? ' aria-invalid="true"' : ''}` +
+              `${d.length ? ` aria-describedby="${d.join(' ')}"` : ''}>` +
+              o.select
+                .map(
+                  ([val, lab]) =>
+                    `<option value="${esc(val)}"${val === v ? ' selected' : ''}>` +
+                    `${esc(lab)}</option>`,
+                )
+                .join('') +
+              '</select>'
+            : o.area
+              ? `<textarea id="${id}" name="${o.n}" ` +
+                `${o.req ? 'required aria-required="true"' : ''}` +
+                `${o.err ? ' aria-invalid="true"' : ''}` +
+                `${d.length ? ` aria-describedby="${d.join(' ')}"` : ''}>` +
+                `${esc(v)}</textarea>`
+              : `<input type="${tp}" id="${id}" name="${o.n}" value="${esc(v)}"` +
+                `${o.req ? ' required aria-required="true"' : ''}` +
+                `${o.err ? ' aria-invalid="true"' : ''}` +
+                `${d.length ? ` aria-describedby="${d.join(' ')}"` : ''}` +
+                `${o.dis ? ' disabled' : ''} autocomplete="off">`) +
+          (o.err ? `<span class="err" id="${id}-e">⚠ ${o.err}</span>` : '') +
+          (o.hint ? `<span class="hint" id="${id}-h">${o.hint}</span>` : '') +
+          '</div>'
+        )
+      }
+      /* 角色選項按鈕組：由低到高，附說明與「只能查看／可執行查核」。 */
+      function roleOpts(name, cur, only) {
+        const list = ROLES.filter((r) => !only || only.includes(r.k))
+        return (
+          `<fieldset class="field"><legend>角色 ` +
+          `<span class="req" aria-hidden="true">*</span></legend>` +
+          '<div class="ropts">' +
+          list
+            .map(
+              (r) =>
+                `<label class="ropt"><input type="radio" name="${name}" ` +
+                `value="${r.k}" data-rr="1"${r.k === cur ? ' checked' : ''}>` +
+                `<span class="ropt-body"><span class="ropt-name">${r.name} ` +
+                `${tag(r.tag, r.k === 'viewer' ? '' : '')}</span>` +
+                `<span class="ropt-desc">${r.desc}</span></span></label>`,
+            )
+            .join('') +
+          '</div></fieldset>'
+        )
+      }
+      /* 其他公司提醒：只提醒、不阻擋；給專案經理要多勾一個確認。 */
+      function coNote(uid, refCo, role) {
+        const x = person(uid)
+        if (!x) return { html: '', need: false }
+        const strong = role === 'pm'
+        if (!x.co)
+          return {
+            need: strong,
+            html: notice(
+              'warn',
+              '<b>對方沒有填公司</b><span class="sub">請先確認他的身分，' +
+                '再決定要不要加入。</span>',
+            ),
+          }
+        if (x.co === refCo) return { html: '', need: false }
+        return {
+          need: strong,
+          html: notice(
+            'warn',
+            `對方是 <b>${esc(coName(x))}</b>。加入後他會看到這個專案的結果與照片。`,
+          ),
+        }
+      }
+      function confirmCheck(on, label) {
+        return (
+          `<label class="chk"><input type="checkbox" name="coOk"` +
+          `${on ? ' checked' : ''} data-rr="1">` +
+          `<span class="cb">${label}</span></label>`
+        )
+      }
+
+      /* 人員搜尋：至少 2 字、最多 20 筆；只顯示姓名與公司。 */
+      function picker(ns, o = {}) {
+        const st0 = (S.pick[ns] ||= { q: '', done: false, sel: null, err: '' })
+        if (st0.sel) {
+          const x = person(st0.sel)
+          return (
+            `<div class="field"><span class="lbl">${o.label || '人員'}</span>` +
+            `<div class="prow picked"><div class="who"><b>${esc(x.name)}</b>` +
+            `<span class="small muted">${coTag(x)}</span></div>` +
+            B('btn-text', '更換人員', da('pickClear', { ns })) +
+            '</div></div>'
+          )
+        }
+        let res = ''
+        if (st0.done) {
+          const q = st0.q.trim().toLowerCase()
+          const all = DB.people.filter(
+            (p) =>
+              p.active &&
+              !p.deleted &&
+              !p.admin &&
+              !(o.exclude || []).includes(p.id) &&
+              (p.name.toLowerCase().includes(q) ||
+                p.acct.toLowerCase().includes(q) ||
+                coName(p).toLowerCase().includes(q)),
+          )
+          const rows = all.slice(0, 20)
+          res = rows.length
+            ? `<p class="hint" role="status">找到 ${all.length} 位` +
+              `${all.length > 20 ? '，只顯示前 20 位，請輸入更多字縮小範圍' : ''}` +
+              '</p><div class="plist">' +
+              rows
+                .map((p) => {
+                  const mem = (o.members || []).includes(p.id)
+                  return (
+                    `<div class="prow"><div class="who"><b>${esc(p.name)}</b>` +
+                    `<span class="small muted">${coTag(p)}</span></div>` +
+                    (mem
+                      ? tag('已是成員')
+                      : B('', '選取', da('pickSel', { ns, id: p.id }))) +
+                    '</div>'
+                  )
+                })
+                .join('') +
+              '</div>'
+            : `<p class="hint" role="status">找不到符合「${esc(st0.q)}」的人員。` +
+              '</p>'
+        }
+        return (
+          `<div class="field"><label for="q-${ns}">${o.label || '搜尋人員'} ` +
+          `<span class="req" aria-hidden="true">*</span></label>` +
+          `<div class="searchrow"><input type="search" id="q-${ns}" ` +
+          `value="${esc(st0.q)}" autocomplete="off" ` +
+          `data-pq="${ns}" data-enter="#sb-${ns}"` +
+          `${st0.err ? ' aria-invalid="true"' : ''} ` +
+          `aria-describedby="q-${ns}-h${st0.err ? ` q-${ns}-e` : ''}">` +
+          B('', '搜尋', `id="sb-${ns}" ${da('pickGo', { ns })}`) +
+          (o.self
+            ? B('btn-text', '指定我自己', da('pickSelf', { ns, id: o.self }))
+            : '') +
+          '</div>' +
+          (st0.err
+            ? `<span class="err" id="q-${ns}-e">⚠ ${st0.err}</span>`
+            : '') +
+          `<span class="hint" id="q-${ns}-h">輸入姓名、帳號名稱或公司，` +
+          '至少 2 個字；每次最多顯示 20 位，不會列出 email 與電話。</span>' +
+          '</div>' +
+          res
+        )
+      }
+      function inlineConfirm(o) {
+        return (
+          `<div class="confirm${o.danger ? ' danger' : ''}" role="group" ` +
+          `aria-labelledby="cf-t">` +
+          `<h3 id="cf-t">${o.title}</h3>` +
+          (o.obj ? `<p class="obj">${o.obj}</p>` : '') +
+          (o.body || '') +
+          '<div class="btnrow">' +
+          B('', o.cancel || '取消', `data-fk="pc" ${da('closePanel')}`) +
+          (o.noOk
+            ? ''
+            : B(
+                o.danger ? 'btn-solid-danger' : 'btn-primary',
+                o.ok,
+                `${o.okAttrs || ''}${o.disabled ? ' disabled aria-disabled="true"' : ''}`,
+              )) +
+          '</div></div>'
+        )
+      }
+      const emptyState = (title, desc, action = '') =>
+        `<div class="empty"><h2>${title}</h2><p>${desc}</p>${action}</div>`
+      const crumbs = (list) =>
+        '<nav class="crumbs" aria-label="頁面路徑">' +
+        list
+          .map((x, i) =>
+            i === list.length - 1
+              ? `<span aria-current="page">${x[0]}</span>`
+              : `<a href="${x[1]}">${x[0]}</a><span aria-hidden="true">/</span>`,
+          )
+          .join('') +
+        '</nav>'
+      const titlebar = (h1, o = {}) =>
+        '<div class="titlebar"><div class="ttl"><div class="title-line">' +
+        `<h1 tabindex="-1" id="h1">${h1}</h1>${o.after || ''}</div>` +
+        (o.meta ? `<p class="meta">${o.meta}</p>` : '') +
+        `</div>${o.acts ? `<div class="acts">${o.acts}</div>` : ''}</div>`
+      const segment = (name, label, items, cur) =>
+        `<div class="seg" role="group" aria-label="${label}">` +
+        items
+          .map(
+            ([k, t, n]) =>
+              `<button type="button" aria-pressed="${k === cur}" ` +
+              `${da('seg', { name, v: k })}>${t}` +
+              `${n != null ? ` <span class="pill">${n}</span>` : ''}</button>`,
+          )
+          .join('') +
+        '</div>'
+      const pageTabs = (items, cur, name) =>
+        '<nav class="ptabs" aria-label="分頁">' +
+        items
+          .map(
+            ([k, t, n]) =>
+              `<a href="#" ${cur === k ? 'aria-current="page" ' : ''}` +
+              `${da('ptab', { name, v: k })}>${t}` +
+              `${n ? ` <span class="pill">${n}</span>` : ''}</a>`,
+          )
+          .join('') +
+        '</nav>'
+
+      /* ===================== 頁面骨架 ===================== */
+
+      function whoHtml() {
+        const u = me()
+        const p = PER()
+        const mp = myProjects(u)
+          .slice(0, 3)
+          .map((x) => `${x.name}（${ROLE[memberRole(u, x)].name}）`)
+        const more = myProjects(u).length > 3 ? '…' : ''
+        const mgs = mgNames(u)
+        return (
+          `目前身分：<b>${p.label}${p.sub ? `（${p.sub}）` : ''}・` +
+          `${esc(u.name)}</b>` +
+          `${u.co ? `（${esc(coName(u))}）` : u.admin ? '（系統帳號）' : '（未填公司）'}` +
+          `｜管理權：${mgs.length ? mgs.join('、') : '無'}` +
+          `｜專案角色：${mp.length ? mp.join('、') + more : '沒有加入任何專案'}` +
+          `｜登入落點：<b>${landingLabel(u)}</b>`
+        )
+      }
+
+      function renderBar() {
+        $('#proto').innerHTML =
+          '<div class="proto-in">' +
+          '<div class="proto-row"><span class="proto-tag">原型・示範資料</span>' +
+          '<span class="lbl">身分切換</span>' +
+          '<div class="proto-tools">' +
+          `<div class="seg" role="group" aria-label="主題">` +
+          ['light', 'dark']
+            .map(
+              (k) =>
+                `<button type="button" aria-pressed="${S.theme === k}" ` +
+                `${da('theme', { v: k })}>${k === 'light' ? '淺色' : '深色'}` +
+                '</button>',
+            )
+            .join('') +
+          '</div>' +
+          B('', '重設示範資料', da('reset')) +
+          '</div></div>' +
+          '<div class="chips" role="group" aria-label="身分切換">' +
+          PERSONAS.map(
+            (x, i) =>
+              (x.sep
+                ? '<span class="chip-sep" aria-hidden="true"></span>'
+                : '') +
+              `<button type="button" class="chip" ` +
+              `aria-pressed="${x.k === S.as}" data-fk="as-${x.k}" ` +
+              `${da('as', { v: x.k })}>${x.chip || x.label}</button>`,
+          ).join('') +
+          '</div>' +
+          `<p class="proto-who" role="status">${whoHtml()}</p>` +
+          '</div>'
+      }
+
+      function renderHeader(u, r) {
+        const t = tabsFor(u)
+        let cur = r.k
+        if (r.k === 'newproj') cur = 'all'
+        if (r.k === 'person' || r.k === 'company' || r.k === 'newperson')
+          cur = 'people'
+        if (r.k === 'project') {
+          const pj = proj(r.id)
+          const viaAll = S.from === 'all' || (pj && !memberRole(u, pj))
+          cur = viaAll && caps(u).cross ? 'all' : 'mine'
+        }
+        $('#hdr').innerHTML =
+          '<div class="hdr">' +
+          `<a class="brand" href="${landing(u)}">InspectFlow` +
+          `${caps(u).admin ? '<span class="brand-badge">Admin</span>' : ''}</a>` +
+          (t.length
+            ? '<nav class="nav" aria-label="主導覽">' +
+              t
+                .map(
+                  (x) =>
+                    `<a href="${x.href}"${x.k === cur ? ' aria-current="page"' : ''}` +
+                    `${da('top', { k: x.k })}>${x.label}` +
+                    `${x.n ? `<span class="pill">${x.n}</span>` : ''}</a>`,
+                )
+                .join('') +
+              '</nav>'
+            : '<span></span>') +
+          `<button type="button" class="acct" aria-label="帳號：${esc(u.name)}" ` +
+          `${da('acct')}><span>${esc(u.name)}</span></button></div>`
+      }
+
+      function render(routeChanged) {
+        const u = me()
+        const r = parseRoute()
+        if (r.k === 'home' || !allowed(r, u)) {
+          const to = landing(u)
+          if (location.hash !== to) {
+            location.replace(to)
+            return
+          }
+        }
+        S.route = r
+        const w = $('#proto .proto-who')
+        if (w) w.innerHTML = whoHtml()
+        renderHeader(u, r)
+        const f = S.flash
+        const fl = f
+          ? `<div class="flash">${notice(
+              f.kind,
+              f.html,
+              f.kind === 'info' ? B('btn-text', '關閉', da('closeFlash')) : '',
+            )}</div>`
+          : ''
+        $('#main').innerHTML = fl + (VIEWS[r.k] ? VIEWS[r.k](r, u) : '')
+        if (routeChanged) window.scrollTo(0, 0)
+        const want = S.focus ? $(S.focus) : routeChanged ? $('#h1') : null
+        S.focus = null
+        if (want) want.focus({ preventScroll: !routeChanged })
+      }
+
+      /* ===================== 全部專案 ===================== */
+
+      const LOAD = [
+        ['u6', 2, 1, 21, 1, 2, 8],
+        ['u7', 2, 0, 14, 0, 1, 5],
+        ['u14', 0, 1, 3, 0, 1, 2],
+        ['u5', 0, 0, 6, 0, 0, 2],
+        ['u3', 1, 2, 9, 0, 0, 3],
+      ]
+      const ANOM = [
+        ['overdue', '逾期計畫'],
+        ['stalled', '停滯任務'],
+        ['undisp', '待派出'],
+        ['nopm', '沒有專案經理'],
+      ]
+      const anomCount = (p) =>
+        (p.overdue > 0) + (p.stalled > 0) + (p.undisp > 0) + !pmsOf(p).length
+      const hasAnom = (p, k) => (k === 'nopm' ? !pmsOf(p).length : p[k] > 0)
+
+      function projPanel(rp) {
+        const p = proj(rp.id)
+        const u = me()
+        const e = S.ui.err || {}
+        if (rp.kind === 'archive')
+          return inlineConfirm({
+            title: '結案封存這個專案？',
+            obj: `${esc(p.name)}（${p.code}）`,
+            body:
+              '<p>封存後，所有會改資料的動作都會停止；仍可查看與產生報告。' +
+              '之後可由專案經理或有跨專案管理的人「恢復專案」。</p>',
+            ok: '確認封存',
+            okAttrs: da('doArchive', { id: p.id }),
+          })
+        if (rp.kind === 'restore')
+          return inlineConfirm({
+            title: '恢復這個專案？',
+            obj: `${esc(p.name)}（${p.code}）`,
+            body:
+              '<p>恢復後會回到使用中，成員可以再改資料與派出任務。</p>' +
+              field({
+                n: 'reason',
+                label: '恢復原因',
+                req: true,
+                area: true,
+                hint: '原因會寫進操作紀錄。',
+                err: e.reason,
+              }),
+            ok: '確認恢復',
+            okAttrs: da('doRestore', { id: p.id }),
+          })
+        if (rp.kind === 'delete') {
+          const why = []
+          if (p.report)
+            why.push(
+              '這個專案已經產生過報告，報告是正式紀錄，不能連同專案刪除。',
+            )
+          if ((p.archivedDays || 0) < 30)
+            why.push(
+              `封存還沒滿 30 天（已封存 ${p.archivedDays} 天，` +
+                `還差 ${30 - p.archivedDays} 天）。`,
+            )
+          if (why.length)
+            return inlineConfirm({
+              title: '還不能刪除這個專案',
+              obj: `${esc(p.name)}（${p.code}）`,
+              body:
+                notice(
+                  'warn',
+                  '刪除專案要同時符合：封存滿 30 天、從未產生過報告。',
+                ) +
+                `<ul>${why.map((w) => `<li>${w}</li>`).join('')}</ul>` +
+                '<p class="muted small">專案可以繼續保持封存，仍可查看與產生報告。' +
+                '封存 30 天內若要救回，用「恢復專案」。</p>',
+              cancel: '知道了',
+              noOk: true,
+            })
+          const n = p.done + p.doing + p.todo
+          return inlineConfirm({
+            danger: true,
+            title: '刪除這個專案？',
+            obj: `${esc(p.name)}（${p.code}）`,
+            body:
+              '<p>刪除後，下列內容會一起永久刪除，<b>無法復原</b>：</p>' +
+              `<ul><li>查核計畫 ${p.plans} 個、查核任務 ${n} 個</li>` +
+              `<li>查核結果 ${n * 8} 筆、照片 ${n * 14} 張</li>` +
+              `<li>成員名冊（${p.members.length} 位成員的專案角色）</li></ul>` +
+              '<p class="muted small">這個專案沒有產生過報告。操作紀錄會保留。</p>' +
+              `<div class="field"><label for="f-codeIn">輸入專案代號 ` +
+              `<b>${p.code}</b> 以確認刪除</label>` +
+              `<input type="text" id="f-codeIn" name="codeIn" ` +
+              `autocomplete="off" aria-describedby="codeIn-h" ` +
+              `data-gate="#btn-del" data-eq="${p.code}">` +
+              `<span class="hint" id="codeIn-h">代號相符後才能按「確認刪除」。` +
+              '</span></div>',
+            ok: '確認刪除',
+            okAttrs:
+              `id="btn-del" aria-describedby="codeIn-h" disabled ` +
+              `aria-disabled="true" ${da('doDelete', { id: p.id })}`,
+          })
+        }
+        if (rp.kind === 'assign') {
+          const sel = (S.pick.assign || {}).sel
+          const note = sel
+            ? coNote(sel, u.co, 'pm')
+            : { html: '', need: false }
+          return inlineConfirm({
+            title: `替「${esc(p.name)}」指定專案經理`,
+            obj: `${p.code}・目前沒有專案經理`,
+            body:
+              picker('assign', { label: '專案經理', exclude: [u.id] }) +
+              '<p class="hint">不能指定自己；指定後對方立即成為這個專案的專案經理。</p>' +
+              note.html +
+              (note.need
+                ? confirmCheck(
+                    S.f.coOk,
+                    '我確認要把專案經理角色給其他公司的人。',
+                  ) + (e.coOk ? `<span class="err">⚠ ${e.coOk}</span>` : '')
+                : ''),
+            ok: '確認指定',
+            okAttrs: `${da('doAssign', { id: p.id })}${sel ? '' : ' disabled aria-disabled="true"'}`,
+          })
+        }
+        return ''
+      }
+
+      function viewAll(r, u) {
+        const K = (S.keep.all ||= {
+          view: 'proj',
+          filt: [],
+          arch: false,
+          open: [],
+        })
+        const act = DB.projects.filter((p) => p.status === 'active')
+        const arc = DB.projects.filter((p) => p.status === 'archived')
+        const sum = (k) => act.reduce((a, p) => a + p[k], 0)
+        const done = sum('done')
+        const doing = sum('doing')
+        const todo = sum('todo')
+        const cnt = {
+          overdue: sum('overdue'),
+          stalled: sum('stalled'),
+          undisp: sum('undisp'),
+          nopm: act.filter((p) => !pmsOf(p).length).length,
+        }
+        const kpi = [
+          ['使用中專案', act.length],
+          ['已封存', arc.length],
+          ['完成率', `${pct(done, done + doing + todo)}<small>%</small>`],
+          ['待開始任務', todo],
+          ['進行中任務', doing],
+          ['已完成任務', done],
+        ]
+        let rows = act.slice()
+        if (K.filt.length)
+          rows = rows.filter((p) => K.filt.some((k) => hasAnom(p, k)))
+        rows.sort((a, b) => anomCount(b) - anomCount(a))
+        const archRows = K.arch && !K.filt.length ? arc : []
+        const colspan = 9
+        const rpRow = (p) =>
+          S.ui.rp && S.ui.rp.id === p.id
+            ? `<tr class="rp"><td colspan="${colspan}">${projPanel(S.ui.rp)}` +
+              '</td></tr>'
+            : ''
+        const row = (p) => {
+          const a = p.status === 'archived'
+          const pms = pmsOf(p)
+          const acts = a
+            ? B(
+                '',
+                '恢復專案',
+                `data-fk="t-restore-${p.id}" ${da('rp', { kind: 'restore', id: p.id })}`,
+              ) +
+              B(
+                'btn-danger',
+                '刪除專案',
+                `data-fk="t-delete-${p.id}" ${da('rp', { kind: 'delete', id: p.id })}`,
+              )
+            : pms.length
+              ? A(
+                  '',
+                  '開啟專案',
+                  `#/p/${p.id}/overview`,
+                  da('from', { v: 'all' }),
+                ) +
+                B(
+                  'btn-text',
+                  '結案封存',
+                  `data-fk="t-archive-${p.id}" ${da('rp', { kind: 'archive', id: p.id })}`,
+                )
+              : B(
+                  '',
+                  '指定專案經理',
+                  `data-fk="t-assign-${p.id}" ${da('rp', { kind: 'assign', id: p.id })}`,
+                ) +
+                A(
+                  'btn-text',
+                  '開啟專案',
+                  `#/p/${p.id}/overview`,
+                  da('from', { v: 'all' }),
+                )
+          const n = (v) => (v ? `<span class="warn-n">${v}</span>` : '0')
+          return (
+            `<tr${a ? ' class="dim"' : ''}>` +
+            `<td class="nm" data-label="專案"><a href="#/p/${p.id}/overview" ` +
+            `${da('from', { v: 'all' })}>${esc(p.name)}</a> ` +
+            `${a ? st('archived') : ''}<span class="sub">${p.code}</span></td>` +
+            `<td data-label="專案經理">${pms.length ? esc(pms.map(pname).join('、')) : badge('danger', '沒有專案經理')}</td>` +
+            `<td data-label="完成率">${bar(p.done, p.done + p.doing + p.todo)}</td>` +
+            `<td class="r mini" data-label="逾期計畫">${n(p.overdue)}</td>` +
+            `<td class="r mini" data-label="停滯任務">${n(p.stalled)}</td>` +
+            `<td class="r mini" data-label="待派出">${n(p.undisp)}</td>` +
+            `<td class="hide-sm" data-label="預定完工日">${p.finish}</td>` +
+            `<td class="hide-sm" data-label="最後動靜">${esc(p.last)}</td>` +
+            `<td class="acts-cell">${acts}</td></tr>` +
+            rpRow(p)
+          )
+        }
+        let table = ''
+        if (K.view === 'proj') {
+          table =
+            rows.length + archRows.length
+              ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+                '<th scope="col">專案</th><th scope="col">專案經理</th>' +
+                '<th scope="col">完成率</th><th scope="col" class="r">逾期計畫</th>' +
+                '<th scope="col" class="r">停滯任務</th><th scope="col" class="r">待派出</th>' +
+                '<th scope="col">預定完工日</th><th scope="col">最後動靜</th>' +
+                '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+                rows.map(row).join('') +
+                archRows.map(row).join('') +
+                '</tbody></table></div>'
+              : emptyState(
+                  '找不到符合的專案',
+                  `目前的異常篩選：${K.filt.map((k) => ANOM.find((a) => a[0] === k)[1]).join('、')}`,
+                  B('btn-text', '清除篩選', da('clearAnom')),
+                )
+        } else if (K.view === 'pm') {
+          const ids = [...new Set(act.flatMap((p) => pmsOf(p)))]
+          const grp = ids.map((id) => {
+            const ps = act.filter((p) => pmsOf(p).includes(id))
+            return { id, ps }
+          })
+          const none = act.filter((p) => !pmsOf(p).length)
+          const line = (id, ps, name, co) => {
+            const d = ps.reduce((a, p) => a + p.done, 0)
+            const t = ps.reduce((a, p) => a + p.done + p.doing + p.todo, 0)
+            const op = K.open.includes(id)
+            return (
+              `<tr><td class="nm" data-label="專案經理">${name}` +
+              `<span class="sub">${co}</span></td>` +
+              `<td class="r" data-label="負責專案">${ps.length}</td>` +
+              `<td data-label="彙總完成率">${bar(d, t)}</td>` +
+              `<td class="r" data-label="逾期計畫">${ps.reduce((a, p) => a + p.overdue, 0)}</td>` +
+              `<td class="r" data-label="停滯任務">${ps.reduce((a, p) => a + p.stalled, 0)}</td>` +
+              `<td class="acts-cell">` +
+              `<button type="button" class="btn btn-text" aria-expanded="${op}" ` +
+              `${da('toggleOpen', { id })}>${op ? '收合專案' : '展開專案'}</button></td></tr>` +
+              (op
+                ? `<tr class="rp"><td colspan="6"><ul class="plain">` +
+                  ps
+                    .map(
+                      (p) =>
+                        `<li class="listrow"><span class="grow"><b>${esc(p.name)}</b> ` +
+                        `<span class="muted small">${p.code}・${p.done}／${p.done + p.doing + p.todo}</span></span>` +
+                        A(
+                          'btn-text',
+                          '開啟專案',
+                          `#/p/${p.id}/overview`,
+                          da('from', { v: 'all' }),
+                        ) +
+                        '</li>',
+                    )
+                    .join('') +
+                  '</ul></td></tr>'
+                : '')
+            )
+          }
+          table =
+            '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">專案經理</th><th scope="col" class="r">負責專案</th>' +
+            '<th scope="col">彙總完成率</th><th scope="col" class="r">逾期計畫</th>' +
+            '<th scope="col" class="r">停滯任務</th>' +
+            '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+            grp
+              .map((g) =>
+                line(g.id, g.ps, esc(pname(g.id)), esc(coName(person(g.id)))),
+              )
+              .join('') +
+            (none.length
+              ? line('none', none, '（沒有專案經理）', '需要指定')
+              : '') +
+            '</tbody></table></div>'
+        } else {
+          table =
+            '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">人員</th><th scope="col" class="r">待開始</th>' +
+            '<th scope="col" class="r">進行中</th><th scope="col" class="r">累計完成</th>' +
+            '<th scope="col" class="r">逾期</th><th scope="col" class="r">停滯</th>' +
+            '<th scope="col" class="r">近 30 天完成</th></tr></thead><tbody>' +
+            LOAD.map(
+              ([id, a, b, c, d, e, f]) =>
+                `<tr><td class="nm" data-label="人員">${esc(pname(id))}` +
+                `<span class="sub">${esc(coName(person(id)))}</span></td>` +
+                [a, b, c, d, e, f]
+                  .map(
+                    (v, i) =>
+                      `<td class="r" data-label="${['待開始', '進行中', '累計完成', '逾期', '停滯', '近 30 天完成'][i]}">` +
+                      `${(i === 3 || i === 4) && v ? `<span class="warn-n">${v}</span>` : v}</td>`,
+                  )
+                  .join('') +
+                '</tr>',
+            ).join('') +
+            '</tbody></table></div>'
+        }
+        return (
+          '<div class="stack">' +
+          titlebar('全部專案', {
+            meta: '所有專案的進度、異常與每位人員的查核進度',
+            acts: A('btn-primary', '新增專案', '#/all/new'),
+          }) +
+          `<div class="kpi">${kpi
+            .map(
+              ([l, n]) =>
+                `<div><div class="l">${l}</div><div class="n">${n}</div></div>`,
+            )
+            .join('')}</div>` +
+          '<div><div class="sec-h"><h2>需要注意</h2>' +
+          '<p>點一下標籤，只看有這種異常的專案；再點一下取消。</p></div>' +
+          '<div class="chips" role="group" aria-label="異常篩選">' +
+          ANOM.map(
+            ([k, l]) =>
+              `<button type="button" class="chip" aria-pressed="${K.filt.includes(k)}" ` +
+              `${da('anom', { v: k })}><span class="warn-sym" aria-hidden="true">！</span>` +
+              `${l} <span class="pill">${cnt[k]}</span></button>`,
+          ).join('') +
+          '</div></div>' +
+          '<div><div class="toolbar" style="margin-bottom:var(--space-3)">' +
+          segment(
+            'allview',
+            '檢視方式',
+            [
+              ['proj', '依專案'],
+              ['pm', '依專案經理'],
+              ['person', '依人員'],
+            ],
+            K.view,
+          ) +
+          (K.view === 'proj'
+            ? `<label class="chk"><input type="checkbox" name="arch" ` +
+              `${K.arch ? 'checked ' : ''}${da('toggleArch')}><span class="cb">` +
+              `顯示已封存專案（${arc.length}）</span></label>`
+            : '') +
+          '</div>' +
+          (K.filt.length
+            ? `<p class="small muted" role="status" style="margin-bottom:var(--space-3)">` +
+              `已篩選：${K.filt.map((k) => ANOM.find((a) => a[0] === k)[1]).join('、')}（${rows.length} 個專案）</p>`
+            : '') +
+          table +
+          '</div>' +
+          notice(
+            'info',
+            '這一頁只有數字、異常與任務清單，看不到照片與查核結果。' +
+              '<span class="sub">停滯＝派出 7 天沒人開始，或開始後 7 天沒完成；' +
+              '待派出＝還是草稿的任務，以及還沒有任務的查核計畫。</span>',
+          ) +
+          '</div>'
+        )
+      }
+
+      function viewNewProj(r, u) {
+        const e = S.ui.err || {}
+        const sel = (S.pick.npm || {}).sel
+        const note = sel ? coNote(sel, u.co, 'pm') : { html: '', need: false }
+        return (
+          '<div class="stack">' +
+          crumbs([['全部專案', '#/all'], ['新增專案']]) +
+          titlebar('新增專案', {
+            meta: '新增時一定要指定一位專案經理，可以指定自己。',
+          }) +
+          '<div class="panel form">' +
+          field({
+            n: 'name',
+            label: '專案名稱',
+            req: true,
+            err: e.name,
+            hint: '例：A 棟機電。',
+          }) +
+          field({
+            n: 'code',
+            label: '專案代號',
+            req: true,
+            err: e.code,
+            hint: '英文字母、數字與連字號。刪除專案時要輸入它確認。',
+          }) +
+          field({ n: 'finish', label: '預定完工日', type: 'date' }) +
+          '<div class="sep">' +
+          picker('npm', { label: '專案經理', self: u.id }) +
+          (e.pm ? `<span class="err">⚠ ${e.pm}</span>` : '') +
+          note.html +
+          (note.need
+            ? confirmCheck(
+                S.f.coOk,
+                '我確認要把專案經理角色給其他公司的人。',
+              ) + (e.coOk ? `<span class="err">⚠ ${e.coOk}</span>` : '')
+            : '') +
+          '</div></div>' +
+          '<div class="form"><div class="formbar">' +
+          A('', '取消', '#/all') +
+          B('btn-primary', '新增專案', da('doNewProj')) +
+          '</div></div></div>'
+        )
+      }
+
+      /* ===================== 我的專案、我的任務、新人 ===================== */
+
+      function viewMine(r, u) {
+        const mp = myProjects(u)
+        const K = (S.keep.mine ||= { v: 'active' })
+        const arc = mp.filter((p) => p.status === 'archived')
+        const list =
+          K.v === 'archived' ? arc : mp.filter((p) => p.status === 'active')
+        const cards = list.length
+          ? '<div class="cards">' +
+            list
+              .map((p) => {
+                const role = memberRole(u, p)
+                const t = p.done + p.doing + p.todo
+                const pms = pmsOf(p)
+                return (
+                  '<div class="pcard"><div class="top">' +
+                  `<h3>${esc(p.name)}</h3>${tag(p.code)}</div>` +
+                  `<div class="tags">${tag('你是' + ROLE[role].name)}` +
+                  `${p.status === 'archived' ? st('archived') : ''}</div>` +
+                  `<p class="small muted">專案經理：${esc(pms.map(pname).join('、') || '（沒有）')}</p>` +
+                  bar(p.done, t) +
+                  `<div class="btnrow push">${A('btn-entry', '開啟專案', `#/p/${p.id}/${RANK[role] === 1 ? 'progress' : 'overview'}`)}</div></div>`
+                )
+              })
+              .join('') +
+            '</div>'
+          : !mp.length
+            ? emptyState(
+                '你還沒有加入任何專案',
+                '系統管理員不用加入專案，也能從「全部專案」開啟任何專案。' +
+                  '要看照片與查核結果，需要專案經理把你加入。',
+                A('btn-primary', '前往全部專案', '#/all'),
+              )
+            : emptyState(
+                K.v === 'archived' ? '沒有已封存的專案' : '還沒有使用中的專案',
+                '專案經理把你加入專案後，專案會出現在這裡。',
+              )
+        return (
+          '<div class="stack">' +
+          titlebar('我的專案', { meta: `你加入的專案，共 ${mp.length} 個` }) +
+          (arc.length
+            ? segment(
+                'minev',
+                '專案狀態',
+                [
+                  ['active', '使用中', mp.length - arc.length],
+                  ['archived', '已封存', arc.length],
+                ],
+                K.v,
+              )
+            : '') +
+          cards +
+          '</div>'
+        )
+      }
+
+      function viewTasks(r, u) {
+        const K = (S.keep.tasks ||= { v: 'mine' })
+        const inProj = (t) => {
+          const p = proj(t.p)
+          return (
+            p.status === 'active' &&
+            memberRole(u, p) &&
+            RANK[memberRole(u, p)] >= 2
+          )
+        }
+        const open = DB.tasks.filter((t) => t.st !== 'done' && inProj(t))
+        const mine = open.filter((t) => t.who === u.id)
+        const list = K.v === 'mine' ? mine : open
+        const body = list.length
+          ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">任務</th><th scope="col">專案</th>' +
+            '<th scope="col">查核計畫</th><th scope="col">建議指派</th>' +
+            '<th scope="col">狀態</th><th scope="col">派出</th>' +
+            '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+            list
+              .map((t) => {
+                const stalled = t.ago >= 7
+                return (
+                  `<tr><td class="nm" data-label="任務">${esc(t.ti)}</td>` +
+                  `<td data-label="專案">${esc(proj(t.p).name)}</td>` +
+                  `<td class="hide-sm" data-label="查核計畫">${esc(t.plan)}</td>` +
+                  `<td data-label="建議指派"><span>${nameTag(t.who)}${t.who === u.id ? ' ' + tag('你') : ''}</span></td>` +
+                  `<td data-label="狀態"><span class="tags">${st(t.st)}${stalled ? badge('danger', '停滯') : ''}</span></td>` +
+                  `<td class="hide-sm" data-label="派出">${ago(t.ago)}</td>` +
+                  `<td class="acts-cell">${B('', t.st === 'doing' ? '繼續查核' : '開始查核', da('stub', { m: '原型不含查核作答畫面（現場流程見 #1003 的設計）。這一頁只示範「誰看得到哪些任務」。' }))}</td></tr>`
+                )
+              })
+              .join('') +
+            '</tbody></table></div>'
+          : emptyState(
+              K.v === 'mine'
+                ? '目前沒有指派給你的任務'
+                : '這些專案目前沒有待辦任務',
+              K.v === 'mine'
+                ? '有人把任務建議指派給你時，會出現在這裡。要替班可切到「同專案全部」。'
+                : '任務完成後會從這裡消失。',
+            )
+        return (
+          '<div class="stack">' +
+          titlebar('我的任務', {
+            meta: '待開始與進行中的查核任務。查核人員可以做同專案的任何任務，「指派給我」只是預設篩選。',
+          }) +
+          segment(
+            'taskv',
+            '任務範圍',
+            [
+              ['mine', '指派給我', mine.length],
+              ['all', '同專案全部', open.length],
+            ],
+            K.v,
+          ) +
+          body +
+          '</div>'
+        )
+      }
+
+      function viewWelcome(r, u) {
+        const t = tabsFor(u)
+        if (t.length)
+          return (
+            '<div class="stack">' +
+            titlebar('歡迎') +
+            notice('info', '你已經有可以使用的頁籤了，請從上方選擇。') +
+            '</div>'
+          )
+        return (
+          '<div class="welcome stack">' +
+          '<div class="panel">' +
+          `<h1 tabindex="-1" id="h1">歡迎使用 InspectFlow，${esc(u.name)}</h1>` +
+          '<p>你的帳號已經建好，但還沒有加入任何專案，所以現在看不到任何內容。' +
+          '這是正常的，不是壞掉了。</p>' +
+          '<ol class="steps">' +
+          '<li><div><b>請專案經理把你加入專案</b><br><span class="muted">' +
+          '專案經理在專案的「成員」頁加入你，並選一個角色。加入就生效，' +
+          '不用你按接受。</span></div></li>' +
+          '<li><div><b>重新整理畫面</b><br><span class="muted">' +
+          '加入後，這裡會出現「我的專案」；有被派任務時還會有「我的任務」。' +
+          '</span></div></li>' +
+          '<li><div><b>需要管理工作再找系統管理員</b><br><span class="muted">' +
+          '新增人員、開專案、管範本這些事屬於管理權，由系統管理員授予。' +
+          '</span></div></li></ol>' +
+          '<div class="sep"><h2>你的基本資料</h2>' +
+          '<dl class="dl" style="margin-top:var(--space-3)">' +
+          `<div><dt>姓名</dt><dd>${esc(u.name)}</dd></div>` +
+          `<div><dt>帳號名稱</dt><dd>${esc(u.acct)}</dd></div>` +
+          `<div><dt>公司</dt><dd>${coTag(u)}</dd></div></dl>` +
+          (u.co
+            ? ''
+            : '<p class="hint" style="margin-top:var(--space-3)">你還沒有連結公司，' +
+              '專案經理加入你時會看到「未填公司」的提醒。請聯絡有人員管理的同事補上。</p>') +
+          '</div>' +
+          `<div class="btnrow start">${B('btn-primary', '重新整理畫面', da('refresh'))}</div>` +
+          '</div></div>'
+        )
+      }
+
+      /* ===================== 專案內頁 ===================== */
+
+      const PTABS = [
+        ['overview', '概況', '基本資料、下一步、關鍵數字'],
+        ['progress', '進度', '完成率、任務清單、成員工作量'],
+        ['reports', '報告', '產生與下載報告'],
+        ['plans', '查核計畫', '計畫與任務、派出'],
+        ['items', '查核項目', '查核項目與分區'],
+        ['members', '成員', '成員名冊、加入與角色'],
+      ]
+      const reportsOf = (p) =>
+        (p.reps ||= p.report
+          ? [
+              {
+                no: `RPT-${p.id}-001`,
+                v: 'v1',
+                date: '2026-11-28',
+                by: '蔡宗翰',
+              },
+            ]
+          : [])
+      const total = (p) => p.done + p.doing + p.todo
+      const pmLine = (p) => {
+        const n = pmsOf(p).map(pname)
+        return n.length ? esc(n.join('、')) : badge('danger', '沒有專案經理')
+      }
+
+      function archivedNotice() {
+        return notice(
+          'warn',
+          '這個專案已結案封存：所有會改資料的動作都已停止，' +
+            '仍可查看與產生報告。',
+        )
+      }
+
+      function projTabs(p, cur) {
+        const base = `#/p/${p.id}/`
+        const n = p.members.length
+        const curT = PTABS.find((t) => t[0] === cur)
+        return (
+          '<nav class="ptabs in-project" aria-label="專案內頁籤">' +
+          PTABS.map(
+            (t) =>
+              `<a href="${base}${t[0]}"${t[0] === cur ? ' aria-current="page"' : ''}>` +
+              `${t[1]}${t[0] === 'members' ? ` <span class="pill">${n}</span>` : ''}</a>`,
+          ).join('') +
+          '</nav>' +
+          '<div class="pmenu"><button type="button" aria-expanded="' +
+          `${!!S.ui.menu}" ${da('menu')}><span>專案選單：${curT[1]}</span>` +
+          `<span aria-hidden="true">${S.ui.menu ? '▴' : '▾'}</span></button>` +
+          (S.ui.menu
+            ? '<ul>' +
+              PTABS.map(
+                (t) =>
+                  `<li><a href="${base}${t[0]}"${t[0] === cur ? ' aria-current="page"' : ''}>` +
+                  `${t[1]}<small>${t[2]}</small></a></li>`,
+              ).join('') +
+              '</ul>'
+            : '') +
+          '</div>'
+        )
+      }
+
+      function viewProject(r, u) {
+        const p = proj(r.id)
+        const a = access(u, p)
+        const viaAll = S.from === 'all' || !memberRole(u, p)
+        const first =
+          viaAll && caps(u).cross
+            ? ['全部專案', '#/all']
+            : tabsFor(u).some((t) => t.k === 'mine')
+              ? ['我的專案', '#/mine']
+              : ['全部專案', '#/all']
+        if (a.mode === 'summary') return viewSummary(p, u, first)
+        const arch = p.status === 'archived'
+        const tab = PTABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
+        const rank = arch ? Math.min(a.rank, 1) : a.rank // 封存後只能查看
+        const isAdd = tab === 'members' && r.sub === 'add'
+        const eng = !arch && a.rank >= 3
+        const pm = !arch && a.rank >= 4
+        const tabName = PTABS.find((t) => t[0] === tab)[1]
+        let acts = ''
+        if (tab === 'overview' && eng)
+          acts = B('', '修改專案資料', `data-fk="t-editp" ${da('editp')}`)
+        if (tab === 'reports' && a.rank >= 3)
+          acts = B('btn-primary', '產生報告', da('genReport', { id: p.id }))
+        if (tab === 'plans' && eng)
+          acts = B(
+            'btn-primary',
+            '新增查核計畫',
+            da('stub', {
+              m: '原型不含新增查核計畫表單；這裡只示範「這個按鈕只有專案工程師以上才看得到」。',
+            }),
+          )
+        if (tab === 'items' && eng)
+          acts =
+            B(
+              '',
+              '套用範本',
+              da('stub', {
+                m: '原型不含套用範本畫面；範本由專案工程師以上套用，套用時會複製一份。',
+              }),
+            ) +
+            B(
+              'btn-primary',
+              '新增查核項目',
+              da('stub', { m: '原型不含新增查核項目表單。' }),
+            )
+        if (tab === 'members' && pm && !isAdd) {
+          acts =
+            (memberRole(u, p) === 'pm'
+              ? B(
+                  '',
+                  '轉移專案經理',
+                  `data-fk="t-xfer" ${da('mp', { kind: 'transfer' })}`,
+                )
+              : '') + A('btn-primary', '加入成員', `#/p/${p.id}/members/add`)
+        }
+        const crumb = isAdd
+          ? crumbs([
+              first,
+              [esc(p.name), `#/p/${p.id}/overview`],
+              ['成員', `#/p/${p.id}/members`],
+              ['加入成員'],
+            ])
+          : crumbs([first, [esc(p.name)]])
+        const meta =
+          `專案經理：${pmLine(p)}・預定完工 ${p.finish}・` +
+          `你的角色：<b>${a.label}</b>`
+        let body = ''
+        if (isAdd) body = viewAddMember(p, u, a)
+        else if (tab === 'overview') body = tabOverview(p, u, a, arch)
+        else if (tab === 'progress') body = tabProgress(p, u, a)
+        else if (tab === 'reports') body = tabReports(p, u, a)
+        else if (tab === 'plans') body = tabPlans(p, u, a, eng)
+        else if (tab === 'items') body = tabItems(p, u, a, eng)
+        else body = tabMembers(p, u, a, pm)
+        if (isAdd)
+          return (
+            '<div class="stack">' +
+            crumb +
+            titlebar('加入成員', {
+              meta: `加入「${esc(p.name)}」，加入後立即生效，不需要對方接受。`,
+            }) +
+            body +
+            '</div>'
+          )
+        return (
+          crumb +
+          titlebar(esc(p.name), {
+            after: tag(p.code) + (arch ? st('archived') : ''),
+            meta,
+            acts,
+          }) +
+          projTabs(p, tab) +
+          `<div class="stack">${arch ? archivedNotice() : ''}${body}</div>`
+        )
+      }
+
+      function viewSummary(p, u, first) {
+        const t = total(p)
+        const tasks = DB.tasks.filter((x) => x.p === p.id)
+        return (
+          '<div class="stack">' +
+          crumbs([first, [esc(p.name)]]) +
+          titlebar(esc(p.name), {
+            after:
+              tag(p.code) + (p.status === 'archived' ? st('archived') : ''),
+            meta: `專案經理：${pmLine(p)}・預定完工 ${p.finish}・你的角色：<b>不是成員</b>`,
+          }) +
+          notice(
+            'info',
+            '你不是這個專案的成員，只看得到進度摘要。' +
+              '<span class="sub">要查看照片與查核結果，請專案經理把你加入專案。</span>',
+          ) +
+          `<div class="kpi">${[
+            ['完成率', `${pct(p.done, t)}<small>%</small>`],
+            ['待開始', p.todo],
+            ['進行中', p.doing],
+            ['已完成', p.done],
+            ['逾期計畫', p.overdue],
+            ['停滯任務', p.stalled],
+          ]
+            .map(
+              ([l, n]) =>
+                `<div><div class="l">${l}</div><div class="n">${n}</div></div>`,
+            )
+            .join('')}</div>` +
+          '<div><div class="sec-h"><h2>任務清單</h2><p>只有任務與狀態，沒有照片與結果。</p></div>' +
+          taskTable(tasks, { noAct: true }) +
+          '</div></div>'
+        )
+      }
+
+      function taskTable(list, o = {}) {
+        if (!list.length)
+          return emptyState(
+            '這個專案還沒有查核任務',
+            '新增查核計畫並派出任務後，會顯示在這裡。',
+          )
+        return (
+          '<div class="tablewrap"><table class="dt"><thead><tr>' +
+          '<th scope="col">任務</th><th scope="col">查核計畫</th>' +
+          '<th scope="col">建議指派</th><th scope="col">狀態</th>' +
+          '<th scope="col">派出</th>' +
+          (o.noAct
+            ? ''
+            : '<th scope="col"><span class="sr">操作</span></th>') +
+          '</tr></thead><tbody>' +
+          list
+            .map(
+              (t) =>
+                `<tr><td class="nm" data-label="任務">${esc(t.ti)}</td>` +
+                `<td class="hide-sm" data-label="查核計畫">${esc(t.plan)}</td>` +
+                `<td data-label="建議指派">${nameTag(t.who)}</td>` +
+                `<td data-label="狀態"><span class="tags">${st(t.st)}${t.st !== 'done' && t.ago >= 7 ? badge('danger', '停滯') : ''}</span></td>` +
+                `<td class="hide-sm" data-label="派出">${ago(t.ago)}</td>` +
+                (o.noAct
+                  ? ''
+                  : `<td class="acts-cell">${B('', '查看結果', da('stub', { m: o.msg || '原型不含任務結果與照片畫面。' }))}</td>`) +
+                '</tr>',
+            )
+            .join('') +
+          '</tbody></table></div>'
+        )
+      }
+
+      function tabOverview(p, u, a, arch) {
+        const t = total(p)
+        const n = DB.tasks.filter(
+          (x) => x.who === u.id && x.p === p.id && x.st !== 'done',
+        ).length
+        const link = (tab, label) => A('btn-text', label, `#/p/${p.id}/${tab}`)
+        let next = ''
+        if (arch)
+          next =
+            '專案已結案，沒有待辦的事。要查看歷史結果可到「進度」或「報告」。' +
+            link('progress', '查看進度')
+        else if (a.rank >= 4)
+          next =
+            p.members.length < 2
+              ? '專案成員還很少，先把需要的人加進來。' +
+                link('members', '前往成員')
+              : `專案有 ${p.members.length} 位成員。要加人、改角色或換專案經理，到「成員」。` +
+                link('members', '前往成員')
+        else if (a.rank >= 3)
+          next =
+            p.overdue || p.undisp
+              ? `有 ${p.overdue} 個查核計畫逾期、${p.undisp} 個任務還沒派出。` +
+                link('plans', '前往查核計畫')
+              : '目前沒有逾期或待派出的項目。' + link('plans', '前往查核計畫')
+        else if (a.rank >= 2)
+          next = n
+            ? `你有 ${n} 項待辦的查核任務。` +
+              A('btn-text', '前往我的任務', '#/tasks')
+            : '目前沒有指派給你的任務。要替班可到「我的任務」切換範圍。'
+        else
+          next =
+            `專案完成率 ${pct(p.done, t)}%。想看各任務的結果，到「進度」。` +
+            link('progress', '查看進度')
+        const can = [
+          [
+            '看進度、查核計畫、查核項目、成員名冊、範本、目前有效的照片與結果',
+            1,
+          ],
+          ['執行查核：拍照、填結果、更正；看作廢與更正紀錄', 2],
+          ['規劃查核項目與分區、新增查核計畫與任務並派出、改專案資料', 3],
+          ['加入成員、修改角色、移出、轉移專案經理、結案封存與恢復專案', 4],
+        ]
+        const rank = arch ? 1 : a.rank
+        const showEdit = S.ui.editp
+        return (
+          `<div class="panel"><h2>下一步</h2><p>${next}</p></div>` +
+          (showEdit
+            ? '<div class="panel form"><h2>修改專案資料</h2>' +
+              field({ n: 'name', label: '專案名稱', req: true, val: p.name }) +
+              field({
+                n: 'finish',
+                label: '預定完工日',
+                type: 'date',
+                val: p.finish,
+              }) +
+              '<div class="btnrow">' +
+              B('', '取消', `data-fk="pc" ${da('closeEditp')}`) +
+              B('btn-primary', '儲存專案資料', da('saveEditp', { id: p.id })) +
+              '</div></div>'
+            : '') +
+          `<div class="kpi">${[
+            ['完成率', `${pct(p.done, t)}<small>%</small>`],
+            ['待開始', p.todo],
+            ['進行中', p.doing],
+            ['已完成', p.done],
+            ['逾期計畫', p.overdue],
+            ['停滯任務', p.stalled],
+          ]
+            .map(
+              ([l, x]) =>
+                `<div><div class="l">${l}</div><div class="n">${x}</div></div>`,
+            )
+            .join('')}</div>` +
+          '<div class="panel"><h2>專案資料</h2><dl class="dl">' +
+          `<div><dt>專案名稱</dt><dd>${esc(p.name)}</dd></div>` +
+          `<div><dt>專案代號</dt><dd>${p.code}</dd></div>` +
+          `<div><dt>狀態</dt><dd>${st(p.status)}</dd></div>` +
+          `<div><dt>專案經理</dt><dd>${pmLine(p)}</dd></div>` +
+          `<div><dt>預定完工日</dt><dd>${p.finish}</dd></div>` +
+          `<div><dt>成員</dt><dd>${p.members.length} 位</dd></div></dl></div>` +
+          (a.rank >= 4
+            ? '<div class="panel"><h2>專案狀態</h2>' +
+              '<div class="listrow"><div class="grow">' +
+              (arch
+                ? '<b>恢復這個專案</b><p class="muted small">恢復後回到使用中，成員可以再改資料。需要填寫原因。</p>'
+                : '<b>結案封存這個專案</b><p class="muted small">封存後所有會改資料的動作都會停止，仍可查看與產生報告。</p>') +
+              '</div>' +
+              (arch
+                ? B(
+                    '',
+                    '恢復專案',
+                    `data-fk="t-restore-${p.id}" ${da('rp', { kind: 'restore', id: p.id })}`,
+                  )
+                : B(
+                    '',
+                    '結案封存',
+                    `data-fk="t-archive-${p.id}" ${da('rp', { kind: 'archive', id: p.id })}`,
+                  )) +
+              '</div>' +
+              (S.ui.rp ? projPanel(S.ui.rp) : '') +
+              '</div>'
+            : '') +
+          '<div class="panel"><h2>你的角色能做什麼</h2>' +
+          `<p class="muted small">你在這個專案是「${a.label}」。四個角色一層疊一層，每往上一層就多一種能力。</p>` +
+          '<div>' +
+          can
+            .map(
+              ([txt, need]) =>
+                `<div class="listrow"><span class="grow">${txt}</span>` +
+                `${rank >= need ? badge('success', '✓ 可以') : badge('neutral', '— 不行')}</div>`,
+            )
+            .join('') +
+          '</div></div>'
+        )
+      }
+
+      function tabProgress(p, u, a) {
+        const K = (S.keep.prog ||= { v: 'all' })
+        const all = DB.tasks.filter((x) => x.p === p.id)
+        const list = K.v === 'all' ? all : all.filter((x) => x.st === K.v)
+        const t = total(p)
+        const who = [...new Set(all.map((x) => x.who))]
+        const msg =
+          a.rank >= 2
+            ? '原型不含任務結果與照片畫面。你的角色看得到作廢與更正紀錄。'
+            : '原型不含任務結果與照片畫面。專案查閱人員只看到目前有效的結果與照片，看不到作廢與更正紀錄。'
+        return (
+          '<div class="panel"><div class="sec-h"><h2>完成率</h2>' +
+          `<p>${p.done}／${t} 個任務已完成</p></div>${bar(p.done, t)}</div>` +
+          '<div><div class="sec-h"><h2>任務清單</h2></div>' +
+          '<div style="margin-bottom:var(--space-3)">' +
+          segment(
+            'progv',
+            '任務狀態',
+            [
+              ['all', '全部', all.length],
+              ['todo', '待開始', all.filter((x) => x.st === 'todo').length],
+              ['doing', '進行中', all.filter((x) => x.st === 'doing').length],
+              ['done', '已完成', all.filter((x) => x.st === 'done').length],
+            ],
+            K.v,
+          ) +
+          '</div>' +
+          taskTable(list, { msg }) +
+          '</div>' +
+          '<div><div class="sec-h"><h2>成員工作量</h2>' +
+          '<p>每位成員的任務數，所有角色都看得到。</p></div>' +
+          (who.length
+            ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              '<th scope="col">成員</th><th scope="col" class="r">待開始</th>' +
+              '<th scope="col" class="r">進行中</th><th scope="col" class="r">已完成</th>' +
+              '</tr></thead><tbody>' +
+              who
+                .map((id) => {
+                  const c = (s) =>
+                    all.filter((x) => x.who === id && x.st === s).length
+                  return (
+                    `<tr><td class="nm" data-label="成員">${nameTag(id)}</td>` +
+                    `<td class="r" data-label="待開始">${c('todo')}</td>` +
+                    `<td class="r" data-label="進行中">${c('doing')}</td>` +
+                    `<td class="r" data-label="已完成">${c('done')}</td></tr>`
+                  )
+                })
+                .join('') +
+              '</tbody></table></div>'
+            : emptyState(
+                '還沒有工作量',
+                '派出任務後，這裡會顯示每位成員的任務數。',
+              )) +
+          '</div>'
+        )
+      }
+
+      function tabReports(p, u, a) {
+        const reps = reportsOf(p)
+        return reps.length
+          ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              '<th scope="col">報告編號</th><th scope="col">版次</th>' +
+              '<th scope="col">產生日期</th><th scope="col">產生者</th>' +
+              '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+              reps
+                .map(
+                  (x) =>
+                    `<tr><td class="nm" data-label="報告編號">${x.no}</td>` +
+                    `<td data-label="版次">${x.v}</td><td data-label="產生日期">${x.date}</td>` +
+                    `<td data-label="產生者">${esc(x.by)}</td>` +
+                    `<td class="acts-cell">${B('', '下載報告', da('stub', { m: '原型不含報告檔案。所有角色都能下載報告；產生報告限專案工程師以上。' }))}</td></tr>`,
+                )
+                .join('') +
+              '</tbody></table></div>'
+          : emptyState(
+              '還沒有報告',
+              a.rank >= 3
+                ? '按右上角「產生報告」，系統會依所選內容產生有編號與版次的正式文件。'
+                : '專案工程師以上可以產生報告，產生後會出現在這裡。',
+            )
+      }
+
+      function tabPlans(p, u, a, eng) {
+        const list = DB.plans.filter((x) => x.p === p.id)
+        return (
+          (eng
+            ? ''
+            : notice(
+                'info',
+                '你的角色只能查看查核計畫。要新增計畫或派出任務，請找專案工程師或專案經理。',
+              )) +
+          (list.length
+            ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              '<th scope="col">查核計畫</th><th scope="col">預定日</th>' +
+              '<th scope="col">狀態</th><th scope="col" class="r">任務</th>' +
+              (eng
+                ? '<th scope="col"><span class="sr">操作</span></th>'
+                : '') +
+              '</tr></thead><tbody>' +
+              list
+                .map(
+                  (x) =>
+                    `<tr><td class="nm" data-label="查核計畫">${esc(x.name)}</td>` +
+                    `<td data-label="預定日">${x.due}</td>` +
+                    `<td data-label="狀態"><span class="tags">${st(x.st)}${x.late ? badge('danger', '逾期') : ''}</span></td>` +
+                    `<td class="r" data-label="任務">${x.tasks}</td>` +
+                    (eng
+                      ? `<td class="acts-cell">${B('', '新增任務', da('stub', { m: '原型不含新增任務表單。' }))}${B('btn-text', '派出任務', da('stub', { m: '原型不含派出流程；派出後任務會交給現場人員。' }))}</td>`
+                      : '') +
+                    '</tr>',
+                )
+                .join('') +
+              '</tbody></table></div>'
+            : emptyState(
+                '還沒有查核計畫',
+                eng
+                  ? '新增查核計畫後，可以在計畫裡新增任務並派出。'
+                  : '專案工程師新增查核計畫後會顯示在這裡。',
+              ))
+        )
+      }
+
+      function tabItems(p, u, a, eng) {
+        const K = (S.keep.items ||= { v: 'items' })
+        const has = p.plans > 0
+        const items = [
+          ['電氣配管', 6],
+          ['配電盤', 8],
+          ['接地與避雷', 4],
+          ['地下室機房', 5],
+        ]
+        const zones = [
+          ['1F', '3 個查核項目'],
+          ['2F', '5 個查核項目'],
+          ['3F', '4 個查核項目'],
+          ['屋頂', '2 個查核項目'],
+        ]
+        const rows =
+          K.v === 'items' ? items.map(([n, c]) => [n, `${c} 個項次`]) : zones
+        return (
+          (eng
+            ? ''
+            : notice(
+                'info',
+                '你的角色只能查看查核項目與分區。要新增或套用範本，請找專案工程師或專案經理。',
+              )) +
+          segment(
+            'itemv',
+            '內容',
+            [
+              ['items', '查核項目'],
+              ['zones', '分區'],
+            ],
+            K.v,
+          ) +
+          (has
+            ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              `<th scope="col">${K.v === 'items' ? '查核項目' : '分區'}</th><th scope="col">內容</th>` +
+              '</tr></thead><tbody>' +
+              rows
+                .map(
+                  ([n, c]) =>
+                    `<tr><td class="nm" data-label="名稱">${n}</td><td data-label="內容">${c}</td></tr>`,
+                )
+                .join('') +
+              '</tbody></table></div>'
+            : emptyState(
+                '還沒有查核項目',
+                eng
+                  ? '新增查核項目，或從範本庫套用一份。'
+                  : '專案工程師建立後會顯示在這裡。',
+              ))
+        )
+      }
+
+      /* ===================== 成員頁 ===================== */
+
+      function tabMembers(p, u, a, pm) {
+        const arch = p.status === 'archived'
+        const mem = p.members
+          .slice()
+          .sort(
+            (x, y) =>
+              RANK[y[1]] - RANK[x[1]] ||
+              pname(x[0]).localeCompare(pname(y[0])),
+          )
+        const mp = S.ui.mp
+        const isPmRole = memberRole(u, p) === 'pm'
+        const e = S.ui.err || {}
+        let panel = ''
+        if (mp && mp.kind === 'transfer') {
+          const elig = p.members.filter(
+            (m) => m[1] !== 'pm' && person(m[0]).active,
+          )
+          const sel = S.f.xfer
+          const note = sel
+            ? coNote(sel, u.co, 'pm')
+            : { html: '', need: false }
+          panel = inlineConfirm({
+            title: '轉移專案經理',
+            obj: `${esc(p.name)}・一次完成「對方升為專案經理、你改為專案工程師」`,
+            body:
+              (elig.length
+                ? '<fieldset class="field"><legend>新的專案經理 <span class="req" aria-hidden="true">*</span></legend><div class="ropts">' +
+                  elig
+                    .map(
+                      ([id, role]) =>
+                        `<label class="ropt"><input type="radio" name="xfer" value="${id}" data-rr="1"${sel === id ? ' checked' : ''}>` +
+                        `<span class="ropt-body"><span class="ropt-name">${esc(pname(id))} ${tag(ROLE[role].name)}</span>` +
+                        `<span class="ropt-desc">${esc(coName(person(id)) || '未填公司')}</span></span></label>`,
+                    )
+                    .join('') +
+                  '</div></fieldset>'
+                : '<p>目前沒有其他成員可以接手。請先用「加入成員」把人加進來。</p>') +
+              (sel
+                ? `<p>${esc(pname(sel))} 會成為專案經理；你（${esc(u.name)}）會改為專案工程師。</p>`
+                : '') +
+              note.html +
+              (note.need
+                ? confirmCheck(
+                    S.f.coOk,
+                    '我確認要把專案經理角色給其他公司的人。',
+                  ) + (e.coOk ? `<span class="err">⚠ ${e.coOk}</span>` : '')
+                : ''),
+            ok: '確認轉移',
+            okAttrs: `${da('doTransfer', { id: p.id })}${sel ? '' : ' disabled aria-disabled="true"'}`,
+          })
+        }
+        const rowPanel = (id, role) => {
+          if (!mp || mp.id !== id) return ''
+          const x = person(id)
+          if (mp.kind === 'remove')
+            return `<tr class="rp"><td colspan="4">${inlineConfirm({
+              danger: true,
+              title: '移出這位成員？',
+              obj: `${esc(pname(id))}（${esc(coName(x) || '未填公司')}）・${ROLE[role].name}`,
+              body:
+                '<p>移出後，他立即看不到這個專案。他做過的查核結果、照片與報告仍然保留，並記著當時的姓名。</p>' +
+                '<p class="muted small">之後可以再把他加入。</p>',
+              ok: '確認移出',
+              okAttrs: da('doRemove', { id: p.id, uid: id }),
+            })}</td></tr>`
+          const cur = S.f.role || role
+          const note =
+            cur === 'pm' ? coNote(id, u.co, 'pm') : { html: '', need: false }
+          return `<tr class="rp"><td colspan="4">${inlineConfirm({
+            title: `修改 ${esc(pname(id))} 的角色`,
+            obj: `目前角色：${ROLE[role].name}`,
+            body:
+              roleOpts('role', cur) +
+              note.html +
+              (note.need
+                ? confirmCheck(
+                    S.f.coOk,
+                    '我確認要把專案經理角色給其他公司的人。',
+                  ) + (e.coOk ? `<span class="err">⚠ ${e.coOk}</span>` : '')
+                : ''),
+            ok: '儲存角色',
+            okAttrs: da('doRole', { id: p.id, uid: id }),
+          })}</td></tr>`
+        }
+        const showActs = pm
+        return (
+          (pm
+            ? ''
+            : notice(
+                'info',
+                arch
+                  ? '專案已封存，成員名冊只能查看。'
+                  : `要加入成員、修改角色或移出，請找這個專案的專案經理（${esc(pmsOf(p).map(pname).join('、') || '目前沒有')}）。`,
+              )) +
+          panel +
+          '<div><div class="sec-h"><h2>成員名冊</h2>' +
+          '<p>每位成員都看得到同事的姓名、公司與角色；不顯示 email 與電話。</p></div>' +
+          '<div class="tablewrap"><table class="dt"><thead><tr>' +
+          '<th scope="col">姓名</th><th scope="col">公司</th><th scope="col">角色</th>' +
+          `<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>` +
+          mem
+            .map(([id, role]) => {
+              const x = person(id)
+              const isPm = role === 'pm'
+              const acts = !showActs
+                ? ''
+                : isPm
+                  ? '<span class="muted small">專案經理之間不能互相修改</span>'
+                  : B(
+                      '',
+                      '修改角色',
+                      `data-fk="t-role-${id}" ${da('mp', { kind: 'role', id })}`,
+                    ) +
+                    B(
+                      'btn-danger',
+                      '移出',
+                      `data-fk="t-remove-${id}" ${da('mp', { kind: 'remove', id })}`,
+                    )
+              return (
+                `<tr${x.active ? '' : ' class="dim"'}><td class="nm" data-label="姓名">${esc(pname(id))}` +
+                `${id === u.id ? ' ' + tag('你') : ''}${x.deleted ? '' : x.active ? '' : ' ' + st('off')}</td>` +
+                `<td data-label="公司">${x.deleted ? '—' : coTag(x)}</td>` +
+                `<td data-label="角色">${tag(ROLE[role].name)}</td>` +
+                `<td class="acts-cell">${acts}</td></tr>` +
+                rowPanel(id, role)
+              )
+            })
+            .join('') +
+          '</tbody></table></div></div>' +
+          (pm && isPmRole
+            ? notice(
+                'info',
+                '專案經理不能互相移出或降級；要換人，請用右上角的「轉移專案經理」。',
+              )
+            : '')
+        )
+      }
+
+      function viewAddMember(p, u, a) {
+        const e = S.ui.err || {}
+        const sel = (S.pick.add || {}).sel
+        const role = S.f.arole || 'viewer'
+        const refCo = u.co || (pmsOf(p)[0] ? person(pmsOf(p)[0]).co : null)
+        const note = sel ? coNote(sel, refCo, role) : { html: '', need: false }
+        return (
+          '<div class="panel form">' +
+          picker('add', { members: p.members.map((m) => m[0]) }) +
+          (e.pm ? `<span class="err">⚠ ${e.pm}</span>` : '') +
+          roleOpts('arole', role) +
+          '<p class="hint" style="margin:calc(var(--space-2)*-1) 0 var(--space-4)">預設是權限最低的「專案查閱人員」；選高一層就多一種能力。</p>' +
+          note.html +
+          (note.need
+            ? confirmCheck(
+                S.f.coOk,
+                '我確認要把專案經理角色給其他公司的人。',
+              ) + (e.coOk ? `<span class="err">⚠ ${e.coOk}</span>` : '')
+            : '') +
+          '</div>' +
+          '<div class="form"><div class="formbar">' +
+          A('', '取消', `#/p/${p.id}/members`) +
+          B('btn-primary', '加入成員', da('doAdd', { id: p.id })) +
+          '</div></div>'
+        )
+      }
+
+      /* ===================== 人員與公司 ===================== */
+
+      const peopleOf = (cid) =>
+        DB.people.filter((p) => p.co === cid && !p.deleted)
+      const catUse = (c) =>
+        DB.companies.filter((x) => x.cats.includes(c)).length
+      const soleProjects = (x) =>
+        DB.projects.filter(
+          (p) =>
+            p.status === 'active' &&
+            pmsOf(p).length === 1 &&
+            pmsOf(p)[0] === x.id,
+        )
+
+      function viewPeople(r, u) {
+        const K = (S.keep.ppl ||= { tab: 'people', f: 'all', q: '' })
+        const tab = K.tab
+        const acts =
+          tab === 'people'
+            ? A('btn-primary', '新增人員', '#/people/new')
+            : tab === 'companies'
+              ? B(
+                  'btn-primary',
+                  '新增公司',
+                  da('stub', {
+                    m: '原型不含新增公司表單；欄位與公司詳情頁相同（簡稱、全名、統編、廠商代碼、工項類別、聯絡人…）。',
+                  }),
+                )
+              : B(
+                  'btn-primary',
+                  '新增工項類別',
+                  `data-fk="t-addcat" ${da('addCat')}`,
+                )
+        let body = ''
+        if (tab === 'people') {
+          const q = K.q.trim().toLowerCase()
+          const live = DB.people.filter((p) => !p.deleted)
+          const list = live.filter(
+            (p) =>
+              (K.f === 'all' || (K.f === 'on' ? p.active : !p.active)) &&
+              (!q ||
+                p.name.toLowerCase().includes(q) ||
+                p.acct.toLowerCase().includes(q) ||
+                coName(p).toLowerCase().includes(q)),
+          )
+          body =
+            '<div class="toolbar">' +
+            segment(
+              'pf',
+              '狀態',
+              [
+                ['all', '全部', live.length],
+                ['on', '啟用中', live.filter((p) => p.active).length],
+                ['off', '已停用', live.filter((p) => !p.active).length],
+              ],
+              K.f,
+            ) +
+            '<div class="searchrow" style="flex:1 1 16rem;max-width:26rem">' +
+            '<label class="sr" for="ppq">搜尋人員</label>' +
+            `<input type="search" id="ppq" name="ppq" value="${esc(K.q)}" ` +
+            'placeholder="姓名、帳號名稱或公司" autocomplete="off" data-enter="#ppq-go" ' +
+            'style="min-height:44px;padding:0 var(--space-3);border:1px solid var(--color-border-control);border-radius:var(--radius-md);background:var(--color-bg-surface);color:inherit;font:inherit">' +
+            B('', '搜尋', `id="ppq-go" ${da('ppSearch')}`) +
+            '</div></div>' +
+            (list.length
+              ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+                '<th scope="col">姓名</th><th scope="col">帳號名稱</th>' +
+                '<th scope="col">公司</th><th scope="col">管理權</th>' +
+                '<th scope="col">狀態</th>' +
+                '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+                list
+                  .map(
+                    (p) =>
+                      `<tr${p.active ? '' : ' class="dim"'}><td class="nm" data-label="姓名">` +
+                      (p.deleted
+                        ? esc(p.name)
+                        : `<a href="#/people/u/${p.id}">${esc(p.name)}</a>`) +
+                      `</td><td data-label="帳號名稱">${esc(p.acct)}</td>` +
+                      `<td data-label="公司">${p.deleted ? '—' : coTag(p)}</td>` +
+                      `<td data-label="管理權"><span class="tags">${
+                        mgNames(p)
+                          .map((n) => tag(n))
+                          .join('') || '<span class="muted">—</span>'
+                      }</span></td>` +
+                      `<td data-label="狀態">${p.deleted ? badge('neutral', '已刪除') : personSt(p)}</td>` +
+                      `<td class="acts-cell">${p.deleted ? '' : A('', '查看', `#/people/u/${p.id}`)}</td></tr>`,
+                  )
+                  .join('') +
+                '</tbody></table></div>'
+              : emptyState(
+                  '找不到符合的人員',
+                  `目前的搜尋條件：「${esc(K.q)}」`,
+                  B('btn-text', '清除搜尋', da('ppClear')),
+                ))
+        } else if (tab === 'companies') {
+          body =
+            '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">公司</th><th scope="col">統編</th>' +
+            '<th scope="col">工項類別</th><th scope="col" class="r">旗下人員</th>' +
+            '<th scope="col" class="r">聯絡人</th><th scope="col">狀態</th>' +
+            '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+            DB.companies
+              .map(
+                (c) =>
+                  `<tr${c.active ? '' : ' class="dim"'}><td class="nm" data-label="公司"><a href="#/people/c/${c.id}">${esc(c.short)}</a>` +
+                  `<span class="sub">${esc(c.full)}</span></td>` +
+                  `<td data-label="統編">${c.tax}</td>` +
+                  `<td data-label="工項類別"><span class="tags">${c.cats.map((x) => tag(x)).join('') || '<span class="muted">—</span>'}</span></td>` +
+                  `<td class="r" data-label="旗下人員">${peopleOf(c.id).length}</td>` +
+                  `<td class="r" data-label="聯絡人">${c.contacts.length}</td>` +
+                  `<td data-label="狀態">${st(c.active ? 'on' : 'off')}</td>` +
+                  `<td class="acts-cell">${A('', '查看', `#/people/c/${c.id}`)}</td></tr>`,
+              )
+              .join('') +
+            '</tbody></table></div>'
+        } else {
+          const e = S.ui.err || {}
+          body =
+            (S.ui.addCat
+              ? '<div class="panel form"><h2>新增工項類別</h2>' +
+                field({
+                  n: 'catName',
+                  label: '類別名稱',
+                  req: true,
+                  err: e.catName,
+                  hint: '例：結構。',
+                }) +
+                '<div class="btnrow">' +
+                B('', '取消', `data-fk="pc" ${da('closeAddCat')}`) +
+                B('btn-primary', '新增工項類別', da('doAddCat')) +
+                '</div></div>'
+              : '') +
+            '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">工項類別</th><th scope="col" class="r">使用的公司</th>' +
+            '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+            DB.cats
+              .map((c) => {
+                const n = catUse(c)
+                const rp = S.ui.rp && S.ui.rp.id === c
+                return (
+                  `<tr><td class="nm" data-label="工項類別">${esc(c)}</td>` +
+                  `<td class="r" data-label="使用的公司">${n}</td><td class="acts-cell">` +
+                  (n
+                    ? '<span class="muted small">使用中，不能刪除</span>'
+                    : B(
+                        'btn-danger',
+                        '刪除類別',
+                        `data-fk="t-delcat-${esc(c)}" ${da('rp', { kind: 'delcat', id: c })}`,
+                      )) +
+                  '</td></tr>' +
+                  (rp
+                    ? `<tr class="rp"><td colspan="3">${inlineConfirm({
+                        danger: true,
+                        title: '刪除這個工項類別？',
+                        obj: esc(c),
+                        body: '<p>目前沒有公司使用這個類別。刪除後<b>無法復原</b>。</p>',
+                        ok: '確認刪除',
+                        okAttrs: da('doDelCat', { id: c }),
+                      })}</td></tr>`
+                    : '')
+                )
+              })
+              .join('') +
+            '</tbody></table></div>'
+        }
+        return (
+          '<div class="stack">' +
+          titlebar('人員與公司', {
+            meta: caps(u).admin
+              ? '人員、公司與工項類別。管理權只有系統管理員能授予或收回。'
+              : '你有「人員管理」：可以新增、修改、停用、刪除人員與公司；看不到專案內容。',
+            acts,
+          }) +
+          '<div>' +
+          pageTabs(
+            [
+              ['people', '人員'],
+              ['companies', '公司'],
+              ['categories', '工項類別'],
+            ],
+            tab,
+            'ppl',
+          ) +
+          '<div class="stack">' +
+          body +
+          '</div></div></div>'
+        )
+      }
+
+      function viewPerson(r, u) {
+        const x = person(r.id)
+        if (!x || x.deleted)
+          return (
+            '<div class="stack">' +
+            crumbs([['人員與公司', '#/people'], ['找不到人員']]) +
+            emptyState(
+              '找不到這位人員',
+              '他可能已被刪除。',
+              A('', '返回人員清單', '#/people'),
+            ) +
+            '</div>'
+          )
+        if (r.edit) return viewPersonForm(x, u)
+        const c = caps(u)
+        const e = S.ui.err || {}
+        const mine = myProjects(x)
+        const locked = x.admin && !c.admin // 人員管理不能動系統管理員
+        const admins = DB.people.filter((p) => p.admin && p.active).length
+        const dz = S.ui.dz
+        const sole = soleProjects(x)
+        let dzPanel = ''
+        if (dz === 'reset')
+          dzPanel = inlineConfirm({
+            danger: true,
+            title: '重設這位人員的臨時密碼？',
+            obj: `${esc(x.name)}（${esc(x.acct)}）`,
+            body: '<p>舊密碼<b>立即失效</b>。新的臨時密碼只顯示一次，對方第一次登入必須改掉。</p>',
+            ok: '確認重設',
+            okAttrs: da('doReset', { id: x.id }),
+          })
+        if (dz === 'disable')
+          dzPanel = inlineConfirm({
+            danger: true,
+            title: '停用這位人員？',
+            obj: `${esc(x.name)}（${esc(x.acct)}）・${esc(coName(x) || '未填公司')}`,
+            body:
+              '<p>停用後他立即不能登入。之後可以再啟用，啟用時他原本的專案成員身分會一併恢復。</p>' +
+              `<p>他目前是 <b>${mine.length}</b> 個專案的成員。</p>` +
+              (sole.length
+                ? notice(
+                    'warn',
+                    `他是 <b>${sole.map((p) => esc(p.name)).join('、')}</b> 唯一的專案經理，停用後這些專案會沒有專案經理。<span class="sub">可以到「全部專案」替它們指定新的專案經理。</span>`,
+                  )
+                : ''),
+            ok: '確認停用',
+            okAttrs: da('doDisable', { id: x.id }),
+          })
+        if (dz === 'delete')
+          dzPanel = inlineConfirm({
+            danger: true,
+            title: '刪除這位人員？',
+            obj: `${esc(x.name)}（${esc(x.acct)}）`,
+            body:
+              '<p>刪除後<b>無法復原</b>：他的聯絡資料會清除並永久停用，並移出所有專案。</p>' +
+              '<p class="muted small">他做過的查核結果、照片、報告與操作紀錄會保留當時的姓名，姓名旁會標示「已刪除」。</p>' +
+              `<div class="field"><label for="f-acctIn">輸入帳號名稱 <b>${esc(x.acct)}</b> 以確認刪除</label>` +
+              `<input type="text" id="f-acctIn" name="acctIn" autocomplete="off" aria-describedby="acctIn-h" ` +
+              `data-gate="#btn-delp" data-eq="${esc(x.acct)}">` +
+              '<span class="hint" id="acctIn-h">帳號名稱相符後才能按「確認刪除」。</span></div>',
+            ok: '確認刪除',
+            okAttrs: `id="btn-delp" aria-describedby="acctIn-h" disabled aria-disabled="true" ${da('doDeleteP', { id: x.id })}`,
+          })
+        const trig = (k, label) =>
+          B('btn-danger', label, `data-fk="t-dz-${k}" ${da('dz', { k })}`)
+        const dzRows = []
+        if (!locked && c.people) {
+          dzRows.push(
+            '<div class="dz-row"><div><b>重設臨時密碼</b><p class="muted small">' +
+              (c.admin
+                ? '對方忘記密碼時使用。舊密碼立即失效。'
+                : '只有系統管理員能重設臨時密碼。') +
+              '</p></div>' +
+              (c.admin && x.active ? trig('reset', '重設臨時密碼') : '') +
+              '</div>',
+          )
+          if (x.active) {
+            const self = x.id === u.id
+            const last = x.admin && admins <= 1
+            dzRows.push(
+              '<div class="dz-row"><div><b>停用人員</b><p class="muted small">' +
+                (self
+                  ? '不能停用自己。'
+                  : last
+                    ? '不能停用最後一位系統管理員。'
+                    : '停用後不能登入，可以再啟用，成員身分一併恢復。') +
+                '</p></div>' +
+                (self || last ? '' : trig('disable', '停用人員')) +
+                '</div>',
+            )
+          } else
+            dzRows.push(
+              '<div class="dz-row"><div><b>刪除人員</b><p class="muted small">' +
+                '清除聯絡資料並永久停用，無法復原。要先停用才能刪除（這位已停用）。</p></div>' +
+                trig('delete', '刪除人員') +
+                '</div>',
+            )
+          if (x.active)
+            dzRows.push(
+              '<div class="dz-row"><div><b>刪除人員</b><p class="muted small">要先停用，才能刪除。</p></div></div>',
+            )
+        }
+        return (
+          '<div class="stack">' +
+          crumbs([['人員與公司', '#/people'], [esc(x.name)]]) +
+          titlebar(esc(x.name), {
+            after: personSt(x) + (x.admin ? tag('系統管理員') : ''),
+            meta: `帳號名稱 ${esc(x.acct)}・${x.co ? esc(coName(x)) : '未填公司'}`,
+            acts:
+              !locked && c.people
+                ? (x.active
+                    ? ''
+                    : B('', '啟用人員', da('doEnable', { id: x.id }))) +
+                  A('', '修改基本資料', `#/people/u/${x.id}/edit`)
+                : '',
+          }) +
+          (S.ui.temp
+            ? notice(
+                'success',
+                `已重設 ${esc(x.name)} 的臨時密碼：<span class="tempw">${S.ui.temp}</span><span class="sub">只顯示這一次，請交給對方；他第一次登入必須改掉。</span>`,
+              )
+            : '') +
+          (locked
+            ? notice(
+                'info',
+                '這是系統管理員。人員管理只能查看，不能對系統管理員做任何變更。',
+              )
+            : '') +
+          '<div class="panel"><h2>基本資料</h2><dl class="dl">' +
+          `<div><dt>姓名</dt><dd>${esc(x.name)}</dd></div>` +
+          `<div><dt>帳號名稱</dt><dd>${esc(x.acct)}</dd></div>` +
+          `<div><dt>公司</dt><dd>${x.co ? `<a href="#/people/c/${x.co}">${esc(coName(x))}</a>` : coTag(x)}</dd></div>` +
+          `<div><dt>狀態</dt><dd>${personSt(x)}</dd></div>` +
+          `<div><dt>加入的專案</dt><dd>${mine.length} 個</dd></div></dl></div>` +
+          '<div class="panel"><h2>管理權</h2>' +
+          '<p class="muted small">管理權只管事務，不會讓這個人看到專案裡的照片與查核結果；要看就得被加進那個專案。</p>' +
+          (x.admin
+            ? '<p>系統管理員擁有全部管理權，也是唯一能授予管理權、重設臨時密碼、查看操作紀錄的人。</p>'
+            : '<div class="perm-grid">' +
+              MGS.map((m) => {
+                const on = S.f['mg_' + m.k] ?? !!x.mg[m.k]
+                return (
+                  `<label class="chk${c.admin ? '' : ' is-off'}"><input type="checkbox" name="mg_${m.k}" ` +
+                  `${on ? 'checked ' : ''}${c.admin ? '' : 'disabled '}aria-describedby="mg-${m.k}">` +
+                  `<span class="cb"><b>${m.name}</b><span class="hint" id="mg-${m.k}">能做：${m.can}<br>不能做：${m.not}</span></span></label>`
+                )
+              }).join('') +
+              '</div>' +
+              (c.admin
+                ? S.ui.mgConfirm
+                  ? inlineConfirm({
+                      danger: true,
+                      title: `收回 ${esc(x.name)} 的管理權？`,
+                      obj: `將收回：${S.ui.mgConfirm.map((k) => MGS.find((m) => m.k === k).name).join('、')}`,
+                      body: '<p>收回後，他立即不能再做這些管理事務；他在各專案的角色不受影響。</p>',
+                      ok: '確認收回',
+                      okAttrs: da('doMgSave', { id: x.id, sure: 1 }),
+                    })
+                  : `<div class="btnrow start">${B('btn-primary', '儲存管理權', da('doMgSave', { id: x.id }))}</div>`
+                : notice(
+                    'info',
+                    '管理權只有系統管理員能授予或收回，你只能查看。',
+                  ))) +
+          '</div>' +
+          '<div class="panel"><h2>專案角色</h2>' +
+          (mine.length
+            ? mine
+                .map(
+                  (p) =>
+                    `<div class="listrow"><span class="grow"><b>${esc(p.name)}</b> <span class="muted small">${p.code}</span></span>` +
+                    `${tag(ROLE[memberRole(x, p)].name)}${p.status === 'archived' ? st('archived') : ''}</div>`,
+                )
+                .join('')
+            : '<p class="muted">還沒有加入任何專案，所以什麼內容都看不到。</p>') +
+          '</div>' +
+          (dzRows.length
+            ? `<div class="panel dz"><h2>危險操作</h2>${dzRows.join('')}${dzPanel}</div>`
+            : '') +
+          '</div>'
+        )
+      }
+
+      function viewPersonForm(x, u) {
+        const e = S.ui.err || {}
+        const edit = !!x
+        if (S.ui.created) {
+          const n = person(S.ui.created.id)
+          return (
+            '<div class="stack">' +
+            crumbs([['人員與公司', '#/people'], ['新增人員']]) +
+            titlebar('已新增人員') +
+            '<div class="panel form">' +
+            notice(
+              'success',
+              `已新增 <b>${esc(n.name)}</b>（${esc(n.acct)}）。`,
+            ) +
+            '<p>臨時密碼（只顯示這一次，請交給對方）：</p>' +
+            `<p><span class="tempw">${S.ui.created.pw}</span></p>` +
+            '<p class="muted small">對方第一次登入必須改掉。新人沒有任何權限，要被專案經理加進專案才看得到內容。</p>' +
+            `<div class="btnrow start">${A('', '前往人員詳情', `#/people/u/${n.id}`)}${B('', '再新增一位', da('newAgain'))}</div>` +
+            '</div></div>'
+          )
+        }
+        const co = DB.companies.filter((c) => c.active)
+        return (
+          '<div class="stack">' +
+          crumbs(
+            [
+              ['人員與公司', '#/people'],
+              edit ? [esc(x.name), `#/people/u/${x.id}`] : null,
+              [edit ? '修改基本資料' : '新增人員'],
+            ].filter(Boolean),
+          ) +
+          titlebar(edit ? '修改基本資料' : '新增人員', {
+            meta: edit
+              ? esc(x.name)
+              : '人員就是帳號名稱、密碼與個人基本資料，可以連結一家公司。',
+          }) +
+          (edit
+            ? ''
+            : notice(
+                'info',
+                '新增後會顯示一次臨時密碼，請交給對方；他第一次登入必須改掉。新人沒有任何權限，要被加進專案才看得到內容。',
+              )) +
+          '<div class="panel form">' +
+          field({
+            n: 'pname',
+            label: '姓名',
+            req: true,
+            err: e.pname,
+            val: edit ? x.name : '',
+          }) +
+          field({
+            n: 'pacct',
+            label: '帳號名稱',
+            req: true,
+            err: e.pacct,
+            val: edit ? x.acct : '',
+            dis: edit,
+            hint: edit
+              ? '帳號名稱建立後不能修改。'
+              : '登入用的名稱，不能重複。示範：lin.jh 已被使用。',
+          }) +
+          field({
+            n: 'pmail',
+            label: '電子郵件',
+            req: true,
+            err: e.pmail,
+            val: edit ? `${x.acct}@example.test` : '',
+            hint: '只有人員管理與本人看得到，不會顯示在成員名冊。',
+          }) +
+          field({ n: 'pphone', label: '電話', val: edit ? '' : '' }) +
+          field({
+            n: 'pco',
+            label: '公司',
+            val: edit ? x.co || '' : '',
+            select: [
+              ['', '（不連結公司）'],
+              ...co.map((c) => [c.id, c.short]),
+            ],
+            hint: '可以不填；沒填的人被加進專案時，專案經理會看到「未填公司」的提醒。',
+          }) +
+          '</div>' +
+          '<div class="form"><div class="formbar">' +
+          A('', '取消', edit ? `#/people/u/${x.id}` : '#/people') +
+          B(
+            'btn-primary',
+            edit ? '儲存人員' : '新增人員',
+            da('doPersonSave', { id: x ? x.id : '' }),
+          ) +
+          '</div></div></div>'
+        )
+      }
+
+      function viewCompany(r, u) {
+        const c = comp(r.id)
+        if (!c)
+          return (
+            '<div class="stack">' +
+            crumbs([['人員與公司', '#/people'], ['找不到公司']]) +
+            emptyState(
+              '找不到這家公司',
+              '',
+              A('', '返回公司清單', '#/people'),
+            ) +
+            '</div>'
+          )
+        const ppl = peopleOf(c.id)
+        const dz = S.ui.dz
+        const canDel = !ppl.length && !c.report
+        let panel = ''
+        if (dz === 'disable')
+          panel = inlineConfirm({
+            danger: true,
+            title: '停用這家公司？',
+            obj: `${esc(c.short)}・旗下人員 ${ppl.length} 位`,
+            body:
+              '<p>整家公司下架：之後不能再把它的人員加進專案。可以再啟用。</p>' +
+              (ppl.length
+                ? `<label class="chk"><input type="checkbox" name="alsoPeople"${S.f.alsoPeople ? ' checked' : ''}>` +
+                  `<span class="cb">一併停用旗下 ${ppl.length} 位人員（他們會立即不能登入）</span></label>`
+                : ''),
+            ok: '確認停用',
+            okAttrs: da('doCoDisable', { id: c.id }),
+          })
+        if (dz === 'delete')
+          panel = inlineConfirm({
+            danger: true,
+            title: '刪除這家公司？',
+            obj: esc(c.short),
+            body: '<p>公司資料、聯絡人與 Logo 會刪除，<b>無法復原</b>；刪除前的資料會存進操作紀錄。</p>',
+            ok: '確認刪除',
+            okAttrs: da('doCoDelete', { id: c.id }),
+          })
+        return (
+          '<div class="stack">' +
+          crumbs([['人員與公司', '#/people'], [esc(c.short)]]) +
+          titlebar(esc(c.short), {
+            after: st(c.active ? 'on' : 'off'),
+            meta: esc(c.full),
+            acts:
+              (c.active
+                ? ''
+                : B('', '啟用公司', da('doCoEnable', { id: c.id }))) +
+              B(
+                '',
+                '修改公司資料',
+                da('stub', { m: '原型不含公司修改表單。' }),
+              ),
+          }) +
+          '<div class="panel"><h2>公司資料</h2><dl class="dl">' +
+          [
+            ['簡稱', c.short],
+            ['全名', c.full],
+            ['英文名', c.en || '—'],
+            ['統一編號', c.tax],
+            ['地址', c.addr],
+            ['電話', c.phone],
+            ['廠商代碼', c.vendor],
+            ['ERP 代號', c.erp],
+            ['備註', c.note || '—'],
+          ]
+            .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`)
+            .join('') +
+          `<div><dt>工項類別</dt><dd><span class="tags">${c.cats.map((x) => tag(x)).join('') || '—'}</span></dd></div>` +
+          '<div><dt>Logo</dt><dd>尚未上傳</dd></div></dl></div>' +
+          '<div class="panel"><div class="sec-h"><h2>聯絡人</h2>' +
+          '<p>只是公司的聯絡資料，不能登入。</p></div>' +
+          (c.contacts.length
+            ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              '<th scope="col">姓名</th><th scope="col">職稱</th><th scope="col">電話</th><th scope="col">Email</th></tr></thead><tbody>' +
+              c.contacts
+                .map(
+                  (k) =>
+                    `<tr><td class="nm" data-label="姓名">${esc(k.n)}</td><td data-label="職稱">${esc(k.t)}</td><td data-label="電話">${esc(k.p)}</td><td data-label="Email">${esc(k.e)}</td></tr>`,
+                )
+                .join('') +
+              '</tbody></table></div>'
+            : '<p class="muted">還沒有聯絡人。</p>') +
+          '</div>' +
+          '<div class="panel"><div class="sec-h"><h2>旗下人員</h2>' +
+          '<p>有帳號、能登入的人，點名字看人員詳情。</p></div>' +
+          (ppl.length
+            ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+              '<th scope="col">姓名</th><th scope="col">帳號名稱</th><th scope="col">狀態</th></tr></thead><tbody>' +
+              ppl
+                .map(
+                  (p) =>
+                    `<tr><td class="nm" data-label="姓名"><a href="#/people/u/${p.id}">${esc(p.name)}</a></td><td data-label="帳號名稱">${esc(p.acct)}</td><td data-label="狀態">${personSt(p)}</td></tr>`,
+                )
+                .join('') +
+              '</tbody></table></div>'
+            : '<p class="muted">這家公司旗下還沒有人員。</p>') +
+          '</div>' +
+          '<div class="panel dz"><h2>危險操作</h2>' +
+          (c.active
+            ? '<div class="dz-row"><div><b>停用公司</b><p class="muted small">整家廠商下架，可以勾選一併停用旗下人員。可再啟用。</p></div>' +
+              B(
+                'btn-danger',
+                '停用公司',
+                `data-fk="t-dz-disable" ${da('dz', { k: 'disable' })}`,
+              ) +
+              '</div>'
+            : '') +
+          '<div class="dz-row"><div><b>刪除公司</b><p class="muted small">' +
+          (canDel
+            ? '刪除公司資料、聯絡人與 Logo，無法復原。'
+            : ppl.length
+              ? `不能刪除：旗下還有 ${ppl.length} 位人員。要先移走他們。`
+              : '不能刪除：這家公司已被報告引用。可以改用「停用公司」。') +
+          '</p></div>' +
+          (canDel
+            ? B(
+                'btn-danger',
+                '刪除公司',
+                `data-fk="t-dz-delete" ${da('dz', { k: 'delete' })}`,
+              )
+            : '') +
+          '</div>' +
+          panel +
+          '</div></div>'
+        )
+      }
+
+      /* ===================== 範本與操作紀錄 ===================== */
+
+      function viewTemplates(r, u) {
+        const c = caps(u)
+        const K = (S.keep.tpl ||= { tab: 'lib' })
+        const mySugg = DB.sugg.filter((s) => s.by === u.id)
+        const pending = DB.sugg.length
+        const tabs = [['lib', '範本庫']]
+        if (c.tmpl) tabs.push(['sugg', '範本建議', pending])
+        else if (mySugg.length)
+          tabs.push(['sugg', '我的範本建議', mySugg.length])
+        const tab = tabs.some((t) => t[0] === K.tab) ? K.tab : 'lib'
+        const acts =
+          c.tmpl && tab === 'lib'
+            ? B(
+                '',
+                '匯入 Excel',
+                da('stub', { m: '原型不含 Excel 匯入。匯入範本屬範本管理。' }),
+              ) +
+              B(
+                'btn-primary',
+                '新增範本',
+                da('stub', { m: '原型不含新增範本表單。' }),
+              )
+            : ''
+        let body = ''
+        const rp = S.ui.rp
+        if (tab === 'lib') {
+          body =
+            (c.tmpl
+              ? ''
+              : notice(
+                  'info',
+                  '範本在專案的「查核項目」頁套用，套用時會複製一份；專案工程師以上才能套用與提出範本建議。',
+                )) +
+            '<div class="tablewrap"><table class="dt"><thead><tr>' +
+            '<th scope="col">範本</th><th scope="col">工項類別</th>' +
+            '<th scope="col" class="r">項次</th><th scope="col">最後更新</th>' +
+            '<th scope="col"><span class="sr">操作</span></th></tr></thead><tbody>' +
+            DB.templates
+              .map(
+                (t) =>
+                  `<tr><td class="nm" data-label="範本">${esc(t.name)}</td>` +
+                  `<td data-label="工項類別">${tag(t.cat)}</td>` +
+                  `<td class="r" data-label="項次">${t.items}</td>` +
+                  `<td class="hide-sm" data-label="最後更新">${t.upd}</td>` +
+                  `<td class="acts-cell">${B('', '查看範本', `data-fk="t-view-${t.id}" ${da('rp', { kind: 'view', id: t.id })}`)}` +
+                  `${c.tmpl ? B('btn-danger', '刪除', `data-fk="t-tdel-${t.id}" ${da('rp', { kind: 'tdel', id: t.id })}`) : ''}</td></tr>` +
+                  (rp && rp.id === t.id
+                    ? `<tr class="rp"><td colspan="5">${
+                        rp.kind === 'view'
+                          ? '<div class="confirm" role="group" aria-label="範本內容"><h3>' +
+                            esc(t.name) +
+                            '</h3><ul><li>項次 1：標準與照片要求</li><li>項次 2：實測值與判定</li><li>項次 3：缺失紀錄</li></ul>' +
+                            `<div class="btnrow">${B('', '關閉', `data-fk="pc" ${da('closePanel')}`)}</div></div>`
+                          : inlineConfirm({
+                              danger: true,
+                              title: '刪除這個範本？',
+                              obj: `${esc(t.name)}（${t.items} 個項次）`,
+                              body: '<p><b>無法復原</b>。已經套用到專案的查核項目不受影響，因為套用時是複製一份。</p>',
+                              ok: '確認刪除',
+                              okAttrs: da('doTplDel', { id: t.id }),
+                            })
+                      }</td></tr>`
+                    : ''),
+              )
+              .join('') +
+            '</tbody></table></div>'
+        } else {
+          const list = c.tmpl ? DB.sugg : mySugg
+          body =
+            (c.tmpl
+              ? notice(
+                  'info',
+                  '審核只看送來的副本，不會顯示專案裡的照片與查核結果。',
+                )
+              : notice(
+                  'info',
+                  '這是你提出的範本建議，審核通過後會加進範本庫。',
+                )) +
+            (list.length
+              ? '<div class="tablewrap"><table class="dt"><thead><tr>' +
+                '<th scope="col">範本建議</th><th scope="col">來自專案</th>' +
+                '<th scope="col">提出人</th><th scope="col" class="r">項次</th>' +
+                '<th scope="col">狀態</th>' +
+                (c.tmpl
+                  ? '<th scope="col"><span class="sr">操作</span></th>'
+                  : '') +
+                '</tr></thead><tbody>' +
+                list
+                  .map(
+                    (s) =>
+                      `<tr><td class="nm" data-label="範本建議">${esc(s.name)}</td>` +
+                      `<td data-label="來自專案">${esc(s.from)}</td>` +
+                      `<td data-label="提出人">${esc(pname(s.by))}</td>` +
+                      `<td class="r" data-label="項次">${s.items}</td>` +
+                      `<td data-label="狀態">${st(s.st)}</td>` +
+                      (c.tmpl
+                        ? `<td class="acts-cell">${B('', '通過審核', `data-fk="t-sa-${s.id}" ${da('rp', { kind: 'sa', id: s.id })}`)}` +
+                          `${B('btn-text', '退回', da('doSuggNo', { id: s.id }))}</td>`
+                        : '') +
+                      '</tr>' +
+                      (rp && rp.id === s.id
+                        ? `<tr class="rp"><td colspan="6">${inlineConfirm({
+                            title: '通過這個範本建議？',
+                            obj: `${esc(s.name)}（${s.items} 個項次）`,
+                            body: '<p>通過後會加進範本庫，之後專案工程師以上都可以套用。</p>',
+                            ok: '確認通過',
+                            okAttrs: da('doSuggOk', { id: s.id }),
+                          })}</td></tr>`
+                        : ''),
+                  )
+                  .join('') +
+                '</tbody></table></div>'
+              : emptyState(
+                  '沒有待審核的建議',
+                  '專案工程師從專案提出範本建議後，會出現在這裡。',
+                ))
+        }
+        return (
+          '<div class="stack">' +
+          titlebar('範本', {
+            meta: c.tmpl
+              ? '你有「範本管理」：可以新增、修改、刪除範本與審核建議。'
+              : '公司共用的查核項目，讓新專案不用從頭打字。',
+            acts,
+          }) +
+          '<div>' +
+          (tabs.length > 1 ? pageTabs(tabs, tab, 'tpl') : '') +
+          `<div class="stack">${body}</div></div></div>`
+        )
+      }
+
+      function viewAudit() {
+        return (
+          '<div class="stack">' +
+          titlebar('操作紀錄', {
+            meta: '整個系統的操作紀錄，只有系統管理員看得到，不能修改或刪除。',
+          }) +
+          '<div class="tablewrap"><table class="dt"><thead><tr>' +
+          '<th scope="col">時間</th><th scope="col">操作者</th>' +
+          '<th scope="col">動作</th><th scope="col">對象</th></tr></thead><tbody>' +
+          DB.log
+            .map(
+              (l) =>
+                `<tr><td data-label="時間">${esc(l.t)}</td><td class="nm" data-label="操作者">${esc(l.who)}</td>` +
+                `<td data-label="動作">${esc(l.act)}</td><td data-label="對象">${esc(l.obj)}</td></tr>`,
+            )
+            .join('') +
+          '</tbody></table></div></div>'
+        )
+      }
+
+      const VIEWS = {
+        all: viewAll,
+        newproj: viewNewProj,
+        mine: viewMine,
+        tasks: viewTasks,
+        welcome: viewWelcome,
+        project: viewProject,
+        people: viewPeople,
+        newperson: (r, u) => viewPersonForm(null, u),
+        person: viewPerson,
+        company: viewCompany,
+        templates: viewTemplates,
+        audit: viewAudit,
+      }
+
+      /* ===================== 操作與事件 ===================== */
+
+      const SEGKEY = {
+        allview: ['all', 'view'],
+        minev: ['mine', 'v'],
+        taskv: ['tasks', 'v'],
+        progv: ['prog', 'v'],
+        itemv: ['items', 'v'],
+        pf: ['ppl', 'f'],
+      }
+      const rand = () => {
+        const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+        let s = ''
+        for (let i = 0; i < 10; i++)
+          s += c[Math.floor(Math.random() * c.length)]
+        return `${s.slice(0, 5)}-${s.slice(5)}`
+      }
+      const len = (s) => Array.from(String(s).trim()).length
+      function reset() {
+        S.ui = {}
+        S.f = {}
+        S.pick = {}
+      }
+      /* 關閉所有展開中的確認面板，焦點回到觸發鈕（UDS-R26）。 */
+      function closeAll(focus) {
+        if (focus && S.ui.trig) S.focus = S.ui.trig
+        S.ui = {}
+        S.f = {}
+        S.pick = {}
+      }
+      function openPanel(key, val, el) {
+        const keep = S.ui.menu
+        reset()
+        S.ui[key] = val
+        S.ui.menu = keep
+        S.ui.trig = el && el.dataset.fk ? `[data-fk="${el.dataset.fk}"]` : null
+        S.focus = '[data-fk="pc"]'
+        render()
+      }
+      const done = (kind, msg) => {
+        flash(kind, msg)
+        closeAll(false)
+        render()
+      }
+      const needOk = (note, errs) => {
+        if (note.need && !S.f.coOk)
+          errs.coOk = '請勾選，確認要把專案經理角色給對方。'
+      }
+
+      const ACT = {
+        as(d) {
+          S.as = d.v
+          S.keep = {}
+          S.from = null
+          S.flash = null
+          reset()
+          renderBar()
+          S.focus = `[data-fk="as-${d.v}"]`
+          go(landing(me()))
+        },
+        theme(d) {
+          S.theme = d.v
+          document.documentElement.dataset.theme = d.v
+          renderBar()
+          $(`[data-act="theme"][data-v="${d.v}"]`).focus()
+        },
+        reset() {
+          resetDb()
+          S.keep = {}
+          S.from = null
+          S.flash = null
+          reset()
+          renderBar()
+          go(landing(me()))
+        },
+        top() {
+          S.from = null
+        },
+        from(d) {
+          S.from = d.v
+        },
+        menu() {
+          S.ui.menu = !S.ui.menu
+          render()
+        },
+        acct() {
+          flash(
+            'info',
+            '原型不含個人設定與登出；請用上方「身分切換」改變身分。',
+          )
+          render()
+        },
+        closeFlash() {
+          S.flash = null
+          render()
+        },
+        stub(d) {
+          flash('info', d.m)
+          render()
+          window.scrollTo(0, 0)
+        },
+        seg(d) {
+          const [k, f] = SEGKEY[d.name]
+          S.keep[k] ||= {}
+          S.keep[k][f] = d.v
+          S.focus = `[data-act="seg"][data-name="${d.name}"][data-v="${d.v}"]`
+          render()
+        },
+        ptab(d) {
+          S.keep[d.name] ||= {}
+          S.keep[d.name].tab = d.v
+          const keep = S.ui.menu
+          reset()
+          S.ui.menu = keep
+          S.focus = `[data-act="ptab"][data-v="${d.v}"]`
+          render()
+        },
+        /* 全部專案 */
+        anom(d) {
+          const K = S.keep.all
+          const i = K.filt.indexOf(d.v)
+          if (i >= 0) K.filt.splice(i, 1)
+          else K.filt.push(d.v)
+          K.view = 'proj'
+          reset()
+          S.focus = `[data-act="anom"][data-v="${d.v}"]`
+          render()
+        },
+        clearAnom() {
+          S.keep.all.filt = []
+          render()
+        },
+        toggleArch(d, el) {
+          S.keep.all.arch = el.checked
+          S.focus = '[data-act="toggleArch"]'
+          render()
+        },
+        toggleOpen(d) {
+          const o = S.keep.all.open
+          const i = o.indexOf(d.id)
+          if (i >= 0) o.splice(i, 1)
+          else o.push(d.id)
+          S.focus = `[data-act="toggleOpen"][data-id="${d.id}"]`
+          render()
+        },
+        rp(d, el) {
+          openPanel('rp', { kind: d.kind, id: d.id }, el)
+        },
+        closePanel() {
+          closeAll(true)
+          render()
+        },
+        doArchive(d) {
+          const p = proj(d.id)
+          p.status = 'archived'
+          p.archivedDays = 0
+          log('結案封存', p.code)
+          done(
+            'success',
+            `已結案封存「${esc(p.name)}」。專案變成唯讀，仍可查看與產生報告。`,
+          )
+        },
+        doRestore(d) {
+          const p = proj(d.id)
+          if (!(S.f.reason || '').trim()) {
+            S.ui.err = { reason: '請填寫恢復原因。' }
+            S.focus = '#f-reason'
+            render()
+            return
+          }
+          p.status = 'active'
+          delete p.archivedDays
+          log('恢復專案', `${p.code}（${S.f.reason.trim()}）`)
+          done('success', `已恢復「${esc(p.name)}」，專案回到使用中。`)
+        },
+        doDelete(d) {
+          const p = proj(d.id)
+          DB.projects = DB.projects.filter((x) => x.id !== p.id)
+          log('刪除專案', p.code)
+          done(
+            'success',
+            `已刪除專案「${esc(p.name)}」（${p.code}）。操作紀錄仍保留。`,
+          )
+        },
+        doAssign(d) {
+          const p = proj(d.id)
+          const sel = (S.pick.assign || {}).sel
+          const errs = {}
+          needOk(coNote(sel, me().co, 'pm'), errs)
+          if (errs.coOk) {
+            S.ui.err = errs
+            render()
+            return
+          }
+          p.members.push([sel, 'pm'])
+          log('指定專案經理', `${p.code}／${pname(sel)}`)
+          done(
+            'success',
+            `已指定 ${esc(pname(sel))} 為「${esc(p.name)}」的專案經理。`,
+          )
+        },
+        /* 人員搜尋 */
+        pickGo(d) {
+          const st0 = (S.pick[d.ns] ||= {
+            q: '',
+            done: false,
+            sel: null,
+            err: '',
+          })
+          st0.q = $(`#q-${d.ns}`).value
+          if (len(st0.q) < 2) {
+            st0.err = '請至少輸入 2 個字再搜尋。'
+            st0.done = false
+          } else {
+            st0.err = ''
+            st0.done = true
+          }
+          S.focus = `#q-${d.ns}`
+          render()
+        },
+        pickSel(d) {
+          S.pick[d.ns].sel = d.id
+          S.focus = '[data-act="pickClear"]'
+          render()
+        },
+        pickSelf(d) {
+          S.pick[d.ns] ||= { q: '', done: false, sel: null, err: '' }
+          S.pick[d.ns].sel = d.id
+          render()
+        },
+        pickClear(d) {
+          S.pick[d.ns].sel = null
+          S.focus = `#q-${d.ns}`
+          render()
+        },
+        /* 新增專案 */
+        doNewProj() {
+          const e = {}
+          const name = (S.f.name || '').trim()
+          const code = (S.f.code || '').trim().toUpperCase()
+          const sel = (S.pick.npm || {}).sel
+          if (!name) e.name = '請填寫專案名稱。'
+          if (!/^[A-Z0-9-]+$/.test(code))
+            e.code = '請填寫專案代號（英文字母、數字與連字號）。'
+          else if (DB.projects.some((p) => p.code === code))
+            e.code = '這個專案代號已經被使用。'
+          if (!sel)
+            e.pm = '請指定專案經理：搜尋後選取一位人員，或按「指定我自己」。'
+          else needOk(coNote(sel, me().co, 'pm'), e)
+          if (Object.keys(e).length) {
+            S.ui.err = e
+            S.focus = e.name
+              ? '#f-name'
+              : e.code
+                ? '#f-code'
+                : e.pm
+                  ? '#q-npm, [data-act="pickClear"]'
+                  : '[name="coOk"]'
+            render()
+            return
+          }
+          const id = 'P' + (DB.projects.length + 1)
+          DB.projects.push({
+            id,
+            code,
+            name,
+            status: 'active',
+            done: 0,
+            doing: 0,
+            todo: 0,
+            overdue: 0,
+            stalled: 0,
+            undisp: 0,
+            finish: S.f.finish || '—',
+            last: '剛剛',
+            report: false,
+            plans: 0,
+            members: [[sel, 'pm']],
+          })
+          log('新增專案', `${code}／專案經理 ${pname(sel)}`)
+          flash(
+            'success',
+            `已新增專案「${esc(name)}」（${code}），專案經理：${esc(pname(sel))}。`,
+            true,
+          )
+          reset()
+          go('#/all')
+        },
+        /* 專案內 */
+        editp() {
+          openPanel('editp', true, null)
+          S.focus = '#f-name'
+        },
+        closeEditp() {
+          closeAll(false)
+          S.focus = '[data-fk="t-editp"]'
+          render()
+        },
+        saveEditp(d) {
+          const p = proj(d.id)
+          if (!(S.f.name || p.name).trim()) {
+            S.ui.err = { name: '請填寫專案名稱。' }
+            render()
+            return
+          }
+          p.name = (S.f.name ?? p.name).trim()
+          p.finish = S.f.finish || p.finish
+          log('修改專案資料', p.code)
+          done('success', '已儲存專案資料。')
+        },
+        genReport(d) {
+          const p = proj(d.id)
+          const reps = reportsOf(p)
+          const no = `RPT-${p.id}-00${reps.length + 1}`
+          reps.push({ no, v: 'v1', date: '今天', by: me().name })
+          p.report = true
+          log('產生報告', no)
+          flash('success', `已產生報告 ${no}。產生過報告的專案不能再被刪除。`)
+          render()
+        },
+        mp(d, el) {
+          openPanel('mp', { kind: d.kind, id: d.id }, el)
+        },
+        doRole(d) {
+          const p = proj(d.id)
+          const m = p.members.find((x) => x[0] === d.uid)
+          const role = S.f.role || m[1]
+          const e = {}
+          if (role === 'pm') needOk(coNote(d.uid, me().co, 'pm'), e)
+          if (e.coOk) {
+            S.ui.err = e
+            render()
+            return
+          }
+          m[1] = role
+          log('修改角色', `${p.code}／${pname(d.uid)}→${ROLE[role].name}`)
+          done(
+            'success',
+            `已把 ${esc(pname(d.uid))} 的角色改為${ROLE[role].name}，立即生效。`,
+          )
+        },
+        doRemove(d) {
+          const p = proj(d.id)
+          p.members = p.members.filter((x) => x[0] !== d.uid)
+          log('移出成員', `${p.code}／${pname(d.uid)}`)
+          done('success', `已把 ${esc(pname(d.uid))} 移出「${esc(p.name)}」。`)
+        },
+        doTransfer(d) {
+          const p = proj(d.id)
+          const sel = S.f.xfer
+          const e = {}
+          needOk(coNote(sel, me().co, 'pm'), e)
+          if (e.coOk) {
+            S.ui.err = e
+            render()
+            return
+          }
+          p.members.find((x) => x[0] === sel)[1] = 'pm'
+          p.members.find((x) => x[0] === me().id)[1] = 'engineer'
+          log('轉移專案經理', `${p.code}／${pname(sel)}`)
+          done(
+            'success',
+            `已轉移專案經理：${esc(pname(sel))} 成為專案經理，你改為專案工程師。`,
+          )
+        },
+        doAdd(d) {
+          const p = proj(d.id)
+          const sel = (S.pick.add || {}).sel
+          const role = S.f.arole || 'viewer'
+          const e = {}
+          if (!sel) e.pm = '請先搜尋並選取一位人員。'
+          else {
+            const ref =
+              me().co || (pmsOf(p)[0] ? person(pmsOf(p)[0]).co : null)
+            needOk(coNote(sel, ref, role), e)
+          }
+          if (Object.keys(e).length) {
+            S.ui.err = e
+            S.focus = e.pm ? '#q-add' : '[name="coOk"]'
+            render()
+            return
+          }
+          p.members.push([sel, role])
+          log('加入成員', `${p.code}／${pname(sel)}`)
+          flash(
+            'success',
+            `已加入 ${esc(pname(sel))}，角色是${ROLE[role].name}。加入立即生效，不需要對方接受。`,
+            true,
+          )
+          reset()
+          go(`#/p/${p.id}/members`)
+        },
+        /* 人員與公司 */
+        ppSearch() {
+          S.keep.ppl.q = $('#ppq').value
+          S.focus = '#ppq'
+          render()
+        },
+        ppClear() {
+          S.keep.ppl.q = ''
+          render()
+        },
+        addCat() {
+          openPanel('addCat', true, null)
+          S.focus = '#f-catName'
+        },
+        closeAddCat() {
+          closeAll(false)
+          S.focus = '[data-fk="t-addcat"]'
+          render()
+        },
+        doAddCat() {
+          const n = (S.f.catName || '').trim()
+          if (!n || DB.cats.includes(n)) {
+            S.ui.err = { catName: n ? '已經有這個類別。' : '請填寫類別名稱。' }
+            S.focus = '#f-catName'
+            render()
+            return
+          }
+          DB.cats.push(n)
+          log('新增工項類別', n)
+          done('success', `已新增工項類別「${esc(n)}」。`)
+        },
+        doDelCat(d) {
+          DB.cats = DB.cats.filter((c) => c !== d.id)
+          log('刪除工項類別', d.id)
+          done('success', `已刪除工項類別「${esc(d.id)}」。`)
+        },
+        dz(d, el) {
+          const keep = S.ui.temp
+          openPanel('dz', d.k, el)
+          S.ui.temp = keep
+        },
+        doReset(d) {
+          const x = person(d.id)
+          const pw = rand()
+          log('重設臨時密碼', x.name)
+          closeAll(false)
+          S.ui.temp = pw
+          render()
+        },
+        doDisable(d) {
+          const x = person(d.id)
+          x.active = false
+          log('停用人員', x.name)
+          done(
+            'success',
+            `已停用 ${esc(x.name)}。他不能登入；再啟用時，成員身分會一併恢復。`,
+          )
+        },
+        doEnable(d) {
+          const x = person(d.id)
+          x.active = true
+          log('啟用人員', x.name)
+          flash(
+            'success',
+            `已啟用 ${esc(x.name)}，原本的專案成員身分一併恢復。`,
+          )
+          render()
+        },
+        doDeleteP(d) {
+          const x = person(d.id)
+          const old = x.name
+          x.deleted = true
+          x.active = false
+          x.acct = '—'
+          x.co = null
+          x.mg = {}
+          DB.projects.forEach((p) => {
+            p.members = p.members.filter((m) => m[0] !== x.id)
+          })
+          log('刪除人員', old)
+          flash(
+            'success',
+            `已刪除 ${esc(old)}，並移出所有專案。他做過的查核結果、照片、報告與操作紀錄會保留當時的姓名，姓名旁會標示「已刪除」。`,
+            true,
+          )
+          reset()
+          go('#/people')
+        },
+        doMgSave(d) {
+          const x = person(d.id)
+          const next = {}
+          const revoked = []
+          const granted = []
+          MGS.forEach((m) => {
+            const v = S.f['mg_' + m.k] ?? !!x.mg[m.k]
+            next[m.k] = v
+            if (x.mg[m.k] && !v) revoked.push(m.k)
+            if (!x.mg[m.k] && v) granted.push(m.k)
+          })
+          if (!revoked.length && !granted.length) {
+            flash('info', '管理權沒有變更。')
+            render()
+            return
+          }
+          if (revoked.length && !d.sure) {
+            S.ui.mgConfirm = revoked
+            S.focus = '[data-fk="pc"]'
+            render()
+            return
+          }
+          x.mg = next
+          const nm = (k) => MGS.find((m) => m.k === k).name
+          if (granted.length)
+            log('授予管理權', `${x.name}／${granted.map(nm).join('、')}`)
+          if (revoked.length)
+            log('收回管理權', `${x.name}／${revoked.map(nm).join('、')}`)
+          S.f = {}
+          done(
+            'success',
+            `已儲存 ${esc(x.name)} 的管理權。他重新整理畫面後，頁籤會跟著改變。`,
+          )
+        },
+        doPersonSave(d) {
+          const e = {}
+          const edit = !!d.id
+          const name = (S.f.pname ?? (edit ? person(d.id).name : '')).trim()
+          const acct = (S.f.pacct || '').trim()
+          const mail = (S.f.pmail ?? (edit ? 'x@x' : '')).trim()
+          if (!name) e.pname = '請填寫姓名。'
+          if (!edit) {
+            if (!acct) e.pacct = '請填寫帳號名稱。'
+            else if (
+              DB.people.some(
+                (p) => p.acct.toLowerCase() === acct.toLowerCase(),
+              )
+            )
+              e.pacct = '這個帳號名稱已經被使用。'
+          }
+          if (!mail || !mail.includes('@')) e.pmail = '請填寫正確的電子郵件。'
+          if (Object.keys(e).length) {
+            S.ui.err = e
+            S.focus = '[aria-invalid="true"]'
+            render()
+            return
+          }
+          if (edit) {
+            const x = person(d.id)
+            x.name = name
+            x.co = S.f.pco ?? x.co
+            if (x.co === '') x.co = null
+            log('修改人員', x.name)
+            flash('success', '已儲存基本資料。', true)
+            reset()
+            go(`#/people/u/${x.id}`)
+            return
+          }
+          const id = 'u' + (DB.people.length + 1)
+          DB.people.push({
+            id,
+            name,
+            acct,
+            co: S.f.pco || null,
+            mg: {},
+            active: true,
+          })
+          log('新增人員', name)
+          S.ui.created = { id, pw: rand() }
+          S.f = {}
+          S.focus = '#h1'
+          render()
+        },
+        newAgain() {
+          reset()
+          S.focus = '#f-pname'
+          render()
+        },
+        doCoDisable(d) {
+          const c = comp(d.id)
+          c.active = false
+          if (S.f.alsoPeople) peopleOf(c.id).forEach((p) => (p.active = false))
+          log('停用公司', c.short)
+          done(
+            'success',
+            `已停用「${esc(c.short)}」${S.f.alsoPeople ? '，旗下人員一併停用' : ''}。`,
+          )
+        },
+        doCoEnable(d) {
+          comp(d.id).active = true
+          flash('success', '已啟用公司。')
+          render()
+        },
+        doCoDelete(d) {
+          const c = comp(d.id)
+          DB.companies = DB.companies.filter((x) => x.id !== c.id)
+          log('刪除公司', c.short)
+          flash(
+            'success',
+            `已刪除公司「${esc(c.short)}」。刪除前的資料已存進操作紀錄。`,
+            true,
+          )
+          S.keep.ppl.tab = 'companies'
+          reset()
+          go('#/people')
+        },
+        /* 範本 */
+        doTplDel(d) {
+          const t = DB.templates.find((x) => x.id === d.id)
+          DB.templates = DB.templates.filter((x) => x.id !== d.id)
+          log('刪除範本', t.name)
+          done(
+            'success',
+            `已刪除範本「${esc(t.name)}」。已套用的專案不受影響。`,
+          )
+        },
+        doSuggOk(d) {
+          const s = DB.sugg.find((x) => x.id === d.id)
+          DB.sugg = DB.sugg.filter((x) => x.id !== d.id)
+          DB.templates.push({
+            id: 'tp' + (DB.templates.length + 9),
+            name: s.name,
+            cat: '機電',
+            items: s.items,
+            upd: '今天',
+          })
+          log('通過範本建議', s.name)
+          done('success', `已通過「${esc(s.name)}」，加進範本庫。`)
+        },
+        doSuggNo(d) {
+          const s = DB.sugg.find((x) => x.id === d.id)
+          DB.sugg = DB.sugg.filter((x) => x.id !== d.id)
+          log('退回範本建議', s.name)
+          flash('success', `已退回「${esc(s.name)}」，提出的人會看到結果。`)
+          render()
+        },
+        refresh() {
+          const u = me()
+          if (tabsFor(u).length) {
+            renderBar()
+            go(landing(u))
+            return
+          }
+          flash(
+            'info',
+            '重新整理後，還是沒有加入任何專案。請專案經理在「成員」頁把你加入。',
+          )
+          render()
+        },
+      }
+
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-act]')
+        if (!el) return
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') {
+          e.preventDefault()
+          return
+        }
+        if (el.getAttribute('href') === '#') e.preventDefault()
+        const f = ACT[el.dataset.act]
+        if (f) f(el.dataset, el, e)
+      })
+      document.addEventListener('input', (e) => {
+        const t = e.target
+        if (t.dataset.pq) {
+          S.pick[t.dataset.pq].q = t.value
+          return
+        }
+        if (t.name) S.f[t.name] = t.type === 'checkbox' ? t.checked : t.value
+        if (t.dataset.gate) {
+          const b = $(t.dataset.gate)
+          const ok = t.value.trim() === t.dataset.eq
+          b.disabled = !ok
+          b.setAttribute('aria-disabled', String(!ok))
+        }
+      })
+      document.addEventListener('change', (e) => {
+        const t = e.target
+        if (t.name) S.f[t.name] = t.type === 'checkbox' ? t.checked : t.value
+        if (t.dataset.rr) {
+          S.focus =
+            t.type === 'radio'
+              ? `input[name="${t.name}"][value="${t.value}"]`
+              : `input[name="${t.name}"]`
+          render()
+        }
+      })
+      document.addEventListener('keydown', (e) => {
+        const t = e.target
+        if (
+          e.key === 'Enter' &&
+          !e.isComposing &&
+          t.dataset &&
+          t.dataset.enter
+        ) {
+          e.preventDefault()
+          $(t.dataset.enter).click()
+        }
+        if (
+          e.key === 'Escape' &&
+          $('.confirm') &&
+          (S.ui.rp || S.ui.mp || S.ui.dz)
+        ) {
+          ACT.closePanel()
+        }
+      })
+      window.addEventListener('hashchange', () => {
+        reset()
+        if (S.flash && S.flash.fresh) S.flash.fresh = false
+        else S.flash = null
+        render(true)
+      })
+
+      /* ===================== 啟動 ===================== */
+
+      ;(function init() {
+        const q = new URLSearchParams(location.search)
+        S.theme =
+          q.get('theme') ||
+          (matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light')
+        document.documentElement.dataset.theme = S.theme
+        const as = q.get('as')
+        if (as && PERSONAS.some((x) => x.k === as)) S.as = as
+        renderBar()
+        if (!location.hash) location.replace(landing(me()))
+        render(true)
+      })()
+    </script>
+  </body>
+</html>
