@@ -37,7 +37,8 @@ const SECTIONS = [
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   home: [],
-  members: [],
+  // ADM-R18：沒有管理成員權限者不提供唯讀列表，也不顯示入口。
+  members: ['project_member.manage'],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   'inspection-items': [],
   // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，

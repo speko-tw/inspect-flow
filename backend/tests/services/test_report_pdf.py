@@ -5,7 +5,9 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -26,6 +28,93 @@ def _tool(tmp_path: Path, body: str) -> str:
 
 def _convert(tmp_path: Path, tool: str, data: bytes = b"docx") -> bytes:
     return convert_docx_to_pdf(data, temporary_root=tmp_path, executable=tool)
+
+
+def _docx_with_shapes() -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        archive.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="w" xmlns:v="urn:schemas-microsoft-com:vml">'
+            '<w:p><w:pict><v:shape id="InspectFlowPreviewWatermark12"/>'
+            '<v:shape id="InspectFlowPreviewWatermark12x"/>'
+            '<v:shape id="InspectFlowPreviewWatermark0"/>'
+            '<v:shape id="UserShape"/><w:t>PREVIEW</w:t></w:pict></w:p>'
+            "</w:hdr>",
+        )
+        archive.writestr("word/footer1.xml", b"footer")
+        archive.writestr("word/document.xml", b"body")
+    return output.getvalue()
+
+
+def test_preview_copy_removes_only_renderer_shape_and_preserves_source():
+    from app.services.report_pdf import _preview_docx_copy
+
+    source = _docx_with_shapes()
+    original = bytes(source)
+    rewritten = _preview_docx_copy(source)
+    assert source == original
+    with ZipFile(BytesIO(rewritten)) as archive:
+        header = archive.read("word/header1.xml").decode()
+        assert 'id="InspectFlowPreviewWatermark12"' not in header
+        assert 'id="InspectFlowPreviewWatermark12x"' in header
+        assert 'id="InspectFlowPreviewWatermark0"' not in header
+        assert 'id="UserShape"' in header
+        assert "PREVIEW" in header
+        assert archive.read("word/footer1.xml") == b"footer"
+        assert archive.read("word/document.xml") == b"body"
+
+
+def test_formal_conversion_keeps_input_bytes_and_omits_watermark_filter(
+    tmp_path: Path,
+):
+    source = _docx_with_shapes()
+    original_source = bytes(bytearray(source))
+    tool = _tool(
+        tmp_path,
+        "assert 'pdf:writer_pdf_Export' in sys.argv\n"
+        "assert not any('Watermark' in arg for arg in sys.argv)\n"
+        "assert (root / 'input.docx').read_bytes() == "
+        f"{source!r}\n"
+        "(root / 'input.pdf').write_bytes(b'%PDF-1.7\\n%%EOF')\n",
+    )
+    result = convert_docx_to_pdf(
+        source, temporary_root=tmp_path, executable=tool, preview=False
+    )
+    assert source == original_source
+    assert result == b"%PDF-1.7\n%%EOF"
+
+
+def test_preview_conversion_passes_native_watermark_filter(tmp_path: Path):
+    source = _docx_with_shapes()
+    original_source = bytes(bytearray(source))
+    tool = _tool(
+        tmp_path,
+        "import json\n"
+        "option = next(arg for arg in sys.argv "
+        "if 'writer_pdf_Export:' in arg)\n"
+        "filter_options = json.loads(option.split(':', 2)[2])\n"
+        "assert filter_options['Watermark']['value'] == '預覽 PREVIEW'\n"
+        "assert filter_options['WatermarkRotateAngle']['value'] == '450'\n"
+        "assert filter_options['WatermarkFontHeight']['value'] == '48'\n"
+        "assert filter_options['WatermarkFontName']['value'] == "
+        "'Noto Sans CJK TC'\n"
+        "assert filter_options['WatermarkColor']['value'] == '14277081'\n"
+        "assert (root / 'input.docx').read_bytes() != "
+        f"{source!r}\n"
+        "(root / 'input.pdf').write_bytes(b'%PDF-1.7\\n%%EOF')\n",
+    )
+    result = convert_docx_to_pdf(
+        source, temporary_root=tmp_path, executable=tool, preview=True
+    )
+    assert source == original_source
+    assert result == b"%PDF-1.7\n%%EOF"
+
+
+def test_bad_zip_keeps_conversion_error_contract(tmp_path: Path):
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(b"bad zip", preview=True, temporary_root=tmp_path)
+    assert error.value.reason == "conversion"
 
 
 def test_success_isolates_home_profile_and_cleans_workspace(tmp_path: Path):

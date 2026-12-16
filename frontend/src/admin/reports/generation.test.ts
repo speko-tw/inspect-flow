@@ -44,9 +44,32 @@ describe('buildSelections', () => {
       ['measurement', 'm2'],
       ['inspection_point', 'p2'],
       ['evidence', 'overview'],
+      ['evidence_caption', 'overview'],
       ['evidence', 'linked'],
+      ['evidence_caption', 'linked'],
     ])
     expect(buildSelections([item]).every((entry) => entry.selected)).toBe(true)
+  })
+
+  it('excludes selected captions without excluding their photos', () => {
+    const entries = buildSelections([item], new Set(['linked']))
+    expect(entries).toContainEqual({
+      selection_type: 'evidence',
+      source_record_id: 'linked',
+      selected: true,
+    })
+    expect(entries).not.toContainEqual(
+      expect.objectContaining({
+        selection_type: 'evidence_caption',
+        source_record_id: 'linked',
+      }),
+    )
+    expect(entries).not.toContainEqual(
+      expect.objectContaining({
+        selection_type: 'evidence_caption',
+        source_record_id: 'unlinked',
+      }),
+    )
   })
 })
 

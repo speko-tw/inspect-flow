@@ -334,11 +334,12 @@ def test_report_generation_snapshot_check_failure_persists_on_database_backend(
     monkeypatch.setattr(
         generation, "render_report", lambda *args, **kwargs: b"docx"
     )
-    monkeypatch.setattr(
-        generation,
-        "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
-    )
+
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
+        return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
 
     check_attempts = 0
 
@@ -406,11 +407,12 @@ def test_pdf_and_delete_failure_persist_on_database_backend(
     monkeypatch.setattr(
         generation, "render_report", lambda *args, **kwargs: b"docx"
     )
-    monkeypatch.setattr(
-        generation,
-        "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
-    )
+
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
+        return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
     monkeypatch.setattr(LocalStorage, "save", fail_pdf_save)
     monkeypatch.setattr(LocalStorage, "delete", fail_delete)
     result = generation.generate_report(

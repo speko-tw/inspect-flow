@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
 import signal
 import subprocess
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
+from zipfile import BadZipFile, ZipFile
+
+import lxml.etree as etree
 
 ConversionFailure = Literal[
     "workspace", "unavailable", "timeout", "conversion", "invalid_pdf"
@@ -23,9 +29,41 @@ class PdfConversionError(RuntimeError):
         super().__init__(f"PDF conversion failed: {reason}")
 
 
+_VML = "urn:schemas-microsoft-com:vml"
+_WATERMARK_ID = re.compile(r"^InspectFlowPreviewWatermark[0-9]+$")
+_SAFE_XML = etree.XMLParser(
+    resolve_entities=False,
+    no_network=True,
+    remove_blank_text=False,
+)
+
+
+def _preview_docx_copy(docx: bytes) -> bytes:
+    """只從轉檔副本移除本 renderer 的 WordArt，保留下載 DOCX 原樣。"""
+    source = ZipFile(BytesIO(docx))
+    output = BytesIO()
+    with source, ZipFile(output, "w") as target:
+        for entry in source.infolist():
+            content = source.read(entry.filename)
+            if re.fullmatch(r"word/header[0-9]*\.xml", entry.filename):
+                root = etree.fromstring(content, parser=_SAFE_XML)
+                for shape in root.iter(f"{{{_VML}}}shape"):
+                    if _WATERMARK_ID.fullmatch(shape.get("id", "")):
+                        shape.getparent().remove(shape)
+                content = etree.tostring(
+                    root,
+                    xml_declaration=True,
+                    encoding="UTF-8",
+                    standalone=True,
+                )
+            target.writestr(entry, content)
+    return output.getvalue()
+
+
 def convert_docx_to_pdf(
     docx: bytes,
     *,
+    preview: bool = False,
     timeout_seconds: float = 60,
     temporary_root: Path = Path("/tmp"),
     executable: str = "libreoffice",
@@ -42,13 +80,19 @@ def convert_docx_to_pdf(
         with tempfile.TemporaryDirectory(
             prefix="report-pdf-", dir=temporary_root
         ) as directory:
-            return _convert(docx, Path(directory), executable, timeout_seconds)
+            return _convert(
+                docx, Path(directory), executable, timeout_seconds, preview
+            )
     except OSError:
         raise PdfConversionError("workspace") from None
 
 
 def _convert(
-    docx: bytes, workspace: Path, executable: str, timeout: float
+    docx: bytes,
+    workspace: Path,
+    executable: str,
+    timeout: float,
+    preview: bool,
 ) -> bytes:
     home = workspace / "home"
     home.mkdir()
@@ -65,7 +109,11 @@ def _convert(
         encoding="utf-8",
     )
     source = workspace / "input.docx"
-    source.write_bytes(docx)
+    try:
+        conversion_input = _preview_docx_copy(docx) if preview else docx
+    except (BadZipFile, etree.XMLSyntaxError):
+        raise PdfConversionError("conversion") from None
+    source.write_bytes(conversion_input)
     environment = os.environ.copy()
     environment.update(
         HOME=str(home),
@@ -76,21 +124,52 @@ def _convert(
         SAL_USE_VCLPLUGIN="svp",
     )
     try:
+        command = [
+            executable,
+            f"-env:UserInstallation={profile.as_uri()}",
+            "--headless",
+            "--infilter=Office Open XML Text",
+            "--nologo",
+            "--nodefault",
+            "--norestore",
+            "--convert-to",
+            "pdf:writer_pdf_Export",
+            "--outdir",
+            str(workspace),
+            str(source),
+        ]
+        if preview:
+            filter_options = json.dumps(
+                {
+                    "Watermark": {
+                        "type": "string",
+                        "value": "預覽 PREVIEW",
+                    },
+                    "WatermarkColor": {
+                        "type": "long",
+                        "value": "14277081",
+                    },
+                    "WatermarkFontHeight": {
+                        "type": "long",
+                        "value": "48",
+                    },
+                    "WatermarkRotateAngle": {
+                        "type": "long",
+                        "value": "450",
+                    },
+                    "WatermarkFontName": {
+                        "type": "string",
+                        "value": "Noto Sans CJK TC",
+                    },
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            command[command.index("pdf:writer_pdf_Export")] = (
+                "pdf:writer_pdf_Export:" + filter_options
+            )
         process = subprocess.Popen(
-            [
-                executable,
-                f"-env:UserInstallation={profile.as_uri()}",
-                "--headless",
-                "--infilter=Office Open XML Text",
-                "--nologo",
-                "--nodefault",
-                "--norestore",
-                "--convert-to",
-                "pdf:writer_pdf_Export",
-                "--outdir",
-                str(workspace),
-                str(source),
-            ],
+            command,
             cwd=workspace,
             env=environment,
             stdin=subprocess.DEVNULL,

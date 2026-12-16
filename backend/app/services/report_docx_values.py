@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.services.report_templates import FIELD_CATALOG
 
@@ -14,6 +16,21 @@ _TEXT_PATHS = frozenset(
     for field in FIELD_CATALOG.values()
     if field[2] and field[1] not in {"report.document_number", "company.logo"}
 )
+_TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+def _photo_time(value: Any) -> str | None:
+    """以照片圖層相同的台灣格式呈現原照片時間，不改變其來源。"""
+    if value is None:
+        return None
+    timestamp = (
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if isinstance(value, str)
+        else value
+    )
+    if not isinstance(timestamp, datetime):
+        return _text(value)
+    return timestamp.astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M")
 
 
 @dataclass(frozen=True)
@@ -114,7 +131,13 @@ def _outcome(result: Mapping[str, Any]) -> str:
         str(result.get("outcome", "")), str(result.get("outcome", ""))
     )
     if result.get("severity"):
-        value += f"（嚴重度：{result['severity']}）"
+        severity = str(result["severity"])
+        # 報告沿用畫面用語，未知代碼仍保留來源值供辨識。
+        severity_label = {
+            "MODERATE": "一般",
+            "SEVERE": "嚴重",
+        }.get(severity, severity)
+        value += f"（嚴重度：{severity_label}）"
     if result.get("na_reason"):
         value += f"：{result['na_reason']}"
     return value
@@ -188,8 +211,8 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         "inspection_result.note": result.get("comment"),
         "evidence.number": context.photo_number if photo else None,
         "evidence.note": photo.get("caption"),
-        "evidence.created_at": photo.get(
-            "created_at", item.get("completed_at")
+        "evidence.created_at": _photo_time(
+            photo.get("created_at", item.get("completed_at"))
         ),
         "evidence.location": item.get("location_text"),
     }
