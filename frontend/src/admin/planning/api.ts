@@ -66,7 +66,12 @@ export interface InspectionTask {
   cancelled_from: 'PENDING' | 'IN_PROGRESS' | null
   started_by: string | null
   completed_by: string | null
-  started_by_user?: { id: string; name_zh: string | null } | null
+  started_by_user?: {
+    id: string
+    name_zh: string | null
+    // TODO(#1079)：待最終 JSON 契約確認缺漏來源時會省略欄位或回傳 null。
+    name_source?: 'event_time' | 'pre_deletion_last_known_name'
+  } | null
   completed_by_user?: { id: string; name_zh: string | null } | null
   dispatched_at: string | null
   created_at: string

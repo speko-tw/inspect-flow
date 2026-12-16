@@ -442,6 +442,55 @@ it('returns to the saved filter and cards after opening read only detail', async
 })
 
 it.each([
+  ['事件當時快照', 'event_time', '工程師甲'],
+  ['刪除前最後可得姓名', 'pre_deletion_last_known_name', '工程師乙'],
+  ['來源缺漏', undefined, '工程師丙'],
+  ['來源未註記', undefined, '工程師丁'],
+] as const)('任務開始者姓名來源：%s', async (_label, nameSource, name) => {
+  const value = task()
+  value.started_by = 'actor-id'
+  value.started_by_user = {
+    id: 'actor-id',
+    name_zh: name,
+    ...(nameSource ? { name_source: nameSource } : {}),
+  }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=PENDING`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  const detail = await screen.findByRole('heading', { name: '任務詳情' })
+  expect(detail).toBeVisible()
+  expect(screen.getByText(name, { exact: true })).toBeInTheDocument()
+  if (nameSource === 'pre_deletion_last_known_name') {
+    expect(
+      screen.getByText('（刪除前最後可得姓名，非開始當時快照）'),
+    ).toBeInTheDocument()
+  }
+  if (!nameSource) {
+    expect(screen.getByText('（姓名來源未註記）')).toBeInTheDocument()
+  }
+  expect(screen.queryByText('尚未開始')).not.toBeInTheDocument()
+})
+
+it('有開始者識別但姓名缺漏時不冒稱尚未開始', async () => {
+  const value = task()
+  value.started_by = 'actor-id'
+  value.started_by_user = { id: 'actor-id', name_zh: null }
+  value.completed_by = 'completed-id'
+  value.completed_by_user = { id: 'completed-id', name_zh: null }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=PENDING`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  await screen.findByRole('heading', { name: '任務詳情' })
+  expect(screen.getAllByText('姓名未留存')).toHaveLength(2)
+  expect(screen.queryByText('尚未開始')).not.toBeInTheDocument()
+  expect(screen.queryByText('尚未完成')).not.toBeInTheDocument()
+})
+
+it.each([
   ['COMPLETED', false],
   ['CANCELLED', false],
   ['PENDING', true],

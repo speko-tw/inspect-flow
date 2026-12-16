@@ -100,7 +100,9 @@ describe('PersonGovernanceDetails', () => {
     expect(
       screen.getByRole('checkbox', { name: /人員與公司管理/ }),
     ).toBeChecked()
-    expect(screen.getByText(/不能管理系統管理員/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/不能查看系統管理員、重設臨時密碼/),
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('checkbox', { name: /跨專案管理/ }))
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
