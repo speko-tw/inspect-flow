@@ -1098,6 +1098,14 @@ describe('ProjectItemChangePage', () => {
     const title = screen.getAllByLabelText('項次標題')[0]
     await waitFor(() => expect(title).toHaveFocus())
     expect(api.update).toHaveBeenCalledTimes(1)
+    fireEvent.click(cards()[2].querySelector('summary')!)
+    expect(cards()[2].open).toBe(false)
+    fireEvent.change(title, { target: { value: '修正第一項次' } })
+    expect(cards()[2].open).toBe(false)
+    fireEvent.change(screen.getAllByLabelText('照片至少幾張')[0], {
+      target: { value: '0' },
+    })
+    expect(cards()[2].open).toBe(false)
   })
 
   it('refreshes the impact list when a choice becomes required', async () => {

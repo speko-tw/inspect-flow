@@ -373,6 +373,10 @@ export default function ProjectItemChangePage({
   const [serverFieldErrors, setServerFieldErrors] = useState<
     Record<string, string>
   >({})
+  const [expansionRequest, setExpansionRequest] = useState<
+    { id: number; keys: string[] } | undefined
+  >()
+  const expansionRequestId = useRef(0)
   const [focusRequest, setFocusRequest] = useState<{
     id: number
     key: string
@@ -655,6 +659,7 @@ export default function ProjectItemChangePage({
       setConfirming(false)
       setAttemptedSave(false)
       setServerFieldErrors({})
+      setExpansionRequest(undefined)
       try {
         const loaded = await reloadPreview(true)
         if (loaded.readOnly) setReadOnly(true)
@@ -761,6 +766,11 @@ export default function ProjectItemChangePage({
           ]),
         )
         setServerFieldErrors(messages)
+        expansionRequestId.current += 1
+        setExpansionRequest({
+          id: expansionRequestId.current,
+          keys: Object.keys(messages),
+        })
         setConfirming(false)
         fieldErrorsHandled = true
         setError(
@@ -787,6 +797,7 @@ export default function ProjectItemChangePage({
     setError('')
     setResult(null)
     setServerFieldErrors({})
+    setExpansionRequest(undefined)
     setAttemptedSave(true)
     const draft = {
       ...makeDraft(preview!.item, inspectionPoints),
@@ -911,7 +922,7 @@ export default function ProjectItemChangePage({
                 contextLabel={`專案查核項目 / ${preview.item.title}`}
                 dirty={dirty}
                 errors={{ ...serverFieldErrors, ...localErrors }}
-                expandPointsWithErrors
+                expandPointsWithErrors={expansionRequest}
                 focusRequest={focusRequest}
                 itemDraft={currentDraft}
                 mode="edit-item"

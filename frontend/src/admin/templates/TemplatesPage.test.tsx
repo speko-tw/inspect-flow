@@ -1723,6 +1723,23 @@ describe('TemplatesPage', () => {
         ),
       ).toBe(true),
     )
+    fireEvent.click(cards()[2].querySelector('summary')!)
+    expect(cards()[2].open).toBe(false)
+    fireEvent.change(screen.getAllByLabelText(/項次標題/)[0], {
+      target: { value: '修正第一項次' },
+    })
+    expect(cards()[2].open).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            String(url).endsWith('/templates/template-1') &&
+            init?.method === 'PUT',
+        ),
+      ).toHaveLength(2),
+    )
+    await waitFor(() => expect(cards()[2].open).toBe(true))
     await waitFor(() => {
       expect(cards()[0].open).toBe(true)
       expect(cards()[2].open).toBe(true)

@@ -140,6 +140,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   >({})
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
   const focusRequestId = useRef(0)
+  const [expansionRequest, setExpansionRequest] = useState<
+    { id: number; keys: string[] } | undefined
+  >()
+  const expansionRequestId = useRef(0)
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
@@ -371,6 +375,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     setPhotoDraft({})
     setErrors({})
     setServerFieldErrors({})
+    setExpansionRequest(undefined)
     setFocusRequest(null)
     setAttemptedSave(false)
     setActionError('')
@@ -477,6 +482,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     setBaseline(JSON.stringify({ itemDraft: normalized, photoDraft: photos }))
     setErrors({})
     setServerFieldErrors({})
+    setExpansionRequest(undefined)
     setFocusRequest(null)
     setAttemptedSave(false)
     setMode(nextMode)
@@ -778,6 +784,11 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           ]),
         )
         setServerFieldErrors(messages)
+        expansionRequestId.current += 1
+        setExpansionRequest({
+          id: expansionRequestId.current,
+          keys: Object.keys(messages),
+        })
         setError(mapped.unmatched.length ? TEMPLATE_NOT_SAVED : '')
         const firstErrorKey = Object.keys(messages)[0]
         if (firstErrorKey) {
@@ -964,7 +975,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           ...serverFieldErrors,
           ...(attemptedSave ? validateItem() : errors),
         }}
-        expandPointsWithErrors
+        expandPointsWithErrors={expansionRequest}
         focusRequest={focusRequest}
         requestError={error}
         itemDraft={itemDraft}
