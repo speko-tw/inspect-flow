@@ -1536,9 +1536,8 @@ describe('完成任務後返回清單', () => {
     expect(within(card).getByText('進行中')).toBeInTheDocument()
     fireEvent.click(card)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(
-      await screen.findByRole('button', { name: '確認完成任務' }),
-    )
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    fireEvent.click(await screen.findByRole('button', { name: '檢查並完成' }))
     const confirmBox = await screen.findByRole('group', {
       name: '確認完成這個任務？',
     })

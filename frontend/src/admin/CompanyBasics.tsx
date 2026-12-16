@@ -58,7 +58,12 @@ const FIELDS = [
   { key: 'email', label: '公司 Email', limit: 254, group: 'contact' },
   { key: 'website', label: '網站', limit: 512, group: 'contact' },
   { key: 'remarks', label: '備註', limit: 2000, group: 'remarks' },
-  { key: 'work_scope', label: '承接工項', group: 'vendor' },
+  {
+    key: 'work_scope',
+    label: '承接工項',
+    group: 'vendor',
+    hint: '選填。填寫公司承接的工程或服務內容，也可以留空。',
+  },
 ] as const
 
 const GROUPS = [
@@ -455,7 +460,11 @@ export function CompanyBasics({
                     <FormField
                       key={field.key}
                       id={fieldId(field.key)}
-                      label={field.label}
+                      label={
+                        field.key === 'work_scope'
+                          ? `${field.label}（選填）`
+                          : field.label
+                      }
                       required={'required' in field}
                       description={
                         field.key === 'tax_id' && duplicateHint
