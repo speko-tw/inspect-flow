@@ -132,13 +132,19 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 | `alembic` | `head`、`previous_head`、`has_migration`、`new_revisions` | 兩版的 migration 腳本 |
 | `tables.new` | 本版新增的資料表與升級後預期筆數（預設 0） | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫 |
 | `tables.removed` | 本版移除的資料表 | 同上 |
-| `tables.may_change_rows` | 升級可能改變既有表筆數的表與原因 | 只來自覆寫檔 |
+| `tables.may_change_rows` | migration 可能改動既有列或寫入資料的表與原因 | 新增 migration 的宣告與覆寫檔合併 |
 | `compose` | 與前一版 `compose.yaml` 的差異（`services_added`、`services_removed`、`services_changed`），以及本版各 service 的快照 | `docker compose config` 正規化後比較 |
 | `audit_events` | 公開稽核事件契約 | 本版 ref 內的 `release/audit-events.json` |
 | `audit_events_source` | `ref`：契約取自本版；`absent`：該版沒有契約檔（#1032 之前的版本），`audit_events` 為空陣列 | 腳本 |
 
 - `compose` 比較的欄位：`image`、`read_only`、`tmpfs`、`cap_drop`、`security_opt`、掛載（`mounts`）、環境變數**名稱**；不含任何值，bind mount 也不含來源路徑。
-- **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。覆寫指到不是新增的表時腳本會失敗，避免過期設定殘留。
+- **migration 資料異動宣告**：migration 若含資料操作，必須在模組層宣告 `MAY_CHANGE_ROWS`，格式為 `[{"table": "表名", "reason": "原因"}]`；結構操作被偵測到但不改資料時，明寫 `MAY_CHANGE_ROWS = []`。純新增空表與純新增可空欄位不需列為受影響表。從 `a64b82e1f309` 及其後代 revisions 起，發版腳本會檢查比較範圍內新增的 revisions 是否包含 `op.execute`、`bulk_insert`、SQL `UPDATE`／`INSERT`／`DELETE` 或 SQLAlchemy `update()`／`insert()`／`delete()`（含直接匯入）；若有而未宣告就失敗。更早的歷史 migration 不追溯要求；舊 ref 尚未包含基準 revision 時略過此規則。每個 revision 的宣告不執行 migration 程式碼，而由 AST 讀取常數。
+- 同一張表的 migration 原因會排序後合併；`release/overrides.json` 中同名表的項目會覆寫宣告原因，其他表則補充。覆寫指到目前不存在的表時腳本會失敗，避免過期設定殘留。
+- **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。
+
+### Alembic migration 撰寫說明
+
+在 migration 的模組層設定 `MAY_CHANGE_ROWS`，列出會改動既有列或新增資料的表；新表若會被 migration 寫入也要列出。原因要說明資料如何改變，例如回填欄位、補入預設權限或把既有引用連到新資料。結構操作本身不改資料時可以設空陣列。宣告必須是靜態 literal，發版工具不會匯入或執行 migration。
 
   ```json
   {

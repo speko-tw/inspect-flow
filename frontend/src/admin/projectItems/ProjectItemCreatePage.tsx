@@ -100,6 +100,10 @@ export default function ProjectItemCreatePage({
     key: string
   } | null>(null)
   const focusRequestId = useRef(0)
+  const [expansionRequest, setExpansionRequest] = useState<
+    { id: number; keys: string[] } | undefined
+  >()
+  const expansionRequestId = useRef(0)
   const editorRootRef = useRef<HTMLDivElement>(null)
 
   const dirty =
@@ -197,6 +201,11 @@ export default function ProjectItemCreatePage({
         ]),
       )
       setServerFieldErrors(messages)
+      expansionRequestId.current += 1
+      setExpansionRequest({
+        id: expansionRequestId.current,
+        keys: Object.keys(messages),
+      })
       setError(
         mapped.unmatched.length ? '查核項目未儲存，請檢查欄位內容。' : '',
       )
@@ -205,6 +214,7 @@ export default function ProjectItemCreatePage({
       return
     }
     setServerFieldErrors({})
+    setExpansionRequest(undefined)
     setError(createErrorMessage(caught))
   }
 
@@ -212,6 +222,7 @@ export default function ProjectItemCreatePage({
     event.preventDefault()
     setError('')
     setServerFieldErrors({})
+    setExpansionRequest(undefined)
     setAttemptedSave(true)
     const invalid = validateItemFields(draft, photoDraft, {
       stablePointErrorKeys: true,
@@ -267,7 +278,7 @@ export default function ProjectItemCreatePage({
           contextLabel="專案查核項目 / 新增"
           dirty={dirty}
           errors={{ ...serverFieldErrors, ...localErrors }}
-          expandPointsWithErrors
+          expandPointsWithErrors={expansionRequest}
           focusRequest={focusRequest}
           heading="新增專案查核項目"
           itemDraft={draft}

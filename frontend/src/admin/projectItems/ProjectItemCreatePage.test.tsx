@@ -295,6 +295,10 @@ describe('ProjectItemCreatePage', () => {
       expect(titles[0].parentElement).toHaveTextContent('輸入內容太長')
       expect(titles[2].parentElement).toHaveTextContent('輸入內容太長')
       await waitFor(() => expect(titles[0]).toHaveFocus())
+      fireEvent.click(cards()[2].querySelector('summary')!)
+      expect(cards()[2].open).toBe(false)
+      fireEvent.change(titles[0], { target: { value: '修正第一項次' } })
+      expect(cards()[2].open).toBe(false)
     })
 
     it('keeps unmapped field errors in the general message', async () => {

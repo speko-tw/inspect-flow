@@ -280,6 +280,7 @@ export default function ProjectHomePage() {
                     )?.label ?? summary.project.company_role)}
               </strong>
             </p>
+            <p>這是專案設定的本公司角色，與成員所屬公司無關。</p>
             {showNextStep && (
               <section
                 aria-labelledby="project-next-step-heading"

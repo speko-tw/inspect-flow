@@ -11,6 +11,8 @@ down_revision: str | None = "c204d5e6f7a8"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+MAY_CHANGE_ROWS: list[dict[str, str]] = []
+
 
 def _set_nullable(nullable: bool) -> None:
     """SQLite 重建保留外鍵參照；PostgreSQL 沿 batch API 直接 ALTER。"""
