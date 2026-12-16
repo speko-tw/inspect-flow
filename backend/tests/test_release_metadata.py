@@ -308,6 +308,57 @@ def test_release_range_rejects_unmarked_migration_after_policy_baseline(
 
 
 @pytest.mark.parametrize(
+    ("verb", "name"),
+    [
+        pytest.param(
+            verb,
+            name,
+            id=f"{verb.lower()}-{name.replace(' ', '').replace('.', '-')}",
+        )
+        for verb in ("DELETE", "UPDATE", "INSERT INTO")
+        for name in (
+            "roles",
+            '"roles"',
+            "`roles`",
+            "[roles]",
+            "public.roles",
+            '"public"."roles"',
+            "`public`.`roles`",
+            "[public].[roles]",
+        )
+    ],
+)
+def test_release_range_rejects_unmarked_quoted_sql_identifiers(
+    tmp_path: Path, verb: str, name: str
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    if verb == "DELETE":
+        sql = f"DELETE FROM {name} WHERE id = 1"
+    elif verb == "UPDATE":
+        sql = f"UPDATE {name} SET name = 'new' WHERE id = 1"
+    else:
+        sql = f"INSERT INTO {name} (id) VALUES (1)"
+    statement = f"connection.execute(sa.text({sql!r}))"
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n',
+        encoding="utf-8",
+    )
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        "import sqlalchemy as sa\n"
+        "def upgrade():\n"
+        f"    {statement}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
+@pytest.mark.parametrize(
     ("imports", "operation"),
     [
         ("", "connection.execute(table.delete())"),
@@ -324,8 +375,8 @@ def test_release_range_rejects_unmarked_migration_after_policy_baseline(
             "connection.execute(insert(table).values(id=1))",
         ),
         (
-            "from sqlalchemy import delete\n",
-            "connection.execute(delete(table).where(table.c.id == 1))",
+            "from sqlalchemy import delete as remove_rows\n",
+            "connection.execute(remove_rows(table))",
         ),
         (
             "",
@@ -334,7 +385,7 @@ def test_release_range_rejects_unmarked_migration_after_policy_baseline(
         ),
     ],
 )
-def test_release_range_rejects_unmarked_sqlalchemy_dml(
+def test_release_range_rejects_unmarked_direct_import_dml(
     tmp_path: Path, imports: str, operation: str
 ) -> None:
     module = load_script()

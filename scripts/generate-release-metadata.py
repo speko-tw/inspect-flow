@@ -50,7 +50,8 @@ EXPORT_PATHS = (
 )
 ROW_CHANGE_SQL = re.compile(
     r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
-    r"[a-z_][a-z0-9_]*\b",
+    r"(?:[\"`\[]?[a-z_][a-z0-9_$]*[\"`\]]?)"
+    r"(?:\s*\.\s*(?:[\"`\[]?[a-z_][a-z0-9_$]*[\"`\]]?))*",
     re.IGNORECASE,
 )
 TABLES_SCRIPT = (
