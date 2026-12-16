@@ -33,6 +33,7 @@ const project = {
 
 const task = {
   task_id: 'task-2048',
+  name: '管線固定查核',
   status: 'IN_PROGRESS',
   location: { zone_name: 'A 棟', location_text: '二樓機房' },
   suggested_assignee: { user_id: 'user-1', name_zh: '陳建宏' },
@@ -135,6 +136,9 @@ describe('Dashboard 任務唯讀頁', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.getAllByText('陳建宏').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('任務名稱：管線固定查核').length,
+    ).toBeGreaterThan(0)
     expect(screen.getByText('全部進度・唯讀')).toBeInTheDocument()
     expect(screen.getAllByText('唯讀')).toHaveLength(1)
     expect(screen.getAllByText(/照片與查核結果/)).toHaveLength(2)
