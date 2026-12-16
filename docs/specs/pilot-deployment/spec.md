@@ -72,9 +72,25 @@
 | PDP-R12 | 【部署端】正式機升級**預設流程 B**：功能測試在隔離區做完，正式機只升級一次。步驟：公告維護時段 → 反向代理切維護頁（只放行操作者）並取得鎖（升級、備份、還原互斥）→ 停機完整備份 → **同一份**備份立即在隔離區實際還原驗證（見 PDP-R21）→ 另存 `compose.yaml`、`.env`、代理設定與目前 image digest → 升級一次 → 檢查 migrate／initialize 結束碼、revision 與資料不變量（PDP-R16）→ 免登入煙霧測試（PDP-R35）通過 → 解除維護頁、釋放鎖。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86) |
 | PDP-R13 | 【部署端】**必要時流程 A**：只有需要真實環境驗證（例如手機經 VPN 拍照上傳）時，才在 PDP-R12 升級後追加：停機下取「升級後、測試前」證據並做**升級後基準備份**（驗證同 PDP-R21）→ 啟動，以專用測試帳號測試（admin 只用來建帳號）→ **還原前閘門**：唯讀檢查資料庫有無非測試帳號的寫入（`created_by`／`updated_by`、`auth_sessions.last_seen_at`）加代理的寫入請求來源，有就中止、轉人工、不動任何資料 → 停機，還原**升級後基準備份**（不再 migrate 第二次），與基準證據比對一致才啟動 → 再做 PDP-R12 的煙霧測試與解除。 | 必須（採 A 時） | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86) |
 | PDP-R14 | 【產品＋部署端】migration 失敗時：**不重試**、停機、還原升級前備份，必要時用舊 digest 與舊設定啟動；**不得**使用 alembic downgrade；舊版**不得**連到已升級過的資料庫。升級前備份保留到驗收通過後 N 天（N 見 PDP-Q3）。若設定檔 `schema_version` 也升過，連 `config/` 一起換回對應版本（DPL-R11）。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86)；[PR-13](../../intents/02-principles.md#pr-13)；DPL-R11 |
-| PDP-R15 | 【部署端＋產品】維護頁契約。維護期間，反向代理對 app 的 API 路徑（含 `GET …/api/v1/health`）**必須**回 JSON，不回 HTML：計畫內維護回 **503**，body `{"error":{"code":"server.temporarily_unavailable","details":{"reason":"maintenance"}}}`，標頭 `Retry-After: 120`（秒）與 `Cache-Control: no-store`；非預期停機回 **502／504**，同一個 `code`，`reason` 為 `"upstream_unavailable"`，**不帶** `Retry-After`，帶 `Cache-Control: no-store`。app 自己回的 5xx 原樣傳給瀏覽器，不受此契約影響。非 API 路徑的靜態維護頁（503、每 60 秒自動重新整理）由部署端負責，本 repo 不做。理由：已開著網頁的使用者要能分辨「維護中」與「壞了」，前端才能暫停自動上傳並在恢復後繼續（[#1007](https://github.com/speko-tw/inspect-flow/issues/1007)）。 | 必須 | [#1007](https://github.com/speko-tw/inspect-flow/issues/1007)（協調者工作單，已與部署端確認；非負責人裁定）；[#86 維護頁另行設計](https://github.com/speko-tw/inspect-flow/issues/86) |
+| PDP-R15 | 【部署端＋產品】維護頁回應契約；完整契約見本節下方「PDP-R15 契約」。 | 必須 | [#1007](https://github.com/speko-tw/inspect-flow/issues/1007) （協調者工作單，已與部署端確認；非負責人裁定）；[#86 維護頁另行設計](https://github.com/speko-tw/inspect-flow/issues/86) |
 | PDP-R16 | 【部署端】升級後驗收**必須**至少包含：`migrate`、`initialize` 結束碼為 0；`GET /api/v1/version` 等於目標版本；alembic revision 等於 `release.json` 的 `alembic.head`（PDP-R32）；以 PDP-R18 報告前後比對，既有且持續存在的表筆數僅可依 `tables.may_change_rows` 所列原因變更；新增表依 `tables.new` 的 `expected_rows` 核對，移除表依 `tables.removed` 清單核對；跨多版升級逐一檢查每個中間版本的 `release.json`，其餘既有表筆數相同；`integrity_check` 通過、照片引用無缺漏且 volume 未重建。 | 必須 | 部署端現況（v0.7.0、v0.6.2 升級驗證項目）；[#109 部署端建議第 2、3 點](https://github.com/speko-tw/inspect-flow/issues/109)（協調者整理） |
 | PDP-R17 | 【部署端】操作防護：腳本**必須**拒絕 `down -v`；刪除 `.pre-restore`、升級前備份等不可逆動作前**必須**雙人確認；還原各階段**必須**可安全接續（階段狀態檔放在 volume 之外並原子寫入，中斷後只能往下一個安全點或整體回退，不得重跑破壞性步驟）；需要 sudo 的步驟由管理員本人執行（政策）。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86)共通規則；部署端現況 |
+
+**PDP-R15 契約**
+
+維護期間，反向代理對 app 的 API 路徑（含 `GET …/api/v1/health`）必須回 JSON，不回 HTML。計畫內維護回 503，body 為下列 JSON，標頭含 `Retry-After: 120`（秒）與 `Cache-Control: no-store`：
+
+```json
+{
+  "error": {
+    "details": {"reason": "maintenance"},
+    "code": "server.temporarily_unavailable"
+  }
+}
+```
+
+非預期停機回 502／504，使用相同 `code`、`reason` 為 `upstream_unavailable`，不帶 `Retry-After`，並帶 `Cache-Control: no-store`。app 自己回的 5xx 原樣傳給瀏覽器，不受此契約影響。非 API 路徑的靜態維護頁（503、每 60 秒自動重新整理）由部署端負責，本 repo 不做。理由：已開著網頁的使用者要能分辨「維護中」與「壞了」，前端才能暫停自動上傳並在恢復後繼續（[#1007](https://github.com/speko-tw/inspect-flow/issues/1007)）。
+
 
 ### 備份與還原
 
@@ -115,7 +131,7 @@
 | PDP-R35 | 【部署端】測試資料政策：正式機重置後**不登入、不寫測試資料**；驗收測試只在交付前做，驗收完以 `down -v` 重置、取得新的首次登入碼再交付；交付後的驗證只做**免登入檢查**：`version` 等於目標版本、`health`、子路徑 308／200 且轉址不跳出前綴、所有靜態資源在前綴下回 200、上傳上限（app 與代理各自回 413）、跨站寫入負面測試（403）、同源未登入寫入（401）、cookie 屬性（`__Host-`、Secure、HttpOnly、SameSite=Strict、`Path=/`）、port 只綁 loopback。需要登入測試時走 PDP-R12／PDP-R13 的維護時段，並以升級前備份或升級後基準備份還原。理由：登入、登出都會寫入只增不減的稽核紀錄；照片是軟刪除、檔案會留下，用 API 清不乾淨。 | 必須 | [負責人裁定（#86，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86)（OQ-18 測試資料子題）；部署端現況（A1–A9、免登入驗證） |
 | PDP-R36 | 【產品】系統目前沒有寄信或對外通知，測試與演練沒有外部副作用。每次發版前檢查**必須**確認有沒有新增對外呼叫；有就要在 Release Notes 與 `release.json` 標明，並重新檢視演練流程。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86)共通規則 |
 | PDP-R37 | 【產品＋部署端】跨站寫入防護兩層並存：app 依 AUT-R56 檢查來源；代理**應**在子路徑範例以選用規則再擋一次（部署端現況已啟用）。 | 應 | AUT-R56；[#872 部署紀錄](https://github.com/speko-tw/inspect-flow/issues/872)；[#109 部署端建議第 8 點](https://github.com/speko-tw/inspect-flow/issues/109)（協調者整理） |
-| PDP-R38 | 【產品＋部署端】每次交付上線前**必須**完成上線檢查清單，並依種子上線前、上線後 N 週、1.0 前三層條件檢查；每條標示依據、對應需求／AC、現況與證據狀態。不得將待確認條件宣稱為裁定，也不得把未驗證項標成完成。對照表見下方[Deployment Definition of Done 對照](#dod-對照)。清單文件由本規格的任務產出（T7），並依本規格三層條件逐項勾核，證據未齊須標示未驗證。 | 必須 | [#109 負責人指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343)；[`intents/01-overview`](../../intents/01-overview.md)的可部署定義；[`intents/06`](../../intents/06-versioning-and-milestone-governance.md)的 1.0.0 發布條件 |
+| PDP-R38 | 【產品＋部署端】每次交付前必須依本節三層檢查表逐列核對 D01～D15；每列只有一個所屬層級，並列出責任人、驗證方法、證據狀態、依據及對應 PDP-R／AC。原 DoD 不得刪減或合併；無逐項證據不得標完成。種子上線前必須項、上線後 N 週觀察項、1.0 前項分開記錄；N 與尚未裁定的新增硬門檻保留待負責人確認。 | 必須 | [#109 負責人指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343)；[原始 DoD（merge 前基線）](https://github.com/speko-tw/inspect-flow/blob/780e8a146c5aca824eb626bf9e5b24b965804453/docs/specs/pilot-deployment/spec.md#dod-%E5%B0%8D%E7%85%A7)；[Review #4899711775](https://github.com/speko-tw/inspect-flow/pull/1035#discussion_r4899711775)；[`intents/01-overview`](../../intents/01-overview.md)的可部署定義；[`intents/06`](../../intents/06-versioning-and-milestone-governance.md#vg-07)的 1.0.0 發布條件 |
 
 
 <a id="dod-對照"></a>
@@ -123,32 +139,39 @@
 
 架構基準 §22A.20 原文已無法取得，故不作上線條件或驗收依據。以下條件依負責人 #109 指示、#86 裁定與部署端現況整理；未經裁定的硬門檻明列待確認。
 
-**種子上線前**（依部署端回報逐項核證；未有證據標「未驗證」）
+本表逐項保留 merge 前基線的 15 列 Deployment DoD（D01～D15）。每列只屬於一層；驗證責任、方法、目前證據狀態與依據逐列列明。部署端 2026-12-15 v0.7.3 部署「OK」是工作單轉述，不是本次實機證據；沒有對應去識別證據的項目一律標「未驗證」。架構基準 §22A.20 原文已遺失，不作驗收依據；本表依負責人 #109 指示、#86／#98 裁定及現行 intents 規則整理。
 
-| 條件 | 對應需求／AC | 現況與來源 |
-|---|---|---|
-| HTTPS、代理及正式使用入口可用；憑證／HSTS 狀態有記錄 | PDP-R03、R04；PDP-AC02、03 | 部署端 #86 回報自簽憑證、HSTS 關閉；正式憑證待部署端處理。來源：[部署現況](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697)。 |
-| 重啟與升級後資料持續存在，volume 未被重建 | PDP-R05；DPL-AC06 | 部署端回報 v0.7.3 已升級，但此項逐項證據未提供。 |
-| 升級前備份可還原，資料庫完整性、外鍵、alembic、筆數及照片引用均驗證 | PDP-R11、R12、R14、R21、R25；PDP-AC07～10、17、21 | 流程依 #86 裁定；部署端回報現行備份驗證，特定 v0.7.3 證據待補。來源：[流程裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)。 |
-| 使用 digest 拉取 image；保存 compose、`.env`、代理設定及舊 digest；依 `release.json` 核對版本、revision、既有表 `may_change_rows`、新表 `expected_rows` 與移除表清單；跨版逐一核對中間版本 | PDP-R10、R16、R32、R33；PDP-AC06、12、28、29 | `release.json` 規格見 [`docs/release.md`](../../release.md#releasejson)；`tables.may_change_rows` 逐表說明允許筆數變更原因。 |
-| 流程 B 完成隔離區演練、正式機只升級一次、免登入煙霧測試通過；必要時 A 使用專用帳號與升級後基準備份 | PDP-R11～R17、R35；PDP-AC07～13、31 | 負責人裁定：[流程 B/A](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)。 |
-| health、version、子路徑、跨站寫入及安全設定驗證通過；`.env` 不入 Git，服務無機密外洩 | PDP-R06～R08、R28、R35～R37；PDP-AC01、04、11、24、33 | 部署端報告免登入檢查現行使用中；逐項證據待補。 |
-| 每 15 分鐘七類監控有效，磁碟 >85% 警告、>95% 嚴重；email 告警設定與風險清單更新 | PDP-R24、R29～R31；PDP-AC25～27 | 部署端現況及負責人 email 裁定；尚無逐項運作證據。來源：[現況](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697)、[告警裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)。 |
 
-**上線後 N 週**
+**種子上線前必須**
 
-| 條件 | 對應需求／AC | 現況與來源 |
-|---|---|---|
-| 以種子使用資料量、`/data` 與 `/uploads` 成長、備份／還原耗時、錯誤及告警結果重新評估容量與維運門檻 | PDP-R18、R20、R23、R27、R29～R31；PDP-AC14～16、23、25～27 | 資料量與週成長在 #86 明確為 NOT_RUN；觀察期 N 週待負責人裁定。來源：[現況回報](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697)。 |
+| 原 DoD | 條件 | 責任人與驗證方式 | 現況與證據狀態 | 依據／需求對照 |
+|---|---|---|---|---|
+| D01 | HTTPS 可用；憑證類型與 HSTS 狀態記錄。 | 部署維護者檢查外部 HTTPS、憑證鏈、代理設定及 HSTS 回應標頭，保存去識別檢查紀錄。 | 2026-12-13 部署快照為自簽憑證、HSTS 關閉；12-15 v0.7.3「OK」僅為工作單轉述，沒有本項證據；本次未驗證。 | [PR-14](../../intents/02-principles.md#pr-14)；PDP-R03、R04；PDP-AC02、03；[部署快照](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697) |
+| D02 | `down`／`up` 重啟及換 image 後，既有資料仍在且 volume 未重建。 | 部署維護者在隔離副本執行重啟與升級前後資料報告／摘要比對，記錄 volume 身分。 | 工作單轉述已升級 v0.7.3，但沒有本項前後報告；本次未驗證。 | [可部署定義](../../intents/01-overview.md#部署拓撲)；PDP-R05；DPL-AC06；PDP-AC12；[Review #4899711775](https://github.com/speko-tw/inspect-flow/pull/1035#discussion_r4899711775) |
+| D03 | 備份已執行、驗證通過且可供升級使用。 | 部署維護者檢查備份組、manifest、完整性與照片對帳，保留去識別 manifest 和執行紀錄。 | #86 有每日備份及驗證的部署快照，但未提供本次版本的 manifest；本次未驗證。 | [PR-12](../../intents/02-principles.md#pr-12)、[PR-14](../../intents/02-principles.md#pr-14)；PDP-R20～R23；PDP-AC15～17；[部署快照](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697) |
+| D04 | 還原已在隔離區演練，資料庫與照片相符。 | 部署維護者依流程 B 將最新正式備份還原至隔離區，核對 `integrity_check`、`foreign_key_check`、revision、筆數與照片引用，保存結果及清理紀錄。 | #86 已裁定流程 B；工作單未附 v0.7.3 逐項演練證據；本次未驗證。 | [#86 流程 B/A 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)；PDP-R11、R12、R21、R25；PDP-AC07、08、17、21 |
+| D05 | 回滾路徑存在，舊 digest 與舊設定已保存。 | 部署維護者檢查升級前備份旁保存的 image digest、`compose.yaml`、`.env` 與代理設定；在隔離區演練回復步驟並記錄結果。 | 工作單轉述 v0.7.3 已升級，但未附可回復材料清單或回滾演練結果；本次未驗證。 | [#86 流程 B/A 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)；PDP-R10、R12、R14；PDP-AC06、10、13 |
+| D06 | migration 成功後才接流量；health、version 與免登入煙霧測試通過。 | 產品 CI 驗證 migration／啟動順序；部署維護者檢查正式升級紀錄的結束碼、revision、health、version、子路徑與安全 smoke test。 | 工作單轉述 v0.7.3 回報 OK，未附本項逐項紀錄；本次未驗證。 | [PR-13](../../intents/02-principles.md#pr-13)；PDP-R08、R09、R16、R28、R35；PDP-AC05、12、24、31 |
+| D07 | `.env` 不在 Git，log／health 無機密，資料庫埠不對外。 | 產品 CI 檢查追蹤檔與 Compose 設定；部署維護者檢查主機 `.env` 權限、log／health 輸出及外部連線埠，保存檢查結果。 | Repo 靜態檢查不等同主機驗收；本次未執行主機檢查，未驗證。 | [PR-14](../../intents/02-principles.md#pr-14)；PDP-R06、R07；PDP-AC01、04 |
+| D08 | 七類監控運作；告警及已知風險清單更新，包含異地備份、NTP、推播狀態。 | 部署維護者逐項製造／檢視監控訊號、journald、健康頁及 email，核對已知風險；保存去識別告警與恢復證據。 | #86 有 2026-12-13 監控快照及 email 裁定，沒有 v0.7.3 逐項運作證據；本次未驗證。 | [#86 部署快照](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697)、[email 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)、[#98 異地備份裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；PDP-R24、R29～R31；PDP-AC20、25～27 |
+
+**上線後 N 週（觀察項目；週數及是否構成硬門檻待負責人確認）**
+
+| 條件 | 責任人與驗證方式 | 現況與證據狀態 | 依據／需求對照 |
+|---|---|---|---|
+| 彙整種子使用資料量、`/data` 與 `/uploads` 成長、備份／還原耗時、錯誤及告警結果，依觀察結果提出容量與維運門檻。 | 部署維護者提供去識別期間資料與運維紀錄；產品負責人檢視並決定是否增加正式門檻。不得自行設定 N 週、數值門檻或把觀察項改成既定阻擋條件。 | #86 的資料量與週成長為 NOT_RUN；N 週及硬門檻待確認，尚無觀察期資料。 | [OQ-18](../../intents/05-open-questions.md#oq-18)；[部署快照](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656179697)；PDP-Q2、PDP-AC14～16、23、25～27 |
 
 **1.0 前**
 
-| 條件 | 對應需求／AC | 現況與來源 |
-|---|---|---|
-| 保持種子上線前的安全與升級條件，持續滾動更新並依回饋改善 | PDP-R11～R17、R35；PDP-AC07～13、31 | 負責人 #109 指示採近期上線、滾動更新：[指示紀錄](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343)。 |
-| Pilot／1.0 條件：核心流程可用、正式 DOCX／PDF 可產生、重要資料可追溯、已核發報告不可靜默覆蓋、Backup／Restore 驗證、無阻擋正式使用的 Critical 問題、Pilot 必要修正完成 | PDP-R38；PDP-AC34 | 依 [VG-07 1.0.0 發布條件](../../intents/06-versioning-and-milestone-governance.md#vg-07)。工作單轉述 2026-12-15 已部署及升級至 v0.7.3 且部署端回報 OK；本次未獨立驗證，逐項證據待補。 |
-| 落實異地／異機備份及內部 NTP | PDP-R24、R31；PDP-AC20、27 | 已裁定排 0.10.x，非目前上線阻擋條件：[備份裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)、[NTP裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)。 |
-| 已核發 DOCX／PDF 封存方式 | PDP-Q4 | 仍待決議；不預設所屬版本或封存方案。 |
+| 原 DoD | 條件 | 責任人與驗證方式 | 現況與證據狀態 | 依據／需求對照 |
+|---|---|---|---|---|
+| D09 | 正式 DOCX／PDF 可產生。 | 產品負責人及報告維護者以代表性完整業務流程產生 DOCX 與 PDF，核對格式及內容一致，保存去識別樣本與檢查結果。 | 2026-12-15 v0.7.3 部署回報不包含此項證據；本次未驗證。 | [Overview](../../intents/01-overview.md)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；PDP-AC34 |
+| D10 | 已核發報告不可靜默覆蓋。 | 產品 CI 測試核發後內容不可變、更版須有明確版本／狀態；負責人檢視核發與更版紀錄。 | 2026-12-15 v0.7.3 部署回報不包含本項證據；本次未驗證。 | [Overview](../../intents/01-overview.md)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07) |
+| D11 | 備份組涵蓋已核發 DOCX／PDF；還原後，資料庫引用的報告檔逐一存在且內容相符。 | 產品／部署維護者以含已核發報告的代表性備份在隔離區還原，逐筆對照資料庫引用、檔案存在與內容摘要；記錄驗證結果。 | 原 DoD 驗收要求保留。PDP-Q4 的具體封存方案仍待裁定，不得因此刪除或視為已通過；本次未驗證。 | [PR-12](../../intents/02-principles.md#pr-12)、PDP-R19、PDP-Q4；[Review #4899711775](https://github.com/speko-tw/inspect-flow/pull/1035#discussion_r4899711775)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07) |
+| D12 | 完成異機或異地備份。 | 部署維護者驗證備份副本位於正式主機以外，並執行可還原性抽查，保存去識別目的地與驗證紀錄。 | 已裁定排入 0.10.x，非種子上線阻擋條件；1.0 前仍須完成。位置待 IT 提供；本次未驗證。 | [#98 異地備份裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；PDP-R24、PDP-AC20 |
+| D13 | 主機時間同步（NTP）完成。 | 部署維護者檢查設定的時間來源與同步狀態，保存去識別狀態輸出。 | 已裁定排入 0.10.x，非種子上線阻擋條件；1.0 前仍須完成。外聯網中斷後需改內部 NTP；本次未驗證。 | [#86 NTP 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)、[部署端更正](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7657339154)；PDP-R31、PDP-AC27 |
+| D14 | Backup／Restore 經驗證，含代表性 Pilot。 | 產品與部署維護者共同用代表性 Pilot 資料完成備份、隔離區還原、完整性／照片引用核對及升級後驗收；負責人審閱證據。 | #86 已裁定升級流程；尚無代表性 Pilot 的完整去識別證據，本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#86 流程 B/A 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)；PDP-R11～R16、R21、R25、PDP-AC07～13、17、21 |
+| D15 | 核心流程可實際使用、重要資料可追溯、沒有阻擋正式使用的已知 Critical 問題，且 Pilot 必要修正完成。 | 產品負責人依完整業務流程與 Pilot 證據檢視各項發布條件，記錄未解 Critical 問題及修正結果；未滿足 VG-07 任一條件不得判定 1.0 通過。 | 2026-12-15 v0.7.3 部署回報不是本項驗收證據；本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#109 滾動上線指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343) |
 
 ## 資料
 

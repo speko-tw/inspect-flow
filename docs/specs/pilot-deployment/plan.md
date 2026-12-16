@@ -27,7 +27,7 @@
 | T4 | 前端消費維護契約：503 `maintenance`、502／504 `upstream_unavailable` 的橫幅、暫停自動送出、依 `Retry-After` 輪詢 `health` 恢復；契約本身以 spec PDP-R15 為準，不另寫第二份 | `frontend/src/`（網路層與全域橫幅）、對應測試 | 本規格 | PDP-AC11 | #1007 |
 | T5 | 升級流程文件：隔離區演練（含開／清隔離區步驟與記錄項目）、預設流程 B、必要時流程 A、失敗回滾、維護頁契約、升級驗收清單；把現行 §5 重寫成與 spec 一致 | `docs/deployment/pilot-install.md`（第 5 節與相關排錯） | T1（引用資料報告 CLI，並接手 #955 要求的備份驗證與升級步驟改寫）、T3（引用 `release.json`） | PDP-AC07、PDP-AC08、PDP-AC09、PDP-AC10、PDP-AC12、PDP-AC13 | 待開 task |
 | T6 | 備份與還原文件：備份組範圍、RPO／RTO、驗證與 manifest、保留與輪替、還原程序與版本對應、鎖與維護旗標、已知風險（異地備份，排 0.10.x） | `docs/deployment/pilot-install.md`（第 4 節與還原段） | T2、T5（同檔，排在 T5 之後） | PDP-AC15、PDP-AC16、PDP-AC17、PDP-AC19、PDP-AC20、PDP-AC21、PDP-AC22 | 待開 task |
-| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則（只寫規則與欄位，信箱地址不進 repo）、憑證與 HSTS 過渡說明（Nginx 範例註解）、時間同步狀態、已知風險清單、三層上線條件清單（種子上線前、上線後 N 週、1.0 前）；不依賴已遺失原文，N 與硬門檻列待負責人確認 | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
+| T7 | 監控與上線檢查清單：七類最小監控集、告警 email 欄位與嚴重度規則、憑證與 HSTS 過渡說明、時間同步狀態及已知風險；清單逐項保留 D01～D15，分配到種子上線前、上線後 N 週、1.0 前且每項具責任人、驗證方法、證據狀態、依據與 PDP-R／AC 對照。N 與新增硬門檻待負責人確認；未附證據不得勾為通過 | `docs/deployment/go-live-checklist.md`（新增，暫定檔名）、`deploy/nginx/*.example`（HSTS 註解）、`docs/deployment/pilot-install.md`（上線後檢查清單加一行連結） | T3、T5、T6 | PDP-AC02、PDP-AC03、PDP-AC25、PDP-AC26、PDP-AC27、PDP-AC31、PDP-AC34 | 待開 task |
 | T8 | **選配**：官方隔離演練的 Compose override 範例（獨立 project、bind mount、另一組 port 與子網），或讓 volume 名稱可依 project 設定；取決於 spec PDP-Q6 | `deploy/`（新增範例）、`scripts/check-compose-config.py`、`docs/deployment/pilot-install.md`（演練段改引用） | T7（同檔，排在 T7 之後） | 支援 PDP-AC07（不新增 AC） | #934（待裁定是否開 task） |
 | T9 | 實機驗收與去識別紀錄（無 PR）：依 spec 逐條在正式機與隔離區驗證；紀錄貼在 #109 留言，不含主機名、網域、IP 或聯絡資料。最後一個任務沒有 PR，所以另開收尾 task 把規格改為「已完成」 | 無（證據貼 issue 留言）；收尾時改 `docs/specs/pilot-deployment/spec.md` 與 `docs/specs/README.md` 索引 | T1～T7 | PDP-AC02、PDP-AC03、PDP-AC07～PDP-AC10、PDP-AC12、PDP-AC13、PDP-AC16、PDP-AC20～PDP-AC22、PDP-AC25、PDP-AC26、PDP-AC31 | 待開 task |
 
@@ -101,7 +101,7 @@
 | PDP-AC31 | 實機：交付後依 PDP-R35 清單做免登入驗證；檢查稽核紀錄沒有測試痕跡。 |
 | PDP-AC32 | 檢視 `docs/release.md` 的檢查項，以及一次實際發版的檢查紀錄。 |
 | PDP-AC33 | 既有 `backend/tests/` 的 AUT-AC83 測試；再用 curl 對有、無代理規則的環境各送請求。 |
-| PDP-AC34 | 檢視三層上線條件清單：每條含來源、對應需求／AC、現況及證據；未驗證明確標示；N 週及未裁定硬門檻不自行定值。 |
+| PDP-AC34 | 結構檢查 D01～D15 恰各出現一次且每項只映射到一層；逐列檢視責任人、可重現驗證方法、證據狀態、來源 permalink 與 PDP-R／AC 對照。以原始 DoD 逐列核對，不以清單存在或 v0.7.3 部署端概括回報當作通過證據；無實機證據保持未驗證，N／未裁定硬門檻保持待確認；1.0 只在 VG-07 全部發布條件都有證據並由負責人驗收後通過。文件結構檢查不替代部署端 T9 驗收。 |
 
 ## 考慮過但沒採用的做法
 
