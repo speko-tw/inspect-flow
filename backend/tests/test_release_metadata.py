@@ -411,6 +411,38 @@ def test_release_range_rejects_unmarked_direct_import_dml(
         module.collect_migration_row_changes(tmp_path, {"new_revision"})
 
 
+@pytest.mark.parametrize("verb", ["DELETE", "UPDATE", "INSERT INTO"])
+@pytest.mark.parametrize("use_fstring", [False, True])
+def test_release_range_detects_escaped_sql(
+    tmp_path: Path, verb: str, use_fstring: bool
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    table_name = '"roles"'
+    sql = (
+        f"{verb} FROM {table_name} WHERE id = 1"
+        if verb == "DELETE"
+        else f"{verb} {table_name} SET name = 'new' WHERE id = 1"
+        if verb == "UPDATE"
+        else f"{verb} {table_name} (id) VALUES (1)"
+    )
+    escaped_sql = sql.replace('"', '\\"')
+    literal = f'f"{escaped_sql} {{1}}"' if use_fstring else f'"{escaped_sql}"'
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n', encoding="utf-8"
+    )
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        "import sqlalchemy as sa\ndef upgrade():\n"
+        f"    connection.execute(sa.text({literal}))\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
 def test_historic_migrations_before_policy_baseline_are_grandfathered(
     tmp_path: Path,
 ) -> None:

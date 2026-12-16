@@ -307,9 +307,14 @@ def compare_tables(
     }
 
 
-def _has_row_change_operation(tree: ast.Module, source: str) -> bool:
+def _has_row_change_operation(tree: ast.Module) -> bool:
     """判斷 migration 是否含需明確說明的資料操作。"""
-    if ROW_CHANGE_SQL.search(source):
+    sql_literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    if any(ROW_CHANGE_SQL.search(value) for value in sql_literals):
         return True
     dml_names = {"bulk_insert"}
     for node in ast.walk(tree):
@@ -379,7 +384,7 @@ def migration_row_changes(
                     f"{path}: MAY_CHANGE_ROWS must be a literal list"
                 ) from exc
     if not found_declaration:
-        if require_declaration and _has_row_change_operation(tree, source):
+        if require_declaration and _has_row_change_operation(tree):
             raise ReleaseMetadataError(
                 f"{path}: row-changing migration must declare MAY_CHANGE_ROWS"
             )
