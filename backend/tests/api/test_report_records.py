@@ -2,12 +2,14 @@
 
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 
 from app.api.v1 import report_generation as generation_api
 from app.auth.dependencies import get_db
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.db.clock import utc_now
 from app.main import create_app
 from app.models import (
     AuditLog,
@@ -29,7 +31,12 @@ from app.services.report_selection import (
     load_source_tree,
     save_report_selections,
 )
-from app.services.report_state import create_draft
+from app.services.report_state import (
+    ReportStateError,
+    VerifiedReportFiles,
+    create_draft,
+    issue_verified_report,
+)
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 from tests.services.test_report_selection import _world
 
@@ -129,6 +136,12 @@ def test_report_list_and_detail_return_report_state(db_session):
     assert payload["defaults"]["header.project.name"] == world["project"].name
     assert payload["selections"] == []
     assert payload["downloads"] == {"docx": None, "pdf": None}
+    preview_url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/preview"
+    )
+    assert client.get(f"{preview_url}.docx").status_code == 404
+    assert client.get(f"{preview_url}.pdf").status_code == 404
 
     openapi = create_app().openapi()
     paths = openapi["paths"]
@@ -440,7 +453,6 @@ def test_report_detail_marks_stale_preview(db_session):
     world = _world(db_session, user)
     world["report"].preview_stale = True
     world["report"].preview_docx_storage_key = "preview.docx"
-    world["report"].preview_pdf_storage_key = "preview.pdf"
     db_session.flush()
     client = _client(db_session, user)
 
@@ -450,6 +462,15 @@ def test_report_detail_marks_stale_preview(db_session):
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "EXPIRED"
     assert response.json()["preview_stale"] is True
+    assert response.json()["downloads"]["docx"] is not None
+    assert response.json()["downloads"]["pdf"] is None
+    assert (
+        client.get(
+            f"/api/v1/projects/{world['project'].id}/reports/"
+            f"{world['report'].id}/preview.pdf"
+        ).status_code
+        == 404
+    )
 
 
 def test_create_draft_defaults_number_and_conflict_is_field_scoped(db_session):
@@ -668,6 +689,7 @@ def test_failed_regeneration_keeps_previous_preview_downloadable(
     assert first_detail.status_code == 200, first_detail.text
     old_downloads = first_detail.json()["downloads"]
     old_report = db_session.get(Report, world["report"].id)
+    assert old_report is not None
     old_metadata = {
         "snapshot_id": old_report.snapshot_id,
         "docx_key": old_report.preview_docx_storage_key,
@@ -710,6 +732,149 @@ def test_failed_regeneration_keeps_previous_preview_downloadable(
     detail = client.get(base)
     assert detail.status_code == 200, detail.text
     assert detail.json()["status"] == "EXPIRED"
+    assert detail.json()["downloads"] == old_downloads
+    assert client.get(old_downloads["docx"]).content == old_docx
+    assert client.get(old_downloads["pdf"]).content == old_pdf
+
+
+def test_form_edit_failed_regeneration_keeps_draft_preview_downloadable(
+    db_session, monkeypatch, tmp_path
+):
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"synthetic-template",
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"old-docx"
+    )
+    conversions = 0
+
+    def convert(_docx):
+        nonlocal conversions
+        conversions += 1
+        if conversions == 1:
+            return b"%PDF-1.7\nold-preview\n%%EOF"
+        raise PdfConversionError("conversion")
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    user = create_root_user_with_company(db_session, "R3DRFOLDPREV")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    save_report_selections(
+        db_session,
+        world["report"].id,
+        user.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    db_session.commit()
+    client = _client(db_session, user)
+    base = (
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    generated = client.post(f"{base}:generate")
+    assert generated.status_code == 200, generated.text
+    previous_detail = client.get(base)
+    assert previous_detail.status_code == 200, previous_detail.text
+    old_downloads = previous_detail.json()["downloads"]
+    revision_before_edit = previous_detail.json()["form_revision"]
+    old_report = db_session.get(Report, world["report"].id)
+    assert old_report is not None
+    old_metadata = {
+        "snapshot_id": old_report.snapshot_id,
+        "docx_key": old_report.preview_docx_storage_key,
+        "pdf_key": old_report.preview_pdf_storage_key,
+        "docx_sha256": old_report.preview_docx_sha256,
+        "pdf_sha256": old_report.preview_pdf_sha256,
+        "docx_size": old_report.preview_docx_byte_size,
+        "pdf_size": old_report.preview_pdf_byte_size,
+    }
+    old_docx = client.get(old_downloads["docx"]).content
+    old_pdf = client.get(old_downloads["pdf"]).content
+
+    patched = client.patch(
+        f"{base}/form",
+        json={"name": "編輯後草稿", "text_fields": {}},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["form_revision"] == revision_before_edit + 1
+    db_session.refresh(world["report"])
+    assert world["report"].status == "DRAFT"
+    assert world["report"].preview_stale is True
+    assert world["report"].form_revision == revision_before_edit + 1
+
+    stale_detail = client.get(base)
+    assert stale_detail.status_code == 200, stale_detail.text
+    assert stale_detail.json()["status"] == "EXPIRED"
+    assert stale_detail.json()["preview_stale"] is True
+    assert stale_detail.json()["downloads"] == old_downloads
+    assert client.get(old_downloads["docx"]).content == old_docx
+    assert client.get(old_downloads["pdf"]).content == old_pdf
+
+    failed = client.post(f"{base}:generate")
+    assert failed.status_code == 503
+    db_session.expire_all()
+    refreshed = db_session.get(Report, world["report"].id)
+    assert refreshed.status == "DRAFT"
+    assert refreshed.preview_stale is True
+    assert {
+        "snapshot_id": refreshed.snapshot_id,
+        "docx_key": refreshed.preview_docx_storage_key,
+        "pdf_key": refreshed.preview_pdf_storage_key,
+        "docx_sha256": refreshed.preview_docx_sha256,
+        "pdf_sha256": refreshed.preview_pdf_sha256,
+        "docx_size": refreshed.preview_docx_byte_size,
+        "pdf_size": refreshed.preview_pdf_byte_size,
+    } == old_metadata
+    attempts = db_session.scalars(
+        select(ReportGenerationAttempt)
+        .where(ReportGenerationAttempt.report_id == refreshed.id)
+        .order_by(ReportGenerationAttempt.started_at)
+    ).all()
+    assert [attempt.status for attempt in attempts] == ["SUCCEEDED", "FAILED"]
+    assert attempts[-1].snapshot_id != refreshed.snapshot_id
+
+    failed_snapshot = db_session.get(ReportSnapshot, attempts[-1].snapshot_id)
+    assert failed_snapshot is not None
+    assert failed_snapshot.report_id == refreshed.id
+    assert failed_snapshot.form_revision == revision_before_edit + 1
+    snapshot = db_session.get(ReportSnapshot, refreshed.snapshot_id)
+    assert snapshot is not None
+    assert refreshed.preview_docx_storage_key is not None
+    assert refreshed.preview_pdf_storage_key is not None
+    assert refreshed.preview_docx_sha256 is not None
+    assert refreshed.preview_pdf_sha256 is not None
+    assert refreshed.preview_docx_byte_size is not None
+    assert refreshed.preview_pdf_byte_size is not None
+    with pytest.raises(ReportStateError):
+        issue_verified_report(
+            refreshed,
+            snapshot,
+            VerifiedReportFiles(
+                refreshed.preview_docx_storage_key,
+                refreshed.preview_pdf_storage_key,
+                refreshed.preview_docx_sha256,
+                refreshed.preview_pdf_sha256,
+                refreshed.preview_docx_byte_size,
+                refreshed.preview_pdf_byte_size,
+            ),
+            source_revision_hash=snapshot.source_revision_hash,
+            actor_id=user.id,
+            now=utc_now(),
+        )
+
+    detail = client.get(base)
+    assert detail.status_code == 200, detail.text
     assert detail.json()["downloads"] == old_downloads
     assert client.get(old_downloads["docx"]).content == old_docx
     assert client.get(old_downloads["pdf"]).content == old_pdf

@@ -21,7 +21,7 @@ from app.services.report_generation import (
     regenerate_report,
 )
 from app.services.report_selection import detect_stale_preview
-from app.services.report_state import ReportStateError
+from app.services.report_state import ReportStateError, can_read_preview
 from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-generation"])
@@ -196,7 +196,7 @@ def _preview_response(
         if extension == "docx"
         else report.preview_pdf_storage_key
     )
-    if report.status != "PENDING_ISSUE" or not key_value:
+    if not can_read_preview(report) or not key_value:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     try:
         key = UUID(key_value)

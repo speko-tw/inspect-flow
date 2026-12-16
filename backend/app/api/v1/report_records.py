@@ -29,7 +29,11 @@ from app.services.report_selection import (
     save_report_text_overrides,
     validate_report_text_overrides,
 )
-from app.services.report_state import ReportStateError, rename_document
+from app.services.report_state import (
+    ReportStateError,
+    can_read_preview,
+    rename_document,
+)
 
 router = APIRouter(tags=["report-records"])
 _DB = Depends(get_db, scope="function")
@@ -272,7 +276,7 @@ def get_project_report(
         .where(ReportSelection.report_id == report.id)
         .order_by(ReportSelection.selection_type, ReportSelection.id)
     ).all()
-    pending = report.status == "PENDING_ISSUE"
+    readable_preview = can_read_preview(report)
     base = f"/api/v1/projects/{project_id}/reports/{report.id}"
     return {
         **_summary(report, _last_attempts(db, [report.id]).get(report.id)),
@@ -295,7 +299,7 @@ def get_project_report(
         ],
         "downloads": {
             extension: f"{base}/preview.{extension}"
-            if pending and storage_key
+            if readable_preview and storage_key
             else None
             for extension, storage_key in (
                 ("docx", report.preview_docx_storage_key),

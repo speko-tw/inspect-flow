@@ -183,6 +183,13 @@ def edit_form(report: Report) -> None:
     report.preview_stale = True
 
 
+def can_read_preview(report: Report) -> bool:
+    """RPT-R12：DRAFT 或待核發只可讀取仍保留的預覽檔。"""
+    return report.status in {"DRAFT", "PENDING_ISSUE"} and bool(
+        report.preview_docx_storage_key or report.preview_pdf_storage_key
+    )
+
+
 def mark_source_changed(report: Report) -> None:
     """RPT-R16：來源異動不改已核發歷史；待核發仍可直接重產。"""
     if report.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}:
