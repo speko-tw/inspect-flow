@@ -22,6 +22,18 @@ down_revision: str | Sequence[str] | None = "b1034c0a1d2e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+MAY_CHANGE_ROWS = [
+    {
+        "table": "roles",
+        "reason": "更新符合條件的既有預設角色時間與操作者",
+    },
+    {
+        "table": "role_permissions",
+        "reason": "補入符合舊權限快照的角色權限列",
+    },
+    {"table": "audit_logs", "reason": "逐角色新增權限變更稽核列"},
+]
+
 _PROJECT_ENGINEER_C13 = frozenset(
     {
         "project_member.manage",

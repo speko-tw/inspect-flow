@@ -11,6 +11,10 @@ down_revision: str | Sequence[str] | None = "a64b82e1f309"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+MAY_CHANGE_ROWS = [
+    {"table": "companies", "reason": "回填既有公司的 work_scope"},
+]
+
 
 def upgrade() -> None:
     """依公司關聯與既有排序回填名稱，再移除舊表。"""
