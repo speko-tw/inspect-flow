@@ -196,11 +196,7 @@ def _preview_response(
         if extension == "docx"
         else report.preview_pdf_storage_key
     )
-    if (
-        report.status != "PENDING_ISSUE"
-        or report.preview_stale
-        or not key_value
-    ):
+    if report.status != "PENDING_ISSUE" or not key_value:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     try:
         key = UUID(key_value)

@@ -52,6 +52,7 @@ from app.services.report_selection import (
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
+    _check_template,
     _lock_project,
     complete_preview,
     create_draft,
@@ -64,6 +65,7 @@ from app.services.report_templates import (
     activate_template_version,
     create_template_version,
     read_global_template_docx,
+    read_project_template_docx,
 )
 from app.services.report_view_model import build_report_view_model
 from app.storage import Storage
@@ -624,6 +626,7 @@ def _generate_in_slot(
     report_id: UUID | None = None,
 ) -> dict[str, object] | GenerationFailure:
     now = utc_now()
+    template_project_id: UUID | None = None
     if report_id is None:
         try:
             template_version = _demo_template(db, storage, actor_id)
@@ -655,11 +658,12 @@ def _generate_in_slot(
         )
         if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
             raise ReportStateError("INVALID_STATE")
-        template_version = db.get(
-            ReportTemplateVersion, report.template_version_id
+        template_version = _check_template(
+            db, report.template_version_id, project_id
         )
-        if template_version is None:
-            raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+        template = db.get(ReportTemplate, template_version.template_id)
+        assert template is not None
+        template_project_id = template.project_id
         origin_status = report.status
     attempt = ReportGenerationAttempt(
         report_id=report.id,
@@ -703,7 +707,6 @@ def _generate_in_slot(
             )
             db.add(snapshot)
             db.flush()
-            report.snapshot_id = snapshot.id
             attempt.snapshot_id = snapshot.id
     except Exception as exc:
         error_code = (
@@ -741,12 +744,21 @@ def _generate_in_slot(
 
     generated_keys: list[UUID] = []
     try:
-        template_docx = read_global_template_docx(
-            db,
-            storage,
-            template_id=template_id,
-            version_id=template_version_id,
-        )
+        if template_project_id is None:
+            template_docx = read_global_template_docx(
+                db,
+                storage,
+                template_id=template_id,
+                version_id=template_version_id,
+            )
+        else:
+            template_docx = read_project_template_docx(
+                db,
+                storage,
+                project_id=project_id,
+                template_id=template_id,
+                version_id=template_version_id,
+            )
         # 結束讀取用的交易；此時佇列尚空，不會誤清任何待清理檔案。
         db.commit()
         photo_bytes = _read_photos(storage, view_model)

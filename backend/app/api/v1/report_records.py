@@ -295,7 +295,7 @@ def get_project_report(
         ],
         "downloads": {
             extension: f"{base}/preview.{extension}"
-            if pending and storage_key and not report.preview_stale
+            if pending and storage_key
             else None
             for extension, storage_key in (
                 ("docx", report.preview_docx_storage_key),

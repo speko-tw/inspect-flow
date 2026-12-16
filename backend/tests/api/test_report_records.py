@@ -13,6 +13,7 @@ from app.models import (
     AuditLog,
     ProjectMember,
     ProjectMemberRole,
+    Report,
     ReportGenerationAttempt,
     ReportSelection,
     ReportSnapshot,
@@ -607,9 +608,111 @@ def test_regenerate_keeps_report_and_form_revision(
     stale = client.get(base)
     assert stale.status_code == 200, stale.text
     assert stale.json()["status"] == "EXPIRED"
-    assert stale.json()["downloads"] == {"docx": None, "pdf": None}
-    assert client.get(f"{base}/preview.docx").status_code == 404
-    assert client.get(f"{base}/preview.pdf").status_code == 404
+    assert stale.json()["preview_stale"] is True
+    assert stale.json()["downloads"] == detail.json()["downloads"]
+    assert client.get(f"{base}/preview.docx").content == b"synthetic-docx"
+    assert (
+        client.get(f"{base}/preview.pdf").content
+        == b"%PDF-1.7\nsynthetic\n%%EOF"
+    )
+
+
+def test_failed_regeneration_keeps_previous_preview_downloadable(
+    db_session, monkeypatch, tmp_path
+):
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"synthetic-template",
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"old-docx"
+    )
+    conversions = 0
+
+    def convert(_docx):
+        nonlocal conversions
+        conversions += 1
+        if conversions == 1:
+            return b"%PDF-1.7\nold-preview\n%%EOF"
+        raise PdfConversionError("conversion")
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    user = create_root_user_with_company(db_session, "R3OLDPREVIEW")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    save_report_selections(
+        db_session,
+        world["report"].id,
+        user.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    db_session.commit()
+    client = _client(db_session, user)
+    base = (
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    generated = client.post(f"{base}:generate")
+    assert generated.status_code == 200, generated.text
+    first_detail = client.get(base)
+    assert first_detail.status_code == 200, first_detail.text
+    old_downloads = first_detail.json()["downloads"]
+    old_report = db_session.get(Report, world["report"].id)
+    old_metadata = {
+        "snapshot_id": old_report.snapshot_id,
+        "docx_key": old_report.preview_docx_storage_key,
+        "pdf_key": old_report.preview_pdf_storage_key,
+        "docx_sha256": old_report.preview_docx_sha256,
+        "pdf_sha256": old_report.preview_pdf_sha256,
+        "docx_size": old_report.preview_docx_byte_size,
+        "pdf_size": old_report.preview_pdf_byte_size,
+    }
+    old_docx = client.get(old_downloads["docx"]).content
+    old_pdf = client.get(old_downloads["pdf"]).content
+    assert old_docx == b"old-docx"
+    assert old_pdf == b"%PDF-1.7\nold-preview\n%%EOF"
+
+    world["result"].comment = "來源變更後重產失敗，保留前次檔案"
+    db_session.commit()
+    failed = client.post(f"{base}:generate")
+    assert failed.status_code == 503
+    db_session.expire_all()
+    refreshed = db_session.get(Report, world["report"].id)
+    assert refreshed.status == "PENDING_ISSUE"
+    assert refreshed.preview_stale is True
+    assert {
+        "snapshot_id": refreshed.snapshot_id,
+        "docx_key": refreshed.preview_docx_storage_key,
+        "pdf_key": refreshed.preview_pdf_storage_key,
+        "docx_sha256": refreshed.preview_docx_sha256,
+        "pdf_sha256": refreshed.preview_pdf_sha256,
+        "docx_size": refreshed.preview_docx_byte_size,
+        "pdf_size": refreshed.preview_pdf_byte_size,
+    } == old_metadata
+    attempts = db_session.scalars(
+        select(ReportGenerationAttempt)
+        .where(ReportGenerationAttempt.report_id == refreshed.id)
+        .order_by(ReportGenerationAttempt.started_at)
+    ).all()
+    assert [attempt.status for attempt in attempts] == ["SUCCEEDED", "FAILED"]
+    assert attempts[-1].snapshot_id != refreshed.snapshot_id
+
+    detail = client.get(base)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "EXPIRED"
+    assert detail.json()["downloads"] == old_downloads
+    assert client.get(old_downloads["docx"]).content == old_docx
+    assert client.get(old_downloads["pdf"]).content == old_pdf
 
 
 def test_regenerate_failure_keeps_report_retryable(

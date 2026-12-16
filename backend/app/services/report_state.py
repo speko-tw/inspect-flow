@@ -254,7 +254,9 @@ def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
     return series
 
 
-def _check_template(session: Session, version_id: UUID, project_id: UUID):
+def _check_template(
+    session: Session, version_id: UUID, project_id: UUID
+) -> ReportTemplateVersion:
     version = session.get(ReportTemplateVersion, version_id)
     template = (
         session.get(ReportTemplate, version.template_id) if version else None
@@ -265,6 +267,8 @@ def _check_template(session: Session, version_id: UUID, project_id: UUID):
         or template.active_version_id != version_id
     ):
         raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    assert version is not None
+    return version
 
 
 def create_draft(
