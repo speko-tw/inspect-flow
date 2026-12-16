@@ -82,10 +82,10 @@ type Props = {
   /** 以 clientKey／id 而非索引組錯誤 key，避免刪除項次後錯誤錯位。 */
   stablePointErrorKeys?: boolean
   /**
-   * TPL-R18：伺服器回報的欄位錯誤要讓所有出錯項次的卡片展開，
-   * 不只展開取得焦點的那一張；專案內直接新增選用，其他頁維持原行為。
+   * TPL-R18／TPL-R22：以 422 事件的遞增 id 與錯誤 key 快照展開所有
+   * 錯誤項次；輸入期間即時驗證不得改變卡片展開狀態。
    */
-  expandPointsWithErrors?: boolean
+  expandPointsWithErrors?: { id: number; keys: string[] }
   /** TPL-AC36：由建議頁選擇初始展開項次；null 表示全部收合。 */
   initialOpenPoint?: number | null
   /** T19 才傳入重排操作；正式範本與結構鎖定流程不受影響。 */
@@ -137,7 +137,7 @@ export function TemplateItemEditor({
   cancelState,
   stablePointErrorKeys = false,
   initialOpenPoint = 0,
-  expandPointsWithErrors = false,
+  expandPointsWithErrors,
   movePoint,
   moveField,
 }: Props) {
@@ -230,17 +230,20 @@ export function TemplateItemEditor({
     field.focus()
     completedFocusRequest.current = focusRequest.id
   }, [draftPoints, errorOpen, focusRequest, stablePointErrorKeys])
-  // errors 物件每次 render 都是新的，改用錯誤 key 的字串判斷「錯誤集合
-  // 有沒有變」；變了才在 render 期間調整展開狀態（React 建議的寫法，
-  // 避免在 effect 內 setState）。只增不減，使用者手動收合仍然有效。
-  const errorKeySignature = Object.keys(errors).sort().join('\n')
-  const [seenErrorSignature, setSeenErrorSignature] = useState('')
-  if (expandPointsWithErrors && seenErrorSignature !== errorKeySignature) {
-    setSeenErrorSignature(errorKeySignature)
-    const keys = errorKeySignature.split('\n')
+  // 422 事件快照只在新儲存失敗時展開；輸入時即時驗證不改變手風琴狀態。
+  const [seenExpansionRequestId, setSeenExpansionRequestId] = useState<
+    number | null
+  >(null)
+  if (
+    expandPointsWithErrors &&
+    seenExpansionRequestId !== expandPointsWithErrors.id
+  ) {
+    setSeenExpansionRequestId(expandPointsWithErrors.id)
     const withErrors = (draftPoints ?? []).flatMap((point, index) => {
       const prefix = `point:${errorIdentity(point, index, stablePointErrorKeys)}:`
-      return keys.some((key) => key.startsWith(prefix)) ? [index] : []
+      return expandPointsWithErrors.keys.some((key) => key.startsWith(prefix))
+        ? [index]
+        : []
     })
     if (withErrors.length > 0) {
       setErrorOpen((current) => new Set([...current, ...withErrors]))
