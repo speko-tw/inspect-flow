@@ -48,6 +48,12 @@ export function currentUserFixture(
     department: null,
     location: null,
     employee_no: null,
+    extension_1: null,
+    extension_2: null,
+    mobile: null,
+    line_id: null,
+    wechat_id: null,
+    responsibilities: null,
     ...overrides,
   }
 }

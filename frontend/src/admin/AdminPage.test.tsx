@@ -1854,10 +1854,12 @@ describe('admin user and company pages', () => {
     const activation = basic.getByRole('region', { name: '操作確認' })
     await waitFor(() =>
       expect(
-        within(activation).getByRole('button', { name: '確認' }),
+        within(activation).getByRole('button', { name: '確認啟用帳號' }),
       ).toBeEnabled(),
     )
-    fireEvent.click(within(activation).getByRole('button', { name: '確認' }))
+    fireEvent.click(
+      within(activation).getByRole('button', { name: '確認啟用帳號' }),
+    )
     await waitFor(() => {
       expect(basic.getByText('啟用中', { selector: 'dd' })).toBeInTheDocument()
     })

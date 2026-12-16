@@ -1087,7 +1087,7 @@ export default function UsersPage({
                           ? '確認重設'
                           : pendingAction.kind === 'deactivate'
                             ? '確認停用帳號'
-                            : '確認'
+                            : '確認啟用帳號'
                       }
                       label="操作確認"
                       onCancel={cancelPendingAction}

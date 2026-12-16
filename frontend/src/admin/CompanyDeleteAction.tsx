@@ -149,7 +149,7 @@ export function CompanyDeleteAction({
                         variant="secondary"
                         onClick={() => void loadImpact()}
                       >
-                        重試載入摘要
+                        重新載入摘要
                       </Button>
                     </>
                   )}

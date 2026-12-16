@@ -238,7 +238,7 @@ export function PersonLifecycleActions({
                     type="button"
                     variant="secondary"
                   >
-                    重試載入摘要
+                    重新載入摘要
                   </Button>
                 </>
               )}

@@ -294,7 +294,7 @@ describe('角色表單未儲存導覽防護', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
     expect(
-      await screen.findByRole('heading', { name: '公司管理' }),
+      await screen.findByRole('heading', { name: '人員與公司' }),
     ).toBeInTheDocument()
   })
 

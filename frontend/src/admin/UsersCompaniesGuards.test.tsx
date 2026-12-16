@@ -1529,7 +1529,7 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
   }
 
   function confirmButton(box: HTMLElement) {
-    return within(box).getByRole('button', { name: '確認' })
+    return within(box).getByRole('button', { name: '確認啟用帳號' })
   }
 
   it('停用是紅色', async () => {

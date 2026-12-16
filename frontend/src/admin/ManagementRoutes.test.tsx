@@ -109,7 +109,7 @@ describe('P2 人員管理路由', () => {
   })
 
   it.each([
-    ['/companies', '公司管理'],
+    ['/companies', '人員與公司'],
     ['/companies/new', '新增公司'],
     ['/companies/c1', '甲公司'],
   ])('people manager 可由 MemberAdminShell 直開 %s', async (path, heading) => {
@@ -784,7 +784,7 @@ it.each(['roles', 'companies'])(
     )
     expect(
       await screen.findByRole('heading', {
-        name: kind === 'roles' ? '專案角色' : '公司管理',
+        name: kind === 'roles' ? '專案角色' : '人員與公司',
         level: 1,
       }),
     ).toBeVisible()

@@ -203,7 +203,7 @@ describe('PersonLifecycleActions', () => {
     const submit = screen.getByRole('button', { name: '永久刪除人員' })
     fireEvent.change(confirmation, { target: { value: activeUser.username } })
     expect(submit).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '重試載入摘要' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入摘要' }))
     expect(await screen.findByLabelText('刪除影響摘要')).toBeVisible()
     expect(submit).toBeEnabled()
     expect(fetchMock).toHaveBeenCalledTimes(2)

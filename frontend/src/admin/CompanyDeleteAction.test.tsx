@@ -190,7 +190,7 @@ describe('CompanyDeleteAction', () => {
       target: { value: '示範公司' },
     })
     expect(submit).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '重試載入摘要' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入摘要' }))
     expect(await screen.findByLabelText('刪除影響摘要')).toBeVisible()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
