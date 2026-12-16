@@ -267,7 +267,8 @@ try {
   const taskUrl = page.url()
   await checkFieldFeedback()
   await page.getByRole('button', { name: /檢查並完成/ }).click()
-  await page.getByRole('button', { name: '確認完成任務', exact: true }).click()
+  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
+  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
   const completed = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&

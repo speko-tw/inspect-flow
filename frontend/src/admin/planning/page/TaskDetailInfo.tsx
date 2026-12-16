@@ -22,6 +22,7 @@ export function TaskDetailInfo({
   view,
   editSection,
   planName,
+  plannedCompletionDate,
   planPath,
   planArchived,
   headingRef,
@@ -31,6 +32,7 @@ export function TaskDetailInfo({
   view: PlanningView
   editSection: EditSection
   planName: string
+  plannedCompletionDate: string | null
   planPath: string
   planArchived: boolean
   headingRef: Ref<HTMLHeadingElement>
@@ -55,6 +57,9 @@ export function TaskDetailInfo({
         </h2>
       )}
       {view === 'task' && <TaskResultSummary task={task} />}
+      {view === 'task' && (
+        <p>預定查完日：{plannedCompletionDate ?? '未設日期'}</p>
+      )}
       {readOnlyBlockers}
       {(view === 'task' || editSection === 'location') && task.zone && (
         <p>分區：{task.zone.name}</p>

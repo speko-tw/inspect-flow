@@ -320,3 +320,41 @@ body .field-shell.field-redesign {
     padding-inline: var(--space-4);
   }
 }
+
+/* 漸層在深色品牌列不夠明顯，固定箭頭讓手機使用者看見可滑動方向。
+ * 提示放在捲動區外，才不會隨內容滑走或增加導覽的 scrollWidth。 */
+.app-header-nav-wrap {
+  position: relative;
+  min-width: 0;
+}
+.app-header-nav-wrap::before,
+.app-header-nav-wrap::after {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  display: none;
+  align-items: center;
+  width: 24px;
+  background: var(--color-brand-primary);
+  color: var(--color-brand-accent);
+  font-size: var(--font-size-body);
+  pointer-events: none;
+}
+.app-header-nav-wrap:has([data-more-start])::before {
+  content: '‹';
+  inset-inline-start: 0;
+  display: flex;
+  justify-content: flex-start;
+}
+.app-header-nav-wrap:has([data-more-end])::after {
+  content: '›';
+  inset-inline-end: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 40rem) {
+  .app-header-nav-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
