@@ -316,6 +316,23 @@ def _has_row_change_operation(tree: ast.Module) -> bool:
     ]
     if any(ROW_CHANGE_SQL.search(value) for value in sql_literals):
         return True
+    dml_prefix = re.compile(
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        if not any(
+            isinstance(value, ast.FormattedValue) for value in node.values
+        ):
+            continue
+        fixed = "".join(
+            value.value
+            for value in node.values
+            if isinstance(value, ast.Constant) and isinstance(value.value, str)
+        )
+        if dml_prefix.search(fixed):
+            return True
     dml_names = {"bulk_insert"}
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
@@ -343,6 +360,28 @@ def _has_row_change_operation(tree: ast.Module) -> bool:
             ):
                 return True
     return False
+
+
+def _unknown_sql_table_line(tree: ast.Module) -> int | None:
+    """回傳表名經插值且無法靜態解析之 SQL 的行號。"""
+    dml_prefix = re.compile(
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        if not any(
+            isinstance(value, ast.FormattedValue) for value in node.values
+        ):
+            continue
+        fixed = "".join(
+            value.value
+            for value in node.values
+            if isinstance(value, ast.Constant) and isinstance(value.value, str)
+        )
+        if dml_prefix.search(fixed):
+            return node.lineno
+    return None
 
 
 def migration_row_changes(
@@ -384,9 +423,18 @@ def migration_row_changes(
                     f"{path}: MAY_CHANGE_ROWS must be a literal list"
                 ) from exc
     if not found_declaration:
+        unknown_sql_line = _unknown_sql_table_line(tree)
+        if require_declaration and unknown_sql_line is not None:
+            raise ReleaseMetadataError(
+                f"{path}:{unknown_sql_line}: SQL table is unknown; "
+                "cannot be "
+                "statically resolved; manually declare MAY_CHANGE_ROWS"
+            )
         if require_declaration and _has_row_change_operation(tree):
             raise ReleaseMetadataError(
-                f"{path}: row-changing migration must declare MAY_CHANGE_ROWS"
+                f"{path}: row-changing migration must declare MAY_CHANGE_ROWS "
+                "(manually declare tables for SQL with interpolated "
+                "table names)"
             )
         return []
     if not isinstance(declaration, list):

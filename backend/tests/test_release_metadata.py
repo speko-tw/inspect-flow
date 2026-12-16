@@ -443,6 +443,49 @@ def test_release_range_detects_escaped_sql(
         module.collect_migration_row_changes(tmp_path, {"new_revision"})
 
 
+@pytest.mark.parametrize("verb", ["DELETE FROM", "UPDATE", "INSERT INTO"])
+@pytest.mark.parametrize("declared", [False, True])
+def test_release_range_detects_interpolated_table_names(
+    tmp_path: Path, verb: str, declared: bool
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    declaration = (
+        'MAY_CHANGE_ROWS = [{"table": "roles", "reason": "test"}]\n'
+        if declared
+        else ""
+    )
+    sql = f'f"{verb} {{table}} WHERE id = 1"'
+    source = (
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        f"{declaration}"
+        "import sqlalchemy as sa\n"
+        "def upgrade():\n"
+        '    table = "roles"\n'
+        f"    connection.execute(sa.text({sql}))\n"
+    )
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n', encoding="utf-8"
+    )
+    path = versions / "new.py"
+    path.write_text(source, encoding="utf-8")
+    if declared:
+        assert module.collect_migration_row_changes(
+            tmp_path, {"new_revision"}
+        ) == [{"table": "roles", "reason": "test"}]
+    else:
+        with pytest.raises(
+            module.ReleaseMetadataError,
+            match=(
+                r"new\.py:6: SQL table is unknown.*"
+                r"manually declare MAY_CHANGE_ROWS"
+            ),
+        ):
+            module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
 def test_historic_migrations_before_policy_baseline_are_grandfathered(
     tmp_path: Path,
 ) -> None:
