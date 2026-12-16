@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
@@ -264,14 +264,20 @@ def _assert_report_generation_failure(
         assert report.status == "DRAFT"
         assert report.preview_docx_storage_key is None
         assert report.preview_pdf_storage_key is None
+        assert report.snapshot_id is None
         assert attempt.status == "FAILED"
         assert attempt.error_code == error_code
         if snapshot_expected:
-            assert report.snapshot_id is not None
-            assert attempt.snapshot_id == report.snapshot_id
-            assert verify.get(ReportSnapshot, report.snapshot_id) is not None
+            assert attempt.snapshot_id is not None
+            snapshot = verify.get(ReportSnapshot, attempt.snapshot_id)
+            assert snapshot is not None
+            assert snapshot.report_id == report.id
+            assert snapshot.form_revision == report.form_revision
+            assert snapshot.data_snapshot_json
+            assert snapshot.snapshot_sha256 == generation._snapshot_hash(
+                snapshot.data_snapshot_json
+            )
         else:
-            assert report.snapshot_id is None
             assert attempt.snapshot_id is None
             assert (
                 verify.scalar(
@@ -438,6 +444,118 @@ def test_pdf_and_delete_failure_persist_on_database_backend(
     assert str(orphan_key) in caplog.text
     assert (storage_root / str(orphan_key)).is_file()
     assert set(storage.iter_keys()) == set(saved_keys)
+
+
+def test_failed_regeneration_preserves_previous_snapshot_on_database_backend(
+    world, tmp_path, monkeypatch
+):
+    session, actor, *_ = world
+    selections = _report_generation_world(session, actor)
+    project_id = selections["project"].id
+    storage = LocalStorage(tmp_path / "uploads")
+    monkeypatch.setattr(
+        audit_service, "get_current_operator", lambda _session: actor
+    )
+    monkeypatch.setattr(
+        generation, "render_report", lambda *args, **kwargs: b"preview-docx"
+    )
+    conversion_count = 0
+
+    def convert(_docx):
+        nonlocal conversion_count
+        conversion_count += 1
+        if conversion_count == 2:
+            raise OSError("synthetic regeneration conversion failure")
+        return b"%PDF-1.7\nfirst-preview\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    created = generation.generate_report(
+        session,
+        storage,
+        project_id=project_id,
+        actor_id=actor.id,
+        selections=_report_generation_selections(selections),
+    )
+    assert isinstance(created, dict)
+    report_id = created["report_id"]
+    assert isinstance(report_id, UUID)
+    session.commit()
+
+    with Session(session.get_bind()) as verify:
+        previous = verify.get(Report, report_id)
+        assert previous is not None
+        previous_snapshot_id = previous.snapshot_id
+        previous_keys = (
+            previous.preview_docx_storage_key,
+            previous.preview_pdf_storage_key,
+        )
+        previous_hashes = (
+            previous.preview_docx_sha256,
+            previous.preview_pdf_sha256,
+        )
+        previous_sizes = (
+            previous.preview_docx_byte_size,
+            previous.preview_pdf_byte_size,
+        )
+        with storage.open(UUID(previous_keys[0])) as docx_file:
+            old_docx = docx_file.read()
+        with storage.open(UUID(previous_keys[1])) as pdf_file:
+            old_pdf = pdf_file.read()
+
+    failed = generation.regenerate_report(
+        session,
+        storage,
+        project_id=project_id,
+        report_id=report_id,
+        actor_id=actor.id,
+    )
+    assert isinstance(failed, generation.GenerationFailure)
+    assert failed.status_code == 503
+    session.commit()
+
+    with Session(session.get_bind()) as verify:
+        report = verify.get(Report, report_id)
+        assert report is not None
+        assert report.status == "PENDING_ISSUE"
+        assert report.preview_stale is True
+        assert report.snapshot_id == previous_snapshot_id
+        assert (
+            report.preview_docx_storage_key,
+            report.preview_pdf_storage_key,
+        ) == previous_keys
+        assert (
+            report.preview_docx_sha256,
+            report.preview_pdf_sha256,
+        ) == previous_hashes
+        assert (
+            report.preview_docx_byte_size,
+            report.preview_pdf_byte_size,
+        ) == previous_sizes
+        attempts = verify.scalars(
+            select(ReportGenerationAttempt)
+            .where(ReportGenerationAttempt.report_id == report_id)
+            .order_by(ReportGenerationAttempt.started_at)
+        ).all()
+        assert [attempt.status for attempt in attempts] == [
+            "SUCCEEDED",
+            "FAILED",
+        ]
+        failed_attempt = attempts[-1]
+        assert failed_attempt.snapshot_id is not None
+        assert failed_attempt.snapshot_id != report.snapshot_id
+        failed_snapshot = verify.get(
+            ReportSnapshot, failed_attempt.snapshot_id
+        )
+        assert failed_snapshot is not None
+        assert failed_snapshot.report_id == report.id
+        assert failed_snapshot.data_snapshot_json
+        assert failed_snapshot.snapshot_sha256 == generation._snapshot_hash(
+            failed_snapshot.data_snapshot_json
+        )
+        with storage.open(UUID(previous_keys[0])) as docx_file:
+            assert docx_file.read() == old_docx
+        with storage.open(UUID(previous_keys[1])) as pdf_file:
+            assert pdf_file.read() == old_pdf
 
 
 def _photo(world, report):
