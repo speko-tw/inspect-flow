@@ -298,9 +298,6 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
             referenced_project_count: joined ? 1 : 0,
             incomplete_assignment_count: 0,
             sole_project_manager: false,
-            visible_projects: joined
-              ? [{ id: 'project-1', name: '示範專案' }]
-              : [],
           })
         if (
           url.pathname === '/api/v1/users/new-person' &&
@@ -409,6 +406,9 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: '永久刪除人員' }))
 
     expect(await screen.findByText('已刪除人員')).toBeVisible()
+    expect(
+      await screen.findByText('人員已刪除，既有工程紀錄仍會保留。'),
+    ).toBeVisible()
     expect(screen.getByTestId('current-location')).toHaveTextContent(
       '/accounts',
     )

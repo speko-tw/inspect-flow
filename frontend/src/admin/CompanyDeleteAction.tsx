@@ -2,14 +2,13 @@ import { useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Notice } from '../ui/Notice'
-import { request, managementErrorMessage, type Company } from './api'
-
-type DeletionImpact = {
-  referenced_project_count: number
-  incomplete_assignment_count: number
-  sole_project_manager: boolean
-  visible_projects: Array<{ id: string; name: string }>
-}
+import { managementErrorMessage, type Company } from './api'
+import {
+  deleteCompany,
+  getCompanyDeleteImpact,
+  type CompanyDeleteImpact,
+  type CompanyDeleteResponse,
+} from './lifecycleApi'
 
 /** DOM-R75：永久退場前要求停用狀態與公司名稱確認。 */
 export function CompanyDeleteAction({
@@ -22,7 +21,7 @@ export function CompanyDeleteAction({
 }: {
   company: Company
   disabled?: boolean
-  onDeleted: () => void
+  onDeleted: (result: CompanyDeleteResponse) => void
   compact?: boolean
   requireEmptyPeople?: boolean
   peopleCount?: number
@@ -33,7 +32,7 @@ export function CompanyDeleteAction({
   const [error, setError] = useState('')
   const [impactState, setImpactState] = useState<{
     companyId: string
-    value: DeletionImpact
+    value: CompanyDeleteImpact
   } | null>(null)
   const [impactErrorState, setImpactErrorState] = useState<{
     companyId: string
@@ -60,9 +59,7 @@ export function CompanyDeleteAction({
     setImpactLoading(true)
     setImpactErrorState(null)
     try {
-      const result = await request<DeletionImpact>(
-        `/companies/${encodeURIComponent(company.id)}/delete-impact`,
-      )
+      const result = await getCompanyDeleteImpact(company.id)
       if (requestId === impactRequestId.current)
         setImpactState({ companyId: company.id, value: result })
     } catch (caught) {
@@ -84,17 +81,17 @@ export function CompanyDeleteAction({
       company.is_active ||
       confirmation !== company.name ||
       busy ||
-      !impact
+      !impact ||
+      impact.employee_count !== 0
     )
       return
     setBusy(true)
     setError('')
     try {
-      await request<void>(`/companies/${encodeURIComponent(company.id)}`, {
-        method: 'DELETE',
-        body: JSON.stringify({ confirmation_name: confirmation }),
+      const result = await deleteCompany(company.id, {
+        confirmation_name: confirmation,
       })
-      onDeleted()
+      onDeleted(result)
     } catch (caught) {
       setError(managementErrorMessage(caught))
     } finally {
@@ -113,10 +110,7 @@ export function CompanyDeleteAction({
     >
       <div>
         {compact ? <h3>永久刪除公司</h3> : <h2>永久刪除公司</h2>}
-        <p>
-          既有工程紀錄與已核發報告仍會保留。被引用的公司會以「（已刪除）」
-          顯示；未被引用且符合條件的公司才會實體刪除。
-        </p>
+        <p>刪除後的處理結果會依系統實際保留的紀錄判定，並在完成後明確顯示。</p>
         {company.is_active ? (
           <p className="field-hint">請先停用公司，再進行永久刪除。</p>
         ) : requireEmptyPeople && peopleCount === undefined ? (
@@ -161,20 +155,21 @@ export function CompanyDeleteAction({
                   )}
                   {impact && (
                     <div aria-label="刪除影響摘要">
-                      <p>引用專案：{impact.referenced_project_count}</p>
-                      <p>未完成指派：{impact.incomplete_assignment_count}</p>
+                      <p>旗下人員：{impact.employee_count}</p>
+                      {impact.employee_count > 0 && (
+                        <p role="alert">
+                          全量盤點仍有 {impact.employee_count}{' '}
+                          位旗下人員，請先移轉後再刪除公司。
+                        </p>
+                      )}
+                      <p>報告映射專案：{impact.report_project_count}</p>
+                      <p>未完成指派：{impact.unfinished_assignments}</p>
                       <p>
                         {impact.sole_project_manager
                           ? '刪除後有專案將沒有專案經理。'
                           : '不會使專案失去唯一專案經理。'}
                       </p>
-                      {impact.visible_projects.length > 0 && (
-                        <ul>
-                          {impact.visible_projects.map((project) => (
-                            <li key={project.id}>{project.name}</li>
-                          ))}
-                        </ul>
-                      )}
+                      <p>目前引用記錄：{impact.reference_count}</p>
                     </div>
                   )}
                 </div>
@@ -194,7 +189,8 @@ export function CompanyDeleteAction({
                     disabled ||
                     busy ||
                     confirmation !== company.name ||
-                    !impact
+                    !impact ||
+                    impact.employee_count !== 0
                   }
                   type="submit"
                   variant="dangerConfirm"

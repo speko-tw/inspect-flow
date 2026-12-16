@@ -12,7 +12,11 @@ const api = vi.hoisted(() => ({
   ),
   setUserManagementRights: vi.fn(),
 }))
-const viewer = vi.hoisted(() => ({ isAdmin: true, id: 'admin-1' }))
+const viewer = vi.hoisted(() => ({
+  isAdmin: true,
+  canManagePeople: false,
+  id: 'admin-1',
+}))
 
 vi.mock('../api', () => ({
   ManagementApiError: class ManagementApiError extends Error {
@@ -30,7 +34,15 @@ vi.mock('../api', () => ({
 
 vi.mock('../../auth/useCurrentUser', () => ({
   useCurrentUser: () => ({
-    user: { id: viewer.id, is_admin: viewer.isAdmin },
+    user: {
+      id: viewer.id,
+      is_admin: viewer.isAdmin,
+      management_rights: {
+        people: viewer.canManagePeople,
+        all_projects: false,
+        templates: false,
+      },
+    },
   }),
 }))
 
@@ -65,6 +77,7 @@ const person: UserDetail = {
 describe('PersonGovernanceDetails', () => {
   beforeEach(() => {
     viewer.isAdmin = true
+    viewer.canManagePeople = false
     viewer.id = 'admin-1'
     api.getUserParticipatingProjects.mockReset().mockResolvedValue([
       {
@@ -122,19 +135,31 @@ describe('PersonGovernanceDetails', () => {
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
   })
 
-  it('does not request project names or expose grants to a people manager', async () => {
+  it('shows a people manager read-only rights without private API calls', async () => {
     viewer.isAdmin = false
+    viewer.canManagePeople = true
     render(<PersonGovernanceDetails user={person} />)
 
-    expect(
-      await screen.findByText('只有系統管理員能查看或修改此人的管理權。'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('人員管理')).toBeVisible()
     expect(
       screen.queryByRole('heading', { name: '參與專案與角色' }),
     ).toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByRole('button', { name: '儲存管理權' })).toBeNull()
     expect(api.getUserParticipatingProjects).not.toHaveBeenCalled()
+    expect(api.getUserManagementRights).not.toHaveBeenCalled()
+    expect(api.setUserManagementRights).not.toHaveBeenCalled()
+  })
+
+  it('does not show other people rights to a normal user', () => {
+    viewer.isAdmin = false
+    viewer.canManagePeople = false
+    render(<PersonGovernanceDetails user={person} />)
+
+    expect(
+      screen.getByText('只有系統管理員可以授予或收回管理權。'),
+    ).toBeVisible()
+    expect(screen.queryByText('人員管理')).toBeNull()
     expect(api.getUserManagementRights).not.toHaveBeenCalled()
   })
 

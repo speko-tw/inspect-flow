@@ -2,27 +2,13 @@ import { useId, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
 import { Notice } from '../../ui/Notice'
+import { ManagementApiError, managementErrorMessage, type User } from '../api'
 import {
-  ManagementApiError,
-  managementErrorMessage,
-  request,
-  type User,
-} from '../api'
-
-type UserDeleteImpact = {
-  referenced_project_count: number
-  incomplete_assignment_count: number
-  sole_project_manager: boolean
-  visible_projects: Array<{ id: string; name: string }>
-}
-
-type DeleteUserResponse = {
-  id: string
-  deleted: true
-  permanently_disabled: true
-  display_name: '已刪除人員'
-  physically_deleted: boolean
-}
+  deleteUser,
+  getUserDeleteImpact,
+  type UserDeleteImpact,
+  type UserDeleteResponse,
+} from '../lifecycleApi'
 
 type PendingUserAction = 'deactivate' | 'activate' | 'reset'
 
@@ -80,7 +66,7 @@ export function PersonLifecycleActions({
   canManagePeople: boolean
   busy: boolean
   onRequestAction: (action: PendingUserAction) => void
-  onDeleted: () => void
+  onDeleted: (result: UserDeleteResponse) => void
 }) {
   const confirmationInputId = useId()
   const [expanded, setExpanded] = useState(false)
@@ -102,9 +88,7 @@ export function PersonLifecycleActions({
     setImpactLoading(true)
     setImpactError('')
     try {
-      const result = await request<UserDeleteImpact>(
-        `/users/${encodeURIComponent(user.id)}/delete-impact`,
-      )
+      const result = await getUserDeleteImpact(user.id)
       if (requestId === impactRequestId.current) setImpact(result)
     } catch (caught) {
       if (requestId === impactRequestId.current)
@@ -150,14 +134,10 @@ export function PersonLifecycleActions({
     setDeleteError('')
     setConfirmationError('')
     try {
-      const result = await request<DeleteUserResponse>(
-        `/users/${encodeURIComponent(user.id)}`,
-        {
-          method: 'DELETE',
-          body: JSON.stringify({ confirmation_name: confirmation }),
-        },
-      )
-      if (result.deleted) onDeleted()
+      const result = await deleteUser(user.id, {
+        confirmation_name: confirmation,
+      })
+      onDeleted(result)
     } catch (caught) {
       const fieldError = lifecycleErrorMessage(caught, impact)
       if (
@@ -271,13 +251,6 @@ export function PersonLifecycleActions({
                       ? '刪除後至少有一個專案會沒有專案經理。'
                       : '不會使專案失去唯一專案經理。'}
                   </p>
-                  {impact.visible_projects.length > 0 && (
-                    <ul>
-                      {impact.visible_projects.map((project) => (
-                        <li key={project.id}>{project.name}</li>
-                      ))}
-                    </ul>
-                  )}
                 </div>
               )}
             </div>

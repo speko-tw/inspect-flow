@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { User } from '../api'
+import type { UserDeleteImpact, UserDeleteResponse } from '../lifecycleApi'
 import { PersonLifecycleActions } from './PersonLifecycleActions'
 
 const activeUser: User = {
@@ -30,8 +31,7 @@ const impact = {
   referenced_project_count: 3,
   incomplete_assignment_count: 2,
   sole_project_manager: true,
-  visible_projects: [{ id: 'project-1', name: '可見專案' }],
-}
+} satisfies UserDeleteImpact
 
 function renderActions({
   user = activeUser,
@@ -45,7 +45,7 @@ function renderActions({
   isAdmin?: boolean
   canManagePeople?: boolean
   viewerId?: string
-  onDeleted?: () => void
+  onDeleted?: (result: UserDeleteResponse) => void
   onRequestAction?: (action: 'deactivate' | 'activate' | 'reset') => void
 } = {}) {
   return render(
@@ -134,7 +134,7 @@ describe('PersonLifecycleActions', () => {
     expect(screen.queryByRole('region', { name: '危險操作' })).toBeNull()
   })
 
-  it('啟用帳號提示先停用，Admin 開啟刪除時載入精確影響摘要', async () => {
+  it('先停用帳號，開啟刪除時只載入三欄影響摘要', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json(impact)),
@@ -158,11 +158,30 @@ describe('PersonLifecycleActions', () => {
     expect(summary).toHaveTextContent('引用專案：3')
     expect(summary).toHaveTextContent('未完成指派：2')
     expect(summary).toHaveTextContent('刪除後至少有一個專案會沒有專案經理。')
-    expect(summary).toHaveTextContent('可見專案')
+    expect(summary).not.toHaveTextContent('專案名稱')
     expect(fetch).toHaveBeenCalledWith(
       '/api/v1/users/person-1/delete-impact',
       expect.objectContaining({ credentials: 'same-origin' }),
     )
+  })
+
+  it('摘要 shape 不完整時禁止刪除且不補造計數', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        referenced_project_count: 3,
+        incomplete_assignment_count: 'unknown',
+        sole_project_manager: false,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderActions({ user: { ...activeUser, is_active: false } })
+    fireEvent.click(screen.getByRole('button', { name: '刪除人員…' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/輸入帳號名稱/), {
+      target: { value: activeUser.username },
+    })
+    expect(screen.getByRole('button', { name: '永久刪除人員' })).toBeDisabled()
+    expect(fetchMock.mock.calls).toHaveLength(1)
   })
 
   it('影響摘要失敗時禁止刪除，可重試後要求完整帳號名稱', async () => {
@@ -198,7 +217,8 @@ describe('PersonLifecycleActions', () => {
             deleted: true,
             permanently_disabled: true,
             display_name: '已刪除人員',
-            physically_deleted: false,
+            physically_deleted: true,
+            ignored: '不應傳給呼叫端',
           })
         : Response.json(impact),
     )
@@ -216,7 +236,15 @@ describe('PersonLifecycleActions', () => {
     const submit = screen.getByRole('button', { name: '永久刪除人員' })
     expect(submit).toHaveAttribute('type', 'submit')
     fireEvent.click(submit)
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(onDeleted).toHaveBeenCalledWith({
+        id: activeUser.id,
+        deleted: true,
+        permanently_disabled: true,
+        display_name: '已刪除人員',
+        physically_deleted: true,
+      }),
+    )
     const [url, init] = fetchMock.mock.calls.find(
       ([, options]) => options?.method === 'DELETE',
     )!

@@ -2,6 +2,8 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -25,6 +27,7 @@ import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { PeopleCreateForm } from './PeopleCreateForm'
 import { PeopleCreatedCompletion } from './PeopleCreatedCompletion'
+import type { UserDeleteResponse } from '../lifecycleApi'
 import './PeoplePage.css'
 
 /**
@@ -154,6 +157,32 @@ function PeopleRoute({
   const withoutProjects = searchParams.get('without_projects') === 'true'
   const listSearch = searchParams.toString()
   const listPath = `/accounts${listSearch ? `?${listSearch}` : ''}`
+  const [managementNotice, setManagementNotice] = useState(() => {
+    const value = (location.state as { managementNotice?: unknown } | null)
+      ?.managementNotice
+    return typeof value === 'string' ? value : ''
+  })
+  const consumedNoticeKey = useRef<string | null>(null)
+
+  useEffect(() => {
+    const state = location.state as Record<string, unknown> | null
+    if (!state || !Object.hasOwn(state, 'managementNotice')) return
+    if (consumedNoticeKey.current === location.key) return
+    consumedNoticeKey.current = location.key
+    const rest = { ...state }
+    delete rest.managementNotice
+    navigate(location.pathname + location.search + location.hash, {
+      replace: true,
+      state: Object.keys(rest).length ? rest : null,
+    })
+  }, [
+    location.hash,
+    location.key,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+  ])
 
   function updateQuery(nextQuery: string) {
     const next = new URLSearchParams(searchParams)
@@ -209,6 +238,7 @@ function PeopleRoute({
         <UnsavedLeaveBox guard={pageGuard} />
       )}
       <PeopleCompanyTabs active="people" peopleTo={listPath} />
+      {!personId && managementNotice && <Notice>{managementNotice}</Notice>}
       {!personId && (
         <div className="people-page-heading">
           <div>
@@ -279,15 +309,22 @@ function PeopleRoute({
             without_projects: withoutProjects || undefined,
           }}
           onTemporaryPassword={onTemporaryPassword}
-          onDeleted={() => {
+          onDeleted={(result: UserDeleteResponse) => {
             onCreated(null)
             setCreateFormDirty(false)
             setUserFormsDirty(false)
             const params = new URLSearchParams(location.search)
             params.delete('cursor')
             const destination = `/accounts${params.toString() ? `?${params.toString()}` : ''}`
+            const notice = result.physically_deleted
+              ? '人員已實體刪除。'
+              : '人員已刪除，既有工程紀錄仍會保留。'
+            setManagementNotice(notice)
             pageGuard.allowNavigation(() =>
-              navigate(destination, { replace: true }),
+              navigate(destination, {
+                replace: true,
+                state: { managementNotice: notice },
+              }),
             )
           }}
         />

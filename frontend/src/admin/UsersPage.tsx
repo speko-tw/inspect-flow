@@ -59,6 +59,7 @@ import { ACCOUNT_LABEL } from '../layout/navigationLabels'
 import { PersonGovernanceDetails } from './people/PersonGovernanceDetails'
 import { PersonLifecycleActions } from './people/PersonLifecycleActions'
 import { UserManagementBadges } from './people/UserManagementBadges'
+import type { UserDeleteResponse } from './lifecycleApi'
 import './UsersPage.css'
 
 type RestorePreviewSelection = {
@@ -218,7 +219,7 @@ export default function UsersPage({
   detailUserId?: string | null
   initialQuery?: string
   externalNavigationGuard?: boolean
-  onDeleted?: () => void
+  onDeleted?: (result: UserDeleteResponse) => void
   projectsRevision?: number
   onQueryApplied?: (query: string) => void
   onDirtyChange?: (dirty: boolean) => void
@@ -375,7 +376,7 @@ export default function UsersPage({
     )
   }, [])
 
-  function finishDelete() {
+  function finishDelete(result: UserDeleteResponse) {
     setDirtyForms({})
     setEditingUser(null)
     setEditingCompany(null)
@@ -385,10 +386,14 @@ export default function UsersPage({
     params.delete('cursor')
     const destination = `/accounts${params.toString() ? `?${params.toString()}` : ''}`
     if (onDeleted) {
-      onDeleted()
+      onDeleted(result)
       return
     }
-    const action = () => navigate(destination, { replace: true })
+    const managementNotice = result.physically_deleted
+      ? '人員已實體刪除。'
+      : '人員已刪除，既有工程紀錄仍會保留。'
+    const action = () =>
+      navigate(destination, { replace: true, state: { managementNotice } })
     if (localNavigationGuard.current)
       localNavigationGuard.current.allowNavigation(action)
     else action()
@@ -1417,7 +1422,9 @@ export default function UsersPage({
                       <th scope="col">帳號</th>
                       <th scope="col">公司</th>
                       <th scope="col">狀態</th>
-                      {currentUser.is_admin && <th scope="col">管理權</th>}
+                      {canManagePeople(currentUser) && (
+                        <th scope="col">管理權</th>
+                      )}
                       <th scope="col">操作</th>
                     </tr>
                   </thead>
@@ -1513,7 +1520,7 @@ export default function UsersPage({
                               />
                             )}
                           </td>
-                          {currentUser.is_admin && (
+                          {canManagePeople(currentUser) && (
                             <td data-label="管理權">
                               {user.deleted_at ? (
                                 '—'

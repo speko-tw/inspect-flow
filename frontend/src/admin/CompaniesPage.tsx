@@ -45,6 +45,7 @@ import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
 import { canManagePeople } from '../routes'
+import type { CompanyDeleteResponse } from './lifecycleApi'
 
 type CompanyMode = 'list' | 'detail' | 'new'
 
@@ -842,11 +843,17 @@ function CompanyScreen({
                   peopleCount={companyPeopleCount}
                   requireEmptyPeople
                   disabled={saving || sectionEditing || profileDirty}
-                  onDeleted={() => {
+                  onDeleted={(result: CompanyDeleteResponse) => {
                     setProfileDirty(false)
                     setSectionEditing(false)
+                    const managementNotice = result.physically_deleted
+                      ? '公司已實體刪除。'
+                      : '公司已永久退場，既有工程紀錄仍會保留。'
                     leaveGuard.allowNavigation(() =>
-                      navigate(listPath, { replace: true }),
+                      navigate(listPath, {
+                        replace: true,
+                        state: { managementNotice },
+                      }),
                     )
                   }}
                 />

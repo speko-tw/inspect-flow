@@ -223,12 +223,18 @@ it('dirty公司不可刪除；成功刪除經離頁守衛回清單且不留舊�
   api.listCompaniesPage.mockResolvedValue({ items: [], next_cursor: null })
   const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
     init?.method === 'DELETE'
-      ? new Response(null, { status: 204 })
+      ? Response.json({
+          id: companyId,
+          deleted: true,
+          permanently_retired: true,
+          physically_deleted: false,
+        })
       : Response.json({
-          referenced_project_count: 0,
-          incomplete_assignment_count: 0,
+          employee_count: 0,
+          report_project_count: 0,
+          unfinished_assignments: 0,
           sole_project_manager: false,
-          visible_projects: [],
+          reference_count: 0,
         }),
   )
   vi.stubGlobal('fetch', fetchMock)
@@ -263,8 +269,51 @@ it('dirty公司不可刪除；成功刪除經離頁守衛回清單且不留舊�
     ),
   )
   expect(screen.queryByText('待刪除公司')).toBeNull()
+  expect(
+    await screen.findByText('公司已永久退場，既有工程紀錄仍會保留。'),
+  ).toBeVisible()
   expect(fetchMock).toHaveBeenCalledWith(
     expect.stringContaining(`/companies/${companyId}`),
     expect.objectContaining({ method: 'DELETE' }),
   )
+})
+
+it('刪除結果回報實體移除時，清單提示依實際結果呈現', async () => {
+  const companyId = '12345678-1234-1234-1234-123456789abc'
+  api.getCompany.mockResolvedValue({
+    id: companyId,
+    name: '實體刪除公司',
+    is_active: false,
+    deleted_at: null,
+  })
+  api.listCompaniesPage.mockResolvedValue({ items: [], next_cursor: null })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (_input, init) =>
+      init?.method === 'DELETE'
+        ? Response.json({
+            id: companyId,
+            deleted: true,
+            permanently_retired: false,
+            physically_deleted: true,
+          })
+        : Response.json({
+            employee_count: 0,
+            report_project_count: 0,
+            unfinished_assignments: 0,
+            sole_project_manager: false,
+            reference_count: 0,
+          }),
+    ),
+  )
+  renderPage(`/companies/${companyId}`)
+  await screen.findByText('實體刪除公司')
+  fireEvent.click(await screen.findByRole('button', { name: '刪除公司…' }))
+  await screen.findByLabelText('刪除影響摘要')
+  fireEvent.change(screen.getByLabelText(/輸入公司名稱/), {
+    target: { value: '實體刪除公司' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '永久刪除公司' }))
+  expect(await screen.findByText('公司已實體刪除。')).toBeVisible()
+  expect(screen.getByRole('heading', { name: '人員與公司' })).toBeVisible()
 })

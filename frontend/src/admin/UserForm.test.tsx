@@ -5,12 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import UserForm from './UserForm'
 
-const companies = [{
-  id: 'company-1',
-  name: '示範公司',
-  is_active: true,
-  deleted_at: null,
-}]
+const companies = [
+  {
+    id: 'company-1',
+    name: '示範公司',
+    is_active: true,
+    deleted_at: null,
+  },
+]
 
 function renderForm() {
   return render(

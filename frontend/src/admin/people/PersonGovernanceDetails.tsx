@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
+import { canManagePeople } from '../../routes'
+import { UserManagementBadges } from './UserManagementBadges'
 import {
   ManagementApiError,
   getUserManagementRights,
@@ -169,8 +171,13 @@ export function PersonGovernanceDetails({
           <p>
             系統管理員擁有所有管理權，只有系統管理員可以管理其他人的管理權。
           </p>
+        ) : !viewer.is_admin && canManagePeople(viewer) ? (
+          <UserManagementBadges
+            isAdmin={false}
+            rights={user.management_rights}
+          />
         ) : !viewer.is_admin ? (
-          <p>只有系統管理員能查看或修改此人的管理權。</p>
+          <p>只有系統管理員可以授予或收回管理權。</p>
         ) : viewer.id === user.id ? (
           <p>你不能授予或收回自己的管理權。</p>
         ) : rights ? (

@@ -12,12 +12,25 @@ const active: Company = {
 }
 const inactive: Company = { ...active, is_active: false }
 const impact = {
-  referenced_project_count: 2,
-  incomplete_assignment_count: 1,
+  employee_count: 0,
+  report_project_count: 2,
+  unfinished_assignments: 1,
   sole_project_manager: true,
-  visible_projects: [{ id: 'project-1', name: '示範專案' }],
+  reference_count: 4,
 }
-const impactResponse = () => Response.json(impact)
+const impactResponse = () =>
+  Response.json({
+    ...impact,
+    visible_projects: [{ id: 'private-id', name: '私人專案名稱' }],
+  })
+const deleteResponse = (physicallyDeleted = false) =>
+  Response.json({
+    id: inactive.id,
+    deleted: true,
+    permanently_retired: !physicallyDeleted,
+    physically_deleted: physicallyDeleted,
+    ignored: '不回傳',
+  })
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -101,10 +114,59 @@ describe('CompanyDeleteAction', () => {
     render(<CompanyDeleteAction company={inactive} onDeleted={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '刪除公司…' }))
     expect(await screen.findByLabelText('刪除影響摘要')).toHaveTextContent(
-      '示範專案',
+      '報告映射專案：2',
     )
-    expect(screen.getByText('引用專案：2')).toBeVisible()
+    expect(screen.getByText('旗下人員：0')).toBeVisible()
     expect(screen.getByText('未完成指派：1')).toBeVisible()
+    expect(screen.getByText('目前引用記錄：4')).toBeVisible()
+    expect(screen.queryByText('私人專案名稱')).toBeNull()
+  })
+
+  it('公司摘要 shape 不完整時禁止刪除且不假設旗下人員為零', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        report_project_count: 2,
+        unfinished_assignments: 1,
+        sole_project_manager: false,
+        reference_count: 4,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(<CompanyDeleteAction company={inactive} onDeleted={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '刪除公司…' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    fireEvent.change(screen.getByLabelText(/輸入公司名稱/), {
+      target: { value: inactive.name },
+    })
+    expect(screen.getByRole('button', { name: '永久刪除公司' })).toBeDisabled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('可見名冊為空但全量摘要仍有人員時禁止 DELETE', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === 'DELETE'
+          ? deleteResponse()
+          : Response.json({ ...impact, employee_count: 2 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(
+      <CompanyDeleteAction
+        company={inactive}
+        onDeleted={vi.fn()}
+        peopleCount={0}
+        requireEmptyPeople
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '刪除公司…' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '全量盤點仍有 2 位旗下人員，請先移轉後再刪除公司。',
+    )
+    fireEvent.change(screen.getByLabelText(/輸入公司名稱/), {
+      target: { value: inactive.name },
+    })
+    expect(screen.getByRole('button', { name: '永久刪除公司' })).toBeDisabled()
+    expect(fetchMock.mock.calls).toHaveLength(1)
   })
 
   it('摘要仍在載入或讀取失敗時不能送 DELETE，可重試', async () => {
@@ -135,9 +197,7 @@ describe('CompanyDeleteAction', () => {
 
   it('送出正確 DELETE body，成功後回呼公司清單導覽', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
-      init?.method === 'DELETE'
-        ? new Response(null, { status: 204 })
-        : impactResponse(),
+      init?.method === 'DELETE' ? deleteResponse() : impactResponse(),
     )
     vi.stubGlobal('fetch', fetchMock)
     const onDeleted = vi.fn()
@@ -150,7 +210,14 @@ describe('CompanyDeleteAction', () => {
     const submit = screen.getByRole('button', { name: '永久刪除公司' })
     expect(submit).toHaveAttribute('type', 'submit')
     fireEvent.click(submit)
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(onDeleted).toHaveBeenCalledWith({
+        id: inactive.id,
+        deleted: true,
+        permanently_retired: true,
+        physically_deleted: false,
+      }),
+    )
     const [url, init] = fetchMock.mock.calls.find(
       ([, options]) => options?.method === 'DELETE',
     )!
@@ -163,9 +230,7 @@ describe('CompanyDeleteAction', () => {
 
   it('資料區塊dirty時互鎖刪除表單與送出', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
-      init?.method === 'DELETE'
-        ? new Response(null, { status: 204 })
-        : impactResponse(),
+      init?.method === 'DELETE' ? deleteResponse() : impactResponse(),
     )
     vi.stubGlobal('fetch', fetchMock)
     const onDeleted = vi.fn()
