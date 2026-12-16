@@ -171,6 +171,22 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     )
     report_routes = {
         ("POST", "/api/v1/projects/{project_id}/reports:generate"),
+        ("GET", "/api/v1/projects/{project_id}/reports"),
+        ("POST", "/api/v1/projects/{project_id}/reports"),
+        ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/reports/{report_id}/form",
+        ),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/reports/"
+            "{report_id}/document-number",
+        ),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+        ),
         (
             "GET",
             "/api/v1/projects/{project_id}/reports/{report_id}/preview.docx",

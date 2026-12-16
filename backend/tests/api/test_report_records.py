@@ -1,0 +1,749 @@
+"""R3 報告清單與詳情 API 驗收。"""
+
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import event, select
+
+from app.api.v1 import report_generation as generation_api
+from app.auth.dependencies import get_db
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.main import create_app
+from app.models import (
+    AuditLog,
+    ProjectMember,
+    ProjectMemberRole,
+    ReportGenerationAttempt,
+    ReportSelection,
+    ReportSnapshot,
+    Role,
+    RolePermission,
+    User,
+    UserModulePermission,
+)
+from app.services import report_generation as generation
+from app.services.report_pdf import PdfConversionError
+from app.services.report_selection import (
+    current_source_revision_hashes,
+    load_source_tree,
+    save_report_selections,
+)
+from app.services.report_state import create_draft
+from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.services.test_report_selection import _world
+
+
+def _client(db_session, user):
+    app = create_app()
+
+    def override_db():
+        return db_session
+
+    def override_user() -> User:
+        return user
+
+    app.dependency_overrides[get_db] = override_db
+
+    client = TestClient(app, base_url="https://testserver")
+    _, token = create_session(db_session, user)
+    db_session.commit()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
+
+
+def _project_member(
+    db_session, project, actor, *, can_edit, has_module_use=True
+):
+    role = Role(
+        name=f"R3-{actor.id}",
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    if has_module_use:
+        role.permission_codes.append(
+            RolePermission(code="project_inspection_item.edit")
+        )
+    member = ProjectMember(
+        project_id=project.id,
+        user_id=actor.id,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    member.role_assignments.append(ProjectMemberRole(role=role))
+    db_session.add(member)
+    if can_edit:
+        db_session.add(
+            UserModulePermission(
+                user_id=actor.id,
+                permission_code="inspection.use",
+                source="manual",
+            )
+        )
+    db_session.flush()
+    return _client(db_session, actor)
+
+
+def test_report_list_and_detail_return_report_state(db_session):
+    user = create_root_user_with_company(db_session, "R3RECORDS")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+
+    listed = client.get(f"/api/v1/projects/{world['project'].id}/reports")
+    assert listed.status_code == 200, listed.text
+    assert len(listed.json()["items"]) == 1
+    item = listed.json()["items"][0]
+    assert item["id"] == str(world["report"].id)
+    assert item["status"] == "DRAFT"
+    assert item["document_number"] == world["report"].document_number
+    assert item["revision_label"] == "REV.1"
+    assert item["last_attempt"] is None
+
+    invalid_limit = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports?limit=0"
+    )
+    assert invalid_limit.status_code == 422
+    assert invalid_limit.json()["error"] == {
+        "code": "request.validation_failed",
+        "details": ["limit 須為 1～200，offset 不可小於 0。"],
+    }
+    invalid_offset = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports?offset=-1"
+    )
+    assert invalid_offset.status_code == 422
+    assert invalid_offset.json()["error"] == {
+        "code": "request.validation_failed",
+        "details": ["limit 須為 1～200，offset 不可小於 0。"],
+    }
+
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()
+    assert payload["form_revision"] == world["report"].form_revision
+    assert payload["text_fields"] == {}
+    assert payload["preview_stale"] is False
+    assert payload["defaults"]["header.project.name"] == world["project"].name
+    assert payload["selections"] == []
+    assert payload["downloads"] == {"docx": None, "pdf": None}
+
+    openapi = create_app().openapi()
+    paths = openapi["paths"]
+    assert paths["/api/v1/projects/{project_id}/reports"]["get"]["responses"][
+        "200"
+    ]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "ReportListResponse"
+    )
+    assert paths["/api/v1/projects/{project_id}/reports/{report_id}"]["get"][
+        "responses"
+    ]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "ReportDetailResponse"
+    )
+
+
+def test_report_list_batches_stale_checks_and_keeps_selection_hashes(
+    db_session,
+):
+    user = create_root_user_with_company(db_session, "R3BATCH")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    reports = [world["report"]]
+    for _ in range(9):
+        reports.append(
+            create_draft(
+                db_session,
+                project_id=world["project"].id,
+                template_version_id=world["report"].template_version_id,
+                actor_id=user.id,
+            )
+        )
+    for index, report in enumerate(reports):
+        selections = [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            },
+            {
+                "selection_type": "inspection_point",
+                "source_record_id": world["point"].id,
+                "selected": index % 2 == 0,
+            },
+            {
+                "selection_type": "result",
+                "source_record_id": world["result"].id,
+                "selected": index % 6 == 0,
+            },
+            {
+                "selection_type": "measurement",
+                "source_record_id": world["measurement"].id,
+                "selected": index % 6 == 0,
+            },
+        ]
+        if index % 2:
+            selections = [selections[0], *reversed(selections[1:])]
+        save_report_selections(db_session, report.id, user.id, selections)
+        expected_hash = load_source_tree(
+            db_session, world["project"].id, report_id=report.id
+        ).revision_hash
+        snapshot = ReportSnapshot(
+            report_id=report.id,
+            form_revision=report.form_revision,
+            source_revision_hash=expected_hash,
+            data_snapshot_json={},
+            snapshot_sha256=f"{index + 1:064x}",
+            created_by=user.id,
+            updated_by=user.id,
+        )
+        db_session.add(snapshot)
+        db_session.flush()
+        report.snapshot_id = snapshot.id
+        report.status = "PENDING_ISSUE"
+        report.preview_stale = False
+        report.preview_docx_storage_key = f"preview/{index}.docx"
+        report.preview_pdf_storage_key = f"preview/{index}.pdf"
+    db_session.commit()
+
+    report_ids = [report.id for report in reports]
+    batched_hashes = current_source_revision_hashes(
+        db_session, world["project"].id, report_ids
+    )
+    assert len(set(batched_hashes.values())) > 1
+    for report in reports:
+        assert (
+            batched_hashes[report.id]
+            == load_source_tree(
+                db_session, world["project"].id, report_id=report.id
+            ).revision_hash
+        )
+
+    client = _client(db_session, user)
+    base = f"/api/v1/projects/{world['project'].id}/reports"
+    client.get(f"{base}?limit=1")
+    client.get(f"{base}?limit=5")
+    engine = db_session.get_bind()
+    query_count = 0
+
+    def count_selects(
+        _conn, _cursor, statement, _parameters, _context, _executemany
+    ):
+        nonlocal query_count
+        if statement.lstrip().upper().startswith("SELECT"):
+            query_count += 1
+
+    event.listen(engine, "before_cursor_execute", count_selects)
+    try:
+        counts = []
+        for limit in (1, 5, 10):
+            query_count = 0
+            response = client.get(f"{base}?limit={limit}")
+            assert response.status_code == 200, response.text
+            assert len(response.json()["items"]) == limit
+            counts.append(query_count)
+    finally:
+        event.remove(engine, "before_cursor_execute", count_selects)
+    assert counts[0] > 0
+    assert counts == [counts[0]] * 3
+
+    changed_selection = db_session.scalar(
+        select(ReportSelection).where(
+            ReportSelection.report_id == reports[1].id,
+            ReportSelection.selection_type == "inspection_point",
+        )
+    )
+    assert changed_selection is not None
+    changed_selection.selected = not changed_selection.selected
+    db_session.commit()
+    response = client.get(f"{base}?limit=10")
+    assert response.status_code == 200, response.text
+    statuses = {
+        item["id"]: item["status"] for item in response.json()["items"]
+    }
+    assert statuses[str(reports[1].id)] == "EXPIRED"
+    assert all(
+        statuses[str(report.id)] == "PENDING_ISSUE"
+        for report in [reports[0], *reports[2:]]
+    )
+
+    world["result"].comment = "共用來源異動"
+    db_session.commit()
+    response = client.get(f"{base}?limit=10")
+    assert response.status_code == 200, response.text
+    assert all(
+        item["status"] == "EXPIRED" for item in response.json()["items"]
+    )
+
+
+def test_report_list_and_detail_enforce_project_access(db_session):
+    owner = create_root_user_with_company(db_session, "R3OWNER")
+    make_system_admin(owner)
+    db_session.flush()
+    world = _world(db_session, owner)
+    outsider = create_root_user_with_company(db_session, "R3OUTSIDER")
+    db_session.flush()
+    client = _client(db_session, outsider)
+
+    listed = client.get(f"/api/v1/projects/{world['project'].id}/reports")
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    assert listed.status_code == 403
+    assert detail.status_code == 403
+
+
+def test_report_endpoints_require_member_and_edit_permission(
+    db_session, monkeypatch
+):
+    owner = create_root_user_with_company(db_session, "R3AUTHOWNER")
+    make_system_admin(owner)
+    db_session.flush()
+    world = _world(db_session, owner)
+    editor = create_root_user_with_company(db_session, "R3AUTHEDITOR")
+    denied = create_root_user_with_company(db_session, "R3AUTHDENIED")
+    missing_module = create_root_user_with_company(
+        db_session, "R3AUTHNOMODULE"
+    )
+    missing_edit = create_root_user_with_company(db_session, "R3AUTHNOEDIT")
+    db_session.flush()
+    editor_client = _project_member(
+        db_session, world["project"], editor, can_edit=True
+    )
+    denied_client = _project_member(
+        db_session,
+        world["project"],
+        denied,
+        can_edit=False,
+        has_module_use=True,
+    )
+    missing_edit_client = _project_member(
+        db_session,
+        world["project"],
+        missing_edit,
+        can_edit=False,
+        has_module_use=True,
+    )
+    missing_module_client = _project_member(
+        db_session,
+        world["project"],
+        missing_module,
+        can_edit=True,
+        has_module_use=False,
+    )
+    outsider = create_root_user_with_company(db_session, "R3AUTHOUTSIDER")
+    db_session.flush()
+    outsider_client = _client(db_session, outsider)
+    monkeypatch.setattr(
+        "app.api.v1.report_generation.regenerate_report",
+        lambda *args, **kwargs: {
+            "report_id": world["report"].id,
+            "attempt_id": world["report"].id,
+            "status": "PENDING_ISSUE",
+            "snapshot_sha256": "a" * 64,
+            "source_revision_hash": "b" * 64,
+            "downloads": {"docx": "preview.docx", "pdf": "preview.pdf"},
+        },
+    )
+    base = f"/api/v1/projects/{world['project'].id}/reports"
+    report_url = f"{base}/{world['report'].id}"
+    operations = [
+        ("get", base, None),
+        ("get", report_url, None),
+        (
+            "post",
+            base,
+            {"template_version_id": str(world["report"].template_version_id)},
+        ),
+        (
+            "patch",
+            f"{report_url}/form",
+            {"name": "Auth", "text_fields": {}},
+        ),
+        (
+            "patch",
+            f"{report_url}/document-number",
+            {"document_number": "AUTH-1"},
+        ),
+        ("post", f"{report_url}:generate", None),
+    ]
+    for method, url, body in operations:
+        request = getattr(editor_client, method)
+        response = request(url) if method == "get" else request(url, json=body)
+        assert response.status_code in {200, 201}, (
+            f"{method.upper()} {url}: {response.text}"
+        )
+        denied_request = getattr(denied_client, method)
+        outsider_request = getattr(outsider_client, method)
+        denied_response = (
+            denied_request(url)
+            if method == "get"
+            else denied_request(url, json=body)
+        )
+        outsider_response = (
+            outsider_request(url)
+            if method == "get"
+            else outsider_request(url, json=body)
+        )
+        missing_edit_request = getattr(missing_edit_client, method)
+        missing_module_request = getattr(missing_module_client, method)
+        missing_edit_response = (
+            missing_edit_request(url)
+            if method == "get"
+            else missing_edit_request(url, json=body)
+        )
+        missing_module_response = (
+            missing_module_request(url)
+            if method == "get"
+            else missing_module_request(url, json=body)
+        )
+        assert denied_response.status_code == 403
+        assert outsider_response.status_code == 403
+        assert missing_edit_response.status_code == 403
+        assert missing_module_response.status_code == 403
+
+    invalid_bodies = [
+        ("post", base, {}),
+        ("patch", f"{report_url}/form", {"unexpected": True}),
+    ]
+    for unauthorized_client in (
+        denied_client,
+        missing_edit_client,
+        missing_module_client,
+        outsider_client,
+    ):
+        for method, url, body in invalid_bodies:
+            response = getattr(unauthorized_client, method)(url, json=body)
+            assert response.status_code == 403, response.text
+
+
+def test_report_detail_hides_cross_project_and_unknown_reports(db_session):
+    user = create_root_user_with_company(db_session, "R3MISSING")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+
+    response = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        "00000000-0000-0000-0000-000000000001"
+    )
+    assert response.status_code == 404
+
+
+def test_report_detail_marks_stale_preview(db_session):
+    user = create_root_user_with_company(db_session, "R3STALE")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    world["report"].preview_stale = True
+    world["report"].preview_docx_storage_key = "preview.docx"
+    world["report"].preview_pdf_storage_key = "preview.pdf"
+    db_session.flush()
+    client = _client(db_session, user)
+
+    response = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "EXPIRED"
+    assert response.json()["preview_stale"] is True
+
+
+def test_create_draft_defaults_number_and_conflict_is_field_scoped(db_session):
+    user = create_root_user_with_company(db_session, "R3CREATE")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    body = {"template_version_id": str(world["report"].template_version_id)}
+
+    created = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports", json=body
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["document_number"] == "RPT-000002"
+
+    conflict = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports",
+        json={**body, "document_number": world["report"].document_number},
+    )
+    assert conflict.status_code == 409
+    assert (
+        conflict.json()["error"]["code"] == "report.document_number_conflict"
+    )
+    assert conflict.json()["error"]["details"]["path"] == "document_number"
+
+    blank_number = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports",
+        json={**body, "document_number": " "},
+    )
+    assert blank_number.status_code == 422
+    assert blank_number.json()["error"]["fields"][0]["path"] == (
+        "/document_number"
+    )
+
+    missing_template = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports",
+        json={"template_version_id": str(uuid4())},
+    )
+    assert missing_template.status_code == 422
+    template_error = missing_template.json()["error"]["fields"][0]
+    assert template_error["path"] == "/template_version_id"
+    assert template_error["code"] == "TEMPLATE_NOT_ACTIVE"
+
+
+def test_form_update_audits_text_and_rejects_source_fields(db_session):
+    user = create_root_user_with_company(db_session, "R3FORM")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/form"
+    )
+
+    updated = client.patch(
+        url,
+        json={
+            "name": "本次報告",
+            "text_fields": {"header.project.name": "報告工程"},
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["form_revision"] == 2
+    event = db_session.scalar(
+        select(AuditLog).where(AuditLog.event_type == "report.form_updated")
+    )
+    assert event is not None
+    assert event.after["name"] == "本次報告"
+
+    rejected = client.patch(
+        url,
+        json={"text_fields": {"form.measurement.value": "不可改"}},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"] == {
+        "code": "request.validation_failed",
+        "details": ["查核結果、實測值與照片不可透過報告文字欄位修改。"],
+        "fields": [{"path": "/text_fields", "code": "field.invalid"}],
+    }
+
+    invalid_namespace = client.patch(
+        url,
+        json={"text_fields": {"unsupported.field": "不可改"}},
+    )
+    assert invalid_namespace.status_code == 422
+    assert invalid_namespace.json()["error"] == {
+        "code": "request.validation_failed",
+        "details": [
+            "文字覆寫欄位須位於 header、form、cover 或 application 區段。"
+        ],
+        "fields": [{"path": "/text_fields", "code": "field.invalid"}],
+    }
+
+
+def test_regenerate_keeps_report_and_form_revision(
+    db_session, monkeypatch, tmp_path
+):
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"synthetic-template",
+    )
+    monkeypatch.setattr(
+        generation,
+        "render_report",
+        lambda *args, **kwargs: b"synthetic-docx",
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda _docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+    )
+    user = create_root_user_with_company(db_session, "R3REGEN")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    save_report_selections(
+        db_session,
+        world["report"].id,
+        user.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    db_session.commit()
+    client = _client(db_session, user)
+    response = client.post(
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}:generate"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["report_id"] == str(world["report"].id)
+    assert world["report"].form_revision == 2
+    assert world["report"].status == "PENDING_ISSUE"
+    base = (
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+    detail = client.get(base)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["downloads"]["docx"]
+    assert detail.json()["downloads"]["pdf"]
+    assert client.get(f"{base}/preview.docx").status_code == 200
+    assert client.get(f"{base}/preview.pdf").status_code == 200
+
+    world["result"].comment = "來源異動後必須使預覽過期"
+    db_session.commit()
+    stale = client.get(base)
+    assert stale.status_code == 200, stale.text
+    assert stale.json()["status"] == "EXPIRED"
+    assert stale.json()["downloads"] == {"docx": None, "pdf": None}
+    assert client.get(f"{base}/preview.docx").status_code == 404
+    assert client.get(f"{base}/preview.pdf").status_code == 404
+
+
+def test_regenerate_failure_keeps_report_retryable(
+    db_session, monkeypatch, tmp_path
+):
+    monkeypatch.setenv(
+        "INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path / "storage")
+    )
+    monkeypatch.setattr(
+        generation,
+        "read_global_template_docx",
+        lambda *args, **kwargs: b"synthetic-template",
+    )
+    monkeypatch.setattr(
+        generation,
+        "render_report",
+        lambda *args, **kwargs: b"synthetic-docx",
+    )
+    calls = 0
+
+    def convert(_docx):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PdfConversionError("conversion")
+        return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
+    user = create_root_user_with_company(db_session, "R3RETRY")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    save_report_selections(
+        db_session,
+        world["report"].id,
+        user.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    db_session.commit()
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}:generate"
+    )
+
+    failed = client.post(url)
+    assert failed.status_code == 503
+    assert world["report"].status == "DRAFT"
+    attempts = db_session.scalars(
+        select(ReportGenerationAttempt).where(
+            ReportGenerationAttempt.report_id == world["report"].id
+        )
+    ).all()
+    assert len(attempts) == 1
+    assert attempts[0].status == "FAILED"
+    retried = client.post(url)
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["report_id"] == str(world["report"].id)
+    assert world["report"].status == "PENDING_ISSUE"
+
+
+def test_regenerate_maps_report_state_errors_to_api_status(
+    db_session, monkeypatch
+):
+    user = create_root_user_with_company(db_session, "R3INVALIDSTATE")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}:generate"
+    )
+    from app.services.report_state import ReportStateError
+
+    for code, status in (("INVALID_STATE", 409), ("TEMPLATE_NOT_ACTIVE", 422)):
+
+        def fail_regeneration(*args, _code=code, **kwargs):
+            raise ReportStateError(_code)
+
+        monkeypatch.setattr(
+            generation_api, "regenerate_report", fail_regeneration
+        )
+        response = client.post(url)
+        assert response.status_code == status, response.text
+        if status == 409:
+            assert response.json()["error"]["details"] == {
+                "path": "report_id",
+                "code": code,
+            }
+        else:
+            field = response.json()["error"]["fields"][0]
+            assert field == {"path": "/report_id", "code": code}
+
+
+def test_document_number_update_audits_and_conflict_is_field_scoped(
+    db_session,
+):
+    user = create_root_user_with_company(db_session, "R3NUMBER")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    from app.services.report_state import create_draft
+
+    second = create_draft(
+        db_session,
+        project_id=world["project"].id,
+        template_version_id=world["report"].template_version_id,
+        actor_id=user.id,
+    )
+    client = _client(db_session, user)
+    base = f"/api/v1/projects/{world['project'].id}/reports"
+
+    updated = client.patch(
+        f"{base}/{world['report'].id}/document-number",
+        json={"document_number": "SPEC-2026-1"},
+    )
+    assert updated.status_code == 200, updated.text
+    event = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.document_number_updated"
+        )
+    )
+    assert event is not None
+
+    conflict = client.patch(
+        f"{base}/{second.id}/document-number",
+        json={"document_number": "SPEC-2026-1"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["details"]["path"] == "document_number"

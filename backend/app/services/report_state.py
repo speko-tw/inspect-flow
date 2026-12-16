@@ -330,6 +330,7 @@ def create_draft(
         project_id=project_id,
         revision=1,
         template_version_id=template_version_id,
+        preview_stale=False,
         created_by=actor_id,
         updated_by=actor_id,
     )
@@ -415,6 +416,7 @@ def create_revision(
         name_override=current.name_override,
         text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,
+        preview_stale=False,
         created_by=actor_id,
         updated_by=actor_id,
     )

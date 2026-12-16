@@ -18,13 +18,27 @@ from app.services.report_generation import (
     GenerationFailure,
     generate_report,
     recover_expired_attempts,
+    regenerate_report,
 )
+from app.services.report_selection import detect_stale_preview
+from app.services.report_state import ReportStateError
 from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-generation"])
 _EDIT = require_project_permission("project_inspection_item.edit")
 _DB = Depends(get_db, scope="function")
 _USER = Depends(_EDIT, scope="function")
+
+
+class RegenerationResponse(BaseModel):
+    """R3 同份報告重產成功契約。"""
+
+    report_id: UUID
+    attempt_id: UUID
+    status: str
+    snapshot_sha256: str
+    source_revision_hash: str
+    downloads: dict[str, str]
 
 
 class SelectionEntry(BaseModel):
@@ -97,6 +111,66 @@ def generate_project_report(
     return result
 
 
+@router.post(
+    "/projects/{project_id}/reports/{report_id}:generate",
+    response_model=RegenerationResponse,
+)
+def regenerate_project_report(
+    project_id: UUID,
+    report_id: UUID,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict | JSONResponse:
+    """R3：不改表單或版次，對同一 Report 重新產製預覽。"""
+    try:
+        result = regenerate_report(
+            db,
+            LocalStorage(get_storage_settings().root),
+            project_id=project_id,
+            report_id=report_id,
+            actor_id=user.id,
+        )
+    except ReportStateError as exc:
+        db.rollback()
+        code = str(exc)
+        if code in {"INVALID_STATE", "INVALID_ATTEMPT"}:
+            status_code = 409
+        elif code in {"TEMPLATE_NOT_ACTIVE", "STALE_PREVIEW"}:
+            status_code = 422
+        else:
+            raise
+        if status_code == 422:
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                status_code,
+                fields=[{"path": "/report_id", "code": code}],
+            ) from exc
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            status_code,
+            details={"path": "report_id", "code": code},
+        ) from exc
+    if isinstance(result, GenerationFailure):
+        return JSONResponse(
+            status_code=result.status_code,
+            content={
+                "error": {
+                    "code": result.error_code.value,
+                    "details": result.details,
+                }
+            },
+            headers=result.headers,
+        )
+    result["downloads"] = {
+        extension: (
+            f"/api/v1/projects/{project_id}/reports/{report_id}"
+            f"/preview.{extension}"
+        )
+        for extension in ("docx", "pdf")
+    }
+    return result
+
+
 def _preview_response(
     db: Session,
     storage: LocalStorage,
@@ -115,12 +189,18 @@ def _preview_response(
     report = db.get(Report, report_id)
     if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    if report.status in {"DRAFT", "PENDING_ISSUE"}:
+        detect_stale_preview(db, report.id)
     key_value = (
         report.preview_docx_storage_key
         if extension == "docx"
         else report.preview_pdf_storage_key
     )
-    if report.status != "PENDING_ISSUE" or not key_value:
+    if (
+        report.status != "PENDING_ISSUE"
+        or report.preview_stale
+        or not key_value
+    ):
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     try:
         key = UUID(key_value)

@@ -621,40 +621,52 @@ def _generate_in_slot(
     project_id: UUID,
     actor_id: UUID,
     selections: list[dict[str, object]],
+    report_id: UUID | None = None,
 ) -> dict[str, object] | GenerationFailure:
     now = utc_now()
-    try:
-        template_version = _demo_template(db, storage, actor_id)
-    except OSError:
-        return GenerationFailure(
-            503,
-            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
-            {"code": "STORAGE_UNAVAILABLE"},
+    if report_id is None:
+        try:
+            template_version = _demo_template(db, storage, actor_id)
+        except OSError:
+            return GenerationFailure(
+                503,
+                ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                {"code": "STORAGE_UNAVAILABLE"},
+            )
+        except ReportTemplateError:
+            return GenerationFailure(
+                503,
+                ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                {"code": "INVALID_TEMPLATE"},
+            )
+        report = create_draft(
+            db,
+            project_id=project_id,
+            template_version_id=template_version.id,
+            actor_id=actor_id,
         )
-    except ReportTemplateError:
-        return GenerationFailure(
-            503,
-            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
-            {"code": "INVALID_TEMPLATE"},
+        save_report_selections(db, report.id, actor_id, selections)
+        origin_status = "DRAFT"
+    else:
+        report = db.scalar(
+            select(Report)
+            .where(Report.id == report_id, Report.project_id == project_id)
+            .with_for_update()
         )
-    report = create_draft(
-        db,
-        project_id=project_id,
-        template_version_id=template_version.id,
-        actor_id=actor_id,
-    )
-    save_report_selections(
-        db,
-        report.id,
-        actor_id,
-        selections,
-    )
+        if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
+            raise ReportStateError("INVALID_STATE")
+        template_version = db.get(
+            ReportTemplateVersion, report.template_version_id
+        )
+        if template_version is None:
+            raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+        origin_status = report.status
     attempt = ReportGenerationAttempt(
         report_id=report.id,
         idempotency_key=str(uuid4()),
         snapshot_id=None,
         status="RUNNING",
-        origin_status="DRAFT",
+        origin_status=origin_status,
         started_at=now,
         finished_at=None,
         error_code=None,
@@ -825,3 +837,41 @@ def _generate_in_slot(
             generated_keys=generated_keys,
         )
     return result
+
+
+def regenerate_report(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    report_id: UUID,
+    actor_id: UUID,
+) -> dict[str, object] | GenerationFailure:
+    """RPT-R11/R12：在同一 Report 建立新 attempt 並重產預覽。"""
+    report = db.scalar(
+        select(Report).where(
+            Report.id == report_id, Report.project_id == project_id
+        )
+    )
+    if report is None:
+        from app.api.errors import APIError
+
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    try:
+        with generation_slot(actor_id):
+            return _generate_in_slot(
+                db,
+                storage,
+                project_id=project_id,
+                actor_id=actor_id,
+                selections=[],
+                report_id=report_id,
+            )
+    except GenerationBusyError as exc:
+        return GenerationFailure(
+            429,
+            ErrorCode.REPORT_GENERATION_BUSY,
+            {"code": "GENERATION_BUSY", "scope": exc.scope},
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
