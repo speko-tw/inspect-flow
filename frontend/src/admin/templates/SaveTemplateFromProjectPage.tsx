@@ -308,8 +308,9 @@ export default function SaveTemplateFromProjectPage() {
                           <span>{item.title}</span>
                           <span className="muted-text">
                             {item.inspection_points.length}
-                            {' 個查核項次・來源範本：'}
-                            {item.source_template_name}
+                            {item.source_template_name === null
+                              ? ' 個查核項次・專案自建項目'
+                              : ` 個查核項次・來源範本：${item.source_template_name}`}
                           </span>
                         </span>
                         {/* 選取狀態已由 aria-pressed 朗讀，標記只補視覺線索，

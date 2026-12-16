@@ -1,5 +1,7 @@
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
+import { Notice } from '../../ui/Notice'
+import { photoCountText } from '../fieldTime'
 import type { Coverage, CoverageItem, CoveragePoint } from './types'
 
 /** 按下拍照或相簿時要拍哪個目標；`pointIds` 是預先勾選的項次。 */
@@ -9,14 +11,9 @@ export interface CaptureTarget {
   overview: boolean
 }
 
-/** 項次一行字，例如「1. 鋼筋間距」。 */
+/** 項次一行字，例如「項次 1：鋼筋間距」（T26-1）。 */
 export function pointLabel(point: CoveragePoint): string {
-  return `${point.sequence}. ${point.title}`
-}
-
-/** 還缺幾張；達標回 0。 */
-function missing(point: CoveragePoint): number {
-  return point.missing_count
+  return `項次 ${point.sequence}：${point.title}`
 }
 
 function PointRow({
@@ -46,8 +43,11 @@ function PointRow({
       <div>
         <h4>{label}</h4>
         <p>
-          {point.satisfied ? '✓ 已齊全' : `尚需補拍 ${missing(point)} 張`}
-          ・已有 {point.photo_count}／需要 {point.min_count} 張
+          {photoCountText(
+            point.photo_count,
+            point.min_count,
+            point.satisfied ? 0 : point.missing_count,
+          )}
         </p>
       </div>
       {canCapture && (
@@ -56,16 +56,15 @@ function PointRow({
             aria-label={`拍照，${label}`}
             onClick={() => onCapture(target, 'camera')}
             type="button"
-            variant={point.satisfied ? 'secondary' : 'primary'}
           >
             拍照
           </Button>
           <Button
-            aria-label={`從相簿選，${label}`}
+            aria-label={`從相簿選擇，${label}`}
             onClick={() => onCapture(target, 'library')}
             type="button"
           >
-            從相簿選
+            從相簿選擇
           </Button>
         </div>
       )}
@@ -90,9 +89,7 @@ export function CoverageList({
   return (
     <>
       {coverage.all_points_satisfied && coverage.items.length > 0 && (
-        <p className="evidence-all-done" role="status">
-          ✓ 每個項次都已有足夠的照片。
-        </p>
+        <Notice autoReveal={false}>每個項次都已有足夠的照片。</Notice>
       )}
       {coverage.items.map((item) => {
         const overview: CaptureTarget = {
@@ -122,14 +119,14 @@ export function CoverageList({
                   onClick={() => onCapture(overview, 'camera')}
                   type="button"
                 >
-                  拍總覽照（選拍）
+                  拍照
                 </Button>
                 <Button
-                  aria-label={`從相簿選總覽照，${item.title}`}
+                  aria-label={`從相簿選擇總覽照（選拍），${item.title}`}
                   onClick={() => onCapture(overview, 'library')}
                   type="button"
                 >
-                  從相簿選總覽照
+                  從相簿選擇
                 </Button>
               </div>
             )}

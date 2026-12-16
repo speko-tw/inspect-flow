@@ -1,4 +1,5 @@
 import { withBasePath } from '../basePath'
+import { noteOutage } from '../maintenance/maintenanceState'
 
 // 認證相關 API 的 fetch 包裝（AUT-R05、AUT-R07、AUT-R08）。
 //
@@ -24,6 +25,8 @@ export interface CurrentUser {
   name_en: string | null
   name_zh: string | null
   is_admin: boolean
+  // 內建系統帳號（DOM-R50）；正式回應必填，舊元件 fixture 可省略。
+  is_system?: boolean
   must_change_password: boolean
   // 後端依有效權限算好的存取摘要（#480）：登入落點與管理頁導覽
   // 只讀這三個值，前端不自行猜測；系統管理者三者皆為 true。
@@ -60,12 +63,15 @@ export interface CurrentUser {
 export class ApiError extends Error {
   readonly status: number
   readonly code?: string
+  /** 錯誤 envelope 的 `error.details`；代理維護用它帶 `reason`（UDS-R40）。 */
+  readonly details?: unknown
 
-  constructor(status: number, code?: string) {
+  constructor(status: number, code?: string, details?: unknown) {
     super(`API 錯誤（狀態碼 ${status}）`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -79,6 +85,33 @@ export async function readErrorCode(
   } catch {
     return undefined
   }
+}
+
+/**
+ * 把失敗的回應轉成 `ApiError`，保留 `code` 與 `details`（代理的
+ * `reason`），並在是代理維護或上游中斷時進入維護狀態（UDS-R40）。
+ * 所有不經共用 `request()` 的 JSON 呼叫都用它，這樣 `outageKindOf` 才
+ * 認得出錯誤，畫面能分辨「沒有儲存」與「可能沒完成」。
+ */
+export async function apiFailure(response: Response): Promise<ApiError> {
+  let code: string | undefined
+  let details: unknown
+  try {
+    const body = (await response.json()) as {
+      error?: { code?: string; details?: unknown }
+    }
+    code = body.error?.code
+    details = body.error?.details
+  } catch {
+    // 非 JSON 錯誤回應只以狀態碼處理。
+  }
+  noteOutage(
+    response.status,
+    code,
+    details,
+    response.headers?.get?.('Retry-After'),
+  )
+  return new ApiError(response.status, code, details)
 }
 
 /**
@@ -98,7 +131,7 @@ export async function fetchCurrentUser(): Promise<CurrentUser | null> {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status)
+    throw await apiFailure(response)
   }
 
   const user = (await response.json()) as CurrentUser
@@ -126,7 +159,7 @@ export async function login(
   })
 
   if (!response.ok) {
-    throw new ApiError(response.status)
+    throw await apiFailure(response)
   }
 
   const user = (await response.json()) as CurrentUser
@@ -148,7 +181,7 @@ export async function logout(): Promise<void> {
   })
 
   if (!response.ok) {
-    throw new ApiError(response.status)
+    throw await apiFailure(response)
   }
 }
 
@@ -179,7 +212,7 @@ export async function changePassword(
   })
 
   if (!response.ok) {
-    throw new ApiError(response.status, await readErrorCode(response))
+    throw await apiFailure(response)
   }
 }
 
@@ -194,7 +227,7 @@ export async function saveAppearance(
     body: JSON.stringify({ appearance }),
   })
   if (!response.ok) {
-    throw new ApiError(response.status, await readErrorCode(response))
+    throw await apiFailure(response)
   }
   return (await response.json()) as { appearance: Appearance }
 }

@@ -4,6 +4,7 @@ import { useLocation, useParams } from 'react-router'
 import AccessDeniedPage from '../../../components/layout/AccessDeniedPage'
 import { isForbidden, isNotFound } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
+import { revealElement } from '../../../ui/reveal'
 import RouteNotFound from '../../../RouteNotFound'
 import {
   compareRevisions,
@@ -133,8 +134,8 @@ export default function SuggestionComparePage() {
       (pointId &&
         document.getElementById(`compare-${side}-point-${pointId}`)) ||
       document.getElementById(`compare-${side}-item`)
+    revealElement(target, 'start')
     target?.focus({ preventScroll: true })
-    target?.scrollIntoView?.({ block: 'start' })
   }
 
   return (

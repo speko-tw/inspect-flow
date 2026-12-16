@@ -1,5 +1,8 @@
 .PHONY: help setup setup-backend setup-frontend check \
-	check-env check-version check-backend check-postgres check-frontend \
+	check-env check-version check-licenses licenses check-backend \
+	check-backend-static check-backend-lint check-backend-types \
+	check-backend-compile check-sqlite-shard check-postgres-shard \
+	check-postgres check-frontend \
 	migrate init reset-admin-password run-backend run-frontend \
 	dev-cert run-frontend-https version
 
@@ -15,6 +18,7 @@ help:
 		'  make init                   Create admin and first-login code' \
 		'  make reset-admin-password   Reset the built-in admin password' \
 		'  make version                Show the release version and commit' \
+		'  make licenses               Regenerate the third-party license list' \
 		'  make run-backend            Start the backend development server' \
 		'  make run-frontend           Start the frontend development server' \
 		'  make dev-cert               Create the local HTTPS certificate' \
@@ -133,6 +137,7 @@ run-frontend-https: dev-cert
 check:
 	$(MAKE) --no-print-directory check-env
 	$(MAKE) --no-print-directory check-version
+	$(MAKE) --no-print-directory check-licenses
 	$(MAKE) --no-print-directory check-backend
 	$(MAKE) --no-print-directory check-postgres
 	$(MAKE) --no-print-directory check-frontend
@@ -158,16 +163,53 @@ check-env:
 check-version:
 	python3 scripts/check-version.py
 
+# Third-party license list for the support page (SUP-R44). `licenses`
+# rewrites frontend/src/support/licenses/third-party-licenses.json from
+# the installed frontend and backend packages (run after changing a
+# lockfile, then commit the result); `check-licenses` only compares the
+# committed list with package-lock.json and uv.lock, so CI needs no
+# install for it and fails when a lockfile changed without a refresh.
+licenses:
+	cd backend && uv run --locked python ../scripts/licenses.py
+
+check-licenses:
+	cd backend && uv run --locked python ../scripts/licenses.py --check
+
 check-backend:
+	$(MAKE) --no-print-directory check-backend-lint
+	$(MAKE) --no-print-directory check-backend-types
+	cd backend && uv run --locked pytest
+	$(MAKE) --no-print-directory check-backend-compile
+
+# CI 將靜態檢查和 SQLite 分片同時執行，縮短最慢路徑等待。
+check-backend-static:
+	$(MAKE) --no-print-directory check-backend-lint
+	$(MAKE) --no-print-directory check-backend-types
+	$(MAKE) --no-print-directory check-backend-compile
+
+check-backend-lint:
 	cd backend && uv run --locked ruff format --check \
-		--config pyproject.toml ../scripts/check-compose-config.py
+		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/generate-release-metadata.py \
+		../scripts/licenses.py
 	cd backend && uv run --locked ruff check \
-		--config pyproject.toml ../scripts/check-compose-config.py
+		--config pyproject.toml ../scripts/check-compose-config.py \
+		../scripts/generate-release-metadata.py \
+		../scripts/licenses.py
 	cd backend && uv run --locked ruff format --check .
 	cd backend && uv run --locked ruff check .
+
+check-backend-types:
 	cd backend && uv run --locked pyright
-	cd backend && uv run --locked pytest
+
+check-backend-compile:
 	cd backend && uv run --locked python -m compileall -q app
+
+# CI 將 SQLite 測試依檔案案例數平衡分成六個獨立 job。
+check-sqlite-shard:
+	cd backend && uv run --locked pytest \
+		-p tests.ci_shard --ci-shard-index $(INSPECTFLOW_CI_SHARD_INDEX) \
+		--ci-shard-count 6 tests
 
 # PostgreSQL compatibility check (DBF-R10, DBF-AC08). Includes
 # role API regressions alongside migration and tests/db (#741). Uses
@@ -190,6 +232,26 @@ check-postgres:
 	INSPECTFLOW_TEST_ROLE_API_POSTGRES=1 \
 		uv run --locked pytest tests/api/test_roles_api.py
 
+# 每個 CI PostgreSQL 分片使用獨立 service，避免測試重設 schema 時互撞。
+check-postgres-shard:
+	@if [ -z "$(INSPECTFLOW_CI_SHARD_INDEX)" ] || \
+		[ "$(INSPECTFLOW_CI_SHARD_COUNT)" != "3" ]; then \
+		echo "check-postgres-shard requires index and count=3" >&2; \
+		exit 1; \
+	fi
+	@if [ -z "$$INSPECTFLOW_TEST_POSTGRES_URL" ]; then \
+		echo "check-postgres-shard requires INSPECTFLOW_TEST_POSTGRES_URL" \
+			>&2; \
+		exit 1; \
+	fi
+	cd backend && uv run --locked python -m tests.db.reset_postgres_schema
+	cd backend && INSPECTFLOW_DATABASE_URL="$$INSPECTFLOW_TEST_POSTGRES_URL" \
+		uv run --locked alembic upgrade head
+	cd backend && uv run --locked pytest -p tests.ci_shard \
+		--ci-shard-index $(INSPECTFLOW_CI_SHARD_INDEX) \
+		--ci-shard-count $(INSPECTFLOW_CI_SHARD_COUNT) \
+		--db-backend=postgresql tests/db
+
 # Fails fast if frontend deps are missing. Not auto-installed here:
 # CI runs its own `npm ci`, so installing on demand would hide
 # lockfile problems that should fail the check instead.
@@ -204,6 +266,9 @@ check-frontend:
 	cd frontend && npm run format:check
 	cd frontend && npm run lint
 	cd frontend && npm run typecheck
+	cd frontend && npm run check:manual
+	cd frontend && node --test scripts/check-button-copy.node-test.mjs
+	cd frontend && node scripts/check-button-copy.mjs
 	cd frontend && npm run test
 	cd frontend && npm run build
 	cd frontend && node scripts/check-pwa.mjs

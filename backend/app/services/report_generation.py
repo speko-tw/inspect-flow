@@ -1,0 +1,827 @@
+"""R2：建立新草稿並以固定快照產出預覽 DOCX 與 PDF。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import zlib
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from functools import lru_cache
+from io import BytesIO
+from uuid import UUID, uuid4
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
+
+from sqlalchemy import event, select, text, update
+from sqlalchemy.orm import Session, defer
+
+from app.api.errors import ErrorCode
+from app.db.clock import utc_now
+from app.models import (
+    InspectionPlan,
+    InspectionTask,
+    Project,
+    ProjectZone,
+    Report,
+    ReportGenerationAttempt,
+    ReportSnapshot,
+    ReportTemplate,
+    ReportTemplateVersion,
+)
+from app.services.audit import (
+    AuditEventKind,
+    record_audit_event,
+    register_audit_event,
+)
+from app.services.report_docx_template import build_mvp_template
+from app.services.report_generation_limits import (
+    RETRY_AFTER_SECONDS,
+    GenerationBusyError,
+    generation_slot,
+)
+from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from app.services.report_photo_assets import (
+    schedule_unreferenced_storage_cleanup,
+)
+from app.services.report_renderer import ReportRendererError, render_report
+from app.services.report_selection import (
+    load_source_tree,
+    save_report_selections,
+)
+from app.services.report_state import (
+    ReportStateError,
+    VerifiedReportFiles,
+    _lock_project,
+    complete_preview,
+    create_draft,
+    expire_preview,
+    fail_preview,
+    start_preview,
+)
+from app.services.report_templates import (
+    ReportTemplateError,
+    activate_template_version,
+    create_template_version,
+    read_global_template_docx,
+)
+from app.services.report_view_model import build_report_view_model
+from app.storage import Storage
+
+logger = logging.getLogger(__name__)
+
+_DEMO_TEMPLATE_NAME = "InspectFlow R2 demonstration"
+_DEMO_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+_CLEANUP_KEY = "report_generation_storage_cleanup"
+_SAFE_ERROR_CODES = frozenset(
+    {
+        "PHOTO_UNAVAILABLE",
+        "REQUIRED_FIELD_EMPTY",
+        "INVALID_TEMPLATE",
+        "TEMPLATE_MAPPING_MISMATCH",
+        "PDF_CONVERSION_UNAVAILABLE",
+        "PDF_CONVERSION_FAILED",
+        "STORAGE_UNAVAILABLE",
+        "GENERATION_FAILED",
+        # 完成預覽時來源已變，或 attempt 已被 lease 回收（晚到的 worker）。
+        "SOURCE_CHANGED",
+        "ATTEMPT_SUPERSEDED",
+    }
+)
+
+
+def _canonicalize_demo_template(content: bytes) -> bytes:
+    """穩定 ZIP metadata，讓生成樣板的內容身份跨請求與程序一致。"""
+    source = ZipFile(BytesIO(content))
+    output = BytesIO()
+    with source, ZipFile(output, "w", compression=ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            stable_entry = ZipInfo(
+                entry.filename, date_time=_DEMO_TEMPLATE_ZIP_TIMESTAMP
+            )
+            stable_entry.compress_type = entry.compress_type
+            stable_entry.create_system = entry.create_system
+            stable_entry.external_attr = entry.external_attr
+            stable_entry.internal_attr = entry.internal_attr
+            stable_entry.comment = entry.comment
+            target.writestr(stable_entry, source.read(entry.filename))
+    return output.getvalue()
+
+
+@lru_cache(maxsize=1)
+def _demo_template_content() -> bytes:
+    """首次需要時由合成欄位 builder 產生並快取內建樣板。"""
+    # RPT-R07：樣板以程式生成，讓審查保留可讀文字 diff 與可重現來源；
+    # 不提交 DOCX binary，也不包含真實公司、人員、業主或客戶資料。
+    return _canonicalize_demo_template(build_mvp_template())
+
+
+class ReportGenerationError(RuntimeError):
+    """可安全寫入失敗 attempt 的產製錯誤代碼。"""
+
+    def __init__(self, code: str, photo_ids: tuple[str, ...] = ()) -> None:
+        self.code = code if code in _SAFE_ERROR_CODES else "GENERATION_FAILED"
+        self.photo_ids = photo_ids
+        super().__init__(self.code)
+
+
+@dataclass(frozen=True)
+class GenerationFailure:
+    """讓 API 在提交失敗 attempt 後回傳標準錯誤封包。"""
+
+    status_code: int
+    error_code: ErrorCode
+    details: dict[str, object]
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+register_audit_event(
+    "report.generation_failed",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("attempt_id", "error_code", "photo_ids"),
+    optional_fields=("photo_ids",),
+    project_scoped=True,
+)
+
+
+def _cleanup_after_rollback(session: Session, transaction) -> None:
+    """移除交易回滾時已寫入但未提交的報告產物。"""
+    if transaction.parent is not None:
+        return
+    pending = session.info.pop(_CLEANUP_KEY, [])
+    for storage, key in pending:
+        try:
+            storage.delete(key)
+        except OSError:
+            logger.warning("報告產物回滾清理失敗", exc_info=True)
+
+
+def _forget_cleanup_after_commit(session: Session) -> None:
+    if not session.in_nested_transaction():
+        session.info.pop(_CLEANUP_KEY, None)
+
+
+event.listen(Session, "after_soft_rollback", _cleanup_after_rollback)
+event.listen(Session, "after_commit", _forget_cleanup_after_commit)
+
+
+def _queue_cleanup(db: Session, storage: Storage, key: UUID) -> None:
+    db.info.setdefault(_CLEANUP_KEY, []).append((storage, key))
+
+
+def _forget_key(db: Session, storage: Storage, key: UUID) -> None:
+    pending = db.info.get(_CLEANUP_KEY, [])
+    db.info[_CLEANUP_KEY] = [
+        entry for entry in pending if entry != (storage, key)
+    ]
+
+
+def _delete_artifacts(db: Session, storage: Storage, keys: list[UUID]) -> None:
+    for key in keys:
+        try:
+            storage.delete(key)
+        except OSError:
+            # RPT-R23：清理失敗不得遮蔽產製錯誤，UUID 留供完整性盤點。
+            logger.exception("報告產物清理失敗，殘檔 UUID=%s", key)
+        else:
+            _forget_key(db, storage, key)
+
+
+def _demo_template(
+    db: Session, storage: Storage, actor_id: UUID
+) -> ReportTemplateVersion:
+    """只重用 active bytes 與生成樣板內容身份相同的版本。"""
+    content = _demo_template_content()
+    content_sha256 = hashlib.sha256(content).hexdigest()
+
+    for _ in range(8):
+        templates = db.scalars(
+            select(ReportTemplate)
+            .where(
+                ReportTemplate.project_id.is_(None),
+                ReportTemplate.name.like(f"{_DEMO_TEMPLATE_NAME}%"),
+            )
+            .order_by(ReportTemplate.name, ReportTemplate.id)
+        ).all()
+        for template in templates:
+            if template.active_version_id is None:
+                continue
+            version = db.get(ReportTemplateVersion, template.active_version_id)
+            if version is None or version.template_id != template.id:
+                continue
+            try:
+                active_content = read_global_template_docx(
+                    db,
+                    storage,
+                    template_id=template.id,
+                    version_id=version.id,
+                )
+            except ReportTemplateError:
+                continue
+            try:
+                active_identity = hashlib.sha256(
+                    _canonicalize_demo_template(active_content)
+                ).hexdigest()
+            except (BadZipFile, EOFError, RuntimeError, zlib.error):
+                continue
+            if active_identity == content_sha256:
+                return version
+
+        names = {template.name for template in templates}
+        suffix = 0
+        while True:
+            suffix += 1
+            name = (
+                _DEMO_TEMPLATE_NAME
+                if suffix == 1
+                else f"{_DEMO_TEMPLATE_NAME} (built-in {suffix})"
+            )
+            if name not in names:
+                break
+        try:
+            template, version = create_template_version(
+                db,
+                storage,
+                name=name,
+                content=content,
+                actor_id=actor_id,
+            )
+        except ReportTemplateError as exc:
+            if exc.code == "TEMPLATE_NAME_CONFLICT":
+                continue
+            raise
+        activate_template_version(
+            db,
+            template_id=template.id,
+            version_id=version.id,
+            actor_id=actor_id,
+        )
+        return version
+    raise ReportTemplateError("TEMPLATE_NAME_CONFLICT")
+
+
+def _read_photos(storage: Storage, view_model: dict) -> dict[str, bytes]:
+    """只載入同份 View Model 已選取且 hash 對得上的 OFFICE 照片。"""
+    photo_bytes: dict[str, bytes] = {}
+    invalid: list[str] = []
+    for item in view_model["inspection_items"]:
+        for photo in item["photos"]:
+            digest = photo.get("office_sha256")
+            storage_key = photo.get("office_storage_key")
+            photo_id = str(photo.get("id", ""))
+            if not isinstance(digest, str) or len(digest) != 64:
+                invalid.append(photo_id)
+                continue
+            try:
+                key = UUID(str(storage_key))
+                with storage.open(key) as source:
+                    content = source.read()
+            except (ValueError, OSError):
+                invalid.append(photo_id)
+                continue
+            if hashlib.sha256(content).hexdigest() != digest:
+                invalid.append(photo_id)
+                continue
+            photo_bytes[digest] = content
+    if invalid:
+        raise ReportGenerationError(
+            "PHOTO_UNAVAILABLE", tuple(dict.fromkeys(invalid))
+        )
+    return photo_bytes
+
+
+def _snapshot_hash(view_model: dict) -> str:
+    encoded = json.dumps(
+        view_model,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _record_failure(
+    db: Session,
+    report: Report,
+    attempt: ReportGenerationAttempt,
+    *,
+    actor_id: UUID,
+    error_code: str,
+    photo_ids: tuple[str, ...],
+    now,
+) -> None:
+    safe_code = (
+        error_code if error_code in _SAFE_ERROR_CODES else "GENERATION_FAILED"
+    )
+    fail_preview(
+        report,
+        attempt,
+        error_code=safe_code,
+        now=now,
+    )
+    after: dict[str, object] = {
+        "attempt_id": str(attempt.id),
+        "error_code": safe_code,
+    }
+    if photo_ids:
+        after["photo_ids"] = list(dict.fromkeys(photo_ids))
+    record_audit_event(
+        db,
+        "report.generation_failed",
+        entity_id=report.id,
+        before=None,
+        after=after,
+        project_id=report.project_id,
+    )
+
+
+def _failure_response(
+    error_code: str, photo_ids: tuple[str, ...]
+) -> GenerationFailure:
+    if error_code == "PHOTO_UNAVAILABLE":
+        details: dict[str, object] = {
+            "code": error_code,
+            "photo_ids": list(dict.fromkeys(photo_ids)),
+        }
+        return GenerationFailure(
+            422, ErrorCode.REQUEST_VALIDATION_FAILED, details
+        )
+    if error_code == "SOURCE_CHANGED":
+        return GenerationFailure(
+            409, ErrorCode.REPORT_SOURCE_CHANGED, {"code": error_code}
+        )
+    if error_code == "ATTEMPT_SUPERSEDED":
+        return GenerationFailure(
+            409, ErrorCode.REPORT_ATTEMPT_SUPERSEDED, {"code": error_code}
+        )
+    return GenerationFailure(
+        503,
+        ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+        {"code": error_code},
+    )
+
+
+# 完成預覽等待來源寫入者的上限；逾時視為一般失敗，可重試。
+_SOURCE_LOCK_TIMEOUT = "10s"
+
+
+def _lock_source_for_completion(db: Session, project_id: UUID) -> None:
+    """RPT-R12：持有來源列的共享鎖到提交，使來源修訂檢查到 commit 無空窗。
+
+    雜湊讀的列分三類：Plan／Task（含其下的項目、結果、照片、快照）、
+    分區名稱，以及 Project 本身。前者的寫入者（更正結果、上傳或作廢
+    照片、改點位、改計畫）沿用既有鎖序：Plan 再 Task（或只鎖 Task），
+    UPDATE／DELETE 也需要列鎖；改分區名稱只更新分區列。這裡在讀取來源前，
+    以 FOR SHARE 依序鎖住同專案全部 Plan、Task 與 ProjectZone 列（各依 id
+    排序），寫入者因此要等本交易提交，寫入者彼此仍不互鎖。Project 列由
+    呼叫端緊接著的 `_lock_project` 以 UPDATE 鎖住，專案基本資料的寫入者
+    會與它互斥。
+
+    取鎖順序必須是「來源項目 → Plan → Task → …→ 專案」：建立任務等既有
+    路徑在持有 Plan 鎖之後才以 FOR SHARE 讀專案列（見
+    `_current_inspection_level`），若本交易先鎖專案再等 Plan 會與之死結。
+    ProjectInspectionItem 的欄位不在雜湊內（只用 id；標題等來自快照），
+    項目編輯改快照時需要 Plan 的列鎖，所以不必另鎖。SQLite 的寫鎖由
+    `_lock_project` 取得並涵蓋整個交易，故此處不需額外動作。
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    db.execute(text(f"SET LOCAL lock_timeout = '{_SOURCE_LOCK_TIMEOUT}'"))
+    for model in (InspectionPlan, InspectionTask, ProjectZone):
+        db.execute(
+            select(model.id)
+            .where(model.project_id == project_id)
+            .order_by(model.id)
+            .with_for_update(read=True)
+        ).all()
+
+
+def _claim_running_attempt(
+    db: Session, attempt_id: UUID, *, expired_before: datetime | None = None
+) -> bool:
+    """以條件式 UPDATE 搶占仍為 RUNNING 的 attempt；只有一方能成功。
+
+    SQLite 取得寫鎖、PostgreSQL 取得列鎖，輸的一方（回收程序或晚到的
+    worker）拿到 0 筆，必須放棄自己的終態寫入。`expired_before` 供回收
+    程序限定只搶占已過 lease 者。
+    """
+    conditions = [
+        ReportGenerationAttempt.id == attempt_id,
+        ReportGenerationAttempt.status == "RUNNING",
+    ]
+    if expired_before is not None:
+        conditions.append(
+            ReportGenerationAttempt.lease_expires_at <= expired_before
+        )
+    claimed = db.scalar(
+        update(ReportGenerationAttempt)
+        .where(*conditions)
+        .values(updated_at=ReportGenerationAttempt.updated_at)
+        .returning(ReportGenerationAttempt.id)
+    )
+    return claimed is not None
+
+
+def _classify_failure(exc: Exception) -> tuple[str, tuple[str, ...]]:
+    """把產製階段的例外轉成可安全寫入 attempt 的代碼與問題照片 ID。"""
+    if isinstance(exc, (ReportGenerationError, ReportRendererError)):
+        return exc.code, exc.photo_ids
+    if isinstance(exc, PdfConversionError):
+        code = (
+            "PDF_CONVERSION_UNAVAILABLE"
+            if exc.reason in {"unavailable", "workspace"}
+            else "PDF_CONVERSION_FAILED"
+        )
+        return code, ()
+    if isinstance(exc, ReportTemplateError):
+        return "INVALID_TEMPLATE", ()
+    if isinstance(exc, OSError):
+        return "STORAGE_UNAVAILABLE", ()
+    # RPT-R23：renderer 或狀態機的任何非預期例外（例如 lxml 拒絕 XML
+    # 不合法字元）也必須落成失敗 attempt，不能讓整個交易靜默回滾。
+    # 只記錄例外型別，避免 DB 文字經由例外訊息進入 log。
+    logger.error("報告產製發生非預期例外 error_type=%s", type(exc).__name__)
+    return "GENERATION_FAILED", ()
+
+
+def _fail_generation(
+    db: Session,
+    storage: Storage,
+    *,
+    report_id: UUID,
+    attempt_id: UUID,
+    actor_id: UUID,
+    error_code: str,
+    photo_ids: tuple[str, ...],
+    generated_keys: list[UUID],
+) -> GenerationFailure:
+    """RPT-R23：以新的短交易提交失敗 attempt 與 `generation_failed` 稽核。
+
+    RUNNING attempt 在檔案 I/O 之前就已提交，因此失敗紀錄不能依賴
+    原交易回滾；這裡先清掉未發布的檔案，再另開交易寫失敗狀態。
+    """
+    _delete_artifacts(db, storage, generated_keys)
+    # 清理失敗的殘檔 UUID 已留在 log 供盤點；不讓回滾監聽器重試刪除。
+    db.info.pop(_CLEANUP_KEY, None)
+    db.rollback()
+    # 與回收程序同一個條件式搶占：attempt 若已被回收成終態，晚到的
+    # worker 不得再覆寫，只回錯誤給呼叫端。
+    if not _claim_running_attempt(db, attempt_id):
+        db.rollback()
+        logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
+        return _failure_response(error_code, photo_ids)
+    report = db.get(Report, report_id, populate_existing=True)
+    attempt = db.get(
+        ReportGenerationAttempt, attempt_id, populate_existing=True
+    )
+    try:
+        if report is None or attempt is None:
+            raise ReportStateError("INVALID_ATTEMPT")
+        _record_failure(
+            db,
+            report,
+            attempt,
+            actor_id=actor_id,
+            error_code=error_code,
+            photo_ids=photo_ids,
+            now=utc_now(),
+        )
+        db.commit()
+    except ReportStateError:
+        db.rollback()
+        logger.warning("報告 attempt 已非 RUNNING，略過失敗紀錄")
+    return _failure_response(error_code, photo_ids)
+
+
+def recover_expired_attempts(
+    db: Session,
+    *,
+    actor_id: UUID,
+    project_id: UUID | None = None,
+    report_id: UUID | None = None,
+) -> int:
+    """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
+
+    attempt 在檔案 I/O 前就已提交，程序中斷或失敗紀錄寫入失敗都會留下
+    RUNNING；沒有背景排程，改在同專案產製與讀取預覽時順手回收。以
+    條件式 UPDATE 先搶占（SQLite 取寫鎖、PostgreSQL 取列鎖，沿用
+    `_lock_series` 的作法），輸的一方看到 0 筆就略過，因此並行與重複
+    呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
+    完全交給 `expire_preview`，不在此重寫。
+    """
+    now = utc_now()
+    query = (
+        select(ReportGenerationAttempt.id)
+        .join(Report, Report.id == ReportGenerationAttempt.report_id)
+        .where(
+            ReportGenerationAttempt.status == "RUNNING",
+            ReportGenerationAttempt.lease_expires_at <= now,
+            Report.status == "GENERATING",
+        )
+    )
+    if project_id is not None:
+        query = query.where(Report.project_id == project_id)
+    if report_id is not None:
+        query = query.where(Report.id == report_id)
+    recovered = 0
+    claimed_any = False
+    for attempt_id in db.scalars(query).all():
+        if not _claim_running_attempt(db, attempt_id, expired_before=now):
+            continue
+        claimed_any = True
+        attempt = db.get(ReportGenerationAttempt, attempt_id)
+        assert attempt is not None
+        db.refresh(attempt)
+        report = db.get(Report, attempt.report_id)
+        assert report is not None
+        db.refresh(report)
+        try:
+            expire_preview(report, attempt, now=now)
+        except ReportStateError:
+            # 狀態已被別的路徑結案；不覆寫它的終態。
+            continue
+        report.updated_by = actor_id
+        attempt.updated_by = actor_id
+        db.flush()
+        record_audit_event(
+            db,
+            "report.generation_failed",
+            entity_id=report.id,
+            before=None,
+            after={
+                "attempt_id": str(attempt.id),
+                "error_code": "LEASE_EXPIRED",
+            },
+            project_id=report.project_id,
+        )
+        recovered += 1
+    if claimed_any:
+        # 立即提交：之後的 404 或產製失敗不得把回收一併回滾。
+        db.commit()
+    return recovered
+
+
+def generate_report(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    actor_id: UUID,
+    selections: list[dict[str, object]],
+) -> dict[str, object] | GenerationFailure:
+    """建立新報告、attempt 與不可變輸入，並保存同源 DOCX／PDF。
+
+    交易切成三段，避免 SQLite 寫鎖或 PostgreSQL 專案列鎖跨越檔案 I/O：
+    一、提交 RUNNING attempt 與快照；二、無寫入交易下渲染、轉 PDF、
+    存檔；三、以新的短交易完成預覽（失敗則另開交易寫失敗紀錄）。
+    """
+    if not any(
+        item.get("selection_type") == "inspection_item"
+        and item.get("selected") is True
+        for item in selections
+    ):
+        from app.api.errors import APIError
+
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["至少選取一筆可用查核項目。"],
+        )
+    project = db.get(Project, project_id)
+    if project is None:
+        from app.api.errors import APIError
+
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+
+    # 先回收同專案已過 lease 的卡死產製，避免留下無人結案的 GENERATING。
+    recover_expired_attempts(db, actor_id=actor_id, project_id=project_id)
+    try:
+        with generation_slot(actor_id):
+            return _generate_in_slot(
+                db,
+                storage,
+                project_id=project_id,
+                actor_id=actor_id,
+                selections=selections,
+            )
+    except GenerationBusyError as exc:
+        return GenerationFailure(
+            429,
+            ErrorCode.REPORT_GENERATION_BUSY,
+            {"code": "GENERATION_BUSY", "scope": exc.scope},
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
+
+
+def _generate_in_slot(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    actor_id: UUID,
+    selections: list[dict[str, object]],
+) -> dict[str, object] | GenerationFailure:
+    now = utc_now()
+    try:
+        template_version = _demo_template(db, storage, actor_id)
+    except OSError:
+        return GenerationFailure(
+            503,
+            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+            {"code": "STORAGE_UNAVAILABLE"},
+        )
+    except ReportTemplateError:
+        return GenerationFailure(
+            503,
+            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+            {"code": "INVALID_TEMPLATE"},
+        )
+    report = create_draft(
+        db,
+        project_id=project_id,
+        template_version_id=template_version.id,
+        actor_id=actor_id,
+    )
+    save_report_selections(
+        db,
+        report.id,
+        actor_id,
+        selections,
+    )
+    attempt = ReportGenerationAttempt(
+        report_id=report.id,
+        idempotency_key=str(uuid4()),
+        snapshot_id=None,
+        status="RUNNING",
+        origin_status="DRAFT",
+        started_at=now,
+        finished_at=None,
+        error_code=None,
+        lease_expires_at=now + timedelta(minutes=10),
+        worker_heartbeat_at=now,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    db.add(attempt)
+    db.flush()
+    start_preview(report, attempt)
+
+    try:
+        # RPT-R23：快照失敗只回滾此範圍，保留外層 attempt 與失敗稽核。
+        with db.begin_nested():
+            view_model = build_report_view_model(
+                db,
+                report.id,
+                generated_by=actor_id,
+                generated_at=now,
+            )
+            snapshot_id = uuid4()
+            view_model["report"]["snapshot_id"] = str(snapshot_id)
+            snapshot_sha256 = _snapshot_hash(view_model)
+            snapshot = ReportSnapshot(
+                id=snapshot_id,
+                report_id=report.id,
+                form_revision=report.form_revision,
+                source_revision_hash=view_model["source_revision_hash"],
+                data_snapshot_json=view_model,
+                snapshot_sha256=snapshot_sha256,
+                created_by=actor_id,
+                updated_by=actor_id,
+            )
+            db.add(snapshot)
+            db.flush()
+            report.snapshot_id = snapshot.id
+            attempt.snapshot_id = snapshot.id
+    except Exception as exc:
+        error_code = (
+            exc.code
+            if isinstance(exc, ReportGenerationError)
+            else "GENERATION_FAILED"
+        )
+        photo_ids = (
+            exc.photo_ids if isinstance(exc, ReportGenerationError) else ()
+        )
+        logger.error(
+            "報告快照建立失敗 report_id=%s error_type=%s",
+            report.id,
+            type(exc).__name__,
+        )
+        _record_failure(
+            db,
+            report,
+            attempt,
+            actor_id=actor_id,
+            error_code=error_code,
+            photo_ids=photo_ids,
+            now=utc_now(),
+        )
+        return _failure_response(error_code, photo_ids)
+
+    # 先取出純值：提交後 ORM 物件會過期，後續檔案 I/O 階段不再碰它們。
+    report_id = report.id
+    attempt_id = attempt.id
+    template_id = template_version.template_id
+    template_version_id = template_version.id
+    source_revision_hash = view_model["source_revision_hash"]
+    # F1：寫鎖／列鎖只涵蓋 attempt 與快照的短交易，不跨越檔案 I/O。
+    db.commit()
+
+    generated_keys: list[UUID] = []
+    try:
+        template_docx = read_global_template_docx(
+            db,
+            storage,
+            template_id=template_id,
+            version_id=template_version_id,
+        )
+        # 結束讀取用的交易；此時佇列尚空，不會誤清任何待清理檔案。
+        db.commit()
+        photo_bytes = _read_photos(storage, view_model)
+        docx = render_report(
+            view_model,
+            photo_bytes=photo_bytes,
+            template_docx=template_docx,
+        )
+        pdf = convert_docx_to_pdf(docx)
+        docx_key = storage.save(BytesIO(docx))
+        _queue_cleanup(db, storage, docx_key)
+        generated_keys.append(docx_key)
+        pdf_key = storage.save(BytesIO(pdf))
+        _queue_cleanup(db, storage, pdf_key)
+        generated_keys.append(pdf_key)
+        files = VerifiedReportFiles(
+            docx_key=str(docx_key),
+            pdf_key=str(pdf_key),
+            docx_sha256=hashlib.sha256(docx).hexdigest(),
+            pdf_sha256=hashlib.sha256(pdf).hexdigest(),
+            docx_byte_size=len(docx),
+            pdf_byte_size=len(pdf),
+        )
+        # 新的短交易：先鎖來源列（Plan→Task→分區），再鎖專案（沿用
+        # create_draft 的共同鎖）、搶占 attempt，之後才重新載入列；鎖持有
+        # 到 commit，檢查到提交之間沒有空窗。
+        _lock_source_for_completion(db, project_id)
+        _lock_project(db, project_id)
+        if not _claim_running_attempt(db, attempt_id):
+            # 已被 lease 回收：RPT-AC23 晚到的 worker 不能再成功提交。
+            raise ReportGenerationError("ATTEMPT_SUPERSEDED")
+        report = db.get(Report, report_id, populate_existing=True)
+        attempt = db.get(
+            ReportGenerationAttempt, attempt_id, populate_existing=True
+        )
+        # 只需快照的識別欄位，略過體積大的 JSON。
+        snapshot = db.get(
+            ReportSnapshot,
+            snapshot_id,
+            options=[defer(ReportSnapshot.data_snapshot_json)],
+            populate_existing=True,
+        )
+        if report is None or attempt is None or snapshot is None:
+            raise ReportStateError("INVALID_ATTEMPT")
+        # RPT-R12：產製期間來源可能已被修改；提交時必須重算目前來源修訂，
+        # 不能只拿快照跟自己比。
+        current = load_source_tree(
+            db, project_id, report_id=report_id
+        ).revision_hash
+        if current != source_revision_hash:
+            raise ReportGenerationError("SOURCE_CHANGED")
+        replaced_keys = complete_preview(
+            report,
+            attempt,
+            snapshot,
+            files,
+            source_revision_hash=source_revision_hash,
+            now=utc_now(),
+        )
+        report.updated_by = actor_id
+        attempt.updated_by = actor_id
+        db.flush()
+        for old_key in replaced_keys:
+            schedule_unreferenced_storage_cleanup(db, storage, old_key)
+        result: dict[str, object] = {
+            "report_id": report_id,
+            "attempt_id": attempt_id,
+            "status": report.status,
+            "snapshot_sha256": snapshot.snapshot_sha256,
+            "source_revision_hash": snapshot.source_revision_hash,
+            "downloads": {
+                "docx": "preview.docx",
+                "pdf": "preview.pdf",
+            },
+        }
+        # 提交成功才由 after_commit 放掉清理佇列，保留已發布的兩個檔案。
+        db.commit()
+    except Exception as exc:
+        error_code, photo_ids = _classify_failure(exc)
+        return _fail_generation(
+            db,
+            storage,
+            report_id=report_id,
+            attempt_id=attempt_id,
+            actor_id=actor_id,
+            error_code=error_code,
+            photo_ids=photo_ids,
+            generated_keys=generated_keys,
+        )
+    return result

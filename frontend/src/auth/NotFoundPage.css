@@ -1,0 +1,16 @@
+.not-found-content {
+  max-width: 28rem;
+  margin: var(--space-6) auto;
+  text-align: center;
+}
+
+.not-found-content h1,
+.not-found-content h2 {
+  font-size: var(--font-size-body);
+  font-weight: 700;
+}
+
+.not-found-content p {
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}

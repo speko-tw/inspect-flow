@@ -37,6 +37,22 @@ it('只列真的變更欄位，查核項次以數量呈現', () => {
   expect(within(area).queryByRole('row', { name: /順序/ })).toBeNull()
 })
 
+it('工項文字更新與清空都以承接工項顯示前後值', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ work_scope: '空調、消防' }}
+      after={{ work_scope: null }}
+    />,
+  )
+  const row = screen.getByRole('row', { name: /承接工項/ })
+  expect(
+    within(row)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent),
+  ).toEqual(['空調、消防', '未設定'])
+})
+
 it('已知帳號與專案換名稱，未知識別碼整欄隱藏', () => {
   const unknown = '00000000-0000-0000-0000-000000000735'
   render(
@@ -103,6 +119,21 @@ it('重設臨時密碼只說明事件，不顯示敏感內容', () => {
   )
   expect(screen.getByText('已重設臨時密碼（不記錄密碼內容）')).toBeVisible()
   expect(screen.queryByText('這次沒有可顯示的欄位變更。')).toBeNull()
+})
+
+it('外部協作資格快照以人員用語標示固定欄位', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ is_external_allowed: false }}
+      after={{ is_external_allowed: true }}
+    />,
+  )
+
+  const row = screen.getByRole('row', { name: /外部協作人員可用/ })
+  expect(row).toHaveTextContent('否')
+  expect(row).toHaveTextContent('是')
+  expect(screen.queryByText('外部協作帳號可用')).toBeNull()
 })
 
 it('本人更改非臨時密碼時使用符合事件語意的說明', () => {

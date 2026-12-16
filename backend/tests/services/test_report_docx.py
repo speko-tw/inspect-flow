@@ -1,0 +1,816 @@
+"""RPT-AC03／07／15：固定資料、合成模板與照片的純 DOCX 驗收。"""
+
+from copy import deepcopy
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from PIL import Image
+
+from app.report_template_syntax import parse_template
+from app.services.report_docx import ReportRenderError, render_report_docx
+from app.services.report_docx_template import build_mvp_template
+from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
+
+
+def _png(color):
+    output = BytesIO()
+    Image.new("RGB", (120, 80), color).save(output, format="PNG")
+    return output.getvalue()
+
+
+@pytest.fixture
+def world():
+    """全部為 DEMO 與生成式圖片，沒有公司、人名或真實工地成品。"""
+    overview, detail = _png("green"), _png("blue")
+    overview_hash, detail_hash = (
+        sha256(overview).hexdigest(),
+        sha256(detail).hexdigest(),
+    )
+    points = [
+        {
+            "id": "point-1",
+            "sequence": 1,
+            "title": "表面",
+            "text_standard": "平整",
+            "measurement_fields": [
+                {"id": "field-1", "name": "厚度", "unit": "mm"}
+            ],
+            "result": {
+                "outcome": "PASS",
+                "comment": "正常",
+                "measurements": [
+                    {
+                        "id": "measurement-id",
+                        "field_id": "field-1",
+                        "value": "5",
+                        "unit": "mm",
+                    },
+                ],
+            },
+        },
+        {
+            "id": "point-2",
+            "sequence": 2,
+            "title": "角度",
+            "text_standard": "垂直",
+            "result": {
+                "outcome": "FAIL",
+                "severity": "MAJOR",
+                "comment": "待整理",
+                "measurements": [],
+            },
+        },
+        {
+            "id": "point-3",
+            "sequence": 3,
+            "title": "選配",
+            "text_standard": "依圖",
+            "result": {
+                "outcome": "NA",
+                "na_reason": "本次不適用",
+                "measurements": [],
+            },
+        },
+    ]
+    model = {
+        "project": {
+            "name": "DEMO 工程",
+            "project_code": "DEMO-1",
+            "site_location": "示範區",
+        },
+        "report": {
+            "document_number": "RPT-000001",
+            "revision_label": "REV.1",
+            "name": "DEMO 文件",
+            "text_fields": {},
+        },
+        "template_version": {},
+        "generated_by": {"name_zh": "不應帶入簽名的 DEMO 名稱"},
+        "inspection_items": [
+            {
+                "id": "item-1",
+                "title": "DEMO 項目",
+                "location_text": "示範位置",
+                "completed_at": "2026-12-14T01:00:00Z",
+                "points": points,
+                # 故意逆序；renderer 仍必須把總覽照排前面。
+                "photos": [
+                    {
+                        "id": "detail",
+                        "is_overview": False,
+                        "point_ids": ["point-1"],
+                        "caption": None,
+                        "office_sha256": detail_hash,
+                    },
+                    {
+                        "id": "overview",
+                        "is_overview": True,
+                        "point_ids": [],
+                        "caption": "示範總覽",
+                        "office_sha256": overview_hash,
+                    },
+                ],
+            }
+        ],
+    }
+    return model, {overview_hash: overview, detail_hash: detail}
+
+
+def _xml(raw):
+    with ZipFile(BytesIO(raw)) as archive:
+        return {
+            n: archive.read(n).decode()
+            for n in archive.namelist()
+            if n.endswith(".xml")
+        }
+
+
+def _texts(raw):
+    return "\n".join(_xml(raw).values())
+
+
+def _mapping(raw):
+    syntax = parse_template(
+        raw, allowed_fields=set(FIELD_CATALOG), required_fields=REQUIRED_FIELDS
+    )
+    return {
+        "schema": "report-template-mapping-v1",
+        "fields": [
+            {"name": f.name, "source_path": FIELD_CATALOG[f.name][1]}
+            for f in syntax.fields
+        ],
+    }
+
+
+def _save(document):
+    output = BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
+def _custom(*, reverse=False):
+    document = Document()
+    if reverse:
+        document.add_paragraph("{{文件編號}}")
+        document.add_table(rows=1, cols=1).cell(0, 0).text = "{{工程名稱}}"
+    else:
+        paragraph = document.add_paragraph("工程：")
+        paragraph.add_run("{{工").bold = True
+        paragraph.add_run("程名稱}}").italic = True
+        document.add_paragraph("{{文件編號}}")
+    document.add_paragraph("角色簽名：{{簽名欄}}")
+    return _save(document)
+
+
+def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
+    model, images = world
+    before = deepcopy(model)
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    document = Document(BytesIO(raw))
+    text = _texts(raw)
+    assert "自主檢查表" in text and "查驗照片頁" in text
+    assert "缺失複查頁" in text
+    assert "5 mm" in text and "厚度" in text
+    assert "measurement-id" not in text and "field-1" not in text
+    assert "不符合（嚴重度：MAJOR）" in text
+    assert "不適用：本次不適用" in text
+    assert "不應帶入簽名" not in text
+    assert "示範總覽" in text
+    assert "照片已調整" not in text and "照片已整理" not in text
+    assert len(document.tables[0].rows) == 4
+    assert len(document.tables[1].rows) == 3
+    assert len(document.tables[2].rows) == 2
+    assert document.tables[2].cell(1, 0).text == "2"
+    assert len(document.inline_shapes) == 2
+    with ZipFile(BytesIO(raw)) as archive:
+        media = [
+            archive.read(n)
+            for n in archive.namelist()
+            if n.startswith("word/media/")
+        ]
+    assert {sha256(image).hexdigest() for image in media} == set(images)
+    # 原始照片順序是 detail、overview，輸出必須是 overview、detail。
+    embeds = document.tables[1]._tbl.xpath(".//a:blip/@r:embed")
+    expected_images = [
+        images[model["inspection_items"][0]["photos"][1]["office_sha256"]],
+        images[model["inspection_items"][0]["photos"][0]["office_sha256"]],
+    ]
+    assert [
+        Image.open(BytesIO(document.part.related_parts[r].blob))
+        .convert("RGBA")
+        .tobytes()
+        for r in embeds
+    ] == [
+        Image.open(BytesIO(image)).convert("RGBA").tobytes()
+        for image in expected_images
+    ]
+    assert all(max(Image.open(BytesIO(image)).size) <= 1600 for image in media)
+    assert model == before
+
+
+def test_optional_pages_and_only_selected_failures_trigger_review(world):
+    model, images = world
+    model["report"]["optional_pages"] = ["cover", "application"]
+    model["inspection_items"][0]["points"] = model["inspection_items"][0][
+        "points"
+    ][:1]
+    raw = render_report_docx(model, photo_bytes=images)
+    text = _texts(raw)
+    assert "封面送審表" in text and "查驗申請單" in text
+    assert "缺失複查頁" not in text and "待整理" not in text
+    model["report"]["optional_pages"] = []
+    text = _texts(render_report_docx(model, photo_bytes=images))
+    assert "封面送審表" not in text and "查驗申請單" not in text
+    assert "自主檢查表" in text and "查驗照片頁" in text
+
+
+def test_preview_watermark_revision_and_page_field(world):
+    model, images = world
+    preview = _xml(render_report_docx(model, photo_bytes=images))
+    headers = [v for n, v in preview.items() if n.startswith("word/header")]
+    assert headers and all('string="預覽 PREVIEW"' in h for h in headers)
+    assert all("rotation:315" in h and "#D9D9D9" in h for h in headers)
+    assert any("REV.1（預覽）／PREVIEW" in h for h in headers)
+    assert any(
+        " PAGE " in v
+        for n, v in preview.items()
+        if n.startswith("word/footer")
+    )
+    assert "updateFields" in preview["word/settings.xml"]
+    formal = _texts(
+        render_report_docx(model, photo_bytes=images, preview=False)
+    )
+    assert "PREVIEW" not in formal and "預覽" not in formal
+    assert "REV.1" in formal
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_template_mappings_split_runs_and_blank_signatures(world, reverse):
+    model, images = world
+    template = _custom(reverse=reverse)
+    model["template_version"]["mapping"] = _mapping(template)
+    model["template"] = {"signature_role": "不可輸出的簽名"}
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    document = Document(BytesIO(raw))
+    assert "DEMO 工程" in _texts(raw) and "RPT-000001" in _texts(raw)
+    assert "不可輸出" not in _texts(raw)
+    if not reverse:
+        assert document.paragraphs[0].runs[1].bold
+        assert document.paragraphs[0].text == "工程：DEMO 工程"
+    else:
+        assert document.tables[0].cell(0, 0).text == "DEMO 工程"
+
+
+def test_untrusted_mapping_rejected(world):
+    model, images = world
+    template = _custom()
+    model["template_version"]["mapping"] = _mapping(template)
+    model["template_version"]["mapping"]["fields"][0]["source_path"] = (
+        "generated_by.name_zh"
+    )
+    with pytest.raises(ReportRenderError, match="TEMPLATE_MAPPING_MISMATCH"):
+        render_report_docx(model, photo_bytes=images, template_docx=template)
+
+
+@pytest.mark.parametrize("failure", ["missing", "hash", "corrupt"])
+def test_photo_failure_lists_all_problem_ids_and_returns_no_document(
+    world, failure
+):
+    model, images = world
+    for photo in model["inspection_items"][0]["photos"]:
+        digest = photo["office_sha256"]
+        if failure == "missing":
+            del images[digest]
+        elif failure == "hash":
+            images[digest] = b"wrong"
+        else:
+            photo["office_sha256"] = sha256(b"not a photo").hexdigest()
+            images[photo["office_sha256"]] = b"not a photo"
+    with pytest.raises(ReportRenderError) as error:
+        render_report_docx(model, photo_bytes=images)
+    assert error.value.code == "PHOTO_UNAVAILABLE"
+    assert set(error.value.photo_ids) == {"overview", "detail"}
+
+
+def test_only_selected_photos_are_needed(world):
+    model, images = world
+    model["inspection_items"][0]["photos"] = model["inspection_items"][0][
+        "photos"
+    ][:1]
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    document = Document(BytesIO(raw))
+    assert len(document.inline_shapes) == 1
+    assert "示範總覽" not in _texts(raw)
+
+
+def test_header_footer_table_and_adjacent_run_styles_survive(world):
+    model, images = world
+    document = Document()
+    document.sections[0].header.paragraphs[0].text = "{{工程名稱}}"
+    document.sections[0].footer.paragraphs[0].text = "頁 {{頁碼}}"
+    document.add_paragraph("{{文件編號}}")
+    paragraph = document.add_paragraph()
+    paragraph.add_run("保留：").italic = True
+    paragraph.add_run("{{公司名稱}}後綴").bold = True
+    model["company"] = {"name": "DEMO 公司"}
+    table = document.add_table(rows=1, cols=2)
+    table.rows[0].cells[0].merge(table.rows[0].cells[1]).text = "保留合併格"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    output = Document(BytesIO(raw))
+    assert output.paragraphs[1].text == "保留：DEMO 公司後綴"
+    assert output.paragraphs[1].runs[0].italic
+    assert output.paragraphs[1].runs[1].bold
+    assert len(output.tables[0].rows) == 1
+    assert output.tables[0].cell(0, 0)._tc is output.tables[0].cell(0, 1)._tc
+
+
+def test_nested_row_blocks_stay_with_their_item(world):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    row = document.add_table(rows=1, cols=2).rows[0]
+    row.cells[0].text = "{{#項次}}{{項次}}"
+    inner = row.cells[0].add_table(rows=1, cols=1)
+    inner.cell(0, 0).text = "{{#照片}}{{照片註記}}{{/照片}}"
+    row.cells[1].text = "{{結果}}{{/項次}}"
+    model["inspection_items"][0]["photos"][0]["caption"] = "第一項次的照片"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    rows = Document(BytesIO(raw)).tables[0].rows
+    assert len(rows) == 3
+    assert len(rows[0].cells[0].tables[0].rows) == 1
+    assert rows[0].cells[0].tables[0].cell(0, 0).text == "第一項次的照片"
+    assert len(rows[1].cells[0].tables[0].rows) == 0
+
+
+@pytest.mark.parametrize(
+    "path", [("project", "name"), ("report", "document_number")]
+)
+def test_required_identifier_value_cannot_be_blank(world, path):
+    model, images = world
+    model[path[0]][path[1]] = ""
+    with pytest.raises(ReportRenderError, match="REQUIRED_FIELD_EMPTY"):
+        render_report_docx(model, photo_bytes=images)
+
+
+def test_report_text_overrides_never_rewrite_results_or_identifiers(world):
+    model, images = world
+    model["report"]["text_fields"] = {
+        "header.project.name": "DEMO 表頭覆寫",
+        "form.inspection_result.result": "偽造結果",
+        "header.report.document_number": "偽造編號",
+    }
+    raw = render_report_docx(model, photo_bytes=images, preview=False)
+    text = _texts(raw)
+    assert "DEMO 表頭覆寫" in text
+    assert "偽造結果" not in text and "偽造編號" not in text
+    assert "RPT-000001" in text and "不符合" in text
+
+
+@pytest.fixture
+def synthetic_template(tmp_path: Path) -> Path:
+    """不提交二進位樣板，讓審查有文字 diff 且內容可重現。"""
+    path = tmp_path / "mvp.docx"
+    path.write_bytes(build_mvp_template())
+    return path
+
+
+def test_synthetic_fixture_is_accepted_by_t4(synthetic_template: Path):
+    raw = synthetic_template.read_bytes()
+    assert _mapping(raw)["fields"]
+    assert "DEMO" in Document(BytesIO(raw)).core_properties.title
+    assert parse_template(
+        build_mvp_template(),
+        allowed_fields=set(FIELD_CATALOG),
+        required_fields=REQUIRED_FIELDS,
+    )
+
+
+@pytest.mark.parametrize(
+    "numeric, expected",
+    [
+        ({"condition": ">=", "value": "5", "unit": "mm"}, "≥ 5 mm"),
+        (
+            {
+                "condition": "range",
+                "range_form": "interval",
+                "lower_bound": "2",
+                "upper_bound": "4",
+                "unit": "mm",
+            },
+            "2～4 mm",
+        ),
+        (
+            {
+                "condition": "range",
+                "range_form": "tolerance",
+                "value": "5",
+                "tolerance": "1",
+                "unit": "mm",
+            },
+            "5 ± 1 mm",
+        ),
+    ],
+)
+def test_numeric_standards_are_readable_and_hide_source_ids(
+    world, numeric, expected
+):
+    model, images = world
+    point = model["inspection_items"][0]["points"][0]
+    point["text_standard"] = None
+    point["numeric_standard"] = {
+        **numeric,
+        "measurement_field_id": "private-field-id",
+    }
+    text = _texts(render_report_docx(model, photo_bytes=images, preview=False))
+    assert expected in text
+    assert "private-field-id" not in text
+
+
+def test_portrait_photo_is_fitted_without_distortion(world):
+    model, images = world
+    blob = BytesIO()
+    Image.new("RGB", (50, 500), "blue").save(blob, format="PNG")
+    raw = blob.getvalue()
+    digest = sha256(raw).hexdigest()
+    model["inspection_items"][0]["photos"][0]["office_sha256"] = digest
+    images[digest] = raw
+    rendered = render_report_docx(model, photo_bytes=images)
+    document = Document(BytesIO(rendered))
+    portrait = document.inline_shapes[1]
+    assert portrait.height <= 2 * 914400
+    assert portrait.width <= 2.5 * 914400
+    assert portrait.height / portrait.width == pytest.approx(10)
+    with ZipFile(BytesIO(rendered)) as archive:
+        images = [
+            Image.open(BytesIO(archive.read(name)))
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+    assert (50, 500) in {image.size for image in images}
+
+
+def test_large_photo_is_throttled_to_1600px_without_changing_source(world):
+    model, images = world
+    photo = model["inspection_items"][0]["photos"][0]
+    source = BytesIO()
+    Image.new("RGB", (3200, 2000), "purple").save(source, format="PNG")
+    raw = source.getvalue()
+    digest = sha256(raw).hexdigest()
+    photo["office_sha256"] = digest
+    images[digest] = raw
+    before = bytes(images[digest])
+
+    rendered = render_report_docx(model, photo_bytes=images)
+    with ZipFile(BytesIO(rendered)) as archive:
+        embedded = [
+            Image.open(BytesIO(archive.read(name)))
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+
+    assert all(max(image.size) <= 1600 for image in embedded)
+    large = next(image for image in embedded if image.size == (1600, 1000))
+    assert max(large.size) == 1600
+    assert large.width / large.height == pytest.approx(1.6)
+    assert sha256(images[digest]).hexdigest() == digest
+    assert images[digest] == before == raw
+
+
+def test_frozen_logo_is_embedded_instead_of_printing_its_hash(world):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    document.sections[0].header.paragraphs[0].text = "LOGO {{公司Logo}}"
+    digest = next(iter(images))
+    model["company"] = {"logo": digest}
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    assert digest not in _texts(raw)
+    assert "drawing" in _xml(raw)["word/header1.xml"]
+
+
+def test_cloned_static_drawings_keep_unique_word_ids(world):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    row = document.add_table(rows=1, cols=2).rows[0]
+    row.cells[0].text = "{{#項次}}{{項次}}"
+    row.cells[1].paragraphs[0].add_run().add_picture(
+        BytesIO(next(iter(images.values())))
+    )
+    row.cells[1].add_paragraph("{{/項次}}")
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    output = Document(BytesIO(raw))
+    ids = output._element.xpath(".//wp:docPr/@id")
+    assert len(ids) == 3 and len(set(ids)) == 3
+
+
+def test_unknown_template_field_is_rejected_before_render(world):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}} {{未知欄位}}")
+    with pytest.raises(ReportRenderError, match="INVALID_TEMPLATE"):
+        render_report_docx(
+            model, photo_bytes=images, template_docx=_save(document)
+        )
+
+
+def test_multiple_items_keep_photo_labels_and_overview_order_separate(world):
+    model, images = world
+    second = deepcopy(model["inspection_items"][0])
+    second["id"] = "item-2"
+    second["title"] = "DEMO 第二項目"
+    second["location_text"] = "第二位置"
+    second["photos"] = [second["photos"][1]]
+    second["photos"][0]["id"] = "overview-2"
+    second["photos"][0]["caption"] = "第二總覽"
+    model["inspection_items"].append(second)
+    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    rows = output.tables[1].rows
+    assert len(rows) == 4
+    assert "示範總覽" in rows[1].cells[1].text
+    assert "示範位置" in rows[2].cells[1].text
+    assert "第二總覽" in rows[3].cells[1].text
+    assert "第二位置" in rows[3].cells[1].text
+
+
+def test_literal_marker_text_in_data_is_not_reinterpreted(world):
+    model, images = world
+    model["project"]["name"] = "DEMO {{文件編號}} <原文>"
+    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    header = output.sections[0].header.paragraphs[0].text
+    assert "DEMO {{文件編號}} <原文>" in header
+    assert "RPT-000001" in header
+
+
+def test_text_override_uses_editable_catalog_and_keeps_company_local(world):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    document.add_paragraph("{{公司名稱}}")
+    document.add_paragraph("{{統計}}")
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    model["company"] = {"name": "DEMO 來源公司"}
+    model["report"]["text_fields"] = {
+        "header.company.name": "DEMO 本份報告公司",
+        "form.report.result_summary": "偽造統計",
+    }
+    before = deepcopy(model)
+    text = _texts(
+        render_report_docx(model, photo_bytes=images, template_docx=template)
+    )
+    assert "DEMO 本份報告公司" in text
+    assert "DEMO 來源公司" not in text
+    assert "偽造統計" not in text
+    assert "符合 1、不符合 1、不適用 1" in text
+    assert model == before
+
+
+def test_required_display_override_cannot_clear_the_identifier(world):
+    model, images = world
+    model["report"]["text_fields"] = {"header.project.name": ""}
+    with pytest.raises(ReportRenderError, match="REQUIRED_FIELD_EMPTY"):
+        render_report_docx(model, photo_bytes=images)
+
+
+@pytest.mark.parametrize("field", ["缺失項次", "缺失說明"])
+@pytest.mark.parametrize("split_runs", [False, True])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_deficiency_rows_use_parsed_spaced_fields(
+    world, field, split_runs, wrapped
+):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{工程名稱}} {{文件編號}}")
+    paragraph = document.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    paragraph.add_run("{{#項次}}")
+    marker = "{{ " + field + " }}"
+    if split_runs:
+        paragraph.add_run(marker[:5]).bold = True
+        paragraph.add_run(marker[5:]).italic = True
+    else:
+        paragraph.add_run(marker)
+    paragraph.add_run("{{/項次}}")
+    if wrapped:
+        wrapper = OxmlElement("w:sdt")
+        content = OxmlElement("w:sdtContent")
+        paragraph._p.getparent().replace(paragraph._p, wrapper)
+        wrapper.append(content)
+        content.append(paragraph._p)
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    output = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=images,
+                template_docx=template,
+                preview=False,
+            )
+        )
+    )
+    rows = output.tables[0].rows
+    assert len(rows) == 1
+    text = "".join(n.text or "" for n in rows[0]._tr.iter(qn("w:t")))
+    assert text == ("2" if field == "缺失項次" else "待整理")
+
+
+@pytest.mark.parametrize("wrapper_tag", ["w:sdt", "w:customXml"])
+@pytest.mark.parametrize("block_kind", ["paragraph", "table"])
+@pytest.mark.parametrize("location", ["body", "header", "footer", "cell"])
+def test_transparent_containers_render_validated_blocks(
+    world, wrapper_tag, block_kind, location
+):
+    model, images = world
+    document = Document()
+    document.add_paragraph("{{文件編號}}")
+    if block_kind == "paragraph":
+        element = document.add_paragraph("{{工程名稱}}")._p
+    else:
+        table = document.add_table(rows=1, cols=1)
+        table.cell(0, 0).text = "{{工程名稱}}"
+        element = table._tbl
+    wrapper = OxmlElement(wrapper_tag)
+    element.getparent().replace(element, wrapper)
+    content = wrapper
+    if wrapper_tag == "w:sdt":
+        content = OxmlElement("w:sdtContent")
+        wrapper.append(content)
+    content.append(element)
+    if location != "body":
+        if location == "cell":
+            container = document.add_table(rows=1, cols=1).cell(0, 0)
+        else:
+            container = getattr(document.sections[0], location)
+        container._element.append(wrapper)
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    raw = render_report_docx(
+        model, photo_bytes=images, template_docx=template, preview=False
+    )
+    text = _texts(raw)
+    assert "DEMO 工程" in text
+    assert "{{工程名稱}}" not in text
+    assert "{{文件編號}}" not in text
+    assert "RPT-000001" in text
+    assert wrapper_tag[2:] in text
+
+
+@pytest.mark.parametrize("literal", ["{{文件編號}}", "{{原文}}", "{{#項次}}"])
+@pytest.mark.parametrize("merged", [False, True])
+def test_vertical_merge_projects_literal_data_only_once(
+    world, literal, merged
+):
+    model, images = world
+    model["project"]["name"] = "DEMO " + literal + " <原文>"
+    before = deepcopy(model)
+    document = Document()
+    document.add_paragraph("{{文件編號}}")
+    table = document.add_table(rows=2, cols=2)
+    root = table.cell(0, 0)
+    if merged:
+        root = root.merge(table.cell(1, 0))
+    root.text = "{{工程名稱}}"
+    table.cell(0, 1).text = "首列"
+    table.cell(1, 1).text = "次列"
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+    before["template_version"] = deepcopy(model["template_version"])
+    output = Document(
+        BytesIO(
+            render_report_docx(
+                model,
+                photo_bytes=images,
+                template_docx=template,
+                preview=False,
+            )
+        )
+    )
+    rendered = output.tables[0]
+    assert len(rendered.rows) == 2
+    assert rendered.cell(0, 0).text == model["project"]["name"]
+    assert rendered.cell(1, 1).text == "次列"
+    assert model == before
+    if merged:
+        assert rendered.cell(0, 0)._tc is rendered.cell(1, 0)._tc
+        assert len(list(rendered._tbl.iter(qn("w:vMerge")))) == 2
+
+
+def _embedded_blobs(rendered: bytes) -> list[bytes]:
+    with ZipFile(BytesIO(rendered)) as archive:
+        return [
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("word/media/")
+        ]
+
+
+def _large_photo(world, image: Image.Image, fmt: str) -> bytes:
+    """把指定圖片換成 DOCX 內第一張照片，回傳來源位元組。"""
+    model, images = world
+    source = BytesIO()
+    image.save(source, format=fmt)
+    raw = source.getvalue()
+    digest = sha256(raw).hexdigest()
+    model["inspection_items"][0]["photos"][0]["office_sha256"] = digest
+    images[digest] = raw
+    return raw
+
+
+def test_large_opaque_photo_is_embedded_as_jpeg(world):
+    """F4：無透明度的大圖改 JPEG，避免 PNG 讓相片膨脹數倍。"""
+    model, images = world
+    # 帶雜訊的漸層近似相片；純色圖 PNG 反而更小，不能代表現場照片。
+    noisy = Image.effect_noise((3200, 2000), 64).convert("RGB")
+    raw = _large_photo(world, noisy, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    assert large[0].startswith(b"\xff\xd8\xff")
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "JPEG"
+    assert len(large[0]) < len(raw)
+    assert (
+        sha256(images[sha256(raw).hexdigest()]).hexdigest()
+        == sha256(raw).hexdigest()
+    )
+
+
+def test_large_photo_with_alpha_stays_png(world):
+    """F4：帶透明度的圖維持無損 PNG，不把透明區壓成黑底。"""
+    model, images = world
+    translucent = Image.new("RGBA", (3200, 2000), (10, 200, 30, 0))
+    _large_photo(world, translucent, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "PNG"
+        assert embedded.mode == "RGBA"
+        assert embedded.getchannel("A").getpixel((0, 0)) == 0
+
+
+def test_large_palette_photo_with_transparency_stays_png(world):
+    """F4：調色盤模式靠 info 帶透明度，也要視為有 alpha。"""
+    model, images = world
+    palette = Image.new("P", (3200, 2000), 0)
+    palette.putpalette([0, 0, 0, 255, 0, 0])
+    palette.info["transparency"] = 0
+    _large_photo(world, palette, "PNG")
+
+    rendered = render_report_docx(model, photo_bytes=images)
+
+    large = [
+        blob
+        for blob in _embedded_blobs(rendered)
+        if Image.open(BytesIO(blob)).size == (1600, 1000)
+    ]
+    assert len(large) == 1
+    with Image.open(BytesIO(large[0])) as embedded:
+        assert embedded.format == "PNG"
+
+
+def test_xml_illegal_characters_are_dropped_from_field_text():
+    """F2：lxml 拒收 \x0b 等字元；欄位文字投影要先清掉。"""
+    from app.services.report_docx_values import _text
+
+    assert _text("a\x0bb\x0cc\x00d") == "abcd"
+    assert _text(["x\x1fy", None, {"k": "v\x08"}]) == "xy；k：v"
+    # 合法的空白與中文、補充平面字元不受影響。
+    assert _text("中\t文\n😀") == "中\t文\n😀"

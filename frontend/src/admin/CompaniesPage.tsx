@@ -13,6 +13,7 @@ import { isForbidden, isNotFound } from '../http'
 import { isResourceId } from '../resourceId'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
+import { Button } from '../components/Button'
 import { StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { BatchActionBar } from '../ui/BatchActionBar'
@@ -31,20 +32,20 @@ import {
   listActiveCompanyUsers,
   listCompaniesPage,
   managementErrorMessage,
-  renameCompany,
   setCompaniesStatus,
   setCompanyActive,
   type ActiveCompanyUsers,
   type Company,
 } from './api'
-import { CompanyReportProfile } from './CompanyReportProfile'
+import { CompanyDetail } from './CompanyDetail'
+import { PeopleCompanyTabs } from './PeopleCompanyTabs'
 import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
 
 type CompanyMode = 'list' | 'detail' | 'new'
 
-/** ADM-R55：公司改名只有一欄，留詳情原地；其餘頁面依網址獨立。 */
+/** ADM-R55、DOM-R90：清單、新增與詳情各有網址；詳情的資料區塊見 `CompanyDetail`。 */
 export default function CompaniesPage() {
   const { user } = useCurrentUser()
   const location = useLocation()
@@ -161,8 +162,6 @@ function CompanyScreen({
     }
   }, [mode, companyId, reloadKey])
   const [name, setName] = useState('')
-  const [renamingId, setRenamingId] = useState<string | null>(null)
-  const [renameValue, setRenameValue] = useState('')
   const [error, setError] = useState('')
   const [operationNotice, setOperationNotice] = useState('')
   const [formNotice, setFormNotice] = useState(() => {
@@ -172,22 +171,13 @@ function CompanyScreen({
   })
   const formRef = useRef<HTMLFormElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
-  const renameButtonRef = useRef<HTMLButtonElement>(null)
-  const wasRenaming = useRef(false)
 
   useEffect(() => {
-    if (wasRenaming.current && !renamingId) {
-      renameButtonRef.current?.focus({ preventScroll: true })
-    }
-    wasRenaming.current = Boolean(renamingId)
-  }, [renamingId])
-
-  useEffect(() => {
-    if (!renamingId && mode !== 'new') return
+    if (mode !== 'new') return
     revealElement(formRef.current)
     nameRef.current?.focus({ preventScroll: true })
-  }, [renamingId, mode])
-  // 新增或改名的存檔錯誤：顯示在表單裡並聚焦。表單在頁面底部，放在頁頂
+  }, [mode])
+  // 新增的存檔錯誤：顯示在表單裡並聚焦。表單在頁面底部，放在頁頂
   // 的話使用者看不到，螢幕閱讀器也不會被帶過去（F-O02）。
   const [formError, setFormError] = useState<{
     message: string
@@ -206,11 +196,9 @@ function CompanyScreen({
     activate: boolean
   } | null>(null)
   const saveGuard = useSubmitGuard()
-  const renamedCompany = companies.find((item) => item.id === renamingId)
   const [profileDirty, setProfileDirty] = useState(false)
-  const hasUnsavedChanges = renamingId
-    ? renameValue !== (renamedCompany?.name ?? '')
-    : mode === 'new' && name !== ''
+  const [sectionEditing, setSectionEditing] = useState(false)
+  const hasUnsavedChanges = mode === 'new' && name !== ''
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
     Boolean((hasUnsavedChanges || profileDirty) && !forbidden && !notFound),
   )
@@ -280,7 +268,7 @@ function CompanyScreen({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const savedName = (renamingId ? renameValue : name).trim()
+    const savedName = name.trim()
     setFormNotice('')
     setFormError(null)
     setNameError('')
@@ -295,21 +283,13 @@ function CompanyScreen({
     setSaving(true)
     setError('')
     try {
-      if (renamingId) {
-        const updated = await renameCompany(renamingId, savedName)
-        setDetailCompany(updated)
-        setRenamingId(null)
-        setRenameValue('')
-        setFormNotice(`已將公司名稱更新為「${updated.name}」。`)
-      } else {
-        const created = await createCompany(savedName)
-        leaveGuard.allowNavigation(() =>
-          navigate(detailPath(created.id), {
-            replace: true,
-            state: { managementNotice: `已新增公司「${created.name}」。` },
-          }),
-        )
-      }
+      const created = await createCompany(savedName)
+      leaveGuard.allowNavigation(() =>
+        navigate(detailPath(created.id), {
+          replace: true,
+          state: { managementNotice: `已新增公司「${created.name}」。` },
+        }),
+      )
     } catch (caught) {
       fail(caught)
     } finally {
@@ -470,6 +450,7 @@ function CompanyScreen({
   if (notFound)
     return (
       <section>
+        <PeopleCompanyTabs active="companies" />
         <BackLink replace={mode === 'new'} to={listPath}>
           返回公司清單
         </BackLink>
@@ -479,6 +460,7 @@ function CompanyScreen({
   return (
     <section aria-labelledby="companies-heading">
       <UnsavedLeaveBox guard={leaveGuard} />
+      <PeopleCompanyTabs active="companies" />
       {mode !== 'list' && (
         <BackLink replace={mode === 'new'} to={listPath}>
           返回公司清單
@@ -515,9 +497,11 @@ function CompanyScreen({
       )}
       {mode === 'list' && (
         <>
-          <Link className="btn btn-primary" to={`/companies/new${suffix}`}>
-            新增公司
-          </Link>
+          <div className="named-row-actions">
+            <Link className="btn btn-primary" to={`/companies/new${suffix}`}>
+              新增公司
+            </Link>
+          </div>
           {loading ? <p>載入中…</p> : null}
           <CursorListSearch
             disabled={loading}
@@ -733,44 +717,35 @@ function CompanyScreen({
         </>
       )}
       {mode === 'detail' && company && !loading && (
-        <section aria-label="公司詳情">
-          <CompanyReportProfile
-            companyId={company.id}
+        <section aria-label="公司詳情" className="company-detail-page">
+          <CompanyDetail
+            company={company}
+            onCompanyChange={setDetailCompany}
             onDirty={setProfileDirty}
+            onEditingChange={setSectionEditing}
           />
-          <p>
-            狀態：
-            <StatusBadge status={activeStatus(company.is_active)} />
-          </p>
-          <p className="field-hint">
-            停用後，不能再把帳號連結到這家公司；已連結的帳號維持啟用，不受影響。
-          </p>
-          <div className="named-row-actions">
-            <button
-              ref={renameButtonRef}
-              disabled={saving || Boolean(renamingId) || Boolean(deactivating)}
-              onClick={() => {
-                setFormError(null)
-                setFormNotice('')
-                setOperationNotice('')
-                setError('')
-                setNameError('')
-                setRenamingId(company.id)
-                setRenameValue(company.name)
-              }}
-              type="button"
-            >
-              修改公司名稱
-            </button>
-            <button
-              className={company.is_active ? 'btn-danger-outline' : 'btn'}
-              disabled={saving || Boolean(renamingId)}
-              onClick={() => void toggleActive(company)}
-              type="button"
-            >
-              {company.is_active ? '停用公司' : '啟用公司'}
-            </button>
-          </div>
+          <section
+            className="company-section company-status"
+            aria-labelledby="company-status-heading"
+          >
+            <h2 id="company-status-heading">公司狀態</h2>
+            <p>
+              狀態：
+              <StatusBadge status={activeStatus(company.is_active)} />
+            </p>
+            <p className="field-hint">
+              停用後，不能再把帳號連結到這家公司；已連結的帳號維持啟用，不受影響。
+            </p>
+            <div className="named-row-actions">
+              <Button
+                variant={company.is_active ? 'danger' : 'secondary'}
+                disabled={saving || sectionEditing || Boolean(deactivating)}
+                onClick={() => void toggleActive(company)}
+              >
+                {company.is_active ? '停用公司' : '啟用公司'}
+              </Button>
+            </div>
+          </section>
           {formNotice && <Notice>{formNotice}</Notice>}
           {error && <Notice variant="error">{error}</Notice>}
           {operationNotice && <Notice>{operationNotice}</Notice>}
@@ -828,33 +803,26 @@ function CompanyScreen({
           )}
         </section>
       )}
-      {(mode === 'new' || (mode === 'detail' && renamingId)) && (
+      {mode === 'new' && (
         <Form
           ref={formRef}
           guard={saveGuard}
           onSubmit={save}
           noValidate
-          aria-labelledby={
-            renamingId ? 'company-editor-heading' : 'companies-heading'
-          }
+          aria-labelledby="companies-heading"
         >
-          {renamingId && <h2 id="company-editor-heading">修改公司名稱</h2>}
           <label>
             <span className="required-label">
               公司名稱 <RequiredMark />
             </span>
             <input
               ref={nameRef}
-              onChange={(event) =>
-                renamingId
-                  ? setRenameValue(event.target.value)
-                  : setName(event.target.value)
-              }
+              onChange={(event) => setName(event.target.value)}
               required
               maxLength={128}
               aria-invalid={Boolean(nameError)}
               aria-describedby={nameError ? 'company-name-error' : undefined}
-              value={renamingId ? renameValue : name}
+              value={name}
             />
           </label>
           {nameError && (
@@ -863,25 +831,11 @@ function CompanyScreen({
             </p>
           )}
           <div className="named-row-actions">
-            {renamingId ? (
-              <button
-                onClick={() => {
-                  setFormError(null)
-                  setNameError('')
-                  setRenamingId(null)
-                  setRenameValue('')
-                }}
-                type="button"
-              >
-                取消
-              </button>
-            ) : (
-              <Link replace className="btn" to={listPath}>
-                取消
-              </Link>
-            )}
+            <Link replace className="btn" to={listPath}>
+              取消
+            </Link>
             <FormSubmitButton className="btn-primary" disabled={saving}>
-              {renamingId ? '儲存公司名稱' : '新增公司'}
+              新增公司
             </FormSubmitButton>
           </div>
           <FormError focusRequest={formError?.request} tabIndex={-1}>

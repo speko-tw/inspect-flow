@@ -1,0 +1,117 @@
+// 使用單位識別（SUP-R17、R19）：Logo、名稱與環境標籤徽章。
+//
+// 只用在登入頁、首次設定頁卡片頂端與支援頁頁首；SPEKO 頁尾不接受
+// 任何設定輸入（SUP-R20），所以頁尾元件不會 import 這裡。profile
+// 沒載入、載入失敗或根本沒有資料時退回通用版（回傳 null），不顯示
+// 錯誤。使用單位的 `display_name` 只用來顯示，不作為任何驗證、授權
+// 或邏輯判斷依據（SUP-R18）。
+
+import { useState } from 'react'
+
+import { deploymentLogoUrl, type DeploymentProfile } from './api'
+import type { DeploymentProfileState } from './useDeploymentProfile'
+import './deployment.css'
+
+/** 只有 Logo、沒有 `logo_alt` 與名稱時的最後備援替代文字。 */
+export const FALLBACK_LOGO_ALT = '使用單位標誌'
+
+/** 環境標籤徽章：純文字，色彩不由使用單位指定（SUP-R19）。 */
+export function EnvironmentBadge({ profile }: { profile: DeploymentProfile }) {
+  const label = profile.identity.environment_label
+  return label ? <span className="deployment-env-badge">{label}</span> : null
+}
+
+/** 取出 ready 狀態的 profile；其他狀態一律當通用版。 */
+export function readyProfile(
+  state: DeploymentProfileState,
+): DeploymentProfile | null {
+  return state.status === 'ready' ? state.profile : null
+}
+
+function DeploymentLogoImages({
+  logo,
+  alt,
+  onError,
+}: {
+  logo: NonNullable<DeploymentProfile['branding']['logo']>
+  alt: string
+  onError: () => void
+}) {
+  // 淺深色兩張 <img> 都放進 DOM，由 CSS 依主題切換，不用 JavaScript
+  // （SUP-R17）；被隱藏的那張不會進輔助科技的讀取樹。沒有深色版時
+  // 同一張圖在深色主題放在白底板上，不反相、不改色。
+  const dark = logo.dark
+  const style = (image: { width: number; height: number }) => ({
+    aspectRatio: `${image.width} / ${image.height}`,
+  })
+  return (
+    <span
+      className={
+        dark ? 'deployment-logo' : 'deployment-logo deployment-logo--plate'
+      }
+    >
+      <img
+        alt={alt}
+        className="deployment-logo__img deployment-logo__img--light"
+        height={logo.light.height}
+        onError={onError}
+        src={deploymentLogoUrl('light', logo.light)}
+        style={style(logo.light)}
+        width={logo.light.width}
+      />
+      {dark ? (
+        <img
+          alt={alt}
+          className="deployment-logo__img deployment-logo__img--dark"
+          height={dark.height}
+          onError={onError}
+          src={deploymentLogoUrl('dark', dark)}
+          style={style(dark)}
+          width={dark.width}
+        />
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * Logo 加名稱的識別區塊；沒有 Logo 也沒有名稱時不畫任何東西。
+ *
+ * Logo 載入失敗改顯示名稱文字（沒有名稱就什麼都不顯示）。
+ */
+export function DeploymentIdentity({
+  profile,
+  showEnvironmentBadge = false,
+  className,
+}: {
+  profile: DeploymentProfile | null
+  showEnvironmentBadge?: boolean
+  className?: string
+}) {
+  const [logoFailed, setLogoFailed] = useState(false)
+  if (profile === null) return null
+  const name = profile.identity.display_name
+  const logo = logoFailed ? null : profile.branding.logo
+  const badge = showEnvironmentBadge && profile.identity.environment_label
+  if (!name && !logo && !badge) return null
+  // 旁邊有名稱時 Logo 純裝飾（alt=""）；只有 Logo 時依序取
+  // `logo_alt`（後端已回退到名稱）、名稱、固定文字。
+  const alt = name ? '' : (logo?.alt ?? FALLBACK_LOGO_ALT)
+  return (
+    <div
+      className={
+        className ? `deployment-identity ${className}` : 'deployment-identity'
+      }
+    >
+      {logo ? (
+        <DeploymentLogoImages
+          alt={alt}
+          logo={logo}
+          onError={() => setLogoFailed(true)}
+        />
+      ) : null}
+      {name ? <span className="deployment-identity__name">{name}</span> : null}
+      {badge ? <EnvironmentBadge profile={profile} /> : null}
+    </div>
+  )
+}

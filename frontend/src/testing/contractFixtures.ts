@@ -17,6 +17,7 @@ export function currentUserFixture(
     name_en: null,
     name_zh: '示範使用者',
     is_admin: false,
+    is_system: false,
     must_change_password: false,
     has_office_access: false,
     has_field_access: false,

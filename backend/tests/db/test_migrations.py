@@ -682,7 +682,7 @@ def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     assert set(_planning_index_columns(engine).values()) == {None}
     assert row_counts() == before
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, migration_revision)
     assert _planning_index_columns(engine) == expected
     assert row_counts() == before
     engine.dispose()
@@ -870,7 +870,7 @@ def test_evidence_unique_migration_keeps_largest_min_count_per_point(
     for table in indexes:
         assert remaining(table) == set(kept.values())
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, migration_revision)
     assert unique_indexes(engine) == dict.fromkeys(indexes, True)
     for table in indexes:
         assert remaining(table) == set(kept.values())
@@ -1004,6 +1004,9 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
                 not in {
                     "proxy_entry",
                     "actual_inspector",
+                    "actual_inspector_identity_type",
+                    "actual_inspector_project_member_id",
+                    "actual_inspector_user_id",
                     "completed_by_snapshot",
                 }
             ),
@@ -1058,17 +1061,46 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
         )
         session.add(snapshot)
         session.flush()
-        session.add(
-            Evidence(
+        historical_evidence = Table(
+            "evidence",
+            MetaData(),
+            *(
+                Column(column.name, column.type)
+                for column in Evidence.__table__.columns
+                if column.name not in {"result_id", "follow_up_id"}
+            ),
+        )
+        session.execute(
+            insert(historical_evidence).values(
+                id=uuid4(),
                 project_id=project.id,
                 task_id=task_id,
                 task_inspection_item_id=detail.id,
                 snapshot_revision=1,
                 upload_key=uuid4(),
+                capture_source=None,
                 request_fingerprint="a" * 64,
                 is_overview=True,
+                caption=None,
+                captured_at=None,
                 uploader_snapshot={},
                 label_source={},
+                label_layer={
+                    "enabled": True,
+                    "corner": "bottom_left",
+                    "offset_x": 0,
+                    "offset_y": 0,
+                    "size": "medium",
+                    "style": "dark",
+                    "border": True,
+                    "overrides": {},
+                },
+                deleted_at=None,
+                deleted_by=None,
+                voided_at=None,
+                void_reason=None,
+                created_at=now,
+                updated_at=now,
                 **audit,
             )
         )
@@ -1169,4 +1201,94 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
     assert not {"proxy_entry", "actual_inspector"} & columns
     command.upgrade(cfg, revision)
     assert saved_rows() == before
+    engine.dispose()
+
+
+def test_actual_inspector_identity_migration_keeps_history(db_url):
+    """CMV-R22：新增身分鍵欄位只加結構，舊代登紀錄不回填、可降級。"""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import select
+
+    from app.db.engine import create_engine_from_settings
+    from app.models import InspectionPlan, InspectionTask, Project
+    from tests.db.conftest import create_root_user_with_company
+
+    cfg = _alembic_config()
+    parent = "a898d1e2f3a4"
+    revision = "a927b1c2d3e4"
+    new_columns = {
+        "actual_inspector_identity_type",
+        "actual_inspector_project_member_id",
+        "actual_inspector_user_id",
+    }
+    command.upgrade(cfg, parent)
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        actor = create_root_user_with_company(session, "CMVIDENT")
+        audit = dict(created_by=actor.id, updated_by=actor.id)
+        project = Project(
+            project_code="CMVIDENT",
+            name="工程",
+            client_name="業主",
+            site_location="現場",
+            **audit,
+        )
+        session.add(project)
+        session.flush()
+        plan = InspectionPlan(
+            project_id=project.id, name="舊計畫", status="COMPLETED", **audit
+        )
+        session.add(plan)
+        session.flush()
+        historical = Table(
+            "inspection_tasks",
+            MetaData(),
+            *(
+                Column(c.name, c.type)
+                for c in InspectionTask.__table__.columns
+                if c.name not in new_columns
+            ),
+        )
+        now = datetime.now(UTC)
+        session.execute(
+            insert(historical).values(
+                id=uuid4(),
+                project_id=project.id,
+                plan_id=plan.id,
+                name="舊代登任務",
+                status="COMPLETED",
+                proxy_entry=True,
+                actual_inspector="舊外部人員",
+                completed_by=actor.id,
+                completed_at=now,
+                inspection_level="self_inspection",
+                created_at=now,
+                updated_at=now,
+                **audit,
+            )
+        )
+        session.commit()
+    assert not new_columns & {
+        c["name"] for c in inspect(engine).get_columns("inspection_tasks")
+    }
+    command.upgrade(cfg, revision)
+    tasks = Table("inspection_tasks", MetaData(), autoload_with=engine)
+    with engine.connect() as connection:
+        row = connection.execute(select(tasks)).one()
+    assert row.proxy_entry is True
+    assert row.actual_inspector == "舊外部人員"
+    assert row.actual_inspector_identity_type is None
+    assert row.actual_inspector_project_member_id is None
+    command.downgrade(cfg, parent)
+    assert not new_columns & {
+        c["name"] for c in inspect(engine).get_columns("inspection_tasks")
+    }
+    with engine.connect() as connection:
+        kept = connection.execute(
+            text("SELECT actual_inspector FROM inspection_tasks")
+        ).scalar_one()
+    assert kept == "舊外部人員"
+    command.upgrade(cfg, revision)
     engine.dispose()

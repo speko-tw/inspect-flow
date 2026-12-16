@@ -68,14 +68,16 @@
 - 簡便版的使用者與公司管理屬 0.2.x（E 的 API、G 的頁面）；搜尋、分頁、批次等進階功能仍屬 `admin-dashboard`（[#107](https://github.com/speko-tw/inspect-flow/issues/107)）。
 - 這些任務的檔案清單，開 issue 時依當時的程式碼盤點，不在這裡預先寫死。
 
-## 兩層權限模型後續實作
+## #1073 授權切換分期
 
-依據：負責人裁定（[#538](https://github.com/speko-tw/inspect-flow/issues/538)，2026-10-09，意圖見 [KD-69](../../intents/03-decisions-and-stack.md#kd-69)）。本次是意圖變更跟進；規格合併後才開任務，每個任務一個 PR，先開 issue 再動工，檔案清單開 issue 時依當時程式碼盤點。過渡期結束＝任務 Q 合併；過渡期內既有行為不變（AUT-R50）。
+P1 是相容導覽版本，底層授權仍沿用當前行為；P3 才把 API 授權、`/auth/me` 與 `/me/projects` 同步切換到 #1071。P3 不作為 P1 前置。
 
-| 任務 | 內容 | 依賴 | 對應 AC | Issue |
-|---|---|---|---|---|
-| P | 存取層級：新增「需模組權限」「需模組委派」「模組權限或任一專案權限」宣告與檢查（AUT-R48、AUT-R49）、專案內檢查加模組「可使用」（AUT-R19）、經單一權限計算入口（AUT-R51）、被委派者用的最小欄位人員查詢僅回 `id`、`username`、`name_zh`、安全布林 `is_external_collaborator`；前端依旗標隱藏外部目標不可獲授的模組權限選項，後端不允許的授權仍回 422；指派專案角色的限制（AUT-R22）、`me` 加 `can_create_project`、`has_project_access`、`is_external_collaborator`、`can_manage_project_planning_or_members`（依 AUT-R54）、`module_permissions`、`delegated_modules`，存取摘要的權限碼分類加「唯讀碼」（AUT-R08）；路由宣告檢查納入新層級；`workflow-summary` 讀取碼加 `project.read`（IP-R30）、可指派成員端點依查核模組「可使用」過濾（IP-R12） | `domain-model` 任務 L（資料、Service 介面與單一入口）與任務 M（回填與轉換 migration）；兩層檢查不得早於 M 生效 | AUT-AC71～AUT-AC73、AUT-AC75～AUT-AC77；`inspection-planning` IP-AC12（`project.read` 分支）、IP-AC13；既有 AUT-AC18、AUT-AC19、AUT-AC44、AUT-AC70 補測試資料 | #576 |
-| Q | 模組權限端點的存取層級（AUT-R49）與過渡行為驗收：`template_admin` 轉換後前後逐人比對有效權限；舊系統角色層級在轉換完成後移除 | P、`domain-model` 任務 M、`template-system` 對應任務 | AUT-AC73、AUT-AC74 | #579 |
+| 切片 | 實際任務 | 依賴 | 對應 AC |
+|---|---|---|---|
+| P1 | 保留登入／me 原安全契約，只讓入口摘要與新導覽相容顯示；舊底層授權保持現況 | 可獨立交付；不依賴 P3 | AUT-AC73、ADM／UDS 導覽 AC |
+| P2 | 單頁人員／公司 API 的認證與權限整合；人員管理權或 Admin 可管理一般資料；臨時密碼重設、Admin 權限及管理權授予／收回僅 Admin；保留 Cookie、CSRF、401/403、密碼流程 | domain-model P2、#1088；P1 可並行 | AUT-AC08、AUT-AC75；ADM P2 AC |
+| P3 | 單一授權來源切換；`auth/me` 回本人每專案唯一角色與三管理權摘要，`me/projects` 僅本人 ProjectMember；Admin 無成員時空列表；管理權不轉成專案內容權；已定舊資料映射照 #1071，未知／無角色／自建角色才逐筆待決 | domain-model P3；P2 可獨立上線，不作技術阻擋；#1071 | AUT-R18～R22、R50～R54；AUT-AC18～19、71～79 |
+| P4 | 對齊封存／恢復／刪除 API 的登入與授權檢查；保留現有登入安全和 session 行為 | state-machines P4、domain-model P4 | 專案 lifecycle AC |
 
 ## 並行分組
 
@@ -103,7 +105,7 @@
 
 - **`Secure` 與 `__Host-` Cookie 在本機開發與測試中不會被送出**：瀏覽器與 httpx 只在 HTTPS（或瀏覽器視為安全的 `localhost`）送出 `Secure` Cookie。測試用戶端一律以 `https://testserver` 為 base URL；本機開發以 `localhost` 開啟。Safari 對 `http://localhost` 的 `Secure` Cookie 支援程度不確定，T7 在 PR 說明記下實際在哪些瀏覽器確認過。**不得**為了開發方便加上關閉 `Secure` 的設定。
 - **Vite 開發伺服器與後端不同 port**：`SameSite=Strict` 看的是 site（不含 port），`localhost:5173` 與 `localhost:8000` 同 site，Cookie 會帶；但跨 origin 的 `fetch` 需要 CORS 與 `credentials`。目前 `vite.config.ts` 沒有 proxy，T7 **應**加上 Vite 的 dev proxy，讓前端以同 origin 呼叫 `/api`，避免為了開發開 CORS。
-- **預設拒絕被新路由繞過**：新路由忘了宣告存取層級時，T4 的測試會失敗；但若有人宣告成「公開」就能繞過。公開路由集中在一份清單，測試斷言清單內容恰為健康檢查、登入、登出（[#259](https://github.com/speko-tw/inspect-flow/issues/259) 起再加首次設定的兩條路由，AUT-R44），新增公開路由必須同時改清單與測試，審查時看得到。
+- **預設拒絕被新路由繞過**：新路由忘了宣告存取層級時，T4 的測試會失敗；但若有人宣告成「公開」就能繞過。公開路由集中在一份清單，測試斷言清單內容恰為健康檢查、登入、登出（[#259](https://github.com/speko-tw/inspect-flow/issues/259) 起再加首次設定的兩條路由，AUT-R44），新增公開路由必須同時改清單與測試，審查時看得到（#968 起清單再加版本與部署設定的三條，見 support-center SUP-R36）。
 - **帳號不存在時的時間差**：AUT-R06 要求帳號不存在時仍驗證一次雜湊。T3 以一個啟動時產生的假雜湊來驗證，不要每次重新產生（產生雜湊本身也要時間，會讓兩條路徑的時間不同）。AC 只驗「驗證函式有被呼叫」，不量測時間，避免測試不穩定。
 - **有效權限每次請求重算的效能**：AUT-R19 不允許跨請求快取。一次請求多次檢查時，T4 **得**在同一個請求內重用第一次的結果；跨請求的快取等效能出現問題再評估，且必須先處理「修改角色立即生效」。
 - **目前操作者入口在請求中不再退回 `admin`**：T5 合併後，任何在請求中寫入、卻沒有經過需登入 dependency 的程式會直接失敗。這是預期行為（AUT-R09）。光靠審查時搜尋呼叫端不夠可靠——路由本身漏掛需登入 dependency 時，`in_request_scope()` 會判斷成「不在請求中」而退回 `admin`，等於繞過這條防線又不會被發現。因此 T5 把 `bind_request_scope` 掛在 `app/main.py` 的 app 層級（對每個路由生效，不必逐一宣告），漏掛需登入的路由仍會落在請求範圍內、寫入時直接失敗，`test_operator_auth.py` 有一條反例測試驗證這個情境。
@@ -134,7 +136,7 @@
 | AUT-AC13 | `backend/tests/auth/test_sessions.py`：以 `database-foundation` 的可控時間推進時鐘，斷言預設的絕對期限在滿 8 小時前 1 秒仍有效、剛好 8 小時失效，閒置期限在剛好 60 分鐘仍有效、超過 1 秒失效，以及`last_seen_at` 的更新與過期資料的刪除 |
 | AUT-AC14 | `backend/tests/auth/test_sessions.py`：直接建立三筆 `AuthSession`（其中一筆過期），呼叫筆數查詢 |
 | AUT-AC15 | `backend/tests/auth/test_sessions.py`：以 monkeypatch 設定與清除環境變數，斷言讀到的設定值；讀取 repo 根目錄的 `.env.example`，斷言含兩個變數名稱 |
-| AUT-AC16 | `backend/tests/contract/test_route_access.py`（T4）：走訪 `create_app()` 的業務路由（沿用 API-AC01 的走訪方式），斷言都有宣告、公開清單內容；另建一個加了未宣告路由的 app，斷言檢查失敗並回報路由路徑；本次變更後公開清單含首次設定的兩條路由（C） |
+| AUT-AC16 | `backend/tests/contract/test_route_access.py`（T4）：走訪 `create_app()` 的業務路由（沿用 API-AC01 的走訪方式），斷言都有宣告、公開清單內容；另建一個加了未宣告路由的 app，斷言檢查失敗並回報路由路徑；本次變更後公開清單含首次設定的兩條路由（C）；再加 `GET /api/v1/version` 與部署設定的兩條路由（support-center T1，#969） |
 | AUT-AC17 | `backend/tests/auth/test_access.py`（T4）：四條測試路由不帶 Cookie 呼叫，斷言 401 與處理函式的呼叫計數為 0 |
 | AUT-AC18 | `backend/tests/auth/test_access.py`（T4）：以 ORM 建立專案、角色與成員，斷言各組合的狀態碼 |
 | AUT-AC19 | `backend/tests/auth/test_access.py`（T4）：同一個已登入用戶端，修改 R1 與 `is_admin` 後再呼叫，斷言狀態碼改變 |
@@ -147,7 +149,7 @@
 | AUT-AC26 | `backend/tests/auth/test_sessions.py`：直接呼叫建立登入狀態的函式後以 Cookie 呼叫 `me`；以 `inspect.signature` 斷言參數不含密碼 |
 | AUT-AC27 | `backend/tests/auth/test_login_lockout.py`（T8）：以可控時間觸發鎖定，斷言鎖定期間三次嘗試的狀態碼與本體和一般失敗相同、沒有 `Set-Cookie`，剛好 15 分鐘時登入成功 |
 | AUT-AC28 | `frontend/src/auth/RequireAuth.test.tsx`（T7）：以 `MemoryRouter` 渲染 `/admin`、`/field`，替身回 401，斷言導向 `/login` 並帶原路徑；替身改回 200 後送出表單，斷言回到原路徑；`npm run test` |
-| AUT-AC29 | `frontend/src/auth/LoginPage.test.tsx`（T7）：替身回 401，斷言顯示通用訊息、密碼欄位的 `type`；`npm run test` |
+| AUT-AC29 | `frontend/src/auth/LoginPage.test.tsx`（T7）：替身回 401，斷言顯示通用訊息、密碼欄位的 `type`；`npm run test`；錯誤框的「查看聯絡窗口」連結由 support-center T4（#970）補測 |
 | AUT-AC30 | `frontend/src/auth/LoginPage.test.tsx`（T7）：以 `vi.spyOn` 監看 `Storage.prototype.setItem` 與 `fetch`，斷言沒有寫入、沒有自訂 `Authorization` 或 `Cookie` 標頭、登出呼叫 API 並導向 `/login`；`npm run test` |
 | AUT-AC31 | `backend/tests/db/test_auth_tables.py`（T2；`SetupCode` 的斷言由 B 增列）：inspector 檢查三張表的欄位、可空性、唯一與外鍵（`SetupCode` 含 `failed_attempts` 的整數型別、不可空與預設 0，`failure_window_started_at`、`locked_until` 可空），並斷言 `User` 資料表沒有密碼或 token 欄位；依 AC 的錯誤寫入斷言 `IntegrityError` 且筆數不變 |
 | AUT-AC32 | `backend/tests/cli/test_set_password.py`（T6）：初始化後以標準輸入對內建 `admin` 執行指令，斷言 `UserPassword` 有一筆，再以登入 API 斷言 200 與 `is_admin`。**已被取代**（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）：由 AUT-AC58 接手 |
@@ -159,7 +161,7 @@
 | AUT-AC38 | `backend/tests/auth/test_password_change.py`（T11）：三個用戶端登入後由 A 變更，斷言 204、換發的 `Set-Cookie`（值不同於原 Cookie、至少 43 個 base64url 字元、屬性同 AUT-AC05）、標記、`updated_by`、A 原 Cookie 與 B、C 的 401、剩一筆登入狀態且 `token_hash` 對應新 Cookie，以及新舊密碼登入結果 |
 | AUT-AC39 | `backend/tests/auth/test_password_change.py`（T11）：直接呼叫 Service 入口，依序斷言標記、雜湊可驗證、登入狀態刪除，以及 7 字元被拒絕 |
 | AUT-AC40 | `backend/tests/auth/test_password_change.py`（T11）：呼叫 `build_error_code_descriptions(ErrorCode)`，斷言含四個代碼並符合 API-AC09 的 regex |
-| AUT-AC41 | `frontend/src/auth/RequireAuth.test.tsx`（T10）：替身回 `must_change_password: true`，渲染 `/admin`、`/field` 斷言導向 `/change-password` 並帶原路徑；送出表單後斷言回到原路徑；`npm run test` |
+| AUT-AC41 | `frontend/src/auth/RequireAuth.test.tsx`（T10）：替身回 `must_change_password: true`，渲染 `/admin`、`/field` 斷言導向 `/change-password` 並帶原路徑；送出表單後斷言回到原路徑；`npm run test`；強制狀態下開啟 `/support` 不導向 `/settings` 由 support-center T4（#970）補測 |
 | AUT-AC42 | `frontend/src/auth/ChangePasswordPage.test.tsx`（T10）：兩次新密碼不同時斷言 `fetch` 未被呼叫；依序讓替身回三種錯誤，斷言三則訊息不同、三個欄位的 `type`；`npm run test` |
 | AUT-AC43 | `backend/tests/auth/test_access.py`（T4）：以 ORM 建立 Admin 兼專案成員的 T 並設標記，呼叫 AUT-AC17 的四條測試路由，斷言 403（AUT-R33 的錯誤碼）與計數 0；清除標記後斷言四條放行 |
 | AUT-AC44 | `backend/tests/auth/test_access.py`（T4）：以 ORM 建立非成員的 Admin 與只有讀取角色的成員，參數化四條路由，斷言 Admin 放行、成員四次都是 403 且 `error.code` 為 `permission.denied` |
@@ -194,7 +196,7 @@
 - **用框架或套件的簽章 Cookie（例如 Starlette `SessionMiddleware`）**：把資料放在 Cookie 裡，不是伺服器端保存，停用人員時無法讓既有登入立即失效，牴觸 [KD-30](../../intents/03-decisions-and-stack.md#kd-30)。
 - **非成員存取專案時回 404，隱藏專案是否存在**：可以避免從錯誤碼推測專案存在，但與 `api-conventions` 的 `resource.not_found` 語意混在一起，前端也難以區分「沒權限」與「不存在」。專案 ID 是 UUID，無法列舉，先採 403；若日後有需要，屬範圍變更。
 - **把臨時密碼併進 T6 或 T3，或整包放在一個任務**：T6 只是一支指令，併入欄位、migration、dependency 與新 API 後就不是一個 PR 能單獨驗收的大小；併進 T3 則會讓 T3 多等 T5、T6。整包放在一個任務時，T4 要等 T5、T6 才能驗收各層級都被擋。因此拆成 T9（標記與阻擋，只依賴 T2、T3，讓 T4 儘早接上）與 T11（變更密碼 API 與設定入口，依賴 T5、T6），代價是 T9、T11 要改寫 T3、T6 已合併的檔案，見[風險](#風險)。前端獨立成 T10，因為它只依賴 HTTP 契約，可以先做。
-- **另做 CSRF token**：`SameSite=Strict` 讓跨站請求不帶 Cookie，加上非上傳 API 只接受 JSON（API-R03），跨站表單無法送出有效請求；多一套 token 會增加前端與測試的負擔。若 `SameSite` 改為 `Lax`，要重新評估。
+- **另做 CSRF token（#933 前的取捨，現由 AUT-R56 補強來源檢查）**：`SameSite=Strict` 讓跨站請求不帶 Cookie，加上非上傳 API 只接受 JSON（API-R03），跨站表單無法送出有效請求；多一套 token 會增加前端與測試的負擔。若 `SameSite` 改為 `Lax`，要重新評估。
 
 ## #515 本人外觀偏好
 
@@ -204,3 +206,11 @@
 ## #635 第 6 批 UI 路由同步
 
 一般帳號管理的新增精靈改用 `/accounts/new`，由 admin-dashboard ADM-R56／ADM-AC56 與對應計畫驗收；本規格只同步前端入口與一次性結果說明，AUT-R46、首次設定 UserForm 與後端 API 均不變。
+
+## #933 狀態變更請求來源檢查
+
+依[負責人指示](https://github.com/speko-tw/inspect-flow/issues/933#issuecomment-7453792544)，在同一 PR 更新規格與實作 AUT-R56／AUT-AC83～86。純 ASGI middleware 在路由、登入與本文解析前執行，NoStoreMiddleware 包在外層，保留串流與錯誤快取契約；共用錯誤碼只登記於 ErrorCode。Vite proxy 保留外部 Host 並轉送 scheme，由 Uvicorn 的可信代理處理。
+
+改動範圍：`backend/app/api/origin_checks.py`、`backend/app/main.py`、`backend/app/api/errors.py`、`backend/tests/api/test_origin_checks.py`、`frontend/vite.config.ts`、`.env.example`、`deploy/.env.example`、`compose.yaml`、`deploy/nginx/*.example`、`scripts/check-compose-config.py`、authentication spec／plan、api-conventions spec 與 `docs/deployment/pilot-install.md`。依協調者補充，同份部署文件一併補 #934 的固定 volume 名稱與隔離驗收環境說明，不改其 Compose 行為。
+
+驗收：來源優先序／代理／子路徑／允許清單的測試、`make check`、Compose config 檢查；隔離資料庫執行 demo seed，Playwright 分別經 Vite dev 與正式 build 子路徑完成登入→修改資料→登出。來源標頭皆無放行為協調者設計判斷（非負責人裁定），與 issue 原驗收條件的差異須在 PR／issue 說明。

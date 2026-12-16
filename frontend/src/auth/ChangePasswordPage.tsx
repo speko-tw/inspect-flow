@@ -24,6 +24,7 @@ import { ApiError, changePassword } from './api'
 import AuthLayout from './AuthLayout'
 import AppearanceSettings from './AppearanceSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
+import { ROUTES } from '../routes'
 import { UnsavedLeaveBox } from '../ui/navigation'
 import * as navigationGuard from '../ui/navigation'
 import { landingLabel, landingPath } from './landing'
@@ -31,6 +32,8 @@ import LogoutButton from './LogoutButton'
 import { isSafeRedirectPath } from './safeRedirect'
 import { useCurrentUser } from './useCurrentUser'
 import { FormErrorSummary, FormField, FormGroup } from '../components'
+import { outageErrorMessage } from '../http'
+import { Notice } from '../ui/Notice'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
 
 // AUT-R04：新密碼長度必須介於 8～128 個字元（含兩端），以 Unicode
@@ -71,7 +74,7 @@ export default function ChangePasswordPage() {
   const navigate = useNavigate()
   const { user } = useCurrentUser()
   const target = landingPath(user)
-  const hasFeatureAccess = target !== '/settings'
+  const hasFeatureAccess = target !== ROUTES.welcome.path
   const [showPassword, setShowPassword] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -87,6 +90,7 @@ export default function ChangePasswordPage() {
     'current' | 'new' | 'confirmation' | 'form' | null
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
+  const [serverError, setServerError] = useState(false)
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
     Boolean(currentPassword || newPassword || confirmPassword),
   )
@@ -101,10 +105,31 @@ export default function ChangePasswordPage() {
     document.getElementById(fieldIds[errorField])?.focus()
   }, [errorAttempt, errorField])
 
+  /** UDS-R32：僅清除通過原驗證的當欄錯誤，後端結果留待再次送出。 */
+  function revalidate(
+    field: 'current' | 'new' | 'confirmation',
+    value: string,
+  ) {
+    if (errorField !== field) return
+    if (serverError) {
+      setError((message) =>
+        message?.includes('待驗證') ? message : `${message}（待驗證）`,
+      )
+      return
+    }
+    const valid =
+      value !== '' && (field !== 'confirmation' || value === newPassword)
+    if (valid) {
+      setError(null)
+      setErrorField(null)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
     setSuccess(null)
+    setServerError(false)
     setErrorField(null)
 
     if (currentPassword === '') {
@@ -154,15 +179,20 @@ export default function ChangePasswordPage() {
         }),
       )
     } catch (caught) {
+      setServerError(true)
       const code = caught instanceof ApiError ? caught.code : undefined
+      // UDS-R40：代理維護（未儲存）或上游中斷（可能未完成）。
+      const outage = outageErrorMessage(caught)
       setError(
-        (code === 'auth.current_password_incorrect'
-          ? currentIncorrect
-          : code === 'auth.password_unchanged' && forced
-            ? '新密碼與臨時密碼相同。請改用不同的新密碼。'
-            : code !== undefined
-              ? ERROR_MESSAGES_BY_CODE[code]
-              : undefined) ?? GENERIC_ERROR_MESSAGE,
+        outage ??
+          (code === 'auth.current_password_incorrect'
+            ? currentIncorrect
+            : code === 'auth.password_unchanged' && forced
+              ? '新密碼與臨時密碼相同。請改用不同的新密碼。'
+              : code !== undefined
+                ? ERROR_MESSAGES_BY_CODE[code]
+                : undefined) ??
+          GENERIC_ERROR_MESSAGE,
       )
       if (code === 'auth.current_password_incorrect') {
         setErrorField('current')
@@ -181,7 +211,7 @@ export default function ChangePasswordPage() {
   return (
     <AuthLayout
       back={
-        forced || !hasFeatureAccess ? undefined : (
+        forced ? undefined : (
           <BackLink to={target}>返回{landingLabel(target)}</BackLink>
         )
       }
@@ -190,7 +220,7 @@ export default function ChangePasswordPage() {
         !forced && !hasFeatureAccess
           ? undefined
           : forced
-            ? '你用的是管理者給的臨時密碼，設定自己的密碼後才能繼續使用。'
+            ? '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。'
             : '調整外觀或變更密碼。'
       }
     >
@@ -198,7 +228,7 @@ export default function ChangePasswordPage() {
         <p className="notice-info settings-no-access" role="status">
           {/* 分成兩段語意完整的文字，讓窄螢幕優先在逗號處換行。 */}
           <span>你的帳號尚未開通任何功能，</span>
-          <span>請洽系統管理者開通。</span>
+          <span>請洽系統管理員開通。</span>
         </p>
       )}
       {!forced && <AppearanceSettings />}
@@ -253,11 +283,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 required
+                aria-required="true"
                 value={currentPassword}
                 onChange={(event) => {
                   setCurrentPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('current', event.target.value)
                 }}
               />
             )}
@@ -280,11 +310,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
+                aria-required="true"
                 value={newPassword}
                 onChange={(event) => {
                   setNewPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('new', event.target.value)
                 }}
               />
             )}
@@ -304,11 +334,11 @@ export default function ChangePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
+                aria-required="true"
                 value={confirmPassword}
                 onChange={(event) => {
                   setConfirmPassword(event.target.value)
-                  setError(null)
-                  setErrorField(null)
+                  revalidate('confirmation', event.target.value)
                 }}
               />
             )}
@@ -327,7 +357,7 @@ export default function ChangePasswordPage() {
             {error}
           </FormError>
         ) : null}
-        {success && !forced && <p role="status">{success}</p>}
+        {success && !forced && <Notice>{success}</Notice>}
         <FormSubmitButton className="btn-primary">變更密碼</FormSubmitButton>
       </Form>
       <div className="settings-logout">

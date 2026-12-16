@@ -219,8 +219,10 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "item_summary",
                 "has_defects",
                 "defect_count",
+                "improved_count",
             }
             assert row["plan_archived"] is False
+            assert row["improved_count"] == 0
         seen.extend(row["id"] for row in page["items"])
         cursor = page["next_cursor"]
         if cursor is None:

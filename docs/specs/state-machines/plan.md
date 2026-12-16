@@ -12,6 +12,7 @@ Plan／Task 已裁定的狀態行為依部分凍結規則於 spec 中凍結；Ev
 | T2（待依賴） | 實作凍結範圍內的 Plan／Task 動作之前端狀態顯示與互動，包含 KD-55 確認對話框（由功能規格定義）、取消原因及「有缺失」任務標示。須待 T1 與 API 契約確認後拆分。 | `frontend/src/`、對應前端測試 | T1；API 契約；本規格凍結範圍 | STM-AC02～STM-AC05、STM-AC08～STM-AC15 | 待開 |
 | T3（已移至 `field-evidence`） | Evidence 照片流程、刪除與保留、作廢連動；政策已由 KD-61～KD-64 決定，需求、API 與驗收改由 [`field-evidence`](../field-evidence/spec.md) 與其[計畫](../field-evidence/plan.md)拆任務，本規格不再另開 Evidence 任務。 | 見 `field-evidence` 計畫 | `field-evidence` 規格合併 | 見 `field-evidence` | 見 `field-evidence` |
 | T4（已移至 `report-delivery`） | Report 欄位模型、完整狀態轉移、快照、版次、核發與產製失敗流程均由 report-delivery 定義並拆任務；本規格只保留交接錨點。 | `report-delivery` 規格與計畫 | Report 狀態依 KD-75；RPT-R12 草稿更新方案待團隊審查 | RPT-AC01～AC24（依 report-delivery AC 對應表） | 見 `report-delivery/plan.md` |
+| T9 | 專案結案／封存與報告生命週期接點：只新增結案鎖查核資料、封存凍結全部寫入與 Report 允許操作的邊界，不改 Plan／Task 既有轉換；移出系統（申請後 30 天冷靜期）與正式銷毀的門檻、已核發報告不連帶銷毀及報告計數交由 report-delivery 與 DOM-R95 | state service contract、archive/API tests、規格對照 | P4 lifecycle、DOM-R94～R95 及 RPT-R25 | STM-R19、STM-AC16（Plan 封存 STM-R16 為回歸確認）；Regression 確認其他 Plan／Task 轉換不變 | #1073 P4 |
 
 - 規格凍結後，每個實作任務應能以一個 PR 完成並單獨驗收；任務須待其範圍凍結後拆分。
 - 本規格 Plan／Task 範圍依標頭已凍結；T1、T2 只涵蓋列出的需求／AC，仍待 `domain-model` 凍結 Plan／Task 實體與 `inspection-planning` 契約後拆分。T3 已移至 `field-evidence`；T4 已移至 `report-delivery`。

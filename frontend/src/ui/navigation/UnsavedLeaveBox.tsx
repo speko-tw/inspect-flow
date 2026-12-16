@@ -6,8 +6,8 @@ import type { UnsavedNavigationGuard } from './useUnsavedNavigationGuard'
 /**
  * 站內連結被未儲存變更攔下時的頁內確認框（ADM-R15、ADM-R37、ADM-R38）。
  *
- * 捨棄未儲存內容無法復原，確認鈕用危險色；第一個按鈕叫「保留編輯」，
- * 開啟時捲動到確認框並聚焦該按鈕，按 Esc 等同保留編輯（ADM-R28）。
+ * 捨棄未儲存內容無法復原，確認鈕用危險色；第一個按鈕叫「繼續編輯」，
+ * 開啟時捲動到確認框並聚焦該按鈕，按 Esc 等同繼續編輯（ADM-R28）。
  */
 export function UnsavedLeaveBox({ guard }: { guard: UnsavedNavigationGuard }) {
   const box = useRef<HTMLDivElement | null>(null)
@@ -22,7 +22,7 @@ export function UnsavedLeaveBox({ guard }: { guard: UnsavedNavigationGuard }) {
   if (!guard.pending) return null
   return (
     <ConfirmBox
-      cancelLabel="保留編輯"
+      cancelLabel="繼續編輯"
       confirmLabel="捨棄變更"
       headingLevel={3}
       onCancel={guard.stay}

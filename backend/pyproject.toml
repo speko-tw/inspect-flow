@@ -1,6 +1,6 @@
 [project]
 name = "inspect-flow-backend"
-version = "0.6.1"
+version = "0.7.3"
 description = "InspectFlow backend (FastAPI)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.141.1",
     "pillow>=13.0.0",
     "psycopg[binary]>=3.3.6",
+    "python-docx>=1.2.0",
     "python-multipart>=0.0.32",
     "sqlalchemy>=2",
     "uvicorn>=0.54.0",

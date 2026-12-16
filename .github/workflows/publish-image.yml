@@ -19,6 +19,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      stable: ${{ steps.tag.outputs.stable }}
+      tag: ${{ steps.tag.outputs.value }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,6 +92,7 @@ jobs:
             type=raw,value=latest,enable=${{ steps.tag.outputs.stable == 'true' }}
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         with:
           context: .
           platforms: linux/amd64
@@ -95,3 +100,87 @@ jobs:
           push: true
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
+
+  # 穩定版 tag 推完 image 後，產生 release.json 並附到 GitHub Release（#1032）。
+  # Release 由負責人建立；這個 job 只附檔，不建立也不修改 Release 內文。
+  release-metadata:
+    needs: publish
+    if: >-
+      github.event_name == 'push' &&
+      needs.publish.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # 僅用於 gh release upload。
+      packages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: ghcr.io/speko-tw/inspect-flow
+      IMAGE_TAG: ${{ needs.publish.outputs.tag }}
+      IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # 需要前一版 tag 才能比較 migration、資料表與 compose.yaml。
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate release.json
+        run: |
+          cd backend
+          uv sync --locked
+          uv run --locked python ../scripts/generate-release-metadata.py \
+            --current-ref "$GITHUB_SHA" \
+            --image-name "$IMAGE" \
+            --image-tag "$IMAGE_TAG" \
+            --image-digest "$IMAGE_DIGEST" \
+            --require-digest \
+            --output "$RUNNER_TEMP/release.json"
+          cat "$RUNNER_TEMP/release.json"
+
+      # 以 digest 取回實際推出去的 image，確認 release.json 與它一致。
+      - name: Verify release.json against the published image
+        run: |
+          ref="$IMAGE@$IMAGE_DIGEST"
+          docker pull --quiet "$ref"
+          expected_head="$(jq -r .alembic.head "$RUNNER_TEMP/release.json")"
+          actual_head="$(docker run --rm "$ref" alembic heads \
+            | grep -oE '^[0-9a-f]+' | head -n 1)"
+          expected_version="$(jq -r .version "$RUNNER_TEMP/release.json")"
+          actual_version="$(docker run --rm --entrypoint cat "$ref" /VERSION)"
+          test "$expected_head" = "$actual_head"
+          test "$expected_version" = "$actual_version"
+          test "$expected_version" = "${RELEASE_TAG#v}"
+
+      # tag 推上來才會觸發本 workflow，Release 可能晚幾分鐘才建立；
+      # 等它出現再附檔。逾時就失敗，Release 建好後重跑此 job 即可。
+      - name: Attach release.json to the GitHub Release
+        run: |
+          for _ in $(seq 1 60); do
+            if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+              gh release upload "$RELEASE_TAG" \
+                "$RUNNER_TEMP/release.json" --clobber
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Release $RELEASE_TAG not found after 30 minutes." >&2
+          echo "Create the release, then re-run this job." >&2
+          exit 1

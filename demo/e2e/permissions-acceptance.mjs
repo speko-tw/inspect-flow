@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -7,6 +7,8 @@ import { demoBaseUrl } from './base-url.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
+const screenshots =
+  process.env.DEMO_SCREENSHOTS_DIR ?? path.join(demo, 'screenshots')
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(
@@ -27,16 +29,22 @@ const accounts = [
 // 由真實畫面核對「連結集合」與「管理 ▾」是否與角色相符。
 const expectedNavigation = {
   admin: {
-    links: ['總覽', '任務', '專案', '範本'],
-    management: ['帳號', '公司', '角色', '紀錄'],
+    links: [
+      '全部專案',
+      '我的任務',
+      '我的專案',
+      '範本',
+      '人員與公司',
+      '操作紀錄',
+    ],
   },
-  'demo-manager': { links: ['總覽'] },
-  'demo-office': { links: ['專案'] },
-  'demo-field-a': { links: ['任務', '專案'] },
-  'demo-field-b': { links: ['任務', '專案'] },
+  'demo-manager': { links: ['全部專案'] },
+  'demo-office': { links: ['我的專案'] },
+  'demo-field-a': { links: ['我的任務', '我的專案'] },
+  'demo-field-b': { links: ['我的任務', '我的專案'] },
   'demo-template-manager': { links: ['範本'] },
-  'demo-template-delegate': { links: ['帳號'] },
-  'demo-consultant': { links: ['專案'] },
+  'demo-template-delegate': { links: ['人員與公司'] },
+  'demo-consultant': { links: ['我的專案'] },
   'demo-no-access': { links: [] },
 }
 const browser = await chromium.launch({
@@ -46,6 +54,17 @@ const browser = await chromium.launch({
 })
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
 page.setDefaultTimeout(15000)
+
+/**
+ * 導覽的「我的專案」；麵包屑也有同名連結，所以限定在導覽內。
+ * 導覽名稱依身分不同：管理者「管理功能」、現場「我的功能」、其他「全站導覽」。
+ */
+async function openMyProjects() {
+  await page
+    .getByRole('navigation', { name: /^(全站導覽|管理功能|我的功能)$/ })
+    .getByRole('link', { name: '我的專案', exact: true })
+    .click()
+}
 
 async function api(pathname, method = 'GET', body) {
   return page.evaluate(async ({ pathname, method, body }) => {
@@ -163,7 +182,7 @@ try {
   await assertApiStatus('/audit-logs', 403)
 
   await signIn('demo-office', 'DemoOffice2026', '/projects')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const officeProject = page.locator('article').filter({
     hasText: '示範廠擴建機電工程',
   })
@@ -198,7 +217,7 @@ try {
   }).waitFor()
   assert.equal(new URL(page.url()).pathname, '/projects')
   assert.equal(
-    await page.getByRole('link', { name: '回到我的首頁' }).getAttribute('href'),
+    await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
     '/templates',
   )
   assert.equal((await api('/users')).status, 403)
@@ -263,7 +282,7 @@ try {
   assert.equal(await userIdOf('demo-denied-by-delegate'), undefined)
 
   await signIn('demo-consultant', 'DemoConsultant2026', '/projects')
-  await page.getByRole('link', { name: '專案', exact: true }).click()
+  await openMyProjects()
   const consultantProject = page.locator('article').filter({
     hasText: '示範廠擴建機電工程',
   })
@@ -295,9 +314,11 @@ try {
   await assertAllDenied(['/overview', '/accounts'])
 
   await signIn('admin', 'DemoAdmin2026', '/overview')
-  await page.getByRole('button', { name: '管理 ▾' }).click()
-  await page.getByRole('link', { name: '帳號', exact: true }).click()
-  await page.getByRole('link', { name: '新增帳號' }).click()
+  await page
+    .getByRole('navigation', { name: '管理功能' })
+    .getByRole('link', { name: '人員與公司', exact: true })
+    .click()
+  await page.getByRole('link', { name: '新增人員' }).click()
   await page.waitForURL((url) => url.pathname === '/accounts/new')
   await page.reload()
   await page.getByRole('heading', { level: 1, name: '新增帳號' }).waitFor()
@@ -489,8 +510,9 @@ try {
   // #708：補上角色後，「參與專案與角色」清單要立即顯示新角色。
   await participation.filter({ hasText: '示範成員管理角色' }).waitFor()
 
+  await mkdir(screenshots, { recursive: true })
   await page.screenshot({
-    path: path.join(demo, 'screenshots/09-admin-role-diagnostic.png'),
+    path: path.join(screenshots, '09-admin-role-diagnostic.png'),
     fullPage: true,
   })
   process.stdout.write(JSON.stringify({

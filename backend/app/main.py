@@ -10,13 +10,16 @@ from fastapi import Depends, FastAPI
 
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
+from app.api.origin_checks import OriginChecksMiddleware
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.companies import router as companies_router
+from app.api.v1.company_vendor import router as company_vendor_router
 from app.api.v1.completion_validation import (
     router as completion_validation_router,
 )
+from app.api.v1.deployment import router as deployment_router
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.evidence_office import router as evidence_office_router
 from app.api.v1.evidence_read import router as evidence_read_router
@@ -31,7 +34,10 @@ from app.api.v1.project_inspection_items import (
     router as project_inspection_items_router,
 )
 from app.api.v1.projects import router as projects_router
+from app.api.v1.report_generation import router as report_generation_router
+from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.result_corrections import router as result_corrections_router
+from app.api.v1.result_follow_ups import router as result_follow_ups_router
 from app.api.v1.roles import router as roles_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
@@ -56,6 +62,7 @@ from app.api.v1.users import (
 from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
+from app.deployment_config import load_deployment_config
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -96,20 +103,27 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if enable_api_docs else None,
         openapi_url="/openapi.json" if enable_api_docs else None,
     )
+    # SUP-R31：設定檔內容有誤只降級，不會讓啟動失敗。
+    app.state.deployment = load_deployment_config()
     register_error_handlers(app)
+    app.add_middleware(OriginChecksMiddleware)
     app.add_middleware(NoStoreMiddleware)
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router, prefix="/api/v1")
+    app.include_router(deployment_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(admin_dashboard_router, prefix="/api/v1")
     app.include_router(audit_logs_router, prefix="/api/v1")
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
+    app.include_router(report_generation_router, prefix="/api/v1")
     app.include_router(project_company_roles_router, prefix="/api/v1")
     app.include_router(project_inspection_items_router, prefix="/api/v1")
     app.include_router(inspection_planning_router, prefix="/api/v1")
     app.include_router(inspection_results_router, prefix="/api/v1")
     app.include_router(result_corrections_router, prefix="/api/v1")
+    app.include_router(result_follow_ups_router, prefix="/api/v1")
+    app.include_router(report_preview_router, prefix="/api/v1")
     app.include_router(completion_validation_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
@@ -122,6 +136,7 @@ def create_app() -> FastAPI:
     app.include_router(module_delegate_router, prefix="/api/v1")
     app.include_router(module_permission_router, prefix="/api/v1")
     app.include_router(companies_router, prefix="/api/v1")
+    app.include_router(company_vendor_router, prefix="/api/v1")
     app.include_router(category_router, prefix="/api/v1")
     app.include_router(system_router, prefix="/api/v1")
     app.include_router(template_router, prefix="/api/v1")

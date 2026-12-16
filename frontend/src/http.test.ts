@@ -157,6 +157,36 @@ describe('request', () => {
     expect(error).not.toHaveProperty('fields')
   })
 
+  it('passes an integer Retry-After to the error as seconds', async () => {
+    const respond = (retryAfter?: string) =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          Response.json(
+            { error: { code: 'report.generation_busy' } },
+            {
+              status: 429,
+              headers: retryAfter ? { 'Retry-After': retryAfter } : {},
+            },
+          ),
+        ),
+      )
+    respond('15')
+    await expect(request('/things')).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 15,
+    })
+    // 看不懂的格式與沒給的情況都不帶秒數。
+    respond('Wed, 21 Oct 2026 07:28:00 GMT')
+    expect(
+      await request('/things').catch((caught: unknown) => caught),
+    ).not.toHaveProperty('retryAfterSeconds')
+    respond()
+    expect(
+      await request('/things').catch((caught: unknown) => caught),
+    ).not.toHaveProperty('retryAfterSeconds')
+  })
+
   it('reports a 200 response whose body is not JSON as an API error', async () => {
     vi.stubGlobal(
       'fetch',

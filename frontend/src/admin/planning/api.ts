@@ -20,7 +20,7 @@ export interface TaskInspectionItem {
     source_standard_revision: number
     title: string
     instruction: string
-    source_template_name: string
+    source_template_name: string | null
     is_current: boolean
     inspection_points: unknown[]
   } | null

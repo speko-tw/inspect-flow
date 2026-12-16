@@ -134,6 +134,7 @@ class TestAutAc05LoginCookieAndBody:
                 "name_en": user.name_en,
                 "name_zh": user.name_zh,
                 "is_admin": user.is_admin,
+                "is_system": user.is_system,
                 "must_change_password": False,
                 "company": {
                     "id": str(company.id),
@@ -160,6 +161,7 @@ class TestAutAc05LoginCookieAndBody:
             assert resp.json() == client.get("/api/v1/auth/me").json()
 
             set_cookie_header = resp.headers["set-cookie"]
+            assert SESSION_COOKIE_NAME == "__Host-inspectflow_session"
             assert set_cookie_header.startswith(f"{SESSION_COOKIE_NAME}=")
             lowered = set_cookie_header.lower()
             assert "httponly" in lowered
@@ -263,6 +265,7 @@ class TestAutAc08CurrentUser:
             "name_en",
             "name_zh",
             "is_admin",
+            "is_system",
             "must_change_password",
             "company",
             "department",
@@ -300,6 +303,7 @@ class TestAutAc08CurrentUser:
             assert body["email"] == account.email
             assert body["name_zh"] == account.name_zh
             assert body["name_en"] == account.name_en
+            assert body["is_system"] is (account is admin)
             assert body["must_change_password"] is False
 
         assert admin.email is None

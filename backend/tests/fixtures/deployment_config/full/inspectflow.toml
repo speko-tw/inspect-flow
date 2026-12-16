@@ -1,0 +1,26 @@
+# 固定測試設定：完整（所有欄位，Logo 檔由測試產生）。
+schema_version = 1
+
+[identity]
+display_name = "示範公司"
+environment_label = "試用環境"
+site_code = "DEMO-01"
+
+[branding]
+logo = "logo.png"
+logo_dark = "logo-dark.png"
+logo_alt = "示範公司標誌"
+
+[[support.contacts]]
+title = "系統管理組"
+name = "示範窗口"
+scope = "帳號與密碼、權限、加入專案"
+phone = "(02) 0000-0000 分機 101"
+tel = "+886200000000,101"
+email = "it-admin@example.test"
+hours = "週一至週五 08:30–17:30（國定假日休息）"
+note = "示範備註"
+
+[[support.contacts]]
+title = "示範廠擴建工程 專案窗口"
+phone = "(02) 0000-0000 分機 205"

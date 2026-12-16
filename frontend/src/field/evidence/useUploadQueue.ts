@@ -11,6 +11,11 @@ import { errorDetailStrings, HttpError } from '../../http'
 import { uploadPhoto } from './evidenceApi'
 import { canResend, uploadFailureMessage } from './messages'
 import type { UploadRequest } from './types'
+import {
+  getMaintenanceState,
+  sleepUnlessMaintenance,
+  waitForRecovery,
+} from '../../maintenance/maintenanceState'
 import { MAX_AUTO_RETRIES, sendWithRetry } from './uploadRetry'
 
 /** 畫面上一張待上傳照片的狀態。 */
@@ -22,10 +27,10 @@ export interface QueuedUpload {
   caption: string
   previewUrl: string
   /**
-   * `sending` 上傳中；`retrying` 自動重試中；`failed` 可手動重送；
-   * `rejected` 後端拒絕且重試不會變好，只能放棄後重拍。
+   * `sending` 上傳中；`retrying` 自動重試中；`paused` 維護中暫停、
+   * 恢復後自動續傳（UDS-R40）；`failed` 可手動重送；`rejected` 後端拒絕且重試不會變好，只能放棄後重拍。
    */
-  status: 'sending' | 'retrying' | 'failed' | 'rejected'
+  status: 'sending' | 'retrying' | 'paused' | 'failed' | 'rejected'
   retry: number
   message: string
 }
@@ -42,7 +47,10 @@ export interface UploadDraft {
  * 管理待上傳清單。上傳成功就從清單移除並呼叫 `onUploaded`；
  * 放棄會中止進行中的請求並釋放預覽。
  */
-export function useUploadQueue(taskId: string, onUploaded: () => void) {
+export function useUploadQueue(
+  taskId: string,
+  onUploaded: (localId: string) => void,
+) {
   const [uploads, setUploads] = useState<QueuedUpload[]>([])
   // 請求內容與中止器不進 state：它們不影響畫面，且必須維持同一份。
   const requests = useRef(new Map<string, UploadRequest>())
@@ -86,11 +94,20 @@ export function useUploadQueue(taskId: string, onUploaded: () => void) {
           {
             signal: controller.signal,
             onRetry: (retry) => patch(localId, { status: 'retrying', retry }),
+            // 維護中暫停：照片與冪等鍵留在這裡，恢復後同一鍵續傳一次。
+            waitUntilResumed: (signal) => {
+              if (!getMaintenanceState().active) return
+              patch(localId, { status: 'paused', message: '' })
+              return waitForRecovery(signal).then(() =>
+                patch(localId, { status: 'sending', message: '' }),
+              )
+            },
+            sleepFn: sleepUnlessMaintenance,
           },
         )
         if (result.ok) {
           drop(localId)
-          callback.current()
+          callback.current(localId)
           return
         }
         if (

@@ -14,7 +14,12 @@ from app.models import (
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
-from tests.api.test_completion_validation import _check, _complete, _ready
+from tests.api.test_completion_validation import (
+    _check,
+    _complete,
+    _member_id,
+    _ready,
+)
 from tests.api.test_evidence_mutations import _source_points
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import (
@@ -88,10 +93,21 @@ def test_voids_only_changed_item_and_can_complete_again(
         assert saved.status_code == 201, saved.text
         other_ids.append(point.source_point_id)
     completed = _complete(
-        w, {"proxy_entry": True, "actual_inspector": "現場人員"}
+        w,
+        {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": _member_id(
+                db_session, w["project"], w["field_user_two"]
+            ),
+        },
     )
     assert completed.status_code == 200, completed.text
     assert completed.json()["has_defects"]
+    db_session.expire_all()
+    stored = db_session.get(InspectionTask, UUID(w["task_id"]))
+    assert stored.actual_inspector_identity_type == "PROJECT_MEMBER"
+    assert stored.actual_inspector_user_id == w["field_user_two"].id
     assert _impact(w)[0]["has_result"]
     db_session.expire_all()
     before_writers = {
@@ -116,6 +132,10 @@ def test_voids_only_changed_item_and_can_complete_again(
     assert task.completed_at is task.completed_by is None
     assert task.completed_by_snapshot is None
     assert task.proxy_entry is False and task.actual_inspector is None
+    # CMV-R15：退回時一併清除代登身分鍵，重新完成才再記錄。
+    assert task.actual_inspector_identity_type is None
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
     assert db_session.get(InspectionPlan, task.plan_id).status == "IN_PROGRESS"
     item = db_session.get(TaskInspectionItem, w["task_item"].id)
     assert item.needs_reinspection and item.item_status == "PENDING"
@@ -291,7 +311,12 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
             )
             assert response.status_code == 201, response.text
         response = _complete(
-            w, {"proxy_entry": True, "actual_inspector": "現場人員"}
+            w,
+            {
+                "proxy_entry": True,
+                "actual_inspector": "現場人員",
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
         )
         assert response.status_code == 200, response.text
     if restoring:
@@ -311,6 +336,8 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         "completed_by_snapshot",
         "proxy_entry",
         "actual_inspector",
+        "actual_inspector_identity_type",
+        "actual_inspector_project_member_id",
     )
     before_completion = tuple(getattr(task, key) for key in completion_fields)
     before_plan_status = plan.status
@@ -340,6 +367,9 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
                 assert changed_task.completed_by_snapshot is None
                 assert changed_task.proxy_entry is False
                 assert changed_task.actual_inspector is None
+                assert changed_task.actual_inspector_identity_type is None
+                assert changed_task.actual_inspector_project_member_id is None
+                assert changed_task.actual_inspector_user_id is None
                 assert session.get(InspectionPlan, plan.id).status == (
                     "IN_PROGRESS"
                 )

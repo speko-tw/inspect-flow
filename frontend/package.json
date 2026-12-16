@@ -1,7 +1,7 @@
 {
   "name": "inspect-flow-frontend",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.7.3",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -17,12 +17,13 @@
     "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
     "typecheck": "npm run typecheck:app && npm run typecheck:node",
     "test": "vitest run",
-    "check:split": "node scripts/check-split.mjs"
+    "check:split": "node scripts/check-split.mjs",
+    "check:manual": "node scripts/check-manual.mjs"
   },
   "dependencies": {
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-router": "8.4.0"
+    "react-router": "8.5.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -17,6 +17,7 @@ import { currentUserFixture } from '../../testing/contractFixtures'
 import { Notice } from '../../ui/Notice'
 import { sha256Hex } from './imageEdit'
 import EvidenceSection from './EvidenceSection'
+import { formatFieldTime } from '../fieldTime'
 import { LEAVE_MESSAGE, LeaveGuard } from './LeaveGuard'
 import {
   COVERAGE,
@@ -149,13 +150,17 @@ const offline = () => {
 
 function renderSection(
   props: Partial<Parameters<typeof EvidenceSection>[0]> = {},
+  userOverrides: Parameters<typeof currentUserFixture>[0] = {},
 ) {
-  return render(
+  const renderElement = (
+    nextProps: Partial<Parameters<typeof EvidenceSection>[0]> = {},
+  ) => (
     <CurrentUserProvider
       value={{
         user: currentUserFixture({
           has_field_access: true,
           name_zh: '張先生',
+          ...userOverrides,
         }),
         clear: vi.fn(),
       }}
@@ -167,10 +172,32 @@ function renderSection(
           status="IN_PROGRESS"
           taskId="task-1"
           {...props}
+          {...nextProps}
         />
       </MemoryRouter>
-    </CurrentUserProvider>,
+    </CurrentUserProvider>
   )
+  const view = render(renderElement())
+  return {
+    ...view,
+    rerenderSection: (
+      nextProps: Partial<Parameters<typeof EvidenceSection>[0]>,
+    ) => view.rerender(renderElement(nextProps)),
+  }
+}
+
+/**
+ * 刪除入口收在修改頁的危險操作區（UDS-R36）：先進修改頁，再按刪除鈕。
+ * 已經在修改頁時直接按。
+ */
+async function openDeleteTrigger() {
+  if (!screen.queryByRole('button', { name: /^刪除照片/ })) {
+    const [open] = await screen.findAllByRole('button', {
+      name: /^修改說明與項次/,
+    })
+    fireEvent.click(open!)
+  }
+  fireEvent.click(await screen.findByRole('button', { name: /^刪除照片/ }))
 }
 
 const cameraInput = () =>
@@ -189,8 +216,8 @@ async function choose(
 }
 
 async function confirmEdit() {
-  fireEvent.click(screen.getByRole('button', { name: '確認' }))
-  await screen.findByRole('heading', { name: '選擇佐證項次與註記' })
+  fireEvent.click(screen.getByRole('button', { name: '下一步：歸屬與註記' }))
+  await screen.findByRole('heading', { name: '編修完成，請選擇歸屬' })
 }
 
 let urlCount = 0
@@ -215,15 +242,141 @@ const defaultServer = (overrides: Partial<Server> = {}): Server => ({
 })
 
 describe('照片區顯示', () => {
+  it('把同一個照片管理器 portal 到項次照片區並保持照片編修可用', async () => {
+    const host = document.createElement('section')
+    host.setAttribute('aria-label', '項次照片')
+    document.body.append(host)
+    stubApi(
+      defaultServer({
+        photos: [photo({ id: 'inline-photo', point_ids: ['point-1'] })],
+      }),
+    )
+    const { container } = renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+      photoHost: host,
+    })
+
+    const heading = await screen.findByRole('heading', {
+      name: '本項照片（1 張）',
+    })
+    expect(host).toContainElement(heading)
+    expect(container.querySelector('.evidence-section')).toHaveAttribute(
+      'data-portaled',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /修改說明與項次/ }))
+    await screen.findByRole('heading', { name: '修改說明與項次' })
+    expect(container.querySelector('.evidence-section')).toHaveAttribute(
+      'data-portaled',
+      'false',
+    )
+    expect(screen.getByLabelText(/照片註記/)).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() =>
+      expect(
+        within(host).getByRole('heading', { name: /本項照片/ }),
+      ).toHaveFocus(),
+    )
+    host.remove()
+  })
+
+  it('單項照片範圍顯示註記與多項標籤，並保留本人刪除確認取消', async () => {
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'shared',
+            point_ids: ['point-1', 'point-2'],
+            caption: '兩項共用照片',
+          }),
+          photo({ id: 'other', caption: '另一項照片' }),
+          photo({ id: 'overview', is_overview: true, point_ids: [] }),
+        ],
+      }),
+    )
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+    })
+
+    expect(await screen.findByText('兩項共用照片')).toBeVisible()
+    expect(
+      screen.getByText('項次 1：鋼筋間距、項次 2：續接器鎖固'),
+    ).toBeVisible()
+    expect(screen.queryByText('另一項照片')).toBeNull()
+    expect(screen.queryByText('總覽照片（選拍）')).toBeNull()
+    await openDeleteTrigger()
+    expect(
+      await screen.findByRole('heading', { name: '刪除這張照片？' }),
+    ).toBeVisible()
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '刪除這張照片？' })).getByRole(
+        'button',
+        { name: '取消' },
+      ),
+    )
+    expect(
+      screen.queryByRole('heading', { name: '刪除這張照片？' }),
+    ).toBeNull()
+    // 取消確認後仍在修改頁，不會刪除；離開修改頁後照片還在。
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.getByText('兩項共用照片')).toBeVisible()
+  })
+
+  it('總覽範圍只顯示總覽照，且非本人照片沒有異動操作', async () => {
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'overview',
+            is_overview: true,
+            point_ids: [],
+            caption: '總覽照',
+            uploaded_by: { name_zh: '林小姐', is_me: false },
+          }),
+          photo({ id: 'point-photo', caption: '項次照' }),
+        ],
+      }),
+    )
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: null },
+    })
+    expect(await screen.findByText('總覽照')).toBeVisible()
+    expect(screen.getByText('總覽照片（選拍）')).toBeVisible()
+    expect(screen.queryByText('項次照')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
+    ).toBeNull()
+  })
+
+  it.each([
+    ['完成任務', { status: 'COMPLETED' as const }],
+    ['封存計畫', { planArchived: true }],
+  ])('%s 的 scoped 照片仍可看但不可異動', async (_label, props) => {
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection({
+      ...props,
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-2' },
+    })
+    expect(await screen.findByText('接頭近照')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: /修改說明|刪除照片/ }),
+    ).toBeNull()
+  })
+
   it('依項次顯示已有幾張、還缺幾張與拍照入口，不顯示識別碼', async () => {
     stubApi(defaultServer())
     const { container } = renderSection()
-    const first = await screen.findByRole('group', { name: '1. 鋼筋間距' })
-    expect(first).toHaveTextContent('尚需補拍 1 張')
-    expect(first).toHaveTextContent('已有 0／需要 1 張')
+    const first = await screen.findByRole('group', {
+      name: '項次 1：鋼筋間距',
+    })
+    expect(first).toHaveTextContent('已拍 0 張，需至少 1 張，還差 1 張')
     expect(
-      screen.getByRole('group', { name: '2. 續接器鎖固' }),
-    ).toHaveTextContent('已有 1／需要 2 張')
+      screen.getByRole('group', { name: '項次 2：續接器鎖固' }),
+    ).toHaveTextContent('已拍 1 張，需至少 2 張，還差 1 張')
     expect(
       screen.getByRole('button', { name: '拍總覽照（選拍），鋼筋工程' }),
     ).toBeInTheDocument()
@@ -233,7 +386,7 @@ describe('照片區顯示', () => {
   it('相機與相簿是兩個入口：只有相機帶 capture', async () => {
     stubApi(defaultServer())
     renderSection()
-    await screen.findByRole('group', { name: '1. 鋼筋間距' })
+    await screen.findByRole('group', { name: '項次 1：鋼筋間距' })
     expect(cameraInput()).toHaveAttribute('capture')
     expect(cameraInput()).toHaveAttribute('accept', 'image/*')
     expect(libraryInput()).not.toHaveAttribute('capture')
@@ -246,7 +399,7 @@ describe('照片區顯示', () => {
     )
     renderSection()
     expect(
-      await screen.findByText('✓ 每個項次都已有足夠的照片。'),
+      await screen.findByText('每個項次都已有足夠的照片。'),
     ).toBeInTheDocument()
   })
 
@@ -274,8 +427,8 @@ describe('照片區顯示', () => {
     renderSection({ planArchived: true })
     expect(await screen.findByText('接頭近照')).toBeVisible()
     expect(
-      screen.getByRole('group', { name: '1. 鋼筋間距' }),
-    ).toHaveTextContent('已有 0／需要 1 張')
+      screen.getByRole('group', { name: '項次 1：鋼筋間距' }),
+    ).toHaveTextContent('已拍 0 張，需至少 1 張，還差 1 張')
     expect(
       screen.queryByRole('button', { name: /^拍照|^從相簿選|^拍總覽/ }),
     ).toBeNull()
@@ -301,18 +454,103 @@ describe('照片區顯示', () => {
     )
     renderSection()
     expect(
-      await screen.findByText('無法載入照片資料，請稍後再試。'),
+      await screen.findByRole('heading', { name: '無法載入照片資料' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重試' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '重新載入' })).toBeEnabled()
   })
 })
 
 describe('拍照、編修與上傳（FEV-AC03）', () => {
+  it('第二步返回編修保留項次、總覽選擇、註記與影像調整', async () => {
+    stubCanvas()
+    const { posts } = stubApi(defaultServer())
+    const onUnsavedChange = vi.fn()
+    renderSection({ onUnsavedChange })
+    await choose('拍照，項次 1：鋼筋間距')
+    fireEvent.click(screen.getByRole('button', { name: '旋轉 90°' }))
+    fireEvent.change(screen.getByRole('slider'), {
+      target: { value: '35' },
+    })
+    await confirmEdit()
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: '項次 2：續接器鎖固' }),
+    )
+    fireEvent.change(screen.getByLabelText(/照片註記/), {
+      target: { value: '保留此段註記' },
+    })
+    expect(
+      screen.getByRole('checkbox', { name: '項次 1：鋼筋間距' }),
+    ).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+
+    expect(
+      await screen.findByRole('heading', { name: '編修現場照片' }),
+    ).toBeVisible()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-0')
+    expect(screen.getByRole('slider')).toHaveValue('35')
+    await confirmEdit()
+    expect(
+      screen.getByRole('checkbox', { name: '項次 1：鋼筋間距' }),
+    ).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: '項次 2：續接器鎖固' }),
+    ).toBeChecked()
+    expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留此段註記')
+    expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    await screen.findByText('照片已上傳。')
+    expect(posts).toHaveLength(1)
+    await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(null))
+  })
+
+  it('第二步返回編修也保留總覽選擇與註記', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection()
+    await choose('拍照，項次 1：鋼筋間距')
+    await confirmEdit()
+    const sourcePoint = screen
+      .getAllByRole('checkbox')
+      .find((checkbox) => (checkbox as HTMLInputElement).checked)
+    expect(sourcePoint).toBeDefined()
+    expect(sourcePoint).toBeChecked()
+    const sourcePointName = sourcePoint?.closest('label')?.textContent?.trim()
+    fireEvent.click(screen.getByRole('button', { name: '總覽' }))
+    fireEvent.change(screen.getByLabelText(/照片註記/), {
+      target: { value: '保留總覽註記' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+    await screen.findByRole('heading', { name: '編修現場照片' })
+    await confirmEdit()
+    expect(screen.getByRole('button', { name: '總覽' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留總覽註記')
+    expect(
+      screen.queryByRole('group', { name: '佐證項次（非總覽必選，可複選）' }),
+    ).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '項次佐證' }))
+    expect(
+      screen.getByRole('group', { name: '佐證項次（非總覽必選，可複選）' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('checkbox', {
+        name: sourcePointName,
+      }),
+    ).toBeChecked()
+  })
+
   it('旋轉與亮度烘進壓縮後的現場版；上傳欄位正確，原圖不傳', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const calls = stubCanvas()
     const { posts } = stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     // 現場編修只有旋轉、亮度、比較與圖層開關／四角。
     expect(
       screen.queryByRole('button', { name: /裁切|對比|標註|拉直|比例/ }),
@@ -335,12 +573,17 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     })
     // 亮度 +50 的倍率是 1.25，100 變成 125；圖層不烘進像素。
     expect(calls.puts.some((data) => data[0] === 125)).toBe(true)
-    expect(screen.getByRole('checkbox', { name: '1. 鋼筋間距' })).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: '項次 1：鋼筋間距' }),
+    ).toBeChecked()
     fireEvent.change(screen.getByLabelText(/照片註記/), {
       target: { value: '接頭近照' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
-    expect(await screen.findByText('照片已上傳。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    const successNotice = await screen.findByText('照片已上傳。')
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
 
     expect(posts).toHaveLength(1)
     const { form, key } = posts[0]
@@ -378,12 +621,12 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
       offset: '+08:00',
     })
     await choose(
-      '從相簿選，1. 鋼筋間距',
+      '從相簿選擇，項次 1：鋼筋間距',
       libraryInput,
       new File([exif], 'a.jpg', { type: 'image/jpeg' }),
     )
     await confirmEdit()
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     const { form } = posts[0]
     expect(form.get('capture_source')).toBe('library')
@@ -398,18 +641,55 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     renderSection()
     await choose('拍總覽照（選拍），鋼筋工程')
     await confirmEdit()
-    expect(screen.getByRole('checkbox', { name: /總覽照片/ })).toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    expect(screen.getByRole('button', { name: '總覽' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByRole('group', { name: /佐證項次/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     await screen.findByText('照片已上傳。')
     expect(posts[0].form.get('is_overview')).toBe('true')
     expect(posts[0].form.has('point_ids')).toBe(false)
+  })
+
+  it('任務改為已完成後清掉過期的「照片已上傳」提示', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    const page = renderSection()
+    await choose('拍總覽照（選拍），鋼筋工程')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    await screen.findByText('照片已上傳。')
+    page.rerender(
+      <CurrentUserProvider
+        value={{
+          user: currentUserFixture({
+            has_field_access: true,
+            name_zh: '張先生',
+          }),
+          clear: vi.fn(),
+        }}
+      >
+        <MemoryRouter>
+          <EvidenceSection
+            location={{ zone_name: '一樓', location_text: '東側' }}
+            projectName="示範工程甲"
+            status="COMPLETED"
+            taskId="task-1"
+          />
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('照片已上傳。')).not.toBeInTheDocument(),
+    )
   })
 
   it('長按比較顯示編修前，放開返回；亮度可重設', async () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     const compare = screen.getByRole('button', { name: '按住比較編修前' })
     const capturePointer = vi.fn()
     compare.setPointerCapture = capturePointer
@@ -437,7 +717,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     const canvas = screen.getByRole('img', { name: '現場照片與圖層預覽' })
     const capturePointer = vi.fn()
     canvas.setPointerCapture = capturePointer
@@ -464,7 +744,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
         stubCanvas()
         stubApi(defaultServer())
         renderSection()
-        await choose('拍照，1. 鋼筋間距')
+        await choose('拍照，項次 1：鋼筋間距')
         const canvas = screen.getByRole('img', { name: '現場照片與圖層預覽' })
         canvas.setPointerCapture = vi.fn()
         vi.useFakeTimers()
@@ -494,7 +774,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     const calls = stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     await waitFor(() => expect(calls.texts).toContain('示範工程甲'))
     expect(calls.texts).toContain('上傳後以伺服器時間填入')
     calls.texts.length = 0
@@ -523,20 +803,39 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     ).toHaveValue('張先生')
   })
 
-  it('取消編修要先在頁內說明並確認，放棄後回到清單', async () => {
+  it('系統帳號上傳預覽的檢驗人員固定顯示系統管理員（#946）', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection(
+      {},
+      { name_zh: null, email: null, is_admin: true, is_system: true },
+    )
+    await choose('拍照，項次 1：鋼筋間距')
+
+    const details = screen
+      .getByText('查看圖層完整文字（唯讀）')
+      .closest('details') as HTMLElement
+    const person = within(details).getByLabelText('檢驗人員', {
+      selector: 'textarea',
+    })
+    expect(person).toHaveValue('系統管理員')
+    expect(person).not.toHaveValue('admin')
+  })
+
+  it('取消編修要先在頁內說明並確認，捨棄後回到清單', async () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    const box = await screen.findByRole('group', { name: '放棄這張照片？' })
-    expect(box).toHaveTextContent('放棄後無法找回')
-    expect(within(box).getByRole('button', { name: '放棄照片' })).toHaveClass(
+    const box = await screen.findByRole('group', { name: '捨棄這張照片？' })
+    expect(box).toHaveTextContent('捨棄後無法找回')
+    expect(within(box).getByRole('button', { name: '捨棄變更' })).toHaveClass(
       'btn-danger',
     )
-    fireEvent.click(within(box).getByRole('button', { name: '放棄照片' }))
+    fireEvent.click(within(box).getByRole('button', { name: '捨棄變更' }))
     expect(
-      await screen.findByRole('group', { name: '1. 鋼筋間距' }),
+      await screen.findByRole('group', { name: '項次 1：鋼筋間距' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '編修現場照片' })).toBeNull()
   })
@@ -545,11 +844,11 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     stubCanvas()
     const { posts } = stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     await confirmEdit()
-    const first = screen.getByRole('checkbox', { name: '1. 鋼筋間距' })
+    const first = screen.getByRole('checkbox', { name: '項次 1：鋼筋間距' })
     fireEvent.click(first)
-    fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
     const error = await screen.findByText('請至少選擇一個佐證項次。')
     expect(error.closest('fieldset')).not.toBeNull()
     expect(first).toHaveAttribute('aria-invalid', 'true')
@@ -567,7 +866,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
     )
     renderSection()
     fireEvent.click(
-      await screen.findByRole('button', { name: '拍照，1. 鋼筋間距' }),
+      await screen.findByRole('button', { name: '拍照，項次 1：鋼筋間距' }),
     )
     fireEvent.change(cameraInput(), {
       target: { files: [new File(['x'], 'bad.jpg')] },
@@ -584,24 +883,45 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
  * 都先做完，再接管退避用的計時器。
  */
 async function startUpload(fakeTimers = false) {
-  await choose('拍照，1. 鋼筋間距')
+  await choose('拍照，項次 1：鋼筋間距')
   await confirmEdit()
   if (fakeTimers) vi.useFakeTimers()
-  fireEvent.click(screen.getByRole('button', { name: '上傳現場照片' }))
+  fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
   if (!fakeTimers) {
     await screen.findByRole('heading', { name: '上傳狀態' })
   }
 }
 
 describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
+  it('縮成任務回饋模式時仍保留失敗訊息與重送佇列', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const onUnsavedChange = vi.fn()
+    const view = renderSection({ onUnsavedChange })
+    await startUpload(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+    expect(onUnsavedChange).toHaveBeenLastCalledWith('upload')
+
+    view.rerenderSection({ presentation: 'feedback' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('照片上傳失敗')
+    expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '照片佐證' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '現場照片' })).toBeNull()
+  })
+
   it('前三次網路失敗、第四次成功：只用同一個鍵與同一份內容', async () => {
     stubCanvas()
+    const onUploadSuccess = vi.fn()
     const { posts } = stubApi(
       defaultServer({
         post: (attempt) => (attempt < 3 ? offline() : created()),
       }),
     )
-    renderSection()
+    renderSection({ onUploadSuccess })
     await startUpload(true)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
@@ -615,6 +935,18 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(new Set(posts.map((post) => post.form.get('sha256'))).size).toBe(1)
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
     expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
+    expect(onUploadSuccess).toHaveBeenCalledWith(
+      {
+        itemId: 'item-a',
+        pointIds: ['point-1'],
+        overview: false,
+      },
+      {
+        itemId: 'item-a',
+        pointIds: ['point-1'],
+        overview: false,
+      },
+    )
   })
 
   it('持續失敗：照片留在畫面、顯示手動重送，重送沿用同一個鍵', async () => {
@@ -644,12 +976,130 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
   })
 
+  it('最終失敗揭露錯誤，捷徑聚焦重送，重送成功清除錯誤', async () => {
+    stubCanvas()
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    let healthy = false
+    stubApi(defaultServer({ post: () => (healthy ? created() : offline()) }))
+    renderSection()
+    await startUpload(true)
+    scroll.mockClear()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    const notice = screen.getByRole('alert')
+    expect(notice).toHaveTextContent('照片上傳失敗')
+    expect(notice).toHaveTextContent('到下方上傳狀態按「手動重送」')
+    expect(notice).toHaveFocus()
+    expect(scroll.mock.contexts).toContain(notice)
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(screen.queryByText(/照片已加入上傳/)).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    const retry = screen.getByRole('button', { name: '手動重送' })
+    expect(retry).toHaveFocus()
+    expect(scroll.mock.contexts).toContain(retry.closest('li'))
+    healthy = true
+    fireEvent.click(retry)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('照片已上傳。')).toBeInTheDocument()
+  })
+
+  it('scoped portal 的失敗捷徑會聚焦待重送照片', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const photoHost = document.createElement('div')
+    document.body.append(photoHost)
+    const view = renderSection()
+    await startUpload(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    view.rerenderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-1' },
+      photoHost,
+    })
+    const notice = within(photoHost).getByRole('alert')
+    fireEvent.click(within(notice).getByRole('button', { name: '前往重試' }))
+    expect(
+      within(photoHost).getByRole('button', { name: '手動重送' }),
+    ).toHaveFocus()
+    photoHost.remove()
+  })
+
+  it.each(['input', 'textarea', 'select', 'contenteditable'])(
+    '非同步失敗時保留 %s 輸入焦點，但仍揭露錯誤',
+    async (kind) => {
+      stubCanvas()
+      const scroll = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scroll,
+      })
+      stubApi(defaultServer({ post: offline }))
+      const { container } = renderSection()
+      await startUpload(true)
+      const input = document.createElement(
+        kind === 'contenteditable' ? 'div' : kind,
+      )
+      if (kind === 'contenteditable') {
+        input.setAttribute('contenteditable', 'true')
+        input.tabIndex = 0
+      }
+      container.append(input)
+      input.focus()
+      expect(input).toHaveFocus()
+      scroll.mockClear()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000)
+      })
+      const notice = screen.getByRole('alert')
+      expect(notice).toHaveTextContent('照片上傳失敗')
+      expect(scroll.mock.contexts).toContain(notice)
+      expect(input).toHaveFocus()
+      expect(focus).not.toHaveBeenCalled()
+    },
+  )
+
+  it('不可重試的失敗說明重新拍攝，捷徑到失敗列', async () => {
+    stubCanvas()
+    stubApi(
+      defaultServer({
+        post: () =>
+          Response.json(
+            { error: { code: 'evidence.invalid_image' } },
+            { status: 422 },
+          ),
+      }),
+    )
+    renderSection()
+    await startUpload()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('照片上傳失敗')
+    expect(notice).toHaveTextContent('重新拍攝或改選照片')
+    fireEvent.click(
+      within(notice).getByRole('button', {
+        name: '查看失敗照片',
+      }),
+    )
+    expect(screen.getByRole('button', { name: '捨棄這張照片' })).toHaveFocus()
+    expect(screen.queryByRole('button', { name: '前往重試' })).toBeNull()
+  })
+
   it.each([
     [413, 'evidence.file_too_large', /照片檔案太大/],
     [422, 'evidence.invalid_image', /照片格式無法辨識/],
     [403, 'permission.denied', /沒有權限/],
     [409, 'evidence.requirement_changed', /標準剛更新/],
-  ])('%s 不自動重試，說明原因且只能放棄', async (status, code, message) => {
+  ])('%s 不自動重試，說明原因且只能捨棄', async (status, code, message) => {
     stubCanvas()
     const { posts } = stubApi(
       defaultServer({
@@ -662,7 +1112,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(posts).toHaveLength(1)
     expect(screen.queryByRole('button', { name: '手動重送' })).toBeNull()
     expect(
-      screen.getByRole('button', { name: '放棄這張照片' }),
+      screen.getByRole('button', { name: '捨棄這張照片' }),
     ).toBeInTheDocument()
   })
 
@@ -686,16 +1136,19 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     expect(info).toHaveBeenCalledWith('Photo upload rejected:', ['metadata'])
   })
 
-  it('放棄照片先說明對象與後果，確認後從清單移除並停止重試', async () => {
+  it('捨棄照片先說明對象與後果，確認後從清單移除並停止重試', async () => {
     stubCanvas()
     const { posts } = stubApi(defaultServer({ post: () => offline() }))
     renderSection()
     await startUpload(true)
-    fireEvent.click(screen.getByRole('button', { name: '放棄這張照片' }))
-    const box = screen.getByRole('group', { name: '放棄這張照片？' })
-    expect(box).toHaveTextContent('佐證項次：1. 鋼筋間距')
-    expect(box).toHaveTextContent('放棄後無法找回')
-    fireEvent.click(within(box).getByRole('button', { name: '放棄照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '捨棄這張照片' }))
+    const box = screen.getByRole('group', { name: '捨棄這張照片？' })
+    expect(box).toHaveTextContent('項次 1：鋼筋間距')
+    expect(box).toHaveTextContent('捨棄後無法找回')
+    expect(box).toHaveTextContent(
+      /這張照片還沒有上傳（.*）。捨棄後無法找回，需要時請重新拍攝。/,
+    )
+    fireEvent.click(within(box).getByRole('button', { name: '捨棄變更' }))
     expect(screen.queryByRole('heading', { name: '上傳狀態' })).toBeNull()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000)
@@ -715,7 +1168,7 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
     stubCanvas()
     stubApi(defaultServer({ post: () => offline() }))
     renderSection()
-    await screen.findByRole('group', { name: '1. 鋼筋間距' })
+    await screen.findByRole('group', { name: '項次 1：鋼筋間距' })
     expect(leave().defaultPrevented).toBe(false)
     await startUpload()
     const event = leave()
@@ -762,16 +1215,14 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
     fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
     const box = await screen.findByRole('group', { name: '照片尚未上傳' })
     expect(box).toHaveTextContent(LEAVE_MESSAGE)
-    fireEvent.click(within(box).getByRole('button', { name: '留在這一頁' }))
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
     await waitFor(() =>
       expect(screen.queryByRole('group', { name: '照片尚未上傳' })).toBeNull(),
     )
     expect(router.state.location.pathname).toBe('/')
     fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
     const again = await screen.findByRole('group', { name: '照片尚未上傳' })
-    fireEvent.click(
-      within(again).getByRole('button', { name: '離開並放棄照片' }),
-    )
+    fireEvent.click(within(again).getByRole('button', { name: '捨棄變更' }))
     expect(await screen.findByText('其他頁')).toBeInTheDocument()
   })
 })
@@ -781,7 +1232,7 @@ describe('不留下本機資料（FEV-AC11）', () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await screen.findByRole('group', { name: '1. 鋼筋間距' })
+    await screen.findByRole('group', { name: '項次 1：鋼筋間距' })
     // 外觀偏好等既有功能可能寫 localStorage；從這裡起只看照片流程。
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const open = vi.fn()
@@ -805,18 +1256,20 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(
       screen.getAllByRole('button', { name: /^修改說明與項次/ }),
     ).toHaveLength(1)
-    expect(screen.getAllByRole('button', { name: /^刪除照片/ })).toHaveLength(
-      1,
-    )
+    // 刪除只在修改頁的危險操作區，清單上不放刪除鈕（UDS-R36）。
+    expect(screen.queryByRole('button', { name: /^刪除照片/ })).toBeNull()
     expect(screen.getByText('總覽照片（選拍）')).toBeInTheDocument()
     expect(screen.getByText('這是其他人上傳的照片，只能查看。')).toBeVisible()
-    expect(screen.getByText('佐證項次：2. 續接器鎖固')).toBeInTheDocument()
+    expect(screen.getAllByText('項次 2：續接器鎖固').length).toBeGreaterThan(0)
   })
 
   it('修改註記與項次：送出 caption 與 point_ids', async () => {
     stubCanvas()
     const { requests } = stubApi(defaultServer({ photos: [photo()] }))
-    renderSection()
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-2' },
+    })
     fireEvent.click(
       await screen.findByRole('button', { name: /^修改說明與項次/ }),
     )
@@ -824,7 +1277,7 @@ describe('修改與刪除（T5 真端點對齊）', () => {
       await screen.findByRole('heading', { name: '修改說明與項次' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /總覽照片/ })).toBeDisabled()
-    fireEvent.click(screen.getByRole('checkbox', { name: '1. 鋼筋間距' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '項次 1：鋼筋間距' }))
     fireEvent.change(screen.getByLabelText(/照片註記/), {
       target: { value: '  已補充  ' },
     })
@@ -833,6 +1286,10 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(
       await screen.findByText('已儲存照片說明與項次。'),
     ).toBeInTheDocument()
+    expect(screen.getByText('接頭近照')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^修改說明與項次/ }),
+    ).toBeVisible()
     const patch = requests.find((request) => request.method === 'PATCH')
     expect(JSON.parse(String(patch?.body))).toEqual({
       caption: '已補充',
@@ -870,19 +1327,48 @@ describe('修改與刪除（T5 真端點對齊）', () => {
     expect(screen.getByLabelText(/照片註記/)).toHaveValue('保留我')
   })
 
+  it('系統帳號上傳的卡片寫系統管理員，缺姓名才寫未記錄人員（#946）', async () => {
+    stubCanvas()
+    stubApi(
+      defaultServer({
+        photos: [
+          photo({
+            id: 'photo-system',
+            uploaded_by: { name_zh: '系統管理員', is_me: false },
+          }),
+          photo({
+            id: 'photo-missing',
+            uploaded_by: { name_zh: null, is_me: false },
+          }),
+        ],
+      }),
+    )
+    renderSection()
+    const group = await screen.findByRole('region', { name: '鋼筋工程的照片' })
+    expect(await within(group).findAllByText(/系統管理員於/)).not.toHaveLength(
+      0,
+    )
+    expect(within(group).queryAllByText(/未記錄人員於/)).not.toHaveLength(0)
+  })
+
   it('刪除先說明對象與後果，確認鈕是危險樣式，確認後送出 DELETE', async () => {
     stubCanvas()
     const { requests } = stubApi(defaultServer({ photos: [photo()] }))
     renderSection()
-    fireEvent.click(await screen.findByRole('button', { name: /^刪除照片/ }))
+    await openDeleteTrigger()
     const box = await screen.findByRole('group', { name: '刪除這張照片？' })
     expect(box).toHaveTextContent('接頭近照')
-    expect(box).toHaveTextContent('佐證項次：2. 續接器鎖固')
+    expect(box).toHaveTextContent('項次 2：續接器鎖固')
     expect(box).toHaveTextContent('不再計入')
-    const confirm = within(box).getByRole('button', { name: '刪除照片' })
+    expect(box).toHaveTextContent(
+      /刪除後這張照片不再計入「已拍幾張」，現場清單也看不到；需要時請重新拍攝。/,
+    )
+    const confirm = within(box).getByRole('button', { name: '確認刪除' })
     expect(confirm).toHaveClass('btn-danger')
     fireEvent.click(confirm)
-    const group = screen.getByRole('region', { name: '鋼筋工程的照片' })
+    const group = await screen.findByRole('region', {
+      name: '鋼筋工程的照片',
+    })
     expect(await within(group).findByText('已刪除照片。')).toBeVisible()
     expect(requests.some((request) => request.method === 'DELETE')).toBe(true)
   })
@@ -896,7 +1382,7 @@ describe('T5 操作附近的拒絕說明', () => {
       const { fetcher } = stubApi(defaultServer({ photos: [photo()] }))
       const original = fetcher.getMockImplementation()!
       renderSection()
-      fireEvent.click(await screen.findByRole('button', { name: /^刪除照片/ }))
+      await openDeleteTrigger()
       const box = screen.getByRole('group', { name: '刪除這張照片？' })
       const code =
         status === 403 ? 'permission.denied' : 'evidence.photo_locked'
@@ -908,11 +1394,11 @@ describe('T5 操作附近的拒絕說明', () => {
             : original(input, init),
         ),
       )
-      fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
+      fireEvent.click(within(box).getByRole('button', { name: '確認刪除' }))
       const container =
         status === 403
           ? box
-          : screen.getByRole('region', {
+          : await screen.findByRole('region', {
               name: '鋼筋工程的照片',
             })
       const alert = await within(container).findByRole('alert')
@@ -1003,7 +1489,7 @@ describe('T5 修改入口與狀態說明', () => {
       name: '儲存照片說明與項次？',
     })
     expect(requests.some((r) => r.method === 'PATCH')).toBe(false)
-    expect(within(box).getByRole('button', { name: '返回修改' })).toHaveFocus()
+    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
     fireEvent.click(within(box).getByRole('button', { name: '確認儲存' }))
     const group = await screen.findByRole('region', { name: '鋼筋工程的照片' })
     expect(
@@ -1018,7 +1504,13 @@ describe('T5 修改入口與狀態說明', () => {
       stubApi(defaultServer({ photos: [photo()] }))
       renderSection({ status })
       await screen.findByText('接頭近照')
-      expect(screen.getByText(/任務已.*照片只能查看/)).toBeVisible()
+      expect(
+        screen.getByText(
+          status === 'COMPLETED'
+            ? /任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」/
+            : /任務已取消，照片只能查看，無法新增、修改或刪除。/,
+        ),
+      ).toBeVisible()
       expect(
         screen.queryByRole('button', { name: /修改說明與項次|刪除照片/ }),
       ).toBeNull()
@@ -1080,7 +1572,7 @@ async function openModifyConfirmation() {
 }
 
 async function openDeleteConfirmation() {
-  fireEvent.click(await screen.findByRole('button', { name: /^刪除照片/ }))
+  await openDeleteTrigger()
   return screen.findByRole('group', { name: '刪除這張照片？' })
 }
 
@@ -1123,8 +1615,8 @@ describe('修改刪除的同步與操作安全', () => {
       }),
     ).toBeVisible()
     expect(
-      screen.getByRole('group', { name: '1. 鋼筋間距' }),
-    ).toHaveTextContent('已有 3／需要 1 張')
+      screen.getByRole('group', { name: '項次 1：鋼筋間距' }),
+    ).toHaveTextContent('已拍 3 張，需至少 1 張 ✓')
     expect(state.reads).toEqual({ coverage: 2, photos: 2 })
   })
 
@@ -1135,20 +1627,16 @@ describe('修改刪除的同步與操作安全', () => {
     const reading = deferred<void>()
     state.remove = () => deleting.promise
     renderSection()
-    const triggers = await screen.findAllByRole('button', {
-      name: /^刪除照片/,
-    })
-    fireEvent.click(triggers[0])
-    const box = await screen.findByRole('group', { name: '刪除這張照片？' })
-    const confirm = within(box).getByRole('button', { name: '刪除照片' })
+    const box = await openDeleteConfirmation()
+    const trigger = screen.getByRole('button', { name: /^刪除照片/ })
+    const confirm = within(box).getByRole('button', { name: '確認刪除' })
     act(() => {
       confirm.click()
       confirm.click()
     })
-    for (const trigger of triggers) {
-      expect(trigger).toBeDisabled()
-      fireEvent.click(trigger)
-    }
+    // 修改頁只有一個刪除入口；送出中它與取消都鎖住，連按只送出一次。
+    expect(trigger).toBeDisabled()
+    fireEvent.click(trigger)
     expect(
       fetcher.mock.calls.filter(([, init]) => init?.method === 'DELETE'),
     ).toHaveLength(1)
@@ -1156,15 +1644,15 @@ describe('修改刪除的同步與操作安全', () => {
     await act(async () => {
       deleting.resolve(new Response(null, { status: 204 }))
     })
-    for (const trigger of triggers) expect(trigger).toBeDisabled()
-    expect(
-      within(box).getByRole('button', { name: '保留照片' }),
-    ).toBeDisabled()
+    expect(trigger).toBeDisabled()
+    expect(within(box).getByRole('button', { name: '取消' })).toBeDisabled()
     state.photos = []
     await act(async () => {
       reading.resolve()
     })
-    const group = screen.getByRole('region', { name: '鋼筋工程的照片' })
+    const group = await screen.findByRole('region', {
+      name: '鋼筋工程的照片',
+    })
     await within(group).findByText('已刪除照片。')
   })
 
@@ -1192,7 +1680,7 @@ describe('修改刪除的同步與操作安全', () => {
         : openDeleteConfirmation())
       fireEvent.click(
         within(box).getByRole('button', {
-          name: method === 'PATCH' ? '確認儲存' : '刪除照片',
+          name: method === 'PATCH' ? '確認儲存' : '確認刪除',
         }),
       )
       const group = await screen.findByRole('region', {
@@ -1219,7 +1707,7 @@ describe('修改刪除的同步與操作安全', () => {
       : openDeleteConfirmation())
     fireEvent.click(
       within(box).getByRole('button', {
-        name: method === 'PATCH' ? '確認儲存' : '刪除照片',
+        name: method === 'PATCH' ? '確認儲存' : '確認刪除',
       }),
     )
     await waitFor(() =>
@@ -1250,7 +1738,7 @@ describe('修改刪除的同步與操作安全', () => {
     )
     await waitFor(() => expect(alert).toHaveFocus())
     expect(alert).toHaveAttribute('tabindex', '-1')
-    fireEvent.click(within(box).getByRole('button', { name: '返回修改' }))
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     await waitFor(() =>
       expect(
         screen.getByRole('button', {
@@ -1274,14 +1762,14 @@ describe('修改刪除的同步與操作安全', () => {
         { status: 403 },
       )
     renderSection()
-    const trigger = await screen.findByRole('button', { name: /^刪除照片/ })
-    fireEvent.click(trigger)
+    await openDeleteTrigger()
+    const trigger = screen.getByRole('button', { name: /^刪除照片/ })
     const box = await screen.findByRole('group', { name: '刪除這張照片？' })
-    fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
+    fireEvent.click(within(box).getByRole('button', { name: '確認刪除' }))
     const alert = await within(box).findByRole('alert')
     await waitFor(() => expect(alert).toHaveFocus())
     expect(alert).toHaveAttribute('tabindex', '-1')
-    fireEvent.click(within(box).getByRole('button', { name: '保留照片' }))
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
     expect(trigger).toHaveFocus()
     fireEvent.click(trigger)
     expect(screen.queryByRole('alert')).toBeNull()
@@ -1291,10 +1779,17 @@ describe('修改刪除的同步與操作安全', () => {
     stubApi(defaultServer({ photos: [photo()] }))
     renderSection()
     await openDeleteConfirmation()
+    // 確認框展開時直接離開修改頁（頁面底部的取消），再回來不得殘留舊確認框。
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '照片操作' })).getByRole(
+        'button',
+        { name: '取消' },
+      ),
+    )
+    await screen.findByRole('heading', { name: '已上傳照片（1 張）' })
+    expect(screen.queryByRole('group', { name: '刪除這張照片？' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^修改說明與項次/ }))
     await screen.findByRole('heading', { name: '修改說明與項次' })
-    fireEvent.click(screen.getByRole('button', { name: '取消修改' }))
-    await screen.findByRole('heading', { name: '已上傳照片（1 張）' })
     expect(screen.queryByRole('group', { name: '刪除這張照片？' })).toBeNull()
   })
 
@@ -1306,8 +1801,10 @@ describe('修改刪除的同步與操作安全', () => {
     }
     renderSection()
     const box = await openDeleteConfirmation()
-    fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
-    const group = screen.getByRole('region', { name: '鋼筋工程的照片' })
+    fireEvent.click(within(box).getByRole('button', { name: '確認刪除' }))
+    const group = await screen.findByRole('region', {
+      name: '鋼筋工程的照片',
+    })
     await within(group).findByText('已刪除照片。')
     await waitFor(() =>
       expect(
@@ -1386,8 +1883,10 @@ describe('刪除重讀失敗', () => {
       return new Response(null, { status: 204 })
     }
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
-    const group = screen.getByRole('region', { name: '鋼筋工程的照片' })
+    fireEvent.click(within(box).getByRole('button', { name: '確認刪除' }))
+    const group = await screen.findByRole('region', {
+      name: '鋼筋工程的照片',
+    })
     const alert = await within(group).findByRole('alert')
     expect(alert.textContent).toBe('已刪除，但畫面可能不是最新，請重新整理。')
     await waitFor(() => expect(alert).toHaveFocus())
@@ -1459,24 +1958,23 @@ describe('照片身分與拍攝資訊', () => {
     const p = photo(values)
     stubApi(defaultServer({ photos: [p] }))
     const { container } = renderSection()
-    const box = await openDeleteConfirmation()
-    const time = new Intl.DateTimeFormat('zh-TW', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(new Date(values.captured_at ?? p.uploaded_at))
+    const time = formatFieldTime(values.captured_at ?? p.uploaded_at)
     const action = values.captured_at ? '拍攝' : '上傳'
-    const identity = `張先生於${time}${action}的照片`
+    // T26-1：時間為「YYYY/M/D HH:mm」，數字與中文之間留空格。
+    const identity = `張先生於 ${time} ${action}的照片`
+    expect(time).toMatch(/^\d{4}\/\d{1,2}\/\d{1,2} \d{2}:\d{2}$/)
     expect(
-      screen.getByRole('button', {
+      await screen.findByRole('button', {
         name: `修改說明與項次，${identity}`,
       }),
     ).toBeInTheDocument()
+    expect(container.querySelector('small')?.textContent).toBe(identity)
+    const box = await openDeleteConfirmation()
     expect(
       screen.getByRole('button', { name: `刪除照片，${identity}` }),
     ).toBeInTheDocument()
-    expect(container.querySelector('small')?.textContent).toBe(identity)
     expect(box.querySelector('p')?.textContent).toBe(
-      `要刪除${identity}（佐證項次：2. 續接器鎖固）？`,
+      `要刪除${identity}（項次 2：續接器鎖固）？`,
     )
     if (values.caption) {
       expect(within(box).getByText('註記：閥件標示').textContent).toBe(
@@ -1488,34 +1986,85 @@ describe('照片身分與拍攝資訊', () => {
     }
   })
 
-  it('新增次要按鈕叫放棄照片，仍先確認而且可保留', async () => {
+  it('新增畫面的捨棄入口仍先確認而且可繼續編輯', async () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     await confirmEdit()
-    const form = screen.getByRole('region', { name: '選擇佐證項次與註記' })
+    const form = screen.getByRole('region', { name: '編修完成，請選擇歸屬' })
     const abandon = within(form).getByRole('button', {
-      name: '放棄照片',
+      name: '捨棄這張照片',
     })
     expect(within(form).queryByRole('button', { name: '返回任務' })).toBeNull()
     fireEvent.click(abandon)
-    const box = await screen.findByRole('group', { name: /^放棄.*照片/ })
-    fireEvent.click(within(box).getByRole('button', { name: '繼續處理' }))
+    const box = await screen.findByRole('group', { name: /^捨棄.*照片/ })
+    expect(form).toHaveClass('evidence-confirming')
+    // UDS-R24：底部列留著但停用，原因在確認框與列之間，不卸載。
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    const upload = within(bar).getByRole('button', { name: '上傳這張照片' })
+    const back = within(bar).getByRole('button', { name: '上一步' })
+    expect(upload).toBeDisabled()
+    expect(back).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(upload).toHaveAccessibleDescription('請先回答上方的確認')
     expect(
-      screen.getByRole('region', { name: '選擇佐證項次與註記' }),
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+    expect(
+      screen.getByRole('region', { name: '編修完成，請選擇歸屬' }),
     ).toBeInTheDocument()
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(upload).toBeEnabled()
+    expect(back).toBeEnabled()
   })
 
-  it('未勾總覽核取方塊使用照片區專用外觀class', async () => {
+  it('修改頁按「儲存修改」後的確認框：底部列停用並提示，不卸載', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^修改說明與項次/ }),
+    )
+    const bar = await screen.findByRole('group', { name: '照片操作' })
+    const save = within(bar).getByRole('button', { name: '儲存修改' })
+    const cancel = within(bar).getByRole('button', { name: '取消' })
+    fireEvent.click(save)
+    const box = await screen.findByRole('group', {
+      name: '儲存照片說明與項次？',
+    })
+    expect(bar).toBeVisible()
+    expect(save).toBeDisabled()
+    expect(cancel).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(save).toHaveAccessibleDescription('請先回答上方的確認')
+    expect(
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '取消' }))
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(save).toBeEnabled()
+    expect(cancel).toBeEnabled()
+  })
+
+  it('項次佐證分段預設選取，總覽切換不保留項次提交值', async () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     await confirmEdit()
-    const overview = screen.getByRole('checkbox', { name: /總覽照片/ })
-    expect(overview).not.toBeChecked()
-    expect(overview).toHaveClass('evidence-checkbox')
+    const overview = screen.getByRole('button', { name: '總覽' })
+    expect(overview).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(overview)
+    expect(screen.queryByRole('group', { name: /佐證項次/ })).toBeNull()
+    expect(screen.getByText(/總覽照片屬於整個查核項目/)).toBeVisible()
   })
 
   it('修改標題下有同源縮圖及alt，確認框也指認原照片', async () => {
@@ -1555,7 +2104,7 @@ describe('照片身分與拍攝資訊', () => {
     stubCanvas()
     stubApi(defaultServer())
     renderSection()
-    await choose('拍照，1. 鋼筋間距')
+    await choose('拍照，項次 1：鋼筋間距')
     const slider = screen.getByRole('slider') as HTMLInputElement
     for (const [value, text] of [
       [0, '0'],
@@ -1660,35 +2209,16 @@ describe('照片身分與拍攝資訊', () => {
       within(box).getByText('離開後，這次的修改會消失；照片本身不受影響。'),
     ).toBeInTheDocument()
     expect(
-      within(box).getByRole('button', { name: '離開並放棄修改' }),
+      within(box).getByRole('button', { name: '捨棄變更' }),
     ).toBeInTheDocument()
     expect(
-      within(box).getByRole('button', { name: '留在這一頁' }),
+      within(box).getByRole('button', { name: '繼續編輯' }),
     ).toBeInTheDocument()
     expect(confirm).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('過時照片操作的回饋', () => {
-  it('刪除期間進入拍照編修，DELETE 404 後保留編修畫面', async () => {
-    stubCanvas()
-    const { state } = mutationApi()
-    const deleting = deferred<Response>()
-    state.remove = () => deleting.promise
-    renderSection()
-    const box = await openDeleteConfirmation()
-    fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
-    await choose('拍照，1. 鋼筋間距')
-    await act(async () => {
-      deleting.resolve(
-        Response.json({ error: { code: 'not_found' } }, { status: 404 }),
-      )
-    })
-    expect(
-      await screen.findByRole('heading', { name: '編修現場照片' }),
-    ).toBeVisible()
-  })
-
   it('重讀後找不到原項目時把錯誤放在照片標題下並聚焦', async () => {
     const { state } = mutationApi()
     state.remove = async () => {
@@ -1698,7 +2228,7 @@ describe('過時照片操作的回饋', () => {
     }
     renderSection()
     const box = await openDeleteConfirmation()
-    fireEvent.click(within(box).getByRole('button', { name: '刪除照片' }))
+    fireEvent.click(within(box).getByRole('button', { name: '確認刪除' }))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe('找不到這張照片，可能已被刪除。')
     await waitFor(() => expect(alert).toHaveFocus())
@@ -1738,14 +2268,14 @@ describe('照片重讀競態', () => {
         }),
       )
       renderSection()
-      await screen.findByRole('group', { name: '1. 鋼筋間距' })
+      await screen.findByRole('group', { name: '項次 1：鋼筋間距' })
       pending = true
       for (const count of [2, 4]) {
-        await choose('拍照，1. 鋼筋間距')
+        await choose('拍照，項次 1：鋼筋間距')
         await confirmEdit()
         fireEvent.click(
           screen.getByRole('button', {
-            name: '上傳現場照片',
+            name: '上傳這張照片',
           }),
         )
         await waitFor(() => expect(reads).toBe(count))
@@ -1778,9 +2308,9 @@ describe('照片重讀競態', () => {
       expect(screen.getByText('最新上傳的照片')).toBeVisible()
       expect(
         screen.getByRole('group', {
-          name: '1. 鋼筋間距',
+          name: '項次 1：鋼筋間距',
         }),
-      ).toHaveTextContent('已有 2／需要 1 張')
+      ).toHaveTextContent('已拍 2 張，需至少 1 張 ✓')
       expect(
         screen.queryByText(
           '照片資料暫時無法更新，畫面上的內容可能不是最新的。',
@@ -1806,7 +2336,7 @@ describe('舊任務異動的閉包', () => {
           : await openDeleteConfirmation()
       fireEvent.click(
         within(box).getByRole('button', {
-          name: method === 'PATCH' ? '確認儲存' : '刪除照片',
+          name: method === 'PATCH' ? '確認儲存' : '確認刪除',
         }),
       )
       await waitFor(() =>
@@ -1848,4 +2378,198 @@ describe('舊任務異動的閉包', () => {
       ).not.toBeInTheDocument()
     },
   )
+})
+
+describe('#1006 上傳歸屬與重試範圍', () => {
+  it('非 scoped 的 host 不會隱藏 section 內的失敗重試列', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ post: offline }))
+    const host = document.createElement('section')
+    document.body.append(host)
+    try {
+      renderSection({ photoHost: host })
+      await startUpload(true)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000)
+      })
+      const alert = screen.getByRole('alert')
+      fireEvent.click(
+        within(alert).getByRole('button', {
+          name: '前往重試',
+        }),
+      )
+      expect(
+        screen.getByRole('button', {
+          name: '手動重送',
+        }),
+      ).toHaveFocus()
+      expect(host).toBeEmptyDOMElement()
+    } finally {
+      host.remove()
+    }
+  })
+
+  it('兩張照片逆序完成時，成功通知各自保留來源項次', async () => {
+    stubCanvas()
+    const pending: Array<(value: Response) => void> = []
+    const onUploadSuccess = vi.fn()
+    stubApi(
+      defaultServer({
+        post: () => new Promise<Response>((resolve) => pending.push(resolve)),
+      }),
+    )
+    renderSection({ onUploadSuccess })
+    await choose('拍照，項次 1：鋼筋間距')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    await choose('拍照，項次 2：續接器鎖固')
+    await confirmEdit()
+    fireEvent.click(screen.getByRole('button', { name: '上傳這張照片' }))
+    expect(pending).toHaveLength(2)
+    await act(async () => pending[1](created()))
+    await act(async () => pending[0](created()))
+    expect(onUploadSuccess).toHaveBeenCalledTimes(2)
+    expect(
+      onUploadSuccess.mock.calls.map(([target]) => target.pointIds),
+    ).toEqual([['point-2'], ['point-1']])
+    expect(
+      onUploadSuccess.mock.calls.map(([, origin]) => origin.pointIds),
+    ).toEqual([['point-2'], ['point-1']])
+  })
+})
+
+describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
+  it('縮圖是 4:3 框內的看原比例入口；每張照片可見動作至多兩個', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ photos: [photo()] }))
+    const { container } = renderSection()
+    const open = await screen.findByRole('button', { name: /^看原比例/ })
+    expect(open).toHaveClass('thumb-image')
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    const card = open.closest('li')!
+    expect(within(card).getAllByRole('button')).toHaveLength(2)
+    expect(within(card).queryByRole('button', { name: /刪除照片/ })).toBeNull()
+    expect(container.querySelector('.thumb-image-preview')).toBeNull()
+    fireEvent.click(open)
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    expect(card.querySelector('.thumb-image-preview')).not.toBeNull()
+    // 展開預覽不增加按鈕，仍是兩個動作。
+    expect(within(card).getAllByRole('button')).toHaveLength(2)
+    fireEvent.click(open)
+    expect(card.querySelector('.thumb-image-preview')).toBeNull()
+  })
+
+  it('刪除照片在修改頁的危險操作區：外框紅觸發鈕、與送出列分開', async () => {
+    stubCanvas()
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^修改說明與項次/ }),
+    )
+    const zone = await screen.findByRole('region', { name: '危險操作' })
+    const trigger = within(zone).getByRole('button', { name: /^刪除照片/ })
+    expect(trigger).toHaveClass('btn-danger-outline')
+    expect(trigger).toHaveAttribute('type', 'button')
+    // 送出列只有取消與儲存修改，危險鈕不在其中。
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['取消', '儲存修改'])
+    expect(bar.contains(trigger)).toBe(false)
+  })
+
+  it('在註記欄位按 Enter 不會啟動刪除；確認框預設焦點在取消，Esc 等同取消', async () => {
+    stubCanvas()
+    const { requests } = stubApi(defaultServer({ photos: [photo()] }))
+    renderSection()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^修改說明與項次/ }),
+    )
+    const caption = await screen.findByLabelText(/照片註記/)
+    fireEvent.keyDown(caption, { key: 'Enter' })
+    expect(screen.queryByRole('group', { name: '刪除這張照片？' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^刪除照片/ }))
+    const box = await screen.findByRole('group', { name: '刪除這張照片？' })
+    await waitFor(() =>
+      expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus(),
+    )
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.queryByRole('group', { name: '刪除這張照片？' })).toBeNull()
+    expect(requests.some((request) => request.method === 'DELETE')).toBe(false)
+  })
+
+  it('編修頁展開捨棄確認時，底部列停用並提示，不整列隱藏（UDS-R24）', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection()
+    await choose('拍照，項次 1：鋼筋間距')
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    const cancel = within(bar).getByRole('button', { name: '取消' })
+    const next = within(bar).getByRole('button', {
+      name: '下一步：歸屬與註記',
+    })
+    expect(cancel).toBeEnabled()
+    fireEvent.click(cancel)
+    const box = await screen.findByRole('group', { name: '捨棄這張照片？' })
+    // 列還在、兩顆都停用，原因在列的上方，確認框在原因之上。
+    expect(bar).toBeVisible()
+    expect(cancel).toBeDisabled()
+    expect(next).toBeDisabled()
+    const reason = screen.getByText('請先回答上方的確認')
+    expect(next).toHaveAccessibleDescription('請先回答上方的確認')
+    expect(
+      box.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      reason.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+    expect(screen.queryByText('請先回答上方的確認')).toBeNull()
+    expect(cancel).toBeEnabled()
+    expect(next).toBeEnabled()
+  })
+
+  it('歸屬用選項按鈕組：選中標 aria-pressed，兩個選項互斥', async () => {
+    stubCanvas()
+    stubApi(defaultServer())
+    renderSection()
+    await choose('拍照，項次 1：鋼筋間距')
+    await confirmEdit()
+    const group = screen.getByRole('group', { name: '照片歸屬' })
+    const point = within(group).getByRole('button', { name: '項次佐證' })
+    const overview = within(group).getByRole('button', { name: '總覽' })
+    expect(point).toHaveAttribute('aria-pressed', 'true')
+    expect(overview).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(overview)
+    expect(point).toHaveAttribute('aria-pressed', 'false')
+    expect(overview).toHaveAttribute('aria-pressed', 'true')
+    // 第二步的底部列只有兩顆：上一步與上傳；捨棄是文字鈕，不在列內。
+    const bar = screen.getByRole('group', { name: '照片操作' })
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['上一步', '上傳這張照片'])
+    expect(
+      screen
+        .getByRole('button', { name: '捨棄這張照片' })
+        .closest('[data-bottom-bar]'),
+    ).toBeNull()
+  })
+
+  it('同一頁照片區只有一組拍照｜從相簿選擇入口（T24-1）', async () => {
+    stubApi(defaultServer({ photos: [photo()] }))
+    renderSection({
+      presentation: 'scoped',
+      photoScope: { itemId: 'item-a', pointId: 'point-2' },
+    })
+    await screen.findByText('接頭近照')
+    // 單一項次頁不顯示查核項目小標題，也沒有第二組拍照入口。
+    expect(screen.queryByRole('heading', { name: '鋼筋工程' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /^拍照|^從相簿選擇/ }),
+    ).toBeNull()
+  })
 })

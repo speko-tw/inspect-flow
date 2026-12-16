@@ -610,8 +610,8 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
         "project_zone.read",
     ]
     assert task_reader.json()["task_counts_visible"] is True
-    assert task_reader.json()["task_counts"]["DRAFT"] == 1
-    assert task_reader.json()["draft_tasks_missing_assignee"] == 1
+    assert task_reader.json()["task_counts"]["DRAFT"] == 0
+    assert task_reader.json()["draft_tasks_missing_assignee"] == 0
 
     assert world["plain"].get(_summary_path(project.id)).status_code == 200
     assert world["outsider"].get(_summary_path(project.id)).status_code == 403

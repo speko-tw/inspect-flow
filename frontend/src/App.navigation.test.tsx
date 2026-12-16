@@ -23,6 +23,7 @@ import {
 
 import App from './App'
 import type { CurrentUser } from './auth/api'
+import type { OverduePlanPage } from './admin/dashboard/api'
 import type { FieldTask } from './field/api'
 import { deferred } from './testing/submitGuard'
 import { rememberUser, resetSessionMemory } from './auth/sessionMemory'
@@ -42,6 +43,7 @@ const ADMIN = currentUserFixture({
   has_office_access: true,
   has_field_access: true,
   can_inspect_tasks: true,
+  can_create_project: true,
   has_template_access: true,
 })
 
@@ -55,6 +57,8 @@ const NON_ADMIN = {
 // 五種身分的存取摘要（#480）；欄位與形狀由 current-user-contract.json 守住。
 const MEMBER = {
   ...NON_ADMIN,
+  can_create_project: false,
+  has_project_access: false,
   has_office_access: false,
   has_field_access: true,
   can_inspect_tasks: true,
@@ -70,6 +74,7 @@ const OFFICE = {
   ...NON_ADMIN,
   has_office_access: true,
   has_project_access: true,
+  can_create_project: false,
   has_field_access: false,
   can_inspect_tasks: false,
   has_template_access: false,
@@ -92,6 +97,8 @@ const TEMPLATE_ONLY = {
   has_office_access: false,
   has_field_access: false,
   can_inspect_tasks: false,
+  can_create_project: false,
+  has_project_access: false,
   has_template_access: true,
   can_browse_templates: true,
   can_manage_template_library: true,
@@ -102,6 +109,9 @@ const TEMPLATE_FIELD = {
   has_field_access: true,
   can_inspect_tasks: true,
 }
+
+let priorScrollIntoView: PropertyDescriptor | undefined
+let scrollIntoViewMocked = false
 const TEMPLATE_ONLY_LANDING_CASE = [
   '只有範本管理員',
   TEMPLATE_ONLY,
@@ -113,6 +123,8 @@ const NOBODY = {
   has_office_access: false,
   has_field_access: false,
   can_inspect_tasks: false,
+  can_create_project: false,
+  has_project_access: false,
   has_template_access: false,
   can_browse_templates: false,
   can_manage_template_library: false,
@@ -148,7 +160,12 @@ const WORKFLOW_SUMMARY = {
     name: '示範工程甲',
     company_role: 'contractor',
   },
-  viewer_permission_codes: ['project_member.manage', 'inspection_plan.read'],
+  viewer_permission_codes: [
+    'project.read',
+    'project_member.manage',
+    'inspection_plan.read',
+    'inspection_task.read',
+  ],
   member_count: 1,
   inspection_item_count: 0,
   zone_count: 0,
@@ -165,6 +182,14 @@ const WORKFLOW_SUMMARY = {
   draft_tasks_missing_assignee: 0,
   primary_step: null,
   next_steps: [],
+}
+
+const EMPTY_OVERDUE_PLANS: OverduePlanPage = {
+  as_of_date: '2026-12-14',
+  overdue_count: 0,
+  undated_count: 0,
+  items: [],
+  next_cursor: null,
 }
 
 type CurrentUserBody = CurrentUser | null
@@ -291,6 +316,9 @@ function stubBackend(
           next_cursor: null,
         })
       }
+      if (/\/projects\/[^/]+\/inspection-tasks\?/.test(url)) {
+        return Response.json({ items: [], next_cursor: null })
+      }
       if (url.endsWith('/workflow-summary')) {
         return Response.json(WORKFLOW_SUMMARY)
       }
@@ -315,19 +343,25 @@ function stubBackend(
           ],
         })
       }
-      if (url.includes('/overview/projects?')) {
+      if (url.includes('/admin/dashboard/projects?')) {
         return Response.json({ items: [], next_cursor: null })
       }
-      if (url.includes('/overview/engineers?')) {
+      if (url.includes('/admin/dashboard/engineers?')) {
         return Response.json({ items: [], next_cursor: null })
       }
-      if (url.includes('/overview/summary')) {
+      if (url.includes('/admin/dashboard/summary')) {
         return Response.json({
           pending_count: 0,
           in_progress_count: 0,
           completed_count: 0,
           completion_rate: 0,
         })
+      }
+      if (url.includes('/admin/dashboard/overdue-plans?')) {
+        return Response.json(EMPTY_OVERDUE_PLANS)
+      }
+      if (url.includes('/projects?') && method === 'GET') {
+        return Response.json({ items: [], next_cursor: null })
       }
       return Response.json([])
     },
@@ -394,6 +428,19 @@ beforeAll(preloadLazyRoutes)
 beforeEach(resetSessionMemory)
 
 afterEach(() => {
+  if (scrollIntoViewMocked) {
+    if (priorScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        priorScrollIntoView,
+      )
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+    priorScrollIntoView = undefined
+    scrollIntoViewMocked = false
+  }
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -405,7 +452,7 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '專案進度總覽', level: 1 }),
+      await screen.findByRole('heading', { name: '全部專案', level: 1 }),
     ).toBeInTheDocument()
   })
 
@@ -433,7 +480,7 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '專案進度總覽', level: 1 }),
+      await screen.findByRole('heading', { name: '全部專案', level: 1 }),
     ).toBeInTheDocument()
   })
 
@@ -454,7 +501,7 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     fireEvent.click(screen.getByRole('button', { name: '變更密碼' }))
 
     expect(
-      await screen.findByRole('heading', { name: '專案進度總覽', level: 1 }),
+      await screen.findByRole('heading', { name: '全部專案', level: 1 }),
     ).toBeInTheDocument()
   })
 
@@ -483,7 +530,7 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     renderApp('/')
 
     expect(
-      await screen.findByRole('heading', { name: '專案進度總覽', level: 1 }),
+      await screen.findByRole('heading', { name: '全部專案', level: 1 }),
     ).toBeInTheDocument()
   })
 
@@ -525,11 +572,11 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
 describe('依後端存取摘要決定落點（#480）', () => {
   // 五種身分 × 三個入口（登入、變更密碼、開 /）。
   const identities = [
-    ['系統管理者', ADMIN, '專案進度總覽'],
-    ['純內業', OFFICE, '我的專案'],
+    ['系統管理者', ADMIN, '全部專案'],
+    ['純內業', OFFICE, '進度'],
     ['純現場', MEMBER, '全部任務'],
-    ['具專案管理與現場權限', BOTH, '我的專案'],
-    ['兩者皆無', NOBODY, '個人設定'],
+    ['具專案管理與現場權限', BOTH, 'DEMO-A｜示範工程甲'],
+    ['兩者皆無', NOBODY, '歡迎使用'],
     ['只有範本管理員', TEMPLATE_ONLY, '查核範本'],
     ['範本管理員兼現場', TEMPLATE_FIELD, '全部任務'],
   ] as const
@@ -561,7 +608,10 @@ describe('依後端存取摘要決定落點（#480）', () => {
     renderApp('/settings')
     await changePassword()
 
-    expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
+    const expectedHeading = user === NOBODY ? '個人設定' : heading
+    expect(
+      await screen.findByRole('heading', { name: expectedHeading }),
+    ).toBeVisible()
   })
 
   it.each(identities)('開 /：%s', async (_name, user, heading) => {
@@ -571,7 +621,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
   })
 
-  it('純內業的專案清單只顯示 API 回傳的專案，沒有新增專案', async () => {
+  it('純內業的我的專案清單只顯示 API 回傳專案，沒有新增入口', async () => {
     const backend = stubBackend(OFFICE)
     const original = backend.fetchMock.getMockImplementation()!
     backend.fetchMock.mockImplementation(async (input, init) =>
@@ -601,7 +651,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     expect(await screen.findByText('示範工程甲')).toBeVisible()
     expect(screen.getByText('示範工程乙')).toBeVisible()
     expect(screen.getByText('只有現場的工程')).toBeVisible()
-    expect(screen.queryByText('新增專案')).toBeNull()
+    expect(screen.queryByRole('link', { name: '新增專案' })).toBeNull()
     const links = screen.getAllByRole('link', { name: '開啟專案' })
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/projects/project-a',
@@ -615,7 +665,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     renderApp('/')
 
     await screen.findByRole('heading', { name: '全部任務' })
-    expect(screen.queryByRole('link', { name: '專案' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
     expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
       'href',
       '/templates',
@@ -630,9 +680,9 @@ describe('依後端存取摘要決定落點（#480）', () => {
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/templates',
     )
@@ -651,21 +701,21 @@ describe('依後端存取摘要決定落點（#480）', () => {
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
     expect(await screen.findByRole('status')).toHaveTextContent(
-      '你沒有使用這個頁面的權限。如需使用，請洽系統管理者。',
+      '你沒有使用這個頁面的權限。如需使用，請洽系統管理員。',
     )
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
   })
 })
 
 describe('出路與 404（#480）', () => {
   it.each([
-    ['系統管理者', ADMIN, '返回總覽', '/overview'],
-    ['純內業', OFFICE, '返回專案', '/projects'],
+    ['系統管理者', ADMIN, '返回全部專案', '/overview'],
+    ['純內業', OFFICE, '返回我的專案', '/projects'],
     ['純現場', MEMBER, '返回我的任務', '/tasks'],
-    ['具專案管理與現場權限', BOTH, '返回專案', '/projects'],
+    ['具專案管理與現場權限', BOTH, '返回我的專案', '/projects'],
     TEMPLATE_ONLY_LANDING_CASE,
   ] as const)('變更密碼頁的返回連結：%s', async (_n, user, name, href) => {
     stubBackend(user)
@@ -677,15 +727,18 @@ describe('出路與 404（#480）', () => {
     )
   })
 
-  it('全無權限帳號在設定頁看到開通說明，沒有未授權頁面的返回連結', async () => {
+  it('全無權限帳號在設定頁可返回歡迎頁並看到開通說明', async () => {
     stubBackend(NOBODY)
     renderApp('/settings')
 
     await screen.findByRole('heading', { name: '個人設定' })
     expect(screen.getByRole('status')).toHaveTextContent(
-      '你的帳號尚未開通任何功能，請洽系統管理者開通。',
+      '你的帳號尚未開通任何功能，請洽系統管理員開通。',
     )
-    expect(screen.queryByRole('link', { name: /^返回/ })).toBeNull()
+    expect(screen.getByRole('link', { name: '返回歡迎使用' })).toHaveAttribute(
+      'href',
+      '/welcome',
+    )
   })
 
   it('必須先變更臨時密碼時不提供返回連結', async () => {
@@ -703,7 +756,7 @@ describe('出路與 404（#480）', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這個頁面' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/projects',
     )
@@ -721,22 +774,39 @@ describe('出路與 404（#480）', () => {
     expect(
       await screen.findByRole('heading', { name: '找不到這個頁面' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/',
     )
   })
 
   it('內業帳號只靠點擊：登入、進專案、頂端列回清單、無權限頁有出路', async () => {
-    stubBackend(null, OFFICE)
+    const backend = stubBackend(null, OFFICE)
+    const original = backend.fetchMock.getMockImplementation()!
+    backend.fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/me/projects')
+        ? Response.json([
+            ...MY_PROJECTS,
+            {
+              ...MY_PROJECTS[0],
+              id: 'project-b',
+              project_code: 'DEMO-B',
+              name: '示範工程乙',
+            },
+          ])
+        : original(input, init),
+    )
     renderApp('/login')
     await signIn()
 
     await screen.findByRole('heading', { name: '我的專案' })
-    fireEvent.click(await screen.findByRole('link', { name: '開啟專案' }))
+    const projectLinks = await screen.findAllByRole('link', {
+      name: '開啟專案',
+    })
+    fireEvent.click(projectLinks[0])
 
     // 專案頁有頂端列：帳號名稱、專案；個人選單提供密碼與登出。
-    const bar = await screen.findByRole('navigation', { name: '管理功能' })
+    const bar = await screen.findByRole('navigation', { name: '全站導覽' })
     // 標題拆成代號與名稱兩個區塊，改用標題的可及名稱比對整句。
     expect(
       await screen.findByRole('heading', { name: 'DEMO-A｜示範工程甲' }),
@@ -746,22 +816,23 @@ describe('出路與 404（#480）', () => {
     fireEvent.click(screen.getByRole('button', { name: '主管 ▾' }))
     expect(screen.getByRole('link', { name: '設定' })).toBeVisible()
     expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
-    // 導覽沒有分區與進度的佔位頁，也沒有管理者專屬項目。
-    for (const name of ['分區', '進度', '管理', '公司', '角色', '範本']) {
+    // 專案區提供進度頁籤，不顯示分區或管理者專屬的全站入口。
+    for (const name of ['分區', '管理', '公司', '角色', '範本']) {
       expect(screen.queryByRole('link', { name })).toBeNull()
     }
+    expect(screen.getByRole('link', { name: '進度' })).toBeVisible()
 
-    fireEvent.click(within(bar).getByRole('link', { name: '專案' }))
+    fireEvent.click(within(bar).getByRole('link', { name: '我的專案' }))
     expect(
-      await screen.findByRole('heading', { name: '我的專案' }),
+      await screen.findByRole('heading', { name: '我的專案', level: 1 }),
     ).toBeVisible()
 
     // 變更密碼頁可以返回我的專案。
     fireEvent.click(screen.getByRole('button', { name: '主管 ▾' }))
     fireEvent.click(screen.getByRole('link', { name: '設定' }))
-    fireEvent.click(await screen.findByRole('link', { name: '返回專案' }))
+    fireEvent.click(await screen.findByRole('link', { name: '返回我的專案' }))
     expect(
-      await screen.findByRole('heading', { name: '我的專案' }),
+      await screen.findByRole('heading', { name: '我的專案', level: 1 }),
     ).toBeVisible()
   })
 
@@ -773,9 +844,9 @@ describe('出路與 404（#480）', () => {
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
     expect(screen.queryByRole('button', { name: /新增/ })).toBeNull()
-    fireEvent.click(screen.getByRole('link', { name: '回到我的首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '前往我的首頁' }))
     expect(
-      await screen.findByRole('heading', { name: '我的專案' }),
+      await screen.findByRole('heading', { name: '我的專案', level: 1 }),
     ).toBeVisible()
   })
 })
@@ -786,7 +857,9 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
     expect(accountLink).toHaveAttribute('href', '/accounts/admin-1')
     fireEvent.click(accountLink)
     await screen.findByRole('heading', { name: '主管', level: 1 })
-    fireEvent.click(await screen.findByRole('button', { name: '收回管理者' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '收回系統管理員權限' }),
+    )
   }
 
   it('先確認；取消時不送出請求', async () => {
@@ -820,7 +893,7 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
       ),
     )
 
-    expect(await screen.findByText('已收回你的管理者權限。')).toBeVisible()
+    expect(await screen.findByText('已收回你的系統管理員權限。')).toBeVisible()
     await expectMyTasksLanding()
     expect(screen.queryByText('你沒有權限執行這項操作')).toBeNull()
     expect(
@@ -862,9 +935,9 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
     )
 
     expect(
-      await screen.findByRole('heading', { name: '我的專案' }),
+      await screen.findByRole('heading', { name: '進度', level: 2 }),
     ).toBeVisible()
-    expect(screen.getByText('已收回你的管理者權限。')).toBeVisible()
+    expect(screen.getByText('已收回你的系統管理員權限。')).toBeVisible()
     expect(
       screen.queryByRole('heading', {
         level: 1,
@@ -906,7 +979,29 @@ describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
 })
 
 describe('登入逾時與未儲存頁面（#623）', () => {
+  it('新導頁從頂端開始', async () => {
+    stubBackend(ADMIN, ADMIN)
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    renderApp('/projects')
+    await screen.findByRole('heading', { name: '我的專案' })
+    scrollTo.mockClear()
+    fireEvent.click(await screen.findByRole('link', { name: '新增專案' }))
+    await screen.findByLabelText(/工程名稱/)
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0))
+  })
+
   it('確認捨棄後登入，回到原專案頁', async () => {
+    const scrollIntoView = vi.fn()
+    scrollIntoViewMocked = true
+    priorScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const backend = stubBackend(ADMIN, ADMIN)
     const original = backend.fetchMock.getMockImplementation()!
     backend.fetchMock.mockImplementation(async (input, init) => {
@@ -917,7 +1012,7 @@ describe('登入逾時與未儲存頁面（#623）', () => {
       return original(input, init)
     })
     renderApp('/projects')
-    await screen.findByRole('heading', { name: '專案' })
+    await screen.findByRole('heading', { name: '我的專案' })
     const createProjectLink = await screen.findByRole('link', {
       name: '新增專案',
     })
@@ -930,12 +1025,12 @@ describe('登入逾時與未儲存頁面（#623）', () => {
       target: { value: '逾時前的草稿' },
     })
     const adminNav = screen.getByRole('navigation', { name: '管理功能' })
-    fireEvent.click(within(adminNav).getByRole('link', { name: '專案' }))
+    fireEvent.click(within(adminNav).getByRole('link', { name: '我的專案' }))
     const selfLinkPrompt = await screen.findByRole('group', {
       name: '有尚未儲存的變更',
     })
     fireEvent.click(
-      within(selfLinkPrompt).getByRole('button', { name: '保留編輯' }),
+      within(selfLinkPrompt).getByRole('button', { name: '繼續編輯' }),
     )
     expect(projectName).toHaveValue('逾時前的草稿')
 
@@ -955,13 +1050,17 @@ describe('登入逾時與未儲存頁面（#623）', () => {
     })
 
     const loginLink = await screen.findByRole('link', { name: '重新登入' })
+    const expiredNotice = screen.getByRole('alert')
+    await waitFor(() => expect(expiredNotice).toHaveFocus())
+    expect(scrollIntoView.mock.contexts).toContain(expiredNotice)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     fireEvent.click(loginLink)
     const prompt = await screen.findByRole('group', {
       name: '有尚未儲存的變更',
     })
     expect(projectName).toHaveValue('逾時前的草稿')
     const keepEditingButton = within(prompt).getByRole('button', {
-      name: '保留編輯',
+      name: '繼續編輯',
     })
     fireEvent.click(keepEditingButton)
     expect(projectName).toHaveValue('逾時前的草稿')
@@ -1022,7 +1121,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '我的專案' }),
+      await screen.findByRole('heading', { name: '進度', level: 2 }),
     ).toBeVisible()
     expect(
       screen.queryByRole('heading', {
@@ -1196,7 +1295,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
 
     await screen.findByRole('heading', { name: '全部任務' })
     const bar = screen.getByRole('navigation', { name: '我的功能' })
-    expect(within(bar).queryByRole('link', { name: '專案' })).toBeNull()
+    expect(within(bar).queryByRole('link', { name: '我的專案' })).toBeNull()
     expect(within(bar).queryByRole('link', { name: '設定' })).toBeNull()
     const trigger = screen
       .getByRole('banner')
@@ -1216,7 +1315,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/tasks',
     )
@@ -1224,7 +1323,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
       name: '我的專案',
     })
     expect(projectsHeading).toBeNull()
-    expect(screen.queryByRole('link', { name: '專案' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
   })
 
   it('現場唯讀專案仍落任務，且可手動開啟專案清單', async () => {
@@ -1234,7 +1333,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
 
     await expectMyTasksLanding()
     const nav = screen.getByRole('navigation', { name: '我的功能' })
-    fireEvent.click(within(nav).getByRole('link', { name: '專案' }))
+    fireEvent.click(within(nav).getByRole('link', { name: '我的專案' }))
 
     expect(
       await screen.findByRole('heading', { name: '我的專案' }),
@@ -1261,11 +1360,11 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/templates',
     )
-    expect(screen.queryByRole('link', { name: '專案' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
   })
 
   it('範本管理員兼現場進管理頁：頂端沒有我的專案', async () => {
@@ -1273,9 +1372,9 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     renderApp('/templates')
 
     await screen.findByRole('heading', { name: '查核範本' })
-    const bar = screen.getByRole('navigation', { name: '管理功能' })
-    expect(within(bar).queryByRole('link', { name: '專案' })).toBeNull()
-    expect(within(bar).getByRole('link', { name: '任務' })).toBeVisible()
+    const bar = screen.getByRole('navigation', { name: '全站導覽' })
+    expect(within(bar).queryByRole('link', { name: '我的專案' })).toBeNull()
+    expect(within(bar).getByRole('link', { name: '我的任務' })).toBeVisible()
   })
 
   it('有內業權限的人仍看得到入口', async () => {
@@ -1283,7 +1382,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     renderApp('/templates')
 
     await screen.findByRole('heading', { name: '無權限' })
-    const bar = screen.getByRole('navigation', { name: '管理功能' })
-    expect(within(bar).getByRole('link', { name: '專案' })).toBeVisible()
+    const bar = screen.getByRole('navigation', { name: '全站導覽' })
+    expect(within(bar).getByRole('link', { name: '我的專案' })).toBeVisible()
   })
 })

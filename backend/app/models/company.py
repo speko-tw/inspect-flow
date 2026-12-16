@@ -1,4 +1,5 @@
-"""``Company`` model (DOM-R15, DOM-R32, DOM-R48, DOM-R49, DOM-Q7).
+"""``Company`` model (DOM-R15, DOM-R32, DOM-R48, DOM-R49, DOM-Q7,
+DOM-R85).
 
 Company shares the same common structure as ``User``/``Project``
 (UUID primary key, created/updated timestamps and audit columns,
@@ -37,7 +38,7 @@ column type entirely and is not covered by DOM-R31 here.
 
 from uuid import UUID
 
-from sqlalchemy import Boolean, Index, String, Uuid, func, true
+from sqlalchemy import Boolean, Index, String, Text, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import TimestampedBase
@@ -73,6 +74,15 @@ PROFILE_LIMITS = {
 }
 
 
+# DOM-R48、R80：廠商基本資料（#1034）。全部選填；必填與否只在公司被
+# 加入專案作為廠商時檢查（DOM-R85），不在資料層強制。
+VENDOR_LIMITS = {
+    "vendor_code": 32,
+    "erp_vendor_code": 32,
+    "remarks": 2000,
+}
+
+
 class InvalidProfileFieldError(ValueError):
     """攜帶可定位欄位，供 Service 與 API 保留同一驗證語意。"""
 
@@ -84,12 +94,13 @@ class InvalidProfileFieldError(ValueError):
 
 def normalize_profile_field(name: str, value: str | None) -> str | None:
     """先正規化再驗證；選填空白轉 null，統編不設唯一限制。"""
-    if name not in PROFILE_LIMITS or (
+    limits = PROFILE_LIMITS | VENDOR_LIMITS
+    if name not in limits or (
         value is not None and not isinstance(value, str)
     ):
         raise InvalidProfileFieldError(name)
     value = value.strip() or None if value is not None else None
-    if value is not None and len(value) > PROFILE_LIMITS[name]:
+    if value is not None and len(value) > limits[name]:
         raise InvalidProfileFieldError(name, "too_long")
     # 8 位 ASCII 數字是協調者判斷，與是否選填的負責人裁定分開。
     if (
@@ -106,7 +117,7 @@ def _profile_type(name: str) -> BoundedString:
         if value != normalize_profile_field(name, value):
             raise InvalidProfileFieldError(name)
 
-    return BoundedString(PROFILE_LIMITS[name], check)
+    return BoundedString((PROFILE_LIMITS | VENDOR_LIMITS)[name], check)
 
 
 class Company(AuditMixin, TimestampedBase):
@@ -141,15 +152,36 @@ class Company(AuditMixin, TimestampedBase):
     logo_key: Mapped[UUID | None] = mapped_column(Uuid)
     logo_digest: Mapped[str | None] = mapped_column(String(64))
 
+    # DOM-R48：廠商代碼由使用者填寫，不分大小寫全系統唯一；ERP 廠商
+    # 代號與備註皆為選填（#1034）。
+    vendor_code: Mapped[str | None] = mapped_column(
+        _profile_type("vendor_code")
+    )
+    erp_vendor_code: Mapped[str | None] = mapped_column(
+        _profile_type("erp_vendor_code")
+    )
+    remarks: Mapped[str | None] = mapped_column(_profile_type("remarks"))
+    work_scope: Mapped[str | None] = mapped_column(Text)
+
     __table_args__ = (
         # DOM-R49: case-insensitive uniqueness on ``name``, without
         # normalizing the stored value -- see this module's
         # docstring.
         Index("ix_companies_name_lower", func.lower(name), unique=True),
+        # DOM-R48：廠商代碼同樣不分大小寫唯一；空值不互相衝突。
+        Index(
+            "ix_companies_vendor_code_lower",
+            func.lower(vendor_code),
+            unique=True,
+        ),
     )
 
-    @validates(*PROFILE_LIMITS)
+    @validates(*PROFILE_LIMITS, *VENDOR_LIMITS, "work_scope")
     def _validate_profile(self, key: str, value: str | None) -> str | None:
+        if key == "work_scope":
+            if value is not None and not isinstance(value, str):
+                raise InvalidProfileFieldError(key)
+            return value.strip() or None if value is not None else None
         return normalize_profile_field(key, value)
 
     @validates("name")

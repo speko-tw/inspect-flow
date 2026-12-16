@@ -24,6 +24,7 @@ from app.models import (
     InspectionResult,
     InspectionTask,
     Project,
+    ProjectMember,
     ProjectZone,
     ResultMeasurement,
     TaskCorrection,
@@ -42,7 +43,10 @@ from app.services.evidence_images import (
     render_office,
     validate_field_metadata,
 )
-from app.services.evidence_labels import build_label_source
+from app.services.evidence_labels import (
+    build_label_source,
+    uploader_label_name,
+)
 from app.services.inspection_results import (
     RevisionConflictError,
     authorize_results,
@@ -50,6 +54,7 @@ from app.services.inspection_results import (
     validate_result,
 )
 from app.services.permissions import calculate_effective_access
+from app.services.storage_guard import guarded
 from app.storage import LocalStorage, get_storage_settings
 
 
@@ -114,7 +119,7 @@ def _invalid(path: str, code=FieldErrorCode.INVALID):
     )
 
 
-def _reason(raw: str | None, *, required: bool = False) -> str | None:
+def _reason(raw: str | None, *, required: bool = True) -> str | None:
     reason = raw.strip() or None if raw is not None else None
     if required and reason is None:
         raise _invalid("/reason", FieldErrorCode.REQUIRED)
@@ -136,6 +141,32 @@ def _identity(db: Session, user: User) -> dict:
     }
 
 
+def _is_original_inspector(db: Session, task: InspectionTask, user: User):
+    """CMV-R11、D24：依完成時保存的身分鍵判定，並隨更正保存。
+
+    非代登以完成者為準；代登的專案成員以完成時保存的使用者鍵比對，
+    且該使用者更正當下必須仍是專案成員：移出期間不是原檢查人，同一
+    人重新加入（會換新的 ProjectMember id）則判回本人。外部人員（或
+    只有姓名的舊資料）沒有可比對的帳號身分，一律不是本人，同名也不行。
+    """
+    if not task.proxy_entry:
+        return task.completed_by == user.id
+    if (
+        task.actual_inspector_identity_type != "PROJECT_MEMBER"
+        or task.actual_inspector_user_id != user.id
+    ):
+        return False
+    return (
+        db.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == task.project_id,
+                ProjectMember.user_id == user.id,
+            )
+        )
+        is not None
+    )
+
+
 def _record(db, task, user, kind, target_id, before, after, reason):
     # CMV-R11／ALG-R09：只記差異；先拒絕空更正，不能靠稽核入口忽略。
     keys = {key for key in before | after if before.get(key) != after.get(key)}
@@ -152,7 +183,7 @@ def _record(db, task, user, kind, target_id, before, after, reason):
         after=after,
         reason=reason,
         corrected_by_snapshot=_identity(db, user),
-        is_original_inspector=task.completed_by == user.id,
+        is_original_inspector=_is_original_inspector(db, task, user),
         created_by=user.id,
         updated_by=user.id,
     )
@@ -234,7 +265,6 @@ def correct_result(db, task_id, point_id, user, raw):
     entries = raw.get("measurements", [])
     known = {field.source_field_id: field for field in definitions}
     seen = set()
-    numeric = False
     for i, entry in enumerate(entries):
         key = entry["field_id"]
         if key not in known:
@@ -244,8 +274,7 @@ def correct_result(db, task_id, point_id, user, raw):
                 f"/measurements/{i}/field_id", FieldErrorCode.DUPLICATE
             )
         seen.add(key)
-        numeric |= known[key].field_type == "number"
-    reason = _reason(raw.get("reason"), required=numeric)
+    reason = _reason(raw.get("reason"), required=True)
     merged = {entry["field_id"]: entry["value"] for entry in entries}
     for row in old:
         merged.setdefault(row.source_field_id, row.value)
@@ -294,8 +323,13 @@ def correct_result(db, task_id, point_id, user, raw):
         if str(key) not in new_values:
             db.delete(row)
     result.revision += 1
+    # 舊快照尚無身分鍵時，在第一次更正前保存原作答人的鍵；不改姓名。
+    if "user_id" not in result.recorded_by_snapshot:
+        result.recorded_by_snapshot = {
+            **result.recorded_by_snapshot,
+            "user_id": str(result.updated_by),
+        }
     result.updated_by = user.id
-    result.recorded_by_snapshot = _identity(db, user)
     result.updated_at = utc_now()
     db.flush()
     return serialize_results(db, [result], user.id)[0]
@@ -371,6 +405,7 @@ def read_corrections(db, task_id, user, *, cursor, limit):
     )
 
 
+@guarded
 def replace_field(db, task_id, photo_id, user, key, raw, content):
     """CMV-AC14：共用 FEV 驗證與 renderer，兩檔與 DB 失敗時一起復原。"""
     task, plan = _lock_task(db, task_id, user)
@@ -430,7 +465,6 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         info = inspect_jpeg(
             content, settings.max_decode_pixels, max_edge=MAX_FIELD_EDGE
         )
-        validate_field_metadata(content)
     except InvalidEvidenceImageError as exc:
         raise APIError(
             ErrorCode.EVIDENCE_INVALID_IMAGE,
@@ -439,6 +473,15 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         ) from exc
     if info.sha256 != raw["sha256"].lower():
         raise APIError(ErrorCode.EVIDENCE_SHA256_MISMATCH, 422)
+    # FEV-R06、AC07：與一般上傳相同，先核對 SHA 才檢查 metadata／尾端資料。
+    try:
+        validate_field_metadata(content)
+    except InvalidEvidenceImageError as exc:
+        raise APIError(
+            ErrorCode.EVIDENCE_INVALID_IMAGE,
+            422,
+            details={"reason": str(exc)},
+        ) from exc
     # 登記入口只阻擋照片取代；保留報告模組未上線時的無引用行為。
     checker = evidence_office._report_checker
     if checker is not None and checker(db, photo):
@@ -479,7 +522,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         item_title=snapshot.title,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
-        uploader_name=user.name_zh,
+        uploader_name=uploader_label_name(user),
         uploaded_at=utc_now(),
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。

@@ -306,7 +306,7 @@ describe('OfficeEvidencePage', () => {
       }),
     )
     const viewer = await screen.findByRole('dialog', {
-      name: /大圖檢視｜林檢查員，2026\/10\/01 10:00/,
+      name: /查看大圖｜林檢查員，2026\/10\/01 10:00/,
     })
     expect(within(viewer).getByAltText(/現場版原尺寸/)).toHaveAttribute(
       'src',
@@ -327,6 +327,24 @@ describe('OfficeEvidencePage', () => {
     ).not.toBeInTheDocument()
     expect(editOfficePhoto).not.toHaveBeenCalled()
     expect(deletePhoto).not.toHaveBeenCalled()
+  })
+
+  it('names a system account upload as system administrator (#946)', async () => {
+    vi.mocked(listOfficePhotos).mockResolvedValue({
+      items: [
+        {
+          ...photo,
+          uploaded_by: { name_zh: '系統管理員', is_me: false },
+          labels: { ...photo.labels, uploader_name: '系統管理員' },
+        },
+      ],
+      next_cursor: null,
+    })
+    renderPage(false)
+    const card = await screen.findByRole('article', {
+      name: /^系統管理員，/,
+    })
+    expect(card).not.toHaveAccessibleName(/未記錄拍照者/)
   })
 
   it('uses the label inspection time when capture time differs', async () => {
@@ -359,7 +377,7 @@ describe('OfficeEvidencePage', () => {
     fireEvent.click(viewButton)
     expect(
       await screen.findByRole('dialog', {
-        name: `大圖檢視｜${expectedIdentity}`,
+        name: `查看大圖｜${expectedIdentity}`,
       }),
     ).toBeInTheDocument()
   })
@@ -512,7 +530,7 @@ describe('OfficeEvidencePage', () => {
       ...photo,
       layer_history: { items: [], next_cursor: null },
     })
-    fireEvent.click(within(card).getByRole('button', { name: '重試' }))
+    fireEvent.click(within(card).getByRole('button', { name: '重新載入' }))
     expect(
       screen.getByRole('heading', { name: /圖層修改歷程｜/ }),
     ).toHaveFocus()

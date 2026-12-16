@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
@@ -13,13 +15,102 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  demo-seed:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
-      # Consumed by `make check`'s check-postgres target (DBF-R10).
-      # Points at the postgres service container below; that
-      # container only ever holds this run's throwaway data, so a
-      # fixed CI-only username/password here is not a secret.
+      BACKEND_PORT: 18320
+      FRONTEND_PORT: 18321
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - name: Seed isolated demo through the API
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-demo-seed
+        run: |
+          trap 'demo/scripts/stop.sh' EXIT
+          demo/scripts/start.sh --seed-only
+
+  backend-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      - run: make check-env check-version check-licenses check-backend-static
+
+  backend-sqlite:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      # SQLite 測試也會在有 URL 時執行 PostgreSQL 參數案例。
+      INSPECTFLOW_TEST_POSTGRES_URL: "postgresql+psycopg://inspectflow:\
+        inspectflow@localhost:5432/inspectflow_test"
+    services:
+      postgres:
+        image: postgres:18@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+        env:
+          POSTGRES_USER: inspectflow
+          POSTGRES_PASSWORD: inspectflow
+          POSTGRES_DB: inspectflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          # release metadata 測試會讀取上一個穩定 tag 與該版程式樹。
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make setup-backend
+      # 後端契約測試會用 Vite 載入產品 TypeScript，需保留完整 setup 前提。
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
+      - run: make check-sqlite-shard INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      # 各 matrix job 都有獨立的暫存 PostgreSQL service 資料庫。
       INSPECTFLOW_TEST_POSTGRES_URL: "postgresql+psycopg://inspectflow:\
         inspectflow@localhost:5432/inspectflow_test"
     services:
@@ -44,28 +135,69 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: backend/.python-version
-
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - run: make setup-backend
+      # 後端契約測試會用 Vite 載入產品 TypeScript，需保留完整 setup 前提。
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
+      - run: >-
+          make check-postgres-shard
+          INSPECTFLOW_CI_SHARD_INDEX=${{ matrix.shard }}
+          INSPECTFLOW_CI_SHARD_COUNT=3
+      - name: PostgreSQL role API regression
+        if: matrix.shard == 0
+        env:
+          INSPECTFLOW_TEST_ROLE_API_POSTGRES: "1"
+        run: >-
+          cd backend && uv run --locked pytest
+          tests/api/test_roles_api.py
 
-      - run: make setup
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: make setup-frontend
+      - run: make check-frontend
 
-      - run: make check
+  check:
+    if: ${{ always() }}
+    needs: [backend-static, backend-sqlite, backend-postgres, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check component to pass
+        env:
+          BACKEND_STATIC: ${{ needs.backend-static.result }}
+          BACKEND_SQLITE: ${{ needs.backend-sqlite.result }}
+          BACKEND_POSTGRES: ${{ needs.backend-postgres.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+        run: |
+          for result in "$BACKEND_STATIC" "$BACKEND_SQLITE" \
+            "$BACKEND_POSTGRES" "$FRONTEND"; do
+            if [ "$result" != success ]; then
+              echo "A required check component ended with: $result" >&2
+              exit 1
+            fi
+          done
 
   docker:
     runs-on: ubuntu-latest
@@ -80,7 +212,7 @@ jobs:
         with:
           python-version-file: backend/.python-version
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -220,3 +352,49 @@ jobs:
           test "$INSPECTFLOW_UPLOADS_DIR" = "$RUNNER_TEMP/inspectflow-uploads"
           sudo rm -rf -- "$INSPECTFLOW_DATA_DIR" "$INSPECTFLOW_UPLOADS_DIR"
           rm -f -- "$RUNNER_TEMP/inspectflow-ci-backup.tar.gz"
+
+  photo-corrections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # runner 內容只能在 step 層級使用，暫存目錄因此放在下方各 step。
+    env:
+      BACKEND_PORT: 18430
+      FRONTEND_PORT: 18431
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            demo/package-lock.json
+      - run: make setup
+      - run: npm --prefix demo ci
+      - run: cd demo && npx playwright install --with-deps chrome
+      - name: Real-backend photo corrections and field feedback
+        run: demo/scripts/run-photo-corrections-e2e.sh
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
+          PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
+      - name: Show isolated demo logs on failure
+        if: failure()
+        env:
+          DEMO_WORK_DIR: ${{ runner.temp }}/inspectflow-photo-corrections
+          PHOTO_CORRECTIONS_DIR: ${{ runner.temp }}/photo-corrections-shots
+        run: |
+          for file in "$DEMO_WORK_DIR"/*.log; do
+            if [ -f "$file" ]; then tail -n 100 "$file"; fi
+          done
+          if [ -f "$PHOTO_CORRECTIONS_DIR/result.json" ]; then
+            cat "$PHOTO_CORRECTIONS_DIR/result.json"
+          fi

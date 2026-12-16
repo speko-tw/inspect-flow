@@ -664,7 +664,14 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
         ):
             if conn.dialect.name == "postgresql":
                 backend_pids["waiter"] = _cursor.connection.info.backend_pid
-            competing.set()
+            if conn.dialect.name == "sqlite" and not competing.is_set():
+                # SQLite 的第一個 UPDATE 已持有全庫寫鎖；由探針釋鎖，
+                # 避免主測試執行緒未及時排程而超過 DBAPI 等待期限。
+                assert holder[0].in_transaction()
+                competing.set()
+                release.set()
+            else:
+                competing.set()
 
     def after(conn, _cursor, statement, _params, _context, _many):
         target = (
@@ -762,8 +769,8 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
                 assert competing.wait(timeout=10), "no competing SQL update"
                 if engine.dialect.name == "postgresql":
                     confirm_plan_lock_wait(engine)
-                # SQLite 只有全庫寫鎖，無法以等待事件區分 Plan／Task；
-                # 沿用第一個 UPDATE 的探針，僅 PG 證明 Plan 列鎖等待。
+                # SQLite 的 probe 只證明兩個 HTTP 請求有重疊；PG 另以
+                # pg_stat_activity 證明等待者卡在持有者的 Plan 列鎖。
             finally:
                 release.set()
             lead, trail = (
@@ -872,6 +879,7 @@ def test_non_assignee_updates_actual_actor_without_replacing_creator(
     assert row.created_by == world["field_user"].id
     assert row.updated_by == world["field_user_two"].id
     assert row.recorded_by_snapshot == {
+        "user_id": str(world["field_user_two"].id),
         "name_zh": world["field_user_two"].name_zh,
         "company_name": company.name,
         "department": world["field_user_two"].department,

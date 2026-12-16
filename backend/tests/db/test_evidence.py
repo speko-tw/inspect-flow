@@ -7,7 +7,15 @@ from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import LargeBinary, func, inspect, select, update
+from sqlalchemy import (
+    LargeBinary,
+    MetaData,
+    Table,
+    func,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -489,8 +497,15 @@ def test_border_migration_keeps_existing_layer_choices(world):
     config = Config(str(_CONFIG))
     command.downgrade(config, "f791a2b3c4d5")
     with Session(engine) as check:
-        saved = check.get(Evidence, identifier)
-        assert saved is not None and "border" not in saved.label_layer
+        historical_evidence = Table(
+            "evidence", MetaData(), autoload_with=engine
+        )
+        saved_layer = check.execute(
+            select(historical_evidence.c.label_layer).where(
+                historical_evidence.c.id == identifier
+            )
+        ).scalar_one()
+        assert "border" not in saved_layer
     command.upgrade(config, "head")
     with Session(engine) as check:
         saved = check.get(Evidence, identifier)

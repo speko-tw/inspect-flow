@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 
 import { Button } from '../components/Button'
 import { ConfirmationPanel } from '../components/layout/LayoutPatterns'
+import { Notice } from '../ui/Notice'
 import {
   fetchFieldTaskDetail,
   FieldApiError,
@@ -14,7 +15,10 @@ import { personLabel, startMessages } from './startMessages'
 
 /** 讓清單記憶跟上詳情頁已確認的結果（保留篩選、頁數與捲動）。 */
 export type TaskListChange =
-  { id: string; status: 'IN_PROGRESS' } | { id: string; removed: true }
+  | { id: string; status: 'IN_PROGRESS' }
+  | { id: string; removed: true }
+  // CMV-AC33：任務完成後，未完成清單要移除該筆，近期已完成要重讀。
+  | { id: string; completed: true }
 
 /**
  * 開始查核失敗時顯示的說明。`retryable` 只用於網路中斷，以及 401／
@@ -37,17 +41,23 @@ type Failure = { message: string; retryable: boolean }
  */
 export default function StartAction({
   task,
+  compact = false,
   title,
   back,
   onTask,
   onListChange,
   onUnauthorized,
+  onFeedbackChange,
 }: {
   task: FieldTaskDetail
+  /** 精簡任務頁由頁首顯示開始者，操作區只保留成功與錯誤回饋。 */
+  compact?: boolean
   title: string
   back: string
   onTask: (task: FieldTaskDetail) => void
   onListChange?: (change: TaskListChange) => void
+  /** 保留狀態競爭的錯誤框，已完成任務平時不佔操作區。 */
+  onFeedbackChange?: (visible: boolean) => void
   onUnauthorized: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
@@ -55,12 +65,8 @@ export default function StartAction({
   const [failure, setFailure] = useState<Failure | null>(null)
   const [started, setStarted] = useState(false)
   const guard = useSubmitGuard()
-  const errorRef = useRef<HTMLDivElement>(null)
   const startedRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (failure) errorRef.current?.focus()
-  }, [failure])
   useEffect(() => {
     // 依 UDS-R18 例外：成功後觸發按鈕會消失，焦點移到結果狀態區。
     if (started) startedRef.current?.focus()
@@ -169,6 +175,7 @@ export default function StartAction({
       setStarted(true)
     } catch (cause) {
       const next = await failureFor(cause)
+      onFeedbackChange?.(Boolean(next))
       // next 為 null 有兩種情況，這裡都不顯示錯誤：401 已交給
       // onUnauthorized 處理；或 409 重抓後發現其實是本人開始，
       // reconcile() 已套用最新資料並顯示進行中。
@@ -190,16 +197,27 @@ export default function StartAction({
   if (task.status === 'IN_PROGRESS') {
     return (
       <>
-        {failure && <FailureBox failure={failure} errorRef={errorRef} />}
-        <div
-          className="field-start-ok notice-success"
-          role="status"
-          tabIndex={-1}
-          ref={startedRef}
-        >
-          <h3>查核進行中</h3>
-          <p>實際開始者：{personLabel(task.started_by)}</p>
-        </div>
+        {failure && <FailureBox failure={failure} />}
+        {(started || !compact) && (
+          <div
+            className={[
+              'field-start-ok notice-success',
+              compact ? 'is-compact' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            role="status"
+            tabIndex={-1}
+            ref={startedRef}
+          >
+            <h3>查核進行中</h3>
+            <p>
+              {started && compact
+                ? '任務已進入進行中。'
+                : `實際開始者：${personLabel(task.started_by)}`}
+            </p>
+          </div>
+        )}
         {failure && <TaskListLink back={back} />}
       </>
     )
@@ -207,17 +225,18 @@ export default function StartAction({
 
   // 已完成或已取消：不提供開始操作（FUI-R04）。
   if (task.status !== 'PENDING') {
+    if (task.status === 'COMPLETED' && !failure) return null
     return (
       <>
         {failure ? (
           <>
-            <FailureBox failure={failure} errorRef={errorRef} />
+            <FailureBox failure={failure} />
             <TaskListLink back={back} />
           </>
         ) : (
           <p>
             {task.status === 'COMPLETED'
-              ? '查核已完成，可查看需求。'
+              ? '查核已完成。'
               : `任務已取消，可查看需求。${
                   task.cancellation_reason
                     ? `取消原因：${task.cancellation_reason}`
@@ -231,7 +250,7 @@ export default function StartAction({
 
   return (
     <>
-      {failure && <FailureBox failure={failure} errorRef={errorRef} />}
+      {failure && <FailureBox failure={failure} />}
       {failed ? (
         <TaskListLink back={back} />
       ) : confirming ? (
@@ -283,30 +302,19 @@ export default function StartAction({
   )
 }
 
-/** 開始失敗的說明；`role="alert"` 並可聚焦，錯誤出現時由外層聚焦。 */
-function FailureBox({
-  failure,
-  errorRef,
-}: {
-  failure: Failure
-  errorRef: React.RefObject<HTMLDivElement | null>
-}) {
-  return (
-    <div
-      className="field-inline-error"
-      role="alert"
-      tabIndex={-1}
-      ref={errorRef}
-    >
-      {failure.message}
-    </div>
-  )
+/** 開始失敗的說明；共用 Notice 在錯誤出現時揭露並聚焦（UDS-R35）。 */
+function FailureBox({ failure }: { failure: Failure }) {
+  return <Notice variant="error">{failure.message}</Notice>
 }
 
 /** 返回任務清單，`restoreTaskList` 讓清單還原原本的篩選與捲動位置。 */
 function TaskListLink({ back }: { back: string }) {
   return (
-    <Link className="btn" to={back} state={{ restoreTaskList: true }}>
+    <Link
+      className="btn btn-secondary"
+      to={back}
+      state={{ restoreTaskList: true }}
+    >
       返回任務清單
     </Link>
   )

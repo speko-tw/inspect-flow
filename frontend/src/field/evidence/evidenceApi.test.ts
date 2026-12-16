@@ -192,13 +192,39 @@ describe('讀取、修改與刪除', () => {
   })
 
   it('圖片網址只要現場版，縮圖用 max_edge', () => {
-    expect(photoImageUrl('task-1', 'photo-1', 640)).toBe(
+    expect(photoImageUrl('task-1', 'photo-1', 'version-1', 640)).toBe(
       '/api/v1/inspection-tasks/task-1/photos/photo-1/image' +
-        '?variant=field&max_edge=640',
+        '?variant=field&v=version-1&max_edge=640',
     )
-    expect(photoImageUrl('task-1', 'photo-1')).toBe(
-      '/api/v1/inspection-tasks/task-1/photos/photo-1/image?variant=field',
+    expect(photoImageUrl('task-1', 'photo-1', 'version-1')).toBe(
+      '/api/v1/inspection-tasks/task-1/photos/photo-1/image' +
+        '?variant=field&v=version-1',
     )
+  })
+
+  it('同照片替換後縮圖與原圖都改用新的 FIELD 版本', () => {
+    for (const edge of [undefined, 640]) {
+      const before = photoImageUrl('task-1', 'photo-1', 'before', edge)
+      const after = photoImageUrl('task-1', 'photo-1', 'after', edge)
+      expect(after).not.toBe(before)
+      expect(
+        new URL(after, 'https://example.test').searchParams.get('v'),
+      ).toBe('after')
+    }
+  })
+
+  it('同秒換圖依內容版本更新網址，註記不變版', () => {
+    const first = photo({ image_version: 'first' })
+    const next = { ...first, image_version: 'next' }
+    for (const edge of [undefined, 640]) {
+      const url = (value: typeof first) =>
+        photoImageUrl('task-1', value.id, value, edge)
+      expect(url(next)).not.toBe(url(first))
+      expect(url({ ...first, caption: '只改註記' })).toBe(url(first))
+      expect(
+        new URL(url(next), 'https://example.test').searchParams.get('v'),
+      ).toBe('next')
+    }
   })
 
   it('錯誤類別繼承 HttpError', async () => {

@@ -301,6 +301,42 @@ describe('OfficePhotoEditor', () => {
     }
   })
 
+  it('reveals a mapped validation field before moving focus', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    try {
+      renderEditor(
+        undefined,
+        {},
+        {
+          code: 'request.validation_failed',
+          fields: [{ path: '/brightness', code: 'field.invalid' }],
+        },
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('slider', { name: /亮度/ })).toHaveFocus(),
+      )
+      expect(scrollIntoView).toHaveBeenCalled()
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          descriptor,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
   it('keeps layer offset sliders at least 44px tall', () => {
     const styles = readFileSync(
       'src/admin/evidence/evidence-office.css',

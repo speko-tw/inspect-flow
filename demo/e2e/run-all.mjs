@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const tests = [
+  'role-screenshots.mjs',
   'walkthrough.mjs',
   'field-acceptance.mjs',
   'template-acceptance.mjs',

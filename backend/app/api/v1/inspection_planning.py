@@ -16,7 +16,13 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -61,6 +67,7 @@ from app.models import (
     User,
 )
 from app.permission_codes import permission_code_module
+from app.services.access_summary import has_project_office_access
 from app.services.batch_load import load_by_id, load_grouped
 from app.services.inspection_planning import (
     PlanningError,
@@ -70,6 +77,7 @@ from app.services.inspection_planning import (
     complete_inspection_task,
     create_inspection_plan,
     create_inspection_task,
+    create_project_inspection_item,
     create_project_zone,
     delete_draft_inspection_task,
     delete_project_inspection_item,
@@ -211,6 +219,21 @@ class ProjectPointBody(PointBody):
     )
 
 
+class ProjectCreateMeasurementFieldBody(ProjectMeasurementFieldBody):
+    """IP-R34：新項目尚無欄位身分，id 只能省略或為 null。"""
+
+    id: None = None
+
+
+class ProjectCreatePointBody(ProjectPointBody):
+    """IP-R34：新項目尚無項次身分；非空 id 由請求模型回欄位錯誤。"""
+
+    id: None = None
+    measurement_fields: list[ProjectCreateMeasurementFieldBody] = Field(
+        default_factory=list, max_length=MEASUREMENT_FIELDS_MAX
+    )
+
+
 class ProjectItemPatchBody(StrictBody):
     """承載完整結構及 KD-55 的重新查核選擇。"""
 
@@ -220,6 +243,24 @@ class ProjectItemPatchBody(StrictBody):
         default=None, max_length=POINTS_MAX
     )
     reinspect: bool | None = None
+
+
+class ProjectItemCreateBody(StrictBody):
+    """IP-R34：只收自建內容，來源、配號、修訂與重查選擇不由用戶端指定。"""
+
+    title: str = Field(min_length=1, max_length=TITLE_MAX)
+    instruction: str = Field(default="", max_length=LONG_TEXT_MAX)
+    inspection_points: list[ProjectCreatePointBody] = Field(
+        default_factory=list, max_length=POINTS_MAX
+    )
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, title: str) -> str:
+        """空白名稱須回 title 欄位錯誤，不能儲存看似空白的項目。"""
+        if not title.strip():
+            raise ValueError("title cannot be blank")
+        return title.strip()
 
 
 def _call(function, *args, **kwargs):
@@ -338,7 +379,9 @@ def _task_read_permission():
         if (
             not user.is_admin
             and task.status == "DRAFT"
-            and "inspection_task.read" not in permissions
+            and not has_project_office_access(
+                db, user_id=user.id, project_id=task.project_id
+            )
         ):
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         return user
@@ -390,8 +433,10 @@ def _task_summaries(
         [task.zone_id for task in tasks if task.zone_id is not None],
     )
     from app.services.completion_validation import defect_counts
+    from app.services.result_follow_ups import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in tasks])
+    improved = follow_up_counts(db, [task.id for task in tasks])
     result = []
     for task in tasks:
         details = []
@@ -446,6 +491,7 @@ def _task_summaries(
                 "completed_by": task.completed_by,
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
+                "improved_count": improved.get(task.id, 0),
                 "cancellation_reason": task.cancellation_reason,
                 "cancelled_from": task.cancelled_from_status,
                 "dispatched_at": (
@@ -505,6 +551,27 @@ def _field_task_summary(
     result["started_by"] = (
         {"name_zh": starter.name_zh, "is_me": starter.id == viewer_id}
         if starter
+        else None
+    )
+    # CMV-R22：完成者使用完成當下快照；不能由作答者或改名後資料推測。
+    completer = db.get(User, task.completed_by) if task.completed_by else None
+    name = (
+        task.completed_by_snapshot.get("name_zh")
+        if task.completed_by_snapshot
+        else completer.name_zh
+        if completer
+        else None
+    )
+    completed = task.status == "COMPLETED"
+    result["completed_by"] = (
+        {"name_zh": name, "is_me": task.completed_by == viewer_id}
+        if completed and task.completed_by
+        else None
+    )
+    result["proxy_entry"] = completed and task.proxy_entry
+    result["actual_inspector"] = (
+        (task.actual_inspector if task.proxy_entry else name)
+        if completed
         else None
     )
     result["cancellation_reason"] = (
@@ -1395,14 +1462,17 @@ def field_inspection_tasks(
             raise APIError(ErrorCode.SERVER_INTERNAL_ERROR, 500)
         next_cursor = encode_page_cursor(cursor_time, last.id)
     from app.services.completion_validation import defect_counts
+    from app.services.result_follow_ups import follow_up_counts
 
     defects = defect_counts(db, [task.id for task in items])
+    improved = follow_up_counts(db, [task.id for task in items])
     result = {
         "items": [
             {
                 **_field_task_summary(db, task, detail=False),
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
+                "improved_count": improved.get(task.id, 0),
                 # FUI-R05：只有完成清單包含完成時間，未完成回應維持既有欄位。
                 **(
                     {"completed_at": format_utc(task.completed_at)}
@@ -1498,6 +1568,32 @@ def complete(
     return _task_summary(
         db, _call(complete_inspection_task, db, task, **values)
     )
+
+
+@router.get(
+    "/inspection-tasks/{task_id}/inspector-candidates",
+    dependencies=[
+        Depends(require_login_access, scope="function"),
+        Depends(
+            _resource_permission("task", "inspection_task.inspect"),
+            scope="function",
+        ),
+    ],
+)
+def inspector_candidates(
+    task_id: UUID,
+    db: Session = _db_dependency,
+    # 路由只能有一個存取宣告，這裡改用未標記的 require_login 取得使用者。
+    user: User = Depends(require_login, scope="function"),  # noqa: B008
+):
+    """CMV-R22：列出現場代登可選的實際檢查人（只有成員鍵與姓名）。"""
+    from app.services.completion_validation import list_inspector_candidates
+
+    task = _one_task(db, task_id)
+    # FUI-R06：草稿任務不對現場人員公開，與完成預檢一致。
+    if task.status == "DRAFT" and not user.is_admin:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return {"items": list_inspector_candidates(db, task)}
 
 
 @router.delete(
@@ -1698,6 +1794,29 @@ def unarchive(plan_id: UUID, db: Session = _db_dependency):
 def _project_exists(db: Session, project_id: UUID) -> None:
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+
+
+@router.post(
+    "/projects/{project_id}/inspection-items",
+    status_code=201,
+    dependencies=[
+        Depends(
+            require_project_permission(
+                "project_inspection_item.edit", param_name="project_id"
+            ),
+            scope="function",
+        )
+    ],
+)
+def create_project_item(
+    project_id: UUID,
+    body: ProjectItemCreateBody,
+    db: Session = _db_dependency,
+):
+    """IP-R34：不要求範本權限，直接建立專案自有查核項目。"""
+    return _call(
+        create_project_inspection_item, db, project_id=project_id, body=body
+    )
 
 
 @router.patch(

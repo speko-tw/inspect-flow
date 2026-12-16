@@ -11,12 +11,21 @@ FRONTEND_PORT="${FRONTEND_PORT:-5300}"
 DB_FILE="$DEMO_WORK_DIR/demo.db"
 DB_URL="sqlite:///$DB_FILE"
 HTTPS=0
-if [ "${1:-}" = "--https" ]; then HTTPS=1; fi
+SEED_ONLY=0
+case "${1:-}" in
+  --https) HTTPS=1 ;;
+  --https-local) HTTPS=2 ;;
+  --seed-only) SEED_ONLY=1 ;;
+  '') ;;
+  *) echo "用法：$0 [--https|--https-local|--seed-only]" >&2; exit 1 ;;
+esac
 
 die() { echo "demo start: $*" >&2; exit 1; }
 
 [ -x "$REPO/backend/.venv/bin/python" ] || die "先在 $REPO 執行 make setup"
-[ -d "$REPO/frontend/node_modules" ] || die "先在 $REPO 執行 make setup"
+if [ "$SEED_ONLY" = 0 ]; then
+  [ -d "$REPO/frontend/node_modules" ] || die "先在 $REPO 執行 make setup"
+fi
 case "$DB_FILE" in
   *"$REPO/backend/data"*|*inspectflow.db*) die "拒絕使用開發資料庫" ;;
 esac
@@ -74,6 +83,16 @@ done
 curl -fsS "http://127.0.0.1:$BACKEND_PORT/api/v1/version" \
   >/dev/null || die "後端啟動逾時"
 
+# seed 只呼叫後端 API；CI 不必安裝或等待前端服務。
+if [ "$SEED_ONLY" = 1 ]; then
+  "$REPO/backend/.venv/bin/python" "$HERE/seed.py" \
+    --base "http://127.0.0.1:$BACKEND_PORT" --code="$CODE" \
+    --out "$DEMO_WORK_DIR/seed-result.json"
+  trap - EXIT
+  echo "示範資料已建立：$DEMO_WORK_DIR/seed-result.json"
+  exit 0
+fi
+
 SCHEME=http
 WEB_HOST=localhost
 # 預設只綁本機：示範帳號密碼寫在 README，綁全部介面等於讓同網段的
@@ -81,21 +100,33 @@ WEB_HOST=localhost
 HOST_ARGS=(--host 127.0.0.1)
 CURL_OPTS=()
 LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || true)"
-if [ "$HTTPS" = 1 ]; then
-  [ -n "$LAN_IP" ] || die "找不到區域網路 IP"
+if [ "$HTTPS" != 0 ]; then
+  if [ "$HTTPS" = 1 ]; then
+    [ -n "$LAN_IP" ] || die "找不到區域網路 IP"
+  fi
   command -v mkcert >/dev/null || die "請先安裝 mkcert"
   mkdir -p "$DEMO_WORK_DIR/cert"
+  CERT_HOSTS=(localhost 127.0.0.1)
+  if [ "$HTTPS" = 1 ]; then CERT_HOSTS+=("$LAN_IP"); fi
   mkcert -cert-file "$DEMO_WORK_DIR/cert/demo.pem" \
     -key-file "$DEMO_WORK_DIR/cert/demo-key.pem" \
-    localhost 127.0.0.1 "$LAN_IP" >/dev/null
+    "${CERT_HOSTS[@]}" >/dev/null
   export INSPECTFLOW_DEV_HTTPS_CERT="$DEMO_WORK_DIR/cert/demo.pem"
   export INSPECTFLOW_DEV_HTTPS_KEY="$DEMO_WORK_DIR/cert/demo-key.pem"
-  export INSPECTFLOW_DEV_HOST="$LAN_IP"
-  export INSPECTFLOW_DEV_ALLOWED_CIDR="${LAN_IP%.*}.0/24"
-  HOST_ARGS=()
+  if [ "$HTTPS" = 1 ]; then
+    export INSPECTFLOW_DEV_HOST="$LAN_IP"
+    export INSPECTFLOW_DEV_ALLOWED_CIDR="${LAN_IP%.*}.0/24"
+    HOST_ARGS=()
+  fi
   CURL_OPTS=(-k)
   SCHEME=https
-  WEB_HOST="$LAN_IP"
+  if [ "$HTTPS" = 1 ]; then
+    WEB_HOST="$LAN_IP"
+  else
+    # 本機模式不可繼承外層 shell 的區網綁定位址。
+    export INSPECTFLOW_DEV_HOST=""
+    export INSPECTFLOW_DEV_ALLOWED_CIDR=""
+  fi
 fi
 export VITE_BACKEND_URL="http://127.0.0.1:$BACKEND_PORT"
 (cd "$REPO/frontend"; nohup node_modules/.bin/vite \

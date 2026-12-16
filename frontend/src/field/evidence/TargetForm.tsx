@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 
+import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { FieldError, FormError } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
+import { revealElement } from '../../ui/reveal'
+import { pointLabel } from './CoverageList'
 import { photoIdentity } from './PhotoList'
 import { PhotoThumb } from './PhotoThumb'
 import type { CoverageItem, FieldPhoto } from './types'
@@ -38,6 +47,10 @@ export function TargetForm({
   onClearError,
   onSubmit,
   onBack,
+  onReturnToEditor,
+  confirmingAbandon = false,
+  abandonConfirmation,
+  dangerZone,
 }: {
   mode: 'new' | 'modify'
   item: CoverageItem
@@ -55,6 +68,14 @@ export function TargetForm({
   onClearError?: () => void
   onSubmit: (values: TargetValues) => void | Promise<void>
   onBack: () => void
+  /** 回到第一步時保留本步驟已選的項次與註記。 */
+  onReturnToEditor?: (values: TargetValues) => void
+  /** 確認放棄時收起固定列，避免覆蓋頁內確認內容。 */
+  confirmingAbandon?: boolean
+  /** 捨棄確認框；顯示在底部列正上方，底部列停用並提示（UDS-R24）。 */
+  abandonConfirmation?: ReactNode
+  /** 修改頁底部的危險操作區（UDS-R23：危險鈕不放在送出列）。 */
+  dangerZone?: ReactNode
 }) {
   const form = useRef<HTMLFormElement | null>(null)
   const [restoreFocus, setRestoreFocus] = useState(0)
@@ -67,11 +88,14 @@ export function TargetForm({
   const [focusRequest, setFocusRequest] = useState(0)
   const [pending, setPending] = useState<TargetValues | null>(null)
   const modify = mode === 'modify'
+  // 確認框展開時底部列保留但停用，不卸載（UDS-R24）。
+  const locked = Boolean(pending) || confirmingAbandon
   const existingPhotoLabel = existingPhoto
     ? existingPhoto.photo.caption || photoIdentity(existingPhoto.photo)
     : ''
 
   useEffect(() => {
+    revealElement(heading.current, 'start')
     heading.current?.focus({ preventScroll: true })
   }, [])
 
@@ -112,11 +136,21 @@ export function TargetForm({
 
   return (
     <section
-      className="evidence-target"
+      className={[
+        'evidence-target',
+        pending || confirmingAbandon ? 'evidence-confirming' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       aria-labelledby="evidence-target-title"
     >
       <h2 id="evidence-target-title" ref={heading} tabIndex={-1}>
-        {modify ? '修改說明與項次' : '選擇佐證項次與註記'}
+        {modify ? '修改說明與項次' : '編修完成，請選擇歸屬'}
+        {!modify && (
+          <span aria-hidden="true" className="evidence-step">
+            2／2
+          </span>
+        )}
       </h2>
       {existingPhoto && (
         <PhotoThumb
@@ -130,58 +164,95 @@ export function TargetForm({
           timezone={existingPhoto.photo.label_timezone}
         />
       )}
-      <p>查核項目：{item.title}</p>
+      <p className="evidence-target-item">查核項目：{item.title}</p>
       {preview && (
-        <img
-          alt="待上傳的現場照片"
-          className="evidence-target-preview"
-          src={preview}
-        />
+        <figure className="thumb">
+          <div className="thumb-image">
+            <img
+              alt="待上傳的現場照片"
+              className="evidence-thumb"
+              src={preview}
+            />
+          </div>
+        </figure>
       )}
       <form noValidate onSubmit={submit} ref={form}>
-        <label className="evidence-check">
-          <input
-            checked={overview}
-            disabled={modify}
-            onChange={(event) => {
-              setOverview(event.target.checked)
-              setPointError('')
-            }}
-            className="evidence-checkbox"
-            type="checkbox"
-          />
-          總覽照片（選拍，不計入項次需求）
-        </label>
-        <fieldset
-          aria-describedby={pointError ? 'evidence-point-error' : undefined}
-          className="evidence-points"
-          disabled={overview || busy || Boolean(pending)}
-        >
-          <legend>
-            佐證項次（非總覽必選，可複選）
-            <span aria-hidden="true" className="required-mark" />
-          </legend>
-          {item.points.map((point, index) => (
-            <label className="evidence-check" key={point.id}>
-              <input
-                aria-invalid={pointError ? true : undefined}
-                checked={pointIds.includes(point.id)}
-                onChange={() => toggle(point.id)}
-                ref={index === 0 ? firstPoint : undefined}
-                className="evidence-checkbox"
-                type="checkbox"
-              />
-              {point.sequence}. {point.title}
-            </label>
-          ))}
-          <FieldError
-            focusRequest={focusRequest || undefined}
-            focusTarget={firstPoint}
-            id="evidence-point-error"
+        {modify ? (
+          <label className="evidence-check">
+            <input
+              checked={overview}
+              disabled
+              className="evidence-checkbox"
+              type="checkbox"
+            />
+            總覽照片（選拍，不計入項次需求）
+          </label>
+        ) : (
+          // UDS-R34：表單內單選（≤ 4 個）用選項按鈕組，選中有 ✓、
+          // 2px 輪廓與粗體，不借用主要鈕的實心色。
+          <div
+            aria-label="照片歸屬"
+            className="evidence-option-group"
+            role="group"
           >
-            {pointError}
-          </FieldError>
-        </fieldset>
+            <Button
+              aria-pressed={!overview}
+              onClick={() => {
+                setOverview(false)
+                setPointError('')
+              }}
+              type="button"
+            >
+              項次佐證
+            </Button>
+            <Button
+              aria-pressed={overview}
+              onClick={() => {
+                setOverview(true)
+                setPointError('')
+              }}
+              type="button"
+            >
+              總覽
+            </Button>
+          </div>
+        )}
+        {overview ? (
+          <p className="evidence-overview-explanation">
+            總覽照片屬於整個查核項目，不計入項次需求。
+          </p>
+        ) : (
+          <fieldset
+            aria-describedby={pointError ? 'evidence-point-error' : undefined}
+            className="evidence-points"
+            disabled={busy || Boolean(pending)}
+          >
+            <legend>
+              佐證項次（非總覽必選，可複選）
+              <span aria-hidden="true" className="required-mark" />
+            </legend>
+            {item.points.map((point, index) => (
+              <label className="evidence-check" key={point.id}>
+                <input
+                  aria-invalid={pointError ? true : undefined}
+                  checked={pointIds.includes(point.id)}
+                  onChange={() => toggle(point.id)}
+                  ref={index === 0 ? firstPoint : undefined}
+                  className="evidence-checkbox"
+                  type="checkbox"
+                />
+                {pointLabel(point)}
+              </label>
+            ))}
+            <FieldError
+              focusRequest={focusRequest || undefined}
+              focusTarget={firstPoint}
+              id="evidence-point-error"
+            >
+              {pointError}
+            </FieldError>
+          </fieldset>
+        )}
         <div className="evidence-control">
           <label htmlFor="evidence-caption">
             照片註記（選填，最多 {CAPTION_LIMIT} 字）
@@ -196,28 +267,22 @@ export function TargetForm({
           />
         </div>
         {error && !pending && <FormError>{error}</FormError>}
-        <div className="evidence-actions">
+        {!modify && !pending && !confirmingAbandon && (
           <Button
-            disabled={Boolean(pending)}
-            loading={busy}
-            loadingText={modify ? '儲存中…' : '準備上傳…'}
-            type="submit"
-            variant="primary"
-          >
-            {modify ? '儲存修改' : '上傳現場照片'}
-          </Button>
-          <Button
+            className="evidence-discard"
             disabled={busy || Boolean(pending)}
             onClick={onBack}
             type="button"
+            variant="text"
           >
-            {modify ? '取消修改' : '放棄照片'}
+            捨棄這張照片
           </Button>
-        </div>
+        )}
+        {modify && dangerZone}
         {pending && (
           <ConfirmBox
             busy={busy}
-            cancelLabel="返回修改"
+            cancelLabel="取消"
             confirmLabel="確認儲存"
             onCancel={() => {
               setPending(null)
@@ -237,7 +302,7 @@ export function TargetForm({
                 ? '總覽照片（選拍）'
                 : item.points
                     .filter((point) => pending.pointIds.includes(point.id))
-                    .map((point) => `${point.sequence}. ${point.title}`)
+                    .map(pointLabel)
                     .join('、')}
             </p>
             <p>儲存後會更新照片說明及項次張數，照片影像保持原樣。</p>
@@ -249,6 +314,45 @@ export function TargetForm({
             )}
           </ConfirmBox>
         )}
+        {confirmingAbandon && abandonConfirmation}
+        {locked && (
+          <p className="evidence-bar-reason" id="evidence-target-reason">
+            請先回答上方的確認
+          </p>
+        )}
+        <BottomBar aria-label="照片操作" className="evidence-bar">
+          {modify ? (
+            <Button disabled={busy || locked} onClick={onBack} type="button">
+              取消
+            </Button>
+          ) : (
+            onReturnToEditor && (
+              <Button
+                disabled={busy || locked}
+                onClick={() =>
+                  onReturnToEditor({
+                    overview,
+                    pointIds,
+                    caption: caption.trim(),
+                  })
+                }
+                type="button"
+              >
+                上一步
+              </Button>
+            )
+          )}
+          <Button
+            aria-describedby={locked ? 'evidence-target-reason' : undefined}
+            disabled={locked}
+            loading={busy}
+            loadingText={modify ? '儲存中…' : '準備上傳…'}
+            type="submit"
+            variant="primary"
+          >
+            {modify ? '儲存修改' : '上傳這張照片'}
+          </Button>
+        </BottomBar>
       </form>
     </section>
   )

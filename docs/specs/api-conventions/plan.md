@@ -18,10 +18,11 @@
 | T6 | 未攔截 API 例外診斷（#41）：產生 request ID 並同時回傳 `X-Request-ID`、記錄不含 exception 文字、source line、locals 或 request 資料的 traceback frame metadata；以機密 sentinel 測試 RG-M17 | `backend/app/api/errors.py`、`backend/tests/contract/test_error_envelope.py`、`docs/specs/api-conventions/plan.md` | — | #41 診斷範圍 | #41 |
 | T7 | 欄位層級錯誤（`error.fields`，[#432](https://github.com/speko-tw/inspect-flow/issues/432)）的後端共用機制：與 `ErrorCode` 分開的欄位錯誤碼列舉 `FieldErrorCode`（`field.*` 最小集合，並由同一個生成函式產生對照表）；Pydantic `loc` 轉 JSON Pointer（去掉開頭的 `body`、`~`／`/` 轉義、動態鍵停在容器、非 `body` 來源不產生）；`APIError` 可選的 `fields`（只允許 422、最多 100 筆、順序固定、只含 `path`／`code`）；`RequestValidationError` handler 對所有端點可定位的 JSON 本文驗證錯誤填入 `fields`（依〈介面〉的 Pydantic 對照，`loc` 中非請求模型定義的片段停在上一層並回 `field.invalid`），無法解析的本文與不支援的 `Content-Type` 不回；契約測試與 sentinel 測試；全域 handler 會讓既有端點的 422 多出 `fields`，實作時盤點並調整整份 422 本文逐字相等的既有斷言（已知如 `test_roles_api`、`test_projects`、`test_request_limits`、`test_template_library` 等，以盤點結果為準），改為只斷言 `error.code` 或容許 `fields` | `backend/app/api/errors.py`、`backend/tests/contract/test_error_envelope.py`（既有測試不改）、`backend/tests/contract/test_field_errors.py`（新增）、既有 API 測試中斷言整份 422 本文相等者（實作時盤點，只改斷言）、`docs/specs/api-conventions/plan.md` | T1 | API-AC13～API-AC18 | #432 |
 | T8 | 前端共用的欄位錯誤處理：`HttpError` 新增可選的 `fields` 屬性（形狀錯誤時忽略），由 `request()` 建立錯誤後以屬性指定，不改建構子簽章，因此 `ManagementApiError`（`admin/api.ts`）、`FieldApiError`（`field/api.ts`）、`ProjectTemplatesApiError`（`projectTemplatesApi.ts`）等子類別不需修改，在 `http.test.ts` 補測試確認三個子類別實例帶得到 `fields`；共用的對應工具把 `path` 轉成表單欄位識別、回傳可聚焦的第一個錯誤與對不到欄位的錯誤；各表單沿用既有的 `aria-invalid`、錯誤摘要與聚焦慣例；沒有 `fields` 時維持一般提示並保留草稿。本任務只做共用部分，不改個別畫面 | `frontend/src/http.ts`、`frontend/src/http.test.ts`、`frontend/src/ui/fieldErrors.ts`（新增）、`frontend/src/ui/fieldErrors.test.ts`（新增） | T7（契約定案後；單元測試可先以固定回應撰寫，但完成前須對真實後端驗證） | API-AC19 | #432 |
+| T9 | 公開端點共用契約（API-R16）：由 `support-center` 的部署設定公開端點（T1、T2）落地；補契約測試，證明回應鍵集合等於白名單、新增內部欄位不外洩、無 Cookie、明確快取標頭不被 `NoStoreMiddleware` 覆蓋，而 `/api/` 其他路由仍為 `no-store` | `backend/tests/contract/`（新增公開端點契約測試，暫定）、`backend/app/api/no_store.py`（預期不改，只在行為與 API-R16 不符時調整） | `support-center` T1（#969） | API-AC20 | #969 |
 
 - 每個任務一個 PR 就能完成，並能單獨驗收。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。
-- T1～T5 完成、且規格所有需求都有對應驗證後，依 [docs/specs/README.md](../README.md#狀態) 由最後一個任務的 PR 把本規格改為「已完成」並更新索引。#432 新增 API-R10～API-R15 後狀態改為已凍結，T7、T8 完成後再改回已完成；範本 API 與範本管理畫面採用 `error.fields` 的任務在 [`template-system` 計畫](../template-system/plan.md) 的 T11、T12。
+- T1～T5 完成、且規格所有需求都有對應驗證後，依 [docs/specs/README.md](../README.md#狀態) 由最後一個任務的 PR 把本規格改為「已完成」並更新索引。#432 新增 API-R10～API-R15 後狀態改為已凍結，T7、T8 完成後再改回已完成（#968 新增 API-R16、API-AC20 後再次改為已凍結，T9 完成後改回已完成）；範本 API 與範本管理畫面採用 `error.fields` 的任務在 [`template-system` 計畫](../template-system/plan.md) 的 T11、T12。
 - 依 plan 開 task issue 時才建立上表的 issue 編號；本 PR 只寫文件，不開 task issue。
 
 ## 並行分組
@@ -33,6 +34,7 @@
 - 第 3 波：T3（依賴 T1；新增 `backend/pyproject.toml`／`backend/uv.lock` 依賴，與其他任務同波容易撞共用檔案，故獨立一波）。
 
 - 第 4 波：T7（後端共用機制，只動 `backend/app/api/errors.py` 與新增測試）；T8（前端共用，只動 `frontend/src/http.ts` 與新增檔案）與 T7 檔案不重疊，可同波，T8 完成前需對真實後端驗證。T7、T8 的最後合併者在同一個 PR 把本規格改回已完成。
+- 第 5 波：T9（隨 `support-center` T1 的 PR 落地，不獨立開 PR；改 `backend/tests/contract/` 新檔，與其他任務不重疊）。
 
 碰到[共用檔案](../README.md#parallel)的地方：
 
@@ -74,6 +76,7 @@
 | API-AC17 | `test_field_errors.py`：sentinel 測試（含多送的未定義鍵名），檢查原始回應文字與日誌不含請求值，每筆只有 `path`、`code` 兩個鍵 |
 | API-AC18 | `test_error_envelope.py` 與盤點後調整的既有 API 測試：沒有 `fields` 的 422 逐字相同，帶 `fields` 的 422 除 `fields` 以外的鍵不變；以 `details` 拋出共用錯誤型別的路由，`details` 與先前相同；既有端點的 JSON 本文驗證錯誤由共用 handler 填入 `fields` |
 | API-AC19 | `frontend/src/http.test.ts`、`frontend/src/ui/fieldErrors.test.ts`：帶 `fields`、沒有 `fields`、形狀錯誤、路徑對不到欄位四種回應；對真實後端驗證 T7 的回應被前端正確解析 |
+| API-AC20 | `backend/tests/contract/` 的公開端點契約測試（暫定檔名）：測試路由比對鍵集合與標頭、帶與不帶 Cookie、暫時替內部物件加欄位；另以 `support-center` 的真實端點驗證（SUP-AC28、SUP-AC30） |
 
 ## 考慮過但沒採用的做法
 

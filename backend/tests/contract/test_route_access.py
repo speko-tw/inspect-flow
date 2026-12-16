@@ -19,6 +19,7 @@ from app.auth.access import (
     undeclared_routes,
 )
 from app.main import create_app
+from app.permission_codes import permission_code_module
 from tests.contract.test_error_envelope import DOT_NAMESPACE_RE
 
 
@@ -34,8 +35,8 @@ def test_aut_ac16_every_business_route_has_exactly_one_declaration() -> None:
 
 def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
     """AUT-AC16: the routes declared 公開 on the real application are
-    exactly the registered public health, version, login, logout and
-    first-setup routes.
+    exactly the registered public health, version, login, logout,
+    first-setup and deployment profile/logo routes.
     """
     app = create_app()
 
@@ -48,6 +49,8 @@ def test_aut_ac16_public_routes_match_the_registered_allowlist() -> None:
             ("POST", "/api/v1/auth/logout"),
             ("GET", "/api/v1/setup/status"),
             ("POST", "/api/v1/setup/admin-password"),
+            ("GET", "/api/v1/deployment/profile"),
+            ("GET", "/api/v1/deployment/logo/{variant}"),
         }
     )
 
@@ -138,6 +141,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/workflow-summary",
     )
+    report_preview_sources = (
+        "GET",
+        "/api/v1/projects/{project_id}/report-preview/sources",
+    )
     batch_member_roles = (
         "POST",
         "/api/v1/projects/{project_id}/members:batch-roles",
@@ -162,7 +169,19 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/inspection-items",
     )
+    report_routes = {
+        ("POST", "/api/v1/projects/{project_id}/reports:generate"),
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/reports/{report_id}/preview.docx",
+        ),
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/reports/{report_id}/preview.pdf",
+        ),
+    }
     planning_routes = {
+        ("POST", "/api/v1/projects/{project_id}/inspection-items"),
         ("GET", "/api/v1/projects/{project_id}/inspection-plans"),
         ("POST", "/api/v1/projects/{project_id}/inspection-plans"),
         ("GET", "/api/v1/projects/{project_id}/zones"),
@@ -204,12 +223,14 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert (
         set(routes)
         == member_routes
+        | report_routes
         | {
             project_update,
             create_project,
             cross_project_list,
             planning_project_get,
             workflow_summary,
+            report_preview_sources,
             batch_member_roles,
             apply_template,
             save_template,
@@ -218,6 +239,14 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         }
         | planning_routes
     )
+    for route in report_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == "project_inspection_item.edit"
+        assert (
+            permission_code_module(declaration.permission_code) == "inspection"
+        )
     declaration = routes[project_update]
     assert declaration is not None
     assert declaration.level is AccessLevel.PROJECT_PERMISSION
@@ -235,6 +264,9 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert declaration.level is AccessLevel.PROJECT_PERMISSION
     assert declaration.permission_code == "project.read"
     declaration = routes[workflow_summary]
+    assert declaration is not None
+    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    declaration = routes[report_preview_sources]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
     # ADM-R13 adds batch role replacement under the same project access
@@ -282,6 +314,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]
+            or route[1].endswith("/inspection-items")
         ):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
@@ -330,7 +363,7 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/photos"),
     }
     assert ("POST", prefix) in routes
-    # CMV T5 新增更正；改善與手動重開仍未開放。
+    # CMV T5/T6 新增更正與改善端點；仍無手動重開入口。
     result_prefix = "/api/v1/inspection-tasks/{task_id}"
     allowed_results = {
         ("GET", "/api/v1/field/inspection-tasks/{task_id}/results"),
@@ -338,6 +371,9 @@ def test_task_routes_only_expose_declared_results_and_no_manual_reopen() -> (
         ("PUT", result_prefix + "/results/{point_id}"),
         ("PATCH", result_prefix + "/results/{point_id}"),
         ("GET", result_prefix + "/voided-results"),
+        ("GET", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-ups"),
+        ("POST", result_prefix + "/results/{point_id}/follow-up-photos"),
     }
     assert allowed_results <= routes
     assert not any(
@@ -532,6 +568,18 @@ def test_results_routes_declare_login_and_service_checks_project_access():
         ("PATCH", "/api/v1/inspection-tasks/{task_id}/results/{point_id}"),
         ("GET", "/api/v1/inspection-tasks/{task_id}/corrections"),
         (
+            "GET",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+        ),
+        (
+            "POST",
+            "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+        ),
+        (
             "PUT",
             "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
         ),
@@ -570,6 +618,8 @@ def test_only_complete_route_can_transition_task_to_completed():
         ("PUT", prefix + "/photos/{photo_id}/office-version"),
         ("PUT", prefix + "/photos/{photo_id}/caption"),
         ("PUT", prefix + "/photos/{photo_id}/field-version"),
+        ("POST", prefix + "/results/{point_id}/follow-ups"),
+        ("POST", prefix + "/results/{point_id}/follow-up-photos"),
         *(
             ("POST", prefix + ":" + action)
             for action in (

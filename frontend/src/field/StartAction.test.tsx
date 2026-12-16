@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../auth/useCurrentUser'
@@ -72,6 +72,9 @@ function setup(routes: StartRoutes) {
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith('/results')) {
+        return Response.json({ items: [], has_defects: false })
+      }
       if (init?.method === 'POST') {
         expect(url).toBe('/api/v1/inspection-tasks/task-1:start')
         return routes.start()
@@ -105,18 +108,23 @@ function setup(routes: StartRoutes) {
         clear: vi.fn(),
       }}
     >
-      <MemoryRouter initialEntries={['/tasks/task-1?scope=all']}>
-        <Routes>
-          <Route
-            path="/tasks/:id"
-            element={
-              <TaskDetail taskId="task-1" onListChange={onListChange} />
-            }
-          />
-          <Route path="/tasks/" element={<p>任務清單</p>} />
-          <Route path="/login" element={<p>登入頁</p>} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/tasks/:id',
+              element: (
+                <TaskDetail taskId="task-1" onListChange={onListChange} />
+              ),
+            },
+            { path: '/tasks/', element: <p>任務清單</p> },
+            { path: '/login', element: <p>登入頁</p> },
+          ],
+          {
+            initialEntries: ['/tasks/task-1?scope=all'],
+          },
+        )}
+      />
     </CurrentUserProvider>,
   )
   const posts = () =>
@@ -232,8 +240,9 @@ describe('開始查核：成功', () => {
     if (!ok) throw new Error('進行中標題應位於狀態容器內')
     expect(within(ok).getByText('查核進行中')).toBeInTheDocument()
     expect(
-      within(ok).getByText('實際開始者：示範查核員（你）'),
+      screen.getByText('實際開始者：示範查核員（你）'),
     ).toBeInTheDocument()
+    expect(screen.getAllByText(/實際開始者：示範查核員/)).toHaveLength(1)
     await waitFor(() => expect(ok).toHaveFocus())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(
@@ -245,7 +254,7 @@ describe('開始查核：成功', () => {
       method: 'POST',
       credentials: 'same-origin',
     })
-    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher).toHaveBeenCalledTimes(4)
     expect(onListChange).toHaveBeenCalledWith({
       id: 'task-1',
       status: 'IN_PROGRESS',
@@ -371,6 +380,9 @@ describe('開始查核：失敗文案、位置與聚焦', () => {
     expect(
       await screen.findByText('實際開始者：示範查核員（你）'),
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: '查核進行中' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -411,7 +423,7 @@ describe('開始查核：失敗文案、位置與聚焦', () => {
     })
     await confirm()
     await expectError(
-      '這筆任務所屬的查核計畫已被內業封存，封存後任務只能查看，所以無法開始。請洽內業確認是否取消封存。返回任務清單會看到最新內容。',
+      '這筆任務所屬的查核計畫已被內業封存，封存後任務只能查看，所以無法開始。請洽內業確認是否恢復計畫。返回任務清單會看到最新內容。',
     )
     expect(fetcher).toHaveBeenCalledTimes(2)
     expect(onListChange).not.toHaveBeenCalled()

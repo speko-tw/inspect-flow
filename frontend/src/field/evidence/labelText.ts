@@ -1,3 +1,18 @@
+/** FEV-R13、R22（#946）：系統帳號沒有姓名，標示與預覽固定顯示此文字。 */
+export const SYSTEM_UPLOADER_NAME = '系統管理員'
+
+/**
+ * 預覽用的檢驗人員，規則與後端寫入標示來源一致：系統帳號固定顯示
+ * 「系統管理員」，其他人用姓名；沒有姓名時才回 null（顯示「未記錄」）。
+ * 不以帳號名稱代替姓名，避免預覽與保存後的標示不同。
+ */
+export function uploaderLabelName(user: {
+  name_zh: string | null
+  is_system?: boolean
+}): string | null {
+  return user.is_system ? SYSTEM_UPLOADER_NAME : user.name_zh
+}
+
 /** FEV-R22：空字串與 null 均採用後端合成的缺值字樣。 */
 export function labelText(
   value: string | null | undefined,

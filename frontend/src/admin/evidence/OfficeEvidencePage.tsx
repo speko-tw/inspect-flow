@@ -655,7 +655,10 @@ export function OfficeEvidencePage({
                       </p>
                       <p>對應項次：{photo.point_ids.length}</p>
                       {noticeByPhoto[photo.id] && (
-                        <p className="office-success-notice" role="status">
+                        <p
+                          className="office-success-notice notice-success"
+                          role="status"
+                        >
                           {noticeByPhoto[photo.id]}
                         </p>
                       )}
@@ -876,7 +879,7 @@ function OfficePhotoHistory({
         <div role="alert">
           <p>歷程讀取失敗，請再試一次。</p>
           <button onClick={onRetry} type="button">
-            重試
+            重新載入
           </button>
         </div>
       ) : history.length === 0 ? (

@@ -220,7 +220,7 @@ describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
     fireEvent.change(input, { target: { value: '新角色' } })
     const form = input.closest('form') as HTMLFormElement
 
-    const save = within(form).getByRole('button', { name: '建立角色' })
+    const save = within(form).getByRole('button', { name: '新增角色' })
     save.focus()
     fireEvent.click(save)
 

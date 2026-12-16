@@ -8,6 +8,9 @@ import { MAX_AUTO_RETRIES } from './uploadRetry'
 /** 一張待上傳照片的進度說明；失敗訊息已由 `messages.ts` 轉成白話。 */
 function statusText(entry: QueuedUpload): string {
   if (entry.status === 'sending') return '上傳中…'
+  if (entry.status === 'paused') {
+    return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
+  }
   if (entry.status === 'retrying') {
     return `網路不穩，自動重試中 ${entry.retry}／${MAX_AUTO_RETRIES}…`
   }
@@ -17,7 +20,7 @@ function statusText(entry: QueuedUpload): string {
 /**
  * 上傳狀態清單（FEV-R08、FEV-AC10）。失敗時照片仍留在畫面上；可重試的
  * 失敗提供「手動重送」（沿用同一冪等鍵與同一份內容），後端拒絕的 4xx
- * 只說明原因。放棄照片要先在頁內說明對象與後果再確認（FEV-R15）。
+ * 只說明原因。捨棄照片要先在頁內說明對象與後果再確認（FEV-R15）。
  */
 export function UploadList({
   uploads,
@@ -41,12 +44,20 @@ export function UploadList({
       </p>
       <ul className="evidence-upload-list">
         {uploads.map((entry) => (
-          <li className="evidence-upload" key={entry.localId}>
-            <img
-              alt="待上傳的現場照片"
-              className="evidence-thumb"
-              src={entry.previewUrl}
-            />
+          <li
+            className="evidence-upload"
+            data-upload-id={entry.localId}
+            key={entry.localId}
+          >
+            <figure className="thumb">
+              <div className="thumb-image">
+                <img
+                  alt="待上傳的現場照片"
+                  className="evidence-thumb"
+                  src={entry.previewUrl}
+                />
+              </div>
+            </figure>
             <div className="evidence-upload-text">
               <p className="evidence-upload-title">
                 {entry.caption || '未填註記的照片'}
@@ -79,29 +90,29 @@ export function UploadList({
                 </Button>
               )}
               <Button
-                className="btn-danger-outline"
                 onClick={() => setConfirming(entry.localId)}
                 type="button"
+                variant="danger"
               >
-                放棄這張照片
+                捨棄這張照片
               </Button>
             </div>
             {confirming === entry.localId && (
               <ConfirmBox
-                cancelLabel="保留照片"
-                confirmLabel="放棄照片"
+                cancelLabel="取消"
+                confirmLabel="捨棄變更"
                 headingLevel={3}
                 onCancel={() => setConfirming(null)}
                 onConfirm={() => {
                   setConfirming(null)
                   onAbandon(entry.localId)
                 }}
-                title="放棄這張照片？"
+                title="捨棄這張照片？"
                 variant="danger"
               >
                 <p>
-                  這張照片還沒有上傳（{entry.itemTitle}・{entry.targetText}）。
-                  放棄後無法找回，需要時請重新拍攝。
+                  這張照片還沒有上傳（{entry.itemTitle}・{entry.targetText}
+                  ）。捨棄後無法找回，需要時請重新拍攝。
                 </p>
               </ConfirmBox>
             )}

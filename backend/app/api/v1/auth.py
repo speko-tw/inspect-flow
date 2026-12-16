@@ -83,6 +83,9 @@ class CurrentUserResponse(BaseModel):
     name_en: str | None
     name_zh: str | None
     is_admin: bool
+    # 內建系統帳號旗標（DOM-R50）：現場上傳預覽與後端保存的檢驗人員
+    # 都用它決定是否顯示「系統管理員」，前端不得以帳號名稱猜測。
+    is_system: bool
     must_change_password: bool
     appearance: Literal["system", "light", "dark"]
 
@@ -133,6 +136,7 @@ def _current_user_response(db: Session, user: User) -> CurrentUserResponse:
         name_en=user.name_en,
         name_zh=user.name_zh,
         is_admin=user.is_admin,
+        is_system=user.is_system,
         appearance=AppearancePreference.model_validate(
             {"appearance": user.appearance}
         ).appearance,

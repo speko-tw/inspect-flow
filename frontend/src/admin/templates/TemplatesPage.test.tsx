@@ -167,6 +167,7 @@ function hasValidWireContract(value: unknown): boolean {
 function templateFetch(
   options: {
     categoryError?: number
+    systemError?: number
     writeError?: number
     writeFields?: Array<{ path: string; code: string }>
     photoCountError?: boolean
@@ -212,6 +213,12 @@ function templateFetch(
       ) {
         const id = path.split('/')[4]
         if (method === 'GET') {
+          if (options.systemError) {
+            return Response.json(
+              { error: { code: 'service.unavailable' } },
+              { status: options.systemError },
+            )
+          }
           return Response.json({
             items: systems.filter((row) => row.category_id === id),
             next_cursor: null,
@@ -430,6 +437,11 @@ it('範本麵包屑在系統、項目與編輯頁保留斜線兩側空白', asyn
 })
 
 it('存檔後返回並選取新範本，顯示目標類別與系統', async () => {
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  })
   templateFetch({
     categories: [category],
     systems: [system],
@@ -466,13 +478,12 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
   expect(
     await within(navAfterRoute).findByRole('button', { name: '欄杆尺寸' }),
   ).toHaveAttribute('aria-current', 'true')
-  expect(
-    screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸'),
-  ).toHaveAttribute('role', 'status')
+  const notice = screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸')
+  expect(notice).toHaveAttribute('role', 'status')
+  await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(notice))
   await waitFor(() =>
     expect(screen.getByTestId('route-state')).toHaveTextContent('null'),
   )
-  const notice = screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸')
   fireEvent.click(
     within(navAfterRoute).getByRole('button', { name: '土木工程' }),
   )
@@ -481,6 +492,42 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
     'href',
     '/templates/from-project',
   )
+})
+
+it('背景系統載入失敗時保留焦點且不揭露錯誤', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'scrollIntoView',
+  )
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  })
+  const originalFocus = document.createElement('button')
+  originalFocus.textContent = '目前焦點'
+  document.body.append(originalFocus)
+  originalFocus.focus()
+
+  try {
+    templateFetch({ systemError: 500 })
+    render(<TemplatesPage canManage />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toBeVisible()
+    expect(originalFocus).toHaveFocus()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  } finally {
+    originalFocus.remove()
+    if (descriptor) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'scrollIntoView',
+        descriptor,
+      )
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+  }
 })
 
 it('逐階延遲系統與項目仍保留返回選取，資料齊備後才消費 state', async () => {
@@ -847,6 +894,11 @@ describe('TemplatesPage', () => {
   })
 
   it('selects a neighboring category after deleting one', async () => {
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
     const fetchMock = templateFetch({
       categories: [category, otherCategory],
       items: [],
@@ -883,7 +935,10 @@ describe('TemplatesPage', () => {
       target: { value: '保留的工程類別' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存' }))
-    await screen.findByRole('status')
+    const successNotice = await screen.findByRole('status')
+    await waitFor(() =>
+      expect(scrollIntoView.mock.contexts).toContain(successNotice),
+    )
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>
@@ -1874,15 +1929,15 @@ describe('TemplatesPage', () => {
     const guard = screen.getByRole('alertdialog', {
       name: '尚未儲存的變更',
     })
-    // [取消][確認]：保留編輯是次要，捨棄變更才是危險色（#500）。
+    // [取消][確認]：繼續編輯是次要，捨棄變更才是危險色（#500）。
     const guardButtons = within(guard).getAllByRole('button')
     expect(guardButtons.map((button) => button.textContent)).toEqual([
-      '保留編輯',
+      '繼續編輯',
       '捨棄變更',
     ])
     expect(guardButtons[0]).not.toHaveClass('btn-primary', 'btn-danger')
     expect(guardButtons[1]).toHaveClass('btn-danger')
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
   })
 
@@ -1903,7 +1958,7 @@ describe('TemplatesPage', () => {
     expect(
       screen.queryByRole('heading', { name: '新增工程類別' }),
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText(/查核項目名稱/)).toHaveValue('未儲存項目')
 
     fireEvent.click(screen.getByRole('button', { name: '新增工程類別' }))
@@ -2015,9 +2070,9 @@ describe('TemplatesPage', () => {
     )
     expect(screen.getByRole('status')).toHaveClass('notice-info')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
   })
 

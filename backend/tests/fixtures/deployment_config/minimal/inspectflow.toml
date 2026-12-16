@@ -1,0 +1,9 @@
+# 固定測試設定：最小（只有名稱與一位窗口）。
+schema_version = 1
+
+[identity]
+display_name = "示範公司"
+
+[[support.contacts]]
+title = "系統管理組"
+email = "it-admin@example.test"

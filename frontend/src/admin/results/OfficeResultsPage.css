@@ -1,0 +1,8 @@
+/* 結果列依內容排列，避免空的自動 grid 欄把項次推到卡片中央。 */
+.admin-results .admin-results-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.75rem;
+}

@@ -10,6 +10,7 @@ import {
   listAllPages,
   request,
 } from '../../http'
+import { noteOutage } from '../../maintenance/maintenanceState'
 import type {
   Coverage,
   FieldPhoto,
@@ -115,6 +116,7 @@ function hasPhotoMetadata(value: Record<string, unknown>): boolean {
     isOptionalText(value.caption) &&
     isOptionalText(value.captured_at) &&
     isText(value.uploaded_at) &&
+    (value.image_version === undefined || isText(value.image_version)) &&
     (value.capture_source === null ||
       value.capture_source === 'camera' ||
       value.capture_source === 'library') &&
@@ -212,14 +214,20 @@ export async function fetchFieldPhotos(taskId: string): Promise<FieldPhoto[]> {
 
 /**
  * 現場版圖片網址（同站 Cookie 驗證，沒有公開網址，FEV-R13）。
+ * 以 FIELD 的內容版本區分替換，舊回應退回時間，避免重用舊解碼影像。
  * `maxEdge` 讓後端即時縮圖、不落地，清單縮圖不必載入整張原尺寸。
  */
 export function photoImageUrl(
   taskId: string,
   photoId: string,
+  version: string | Pick<FieldPhoto, 'uploaded_at' | 'image_version'>,
   maxEdge?: number,
 ): string {
-  const query = new URLSearchParams({ variant: 'field' })
+  const token =
+    typeof version === 'string'
+      ? version
+      : (version.image_version ?? version.uploaded_at)
+  const query = new URLSearchParams({ variant: 'field', v: token })
   if (maxEdge) query.set('max_edge', String(maxEdge))
   return withBasePath(
     `${API_BASE}${photosBase(taskId)}/${encodeURIComponent(photoId)}/image` +
@@ -259,6 +267,12 @@ async function failure(response: Response): Promise<EvidenceApiError> {
   } catch {
     // 非 JSON 錯誤回應只以狀態碼處理。
   }
+  noteOutage(
+    response.status,
+    code,
+    details,
+    response.headers?.get?.('Retry-After'),
+  )
   return new EvidenceApiError(response.status, code, details)
 }
 

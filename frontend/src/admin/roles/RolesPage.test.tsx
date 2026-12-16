@@ -280,7 +280,7 @@ describe('角色表單未儲存導覽防護', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
 
     confirm.mockReturnValue(false)
     fireEvent.click(screen.getByRole('button', { name: '上一頁' }))
@@ -312,7 +312,7 @@ describe('角色表單未儲存導覽防護', () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
-  it('新增角色是主要按鈕，表單展開後讓位給建立角色', async () => {
+  it('新增角色是主要按鈕，表單展開後仍顯示新增角色', async () => {
     rolesFetch({ roles: [makeRole('role-1', '檢視者')] })
     renderRoles('/roles')
     await screen.findByRole('heading', { name: '專案角色' })
@@ -323,7 +323,7 @@ describe('角色表單未儲存導覽防護', () => {
 
     expect(await screen.findByLabelText('角色名稱')).toHaveValue('')
     expect(screen.queryByRole('link', { name: '新增角色' })).toBeNull()
-    expect(screen.getByRole('button', { name: '建立角色' })).toHaveClass(
+    expect(screen.getByRole('button', { name: '新增角色' })).toHaveClass(
       'btn-primary',
     )
     expect(document.querySelectorAll('.btn-primary')).toHaveLength(1)
@@ -358,7 +358,7 @@ describe('角色表單未儲存導覽防護', () => {
     expect(screen.getByLabelText('角色名稱')).toHaveValue('新草稿')
   })
 
-  it('修改角色後切換新增可取消並保留編輯內容', async () => {
+  it('修改角色後切換新增可取消並繼續編輯內容', async () => {
     rolesFetch({ roles: [makeRole('role-1', '檢視者')] })
     renderRoles()
     await screen.findByRole('row', { name: /檢視者/ })
@@ -371,7 +371,7 @@ describe('角色表單未儲存導覽防護', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('角色名稱')).toHaveValue('修改中的檢視者')
     expect(
       screen.getByRole('heading', { name: '修改角色「檢視者」' }),
@@ -442,8 +442,8 @@ describe('admin role management page', () => {
     })
     renderRoles('/accounts')
 
-    fireEvent.click(screen.getByRole('button', { name: /管理/ }))
-    fireEvent.click(screen.getByRole('link', { name: '角色' }))
+    fireEvent.click(screen.getByRole('link', { name: '人員與公司' }))
+    fireEvent.click(await screen.findByRole('link', { name: '專案角色' }))
 
     expect(
       await screen.findByRole('heading', { name: '專案角色' }),
@@ -460,7 +460,7 @@ describe('admin role management page', () => {
     expect(screen.queryByText(/權限組合/)).toBeNull()
   })
 
-  it('編輯可指派與外部協作帳號可用旗標', async () => {
+  it('編輯可指派與外部協作人員可用旗標', async () => {
     const fetchMock = rolesFetch({
       roles: [
         {
@@ -477,7 +477,7 @@ describe('admin role management page', () => {
       name: '非管理者可指派',
     })
     const external = screen.getByRole('checkbox', {
-      name: '外部協作帳號可用',
+      name: '外部協作人員可用',
     })
     expect(assignable).toBeChecked()
     expect(external).not.toBeChecked()
@@ -626,7 +626,7 @@ describe('admin role management page', () => {
     fireEvent.click(
       await screen.findByRole('checkbox', { name: '管理專案成員與其角色' }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '建立角色' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增角色' }))
 
     await screen.findByRole('heading', { name: 'Site Lead', level: 1 })
     fireEvent.click(screen.getByRole('link', { name: '返回角色清單' }))
@@ -823,7 +823,7 @@ describe('admin role management page', () => {
     fireEvent.change(await screen.findByLabelText('角色名稱'), {
       target: { value: 'viewer' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '建立角色' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增角色' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '角色名稱已被使用（不分大小寫）。',
@@ -925,7 +925,36 @@ describe('admin role management page', () => {
   })
 })
 
-describe.each([['角色管理新增／編輯', '建立角色']])(
+// 區段頁籤要出現在角色清單、詳情、新增與找不到角色頁，
+// 且只有「專案角色」是目前頁籤，才回得到人員與公司。
+describe('角色頁的人員與公司區段頁籤', () => {
+  it.each([
+    ['清單', '/roles', '專案角色'],
+    ['詳情', '/roles/r1', 'Coordinator'],
+    ['新增', '/roles/new', '新增角色'],
+    ['找不到', '/roles/missing', '找不到這個角色'],
+  ])('%s頁有三個頁籤，只有專案角色是目前頁', async (_name, path, heading) => {
+    rolesFetch({ roles: [makeRole('r1', 'Coordinator', [MANAGE.code])] })
+    renderRoles(path)
+
+    // 等頁面內容出現，才確認頁籤不是載入前的殘影。
+    await screen.findByRole('heading', { name: heading, level: 1 })
+    const tabs = screen.getByRole('navigation', { name: '人員與公司管理' })
+    const links = within(tabs).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      '人員',
+      '公司',
+      '專案角色',
+    ])
+    expect(
+      links
+        .filter((link) => link.getAttribute('aria-current') === 'page')
+        .map((link) => link.textContent),
+    ).toEqual(['專案角色'])
+  })
+})
+
+describe.each([['角色管理新增／編輯', '新增角色']])(
   '%s 共用表單',
   (_name, submitLabel) => {
     function fillForm() {
@@ -990,6 +1019,13 @@ describe.each([['角色管理新增／編輯', '建立角色']])(
 
 describe('roleErrorMessage', () => {
   it('maps role error codes and falls back to the shared messages', () => {
+    expect(
+      roleErrorMessage(
+        new ManagementApiError(422, 'role.creator_role_requires_permissions'),
+      ),
+    ).toBe(
+      '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
+    )
     expect(
       roleErrorMessage(
         new ManagementApiError(422, 'role.permission_code_invalid'),

@@ -54,8 +54,13 @@ class ImageInfo:
     sha256: str
 
 
+def field_image_version(sha256: str) -> str:
+    """由 FIELD 內容產生不透明版本，避免秒級時間碰撞及揭露原始雜湊。"""
+    return hashlib.sha256(f"FIELD-image:{sha256}".encode()).hexdigest()
+
+
 def validate_field_metadata(data: bytes) -> None:
-    """FEV-R26：新 FIELD 拒收 APP1、APP13、COM，原位元組不變。"""
+    """FEV-R26：新 FIELD 拒收 APP1、APP13、COM 與 EOI 後的資料。"""
     # WebKit canvas 可能帶 APP1／APP13；後端仍拒絕直接 API 傳入的段，
     # 其他 APPn 一律放行，避免誤擋 JFIF／ICC 等正常資料。
     pos = 2
@@ -69,6 +74,10 @@ def validate_field_metadata(data: bytes) -> None:
         marker = data[pos]
         pos += 1
         if marker == 0xD9:
+            # FEV-R06：EOI 之後不得有任何位元組。解碼器遇 EOI 就停，
+            # 尾端資料不會被 metadata 檢查，卻會被原樣保存與下載。
+            if pos != len(data):
+                raise InvalidEvidenceImageError("trailing_data")
             return
         if marker == 0x01 or 0xD0 <= marker <= 0xD7:
             continue

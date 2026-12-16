@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { fieldErrorMessage, mapFieldErrors } from './fieldErrors'
+import {
+  fieldErrorMessage,
+  mapFieldErrors,
+  clearValidControlError,
+  validFieldText,
+} from './fieldErrors'
 
 describe('mapFieldErrors', () => {
   it('maps errors in binding order and leaves unknown pointers unmatched', () => {
@@ -106,4 +111,22 @@ describe('fieldErrorMessage', () => {
       '欄位格式不正確，請檢查輸入內容。',
     )
   })
+})
+
+it('共用控制項重驗保留空白與格式錯誤，只移除合法欄位', () => {
+  const control = document.createElement('input')
+  control.required = true
+  control.type = 'email'
+  const errors = { email: '請填寫此欄位。', name: '請填寫姓名。' }
+  for (const value of ['', ' ', 'invalid']) {
+    control.value = value
+    expect(clearValidControlError(errors, 'email', control)).toEqual(errors)
+  }
+  control.value = 'demo@example.test'
+  expect(clearValidControlError(errors, 'email', control)).toEqual({
+    name: '請填寫姓名。',
+  })
+  expect(validFieldText('   ', 10)).toBe(false)
+  expect(validFieldText('😀', 1)).toBe(true)
+  expect(validFieldText('a\0', 10)).toBe(false)
 })

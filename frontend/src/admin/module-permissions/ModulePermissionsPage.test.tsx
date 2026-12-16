@@ -147,6 +147,7 @@ function permissionPage(options: FixtureOptions = {}) {
         'inspection_plan.read',
         'inspection_task.read',
         'inspection_task.inspect',
+        'inspection_task.correct',
       ],
       user_count: 0,
       inactive_user_count: 0,
@@ -165,6 +166,8 @@ function permissionPage(options: FixtureOptions = {}) {
         'project_zone.read',
         'inspection_plan.read',
         'inspection_task.read',
+        'evidence.read',
+        'inspection_result.read',
       ],
       user_count: 0,
       inactive_user_count: 0,
@@ -339,7 +342,7 @@ function permissionPage(options: FixtureOptions = {}) {
                   {
                     code: 'project.create',
                     module: 'project',
-                    description: '建立專案',
+                    description: '新增專案',
                   },
                   {
                     code: 'template.manage',
@@ -784,13 +787,13 @@ describe('ModulePermissionsPage', () => {
     )
   })
 
-  it('新增精靈依步驟載入公司、專案與職務選項', async () => {
+  it('新增精靈只在選專案時載入專案角色，權限組合仍照常載入', async () => {
     const { calls } = permissionPage({
       embedded: true,
       openWizard: false,
       openWizardRequest: 1,
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/companies')).toBe(true),
     )
@@ -817,6 +820,11 @@ describe('ModulePermissionsPage', () => {
     )
     expect(calls.some((call) => call.path === '/roles')).toBe(false)
 
+    const projectSelect = screen.getByLabelText('加入專案（可略過）')
+    await within(projectSelect).findByRole('option', {
+      name: 'DEMO-B／示範工程',
+    })
+    fireEvent.change(projectSelect, { target: { value: 'project-1' } })
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/roles')).toBe(true),
@@ -841,10 +849,10 @@ describe('ModulePermissionsPage', () => {
       embedded: true,
       openWizardRequest: 0,
     })
-    expect(screen.queryByRole('heading', { name: '帳號資料' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '人員資料' })).toBeNull()
 
     rerender(page(1))
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     fireEvent.change(screen.getByLabelText('帳號名稱'), {
       target: { value: 'first.draft' },
     })
@@ -855,10 +863,10 @@ describe('ModulePermissionsPage', () => {
 
   it('shows the localized account conflict after a rejected create request', async () => {
     permissionPage({ failCreate: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('conflict.account')
     await chooseProfile('系統管理')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '電子郵件已被使用。',
@@ -868,10 +876,10 @@ describe('ModulePermissionsPage', () => {
   it('hands a created account password to the containing admin page', async () => {
     const onTemporaryPassword = vi.fn()
     permissionPage({ onTemporaryPassword })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('handoff.account')
     await chooseProfile('系統管理')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     await waitFor(() =>
       expect(onTemporaryPassword).toHaveBeenCalledWith(
@@ -885,7 +893,7 @@ describe('ModulePermissionsPage', () => {
 
   it('guards an unfinished account wizard from SPA navigation and beforeunload', async () => {
     permissionPage({ testNavigation: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     fireEvent.change(screen.getByLabelText('帳號名稱'), {
       target: { value: 'draft.account' },
     })
@@ -898,8 +906,8 @@ describe('ModulePermissionsPage', () => {
     expect(
       await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '保留編輯' }))
-    expect(screen.getByRole('heading', { name: '帳號資料' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByRole('heading', { name: '人員資料' })).toBeVisible()
   })
 
   it('loads only delegated people and permission options for a delegate', async () => {
@@ -931,7 +939,7 @@ describe('ModulePermissionsPage', () => {
     expect(screen.queryByLabelText('使用查核功能')).toBeNull()
     expect(screen.queryByRole('heading', { name: '基本資料' })).toBeNull()
     expect(screen.queryByRole('button', { name: '修改資料' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '帳號資料' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '人員資料' })).toBeNull()
     expect(screen.queryByText('操作紀錄')).toBeNull()
   })
 
@@ -951,7 +959,7 @@ describe('ModulePermissionsPage', () => {
         {
           code: 'project.create',
           module: 'project',
-          description: '建立專案',
+          description: '新增專案',
         },
         {
           code: 'template.use',
@@ -970,7 +978,7 @@ describe('ModulePermissionsPage', () => {
 
     expect(screen.getByLabelText('使用專案功能')).toBeInTheDocument()
     expect(screen.getByLabelText('使用範本功能')).toBeInTheDocument()
-    expect(screen.queryByLabelText('建立專案')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('新增專案')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('管理範本庫')).not.toBeInTheDocument()
   })
 
@@ -1339,6 +1347,41 @@ describe('ModulePermissionsPage', () => {
     ).toBe(false)
   })
 
+  it('未選專案重新套用職務時不查預設角色仍套用權限組合', async () => {
+    const { calls } = permissionPage({
+      openWizard: false,
+      embedded: true,
+      selectedUserId: 'person',
+      extraFieldRead: true,
+    })
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '重新套用職務' }),
+    )
+    fireEvent.click(screen.getByRole('radio', { name: /現場查核/ }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '套用職務' }).at(-1)!,
+    )
+
+    expect(
+      await screen.findByText('林沐青的職務與權限設定已完成。'),
+    ).toBeVisible()
+    expect(calls.some((call) => call.path === '/roles')).toBe(false)
+    expect(calls.some((call) => call.path === '/roles/creator-role')).toBe(
+      false,
+    )
+    expect(
+      calls.some((call) =>
+        call.path.endsWith('/permission-bundles/field-bundle:apply'),
+      ),
+    ).toBe(true)
+    expect(
+      calls.some((call) => call.path === '/projects/project-1/members'),
+    ).toBe(false)
+  })
+
   it('rejects an external job for an internal account before any writes', async () => {
     const { calls } = permissionPage({
       openWizard: false,
@@ -1357,7 +1400,7 @@ describe('ModulePermissionsPage', () => {
     )
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '帳號外部身分與所選職務不符，未變更權限。',
+      '人員外部身分與所選職務不符，未變更權限。',
     )
     expect(calls.some((call) => call.method !== 'GET')).toBe(false)
   })
@@ -1500,7 +1543,7 @@ describe('ModulePermissionsPage', () => {
 
   it('uses plain manager and external job descriptions', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('plain.jobs')
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
 
@@ -1516,7 +1559,7 @@ describe('ModulePermissionsPage', () => {
     expect(externalOption).toHaveTextContent('只看被加入的專案')
     expect(externalOption).not.toHaveTextContent('權限組合')
     expect(externalOption).not.toHaveTextContent('外部可用功能')
-    expect(screen.queryByText(/系統管理者不套用/)).toBeNull()
+    expect(screen.queryByText(/系統管理員不套用/)).toBeNull()
   })
 
   it('avoids repeating the account title in the embedded wizard', async () => {
@@ -1527,20 +1570,20 @@ describe('ModulePermissionsPage', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: '帳號資料' }),
+      await screen.findByRole('heading', { name: '人員資料' }),
     ).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '新增帳號' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '新增人員' })).toBeNull()
   })
 
   it('allows previous navigation on steps two through four', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('previous.nav')
 
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('職務')
     const stepTwoPrevious = screen.getByRole('button', { name: '上一步' })
@@ -1548,16 +1591,16 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(stepTwoPrevious)
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
 
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     fireEvent.click(screen.getByRole('radio', { name: /內業規劃/ }))
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('專案')
     const stepThreePrevious = screen.getByRole('button', { name: '上一步' })
@@ -1565,7 +1608,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(stepThreePrevious)
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('職務')
 
@@ -1573,7 +1616,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('確認')
     const stepFourPrevious = screen.getByRole('button', { name: '上一步' })
@@ -1581,7 +1624,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(stepFourPrevious)
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
     ).toHaveTextContent('專案')
   })
@@ -1596,7 +1639,7 @@ describe('ModulePermissionsPage', () => {
     'creates the %s profile with its approved access bundle',
     async (label, isAdmin, isExternal, bundleName) => {
       const { calls } = permissionPage()
-      await screen.findByRole('heading', { name: '帳號資料' })
+      await screen.findByRole('heading', { name: '人員資料' })
       await fillIdentity(`new.profile${String(label).length}`)
       await chooseProfile(String(label))
 
@@ -1604,10 +1647,10 @@ describe('ModulePermissionsPage', () => {
         screen.getByText(
           (_, element) =>
             element?.textContent ===
-            `林沐青將建立為「${String(label)}」帳號。`,
+            `林沐青將新增為「${String(label)}」人員。`,
         ),
       ).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+      fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
       await waitFor(() => {
         expect(
@@ -1638,12 +1681,12 @@ describe('ModulePermissionsPage', () => {
 
   it('keeps account setup incomplete when the first bundle application fails', async () => {
     const { calls } = permissionPage({ failBundleOnce: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('retry.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
-    expect(await screen.findByText(/帳號已建立；後續權限/)).toBeVisible()
+    expect(await screen.findByText(/人員已新增；後續權限/)).toBeVisible()
     expect(await screen.findByRole('heading', { name: '確認' })).toBeVisible()
     expect(
       calls.filter((call) => call.path === '/users' && call.method === 'POST'),
@@ -1659,10 +1702,10 @@ describe('ModulePermissionsPage', () => {
         return applyResponse.promise
       },
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('pending.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     await applyStarted.promise
     expect(
@@ -1677,7 +1720,7 @@ describe('ModulePermissionsPage', () => {
       applyResponse.resolve(Response.json({ granted_codes: ['project.use'] }))
       await applyResponse.promise
     })
-    expect(await screen.findByRole('heading', { name: '已建立帳號：林沐青' }))
+    expect(await screen.findByRole('heading', { name: '已新增人員：林沐青' }))
   })
 
   it('retries only unfinished setup steps after account creation', async () => {
@@ -1686,10 +1729,10 @@ describe('ModulePermissionsPage', () => {
       failBundleOnce: true,
       onTemporaryPasswordVisible,
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('retry.only')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(
       await screen.findByRole('button', { name: '重試未完成的步驟' }),
@@ -1708,7 +1751,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '重試未完成的步驟' }))
 
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'temporary-secret',
@@ -1730,12 +1773,12 @@ describe('ModulePermissionsPage', () => {
       confirmedAction = action
     })
     permissionPage({ onRequestTemporaryPasswordLeave: requestLeave })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('another.staff')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: '新增另一個帳號' }))
@@ -1744,12 +1787,12 @@ describe('ModulePermissionsPage', () => {
       'temporary-secret',
     )
     expect(
-      screen.getByRole('heading', { name: '已建立帳號：林沐青' }),
+      screen.getByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
 
     confirmedAction?.()
     expect(
-      await screen.findByRole('heading', { name: '帳號資料' }),
+      await screen.findByRole('heading', { name: '人員資料' }),
     ).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).toBeNull()
   })
@@ -1764,12 +1807,12 @@ describe('ModulePermissionsPage', () => {
       onRequestTemporaryPasswordLeave: requestLeave,
       onWizardBackToList,
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('back.to.list')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: '回清單' }))
@@ -1793,12 +1836,12 @@ describe('ModulePermissionsPage', () => {
       onRequestTemporaryPasswordLeave: requestLeave,
       onWizardViewUser,
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('view.account')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: '查看這個帳號的能力' }))
@@ -1815,13 +1858,13 @@ describe('ModulePermissionsPage', () => {
 
   it('reconciles a member conflict after the add response is lost', async () => {
     const { calls } = permissionPage({ loseMemberResponseOnce: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('member.retry')
     await chooseProfile('內業規劃', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(
-      await screen.findByText(/帳號已建立；後續權限或專案加入未完成/),
+      await screen.findByText(/人員已新增；後續權限或專案加入未完成/),
     ).toBeVisible()
     expect(
       calls.filter((call) => call.method === 'POST' && call.path === '/users'),
@@ -1829,7 +1872,7 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '重試未完成的步驟' }))
 
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
     expect(
       calls.filter((call) => call.method === 'POST' && call.path === '/users'),
@@ -1856,18 +1899,18 @@ describe('ModulePermissionsPage', () => {
         loseMemberResponseOnce: true,
         conflictMembershipState,
       })
-      await screen.findByRole('heading', { name: '帳號資料' })
+      await screen.findByRole('heading', { name: '人員資料' })
       await fillIdentity(`member.${conflictMembershipState}`)
       await chooseProfile('內業規劃', 'project-1')
-      fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
-      await screen.findByText(/帳號已建立；後續權限或專案加入未完成/)
+      fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
+      await screen.findByText(/人員已新增；後續權限或專案加入未完成/)
       fireEvent.click(screen.getByRole('button', { name: '重試未完成的步驟' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         '這個帳號已經是此專案的成員。',
       )
       expect(
-        screen.queryByRole('heading', { name: '已建立帳號：林沐青' }),
+        screen.queryByRole('heading', { name: '已新增人員：林沐青' }),
       ).toBeNull()
       expect(
         calls.filter(
@@ -1878,30 +1921,64 @@ describe('ModulePermissionsPage', () => {
   )
 
   it.each([
-    ['權限組合', { missingBundle: true }],
-    ['預設專案角色', { missingRole: true }],
-  ])('preflights the %s before creating an account', async (_, options) => {
-    const { calls } = permissionPage(options)
-    await screen.findByRole('heading', { name: '帳號資料' })
-    await fillIdentity('preflight.user')
-    await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    ['權限組合', { missingBundle: true }, undefined],
+    ['預設專案角色', { missingRole: true }, 'project-1'],
+  ])(
+    'preflights the %s before creating an account',
+    async (_, options, projectId) => {
+      const { calls } = permissionPage(options)
+      await screen.findByRole('heading', { name: '人員資料' })
+      await fillIdentity('preflight.user')
+      await chooseProfile('內業規劃', projectId)
+      fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /無法新增人員/,
+      )
+      expect(
+        calls.filter(
+          (call) => call.path === '/users' && call.method === 'POST',
+        ),
+      ).toHaveLength(0)
+    },
+  )
+
+  it('未選專案時略過角色查找並照常新增人員與套用組合', async () => {
+    const { calls } = permissionPage({ extraFieldRead: true })
+    await screen.findByRole('heading', { name: '人員資料' })
+    await fillIdentity('no.project.role')
+    await chooseProfile('現場查核')
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
+
     expect(
-      calls.filter((call) => call.path === '/users' && call.method === 'POST'),
-    ).toHaveLength(0)
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
+    ).toBeVisible()
+    expect(
+      calls.some((call) => call.method === 'POST' && call.path === '/users'),
+    ).toBe(true)
+    expect(calls.some((call) => call.path === '/roles')).toBe(false)
+    expect(calls.some((call) => call.path === '/roles/creator-role')).toBe(
+      false,
+    )
+    expect(
+      calls.some((call) =>
+        call.path.endsWith('/permission-bundles/field-bundle:apply'),
+      ),
+    ).toBe(true)
+    expect(
+      calls.some((call) => call.path === '/projects/project-1/members'),
+    ).toBe(false)
   })
 
   it('resolves renamed defaults from API identity and permission signature', async () => {
     const { calls } = permissionPage({ renamedDefaults: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('renamed.defaults')
     await chooseProfile('內業規劃', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
     expect(
       calls.some(
@@ -1922,12 +1999,12 @@ describe('ModulePermissionsPage', () => {
 
   it('rejects a named default bundle with a changed permission signature', async () => {
     const { calls } = permissionPage({ tamperedNamedBundle: true })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('tampered.bundle')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/無法建立/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/無法新增人員/)
     expect(
       calls.filter((call) => call.path === '/users' && call.method === 'POST'),
     ).toHaveLength(0)
@@ -1936,15 +2013,15 @@ describe('ModulePermissionsPage', () => {
   // #713：第一步缺欄位就按「下一步」，要停在第一步並在欄位旁說明。
   it('stops on step one and marks each missing required field', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
 
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
 
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
     const summary = screen.getByRole('alert', { name: '請修正以下問題' })
     for (const label of ['帳號名稱', '姓名', '電子郵件']) {
       expect(
@@ -1969,16 +2046,16 @@ describe('ModulePermissionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
     expect(screen.getByLabelText('姓名')).toBeValid()
     expect(screen.getByLabelText('帳號名稱')).toBeInvalid()
   })
 
   it('treats whitespace-only required fields as missing', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('blank.email')
     fireEvent.change(screen.getByLabelText('電子郵件'), {
       target: { value: '   ' },
@@ -1988,16 +2065,16 @@ describe('ModulePermissionsPage', () => {
 
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
     expect(screen.getByLabelText('電子郵件')).toBeInvalid()
     expect(screen.getByLabelText('帳號名稱')).toBeValid()
   })
 
   it('places the email field above the optional details', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
 
     const email = screen.getByLabelText('電子郵件')
     const details = screen.getByText('更多資料（選填）')
@@ -2010,28 +2087,28 @@ describe('ModulePermissionsPage', () => {
   it('explains beside the create button why it cannot be pressed', async () => {
     const pending = deferred<Response>()
     const { calls } = permissionPage({ createUserResponse: pending.promise })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('busy.create')
     await chooseProfile('內業規劃')
 
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
-    const button = await screen.findByRole('button', { name: '建立帳號' })
+    const button = await screen.findByRole('button', { name: '新增人員' })
     expect(button).toBeDisabled()
-    expect(button).toHaveAccessibleDescription('正在建立帳號，請稍候。')
-    expect(screen.getByText('正在建立帳號，請稍候。')).toBeVisible()
+    expect(button).toHaveAccessibleDescription('正在新增人員，請稍候。')
+    expect(screen.getByText('正在新增人員，請稍候。')).toBeVisible()
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1)
   })
 
   it('shows the temporary password first and only completion actions', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('done.page')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     const password = await screen.findByLabelText('臨時密碼')
-    const done = screen.getByRole('region', { name: '建立完成' })
+    const done = screen.getByRole('region', { name: '新增完成' })
     expect(
       screen.queryByRole('heading', { name: '能做什麼' }),
     ).not.toBeInTheDocument()
@@ -2046,12 +2123,12 @@ describe('ModulePermissionsPage', () => {
 
   it('hides advanced settings on the account completion page', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('done.advanced')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
-    await screen.findByRole('region', { name: '建立完成' })
+    await screen.findByRole('region', { name: '新增完成' })
     expect(screen.queryByText('進階設定')).not.toBeInTheDocument()
   })
 
@@ -2059,7 +2136,7 @@ describe('ModulePermissionsPage', () => {
     'warns on the confirm step when %s has no project yet',
     async (job) => {
       permissionPage()
-      await screen.findByRole('heading', { name: '帳號資料' })
+      await screen.findByRole('heading', { name: '人員資料' })
       await fillIdentity('no.project')
       await chooseProfile(job)
 
@@ -2069,7 +2146,7 @@ describe('ModulePermissionsPage', () => {
 
   it('omits the no-project warning once a project is chosen or for office jobs', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('with.project')
     await chooseProfile('現場查核', 'project-1')
 
@@ -2080,10 +2157,10 @@ describe('ModulePermissionsPage', () => {
 
   it('shows the temporary password on the completion screen', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('password.user')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'temporary-secret',
@@ -2093,10 +2170,10 @@ describe('ModulePermissionsPage', () => {
 
   it('creates a field account, adds it to a project, and shows its password', async () => {
     const { calls } = permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('field.account')
     await chooseProfile('現場查核', 'project-1')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
       'temporary-secret',
@@ -2113,7 +2190,7 @@ describe('ModulePermissionsPage', () => {
 
   it('submits all supported account profile fields from the wizard', async () => {
     const { calls } = permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('profile.fields')
     fireEvent.change(screen.getByLabelText('英文姓名'), {
       target: { value: 'Muqing Lin' },
@@ -2128,7 +2205,7 @@ describe('ModulePermissionsPage', () => {
       target: { value: 'E-123' },
     })
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     await waitFor(() => {
       const create = calls.find(
@@ -2145,13 +2222,13 @@ describe('ModulePermissionsPage', () => {
 
   it('marks the active step for assistive technology', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
 
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
     expect(screen.queryByText('尚未開始')).toBeNull()
   })
 
@@ -2433,7 +2510,7 @@ describe('ModulePermissionsPage', () => {
 
   it('offers all five jobs without a separate identity step', async () => {
     const { calls } = permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('five.jobs')
     fireEvent.click(screen.getByRole('button', { name: '下一步' }))
 
@@ -2454,12 +2531,12 @@ describe('ModulePermissionsPage', () => {
 
   it('previews abilities and project role in plain language', async () => {
     permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('preview.user')
     await chooseProfile('內業規劃', 'project-1')
 
     expect(screen.getByRole('region', { name: '可以做' })).toHaveTextContent(
-      '建立專案',
+      '新增專案',
     )
     expect(screen.getByRole('region', { name: '可以做' })).toHaveTextContent(
       '在「示範工程」擁有「專案工程師」角色',
@@ -2473,14 +2550,14 @@ describe('ModulePermissionsPage', () => {
 
   it('assigns Admin the selected project role', async () => {
     const { calls } = permissionPage()
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('admin.new')
     await chooseProfile('系統管理', 'project-1')
     expect(screen.getByText(/預設專案角色「專案工程師」/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(
-      await screen.findByRole('heading', { name: '已建立帳號：林沐青' }),
+      await screen.findByRole('heading', { name: '已新增人員：林沐青' }),
     ).toBeVisible()
     const memberWrite = calls.find(
       (call) => call.path.endsWith('/members') && call.method === 'POST',
@@ -2700,14 +2777,14 @@ describe('ModulePermissionsPage', () => {
     permissionPage()
 
     expect(
-      await screen.findByRole('heading', { name: '帳號資料' }),
+      await screen.findByRole('heading', { name: '人員資料' }),
     ).toBeVisible()
     expect(screen.queryByText('帳號清單')).toBeNull()
     expect(
       screen
-        .getByRole('navigation', { name: '新增帳號步驟' })
+        .getByRole('navigation', { name: '新增人員步驟' })
         .querySelector('[aria-current="step"]'),
-    ).toHaveTextContent('帳號資料')
+    ).toHaveTextContent('人員資料')
   })
 
   it('compares candidate and current project permissions', async () => {
@@ -2847,11 +2924,11 @@ describe('帳號審查修正（#414）', () => {
       openWizardRequest: 1,
       failBundleOnce: true,
     })
-    await screen.findByRole('heading', { name: '帳號資料' })
+    await screen.findByRole('heading', { name: '人員資料' })
     await fillIdentity('partial.summary')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
-    await screen.findByText(/帳號已建立；後續權限/)
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
+    await screen.findByText(/人員已新增；後續權限/)
     const summary = screen.getByRole('region', { name: '帳號能力摘要' })
     expect(await within(summary).findByText(/尚未開通功能/)).toBeVisible()
     expect(summary).not.toHaveTextContent('載入中')
@@ -3331,7 +3408,7 @@ it('T5：較晚回來的舊問題不能覆蓋目前區塊的診斷', async () =>
     target: { value: 'create-project' },
   })
   fireEvent.click(within(area).getByRole('button', { name: '檢查' }))
-  expect(await within(area).findByText('缺少建立專案的權限。')).toBeVisible()
+  expect(await within(area).findByText('缺少新增專案的權限。')).toBeVisible()
   await act(async () => {
     finish(
       Response.json(
@@ -3341,7 +3418,7 @@ it('T5：較晚回來的舊問題不能覆蓋目前區塊的診斷', async () =>
     )
     await delayed
   })
-  expect(within(area).getByText('缺少建立專案的權限。')).toBeVisible()
+  expect(within(area).getByText('缺少新增專案的權限。')).toBeVisible()
   expect(
     within(area).queryByRole('link', { name: '前往專案成員頁' }),
   ).toBeNull()
@@ -3678,11 +3755,11 @@ describe('W-635-b6-r2 精靈回歸', () => {
     })
     await fillIdentity('conflict.account')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
     const summary = await screen.findByRole('alert', {
       name: '請修正以下問題',
     })
-    expect(screen.getByRole('heading', { name: '帳號資料' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '人員資料' })).toBeVisible()
     expect(screen.getByLabelText(String(label))).toBeInvalid()
     await waitFor(() => expect(summary).toHaveFocus())
     if (label === '工號')
@@ -3708,12 +3785,12 @@ describe('W-635-b6-r2 精靈回歸', () => {
     expect(screen.queryByText(/^加入專案：/)).toBeNull()
     expect(screen.queryByText(/預設專案角色/)).toBeNull()
     expect(screen.queryByText('進階設定')).toBeNull()
-    const create = screen.getByRole('button', { name: '建立帳號' })
+    const create = screen.getByRole('button', { name: '新增人員' })
     expect(
       within(create.parentElement!)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['上一步', '建立帳號'])
+    ).toEqual(['上一步', '新增人員'])
   })
 
   it('套用組合 403 留在操作旁邊且頁面不換', async () => {
@@ -3755,7 +3832,7 @@ describe('W-635-b6-r2 精靈回歸', () => {
     })
     await fillIdentity('retry.forbidden')
     await chooseProfile('內業規劃')
-    fireEvent.click(screen.getByRole('button', { name: '建立帳號' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '你沒有權限執行這項操作。',
     )

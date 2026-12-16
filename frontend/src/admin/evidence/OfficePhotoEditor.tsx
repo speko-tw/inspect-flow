@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
+import { revealElement } from '../../ui/reveal'
 import type { HttpFieldError } from '../../http'
 import {
   fitCropRatio,
@@ -500,6 +501,7 @@ export function OfficePhotoEditor({
         target = overrideControls.current[key] ?? null
         break
     }
+    revealElement(target)
     target?.focus({ preventScroll: true })
     return Boolean(target)
   }, [selectTab, validation])

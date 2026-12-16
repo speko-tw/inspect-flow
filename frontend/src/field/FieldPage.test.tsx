@@ -7,9 +7,9 @@ import {
   within,
 } from '@testing-library/react'
 import {
-  MemoryRouter,
-  Route,
-  Routes,
+  createMemoryRouter,
+  RouterProvider,
+  Outlet,
   useLocation,
   useNavigate,
 } from 'react-router'
@@ -19,6 +19,7 @@ import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import FieldPage from './FieldPage'
 import type { FieldTask } from './api'
+import { STATUS_BADGES } from '../ui/statusBadge'
 
 let nextUser = 0
 const TASK: FieldTask = {
@@ -97,20 +98,25 @@ function renderPage(
   }
   const clear = vi.fn()
   const currentUser = { ...user, ...options.user }
-  const view = render(
-    <MemoryRouter
-      initialEntries={[{ pathname: '/tasks/', state: options.state }]}
-    >
-      <CurrentUserProvider value={{ user: currentUser, clear }}>
-        <LocationProbe />
-        {options.historyBack && <HistoryBackButton />}
-        <Routes>
-          <Route path="/tasks/*" element={<FieldPage />} />
-          <Route path="/settings" element={<p>密碼頁</p>} />
-        </Routes>
-      </CurrentUserProvider>
-    </MemoryRouter>,
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <CurrentUserProvider value={{ user: currentUser, clear }}>
+            <LocationProbe />
+            {options.historyBack && <HistoryBackButton />}
+            <Outlet />
+          </CurrentUserProvider>
+        ),
+        children: [
+          { path: '/tasks/*', element: <FieldPage /> },
+          { path: '/settings', element: <p>密碼頁</p> },
+        ],
+      },
+    ],
+    { initialEntries: [{ pathname: '/tasks/', state: options.state }] },
   )
+  const view = render(<RouterProvider router={router} />)
   return { ...view, clear }
 }
 
@@ -153,6 +159,41 @@ describe('今日任務首頁', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('T29-1：任務卡的狀態標籤在標題下方同一列，卡片沒有左側色條', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ items: [TASK], next_cursor: null })),
+    )
+    renderPage()
+    const title = await screen.findByText('外牆查核任務')
+    const badges = title.nextElementSibling as HTMLElement
+    expect(title).toHaveClass('field-card-title')
+    expect(badges).toHaveClass('field-card-badges')
+    expect(within(badges).getByText(/待開始|進行中/)).toBeVisible()
+    expect(title.closest('a')).not.toHaveClass('progress')
+  })
+
+  it('載入失敗用共用空狀態：標題、原因與「重新載入」（UDS-R37）', async () => {
+    let fail = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        fail
+          ? Response.json({}, { status: 500 })
+          : Response.json({ items: [TASK], next_cursor: null }),
+      ),
+    )
+    renderPage()
+    const alert = await screen.findByRole('alert')
+    expect(
+      within(alert).getByRole('heading', { name: '無法載入任務' }),
+    ).toBeVisible()
+    expect(within(alert).queryByRole('button', { name: '重試' })).toBeNull()
+    fail = false
+    fireEvent.click(within(alert).getByRole('button', { name: '重新載入' }))
+    expect(await screen.findByText('外牆查核任務')).toBeVisible()
+  })
+
   it('顯示任務入口，個人資料改由設定頁管理', async () => {
     vi.stubGlobal(
       'fetch',
@@ -190,10 +231,9 @@ describe('今日任務首頁', () => {
       within(banner).getByRole('button', { name: '示範查核員 ▾' }),
     )
     expect(within(banner).getByRole('button', { name: '登出' })).toBeVisible()
-    expect(within(banner).getByRole('link', { name: '任務' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
+    expect(
+      within(banner).getByRole('link', { name: '我的任務' }),
+    ).toHaveAttribute('aria-current', 'page')
   })
 
   it('兩種權限都有的帳號可從現場頁回我的專案；純現場沒有（#480）', async () => {
@@ -202,14 +242,13 @@ describe('今日任務首頁', () => {
       vi.fn(async () => Response.json({ items: [], next_cursor: null })),
     )
     const mixed = renderPage({ user: { has_project_access: true } })
-    expect(await screen.findByRole('link', { name: '專案' })).toHaveAttribute(
-      'href',
-      '/projects',
-    )
+    expect(
+      await screen.findByRole('link', { name: '我的專案' }),
+    ).toHaveAttribute('href', '/projects')
     mixed.unmount()
     renderPage()
     await screen.findByRole('heading', { name: '全部任務' })
-    expect(screen.queryByRole('link', { name: '專案' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
   })
 
   it('範本管理權限在頂端列與無權限區塊各有入口，兩種權限都有就都顯示（#480）', async () => {
@@ -235,9 +274,9 @@ describe('今日任務首頁', () => {
     })
 
     expect(
-      await screen.findByRole('link', { name: '回到我的首頁' }),
+      await screen.findByRole('link', { name: '前往我的首頁' }),
     ).toHaveAttribute('href', '/projects')
-    expect(screen.getByRole('link', { name: '專案' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '我的專案' })).toHaveAttribute(
       'href',
       '/projects',
     )
@@ -357,7 +396,7 @@ describe('今日任務首頁', () => {
     ).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: /近期已完成/ }))
-    await screen.findByText('最近 14 天沒有已完成的任務。')
+    await screen.findByRole('heading', { name: '還沒有已完成的任務' })
 
     expect(fieldTaskCalls(fetcher)).toHaveLength(2)
     expect(
@@ -395,9 +434,11 @@ describe('今日任務首頁', () => {
     currentStatus = 'IN_PROGRESS'
     fireEvent.click(screen.getByRole('button', { name: '所有狀態' }))
     await waitFor(() => expect(fieldTaskCalls(fetcher)).toHaveLength(3))
-    expect(screen.getByText('外牆查核任務').closest('a')).toHaveClass(
-      'progress',
-    )
+    expect(
+      within(screen.getByText('外牆查核任務').closest('a')!).getByText(
+        '進行中',
+      ),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '待開始' }))
     expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
     expect(screen.queryByText('外牆查核任務')).not.toBeInTheDocument()
@@ -433,7 +474,7 @@ describe('今日任務首頁', () => {
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
     expect(await screen.findByText('無法載入任務')).toBeInTheDocument()
     expect(screen.getByText('外牆查核任務')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     expect(
       await screen.findByRole('link', { name: /第二項目/ }),
     ).toBeInTheDocument()
@@ -477,7 +518,6 @@ describe('今日任務首頁', () => {
     expect(firstLocation).toBeInTheDocument()
     const secondCard = screen.getByText('單一查核任務').closest('a')
     expect(within(secondCard!).getByText('單一查核項目')).toBeInTheDocument()
-    expect(secondCard).toHaveClass('progress')
     expect(within(secondCard!).getByText('進行中')).toBeInTheDocument()
     const secondZone = within(secondCard!).getByText('分區：二樓')
     expect(secondZone).toBeInTheDocument()
@@ -517,19 +557,44 @@ describe('今日任務首頁', () => {
     expect(screen.getByText('密碼頁')).toBeInTheDocument()
   })
 
-  it('有權限但無任務時顯示空狀態', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json({
-          items: [],
-          next_cursor: null,
-        }),
-      ),
+  it('我的任務為空且可進專案時提供我的專案入口', async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        items: [],
+        next_cursor: null,
+      }),
     )
-    renderPage()
+    vi.stubGlobal('fetch', fetcher)
+    renderPage({ user: { has_project_access: true } })
     expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看全部任務' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '我的任務' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('scope=mine'),
+    )
+    expect(screen.getByRole('link', { name: '前往我的專案' })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+  })
+
+  it('我的任務為空但無專案路由權限時不顯示專案入口', async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        items: [],
+        next_cursor: null,
+      }),
+    )
+    vi.stubGlobal('fetch', fetcher)
+    renderPage()
+    expect(await screen.findByText('目前沒有符合的任務')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '我的任務' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('scope=mine'),
+    )
+    expect(
+      screen.queryByRole('link', { name: '前往我的專案' }),
+    ).not.toBeInTheDocument()
   })
 
   it('沒有查核權限但有專案權限時，不呼叫任務 API 並提供專案入口', () => {
@@ -549,7 +614,7 @@ describe('今日任務首頁', () => {
       '你沒有使用這個頁面的權限',
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    const link = screen.getByRole('link', { name: '回到我的首頁' })
+    const link = screen.getByRole('link', { name: '前往我的首頁' })
     expect(link).toHaveAttribute('href', '/projects')
     expect(link).toHaveClass('btn')
     expect(fetcher).not.toHaveBeenCalled()
@@ -565,9 +630,9 @@ describe('今日任務首頁', () => {
       '你沒有使用這個頁面的權限',
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/welcome',
     )
     expect(fetcher).not.toHaveBeenCalled()
   })
@@ -590,7 +655,7 @@ describe('今日任務首頁', () => {
         await screen.findByText('你沒有使用這個頁面的權限', { exact: true })
       ).closest('p[role="status"]'),
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: '回到我的首頁' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
       '/tasks',
     )
@@ -728,9 +793,8 @@ describe('開始查核後返回清單', () => {
     fireEvent.click(screen.getByRole('link', { name: /返回任務/ }))
     const cards = await screen.findAllByRole('link', { name: /查看任務/ })
     expect(cards).toHaveLength(2)
-    expect(cards[0]).toHaveClass('progress')
     expect(within(cards[0]).getByText('進行中')).toBeInTheDocument()
-    expect(cards[1]).not.toHaveClass('progress')
+    expect(within(cards[1]).queryByText('進行中')).toBeNull()
     expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -819,7 +883,7 @@ describe('開始查核後返回清單', () => {
   })
 })
 
-it('管理者沒有指派任務時預設全部，仍有共用管理選單與 Admin 標記', async () => {
+it('管理者沒有指派任務時預設全部，仍有管理頁入口與 Admin 標記', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'https://testserver')
     const mine = url.searchParams.get('assigned_to_me') === 'true'
@@ -836,8 +900,7 @@ it('管理者沒有指派任務時預設全部，仍有共用管理選單與 Adm
   expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
   expect(screen.getByRole('heading', { name: '全部任務' })).toBeVisible()
   expect(screen.getByText('Admin')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '管理 ▾' }))
-  expect(screen.getByRole('link', { name: '帳號' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '人員與公司' })).toHaveAttribute(
     'href',
     '/accounts',
   )
@@ -943,6 +1006,55 @@ it('近期已完成預設收合時仍載入未完成清單及完成筆數', asyn
   expect(completedRequest?.[0]).toContain('assigned_to_me=true')
 })
 
+it('CMV-AC33：近期已完成清單卡只在有缺失時並列共用有缺失標示', async () => {
+  const completed = (id: string, name: string, hasDefects?: boolean) => ({
+    ...TASK,
+    id,
+    name,
+    status: 'COMPLETED',
+    completed_at: '2026-12-01T00:00:00Z',
+    has_defects: hasDefects,
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'https://testserver')
+      if (url.searchParams.get('status') === 'COMPLETED') {
+        return Response.json({
+          items: [
+            completed('done-bad', '有缺失的已完成任務', true),
+            completed('done-ok', '無缺失的已完成任務', false),
+            completed('done-legacy', '未帶欄位的已完成任務'),
+          ],
+          next_cursor: null,
+          total_count: 3,
+        })
+      }
+      return Response.json({ items: [TASK], next_cursor: null })
+    }),
+  )
+  renderPage()
+  fireEvent.click(await screen.findByRole('button', { name: /近期已完成/ }))
+  const card = async (name: RegExp) =>
+    (await screen.findByRole('link', { name })) as HTMLElement
+  const bad = await card(/有缺失的已完成任務/)
+  const defect = within(bad).getByText(STATUS_BADGES.HAS_DEFECTS.label)
+  expect(defect).toHaveClass(
+    'badge',
+    `badge-${STATUS_BADGES.HAS_DEFECTS.variant}`,
+  )
+  expect(within(bad).getByText(STATUS_BADGES.COMPLETED.label)).toHaveClass(
+    'badge-success',
+  )
+  for (const name of [/無缺失的已完成任務/, /未帶欄位的已完成任務/]) {
+    const other = await card(name)
+    expect(within(other).getByText('已完成')).toBeVisible()
+    expect(within(other).queryByText('有缺失')).toBeNull()
+  }
+  const pending = screen.getByRole('link', { name: new RegExp(TASK.name) })
+  expect(within(pending).queryByText('有缺失')).toBeNull()
+})
+
 it('切換我的任務與全部會同步篩選近期已完成', async () => {
   const completedCalls: string[] = []
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
@@ -958,7 +1070,7 @@ it('切換我的任務與全部會同步篩選近期已完成', async () => {
   await screen.findByRole('button', { name: '近期已完成 (0)' })
   expect(completedCalls).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: /近期已完成/ }))
-  await screen.findByText('最近 14 天沒有已完成的任務。')
+  await screen.findByRole('heading', { name: '還沒有已完成的任務' })
   expect(completedCalls).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: '全部' }))
   await waitFor(() => expect(completedCalls).toHaveLength(2))
@@ -1036,7 +1148,11 @@ it('近期已完成預設收合，展開顯示筆數與綠色標籤並可唯讀�
     await screen.findByRole('heading', { name: '設備間試壓紀錄' }),
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: '開始查核' })).toBeNull()
-  expect(await screen.findByText(/照片只能查看/)).toBeVisible()
+  expect(
+    await screen.findByText(
+      /任務已完成，照片不能直接新增、修改或刪除。要修改請按「更正這一項」/,
+    ),
+  ).toBeVisible()
   fireEvent.click(screen.getByRole('link', { name: '返回任務' }))
   expect(
     await screen.findByRole('button', { name: /近期已完成 \(1\)/ }),
@@ -1296,6 +1412,145 @@ it('近期已完成顯示空狀態與載入錯誤重試', async () => {
     '無法載入近期已完成任務',
   )
   failCompleted = false
-  fireEvent.click(screen.getByRole('button', { name: '重試' }))
-  expect(await screen.findByText('最近 14 天沒有已完成的任務。')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  expect(
+    await screen.findByRole('heading', { name: '還沒有已完成的任務' }),
+  ).toBeVisible()
+})
+
+describe('完成任務後返回清單', () => {
+  const POINT = {
+    sequence: 1,
+    title: '防火填塞',
+    instruction: null,
+    text_standard: null,
+    numeric_standard: null,
+    measurement_fields: [],
+    evidence_requirements: [],
+  }
+  const IN_PROGRESS_DETAIL = {
+    ...DETAIL,
+    status: 'IN_PROGRESS',
+    started_by: { name_zh: '示範查核員', is_me: true },
+    items: [
+      {
+        title: '外牆鋼筋查核',
+        instruction: null,
+        inspection_points: [POINT],
+      },
+    ],
+  }
+  const RESULTS = {
+    items: [
+      {
+        item_id: 'item-1',
+        title: '外牆鋼筋查核',
+        item_status: 'TODO',
+        needs_reinspection: false,
+        points: [
+          {
+            point_id: 'point-1',
+            sequence: 1,
+            title: '防火填塞',
+            measurement_fields: [],
+            result: {
+              point_id: 'point-1',
+              outcome: 'PASS',
+              severity: null,
+              comment: null,
+              na_reason: null,
+              measurements: [],
+              revision: 1,
+              recorded_by: { name_zh: '示範查核員', is_me: true },
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+          },
+        ],
+      },
+    ],
+    has_defects: false,
+  }
+
+  /** `completed` 為真時，伺服器端的清單已經反映完成。 */
+  function completionFetcher() {
+    let completed = false
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes(':complete')) {
+        completed = true
+        return Response.json({ id: 'task-1', status: 'COMPLETED' })
+      }
+      if (url.endsWith('/completion-check')) {
+        return Response.json({
+          ready: true,
+          problems: [],
+          summary: {
+            point_count: 1,
+            answered_count: 1,
+            pass_count: 1,
+            fail_count: 0,
+            na_count: 0,
+          },
+        })
+      }
+      if (url.endsWith('/results')) return Response.json(RESULTS)
+      if (url.endsWith('/workflow-summary')) {
+        return Response.json({ viewer_permission_codes: [] })
+      }
+      if (url.includes('status=COMPLETED')) {
+        return Response.json({
+          items: completed
+            ? [
+                {
+                  ...TASK,
+                  status: 'COMPLETED',
+                  completed_at: '2026-12-08T00:00:00Z',
+                },
+              ]
+            : [],
+          next_cursor: null,
+          total_count: completed ? 1 : 0,
+        })
+      }
+      if (url.includes('/field/inspection-tasks/task-1')) {
+        return Response.json(
+          completed
+            ? { ...IN_PROGRESS_DETAIL, status: 'COMPLETED' }
+            : IN_PROGRESS_DETAIL,
+        )
+      }
+      void init
+      return Response.json({
+        items: completed ? [] : [{ ...TASK, status: 'IN_PROGRESS' }],
+        next_cursor: null,
+      })
+    })
+  }
+
+  it('CMV-AC33：完成後按返回任務，清單顯示最新狀態而非舊的進行中', async () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('fetch', completionFetcher())
+    renderPage()
+    const card = await screen.findByRole('link', { name: /查看任務/ })
+    expect(within(card).getByText('進行中')).toBeInTheDocument()
+    fireEvent.click(card)
+    fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: '確認完成任務' }),
+    )
+    const confirmBox = await screen.findByRole('group', {
+      name: '確認完成這個任務？',
+    })
+    fireEvent.click(
+      within(confirmBox).getByRole('button', { name: '確認完成任務' }),
+    )
+    await screen.findByText('任務已完成。')
+    fireEvent.click(screen.getByRole('link', { name: /返回任務/ }))
+
+    // 進行中清單不再有這一筆；近期已完成改為重新讀取，筆數與卡片都更新。
+    fireEvent.click(await screen.findByRole('button', { name: /近期已完成/ }))
+    const done = await screen.findByRole('link', { name: /查看任務/ })
+    expect(within(done).getByText('已完成')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /查看任務/ })).toHaveLength(1)
+  })
 })

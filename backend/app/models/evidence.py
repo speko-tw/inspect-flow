@@ -49,6 +49,22 @@ class Evidence(AuditMixin, TimestampedBase):
     task_inspection_item_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, nullable=False
     )
+    result_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "inspection_results.id",
+            ondelete="RESTRICT",
+            name="fk_evidence_result_id_inspection_results",
+        ),
+    )
+    follow_up_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "result_follow_ups.id",
+            ondelete="RESTRICT",
+            name="fk_evidence_follow_up_id_result_follow_ups",
+        ),
+    )
     snapshot_revision: Mapped[int] = mapped_column(nullable=False)
     upload_key: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     # FEV-R07：來源供冪等指紋與後續內業衍生標示使用。
@@ -117,6 +133,10 @@ class Evidence(AuditMixin, TimestampedBase):
             "length(request_fingerprint) = 64", name="fingerprint_length"
         ),
         CheckConstraint(
+            "follow_up_id IS NULL OR result_id IS NOT NULL",
+            name="follow_up_requires_result",
+        ),
+        CheckConstraint(
             "(deleted_at IS NULL AND deleted_by IS NULL) OR "
             "(deleted_at IS NOT NULL AND deleted_by IS NOT NULL)",
             name="deletion_consistent",
@@ -135,6 +155,8 @@ class Evidence(AuditMixin, TimestampedBase):
             "id",
         ),
         Index("ix_evidence_project_id", "project_id"),
+        Index("ix_evidence_result_id", "result_id"),
+        Index("ix_evidence_follow_up_id", "follow_up_id"),
         Index(
             "ix_evidence_item_revision",
             "task_inspection_item_id",

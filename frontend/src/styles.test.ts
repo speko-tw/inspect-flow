@@ -347,6 +347,53 @@ describe('page-level rules that must not flatten the primary button', () => {
   })
 })
 
+describe('field fixed action surfaces', () => {
+  const read = (file: string) => readFileSync(file, 'utf8')
+
+  it('uses an existing opaque surface token for mobile fixed rows', () => {
+    const sources = [
+      read('src/field/field-redesign.css'),
+      read('src/field/evidence/evidence.css'),
+    ]
+    for (const source of sources) {
+      expect(source).not.toMatch(/background:\s*var\(--color-bg\s*\)/)
+      expect(source).toContain('background: var(--color-bg-surface)')
+    }
+    expect(tokens).toContain('--color-bg-surface:')
+  })
+
+  it('現場操作列都是文流內 BottomBar，樣式不再有 fixed 列', () => {
+    for (const file of [
+      'src/field/field-redesign.css',
+      'src/field/evidence/evidence.css',
+    ]) {
+      expect(read(file), file).not.toMatch(/position:\s*fixed/)
+    }
+  })
+
+  it('把停用原因放在底部列上方、列只有兩顆按鈕', () => {
+    const source = read('src/field/field-redesign.css')
+    // 原因是列外的段落，不再靠 grid 區域塞進固定列。
+    expect(source).not.toMatch(/grid-template-areas:[\s\S]*?'hint hint'/)
+    expect(source).toMatch(
+      /\.field-redesign \.field-correction-unchanged,\s*\.field-redesign \.field-result-reason\s*\{[^}]*margin:/,
+    )
+    expect(source).toMatch(
+      /\.field-redesign \.field-result-actions\[hidden\]\s*\{\s*display: none;/,
+    )
+  })
+
+  it('左側具名返回在 360 寬不折行，約 200% 放大時改上下排', () => {
+    const source = read('src/field/field-redesign.css')
+    expect(source).toMatch(
+      /@media \(max-width: 40rem\)[\s\S]*?grid-template-columns: minmax\(8\.5rem, 1fr\) minmax\(0, 2fr\)/,
+    )
+    expect(source).toMatch(
+      /@media \(max-width: 20rem\)[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/,
+    )
+  })
+})
+
 describe('second design review layout rules', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
@@ -411,11 +458,14 @@ describe('shared component button geometry', () => {
 
   it('matches the global primary button size', () => {
     const primary = rule('.primary')
-    expect(primary['min-height']).toBe('3rem')
-    expect(primary['min-width']).toContain('8rem')
-    expect(primary.padding).toContain('var(--space-6)')
-    expect(Number(primary['font-weight'])).toBeGreaterThan(
-      Number(rule('.button')['font-weight']),
+    expect(primary.composes).toBe('btn-primary from global')
+    expect(rule('.button').composes).toBe('btn from global')
+    const canonical = declarationsOf('.btn-primary')
+    expect(canonical['min-height']).toBe('var(--control-primary-height)')
+    expect(canonical['min-width']).toContain('--control-primary-min-width')
+    expect(canonical.padding).toContain('var(--space-6)')
+    expect(Number(canonical['font-weight'])).toBeGreaterThan(
+      Number(declarationsOf('button,\n.btn')['font-weight']),
     )
   })
 })
@@ -517,12 +567,26 @@ describe('Shared brand header interaction tokens', () => {
     expect(css).toContain(
       'a.topbar-brand:hover {\n    color: var(--color-text-inverse);',
     )
-    expect(shellCss).toContain('outline: 3px solid var(--color-brand-accent);')
+    expect(shellCss).toContain('outline: 3px solid var(--color-header-focus);')
     const locked = declarationsOf(
       '.app-header .app-header-locked-note',
       shellCss,
     )
     expect(locked.color).toBe('var(--color-text-inverse)')
+  })
+
+  it('keeps the locked header on one row on desktop (AC18)', () => {
+    const block = /@media \(min-width: 40\.0625rem\) \{([\s\S]*?)\n\}/.exec(
+      shellCss,
+    )?.[1]
+    expect(block, '找不到桌機鎖定導覽規則').toBeDefined()
+    // 實際 56px 高度由 Playwright 在 1280 量測；這裡只防規則被拿掉。
+    expect(block).toMatch(
+      /\.app-header \.app-header-nav-locked \{[^}]*flex-wrap: nowrap;/,
+    )
+    expect(block).toMatch(
+      /\.app-header \.app-header-locked-note \{[^}]*white-space: nowrap;/,
+    )
   })
 
   it('preserves muted locked tabs with AA contrast (UDS-R11)', () => {
@@ -682,6 +746,21 @@ describe('PageTabs focus and contrast modes', () => {
     expect(block).toContain('border-bottom: 3px solid Highlight')
   })
 
+  it('lays the dashboard heading out as a grid without right-aligned text', () => {
+    // UDS-R38：h1 與頁級動作同列、說明在下方靠左；說明不得再被 text-align 推到右側。
+    expect(declarationsOf('.dashboard-heading', dashboardCss).display).toBe(
+      'grid',
+    )
+    expect(
+      declarationsOf('.dashboard-description', dashboardCss),
+    ).not.toHaveProperty('text-align')
+  })
+
+  it('switches the dashboard to the mobile layout at the UDS 40rem breakpoint', () => {
+    expect(dashboardCss).toContain('@media (max-width: 40rem)')
+    expect(dashboardCss).not.toContain('max-width: 760px')
+  })
+
   it('does not let the dashboard focus ring override the tab ring', () => {
     expect(dashboardCss).toContain(
       ".dashboard-page button:not([role='tab']):focus-visible",
@@ -738,5 +817,261 @@ describe('named row rules', () => {
     expect(declarationsOf('.roles-table tbody th')['white-space']).toBe(
       'nowrap',
     )
+  })
+})
+
+describe('T23 fixed actions reserve the entire footer', () => {
+  it('shares one action height including safe area with the footer', () => {
+    const footer = readFileSync('src/styles/site-footer.css', 'utf8')
+    const field = readFileSync('src/field/field-redesign.css', 'utf8')
+    expect(footer).toContain('--field-action-bar-height: 5rem;')
+    expect(footer).toContain('--field-action-bar-tall-height: 7rem;')
+    expect(footer).toContain(
+      '--field-action-bar-height: var(--field-action-bar-tall-height)',
+    )
+    expect(footer).toMatch(
+      new RegExp(
+        [
+          String.raw`:root:has\(\.field-result-actions:not\(\[hidden\]\)`,
+          String.raw`:not\(\[data-bottom-bar\]\)\)\s+\.site-footer`,
+        ].join(''),
+      ),
+    )
+    expect(footer).toMatch(
+      new RegExp(
+        [
+          String.raw`padding-block-end: calc\([\s\S]*?`,
+          String.raw`var\(--field-action-bar-height\)[\s\S]*?`,
+          String.raw`env\(safe-area-inset-bottom\)`,
+        ].join(''),
+      ),
+    )
+    expect(field).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
+    expect(field).toContain('var(--field-action-bar-height)')
+    const evidence = readFileSync('src/field/evidence/evidence.css', 'utf8')
+    expect(evidence).not.toMatch(/calc\(\s*(?:5|7)rem\s*\+/)
+    expect(evidence).toContain('var(--field-action-bar-height)')
+  })
+})
+
+describe('#1006 safe areas and retry visibility', () => {
+  it('leaves 16px above revealed field and shared non-field errors', () => {
+    const selector = '.field-result-error,\n.shared-form-error,\n.notice-error'
+    expect(declarationsOf(selector)['scroll-margin-top']).toBe(
+      'var(--space-4)',
+    )
+    expect(
+      declarationsOf(":root,\n:root[data-theme='light']", tokens)['--space-4'],
+    ).toBe('16px')
+  })
+
+  it('protects both shell edges for the in-flow action rows', () => {
+    const shell = declarationsOf('#root')
+    expect(shell['padding-inline-start']).toBe('env(safe-area-inset-left)')
+    expect(shell['padding-inline-end']).toBe('env(safe-area-inset-right)')
+    // 底部列的左右安全區與 iOS 底部安全區由共用 BottomBar 負責。
+    const patterns = readFileSync('src/components/patterns.css', 'utf8')
+    expect(patterns).toContain('env(safe-area-inset-bottom')
+  })
+
+  it('keeps retry rows scrolled clear of the sticky bar', () => {
+    const source = readFileSync('src/field/field-redesign.css', 'utf8')
+    const selector = '.field-redesign .evidence-section [data-upload-id]'
+    const start = source.indexOf(selector)
+    expect(start).toBeGreaterThanOrEqual(0)
+    const rule = source.slice(start).match(/\{[^}]*\}/)
+    expect(rule).not.toBeNull()
+    const row = declarationsIn(rule![0])
+    expect(row['scroll-margin-block-end']).toContain('safe-area-inset-bottom')
+    // sticky 列在文流內，不需要再替上傳回饋預留額外的底部空白。
+    expect(source).not.toContain('.evidence-section:has(.evidence-uploads)')
+  })
+})
+
+describe('#1022 BottomBar 與舊 fixed 列的樣式邊界', () => {
+  const field = readFileSync('src/field/field-redesign.css', 'utf8')
+  const patterns = readFileSync('src/components/patterns.css', 'utf8')
+  const footer = readFileSync('src/styles/site-footer.css', 'utf8')
+
+  // 依實際選擇器匹配結構，避免只確認 CSS 有排除字樣卻仍套用舊規則。
+  function matchingRules(source: string, node: Element, width = 375) {
+    const style = document.createElement('style')
+    style.textContent = source
+    document.head.append(style)
+    const matched: CSSStyleRule[] = []
+    function visit(rules: CSSRuleList) {
+      for (const rule of Array.from(rules)) {
+        if (rule instanceof CSSMediaRule) {
+          const bounds = [
+            ...rule.conditionText.matchAll(
+              /(min|max)-(width|height):\s*([\d.]+)(px|rem)/g,
+            ),
+          ]
+          const applies = bounds.every(([, kind, axis, size, unit]) => {
+            const limit = Number(size) * (unit === 'rem' ? 16 : 1)
+            const sizeAtViewport = axis === 'width' ? width : 900
+            return kind === 'max'
+              ? sizeAtViewport <= limit
+              : sizeAtViewport >= limit
+          })
+          if (applies) visit(rule.cssRules)
+        } else if (rule instanceof CSSStyleRule) {
+          if (node.matches(rule.selectorText)) matched.push(rule)
+        }
+      }
+    }
+    visit(style.sheet!.cssRules)
+    style.remove()
+    return matched
+  }
+
+  function fixture(extra = '') {
+    const root = document.createElement('div')
+    root.className = 'field-redesign'
+    root.innerHTML = `
+      <section class="field-result-area">
+        <div class="bottom-bar field-result-actions"
+          data-bottom-bar data-actions="2">
+          <button class="btn btn-secondary">返回清單</button>
+          <button class="btn btn-primary">儲存結果</button>
+        </div>${extra}
+      </section>
+      <section class="evidence-section" data-presentation="scoped">
+        <p>本項照片</p>
+      </section>
+      <section class="evidence-section" data-presentation="feedback">
+        <div class="evidence-uploads">等待重送</div>
+      </section>
+      <footer class="site-footer">頁尾</footer>`
+    document.body.append(root)
+    return root
+  }
+
+  it('舊 44px 作答鈕規則不匹配 BottomBar，主要仍 48、次要 44', () => {
+    const root = fixture()
+    try {
+      for (const [variant, height] of [
+        ['primary', 48],
+        ['secondary', 44],
+      ]) {
+        const button = root.querySelector(`.btn-${variant}`)!
+        expect(
+          matchingRules(field, button).filter((rule) =>
+            rule.style.getPropertyValue('min-height'),
+          ),
+        ).toEqual([])
+        expect(matchingRules(css, button).at(-1)).toBeDefined()
+        const heights = matchingRules(css, button)
+          .map((rule) => rule.style.getPropertyValue('min-height'))
+          .filter(Boolean)
+        const resolved = heights
+          .at(-1)!
+          .replace(
+            /var\((--[\w-]+)\)/g,
+            (_, name: string) => declarationsOf(':root')[name],
+          )
+        const pixels =
+          Number.parseFloat(resolved) * (resolved.endsWith('rem') ? 16 : 1)
+        expect(pixels).toBe(height)
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
+  // 單一按鈕的底部列必須全寬；雙欄 1:2 只給兩顆按鈕的列（review 4903107154）。
+  it.each([
+    [1, 'minmax(0, 1fr)'],
+    [2, 'minmax(8.5rem, 1fr) minmax(0, 2fr)'],
+  ])('現場底部列有 %i 顆按鈕時 360 寬的欄數', (count, columns) => {
+    const root = document.createElement('div')
+    root.className = 'field-redesign'
+    root.innerHTML = `<div class="bottom-bar field-result-actions"
+      data-bottom-bar data-actions="${count}"></div>`
+    document.body.append(root)
+    try {
+      const bar = root.querySelector('[data-bottom-bar]')!
+      const own = matchingRules(field, bar, 360).filter((rule) =>
+        rule.style.getPropertyValue('grid-template-columns'),
+      )
+      const shared = matchingRules(patterns, bar, 360).filter(
+        (rule) =>
+          rule.selectorText.includes("data-actions='1'") &&
+          rule.style.getPropertyValue('grid-template-columns') === columns,
+      )
+      if (count === 1) {
+        // 共用的單鈕全寬規則仍生效，現場樣式不得再覆寫成雙欄。
+        expect(shared.length).toBeGreaterThan(0)
+        expect(own).toEqual([])
+      } else {
+        expect(
+          own.at(-1)!.style.getPropertyValue('grid-template-columns'),
+        ).toBe(columns)
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
+  it.each([375, 1280])('底列在 %i 寬使用對應的欄寬與對齊', (width) => {
+    const root = fixture()
+    try {
+      const bar = root.querySelector('[data-bottom-bar]')!
+      const values = Object.assign(
+        {},
+        ...matchingRules(patterns, bar, width).map((rule) =>
+          declarationsIn(rule.cssText),
+        ),
+      )
+      if (width <= 640) {
+        expect(values['grid-template-columns']).toBe(
+          'minmax(6.5rem, 1fr) minmax(0, 2fr)',
+        )
+        expect(values.position).toBe('sticky')
+      } else {
+        expect(values['grid-template-columns']).toBeUndefined()
+        expect(values['grid-auto-columns']).toBe('max-content')
+        expect(values['grid-auto-flow']).toBe('column')
+        expect(values['justify-content']).toBe('end')
+      }
+    } finally {
+      root.remove()
+    }
+  })
+
+  // 現場頁已沒有 position: fixed 的操作列；所有操作列都是 BottomBar，
+  // 作答區、照片區與頁尾都不需要為它額外留白（列自己在文流內）。
+  it.each([
+    '',
+    '<div class="field-result-actions" hidden></div>',
+    '<div class="evidence-target"><form>' +
+      '<div class="bottom-bar evidence-bar" data-bottom-bar></div>' +
+      '</form></div>',
+    '<div class="bottom-bar evidence-bar" data-bottom-bar></div>',
+  ])('底部列都在文流內，作答區與頁尾不額外留白：%s', (extra) => {
+    const root = fixture(extra)
+    try {
+      const area = root.querySelector('.field-result-area')!
+      expect(
+        matchingRules(field, area).filter((rule) =>
+          rule.style.getPropertyValue('padding-block-end'),
+        ),
+      ).toEqual([])
+      expect(
+        matchingRules(footer, root.querySelector('.site-footer')!).filter(
+          (rule) => rule.style.getPropertyValue('padding-block-end'),
+        ),
+      ).toEqual([])
+      for (const mode of ['scoped', 'feedback']) {
+        const section = root.querySelector(`[data-presentation="${mode}"]`)!
+        expect(
+          matchingRules(field, section).some((rule) =>
+            rule.style.getPropertyValue('padding-block-end'),
+          ),
+        ).toBe(false)
+      }
+    } finally {
+      root.remove()
+    }
   })
 })

@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { officeImageUrl } from './api'
 
 describe('officeImageUrl', () => {
+  afterEach(() => {
+    document.head.querySelector('meta[name="inspectflow-base-path"]')?.remove()
+  })
+
   it.each(['field', 'office'] as const)(
     'adds the selected %s variant digest to the image URL',
     (variant) => {
@@ -31,5 +35,23 @@ describe('officeImageUrl', () => {
 
     expect(first).toContain('&v=deadbeef')
     expect(first).toBe(samePrefix)
+  })
+
+  it('prefixes the base path when the meta is set (DPL-R09)', () => {
+    const meta = document.createElement('meta')
+    meta.name = 'inspectflow-base-path'
+    meta.content = '/inspectflow'
+    document.head.append(meta)
+
+    expect(officeImageUrl('task-1', 'photo-1', 'office', 'deadbeef1111')).toBe(
+      '/inspectflow/api/v1/inspection-tasks/task-1/photos/photo-1' +
+        '/image?variant=office&v=deadbeef',
+    )
+  })
+
+  it('keeps the root-relative URL when no base path is set', () => {
+    expect(
+      officeImageUrl('task-1', 'photo-1', 'field', 'deadbeef1111'),
+    ).toMatch(/^\/api\/v1\/inspection-tasks\//)
   })
 })

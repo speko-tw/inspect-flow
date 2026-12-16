@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { getLayerBox } from '../../evidence/layerGeometry'
+import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
 import { FormError } from '../../ui/Form'
+import { revealElement } from '../../ui/reveal'
 import {
   type ImageSource,
   PREVIEW_EDGE,
@@ -72,6 +74,11 @@ export function PhotoEditor({
   onChange,
   onCancel,
   onConfirm,
+  title = '編修現場照片',
+  confirmLabel = '下一步：歸屬與註記',
+  stepLabel = '1／2',
+  allowLayerChange = true,
+  confirmation,
 }: {
   source: ImageSource
   labels: LayerLabels
@@ -81,8 +88,19 @@ export function PhotoEditor({
   onChange: (next: EditorState) => void
   onCancel: () => void
   onConfirm: () => void
+  title?: string
+  confirmLabel?: string
+  stepLabel?: string
+  allowLayerChange?: boolean
+  /**
+   * 捨棄確認等需要先回答的頁內確認；有值時顯示在底部列正上方，
+   * 底部列停用並提示「請先回答上方的確認」（UDS-R24）。
+   */
+  confirmation?: ReactNode
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null)
+  // 初次伺服器驗證失敗時保留 FormError 的焦點，不讓標題搶回焦點。
+  const hasInitialError = useRef(Boolean(error))
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const cache = useRef<{
     source: ImageSource
@@ -99,7 +117,10 @@ export function PhotoEditor({
   const brightnessText = brightness > 0 ? `+${brightness}` : String(brightness)
 
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true })
+    if (!hasInitialError.current) {
+      revealElement(heading.current, 'start')
+      heading.current?.focus({ preventScroll: true })
+    }
   }, [])
 
   // 預覽：底圖只在換旋轉時重畫，拖動亮度只重算像素（FEV-R02）。
@@ -170,23 +191,17 @@ export function PhotoEditor({
       className="evidence-editor"
       aria-labelledby="evidence-editor-title"
     >
-      <div className="evidence-editor-bar">
-        <Button disabled={busy} onClick={onCancel} type="button">
-          取消
-        </Button>
-        <h2 id="evidence-editor-title" ref={heading} tabIndex={-1}>
-          編修現場照片
-        </h2>
-        <Button
-          loading={busy}
-          loadingText="處理中…"
-          onClick={onConfirm}
-          type="button"
-          variant="primary"
-        >
-          確認
-        </Button>
-      </div>
+      <h2
+        aria-label={title}
+        id="evidence-editor-title"
+        ref={heading}
+        tabIndex={-1}
+      >
+        {title}
+        <span aria-hidden="true" className="evidence-step">
+          {stepLabel}
+        </span>
+      </h2>
       <div className="evidence-editor-body">
         <div className="evidence-stage">
           <canvas
@@ -234,7 +249,7 @@ export function PhotoEditor({
           >
             旋轉 90°
           </Button>
-          <button
+          <Button
             className="evidence-compare-button"
             disabled={busy}
             onBlur={() => setComparing(false)}
@@ -256,11 +271,14 @@ export function PhotoEditor({
             type="button"
           >
             按住比較編修前
-          </button>
+          </Button>
+        </div>
+        <div className="evidence-actions">
           <Button
             disabled={nothingToReset || busy}
             onClick={() => onChange({ ...state, rotation: 0, brightness: 0 })}
             type="button"
+            variant="text"
           >
             重設旋轉與亮度
           </Button>
@@ -289,45 +307,47 @@ export function PhotoEditor({
             value={brightness}
           />
         </div>
-        <fieldset className="evidence-layer-controls">
-          <legend>工程標示圖層</legend>
-          <label className="evidence-check">
-            <input
-              checked={layer.enabled}
-              disabled={busy}
+        {allowLayerChange && (
+          <fieldset className="evidence-layer-controls">
+            <legend>工程標示圖層</legend>
+            <label className="evidence-check">
+              <input
+                checked={layer.enabled}
+                disabled={busy}
+                onChange={(event) =>
+                  onChange({
+                    ...state,
+                    layer: { ...layer, enabled: event.target.checked },
+                  })
+                }
+                className="evidence-checkbox"
+                type="checkbox"
+              />
+              顯示工程圖層
+            </label>
+            <label htmlFor="evidence-corner">位置</label>
+            <select
+              disabled={busy || !layer.enabled}
+              id="evidence-corner"
               onChange={(event) =>
                 onChange({
                   ...state,
-                  layer: { ...layer, enabled: event.target.checked },
+                  layer: {
+                    ...layer,
+                    corner: event.target.value as LayerCorner,
+                  },
                 })
               }
-              className="evidence-checkbox"
-              type="checkbox"
-            />
-            顯示工程圖層
-          </label>
-          <label htmlFor="evidence-corner">位置</label>
-          <select
-            disabled={busy || !layer.enabled}
-            id="evidence-corner"
-            onChange={(event) =>
-              onChange({
-                ...state,
-                layer: {
-                  ...layer,
-                  corner: event.target.value as LayerCorner,
-                },
-              })
-            }
-            value={layer.corner}
-          >
-            {CORNERS.map((corner) => (
-              <option key={corner.value} value={corner.value}>
-                {corner.label}
-              </option>
-            ))}
-          </select>
-        </fieldset>
+              value={layer.corner}
+            >
+              {CORNERS.map((corner) => (
+                <option key={corner.value} value={corner.value}>
+                  {corner.label}
+                </option>
+              ))}
+            </select>
+          </fieldset>
+        )}
         <details className="evidence-layer-details">
           <summary>查看圖層完整文字（唯讀）</summary>
           {LABEL_ROWS.map((row) => (
@@ -345,8 +365,40 @@ export function PhotoEditor({
         <p className="evidence-hint">
           現場版保持乾淨；工程標示由內業版呈現。精細裁切與文字更正交由內業處理。
         </p>
-        {error && <FormError>{error}</FormError>}
+        {error && (
+          <FormError focusRequest={1} tabIndex={-1}>
+            {error}
+          </FormError>
+        )}
       </div>
+      {confirmation}
+      {confirmation && (
+        <p className="evidence-bar-reason" id="evidence-editor-reason">
+          請先回答上方的確認
+        </p>
+      )}
+      <BottomBar aria-label="照片操作" className="evidence-bar">
+        <Button
+          disabled={busy || Boolean(confirmation)}
+          onClick={onCancel}
+          type="button"
+        >
+          取消
+        </Button>
+        <Button
+          aria-describedby={
+            confirmation ? 'evidence-editor-reason' : undefined
+          }
+          disabled={Boolean(confirmation)}
+          loading={busy}
+          loadingText="處理中…"
+          onClick={onConfirm}
+          type="button"
+          variant="primary"
+        >
+          {confirmLabel}
+        </Button>
+      </BottomBar>
     </section>
   )
 }

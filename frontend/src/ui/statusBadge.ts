@@ -12,10 +12,17 @@ export type BadgeVariant =
   'neutral' | 'success' | 'warning' | 'danger' | 'info'
 
 export const STATUS_BADGES = {
+  PASS: { label: '✓ 符合', variant: 'success' },
+  FAIL: { label: '✗ 不符合', variant: 'danger' },
+  NA: { label: '– 不適用', variant: 'neutral' },
+  MINOR: { label: '輕微', variant: 'neutral' },
+  MODERATE: { label: '一般', variant: 'neutral' },
+  SEVERE: { label: '嚴重', variant: 'neutral' },
   DRAFT: { label: '草稿', variant: 'neutral' },
   PENDING: { label: '待開始', variant: 'warning' },
   IN_PROGRESS: { label: '進行中', variant: 'info' },
   COMPLETED: { label: '已完成', variant: 'success' },
+  HAS_DEFECTS: { label: '有缺失', variant: 'danger' },
   CANCELLED: { label: '已取消', variant: 'neutral' },
   ARCHIVED: { label: '已封存', variant: 'neutral' },
   ACTIVE: { label: '啟用', variant: 'success' },

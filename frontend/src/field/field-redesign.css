@@ -21,52 +21,6 @@
   color: var(--color-text-secondary);
 }
 
-.field-redesign .field-scope {
-  width: fit-content;
-  max-width: 100%;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-color: var(--color-border);
-  background: var(--color-bg-muted);
-}
-
-.field-redesign .field-filter-button {
-  min-height: 44px;
-  border-color: transparent;
-  background: transparent;
-}
-
-.field-redesign .field-filter-button[aria-pressed='true'] {
-  border-color: var(--color-selection);
-  background: var(--color-selected-bg);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-panel);
-  font-weight: 600;
-}
-
-/* UDS-AC03：選取不只靠顏色，前面再加勾號（替代文字為空，朗讀不重複）。 */
-.field-redesign .field-filter-button[aria-pressed='true']::before {
-  margin-inline-end: var(--space-2);
-  content: '✓' / '';
-}
-
-.field-redesign .field-filter {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-block: var(--space-4) var(--space-2);
-}
-
-.field-redesign .field-filter .field-filter-button {
-  border-color: var(--color-border-control);
-  border-radius: var(--radius-sm);
-}
-
-.field-redesign .field-filter .field-filter-button[aria-pressed='true'] {
-  border-color: var(--color-selection);
-  background: var(--color-selected-bg);
-  color: var(--color-text-primary);
-}
-
 .field-redesign .field-count {
   margin-block: var(--space-3);
   color: var(--color-text-secondary);
@@ -89,23 +43,352 @@
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--color-border);
-  border-inline-start: 4px solid var(--color-selection);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-panel);
   color: var(--color-text-primary);
   transition:
     border-color var(--motion-fast),
     background-color var(--motion-fast);
 }
 
-.field-redesign .field-task-card.progress {
-  border-inline-start-color: var(--color-status-info);
-}
-
 .field-redesign .field-task-card:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
+}
+
+.field-redesign .field-result-area {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-4);
+}
+
+.field-redesign .field-result-standard,
+.field-redesign .field-result-photos {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.field-redesign .field-correction-photos {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.field-redesign .field-correction-photo {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.field-redesign .field-correction-photo:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.field-redesign .field-correction-photo .evidence-thumb {
+  width: min(100%, 14rem);
+}
+
+.field-redesign .field-photo-replacement {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.field-redesign .field-photo-replacement > img {
+  width: 8rem;
+  height: 6rem;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
+.field-redesign .field-result-overviews {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+
+.field-redesign .field-result-overviews h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.field-redesign .field-result-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.field-redesign .field-result-overview > span {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.field-redesign .field-result-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-photo-actions button {
+  min-height: 44px;
+}
+
+.field-redesign .field-result-photo-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-photo-thumbs .evidence-thumb {
+  width: 100%;
+  height: auto;
+}
+
+.field-redesign .field-result-actions[hidden] {
+  display: none;
+}
+
+.field-redesign
+  .evidence-section[data-presentation='feedback']:not(
+    :has(.notice, .evidence-uploads)
+  ) {
+  display: none;
+}
+
+.field-redesign .field-requirements,
+.field-redesign .field-requirement-point {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-requirement-point {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+@media (max-width: 640px) {
+  .field-redesign .field-result-area {
+    scroll-margin-block-end: calc(
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
+    );
+  }
+
+  .field-redesign .field-result-area [role='alert'],
+  .field-redesign .field-result-area .notice,
+  .field-redesign .field-result-area .confirm-box,
+  .field-redesign .field-result-area .field-result-error,
+  .field-redesign .field-result-area [data-error-path],
+  .field-redesign .field-result-area [tabindex='-1'],
+  .field-redesign .field-result-area .field-result-photos,
+  .field-redesign .field-result-area .field-result-photos > h2 {
+    scroll-margin-block-end: calc(
+      var(--field-action-bar-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
+    );
+  }
+}
+
+.field-redesign .field-result-heading,
+.field-redesign .field-result-card,
+.field-redesign .field-result-actions,
+.field-redesign .field-result-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.field-redesign .field-correction-unchanged,
+.field-redesign .field-result-reason {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.field-redesign .field-result-heading h2,
+.field-redesign .field-result-card h3 {
+  margin-block: var(--space-1);
+}
+
+.field-redesign .field-result-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-redesign .field-result-check-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-redesign .field-result-check-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+}
+
+.field-redesign .field-result-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-card {
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.field-redesign .field-result-card-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.field-redesign .field-result-card-body > p,
+.field-redesign .field-result-card-body > h3 {
+  margin: 0;
+}
+
+.field-redesign .field-result-card button,
+.field-redesign .field-result-options button {
+  min-height: 44px;
+}
+
+/* UDS-R32：現場作答的欄位錯誤是 #999 核可原型的角色例外，16／600。 */
+.field-redesign .field-result-input small[id$='-error'],
+.field-redesign .field-result-fieldset small[id$='-error'] {
+  color: var(--color-status-danger);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.field-redesign .field-result-input small[id$='-error']::before,
+.field-redesign .field-result-fieldset small[id$='-error']::before {
+  content: '⚠ ' / '';
+}
+
+.field-redesign .field-result-sort,
+.field-redesign .field-result-input {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-input-caption {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.field-redesign .field-result-input input,
+.field-redesign .field-result-input select,
+.field-redesign .field-result-input textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2);
+}
+
+.field-redesign .field-result-input textarea {
+  min-height: 6rem;
+}
+
+.field-redesign .field-result-input [aria-invalid='true'],
+.field-redesign .field-result-options [aria-invalid='true'] {
+  border: 2px solid var(--color-status-danger);
+}
+
+.field-redesign .field-result-fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.field-redesign .field-result-options {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.field-redesign .field-result-options button[aria-pressed='true'] {
+  color: var(--color-text-primary);
+  box-shadow: inset 0 0 0 2px var(--color-selection);
+  border-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+.field-redesign .field-result-error,
+.field-redesign .field-result-problems {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-status-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger);
+  font-weight: 600;
+}
+
+.field-redesign .field-result-error:focus {
+  outline: 3px solid var(--color-focus);
+}
+
+.field-redesign .field-result-problems ul {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: 1.25rem;
+}
+
+.field-redesign .field-result-problems li {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.field-redesign .field-result-history,
+.field-redesign .field-result-detail {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-history pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 26rem) {
+  .field-redesign .field-result-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .field-redesign .field-result-card button {
+    width: 100%;
+  }
 }
 
 @media (hover: hover) {
@@ -115,17 +398,22 @@
   }
 }
 
-.field-redesign .field-card-top {
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.field-redesign .field-card-top strong {
+.field-redesign .field-card-title {
   min-width: 0;
-  font-size: 1.125rem;
+  font-size: var(--font-size-h2);
   line-height: 1.4;
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* T29-1、UDS-R31：狀態標籤一律在標題下方同一列。 */
+.field-redesign .field-card-badges,
+.field-redesign .field-detail-badges,
+.field-redesign .field-result-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
 }
 
 .field-redesign .field-card-item-summary {
@@ -158,25 +446,7 @@
   color: var(--color-link);
 }
 
-.field-redesign .field-notice {
-  border-color: var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-}
-
-.field-redesign .field-notice-error {
-  border-color: var(--color-status-danger-border);
-  background: var(--color-status-danger-bg);
-  color: var(--color-status-danger);
-}
-
-.field-redesign .field-notice p {
-  color: inherit;
-}
-
-.field-redesign .field-more,
-.field-redesign .field-inline-action {
+.field-redesign .field-more {
   width: 100%;
   min-height: 44px;
   margin-block: var(--space-4) var(--space-2);
@@ -190,11 +460,42 @@
   overflow-wrap: anywhere;
 }
 
-.field-redesign .field-detail-heading {
+.field-redesign .field-detail-hero[hidden],
+.field-redesign .field-action-panel[hidden] {
+  display: none;
+}
+
+.field-redesign .field-detail-hero.is-compact {
+  gap: var(--space-2);
+  margin-block: 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.field-redesign .field-detail-hero.is-compact .field-detail-project {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.field-redesign .field-detail-hero.is-compact .field-detail-heading h1 {
+  font-size: 1.125rem;
+}
+
+.field-redesign .field-detail-compact-meta {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.field-redesign .field-detail-hero.is-work-screen .field-detail-compact-meta {
+  display: none;
+}
+
+.field-redesign .field-detail-heading {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .field-redesign .field-detail-heading h1 {
@@ -206,7 +507,7 @@
 }
 
 .field-redesign .field-detail-project {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   color: var(--color-text-secondary);
   font-weight: 600;
 }
@@ -268,12 +569,14 @@
   color: var(--color-text-secondary);
 }
 
+/* P2：卡片內的項次不再套第二層面板，靠間距與 1px 細線分段。 */
 .field-redesign .field-detail-point {
   margin-block-start: var(--space-4);
-  padding: var(--space-4);
-  border-color: var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-muted);
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
 }
 
 .field-redesign .field-point-number {
@@ -310,6 +613,31 @@
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.field-redesign .field-action-panel[data-condensed='true'] {
+  margin: 0;
+}
+
+.field-redesign .field-action-panel[data-condensed='true'] .field-action-card {
+  padding: 0;
+}
+
+.field-redesign
+  .field-action-panel[data-condensed='true']
+  .field-start-ok:not(.is-compact) {
+  display: none;
+}
+
+.field-redesign
+  .field-action-panel[data-condensed='true']:not(
+    :has(.notice-error, .field-start-ok.is-compact)
+  ) {
+  display: none;
+}
+
+.field-redesign .field-action-panel:has(.field-action-card:empty) {
+  display: none;
 }
 
 .field-redesign .field-action-card {
@@ -362,20 +690,6 @@
 }
 
 @media (max-width: 600px) {
-  .field-redesign .field-scope {
-    width: 100%;
-  }
-
-  .field-redesign .field-filter {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .field-redesign .field-filter .field-filter-button {
-    padding-inline: var(--space-2);
-    white-space: normal;
-  }
-
   .field-redesign .field-task-card {
     padding: var(--space-4);
   }
@@ -401,5 +715,113 @@
 
   .field-redesign .field-action-panel .layout-confirmation-actions button {
     width: 100%;
+  }
+}
+
+/* 完成清單沿用次要按鈕 token，避免外層樣式蓋掉深色背景。 */
+.field-redesign .field-result-view {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.field-redesign .field-result-proxy {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-redesign
+  .field-result-options
+  button[aria-pressed='true']
+  .button-content::before {
+  margin-inline-end: var(--space-2);
+  content: '✓' / '';
+}
+
+/* 完成任務保留狀態競爭的錯誤處理，但空操作區不佔版面。 */
+.field-redesign .field-action-panel[hidden] {
+  display: none;
+}
+
+/* #1006：照片區有時在作答區外；重送列也須避開固定操作列。 */
+@media (max-width: 640px) {
+  .field-redesign .evidence-section [data-upload-id],
+  .field-redesign .evidence-section .evidence-actions button {
+    scroll-margin-block-end: calc(
+      var(--field-action-bar-tall-height) + env(safe-area-inset-bottom) +
+        var(--space-3)
+    );
+  }
+}
+
+/* B1 任務清單試點：沿用可點整列，層次交給邊框與間距。 */
+.field-redesign .field-task-card {
+  min-height: 72px;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* UDS-R34：選項按鈕組手機 48、電腦 44；選中有 ✓、2px 輪廓與粗體。 */
+@media (max-width: 40rem) {
+  .field-redesign .field-result-options button {
+    min-height: 48px;
+  }
+}
+
+/* T24-1：拍照與從相簿選擇只留一組，兩顆等寬並排。 */
+.evidence-capture-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: var(--space-2);
+}
+
+.field-redesign .field-result-photo-actions {
+  display: grid;
+}
+
+/* 項次清單的判定與徽章列貼在標題下方。 */
+.field-redesign .field-result-card .field-point-number {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.field-redesign .field-result-overviews h3 {
+  font-size: var(--font-size-h3);
+}
+
+.field-redesign .field-result-overviews h3 button {
+  justify-content: flex-start;
+}
+
+.field-redesign .field-result-problems li > span {
+  overflow-wrap: anywhere;
+}
+
+/* 詳情與列卡的容器一律 12px、1px 框、無陰影（UDS-R29）。 */
+.field-redesign .field-detail-hero,
+.field-redesign .field-action-card,
+.field-redesign .field-result-detail {
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+/* 左側具名返回（「返回項次清單」）在 360px 也不折行。 */
+@media (max-width: 40rem) {
+  .field-redesign
+    .field-result-actions.field-result-actions[data-bottom-bar][data-actions='2'] {
+    grid-template-columns: minmax(8.5rem, 1fr) minmax(0, 2fr);
+  }
+}
+
+/* 200% 放大（約 190px 寬）時兩顆改上下排，不把字擠成直排。 */
+@media (max-width: 20rem) {
+  .field-redesign .field-result-actions.field-result-actions[data-bottom-bar] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-redesign
+    .field-result-actions.field-result-actions[data-bottom-bar][data-actions='1'] {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

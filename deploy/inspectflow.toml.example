@@ -1,0 +1,33 @@
+# InspectFlow 使用單位設定檔（示範資料）
+# 這個檔案裡寫的所有內容，都當作「沒登入的人也看得到」。
+# 不要放密碼、金鑰、內部分機、VPN 資訊；專案、人員、公司資料也不放這裡。
+# 所有文字都要用雙引號包起來。修改後先執行部署前檢查，再重啟服務。
+schema_version = 1
+
+[identity]
+display_name = "示範公司"            # 顯示在登入頁與支援頁，最多 40 字
+# environment_label = "試用環境"     # 選填；非正式環境才填，正式環境請不要填
+site_code = "DEMO-01"               # 選填；現場代號，之後回報信會用到
+
+[branding]
+logo = "logo.png"                   # 選填；PNG／WebP／JPEG，放在這個資料夾
+# logo_dark = "logo-dark.png"       # 選填；深色主題專用，沒有就用白底板顯示 logo
+# logo_alt = "示範公司標誌"          # 選填；沒填就用顯示名稱
+
+# 以下會公開給「沒有登入」的人，請填職稱與共用信箱或總機，不要填個人手機。
+[[support.contacts]]
+title = "系統管理組"
+scope = "帳號與密碼、權限、加入專案"
+phone = "(02) 0000-0000 分機 101"   # 顯示用
+tel = "+886200000000,101"          # 撥號用：只能有 + 數字 逗號
+email = "it-admin@example.test"
+hours = "週一至週五 08:30–17:30（國定假日休息）"
+
+[[support.contacts]]
+title = "示範廠擴建工程 專案窗口"
+scope = "任務派工、現場操作與查核流程"
+phone = "(02) 0000-0000 分機 205"
+tel = "+886200000000,205"
+email = "site-office@example.test"
+hours = "週一至週六 07:30–17:00"
+note = "現場緊急狀況請直接來電"

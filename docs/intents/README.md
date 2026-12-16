@@ -25,10 +25,10 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | [01-overview.md](01-overview.md) | InspectFlow 要解決什麼、服務誰、第一階段做到哪、整體架構長怎樣。 |
 | [02-principles.md](02-principles.md) | 每次改動都要對照檢查的設計原則（PR-xx）。 |
 | [03-decisions-and-stack.md](03-decisions-and-stack.md) | 關鍵決策（KD-xx）與技術棧選型。 |
-| [04-glossary.md](04-glossary.md) | 名詞對照：中文說法 ↔ 系統實體名。 |
+| [04-glossary.md](04-glossary.md) | 畫面、手冊與規格共用的用詞表，以及中文名詞與系統實體的對照。 |
 | [05-open-questions.md](05-open-questions.md) | 仍待決議的議題（OQ-xx）、來源矛盾／缺漏（G-xx）與開工門檻。 |
 | [06-versioning-and-milestone-governance.md](06-versioning-and-milestone-governance.md) | InspectFlow 的版本號、GitHub Milestone 規則，以及 Issue／PR 的版本歸屬判斷。 |
-| [07-permission-model.md](07-permission-model.md) | 兩層權限模型：模組怎麼分工、判斷順序、導覽可見性與帳號設定、預建角色與成員指派、外部協作人員、開專案流程、權限表、新模組接入規則與委派。 |
+| [07-permission-model.md](07-permission-model.md) | 以專案為中心的模型：四個固定角色、三種管理權、成員與公司、生命週期、導覽與一次切換。 |
 
 ## 任務 → 要讀的條目
 
@@ -43,10 +43,10 @@ InspectFlow 管理規劃、現場查核、證據與正式報告。本目錄整�
 | 選或換技術棧套件 | [03-decisions-and-stack.md](03-decisions-and-stack.md) |
 | 命名或名詞問題 | [04-glossary.md](04-glossary.md)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 設計或凍結資料模型、API 契約 | [05-open-questions.md 開工門檻](05-open-questions.md#gate)、[KD-75](03-decisions-and-stack.md#kd-75) |
-| 部署／上線流程 | [PR-13](02-principles.md#pr-13)、[PR-14](02-principles.md#pr-14)、[KD-09](03-decisions-and-stack.md#kd-09)、[OQ-18](05-open-questions.md#oq-18) |
+| 部署／上線流程 | [PR-13](02-principles.md#pr-13)、[PR-14](02-principles.md#pr-14)、[KD-09](03-decisions-and-stack.md#kd-09)、[KD-77](03-decisions-and-stack.md#kd-77)、[OQ-18](05-open-questions.md#oq-18) |
 | 計畫預定查完日、查核逾期及改期軌跡 | [KD-74](03-decisions-and-stack.md#kd-74) |
-| 公司資料與通用性 | [KD-73](03-decisions-and-stack.md#kd-73) |
-| 人員、角色與權限相關功能 | [07-permission-model.md](07-permission-model.md)、[PR-18](02-principles.md#pr-18)、[KD-17](03-decisions-and-stack.md#kd-17)、[KD-19](03-decisions-and-stack.md#kd-19)～[KD-29](03-decisions-and-stack.md#kd-29)、[KD-43](03-decisions-and-stack.md#kd-43)～[KD-46](03-decisions-and-stack.md#kd-46)、[KD-69](03-decisions-and-stack.md#kd-69)、[KD-71](03-decisions-and-stack.md#kd-71) |
+| 公司資料與通用性、使用單位部署設定（名稱、Logo、支援窗口） | [KD-73](03-decisions-and-stack.md#kd-73)、[KD-77](03-decisions-and-stack.md#kd-77) |
+| 人員、角色與權限相關功能 | [07-permission-model.md](07-permission-model.md)、[PR-18](02-principles.md#pr-18)、[KD-17](03-decisions-and-stack.md#kd-17)、[KD-19](03-decisions-and-stack.md#kd-19)～[KD-29](03-decisions-and-stack.md#kd-29)、[KD-43](03-decisions-and-stack.md#kd-43)～[KD-46](03-decisions-and-stack.md#kd-46)、[KD-78](03-decisions-and-stack.md#kd-78)、[KD-71](03-decisions-and-stack.md#kd-71) |
 | 登入、登入狀態與密碼 | [KD-21](03-decisions-and-stack.md#kd-21)、[KD-30](03-decisions-and-stack.md#kd-30)、[KD-31](03-decisions-and-stack.md#kd-31)、[KD-43](03-decisions-and-stack.md#kd-43)、[KD-45](03-decisions-and-stack.md#kd-45)、[認證與授權](03-decisions-and-stack.md#stack-auth) |
 | 遇到看似矛盾或未定案的地方 | [05-open-questions.md](05-open-questions.md) |
 

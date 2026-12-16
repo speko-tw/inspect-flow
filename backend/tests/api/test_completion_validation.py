@@ -6,7 +6,12 @@ import pytest
 from sqlalchemy import select
 
 from app.api.errors import ErrorCode
-from app.models import InspectionPlan, InspectionResult, InspectionTask
+from app.models import (
+    InspectionPlan,
+    InspectionResult,
+    InspectionTask,
+    ProjectMember,
+)
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
 
@@ -20,6 +25,18 @@ def _check(world):
 def _complete(world, body=None):
     return world["field"].post(
         f"/api/v1/inspection-tasks/{world['task_id']}:complete", json=body
+    )
+
+
+def _member_id(db, project, user):
+    """取得使用者在專案中的 ProjectMember id（代登身分鍵）。"""
+    return str(
+        db.scalar(
+            select(ProjectMember.id).where(
+                ProjectMember.project_id == project.id,
+                ProjectMember.user_id == user.id,
+            )
+        )
     )
 
 
@@ -197,46 +214,147 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
 
 
 @pytest.mark.parametrize(
-    ("body", "code", "field_code"),
+    ("body", "code", "path", "field_code"),
     [
         (
             {"proxy_entry": True},
             ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_identity_type",
             "required",
         ),
         (
-            {"proxy_entry": True, "actual_inspector": " \t "},
+            {"proxy_entry": True, "actual_inspector": "王工"},
             ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_identity_type",
             "required",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector",
+            "required",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": " \t ",
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector",
+            "required",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": "x" * 101,
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector",
+            "too_long",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": "x\x00y",
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector",
+            "invalid",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": "王工",
+                "actual_inspector_identity_type": "EXTERNAL",
+                "actual_inspector_project_member_id": str(uuid4()),
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_project_member_id",
+            "invalid",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": "王工",
+                "actual_inspector_identity_type": "GUEST",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_identity_type",
+            "invalid",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "PROJECT_MEMBER",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_project_member_id",
+            "required",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "PROJECT_MEMBER",
+                "actual_inspector_project_member_id": "not-a-uuid",
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_project_member_id",
+            "invalid",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "PROJECT_MEMBER",
+                "actual_inspector_project_member_id": str(uuid4()),
+            },
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_project_member_id",
+            "invalid",
         ),
         (
             {"actual_inspector": "someone"},
             ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector",
             "invalid",
         ),
         (
-            {"proxy_entry": True, "actual_inspector": "x" * 101},
+            {"actual_inspector_identity_type": "EXTERNAL"},
             ErrorCode.INSPECTION_RESULT_INVALID.value,
-            "too_long",
-        ),
-        (
-            {"proxy_entry": True, "actual_inspector": "x\x00y"},
-            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_identity_type",
             "invalid",
         ),
         (
-            {"proxy_entry": True, "actual_inspector": "x" * 401},
+            {"actual_inspector_project_member_id": str(uuid4())},
+            ErrorCode.INSPECTION_RESULT_INVALID.value,
+            "/actual_inspector_project_member_id",
+            "invalid",
+        ),
+        (
+            {
+                "proxy_entry": True,
+                "actual_inspector": "x" * 401,
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
             ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            None,
             None,
         ),
         (
             {"all_points_satisfied": True},
             ErrorCode.REQUEST_VALIDATION_FAILED.value,
             None,
+            None,
         ),
         (
             {"proxy_entry": 1},
             ErrorCode.REQUEST_VALIDATION_FAILED.value,
+            None,
             None,
         ),
     ],
@@ -246,6 +364,7 @@ def test_proxy_errors_do_not_complete(
     make_client,
     body,
     code,
+    path,
     field_code,
 ):
     world = _result_world(db_session, make_client)
@@ -254,16 +373,143 @@ def test_proxy_errors_do_not_complete(
     assert response.json()["error"]["code"] == code
     if field_code:
         assert {
-            "path": "/actual_inspector",
+            "path": path,
             "code": "field." + field_code,
         } in response.json()["error"]["fields"]
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by_snapshot is None
+    assert not task.proxy_entry
+    assert task.actual_inspector is None
+    assert task.actual_inspector_identity_type is None
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
-def test_proxy_success_normalizes_and_records_submitter(
+def test_proxy_member_from_another_project_or_inactive_is_rejected(
+    db_session,
+    make_client,
+):
+    from app.models import Project
+
+    world = _result_world(db_session, make_client)
+    admin = world["admin_user"]
+    other = Project(
+        project_code="PLAN-API-OTHER",
+        name="另一個專案",
+        client_name="示範業主",
+        site_location="示範工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(other)
+    db_session.flush()
+    foreign = ProjectMember(
+        project_id=other.id,
+        user_id=world["field_user_two"].id,
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(foreign)
+    db_session.commit()
+    body = {
+        "proxy_entry": True,
+        "actual_inspector_identity_type": "PROJECT_MEMBER",
+    }
+    for member_id in (
+        str(foreign.id),
+        _member_id(db_session, world["project"], world["field_user_two"]),
+    ):
+        if member_id != str(foreign.id):
+            world["field_user_two"].is_active = False
+            db_session.commit()
+        response = _complete(
+            world, {**body, "actual_inspector_project_member_id": member_id}
+        )
+        assert response.status_code == 422, response.text
+        assert {
+            "path": "/actual_inspector_project_member_id",
+            "code": "field.invalid",
+        } in response.json()["error"]["fields"]
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.status == "IN_PROGRESS"
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
+
+
+def test_inspector_candidates_list_active_members_with_minimal_fields(
+    db_session, make_client
+):
+    """CMV-AC36：現場以專用端點取得可選的實際檢查人。"""
+    world = _result_world(db_session, make_client)
+    url = f"/api/v1/inspection-tasks/{world['task_id']}/inspector-candidates"
+    response = world["field"].get(url)
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert set(response.json()) == {"items"}
+    assert all(set(i) == {"project_member_id", "name"} for i in items)
+    members = db_session.scalars(
+        select(ProjectMember).where(
+            ProjectMember.project_id == world["project"].id
+        )
+    ).all()
+    assert {i["project_member_id"] for i in items} == {
+        str(m.id) for m in members
+    }
+    names = [i["name"] for i in items]
+    assert names == sorted(names)
+    # 候選的鍵可直接拿去代登，姓名由後端帶入。
+    chosen = next(
+        i
+        for i in items
+        if i["project_member_id"]
+        == _member_id(db_session, world["project"], world["field_user_two"])
+    )
+    assert chosen["name"] == world["field_user_two"].name_zh
+    # 停用的成員不列出，也不能被選為代登人。
+    world["field_user_two"].is_active = False
+    db_session.commit()
+    after = world["field"].get(url).json()["items"]
+    assert chosen["project_member_id"] not in {
+        i["project_member_id"] for i in after
+    }
+    assert len(after) == len(items) - 1
+
+
+def test_inspector_candidates_access_matrix(db_session, make_client):
+    world = _result_world(db_session, make_client)
+    url = f"/api/v1/inspection-tasks/{world['task_id']}/inspector-candidates"
+    assert world["admin"].get(url).status_code == 200
+    # 有專案成員身分但沒有 inspection_task.inspect。
+    assert world["reader"].get(url).status_code == 403
+    # 非本專案成員不得探測任務是否存在。
+    assert world["outsider"].get(url).status_code == 404
+    missing = f"/api/v1/inspection-tasks/{uuid4()}/inspector-candidates"
+    assert world["field"].get(missing).status_code == 404
+
+
+def test_proxy_member_name_must_match_the_member(db_session, make_client):
+    world = _result_world(db_session, make_client)
+    response = _complete(
+        world,
+        {
+            "proxy_entry": True,
+            "actual_inspector": "別人",
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": _member_id(
+                db_session, world["project"], world["field_user_two"]
+            ),
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert {"path": "/actual_inspector", "code": "field.invalid"} in (
+        response.json()["error"]["fields"]
+    )
+
+
+def test_proxy_external_success_normalizes_and_records_submitter(
     db_session,
     make_client,
     monkeypatch,
@@ -273,14 +519,71 @@ def test_proxy_success_normalizes_and_records_submitter(
     _ready(world, monkeypatch, tmp_path)
     response = _complete(
         world,
-        {"proxy_entry": True, "actual_inspector": "  " + "王" * 100 + "  "},
+        {
+            "proxy_entry": True,
+            "actual_inspector": "  " + "王" * 100 + "  ",
+            "actual_inspector_identity_type": "EXTERNAL",
+        },
     )
     assert response.status_code == 200, response.text
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.proxy_entry is True
     assert task.actual_inspector == "王" * 100
+    assert task.actual_inspector_identity_type == "EXTERNAL"
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
     assert task.completed_by == world["field_user"].id
+
+
+def test_proxy_member_success_takes_name_from_member(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    member_user = world["field_user_two"]
+    member_user.name_zh = "  王小明  "
+    db_session.commit()
+    member_id = _member_id(db_session, world["project"], member_user)
+    response = _complete(
+        world,
+        {
+            "proxy_entry": True,
+            "actual_inspector_identity_type": "PROJECT_MEMBER",
+            "actual_inspector_project_member_id": member_id,
+        },
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.proxy_entry is True
+    assert task.actual_inspector == "王小明"
+    assert task.actual_inspector_identity_type == "PROJECT_MEMBER"
+    assert str(task.actual_inspector_project_member_id) == member_id
+    assert task.actual_inspector_user_id == member_user.id
+    assert task.completed_by == world["field_user"].id
+
+
+def test_non_proxy_completion_stores_no_proxy_identity(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    response = _complete(world)
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    task = db_session.get(InspectionTask, UUID(world["task_id"]))
+    assert task.proxy_entry is False
+    assert task.actual_inspector is None
+    assert task.actual_inspector_identity_type is None
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 def test_all_photo_and_reinspection_problems_are_returned(
@@ -315,15 +618,17 @@ def test_defensive_matrix_revalidates_current_snapshot(
 
     world = _result_world(db_session, make_client)
     assert _put(world, {"outcome": "PASS"}).status_code == 201
-    _measurement_fields(db_session, world)
+    fields = _measurement_fields(db_session, world)
     problems = _check(world).json()["problems"]
-    assert {
-        "item_id": str(world["task_item"].id),
-        "point_id": str(world["points"][0].source_point_id),
-        "kind": "result_invalid",
-        "field": "/measurements",
-        "reason": "field.required",
-    } in problems
+    for field in fields:
+        assert {
+            "item_id": str(world["task_item"].id),
+            "point_id": str(world["points"][0].source_point_id),
+            "kind": "result_invalid",
+            "field": "/measurements",
+            "reason": "field.required",
+            "measurement_field_id": str(field.source_field_id),
+        } in problems
     failed = _complete(world)
     assert failed.status_code == 422, failed.text
     assert failed.json()["error"]["details"]["problems"] == problems
@@ -511,13 +816,23 @@ def test_failure_during_completion_rolls_back_all_metadata(
 
     monkeypatch.setattr(inspection_planning, "_refresh_plan_status", fail)
     with pytest.raises(RuntimeError, match="completion rollback probe"):
-        _complete(world, {"proxy_entry": True, "actual_inspector": "王工"})
+        _complete(
+            world,
+            {
+                "proxy_entry": True,
+                "actual_inspector": "王工",
+                "actual_inspector_identity_type": "EXTERNAL",
+            },
+        )
     db_session.expire_all()
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
     assert task.completed_by_snapshot is task.actual_inspector is None
     assert not task.proxy_entry
+    assert task.actual_inspector_identity_type is None
+    assert task.actual_inspector_project_member_id is None
+    assert task.actual_inspector_user_id is None
 
 
 @pytest.mark.parametrize("excluded", ["overview", "deleted", "voided"])
@@ -807,3 +1122,103 @@ def test_generic_patch_cannot_complete_task(db_session, make_client):
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     assert task.status == "IN_PROGRESS"
     assert task.completed_by is task.completed_at is None
+
+
+@pytest.mark.parametrize("mode", ["self", "member", "external"])
+def test_field_detail_exposes_completion_identity_snapshots(
+    db_session, make_client, monkeypatch, tmp_path, mode
+):
+    """#1004：完成資訊回讀不可由作答者或成員改名後資料推測。"""
+    world = _result_world(db_session, make_client)
+    _ready(world, monkeypatch, tmp_path)
+    path = f"/api/v1/field/inspection-tasks/{world['task_id']}"
+    before = world["field"].get(path).json()
+    assert before["completed_by"] is None
+    assert before["actual_inspector"] is None
+    assert before["proxy_entry"] is False
+    actor = world["field_user"]
+    inspector = world["field_user_two"]
+    original_name = actor.name_zh
+    expected_inspector = original_name
+    body = {"proxy_entry": mode != "self"}
+    if mode == "member":
+        body.update(
+            actual_inspector_identity_type="PROJECT_MEMBER",
+            actual_inspector_project_member_id=_member_id(
+                db_session, world["project"], inspector
+            ),
+        )
+        expected_inspector = inspector.name_zh
+    elif mode == "external":
+        body.update(
+            actual_inspector_identity_type="EXTERNAL",
+            actual_inspector="外部檢查王工",
+        )
+        expected_inspector = "外部檢查王工"
+    response = _complete(world, body)
+    assert response.status_code == 200, response.text
+    actor.name_zh = "完成者已改名"
+    inspector.name_zh = "代登成員已改名"
+    db_session.commit()
+    detail = world["field"].get(path)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data["completed_by"] == {"name_zh": original_name, "is_me": True}
+    assert data["actual_inspector"] == expected_inspector
+    assert data["proxy_entry"] is (mode != "self")
+    other = world["field_two"].get(path)
+    assert other.status_code == 200, other.text
+    assert other.json()["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": False,
+    }
+
+
+def test_precheck_maps_stored_measurements_to_display_field_ids(
+    db_session, make_client
+):
+    """預檢索引沿用已存列，欄位 id 不受畫面排序影響。"""
+    from app.models import ResultMeasurement
+    from tests.api.test_results_write import _measurement_fields
+
+    world = _result_world(db_session, make_client)
+    fields = _measurement_fields(db_session, world)
+    stored_order = sorted(fields, key=lambda field: field.source_field_id)
+    for index, field in enumerate(reversed(stored_order)):
+        field.sort_order = index
+    db_session.commit()
+    response = _put(
+        world,
+        {
+            "outcome": "PASS",
+            "measurements": [
+                {
+                    "field_id": str(f.source_field_id),
+                    "value": "1.2" if f.field_type == "number" else "text",
+                }
+                for f in fields
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    numeric = fields[0]
+    row = db_session.scalar(
+        select(ResultMeasurement).where(
+            ResultMeasurement.source_field_id == numeric.source_field_id
+        )
+    )
+    row.value = "bad-number"
+    db_session.commit()
+    problems = _check(world).json()["problems"]
+    index = stored_order.index(numeric)
+    assert index != numeric.sort_order
+    expected = {
+        "item_id": str(world["task_item"].id),
+        "point_id": str(world["points"][0].source_point_id),
+        "kind": "result_invalid",
+        "field": f"/measurements/{index}/value",
+        "reason": "field.invalid",
+        "measurement_field_id": str(numeric.source_field_id),
+    }
+    assert expected in problems
+    assert _complete(world).json()["error"]["details"]["problems"] == problems

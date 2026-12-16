@@ -277,7 +277,7 @@ class TemplateEvidenceRequirement(AuditMixin, TimestampedBase):
 
 
 class ProjectInspectionItem(AuditMixin, TimestampedBase):
-    """Minimum project-owned snapshot of one applied template item."""
+    """專案自有項目；得由範本複製或依 IP-R34 直接建立。"""
 
     __tablename__ = "project_inspection_items"
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -287,10 +287,10 @@ class ProjectInspectionItem(AuditMixin, TimestampedBase):
     title: Mapped[str] = mapped_column(String, nullable=False)
     instruction: Mapped[str] = mapped_column(String, nullable=False)
     # TPL-R08：存套用當下的名稱；來源日後改名或刪除都不得改寫此快照。
-    source_template_name: Mapped[str] = mapped_column(String, nullable=False)
+    source_template_name: Mapped[str | None] = mapped_column(String)
     source_category_name: Mapped[str | None] = mapped_column(String)
     source_system_name: Mapped[str | None] = mapped_column(String)
-    applied_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # IP-R23：停用僅影響新任務選用，不更動任何既有快照。
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()

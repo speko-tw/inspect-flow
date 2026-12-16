@@ -61,6 +61,8 @@ export interface FieldPhoto {
   caption: string | null
   captured_at: string | null
   uploaded_at: string
+  /** FIELD 內容的不透明版本；舊回應可省略。 */
+  image_version?: string
   uploaded_by: { name_zh: string | null; is_me: boolean }
   capture_source: CaptureSource | null
   width: number
@@ -95,6 +97,12 @@ export interface CoverageItem {
 export interface Coverage {
   items: CoverageItem[]
   all_points_satisfied: boolean
+}
+
+/** 目前工作畫面要顯示的照片範圍；null pointId 表示項目總覽照。 */
+export interface PhotoManagementScope {
+  itemId: string
+  pointId: string | null
 }
 
 /** 上傳一張現場版所需的內容（FEV-R06、FEV-R07 的請求欄位）。 */
