@@ -1558,6 +1558,7 @@ def test_batch_and_password_reset_reject_self_without_changes(
     client, _ = admin_client
     actor = create_root_user_with_company(db_session, "SELF414")
     actor.is_admin = True
+    db_session.flush()
     other = create_root_user_with_company(db_session, "OTHER414")
     _, token = create_session(db_session, actor)
     db_session.commit()

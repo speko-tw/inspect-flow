@@ -364,6 +364,8 @@ class TestDomAc45BackfillOnExistingData:
             "updated_at",
             "created_by",
             "updated_by",
+            "deleted_at",
+            "has_ever_been_referenced",
         }
         report_profile_columns = {
             "report_name",

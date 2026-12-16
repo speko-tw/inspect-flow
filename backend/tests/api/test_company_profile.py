@@ -37,6 +37,7 @@ def upload_logo(client, path, content):
 def company_api(db_session, make_client, tmp_path, monkeypatch):
     admin = create_root_user_with_company(db_session, "DEMO873ADMIN")
     admin.is_admin = True
+    db_session.flush()
     _, token = create_session(db_session, admin)
     db_session.commit()
     client = make_client()

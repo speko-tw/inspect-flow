@@ -26,6 +26,8 @@ from app.services.access_summary import summarize_access
 from app.services.permissions import calculate_effective_access
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
 _PARENT_REVISION = "6eaaafbe0ef2"

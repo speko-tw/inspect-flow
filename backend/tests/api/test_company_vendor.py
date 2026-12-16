@@ -23,6 +23,7 @@ from tests.db.conftest import create_root_user_with_company
 def vendor_api(db_session, make_client):
     admin = create_root_user_with_company(db_session, "DEMO1034ADMIN")
     admin.is_admin = True
+    db_session.flush()
     _, token = create_session(db_session, admin)
     db_session.commit()
     client = make_client()

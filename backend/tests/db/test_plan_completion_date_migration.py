@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,8 @@ from app.models import (
 )
 from tests.db.conftest import create_root_user_with_company
 from tests.db.test_migrations import _alembic_config
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
 
 def test_plan_date_round_trip_preserves_children(db_url):

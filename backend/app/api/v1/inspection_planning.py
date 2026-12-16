@@ -548,9 +548,24 @@ def _field_task_summary(
     if assignee is not None and result["suggested_assignee"] is not None:
         result["suggested_assignee"]["is_me"] = assignee.id == viewer_id
     starter = db.get(User, task.started_by) if task.started_by else None
-    result["started_by"] = (
-        {"name_zh": starter.name_zh, "is_me": starter.id == viewer_id}
+    started_name = (
+        task.started_by_snapshot.get("name_zh")
+        if task.started_by_snapshot
+        else starter.name_zh
         if starter
+        else None
+    )
+    result["started_by"] = (
+        {
+            "name_zh": started_name,
+            "is_me": task.started_by == viewer_id,
+            "name_source": (
+                task.started_by_snapshot.get("source")
+                if task.started_by_snapshot
+                else None
+            ),
+        }
+        if task.started_by and started_name is not None
         else None
     )
     # CMV-R22：完成者使用完成當下快照；不能由作答者或改名後資料推測。
@@ -564,7 +579,15 @@ def _field_task_summary(
     )
     completed = task.status == "COMPLETED"
     result["completed_by"] = (
-        {"name_zh": name, "is_me": task.completed_by == viewer_id}
+        {
+            "name_zh": name,
+            "is_me": task.completed_by == viewer_id,
+            "name_source": (
+                task.completed_by_snapshot.get("name_source")
+                if task.completed_by_snapshot
+                else None
+            ),
+        }
         if completed and task.completed_by
         else None
     )
@@ -1747,10 +1770,17 @@ def get_task(task_id: UUID, db: Session = _db_dependency):
         result[field] = (
             {"id": person.id, "name_zh": person.name_zh} if person else None
         )
+    if task.started_by and task.started_by_snapshot:
+        result["started_by_user"] = {
+            "id": task.started_by,
+            "name_zh": task.started_by_snapshot["name_zh"],
+            "name_source": task.started_by_snapshot["source"],
+        }
     if task.completed_by and task.completed_by_snapshot:
         result["completed_by_user"] = {
             "id": task.completed_by,
             "name_zh": task.completed_by_snapshot["name_zh"],
+            "name_source": task.completed_by_snapshot.get("name_source"),
         }
     return result
 

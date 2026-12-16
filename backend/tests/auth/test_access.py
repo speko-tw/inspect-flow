@@ -589,6 +589,37 @@ def test_aut_ac20_admin_required(
     assert calls["admin"] == 1
 
 
+def test_p2_people_manager_can_list_people_but_cannot_see_admin(
+    db_session: Session,
+    probe_client: tuple[TestClient, dict[str, int]],
+) -> None:
+    """驗證 P2 人員管理權只開一般名冊，不暴露 Admin 帳號。"""
+    client, _ = probe_client
+    manager = make_local_user(db_session, "E9290")
+    manager.can_manage_people = True
+    admin = _make_admin_user(db_session, "E9291")
+    ordinary = make_local_user(db_session, "E9292")
+    db_session.flush()
+
+    token = _login(client, manager)
+    response = client.get(
+        "/api/v1/users", cookies={SESSION_COOKIE_NAME: token}
+    )
+
+    assert response.status_code == 200
+    user_ids = {item["id"] for item in response.json()["items"]}
+    assert str(manager.id) in user_ids
+    assert str(ordinary.id) in user_ids
+    assert str(admin.id) not in user_ids
+    assert (
+        client.get(
+            f"/api/v1/users/{admin.id}",
+            cookies={SESSION_COOKIE_NAME: token},
+        ).status_code
+        == 404
+    )
+
+
 # -- AUT-AC21 ----------------------------------------------------------
 
 

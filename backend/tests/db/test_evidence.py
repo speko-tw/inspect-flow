@@ -17,7 +17,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from alembic import command
 from app.cli.check_evidence_storage import orphan_keys
@@ -181,11 +181,17 @@ def test_upgrade_downgrade_preserves_existing_rows(db_url):
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(Evidence)) == 0
         # 查原有 users，證明升級不只是在空資料庫上成功。
-        assert session.get(User, user_id) is not None
+        assert (
+            session.get(User, user_id, options=[load_only(User.id)])
+            is not None
+        )
     command.downgrade(cfg, _PARENT)
     assert set(inspect(engine).get_table_names()) == before
     with Session(engine) as session:
-        assert session.get(User, user_id) is not None
+        assert (
+            session.get(User, user_id, options=[load_only(User.id)])
+            is not None
+        )
     command.upgrade(cfg, "head")
     assert _TABLES <= set(inspect(engine).get_table_names())
     engine.dispose()

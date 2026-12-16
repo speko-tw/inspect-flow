@@ -34,6 +34,7 @@ from app.auth.sessions import delete_all_sessions_for_user
 from app.models import User, UserPassword
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
+from app.services.users import DeletedAccountError, lock_user_for_mutation
 
 
 class PasswordLengthError(ValueError):
@@ -89,6 +90,10 @@ def set_password(
             f"{MIN_PASSWORD_LENGTH} and {MAX_PASSWORD_LENGTH} "
             "Unicode code points, inclusive (AUT-R04)"
         )
+
+    user = lock_user_for_mutation(session, user)
+    if user.deleted_at is not None:
+        raise DeletedAccountError
 
     operator = (
         session.scalars(select(User).where(User.is_system.is_(True))).one()

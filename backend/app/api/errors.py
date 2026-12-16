@@ -172,6 +172,10 @@ class ErrorCode(DescribedStrEnum):
         "user.last_admin",
         "The last active administrator cannot be removed.",
     )
+    USER_DELETE_BLOCKED = (
+        "user.delete_blocked",
+        "The account cannot be deleted in its current state.",
+    )
     USER_REACTIVATION_REQUIRED = (
         "user.reactivation_required",
         "Use the restore workflow to reactivate this account.",
@@ -203,6 +207,10 @@ class ErrorCode(DescribedStrEnum):
     USER_EMPLOYEE_NO_CONFLICT = (
         "user.employee_no_conflict",
         "The employee number is already in use at this company.",
+    )
+    COMPANY_DELETE_BLOCKED = (
+        "company.delete_blocked",
+        "The company cannot be deleted in its current state.",
     )
     COMPANY_NAME_CONFLICT = (
         "company.name_conflict",

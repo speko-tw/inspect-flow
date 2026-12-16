@@ -357,6 +357,7 @@ def complete_task(
     )
     task.completed_by_snapshot = {
         "name_zh": operator.name_zh,
+        "name_source": "event_time",
         "company_name": company.name if company else None,
         "department": operator.department,
         "is_external_collaborator": operator.is_external_collaborator,

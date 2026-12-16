@@ -2608,11 +2608,13 @@ def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
     assert mine.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": True,
+        "name_source": "event_time",
     }
     theirs = world["field_two"].get(url)
     assert theirs.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": False,
+        "name_source": "event_time",
     }
     # Names only: no account name, e-mail or user id leaks through.
     for leaked in (starter.username, str(starter.id), str(other.id)):
