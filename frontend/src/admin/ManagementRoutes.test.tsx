@@ -14,6 +14,11 @@ const user: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: {
+    people: false,
+    all_projects: false,
+    templates: false,
+  },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -60,12 +65,25 @@ function Probe() {
     </>
   )
 }
-function mount(path: string, admin = true, history?: string[]) {
+function mount(
+  path: string,
+  admin = true,
+  history?: string[],
+  peopleManager = false,
+) {
   return render(
     <DataMemoryRouter initialEntries={history ?? [path]}>
       <CurrentUserProvider
         value={{
-          user: { ...user, is_admin: admin },
+          user: {
+            ...user,
+            is_admin: admin,
+            management_rights: {
+              people: peopleManager,
+              all_projects: false,
+              templates: false,
+            },
+          },
           clear: vi.fn(),
         }}
       >
@@ -75,6 +93,36 @@ function mount(path: string, admin = true, history?: string[]) {
     </DataMemoryRouter>,
   )
 }
+
+describe('P2 人員管理路由', () => {
+  it('people manager 可進清單與新增表單，一般使用者直開會被拒絕', async () => {
+    mount('/accounts/new', false, undefined, true)
+    expect(
+      await screen.findByRole('heading', { name: '新增人員', level: 1 }),
+    ).toBeVisible()
+    expect(screen.getByRole('textbox', { name: '帳號名稱' })).toBeVisible()
+  })
+
+  it('一般使用者直開人員清單會被拒絕', async () => {
+    mount('/accounts', false)
+    expect(await screen.findByText('你沒有使用這個頁面的權限')).toBeVisible()
+  })
+
+  it.each([
+    ['/companies', '公司管理'],
+    ['/companies/new', '新增公司'],
+    ['/companies/c1', '甲公司'],
+  ])('people manager 可由 MemberAdminShell 直開 %s', async (path, heading) => {
+    const api = backend()
+    mount(path, false, undefined, true)
+    expect(await screen.findByRole('heading', { name: heading })).toBeVisible()
+    if (path === '/companies')
+      expect(api.fetcher).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/companies'),
+        expect.any(Object),
+      )
+  })
+})
 function backend() {
   const companies = [
     { id: 'c1', name: '甲公司', is_active: true },
@@ -164,6 +212,9 @@ function backend() {
       if (companySubResource) return companySubResource
       if (path.endsWith('/active-users')) {
         return Response.json({ users: [], count: 0 })
+      }
+      if (/^\/companies\/[^/]+\/users$/.test(path)) {
+        return Response.json({ items: [] })
       }
       const company = companies.find(
         (item) =>

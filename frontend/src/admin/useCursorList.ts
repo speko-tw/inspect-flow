@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ListPageOptions, Page } from './api'
 
-type FetchPage<T> = (params: ListPageOptions) => Promise<Page<T>>
+type FetchPage<T, TPage extends Page<T>> = (
+  params: ListPageOptions,
+) => Promise<Page<T> & TPage>
 type ErrorMessage = (error: unknown) => string
 
 /**
@@ -16,13 +18,16 @@ type ErrorMessage = (error: unknown) => string
  * @param getErrorMessage 把請求失敗轉成給使用者看的訊息。
  * @param initialQueryValue 只在第一次 render 初始化搜尋字串。
  */
-export function useCursorList<T>(
-  fetchPage: FetchPage<T>,
+export function useCursorList<T, TPage extends Page<T> = Page<T>>(
+  fetchPage: FetchPage<T, TPage>,
   getErrorMessage: ErrorMessage,
   initialQueryValue = '',
+  filters: Omit<ListPageOptions, 'q' | 'cursor' | 'limit'> = {},
 ) {
   const [initialQuery] = useState(initialQueryValue)
+  const filtersRef = useRef(filters)
   const [items, setItems] = useState<T[]>([])
+  const [pageResponse, setPageResponse] = useState<TPage | null>(null)
   const [query, setQuery] = useState(initialQuery)
   const [appliedQuery, setAppliedQuery] = useState(initialQuery)
   const [error, setError] = useState('')
@@ -41,18 +46,28 @@ export function useCursorList<T>(
   } | null>(null)
   const searchToken = useRef(0)
 
+  useEffect(() => {
+    filtersRef.current = filters
+  }, [filters])
+
   const loadFirstPage = useCallback(
     async (search: string) => {
       const id = ++requestId.current
       setError('')
       setItems([])
+      setPageResponse(null)
       setNextCursor(null)
       setLoadingMore(false)
       setLoading(true)
       try {
-        const page = await fetchPage({ q: search, limit: 50 })
+        const page = await fetchPage({
+          ...filtersRef.current,
+          q: search,
+          limit: 50,
+        })
         if (id === requestId.current) {
           setItems(page.items)
+          setPageResponse(page)
           setNextCursor(page.next_cursor)
         }
       } catch (caught) {
@@ -110,12 +125,14 @@ export function useCursorList<T>(
     setError('')
     try {
       const page = await fetchPage({
+        ...filtersRef.current,
         q: appliedQuery,
         cursor,
         limit: 50,
       })
       if (id === requestId.current) {
         setItems((current) => [...current, ...page.items])
+        setPageResponse(page)
         setNextCursor(page.next_cursor)
       }
     } catch (caught) {
@@ -134,6 +151,7 @@ export function useCursorList<T>(
 
   return {
     items,
+    pageResponse,
     query,
     setQuery,
     appliedQuery,

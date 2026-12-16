@@ -1,4 +1,4 @@
-// 登入、變更密碼、收回自己的管理者權限後的導向（#284 第 1～3 項）。
+// 登入、變更密碼與 session 重新驗證後的導向（#284）。
 // 用完整的 `App` 與路由驗證，後端以 fetch 替身模擬。
 
 import {
@@ -261,6 +261,7 @@ function stubBackend(
           employee_no: null,
           auth_source: 'local',
           is_active: true,
+          deleted_at: null,
           is_admin: backend.me?.is_admin ?? false,
           is_system: false,
         })
@@ -280,17 +281,14 @@ function stubBackend(
               employee_no: null,
               auth_source: 'local',
               is_active: true,
+              deleted_at: null,
               is_admin: backend.me?.is_admin ?? false,
               is_system: false,
             },
           ],
           next_cursor: null,
+          counts: { all: 1, active: 1, inactive: 0, deleted: 0 },
         })
-      }
-      if (url.endsWith(`/users/${ADMIN.id}/admin`) && method === 'PUT') {
-        // 收回後，列表與目前使用者 API 都不再是管理者。
-        backend.me = { ...MEMBER }
-        return Response.json({})
       }
       if (url.includes('/field/inspection-tasks?')) {
         if (
@@ -851,130 +849,49 @@ describe('出路與 404（#480）', () => {
   })
 })
 
-describe('收回自己的管理者權限（#284 第 2、3 項）', () => {
-  async function openOwnAdminAction() {
-    const accountLink = await screen.findByRole('link', { name: '主管' })
-    expect(accountLink).toHaveAttribute('href', '/accounts/admin-1')
-    fireEvent.click(accountLink)
-    await screen.findByRole('heading', { name: '主管', level: 1 })
-    fireEvent.click(
-      await screen.findByRole('button', { name: '收回系統管理員權限' }),
-    )
-  }
-
-  it('先確認；取消時不送出請求', async () => {
-    const backend = stubBackend(ADMIN)
-    renderApp('/accounts')
-    await openOwnAdminAction()
-
-    const confirmation = screen.getByRole('region', { name: '操作確認' })
-    expect(confirmation).toHaveTextContent('boss')
-    expect(confirmation).toHaveTextContent('無法再進入管理頁')
-    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }))
-    expect(
-      backend.fetchMock.mock.calls.some(([url]) =>
-        String(url).endsWith(`/users/${ADMIN.id}/admin`),
-      ),
-    ).toBe(false)
-    expect(
-      screen.getByRole('heading', { name: '主管', level: 1 }),
-    ).toBeInTheDocument()
-  })
-
-  it('確認後收回成功：提示並導離管理頁，不顯示權限錯誤', async () => {
+describe('session 重新驗證後依新權限保護管理入口（#284）', () => {
+  it('瀏覽器重新載入會讀取 auth/me，撤權後不再呼叫人員 API', async () => {
     const backend = stubBackend(ADMIN)
     backend.assignedTasks = [ASSIGNED_FIELD_TASK]
-    renderApp('/accounts')
-    await openOwnAdminAction()
-    fireEvent.click(
-      within(screen.getByRole('region', { name: '操作確認' })).getByRole(
-        'button',
-        { name: '確認' },
-      ),
-    )
-
-    expect(await screen.findByText('已收回你的系統管理員權限。')).toBeVisible()
-    await expectMyTasksLanding()
-    expect(screen.queryByText('你沒有權限執行這項操作')).toBeNull()
-    expect(
-      screen.queryByRole('heading', { name: '帳號', level: 1 }),
-    ).toBeNull()
-
-    // 導離後有重新取得目前使用者，且收回後沒有再呼叫列表 API。
-    const calls = backend.fetchMock.mock.calls.map(([url]) => String(url))
-    const revokeIndex = calls.findIndex((url) =>
-      url.endsWith(`/users/${ADMIN.id}/admin`),
-    )
-    expect(revokeIndex).toBeGreaterThan(-1)
-    expect(
-      calls.slice(revokeIndex + 1).some((url) => url.endsWith('/users')),
-    ).toBe(false)
-    expect(
-      calls.slice(revokeIndex + 1).some((url) => url.endsWith('/auth/me')),
-    ).toBe(true)
-  })
-
-  it('收回後沒有現場權限：落點依存取摘要選，不固定到 /field', async () => {
-    const backend = stubBackend(ADMIN)
-    const original = backend.fetchMock.getMockImplementation()!
-    backend.fetchMock.mockImplementation(async (input, init) => {
-      const response = await original(input, init)
-      // 收回後這個帳號只剩內業權限，落點應是我的專案（F-O04）。
-      if (String(input).endsWith(`/users/${ADMIN.id}/admin`)) {
-        backend.me = { ...OFFICE }
-      }
-      return response
-    })
-    renderApp('/accounts')
-    await openOwnAdminAction()
-    fireEvent.click(
-      within(screen.getByRole('region', { name: '操作確認' })).getByRole(
-        'button',
-        { name: '確認' },
-      ),
-    )
+    const firstApp = renderApp('/accounts')
 
     expect(
-      await screen.findByRole('heading', { name: '進度', level: 2 }),
+      await screen.findByRole('heading', { name: '人員與公司', level: 1 }),
     ).toBeVisible()
-    expect(screen.getByText('已收回你的系統管理員權限。')).toBeVisible()
     expect(
-      screen.queryByRole('heading', {
-        level: 1,
-        name: /^(我的|全部)?任務$/,
-      }),
-    ).toBeNull()
-  })
-
-  it('收回自己失敗時留在管理頁並顯示錯誤', async () => {
-    const backend = stubBackend(ADMIN)
-    const original = backend.fetchMock.getMockImplementation()!
-    backend.fetchMock.mockImplementation(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).endsWith(`/users/${ADMIN.id}/admin`)) {
-          return Response.json(
-            { error: { code: 'permission.denied' } },
-            { status: 403 },
-          )
-        }
-        return original(input, init)
-      },
-    )
-    renderApp('/accounts')
-    await openOwnAdminAction()
-    fireEvent.click(
-      within(screen.getByRole('region', { name: '操作確認' })).getByRole(
-        'button',
-        { name: '確認' },
+      backend.fetchMock.mock.calls.some(([url]) =>
+        String(url).endsWith('/users?limit=50'),
       ),
-    )
+    ).toBe(true)
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument()
-    })
+    const callsBeforeReload = backend.fetchMock.mock.calls.length
+    backend.me = {
+      ...MEMBER,
+      management_rights: {
+        people: false,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    firstApp.unmount()
+
+    renderApp('/accounts')
     expect(
-      screen.getByRole('heading', { name: '主管', level: 1 }),
-    ).toBeInTheDocument()
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeVisible()
+    const callsAfterReload = backend.fetchMock.mock.calls
+      .slice(callsBeforeReload)
+      .map(([url]) => String(url))
+    expect(callsAfterReload.some((url) => url.endsWith('/auth/me'))).toBe(true)
+    expect(callsAfterReload.some((url) => /\/users(?:\?|$)/.test(url))).toBe(
+      false,
+    )
+    expect(
+      screen.queryByRole('link', { name: '新增人員' }),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: '前往我的首頁' }))
+    await expectMyTasksLanding()
   })
 })
 

@@ -13,6 +13,7 @@ const baseUser = {
   id: 'u1',
   username: 'tester',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
 } as CurrentUser
 
 function renderTabs(
@@ -54,6 +55,22 @@ describe('PeopleCompanyTabs', () => {
     expect(current.map((link) => link.textContent)).toEqual([label])
   })
 
+  it('P2 people manager 看到人員與公司，但沒有專案角色', () => {
+    renderTabs({
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    })
+    const nav = screen.getByRole('navigation', { name: '人員與公司管理' })
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/accounts', '/companies'])
+  })
+
   it('人員頁籤可帶入搜尋條件，其他頁籤不變', () => {
     renderTabs({ is_admin: true }, 'people', '/accounts?q=anna')
     expect(screen.getByRole('link', { name: '人員' })).toHaveAttribute(
@@ -66,9 +83,9 @@ describe('PeopleCompanyTabs', () => {
     )
   })
 
-  // 公司與專案角色只給 Admin；被委派管理人員者只剩「人員」一個，
+  // P2 權限不由舊委派碼推導；
   // 只有一個頁籤時整條不顯示。
-  it('被委派管理人員者只剩一個頁籤時不渲染', () => {
+  it('舊委派人員碼不顯示 P2 管理頁籤', () => {
     renderTabs({ delegated_modules: ['template.manage'] })
     expect(
       screen.queryByRole('navigation', { name: '人員與公司管理' }),

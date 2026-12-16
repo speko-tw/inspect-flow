@@ -30,6 +30,7 @@ const TEMP_PASSWORD_USER = {
   name_en: 'Test User',
   name_zh: '測試使用者',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: true,
   has_office_access: false,
   has_field_access: true,
@@ -721,8 +722,10 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
 
     await submitChange()
 
-    await screen.findByRole('heading', { name: '人員', level: 1 })
-    await screen.findByText('目前沒有人員。')
+    await screen.findByRole('heading', { name: '人員與公司', level: 1 })
+    await screen.findByText(
+      (_, element) => element?.textContent === '目前沒有人員。',
+    )
     expect(screen.getByRole('status').textContent).toBe('密碼已變更。')
   })
 

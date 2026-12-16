@@ -11,6 +11,8 @@
     "department",
     "email",
     "employee_no",
+    "extension_1",
+    "extension_2",
     "has_field_access",
     "has_office_access",
     "has_project_access",
@@ -19,12 +21,17 @@
     "is_admin",
     "is_external_collaborator",
     "is_system",
+    "line_id",
     "location",
+    "management_rights",
+    "mobile",
     "module_permissions",
     "must_change_password",
     "name_en",
     "name_zh",
-    "username"
+    "responsibilities",
+    "username",
+    "wechat_id"
   ],
   "my_project_keys": [
     "can_apply_templates",

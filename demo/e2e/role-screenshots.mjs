@@ -19,7 +19,7 @@ const roles = [
   ["demo-field-a", "DemoFieldA2026", "/tasks", ["我的任務", "我的專案"], false],
   ["demo-field-b", "DemoFieldB2026", "/tasks", ["我的任務", "我的專案"], false],
   ["demo-template-manager", "DemoTemplate2026", "/templates", ["範本"], false],
-  ["demo-template-delegate", "DemoDelegate2026", "/accounts", ["人員與公司"], false],
+  ["demo-people-manager", "DemoPeople2026", "/accounts", ["人員與公司"], false],
   ["demo-consultant", "DemoConsultant2026", "/projects", ["我的專案"], false],
   ["demo-no-access", "DemoNoAccess2026", "/settings", [], false],
 ];

@@ -84,6 +84,7 @@ const currentUser: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,

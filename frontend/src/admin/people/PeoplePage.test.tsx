@@ -4,14 +4,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import RealPeoplePage, { AccountCreationProvider } from './PeoplePage'
+import { HttpError } from '../../http'
 
 const peopleApiMock = vi.hoisted(() => ({
   request: vi.fn(),
+  createUser: vi.fn(),
+  listCompanies: vi.fn().mockResolvedValue([]),
+  managementErrorMessage: vi.fn((error: { code?: string }) =>
+    error.code === 'user.username_conflict'
+      ? '帳號名稱已被使用。'
+      : '欄位內容不正確。',
+  ),
   isAdmin: true,
+  isPeopleManager: false,
 }))
 
 vi.mock('../api', () => ({
   request: peopleApiMock.request,
+  createUser: peopleApiMock.createUser,
+  listCompanies: peopleApiMock.listCompanies,
+  managementErrorMessage: peopleApiMock.managementErrorMessage,
 }))
 
 vi.mock('../../auth/useCurrentUser', () => ({
@@ -19,6 +31,11 @@ vi.mock('../../auth/useCurrentUser', () => ({
     user: {
       id: 'delegate-self',
       is_admin: peopleApiMock.isAdmin,
+      management_rights: {
+        people: peopleApiMock.isPeopleManager,
+        all_projects: false,
+        templates: false,
+      },
     },
     clear: vi.fn(),
   }),
@@ -36,12 +53,27 @@ vi.mock('../UsersPage', () => ({
   default: ({
     initialQuery,
     detailUserId,
+    listFilters,
+    onFilterChange,
   }: {
     initialQuery: string
     detailUserId?: string | null
+    listFilters?: {
+      company_id?: string
+      is_active?: boolean
+      without_projects?: boolean
+    }
+    onFilterChange?: (key: string, value: string) => void
   }) => (
     <section>
       <span>搜尋：{initialQuery}</span>
+      <span data-testid="filters">{JSON.stringify(listFilters)}</span>
+      <button
+        onClick={() => onFilterChange?.('is_active', 'true')}
+        type="button"
+      >
+        測試停用篩選
+      </button>
       {detailUserId && <span>詳情：{detailUserId}</span>}
       <Link to={`/accounts/person-1?q=${encodeURIComponent(initialQuery)}`}>
         開啟林沐青
@@ -50,163 +82,72 @@ vi.mock('../UsersPage', () => ({
   ),
 }))
 
-vi.mock('../module-permissions/ModulePermissionsPage', () => ({
-  default: ({
-    selectedUserId,
-    openWizardRequest,
-    onCreationComplete,
-    onWizardCancel,
-  }: {
-    selectedUserId?: string
-    openWizardRequest?: number
-    onWizardCancel?: () => void
-    onCreationComplete?: (result: {
-      id: string
-      username: string
-      name_zh: string
-      temporary_password: string
-    }) => void
-  }) => (
-    <section>
-      {selectedUserId ? '模組授權' : '能力設定'}
-      {openWizardRequest ? (
-        <>
-          <input aria-label="精靈草稿" />
-          <button onClick={onWizardCancel}>取消</button>
-          <button
-            onClick={() =>
-              onCreationComplete?.({
-                id: 'person-1',
-                username: 'new.person',
-                name_zh: '新帳號',
-                temporary_password: 'once-only-password',
-              })
-            }
-          >
-            完成建立
-          </button>
-        </>
-      ) : null}
-    </section>
-  ),
-}))
-
 describe('PeoplePage', () => {
   beforeEach(() => {
     peopleApiMock.isAdmin = true
+    peopleApiMock.isPeopleManager = false
     peopleApiMock.request.mockReset()
   })
 
-  it('keeps delegate access to its API-provided account and module panel only', async () => {
+  it('keeps restricted access on the shared people route without create action', async () => {
     peopleApiMock.isAdmin = false
-    peopleApiMock.request.mockImplementation((path: string) => {
-      if (path.startsWith('/module-delegate/users?')) {
-        return Promise.resolve({
-          items: [
-            {
-              id: 'delegate-self',
-              username: 'field.member',
-              name_zh: '林沐青',
-            },
-            {
-              id: 'delegate-person',
-              username: 'field.other',
-              name_zh: '其他帳號',
-            },
-          ],
-          next_cursor: null,
-        })
-      }
-      return Promise.resolve({
-        id: 'delegate-person',
-        username: 'field.other',
-        name_zh: '其他帳號',
-      })
-    })
     render(
       <DataMemoryRouter initialEntries={['/accounts']}>
         <PeoplePage onTemporaryPassword={vi.fn()} />
       </DataMemoryRouter>,
     )
 
+    expect(screen.queryByRole('link', { name: '新增人員' })).toBeNull()
+    expect(screen.getByText('搜尋：')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: '開啟林沐青' }))
+    expect(screen.getByText('詳情：person-1')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
-    expect(screen.queryByText('林沐青')).toBeNull()
-    expect(await screen.findByPlaceholderText('輸入姓名或帳號')).toBeVisible()
-    fireEvent.click(await screen.findByRole('link', { name: '其他帳號' }))
-
-    expect(await screen.findByText('模組授權')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: '其他帳號' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('帳號：field.other')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '基本資料' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '修改資料' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /公司/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: '角色' })).toBeNull()
-    expect(screen.queryByRole('link', { name: '紀錄' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '套用權限組合' })).toBeNull()
-    expect(peopleApiMock.request).toHaveBeenCalledWith(
-      '/module-delegate/users?limit=50',
-    )
+    expect(peopleApiMock.request).not.toHaveBeenCalled()
   })
 
-  it('shows loading for a new account and ignores an older detail response', async () => {
+  it('P2 people manager can open the single-page person form directly', () => {
     peopleApiMock.isAdmin = false
-    const first = deferred<{
-      id: string
-      username: string
-      name_zh: string
-    }>()
-    const second = deferred<{
-      id: string
-      username: string
-      name_zh: string
-    }>()
-    peopleApiMock.request.mockImplementation((path: string) =>
-      path.endsWith('/person-1') ? first.promise : second.promise,
-    )
-
-    function AccountSwitcher() {
-      const navigate = useNavigate()
-      return (
-        <button onClick={() => navigate('/accounts/person-2')} type="button">
-          切換帳號
-        </button>
-      )
-    }
-
+    peopleApiMock.isPeopleManager = true
     render(
-      <DataMemoryRouter initialEntries={['/accounts/person-1']}>
-        <>
-          <PeoplePage onTemporaryPassword={vi.fn()} />
-          <AccountSwitcher />
-        </>
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
       </DataMemoryRouter>,
     )
 
-    expect(await screen.findByText('載入帳號…')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '切換帳號' }))
-    expect(await screen.findByText('載入帳號…')).toBeVisible()
-
-    second.resolve({
-      id: 'person-2',
-      username: 'field.two',
-      name_zh: '第二位人員',
-    })
     expect(
-      await screen.findByRole('heading', { name: '第二位人員' }),
+      screen.getByRole('heading', { name: '新增人員', level: 1 }),
     ).toBeVisible()
-    first.resolve({
-      id: 'person-1',
-      username: 'field.one',
-      name_zh: '第一位人員',
-    })
-    expect(screen.queryByRole('heading', { name: '第一位人員' })).toBeNull()
-    expect(screen.getByText('帳號：field.two')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: '姓名' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: '帳號名稱' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: '電子郵件' })).toBeVisible()
   })
 
-  it('applies a full account name as the delegate search query', async () => {
+  it('一般使用者直開新增人員網址會被拒絕', () => {
+    peopleApiMock.isAdmin = false
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+
+    expect(screen.getByText('你沒有新增人員的權限。')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '帳號名稱' })).toBeNull()
+  })
+
+  it('routes person detail through UsersPage instead of the legacy delegate API', async () => {
+    peopleApiMock.isAdmin = false
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/person-1']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    expect(screen.getByText('詳情：person-1')).toBeVisible()
+    expect(peopleApiMock.request).not.toHaveBeenCalledWith(
+      expect.stringContaining('/module-delegate/'),
+    )
+  })
+
+  it('uses the shared account list instead of the legacy delegate search API', async () => {
     peopleApiMock.isAdmin = false
     peopleApiMock.request.mockResolvedValue({
       items: [
@@ -220,13 +161,9 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    const input = await screen.findByRole('textbox', { name: '搜尋帳號' })
-    fireEvent.change(input, { target: { value: 'field.member' } })
-    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
-
-    expect(await screen.findByRole('link', { name: '林沐青' })).toBeVisible()
-    expect(peopleApiMock.request).toHaveBeenCalledWith(
-      '/module-delegate/users?limit=50&q=field.member',
+    expect(screen.getByText('搜尋：')).toBeVisible()
+    expect(peopleApiMock.request).not.toHaveBeenCalledWith(
+      expect.stringContaining('/module-delegate/users'),
     )
   })
 
@@ -241,6 +178,25 @@ describe('PeoplePage', () => {
     expect(await screen.findByRole('link', { name: '新增人員' })).toHaveClass(
       'btn-primary',
     )
+    expect(
+      screen.getByRole('heading', { level: 1, name: '人員與公司' }),
+    ).toBeVisible()
+    expect(
+      screen.getByText('管理人員帳號、公司資料與專案角色。'),
+    ).toBeVisible()
+  })
+
+  it('新增頁公司選項回傳 403 時顯示無權限頁', async () => {
+    peopleApiMock.listCompanies.mockRejectedValueOnce(new HttpError(403))
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '帳號名稱' })).toBeNull()
   })
 
   it.each(['返回人員清單', '取消'])(
@@ -255,7 +211,7 @@ describe('PeoplePage', () => {
           <RouteProbe />
         </DataMemoryRouter>,
       )
-      expect(screen.getByText('能力設定')).toBeVisible()
+      expect(screen.getByRole('heading', { name: '新增人員' })).toBeVisible()
       expect(screen.queryByText('詳情：new')).toBeNull()
       fireEvent.click(
         screen.getByRole(action === '取消' ? 'button' : 'link', {
@@ -272,8 +228,14 @@ describe('PeoplePage', () => {
     },
   )
 
-  it('ADM-AC56：完成以 replace 進詳情；上一頁不回精靈', async () => {
+  it('ADM-AC56：建立成功以 replace 進詳情並保留一次性密碼', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    peopleApiMock.createUser.mockResolvedValue({
+      id: 'person-1',
+      username: 'anna',
+      name_zh: '新帳號',
+      temporary_password: 'once-only-password',
+    })
     render(
       <DataMemoryRouter
         initialEntries={['/companies', '/accounts/new?q=anna']}
@@ -285,7 +247,18 @@ describe('PeoplePage', () => {
         <RouteProbe />
       </DataMemoryRouter>,
     )
-    fireEvent.click(screen.getByRole('button', { name: '完成建立' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '帳號名稱' }), {
+      target: { value: 'anna' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '姓名' }), {
+      target: { value: '新帳號' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '電子郵件' }), {
+      target: { value: 'anna@example.test' },
+    })
+    const createButton = screen.getByRole('button', { name: '新增人員' })
+    await waitFor(() => expect(createButton).toBeEnabled())
+    fireEvent.click(createButton)
     expect(await screen.findByText('詳情：person-1')).toBeVisible()
     expect(screen.getByTestId('route')).toHaveTextContent(
       '/accounts/person-1?q=anna',
@@ -302,6 +275,93 @@ describe('PeoplePage', () => {
     )
     expect(screen.queryByLabelText('臨時密碼')).toBeNull()
     confirm.mockRestore()
+  })
+
+  it('將帳號名稱 API 欄位錯誤標在帳號欄位', async () => {
+    const apiError = new HttpError(409, 'user.username_conflict')
+    apiError.fields = [{ path: '/username', code: 'user.username_conflict' }]
+    peopleApiMock.createUser.mockRejectedValue(apiError)
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: '帳號名稱' }), {
+      target: { value: 'taken' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '姓名' }), {
+      target: { value: '測試人員' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '電子郵件' }), {
+      target: { value: 'test@example.test' },
+    })
+    const createButton = screen.getByRole('button', { name: '新增人員' })
+    await waitFor(() => expect(createButton).toBeEnabled())
+    fireEvent.click(createButton)
+    expect(await screen.findByText('帳號名稱已被使用。')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: '帳號名稱' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByDisplayValue('測試人員')).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('新增表單有輸入後返回會先要求確認', async () => {
+    render(
+      <DataMemoryRouter initialEntries={['/accounts/new']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+        <RouteProbe />
+      </DataMemoryRouter>,
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: '帳號名稱' }), {
+      target: { value: 'draft' },
+    })
+    fireEvent.click(screen.getByRole('link', { name: '返回人員清單' }))
+    expect(
+      await screen.findByRole('heading', { name: '有尚未儲存的變更' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: '繼續編輯' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '捨棄變更' })).toBeVisible()
+    expect(screen.getByTestId('route')).toHaveTextContent('/accounts/new')
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByRole('textbox', { name: '帳號名稱' })).toHaveValue(
+      'draft',
+    )
+  })
+
+  it('以 URL 初始化篩選並在切換狀態後更新網址與 request filters', () => {
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          '/accounts?q=ana&company_id=company-1&is_active=false&without_projects=true&cursor=old-page',
+        ]}
+      >
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+        <RouteProbe />
+      </DataMemoryRouter>,
+    )
+    expect(screen.getByTestId('filters')).toHaveTextContent(
+      '{"company_id":"company-1","is_active":false,"without_projects":true}',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '測試停用篩選' }))
+    expect(screen.getByTestId('route')).toHaveTextContent(
+      '/accounts?q=ana&company_id=company-1&is_active=true&without_projects=true',
+    )
+  })
+
+  it('未指定狀態時使用全部分段', () => {
+    render(
+      <DataMemoryRouter initialEntries={['/accounts?company_id=company-1']}>
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+
+    expect(screen.getByTestId('filters')).toHaveTextContent(
+      '{"company_id":"company-1"}',
+    )
   })
 
   it.each(['新增人員', '開啟林沐青'])(
@@ -368,7 +428,7 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    expect(await screen.findByText('模組授權')).toBeVisible()
+    expect(screen.getByText('詳情：person-1')).toBeVisible()
     expect(screen.queryByRole('heading', { name: '參與專案' })).toBeNull()
     expect(peopleApiMock.request).not.toHaveBeenCalledWith(
       '/users/person-1/participating-projects',
@@ -383,7 +443,9 @@ describe('PeoplePage', () => {
       </DataMemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: '人員' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: '人員與公司' }),
+    ).toBeInTheDocument()
     expect(screen.getByText('搜尋：林沐')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: '開啟林沐青' }))
 
@@ -395,14 +457,6 @@ describe('PeoplePage', () => {
     expect(screen.getByText('搜尋：林沐')).toBeInTheDocument()
   })
 })
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
-    resolve = complete
-  })
-  return { promise, resolve }
-}
 
 function RouteProbe() {
   const location = useLocation()

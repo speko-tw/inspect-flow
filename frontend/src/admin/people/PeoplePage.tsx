@@ -1,13 +1,12 @@
 import {
   createContext,
+  useCallback,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
-import { ACCOUNT_LABEL } from '../../layout/navigationLabels'
 import { PAGE_TITLES } from '../../terms'
 import {
   UnsavedLeaveBox,
@@ -15,29 +14,18 @@ import {
 } from '../../ui/navigation'
 import UsersPage from '../UsersPage'
 import { PeopleCompanyTabs } from '../PeopleCompanyTabs'
-import ModulePermissionsPage from '../module-permissions/ModulePermissionsPage'
 import { useCurrentUser } from '../../auth/useCurrentUser'
-import { request } from '../api'
 import { isResourceId } from '../../resourceId'
 import RouteNotFound from '../../RouteNotFound'
-import { routePath, ROUTES } from '../../routes'
+import { canManagePeople, routePath, ROUTES } from '../../routes'
 import { BackLink } from '../../layout/BackLink'
 import { Notice } from '../../ui/Notice'
 import TemporaryPassword from '../TemporaryPassword'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { ConfirmBox } from '../../ui/ConfirmBox'
+import { PeopleCreateForm } from './PeopleCreateForm'
+import { PeopleCreatedCompletion } from './PeopleCreatedCompletion'
 import './PeoplePage.css'
-
-interface DelegatePerson {
-  id: string
-  username: string
-  name_zh: string | null
-}
-
-interface DelegatePersonPage {
-  items: DelegatePerson[]
-  next_cursor: string | null
-}
 
 /**
  * 網址中的帳號編號解碼；壞掉的百分比編碼（如 `%E0%A4%A`）會讓
@@ -126,7 +114,7 @@ function PeopleRoute({
   onCreated,
 }: {
   created: CreationResult | null
-  onCreated: (result: CreationResult) => void
+  onCreated: (result: CreationResult | null) => void
   onTemporaryPassword: (
     username: string,
     password: string,
@@ -138,21 +126,15 @@ function PeopleRoute({
   const navigate = useNavigate()
   const { user } = useCurrentUser()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [wizardDirty, setWizardDirty] = useState(false)
-  const [wizardHasTemporaryPassword, setWizardHasTemporaryPassword] =
-    useState(false)
-  const [pendingPasswordLeave, setPendingPasswordLeave] = useState<
-    (() => void) | null
-  >(null)
+  const [createFormDirty, setCreateFormDirty] = useState(false)
   const [userFormsDirty, setUserFormsDirty] = useState(false)
-  const [accessDenied, setAccessDenied] = useState(false)
+  const [joinedProjectsRevision, setJoinedProjectsRevision] = useState(0)
   const [accountMissing, setAccountMissing] = useState(false)
+  const [companyOptionsForbidden, setCompanyOptionsForbidden] = useState(false)
+  const denyCreate = useCallback(() => setCompanyOptionsForbidden(true), [])
   const pageGuard = useUnsavedNavigationGuard(
-    wizardDirty ||
-      userFormsDirty ||
-      wizardHasTemporaryPassword ||
-      Boolean(created),
-    wizardHasTemporaryPassword || created
+    createFormDirty || userFormsDirty || Boolean(created),
+    created
       ? '臨時密碼抄下了嗎？離開後就無法再查看。'
       : '有尚未儲存的變更。確定要離開嗎？',
   )
@@ -165,9 +147,13 @@ function PeopleRoute({
   const isCreateRoute = pathname.toLowerCase() === ROUTES.adminAccountNew.path
   const personId =
     !isCreateRoute && detailMatch ? decodePersonId(detailMatch[1]) : null
-  const createWizardOpen = user.is_admin && isCreateRoute
+  const createFormOpen = canManagePeople(user) && isCreateRoute
   const query = searchParams.get('q') ?? ''
-  const listPath = `/accounts${query ? `?q=${encodeURIComponent(query)}` : ''}`
+  const companyId = searchParams.get('company_id') ?? ''
+  const activeFilter = searchParams.get('is_active') ?? ''
+  const withoutProjects = searchParams.get('without_projects') === 'true'
+  const listSearch = searchParams.toString()
+  const listPath = `/accounts${listSearch ? `?${listSearch}` : ''}`
 
   function updateQuery(nextQuery: string) {
     const next = new URLSearchParams(searchParams)
@@ -176,27 +162,18 @@ function PeopleRoute({
     setSearchParams(next, { replace: true })
   }
 
-  function requestPasswordLeave(action: () => void) {
-    if (wizardHasTemporaryPassword) {
-      setPendingPasswordLeave(() => action)
-      return
-    }
-    action()
+  function updateFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    next.delete('cursor')
+    setSearchParams(next)
   }
 
-  function confirmPasswordLeave() {
-    const action = pendingPasswordLeave
-    setPendingPasswordLeave(null)
-    if (action) pageGuard.allowNavigation(action)
+  // ADM-R56：建立人員僅限系統管理員，直接輸入網址也須拒絕。
+  if (isCreateRoute && !canManagePeople(user)) {
+    return <AccessDeniedPage message="你沒有新增人員的權限。" />
   }
-
-  // ADM-R56：委派不包含建立帳號，直接開網址也不能載入精靈選項。
-  if (isCreateRoute && !user.is_admin) {
-    return <AccessDeniedPage message="新增人員只有系統管理員能操作。" />
-  }
-  // ADM-R56：只有載入遭拒才整頁提示；寫入失敗保留密碼與重試流程。
-  if (accessDenied) return <AccessDeniedPage />
-
   // ADM-R25：解碼後的特製編號不得直接拼入 API 路徑。
   if (accountMissing || (personId && !isResourceId(personId))) {
     return (
@@ -208,30 +185,16 @@ function PeopleRoute({
       </section>
     )
   }
+  if (companyOptionsForbidden) {
+    return <AccessDeniedPage message="你沒有新增人員的權限。" />
+  }
 
   return (
     <section
-      aria-labelledby={
-        personId
-          ? user.is_admin
-            ? 'person-basic-heading'
-            : 'delegated-person-heading'
-          : 'people-heading'
-      }
+      aria-labelledby={personId ? 'person-basic-heading' : 'people-heading'}
       className="admin-page"
     >
-      {pendingPasswordLeave ? (
-        <ConfirmBox
-          cancelLabel="留在此頁"
-          confirmLabel="離開此頁"
-          onCancel={() => setPendingPasswordLeave(null)}
-          onConfirm={confirmPasswordLeave}
-          title="臨時密碼抄下了嗎？"
-        >
-          <p>離開後就無法再次查看臨時密碼。</p>
-          <p>忘了抄也沒關係，可以在人員頁按「重設臨時密碼」重新產生。</p>
-        </ConfirmBox>
-      ) : (wizardHasTemporaryPassword || created) && pageGuard.pending ? (
+      {created && pageGuard.pending ? (
         <ConfirmBox
           cancelLabel="留在此頁"
           confirmLabel="離開此頁"
@@ -247,26 +210,36 @@ function PeopleRoute({
       )}
       <PeopleCompanyTabs active="people" peopleTo={listPath} />
       {!personId && (
-        <h1 id="people-heading">
-          {createWizardOpen ? PAGE_TITLES.personNew : ACCOUNT_LABEL}
-        </h1>
+        <div className="people-page-heading">
+          <div>
+            <h1 id="people-heading">
+              {createFormOpen ? PAGE_TITLES.personNew : '人員與公司'}
+            </h1>
+            <p>
+              {createFormOpen
+                ? '建立人員帳號並設定基本聯絡資料。'
+                : '管理人員帳號、公司資料與專案角色。'}
+            </p>
+          </div>
+          {!createFormOpen && canManagePeople(user) && (
+            <Link
+              className="btn btn-primary"
+              to={{
+                pathname: ROUTES.adminAccountNew.path,
+                search: location.search,
+              }}
+            >
+              {PAGE_TITLES.personNew}
+            </Link>
+          )}
+        </div>
       )}
-      {personId || createWizardOpen ? (
+      {personId || createFormOpen ? (
         <BackLink to={listPath}>返回人員清單</BackLink>
-      ) : user.is_admin ? (
-        <Link
-          className="btn btn-primary"
-          to={{
-            pathname: ROUTES.adminAccountNew.path,
-            search: location.search,
-          }}
-        >
-          {PAGE_TITLES.personNew}
-        </Link>
       ) : null}
       {created && (
         <section aria-label="新增完成" className="account-created-result">
-          <Notice>
+          <Notice variant="info">
             <h2>已新增人員：{created.name_zh || created.username}</h2>
           </Notice>
           <p>帳號：{created.username}</p>
@@ -277,275 +250,73 @@ function PeopleRoute({
             對方第一次登入時必須改成自己的密碼。這組密碼只顯示這一次，離開這頁後就無法再查看。
           </div>
           <TemporaryPassword password={created.temporary_password} />
+          <PeopleCreatedCompletion
+            created={created}
+            onJoined={() =>
+              setJoinedProjectsRevision((revision) => revision + 1)
+            }
+          />
           <p>
             <Link to={ROUTES.adminAccountNew.path}>再新增一個帳號</Link>
           </p>
         </section>
       )}
-      {!user.is_admin && personId && (
-        <DelegatedPersonHeading userId={personId} />
-      )}
-      {user.is_admin && !createWizardOpen ? (
+      {!createFormOpen ? (
         <UsersPage
+          key={`${personId ?? 'list'}:${query}:${companyId}:${activeFilter}:${withoutProjects}`}
           detailUserId={personId}
+          projectsRevision={joinedProjectsRevision}
           initialQuery={query}
           externalNavigationGuard
           onDirtyChange={setUserFormsDirty}
           onNotFound={setAccountMissing}
           onQueryApplied={updateQuery}
+          onFilterChange={updateFilter}
+          listFilters={{
+            company_id: companyId || undefined,
+            is_active:
+              activeFilter === '' ? undefined : activeFilter === 'true',
+            without_projects: withoutProjects || undefined,
+          }}
           onTemporaryPassword={onTemporaryPassword}
-        />
-      ) : !user.is_admin ? (
-        !personId && (
-          <DelegatedPeopleList
-            key={query}
-            currentUserId={user.id}
-            query={query}
-            updateQuery={updateQuery}
-            visible
-          />
-        )
-      ) : null}
-      {(personId || createWizardOpen) && (
-        <ModulePermissionsPage
-          embedded
-          externalNavigationGuard
-          onForbidden={() => setAccessDenied(true)}
-          openWizardRequest={createWizardOpen ? 1 : 0}
-          onWizardCancel={
-            createWizardOpen
-              ? () => navigate(listPath, { replace: true })
-              : undefined
-          }
-          onCreationComplete={(result) => {
-            onCreated(result)
+          onDeleted={() => {
+            onCreated(null)
+            setCreateFormDirty(false)
+            setUserFormsDirty(false)
+            const params = new URLSearchParams(location.search)
+            params.delete('cursor')
+            const destination = `/accounts${params.toString() ? `?${params.toString()}` : ''}`
             pageGuard.allowNavigation(() =>
-              navigate(
-                {
-                  pathname: routePath(ROUTES.adminPeople, {
-                    personId: result.id,
-                  }),
-                  search: location.search,
-                },
-                { replace: true },
-              ),
+              navigate(destination, { replace: true }),
             )
           }}
-          onDirtyChange={setWizardDirty}
-          onTemporaryPasswordVisible={setWizardHasTemporaryPassword}
-          onRequestTemporaryPasswordLeave={requestPasswordLeave}
-          onWizardBackToList={() => navigate(listPath)}
-          onWizardViewUser={(id) => {
-            navigate(routePath(ROUTES.adminPeople, { personId: id }))
-          }}
-          selectedUserId={personId ?? undefined}
         />
-      )}
-    </section>
-  )
-}
-
-function DelegatedPersonHeading({ userId }: { userId: string }) {
-  const [result, setResult] = useState<{
-    userId: string
-    person: DelegatePerson | null
-    error: string
-  } | null>(null)
-  const currentResult = result?.userId === userId ? result : null
-
-  useEffect(() => {
-    let active = true
-    void request<DelegatePerson>(
-      `/module-delegate/users/${encodeURIComponent(userId)}`,
-    )
-      .then((person) => active && setResult({ userId, person, error: '' }))
-      .catch(() => {
-        if (active) {
-          setResult({ userId, person: null, error: '目前無法查看此帳號。' })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [userId])
-
-  if (currentResult?.error) {
-    return (
-      <>
-        <h1 id="delegated-person-heading">帳號詳情</h1>
-        <p role="alert">{currentResult.error}</p>
-      </>
-    )
-  }
-  if (!currentResult?.person)
-    return (
-      <>
-        <h1 id="delegated-person-heading">帳號詳情</h1>
-        <p role="status">載入帳號…</p>
-      </>
-    )
-  const person = currentResult.person
-  return (
-    <header>
-      <h1 id="delegated-person-heading">
-        {person.name_zh || person.username}
-      </h1>
-      <p>帳號：{person.username}</p>
-    </header>
-  )
-}
-
-function DelegatedPeopleList({
-  currentUserId,
-  query,
-  updateQuery,
-  visible,
-}: {
-  currentUserId: string
-  query: string
-  updateQuery: (query: string) => void
-  visible: boolean
-}) {
-  const [input, setInput] = useState(query)
-  const requestKey = `${visible}:${query}`
-  const [result, setResult] = useState<{
-    key: string
-    items: DelegatePerson[]
-    cursor: string | null
-    error: string
-  }>({ key: '', items: [], cursor: null, error: '' })
-  const [loadingMore, setLoadingMore] = useState(false)
-  const loading = (visible && result.key !== requestKey) || loadingMore
-  const items = result.key === requestKey ? result.items : []
-  const cursor = result.key === requestKey ? result.cursor : null
-  const error = result.key === requestKey ? result.error : ''
-
-  useEffect(() => {
-    if (!visible) return
-    let active = true
-    const key = `${visible}:${query}`
-    const params = new URLSearchParams({ limit: '50' })
-    if (query.trim()) params.set('q', query.trim())
-    void request<DelegatePersonPage>(
-      `/module-delegate/users?${params.toString()}`,
-    )
-      .then((page) => {
-        if (!active) return
-        setResult({
-          key,
-          items: page.items,
-          cursor: page.next_cursor,
-          error: '',
-        })
-      })
-      .catch(
-        () =>
-          active &&
-          setResult({
-            key,
-            items: [],
-            cursor: null,
-            error: '目前無法載入人員清單，請重新載入。',
-          }),
-      )
-    return () => {
-      active = false
-    }
-  }, [query, visible])
-
-  async function loadMore() {
-    if (!cursor || loading) return
-    setLoadingMore(true)
-    setResult((current) => ({ ...current, error: '' }))
-    try {
-      const params = new URLSearchParams({ limit: '50', cursor })
-      if (query.trim()) params.set('q', query.trim())
-      const page = await request<DelegatePersonPage>(
-        `/module-delegate/users?${params.toString()}`,
-      )
-      setResult((current) => ({
-        ...current,
-        items: [...current.items, ...page.items],
-        cursor: page.next_cursor,
-      }))
-    } catch {
-      setResult((current) => ({
-        ...current,
-        error: '目前無法載入更多人員，請重新載入。',
-      }))
-    } finally {
-      setLoadingMore(false)
-    }
-  }
-
-  if (!visible) return null
-
-  return (
-    <section aria-label="可管理權限的帳號">
-      <form
-        className="people-account-search"
-        onSubmit={(event) => {
-          event.preventDefault()
-          updateQuery(input.trim())
-        }}
-      >
-        <label>
-          搜尋帳號
-          <input
-            placeholder="輸入姓名或帳號"
-            onChange={(event) => setInput(event.target.value)}
-            value={input}
+      ) : null}
+      {createFormOpen && (
+        <>
+          <Notice>
+            新人尚未取得專案內容權限。完成新增後會顯示一次性臨時密碼；新人需加入專案才能查看專案內容。
+          </Notice>
+          <PeopleCreateForm
+            onCancel={() => navigate(listPath, { replace: true })}
+            onDirtyChange={setCreateFormDirty}
+            onForbidden={denyCreate}
+            onCreated={(createdUser) => {
+              onCreated(createdUser)
+              pageGuard.allowNavigation(() =>
+                navigate(
+                  {
+                    pathname: routePath(ROUTES.adminPeople, {
+                      personId: createdUser.id,
+                    }),
+                    search: location.search,
+                  },
+                  { replace: true },
+                ),
+              )
+            }}
           />
-        </label>
-        <button type="submit">搜尋</button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">載入中…</p>}
-      <div
-        aria-label="人員清單，可水平捲動"
-        className="users-table-scroll"
-        role="region"
-        tabIndex={0}
-      >
-        <table className="users-account-table">
-          <thead>
-            <tr>
-              <th scope="col">姓名</th>
-              <th scope="col">帳號</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items
-              .filter((person) => person.id !== currentUserId)
-              .map((person) => (
-                <tr key={person.id}>
-                  <th scope="row">
-                    <Link
-                      className="users-account-name-link"
-                      to={{
-                        pathname: routePath(ROUTES.adminPeople, {
-                          personId: person.id,
-                        }),
-                        search: query ? `?q=${encodeURIComponent(query)}` : '',
-                      }}
-                    >
-                      {person.name_zh || person.username}
-                    </Link>
-                  </th>
-                  <td data-label="帳號">{person.username}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-      {cursor && (
-        <button
-          disabled={loading}
-          onClick={() => void loadMore()}
-          type="button"
-        >
-          載入更多
-        </button>
+        </>
       )}
     </section>
   )

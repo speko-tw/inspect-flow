@@ -36,14 +36,31 @@ import {
   setCompanyActive,
   type ActiveCompanyUsers,
   type Company,
+  type CompanyListItem,
 } from './api'
 import { CompanyDetail } from './CompanyDetail'
+import { CompanyDeleteAction } from './CompanyDeleteAction'
 import { PeopleCompanyTabs } from './PeopleCompanyTabs'
 import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
+import { canManagePeople } from '../routes'
 
 type CompanyMode = 'list' | 'detail' | 'new'
+
+function hasNameConflict(error: unknown): boolean {
+  if (!(error instanceof ManagementApiError) || error.status !== 409)
+    return false
+  const details = error.details
+  return Boolean(
+    details &&
+    typeof details === 'object' &&
+    'field' in details &&
+    details.field === '/name' &&
+    'reason' in details &&
+    details.reason === 'conflict',
+  )
+}
 
 /** ADM-R55、DOM-R90：清單、新增與詳情各有網址；詳情的資料區塊見 `CompanyDetail`。 */
 export default function CompaniesPage() {
@@ -59,7 +76,7 @@ export default function CompaniesPage() {
     (companyId && !isResourceId(companyId))
   )
     return <RouteNotFound />
-  if (!user.is_admin) return <AccessDeniedPage />
+  if (!canManagePeople(user)) return <AccessDeniedPage />
   const initialQuery =
     new URLSearchParams(location.search).get('q')?.trim() ?? ''
   // 搜尋條件跟著網址與頁面身分，不修改其他線負責的共用 cursor hook。
@@ -104,8 +121,11 @@ function CompanyScreen({
     if (isForbidden(caught)) setForbidden(true)
     return managementErrorMessage(caught)
   }, [])
-  const companyList = useCursorList(fetchPage, loadError)
+  const companyList = useCursorList<CompanyListItem>(fetchPage, loadError)
   const [detailCompany, setDetailCompany] = useState<Company | null>(null)
+  const [companyPeopleCount, setCompanyPeopleCount] = useState<
+    number | undefined
+  >()
   const [detailLoading, setDetailLoading] = useState(mode === 'detail')
   const [detailError, setDetailError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -255,10 +275,11 @@ function CompanyScreen({
       return
     }
     const known =
-      caught instanceof ManagementApiError &&
-      (caught.code === 'company.name_conflict' ||
-        caught.fields?.some((field) => field.path === '/name'))
-    if (known) setNameError(managementErrorMessage(caught))
+      (caught instanceof ManagementApiError &&
+        (caught.code === 'company.name_conflict' ||
+          caught.fields?.some((field) => field.path === '/name'))) ||
+      hasNameConflict(caught)
+    if (known) setNameError('這個公司名稱已被其他公司使用。')
     else
       setFormError((previous) => ({
         message: managementErrorMessage(caught),
@@ -457,8 +478,21 @@ function CompanyScreen({
         <h1>找不到這家公司</h1>
       </section>
     )
+  if (mode === 'detail' && company?.deleted_at) {
+    return (
+      <section aria-labelledby="companies-heading">
+        <PeopleCompanyTabs active="companies" />
+        <BackLink to={listPath}>返回公司清單</BackLink>
+        <h1 id="companies-heading">{company.name}（已刪除）</h1>
+        <p>此公司已永久退場，既有工程紀錄仍會保留。</p>
+      </section>
+    )
+  }
   return (
-    <section aria-labelledby="companies-heading">
+    <section
+      aria-labelledby="companies-heading"
+      className={mode === 'detail' ? 'company-detail-page' : 'companies-page'}
+    >
       <UnsavedLeaveBox guard={leaveGuard} />
       <PeopleCompanyTabs active="companies" />
       {mode !== 'list' && (
@@ -466,15 +500,38 @@ function CompanyScreen({
           返回公司清單
         </BackLink>
       )}
-      <h1 id="companies-heading">
-        {mode === 'new'
-          ? '新增公司'
-          : mode === 'detail'
-            ? loading
-              ? '載入中…'
-              : (company?.name ?? '公司詳情')
-            : '公司管理'}
-      </h1>
+      <div
+        className={
+          mode === 'list' ? 'companies-page-heading' : 'company-page-heading'
+        }
+      >
+        <div>
+          <h1 id="companies-heading">
+            {mode === 'new'
+              ? '新增公司'
+              : mode === 'detail'
+                ? loading
+                  ? '載入中…'
+                  : (company?.name ?? '公司詳情')
+                : '人員與公司'}
+          </h1>
+          {mode === 'list' && <p>管理公司資料、聯絡窗口與旗下人員。</p>}
+          {mode === 'detail' && company && (
+            <p>
+              狀態：
+              <StatusBadge
+                status={activeStatus(company.is_active)}
+                parenthesized={!company.is_active}
+              />
+            </p>
+          )}
+        </div>
+        {mode === 'list' && (
+          <Link className="btn btn-primary" to={`/companies/new${suffix}`}>
+            新增公司
+          </Link>
+        )}
+      </div>
       {mode !== 'detail' && !loading && formNotice && (
         <Notice>{formNotice}</Notice>
       )}
@@ -497,22 +554,19 @@ function CompanyScreen({
       )}
       {mode === 'list' && (
         <>
-          <div className="named-row-actions">
-            <Link className="btn btn-primary" to={`/companies/new${suffix}`}>
-              新增公司
-            </Link>
-          </div>
           {loading ? <p>載入中…</p> : null}
-          <CursorListSearch
-            disabled={loading}
-            label="搜尋公司"
-            onQueryChange={setQuery}
-            onSearch={(event) => {
-              event.preventDefault()
-              void search(query)
-            }}
-            query={query}
-          />
+          <div className="companies-search">
+            <CursorListSearch
+              disabled={loading}
+              label="搜尋公司"
+              onQueryChange={setQuery}
+              onSearch={(event) => {
+                event.preventDefault()
+                void search(query)
+              }}
+              query={query}
+            />
+          </div>
           {listError && (
             <>
               <Notice variant="error" autoReveal={false}>
@@ -543,46 +597,77 @@ function CompanyScreen({
                     <span className="visually-hidden">選取</span>
                   </th>
                   <th scope="col">公司名稱</th>
+                  <th scope="col">統一編號</th>
+                  <th scope="col">承接工項</th>
+                  <th scope="col">旗下人員</th>
+                  <th scope="col">聯絡窗口</th>
                   <th scope="col">狀態</th>
                   <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody>
-                {companies.map((company) => (
-                  <tr key={company.id}>
-                    <td data-label="選取">
-                      <input
-                        aria-label={`選取公司 ${company.name}`}
-                        checked={selectedCompanyIds.includes(company.id)}
-                        disabled={saving || batchBusy}
-                        onChange={(event) =>
-                          setSelectedCompanyIds((current) =>
-                            event.target.checked
-                              ? [...current, company.id]
-                              : current.filter((id) => id !== company.id),
-                          )
-                        }
-                        type="checkbox"
-                        value={company.id}
-                      />
-                    </td>
-                    <th scope="row">
-                      <Link to={detailPath(company.id)}>{company.name}</Link>
-                    </th>
-                    <td data-label="狀態">
-                      <StatusBadge status={activeStatus(company.is_active)} />
-                    </td>
-                    <td data-label="操作">
-                      <Link
-                        className="btn btn-emphasis"
-                        aria-label={`查看公司 ${company.name}`}
-                        to={detailPath(company.id)}
-                      >
-                        查看
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                {listCompanies.map((company) => {
+                  return (
+                    <tr key={company.id}>
+                      <td data-label="選取">
+                        <label className="company-select-control">
+                          <input
+                            aria-label={`選取公司 ${company.name}`}
+                            checked={selectedCompanyIds.includes(company.id)}
+                            disabled={
+                              saving ||
+                              batchBusy ||
+                              Boolean(company.deleted_at)
+                            }
+                            onChange={(event) =>
+                              setSelectedCompanyIds((current) =>
+                                event.target.checked
+                                  ? [...current, company.id]
+                                  : current.filter((id) => id !== company.id),
+                              )
+                            }
+                            type="checkbox"
+                            value={company.id}
+                          />
+                        </label>
+                      </td>
+                      <th scope="row">
+                        <Link to={detailPath(company.id)}>
+                          {company.name}
+                          {company.deleted_at ? '（已刪除）' : ''}
+                        </Link>
+                        <span className="company-list-full-name">
+                          {company.report_name || '—'}
+                        </span>
+                      </th>
+                      <td data-label="統一編號">{company.tax_id || '—'}</td>
+                      <td data-label="承接工項">
+                        {company.work_scope || '—'}
+                      </td>
+                      <td data-label="旗下人員">{company.people_count}</td>
+                      <td data-label="聯絡窗口">{company.contact_count}</td>
+                      <td data-label="狀態">
+                        {company.deleted_at ? (
+                          '已刪除'
+                        ) : (
+                          <StatusBadge
+                            status={activeStatus(company.is_active)}
+                            parenthesized={!company.is_active}
+                          />
+                        )}
+                      </td>
+                      <td data-label="操作">
+                        <Link
+                          className="btn btn-emphasis"
+                          aria-label={`查看公司 ${company.name}`}
+                          to={detailPath(company.id)}
+                        >
+                          查看
+                        </Link>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
@@ -677,7 +762,10 @@ function CompanyScreen({
                               <p>沒有啟用中的帳號。</p>
                             ) : (
                               batchPreview.activeUsers[item.id].map((user) => (
-                                <label key={user.id}>
+                                <label
+                                  className="company-user-selection"
+                                  key={user.id}
+                                >
                                   <input
                                     checked={batchPreview.selectedUsers[
                                       item.id
@@ -717,35 +805,54 @@ function CompanyScreen({
         </>
       )}
       {mode === 'detail' && company && !loading && (
-        <section aria-label="公司詳情" className="company-detail-page">
+        <section aria-label="公司詳情">
           <CompanyDetail
             company={company}
             onCompanyChange={setDetailCompany}
             onDirty={setProfileDirty}
             onEditingChange={setSectionEditing}
+            onPeopleLoaded={setCompanyPeopleCount}
+            dangerActions={
+              <>
+                <div className="company-danger-row">
+                  <div>
+                    <h3>{company.is_active ? '停用公司' : '恢復公司'}</h3>
+                    <p>
+                      {company.is_active
+                        ? '停用後不能再被新專案或新人員選用；既有專案仍顯示「（已停用）」。停用可恢復，既有工程紀錄不變。'
+                        : '恢復後可再次被新專案或新人員選用；已停用的人員不會自動啟用。'}
+                    </p>
+                    <p className="field-hint">
+                      聯絡人是公司的聯絡窗口，不是登入帳號；旗下人員是連結到這家公司的系統帳號。
+                    </p>
+                  </div>
+                  <Button
+                    variant={company.is_active ? 'danger' : 'secondary'}
+                    disabled={
+                      saving || sectionEditing || Boolean(deactivating)
+                    }
+                    onClick={() => void toggleActive(company)}
+                  >
+                    {company.is_active ? '停用公司' : '啟用公司'}
+                  </Button>
+                </div>
+                <CompanyDeleteAction
+                  compact
+                  company={company}
+                  peopleCount={companyPeopleCount}
+                  requireEmptyPeople
+                  disabled={saving || sectionEditing || profileDirty}
+                  onDeleted={() => {
+                    setProfileDirty(false)
+                    setSectionEditing(false)
+                    leaveGuard.allowNavigation(() =>
+                      navigate(listPath, { replace: true }),
+                    )
+                  }}
+                />
+              </>
+            }
           />
-          <section
-            className="company-section company-status"
-            aria-labelledby="company-status-heading"
-          >
-            <h2 id="company-status-heading">公司狀態</h2>
-            <p>
-              狀態：
-              <StatusBadge status={activeStatus(company.is_active)} />
-            </p>
-            <p className="field-hint">
-              停用後，不能再把帳號連結到這家公司；已連結的帳號維持啟用，不受影響。
-            </p>
-            <div className="named-row-actions">
-              <Button
-                variant={company.is_active ? 'danger' : 'secondary'}
-                disabled={saving || sectionEditing || Boolean(deactivating)}
-                onClick={() => void toggleActive(company)}
-              >
-                {company.is_active ? '停用公司' : '啟用公司'}
-              </Button>
-            </div>
-          </section>
           {formNotice && <Notice>{formNotice}</Notice>}
           {error && <Notice variant="error">{error}</Notice>}
           {operationNotice && <Notice>{operationNotice}</Notice>}
@@ -777,7 +884,7 @@ function CompanyScreen({
                 <fieldset>
                   <legend>選擇要一併停用的帳號</legend>
                   {deactivating.users.map((user) => (
-                    <label key={user.id}>
+                    <label className="company-user-selection" key={user.id}>
                       <input
                         checked={deactivating.selected.includes(user.id)}
                         onChange={(event) => {

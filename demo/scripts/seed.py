@@ -195,9 +195,114 @@ def create_accounts(
                 "PUT",
                 f"/users/{user_id}/module-delegations/{module}",
             )
+        rights = account.get("management_rights")
+        if rights:
+            admin.call(
+                "PUT",
+                f"/users/{user_id}/management-rights",
+                rights,
+            )
         credentials = account["username"], account["password"]
         sessions[account["key"]] = login(base, *credentials)
+        if account.get("is_active") is False:
+            admin.call(
+                "PUT",
+                f"/users/{user_id}/active",
+                {"is_active": False},
+            )
+            sessions.pop(account["key"], None)
     return users, sessions
+
+
+def create_deleted_people(
+    admin: Api, data: dict, users: dict, projects: dict
+) -> None:
+    """退場已加入示範專案的人員並核對歷史關係與個資清除。"""
+    for person in data.get("deleted_people", []):
+        # 保留前面建立且已加入專案的帳號，讓歷史關聯指向同一人。
+        user_id = users[person["key"]]
+        project_id = projects[person["project_key"]]
+        before = admin.call("GET", f"/users/{user_id}")
+        members_before = admin.call(
+            "GET", f"/projects/{project_id}/members"
+        )
+        history_before = [
+            item
+            for item in members_before
+            if item["user_id"] == user_id
+        ]
+        if before["name_zh"] != person["name"] or len(history_before) != 1:
+            raise RuntimeError("待退場人員的示範專案歷史關係不完整")
+
+        admin.call(
+            "PUT", f"/users/{user_id}/active", {"is_active": False}
+        )
+        deleted = admin.call(
+            "DELETE",
+            f"/users/{user_id}",
+            {"confirmation_name": person["username"]},
+            ok=(200,),
+        )
+        if deleted != {
+            "id": user_id,
+            "deleted": True,
+            "permanently_disabled": True,
+            "display_name": "已刪除人員",
+            "physically_deleted": False,
+        }:
+            raise RuntimeError("示範人員未以原 ID 永久退場")
+
+        retired = admin.call("GET", f"/users/{user_id}")
+        directory = admin.call("GET", "/users?limit=100")
+        private_fields = (
+            "email",
+            "name_zh",
+            "name_en",
+            "company_id",
+            "company_name",
+            "department",
+            "location",
+            "employee_no",
+            "extension_1",
+            "extension_2",
+            "mobile",
+            "line_id",
+            "wechat_id",
+            "responsibilities",
+            "account_expires_on",
+        )
+        if (
+            retired["id"] != user_id
+            or not retired["deleted_at"]
+            or retired["is_active"]
+            or retired["name_zh"] != deleted["display_name"]
+            or any(retired[field] is not None for field in private_fields)
+            or person["name"] in json.dumps(retired, ensure_ascii=False)
+            or any(item["id"] == user_id for item in directory["items"])
+            or any(
+                item["name_zh"] == person["name"]
+                for item in directory["items"]
+            )
+        ):
+            raise RuntimeError("已退場人員仍可由人員清單讀取或含個資")
+
+        members_after = admin.call(
+            "GET", f"/projects/{project_id}/members"
+        )
+        history_after = [
+            item for item in members_after if item["user_id"] == user_id
+        ]
+        if len(members_after) != len(members_before) or len(history_after) != 1:
+            raise RuntimeError("人員退場時變更了既有專案成員紀錄")
+        prior, current = history_before[0], history_after[0]
+        if (
+            current["id"] != prior["id"]
+            or current["role_ids"] != prior["role_ids"]
+            or current["role_names"] != prior["role_names"]
+            or current["name_zh"] != deleted["display_name"]
+            or person["name"] in json.dumps(current, ensure_ascii=False)
+        ):
+            raise RuntimeError("已退場人員的專案角色歷史遭到改寫")
 
 
 def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
@@ -472,6 +577,19 @@ def seed(base: str, code: str) -> dict:
             {"work_scope": work_scope},
         )
     users, sessions = create_accounts(base, admin, company["id"], data)
+    deleted_people = data.get("deleted_people", [])
+    for person in deleted_people:
+        created = admin.call(
+            "POST", "/users",
+            {
+                "username": person["username"],
+                "email": person["username"] + "@example.com",
+                "name_zh": person["name"],
+                "company_id": company["id"],
+                "is_external_collaborator": False,
+            },
+        )
+        users[person["key"]] = created["id"]
     account_names = {}
     for account in data["accounts"]:
         account_names[account["key"]] = account["name"]
@@ -507,6 +625,15 @@ def seed(base: str, code: str) -> dict:
                     "role_ids": [role_ids[role_key]],
                 },
             )
+        for person in deleted_people:
+            if person.get("project_key") == project["key"]:
+                office.call(
+                    "POST", f"/projects/{project_id}/members",
+                    {
+                        "user_id": users[person["key"]],
+                        "role_ids": [role_ids[person["role_key"]]],
+                    },
+                )
         office.call(
             "POST",
             f"/projects/{project_id}/inspection-items:apply-template",
@@ -668,6 +795,7 @@ def seed(base: str, code: str) -> dict:
         raise RuntimeError("示範 Dashboard 狀態數字與 seed 情境不一致")
     if not any(item["name_zh"] == "吳怡君" for item in engineers["items"]):
         raise RuntimeError("示範 Dashboard 必須列出現場工作量")
+    create_deleted_people(admin_view, data, users, projects)
     return {
         "company_id": company["id"],
         "users": users,

@@ -5,7 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CompanyDetail } from './CompanyDetail'
 import { stubRoutes } from './companyTestFixtures'
 
-const company = { id: 'demo', name: '示範廠商', is_active: true }
+const company = {
+  id: 'demo',
+  name: '示範廠商',
+  is_active: true,
+  deleted_at: null,
+}
 const emptyRoutes = {
   'GET /companies/demo/report-profile': Response.json({
     report_name: null,
@@ -70,6 +75,25 @@ it('都補齊時不顯示提示', async () => {
   mount()
   await screen.findByRole('button', { name: '修改基本資料' })
   expect(screen.queryByText(/還需要補齊/)).toBeNull()
+})
+
+it('Logo 摘要收在公司資料內，修改後才顯示上傳欄位', async () => {
+  const user = userEvent.setup()
+  stubRoutes({
+    ...emptyRoutes,
+    'GET /companies/demo/checks': Response.json({
+      missing_for_vendor: [],
+      tax_id_duplicates: [],
+    }),
+  })
+  mount()
+  const basics = await screen.findByRole('region', { name: '基本資料' })
+  expect(
+    within(basics).getByRole('heading', { name: '公司 Logo' }),
+  ).toBeVisible()
+  expect(within(basics).queryByLabelText(/選擇 Logo/)).toBeNull()
+  await user.click(within(basics).getByRole('button', { name: '修改 Logo' }))
+  expect(await within(basics).findByLabelText(/選擇 Logo/)).toBeVisible()
 })
 
 it('同一時間只修改一個區塊：其他區塊的修改鈕鎖住並說明原因', async () => {

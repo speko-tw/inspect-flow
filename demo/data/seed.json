@@ -13,11 +13,7 @@
       "email": "demo-office@example.com",
       "password": "DemoOffice2026",
       "external": false,
-      "permissions": [
-        "project.create",
-        "inspection.use",
-        "template.use"
-      ],
+      "permissions": ["project.create", "inspection.use", "template.use"],
       "delegated_modules": []
     },
     {
@@ -31,16 +27,28 @@
       "delegated_modules": []
     },
     {
+      "key": "people_manager",
+      "username": "demo-people-manager",
+      "name": "林人員管理者",
+      "email": "demo-people-manager@example.com",
+      "password": "DemoPeople2026",
+      "external": false,
+      "permissions": [],
+      "delegated_modules": [],
+      "management_rights": {
+        "people": true,
+        "all_projects": false,
+        "templates": false
+      }
+    },
+    {
       "key": "field_a",
       "username": "demo-field-a",
       "name": "吳怡君",
       "email": "demo-field-a@example.com",
       "password": "DemoFieldA2026",
       "external": false,
-      "permissions": [
-        "project.use",
-        "inspection.use"
-      ],
+      "permissions": ["project.use", "inspection.use"],
       "delegated_modules": []
     },
     {
@@ -50,11 +58,19 @@
       "email": "demo-field-b@example.com",
       "password": "DemoFieldB2026",
       "external": false,
-      "permissions": [
-        "project.use",
-        "inspection.use"
-      ],
+      "permissions": ["project.use", "inspection.use"],
       "delegated_modules": []
+    },
+    {
+      "key": "inactive_field",
+      "username": "demo-inactive-field",
+      "name": "周明哲",
+      "email": "demo-inactive-field@example.com",
+      "password": "DemoInactive2026",
+      "external": false,
+      "permissions": [],
+      "delegated_modules": [],
+      "is_active": false
     },
     {
       "key": "consultant",
@@ -63,11 +79,7 @@
       "email": "demo-consultant@example.com",
       "password": "DemoConsultant2026",
       "external": true,
-      "permissions": [
-        "project.use",
-        "inspection.use",
-        "template.use"
-      ],
+      "permissions": ["project.use", "inspection.use", "template.use"],
       "delegated_modules": []
     },
     {
@@ -78,9 +90,7 @@
       "password": "DemoDelegate2026",
       "external": false,
       "permissions": [],
-      "delegated_modules": [
-        "template"
-      ]
+      "delegated_modules": ["template"]
     },
     {
       "key": "template_manager",
@@ -103,6 +113,16 @@
       "delegated_modules": []
     }
   ],
+  "deleted_people": [
+    {
+      "key": "deleted_field",
+      "username": "demo-deleted-field",
+      "name": "林家禾",
+      "was_referenced": true,
+      "project_key": "B",
+      "role_key": "field"
+    }
+  ],
   "roles": {
     "office": "專案工程師",
     "field": "現場工程師",
@@ -116,14 +136,8 @@
       "client": "示範公司",
       "location": "示範市和平路一段 100 號",
       "members": [
-        [
-          "field_a",
-          "field"
-        ],
-        [
-          "field_b",
-          "field"
-        ]
+        ["field_a", "field"],
+        ["field_b", "field"]
       ],
       "tasks": [
         {
@@ -153,18 +167,9 @@
       "client": "示範廠機電工程",
       "location": "示範市工業一路 20 號",
       "members": [
-        [
-          "field_a",
-          "field"
-        ],
-        [
-          "field_b",
-          "field"
-        ],
-        [
-          "consultant",
-          "reader"
-        ]
+        ["field_a", "field"],
+        ["field_b", "field"],
+        ["consultant", "reader"]
       ],
       "tasks": [
         {
@@ -357,9 +362,7 @@
         {
           "title": "盤體與銘牌",
           "instruction": "檢視盤體及銘牌內容。",
-          "fields": [
-            { "name": "配電盤編號", "type": "text" }
-          ],
+          "fields": [{ "name": "配電盤編號", "type": "text" }],
           "text_standard": "盤體完整，銘牌清晰可辨",
           "photos": 1
         }

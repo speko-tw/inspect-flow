@@ -353,7 +353,7 @@ export default function AdminPage() {
   )
 }
 
-/** ADM-R15、#499：結果出現時才掛載 blocker，避免與帳號精靈重疊。 */
+/** ADM-R15、#499：結果出現時才掛載 blocker，避免攔截新增表單載入流程。 */
 function TemporaryPasswordResult({
   children,
   onDone,
@@ -648,9 +648,8 @@ function AdminPageContent() {
   )
 }
 
-// 非系統管理者的管理頁外殼（#480）：頂部導覽只列後端存取摘要確認
-// 有權限的項目，不出現點了才 403 的入口；人員、公司、角色管理
-// 只屬系統管理者，這裡一律不列。
+// 非系統管理者的管理頁外殼（#480）：頂部導覽只列有權限的項目。
+// 人員與公司管理依 P2 people 權限；角色管理仍限定系統管理者。
 function MemberAdminShell({
   dashboardAccess,
   user,
@@ -718,6 +717,33 @@ function MemberAdminShell({
               path={nestedRoutePath(ROUTES.adminPeople, ROUTES.adminShell)}
               element={<PeoplePage onTemporaryPassword={() => undefined} />}
             />
+          )}
+          {canManageAccounts && (
+            <>
+              <Route
+                path={nestedRoutePath(
+                  ROUTES.adminCompanies,
+                  ROUTES.adminShell,
+                )}
+                element={<CompaniesPage />}
+              />
+              <Route
+                path={nestedRoutePath(
+                  ROUTES.adminCompanyNew,
+                  ROUTES.adminShell,
+                )}
+                element={<CompaniesPage />}
+              />
+              <Route element={<RequireValidRouteIds />}>
+                <Route
+                  path={nestedRoutePath(
+                    ROUTES.adminCompanyDetail,
+                    ROUTES.adminShell,
+                  )}
+                  element={<CompaniesPage />}
+                />
+              </Route>
+            </>
           )}
           <Route
             path={nestedRoutePath(ROUTES.dashboard, ROUTES.adminShell)}

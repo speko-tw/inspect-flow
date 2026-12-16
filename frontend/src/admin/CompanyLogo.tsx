@@ -13,9 +13,11 @@ import { getReportProfile } from './companyVendorApi'
 export function CompanyLogo({
   companyId,
   onDirty,
+  embedded = false,
 }: {
   companyId: string
   onDirty: (dirty: boolean) => void
+  embedded?: boolean
 }) {
   const path = `/companies/${encodeURIComponent(companyId)}`
   const [hasLogo, setHasLogo] = useState<boolean | null>(null)
@@ -27,6 +29,7 @@ export function CompanyLogo({
   const [notice, setNotice] = useState('')
   const [revision, setRevision] = useState(0)
   const [focusError, setFocusError] = useState(0)
+  const [expanded, setExpanded] = useState(false)
   const sequence = useRef(0)
   const input = useRef<HTMLInputElement>(null)
 
@@ -94,13 +97,25 @@ export function CompanyLogo({
     }
   }
 
+  const Wrapper = embedded ? 'div' : 'section'
   return (
-    <section
-      className="company-section company-logo"
+    <Wrapper
+      className={
+        embedded ? 'company-logo-embedded' : 'company-section company-logo'
+      }
       aria-labelledby="company-logo-heading"
     >
       <header className="company-section-header">
-        <h2 id="company-logo-heading">公司 Logo</h2>
+        {embedded ? (
+          <h3 id="company-logo-heading">公司 Logo</h3>
+        ) : (
+          <h2 id="company-logo-heading">公司 Logo</h2>
+        )}
+        {embedded && hasLogo !== null && !expanded && (
+          <Button variant="secondary" onClick={() => setExpanded(true)}>
+            修改 Logo
+          </Button>
+        )}
       </header>
       {loadError && (
         <EmptyState
@@ -117,7 +132,19 @@ export function CompanyLogo({
           }}
         />
       )}
-      {hasLogo !== null && (
+      {embedded && hasLogo !== null && !expanded && (
+        <div className="company-logo-summary">
+          {hasLogo ? (
+            <img
+              alt="公司 Logo"
+              src={withBasePath(`/api/v1${path}/logo?v=${revision}`)}
+            />
+          ) : (
+            <p className="field-hint">尚未上傳 Logo。</p>
+          )}
+        </div>
+      )}
+      {hasLogo !== null && (!embedded || expanded) && (
         <>
           {hasLogo ? (
             <img
@@ -149,6 +176,11 @@ export function CompanyLogo({
             </p>
           )}
           <div className="company-actions">
+            {embedded && !file && !busy && (
+              <Button variant="secondary" onClick={() => setExpanded(false)}>
+                收合 Logo 編輯
+              </Button>
+            )}
             <Button
               variant="secondary"
               disabled={!file}
@@ -196,6 +228,6 @@ export function CompanyLogo({
           )}
         </>
       )}
-    </section>
+    </Wrapper>
   )
 }
