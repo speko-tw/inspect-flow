@@ -1,5 +1,6 @@
 """RPT-AC09、AC19、AC24：合成資料，經正式 migration 寫入雙資料庫。"""
 
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -8,13 +9,18 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import event, func, inspect, select, text
+from sqlalchemy import Engine, event, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.auth.dependencies import get_db
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.db.clock import utc_now
 from app.db.engine import create_engine_from_settings
+from app.main import create_app
 from app.models import (
     AuditLog,
     Evidence,
@@ -60,7 +66,7 @@ from app.services.report_state import (
     supersede_report,
 )
 from app.storage import LocalStorage
-from tests.db.conftest import create_root_user_with_company
+from tests.db.conftest import create_root_user_with_company, make_system_admin
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -120,6 +126,88 @@ def _draft(world, number=None):
         actor_id=actor.id,
         document_number=number,
     )
+
+
+def _report_client(session, actor, *, raise_server_exceptions=True):
+    app = create_app()
+
+    def override_db():
+        return session
+
+    app.dependency_overrides[get_db] = override_db
+    client = TestClient(
+        app,
+        base_url="https://testserver",
+        raise_server_exceptions=raise_server_exceptions,
+    )
+    _, token = create_session(session, actor)
+    session.commit()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
+
+
+def _seed_running_attempt(session, report, actor, *, generating):
+    now = utc_now()
+    snapshot_id = uuid4()
+    source_hash = "a" * 64
+    payload = {
+        "report": {"id": str(report.id), "snapshot_id": str(snapshot_id)},
+        "source_revision_hash": source_hash,
+    }
+    snapshot = ReportSnapshot(
+        id=snapshot_id,
+        report_id=report.id,
+        form_revision=report.form_revision,
+        source_revision_hash=source_hash,
+        data_snapshot_json=payload,
+        snapshot_sha256=generation._snapshot_hash(payload),
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(snapshot)
+    session.flush()
+    attempt = ReportGenerationAttempt(
+        report_id=report.id,
+        idempotency_key=uuid4().hex,
+        snapshot_id=snapshot.id,
+        status="RUNNING",
+        origin_status="DRAFT",
+        started_at=now,
+        finished_at=None,
+        error_code=None,
+        lease_expires_at=now + timedelta(minutes=10),
+        worker_heartbeat_at=now,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(attempt)
+    session.flush()
+    if generating:
+        start_preview(report, attempt)
+    session.commit()
+    return attempt.id, snapshot.id
+
+
+def _verify_running_attempt(bind, report_id, attempt_id, snapshot_id):
+    with Session(bind) as verify:
+        report = verify.get(Report, report_id)
+        attempt = verify.get(ReportGenerationAttempt, attempt_id)
+        snapshot = verify.get(ReportSnapshot, snapshot_id)
+        assert report is not None
+        assert report.status == "GENERATING"
+        assert report.snapshot_id is None
+        assert report.preview_docx_storage_key is None
+        assert report.preview_pdf_storage_key is None
+        assert report.preview_docx_sha256 is None
+        assert report.preview_pdf_sha256 is None
+        assert report.preview_docx_byte_size is None
+        assert report.preview_pdf_byte_size is None
+        assert attempt is not None
+        assert attempt.status == "RUNNING"
+        assert attempt.snapshot_id == snapshot_id
+        assert snapshot is not None
+        assert snapshot.report_id == report_id
+        assert snapshot.data_snapshot_json["source_revision_hash"] == "a" * 64
 
 
 def _preview(world, report):
@@ -1915,3 +2003,222 @@ def test_template_unique_constraint_is_classified_by_real_database(
         )
         == template.id
     )
+
+
+def test_regenerate_refreshes_stale_report_before_creating_attempt(
+    world, monkeypatch
+):
+    """RPT-AC23：鎖定時刷新舊身分快取，競爭者不污染 winner。"""
+    session, actor, project, *_ = world
+    report = _draft(world)
+    make_system_admin(actor)
+    session.commit()
+    session.expire_on_commit = False
+    bind = session.get_bind()
+    assert isinstance(bind, Engine)
+    cached_report = session.get(Report, report.id)
+    assert cached_report is report
+    assert cached_report.status == "DRAFT"
+    session.commit()
+    client = _report_client(session, actor, raise_server_exceptions=False)
+
+    with Session(bind, expire_on_commit=False) as winner:
+        winner_report = winner.get(Report, report.id)
+        assert winner_report is not None
+        winner_attempt_id, winner_snapshot_id = _seed_running_attempt(
+            winner, winner_report, actor, generating=True
+        )
+    assert session.get(Report, report.id) is cached_report
+    assert not inspect(cached_report).expired
+    assert cached_report.status == "DRAFT"
+
+    original_slot = generation.generation_slot
+
+    @contextmanager
+    def concurrent_winner(actor_id):
+        with original_slot(actor_id):
+            assert session.get(Report, report.id) is cached_report
+            assert not inspect(cached_report).expired
+            assert cached_report.status == "DRAFT"
+            yield
+
+    monkeypatch.setattr(generation, "generation_slot", concurrent_winner)
+    attempted_loser_flushes = []
+
+    def observe_loser_flush(db_session, _flush_context, _instances):
+        if db_session is session:
+            attempted_loser_flushes.extend(
+                obj
+                for obj in db_session.new
+                if isinstance(obj, ReportGenerationAttempt)
+            )
+
+    event.listen(Session, "before_flush", observe_loser_flush)
+    try:
+        response = client.post(
+            f"/api/v1/projects/{project.id}/reports/{report.id}:generate"
+        )
+    finally:
+        event.remove(Session, "before_flush", observe_loser_flush)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["details"] == {
+        "path": "report_id",
+        "code": "INVALID_STATE",
+    }
+    assert attempted_loser_flushes == []
+    _verify_running_attempt(
+        bind,
+        report.id,
+        winner_attempt_id,
+        winner_snapshot_id,
+    )
+
+
+def test_regenerate_maps_synthetic_running_attempt_unique_conflict(
+    world, monkeypatch
+):
+    """RPT-AC23：合成 DRAFT+RUNNING 資料驗證 partial unique 防線。"""
+    session, actor, project, *_ = world
+    report = _draft(world)
+    report_id = report.id
+    make_system_admin(actor)
+    session.commit()
+    bind = session.get_bind()
+    assert isinstance(bind, Engine)
+    client = _report_client(session, actor, raise_server_exceptions=False)
+    attempt_id, snapshot_id = _seed_running_attempt(
+        session, report, actor, generating=False
+    )
+
+    original_matcher = generation._is_running_attempt_conflict
+    observed_errors = []
+
+    def observe_integrity_error(exc):
+        observed_errors.append(exc)
+        return original_matcher(exc)
+
+    monkeypatch.setattr(
+        generation, "_is_running_attempt_conflict", observe_integrity_error
+    )
+    response = client.post(
+        f"/api/v1/projects/{project.id}/reports/{report_id}:generate"
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["details"] == {
+        "path": "report_id",
+        "code": "INVALID_STATE",
+    }
+    assert len(observed_errors) == 1
+    assert isinstance(observed_errors[0], IntegrityError)
+    if bind.dialect.name == "postgresql":
+        diagnostic = getattr(observed_errors[0].orig, "diag", None)
+        assert diagnostic is not None
+        assert getattr(diagnostic, "constraint_name", None) == (
+            "uq_report_attempt_running"
+        )
+    else:
+        assert str(observed_errors[0].orig) == (
+            "UNIQUE constraint failed: report_generation_attempts.report_id"
+        )
+    with Session(bind) as verify:
+        stored_report = verify.get(Report, report_id)
+        attempt = verify.get(ReportGenerationAttempt, attempt_id)
+        snapshot = verify.get(ReportSnapshot, snapshot_id)
+        attempts = verify.scalars(
+            select(ReportGenerationAttempt).where(
+                ReportGenerationAttempt.report_id == report_id
+            )
+        ).all()
+        failed_events = verify.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "report.generation_failed",
+                AuditLog.entity_id == report_id,
+            )
+        ).all()
+        assert stored_report is not None
+        assert stored_report.status == "DRAFT"
+        assert stored_report.snapshot_id is None
+        assert attempt is not None and attempt.status == "RUNNING"
+        assert attempt.snapshot_id == snapshot_id
+        assert snapshot is not None
+        assert snapshot.data_snapshot_json["source_revision_hash"] == "a" * 64
+        assert len(attempts) == 1
+        assert failed_events == []
+
+
+def test_regenerate_does_not_map_other_integrity_errors_to_conflict(
+    world, monkeypatch
+):
+    """RPT-AC23：idempotency 唯一衝突仍是伺服器錯誤。"""
+    session, actor, project, *_ = world
+    report = _draft(world)
+    report_id = report.id
+    make_system_admin(actor)
+    session.commit()
+    bind = session.get_bind()
+    assert isinstance(bind, Engine)
+    client = _report_client(session, actor, raise_server_exceptions=False)
+    key_uuid = UUID("12345678-1234-5678-1234-567812345678")
+    existing = ReportGenerationAttempt(
+        report_id=report_id,
+        idempotency_key=str(key_uuid),
+        snapshot_id=None,
+        status="FAILED",
+        origin_status="DRAFT",
+        started_at=utc_now(),
+        finished_at=utc_now(),
+        error_code="GENERATION_FAILED",
+        lease_expires_at=utc_now(),
+        worker_heartbeat_at=utc_now(),
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(existing)
+    session.commit()
+
+    monkeypatch.setattr(generation, "uuid4", lambda: key_uuid)
+    original_matcher = generation._is_running_attempt_conflict
+    observed_errors = []
+
+    def observe_integrity_error(exc):
+        observed_errors.append(exc)
+        return original_matcher(exc)
+
+    monkeypatch.setattr(
+        generation, "_is_running_attempt_conflict", observe_integrity_error
+    )
+    response = client.post(
+        f"/api/v1/projects/{project.id}/reports/{report_id}:generate"
+    )
+
+    assert response.status_code == 500, response.text
+    assert response.json()["error"]["code"] == "server.internal_error"
+    assert len(observed_errors) == 1
+    assert isinstance(observed_errors[0], IntegrityError)
+    if bind.dialect.name == "postgresql":
+        diagnostic = getattr(observed_errors[0].orig, "diag", None)
+        assert diagnostic is not None
+        assert getattr(diagnostic, "constraint_name", None) != (
+            "uq_report_attempt_running"
+        )
+    else:
+        assert str(observed_errors[0].orig) == (
+            "UNIQUE constraint failed: "
+            "report_generation_attempts.report_id, "
+            "report_generation_attempts.idempotency_key"
+        )
+    with Session(bind) as verify:
+        stored_report = verify.get(Report, report_id)
+        attempts = verify.scalars(
+            select(ReportGenerationAttempt).where(
+                ReportGenerationAttempt.report_id == report_id
+            )
+        ).all()
+        assert stored_report is not None
+        assert stored_report.status == "DRAFT"
+        assert stored_report.snapshot_id is None
+        assert len(attempts) == 1
+        assert attempts[0].idempotency_key == str(key_uuid)
+        assert attempts[0].status == "FAILED"

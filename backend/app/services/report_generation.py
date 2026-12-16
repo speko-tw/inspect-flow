@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 from sqlalchemy import event, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from app.api.errors import ErrorCode
@@ -301,6 +302,21 @@ def _snapshot_hash(view_model: dict) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _is_running_attempt_conflict(exc: IntegrityError) -> bool:
+    """辨識同一 Report 已有 RUNNING attempt 的唯一索引衝突。"""
+    original = exc.orig
+    diagnostic = getattr(original, "diag", None)
+    if diagnostic is not None:
+        return (
+            getattr(diagnostic, "constraint_name", None)
+            == "uq_report_attempt_running"
+        )
+    return (
+        str(original)
+        == "UNIQUE constraint failed: report_generation_attempts.report_id"
+    )
 
 
 def _record_failure(
@@ -655,6 +671,7 @@ def _generate_in_slot(
             select(Report)
             .where(Report.id == report_id, Report.project_id == project_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
             raise ReportStateError("INVALID_STATE")
@@ -680,7 +697,13 @@ def _generate_in_slot(
         updated_by=actor_id,
     )
     db.add(attempt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        if not _is_running_attempt_conflict(exc):
+            raise
+        db.rollback()
+        raise ReportStateError("INVALID_STATE") from exc
     start_preview(report, attempt)
 
     try:
