@@ -1350,10 +1350,12 @@ function PlanningContent({
                   )
                 )}
                 {noticeFor('plan-detail')}
-                <p>
-                  預定查完日：
-                  {selectedPlan.planned_completion_date ?? '未設日期'}
-                </p>
+                {view === 'plan' && (
+                  <p>
+                    預定查完日：
+                    {selectedPlan.planned_completion_date ?? '未設日期'}
+                  </p>
+                )}
                 {view === 'plan' &&
                   !readOnly &&
                   (canManagePlan || canToggleArchive) && (
@@ -1470,6 +1472,9 @@ function PlanningContent({
                               view={view}
                               editSection={editSection}
                               planName={selectedPlanDetail.name}
+                              plannedCompletionDate={
+                                selectedPlan.planned_completion_date ?? null
+                              }
                               planPath={planPath}
                               planArchived={selectedPlanDetail.archived}
                               headingRef={pageHeading}
