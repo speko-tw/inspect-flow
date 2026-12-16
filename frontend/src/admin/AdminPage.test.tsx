@@ -396,7 +396,14 @@ function managementFetch({
         const start = Number(parsed.searchParams.get('cursor') ?? 0)
         const limit = Number(parsed.searchParams.get('limit') ?? 50)
         return Response.json({
-          items: filtered.slice(start, start + limit),
+          items: filtered.slice(start, start + limit).map((user) => ({
+            ...user,
+            management_rights: user.management_rights ?? {
+              people: false,
+              all_projects: false,
+              templates: false,
+            },
+          })),
           next_cursor:
             start + limit < filtered.length ? String(start + limit) : null,
           counts: {
@@ -1000,7 +1007,7 @@ describe('admin user and company pages', () => {
     expect(
       screen.getByRole('region', { name: '人員清單，可水平捲動' }),
     ).toBeInTheDocument()
-    // #713：頁面標題只有一個「帳號」，清單沒有重複標題與「能力摘要」欄。
+    // #713：頁面標題只有一個「人員與公司」，清單不重複標題。
     expect(
       screen.getAllByRole('heading', { level: 1, name: '人員與公司' }),
     ).toHaveLength(1)
@@ -1008,9 +1015,8 @@ describe('admin user and company pages', () => {
       screen.queryByRole('heading', { name: '帳號清單' }),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('columnheader', { name: '能力摘要' }),
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText('能力摘要')).not.toBeInTheDocument()
+      screen.getByRole('columnheader', { name: '管理權' }),
+    ).toBeInTheDocument()
     const adminRow = await screen.findByRole('row', { name: /admin/ })
     expect(within(adminRow).getByRole('link', { name: 'admin' })).toBeVisible()
     expect(

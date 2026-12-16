@@ -58,6 +58,7 @@ import { useCursorList } from './useCursorList'
 import { ACCOUNT_LABEL } from '../layout/navigationLabels'
 import { PersonGovernanceDetails } from './people/PersonGovernanceDetails'
 import { PersonLifecycleActions } from './people/PersonLifecycleActions'
+import { UserManagementBadges } from './people/UserManagementBadges'
 import './UsersPage.css'
 
 type RestorePreviewSelection = {
@@ -1416,6 +1417,7 @@ export default function UsersPage({
                       <th scope="col">帳號</th>
                       <th scope="col">公司</th>
                       <th scope="col">狀態</th>
+                      {currentUser.is_admin && <th scope="col">管理權</th>}
                       <th scope="col">操作</th>
                     </tr>
                   </thead>
@@ -1511,6 +1513,18 @@ export default function UsersPage({
                               />
                             )}
                           </td>
+                          {currentUser.is_admin && (
+                            <td data-label="管理權">
+                              {user.deleted_at ? (
+                                '—'
+                              ) : (
+                                <UserManagementBadges
+                                  isAdmin={user.is_admin}
+                                  rights={user.management_rights}
+                                />
+                              )}
+                            </td>
+                          )}
                           <td data-label="操作">
                             {!user.deleted_at && (
                               <Link

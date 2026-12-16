@@ -45,6 +45,7 @@ export interface User {
 /** ADM-R47：詳情與單筆修改回應保證包含公司名稱，未連結時為 null。 */
 export interface UserDetail extends User {
   company_name: string | null
+  management_rights: UserManagementRights
 }
 
 /** 系統管理員可讀的人員參與專案與角色摘要。 */
@@ -149,6 +150,7 @@ export interface Page<T> {
 /** 人員清單固定帶退場時間，供介面辨識已刪除人員。 */
 export interface UserListItem extends User {
   deleted_at: string | null
+  management_rights: UserManagementRights
 }
 
 /** 保留非狀態篩選的全量計數，不受游標頁面限制。 */

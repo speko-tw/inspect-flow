@@ -678,7 +678,7 @@ describe('UsersPage 帳號詳情', () => {
     expect(
       await screen.findByRole('heading', { name: '鄧安娜' }),
     ).toBeVisible()
-    expect(screen.getByText('帳號：anna.deng')).toBeVisible()
+    expect(screen.getByText('anna.deng', { selector: 'dd' })).toBeVisible()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('button', { name: '新增人員' })).toBeNull()
   })
@@ -690,13 +690,13 @@ describe('UsersPage 帳號詳情', () => {
 
     expect(screen.queryByText('更多')).not.toBeInTheDocument()
     const editActions = screen.getByRole('button', {
-      name: '修改資料',
+      name: '修改基本資料',
     }).parentElement!
     expect(
       within(editActions)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['修改資料', '修改公司連結'])
+    ).toEqual(['修改基本資料', '修改公司連結'])
     // 觸發鈕只用外框紅，實心紅留給確認框裡的最終確認鈕。
     const actions = screen.getByRole('region', { name: '危險操作' })
     const labels = within(actions)
@@ -777,7 +777,7 @@ describe('UsersPage 帳號詳情', () => {
     stubBackend({ users: [protectedAccount] })
     renderUsers({ detailUserId: 'user-1' })
     await screen.findByRole('heading', { name: '鄧安娜' })
-    expect(screen.getByRole('button', { name: '修改資料' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '修改基本資料' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '修改公司連結' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '設為系統管理員' })).toBeNull()
     expect(screen.queryByRole('button', { name: '停用帳號' })).toBeNull()
@@ -1125,7 +1125,7 @@ describe('UsersPage 批次停用帳號（#414）', () => {
 const userFormCases = [
   {
     name: '使用者資料編輯',
-    open: '修改資料',
+    open: '修改基本資料',
     button: '儲存資料',
     input: '帳號名稱',
     method: 'PATCH',
@@ -1514,7 +1514,7 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     username: RegExp,
     button: string,
   ): Promise<HTMLElement> {
-    await screen.findByText(username)
+    await screen.findByText(username, { selector: 'dd' })
     fireEvent.click(
       screen.getByRole('button', {
         name:
@@ -1878,8 +1878,10 @@ describe('帳號詳情與批次的審查修正（#414）', () => {
     stubBackend({ users: [self] })
     renderUsers({ detailUserId: self.id })
     const hint = await screen.findByText('請到設定變更自己的密碼。')
-    expect(hint.closest('.account-detail-actions')).toBeNull()
-    const row = screen.getByRole('button', { name: '修改資料' }).parentElement!
+    expect(hint.closest('.person-detail-heading__actions')).toBeNull()
+    const row = screen.getByRole('button', {
+      name: '修改基本資料',
+    }).parentElement!
     expect(
       row.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -2474,7 +2476,7 @@ it('到期參數 replace 消費一次，取消重開不再聚焦日期', async (
       name: '取消',
     }),
   )
-  fireEvent.click(screen.getByRole('button', { name: '修改資料' }))
+  fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
   const reopened = await screen.findByLabelText(/外部帳號到期日/)
   expect(reopened).not.toHaveFocus()
   fireEvent.click(screen.getByRole('button', { name: '測試上一頁' }))
@@ -2756,7 +2758,7 @@ describe('W-741 R4 回歸', () => {
     ).toHaveLength(1)
   })
 
-  it.each(['修改資料', '修改公司連結'])(
+  it.each(['修改基本資料', '修改公司連結'])(
     '詳情%s取消後返回清單不再攔截未儲存變更',
     async (action) => {
       stubBackend({
@@ -2787,10 +2789,10 @@ describe('W-741 R4 回歸', () => {
       fireEvent.click(await screen.findByRole('button', { name: action }))
       const form = (
         await screen.findByRole('heading', {
-          name: action === '修改資料' ? '修改人員資料' : '連結公司',
+          name: action === '修改基本資料' ? '修改人員資料' : '連結公司',
         })
       ).closest('form')!
-      if (action === '修改資料') {
+      if (action === '修改基本資料') {
         fireEvent.change(within(form).getByLabelText(/中文姓名/), {
           target: { value: '未儲存姓名' },
         })
@@ -3098,7 +3100,7 @@ it('帳號詳情：資料寫入中互鎖停用、重設及儲存，完成後恢�
         : undefined,
   })
   renderUsers({ detailUserId: 'user-1' })
-  fireEvent.click(await screen.findByRole('button', { name: '修改資料' }))
+  fireEvent.click(await screen.findByRole('button', { name: '修改基本資料' }))
   fireEvent.change(screen.getByLabelText('中文姓名'), {
     target: { value: '鄧安娜更新' },
   })
@@ -3114,7 +3116,7 @@ it('帳號詳情：資料寫入中互鎖停用、重設及儲存，完成後恢�
   )
   expect(screen.getByRole('button', { name: '停用帳號' })).toBeEnabled()
   expect(screen.getByRole('button', { name: '重設臨時密碼' })).toBeEnabled()
-  fireEvent.click(screen.getByRole('button', { name: '修改資料' }))
+  fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
   expect(screen.getByRole('button', { name: '儲存資料' })).toBeEnabled()
 })
 
