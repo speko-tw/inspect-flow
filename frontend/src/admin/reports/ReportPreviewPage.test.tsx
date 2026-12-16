@@ -159,6 +159,25 @@ describe('ReportPreviewPage', () => {
     expect(screen.queryByText(/下一版開放產生/)).not.toBeInTheDocument()
   })
 
+  it('shows eligible items first and preserves order within each group', async () => {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [
+        source('3', 'self_inspection', false),
+        source('1'),
+        source('5', 'spot_check', false),
+        source('2'),
+      ],
+    })
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expect(
+      screen
+        .getAllByText(/查核項目 [1-5]/, { selector: 'strong' })
+        .map((title) => title.textContent),
+    ).toEqual(['查核項目 1', '查核項目 2', '查核項目 3', '查核項目 5'])
+  })
+
   it('sends every applied filter and keeps selection until filters are applied', async () => {
     render(page())
     fireEvent.click(screen.getByRole('button', { name: '新增報告' }))

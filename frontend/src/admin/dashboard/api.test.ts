@@ -92,6 +92,7 @@ describe('dashboard API client', () => {
       items: [
         {
           task_id: 'task-1',
+          name: '屋頂查核',
           status: 'IN_PROGRESS',
           location: { zone_name: 'A 區', location_text: '二樓' },
           suggested_assignee: {
@@ -124,6 +125,7 @@ describe('dashboard API client', () => {
   it('reads task detail from the scoped dashboard endpoint', async () => {
     const task = {
       task_id: 'task-1',
+      name: '屋頂查核',
       status: 'PENDING',
       location: { zone_name: null, location_text: '屋頂' },
       suggested_assignee: null,

@@ -469,6 +469,7 @@ def _dashboard_task_item(
         zone = None
     return {
         "task_id": task.id,
+        "name": task.name,
         "status": task.status,
         "plan_archived": plan_archived,
         "location": {

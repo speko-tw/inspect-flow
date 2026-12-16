@@ -81,6 +81,7 @@ export type DashboardProjectPage = Page<DashboardProject>
 export interface DashboardTask {
   plan_archived?: boolean
   task_id: string
+  name: string
   status: string
   location: {
     zone_name: string | null

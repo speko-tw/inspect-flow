@@ -101,6 +101,7 @@ class DashboardTaskItem(BaseModel):
     """ADM-AC05：只回傳全部進度檢視允許的任務欄位。"""
 
     task_id: UUID
+    name: str
     status: str
     plan_archived: bool
     location: DashboardTaskLocation
