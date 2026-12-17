@@ -1,3 +1,4 @@
+import { fieldErrorMessage } from '../../ui/fieldErrors'
 import type { InspectionPoint, MeasurementField, TemplateItem } from './api'
 
 /** TPL-R24 欄位錯誤碼；共用表單錯誤仍交給 `fieldErrorMessage` 處理。 */
@@ -11,6 +12,16 @@ export const TEMPLATE_FIELD_ERROR_MESSAGES: Readonly<Record<string, string>> =
     'template.text_unit_forbidden': '文字欄位不需要單位。',
     'template.bound_field_unit_forbidden': '綁定欄位的單位由數值標準帶入。',
   }
+
+/** TPL-R18：僅數值欄位的格式錯誤需要數字範例，不覆蓋其他欄位語意。 */
+export function templateFieldErrorMessage(key: string, code: string): string {
+  if (
+    code === 'field.invalid' &&
+    /^point:[^:]+:(lower|upper|value|tolerance)$/.test(key)
+  )
+    return '請填數字，例如 1.0'
+  return fieldErrorMessage(code, TEMPLATE_FIELD_ERROR_MESSAGES)
+}
 
 /**
  * 建立空白查核項次；需在增刪項次後維持錯誤與 React key 時產生 clientKey。

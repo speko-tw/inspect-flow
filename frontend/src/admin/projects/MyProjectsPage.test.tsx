@@ -319,3 +319,27 @@ describe('我的專案頁', () => {
     expect(screen.queryByRole('link', { name: '套用範本' })).toBeNull()
   })
 })
+
+it('我的專案初載錯誤不搶焦點，主動重試同文失敗才聚焦', async () => {
+  vi.mocked(listMyProjects).mockRejectedValue(new Error('DEMO offline'))
+  render(
+    <MemoryRouter>
+      <MyProjectsPage />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+  }
+})
+
+it('新增專案選項初載失敗不搶焦點，重試後錯誤聚焦', async () => {
+  vi.mocked(listMyProjects).mockResolvedValue([])
+  vi.mocked(listCompanyRoles).mockRejectedValue(new Error('DEMO offline'))
+  renderCreateFlow(true)
+  fireEvent.click(await screen.findByRole('link', { name: '新增專案' }))
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+})

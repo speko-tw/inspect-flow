@@ -41,6 +41,11 @@ describe('AUT-R55 三態外觀', () => {
   it('以帳號值覆蓋快取，提供預設、淺色、深色三態', () => {
     localStorage.setItem(APPEARANCE_CACHE_KEY, 'dark')
     render(accountView('system'))
+    // 常駐 live region 要等待內容改變，空白時不是操作結果。
+    const live = document.querySelector('[aria-live="polite"]')
+    expect(live).toBeInTheDocument()
+    expect(live).toBeEmptyDOMElement()
+    expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getAllByRole('radio')).toHaveLength(3)
     expect(screen.getByLabelText('跟隨裝置（預設）')).toBeChecked()
     expect(document.documentElement).toHaveAttribute('data-theme', 'system')
@@ -147,7 +152,9 @@ describe('AUT-R55 三態外觀', () => {
     await waitFor(() => expect(live).toHaveTextContent('已回復原設定'))
     expect(view.container.querySelector('[aria-live="polite"]')).toBe(live)
     expect(screen.getByLabelText('淺色')).toBeChecked()
-    await waitFor(() => expect(screen.getByLabelText('淺色')).toHaveFocus())
+    expect(live).toHaveAttribute('role', 'alert')
+    expect(live).toHaveAttribute('tabindex', '-1')
+    await waitFor(() => expect(live).toHaveFocus())
     expect(screen.getByRole('group', { name: '外觀' })).toHaveClass(
       'form-pattern-group',
     )

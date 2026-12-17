@@ -84,6 +84,7 @@ export type FollowUp = {
     id: string
     caption: string | null
     uploaded_at: string
+    captured_at: string | null
     image_version?: string
   }>
 }

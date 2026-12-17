@@ -1196,6 +1196,7 @@ describe('現場逐項結果', () => {
         }),
       ),
     )
+    await waitFor(() => expect(screen.getByText('任務已完成。')).toHaveFocus())
   })
 
   it('後端欄位錯誤顯示在選單並聚焦', async () => {

@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import type { User } from '../api'
@@ -66,6 +67,8 @@ export function ProjectCreationForm({
   const [loadError, setLoadError] = useState('')
   const [optionsLoading, setOptionsLoading] = useState(true)
   const [optionsRetry, setOptionsRetry] = useState(0)
+  const optionsManualPending = useRef<boolean | null>(null)
+  const [optionsReveal, setOptionsReveal] = useState(false)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -99,6 +102,8 @@ export function ProjectCreationForm({
   }, [error])
 
   useEffect(() => {
+    setOptionsReveal(optionsManualPending.current === isAdmin)
+    optionsManualPending.current = null
     let active = true
     Promise.all([
       listCompanyRoles(),
@@ -201,10 +206,17 @@ export function ProjectCreationForm({
       </Heading>
       {loadError && (
         <div>
-          <p role="alert">無法載入選項：{loadError}</p>
+          <Notice
+            variant="error"
+            autoReveal={optionsReveal}
+            requestKey={optionsRetry}
+          >
+            無法載入選項：{loadError}
+          </Notice>
           <button
             disabled={optionsLoading}
             onClick={() => {
+              optionsManualPending.current = isAdmin
               setOptionsLoading(true)
               setLoadError('')
               setOptionsRetry((value) => value + 1)

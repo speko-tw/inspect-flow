@@ -888,9 +888,13 @@ export default function ProjectItemChangePage({
         </p>
       )}
       {error && preview && !focusSaveError && (
-        <p className="notice-error" role="alert">
+        <Notice
+          variant="error"
+          autoReveal={!readOnly}
+          className="notice-error"
+        >
           {error}
-        </p>
+        </Notice>
       )}
       {preview && (
         <>
@@ -1148,10 +1152,11 @@ export default function ProjectItemChangePage({
           <UnsavedLeaveBox guard={leaveGuard} />
 
           {result && (
-            <section
-              aria-labelledby="change-result-heading"
+            <Notice
+              variant="success"
               className="notice-success"
-              role="status"
+              aria-labelledby="change-result-heading"
+              focusResult
             >
               <h2 id="change-result-heading">修改結果</h2>
               <p>
@@ -1211,7 +1216,7 @@ export default function ProjectItemChangePage({
               ) : (
                 <p>沒有任務使用此項目。</p>
               )}
-            </section>
+            </Notice>
           )}
         </>
       )}
