@@ -35,6 +35,7 @@
       --space-5: 20px;
       --space-6: 24px;
       --space-8: 32px;
+      --space-10: 40px;
       --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
         "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC",
         sans-serif;
@@ -191,8 +192,8 @@
       align-items: start;
     }
     .welcome-copy {
-      max-width: 28rem;
-      margin-inline: auto;
+      margin-inline: 0;
+      text-align: left;
     }
     .eyebrow {
       margin: 0 0 var(--space-2);
@@ -202,10 +203,9 @@
     }
     h1, h2, h3, p { margin-top: 0; }
     h1 {
-      max-width: 19ch;
       margin-bottom: var(--space-4);
       font-size: clamp(28px, 4vw, 38px);
-      text-align: center;
+      text-align: left;
       line-height: 1.25;
       letter-spacing: -0.02em;
     }
@@ -215,7 +215,7 @@
       color: var(--text-secondary);
       font-size: 18px;
       line-height: 1.65;
-      text-align: center;
+      text-align: left;
     }
     .account-status {
       display: flex;
@@ -223,7 +223,7 @@
       gap: var(--space-3);
       margin-block: var(--space-6);
       padding-block: var(--space-2);
-      justify-content: center;
+      justify-content: flex-start;
     }
     .status-symbol {
       display: grid;
@@ -439,12 +439,17 @@
     <header class="brand-row">
       <svg class="logo-mark" viewBox="0 0 40 40" role="img"
         aria-labelledby="logo-title">
-        <title id="logo-title">範例工程公司標誌</title>
+        <title id="logo-title">中性建築查核圖形</title>
         <rect x="1" y="1" width="38" height="38" rx="8"
           fill="#002060" />
-        <path d="M10 28V12h5l5 8 5-8h5v16h-5v-8l-5 7-5-7v8z"
+        <path d="M8 15 20 8l12 7v17H8z" fill="none"
+          stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+        <rect x="12" y="18" width="5" height="5" rx="1"
           fill="#ffffff" />
-        <circle cx="31" cy="9" r="4" fill="#ffc200" />
+        <rect x="23" y="18" width="5" height="5" rx="1"
+          fill="#ffffff" />
+        <path d="M15 32v-5h10v5" fill="none" stroke="#ffffff"
+          stroke-width="2" stroke-linejoin="round" />
       </svg>
       <div class="brand-copy">
         <strong id="company-name">範例工程公司</strong>
