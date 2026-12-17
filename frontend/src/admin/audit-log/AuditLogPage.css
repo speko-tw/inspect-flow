@@ -3,6 +3,57 @@
   margin-inline: auto;
 }
 
+.audit-view-switch {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-view-switch button[aria-pressed='true'] {
+  border-bottom: 3px solid var(--focus);
+  font-weight: 700;
+}
+
+.audit-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.audit-table h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.audit-table td > small,
+.audit-operator-table td > small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.audit-actor-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .audit-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
@@ -115,6 +166,60 @@
 }
 
 @media (max-width: 40rem) {
+  .audit-table-wrap {
+    overflow: visible;
+  }
+
+  .audit-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .audit-table,
+  .audit-table tbody,
+  .audit-table tr,
+  .audit-table td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* 手機以每列作卡片，表格外框會和資料列重疊。 */
+  .audit-table {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .audit-table tr {
+    padding: var(--space-2);
+    margin-block: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .audit-table td {
+    padding: 0.4rem 0;
+    border: 0;
+  }
+
+  .audit-table td::before {
+    content: attr(data-label) '：';
+    font-weight: 700;
+  }
+
+  .audit-table td details,
+  .audit-table td .audit-readable-fields,
+  .audit-table td .audit-entry-changes {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   .audit-diff,
   .audit-diff tbody,
   .audit-diff tr,
@@ -136,8 +241,8 @@
   .audit-diff tr {
     padding: var(--space-2);
     margin-block: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border: 0;
+    border-radius: 0;
   }
 
   .audit-diff td::before {

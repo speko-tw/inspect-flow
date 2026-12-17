@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 
 import {
   auditLogEntryFixture,
@@ -16,6 +17,23 @@ import auditContract from './fixtures/audit-log-contract.json'
 
 const projectId = auditContract.query.project_id
 const actorId = auditContract.query.actor_id
+
+function operatorEntry(eventType: string): string {
+  const query = new URLSearchParams({
+    view: 'operators',
+    project_id: projectId,
+    event_type: eventType,
+  })
+  return `/admin/audit-logs?${query.toString()}`
+}
+
+function renderAuditLogPage(initialEntries = ['/admin/audit-logs']) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <AuditLogPage />
+    </MemoryRouter>,
+  )
+}
 
 function mockFetch(
   auditResponse: (url: URL) => Response = (url) =>
@@ -50,6 +68,8 @@ function mockFetch(
             next_cursor: 'users-page-2',
           },
     ),
+  operatorsResponse: (url: URL) => Response = () =>
+    Response.json({ items: [], next_cursor: null }),
 ) {
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -62,6 +82,9 @@ function mockFetch(
         })
       }
       if (url.pathname.endsWith('/users')) return usersResponse(url)
+      if (url.pathname.endsWith('/audit-logs/operators')) {
+        return operatorsResponse(url)
+      }
       if (url.pathname.endsWith('/audit-logs')) {
         if (init?.method && init.method !== 'GET') {
           return Response.json({}, { status: 405 })
@@ -75,14 +98,246 @@ function mockFetch(
   return fetcher
 }
 
+function RouterProbe() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <output data-testid="location-search">{location.search}</output>
+      <button onClick={() => navigate(-1)} type="button">
+        測試返回
+      </button>
+    </>
+  )
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
 describe('稽核查詢頁', () => {
+  it('全部紀錄同篩選重新查詢時重試失敗的請求', async () => {
+    let auditCalls = 0
+    const fetcher = mockFetch(() => {
+      auditCalls += 1
+      if (auditCalls === 1) return Response.json({}, { status: 500 })
+      return Response.json(auditLogPageFixture())
+    })
+    renderAuditLogPage()
+
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(auditCalls).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+
+    expect(
+      await screen.findByText('新增分區', { selector: 'h2' }),
+    ).toBeVisible()
+    expect(auditCalls).toBe(2)
+    expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true)
+  })
+
+  it('依操作者同篩選重新查詢時重新請求摘要', async () => {
+    let operatorCalls = 0
+    const fetcher = mockFetch(undefined, undefined, undefined, () => {
+      operatorCalls += 1
+      if (operatorCalls === 1) {
+        return Response.json({}, { status: 500 })
+      }
+      return Response.json({
+        items: [
+          {
+            actor_id: actorId,
+            actor_snapshot: '安娜．甲公司',
+            username: 'anna',
+            is_deleted: false,
+            count: 1,
+            last_at: '2026-10-10T08:30:00Z',
+          },
+        ],
+        next_cursor: null,
+      })
+    })
+    renderAuditLogPage([operatorEntry('project.created')])
+
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(operatorCalls).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+
+    expect(await screen.findByText('安娜．甲公司')).toBeVisible()
+    expect(operatorCalls).toBe(2)
+    expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true)
+  })
+
+  it('操作者篩選與瀏覽器返回沿用 URL 狀態', async () => {
+    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+      Response.json({
+        items: [
+          {
+            actor_id: actorId,
+            actor_snapshot: '安娜．甲公司',
+            username: 'anna',
+            is_deleted: false,
+            count: 3,
+            last_at: '2026-10-10T08:30:00Z',
+          },
+          {
+            actor_id: 'retired-id-not-for-display',
+            actor_snapshot: '林承安（事件快照）',
+            username: null,
+            is_deleted: true,
+            count: 1,
+            last_at: '2026-10-09T08:30:00Z',
+          },
+          {
+            actor_id: 'inactive-id',
+            actor_snapshot: '陳小美',
+            username: 'inactive-user',
+            is_deleted: false,
+            count: 2,
+            last_at: '2026-10-08T08:30:00Z',
+          },
+        ],
+        next_cursor: null,
+      }),
+    )
+    render(
+      <MemoryRouter initialEntries={[operatorEntry('project_zone.created')]}>
+        <AuditLogPage />
+        <RouterProbe />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('3')).toBeVisible()
+    expect(screen.getByText('已刪除帳號')).toBeVisible()
+    expect(screen.getByText('帳號：inactive-user')).toBeVisible()
+    expect(screen.getByText('林承安（事件快照）')).toBeVisible()
+    expect(document.body.textContent).not.toContain(
+      'retired-id-not-for-display',
+    )
+    const summaryRequest = fetcher.mock.calls
+      .map(([input]) => new URL(String(input), 'http://localhost'))
+      .find((url) => url.pathname.endsWith('/audit-logs/operators'))
+    expect(summaryRequest?.searchParams.get('project_id')).toBe(projectId)
+    expect(summaryRequest?.searchParams.get('event_type')).toBe(
+      'project_zone.created',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '安娜．甲公司' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        screen.getByTestId('location-search').textContent ?? '',
+      )
+      expect(params.get('view')).toBe('all')
+      expect(params.get('actor_id')).toBe(actorId)
+      expect(params.get('project_id')).toBe(projectId)
+      expect(params.get('event_type')).toBe('project_zone.created')
+    })
+    await waitFor(() => {
+      const detailRequest = fetcher.mock.calls
+        .map(([input]) => new URL(String(input), 'http://localhost'))
+        .filter((url) => url.pathname.endsWith('/audit-logs'))
+        .at(-1)
+      expect(detailRequest?.searchParams.get('actor_id')).toBe(actorId)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '測試返回' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        screen.getByTestId('location-search').textContent ?? '',
+      )
+      expect(params.get('view')).toBe('operators')
+      expect(params.get('project_id')).toBe(projectId)
+    })
+  })
+
+  it('操作者載入更多並以 URL 還原已載入列', async () => {
+    const secondActorId = 'actor-second-page'
+    const fetcher = mockFetch(undefined, undefined, undefined, (url) =>
+      Response.json(
+        url.searchParams.get('cursor')
+          ? {
+              items: [
+                {
+                  actor_id: actorId,
+                  actor_snapshot: '安娜．甲公司',
+                  username: 'anna',
+                  is_deleted: false,
+                  count: 3,
+                  last_at: '2026-10-10T08:30:00Z',
+                },
+                {
+                  actor_id: secondActorId,
+                  actor_snapshot: '第二頁操作者',
+                  username: 'second-user',
+                  is_deleted: false,
+                  count: 2,
+                  last_at: '2026-10-09T08:30:00Z',
+                },
+              ],
+              next_cursor: null,
+            }
+          : {
+              items: [
+                {
+                  actor_id: actorId,
+                  actor_snapshot: '安娜．甲公司',
+                  username: 'anna',
+                  is_deleted: false,
+                  count: 3,
+                  last_at: '2026-10-10T08:30:00Z',
+                },
+              ],
+              next_cursor: 'operator-page-2',
+            },
+      ),
+    )
+    render(
+      <MemoryRouter initialEntries={[operatorEntry('project.created')]}>
+        <AuditLogPage />
+        <RouterProbe />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('安娜．甲公司')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    expect(await screen.findByText('第二頁操作者')).toBeVisible()
+    expect(screen.getByText('安娜．甲公司')).toBeVisible()
+    expect(
+      screen.getAllByRole('button', { name: '安娜．甲公司' }),
+    ).toHaveLength(1)
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        screen.getByTestId('location-search').textContent ?? '',
+      )
+      expect(params.getAll('cursor')).toEqual(['operator-page-2'])
+      expect(params.get('project_id')).toBe(projectId)
+      expect(params.get('event_type')).toBe('project.created')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '安娜．甲公司' }))
+    await screen.findByText('新增分區', { selector: 'h2' })
+    fireEvent.click(screen.getByRole('button', { name: '測試返回' }))
+    expect(await screen.findByText('安娜．甲公司')).toBeVisible()
+    expect(screen.getByText('第二頁操作者')).toBeVisible()
+    expect(
+      screen.getAllByRole('button', { name: '安娜．甲公司' }),
+    ).toHaveLength(1)
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+    const summaryRequests = fetcher.mock.calls
+      .map(([input]) => new URL(String(input), 'http://localhost'))
+      .filter((url) => url.pathname.endsWith('/audit-logs/operators'))
+    expect(summaryRequests.at(-1)?.searchParams.get('project_id')).toBe(
+      projectId,
+    )
+    expect(summaryRequests.at(-1)?.searchParams.get('cursor')).toBe(
+      'operator-page-2',
+    )
+  })
+
   it('人員清單失敗時仍以操作者快照顯示舊姓名與單位', async () => {
     mockFetch(undefined, undefined, () => Response.json({}, { status: 500 }))
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     expect(await screen.findByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent('篩選選項載入失敗')
     expect(screen.queryByText('未知帳號')).toBeNull()
@@ -91,7 +346,7 @@ describe('稽核查詢頁', () => {
 
   it('套用四類篩選、翻頁與返回，僅送 GET 查詢', async () => {
     const fetcher = mockFetch()
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     expect(
       await screen.findByText('新增分區', { selector: 'h2' }),
     ).toBeInTheDocument()
@@ -207,7 +462,7 @@ describe('稽核查詢頁', () => {
         }),
       ),
     )
-    render(<AuditLogPage />)
+    renderAuditLogPage()
 
     expect(await screen.findByText('停用帳號')).toBeVisible()
     expect(screen.getByText('開通權限', { selector: 'h2' })).toBeVisible()
@@ -218,7 +473,7 @@ describe('稽核查詢頁', () => {
     )
     expect(screen.getAllByText('帳號：安娜新名 (anna)')).toHaveLength(2)
     expect(screen.getByText('角色：現場工程師')).toBeVisible()
-    expect(screen.getByText('對象', { selector: 'dd' })).toBeVisible()
+    expect(document.querySelector('td[data-label="對象"]')).toBeVisible()
     // 收合的「改前與改後內容」是給稽核者看的原始資料，不在白話範圍。
     const page = document.body.cloneNode(true) as HTMLElement
     page.querySelectorAll('details').forEach((node) => node.remove())
@@ -231,7 +486,7 @@ describe('稽核查詢頁', () => {
 
   it('拒絕反向時間範圍且不送出查詢', async () => {
     const fetcher = mockFetch()
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
     const before = fetcher.mock.calls.length
     fireEvent.change(screen.getByLabelText('起始時間（含）'), {
@@ -264,7 +519,7 @@ describe('稽核查詢頁', () => {
 
   it('頁面標題是「操作紀錄」，不再叫稽核紀錄', async () => {
     mockFetch()
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     expect(
       await screen.findByRole('heading', { level: 1, name: '操作紀錄' }),
     ).toBeVisible()
@@ -275,7 +530,7 @@ describe('稽核查詢頁', () => {
 
   it('事件類型是白話下拉，含「全部」，送出時仍傳事件碼', async () => {
     const fetcher = mockFetch()
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     expect(select).toHaveValue('')
@@ -306,7 +561,9 @@ describe('稽核查詢頁', () => {
       expect(params.get('event_type')).toBe('project_zone.updated')
     })
 
-    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '事件類型' }), {
+      target: { value: '' },
+    })
     fireEvent.click(screen.getByRole('button', { name: '查詢' }))
     await waitFor(() => {
       const auditRequests = fetcher.mock.calls.filter(([input]) =>
@@ -322,7 +579,7 @@ describe('稽核查詢頁', () => {
 
   it('在第二頁更改篩選後重新查第一頁', async () => {
     const fetcher = mockFetch()
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await screen.findByText('第 2 頁')
@@ -352,7 +609,7 @@ describe('稽核查詢頁', () => {
     mockFetch(() =>
       Response.json({ error: { code: 'request.invalid' } }, { status }),
     )
-    render(<AuditLogPage />)
+    renderAuditLogPage()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.queryByText('載入稽核紀錄中…')).toBeNull()
@@ -361,7 +618,7 @@ describe('稽核查詢頁', () => {
 
   it('顯示空結果狀態', async () => {
     mockFetch(() => Response.json(auditLogPageFixture({ items: [] })))
-    render(<AuditLogPage />)
+    renderAuditLogPage()
 
     expect(
       await screen.findByText('沒有符合條件的稽核紀錄。'),
@@ -411,9 +668,9 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
       }),
     ),
   )
-  render(<AuditLogPage />)
+  renderAuditLogPage()
   const heading = await screen.findByRole('heading', { name: '修改範本項目' })
-  const card = heading.closest('article') as HTMLElement
+  const card = heading.closest('tr') as HTMLElement
   expect(
     within(card).getByText('範本項目：排水管坡度檢查（業主版）'),
   ).toBeVisible()
@@ -463,7 +720,7 @@ it.each([false, true])(
               next_cursor: null,
             }),
     )
-    render(<AuditLogPage />)
+    renderAuditLogPage()
     fireEvent.click(await screen.findByText('查看改前與改後內容'))
     expect(
       await screen.findByText(failed ? '角色名稱暫時無法顯示' : '現場工程師'),

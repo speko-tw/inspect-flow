@@ -191,8 +191,9 @@ it('角色只改權限時仍顯示角色名；帳號快照可提供刪除前名�
   expect(
     entityLabel(
       auditLogEntryFixture({
+        event_type: 'user.deleted',
         entity_type: 'user',
-        after: { name_zh: '林承安' },
+        before: { name_zh: '林承安' },
       }),
       noLookup,
     ),

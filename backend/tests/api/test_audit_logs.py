@@ -239,3 +239,157 @@ def test_audit_query_authentication_and_validation(db_session, make_client):
         assert response.json()["error"]["code"] == (
             "request.validation_failed"
         )
+
+
+def test_admin_operator_summary_filters_cursor_and_preserves_audit_rows(
+    db_session, make_client
+):
+    admin = create_root_user_with_company(db_session, "AUD1132ADM")
+    admin.is_admin = True
+    first_actor = create_root_user_with_company(db_session, "AUD1132A")
+    inactive_actor = create_root_user_with_company(db_session, "AUD1132B")
+    inactive_actor.is_active = False
+    deleted_actor = create_root_user_with_company(db_session, "AUD1132D")
+    deleted_actor.is_active = False
+    deleted_actor.username = f"deleted-{deleted_actor.id.hex[:24]}"
+    deleted_actor.name_zh = "已刪除人員"
+    deleted_actor.deleted_at = datetime(2026, 10, 10, tzinfo=UTC)
+    db_session.flush()
+    _, token = create_session(db_session, admin)
+    db_session.commit()
+    moment = datetime(2026, 10, 10, 8, 30, tzinfo=UTC)
+    project_id = UUID(int=1132)
+    rows = [
+        (UUID(int=113201), first_actor, moment, "甲較早快照", project_id),
+        (UUID(int=113202), first_actor, moment, "甲最新快照", project_id),
+        (UUID(int=113203), inactive_actor, moment, "乙快照", project_id),
+        (
+            UUID(int=113204),
+            first_actor,
+            moment,
+            "其他事件",
+            UUID(int=1133),
+        ),
+        (
+            UUID(int=113205),
+            deleted_actor,
+            moment,
+            "已刪除操作者快照",
+            UUID(int=1133),
+        ),
+    ]
+    for row_id, actor, created_at, actor_snapshot, row_project_id in rows:
+        db_session.add(
+            AuditLog(
+                id=row_id,
+                created_at=created_at,
+                created_by=actor.id,
+                actor_snapshot=actor_snapshot,
+                project_id=row_project_id,
+                event_type="project_zone.created",
+                entity_type="project_zone",
+                entity_id=UUID(int=row_id.int + 100),
+                before=None,
+                after={"name": "測試分區"},
+            )
+        )
+    db_session.commit()
+    initial_rows = [
+        (row.id, row.created_by, row.actor_snapshot, row.project_id)
+        for row in db_session.query(AuditLog).order_by(AuditLog.id)
+    ]
+
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    query = {
+        "project_id": str(project_id),
+        "from": "2026-10-10T08:00:00Z",
+        "to": "2026-10-10T09:00:00Z",
+        "event_type": "project_zone.created",
+        "limit": 1,
+    }
+    first_page = client.get("/api/v1/audit-logs/operators", params=query)
+    assert first_page.status_code == 200
+    first_payload = first_page.json()
+    assert set(first_payload) == {"items", "next_cursor"}
+    assert len(first_payload["items"]) == 1
+    assert first_payload["next_cursor"]
+
+    second_page = client.get(
+        "/api/v1/audit-logs/operators",
+        params={**query, "cursor": first_payload["next_cursor"]},
+    )
+    assert second_page.status_code == 200
+    assert second_page.json()["next_cursor"] is None, second_page.json()
+    summaries = first_payload["items"] + second_page.json()["items"]
+    expected_actor_ids = sorted(
+        [first_actor.id, inactive_actor.id], reverse=True
+    )
+    assert [UUID(row["actor_id"]) for row in summaries] == expected_actor_ids
+    by_actor = {UUID(row["actor_id"]): row for row in summaries}
+    assert by_actor[first_actor.id] == {
+        "actor_id": str(first_actor.id),
+        "actor_snapshot": "甲最新快照",
+        "username": first_actor.username,
+        "is_deleted": False,
+        "count": 2,
+        "last_at": "2026-10-10T08:30:00Z",
+    }
+    assert by_actor[inactive_actor.id]["username"] == inactive_actor.username
+    assert by_actor[inactive_actor.id]["is_deleted"] is False
+    assert by_actor[inactive_actor.id]["count"] == 1
+
+    for summary in summaries:
+        detail = client.get(
+            "/api/v1/audit-logs",
+            params={
+                **query,
+                "limit": 100,
+                "actor_id": summary["actor_id"],
+            },
+        )
+        assert detail.status_code == 200
+        assert summary["count"] == len(detail.json()["items"])
+
+    deleted_page = client.get(
+        "/api/v1/audit-logs/operators",
+        params={"actor_id": str(deleted_actor.id)},
+    )
+    assert deleted_page.status_code == 200
+    assert deleted_page.json()["items"] == [
+        {
+            "actor_id": str(deleted_actor.id),
+            "actor_snapshot": "已刪除操作者快照",
+            "username": None,
+            "is_deleted": True,
+            "count": 1,
+            "last_at": "2026-10-10T08:30:00Z",
+        }
+    ]
+
+    db_session.expire_all()
+    final_rows = [
+        (row.id, row.created_by, row.actor_snapshot, row.project_id)
+        for row in db_session.query(AuditLog).order_by(AuditLog.id)
+    ]
+    assert final_rows == initial_rows
+
+
+def test_operator_summary_is_admin_only_and_get_only(db_session, make_client):
+    admin = create_root_user_with_company(db_session, "AUD1132AUTH")
+    admin.is_admin = True
+    member = create_root_user_with_company(db_session, "AUD1132MEM")
+    db_session.flush()
+    _, admin_token = create_session(db_session, admin)
+    _, member_token = create_session(db_session, member)
+    db_session.commit()
+    client = make_client()
+
+    assert client.get("/api/v1/audit-logs/operators").status_code == 401
+    client.cookies.set(SESSION_COOKIE_NAME, member_token)
+    assert client.get("/api/v1/audit-logs/operators").status_code == 403
+    client.cookies.set(SESSION_COOKIE_NAME, admin_token)
+    response = client.get("/api/v1/audit-logs/operators")
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "next_cursor": None}
+    assert client.post("/api/v1/audit-logs/operators").status_code == 405

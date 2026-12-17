@@ -214,3 +214,13 @@ API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失�
 | T14 | P2 登記 company.active_changed、user.deleted、company.deleted 的分支與最小payload，與資料清理同交易；窗口清理不偽造成逐筆人工變更；不複製刪除聯絡個資、歷史事件不改 | 既有 audit 單一入口／事件目錄、生命週期 service、標籤、transaction／privacy tests | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | ALG-AC19、AC36；DOM-AC101～AC105 | #1077 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
+
+## #1132 依操作者查詢稽核紀錄
+
+本項新增唯讀摘要查詢與頁面檢視，不變更事件目錄、寫入流程、資料表或保存政策。保留事件當時的 `actor_snapshot`；帳號停用和永久退場依現有使用者狀態分開顯示。#1156 第 6 項對象名稱快照與第 7 項手機單層框一併驗收。
+
+| ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
+|---|---|---|---|---|---|
+| T16 | 增加 Admin 唯讀操作者彙總 API；摘要與明細共用 AND 篩選、以最新匹配紀錄快照排序並穩定 cursor；操作者頁以載入更多追加列、URL 保存已載入 cursor 鏈，點選操作者進入其全部紀錄並可由瀏覽器返回還原；手機卡片不橫捲；保留 `user.deleted` 名稱快照 | `backend/app/api/v1/audit_logs.py`、`backend/app/services/audit.py`、`backend/tests/api/test_audit_logs.py`、`backend/tests/contract/test_route_access.py`；`frontend/src/admin/audit-log/api.ts`、`AuditLogPage.tsx`、`AuditLogPage.css`、`AuditLogPage.test.tsx`、`api.test.ts`、`auditLabels.test.ts`；本規格 | ALG-R22、R23、R37；現有 AuditLog 與 Admin 權限 | ALG-AC40；RG-M02：規格 ALG-R37、滿足 AC ALG-AC40、規格影響為唯讀查詢擴充、驗證為列示 API／頁面測試與完整 gate | #1132 |
+
+驗收需以摘要與明細 API 對照每位操作者筆數，覆蓋同時間游標、AND 篩選、Admin-only 與 GET 無寫入；前端驗證篩選／返回 URL 狀態、刪除狀態不洩露 UUID、對象快照與桌面／手機版面。此計畫列出規格要求與 AC 映射，不代表尚未執行的視覺檢查或完整 gate 已通過。
