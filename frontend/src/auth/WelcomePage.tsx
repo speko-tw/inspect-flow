@@ -185,8 +185,14 @@ export default function WelcomePage() {
     <section aria-labelledby="welcome-heading" className="welcome-page">
       <header className="welcome-brand">
         <DeploymentIdentity
-          // profile 回來時重新掛載，淡入動畫才會重跑（SUP-R17）。
-          key={profile ? 'ready' : 'generic'}
+          // 識別區內容真的變了（出現名稱或 Logo）才重新掛載，淡入動畫
+          // 才會重跑（SUP-R17）；預設部署沒有名稱與 Logo，內容不變，
+          // 不重掛以免只有產品名的識別區閃兩次。
+          key={
+            profile && (profile.identity.display_name || profile.branding.logo)
+              ? 'branded'
+              : 'generic'
+          }
           caption="InspectFlow 工程查核系統"
           className="welcome-brand__identity"
           profile={profile}

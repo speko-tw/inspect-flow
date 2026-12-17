@@ -316,8 +316,23 @@ describe('SUP-AC40：清單與識別區排版', () => {
     ).toEqual(['閱讀操作手冊', '查看常見問題', '開啟支援資訊'])
   })
 
-  it('profile 回來後識別區換成 profile 版（以 key 重新掛載、淡入重跑）', async () => {
-    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+  /** 讓 profile 請求停在手上，測試自己決定何時回應。 */
+  function deferProfile(body: unknown) {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await gate
+        return Response.json(body)
+      }),
+    )
+    return release
+  }
+
+  async function renderBare() {
     await act(async () => {
       render(
         <MemoryRouter initialEntries={['/welcome']}>
@@ -325,8 +340,36 @@ describe('SUP-AC40：清單與識別區排版', () => {
         </MemoryRouter>,
       )
     })
-    // 載入完成後的識別區是 profile 版（有名稱）；載入中的通用版已被替換。
-    expect(document.querySelectorAll('.deployment-identity')).toHaveLength(1)
-    expect(document.querySelector('.deployment-identity__name')).not.toBeNull()
+  }
+
+  it('有名稱與 Logo 的 profile 回來後，識別區重新掛載（淡入重跑）', async () => {
+    const release = deferProfile(FULL_PROFILE_BODY)
+    await renderBare()
+    const loading = document.querySelector('.deployment-identity')!
+    expect(loading).toBeInstanceOf(HTMLElement)
+    expect(loading.querySelector('.deployment-identity__name')).toBeNull()
+
+    await act(async () => {
+      release()
+    })
+
+    expect(loading.isConnected).toBe(false)
+    const branded = document.querySelector('.deployment-identity')!
+    expect(branded).not.toBe(loading)
+    expect(branded.querySelector('.deployment-identity__name')).not.toBeNull()
+  })
+
+  it('預設部署（沒有名稱與 Logo）profile 回來後，識別區不重掛', async () => {
+    const release = deferProfile(GENERIC_PROFILE_BODY)
+    await renderBare()
+    const loading = document.querySelector('.deployment-identity')!
+
+    await act(async () => {
+      release()
+    })
+
+    expect(loading.isConnected).toBe(true)
+    expect(document.querySelector('.deployment-identity')).toBe(loading)
+    expect(screen.getByText('InspectFlow 工程查核系統')).toBeVisible()
   })
 })
