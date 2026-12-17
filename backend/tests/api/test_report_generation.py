@@ -86,6 +86,18 @@ def _selections(world, *, include_photo: bool = False) -> list[dict]:
     return selections
 
 
+def _preview_pdf(_docx: bytes, *, preview: bool) -> bytes:
+    """驗證產生流程使用預覽模式並回傳測試 PDF。"""
+    assert preview is True
+    return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+
+def _project_template_pdf(_docx: bytes, *, preview: bool) -> bytes:
+    """保留專案範本測試原本的 PDF 內容。"""
+    assert preview is True
+    return b"%PDF-1.7\nproject-template\n%%EOF"
+
+
 def _install_output_stubs(monkeypatch) -> None:
     """只驗證 T2 orchestration；不代表 T6 renderer 整合通過。"""
     monkeypatch.setattr(
@@ -96,11 +108,7 @@ def _install_output_stubs(monkeypatch) -> None:
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: (
-            b"%PDF-1.7\nsynthetic\n%%EOF"
-            if preview
-            else b"invalid preview flag"
-        ),
+        _preview_pdf,
     )
 
 
@@ -219,7 +227,7 @@ def test_project_template_docx_is_read_from_its_project_scope(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda _docx: b"%PDF-1.7\nproject-template\n%%EOF",
+        _project_template_pdf,
     )
 
     generated = client.post(url)
@@ -291,11 +299,7 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: (
-            b"%PDF-1.7\nsynthetic\n%%EOF"
-            if preview
-            else b"invalid preview flag"
-        ),
+        _preview_pdf,
     )
 
     response = client.post(
@@ -517,11 +521,7 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: (
-            b"%PDF-1.7\nsynthetic\n%%EOF"
-            if preview
-            else b"invalid preview flag"
-        ),
+        _preview_pdf,
     )
     url = f"/api/v1/projects/{world['project'].id}/reports:generate"
     body = {"selections": _selections(world)}
@@ -1439,7 +1439,7 @@ def test_unexpected_renderer_error_records_failed_attempt_and_audit(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+        _preview_pdf,
     )
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
@@ -1489,7 +1489,7 @@ def test_xml_illegal_characters_in_source_text_are_stripped(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+        _preview_pdf,
     )
 
     response = client.post(
@@ -1617,7 +1617,7 @@ def test_generation_limits_reject_with_429_and_release_slots(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+        _preview_pdf,
     )
     assert client.post(url, json=body).status_code == 201
 
@@ -1631,7 +1631,7 @@ def test_generation_limits_reject_with_429_and_release_slots(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+        _preview_pdf,
     )
     assert client.post(url, json=body).status_code == 201
 
