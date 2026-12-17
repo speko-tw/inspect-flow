@@ -2,6 +2,7 @@
 
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from threading import Event
 from uuid import UUID, uuid4
 
@@ -69,6 +70,56 @@ def _url(world, point_id, suffix="follow-ups"):
         f"/api/v1/inspection-tasks/{world['task_id']}/results/"
         f"{point_id}/{suffix}"
     )
+
+
+@pytest.mark.parametrize(
+    ("captured_at", "expected"),
+    [("2026-12-01T03:04:05.987Z", "2026-12-01T03:04:05Z"), (None, None)],
+)
+def test_follow_up_history_preserves_photo_capture_time(
+    db_session, make_client, monkeypatch, tmp_path, captured_at, expected
+):
+    """改善歷程讀回保存時間；缺值不得冒用上傳時間（FEV-R26）。"""
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+    image = _jpeg()
+    data = {
+        "sha256": hashlib.sha256(image).hexdigest(),
+        "capture_source": "library",
+    }
+    if captured_at is not None:
+        data["captured_at"] = captured_at
+    uploaded = world["admin"].post(
+        _url(world, point_id, "follow-up-photos"),
+        headers={"Idempotency-Key": str(uuid4())},
+        data=data,
+        files={"file": ("follow-up.jpg", image, "image/jpeg")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    photo_id = uploaded.json()["id"]
+    saved = world["admin"].post(
+        _url(world, point_id),
+        json={
+            "outcome": "IMPROVED",
+            "note": "示範改善完成",
+            "photo_ids": [photo_id],
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    photo = db_session.get(Evidence, UUID(photo_id))
+    assert photo is not None
+    assert photo.captured_at == (
+        datetime.fromisoformat(captured_at) if captured_at else None
+    )
+    history = world["admin"].get(_url(world, point_id))
+    assert history.status_code == 200, history.text
+    history_photo = history.json()["items"][0]["photos"][0]
+    assert history_photo["id"] == photo_id
+    assert history_photo["captured_at"] == expected
+    assert history_photo["uploaded_at"] is not None
+    if expected is not None:
+        assert history_photo["captured_at"] != history_photo["uploaded_at"]
 
 
 def test_follow_up_history_and_latest_state_are_append_only(

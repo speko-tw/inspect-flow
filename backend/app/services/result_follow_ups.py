@@ -236,6 +236,11 @@ def read_follow_ups(
                         "id": str(photo.id),
                         "image_version": field_image_version(sha256),
                         "uploaded_at": format_utc(photo.created_at),
+                        "captured_at": (
+                            format_utc(photo.captured_at)
+                            if photo.captured_at is not None
+                            else None
+                        ),
                         "caption": photo.caption,
                     }
                 )
