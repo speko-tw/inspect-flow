@@ -343,7 +343,7 @@ export default function ReportPreviewPage({
         </label>
         <button type="submit">套用篩選</button>
         <p className="report-preview-filter-note">
-          日期以 UTC 日曆日含起訖日；變更篩選會清除已勾選項目。
+          日期以 Asia/Taipei 日曆日含起訖日；變更篩選會清除已勾選項目。
         </p>
         {dateError && (
           <p
@@ -415,25 +415,30 @@ export default function ReportPreviewPage({
             </p>
           )}
           <ul>
-            {items.map((item) => (
-              <ReportItem
-                expanded={expanded.includes(item.id)}
-                item={item}
-                key={item.id}
-                onPhoto={(selectedPhoto, trigger) => {
-                  photoTriggerRef.current = trigger
-                  setPhoto(selectedPhoto)
-                }}
-                onToggle={() =>
-                  setExpanded((current) =>
-                    current.includes(item.id)
-                      ? current.filter((id) => id !== item.id)
-                      : [...current, item.id],
-                  )
-                }
-                onSelect={(checked) => toggleItem(item.id, checked)}
-              />
-            ))}
+            {[...items]
+              .sort(
+                (left, right) =>
+                  Number(right.eligible) - Number(left.eligible),
+              )
+              .map((item) => (
+                <ReportItem
+                  expanded={expanded.includes(item.id)}
+                  item={item}
+                  key={item.id}
+                  onPhoto={(selectedPhoto, trigger) => {
+                    photoTriggerRef.current = trigger
+                    setPhoto(selectedPhoto)
+                  }}
+                  onToggle={() =>
+                    setExpanded((current) =>
+                      current.includes(item.id)
+                        ? current.filter((id) => id !== item.id)
+                        : [...current, item.id],
+                    )
+                  }
+                  onSelect={(checked) => toggleItem(item.id, checked)}
+                />
+              ))}
           </ul>
         </section>
         <aside aria-label="目前選取摘要" className="report-preview-summary">

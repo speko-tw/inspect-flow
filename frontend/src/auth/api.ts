@@ -56,12 +56,18 @@ export interface CurrentUser {
   department?: string | null
   location?: string | null
   employee_no?: string | null
-  mobile?: string | null
-  line_id?: string | null
-  wechat_id?: string | null
-  extension_1?: string | null
-  extension_2?: string | null
-  responsibilities?: string | null
+  mobile: string | null
+  line_id: string | null
+  wechat_id: string | null
+  extension_1: string | null
+  extension_2: string | null
+  responsibilities: string | null
+  /** 登入與 /me 同時回傳相同的 P2 權限摘要。 */
+  management_grants: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
 }
 
 /** 本人可修改的六欄聯絡資料，不包含帳號或授權欄位。 */

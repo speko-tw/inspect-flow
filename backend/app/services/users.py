@@ -34,8 +34,9 @@ nothing to audit.
 import uuid
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models import (
     Company,
@@ -50,7 +51,25 @@ from app.models import (
 from app.permission_codes import permission_code_external_allowed
 from app.services import UNSET, _Unset
 from app.services.audit import record_audit_event
+from app.services.companies import (
+    DeletedCompanyError,
+    lock_company_for_mutation,
+)
 from app.services.operator import get_current_operator
+
+
+def people_management_user_filters(
+    actor: User,
+) -> tuple[ColumnElement[bool], ...]:
+    """統一 P2 人員管理者可查詢的一般帳號範圍。"""
+    if actor.is_admin:
+        return ()
+    return (User.is_admin.is_(False), User.is_system.is_(False))
+
+
+def can_manage_people_target(actor: User, target: User) -> bool:
+    """依 P2 邊界判斷操作者能否管理目標帳號。"""
+    return actor.is_admin or not (target.is_admin or target.is_system)
 
 
 class CompanyNotActiveError(ValueError):
@@ -79,6 +98,38 @@ class BuiltInAccountModificationError(ValueError):
     """
 
 
+class DeletedAccountError(ValueError):
+    """DOM-R10：永久退場帳號不得再由一般服務異動或復活。"""
+
+
+class UserNoLongerExistsError(LookupError):
+    """目標在取得 mutation lock 前已實體移除。"""
+
+
+def lock_user_for_mutation(
+    session: Session,
+    user: User,
+    *,
+    company_id: uuid.UUID | None = None,
+) -> User:
+    """以有效寫鎖刷新目標，避免舊 ORM 狀態覆寫退場後的個資清除。
+
+    公司連結先鎖定並驗證新公司，再鎖人員列，與公司退場採相同鎖序。
+    呼叫時目標不得有尚未 flush 的合法修改；先前建立流程會在此之前 flush。
+    """
+    if company_id is not None:
+        _reject_if_company_inactive(session, company_id)
+    result = session.connection().execute(
+        update(User)
+        .where(User.id == user.id)
+        .values(updated_by=User.updated_by, updated_at=User.updated_at)
+    )
+    if result.rowcount != 1:
+        raise UserNoLongerExistsError(f"User {user.id} no longer exists")
+    session.refresh(user)
+    return user
+
+
 class LastActiveAdminRemovalError(ValueError):
     """DOM-R07: the requested change would leave zero ``User`` rows
     that are both ``is_active = True`` and ``is_admin = True`` --
@@ -102,6 +153,13 @@ class UsernameChangePermissionError(ValueError):
 
 class InvalidUserFieldError(ValueError):
     """A submitted User field failed model validation."""
+
+    def __init__(
+        self, field: str | None = None, code: str = "invalid"
+    ) -> None:
+        self.field = field
+        self.code = code
+        super().__init__(field or "Invalid user field")
 
 
 class ExternalFlagChangeError(ValueError):
@@ -127,7 +185,16 @@ def _reject_if_company_inactive(
     # same as every other dangling foreign key in this codebase --
     # this check only concerns a company that exists but is
     # disabled.
-    if company is not None and not company.is_active:
+    if company is None:
+        return
+    try:
+        lock_company_for_mutation(session, company)
+    except DeletedCompanyError as exc:
+        raise CompanyNotActiveError(
+            f"Company {company_id} is retired (DOM-R93); a User "
+            "cannot be created or reassigned to it"
+        ) from exc
+    if not company.is_active:
         raise CompanyNotActiveError(
             f"Company {company_id} is not active (DOM-R32); a User "
             "cannot be created or reassigned to it"
@@ -231,15 +298,9 @@ def set_external_collaborator(
             .with_for_update(read=True)
         ).all()
     # 呼叫端的人員可能已載入舊值；鎖定前先鎖角色，維持全域順序。
-    locked_user = session.scalar(
-        select(User)
-        .where(User.id == user.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if locked_user is None:
-        raise ExternalFlagChangeError("User does not exist")
-    user = locked_user
+    user = lock_user_for_mutation(session, user)
+    if user.deleted_at is not None:
+        raise DeletedAccountError
     if user.is_external_collaborator == is_external_collaborator:
         return False
     if user.is_external_collaborator and not confirmed:
@@ -396,6 +457,16 @@ def update_user_manual(
         if value is not UNSET
     }
 
+    new_company_id = changed_basic_fields.get("company_id")
+    user = lock_user_for_mutation(
+        session,
+        user,
+        company_id=(
+            new_company_id if isinstance(new_company_id, uuid.UUID) else None
+        ),
+    )
+    if user.deleted_at is not None:
+        raise DeletedAccountError
     if changed_basic_fields and user.auth_source == "external":
         raise ExternalBasicFieldModificationError(
             "User "
@@ -403,9 +474,6 @@ def update_user_manual(
             f"({', '.join(sorted(changed_basic_fields))}) may only "
             "be changed by external-identity-sync (DOM-R04)"
         )
-    new_company_id = changed_basic_fields.get("company_id")
-    if isinstance(new_company_id, uuid.UUID):
-        _reject_if_company_inactive(session, new_company_id)
 
     operator = get_current_operator(session)
     if username is not UNSET and not operator.is_admin:
@@ -429,7 +497,8 @@ def update_user_manual(
         for field, value in changed_basic_fields.items():
             setattr(user, field, value)
     except ValueError as exc:
-        raise InvalidUserFieldError from exc
+        code = "too_long" if "at most" in str(exc) else "invalid"
+        raise InvalidUserFieldError(field, code) from exc
     contact_fields = {
         "extension_1": extension_1,
         "extension_2": extension_2,
@@ -445,7 +514,8 @@ def update_user_manual(
         if account_expires_on is not UNSET:
             user.account_expires_on = account_expires_on
     except ValueError as exc:
-        raise InvalidUserFieldError from exc
+        code = "too_long" if "at most" in str(exc) else "invalid"
+        raise InvalidUserFieldError(field, code) from exc
     user.updated_by = operator.id
     session.flush()
     if user.username != old_username:
@@ -539,6 +609,9 @@ def set_is_admin(session: Session, user: User, is_admin: bool) -> User:
         LastActiveAdminRemovalError: ``is_admin`` is ``False`` and
             this would leave no active Admin at all (DOM-R07).
     """
+    user = lock_user_for_mutation(session, user)
+    if user.deleted_at is not None:
+        raise DeletedAccountError
     if is_admin == user.is_admin:
         raise AdminStatusUnchangedError(
             f"User {user.id}: is_admin is already {is_admin}"
@@ -596,15 +669,9 @@ def set_is_active(
             this would leave no active Admin at all (DOM-R07).
         ValueError: 啟用停用帳號須改走帶恢復選項的流程（DOM-R67）。
     """
-    locked_user = session.scalar(
-        select(User)
-        .where(User.id == user.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if locked_user is None:
-        raise ValueError(f"User {user.id} does not exist")
-    user = locked_user
+    user = lock_user_for_mutation(session, user)
+    if user.deleted_at is not None:
+        raise DeletedAccountError
     if user.is_active == is_active:
         return user
     if is_active:

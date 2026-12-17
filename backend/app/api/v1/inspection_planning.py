@@ -421,10 +421,18 @@ def _task_summaries(
     rendered = _render_snapshots(
         db, [row for rows in snapshots.values() for row in rows]
     )
-    assignees = load_by_id(
+    users_by_id = load_by_id(
         db,
         User,
-        [task.assignee_id for task in tasks if task.assignee_id is not None],
+        [
+            user_id
+            for task in tasks
+            for user_id in (
+                task.assignee_id,
+                task.completed_by if not task.completed_by_snapshot else None,
+            )
+            if user_id is not None
+        ],
     )
     plans = load_by_id(db, InspectionPlan, [task.plan_id for task in tasks])
     zones = load_by_id(
@@ -454,7 +462,7 @@ def _task_summaries(
                     else None,
                 }
             )
-        assignee = assignees.get(task.assignee_id)
+        assignee = users_by_id.get(task.assignee_id)
         plan = plans[task.plan_id]
         zone = zones.get(task.zone_id)
         result.append(
@@ -489,6 +497,21 @@ def _task_summaries(
                 ),
                 "started_by": task.started_by,
                 "completed_by": task.completed_by,
+                "completed_by_user": (
+                    {
+                        "id": task.completed_by,
+                        "name_zh": task.completed_by_snapshot["name_zh"],
+                    }
+                    if task.completed_by and task.completed_by_snapshot
+                    else (
+                        {
+                            "id": users_by_id[task.completed_by].id,
+                            "name_zh": users_by_id[task.completed_by].name_zh,
+                        }
+                        if task.completed_by in users_by_id
+                        else None
+                    )
+                ),
                 "has_defects": defects.get(task.id, 0) > 0,
                 "defect_count": defects.get(task.id, 0),
                 "improved_count": improved.get(task.id, 0),
@@ -548,9 +571,24 @@ def _field_task_summary(
     if assignee is not None and result["suggested_assignee"] is not None:
         result["suggested_assignee"]["is_me"] = assignee.id == viewer_id
     starter = db.get(User, task.started_by) if task.started_by else None
-    result["started_by"] = (
-        {"name_zh": starter.name_zh, "is_me": starter.id == viewer_id}
+    started_name = (
+        task.started_by_snapshot.get("name_zh")
+        if task.started_by_snapshot
+        else starter.name_zh
         if starter
+        else None
+    )
+    result["started_by"] = (
+        {
+            "name_zh": started_name,
+            "is_me": task.started_by == viewer_id,
+            "name_source": (
+                task.started_by_snapshot.get("source")
+                if task.started_by_snapshot
+                else None
+            ),
+        }
+        if task.started_by and started_name is not None
         else None
     )
     # CMV-R22：完成者使用完成當下快照；不能由作答者或改名後資料推測。
@@ -564,7 +602,15 @@ def _field_task_summary(
     )
     completed = task.status == "COMPLETED"
     result["completed_by"] = (
-        {"name_zh": name, "is_me": task.completed_by == viewer_id}
+        {
+            "name_zh": name,
+            "is_me": task.completed_by == viewer_id,
+            "name_source": (
+                task.completed_by_snapshot.get("name_source")
+                if task.completed_by_snapshot
+                else None
+            ),
+        }
         if completed and task.completed_by
         else None
     )
@@ -1727,30 +1773,26 @@ def put_task_items(
     ],
 )
 def get_task(task_id: UUID, db: Session = _db_dependency):
-    """依 IP-R19 只在內業詳情提供實際開始與完成者姓名。"""
+    """依 IP-R19 回傳實際開始者與完成者的歷史姓名快照。"""
     task = _call(get_inspection_task, db, task_id=task_id)
     result = _task_summary(db, task)
-    people = load_by_id(
-        db,
-        User,
-        [
-            person_id
-            for person_id in (task.started_by, task.completed_by)
-            if person_id is not None
-        ],
-    )
-    for field, person_id in (
-        ("started_by_user", task.started_by),
-        ("completed_by_user", task.completed_by),
-    ):
+    people = load_by_id(db, User, [task.started_by] if task.started_by else [])
+    for field, person_id in (("started_by_user", task.started_by),):
         person = people.get(person_id)
         result[field] = (
             {"id": person.id, "name_zh": person.name_zh} if person else None
         )
+    if task.started_by and task.started_by_snapshot:
+        result["started_by_user"] = {
+            "id": task.started_by,
+            "name_zh": task.started_by_snapshot["name_zh"],
+            "name_source": task.started_by_snapshot["source"],
+        }
     if task.completed_by and task.completed_by_snapshot:
         result["completed_by_user"] = {
             "id": task.completed_by,
             "name_zh": task.completed_by_snapshot["name_zh"],
+            "name_source": task.completed_by_snapshot.get("name_source"),
         }
     return result
 

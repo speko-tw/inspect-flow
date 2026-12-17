@@ -16,6 +16,8 @@ from app.models import AuditLog, Role, RolePermission
 from app.services.default_permissions import _role_presets
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
+
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _CONFIG = Config(str(_BACKEND_DIR / "alembic.ini"))
 _PARENT_REVISION = "b1034c0a1d2e"

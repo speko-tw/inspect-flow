@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|
 | T0 | 修改既有 users、companies、projects 清單契約，加入 `q` 與 cursor paging，將陣列回應改為 `{items,next_cursor}`；更新後端、前端呼叫端、測試與受影響規格。`member_count` 依 DOM-R77；本分支不變更 `/admin/projects/unmanaged` 或 `users.py`，該清單計數由 #414 先行處理 | `docs/specs/authentication/spec.md`、`docs/specs/domain-model/spec.md`（介面表）、`docs/specs/admin-dashboard/spec.md`、`backend/app/api/pagination.py`、`backend/app/api/v1/users.py`、`companies.py`、`projects.py`、相關 API tests、`frontend/src/admin/api.ts`、`UsersPage.tsx`、`CompaniesPage.tsx`、`projects/api.ts`、`ProjectsPage.tsx`、`ProjectDetailPage.tsx` 與相關測試 | [#407 維護者留言](https://github.com/speko-tw/inspect-flow/issues/407#issuecomment-5979672050) 確認同 PR 同步規格與前後端；本任務不實作 #286 的 `member_count`；該口徑已於 DOM-R77 凍結 | ADM-AC10、13 的前置 | #407 |
 | T1 | Dashboard summary、projects、engineers API；落實狀態計數、權限範圍、游標分頁、錯誤及工程師三種歸屬數 | `backend/app/api/v1/`、`backend/app/services/`、`backend/tests/api/`、`backend/tests/services/` | #361（Plan／Task API）；`inspection-planning`、`state-machines` | ADM-AC01～05、13 | #408 |
-| T2 | Dashboard 總覽 UI；具跨專案管理權或 Admin 可看全部專案；只呈現數字、進度、異常及任務清單，不含照片、查核結果或報告；單一專案內容仍依 ProjectMember 固定角色授權 | `frontend/src/admin/dashboard/`（新增）、`frontend/src/admin/AdminPage.tsx`、前端測試 | T1；#361；P4 依 ADM-R06；不授予專案內容權 | ADM-AC01～05、12、65 | #409 |
+| T2 | Dashboard 總覽 UI；具跨專案管理權或 Admin 可看全部專案；只呈現數字、進度、異常及任務清單（含任務名稱、狀態、地點、建議指派），不含照片、查核結果或報告；單一專案內容仍依 ProjectMember 固定角色授權 | `frontend/src/admin/dashboard/`（新增）、`frontend/src/admin/AdminPage.tsx`、前端測試 | T1；#361；P4 依 ADM-R06；不授予專案內容權 | ADM-AC01～05、12、65 | #409 |
 | T3 | 工程師工作量視圖，分別顯示 assignee、started_by、completed_by 統計，不混用人員歸屬 | `backend/app/services/`、`backend/tests/services/`、`frontend/src/admin/dashboard/`、`frontend/tests/` | T1；`inspection-planning` 的指派及實際操作者欄位 | ADM-AC03、12 | #410 |
 | T4 | P2 人員與公司管理：單頁新增人員、三種管理權、CompanyContact 不可登入、可清空純文字承接工項；移除五職務精靈、自訂角色、模組權限、委派及權限組合介面 | 人員／公司頁、User/Company API、測試及對應規格 | 共用元件；P2 不等待 P3；#1088 | ADM-AC62～63 | #1073 P2 |
 | T5a | 將負責人已裁定的 ALG-Q2 選項 C 獨立同步到 `audit-log` 的需求、介面與驗收；只修改 audit-log 規格與其 plan，不與實作同 PR | `docs/specs/audit-log/spec.md`、`docs/specs/audit-log/plan.md` | 已裁定：[#107 負責人留言](https://github.com/speko-tw/inspect-flow/issues/107#issuecomment-5977843511)；先依規格變更流程開獨立 issue／PR，同步 `audit-log` 規格 | ADM-AC06、07 的前置 | 待開 task |
@@ -40,7 +40,7 @@
 | T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
 | T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 與本次停用／刪除生命週期由 #1077 於 v0.7.5 承接，人員管理權不取得專案內容，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
 | T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
-| T29 | P4 跨專案摘要、結案／封存與專案移出：摘要僅呈現核定欄位，今日工作量、跨專案進度、逾期計數與明細排除封存專案（ADM-R62），封存會員仍供角色判斷；結案鎖查核資料但依報告角色允許報告操作；封存凍結全部寫入；一般專案移出採申請後 30 天冷靜期、完整封存包驗證與保管交接，保留目錄卡，不等於正式銷毀；測試／示範專案只在提交時確認從未核發報告才可直接刪除；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；精確 API 角色門檻仍待決；ProjectCompany 接點依 DOM-R75／R84 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及 lifecycle spec；完整封存包依賴 #1106、報告匯出依賴 #1105 | ADM-R06、R23～R24、R57、R59～R60、R62；ADM-AC57、AC71～AC72、AC80～AC81；lifecycle AC | #1073 P4 |
+| T29 | P4 跨專案摘要、結案／封存與專案移出：摘要僅呈現核定欄位，今日工作量、跨專案進度、逾期計數與明細排除封存專案（ADM-R62），封存會員仍供角色判斷；結案鎖查核資料但依報告角色允許報告操作；封存凍結全部寫入；一般專案移出採申請後 30 天冷靜期、完整封存包驗證與保管交接，保留目錄卡，不等於正式銷毀；測試／示範專案只在提交時確認從未核發報告才可直接刪除；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；精確 API 角色門檻仍待決；主管任務清單與明細均驗證唯讀任務名稱並保留地點標題；ProjectCompany 接點依 DOM-R75／R84 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及 lifecycle spec；完整封存包依賴 #1106、報告匯出依賴 #1105 | ADM-R06、R23～R24、R57、R59～R60、R62；ADM-AC57、AC71～AC72、AC80～AC81；lifecycle AC | #1073 P4 |
 
 - 每個 task 一個 PR 即可單獨驗收；每個 AC 至少由一個 task 涵蓋。
 - T5a 是已裁定選項 C 的 audit-log 契約同步，T5b 是依同步契約進行實作；兩者不得合併成同一 PR。決議已完成，T5b 只等待 T5a 合併。
@@ -186,6 +186,6 @@
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權 | people/company 詳情、刪除預覽 API client、ProjectCompany UI、表單／契約／瀏覽器測試 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077 |
+| T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權；後端落實全量計數、個資清除／歷史快照、永久識別台帳與稽核同交易 | `backend/app/api/v1/users.py`、`companies.py`、`auth.py`、`backend/app/services/user_lifecycle.py`、`companies.py`、`users.py`、`company_vendor.py`、`reference_tracking.py`、`backend/app/models/`、單一新 Alembic migration、API/auth/service tests、P2 API 契約 | 本次規格人工審查合併；#1077；ProjectCompany model/API 真實整合仍由 #922 負責並待範圍裁定，不以 ReportCompanyRoleMapping 代替 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

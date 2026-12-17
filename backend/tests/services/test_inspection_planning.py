@@ -652,6 +652,10 @@ def test_non_assignee_with_inspection_permission_can_start_task(
     assert task.assignee_id == assignee.id
     assert task.started_by == inspector.id
     assert task.started_at is not None
+    assert task.started_by_snapshot == {
+        "name_zh": inspector.name_zh,
+        "source": "event_time",
+    }
 
 
 def test_task_lock_queries_follow_plan_then_task_order(

@@ -54,6 +54,11 @@ export function currentUserFixture(
     line_id: null,
     wechat_id: null,
     responsibilities: null,
+    management_grants: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     ...overrides,
   }
 }

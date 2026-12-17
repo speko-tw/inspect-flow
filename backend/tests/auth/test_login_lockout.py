@@ -602,13 +602,13 @@ def test_concurrent_failures_count_once_and_audit_once(
     user = make_local_user(db_session, "DEMO5")
     email, user_id = user.email, user.id
     barrier = threading.Barrier(5)
-    actual_record = login_module.record_failure
+    actual_lock = login_module._lock_login_user
 
-    def synchronized_record(db, target_id):
+    def synchronized_lock(db, target):
         barrier.wait(timeout=15)
-        actual_record(db, target_id)
+        return actual_lock(db, target)
 
-    monkeypatch.setattr(login_module, "record_failure", synchronized_record)
+    monkeypatch.setattr(login_module, "_lock_login_user", synchronized_lock)
 
     def send_two_failures():
         client = make_client()
@@ -648,17 +648,30 @@ def test_tenth_failure_wins_race_with_successful_login(
 
     success_reached_lock = threading.Event()
     tenth_failure_finished = threading.Event()
-    actual_clear = login_module.clear_after_successful_check
+    verification_state = threading.local()
+    actual_verify = login_module.verify_password
+    actual_lock = login_module._lock_login_user
 
-    def pause_before_serialized_recheck(db, target_id):
-        success_reached_lock.set()
-        assert tenth_failure_finished.wait(timeout=15)
-        return actual_clear(db, target_id)
+    def track_password_verification(password_hash, password):
+        verified = actual_verify(password_hash, password)
+        verification_state.succeeded = verified
+        return verified
+
+    def pause_success_before_serialized_recheck(db, target):
+        if getattr(verification_state, "succeeded", False):
+            success_reached_lock.set()
+            assert tenth_failure_finished.wait(timeout=15)
+        return actual_lock(db, target)
 
     monkeypatch.setattr(
         login_module,
-        "clear_after_successful_check",
-        pause_before_serialized_recheck,
+        "verify_password",
+        track_password_verification,
+    )
+    monkeypatch.setattr(
+        login_module,
+        "_lock_login_user",
+        pause_success_before_serialized_recheck,
     )
 
     def successful_login():
@@ -742,16 +755,16 @@ def test_tenth_failure_wins_race_with_password_change(
 
     change_reached_lock = threading.Event()
     tenth_failure_finished = threading.Event()
-    actual_clear = auth_api.clear_after_successful_check
+    actual_lock = auth_api._lock_password_account
 
     def pause_before_serialized_recheck(db, target_id):
         change_reached_lock.set()
         assert tenth_failure_finished.wait(timeout=15)
-        return actual_clear(db, target_id)
+        return actual_lock(db, target_id)
 
     monkeypatch.setattr(
         auth_api,
-        "clear_after_successful_check",
+        "_lock_password_account",
         pause_before_serialized_recheck,
     )
 

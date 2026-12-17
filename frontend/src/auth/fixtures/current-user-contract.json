@@ -23,6 +23,7 @@
     "is_system",
     "line_id",
     "location",
+    "management_grants",
     "management_rights",
     "mobile",
     "module_permissions",

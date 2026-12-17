@@ -192,13 +192,13 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 事件代碼 | 觸發／對象 | 必要before／after及專案脈絡 |
 |---|---|---|
-| `user.management_right_changed` | 系統管理員對目標人員授予／收回人員管理、跨專案管理、範本管理；entity_type=user | 目標user_id與完整排序後management_rights前後集合；project_id為空；無變化不寫 |
+| `user.management_right_changed` | 系統管理員對目標人員授予／收回人員管理、跨專案管理、範本管理；entity_type=user | `before={management_rights:[...已授權key...]}`、`after={management_rights:[...已授權key...]}`；key 僅 people、all_projects、templates 並排序；project_id 為空；無變化不寫 |
 | `user.management_right_grant_denied` | 非系統管理員嘗試授予／收回管理權；entity_type=user | after包含目標user_id、企圖變更的三管理權、reason；獨立交易的安全拒絕事件，不冒充成功事件；project_id為空 |
 | `project.manager_transferred` | 執行專案經理轉移；entity_type=project | project_id、from_user_id／to_user_id及兩人成員角色的完整前後值；與兩人變更同一交易，任何失敗全部回滾；不另仿造一般角色變更成功事件 |
 | `project.lifecycle_changed` | 專案結案、封存、恢復、提出／取消移出申請、線上移出、正式銷毀、測試／示範專案直接刪除（action=`direct_deleted`）；entity_type=project | project_id、project_code／name快照、action、狀態前後值；恢復含原因；移出含目錄卡、封存包ID、報告編號／版次與hash、保管人及位置；Admin報告匯出例外含理由；銷毀含保存期滿、無保全與核可依據；直接刪除含原 UUID、專案代號與名稱快照、`issued_report_count=0` 的提交時驗證結果、操作者及刪除原因（操作介面有填寫時記錄；DOM-R95 未規定必填），不含封存包、保管人、保存期或核可欄位，且不得與移出／銷毀的 action 混用；事件保留且可查，不改寫既有稽核 |
 | `company.active_changed` | 公司停用／啟用；entity_type=company | is_active 前後值、原識別、操作者與 UTC 時間；僅未刪除公司可啟用；明確連帶停用者逐人另記 user.active_changed，不把公司停用當成人員自動停用 |
-| `user.deleted` | 人員刪除；entity_type=user | user_id、必要當時姓名快照、physical／retired 分支、原 company_id、deleted_at、清除欄位清單；與主檔清除／憑證撤銷／永久停用同交易，不保存被清除聯絡值；歷史 actor_snapshot 不變 |
-| `company.deleted` | 公司刪除；entity_type=company | company_id、必要名稱／廠商識別、physical／retired 分支、deleted_at、窗口清除數與引用專案數；旗下無人員；引用保留／名錄排除與資料同交易，不 cascade 報告或 ProjectCompany，不保存窗口完整聯絡值 |
+| `user.deleted` | 人員刪除；entity_type=user | `before={username,name_zh,branch,company_id,deleted_at,cleared_fields}`、`after=null`；branch 為 physical／retired；company_id 可為 null；只留必要姓名快照與欄位名稱，不留被清除值；與主檔清除／憑證撤銷／永久停用同交易，歷史 actor_snapshot 不變 |
+| `company.deleted` | 公司刪除；entity_type=company | `before={name,vendor_code,branch,deleted_at,reference_count,contact_count}`、`after=null`；vendor_code 可為 null；保留必要公司識別與清除／引用數量，不留窗口完整聯絡值；旗下無人員；識別保留或公司退場與事件同交易，不 cascade 報告或 ProjectCompany |
 | `user.permission_migrated` | P3經確認清單轉換目標人員；entity_type=user | user_id、轉換識別、project_roles及management_rights前後映射；與該人員轉換資料同交易；保留舊權限事實但不重新生成人工授予事件；project_id為空，跨專案角色映射保存在事件前後值 |
 
 新事件不得包含報告正文、照片內容、密碼或token。公司業務角色contractor／supervisor與人員固定角色是不同資料；業務角色變更仍用project.updated，不因本節轉成管理權事件。

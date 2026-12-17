@@ -296,38 +296,119 @@ def test_dpl_ac14_missing_referenced_file_fails_without_retry(
 
 
 def test_dpl_ac14_snapshot_stays_consistent_under_concurrent_writer(
-    world: World, migrated_url: str, out: Path, clock: None
+    world: World,
+    migrated_url: str,
+    out: Path,
+    clock: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     db_file = database_file(migrated_url)
     raw_execute(db_file, "CREATE TABLE probe (id INTEGER PRIMARY KEY, v TEXT)")
     stop = threading.Event()
     failures: list[BaseException] = []
+    request = threading.Event()
+    committed = threading.Event()
+    commits = []
+    overlaps = []
+    snapshot_counts = []
+    original_readonly = backup.open_readonly
+
+    class SourceDriver:
+        def __init__(self, driver):
+            self.driver = driver
+
+        def backup(self, target, **options):
+            original_progress = options["progress"]
+            triggered = False
+
+            def progress(status, remaining, total):
+                nonlocal triggered
+                original_progress(status, remaining, total)
+                if 0 < remaining < total and not triggered:
+                    triggered = True
+                    committed.clear()
+                    request.set()
+                    assert committed.wait(5)
+                    overlaps.append((remaining, total, len(commits)))
+
+            options["progress"] = progress
+            return self.driver.backup(target, **options)
+
+    class SourceReader:
+        def __init__(self, reader):
+            self.reader = reader
+            self.driver_connection = SourceDriver(reader.driver_connection)
+
+        def __getattr__(self, name):
+            return getattr(self.reader, name)
+
+    def observe_readonly(path):
+        reader = original_readonly(path)
+        return (
+            SourceReader(reader)
+            if path.resolve() == db_file.resolve()
+            else reader
+        )
+
+    # 每份快照的第一段仍有剩餘頁時才提交另一連線的成對交易，
+    # 保證真交錯；有限工作量不讓來源無界增長而永久重啟快照。
+    monkeypatch.setattr(backup, "_SNAPSHOT_PAGES", 1)
+    monkeypatch.setattr(backup, "open_readonly", observe_readonly)
 
     def writer() -> None:
-        connection = sqlite3.connect(db_file, timeout=30)
-        connection.execute("PRAGMA journal_mode=WAL")
+        connection = None
         try:
-            while not stop.is_set():
+            connection = sqlite3.connect(db_file, timeout=1)
+            connection.execute("PRAGMA journal_mode=WAL")
+            for index in range(3):
+                if not request.wait(5):
+                    raise AssertionError("快照進度未要求並行交易")
+                request.clear()
+                if stop.is_set():
+                    return
                 with connection:
                     # 同一個交易寫兩列：快照要嘛都有、要嘛都沒有。
                     connection.execute("INSERT INTO probe(v) VALUES ('a')")
                     connection.execute("INSERT INTO probe(v) VALUES ('b')")
+                commits.append(index + 1)
+                committed.set()
         except BaseException as error:  # noqa: BLE001
             failures.append(error)
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
 
     thread = threading.Thread(target=writer)
     thread.start()
     try:
         for _ in range(3):
             assert _backup(out, "--full") == 0
+            names = _finished(out)
+            assert names
+            reader = open_readonly(
+                out / names[-1] / "database" / "inspectflow.db"
+            )
+            try:
+                count = reader.execute(
+                    "SELECT count(*) FROM probe"
+                ).fetchone()[0]
+                snapshot_counts.append(count)
+            finally:
+                reader.close()
     finally:
         stop.set()
-        thread.join()
+        request.set()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert len(overlaps) == len(commits) == 3
+    assert [commit for _, _, commit in overlaps] == [1, 2, 3]
+    assert all(0 < remaining < total for remaining, total, _ in overlaps)
     assert not failures
+    assert len(snapshot_counts) == 3
+    assert max(snapshot_counts) >= 4
     names = [n for n in _finished(out) if not n.endswith("-incomplete")]
     assert names
+    assert len(names) == 3
     for name in names:
         reader = open_readonly(out / name / "database" / "inspectflow.db")
         try:

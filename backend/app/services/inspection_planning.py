@@ -1238,6 +1238,10 @@ def start_inspection_task(
         raise PlanningError("inspection_task.invalid_transition")
     task.status = "IN_PROGRESS"
     task.started_by = operator.id
+    task.started_by_snapshot = {
+        "name_zh": operator.name_zh,
+        "source": "event_time",
+    }
     task.started_at = utc_now()
     task.updated_by = operator.id
     session.flush()

@@ -27,12 +27,14 @@ from app.auth.lockout import (
     clear_after_successful_check,
     is_locked,
     record_failure,
+    wait_for_sqlite_login_write_lock,
 )
 from app.auth.login import authenticate
 from app.auth.password_service import set_password
 from app.auth.passwords import check_password_length, verify_password
 from app.auth.sessions import (
     SESSION_COOKIE_NAME,
+    SessionUserUnavailableError,
     create_session,
     delete_session_by_token,
     hash_token,
@@ -40,6 +42,12 @@ from app.auth.sessions import (
 )
 from app.models import AuthSession, Company, User, UserPassword
 from app.services.access_summary import summarize_access
+from app.services.users import (
+    InvalidUserFieldError,
+    UserNoLongerExistsError,
+    lock_user_for_mutation,
+    update_user_manual,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -69,6 +77,19 @@ class AppearancePreference(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     appearance: Literal["system", "light", "dark"]
+
+
+class MyContactRequest(BaseModel):
+    """本人只能改聯絡欄位，不得藉此改帳號或授權。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    extension_1: str | None = None
+    extension_2: str | None = None
+    mobile: str | None = None
+    line_id: str | None = None
+    wechat_id: str | None = None
+    responsibilities: str | None = None
 
 
 class CurrentUserResponse(BaseModel):
@@ -122,6 +143,15 @@ class MeResponse(CurrentUserResponse):
     can_browse_templates: bool
     can_manage_template_library: bool
     module_permissions: list[str]
+    # P2 三種人員/管理入口權限只描述本人授權，不併入舊模組權限。
+    management_rights: dict[str, bool]
+    management_grants: dict[str, bool]
+    extension_1: str | None
+    extension_2: str | None
+    mobile: str | None
+    line_id: str | None
+    wechat_id: str | None
+    responsibilities: str | None
     delegated_modules: list[str]
     can_create_project: bool
     has_project_access: bool
@@ -172,6 +202,22 @@ def _me_response(db: Session, user: User) -> MeResponse:
         can_browse_templates=access.can_browse_templates,
         can_manage_template_library=access.can_manage_template_library,
         module_permissions=sorted(access.module_permissions),
+        management_rights={
+            "people": user.can_manage_people,
+            "all_projects": user.can_manage_all_projects,
+            "templates": user.can_manage_templates,
+        },
+        management_grants={
+            "people": user.can_manage_people,
+            "all_projects": user.can_manage_all_projects,
+            "templates": user.can_manage_templates,
+        },
+        extension_1=user.extension_1,
+        extension_2=user.extension_2,
+        mobile=user.mobile,
+        line_id=user.line_id,
+        wechat_id=user.wechat_id,
+        responsibilities=user.responsibilities,
         delegated_modules=sorted(access.delegated_modules),
         can_create_project=access.can_create_project,
         has_project_access=access.has_project_access,
@@ -187,6 +233,20 @@ def _clear_session_cookie(response: Response) -> None:
         secure=True,
         samesite="strict",
     )
+
+
+def _lock_password_account(db: Session, user: User) -> User:
+    """在任何密碼／Counter 寫入前刷新登入者的最新狀態。"""
+    wait_for_sqlite_login_write_lock(db)
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.AUTH_NOT_AUTHENTICATED, 401) from exc
+    if user.deleted_at is not None or not user.is_active:
+        raise APIError(ErrorCode.AUTH_NOT_AUTHENTICATED, 401)
+    if user.auth_source != "local":
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return user
 
 
 @router.post("/login", response_model=MeResponse, dependencies=[PUBLIC])
@@ -214,7 +274,10 @@ def login(
         db.commit()
         raise APIError(ErrorCode.AUTH_INVALID_CREDENTIALS, 401)
 
-    _session, token = create_session(db, user)
+    try:
+        _session, token = create_session(db, user)
+    except SessionUserUnavailableError as exc:
+        raise APIError(ErrorCode.AUTH_INVALID_CREDENTIALS, 401) from exc
     set_session_cookie(response, token)
     return _me_response(db, user)
 
@@ -292,6 +355,29 @@ def update_my_appearance(
     return body
 
 
+@router.patch("/me/contact", response_model=MeResponse)
+def update_my_contact(
+    body: MyContactRequest,
+    user: User = Depends(require_login_access, scope="function"),  # noqa
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> MeResponse:
+    """本人更新聯絡方式；請求不可包含帳號、公司或權限欄位。"""
+    try:
+        update_user_manual(db, user, **body.model_dump(exclude_unset=True))
+    except InvalidUserFieldError as exc:
+        fields = (
+            [{"path": f"/{exc.field}", "code": f"field.{exc.code}"}]
+            if exc.field is not None
+            else None
+        )
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED, 422, fields=fields
+        ) from exc
+    except ValueError as exc:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+    return _me_response(db, user)
+
+
 @router.post("/password", status_code=204)
 def change_password(
     body: ChangePasswordRequest,
@@ -341,15 +427,33 @@ def change_password(
     )
     if is_locked(db, user.id):
         raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
-    if user_password is None or not verify_password(
+    checked_hash = (
+        None if user_password is None else user_password.password_hash
+    )
+    current_password_ok = user_password is not None and verify_password(
         user_password.password_hash, body.current_password
-    ):
-        user_id = user.id
-        db.commit()
+    )
+
+    # 結束查詢交易後先鎖 User，再讀取最新密碼列或取得 Counter 寫鎖。
+    user_id = user.id
+    db.commit()
+    user = _lock_password_account(db, user)
+    user_password = db.scalar(
+        select(UserPassword).where(UserPassword.user_id == user_id)
+    )
+    if user_password is None:
+        current_password_ok = False
+    elif user_password.password_hash != checked_hash:
+        current_password_ok = verify_password(
+            user_password.password_hash, body.current_password
+        )
+
+    if not current_password_ok:
         record_failure(db, user_id)
         db.commit()
         raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
 
+    assert user_password is not None
     if not check_password_length(body.new_password):
         raise APIError(ErrorCode.AUTH_PASSWORD_INVALID, 422)
 
@@ -358,19 +462,15 @@ def change_password(
     ):
         raise APIError(ErrorCode.AUTH_PASSWORD_UNCHANGED, 422)
 
-    # The pre-verification lock lookup can become stale while Argon2 runs.
-    # Recheck under the per-account write lock before changing the password
-    # or creating a replacement login state.
-    # End the read transaction first: a WAL snapshot cannot be upgraded
-    # after the concurrent failure commits its lockout write.
-    user_id = user.id
-    db.commit()
     if not clear_after_successful_check(db, user_id):
         raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
 
     set_password(db, user, body.new_password, is_temporary=False)
 
-    _session, token = create_session(db, user)
+    try:
+        _session, token = create_session(db, user)
+    except SessionUserUnavailableError as exc:
+        raise APIError(ErrorCode.AUTH_NOT_AUTHENTICATED, 401) from exc
     set_session_cookie(response, token)
 
 

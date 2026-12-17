@@ -144,6 +144,8 @@ class TestDomAc36CompanyFieldsAndConstraints:
         "erp_vendor_code",
         "remarks",
         "work_scope",
+        "deleted_at",
+        "has_ever_been_referenced",
         "created_at",
         "updated_at",
         "created_by",

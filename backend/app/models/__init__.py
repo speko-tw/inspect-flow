@@ -8,7 +8,10 @@ so each model registers its table as a side effect of that import;
 
 from app.models.audit_log import AuditLog
 from app.models.auth_session import AuthSession
-from app.models.company import Company
+from app.models.company import (
+    Company,
+    CompanyIdentifierReservation,
+)
 from app.models.company_contact import CompanyContact
 from app.models.evidence import Evidence, EvidencePointLink, EvidenceVariant
 from app.models.inspection_planning import (
@@ -95,6 +98,7 @@ __all__ = [
     "AuditLog",
     "AuthSession",
     "Company",
+    "CompanyIdentifierReservation",
     "CompanyContact",
     "Evidence",
     "EvidencePointLink",

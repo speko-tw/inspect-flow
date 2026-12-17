@@ -83,7 +83,9 @@ def _content() -> dict:
 
 
 @pytest.fixture
-def engine(db_url: str) -> Generator[Engine, None, None]:
+def engine(
+    db_url: str, historical_user_schema
+) -> Generator[Engine, None, None]:
     command.upgrade(Config(str(_CONFIG)), _HEAD)
     result = create_engine_from_settings(db_url)
     try:

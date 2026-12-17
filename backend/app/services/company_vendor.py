@@ -22,6 +22,11 @@ from app.models.company import (
 )
 from app.models.company_contact import normalize_contact_field
 from app.services.audit import record_audit_event
+from app.services.companies import (
+    ensure_retired_identifier_available,
+    lock_company_for_mutation,
+    sync_company_identifier_reservation,
+)
 from app.services.operator import get_current_operator
 
 # 加入專案作為廠商時必填的欄位（DOM-R88）；值是 API 欄位路徑。
@@ -56,6 +61,7 @@ def update_vendor_profile(
     session: Session, company: Company, values: dict[str, str | None]
 ) -> Company:
     """更新廠商資料與承接工項；先驗證全部欄位再寫入。"""
+    lock_company_for_mutation(session, company)
     clean: dict[str, str | None] = {}
     for name, value in values.items():
         if name == "work_scope":
@@ -69,11 +75,20 @@ def update_vendor_profile(
         for name, value in clean.items()
         if getattr(company, name) != value
     }
+    if "vendor_code" in changed:
+        ensure_retired_identifier_available(
+            session,
+            field="vendor_code",
+            value=changed["vendor_code"],
+            exclude_company_id=company.id,
+        )
     if not changed:
         return company
     before = {name: getattr(company, name) for name in changed}
     for name, value in changed.items():
         setattr(company, name, value)
+    if "vendor_code" in changed:
+        sync_company_identifier_reservation(session, company)
     company.updated_by = get_current_operator(session).id
     record_audit_event(
         session,
@@ -175,6 +190,7 @@ def replace_contacts(
     有窗口時必須恰好一位主要窗口；只有一位時自動為主要窗口。任何
     欄位錯誤以 ``contacts/<索引>/<欄位>`` 指到出錯的那一列。
     """
+    lock_company_for_mutation(session, company)
     existing = {
         contact.id: contact for contact in list_contacts(session, company)
     }

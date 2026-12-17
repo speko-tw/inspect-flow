@@ -25,6 +25,7 @@ def test_frontend_query_and_response_match_contract(db_session, make_client):
 
     admin = create_root_user_with_company(db_session, "AUD412F")
     admin.is_admin = True
+    db_session.flush()
     _, token = create_session(db_session, admin)
     row = AuditLog(
         id=UUID(int=2),
@@ -71,6 +72,7 @@ def test_frontend_query_and_response_match_contract(db_session, make_client):
 def test_admin_query_filters_and_descending_cursor(db_session, make_client):
     admin = create_root_user_with_company(db_session, "AUD412A")
     admin.is_admin = True
+    db_session.flush()
     other = create_root_user_with_company(db_session, "AUD412B")
     _, token = create_session(db_session, admin)
     project = UUID(int=412)
@@ -168,6 +170,7 @@ def test_admin_can_read_historical_system_role_assignment_event(
 ):
     admin = create_root_user_with_company(db_session, "AUD579H")
     admin.is_admin = True
+    db_session.flush()
     _, token = create_session(db_session, admin)
     row = AuditLog(
         id=UUID(int=579),
@@ -209,6 +212,7 @@ def test_admin_can_read_historical_system_role_assignment_event(
 def test_audit_query_authentication_and_validation(db_session, make_client):
     admin = create_root_user_with_company(db_session, "AUD412C")
     admin.is_admin = True
+    db_session.flush()
     member = create_root_user_with_company(db_session, "AUD412D")
     _, member_token = create_session(db_session, member)
     _, admin_token = create_session(db_session, admin)
