@@ -652,7 +652,8 @@ def seed(base: str, code: str) -> dict:
     deleted_people = data.get("deleted_people", [])
     for person in deleted_people:
         created = admin.call(
-            "POST", "/users",
+            "POST",
+            "/users",
             {
                 "username": person["username"],
                 "email": person["username"] + "@example.com",
@@ -700,7 +701,8 @@ def seed(base: str, code: str) -> dict:
         for person in deleted_people:
             if person.get("project_key") == project["key"]:
                 office.call(
-                    "POST", f"/projects/{project_id}/members",
+                    "POST",
+                    f"/projects/{project_id}/members",
                     {
                         "user_id": users[person["key"]],
                         "role_ids": [role_ids[person["role_key"]]],

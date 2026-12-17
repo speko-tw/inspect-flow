@@ -313,6 +313,63 @@ it('把 422 欄位錯誤標到電話與公司並在請求中停用送出', async
   expect(screen.getByLabelText('電話')).toHaveFocus()
 })
 
+it('送出失敗只聚焦一次；在本欄打字清錯時焦點不跳到另一個錯誤欄', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname
+    if (pathname === '/api/v1/companies')
+      return Response.json({ items: [], next_cursor: null })
+    return Response.json(
+      {
+        error: {
+          code: 'request.validation_failed',
+          fields: [
+            { path: '/mobile', code: 'invalid' },
+            { path: '/company_id', code: 'invalid' },
+          ],
+        },
+      },
+      { status: 422 },
+    )
+  })
+  setup(fetcher)
+  fillRequired()
+  const submit = screen.getByRole('button', { name: '新增人員' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  fireEvent.click(submit)
+  expect(await screen.findAllByRole('alert')).toHaveLength(2)
+  const mobile = screen.getByLabelText('電話')
+  expect(mobile).toHaveFocus()
+
+  fireEvent.change(mobile, { target: { value: '0912345678' } })
+
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(screen.getByLabelText('公司')).toHaveAttribute('aria-invalid', 'true')
+  expect(mobile).toHaveFocus()
+  expect(screen.getByLabelText('公司')).not.toHaveFocus()
+})
+
+it('使用者重試公司選項仍失敗時，焦點移到警示', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname
+    if (pathname === '/api/v1/companies')
+      return Response.json(
+        { error: { code: 'server.error' } },
+        { status: 500 },
+      )
+    throw new Error(`unexpected ${String(input)}`)
+  })
+  setup(fetcher)
+  const alert = await screen.findByRole('alert')
+  // 初次載入失敗是背景讀取，不搶焦點。
+  expect(alert).not.toHaveFocus()
+
+  fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
+
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus(), {
+    timeout: 5000,
+  })
+})
+
 it.each([
   [401, '登入狀態已失效，請重新登入後再新增人員。'],
   [403, '目前帳號沒有新增人員的權限。'],

@@ -475,7 +475,7 @@ try {
 
   await signIn('demo-no-access', 'DemoNoAccess2026', '/welcome')
   await page
-    .getByText('目前沒有可使用的頁面。請聯絡系統管理員，取得專案或管理權限。')
+    .getByRole('heading', { name: '先確認你的帳號可以使用哪些功能' })
     .waitFor()
   assert.equal((await api('/admin/dashboard/summary')).status, 403)
   await assertAllDenied(['/overview', '/accounts'])

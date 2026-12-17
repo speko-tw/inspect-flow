@@ -313,6 +313,24 @@ export default function UsersPage({
   const [lifecycleError, setLifecycleError] = useState('')
   const [lifecycleInteractive, setLifecycleInteractive] = useState(false)
   const [companyListError, setCompanyListError] = useState('')
+  // UDS-R18：只有使用者按「重新載入」之後再次失敗才把焦點交給警示；
+  // 初次載入或背景重讀失敗不搶焦點。
+  const detailErrorRef = useRef<HTMLParagraphElement>(null)
+  const detailRetryRequested = useRef(false)
+  const companyErrorRef = useRef<HTMLDivElement>(null)
+  const companyRetryRequested = useRef(false)
+  useEffect(() => {
+    if (detailError && detailRetryRequested.current) {
+      detailRetryRequested.current = false
+      detailErrorRef.current?.focus()
+    }
+  }, [detailError])
+  useEffect(() => {
+    if (companyListError && companyRetryRequested.current) {
+      companyRetryRequested.current = false
+      companyErrorRef.current?.focus()
+    }
+  }, [companyListError])
   // 修改資料與公司連結的存檔錯誤：顯示在那一列的表單裡並聚焦。放在頁頂
   // 的話，列表一長就在視窗外，螢幕閱讀器使用者也不會被帶過去（F-O02）。
   // 同一列的兩個表單可同時開啟，所以錯誤要記是哪個表單送出的，否則
@@ -948,10 +966,13 @@ export default function UsersPage({
           {!detail && <h1 id="person-basic-heading">帳號詳情</h1>}
           {detailError && (
             <>
-              <p role="alert">{detailError}</p>
+              <p ref={detailErrorRef} role="alert" tabIndex={-1}>
+                {detailError}
+              </p>
               <button
                 type="button"
                 onClick={() => {
+                  detailRetryRequested.current = true
                   setDetailError('')
                   setDetailReloadKey((key) => key + 1)
                 }}
@@ -1088,7 +1109,7 @@ export default function UsersPage({
                       </Notice>
                     )}
                   {actionNotice && actionNotice.userId === detail.id && (
-                    <Notice>{actionNotice.message}</Notice>
+                    <Notice focusResult>{actionNotice.message}</Notice>
                   )}
                   {pendingAction?.user.id === detail.id && (
                     <ConfirmBox
@@ -1208,11 +1229,14 @@ export default function UsersPage({
                     <>
                       {companyListError && (
                         <div>
-                          <p role="alert">
+                          <p ref={companyErrorRef} role="alert" tabIndex={-1}>
                             公司清單載入失敗：{companyListError}
                           </p>
                           <button
-                            onClick={() => void loadCompanies()}
+                            onClick={() => {
+                              companyRetryRequested.current = true
+                              void loadCompanies()
+                            }}
                             type="button"
                           >
                             重新載入公司清單

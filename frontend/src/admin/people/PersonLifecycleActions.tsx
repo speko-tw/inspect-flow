@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
 import { Notice } from '../../ui/Notice'
@@ -74,6 +74,12 @@ export function PersonLifecycleActions({
   const [busyDelete, setBusyDelete] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [confirmationError, setConfirmationError] = useState('')
+  // UDS-R07：後端指出確認名稱不符時，把焦點交回該欄；打字清錯不觸發。
+  const confirmationInput = useRef<HTMLInputElement>(null)
+  const [confirmationFocus, setConfirmationFocus] = useState(0)
+  useEffect(() => {
+    if (confirmationFocus > 0) confirmationInput.current?.focus()
+  }, [confirmationFocus])
   const [impact, setImpact] = useState<UserDeleteImpact | null>(null)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
@@ -146,6 +152,7 @@ export function PersonLifecycleActions({
         caught.fields?.some((field) => field.path === '/confirmation_name')
       ) {
         setConfirmationError(fieldError)
+        setConfirmationFocus((count) => count + 1)
       } else {
         setDeleteError(fieldError)
       }
@@ -267,6 +274,7 @@ export function PersonLifecycleActions({
               aria-invalid={Boolean(confirmationError)}
               autoComplete="off"
               id={confirmationInputId}
+              ref={confirmationInput}
               onChange={(event) => {
                 setConfirmation(event.target.value)
                 setConfirmationError('')

@@ -308,12 +308,6 @@ function managementFetch({
         return Response.json(body)
       }
       if (
-        parsed.pathname === '/api/v1/module-permissions' &&
-        method === 'GET'
-      ) {
-        return Response.json({ items: [] })
-      }
-      if (
         parsed.pathname === '/api/v1/permission-bundles' &&
         method === 'GET'
       ) {
@@ -1605,12 +1599,6 @@ describe('admin user and company pages', () => {
     const originalFetch = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
       const path = new URL(String(input), 'http://testserver').pathname
-      if (path === '/api/v1/users/user-2/module-permissions') {
-        return Response.json({
-          permission_codes: [],
-          delegated_modules: [],
-        })
-      }
       if (path === '/api/v1/users/user-2/participating-projects') {
         return Response.json({ items: [] })
       }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
 import { HttpError } from '../../http'
@@ -10,6 +10,22 @@ import {
   type UserInput,
 } from '../api'
 import './PeopleCreateForm.css'
+
+const FIELD_ORDER = [
+  'name_zh',
+  'username',
+  'email',
+  'mobile',
+  'company_id',
+] as const
+
+const INPUT_ID: Record<(typeof FIELD_ORDER)[number], string> = {
+  name_zh: 'create-name',
+  username: 'create-username',
+  email: 'create-email',
+  mobile: 'create-mobile',
+  company_id: 'create-company',
+}
 
 /** ADM-R56：用單頁表單建立人員，帳號與聯絡資料依原型收集。 */
 export function PeopleCreateForm({
@@ -40,23 +56,26 @@ export function PeopleCreateForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
+  // UDS-R07：只在「送出失敗」後聚焦第一個錯誤欄位一次；打字清除錯誤
+  // 或另一欄仍有錯時不得搶走焦點，所以不依 fieldErrors 觸發。
+  const [focusTarget, setFocusTarget] = useState<{
+    id: string
+    n: number
+  } | null>(null)
   useEffect(() => {
-    const firstField = [
-      'name_zh',
-      'username',
-      'email',
-      'mobile',
-      'company_id',
-    ].find((field) => fieldErrors[field])
-    const inputId: Record<string, string> = {
-      name_zh: 'create-name',
-      username: 'create-username',
-      email: 'create-email',
-      mobile: 'create-mobile',
-      company_id: 'create-company',
+    if (focusTarget) document.getElementById(focusTarget.id)?.focus()
+  }, [focusTarget])
+
+  // UDS-R18：使用者按「重新載入選項」後再次失敗，才把焦點交給警示；
+  // 頁面初次載入失敗是背景讀取，不搶焦點。
+  const alertRef = useRef<HTMLDivElement>(null)
+  const retryRequested = useRef(false)
+  useEffect(() => {
+    if (companiesError && retryRequested.current) {
+      retryRequested.current = false
+      alertRef.current?.focus()
     }
-    if (firstField) document.getElementById(inputId[firstField])?.focus()
-  }, [fieldErrors])
+  }, [companiesError])
 
   useEffect(() => {
     let active = true
@@ -139,6 +158,13 @@ export function PeopleCreateForm({
           if (field) mapped[field] = managementErrorMessage(caught)
         }
         setFieldErrors(mapped)
+        const firstField = FIELD_ORDER.find((field) => mapped[field])
+        if (firstField) {
+          setFocusTarget((old) => ({
+            id: INPUT_ID[firstField],
+            n: (old?.n ?? 0) + 1,
+          }))
+        }
         if (!Object.keys(mapped).length) {
           setError(
             caught.status === 401
@@ -164,10 +190,16 @@ export function PeopleCreateForm({
         onSubmit={submit}
       >
         {companiesError && (
-          <div className="people-create-form__alert" role="alert">
+          <div
+            className="people-create-form__alert"
+            ref={alertRef}
+            role="alert"
+            tabIndex={-1}
+          >
             <p>{companiesError}</p>
             <Button
               onClick={() => {
+                retryRequested.current = true
                 setCompaniesLoading(true)
                 setCompaniesError('')
                 setCompaniesLoadAttempt((attempt) => attempt + 1)

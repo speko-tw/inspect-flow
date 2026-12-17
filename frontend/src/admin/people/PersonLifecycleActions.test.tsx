@@ -400,6 +400,8 @@ describe('PersonLifecycleActions', () => {
       'aria-describedby',
       fieldError.getAttribute('id'),
     )
+    // UDS-R07：送出失敗後焦點回到有錯的確認欄。
+    await waitFor(() => expect(input).toHaveFocus())
   })
 
   it('user.delete_blocked 沒有可見PM影響時不虛構拒絕原因', async () => {

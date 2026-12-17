@@ -306,6 +306,12 @@ describe('PeoplePage', () => {
     expect(
       screen.getByRole('heading', { name: '已新增人員：新帳號' }),
     ).toBeVisible()
+    // UDS-R18：建立表單已消失，完成結果承接焦點，不能掉到 body。
+    expect(
+      screen
+        .getByRole('heading', { name: '已新增人員：新帳號' })
+        .closest('.notice'),
+    ).toHaveFocus()
     expect(screen.getByLabelText('臨時密碼')).toHaveTextContent(
       'once-only-password',
     )
@@ -315,6 +321,25 @@ describe('PeoplePage', () => {
     )
     expect(screen.queryByLabelText('臨時密碼')).toBeNull()
     confirm.mockRestore()
+  })
+
+  it('刪除人員後導回清單，成功提示承接焦點', async () => {
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          {
+            pathname: '/accounts',
+            state: { managementNotice: '已刪除人員「林沐青」。' },
+          },
+        ]}
+      >
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+      </DataMemoryRouter>,
+    )
+
+    const notice = await screen.findByText('已刪除人員「林沐青」。')
+
+    expect(notice.closest('[role="status"]')).toHaveFocus()
   })
 
   it('將帳號名稱 API 欄位錯誤標在帳號欄位', async () => {

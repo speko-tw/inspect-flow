@@ -679,6 +679,24 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', '/api/v1/users/user-1')).toBe(2)
   })
 
+  it('帳號詳情重試仍失敗時，警示承接焦點；初次失敗不搶焦點', async () => {
+    let attempts = 0
+    stubBackend({
+      users: [],
+      detailUser: regularUser,
+      fail: (call) => call.path === '/api/v1/users/user-1' && ++attempts <= 2,
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    const first = await screen.findByRole('alert')
+    expect(first).not.toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus(), {
+      timeout: 5000,
+    })
+  })
+
   it('空清單晚到不清除詳情錯誤，按重新載入才重試', async () => {
     const listGate = deferred<void>()
     let attempts = 0
@@ -831,9 +849,10 @@ describe('UsersPage 帳號詳情', () => {
     await waitFor(() =>
       expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(1),
     )
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '鄧安娜 已停用。',
-    )
+    const notice = await screen.findByRole('status')
+    expect(notice).toHaveTextContent('鄧安娜 已停用。')
+    // UDS-R18：停用確認框已消失，成功結果承接焦點。
+    expect(notice).toHaveFocus()
   })
 
   it('keeps success notices with the changed account', async () => {
@@ -2112,6 +2131,26 @@ describe('帳號詳情與批次的審查修正（#414）', () => {
     expect(backend.count('GET', '/api/v1/companies')).toBe(2)
     expect(screen.queryByText(/公司清單載入失敗/)).toBeNull()
   })
+
+  it('公司清單重試仍失敗時，警示承接焦點；初次失敗不搶焦點', async () => {
+    stubBackend({ fail: (c) => c.path === '/api/v1/companies' })
+    renderUsers({ detailUserId: regularUser.id })
+    fireEvent.click(
+      await screen.findByRole('button', { name: '修改公司連結' }),
+    )
+    const first = await screen.findByRole('alert')
+    expect(first).toHaveTextContent('公司清單載入失敗')
+    expect(first).not.toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新載入公司清單' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('公司清單載入失敗'),
+    )
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus(), {
+      timeout: 5000,
+    })
+  })
 })
 
 describe('第二輪審查的帳號錯誤隔離（#414）', () => {
@@ -2411,9 +2450,11 @@ describe('#734 T1/T2/T3 帳號批次回饋', () => {
 })
 
 describe('#734 T7 公司操作回饋位置', () => {
-  function renderCompanies() {
+  function renderCompanies(
+    entry: string | { pathname: string; state: unknown } = '/companies',
+  ) {
     return render(
-      <DataMemoryRouter initialEntries={['/companies']}>
+      <DataMemoryRouter initialEntries={[entry]}>
         <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
           <CompaniesPage />
         </CurrentUserProvider>
@@ -2435,6 +2476,21 @@ describe('#734 T7 公司操作回饋位置', () => {
       '已停用公司「示範公司」。',
     )
   })
+
+  it.each(['/companies', '/companies/company-1'])(
+    '新增或刪除公司後導回 %s，成功提示承接焦點',
+    async (pathname) => {
+      stubBackend()
+      renderCompanies({
+        pathname,
+        state: { managementNotice: '已新增公司「示範公司」。' },
+      })
+
+      const notice = await screen.findByText('已新增公司「示範公司」。')
+
+      expect(notice.closest('[role="status"]')).toHaveFocus()
+    },
+  )
 
   it('修改基本資料的成功提示留在送出處', async () => {
     stubBackend()

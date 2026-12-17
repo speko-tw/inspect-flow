@@ -535,7 +535,7 @@ function CompanyScreen({
         )}
       </div>
       {mode !== 'detail' && !loading && formNotice && (
-        <Notice>{formNotice}</Notice>
+        <Notice focusResult>{formNotice}</Notice>
       )}
       {detailError && (
         <>
@@ -862,7 +862,7 @@ function CompanyScreen({
               </>
             }
           />
-          {formNotice && <Notice>{formNotice}</Notice>}
+          {formNotice && <Notice focusResult>{formNotice}</Notice>}
           {error && <Notice variant="error">{error}</Notice>}
           {operationNotice && <Notice>{operationNotice}</Notice>}
           {deactivating?.company.id === company.id && (

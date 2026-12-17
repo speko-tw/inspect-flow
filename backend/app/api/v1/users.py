@@ -987,18 +987,21 @@ def add_user(
     )
 
 
-@router.post(
+@admin_lifecycle_router.post(
     "/{user_id}/temporary-password",
     response_model=TemporaryPasswordResetResponse,
 )
 def reset_temporary_password(
     user_id: UUID,
     response: Response,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> TemporaryPasswordResetResponse:
-    """Reset one local account password through AUT-R36 exactly once."""
-    if not get_current_operator(db).is_admin:
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    """Reset one local account password through AUT-R36 exactly once.
+
+    僅 Admin 可重設；由路由層 ``require_admin`` 宣告，人員管理者
+    即使通過人員管理權也會得到 403。
+    """
     user = _get_user(db, user_id)
     try:
         user = lock_user_for_mutation(db, user)
@@ -1006,8 +1009,8 @@ def reset_temporary_password(
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
     if user.deleted_at is not None:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    # ADM-R13、#414：沿用 router 已驗證的操作者，避免重複授權宣告。
-    if user.id == get_current_operator(db).id:
+    # ADM-R13、#414：沿用路由層已驗證的操作者，避免重複授權宣告。
+    if user.id == actor.id:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
@@ -1115,15 +1118,19 @@ def link_company(
         raise _user_error(exc) from exc
 
 
-@router.put("/{user_id}/admin", response_model=UserListItemResponse)
+@admin_lifecycle_router.put(
+    "/{user_id}/admin", response_model=UserListItemResponse
+)
 def change_admin_status(
     user_id: UUID,
     body: AdminStatusRequest,
+    _actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
-    """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
-    if not get_current_operator(db).is_admin:
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。
+
+    僅 Admin 可變更管理員身分，由路由層 ``require_admin`` 宣告。
+    """
     user = _get_user(db, user_id)
     try:
         user = lock_user_for_mutation(db, user)
@@ -1158,6 +1165,14 @@ def change_active_status(
     actor = get_current_operator(db)
     user = _get_user(db, user_id)
     user = _lock_general_user_target(db, actor, user)
+    # ADM-R13、#414：與批次、刪除一致，不能停用自己；內建帳號另由
+    # Service 的內建保護回 user.builtin_protected，故不在此攔截。
+    if not body.is_active and user.id == actor.id and not user.is_system:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["不能停用自己的帳號。"],
+        )
 
     def update_active_status() -> User:
         updated_user = set_is_active(db, user, body.is_active)
@@ -1184,6 +1199,10 @@ def batch_change_active_status(
 ) -> BatchUserStatusResponse:
     """Apply one account status to a batch in one transaction (ADM-R13)."""
     actor = get_current_operator(db)
+    # 重新啟用僅限系統管理員（intents 07）；先擋，避免人員管理者
+    # 走到鎖定與預檢後由 Service 層丟出未映射的 PermissionError。
+    if body.is_active and not actor.is_admin:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     ids = body.user_ids
     require_batch_size(len(ids))
     # ADM-R13、#414：整批預檢，不能先停用其他人再發現選到了自己。

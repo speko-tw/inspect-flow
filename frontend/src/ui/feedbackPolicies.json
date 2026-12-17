@@ -2,31 +2,31 @@
   {
     "file": "admin/AdminPage.tsx",
     "signature": "ca85e0ab",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
     "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
   },
   {
     "file": "admin/AdminPage.tsx",
     "signature": "e97f9dda",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "臨時密碼結果頁：結果出現時由 AdminPage 的 resultHeadingRef effect 聚焦標題，不另靠 Notice",
     "excerpt": "<section aria-labelledby=\"temporary-password-heading\" className=\"temporary-password-result notice-success\" role=\"status\" > {children} <button onClick={() => gua"
   },
   {
     "file": "admin/CompaniesPage.tsx",
     "signature": "2b2a0bd3",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：nameError 出現時 effect 聚焦公司名稱欄，依 UDS-R07",
     "excerpt": "<p className=\"field-error\" id=\"company-name-error\" role=\"alert\"> {nameError} </p>"
   },
   {
     "file": "admin/CompanyBasics.tsx",
     "signature": "8afe114c",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "統編重複提示由載入的檢查結果衍生，不是操作結果；不搶焦點",
     "excerpt": "<span className=\"field-hint company-field-note\" role=\"status\" > {duplicateHint} </span>"
   },
   {
     "file": "admin/CompanyContacts.tsx",
     "signature": "1a298870",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：主要窗口群組錯誤於送出失敗後由 showErrors 聚焦 contact-primary-group，依 UDS-R07",
     "excerpt": "<p className=\"field-error\" role=\"alert\"> {errors.contacts} </p>"
   },
   {
@@ -50,7 +50,7 @@
   {
     "file": "admin/CompanyLogo.tsx",
     "signature": "8d0855e6",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：上傳失敗後 focusError 聚焦檔案欄，依 UDS-R07",
     "excerpt": "<p id=\"company-logo-error\" className=\"field-error\" role=\"alert\"> {error} </p>"
   },
   {
@@ -62,38 +62,38 @@
   {
     "file": "admin/TemporaryPassword.tsx",
     "signature": "cce5dfd2",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "複製失敗提示緊鄰剛按下的「複製」按鈕，焦點仍在觸發鈕；不另移動焦點",
     "excerpt": "<p role=\"alert\">無法複製，請自行選取臨時密碼。</p>"
   },
   {
     "file": "admin/UsersPage.tsx",
-    "signature": "19f8b4bc",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
-    "excerpt": "<p role=\"alert\">{detailError}</p>"
+    "signature": "97968938",
+    "reason": "頁級詳情讀取失敗：初次載入不搶焦點；使用者按「重新載入」後再次失敗，由 detailErrorRef 聚焦警示（UDS-R18）",
+    "excerpt": "<p ref={detailErrorRef} role=\"alert\" tabIndex={-1}> {detailError} </p>"
   },
   {
     "file": "admin/UsersPage.tsx",
     "signature": "b5352634",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
     "excerpt": "<p role=\"status\">載入中…</p>"
   },
   {
     "file": "admin/UsersPage.tsx",
+    "signature": "4e7a5b65",
+    "reason": "公司清單讀取失敗：初次載入不搶焦點；使用者按「重新載入公司清單」後再次失敗，由 companyErrorRef 聚焦警示（UDS-R18）",
+    "excerpt": "<p ref={companyErrorRef} role=\"alert\" tabIndex={-1}> 公司清單載入失敗：{companyListError} </p>"
+  },
+  {
+    "file": "admin/UsersPage.tsx",
     "signature": "6c097161",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "批次啟用預覽衍生的到期說明，隨確認框顯示；不是操作結果",
     "excerpt": "<div className=\"notice-warning\" role=\"status\"> <ul> {expiredBatchUsers.map((user) => ( <li key={user.id}> <Link to={`/accounts/${user.id}?edit=expiry`} > {user."
   },
   {
     "file": "admin/UsersPage.tsx",
     "signature": "89b9952b",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "預覽衍生的帳號到期靜態說明，不是操作結果",
     "excerpt": "<p role=\"alert\">外部帳號已到期，請先修改到期日後再重新啟用。</p>"
-  },
-  {
-    "file": "admin/UsersPage.tsx",
-    "signature": "8792d4e5",
-    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<p role=\"alert\"> 公司清單載入失敗：{companyListError} </p>"
   },
   {
     "file": "admin/audit-log/AuditLogPage.tsx",
@@ -223,9 +223,9 @@
   },
   {
     "file": "admin/people/PeopleCreateForm.tsx",
-    "signature": "f7c8f22f",
-    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<div className=\"people-create-form__alert\" role=\"alert\"> <p>{companiesError}</p> <Button onClick={() => { setCompaniesLoading(true) setCompaniesError('') setCom"
+    "signature": "35b0bc06",
+    "reason": "公司選項讀取失敗：初次載入不搶焦點；使用者按「重新載入選項」後再次失敗，由 alertRef 聚焦警示（UDS-R18）",
+    "excerpt": "<div className=\"people-create-form__alert\" ref={alertRef} role=\"alert\" tabIndex={-1} > <p>{companiesError}</p> <Button onClick={() => { retryRequested.current ="
   },
   {
     "file": "admin/people/PeopleCreateForm.tsx",
@@ -272,7 +272,7 @@
   {
     "file": "admin/people/PeoplePage.tsx",
     "signature": "adef5017",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "新增完成後的密碼交付靜態說明；完成結果的焦點由上方 Notice focusResult 承接",
     "excerpt": "<div className=\"notice notice-warning\" role=\"status\"> 請複製這組密碼交給{created.name_zh || created.username}。 {/* 吃掉 JSX 換行空白，避免全形句號後多出半形空白。 */} {''} 對方第一次登入時必須改成自己的密碼。"
   },
   {
@@ -302,7 +302,7 @@
   {
     "file": "admin/people/PersonLifecycleActions.tsx",
     "signature": "49b5dd17",
-    "reason": "欄位驗證：錯誤以 aria-describedby 關聯確認輸入欄，欄位保留焦點，依 UDS-R07",
+    "reason": "欄位驗證：後端 422 指出確認名稱不符時，由 confirmationFocus effect 聚焦確認欄，依 UDS-R07",
     "excerpt": "<p id={`${confirmationInputId}-error`} role=\"alert\"> {confirmationError} </p>"
   },
   {
@@ -686,19 +686,19 @@
   {
     "file": "admin/roles/RolesPage.tsx",
     "signature": "f80a7ff4",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：fieldError effect 聚焦角色名稱欄，依 UDS-R07",
     "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-name-error\"> {fieldError.message} </p>"
   },
   {
     "file": "admin/roles/RolesPage.tsx",
     "signature": "d1d2d455",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：fieldError effect 聚焦權限群組，依 UDS-R07",
     "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-permissions-error\" > {fieldError.message} </p>"
   },
   {
     "file": "admin/roles/RolesPage.tsx",
     "signature": "cf736df",
-    "reason": "待 #1079 合併後接：人員與公司專用頁與元件",
+    "reason": "欄位驗證：fieldError effect 聚焦對應的勾選欄，依 UDS-R07",
     "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-scope-error\"> {fieldError.message} </p>"
   },
   {

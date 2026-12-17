@@ -295,7 +295,11 @@ export function CompanyContacts({
           inputId(row, name),
         )
       } else if (field?.path === '/contacts') {
-        showErrors({ contacts: '請選出一位主要窗口。' }, undefined)
+        // UDS-R07：主要窗口群組可聚焦，送出失敗後把焦點交給它。
+        showErrors(
+          { contacts: '請選出一位主要窗口。' },
+          'contact-primary-group',
+        )
       } else {
         setFormError(managementErrorMessage(caught))
       }

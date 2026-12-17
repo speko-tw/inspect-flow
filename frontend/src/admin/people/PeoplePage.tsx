@@ -261,7 +261,9 @@ function PeopleRoute({
         <UnsavedLeaveBox guard={pageGuard} />
       )}
       <PeopleCompanyTabs active="people" peopleTo={listPath} />
-      {!personId && managementNotice && <Notice>{managementNotice}</Notice>}
+      {!personId && managementNotice && (
+        <Notice focusResult>{managementNotice}</Notice>
+      )}
       {!personId && (
         <div className="people-page-heading">
           <div>
@@ -292,7 +294,7 @@ function PeopleRoute({
       ) : null}
       {created && (
         <section aria-label="新增完成" className="account-created-result">
-          <Notice variant="info">
+          <Notice focusResult variant="info">
             <h2>已新增人員：{created.name_zh || created.username}</h2>
           </Notice>
           <p>帳號：{created.username}</p>

@@ -260,12 +260,6 @@ function stubBackend(
       if (/\/users\/[^/]+\/participating-projects$/.test(url)) {
         return Response.json({ items: [] })
       }
-      if (/\/users\/[^/]+\/module-permissions$/.test(url)) {
-        return Response.json({ permission_codes: [], delegated_modules: [] })
-      }
-      if (url.endsWith('/module-permissions')) {
-        return Response.json({ items: [] })
-      }
       if (url.endsWith(`/users/${ADMIN.id}`) && method === 'GET') {
         return Response.json({
           ...ADMIN,
