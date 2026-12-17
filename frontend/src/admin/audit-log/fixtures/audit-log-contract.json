@@ -21,5 +21,14 @@
     "id",
     "project_id"
   ],
-  "audit_page_keys": ["items", "next_cursor"]
+  "audit_page_keys": ["items", "next_cursor"],
+  "operator_item_keys": [
+    "actor_id",
+    "actor_snapshot",
+    "count",
+    "is_deleted",
+    "last_at",
+    "username"
+  ],
+  "operator_page_keys": ["items", "next_cursor"]
 }

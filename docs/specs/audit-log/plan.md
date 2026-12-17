@@ -221,6 +221,6 @@ API 成功後查驗事件恰一筆、對象及操作者／專案皆正確；失�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T16 | 增加 Admin 唯讀操作者彙總 API；摘要與明細共用 AND 篩選、以最新匹配紀錄快照排序並穩定 cursor；操作者頁以載入更多追加列、URL 保存已載入 cursor 鏈，點選操作者進入其全部紀錄並可由瀏覽器返回還原；手機卡片不橫捲；保留 `user.deleted` 名稱快照 | `backend/app/api/v1/audit_logs.py`、`backend/app/services/audit.py`、`backend/tests/api/test_audit_logs.py`、`backend/tests/contract/test_route_access.py`；`frontend/src/admin/audit-log/api.ts`、`AuditLogPage.tsx`、`AuditLogPage.css`、`AuditLogPage.test.tsx`、`api.test.ts`、`auditLabels.test.ts`；本規格 | ALG-R22、R23、R37；現有 AuditLog 與 Admin 權限 | ALG-AC40；RG-M02：規格 ALG-R37、滿足 AC ALG-AC40、規格影響為唯讀查詢擴充、驗證為列示 API／頁面測試與完整 gate | #1132 |
+| T16 | 增加 Admin 唯讀操作者彙總 API；摘要與明細共用 AND 篩選、以最新匹配紀錄快照排序並穩定 cursor；操作者頁以載入更多追加列、URL 保存已載入 cursor 鏈，點選操作者進入其全部紀錄並可由瀏覽器返回還原；手機卡片不橫捲；保留 `user.deleted` 名稱快照 | `backend/app/api/v1/audit_logs.py`、`backend/app/services/audit.py`、`backend/tests/api/test_audit_logs.py`、`backend/tests/contract/test_route_access.py`；`frontend/src/admin/audit-log/api.ts`、`AuditLogPage.tsx`、`AuditLogPage.css`、`AuditLogPage.test.tsx`、`api.test.ts`、`auditLabels.test.ts`、`fixtures/audit-log-contract.json`；`frontend/src/testing/contractFixtures.ts`、`contractFixtures.test.ts`；`frontend/src/ui/feedbackPolicies.json`；本規格 | ALG-R22、R23、R37；現有 AuditLog 與 Admin 權限 | ALG-AC40；RG-M02：規格 ALG-R37、滿足 AC ALG-AC40、規格影響為唯讀查詢擴充、驗證為列示 API／頁面測試與完整 gate | #1132 |
 
 驗收需以摘要與明細 API 對照每位操作者筆數，覆蓋同時間游標、AND 篩選、Admin-only 與 GET 無寫入；前端驗證篩選／返回 URL 狀態、刪除狀態不洩露 UUID、對象快照與桌面／手機版面。此計畫列出規格要求與 AC 映射，不代表尚未執行的視覺檢查或完整 gate 已通過。

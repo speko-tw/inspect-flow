@@ -393,3 +393,143 @@ def test_operator_summary_is_admin_only_and_get_only(db_session, make_client):
     assert response.status_code == 200
     assert response.json() == {"items": [], "next_cursor": None}
     assert client.post("/api/v1/audit-logs/operators").status_code == 405
+
+
+def _contract() -> dict:
+    return json.loads(
+        (
+            Path(__file__).parents[3]
+            / "frontend/src/admin/audit-log/fixtures"
+            / "audit-log-contract.json"
+        ).read_text(encoding="utf-8")
+    )
+
+
+def test_operator_summary_response_matches_contract(db_session, make_client):
+    """RG-M22: operators keys come from the fixture the frontend shares."""
+    contract = _contract()
+    admin = create_root_user_with_company(db_session, "AUD1132C")
+    admin.is_admin = True
+    db_session.flush()
+    _, token = create_session(db_session, admin)
+    db_session.add(
+        AuditLog(
+            id=UUID(int=113290),
+            created_at=datetime(2026, 10, 10, 8, 30, tzinfo=UTC),
+            created_by=admin.id,
+            actor_snapshot="管理者快照",
+            event_type="project_zone.created",
+            entity_type="project_zone",
+            entity_id=UUID(int=113291),
+        )
+    )
+    db_session.commit()
+
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    response = client.get("/api/v1/audit-logs/operators")
+
+    assert response.status_code == 200
+    page = response.json()
+    assert sorted(page) == contract["operator_page_keys"]
+    assert len(page["items"]) == 1
+    assert sorted(page["items"][0]) == contract["operator_item_keys"]
+
+
+def test_operator_summary_applies_time_and_event_type_filters(
+    db_session, make_client
+):
+    """from 含、to 不含；其他事件類型與範圍外的紀錄不計入也不出現。"""
+    admin = create_root_user_with_company(db_session, "AUD1132TIME")
+    admin.is_admin = True
+    inside = create_root_user_with_company(db_session, "AUD1132IN")
+    outside_only = create_root_user_with_company(db_session, "AUD1132OUT")
+    db_session.flush()
+    _, token = create_session(db_session, admin)
+    db_session.commit()
+    start = datetime(2026, 10, 10, 0, 0, tzinfo=UTC)
+    end = datetime(2026, 10, 11, 0, 0, tzinfo=UTC)
+    rows = [
+        # (id, actor, created_at, event_type)
+        (1, inside, start, "project_zone.created"),  # 起點含
+        (2, inside, start + timedelta(hours=5), "project_zone.created"),
+        (3, inside, start - timedelta(seconds=1), "project_zone.created"),
+        (4, inside, end, "project_zone.created"),  # 迄點不含
+        (5, inside, start + timedelta(hours=6), "role.created"),
+        (6, outside_only, start - timedelta(days=1), "project_zone.created"),
+        (7, outside_only, end, "project_zone.created"),
+        (8, outside_only, start + timedelta(hours=1), "role.created"),
+    ]
+    for number, actor, created_at, event_type in rows:
+        db_session.add(
+            AuditLog(
+                id=UUID(int=113300 + number),
+                created_at=created_at,
+                created_by=actor.id,
+                actor_snapshot=f"快照{number}",
+                event_type=event_type,
+                entity_type=event_type.split(".")[0],
+                entity_id=UUID(int=113400 + number),
+            )
+        )
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    query = {
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "event_type": "project_zone.created",
+    }
+
+    response = client.get("/api/v1/audit-logs/operators", params=query)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [UUID(item["actor_id"]) for item in items] == [inside.id]
+    assert items[0]["count"] == 2
+    assert items[0]["actor_snapshot"] == "快照2"
+    # 與同篩選的明細清單筆數一致。
+    detail = client.get(
+        "/api/v1/audit-logs",
+        params={**query, "actor_id": str(inside.id), "limit": 100},
+    )
+    assert len(detail.json()["items"]) == items[0]["count"]
+    # 只有範圍外／其他事件的人完全不出現。
+    assert str(outside_only.id) not in {
+        item["actor_id"]
+        for item in client.get(
+            "/api/v1/audit-logs/operators", params=query
+        ).json()["items"]
+    }
+
+
+def test_operator_summary_validation_matches_detail_contract(
+    db_session, make_client
+):
+    admin = create_root_user_with_company(db_session, "AUD1132VAL")
+    admin.is_admin = True
+    db_session.flush()
+    _, token = create_session(db_session, admin)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    invalid = [
+        {"project_id": "bad"},
+        {"actor_id": "bad"},
+        {"cursor": "bad"},
+        {"limit": 0},
+        {"limit": 101},
+        {"event_type": "bad event"},
+        {"from": "123"},
+        {"from": "2026-10-10T10:00:00+08:00"},
+        {"from": "2026-10-11T00:00:00Z", "to": "2026-10-10T00:00:00Z"},
+    ]
+    for params in invalid:
+        response = client.get("/api/v1/audit-logs/operators", params=params)
+        assert response.status_code == 422, params
+        assert response.json()["error"]["code"] == (
+            "request.validation_failed"
+        )
+        # 明細端點對同一組壞參數的回應必須相同。
+        detail = client.get("/api/v1/audit-logs", params=params)
+        assert detail.status_code == 422, params

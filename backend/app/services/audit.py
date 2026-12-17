@@ -904,7 +904,18 @@ def query_audit_actors(
     cursor_key: tuple[datetime, uuid.UUID] | None,
     limit: int,
 ) -> tuple[list[AuditActorSummary], bool]:
-    """回傳符合篩選的操作者摘要與最新快照。"""
+    """回傳符合篩選的操作者摘要與最新快照。
+
+    兩個容易被誤改的地方：
+
+    - 筆數用視窗函式 ``count() over (partition by created_by)`` 在
+      cursor 過濾**之前**算好。cursor 只決定「這一頁從哪個操作者
+      開始」，若先套 cursor 再數，翻到後面頁的操作者筆數會被截斷，
+      和同篩選下的紀錄清單總數對不上（ALG-R37）。
+    - 姓名快照取 ``row_number() = 1``（依 ``created_at, id`` 降冪的
+      最新一筆），而不是 ``max(actor_snapshot)``：操作者改名後舊事件
+      保留當時姓名，要顯示的是符合篩選的「最新」事件所記的姓名。
+    """
     filters = _audit_event_filters(
         project_id=project_id,
         actor_id=actor_id,

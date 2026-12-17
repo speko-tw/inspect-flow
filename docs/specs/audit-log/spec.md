@@ -467,6 +467,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 ## 變更紀錄
 
+- 範圍變更（負責人指示，#1132；含 #1156 第 6、7 項）：Admin 稽核查詢頁新增「依操作者」檢視與唯讀操作者彙總 API（`GET /api/v1/audit-logs/operators`），全部紀錄改為精簡列並收合前後內容；新增 ALG-R37、ALG-AC40，頁面版型依 UDS-R33～R34；#1156 第 6 項（對象顯示名稱）與第 7 項（手機不巢狀框）併入同一 PR。依 [`docs/specs/README.md`](../README.md#change) 的例外在同一 PR 落地 — [#1132](https://github.com/speko-tw/inspect-flow/issues/1132)
+
 - 範圍變更（負責人指示，#1065）：事件目錄新增 `project_inspection_item.created` 及 ALG-AC38，同交易建立與回滾依 IP-R34。依 [#1065 內文](https://github.com/speko-tw/inspect-flow/issues/1065) 在同一 PR 先提交規格再實作。
 
 - 範圍／意圖變更（負責人直接指示，#1076）：補齊專案生命週期事件（含測試／示範專案直接刪除，ALG-AC39）、移出目錄卡／封存包／保管資訊及正式銷毀稽核要求；依 [負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)，並追蹤於 [issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。
