@@ -40,10 +40,10 @@ export function validateItemFields(
           const lower = Number(standard.lower_bound)
           const upper = Number(standard.upper_bound)
           if (!standard.lower_bound?.trim() || !Number.isFinite(lower)) {
-            result[`${key}:lower`] = '請填寫有效的下限'
+            result[`${key}:lower`] = '請填數字，例如 1.0'
           }
           if (!standard.upper_bound?.trim() || !Number.isFinite(upper)) {
-            result[`${key}:upper`] = '請填寫有效的上限'
+            result[`${key}:upper`] = '請填數字，例如 1.0'
           }
           if (
             Boolean(standard.lower_bound?.trim()) &&
@@ -59,11 +59,11 @@ export function validateItemFields(
             !standard.value?.trim() ||
             !Number.isFinite(Number(standard.value))
           ) {
-            result[`${key}:value`] = '請填寫有效的標準值'
+            result[`${key}:value`] = '請填數字，例如 1.0'
           }
           const tolerance = Number(standard.tolerance)
           if (!standard.tolerance?.trim() || !Number.isFinite(tolerance)) {
-            result[`${key}:tolerance`] = '請填寫有效的容許誤差'
+            result[`${key}:tolerance`] = '請填數字，例如 1.0'
           } else if (tolerance < 0) {
             result[`${key}:tolerance`] = '容許誤差不能小於 0'
           }
@@ -73,12 +73,12 @@ export function validateItemFields(
           !standard.value?.trim() ||
           !Number.isFinite(Number(standard.value))
         ) {
-          result[`${key}:value`] = '請填寫有效的標準值'
+          result[`${key}:value`] = '請填數字，例如 1.0'
         }
         if (standard.tolerance?.trim()) {
           const tolerance = Number(standard.tolerance)
           if (!Number.isFinite(tolerance)) {
-            result[`${key}:tolerance`] = '請填寫有效的容許誤差'
+            result[`${key}:tolerance`] = '請填數字，例如 1.0'
           } else if (tolerance < 0) {
             // TPL-AC16：非區間也只收誤差大小；KD-52 的 ± 已含雙向，
             // 負值會使預覽呈現「± -0.5」而誤導使用者。

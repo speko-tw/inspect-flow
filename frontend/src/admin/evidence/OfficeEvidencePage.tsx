@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import {
   Fragment,
   useCallback,
@@ -655,12 +656,12 @@ export function OfficeEvidencePage({
                       </p>
                       <p>對應項次：{photo.point_ids.length}</p>
                       {noticeByPhoto[photo.id] && (
-                        <p
+                        <Notice
+                          variant="success"
                           className="office-success-notice notice-success"
-                          role="status"
                         >
                           {noticeByPhoto[photo.id]}
-                        </p>
+                        </Notice>
                       )}
                       <div
                         aria-label="照片標示"
@@ -803,9 +804,12 @@ export function OfficeEvidencePage({
                             」。照片會保留在內業紀錄中， 但不再列入有效照片。
                           </p>
                           {deleteError && (
-                            <p className="office-inline-error" role="alert">
+                            <Notice
+                              variant="error"
+                              className="office-inline-error"
+                            >
                               {deleteError}
-                            </p>
+                            </Notice>
                           )}
                         </ConfirmBox>
                       )}
@@ -876,12 +880,12 @@ function OfficePhotoHistory({
       {loading ? (
         <p role="status">正在讀取歷程…</p>
       ) : error ? (
-        <div role="alert">
+        <Notice variant="error">
           <p>歷程讀取失敗，請再試一次。</p>
           <button onClick={onRetry} type="button">
             重新載入
           </button>
-        </div>
+        </Notice>
       ) : history.length === 0 ? (
         <p>這張照片還沒有修改過工程標示。</p>
       ) : (
@@ -914,7 +918,9 @@ function OfficePhotoHistory({
       )}
       {photo.layer_history?.next_cursor && !loading && !error && (
         <>
-          {moreError && <p role="alert">更多歷程讀取失敗，請再試一次。</p>}
+          {moreError && (
+            <Notice variant="error">更多歷程讀取失敗，請再試一次。</Notice>
+          )}
           <button disabled={moreLoading} onClick={onMore} type="button">
             {moreLoading ? '正在讀取更多歷程…' : '載入更多歷程'}
           </button>

@@ -1,10 +1,11 @@
-// 使用單位識別（SUP-R17、R19）：Logo、名稱與環境標籤徽章。
+// 使用單位識別（SUP-R17、R19、R46）：Logo、名稱與環境標籤徽章。
 //
-// 只用在登入頁、首次設定頁卡片頂端與支援頁頁首；SPEKO 頁尾不接受
-// 任何設定輸入（SUP-R20），所以頁尾元件不會 import 這裡。profile
-// 沒載入、載入失敗或根本沒有資料時退回通用版（回傳 null），不顯示
-// 錯誤。使用單位的 `display_name` 只用來顯示，不作為任何驗證、授權
-// 或邏輯判斷依據（SUP-R18）。
+// 用在登入頁、首次設定頁卡片頂端、支援頁頁首與登入後的無權限歡迎頁
+// （後者傳 `caption`，名稱與小字垂直堆疊）；SPEKO 頁尾不接受任何設定
+// 輸入（SUP-R20），所以頁尾元件不會 import 這裡。profile 沒載入、載入
+// 失敗或根本沒有資料時退回通用版，不顯示錯誤：沒有 `caption` 時回傳
+// null，有 `caption` 時只剩那一行。使用單位的 `display_name` 只用來
+// 顯示，不作為任何驗證、授權或邏輯判斷依據（SUP-R18）。
 
 import { useState } from 'react'
 
@@ -83,20 +84,32 @@ export function DeploymentIdentity({
   profile,
   showEnvironmentBadge = false,
   className,
+  caption,
 }: {
   profile: DeploymentProfile | null
   showEnvironmentBadge?: boolean
   className?: string
+  /**
+   * 名稱下方的一行小字（歡迎頁放產品名）。有給時，沒有 profile、
+   * Logo 與名稱也會畫出這一行；沒給時行為與先前完全相同。
+   */
+  caption?: string
 }) {
   const [logoFailed, setLogoFailed] = useState(false)
-  if (profile === null) return null
-  const name = profile.identity.display_name
-  const logo = logoFailed ? null : profile.branding.logo
-  const badge = showEnvironmentBadge && profile.identity.environment_label
-  if (!name && !logo && !badge) return null
+  if (profile === null && !caption) return null
+  const name = profile?.identity.display_name ?? null
+  const logo = logoFailed ? null : (profile?.branding.logo ?? null)
+  const badge =
+    showEnvironmentBadge && profile ? profile.identity.environment_label : null
+  if (!name && !logo && !badge && !caption) return null
   // 旁邊有名稱時 Logo 純裝飾（alt=""）；只有 Logo 時依序取
   // `logo_alt`（後端已回退到名稱）、名稱、固定文字。
   const alt = name ? '' : (logo?.alt ?? FALLBACK_LOGO_ALT)
+  const nameNode = name ? (
+    <span className="deployment-identity__name">{name}</span>
+  ) : null
+  const badgeNode =
+    badge && profile ? <EnvironmentBadge profile={profile} /> : null
   return (
     <div
       className={
@@ -110,8 +123,19 @@ export function DeploymentIdentity({
           onError={() => setLogoFailed(true)}
         />
       ) : null}
-      {name ? <span className="deployment-identity__name">{name}</span> : null}
-      {badge ? <EnvironmentBadge profile={profile} /> : null}
+      {caption ? (
+        // 名稱與小字垂直堆疊、與 Logo 垂直置中。
+        <span className="deployment-identity__text">
+          {nameNode}
+          <span className="deployment-identity__caption">{caption}</span>
+          {badgeNode}
+        </span>
+      ) : (
+        <>
+          {nameNode}
+          {badgeNode}
+        </>
+      )}
     </div>
   )
 }

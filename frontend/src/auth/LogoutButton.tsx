@@ -1,3 +1,4 @@
+import { Notice } from '../ui/Notice'
 // 共用的登出按鈕（AUT-R30）：Admin Web、Field Web 都用同一個。
 // 只在登出 API 回應成功（2xx）時才清掉前端記住的使用者，讓外層
 // 的 `RequireAuth` 導向 `/login`（見 `api.ts` 的 `logout` 與
@@ -54,7 +55,7 @@ export default function LogoutButton({
       <button type="button" onClick={handleClick} disabled={loggingOut}>
         {NAV_LABELS.logout}
       </button>
-      {error && !onErrorChange && <p role="alert">{error}</p>}
+      {error && !onErrorChange && <Notice variant="error">{error}</Notice>}
     </>
   )
 }

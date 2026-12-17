@@ -131,7 +131,7 @@
 | GET | `/api/v1/inspection-tasks/{task_id}/results` | 內業結果：與作答表同結構，另含改善狀態與計數 | 有效內容依專案查閱權；歷史依查核人員以上角色 |
 | GET | `/api/v1/inspection-tasks/{task_id}/voided-results` | 已作廢結果清單；cursor 分頁 | 有效內容依專案查閱權；歷史依查核人員以上角色 |
 | GET | `/api/v1/inspection-tasks/{task_id}/corrections` | 更正紀錄清單；cursor 分頁 | 有效內容依專案查閱權；歷史依查核人員以上角色 |
-| GET | `/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups` | 某項次的改善登記歷史；cursor 分頁 | 有效內容依專案查閱權；歷史依查核人員以上角色 |
+| GET | `/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups` | 某項次的改善登記歷史；cursor 分頁；`photos[].captured_at` 回傳照片保存的拍攝時間（UTC 秒精度）或明確 `null`，不以 `uploaded_at` 代替（沿用 FEV-R26、API-R09） | 有效內容依專案查閱權；歷史依查核人員以上角色 |
 | POST | `/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos` | 上傳一張改善照片（multipart，驗證與冪等同 `field-evidence` 上傳）；回照片識別，尚未掛到登記 | 工程師以上角色；Task `COMPLETED` |
 | POST | `/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups` | 登記複查：`outcome`、`note`、`photo_ids`；同一交易掛上照片 | 工程師以上角色；Task `COMPLETED` |
 

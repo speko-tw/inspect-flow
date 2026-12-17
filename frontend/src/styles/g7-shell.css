@@ -321,36 +321,54 @@ body .field-shell.field-redesign {
   }
 }
 
-/* 漸層在深色品牌列不夠明顯，固定箭頭讓手機使用者看見可滑動方向。
- * 提示放在捲動區外，才不會隨內容滑走或增加導覽的 scrollWidth。 */
+/* 固定在捲動區外，避免控制項跟著內容滑走或增加 scrollWidth。 */
 .app-header-nav-wrap {
   position: relative;
   min-width: 0;
 }
-.app-header-nav-wrap::before,
-.app-header-nav-wrap::after {
-  position: absolute;
-  z-index: 1;
-  inset-block: 0;
-  display: none;
+.app-header-nav-wrap:has(.app-header-nav-scroll) {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
-  width: 24px;
+}
+.app-header-nav-wrap > .app-header-nav {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  scroll-padding-inline: 8px;
+}
+.app-header-nav-scroll {
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: var(--color-brand-primary);
   color: var(--color-brand-accent);
   font-size: var(--font-size-body);
-  pointer-events: none;
 }
-.app-header-nav-wrap:has([data-more-start])::before {
-  content: '‹';
-  inset-inline-start: 0;
-  display: flex;
-  justify-content: flex-start;
+.app-header-nav-scroll[data-nav-scroll='start'] {
+  grid-column: 1;
 }
-.app-header-nav-wrap:has([data-more-end])::after {
-  content: '›';
-  inset-inline-end: 0;
-  display: flex;
-  justify-content: flex-end;
+.app-header-nav-scroll[data-nav-scroll='end'] {
+  grid-column: 3;
+}
+/* 預留兩側位置，避免邊界變動引起版寬震盪或遮住頁籤。 */
+.app-header-nav-scroll[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+.app-header-nav-scroll:disabled {
+  opacity: 0.5;
+}
+.app-header-nav-scroll:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 2px var(--color-brand-primary);
 }
 @media (max-width: 40rem) {
   .app-header-nav-wrap {

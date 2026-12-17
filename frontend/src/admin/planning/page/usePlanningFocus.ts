@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { InspectionPlan, InspectionTask } from '../api'
 import type {
   AssigneeDraft,
@@ -83,7 +83,8 @@ export function usePlanningFocus({
   const focusedTaskFormPath = useRef('')
   const dialogOpen = Boolean(confirmation || cancelTask)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // 先解除 inert，再讓結果的 passive effect 承接焦點。
     const content = pageContent.current
     if (!content) return
     Array.from(content.children).forEach((child) => {
@@ -100,24 +101,25 @@ export function usePlanningFocus({
     if (confirmation) confirmationHeading.current?.focus()
     else if (previousConfirmation.current) {
       if (confirmationTrigger.current?.isConnected) {
-        confirmationTrigger.current.focus()
-      } else {
+        confirmationTrigger.current.focus({ preventScroll: true })
+      } else if (!notice) {
         pageHeading.current?.focus()
       }
       confirmationTrigger.current = null
     }
     previousConfirmation.current = Boolean(confirmation)
-  }, [confirmation])
+  }, [confirmation, notice])
 
   useEffect(() => {
     if (cancelTask) cancelHeading.current?.focus()
     else if (previousCancelTask.current) {
-      if (cancelTrigger.current?.isConnected) cancelTrigger.current.focus()
-      else pageHeading.current?.focus()
+      if (cancelTrigger.current?.isConnected)
+        cancelTrigger.current.focus({ preventScroll: true })
+      else if (!notice) pageHeading.current?.focus()
       cancelTrigger.current = null
     }
     previousCancelTask.current = Boolean(cancelTask)
-  }, [cancelTask])
+  }, [cancelTask, notice])
 
   useEffect(() => {
     if (
@@ -233,6 +235,10 @@ export function usePlanningFocus({
     if (view === 'plan') {
       if (!notice)
         selectedPlanHeading.current?.scrollIntoView?.({ block: 'start' })
+      if (notice?.focusResult) {
+        focusedPage.current = routeKey
+        return
+      }
       if (focusLabel === '＋ 新增任務') addTaskTrigger.current?.focus()
       else selectedPlanHeading.current?.focus({ preventScroll: true })
     } else if (view === 'task') {
@@ -247,7 +253,7 @@ export function usePlanningFocus({
           `[data-task-heading="${taskId}"]`,
         )
       if (!notice) target?.scrollIntoView?.({ block: 'start' })
-      target?.focus({ preventScroll: true })
+      if (!notice?.focusResult) target?.focus({ preventScroll: true })
     } else return
     focusedPage.current = routeKey
   }, [

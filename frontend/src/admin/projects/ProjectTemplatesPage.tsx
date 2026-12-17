@@ -176,6 +176,8 @@ export default function ProjectTemplatesPage({
     message: string
   } | null>(null)
   const [itemsReloadKey, setItemsReloadKey] = useState(0)
+  const [itemsRetryProject, setItemsRetryProject] = useState('')
+  const itemsManualPending = useRef('')
   const [busy, setBusy] = useState(false)
   const guard = useSubmitGuard()
   const [readOnly, setReadOnly] = useState(false)
@@ -294,6 +296,10 @@ export default function ProjectTemplatesPage({
   }, [])
 
   useEffect(() => {
+    setItemsRetryProject(
+      itemsManualPending.current === projectId ? projectId : '',
+    )
+    itemsManualPending.current = ''
     let active = true
     listProjectItems(projectId)
       .then((items) => {
@@ -731,12 +737,18 @@ export default function ProjectTemplatesPage({
       {error && <p role="alert">{error}</p>}
       {/* TPL-AC21：手機會隱藏清單窗格，載入錯誤須留在頁級可見。 */}
       {currentItemsLoadError && (
-        <div className="notice-error" role="alert">
+        <Notice
+          variant="error"
+          autoReveal={itemsRetryProject === projectId}
+          requestKey={itemsReloadKey}
+          className="notice-error"
+        >
           <p>{currentItemsLoadError}</p>
           <button
             onClick={() => {
               // TPL-AC21：錯誤區塊卸載前移焦至保留的標題，避免焦點掉到 body。
               pageTitleRef.current?.focus()
+              itemsManualPending.current = projectId
               setItemsLoadProjectId(null)
               setItemsLoadError(null)
               setItemsDenied(false)
@@ -746,7 +758,7 @@ export default function ProjectTemplatesPage({
           >
             重新載入專案項目
           </button>
-        </div>
+        </Notice>
       )}
       {notice && !saveCompleted && <Notice>{notice}</Notice>}
       <div className="tpl-layout" data-pane={mobilePane}>
@@ -904,7 +916,7 @@ export default function ProjectTemplatesPage({
                 </div>
               )}
               {saveError && (
-                <div className="notice-error" role="alert">
+                <Notice variant="error" className="notice-error">
                   <p
                     id={saveConflict ? 'save-template-name-error' : undefined}
                   >
@@ -923,7 +935,7 @@ export default function ProjectTemplatesPage({
                   >
                     改選系統
                   </button>
-                </div>
+                </Notice>
               )}
               {saveDenied && (
                 <p className="notice-info" role="status">
@@ -1235,7 +1247,7 @@ export default function ProjectTemplatesPage({
                       </p>
                     )}
                   {applyError && (
-                    <div className="notice-error" role="alert">
+                    <Notice variant="error" className="notice-error">
                       <p>{applyError}</p>
                       {applyConflict ? (
                         <div className="tpl-actions">
@@ -1257,7 +1269,7 @@ export default function ProjectTemplatesPage({
                           </Link>
                         </div>
                       ) : null}
-                    </div>
+                    </Notice>
                   )}
                   {!canApplyTemplates ? (
                     <p className="tpl-hint muted-text">

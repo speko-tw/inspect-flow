@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, type To } from 'react-router'
 
@@ -363,7 +364,7 @@ export function SuggestionApprovalArea({
           </div>
         </div>
         {incomplete && (
-          <section className="suggestion-error-summary" role="alert">
+          <Notice variant="error" className="suggestion-error-summary">
             <h3>內容尚未完整，不能核准</h3>
             <ul>
               {Object.entries(incomplete).map(([key, message]) => (
@@ -377,7 +378,7 @@ export function SuggestionApprovalArea({
                 </li>
               ))}
             </ul>
-          </section>
+          </Notice>
         )}
         <div className="suggestion-actions">
           <button className="btn-primary" disabled={busy} type="submit">
@@ -407,7 +408,7 @@ export function SuggestionApprovalArea({
               」新增為「{categoryName?.name}／{systemName?.name}
               」的一筆獨立範本；不覆蓋既有範本，也不改來源專案。
             </p>
-            {confirmError && <p role="alert">{confirmError}</p>}
+            {confirmError && <Notice variant="error">{confirmError}</Notice>}
           </ConfirmBox>
         )}
       </form>
@@ -468,7 +469,7 @@ export function SuggestionApprovalArea({
                 {suggestion.proposer_name}將看到原因：{reason.trim()}
                 。原版及本次原因會保留，可修改後重送。
               </p>
-              {confirmError && <p role="alert">{confirmError}</p>}
+              {confirmError && <Notice variant="error">{confirmError}</Notice>}
             </ConfirmBox>
           )}
         </form>
