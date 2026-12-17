@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 
@@ -39,6 +40,7 @@ export default function SuggestionComparePage() {
   > | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [compareRequested, setCompareRequested] = useState(false)
   const [denied, setDenied] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const summaryRef = useRef<HTMLHeadingElement>(null)
@@ -116,7 +118,11 @@ export default function SuggestionComparePage() {
       <section className="suggestions">
         {back}
         <h1>尚無可比較的前後兩版</h1>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <Notice variant="error" autoReveal={compareRequested}>
+            {error}
+          </Notice>
+        )}
       </section>
     )
   }
@@ -149,7 +155,11 @@ export default function SuggestionComparePage() {
       <label htmlFor="suggestion-compare-pair">相鄰版本</label>
       <select
         id="suggestion-compare-pair"
-        onChange={(event) => setPairNo(Number(event.target.value))}
+        onChange={(event) => {
+          setCompareRequested(true)
+          setError('')
+          setPairNo(Number(event.target.value))
+        }}
         value={pairNo ?? undefined}
       >
         {revisions.slice(1).map((revision) => (
@@ -158,7 +168,11 @@ export default function SuggestionComparePage() {
           </option>
         ))}
       </select>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice variant="error" autoReveal={compareRequested}>
+          {error}
+        </Notice>
+      )}
       <h2 id="suggestion-compare-summary" ref={summaryRef} tabIndex={-1}>
         差異摘要
       </h2>

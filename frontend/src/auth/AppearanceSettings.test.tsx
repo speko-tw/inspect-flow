@@ -147,7 +147,9 @@ describe('AUT-R55 三態外觀', () => {
     await waitFor(() => expect(live).toHaveTextContent('已回復原設定'))
     expect(view.container.querySelector('[aria-live="polite"]')).toBe(live)
     expect(screen.getByLabelText('淺色')).toBeChecked()
-    await waitFor(() => expect(screen.getByLabelText('淺色')).toHaveFocus())
+    expect(live).toHaveAttribute('role', 'alert')
+    expect(live).toHaveAttribute('tabindex', '-1')
+    await waitFor(() => expect(live).toHaveFocus())
     expect(screen.getByRole('group', { name: '外觀' })).toHaveClass(
       'form-pattern-group',
     )

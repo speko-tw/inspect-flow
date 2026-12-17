@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 // 非系統管理者的專案清單（ADM-R24）：列出我可讀取的參與專案，唯讀
 // 專案不顯示範本套用等修改入口。資料來自既有的 `GET /me/projects`。
 
@@ -91,7 +92,13 @@ export default function MyProjectsPage({
       )}
       {state.kind === 'error' && (
         <div>
-          <p role="alert">{state.message}</p>
+          <Notice
+            variant="error"
+            autoReveal={reloadKey > 0}
+            requestKey={reloadKey}
+          >
+            {state.message}
+          </Notice>
           <button
             onClick={() => {
               setState({ kind: 'loading' })

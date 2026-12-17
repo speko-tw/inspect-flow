@@ -1,3 +1,4 @@
+import { useFeedbackReveal } from '../ui/useFeedbackReveal'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import { outageErrorMessage } from '../http'
@@ -17,6 +18,12 @@ export default function AppearanceSettings() {
   const selectedRadio = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const feedbackRef = useRef<HTMLParagraphElement>(null)
+  useFeedbackReveal({
+    ref: feedbackRef,
+    variant: error ? 'error' : 'success',
+    autoReveal: !busy && (!!error || saved),
+  })
 
   useLayoutEffect(() => {
     // 保存失敗回復時，也把群組內的鍵盤焦點移回目前選項。
@@ -89,6 +96,9 @@ export default function AppearanceSettings() {
           ))}
         </div>
         <p
+          ref={feedbackRef}
+          role={error ? 'alert' : 'status'}
+          tabIndex={error ? -1 : undefined}
           aria-live="polite"
           aria-atomic="true"
           className={

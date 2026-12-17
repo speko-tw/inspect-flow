@@ -1,3 +1,4 @@
+import { Notice } from '../ui/Notice'
 // 登入後各頁共用的頁首（#494）：Admin 與 Field 都用同一個外殼。
 //
 // 品牌列：左邊是系統名稱（連到這個帳號的落點）與可選的標籤，右邊是
@@ -403,9 +404,9 @@ export default function AppHeader({
         </div>
       </header>
       {logoutError && (
-        <p className="app-header-error" role="alert">
+        <Notice variant="error" className="app-header-error">
           {logoutError}
-        </p>
+        </Notice>
       )}
     </>
   )

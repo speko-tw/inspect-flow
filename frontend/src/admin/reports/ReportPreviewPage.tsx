@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import {
   useEffect,
   useMemo,
@@ -79,6 +80,13 @@ export default function ReportPreviewPage({
   const [requestVersion, setRequestVersion] = useState(0)
   const [selectionNotice, setSelectionNotice] = useState('')
   const [levelNotice, setLevelNotice] = useState('')
+  const [levelAttempt, setAttempt] = useState(0)
+
+  // 同文的新操作仍需依 UDS-R18 揭露。
+  function showLevelNotice(message: string) {
+    setAttempt((value) => value + 1)
+    setLevelNotice(message)
+  }
   const [photo, setPhoto] = useState<ReportPreviewPhoto | null>(null)
   const [excludedCaptionIds, setExcludedCaptionIds] = useState<Set<string>>(
     new Set(),
@@ -170,7 +178,7 @@ export default function ReportPreviewPage({
     setSelectionNotice(
       items.some((item) => item.selected) ? '已清除已勾選項目。' : '',
     )
-    setLevelNotice('')
+    showLevelNotice('')
     setLoading(true)
     setSourceError(null)
     setItems([])
@@ -206,10 +214,10 @@ export default function ReportPreviewPage({
       selectedLevels.size > 0 &&
       !selectedLevels.has(target.inspection_level)
     ) {
-      setLevelNotice('不同檢查層級不可混合，請另建報告。')
+      showLevelNotice('不同檢查層級不可混合，請另建報告。')
       return
     }
-    setLevelNotice('')
+    showLevelNotice('')
     setItems((current) =>
       current.map((item) =>
         item.id === id ? { ...item, selected: checked } : item,
@@ -229,13 +237,13 @@ export default function ReportPreviewPage({
 
   function toggleAll() {
     if (!canSelectAll) {
-      setLevelNotice(
+      showLevelNotice(
         '目前結果含多種檢查層級；請逐項選取同一層級，其他層級需另建報告。',
       )
       return
     }
     const next = !allSelected
-    setLevelNotice('')
+    showLevelNotice('')
     setItems((current) =>
       current.map((item) =>
         item.eligible ? { ...item, selected: next } : item,
@@ -398,14 +406,18 @@ export default function ReportPreviewPage({
             變更篩選會清除已勾選項目。
           </p>
           {selectionNotice && (
-            <p className="notice notice-info" role="status">
+            <Notice variant="info" className="notice notice-info">
               {selectionNotice}
-            </p>
+            </Notice>
           )}
           {levelNotice && (
-            <p className="notice notice-warning" role="alert">
+            <Notice
+              variant="error"
+              requestKey={levelAttempt}
+              className="notice notice-warning"
+            >
               {levelNotice}
-            </p>
+            </Notice>
           )}
           {loading && (
             <p className="notice notice-info" role="status">

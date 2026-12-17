@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useState } from 'react'
 
 import { Button } from '../../components/Button'
@@ -65,18 +66,25 @@ export function UploadList({
               <p className="evidence-hint">
                 {entry.itemTitle}・{entry.targetText}
               </p>
-              <p
+              <Notice
                 className={
                   entry.status === 'failed' || entry.status === 'rejected'
                     ? 'evidence-upload-status evidence-upload-failed'
                     : 'evidence-upload-status'
                 }
-                role="status"
+                variant={
+                  entry.status === 'failed' || entry.status === 'rejected'
+                    ? 'error'
+                    : 'info'
+                }
+                autoReveal={
+                  entry.status === 'failed' || entry.status === 'rejected'
+                }
               >
                 {entry.status === 'failed' || entry.status === 'rejected'
                   ? `上傳失敗：${statusText(entry)}`
                   : statusText(entry)}
-              </p>
+              </Notice>
             </div>
             <div className="evidence-actions">
               {entry.status === 'failed' && (

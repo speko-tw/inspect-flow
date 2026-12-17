@@ -263,10 +263,11 @@ export default function SetupPage() {
         deploymentIdentity
         progress={<StepIndicator current={4} />}
       >
-        <section
-          aria-labelledby="temporary-password-heading"
+        <Notice
+          variant="success"
           className="notice-success"
-          role="status"
+          aria-labelledby="temporary-password-heading"
+          focusResult
         >
           <h2 id="temporary-password-heading">帳號已新增</h2>
           <p>
@@ -274,7 +275,7 @@ export default function SetupPage() {
             。首次登入時必須變更密碼；離開此頁後無法再次查看。
           </p>
           <TemporaryPassword password={step.user.temporary_password} />
-        </section>
+        </Notice>
         <Link
           className="btn btn-primary"
           to={ROUTES.adminPeople.path.replace('/:personId?', '')}
