@@ -44,7 +44,7 @@ from tests.db.conftest import create_root_user_with_company
 from tests.services.conftest import snapshot_persisted_columns
 
 
-def test_dom_ac35_username_change_requires_admin_and_local_account(
+def test_dom_ac35_username_permission_for_local_account(
     session, operator, monkeypatch
 ):
     company = create_company(session, name="示範公司")

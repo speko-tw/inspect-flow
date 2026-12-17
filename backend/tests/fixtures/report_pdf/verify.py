@@ -14,9 +14,11 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import lxml.etree as etree
 from PIL import Image, ImageDraw
 
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from tests.fixtures.report_pdf.rendered import render_sample
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -225,6 +227,84 @@ def verify_case(output: Path, case: tuple[str, int, int, int, int]) -> None:
     )
 
 
+def _replace_header_canary(docx: bytes) -> bytes:
+    """替換一般頁首文字以排除其對 PDF 浮水印文字驗收的假陽性。"""
+    source = ZipFile(io.BytesIO(docx))
+    result = io.BytesIO()
+    with source, ZipFile(result, "w", ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            content = source.read(entry.filename)
+            if entry.filename.startswith(
+                "word/header"
+            ) and entry.filename.endswith(".xml"):
+                root = etree.fromstring(content)
+                for node in root.iter(f"{{{_W}}}t"):
+                    node.text = (node.text or "").replace("（預覽）", "HEADER")
+                    node.text = node.text.replace("PREVIEW", "HEADER")
+                content = etree.tostring(
+                    root, xml_declaration=True, encoding="UTF-8"
+                )
+            target.writestr(entry, content)
+    return result.getvalue()
+
+
+def _watermark_counts(text: str) -> tuple[int, int]:
+    compact = "".join(text.split())
+    return compact.count("預覽"), compact.count("PREVIEW")
+
+
+def verify_renderer_watermark(output: Path) -> None:
+    """驗證真實 renderer 的 preview/formal PDF 浮水印逐頁文字層。"""
+    source = _replace_header_canary(render_sample(preview=True))
+    (output / "renderer-preview.docx").write_bytes(source)
+    preview_pdf = convert_docx_to_pdf(source, preview=True)
+    preview_path = output / "renderer-preview.pdf"
+    preview_path.write_bytes(preview_pdf)
+    preview_text = _run("pdftotext", "-raw", str(preview_path), "-")
+    (output / "renderer-preview.txt").write_text(preview_text)
+    preview_pages = [page for page in preview_text.split("\f") if page.strip()]
+    assert len(preview_pages) >= 2, preview_text
+    for number, page in enumerate(preview_pages, 1):
+        counts = _watermark_counts(page)
+        assert counts == (1, 1), (number, counts, page)
+
+    formal_docx = _replace_header_canary(render_sample(preview=False))
+    (output / "renderer-formal.docx").write_bytes(formal_docx)
+    formal_pdf = output / "renderer-formal.pdf"
+    formal_pdf.write_bytes(convert_docx_to_pdf(formal_docx, preview=False))
+    formal_text = _run("pdftotext", "-raw", str(formal_pdf), "-")
+    (output / "renderer-formal.txt").write_text(formal_text)
+    formal_pages = [page for page in formal_text.split("\f") if page.strip()]
+    assert len(formal_pages) == len(preview_pages), formal_text
+    assert all(_watermark_counts(page) == (0, 0) for page in formal_pages)
+
+    # 漏 native filter 時，VML WordArt 轉成輪廓而不進文字層，必須拒絕。
+    no_native = output / "renderer-no-native.pdf"
+    no_native.write_bytes(convert_docx_to_pdf(source, preview=False))
+    no_native_text = _run("pdftotext", "-raw", str(no_native), "-")
+    assert all(
+        _watermark_counts(page) != (1, 1)
+        for page in no_native_text.split("\f")
+    ), no_native_text
+
+    for pdf, name in (
+        (preview_path, "renderer-preview-page"),
+        (formal_pdf, "renderer-formal-page"),
+    ):
+        _run(
+            "pdftoppm",
+            "-scale-to",
+            "1200",
+            "-png",
+            str(pdf),
+            str(output / name),
+        )
+    print(
+        f"PASS renderer watermark: {len(preview_pages)} preview pages; "
+        "native negative control rejected; formal has no watermark text"
+    )
+
+
 def main() -> None:
     """在 Docker 內嚴格驗收；工具、字型或轉檔缺失直接失敗。"""
     output = Path(sys.argv[1])
@@ -235,6 +315,7 @@ def main() -> None:
     assert "Noto Sans CJK TC" in font, font
     for case in _CASES:
         verify_case(output, case)
+    verify_renderer_watermark(output)
     try:
         convert_docx_to_pdf(b"not a DOCX")
     except PdfConversionError as error:

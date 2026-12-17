@@ -1075,6 +1075,36 @@ def test_company_delete_clears_contacts_and_preserves_unique_identifier(
     assert impact.json()["employee_count"] == 0
     assert impact.json()["reference_count"] == 0, impact.text
 
+    company.is_active = True
+    db_session.commit()
+    active_company = client.request(
+        "DELETE",
+        f"/api/v1/companies/{company_id}",
+        json={"confirmation_name": "P2退場公司"},
+    )
+    assert active_company.status_code == 422, active_company.text
+    assert active_company.json()["error"]["fields"] == [
+        {"path": "/is_active", "code": "field.invalid"}
+    ]
+    db_session.refresh(company)
+    assert company.is_active is True
+    assert db_session.get(CompanyContact, contact_id) is not None
+
+    company.is_active = False
+    db_session.commit()
+    wrong_confirmation = client.request(
+        "DELETE",
+        f"/api/v1/companies/{company_id}",
+        json={"confirmation_name": "錯誤公司名稱"},
+    )
+    assert wrong_confirmation.status_code == 422, wrong_confirmation.text
+    assert wrong_confirmation.json()["error"]["code"] == (
+        "company.delete_blocked"
+    )
+    assert wrong_confirmation.json()["error"]["fields"] == [
+        {"path": "/confirmation_name", "code": "field.invalid"}
+    ]
+
     response = client.request(
         "DELETE",
         f"/api/v1/companies/{company_id}",
@@ -1125,6 +1155,29 @@ def test_company_delete_clears_contacts_and_preserves_unique_identifier(
     )
     assert event is not None
     assert event.before["branch"] == "physical"
+
+
+def test_company_delete_stale_state_is_a_conflict(
+    db_session, make_client, monkeypatch
+):
+    admin = _admin(db_session)
+    company = create_company(db_session, name="P2退場競態公司")
+    company.is_active = False
+    db_session.commit()
+    client = _client(admin, db_session, make_client)
+
+    def stale_company(*args, **kwargs):
+        raise DeletedCompanyError("Company is no longer available")
+
+    monkeypatch.setattr("app.api.v1.companies.delete_company", stale_company)
+    response = client.request(
+        "DELETE",
+        f"/api/v1/companies/{company.id}",
+        json={"confirmation_name": company.name},
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "company.delete_blocked"
 
 
 def test_credentials_alone_do_not_force_user_retirement(

@@ -186,6 +186,6 @@
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權；後端落實全量計數、個資清除／歷史快照、永久識別台帳與稽核同交易 | `backend/app/api/v1/users.py`、`companies.py`、`auth.py`、`backend/app/services/user_lifecycle.py`、`companies.py`、`users.py`、`company_vendor.py`、`reference_tracking.py`、`backend/app/models/`、單一新 Alembic migration、API/auth/service tests、P2 API 契約 | 本次規格人工審查合併；#1077；ProjectCompany model/API 真實整合仍由 #922 負責並待範圍裁定，不以 ReportCompanyRoleMapping 代替 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077 |
+| T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權；後端落實全量計數、個資清除／歷史快照、永久識別台帳與稽核同交易。交付拆分：後端由 #1153／PR #1152 交付；前端刪除確認畫面（影響預覽、輸入名稱確認、不可恢復提示）由 #1079 的 PR 交付；兩者合併後 #1077 才算完成。 | `backend/app/api/v1/users.py`、`companies.py`、`auth.py`、`backend/app/services/user_lifecycle.py`、`companies.py`、`users.py`、`company_vendor.py`、`reference_tracking.py`、`backend/app/models/`、單一新 Alembic migration、API/auth/service tests、P2 API 契約 | 本次規格人工審查合併；#1077；ProjectCompany model/API 真實整合由 #922 獨立負責，不以 ReportCompanyRoleMapping 代替 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077、#1153、#1079 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。

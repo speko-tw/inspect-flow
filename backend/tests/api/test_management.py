@@ -1443,6 +1443,166 @@ def test_http_builtin_external_and_username_rules(admin_client, db_session):
     assert events[0].after == {"username": "new.name"}
 
 
+def test_people_manager_can_change_local_username_only(
+    admin_client, db_session, make_client
+):
+    admin_client_instance, admin = admin_client
+    manager = create_user(
+        db_session,
+        username="username.manager",
+        email="username-manager@demo.example",
+        name_zh="帳號管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    ordinary = create_user(
+        db_session,
+        username="username.before",
+        email="username-before@demo.example",
+        name_zh="一般人員",
+        is_external_collaborator=False,
+    )
+    admin_target = create_user(
+        db_session,
+        username="username.admin",
+        email="username-admin@demo.example",
+        name_zh="管理員",
+        is_external_collaborator=False,
+    )
+    admin_target.is_admin = True
+    external = create_user(
+        db_session,
+        username="username.external",
+        email="username-external@demo.example",
+        name_zh="外部人員",
+        is_external_collaborator=False,
+        auth_source="external",
+        external_source="ldap",
+        external_id="username-external",
+    )
+    retired = create_user(
+        db_session,
+        username="username.retired",
+        email="username-retired@demo.example",
+        name_zh="退場人員",
+        is_external_collaborator=False,
+    )
+    retired.has_ever_been_referenced = True
+    assert admin.is_system is True
+    assert admin.is_admin is True
+    assert admin_target.is_admin is True
+    protected = [admin, admin_target, external, retired]
+    for user in protected:
+        db_session.add(
+            UserPassword(
+                user_id=user.id,
+                password_hash="test-only-hash",
+                must_change_password=False,
+                created_by=admin.id,
+                updated_by=admin.id,
+            )
+        )
+        create_session(db_session, user)
+    db_session.commit()
+
+    disabled = admin_client_instance.put(
+        f"/api/v1/users/{retired.id}/active", json={"is_active": False}
+    )
+    assert disabled.status_code == 200, disabled.text
+    deleted = admin_client_instance.request(
+        "DELETE",
+        f"/api/v1/users/{retired.id}",
+        json={"confirmation_name": retired.username},
+    )
+    assert deleted.status_code == 200, deleted.text
+
+    manager_session, manager_token = create_session(db_session, manager)
+    db_session.commit()
+    manager_client = make_client()
+    manager_client.cookies.set(SESSION_COOKIE_NAME, manager_token)
+    before = {
+        user.id: {
+            "username": user.username,
+            "password": db_session.scalar(
+                select(UserPassword.password_hash).where(
+                    UserPassword.user_id == user.id
+                )
+            ),
+            "sessions": db_session.scalar(
+                select(func.count(AuthSession.id)).where(
+                    AuthSession.user_id == user.id
+                )
+            ),
+            "username_events": db_session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.event_type == "user.username_changed",
+                    AuditLog.entity_id == user.id,
+                )
+            ),
+        }
+        for user in protected
+    }
+
+    changed = manager_client.patch(
+        f"/api/v1/users/{ordinary.id}", json={"username": "Changed.Name"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["username"] == "changed.name"
+
+    for target, expected_status in (
+        (admin, 404),
+        (admin_target, 404),
+        (external, 422),
+        (retired, 422),
+    ):
+        response = manager_client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"username": "must.not.change"},
+        )
+        assert response.status_code == expected_status, response.text
+
+    db_session.expire_all()
+    for user in protected:
+        current = db_session.get(User, user.id)
+        assert current is not None
+        assert current.username == before[user.id]["username"]
+        assert (
+            db_session.scalar(
+                select(UserPassword.password_hash).where(
+                    UserPassword.user_id == user.id
+                )
+            )
+            == before[user.id]["password"]
+        )
+        assert (
+            db_session.scalar(
+                select(func.count(AuthSession.id)).where(
+                    AuthSession.user_id == user.id
+                )
+            )
+            == before[user.id]["sessions"]
+        )
+        assert (
+            db_session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.event_type == "user.username_changed",
+                    AuditLog.entity_id == user.id,
+                )
+            )
+            == before[user.id]["username_events"]
+        )
+    assert db_session.get(AuthSession, manager_session.id) is not None
+    assert (
+        db_session.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.event_type == "user.username_changed",
+                AuditLog.entity_id == ordinary.id,
+            )
+        )
+        == 1
+    )
+
+
 def test_conflict_codes_and_idempotent_admin_put(admin_client, db_session):
     client, admin = admin_client
     no_op = client.put(

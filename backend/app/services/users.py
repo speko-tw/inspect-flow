@@ -11,9 +11,10 @@ of scope here and gets its own entry point in that spec -- and (T7,
 issue #135) ``is_admin``/``is_active`` modification
 (:func:`set_is_admin`, :func:`set_is_active`), each protecting the
 built-in account (DOM-R06) and the last active Admin (DOM-R07).
-The username path additionally checks the current operator's Admin
-status (DOM-R45). HTTP management routes declare ``require_admin``
-for the other writes.
+The username path additionally checks the current operator's Admin or
+people-management permission for an ordinary account (DOM-R45,
+AUT-R20). HTTP management routes declare ``require_admin`` for the
+other writes.
 
 :func:`set_is_admin` writes one ``user.admin_changed`` audit event
 per call (DOM-R22); :func:`set_is_active` never writes one -- DOM-R22
@@ -148,7 +149,7 @@ class AdminStatusUnchangedError(ValueError):
 
 
 class UsernameChangePermissionError(ValueError):
-    """Only an Admin may change a local account's username."""
+    """DOM-R45：操作者沒有修改此本機帳號 username 的權限。"""
 
 
 class InvalidUserFieldError(ValueError):
@@ -426,10 +427,9 @@ def update_user_manual(
     same call -- when ``user.auth_source == "external"`` (DOM-R04).
     For any other account, changing ``company_id`` additionally
     requires the target ``Company`` to be active (DOM-R18, DOM-R32);
-    the other basic fields have no such restriction here (DOM-R04
-    leaves "who may change a ``local`` account's basic fields" --
-    Admin only -- to ``authentication``'s authorization check, not
-    this function).
+    the other basic fields have no such restriction here. Username
+    changes require an Admin or people-management operator for a
+    general account (DOM-R45, AUT-R20).
 
     Contact and supplementary fields (``extension_1``,
     ``extension_2``, ``mobile``, ``line_id``, ``wechat_id``,
@@ -476,9 +476,15 @@ def update_user_manual(
         )
 
     operator = get_current_operator(session)
-    if username is not UNSET and not operator.is_admin:
+    if username is not UNSET and not (
+        operator.is_admin
+        or (
+            operator.can_manage_people
+            and can_manage_people_target(operator, user)
+        )
+    ):
         raise UsernameChangePermissionError(
-            "Only an Admin may change a username (DOM-R45)"
+            "Operator cannot change this username (DOM-R45, AUT-R20)"
         )
     old_username = user.username
     old_company_id = user.company_id

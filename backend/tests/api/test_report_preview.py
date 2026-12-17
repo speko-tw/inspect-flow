@@ -34,6 +34,9 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
     make_system_admin(operator)
     db_session.flush()
     world = _world(db_session, operator)
+    world["photo"].caption = "照片註記回歸1144"
+    world["overview"].caption = None
+    db_session.flush()
     app = create_app()
 
     def override_db():
@@ -70,6 +73,9 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
     assert point["result_id"] == str(world["result"].id)
     assert point["measurement_ids"] == [str(world["measurement"].id)]
     assert source["photos"]
+    captions = {row["id"]: row["caption"] for row in source["photos"]}
+    assert captions[str(world["photo"].id)] == "照片註記回歸1144"
+    assert captions[str(world["overview"].id)] is None
     assert all("storage_key" not in str(row) for row in source["photos"])
     assert all("sha256" not in str(row) for row in source["photos"])
     assert db_session.scalar(select(func.count()).select_from(Report)) == (

@@ -44,6 +44,11 @@ describe('generateReport', () => {
         source_record_id: 'i',
         selected: true,
       },
+      {
+        selection_type: 'evidence_caption' as const,
+        source_record_id: 'photo-1',
+        selected: true,
+      },
     ]
     await generateReport('project-1', selections)
     expect(request).toHaveBeenCalledWith(

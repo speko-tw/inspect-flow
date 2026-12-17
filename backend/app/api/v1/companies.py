@@ -446,7 +446,15 @@ def remove_company(
             else None
         )
         raise APIError(
-            ErrorCode.COMPANY_DELETE_BLOCKED, 409, fields=fields
+            ErrorCode.COMPANY_DELETE_BLOCKED,
+            422 if exc.field is not None else 409,
+            fields=fields,
+        ) from exc
+    except DeletedCompanyError as exc:
+        raise APIError(
+            ErrorCode.COMPANY_DELETE_BLOCKED,
+            409,
+            details={"reason": "company_state_changed"},
         ) from exc
     return DeleteCompanyResponse(
         id=company_id,

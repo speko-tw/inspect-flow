@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -111,6 +112,8 @@ class SourceTree:
     items: list[dict]
     nodes: dict[tuple[str, UUID], tuple[str, UUID | None]]
     revision_hash: str
+    project_source: dict | None = None
+    revision_sources: list[dict] | None = None
 
 
 def _stable_hash(value: object) -> str:
@@ -567,7 +570,93 @@ def load_source_tree(
                 "selection": selected_rows,
             }
         ),
+        project_source,
+        revision_sources,
     )
+
+
+def current_source_revision_hashes(
+    db: Session, project_id: UUID, report_ids: list[UUID]
+) -> dict[UUID, str]:
+    """RPT-R12：批次載入來源並保留各報告獨立選取語意。"""
+    if not report_ids:
+        return {}
+    tree = load_source_tree(db, project_id)
+    rows = db.scalars(
+        select(ReportSelection)
+        .where(ReportSelection.report_id.in_(report_ids))
+        .order_by(
+            ReportSelection.report_id,
+            ReportSelection.selection_type,
+            ReportSelection.id,
+        )
+    ).all()
+    rows_by_report: dict[UUID, list[ReportSelection]] = defaultdict(list)
+    for row in rows:
+        rows_by_report[row.report_id].append(row)
+    revision_sources = tree.revision_sources or []
+    hashes = {}
+    for report_id in report_ids:
+        selections = rows_by_report[report_id]
+        selected = {
+            (row.selection_type, row.source_record_id): row.selected
+            for row in selections
+        }
+        current_sources = [
+            {
+                **source,
+                "points": [
+                    {
+                        **point,
+                        "result": (
+                            {
+                                **point["result"],
+                                "selected": selected.get(
+                                    (RESULT, UUID(point["result"]["id"])),
+                                    False,
+                                ),
+                                "measurements": [
+                                    {
+                                        **measurement,
+                                        "selected": selected.get(
+                                            (
+                                                MEASUREMENT,
+                                                UUID(measurement["id"]),
+                                            ),
+                                            False,
+                                        ),
+                                    }
+                                    for measurement in point["result"][
+                                        "measurements"
+                                    ]
+                                ],
+                            }
+                            if point["result"] is not None
+                            else None
+                        ),
+                    }
+                    for point in source["points"]
+                ],
+            }
+            for source in revision_sources
+        ]
+        selected_rows = sorted(
+            (
+                row.selection_type,
+                str(row.source_record_id),
+                row.selected,
+                row.display_order,
+            )
+            for row in selections
+        )
+        hashes[report_id] = _stable_hash(
+            {
+                "project": tree.project_source,
+                "sources": current_sources,
+                "selection": selected_rows,
+            }
+        )
+    return hashes
 
 
 def list_report_sources(
@@ -732,21 +821,43 @@ def save_report_text_overrides(
     return {"form_revision": report.form_revision}
 
 
+def detect_stale_previews(db: Session, reports: Sequence[Report]) -> None:
+    """RPT-AC12：批次判定多份報告的來源與選取是否已過期。"""
+    candidates = [
+        report
+        for report in reports
+        if report.status in {"DRAFT", "PENDING_ISSUE"}
+        and report.snapshot_id is not None
+    ]
+    if not candidates:
+        return
+    snapshot_ids = [report.snapshot_id for report in candidates]
+    snapshots = db.scalars(
+        select(ReportSnapshot).where(ReportSnapshot.id.in_(snapshot_ids))
+    ).all()
+    snapshots_by_id = {snapshot.id: snapshot for snapshot in snapshots}
+    hashes = current_source_revision_hashes(
+        db, candidates[0].project_id, [report.id for report in candidates]
+    )
+    now = utc_now()
+    changed = False
+    for report in candidates:
+        assert report.snapshot_id is not None
+        snapshot = snapshots_by_id.get(report.snapshot_id)
+        if (
+            snapshot is None
+            or snapshot.source_revision_hash != hashes[report.id]
+        ):
+            if not report.preview_stale:
+                report.preview_stale = True
+                report.updated_at = now
+                changed = True
+    if changed:
+        db.flush()
+
+
 def detect_stale_preview(db: Session, report_id: UUID) -> bool:
     """RPT-AC12：來源或選取改變時禁止沿用舊預覽核發。"""
     report = _report(db, report_id)
-    if report.snapshot_id is None:
-        return report.preview_stale
-    snapshot = db.get(ReportSnapshot, report.snapshot_id)
-    if snapshot is None:
-        report.preview_stale = True
-    else:
-        current = load_source_tree(
-            db, report.project_id, report_id=report.id
-        ).revision_hash
-        if snapshot.source_revision_hash != current:
-            report.preview_stale = True
-    if report.preview_stale:
-        report.updated_at = utc_now()
-        db.flush()
+    detect_stale_previews(db, [report])
     return report.preview_stale

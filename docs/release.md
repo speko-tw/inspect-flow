@@ -142,10 +142,6 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 - 同一張表的 migration 原因會排序後合併；`release/overrides.json` 中同名表的項目會覆寫宣告原因，其他表則補充。覆寫指到目前不存在的表時腳本會失敗，避免過期設定殘留。
 - **覆寫筆數**：migration 會寫入種子資料、回填，或會改動既有表的筆數時，在 `release/overrides.json` 以版號為鍵補充；沒有寫就是預設值。
 
-### Alembic migration 撰寫說明
-
-在 migration 的模組層設定 `MAY_CHANGE_ROWS`，列出會改動既有列或新增資料的表；新表若會被 migration 寫入也要列出。原因要說明資料如何改變，例如回填欄位、補入預設權限或把既有引用連到新資料。結構操作本身不改資料時可以設空陣列。宣告必須是靜態 literal，發版工具不會匯入或執行 migration。
-
   ```json
   {
     "0.8.0": {
@@ -160,6 +156,10 @@ uv run --locked python ../scripts/generate-release-metadata.py \
   ```
 
 - `tables`、`alembic`、`compose` 只比較「前一版 tag 與本版」；跨多版升級時，部署端要依序讀每個中間版本的 `release.json`。
+
+### Alembic migration 撰寫說明
+
+在 migration 的模組層設定 `MAY_CHANGE_ROWS`，列出會改動既有列或新增資料的表；新表若會被 migration 寫入也要列出。原因要說明資料如何改變，例如回填欄位、補入預設權限或把既有引用連到新資料。結構操作本身不改資料時可以設空陣列。宣告必須是靜態 literal，發版工具不會匯入或執行 migration。
 
 ## 稽核事件契約是公開介面
 

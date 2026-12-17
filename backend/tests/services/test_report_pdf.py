@@ -1,11 +1,15 @@
 """RPT-AC16：不依賴本機 Office 的程序生命週期與失敗隔離驗收。"""
 
 import os
+import struct
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
+from typing import Literal
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
@@ -26,6 +30,255 @@ def _tool(tmp_path: Path, body: str) -> str:
 
 def _convert(tmp_path: Path, tool: str, data: bytes = b"docx") -> bytes:
     return convert_docx_to_pdf(data, temporary_root=tmp_path, executable=tool)
+
+
+def _docx_with_shapes() -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        archive.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="w" xmlns:v="urn:schemas-microsoft-com:vml">'
+            '<w:p><w:pict><v:shape id="InspectFlowPreviewWatermark12"/>'
+            '<v:shape id="InspectFlowPreviewWatermark12x"/>'
+            '<v:shape id="InspectFlowPreviewWatermark0"/>'
+            '<v:shape id="UserShape"/><w:t>PREVIEW</w:t></w:pict></w:p>'
+            "</w:hdr>",
+        )
+        archive.writestr("word/footer1.xml", b"footer")
+        archive.writestr("word/document.xml", b"body")
+    return output.getvalue()
+
+
+def _zip_with_header(content: bytes, compression: int = ZIP_STORED) -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w", compression=compression) as archive:
+        archive.writestr("word/header1.xml", content)
+    return output.getvalue()
+
+
+def _zip_with_entries(entries: list[tuple[str, bytes]]) -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        for name, content in entries:
+            archive.writestr(name, content)
+    return output.getvalue()
+
+
+def _encrypted_zip_entry(data: bytes) -> bytes:
+    result = bytearray(data)
+    local = result.index(b"PK\x03\x04")
+    with ZipFile(BytesIO(data)) as archive:
+        central = archive.start_dir
+    for offset in (local + 6, central + 8):
+        flags = struct.unpack_from("<H", result, offset)[0]
+        struct.pack_into("<H", result, offset, flags | 1)
+    return bytes(result)
+
+
+def _unsupported_zip_compression(data: bytes) -> bytes:
+    result = bytearray(data)
+    local = result.index(b"PK\x03\x04")
+    with ZipFile(BytesIO(data)) as archive:
+        central = archive.start_dir
+    struct.pack_into("<H", result, local + 8, 99)
+    struct.pack_into("<H", result, central + 10, 99)
+    return bytes(result)
+
+
+def _corrupt_deflate_stream(data: bytes) -> bytes:
+    result = bytearray(data)
+    local = result.index(b"PK\x03\x04")
+    compressed_size = struct.unpack_from("<I", result, local + 18)[0]
+    filename_size = struct.unpack_from("<H", result, local + 26)[0]
+    extra_size = struct.unpack_from("<H", result, local + 28)[0]
+    start = local + 30 + filename_size + extra_size
+    result[start : start + compressed_size] = b"\xff" * compressed_size
+    return bytes(result)
+
+
+def test_preview_copy_removes_only_renderer_shape_and_preserves_source():
+    from app.services.report_pdf import _preview_docx_copy
+
+    source = _docx_with_shapes()
+    original = bytes(source)
+    rewritten = _preview_docx_copy(source)
+    assert source == original
+    with ZipFile(BytesIO(rewritten)) as archive:
+        header = archive.read("word/header1.xml").decode()
+        assert 'id="InspectFlowPreviewWatermark12"' not in header
+        assert 'id="InspectFlowPreviewWatermark12x"' in header
+        assert 'id="InspectFlowPreviewWatermark0"' not in header
+        assert 'id="UserShape"' in header
+        assert "PREVIEW" in header
+        assert archive.read("word/footer1.xml") == b"footer"
+        assert archive.read("word/document.xml") == b"body"
+
+
+def test_formal_conversion_keeps_input_bytes_and_omits_watermark_filter(
+    tmp_path: Path,
+):
+    source = _docx_with_shapes()
+    original_source = bytes(bytearray(source))
+    tool = _tool(
+        tmp_path,
+        "assert 'pdf:writer_pdf_Export' in sys.argv\n"
+        "assert not any('Watermark' in arg for arg in sys.argv)\n"
+        "assert (root / 'input.docx').read_bytes() == "
+        f"{source!r}\n"
+        "(root / 'input.pdf').write_bytes(b'%PDF-1.7\\n%%EOF')\n",
+    )
+    result = convert_docx_to_pdf(
+        source, temporary_root=tmp_path, executable=tool, preview=False
+    )
+    assert source == original_source
+    assert result == b"%PDF-1.7\n%%EOF"
+
+
+def test_preview_conversion_passes_native_watermark_filter(tmp_path: Path):
+    source = _docx_with_shapes()
+    original_source = bytes(bytearray(source))
+    tool = _tool(
+        tmp_path,
+        "import json\n"
+        "option = next(arg for arg in sys.argv "
+        "if 'writer_pdf_Export:' in arg)\n"
+        "filter_options = json.loads(option.split(':', 2)[2])\n"
+        "assert filter_options['Watermark']['value'] == '預覽 PREVIEW'\n"
+        "assert filter_options['WatermarkRotateAngle']['value'] == '450'\n"
+        "assert filter_options['WatermarkFontHeight']['value'] == '48'\n"
+        "assert filter_options['WatermarkFontName']['value'] == "
+        "'Noto Sans CJK TC'\n"
+        "assert filter_options['WatermarkColor']['value'] == '14277081'\n"
+        "assert (root / 'input.docx').read_bytes() != "
+        f"{source!r}\n"
+        "(root / 'input.pdf').write_bytes(b'%PDF-1.7\\n%%EOF')\n",
+    )
+    result = convert_docx_to_pdf(
+        source, temporary_root=tmp_path, executable=tool, preview=True
+    )
+    assert source == original_source
+    assert result == b"%PDF-1.7\n%%EOF"
+
+
+@pytest.mark.parametrize(
+    "docx",
+    [
+        _encrypted_zip_entry(_zip_with_header(b"<header/>")),
+        _unsupported_zip_compression(_zip_with_header(b"<header/>")),
+        _corrupt_deflate_stream(
+            _zip_with_header(b"<header>payload</header>", ZIP_DEFLATED)
+        ),
+    ],
+    ids=["encrypted", "unsupported-compression", "bad-deflate"],
+)
+def test_preview_zip_read_errors_use_conversion_error(
+    tmp_path: Path, docx: bytes
+):
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(
+            docx,
+            preview=True,
+            temporary_root=tmp_path,
+            executable=str(tmp_path / "must-not-run"),
+        )
+    assert error.value.reason == "conversion"
+
+
+def test_preview_rejects_oversized_zip_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import app.services.report_pdf as report_pdf
+
+    monkeypatch.setattr(report_pdf, "_MAX_PREVIEW_ZIP_ENTRY_BYTES", 4)
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(
+            _zip_with_header(b"<header/>"),
+            preview=True,
+            temporary_root=tmp_path,
+            executable=str(tmp_path / "must-not-run"),
+        )
+    assert error.value.reason == "conversion"
+
+
+def test_preview_checks_total_metadata_before_decompression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import app.services.report_pdf as report_pdf
+
+    docx = _zip_with_entries(
+        [("word/a.bin", b"12345"), ("word/b.bin", b"67890")]
+    )
+    monkeypatch.setattr(report_pdf, "_MAX_PREVIEW_ZIP_ENTRY_BYTES", 8)
+    monkeypatch.setattr(report_pdf, "_MAX_PREVIEW_ZIP_TOTAL_BYTES", 8)
+
+    def reject_read_before_preflight(
+        self,
+        name,
+        mode: Literal["r", "w"] = "r",
+        pwd=None,
+        **kwargs,
+    ):
+        if mode == "r":
+            raise AssertionError("ZIP entry opened before metadata preflight")
+        return original_open(self, name, mode, pwd, **kwargs)
+
+    original_open = ZipFile.open
+    monkeypatch.setattr(ZipFile, "open", reject_read_before_preflight)
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(
+            docx,
+            preview=True,
+            temporary_root=tmp_path,
+            executable=str(tmp_path / "must-not-run"),
+        )
+    assert error.value.reason == "conversion"
+
+
+def test_preview_bounds_actual_aggregate_zip_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import app.services.report_pdf as report_pdf
+
+    docx = _zip_with_entries([("word/a.bin", b"a"), ("word/b.bin", b"b")])
+    with ZipFile(BytesIO(docx)) as archive:
+        assert all(info.file_size == 1 for info in archive.infolist())
+    monkeypatch.setattr(report_pdf, "_MAX_PREVIEW_ZIP_ENTRY_BYTES", 8)
+    monkeypatch.setattr(report_pdf, "_MAX_PREVIEW_ZIP_TOTAL_BYTES", 4)
+    read_sizes: list[int] = []
+    original_open = ZipFile.open
+
+    class ExpandedEntry(BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            read_sizes.append(size)
+            return super().read(size)
+
+    def expanded_open(
+        self,
+        name,
+        mode: Literal["r", "w"] = "r",
+        pwd=None,
+        **kwargs,
+    ):
+        if mode == "r":
+            return ExpandedEntry(b"x" * 3)
+        return original_open(self, name, mode, pwd, **kwargs)
+
+    monkeypatch.setattr(ZipFile, "open", expanded_open)
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(
+            docx,
+            preview=True,
+            temporary_root=tmp_path,
+            executable=str(tmp_path / "must-not-run"),
+        )
+    assert error.value.reason == "conversion"
+    assert read_sizes == [5, 2]
+
+
+def test_bad_zip_keeps_conversion_error_contract(tmp_path: Path):
+    with pytest.raises(PdfConversionError) as error:
+        convert_docx_to_pdf(b"bad zip", preview=True, temporary_root=tmp_path)
+    assert error.value.reason == "conversion"
 
 
 def test_success_isolates_home_profile_and_cleans_workspace(tmp_path: Path):
