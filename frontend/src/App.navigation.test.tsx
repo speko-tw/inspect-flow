@@ -867,17 +867,20 @@ describe('session 重新驗證後依新權限保護管理入口（#284）', () =
     expect(
       await screen.findByRole('heading', { name: '人員與公司', level: 1 }),
     ).toBeVisible()
-    expect(
-      backend.fetchMock.mock.calls.some(([url]) => {
-        const request = new URL(String(url), 'http://testserver')
-        return (
-          request.pathname === '/api/v1/users' &&
-          request.searchParams.size === 2 &&
-          request.searchParams.get('limit') === '50' &&
-          request.searchParams.get('is_active') === 'true'
-        )
-      }),
-    ).toBe(true)
+    // 標題先於清單請求出現；等請求真的送出再斷言，不依賴渲染先後。
+    await waitFor(() =>
+      expect(
+        backend.fetchMock.mock.calls.some(([url]) => {
+          const request = new URL(String(url), 'http://testserver')
+          return (
+            request.pathname === '/api/v1/users' &&
+            request.searchParams.size === 2 &&
+            request.searchParams.get('limit') === '50' &&
+            request.searchParams.get('is_active') === 'true'
+          )
+        }),
+      ).toBe(true),
+    )
 
     const callsBeforeReload = backend.fetchMock.mock.calls.length
     backend.me = {

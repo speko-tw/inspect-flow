@@ -213,9 +213,12 @@ function PeopleRoute({
     const next = new URLSearchParams(searchParams)
     next.set('is_active', 'true')
     next.delete('cursor')
-    setSearchParams(next, { replace: true })
+    // 補預設篩選只是正規化網址；必須帶回原 state，否則從變更密碼等頁
+    // 導來的 `notice` 會在清單載入前後隨機消失。
+    setSearchParams(next, { replace: true, state: location.state })
   }, [
     createFormOpen,
+    location.state,
     personId,
     requestedActiveFilter,
     searchParams,

@@ -342,6 +342,28 @@ describe('PeoplePage', () => {
     expect(notice.closest('[role="status"]')).toHaveFocus()
   })
 
+  it('補預設啟用篩選時保留導頁帶來的 state', async () => {
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          { pathname: '/accounts', state: { notice: '密碼已變更。' } },
+        ]}
+      >
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+        <RouteProbe />
+      </DataMemoryRouter>,
+    )
+
+    await waitFor(() =>
+      expect(screen.getByTestId('route')).toHaveTextContent(
+        '/accounts?is_active=true',
+      ),
+    )
+    expect(screen.getByTestId('route-state')).toHaveTextContent(
+      '{"notice":"密碼已變更。"}',
+    )
+  })
+
   it('將帳號名稱 API 欄位錯誤標在帳號欄位', async () => {
     const apiError = new HttpError(409, 'user.username_conflict')
     apiError.fields = [{ path: '/username', code: 'user.username_conflict' }]
@@ -555,6 +577,7 @@ function RouteProbe() {
         {location.pathname}
         {location.search}
       </output>
+      <span data-testid="route-state">{JSON.stringify(location.state)}</span>
       <button onClick={() => navigate(-1)}>測試上一頁</button>
     </>
   )
