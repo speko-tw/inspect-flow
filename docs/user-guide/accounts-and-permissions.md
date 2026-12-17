@@ -222,7 +222,7 @@
 | `demo-template-manager` | 範本 | [範本庫](images/template-manager-library.png) |
 | `demo-template-delegate` | 人員與公司（只有人員清單） | [人員清單](images/delegate-account-list.png) |
 | `demo-consultant` | 我的專案（只加入一個專案，登入後直接進該專案「進度」） | [專案清單](images/consultant-project-list.png) |
-| `demo-no-access` | 歡迎使用；顯示「目前沒有可使用的頁面。請聯絡系統管理員，取得專案或管理權限。」 | [個人設定](images/no-access-settings.png) |
+| `demo-no-access` | 歡迎使用；標題為「先確認你的帳號可以使用哪些功能」，附聯絡窗口卡與操作資源連結 | [個人設定](images/no-access-settings.png) |
 
 主導覽順序為「全部專案、我的任務、我的專案、範本、人員與公司、操作紀錄」；只顯示人員可使用的項目。「範本」只對範本管理者或系統管理員顯示。委派者只有「人員與公司」時，直接顯示人員清單。
 

@@ -906,6 +906,18 @@
     "excerpt": "<p role=\"status\">確認登入狀態中…</p>"
   },
   {
+    "file": "auth/WelcomePage.tsx",
+    "signature": "a618ecaa",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"welcome-contact__muted\" role=\"status\"> 載入窗口資料中… </p>"
+  },
+  {
+    "file": "auth/WelcomePage.tsx",
+    "signature": "65f5e274",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<div className=\"welcome-contact__error\" role=\"status\"> <p>暫時無法載入聯絡窗口資料。</p> <button className=\"btn\" onClick={onRetry} type=\"button\"> 重新載入 </button> </div>"
+  },
+  {
     "file": "components/EmptyState.tsx",
     "signature": "2d0783e0",
     "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
