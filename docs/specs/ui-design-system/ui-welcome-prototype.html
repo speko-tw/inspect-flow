@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>InspectFlow｜歡迎使用原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --brand-primary: #002060;
+      --brand-accent: #ffc200;
+      --page: #f3f6fa;
+      --surface: #ffffff;
+      --raised: #ffffff;
+      --muted: #eaf0f7;
+      --text: #101828;
+      --text-secondary: #475467;
+      --text-inverse: #ffffff;
+      --border: #cbd5e1;
+      --border-strong: #667085;
+      --focus: #002060;
+      --selection: #dbeafe;
+      --selected-control-text: #101828;
+      --primary-action: #002060;
+      --primary-action-hover: #123b79;
+      --on-primary: #ffffff;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+        "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC",
+        sans-serif;
+      --motion-fast: 120ms;
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page: #0b1422;
+      --surface: #111f32;
+      --raised: #172941;
+      --muted: #1c3049;
+      --text: #eff4fb;
+      --text-secondary: #b8c5d6;
+      --text-inverse: #0b1422;
+      --border: #1c3049;
+      --border-strong: #b8c5d6;
+      --focus: #82c9f2;
+      --selection: #8cc4ff;
+      --selected-control-text: #0b1422;
+      --primary-action: #8cc4ff;
+      --primary-action-hover: #a8d4ff;
+      --on-primary: #0b1422;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] {
+        color-scheme: dark;
+        --page: #0b1422;
+        --surface: #111f32;
+        --raised: #172941;
+        --muted: #1c3049;
+        --text: #eff4fb;
+        --text-secondary: #b8c5d6;
+        --text-inverse: #0b1422;
+        --border: #1c3049;
+        --border-strong: #b8c5d6;
+        --focus: #82c9f2;
+        --selection: #8cc4ff;
+        --selected-control-text: #0b1422;
+        --primary-action: #8cc4ff;
+        --primary-action-hover: #a8d4ff;
+        --on-primary: #0b1422;
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--page);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-text-size-adjust: 100%;
+    }
+    button, input { font: inherit; }
+    a { color: var(--brand-primary); }
+    :root[data-theme="dark"] a { color: #8cc4ff; }
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] a { color: #8cc4ff; }
+    }
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+    .prototype-tools {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .tools-inner, .page-shell {
+      width: min(100% - 32px, 1160px);
+      margin-inline: auto;
+    }
+    .tools-inner {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-3) var(--space-6);
+      padding-block: var(--space-3);
+    }
+    .tools-title { margin-right: auto; }
+    .tools-title strong { display: block; font-size: 14px; }
+    .tools-title span { color: var(--text-secondary); font-size: 12px; }
+    .tool-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-1);
+    }
+    .tool-label {
+      margin-right: var(--space-1);
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .tool-button, .link-button, .secondary-button, .primary-button,
+    .close-button {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 8px var(--space-3);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+    }
+    .tool-button { min-height: 44px; padding-inline: 10px; font-size: 13px; }
+    .tool-button[aria-pressed="true"] {
+      border: 2px solid var(--brand-primary);
+      background: var(--selection);
+      color: var(--selected-control-text);
+      font-weight: 700;
+    }
+    :root[data-theme="dark"] .tool-button[aria-pressed="true"] {
+      border-color: var(--selection);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] .tool-button[aria-pressed="true"] {
+        border-color: var(--selection);
+      }
+    }
+    .page-shell { padding-block: var(--space-8); }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-height: 48px;
+      margin-bottom: var(--space-8);
+    }
+    .logo-mark { width: 40px; height: 40px; flex: none; }
+    .brand-copy { min-width: 0; }
+    .brand-copy strong { display: block; font-size: 16px; }
+    .brand-copy span { color: var(--text-secondary); font-size: 13px; }
+    .main-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(280px, 0.8fr);
+      gap: var(--space-10);
+      align-items: start;
+    }
+    .welcome-copy {
+      max-width: 28rem;
+      margin-inline: auto;
+    }
+    .eyebrow {
+      margin: 0 0 var(--space-2);
+      color: var(--text-secondary);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 {
+      max-width: 19ch;
+      margin-bottom: var(--space-4);
+      font-size: clamp(28px, 4vw, 38px);
+      text-align: center;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    .lead {
+      max-width: 62ch;
+      margin-bottom: var(--space-6);
+      color: var(--text-secondary);
+      font-size: 18px;
+      line-height: 1.65;
+      text-align: center;
+    }
+    .account-status {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-3);
+      margin-block: var(--space-6);
+      padding-block: var(--space-2);
+      justify-content: center;
+    }
+    .status-symbol {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      flex: none;
+      place-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: 50%;
+      font-weight: 700;
+    }
+    .account-status strong { display: block; margin-bottom: var(--space-1); }
+    .account-status p { margin: 0; color: var(--text-secondary); }
+    .next-steps {
+      margin-block: var(--space-6);
+      padding-left: 24px;
+    }
+    .next-steps li {
+      padding-left: var(--space-2);
+      margin-bottom: var(--space-2);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      margin-top: var(--space-6);
+    }
+    .primary-button {
+      min-height: 48px;
+      min-width: 8rem;
+      border: 2px solid var(--primary-action);
+      padding-inline: var(--space-6);
+      background: var(--primary-action);
+      color: var(--on-primary);
+      font-weight: 700;
+    }
+    .primary-button:hover {
+      border-color: var(--primary-action-hover);
+      background: var(--primary-action-hover);
+    }
+    .secondary-button { font-weight: 500; }
+    .help-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-4) var(--space-6);
+      margin-top: var(--space-8);
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border);
+    }
+    .help-links a {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+    .contact-panel {
+      padding: var(--space-5);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+    }
+    .contact-panel h2 { margin-bottom: var(--space-2); font-size: 20px; }
+    .contact-intro {
+      margin-bottom: var(--space-4);
+      color: var(--text-secondary);
+    }
+    .contact-fields { margin: 0; }
+    .contact-fields div {
+      padding-block: var(--space-3);
+      border-top: 1px solid var(--border);
+    }
+    .contact-fields dt { color: var(--text-secondary); font-size: 13px; }
+    .contact-fields dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+    .empty-contact {
+      border-top: 1px solid var(--border);
+      padding-top: var(--space-4);
+    }
+    .empty-contact p { color: var(--text-secondary); }
+    .footer-note {
+      margin-top: var(--space-8);
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    dialog {
+      width: min(100% - 32px, 560px);
+      max-height: min(88vh, 760px);
+      overflow: auto;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 0;
+      background: var(--surface);
+      color: var(--text);
+    }
+    dialog::backdrop { background: rgb(11 20 34 / 0.68); }
+    .dialog-inner { padding: var(--space-6); }
+    .dialog-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-4);
+      margin-bottom: var(--space-4);
+    }
+    .dialog-header h2 { margin: 0; font-size: 23px; }
+    .dialog-body p:last-child { margin-bottom: 0; }
+    .dialog-body ul { padding-left: 22px; }
+    .close-button { flex: none; }
+    .form-field {
+      display: grid;
+      gap: var(--space-1);
+      margin-block: var(--space-4);
+    }
+    .form-field label { font-weight: 700; }
+    .form-field input {
+      min-height: 44px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 8px 12px;
+      background: var(--surface);
+      color: var(--text);
+    }
+    .form-hint { color: var(--text-secondary); font-size: 14px; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-height: 44px;
+    }
+    .check-row input { width: 20px; height: 20px; }
+    .form-error { min-height: 24px; color: var(--text); font-weight: 600; }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      margin-top: var(--space-6);
+    }
+    .contact-line {
+      padding-block: var(--space-3);
+      border-top: 1px solid var(--border);
+    }
+    .contact-line strong { display: block; margin-bottom: var(--space-1); }
+    .contact-line a {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+    }
+    @media (max-width: 640px) {
+      .tools-inner, .page-shell { width: min(100% - 24px, 1160px); }
+      .tools-inner { align-items: flex-start; gap: var(--space-3); }
+      .tools-title { width: 100%; }
+      .tool-group { width: 100%; }
+      .tool-label { width: 100%; }
+      .tool-button { flex: 1; }
+      .page-shell { padding-top: var(--space-6); }
+      .brand-row { margin-bottom: var(--space-6); }
+      .main-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-6);
+      }
+      h1 { font-size: 30px; }
+      .lead { font-size: 17px; }
+      .contact-panel { padding: var(--space-4); }
+      .form-field input { min-height: 48px; }
+      .actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .actions button { width: 100%; }
+      .help-links { gap: var(--space-2) var(--space-4); }
+      .help-links a { flex: 1 1 40%; }
+      .dialog-inner { padding: var(--space-4); }
+      .dialog-actions { display: grid; grid-template-columns: 1fr; }
+      .dialog-actions button { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <aside class="prototype-tools" aria-label="原型控制台">
+    <div class="tools-inner">
+      <div class="tools-title">
+        <strong>原型控制台</strong>
+        <span>只影響本頁示意，不代表正式設定入口</span>
+      </div>
+      <div class="tool-group" role="group" aria-label="聯絡窗口狀態">
+        <span class="tool-label">窗口資料</span>
+        <button class="tool-button" type="button" data-window="configured"
+          aria-pressed="true">已設定</button>
+        <button class="tool-button" type="button" data-window="empty"
+          aria-pressed="false">尚未設定</button>
+      </div>
+      <div class="tool-group" role="group" aria-label="色彩主題">
+        <span class="tool-label">主題</span>
+        <button class="tool-button" type="button" data-theme-choice="system"
+          aria-pressed="true">跟隨裝置</button>
+        <button class="tool-button" type="button" data-theme-choice="light"
+          aria-pressed="false">淺色</button>
+        <button class="tool-button" type="button" data-theme-choice="dark"
+          aria-pressed="false">深色</button>
+      </div>
+      <button class="tool-button" type="button" data-action="admin">
+        管理員設定示意
+      </button>
+    </div>
+  </aside>
+
+  <main class="page-shell">
+    <header class="brand-row">
+      <svg class="logo-mark" viewBox="0 0 40 40" role="img"
+        aria-labelledby="logo-title">
+        <title id="logo-title">範例工程公司標誌</title>
+        <rect x="1" y="1" width="38" height="38" rx="8"
+          fill="#002060" />
+        <path d="M10 28V12h5l5 8 5-8h5v16h-5v-8l-5 7-5-7v8z"
+          fill="#ffffff" />
+        <circle cx="31" cy="9" r="4" fill="#ffc200" />
+      </svg>
+      <div class="brand-copy">
+        <strong id="company-name">範例工程公司</strong>
+        <span>InspectFlow 工程查核系統</span>
+      </div>
+    </header>
+
+    <div class="main-layout">
+      <section class="welcome-copy" aria-labelledby="welcome-title">
+        <p class="eyebrow">歡迎使用 InspectFlow</p>
+        <h1 id="welcome-title">
+        先確認你的帳號可以使用哪些功能
+      </h1>
+        <p class="lead">
+          你的帳號已建立，但目前還沒有可開啟的專案或功能。你可以先看操作指引，
+          再依照下方聯絡資訊詢問公司窗口。
+        </p>
+        <div class="account-status" role="status">
+          <span class="status-symbol" aria-hidden="true">i</span>
+          <div>
+            <strong>帳號已建立，尚未加入專案</strong>
+            <p>
+              管理員開通後，就能從首頁進入你的專案或功能。
+            </p>
+          </div>
+        </div>
+        <h2>你現在可以做什麼</h2>
+        <ol class="next-steps">
+          <li>先閱讀操作手冊，了解系統的基本使用方式。</li>
+          <li>
+            如果你需要使用專案，請聯絡負責開通權限的公司窗口。
+          </li>
+          <li>
+            窗口尚未設定時，請詢問提供你帳號的人或系統管理員。
+          </li>
+        </ol>
+        <div class="actions" id="welcome-actions"></div>
+        <nav class="help-links" aria-label="操作資源">
+          <a href="#manual" data-panel="manual">閱讀操作手冊</a>
+          <a href="#faq" data-panel="faq">查看常見問題</a>
+          <a href="#support" data-panel="support">開啟支援資訊</a>
+        </nav>
+      </section>
+
+      <aside class="contact-panel" aria-labelledby="contact-title">
+        <h2 id="contact-title">聯絡窗口</h2>
+        <p class="contact-intro" id="contact-intro"></p>
+        <div id="contact-content"></div>
+      </aside>
+    </div>
+
+    <p class="footer-note">
+      這是介面原型，畫面中的公司與聯絡資料都是合成示意資料。
+    </p>
+  </main>
+
+  <dialog id="content-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h2 id="dialog-title" tabindex="-1"></h2>
+        <button class="close-button" type="button" data-action="close"
+          aria-label="關閉對話框">關閉</button>
+      </div>
+      <div class="dialog-body" id="dialog-body"></div>
+    </div>
+  </dialog>
+
+  <template id="manual-content">
+    <p>
+      這份操作手冊會依你目前的使用情境，帶你認識專案、任務與查核結果。
+    </p>
+    <h3>建議先看這幾項</h3>
+    <ul>
+      <li>登入後如何進入專案。</li>
+      <li>如何查看任務與查核項目。</li>
+      <li>遇到沒有權限的畫面時，如何找到負責窗口。</li>
+    </ul>
+    <p>原型示意：正式版本會連到系統內的手冊章節。</p>
+  </template>
+  <template id="faq-content">
+    <p>
+      常見問題整理了帳號、專案權限與登入後找不到頁面的處理方式。
+    </p>
+    <h3>為什麼我看不到專案？</h3>
+    <p>
+      可能是帳號還沒有加入專案。請先確認帳號，再詢問公司窗口或提供帳號的人。
+    </p>
+    <h3>忘記密碼時怎麼辦？</h3>
+    <p>請聯絡公司的系統管理員協助設定臨時密碼。</p>
+  </template>
+  <template id="no-contact-content">
+    <p>目前尚未提供公司聯絡窗口。</p>
+    <p>
+      請詢問提供你帳號的人，或聯絡系統管理員，請他協助確認專案權限。
+    </p>
+  </template>
+  <template id="admin-content">
+    <p class="form-hint">
+      部署管理員維護的共用支援資訊（示意）。依 #965，這組聯絡資料來自
+      部署設定 `support.contacts`，不是專案公司的資料庫資料；
+      此畫面不代表正式管理功能已存在。
+    </p>
+    <form id="admin-form" novalidate>
+      <div class="form-field">
+        <label for="company-input">公司顯示名稱</label>
+        <input id="company-input" name="company" maxlength="40">
+      </div>
+      <label class="check-row" for="logo-toggle">
+        <input id="logo-toggle" name="logo" type="checkbox">
+        顯示合成範例 Logo
+      </label>
+      <div class="form-field">
+        <label for="title-input">窗口名稱（必填）</label>
+        <input id="title-input" name="title" maxlength="40">
+        <p class="form-error" id="title-error" role="alert" hidden></p>
+      </div>
+      <div class="form-field">
+        <label for="name-input">窗口姓名</label>
+        <input id="name-input" name="name" maxlength="40">
+      </div>
+      <div class="form-field">
+        <label for="phone-input">電話（顯示用）</label>
+        <input id="phone-input" name="phone" maxlength="30">
+      </div>
+      <div class="form-field">
+        <label for="tel-input">點選電話時撥打的號碼（選填）</label>
+        <input id="tel-input" name="tel" maxlength="80">
+        <p class="form-hint">
+          未設定撥打號碼時，支援資訊只顯示電話文字。
+        </p>
+      </div>
+      <div class="form-field">
+        <label for="email-input">共用信箱</label>
+        <input id="email-input" name="email" type="email" maxlength="254">
+      </div>
+      <p class="form-hint">
+        電話或信箱至少填一項。電話與信箱皆為合成示意資料。
+      </p>
+      <div class="form-field">
+        <label for="hours-input">服務時間</label>
+        <input id="hours-input" name="hours" maxlength="80">
+      </div>
+      <div class="form-field">
+        <label for="scope-input">可以詢問什麼</label>
+        <input id="scope-input" name="scope" maxlength="80">
+      </div>
+      <p class="form-error" id="form-error" role="alert"
+        aria-live="assertive"></p>
+      <div class="dialog-actions">
+        <button class="secondary-button" type="button" data-action="close">
+          取消
+        </button>
+        <button class="primary-button" type="submit">
+          儲存設定示意
+        </button>
+      </div>
+    </form>
+  </template>
+
+  <script>
+    'use strict';
+
+    const state = {
+      windowConfigured: true,
+      theme: 'system',
+      companyName: '範例工程公司',
+      showLogo: true,
+      contact: {
+        title: '資訊管理窗口',
+        name: '示範窗口',
+        phone: '(02) 0000-0000 分機 101',
+        tel: '+886200000000;ext=101',
+        email: 'helpdesk@example.test',
+        hours: '週一至週五 09:00–17:00',
+        scope: '帳號開通、專案權限與登入問題',
+      },
+    };
+
+    const dialog = document.querySelector('#content-dialog');
+    const dialogTitle = document.querySelector('#dialog-title');
+    const dialogBody = document.querySelector('#dialog-body');
+    let previousFocus = null;
+
+    function addText(parent, tag, value) {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      parent.append(node);
+      return node;
+    }
+
+    function addContactLine(parent, label, value, href) {
+      const line = document.createElement('div');
+      line.className = 'contact-line';
+      addText(line, 'strong', label);
+      if (href) {
+        const link = document.createElement('a');
+        link.href = href;
+        link.textContent = value;
+        line.append(link);
+      } else {
+        addText(line, 'span', value);
+      }
+      parent.append(line);
+    }
+
+    function renderWelcome() {
+      document.documentElement.dataset.theme = state.theme;
+      document.querySelector('#company-name').textContent = state.companyName;
+      document.querySelector('.logo-mark').hidden = !state.showLogo;
+      const intro = document.querySelector('#contact-intro');
+      const content = document.querySelector('#contact-content');
+      const actions = document.querySelector('#welcome-actions');
+      intro.textContent = state.windowConfigured
+        ? '需要開通專案或功能時，可以聯絡負責窗口。'
+        : '公司尚未提供聯絡窗口，請詢問提供你帳號的人。';
+      content.replaceChildren();
+      actions.replaceChildren();
+
+      if (state.windowConfigured && state.contact) {
+        const fields = document.createElement('dl');
+        fields.className = 'contact-fields';
+        const rows = [
+          ['窗口', [state.contact.title, state.contact.name]
+            .filter(Boolean).join(' · ')],
+          ['可以詢問', state.contact.scope],
+          ['服務時間', state.contact.hours],
+          ['電話', state.contact.phone],
+          ['共用信箱', state.contact.email],
+        ];
+        for (const [label, value] of rows) {
+          if (!value) continue;
+          const row = document.createElement('div');
+          addText(row, 'dt', label);
+          addText(row, 'dd', value);
+          fields.append(row);
+        }
+        content.append(fields);
+        const contactButton = addText(
+          actions, 'button', '聯絡公司窗口');
+        contactButton.className = 'primary-button';
+        contactButton.type = 'button';
+        contactButton.dataset.action = 'contact';
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'empty-contact';
+        addText(empty, 'p', '目前沒有設定聯絡窗口。');
+        content.append(empty);
+        const askButton = addText(actions, 'button', '找提供帳號的人');
+        askButton.className = 'primary-button';
+        askButton.type = 'button';
+        askButton.dataset.action = 'no-contact';
+      }
+    }
+
+    function openDialog(title, contentNode) {
+      previousFocus = document.activeElement;
+      dialogTitle.textContent = title;
+      dialogBody.replaceChildren(contentNode);
+      dialog.showModal();
+      dialogTitle.focus();
+    }
+
+    function showTemplate(title, templateId) {
+      const fragment = document.querySelector(`#${templateId}`)
+        .content.cloneNode(true);
+      openDialog(title, fragment);
+    }
+
+    function showContact() {
+      if (!state.windowConfigured || !state.contact) {
+        showTemplate('還沒有聯絡窗口', 'no-contact-content');
+        return;
+      }
+      const section = document.createElement('section');
+      addText(section, 'p', '以下是目前設定的公司窗口資訊。');
+      const contactName = [state.contact.title, state.contact.name]
+        .filter(Boolean).join(' · ');
+      addContactLine(section, '窗口', contactName);
+      addContactLine(section, '可以詢問', state.contact.scope);
+      addContactLine(section, '服務時間', state.contact.hours);
+      if (state.contact.phone) {
+        addContactLine(section, '電話', state.contact.phone,
+          state.contact.tel ? `tel:${state.contact.tel}` : undefined);
+      }
+      if (state.contact.email) {
+        addContactLine(section, '共用信箱', state.contact.email,
+          `mailto:${encodeURIComponent(state.contact.email)}`);
+      }
+      openDialog('聯絡公司窗口', section);
+    }
+
+    function openAdmin() {
+      const fragment = document.querySelector('#admin-content')
+        .content.cloneNode(true);
+      openDialog('管理員設定示意', fragment);
+      const form = dialogBody.querySelector('#admin-form');
+      form.elements.company.value = state.companyName;
+      form.elements.logo.checked = state.showLogo;
+      const contact = state.contact || {};
+      form.elements.title.value = contact.title || '';
+      form.elements.name.value = contact.name || '';
+      form.elements.phone.value = contact.phone || '';
+      form.elements.tel.value = contact.tel || '';
+      form.elements.email.value = contact.email || '';
+      form.elements.hours.value = contact.hours || '';
+      form.elements.scope.value = contact.scope || '';
+    }
+
+    function syncPressed(selector, key, value) {
+      document.querySelectorAll(selector).forEach((button) => {
+        const pressed = button.dataset[key] === value;
+        button.setAttribute('aria-pressed', String(pressed));
+      });
+    }
+
+    document.addEventListener('click', (event) => {
+      const selector =
+        '[data-action], [data-panel], [data-window], [data-theme-choice]';
+      const target = event.target.closest(selector);
+      if (!target) return;
+      if (target.matches('[data-window]')) {
+        state.windowConfigured = target.dataset.window === 'configured';
+        syncPressed('[data-window]', 'window', target.dataset.window);
+        renderWelcome();
+        return;
+      }
+      if (target.matches('[data-theme-choice]')) {
+        state.theme = target.dataset.themeChoice;
+        syncPressed('[data-theme-choice]', 'themeChoice', state.theme);
+        renderWelcome();
+        return;
+      }
+      if (target.matches('[data-panel]')) {
+        event.preventDefault();
+        const panels = {
+          manual: ['操作手冊', 'manual-content'],
+          faq: ['常見問題', 'faq-content'],
+          support: ['支援資訊', null],
+        };
+        const [title, template] = panels[target.dataset.panel];
+        if (template) showTemplate(title, template);
+        else showContact();
+        return;
+      }
+      const action = target.dataset.action;
+      if (action === 'admin') openAdmin();
+      if (action === 'contact') showContact();
+      if (action === 'no-contact') {
+        showTemplate('聯絡提供帳號的人', 'no-contact-content');
+      }
+      if (action === 'close') dialog.close();
+    });
+
+    document.addEventListener('submit', (event) => {
+      if (event.target.id !== 'admin-form') return;
+      event.preventDefault();
+      const form = event.target;
+      const title = form.elements.title.value.trim();
+      const phone = form.elements.phone.value.trim();
+      const email = form.elements.email.value.trim();
+      const titleError = dialogBody.querySelector('#title-error');
+      const error = dialogBody.querySelector('#form-error');
+      if (!title) {
+        titleError.textContent = '請填寫窗口名稱。';
+        titleError.hidden = false;
+        form.elements.title.setAttribute('aria-invalid', 'true');
+        form.elements.title.setAttribute('aria-describedby', 'title-error');
+        form.elements.title.focus();
+        return;
+      }
+      if (!phone && !email) {
+        error.textContent = '電話或共用信箱至少填一項。';
+        form.elements.phone.setAttribute('aria-invalid', 'true');
+        form.elements.phone.setAttribute('aria-describedby', 'form-error');
+        form.elements.email.setAttribute('aria-invalid', 'true');
+        form.elements.email.setAttribute('aria-describedby', 'form-error');
+        form.elements.phone.focus();
+        return;
+      }
+      if (email && !form.elements.email.validity.valid) {
+        error.textContent = '請輸入有效的共用信箱。';
+        form.elements.email.setAttribute('aria-invalid', 'true');
+        form.elements.email.setAttribute('aria-describedby', 'form-error');
+        form.elements.email.focus();
+        return;
+      }
+      state.companyName = form.elements.company.value.trim()
+        || '範例工程公司';
+      state.showLogo = form.elements.logo.checked;
+      state.contact = {
+        title,
+        name: form.elements.name.value.trim(),
+        phone,
+        tel: form.elements.tel.value.trim(),
+        email,
+        hours: form.elements.hours.value.trim(),
+        scope: form.elements.scope.value.trim(),
+      };
+      state.windowConfigured = true;
+      syncPressed('[data-window]', 'window', 'configured');
+      renderWelcome();
+      dialog.close();
+    });
+
+    document.addEventListener('input', (event) => {
+      if (!event.target.matches('#admin-form input')) return;
+      event.target.removeAttribute('aria-invalid');
+      event.target.removeAttribute('aria-describedby');
+      const error = dialogBody.querySelector('#form-error');
+      if (error) error.textContent = '';
+      if (event.target.name === 'title') {
+        const titleError = dialogBody.querySelector('#title-error');
+        titleError.textContent = '';
+        titleError.hidden = true;
+      }
+    });
+
+    dialog.addEventListener('close', () => {
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    });
+
+    renderWelcome();
+  </script>
+</body>
+</html>
