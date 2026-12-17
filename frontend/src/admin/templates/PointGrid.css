@@ -322,3 +322,11 @@
     font-size: 16px;
   }
 }
+/* 觸控裝置（含寬螢幕平板）輸入欄也用 16px，避免 iOS 聚焦時自動放大。 */
+@media (pointer: coarse) {
+  .point-grid input,
+  .point-grid select,
+  .point-grid tbody textarea {
+    font-size: 16px;
+  }
+}

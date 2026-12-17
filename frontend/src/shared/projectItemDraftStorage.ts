@@ -88,7 +88,7 @@ function removeKey(key: string): boolean {
 const clearListeners = new Set<() => void>()
 
 /**
- * 訂閱「全部草稿被清除」（登出、登入逾時）；回傳取消訂閱函式。
+ * 訂閱「全部草稿被清除」（登出）；回傳取消訂閱函式。
  * 編輯頁收到後必須停止寫入，否則卸載時的暫存會把剛清掉的草稿寫回。
  */
 export function onProjectItemDraftsCleared(listener: () => void): () => void {
