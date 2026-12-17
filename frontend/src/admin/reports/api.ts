@@ -20,6 +20,8 @@ export interface ReportPreviewPhoto {
   id: string
   overview: boolean
   point_ids: string[]
+  /** 有填才顯示；收錄選擇由獨立的 evidence_caption 決定。 */
+  caption: string | null
   thumbnail_url: string
   image_url: string
 }
@@ -77,6 +79,7 @@ export interface ReportSelectionEntry {
     | 'result'
     | 'measurement'
     | 'evidence'
+    | 'evidence_caption'
   source_record_id: string
   selected: boolean
 }

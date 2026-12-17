@@ -27,6 +27,7 @@ server {
         # 單層代理覆寫來自用戶端的值，避免偽造來源 IP。
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 60s;
+        # 報告產製含 PDF 轉換（最多 60 秒）與 DOCX 組裝，預留 180 秒。
+        proxy_read_timeout 180s;
     }
 }

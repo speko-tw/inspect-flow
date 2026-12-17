@@ -40,6 +40,7 @@ export function isReportPhoto(
  */
 export function buildSelections(
   items: ReportPreviewItem[],
+  excludedCaptionIds: ReadonlySet<string> = new Set(),
 ): ReportSelectionEntry[] {
   const entries: ReportSelectionEntry[] = []
   const add = (
@@ -58,7 +59,13 @@ export function buildSelections(
       }
     }
     for (const photo of item.photos) {
-      if (isReportPhoto(item, photo)) add('evidence', photo.id)
+      if (isReportPhoto(item, photo)) {
+        add('evidence', photo.id)
+        // RPT-R03：註記預設收錄，明確排除時仍保留照片本身。
+        if (!excludedCaptionIds.has(photo.id)) {
+          add('evidence_caption', photo.id)
+        }
+      }
     }
   }
   return entries
