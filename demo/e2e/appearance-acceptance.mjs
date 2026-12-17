@@ -330,7 +330,7 @@ try {
       )
       await capture(page, `settings-${theme}-${size}`)
       await page.goto(`${base}/projects`)
-      await page.getByRole('heading', { name: '專案', exact: true }).waitFor()
+      await page.getByRole('heading', { name: '我的專案', exact: true }).waitFor()
       await page.locator('.app-header').waitFor()
       await capture(page, `projects-${theme}-${size}`)
     }

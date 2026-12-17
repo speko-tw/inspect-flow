@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 import { demoBaseUrl } from "./base-url.mjs";
 
 const base = demoBaseUrl();
 const output = process.env.DEMO_SCREENSHOTS_DIR ?? "/private/tmp/931-shots-r1";
+const work = process.env.DEMO_WORK_DIR ?? "/private/tmp/inspectflow-demo-e2e";
+const seed = JSON.parse(
+  await readFile(path.join(work, "seed-result.json"), "utf8"),
+);
 const roles = [
   [
     "admin",
@@ -20,8 +24,14 @@ const roles = [
   ["demo-field-b", "DemoFieldB2026", "/tasks", ["我的任務", "我的專案"], false],
   ["demo-template-manager", "DemoTemplate2026", "/templates", ["範本"], false],
   ["demo-template-delegate", "DemoDelegate2026", "/accounts", ["人員與公司"], false],
-  ["demo-consultant", "DemoConsultant2026", "/projects", ["我的專案"], false],
-  ["demo-no-access", "DemoNoAccess2026", "/settings", [], false],
+  [
+    "demo-consultant",
+    "DemoConsultant2026",
+    `/projects/${seed.projects.B}/progress`,
+    ["我的專案"],
+    false,
+  ],
+  ["demo-no-access", "DemoNoAccess2026", "/welcome", [], false],
 ];
 const browser = await chromium.launch({
   channel: "chrome",

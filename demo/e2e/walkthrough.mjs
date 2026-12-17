@@ -108,7 +108,11 @@ try {
   await page.getByRole('heading', { name: '全部專案', exact: true }).waitFor()
   await assertDashboard(page)
   await saveScreenshot('04-dashboard-progress.png')
-  await page.getByRole('tab', { name: '工程師工作量' }).click()
+  const workloadFilter = page
+    .getByRole('group', { name: '全部專案查看範圍' })
+    .getByRole('button', { name: '工程師工作量' })
+  await workloadFilter.click()
+  assert.equal(await workloadFilter.getAttribute('aria-pressed'), 'true')
   await page.getByText('吳怡君').waitFor()
   await saveScreenshot('05-dashboard-workload.png')
 
@@ -125,7 +129,11 @@ try {
 
 async function assertDashboard(currentPage) {
   await currentPage.getByText('已完成').first().waitFor()
-  await currentPage.getByRole('tab', { name: '專案進度' }).waitFor()
+  const progressFilter = currentPage
+    .getByRole('group', { name: '全部專案查看範圍' })
+    .getByRole('button', { name: '專案進度' })
+  await progressFilter.waitFor()
+  assert.equal(await progressFilter.getAttribute('aria-pressed'), 'true')
   assert.ok(result.tasks.B_completed)
   assert.ok(result.tasks.B_walkthrough)
   const dashboard = await currentPage.locator('main').innerText()

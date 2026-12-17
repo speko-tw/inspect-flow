@@ -125,11 +125,11 @@ try {
   await page.waitForURL('**/roles/new')
   await page.reload()
   await page.getByLabel('角色名稱').fill('網址驗收角色')
-  await page.getByRole('button', { name: '建立角色', exact: true }).click()
+  await page.getByRole('button', { name: '新增角色', exact: true }).click()
   await heading('網址驗收角色')
   const rolePath = new URL(page.url()).pathname
   assert.match(rolePath, /^\/roles\/[a-f0-9-]+$/)
-  await page.getByText('已建立角色「網址驗收角色」。').waitFor()
+  await page.getByText('已新增角色「網址驗收角色」。').waitFor()
   await page.goBack()
   await page.waitForURL('**/roles')
   await page.goForward()
@@ -137,7 +137,7 @@ try {
   await heading('網址驗收角色')
   await page.reload()
   await heading('網址驗收角色')
-  assert.equal(await page.getByText('已建立角色「網址驗收角色」。')
+  assert.equal(await page.getByText('已新增角色「網址驗收角色」。')
     .count(), 0)
   await page.getByRole('link', { name: '修改角色', exact: true }).click()
   await page.waitForURL(`**${rolePath}/edit`)
@@ -166,9 +166,9 @@ try {
   await page.goForward()
   await page.waitForURL(`**${companyPath}`)
   await heading('網址驗收公司')
-  await page.getByRole('button', { name: '修改公司名稱' }).click()
-  await page.getByLabel('公司名稱', { exact: true }).fill('網址驗收公司已改名')
-  await page.getByRole('button', { name: '儲存公司名稱' }).click()
+  await page.getByRole('button', { name: '修改基本資料' }).click()
+  await page.getByLabel('簡稱', { exact: true }).fill('網址驗收公司已改名')
+  await page.getByRole('button', { name: '儲存基本資料' }).click()
   await heading('網址驗收公司已改名')
   await page.getByRole('button', { name: '停用公司', exact: true }).click()
   await page.getByRole('button', { name: '確認停用公司' }).waitFor()
@@ -219,8 +219,12 @@ try {
     ]) {
       await visit(url, title)
       if (url.endsWith('/new') || url.endsWith('/edit')) {
-        await page.getByLabel(name.startsWith('role') ? '角色名稱' : '公司名稱')
-          .waitFor()
+        const label = name.startsWith('role')
+          ? '角色名稱'
+          : name === 'company-edit'
+            ? '簡稱'
+            : '公司名稱'
+        await page.getByLabel(label).waitFor()
       }
       await capture(name, theme, width)
     }
@@ -235,9 +239,9 @@ try {
     await visit('/roles/new', '新增角色')
     const createdName = `成功驗收角色${width}`
     await page.getByLabel('角色名稱').fill(createdName)
-    await page.getByRole('button', { name: '建立角色', exact: true }).click()
+    await page.getByRole('button', { name: '新增角色', exact: true }).click()
     await heading(createdName)
-    await page.getByText(`已建立角色「${createdName}」。`).waitFor()
+    await page.getByText(`已新增角色「${createdName}」。`).waitFor()
     await capture('role-created-success', theme, width)
     const createdPath = new URL(page.url()).pathname
     await page.getByRole('link', { name: '修改角色', exact: true }).click()
@@ -254,11 +258,11 @@ try {
     await page.getByText('角色名稱已被使用（不分大小寫）。').waitFor()
     await capture('role-name-error', theme, width)
     await visit(`/roles/${externalRole.id}/edit`, `修改角色「${externalRole.name}」`)
-    await page.getByLabel('外部協作帳號可用', { exact: true }).uncheck()
+    await page.getByLabel('外部協作人員可用', { exact: true }).uncheck()
     await page.getByRole('button', { name: '儲存角色', exact: true }).click()
     await page.getByRole('button', { name: '確認修改角色' }).click()
     await page.getByText(
-      '目前有外部協作人員持有這個角色，不能取消「外部協作帳號可用」。' +
+      '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。' +
       '請先移除他們的這個角色。',
     ).waitFor()
     await capture('role-external-error', theme, width)
@@ -269,13 +273,13 @@ try {
 
     const realCompanyPath = `/companies/${companyWithUsers.id}`
     await visit(realCompanyPath, companyWithUsers.name)
-    await page.getByRole('button', { name: '修改公司名稱' }).click()
+    await page.getByRole('button', { name: '修改基本資料' }).click()
     assert.equal(await page.getByRole('button', {
       name: '停用公司', exact: true,
     }).isDisabled(), true)
     await capture('company-renaming', theme, width)
     await page.getByRole('button', { name: '取消', exact: true }).click()
-    const rename = page.getByRole('button', { name: '修改公司名稱' })
+    const rename = page.getByRole('button', { name: '修改基本資料' })
     assert.equal(await rename.evaluate(
       (el) => el === document.activeElement,
     ), true)
