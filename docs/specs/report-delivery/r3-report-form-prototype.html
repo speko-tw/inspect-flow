@@ -2019,7 +2019,7 @@
 
       function mkReport(id, no, ids, o = {}) {
         const defs = defaultsFor(ids, no)
-        return {
+        const report = {
           id,
           items: ids,
           cnt: sum(ids),
@@ -2037,6 +2037,11 @@
           justDone: false,
           ...o.rest,
         }
+        // 預覽保留產生當下的計數，避免範圍變更改寫舊快照。
+        report.preview = report.hasPreview
+          ? { cnt: { ...report.cnt }, at: report.previewAt }
+          : null
+        return report
       }
 
       function seed() {
@@ -2243,6 +2248,34 @@
         setTimeout(() => finishGen(id, mode), 4500)
       }
 
+      /* 背景工作只更新相關列表／詳情，避免中斷其他頁的輸入。 */
+      function refreshReport(id, options = {}) {
+        const route = parse()
+        if (route.v === 'list') {
+          $('#main').innerHTML = projHead('reports') + viewList()
+          return true
+        }
+        if (route.v === 'detail' && route.id === id) {
+          render(options)
+          return true
+        }
+        return false
+      }
+
+      /* 自身表單只恢復到期主鈕，保留輸入節點與組字中的焦點。 */
+      function refreshBusyForm(id) {
+        const route = parse()
+        if (route.v !== 'form' || route.id !== id) return
+        const r = rep(id)
+        const primary = $('.formbar .btn-primary')
+        if (!r || !primary) return
+        const label = r.hasPreview ? '儲存並重新產生' : '產生報告'
+        primary.outerHTML = busyOrBtn(id, label, 'genForm')
+        $$('#main [data-alert="busy"]').forEach((alert) => {
+          if (alert.querySelector(`[data-cd="${id}"]`)) alert.remove()
+        })
+      }
+
       function finishGen(id, mode) {
         const r = rep(id)
         if (!r || r.status !== 'generating') return
@@ -2256,11 +2289,12 @@
           r.staleWhy = []
           r.lastFail = null
           r.previewAt = at
+          // 新預覽另存計數快照，不與可變的報告計數共用物件。
+          r.preview = { cnt: { ...r.cnt }, at }
           r.justDone = true
           att.res = 'ok'
           r.upd = at
-          render()
-          announce('預覽已產生，可以下載')
+
         } else {
           r.status = r.hasPreview ? 'ready' : 'draft'
           if (r.hasPreview) {
@@ -2274,9 +2308,9 @@
           att.kind = mode
           r.lastFail = { kind: mode, at, attId: att.id, photos: [] }
           r.upd = at
-          render({ alert: true })
-          announce('產生失敗')
         }
+        if (refreshReport(id, mode === 'ok' ? {} : { alert: true }))
+          announce(mode === 'ok' ? '預覽已產生，可以下載' : '產生失敗')
       }
 
       /* 每 0.5 秒更新倒數與已等秒數；不重畫整頁，避免搶走焦點。 */
@@ -2286,14 +2320,16 @@
         S.reports.filter((r) => r.status === 'generating'
           && r.genStart && now - r.genStart >= 90000)
           .forEach((r) => finishGen(r.id, 'lease_expired'))
-        let again = false
+        const expired = []
         Object.entries(S.busy).forEach(([id, until]) => {
           if (until <= now) {
             delete S.busy[id]
-            again = true
+            expired.push(id)
           }
         })
-        if (again) return render()
+        expired.forEach((id) => {
+          if (!refreshReport(id)) refreshBusyForm(id)
+        })
         $$('[data-cd]').forEach((n) => {
           const until = S.busy[n.dataset.cd]
           if (until) n.textContent = Math.max(1, Math.ceil((until - now) / 1000))
@@ -2964,13 +3000,17 @@
 
         if (bz && !fail && !stale) banner += busyAlert(id)
 
+        const previewCount = r.preview?.cnt
         const dl = r.hasPreview
           ? `<section class="panel" aria-labelledby="h-prev">
               <h2 id="h-prev">預覽檔</h2>
               <div class="prevgrid">
                 ${paper(r, r.stale)}
                 <div class="stack" style="--stack:var(--space-3)">
-                  <p>${r.stale ? `${badge('warning', '▲ 舊預覽')} ` : ''}產生時間 <span class="num">${esc(r.previewAt)}</span>・${r.cnt.items} 個查核項目、${r.cnt.photos} 張照片</p>
+                  <p>${r.stale ? `${badge('warning', '▲ 舊預覽')} ` : ''}產生時間
+                    <span class="num">${esc(r.previewAt)}</span>・
+                    ${previewCount.items} 個查核項目、
+                    ${previewCount.photos} 張照片</p>
                   <div class="btnrow start">
                     <div class="download-action">${
                       B('', '下載 PDF 預覽', da('dl', { id, k: 'PDF' }))
@@ -3023,7 +3063,13 @@
                 .map((a) => {
                   const res =
                     a.res === 'ok' ? badge('success', '成功') : a.res === 'run' ? badge('info', '進行中') : badge('danger', '失敗')
-                  const why = a.res === 'fail' ? ({ photo: '照片檔案找不到', changed: '產生期間查核資料被修改', pdf: 'PDF 轉換失敗' })[a.kind] : ''
+                  const whyMap = {
+                    photo: '照片檔案找不到',
+                    changed: '產生期間查核資料被修改',
+                    pdf: 'PDF 轉換失敗',
+                    lease_expired: '產生超過 90 秒被系統停止',
+                  }
+                  const why = a.res === 'fail' ? whyMap[a.kind] : ''
                   return `<li><span class="when">${esc(a.at)}</span><span class="what">第 ${a.n} 次 ${res} <span class="muted small">${a.id}${why ? '・' + why : ''}</span></span></li>`
                 })
                 .join('')}</ul></details></section>`
