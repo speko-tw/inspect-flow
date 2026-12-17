@@ -180,6 +180,7 @@
       margin-bottom: var(--space-8);
     }
     .logo-mark { width: 40px; height: 40px; flex: none; }
+    .logo-mark[hidden] { display: none; }
     .brand-copy { min-width: 0; }
     .brand-copy strong { display: block; font-size: 16px; }
     .brand-copy span { color: var(--text-secondary); font-size: 13px; }
@@ -652,7 +653,8 @@
     function renderWelcome() {
       document.documentElement.dataset.theme = state.theme;
       document.querySelector('#company-name').textContent = state.companyName;
-      document.querySelector('.logo-mark').hidden = !state.showLogo;
+      document.querySelector('.logo-mark').toggleAttribute(
+        'hidden', !state.showLogo);
       const intro = document.querySelector('#contact-intro');
       const content = document.querySelector('#contact-content');
       const actions = document.querySelector('#welcome-actions');
