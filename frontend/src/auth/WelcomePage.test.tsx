@@ -1,0 +1,241 @@
+// 無權限歡迎頁（#1155、SUP-AC38～AC40）。只用示範資料。
+
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  FULL_PROFILE_BODY,
+  GENERIC_PROFILE_BODY,
+  stubSupportBackend,
+} from '../testing/supportBackend'
+import WelcomePage from './WelcomePage'
+
+function LocationProbe() {
+  const location = useLocation()
+  return (
+    <p data-testid="probe">
+      {location.pathname}|{JSON.stringify(location.state)}
+    </p>
+  )
+}
+
+async function renderWelcome() {
+  await act(async () => {
+    render(
+      <MemoryRouter initialEntries={['/welcome']}>
+        <Routes>
+          <Route element={<WelcomePage />} path="/welcome" />
+          <Route element={<LocationProbe />} path="/support/*" />
+        </Routes>
+      </MemoryRouter>,
+    )
+  })
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('SUP-AC38：有設定窗口', () => {
+  it('顯示識別、說明與兩位窗口的欄位；電話與信箱是連結', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: '先確認你的帳號可以使用哪些功能',
+      }),
+    ).toBeVisible()
+    expect(screen.getByText('示範公司')).toBeVisible()
+    expect(screen.getByText('InspectFlow 工程查核系統')).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: '你現在可以做什麼' }),
+    ).toBeVisible()
+
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel).toHaveTextContent('系統管理組')
+    expect(panel).toHaveTextContent('帳號與密碼、權限、加入專案')
+    expect(panel).toHaveTextContent('週一至週五 08:30–17:30')
+    expect(panel).toHaveTextContent('示範廠擴建工程 專案窗口')
+    expect(panel).toHaveTextContent('現場緊急狀況請直接來電')
+    // 第一位有 tel、第二位沒有：只有第一位的電話是撥號連結。
+    expect(
+      screen.getByRole('link', { name: '(02) 0000-0000 分機 101' }),
+    ).toHaveAttribute('href', 'tel:%2B886200000000%2C101')
+    expect(
+      screen.getByRole('link', { name: 'it-admin@example.test' }),
+    ).toHaveAttribute('href', 'mailto:it-admin%40example.test')
+    expect(screen.queryByRole('link', { name: /分機 205/ })).toBeNull()
+    expect(screen.getByText('(02) 0000-0000 分機 205')).toBeVisible()
+    expect(screen.getByRole('button', { name: '聯絡公司窗口' })).toBeVisible()
+    expect(screen.queryByText('目前沒有設定聯絡窗口。')).toBeNull()
+  })
+
+  it('「聯絡公司窗口」把焦點移到窗口卡', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    fireEvent.click(screen.getByRole('button', { name: '聯絡公司窗口' }))
+
+    expect(
+      screen.getByRole('complementary', { name: '聯絡窗口' }),
+    ).toHaveFocus()
+  })
+
+  it('窗口內容當純文字、不合法的 tel 與信箱不產生連結（SUP-R12）', async () => {
+    stubSupportBackend({
+      profile: {
+        ...GENERIC_PROFILE_BODY,
+        support: {
+          contacts: [
+            {
+              title: '<script>alert(1)</script>',
+              name: null,
+              scope: null,
+              phone: '0000',
+              tel: 'javascript:alert(1)',
+              email: 'not-an-email',
+              hours: null,
+              note: null,
+            },
+          ],
+        },
+      },
+    })
+    await renderWelcome()
+
+    expect(screen.getByText('<script>alert(1)</script>')).toBeVisible()
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel.querySelector('a')).toBeNull()
+    expect(panel).toHaveTextContent('not-an-email')
+  })
+})
+
+describe('SUP-AC39：沒有設定窗口', () => {
+  it('通用模式：只有產品名，窗口卡說明向提供帳號的人詢問', async () => {
+    stubSupportBackend({ profile: GENERIC_PROFILE_BODY })
+    await renderWelcome()
+
+    expect(screen.getByText('InspectFlow 工程查核系統')).toBeVisible()
+    expect(document.querySelector('.deployment-identity')).toBeNull()
+    expect(document.querySelector('img')).toBeNull()
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel).toHaveTextContent('目前沒有設定聯絡窗口。')
+    expect(panel).toHaveTextContent('請詢問提供你帳號的人')
+    expect(panel).toHaveTextContent('系統管理員')
+    expect(
+      screen.getByRole('button', { name: '找提供帳號的人' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: '聯絡公司窗口' })).toBeNull()
+  })
+
+  it('profile 失敗：頁面照常、窗口卡提示並可重新載入', async () => {
+    const backend = stubSupportBackend({ profile: 'server-error' })
+    await renderWelcome()
+
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: '先確認你的帳號可以使用哪些功能',
+      }),
+    ).toBeVisible()
+    expect(screen.getByText('暫時無法載入聯絡窗口資料。')).toBeVisible()
+    expect(screen.getByText('目前沒有設定聯絡窗口。')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    backend.set({ profile: FULL_PROFILE_BODY })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    })
+    expect(screen.getByText('系統管理組')).toBeVisible()
+    expect(screen.queryByText('暫時無法載入聯絡窗口資料。')).toBeNull()
+  })
+
+  it('載入中：顯示載入提示，尚未決定時不放主要按鈕', async () => {
+    stubSupportBackend({ profile: 'hang' })
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/welcome']}>
+          <WelcomePage />
+        </MemoryRouter>,
+      )
+    })
+
+    expect(screen.getByText('載入窗口資料中…')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '找提供帳號的人' })).toBeNull()
+  })
+})
+
+describe('SUP-AC40：Logo 與資源連結', () => {
+  it('有 Logo 與名稱：兩張 <img> 的 alt 為空，名稱以文字顯示', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    const images = Array.from(document.querySelectorAll('img'))
+    expect(images).toHaveLength(2)
+    expect(images.map((img) => img.getAttribute('alt'))).toEqual(['', ''])
+    expect(images[0].getAttribute('src')).toBe(
+      '/api/v1/deployment/logo/light?v=aaaaaaaaaaaa',
+    )
+  })
+
+  it('只有 Logo 沒有名稱：alt 取 logo_alt', async () => {
+    stubSupportBackend({
+      profile: {
+        ...GENERIC_PROFILE_BODY,
+        branding: {
+          logo: {
+            alt: '示範標誌',
+            light: { version: 'aaaaaaaaaaaa', width: 100, height: 40 },
+            dark: null,
+          },
+        },
+      },
+    })
+    await renderWelcome()
+
+    expect(screen.getByRole('img', { name: '示範標誌' })).toBeVisible()
+  })
+
+  it('Logo 載入失敗：改顯示名稱文字，不顯示錯誤', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    for (const img of Array.from(document.querySelectorAll('img'))) {
+      fireEvent.error(img)
+    }
+
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('示範公司')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('三個資源連結帶來源頁，連到手冊、Q&A、支援頁', async () => {
+    stubSupportBackend({ profile: GENERIC_PROFILE_BODY })
+    await renderWelcome()
+    const links = [
+      ['閱讀操作手冊', '/support/manual'],
+      ['查看常見問題', '/support/faq'],
+      ['開啟支援資訊', '/support'],
+    ] as const
+
+    for (const [name, path] of links) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', path)
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole('link', { name: '閱讀操作手冊' }))
+    })
+    expect(screen.getByTestId('probe')).toHaveTextContent(
+      '/support/manual|{"from":"/welcome"}',
+    )
+  })
+
+  it('只讀公開 profile，不請求任何專案或公司資料（SUP-R47）', async () => {
+    const backend = stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    expect(backend.requested).toEqual(['/api/v1/deployment/profile'])
+  })
+})
