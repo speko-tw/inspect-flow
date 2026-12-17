@@ -237,7 +237,7 @@ try {
 
   await signIn('demo-office', 'DemoOffice2026', '/projects')
   await openMyProjects()
-  const officeProject = page.locator('article').filter({
+  const officeProject = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
   await officeProject.getByRole('link', { name: '開啟專案' }).waitFor()
@@ -307,7 +307,7 @@ try {
 
   await signIn('demo-consultant', 'DemoConsultant2026', consultantLanding)
   await openMyProjects()
-  const consultantProject = page.locator('article').filter({
+  const consultantProject = page.getByRole('row').filter({
     hasText: '示範廠擴建機電工程',
   })
   await consultantProject.getByRole('link', { name: '開啟專案' }).waitFor()
@@ -316,7 +316,7 @@ try {
   })
   assert.equal(
     await page
-      .locator('article')
+      .getByRole('row')
       .filter({
         hasText: /DEMO-A|示範大樓機電工程/,
       })
@@ -336,7 +336,9 @@ try {
   )
 
   await signIn('demo-no-access', 'DemoNoAccess2026', '/welcome')
-  await page.getByText('尚未開通任何功能，請洽系統管理者').waitFor()
+  await page
+    .getByText('目前沒有可使用的頁面。請聯絡系統管理員，取得專案或管理權限。')
+    .waitFor()
   assert.equal((await api('/admin/dashboard/summary')).status, 403)
   await assertAllDenied(['/overview', '/accounts'])
 
@@ -361,19 +363,21 @@ try {
   const createdPath = new URL(page.url()).pathname
   assert.match(createdPath, /^\/accounts\/[0-9a-f-]+$/)
   const createdId = createdPath.slice('/accounts/'.length)
+  await page.getByRole('heading', { name: '管理權' }).waitFor()
   assert.equal(await page.getByRole('heading', { name: '管理權' }).count(), 1)
+  await page.getByRole('heading', { name: '參與專案與角色' }).waitFor()
   assert.equal(
     await page.getByRole('heading', { name: '參與專案與角色' }).count(),
     1,
   )
   await page.getByRole('heading', { name: '加入專案' }).waitFor()
   const project = page.getByRole('combobox', { name: '專案' })
-  await page
-    .getByRole('option', {
-      name: 'DEMO-B／示範廠擴建機電工程',
-      exact: true,
-    })
-    .waitFor()
+  const projectOption = project.getByRole('option', {
+    name: 'DEMO-B／示範廠擴建機電工程',
+    exact: true,
+  })
+  await projectOption.waitFor({ state: 'attached' })
+  assert.equal(await projectOption.count(), 1)
   await project.selectOption({
     label: 'DEMO-B／示範廠擴建機電工程',
   })
@@ -393,7 +397,18 @@ try {
   await page.getByRole('heading', { name: '臨時密碼抄下了嗎？' }).waitFor()
   await page.getByRole('button', { name: '離開此頁' }).click()
   await page.getByRole('link', { name: '林以安', exact: true }).click()
-  await page.getByText('現場工程師', { exact: true }).waitFor()
+  const projectRole = page
+    .getByRole('region', { name: '參與專案與角色' })
+    .getByRole('listitem')
+    .filter({
+      hasText: /^DEMO-B／示範廠擴建機電工程：\s*現場工程師$/,
+    })
+  await projectRole.waitFor()
+  assert.equal(await projectRole.count(), 1)
+  assert.match(
+    (await projectRole.textContent())?.trim() ?? '',
+    /^DEMO-B／示範廠擴建機電工程：\s*現場工程師$/,
+  )
   assert.equal(await page.getByText(temporaryPassword).count(), 0)
   await mkdir(screenshots, { recursive: true })
   await page.screenshot({
