@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -10,16 +12,18 @@ import { Link, useNavigate, useParams } from 'react-router'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { httpErrorMessage, isForbidden } from '../../http'
+import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage } from '../../ui/fieldErrors'
+import { FieldError } from '../../ui/Form'
 import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
+import { Notice } from '../../ui/Notice'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import {
   readProjectItemDraft,
   removeProjectItemDraft,
-  writeProjectItemDraft,
 } from '../../shared/projectItemDraftStorage'
 import { ManagementApiError } from '../api'
 import {
@@ -33,6 +37,7 @@ import { createBlankPointRow } from '../templates/pointRowIdentity'
 import { PointGrid } from '../templates/PointGrid'
 import type { CreatedItemNotice } from './createdItemNotice'
 import type { ProjectItemCreateApi } from './api'
+import { useCreateDraft } from './useCreateDraft'
 import './ProjectItemLinks.css'
 import './ProjectItemCreatePage.css'
 
@@ -45,6 +50,66 @@ const NAME_CONFLICT_MESSAGES: Readonly<Record<string, string>> = {
 }
 
 type CreateDraft = { title: string; rows: PointRow[] }
+type FocusTarget = {
+  rowId?: string
+  field?: PointCell
+  title?: boolean
+  addRow?: boolean
+}
+const TITLE_ERROR_ID = 'project-item-title-error'
+const timeFormat = new Intl.DateTimeFormat('zh-TW', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+const FIELD_NAMES: PointCell[] = [
+  'title',
+  'judgment',
+  'standard',
+  'unit',
+  'photos',
+  'instruction',
+]
+
+/**
+ * 依 UDS-R07：編輯時只處理被編輯列、被編輯欄的本地錯誤，通過本地重驗
+ * 才清除；其他列與其他欄的錯誤不動。判定改變會連帶影響標準與單位的
+ * 規則，因此一併重驗這兩欄。已被移除的列的錯誤直接丟掉。
+ */
+function clearEditedErrors(
+  errors: Record<string, string>,
+  previous: PointRow[],
+  next: PointRow[],
+): Record<string, string> {
+  const before = new Map(previous.map((row) => [row.id, row]))
+  const live = new Set(next.map((row) => row.id))
+  const result = Object.fromEntries(
+    Object.entries(errors).filter(([key]) => {
+      const rowId = key.slice(0, key.indexOf(':'))
+      return rowId === 'item' || live.has(rowId)
+    }),
+  )
+  const fresh = validatePointRows(next)
+  if (!fresh['item:rows']) delete result['item:rows']
+  for (const row of next) {
+    const old = before.get(row.id)
+    if (!old || old === row) continue
+    const edited = new Set(
+      FIELD_NAMES.filter((name) => old[name] !== row[name]),
+    )
+    if (edited.has('judgment')) {
+      edited.add('standard')
+      edited.add('unit')
+    }
+    const rowFresh = validatePointRows([row])
+    edited.forEach((name) => {
+      const key = `${row.id}:${name}`
+      if (!rowFresh[key]) delete result[key]
+    })
+  }
+  return result
+}
+
 const blankDraft = (): CreateDraft => ({
   title: '',
   rows: [createBlankPointRow()],
@@ -177,25 +242,38 @@ function ProjectItemCreateEditor({
   const [restoreDraft, setRestoreDraft] = useState<CreateDraft | null>(
     draftStartup.draft,
   )
-  const [savedAt, setSavedAt] = useState<number | null>(draftStartup.savedAt)
-  const [draftSaveError, setDraftSaveError] = useState('')
   const [titleError, setTitleError] = useState('')
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  // 伺服器 422 的錯誤留到下次送出才重驗；本地錯誤則在被編輯欄通過
+  // 重驗時清除（UDS-R07、IP-AC38）。
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const [blurErrors, setBlurErrors] = useState<Record<string, string>>({})
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [error, setError] = useState('')
+  // 欄位錯誤已把焦點交給欄位；只有沒有對應欄位的失敗才由訊息承接焦點。
+  const [errorReveal, setErrorReveal] = useState(true)
+  const [errorKey, setErrorKey] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [focusRequest, setFocusRequest] = useState<{
-    rowId?: string
-    field?: PointCell
-    title?: boolean
-    addRow?: boolean
-  } | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const focusTarget = useRef<FocusTarget | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [baseline] = useState(() => JSON.stringify(draft))
-  const dirty = JSON.stringify(draft) !== baseline
+  const rowsRef = useRef(draft.rows)
+  // 「有內容才算 dirty」：只多一列空白、或標題只有空白，不該擋離頁。
+  const dirty =
+    draft.title.trim() !== '' || filledPointRows(draft.rows).length > 0
   const leaveGuard = useUnsavedNavigationGuard(dirty)
   const itemCount = filledPointRows(draft.rows).length
+  const persistence = useCreateDraft({
+    projectId,
+    userId,
+    draft,
+    enabled: draftStatus === 'ready',
+    dirty,
+    initialSavedAt: draftStartup.savedAt,
+  })
+
+  useLayoutEffect(() => {
+    rowsRef.current = draft.rows
+  })
 
   useEffect(() => {
     if (draftStartup.removeInvalid) {
@@ -203,53 +281,38 @@ function ProjectItemCreateEditor({
     }
   }, [draftStartup.removeInvalid, projectId, userId])
 
-  useEffect(() => {
-    if (draftStatus !== 'ready' || !dirty) return
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => {
-      if (writeProjectItemDraft(projectId, userId, draft)) {
-        setSavedAt(Date.now())
-        setDraftSaveError('')
-      } else {
-        setSavedAt(null)
-        setDraftSaveError('本機暫存失敗，請保持頁面開啟。')
-      }
-      saveTimer.current = null
-    }, 450)
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = null
-    }
-  }, [draft, draftStatus, dirty, projectId, userId])
-
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-    },
-    [],
-  )
+  // 焦點請求一次性：套用後即清除，之後在別處輸入不會被拉回。
+  const requestFocus = useCallback((target: FocusTarget) => {
+    focusTarget.current = target
+    setFocusTick((tick) => tick + 1)
+  }, [])
 
   useEffect(() => {
-    if (!focusRequest) return
-    if (focusRequest.title) {
+    const target = focusTarget.current
+    if (!target) return
+    focusTarget.current = null
+    if (target.title) {
       titleRef.current?.focus()
-      return
-    }
-    if (focusRequest.addRow) {
+    } else if (target.addRow) {
       document.querySelector<HTMLElement>('[data-point-add-row]')?.focus()
-      return
-    }
-    if (focusRequest.rowId && focusRequest.field) {
+    } else if (target.rowId && target.field) {
+      const { rowId, field } = target
       document
         .querySelector<HTMLElement>(
-          `[data-point-row="${focusRequest.rowId}"][data-point-field="${focusRequest.field}"]`,
+          `[data-point-row="${rowId}"][data-point-field="${field}"]`,
         )
         ?.focus()
     }
-  }, [draft.rows, focusRequest])
+  }, [focusTick])
 
-  const localErrors = attemptedSave ? validatePointRows(draft.rows) : {}
-  const allErrors = { ...errors, ...localErrors }
+  const allErrors = useMemo(
+    () => ({
+      ...serverErrors,
+      ...blurErrors,
+      ...(attemptedSave ? validatePointRows(draft.rows) : {}),
+    }),
+    [serverErrors, blurErrors, attemptedSave, draft.rows],
+  )
 
   function chooseContinue() {
     if (!restoreDraft) return
@@ -261,87 +324,76 @@ function ProjectItemCreateEditor({
     setDraft({ ...restoreDraft, rows: restored })
     setRestoreDraft(null)
     setDraftStatus('ready')
+    requestFocus({ title: true })
   }
 
   function chooseDiscard() {
-    removeProjectItemDraft(projectId, userId)
+    persistence.discard()
     setRestoreDraft(null)
-    setSavedAt(null)
     setDraftStatus('ready')
+    requestFocus({ title: true })
   }
 
   const updateRows = useCallback((rows: PointRow[]) => {
+    const previous = rowsRef.current
     setDraft((current) => ({ ...current, rows }))
-    setErrors({})
+    setBlurErrors((current) => clearEditedErrors(current, previous, rows))
     setError('')
   }, [])
 
-  const validateRow = useCallback(
-    (row: PointRow) => {
-      if (
-        draft.rows.at(-1)?.id === row.id &&
-        filledPointRows([row]).length === 0
-      ) {
-        setErrors((current) =>
-          Object.fromEntries(
-            Object.entries(current).filter(
-              ([key]) => !key.startsWith(`${row.id}:`),
-            ),
-          ),
-        )
-        return
-      }
-      const rowErrors = validatePointRows([row])
-      setErrors((current) => ({
-        ...Object.fromEntries(
-          Object.entries(current).filter(
-            ([key]) => !key.startsWith(`${row.id}:`),
-          ),
-        ),
-        ...rowErrors,
-      }))
-    },
-    [draft.rows],
-  )
-
-  const focusGridError = useCallback((rowId: string, field: PointCell) => {
-    setFocusRequest({ rowId, field })
+  const validateRow = useCallback((row: PointRow) => {
+    const rows = rowsRef.current
+    const ownKeys = (key: string) => key.startsWith(`${row.id}:`)
+    const untouchedTail =
+      rows.at(-1)?.id === row.id && filledPointRows([row]).length === 0
+    const rowErrors = untouchedTail ? {} : validatePointRows([row])
+    setBlurErrors((current) => ({
+      ...Object.fromEntries(
+        Object.entries(current).filter(([key]) => !ownKeys(key)),
+      ),
+      ...rowErrors,
+    }))
   }, [])
+
+  const focusGridError = useCallback(
+    (rowId: string, field: PointCell) => requestFocus({ rowId, field }),
+    [requestFocus],
+  )
 
   function validateAll(): boolean {
     const nextErrors = validatePointRows(draft.rows)
-    if (!draft.title.trim()) {
-      setTitleError('請填寫查核項目名稱')
-      setFocusRequest({ title: true })
-    } else {
-      setTitleError('')
-    }
-    setErrors(nextErrors)
+    const titleOk = Boolean(draft.title.trim())
+    setTitleError(titleOk ? '' : '請填寫查核項目名稱')
+    setBlurErrors({})
     const first = Object.keys(nextErrors)[0]
-    if (first === 'item:rows') {
+    // 名稱錯誤優先：名稱空白時焦點一律留給名稱欄，不被列錯誤覆蓋。
+    if (!titleOk) {
+      requestFocus({ title: true })
+    } else if (first === 'item:rows') {
       const stripMode =
         document
           .querySelector('.point-grid')
           ?.getAttribute('data-point-mode') === 'strip'
       if (stripMode) {
-        setFocusRequest({ addRow: true })
+        requestFocus({ addRow: true })
       } else {
         const row =
           draft.rows.find(
             (candidate) => filledPointRows([candidate]).length === 0,
           ) ?? draft.rows[0]
-        if (row) setFocusRequest({ rowId: row.id, field: 'title' })
+        if (row) requestFocus({ rowId: row.id, field: 'title' })
       }
-    } else if (first && draft.title.trim()) {
+    } else if (first) {
       const [rowId, field] = first.split(':') as [string, PointCell]
-      setFocusRequest({ rowId, field })
+      requestFocus({ rowId, field })
     }
-    return Boolean(draft.title.trim()) && Object.keys(nextErrors).length === 0
+    return titleOk && Object.keys(nextErrors).length === 0
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setAttemptedSave(true)
+    setServerErrors({})
     if (!validateAll() || !guard.enter()) return
     setBusy(true)
     setError('')
@@ -354,9 +406,7 @@ function ProjectItemCreateEditor({
         instruction: '',
         inspection_points: points,
       })
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = null
-      removeProjectItemDraft(projectId, userId)
+      persistence.discard()
       const notice: CreatedItemNotice = { createdItemTitle: created.title }
       leaveGuard.allowNavigation(() =>
         navigate(`/projects/${projectId}/inspection-items/${created.id}`, {
@@ -369,7 +419,7 @@ function ProjectItemCreateEditor({
           NAME_CONFLICT_MESSAGES[caught.code ?? ''] ??
             '查核項目名稱發生衝突，請確認名稱後再試。',
         )
-        setFocusRequest({ title: true })
+        requestFocus({ title: true })
       } else if (
         caught instanceof ManagementApiError &&
         caught.status === 422 &&
@@ -381,16 +431,20 @@ function ProjectItemCreateEditor({
         )
         if (titleField) {
           setTitleError('請檢查查核項目名稱')
-          setFocusRequest({ title: true })
+          requestFocus({ title: true })
         }
-        setErrors(mapped)
+        setServerErrors(mapped)
         const first = Object.keys(mapped)[0]
         if (first && !titleField) {
           const [rowId, field] = first.split(':') as [string, PointCell]
-          setFocusRequest({ rowId, field })
+          requestFocus({ rowId, field })
         }
+        setErrorReveal(false)
+        setErrorKey((key) => key + 1)
         setError('請檢查欄位內容，修正後再建立。')
       } else {
+        setErrorReveal(true)
+        setErrorKey((key) => key + 1)
         setError(createErrorMessage(caught))
       }
     } finally {
@@ -399,111 +453,126 @@ function ProjectItemCreateEditor({
     }
   }
 
-  function manualSave() {
-    if (draftStatus !== 'ready') return
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = null
-    if (writeProjectItemDraft(projectId, userId, draft)) {
-      setSavedAt(Date.now())
-      setDraftSaveError('')
-    } else {
-      setSavedAt(null)
-      setDraftSaveError('本機暫存失敗，請保持頁面開啟。')
-    }
-  }
-
   if (!viewerPermissions.includes(EDIT_PERMISSION)) {
     return <AccessDeniedPage headingLevel={2} />
   }
 
+  const choosing = draftStatus === 'choose'
+  // UDS-R27：停用的按鈕要在旁邊說明原因，並以 aria-describedby 關聯。
+  const saveDisabledReason = persistence.suspended ? persistence.notice : ''
+  const statusText =
+    persistence.savedAt && dirty && !persistence.suspended
+      ? `草稿已暫存 ${timeFormat.format(persistence.savedAt)}`
+      : persistence.notice || '草稿只保存在本機，不會建立項目。'
+
   return (
     <section className="project-item-create" aria-label="新增專案查核項目">
-      <h1>新增專案查核項目</h1>
-      <p className="tpl-hint muted-text">
-        在本專案整理多個查核項次；完成後一次建立。範本庫仍可用於其他專案。
-      </p>
-      <form onSubmit={submit}>
-        <fieldset disabled={busy} className="project-item-create__fieldset">
-          <div className="project-item-create__title">
-            <label htmlFor="project-item-title">查核項目名稱 *</label>
-            <input
-              ref={titleRef}
-              id="project-item-title"
-              aria-label="查核項目名稱"
-              aria-invalid={Boolean(titleError)}
-              maxLength={256}
-              value={draft.title}
-              onChange={(event) => {
-                setDraft((current) => ({
-                  ...current,
-                  title: event.target.value,
-                }))
-                setTitleError('')
-                setError('')
-              }}
+      <div className="project-item-create__body" inert={choosing}>
+        <h1>新增專案查核項目</h1>
+        <p className="tpl-hint muted-text">
+          在本專案整理多個查核項次；完成後一次建立。範本庫仍可用於其他專案。
+        </p>
+        <form noValidate onSubmit={submit}>
+          <fieldset disabled={busy} className="project-item-create__fieldset">
+            <div className="project-item-create__title">
+              <label htmlFor="project-item-title">
+                查核項目名稱 <span aria-hidden="true">*</span>
+              </label>
+              <input
+                ref={titleRef}
+                id="project-item-title"
+                aria-label="查核項目名稱"
+                aria-describedby={titleError ? TITLE_ERROR_ID : undefined}
+                aria-invalid={Boolean(titleError)}
+                aria-required="true"
+                maxLength={256}
+                value={draft.title}
+                onChange={(event) => {
+                  setDraft((current) => ({
+                    ...current,
+                    title: event.target.value,
+                  }))
+                  setTitleError('')
+                  setError('')
+                }}
+              />
+              <FieldError id={TITLE_ERROR_ID}>{titleError}</FieldError>
+            </div>
+            <div className="project-item-create__notice" role="note">
+              尚未建立，資料只存在這台裝置；沒按「建立」就不會存進系統。離開頁面時仍會提醒。
+            </div>
+            <PointGrid
+              rows={draft.rows}
+              errors={allErrors}
+              onRowsChange={updateRows}
+              onBlurValidate={validateRow}
+              onFocusError={focusGridError}
             />
-            {titleError && <small role="alert">{titleError}</small>}
-          </div>
-          <div className="project-item-create__notice" role="note">
-            尚未建立，資料只存在這台裝置；沒按「建立」就不會存進系統。離開頁面時仍會提醒。
-          </div>
-          <PointGrid
-            rows={draft.rows}
-            errors={allErrors}
-            onRowsChange={updateRows}
-            onBlurValidate={validateRow}
-            onFocusError={focusGridError}
-          />
-          {error && (
-            <p role="alert" className="project-item-create__error">
-              {error}
-            </p>
-          )}
-          <div className="project-item-create__footer">
-            <div aria-live="polite">
-              {savedAt
-                ? `草稿已暫存 ${new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }).format(savedAt)}`
-                : draftSaveError || '草稿只保存在本機，不會建立項目。'}
-            </div>
-            <div>
-              <button
-                type="button"
-                onClick={manualSave}
-                disabled={draftStatus !== 'ready'}
+            {error && (
+              <Notice
+                autoReveal={errorReveal}
+                requestKey={errorKey}
+                variant="error"
               >
-                暫時保存
-              </button>
-              <button type="submit" disabled={busy || draftStatus !== 'ready'}>
-                {busy
-                  ? '正在儲存查核項目…'
-                  : `建立查核項目（${itemCount} 個項次）`}
-              </button>
-              <Link to={`/projects/${projectId}/inspection-items`}>
-                返回專案查核項目
-              </Link>
+                {error}
+              </Notice>
+            )}
+            <div className="project-item-create__footer">
+              <p
+                aria-live="polite"
+                className="project-item-create__draft-status"
+                id="project-item-draft-status"
+              >
+                {statusText}
+              </p>
+              <div>
+                <Link
+                  className="btn"
+                  to={`/projects/${projectId}/inspection-items`}
+                >
+                  返回專案查核項目
+                </Link>
+                <button
+                  type="button"
+                  aria-describedby={
+                    saveDisabledReason
+                      ? 'project-item-draft-status'
+                      : undefined
+                  }
+                  onClick={persistence.saveNow}
+                  disabled={choosing || persistence.suspended}
+                >
+                  暫時保存
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  aria-busy={busy}
+                  disabled={busy || choosing}
+                >
+                  {busy
+                    ? '正在儲存查核項目…'
+                    : `建立查核項目（${itemCount} 個項次）`}
+                </button>
+              </div>
             </div>
-          </div>
-        </fieldset>
-      </form>
+          </fieldset>
+        </form>
+      </div>
       <UnsavedLeaveBox guard={leaveGuard} />
-      {draftStatus === 'choose' && (
-        <div
-          className="project-item-create__modal"
+      {choosing && (
+        <ConfirmBox
+          cancelLabel="繼續編輯"
+          confirmLabel="捨棄草稿"
+          modal
+          onCancel={chooseContinue}
+          onConfirm={chooseDiscard}
           role="dialog"
-          aria-modal="true"
-          aria-labelledby="restore-draft-title"
+          title="找到暫存的草稿"
+          variant="danger"
         >
-          <section>
-            <h2 id="restore-draft-title">找到暫存的草稿</h2>
-            <p>草稿只保存在這台裝置。要繼續編輯，或捨棄這份草稿？</p>
-            <button type="button" onClick={chooseDiscard}>
-              捨棄
-            </button>
-            <button type="button" onClick={chooseContinue}>
-              繼續編輯
-            </button>
-          </section>
-        </div>
+          <p>草稿只保存在這台裝置。要繼續編輯，或捨棄這份草稿？</p>
+        </ConfirmBox>
       )}
     </section>
   )

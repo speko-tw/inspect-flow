@@ -5,6 +5,7 @@ import {
   filledPointRows,
   formatPointStandard,
   formatPointRowStandard,
+  looksLikeTablePaste,
   MAX_INSPECTION_POINTS,
   parseBatchRows,
   parseInspectionStandard,
@@ -218,5 +219,91 @@ describe('專案項次表格共用列核心', () => {
       }),
     )
     expect(validatePointRows(rows)['item:rows']).toBe('最多可建立 200 個項次')
+  })
+
+  it('裸「標準值 ± 誤差」是 range／tolerance，「= 標準值 ± 誤差」才是等於', () => {
+    expect(parseInspectionStandard('10 ± 0.5', 'mm')).toEqual({
+      value: '10',
+      condition: 'range',
+      unit: 'mm',
+      tolerance: '0.5',
+      range_form: 'tolerance',
+      lower_bound: null,
+      upper_bound: null,
+    })
+    expect(parseInspectionStandard('= 10 ± 0.5', 'mm')).toEqual({
+      value: '10',
+      condition: '=',
+      unit: 'mm',
+      tolerance: '0.5',
+    })
+    // 預覽與範本編輯器一致：tolerance 範圍不會被當成區間印成 null 到 null。
+    expect(
+      formatPointRowStandard({
+        ...blankPointRow('tolerance-preview'),
+        judgment: 'numeric',
+        standard: '10 ± 0.5',
+        unit: 'mm',
+      }),
+    ).toBe('→ 10 ± 0.5 mm')
+  })
+
+  it.each([
+    ['≥ 0.5', 'MPa', '≥ 0.5 MPa'],
+    ['5～10', 'cm', '5～10 cm'],
+    ['10 ± 0.5', 'mm', '10 ± 0.5 mm'],
+    ['= 10 ± 0.5', 'mm', '＝ 10 ± 0.5 mm'],
+  ])(
+    '四種條件 %s 轉成項次後格式化再解析仍得到同一標準',
+    (raw, unit, shown) => {
+      const row = {
+        ...blankPointRow('roundtrip'),
+        title: '往返',
+        judgment: 'numeric' as const,
+        standard: raw,
+        unit,
+      }
+      const point = rowToPoint(row, 1)
+      const formatted = formatPointStandard(point)
+      expect(formatted).toBe(shown)
+      const reparsed = parseInspectionStandard(formatted, unit)
+      expect(reparsed).toEqual(parseInspectionStandard(raw, unit))
+      expect(point.numeric_standard).toMatchObject(reparsed ?? {})
+    },
+  )
+
+  it('數值判定在本地就要求單位，貼上預覽同樣標為需修正', () => {
+    const row = {
+      ...blankPointRow('unit-row'),
+      title: '壓力',
+      judgment: 'numeric' as const,
+      standard: '≥ 0.5',
+    }
+    expect(validatePointRows([row])['unit-row:unit']).toBe(
+      '數值判定請輸入單位',
+    )
+    expect(
+      validatePointRows([{ ...row, unit: 'MPa' }])['unit-row:unit'],
+    ).toBeUndefined()
+    const parsed = parseBatchRows('壓力\t數值\t≥ 0.5\t\t1\t')
+    expect(parsed.issues).toContainEqual(
+      expect.objectContaining({
+        field: 'unit',
+        severity: 'error',
+        message: '數值判定請輸入單位',
+      }),
+    )
+  })
+
+  it.each([
+    ['單格文字', '管路無滲漏', false],
+    ['只含逗號的一行字', '壓力, 0.5, MPa', false],
+    ['含 Tab 的一行', '名稱\t文字\t無滲漏', true],
+    ['兩行', '第一列\n第二列', true],
+    ['兩行（CRLF）', '第一列\r\n第二列\r\n', true],
+    ['單行加結尾換行', '複製單列\n', false],
+    ['空字串', '', false],
+  ])('貼上攔截判斷：%s', (_label, text, expected) => {
+    expect(looksLikeTablePaste(text)).toBe(expected)
   })
 })

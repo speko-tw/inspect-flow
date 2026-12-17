@@ -498,6 +498,12 @@
     "excerpt": "<p ref={actionErrorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
   },
   {
+    "file": "admin/projectItems/ProjectItemCreatePage.tsx",
+    "signature": "ed35b0f3",
+    "reason": "草稿暫存狀態列：持續顯示的本機暫存狀態與停用原因（UDS-R27），不是操作結果；以 aria-live=polite 播報暫存時間，不搶焦點（IP-R35）",
+    "excerpt": "<p aria-live=\"polite\" className=\"project-item-create__draft-status\" id=\"project-item-draft-status\" > {statusText} </p>"
+  },
+  {
     "file": "admin/projectItems/ProjectItemLinks.tsx",
     "signature": "fc664eaf",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",

@@ -88,25 +88,25 @@ export function parseInspectionStandard(
   )
   if (match) {
     const condition = match[1] === '≥' ? '>=' : match[1] === '≤' ? '<=' : '='
-    const numeric = match[2]
-    const tolerance = match[3] ?? null
-    if (condition === '=') {
-      return {
-        value: numeric,
-        condition,
-        unit: suffix,
-        tolerance,
-      }
+    return {
+      value: match[2],
+      condition,
+      unit: suffix,
+      tolerance: match[3] ?? null,
     }
-    return { value: numeric, condition, unit: suffix, tolerance }
   }
+  // TPL-R13：沒有比較符號的「標準值 ± 誤差」是 range／tolerance，
+  // 與範本編輯器一致；要表示「等於」且帶誤差須明寫 `= 標準值 ± 誤差`。
   match = value.match(/^(-?\d+(?:\.\d+)?)\s*±\s*(\d+(?:\.\d+)?)$/)
   if (match) {
     return {
       value: match[1],
-      condition: '=',
+      condition: 'range',
       unit: suffix,
       tolerance: match[2],
+      range_form: 'tolerance',
+      lower_bound: null,
+      upper_bound: null,
     }
   }
   match = value.match(/^(-?\d+(?:\.\d+)?)\s*～\s*(-?\d+(?:\.\d+)?)$/)
@@ -124,7 +124,10 @@ export function parseInspectionStandard(
   return null
 }
 
-/** 依既有標準格式輸出可逆文法，供建立 API payload 使用。 */
+/**
+ * 以共用的 `inspectionStandard` 格式器輸出標準文字，供往返比對解析結果。
+ * 這只是顯示用格式，不是送進建立 API 的內容。
+ */
 export function formatPointStandard(point: InspectionPoint): string {
   return formatInspectionStandard(point)
 }
@@ -134,11 +137,7 @@ export function formatPointRowStandard(row: PointRow): string {
   const standard = parseInspectionStandard(row.standard, row.unit)
   if (!standard) return '數值格式需修正'
   const unit = standard.unit ? ` ${standard.unit}` : ''
-  if (
-    standard.condition === 'range' &&
-    standard.lower_bound !== undefined &&
-    standard.upper_bound !== undefined
-  ) {
+  if (standard.condition === 'range' && standard.range_form === 'interval') {
     return `→ ${standard.lower_bound} 到 ${standard.upper_bound}${unit}`
   }
   if (standard.condition === '>=') return `→ ${standard.value} 以上${unit}`
@@ -258,6 +257,15 @@ function judgment(value: string): PointJudgment {
   return ''
 }
 
+/**
+ * 判斷貼上的文字是否像表格資料（IP-R35）：含 Tab，或去掉尾端換行後
+ * 至少兩行。單格文字、只含逗號的一行字不攔截，交還給輸入欄原生貼上。
+ */
+export function looksLikeTablePaste(text: string): boolean {
+  if (text.includes('\t')) return true
+  return text.replace(/[\r\n]+$/, '').split(/\r\n|\n|\r/).length >= 2
+}
+
 /** 解析貼上的 TSV 或 RFC 4180 CSV；空格分隔不會被當成資料表。 */
 export function parseBatchRows(input: string): ParsedBatch {
   const format = input.includes('\t') ? 'tsv' : 'csv'
@@ -325,6 +333,14 @@ export function parseBatchRows(input: string): ParsedBatch {
         row: rowIndex,
         field: 'standard',
         message: '數值格式不正確；區間請使用 ～，不能使用連字號',
+        severity: 'error',
+      })
+    }
+    if (row.judgment === 'numeric' && !row.unit) {
+      issues.push({
+        row: rowIndex,
+        field: 'unit',
+        message: '數值判定請輸入單位',
         severity: 'error',
       })
     }
@@ -398,6 +414,9 @@ export function validatePointRows(rows: PointRow[]): Record<string, string> {
     ) {
       result[`${row.id}:standard`] =
         '數值格式不正確；區間請使用 ～，不能使用連字號'
+    }
+    if (row.judgment === 'numeric' && !row.unit.trim()) {
+      result[`${row.id}:unit`] = '數值判定請輸入單位'
     }
     if (row.judgment === 'text' && !row.standard.trim()) {
       result[`${row.id}:standard`] = '文字判定請輸入標準內容'

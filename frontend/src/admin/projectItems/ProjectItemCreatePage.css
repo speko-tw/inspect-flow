@@ -22,10 +22,6 @@
   min-height: 48px;
   padding: 0 12px;
 }
-.project-item-create__title small,
-.project-item-create__error {
-  color: var(--color-status-danger, #a12b25);
-}
 .project-item-create__notice {
   padding: 12px 14px;
   border: 1px solid var(--color-status-warning-border, #765000);
@@ -40,61 +36,22 @@
   gap: 12px;
   padding: 12px 0;
 }
+.project-item-create__draft-status {
+  margin: 0;
+}
 .project-item-create__footer > div {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.project-item-create__footer button,
-.project-item-create__footer a,
-.project-item-create__modal button {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--color-border-control, #7d8a9a);
-  border-radius: 6px;
-  background: var(--color-bg-surface, #fff);
-  color: inherit;
-  font: inherit;
-}
-.project-item-create__footer button[type='submit'] {
-  background: var(--color-action-primary, #002060);
-  color: var(--color-text-on-primary, #fff);
-}
-.project-item-create__footer a {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-.project-item-create__modal {
-  position: fixed;
-  z-index: 70;
-  inset: 0;
+.project-item-create__body {
   display: grid;
-  place-items: center;
-  padding: 18px;
-  background: #08162c99;
+  gap: 14px;
 }
-.project-item-create__modal section {
-  width: min(480px, 100%);
-  padding: 24px;
-  border: 1px solid var(--color-border, #d4dce7);
-  border-radius: 12px;
-  background: var(--color-bg-surface, #fff);
-  color: var(--color-text-primary, #101828);
-  box-shadow: 0 20px 60px #0004;
-}
-.project-item-create__modal h2 {
-  margin: 0 0 8px;
-  font-size: 20px;
-}
-.project-item-create__modal p {
-  color: var(--color-text-secondary, #536174);
-}
-.project-item-create__modal button + button {
-  margin-left: 8px;
-  background: var(--color-action-primary, #002060);
-  color: var(--color-text-on-primary, #fff);
+/* 按鈕尺寸、圓角與主要鈕樣式沿用全站（UDS-R28）：主要 48、其餘 44。 */
+.project-item-create__footer a.btn {
+  text-decoration: none;
 }
 @media (max-width: 700px) {
   .project-item-create__footer {

@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   clearProjectItemDrafts,
+  onProjectItemDraftsCleared,
   projectItemDraftKey,
   PROJECT_ITEM_DRAFT_TTL_MS,
+  purgeExpiredProjectItemDrafts,
   readProjectItemDraft,
   removeProjectItemDraft,
   writeProjectItemDraft,
@@ -70,5 +72,39 @@ describe('專案項目本機草稿儲存', () => {
     expect(readProjectItemDraft('p1', 'u1')).toBeNull()
     expect(removeProjectItemDraft('p1', 'u1')).toBe(false)
     expect(clearProjectItemDrafts()).toBe(false)
+  })
+
+  it('進頁掃描時清掉所有已逾期或損壞的草稿，保留有效草稿與其他設定', () => {
+    writeProjectItemDraft('old', 'u1', { title: '過期' }, 1_000)
+    writeProjectItemDraft('fresh', 'u1', { title: '有效' }, 50_000_000)
+    localStorage.setItem(projectItemDraftKey('bad', 'u1'), '{')
+    localStorage.setItem('unrelated', 'keep')
+
+    purgeExpiredProjectItemDrafts(1_000 + PROJECT_ITEM_DRAFT_TTL_MS)
+
+    expect(localStorage.getItem(projectItemDraftKey('old', 'u1'))).toBeNull()
+    expect(localStorage.getItem(projectItemDraftKey('bad', 'u1'))).toBeNull()
+    expect(
+      localStorage.getItem(projectItemDraftKey('fresh', 'u1')),
+    ).not.toBeNull()
+    expect(localStorage.getItem('unrelated')).toBe('keep')
+  })
+
+  it('清除全部草稿前先通知訂閱者，取消訂閱後不再通知', () => {
+    const order: string[] = []
+    writeProjectItemDraft('p1', 'u1', { title: '登出清理' })
+    const unsubscribe = onProjectItemDraftsCleared(() => {
+      order.push(
+        localStorage.getItem(projectItemDraftKey('p1', 'u1'))
+          ? 'before-remove'
+          : 'after-remove',
+      )
+    })
+
+    clearProjectItemDrafts()
+    unsubscribe()
+    clearProjectItemDrafts()
+
+    expect(order).toEqual(['before-remove'])
   })
 })

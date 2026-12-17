@@ -23,15 +23,17 @@ function testBlankPointRow() {
 function Harness({
   initialRows = [testBlankPointRow()],
   onBlurValidate = vi.fn(),
+  errors = {},
 }: {
   initialRows?: PointRow[]
   onBlurValidate?: (row: PointRow) => void
+  errors?: Record<string, string>
 }) {
   const [rows, setRows] = useState(initialRows)
   return (
     <PointGrid
       rows={rows}
-      errors={{}}
+      errors={errors}
       onRowsChange={setRows}
       onBlurValidate={onBlurValidate}
       onFocusError={vi.fn()}
@@ -303,6 +305,29 @@ describe('PointGrid', () => {
     })
   })
 
+  it('離開列後更新錯誤摘要不搶走下一列的焦點', () => {
+    const first = { ...testBlankPointRow(), title: '第一列' }
+    const second = { ...testBlankPointRow(), title: '第二列' }
+    const initialRows = [first, second, testBlankPointRow()]
+    const { rerender } = render(
+      <Harness initialRows={initialRows} errors={{}} />,
+    )
+    const firstInstruction = screen.getByLabelText('說明 第 1 項')
+    const nextTitle = screen.getByLabelText('項次名稱 第 2 項')
+    nextTitle.focus()
+    fireEvent.blur(firstInstruction, { relatedTarget: nextTitle })
+
+    rerender(
+      <Harness
+        initialRows={initialRows}
+        errors={{ [`${first.id}:title`]: '請輸入項次名稱。' }}
+      />,
+    )
+
+    expect(nextTitle).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('請輸入項次名稱')
+  })
+
   it('IME native composing/keyCode 229 時不取消 Enter 或移動焦點', () => {
     const first = { ...testBlankPointRow(), title: '第一列' }
     const second = { ...testBlankPointRow(), title: '第二列' }
@@ -369,6 +394,20 @@ describe('PointGrid', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入表格' }))
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('壓力')
     expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveValue('標示')
+  })
+
+  it('貼上解析錯誤更新時保留預覽輸入焦點', () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
+    const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
+    const textarea = within(dialog).getByLabelText('貼上表格資料內容')
+    textarea.focus()
+    fireEvent.change(textarea, {
+      target: { value: '項次名稱\t判定\n"未關閉\t文字' },
+    })
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('引號未成對')
+    expect(textarea).toHaveFocus()
   })
 
   it('重複貼上相同資料時為每次加入配置不同列 ID', () => {
@@ -497,5 +536,162 @@ describe('PointGrid', () => {
     })
     expect(screen.getAllByLabelText(/項次名稱/)).toHaveLength(1)
     expect(screen.getByLabelText('項次名稱 新項次')).toHaveValue('   ')
+  })
+
+  function pasteInto(element: HTMLElement, text: string) {
+    return fireEvent.paste(element, {
+      clipboardData: { getData: () => text },
+    })
+  }
+
+  it('單格或單行文字交還原生貼上，含 Tab 或多行才開預覽', () => {
+    render(<Harness />)
+    const title = screen.getByLabelText('項次名稱 新項次')
+
+    // fireEvent 回傳 false 代表預設動作被取消（有攔截）。
+    expect(pasteInto(title, '管路無滲漏')).toBe(true)
+    expect(pasteInto(title, '壓力, 0.5, MPa')).toBe(true)
+    expect(pasteInto(title, '單列\n')).toBe(true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    expect(pasteInto(title, '名稱\t文字\t無滲漏')).toBe(false)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
+  it('只有一層貼上監聽：兩行資料開一個預覽並以貼上內容填入', () => {
+    render(<Harness />)
+    pasteInto(screen.getByLabelText('說明 新項次'), '甲\t無\n乙\t無')
+
+    const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
+    expect(within(dialog).getByLabelText('貼上表格資料內容')).toHaveValue(
+      '甲\t無\n乙\t無',
+    )
+    expect(screen.getByText('將加入 2 列')).toBeVisible()
+  })
+
+  it('取消預覽會清掉貼上內容，重開不殘留', () => {
+    render(<Harness />)
+    pasteInto(screen.getByLabelText('項次名稱 新項次'), '甲\t無\n乙\t無')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
+    const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
+    expect(within(dialog).getByLabelText('貼上表格資料內容')).toHaveValue('')
+    expect(screen.queryByText(/將加入/)).not.toBeInTheDocument()
+  })
+
+  it('預覽只逐列顯示前 50 列，其餘以計數說明且仍可全部加入', () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
+    const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
+    const lines = Array.from(
+      { length: 60 },
+      (_, index) => `項次${index + 1}\t無\t\t\t1\t`,
+    )
+    lines[59] = '\t無\t\t\t1\t'
+    fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
+      target: { value: lines.join('\n') },
+    })
+
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(50)
+    expect(within(dialog).getByText(/其餘 10 列未逐列顯示/)).toHaveTextContent(
+      '其中 1 列需修正',
+    )
+    expect(within(dialog).getByText('將加入 60 列')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: '加入表格' }))
+    expect(screen.getByLabelText('項次名稱 第 60 項')).toHaveValue('')
+    expect(screen.getByLabelText('項次名稱 第 59 項')).toHaveValue('項次59')
+  })
+
+  it('預覽對話框：初始焦點在輸入框、背景 inert、Esc 取消並還焦點', () => {
+    render(
+      <div data-testid="app">
+        <Harness />
+      </div>,
+    )
+    const open = screen.getByRole('button', { name: '貼上表格資料' })
+    open.focus()
+    fireEvent.click(open)
+
+    const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(within(dialog).getByLabelText('貼上表格資料內容')).toHaveFocus()
+    expect(screen.getByTestId('app').parentElement).toHaveAttribute('inert')
+    expect(
+      within(dialog).getByRole('button', { name: '加入表格' }),
+    ).toBeDisabled()
+    expect(within(dialog).getByText('請先貼上或輸入表格資料。')).toBeVisible()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    return Promise.resolve().then(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByTestId('app').parentElement).not.toHaveAttribute(
+        'inert',
+      )
+      expect(open).toHaveFocus()
+    })
+  })
+
+  it('已達 200 項次：新增與複製停用並以說明關聯', () => {
+    const rows = [
+      ...Array.from({ length: 200 }, (_, index) => ({
+        ...testBlankPointRow(),
+        title: `項次 ${index + 1}`,
+        judgment: 'none' as const,
+      })),
+      testBlankPointRow(),
+    ]
+    render(<Harness initialRows={rows} />)
+    // 200 列的畫面用 role 查詢很慢，改用 label 與屬性查詢。
+    const hint = screen.getByText(/已達 200 個項次上限/)
+    const add = document.querySelector<HTMLElement>('[data-point-add-row]')!
+    const copy = screen.getByLabelText('複製第 1 列')
+
+    expect(add).toBeDisabled()
+    expect(copy).toBeDisabled()
+    expect(add).toHaveAccessibleDescription(hint.textContent ?? '')
+    expect(copy).toHaveAccessibleDescription(hint.textContent ?? '')
+  })
+
+  it('新增一列、複製、移除後焦點交給對應列，不掉到頁面', () => {
+    const first = { ...testBlankPointRow(), title: '一列' }
+    render(<Harness initialRows={[first, testBlankPointRow()]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: '複製第 1 列' }))
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveValue('一列')
+
+    fireEvent.click(screen.getByRole('button', { name: '移除第 2 列' }))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toHaveAttribute('data-point-field', 'title')
+  })
+
+  it('長條卡片的標籤以 for 關聯輸入欄，必填與錯誤說明可被讀出', () => {
+    window.localStorage.setItem(GRID_MODE_KEY, 'strip')
+    const row = { ...testBlankPointRow(), title: '壓力' }
+    render(
+      <Harness
+        initialRows={[row]}
+        errors={{ [`${row.id}:judgment`]: '請明確選擇無、文字或數值' }}
+      />,
+    )
+
+    const title = screen.getByLabelText('項次名稱 第 1 項')
+    expect(title).toHaveAttribute('aria-required', 'true')
+    const label = document.querySelector(`label[for="${title.id}"]`)
+    expect(label).toHaveTextContent('項次名稱')
+    const judgment = screen.getByLabelText('判定 第 1 項')
+    expect(judgment).toHaveAccessibleDescription('請明確選擇無、文字或數值')
+  })
+
+  it('模式切換按鈕選中時有 ✓ 標記，不只靠底色', () => {
+    render(<Harness />)
+    const table = screen.getByRole('button', { name: /表格$/ })
+    expect(table).toHaveAttribute('aria-pressed', 'true')
+    expect(table).toHaveTextContent('✓')
   })
 })

@@ -14,7 +14,8 @@ export function projectItemDraftKey(
   projectId: string,
   userId: string,
 ): string {
-  return `${PREFIX}${encodeURIComponent(projectId)}:${encodeURIComponent(userId)}`
+  const project = encodeURIComponent(projectId)
+  return `${PREFIX}${project}:${encodeURIComponent(userId)}`
 }
 
 /** 讀取未過期草稿；格式錯誤或逾期資料會一併清除。 */
@@ -84,13 +85,53 @@ function removeKey(key: string): boolean {
   }
 }
 
-/** 登出成功時清理所有專案草稿，避免下一個帳號接觸前一人的資料。 */
+const clearListeners = new Set<() => void>()
+
+/**
+ * 訂閱「全部草稿被清除」（登出、登入逾時）；回傳取消訂閱函式。
+ * 編輯頁收到後必須停止寫入，否則卸載時的暫存會把剛清掉的草稿寫回。
+ */
+export function onProjectItemDraftsCleared(listener: () => void): () => void {
+  clearListeners.add(listener)
+  return () => clearListeners.delete(listener)
+}
+
+/** 登出成功或登入逾時時清理所有專案草稿，避免下一個帳號接觸前一人的資料。 */
 export function clearProjectItemDrafts(): boolean {
+  // 先通知訂閱者停止寫入，再清除；順序反過來會留下被寫回的空窗。
+  clearListeners.forEach((listener) => listener())
+  return removeKeysWithPrefix(() => true)
+}
+
+/** 進入編輯頁時清掉所有已逾期或損壞的草稿（含其他專案、其他帳號）。 */
+export function purgeExpiredProjectItemDrafts(now = Date.now()): boolean {
+  return removeKeysWithPrefix((key) => {
+    try {
+      const raw = localStorage.getItem(key)
+      if (!raw) return true
+      const parsed = JSON.parse(raw) as Partial<ProjectItemDraft<unknown>>
+      return (
+        typeof parsed.savedAt !== 'number' ||
+        now - parsed.savedAt >= PROJECT_ITEM_DRAFT_TTL_MS ||
+        now < parsed.savedAt ||
+        !('value' in parsed)
+      )
+    } catch {
+      return true
+    }
+  })
+}
+
+function removeKeysWithPrefix(
+  shouldRemove: (key: string) => boolean,
+): boolean {
   let succeeded = true
   try {
     for (let index = localStorage.length - 1; index >= 0; index -= 1) {
       const key = localStorage.key(index)
-      if (key?.startsWith(PREFIX) && !removeKey(key)) succeeded = false
+      if (key?.startsWith(PREFIX) && shouldRemove(key) && !removeKey(key)) {
+        succeeded = false
+      }
     }
   } catch {
     return false

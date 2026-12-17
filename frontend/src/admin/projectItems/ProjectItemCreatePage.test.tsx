@@ -1,4 +1,6 @@
 import {
+  act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -12,10 +14,13 @@ import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import {
+  clearProjectItemDrafts,
   projectItemDraftKey,
+  PROJECT_ITEM_DRAFT_TTL_MS,
   readProjectItemDraft,
   writeProjectItemDraft,
 } from '../../shared/projectItemDraftStorage'
+import { SESSION_EXPIRED_EVENT } from '../../http'
 import { blankPointRow } from '../templates/batchRows'
 import { ManagementApiError } from '../api'
 import type { ProjectItemCreateApi, ProjectItemData } from './api'
@@ -157,6 +162,8 @@ function failWith(
 
 describe('ProjectItemCreatePage 表格建立', () => {
   afterEach(() => {
+    // 卸載時會寫出尚未暫存的最後輸入，所以要先卸載再清儲存。
+    cleanup()
     vi.restoreAllMocks()
     localStorage.clear()
   })
@@ -340,6 +347,8 @@ describe('ProjectItemCreatePage 表格建立', () => {
       'true',
     )
     nameFailure.unmount()
+    // 卸載會寫出最後輸入；清掉它，第二次渲染才從空白開始。
+    localStorage.clear()
 
     renderPage(
       apiWith(
@@ -618,7 +627,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
     renderPage(apiWith())
     await screen.findByRole('dialog')
-    fireEvent.click(screen.getByRole('button', { name: '捨棄' }))
+    fireEvent.click(screen.getByRole('button', { name: '捨棄草稿' }))
     expect(
       localStorage.getItem(projectItemDraftKey('p', currentUserFixture().id)),
     ).toBeNull()
@@ -629,5 +638,300 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(
       await screen.findByRole('button', { name: '捨棄變更' }),
     ).toBeVisible()
+  })
+
+  const standardRequired = [
+    {
+      path: '/inspection_points/0/text_standard/text',
+      code: 'field.required',
+    },
+  ]
+
+  async function submitWithServerError(
+    create: ProjectItemCreateApi['create'],
+  ) {
+    renderPage(apiWith(create))
+    fillMinimum()
+    submit()
+    const standard = screen.getByLabelText('標準內容 第 1 項')
+    await waitFor(() => expect(standard).toHaveFocus())
+    return standard
+  }
+
+  it('送出失敗聚焦錯誤欄後，在別處輸入焦點不會被拉回', async () => {
+    await submitWithServerError(
+      failWith(422, 'request.validation_failed', standardRequired),
+    )
+
+    const title = screen.getByLabelText('查核項目名稱')
+    title.focus()
+    fireEvent.change(title, { target: { value: '改個名稱' } })
+    await act(async () => {})
+    expect(title).toHaveFocus()
+
+    const instruction = screen.getByLabelText('說明 第 1 項')
+    instruction.focus()
+    fireEvent.change(instruction, { target: { value: '補充說明' } })
+    await act(async () => {})
+    expect(instruction).toHaveFocus()
+  })
+
+  it('伺服器欄位錯誤保留到下次送出，編輯其他欄或該欄都不清掉', async () => {
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(
+          new ManagementApiError(422, 'request.validation_failed'),
+          {
+            fields: standardRequired,
+          },
+        ),
+      )
+      .mockResolvedValueOnce(created)
+    const standard = await submitWithServerError(create)
+    expect(standard).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+      target: { value: '改過的項次名稱' },
+    })
+    expect(standard).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(standard, { target: { value: '改過標準' } })
+    expect(standard).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('有 1 個欄位需要修正')).toBeVisible()
+
+    submit()
+    expect(await screen.findByTestId('state')).toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('編輯時只清被編輯列、被編輯欄且本地重驗通過的錯誤', () => {
+    renderPage(apiWith())
+    const first = screen.getByLabelText('項次名稱 新項次')
+    fireEvent.change(first, { target: { value: '甲' } })
+    fireEvent.blur(first, { relatedTarget: document.body })
+    const second = screen.getByLabelText('項次名稱 新項次')
+    fireEvent.change(second, { target: { value: '乙' } })
+    fireEvent.blur(second, { relatedTarget: document.body })
+    expect(screen.getByLabelText('判定 第 1 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+
+    // 改別列、別欄：兩個判定錯誤都不動。
+    fireEvent.change(screen.getByLabelText('說明 第 2 項'), {
+      target: { value: '只改說明' },
+    })
+    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+      target: { value: '甲改' },
+    })
+    expect(screen.getByLabelText('判定 第 1 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+
+    // 改正第 1 列判定：只清第 1 列的判定錯誤。
+    fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
+      target: { value: 'none' },
+    })
+    expect(screen.getByLabelText('判定 第 1 項')).toHaveAttribute(
+      'aria-invalid',
+      'false',
+    )
+    expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('只多一列空白或名稱只有空白不算有未建立內容，離頁不攔截', () => {
+    renderPage(apiWith())
+    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+      target: { value: '   ' },
+    })
+
+    fireEvent.click(screen.getByRole('link', { name: '返回專案查核項目' }))
+
+    expect(screen.queryByRole('button', { name: '捨棄變更' })).toBeNull()
+    expect(screen.getByText('專案查核項目列表')).toBeVisible()
+  })
+
+  it('名稱空白時焦點一律留給名稱欄，不被列錯誤覆蓋', async () => {
+    renderPage(apiWith())
+    submit()
+    await waitFor(() =>
+      expect(screen.getByLabelText('查核項目名稱')).toHaveFocus(),
+    )
+    expect(screen.getByLabelText('查核項目名稱')).toHaveAttribute(
+      'aria-describedby',
+      'project-item-title-error',
+    )
+  })
+
+  it('按鈕列依［退出］［暫存］［主要］排列，建立鈕是主要按鈕', () => {
+    renderPage(apiWith())
+    const actions = screen.getByRole('link', {
+      name: '返回專案查核項目',
+    }).parentElement
+    expect(
+      Array.from(actions?.children ?? []).map((node) => node.textContent),
+    ).toEqual(['返回專案查核項目', '暫時保存', '建立查核項目（0 個項次）'])
+    expect(screen.getByRole('button', { name: /建立查核項目/ })).toHaveClass(
+      'btn-primary',
+    )
+  })
+
+  describe('草稿生命週期', () => {
+    const userId = currentUserFixture().id
+    const draftKey = projectItemDraftKey('p', userId)
+
+    it('進頁時清掉各專案與帳號已逾期的草稿鍵，保留有效的', () => {
+      const old = Date.now() - PROJECT_ITEM_DRAFT_TTL_MS - 1000
+      writeProjectItemDraft('stale', 'someone', { title: '過期' }, old)
+      writeProjectItemDraft('other', 'someone', { title: '有效' })
+
+      renderPage(apiWith())
+
+      expect(
+        localStorage.getItem(projectItemDraftKey('stale', 'someone')),
+      ).toBeNull()
+      expect(
+        localStorage.getItem(projectItemDraftKey('other', 'someone')),
+      ).not.toBeNull()
+    })
+
+    it('卸載與 pagehide 時立刻寫出尚未暫存的最後一次輸入', () => {
+      const page = renderPage(apiWith())
+      fillMinimum('最後輸入')
+      expect(localStorage.getItem(draftKey)).toBeNull()
+
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'))
+      })
+      expect(
+        readProjectItemDraft<{ title: string }>('p', userId)?.value.title,
+      ).toBe('最後輸入')
+
+      localStorage.clear()
+      fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+        target: { value: '卸載前輸入' },
+      })
+      page.unmount()
+      expect(
+        readProjectItemDraft<{ title: string }>('p', userId)?.value.title,
+      ).toBe('卸載前輸入')
+    })
+
+    it('登出清除草稿後不再寫回，卸載也不會把草稿救回來', () => {
+      const page = renderPage(apiWith())
+      fillMinimum('登出前輸入')
+
+      act(() => {
+        clearProjectItemDrafts()
+      })
+      expect(screen.getByText(/不再暫存/)).toBeVisible()
+      expect(screen.getByRole('button', { name: '暫時保存' })).toBeDisabled()
+      page.unmount()
+
+      expect(localStorage.getItem(draftKey)).toBeNull()
+    })
+
+    it('其他分頁清掉這份草稿（storage 事件）後本頁停止寫入', () => {
+      const page = renderPage(apiWith())
+      fillMinimum('多分頁')
+
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', { key: draftKey, newValue: null }),
+        )
+      })
+      expect(screen.getByText(/其他分頁/)).toBeVisible()
+      page.unmount()
+
+      expect(localStorage.getItem(draftKey)).toBeNull()
+    })
+
+    it('登入逾時（401）清掉所有草稿並停止寫入', () => {
+      writeProjectItemDraft('other', 'someone', { title: '別人的草稿' })
+      const page = renderPage(apiWith())
+      fillMinimum('逾時前輸入')
+
+      act(() => {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      })
+      expect(screen.getByText(/登入已逾時/)).toBeVisible()
+      page.unmount()
+
+      expect(
+        Object.keys(localStorage).filter((key) =>
+          key.includes('project-item-draft'),
+        ),
+      ).toEqual([])
+    })
+
+    it('內容全部清空後移除先前暫存的草稿', async () => {
+      renderPage(apiWith())
+      fillMinimum('會被清空')
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'))
+      })
+      expect(localStorage.getItem(draftKey)).not.toBeNull()
+
+      fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+        target: { value: '' },
+      })
+      fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+        target: { value: '' },
+      })
+      fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
+        target: { value: '' },
+      })
+      fireEvent.change(screen.getByLabelText('標準內容 第 1 項'), {
+        target: { value: '' },
+      })
+
+      await waitFor(() => expect(localStorage.getItem(draftKey)).toBeNull())
+    })
+
+    it('還原詢問框：焦點在「繼續編輯」、表單 inert、Esc 等同繼續編輯', () => {
+      writeProjectItemDraft('p', userId, {
+        title: '舊草稿',
+        rows: [
+          {
+            ...testBlankPointRow(),
+            title: '舊項次',
+            judgment: 'none' as const,
+          },
+          testBlankPointRow(),
+        ],
+      })
+
+      renderPage(apiWith())
+
+      const dialog = screen.getByRole('dialog', { name: '找到暫存的草稿' })
+      expect(dialog).toHaveAttribute('aria-modal', 'true')
+      expect(screen.getByRole('button', { name: '繼續編輯' })).toHaveFocus()
+      expect(
+        screen.getByLabelText('查核項目名稱').closest('[inert]'),
+      ).not.toBeNull()
+      // 讀舊草稿前不得被新輸入覆寫。
+      expect(localStorage.getItem(draftKey)).not.toBeNull()
+
+      fireEvent.keyDown(dialog, { key: 'Escape' })
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('查核項目名稱')).toHaveValue('舊草稿')
+      expect(
+        screen.getByLabelText('查核項目名稱').closest('[inert]'),
+      ).toBeNull()
+    })
   })
 })
