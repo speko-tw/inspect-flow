@@ -252,7 +252,7 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
       selector: 'summary',
     })
     const details = summary.closest('details')!
-    expect(details.querySelectorAll('nav a')).toHaveLength(7)
+    expect(details.querySelectorAll('nav a')).toHaveLength(8)
     expect(summary).toHaveAttribute('aria-expanded', 'false')
     expect(within(summary).getByText('點選展開')).toBeInTheDocument()
     details.open = true
