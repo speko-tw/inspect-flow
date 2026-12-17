@@ -41,6 +41,11 @@ describe('AUT-R55 三態外觀', () => {
   it('以帳號值覆蓋快取，提供預設、淺色、深色三態', () => {
     localStorage.setItem(APPEARANCE_CACHE_KEY, 'dark')
     render(accountView('system'))
+    // 常駐 live region 要等待內容改變，空白時不是操作結果。
+    const live = document.querySelector('[aria-live="polite"]')
+    expect(live).toBeInTheDocument()
+    expect(live).toBeEmptyDOMElement()
+    expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getAllByRole('radio')).toHaveLength(3)
     expect(screen.getByLabelText('跟隨裝置（預設）')).toBeChecked()
     expect(document.documentElement).toHaveAttribute('data-theme', 'system')

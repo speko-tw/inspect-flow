@@ -895,9 +895,9 @@
   },
   {
     "file": "auth/AppearanceSettings.tsx",
-    "signature": "6bc2a8d3",
+    "signature": "80135463",
     "reason": "feedbackRef 精確接 useFeedbackReveal；僅保存終態揭露，保留常駐 live 容器",
-    "excerpt": "<p ref={feedbackRef} role={error ? 'alert' : 'status'} tabIndex={error ? -1 : undefined} aria-live=\"polite\" aria-atomic=\"true\" className={ feedback ? `appearanc"
+    "excerpt": "<p ref={feedbackRef} role={error ? 'alert' : feedback ? 'status' : undefined} tabIndex={error ? -1 : undefined} aria-live=\"polite\" aria-atomic=\"true\" className="
   },
   {
     "file": "auth/ChangePasswordPage.tsx",
@@ -1060,5 +1060,11 @@
     "signature": "1af9ef4b",
     "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
     "excerpt": "<main className=\"page-load-error\" role=\"alert\"> <h1>頁面發生錯誤</h1> <p>這個頁面發生錯誤，請重新載入；若持續發生請聯絡系統管理員。</p> <button className=\"btn-primary\" onClick={this.props.onReloa"
+  },
+  {
+    "file": "field/evidence/UploadList.tsx",
+    "signature": "85492aa1",
+    "reason": "衍生上傳佇列狀態保留逐列進度與失敗原因播報；唯一失敗警示、捲動及焦點由 EvidenceSection 的父 Notice 統一處理，避免同一失敗重複 alert。",
+    "excerpt": "<p className={ entry.status === 'failed' || entry.status === 'rejected' ? 'evidence-upload-status evidence-upload-failed' : 'evidence-upload-status' } role=\"sta"
   }
 ]

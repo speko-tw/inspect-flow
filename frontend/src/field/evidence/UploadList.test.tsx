@@ -23,7 +23,7 @@ afterEach(() => {
 })
 
 it.each(['failed', 'rejected'] as const)(
-  '上傳轉為 %s 時先揭露再聚焦錯誤，即使使用者原本在輸入',
+  '上傳轉為 %s 只播報佇列狀態，警示和焦點由父區塊負責',
   (status) => {
     const entry: QueuedUpload = {
       localId: 'DEMO-upload',
@@ -51,13 +51,11 @@ it.each(['failed', 'rejected'] as const)(
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     expect(scroll).not.toHaveBeenCalled()
     view.rerender(viewFor({ ...entry, status }))
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveAttribute('tabindex', '-1')
-    expect(alert).toHaveFocus()
-    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
-    expect(scroll.mock.invocationCallOrder[0]).toBeLessThan(
-      focus.mock.invocationCallOrder[0],
-    )
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('上傳失敗：')
+    expect(screen.getByRole('status')).toHaveTextContent('請重新選取照片。')
+    expect(input).toHaveFocus()
+    expect(scroll).not.toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
   },
 )

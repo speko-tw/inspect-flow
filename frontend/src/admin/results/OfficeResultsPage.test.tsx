@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
+import { deferred } from '../../testing/submitGuard'
 import type { InspectionTask } from '../planning/api'
 import { OfficeResultsPage } from './OfficeResultsPage'
 import { CorrectionHistory, ResultPhotos } from './ResultHistory'
@@ -260,7 +261,9 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
   })
 
   it('照片先上傳後登記，失敗重試沿用已上傳識別並成功讀回', async () => {
-    vi.mocked(api.registerFollowUp).mockRejectedValueOnce(new Error('network'))
+    const pending =
+      deferred<Awaited<ReturnType<typeof api.registerFollowUp>>>()
+    vi.mocked(api.registerFollowUp).mockReturnValueOnce(pending.promise)
     show()
     await openFollowUp()
     fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
@@ -273,7 +276,12 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
       target: { files: [new File(['photo'], 'repair.jpg')] },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await waitFor(() => expect(api.registerFollowUp).toHaveBeenCalled())
+    const note = screen.getByLabelText('說明（必填）')
+    await act(async () => pending.reject(new Error('network')))
     await screen.findByText(/儲存失敗/)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(note).toHaveValue('已補強')
     expect(api.registerFollowUp).toHaveBeenCalledWith('task', 'fail', {
       outcome: 'IMPROVED',
       note: '已補強',

@@ -97,7 +97,7 @@ export default function AppearanceSettings() {
         </div>
         <p
           ref={feedbackRef}
-          role={error ? 'alert' : 'status'}
+          role={error ? 'alert' : feedback ? 'status' : undefined}
           tabIndex={error ? -1 : undefined}
           aria-live="polite"
           aria-atomic="true"
