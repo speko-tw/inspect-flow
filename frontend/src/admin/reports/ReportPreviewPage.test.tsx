@@ -179,6 +179,30 @@ describe('ReportPreviewPage', () => {
     ).toEqual(['查核項目 1', '查核項目 2', '查核項目 3', '查核項目 5'])
   })
 
+  it('空日期維持不限，清除後不附帶日期篩選', async () => {
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    const from = screen.getByLabelText('完成日期（起）')
+    const to = screen.getByLabelText('完成日期（迄）')
+    expect(from).toHaveValue('')
+    expect(to).toHaveValue('')
+    expect(from).toHaveAccessibleDescription(/留空表示不限日期/)
+    expect(to).toHaveAccessibleDescription(/留空表示不限日期/)
+    expect(screen.getAllByText('不限')).toHaveLength(2)
+    fireEvent.change(from, { target: { value: '2026-11-30' } })
+    expect(screen.getAllByText('不限')).toHaveLength(1)
+    fireEvent.change(from, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '套用篩選' }))
+    await waitFor(() => {
+      expect(getReportPreviewSources).toHaveBeenLastCalledWith(
+        'project-1',
+        {},
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
   it('sends every applied filter and keeps selection until filters are applied', async () => {
     render(page())
     fireEvent.click(screen.getByRole('button', { name: '新增報告' }))

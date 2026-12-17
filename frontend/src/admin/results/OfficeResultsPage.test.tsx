@@ -18,7 +18,7 @@ import { CorrectionHistory, ResultPhotos } from './ResultHistory'
 import * as api from './api'
 import { listOfficePhotos } from '../evidence/api'
 import { STATUS_BADGES } from '../../ui/statusBadge'
-import { TaskResultSummary } from './ResultBadges'
+import { ResultBadges, TaskResultSummary } from './ResultBadges'
 
 vi.mock('./api', () => ({
   getResults: vi.fn(),
@@ -142,6 +142,60 @@ beforeEach(() => {
 })
 
 describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
+  it.each(['PASS', 'FAIL', 'NA'] as const)(
+    '項次 %s 判定沿用唯一徽章表',
+    (outcome) => {
+      render(<ResultBadges result={{ ...pass, outcome }} />)
+      const badge = screen.getByText(STATUS_BADGES[outcome].label)
+      expect(badge).toHaveClass(`badge-${STATUS_BADGES[outcome].variant}`)
+    },
+  )
+
+  it('照片標籤顯示真實拍攝時間與註記，不以後上傳時間代替', () => {
+    const captured = '2026-11-29T01:00:00Z'
+    const uploaded = '2026-12-01T01:00:00Z'
+    const { rerender } = render(
+      <ResultPhotos
+        taskId="task-1"
+        title="現場照片"
+        photos={[
+          {
+            id: 'photo-1',
+            caption: '合成註記',
+            captured_at: captured,
+            uploaded_at: uploaded,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/拍攝時間：/)).toHaveTextContent(
+      new Date(captured)
+        .toLocaleString('zh-TW', { hour12: false })
+        .replace(/\s+/g, ' '),
+    )
+    expect(screen.getByText('註記：合成註記')).toBeVisible()
+    rerender(
+      <ResultPhotos
+        taskId="task-1"
+        title="現場照片"
+        photos={[
+          {
+            id: 'photo-1',
+            caption: null,
+            uploaded_at: uploaded,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/拍攝時間：/)).toHaveTextContent('未提供拍攝時間')
+    expect(screen.getByText('註記：未填寫')).toBeVisible()
+    expect(screen.getByText(/拍攝時間：/)).not.toHaveTextContent(
+      new Date(uploaded)
+        .toLocaleString('zh-TW', { hour12: false })
+        .replace(/\s+/g, ' '),
+    )
+  })
+
   it('照片與原圖連結遵循非空部署前綴（DPL-R09）', () => {
     const basePath = document.createElement('meta')
     basePath.name = 'inspectflow-base-path'
