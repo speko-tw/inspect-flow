@@ -97,7 +97,6 @@ const currentUser: CurrentUser = {
   line_id: null,
   wechat_id: null,
   responsibilities: null,
-  management_rights: { people: false, all_projects: false, templates: false },
   management_grants: { people: false, all_projects: false, templates: false },
 }
 
@@ -822,7 +821,7 @@ describe('admin user and company pages', () => {
     ).toEqual(['人員', '公司', '專案角色'])
     expect(
       within(peopleNav).getByRole('link', { name: '人員' }),
-    ).toHaveAttribute('href', '/accounts?q=anna')
+    ).toHaveAttribute('href', '/accounts?q=anna&is_active=true')
     expect(
       within(peopleNav).getByRole('link', { name: '人員' }),
     ).toHaveAttribute('aria-current', 'page')
@@ -1619,7 +1618,7 @@ describe('admin user and company pages', () => {
         'link',
         { name: '查看' },
       ),
-    ).toHaveAttribute('href', '/accounts/user-1')
+    ).toHaveAttribute('href', '/accounts/user-1?is_active=true')
   })
 
   it('marks the current page in the navigation', async () => {

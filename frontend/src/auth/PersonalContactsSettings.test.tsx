@@ -30,6 +30,12 @@ const user = {
   has_project_access: false,
   is_external_collaborator: false,
   mobile: '0912345678',
+  line_id: null,
+  wechat_id: null,
+  extension_1: null,
+  extension_2: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 const contactFields = [
   'extension_1',

@@ -84,7 +84,6 @@ const currentUser: CurrentUser = {
   line_id: null,
   wechat_id: null,
   responsibilities: null,
-  management_rights: { people: false, all_projects: false, templates: false },
   management_grants: { people: false, all_projects: false, templates: false },
 }
 
@@ -393,6 +392,26 @@ afterEach(() => {
 })
 
 describe('UsersPage 帳號詳情', () => {
+  it('counts 載入中停用狀態分段且不顯示假計數', async () => {
+    const listGate = deferred<void>()
+    stubBackend({
+      hold: (call) => (call.path === '/api/v1/users' ? listGate : undefined),
+    })
+    renderUsers()
+
+    const active = screen.getByRole('button', { name: '啟用中' })
+    const inactive = screen.getByRole('button', { name: '已停用' })
+    expect(active).toBeDisabled()
+    expect(inactive).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /（0）/ })).toBeNull()
+
+    await act(async () => listGate.resolve())
+    expect(
+      await screen.findByRole('button', { name: '啟用中（1）' }),
+    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: '已停用（0）' })).toBeEnabled()
+  })
+
   it('uses server-wide counts across pages and redacts deleted rows', async () => {
     const deleted = {
       ...regularUser,
@@ -419,14 +438,12 @@ describe('UsersPage 帳號詳情', () => {
     renderUsers()
 
     expect(
-      await screen.findByRole('button', { name: '全部（243）' }),
+      await screen.findByRole('button', { name: '啟用中（102）' }),
     ).toHaveAttribute('aria-pressed', 'true')
-    expect(
-      screen.getByRole('button', { name: '啟用中（102）' }),
-    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: '已停用（121）' }),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^全部/ })).toBeNull()
     expect(screen.getByText('已刪除人員：20')).toBeInTheDocument()
 
     const row = screen.getByRole('row', { name: /已刪除人員/ })
@@ -443,7 +460,10 @@ describe('UsersPage 帳號詳情', () => {
       await screen.findByRole('row', { name: /第二頁人員/ }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: '全部（243）' }),
+      screen.getByRole('button', { name: '啟用中（102）' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '已停用（121）' }),
     ).toBeInTheDocument()
     expect(screen.getByText('已刪除人員：20')).toBeInTheDocument()
     expect(
@@ -473,6 +493,34 @@ describe('UsersPage 帳號詳情', () => {
     expect(screen.queryByRole('button', { name: '重設臨時密碼' })).toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByRole('button', { name: '儲存管理權' })).toBeNull()
+  })
+
+  it('人員管理者清單只顯示兩段 server 計數狀態', async () => {
+    const backend = stubBackend({
+      counts: { all: 30, active: 12, inactive: 15, deleted: 3 },
+    })
+    const viewer = {
+      ...currentUser,
+      id: 'manager-1',
+      is_admin: false,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    renderUsers({ viewer })
+
+    expect(
+      await screen.findByRole('button', { name: '啟用中（12）' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('button', { name: '已停用（15）' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^全部/ })).toBeNull()
+    expect(backend.count('GET', '/api/v1/users')).toBeGreaterThan(0)
+    expect(backend.count('GET', /\/management-rights$/)).toBe(0)
+    expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
   })
 
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {

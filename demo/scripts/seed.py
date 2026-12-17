@@ -256,7 +256,6 @@ def create_deleted_people(
         directory = admin.call("GET", "/users?limit=100")
         private_fields = (
             "email",
-            "name_zh",
             "name_en",
             "company_id",
             "company_name",
@@ -271,6 +270,7 @@ def create_deleted_people(
             "responsibilities",
             "account_expires_on",
         )
+        # 遮罩姓名由上方獨立比對；不可同時要求它為 None。
         if (
             retired["id"] != user_id
             or not retired["deleted_at"]

@@ -14,7 +14,12 @@ import RouteNotFound from '../RouteNotFound'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
 import { canManagePeople } from '../routes'
-import { FormErrorSummary, FormField, FormGroup } from '../components'
+import {
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+  SegmentedFilter,
+} from '../components'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import { Badge, StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
@@ -1300,30 +1305,34 @@ export default function UsersPage({
           <div className="users-list-content">
             <div className="users-list-controls">
               {!detailUserId && (
-                <fieldset className="users-status-filter">
-                  <legend>帳號狀態</legend>
-                  <button
-                    aria-pressed={listFilters.is_active === undefined}
-                    onClick={() => onFilterChange?.('is_active', '')}
-                    type="button"
-                  >
-                    全部{pageCounts ? `（${pageCounts.all}）` : ''}
-                  </button>
-                  <button
-                    aria-pressed={listFilters.is_active === true}
-                    onClick={() => onFilterChange?.('is_active', 'true')}
-                    type="button"
-                  >
-                    啟用中{pageCounts ? `（${pageCounts.active}）` : ''}
-                  </button>
-                  <button
-                    aria-pressed={listFilters.is_active === false}
-                    onClick={() => onFilterChange?.('is_active', 'false')}
-                    type="button"
-                  >
-                    已停用{pageCounts ? `（${pageCounts.inactive}）` : ''}
-                  </button>
-                </fieldset>
+                <SegmentedFilter
+                  label="帳號狀態"
+                  value={
+                    listFilters.is_active === false ? 'inactive' : 'active'
+                  }
+                  onChange={(value) =>
+                    onFilterChange?.(
+                      'is_active',
+                      value === 'inactive' ? 'false' : 'true',
+                    )
+                  }
+                  options={[
+                    {
+                      value: 'active',
+                      label: pageCounts
+                        ? `啟用中（${pageCounts.active}）`
+                        : '啟用中',
+                      disabled: !pageCounts,
+                    },
+                    {
+                      value: 'inactive',
+                      label: pageCounts
+                        ? `已停用（${pageCounts.inactive}）`
+                        : '已停用',
+                      disabled: !pageCounts,
+                    },
+                  ]}
+                />
               )}
               <div className="users-list-search">
                 <CursorListSearch
@@ -1345,7 +1354,7 @@ export default function UsersPage({
             </div>
             {!detailUserId && (
               <div className="users-secondary-filters">
-                <label>
+                <label className="users-company-filter">
                   公司
                   <select
                     aria-label="依公司篩選"

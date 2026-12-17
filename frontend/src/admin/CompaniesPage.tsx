@@ -633,7 +633,10 @@ function CompanyScreen({
                         </label>
                       </td>
                       <th scope="row">
-                        <Link to={detailPath(company.id)}>
+                        <Link
+                          className="company-list-name-link"
+                          to={detailPath(company.id)}
+                        >
                           {company.name}
                           {company.deleted_at ? '（已刪除）' : ''}
                         </Link>

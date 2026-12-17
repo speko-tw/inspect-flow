@@ -16,39 +16,6 @@
   margin-block: var(--space-4);
 }
 
-.users-status-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.users-status-filter legend {
-  width: 100%;
-  margin-block-end: var(--space-1);
-  color: var(--color-text-secondary);
-  font-size: 0.875rem;
-}
-
-.users-status-filter button {
-  min-height: 44px;
-  padding-inline: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-  color: var(--color-text-primary);
-  font: inherit;
-}
-
-.users-status-filter button[aria-pressed='true'] {
-  border-color: var(--color-border-strong);
-  background: var(--color-bg-muted);
-  font-weight: 700;
-}
-
 .users-list-search {
   min-width: 0;
 }
@@ -72,6 +39,11 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 44px;
+}
+
+.users-company-filter {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .users-secondary-filters .users-deleted-count {
@@ -186,6 +158,12 @@
   overflow-wrap: anywhere;
 }
 
+.person-detail-facts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .users-company-missing {
   display: inline-flex;
   align-items: center;
@@ -229,19 +207,29 @@
   column-gap: var(--space-3);
   row-gap: var(--space-1);
   align-items: start;
+  min-height: 44px;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
 .person-governance-grants label input {
-  grid-row: span 3;
+  grid-row: 1;
+  align-self: start;
   width: 20px;
   height: 20px;
   margin: 0;
 }
 
-.person-governance-grants label span {
+.person-governance-grant-copy {
+  display: grid;
+  grid-column: 2;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.person-governance-grant-copy span {
+  display: block;
   color: var(--color-text-secondary);
   line-height: 1.5;
 }
@@ -255,10 +243,21 @@
 .person-lifecycle-card {
   display: grid;
   gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
 }
 
 .person-lifecycle-card h2 {
   margin: 0;
+  color: var(--color-status-danger);
+}
+
+.person-lifecycle-card > :not(h2) {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
 }
 
 .person-lifecycle-row {
@@ -301,10 +300,6 @@
   .users-list-controls {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
-  }
-
-  .users-status-filter button {
-    flex: 1 1 auto;
   }
 
   .users-secondary-filters {

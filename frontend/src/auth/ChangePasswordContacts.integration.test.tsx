@@ -27,6 +27,12 @@ const user = {
   module_permissions: [],
   delegated_modules: [],
   mobile: '0912345678',
+  line_id: null,
+  wechat_id: null,
+  extension_1: null,
+  extension_2: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 function contactsFetch(input: RequestInfo | URL, init?: RequestInit) {

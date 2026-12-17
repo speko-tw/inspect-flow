@@ -225,6 +225,13 @@ try {
     await page.getByRole('link', { name: '前往我的首頁' }).getAttribute('href'),
     '/projects',
   )
+  await page.getByRole('link', { name: '前往我的首頁' }).click()
+  await page.waitForURL(`${base}/projects`)
+  await page.getByRole('heading', { name: '我的專案' }).waitFor()
+  const homeProject = page.getByRole('row').filter({
+    hasText: '示範廠擴建機電工程',
+  })
+  await homeProject.getByRole('link', { name: '開啟專案' }).waitFor()
   await page.goto(
     `${base}/projects/${result.projects.B}/inspection-items/templates`,
   )

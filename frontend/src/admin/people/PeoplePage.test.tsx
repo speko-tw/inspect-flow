@@ -49,8 +49,8 @@ function PeoplePage(props: Parameters<typeof RealPeoplePage>[0]) {
   )
 }
 
-vi.mock('../UsersPage', () => ({
-  default: ({
+vi.mock('../UsersPage', () => {
+  function MockUsersPage({
     initialQuery,
     detailUserId,
     listFilters,
@@ -64,23 +64,31 @@ vi.mock('../UsersPage', () => ({
       without_projects?: boolean
     }
     onFilterChange?: (key: string, value: string) => void
-  }) => (
-    <section>
-      <span>搜尋：{initialQuery}</span>
-      <span data-testid="filters">{JSON.stringify(listFilters)}</span>
-      <button
-        onClick={() => onFilterChange?.('is_active', 'true')}
-        type="button"
-      >
-        測試停用篩選
-      </button>
-      {detailUserId && <span>詳情：{detailUserId}</span>}
-      <Link to={`/accounts/person-1?q=${encodeURIComponent(initialQuery)}`}>
-        開啟林沐青
-      </Link>
-    </section>
-  ),
-}))
+  }) {
+    const location = useLocation()
+    return (
+      <section>
+        <span>搜尋：{initialQuery}</span>
+        <span data-testid="filters">{JSON.stringify(listFilters)}</span>
+        <button
+          onClick={() => onFilterChange?.('is_active', 'true')}
+          type="button"
+        >
+          測試啟用篩選
+        </button>
+        <button
+          onClick={() => onFilterChange?.('is_active', 'false')}
+          type="button"
+        >
+          測試停用篩選
+        </button>
+        {detailUserId && <span>詳情：{detailUserId}</span>}
+        <Link to={`/accounts/person-1${location.search}`}>開啟林沐青</Link>
+      </section>
+    )
+  }
+  return { default: MockUsersPage }
+})
 
 describe('PeoplePage', () => {
   beforeEach(() => {
@@ -346,21 +354,44 @@ describe('PeoplePage', () => {
     expect(screen.getByTestId('filters')).toHaveTextContent(
       '{"company_id":"company-1","is_active":false,"without_projects":true}',
     )
-    fireEvent.click(screen.getByRole('button', { name: '測試停用篩選' }))
+    fireEvent.click(screen.getByRole('button', { name: '測試啟用篩選' }))
     expect(screen.getByTestId('route')).toHaveTextContent(
       '/accounts?q=ana&company_id=company-1&is_active=true&without_projects=true',
     )
   })
 
-  it('未指定狀態時使用全部分段', () => {
+  it('未指定狀態預設啟用中並保留其他篩選', async () => {
     render(
-      <DataMemoryRouter initialEntries={['/accounts?company_id=company-1']}>
+      <DataMemoryRouter
+        initialEntries={[
+          '/accounts?q=ana&company_id=company-1&without_projects=true&cursor=old',
+        ]}
+      >
         <PeoplePage onTemporaryPassword={vi.fn()} />
+        <RouteProbe />
       </DataMemoryRouter>,
     )
 
     expect(screen.getByTestId('filters')).toHaveTextContent(
-      '{"company_id":"company-1"}',
+      '{"company_id":"company-1","is_active":true,"without_projects":true}',
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('route')).toHaveTextContent(
+        '/accounts?q=ana&company_id=company-1&without_projects=true&is_active=true',
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '測試停用篩選' }))
+    expect(screen.getByTestId('filters')).toHaveTextContent(
+      '{"company_id":"company-1","is_active":false,"without_projects":true}',
+    )
+    expect(screen.getByTestId('route')).toHaveTextContent(
+      '/accounts?q=ana&company_id=company-1&without_projects=true&is_active=false',
+    )
+    fireEvent.click(screen.getByRole('link', { name: '開啟林沐青' }))
+    expect(screen.getByText('詳情：person-1')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '返回人員清單' })).toHaveAttribute(
+      'href',
+      '/accounts?q=ana&company_id=company-1&without_projects=true&is_active=false',
     )
   })
 
@@ -451,7 +482,7 @@ describe('PeoplePage', () => {
 
     expect(screen.getByRole('link', { name: '返回人員清單' })).toHaveAttribute(
       'href',
-      '/accounts?q=%E6%9E%97%E6%B2%90',
+      '/accounts?q=%E6%9E%97%E6%B2%90&is_active=true',
     )
     expect(screen.getByText('詳情：person-1')).toBeInTheDocument()
     expect(screen.getByText('搜尋：林沐')).toBeInTheDocument()

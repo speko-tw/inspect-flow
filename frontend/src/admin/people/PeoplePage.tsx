@@ -153,7 +153,8 @@ function PeopleRoute({
   const createFormOpen = canManagePeople(user) && isCreateRoute
   const query = searchParams.get('q') ?? ''
   const companyId = searchParams.get('company_id') ?? ''
-  const activeFilter = searchParams.get('is_active') ?? ''
+  const requestedActiveFilter = searchParams.get('is_active')
+  const activeFilter = requestedActiveFilter === 'false' ? 'false' : 'true'
   const withoutProjects = searchParams.get('without_projects') === 'true'
   const listSearch = searchParams.toString()
   const listPath = `/accounts${listSearch ? `?${listSearch}` : ''}`
@@ -195,9 +196,30 @@ function PeopleRoute({
     const next = new URLSearchParams(searchParams)
     if (value) next.set(key, value)
     else next.delete(key)
+    if (key === 'is_active' && !value) next.set('is_active', 'true')
     next.delete('cursor')
     setSearchParams(next)
   }
+
+  useEffect(() => {
+    if (personId || createFormOpen) return
+    if (
+      requestedActiveFilter === 'true' ||
+      requestedActiveFilter === 'false'
+    ) {
+      return
+    }
+    const next = new URLSearchParams(searchParams)
+    next.set('is_active', 'true')
+    next.delete('cursor')
+    setSearchParams(next, { replace: true })
+  }, [
+    createFormOpen,
+    personId,
+    requestedActiveFilter,
+    searchParams,
+    setSearchParams,
+  ])
 
   // ADM-R56：系統管理員或人員管理者才可新增，直接網址同樣檢查。
   if (isCreateRoute && !canManagePeople(user)) {
@@ -304,8 +326,7 @@ function PeopleRoute({
           onFilterChange={updateFilter}
           listFilters={{
             company_id: companyId || undefined,
-            is_active:
-              activeFilter === '' ? undefined : activeFilter === 'true',
+            is_active: activeFilter === 'true',
             without_projects: withoutProjects || undefined,
           }}
           onTemporaryPassword={onTemporaryPassword}

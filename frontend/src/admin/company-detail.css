@@ -342,6 +342,12 @@
   border-bottom: 0;
 }
 
+.companies-table .company-list-name-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .companies-table td:first-child {
   width: 3rem;
 }

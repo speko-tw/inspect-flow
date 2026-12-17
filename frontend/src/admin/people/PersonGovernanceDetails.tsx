@@ -218,9 +218,11 @@ export function PersonGovernanceDetails({
                   }}
                   type="checkbox"
                 />
-                <strong>{grant.title}</strong>
-                <span>能做：{grant.can}</span>
-                <span>不能做：{grant.cannot}</span>
+                <div className="person-governance-grant-copy">
+                  <strong>{grant.title}</strong>
+                  <span>能做：{grant.can}</span>
+                  <span>不能做：{grant.cannot}</span>
+                </div>
               </label>
             ))}
             {viewer.is_admin && viewer.id !== user.id && (

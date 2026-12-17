@@ -14,6 +14,7 @@ const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
 const result = JSON.parse(
   await readFile(path.join(work, 'seed-result.json'), 'utf8'),
 )
+const consultantLanding = `/projects/${result.projects.B}/progress`
 const accounts = [
   ['admin', 'DemoAdmin2026', '/overview'],
   ['demo-manager', 'DemoManager2026', '/overview'],
@@ -22,8 +23,8 @@ const accounts = [
   ['demo-field-b', 'DemoFieldB2026', '/tasks'],
   ['demo-template-manager', 'DemoTemplate2026', '/templates'],
   ['demo-people-manager', 'DemoPeople2026', '/accounts'],
-  ['demo-consultant', 'DemoConsultant2026', '/projects'],
-  ['demo-no-access', 'DemoNoAccess2026', '/settings'],
+  ['demo-consultant', 'DemoConsultant2026', consultantLanding],
+  ['demo-no-access', 'DemoNoAccess2026', '/welcome'],
 ]
 // 逐身分的導覽預期：依 frontend/src/routes.ts 與 seed 實際權限推得，
 // 由真實畫面核對「連結集合」與「管理 ▾」是否與角色相符。
@@ -208,7 +209,7 @@ try {
   }
 
   await signIn('demo-manager', 'DemoManager2026', '/overview')
-  await page.getByRole('heading', { name: '專案進度總覽' }).waitFor()
+  await page.getByRole('heading', { name: '全部專案' }).waitFor()
   await page
     .getByRole('button', {
       name: '示範廠擴建機電工程',
@@ -304,7 +305,7 @@ try {
   assert.equal((await api('/companies')).status, 200)
   assert.equal((await api('/admin/dashboard/summary')).status, 403)
 
-  await signIn('demo-consultant', 'DemoConsultant2026', '/projects')
+  await signIn('demo-consultant', 'DemoConsultant2026', consultantLanding)
   await openMyProjects()
   const consultantProject = page.locator('article').filter({
     hasText: '示範廠擴建機電工程',
@@ -334,7 +335,7 @@ try {
     403,
   )
 
-  await signIn('demo-no-access', 'DemoNoAccess2026', '/settings')
+  await signIn('demo-no-access', 'DemoNoAccess2026', '/welcome')
   await page.getByText('尚未開通任何功能，請洽系統管理者').waitFor()
   assert.equal((await api('/admin/dashboard/summary')).status, 403)
   await assertAllDenied(['/overview', '/accounts'])
