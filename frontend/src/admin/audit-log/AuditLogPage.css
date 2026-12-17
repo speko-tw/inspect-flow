@@ -3,68 +3,18 @@
   margin-inline: auto;
 }
 
-.audit-view-switch {
-  display: flex;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--border);
-}
-
-.audit-view-switch button[aria-pressed='true'] {
-  border-bottom: 3px solid var(--focus);
-  font-weight: 700;
-}
-
-.audit-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.audit-table th,
-.audit-table td {
-  padding: 0.65rem;
-  border-bottom: 1px solid var(--border);
-  text-align: start;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-.audit-table h2 {
-  margin: 0 0 0.4rem;
-  font-size: 1rem;
-}
-
-.audit-table td > small,
-.audit-operator-table td > small {
-  display: block;
-  color: var(--text-muted);
-}
-
-.audit-actor-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--link);
-  text-align: start;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
 .audit-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
+  gap: var(--space-4);
   align-items: end;
-  margin-block: 1.5rem;
+  margin-block: var(--space-6);
 }
 
+/* 欄名與輸入欄之間 6px 是 UDS-R30 列明的例外。 */
 .audit-filters label {
   display: grid;
-  gap: 0.35rem;
+  gap: 6px;
 }
 
 .audit-filters select,
@@ -83,94 +33,108 @@
   color: var(--text-muted);
 }
 
-.audit-results {
-  display: grid;
-  gap: 1rem;
+/* 結果狀態區同時是焦點落點（tabIndex=-1）。它每次查詢都會出現，用
+   全域 role=status 的訊息框會變成一則常駐訊息，所以降為輔助文字。 */
+.audit-page .audit-result-status {
+  margin: var(--space-4) 0;
   padding: 0;
-  list-style: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }
 
-.audit-entry {
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+.audit-page .audit-result-status::before {
+  content: none;
 }
 
-.audit-entry-heading {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.audit-entry-heading h2 {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.audit-entry dl,
-.audit-entry-changes {
+.audit-load-error {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 0.75rem;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
 }
 
-.audit-entry dt {
-  font-weight: 700;
+/* 表格外框、表頭與手機列卡由 DataTable（UDS-R33）負責，這裡只處理
+   本頁儲存格內的內容。 */
+.audit-table h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-h3);
 }
 
-.audit-entry dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.audit-actor {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.audit-actor small {
+.audit-table td small {
+  display: block;
   color: var(--text-muted);
 }
 
-.audit-entry pre {
+.audit-actor-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 技術原文常是長 JSON：必須換行，否則手機會撐出橫向捲動（ALG-AC40）。 */
+.audit-table pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.audit-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  margin-block: 1.5rem;
-}
-
-.audit-readable-fields {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-2);
-}
-
-.audit-readable-fields ol {
-  margin: 0;
-  padding-inline-start: var(--space-5);
 }
 
 .audit-entry-changes {
   display: block;
 }
 
-.audit-entry .audit-summary-fields {
+.audit-table .audit-summary-fields {
+  display: grid;
   grid-template-columns: 1fr;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.audit-table .audit-summary-fields dt {
+  font-weight: 700;
+}
+
+.audit-table .audit-summary-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 改前改後對照表在儲存格內，不再自帶外框：全域 table 的框線、圓角、
+   底色與下邊距會讓它在列卡內形成巢狀框（ALG-R37）。 */
+.audit-table .audit-diff {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.audit-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-block: var(--space-6);
 }
 
 @media (max-width: 40rem) {
-  .audit-table-wrap {
-    overflow: visible;
+  /* 手機把對照表拆成一欄一段；DataTable 的列卡規則（.data-table tr、
+     td、td::before）會連巢狀的對照表一起命中，要在這裡逐項還原。 */
+  .audit-table .audit-diff,
+  .audit-table .audit-diff tbody,
+  .audit-table .audit-diff tr,
+  .audit-table .audit-diff th,
+  .audit-table .audit-diff td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
   }
 
-  .audit-table thead {
+  .audit-table .audit-diff thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -178,75 +142,24 @@
     clip-path: inset(50%);
   }
 
-  .audit-table,
-  .audit-table tbody,
-  .audit-table tr,
-  .audit-table td {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  /* 手機以每列作卡片，表格外框會和資料列重疊。 */
-  .audit-table {
+  .audit-table .audit-diff tr {
+    min-height: 0;
+    padding: var(--space-2) 0;
+    margin: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
-    box-shadow: none;
   }
 
-  .audit-table tr {
-    padding: var(--space-2);
-    margin-block: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-  }
-
-  .audit-table td {
-    padding: 0.4rem 0;
+  .audit-table .audit-diff th,
+  .audit-table .audit-diff td {
+    padding: var(--space-1) 0;
     border: 0;
   }
 
-  .audit-table td::before {
+  .audit-table .audit-diff td::before {
     content: attr(data-label) '：';
-    font-weight: 700;
-  }
-
-  .audit-table td details,
-  .audit-table td .audit-readable-fields,
-  .audit-table td .audit-entry-changes {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .audit-diff,
-  .audit-diff tbody,
-  .audit-diff tr,
-  .audit-diff th,
-  .audit-diff td {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  .audit-diff thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .audit-diff tr {
-    padding: var(--space-2);
-    margin-block: var(--space-2);
-    border: 0;
-    border-radius: 0;
-  }
-
-  .audit-diff td::before {
-    content: attr(data-label) '：';
+    color: inherit;
     font-weight: 700;
   }
 }

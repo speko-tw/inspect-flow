@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  auditLogOperatorFixture,
+  auditLogOperatorPageFixture,
+} from '../../testing/contractFixtures'
 import { listAuditLogOperators, type AuditLogFilters } from './api'
 
 afterEach(() => {
@@ -8,19 +12,17 @@ afterEach(() => {
 
 describe('稽核操作者摘要 API', () => {
   it('以唯讀 GET 傳送與明細一致的篩選及 cursor', async () => {
-    const responseBody = {
+    const responseBody = auditLogOperatorPageFixture({
       items: [
-        {
+        auditLogOperatorFixture({
           actor_id: 'actor-1',
           actor_snapshot: '事件當時姓名',
           username: null,
           is_deleted: true,
           count: 2,
-          last_at: '2026-10-10T08:30:00Z',
-        },
+        }),
       ],
-      next_cursor: null,
-    }
+    })
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         expect(input).toBeTruthy()

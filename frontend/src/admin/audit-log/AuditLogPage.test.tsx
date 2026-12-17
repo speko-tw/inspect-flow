@@ -10,6 +10,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 
 import {
   auditLogEntryFixture,
+  auditLogOperatorFixture,
+  auditLogOperatorPageFixture,
   auditLogPageFixture,
 } from '../../testing/contractFixtures'
 import AuditLogPage from './AuditLogPage'
@@ -728,3 +730,270 @@ it.each([false, true])(
     expect(screen.queryByText('已刪除的角色')).toBeNull()
   },
 )
+
+function searchOf(): URLSearchParams {
+  return new URLSearchParams(
+    screen.getByTestId('location-search').textContent ?? '',
+  )
+}
+
+function renderWithProbe(entry: string) {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <AuditLogPage />
+      <RouterProbe />
+    </MemoryRouter>,
+  )
+}
+
+function requestsTo(fetcher: ReturnType<typeof mockFetch>, suffix: string) {
+  return fetcher.mock.calls
+    .map(([input]) => new URL(String(input), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith(suffix))
+}
+
+/** 依 cursor 回不同頁的操作者摘要；key 為 cursor（首頁為空字串）。 */
+function operatorPages(
+  pages: Record<string, { name: string; next: string | null }>,
+) {
+  return (url: URL) => {
+    const page = pages[url.searchParams.get('cursor') ?? '']
+    return Response.json(
+      auditLogOperatorPageFixture({
+        items: [
+          auditLogOperatorFixture({
+            actor_id: `actor-${page.name}`,
+            actor_snapshot: page.name,
+          }),
+        ],
+        next_cursor: page.next,
+      }),
+    )
+  }
+}
+
+describe('稽核查詢頁：網址驅動與操作者彙總', () => {
+  it('載入更多失敗時保留已載入列，重試只重打失敗那一頁', async () => {
+    let secondPageCalls = 0
+    const fetcher = mockFetch(undefined, undefined, undefined, (url) => {
+      const cursor = url.searchParams.get('cursor')
+      if (!cursor) {
+        return operatorPages({ '': { name: '第一頁操作者', next: 'p2' } })(url)
+      }
+      secondPageCalls += 1
+      if (secondPageCalls === 1) return Response.json({}, { status: 500 })
+      return operatorPages({ p2: { name: '第二頁操作者', next: null } })(url)
+    })
+    renderWithProbe(operatorEntry('project.created'))
+
+    expect(await screen.findByText('第一頁操作者')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByText('第一頁操作者')).toBeVisible()
+    expect(screen.queryByText('第二頁操作者')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+
+    expect(await screen.findByText('第二頁操作者')).toBeVisible()
+    expect(screen.getByText('第一頁操作者')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    // 首頁只打一次；失敗頁共兩次（失敗＋重試），沒有整條鏈重播。
+    const cursors = requestsTo(fetcher, '/audit-logs/operators').map((url) =>
+      url.searchParams.get('cursor'),
+    )
+    expect(cursors).toEqual([null, 'p2', 'p2'])
+  })
+
+  it('多段 cursor 鏈存進網址，重新開啟時依序重播', async () => {
+    const pages = {
+      '': { name: '甲', next: 'p2' },
+      p2: { name: '乙', next: 'p3' },
+      p3: { name: '丙', next: null },
+    }
+    mockFetch(undefined, undefined, undefined, operatorPages(pages))
+    const first = renderWithProbe(operatorEntry('project.created'))
+    await screen.findByText('甲')
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await screen.findByText('乙')
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+    await screen.findByText('丙')
+    await waitFor(() => {
+      expect(searchOf().getAll('cursor')).toEqual(['p2', 'p3'])
+    })
+    first.unmount()
+
+    const fetcher = mockFetch(
+      undefined,
+      undefined,
+      undefined,
+      operatorPages(pages),
+    )
+    const reopened = new URLSearchParams(
+      operatorEntry('project.created').split('?')[1],
+    )
+    reopened.append('cursor', 'p2')
+    reopened.append('cursor', 'p3')
+    renderWithProbe(`/admin/audit-logs?${reopened.toString()}`)
+
+    expect(await screen.findByText('丙')).toBeVisible()
+    expect(screen.getByText('甲')).toBeVisible()
+    expect(screen.getByText('乙')).toBeVisible()
+    expect(
+      requestsTo(fetcher, '/audit-logs/operators').map((url) =>
+        url.searchParams.get('cursor'),
+      ),
+    ).toEqual([null, 'p2', 'p3'])
+    expect(screen.getByRole('button', { name: '載入更多' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('載入更多進行中顯示「載入中…」並標示 aria-busy', async () => {
+    let release: (response: Response) => void = () => {}
+    mockFetch(undefined, undefined, undefined, (url) => {
+      if (url.searchParams.get('cursor')) {
+        return new Promise<Response>((resolve) => {
+          release = resolve
+        }) as unknown as Response
+      }
+      return operatorPages({ '': { name: '甲', next: 'p2' } })(url)
+    })
+    renderWithProbe(operatorEntry('project.created'))
+    await screen.findByText('甲')
+    fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
+
+    const busy = await screen.findByRole('button', { name: '載入中…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('甲')).toBeVisible()
+    release(
+      operatorPages({ p2: { name: '乙', next: null } })(
+        new URL('http://localhost/x?cursor=p2'),
+      ),
+    )
+    expect(await screen.findByText('乙')).toBeVisible()
+  })
+
+  it('全部紀錄的頁碼由網址的 cursor 鏈決定，重新整理後上一頁仍可用', async () => {
+    const fetcher = mockFetch((url) =>
+      Response.json(
+        auditLogPageFixture({
+          items: [
+            auditLogEntryFixture({
+              id: `entry-${url.searchParams.get('cursor') ?? 'first'}`,
+            }),
+          ],
+          next_cursor: 'c-next',
+        }),
+      ),
+    )
+    renderWithProbe('/admin/audit-logs?view=all&cursor=c1&cursor=c2')
+
+    expect(await screen.findByText('第 3 頁')).toBeVisible()
+    expect(screen.getByRole('button', { name: '上一頁' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '上一頁' }))
+    await waitFor(() => expect(searchOf().getAll('cursor')).toEqual(['c1']))
+    expect(await screen.findByText('第 2 頁')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '上一頁' }))
+    expect(await screen.findByText('第 1 頁')).toBeVisible()
+    expect(searchOf().has('cursor')).toBe(false)
+    expect(screen.getByRole('button', { name: '上一頁' })).toBeDisabled()
+    expect(
+      requestsTo(fetcher, '/audit-logs').map((url) =>
+        url.searchParams.get('cursor'),
+      ),
+    ).toEqual(['c2', 'c1', null])
+  })
+
+  it('只有單一 cursor 的網址上一頁回首頁，頁碼與資料一致', async () => {
+    mockFetch()
+    renderWithProbe('/admin/audit-logs?view=all&cursor=second-page')
+
+    expect(await screen.findByText('第 2 頁')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '上一頁' }))
+    expect(await screen.findByText('第 1 頁')).toBeVisible()
+    expect(searchOf().has('cursor')).toBe(false)
+  })
+
+  it('切換分段不重掛頁面：名單只載一次、焦點不掉到 body', async () => {
+    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe('/admin/audit-logs')
+    await screen.findByText('新增分區', { selector: 'h2' })
+
+    const operatorsSegment = screen.getByRole('button', { name: /依操作者/ })
+    operatorsSegment.focus()
+    fireEvent.click(operatorsSegment)
+    expect(await screen.findByText('已載入 1 位操作者')).toBeVisible()
+    expect(searchOf().get('view')).toBe('operators')
+    expect(document.activeElement).toBe(operatorsSegment)
+    expect(operatorsSegment).toHaveAttribute('aria-pressed', 'true')
+    expect(operatorsSegment).toHaveTextContent('✓')
+
+    // 點已選中的分段不動作，網址與請求都不變。
+    const operatorCalls = requestsTo(fetcher, '/audit-logs/operators').length
+    fireEvent.click(operatorsSegment)
+    expect(requestsTo(fetcher, '/audit-logs/operators')).toHaveLength(
+      operatorCalls,
+    )
+
+    expect(requestsTo(fetcher, '/roles')).toHaveLength(1)
+    expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
+    expect(requestsTo(fetcher, '/users')).toHaveLength(2)
+  })
+
+  it('點操作者後焦點移到結果狀態區，且不重抓名單', async () => {
+    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe(operatorEntry('project_zone.created'))
+    const link = await screen.findByRole('button', { name: '安娜．甲公司' })
+    link.focus()
+    fireEvent.click(link)
+
+    await screen.findByText('新增分區', { selector: 'h2' })
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(screen.getByText('本頁 1 筆紀錄'))
+    expect(requestsTo(fetcher, '/roles')).toHaveLength(1)
+    expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
+  })
+
+  it('篩選的操作者不在人員名單時，下拉補上快照姓名並標「已刪除」', async () => {
+    mockFetch(() =>
+      Response.json(
+        auditLogPageFixture({
+          items: [
+            auditLogEntryFixture({
+              created_by: 'deleted-actor',
+              actor_snapshot: '林承安（事件快照）',
+            }),
+          ],
+        }),
+      ),
+    )
+    renderWithProbe('/admin/audit-logs?view=all&actor_id=deleted-actor')
+
+    const option = await screen.findByRole('option', {
+      name: '林承安（事件快照）（已刪除）',
+    })
+    expect(option).toHaveValue('deleted-actor')
+    expect(screen.getByLabelText('操作者')).toHaveValue('deleted-actor')
+    expect(document.body.textContent).not.toContain('全部操作者已選')
+  })
+
+  it('操作者彙總表有名稱，筆數欄靠右並使用等寬數字', async () => {
+    mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe(operatorEntry('project.created'))
+    const table = await screen.findByRole('table', { name: '操作者彙總' })
+    const header = within(table).getByRole('columnheader', {
+      name: '符合紀錄數',
+    })
+    expect(header).toHaveClass('data-table-number')
+    expect(within(table).getByRole('cell', { name: '3' })).toHaveClass(
+      'data-table-number',
+    )
+  })
+})

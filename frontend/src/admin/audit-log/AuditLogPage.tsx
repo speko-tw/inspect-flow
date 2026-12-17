@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 
+import { DataTable, SegmentedFilter } from '../../components'
 import { httpErrorMessage } from '../../http'
 import { listAllPages, type User } from '../api'
 import type { Project } from '../projects/api'
@@ -9,6 +10,7 @@ import {
   listAuditLogOperators,
   type AuditLogFilters,
   type AuditLogOperatorPage,
+  type AuditLogOperatorSummary,
   type AuditLogPage,
 } from './api'
 import { PAGE_TITLES } from '../../terms'
@@ -35,15 +37,43 @@ function localDateTimeInput(value: string): string {
   return `${datePart}T${timePart}`
 }
 
+/**
+ * 組出頁面網址參數。`cursors` 是已走過的 cursor 鏈（依序，不含首頁）：
+ * 網址是唯一的頁面狀態來源，重新整理、返回與分享連結才會落在同一頁。
+ */
 function auditSearchParams(
   filters: AuditLogFilters,
   view: AuditView,
+  cursors: readonly string[] = [],
 ): URLSearchParams {
   const params = new URLSearchParams({ view })
   for (const [key, value] of Object.entries(filters)) {
     if (value) params.set(key, value)
   }
+  for (const cursor of cursors) params.append('cursor', cursor)
   return params
+}
+
+/** 第一個陣列是否為第二個陣列的前綴（含相等）。 */
+function isPrefix<T>(prefix: readonly T[], full: readonly T[]): boolean {
+  return prefix.length <= full.length && prefix.every((v, i) => v === full[i])
+}
+
+/**
+ * 操作者摘要已載入的進度。`pages` 記錄已併入列表的每一頁起點
+ * cursor（第一頁為 null），用來判斷網址上的 cursor 鏈還缺哪幾頁。
+ */
+interface OperatorSnapshot {
+  filterKey: string
+  pages: Array<string | null>
+  items: AuditLogOperatorSummary[]
+  nextCursor: string | null
+}
+
+interface OperatorState extends OperatorSnapshot {
+  error: string
+  /** 錯誤發生時的重試次數；使用者按「重試」後舊錯誤自動失效。 */
+  errorRetry: number
 }
 
 interface FilterErrors {
@@ -58,25 +88,17 @@ function displayJson(value: unknown): string {
 }
 
 /**
- * Admin 專用的稽核紀錄查詢頁（ADM-R07、ADM-R08、ALG-R22、ALG-R23）。
+ * Admin 專用的稽核紀錄查詢頁（ADM-R07、ADM-R08、ALG-R22、ALG-R23、
+ * ALG-R37）。
  *
  * 唯讀：只查詢，不新增、修改或刪除紀錄（ALG-R04）。篩選條件按下
  * 「查詢」才生效，改了輸入但沒送出時不會重新載入。
+ *
+ * 網址（檢視、篩選、cursor 鏈）驅動所有請求，表單草稿由網址同步；
+ * 不用 `key` 整頁重掛，否則切換檢視或點操作者時觸發元素被銷毀、
+ * 焦點掉到 body，且專案／人員／角色名單會重抓（UDS-R18）。
  */
 export default function AuditLogPage() {
-  const [searchParams] = useSearchParams()
-  const routeKey = [
-    searchParams.get('view') === 'operators' ? 'operators' : 'all',
-    searchParams.get('project_id') ?? '',
-    searchParams.get('actor_id') ?? '',
-    searchParams.get('from') ?? '',
-    searchParams.get('to') ?? '',
-    searchParams.get('event_type') ?? '',
-  ].join('|')
-  return <AuditLogPageContent key={routeKey} />
-}
-
-function AuditLogPageContent() {
   const [searchParams, setSearchParams] = useSearchParams()
   const view: AuditView =
     searchParams.get('view') === 'operators' ? 'operators' : 'all'
@@ -85,9 +107,10 @@ function AuditLogPageContent() {
   const urlFrom = searchParams.get('from') ?? ''
   const urlTo = searchParams.get('to') ?? ''
   const urlEventType = searchParams.get('event_type') ?? ''
-  const cursor = searchParams.get('cursor')
-  const operatorCursors = searchParams.getAll('cursor')
-  const operatorCursorKey = JSON.stringify(operatorCursors)
+  const cursorChain = searchParams.getAll('cursor')
+  const chainKey = JSON.stringify(cursorChain)
+  // 全部紀錄只需要最後一個 cursor 取該頁，頁碼則是鏈長加一。
+  const cursor = cursorChain.at(-1) ?? null
   const filters: AuditLogFilters = {
     project_id: urlProjectId,
     actor_id: urlActorId,
@@ -95,8 +118,16 @@ function AuditLogPageContent() {
     to: urlTo,
     event_type: urlEventType,
   }
+  const filterKey = [
+    urlProjectId,
+    urlActorId,
+    urlFrom,
+    urlTo,
+    urlEventType,
+  ].join('|')
   const [projects, setProjects] = useState<Project[]>([])
   const [users, setUsers] = useState<User[]>([])
+  const [usersReady, setUsersReady] = useState(false)
   const [roles, setRoles] = useState<Array<{ id: string; name: string }>>([])
   const [rolesState, setRolesState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
@@ -111,48 +142,60 @@ function AuditLogPageContent() {
   const [refreshGeneration, setRefreshGeneration] = useState(0)
   const fromRef = useRef<HTMLInputElement>(null)
   const toRef = useRef<HTMLInputElement>(null)
-  // 後端只給「下一頁」的 cursor；上一頁靠前端記下走過的 cursor 往回退。
-  const [history, setHistory] = useState<Array<string | null>>([])
-  const requestKey = [
-    view,
-    urlProjectId,
-    urlActorId,
-    urlFrom,
-    urlTo,
-    urlEventType,
-    cursor ?? '',
-    refreshGeneration,
-  ].join('|')
-  const operatorFilterKey = [
-    urlProjectId,
-    urlActorId,
-    urlFrom,
-    urlTo,
-    urlEventType,
-    refreshGeneration,
-  ].join('|')
+  const statusRef = useRef<HTMLParagraphElement>(null)
+
+  // 網址的篩選改變（送出查詢、點操作者、瀏覽器返回）時，把表單草稿
+  // 同步成網址的值；在 render 中調整而非 effect，避免多畫一次舊草稿。
+  const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey)
+  if (syncedFilterKey !== filterKey) {
+    setSyncedFilterKey(filterKey)
+    setProjectId(urlProjectId)
+    setActorId(urlActorId)
+    setFrom(urlFrom ? localDateTimeInput(urlFrom) : '')
+    setTo(urlTo ? localDateTimeInput(urlTo) : '')
+    setEventType(urlEventType)
+    setFilterErrors({})
+  }
+
+  const requestKey = [view, filterKey, chainKey, refreshGeneration].join('|')
+  const operatorFilterKey = `${filterKey}|${refreshGeneration}`
   const [auditState, setAuditState] = useState<{
     key: string
     page: AuditLogPage | null
     error: string
   } | null>(null)
-  const [operatorState, setOperatorState] = useState<{
-    key: string
-    page: AuditLogOperatorPage | null
-    error: string
-  } | null>(null)
-  const [loadingMoreOperators, setLoadingMoreOperators] = useState(false)
   const result = auditState?.key === requestKey ? auditState.page : null
   const error = auditState?.key === requestKey ? auditState.error : ''
   const loading = auditState?.key !== requestKey
-  const operatorResult =
-    operatorState?.key === operatorFilterKey ? operatorState.page : null
-  const operatorError =
-    operatorState?.key === operatorFilterKey ? operatorState.error : ''
-  const operatorLoading =
-    operatorState?.key !== operatorFilterKey || loadingMoreOperators
 
-  // 篩選選項與對象名稱對照一次載入；操作者主行固定使用寫入時快照，
+  // 操作者摘要的載入進度。ref 是 effect 內的真實進度（可同步讀寫），
+  // state 只是給畫面用的副本。
+  const operatorSnapshot = useRef<OperatorSnapshot | null>(null)
+  const [operatorState, setOperatorState] = useState<OperatorState | null>(
+    null,
+  )
+  const [operatorRetry, setOperatorRetry] = useState(0)
+  const wantedPages: Array<string | null> = [null, ...cursorChain]
+  // 進度屬於別組篩選，或網址鏈已不含已載入的頁（例如返回較短的鏈）
+  // 時視為過期，等 effect 重播，期間不顯示舊列。
+  const operatorCurrent =
+    operatorState &&
+    operatorState.filterKey === operatorFilterKey &&
+    isPrefix(operatorState.pages, wantedPages)
+      ? operatorState
+      : null
+  const operatorError =
+    operatorCurrent &&
+    operatorCurrent.error &&
+    operatorCurrent.errorRetry === operatorRetry
+      ? operatorCurrent.error
+      : ''
+  const operatorPending =
+    !operatorError &&
+    (!operatorCurrent || operatorCurrent.pages.length < wantedPages.length)
+  const operatorItems = operatorCurrent?.items ?? []
+
+  // 篩選選項與對象名稱對照只載入一次；操作者主行固定使用寫入時快照，
   // 名單只提供登入名與沒有對象快照時的備援查找（ALG-R22）。
   useEffect(() => {
     let active = true
@@ -174,6 +217,7 @@ function AuditLogPageContent() {
         if (active) {
           setProjects(projectRows)
           setUsers(userRows)
+          setUsersReady(true)
         }
       },
       (caught: unknown) => {
@@ -227,16 +271,34 @@ function AuditLogPageContent() {
     requestKey,
   ])
 
+  // 後端只給「下一頁」cursor，而摘要要累積成一份清單，所以網址存整條
+  // cursor 鏈：重新整理或返回時才能從首頁依序重播出同一份累積列表。
+  // 平常「載入更多」只是網址多一個 cursor，這裡只補抓缺的頁；失敗時
+  // 保留已載入列，「重試」只重打失敗的那一頁（ALG-AC40、UDS-R18）。
   useEffect(() => {
     if (view !== 'operators') return
     let active = true
-    async function loadSummaryChain() {
-      const savedCursors: string[] = JSON.parse(operatorCursorKey)
-      const pages: Array<string | null> = [null, ...savedCursors]
-      const allItems = new Map<string, AuditLogOperatorPage['items'][number]>()
-      let page: AuditLogOperatorPage = { items: [], next_cursor: null }
-      try {
-        for (const pageCursor of pages) {
+    const wanted: Array<string | null> = [
+      null,
+      ...(JSON.parse(chainKey) as string[]),
+    ]
+    async function loadMissingPages() {
+      const saved = operatorSnapshot.current
+      let snapshot: OperatorSnapshot =
+        saved &&
+        saved.filterKey === operatorFilterKey &&
+        isPrefix(saved.pages, wanted)
+          ? saved
+          : {
+              filterKey: operatorFilterKey,
+              pages: [],
+              items: [],
+              nextCursor: null,
+            }
+      operatorSnapshot.current = snapshot
+      for (const pageCursor of wanted.slice(snapshot.pages.length)) {
+        let page: AuditLogOperatorPage
+        try {
           page = await listAuditLogOperators(
             {
               project_id: urlProjectId,
@@ -247,31 +309,33 @@ function AuditLogPageContent() {
             },
             pageCursor,
           )
-          for (const item of page.items) allItems.set(item.actor_id, item)
+        } catch (caught) {
+          if (active) {
+            setOperatorState({
+              ...snapshot,
+              error: httpErrorMessage(caught),
+              errorRetry: operatorRetry,
+            })
+          }
+          return
         }
-        if (active) {
-          setOperatorState({
-            key: operatorFilterKey,
-            page: {
-              items: [...allItems.values()],
-              next_cursor: page.next_cursor,
-            },
-            error: '',
-          })
-          setLoadingMoreOperators(false)
+        if (!active) return
+        // 以 actor_id 去重：載入期間新事件可能讓同一人跨頁出現。
+        const merged = new Map<string, AuditLogOperatorSummary>(
+          snapshot.items.map((item) => [item.actor_id, item]),
+        )
+        for (const item of page.items) merged.set(item.actor_id, item)
+        snapshot = {
+          ...snapshot,
+          pages: [...snapshot.pages, pageCursor],
+          items: [...merged.values()],
+          nextCursor: page.next_cursor,
         }
-      } catch (caught) {
-        if (active) {
-          setOperatorState({
-            key: operatorFilterKey,
-            page: null,
-            error: httpErrorMessage(caught),
-          })
-          setLoadingMoreOperators(false)
-        }
+        operatorSnapshot.current = snapshot
+        setOperatorState({ ...snapshot, error: '', errorRetry: 0 })
       }
     }
-    void loadSummaryChain()
+    void loadMissingPages()
     return () => {
       active = false
     }
@@ -282,9 +346,16 @@ function AuditLogPageContent() {
     urlFrom,
     urlTo,
     urlEventType,
-    operatorCursorKey,
+    chainKey,
     operatorFilterKey,
+    operatorRetry,
   ])
+
+  /** 焦點移到結果狀態區，避免觸發元素被換掉後焦點掉到 body（UDS-R18）。 */
+  function focusResults() {
+    revealElement(statusRef.current)
+    statusRef.current?.focus({ preventScroll: true })
+  }
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -309,8 +380,6 @@ function AuditLogPageContent() {
       target?.focus({ preventScroll: true })
       return
     }
-    setHistory([])
-    setLoadingMoreOperators(false)
     setRefreshGeneration((generation) => generation + 1)
     setSearchParams(
       auditSearchParams(
@@ -324,44 +393,42 @@ function AuditLogPageContent() {
         view,
       ),
     )
+    focusResults()
   }
 
   function nextPage() {
     const nextCursor =
-      view === 'all' ? result?.next_cursor : operatorResult?.next_cursor
+      view === 'all' ? result?.next_cursor : operatorCurrent?.nextCursor
     if (!nextCursor) return
-    const next = auditSearchParams(filters, view)
-    if (view === 'operators') {
-      setLoadingMoreOperators(true)
-      for (const previousCursor of operatorCursors) {
-        next.append('cursor', previousCursor)
-      }
-      next.append('cursor', nextCursor)
-      setSearchParams(next, { replace: true })
-      return
-    }
-    setHistory((previous) => [...previous, cursor])
-    next.set('cursor', nextCursor)
-    setSearchParams(next, { replace: true })
+    if (view === 'operators' && (operatorPending || operatorError)) return
+    setSearchParams(
+      auditSearchParams(filters, view, [...cursorChain, nextCursor]),
+      { replace: true },
+    )
   }
 
   function previousPage() {
-    if (!history.length) return
-    const previousCursor = history[history.length - 1]
-    setHistory((previous) => previous.slice(0, -1))
-    const next = auditSearchParams(filters, view)
-    if (previousCursor) next.set('cursor', previousCursor)
-    setSearchParams(next, { replace: true })
+    if (!cursorChain.length) return
+    setSearchParams(
+      auditSearchParams(filters, view, cursorChain.slice(0, -1)),
+      { replace: true },
+    )
+  }
+
+  function retry() {
+    if (view === 'all') setRefreshGeneration((generation) => generation + 1)
+    else setOperatorRetry((count) => count + 1)
   }
 
   function changeView(nextView: AuditView) {
-    setHistory([])
+    // 點已選中的分段不動作，否則會丟掉已載入的 cursor 鏈。
+    if (nextView === view) return
     setSearchParams(auditSearchParams(filters, nextView))
   }
 
   function filterByActor(id: string) {
-    setHistory([])
     setSearchParams(auditSearchParams({ ...filters, actor_id: id }, 'all'))
+    focusResults()
   }
 
   // ALG-R22：角色以「目前名稱」呈現，不是事件當時的名稱；角色清單
@@ -390,30 +457,52 @@ function AuditLogPageContent() {
     return project ? `${project.name} (${project.project_code})` : '未知專案'
   }
 
+  // 操作者下拉只來自 /users（不含已刪除帳號）。篩選中的操作者不在
+  // 名單內時，補一個用事件快照姓名的選項，下拉顯示才會和實際篩選
+  // 的人一致，而不是退回「全部操作者」。
+  const actorMissingFromUsers =
+    urlActorId !== '' && !users.some((user) => user.id === urlActorId)
+  const missingActorSnapshot = actorMissingFromUsers
+    ? (result?.items.find((entry) => entry.created_by === urlActorId)
+        ?.actor_snapshot ??
+      operatorItems.find((item) => item.actor_id === urlActorId)
+        ?.actor_snapshot ??
+      null)
+    : null
+  const missingActorLabel = usersReady
+    ? `${missingActorSnapshot ?? '已刪除的帳號'}（已刪除）`
+    : (missingActorSnapshot ?? '指定的操作者')
+
+  const resultStatus =
+    view === 'all'
+      ? loading
+        ? '載入稽核紀錄中…'
+        : error
+          ? ''
+          : result?.items.length
+            ? `本頁 ${result.items.length} 筆紀錄`
+            : '沒有符合條件的稽核紀錄。'
+      : operatorError
+        ? ''
+        : !operatorCurrent || (operatorPending && !operatorItems.length)
+          ? '載入操作者彙總中…'
+          : operatorItems.length
+            ? `已載入 ${operatorItems.length} 位操作者`
+            : '沒有符合條件的操作者。'
+
   return (
     <section className="audit-page" aria-labelledby="audit-page-title">
       <h1 id="audit-page-title">{PAGE_TITLES.records}</h1>
       <p>查詢系統操作紀錄。這個頁面只提供查看，不會修改紀錄。</p>
-      <div
-        aria-label="紀錄檢視方式"
-        className="audit-view-switch"
-        role="group"
-      >
-        <button
-          aria-pressed={view === 'all'}
-          onClick={() => changeView('all')}
-          type="button"
-        >
-          全部紀錄
-        </button>
-        <button
-          aria-pressed={view === 'operators'}
-          onClick={() => changeView('operators')}
-          type="button"
-        >
-          依操作者
-        </button>
-      </div>
+      <SegmentedFilter<AuditView>
+        label="紀錄檢視方式"
+        value={view}
+        onChange={changeView}
+        options={[
+          { value: 'all', label: '全部紀錄' },
+          { value: 'operators', label: '依操作者' },
+        ]}
+      />
       {optionsError && <p role="alert">篩選選項載入失敗：{optionsError}</p>}
       <form className="audit-filters" onSubmit={search}>
         <label>
@@ -438,6 +527,9 @@ function AuditLogPageContent() {
             value={actorId}
           >
             <option value="">全部操作者</option>
+            {actorMissingFromUsers && (
+              <option value={urlActorId}>{missingActorLabel}</option>
+            )}
             {users.map((user) => (
               <option key={user.id} value={user.id}>
                 {user.name_zh || user.username} ({user.username})
@@ -521,177 +613,203 @@ function AuditLogPageContent() {
         )}
         <button type="submit">查詢</button>
       </form>
-      {view === 'all' ? (
-        <>
-          {error && <Notice variant="error">{error}</Notice>}
-          {loading ? (
-            <p role="status">載入稽核紀錄中…</p>
-          ) : result?.items.length ? (
-            <div className="audit-table-wrap">
-              <table className="audit-table">
-                <thead>
-                  <tr>
-                    <th>時間</th>
-                    <th>事件</th>
-                    <th>操作者</th>
-                    <th>對象</th>
-                    <th>專案</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.items.map((entry) => (
-                    <tr key={entry.id}>
-                      <td data-label="時間">
-                        <time dateTime={entry.created_at}>
-                          {new Date(entry.created_at).toLocaleString('zh-TW')}
-                        </time>
-                      </td>
-                      <td data-label="事件">
-                        <h2>{eventLabel(entry)}</h2>
-                        <details>
-                          <summary>查看改前與改後內容</summary>
-                          <AuditChanges
-                            eventType={entry.event_type}
-                            before={entry.before}
-                            after={entry.after}
-                            lookup={{
-                              roleName,
-                              userName,
-                              projectName: (id) =>
-                                projects.find((item) => item.id === id)
-                                  ?.name ?? null,
-                            }}
-                          />
-                          <details>
-                            <summary>{technicalDetailsLabel}</summary>
-                            <h3>改前原文</h3>
-                            <pre>{displayJson(entry.before)}</pre>
-                            <h3>改後原文</h3>
-                            <pre>{displayJson(entry.after)}</pre>
-                          </details>
-                        </details>
-                      </td>
-                      <td data-label="操作者">
-                        <button
-                          className="audit-actor-link"
-                          onClick={() => filterByActor(entry.created_by)}
-                          type="button"
-                        >
-                          {entry.actor_snapshot}
-                        </button>
-                        {accountUsername(entry.created_by) && (
-                          <small>
-                            帳號：{accountUsername(entry.created_by)}
-                          </small>
-                        )}
-                      </td>
-                      <td data-label="對象">
-                        {entityLabel(entry, {
-                          userName,
-                          roleName,
-                          projectName: (id) => {
-                            const project = projects.find(
-                              (candidate) => candidate.id === id,
-                            )
-                            return project
-                              ? `${project.name} (${project.project_code})`
-                              : null
-                          },
-                        })}
-                      </td>
-                      <td data-label="專案">
-                        {projectName(entry.project_id)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : !error ? (
-            <p role="status">沒有符合條件的稽核紀錄。</p>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {operatorError && <Notice variant="error">{operatorError}</Notice>}
-          {operatorLoading && !operatorResult?.items.length ? (
-            <p role="status">載入操作者彙總中…</p>
-          ) : operatorResult?.items.length ? (
-            <div className="audit-table-wrap">
-              <table className="audit-table audit-operator-table">
-                <thead>
-                  <tr>
-                    <th>操作者</th>
-                    <th>符合紀錄數</th>
-                    <th>最近操作時間</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {operatorResult.items.map((operator) => (
-                    <tr key={operator.actor_id}>
-                      <td data-label="操作者">
-                        <button
-                          className="audit-actor-link"
-                          onClick={() => filterByActor(operator.actor_id)}
-                          type="button"
-                        >
-                          {operator.actor_snapshot}
-                        </button>
-                        <small>
-                          {operator.is_deleted
-                            ? '已刪除帳號'
-                            : operator.username
-                              ? `帳號：${operator.username}`
-                              : ''}
-                        </small>
-                      </td>
-                      <td data-label="符合紀錄數">{operator.count}</td>
-                      <td data-label="最近操作時間">
-                        <time dateTime={operator.last_at}>
-                          {new Date(operator.last_at).toLocaleString('zh-TW')}
-                        </time>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : !operatorError ? (
-            <p role="status">沒有符合條件的操作者。</p>
-          ) : null}
-          {operatorLoading && operatorResult?.items.length ? (
-            <p role="status">載入更多操作者中…</p>
-          ) : null}
-        </>
-      )}
-      {view === 'all' ? (
-        <nav aria-label="稽核紀錄分頁" className="audit-pagination">
-          <button
-            disabled={loading || history.length === 0}
-            onClick={previousPage}
-            type="button"
-          >
-            上一頁
-          </button>
-          <span>第 {history.length + 1} 頁</span>
-          <button
-            disabled={loading || !result?.next_cursor}
-            onClick={nextPage}
-            type="button"
-          >
-            下一頁
-          </button>
-        </nav>
-      ) : (
-        <div className="audit-pagination">
-          <button
-            disabled={operatorLoading || !operatorResult?.next_cursor}
-            onClick={nextPage}
-            type="button"
-          >
-            載入更多
+      <p
+        className="audit-result-status"
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+      >
+        {resultStatus}
+      </p>
+      {(view === 'all' ? error : operatorError) && (
+        <div className="audit-load-error">
+          <Notice variant="error">
+            {view === 'all' ? error : operatorError}
+          </Notice>
+          <button onClick={retry} type="button">
+            重試
           </button>
         </div>
+      )}
+      {view === 'all' ? (
+        <>
+          {!loading && result?.items.length ? (
+            <DataTable
+              className="audit-table"
+              label="操作紀錄"
+              rows={result.items}
+              rowKey={(entry) => entry.id}
+              columns={[
+                {
+                  key: 'time',
+                  label: '時間',
+                  render: (entry) => (
+                    <time dateTime={entry.created_at}>
+                      {new Date(entry.created_at).toLocaleString('zh-TW')}
+                    </time>
+                  ),
+                },
+                {
+                  key: 'event',
+                  label: '事件',
+                  render: (entry) => (
+                    <>
+                      <h2>{eventLabel(entry)}</h2>
+                      <details>
+                        <summary>查看改前與改後內容</summary>
+                        <AuditChanges
+                          eventType={entry.event_type}
+                          before={entry.before}
+                          after={entry.after}
+                          lookup={{
+                            roleName,
+                            userName,
+                            projectName: (id) =>
+                              projects.find((item) => item.id === id)?.name ??
+                              null,
+                          }}
+                        />
+                        <details>
+                          <summary>{technicalDetailsLabel}</summary>
+                          <h3>改前原文</h3>
+                          <pre>{displayJson(entry.before)}</pre>
+                          <h3>改後原文</h3>
+                          <pre>{displayJson(entry.after)}</pre>
+                        </details>
+                      </details>
+                    </>
+                  ),
+                },
+                {
+                  key: 'actor',
+                  label: '操作者',
+                  render: (entry) => (
+                    <>
+                      <button
+                        className="audit-actor-link"
+                        onClick={() => filterByActor(entry.created_by)}
+                        type="button"
+                      >
+                        {entry.actor_snapshot}
+                      </button>
+                      {accountUsername(entry.created_by) && (
+                        <small>
+                          帳號：{accountUsername(entry.created_by)}
+                        </small>
+                      )}
+                    </>
+                  ),
+                },
+                {
+                  key: 'entity',
+                  label: '對象',
+                  render: (entry) =>
+                    entityLabel(entry, {
+                      userName,
+                      roleName,
+                      projectName: (id) => {
+                        const project = projects.find(
+                          (candidate) => candidate.id === id,
+                        )
+                        return project
+                          ? `${project.name} (${project.project_code})`
+                          : null
+                      },
+                    }),
+                },
+                {
+                  key: 'project',
+                  label: '專案',
+                  render: (entry) => projectName(entry.project_id),
+                },
+              ]}
+            />
+          ) : null}
+          <nav aria-label="稽核紀錄分頁" className="audit-pagination">
+            <button
+              disabled={loading || cursorChain.length === 0}
+              onClick={previousPage}
+              type="button"
+            >
+              上一頁
+            </button>
+            <span>第 {cursorChain.length + 1} 頁</span>
+            <button
+              disabled={loading || !result?.next_cursor}
+              onClick={nextPage}
+              type="button"
+            >
+              下一頁
+            </button>
+          </nav>
+        </>
+      ) : (
+        <>
+          {operatorItems.length ? (
+            <DataTable
+              className="audit-table"
+              label="操作者彙總"
+              rows={operatorItems}
+              rowKey={(operator) => operator.actor_id}
+              columns={[
+                {
+                  key: 'actor',
+                  label: '操作者',
+                  render: (operator) => (
+                    <>
+                      <button
+                        className="audit-actor-link"
+                        onClick={() => filterByActor(operator.actor_id)}
+                        type="button"
+                      >
+                        {operator.actor_snapshot}
+                      </button>
+                      <small>
+                        {operator.is_deleted
+                          ? '已刪除帳號'
+                          : operator.username
+                            ? `帳號：${operator.username}`
+                            : ''}
+                      </small>
+                    </>
+                  ),
+                },
+                {
+                  key: 'count',
+                  label: '符合紀錄數',
+                  numeric: true,
+                  render: (operator) => operator.count,
+                },
+                {
+                  key: 'last',
+                  label: '最近操作時間',
+                  render: (operator) => (
+                    <time dateTime={operator.last_at}>
+                      {new Date(operator.last_at).toLocaleString('zh-TW')}
+                    </time>
+                  ),
+                },
+              ]}
+            />
+          ) : null}
+          <div className="audit-pagination">
+            <button
+              aria-busy={operatorPending || undefined}
+              aria-disabled={
+                operatorPending ||
+                Boolean(operatorError) ||
+                !operatorCurrent?.nextCursor ||
+                undefined
+              }
+              onClick={nextPage}
+              type="button"
+            >
+              {operatorPending && operatorItems.length
+                ? '載入中…'
+                : '載入更多'}
+            </button>
+          </div>
+        </>
       )}
     </section>
   )

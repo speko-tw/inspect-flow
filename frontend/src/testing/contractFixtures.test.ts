@@ -5,6 +5,8 @@ import auditContract from '../admin/audit-log/fixtures/audit-log-contract.json'
 import { landingPath } from '../auth/landing'
 import {
   auditLogEntryFixture,
+  auditLogOperatorFixture,
+  auditLogOperatorPageFixture,
   auditLogPageFixture,
   currentUserFixture,
   myProjectFixture,
@@ -29,6 +31,15 @@ describe('contract fixtures (RG-M22)', () => {
     )
     expect(Object.keys(auditLogPageFixture()).sort()).toEqual(
       auditContract.audit_page_keys,
+    )
+  })
+
+  it('audit operator fixtures have exactly the backend keys', () => {
+    expect(Object.keys(auditLogOperatorFixture()).sort()).toEqual(
+      auditContract.operator_item_keys,
+    )
+    expect(Object.keys(auditLogOperatorPageFixture()).sort()).toEqual(
+      auditContract.operator_page_keys,
     )
   })
 })
