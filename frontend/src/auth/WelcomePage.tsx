@@ -69,14 +69,19 @@ function ContactFields({ contact }: { contact: DeploymentContact }) {
   )
 }
 
-/** 沒有窗口時的說明：一段話只指路，不虛構任何功能。 */
-function NoContactGuidance() {
+const ASK_ADMIN =
+  '請詢問提供你帳號的人，或聯絡系統管理員，請他協助確認專案權限。'
+
+/**
+ * 窗口卡裡的指路說明：一段話，不虛構任何功能。
+ *
+ * 確定沒有設定窗口才說「目前沒有設定聯絡窗口」；讀取失敗時不知道
+ * 有沒有，只說該問誰（不能把未知當成事實）。
+ */
+function NoContactGuidance({ unknown }: { unknown?: boolean }) {
   return (
     <div className="welcome-contact__empty">
-      <p>
-        {'目前沒有設定聯絡窗口。' +
-          '請詢問提供你帳號的人，或聯絡系統管理員，請他協助確認專案權限。'}
-      </p>
+      <p>{unknown ? ASK_ADMIN : `目前沒有設定聯絡窗口。${ASK_ADMIN}`}</p>
     </div>
   )
 }
@@ -89,6 +94,7 @@ function ContactBody({
 }: {
   state: DeploymentProfileState
   contacts: DeploymentContact[]
+  /** 按「重新載入」；呼叫端負責把焦點留在窗口卡。 */
   onRetry: () => void
 }) {
   if (state.status === 'loading') {
@@ -103,11 +109,11 @@ function ContactBody({
       <>
         <div className="welcome-contact__error" role="status">
           <p>暫時無法載入聯絡窗口資料。</p>
-          <button onClick={onRetry} type="button">
+          <button className="btn" onClick={onRetry} type="button">
             重新載入
           </button>
         </div>
-        <NoContactGuidance />
+        <NoContactGuidance unknown />
       </>
     )
   }
@@ -136,8 +142,8 @@ function contactIntro(
 /**
  * 尚未取得專案或管理權限時顯示的歡迎頁。
  *
- * profile 載入中、失敗或沒有資料都不阻擋頁面：識別區退回只有產品名，
- * 窗口卡改說明向提供帳號的人詢問（SUP-R17、R32 的精神）。
+ * profile 載入中、失敗或沒有資料都不阻擋頁面：識別區退回只有產品名、
+ * 不顯示錯誤，窗口卡改說明向提供帳號的人詢問（SUP-R17、R32 的精神）。
  */
 export default function WelcomePage() {
   const location = useLocation()
@@ -150,17 +156,37 @@ export default function WelcomePage() {
   // 支援頁靠 `state.from` 顯示「返回」；只存 pathname（SUP-R05）。
   const linkState = { from: location.pathname }
 
-  // 手機上窗口卡在內容下方；按鈕把視線與焦點帶過去。
+  // 手機上窗口卡在內容下方；按鈕把視線與焦點帶過去。`nearest` 讓
+  // 已經在畫面內時不捲動（桌機窗口卡本來就看得到）。
   const goToContact = () => {
     const target = contactRef.current
-    target?.scrollIntoView?.({ block: 'start' })
+    target?.scrollIntoView?.({ block: 'nearest' })
     target?.focus({ preventScroll: true })
   }
+
+  // 「重新載入」按下後按鈕會隨載入中狀態卸載，焦點會掉到 body
+  // （UDS-R18）；窗口卡本身不卸載，先把焦點移過去，結果由卡內的
+  // `role="status"` 播報。
+  const retryContacts = () => {
+    contactRef.current?.focus({ preventScroll: true })
+    retry()
+  }
+
+  // 步驟 2 只在確定有／沒有窗口時才指名；載入中用中性文案，避免
+  // 載入完成後整句換掉。
+  const stepTwo =
+    state.status === 'loading'
+      ? '如果你需要使用專案，請聯絡能幫你開通權限的人。'
+      : hasContacts
+        ? '如果你需要使用專案，請聯絡負責開通權限的公司窗口。'
+        : '如果你需要使用專案，請詢問提供你帳號的人或系統管理員。'
 
   return (
     <section aria-labelledby="welcome-heading" className="welcome-page">
       <header className="welcome-brand">
         <DeploymentIdentity
+          // profile 回來時重新掛載，淡入動畫才會重跑（SUP-R17）。
+          key={profile ? 'ready' : 'generic'}
           caption="InspectFlow 工程查核系統"
           className="welcome-brand__identity"
           profile={profile}
@@ -173,7 +199,7 @@ export default function WelcomePage() {
           <h1 id="welcome-heading">先確認你的帳號可以使用哪些功能</h1>
           <p className="welcome-lead">
             {'你的帳號已建立，但目前還沒有可開啟的專案或功能。' +
-              '你可以先看操作指引，再依照下方聯絡資訊詢問公司窗口。'}
+              '你可以先看操作指引，再向公司窗口詢問開通。'}
           </p>
           <div className="welcome-status">
             <span aria-hidden="true" className="welcome-status__mark">
@@ -188,13 +214,13 @@ export default function WelcomePage() {
           <h2>你現在可以做什麼</h2>
           <ol className="welcome-steps">
             <li>先閱讀操作手冊，了解系統的基本使用方式。</li>
-            {hasContacts ? (
-              <li>如果你需要使用專案，請聯絡負責開通權限的公司窗口。</li>
-            ) : (
-              <li>如果你需要使用專案，請詢問提供你帳號的人或系統管理員。</li>
-            )}
+            <li>{stepTwo}</li>
           </ol>
 
+          {state.status === 'loading' ? (
+            // 預留主要按鈕的高度，載入完成時下方內容不跳動。
+            <div aria-hidden="true" className="welcome-actions-reserve" />
+          ) : null}
           {hasContacts ? (
             <div className="welcome-actions">
               <button
@@ -228,7 +254,11 @@ export default function WelcomePage() {
         >
           <h2 id="welcome-contact-heading">聯絡窗口</h2>
           {intro ? <p className="welcome-contact__intro">{intro}</p> : null}
-          <ContactBody contacts={contacts} onRetry={retry} state={state} />
+          <ContactBody
+            contacts={contacts}
+            onRetry={retryContacts}
+            state={state}
+          />
         </aside>
       </div>
     </section>

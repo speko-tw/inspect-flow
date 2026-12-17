@@ -30,8 +30,22 @@
   margin: 0;
 }
 
+/* 尺寸取原型值：Logo 高 40px、名稱 1rem、小字 0.8125rem、行距收緊。 */
+.welcome-brand .deployment-logo__img {
+  max-height: 40px;
+}
+
+.welcome-brand .deployment-identity__text {
+  gap: 2px;
+}
+
 .welcome-brand .deployment-identity__name {
-  font-size: 1.125rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.welcome-brand .deployment-identity__caption:not(:only-child) {
+  font-size: 0.8125rem;
   line-height: 1.3;
 }
 
@@ -115,6 +129,12 @@
   margin-block-start: var(--space-6);
 }
 
+/* 載入中先佔住主要按鈕的位置（高度同 --control-primary-height）。 */
+.welcome-actions-reserve {
+  min-height: var(--control-primary-height);
+  margin-block-start: var(--space-6);
+}
+
 .welcome-links {
   display: flex;
   flex-wrap: wrap;
@@ -131,6 +151,8 @@
 }
 
 .welcome-contact {
+  /* 「聯絡公司窗口」捲過去時，上緣留一點空隙。 */
+  scroll-margin-block: var(--space-4);
   padding: var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -222,6 +244,11 @@
 
   .welcome-contact {
     padding: var(--space-4);
+  }
+
+  /* 寬 Logo（例如 4:1）在窄螢幕縮小，名稱與小字才不會被擠成多行。 */
+  .welcome-brand .deployment-logo {
+    max-width: 8rem;
   }
 
   .welcome-actions {

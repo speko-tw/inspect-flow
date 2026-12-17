@@ -126,10 +126,12 @@ describe('SUP-AC39：沒有設定窗口', () => {
     expect(panel).toHaveTextContent('請詢問提供你帳號的人')
     expect(panel).toHaveTextContent('系統管理員')
     expect(screen.queryByRole('button')).toBeNull()
+    // 對使用者說人話：不出現設定檔、環境變數等技術字眼（SUP-AC06 同級）。
+    expect(document.body).not.toHaveTextContent(/設定檔|環境變數/)
   })
 
-  it('profile 失敗：頁面照常、窗口卡提示並可重新載入', async () => {
-    const backend = stubSupportBackend({ profile: 'server-error' })
+  it('profile 失敗：識別區只剩產品名、無主要按鈕、不斷言「沒有窗口」', async () => {
+    stubSupportBackend({ profile: 'server-error' })
     await renderWelcome()
 
     expect(
@@ -138,9 +140,34 @@ describe('SUP-AC39：沒有設定窗口', () => {
         name: '先確認你的帳號可以使用哪些功能',
       }),
     ).toBeVisible()
-    expect(screen.getByText('暫時無法載入聯絡窗口資料。')).toBeVisible()
-    expect(screen.getByText(/目前沒有設定聯絡窗口。/)).toBeVisible()
+    expect(document.querySelector('.deployment-identity__name')).toBeNull()
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByText('InspectFlow 工程查核系統')).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel).toHaveTextContent('暫時無法載入聯絡窗口資料。')
+    expect(panel).toHaveTextContent('請詢問提供你帳號的人')
+    // 讀取失敗時不知道有沒有窗口，不能當成「沒有設定」。
+    expect(panel).not.toHaveTextContent('目前沒有設定聯絡窗口')
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      '重新載入',
+    ])
+    expect(screen.getByRole('button', { name: '重新載入' })).toHaveClass('btn')
+    expect(document.body).not.toHaveTextContent(/設定檔|環境變數/)
+  })
+
+  it('重新載入：焦點移到窗口卡，成功後仍在窗口卡', async () => {
+    const backend = stubSupportBackend({ profile: 'server-error' })
+    await renderWelcome()
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel).not.toHaveFocus()
+
+    // 先失敗一次：按鈕留在原處，焦點在窗口卡。
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    })
+    expect(panel).toHaveFocus()
+    expect(screen.getByText('暫時無法載入聯絡窗口資料。')).toBeVisible()
 
     backend.set({ profile: FULL_PROFILE_BODY })
     await act(async () => {
@@ -148,6 +175,7 @@ describe('SUP-AC39：沒有設定窗口', () => {
     })
     expect(screen.getByText('系統管理組')).toBeVisible()
     expect(screen.queryByText('暫時無法載入聯絡窗口資料。')).toBeNull()
+    expect(panel).toHaveFocus()
   })
 
   it('載入中：顯示載入提示，尚未決定時不放主要按鈕', async () => {
@@ -162,6 +190,11 @@ describe('SUP-AC39：沒有設定窗口', () => {
 
     expect(screen.getByText('載入窗口資料中…')).toBeVisible()
     expect(screen.queryByRole('button')).toBeNull()
+    // 步驟 2 用中性文案，不指名窗口或提供帳號的人；並預留按鈕空間。
+    const step = screen.getAllByRole('listitem')[1]
+    expect(step).toHaveTextContent('請聯絡能幫你開通權限的人')
+    expect(step).not.toHaveTextContent('公司窗口')
+    expect(document.querySelector('.welcome-actions-reserve')).not.toBeNull()
   })
 })
 
@@ -281,5 +314,19 @@ describe('SUP-AC40：清單與識別區排版', () => {
     expect(
       Array.from(nav.querySelectorAll('a')).map((a) => a.textContent),
     ).toEqual(['閱讀操作手冊', '查看常見問題', '開啟支援資訊'])
+  })
+
+  it('profile 回來後識別區換成 profile 版（以 key 重新掛載、淡入重跑）', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/welcome']}>
+          <WelcomePage />
+        </MemoryRouter>,
+      )
+    })
+    // 載入完成後的識別區是 profile 版（有名稱）；載入中的通用版已被替換。
+    expect(document.querySelectorAll('.deployment-identity')).toHaveLength(1)
+    expect(document.querySelector('.deployment-identity__name')).not.toBeNull()
   })
 })

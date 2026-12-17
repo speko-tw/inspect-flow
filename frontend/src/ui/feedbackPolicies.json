@@ -1075,8 +1075,8 @@
   },
   {
     "file": "auth/WelcomePage.tsx",
-    "signature": "b004bdba",
+    "signature": "65f5e274",
     "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<div className=\"welcome-contact__error\" role=\"status\"> <p>暫時無法載入聯絡窗口資料。</p> <button onClick={onRetry} type=\"button\"> 重新載入 </button> </div>"
+    "excerpt": "<div className=\"welcome-contact__error\" role=\"status\"> <p>暫時無法載入聯絡窗口資料。</p> <button className=\"btn\" onClick={onRetry} type=\"button\"> 重新載入 </button> </div>"
   }
 ]
