@@ -5,8 +5,9 @@
 //     `danger` 會立刻剝奪他人存取或無法復原（btn-danger），`neutral`
 //     是授予、恢復或一般確認（btn-primary）。
 //   - 預設把焦點放在取消（`initialFocus`），按 Esc 等同取消。
-//   - 預設是原地展開的非 modal 區塊；只有真的要蓋住整頁的地方
-//     （計畫頁，背景要 inert）才傳 `modal`。
+//   - 預設是原地展開的非 modal 區塊；只有真的要蓋住整頁的地方才傳
+//     `modal`：計畫頁，以及需要先決定才能繼續的對話框（專案新增
+//     查核項目頁的貼上預覽與草稿還原，IP-R35）；背景都要 inert（ADM-R38）。
 // 送出邏輯留在各頁，這裡只負責外觀、焦點與鍵盤；另擋兩種誤送出：
 //   - 確認進行中（`onConfirm` 回傳的 Promise 還沒完成）不接受第二次確認。
 //   - 輸入法選字時按的 Enter 不會送出 asForm 的表單。
@@ -59,7 +60,10 @@ export type ConfirmBoxProps = {
   reveal?: Reveal
   /** 影響範圍載入完成時遞增，沿用共用捲動與焦點順序。 */
   revealRequest?: number
-  /** 蓋住整頁的 modal（計畫頁專用）；其餘一律原地展開。 */
+  /**
+   * 蓋住整頁的 modal（計畫頁與「需先決定」的對話框，ADM-R38）；
+   * 其餘一律原地展開。
+   */
   modal?: boolean
   /** 內容含必填欄位時，用 form 包起來，確認鈕改成 submit。 */
   asForm?: boolean

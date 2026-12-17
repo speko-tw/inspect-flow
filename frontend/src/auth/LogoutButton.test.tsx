@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import LogoutButton from './LogoutButton'
 import RequireAuth from './RequireAuth'
 import { NAV_LABELS } from '../layout/navigationLabels'
+import { projectItemDraftKey } from '../shared/projectItemDraftStorage'
 
 const CURRENT_USER = {
   id: 'u1',
@@ -71,6 +72,7 @@ function TestApp() {
 describe('登出失敗時保留登入狀態（PR #164 review）', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('登出 API 回 500 時不導向 /login，顯示錯誤訊息且可再按', async () => {
@@ -155,5 +157,56 @@ describe('登出失敗時保留登入狀態（PR #164 review）', () => {
     await waitFor(() => {
       expect(button).not.toBeDisabled()
     })
+  })
+
+  it('登出成功才清除專案項目草稿，並保留其他本機資料', async () => {
+    localStorage.setItem(projectItemDraftKey('p1', 'u1'), '{"savedAt":1}')
+    localStorage.setItem('unrelated-setting', 'keep')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input)
+      if (url.endsWith('/api/v1/auth/me')) return jsonResponse(CURRENT_USER)
+      if (url.endsWith('/api/v1/auth/logout'))
+        return new Response(null, { status: 204 })
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/protected']}>
+        <TestApp />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: '受保護頁面' })
+    fireEvent.click(screen.getByRole('button', { name: NAV_LABELS.logout }))
+
+    await screen.findByRole('heading', { name: '登入' })
+    expect(localStorage.getItem(projectItemDraftKey('p1', 'u1'))).toBeNull()
+    expect(localStorage.getItem('unrelated-setting')).toBe('keep')
+  })
+
+  it('成功登出時本機草稿清理失敗不阻止清除登入狀態', async () => {
+    localStorage.setItem(projectItemDraftKey('p1', 'u1'), '{"savedAt":1}')
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input)
+      if (url.endsWith('/api/v1/auth/me')) return jsonResponse(CURRENT_USER)
+      if (url.endsWith('/api/v1/auth/logout'))
+        return new Response(null, { status: 204 })
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/protected']}>
+        <TestApp />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: '受保護頁面' })
+    fireEvent.click(screen.getByRole('button', { name: NAV_LABELS.logout }))
+
+    expect(await screen.findByRole('heading', { name: '登入' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
