@@ -134,8 +134,37 @@ describe('project section navigation state', () => {
   it('hides sections without their permissions', () => {
     renderShell('/projects/:projectId/planning', [])
 
-    expect(screen.getByRole('link', { name: '成員' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '成員' })).toBeNull()
     expect(screen.queryByRole('link', { name: '查核計畫' })).toBeNull()
+  })
+
+  it.each([
+    ['外部協作', ['inspection_result.read']],
+    ['現場工程師', ['inspection_task.read']],
+  ])('hides 成員 desktop link for %s permissions', (_role, permissions) => {
+    renderShell('/projects/:projectId/planning', permissions)
+
+    expect(screen.queryByRole('link', { name: '成員' })).toBeNull()
+    expect(screen.getByRole('link', { name: '概況' })).toBeVisible()
+  })
+
+  it.each([
+    ['外部協作', ['inspection_result.read']],
+    ['現場工程師', ['inspection_task.read']],
+  ])('hides 成員 mobile link for %s permissions', (_role, permissions) => {
+    renderShell(
+      '/projects/:projectId/inspection-items',
+      [...permissions, 'project_inspection_item.read'],
+      'inspection-items',
+    )
+    const button = screen.getByRole('button', { name: /切換專案頁面/ })
+    fireEvent.click(button)
+    const drawer = within(
+      document.getElementById('project-mobile-sections') as HTMLElement,
+    )
+
+    expect(drawer.queryByRole('link', { name: '成員' })).toBeNull()
+    expect(drawer.getByRole('link', { name: '查核項目' })).toBeVisible()
   })
 
   it('shows the reports tab only with inspection result read permission', () => {

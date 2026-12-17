@@ -1,5 +1,6 @@
 """RPT-AC03／07／15：固定資料、合成模板與照片的純 DOCX 驗收。"""
 
+import re
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
@@ -233,16 +234,104 @@ def test_optional_pages_and_only_selected_failures_trigger_review(world):
 def test_preview_watermark_revision_and_page_field(world):
     model, images = world
     preview = _xml(render_report_docx(model, photo_bytes=images))
-    headers = [v for n, v in preview.items() if n.startswith("word/header")]
-    assert headers and all('string="預覽 PREVIEW"' in h for h in headers)
-    assert all("rotation:315" in h and "#D9D9D9" in h for h in headers)
-    assert any("REV.1（預覽）／PREVIEW" in h for h in headers)
+    headers = {n: v for n, v in preview.items() if n.startswith("word/header")}
+    assert headers
+    marked = [
+        v for v in headers.values() if "InspectFlowPreviewWatermark" in v
+    ]
+    assert marked
+    for header in marked:
+        assert 'o:spt="136"' in header
+        assert 'type="#_x0000_t136"' in header
+        assert 'id="InspectFlowPreviewWatermark' in header
+        assert 'string="預覽 PREVIEW"' in header
+        assert "rotation:315" in header and "#D9D9D9" in header
+        assert "font-size:48pt" in header
+        assert "mso-position-horizontal-relative:page" in header
+        assert "mso-position-vertical-relative:page" in header
+        assert 'stroked="f"' in header
+    identifiers = [
+        re.search(r'id="(InspectFlowPreviewWatermark\d+)"', header)
+        for header in marked
+    ]
+    assert all(match is not None for match in identifiers)
+    ids = [match.group(1) for match in identifiers if match is not None]
+    assert len(ids) == len(set(ids))
+    assert sum(
+        "InspectFlowPreviewWatermark" in h for h in headers.values()
+    ) == len(marked)
+    assert any("REV.1（預覽）／PREVIEW" in h for h in headers.values())
     assert any(
         " PAGE " in v
         for n, v in preview.items()
         if n.startswith("word/footer")
     )
     assert "updateFields" in preview["word/settings.xml"]
+
+    formal = _xml(render_report_docx(model, photo_bytes=images, preview=False))
+    assert not any(
+        "InspectFlowPreviewWatermark" in value
+        for name, value in formal.items()
+        if name.startswith("word/header")
+    )
+
+
+@pytest.mark.parametrize(
+    ("caption", "expected"),
+    [
+        ("照片註記回歸1144", True),
+        (None, False),
+        ("", False),
+    ],
+)
+def test_rendered_docx_includes_only_selected_nonempty_photo_caption(
+    world, caption, expected
+):
+    model, images = world
+    model["inspection_items"][0]["photos"][0]["caption"] = caption
+
+    rendered = render_report_docx(model, photo_bytes=images)
+    document_xml = _xml(rendered)["word/document.xml"]
+
+    assert ("照片註記回歸1144" in document_xml) is expected
+    assert "None" not in document_xml
+    assert "{{evidence.note}}" not in document_xml
+
+
+def test_rendered_photo_rows_keep_each_photo_and_description_together(world):
+    model, images = world
+    model["inspection_items"][0]["photos"][0]["caption"] = "照片說明一"
+    model["inspection_items"][0]["photos"][1]["caption"] = "照片說明二"
+
+    rendered = render_report_docx(model, photo_bytes=images)
+    document_xml = _xml(rendered)["word/document.xml"]
+    document = Document(BytesIO(rendered))
+    photo_table = next(
+        table
+        for table in document.tables
+        if table.rows[0].cells[0].text == "照片編號"
+        and table.rows[0].cells[1].text == "照片與註記"
+    )
+    rendered_photo_rows = list(photo_table.rows[1:])
+
+    assert len(rendered_photo_rows) == 2
+    assert [row.cells[0].text for row in rendered_photo_rows] == ["1", "2"]
+    for row in rendered_photo_rows:
+        assert (
+            row._tr.find("w:trPr/w:cantSplit", namespaces=row._tr.nsmap)
+            is not None
+        )
+        assert all(
+            paragraph.paragraph_format.keep_together
+            for cell in row.cells
+            for paragraph in cell.paragraphs
+        )
+        row_text = " ".join(cell.text for cell in row.cells)
+        assert "照片說明" in row_text
+        assert "2026-12-14" in row_text
+        assert "示範位置" in row_text
+        assert row._tr.xpath(".//a:blip")
+    assert "照片說明一" in document_xml and "照片說明二" in document_xml
     formal = _texts(
         render_report_docx(model, photo_bytes=images, preview=False)
     )

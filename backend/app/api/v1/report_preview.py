@@ -126,6 +126,7 @@ def _serialize_item(item: dict) -> dict:
             "id": photo["id"],
             "overview": photo["is_overview"],
             "point_ids": photo["point_ids"],
+            "caption": photo["caption"],
             "thumbnail_url": (
                 f"/api/v1/inspection-tasks/{item['task_id']}/photos/"
                 f"{photo['id']}/image?variant=office&max_edge=320"

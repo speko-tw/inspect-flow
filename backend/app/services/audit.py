@@ -1458,3 +1458,22 @@ register_audit_event(
     ),
     project_scoped=True,
 )
+
+# RPT-R02／RPT-R10：表單及文件編號異動只記錄報告專屬值。
+register_audit_event(
+    "report.form_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "text_fields"),
+    always_recorded=("name", "text_fields"),
+    nullable_fields=("name",),
+    project_scoped=True,
+)
+register_audit_event(
+    "report.document_number_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("document_number",),
+    always_recorded=("document_number",),
+    project_scoped=True,
+)

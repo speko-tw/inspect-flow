@@ -183,6 +183,13 @@ def edit_form(report: Report) -> None:
     report.preview_stale = True
 
 
+def can_read_preview(report: Report) -> bool:
+    """RPT-R12：DRAFT 或待核發只可讀取仍保留的預覽檔。"""
+    return report.status in {"DRAFT", "PENDING_ISSUE"} and bool(
+        report.preview_docx_storage_key or report.preview_pdf_storage_key
+    )
+
+
 def mark_source_changed(report: Report) -> None:
     """RPT-R16：來源異動不改已核發歷史；待核發仍可直接重產。"""
     if report.status in {"DRAFT", "PENDING_ISSUE", "GENERATING"}:
@@ -254,7 +261,9 @@ def _lock_series(session: Session, series_id: UUID) -> ReportSeries:
     return series
 
 
-def _check_template(session: Session, version_id: UUID, project_id: UUID):
+def _check_template(
+    session: Session, version_id: UUID, project_id: UUID
+) -> ReportTemplateVersion:
     version = session.get(ReportTemplateVersion, version_id)
     template = (
         session.get(ReportTemplate, version.template_id) if version else None
@@ -265,6 +274,8 @@ def _check_template(session: Session, version_id: UUID, project_id: UUID):
         or template.active_version_id != version_id
     ):
         raise ReportStateError("TEMPLATE_NOT_ACTIVE")
+    assert version is not None
+    return version
 
 
 def create_draft(
@@ -330,6 +341,7 @@ def create_draft(
         project_id=project_id,
         revision=1,
         template_version_id=template_version_id,
+        preview_stale=False,
         created_by=actor_id,
         updated_by=actor_id,
     )
@@ -415,6 +427,7 @@ def create_revision(
         name_override=current.name_override,
         text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,
+        preview_stale=False,
         created_by=actor_id,
         updated_by=actor_id,
     )

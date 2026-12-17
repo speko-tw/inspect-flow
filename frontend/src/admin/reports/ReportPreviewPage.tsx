@@ -80,6 +80,9 @@ export default function ReportPreviewPage({
   const [selectionNotice, setSelectionNotice] = useState('')
   const [levelNotice, setLevelNotice] = useState('')
   const [photo, setPhoto] = useState<ReportPreviewPhoto | null>(null)
+  const [excludedCaptionIds, setExcludedCaptionIds] = useState<Set<string>>(
+    new Set(),
+  )
   const photoTriggerRef = useRef<HTMLButtonElement>(null)
   const dateErrorRef = useRef<HTMLParagraphElement>(null)
   const sourceErrorRef = useRef<HTMLParagraphElement>(null)
@@ -102,6 +105,7 @@ export default function ReportPreviewPage({
         if (!active) return
         setSourceError(null)
         setItems(result.items.map((item) => ({ ...item, selected: false })))
+        setExcludedCaptionIds(new Set())
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
         }
@@ -170,6 +174,7 @@ export default function ReportPreviewPage({
     setLoading(true)
     setSourceError(null)
     setItems([])
+    setExcludedCaptionIds(new Set())
     setExpanded([])
     setFilters({ ...draft })
     setRequestVersion((version) => version + 1)
@@ -182,6 +187,7 @@ export default function ReportPreviewPage({
     setDateError(null)
     setSourceError(null)
     setItems([])
+    setExcludedCaptionIds(new Set())
     setExpanded([])
   }
 
@@ -209,6 +215,16 @@ export default function ReportPreviewPage({
         item.id === id ? { ...item, selected: checked } : item,
       ),
     )
+  }
+
+  /** 取消時只排除註記，保留照片本身供報告使用。 */
+  function toggleCaption(photoId: string, checked: boolean) {
+    setExcludedCaptionIds((current) => {
+      const next = new Set(current)
+      if (checked) next.delete(photoId)
+      else next.add(photoId)
+      return next
+    })
   }
 
   function toggleAll() {
@@ -424,6 +440,7 @@ export default function ReportPreviewPage({
                 <ReportItem
                   expanded={expanded.includes(item.id)}
                   item={item}
+                  excludedCaptionIds={excludedCaptionIds}
                   key={item.id}
                   onPhoto={(selectedPhoto, trigger) => {
                     photoTriggerRef.current = trigger
@@ -437,6 +454,7 @@ export default function ReportPreviewPage({
                     )
                   }
                   onSelect={(checked) => toggleItem(item.id, checked)}
+                  onCaptionChange={toggleCaption}
                 />
               ))}
           </ul>
@@ -458,7 +476,10 @@ export default function ReportPreviewPage({
           className="report-preview-generate"
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
-            void generation.generate(items.filter((item) => item.selected))
+            void generation.generate(
+              items.filter((item) => item.selected),
+              excludedCaptionIds,
+            )
           }
           type="button"
         >
@@ -498,15 +519,19 @@ function SummaryValue({ label, value }: { label: string; value: number }) {
 
 function ReportItem({
   expanded,
+  excludedCaptionIds,
   item,
   onPhoto,
   onSelect,
+  onCaptionChange,
   onToggle,
 }: {
   expanded: boolean
+  excludedCaptionIds: ReadonlySet<string>
   item: SelectableItem
   onPhoto: (photo: ReportPreviewPhoto, trigger: HTMLButtonElement) => void
   onSelect: (checked: boolean) => void
+  onCaptionChange: (photoId: string, checked: boolean) => void
   onToggle: () => void
 }) {
   const excludedCount = item.photos.filter(
@@ -570,27 +595,45 @@ function ReportItem({
             ))}
           </ol>
           <div aria-label="查核照片" className="report-preview-photos">
-            {orderedPhotos(item.photos, item.points).map((entry) => (
-              <figure key={entry.id}>
-                <button
-                  onClick={(event) => onPhoto(entry, event.currentTarget)}
-                  type="button"
-                >
-                  <ProtectedThumbnail photo={entry} />
-                  <span>看原比例</span>
-                </button>
-                <figcaption>
-                  {entry.overview
-                    ? '總覽照片'
-                    : pointLabels(entry.point_ids, item.points)}
-                  {!isReportPhoto(item, entry) && (
-                    <small className="report-preview-photo-excluded">
-                      {EXCLUDED_PHOTO_REASON}
-                    </small>
-                  )}
-                </figcaption>
-              </figure>
-            ))}
+            {orderedPhotos(item.photos, item.points).map(
+              (entry, photoIndex) => (
+                <figure key={entry.id}>
+                  <button
+                    onClick={(event) => onPhoto(entry, event.currentTarget)}
+                    type="button"
+                  >
+                    <ProtectedThumbnail photo={entry} />
+                    <span>看原比例</span>
+                  </button>
+                  <figcaption>
+                    {entry.overview
+                      ? '總覽照片'
+                      : pointLabels(entry.point_ids, item.points)}
+                    {!isReportPhoto(item, entry) && (
+                      <small className="report-preview-photo-excluded">
+                        {EXCLUDED_PHOTO_REASON}
+                      </small>
+                    )}
+                    {isReportPhoto(item, entry) && entry.caption && (
+                      <>
+                        <p>{entry.caption}</p>
+                        <label>
+                          <input
+                            aria-label={`收錄${item.title}第 ${photoIndex + 1} 張照片註記`}
+                            checked={!excludedCaptionIds.has(entry.id)}
+                            onChange={(event) =>
+                              onCaptionChange(entry.id, event.target.checked)
+                            }
+                            type="checkbox"
+                          />
+                          收錄照片註記
+                        </label>
+                      </>
+                    )}
+                  </figcaption>
+                </figure>
+              ),
+            )}
           </div>
         </div>
       )}

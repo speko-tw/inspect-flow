@@ -67,6 +67,10 @@ class ErrorCode(DescribedStrEnum):
         "resource.not_found",
         "The requested resource was not found.",
     )
+    REPORT_DOCUMENT_NUMBER_CONFLICT = (
+        "report.document_number_conflict",
+        "A reserved report document number already exists in this project.",
+    )
     SERVER_INTERNAL_ERROR = (
         "server.internal_error",
         "An unexpected server error occurred.",
