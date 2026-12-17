@@ -5,13 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
 from uuid import UUID, uuid4
-from zipfile import BadZipFile
 
 from sqlalchemy import event, select, text, update
 from sqlalchemy.orm import Session, defer
@@ -36,6 +34,7 @@ from app.services.audit import (
 )
 from app.services.report_docx_template import (
     BUILTIN_TEMPLATE_ZIP_TIMESTAMP,
+    DOCX_PACKAGE_ERRORS,
     build_mvp_template,
     canonicalize_docx_package,
     is_builtin_mvp_template,
@@ -215,7 +214,7 @@ def _demo_template(
                 active_identity = hashlib.sha256(
                     _canonicalize_demo_template(active_content)
                 ).hexdigest()
-            except (BadZipFile, EOFError, RuntimeError, zlib.error):
+            except DOCX_PACKAGE_ERRORS:
                 continue
             if active_identity == content_sha256:
                 return version

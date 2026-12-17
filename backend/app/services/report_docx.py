@@ -232,10 +232,13 @@ class _PhotoPageRow:
 
 
 def _photo_caption_fragments(note: str) -> list[str]:
-    """依安全頁容量切註記字串，串接片段仍等於原文。"""
+    """依安全頁容量切註記字串；續片開頭的切點換行會去掉，其餘內容不變。"""
     fragments: list[str] = []
     current: list[str] = []
-    paragraph_widths = [3.0]
+    # 3.0 為「註記：」標籤本身的寬度（3 個全形字），每個片段的
+    # 第一行都要先扣掉，否則首行會被估得比實際短。
+    label_width = 3.0
+    paragraph_widths = [label_width]
 
     def estimated_height(widths: list[float]) -> float:
         lines = sum(
@@ -262,7 +265,7 @@ def _photo_caption_fragments(note: str) -> list[str]:
         ):
             fragments.append("".join(current))
             current = [character]
-            paragraph_widths = [3.0]
+            paragraph_widths = [label_width]
             if character == "\n":
                 paragraph_widths.append(0.0)
             else:
@@ -272,7 +275,14 @@ def _photo_caption_fragments(note: str) -> list[str]:
             paragraph_widths = candidate_widths
     if current or not fragments:
         fragments.append("".join(current))
-    return fragments
+    # 續片若以換行起頭，「註記：」會獨占一行；該換行只是切點，
+    # 去掉後內容不遺失（只少一個分段符號），空片段一併略過。
+    trimmed = [fragments[0]]
+    for fragment in fragments[1:]:
+        fragment = fragment.removeprefix("\n")
+        if fragment:
+            trimmed.append(fragment)
+    return trimmed
 
 
 def _photo_page_rows(
@@ -808,6 +818,7 @@ def _render_builtin_report(
             cursor += 1
         put(cursor, 0, "施工流程", "")
         workflow = values.get("施工流程", "")
+        # 「施工後」是舊表單值；相容既有資料，一律對應到「施工完成」。
         selected_workflow = {
             "施工前": "施工前",
             "施工中": "施工中",

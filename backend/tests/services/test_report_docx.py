@@ -24,7 +24,10 @@ from app.services.report_docx import (
     _photo_caption_fragments,
     render_report_docx,
 )
-from app.services.report_docx_template import build_mvp_template
+from app.services.report_docx_template import (
+    build_mvp_template,
+    is_builtin_mvp_template,
+)
 from app.services.report_layout import PHOTO_FRAGMENT_ROW_CAPACITY_PT
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
 from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
@@ -1136,12 +1139,24 @@ def test_404_character_photo_note_gets_titled_continuations(world):
     )
 
 
+def test_corrupt_template_is_not_treated_as_builtin():
+    for content in (
+        b"",
+        b"not a zip",
+        build_mvp_template()[:-30],
+    ):
+        assert is_builtin_mvp_template(content) is False
+    assert is_builtin_mvp_template(build_mvp_template()) is True
+
+
 def test_photo_caption_fragments_preserve_unique_line_order():
     note = "\n".join(f"D{index:02d}X施工現況" for index in range(45))
     fragments = _photo_caption_fragments(note)
 
     assert len(fragments) > 1
-    assert "".join(fragments) == note
+    # 續片開頭的切點換行會去掉；除換行外的內容與順序不得遺失。
+    assert "".join(fragments).replace("\n", "") == note.replace("\n", "")
+    assert all(not fragment.startswith("\n") for fragment in fragments)
     assert all(
         _estimated_photo_row_height_pt(fragment)
         <= PHOTO_FRAGMENT_ROW_CAPACITY_PT

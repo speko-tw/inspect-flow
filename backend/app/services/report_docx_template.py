@@ -1,6 +1,7 @@
 """RPT-R07：建立通用且不含客戶資料的自主檢查 DOCX 樣板。"""
 
 import hashlib
+import zlib
 from functools import lru_cache
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
@@ -23,6 +24,16 @@ from app.services.report_layout import (
 )
 
 BUILTIN_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+# 損壞、截斷或加密的 ZIP 會拋這些例外；正規化失敗一律視為
+# 「不是內建樣板」，交給自訂樣板流程處理，不讓判定本身中斷產報告。
+DOCX_PACKAGE_ERRORS = (
+    BadZipFile,
+    EOFError,
+    OSError,
+    RuntimeError,
+    ValueError,
+    zlib.error,
+)
 
 
 def canonicalize_docx_package(content: bytes) -> bytes:
@@ -55,7 +66,7 @@ def is_builtin_mvp_template(content: bytes) -> bool:
     """只依完整正規化內容辨識預設內建樣板。"""
     try:
         canonical = canonicalize_docx_package(content)
-    except (BadZipFile, EOFError, OSError, ValueError):
+    except DOCX_PACKAGE_ERRORS:
         return False
     return hashlib.sha256(canonical).hexdigest() == builtin_template_sha256()
 
