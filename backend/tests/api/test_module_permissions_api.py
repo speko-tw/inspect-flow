@@ -67,6 +67,18 @@ def test_module_permission_route_contract() -> None:
             "GET",
             "/api/v1/users/{user_id}/participating-projects",
         ): AccessLevel.ADMIN_REQUIRED,
+        (
+            "GET",
+            "/api/v1/users/{user_id}/deactivation-check",
+        ): AccessLevel.ADMIN_REQUIRED,
+        (
+            "GET",
+            "/api/v1/users/{user_id}/reactivation-preview",
+        ): AccessLevel.ADMIN_REQUIRED,
+        (
+            "POST",
+            "/api/v1/users/{user_id}:reactivate",
+        ): AccessLevel.ADMIN_REQUIRED,
         ("GET", "/api/v1/module-permissions"): (
             AccessLevel.MODULE_DELEGATE_REQUIRED
         ),

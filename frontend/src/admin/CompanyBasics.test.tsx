@@ -202,7 +202,7 @@ it('廠商代碼重複：錯誤指到欄位、聚焦、保留草稿，且沒有�
   await user.type(within(form).getByLabelText('全名'), '示範草稿')
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(
-    (await within(form).findAllByText(/這個廠商代碼已被其他公司使用/)).length,
+    (await within(form).findAllByText(/已刪除公司仍保留名稱與代碼/)).length,
   ).toBeGreaterThan(0)
   await waitFor(() => expect(code).toHaveFocus())
   expect(code).toHaveAttribute('aria-invalid', 'true')
@@ -239,7 +239,7 @@ it('409 details.field 指向廠商代碼欄，不回顯提交值', async () => {
   )
   expect(
     document.getElementById('company-basics-vendor_code-error'),
-  ).toHaveTextContent('這個廠商代碼已被其他公司使用（不分大小寫）。')
+  ).toHaveTextContent('已刪除公司仍保留名稱與代碼，不能重複使用。')
   await waitFor(() => expect(code).toHaveFocus())
   expect(code).toHaveValue('private-value')
   expect(within(form).queryByText('private-value')).toBeNull()
@@ -262,7 +262,11 @@ it('簡稱重複與後端欄位長度錯誤都指到對應欄位', async () => {
   await user.type(name, '重複簡稱')
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(
-    (await within(form).findAllByText('這個簡稱已被其他公司使用。')).length,
+    (
+      await within(form).findAllByText(
+        '已刪除公司仍保留名稱與代碼，不能重複使用。',
+      )
+    ).length,
   ).toBeGreaterThan(0)
   await waitFor(() => expect(name).toHaveFocus())
 })

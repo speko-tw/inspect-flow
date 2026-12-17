@@ -144,6 +144,89 @@ it('公司選項載入失敗可重試並保留表單草稿', async () => {
   expect(screen.getByRole('textbox', { name: '帳號名稱' })).toHaveValue('wang')
 })
 
+it.each([409, 500])(
+  '新增請求 %i 失敗後保留草稿並可再次送出',
+  async (status) => {
+    let createCalls = 0
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const pathname = new URL(String(input), 'http://localhost').pathname
+      if (pathname === '/api/v1/companies')
+        return Response.json({ items: [], next_cursor: null })
+      if (pathname === '/api/v1/users') {
+        createCalls += 1
+        if (createCalls === 1)
+          return Response.json(
+            {
+              error:
+                status === 409
+                  ? {
+                      code: 'user.username_conflict',
+                      details: { field: '/username', reason: 'conflict' },
+                    }
+                  : { code: 'server.internal_error' },
+            },
+            { status },
+          )
+        return Response.json(
+          { id: 'u1', temporary_password: 'once' },
+          { status: 201 },
+        )
+      }
+      throw new Error(`unexpected ${String(input)}`)
+    })
+    const { onCreated } = setup(fetcher)
+    fillRequired()
+    fireEvent.change(screen.getByLabelText('電話'), {
+      target: { value: '0912345678' },
+    })
+    const submit = screen.getByRole('button', {
+      name: '新增人員',
+    }) as HTMLButtonElement
+    expect(submit.form?.checkValidity()).toBe(true)
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    await waitFor(() => expect(createCalls).toBe(1))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      status === 409
+        ? '帳號名稱已被使用。'
+        : '伺服器暫時無法處理，請稍後再試。',
+    )
+    const retry = screen.getByRole('button', { name: '新增人員' })
+    expect(retry).toBeEnabled()
+    expect(screen.getByRole('textbox', { name: '姓名' })).toHaveValue('王小明')
+    expect(screen.getByRole('textbox', { name: '帳號名稱' })).toHaveValue(
+      'wang',
+    )
+    expect(screen.getByRole('textbox', { name: '電子郵件' })).toHaveValue(
+      'w@example.com',
+    )
+    expect(screen.getByLabelText('電話')).toHaveValue('0912345678')
+
+    fireEvent.click(retry)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
+    expect(createCalls).toBe(2)
+    const posts = fetcher.mock.calls.filter(
+      ([input]) =>
+        new URL(String(input), 'http://localhost').pathname ===
+        '/api/v1/users',
+    )
+    expect(posts).toHaveLength(2)
+    expect(posts.map(([, init]) => init?.method)).toEqual(['POST', 'POST'])
+    expect(onCreated).toHaveBeenCalledWith({
+      id: 'u1',
+      temporary_password: 'once',
+    })
+    expect(
+      JSON.parse(String(fetcher.mock.calls.at(-1)?.[1]?.body)),
+    ).toMatchObject({
+      username: 'wang',
+      email: 'w@example.com',
+      name_zh: '王小明',
+      mobile: '0912345678',
+    })
+  },
+)
+
 it('公司選項回傳 403 時通知頁面拒絕新增', async () => {
   const onForbidden = vi.fn()
   const fetcher = vi.fn(async () =>
@@ -159,6 +242,30 @@ it('公司選項回傳 403 時通知頁面拒絕新增', async () => {
     />,
   )
   await waitFor(() => expect(onForbidden).toHaveBeenCalledOnce())
+})
+
+it('公司選項回傳 401 時提示重新登入且不允許送出', async () => {
+  const onForbidden = vi.fn()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json(
+        { error: { code: 'auth.not_authenticated' } },
+        { status: 401 },
+      ),
+    ),
+  )
+  render(
+    <PeopleCreateForm
+      onCancel={vi.fn()}
+      onCreated={vi.fn()}
+      onDirtyChange={vi.fn()}
+      onForbidden={onForbidden}
+    />,
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('請重新登入')
+  expect(screen.getByRole('button', { name: '新增人員' })).toBeDisabled()
+  expect(onForbidden).not.toHaveBeenCalled()
 })
 
 it('把 422 欄位錯誤標到電話與公司並在請求中停用送出', async () => {
@@ -178,6 +285,14 @@ it('把 422 欄位錯誤標到電話與公司並在請求中停用送出', async
   await waitFor(() => expect(submitButton).toBeEnabled())
   fireEvent.click(submitButton)
   expect(submitButton).toBeDisabled()
+  fireEvent.click(submitButton)
+  expect(
+    fetcher.mock.calls.filter(
+      ([input]) =>
+        new URL(String(input), 'http://localhost').pathname ===
+        '/api/v1/users',
+    ),
+  ).toHaveLength(1)
   finish(
     Response.json(
       {
@@ -195,6 +310,31 @@ it('把 422 欄位錯誤標到電話與公司並在請求中停用送出', async
   expect(await screen.findAllByRole('alert')).toHaveLength(2)
   expect(screen.getByLabelText('電話')).toHaveAttribute('aria-invalid', 'true')
   expect(screen.getByLabelText('公司')).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByLabelText('電話')).toHaveFocus()
+})
+
+it.each([
+  [401, '登入狀態已失效，請重新登入後再新增人員。'],
+  [403, '目前帳號沒有新增人員的權限。'],
+])('新增人員遇到 %i 時顯示明確提示', async (status, message) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname
+    if (pathname === '/api/v1/companies')
+      return Response.json({ items: [], next_cursor: null })
+    return Response.json(
+      {
+        error: {
+          code:
+            status === 401 ? 'auth.not_authenticated' : 'permission.denied',
+        },
+      },
+      { status },
+    )
+  })
+  setup(fetcher)
+  fillRequired()
+  fireEvent.click(await screen.findByRole('button', { name: '新增人員' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
 })
 
 it.each([

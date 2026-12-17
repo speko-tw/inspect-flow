@@ -22,6 +22,7 @@ import RouteNotFound from '../../RouteNotFound'
 import { canManagePeople, routePath, ROUTES } from '../../routes'
 import { BackLink } from '../../layout/BackLink'
 import { Notice } from '../../ui/Notice'
+import { deletionNotice } from '../deletionNotice'
 import TemporaryPassword from '../TemporaryPassword'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import { ConfirmBox } from '../../ui/ConfirmBox'
@@ -315,7 +316,13 @@ function PeopleRoute({
       )}
       {!createFormOpen ? (
         <UsersPage
-          key={`${personId ?? 'list'}:${query}:${companyId}:${activeFilter}:${withoutProjects}`}
+          // 篩選改變時重設清單；搜尋由子元件套用，避免重掛失焦。
+          key={JSON.stringify([
+            personId ?? 'list',
+            companyId,
+            activeFilter,
+            withoutProjects,
+          ])}
           detailUserId={personId}
           projectsRevision={joinedProjectsRevision}
           initialQuery={query}
@@ -337,9 +344,7 @@ function PeopleRoute({
             const params = new URLSearchParams(location.search)
             params.delete('cursor')
             const destination = `/accounts${params.toString() ? `?${params.toString()}` : ''}`
-            const notice = result.physically_deleted
-              ? '人員已實體刪除。'
-              : '人員已刪除，既有工程紀錄仍會保留。'
+            const notice = deletionNotice('user', result)
             setManagementNotice(notice)
             pageGuard.allowNavigation(() =>
               navigate(destination, {

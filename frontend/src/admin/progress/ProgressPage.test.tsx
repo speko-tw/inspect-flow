@@ -473,6 +473,34 @@ it.each([
   expect(screen.queryByText('尚未開始')).not.toBeInTheDocument()
 })
 
+it.each([
+  ['事件當時快照', 'event_time', '完成者甲'],
+  ['刪除前最後可得姓名', 'pre_deletion_last_known_name', '完成者乙'],
+] as const)('任務完成者姓名來源：%s', async (_label, nameSource, name) => {
+  const value = task()
+  value.status = 'COMPLETED'
+  value.completed_by = 'completed-id'
+  value.completed_by_user = {
+    id: 'completed-id',
+    name_zh: name,
+    name_source: nameSource,
+  }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=COMPLETED`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  await screen.findByRole('heading', { name: '任務詳情' })
+  expect(screen.getByText(name, { exact: true })).toBeInTheDocument()
+  if (nameSource === 'pre_deletion_last_known_name') {
+    expect(
+      screen.getByText('（刪除前最後可得姓名，非完成當時快照）'),
+    ).toBeInTheDocument()
+  } else {
+    expect(screen.queryByText(/刪除前最後可得姓名/)).not.toBeInTheDocument()
+  }
+})
+
 it('有開始者識別但姓名缺漏時不冒稱尚未開始', async () => {
   const value = task()
   value.started_by = 'actor-id'

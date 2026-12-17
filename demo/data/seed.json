@@ -13,7 +13,11 @@
       "email": "demo-office@example.com",
       "password": "DemoOffice2026",
       "external": false,
-      "permissions": ["project.create", "inspection.use", "template.use"],
+      "permissions": [
+        "project.create",
+        "inspection.use",
+        "template.use"
+      ],
       "delegated_modules": []
     },
     {
@@ -48,7 +52,10 @@
       "email": "demo-field-a@example.com",
       "password": "DemoFieldA2026",
       "external": false,
-      "permissions": ["project.use", "inspection.use"],
+      "permissions": [
+        "project.use",
+        "inspection.use"
+      ],
       "delegated_modules": []
     },
     {
@@ -58,7 +65,10 @@
       "email": "demo-field-b@example.com",
       "password": "DemoFieldB2026",
       "external": false,
-      "permissions": ["project.use", "inspection.use"],
+      "permissions": [
+        "project.use",
+        "inspection.use"
+      ],
       "delegated_modules": []
     },
     {
@@ -79,7 +89,11 @@
       "email": "demo-consultant@example.com",
       "password": "DemoConsultant2026",
       "external": true,
-      "permissions": ["project.use", "inspection.use", "template.use"],
+      "permissions": [
+        "project.use",
+        "inspection.use",
+        "template.use"
+      ],
       "delegated_modules": []
     },
     {
@@ -90,7 +104,9 @@
       "password": "DemoDelegate2026",
       "external": false,
       "permissions": [],
-      "delegated_modules": ["template"]
+      "delegated_modules": [
+        "template"
+      ]
     },
     {
       "key": "template_manager",
@@ -136,8 +152,14 @@
       "client": "示範公司",
       "location": "示範市和平路一段 100 號",
       "members": [
-        ["field_a", "field"],
-        ["field_b", "field"]
+        [
+          "field_a",
+          "field"
+        ],
+        [
+          "field_b",
+          "field"
+        ]
       ],
       "tasks": [
         {
@@ -167,9 +189,18 @@
       "client": "示範廠機電工程",
       "location": "示範市工業一路 20 號",
       "members": [
-        ["field_a", "field"],
-        ["field_b", "field"],
-        ["consultant", "reader"]
+        [
+          "field_a",
+          "field"
+        ],
+        [
+          "field_b",
+          "field"
+        ],
+        [
+          "consultant",
+          "reader"
+        ]
       ],
       "tasks": [
         {
@@ -362,7 +393,9 @@
         {
           "title": "盤體與銘牌",
           "instruction": "檢視盤體及銘牌內容。",
-          "fields": [{ "name": "配電盤編號", "type": "text" }],
+          "fields": [
+            { "name": "配電盤編號", "type": "text" }
+          ],
           "text_standard": "盤體完整，銘牌清晰可辨",
           "photos": 1
         }

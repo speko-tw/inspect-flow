@@ -155,6 +155,7 @@ function TestNavigation() {
   return (
     <>
       <output data-testid="pathname">{location.pathname}</output>
+      <output data-testid="search">{location.search}</output>
       <Link to="/companies">測試 SPA 管理頁導覽</Link>
       <Link to="/roles">測試 SPA 離開管理頁</Link>
       <button onClick={() => navigate(-1)} type="button">
@@ -1045,6 +1046,111 @@ describe('admin user and company pages', () => {
     expect(screen.queryByRole('button', { name: '重設臨時密碼' })).toBeNull()
   })
 
+  it('reloads users for status changes and detail return', async () => {
+    const activeUser = {
+      ...regularUser,
+      id: 'active-target',
+      username: 'target-active',
+      name_zh: '目標啟用人員',
+    }
+    const inactiveUser = {
+      ...regularUser,
+      id: 'inactive-target',
+      username: 'target-inactive',
+      name_zh: '目標停用人員',
+      is_active: false,
+    }
+    const rows = [activeUser, inactiveUser]
+    const fallbackFetch = managementFetch({ userRows: rows })
+    const listRequests: URLSearchParams[] = []
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://testserver')
+        if (
+          url.pathname === '/api/v1/users' &&
+          (init?.method ?? 'GET') === 'GET'
+        ) {
+          listRequests.push(new URLSearchParams(url.searchParams))
+          const query = url.searchParams.get('q')?.toLowerCase() ?? ''
+          const isActive = url.searchParams.get('is_active') === 'true'
+          const matchingRows = rows.filter((user) =>
+            user.username.toLowerCase().includes(query),
+          )
+          const filtered = matchingRows.filter(
+            (user) => user.is_active === isActive,
+          )
+          return Response.json({
+            items: filtered,
+            next_cursor: null,
+            counts: {
+              all: matchingRows.length,
+              active: matchingRows.filter((user) => user.is_active).length,
+              inactive: matchingRows.filter((user) => !user.is_active).length,
+              deleted: 0,
+            },
+          })
+        }
+        return fallbackFetch(input, init)
+      },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderAdmin('/accounts?q=target')
+
+    expect(await screen.findByText('target-active')).toBeVisible()
+    expect(screen.queryByText('target-inactive')).toBeNull()
+    expect(screen.getByRole('button', { name: '啟用中（1）' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '已停用（1）' })).toBeVisible()
+    await waitFor(() => {
+      expect(
+        listRequests.some(
+          (params) =>
+            params.get('q') === 'target' && params.get('is_active') === 'true',
+        ),
+      ).toBe(true)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /^已停用（\d+）$/ }))
+    expect(screen.getByTestId('pathname')).toHaveTextContent('/accounts')
+    expect(screen.getByTestId('search')).toHaveTextContent('q=target')
+    expect(screen.getByTestId('search')).toHaveTextContent('is_active=false')
+    expect(await screen.findByText('target-inactive')).toBeVisible()
+    expect(screen.queryByText('target-active')).toBeNull()
+    await waitFor(() => {
+      expect(
+        listRequests.some(
+          (params) =>
+            params.get('q') === 'target' &&
+            params.get('is_active') === 'false',
+        ),
+      ).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: '啟用中（1）' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '已停用（1）' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('link', { name: '目標停用人員' }))
+    expect(
+      await screen.findByRole('heading', { name: '目標停用人員' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('link', { name: '返回人員清單' }))
+    expect(await screen.findByText('target-inactive')).toBeVisible()
+    expect(screen.getByTestId('search')).toHaveTextContent('is_active=false')
+
+    const trueListRequestsBefore = listRequests.filter(
+      (params) => params.get('is_active') === 'true',
+    ).length
+    fireEvent.click(screen.getByRole('button', { name: /^啟用中（\d+）$/ }))
+    expect(await screen.findByText('target-active')).toBeVisible()
+    expect(screen.queryByText('target-inactive')).toBeNull()
+    await waitFor(() => {
+      expect(
+        listRequests.filter(
+          (params) =>
+            params.get('q') === 'target' && params.get('is_active') === 'true',
+        ),
+      ).toHaveLength(trueListRequestsBefore + 1)
+    })
+  })
+
   it('searches users and loads the next cursor page', async () => {
     const rows = [0, 50].map((index) => ({
       ...regularUser,
@@ -1102,9 +1208,6 @@ describe('admin user and company pages', () => {
         }),
       ).toBe(true),
     )
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '載入更多' })).toBeNull(),
-    )
     await screen.findByRole('button', { name: '載入更多' })
     expect(screen.getByRole('button', { name: '載入更多' })).toBeEnabled()
     expect(await screen.findByText('paging.user.0')).toBeInTheDocument()
@@ -1124,6 +1227,18 @@ describe('admin user and company pages', () => {
         )
       }),
     ).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('搜尋人員'), {
+      target: { value: '人員50' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await waitFor(() => {
+      expect(screen.getByText('paging.user.50')).toBeInTheDocument()
+      expect(screen.queryByText('paging.user.0')).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: '載入更多' }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('searches companies and loads the next cursor page', async () => {

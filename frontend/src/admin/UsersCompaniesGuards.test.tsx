@@ -23,7 +23,7 @@ import {
 import CompaniesPage from './CompaniesPage'
 import UsersPage from './UsersPage'
 import type { Company, RestorePreview, User, UserListCounts } from './api'
-import type { ParticipatingProject } from './module-permissions/api'
+import type { ParticipatingProject } from './api'
 
 const company: Company = {
   id: 'company-1',
@@ -208,6 +208,13 @@ function stubBackend(
           return Response.json({
             user_id: 'user-1',
             last_manager_projects: options.lastManagerProjects ?? [],
+          })
+        }
+        if (call.path.endsWith('/delete-impact')) {
+          return Response.json({
+            referenced_project_count: 3,
+            incomplete_assignment_count: 2,
+            sole_project_manager: true,
           })
         }
         if (call.path.endsWith('/reactivation-preview')) {
@@ -521,6 +528,47 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', '/api/v1/users')).toBeGreaterThan(0)
     expect(backend.count('GET', /\/management-rights$/)).toBe(0)
     expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
+  })
+
+  it('人員管理者停用只讀安全計數，沒有單筆或批次啟用入口', async () => {
+    const inactive = { ...regularUser, is_active: false }
+    const backend = stubBackend({ users: [inactive], detailUser: inactive })
+    const viewer = {
+      ...currentUser,
+      id: 'manager-1',
+      is_admin: false,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    const rendered = renderUsers({ detailUserId: inactive.id, viewer })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    expect(screen.queryByRole('button', { name: '啟用帳號' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '批次啟用帳號' })).toBeNull()
+    expect(backend.count('GET', /reactivation-preview$/)).toBe(0)
+    expect(backend.count('GET', /deactivation-check$/)).toBe(0)
+
+    rendered.unmount()
+    const active = { ...regularUser, is_active: true }
+    const activeBackend = stubBackend({ users: [active], detailUser: active })
+    renderUsers({ detailUserId: active.id, viewer })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    expect(screen.getByRole('region', { name: '基本資料' })).toHaveTextContent(
+      '啟用中',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
+    expect(await screen.findByText('引用專案數：3')).toBeVisible()
+    expect(screen.getByText('未完成指派數：2')).toBeVisible()
+    expect(screen.getByText(/唯一專案經理/)).toBeVisible()
+    expect(activeBackend.count('GET', /delete-impact$/)).toBe(1)
+    expect(activeBackend.count('GET', /deactivation-check$/)).toBe(0)
+    expect(
+      activeBackend.calls.some((call) => /projects|tasks/i.test(call.body)),
+    ).toBe(false)
+    expect(activeBackend.count('GET', /participating-projects$/)).toBe(0)
+    expect(activeBackend.count('GET', /reactivation-preview$/)).toBe(0)
   })
 
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {
@@ -1350,6 +1398,29 @@ describe('使用者公司連結錯誤', () => {
 })
 
 describe('使用者管理搜尋共用表單', () => {
+  it('實際 UsersPage 搜尋維持輸入焦點且同一查詢只送一次 GET', async () => {
+    const backend = stubBackend()
+    renderUsers()
+    await screen.findByRole('row', { name: /anna\.deng/ })
+    const input = screen.getByLabelText('搜尋人員')
+    input.focus()
+    fireEvent.change(input, { target: { value: 'anna' } })
+    expect(input).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '搜尋' }))
+    await screen.findByRole('row', { name: /anna\.deng/ })
+    await waitFor(() => {
+      expect(
+        backend.calls.filter(
+          (call) =>
+            call.method === 'GET' &&
+            call.path === '/api/v1/users' &&
+            call.q === 'anna',
+        ),
+      ).toHaveLength(1)
+    })
+    expect(input).toHaveFocus()
+  })
+
   it('搜尋 pending 鎖送出，IME 略過，失敗後可重試', async () => {
     const gate = deferred()
     let holding = false
@@ -1530,6 +1601,60 @@ describe.each(companyFormCases)('$name 共用表單', (formCase) => {
 })
 
 describe('UsersPage 操作確認框（#507）', () => {
+  it('確認控制不在表單內，也不提交外層表單', async () => {
+    const backend = stubBackend()
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
+    const box = await screen.findByRole('region', { name: '操作確認' })
+    const confirm = within(box).getByRole('button', { name: '確認停用帳號' })
+    expect(confirm.closest('form')).toBeNull()
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(1),
+    )
+  })
+
+  it('停用失敗後同一確認操作可重試成功', async () => {
+    let fail = true
+    const backend = stubBackend({
+      fail: (call) =>
+        fail && call.method === 'PUT' && call.path.endsWith('/active'),
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
+    const box = await screen.findByRole('region', { name: '操作確認' })
+    const confirm = within(box).getByRole('button', { name: '確認停用帳號' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    await screen.findByRole('alert')
+    expect(screen.getByRole('region', { name: '操作確認' })).toBeVisible()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: '確認停用帳號' }))
+    await waitFor(() =>
+      expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(2),
+    )
+  })
+
+  it('停用確認連點只送出一次', async () => {
+    const gate = deferred()
+    const backend = stubBackend({
+      hold: (call) => (call.method === 'PUT' ? gate : undefined),
+    })
+    renderUsers({ detailUserId: 'user-1' })
+    await screen.findByRole('heading', { name: '鄧安娜' })
+    fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
+    const confirm = await screen.findByRole('button', { name: '確認停用帳號' })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    gate.resolve()
+    await waitFor(() =>
+      expect(backend.count('PUT', '/api/v1/users/user-1/active')).toBe(1),
+    )
+  })
+
   it('帳號詳情停用確認使用明確標籤與四項後果', async () => {
     const backend = stubBackend()
     renderUsers({ detailUserId: 'user-1' })

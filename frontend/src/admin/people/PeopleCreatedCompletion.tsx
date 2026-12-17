@@ -15,6 +15,7 @@ import {
 } from '../projects/api'
 import MemberRoleFields from '../projects/MemberRoleFields'
 import { Notice } from '../../ui/Notice'
+import { mapWithConcurrency } from '../mapWithConcurrency'
 
 type CreatedPerson = {
   id: string
@@ -38,6 +39,8 @@ type RolesState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'ready'; roles: Role[] }
+
+const ROLE_LOOKUP_CONCURRENCY = 4
 
 /** ADM-R56：在新增完成頁用正式成員 API 加入可管理的專案。 */
 export function PeopleCreatedCompletion({
@@ -88,8 +91,9 @@ export function PeopleCreatedCompletion({
         const visibleProjects = await listMyProjects()
         const manageable: ProjectChoice[] = []
         const errors: unknown[] = []
-        await Promise.all(
-          visibleProjects.map(async (project) => {
+        await mapWithConcurrency(
+          visibleProjects,
+          async (project) => {
             try {
               const roles = await listAssignableRoles(project.id)
               if (roles.length > 0) {
@@ -99,7 +103,8 @@ export function PeopleCreatedCompletion({
             } catch (caught) {
               if (!isForbidden(caught)) errors.push(caught)
             }
-          }),
+          },
+          { limit: ROLE_LOOKUP_CONCURRENCY, isStale: () => !active },
         )
         if (errors.length > 0) throw errors[0]
         if (active)

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
@@ -61,6 +61,54 @@ function renderCompletion({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('PeopleCreatedCompletion', () => {
+  it('受限併發載入專案角色，不同時發出超過四個請求', async () => {
+    const projects = Array.from({ length: 9 }, (_, index) => ({
+      id: `project-${index}`,
+      project_code: `DEMO-${index}`,
+      name: `示範專案${index}`,
+    }))
+    const releases: Array<() => void> = []
+    let active = 0
+    let peak = 0
+    let issued = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const pathname = new URL(String(input), 'http://testserver').pathname
+        if (pathname === '/api/v1/me/projects') return Response.json(projects)
+        if (pathname.endsWith('/assignable-roles')) {
+          issued += 1
+          active += 1
+          peak = Math.max(peak, active)
+          return new Promise<Response>((resolve) => {
+            releases.push(() => {
+              active -= 1
+              resolve(Response.json({ items: roles, next_cursor: null }))
+            })
+          })
+        }
+        return Response.json(
+          { error: { code: 'resource.not_found' } },
+          { status: 404 },
+        )
+      }),
+    )
+    renderCompletion({ isAdmin: false, canManageProject: true })
+
+    await waitFor(() => expect(issued).toBe(4))
+    expect(active).toBe(4)
+    for (let completed = 1; completed <= projects.length; completed += 1) {
+      releases.shift()?.()
+      await waitFor(() =>
+        expect(issued).toBe(Math.min(completed + 3, projects.length)),
+      )
+    }
+    expect(peak).toBe(4)
+    expect(
+      await screen.findByRole('option', { name: /DEMO-8/ }),
+    ).toBeInTheDocument()
+  })
+
   it('Admin 選正式專案角色並以新建人員 ID 呼叫成員 API', async () => {
     const calls: Array<{ path: string; method: string; body?: unknown }> = []
     vi.stubGlobal(

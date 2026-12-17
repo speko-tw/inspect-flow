@@ -58,6 +58,8 @@ import {
   type User,
   type UserDetail,
 } from './api'
+import { getUserDeleteImpact, type UserDeleteImpact } from './lifecycleApi'
+import { deletionNotice } from './deletionNotice'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
 import { ACCOUNT_LABEL } from '../layout/navigationLabels'
@@ -154,22 +156,33 @@ function DeactivationReassignmentLinks({
 }
 
 /** 停用確認的頁面資料；保留 API 原有的最後管理者警告契約。 */
-type DeactivationPreview = DeactivationCheck & {
-  reassignment_projects: DeactivationCheck['last_manager_projects']
-}
+type DeactivationPreview =
+  | (DeactivationCheck & {
+      kind: 'admin'
+      reassignment_projects: DeactivationCheck['last_manager_projects']
+    })
+  | (UserDeleteImpact & { kind: 'safe'; user_id: string })
 
-/** ADM-R33：整合既有查詢，讓一般成員也能直接前往參與專案改派。 */
+/** ADM-R33：只有管理員讀取改派專案，受限管理者只取得安全計數。 */
 async function loadDeactivationPreview(
   userId: string,
   includeParticipatingProjects: boolean,
 ): Promise<DeactivationPreview> {
+  if (!includeParticipatingProjects) {
+    const impact = await getUserDeleteImpact(userId)
+    return {
+      kind: 'safe',
+      user_id: userId,
+      referenced_project_count: impact.referenced_project_count,
+      incomplete_assignment_count: impact.incomplete_assignment_count,
+      sole_project_manager: impact.sole_project_manager,
+    }
+  }
   const [check, projects] = await Promise.all([
     getDeactivationCheck(userId),
-    includeParticipatingProjects
-      ? getUserParticipatingProjects(userId)
-      : Promise.resolve([]),
+    getUserParticipatingProjects(userId),
   ])
-  return { ...check, reassignment_projects: projects }
+  return { ...check, kind: 'admin', reassignment_projects: projects }
 }
 
 /** 工號衝突由 API 判斷，錯誤需提供可執行的修正方向。 */
@@ -394,9 +407,7 @@ export default function UsersPage({
       onDeleted(result)
       return
     }
-    const managementNotice = result.physically_deleted
-      ? '人員已實體刪除。'
-      : '人員已刪除，既有工程紀錄仍會保留。'
+    const managementNotice = deletionNotice('user', result)
     const action = () =>
       navigate(destination, { replace: true, state: { managementNotice } })
     if (localNavigationGuard.current)
@@ -515,7 +526,7 @@ export default function UsersPage({
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
         })
-    } else {
+    } else if (currentUser.is_admin) {
       void getReactivationPreview(pendingAction.user.id)
         .then((data) => {
           if (!active) return
@@ -530,6 +541,8 @@ export default function UsersPage({
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
         })
+    } else {
+      setActionPreview(null)
     }
     return () => {
       active = false
@@ -653,7 +666,7 @@ export default function UsersPage({
     setBatchDeactivationNotice('')
     setBatchDeactivationLoading(true)
     try {
-      // 每個帳號兩個查詢；限制並行帳號數，避免批次預覽壓滿連線。
+      // 依操作者取得必要預覽；限制並行帳號數，避免壓滿連線。
       const checks = await mapWithConcurrency(
         selected,
         (user) => loadDeactivationPreview(user.id, currentUser.is_admin),
@@ -672,6 +685,7 @@ export default function UsersPage({
         DeactivationCheck['last_manager_projects'][number]
       >()
       checks.forEach((check) => {
+        if (check.kind !== 'admin') return
         check.reassignment_projects.forEach((project) =>
           reassignmentProjects.set(project.id, project),
         )
@@ -718,6 +732,7 @@ export default function UsersPage({
 
   async function prepareBatchActivation() {
     clearBatchMessages()
+    if (!currentUser.is_admin) return
     const selected = selectedUsers
     if (
       selected.length === 0 ||
@@ -1121,7 +1136,8 @@ export default function UsersPage({
                       )}
                       {pendingAction.kind === 'deactivate' &&
                         actionPreview &&
-                        'last_manager_projects' in actionPreview && (
+                        'kind' in actionPreview &&
+                        actionPreview.kind === 'admin' && (
                           <>
                             <DeactivationWarning
                               projects={actionPreview.last_manager_projects}
@@ -1130,6 +1146,25 @@ export default function UsersPage({
                               projects={actionPreview.reassignment_projects}
                             />
                           </>
+                        )}
+                      {pendingAction.kind === 'deactivate' &&
+                        !currentUser.is_admin &&
+                        actionPreview &&
+                        'kind' in actionPreview &&
+                        actionPreview.kind === 'safe' && (
+                          <section aria-label="停用影響摘要">
+                            <p>
+                              引用專案數：
+                              {actionPreview.referenced_project_count}
+                            </p>
+                            <p>
+                              未完成指派數：
+                              {actionPreview.incomplete_assignment_count}
+                            </p>
+                            {actionPreview.sole_project_manager && (
+                              <p>此人是至少一個專案的唯一專案經理。</p>
+                            )}
+                          </section>
                         )}
                       {pendingAction.kind === 'activate' &&
                         actionPreview &&
@@ -1598,7 +1633,8 @@ export default function UsersPage({
                         ? '正在檢查帳號…'
                         : '批次停用帳號'}
                     </button>
-                    {selectedUsers.length > 0 &&
+                    {currentUser.is_admin &&
+                      selectedUsers.length > 0 &&
                       selectedUsers.every(
                         (user) => !user.is_active && !user.is_system,
                       ) && (

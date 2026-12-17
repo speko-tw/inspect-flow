@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { canManagePeople } from '../../routes'
 import { UserManagementBadges } from './UserManagementBadges'
+import { Notice } from '../../ui/Notice'
 import {
   ManagementApiError,
   getUserManagementRights,
@@ -241,14 +242,14 @@ export function PersonGovernanceDetails({
         ) : null}
         {rightsLoadError && (
           <>
-            <p role="alert">{rightsLoadError}</p>
+            <Notice variant="error">{rightsLoadError}</Notice>
             <button onClick={reloadRights} type="button">
               重新載入管理權
             </button>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
-        {savedNotice && <p role="status">{savedNotice}</p>}
+        {error && <Notice variant="error">{error}</Notice>}
+        {savedNotice && <Notice>{savedNotice}</Notice>}
       </section>
       {viewer.is_admin && (
         <section
@@ -258,7 +259,7 @@ export function PersonGovernanceDetails({
           <h2 id="participating-projects-heading">參與專案與角色</h2>
           {projectError ? (
             <>
-              <p role="alert">{projectError}</p>
+              <Notice variant="error">{projectError}</Notice>
               <button
                 onClick={() => setProjectReload((value) => value + 1)}
                 type="button"

@@ -53,7 +53,9 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--no-sandbox'],
 })
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+const page = await browser.newPage({
+  viewport: { width: 1440, height: 1000 },
+})
 page.setDefaultTimeout(15000)
 
 /**
@@ -305,6 +307,129 @@ try {
   assert.equal((await api('/companies')).status, 200)
   assert.equal((await api('/admin/dashboard/summary')).status, 403)
 
+  const noAccessId = result.users.no_access
+  assert.ok(
+    noAccessId,
+    'seed result must include the ordinary inactive-test user',
+  )
+  const managerMe = await api('/auth/me')
+  assert.equal(managerMe.status, 200)
+  assert.equal(managerMe.data.is_admin, false)
+  assert.equal(managerMe.data.management_rights.people, true)
+  const targetDetail = await api(`/users/${noAccessId}`)
+  assert.equal(targetDetail.status, 200)
+  assert.equal(targetDetail.data.is_active, true)
+  const deleteImpact = await api(`/users/${noAccessId}/delete-impact`)
+  assert.equal(deleteImpact.status, 200)
+  assert.deepEqual(Object.keys(deleteImpact.data).sort(), [
+    'incomplete_assignment_count',
+    'referenced_project_count',
+    'sole_project_manager',
+  ])
+  const reactivationPreview = await api(
+    `/users/${noAccessId}/reactivation-preview`,
+  )
+  const reactivationAttempt = await api(
+    `/users/${noAccessId}:reactivate`,
+    'POST',
+    {
+      restore: {
+        permission_codes: [],
+        delegated_modules: [],
+        project_ids: [],
+        task_ids: [],
+      },
+    },
+  )
+  for (const response of [reactivationPreview, reactivationAttempt]) {
+    assert.equal(response.status, 403)
+    assert.equal(response.data.error.code, 'permission.denied')
+    assert.equal(response.data.error.details, undefined)
+    assert.ok(!response.data.error.message?.includes('demo-no-access'))
+    assert.ok(!response.data.error.message?.includes('周子由'))
+  }
+  assert.equal((await api(`/users/${noAccessId}`)).data.is_active, true)
+
+  const managerHomeLink = page.getByRole('link', {
+    name: '前往我的首頁',
+  })
+  const managerHomeHref = await managerHomeLink.getAttribute('href')
+  assert.ok(managerHomeHref)
+  assert.equal(
+    new URL(managerHomeHref, page.url()).pathname,
+    '/accounts',
+  )
+  await managerHomeLink.click()
+  await page.getByRole('textbox', { name: '搜尋人員' }).waitFor({
+    state: 'visible',
+  })
+  assert.equal(new URL(page.url()).pathname, '/accounts')
+  await page
+    .getByRole('textbox', { name: '搜尋人員' })
+    .fill('demo-no-access')
+  await page.getByRole('button', { name: '搜尋' }).click()
+  const noAccessRow = page.getByRole('row').filter({
+    hasText: 'demo-no-access',
+  })
+  await noAccessRow.getByRole('link', { name: '周子由' }).click()
+  await page.getByRole('heading', { name: '周子由' }).waitFor()
+  await page.getByRole('button', { name: '停用帳號' }).click()
+  await page.getByRole('button', { name: '確認停用帳號' }).click()
+  await page.getByText('周子由 已停用。').waitFor()
+  assert.equal((await api(`/users/${noAccessId}`)).data.is_active, false)
+  await page.getByRole('link', { name: '返回人員清單' }).click()
+  const inactiveFilter = page
+    .getByRole('group', { name: '帳號狀態' })
+    .getByRole('button', { name: /^已停用（\d+）$/ })
+  await inactiveFilter.click()
+  const inactiveRow = page.getByRole('row').filter({
+    hasText: 'demo-no-access',
+  })
+  await inactiveRow.waitFor({ state: 'visible' })
+  await mkdir(screenshots, { recursive: true })
+  await page.screenshot({
+    path: path.join(screenshots, 'people-manager-inactive-list.png'),
+    fullPage: true,
+  })
+  await inactiveRow.getByRole('link', { name: '周子由' }).click()
+  await page.getByRole('heading', { name: '周子由' }).waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: '啟用帳號' }).count(),
+    0,
+  )
+  await page.getByRole('link', { name: '返回人員清單' }).click()
+  await page
+    .getByRole('group', { name: '帳號狀態' })
+    .getByRole('button', { name: /^已停用（\d+）$/ })
+    .click()
+  const inactiveSelection = page.getByRole('checkbox', {
+    name: '選取 demo-no-access',
+  })
+  await inactiveSelection.check()
+  assert.equal(
+    await page.getByRole('button', { name: '批次啟用帳號' }).count(),
+    0,
+  )
+
+  await signIn('admin', 'DemoAdmin2026', '/overview')
+  await page
+    .getByRole('navigation', { name: '管理功能' })
+    .getByRole('link', { name: '人員與公司', exact: true })
+    .click()
+  await page
+    .getByRole('group', { name: '帳號狀態' })
+    .getByRole('button', { name: /^已停用（\d+）$/ })
+    .click()
+  const adminNoAccessRow = page.getByRole('row').filter({
+    hasText: 'demo-no-access',
+  })
+  await adminNoAccessRow.getByRole('link', { name: '周子由' }).click()
+  await page.getByRole('heading', { name: '周子由' }).waitFor()
+  await page.getByRole('button', { name: '啟用帳號' }).click()
+  await page.getByRole('button', { name: '確認啟用帳號' }).click()
+  await page.getByText('周子由 已重新啟用。').waitFor()
+  assert.equal((await api(`/users/${noAccessId}`)).data.is_active, true)
+
   await signIn('demo-consultant', 'DemoConsultant2026', consultantLanding)
   await openMyProjects()
   const consultantProject = page.getByRole('row').filter({
@@ -429,10 +554,10 @@ try {
         peopleManager:
           'people-only management links and denial boundaries verified',
         personCreate:
-          'single-page create, real project join, and one-time password removal verified',
+          'single-page create, project join, one-time password removal',
         temporaryPassword: 'shown once, gone after leaving the screen',
         deletedPerson:
-          'same user ID is pseudonymized; PII cleared; project role reference retained',
+          'same user ID pseudonymized; PII cleared; role reference retained',
         runtimeUrls: [
           '/tasks',
           '/projects',

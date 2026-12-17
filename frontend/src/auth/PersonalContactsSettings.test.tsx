@@ -81,11 +81,11 @@ it('PATCH 僅送契約欄位並顯示成功回饋', async () => {
   expect(init?.method).toBe('PATCH')
   expect(JSON.parse(String(init?.body))).toEqual({
     mobile: '0987654321',
-    line_id: '',
-    wechat_id: '',
-    extension_1: '',
-    extension_2: '',
-    responsibilities: '',
+    line_id: null,
+    wechat_id: null,
+    extension_1: null,
+    extension_2: null,
+    responsibilities: null,
   })
 })
 
@@ -110,7 +110,50 @@ it.each([401, 403])('呈現 %i 未授權錯誤', async (status) => {
     target: { value: '0987654321' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('儲存失敗')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    status === 401
+      ? '登入狀態已失效，請重新登入後再儲存聯絡方式。'
+      : '目前帳號沒有修改本人聯絡資料的權限。',
+  )
+})
+
+it('將空白聯絡欄位清為 null，並套用契約長度上限', async () => {
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) =>
+    responseFor(input, init),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  render(
+    <DataMemoryRouter>
+      <CurrentUserProvider value={{ user, clear: vi.fn() }}>
+        <PersonalContactsSettings onDirtyChange={onDirtyChange} />
+      </CurrentUserProvider>
+    </DataMemoryRouter>,
+  )
+  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
+  const mobile = screen.getByLabelText('手機')
+  const responsibilities = screen.getByLabelText('職務說明')
+  expect(mobile).toHaveAttribute('maxLength', '64')
+  expect(screen.getByLabelText('LINE ID')).toHaveAttribute('maxLength', '64')
+  expect(screen.getByLabelText('WeChat ID')).toHaveAttribute('maxLength', '64')
+  expect(screen.getByLabelText('分機一')).toHaveAttribute('maxLength', '64')
+  expect(screen.getByLabelText('分機二')).toHaveAttribute('maxLength', '64')
+  expect(responsibilities).toHaveAttribute('maxLength', '2000')
+
+  fireEvent.change(mobile, { target: { value: '   ' } })
+  fireEvent.change(responsibilities, { target: { value: '  ' } })
+  fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
+  expect(await screen.findByText('聯絡方式已儲存。')).toBeVisible()
+  const [, init] = fetchMock.mock.calls.find(([input]) =>
+    String(input).endsWith('/api/v1/auth/me/contact'),
+  )!
+  expect(JSON.parse(String(init?.body))).toEqual({
+    extension_1: null,
+    extension_2: null,
+    mobile: null,
+    line_id: null,
+    wechat_id: null,
+    responsibilities: null,
+  })
 })
 
 it('422 JSON pointer 錯誤標到對應欄位', async () => {

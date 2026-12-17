@@ -292,7 +292,10 @@ def create_deleted_people(
         history_after = [
             item for item in members_after if item["user_id"] == user_id
         ]
-        if len(members_after) != len(members_before) or len(history_after) != 1:
+        if (
+            len(members_after) != len(members_before)
+            or len(history_after) != 1
+        ):
             raise RuntimeError("人員退場時變更了既有專案成員紀錄")
         prior, current = history_before[0], history_after[0]
         if (

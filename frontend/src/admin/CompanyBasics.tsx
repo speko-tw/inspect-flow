@@ -277,17 +277,21 @@ export function CompanyBasics({
     if (caught instanceof HttpError) {
       const conflict = conflictField(caught)
       if (conflict === 'name')
-        return showErrors({ name: '這個簡稱已被其他公司使用。' })
+        return showErrors({
+          name: '已刪除公司仍保留名稱與代碼，不能重複使用。',
+        })
       if (conflict === 'vendor_code')
         return showErrors({
-          vendor_code: '這個廠商代碼已被其他公司使用（不分大小寫）。',
+          vendor_code: '已刪除公司仍保留名稱與代碼，不能重複使用。',
         })
       if (caught.code === 'company.vendor_code_conflict')
         return showErrors({
-          vendor_code: '這個廠商代碼已被其他公司使用（不分大小寫）。',
+          vendor_code: '已刪除公司仍保留名稱與代碼，不能重複使用。',
         })
       if (caught.code === 'company.name_conflict')
-        return showErrors({ name: '這個簡稱已被其他公司使用。' })
+        return showErrors({
+          name: '已刪除公司仍保留名稱與代碼，不能重複使用。',
+        })
       const field = caught.fields?.[0]
       const key = FIELDS.find(
         ({ key: name }) => `/${name}` === field?.path,

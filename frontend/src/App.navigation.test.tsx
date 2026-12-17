@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { useNavigate } from 'react-router'
+import { matchPath, useNavigate } from 'react-router'
 import { DataMemoryRouter } from './testing/DataMemoryRouter'
 import {
   afterEach,
@@ -22,6 +22,7 @@ import {
 } from 'vitest'
 
 import App from './App'
+import { ROUTES } from './routes'
 import type { CurrentUser } from './auth/api'
 import type { OverduePlanPage } from './admin/dashboard/api'
 import type { FieldTask } from './field/api'
@@ -33,6 +34,20 @@ import {
   myProjectFixture,
 } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+
+it('正式人員路由可達，舊 wizard 不註冊', () => {
+  expect(
+    matchPath(ROUTES.adminPeople.path, '/accounts/person-1'),
+  ).toMatchObject({
+    params: { personId: 'person-1' },
+  })
+  expect(matchPath(ROUTES.adminPeople.path, '/users/person-1')).toBeNull()
+  expect(
+    Object.values(ROUTES).some((route) =>
+      route.path.includes('module-permissions'),
+    ),
+  ).toBe(false)
+})
 
 const ADMIN = currentUserFixture({
   id: 'admin-1',

@@ -18,6 +18,14 @@ const fields: Array<[keyof PersonalContactInput, string]> = [
   ['extension_2', '分機二'],
   ['responsibilities', '職務說明'],
 ]
+const fieldMaxLengths: Record<keyof PersonalContactInput, number> = {
+  mobile: 64,
+  line_id: 64,
+  wechat_id: 64,
+  extension_1: 64,
+  extension_2: 64,
+  responsibilities: 2000,
+}
 
 function contactValues(
   source: Partial<PersonalContactInput>,
@@ -25,6 +33,21 @@ function contactValues(
   return Object.fromEntries(
     fields.map(([key]) => [key, source[key] ?? '']),
   ) as PersonalContactInput
+}
+
+function contactSaveError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) {
+      return '登入狀態已失效，請重新登入後再儲存聯絡方式。'
+    }
+    if (error.status === 403) {
+      return '目前帳號沒有修改本人聯絡資料的權限。'
+    }
+    if (error.status === 422) {
+      return '聯絡方式格式不正確，請檢查標示欄位。'
+    }
+  }
+  return '聯絡方式儲存失敗，請稍後再試。'
 }
 
 /** 本人聯絡方式設定，只寫入 auth/me 的允許欄位。 */
@@ -105,11 +128,7 @@ export function PersonalContactsSettings({
           setFieldErrors(mapped)
         }
       }
-      setError(
-        caught instanceof ApiError && caught.status === 422
-          ? '聯絡方式格式不正確，請檢查標示欄位。'
-          : '聯絡方式儲存失敗，請稍後再試。',
-      )
+      setError(contactSaveError(caught))
     } finally {
       setBusy(false)
     }
@@ -147,7 +166,7 @@ export function PersonalContactsSettings({
                 <input
                   {...control}
                   value={values[key] ?? ''}
-                  maxLength={128}
+                  maxLength={fieldMaxLengths[key]}
                   onChange={(event) =>
                     setValues((current) => ({
                       ...current,

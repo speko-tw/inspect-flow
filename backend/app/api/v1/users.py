@@ -114,6 +114,7 @@ router = APIRouter(
     tags=["users"],
     dependencies=[Depends(require_people_management, scope="function")],
 )
+admin_lifecycle_router = APIRouter(prefix="/users", tags=["users"])
 participating_projects_router = APIRouter(
     prefix="/users",
     tags=["users"],
@@ -1250,17 +1251,17 @@ def batch_change_active_status(
         ) from exc
 
 
-@router.get("/{user_id}/deactivation-check")
+@admin_lifecycle_router.get("/{user_id}/deactivation-check")
 def get_deactivation_check(
     user_id: UUID,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, Any]:
     """列出停用此帳號後會失去啟用管理者的專案（DOM-R67）。
 
-    Admin 與具人員管理權者可呼叫；帳號不存在時回傳 404。停用帳號
-    不會列出警示專案。
+    僅 Admin 可讀取專案名稱；帳號不存在時回傳 404。停用帳號不會
+    列出警示專案。
     """
-    actor = get_current_operator(db)
     user = _get_user(db, user_id)
     _ensure_general_user_target(actor, user)
     projects = deactivation_check(db, user)
@@ -1277,17 +1278,17 @@ def get_deactivation_check(
     }
 
 
-@router.get("/{user_id}/reactivation-preview")
+@admin_lifecycle_router.get("/{user_id}/reactivation-preview")
 def get_reactivation_preview(
     user_id: UUID,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, Any]:
     """預覽停用帳號現有且可由 Admin 選擇恢復的項目（DOM-R67）。
 
-    Admin 與具人員管理權者可呼叫；帳號不存在或仍啟用時分別回傳
-    404、422。
+    僅 Admin 可讀取帳號關係與任務名稱；帳號不存在或仍啟用時分別
+    回傳 404、422。
     """
-    actor = get_current_operator(db)
     user = _get_user(db, user_id)
     _ensure_general_user_target(actor, user)
     if user.is_active:
@@ -1295,17 +1296,19 @@ def get_reactivation_preview(
     return reactivation_preview(db, user)
 
 
-@router.post("/{user_id}:reactivate", response_model=UserResponse)
+@admin_lifecycle_router.post(
+    "/{user_id}:reactivate", response_model=UserResponse
+)
 def restore_user(
     user_id: UUID,
     body: ReactivateRequest,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> User:
     """依 Admin 選取的預覽項目重新啟用帳號（DOM-R67）。
 
     僅 Admin 可呼叫；不存在的帳號回傳 404，到期帳號或無效選項回傳 422。
     """
-    actor = get_current_operator(db)
     target = _get_user(db, user_id)
     _ensure_general_user_target(actor, target)
     try:

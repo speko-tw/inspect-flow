@@ -29,11 +29,12 @@ export function UserManagementBadges({
 
   if (labels.length === 0) return <span>—</span>
 
+  if (labels.length === 1) return <Badge>{labels[0]}</Badge>
+
   return (
     <span className="user-management-badges" aria-label="管理權摘要">
-      {labels.map((label) => (
-        <Badge key={label}>{label}</Badge>
-      ))}
+      <Badge>管理權</Badge>
+      <span>{labels.join('、')}</span>
     </span>
   )
 }

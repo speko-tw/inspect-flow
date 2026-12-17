@@ -6,7 +6,6 @@ export type RoutePermission =
   | 'public'
   | 'authenticated'
   | 'admin-only'
-  | 'admin-or-account-delegate'
   | 'people-management'
   | 'project-list-access'
   | 'dashboard-access'
@@ -350,8 +349,6 @@ export function canAccessRoute(
       return true
     case 'admin-only':
       return user.is_admin
-    case 'admin-or-account-delegate':
-      return user.is_admin || (user.delegated_modules?.length ?? 0) > 0
     case 'people-management':
       return canManagePeople(user)
     case 'project-list-access':

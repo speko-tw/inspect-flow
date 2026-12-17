@@ -41,6 +41,7 @@ import {
 import { CompanyDetail } from './CompanyDetail'
 import { CompanyDeleteAction } from './CompanyDeleteAction'
 import { PeopleCompanyTabs } from './PeopleCompanyTabs'
+import { deletionNotice } from './deletionNotice'
 import { CursorListSearch } from './CursorListSearch'
 import { mapWithConcurrency } from './mapWithConcurrency'
 import { useCursorList } from './useCursorList'
@@ -280,7 +281,7 @@ function CompanyScreen({
         (caught.code === 'company.name_conflict' ||
           caught.fields?.some((field) => field.path === '/name'))) ||
       hasNameConflict(caught)
-    if (known) setNameError('這個公司名稱已被其他公司使用。')
+    if (known) setNameError('已刪除公司仍保留名稱與代碼，不能重複使用。')
     else
       setFormError((previous) => ({
         message: managementErrorMessage(caught),
@@ -849,9 +850,7 @@ function CompanyScreen({
                   onDeleted={(result: CompanyDeleteResponse) => {
                     setProfileDirty(false)
                     setSectionEditing(false)
-                    const managementNotice = result.physically_deleted
-                      ? '公司已實體刪除。'
-                      : '公司已永久退場，既有工程紀錄仍會保留。'
+                    const managementNotice = deletionNotice('company', result)
                     leaveGuard.allowNavigation(() =>
                       navigate(listPath, {
                         replace: true,

@@ -219,7 +219,9 @@ describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
     fireEvent.click(save)
 
     const alert = await within(form).findByRole('alert')
-    expect(alert).toHaveTextContent('這個公司名稱已被其他公司使用。')
+    expect(alert).toHaveTextContent(
+      '已刪除公司仍保留名稱與代碼，不能重複使用。',
+    )
     await waitFor(() => expect(input).toHaveFocus())
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAttribute('aria-describedby', alert.id)

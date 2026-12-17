@@ -11,7 +11,7 @@ describe('UserManagementBadges', () => {
     expect(screen.queryByText('管理權摘要暫時無法取得')).toBeNull()
   })
 
-  it('分別顯示三種後端管理權標籤', () => {
+  it('單項管理權使用一個可讀標籤', () => {
     render(
       <UserManagementBadges
         isAdmin={false}
@@ -24,7 +24,7 @@ describe('UserManagementBadges', () => {
     expect(screen.queryByText('範本管理')).toBeNull()
   })
 
-  it('可同時顯示多項 true 權限', () => {
+  it('多項權限只用一個徽章並保留所有權限文字', () => {
     render(
       <UserManagementBadges
         isAdmin={false}
@@ -32,9 +32,11 @@ describe('UserManagementBadges', () => {
       />,
     )
 
-    expect(screen.getByText('人員管理')).toBeVisible()
-    expect(screen.getByText('跨專案管理')).toBeVisible()
-    expect(screen.getByText('範本管理')).toBeVisible()
+    expect(screen.getByText('管理權')).toBeVisible()
+    expect(screen.getByText('人員管理、跨專案管理、範本管理')).toBeVisible()
+    expect(
+      document.querySelectorAll('.user-management-badges .badge'),
+    ).toHaveLength(1)
   })
 
   it('全部 false 時顯示破折號', () => {

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
 import { HttpError } from '../../http'
+import { Notice } from '../../ui/Notice'
 import {
   createUser,
   listCompanies,
@@ -33,10 +34,29 @@ export function PeopleCreateForm({
     company_id: '',
   })
   const [error, setError] = useState('')
+  const [companiesError, setCompaniesError] = useState('')
   const [companiesLoading, setCompaniesLoading] = useState(true)
   const [companiesLoadAttempt, setCompaniesLoadAttempt] = useState(0)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const firstField = [
+      'name_zh',
+      'username',
+      'email',
+      'mobile',
+      'company_id',
+    ].find((field) => fieldErrors[field])
+    const inputId: Record<string, string> = {
+      name_zh: 'create-name',
+      username: 'create-username',
+      email: 'create-email',
+      mobile: 'create-mobile',
+      company_id: 'create-company',
+    }
+    if (firstField) document.getElementById(inputId[firstField])?.focus()
+  }, [fieldErrors])
 
   useEffect(() => {
     let active = true
@@ -51,7 +71,11 @@ export function PeopleCreateForm({
           onForbidden()
           return
         }
-        setError('公司清單載入失敗，請重試。')
+        setCompaniesError(
+          caught instanceof HttpError && caught.status === 401
+            ? '登入狀態已失效，請重新登入後再載入公司清單。'
+            : '公司清單載入失敗，請重試。',
+        )
       })
       .finally(() => active && setCompaniesLoading(false))
     return () => {
@@ -67,7 +91,7 @@ export function PeopleCreateForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || companiesLoading || error) return
+    if (busy || companiesLoading || companiesError) return
     setBusy(true)
     setError('')
     setFieldErrors({})
@@ -115,8 +139,15 @@ export function PeopleCreateForm({
           if (field) mapped[field] = managementErrorMessage(caught)
         }
         setFieldErrors(mapped)
-        if (!Object.keys(mapped).length)
-          setError(managementErrorMessage(caught))
+        if (!Object.keys(mapped).length) {
+          setError(
+            caught.status === 401
+              ? '登入狀態已失效，請重新登入後再新增人員。'
+              : caught.status === 403
+                ? '目前帳號沒有新增人員的權限。'
+                : managementErrorMessage(caught),
+          )
+        }
       } else {
         setError('新增人員失敗，請再試一次。')
       }
@@ -132,13 +163,13 @@ export function PeopleCreateForm({
         id="people-create-form"
         onSubmit={submit}
       >
-        {error && (
+        {companiesError && (
           <div className="people-create-form__alert" role="alert">
-            <p>{error}</p>
+            <p>{companiesError}</p>
             <Button
               onClick={() => {
                 setCompaniesLoading(true)
-                setError('')
+                setCompaniesError('')
                 setCompaniesLoadAttempt((attempt) => attempt + 1)
               }}
               type="button"
@@ -258,6 +289,7 @@ export function PeopleCreateForm({
             )}
           </div>
         </div>
+        {error && <Notice variant="error">{error}</Notice>}
       </form>
       <footer className="people-create-form__actions">
         <Button
@@ -270,7 +302,7 @@ export function PeopleCreateForm({
         </Button>
         <Button
           form="people-create-form"
-          disabled={busy || companiesLoading || Boolean(error)}
+          disabled={busy || companiesLoading || Boolean(companiesError)}
           type="submit"
           variant="primary"
           loading={busy}

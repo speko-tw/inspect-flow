@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,6 +18,7 @@ const peopleApiMock = vi.hoisted(() => ({
   ),
   isAdmin: true,
   isPeopleManager: false,
+  listMounts: 0,
 }))
 
 vi.mock('../api', () => ({
@@ -55,6 +57,7 @@ vi.mock('../UsersPage', () => {
     detailUserId,
     listFilters,
     onFilterChange,
+    onQueryApplied,
   }: {
     initialQuery: string
     detailUserId?: string | null
@@ -64,11 +67,20 @@ vi.mock('../UsersPage', () => {
       without_projects?: boolean
     }
     onFilterChange?: (key: string, value: string) => void
+    onQueryApplied?: (value: string) => void
   }) {
     const location = useLocation()
+    useEffect(() => {
+      peopleApiMock.listMounts += 1
+    }, [])
     return (
       <section>
         <span>搜尋：{initialQuery}</span>
+        <input
+          aria-label="搜尋人員"
+          value={initialQuery}
+          onChange={(event) => onQueryApplied?.(event.target.value)}
+        />
         <span data-testid="filters">{JSON.stringify(listFilters)}</span>
         <button
           onClick={() => onFilterChange?.('is_active', 'true')}
@@ -95,6 +107,7 @@ describe('PeoplePage', () => {
     peopleApiMock.isAdmin = true
     peopleApiMock.isPeopleManager = false
     peopleApiMock.request.mockReset()
+    peopleApiMock.listMounts = 0
   })
 
   it('keeps restricted access on the shared people route without create action', async () => {
@@ -173,6 +186,25 @@ describe('PeoplePage', () => {
     expect(peopleApiMock.request).not.toHaveBeenCalledWith(
       expect.stringContaining('/module-delegate/users'),
     )
+  })
+
+  it('搜尋更新網址但不重掛清單，輸入焦點與其他篩選保持', () => {
+    render(
+      <DataMemoryRouter
+        initialEntries={['/accounts?company_id=company-1&is_active=false']}
+      >
+        <PeoplePage onTemporaryPassword={vi.fn()} />
+        <RouteProbe />
+      </DataMemoryRouter>,
+    )
+    const search = screen.getByRole('textbox', { name: '搜尋人員' })
+    search.focus()
+    fireEvent.change(search, { target: { value: 'anna' } })
+    expect(search).toHaveFocus()
+    expect(screen.getByTestId('route')).toHaveTextContent(
+      '/accounts?company_id=company-1&is_active=false&q=anna',
+    )
+    expect(peopleApiMock.listMounts).toBe(1)
   })
 
   it('新增帳號是帳號頁的主要按鈕', async () => {

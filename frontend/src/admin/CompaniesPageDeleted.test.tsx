@@ -206,7 +206,7 @@ it('409 details.field /name focuses the company name field without echoing input
   fireEvent.change(input, { target: { value: 'private-company-name' } })
   fireEvent.click(screen.getByRole('button', { name: '新增公司' }))
   expect(
-    await screen.findByText('這個公司名稱已被其他公司使用。'),
+    await screen.findByText('已刪除公司仍保留名稱與代碼，不能重複使用。'),
   ).toBeVisible()
   expect(input).toHaveValue('private-company-name')
   expect(screen.queryByText('private-company-name')).toBeNull()

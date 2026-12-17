@@ -70,7 +70,7 @@ export interface CurrentUser {
   }
 }
 
-/** 本人可修改的六欄聯絡資料，不包含帳號或授權欄位。 */
+/** 本人可修改的六欄聯絡資料；空值以 null 清除。 */
 export type PersonalContactInput = Pick<
   CurrentUser,
   | 'mobile'
@@ -95,7 +95,10 @@ export async function updateMyContacts(
   input: PersonalContactInput,
 ): Promise<PersonalContactInput> {
   const body = Object.fromEntries(
-    PERSONAL_CONTACT_FIELDS.map((field) => [field, input[field] ?? null]),
+    PERSONAL_CONTACT_FIELDS.map((field) => {
+      const value = input[field]?.trim()
+      return [field, value || null]
+    }),
   )
   const response = await fetch(withBasePath(`${AUTH_BASE}/me/contact`), {
     method: 'PATCH',

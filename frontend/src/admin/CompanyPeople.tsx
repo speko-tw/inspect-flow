@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
+import { StatusBadge } from '../ui/Badge'
+import { activeStatus } from '../ui/statusBadge'
 import { Notice } from '../ui/Notice'
 import {
   getCompanyUsers,
@@ -8,7 +10,7 @@ import {
   type CompanyUser,
 } from './api'
 
-/** DOM-R：公司聯絡窗口與可登入的旗下人員分區呈現。 */
+/** 顯示公司旗下人員名冊及啟用狀態。 */
 export function CompanyPeople({
   companyId,
   onPeopleLoaded,
@@ -75,21 +77,13 @@ export function CompanyPeople({
             {people.map((person) => (
               <tr key={person.id}>
                 <th scope="row" data-label="姓名">
-                  <Link to={`/users/${encodeURIComponent(person.id)}`}>
+                  <Link to={`/accounts/${encodeURIComponent(person.id)}`}>
                     {person.name_zh || person.username}
                   </Link>
                 </th>
                 <td data-label="帳號名稱">{person.username}</td>
                 <td data-label="狀態">
-                  <span
-                    className={
-                      person.is_active
-                        ? 'company-person-status is-active'
-                        : 'company-person-status is-inactive'
-                    }
-                  >
-                    {person.is_active ? '啟用' : '停用'}
-                  </span>
+                  <StatusBadge status={activeStatus(person.is_active)} />
                 </td>
               </tr>
             ))}

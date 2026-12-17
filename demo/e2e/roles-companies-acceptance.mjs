@@ -55,7 +55,22 @@ async function heading(name) {
 async function visit(url, name) {
   await page.goto(base + url)
   await heading(name)
-  await page.getByText('載入中…', { exact: true }).waitFor({ state: 'hidden' })
+  // 獨立區塊會同時載入，需等待本頁所有相關提示消失。
+  await page.waitForFunction(() => {
+    const root = document.querySelector('main') ?? document.body
+    if (!root) return false
+    return [...root.querySelectorAll('h1,h2,h3,h4,h5,h6,p')].every(
+      (node) => {
+        if (node.textContent?.trim() !== '載入中…') return true
+        const rect = node.getBoundingClientRect()
+        return (
+          rect.width === 0 ||
+          rect.height === 0 ||
+          getComputedStyle(node).visibility === 'hidden'
+        )
+      },
+    )
+  })
 }
 async function capture(name, theme, width) {
   await page.evaluate(async () => {

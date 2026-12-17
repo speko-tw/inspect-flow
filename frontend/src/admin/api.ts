@@ -42,6 +42,14 @@ export interface User {
   account_expires_on?: string | null
 }
 
+/** 參與專案摘要（既有 module-permissions API 契約）。 */
+export interface ParticipatingProject {
+  id: string
+  project_code: string
+  name: string
+  roles: Array<{ id: string; name: string }>
+}
+
 /** ADM-R47：詳情與單筆修改回應保證包含公司名稱，未連結時為 null。 */
 export interface UserDetail extends User {
   company_name: string | null

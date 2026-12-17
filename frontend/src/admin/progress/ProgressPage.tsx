@@ -511,10 +511,24 @@ function ProgressDetail({
             </dd>
             <dt>實際完成者</dt>
             <dd>
-              {task.completed_by_user?.name_zh ||
-                (task.completed_by_user || task.completed_by
-                  ? '姓名未留存'
-                  : '尚未完成')}
+              {task.completed_by_user?.name_zh ? (
+                <>
+                  {task.completed_by_user.name_zh}
+                  {task.completed_by_user.name_source ===
+                    'pre_deletion_last_known_name' && (
+                    <small> （刪除前最後可得姓名，非完成當時快照）</small>
+                  )}
+                  {task.completed_by_user.name_source !== 'event_time' &&
+                    task.completed_by_user.name_source !==
+                      'pre_deletion_last_known_name' && (
+                      <small>（姓名來源未註記）</small>
+                    )}
+                </>
+              ) : task.completed_by_user || task.completed_by ? (
+                '姓名未留存'
+              ) : (
+                '尚未完成'
+              )}
             </dd>
             <dt>派出時間</dt>
             <dd>{displayTime(task.dispatched_at)}</dd>
