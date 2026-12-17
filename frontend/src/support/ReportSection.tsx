@@ -1,3 +1,4 @@
+import { Notice } from '../ui/Notice'
 // 支援頁區塊 ③：回報問題給開發商（SUP-R10、R11）。
 //
 // 方法一用真的 `mailto:` 連結開郵件 App；方法二永遠可見，讓沒有郵件
@@ -66,6 +67,11 @@ export default function ReportSection({ from }: { from: string | null }) {
   const [copied, setCopied] = useState<{ key: CopyKey; ok: boolean } | null>(
     null,
   )
+  const fallbackSelection = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    // 錯誤訊息先聚焦，再保留手動複製需要的反白範圍。
+    if (copied && !copied.ok) selectElementText(fallbackSelection.current)
+  }, [copied])
   const manualBox = useRef<HTMLDivElement>(null)
   const previewBody = useRef<HTMLDivElement>(null)
   const systemInfo = useRef<HTMLDivElement>(null)
@@ -148,7 +154,7 @@ export default function ReportSection({ from }: { from: string | null }) {
     selectTarget: HTMLElement | null,
   ) {
     const ok = await copyText(text)
-    if (!ok) selectElementText(selectTarget)
+    fallbackSelection.current = selectTarget
     setCopied({ key, ok })
   }
 
@@ -202,13 +208,14 @@ export default function ReportSection({ from }: { from: string | null }) {
               沒有郵件 App？直接跳到手動寄信
             </a>
           </p>
-          <div
+          <Notice
             className={
               mailStatus === 'maybe-failed'
                 ? 'support-mail-status support-mail-status--warn'
                 : 'support-mail-status'
             }
-            role="status"
+            variant="info"
+            autoReveal={mailStatus !== 'idle'}
           >
             {mailStatus === 'trying' ? (
               <>
@@ -229,7 +236,7 @@ export default function ReportSection({ from }: { from: string | null }) {
                 </a>
               </>
             ) : null}
-          </div>
+          </Notice>
         </div>
         <div className="support-report-preview">
           <h3>
@@ -287,7 +294,7 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製信箱
             </button>
-            <span
+            <Notice
               className={`support-feedback ${
                 copied?.key === 'email'
                   ? copied.ok
@@ -295,10 +302,12 @@ export default function ReportSection({ from }: { from: string | null }) {
                     : 'notice-error'
                   : ''
               }`}
-              role="status"
+              autoReveal={copied?.key === 'email'}
+              requestKey={copied}
+              variant={copied && !copied.ok ? 'error' : 'success'}
             >
               {feedback('email')}
-            </span>
+            </Notice>
           </div>
           <div className="support-copy-row">
             <span className="support-copy-row__label">
@@ -314,7 +323,7 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製主旨
             </button>
-            <span
+            <Notice
               className={`support-feedback ${
                 copied?.key === 'subject'
                   ? copied.ok
@@ -322,10 +331,12 @@ export default function ReportSection({ from }: { from: string | null }) {
                     : 'notice-error'
                   : ''
               }`}
-              role="status"
+              autoReveal={copied?.key === 'subject'}
+              requestKey={copied}
+              variant={copied && !copied.ok ? 'error' : 'success'}
             >
               {feedback('subject')}
-            </span>
+            </Notice>
           </div>
           <div className="support-copy-row">
             <span className="support-copy-row__label">
@@ -344,7 +355,7 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製系統資訊
             </button>
-            <span
+            <Notice
               className={`support-feedback ${
                 copied?.key === 'sys'
                   ? copied.ok
@@ -352,10 +363,12 @@ export default function ReportSection({ from }: { from: string | null }) {
                     : 'notice-error'
                   : ''
               }`}
-              role="status"
+              autoReveal={copied?.key === 'sys'}
+              requestKey={copied}
+              variant={copied && !copied.ok ? 'error' : 'success'}
             >
               {feedback('sys')}
-            </span>
+            </Notice>
           </div>
           <p className="support-remind">
             <strong>寄出前請記得：</strong>
@@ -378,7 +391,7 @@ export default function ReportSection({ from }: { from: string | null }) {
             >
               複製整封範本
             </button>
-            <span
+            <Notice
               className={`support-feedback ${
                 copied?.key === 'full'
                   ? copied.ok
@@ -386,10 +399,12 @@ export default function ReportSection({ from }: { from: string | null }) {
                     : 'notice-error'
                   : ''
               }`}
-              role="status"
+              autoReveal={copied?.key === 'full'}
+              requestKey={copied}
+              variant={copied && !copied.ok ? 'error' : 'success'}
             >
               {feedback('full')}
-            </span>
+            </Notice>
           </div>
         </div>
       </div>

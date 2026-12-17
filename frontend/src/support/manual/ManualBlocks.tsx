@@ -8,7 +8,7 @@
 import { Link } from 'react-router'
 
 import { ROUTES } from '../../routes'
-import { classifyHref } from './markdown'
+import { classifyHref, inlineText } from './markdown'
 import { stripSearch } from './linkState'
 import type { Block, Inline } from './types'
 
@@ -116,29 +116,33 @@ function BlockNode({ block, state }: { block: Block; state: unknown }) {
     case 'table':
       return (
         <div
-          aria-label="表格（可左右捲動）"
+          aria-label="手冊表格"
           className="manual-table"
           role="group"
-          // 窄螢幕時表格在這個框內捲動，不讓整頁橫向溢出；
-          // 需要能用鍵盤捲動。
+          // 桌機保留鍵盤捲動，手機以欄名卡片避免窄欄逐字換行。
           tabIndex={0}
         >
-          <table>
-            <thead>
-              <tr>
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
                 {block.head.map((cell, index) => (
-                  <th key={index} scope="col">
+                  <th key={index} role="columnheader" scope="col">
                     <InlineNodes items={cell} state={state} />
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {block.rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+                <tr key={rowIndex} role="row">
                   {row.map((cell, index) => (
-                    <td key={index}>
-                      <InlineNodes items={cell} state={state} />
+                    <td key={index} role="cell">
+                      <span aria-hidden="true" className="manual-table__label">
+                        {inlineText(block.head[index] ?? [])}
+                      </span>
+                      <span className="manual-table__value">
+                        <InlineNodes items={cell} state={state} />
+                      </span>
                     </td>
                   ))}
                 </tr>
@@ -154,6 +158,9 @@ function BlockNode({ block, state }: { block: Block; state: unknown }) {
           role="note"
         >
           <strong className="manual-callout__label">
+            <span aria-hidden="true">
+              {block.kind === 'warn' ? '！' : 'ⓘ'}{' '}
+            </span>
             {CALLOUT_LABELS[block.kind]}
           </strong>
           <ManualBlocks blocks={block.blocks} state={state} />

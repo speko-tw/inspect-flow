@@ -1556,6 +1556,43 @@ describe('TemplatesPage', () => {
     expect(screen.queryByText(/欄位路徑/)).not.toBeInTheDocument()
   })
 
+  it('數值欄後端格式錯誤提供填寫範例並保留已輸入小數', async () => {
+    const fetchMock = templateFetch({
+      items: [],
+      writeError: 422,
+      writeFields: [
+        {
+          path: '/inspection_points/0/numeric_standard/lower_bound',
+          code: 'field.invalid',
+        },
+      ],
+    })
+    render(<TemplatesPage canManage />)
+    await startNewItem()
+    fireEvent.change(screen.getByLabelText(/欄位名稱/), {
+      target: { value: '坡度' },
+    })
+    fireEvent.change(screen.getByLabelText(/單位/), {
+      target: { value: '%' },
+    })
+    fireEvent.change(screen.getByLabelText(/^下限/), {
+      target: { value: '1.0' },
+    })
+    fireEvent.change(screen.getByLabelText(/^上限/), {
+      target: { value: '3.0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    expect(
+      await screen.findByText('請填數字，例如 1.0', {
+        selector: '.field-error',
+      }),
+    ).toBeVisible()
+    expect(screen.getByLabelText(/^下限/)).toHaveValue('1.0')
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
+    ).toBe(true)
+  })
+
   it('maps server field errors, opens the affected point, and keeps the draft', async () => {
     const focusedErrorStates: Array<{
       open: boolean

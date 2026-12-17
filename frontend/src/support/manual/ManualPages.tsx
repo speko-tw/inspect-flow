@@ -151,9 +151,33 @@ function ContentUnavailable({ state }: { state: unknown }) {
 /** 左側目錄：手機是摺疊區，桌機固定展開。 */
 function Toc({ summary, children }: { summary: string; children: ReactNode }) {
   const desktop = useDesktopLayout()
+  const [expanded, setExpanded] = useState(desktop)
+  const [previousDesktop, setPreviousDesktop] = useState(desktop)
+  if (previousDesktop !== desktop) {
+    // 斷點切換在提交前同步，不重建目錄節點或延後覆寫使用者操作。
+    setPreviousDesktop(desktop)
+    setExpanded(desktop)
+  }
+  const open = desktop || expanded
   return (
-    <details className="manual-toc" open={desktop}>
-      <summary>{summary}</summary>
+    <details
+      className="manual-toc"
+      onToggle={(event) => {
+        // 原生開合也同步狀態，避免換篇後提示與實際目錄不一致。
+        if (desktop && !event.currentTarget.open) {
+          event.currentTarget.open = true
+          return
+        }
+        setExpanded(event.currentTarget.open)
+      }}
+      open={open}
+    >
+      <summary aria-expanded={open}>
+        {summary}
+        <span aria-hidden="true" className="manual-toc__hint">
+          {open ? '點選收合' : '點選展開'}
+        </span>
+      </summary>
       {children}
     </details>
   )

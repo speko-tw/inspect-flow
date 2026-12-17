@@ -211,7 +211,7 @@ try {
   }
 
   await signIn('demo-manager', 'DemoManager2026', '/overview')
-  await page.getByRole('heading', { name: '全部專案' }).waitFor()
+  await page.getByRole('heading', { name: '全部專案', exact: true }).waitFor()
   await page
     .getByRole('button', {
       name: '示範廠擴建機電工程',
@@ -239,8 +239,12 @@ try {
 
   await signIn('demo-office', 'DemoOffice2026', '/projects')
   await openMyProjects()
-  const officeProject = page.getByRole('row').filter({
-    hasText: '示範廠擴建機電工程',
+  const projectTable = page.getByRole('table', { name: '我的專案' })
+  const officeProject = projectTable.getByRole('row').filter({
+    has: page.getByRole('heading', {
+      name: '示範廠擴建機電工程',
+      exact: true,
+    }),
   })
   await officeProject.getByRole('link', { name: '開啟專案' }).waitFor()
   await officeProject.getByRole('link', { name: '套用範本' }).waitFor()
@@ -432,22 +436,31 @@ try {
 
   await signIn('demo-consultant', 'DemoConsultant2026', consultantLanding)
   await openMyProjects()
-  const consultantProject = page.getByRole('row').filter({
-    hasText: '示範廠擴建機電工程',
-  })
+  const consultantProject = page
+    .getByRole('table', { name: '我的專案' })
+    .getByRole('row')
+    .filter({
+      has: page.getByRole('heading', {
+        name: '示範廠擴建機電工程',
+        exact: true,
+      }),
+    })
   await consultantProject.getByRole('link', { name: '開啟專案' }).waitFor()
   await consultantProject.getByRole('link', { name: '套用範本' }).waitFor({
     state: 'detached',
   })
-  assert.equal(
-    await page
-      .getByRole('row')
-      .filter({
-        hasText: /DEMO-A|示範大樓機電工程/,
-      })
-      .count(),
-    0,
-  )
+  for (const name of ['示範大樓機電工程', 'DEMO 示範廠 機電空調']) {
+    assert.equal(
+      await page
+        .getByRole('table', { name: '我的專案' })
+        .getByRole('row')
+        .filter({
+          has: page.getByRole('heading', { name, exact: true }),
+        })
+        .count(),
+      0,
+    )
+  }
   await assertAllDenied(['/accounts', '/overview'])
   assert.equal(
     (

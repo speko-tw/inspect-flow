@@ -425,11 +425,7 @@ export function ResultEditor({
             </>
           )}
         </fieldset>
-        {error && (
-          <Notice variant="error" preserveInputFocus>
-            {error}
-          </Notice>
-        )}
+        {error && <Notice variant="error">{error}</Notice>}
         {!confirmation && (
           <div className="admin-results-actions">
             <button

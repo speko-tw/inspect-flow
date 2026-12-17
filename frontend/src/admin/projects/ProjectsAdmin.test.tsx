@@ -1418,11 +1418,13 @@ describe('admin projects page', () => {
     expect(
       await screen.findByRole('heading', { name: 'DEMO-001｜第二示範工程' }),
     ).toBeVisible()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '專案代號「DEMO-001」與其他專案重複，仍已儲存。',
+    const warning = screen.getByText(
+      '警告：專案代號「DEMO-001」與其他專案重複，仍已儲存。',
     )
-    fireEvent.click(screen.getByRole('button', { name: '關閉警告' }))
+    expect(warning.closest('[role="status"]')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '關閉警告' }))
+    expect(warning).not.toBeInTheDocument()
   })
 
   it('edits a project by sending only changed fields', async () => {
@@ -2041,9 +2043,11 @@ describe('admin projects page', () => {
         name: 'DEMO-002｜第二示範工程',
       }),
     ).toBeVisible()
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '已新增專案「第二示範工程」',
-    )
+    expect(
+      (await screen.findByText('已新增專案「第二示範工程」')).closest(
+        '[role="status"]',
+      ),
+    ).toBeVisible()
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-3',
     )

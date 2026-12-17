@@ -23,9 +23,7 @@ export function ResultBadges({ result }: { result: Result | null }) {
   if (!result) return <Badge>待補查／未填</Badge>
   return (
     <span className="admin-results-badges">
-      <Badge variant={result.outcome === 'FAIL' ? 'danger' : 'neutral'}>
-        {{ PASS: '符合', FAIL: '不符合', NA: '不適用' }[result.outcome]}
-      </Badge>
+      <StatusBadge status={result.outcome} />
       {result.outcome === 'FAIL' && (
         <>
           <span

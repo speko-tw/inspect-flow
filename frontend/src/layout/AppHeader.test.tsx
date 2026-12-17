@@ -131,7 +131,7 @@ describe('AppHeader 窄螢幕導覽（#500）', () => {
       expect(
         within(nav).getByRole('link', { name: '我的專案' }),
       ).toHaveAttribute('aria-current', 'page')
-      // 目前分頁右緣 580，可視寬度 328：往右捲到右緣對齊再留 8px。
+      // 方向鈕位於捲動區外；目前分頁右緣另保留 8px 間距。
       expect(nav.scrollLeft).toBe(580 - 328 + 8)
     } finally {
       offsetLeft.mockRestore()
@@ -182,6 +182,145 @@ describe('AppHeader 導覽的「還有更多」提示（#500）', () => {
       const nav = screen.getByRole('navigation', { name: '管理功能' })
       expect(nav).not.toHaveAttribute('data-more-start')
       expect(nav).not.toHaveAttribute('data-more-end')
+    } finally {
+      restore()
+    }
+  })
+
+  it('方向鈕捲動一段，端點停用；原生滑動及 resize 仍同步方向', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN)
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      const left = screen.getByLabelText('向左捲動導覽列')
+      const right = screen.getByLabelText('向右捲動導覽列')
+      expect(left).toBeDisabled()
+      expect(right).toBeEnabled()
+      fireEvent.click(right)
+      expect(nav.scrollLeft).toBe(246)
+      expect(left).toBeEnabled()
+      fireEvent.click(right)
+      expect(nav.scrollLeft).toBe(372)
+      expect(right).toBeDisabled()
+      fireEvent.click(left)
+      expect(nav.scrollLeft).toBe(126)
+      nav.scrollLeft = 0
+      fireEvent.scroll(nav)
+      expect(left).toBeDisabled()
+      nav.scrollLeft = 372
+      fireEvent(window, new Event('resize'))
+      expect(right).toBeDisabled()
+    } finally {
+      restore()
+    }
+  })
+
+  it('沒有溢出時隱藏方向鈕，鎖定時不新增可操作控制項', () => {
+    const restore = withLayout(300, 328)
+    try {
+      const { unmount } = renderHeader(ADMIN)
+      expect(screen.getByLabelText('向左捲動導覽列')).not.toBeVisible()
+      expect(screen.getByLabelText('向右捲動導覽列')).not.toBeVisible()
+      unmount()
+      renderHeader(ADMIN, { locked: true })
+      expect(screen.queryByLabelText('向左捲動導覽列')).toBeNull()
+      expect(screen.queryByLabelText('向右捲動導覽列')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it('未送出 scroll 事件就聚焦過期方向時，先同步邊界並保住焦點', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN)
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      const left = screen.getByLabelText('向左捲動導覽列')
+      const right = screen.getByLabelText('向右捲動導覽列')
+      nav.scrollLeft = 372
+      // 模擬原生 Tab 已捲動頁籤，但 scroll 回呼尚未更新 disabled。
+      expect(right).toBeEnabled()
+      right.focus()
+      expect(right).toBeDisabled()
+      expect(left).toHaveFocus()
+    } finally {
+      restore()
+    }
+  })
+
+  it('捲動到端點使原聚焦方向停用時，焦點轉往另一有效方向', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN)
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      const left = screen.getByLabelText('向左捲動導覽列')
+      const right = screen.getByLabelText('向右捲動導覽列')
+      right.focus()
+      expect(right).toHaveFocus()
+      nav.scrollLeft = 372
+      fireEvent.scroll(nav)
+      expect(left).toHaveFocus()
+      nav.scrollLeft = 0
+      fireEvent.scroll(nav)
+      expect(right).toHaveFocus()
+    } finally {
+      restore()
+    }
+  })
+
+  it('失去溢出時將已聚焦方向的焦點移回目前頁籤', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN, {}, '/overview')
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      const right = screen.getByLabelText('向右捲動導覽列')
+      right.focus()
+      Object.defineProperty(nav, 'scrollWidth', { value: 300 })
+      nav.scrollLeft = 0
+      fireEvent(window, new Event('resize'))
+      expect(right).not.toBeVisible()
+      expect(within(nav).getByRole('link', { name: '全部專案' })).toHaveFocus()
+    } finally {
+      restore()
+    }
+  })
+
+  it('無目前導覽頁籤時，失去溢出的焦點退回第一個原生連結', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN, {}, '/settings')
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      expect(nav.querySelector('[aria-current="page"]')).toBeNull()
+      screen.getByLabelText('向右捲動導覽列').focus()
+      Object.defineProperty(nav, 'scrollWidth', { value: 300 })
+      nav.scrollLeft = 0
+      fireEvent(window, new Event('resize'))
+      expect(within(nav).getByRole('link', { name: '全部專案' })).toHaveFocus()
+    } finally {
+      restore()
+    }
+  })
+
+  it('邊界更新不會改變不相關帳號控制項或輸入欄的焦點', () => {
+    const restore = withLayout(700, 328)
+    try {
+      renderHeader(ADMIN)
+      const nav = screen.getByRole('navigation', { name: '管理功能' })
+      const account = screen.getByRole('button', { name: /示範使用者/ })
+      account.focus()
+      nav.scrollLeft = 372
+      fireEvent.scroll(nav)
+      expect(account).toHaveFocus()
+      const input = document.createElement('input')
+      document.body.append(input)
+      try {
+        input.focus()
+        nav.scrollLeft = 0
+        fireEvent.scroll(nav)
+        expect(input).toHaveFocus()
+      } finally {
+        input.remove()
+      }
     } finally {
       restore()
     }

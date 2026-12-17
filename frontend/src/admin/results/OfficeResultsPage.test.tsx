@@ -11,13 +11,14 @@ import { useState } from 'react'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { HttpError } from '../../http'
+import { deferred } from '../../testing/submitGuard'
 import type { InspectionTask } from '../planning/api'
 import { OfficeResultsPage } from './OfficeResultsPage'
 import { CorrectionHistory, ResultPhotos } from './ResultHistory'
 import * as api from './api'
 import { listOfficePhotos } from '../evidence/api'
 import { STATUS_BADGES } from '../../ui/statusBadge'
-import { TaskResultSummary } from './ResultBadges'
+import { ResultBadges, TaskResultSummary } from './ResultBadges'
 
 vi.mock('./api', () => ({
   getResults: vi.fn(),
@@ -141,6 +142,60 @@ beforeEach(() => {
 })
 
 describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
+  it.each(['PASS', 'FAIL', 'NA'] as const)(
+    '項次 %s 判定沿用唯一徽章表',
+    (outcome) => {
+      render(<ResultBadges result={{ ...pass, outcome }} />)
+      const badge = screen.getByText(STATUS_BADGES[outcome].label)
+      expect(badge).toHaveClass(`badge-${STATUS_BADGES[outcome].variant}`)
+    },
+  )
+
+  it('照片標籤顯示真實拍攝時間與註記，不以後上傳時間代替', () => {
+    const captured = '2026-11-29T01:00:00Z'
+    const uploaded = '2026-12-01T01:00:00Z'
+    const { rerender } = render(
+      <ResultPhotos
+        taskId="task-1"
+        title="現場照片"
+        photos={[
+          {
+            id: 'photo-1',
+            caption: '合成註記',
+            captured_at: captured,
+            uploaded_at: uploaded,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/拍攝時間：/)).toHaveTextContent(
+      new Date(captured)
+        .toLocaleString('zh-TW', { hour12: false })
+        .replace(/\s+/g, ' '),
+    )
+    expect(screen.getByText('註記：合成註記')).toBeVisible()
+    rerender(
+      <ResultPhotos
+        taskId="task-1"
+        title="現場照片"
+        photos={[
+          {
+            id: 'photo-1',
+            caption: null,
+            uploaded_at: uploaded,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/拍攝時間：/)).toHaveTextContent('未提供拍攝時間')
+    expect(screen.getByText('註記：未填寫')).toBeVisible()
+    expect(screen.getByText(/拍攝時間：/)).not.toHaveTextContent(
+      new Date(uploaded)
+        .toLocaleString('zh-TW', { hour12: false })
+        .replace(/\s+/g, ' '),
+    )
+  })
+
   it('照片與原圖連結遵循非空部署前綴（DPL-R09）', () => {
     const basePath = document.createElement('meta')
     basePath.name = 'inspectflow-base-path'
@@ -260,7 +315,9 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
   })
 
   it('照片先上傳後登記，失敗重試沿用已上傳識別並成功讀回', async () => {
-    vi.mocked(api.registerFollowUp).mockRejectedValueOnce(new Error('network'))
+    const pending =
+      deferred<Awaited<ReturnType<typeof api.registerFollowUp>>>()
+    vi.mocked(api.registerFollowUp).mockReturnValueOnce(pending.promise)
     show()
     await openFollowUp()
     fireEvent.change(screen.getByLabelText('複查結果（必填）'), {
@@ -273,7 +330,12 @@ describe('內業結果 CMV-AC24、AC30、AC31、AC33', () => {
       target: { files: [new File(['photo'], 'repair.jpg')] },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存複查' }))
+    await waitFor(() => expect(api.registerFollowUp).toHaveBeenCalled())
+    const note = screen.getByLabelText('說明（必填）')
+    await act(async () => pending.reject(new Error('network')))
     await screen.findByText(/儲存失敗/)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(note).toHaveValue('已補強')
     expect(api.registerFollowUp).toHaveBeenCalledWith('task', 'fail', {
       outcome: 'IMPROVED',
       note: '已補強',

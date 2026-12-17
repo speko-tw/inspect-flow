@@ -234,3 +234,16 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 | T23 | 依 TPL-R18／TPL-R22，範本建立／修改與專案查核項目新增／修改頁收到含多個 `error.fields` 的 422 時，展開所有出錯項次並聚焦第一個錯誤；展開只由 422 事件觸發，輸入即時驗證不得改變卡片狀態；手動收合後編輯其他項次仍保持收合，新 422 即使錯誤 key 相同仍重新展開。建議修改頁已由 `SuggestionContentEditor` 回傳所有出錯項次索引，沿用既有展開機制，不改該頁 | `frontend/src/admin/templates/TemplateItemEditor.tsx`、`TemplatesPage.tsx`、`TemplatesPage.test.tsx`、`frontend/src/admin/projectItems/ProjectItemCreatePage.tsx`、`ProjectItemCreatePage.test.tsx`、`ProjectItemChangePage.tsx`、`ProjectItemChangePage.test.tsx`、本計畫 | TPL-R18、TPL-R22 | TPL-AC20、TPL-AC27；三頁測多項次 422 展開、首錯焦點及輸入期間狀態穩定；修改頁另測即時驗證，範本頁測相同 keys 的新 422 再展開 | #1129 |
 
 驗證完整項次、文字／數值標準、欄位綁定及照片需求複製；來源四欄仍為 null，複製後內容獨立；SQL migrations 以 SQLite 與 PostgreSQL 執行並保留既有套用來源。前端留待 #1054 後另單處理。
+
+### #1156 數值欄錯誤說明補驗
+
+- 範本編輯器的本地與後端數值格式錯誤提供數字範例；其他欄位錯誤、負誤差與範圍順序原因維持原語意（TPL-R18、TPL-AC16）。
+- 補驗 abc 不合法、1.0 合法，以及後端數值欄／非數值欄錯誤的對照；保留輸入內容與既有欄旁定位。
+
+
+| #1156 項目 | 改動檔案 | 對應驗證 |
+|---|---|---|
+| 數值格式錯誤提示 | `frontend/src/admin/templates/itemFieldValidation.ts`、`templateEditorUtils.ts`、`TemplatesPage.tsx` | 同目錄 `itemFieldValidation.test.ts`、`templateEditorUtils.test.ts`、`TemplatesPage.test.tsx`、`itemFieldValidation.pages.test.tsx`：abc 提示數字範例、1.0 合法、後端數值欄 `field.invalid` 精準映射；非數值欄錯誤及負容差／反向區間保留原原因，輸入內容保留（TPL-AC16）。 |
+| 判定方式／條件／範圍形式的選項按鈕 | `frontend/src/admin/templates/NumericStandardEditor.tsx`、`frontend/src/styles.css` 的 `.tpl-option-buttons` | 同目錄 `NumericStandardEditor.test.tsx` 驗兩卡三組互相獨立、原回呼與鎖定語意；沿用 `MeasurementFieldEditor.test.tsx` 回歸。375／1280 淺深色瀏覽器檢查 radio 本體實際命中區手機至少 48px／電腦至少 44px、✓＋2px 主色框＋700、兩卡一致、鍵盤及 disabled 行為（UDS-R34、UDS-R39）。 |
+
+表中未重列目錄的檔案均位於 `frontend/src/admin/templates/`。原第二卡色差未在本次基準重現；本單依 UDS-R34 統一選項按鈕外觀，不將未重現原因當成已排除。此表列驗證方法，實測結果以工作單回報為準。

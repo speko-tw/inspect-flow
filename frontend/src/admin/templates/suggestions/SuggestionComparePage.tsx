@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
 
@@ -29,6 +30,13 @@ type Side = 'before' | 'after'
  */
 export default function SuggestionComparePage() {
   const { suggestionId = '' } = useParams()
+  return (
+    <SuggestionComparison key={suggestionId} suggestionId={suggestionId} />
+  )
+}
+
+/** 建議切換即隔離舊資料與選版意圖，避免自動載入沿用前件焦點資格。 */
+function SuggestionComparison({ suggestionId }: { suggestionId: string }) {
   const location = useLocation()
   const navState = (location.state as SuggestionNavState | null) ?? {}
   const [suggestion, setSuggestion] = useState<SuggestionDetail | null>(null)
@@ -39,6 +47,11 @@ export default function SuggestionComparePage() {
   > | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [revealCompareError, setRevealCompareError] = useState(false)
+  const pendingCompare = useRef<{
+    suggestionId: string
+    pairNo: number
+  } | null>(null)
   const [denied, setDenied] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const summaryRef = useRef<HTMLHeadingElement>(null)
@@ -49,6 +62,7 @@ export default function SuggestionComparePage() {
 
   useEffect(() => {
     let active = true
+    pendingCompare.current = null
     const history = listRevisions(suggestionId)
     Promise.all([getSuggestion(suggestionId, history), history])
       .then(([detail, list]) => {
@@ -61,7 +75,10 @@ export default function SuggestionComparePage() {
         if (!active) return
         if (isForbidden(caught)) setDenied(true)
         else if (isNotFound(caught)) setNotFound(true)
-        else setError(suggestionErrorMessage(caught, 'read'))
+        else {
+          setRevealCompareError(false)
+          setError(suggestionErrorMessage(caught, 'read'))
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -77,16 +94,23 @@ export default function SuggestionComparePage() {
     const from = revisions.find((r) => r.revision_no === pairNo - 1)
     if (!to || !from) return
     let active = true
+    // UDS-R18：只消耗同一件建議、同一次選版的主動揭露資格。
+    const intent = pendingCompare.current
+    pendingCompare.current = null
+    const revealFailure =
+      intent?.suggestionId === suggestionId && intent.pairNo === pairNo
     compareRevisions(suggestionId, from.id, to.id)
       .then((result) => {
         if (active) {
           setPair(result)
+          setRevealCompareError(false)
           setError('')
         }
       })
       .catch((caught: unknown) => {
         if (!active) return
         setPair(null)
+        setRevealCompareError(revealFailure)
         setError(suggestionErrorMessage(caught, 'review'))
       })
     return () => {
@@ -116,7 +140,11 @@ export default function SuggestionComparePage() {
       <section className="suggestions">
         {back}
         <h1>尚無可比較的前後兩版</h1>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <Notice variant="error" autoReveal={revealCompareError}>
+            {error}
+          </Notice>
+        )}
       </section>
     )
   }
@@ -149,7 +177,12 @@ export default function SuggestionComparePage() {
       <label htmlFor="suggestion-compare-pair">相鄰版本</label>
       <select
         id="suggestion-compare-pair"
-        onChange={(event) => setPairNo(Number(event.target.value))}
+        onChange={(event) => {
+          const nextPair = Number(event.target.value)
+          pendingCompare.current = { suggestionId, pairNo: nextPair }
+          setError('')
+          setPairNo(nextPair)
+        }}
         value={pairNo ?? undefined}
       >
         {revisions.slice(1).map((revision) => (
@@ -158,7 +191,11 @@ export default function SuggestionComparePage() {
           </option>
         ))}
       </select>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice variant="error" autoReveal={revealCompareError}>
+          {error}
+        </Notice>
+      )}
       <h2 id="suggestion-compare-summary" ref={summaryRef} tabIndex={-1}>
         差異摘要
       </h2>

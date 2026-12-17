@@ -543,3 +543,45 @@ it.each([
   ).toBeGreaterThan(0)
   if (!warning) expect(screen.queryByText(/請改派/)).toBeNull()
 })
+
+it('數字初載失敗不搶焦點，主動重試同文失敗每次都聚焦', async () => {
+  mocks.summary.mockRejectedValue(new Error('network'))
+  page(`/projects/${projectId}/progress`)
+  const initial = await screen.findByRole('alert')
+  expect(initial).not.toHaveFocus()
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const retry = screen.getByRole('button', { name: '重新載入數字' })
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(screen.getByRole('alert')).toHaveAttribute('tabindex', '-1')
+  }
+})
+
+it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩選焦點', async () => {
+  mocks.list.mockImplementation((_project, filter) =>
+    filter === 'PENDING'
+      ? new Promise(() => undefined)
+      : Promise.reject(new Error('DEMO offline')),
+  )
+  page(`/projects/${projectId}/progress`)
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+  const pending = screen.getByRole('link', { name: '待開始 1' })
+  pending.focus()
+  fireEvent.click(pending)
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(projectId, 'PENDING'),
+  )
+  // B 保持請求中就返回 A，來源必須在路由提交前清除。
+  expect(pending).toHaveFocus()
+  const all = screen.getByRole('link', { name: '全部 1' })
+  all.focus()
+  fireEvent.click(all)
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(projectId, 'all'),
+  )
+  await screen.findByRole('alert')
+  expect(all).toHaveFocus()
+})
