@@ -1,7 +1,8 @@
+import { Notice } from '../../ui/Notice'
 import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
 // IP-R18 定義清單篩選、排序與游標；
 // IP-R19 定義只讀任務詳情。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
@@ -153,12 +154,25 @@ function ProgressList({
   const [summary, setSummary] = useState<WorkflowSummary | null>(null)
   const [summaryError, setSummaryError] = useState(false)
   const [summaryRetry, setSummaryRetry] = useState(0)
+  const [summaryRetryProject, setSummaryRetryProject] = useState('')
+  const summaryManualPending = useRef('')
+  const [listRetryKey, setListRetryKey] = useState('')
+  const [listAttempt, setListAttempt] = useState(0)
+  const [feedbackKey, setFeedbackKey] = useState(key)
+  if (feedbackKey !== key) {
+    setFeedbackKey(key)
+    setListRetryKey('')
+  }
   const state = listEntry?.key === key ? listEntry.value : null
   const error = errorEntry?.key === key ? errorEntry.value : null
   const loading = loadedKey !== key || loadingMore
   const base = `/projects/${projectId}`
 
   useEffect(() => {
+    setSummaryRetryProject(
+      summaryManualPending.current === projectId ? projectId : '',
+    )
+    summaryManualPending.current = ''
     let active = true
     getWorkflowSummary(projectId)
       .then((value) => {
@@ -179,12 +193,14 @@ function ProgressList({
   }, [projectId, summaryRetry])
 
   useEffect(() => {
+    // 路由或篩選觸發的重讀，不能繼承上次手動載入更多的身分。
     const restore = detailReturnKeys.delete(key)
     const saved = restore ? listMemory.get(key) : null
     if (saved) {
       let active = true
       const frame = requestAnimationFrame(() => {
         if (!active) return
+        setListRetryKey('')
         setListEntry({ key, value: saved })
         setErrorEntry(null)
         setLoadedKey(key)
@@ -206,12 +222,14 @@ function ProgressList({
           pages: 1,
           scrollY: 0,
         }
+        setListRetryKey('')
         listMemory.set(key, next)
         setListEntry({ key, value: next })
         setErrorEntry(null)
       })
       .catch((cause: unknown) => {
         if (active) {
+          setListRetryKey('')
           setErrorEntry({
             key,
             value: isForbidden(cause) ? 'forbidden' : 'other',
@@ -228,6 +246,8 @@ function ProgressList({
 
   function loadMore() {
     if (!state?.nextCursor || loading) return
+    setListRetryKey(key)
+    setListAttempt((value) => value + 1)
     setLoadingMore(true)
     setErrorEntry(null)
     listProgressTasks(projectId, filter, state.nextCursor)
@@ -274,12 +294,23 @@ function ProgressList({
         })}
       </nav>
       {summaryError && (
-        <div role="alert">
+        <Notice
+          variant="error"
+          autoReveal={summaryRetryProject === projectId}
+          requestKey={summaryRetry}
+        >
           無法載入任務數字。
-          <button type="button" onClick={() => setSummaryRetry((n) => n + 1)}>
+          <button
+            type="button"
+            onClick={() => {
+              setSummaryError(false)
+              summaryManualPending.current = projectId
+              setSummaryRetry((n) => n + 1)
+            }}
+          >
             重新載入數字
           </button>
-        </div>
+        </Notice>
       )}
       {loading && !state && <p role="status">載入任務中…</p>}
       {state?.items.length === 0 && (
@@ -342,11 +373,17 @@ function ProgressList({
         </ul>
       )}
       {error === 'other' && (
-        <div role="alert">
+        <Notice
+          variant="error"
+          autoReveal={listRetryKey === key}
+          requestKey={listAttempt}
+        >
           無法載入任務。
           <button
             type="button"
             onClick={() => {
+              setListRetryKey(key)
+              setListAttempt((value) => value + 1)
               if (state?.nextCursor) loadMore()
               else {
                 listMemory.delete(key)
@@ -371,7 +408,7 @@ function ProgressList({
           >
             重新載入
           </button>
-        </div>
+        </Notice>
       )}
       {state?.nextCursor && (
         <button type="button" onClick={loadMore} disabled={loading}>
@@ -398,6 +435,8 @@ function ProgressDetail({
     null,
   )
   const [retry, setRetry] = useState(0)
+  const [detailRetryKey, setDetailRetryKey] = useState('')
+  const detailManualPending = useRef('')
   const base = `/projects/${projectId}`
   const back = `${base}/progress${filter === 'all' ? '' : `?status=${filter}`}`
   const { user } = useCurrentUser()
@@ -410,6 +449,12 @@ function ProgressDetail({
     }
   }, [key])
   useEffect(() => {
+    setDetailRetryKey(
+      detailManualPending.current === `${projectId}:${taskId}`
+        ? `${projectId}:${taskId}`
+        : '',
+    )
+    detailManualPending.current = ''
     let active = true
     planningClient
       .getTask(taskId)
@@ -450,18 +495,23 @@ function ProgressDetail({
       <Link to={back}>返回進度</Link>
       <h2 id="project-section-heading">任務詳情</h2>
       {error === 'other' && (
-        <div role="alert">
+        <Notice
+          variant="error"
+          autoReveal={detailRetryKey === `${projectId}:${taskId}`}
+          requestKey={retry}
+        >
           無法載入任務詳情。
           <button
             type="button"
             onClick={() => {
               setError(null)
+              detailManualPending.current = `${projectId}:${taskId}`
               setRetry((n) => n + 1)
             }}
           >
             重新載入
           </button>
-        </div>
+        </Notice>
       )}
       {!task && !error && <p role="status">載入任務中…</p>}
       {task && (
@@ -489,9 +539,47 @@ function ProgressDetail({
               />
             </dd>
             <dt>實際開始者</dt>
-            <dd>{task.started_by_user?.name_zh || '尚未開始'}</dd>
+            <dd>
+              {task.started_by_user?.name_zh ? (
+                <>
+                  {task.started_by_user.name_zh}
+                  {task.started_by_user.name_source ===
+                    'pre_deletion_last_known_name' && (
+                    <small> （刪除前最後可得姓名，非開始當時快照）</small>
+                  )}
+                  {task.started_by_user.name_source !== 'event_time' &&
+                    task.started_by_user.name_source !==
+                      'pre_deletion_last_known_name' && (
+                      <small>（姓名來源未註記）</small>
+                    )}
+                </>
+              ) : task.started_by_user || task.started_by ? (
+                '姓名未留存'
+              ) : (
+                '尚未開始'
+              )}
+            </dd>
             <dt>實際完成者</dt>
-            <dd>{task.completed_by_user?.name_zh || '尚未完成'}</dd>
+            <dd>
+              {task.completed_by_user?.name_zh ? (
+                <>
+                  {task.completed_by_user.name_zh}
+                  {task.completed_by_user.name_source ===
+                    'pre_deletion_last_known_name' && (
+                    <small> （刪除前最後可得姓名，非完成當時快照）</small>
+                  )}
+                  {task.completed_by_user.name_source !== 'event_time' &&
+                    task.completed_by_user.name_source !==
+                      'pre_deletion_last_known_name' && (
+                      <small>（姓名來源未註記）</small>
+                    )}
+                </>
+              ) : task.completed_by_user || task.completed_by ? (
+                '姓名未留存'
+              ) : (
+                '尚未完成'
+              )}
+            </dd>
             <dt>派出時間</dt>
             <dd>{displayTime(task.dispatched_at)}</dd>
           </dl>

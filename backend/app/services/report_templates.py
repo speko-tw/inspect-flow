@@ -717,3 +717,38 @@ def read_global_template_docx(
             return source.read(MAX_TEMPLATE_BYTES + 1)
     except FileNotFoundError as exc:
         raise ReportTemplateError("TEMPLATE_STORAGE_FILE_NOT_FOUND") from exc
+
+
+def read_project_template_docx(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    template_id: UUID,
+    version_id: UUID,
+) -> bytes:
+    """讀取該專案目前啟用的不可變樣板版本 DOCX。"""
+    row = db.scalar(
+        select(ReportTemplateVersion)
+        .join(
+            ReportTemplate,
+            ReportTemplate.id == ReportTemplateVersion.template_id,
+        )
+        .where(
+            ReportTemplate.id == template_id,
+            ReportTemplate.project_id == project_id,
+            ReportTemplate.active_version_id == version_id,
+            ReportTemplateVersion.id == version_id,
+        )
+    )
+    if row is None:
+        raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
+    try:
+        key = UUID(row.docx_storage_key)
+    except ValueError as exc:
+        raise ReportTemplateError("TEMPLATE_STORAGE_KEY_INVALID") from exc
+    try:
+        with storage.open(key) as source:
+            return source.read(MAX_TEMPLATE_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise ReportTemplateError("TEMPLATE_STORAGE_FILE_NOT_FOUND") from exc

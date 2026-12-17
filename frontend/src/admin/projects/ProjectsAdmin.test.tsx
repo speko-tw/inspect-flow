@@ -33,6 +33,7 @@ const officeUser: CurrentUser = {
   name_en: null,
   name_zh: '示範內業',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -44,6 +45,13 @@ const officeUser: CurrentUser = {
   can_create_project: false,
   has_project_access: false,
   is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 const adminUser: CurrentUser = {
@@ -53,6 +61,7 @@ const adminUser: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -64,6 +73,13 @@ const adminUser: CurrentUser = {
   can_create_project: true,
   has_project_access: true,
   is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 function makeProject(overrides: Partial<Project> = {}): Project {
@@ -1402,11 +1418,13 @@ describe('admin projects page', () => {
     expect(
       await screen.findByRole('heading', { name: 'DEMO-001｜第二示範工程' }),
     ).toBeVisible()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      '專案代號「DEMO-001」與其他專案重複，仍已儲存。',
+    const warning = screen.getByText(
+      '警告：專案代號「DEMO-001」與其他專案重複，仍已儲存。',
     )
-    fireEvent.click(screen.getByRole('button', { name: '關閉警告' }))
+    expect(warning.closest('[role="status"]')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '關閉警告' }))
+    expect(warning).not.toBeInTheDocument()
   })
 
   it('edits a project by sending only changed fields', async () => {
@@ -2025,9 +2043,11 @@ describe('admin projects page', () => {
         name: 'DEMO-002｜第二示範工程',
       }),
     ).toBeVisible()
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '已新增專案「第二示範工程」',
-    )
+    expect(
+      (await screen.findByText('已新增專案「第二示範工程」')).closest(
+        '[role="status"]',
+      ),
+    ).toBeVisible()
     expect(screen.getByTestId('member-path')).toHaveTextContent(
       '/projects/project-3',
     )

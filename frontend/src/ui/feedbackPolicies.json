@@ -1,0 +1,1082 @@
+[
+  {
+    "file": "admin/AdminPage.tsx",
+    "signature": "ca85e0ab",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
+  },
+  {
+    "file": "admin/AdminPage.tsx",
+    "signature": "e97f9dda",
+    "reason": "臨時密碼結果頁：結果出現時由 AdminPage 的 resultHeadingRef effect 聚焦標題，不另靠 Notice",
+    "excerpt": "<section aria-labelledby=\"temporary-password-heading\" className=\"temporary-password-result notice-success\" role=\"status\" > {children} <button onClick={() => gua"
+  },
+  {
+    "file": "admin/CompaniesPage.tsx",
+    "signature": "2b2a0bd3",
+    "reason": "欄位驗證：nameError 出現時 effect 聚焦公司名稱欄，依 UDS-R07",
+    "excerpt": "<p className=\"field-error\" id=\"company-name-error\" role=\"alert\"> {nameError} </p>"
+  },
+  {
+    "file": "admin/CompanyBasics.tsx",
+    "signature": "8afe114c",
+    "reason": "統編重複提示由載入的檢查結果衍生，不是操作結果；不搶焦點",
+    "excerpt": "<span className=\"field-hint company-field-note\" role=\"status\" > {duplicateHint} </span>"
+  },
+  {
+    "file": "admin/CompanyContacts.tsx",
+    "signature": "1a298870",
+    "reason": "欄位驗證：主要窗口群組錯誤於送出失敗後由 showErrors 聚焦 contact-primary-group，依 UDS-R07",
+    "excerpt": "<p className=\"field-error\" role=\"alert\"> {errors.contacts} </p>"
+  },
+  {
+    "file": "admin/CompanyDeleteAction.tsx",
+    "signature": "7f40ee29",
+    "reason": "刪除影響載入區的 live 容器：載入、讀取失敗與阻擋說明皆為畫面衍生狀態，不是操作結果；不因背景更新捲動",
+    "excerpt": "<div aria-live=\"polite\"> {impactLoading && <p role=\"status\">正在載入刪除影響…</p>} {impactError && ( <> <Notice variant=\"error\">{impactError}</Notice> <Button type=\"but"
+  },
+  {
+    "file": "admin/CompanyDeleteAction.tsx",
+    "signature": "a13a8cf6",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入刪除影響…</p>"
+  },
+  {
+    "file": "admin/CompanyDeleteAction.tsx",
+    "signature": "76b346d4",
+    "reason": "刪除前的靜態阻擋說明，由載入的影響摘要衍生；不是當次操作結果",
+    "excerpt": "<p role=\"alert\"> 全量盤點仍有 {impact.employee_count}{' '} 位旗下人員，請先移轉後再刪除公司。 </p>"
+  },
+  {
+    "file": "admin/CompanyLogo.tsx",
+    "signature": "8d0855e6",
+    "reason": "欄位驗證：上傳失敗後 focusError 聚焦檔案欄，依 UDS-R07",
+    "excerpt": "<p id=\"company-logo-error\" className=\"field-error\" role=\"alert\"> {error} </p>"
+  },
+  {
+    "file": "admin/CompanyPeople.tsx",
+    "signature": "10bd8b1d",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入旗下人員…</p>"
+  },
+  {
+    "file": "admin/TemporaryPassword.tsx",
+    "signature": "cce5dfd2",
+    "reason": "複製失敗提示緊鄰剛按下的「複製」按鈕，焦點仍在觸發鈕；不另移動焦點",
+    "excerpt": "<p role=\"alert\">無法複製，請自行選取臨時密碼。</p>"
+  },
+  {
+    "file": "admin/UsersPage.tsx",
+    "signature": "97968938",
+    "reason": "頁級詳情讀取失敗：初次載入不搶焦點；使用者按「重新載入」後再次失敗，由 detailErrorRef 聚焦警示（UDS-R18）",
+    "excerpt": "<p ref={detailErrorRef} role=\"alert\" tabIndex={-1}> {detailError} </p>"
+  },
+  {
+    "file": "admin/UsersPage.tsx",
+    "signature": "b5352634",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入中…</p>"
+  },
+  {
+    "file": "admin/UsersPage.tsx",
+    "signature": "4e7a5b65",
+    "reason": "公司清單讀取失敗：初次載入不搶焦點；使用者按「重新載入公司清單」後再次失敗，由 companyErrorRef 聚焦警示（UDS-R18）",
+    "excerpt": "<p ref={companyErrorRef} role=\"alert\" tabIndex={-1}> 公司清單載入失敗：{companyListError} </p>"
+  },
+  {
+    "file": "admin/UsersPage.tsx",
+    "signature": "6c097161",
+    "reason": "批次啟用預覽衍生的到期說明，隨確認框顯示；不是操作結果",
+    "excerpt": "<div className=\"notice-warning\" role=\"status\"> <ul> {expiredBatchUsers.map((user) => ( <li key={user.id}> <Link to={`/accounts/${user.id}?edit=expiry`} > {user."
+  },
+  {
+    "file": "admin/UsersPage.tsx",
+    "signature": "89b9952b",
+    "reason": "預覽衍生的帳號到期靜態說明，不是操作結果",
+    "excerpt": "<p role=\"alert\">外部帳號已到期，請先修改到期日後再重新啟用。</p>"
+  },
+  {
+    "file": "admin/audit-log/AuditLogPage.tsx",
+    "signature": "f404a723",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"alert\">篩選選項載入失敗：{optionsError}</p>"
+  },
+  {
+    "file": "admin/audit-log/AuditLogPage.tsx",
+    "signature": "fadd50a6",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-from-error\" role=\"alert\" > {filterErrors.from} </span>"
+  },
+  {
+    "file": "admin/audit-log/AuditLogPage.tsx",
+    "signature": "7f7d638c",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-to-error\" role=\"alert\" > {filterErrors.to} </span>"
+  },
+  {
+    "file": "admin/audit-log/AuditLogPage.tsx",
+    "signature": "298d0d0d",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入稽核紀錄中…</p>"
+  },
+  {
+    "file": "admin/audit-log/AuditLogPage.tsx",
+    "signature": "f1b927f0",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">沒有符合條件的稽核紀錄。</p>"
+  },
+  {
+    "file": "admin/audit-log/AuditSnapshot.tsx",
+    "signature": "78885daa",
+    "reason": "稽核紀錄快照：顯示歷史密碼事件，不是當次操作結果",
+    "excerpt": "<p role=\"status\"> {record(after).is_temporary === false ? '已變更密碼（不記錄密碼內容）' : '已重設臨時密碼（不記錄密碼內容）'} </p>"
+  },
+  {
+    "file": "admin/dashboard/DashboardPage.tsx",
+    "signature": "93e260fa",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"dashboard-status\" role=\"status\"> 正在載入進度摘要… </p>"
+  },
+  {
+    "file": "admin/dashboard/DashboardPage.tsx",
+    "signature": "85529c41",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"dashboard-status\" role=\"status\"> 正在載入專案進度… </p>"
+  },
+  {
+    "file": "admin/dashboard/DashboardPage.tsx",
+    "signature": "b9e21c7c",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"dashboard-status\" role=\"status\"> 正在載入工程師工作量… </p>"
+  },
+  {
+    "file": "admin/dashboard/OverduePlans.tsx",
+    "signature": "b77fc5fa",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入查核逾期…</p>"
+  },
+  {
+    "file": "admin/evidence/OfficeEvidencePage.tsx",
+    "signature": "c3d89ddb",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"office-inline-error\" ref={errorRef} role=\"alert\" tabIndex={-1} > {error || loadError} </p>"
+  },
+  {
+    "file": "admin/evidence/OfficeEvidencePage.tsx",
+    "signature": "c1aabf26",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入照片…</p>"
+  },
+  {
+    "file": "admin/evidence/OfficeEvidencePage.tsx",
+    "signature": "2666425a",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在讀取歷程…</p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "c56f6ac",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"office-inline-error\" id={FIELD_ERROR_IDS[key]} role=\"alert\" > {label}：{fieldErrorMessage(code)} </p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "e1738866",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"office-selection-status\" role=\"status\"> {selectedControl ? `已選取：${selectedControl}。` : '\\u00a0'} {selectedControl && ( <span className=\"office-key"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "44205725",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<span role=\"status\">目前顯示修改前</span>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "1d5f7b15",
+    "reason": "影像編修欄位驗證：OfficePhotoEditor 的 fieldErrorRef 摘要依 UDS-R07 處理",
+    "excerpt": "<p className=\"office-inline-error\" role=\"alert\"> 影像編修範圍不符合限制，請檢查裁切或亮度設定。 </p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "1cb9c46e",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"office-size-note\" role=\"status\"> {smallLayerBox.fits ? '標示放不進這張照片，請改選「小」。' : '這張照片太小，儲存後不會加上工程標示。'} </p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "86b4883b",
+    "reason": "圖層欄位驗證：OfficePhotoEditor 的 fieldErrorRef 摘要依 UDS-R07 處理",
+    "excerpt": "<p className=\"office-inline-error\" role=\"alert\"> 圖層設定無法放入這張照片，請調整工程標示。 </p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "6d2ac723",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"office-inline-error\" ref={fieldErrorRef} role=\"alert\" tabIndex={-1} > {fieldError || error} </p>"
+  },
+  {
+    "file": "admin/evidence/OfficePhotoEditor.tsx",
+    "signature": "f96edb9a",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"office-inline-error\" role=\"alert\"> {fieldError} </p>"
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "35b0bc06",
+    "reason": "公司選項讀取失敗：初次載入不搶焦點；使用者按「重新載入選項」後再次失敗，由 alertRef 聚焦警示（UDS-R18）",
+    "excerpt": "<div className=\"people-create-form__alert\" ref={alertRef} role=\"alert\" tabIndex={-1} > <p>{companiesError}</p> <Button onClick={() => { retryRequested.current ="
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "e84291df",
+    "reason": "欄位驗證：送出時聚焦第一個錯誤欄位，依 UDS-R07",
+    "excerpt": "<small id=\"create-name-error\" role=\"alert\"> {fieldErrors.name_zh} </small>"
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "afa6da18",
+    "reason": "欄位驗證：送出時聚焦第一個錯誤欄位，依 UDS-R07",
+    "excerpt": "<small id=\"create-username-error\" role=\"alert\"> {fieldErrors.username} </small>"
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "d844bde0",
+    "reason": "欄位驗證：送出時聚焦第一個錯誤欄位，依 UDS-R07",
+    "excerpt": "<small id=\"create-email-error\" role=\"alert\"> {fieldErrors.email} </small>"
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "3beeedc4",
+    "reason": "欄位驗證：送出時聚焦第一個錯誤欄位，依 UDS-R07",
+    "excerpt": "<small id=\"create-mobile-error\" role=\"alert\"> {fieldErrors.mobile} </small>"
+  },
+  {
+    "file": "admin/people/PeopleCreateForm.tsx",
+    "signature": "ae345696",
+    "reason": "欄位驗證：送出時聚焦第一個錯誤欄位，依 UDS-R07",
+    "excerpt": "<small id=\"create-company-error\" role=\"alert\"> {fieldErrors.company_id} </small>"
+  },
+  {
+    "file": "admin/people/PeopleCreatedCompletion.tsx",
+    "signature": "73e45937",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入可管理的專案…</p>"
+  },
+  {
+    "file": "admin/people/PeopleCreatedCompletion.tsx",
+    "signature": "f48525d",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入專案角色…</p>"
+  },
+  {
+    "file": "admin/people/PeoplePage.tsx",
+    "signature": "adef5017",
+    "reason": "新增完成後的密碼交付靜態說明；完成結果的焦點由上方 Notice focusResult 承接",
+    "excerpt": "<div className=\"notice notice-warning\" role=\"status\"> 請複製這組密碼交給{created.name_zh || created.username}。 {/* 吃掉 JSX 換行空白，避免全形句號後多出半形空白。 */} {''} 對方第一次登入時必須改成自己的密碼。"
+  },
+  {
+    "file": "admin/people/PersonGovernanceDetails.tsx",
+    "signature": "5dad741c",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入管理權…</p>"
+  },
+  {
+    "file": "admin/people/PersonGovernanceDetails.tsx",
+    "signature": "12655af3",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入參與專案…</p>"
+  },
+  {
+    "file": "admin/people/PersonLifecycleActions.tsx",
+    "signature": "3fb70846",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<div aria-live=\"polite\"> {impactLoading && <p role=\"status\">正在載入刪除影響…</p>} {impactError && ( <> <Notice variant=\"error\">{impactError}</Notice> <Button disabled="
+  },
+  {
+    "file": "admin/people/PersonLifecycleActions.tsx",
+    "signature": "a13a8cf6",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入刪除影響…</p>"
+  },
+  {
+    "file": "admin/people/PersonLifecycleActions.tsx",
+    "signature": "49b5dd17",
+    "reason": "欄位驗證：後端 422 指出確認名稱不符時，由 confirmationFocus effect 聚焦確認欄，依 UDS-R07",
+    "excerpt": "<p id={`${confirmationInputId}-error`} role=\"alert\"> {confirmationError} </p>"
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "a7687dc",
+    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
+    "excerpt": "<p className=\"notice notice-error\" role=\"alert\"> 網址中的專案不存在或已刪除。 </p>"
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "42516fbd",
+    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 你沒有使用這個頁面的權限 </p>"
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "fa745d56",
+    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> {READ_ONLY_NOTICE} </p>"
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "2167bbc4",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {currentPlanFailure?.kind === 'error' ? currentPlanFailure.message : error} </p>"
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "a766aeed",
+    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> {view === 'plan' && !canToggleArchive ? '這個計畫已封存。你沒有恢復計畫的權限，如需恢復計畫，請洽有權限的專案管理者。' : '計畫已封存。恢復計畫後才能新增、修改或派出任務。'} "
+  },
+  {
+    "file": "admin/planning/PlanningPage.tsx",
+    "signature": "df5a54e",
+    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 你目前沒有可以對這個計畫執行的操作。 </p>"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "b5352634",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入中…</p>"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "b3274ab6",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={(element) => { if (element) zoneNotices.current.set(zone.id, element) else zoneNotices.current.delete(zone.id) }} role=\"statu"
+  },
+  {
+    "file": "admin/planning/ProjectZonesPage.tsx",
+    "signature": "62ee146a",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={deleteErrorMessage} role=\"alert\" tabIndex={-1}> {deleteError} </p>"
+  },
+  {
+    "file": "admin/planning/page/ConfirmationDialog.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/PlanCreateForm.tsx",
+    "signature": "5bd39a5d",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"field-error\" id=\"plan-name-error\" ref={errorMessage} role=\"alert\" tabIndex={-1} > {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/PlanRenameForm.tsx",
+    "signature": "8086f9b",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"field-error\" id=\"updated-plan-name-error\" ref={errorMessage} role=\"alert\" tabIndex={-1} > {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskAssigneeForm.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskCancelDialog.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskCreateForm.tsx",
+    "signature": "90a265eb",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\"> 已移除剛停用的項目：{removedTaskItems.join('、')} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskCreateForm.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskDetailInfo.tsx",
+    "signature": "a20af82e",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice notice-info\">任務已派出，不能更換查核項目</p>"
+  },
+  {
+    "file": "admin/planning/page/TaskItemsForm.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskLocationForm.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/planning/page/TaskNameForm.tsx",
+    "signature": "d7418a6c",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/progress/ProgressPage.tsx",
+    "signature": "a0e782fc",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入任務中…</p>"
+  },
+  {
+    "file": "admin/progress/ProgressPage.tsx",
+    "signature": "a0e782fc",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入任務中…</p>"
+  },
+  {
+    "file": "admin/projectHome/ProjectHomePage.tsx",
+    "signature": "b0c20a69",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={noticeRef} role=\"status\"> {projectNotice} </p>"
+  },
+  {
+    "file": "admin/projectHome/ProjectHomePage.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/projectHome/ProjectSectionPage.tsx",
+    "signature": "ca85e0ab",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemChangePage.tsx",
+    "signature": "789042cf",
+    "reason": "路由缺少必要識別碼，頁級靜態錯誤",
+    "excerpt": "<p role=\"alert\">缺少專案或查核項目識別碼。</p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemChangePage.tsx",
+    "signature": "a14dcb05",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> 唯讀查看 </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemChangePage.tsx",
+    "signature": "867c8308",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={actionErrorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemCreatePage.tsx",
+    "signature": "ed35b0f3",
+    "reason": "草稿暫存狀態列：持續顯示的本機暫存狀態與停用原因（UDS-R27），不是操作結果；以 aria-live=polite 播報暫存時間，不搶焦點（IP-R35）",
+    "excerpt": "<p aria-live=\"polite\" className=\"project-item-create__draft-status\" id=\"project-item-draft-status\" > {statusText} </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "fc664eaf",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={activationAlert} role=\"alert\" tabIndex={-1}> {activationError} </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "5dfde76b",
+    "reason": "套用後清單衍生標記；整體成功由同頁 Notice 負責揭露，避免逐列搶捲動",
+    "excerpt": "<p className=\"project-item-applied-notice notice-success\" role=\"status\" > 剛套用 </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "5022bedf",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={savedNotice} role=\"status\" > 已將「{saveResult.savedTemplateTitle}」存為範本。{' '} <Link to=\"/templates\" state={{ savedTemplateId: sa"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "35aa18da",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={deleteAlert} role=\"alert\" tabIndex={-1}> {deleteError || blockedDeleteMessage(item.task_count ?? 0)} </p>"
+  },
+  {
+    "file": "admin/projectItems/ProjectItemLinks.tsx",
+    "signature": "ee4bec17",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={deleteAlert} role=\"alert\" tabIndex={-1}> {deleteError} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectCreationForm.tsx",
+    "signature": "12c3f123",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={requestErrorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "8159e303",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={memberMessageRef} role=\"alert\" tabIndex={-1}> {message.text} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "ca3674",
+    "reason": "專案成員資料或權限初始讀取錯誤，背景載入不捲動",
+    "excerpt": "<p role=\"alert\">{missing.message}</p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "81ddac29",
+    "reason": "路由所指專案成員不存在，頁級靜態錯誤",
+    "excerpt": "<p role=\"alert\">找不到這位專案成員。</p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "b5352634",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入中…</p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "965537aa",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={batchRoleNoticeRef} className=\"notice-success\" role=\"status\" tabIndex={-1} > {batchRoleNotice} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "fc64fdda",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={batchRoleErrorRef} role=\"alert\" tabIndex={-1}> {batchRoleError} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectDetailPage.tsx",
+    "signature": "2fcc6632",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={(element) => { if (element) { memberNotices.current.set( member.user_id, element, ) } else { memberNotices.current.delete(mem"
+  },
+  {
+    "file": "admin/projects/ProjectEditPage.tsx",
+    "signature": "151f4b98",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入專案…</p>"
+  },
+  {
+    "file": "admin/projects/ProjectEditPage.tsx",
+    "signature": "d94c968e",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "577c4e86",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> {readDenied ? '範本讀取權限不足，無法載入其他內容。' : '目前只能查看範本。'} </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "3fbe4e06",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> 目前只能查看專案查核項目。 </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "5d210221",
+    "reason": "範本管理權靜態能力說明，不是操作回饋",
+    "excerpt": "<p className=\"notice-info\"> 要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。 </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "1ba7c1de",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> 目前只能查看查核項目。 </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "29b06640",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"tpl-conflict-hint muted-text\" id=\"selected-applied-help\" role=\"status\" > 專案已有這些項目，沒有可套用項目。 </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "1102377",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> 這個系統沒有查核項目。 </p>"
+  },
+  {
+    "file": "admin/projects/ProjectTemplatesPage.tsx",
+    "signature": "104c520a",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"tpl-conflict-hint muted-text\" id=\"system-applied-help\" role=\"status\" > {allSystemItemsApplied ? ( '專案已有這個系統的全部項目。' ) : ( <> {appliedTemplateCount}"
+  },
+  {
+    "file": "admin/projects/ProjectsPage.tsx",
+    "signature": "55256604",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={noticeRef} role=\"status\"> {notice} </p>"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "59811348",
+    "reason": "報告產生進度；終態另由 ReportGenerationStatus 的 errorRef/resultRef 揭露",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 產生中…已等 <Elapsed startedAt={run.startedAt} /> 秒。DOCX 與 PDF 都完成才會出現下載連結，轉成 PDF 可能要一分鐘左右，請先不要離開這一頁。 </p>"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "fe1ced22",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<div className=\"notice notice-error\" ref={errorRef} role=\"alert\" tabIndex={-1} > <p>{run.message}</p> {run.photos.length > 0 && ( <ul> {run.photos.map((label, i"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "9a873275",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<section aria-labelledby=\"report-generated-heading\" className=\"report-generation-result\" ref={resultRef} role=\"status\" > <h3 id=\"report-generated-heading\">預覽已產生"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "28909c15",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice notice-error\" ref={dateErrorRef} role=\"alert\" tabIndex={-1} > {dateError} </p>"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "9360672a",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 載入查核項目… </p>"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "caa06b46",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice notice-error\" ref={sourceErrorRef} role=\"alert\" tabIndex={-1} > {sourceError.message}{' '} <button onClick={retrySourceLoad} type=\"button\">"
+  },
+  {
+    "file": "admin/reports/ReportPreviewPage.tsx",
+    "signature": "91d0bfc9",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
+  },
+  {
+    "file": "admin/roles/RolesPage.tsx",
+    "signature": "f80a7ff4",
+    "reason": "欄位驗證：fieldError effect 聚焦角色名稱欄，依 UDS-R07",
+    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-name-error\"> {fieldError.message} </p>"
+  },
+  {
+    "file": "admin/roles/RolesPage.tsx",
+    "signature": "d1d2d455",
+    "reason": "欄位驗證：fieldError effect 聚焦權限群組，依 UDS-R07",
+    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-permissions-error\" > {fieldError.message} </p>"
+  },
+  {
+    "file": "admin/roles/RolesPage.tsx",
+    "signature": "cf736df",
+    "reason": "欄位驗證：fieldError effect 聚焦對應的勾選欄，依 UDS-R07",
+    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-scope-error\"> {fieldError.message} </p>"
+  },
+  {
+    "file": "admin/templates/MeasurementFieldEditor.tsx",
+    "signature": "1bf738e",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"field-error\" role=\"alert\" tabIndex={-1} ref={(node) => alertRef(`${actionKey}:type`, node)} > {actionErrors[actionKey]?.type} </p>"
+  },
+  {
+    "file": "admin/templates/MeasurementFieldEditor.tsx",
+    "signature": "92e0f6f4",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<div role=\"alert\" tabIndex={-1} ref={(node) => alertRef(`${actionKey}:remove`, node)} > <p className=\"field-error\"> {actionErrors[actionKey]?.remove} </p> <butt"
+  },
+  {
+    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
+    "signature": "d94c968e",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p ref={errorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
+  },
+  {
+    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
+    "signature": "1da3198e",
+    "reason": "精靈目前步驟的螢幕閱讀器播報，非操作結果",
+    "excerpt": "<p className=\"visually-hidden\" role=\"status\"> 目前在步驟 {currentStep}，共 3 步 </p>"
+  },
+  {
+    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
+    "signature": "b5352634",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">載入中…</p>"
+  },
+  {
+    "file": "admin/templates/TemplateItemEditor.tsx",
+    "signature": "2ffec455",
+    "reason": "欄位錯誤摘要；focusRequest 路徑展開並聚焦第一個欄位，依 UDS-R07",
+    "excerpt": "<div className=\"tpl-error-summary\" role=\"alert\"> <p>{alert}</p> <ul> {Object.entries(errors).map(([key, message]) => ( <li key={key}> <button onClick={() => { w"
+  },
+  {
+    "file": "admin/templates/TemplateItemEditor.tsx",
+    "signature": "e4730b9a",
+    "reason": "範本結構鎖定的靜態原因",
+    "excerpt": "<p className=\"tpl-hint muted-text\" role=\"status\"> {structureLockReason} </p>"
+  },
+  {
+    "file": "admin/templates/TemplateItemEditor.tsx",
+    "signature": "6455bdc7",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" data-error-key=\"points\" role=\"alert\" tabIndex={-1} > {errors.points} </p>"
+  },
+  {
+    "file": "admin/templates/TemplateItemEditor.tsx",
+    "signature": "6d9949d9",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" role=\"alert\" tabIndex={-1}> {requestError} </p>"
+  },
+  {
+    "file": "admin/templates/TemplatesPage.tsx",
+    "signature": "18a175ff",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" id=\"tpl-name-error\" role=\"alert\"> {errors.name || '已有同名項目，請換個名稱'} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/ProposeSuggestion.tsx",
+    "signature": "64c4afde",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={noticeRef} role=\"status\" tabIndex={-1} > {notice}{' '} <Link state={{ origin: 'project' } satisfies SuggestionNavState} to={p"
+  },
+  {
+    "file": "admin/templates/suggestions/ProposeSuggestion.tsx",
+    "signature": "287a5c2a",
+    "reason": "來源已存在待審件的靜態提醒，不是本次提出結果",
+    "excerpt": "<p className=\"notice-info\"> 提醒：同一來源項目已有待審或退回件；仍可繼續提出另一件建議。 </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionApprovalArea.tsx",
+    "signature": "29da16d9",
+    "reason": "審核目的地選單初始載入失敗，不是核准或退回結果",
+    "excerpt": "<p role=\"alert\">{loadError}</p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionApprovalArea.tsx",
+    "signature": "6286f88c",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<div className=\"field-error\" id={conflictId} role={conflict === 'failed' ? 'alert' : 'status'} > <p> 此系統已有同名範本「{displayTitle(title)}」。 {conflict === 'failed' ? "
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionApprovalArea.tsx",
+    "signature": "80cd47e",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" id={`${titleId}-category-error`} role={categoryError ? 'alert' : undefined} > {categoryError} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionApprovalArea.tsx",
+    "signature": "ced663ab",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" id={`${titleId}-system-error`} role={systemError ? 'alert' : undefined} > {systemError} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionApprovalArea.tsx",
+    "signature": "eca3462a",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<p className=\"field-error\" id={`${titleId}-reason-error`} role={reasonError ? 'alert' : undefined} > {reasonError} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionContentEditor.tsx",
+    "signature": "959fa7ef",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"field-error\" ref={requestErrorRef} role=\"alert\" tabIndex={-1} > {requestError} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "e8d6c0d6",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"alert\" tabIndex={-1}> {error || '無法載入這件建議。'} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "8920d412",
+    "reason": "成功狀態的播報外容器；內層 noticeRef 由 revealElement 然後 preventScroll focus 處理",
+    "excerpt": "<div aria-live=\"polite\"> {notice && ( <p className=\"notice-success\" ref={noticeRef} role=\"status\" tabIndex={-1} > {notice} </p> )} </div>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "3b81a760",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<p className=\"notice-success\" ref={noticeRef} role=\"status\" tabIndex={-1} > {notice} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "86cc6aa8",
+    "reason": "既有退回歷程，不是當次操作結果",
+    "excerpt": "<p className=\"notice-info\"> 第 {suggestion.latest_return.revision_no} 版退回原因： {suggestion.latest_return.reason} <br /> {suggestion.latest_return.reviewer_name} ·{"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "98a90b47",
+    "reason": "既有核准版本與入庫位置，不是當次操作結果；本次成功另由 noticeRef 揭露",
+    "excerpt": "<p className=\"notice-success\"> 已核准第 {suggestion.approval.revision_no} 版，入庫： {suggestion.approval.category_name}／ {suggestion.approval.system_name}／ {suggestion."
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "1cb4f102",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> 來源專案編輯權已失效，仍可查看歷程及撤回；不能修改或重送。 </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionDetailPage.tsx",
+    "signature": "d0e5ee83",
+    "reason": "查看舊版時的靜態權限說明",
+    "excerpt": "<p className=\"notice-info\">請切回最新版才能核准</p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionEditPage.tsx",
+    "signature": "e8d6c0d6",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"alert\" tabIndex={-1}> {error || '無法載入這件建議。'} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionEditPage.tsx",
+    "signature": "a72bcae2",
+    "reason": "建議狀態不允許編輯的靜態說明",
+    "excerpt": "<p role=\"status\"> {strict ? '只有待審中的建議可以由審核者修改。' : '只有退回件可以由提議人修改；待審期間只能撤回。'} </p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionListPage.tsx",
+    "signature": "db9c8d99",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<p role=\"alert\">{error}</p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionListPage.tsx",
+    "signature": "365907c7",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">符合條件 {shown.length} 件</p>"
+  },
+  {
+    "file": "admin/templates/suggestions/SuggestionListPage.tsx",
+    "signature": "fcd7e707",
+    "reason": "清單內既有退回歷程，不是當次操作結果",
+    "excerpt": "<p className=\"notice-info\"> 退回原因：{item.latest_return.reason} </p>"
+  },
+  {
+    "file": "auth/AppearanceSettings.tsx",
+    "signature": "80135463",
+    "reason": "feedbackRef 精確接 useFeedbackReveal；僅保存終態揭露，保留常駐 live 容器",
+    "excerpt": "<p ref={feedbackRef} role={error ? 'alert' : feedback ? 'status' : undefined} tabIndex={error ? -1 : undefined} aria-live=\"polite\" aria-atomic=\"true\" className="
+  },
+  {
+    "file": "auth/ChangePasswordPage.tsx",
+    "signature": "b8077553",
+    "reason": "帳號未開通功能的靜態說明",
+    "excerpt": "<p className=\"notice-info settings-no-access\" role=\"status\"> {/* 分成兩段語意完整的文字，讓窄螢幕優先在逗號處換行。 */} <span>你的帳號尚未開通任何功能，</span> <span>請洽系統管理員開通。</span> </p>"
+  },
+  {
+    "file": "auth/OptionalSession.tsx",
+    "signature": "5a0d7fea",
+    "reason": "初始認證狀態讀取中，不捲動",
+    "excerpt": "<p role=\"status\">確認登入狀態中…</p>"
+  },
+  {
+    "file": "auth/WelcomePage.tsx",
+    "signature": "a618ecaa",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"welcome-contact__muted\" role=\"status\"> 載入窗口資料中… </p>"
+  },
+  {
+    "file": "auth/WelcomePage.tsx",
+    "signature": "65f5e274",
+    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
+    "excerpt": "<div className=\"welcome-contact__error\" role=\"status\"> <p>暫時無法載入聯絡窗口資料。</p> <button className=\"btn\" onClick={onRetry} type=\"button\"> 重新載入 </button> </div>"
+  },
+  {
+    "file": "components/EmptyState.tsx",
+    "signature": "2d0783e0",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<section className=\"empty-state\" role={ kind === 'loading' ? 'status' : kind === 'error' ? 'alert' : undefined } > <Heading>{title ?? titles[kind]}</Heading> {d"
+  },
+  {
+    "file": "components/Field.tsx",
+    "signature": "2dc11d32",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<span className={styles.fieldError} id={errorId} role=\"alert\"> {error} </span>"
+  },
+  {
+    "file": "components/forms/FormPatterns.tsx",
+    "signature": "b7073986",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<section ref={summaryRef} className=\"form-pattern-error-summary\" role=\"alert\" aria-labelledby={titleId} tabIndex={-1} > <h2 id={titleId}>請修正以下問題</h2> <ul> {erro"
+  },
+  {
+    "file": "components/layout/AccessDeniedPage.tsx",
+    "signature": "d5f47869",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<p className=\"notice-info\" role=\"status\"> <span>{message || '你沒有使用這個頁面的權限'}</span> {!message && <span>。如需使用，請洽系統管理員。</span>} </p>"
+  },
+  {
+    "file": "components/layout/LayoutPatterns.tsx",
+    "signature": "54d9429",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<section className={`layout-resource-state layout-${state}`} role={isLoading || state === 'empty' ? 'status' : 'alert'} aria-busy={isLoading ? true : undefined}"
+  },
+  {
+    "file": "components/layout/LayoutPatterns.tsx",
+    "signature": "4249c55b",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<p className={`layout-list-status layout-list-status-${props.state}`} role=\"status\" aria-busy={props.state === 'loading' ? true : undefined} > {message} </p>"
+  },
+  {
+    "file": "components/layout/LayoutPatterns.tsx",
+    "signature": "b7be412f",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<p ref={statusRef} className=\"visually-hidden\" role=\"status\" tabIndex={-1} > {confirming ? '確認中…' : title} </p>"
+  },
+  {
+    "file": "field/StartAction.tsx",
+    "signature": "68a066d8",
+    "reason": "startedRef 精確接 useFeedbackReveal；started 成功才 reveal，focusResult 以 preventScroll 承接消失觸發者",
+    "excerpt": "<div className={[ 'field-start-ok notice-success', compact ? 'is-compact' : '', ] .filter(Boolean) .join(' ')} role=\"status\" tabIndex={-1} ref={startedRef} > <h"
+  },
+  {
+    "file": "field/evidence/PhotoEditor.tsx",
+    "signature": "3c86ed94",
+    "reason": "照片比較模式的衍生標記，不是儲存結果",
+    "excerpt": "<p className=\"evidence-compare-tag\" role=\"status\"> 編修前 </p>"
+  },
+  {
+    "file": "field/evidence/PhotoEditor.tsx",
+    "signature": "e6ea7310",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"evidence-hint\" role=\"status\"> 照片太小，標示不會合成 </p>"
+  },
+  {
+    "file": "field/evidence/UploadList.tsx",
+    "signature": "85492aa1",
+    "reason": "衍生上傳佇列狀態保留逐列進度與失敗原因播報；唯一失敗警示、捲動及焦點由 EvidenceSection 的父 Notice 統一處理，避免同一失敗重複 alert。",
+    "excerpt": "<p className={ entry.status === 'failed' || entry.status === 'rejected' ? 'evidence-upload-status evidence-upload-failed' : 'evidence-upload-status' } role=\"sta"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "9e2b2163",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在載入查核結果…</p>"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "50db4af3",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<div className=\"field-result-error\" role=\"alert\" tabIndex={-1} ref={errorRef} > {error} </div>"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "32685a66",
+    "reason": "背景成員選單載入失敗的欄位補救說明，保留輸入焦點",
+    "excerpt": "<small role=\"status\"> 無法取得成員名單，可改選「外部人員」。 </small>"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "531ca835",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<small id=\"/actual_inspector_project_member_id-error\" role=\"alert\"> {fieldError('/actual_inspector_project_member_id')} </small>"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "6811cc21",
+    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
+    "excerpt": "<small id=\"/actual_inspector-error\" role=\"alert\"> {fieldError('/actual_inspector')} </small>"
+  },
+  {
+    "file": "field/results/FieldResults.tsx",
+    "signature": "1596b911",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"field-correction-unchanged\" id=\"field-correction-unchanged\" role=\"status\" hidden={correctionBarHidden} > 內容沒有變動，不需要儲存。 </p>"
+  },
+  {
+    "file": "maintenance/MaintenanceBanner.tsx",
+    "signature": "d604ec83",
+    "reason": "全域維護與復原橫幅：背景事件，不移動當下操作位置",
+    "excerpt": "<div className=\"notice notice-warning maintenance-notice\" data-kind={maintenance.kind ?? undefined} role=\"status\" > <p> {maintenance.kind === 'upstream' ? `系統暫時"
+  },
+  {
+    "file": "maintenance/MaintenanceBanner.tsx",
+    "signature": "64732712",
+    "reason": "全域維護與復原橫幅：背景事件，不移動當下操作位置",
+    "excerpt": "<div className=\"notice notice-success maintenance-notice\" role=\"status\" > <p> 系統已恢復，待上傳的照片會自動繼續上傳。期間沒有完成的操作請再做一次。 </p> <Button onClick={dismissRecovered} type=\""
+  },
+  {
+    "file": "support/licenses/LicensesSection.tsx",
+    "signature": "e4f2f678",
+    "reason": "輸入即時搜尋結果：保留搜尋輸入焦點",
+    "excerpt": "<p aria-live=\"polite\" className=\"support-muted\"> {shown.length === packages.length ? `顯示全部 ${packages.length} 個套件` : `找到 ${shown.length} 個套件`} </p>"
+  },
+  {
+    "file": "support/manual/SupportSearch.tsx",
+    "signature": "ee74a8fd",
+    "reason": "輸入即時搜尋結果：保留搜尋輸入焦點",
+    "excerpt": "<div aria-live=\"polite\" className=\"support-results\"> {trimmed === '' ? null : results.length > 0 ? ( <> <p className=\"support-muted\"> 找到 {results.length} 筆（Q&am"
+  },
+  {
+    "file": "ui/Form.tsx",
+    "signature": "caca4e47",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<p className=\"shared-form-error\" id={id} ref={(node) => { localRef.current = node if (typeof forwardedRef === 'function') forwardedRef(node) else if (forwardedR"
+  },
+  {
+    "file": "ui/Form.tsx",
+    "signature": "59f4e795",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<p className=\"field-error\" id={id} ref={(node) => { localRef.current = node if (typeof forwardedRef === 'function') forwardedRef(node) else if (forwardedRef) fo"
+  },
+  {
+    "file": "ui/Notice.tsx",
+    "signature": "a2aec75f",
+    "reason": "Notice root ref 精確交給 useFeedbackReveal；sourceElement 於提交後檢查，先揭露再 preventScroll 聚焦",
+    "excerpt": "<div className={`notice notice-${variant}${className ? ` ${className}` : ''}`} id={id} aria-labelledby={labelledBy} ref={root} role={variant === 'error' ? 'aler"
+  },
+  {
+    "file": "ui/RouteLoadErrorBoundary.tsx",
+    "signature": "8b6a1091",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<main className=\"page-load-error\" role=\"alert\"> <h1>{updated ? '系統內容已更新' : '無法載入頁面'}</h1> <p> {updated ? '系統已更新，請重新載入頁面後繼續使用。' : '目前無法載入這個頁面，可能是網路中斷。' + '請重新載入後"
+  },
+  {
+    "file": "ui/RouteLoadErrorBoundary.tsx",
+    "signature": "1af9ef4b",
+    "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
+    "excerpt": "<main className=\"page-load-error\" role=\"alert\"> <h1>頁面發生錯誤</h1> <p>這個頁面發生錯誤，請重新載入；若持續發生請聯絡系統管理員。</p> <button className=\"btn-primary\" onClick={this.props.onReloa"
+  }
+]

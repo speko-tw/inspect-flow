@@ -442,6 +442,83 @@ it('returns to the saved filter and cards after opening read only detail', async
 })
 
 it.each([
+  ['事件當時快照', 'event_time', '工程師甲'],
+  ['刪除前最後可得姓名', 'pre_deletion_last_known_name', '工程師乙'],
+  ['來源缺漏', undefined, '工程師丙'],
+  ['來源未註記', undefined, '工程師丁'],
+] as const)('任務開始者姓名來源：%s', async (_label, nameSource, name) => {
+  const value = task()
+  value.started_by = 'actor-id'
+  value.started_by_user = {
+    id: 'actor-id',
+    name_zh: name,
+    ...(nameSource ? { name_source: nameSource } : {}),
+  }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=PENDING`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  const detail = await screen.findByRole('heading', { name: '任務詳情' })
+  expect(detail).toBeVisible()
+  expect(screen.getByText(name, { exact: true })).toBeInTheDocument()
+  if (nameSource === 'pre_deletion_last_known_name') {
+    expect(
+      screen.getByText('（刪除前最後可得姓名，非開始當時快照）'),
+    ).toBeInTheDocument()
+  }
+  if (!nameSource) {
+    expect(screen.getByText('（姓名來源未註記）')).toBeInTheDocument()
+  }
+  expect(screen.queryByText('尚未開始')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['事件當時快照', 'event_time', '完成者甲'],
+  ['刪除前最後可得姓名', 'pre_deletion_last_known_name', '完成者乙'],
+] as const)('任務完成者姓名來源：%s', async (_label, nameSource, name) => {
+  const value = task()
+  value.status = 'COMPLETED'
+  value.completed_by = 'completed-id'
+  value.completed_by_user = {
+    id: 'completed-id',
+    name_zh: name,
+    name_source: nameSource,
+  }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=COMPLETED`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  await screen.findByRole('heading', { name: '任務詳情' })
+  expect(screen.getByText(name, { exact: true })).toBeInTheDocument()
+  if (nameSource === 'pre_deletion_last_known_name') {
+    expect(
+      screen.getByText('（刪除前最後可得姓名，非完成當時快照）'),
+    ).toBeInTheDocument()
+  } else {
+    expect(screen.queryByText(/刪除前最後可得姓名/)).not.toBeInTheDocument()
+  }
+})
+
+it('有開始者識別但姓名缺漏時不冒稱尚未開始', async () => {
+  const value = task()
+  value.started_by = 'actor-id'
+  value.started_by_user = { id: 'actor-id', name_zh: null }
+  value.completed_by = 'completed-id'
+  value.completed_by_user = { id: 'completed-id', name_zh: null }
+  mocks.list.mockResolvedValue({ items: [value], next_cursor: null })
+  mocks.detail.mockResolvedValue(value)
+  mocks.summary.mockResolvedValue(summary())
+  page(`/projects/${projectId}/progress?status=PENDING`)
+  fireEvent.click(await screen.findByRole('link', { name: /表面檢查等 2 項/ }))
+  await screen.findByRole('heading', { name: '任務詳情' })
+  expect(screen.getAllByText('姓名未留存')).toHaveLength(2)
+  expect(screen.queryByText('尚未開始')).not.toBeInTheDocument()
+  expect(screen.queryByText('尚未完成')).not.toBeInTheDocument()
+})
+
+it.each([
   ['COMPLETED', false],
   ['CANCELLED', false],
   ['PENDING', true],
@@ -465,4 +542,46 @@ it.each([
       .length,
   ).toBeGreaterThan(0)
   if (!warning) expect(screen.queryByText(/請改派/)).toBeNull()
+})
+
+it('數字初載失敗不搶焦點，主動重試同文失敗每次都聚焦', async () => {
+  mocks.summary.mockRejectedValue(new Error('network'))
+  page(`/projects/${projectId}/progress`)
+  const initial = await screen.findByRole('alert')
+  expect(initial).not.toHaveFocus()
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const retry = screen.getByRole('button', { name: '重新載入數字' })
+    retry.focus()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(screen.getByRole('alert')).toHaveAttribute('tabindex', '-1')
+  }
+})
+
+it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩選焦點', async () => {
+  mocks.list.mockImplementation((_project, filter) =>
+    filter === 'PENDING'
+      ? new Promise(() => undefined)
+      : Promise.reject(new Error('DEMO offline')),
+  )
+  page(`/projects/${projectId}/progress`)
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+  const pending = screen.getByRole('link', { name: '待開始 1' })
+  pending.focus()
+  fireEvent.click(pending)
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(projectId, 'PENDING'),
+  )
+  // B 保持請求中就返回 A，來源必須在路由提交前清除。
+  expect(pending).toHaveFocus()
+  const all = screen.getByRole('link', { name: '全部 1' })
+  all.focus()
+  fireEvent.click(all)
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(projectId, 'all'),
+  )
+  await screen.findByRole('alert')
+  expect(all).toHaveFocus()
 })

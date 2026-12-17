@@ -20,7 +20,12 @@ import RolesPage from './roles/RolesPage'
 import UsersPage from './UsersPage'
 import type { Company, User } from './api'
 
-const company: Company = { id: 'company-1', name: '示範公司', is_active: true }
+const company: Company = {
+  id: 'company-1',
+  name: '示範公司',
+  is_active: true,
+  deleted_at: null,
+}
 
 const regularUser: User = {
   id: 'user-1',
@@ -62,6 +67,7 @@ const currentUser: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -73,6 +79,13 @@ const currentUser: CurrentUser = {
   can_create_project: true,
   has_project_access: true,
   is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 /** 讀取成功；任何寫入（非 GET）回 409 與指定的錯誤碼。 */
@@ -125,7 +138,7 @@ afterEach(() => {
 
 describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
   it.each([
-    ['修改資料', '儲存資料'],
+    ['修改基本資料', '儲存資料'],
     ['修改公司連結', '儲存公司連結'],
   ])('使用者「%s」表單', async (open, save) => {
     stubBackend('user.email_conflict')
@@ -165,7 +178,7 @@ describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
     const row = (
       await screen.findByRole('heading', { name: '鄧安娜' })
     ).closest('section')!
-    fireEvent.click(within(row).getByRole('button', { name: '修改資料' }))
+    fireEvent.click(within(row).getByRole('button', { name: '修改基本資料' }))
     fireEvent.click(within(row).getByRole('button', { name: '修改公司連結' }))
     const detailsForm = (
       await screen.findByRole('button', { name: '儲存資料' })
@@ -206,7 +219,9 @@ describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
     fireEvent.click(save)
 
     const alert = await within(form).findByRole('alert')
-    expect(alert).toHaveTextContent('公司名稱已被使用。')
+    expect(alert).toHaveTextContent(
+      '已刪除公司仍保留名稱與代碼，不能重複使用。',
+    )
     await waitFor(() => expect(input).toHaveFocus())
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAttribute('aria-describedby', alert.id)

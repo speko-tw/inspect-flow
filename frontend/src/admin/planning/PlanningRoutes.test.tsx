@@ -424,10 +424,9 @@ describe('載入、重試與明細一致性', () => {
       ).toBeVisible()
       await waitFor(() =>
         expect(
-          screen.getByRole('heading', {
-            name: /延遲回應的新任務/,
-            level: 2,
-          }),
+          screen
+            .getByText('已新增草稿查核任務，派出後現場才看得到。')
+            .closest('[role="status"]'),
         ).toHaveFocus(),
       )
     },

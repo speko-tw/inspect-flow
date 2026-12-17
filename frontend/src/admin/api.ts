@@ -30,15 +30,51 @@ export interface User {
   responsibilities: string | null
   auth_source: string
   is_active: boolean
+  deleted_at?: string | null
   is_admin: boolean
   is_system: boolean
+  management_rights?: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
   is_external_collaborator?: boolean
   account_expires_on?: string | null
+}
+
+/** 參與專案摘要（既有 module-permissions API 契約）。 */
+export interface ParticipatingProject {
+  id: string
+  project_code: string
+  name: string
+  roles: Array<{ id: string; name: string }>
 }
 
 /** ADM-R47：詳情與單筆修改回應保證包含公司名稱，未連結時為 null。 */
 export interface UserDetail extends User {
   company_name: string | null
+  management_rights: UserManagementRights
+}
+
+/** 系統管理員可讀的人員參與專案與角色摘要。 */
+export interface UserParticipatingProject {
+  id: string
+  project_code: string
+  name: string
+  roles: Array<{ id: string; name: string }>
+}
+
+/** P2 三項全域管理權，與專案角色授權分開。 */
+export interface UserManagementRights {
+  people: boolean
+  all_projects: boolean
+  templates: boolean
+}
+
+/** 指定人員的管理權查詢與更新回應。 */
+export interface UserManagementRightsResponse {
+  user_id: string
+  management_rights: UserManagementRights
 }
 
 export interface RestorePreview {
@@ -82,6 +118,30 @@ export interface Company {
   id: string
   name: string
   is_active: boolean
+  deleted_at: string | null
+}
+
+/** GET /companies 清單的彙總欄位；單筆公司回應不包含這些資料。 */
+export interface CompanyListItem extends Company {
+  report_name: string | null
+  tax_id: string | null
+  work_scope: string | null
+  people_count: number
+  contact_count: number
+}
+
+/** 公司可見名冊中的一般帳號，不包含聯絡窗口資料。 */
+export interface CompanyUser {
+  id: string
+  username: string
+  name_zh: string | null
+  is_active: boolean
+  deleted_at: string | null
+}
+
+/** 未刪除旗下人員的完整可見名冊，不使用游標分頁。 */
+export interface CompanyUsersResponse {
+  items: CompanyUser[]
 }
 
 export interface BatchCompanyStatusItem {
@@ -95,8 +155,30 @@ export interface Page<T> {
   next_cursor: string | null
 }
 
+/** 人員清單固定帶退場時間，供介面辨識已刪除人員。 */
+export interface UserListItem extends User {
+  deleted_at: string | null
+  management_rights: UserManagementRights
+}
+
+/** 保留非狀態篩選的全量計數，不受游標頁面限制。 */
+export interface UserListCounts {
+  all: number
+  active: number
+  inactive: number
+  deleted: number
+}
+
+/** 人員游標分頁與伺服器全量狀態計數。 */
+export interface UserPage extends Page<UserListItem> {
+  counts: UserListCounts
+}
+
 export interface ListPageOptions {
   q?: string
+  company_id?: string
+  is_active?: boolean
+  without_projects?: boolean
   cursor?: string | null
   limit?: number
 }
@@ -166,13 +248,17 @@ function listPath(path: string, options: ListPageOptions = {}): string {
     limit: String(options.limit ?? 50),
   })
   if (options.q?.trim()) params.set('q', options.q.trim())
+  if (options.company_id) params.set('company_id', options.company_id)
+  if (options.is_active !== undefined)
+    params.set('is_active', String(options.is_active))
+  if (options.without_projects) params.set('without_projects', 'true')
   if (options.cursor) params.set('cursor', options.cursor)
   return `${path}?${params.toString()}`
 }
 
 export function listUsersPage(
   options: ListPageOptions = {},
-): Promise<Page<User>> {
+): Promise<UserPage> {
   return request(listPath('/users', options))
 }
 
@@ -212,6 +298,34 @@ export function setUserAdmin(
     method: 'PUT',
     body: JSON.stringify({ is_admin: isAdmin }),
   })
+}
+
+/** 供系統管理員讀取指定人員的三項管理權。 */
+export function getUserManagementRights(
+  id: string,
+): Promise<UserManagementRightsResponse> {
+  return request(`/users/${encodeURIComponent(id)}/management-rights`)
+}
+
+/** 供系統管理員更新他人的三項管理權。 */
+export function setUserManagementRights(
+  id: string,
+  managementRights: UserManagementRights,
+): Promise<UserManagementRightsResponse> {
+  return request(`/users/${encodeURIComponent(id)}/management-rights`, {
+    method: 'PUT',
+    body: JSON.stringify(managementRights),
+  })
+}
+
+/** Admin 專用的人員專案角色摘要，不授予人員管理者專案資料存取權。 */
+export async function getUserParticipatingProjects(
+  id: string,
+): Promise<UserParticipatingProject[]> {
+  const response = await request<{ items: UserParticipatingProject[] }>(
+    `/users/${encodeURIComponent(id)}/participating-projects`,
+  )
+  return response.items
 }
 
 export function setUserActive(
@@ -274,7 +388,7 @@ export function listUnmanagedProjects(): Promise<UnmanagedProject[]> {
 
 export function listCompaniesPage(
   options: ListPageOptions = {},
-): Promise<Page<Company>> {
+): Promise<Page<CompanyListItem>> {
   return request(listPath('/companies', options))
 }
 
@@ -285,6 +399,11 @@ export async function listCompanies(): Promise<Company[]> {
 /** DOM-R32：以公司自己的網址讀取詳情，不受清單搜尋或分頁範圍影響。 */
 export function getCompany(id: string): Promise<Company> {
   return request(`/companies/${encodeURIComponent(id)}`)
+}
+
+/** 取得公司的可見一般人員名冊，包含停用帳號。 */
+export function getCompanyUsers(id: string): Promise<CompanyUsersResponse> {
+  return request(`/companies/${encodeURIComponent(id)}/users`)
 }
 
 export function createCompany(name: string): Promise<Company> {
@@ -343,6 +462,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'resource.not_found': '找不到這筆資料，請重新整理後再試。',
   'user.builtin_protected': '內建 admin 帳號不可修改或停用。',
   'user.last_admin': '系統至少要保留一位啟用中的系統管理員。',
+  'user.delete_blocked': '刪除條件已變動，請重新載入帳號資料與刪除影響摘要。',
   'user.account_expiry_passed': '外部帳號已到期，請先延長或清除到期日。',
   'user.restore_selection_invalid': '恢復項目已變動，請重新載入預覽。',
   'user.reactivation_required': '請使用恢復預覽選取要重新啟用的項目。',
@@ -355,6 +475,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   'company.name_conflict': '公司名稱已被使用。',
   'company.vendor_code_conflict': '廠商代碼已被其他公司使用。',
   'project.member_conflict': '這個帳號已經是此專案的成員。',
+  'project.member_company_mismatch':
+    '目前只能把同公司的帳號加入此專案，請由 Admin 處理跨公司成員。',
+  'project.member_roles_required': '請至少選擇一個專案角色。',
+  'project.role_not_assignable': '所選角色已無法指派，請重新載入角色清單。',
   'project.company_role_reason_required': '改本公司角色必須填寫變更原因。',
   'auth.password_invalid': '密碼長度不符合要求。',
 }

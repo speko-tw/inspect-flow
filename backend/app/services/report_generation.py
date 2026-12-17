@@ -12,6 +12,7 @@ from io import BytesIO
 from uuid import UUID, uuid4
 
 from sqlalchemy import event, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from app.api.errors import ErrorCode
@@ -56,6 +57,7 @@ from app.services.report_selection import (
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
+    _check_template,
     _lock_project,
     complete_preview,
     create_draft,
@@ -68,6 +70,7 @@ from app.services.report_templates import (
     activate_template_version,
     create_template_version,
     read_global_template_docx,
+    read_project_template_docx,
 )
 from app.services.report_view_model import build_report_view_model
 from app.storage import Storage
@@ -290,6 +293,21 @@ def _snapshot_hash(view_model: dict) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _is_running_attempt_conflict(exc: IntegrityError) -> bool:
+    """辨識同一 Report 已有 RUNNING attempt 的唯一索引衝突。"""
+    original = exc.orig
+    diagnostic = getattr(original, "diag", None)
+    if diagnostic is not None:
+        return (
+            getattr(diagnostic, "constraint_name", None)
+            == "uq_report_attempt_running"
+        )
+    return (
+        str(original)
+        == "UNIQUE constraint failed: report_generation_attempts.report_id"
+    )
 
 
 def _record_failure(
@@ -612,40 +630,55 @@ def _generate_in_slot(
     project_id: UUID,
     actor_id: UUID,
     selections: list[dict[str, object]],
+    report_id: UUID | None = None,
 ) -> dict[str, object] | GenerationFailure:
     now = utc_now()
-    try:
-        template_version = _demo_template(db, storage, actor_id)
-    except OSError:
-        return GenerationFailure(
-            503,
-            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
-            {"code": "STORAGE_UNAVAILABLE"},
+    template_project_id: UUID | None = None
+    if report_id is None:
+        try:
+            template_version = _demo_template(db, storage, actor_id)
+        except OSError:
+            return GenerationFailure(
+                503,
+                ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                {"code": "STORAGE_UNAVAILABLE"},
+            )
+        except ReportTemplateError:
+            return GenerationFailure(
+                503,
+                ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
+                {"code": "INVALID_TEMPLATE"},
+            )
+        report = create_draft(
+            db,
+            project_id=project_id,
+            template_version_id=template_version.id,
+            actor_id=actor_id,
         )
-    except ReportTemplateError:
-        return GenerationFailure(
-            503,
-            ErrorCode.SERVER_TEMPORARILY_UNAVAILABLE,
-            {"code": "INVALID_TEMPLATE"},
+        save_report_selections(db, report.id, actor_id, selections)
+        origin_status = "DRAFT"
+    else:
+        report = db.scalar(
+            select(Report)
+            .where(Report.id == report_id, Report.project_id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-    report = create_draft(
-        db,
-        project_id=project_id,
-        template_version_id=template_version.id,
-        actor_id=actor_id,
-    )
-    save_report_selections(
-        db,
-        report.id,
-        actor_id,
-        selections,
-    )
+        if report is None or report.status not in {"DRAFT", "PENDING_ISSUE"}:
+            raise ReportStateError("INVALID_STATE")
+        template_version = _check_template(
+            db, report.template_version_id, project_id
+        )
+        template = db.get(ReportTemplate, template_version.template_id)
+        assert template is not None
+        template_project_id = template.project_id
+        origin_status = report.status
     attempt = ReportGenerationAttempt(
         report_id=report.id,
         idempotency_key=str(uuid4()),
         snapshot_id=None,
         status="RUNNING",
-        origin_status="DRAFT",
+        origin_status=origin_status,
         started_at=now,
         finished_at=None,
         error_code=None,
@@ -655,7 +688,13 @@ def _generate_in_slot(
         updated_by=actor_id,
     )
     db.add(attempt)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        if not _is_running_attempt_conflict(exc):
+            raise
+        db.rollback()
+        raise ReportStateError("INVALID_STATE") from exc
     start_preview(report, attempt)
 
     try:
@@ -682,7 +721,6 @@ def _generate_in_slot(
             )
             db.add(snapshot)
             db.flush()
-            report.snapshot_id = snapshot.id
             attempt.snapshot_id = snapshot.id
     except Exception as exc:
         error_code = (
@@ -720,12 +758,21 @@ def _generate_in_slot(
 
     generated_keys: list[UUID] = []
     try:
-        template_docx = read_global_template_docx(
-            db,
-            storage,
-            template_id=template_id,
-            version_id=template_version_id,
-        )
+        if template_project_id is None:
+            template_docx = read_global_template_docx(
+                db,
+                storage,
+                template_id=template_id,
+                version_id=template_version_id,
+            )
+        else:
+            template_docx = read_project_template_docx(
+                db,
+                storage,
+                project_id=project_id,
+                template_id=template_id,
+                version_id=template_version_id,
+            )
         # 結束讀取用的交易；此時佇列尚空，不會誤清任何待清理檔案。
         db.commit()
         photo_bytes = _read_photos(storage, view_model)
@@ -817,3 +864,41 @@ def _generate_in_slot(
             generated_keys=generated_keys,
         )
     return result
+
+
+def regenerate_report(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    report_id: UUID,
+    actor_id: UUID,
+) -> dict[str, object] | GenerationFailure:
+    """RPT-R11/R12：在同一 Report 建立新 attempt 並重產預覽。"""
+    report = db.scalar(
+        select(Report).where(
+            Report.id == report_id, Report.project_id == project_id
+        )
+    )
+    if report is None:
+        from app.api.errors import APIError
+
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    try:
+        with generation_slot(actor_id):
+            return _generate_in_slot(
+                db,
+                storage,
+                project_id=project_id,
+                actor_id=actor_id,
+                selections=[],
+                report_id=report_id,
+            )
+    except GenerationBusyError as exc:
+        return GenerationFailure(
+            429,
+            ErrorCode.REPORT_GENERATION_BUSY,
+            {"code": "GENERATION_BUSY", "scope": exc.scope},
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )

@@ -171,6 +171,22 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     )
     report_routes = {
         ("POST", "/api/v1/projects/{project_id}/reports:generate"),
+        ("GET", "/api/v1/projects/{project_id}/reports"),
+        ("POST", "/api/v1/projects/{project_id}/reports"),
+        ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/reports/{report_id}/form",
+        ),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/reports/"
+            "{report_id}/document-number",
+        ),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+        ),
         (
             "GET",
             "/api/v1/projects/{project_id}/reports/{report_id}/preview.docx",
@@ -419,6 +435,25 @@ def test_audit_query_route_requires_admin() -> None:
     declaration = routes[("GET", "/api/v1/audit-logs")]
     assert declaration is not None
     assert declaration.level is AccessLevel.ADMIN_REQUIRED
+
+
+def test_admin_only_user_routes_declare_admin_required() -> None:
+    """人員管理權不含重設密碼、變更管理員與重新啟用（intents 07）。"""
+    app = create_app()
+    routes = {
+        (info.method, info.path): info.declaration
+        for info in iter_route_access(app)
+    }
+    for key in (
+        ("POST", "/api/v1/users/{user_id}/temporary-password"),
+        ("PUT", "/api/v1/users/{user_id}/admin"),
+        ("GET", "/api/v1/users/{user_id}/deactivation-check"),
+        ("GET", "/api/v1/users/{user_id}/reactivation-preview"),
+        ("POST", "/api/v1/users/{user_id}:reactivate"),
+    ):
+        declaration = routes[key]
+        assert declaration is not None, key
+        assert declaration.level is AccessLevel.ADMIN_REQUIRED, key
 
 
 def test_template_library_routes_declare_read_and_write_access() -> None:

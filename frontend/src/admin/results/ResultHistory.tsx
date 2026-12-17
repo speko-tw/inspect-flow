@@ -39,6 +39,7 @@ export function ResultPhotos({
     id: string
     caption: string | null
     uploaded_at: string
+    captured_at?: string | null
     image_version?: string
   }>
   title: string
@@ -61,8 +62,12 @@ export function ResultPhotos({
             />
           </a>
           <p>
-            {timeText(selected.uploaded_at)} {selected.caption}
+            拍攝時間：
+            {selected.captured_at
+              ? timeText(selected.captured_at)
+              : '未提供拍攝時間'}
           </p>
+          <p>註記：{selected.caption || '未填寫'}</p>
           {photos.length > 1 && (
             <div className="admin-results-actions">
               {photos.map((photo, position) => (

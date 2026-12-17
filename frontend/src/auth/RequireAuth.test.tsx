@@ -137,7 +137,7 @@ describe('RequireAuth 導向登入頁並保留原路徑（AUT-AC28）', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '登入' }))
 
-    await screen.findByRole('heading', { name: '人員', level: 1 })
+    await screen.findByRole('heading', { name: '人員與公司', level: 1 })
 
     await waitFor(() => {
       const probe = screen.getByTestId('location-probe').textContent ?? ''
@@ -201,7 +201,7 @@ describe('RequireAuth 導向變更密碼頁並保留原路徑（AUT-AC41）', ()
   })
 
   it.each([
-    ['/accounts', '人員'],
+    ['/accounts', '人員與公司'],
     ['/tasks', '全部任務'],
   ])('%s 變更密碼成功後回到原本的路徑', async (path, heading) => {
     let mustChangePassword = true

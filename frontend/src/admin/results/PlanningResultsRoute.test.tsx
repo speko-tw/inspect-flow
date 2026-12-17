@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Link } from 'react-router'
@@ -42,24 +48,27 @@ async function show(permissions: string[], tab = '', completed = false) {
       }
     })
   }
-  render(
-    <DataMemoryRouter
-      initialEntries={[
-        `/projects/${project}/planning/${plan.id}/tasks/${task.id}${tab}`,
-      ]}
-    >
-      <CurrentUserProvider
-        value={{ user: currentUserFixture(), clear: vi.fn() }}
+  // 路由與結果資料分層載入，先完成 effect 才讓互動斷言開始計時。
+  await act(async () => {
+    render(
+      <DataMemoryRouter
+        initialEntries={[
+          `/projects/${project}/planning/${plan.id}/tasks/${task.id}${tab}`,
+        ]}
       >
-        <PlanningPage
-          client={client}
-          initialProjectId={project}
-          viewerPermissions={permissions}
-        />
-        <Link to="/outside">離開結果頁</Link>
-      </CurrentUserProvider>
-    </DataMemoryRouter>,
-  )
+        <CurrentUserProvider
+          value={{ user: currentUserFixture(), clear: vi.fn() }}
+        >
+          <PlanningPage
+            client={client}
+            initialProjectId={project}
+            viewerPermissions={permissions}
+          />
+          <Link to="/outside">離開結果頁</Link>
+        </CurrentUserProvider>
+      </DataMemoryRouter>,
+    )
+  })
 }
 
 describe('T9 與既有任務路由整合', () => {

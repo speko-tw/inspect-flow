@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.errors import ErrorCode
+from app.api.v1._management_errors import management_api_error
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -601,6 +602,10 @@ def test_reactivation_preview_and_choice_api(admin_client, db_session):
     user.is_active = False
     db_session.commit()
 
+    deactivation = client.get(f"/api/v1/users/{user.id}/deactivation-check")
+    assert deactivation.status_code == 200, deactivation.text
+    assert deactivation.json()["user_id"] == str(user.id)
+
     preview = client.get(f"/api/v1/users/{user.id}/reactivation-preview")
     assert preview.status_code == 200
     assert preview.json()["permission_codes"] == []
@@ -630,6 +635,140 @@ def test_reactivation_preview_and_choice_api(admin_client, db_session):
     assert restored.status_code == 200
     db_session.refresh(user)
     assert user.is_active is True
+
+
+def test_management_permission_error_is_generic_forbidden():
+    error = management_api_error(
+        PermissionError("private permission failure detail")
+    )
+
+    assert error is not None
+    assert error.status_code == 403
+    assert error.code == ErrorCode.PERMISSION_DENIED
+    assert error.details is None
+
+
+def test_people_manager_cannot_read_lifecycle_previews_or_reactivate(
+    admin_client, db_session, make_client
+):
+    _admin_client, _admin = admin_client
+    manager = create_user(
+        db_session,
+        username="lifecycle.manager",
+        email="lifecycle-manager@demo.example",
+        name_zh="人員管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username="lifecycle.target",
+        email="lifecycle-target@demo.example",
+        name_zh="待重新啟用",
+        is_external_collaborator=False,
+    )
+    target.is_active = False
+    db_session.flush()
+    _, token = create_session(db_session, manager)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+
+    audit_before = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.entity_id == target.id)
+    )
+    membership_before = db_session.scalar(
+        select(func.count())
+        .select_from(ProjectMember)
+        .where(ProjectMember.user_id == target.id)
+    )
+    responses = [
+        client.get(f"/api/v1/users/{target.id}/deactivation-check"),
+        client.get(f"/api/v1/users/{target.id}/reactivation-preview"),
+        client.post(
+            f"/api/v1/users/{target.id}:reactivate",
+            json={
+                "restore": {
+                    "permission_codes": [],
+                    "delegated_modules": [],
+                    "project_ids": [],
+                    "task_ids": [],
+                }
+            },
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [403, 403, 403]
+    private_values = (
+        "lifecycle.target",
+        "lifecycle-target@demo.example",
+        "待重新啟用",
+    )
+    assert all(
+        value not in response.text
+        for response in responses
+        for value in private_values
+    )
+    db_session.refresh(target)
+    assert target.is_active is False
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(ProjectMember)
+            .where(ProjectMember.user_id == target.id)
+        )
+        == membership_before
+    )
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.entity_id == target.id)
+        )
+        == audit_before
+    )
+
+
+def test_people_manager_can_deactivate_but_cannot_reactivate_via_active_route(
+    admin_client, db_session, make_client
+):
+    _admin_client, _admin = admin_client
+    manager = create_user(
+        db_session,
+        username="status.manager",
+        email="status-manager@demo.example",
+        name_zh="人員管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username="status.target",
+        email="status-target@demo.example",
+        name_zh="一般人員",
+        is_external_collaborator=False,
+    )
+    _, token = create_session(db_session, manager)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+
+    deactivated = client.put(
+        f"/api/v1/users/{target.id}/active", json={"is_active": False}
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    db_session.refresh(target)
+    assert target.is_active is False
+
+    bypass = client.put(
+        f"/api/v1/users/{target.id}/active", json={"is_active": True}
+    )
+    assert bypass.status_code == 422
+    assert bypass.json()["error"]["code"] == "user.reactivation_required"
+    db_session.refresh(target)
+    assert target.is_active is False
 
 
 def test_external_and_unmanaged_admin_lists(admin_client):
@@ -1443,6 +1582,166 @@ def test_http_builtin_external_and_username_rules(admin_client, db_session):
     assert events[0].after == {"username": "new.name"}
 
 
+def test_people_manager_can_change_local_username_only(
+    admin_client, db_session, make_client
+):
+    admin_client_instance, admin = admin_client
+    manager = create_user(
+        db_session,
+        username="username.manager",
+        email="username-manager@demo.example",
+        name_zh="帳號管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    ordinary = create_user(
+        db_session,
+        username="username.before",
+        email="username-before@demo.example",
+        name_zh="一般人員",
+        is_external_collaborator=False,
+    )
+    admin_target = create_user(
+        db_session,
+        username="username.admin",
+        email="username-admin@demo.example",
+        name_zh="管理員",
+        is_external_collaborator=False,
+    )
+    admin_target.is_admin = True
+    external = create_user(
+        db_session,
+        username="username.external",
+        email="username-external@demo.example",
+        name_zh="外部人員",
+        is_external_collaborator=False,
+        auth_source="external",
+        external_source="ldap",
+        external_id="username-external",
+    )
+    retired = create_user(
+        db_session,
+        username="username.retired",
+        email="username-retired@demo.example",
+        name_zh="退場人員",
+        is_external_collaborator=False,
+    )
+    retired.has_ever_been_referenced = True
+    assert admin.is_system is True
+    assert admin.is_admin is True
+    assert admin_target.is_admin is True
+    protected = [admin, admin_target, external, retired]
+    for user in protected:
+        db_session.add(
+            UserPassword(
+                user_id=user.id,
+                password_hash="test-only-hash",
+                must_change_password=False,
+                created_by=admin.id,
+                updated_by=admin.id,
+            )
+        )
+        create_session(db_session, user)
+    db_session.commit()
+
+    disabled = admin_client_instance.put(
+        f"/api/v1/users/{retired.id}/active", json={"is_active": False}
+    )
+    assert disabled.status_code == 200, disabled.text
+    deleted = admin_client_instance.request(
+        "DELETE",
+        f"/api/v1/users/{retired.id}",
+        json={"confirmation_name": retired.username},
+    )
+    assert deleted.status_code == 200, deleted.text
+
+    manager_session, manager_token = create_session(db_session, manager)
+    db_session.commit()
+    manager_client = make_client()
+    manager_client.cookies.set(SESSION_COOKIE_NAME, manager_token)
+    before = {
+        user.id: {
+            "username": user.username,
+            "password": db_session.scalar(
+                select(UserPassword.password_hash).where(
+                    UserPassword.user_id == user.id
+                )
+            ),
+            "sessions": db_session.scalar(
+                select(func.count(AuthSession.id)).where(
+                    AuthSession.user_id == user.id
+                )
+            ),
+            "username_events": db_session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.event_type == "user.username_changed",
+                    AuditLog.entity_id == user.id,
+                )
+            ),
+        }
+        for user in protected
+    }
+
+    changed = manager_client.patch(
+        f"/api/v1/users/{ordinary.id}", json={"username": "Changed.Name"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["username"] == "changed.name"
+
+    for target, expected_status in (
+        (admin, 404),
+        (admin_target, 404),
+        (external, 422),
+        (retired, 422),
+    ):
+        response = manager_client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"username": "must.not.change"},
+        )
+        assert response.status_code == expected_status, response.text
+
+    db_session.expire_all()
+    for user in protected:
+        current = db_session.get(User, user.id)
+        assert current is not None
+        assert current.username == before[user.id]["username"]
+        assert (
+            db_session.scalar(
+                select(UserPassword.password_hash).where(
+                    UserPassword.user_id == user.id
+                )
+            )
+            == before[user.id]["password"]
+        )
+        assert (
+            db_session.scalar(
+                select(func.count(AuthSession.id)).where(
+                    AuthSession.user_id == user.id
+                )
+            )
+            == before[user.id]["sessions"]
+        )
+        assert (
+            db_session.scalar(
+                select(func.count(AuditLog.id)).where(
+                    AuditLog.event_type == "user.username_changed",
+                    AuditLog.entity_id == user.id,
+                )
+            )
+            == before[user.id]["username_events"]
+        )
+    assert db_session.get(AuthSession, manager_session.id) is not None
+    assert (
+        db_session.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.event_type == "user.username_changed",
+                AuditLog.entity_id == ordinary.id,
+            )
+        )
+        == 1
+    )
+
+
 def test_conflict_codes_and_idempotent_admin_put(admin_client, db_session):
     client, admin = admin_client
     no_op = client.put(
@@ -1558,6 +1857,7 @@ def test_batch_and_password_reset_reject_self_without_changes(
     client, _ = admin_client
     actor = create_root_user_with_company(db_session, "SELF414")
     actor.is_admin = True
+    db_session.flush()
     other = create_root_user_with_company(db_session, "OTHER414")
     _, token = create_session(db_session, actor)
     db_session.commit()

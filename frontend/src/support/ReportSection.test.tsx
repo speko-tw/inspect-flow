@@ -272,7 +272,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
       fireEvent.click(screen.getByRole('button', { name: '複製信箱' }))
     })
     const row = screen.getByRole('button', { name: '複製信箱' }).parentElement!
-    expect(row.querySelector('[role="status"]')).toHaveTextContent(
+    expect(row.querySelector('[role="alert"]')).toHaveTextContent(
       '無法自動複製，請長按上方文字手動選取',
     )
     expect(window.getSelection()?.toString()).toBe('support@speko.tw')
@@ -286,7 +286,7 @@ describe('SUP-AC08：方法二（手動寄信）', () => {
       fireEvent.click(screen.getByRole('button', { name: '複製主旨' }))
     })
     const row = screen.getByRole('button', { name: '複製主旨' }).parentElement!
-    expect(row.querySelector('[role="status"]')).toHaveTextContent(
+    expect(row.querySelector('[role="alert"]')).toHaveTextContent(
       '無法自動複製，請長按上方文字手動選取',
     )
   })

@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-import { canAccessRoute, routeForPath, ROUTES } from './routes'
+import {
+  canAccessRoute,
+  canManagePeople,
+  routeForPath,
+  ROUTES,
+} from './routes'
 import { canVisit } from './auth/landing'
 
 type RouteRegistrations = {
@@ -172,18 +177,48 @@ describe('product route metadata', () => {
     module_permissions: [],
   }
 
-  it('reserves account creation for admins before matching person IDs', () => {
+  it('reserves account creation for Admin and P2 people managers', () => {
     expect(routeForPath('/accounts/new')).toBe(ROUTES.adminAccountNew)
     expect(canAccessRoute(noAccess, ROUTES.adminAccountNew)).toBe(false)
-    expect(
-      canAccessRoute(
-        { ...noAccess, delegated_modules: ['project'] },
-        ROUTES.adminAccountNew,
-      ),
-    ).toBe(false)
+    const legacyDelegate = {
+      ...noAccess,
+      delegated_modules: ['account.manage'],
+    }
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminPeople)).toBe(false)
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminCompanies)).toBe(false)
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminAccountNew)).toBe(false)
     expect(
       canAccessRoute({ ...noAccess, is_admin: true }, ROUTES.adminAccountNew),
     ).toBe(true)
+    const manager = {
+      ...noAccess,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    for (const route of [
+      ROUTES.adminIndex,
+      ROUTES.adminPeople,
+      ROUTES.adminAccountNew,
+      ROUTES.adminCompanies,
+      ROUTES.adminCompanyNew,
+      ROUTES.adminCompanyDetail,
+    ]) {
+      expect(canAccessRoute(manager, route)).toBe(true)
+    }
+    expect(canManagePeople(manager)).toBe(true)
+    expect(
+      canManagePeople({
+        ...noAccess,
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: true,
+        },
+      }),
+    ).toBe(false)
   })
 
   it('SUP-R01：支援頁、手冊與 Q&A 都登記為公開', () => {

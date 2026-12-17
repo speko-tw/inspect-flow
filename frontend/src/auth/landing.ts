@@ -22,6 +22,7 @@ type AccessSummary = Pick<
       | 'can_browse_templates'
       | 'can_manage_template_library'
       | 'module_permissions'
+      | 'management_rights'
     >
   > &
   Partial<Pick<CurrentUser, 'id'>>

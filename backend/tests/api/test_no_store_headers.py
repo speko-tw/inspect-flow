@@ -13,6 +13,7 @@ from tests.db.conftest import create_root_user_with_company
 def _admin_client(db_session, make_client) -> tuple[TestClient, User]:
     admin = create_root_user_with_company(db_session, "NOSTORE-ADM")
     admin.is_admin = True
+    db_session.flush()
     _, token = create_session(db_session, admin)
     db_session.commit()
     client = make_client()

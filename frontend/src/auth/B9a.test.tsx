@@ -18,10 +18,12 @@ import { currentUserFixture } from '../testing/contractFixtures'
 
 // B9a 僅驗呈現契約；認證、導向及維護 API 仍由既有測試驗證。
 function backend(failure?: string) {
+  const me = currentUserFixture()
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/auth/me')) return Response.json(me)
       if (url.endsWith('/setup/status')) {
         return Response.json({ setup_required: true })
       }
@@ -154,7 +156,11 @@ describe('B9a 登入類呈現與當欄重驗', () => {
     fireEvent.change(password, { target: { value: 'another-password' } })
     expect(password).toHaveAttribute('aria-invalid', 'true')
     expect(password).toHaveValue('another-password')
-    expect(screen.getByRole('alert')).toHaveTextContent('待驗證')
+    expect(
+      screen.getByText(/新密碼長度不符合規定.*待驗證/, {
+        selector: '#change-password-new-error',
+      }),
+    ).toHaveTextContent('待驗證')
   })
 
   it('三態單選保留原生語意，只有選中選項有勾號', () => {

@@ -1035,7 +1035,7 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
   })
 
   it.each(['input', 'textarea', 'select', 'contenteditable'])(
-    '非同步失敗時保留 %s 輸入焦點，但仍揭露錯誤',
+    '非同步失敗時唯一警示承接 %s 焦點，保留輸入內容',
     async (kind) => {
       stubCanvas()
       const scroll = vi.fn()
@@ -1053,6 +1053,18 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
         input.setAttribute('contenteditable', 'true')
         input.tabIndex = 0
       }
+      if (input instanceof HTMLSelectElement) {
+        input.add(new Option('DEMO 已選項目', 'DEMO-selected'))
+        input.value = 'DEMO-selected'
+      } else if (
+        input instanceof HTMLInputElement ||
+        input instanceof HTMLTextAreaElement
+      ) {
+        input.value = 'DEMO 尚未送出的內容'
+      } else {
+        input.textContent = 'DEMO 尚未送出的內容'
+      }
+      const contentBefore = 'value' in input ? input.value : input.textContent
       container.append(input)
       input.focus()
       expect(input).toHaveFocus()
@@ -1064,8 +1076,15 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
       const notice = screen.getByRole('alert')
       expect(notice).toHaveTextContent('照片上傳失敗')
       expect(scroll.mock.contexts).toContain(notice)
-      expect(input).toHaveFocus()
-      expect(focus).not.toHaveBeenCalled()
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(notice).toHaveFocus()
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(scroll.mock.invocationCallOrder[0]).toBeLessThan(
+        focus.mock.invocationCallOrder[0],
+      )
+      expect('value' in input ? input.value : input.textContent).toBe(
+        contentBefore,
+      )
     },
   )
 

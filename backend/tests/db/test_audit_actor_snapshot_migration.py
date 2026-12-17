@@ -1,6 +1,7 @@
 """驗證 ALG-AC25 身分快照 migration 的回填與資料保留。"""
 
 import importlib.util
+import sys
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,12 +12,13 @@ from sqlalchemy import (
     MetaData,
     Table,
     Uuid,
+    event,
     insert,
     inspect,
     select,
     text,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from alembic import command
 from app.db.base import uuid7
@@ -75,6 +77,24 @@ def test_snapshot_backfill_option_is_restored(db_url):
     engine.dispose()
 
 
+@pytest.fixture
+def historical_actor_without_head_tracking():
+    """此回填測試只到 9b 舊 schema，不能執行需要 P2 欄位的 head hook。"""
+    tracking = sys.modules.get("app.services.reference_tracking")
+    listener = getattr(tracking, "_mark_references", None)
+    registered = listener is not None and event.contains(
+        Session, "before_flush", listener
+    )
+    if listener is not None and registered:
+        event.remove(Session, "before_flush", listener)
+    try:
+        yield
+    finally:
+        if listener is not None and registered:
+            event.listen(Session, "before_flush", listener)
+
+
+@pytest.mark.usefixtures("historical_actor_without_head_tracking")
 def test_actor_snapshot_migration_backfills_and_round_trips(db_url):
     cfg = _config()
     command.upgrade(cfg, _PARENT)
@@ -193,7 +213,19 @@ def test_actor_snapshot_migration_backfills_and_round_trips(db_url):
                 select(table.c.id, table.c.actor_snapshot)
             ).all()
         with Session(engine) as session:
-            fullwidth_actor = session.get(User, fullwidth_actor_id)
+            fullwidth_actor = session.get(
+                User,
+                fullwidth_actor_id,
+                options=[
+                    load_only(
+                        User.id,
+                        User.username,
+                        User.name_zh,
+                        User.company_id,
+                        User.is_external_collaborator,
+                    )
+                ],
+            )
             assert fullwidth_actor is not None
             assert (
                 _format_actor_snapshot(session, fullwidth_actor)

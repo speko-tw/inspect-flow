@@ -2,13 +2,13 @@
 
 import secrets
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -35,6 +35,7 @@ from app.auth.access import (
     permission_gaps,
     require_admin,
     require_module_delegation,
+    require_people_management,
 )
 from app.auth.dependencies import get_db
 from app.auth.password_service import PasswordLengthError, set_password
@@ -79,11 +80,14 @@ from app.services.operator import get_current_operator
 from app.services.user_lifecycle import (
     AccountExpiredError,
     InvalidRestoreSelectionError,
+    UserDeletionError,
     deactivation_check,
+    delete_user,
     expire_due_external_accounts,
     reactivate_user,
     reactivation_preview,
     unmanaged_project_ids,
+    user_delete_impact,
 )
 from app.services.users import (
     BuiltInAccountModificationError,
@@ -94,7 +98,11 @@ from app.services.users import (
     InvalidUserFieldError,
     LastActiveAdminRemovalError,
     UsernameChangePermissionError,
+    UserNoLongerExistsError,
+    can_manage_people_target,
     create_user,
+    lock_user_for_mutation,
+    people_management_user_filters,
     set_external_collaborator,
     set_is_active,
     set_is_admin,
@@ -104,11 +112,17 @@ from app.services.users import (
 router = APIRouter(
     prefix="/users",
     tags=["users"],
-    dependencies=[Depends(require_admin, scope="function")],
+    dependencies=[Depends(require_people_management, scope="function")],
 )
+admin_lifecycle_router = APIRouter(prefix="/users", tags=["users"])
 participating_projects_router = APIRouter(
     prefix="/users",
     tags=["users"],
+)
+management_rights_router = APIRouter(
+    prefix="/users",
+    tags=["users"],
+    dependencies=[Depends(require_admin, scope="function")],
 )
 admin_router = APIRouter(
     prefix="/admin",
@@ -156,17 +170,48 @@ class UserResponse(BaseModel):
     is_system: bool
     is_external_collaborator: bool
     account_expires_on: date | None
+    deleted_at: datetime | None = None
 
 
 class UserListItemResponse(UserResponse):
     """ADM-R13、ADM-R47：清單與詳情共用公司名稱，避免依賴公司目錄。"""
 
     company_name: str | None
+    management_rights: dict[str, bool]
+
+
+class UserDeleteImpactResponse(BaseModel):
+    """人員退場預覽的專案、未完成指派與唯一 PM 摘要。"""
+
+    referenced_project_count: int
+    incomplete_assignment_count: int
+    sole_project_manager: bool
+
+
+class DeleteUserRequest(BaseModel):
+    """永久退場人員的確認本文，確認值必須是帳號 username。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_name: str
+
+
+class DeleteUserResponse(BaseModel):
+    """回報人員已退場及本次採用實體移除或保留歷史列。"""
+
+    id: UUID
+    deleted: bool
+    permanently_disabled: bool
+    display_name: str
+    physically_deleted: bool
 
 
 class UserListResponse(BaseModel):
+    """依搜尋條件與狀態篩選的人員目錄及全量計數。"""
+
     items: list[UserListItemResponse]
     next_cursor: str | None
+    counts: dict[str, int]
 
 
 class ModuleDelegateUserResponse(BaseModel):
@@ -184,6 +229,8 @@ class ModuleDelegateUserListResponse(BaseModel):
 
 
 class CreateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     """Admin 新增帳號的請求本文（AUT-R20）。
 
     不帶密碼：臨時密碼由伺服器產生並只在建立回應回傳一次（ADM-R15、
@@ -222,12 +269,23 @@ class TemporaryPasswordResetResponse(BaseModel):
 
 
 class UpdateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     """修改帳號資料的請求本文，只更新請求有帶的欄位。
 
     不含 ``company_id``：公司連結由 :class:`CompanyLinkRequest` 的
     獨立端點處理（ADM-R47 把兩者分成不同按鈕）。切換外部協作標記
     必須同時帶 ``confirm_external_transition``（DOM-R73）。
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_legacy_appearance(cls, value: Any) -> Any:
+        """依 AUT-R55 忽略舊管理編輯本文中的偏好欄位。"""
+        if isinstance(value, dict) and "appearance" in value:
+            value = value.copy()
+            value.pop("appearance")
+        return value
 
     username: str | None = None
     email: str | None = None
@@ -248,6 +306,8 @@ class UpdateUserRequest(BaseModel):
 
 
 class CompanyLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     company_id: UUID | None
     department: str | None = None
     location: str | None = None
@@ -255,7 +315,26 @@ class CompanyLinkRequest(BaseModel):
 
 
 class AdminStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     is_admin: bool
+
+
+class ManagementRightsRequest(BaseModel):
+    """設定 people、all_projects 與 templates 三種管理權。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    people: bool
+    all_projects: bool
+    templates: bool
+
+
+class ManagementRightsResponse(BaseModel):
+    """回傳目標人員目前的三種管理權。"""
+
+    user_id: UUID
+    management_rights: ManagementRightsRequest
 
 
 class ActiveStatusRequest(BaseModel):
@@ -278,6 +357,8 @@ class RestoreSelection(BaseModel):
 
 
 class ReactivateRequest(BatchLimitedRequest):
+    """Admin 依停用預覽勾選恢復帳號與允許的項目。"""
+
     restore: RestoreSelection
 
 
@@ -295,6 +376,8 @@ class BatchActiveStatusRequest(BatchLimitedRequest):
 
 
 class BatchUserStatusResponse(BaseModel):
+    """批次啟用或停用帳號後回傳的目標清單。"""
+
     items: list[UserResponse]
 
 
@@ -445,11 +528,37 @@ def _get_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+def _ensure_general_user_target(actor: User, target: User) -> None:
+    """P2 人員管理者不得讀寫系統管理員與內建帳號。"""
+    if target.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    if not can_manage_people_target(actor, target):
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+
+
+def _lock_general_user_target(
+    db: Session,
+    actor: User,
+    target: User,
+    *,
+    company_id: UUID | None = None,
+) -> User:
+    """先鎖定並刷新目標，再依最新管理身分判斷 P2 可見範圍。"""
+    try:
+        target = lock_user_for_mutation(db, target, company_id=company_id)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    _ensure_general_user_target(actor, target)
+    return target
+
+
 def _get_module_permission_target(
     db: Session, user_id: UUID, actor: User
 ) -> User:
     """拒絕委派者讀取或修改 Admin 帳號的模組權限。"""
     target = _get_user(db, user_id)
+    if target.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     if not actor.is_admin and target.is_admin:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     return target
@@ -500,7 +609,7 @@ def _bundle_response(bundle: PermissionBundle) -> PermissionBundleResponse:
     )
 
 
-def _user_error(exc: ValueError) -> APIError:
+def _user_error(exc: Exception) -> APIError:
     """把帳號 Service 的業務例外轉成 API 錯誤，供前端對應專用訊息。
 
     多數回 422 加專用錯誤碼（內建帳號受保護 DOM-R06、最後一位 Admin
@@ -508,6 +617,8 @@ def _user_error(exc: ValueError) -> APIError:
     等）；只有修改帳號名稱的權限不足是 403（DOM-R45）。其餘落入共用
     的驗證失敗。
     """
+    if isinstance(exc, UserNoLongerExistsError):
+        return APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if isinstance(exc, BuiltInAccountModificationError):
         code = ErrorCode.USER_BUILTIN_PROTECTED
     elif isinstance(exc, LastActiveAdminRemovalError):
@@ -524,14 +635,26 @@ def _user_error(exc: ValueError) -> APIError:
         code = ErrorCode.AUTH_PASSWORD_INVALID
     else:
         code = ErrorCode.REQUEST_VALIDATION_FAILED
+    field = getattr(exc, "field", None)
     return APIError(
         code,
         422,
         details=getattr(exc, "details", None),
+        fields=(
+            [
+                {
+                    "path": f"/{field}",
+                    "code": f"field.{getattr(exc, 'code', 'invalid')}",
+                }
+            ]
+            if field is not None
+            else None
+        ),
     )
 
 
-_USER_BUSINESS_ERRORS = (
+_USER_BUSINESS_ERRORS: tuple[type[Exception], ...] = (
+    UserNoLongerExistsError,
     BuiltInAccountModificationError,
     LastActiveAdminRemovalError,
     ExternalBasicFieldModificationError,
@@ -572,6 +695,11 @@ def _serialize_user_page(
                 if user.company_id is not None
                 else None
             ),
+            management_rights={
+                "people": user.can_manage_people,
+                "all_projects": user.can_manage_all_projects,
+                "templates": user.can_manage_templates,
+            },
         )
         for user in users
     ]
@@ -580,28 +708,60 @@ def _serialize_user_page(
 @router.get("", response_model=UserListResponse)
 def list_users(
     q: str | None = Query(default=None, max_length=256),
+    company_id: UUID | None = None,
+    is_active: bool | None = None,
+    without_projects: bool = False,
     cursor: str | None = None,
     limit: int = Query(default=_DEFAULT_PAGE_SIZE, ge=1, le=_MAX_PAGE_SIZE),
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListResponse:
-    """分頁列出帳號，僅 Admin 可呼叫（AUT-R20）。
-
-    ``q`` 比對帳號名稱、中英文姓名、email 與工號；依帳號名稱排序並以
-    cursor 分頁（ADM-R13）。委派者不能用這個端點，改用
-    ``/module-delegate/users``（AUT-R49）。
-    """
-    filters = []
+    """依搜尋、公司與專案狀態分頁列出人員並回傳全量分段筆數。"""
+    actor = get_current_operator(db)
+    base_filters: list[Any] = []
+    base_filters.extend(people_management_user_filters(actor))
+    if company_id is not None:
+        base_filters.append(User.company_id == company_id)
+    if without_projects:
+        base_filters.append(
+            ~select(ProjectMember.id)
+            .where(ProjectMember.user_id == User.id)
+            .exists()
+        )
     query = (q or "").strip()
     if query:
-        filters.append(
+        base_filters.append(
             or_(
                 ilike_contains(User.username, query),
                 ilike_contains(User.name_zh, query),
                 ilike_contains(User.name_en, query),
                 ilike_contains(User.email, query),
                 ilike_contains(User.employee_no, query),
+                select(Company.id)
+                .where(
+                    Company.id == User.company_id,
+                    ilike_contains(Company.name, query),
+                )
+                .exists(),
             )
         )
+    count_row = db.execute(
+        select(
+            func.count(User.id).filter(User.deleted_at.is_(None)).label("all"),
+            func.count(User.id)
+            .filter(User.is_active.is_(True), User.deleted_at.is_(None))
+            .label("active"),
+            func.count(User.id)
+            .filter(User.is_active.is_(False), User.deleted_at.is_(None))
+            .label("inactive"),
+            func.count(User.id)
+            .filter(User.deleted_at.is_not(None))
+            .label("deleted"),
+        ).where(*base_filters)
+    ).one()
+    filters = list(base_filters)
+    filters.append(User.deleted_at.is_(None))
+    if is_active is not None:
+        filters.append(User.is_active.is_(is_active))
     result = page_by_text_key(
         db,
         User,
@@ -612,7 +772,12 @@ def list_users(
         serialize_batch=partial(_serialize_user_page, db),
         filters=filters,
     )
-    return UserListResponse(**result)
+    return UserListResponse(
+        **result,
+        counts={
+            key: int(count_row._mapping[key]) for key in count_row._mapping
+        },
+    )
 
 
 @module_delegate_router.get("", response_model=ModuleDelegateUserListResponse)
@@ -676,13 +841,91 @@ def get_module_delegate_user(
     )
 
 
+@router.get(
+    "/{user_id}/delete-impact",
+    response_model=UserDeleteImpactResponse,
+)
+def get_user_delete_impact(
+    user_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> UserDeleteImpactResponse:
+    """回傳刪除前唯一專案經理與未完成指派影響。"""
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    _ensure_general_user_target(actor, user)
+    return UserDeleteImpactResponse(**user_delete_impact(db, user))
+
+
+@router.delete("/{user_id}", response_model=DeleteUserResponse)
+def remove_user(
+    user_id: UUID,
+    body: DeleteUserRequest,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> DeleteUserResponse:
+    """依名稱確認、停用狀態與工程交接條件永久退場人員。"""
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if user.deleted_at is not None:
+        return DeleteUserResponse(
+            id=user.id,
+            deleted=True,
+            permanently_disabled=True,
+            display_name="已刪除人員",
+            physically_deleted=False,
+        )
+    _ensure_general_user_target(actor, user)
+    if user.id == actor.id:
+        raise APIError(
+            ErrorCode.USER_DELETE_BLOCKED,
+            409,
+            details={"reason": "cannot_delete_self"},
+        )
+    try:
+        physically_deleted = write_call(
+            lambda: delete_user(
+                db,
+                user,
+                confirmed_name=body.confirmation_name,
+            ),
+            error_mapper=management_api_error,
+        )
+    except UserDeletionError as exc:
+        fields = (
+            [{"path": f"/{exc.field}", "code": "field.invalid"}]
+            if exc.field is not None
+            else None
+        )
+        status_code = 422 if exc.field is not None else 409
+        raise APIError(
+            ErrorCode.USER_DELETE_BLOCKED,
+            status_code,
+            details={"reason": exc.reason},
+            fields=fields,
+        ) from exc
+    return DeleteUserResponse(
+        id=user_id,
+        deleted=True,
+        permanently_disabled=True,
+        display_name="已刪除人員",
+        physically_deleted=physically_deleted,
+    )
+
+
 @router.get("/{user_id}", response_model=UserListItemResponse)
 def get_user(
     user_id: UUID,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：單帳號也帶公司名稱，使用同一批次序列化入口防止口徑分歧。"""
-    return _serialize_user_page(db, [_get_user(db, user_id)])[0]
+    actor = get_current_operator(db)
+    user = _get_user(db, user_id)
+    if not actor.is_admin and (user.is_admin or user.is_system):
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return _serialize_user_page(db, [user])[0]
 
 
 def _temporary_password() -> str:
@@ -701,6 +944,9 @@ def add_user(
     帳號、``user.created`` 稽核、Admin 標記與臨時密碼在同一交易寫入
     （ALG-R31、AUT-R36）；回應標 ``no-store``，臨時密碼不留快取。
     """
+    actor = get_current_operator(db)
+    if body.is_admin and not actor.is_admin:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     _check_company_exists(db, body.company_id)
 
     def create_user_and_password() -> tuple[User, str]:
@@ -741,19 +987,30 @@ def add_user(
     )
 
 
-@router.post(
+@admin_lifecycle_router.post(
     "/{user_id}/temporary-password",
     response_model=TemporaryPasswordResetResponse,
 )
 def reset_temporary_password(
     user_id: UUID,
     response: Response,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> TemporaryPasswordResetResponse:
-    """Reset one local account password through AUT-R36 exactly once."""
+    """Reset one local account password through AUT-R36 exactly once.
+
+    僅 Admin 可重設；由路由層 ``require_admin`` 宣告，人員管理者
+    即使通過人員管理權也會得到 403。
+    """
     user = _get_user(db, user_id)
-    # ADM-R13、#414：沿用 router 已驗證的操作者，避免重複授權宣告。
-    if user.id == get_current_operator(db).id:
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if user.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    # ADM-R13、#414：沿用路由層已驗證的操作者，避免重複授權宣告。
+    if user.id == actor.id:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
@@ -782,7 +1039,9 @@ def edit_user(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
+    actor = get_current_operator(db)
     user = _get_user(db, user_id)
+    user = _lock_general_user_target(db, actor, user)
     fields = body.model_dump(exclude_unset=True)
     desired_external = fields.pop("is_external_collaborator", None)
     confirm_external = fields.pop("confirm_external_transition", False)
@@ -840,8 +1099,12 @@ def link_company(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
+    actor = get_current_operator(db)
     user = _get_user(db, user_id)
     fields = body.model_dump(exclude_unset=True)
+    user = _lock_general_user_target(
+        db, actor, user, company_id=body.company_id
+    )
     _check_company_exists(db, body.company_id)
     if user.is_system and body.company_id != user.company_id:
         raise APIError(ErrorCode.USER_BUILTIN_PROTECTED, 422)
@@ -855,14 +1118,26 @@ def link_company(
         raise _user_error(exc) from exc
 
 
-@router.put("/{user_id}/admin", response_model=UserListItemResponse)
+@admin_lifecycle_router.put(
+    "/{user_id}/admin", response_model=UserListItemResponse
+)
 def change_admin_status(
     user_id: UUID,
     body: AdminStatusRequest,
+    _actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
-    """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
+    """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。
+
+    僅 Admin 可變更管理員身分，由路由層 ``require_admin`` 宣告。
+    """
     user = _get_user(db, user_id)
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if user.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     if user.is_admin == body.is_admin:
         return _serialize_user_page(db, [user])[0]
 
@@ -887,7 +1162,17 @@ def change_active_status(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
+    actor = get_current_operator(db)
     user = _get_user(db, user_id)
+    user = _lock_general_user_target(db, actor, user)
+    # ADM-R13、#414：與批次、刪除一致，不能停用自己；內建帳號另由
+    # Service 的內建保護回 user.builtin_protected，故不在此攔截。
+    if not body.is_active and user.id == actor.id and not user.is_system:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=["不能停用自己的帳號。"],
+        )
 
     def update_active_status() -> User:
         updated_user = set_is_active(db, user, body.is_active)
@@ -913,6 +1198,11 @@ def batch_change_active_status(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> BatchUserStatusResponse:
     """Apply one account status to a batch in one transaction (ADM-R13)."""
+    actor = get_current_operator(db)
+    # 重新啟用僅限系統管理員（intents 07）；先擋，避免人員管理者
+    # 走到鎖定與預檢後由 Service 層丟出未映射的 PermissionError。
+    if body.is_active and not actor.is_admin:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     ids = body.user_ids
     require_batch_size(len(ids))
     # ADM-R13、#414：整批預檢，不能先停用其他人再發現選到了自己。
@@ -935,6 +1225,12 @@ def batch_change_active_status(
         )
     )
     if {user.id for user in targets} != set(ids):
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    targets = [
+        _lock_general_user_target(db, actor, user)
+        for user in sorted(targets, key=lambda row: row.id)
+    ]
+    if not body.is_active and any(not user.is_active for user in targets):
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
 
     restore_by_user = {item.user_id: item.restore for item in body.restore}
@@ -974,16 +1270,19 @@ def batch_change_active_status(
         ) from exc
 
 
-@router.get("/{user_id}/deactivation-check")
+@admin_lifecycle_router.get("/{user_id}/deactivation-check")
 def get_deactivation_check(
     user_id: UUID,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, Any]:
     """列出停用此帳號後會失去啟用管理者的專案（DOM-R67）。
 
-    僅 Admin 可呼叫；帳號不存在時回傳 404。停用帳號不會列出警示專案。
+    僅 Admin 可讀取專案名稱；帳號不存在時回傳 404。停用帳號不會
+    列出警示專案。
     """
     user = _get_user(db, user_id)
+    _ensure_general_user_target(actor, user)
     projects = deactivation_check(db, user)
     return {
         "user_id": user.id,
@@ -998,32 +1297,39 @@ def get_deactivation_check(
     }
 
 
-@router.get("/{user_id}/reactivation-preview")
+@admin_lifecycle_router.get("/{user_id}/reactivation-preview")
 def get_reactivation_preview(
     user_id: UUID,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, Any]:
     """預覽停用帳號現有且可由 Admin 選擇恢復的項目（DOM-R67）。
 
-    僅 Admin 可呼叫；帳號不存在或仍啟用時分別回傳 404、422。
+    僅 Admin 可讀取帳號關係與任務名稱；帳號不存在或仍啟用時分別
+    回傳 404、422。
     """
     user = _get_user(db, user_id)
+    _ensure_general_user_target(actor, user)
     if user.is_active:
         raise APIError(ErrorCode.USER_REACTIVATION_REQUIRED, 422)
     return reactivation_preview(db, user)
 
 
-@router.post("/{user_id}:reactivate", response_model=UserResponse)
+@admin_lifecycle_router.post(
+    "/{user_id}:reactivate", response_model=UserResponse
+)
 def restore_user(
     user_id: UUID,
     body: ReactivateRequest,
+    actor: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> User:
     """依 Admin 選取的預覽項目重新啟用帳號（DOM-R67）。
 
     僅 Admin 可呼叫；不存在的帳號回傳 404，到期帳號或無效選項回傳 422。
     """
-    _get_user(db, user_id)
+    target = _get_user(db, user_id)
+    _ensure_general_user_target(actor, target)
     try:
         return write_call(
             lambda: reactivate_user(
@@ -1105,6 +1411,77 @@ def _serialize_external_users(
         }
         for user in users
     ]
+
+
+@management_rights_router.get(
+    "/{user_id}/management-rights",
+    response_model=ManagementRightsResponse,
+)
+def get_management_rights(
+    user_id: UUID,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ManagementRightsResponse:
+    """回傳三種彼此獨立的全域管理權（ADM-R61）。"""
+    user = _get_user(db, user_id)
+    if user.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    return ManagementRightsResponse(
+        user_id=user.id,
+        management_rights=ManagementRightsRequest(
+            people=user.can_manage_people,
+            all_projects=user.can_manage_all_projects,
+            templates=user.can_manage_templates,
+        ),
+    )
+
+
+@management_rights_router.put(
+    "/{user_id}/management-rights",
+    response_model=ManagementRightsResponse,
+)
+def put_management_rights(
+    user_id: UUID,
+    body: ManagementRightsRequest,
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> ManagementRightsResponse:
+    """一次更新三種管理權，只對實際變更寫入稽核。"""
+    user = _get_user(db, user_id)
+    try:
+        user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    if user.deleted_at is not None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    before = [
+        name
+        for name, enabled in (
+            ("people", user.can_manage_people),
+            ("all_projects", user.can_manage_all_projects),
+            ("templates", user.can_manage_templates),
+        )
+        if enabled
+    ]
+    after = [name for name, enabled in body.model_dump().items() if enabled]
+    if before != after:
+
+        def update_rights() -> None:
+            user.can_manage_people = body.people
+            user.can_manage_all_projects = body.all_projects
+            user.can_manage_templates = body.templates
+            user.updated_by = get_current_operator(db).id
+            record_audit_event(
+                db,
+                "user.management_right_changed",
+                entity_id=user.id,
+                before={"management_rights": before},
+                after={"management_rights": after},
+            )
+
+        write_call(update_rights, error_mapper=management_api_error)
+    return ManagementRightsResponse(
+        user_id=user.id,
+        management_rights=body,
+    )
 
 
 @module_permission_router.get(

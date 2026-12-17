@@ -1,10 +1,11 @@
+import { Notice } from '../ui/Notice'
 // 支援頁區塊 ①：先找你們公司的窗口（SUP-R07、R08）。
 //
 // 資料來自公開的 profile 端點，只靠它自己；② ③ 不依賴這支 API。
 // 設定檔內容一律純文字渲染，電話與 Email 的連結只由通過驗證的值
 // 組成（SUP-R12）。
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import type { DeploymentContact } from '../deployment/api'
@@ -19,7 +20,9 @@ function ContactCard({
   contact,
   copyState,
   onCopy,
+  requestKey,
 }: {
+  requestKey: unknown
   contact: DeploymentContact
   copyState: 'idle' | 'copied' | 'failed'
   onCopy: (email: string, emailElement: HTMLElement | null) => void
@@ -83,7 +86,7 @@ function ContactCard({
                   複製
                 </button>
               </span>
-              <span
+              <Notice
                 className={`support-feedback ${
                   copyState === 'copied'
                     ? 'notice-success'
@@ -91,14 +94,16 @@ function ContactCard({
                       ? 'notice-error'
                       : ''
                 }`}
-                role="status"
+                autoReveal={copyState !== 'idle'}
+                variant={copyState === 'failed' ? 'error' : 'success'}
+                requestKey={requestKey}
               >
                 {copyState === 'copied'
                   ? '已複製'
                   : copyState === 'failed'
                     ? '無法自動複製，請長按信箱文字手動選取'
                     : ''}
-              </span>
+              </Notice>
             </dd>
           </>
         ) : null}
@@ -141,10 +146,34 @@ export default function ContactSection({
   onReport: () => void
 }) {
   const location = useLocation()
+  const [manualRetry, setManualRetry] = useState(0)
+  const manualPending = useRef('')
+  const [manualReveal, setManualReveal] = useState(false)
+  const [retryRoute, setRetryRoute] = useState(location.key)
+  if (retryRoute !== location.key) {
+    setRetryRoute(location.key)
+    setManualReveal(false)
+  }
+  useEffect(() => {
+    // 外部 loading 若不是本次重試，就清除前次請求的揭露資格。
+    if (state.status === 'loading' || manualPending.current === location.key) {
+      setManualReveal(manualPending.current === location.key)
+      manualPending.current = ''
+    } else if (state.status === 'ready') setManualReveal(false)
+  }, [state, location.key])
+  useEffect(() => {
+    manualPending.current = ''
+  }, [location.key])
+  const fallbackSelection = useRef<HTMLElement | null>(null)
   const [copied, setCopied] = useState<{
     index: number
     ok: boolean
   } | null>(null)
+
+  useEffect(() => {
+    // UDS-R18 的錯誤聚焦後仍保留 SUP-R10 的手動複製反白。
+    if (copied && !copied.ok) selectElementText(fallbackSelection.current)
+  }, [copied])
 
   const adminLink =
     isAdmin && hasAdminManual ? (
@@ -161,12 +190,25 @@ export default function ContactSection({
     body = <p className="support-muted">載入窗口資料中…</p>
   } else if (state.status === 'error') {
     body = (
-      <div className="support-empty" role="status">
+      <Notice
+        variant="error"
+        className="support-empty"
+        autoReveal={manualReveal}
+        requestKey={manualRetry}
+      >
         <p>暫時無法載入聯絡窗口資料。</p>
-        <button className="btn" onClick={onRetry} type="button">
+        <button
+          className="btn"
+          onClick={() => {
+            manualPending.current = location.key
+            setManualRetry((value) => value + 1)
+            onRetry()
+          }}
+          type="button"
+        >
           重新載入
         </button>
-      </div>
+      </Notice>
     )
   } else if (state.profile.support.contacts.length === 0) {
     body = (
@@ -195,6 +237,7 @@ export default function ContactSection({
           {contacts.map((contact, index) => (
             <ContactCard
               contact={contact}
+              requestKey={copied}
               copyState={
                 copied?.index === index
                   ? copied.ok
@@ -206,7 +249,7 @@ export default function ContactSection({
               key={index}
               onCopy={async (email, element) => {
                 const ok = await copyText(email)
-                if (!ok) selectElementText(element)
+                fallbackSelection.current = element
                 setCopied({ index, ok })
               }}
             />

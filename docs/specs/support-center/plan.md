@@ -26,7 +26,12 @@
 | T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼自助方案見 #966（目前採方案 A，手冊與畫面文案不預告） | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
 | T15 | 第三方開源授權：`scripts/licenses.py` 產生清單、`make licenses`／`check-licenses`（併入 `make check`）、支援頁底部的「開源授權」區（收合、展開才載入、搜尋、全文收合）；LGPL 套件的額外聲明；系統套件另案 | `scripts/licenses.py`、`scripts/licenses-extra.json`、`backend/tests/test_licenses_script.py`、`Makefile`、`frontend/.prettierignore`、`frontend/src/support/licenses/`、`frontend/src/support/SupportPage.tsx`、`frontend/src/support/SupportPage.test.tsx`、`frontend/src/support/support.css` | T5 | SUP-AC37 | #994 |
+| SUP-AC38 | `WelcomePage.test.tsx`（有窗口、tel 有無、焦點移動、只請求 profile 端點） |
+| SUP-AC39 | `WelcomePage.test.tsx`（通用模式、profile 500 與重新載入、載入中、非法值純文字） |
+| SUP-AC40 | `WelcomePage.test.tsx`（Logo 有名稱、只有 Logo、載入失敗、資源連結）；真瀏覽器 1280／375 × 淺深 × 有無窗口共 8 張截圖 |
 | T16 | 手冊桌機左右目錄 sticky、本頁目錄目前段落標示與錨點焦點；短文末捲到底時標示最後可見段落；手機維持摺疊、減少動態效果時不平滑捲動 | `frontend/src/support/manual/ManualPages.tsx`、`frontend/src/support/manual/ManualBlocks.tsx`、`frontend/src/support/manual/manual.css`（來源）；`frontend/src/support/manual/ManualPages.test.tsx`、`frontend/src/support/manual/manual.styles.test.ts`（測試）；`docs/specs/support-center/spec.md` | T6；[#1046 內文負責人指示](https://github.com/speko-tw/inspect-flow/issues/1046) | SUP-AC36（SUP-R43、SUP-R45） | #1046 |
+| T17 | 試用手冊修正：手機目錄開合提示與狀態同步、表格列卡欄名語意、提示框，以及報告返回入口、導覽與角色頁籤文案 | `frontend/src/support/manual/`、對應 `frontend/src/support/content/`、本規格 | T6；#1156 範圍 | SUP-AC20、SUP-AC21、SUP-AC36；375／1280 × 淺深色 Chrome／WebKit | #1156 |
+| T18 | 無權限歡迎頁：識別區、白話指引、窗口卡（讀 profile 同一份資料）、資源連結；手冊與 Q&A 同步 | `frontend/src/auth/WelcomePage.tsx`、`frontend/src/auth/WelcomePage.css`、`frontend/src/auth/WelcomePage.test.tsx`、`frontend/src/support/content/` | T4 | SUP-AC38～AC40 | #1155 |
 
 - 每個任務原則上一個 PR 就能完成，並能單獨驗收；T12 依 #977／#1089 按 R1～R5 拆成多個可獨立驗收的 PR。
 - 每個任務至少對應一條 AC；每條 AC 至少被一個任務涵蓋。T7～T13 的共同驗收是：新增的頁面符合版型與建置檢查，且「對應 route 的『這一頁的說明』可從支援頁到達」。

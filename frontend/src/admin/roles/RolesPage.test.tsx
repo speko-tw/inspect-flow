@@ -84,6 +84,7 @@ const currentUser: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -95,6 +96,13 @@ const currentUser: CurrentUser = {
   can_create_project: true,
   has_project_access: true,
   is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 function RoleNavigation() {
@@ -293,7 +301,7 @@ describe('角色表單未儲存導覽防護', () => {
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
     expect(
-      await screen.findByRole('heading', { name: '公司管理' }),
+      await screen.findByRole('heading', { name: '人員與公司' }),
     ).toBeInTheDocument()
   })
 

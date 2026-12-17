@@ -36,12 +36,25 @@ Out of scope: raw SQL issued through ``text()`` bypasses the ORM
 column type entirely and is not covered by DOM-R31 here.
 """
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, Index, String, Text, Uuid, func, true
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    false,
+    func,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
-from app.db.base import TimestampedBase
+from app.db.base import TimestampedBase, UTCDateTime
 from app.models._audit import AuditMixin
 from app.models._bounded_string import BoundedString, validate_nullable
 
@@ -136,6 +149,12 @@ class Company(AuditMixin, TimestampedBase):
         Boolean, nullable=False, default=True, server_default=true()
     )
 
+    # DOM-R75：永久退場公司仍供工程歷史及報告快照追溯。
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    has_ever_been_referenced: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+
     # DOM-R80：報告資料皆可留空，Logo 位元組放在共用儲存區。
     report_name: Mapped[str | None] = mapped_column(
         _profile_type("report_name")
@@ -164,6 +183,10 @@ class Company(AuditMixin, TimestampedBase):
     work_scope: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
+        CheckConstraint(
+            "deleted_at IS NULL OR NOT is_active",
+            name="deleted_company_inactive",
+        ),
         # DOM-R49: case-insensitive uniqueness on ``name``, without
         # normalizing the stored value -- see this module's
         # docstring.
@@ -192,3 +215,37 @@ class Company(AuditMixin, TimestampedBase):
         value = value.strip()
         _check_name(value)
         return value
+
+
+class CompanyIdentifierReservation(TimestampedBase):
+    """DOM-AC104：跨使用中與退場公司保留識別值，避免並行重用。"""
+
+    __tablename__ = "company_identifier_reservations"
+
+    company_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    vendor_code: Mapped[str | None] = mapped_column(String(32))
+    retired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", name="uq_company_identifier_reservations_company"
+        ),
+        Index(
+            "ix_company_reservation_name_lower",
+            func.lower(name),
+            unique=True,
+        ),
+        Index(
+            "ix_company_reservation_vendor_lower",
+            func.lower(vendor_code),
+            unique=True,
+            postgresql_where=vendor_code.is_not(None),
+            sqlite_where=vendor_code.is_not(None),
+        ),
+    )
+
+
+# 舊名稱只供本票既有程式與測試遷移期間相容；資料表採完整 reservation 語意。

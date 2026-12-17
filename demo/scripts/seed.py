@@ -135,7 +135,7 @@ def build_template_points(spec: list[dict]) -> list[dict]:
                     measurement_field_client_id=client_id,
                 )
         text = None
-        if point.get("text_standard"):
+        if point.get("text_standard") and numeric is None:
             text = {"text": point["text_standard"]}
         points.append(
             {
@@ -195,9 +195,117 @@ def create_accounts(
                 "PUT",
                 f"/users/{user_id}/module-delegations/{module}",
             )
+        rights = account.get("management_rights")
+        if rights:
+            admin.call(
+                "PUT",
+                f"/users/{user_id}/management-rights",
+                rights,
+            )
         credentials = account["username"], account["password"]
         sessions[account["key"]] = login(base, *credentials)
+        if account.get("is_active") is False:
+            admin.call(
+                "PUT",
+                f"/users/{user_id}/active",
+                {"is_active": False},
+            )
+            sessions.pop(account["key"], None)
     return users, sessions
+
+
+def create_deleted_people(
+    admin: Api, data: dict, users: dict, projects: dict
+) -> None:
+    """退場已加入示範專案的人員並核對歷史關係與個資清除。"""
+    for person in data.get("deleted_people", []):
+        # 保留前面建立且已加入專案的帳號，讓歷史關聯指向同一人。
+        user_id = users[person["key"]]
+        project_id = projects[person["project_key"]]
+        before = admin.call("GET", f"/users/{user_id}")
+        members_before = admin.call(
+            "GET", f"/projects/{project_id}/members"
+        )
+        history_before = [
+            item
+            for item in members_before
+            if item["user_id"] == user_id
+        ]
+        if before["name_zh"] != person["name"] or len(history_before) != 1:
+            raise RuntimeError("待退場人員的示範專案歷史關係不完整")
+
+        admin.call(
+            "PUT", f"/users/{user_id}/active", {"is_active": False}
+        )
+        deleted = admin.call(
+            "DELETE",
+            f"/users/{user_id}",
+            {"confirmation_name": person["username"]},
+            ok=(200,),
+        )
+        if deleted != {
+            "id": user_id,
+            "deleted": True,
+            "permanently_disabled": True,
+            "display_name": "已刪除人員",
+            "physically_deleted": False,
+        }:
+            raise RuntimeError("示範人員未以原 ID 永久退場")
+
+        retired = admin.call("GET", f"/users/{user_id}")
+        directory = admin.call("GET", "/users?limit=100")
+        private_fields = (
+            "email",
+            "name_en",
+            "company_id",
+            "company_name",
+            "department",
+            "location",
+            "employee_no",
+            "extension_1",
+            "extension_2",
+            "mobile",
+            "line_id",
+            "wechat_id",
+            "responsibilities",
+            "account_expires_on",
+        )
+        # 遮罩姓名由上方獨立比對；不可同時要求它為 None。
+        if (
+            retired["id"] != user_id
+            or not retired["deleted_at"]
+            or retired["is_active"]
+            or retired["name_zh"] != deleted["display_name"]
+            or any(retired[field] is not None for field in private_fields)
+            or person["name"] in json.dumps(retired, ensure_ascii=False)
+            or any(item["id"] == user_id for item in directory["items"])
+            or any(
+                item["name_zh"] == person["name"]
+                for item in directory["items"]
+            )
+        ):
+            raise RuntimeError("已退場人員仍可由人員清單讀取或含個資")
+
+        members_after = admin.call(
+            "GET", f"/projects/{project_id}/members"
+        )
+        history_after = [
+            item for item in members_after if item["user_id"] == user_id
+        ]
+        if (
+            len(members_after) != len(members_before)
+            or len(history_after) != 1
+        ):
+            raise RuntimeError("人員退場時變更了既有專案成員紀錄")
+        prior, current = history_before[0], history_after[0]
+        if (
+            current["id"] != prior["id"]
+            or current["role_ids"] != prior["role_ids"]
+            or current["role_names"] != prior["role_names"]
+            or current["name_zh"] != deleted["display_name"]
+            or person["name"] in json.dumps(current, ensure_ascii=False)
+        ):
+            raise RuntimeError("已退場人員的專案角色歷史遭到改寫")
 
 
 def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
@@ -253,7 +361,7 @@ def create_task(
         f"/inspection-plans/{plan_id}/tasks",
         {
             "name": task["name"],
-            "item_ids": [item_id],
+            "item_ids": task.get("item_ids", [item_id]),
             "zone_id": zone_id,
             "location_text": task["location"],
             "suggested_assignee_id": users.get(task["assignee"]),
@@ -261,6 +369,8 @@ def create_task(
     )
     task_id = created["id"]
     desired = task["status"]
+    if task.get("defer_status"):
+        return task_id
     if desired != "DRAFT":
         api.call("POST", f"/inspection-tasks/{task_id}:dispatch")
     if desired in {"IN_PROGRESS", "COMPLETED"}:
@@ -273,6 +383,49 @@ def create_task(
             {"reason": "示範資料中的取消狀態"},
         )
     return task_id
+
+
+def set_task_status(
+    office: Api, task_id: str, task: dict, sessions: dict
+) -> None:
+    """在同一計畫的任務都建立後，才派出或完成指定任務。"""
+    desired = task["status"]
+    if desired == "DRAFT":
+        return
+    office.call("POST", f"/inspection-tasks/{task_id}:dispatch")
+    if desired == "PENDING":
+        return
+    if desired == "CANCELLED":
+        office.call(
+            "POST",
+            f"/inspection-tasks/{task_id}:cancel",
+            {"reason": "示範資料中的取消狀態"},
+        )
+        return
+    field = sessions[task["assignee"]]
+    field.call("POST", f"/inspection-tasks/{task_id}:start")
+
+
+def create_project_items(
+    office: Api, project_id: str, specs: list[dict]
+) -> dict:
+    """直接建立 DEMO-C 項目；系統分類與階段留在項目名稱及說明。"""
+    result = {}
+    for spec in specs:
+        points = build_template_points(spec["points"])
+        created = office.call(
+            "POST",
+            f"/projects/{project_id}/inspection-items",
+            {
+                "title": spec["title"],
+                "instruction": (
+                    f"工程系統：{spec['system']}。階段：{spec['stage']}。"
+                ),
+                "inspection_points": points,
+            },
+        )
+        result[spec["code"]] = created["id"]
+    return result
 
 
 def upload_overview_photo(
@@ -325,7 +478,10 @@ def complete_task(
     task_id: str,
     scenario: str = "pass",
     proxy_member_name: str | None = None,
+    proxy_external_name: str | None = None,
     overview_photo: bool = False,
+    measurement_values: dict | None = None,
+    photo_caption: str | None = None,
 ) -> list[tuple[dict, dict]]:
     """依現行 API 建立結果與足量照片後完成任務。
 
@@ -338,6 +494,7 @@ def complete_task(
     evidence = api.call("GET", f"/field/inspection-tasks/{task_id}/evidence")
     saved_results = []
     evidence_by_item = {row["item_id"]: row for row in evidence["items"]}
+    measurement_values = measurement_values or {}
     for item in results["items"]:
         for index, point in enumerate(item["points"]):
             outcome = scenario if index == 0 else "pass"
@@ -366,6 +523,7 @@ def complete_task(
                     value = "1.5"
                     if field["field_type"] == "text":
                         value = "DEMO-01"
+                    value = measurement_values.get(field["name"], value)
                     measurement = {"field_id": field["id"]}
                     measurement["value"] = value
                     measurements.append(measurement)
@@ -393,50 +551,69 @@ def complete_task(
                     "points": point_records,
                 },
                 index,
-                caption=f"DEMO 完成查核佐證 {index + 1:02d}",
+                caption=(
+                    photo_caption or f"DEMO 完成查核佐證 {index + 1:02d}"
+                ),
             )
         if overview_photo:
             upload_overview_photo(
                 api, task_id, item["item_id"], "DEMO 現場整體概況"
             )
     complete_body = None
-    if proxy_member_name:
-        # 代登必須指明實際檢查人身分；成員的 id 只能從候選清單取得，
-        # 與現場畫面的選單同一條路，不在 seed 內猜 id。
-        candidates = api.call(
-            "GET", f"/inspection-tasks/{task_id}/inspector-candidates"
-        )["items"]
-        member = next(
-            row for row in candidates if row["name"] == proxy_member_name
-        )
-        complete_body = {
-            "proxy_entry": True,
-            "actual_inspector_identity_type": "PROJECT_MEMBER",
-            "actual_inspector_project_member_id": member["project_member_id"],
-        }
+    if proxy_member_name or proxy_external_name:
+        if proxy_external_name:
+            complete_body = {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "EXTERNAL",
+                "actual_inspector": proxy_external_name,
+            }
+        else:
+            # 代登必須指明實際檢查人身分；成員的 id 只能從候選清單取得，
+            # 與現場畫面的選單同一條路，不在 seed 內猜 id。
+            candidates = api.call(
+                "GET", f"/inspection-tasks/{task_id}/inspector-candidates"
+            )["items"]
+            member = next(
+                row for row in candidates if row["name"] == proxy_member_name
+            )
+            complete_body = {
+                "proxy_entry": True,
+                "actual_inspector_identity_type": "PROJECT_MEMBER",
+                "actual_inspector_project_member_id": member[
+                    "project_member_id"
+                ],
+            }
     api.call("POST", f"/inspection-tasks/{task_id}:complete", complete_body)
     return saved_results
 
 
-def add_follow_up(office: Api, task_id: str, point_id: str, photos) -> None:
+def add_follow_up(
+    office: Api,
+    task_id: str,
+    point_id: str,
+    photos,
+    *,
+    include_not_improved: bool = True,
+) -> None:
     """建立改善中與附照片的已改善兩筆歷程。"""
     path = f"/inspection-tasks/{task_id}/results/{point_id}"
-    office.call(
-        "POST",
-        f"{path}/follow-ups",
-        {
-            "outcome": "NOT_IMPROVED",
-            "note": "DEMO 改善中：已安排更換固定件。",
-            "photo_ids": [],
-        },
-    )
+    if include_not_improved:
+        office.call(
+            "POST",
+            f"{path}/follow-ups",
+            {
+                "outcome": "NOT_IMPROVED",
+                "note": "DEMO 改善中：已安排調整。",
+                "photo_ids": [],
+            },
+        )
     photo = photos.upload_follow_up_photo(office, task_id, point_id)
     office.call(
         "POST",
         f"{path}/follow-ups",
         {
             "outcome": "IMPROVED",
-            "note": "DEMO 已改善：完成更換並複查。",
+            "note": "DEMO 已改善：完成調整並複查。",
             "photo_ids": [photo["id"]],
         },
     )
@@ -472,6 +649,20 @@ def seed(base: str, code: str) -> dict:
             {"work_scope": work_scope},
         )
     users, sessions = create_accounts(base, admin, company["id"], data)
+    deleted_people = data.get("deleted_people", [])
+    for person in deleted_people:
+        created = admin.call(
+            "POST",
+            "/users",
+            {
+                "username": person["username"],
+                "email": person["username"] + "@example.com",
+                "name_zh": person["name"],
+                "company_id": company["id"],
+                "is_external_collaborator": False,
+            },
+        )
+        users[person["key"]] = created["id"]
     account_names = {}
     for account in data["accounts"]:
         account_names[account["key"]] = account["name"]
@@ -507,41 +698,100 @@ def seed(base: str, code: str) -> dict:
                     "role_ids": [role_ids[role_key]],
                 },
             )
-        office.call(
-            "POST",
-            f"/projects/{project_id}/inspection-items:apply-template",
-            {"system_id": template_ids["system_id"]},
-        )
-        item_path = f"/projects/{project_id}/inspection-items"
-        items = office.call("GET", item_path)["items"]
-        item_ids = {item["title"]: item["id"] for item in items}
-        project_items[project["key"]] = item_ids
-        zones = {}
-        for task in project["tasks"]:
-            name = task["zone"]
-            if name not in zones:
-                zone = office.call(
-                    "POST", f"/projects/{project_id}/zones", {"name": name}
+        for person in deleted_people:
+            if person.get("project_key") == project["key"]:
+                office.call(
+                    "POST",
+                    f"/projects/{project_id}/members",
+                    {
+                        "user_id": users[person["key"]],
+                        "role_ids": [role_ids[person["role_key"]]],
+                    },
                 )
-                zones[name] = zone["id"]
-        plan = office.call(
-            "POST",
-            f"/projects/{project_id}/inspection-plans",
-            {"name": f"{project['name']}查核計畫"},
-        )
-        for task in project["tasks"]:
-            task_id = create_task(
-                office,
-                plan["id"],
-                item_ids[task["item"]],
-                zones[task["zone"]],
-                task,
-                users,
-                sessions,
+        if project.get("inspection_items"):
+            item_ids = create_project_items(
+                office, project_id, project["inspection_items"]
             )
-            key = f"{project['key']}_{task['key']}"
-            tasks[key] = task_id
-            task_specs[key] = {**task, "project_key": project["key"]}
+        else:
+            office.call(
+                "POST",
+                f"/projects/{project_id}/inspection-items:apply-template",
+                {"system_id": template_ids["system_id"]},
+            )
+            item_path = f"/projects/{project_id}/inspection-items"
+            items = office.call("GET", item_path)["items"]
+            item_ids = {item["title"]: item["id"] for item in items}
+        project_items[project["key"]] = item_ids
+        zone_names = project.get("zones")
+        if zone_names is None:
+            zone_names = list(
+                dict.fromkeys(task["zone"] for task in project["tasks"])
+            )
+        zones = {}
+        for name in zone_names:
+            zone = office.call(
+                "POST", f"/projects/{project_id}/zones", {"name": name}
+            )
+            zones[name] = zone["id"]
+        if project.get("plans"):
+            deferred = []
+            for plan_spec in project["plans"]:
+                plan = office.call(
+                    "POST",
+                    f"/projects/{project_id}/inspection-plans",
+                    {
+                        "name": plan_spec["name"],
+                        "planned_completion_date": plan_spec[
+                            "planned_completion_date"
+                        ],
+                    },
+                )
+                for task in plan_spec["tasks"]:
+                    codes = task.get("items")
+                    if codes is None:
+                        codes = [task["item"]]
+                    task_data = {
+                        **task,
+                        "item_ids": [item_ids[code] for code in codes],
+                        "defer_status": True,
+                    }
+                    task_id = create_task(
+                        office,
+                        plan["id"],
+                        task_data["item_ids"][0],
+                        zones[task["zone"]],
+                        task_data,
+                        users,
+                        sessions,
+                    )
+                    key = f"{project['key']}_{task['key']}"
+                    tasks[key] = task_id
+                    task_specs[key] = {
+                        **task,
+                        "project_key": project["key"],
+                    }
+                    deferred.append((task_id, task))
+            for task_id, task in deferred:
+                set_task_status(office, task_id, task, sessions)
+        else:
+            plan = office.call(
+                "POST",
+                f"/projects/{project_id}/inspection-plans",
+                {"name": f"{project['name']}查核計畫"},
+            )
+            for task in project["tasks"]:
+                task_id = create_task(
+                    office,
+                    plan["id"],
+                    item_ids[task["item"]],
+                    zones[task["zone"]],
+                    task,
+                    users,
+                    sessions,
+                )
+                key = f"{project['key']}_{task['key']}"
+                tasks[key] = task_id
+                task_specs[key] = {**task, "project_key": project["key"]}
     photos = evidence_photos.seed_photos(sessions, tasks)
     completed_records = {}
     for key, task in task_specs.items():
@@ -552,7 +802,10 @@ def seed(base: str, code: str) -> dict:
             tasks[key],
             task.get("scenario", "pass"),
             account_names.get(task.get("proxy_member", "")),
+            task.get("proxy_external_name"),
             task.get("overview_photo", False),
+            task.get("measurement_values"),
+            task.get("photo_caption"),
         )
         completed_records[key] = records
         office_results = sessions["office"].call(
@@ -615,6 +868,7 @@ def seed(base: str, code: str) -> dict:
                 tasks[key],
                 point["point_id"],
                 evidence_photos,
+                include_not_improved=(task["project_key"] != "C"),
             )
             history = sessions["office"].call(
                 "GET",
@@ -622,8 +876,13 @@ def seed(base: str, code: str) -> dict:
                 f"{point['point_id']}/follow-ups",
             )["items"]
             history_outcomes = [record["outcome"] for record in history]
-            expected_outcomes = ["NOT_IMPROVED", "IMPROVED"]
-            has_follow_up_photo = len(history[1]["photos"]) == 1
+            expected_outcomes = (
+                ["NOT_IMPROVED", "IMPROVED"]
+                if task["project_key"] != "C"
+                else ["IMPROVED"]
+            )
+            follow_up_record = history[-1]
+            has_follow_up_photo = len(follow_up_record["photos"]) == 1
             history_matches = history_outcomes == expected_outcomes
             if not history_matches or not has_follow_up_photo:
                 raise RuntimeError("改善複查示範必須含歷程與照片")
@@ -668,6 +927,7 @@ def seed(base: str, code: str) -> dict:
         raise RuntimeError("示範 Dashboard 狀態數字與 seed 情境不一致")
     if not any(item["name_zh"] == "吳怡君" for item in engineers["items"]):
         raise RuntimeError("示範 Dashboard 必須列出現場工作量")
+    create_deleted_people(admin_view, data, users, projects)
     return {
         "company_id": company["id"],
         "users": users,

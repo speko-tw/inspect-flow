@@ -542,6 +542,9 @@ describe('planning management page', () => {
         name: /橋梁外牆複查/,
       })
       await expectNotice('已派出任務，現場可以查看了。')
+      await waitFor(() =>
+        expect(screen.getByText('已派出任務，現場可以查看了。')).toHaveFocus(),
+      )
 
       const refreshedTask = screen
         .getByRole('heading', {
@@ -1665,7 +1668,7 @@ describe('planning management page', () => {
       expect(returnLink).toBeVisible()
       await waitFor(() =>
         expect(
-          screen.getByRole('heading', { name: /混凝土外觀/ }),
+          screen.getByText('已新增草稿查核任務，派出後現場才看得到。'),
         ).toHaveFocus(),
       )
       await click(screen.getByRole('link', { name: '返回計畫詳情' }))

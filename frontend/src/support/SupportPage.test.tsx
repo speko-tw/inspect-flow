@@ -1,3 +1,5 @@
+import ContactSection from './ContactSection'
+import type { DeploymentProfileState } from '../deployment/useDeploymentProfile'
 // 支援頁（SUP-AC01～AC06、AC10）：路由與身分、三區塊、窗口卡與空狀態、
 // 失敗重試、惡意字串。寄信工具另見 ReportSection.test.tsx。
 
@@ -253,9 +255,10 @@ describe('SUP-AC05：區塊與窗口卡', () => {
     await act(async () => {
       fireEvent.click(within(second).getByRole('button', { name: '複製' }))
     })
-    expect(within(second).getByRole('status')).toHaveTextContent(
+    expect(within(second).getByRole('alert')).toHaveTextContent(
       '無法自動複製，請長按信箱文字手動選取',
     )
+    expect(within(second).getByRole('alert')).toHaveFocus()
     expect(window.getSelection()?.toString()).toBe('site-office@example.test')
   })
 })
@@ -406,4 +409,45 @@ describe('SUP-AC10：設定檔內容是不可信輸入', () => {
       )
     }
   })
+})
+
+it('窗口初載失敗不搶焦點，主動重試同文失敗每次都聚焦', async () => {
+  stubSupportBackend({ profile: 'server-error' })
+  await renderAt('/support')
+  expect(
+    (await screen.findByText('暫時無法載入聯絡窗口資料。')).closest(
+      '[role="alert"]',
+    ),
+  ).not.toHaveFocus()
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    })
+    expect(screen.getByRole('alert')).toHaveFocus()
+  }
+})
+
+it('窗口手動失敗後的外部背景 loading 不沿用手動資格', () => {
+  const viewFor = (state: DeploymentProfileState) => (
+    <DataMemoryRouter>
+      <button>其他操作</button>
+      <ContactSection
+        state={state}
+        onRetry={vi.fn()}
+        isAdmin={false}
+        hasAdminManual={false}
+        onReport={vi.fn()}
+      />
+    </DataMemoryRouter>
+  )
+  const view = render(viewFor({ status: 'error' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  view.rerender(viewFor({ status: 'loading' }))
+  view.rerender(viewFor({ status: 'error' }))
+  expect(screen.getByRole('alert')).toHaveFocus()
+  const other = screen.getByRole('button', { name: '其他操作' })
+  other.focus()
+  view.rerender(viewFor({ status: 'loading' }))
+  view.rerender(viewFor({ status: 'error' }))
+  expect(other).toHaveFocus()
 })

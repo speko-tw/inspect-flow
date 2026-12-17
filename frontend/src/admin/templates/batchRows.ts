@@ -1,0 +1,454 @@
+import type { InspectionPoint } from './api'
+import { blankPoint } from './templateEditorUtils'
+import { formatInspectionStandard } from '../../ui/inspectionStandard'
+
+/** IP-R35：專案查核項次建立上限，貼上預覽與送出驗證共用。 */
+export const MAX_INSPECTION_POINTS = 200
+
+/** 後端支援的明確判定值；空字串代表尚未選擇。 */
+export type PointJudgment = '' | 'none' | 'text' | 'numeric'
+
+/** 一列表格輸入；id 僅供前端穩定操作，不送入建立 API。 */
+export type PointRow = {
+  id: string
+  title: string
+  judgment: PointJudgment
+  standard: string
+  unit: string
+  photos: string
+  instruction: string
+}
+
+/** 可編輯欄位名稱，用於錯誤定位與欄位焦點。 */
+export type PointCell = keyof Omit<PointRow, 'id'>
+
+/** 貼上解析後定位到資料列與欄位的疑慮。 */
+export type BatchRowIssue = {
+  row: number
+  field: PointCell
+  message: string
+  severity: 'error' | 'warning'
+}
+/** 保留偵測格式、欄數基準及表頭略過資訊的解析結果。 */
+export type ParsedBatch = {
+  rows: PointRow[]
+  issues: BatchRowIssue[]
+  headerSkips: number
+  baselineColumns: number
+  format: 'tsv' | 'csv'
+  parseError?: string
+}
+
+const empty = (id: string): PointRow => ({
+  id,
+  title: '',
+  judgment: '',
+  standard: '',
+  unit: '',
+  photos: '1',
+  instruction: '',
+})
+
+const normalize = (value: string) =>
+  value
+    .replace(/[０-９]/g, (char) =>
+      String.fromCharCode(char.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/[．。]/g, '.')
+    .replace(/[＋]/g, '+')
+    .replace(/[－−]/g, '-')
+    .replace(/／/g, '/')
+    .replace(/＞＝|≧|>=/g, '≥')
+    .replace(/＜＝|≦|<=/g, '≤')
+    .replace(/＞/g, '>')
+    .replace(/＜/g, '<')
+    .replace(/＝/g, '=')
+    .replace(/～|〜|~/g, '～')
+    .replace(/\+\/-|\+\//g, '±')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+type ParsedStandard = NonNullable<InspectionPoint['numeric_standard']>
+
+/** 將表格標準文法轉成項次結構；不把連字號猜成區間。 */
+export function parseInspectionStandard(
+  raw: string,
+  unit = '',
+): ParsedStandard | null {
+  const normalized = normalize(raw)
+  const suffix = unit.trim()
+  const withUnit = (value: string) => {
+    const clean = value.trim()
+    if (!suffix || !clean.endsWith(suffix)) return clean
+    return clean.slice(0, -suffix.length).trim()
+  }
+  const value = withUnit(normalized)
+  let match = value.match(
+    /^(≥|≤|=)\s*(-?\d+(?:\.\d+)?)(?:\s*±\s*(\d+(?:\.\d+)?))?$/,
+  )
+  if (match) {
+    const condition = match[1] === '≥' ? '>=' : match[1] === '≤' ? '<=' : '='
+    return {
+      value: match[2],
+      condition,
+      unit: suffix,
+      tolerance: match[3] ?? null,
+    }
+  }
+  // TPL-R13：沒有比較符號的「標準值 ± 誤差」是 range／tolerance，
+  // 與範本編輯器一致；要表示「等於」且帶誤差須明寫 `= 標準值 ± 誤差`。
+  match = value.match(/^(-?\d+(?:\.\d+)?)\s*±\s*(\d+(?:\.\d+)?)$/)
+  if (match) {
+    return {
+      value: match[1],
+      condition: 'range',
+      unit: suffix,
+      tolerance: match[2],
+      range_form: 'tolerance',
+      lower_bound: null,
+      upper_bound: null,
+    }
+  }
+  match = value.match(/^(-?\d+(?:\.\d+)?)\s*～\s*(-?\d+(?:\.\d+)?)$/)
+  if (match) {
+    return {
+      value: null,
+      condition: 'range',
+      unit: suffix,
+      tolerance: null,
+      range_form: 'interval',
+      lower_bound: match[1],
+      upper_bound: match[2],
+    }
+  }
+  return null
+}
+
+/**
+ * 以共用的 `inspectionStandard` 格式器輸出標準文字，供往返比對解析結果。
+ * 這只是顯示用格式，不是送進建立 API 的內容。
+ */
+export function formatPointStandard(point: InspectionPoint): string {
+  return formatInspectionStandard(point)
+}
+
+/** 以白話預覽數值判定；未通過文法時提示需修正。 */
+export function formatPointRowStandard(row: PointRow): string {
+  const standard = parseInspectionStandard(row.standard, row.unit)
+  if (!standard) return '數值格式需修正'
+  const unit = standard.unit ? ` ${standard.unit}` : ''
+  if (standard.condition === 'range' && standard.range_form === 'interval') {
+    return `→ ${standard.lower_bound} 到 ${standard.upper_bound}${unit}`
+  }
+  // 與標準格式器一致：≥／≤ 帶誤差時也要顯示，不得在預覽默默丟掉。
+  const extra = standard.tolerance ? `（± ${standard.tolerance}）` : ''
+  if (standard.condition === '>=') {
+    return `→ ${standard.value} 以上${unit}${extra}`
+  }
+  if (standard.condition === '<=') {
+    return `→ ${standard.value} 以下${unit}${extra}`
+  }
+  if (standard.tolerance) {
+    return `→ ${standard.value} ± ${standard.tolerance}${unit}`
+  }
+  return `→ ${standard.value}${unit}`
+}
+
+/** 把一列轉為後端既有 InspectionPoint wire shape。 */
+export function rowToPoint(row: PointRow, sequence: number): InspectionPoint {
+  const point = blankPoint(sequence)
+  point.clientKey = row.id
+  point.title = row.title.trim()
+  point.instruction = row.instruction
+  point.evidence_requirements = [{ min_count: Number(row.photos || '1') }]
+  if (row.judgment === 'text') {
+    point.text_standard = { text: row.standard.trim() }
+  } else if (row.judgment === 'numeric') {
+    const standard = parseInspectionStandard(row.standard, row.unit)
+    if (standard) {
+      const fieldKey = row.id
+      point.measurement_fields = [
+        {
+          client_id: fieldKey,
+          clientKey: fieldKey,
+          name: point.title,
+          nameLinked: true,
+          field_type: 'number',
+          unit: null,
+        },
+      ]
+      point.numeric_standard = {
+        ...standard,
+        measurement_field_client_key: fieldKey,
+      }
+    }
+  }
+  return point
+}
+
+function parseDelimited(input: string, delimiter: '\t' | ','): string[][] {
+  const records: string[][] = []
+  let record: string[] = []
+  let cell = ''
+  let quoted = false
+  let closedQuote = false
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index]
+    if (quoted) {
+      if (char === '"' && input[index + 1] === '"') {
+        cell += '"'
+        index += 1
+      } else if (char === '"') {
+        quoted = false
+        closedQuote = true
+      } else {
+        cell += char
+      }
+    } else if (
+      closedQuote &&
+      char !== delimiter &&
+      char !== '\r' &&
+      char !== '\n'
+    ) {
+      throw new Error('引號後只能接欄位分隔符或換行')
+    } else if (char === '"' && cell === '' && !closedQuote) {
+      quoted = true
+    } else if (char === '"') {
+      throw new Error('欄位內的雙引號必須成對跳脫')
+    } else if (char === delimiter) {
+      record.push(cell)
+      cell = ''
+      closedQuote = false
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && input[index + 1] === '\n') index += 1
+      record.push(cell)
+      records.push(record)
+      record = []
+      cell = ''
+      closedQuote = false
+    } else {
+      cell += char
+    }
+  }
+  if (quoted) throw new Error('引號未成對')
+  record.push(cell)
+  if (record.some((entry) => entry !== '') || records.length === 0) {
+    records.push(record)
+  }
+  return records.filter((row) => row.some((value) => value.trim() !== ''))
+}
+
+const headers = [
+  ['項次名稱', '名稱', 'name', 'title'],
+  ['判定', 'judgment', 'type'],
+  ['標準內容', '標準', 'standard'],
+  ['單位', 'unit'],
+  ['照片至少', '照片', 'photos', 'photo'],
+  ['說明', 'instruction', 'note'],
+]
+
+function headerIndex(row: string[]): number[] | null {
+  const normalized = row.map((cell) => normalize(cell).toLowerCase())
+  const positions = headers.map((names) =>
+    normalized.findIndex((cell) => names.includes(cell)),
+  )
+  return positions[0] === 0 && positions[1] === 1 ? positions : null
+}
+
+function judgment(value: string): PointJudgment {
+  const normalized = value.trim().toLowerCase()
+  if (['無', 'none'].includes(normalized)) return 'none'
+  if (['文字', 'text', 'textual'].includes(normalized)) return 'text'
+  if (['數值', 'numeric', 'number'].includes(normalized)) return 'numeric'
+  return ''
+}
+
+/**
+ * 判斷貼上的文字是否像表格資料（IP-R35）：含 Tab，或去掉尾端換行後
+ * 至少兩行。單格文字、只含逗號的一行字不攔截，交還給輸入欄原生貼上。
+ */
+export function looksLikeTablePaste(text: string): boolean {
+  if (text.includes('\t')) return true
+  return text.replace(/[\r\n]+$/, '').split(/\r\n|\n|\r/).length >= 2
+}
+
+/** 解析貼上的 TSV 或 RFC 4180 CSV；空格分隔不會被當成資料表。 */
+export function parseBatchRows(input: string): ParsedBatch {
+  const format = input.includes('\t') ? 'tsv' : 'csv'
+  let records: string[][]
+  try {
+    records = parseDelimited(
+      input.replace(/^\uFEFF/, ''),
+      format === 'tsv' ? '\t' : ',',
+    )
+  } catch (error) {
+    return {
+      rows: [],
+      issues: [],
+      headerSkips: 0,
+      baselineColumns: 0,
+      format,
+      parseError: error instanceof Error ? error.message : '貼上資料格式無效',
+    }
+  }
+  const mapping = records.length ? headerIndex(records[0]) : null
+  const data = mapping ? records.slice(1) : records
+  const issues: BatchRowIssue[] = []
+  const columnCounts = data.map((cells) => cells.length)
+  const frequencies = new Map<number, number>()
+  columnCounts.forEach((count) =>
+    frequencies.set(count, (frequencies.get(count) ?? 0) + 1),
+  )
+  const baselineColumns =
+    [...frequencies.entries()].sort(
+      (left, right) => right[1] - left[1] || right[0] - left[0],
+    )[0]?.[0] ?? 0
+  const rows = data.map((cells, rowIndex) => {
+    const value = (column: number) =>
+      column < 0 ? '' : (cells[column] ?? '').trim()
+    const rawValue = (column: number) =>
+      column < 0 ? '' : (cells[column] ?? '')
+    const row = empty(`parsed-${rowIndex}`)
+    row.title = mapping ? value(mapping[0]) : value(0)
+    row.judgment = judgment(mapping ? value(mapping[1]) : value(1))
+    row.standard = mapping ? value(mapping[2]) : value(2)
+    row.unit = mapping ? value(mapping[3]) : value(3)
+    row.photos = (mapping ? value(mapping[4]) : value(4)) || '1'
+    row.instruction = rawValue(mapping ? mapping[5] : 5)
+    if (!row.title)
+      issues.push({
+        row: rowIndex,
+        field: 'title',
+        message: '請輸入項次名稱',
+        severity: 'error',
+      })
+    if (!row.judgment)
+      issues.push({
+        row: rowIndex,
+        field: 'judgment',
+        message: value(mapping ? mapping[1] : 1)
+          ? `判定「${value(mapping ? mapping[1] : 1)}」無法辨識，請改為無、文字或數值`
+          : '請明確選擇無、文字或數值',
+        severity: 'error',
+      })
+    if (
+      row.judgment === 'numeric' &&
+      !parseInspectionStandard(row.standard, row.unit)
+    ) {
+      issues.push({
+        row: rowIndex,
+        field: 'standard',
+        message: '數值格式不正確；區間請使用 ～，不能使用連字號',
+        severity: 'error',
+      })
+    }
+    if (row.judgment === 'numeric' && !row.unit) {
+      issues.push({
+        row: rowIndex,
+        field: 'unit',
+        message: '數值判定請輸入單位',
+        severity: 'error',
+      })
+    }
+    if (row.judgment === 'text' && !row.standard) {
+      issues.push({
+        row: rowIndex,
+        field: 'standard',
+        message: '文字判定請輸入標準內容',
+        severity: 'error',
+      })
+    }
+    if (
+      !/^\d+$/.test(row.photos) ||
+      Number(row.photos) < 1 ||
+      Number(row.photos) > 20
+    ) {
+      issues.push({
+        row: rowIndex,
+        field: 'photos',
+        message: '照片至少請輸入 1 到 20 的整數',
+        severity: 'error',
+      })
+    }
+    if (cells.length !== baselineColumns)
+      issues.push({
+        row: rowIndex,
+        field: 'instruction',
+        message: `這列有 ${cells.length} 欄，多數列有 ${baselineColumns} 欄`,
+        severity: 'warning',
+      })
+    if (cells.length > 6)
+      issues.push({
+        row: rowIndex,
+        field: 'instruction',
+        message: '第 7 欄以後不會加入，請確認資料欄位',
+        severity: 'warning',
+      })
+    if (format === 'csv' && row.standard.includes(','))
+      issues.push({
+        row: rowIndex,
+        field: 'standard',
+        message: '標準內容含逗號，請確認不是欄位分隔造成的',
+        severity: 'warning',
+      })
+    return row
+  })
+  return {
+    rows,
+    issues,
+    headerSkips: mapping ? 1 : 0,
+    baselineColumns,
+    format,
+  }
+}
+
+/** 驗證完整表格，錯誤鍵以穩定列 ID 與欄位組成。 */
+export function validatePointRows(rows: PointRow[]): Record<string, string> {
+  const result: Record<string, string> = {}
+  const filled = filledPointRows(rows)
+  if (!filled.length) result['item:rows'] = '請至少新增一個查核項次'
+  if (filled.length > MAX_INSPECTION_POINTS) {
+    result['item:rows'] = '最多可建立 200 個項次'
+  }
+  for (const row of filled) {
+    if (!row.title.trim()) result[`${row.id}:title`] = '請輸入項次名稱'
+    if (!row.judgment)
+      result[`${row.id}:judgment`] = '請明確選擇無、文字或數值'
+    if (
+      row.judgment === 'numeric' &&
+      !parseInspectionStandard(row.standard, row.unit)
+    ) {
+      result[`${row.id}:standard`] =
+        '數值格式不正確；區間請使用 ～，不能使用連字號'
+    }
+    if (row.judgment === 'numeric' && !row.unit.trim()) {
+      result[`${row.id}:unit`] = '數值判定請輸入單位'
+    }
+    if (row.judgment === 'text' && !row.standard.trim()) {
+      result[`${row.id}:standard`] = '文字判定請輸入標準內容'
+    }
+    if (
+      !/^\d+$/.test(row.photos) ||
+      Number(row.photos) < 1 ||
+      Number(row.photos) > 20
+    ) {
+      result[`${row.id}:photos`] = '照片至少請輸入 1 到 20 的整數'
+    }
+  }
+  return result
+}
+
+/** 回傳有輸入任一業務欄位的列，排除真正空白尾列。 */
+export function filledPointRows(rows: PointRow[]): PointRow[] {
+  return rows.filter(
+    (row) =>
+      [row.title, row.judgment, row.standard, row.unit, row.instruction].some(
+        (value) => value.trim(),
+      ) || row.photos !== '1',
+  )
+}
+
+/** 建立指定穩定 ID 的空白列；呼叫端負責配置身分。 */
+export function blankPointRow(id: string): PointRow {
+  return empty(id)
+}

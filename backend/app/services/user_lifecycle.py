@@ -1,15 +1,19 @@
 """帳號停用、外部帳號到期與重新啟用（DOM-R67、DOM-R75）。"""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import MetaData, Table, and_, func, inspect, select
 from sqlalchemy.orm import Session
 
 from app.db import clock
 from app.models import (
+    AuditLog,
+    AuthSession,
     InspectionTask,
+    LoginCounter,
+    LoginFailure,
     Project,
     ProjectMember,
     ProjectMemberRole,
@@ -17,6 +21,7 @@ from app.models import (
     User,
     UserModuleDelegation,
     UserModulePermission,
+    UserPassword,
 )
 from app.services.account_status import effectively_active_user_clause
 from app.services.audit import record_audit_event
@@ -25,7 +30,12 @@ from app.services.permissions import (
     calculate_effective_access,
     project_member_ids_with_permission,
 )
-from app.services.users import set_is_active
+from app.services.report_state import _lock_project
+from app.services.users import (
+    UserNoLongerExistsError,
+    lock_user_for_mutation,
+    set_is_active,
+)
 
 
 class AccountExpiredError(ValueError):
@@ -38,6 +48,318 @@ class InvalidRestoreSelectionError(ValueError):
     def __init__(self, details: list[str]) -> None:
         self.details = details
         super().__init__("Restore selection is outside the preview")
+
+
+class UserDeletionError(ValueError):
+    """人員尚不可刪除，或名稱確認不符。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        field: str | None = None,
+        reason: str,
+    ) -> None:
+        self.field = field
+        self.reason = reason
+        super().__init__(message)
+
+
+def _user_reference_count(session: Session, user_id: uuid.UUID) -> int:
+    """掃描 live schema 全部指向人員的 FK，排除可清除認證資料。"""
+    connection = session.connection()
+    inspector = inspect(connection)
+    ignored = {
+        "auth_sessions",
+        "user_passwords",
+        "login_counters",
+        "login_failures",
+    }
+    count = 0
+    metadata = MetaData()
+    tables: dict[str, Table] = {}
+    for table_name in inspector.get_table_names():
+        if table_name in ignored:
+            continue
+        for foreign_key in inspector.get_foreign_keys(table_name):
+            if foreign_key.get(
+                "referred_table"
+            ) != "users" or "id" not in foreign_key.get(
+                "referred_columns", []
+            ):
+                continue
+            table = tables.get(table_name)
+            if table is None:
+                table = Table(
+                    table_name,
+                    metadata,
+                    autoload_with=connection,
+                    resolve_fks=False,
+                )
+                tables[table_name] = table
+            source_name = foreign_key["constrained_columns"][
+                foreign_key["referred_columns"].index("id")
+            ]
+            count += (
+                session.scalar(
+                    select(func.count())
+                    .select_from(table)
+                    .where(table.c[source_name] == user_id)
+                )
+                or 0
+            )
+    if "inspection_tasks" in inspector.get_table_names():
+        tasks = Table(
+            "inspection_tasks",
+            metadata,
+            autoload_with=connection,
+            resolve_fks=False,
+        )
+        if "actual_inspector_user_id" in tasks.c:
+            count += (
+                session.scalar(
+                    select(func.count())
+                    .select_from(tasks)
+                    .where(tasks.c.actual_inspector_user_id == user_id)
+                )
+                or 0
+            )
+    count += (
+        session.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.entity_type == "user",
+                AuditLog.entity_id == user_id,
+            )
+        )
+        or 0
+    )
+    return int(count)
+
+
+def user_delete_impact(session: Session, user: User) -> dict:
+    """回傳待交接的唯一 PM 專案數，包含目前所有 Project 狀態。"""
+    project_ids = list(
+        session.scalars(
+            select(ProjectMember.project_id)
+            .where(ProjectMember.user_id == user.id)
+            .distinct()
+        )
+    )
+    unique_ids = []
+    for project_id in project_ids:
+        managers = project_member_ids_with_permission(
+            session,
+            project_id=project_id,
+            permission_code="project_member.manage",
+            active_only=False,
+        )
+        current_managers = set(
+            session.scalars(
+                select(User.id).where(
+                    User.id.in_(managers), User.deleted_at.is_(None)
+                )
+            )
+        )
+        if current_managers == {user.id}:
+            unique_ids.append(project_id)
+    tasks = (
+        session.scalar(
+            select(func.count(InspectionTask.id)).where(
+                InspectionTask.assignee_id == user.id,
+                InspectionTask.status.in_(("PENDING", "IN_PROGRESS")),
+            )
+        )
+        or 0
+    )
+    return {
+        "referenced_project_count": len(project_ids),
+        "incomplete_assignment_count": int(tasks),
+        "sole_project_manager": bool(unique_ids),
+    }
+
+
+def _lock_user_projects_for_deletion(
+    session: Session, user_id: uuid.UUID
+) -> None:
+    """依穩定順序鎖定專案，序列化會改變唯一 PM 的人員刪除。"""
+    project_ids = session.scalars(
+        select(ProjectMember.project_id)
+        .where(ProjectMember.user_id == user_id)
+        .distinct()
+        .order_by(ProjectMember.project_id)
+    )
+    for project_id in project_ids:
+        _lock_project(session, project_id)
+
+
+def delete_user(
+    session: Session,
+    user: User,
+    *,
+    confirmed_name: str,
+) -> bool:
+    """依 DOM-R10／R93 永久退場或移除從未被引用的帳號。"""
+    user = lock_user_for_mutation(session, user)
+    operator = get_current_operator(session)
+    if operator.id == user.id:
+        raise UserDeletionError(
+            "An operator cannot delete their own account",
+            reason="cannot_delete_self",
+        )
+    if user.deleted_at is not None:
+        raise UserDeletionError(
+            "User is already deleted", reason="already_deleted"
+        )
+    if user.is_active:
+        raise UserDeletionError(
+            "User must be disabled first",
+            field="is_active",
+            reason="must_disable_first",
+        )
+    if confirmed_name != user.username:
+        raise UserDeletionError(
+            "Confirmation username does not match",
+            field="confirmation_name",
+            reason="confirmation_username_mismatch",
+        )
+    if user.is_system:
+        raise UserDeletionError(
+            "Built-in account cannot be deleted", reason="built_in_account"
+        )
+    if user.is_active and user.is_admin:
+        other_admins = (
+            session.scalar(
+                select(func.count(User.id)).where(
+                    User.id != user.id,
+                    User.is_active.is_(True),
+                    User.is_admin.is_(True),
+                    User.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+        if other_admins == 0:
+            raise UserDeletionError(
+                "Last active administrator cannot be deleted",
+                reason="last_active_admin",
+            )
+    _lock_user_projects_for_deletion(session, user.id)
+    impact = user_delete_impact(session, user)
+    if impact["sole_project_manager"]:
+        raise UserDeletionError(
+            "Transfer project manager before deletion",
+            reason="sole_project_manager",
+        )
+
+    reference_count = _user_reference_count(session, user.id)
+    user.has_ever_been_referenced |= reference_count > 0
+    physical = not user.has_ever_been_referenced
+    user_id = user.id
+    original_name = user.name_zh or user.username
+    if not physical:
+        started_tasks = session.scalars(
+            select(InspectionTask).where(
+                InspectionTask.started_by == user_id,
+                InspectionTask.started_by_snapshot.is_(None),
+            )
+        )
+        for task in started_tasks:
+            task.started_by_snapshot = {
+                "name_zh": original_name,
+                "source": "pre_deletion_last_known_name",
+            }
+        completed_tasks = session.scalars(
+            select(InspectionTask).where(
+                InspectionTask.completed_by == user_id,
+                InspectionTask.completed_by_snapshot.is_(None),
+            )
+        )
+        for task in completed_tasks:
+            task.completed_by_snapshot = {
+                "name_zh": original_name,
+                "name_source": "pre_deletion_last_known_name",
+            }
+    now = datetime.now(UTC)
+    cleared_fields = [
+        "email",
+        "name_zh",
+        "name_en",
+        "company_id",
+        "department",
+        "location",
+        "employee_no",
+        "extension_1",
+        "extension_2",
+        "mobile",
+        "line_id",
+        "wechat_id",
+        "responsibilities",
+        "external_source",
+        "external_id",
+        "external_synced_at",
+        "account_expires_on",
+    ]
+    before = {
+        "username": user.username,
+        "name_zh": original_name,
+        "branch": "physical" if physical else "retired",
+        "company_id": user.company_id,
+        "deleted_at": now.isoformat(),
+        "cleared_fields": cleared_fields,
+    }
+    session.query(AuthSession).filter(AuthSession.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    session.query(UserPassword).filter(UserPassword.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    session.query(LoginCounter).filter(LoginCounter.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    session.query(LoginFailure).filter(LoginFailure.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    from app.services.audit import record_audit_event
+
+    record_audit_event(
+        session,
+        "user.deleted",
+        entity_id=user_id,
+        before=before,
+        after=None,
+    )
+    if physical:
+        session.delete(user)
+    else:
+        user.username = f"deleted-{user.id.hex[:24]}"
+        user.is_active = False
+        user.is_admin = False
+        user.deleted_at = now
+        user.email = None
+        user.name_zh = "已刪除人員"
+        user.name_en = None
+        user.company_id = None
+        user.department = None
+        user.location = None
+        user.employee_no = None
+        user.extension_1 = None
+        user.extension_2 = None
+        user.mobile = None
+        user.line_id = None
+        user.wechat_id = None
+        user.responsibilities = None
+        user.auth_source = "local"
+        user.external_source = None
+        user.external_id = None
+        user.external_synced_at = None
+        user.is_external_collaborator = False
+        user.account_expires_on = None
+        user.can_manage_people = False
+        user.can_manage_all_projects = False
+        user.can_manage_templates = False
+        user.updated_by = operator.id
+    session.flush()
+    return physical
 
 
 def expire_external_account_if_due(
@@ -66,13 +388,14 @@ def expire_external_account_if_due(
     ):
         return False
 
-    user = session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if user is None or not user.is_active:
+    user = session.get(User, user_id)
+    if user is None:
+        return False
+    try:
+        user = lock_user_for_mutation(session, user)
+    except UserNoLongerExistsError:
+        return False
+    if user.deleted_at is not None or not user.is_active:
         return False
     if (
         not user.is_external_collaborator
@@ -127,13 +450,18 @@ def deactivate_external_account_without_memberships(
     的成員身分（DOM-R36），所以只有完全沒有 ``ProjectMember`` 才會
     停用；內部人員與已停用帳號一律不處理。
     """
-    user = session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if user is None or not user.is_active or not user.is_external_collaborator:
+    user = session.get(User, user_id)
+    if user is None:
+        return False
+    try:
+        user = lock_user_for_mutation(session, user)
+    except UserNoLongerExistsError:
+        return False
+    if (
+        user.deleted_at is not None
+        or not user.is_active
+        or not user.is_external_collaborator
+    ):
         return False
     access = calculate_effective_access(session, user_id=user.id)
     if access.project_memberships:
@@ -335,14 +663,15 @@ def reactivate_user(
     # Service 層自己檢查 Admin，不只依賴路由層的 Admin 檢查。
     if not actor.is_admin:
         raise PermissionError("Only Admin may reactivate an account")
-    user = session.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    user = session.get(User, user_id)
     if user is None:
         raise LookupError("User does not exist")
+    try:
+        user = lock_user_for_mutation(session, user)
+    except UserNoLongerExistsError as exc:
+        raise LookupError("User does not exist") from exc
+    if user.deleted_at is not None:
+        raise InvalidRestoreSelectionError(["已刪除人員不可重新啟用。"])
     if user.is_active:
         # 已啟用視為重複請求，不再恢復也不重複寫稽核。
         return user

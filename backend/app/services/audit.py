@@ -942,6 +942,48 @@ register_audit_event(
     project_scoped=True,
 )
 register_audit_event(
+    "user.deleted",
+    entity_type="user",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "username",
+        "name_zh",
+        "branch",
+        "company_id",
+        "deleted_at",
+        "cleared_fields",
+    ),
+    nullable_fields=("company_id",),
+)
+register_audit_event(
+    "company.deleted",
+    entity_type="company",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "name",
+        "vendor_code",
+        "branch",
+        "deleted_at",
+        "reference_count",
+        "contact_count",
+    ),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "company.active_changed",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active", "name", "vendor_code"),
+    always_recorded=("name", "vendor_code"),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "user.management_right_changed",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=("management_rights",),
+)
+register_audit_event(
     "user.admin_changed",
     entity_type="user",
     kind=AuditEventKind.UPDATED,
@@ -1414,5 +1456,24 @@ register_audit_event(
         "note",
         "photo_count",
     ),
+    project_scoped=True,
+)
+
+# RPT-R02／RPT-R10：表單及文件編號異動只記錄報告專屬值。
+register_audit_event(
+    "report.form_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "text_fields"),
+    always_recorded=("name", "text_fields"),
+    nullable_fields=("name",),
+    project_scoped=True,
+)
+register_audit_event(
+    "report.document_number_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("document_number",),
+    always_recorded=("document_number",),
     project_scoped=True,
 )
