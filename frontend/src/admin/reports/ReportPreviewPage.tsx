@@ -79,6 +79,7 @@ export default function ReportPreviewPage({
   } | null>(null)
   const [requestVersion, setRequestVersion] = useState(0)
   const [selectionNotice, setSelectionNotice] = useState('')
+  const [selectionAttempt, setSelectionAttempt] = useState(0)
   const [levelNotice, setLevelNotice] = useState('')
   const [levelAttempt, setAttempt] = useState(0)
 
@@ -175,6 +176,7 @@ export default function ReportPreviewPage({
     setDateError(null)
     if (JSON.stringify(filters) === JSON.stringify(draft)) return
     focusSourceError.current = true
+    setSelectionAttempt((attempt) => attempt + 1)
     setSelectionNotice(
       items.some((item) => item.selected) ? '已清除已勾選項目。' : '',
     )
@@ -406,7 +408,11 @@ export default function ReportPreviewPage({
             變更篩選會清除已勾選項目。
           </p>
           {selectionNotice && (
-            <Notice variant="info" className="notice notice-info">
+            <Notice
+              variant="info"
+              requestKey={selectionAttempt}
+              className="notice notice-info"
+            >
               {selectionNotice}
             </Notice>
           )}

@@ -30,6 +30,13 @@ type Side = 'before' | 'after'
  */
 export default function SuggestionComparePage() {
   const { suggestionId = '' } = useParams()
+  return (
+    <SuggestionComparison key={suggestionId} suggestionId={suggestionId} />
+  )
+}
+
+/** 建議切換即隔離舊資料與選版意圖，避免自動載入沿用前件焦點資格。 */
+function SuggestionComparison({ suggestionId }: { suggestionId: string }) {
   const location = useLocation()
   const navState = (location.state as SuggestionNavState | null) ?? {}
   const [suggestion, setSuggestion] = useState<SuggestionDetail | null>(null)
@@ -40,7 +47,11 @@ export default function SuggestionComparePage() {
   > | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [compareRequested, setCompareRequested] = useState(false)
+  const [revealCompareError, setRevealCompareError] = useState(false)
+  const pendingCompare = useRef<{
+    suggestionId: string
+    pairNo: number
+  } | null>(null)
   const [denied, setDenied] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const summaryRef = useRef<HTMLHeadingElement>(null)
@@ -51,6 +62,7 @@ export default function SuggestionComparePage() {
 
   useEffect(() => {
     let active = true
+    pendingCompare.current = null
     const history = listRevisions(suggestionId)
     Promise.all([getSuggestion(suggestionId, history), history])
       .then(([detail, list]) => {
@@ -63,7 +75,10 @@ export default function SuggestionComparePage() {
         if (!active) return
         if (isForbidden(caught)) setDenied(true)
         else if (isNotFound(caught)) setNotFound(true)
-        else setError(suggestionErrorMessage(caught, 'read'))
+        else {
+          setRevealCompareError(false)
+          setError(suggestionErrorMessage(caught, 'read'))
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -79,16 +94,23 @@ export default function SuggestionComparePage() {
     const from = revisions.find((r) => r.revision_no === pairNo - 1)
     if (!to || !from) return
     let active = true
+    // UDS-R18：只消耗同一件建議、同一次選版的主動揭露資格。
+    const intent = pendingCompare.current
+    pendingCompare.current = null
+    const revealFailure =
+      intent?.suggestionId === suggestionId && intent.pairNo === pairNo
     compareRevisions(suggestionId, from.id, to.id)
       .then((result) => {
         if (active) {
           setPair(result)
+          setRevealCompareError(false)
           setError('')
         }
       })
       .catch((caught: unknown) => {
         if (!active) return
         setPair(null)
+        setRevealCompareError(revealFailure)
         setError(suggestionErrorMessage(caught, 'review'))
       })
     return () => {
@@ -119,7 +141,7 @@ export default function SuggestionComparePage() {
         {back}
         <h1>尚無可比較的前後兩版</h1>
         {error && (
-          <Notice variant="error" autoReveal={compareRequested}>
+          <Notice variant="error" autoReveal={revealCompareError}>
             {error}
           </Notice>
         )}
@@ -156,9 +178,10 @@ export default function SuggestionComparePage() {
       <select
         id="suggestion-compare-pair"
         onChange={(event) => {
-          setCompareRequested(true)
+          const nextPair = Number(event.target.value)
+          pendingCompare.current = { suggestionId, pairNo: nextPair }
           setError('')
-          setPairNo(Number(event.target.value))
+          setPairNo(nextPair)
         }}
         value={pairNo ?? undefined}
       >
@@ -169,7 +192,7 @@ export default function SuggestionComparePage() {
         ))}
       </select>
       {error && (
-        <Notice variant="error" autoReveal={compareRequested}>
+        <Notice variant="error" autoReveal={revealCompareError}>
           {error}
         </Notice>
       )}
