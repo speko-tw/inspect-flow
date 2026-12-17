@@ -1,0 +1,108 @@
+.project-item-create {
+  display: grid;
+  gap: 14px;
+}
+.project-item-create__fieldset {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.project-item-create__title {
+  display: grid;
+  gap: 6px;
+  max-width: 760px;
+}
+.project-item-create__title label {
+  font-weight: 700;
+}
+.project-item-create__title input {
+  min-height: 48px;
+  padding: 0 12px;
+}
+.project-item-create__title small,
+.project-item-create__error {
+  color: var(--color-status-danger, #a12b25);
+}
+.project-item-create__notice {
+  padding: 12px 14px;
+  border: 1px solid var(--color-status-warning-border, #765000);
+  border-radius: 8px;
+  background: var(--color-status-warning-bg, #fff3cf);
+  color: var(--color-status-warning, #765000);
+}
+.project-item-create__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+}
+.project-item-create__footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.project-item-create__footer button,
+.project-item-create__footer a,
+.project-item-create__modal button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-control, #7d8a9a);
+  border-radius: 6px;
+  background: var(--color-bg-surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.project-item-create__footer button[type='submit'] {
+  background: var(--color-action-primary, #002060);
+  color: var(--color-text-on-primary, #fff);
+}
+.project-item-create__footer a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.project-item-create__modal {
+  position: fixed;
+  z-index: 70;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: #08162c99;
+}
+.project-item-create__modal section {
+  width: min(480px, 100%);
+  padding: 24px;
+  border: 1px solid var(--color-border, #d4dce7);
+  border-radius: 12px;
+  background: var(--color-bg-surface, #fff);
+  color: var(--color-text-primary, #101828);
+  box-shadow: 0 20px 60px #0004;
+}
+.project-item-create__modal h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.project-item-create__modal p {
+  color: var(--color-text-secondary, #536174);
+}
+.project-item-create__modal button + button {
+  margin-left: 8px;
+  background: var(--color-action-primary, #002060);
+  color: var(--color-text-on-primary, #fff);
+}
+@media (max-width: 700px) {
+  .project-item-create__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .project-item-create__footer > div {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

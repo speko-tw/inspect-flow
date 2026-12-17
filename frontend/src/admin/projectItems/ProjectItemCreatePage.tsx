@@ -1,37 +1,54 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
+import { useCurrentUser } from '../../auth/useCurrentUser'
 import { httpErrorMessage, isForbidden } from '../../http'
-import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
+import { fieldErrorMessage } from '../../ui/fieldErrors'
 import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
 import { useSubmitGuard } from '../../ui/submitGuard'
-import { ManagementApiError } from '../api'
-import type { InspectionPoint, TemplateItem } from '../templates/api'
-import { TemplateItemEditor } from '../templates/TemplateItemEditor'
-import { validateItemFields } from '../templates/itemFieldValidation'
 import {
-  blankPoint,
-  TEMPLATE_FIELD_ERROR_MESSAGES,
-  templateFieldErrorBindings,
-} from '../templates/templateEditorUtils'
+  readProjectItemDraft,
+  removeProjectItemDraft,
+  writeProjectItemDraft,
+} from '../../shared/projectItemDraftStorage'
+import { ManagementApiError } from '../api'
+import {
+  filledPointRows,
+  rowToPoint,
+  validatePointRows,
+  type PointCell,
+  type PointRow,
+} from '../templates/batchRows'
+import { createBlankPointRow } from '../templates/pointRowIdentity'
+import { PointGrid } from '../templates/PointGrid'
 import type { CreatedItemNotice } from './createdItemNotice'
 import type { ProjectItemCreateApi } from './api'
 import './ProjectItemLinks.css'
+import './ProjectItemCreatePage.css'
 
 const EDIT_PERMISSION = 'project_inspection_item.edit'
-
-// 同名是「名稱」這一欄的問題，錯誤要貼在名稱欄（owner 的 UX 標準），
-// 所以這兩個碼不走一般的頁面錯誤句。
 const NAME_CONFLICT_MESSAGES: Readonly<Record<string, string>> = {
   'project_inspection_item.duplicate_name':
     '這個專案已有同名查核項目，請換個名稱。',
   'project_inspection_item.inactive_name':
     '同名項目已停用，請換個名稱，或到「查核項目」清單的已停用區恢復它。',
 }
+
+type CreateDraft = { title: string; rows: PointRow[] }
+const blankDraft = (): CreateDraft => ({
+  title: '',
+  rows: [createBlankPointRow()],
+})
 
 function createErrorMessage(error: unknown): string {
   if (isForbidden(error)) return '你沒有權限在這個專案新增查核項目。'
@@ -44,30 +61,64 @@ function createErrorMessage(error: unknown): string {
   })
 }
 
-function updatePoint(
-  points: InspectionPoint[],
-  index: number,
-  update: Partial<InspectionPoint>,
-): InspectionPoint[] {
-  return points.map((point, pointIndex) =>
-    pointIndex === index ? { ...point, ...update } : point,
+function isDraft(value: unknown): value is CreateDraft {
+  if (!value || typeof value !== 'object') return false
+  const draft = value as Partial<CreateDraft>
+  return (
+    typeof draft.title === 'string' &&
+    Array.isArray(draft.rows) &&
+    draft.rows.length > 0 &&
+    new Set(draft.rows.map((row) => row?.id)).size === draft.rows.length &&
+    draft.rows.every(
+      (row) =>
+        row &&
+        typeof row.id === 'string' &&
+        /^[A-Za-z0-9_-]{1,100}$/.test(row.id) &&
+        typeof row.title === 'string' &&
+        ['', 'none', 'text', 'numeric'].includes(row.judgment) &&
+        typeof row.standard === 'string' &&
+        typeof row.unit === 'string' &&
+        typeof row.photos === 'string' &&
+        typeof row.instruction === 'string',
+    )
   )
 }
 
-function newDraftState() {
-  return {
-    title: '',
-    instruction: '',
-    inspectionPoints: [blankPoint(1, { stableClientKey: true })],
-    photoDraft: { '0': '1' } as Record<string, string>,
-  }
+function pointErrorsToCells(
+  fields: Array<{ path: string; code: string }>,
+  rows: PointRow[],
+): Record<string, string> {
+  const result: Record<string, string> = {}
+  fields.forEach(({ path, code }) => {
+    if (path === '/title') return
+    const match = path.match(/^\/inspection_points\/(\d+)\/(.*)$/)
+    if (!match) return
+    const row = filledPointRows(rows)[Number(match[1])]
+    if (!row) return
+    const nested = match[2]
+    const field: PointCell = nested.startsWith('numeric_standard')
+      ? nested === 'numeric_standard/unit'
+        ? 'unit'
+        : 'standard'
+      : nested.startsWith('evidence_requirements')
+        ? 'photos'
+        : nested.startsWith('measurement_fields')
+          ? nested.includes('/name')
+            ? 'title'
+            : 'unit'
+          : nested.startsWith('text_standard')
+            ? 'standard'
+            : nested === 'instruction'
+              ? 'instruction'
+              : nested === 'title'
+                ? 'title'
+                : 'judgment'
+    result[`${row.id}:${field}`] = fieldErrorMessage(code)
+  })
+  return result
 }
 
-/**
- * IP-R34：內業不經範本庫，直接在專案內新增查核項目。
- * 欄位與結構沿用專案項目的編輯器；新增沒有任務使用，所以不需要
- * 修改頁的重新查核確認，驗證通過就直接送出。
- */
+/** IP-R34／IP-R35：在專案內以表格直接建立項目並保護本機草稿。 */
 export default function ProjectItemCreatePage({
   api,
   viewerPermissions,
@@ -77,170 +128,288 @@ export default function ProjectItemCreatePage({
   viewerPermissions: string[]
 }) {
   const { projectId = '' } = useParams()
+  const { user } = useCurrentUser()
+  return (
+    <ProjectItemCreateEditor
+      key={`${projectId}:${user.id}`}
+      api={api}
+      projectId={projectId}
+      userId={user.id}
+      viewerPermissions={viewerPermissions}
+    />
+  )
+}
+
+function ProjectItemCreateEditor({
+  api,
+  projectId,
+  userId,
+  viewerPermissions,
+}: {
+  api: ProjectItemCreateApi
+  projectId: string
+  userId: string
+  viewerPermissions: string[]
+}) {
   const navigate = useNavigate()
   const guard = useSubmitGuard()
-  // 初始值只算一次，同時當作「有沒有改動」的比對基準。
-  const [initial] = useState(newDraftState)
-  const [baseline] = useState(() => JSON.stringify(initial))
-  const [title, setTitle] = useState(initial.title)
-  const [instruction, setInstruction] = useState(initial.instruction)
-  const [inspectionPoints, setInspectionPoints] = useState(
-    initial.inspectionPoints,
+  const [draftStartup] = useState(() => {
+    const stored = readProjectItemDraft<CreateDraft>(projectId, userId)
+    if (stored && isDraft(stored.value)) {
+      return {
+        status: 'choose' as const,
+        draft: stored.value,
+        savedAt: stored.savedAt,
+        removeInvalid: false,
+      }
+    }
+    return {
+      status: 'ready' as const,
+      draft: null,
+      savedAt: null,
+      removeInvalid: Boolean(stored),
+    }
+  })
+  const [draft, setDraft] = useState<CreateDraft>(blankDraft)
+  const [draftStatus, setDraftStatus] = useState<'choose' | 'ready'>(
+    draftStartup.status,
   )
-  const [photoDraft, setPhotoDraft] = useState(initial.photoDraft)
+  const [restoreDraft, setRestoreDraft] = useState<CreateDraft | null>(
+    draftStartup.draft,
+  )
+  const [savedAt, setSavedAt] = useState<number | null>(draftStartup.savedAt)
+  const [draftSaveError, setDraftSaveError] = useState('')
+  const [titleError, setTitleError] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
   const [attemptedSave, setAttemptedSave] = useState(false)
-  const [serverFieldErrors, setServerFieldErrors] = useState<
-    Record<string, string>
-  >({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [confirmField, setConfirmField] = useState('')
   const [focusRequest, setFocusRequest] = useState<{
-    id: number
-    key: string
+    rowId?: string
+    field?: PointCell
+    title?: boolean
+    addRow?: boolean
   } | null>(null)
-  const focusRequestId = useRef(0)
-  const [expansionRequest, setExpansionRequest] = useState<
-    { id: number; keys: string[] } | undefined
-  >()
-  const expansionRequestId = useRef(0)
-  const editorRootRef = useRef<HTMLDivElement>(null)
-
-  const dirty =
-    baseline !==
-    JSON.stringify({ title, instruction, inspectionPoints, photoDraft })
+  const titleRef = useRef<HTMLInputElement>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [baseline] = useState(() => JSON.stringify(draft))
+  const dirty = JSON.stringify(draft) !== baseline
   const leaveGuard = useUnsavedNavigationGuard(dirty)
+  const itemCount = filledPointRows(draft.rows).length
 
   useEffect(() => {
-    if (!error) return
-    // 送出失敗的訊息在儲存鈕旁；捲入視野並聚焦，讓使用者看得到原因。
-    const alert = editorRootRef.current?.querySelector<HTMLElement>(
-      '.tpl-editor-footer [role="alert"]',
-    )
-    alert?.scrollIntoView?.({ block: 'nearest' })
-    alert?.focus({ preventScroll: true })
-  }, [error])
+    if (draftStartup.removeInvalid) {
+      removeProjectItemDraft(projectId, userId)
+    }
+  }, [draftStartup.removeInvalid, projectId, userId])
 
-  function requestFocus(key: string) {
-    focusRequestId.current += 1
-    setFocusRequest({ id: focusRequestId.current, key })
+  useEffect(() => {
+    if (draftStatus !== 'ready' || !dirty) return
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      if (writeProjectItemDraft(projectId, userId, draft)) {
+        setSavedAt(Date.now())
+        setDraftSaveError('')
+      } else {
+        setSavedAt(null)
+        setDraftSaveError('本機暫存失敗，請保持頁面開啟。')
+      }
+      saveTimer.current = null
+    }, 450)
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+  }, [draft, draftStatus, dirty, projectId, userId])
+
+  useEffect(
+    () => () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!focusRequest) return
+    if (focusRequest.title) {
+      titleRef.current?.focus()
+      return
+    }
+    if (focusRequest.addRow) {
+      document.querySelector<HTMLElement>('[data-point-add-row]')?.focus()
+      return
+    }
+    if (focusRequest.rowId && focusRequest.field) {
+      document
+        .querySelector<HTMLElement>(
+          `[data-point-row="${focusRequest.rowId}"][data-point-field="${focusRequest.field}"]`,
+        )
+        ?.focus()
+    }
+  }, [draft.rows, focusRequest])
+
+  const localErrors = attemptedSave ? validatePointRows(draft.rows) : {}
+  const allErrors = { ...errors, ...localErrors }
+
+  function chooseContinue() {
+    if (!restoreDraft) return
+    const lastRow = restoreDraft.rows.at(-1)
+    const restored =
+      lastRow && filledPointRows([lastRow]).length > 0
+        ? [...restoreDraft.rows, createBlankPointRow()]
+        : restoreDraft.rows
+    setDraft({ ...restoreDraft, rows: restored })
+    setRestoreDraft(null)
+    setDraftStatus('ready')
   }
 
-  const draft: TemplateItem = {
-    system_id: projectId,
-    sequence: 1,
-    title,
-    instruction,
-    inspection_points: inspectionPoints,
+  function chooseDiscard() {
+    removeProjectItemDraft(projectId, userId)
+    setRestoreDraft(null)
+    setSavedAt(null)
+    setDraftStatus('ready')
   }
-  const localErrors = attemptedSave
-    ? validateItemFields(draft, photoDraft, { stablePointErrorKeys: true })
-    : {}
 
-  async function save() {
-    if (!guard.enter()) return
+  const updateRows = useCallback((rows: PointRow[]) => {
+    setDraft((current) => ({ ...current, rows }))
+    setErrors({})
+    setError('')
+  }, [])
+
+  const validateRow = useCallback(
+    (row: PointRow) => {
+      if (
+        draft.rows.at(-1)?.id === row.id &&
+        filledPointRows([row]).length === 0
+      ) {
+        setErrors((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(
+              ([key]) => !key.startsWith(`${row.id}:`),
+            ),
+          ),
+        )
+        return
+      }
+      const rowErrors = validatePointRows([row])
+      setErrors((current) => ({
+        ...Object.fromEntries(
+          Object.entries(current).filter(
+            ([key]) => !key.startsWith(`${row.id}:`),
+          ),
+        ),
+        ...rowErrors,
+      }))
+    },
+    [draft.rows],
+  )
+
+  const focusGridError = useCallback((rowId: string, field: PointCell) => {
+    setFocusRequest({ rowId, field })
+  }, [])
+
+  function validateAll(): boolean {
+    const nextErrors = validatePointRows(draft.rows)
+    if (!draft.title.trim()) {
+      setTitleError('請填寫查核項目名稱')
+      setFocusRequest({ title: true })
+    } else {
+      setTitleError('')
+    }
+    setErrors(nextErrors)
+    const first = Object.keys(nextErrors)[0]
+    if (first === 'item:rows') {
+      const stripMode =
+        document
+          .querySelector('.point-grid')
+          ?.getAttribute('data-point-mode') === 'strip'
+      if (stripMode) {
+        setFocusRequest({ addRow: true })
+      } else {
+        const row =
+          draft.rows.find(
+            (candidate) => filledPointRows([candidate]).length === 0,
+          ) ?? draft.rows[0]
+        if (row) setFocusRequest({ rowId: row.id, field: 'title' })
+      }
+    } else if (first && draft.title.trim()) {
+      const [rowId, field] = first.split(':') as [string, PointCell]
+      setFocusRequest({ rowId, field })
+    }
+    return Boolean(draft.title.trim()) && Object.keys(nextErrors).length === 0
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setAttemptedSave(true)
+    if (!validateAll() || !guard.enter()) return
     setBusy(true)
     setError('')
-    const input = {
-      title,
-      instruction,
-      inspection_points: structuredClone(
-        inspectionPoints.map((point, index) => ({
-          ...point,
-          sequence: index + 1,
-          evidence_requirements: [
-            { min_count: Number(photoDraft[String(index)] ?? '1') },
-          ],
-        })),
-      ),
-    }
+    const points = filledPointRows(draft.rows).map((row, index) =>
+      rowToPoint(row, index + 1),
+    )
     try {
-      const created = await api.create(projectId, input)
+      const created = await api.create(projectId, {
+        title: draft.title,
+        instruction: '',
+        inspection_points: points,
+      })
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = null
+      removeProjectItemDraft(projectId, userId)
       const notice: CreatedItemNotice = { createdItemTitle: created.title }
-      // 已存成功，不能再被「尚未儲存」的攔截擋下。
       leaveGuard.allowNavigation(() =>
         navigate(`/projects/${projectId}/inspection-items/${created.id}`, {
           state: notice,
         }),
       )
     } catch (caught) {
-      handleSaveError(caught, input)
+      if (caught instanceof ManagementApiError && caught.status === 409) {
+        setTitleError(
+          NAME_CONFLICT_MESSAGES[caught.code ?? ''] ??
+            '查核項目名稱發生衝突，請確認名稱後再試。',
+        )
+        setFocusRequest({ title: true })
+      } else if (
+        caught instanceof ManagementApiError &&
+        caught.status === 422 &&
+        caught.fields?.length
+      ) {
+        const mapped = pointErrorsToCells(caught.fields, draft.rows)
+        const titleField = caught.fields.find(
+          (field) => field.path === '/title',
+        )
+        if (titleField) {
+          setTitleError('請檢查查核項目名稱')
+          setFocusRequest({ title: true })
+        }
+        setErrors(mapped)
+        const first = Object.keys(mapped)[0]
+        if (first && !titleField) {
+          const [rowId, field] = first.split(':') as [string, PointCell]
+          setFocusRequest({ rowId, field })
+        }
+        setError('請檢查欄位內容，修正後再建立。')
+      } else {
+        setError(createErrorMessage(caught))
+      }
     } finally {
       guard.leave()
       setBusy(false)
     }
   }
 
-  function handleSaveError(
-    caught: unknown,
-    input: { title: string; inspection_points: InspectionPoint[] },
-  ) {
-    const api409 =
-      caught instanceof ManagementApiError && caught.status === 409
-        ? NAME_CONFLICT_MESSAGES[caught.code ?? '']
-        : undefined
-    if (api409) {
-      setServerFieldErrors({ title: api409 })
-      requestFocus('title')
-      return
+  function manualSave() {
+    if (draftStatus !== 'ready') return
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    if (writeProjectItemDraft(projectId, userId, draft)) {
+      setSavedAt(Date.now())
+      setDraftSaveError('')
+    } else {
+      setSavedAt(null)
+      setDraftSaveError('本機暫存失敗，請保持頁面開啟。')
     }
-    if (
-      caught instanceof ManagementApiError &&
-      caught.status === 422 &&
-      caught.fields?.length
-    ) {
-      // 路徑如 /inspection_points/0/title；以送出當下的草稿對應回欄位。
-      const mapped = mapFieldErrors(
-        caught.fields,
-        templateFieldErrorBindings({ ...draft, ...input }, undefined, true),
-      )
-      const messages = Object.fromEntries(
-        Object.entries(mapped.errors).map(([key, code]) => [
-          key,
-          fieldErrorMessage(code, TEMPLATE_FIELD_ERROR_MESSAGES),
-        ]),
-      )
-      setServerFieldErrors(messages)
-      expansionRequestId.current += 1
-      setExpansionRequest({
-        id: expansionRequestId.current,
-        keys: Object.keys(messages),
-      })
-      setError(
-        mapped.unmatched.length ? '查核項目未儲存，請檢查欄位內容。' : '',
-      )
-      const firstKey = Object.keys(messages)[0]
-      if (firstKey) requestFocus(firstKey)
-      return
-    }
-    setServerFieldErrors({})
-    setExpansionRequest(undefined)
-    setError(createErrorMessage(caught))
-  }
-
-  function submitItem(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError('')
-    setServerFieldErrors({})
-    setExpansionRequest(undefined)
-    setAttemptedSave(true)
-    const invalid = validateItemFields(draft, photoDraft, {
-      stablePointErrorKeys: true,
-    })
-    const firstErrorKey = Object.keys(invalid)[0]
-    if (firstErrorKey) {
-      requestFocus(firstErrorKey)
-      // 讓編輯器展開有錯的項次卡片。
-      const invalidPoints = inspectionPoints.flatMap((point, index) => {
-        const prefix = `point:${point.clientKey ?? point.id ?? index}:`
-        return Object.keys(invalid).some((key) => key.startsWith(prefix))
-          ? [index]
-          : []
-      })
-      return Promise.resolve(invalidPoints)
-    }
-    void save()
-    return Promise.resolve(null)
   }
 
   if (!viewerPermissions.includes(EDIT_PERMISSION)) {
@@ -248,125 +417,94 @@ export default function ProjectItemCreatePage({
   }
 
   return (
-    <section aria-label="新增專案查核項目">
+    <section className="project-item-create" aria-label="新增專案查核項目">
+      <h1>新增專案查核項目</h1>
       <p className="tpl-hint muted-text">
-        {'直接在這個專案新增，不經過範本庫。存好後就能用在新任務；' +
-          '想讓其他專案也能用，再到項目詳情的「範本操作」處理。'}
+        在本專案整理多個查核項次；完成後一次建立。範本庫仍可用於其他專案。
       </p>
-      <div ref={editorRootRef}>
-        <TemplateItemEditor
-          addPoint={() =>
-            setInspectionPoints((current) => [
-              ...current,
-              blankPoint(current.length + 1, { stableClientKey: true }),
-            ])
-          }
-          cancelHref={`/projects/${projectId}/inspection-items`}
-          cancelLabel="返回專案查核項目"
-          clearPointServerErrors={(index) => {
-            const point = inspectionPoints[index]
-            const prefix = `point:${point?.clientKey ?? point?.id ?? index}:`
-            setServerFieldErrors((current) =>
-              Object.fromEntries(
-                Object.entries(current).filter(
-                  ([key]) => !key.startsWith(prefix),
-                ),
-              ),
-            )
-          }}
-          confirmField={confirmField}
-          contextLabel="專案查核項目 / 新增"
-          dirty={dirty}
-          errors={{ ...serverFieldErrors, ...localErrors }}
-          expandPointsWithErrors={expansionRequest}
-          focusRequest={focusRequest}
-          heading="新增專案查核項目"
-          itemDraft={draft}
-          mode="create-item"
-          nameRequired
-          photoDraft={photoDraft}
-          readOnly={false}
-          removePoint={(index) => {
-            setInspectionPoints((current) =>
-              current
-                .filter((_point, pointIndex) => pointIndex !== index)
-                .map((point, pointIndex) => ({
-                  ...point,
-                  sequence: pointIndex + 1,
-                })),
-            )
-            setPhotoDraft((current) => {
-              const next: Record<string, string> = {}
-              Object.entries(current).forEach(([key, value]) => {
-                const pointIndex = Number(key)
-                if (pointIndex < index) next[key] = value
-                if (pointIndex > index) next[String(pointIndex - 1)] = value
-              })
-              return next
-            })
-          }}
-          requestError={error}
-          resetMode={() => {}}
-          saveBusy={busy}
-          saveItem={submitItem}
-          saveLabel="新增查核項目"
-          selected={null}
-          setConfirmField={setConfirmField}
-          setGuard={() => {}}
-          setPhotoDraft={setPhotoDraft}
-          stablePointErrorKeys
-          systemId={projectId}
-          updateDraft={(changes: Partial<TemplateItem>) => {
-            if (changes.title !== undefined) {
-              setTitle(changes.title)
-              // 改了名稱就不再顯示舊的同名衝突。
-              setServerFieldErrors((current) =>
-                Object.fromEntries(
-                  Object.entries(current).filter(([key]) => key !== 'title'),
-                ),
-              )
-            }
-            if (changes.instruction !== undefined) {
-              setInstruction(changes.instruction)
-            }
-            setError('')
-          }}
-          updateField={(pointIndex, fieldIndex, changes) => {
-            setInspectionPoints((current) =>
-              current.map((point, index) =>
-                index !== pointIndex
-                  ? point
-                  : {
-                      ...point,
-                      measurement_fields: point.measurement_fields.map(
-                        (field, position) =>
-                          position === fieldIndex
-                            ? { ...field, ...changes }
-                            : field,
-                      ),
-                    },
-              ),
-            )
-            setError('')
-          }}
-          updateNumeric={(index, changes) =>
-            setInspectionPoints((current) =>
-              updatePoint(current, index, {
-                numeric_standard: {
-                  ...current[index].numeric_standard!,
-                  ...changes,
-                },
-              }),
-            )
-          }
-          updatePoint={(index, changes) =>
-            setInspectionPoints((current) =>
-              updatePoint(current, index, changes),
-            )
-          }
-        />
-      </div>
+      <form onSubmit={submit}>
+        <fieldset disabled={busy} className="project-item-create__fieldset">
+          <div className="project-item-create__title">
+            <label htmlFor="project-item-title">查核項目名稱 *</label>
+            <input
+              ref={titleRef}
+              id="project-item-title"
+              aria-label="查核項目名稱"
+              aria-invalid={Boolean(titleError)}
+              maxLength={256}
+              value={draft.title}
+              onChange={(event) => {
+                setDraft((current) => ({
+                  ...current,
+                  title: event.target.value,
+                }))
+                setTitleError('')
+                setError('')
+              }}
+            />
+            {titleError && <small role="alert">{titleError}</small>}
+          </div>
+          <div className="project-item-create__notice" role="note">
+            尚未建立，資料只存在這台裝置；沒按「建立」就不會存進系統。離開頁面時仍會提醒。
+          </div>
+          <PointGrid
+            rows={draft.rows}
+            errors={allErrors}
+            onRowsChange={updateRows}
+            onBlurValidate={validateRow}
+            onFocusError={focusGridError}
+          />
+          {error && (
+            <p role="alert" className="project-item-create__error">
+              {error}
+            </p>
+          )}
+          <div className="project-item-create__footer">
+            <div aria-live="polite">
+              {savedAt
+                ? `草稿已暫存 ${new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }).format(savedAt)}`
+                : draftSaveError || '草稿只保存在本機，不會建立項目。'}
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={manualSave}
+                disabled={draftStatus !== 'ready'}
+              >
+                暫時保存
+              </button>
+              <button type="submit" disabled={busy || draftStatus !== 'ready'}>
+                {busy
+                  ? '正在儲存查核項目…'
+                  : `建立查核項目（${itemCount} 個項次）`}
+              </button>
+              <Link to={`/projects/${projectId}/inspection-items`}>
+                返回專案查核項目
+              </Link>
+            </div>
+          </div>
+        </fieldset>
+      </form>
       <UnsavedLeaveBox guard={leaveGuard} />
+      {draftStatus === 'choose' && (
+        <div
+          className="project-item-create__modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="restore-draft-title"
+        >
+          <section>
+            <h2 id="restore-draft-title">找到暫存的草稿</h2>
+            <p>草稿只保存在這台裝置。要繼續編輯，或捨棄這份草稿？</p>
+            <button type="button" onClick={chooseDiscard}>
+              捨棄
+            </button>
+            <button type="button" onClick={chooseContinue}>
+              繼續編輯
+            </button>
+          </section>
+        </div>
+      )}
     </section>
   )
 }
