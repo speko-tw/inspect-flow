@@ -69,12 +69,14 @@ function ContactFields({ contact }: { contact: DeploymentContact }) {
   )
 }
 
-/** 沒有窗口時的說明：只指路，不虛構任何功能。 */
+/** 沒有窗口時的說明：一段話只指路，不虛構任何功能。 */
 function NoContactGuidance() {
   return (
     <div className="welcome-contact__empty">
-      <p>目前沒有設定聯絡窗口。</p>
-      <p>請詢問提供你帳號的人，或聯絡系統管理員，請他協助確認專案權限。</p>
+      <p>
+        {'目前沒有設定聯絡窗口。' +
+          '請詢問提供你帳號的人，或聯絡系統管理員，請他協助確認專案權限。'}
+      </p>
     </div>
   )
 }
@@ -120,16 +122,15 @@ function ContactBody({
   )
 }
 
-/** 窗口卡標題下的一句話；沒設定與讀取失敗時都改指向提供帳號的人。 */
+/** 窗口卡標題下的一句話；只有設定了窗口才需要，其餘情況說明已在卡內。 */
 function contactIntro(
   state: DeploymentProfileState,
   contacts: DeploymentContact[],
 ): string | null {
-  if (state.status === 'loading') return null
   if (state.status === 'ready' && contacts.length > 0) {
     return '需要開通專案或功能時，可以聯絡負責窗口。'
   }
-  return '公司尚未提供聯絡窗口，請詢問提供你帳號的人。'
+  return null
 }
 
 /**
@@ -145,6 +146,7 @@ export default function WelcomePage() {
   const profile = readyProfile(state)
   const contacts = profile?.support.contacts ?? []
   const intro = contactIntro(state, contacts)
+  const hasContacts = contacts.length > 0
   // 支援頁靠 `state.from` 顯示「返回」；只存 pathname（SUP-R05）。
   const linkState = { from: location.pathname }
 
@@ -159,12 +161,10 @@ export default function WelcomePage() {
     <section aria-labelledby="welcome-heading" className="welcome-page">
       <header className="welcome-brand">
         <DeploymentIdentity
+          caption="InspectFlow 工程查核系統"
           className="welcome-brand__identity"
           profile={profile}
         />
-        <span className="welcome-brand__product">
-          InspectFlow 工程查核系統
-        </span>
       </header>
 
       <div className="welcome-layout">
@@ -188,21 +188,24 @@ export default function WelcomePage() {
           <h2>你現在可以做什麼</h2>
           <ol className="welcome-steps">
             <li>先閱讀操作手冊，了解系統的基本使用方式。</li>
-            <li>如果你需要使用專案，請聯絡負責開通權限的公司窗口。</li>
-            <li>窗口尚未設定時，請詢問提供你帳號的人或系統管理員。</li>
+            {hasContacts ? (
+              <li>如果你需要使用專案，請聯絡負責開通權限的公司窗口。</li>
+            ) : (
+              <li>如果你需要使用專案，請詢問提供你帳號的人或系統管理員。</li>
+            )}
           </ol>
 
-          {state.status === 'loading' ? null : (
+          {hasContacts ? (
             <div className="welcome-actions">
               <button
                 className="btn btn-primary"
                 onClick={goToContact}
                 type="button"
               >
-                {contacts.length > 0 ? '聯絡公司窗口' : '找提供帳號的人'}
+                聯絡公司窗口
               </button>
             </div>
-          )}
+          ) : null}
 
           <nav aria-label="操作資源" className="welcome-links">
             <Link state={linkState} to={ROUTES.supportManual.path}>

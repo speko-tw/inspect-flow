@@ -70,7 +70,7 @@ describe('SUP-AC38：有設定窗口', () => {
     expect(screen.queryByRole('link', { name: /分機 205/ })).toBeNull()
     expect(screen.getByText('(02) 0000-0000 分機 205')).toBeVisible()
     expect(screen.getByRole('button', { name: '聯絡公司窗口' })).toBeVisible()
-    expect(screen.queryByText('目前沒有設定聯絡窗口。')).toBeNull()
+    expect(screen.queryByText(/目前沒有設定聯絡窗口/)).toBeNull()
   })
 
   it('「聯絡公司窗口」把焦點移到窗口卡', async () => {
@@ -119,16 +119,13 @@ describe('SUP-AC39：沒有設定窗口', () => {
     await renderWelcome()
 
     expect(screen.getByText('InspectFlow 工程查核系統')).toBeVisible()
-    expect(document.querySelector('.deployment-identity')).toBeNull()
+    expect(document.querySelector('.deployment-identity__name')).toBeNull()
     expect(document.querySelector('img')).toBeNull()
     const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
     expect(panel).toHaveTextContent('目前沒有設定聯絡窗口。')
     expect(panel).toHaveTextContent('請詢問提供你帳號的人')
     expect(panel).toHaveTextContent('系統管理員')
-    expect(
-      screen.getByRole('button', { name: '找提供帳號的人' }),
-    ).toBeVisible()
-    expect(screen.queryByRole('button', { name: '聯絡公司窗口' })).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('profile 失敗：頁面照常、窗口卡提示並可重新載入', async () => {
@@ -142,7 +139,7 @@ describe('SUP-AC39：沒有設定窗口', () => {
       }),
     ).toBeVisible()
     expect(screen.getByText('暫時無法載入聯絡窗口資料。')).toBeVisible()
-    expect(screen.getByText('目前沒有設定聯絡窗口。')).toBeVisible()
+    expect(screen.getByText(/目前沒有設定聯絡窗口。/)).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
 
     backend.set({ profile: FULL_PROFILE_BODY })
@@ -164,7 +161,7 @@ describe('SUP-AC39：沒有設定窗口', () => {
     })
 
     expect(screen.getByText('載入窗口資料中…')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '找提供帳號的人' })).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
 
@@ -237,5 +234,52 @@ describe('SUP-AC40：Logo 與資源連結', () => {
     await renderWelcome()
 
     expect(backend.requested).toEqual(['/api/v1/deployment/profile'])
+  })
+})
+
+describe('SUP-AC40：清單與識別區排版', () => {
+  it('有窗口：步驟 2 指向公司窗口，不出現「窗口尚未設定」', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    const steps = screen.getAllByRole('listitem')
+    expect(steps).toHaveLength(2)
+    expect(steps[1]).toHaveTextContent('請聯絡負責開通權限的公司窗口')
+    expect(screen.queryByText(/窗口尚未設定/)).toBeNull()
+  })
+
+  it('沒有窗口：步驟 2 改為詢問提供帳號的人，窗口卡只有一段說明', async () => {
+    stubSupportBackend({ profile: GENERIC_PROFILE_BODY })
+    await renderWelcome()
+
+    const steps = screen.getAllByRole('listitem')
+    expect(steps).toHaveLength(2)
+    expect(steps[1]).toHaveTextContent('請詢問提供你帳號的人或系統管理員')
+    const panel = screen.getByRole('complementary', { name: '聯絡窗口' })
+    expect(panel.querySelectorAll('p')).toHaveLength(1)
+    expect(panel).not.toHaveTextContent('公司尚未提供聯絡窗口')
+  })
+
+  it('名稱與產品名垂直堆疊在同一個文字區塊，Logo 在其左側', async () => {
+    stubSupportBackend({ profile: FULL_PROFILE_BODY })
+    await renderWelcome()
+
+    const text = document.querySelector('.deployment-identity__text')!
+    expect(text.children).toHaveLength(2)
+    expect(text.children[0]).toHaveTextContent('示範公司')
+    expect(text.children[1]).toHaveTextContent('InspectFlow 工程查核系統')
+    expect(
+      document.querySelector('.deployment-logo')!.nextElementSibling,
+    ).toBe(text)
+  })
+
+  it('三個資源連結在導覽區內依序排列', async () => {
+    stubSupportBackend({ profile: GENERIC_PROFILE_BODY })
+    await renderWelcome()
+
+    const nav = screen.getByRole('navigation', { name: '操作資源' })
+    expect(
+      Array.from(nav.querySelectorAll('a')).map((a) => a.textContent),
+    ).toEqual(['閱讀操作手冊', '查看常見問題', '開啟支援資訊'])
   })
 })

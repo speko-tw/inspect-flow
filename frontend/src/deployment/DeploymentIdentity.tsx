@@ -83,20 +83,32 @@ export function DeploymentIdentity({
   profile,
   showEnvironmentBadge = false,
   className,
+  caption,
 }: {
   profile: DeploymentProfile | null
   showEnvironmentBadge?: boolean
   className?: string
+  /**
+   * 名稱下方的一行小字（歡迎頁放產品名）。有給時，沒有 profile、
+   * Logo 與名稱也會畫出這一行；沒給時行為與先前完全相同。
+   */
+  caption?: string
 }) {
   const [logoFailed, setLogoFailed] = useState(false)
-  if (profile === null) return null
-  const name = profile.identity.display_name
-  const logo = logoFailed ? null : profile.branding.logo
-  const badge = showEnvironmentBadge && profile.identity.environment_label
-  if (!name && !logo && !badge) return null
+  if (profile === null && !caption) return null
+  const name = profile?.identity.display_name ?? null
+  const logo = logoFailed ? null : (profile?.branding.logo ?? null)
+  const badge =
+    showEnvironmentBadge && profile ? profile.identity.environment_label : null
+  if (!name && !logo && !badge && !caption) return null
   // 旁邊有名稱時 Logo 純裝飾（alt=""）；只有 Logo 時依序取
   // `logo_alt`（後端已回退到名稱）、名稱、固定文字。
   const alt = name ? '' : (logo?.alt ?? FALLBACK_LOGO_ALT)
+  const nameNode = name ? (
+    <span className="deployment-identity__name">{name}</span>
+  ) : null
+  const badgeNode =
+    badge && profile ? <EnvironmentBadge profile={profile} /> : null
   return (
     <div
       className={
@@ -110,8 +122,19 @@ export function DeploymentIdentity({
           onError={() => setLogoFailed(true)}
         />
       ) : null}
-      {name ? <span className="deployment-identity__name">{name}</span> : null}
-      {badge ? <EnvironmentBadge profile={profile} /> : null}
+      {caption ? (
+        // 名稱與小字垂直堆疊、與 Logo 垂直置中。
+        <span className="deployment-identity__text">
+          {nameNode}
+          <span className="deployment-identity__caption">{caption}</span>
+          {badgeNode}
+        </span>
+      ) : (
+        <>
+          {nameNode}
+          {badgeNode}
+        </>
+      )}
     </div>
   )
 }

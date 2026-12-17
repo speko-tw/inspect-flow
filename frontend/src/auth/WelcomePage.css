@@ -14,25 +14,25 @@
 }
 
 .welcome-brand {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-2) var(--space-4);
   min-height: 3rem;
   margin-block-end: var(--space-8);
 }
 
-/* deployment.css 的識別區預設置中、帶下邊距；這裡靠左、不留邊距。 */
+/*
+ * 原型版面：Logo 在左，右側上行為名稱（大、粗）、下行為小字產品名，
+ * 兩行靠左堆疊並與 Logo 垂直置中。deployment.css 的識別區預設置中、
+ * 可換行、帶下邊距；這裡改成靠左、不換行、不留邊距。
+ */
 .welcome-brand .welcome-brand__identity {
+  flex-wrap: nowrap;
   justify-content: flex-start;
+  gap: var(--space-3);
   margin: 0;
 }
 
-.welcome-brand__product {
-  min-width: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-small);
+.welcome-brand .deployment-identity__name {
+  font-size: 1.125rem;
+  line-height: 1.3;
 }
 
 .welcome-layout {
@@ -229,11 +229,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* 手機改直向清單，三個連結一致排列。 */
   .welcome-links {
-    gap: var(--space-1) var(--space-4);
-  }
-
-  .welcome-links a {
-    flex: 1 1 40%;
+    flex-direction: column;
+    gap: 0;
   }
 }
