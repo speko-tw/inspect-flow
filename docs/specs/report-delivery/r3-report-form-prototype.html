@@ -916,7 +916,8 @@
       /* ===== 表格與列卡（UDS-R33） ===== */
       .tablewrap {
         min-width: 0;
-        overflow: hidden;
+        overflow-x: auto;
+        overflow-y: hidden;
         border: 1px solid var(--color-border);
         border-radius: var(--radius-lg);
         background: var(--color-bg-surface);
@@ -1681,11 +1682,9 @@
       }
       @media (max-width: 40rem) {
         .formwrap .formbar {
-          grid-template-columns: 1fr 1fr;
-        }
-        .formwrap .formbar > .btn-primary {
-          grid-column: 1 / -1;
-          order: -1;
+          display: flex;
+          flex-direction: row;
+          justify-content: space-between;
         }
       }
 
@@ -1968,7 +1967,7 @@
 
       const ROLES = {
         eng: { name: '專案工程師', note: '可新增、修改、產生報告', acct: '示範工程師甲' },
-        viewer: { name: '專案查閱人員', note: '只能查看與下載', acct: '示範查閱人員丙' },
+        viewer: { name: '專案查核人員', note: '只能查看與下載', acct: '示範查核人員丙' },
       }
 
       const SIMS = {
@@ -2027,6 +2026,7 @@
           defs,
           form: { ...defs, ...(o.form || {}) },
           status: 'draft',
+          formRevision: 1,
           hasPreview: false,
           stale: false,
           staleWhy: [],
@@ -2048,9 +2048,12 @@
             previewAt: '2026-12-12 09:15',
             upd: '2026-12-15 09:10',
             staleWhy: [
-              '12/14 14:20 示範工程師乙 修改了「照明迴路」項次 3 的實測值',
-              '12/14 14:35 示範工程師乙 更換了項次 5 的 1 張照片',
-              '12/15 09:10 示範工程師甲 把項次 6 的判定由「符合」改為「不符合」',
+              { kind: 'data', text: '12/14 14:20 示範工程師乙 修改了「照明迴路」項次 3 的實測值' },
+              { kind: 'data', text: '12/14 14:35 示範工程師乙 更換了項次 5 的 1 張照片' },
+              {
+                kind: 'data',
+                text: '12/15 09:10 示範工程師甲 把項次 6 的判定由「符合」改為「不符合」',
+              },
             ],
             attempts: [
               { n: 1, id: 'A-0001', at: '2026-12-12 09:15', res: 'ok' },
@@ -2080,7 +2083,6 @@
         })
         const r4 = mkReport('r4', 'RPT-000004', ['i1'], {
           rest: {
-            cnt: { items: 3, points: 19, photos: 24, out: 0, ok: 19, bad: 0, na: 0 },
             upd: '2026-12-16 09:05',
             attempts: [
               { n: 1, id: 'A-0006', at: '2026-12-16 09:05', res: 'fail', kind: 'photo' },
@@ -2091,17 +2093,16 @@
               photos: ['冷水管配管・項次 4 的第 2 張照片', '冷水管配管・項次 6 的第 1 張照片'],
             },
           },
-          form: { name: '消防管線 自主檢查' },
+          form: { name: '3F 機房 冷水管配管 自主檢查' },
         })
         const r5 = mkReport('r5', 'RPT-000005', ['i4'], {
           rest: {
-            cnt: { items: 4, points: 22, photos: 30, out: 0, ok: 22, bad: 0, na: 0 },
             status: 'generating',
-            seedElapsed: 18,
+            genStart: Date.now() - 18000,
             upd: '2026-12-16 10:02',
             attempts: [{ n: 1, id: 'A-0007', at: '2026-12-16 10:02', res: 'run' }],
           },
-          form: { name: '屋面防水 自主檢查' },
+          form: { name: '地下室 防水層施作 自主檢查' },
         })
         return [r5, r4, r3, r2, r1]
       }
@@ -2192,7 +2193,9 @@
         if (f.kind === 'photo')
           return {
             head: `這次沒有產生：${f.photos.length} 張照片的檔案找不到，放不進報告。`,
-            body: `${old}請到查核資料處理這些照片（重新上傳，或取消放進報告），再回來按「重試產生」。`,
+            body: `${old}重新上傳或更換照片後，再回來按「重試產生」。${
+              r.hasPreview ? '' : '若要取消照片，請回到挑選取消勾選。'
+            }`,
             photos: f.photos,
           }
         if (f.kind === 'changed')
@@ -2256,7 +2259,10 @@
           r.status = r.hasPreview ? 'ready' : 'draft'
           if (r.hasPreview) {
             r.stale = true
-            if (!r.staleWhy.length) r.staleWhy = ['上一次重新產生失敗，預覽仍是舊內容']
+            if (!r.staleWhy.length)
+              r.staleWhy = [
+                { kind: 'data', text: '上一次重新產生失敗，預覽仍是舊內容' },
+              ]
           }
           att.res = 'fail'
           att.kind = mode
@@ -2340,7 +2346,10 @@
               <span class="proto-who">身分</span>
               <div class="chips" role="group" aria-label="切換身分">
                 ${chip(S.role === 'eng', '專案工程師', da('role', { v: 'eng' }))}
-                ${chip(S.role === 'viewer', '專案查閱人員', da('role', { v: 'viewer' }))}
+                ${chip(
+                  S.role === 'viewer', '專案查核人員',
+                  da('role', { v: 'viewer' }),
+                )}
               </div>
               <span class="chip-sep" aria-hidden="true"></span>
               <span class="proto-who">主題</span>
@@ -2375,7 +2384,7 @@
         ['按「產生報告」，看產生中進度，完成後下載預覽。', da('w', { s: 6 })],
         ['按控制列「模擬：查核資料被改了」，再開該報告看「已過期」橫幅，按「重新產生」。', da('w', { s: 7 })],
         ['把「下次按產生的結果」改成忙碌、來源已變或 PDF 失敗，再按重新產生，看失敗訊息位置。', da('w', { s: 8 })],
-        ['切到「專案查閱人員」，看只能檢視的列表與說明。', da('w', { s: 9 })],
+        ['切到「專案查核人員」，看只能檢視的列表與說明。', da('w', { s: 9 })],
         ['打開「備註面板」，看設計決定與給負責人的待決問題。', da('w', { s: 10 })],
       ]
 
@@ -2442,7 +2451,10 @@
               ? ''
               : notice(
                   'info',
-                  `<b>你是這個專案的查閱人員：只能查看與下載。</b><span class="sub" id="viewer-why">新增、修改與重新產生報告需要專案工程師以上。需要的話請洽專案經理或專案工程師。</span>`,
+                  '<b>你是專案查核人員：只能查看與下載。</b>' +
+                    '<span class="sub" id="viewer-why">' +
+                    '新增、修改與重新產生報告需要專案工程師以上。' +
+                    '需要的話請洽專案經理或專案工程師。</span>',
                   '',
                   'style="margin-bottom:var(--space-4)"',
                 )
@@ -2459,6 +2471,15 @@
           </div>`
       }
 
+      /* 說明過期預覽包含表單、查核資料或兩者變更。 */
+      function staleSummary(r) {
+        const dataCount = r.staleWhy.filter((w) => w.kind === 'data').length
+        const hasForm = r.staleWhy.some((w) => w.kind === 'form')
+        if (hasForm && dataCount) return `表單內容已修改，查核資料有 ${dataCount} 處異動`
+        if (hasForm) return '表單內容已修改'
+        return `產生後查核資料有 ${dataCount} 處異動`
+      }
+
       function statusCell(r) {
         let sub = ''
         if (r.status === 'generating')
@@ -2466,7 +2487,7 @@
         else if (r.lastFail)
           sub = `<span class="sub warn-n">${esc(failText(r).head.replace('這次沒有產生：', ''))}</span>${r.hasPreview ? '<span class="sub">舊預覽仍可下載，但已過期</span>' : ''}`
         else if (r.stale)
-          sub = `<span class="sub">查核資料有 ${r.staleWhy.length} 處異動，預覽還是舊內容</span>`
+          sub = `<span class="sub">${staleSummary(r)}，預覽還是舊內容</span>`
         else if (r.status === 'draft') sub = '<span class="sub">還沒產生預覽</span>'
         const busy = S.busy[r.id]
           ? `<span class="inl-err" role="alert">系統忙碌，請等 <span data-cd="${r.id}">15</span> 秒再試。</span>`
@@ -2477,21 +2498,26 @@
       function listRow(r) {
         const can = eng()
         const f = r.form
-        const open = A('', '開啟', `#/reports/${r.id}`, `data-fk="open-${r.id}"`)
+        const open = A(
+          'btn-text', '開啟', `#/reports/${r.id}`, `data-fk="open-${r.id}"`,
+        )
         const regen = (label, cls) =>
           S.busy[r.id]
             ? B(cls, `請等 <span data-cd="${r.id}">15</span> 秒`, 'disabled')
             : B(cls, label, `${da('gen', { id: r.id })} data-fk="gen-${r.id}"`)
         let acts = ''
         if (r.status === 'generating') acts = open
-        else if (r.lastFail) acts = (can ? regen('重試產生', 'btn-entry') : '') + open
-        else if (r.stale) acts = (can ? regen('重新產生', 'btn-entry') : '') + open
-        else if (r.status === 'draft') acts = can ? A('btn-entry', '繼續填寫', `#/reports/${r.id}/form`, da('openDraft', { id: r.id })) : open
-        else
-          acts =
-            open +
-            B('btn-text', '下載 PDF', da('dl', { id: r.id, k: 'PDF' })) +
-            B('btn-text', '下載 DOCX', da('dl', { id: r.id, k: 'DOCX' }))
+        else if (r.lastFail)
+          acts = (can ? regen('重試產生', 'btn-primary') : '') + open
+        else if (r.stale)
+          acts = (can ? regen('重新產生', 'btn-primary') : '') + open
+        else if (r.status === 'draft') acts = can
+          ? A(
+              'btn-primary', '繼續填寫', `#/reports/${r.id}/form`,
+              da('openDraft', { id: r.id }),
+            ) + open
+          : open
+        else acts = open
         return `<tr>
           <td class="nm" data-label="報告名稱"><a href="#/reports/${r.id}">${esc(f.name)}</a></td>
           <td class="mini num" data-label="文件編號">${esc(f.no)}<span class="sub">REV.1</span></td>
@@ -2653,8 +2679,12 @@
         const defNo = r.defs.no
         const busy = S.busy[id]
         const bar = isNew
-          ? `${B('', '上一步：回到挑選', da('backSel'))}${B('', '儲存草稿', da('saveDraft'))}${busyOrBtn(id, '產生報告', 'genForm')}`
-          : `${B('', '取消', da('cancelEdit'))}${B('', '只儲存', da('saveOnly'))}${busyOrBtn(id, '儲存並重新產生', 'genForm')}`
+          ? `${B('', '儲存草稿', da('saveDraft'))}${
+              busyOrBtn(id, '產生報告', 'genForm')
+            }`
+          : `${B('', '只儲存', da('saveOnly'))}${
+              busyOrBtn(id, '儲存並重新產生', 'genForm')
+            }`
         return `
           ${isNew ? stepper(2) : ''}
           <div class="titlebar">
@@ -2667,7 +2697,7 @@
             <div class="stack form-main">
               <section class="panel fsec" aria-labelledby="h-no">
                 <h2 id="h-no">文件編號與名稱</h2>
-                <p class="lead">編號用來在這個專案裡認出這份報告。</p>
+                <p class="lead">編號用來在這個專案裡認出這份報告；核發後編號鎖定，不能再改。</p>
                 <div class="field" data-field="name">
                   <div class="flabel"><label for="f-name">報告名稱 <span class="req" aria-hidden="true">*</span></label></div>
                   <input type="text" id="f-name" data-f="name" value="${esc(f.name)}" required aria-describedby="f-name-h f-name-e">
@@ -2683,7 +2713,12 @@
                     <input type="text" id="f-no" data-f="no" value="${esc(f.no)}" required aria-describedby="f-no-h f-no-e" ${numErr && S.edit.touchedNo ? 'aria-invalid="true"' : ''}>
                     <button type="button" class="btn" data-reset ${f.no !== defNo ? '' : 'hidden'} ${da('resetNo')} data-fk="reset-no">改回預設編號 ${esc(defNo)}</button>
                   </div>
-                  <p class="hint" id="f-no-h">同一個專案裡不能重複。已取消的編號可以再用。<span class="muted">（原型：試試填 <button type="button" class="btn-text btn" style="min-height:44px" ${da('fillDup')}>RPT-000002</button>）</span></p>
+                  <p class="hint" id="f-no-h">${
+                    '同一個專案裡不能重複。核發後編號鎖定，不能再改。' +
+                    '取消草稿與編號釋放規則見 RPT-R21；此原型不提供取消入口。'
+                  }<span class="muted">（原型：試試填 <button type="button"
+                    class="btn-text btn" style="min-height:44px"
+                    ${da('fillDup')}>RPT-000002</button>）</span></p>
                   <p class="err" id="f-no-e" data-err ${numErr && S.edit.touchedNo ? '' : 'hidden'} aria-live="polite">${numErr && S.edit.touchedNo ? esc(numErr) : ''}</p>
                 </div>
                 <div class="field"><span class="lbl">版次</span>
@@ -2716,14 +2751,27 @@
                 </dl>
                 <ul>
                   <li><a href="#/stub/items?r=${id}">查核結果與實測值 → 到「查核項目」修正</a><span class="muted small">改完會自動記下歷程。</span></li>
-                  <li><a href="#/stub/items?r=${id}">照片 → 到該項次的照片處理</a><span class="muted small">換照片、或選擇哪些照片放進報告。</span></li>
+                  <li><a href="#/stub/items?r=${id}">${
+                    '照片 → 到該項次的照片處理'
+                  }</a><span class="muted small">重新上傳或更換照片。${
+                    !r.hasPreview
+                      ? '要取消放進報告的照片，請回到挑選取消勾選。'
+                      : ''
+                  }</span></li>
                 </ul>
-                ${isNew ? `<div class="sep"><b>放進報告的範圍</b><p class="small muted">要加減項目，回上一步重新勾選；表單內容會保留。</p>${B('', '回到挑選', da('backSel'))}</div>` : '<p class="small muted sep">已產生過預覽的報告不能再改範圍；想換範圍請新增另一份報告。</p>'}
+                <div class="sep"><b>放進報告的範圍</b><p class="small muted">${
+                  '產生預覽後仍可回到挑選調整範圍；儲存變更後舊預覽會標為過期。'
+                }</p>${B('', '回到挑選', da('backSel'))}</div>
               </section>
             </aside>
           </div>
 
           <div class="formwrap" id="formwrap">
+            ${!isNew
+              ? `<div class="btnrow start">${
+                  B('', '取消', da('cancelEdit'))
+                }</div>`
+              : ''}
             <div id="errsum" data-fk="errsum" tabindex="-1">${S.edit.shown ? errSummary(id) : ''}</div>
             ${busy ? busyAlert(id) : ''}
             <div class="formbar">${bar}</div>
@@ -2731,7 +2779,14 @@
       }
 
       const busyAlert = (id) =>
-        `<div class="notice n-error" role="alert" data-alert="busy" tabindex="-1" style="margin-bottom:var(--space-2)"><span class="sym" aria-hidden="true">⚠</span><div class="nb"><b>系統現在正在處理其他報告，這次沒有送出。</b><span class="sub">同一時間只處理一份。請等 <b data-cd="${id}">${Math.max(1, Math.ceil((S.busy[id] - Date.now()) / 1000))}</b> 秒再按一次；你填的內容都還在。</span></div></div>`
+        `<div class="notice n-error" role="alert" data-alert="busy"
+          tabindex="-1" style="margin-bottom:var(--space-2)"><span
+          class="sym" aria-hidden="true">⚠</span><div class="nb"><b>${
+            '系統現在正在處理其他報告，這次沒有送出。'
+          }</b><span class="sub">系統目前同時處理的報告已達上限。請等 <b
+          data-cd="${id}">${
+            Math.max(1, Math.ceil((S.busy[id] - Date.now()) / 1000))
+          }</b> 秒再按一次；你填的內容都還在。</span></div></div>`
 
       const busyInline = (id) =>
         `<span class="inl-err" role="alert" data-alert="busy" tabindex="-1" style="display:block;margin-top:var(--space-2)">系統現在正在處理其他報告，這次沒有送出。請等 <b data-cd="${id}">${Math.max(1, Math.ceil((S.busy[id] - Date.now()) / 1000))}</b> 秒再按一次；你的資料都還在。</span>`
@@ -2848,14 +2903,46 @@
           const t = failText(r)
           banner = notice(
             'error',
-            `<b>${esc(t.head)}</b><span class="sub">${esc(t.body)}</span>${t.photos ? `<ul class="changes">${t.photos.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}<span class="acts-in">${can ? regenBtn('重試產生', 'btn-primary') : '<span class="muted small">請通知專案工程師重試。</span>'}${can ? A('', '修改表單', `#/reports/${id}/form`) : ''}${t.photos ? A('btn-text', '到查核資料處理', `#/stub/items?r=${id}`) : ''}</span>${bz ? busyInline(id) : ''}`,
+            `<b>${esc(t.head)}</b><span class="sub">${esc(t.body)}</span>${
+              t.photos
+                ? `<ul class="changes">${
+                    t.photos.map((p) => `<li>${esc(p)}</li>`).join('')
+                  }</ul>`
+                : ''
+            }<span class="acts-in">${
+              can
+                ? regenBtn('重試產生', 'btn-primary')
+                : '<span class="muted small">請通知專案工程師重試。</span>'
+            }${can ? A('', '修改表單', `#/reports/${id}/form`) : ''}${
+              t.photos
+                ? A('btn-text', '到查核資料處理', `#/stub/items?r=${id}`)
+                : ''
+            }${
+              t.photos && !r.hasPreview
+                ? A(
+                    'btn-text', '回到挑選取消勾選', `#/reports/new`,
+                    da('photoSelect', { id }),
+                  )
+                : ''
+            }</span>${bz ? busyInline(id) : ''}`,
             '',
             'data-alert="fail" tabindex="-1"',
           )
         } else if (stale) {
           banner = notice(
             'warn',
-            `<b>這份預覽已過期：產生之後，查核資料有 ${r.staleWhy.length} 處異動。</b><span class="sub">現在下載到的是舊內容，不能當最新結果使用。不用改表單，按「重新產生」就會用最新的資料。</span><details class="fold" open><summary>看哪些資料變了</summary><ul class="changes">${r.staleWhy.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details><span class="acts-in">${can ? regenBtn('重新產生', 'btn-primary') : '<span class="muted small">請通知專案工程師重新產生。</span>'}</span>${bz ? busyInline(id) : ''}`,
+            `<b>這份預覽已過期：${staleSummary(r)}。</b><span class="sub">${
+              '現在下載到的是舊內容，不能當最新結果使用。' +
+              '按「重新產生」即可更新預覽。'
+            }</span><details class="fold" open><summary>${
+              '看哪些內容變了'
+            }</summary><ul class="changes">${
+              r.staleWhy.map((w) => `<li>${esc(w.text)}</li>`).join('')
+            }</ul></details><span class="acts-in">${
+              can
+                ? regenBtn('重新產生', 'btn-primary')
+                : '<span class="muted small">請通知專案工程師重新產生。</span>'
+            }</span>${bz ? busyInline(id) : ''}`,
           )
         } else if (r.justDone) {
           banner = notice(
@@ -2874,8 +2961,14 @@
                 <div class="stack" style="--stack:var(--space-3)">
                   <p>${r.stale ? `${badge('warning', '▲ 舊預覽')} ` : ''}產生時間 <span class="num">${esc(r.previewAt)}</span>・${r.cnt.items} 個查核項目、${r.cnt.photos} 張照片</p>
                   <div class="btnrow start">
-                    ${B('', '下載 PDF 預覽', da('dl', { id, k: 'PDF' }))}
-                    ${B('', '下載 DOCX 預覽', da('dl', { id, k: 'DOCX' }))}
+                    <div class="download-action">${
+                      B('', '下載 PDF 預覽', da('dl', { id, k: 'PDF' }))
+                    }<span class="small" data-download-status role="status"
+                      hidden></span></div>
+                    <div class="download-action">${
+                      B('', '下載 DOCX 預覽', da('dl', { id, k: 'DOCX' }))
+                    }<span class="small" data-download-status role="status"
+                      hidden></span></div>
                   </div>
                   <p class="hint">${r.stale ? '這是舊內容，下載前請確認用途。重新產生後才是最新的。' : '兩個檔案來自同一次產生，內容一致。'}</p>
                 </div>
@@ -2940,7 +3033,14 @@
               ${A('', '回到列表', '#/reports')}
             </div>
           </div>
-          ${!can ? notice('info', '<b>你是查閱人員：只能查看與下載。</b><span class="sub">需要修改或重新產生，請洽專案工程師。</span>', '', 'style="margin-bottom:var(--space-4)"') : ''}
+          ${!can
+            ? notice(
+                'info',
+                '<b>你是專案查核人員：只能查看與下載。</b>' +
+                  '<span class="sub">需要修改或重新產生，請洽專案工程師。</span>',
+                '', 'style="margin-bottom:var(--space-4)"',
+              )
+            : ''}
           <div class="stack">
             ${banner}
             ${dl}${content}${form}${att}
@@ -2977,32 +3077,52 @@
           <div class="q"><b>2. 表頭哪些欄位讓人改？</b>
             <p class="small">原型：工程名稱、業務編號、業主、地點都能改，每欄標「來自專案」，改了顯示「已改・只影響這份報告」並可還原。版次、頁碼唯讀。</p>
             <p class="small muted">替代：只開放地點與業務編號，工程名稱與業主鎖定專案值，避免報告和合約寫法不一致。</p></div>
-          <div class="q"><b>3. 預設文件編號格式？</b>
-            <p class="small">原型：<span class="num">RPT-000006</span>（依規格 RPT-R10，每個專案各自從 RPT-000001 遞增，取消不倒退）。</p>
-            <p class="small muted">替代：帶專案代碼（DEMO-B-RPT-006）或年份（RPT-2026-006）。要不要換，會影響報告檔名與列表排序。</p></div>
-          <div class="q"><b>4. 產生過預覽後，還能改放進報告的範圍嗎？</b>
-            <p class="small">原型：草稿階段可以回上一步重新勾選；產生過預覽後範圍鎖定，要換範圍請新增另一份（與 R2 現況一致）。</p>
-            <p class="small muted">替代：預覽後也能改範圍，儲存後標已過期、重新產生。</p></div>
           <div class="q"><b>5. 已過期的舊預覽還能下載嗎？</b>
             <p class="small">原型：可以，但縮圖蓋「已過期」章、旁邊標「舊預覽」。規格也要求保留前次預覽供檢視（RPT-R12）。</p>
             <p class="small muted">替代：過期就不給下載，逼大家先重新產生。</p></div>
+          <h3>規格既定行為</h3>
+          <div class="q"><b>3. 預設文件編號格式（規格已定）</b>
+            <p class="small">原型：<span class="num">RPT-000006</span>${
+              '（依規格 RPT-R10，每個專案各自從 RPT-000001 遞增，取消不倒退）。'
+            }</p>
+            <p class="small muted">${
+              '規格已定為 RPT-{sequence:06d}（RPT-R10）；' +
+              '若要換成其他格式，須走規格變更。'
+            }</p></div>
+          <div class="q"><b>4. 產生過預覽後，還能改放進報告的範圍嗎？</b>
+            <p>${
+              '規格既定行為：產生預覽後仍可回到挑選調整範圍，也可修改表單；' +
+              '儲存後回到草稿，form revision 加 1，舊預覽標為過期（RPT-R12）。'
+            }</p>
+            <p>範圍與表單修改不建立另一份草稿，需重新產生新的預覽。</p></div>
           <h3>設計決定</h3>
           <ol>
             <li><b>流程：</b>挑選 → 填表單 → 產生與下載，頂端用三步驟列。按「下一步」才建立草稿並給編號；中途離開，草稿留在列表。</li>
             <li><b>狀態用白話，每個都有符號與文字：</b>草稿、產生中、預覽可下載、已過期、產生失敗。對照規格狀態：草稿、產出中、待核發（預覽）。「已過期」是待核發加過期旗標；失敗後若有前次預覽，列表仍顯示「產生失敗」並註明舊預覽已過期。</li>
             <li><b>過期不要人手動處理：</b>來源查核資料或照片異動後，自動在報告旁出現橫幅，列出變了什麼，一顆「重新產生」按鈕，不必進表單（RPT-R11、R12）。</li>
-            <li><b>表單改動也會讓預覽過期：</b>已產生過的報告，儲存表單後預覽標已過期，儲存時可直接「儲存並重新產生」。</li>
+            <li><b>表單修改依規格回草稿：</b>${
+              '儲存後 form revision 加 1，舊預覽標過期；' +
+              '可儲存並重新產生（RPT-R12）。'
+            }</li>
             <li><b>表頭「只影響這份報告」寫在區塊最上面，</b>每欄再標來源與是否改過，並提供還原。</li>
             <li><b>不能改的內容放右側唯讀區：</b>說明為什麼不能改、去哪修、修完做什麼。手機上排在表單之後。</li>
             <li><b>文件編號即時檢查：</b>一輸入就檢查同專案是否重複，錯誤顯示在欄位下，並提供「改回預設編號」；版次不能改。</li>
             <li><b>失敗訊息靠近按鈕：</b>說明發生什麼事、資料有沒有受影響、下一步。忙碌（429）顯示倒數並停用按鈕，表單內容保留。</li>
             <li><b>產生進度在按鈕旁：</b>已等秒數、預期時間與「不要離開」；完成後下方出現下載。</li>
-            <li><b>查閱人員：</b>「新增報告」仍顯示但停用，並用說明解釋原因；列表只留檢視與下載。依 RPT-R24 的角色矩陣，查閱人員是否看得到草稿，R5 再收斂。</li>
-            <li><b>手機：</b>列表變卡片，表單送出列固定在下方，主要按鈕在最上，觸控目標 44px。</li>
+            <li><b>專案查核人員：</b>${
+              '依 RPT-R24 可查看草稿、歷史及下載預覽；' +
+              '不能新增、修改表單或產生。需要修改或產生，請洽專案工程師。'
+            }</li>
+            <li><b>手機：</b>列表變卡片，底部操作列最多 2 顆，左次右主，觸控目標 44px。</li>
           </ol>
           <h3>這個原型沒做的</h3>
           <ul>
             <li>公司角色帶入表頭（承包商、監造等）：R5（#922）。現在承包商先用文字欄。</li>
+            <li>${
+              '取消草稿（RPT-R21）、三層勾選（RPT-R03）、樣板選擇（RPT-R02）' +
+              '及選配封面／申請頁（RPT-R07）。'
+            }</li>
+            <li>欄位目錄的「流程」欄。</li>
             <li>核發、作廢、出新版與版次遞增：R4。</li>
             <li>挑選畫面的其他篩選、展開查看項次與照片：沿用 R1 現況，原型只示範分區。</li>
             <li>實際檔案下載：所有下載按鈕只顯示提示。</li>
@@ -3054,9 +3174,14 @@
         r.form = { ...S.edit.f, name: S.edit.f.name.trim(), no: S.edit.f.no.trim() }
         r.upd = fakeNow()
         const changed = before !== JSON.stringify(r.form)
-        if (changed && r.hasPreview) {
-          r.stale = true
-          if (!r.staleWhy.includes('表單內容已修改，預覽還沒反映')) r.staleWhy.push('表單內容已修改，預覽還沒反映')
+        if (changed) {
+          r.formRevision = (r.formRevision || 1) + 1
+          r.status = 'draft'
+          if (r.hasPreview) {
+            r.stale = true
+            if (!r.staleWhy.some((w) => w.kind === 'form'))
+              r.staleWhy.push({ kind: 'form', text: '表單內容已修改' })
+          }
         }
         return changed
       }
@@ -3065,8 +3190,28 @@
         const ids = [...S.sel]
         if (S.flow && S.flow.id) {
           const r = rep(S.flow.id)
+          const oldItems = JSON.stringify(r.items)
+          const oldDefs = r.defs
+          const nextDefs = defaultsFor(ids, oldDefs.no)
+          Object.keys(nextDefs).forEach((key) => {
+            if (r.form[key] === oldDefs[key]) r.form[key] = nextDefs[key]
+          })
+          r.defs = nextDefs
           r.items = ids
           r.cnt = sum(ids)
+          if (oldItems !== JSON.stringify(ids)) {
+            r.formRevision = (r.formRevision || 1) + 1
+            r.status = 'draft'
+            if (r.hasPreview) {
+              r.stale = true
+              if (!r.staleWhy.some((w) => w.kind === 'form')) {
+                r.staleWhy.push({
+                  kind: 'form',
+                  text: '報告範圍已修改',
+                })
+              }
+            }
+          }
           S.flow.step = 2
           return r.id
         }
@@ -3111,11 +3256,22 @@
           S.toast = null
           render()
         },
-        dl(d) {
+        dl(d, el) {
           const r = rep(d.id)
-          setToast('info', `<b>（原型）這裡會下載 ${esc(r.form.no)} 的 ${d.k} 預覽檔。</b><span class="sub">原型不含實際檔案。</span>`)
-          render({ nav: false })
-          window.scrollTo(0, 0)
+          const box = el.closest('.download-action')
+          const status = box && box.querySelector('[data-download-status]')
+          if (status) {
+            status.textContent =
+              `（原型）這裡會下載 ${r.form.no} 的 ${d.k} 預覽檔；原型不含實際檔案。`
+            status.hidden = false
+          }
+        },
+        photoSelect(d) {
+          const r = rep(d.id)
+          if (!r) return
+          S.flow = { id: r.id, step: 2 }
+          S.sel = new Set(r.items)
+          S.zone = ''
         },
         newReport() {
           S.flow = null
@@ -3123,10 +3279,13 @@
           S.zone = ''
         },
         backSel(d, el, ev) {
+          const editId = S.edit && S.edit.id
+          const flowId = editId || (S.flow && S.flow.id)
+          S.flow = flowId ? { id: flowId, step: 2 } : null
           if (S.edit) {
             // 回到挑選前先保留已輸入的表單內容。
             const r = rep(S.edit.id)
-            if (r) r.form = { ...r.form, ...S.edit.f }
+            if (r) commitForm(r.id)
           }
           const r = S.flow && rep(S.flow.id)
           if (r) S.sel = new Set(r.items)
@@ -3180,8 +3339,8 @@
         },
         saveDraft() {
           S.edit.touchedNo = true
-          const nErr = validateNo(S.edit.f.no, S.edit.id)
-          if (nErr) {
+          S.edit.shown = true
+          if (collectErrors(S.edit.id).length) {
             S.edit.shown = true
             paintErrors(S.edit.id)
             const e = $('#errsum')
@@ -3304,8 +3463,9 @@
       function markStale(t) {
         t.stale = true
         t.staleWhy = [
-          '12/16 10:42 示範工程師乙 修改了「配電盤接地」的實測值（接地電阻）',
-          '12/16 10:44 示範工程師乙 更換了項次 3 的 1 張照片',
+          ...t.staleWhy.filter((w) => w.kind === 'form'),
+          { kind: 'data', text: '12/16 10:42 示範工程師乙 修改了「配電盤接地」的實測值（接地電阻）' },
+          { kind: 'data', text: '12/16 10:44 示範工程師乙 更換了項次 3 的 1 張照片' },
         ]
       }
 
@@ -3351,10 +3511,18 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && S.notes) ACT.notes()
       })
+      let previousRoute = parse()
       window.addEventListener('hashchange', () => {
         if (S.toast && S.toast.fresh) S.toast.fresh = false
         else S.toast = null
         const r = parse()
+        const leavingDetail = previousRoute.v === 'detail'
+          && !(r.v === 'detail' && r.id === previousRoute.id)
+        const continuingSelection = r.v === 'select' && S.flow
+          && S.flow.id === previousRoute.id && S.flow.step === 2
+        // 保留詳情頁明確發起的同份報告挑選流程，其他離頁清除舊流程。
+        if (leavingDetail && !continuingSelection) S.flow = null
+        previousRoute = r
         if (!(r.v === 'form' && S.edit && S.edit.id === r.id)) S.edit = null
         S.reports.forEach((x) => (x.justDone = false))
         render({ nav: true })
