@@ -523,7 +523,7 @@ describe('OfficeEvidencePage', () => {
     expect(
       screen.queryByRole('button', { name: '載入更多歷程' }),
     ).not.toBeInTheDocument()
-    expect(within(card).getByRole('alert')).toHaveFocus()
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveFocus())
     vi.mocked(getOfficePhoto).mockResolvedValueOnce({
       ...photo,
       layer_history: { items: [], next_cursor: null },
