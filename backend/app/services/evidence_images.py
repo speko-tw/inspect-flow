@@ -37,7 +37,7 @@ _FIELDS = (
     ("檢驗項目", "item_title"),
     ("檢驗位置", "location"),
     ("檢驗人員", "uploader_name"),
-    ("檢驗時間", "uploaded_at"),
+    ("上傳時間", "uploaded_at"),
 )
 
 
@@ -203,9 +203,20 @@ def _wrap_text(
 def _resolved_values(
     source: dict, layer: dict, timezone_name: str
 ) -> list[str]:
+    return [
+        value for _, value in _resolved_fields(source, layer, timezone_name)
+    ]
+
+
+def _resolved_fields(
+    source: dict, layer: dict, timezone_name: str
+) -> list[tuple[str, str]]:
     overrides = layer.get("overrides") or {}
     values = []
-    for _, key in _FIELDS:
+    titles = [label for label, _ in _FIELDS]
+    captured_at = source.get("captured_at")
+    titles[-1] = "拍攝時間" if captured_at else "上傳時間"
+    for (_, key), title in zip(_FIELDS, titles, strict=True):
         override_key = {
             "project_name": "project_name",
             "item_title": "item_name",
@@ -213,6 +224,8 @@ def _resolved_values(
         }.get(key)
         value = overrides.get(override_key, source.get(key))
         fallback = "未填寫" if key == "location" else "未記錄"
+        if key == "uploaded_at" and captured_at:
+            value = captured_at
         if key == "uploaded_at" and value:
             try:
                 parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -221,7 +234,7 @@ def _resolved_values(
                 )
             except (ValueError, ZoneInfoNotFoundError):
                 value = "未記錄"
-        values.append(value or fallback)
+        values.append((title, value or fallback))
     return values
 
 
@@ -362,10 +375,10 @@ def render_office(
     line_height = math.ceil(font_size * 1.2)
     row_height = line_height * 2 + inner * 2
     box_height = row_height * len(_FIELDS) + 2 * inner
-    values = _resolved_values(source, effective_layer, timezone_name)
+    values = _resolved_fields(source, effective_layer, timezone_name)
     safe_values = []
     missing_mask = bytes(cast(Any, font.getmask("\u0378")))
-    for value in values:
+    for _, value in values:
         missing = []
         for char in value:
             if (
@@ -409,8 +422,9 @@ def render_office(
         outline=foreground if effective_layer["border"] else None,
         width=3 if outline else 1,
     )
-    for index, ((title, _), value) in enumerate(
-        zip(_FIELDS, safe_values, strict=True)
+    field_titles = [title for title, _ in values]
+    for index, (title, value) in enumerate(
+        zip(field_titles, safe_values, strict=True)
     ):
         y = top + inner + index * row_height
         title_lines = _wrap_text(probe, title, font, left_width - 2 * inner)

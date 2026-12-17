@@ -250,6 +250,7 @@ def _world(session, operator):
         "zone": zone,
         "plan": plan,
         "report": report,
+        "task": task,
         "task_item": item,
         "recheck_item": item_recheck,
         "point": point,
@@ -265,6 +266,10 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     session, operator
 ):
     world = _world(session, operator)
+    world["task"].actual_inspector = "DEMO 現場檢查員"
+    world["overview"].created_at = datetime(2026, 12, 16, 9, tzinfo=UTC)
+    world["photo"].captured_at = datetime(2026, 12, 16, 10, tzinfo=UTC)
+    world["photo"].created_at = datetime(2026, 12, 16, 10, 30, tzinfo=UTC)
     report = world["report"]
     response = list_report_sources(session, report.id)
     by_id = {item["id"]: item for item in response["items"]}
@@ -348,6 +353,8 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     )
     assert len(view["inspection_items"]) == 1
     selected_item = view["inspection_items"][0]
+    assert selected_item["completed_at"] == _NOW.isoformat()
+    assert selected_item["actual_inspector"] == "DEMO 現場檢查員"
     assert (
         selected_item["points"][0]["result"]["measurements"][0]["value"]
         == "12.5"
@@ -358,6 +365,17 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     ]
     assert selected_item["photos"][0]["caption"] is None
     assert selected_item["photos"][1]["caption"] == "項次照片註記"
+    assert selected_item["photos"][0]["captured_at"] is None
+    assert selected_item["photos"][0]["uploaded_at"] == (
+        "2026-12-16T09:00:00+00:00"
+    )
+    assert selected_item["photos"][1]["captured_at"] == (
+        "2026-12-16T10:00:00+00:00"
+    )
+    assert selected_item["photos"][1]["uploaded_at"] == (
+        "2026-12-16T10:30:00+00:00"
+    )
+    assert selected_item["points"][0]["measurement_fields"][0]["unit"] == "mm"
     assert world["result"].comment is None
 
 

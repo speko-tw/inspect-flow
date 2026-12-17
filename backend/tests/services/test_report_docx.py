@@ -62,7 +62,7 @@ def world():
             "text_standard": "垂直",
             "result": {
                 "outcome": "FAIL",
-                "severity": "MAJOR",
+                "severity": "SEVERE",
                 "comment": "待整理",
                 "measurements": [],
             },
@@ -97,6 +97,8 @@ def world():
             {
                 "id": "item-1",
                 "title": "DEMO 項目",
+                "task_name": "DEMO 任務一",
+                "actual_inspector": "合成檢查員",
                 "location_text": "示範位置",
                 "completed_at": "2026-12-14T01:00:00Z",
                 "points": points,
@@ -108,6 +110,8 @@ def world():
                         "point_ids": ["point-1"],
                         "caption": None,
                         "office_sha256": detail_hash,
+                        "captured_at": "2026-12-16T10:00:00+00:00",
+                        "uploaded_at": "2026-12-16T10:20:00+00:00",
                     },
                     {
                         "id": "overview",
@@ -115,6 +119,8 @@ def world():
                         "point_ids": [],
                         "caption": "示範總覽",
                         "office_sha256": overview_hash,
+                        "captured_at": None,
+                        "uploaded_at": "2026-12-16T09:00:00+00:00",
                     },
                 ],
             }
@@ -134,6 +140,15 @@ def _xml(raw):
 
 def _texts(raw):
     return "\n".join(_xml(raw).values())
+
+
+def _table_text(table):
+    values = []
+    for row in table.rows:
+        for cell in row.cells:
+            values.append(cell.text)
+            values.extend(_table_text(nested) for nested in cell.tables)
+    return "\n".join(values)
 
 
 def _mapping(raw):
@@ -179,15 +194,22 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     assert "缺失複查頁" in text
     assert "5 mm" in text and "厚度" in text
     assert "measurement-id" not in text and "field-1" not in text
-    assert "不符合（嚴重度：MAJOR）" in text
-    assert "不適用：本次不適用" in text
+    assert "嚴重度：嚴重" in text
+    assert "不適用" in text and "本次不適用" in text
     assert "不應帶入簽名" not in text
     assert "示範總覽" in text
     assert "照片已調整" not in text and "照片已整理" not in text
-    assert len(document.tables[0].rows) == 4
-    assert len(document.tables[1].rows) == 3
-    assert len(document.tables[2].rows) == 2
-    assert document.tables[2].cell(1, 0).text == "2"
+    checklist_tables = [
+        table
+        for table in document.tables
+        if table.rows[0].cells[0].text == "項次"
+    ]
+    assert len(checklist_tables) == 1
+    assert len(checklist_tables[0].rows) == 4
+    assert (
+        len([table for table in document.tables if len(table.columns) == 2])
+        >= 1
+    )
     assert len(document.inline_shapes) == 2
     with ZipFile(BytesIO(raw)) as archive:
         media = [
@@ -197,10 +219,10 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
         ]
     assert {sha256(image).hexdigest() for image in media} == set(images)
     # 原始照片順序是 detail、overview，輸出必須是 overview、detail。
-    embeds = document.tables[1]._tbl.xpath(".//a:blip/@r:embed")
+    embeds = document._element.xpath(".//a:blip/@r:embed")
     expected_images = [
-        images[model["inspection_items"][0]["photos"][1]["office_sha256"]],
-        images[model["inspection_items"][0]["photos"][0]["office_sha256"]],
+        images[photo["office_sha256"]]
+        for photo in model["inspection_items"][0]["photos"][::-1]
     ]
     assert [
         Image.open(BytesIO(document.part.related_parts[r].blob))
@@ -306,31 +328,30 @@ def test_rendered_photo_rows_keep_each_photo_and_description_together(world):
     rendered = render_report_docx(model, photo_bytes=images)
     document_xml = _xml(rendered)["word/document.xml"]
     document = Document(BytesIO(rendered))
-    photo_table = next(
-        table
+    photo_rows = [
+        row
         for table in document.tables
-        if table.rows[0].cells[0].text == "照片編號"
-        and table.rows[0].cells[1].text == "照片與註記"
-    )
-    rendered_photo_rows = list(photo_table.rows[1:])
-
-    assert len(rendered_photo_rows) == 2
-    assert [row.cells[0].text for row in rendered_photo_rows] == ["1", "2"]
-    for row in rendered_photo_rows:
+        for row in table.rows
+        if row._tr.xpath(".//a:blip")
+    ]
+    assert len(photo_rows) == 2
+    assert "照片說明一" in document_xml and "照片說明二" in document_xml
+    for row in photo_rows:
         assert (
             row._tr.find("w:trPr/w:cantSplit", namespaces=row._tr.nsmap)
             is not None
         )
+        assert row.cells[0].paragraphs[0].paragraph_format.keep_together
+        details = row.cells[1].tables[0]
         assert all(
             paragraph.paragraph_format.keep_together
-            for cell in row.cells
+            for detail_row in details.rows
+            for cell in detail_row.cells
             for paragraph in cell.paragraphs
         )
-        row_text = " ".join(cell.text for cell in row.cells)
-        assert "照片說明" in row_text
-        assert "2026-12-14" in row_text
-        assert "示範位置" in row_text
         assert row._tr.xpath(".//a:blip")
+    assert "2026-12-16" in document_xml
+    assert "示範位置" in document_xml
     assert "照片說明一" in document_xml and "照片說明二" in document_xml
     formal = _texts(
         render_report_docx(model, photo_bytes=images, preview=False)
@@ -637,13 +658,108 @@ def test_multiple_items_keep_photo_labels_and_overview_order_separate(world):
     second["photos"][0]["id"] = "overview-2"
     second["photos"][0]["caption"] = "第二總覽"
     model["inspection_items"].append(second)
-    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
-    rows = output.tables[1].rows
-    assert len(rows) == 4
-    assert "示範總覽" in rows[1].cells[1].text
-    assert "示範位置" in rows[2].cells[1].text
-    assert "第二總覽" in rows[3].cells[1].text
-    assert "第二位置" in rows[3].cells[1].text
+    text = _texts(render_report_docx(model, photo_bytes=images))
+    assert "示範總覽" in text
+    assert "第二總覽" in text
+    assert "示範位置" in text and "第二位置" in text
+
+
+def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
+    world,
+):
+    model, images = world
+    first = model["inspection_items"][0]
+    second = deepcopy(first)
+    second.update(
+        id="item-task-two",
+        task_id="task-two",
+        task_name="DEMO 任務二",
+        title="DEMO 同項目不同任務",
+        actual_inspector="合成檢查員二",
+        location_text="第二位置",
+    )
+    second["points"][0].update(
+        id="point-two",
+        sequence=4,
+        measurement_fields=deepcopy(first["points"][0]["measurement_fields"]),
+        result={
+            "outcome": "PASS",
+            "measurements": [
+                {
+                    "id": "measurement-zero",
+                    "field_id": "field-1",
+                    "value": "0",
+                    "unit": "mm",
+                }
+            ],
+        },
+    )
+    second["points"] = second["points"][:1]
+    second["photos"] = []
+    for index in range(4):
+        source = first["photos"][index % 2]
+        second["photos"].append(
+            {
+                **deepcopy(source),
+                "id": f"task-two-photo-{index}",
+                "is_overview": index == 0,
+                "point_ids": [] if index == 0 else ["point-two"],
+                "caption": f"DEMO 任務二照片 {index + 1}",
+                "captured_at": (
+                    "2026-12-16T11:00:00+00:00" if index else None
+                ),
+                "uploaded_at": "2026-12-16T11:30:00+00:00",
+            }
+        )
+    third = deepcopy(second)
+    third.update(
+        id="item-three",
+        task_id="task-three",
+        task_name="DEMO 全符合組",
+        title="DEMO 全符合項目",
+    )
+    third["points"][0].update(
+        id="point-three",
+        sequence=5,
+        result={"outcome": "PASS", "measurements": []},
+    )
+    third["photos"] = [
+        {
+            **deepcopy(first["photos"][1]),
+            "id": "task-three-overview",
+            "is_overview": True,
+            "point_ids": [],
+        }
+    ]
+    model["inspection_items"].extend((second, third))
+
+    output = Document(
+        BytesIO(render_report_docx(model, photo_bytes=images, preview=False))
+    )
+    text = _texts(render_report_docx(model, photo_bytes=images, preview=False))
+    checklist_tables = [
+        table
+        for table in output.tables
+        if table.rows[0].cells[0].text == "項次"
+    ]
+    assert len(checklist_tables) == 3
+    assert [len(table.rows) for table in checklist_tables] == [4, 2, 2]
+    assert "DEMO 任務一" in text and "DEMO 任務二" in text
+    assert "合成檢查員" in text and "合成檢查員二" in text
+    assert "[x] 符合" in text and "[x] 不適用" in text
+    assert "2026-12-14" in text and "2026-12-14T" not in text
+    assert "NA" not in text and "SEVERE" not in text
+    assert "厚度：0 mm" in text
+    assert "厚度" in text and "mm" in text
+    assert "拍攝時間" in text and "上傳時間" in text
+    assert text.count("DEMO 任務二照片") == 4
+    photo_groups = [
+        table
+        for table in output.tables
+        if any(row._tr.xpath(".//a:blip") for row in table.rows)
+    ]
+    assert len(photo_groups) == 4
+    assert "簽名：________________" in text
 
 
 def test_literal_marker_text_in_data_is_not_reinterpreted(world):

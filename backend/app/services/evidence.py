@@ -419,6 +419,7 @@ def upload_evidence(
         location_text=task.location_text,
         uploader_name=uploader_label_name(uploader),
         uploaded_at=uploaded_at,
+        captured_at=captured_at,
     )
     uploader_snapshot = {
         "name_zh": uploader.name_zh,

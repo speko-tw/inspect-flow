@@ -35,6 +35,7 @@ from app.services.report_state import create_draft, start_preview
 from app.services.report_templates import (
     activate_template_version,
     create_template_version,
+    read_global_template_docx,
 )
 from app.storage import LocalStorage
 from tests.db.conftest import create_root_user_with_company
@@ -137,7 +138,7 @@ def test_builtin_demo_template_is_generated_with_stable_semantics():
         assert not any(name.startswith("word/media/") for name in names)
 
 
-def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
+def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
     storage_root = tmp_path / "storage"
@@ -147,7 +148,11 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
     db_session.flush()
     world = _world(db_session, user)
     storage = LocalStorage(storage_root)
-    legacy_content = generation.build_mvp_template()
+    legacy_document = Document(BytesIO(generation.build_mvp_template()))
+    legacy_document.core_properties.identifier = "inspectflow:report-mvp:v1"
+    legacy_content_buffer = BytesIO()
+    legacy_document.save(legacy_content_buffer)
+    legacy_content = legacy_content_buffer.getvalue()
     template, legacy_version = create_template_version(
         db_session,
         storage,
@@ -161,6 +166,14 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
         version_id=legacy_version.id,
         actor_id=user.id,
     )
+    world["report"].template_version_id = legacy_version.id
+    old_bytes = read_global_template_docx(
+        db_session,
+        storage,
+        template_id=template.id,
+        version_id=legacy_version.id,
+    )
+    old_sha256 = sha256(old_bytes).hexdigest()
     db_session.commit()
     client = _make_client(make_client, db_session, user)
     monkeypatch.setattr(
@@ -180,8 +193,62 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
 
     assert response.status_code == 201, response.text
     report = db_session.get(Report, UUID(response.json()["report_id"]))
-    assert report.template_version_id == legacy_version.id
+    assert report.preview_docx_storage_key is not None
+    with storage.open(UUID(report.preview_docx_storage_key)) as stream:
+        rendered_docx = stream.read()
+    rendered_document = Document(BytesIO(rendered_docx))
+    assert any(
+        paragraph.text == "自主檢查表"
+        for paragraph in rendered_document.paragraphs
+    )
+    assert any(
+        table.rows[0].cells[0].text == "項次"
+        for table in rendered_document.tables
+    )
+    assert "（預覽）／PREVIEW" in (
+        rendered_document.sections[0].header.paragraphs[0].text
+    )
+    assert report.template_version_id != legacy_version.id
+    assert world["report"].template_version_id == legacy_version.id
     assert template.active_version_id == legacy_version.id
+    upgraded = db_session.get(
+        ReportTemplateVersion, report.template_version_id
+    )
+    assert upgraded is not None and upgraded.id != legacy_version.id
+    upgraded_template = db_session.get(ReportTemplate, upgraded.template_id)
+    assert upgraded_template is not None
+    assert upgraded_template.active_version_id == upgraded.id
+    assert db_session.get(ReportTemplateVersion, legacy_version.id) is not None
+    assert (
+        sha256(
+            read_global_template_docx(
+                db_session,
+                storage,
+                template_id=template.id,
+                version_id=legacy_version.id,
+            )
+        ).hexdigest()
+        == old_sha256
+    )
+    template_count = len(
+        db_session.scalars(
+            select(ReportTemplate).where(
+                ReportTemplate.name.like("InspectFlow R2 demonstration%")
+            )
+        ).all()
+    )
+    repeated = generation._demo_template(db_session, storage, user.id)
+    assert repeated.id == upgraded.id
+    assert (
+        len(
+            db_session.scalars(
+                select(ReportTemplate).where(
+                    ReportTemplate.name.like("InspectFlow R2 demonstration%")
+                )
+            ).all()
+        )
+        == template_count
+    )
     assert (
         db_session.scalar(
             select(ReportTemplate.id).where(

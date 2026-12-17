@@ -31,8 +31,10 @@ from app.report_template_syntax import (
 from app.services.report_docx_template import build_mvp_template
 from app.services.report_docx_values import (
     RenderContext,
+    _text,
     failed,
     field_value,
+    format_date,
     photo_contexts,
     point_contexts,
     read_path,
@@ -210,8 +212,9 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
         if first is None or BLOCK_RE.fullmatch(token):
             continue
         path = fields[match.group(1).strip()]
-        if path == "render.page_number":
-            _insert_object(first, prefix, replacement, _page_field())
+        if path in {"render.page_number", "render.page_count"}:
+            code = "PAGE" if path == "render.page_number" else "NUMPAGES"
+            _insert_object(first, prefix, replacement, _field_code(code))
         elif path in {
             "evidence.image",
             "company.logo",
@@ -275,6 +278,455 @@ def _page_field():
             value.text = "1"
             result.append(value)
     return result
+
+
+def _page_fields():
+    """建立 Word 頁碼與總頁數欄位。"""
+    return _page_field(), _field_code("NUMPAGES")
+
+
+def _field_code(instruction: str):
+    result = []
+    for kind in ("begin", "separate", "end"):
+        field = OxmlElement("w:fldChar")
+        field.set(qn("w:fldCharType"), kind)
+        result.append(field)
+        if kind == "begin":
+            code = OxmlElement("w:instrText")
+            code.text = f" {instruction} "
+            result.append(code)
+        elif kind == "separate":
+            value = OxmlElement("w:t")
+            value.text = "1"
+            result.append(value)
+    return result
+
+
+def _render_builtin_report(
+    model: Mapping[str, Any],
+    photos: Mapping[str, bytes],
+    *,
+    preview: bool,
+):
+    """RPT-R07：將內建通用版型展開為每任務一表及分組照片頁。"""
+    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+    from docx.shared import Inches
+
+    document = Document()
+    section = document.sections[0]
+    root_context = RenderContext(model)
+    project_name = field_value("project.name", root_context, preview=preview)
+    document_number = field_value(
+        "report.document_number", root_context, preview=preview
+    )
+    revision = field_value(
+        "report.revision_label", root_context, preview=preview
+    )
+    if not project_name.strip() or not document_number.strip():
+        raise ReportRenderError("REQUIRED_FIELD_EMPTY")
+    header = section.header.paragraphs[0]
+    header.text = "｜".join(
+        (
+            project_name,
+            document_number,
+            revision,
+        )
+    )
+    footer = section.footer.paragraphs[0]
+    footer.add_run("第 ")
+    for element in _page_field():
+        footer.add_run()._r.append(element)
+    footer.add_run(" 頁／共 ")
+    for element in _field_code("NUMPAGES"):
+        footer.add_run()._r.append(element)
+    footer.add_run(" 頁")
+    document.core_properties.author = "InspectFlow"
+    document.core_properties.title = "DEMO 自主檢查表"
+    document.core_properties.identifier = "inspectflow:report-mvp:v2"
+    optional_pages = model.get("report", {}).get("optional_pages", [])
+    if "cover" in optional_pages:
+        document.add_heading("封面送審表", 0)
+        for name in ("文件名稱", "專業別", "種類", "會簽意見"):
+            path = FIELD_CATALOG[name][1]
+            value = field_value(path, root_context, preview=preview)
+            if value:
+                document.add_paragraph(f"{name}：{value}")
+        document.add_paragraph("業主簽認：________________")
+        document.add_page_break()
+    if "application" in optional_pages:
+        document.add_heading("查驗申請單", 0)
+        for name in (
+            "申請填表日期",
+            "承商",
+            "查驗類別",
+            "規範圖號",
+            "自主查驗結果",
+        ):
+            path = FIELD_CATALOG[name][1]
+            value = field_value(path, root_context, preview=preview)
+            if value:
+                document.add_paragraph(f"{name}：{value}")
+        document.add_paragraph("業主審核：________________")
+        document.add_page_break()
+
+    def labeled_table(rows):
+        table = document.add_table(rows=len(rows), cols=2)
+        table.style = "Table Grid"
+        for row, (label, value) in zip(table.rows, rows, strict=True):
+            row.cells[0].text = label
+            row.cells[1].text = value
+        return table
+
+    for item_index, item in enumerate(model.get("inspection_items", []), 1):
+        item_context = RenderContext(model, item)
+        if item_index > 1:
+            document.add_page_break()
+        document.add_heading("自主檢查表", 1)
+        point_rows = item.get("points", [])
+        workflow = model.get("report", {}).get("text_fields", {})
+        workflow_text = _text(workflow.get("form.report.workflow"))
+        labeled_table(
+            [
+                ("工程名稱", project_name),
+                (
+                    "業務編號",
+                    field_value(
+                        "project.business_number",
+                        root_context,
+                        preview=preview,
+                    ),
+                ),
+                (
+                    "查核項目",
+                    field_value(
+                        "inspection_item.section",
+                        item_context,
+                        preview=preview,
+                    ),
+                ),
+                (
+                    "任務名稱",
+                    field_value(
+                        "inspection_item.task_name",
+                        item_context,
+                        preview=preview,
+                    ),
+                ),
+                (
+                    "位置",
+                    field_value(
+                        "inspection_item.location",
+                        item_context,
+                        preview=preview,
+                    ),
+                ),
+                (
+                    "日期",
+                    format_date(
+                        field_value(
+                            "inspection_item.date",
+                            item_context,
+                            preview=preview,
+                        )
+                    ),
+                ),
+                (
+                    "檢查人員",
+                    field_value(
+                        "inspection_item.inspector",
+                        item_context,
+                        preview=preview,
+                    ),
+                ),
+            ]
+            + (
+                [
+                    (
+                        "協力廠商",
+                        _text(workflow.get("form.company.contractor")),
+                    )
+                ]
+                if workflow.get("form.company.contractor")
+                else []
+            )
+            + [
+                (
+                    "施工流程",
+                    "\n".join(
+                        f"{'[x]' if name in workflow_text else '[ ]'} {name}"
+                        for name in ("施工前", "施工中", "施工後")
+                    ),
+                )
+            ]
+        )
+        table = document.add_table(rows=1, cols=7)
+        table.style = "Table Grid"
+        headers = (
+            "項次",
+            "名稱／查核說明",
+            "標準",
+            "實測",
+            "結果",
+            "備註",
+            "照片編號",
+        )
+        for cell, label in zip(table.rows[0].cells, headers, strict=True):
+            cell.text = label
+        outcomes = []
+        for point in point_rows:
+            result = point.get("result") or {}
+            outcome = str(result.get("outcome") or "")
+            outcomes.append(outcome)
+            result_boxes = "\n".join(
+                f"{'[x]' if outcome == code else '[ ]'} {label}"
+                for code, label in (
+                    ("PASS", "符合"),
+                    ("FAIL", "不符合"),
+                    ("NA", "不適用"),
+                )
+            )
+            point_context = RenderContext(model, item, point)
+            measurement_text = field_value(
+                "inspection_result.actual_condition",
+                point_context,
+                preview=preview,
+            )
+            standard_text = field_value(
+                "inspection_result.standard",
+                point_context,
+                preview=preview,
+            )
+            severity = result.get("severity")
+            severity_label = {
+                "MINOR": "輕微",
+                "MODERATE": "一般",
+                "SEVERE": "嚴重",
+            }.get(str(severity), "")
+            note = []
+            if severity_label:
+                note.append(f"嚴重度：{severity_label}")
+            if result.get("na_reason"):
+                note.append(_text(result["na_reason"]))
+            if result.get("comment"):
+                note.append(
+                    field_value(
+                        "inspection_result.note",
+                        point_context,
+                        preview=preview,
+                    )
+                )
+            photos_for_point = [
+                str(number)
+                for number, photo_context in enumerate(
+                    (
+                        photo
+                        for source_item in model.get("inspection_items", [])
+                        for photo in sorted(
+                            source_item.get("photos", []),
+                            key=lambda p: not p.get("is_overview", False),
+                        )
+                    ),
+                    1,
+                )
+                if str(point.get("id")) in photo_context.get("point_ids", [])
+            ]
+            cells = table.add_row().cells
+            for cell, value in zip(
+                cells,
+                (
+                    field_value(
+                        "inspection_result.item_number",
+                        point_context,
+                        preview=preview,
+                    ),
+                    "\n".join(
+                        filter(
+                            None,
+                            (
+                                field_value(
+                                    "inspection_result.title",
+                                    point_context,
+                                    preview=preview,
+                                ),
+                                field_value(
+                                    "inspection_result.instruction",
+                                    point_context,
+                                    preview=preview,
+                                ),
+                            ),
+                        )
+                    ),
+                    standard_text,
+                    measurement_text,
+                    result_boxes,
+                    "；".join(note),
+                    "、".join(photos_for_point),
+                ),
+                strict=True,
+            ):
+                cell.text = value
+                cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        document.add_paragraph(
+            "統計："
+            + "　".join(
+                f"{label} {outcomes.count(code)}"
+                for code, label in (
+                    ("PASS", "符合"),
+                    ("FAIL", "不符合"),
+                    ("NA", "不適用"),
+                )
+            )
+        )
+        if "FAIL" in outcomes:
+            document.add_heading("缺失複查頁", 2)
+            for point in point_rows:
+                if (point.get("result") or {}).get("outcome") == "FAIL":
+                    review_context = RenderContext(model, item, point)
+                    sequence = field_value(
+                        "inspection_result.item_number",
+                        review_context,
+                        preview=preview,
+                    )
+                    title = field_value(
+                        "inspection_result.title",
+                        review_context,
+                        preview=preview,
+                    )
+                    comment = field_value(
+                        "inspection_result.note",
+                        review_context,
+                        preview=preview,
+                    )
+                    document.add_paragraph(f"{sequence}　{title}：{comment}")
+        document.add_paragraph(
+            "檢查人員簽名：________________　工地主任簽名：________________"
+        )
+
+    photo_number = 0
+    for item in model.get("inspection_items", []):
+        photos_for_item = sorted(
+            item.get("photos", []),
+            key=lambda photo: not photo.get("is_overview", False),
+        )
+        for batch_start in range(0, len(photos_for_item), 3):
+            batch = photos_for_item[batch_start : batch_start + 3]
+            document.add_page_break()
+            photo_item_context = RenderContext(model, item)
+            document.add_heading(
+                "查驗照片頁｜"
+                + field_value(
+                    "inspection_item.section",
+                    photo_item_context,
+                    preview=preview,
+                ),
+                1,
+            )
+            table = document.add_table(rows=0, cols=2)
+            table.style = "Table Grid"
+            for photo in batch:
+                photo_number += 1
+                row = table.add_row()
+                row_properties = row._tr.get_or_add_trPr()
+                row_properties.append(OxmlElement("w:cantSplit"))
+                cells = row.cells
+                for cell in cells:
+                    for paragraph in cell.paragraphs:
+                        paragraph.paragraph_format.keep_together = True
+                digest = photo.get("office_sha256")
+                raw = photos.get(digest) if isinstance(digest, str) else None
+                if raw:
+                    with Image.open(BytesIO(raw)) as image:
+                        width, height = image.size
+                    scale = min(2.1 / width, 1.35 / height)
+                    cells[0].paragraphs[0].add_run().add_picture(
+                        BytesIO(_docx_thumbnail(raw)),
+                        width=Inches(width * scale),
+                        height=Inches(height * scale),
+                    )
+                else:
+                    cells[0].text = "照片不可用"
+                points = [
+                    point
+                    for point in item.get("points", [])
+                    if str(point.get("id")) in photo.get("point_ids", [])
+                ]
+                outcome_labels = {
+                    "PASS": "符合",
+                    "FAIL": "不符合",
+                    "NA": "不適用",
+                }
+                result_text = (
+                    "、".join(
+                        outcome_labels.get(
+                            str((point.get("result") or {}).get("outcome"))
+                            if (point.get("result") or {}).get("outcome")
+                            is not None
+                            else "",
+                            "",
+                        )
+                        for point in points
+                    )
+                    or "總覽"
+                )
+                photo_context = RenderContext(
+                    model, item, photo=photo, photo_number=photo_number
+                )
+                time_label = field_value(
+                    "evidence.time_label", photo_context, preview=preview
+                )
+                timestamp = field_value(
+                    "evidence.created_at", photo_context, preview=preview
+                )
+                details = [
+                    ("編號", str(photo_number)),
+                    (
+                        "項目",
+                        field_value(
+                            "inspection_item.section",
+                            photo_context,
+                            preview=preview,
+                        ),
+                    ),
+                    (
+                        "項次",
+                        "、".join(
+                            field_value(
+                                "inspection_result.item_number",
+                                RenderContext(model, item, point),
+                                preview=preview,
+                            )
+                            for point in points
+                        )
+                        or "總覽",
+                    ),
+                    (
+                        "位置",
+                        field_value(
+                            "evidence.location",
+                            photo_context,
+                            preview=preview,
+                        ),
+                    ),
+                    (time_label, timestamp),
+                    (
+                        "註記",
+                        field_value(
+                            "evidence.note", photo_context, preview=preview
+                        ),
+                    ),
+                    ("結果", result_text),
+                ]
+                right = cells[1].add_table(rows=len(details), cols=2)
+                right.style = "Table Grid"
+                for subrow, (label, value) in zip(
+                    right.rows, details, strict=True
+                ):
+                    subrow.cells[0].text = label
+                    subrow.cells[1].text = value
+                    for cell in subrow.cells:
+                        for paragraph in cell.paragraphs:
+                            paragraph.paragraph_format.keep_together = True
+    return document
 
 
 def _watermarks(document):
@@ -376,9 +828,16 @@ def render_report_docx(
             or mapped != fields
         ):
             raise ReportRenderError("TEMPLATE_MAPPING_MISMATCH")
-    document = Document(BytesIO(template_docx))
-    for part in _parts(document):
-        _render_container(part, context, fields, photo_bytes, preview)
+    source_document = Document(BytesIO(template_docx))
+    if (
+        source_document.core_properties.identifier
+        == "inspectflow:report-mvp:v2"
+    ):
+        document = _render_builtin_report(model, photo_bytes, preview=preview)
+    else:
+        document = source_document
+        for part in _parts(document):
+            _render_container(part, context, fields, photo_bytes, preview)
     # 複製列也會複製 drawing ID；重新配號避免 Word 修復文件。
     drawing_id = 0
     for part in _parts(document):

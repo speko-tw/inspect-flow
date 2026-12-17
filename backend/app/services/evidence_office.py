@@ -498,7 +498,14 @@ def edit_office(
         data, rule = render_office(
             field_bytes,
             with_system_uploader(
-                dict(photo.label_source),
+                {
+                    **dict(photo.label_source),
+                    "captured_at": (
+                        photo.captured_at.isoformat().replace("+00:00", "Z")
+                        if photo.captured_at
+                        else None
+                    ),
+                },
                 photo,
                 system_labelled_photo_ids(session, [photo]),
             ),

@@ -38,6 +38,12 @@ def _photo_time(value: Any) -> str | None:
     return timestamp.astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M")
 
 
+def format_date(value: Any) -> str:
+    """以報告時區呈現來源日期，不輸出資料庫的原始 ISO 時間。"""
+    rendered = _photo_time(value)
+    return rendered[:10] if rendered else ""
+
+
 @dataclass(frozen=True)
 class RenderContext:
     """保留重複列所屬的項目、項次與照片，避免跨項目混入資料。"""
@@ -139,6 +145,7 @@ def _outcome(result: Mapping[str, Any]) -> str:
         severity = str(result["severity"])
         # 報告沿用畫面用語，未知代碼仍保留來源值供辨識。
         severity_label = {
+            "MINOR": "輕微",
             "MODERATE": "一般",
             "SEVERE": "嚴重",
         }.get(severity, severity)
@@ -207,19 +214,34 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
         "inspection_item.section": item.get("title"),
-        "inspection_item.location": item.get("location_text"),
+        "inspection_item.task_name": item.get("task_name"),
+        "inspection_item.inspector": item.get("actual_inspector"),
+        "inspection_item.location": _join_nonempty(
+            item.get("zone_name"), item.get("location_text")
+        ),
         "inspection_item.date": item.get("completed_at"),
         "inspection_result.item_number": point.get("sequence"),
+        "inspection_result.title": point.get("title"),
+        "inspection_result.instruction": point.get("instruction"),
         "inspection_result.standard": _standard(point),
         "inspection_result.actual_condition": _measurements(point, result),
         "inspection_result.result": _outcome(result),
         "inspection_result.note": result.get("comment"),
+        "inspection_result.photo_numbers": _photo_numbers(
+            context, point.get("id")
+        ),
         "evidence.number": context.photo_number if photo else None,
         "evidence.note": photo.get("caption"),
         "evidence.created_at": _photo_time(
-            photo.get("created_at", item.get("completed_at"))
+            photo.get("captured_at") or photo.get("uploaded_at")
         ),
-        "evidence.location": item.get("location_text"),
+        "evidence.time_label": (
+            "拍攝時間" if photo.get("captured_at") else "上傳時間"
+        ),
+        "evidence.points": _photo_points(item, photo),
+        "evidence.location": _join_nonempty(
+            item.get("zone_name"), item.get("location_text")
+        ),
     }
     if path.startswith(
         ("inspection_item.", "inspection_result.", "evidence.")
@@ -244,3 +266,40 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
             )
         )
     return _text(value)
+
+
+def _join_nonempty(*values: Any) -> str:
+    return "、".join(str(value) for value in values if value)
+
+
+def _photo_number_map(model: Mapping[str, Any]) -> dict[str, int]:
+    contexts = photo_contexts(RenderContext(model))
+    return {
+        str(context.photo["id"]): context.photo_number
+        for context in contexts
+        if context.photo is not None
+    }
+
+
+def _photo_numbers(context: RenderContext, point_id: Any) -> str:
+    if point_id is None:
+        return ""
+    numbers = _photo_number_map(context.model)
+    item = context.item or {}
+    result = []
+    for photo in item.get("photos", []):
+        if str(point_id) in photo.get("point_ids", []):
+            number = numbers.get(str(photo["id"]))
+            if number is not None:
+                result.append(str(number))
+    return "、".join(result)
+
+
+def _photo_points(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
+    point_ids = set(photo.get("point_ids", []))
+    points = [
+        str(point.get("sequence", ""))
+        for point in item.get("points", [])
+        if str(point.get("id")) in point_ids
+    ]
+    return "、".join(points) if points else "總覽"

@@ -18,6 +18,7 @@ def build_mvp_template(
     document.core_properties.author = "InspectFlow"
     document.core_properties.comments = ""
     document.core_properties.title = "DEMO 自主檢查表"
+    document.core_properties.identifier = "inspectflow:report-mvp:v2"
     normal = cast(ParagraphStyle, document.styles["Normal"])
     normal.font.size = Pt(10)
     normal.font.name = "Noto Sans CJK TC"
@@ -27,7 +28,9 @@ def build_mvp_template(
     )
     header = document.sections[0].header.paragraphs[0]
     header.text = "{{工程名稱}}｜{{文件編號}}｜{{版次}}"
-    document.sections[0].footer.paragraphs[0].text = "第 {{頁碼}} 頁"
+    document.sections[0].footer.paragraphs[
+        0
+    ].text = "第 {{頁碼}} 頁／共 {{總頁數}} 頁"
     if cover:
         document.add_heading("封面送審表", 0)
         document.add_paragraph("{{文件名稱}}")
@@ -41,23 +44,32 @@ def build_mvp_template(
         document.add_paragraph("業主審核：{{業主審核欄}}")
         document.add_page_break()
     document.add_heading("自主檢查表", 0)
-    table = document.add_table(rows=2, cols=6)
+    table = document.add_table(rows=2, cols=7)
     table.style = "Table Grid"
     for cell, text in zip(
         table.rows[0].cells,
-        ("分項", "項次", "標準", "實際情形", "結果", "備註"),
+        (
+            "項次",
+            "檢查項目",
+            "檢查標準",
+            "實際檢查情形",
+            "結果",
+            "備註",
+            "照片編號",
+        ),
         strict=True,
     ):
         cell.text = text
     for cell, text in zip(
         table.rows[1].cells,
         (
-            "{{#項次}}{{分項}}",
-            "{{項次}}",
+            "{{#項次}}{{項次}}",
+            "{{項次名稱}}\n{{查核說明}}",
             "{{標準}}",
             "{{實際情形}}",
             "{{結果}}",
-            "{{備註}}{{/項次}}",
+            "{{備註}}",
+            "{{項次照片編號}}{{/項次}}",
         ),
         strict=True,
     ):
@@ -68,11 +80,16 @@ def build_mvp_template(
     table = document.add_table(rows=2, cols=2)
     table.style = "Table Grid"
     table.cell(0, 0).text = "照片編號"
-    table.cell(0, 1).text = "照片與註記"
+    table.cell(0, 1).text = "照片資訊"
     table.cell(1, 0).text = "{{#照片}}{{照片編號}}"
     table.cell(
-        1, 1
-    ).text = "{{照片}}\n{{照片註記}}\n{{照片日期}}\n{{照片位置}}{{/照片}}"
+        1,
+        1,
+    ).text = (
+        "{{照片}}\n查核項目：{{分項}}\n項次：{{照片項次}}"
+        "\n檢查位置：{{照片位置}}\n{{照片時間標籤}}：{{照片日期}}"
+        "\n註記：{{照片註記}}\n結果：{{照片結果}}{{/照片}}"
+    )
     photo_row = table.rows[1]._tr
     row_properties = photo_row.get_or_add_trPr()
     row_properties.append(OxmlElement("w:cantSplit"))
