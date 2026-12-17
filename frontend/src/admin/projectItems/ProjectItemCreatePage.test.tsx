@@ -704,6 +704,40 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(create).toHaveBeenCalledTimes(2)
   })
 
+  it('被改動欄位的伺服器舊錯誤標「待驗證」，沒改的欄位不標', async () => {
+    const standard = await submitWithServerError(
+      failWith(422, 'request.validation_failed', standardRequired),
+    )
+    expect(screen.queryByText(/待驗證/)).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+      target: { value: '只改名稱' },
+    })
+    expect(screen.queryByText(/待驗證/)).not.toBeInTheDocument()
+
+    fireEvent.change(standard, { target: { value: '改過標準' } })
+    expect(standard).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByText(/（待驗證）/).length).toBeGreaterThan(0)
+    expect(standard).toHaveAccessibleDescription(/（待驗證）/)
+    // 再次編輯不會重複疊加標示。
+    fireEvent.change(standard, { target: { value: '再改標準' } })
+    expect(screen.queryByText(/（待驗證）（待驗證）/)).not.toBeInTheDocument()
+  })
+
+  it('移除列時一併清掉該列的伺服器錯誤', async () => {
+    await submitWithServerError(
+      failWith(422, 'request.validation_failed', standardRequired),
+    )
+    expect(screen.getByText('有 1 個欄位需要修正')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '移除第 1 列' }))
+
+    // 剩下的唯一錯誤是「至少要有一個項次」，伺服器錯誤已隨該列消失。
+    expect(screen.queryByRole('button', { name: /標準內容/ })).toBeNull()
+    expect(screen.getByText('有 1 個欄位需要修正')).toBeVisible()
+    expect(screen.getByRole('button', { name: /查核項次：/ })).toBeVisible()
+  })
+
   it('編輯時只清被編輯列、被編輯欄且本地重驗通過的錯誤', () => {
     renderPage(apiWith())
     const first = screen.getByLabelText('項次名稱 新項次')
@@ -793,18 +827,22 @@ describe('ProjectItemCreatePage 表格建立', () => {
     const userId = currentUserFixture().id
     const draftKey = projectItemDraftKey('p', userId)
 
-    it('進頁時清掉各專案與帳號已逾期的草稿鍵，保留有效的', () => {
+    it('進頁時清掉各專案已逾期、與非目前使用者的草稿，保留自己有效的', () => {
       const old = Date.now() - PROJECT_ITEM_DRAFT_TTL_MS - 1000
-      writeProjectItemDraft('stale', 'someone', { title: '過期' }, old)
-      writeProjectItemDraft('other', 'someone', { title: '有效' })
+      writeProjectItemDraft('stale', userId, { title: '自己過期' }, old)
+      writeProjectItemDraft('other', userId, { title: '自己有效' })
+      writeProjectItemDraft('other', 'someone', { title: '別人有效' })
 
       renderPage(apiWith())
 
       expect(
-        localStorage.getItem(projectItemDraftKey('stale', 'someone')),
+        localStorage.getItem(projectItemDraftKey('stale', userId)),
       ).toBeNull()
       expect(
         localStorage.getItem(projectItemDraftKey('other', 'someone')),
+      ).toBeNull()
+      expect(
+        localStorage.getItem(projectItemDraftKey('other', userId)),
       ).not.toBeNull()
     })
 
@@ -859,22 +897,27 @@ describe('ProjectItemCreatePage 表格建立', () => {
       expect(localStorage.getItem(draftKey)).toBeNull()
     })
 
-    it('登入逾時（401）清掉所有草稿並停止寫入', () => {
-      writeProjectItemDraft('other', 'someone', { title: '別人的草稿' })
+    it('登入逾時（401）不清草稿也不停寫，同一人重登入可接續', () => {
       const page = renderPage(apiWith())
       fillMinimum('逾時前輸入')
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'))
+      })
+      expect(localStorage.getItem(draftKey)).not.toBeNull()
 
       act(() => {
         window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       })
-      expect(screen.getByText(/登入已逾時/)).toBeVisible()
+      expect(screen.queryByText(/不再暫存/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '暫時保存' })).toBeEnabled()
+      fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+        target: { value: '逾時後仍可暫存' },
+      })
       page.unmount()
 
       expect(
-        Object.keys(localStorage).filter((key) =>
-          key.includes('project-item-draft'),
-        ),
-      ).toEqual([])
+        readProjectItemDraft<{ title: string }>('p', userId)?.value.title,
+      ).toBe('逾時後仍可暫存')
     })
 
     it('內容全部清空後移除先前暫存的草稿', async () => {

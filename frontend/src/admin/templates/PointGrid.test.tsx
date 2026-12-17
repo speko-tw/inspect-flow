@@ -558,6 +558,27 @@ describe('PointGrid', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
   })
 
+  it('說明欄無 Tab 的多行文字走原生貼上，有 Tab 仍開預覽；單行輸入欄多行仍攔截', () => {
+    render(<Harness />)
+    const instruction = screen.getByLabelText('說明 新項次')
+    const title = screen.getByLabelText('項次名稱 新項次')
+
+    expect(pasteInto(instruction, '第一行\n第二行')).toBe(true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    expect(pasteInto(title, '甲\n乙')).toBe(false)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
+  it('說明欄貼上含 Tab 的資料仍開預覽', () => {
+    render(<Harness />)
+
+    expect(pasteInto(screen.getByLabelText('說明 新項次'), '甲\t無')).toBe(
+      false,
+    )
+    expect(screen.getByRole('dialog')).toBeVisible()
+  })
+
   it('只有一層貼上監聽：兩行資料開一個預覽並以貼上內容填入', () => {
     render(<Harness />)
     pasteInto(screen.getByLabelText('說明 新項次'), '甲\t無\n乙\t無')

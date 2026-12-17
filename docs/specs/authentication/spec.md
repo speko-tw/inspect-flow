@@ -345,7 +345,7 @@
 |---|---|---|---|---|
 | AUT-AC28 | 目前使用者 API 的測試替身回 401 | 分別渲染 `/tasks/123` 與 `/projects/456` | 兩者都導向 `/login`，並保留原本的路徑；登入 API 的替身回 200 後送出表單，畫面回到原本且仍可存取的路徑 | AUT-R29、AUT-R53 |
 | AUT-AC29 | 登入 API 的測試替身回 401 `auth.invalid_credentials` | 在登入頁送出表單 | 顯示一則通用錯誤訊息，文字不因失敗原因而不同（錯誤框內可另有「查看聯絡窗口」連結，SUP-R13，不改變通用訊息文字）；密碼欄位的 `type` 為 `password` | AUT-R29 |
-| AUT-AC30 | 已登入的畫面；測試監看 `localStorage`、`sessionStorage` 與 `fetch` | 完成登入、瀏覽、登出 | 登入與登出請求以 `credentials: 'same-origin'`（或預設）送出，前端沒有自行設定 Cookie 或 `Authorization` 標頭；`sessionStorage` 未被寫入，`localStorage` 只允許 AUT-R55 的外觀快取，以及 IP-R35 的兩項非登入資料：專案項目草稿（以專案與使用者隔離、24 小時到期、登出成功與登入逾時時清除）與項次輸入模式偏好（`inspect-flow:project-item-grid-mode`，只存表格或長條），皆不含登入資訊或憑證；登出後呼叫了登出 API 並導向 `/login` | AUT-R30 |
+| AUT-AC30 | 已登入的畫面；測試監看 `localStorage`、`sessionStorage` 與 `fetch` | 完成登入、瀏覽、登出 | 登入與登出請求以 `credentials: 'same-origin'`（或預設）送出，前端沒有自行設定 Cookie 或 `Authorization` 標頭；`sessionStorage` 未被寫入，`localStorage` 只允許 AUT-R55 的外觀快取，以及 IP-R35 的兩項非登入資料：專案項目草稿（以專案與使用者隔離、24 小時到期、登出成功時清除、進頁時清掉非目前使用者的草稿；登入逾時不清）與項次輸入模式偏好（`inspect-flow:project-item-grid-mode`，只存表格或長條），皆不含登入資訊或憑證；登出後呼叫了登出 API 並導向 `/login` | AUT-R30 |
 | AUT-AC41 | 目前使用者 API 的測試替身回 200、`must_change_password` 為 `true` 另有 must_change_password=true 且沒有功能權限的帳號。 | 分別從 `/tasks/123` 與 `/projects/456` 進入；在 `/settings` 的變更密碼表單送出，API 替身回 204 且目前使用者的替身改回 `must_change_password` 為 `false` 先提交空白／錯誤臨時密碼，再成功設定新密碼；另在強制狀態下開啟 `/support` 與 `/support/manual`。 | 兩者都在 `/settings` 強制變更密碼，保留原目的路徑；成功後回到原本且仍可存取的路徑。強制情境使用新標題、臨時密碼說明及欄名；嘗試其他功能路由仍返回設定頁，一般設定保留原標題與欄名。 錯誤與摘要使用臨時密碼，成功後留在設定並恢復一般文案；強制狀態下開啟支援頁不被導向 `/settings`，支援頁可用（SUP-AC02）。 | AUT-R38、AUT-R53 |
 | AUT-AC42 | 變更密碼頁；變更密碼 API 的替身依序回 400 `auth.current_password_incorrect`、422 `auth.password_invalid`、422 `auth.password_unchanged` | 先在兩個新密碼欄位輸入不同的值送出；再輸入相同的值送出三次 | 兩次新密碼不同時沒有呼叫 API，並顯示不一致的訊息；三次錯誤各顯示一則不同的訊息；三個密碼欄位的 `type` 都是 `password` | AUT-R38 |
 
@@ -428,7 +428,7 @@ AUT-R20～AUT-R22 中「哪些端點必須使用哪一層」的部分（管理�
 
 ## 變更紀錄
 
-- 規格澄清（#1157）：AUT-AC30 的 `localStorage` 例外補列 IP-R35 的專案項目草稿與項次輸入模式偏好；兩者不含登入資訊或憑證，草稿於登出成功與登入逾時清除，AUT-R30 不變 — [#1157](https://github.com/speko-tw/inspect-flow/issues/1157)
+- 規格澄清（#1157）：AUT-AC30 的 `localStorage` 例外補列 IP-R35 的專案項目草稿與項次輸入模式偏好；兩者不含登入資訊或憑證，草稿於登出成功時清除、換人登入進頁時清掉前一人的草稿，AUT-R30 不變 — [#1157](https://github.com/speko-tw/inspect-flow/issues/1157)
 - 範圍變更（負責人裁定，#1071）：公司與人員採停用可恢復／刪除永久退場，明定清除主檔、歷史保留、引用與報告交界及驗收；來源：[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)，由 #1077 於 v0.7.5（P2）承接程式。
 
 - 規格澄清與路由同步（#705）：AUT-R52 擴充 AUT-R08／登入回應的 `can_inspect_tasks`；AUT-R53 統一一般與強制變更密碼入口至 `/settings`；更新 AUT-AC28、AC41，新增 AUT-AC78。

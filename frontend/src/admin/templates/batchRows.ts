@@ -140,8 +140,14 @@ export function formatPointRowStandard(row: PointRow): string {
   if (standard.condition === 'range' && standard.range_form === 'interval') {
     return `→ ${standard.lower_bound} 到 ${standard.upper_bound}${unit}`
   }
-  if (standard.condition === '>=') return `→ ${standard.value} 以上${unit}`
-  if (standard.condition === '<=') return `→ ${standard.value} 以下${unit}`
+  // 與標準格式器一致：≥／≤ 帶誤差時也要顯示，不得在預覽默默丟掉。
+  const extra = standard.tolerance ? `（± ${standard.tolerance}）` : ''
+  if (standard.condition === '>=') {
+    return `→ ${standard.value} 以上${unit}${extra}`
+  }
+  if (standard.condition === '<=') {
+    return `→ ${standard.value} 以下${unit}${extra}`
+  }
   if (standard.tolerance) {
     return `→ ${standard.value} ± ${standard.tolerance}${unit}`
   }

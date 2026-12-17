@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { SESSION_EXPIRED_EVENT } from '../../http'
 import {
-  clearProjectItemDrafts,
   onProjectItemDraftsCleared,
   projectItemDraftKey,
   purgeExpiredProjectItemDrafts,
+  purgeOtherUsersProjectItemDrafts,
   removeProjectItemDraft,
   writeProjectItemDraft,
 } from '../../shared/projectItemDraftStorage'
@@ -18,10 +17,10 @@ const WRITE_FAILED = '本機暫存失敗，請保持頁面開啟。'
  *
  * - 輸入後延遲暫存；頁面隱藏（pagehide）或卸載時把尚未寫出的最後
  *   一次輸入立刻寫出。
- * - 登出、登入逾時（401）或其他分頁清掉這份草稿後，本頁一律停止
- *   寫入，否則卸載時的暫存會把剛清掉的草稿寫回。
+ * - 登出或其他分頁清掉這份草稿後，本頁一律停止寫入，否則卸載時的
+ *   暫存會把剛清掉的草稿寫回；登入逾時（401）不清也不停寫。
  * - 內容清空（不再 dirty）就移除先前寫出的草稿。
- * - 進頁時順手清掉所有已逾期或損壞的草稿鍵。
+ * - 進頁時順手清掉所有已逾期、損壞或屬於其他使用者的草稿鍵。
  */
 export function useCreateDraft<T>({
   projectId,
@@ -82,9 +81,12 @@ export function useCreateDraft<T>({
     [stopTimer],
   )
 
+  // 登入逾時（401）不清草稿也不停寫，重新登入同一人可接續；換人登入時
+  // 由這裡清掉非目前使用者的草稿，登出成功則由 LogoutButton 清除。
   useEffect(() => {
     purgeExpiredProjectItemDrafts()
-  }, [])
+    purgeOtherUsersProjectItemDrafts(userId)
+  }, [userId])
 
   useEffect(() => {
     if (!enabled || !dirty || isSuspended) return
@@ -132,19 +134,13 @@ export function useCreateDraft<T>({
         suspend('這份草稿已在其他分頁或登出時清除，本頁不再暫存。')
       }
     }
-    const onExpired = () => {
-      suspend('登入已逾時，草稿已清除、不再暫存；重新登入後請重新輸入。')
-      clearProjectItemDrafts()
-    }
     const unsubscribe = onProjectItemDraftsCleared(() =>
       suspend('草稿已清除，本頁不再暫存。'),
     )
     window.addEventListener('storage', onStorage)
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
     return () => {
       unsubscribe()
       window.removeEventListener('storage', onStorage)
-      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
     }
   }, [projectId, userId, suspend])
 

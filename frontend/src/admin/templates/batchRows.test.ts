@@ -248,6 +248,19 @@ describe('專案項次表格共用列核心', () => {
     ).toBe('→ 10 ± 0.5 mm')
   })
 
+  it('預覽 ≥／≤ 帶誤差時補印誤差，不默默丟掉', () => {
+    const preview = (standard: string) =>
+      formatPointRowStandard({
+        ...blankPointRow('preview-tolerance'),
+        judgment: 'numeric',
+        standard,
+        unit: 'MPa',
+      })
+    expect(preview('≥ 0.5 ± 0.1')).toBe('→ 0.5 以上 MPa（± 0.1）')
+    expect(preview('≤ 0.5 ± 0.1')).toBe('→ 0.5 以下 MPa（± 0.1）')
+    expect(preview('≥ 0.5')).toBe('→ 0.5 以上 MPa')
+  })
+
   it.each([
     ['≥ 0.5', 'MPa', '≥ 0.5 MPa'],
     ['5～10', 'cm', '5～10 cm'],

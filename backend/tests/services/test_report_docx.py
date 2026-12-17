@@ -528,6 +528,24 @@ def test_synthetic_fixture_is_accepted_by_t4(synthetic_template: Path):
             {"condition": "=", "value": "5", "tolerance": None, "unit": "mm"},
             "= 5 mm",
         ),
+        (
+            {
+                "condition": ">=",
+                "value": "5",
+                "tolerance": "0.5",
+                "unit": "mm",
+            },
+            "≥ 5 ± 0.5 mm",
+        ),
+        (
+            {
+                "condition": "<=",
+                "value": "5",
+                "tolerance": "0.5",
+                "unit": "mm",
+            },
+            "≤ 5 ± 0.5 mm",
+        ),
     ],
 )
 def test_numeric_standards_are_readable_and_hide_source_ids(

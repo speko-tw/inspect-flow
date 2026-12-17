@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
@@ -21,6 +22,7 @@ import {
 } from '../../ui/navigation'
 import { Notice } from '../../ui/Notice'
 import { useSubmitGuard } from '../../ui/submitGuard'
+import { useModalInert } from '../../ui/useModalInert'
 import {
   readProjectItemDraft,
   removeProjectItemDraft,
@@ -108,6 +110,49 @@ function clearEditedErrors(
     })
   }
   return result
+}
+
+/** 這次編輯直接改到的欄位鍵（列 ID:欄位），用來標示伺服器舊錯誤待驗證。 */
+function editedKeys(previous: PointRow[], next: PointRow[]): string[] {
+  const before = new Map(previous.map((row) => [row.id, row]))
+  return next.flatMap((row) => {
+    const old = before.get(row.id)
+    if (!old || old === row) return []
+    return FIELD_NAMES.filter((name) => old[name] !== row[name]).map(
+      (name) => `${row.id}:${name}`,
+    )
+  })
+}
+
+/**
+ * 找到暫存草稿時必須先選擇的 modal（ADM-R38 例外）：以 portal 掛在 body，
+ * 並讓其餘畫面 inert，焦點不會跑到底層表單。
+ */
+function RestoreDraftDialog({
+  onContinue,
+  onDiscard,
+}: {
+  onContinue: () => void
+  onDiscard: () => void
+}) {
+  const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  useModalInert(true, root)
+  return createPortal(
+    <ConfirmBox
+      cancelLabel="繼續編輯"
+      confirmLabel="捨棄草稿"
+      modal
+      onCancel={onContinue}
+      onConfirm={onDiscard}
+      role="dialog"
+      rootRef={setRoot}
+      title="找到暫存的草稿"
+      variant="danger"
+    >
+      <p>草稿只保存在這台裝置。要繼續編輯，或捨棄這份草稿？</p>
+    </ConfirmBox>,
+    document.body,
+  )
 }
 
 const blankDraft = (): CreateDraft => ({
@@ -246,6 +291,8 @@ function ProjectItemCreateEditor({
   // 伺服器 422 的錯誤留到下次送出才重驗；本地錯誤則在被編輯欄通過
   // 重驗時清除（UDS-R07、IP-AC38）。
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  // UDS-R32：被改動過的欄位，其伺服器舊錯誤標「待驗證」，送出時才重驗。
+  const [staleKeys, setStaleKeys] = useState<ReadonlySet<string>>(new Set())
   const [blurErrors, setBlurErrors] = useState<Record<string, string>>({})
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [error, setError] = useState('')
@@ -307,11 +354,18 @@ function ProjectItemCreateEditor({
 
   const allErrors = useMemo(
     () => ({
-      ...serverErrors,
+      ...Object.fromEntries(
+        Object.entries(serverErrors).map(([key, message]) => [
+          key,
+          staleKeys.has(key) && !message.includes('待驗證')
+            ? `${message}（待驗證）`
+            : message,
+        ]),
+      ),
       ...blurErrors,
       ...(attemptedSave ? validatePointRows(draft.rows) : {}),
     }),
-    [serverErrors, blurErrors, attemptedSave, draft.rows],
+    [serverErrors, staleKeys, blurErrors, attemptedSave, draft.rows],
   )
 
   function chooseContinue() {
@@ -338,6 +392,20 @@ function ProjectItemCreateEditor({
     const previous = rowsRef.current
     setDraft((current) => ({ ...current, rows }))
     setBlurErrors((current) => clearEditedErrors(current, previous, rows))
+    // 移除的列一併清掉伺服器錯誤；被改動的欄位標待驗證。
+    const live = new Set(rows.map((row) => row.id))
+    setServerErrors((current) => {
+      const kept = Object.entries(current).filter(([key]) =>
+        live.has(key.slice(0, key.indexOf(':'))),
+      )
+      return kept.length === Object.keys(current).length
+        ? current
+        : Object.fromEntries(kept)
+    })
+    const edited = editedKeys(previous, rows)
+    if (edited.length) {
+      setStaleKeys((current) => new Set([...current, ...edited]))
+    }
     setError('')
   }, [])
 
@@ -394,6 +462,7 @@ function ProjectItemCreateEditor({
     event.preventDefault()
     setAttemptedSave(true)
     setServerErrors({})
+    setStaleKeys(new Set())
     if (!validateAll() || !guard.enter()) return
     setBusy(true)
     setError('')
@@ -467,7 +536,7 @@ function ProjectItemCreateEditor({
 
   return (
     <section className="project-item-create" aria-label="新增專案查核項目">
-      <div className="project-item-create__body" inert={choosing}>
+      <div className="project-item-create__body">
         <h1>新增專案查核項目</h1>
         <p className="tpl-hint muted-text">
           在本專案整理多個查核項次；完成後一次建立。範本庫仍可用於其他專案。
@@ -561,18 +630,10 @@ function ProjectItemCreateEditor({
       </div>
       <UnsavedLeaveBox guard={leaveGuard} />
       {choosing && (
-        <ConfirmBox
-          cancelLabel="繼續編輯"
-          confirmLabel="捨棄草稿"
-          modal
-          onCancel={chooseContinue}
-          onConfirm={chooseDiscard}
-          role="dialog"
-          title="找到暫存的草稿"
-          variant="danger"
-        >
-          <p>草稿只保存在這台裝置。要繼續編輯，或捨棄這份草稿？</p>
-        </ConfirmBox>
+        <RestoreDraftDialog
+          onContinue={chooseContinue}
+          onDiscard={chooseDiscard}
+        />
       )}
     </section>
   )

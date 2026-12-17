@@ -6,6 +6,7 @@ import {
   projectItemDraftKey,
   PROJECT_ITEM_DRAFT_TTL_MS,
   purgeExpiredProjectItemDrafts,
+  purgeOtherUsersProjectItemDrafts,
   readProjectItemDraft,
   removeProjectItemDraft,
   writeProjectItemDraft,
@@ -106,5 +107,25 @@ describe('專案項目本機草稿儲存', () => {
     clearProjectItemDrafts()
 
     expect(order).toEqual(['before-remove'])
+  })
+
+  it('只保留目前使用者的草稿，其他使用者的一律清掉', () => {
+    writeProjectItemDraft('p1', 'me', { title: '自己的' })
+    writeProjectItemDraft('p2', 'me', { title: '自己的二' })
+    writeProjectItemDraft('p1', 'b:me', { title: '別人，名稱以 me 結尾' })
+    writeProjectItemDraft('p1', 'you', { title: '別人' })
+    localStorage.setItem('unrelated', 'keep')
+
+    purgeOtherUsersProjectItemDrafts('me')
+
+    expect(
+      localStorage.getItem(projectItemDraftKey('p1', 'me')),
+    ).not.toBeNull()
+    expect(
+      localStorage.getItem(projectItemDraftKey('p2', 'me')),
+    ).not.toBeNull()
+    expect(localStorage.getItem(projectItemDraftKey('p1', 'b:me'))).toBeNull()
+    expect(localStorage.getItem(projectItemDraftKey('p1', 'you'))).toBeNull()
+    expect(localStorage.getItem('unrelated')).toBe('keep')
   })
 })

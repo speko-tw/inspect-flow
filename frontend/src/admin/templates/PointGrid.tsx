@@ -285,7 +285,10 @@ export function PointGrid({
 
   function onPaste(event: ClipboardEvent<HTMLElement>) {
     const text = event.clipboardData.getData('text/plain')
-    // 單格文字與沒有換行的一行字交還給輸入欄原生貼上（IP-R35）。
+    // 單格文字與沒有換行的一行字交還給輸入欄原生貼上（IP-R35）；
+    // 說明欄是多行輸入，沒有 Tab 的多行文字也是原生貼上。
+    const multiline = event.target instanceof HTMLTextAreaElement
+    if (multiline && !text.includes('\t')) return
     if (!looksLikeTablePaste(text)) return
     event.preventDefault()
     setPasteText(text)

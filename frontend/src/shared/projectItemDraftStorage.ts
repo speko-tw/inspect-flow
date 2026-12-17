@@ -96,7 +96,7 @@ export function onProjectItemDraftsCleared(listener: () => void): () => void {
   return () => clearListeners.delete(listener)
 }
 
-/** 登出成功或登入逾時時清理所有專案草稿，避免下一個帳號接觸前一人的資料。 */
+/** 登出成功時清理所有專案草稿，避免下一個帳號接觸前一人的資料。 */
 export function clearProjectItemDrafts(): boolean {
   // 先通知訂閱者停止寫入，再清除；順序反過來會留下被寫回的空窗。
   clearListeners.forEach((listener) => listener())
@@ -120,6 +120,12 @@ export function purgeExpiredProjectItemDrafts(now = Date.now()): boolean {
       return true
     }
   })
+}
+
+/** 進入編輯頁時清掉不屬於目前使用者的草稿，換人登入後看不到前一人的資料。 */
+export function purgeOtherUsersProjectItemDrafts(userId: string): boolean {
+  const owner = `:${encodeURIComponent(userId)}`
+  return removeKeysWithPrefix((key) => !key.endsWith(owner))
 }
 
 function removeKeysWithPrefix(
