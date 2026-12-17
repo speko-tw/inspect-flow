@@ -58,6 +58,7 @@ const source = (
       id: 'photo-shared',
       overview: false,
       point_ids: [`point-${id}`],
+      caption: id === '1' ? '照片一註記' : null,
       thumbnail_url: '/protected/photo?max_edge=320',
       image_url: '/protected/photo',
     },
@@ -466,6 +467,7 @@ describe('ReportPreviewPage', () => {
       id,
       overview,
       point_ids,
+      caption: null,
       thumbnail_url: `/protected/${id}?max_edge=320`,
       image_url: `/protected/${id}`,
     })
@@ -674,6 +676,11 @@ describe('ReportPreviewPage generation', () => {
         source_record_id: 'photo-shared',
         selected: true,
       },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: true,
+      },
     ])
     // 產生中：按鈕停用並標示忙碌，旁邊有進度說明。
     const busy = screen.getByRole('button', { name: '產生中…' })
@@ -683,6 +690,34 @@ describe('ReportPreviewPage generation', () => {
     await act(async () => finish(generated))
     expect(screen.queryByText(/產生中…已等/)).not.toBeInTheDocument()
     expect(generateButton()).toBeEnabled()
+  })
+
+  it('lets the operator exclude a caption while keeping its photo selected', async () => {
+    vi.mocked(generateReport).mockResolvedValue(generated)
+    await openAndSelect()
+    const row = itemRow('1')
+    fireEvent.click(
+      within(row).getByRole('button', { name: /展開項次與照片/ }),
+    )
+    const checkbox = screen.getByRole('checkbox', {
+      name: '收錄查核項目 1第 1 張照片註記',
+    })
+    expect(checkbox).toBeChecked()
+    fireEvent.click(checkbox)
+    fireEvent.click(generateButton())
+    await waitFor(() => expect(generateReport).toHaveBeenCalled())
+    const selections = vi.mocked(generateReport).mock.calls[0]![1]
+    expect(selections).toContainEqual({
+      selection_type: 'evidence',
+      source_record_id: 'photo-shared',
+      selected: true,
+    })
+    expect(selections).not.toContainEqual(
+      expect.objectContaining({
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+      }),
+    )
   })
 
   it('shows the preview with watermark wording and base-path download links', async () => {
@@ -795,6 +830,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'overview',
         overview: true,
         point_ids: [],
+        caption: null,
         thumbnail_url: '/p/overview?max_edge=320',
         image_url: '/p/overview',
       },
@@ -802,6 +838,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'linked',
         overview: false,
         point_ids: ['point-1'],
+        caption: null,
         thumbnail_url: '/p/linked?max_edge=320',
         image_url: '/p/linked',
       },
@@ -809,6 +846,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'follow-up',
         overview: false,
         point_ids: [],
+        caption: null,
         thumbnail_url: '/p/follow-up?max_edge=320',
         image_url: '/p/follow-up',
       },

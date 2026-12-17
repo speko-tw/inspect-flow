@@ -4,6 +4,7 @@ from io import BytesIO
 from typing import cast
 
 from docx import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
 from docx.styles.style import ParagraphStyle
@@ -72,6 +73,12 @@ def build_mvp_template(
     table.cell(
         1, 1
     ).text = "{{照片}}\n{{照片註記}}\n{{照片日期}}\n{{照片位置}}{{/照片}}"
+    photo_row = table.rows[1]._tr
+    row_properties = photo_row.get_or_add_trPr()
+    row_properties.append(OxmlElement("w:cantSplit"))
+    for cell in table.rows[1].cells:
+        for paragraph in cell.paragraphs:
+            paragraph.paragraph_format.keep_together = True
     if review:
         document.add_page_break()
         document.add_heading("缺失複查頁", 0)

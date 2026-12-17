@@ -743,7 +743,7 @@ def _generate_in_slot(
             photo_bytes=photo_bytes,
             template_docx=template_docx,
         )
-        pdf = convert_docx_to_pdf(docx)
+        pdf = convert_docx_to_pdf(docx, preview=True)
         docx_key = storage.save(BytesIO(docx))
         _queue_cleanup(db, storage, docx_key)
         generated_keys.append(docx_key)
