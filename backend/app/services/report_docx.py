@@ -56,6 +56,55 @@ class ReportRenderError(ValueError):
         super().__init__(code)
 
 
+_CHECKBOX_FONT = "Arial Unicode MS"
+_RESULT_FONT = "Heiti TC"
+
+
+def _set_result_font(run):
+    """讓結果標籤在 PDF 字型子集化後仍保留正確中文字形。"""
+    run.font.name = _RESULT_FONT
+    run._element.get_or_add_rPr().get_or_add_rFonts().set(
+        qn("w:eastAsia"), _RESULT_FONT
+    )
+
+
+def _checkbox_lines(cell, labels, selected_labels):
+    """以有完整 U+2610／U+2611 字形的符號呈現唯讀勾選結果。"""
+    cell.text = ""
+    for index, label in enumerate(labels):
+        paragraph = cell.paragraphs[0] if index == 0 else cell.add_paragraph()
+        symbol = paragraph.add_run("☑" if label in selected_labels else "☐")
+        symbol.font.name = _CHECKBOX_FONT
+        symbol._element.get_or_add_rPr().get_or_add_rFonts().set(
+            qn("w:eastAsia"), _CHECKBOX_FONT
+        )
+        label_run = paragraph.add_run(f" {label}")
+        _set_result_font(label_run)
+
+
+def _use_single_frame_with_inner_grid(table):
+    """讓外層照片框擁有唯一外框，內表只畫欄列分隔線。"""
+    properties = table._tbl.tblPr
+    borders = properties.find(qn("w:tblBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tblBorders")
+        properties.append(borders)
+    else:
+        for child in list(borders):
+            borders.remove(child)
+    for edge in ("top", "left", "bottom", "right"):
+        border = OxmlElement(f"w:{edge}")
+        border.set(qn("w:val"), "nil")
+        borders.append(border)
+    for edge in ("insideH", "insideV"):
+        border = OxmlElement(f"w:{edge}")
+        border.set(qn("w:val"), "single")
+        border.set(qn("w:sz"), "4")
+        border.set(qn("w:space"), "0")
+        border.set(qn("w:color"), "auto")
+        borders.append(border)
+
+
 def _parts(document):
     yield document._body
     seen = set()
@@ -310,6 +359,7 @@ def _render_builtin_report(
 ):
     """RPT-R07：將內建通用版型展開為每任務一表及分組照片頁。"""
     from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Inches
 
     document = Document()
@@ -374,7 +424,15 @@ def _render_builtin_report(
         table.style = "Table Grid"
         for row, (label, value) in zip(table.rows, rows, strict=True):
             row.cells[0].text = label
-            row.cells[1].text = value
+            if label == "施工流程":
+                choices = ("施工前", "施工中", "施工後")
+                _checkbox_lines(
+                    row.cells[1],
+                    choices,
+                    {choice for choice in choices if choice in value},
+                )
+            else:
+                row.cells[1].text = value
         return table
 
     for item_index, item in enumerate(model.get("inspection_items", []), 1):
@@ -452,10 +510,7 @@ def _render_builtin_report(
             + [
                 (
                     "施工流程",
-                    "\n".join(
-                        f"{'[x]' if name in workflow_text else '[ ]'} {name}"
-                        for name in ("施工前", "施工中", "施工後")
-                    ),
+                    workflow_text,
                 )
             ]
         )
@@ -477,14 +532,11 @@ def _render_builtin_report(
             result = point.get("result") or {}
             outcome = str(result.get("outcome") or "")
             outcomes.append(outcome)
-            result_boxes = "\n".join(
-                f"{'[x]' if outcome == code else '[ ]'} {label}"
-                for code, label in (
-                    ("PASS", "符合"),
-                    ("FAIL", "不符合"),
-                    ("NA", "不適用"),
-                )
-            )
+            outcome_labels = {
+                "PASS": "符合",
+                "FAIL": "不符合",
+                "NA": "不適用",
+            }
             point_context = RenderContext(model, item, point)
             measurement_text = field_value(
                 "inspection_result.actual_condition",
@@ -531,40 +583,46 @@ def _render_builtin_report(
                 if str(point.get("id")) in photo_context.get("point_ids", [])
             ]
             cells = table.add_row().cells
-            for cell, value in zip(
-                cells,
-                (
-                    field_value(
-                        "inspection_result.item_number",
-                        point_context,
-                        preview=preview,
-                    ),
-                    "\n".join(
-                        filter(
-                            None,
-                            (
-                                field_value(
-                                    "inspection_result.title",
-                                    point_context,
-                                    preview=preview,
-                                ),
-                                field_value(
-                                    "inspection_result.instruction",
-                                    point_context,
-                                    preview=preview,
-                                ),
-                            ),
-                        )
-                    ),
-                    standard_text,
-                    measurement_text,
-                    result_boxes,
-                    "；".join(note),
-                    "、".join(photos_for_point),
+            values = (
+                field_value(
+                    "inspection_result.item_number",
+                    point_context,
+                    preview=preview,
                 ),
-                strict=True,
+                "\n".join(
+                    filter(
+                        None,
+                        (
+                            field_value(
+                                "inspection_result.title",
+                                point_context,
+                                preview=preview,
+                            ),
+                            field_value(
+                                "inspection_result.instruction",
+                                point_context,
+                                preview=preview,
+                            ),
+                        ),
+                    )
+                ),
+                standard_text,
+                measurement_text,
+                None,
+                "；".join(note),
+                "、".join(photos_for_point),
+            )
+            for index, (cell, value) in enumerate(
+                zip(cells, values, strict=True)
             ):
-                cell.text = value
+                if index == 4:
+                    _checkbox_lines(
+                        cell,
+                        ("符合", "不符合", "不適用"),
+                        {outcome_labels.get(outcome, "")},
+                    )
+                else:
+                    cell.text = value or ""
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         document.add_paragraph(
             "統計："
@@ -623,6 +681,9 @@ def _render_builtin_report(
             )
             table = document.add_table(rows=0, cols=2)
             table.style = "Table Grid"
+            table.autofit = False
+            table.columns[0].width = Inches(2.4)
+            table.columns[1].width = Inches(4.1)
             for photo in batch:
                 photo_number += 1
                 row = table.add_row()
@@ -632,6 +693,9 @@ def _render_builtin_report(
                 for cell in cells:
                     for paragraph in cell.paragraphs:
                         paragraph.paragraph_format.keep_together = True
+                cells[0].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                cells[1].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
                 digest = photo.get("office_sha256")
                 raw = photos.get(digest) if isinstance(digest, str) else None
                 if raw:
@@ -718,11 +782,22 @@ def _render_builtin_report(
                 ]
                 right = cells[1].add_table(rows=len(details), cols=2)
                 right.style = "Table Grid"
+                _use_single_frame_with_inner_grid(right)
+                right.autofit = False
+                right.columns[0].width = Inches(0.9)
+                right.columns[1].width = Inches(3.2)
+                leading_paragraph = cells[1].paragraphs[0]
+                if not leading_paragraph.text:
+                    leading_paragraph._p.getparent().remove(
+                        leading_paragraph._p
+                    )
                 for subrow, (label, value) in zip(
                     right.rows, details, strict=True
                 ):
                     subrow.cells[0].text = label
                     subrow.cells[1].text = value
+                    if label == "結果" and value:
+                        _set_result_font(subrow.cells[1].paragraphs[0].runs[0])
                     for cell in subrow.cells:
                         for paragraph in cell.paragraphs:
                             paragraph.paragraph_format.keep_together = True

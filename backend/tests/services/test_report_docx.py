@@ -38,6 +38,7 @@ def world():
             "id": "point-1",
             "sequence": 1,
             "title": "表面",
+            "instruction": "DEMO 查核說明",
             "text_standard": "平整",
             "measurement_fields": [
                 {"id": "field-1", "name": "厚度", "unit": "mm"}
@@ -343,6 +344,26 @@ def test_rendered_photo_rows_keep_each_photo_and_description_together(world):
         )
         assert row.cells[0].paragraphs[0].paragraph_format.keep_together
         details = row.cells[1].tables[0]
+        right_children = list(row.cells[1]._tc)
+        detail_position = right_children.index(details._tbl)
+        assert not any(
+            child.tag.endswith("}p")
+            for child in right_children[:detail_position]
+        )
+        assert row.cells[0].paragraphs[0].alignment == 1
+        assert row.cells[1].vertical_alignment == 0
+        borders = details._tbl.tblPr.find(qn("w:tblBorders"))
+        assert borders is not None
+        edge_values = {
+            border.tag.rsplit("}", 1)[-1]: border.get(qn("w:val"))
+            for border in borders
+        }
+        assert all(
+            edge_values[edge] == "nil"
+            for edge in ("top", "left", "bottom", "right")
+        )
+        assert edge_values["insideH"] == "single"
+        assert edge_values["insideV"] == "single"
         assert all(
             paragraph.paragraph_format.keep_together
             for detail_row in details.rows
@@ -350,7 +371,7 @@ def test_rendered_photo_rows_keep_each_photo_and_description_together(world):
             for paragraph in cell.paragraphs
         )
         assert row._tr.xpath(".//a:blip")
-    assert "2026-12-16" in document_xml
+    assert "2026/12/16" in document_xml
     assert "示範位置" in document_xml
     assert "照片說明一" in document_xml and "照片說明二" in document_xml
     formal = _texts(
@@ -680,7 +701,7 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     )
     second["points"][0].update(
         id="point-two",
-        sequence=4,
+        sequence=1,
         measurement_fields=deepcopy(first["points"][0]["measurement_fields"]),
         result={
             "outcome": "PASS",
@@ -720,7 +741,7 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     )
     third["points"][0].update(
         id="point-three",
-        sequence=5,
+        sequence=7,
         result={"outcome": "PASS", "measurements": []},
     )
     third["photos"] = [
@@ -732,6 +753,7 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
         }
     ]
     model["inspection_items"].extend((second, third))
+    model["report"]["text_fields"] = {"form.report.workflow": "施工中"}
 
     output = Document(
         BytesIO(render_report_docx(model, photo_bytes=images, preview=False))
@@ -744,14 +766,49 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     ]
     assert len(checklist_tables) == 3
     assert [len(table.rows) for table in checklist_tables] == [4, 2, 2]
+    assert [table.rows[1].cells[0].text for table in checklist_tables] == [
+        "1",
+        "1",
+        "7",
+    ]
     assert "DEMO 任務一" in text and "DEMO 任務二" in text
     assert "合成檢查員" in text and "合成檢查員二" in text
-    assert "[x] 符合" in text and "[x] 不適用" in text
-    assert "2026-12-14" in text and "2026-12-14T" not in text
+    assert "☑ 符合" in checklist_tables[0].rows[1].cells[4].text
+    assert "☑ 不適用" in checklist_tables[0].rows[3].cells[4].text
+    assert "☐ 不符合" in checklist_tables[0].rows[1].cells[4].text
+    assert "2026/12/14" in text and "2026-12-14T" not in text
     assert "NA" not in text and "SEVERE" not in text
     assert "厚度：0 mm" in text
     assert "厚度" in text and "mm" in text
     assert "拍攝時間" in text and "上傳時間" in text
+    assert "2026/12/16 18:00" in text
+    assert "2026/12/16 19:30" in text
+    assert "DEMO 查核說明" in text
+    assert "嚴重度：嚴重；待整理" in text
+    assert "統計：符合 1　不符合 1　不適用 1" in text
+    assert "統計:" not in text and "嚴重度:" not in text
+    result_cell = checklist_tables[0].rows[1].cells[4]
+    symbol = next(run for run in result_cell.paragraphs[0].runs if run.text)
+    assert symbol.text == "☑"
+    assert symbol.font.name == "Arial Unicode MS"
+    result_label = next(
+        run for run in result_cell.paragraphs[0].runs if "符合" in run.text
+    )
+    assert result_label.font.name == "Heiti TC"
+    result_label_fonts = (
+        result_label._element.get_or_add_rPr().get_or_add_rFonts()
+    )
+    assert result_label_fonts.get(qn("w:eastAsia")) == "Heiti TC"
+    workflow_cell = next(
+        row.cells[1]
+        for row in output.tables[0].rows
+        if row.cells[0].text == "施工流程"
+    )
+    workflow_symbol = next(
+        run for run in workflow_cell.paragraphs[1].runs if run.text
+    )
+    assert workflow_symbol.text == "☑"
+    assert workflow_symbol.font.name == "Arial Unicode MS"
     assert text.count("DEMO 任務二照片") == 4
     photo_groups = [
         table
@@ -759,7 +816,41 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
         if any(row._tr.xpath(".//a:blip") for row in table.rows)
     ]
     assert len(photo_groups) == 4
+    photo_result_runs = [
+        cell.paragraphs[0].runs[0]
+        for table in photo_groups
+        for row in table.rows
+        for nested in row.cells[1].tables
+        for detail_row in nested.rows
+        if detail_row.cells[0].text == "結果"
+        and detail_row.cells[1].text == "符合"
+        for cell in [detail_row.cells[1]]
+    ]
+    assert photo_result_runs
+    assert all(run.font.name == "Heiti TC" for run in photo_result_runs)
+    assert all(
+        run._element.get_or_add_rPr().get_or_add_rFonts().get(qn("w:eastAsia"))
+        == "Heiti TC"
+        for run in photo_result_runs
+    )
     assert "簽名：________________" in text
+
+
+def test_builtin_item_numbers_keep_snapshot_sequence_without_renumbering(
+    world,
+):
+    model, images = world
+    points = model["inspection_items"][0]["points"]
+    points[0]["sequence"] = 4
+    points[1]["sequence"] = 7
+    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    table = next(
+        table
+        for table in output.tables
+        if table.rows[0].cells[0].text == "項次"
+    )
+
+    assert [row.cells[0].text for row in table.rows[1:]] == ["4", "7", "3"]
 
 
 def test_literal_marker_text_in_data_is_not_reinterpreted(world):

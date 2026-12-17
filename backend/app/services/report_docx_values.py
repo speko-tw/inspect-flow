@@ -35,7 +35,7 @@ def _photo_time(value: Any) -> str | None:
     if timestamp.tzinfo is None:
         # UTCDateTime 的 naive 相容值固定按 UTC 解讀，不依主機時區漂移。
         timestamp = timestamp.replace(tzinfo=UTC)
-    return timestamp.astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M")
+    return timestamp.astimezone(_TAIPEI).strftime("%Y/%m/%d %H:%M")
 
 
 def format_date(value: Any) -> str:
