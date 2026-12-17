@@ -1,0 +1,3619 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>R3 報告表單原型（#1135）</title>
+    <!--
+  #1135 可點原型：專案「報告」頁籤的 R3 切片（#907）——報告列表與狀態、
+  新增報告流程、報告表單（表頭、文字欄位、文件編號）、已過期提示、
+  重新產生與失敗訊息、唯讀身分。
+  - 單一自足檔案，不連外部資源；資料全是虛構的示範資料。
+  - 視覺 token 與元件規則沿用 UDS（docs/specs/ui-design-system）與
+    frontend/src/styles/tokens.css；版型沿用權限原型（#1086）。
+  - 頂端「原型控制列」只用來切換身分、主題與模擬情境，不是產品畫面。
+  - 狀態只存在記憶體，重新整理或按「重設示範資料」就回到初始。
+  - 網址可加 ?as=viewer&theme=dark&notes=1&walk=0，也可直接帶 #/reports、
+    #/reports/new、#/reports/r3/form、#/reports/r1。
+-->
+    <style>
+      :root,
+      :root[data-theme='light'] {
+        color-scheme: light;
+        --color-brand-primary: #002060;
+        --color-brand-accent: #ffc200;
+        --color-bg-page: #f3f6fa;
+        --color-bg-surface: #ffffff;
+        --color-bg-raised: #ffffff;
+        --color-bg-muted: #eaf0f7;
+        --color-text-primary: #101828;
+        --color-text-secondary: #536174;
+        --color-text-inverse: #ffffff;
+        --color-text-on-accent: #202b3b;
+        --color-border: #d4dce7;
+        --color-border-control: #7d8a9a;
+        --color-focus: #1670a6;
+        --color-selection: #002060;
+        --color-selected-bg: #ffffff;
+        --color-link: #174f9b;
+        --color-action-primary: #002060;
+        --color-action-primary-hover: #123b79;
+        --color-action-primary-pressed: #001744;
+        --color-action-secondary-pressed: #dce5f0;
+        --color-action-danger-pressed: #781b16;
+        --color-text-on-primary: #ffffff;
+        --color-text-on-danger: #ffffff;
+        --color-status-success: #176b3a;
+        --color-status-success-bg: #e6f5eb;
+        --color-status-warning: #765000;
+        --color-status-warning-bg: #fff3cf;
+        --color-status-danger: #a12b25;
+        --color-status-danger-bg: #fff0ed;
+        --color-status-info: #00577d;
+        --color-status-info-bg: #e5f4fb;
+        --color-status-neutral: #46566b;
+        --color-status-neutral-bg: #edf1f5;
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-5: 20px;
+        --space-6: 24px;
+        --space-8: 32px;
+        --radius-sm: 4px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-full: 999px;
+        --font-family-sans:
+          'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui,
+          sans-serif;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --color-bg-page: #0b1422;
+        --color-bg-surface: #111f32;
+        --color-bg-raised: #172941;
+        --color-bg-muted: #1c3049;
+        --color-text-primary: #eff4fb;
+        --color-text-secondary: #b8c5d6;
+        --color-border: #344960;
+        --color-border-control: #8298b2;
+        --color-focus: #82c9f2;
+        --color-selection: #8cc4ff;
+        --color-selected-bg: #2a4666;
+        --color-link: #aad0ff;
+        --color-action-primary: #8cc4ff;
+        --color-action-primary-hover: #a8d2ff;
+        --color-action-primary-pressed: #6ca9e8;
+        --color-action-secondary-pressed: #304c6a;
+        --color-action-danger-pressed: #ed9188;
+        --color-text-on-primary: #0b1422;
+        --color-text-on-danger: #24100e;
+        --color-status-success: #8de1aa;
+        --color-status-success-bg: #153b2a;
+        --color-status-warning: #ffda82;
+        --color-status-warning-bg: #45371a;
+        --color-status-danger: #ffaaa0;
+        --color-status-danger-bg: #482722;
+        --color-status-info: #9cddf3;
+        --color-status-info-bg: #15384b;
+        --color-status-neutral: #c2cfdd;
+        --color-status-neutral-bg: #283a4e;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        background: var(--color-bg-page);
+        color: var(--color-text-primary);
+        font-family: var(--font-family-sans);
+        font-size: 1rem;
+        line-height: 1.58;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+      h1:focus {
+        outline: none;
+      }
+      h1 {
+        font-size: 1.375rem;
+        font-weight: 700;
+      }
+      h2 {
+        font-size: 1.125rem;
+        font-weight: 700;
+      }
+      h3 {
+        font-size: 1rem;
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+      }
+      ul,
+      ol {
+        margin: 0;
+        padding-left: var(--space-6);
+      }
+      a {
+        color: var(--color-link);
+      }
+      :focus-visible {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--color-text-secondary);
+      }
+      .small {
+        font-size: 0.875rem;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        min-height: 100dvh;
+      }
+
+      /* ===== 原型控制列（非產品畫面） ===== */
+      .proto {
+        padding: var(--space-3) var(--space-4);
+        border-bottom: 1px dashed var(--color-border-control);
+        background: var(--color-bg-muted);
+      }
+      .proto-in {
+        display: grid;
+        gap: var(--space-2);
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      .proto-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-4);
+      }
+      .proto-tag {
+        padding: 0 var(--space-2);
+        border: 1px solid var(--color-status-warning);
+        border-radius: var(--radius-sm);
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+        font-size: 0.78125rem;
+        font-weight: 700;
+      }
+      .proto-who {
+        font-size: 0.875rem;
+        color: var(--color-text-secondary);
+      }
+      .proto-who b {
+        color: var(--color-text-primary);
+      }
+      .proto-tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin-left: auto;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-full);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.3;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .chip[aria-pressed='true'] {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+        background: var(--color-selected-bg);
+        font-weight: 700;
+      }
+      .chip[aria-pressed='true']::before {
+        content: '✓';
+      }
+      .chip .warn-sym {
+        color: var(--color-status-danger);
+        font-weight: 700;
+      }
+      .chip-sep {
+        width: 1px;
+        margin: var(--space-2) var(--space-1);
+        background: var(--color-border-control);
+      }
+      @media (max-width: 40rem) {
+        .proto .chips {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          padding-bottom: var(--space-1);
+        }
+        .proto .chip {
+          flex: none;
+        }
+        .proto-tools {
+          margin-left: 0;
+        }
+      }
+
+      /* ===== 頁首與全站頁籤 ===== */
+      header.app-header {
+        border-bottom: 3px solid var(--color-brand-accent);
+        background: var(--color-brand-primary);
+        color: var(--color-text-inverse);
+      }
+      .hdr {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: var(--space-4);
+        max-width: 1200px;
+        min-height: 53px;
+        margin: 0 auto;
+        padding: 0 var(--space-8);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        color: var(--color-text-inverse);
+        font-size: 1.125rem;
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .brand-badge {
+        padding: 0 var(--space-2);
+        border: 1px solid var(--color-brand-accent);
+        border-radius: var(--radius-sm);
+        color: var(--color-brand-accent);
+        font-size: 0.78125rem;
+        font-weight: 700;
+      }
+      .nav {
+        display: flex;
+        align-self: stretch;
+        gap: var(--space-1);
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .nav::-webkit-scrollbar {
+        display: none;
+      }
+      .nav a {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 50px;
+        padding: 0 var(--space-4);
+        border-bottom: 3px solid transparent;
+        color: var(--color-text-inverse);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .nav a[aria-current='page'] {
+        border-bottom-color: var(--color-brand-accent);
+        background: rgb(255 255 255 / 15%);
+        color: var(--color-brand-accent);
+        font-weight: 600;
+      }
+      .nav a:focus-visible,
+      .brand:focus-visible,
+      .acct:focus-visible {
+        outline: 3px solid var(--color-text-inverse);
+        outline-offset: -3px;
+      }
+      @media (hover: hover) {
+        .nav a:hover {
+          background: rgb(255 255 255 / 11%);
+        }
+      }
+      .nav .pill {
+        background: var(--color-brand-accent);
+        color: var(--color-text-on-accent);
+      }
+      .acct {
+        display: inline-flex;
+        align-items: center;
+        max-width: 12rem;
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--color-brand-accent);
+        border-radius: var(--radius-md);
+        background: transparent;
+        color: var(--color-text-inverse);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .acct span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 40rem) {
+        .hdr {
+          grid-template-columns: minmax(0, 1fr) auto;
+          grid-template-rows: 53px auto;
+          gap: 0 var(--space-2);
+          padding: 0 var(--space-4);
+        }
+        .nav {
+          grid-column: 1 / -1;
+          grid-row: 2;
+          margin: 0 calc(var(--space-4) * -1);
+          padding: 0 var(--space-2);
+          border-top: 1px solid rgb(255 255 255 / 18%);
+        }
+        .nav a {
+          min-height: 47px;
+        }
+        .acct {
+          grid-column: 2;
+          grid-row: 1;
+          max-width: 9rem;
+        }
+        .brand {
+          grid-column: 1;
+          grid-row: 1;
+        }
+      }
+
+      /* ===== 頁面骨架 ===== */
+      main {
+        flex: 1;
+        width: 100%;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: var(--space-4) var(--space-4) var(--space-8);
+      }
+      main:focus {
+        outline: none;
+      }
+      .stack > * + * {
+        margin-top: var(--space-6);
+      }
+      .crumbs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-2);
+        margin-bottom: var(--space-2);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .crumbs a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+      }
+      .titlebar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-3) var(--space-4);
+        margin-bottom: var(--space-4);
+      }
+      .ttl {
+        flex: 1 1 18rem;
+        min-width: 0;
+      }
+      .title-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .title-line h1:focus {
+        outline: none;
+      }
+      .meta {
+        margin-top: var(--space-1);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+      }
+      .sec-h {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-1) var(--space-4);
+        margin-bottom: var(--space-3);
+      }
+      .sec-h p {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .panel {
+        min-width: 0;
+        padding: var(--space-4);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .panel > * + * {
+        margin-top: var(--space-4);
+      }
+      .panel > h2 + p {
+        margin-top: var(--space-2);
+      }
+      .sep {
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--color-border);
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3) var(--space-4);
+      }
+      .footer {
+        max-width: 1200px;
+        width: 100%;
+        margin: 0 auto;
+        padding: var(--space-4) var(--space-4) var(--space-6);
+        border-top: 1px solid var(--color-border);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      @media (max-width: 40rem) {
+        .acts {
+          width: 100%;
+        }
+        .acts > .btn {
+          flex: 1 1 auto;
+        }
+        .acts > .btn-primary {
+          flex-basis: 100%;
+          order: -1;
+        }
+      }
+      @media (min-width: 40.0625rem) {
+        h1 {
+          font-size: 1.5rem;
+        }
+        main {
+          padding: var(--space-5) var(--space-8) var(--space-8);
+        }
+        .panel {
+          padding: var(--space-5);
+        }
+        .footer {
+          padding-inline: var(--space-8);
+        }
+      }
+
+      /* ===== 按鈕（UDS-R23～R28） ===== */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.3;
+        text-align: center;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn-primary {
+        min-width: 8rem;
+        min-height: 48px;
+        padding: 0 var(--space-6);
+        border: 2px solid var(--color-action-primary);
+        background: var(--color-action-primary);
+        color: var(--color-text-on-primary);
+        font-weight: 700;
+      }
+      .btn-text {
+        min-width: 44px;
+        padding: 0 var(--space-2);
+        border: 0;
+        background: transparent;
+        color: var(--color-link);
+        font-weight: 600;
+      }
+      .btn-entry {
+        border: 2px solid var(--color-action-primary);
+        color: var(--color-action-primary);
+        font-weight: 600;
+      }
+      .btn-danger {
+        border: 2px solid var(--color-status-danger);
+        color: var(--color-status-danger);
+        font-weight: 600;
+      }
+      .btn-solid-danger {
+        border: 2px solid var(--color-status-danger);
+        background: var(--color-status-danger);
+        color: var(--color-text-on-danger);
+        font-weight: 700;
+      }
+      .btn[disabled],
+      .btn[aria-disabled='true'] {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      @media (hover: hover) {
+        .btn:hover:not([disabled]) {
+          background: var(--color-bg-muted);
+        }
+        .btn-primary:hover:not([disabled]) {
+          background: var(--color-action-primary-hover);
+          border-color: var(--color-action-primary-hover);
+        }
+        .btn-text:hover:not([disabled]) {
+          background: transparent;
+          text-decoration: underline;
+        }
+        .btn-solid-danger:hover:not([disabled]) {
+          background: var(--color-status-danger);
+          filter: brightness(0.92);
+        }
+      }
+      .btn:active:not([disabled]) {
+        background: var(--color-action-secondary-pressed);
+      }
+      .btn-primary:active:not([disabled]) {
+        background: var(--color-action-primary-pressed);
+      }
+      .btnrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: var(--space-2);
+      }
+      .btnrow.start {
+        justify-content: flex-start;
+      }
+      @media (max-width: 40rem) {
+        .confirm .btnrow > .btn {
+          flex: 1 1 100%;
+        }
+      }
+
+      /* ===== 徽章、標籤、計數 ===== */
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        height: 24px;
+        padding: 0 var(--space-2);
+        border: 1px solid currentColor;
+        border-radius: var(--radius-sm);
+        font-size: 0.78125rem;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .b-success {
+        background: var(--color-status-success-bg);
+        color: var(--color-status-success);
+      }
+      .b-warning {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .b-danger {
+        background: var(--color-status-danger-bg);
+        color: var(--color-status-danger);
+      }
+      .b-info {
+        background: var(--color-status-info-bg);
+        color: var(--color-status-info);
+      }
+      .b-neutral {
+        background: var(--color-status-neutral-bg);
+        color: var(--color-status-neutral);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        min-height: 24px;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-muted);
+        color: var(--color-text-primary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .tag-warn {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+      }
+      .pill {
+        display: inline-block;
+        min-width: 24px;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-full);
+        background: var(--color-bg-muted);
+        font-size: 0.78125rem;
+        font-weight: 700;
+        line-height: 24px;
+        text-align: center;
+      }
+
+      /* ===== 分段篩選（UDS-R34） ===== */
+      .seg {
+        display: inline-flex;
+        max-width: 100%;
+        padding: 3px;
+        gap: 3px;
+        overflow-x: auto;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-muted);
+      }
+      .seg button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1 1 auto;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--color-selected-bg);
+        box-shadow: inset 0 0 0 2px var(--color-selection);
+        font-weight: 700;
+      }
+      .seg button[aria-pressed='true']::before {
+        content: '✓';
+      }
+      .seg-full {
+        display: flex;
+      }
+      @media (min-width: 40.0625rem) {
+        .seg button {
+          padding: 0 var(--space-4);
+        }
+      }
+
+      /* ===== 訊息（UDS-R35） ===== */
+      .notice {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-4);
+        border: 1px solid currentColor;
+        border-radius: var(--radius-md);
+        font-weight: 600;
+      }
+      .notice .sym {
+        flex: none;
+        min-width: 1.25em;
+        font-weight: 700;
+        text-align: center;
+      }
+      .notice .nb {
+        flex: 1;
+        min-width: 0;
+        color: var(--color-text-primary);
+      }
+      .notice .nb b {
+        font-weight: 700;
+      }
+      .notice .nb span.sub {
+        display: block;
+        font-weight: 400;
+        font-size: 0.875rem;
+      }
+      .notice .btn-text {
+        flex: none;
+        min-height: 24px;
+      }
+      .n-success {
+        background: var(--color-status-success-bg);
+        color: var(--color-status-success);
+      }
+      .n-info {
+        background: var(--color-status-info-bg);
+        color: var(--color-status-info);
+      }
+      .n-warn {
+        background: var(--color-status-warning-bg);
+        color: var(--color-status-warning);
+      }
+      .n-error {
+        background: var(--color-status-danger-bg);
+        color: var(--color-status-danger);
+      }
+
+      /* ===== 表單（UDS-R32） ===== */
+      .form {
+        max-width: 40rem;
+      }
+      .field {
+        display: grid;
+        gap: 6px;
+        min-width: 0;
+        margin: 0 0 var(--space-4);
+        padding: 0;
+        border: 0;
+      }
+      .field > label,
+      .field > legend,
+      .lbl {
+        padding: 0;
+        font-weight: 700;
+      }
+      .req {
+        color: var(--color-status-danger);
+      }
+      .hint {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .err {
+        color: var(--color-status-danger);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .field input[type='text'],
+      .field input[type='search'],
+      .field input[type='date'],
+      .field select,
+      .field textarea {
+        width: 100%;
+        min-height: 48px;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+      }
+      .field textarea {
+        min-height: 96px;
+        padding: var(--space-3);
+      }
+      .field [aria-invalid='true'] {
+        border-color: var(--color-status-danger);
+        box-shadow: 0 0 0 1px var(--color-status-danger);
+      }
+      .field :disabled {
+        background: var(--color-bg-muted);
+        color: var(--color-text-secondary);
+      }
+      @media (min-width: 40.0625rem) {
+        .field input[type='text'],
+        .field input[type='search'],
+        .field input[type='date'],
+        .field select {
+          min-height: 44px;
+        }
+      }
+      .searchrow {
+        display: flex;
+        gap: var(--space-2);
+      }
+      .searchrow input {
+        flex: 1;
+      }
+      .chk {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-height: 44px;
+        padding: var(--space-2) 0;
+        cursor: pointer;
+      }
+      .chk input {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        accent-color: var(--color-action-primary);
+      }
+      .chk .cb {
+        min-width: 0;
+      }
+      .chk .cb b {
+        display: block;
+      }
+      .chk.is-off {
+        cursor: not-allowed;
+        opacity: 0.8;
+      }
+      .formbar {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-2);
+        margin-top: var(--space-6);
+      }
+      @media (max-width: 40rem) {
+        .formbar {
+          position: sticky;
+          bottom: 0;
+          z-index: 2;
+          display: grid;
+          grid-template-columns: 1fr 2fr;
+          margin-inline: calc(var(--space-4) * -1);
+          padding: var(--space-3) var(--space-4)
+            calc(var(--space-3) + env(safe-area-inset-bottom));
+          border-top: 1px solid var(--color-border);
+          background: var(--color-bg-surface);
+        }
+        .formbar > .btn:only-child {
+          grid-column: 1 / -1;
+        }
+      }
+
+      /* ===== 表格與列卡（UDS-R33） ===== */
+      .tablewrap {
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .dt {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.875rem;
+      }
+      .dt th {
+        padding: var(--space-2) var(--space-4);
+        background: var(--color-bg-muted);
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+        text-align: left;
+        white-space: nowrap;
+      }
+      .dt td {
+        padding: var(--space-3) var(--space-4);
+        border-top: 1px solid var(--color-border);
+        vertical-align: middle;
+      }
+      .dt .r {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .dt .nm {
+        font-weight: 600;
+      }
+      .dt .nm a {
+        text-decoration: none;
+      }
+      .dt .sub {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 400;
+      }
+      .dt .acts-cell {
+        white-space: nowrap;
+      }
+      .dt .acts-cell .btn {
+        margin-right: var(--space-1);
+      }
+      .dt tr.rp > td {
+        padding: var(--space-4);
+        background: var(--color-bg-muted);
+      }
+      .dt tr.dim td:not(.acts-cell) {
+        color: var(--color-text-secondary);
+      }
+      @media (hover: hover) {
+        .dt tbody tr:not(.rp):hover td {
+          background: var(--color-bg-muted);
+        }
+      }
+      .dt :focus-visible {
+        outline-offset: -3px;
+      }
+      .dt .btn:focus-visible {
+        outline-offset: 2px;
+      }
+      .warn-n {
+        color: var(--color-status-danger);
+        font-weight: 700;
+      }
+      @media (max-width: 40rem) {
+        .tablewrap {
+          overflow: visible;
+          border: 0;
+          background: transparent;
+        }
+        .dt,
+        .dt tbody,
+        .dt tr,
+        .dt td {
+          display: block;
+          font-size: 1rem;
+        }
+        .dt thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+        .dt tr {
+          margin-bottom: var(--space-3);
+          padding: var(--space-3) var(--space-4);
+          border: 1px solid var(--color-border);
+          border-radius: var(--radius-lg);
+          background: var(--color-bg-surface);
+        }
+        .dt td {
+          display: grid;
+          grid-template-columns: 6.5rem minmax(0, 1fr);
+          gap: var(--space-2);
+          padding: var(--space-1) 0;
+          border: 0;
+        }
+        .dt td::before {
+          content: attr(data-label);
+          color: var(--color-text-secondary);
+          font-size: 0.78125rem;
+          font-weight: 600;
+          line-height: 1.8;
+        }
+        .dt td.mini {
+          display: inline-flex;
+          align-items: baseline;
+          gap: var(--space-2);
+          margin-right: var(--space-4);
+        }
+        .dt td.nm,
+        .dt td.full {
+          display: block;
+        }
+        .dt td.nm::before,
+        .dt td.full::before {
+          content: none;
+        }
+        .dt td.nm {
+          padding-bottom: var(--space-2);
+          font-size: 1.125rem;
+        }
+        .dt td.acts-cell {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--space-2);
+          padding-top: var(--space-2);
+        }
+        .dt td.acts-cell::before {
+          content: none;
+        }
+        .dt .hide-sm {
+          display: none;
+        }
+        .dt .r {
+          text-align: left;
+        }
+        .dt tr.rp {
+          padding: 0;
+          border: 0;
+          background: transparent;
+        }
+        .dt tr.rp > td {
+          display: block;
+          margin-top: calc(var(--space-2) * -1);
+          padding: 0;
+          background: transparent;
+        }
+        .dt tr.rp > td::before {
+          content: none;
+        }
+      }
+
+      /* ===== KPI、進度、說明列表 ===== */
+      .kpi {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 1px;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-border);
+      }
+      .kpi > div {
+        padding: var(--space-4);
+        background: var(--color-bg-surface);
+      }
+      .kpi .l {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .kpi .n {
+        font-size: 1.75rem;
+        font-weight: 700;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi .n small {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+      .kpi.k3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      @media (max-width: 60rem) {
+        .kpi {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 40rem) {
+        .kpi,
+        .kpi.k3 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .bar {
+        height: 8px;
+        overflow: hidden;
+        border-radius: var(--radius-full);
+        background: var(--color-bg-muted);
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        border-radius: var(--radius-full);
+        background: var(--color-action-primary);
+      }
+      .prog {
+        display: grid;
+        gap: 6px;
+        min-width: 6rem;
+      }
+      .prog .t {
+        font-variant-numeric: tabular-nums;
+      }
+      .dl {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--space-4) var(--space-6);
+      }
+      .panel > .dl {
+        margin-top: var(--space-4);
+      }
+      .dl dt {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .dl dd {
+        margin: 0;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 40rem) {
+        .dl {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* ===== 專案內頁籤 ===== */
+      .ptabs {
+        display: flex;
+        gap: var(--space-1);
+        margin-bottom: var(--space-5);
+        overflow-x: auto;
+        border-bottom: 1px solid var(--color-border);
+        scrollbar-width: none;
+      }
+      .ptabs a {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        margin-bottom: -1px;
+        padding: 0 var(--space-4);
+        border-bottom: 3px solid transparent;
+        color: var(--color-text-secondary);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .ptabs a[aria-current='page'] {
+        border-bottom-color: var(--color-selection);
+        color: var(--color-text-primary);
+        font-weight: 700;
+      }
+      .ptabs a:focus-visible {
+        outline-offset: -3px;
+      }
+      @media (hover: hover) {
+        .ptabs a:hover {
+          color: var(--color-text-primary);
+        }
+      }
+      .pmenu {
+        display: none;
+        margin-bottom: var(--space-4);
+      }
+      .pmenu > button {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        min-height: 48px;
+        padding: 0 var(--space-4);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .pmenu ul {
+        margin-top: var(--space-2);
+        padding: 0;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-raised);
+        list-style: none;
+      }
+      .pmenu li + li {
+        border-top: 1px solid var(--color-border);
+      }
+      .pmenu a {
+        display: block;
+        min-height: 44px;
+        padding: var(--space-2) var(--space-4);
+        color: var(--color-text-primary);
+        text-decoration: none;
+      }
+      .pmenu a[aria-current='page'] {
+        background: var(--color-selected-bg);
+        box-shadow: inset 4px 0 0 var(--color-selection);
+        font-weight: 700;
+      }
+      .pmenu a small {
+        display: block;
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+        font-weight: 400;
+      }
+      @media (max-width: 40rem) {
+        .ptabs.in-project {
+          display: none;
+        }
+        .pmenu {
+          display: block;
+        }
+      }
+
+
+      /* ===== 走查步驟（原型專用） ===== */
+      .walk {
+        max-width: 1200px;
+        margin: var(--space-1) auto 0;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-surface);
+      }
+      .walk > summary {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        padding: 0 var(--space-4);
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .walk ol {
+        display: grid;
+        gap: var(--space-1);
+        margin: 0;
+        padding: 0 var(--space-4) var(--space-4);
+        list-style: none;
+        counter-reset: w;
+      }
+      .walk li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-1) var(--space-3);
+        counter-increment: w;
+      }
+      .walk li::before {
+        content: counter(w);
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border-radius: var(--radius-full);
+        background: var(--color-action-primary);
+        color: var(--color-text-on-primary);
+        font-size: 0.875rem;
+        font-weight: 700;
+      }
+      .walk li > span {
+        flex: 1 1 14rem;
+        min-width: 0;
+      }
+      .walk .btn {
+        min-height: 44px;
+      }
+      @media (min-width: 60rem) {
+        .walk ol {
+          grid-template-columns: 1fr 1fr;
+          gap: var(--space-1) var(--space-8);
+        }
+      }
+      .sel-s {
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+      }
+
+      /* ===== 備註面板 ===== */
+      .drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        width: min(32rem, 100%);
+        overflow-y: auto;
+        padding: var(--space-4);
+        border-left: 2px solid var(--color-border-control);
+        background: var(--color-bg-surface);
+        box-shadow: -8px 0 24px rgb(0 0 0 / 18%);
+      }
+      .drawer-h {
+        position: sticky;
+        top: calc(var(--space-4) * -1);
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1)
+          var(--space-4);
+        padding: var(--space-3) var(--space-4);
+        border-bottom: 1px solid var(--color-border);
+        background: var(--color-bg-surface);
+      }
+      .drawer h3 {
+        margin: var(--space-5) 0 var(--space-2);
+      }
+      .drawer ol,
+      .drawer ul {
+        display: grid;
+        gap: var(--space-2);
+      }
+      .drawer li b {
+        font-weight: 700;
+      }
+      .q {
+        padding: var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-page);
+      }
+      .q + .q {
+        margin-top: var(--space-2);
+      }
+      .q .rec {
+        color: var(--color-status-success);
+        font-weight: 700;
+      }
+
+      /* ===== 專案標頭 ===== */
+      .phead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-2) var(--space-4);
+        margin-bottom: var(--space-4);
+      }
+      .phead .meta span + span::before {
+        content: '・';
+      }
+
+      /* ===== 步驟列 ===== */
+      .stepper {
+        display: flex;
+        gap: var(--space-2);
+        margin: 0 0 var(--space-5);
+        padding: 0;
+        list-style: none;
+        counter-reset: st;
+      }
+      .stepper li {
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        color: var(--color-text-secondary);
+        counter-increment: st;
+      }
+      .stepper li::before {
+        content: counter(st);
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border-radius: var(--radius-full);
+        background: var(--color-bg-muted);
+        color: var(--color-text-primary);
+        font-size: 0.875rem;
+        font-weight: 700;
+      }
+      .stepper li.done::before {
+        content: '✓';
+        background: var(--color-status-success-bg);
+        color: var(--color-status-success);
+      }
+      .stepper li[aria-current='step'] {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+        background: var(--color-selected-bg);
+        color: var(--color-text-primary);
+        font-weight: 700;
+      }
+      .stepper li[aria-current='step']::before {
+        background: var(--color-action-primary);
+        color: var(--color-text-on-primary);
+      }
+      .stepper a,
+      .stepper span {
+        min-width: 0;
+        overflow: hidden;
+        color: inherit;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 40rem) {
+        .stepper li {
+          gap: var(--space-1);
+          padding: var(--space-2);
+          font-size: 0.875rem;
+        }
+      }
+
+      /* ===== 兩欄版面 ===== */
+      .cols {
+        display: grid;
+        gap: var(--space-5);
+        align-items: start;
+      }
+      .cols > * {
+        min-width: 0;
+      }
+      @media (min-width: 60rem) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr) 20rem;
+        }
+        .cols > .side {
+          position: sticky;
+          top: var(--space-4);
+        }
+      }
+      .side > * + * {
+        margin-top: var(--space-4);
+      }
+
+      /* ===== 挑選查核項目 ===== */
+      .pickhead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2) var(--space-4);
+      }
+      .picks {
+        display: grid;
+        gap: var(--space-2);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .pick {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-height: 48px;
+        padding: var(--space-3);
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-surface);
+        cursor: pointer;
+      }
+      .pick input {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 2px 0 0;
+        accent-color: var(--color-action-primary);
+      }
+      .pick:has(input:checked) {
+        border-color: var(--color-selection);
+        box-shadow: 0 0 0 1px var(--color-selection);
+        background: var(--color-selected-bg);
+      }
+      .pick:has(input:focus-visible) {
+        outline: 3px solid var(--color-focus);
+        outline-offset: 2px;
+      }
+      .pick.off {
+        border-color: var(--color-border);
+        background: var(--color-bg-muted);
+        cursor: not-allowed;
+      }
+      .pick .pb {
+        flex: 1;
+        min-width: 0;
+      }
+      .pick .pn {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-1) var(--space-2);
+        font-weight: 700;
+      }
+      .pick .why {
+        margin-top: var(--space-1);
+        color: var(--color-status-warning);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .sumrow {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-2) var(--space-4);
+        margin: 0;
+      }
+      .sumrow dt {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .sumrow dd {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .sumrow dd small {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 500;
+      }
+      .sumbar-m {
+        display: none;
+      }
+      @media (max-width: 40rem) {
+        .sumbar-m {
+          position: sticky;
+          bottom: 0;
+          z-index: 2;
+          display: grid;
+          gap: var(--space-2);
+          margin: var(--space-4) calc(var(--space-4) * -1) 0;
+          padding: var(--space-3) var(--space-4)
+            calc(var(--space-3) + env(safe-area-inset-bottom));
+          border-top: 1px solid var(--color-border);
+          background: var(--color-bg-surface);
+        }
+        .sumbar-m .sm-line {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--space-1) var(--space-4);
+          font-size: 0.875rem;
+        }
+        .cols > .side .sum-desk {
+          display: none;
+        }
+      }
+      @media (min-width: 40.0625rem) {
+        .sumbar-m {
+          display: none !important;
+        }
+      }
+
+      /* ===== 報告表單 ===== */
+      .fsec > h2 {
+        margin-bottom: var(--space-1);
+      }
+      .fsec .lead {
+        margin-bottom: var(--space-4);
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .flabel {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-1) var(--space-2);
+      }
+      .flabel label {
+        font-weight: 700;
+      }
+      .flabel .btn-text {
+        margin-left: auto;
+        min-height: 44px;
+      }
+      .fsrc {
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+      }
+      .fsrc b {
+        font-weight: 600;
+      }
+      .numrow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+      }
+      .numrow input {
+        flex: 1 1 12rem;
+        min-width: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .rev {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 44px;
+        padding: 0 var(--space-3);
+        border: 1px dashed var(--color-border-control);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-muted);
+        font-weight: 700;
+      }
+      .locked {
+        border: 1px dashed var(--color-border-control);
+        background: var(--color-bg-muted);
+      }
+      .locked ul {
+        display: grid;
+        gap: var(--space-2);
+        padding: 0;
+        list-style: none;
+      }
+      .locked li {
+        display: grid;
+        gap: 2px;
+      }
+      .locked a {
+        font-weight: 600;
+      }
+      .errsum {
+        margin-bottom: var(--space-3);
+      }
+      .errsum ul {
+        margin: var(--space-1) 0 0;
+      }
+      .formwrap {
+        margin-top: var(--space-6);
+      }
+      .formwrap .formbar {
+        margin-top: var(--space-3);
+      }
+      .formwrap .formbar {
+        flex-wrap: wrap;
+      }
+      @media (max-width: 40rem) {
+        .formwrap .formbar {
+          display: flex;
+          flex-direction: row;
+          justify-content: space-between;
+        }
+      }
+
+      /* ===== 報告詳情 ===== */
+      .prevgrid {
+        display: grid;
+        gap: var(--space-4);
+        grid-template-columns: 9.5rem minmax(0, 1fr);
+        align-items: start;
+      }
+      @media (max-width: 40rem) {
+        .prevgrid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .paper {
+        position: relative;
+        width: 9.5rem;
+        aspect-ratio: 210 / 297;
+        padding: 10px 9px;
+        overflow: hidden;
+        border: 1px solid var(--color-border-control);
+        border-radius: var(--radius-sm);
+        background: #fff;
+        color: #1b2230;
+        box-shadow: 0 2px 8px rgb(20 38 66 / 14%);
+        font-size: 7px;
+        line-height: 1.35;
+      }
+      .paper .ph {
+        display: grid;
+        gap: 1px;
+        padding-bottom: 5px;
+        border-bottom: 1.5px solid #1b2230;
+      }
+      .paper .ph b {
+        overflow: hidden;
+        font-size: 7.5px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .paper .ln {
+        height: 4px;
+        margin-top: 6px;
+        border-radius: 2px;
+        background: #d9dfe8;
+      }
+      .paper .ln.s {
+        width: 62%;
+      }
+      .paper .wm {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: rgb(160 170 185 / 55%);
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        transform: rotate(-30deg);
+      }
+      .paper.old {
+        filter: saturate(0.3);
+        opacity: 0.78;
+      }
+      .paper .stamp {
+        position: absolute;
+        right: 6px;
+        bottom: 8px;
+        padding: 1px 5px;
+        border: 2px solid #a12b25;
+        border-radius: 3px;
+        color: #a12b25;
+        font-size: 11px;
+        font-weight: 800;
+        transform: rotate(-8deg);
+      }
+      @media (max-width: 40rem) {
+        .paper {
+          width: 7.5rem;
+        }
+      }
+      .dls {
+        display: grid;
+        gap: var(--space-3) var(--space-6);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0;
+      }
+      .dls dt {
+        color: var(--color-text-secondary);
+        font-size: 0.78125rem;
+        font-weight: 600;
+      }
+      .dls dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .dls .wide {
+        grid-column: 1 / -1;
+      }
+      @media (max-width: 40rem) {
+        .dls {
+          grid-template-columns: 1fr;
+        }
+      }
+      .changes {
+        margin: var(--space-2) 0 0;
+        padding-left: var(--space-5);
+        font-weight: 400;
+        font-size: 0.875rem;
+      }
+      .nb .acts-in {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-3);
+        margin-top: var(--space-3);
+      }
+      .spin {
+        display: inline-block;
+        flex: none;
+        width: 18px;
+        height: 18px;
+        border: 3px solid currentColor;
+        border-right-color: transparent;
+        border-radius: var(--radius-full);
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spin {
+          animation: none;
+          border-right-color: currentColor;
+          opacity: 0.6;
+        }
+      }
+      .att {
+        display: grid;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .att li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-1) var(--space-3);
+        padding: var(--space-3) 0;
+      }
+      .att li + li {
+        border-top: 1px solid var(--color-border);
+      }
+      .att .when {
+        flex: none;
+        min-width: 9.5rem;
+        color: var(--color-text-secondary);
+        font-size: 0.875rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .att .what {
+        flex: 1 1 14rem;
+        min-width: 0;
+      }
+      details.fold > summary {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        cursor: pointer;
+        font-weight: 700;
+      }
+      .inl-err {
+        margin-top: var(--space-1);
+        color: var(--color-status-danger);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .stubbox {
+        max-width: 40rem;
+        margin: var(--space-6) auto 0;
+      }
+      .toast {
+        margin-bottom: var(--space-4);
+      }
+      .rowbtns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-2);
+      }
+      .dt td .rowbtns .btn-text {
+        min-height: 44px;
+      }
+
+      /* 摘要列：自訂 flex 會吃掉預設三角形，補回可辨識的展開記號。 */
+      details.fold > summary,
+      .walk > summary {
+        list-style: none;
+      }
+      details.fold > summary::-webkit-details-marker,
+      .walk > summary::-webkit-details-marker {
+        display: none;
+      }
+      details.fold > summary::before,
+      .walk > summary::before {
+        content: '▸';
+        flex: none;
+        width: 1.25em;
+      }
+      details.fold[open] > summary::before,
+      .walk[open] > summary::before {
+        content: '▾';
+      }
+      .notice .btn-text,
+      .notice .btn {
+        min-height: 44px;
+      }
+      .dt td.mini .sub {
+        white-space: nowrap;
+      }
+      @media (min-width: 40.0625rem) {
+        .dt td.mini {
+          white-space: nowrap;
+        }
+      }
+      @media (max-width: 40rem) {
+        .kpi.k3 > div:last-child {
+          grid-column: 1 / -1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <div class="proto" id="proto"></div>
+      <header class="app-header" id="hdr"></header>
+      <main id="main" tabindex="-1"></main>
+      <footer class="footer">
+        InspectFlow R3 報告表單原型（#1135）・全部是虛構的示範資料，
+        不連線、不儲存；按下按鈕只會改變這一頁的記憶體資料。
+      </footer>
+    </div>
+    <aside
+      class="drawer"
+      id="drawer"
+      role="complementary"
+      aria-labelledby="drawer-t"
+      tabindex="-1"
+      hidden
+    ></aside>
+    <div class="sr" id="live" role="status" aria-live="polite"></div>
+    <script>
+      'use strict'
+
+      /* ===================== 示範資料 ===================== */
+
+      /* 專案資料：表頭欄位的預設值來源（全部是虛構）。 */
+      const PROJ = {
+        title: 'DEMO-B 示範廠擴建機電工程',
+        biz: 'DEMO-B-2026-0042',
+        owner: '示範公司',
+        place: '示範市示範區示範路 100 號',
+      }
+
+      /* 可放進報告的查核項目。st：done 已完成、todo 未完成、recheck 待重查。 */
+      const ITEMS = [
+        { id: 'i1', name: '冷水管配管', zone: '3F 機房', trade: '機電－配管', done: '2026-12-08', pts: 8, ph: 11, out: 0, ok: 8, bad: 0, na: 0, st: 'done' },
+        { id: 'i2', name: '電纜架安裝', zone: '3F 機房', trade: '機電－電氣', done: '2026-12-09', pts: 6, ph: 9, out: 0, ok: 6, bad: 0, na: 0, st: 'done' },
+        { id: 'i3', name: '配電盤接地', zone: '3F 機房', trade: '機電－電氣', done: '2026-12-10', pts: 5, ph: 7, out: 1, ok: 4, bad: 1, na: 0, st: 'done' },
+        { id: 'i4', name: '防水層施作', zone: '地下室', trade: '土建－防水', done: '2026-12-11', pts: 10, ph: 14, out: 0, ok: 9, bad: 0, na: 1, st: 'done' },
+        { id: 'i5', name: '排水溝坡度', zone: '地下室', trade: '土建－排水', done: '2026-12-11', pts: 4, ph: 5, out: 0, ok: 4, bad: 0, na: 0, st: 'done' },
+        { id: 'i6', name: '照明迴路', zone: '1F 大廳', trade: '機電－電氣', done: '2026-12-12', pts: 7, ph: 8, out: 0, ok: 7, bad: 0, na: 0, st: 'done' },
+        { id: 'i7', name: '排煙設備', zone: '屋頂', trade: '機電－消防', done: '', pts: 6, ph: 0, out: 0, ok: 0, bad: 0, na: 0, st: 'todo', why: '尚未完成查核，完成後才能放進報告。' },
+        { id: 'i8', name: '消防灑水', zone: '2F 辦公區', trade: '機電－消防', done: '', pts: 9, ph: 6, out: 0, ok: 7, bad: 0, na: 0, st: 'recheck', why: '有項次待重查，重查完成後才能放進報告。' },
+      ]
+      const ZONES = [...new Set(ITEMS.map((i) => i.zone))]
+      const item = (id) => ITEMS.find((i) => i.id === id)
+
+      const ROLES = {
+        eng: { name: '專案工程師', note: '可新增、修改、產生報告', acct: '示範工程師甲' },
+        viewer: { name: '專案查核人員', note: '只能查看與下載', acct: '示範查核人員丙' },
+      }
+
+      const SIMS = {
+        ok: '成功',
+        busy: '系統忙碌（429）',
+        changed: '來源資料已變',
+        pdf: 'PDF 轉換失敗',
+      }
+
+      const pad6 = (n) => String(n).padStart(6, '0')
+      const sum = (ids) => {
+        const c = { items: 0, points: 0, photos: 0, out: 0, ok: 0, bad: 0, na: 0 }
+        ids.forEach((id) => {
+          const i = item(id)
+          c.items++
+          c.points += i.pts
+          c.photos += i.ph - i.out
+          c.out += i.out
+          c.ok += i.ok
+          c.bad += i.bad
+          c.na += i.na
+        })
+        return c
+      }
+
+      /* 依所選項目算出表單的預設值（RPT-R08 欄位目錄「自動帶入」的部分）。 */
+      function defaultsFor(ids, no) {
+        const its = ids.map(item)
+        const uniq = (k) => [...new Set(its.map((i) => i[k]))]
+        const dates = its.map((i) => i.done).filter(Boolean).sort()
+        const zones = uniq('zone')
+        return {
+          name: `${zones.join('、')} 自主檢查報告`,
+          no,
+          title: PROJ.title,
+          biz: PROJ.biz,
+          owner: PROJ.owner,
+          place: PROJ.place,
+          sub: uniq('trade').join('、'),
+          loc: zones.join('、'),
+          dates:
+            dates.length > 1 && dates[0] !== dates[dates.length - 1]
+              ? `${dates[0]} ～ ${dates[dates.length - 1]}`
+              : dates[0] || '',
+          contractor: '',
+          note: '',
+        }
+      }
+
+      function mkReport(id, no, ids, o = {}) {
+        const defs = defaultsFor(ids, no)
+        const report = {
+          id,
+          items: ids,
+          cnt: sum(ids),
+          defs,
+          form: { ...defs, ...(o.form || {}) },
+          status: 'draft',
+          formRevision: 1,
+          hasPreview: false,
+          stale: false,
+          staleWhy: [],
+          previewAt: '',
+          upd: '2026-12-16 09:00',
+          attempts: [],
+          lastFail: null,
+          justDone: false,
+          ...o.rest,
+        }
+        // 預覽保留產生當下的計數，避免範圍變更改寫舊快照。
+        report.preview = report.hasPreview
+          ? { cnt: { ...report.cnt }, at: report.previewAt }
+          : null
+        return report
+      }
+
+      function seed() {
+        const r1 = mkReport('r1', 'RPT-000001', ['i6'], {
+          rest: {
+            status: 'ready',
+            hasPreview: true,
+            stale: true,
+            previewAt: '2026-12-12 09:15',
+            upd: '2026-12-15 09:10',
+            staleWhy: [
+              { kind: 'data', text: '12/14 14:20 示範工程師乙 修改了「照明迴路」項次 3 的實測值' },
+              { kind: 'data', text: '12/14 14:35 示範工程師乙 更換了項次 5 的 1 張照片' },
+              {
+                kind: 'data',
+                text: '12/15 09:10 示範工程師甲 把項次 6 的判定由「符合」改為「不符合」',
+              },
+            ],
+            attempts: [
+              { n: 1, id: 'A-0001', at: '2026-12-12 09:15', res: 'ok' },
+            ],
+          },
+          form: { name: '1F 大廳 照明迴路 自主檢查' },
+        })
+        const r2 = mkReport('r2', 'RPT-000002', ['i4', 'i5'], {
+          rest: {
+            status: 'ready',
+            hasPreview: true,
+            previewAt: '2026-12-15 16:40',
+            upd: '2026-12-15 16:40',
+            attempts: [
+              { n: 1, id: 'A-0004', at: '2026-12-15 16:40', res: 'ok' },
+            ],
+          },
+          form: { name: '地下室 防水與排水 查驗報告' },
+        })
+        const r3 = mkReport('r3', 'RPT-000003', ['i1', 'i2', 'i3'], {
+          rest: { upd: '2026-12-16 09:40' },
+          form: {
+            name: '3F 機房 自主檢查報告',
+            place: '示範廠 3F 機房（新建區）',
+            contractor: '示範機電工程行',
+          },
+        })
+        const r4 = mkReport('r4', 'RPT-000004', ['i1'], {
+          rest: {
+            upd: '2026-12-16 09:05',
+            attempts: [
+              { n: 1, id: 'A-0006', at: '2026-12-16 09:05', res: 'fail', kind: 'photo' },
+            ],
+            lastFail: {
+              kind: 'photo',
+              at: '2026-12-16 09:05',
+              photos: ['冷水管配管・項次 4 的第 2 張照片', '冷水管配管・項次 6 的第 1 張照片'],
+            },
+          },
+          form: { name: '3F 機房 冷水管配管 自主檢查' },
+        })
+        const r5 = mkReport('r5', 'RPT-000005', ['i4'], {
+          rest: {
+            status: 'generating',
+            genStart: Date.now() - 18000,
+            upd: '2026-12-16 10:02',
+            attempts: [{ n: 1, id: 'A-0007', at: '2026-12-16 10:02', res: 'run' }],
+          },
+          form: { name: '地下室 防水層施作 自主檢查' },
+        })
+        return [r5, r4, r3, r2, r1]
+      }
+
+      /* ===================== 狀態與基本工具 ===================== */
+
+      const qs = new URLSearchParams(location.search)
+      let S = fresh()
+      function fresh() {
+        return {
+          role: qs.get('as') === 'viewer' ? 'viewer' : 'eng',
+          theme: qs.get('theme') === 'dark' ? 'dark' : 'light',
+          sim: 'ok',
+          clock: 0,
+          nextSeq: 6,
+          nextAtt: 8,
+          reports: seed(),
+          sel: new Set(),
+          zone: '',
+          flow: null, // { id, step }
+          edit: null, // { id, f, errs, shown }
+          busy: {}, // reportId -> 到期時間
+          toast: null,
+          notes: qs.get('notes') === '1',
+          walk: window.innerWidth > 640,
+        }
+      }
+
+      const $ = (s, el = document) => el.querySelector(s)
+      const $$ = (s, el = document) => [...el.querySelectorAll(s)]
+      const esc = (s) =>
+        String(s ?? '').replace(
+          /[&<>"']/g,
+          (c) =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+        )
+      const rep = (id) => S.reports.find((r) => r.id === id)
+      /* fresh：緊接著換頁的訊息，要撐過那一次換頁才清掉。 */
+      const setToast = (k, m, fresh = false) => (S.toast = { k, m, fresh })
+      const eng = () => S.role === 'eng'
+      const fakeNow = () => {
+        S.clock += 3
+        const m = 30 + S.clock
+        return `2026-12-16 ${String(10 + Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+      }
+      const announce = (t) => {
+        const l = $('#live')
+        l.textContent = ''
+        setTimeout(() => (l.textContent = t), 30)
+      }
+
+      const SYM = { success: '✓', info: 'ⓘ', warn: '！', error: '⚠' }
+      const notice = (k, body, extra = '', attrs = '') =>
+        `<div class="notice n-${k}" role="${k === 'error' ? 'alert' : 'status'}" ${attrs}>` +
+        `<span class="sym" aria-hidden="true">${SYM[k]}</span>` +
+        `<div class="nb">${body}</div>${extra}</div>`
+      const badge = (v, t) => `<span class="badge b-${v}">${t}</span>`
+      const tag = (t, c = '') => `<span class="tag ${c}">${t}</span>`
+      const da = (act, o = {}) =>
+        `data-act="${act}"` +
+        Object.entries(o)
+          .map(([k, v]) => ` data-${k}="${esc(v)}"`)
+          .join('')
+      const B = (cls, label, attrs = '') =>
+        `<button type="button" class="btn ${cls}" ${attrs}>${label}</button>`
+      const A = (cls, label, href, attrs = '') =>
+        `<a class="btn ${cls}" href="${href}" ${attrs}>${label}</a>`
+
+      /* 狀態：規格狀態（草稿／產出中／待核發）＋過期旗標＋最近一次失敗，換成白話。 */
+      function dstat(r) {
+        if (r.status === 'generating') return { k: 'info', t: '◔ 產生中' }
+        if (r.lastFail) return { k: 'danger', t: '✕ 產生失敗' }
+        if (r.status === 'draft') return { k: 'neutral', t: '✎ 草稿' }
+        if (r.stale) return { k: 'warning', t: '▲ 已過期' }
+        return { k: 'success', t: '✓ 預覽可下載' }
+      }
+      const statBadge = (r) => {
+        const d = dstat(r)
+        return badge(d.k, d.t)
+      }
+
+      /* 失敗原因（UDS-R18：說明發生什麼事、資料有沒有受影響、下一步）。 */
+      function failText(r) {
+        const f = r.lastFail
+        const old = r.hasPreview
+          ? '前一份預覽還在，可以下載，但已標示過期，不能當最新結果。'
+          : '目前沒有可下載的預覽。'
+        if (f.kind === 'photo')
+          return {
+            head: `這次沒有產生：${f.photos.length} 張照片的檔案找不到，放不進報告。`,
+            body: `${old}重新上傳或更換照片後，再回來按「重試產生」。${
+              eng() ? '若要取消照片，請回到挑選取消勾選。' : ''
+            }`,
+            photos: f.photos,
+          }
+        if (f.kind === 'lease_expired')
+          return {
+            head: '產生超過 90 秒，這次已停止。',
+            body: `${old}請按「重試產生」，表單與挑選內容都還在。`,
+          }
+        if (f.kind === 'changed')
+          return {
+            head: '這次沒有產生：產生到一半，查核資料又被修改了。',
+            body: `為了避免報告和資料對不上，這次的結果已作廢。直接再按一次「重試產生」，會用最新的資料；表單不用改。${old}`,
+          }
+        return {
+          head: '這次沒有產生：DOCX 做好了，但轉成 PDF 失敗。',
+          body: `DOCX 與 PDF 要一起成功才會提供下載，所以這次兩個檔案都沒有。通常再試一次就會成功；連續失敗請把嘗試編號 ${f.attId} 交給系統管理員。${old}`,
+        }
+      }
+
+      /* ===================== 產生流程（假的，只模擬狀態） ===================== */
+
+      function startGen(id) {
+        const r = rep(id)
+        if (!r || r.status === 'generating') return
+        if (S.sim === 'busy') {
+          S.sim = 'ok'
+          S.busy[id] = Date.now() + 15000
+          render({ alert: true })
+          return
+        }
+        const mode = S.sim
+        S.sim = 'ok'
+        const att = {
+          n: r.attempts.length + 1,
+          id: 'A-' + pad6(S.nextAtt++).slice(2),
+          at: fakeNow(),
+          res: 'run',
+        }
+        r.attempts.unshift(att)
+        r.status = 'generating'
+        r.genStart = Date.now()
+        r.justDone = false
+        r.upd = att.at
+        render({ gen: true })
+        announce('開始產生報告預覽')
+        setTimeout(() => finishGen(id, mode), 4500)
+      }
+
+      /* 背景工作只更新相關列表／詳情，避免中斷其他頁的輸入。 */
+      function refreshReport(id, options = {}) {
+        const route = parse()
+        if (route.v === 'list') {
+          $('#main').innerHTML = projHead('reports') + viewList()
+          return true
+        }
+        if (route.v === 'detail' && route.id === id) {
+          render(options)
+          return true
+        }
+        return false
+      }
+
+      /* 自身表單只恢復到期主鈕，保留輸入節點與組字中的焦點。 */
+      function refreshBusyForm(id) {
+        const route = parse()
+        if (route.v !== 'form' || route.id !== id) return
+        const r = rep(id)
+        const primary = $('.formbar .btn-primary')
+        if (!r || !primary) return
+        const label = r.hasPreview ? '儲存並重新產生' : '產生報告'
+        primary.outerHTML = busyOrBtn(id, label, 'genForm')
+        $$('#main [data-alert="busy"]').forEach((alert) => {
+          if (alert.querySelector(`[data-cd="${id}"]`)) alert.remove()
+        })
+      }
+
+      function finishGen(id, mode) {
+        const r = rep(id)
+        if (!r || r.status !== 'generating') return
+        const att = r.attempts[0]
+        const at = fakeNow()
+        r.genStart = null
+        if (mode === 'ok') {
+          r.status = 'ready'
+          r.hasPreview = true
+          r.stale = false
+          r.staleWhy = []
+          r.lastFail = null
+          r.previewAt = at
+          // 新預覽另存計數快照，不與可變的報告計數共用物件。
+          r.preview = { cnt: { ...r.cnt }, at }
+          r.justDone = true
+          att.res = 'ok'
+          r.upd = at
+
+        } else {
+          r.status = r.hasPreview ? 'ready' : 'draft'
+          if (r.hasPreview) {
+            r.stale = true
+            if (!r.staleWhy.length)
+              r.staleWhy = [
+                { kind: 'data', text: '上一次重新產生失敗，預覽仍是舊內容' },
+              ]
+          }
+          att.res = 'fail'
+          att.kind = mode
+          r.lastFail = { kind: mode, at, attId: att.id, photos: [] }
+          r.upd = at
+        }
+        if (refreshReport(id, mode === 'ok' ? {} : { alert: true }))
+          announce(mode === 'ok' ? '預覽已產生，可以下載' : '產生失敗')
+      }
+
+      /* 每 0.5 秒更新倒數與已等秒數；不重畫整頁，避免搶走焦點。 */
+      setInterval(() => {
+        const now = Date.now()
+        // 種子與一般工作共用逾時邊界，避免示範計時永不結束。
+        S.reports.filter((r) => r.status === 'generating'
+          && r.genStart && now - r.genStart >= 90000)
+          .forEach((r) => finishGen(r.id, 'lease_expired'))
+        const expired = []
+        Object.entries(S.busy).forEach(([id, until]) => {
+          if (until <= now) {
+            delete S.busy[id]
+            expired.push(id)
+          }
+        })
+        expired.forEach((id) => {
+          if (!refreshReport(id)) refreshBusyForm(id)
+        })
+        $$('[data-cd]').forEach((n) => {
+          const until = S.busy[n.dataset.cd]
+          if (until) n.textContent = Math.max(1, Math.ceil((until - now) / 1000))
+        })
+        $$('[data-elapsed]').forEach((n) => {
+          const r = rep(n.dataset.elapsed)
+          if (r && r.genStart) n.textContent = Math.floor((now - r.genStart) / 1000)
+        })
+      }, 500)
+
+      /* ===================== 路由 ===================== */
+
+      function parse() {
+        const h = location.hash.replace(/^#\/?/, '')
+        const [path, q] = h.split('?')
+        const p = path.split('/').filter(Boolean)
+        const sp = new URLSearchParams(q || '')
+        if (!p.length || p[0] !== 'reports') {
+          if (p[0] === 'stub') return { v: 'stub', what: p[1] || 'x', r: sp.get('r') }
+          return { v: 'list' }
+        }
+        if (p[1] === 'new') return { v: 'select' }
+        if (p[1] && p[2] === 'form') return { v: 'form', id: p[1] }
+        if (p[1]) return { v: 'detail', id: p[1] }
+        return { v: 'list' }
+      }
+      const go = (h) => {
+        if (location.hash === h) {
+          if (S.toast && S.toast.fresh) S.toast.fresh = false
+          render({ nav: true })
+        }
+        else location.hash = h
+      }
+
+      /* ===================== 頁面骨架 ===================== */
+
+      const PTABS = [
+        ['overview', '概況'],
+        ['progress', '進度'],
+        ['reports', '報告'],
+        ['plans', '查核計畫'],
+        ['items', '查核項目'],
+        ['members', '成員'],
+      ]
+
+      function protoBar() {
+        const r = ROLES[S.role]
+        const chip = (pressed, label, attrs) =>
+          `<button type="button" class="chip" aria-pressed="${pressed}" ${attrs}>${label}</button>`
+        return `
+          <div class="proto-in">
+            <div class="proto-row">
+              <span class="proto-tag">原型控制列（不是產品畫面）</span>
+              <span class="proto-who">目前身分：<b>${r.name}</b>（${r.note}）</span>
+              <div class="proto-tools">
+                ${B('chip', S.notes ? '關閉備註面板' : '備註面板：設計決定與待決問題', `${da('notes')} aria-expanded="${S.notes}" aria-controls="drawer"`)}
+              </div>
+            </div>
+            <div class="proto-row">
+              <span class="proto-who">身分</span>
+              <div class="chips" role="group" aria-label="切換身分">
+                ${chip(S.role === 'eng', '專案工程師', da('role', { v: 'eng' }))}
+                ${chip(
+                  S.role === 'viewer', '專案查核人員',
+                  da('role', { v: 'viewer' }),
+                )}
+              </div>
+              <span class="chip-sep" aria-hidden="true"></span>
+              <span class="proto-who">主題</span>
+              <div class="chips" role="group" aria-label="切換主題">
+                ${chip(S.theme === 'light', '淺色', da('theme', { v: 'light' }))}
+                ${chip(S.theme === 'dark', '深色', da('theme', { v: 'dark' }))}
+              </div>
+            </div>
+            <div class="proto-row">
+              <label class="proto-who" for="sim">下次按「產生」的結果</label>
+              <select id="sim" class="sel-s" data-fk="sim">
+                ${Object.entries(SIMS).map(([k, v]) => `<option value="${k}"${S.sim === k ? ' selected' : ''}>${v}</option>`).join('')}
+              </select>
+              ${B('chip', '模擬：查核資料被改了', da('simStale'))}
+              ${B('chip', '重設示範資料', da('reset'))}
+            </div>
+            <details class="walk"${S.walk ? ' open' : ''}>
+              <summary>走查步驟（約 5 分鐘）：照順序點，每步都有「帶我去」</summary>
+              <ol>
+                ${WALK.map(([t, a]) => `<li><span>${t}</span>${B('btn-text', '帶我去', a)}</li>`).join('')}
+              </ol>
+            </details>
+          </div>`
+      }
+
+      const WALK = [
+        ['看報告列表：五種狀態各一份（草稿、產生中、預覽可下載、已過期、產生失敗）。', da('w', { s: 1 })],
+        ['按「新增報告」，勾選查核項目（先勾 3F 機房的三項），按「下一步」。', da('w', { s: 2 })],
+        ['開草稿的表單：看表頭預帶值、「來自專案」標籤，改地點看「只影響這份報告」。', da('w', { s: 3 })],
+        ['把文件編號改成 RPT-000002，看重複錯誤與「改回預設編號」。', da('w', { s: 4 })],
+        ['看右側「不能在這裡改」：查核結果、實測值、照片要回查核資料修。', da('w', { s: 5 })],
+        ['按「產生報告」，看產生中進度，完成後下載預覽。', da('w', { s: 6 })],
+        ['按控制列「模擬：查核資料被改了」，再開該報告看「已過期」橫幅，按「重新產生」。', da('w', { s: 7 })],
+        ['把「下次按產生的結果」改成忙碌、來源已變或 PDF 失敗，再按重新產生，看失敗訊息位置。', da('w', { s: 8 })],
+        ['切到「專案查核人員」，看只能檢視的列表與說明。', da('w', { s: 9 })],
+        ['打開「備註面板」，看設計決定與給負責人的待決問題。', da('w', { s: 10 })],
+      ]
+
+      function header() {
+        const nav = ['全部專案', '我的任務', '我的專案', '人員與公司', '範本']
+        return `
+          <div class="hdr">
+            <a class="brand" href="#/reports">InspectFlow <span class="brand-badge">原型</span></a>
+            <nav class="nav" aria-label="全站頁籤">
+              ${nav.map((n, i) => `<a href="#/stub/${i === 0 ? 'all' : 'nav'}"${i === 0 ? ' aria-current="page"' : ''}>${n}</a>`).join('')}
+            </nav>
+            <button type="button" class="acct" ${da('stub', { m: '原型不含帳號選單。' })}><span>${ROLES[S.role].acct}</span></button>
+          </div>`
+      }
+
+      function projHead(tab) {
+        return `
+          <div class="crumbs"><a href="#/stub/all">全部專案</a><span aria-hidden="true">›</span><span>${esc(PROJ.title)}</span></div>
+          <div class="phead">
+            <div>
+              <div class="title-line"><h1>${esc(PROJ.title)}</h1>${badge('success', '進行中')}</div>
+              <p class="meta"><span>業務編號 ${esc(PROJ.biz)}</span><span>業主 ${esc(PROJ.owner)}</span></p>
+            </div>
+          </div>
+          <nav class="ptabs" aria-label="專案內頁籤">
+            ${PTABS.map(([k, n]) => `<a href="${k === 'reports' ? '#/reports' : '#/stub/' + k}"${k === tab ? ' aria-current="page"' : ''}>${n}</a>`).join('')}
+          </nav>`
+      }
+
+      function stepper(n) {
+        const labels = ['挑選項目', '填寫資料', '產生下載']
+        return `<ol class="stepper" aria-label="新增報告的步驟">${labels
+          .map((l, i) => {
+            const cls = i + 1 < n ? 'done' : ''
+            const cur = i + 1 === n ? ' aria-current="step"' : ''
+            const inner =
+              i === 0 && n > 1 && n < 3
+                ? `<a href="#/reports/new" ${da('backSel')}>${l}</a>`
+                : `<span>${l}</span>`
+            return `<li class="${cls}"${cur}>${inner}</li>`
+          })
+          .join('')}</ol>`
+      }
+
+      /* ===================== 報告列表 ===================== */
+
+      function viewList() {
+        const rows = S.reports
+        const can = eng()
+        const newBtn = can
+          ? A('btn-primary', '新增報告', '#/reports/new', da('newReport'))
+          : B('btn-primary', '新增報告', 'aria-disabled="true" aria-describedby="viewer-why" ' + da('noPerm'))
+        return `
+          ${S.toast ? toast() : ''}
+          <div class="titlebar">
+            <div class="ttl">
+              <h2 data-h tabindex="-1">報告</h2>
+              <p class="meta">這個專案產生過的報告都在這裡。預覽檔有「預覽 PREVIEW」浮水印，還不是正式報告。</p>
+            </div>
+            <div class="acts">${newBtn}</div>
+          </div>
+          ${
+            can
+              ? ''
+              : notice(
+                  'info',
+                  '<b>你是專案查核人員：只能查看與下載。</b>' +
+                    '<span class="sub" id="viewer-why">' +
+                    '新增、修改與重新產生報告需要專案工程師以上。' +
+                    '需要的話請洽專案經理或專案工程師。</span>',
+                  '',
+                  'style="margin-bottom:var(--space-4)"',
+                )
+          }
+          <div class="tablewrap">
+            <table class="dt">
+              <thead><tr>
+                <th scope="col">報告名稱</th><th scope="col">文件編號／版次</th>
+                <th scope="col">狀態</th><th scope="col">內容</th>
+                <th scope="col">最後更新</th><th scope="col"><span class="sr">操作</span></th>
+              </tr></thead>
+              <tbody>${rows.map(listRow).join('')}</tbody>
+            </table>
+          </div>`
+      }
+
+      /* 說明過期預覽包含表單、查核資料或兩者變更。 */
+      function staleSummary(r) {
+        const dataCount = r.staleWhy.filter((w) => w.kind === 'data').length
+        const hasForm = r.staleWhy.some((w) => w.kind === 'form')
+        if (hasForm && dataCount) return `表單內容已修改，查核資料有 ${dataCount} 處異動`
+        if (hasForm) return '表單內容已修改'
+        return `產生後查核資料有 ${dataCount} 處異動`
+      }
+
+      function statusCell(r) {
+        let sub = ''
+        if (r.status === 'generating')
+          sub = `<span class="sub"><span class="spin" aria-hidden="true" style="width:12px;height:12px;border-width:2px;vertical-align:-1px"></span> 已等 <span data-elapsed="${r.id}">${r.genStart ? Math.floor((Date.now() - r.genStart) / 1000) : r.seedElapsed}</span> 秒</span>`
+        else if (r.lastFail)
+          sub = `<span class="sub warn-n">${esc(failText(r).head.replace('這次沒有產生：', ''))}</span>${r.hasPreview ? '<span class="sub">舊預覽仍可下載，但已過期</span>' : ''}`
+        else if (r.stale)
+          sub = `<span class="sub">${staleSummary(r)}，預覽還是舊內容</span>`
+        else if (r.status === 'draft') sub = '<span class="sub">還沒產生預覽</span>'
+        const busy = S.busy[r.id]
+          ? `<span class="inl-err" role="alert">系統忙碌，請等 <span data-cd="${r.id}">15</span> 秒再試。</span>`
+          : ''
+        return `<div>${statBadge(r)}${sub}${busy}</div>`
+      }
+
+      function listRow(r) {
+        const can = eng()
+        const f = r.form
+        const open = A(
+          'btn-text', '開啟', `#/reports/${r.id}`, `data-fk="open-${r.id}"`,
+        )
+        const regen = (label, cls) =>
+          S.busy[r.id]
+            ? B(cls, `請等 <span data-cd="${r.id}">15</span> 秒`, 'disabled')
+            : B(cls, label, `${da('gen', { id: r.id })} data-fk="gen-${r.id}"`)
+        let acts = ''
+        if (r.status === 'generating') acts = open
+        else if (r.lastFail)
+          acts = (can ? regen('重試產生', '') : '') + open
+        else if (r.stale)
+          acts = (can ? regen('重新產生', '') : '') + open
+        else if (r.status === 'draft') acts = can
+          ? A(
+              '', '繼續填寫', `#/reports/${r.id}/form`,
+              da('openDraft', { id: r.id }),
+            ) + open
+          : open
+        else acts = open
+        return `<tr>
+          <td class="nm" data-label="報告名稱"><a href="#/reports/${r.id}">${esc(f.name)}</a></td>
+          <td class="mini num" data-label="文件編號">${esc(f.no)}<span class="sub">REV.1</span></td>
+          <td data-label="狀態">${statusCell(r)}</td>
+          <td class="mini" data-label="內容">${r.cnt.items} 個項目<span class="sub">${r.cnt.photos} 張照片</span></td>
+          <td class="mini num" data-label="最後更新">${esc(r.upd)}</td>
+          <td class="acts-cell"><div class="rowbtns">${acts}</div></td>
+        </tr>`
+      }
+
+      const toast = () =>
+        `<div class="toast">${notice(S.toast.k, S.toast.m, B('btn-text', '知道了', da('closeToast')), 'data-toast')}</div>`
+
+      /* ===================== 步驟 1：挑選查核項目（R1，沿用現況） ===================== */
+
+      function viewSelect() {
+        if (!eng()) return guard()
+        const vis = ITEMS.filter((i) => !S.zone || i.zone === S.zone)
+        const pickable = vis.filter((i) => i.st === 'done')
+        const ids = [...S.sel]
+        const c = sum(ids)
+        const all = pickable.length > 0 && pickable.every((i) => S.sel.has(i.id))
+        const why = ids.length ? '' : '還沒有勾選任何查核項目，請先勾選。'
+        const nextBtn = (cls = '') =>
+          `<button type="button" class="btn btn-primary ${cls}" ${da('toForm')} ${ids.length ? '' : 'disabled aria-describedby="sel-why"'}>下一步：填寫報告資料</button>`
+        const summary = `
+          <dl class="sumrow">
+            <div><dt>查核項目</dt><dd>${c.items}</dd></div>
+            <div><dt>項次</dt><dd>${c.points}</dd></div>
+            <div><dt>已有判定</dt><dd>${c.ok + c.bad + c.na}</dd></div>
+            <div><dt>照片</dt><dd>${c.photos}${c.out ? ` <small>另有 ${c.out} 張不放進報告</small>` : ''}</dd></div>
+          </dl>`
+        return `
+          ${stepper(1)}
+          <div class="cols">
+            <div>
+              <div class="titlebar">
+                <div class="ttl">
+                  <h2 data-h tabindex="-1">挑選要放進報告的查核項目</h2>
+                  <p class="meta">先決定內容，下一步再填報告資料。這一步還不會建立報告。</p>
+                </div>
+                <div class="acts">${A('', '返回報告列表', '#/reports')}</div>
+              </div>
+              <details class="panel fold" style="margin-bottom:var(--space-4)">
+                <summary>篩選條件：${S.zone ? esc(S.zone) : '全部分區'}（原型只示範「分區」）</summary>
+                <div class="field" style="margin-top:var(--space-3);max-width:20rem">
+                  <label for="zone">分區</label>
+                  <select id="zone" data-fk="zone">
+                    <option value="">全部分區</option>
+                    ${ZONES.map((z) => `<option value="${esc(z)}"${S.zone === z ? ' selected' : ''}>${esc(z)}</option>`).join('')}
+                  </select>
+                  <p class="hint">變更篩選會清除已勾選項目。</p>
+                </div>
+              </details>
+              <div class="pickhead" style="margin-bottom:var(--space-2)">
+                <label class="chk"><input type="checkbox" ${all ? 'checked' : ''} ${pickable.length ? '' : 'disabled'} ${da('selAll')} data-fk="selall"><span class="cb"><b>全選目前結果</b></span></label>
+                <span class="muted small">目前結果 ${vis.length} 個，可選 ${pickable.length} 個</span>
+              </div>
+              <ul class="picks" aria-label="查核項目清單">
+                ${vis.map(pickRow).join('')}
+              </ul>
+            </div>
+            <aside class="side" aria-label="目前選取摘要">
+              <div class="panel sum-desk">
+                <h3>目前選取</h3>
+                ${summary}
+                <p class="err" id="sel-why" ${why ? '' : 'hidden'}>${why}</p>
+                ${nextBtn()}
+              </div>
+              <p class="hint">會放進報告的是查核項目底下的項次與照片；未完成或待重查的項目要等完成後才能選。</p>
+            </aside>
+          </div>
+          <div class="sumbar-m">
+            <div class="sm-line"><b>已選 ${c.items} 個項目</b><span>${c.points} 項次</span><span>${c.photos} 張照片</span></div>
+            <p class="err small" id="sel-why-m" ${why ? '' : 'hidden'}>${why}</p>
+            ${nextBtn()}
+          </div>`
+      }
+
+      function pickRow(i) {
+        const off = i.st !== 'done'
+        const j = off
+          ? badge(i.st === 'todo' ? 'neutral' : 'warning', i.st === 'todo' ? '未完成' : '待重查')
+          : [
+              i.ok ? badge('success', `✓ 符合 ${i.ok}`) : '',
+              i.bad ? badge('danger', `✕ 不符合 ${i.bad}`) : '',
+              i.na ? badge('neutral', `－ 不適用 ${i.na}`) : '',
+            ].join(' ')
+        return `<li><label class="pick${off ? ' off' : ''}">
+          <input type="checkbox" ${S.sel.has(i.id) ? 'checked' : ''} ${off ? 'disabled' : ''} ${da('pick', { id: i.id })} data-fk="pick-${i.id}">
+          <span class="pb">
+            <span class="pn">${esc(i.zone)}・${esc(i.name)} ${j}</span>
+            <span class="muted small">${esc(i.trade)}${i.done ? `・完成 ${i.done}` : ''}・${i.pts} 項次・${i.ph} 張照片</span>
+            ${off ? `<span class="why" style="display:block">${esc(i.why)}</span>` : ''}
+          </span></label></li>`
+      }
+
+      /* ===================== 步驟 2：報告表單 ===================== */
+
+      /* 表頭與文字欄位目錄（RPT-R08）：k 是 report.text_fields 的鍵。 */
+      const HEAD_FIELDS = [
+        { k: 'title', label: '工程名稱', req: true, src: '來自專案' },
+        { k: 'biz', label: '業務編號', src: '來自專案' },
+        { k: 'owner', label: '業主', src: '來自專案' },
+        { k: 'place', label: '地點', src: '來自專案' },
+      ]
+      const TEXT_FIELDS = [
+        { k: 'sub', label: '分項', src: '來自所選項目的工項' },
+        { k: 'loc', label: '檢查位置', src: '來自所選項目的分區' },
+        { k: 'dates', label: '檢查日期', src: '來自所選項目的完成日期' },
+        { k: 'contractor', label: '承包商', hint: '先用文字填。自動帶入公司資料在後續版本（R5）。' },
+        { k: 'note', label: '說明／備註', area: true, hint: '會印在報告最後，最多 300 字。' },
+      ]
+
+      function guard() {
+        return `${notice('info', '<b>你的身分不能新增或修改報告。</b><span class="sub">需要專案工程師以上。</span>')}<div class="btnrow start" style="margin-top:var(--space-4)">${A('', '回到報告列表', '#/reports')}</div>`
+      }
+
+      function validateNo(no, id) {
+        const v = no.trim()
+        if (!v) return '請填文件編號。系統預設的編號可以按「改回預設編號」。'
+        const dup = S.reports.find((r) => r.id !== id && r.form.no.toLowerCase() === v.toLowerCase())
+        if (dup)
+          return `這個專案已經有報告用了「${dup.form.no}」（${dup.form.name}）。同一個專案的編號不能重複，請改一個沒用過的。`
+        return ''
+      }
+
+      function fieldHTML(d, r, f) {
+        const id = 'f-' + d.k
+        const def = r.defs[d.k]
+        const hasSrc = !!d.src
+        const dirty = hasSrc && f[d.k] !== def
+        const input = d.area
+          ? `<textarea id="${id}" data-f="${d.k}" maxlength="300" rows="3" aria-describedby="${id}-h">${esc(f[d.k])}</textarea>`
+          : `<input type="text" id="${id}" data-f="${d.k}" value="${esc(f[d.k])}" ${d.req ? 'required' : ''} aria-describedby="${id}-h ${id}-e">`
+        return `<div class="field" data-field="${d.k}">
+          <div class="flabel">
+            <label for="${id}">${d.label}${d.req ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>
+            ${hasSrc ? `<span class="tag" data-src ${dirty ? 'hidden' : ''}>${d.src}</span><span class="tag tag-warn" data-chg ${dirty ? '' : 'hidden'}>已改・只影響這份報告</span>` : ''}
+            ${hasSrc ? `<button type="button" class="btn btn-text" data-reset ${dirty ? '' : 'hidden'} ${da('resetf', { k: d.k })} data-fk="reset-${d.k}">還原</button>` : ''}
+          </div>
+          ${input}
+          <p class="hint" id="${id}-h" data-hint>${hasSrc ? (dirty ? `原本的值：${esc(def)}` : '') : esc(d.hint || '')}</p>
+          <p class="err" id="${id}-e" data-err hidden></p>
+        </div>`
+      }
+
+      function viewForm(id) {
+        let r = rep(id)
+        if (!r) return notFound()
+        if (!eng()) return guard()
+        if (r.status === 'generating')
+          return `${notice('info', '<b>這份報告正在產生，先不要改表單。</b><span class="sub">等產生完成再回來改。</span>')}<div class="btnrow start" style="margin-top:var(--space-4)">${A('', '看產生進度', `#/reports/${id}`)}</div>`
+        const edit = beginEdit(id)
+        r = { ...r, defs: edit.defs, cnt: sum(edit.items) }
+        const f = S.edit.f
+        const isNew = !r.hasPreview
+        const c = r.cnt
+        const numErr = validateNo(f.no, id)
+        const defNo = r.defs.no
+        const busy = S.busy[id]
+        const bar = isNew
+          ? `${B('', '儲存草稿', da('saveDraft'))}${
+              busyOrBtn(id, '產生報告', 'genForm')
+            }`
+          : `${B('', '只儲存', da('saveOnly'))}${
+              busyOrBtn(id, '儲存並重新產生', 'genForm')
+            }`
+        return `
+          ${isNew ? stepper(2) : ''}
+          <div class="titlebar">
+            <div class="ttl">
+              <h2 data-h tabindex="-1">${isNew ? '填寫報告資料' : '修改報告表單'}</h2>
+              <p class="meta">${isNew ? '系統已經用專案與所選項目帶好預設值，沒問題就直接產生。' : '改完要重新產生，預覽才會反映新的表單內容。'}</p>
+            </div>
+          </div>
+          <div class="cols">
+            <div class="stack form-main">
+              <section class="panel fsec" aria-labelledby="h-no">
+                <h2 id="h-no">文件編號與名稱</h2>
+                <p class="lead">編號用來在這個專案裡認出這份報告；核發後編號鎖定，不能再改。</p>
+                <div class="field" data-field="name">
+                  <div class="flabel"><label for="f-name">報告名稱 <span class="req" aria-hidden="true">*</span></label></div>
+                  <input type="text" id="f-name" data-f="name" value="${esc(f.name)}" required aria-describedby="f-name-h f-name-e">
+                  <p class="hint" id="f-name-h">列表上看到的名字，也會印在報告上。</p>
+                  <p class="err" id="f-name-e" data-err hidden></p>
+                </div>
+                <div class="field" data-field="no">
+                  <div class="flabel"><label for="f-no">文件編號 <span class="req" aria-hidden="true">*</span></label>
+                    <span class="tag" data-src ${f.no !== defNo ? 'hidden' : ''}>系統預設</span>
+                    <span class="tag tag-warn" data-chg ${f.no !== defNo ? '' : 'hidden'}>已改</span>
+                  </div>
+                  <div class="numrow">
+                    <input type="text" id="f-no" data-f="no" value="${esc(f.no)}" required aria-describedby="f-no-h f-no-e" ${numErr && S.edit.touchedNo ? 'aria-invalid="true"' : ''}>
+                    <button type="button" class="btn" data-reset ${f.no !== defNo ? '' : 'hidden'} ${da('resetNo')} data-fk="reset-no">改回預設編號 ${esc(defNo)}</button>
+                  </div>
+                  <p class="hint" id="f-no-h">${
+                    '同一個專案裡不能重複。核發後編號鎖定，不能再改。' +
+                    '取消草稿與編號釋放規則見 RPT-R21；此原型不提供取消入口。'
+                  }<span class="muted">（原型：試試填 <button type="button"
+                    class="btn-text btn" style="min-height:44px"
+                    ${da('fillDup')}>RPT-000002</button>）</span></p>
+                  <p class="err" id="f-no-e" data-err ${numErr && S.edit.touchedNo ? '' : 'hidden'} aria-live="polite">${numErr && S.edit.touchedNo ? esc(numErr) : ''}</p>
+                </div>
+                <div class="field"><span class="lbl">版次</span>
+                  <div><span class="rev">REV.1 <span class="muted small" style="font-weight:400">由系統決定，不能改</span></span></div>
+                </div>
+              </section>
+
+              <section class="panel fsec" aria-labelledby="h-head">
+                <h2 id="h-head">表頭資料（每頁表頭都會印）</h2>
+                ${notice('info', '<b>只影響這份報告。</b><span class="sub">這裡改的字不會改到專案資料，也不會影響別份報告。要改專案資料請到專案「概況」。</span>', '', 'style="margin:var(--space-3) 0 var(--space-4)"')}
+                ${HEAD_FIELDS.map((d) => fieldHTML(d, r, f)).join('')}
+              </section>
+
+              <section class="panel fsec" aria-labelledby="h-text">
+                <h2 id="h-text">其他文字欄位</h2>
+                <p class="lead">帶入的值可以改；不想印的欄位留空就不會印。</p>
+                ${TEXT_FIELDS.map((d) => fieldHTML(d, r, f)).join('')}
+              </section>
+            </div>
+
+            <aside class="side" aria-label="報告內容（唯讀）">
+              <section class="panel locked" aria-labelledby="h-lock" id="locked" tabindex="-1">
+                <h2 id="h-lock">查核結果、實測值、照片：不能在這裡改</h2>
+                <p class="small">報告只是把查核資料印出來，所以內容以查核資料為準。要改，請回查核資料修正；修好後回來按「重新產生」。</p>
+                <dl class="sumrow">
+                  <div><dt>查核項目</dt><dd>${c.items}</dd></div>
+                  <div><dt>項次</dt><dd>${c.points}</dd></div>
+                  <div><dt>符合／不符合</dt><dd>${c.ok}<small>／</small>${c.bad}</dd></div>
+                  <div><dt>照片</dt><dd>${c.photos}${c.out ? `<small> 另 ${c.out} 張不放進報告</small>` : ''}</dd></div>
+                </dl>
+                <ul>
+                  <li><a href="#/stub/items?r=${id}">查核結果與實測值 → 到「查核項目」修正</a><span class="muted small">改完會自動記下歷程。</span></li>
+                  <li><a href="#/stub/items?r=${id}">${
+                    '照片 → 到該項次的照片處理'
+                  }</a><span class="muted small">重新上傳或更換照片。${
+                    '要取消放進報告的照片，請回到挑選取消勾選。'
+                  }</span></li>
+                </ul>
+                <div class="sep"><b>放進報告的範圍</b><p class="small muted">${
+                  '產生預覽後仍可回到挑選調整範圍；儲存變更後舊預覽會標為過期。'
+                }</p>${B('', '回到挑選', da('backSel'))}</div>
+              </section>
+            </aside>
+          </div>
+
+          <div class="formwrap" id="formwrap">
+            ${!isNew
+              ? `<div class="btnrow start">${
+                  B('', '取消', da('cancelEdit'))
+                }</div>`
+              : ''}
+            <div id="errsum" data-fk="errsum" tabindex="-1">${S.edit.shown ? errSummary(id) : ''}</div>
+            ${busy ? busyAlert(id) : ''}
+            <div class="formbar">${bar}</div>
+          </div>`
+      }
+
+      const busyAlert = (id) =>
+        `<div class="notice n-error" role="alert" data-alert="busy"
+          tabindex="-1" style="margin-bottom:var(--space-2)"><span
+          class="sym" aria-hidden="true">⚠</span><div class="nb"><b>${
+            '系統現在正在處理其他報告，這次沒有送出。'
+          }</b><span class="sub">系統目前同時處理的報告已達上限。請等 <b
+          data-cd="${id}">${
+            Math.max(1, Math.ceil((S.busy[id] - Date.now()) / 1000))
+          }</b> 秒再按一次；你填的內容都還在。</span></div></div>`
+
+      const busyInline = (id) =>
+        `<span class="inl-err" role="alert" data-alert="busy" tabindex="-1" style="display:block;margin-top:var(--space-2)">系統現在正在處理其他報告，這次沒有送出。請等 <b data-cd="${id}">${Math.max(1, Math.ceil((S.busy[id] - Date.now()) / 1000))}</b> 秒再按一次；你的資料都還在。</span>`
+
+      function busyOrBtn(id, label, act) {
+        if (S.busy[id])
+          return `<button type="button" class="btn btn-primary" disabled>請等 <span data-cd="${id}">15</span> 秒</button>`
+        return `<button type="button" class="btn btn-primary" ${da(act)} data-fk="primary">${label}</button>`
+      }
+
+      function collectErrors(id) {
+        const f = S.edit.f
+        const e = []
+        if (!f.name.trim()) e.push(['name', '請填報告名稱。'])
+        if (!f.title.trim()) e.push(['title', '請填工程名稱，每頁表頭都需要它。'])
+        const n = validateNo(f.no, id)
+        if (n) e.push(['no', n])
+        return e
+      }
+      function errSummary(id) {
+        const e = collectErrors(id)
+        if (!e.length) return ''
+        return `<div class="notice n-error errsum" role="alert"><span class="sym" aria-hidden="true">⚠</span><div class="nb"><b>有 ${e.length} 個欄位要先修正，才能繼續：</b><ul>${e.map(([k, m]) => `<li><a href="#" ${da('focusf', { k })}>${esc(m)}</a></li>`).join('')}</ul></div></div>`
+      }
+
+      /* 把錯誤標到對應欄位（不重畫整頁，避免輸入中的文字被洗掉）。 */
+      function paintErrors(id) {
+        const e = Object.fromEntries(collectErrors(id))
+        ;['name', 'title', 'no'].forEach((k) => {
+          const box = $(`[data-field="${k}"]`)
+          if (!box) return
+          const err = $('[data-err]', box)
+          const inp = $('[data-f]', box)
+          err.textContent = e[k] || ''
+          err.hidden = !e[k]
+          if (e[k]) inp.setAttribute('aria-invalid', 'true')
+          else inp.removeAttribute('aria-invalid')
+        })
+        $('#errsum').innerHTML = S.edit.shown ? errSummary(id) : ''
+      }
+
+      function syncField(k) {
+        const r = { ...rep(S.edit.id), defs: S.edit.defs }
+        const box = $(`[data-field="${k}"]`)
+        if (!box) return
+        const f = S.edit.f
+        if (k === 'no') {
+          const dirty = f.no !== r.defs.no
+          $('[data-src]', box).hidden = dirty
+          $('[data-chg]', box).hidden = !dirty
+          $('[data-reset]', box).hidden = !dirty
+          S.edit.touchedNo = true
+          const m = validateNo(f.no, r.id)
+          const err = $('[data-err]', box)
+          err.textContent = m
+          err.hidden = !m
+          const inp = $('#f-no')
+          if (m) inp.setAttribute('aria-invalid', 'true')
+          else inp.removeAttribute('aria-invalid')
+          return
+        }
+        const d = [...HEAD_FIELDS, ...TEXT_FIELDS].find((x) => x.k === k)
+        if (d && d.src) {
+          const dirty = f[k] !== r.defs[k]
+          $('[data-src]', box).hidden = dirty
+          $('[data-chg]', box).hidden = !dirty
+          $('[data-reset]', box).hidden = !dirty
+          $('[data-hint]', box).textContent = dirty ? `原本的值：${r.defs[k]}` : ''
+        }
+        if (S.edit.shown) paintErrors(r.id)
+      }
+
+      /* ===================== 步驟 3：報告詳情、過期與重新產生 ===================== */
+
+      function notFound() {
+        return `${notice('error', '找不到這份報告。')}<div class="btnrow start" style="margin-top:var(--space-4)">${A('', '回到報告列表', '#/reports')}</div>`
+      }
+
+      function paper(r, old) {
+        const f = r.form
+        return `<div class="paper${old ? ' old' : ''}" role="img" aria-label="預覽檔縮圖：${esc(f.name)}${old ? '（已過期）' : ''}">
+          <div class="ph"><b>${esc(f.title)}</b><span>${esc(f.no)}　REV.1</span><span>業主：${esc(f.owner)}　地點：${esc(f.place)}</span></div>
+          <div class="ln"></div><div class="ln s"></div><div class="ln"></div><div class="ln"></div><div class="ln s"></div><div class="ln"></div>
+          <div class="wm" aria-hidden="true">預覽</div>
+          ${old ? '<div class="stamp" aria-hidden="true">已過期</div>' : ''}</div>`
+      }
+
+      function viewDetail(id) {
+        const r = rep(id)
+        if (!r) return notFound()
+        const can = eng()
+        const f = r.form
+        const inFlow = S.flow && S.flow.id === id && S.flow.step === 3
+        const gen = r.status === 'generating'
+        const fail = !gen && r.lastFail
+        const stale = !gen && !fail && r.hasPreview && r.stale
+        const bz = S.busy[id]
+
+        const regenBtn = (label, cls) =>
+          bz
+            ? `<button type="button" class="btn ${cls}" disabled>請等 <span data-cd="${id}">15</span> 秒</button>`
+            : `<button type="button" class="btn ${cls}" ${da('gen', { id })} data-fk="gen-main">${label}</button>`
+
+        let banner = ''
+        if (gen) {
+          const sec = r.genStart ? Math.floor((Date.now() - r.genStart) / 1000) : r.seedElapsed || 0
+          banner = notice(
+            'info',
+            `<b><span class="spin" aria-hidden="true"></span> 產生中…已等 <span data-elapsed="${id}">${sec}</span> 秒</b><span class="sub">DOCX 與 PDF 都完成才會出現下載連結，轉成 PDF 可能要一分鐘左右，請先不要離開這一頁。超過時間沒完成，系統會自動標成失敗，可以重試。</span><span class="acts-in"><button type="button" class="btn" disabled>產生中…</button></span>`,
+            '',
+            'data-gen tabindex="-1"',
+          )
+        } else if (fail) {
+          const t = failText(r)
+          banner = notice(
+            'error',
+            `<b>${esc(t.head)}</b><span class="sub">${esc(t.body)}</span>${
+              t.photos
+                ? `<ul class="changes">${
+                    t.photos.map((p) => `<li>${esc(p)}</li>`).join('')
+                  }</ul>`
+                : ''
+            }<span class="acts-in">${
+              can
+                ? regenBtn('重試產生', 'btn-primary')
+                : '<span class="muted small">請通知專案工程師重試。</span>'
+            }${can ? A('', '修改表單', `#/reports/${id}/form`) : ''}${
+              t.photos
+                ? A('btn-text', '到查核資料處理', `#/stub/items?r=${id}`)
+                : ''
+            }${
+              can && t.photos
+                ? A(
+                    'btn-text', '回到挑選取消勾選', `#/reports/new`,
+                    da('photoSelect', { id }),
+                  )
+                : (t.photos
+                    ? '<span class="muted small">請通知專案工程師</span>'
+                    : '')
+            }</span>${bz ? busyInline(id) : ''}`,
+            '',
+            'data-alert="fail" tabindex="-1"',
+          )
+        } else if (stale) {
+          banner = notice(
+            'warn',
+            `<b>這份預覽已過期：${staleSummary(r)}。</b><span class="sub">${
+              '現在下載到的是舊內容，不能當最新結果使用。' +
+              '按「重新產生」即可更新預覽。'
+            }</span><details class="fold" open><summary>${
+              '看哪些內容變了'
+            }</summary><ul class="changes">${
+              r.staleWhy.map((w) => `<li>${esc(w.text)}</li>`).join('')
+            }</ul></details><span class="acts-in">${
+              can
+                ? regenBtn('重新產生', 'btn-primary')
+                : '<span class="muted small">請通知專案工程師重新產生。</span>'
+            }</span>${bz ? busyInline(id) : ''}`,
+          )
+        } else if (r.justDone) {
+          banner = notice(
+            'success',
+            `<b>預覽已產生。</b><span class="sub">這是帶有「預覽 PREVIEW」浮水印的預覽檔，不是正式報告，還沒有核發。</span>`,
+          )
+        }
+
+        if (bz && !fail && !stale) banner += busyAlert(id)
+
+        const previewCount = r.preview?.cnt
+        const dl = r.hasPreview
+          ? `<section class="panel" aria-labelledby="h-prev">
+              <h2 id="h-prev">預覽檔</h2>
+              <div class="prevgrid">
+                ${paper(r, r.stale)}
+                <div class="stack" style="--stack:var(--space-3)">
+                  <p>${r.stale ? `${badge('warning', '▲ 舊預覽')} ` : ''}產生時間
+                    <span class="num">${esc(r.previewAt)}</span>・
+                    ${previewCount.items} 個查核項目、
+                    ${previewCount.photos} 張照片</p>
+                  <div class="btnrow start">
+                    <div class="download-action">${
+                      B('', '下載 PDF 預覽', da('dl', { id, k: 'PDF' }))
+                    }<span class="small" data-download-status role="status"
+                      hidden></span></div>
+                    <div class="download-action">${
+                      B('', '下載 DOCX 預覽', da('dl', { id, k: 'DOCX' }))
+                    }<span class="small" data-download-status role="status"
+                      hidden></span></div>
+                  </div>
+                  <p class="hint">${r.stale ? '這是舊內容，下載前請確認用途。重新產生後才是最新的。' : '兩個檔案來自同一次產生，內容一致。'}</p>
+                </div>
+              </div>
+            </section>`
+          : gen
+            ? ''
+            : `<section class="panel"><h2>預覽檔</h2><p class="muted">還沒有預覽。${can ? '填好表單後按「產生報告」。' : ''}</p></section>`
+
+        const c = r.cnt
+        const content = `<section class="panel" aria-labelledby="h-cont">
+            <h2 id="h-cont">報告內容（來自查核資料）</h2>
+            <div class="kpi k3" style="margin-top:var(--space-3)">
+              <div><div class="l">查核項目</div><div class="n">${c.items}</div></div>
+              <div><div class="l">項次</div><div class="n">${c.points}</div></div>
+              <div><div class="l">照片</div><div class="n">${c.photos}${c.out ? ` <small>另 ${c.out} 張不放進報告</small>` : ''}</div></div>
+            </div>
+            <p class="hint">查核結果、實測值與照片不能在報告上改。要改請到 <a href="#/stub/items?r=${id}">查核項目</a> 修正，修好後在這裡按「重新產生」。</p>
+          </section>`
+
+        const form = `<section class="panel" aria-labelledby="h-form">
+            <div class="toolbar"><h2 id="h-form">這份報告的表單資料</h2>${can ? A('', '編輯表單', `#/reports/${id}/form`) : ''}</div>
+            <dl class="dls" style="margin-top:var(--space-3)">
+              <div><dt>報告名稱</dt><dd>${esc(f.name)}</dd></div>
+              <div><dt>文件編號／版次</dt><dd class="num">${esc(f.no)}　REV.1</dd></div>
+              <div><dt>工程名稱</dt><dd>${esc(f.title)}</dd></div>
+              <div><dt>業務編號</dt><dd>${esc(f.biz)}</dd></div>
+              <div><dt>業主</dt><dd>${esc(f.owner)}</dd></div>
+              <div><dt>地點</dt><dd>${esc(f.place)}</dd></div>
+              <div><dt>分項</dt><dd>${esc(f.sub)}</dd></div>
+              <div><dt>檢查位置</dt><dd>${esc(f.loc)}</dd></div>
+              <div><dt>承包商</dt><dd>${esc(f.contractor) || '<span class="muted">（空白，不印）</span>'}</dd></div>
+              <div><dt>檢查日期</dt><dd>${esc(f.dates)}</dd></div>
+              <div class="wide"><dt>說明／備註</dt><dd>${esc(f.note) || '<span class="muted">（空白，不印）</span>'}</dd></div>
+            </dl>
+          </section>`
+
+        const att = r.attempts.length
+          ? `<section class="panel" aria-labelledby="h-att"><details class="fold"><summary id="h-att">產生紀錄（${r.attempts.length} 次）</summary>
+              <ul class="att">${r.attempts
+                .map((a) => {
+                  const res =
+                    a.res === 'ok' ? badge('success', '成功') : a.res === 'run' ? badge('info', '進行中') : badge('danger', '失敗')
+                  const whyMap = {
+                    photo: '照片檔案找不到',
+                    changed: '產生期間查核資料被修改',
+                    pdf: 'PDF 轉換失敗',
+                    lease_expired: '產生超過 90 秒被系統停止',
+                  }
+                  const why = a.res === 'fail' ? whyMap[a.kind] : ''
+                  return `<li><span class="when">${esc(a.at)}</span><span class="what">第 ${a.n} 次 ${res} <span class="muted small">${a.id}${why ? '・' + why : ''}</span></span></li>`
+                })
+                .join('')}</ul></details></section>`
+          : ''
+
+        return `
+          ${S.toast ? toast() : ''}
+          ${inFlow ? stepper(3) : ''}
+          <div class="crumbs"><a href="#/reports">報告</a><span aria-hidden="true">›</span><span>${esc(f.no)}</span></div>
+          <div class="titlebar">
+            <div class="ttl">
+              <div class="title-line"><h2 data-h tabindex="-1">${esc(f.name)}</h2>${statBadge(r)}</div>
+              <p class="meta"><span class="num">${esc(f.no)}</span>　REV.1　最後更新 <span class="num">${esc(r.upd)}</span></p>
+            </div>
+            <div class="acts">
+              ${can && r.hasPreview && !stale && !fail && !gen ? regenBtn('重新產生', '') : ''}
+              ${can && r.hasPreview === false && r.status === 'draft' &&
+                !fail && !gen
+                ? A(
+                    'btn-primary', '繼續填寫', `#/reports/${id}/form`,
+                    da('openDraft', { id }),
+                  )
+                : ''}
+              ${A('', '回到列表', '#/reports')}
+            </div>
+          </div>
+          ${!can
+            ? notice(
+                'info',
+                '<b>你是專案查核人員：只能查看與下載。</b>' +
+                  '<span class="sub">需要修改或重新產生，請洽專案工程師。</span>',
+                '', 'style="margin-bottom:var(--space-4)"',
+              )
+            : ''}
+          <div class="stack">
+            ${banner}
+            ${dl}${content}${form}${att}
+          </div>`
+      }
+
+      /* ===================== 原型佔位頁 ===================== */
+
+      function viewStub(p) {
+        const names = { items: '查核項目', all: '全部專案', nav: '這個頁面', overview: '概況', progress: '進度', plans: '查核計畫', members: '成員' }
+        const n = names[p.what] || '這個頁面'
+        const r = p.r && rep(p.r)
+        const back = r ? `#/reports/${r.id}` : '#/reports'
+        const sim = r && r.hasPreview && !r.stale && eng()
+        return `<div class="stubbox panel">
+          <h2 data-h tabindex="-1">原型沒有做「${n}」</h2>
+          <p>這個原型只示範專案的「報告」頁籤。${p.what === 'items' ? '正式畫面裡，你會在這裡修正查核結果、實測值或照片，並留下歷程；修好後回到報告按「重新產生」。' : ''}</p>
+          <div class="btnrow start">
+            ${A('btn-primary', r ? '回到這份報告' : '回到報告頁籤', back)}
+            ${sim ? B('', '模擬：我在這裡改了一筆資料', da('simStaleFor', { id: r.id })) : ''}
+          </div>
+        </div>`
+      }
+
+      /* ===================== 備註面板 ===================== */
+
+      function drawer() {
+        return `
+          <div class="drawer-h"><h2 id="drawer-t" style="font-size:1.125rem">備註：設計決定與待決問題</h2>${B('', '關閉', da('notes'))}</div>
+          <h3>給負責人的待決問題</h3>
+          <div class="q"><b>1. 表單放在挑選之前，還是之後？</b>
+            <p class="small"><span class="rec">建議：之後。</span>預設名稱、分項、位置、日期都要看挑了什麼才算得出來；檢查層級不能混（RPT-R04），挑完才知道屬於哪個系列；也和已上線的挑選畫面（「新增報告」不建草稿）一致。</p>
+            <p class="small muted">替代：先填表單再挑選。好處是一開始就能命名、拿到編號；壞處是換篩選會清掉勾選，表單卻還留著，兩邊容易對不上。</p></div>
+          <div class="q"><b>2. 表頭哪些欄位讓人改？</b>
+            <p class="small">原型：工程名稱、業務編號、業主、地點都能改，每欄標「來自專案」，改了顯示「已改・只影響這份報告」並可還原。版次、頁碼唯讀。</p>
+            <p class="small muted">替代：只開放地點與業務編號，工程名稱與業主鎖定專案值，避免報告和合約寫法不一致。</p></div>
+          <h3>規格既定行為</h3>
+          <div class="q"><b>3. 前次預覽仍可下載檢視</b>
+            <p class="small">RPT-R12／RPT-AC12：保留前次預覽供下載檢視，
+              並標示過期；過期預覽禁止核發。</p></div>
+          <div class="q"><b>4. 預設文件編號格式（規格已定）</b>
+            <p class="small">原型：<span class="num">RPT-000006</span>${
+              '（依規格 RPT-R10，每個專案各自從 RPT-000001 遞增，取消不倒退）。'
+            }</p>
+            <p class="small muted">${
+              '規格已定為 RPT-{sequence:06d}（RPT-R10）；' +
+              '若要換成其他格式，須走規格變更。'
+            }</p></div>
+          <div class="q"><b>5. 產生過預覽後，還能改放進報告的範圍嗎？</b>
+            <p>${
+              '規格既定行為：產生預覽後仍可回到挑選調整範圍，也可修改表單；' +
+              '儲存後回到草稿，form revision 加 1，舊預覽標為過期（RPT-R12）。'
+            }</p>
+            <p>範圍與表單修改不建立另一份草稿，需重新產生新的預覽。</p></div>
+          <h3>設計決定</h3>
+          <ol>
+            <li><b>流程：</b>挑選 → 填表單 → 產生與下載，頂端用三步驟列。按「下一步」才建立草稿並給編號；中途離開，草稿留在列表。</li>
+            <li><b>狀態用白話，每個都有符號與文字：</b>草稿、產生中、預覽可下載、已過期、產生失敗。對照規格狀態：草稿、產出中、待核發（預覽）。「已過期」是待核發加過期旗標；失敗後若有前次預覽，列表仍顯示「產生失敗」並註明舊預覽已過期。</li>
+            <li><b>過期不要人手動處理：</b>來源查核資料或照片異動後，自動在報告旁出現橫幅，列出變了什麼，一顆「重新產生」按鈕，不必進表單（RPT-R11、R12）。</li>
+            <li><b>表單修改依規格回草稿：</b>${
+              '儲存後 form revision 加 1，舊預覽標過期；' +
+              '可儲存並重新產生（RPT-R12）。'
+            }</li>
+            <li><b>表頭「只影響這份報告」寫在區塊最上面，</b>每欄再標來源與是否改過，並提供還原。</li>
+            <li><b>不能改的內容放右側唯讀區：</b>說明為什麼不能改、去哪修、修完做什麼。手機上排在表單之後。</li>
+            <li><b>文件編號即時檢查：</b>一輸入就檢查同專案是否重複，錯誤顯示在欄位下，並提供「改回預設編號」；版次不能改。</li>
+            <li><b>失敗訊息靠近按鈕：</b>說明發生什麼事、資料有沒有受影響、下一步。忙碌（429）顯示倒數並停用按鈕，表單內容保留。</li>
+            <li><b>產生進度在按鈕旁：</b>已等秒數、預期時間與「不要離開」；完成後下方出現下載。</li>
+            <li><b>專案查核人員：</b>${
+              '依 RPT-R24 可查看草稿、歷史及下載預覽；' +
+              '不能新增、修改表單或產生。需要修改或產生，請洽專案工程師。'
+            }</li>
+            <li><b>手機：</b>列表變卡片，底部操作列最多 2 顆，左次右主，觸控目標 44px。</li>
+          </ol>
+          <h3>這個原型沒做的</h3>
+          <ul>
+            <li>公司角色帶入表頭（承包商、監造等）：R5（#922）。現在承包商先用文字欄。</li>
+            <li>${
+              '取消草稿（RPT-R21）、三層勾選（RPT-R03）、樣板選擇（RPT-R02）' +
+              '及選配封面／申請頁（RPT-R07）。'
+            }</li>
+            <li>欄位目錄的「流程」欄。</li>
+            <li>核發、作廢、出新版與版次遞增：R4。</li>
+            <li>挑選畫面的其他篩選、展開查看項次與照片：沿用 R1 現況，原型只示範分區。</li>
+            <li>實際檔案下載：所有下載按鈕只顯示提示。</li>
+          </ul>
+          <h3>對應的規格與驗收</h3>
+          <p class="small">RPT-R02、R05（report.text_fields）、R10、R11、R12、R22；RPT-AC05、AC09、AC10、AC12 屬本切片的部分。</p>`
+      }
+
+      /* ===================== 主畫面與渲染 ===================== */
+
+      function render(o = {}) {
+        const ae = document.activeElement
+        const fk = ae && ae.dataset && ae.dataset.fk
+        const route = parse()
+        const html = { list: viewList, select: viewSelect, form: () => viewForm(route.id), detail: () => viewDetail(route.id), stub: () => viewStub(route) }[route.v]()
+        const tab = route.v === 'stub' && route.what !== 'items' ? route.what : route.v === 'stub' ? 'items' : 'reports'
+        $('#proto').innerHTML = protoBar()
+        $('#hdr').innerHTML = header()
+        $('#main').innerHTML = projHead(tab) + html
+        const drw = $('#drawer')
+        drw.hidden = !S.notes
+        if (S.notes) drw.innerHTML = drawer()
+        document.documentElement.dataset.theme = S.theme
+        document.title = 'R3 報告表單原型（#1135）'
+        if (o.nav) {
+          window.scrollTo(0, 0)
+          const h = $('[data-h]')
+          h && h.focus({ preventScroll: true })
+        } else if (o.gen) {
+          const g = $('[data-gen]')
+          g && g.focus({ preventScroll: true })
+        } else if (o.alert) {
+          const a = $('[data-alert="busy"]') || $('[data-alert]')
+          if (a) {
+            a.scrollIntoView({ block: 'center' })
+            a.focus({ preventScroll: true })
+          }
+        } else if (fk) {
+          const el = $(`[data-fk="${fk}"]`)
+          el && el.focus({ preventScroll: true })
+        }
+      }
+
+      /* ===================== 操作與事件 ===================== */
+
+      /* 編輯與範圍共用暫存，取消不需反向修改正式報告。 */
+      function beginEdit(id) {
+        if (!S.edit || S.edit.id !== id) {
+          const r = rep(id)
+          S.edit = {
+            id, f: { ...r.form }, items: [...r.items],
+            defs: { ...r.defs }, shown: false,
+          }
+        }
+        return S.edit
+      }
+
+      /* 集合順序不代表內容異動（N5），也避免重排改掉預設值。 */
+      const sortedItems = (ids) => [...ids].sort()
+
+      /* 僅明確儲存或產生才寫回，文字與範圍合併為一次修訂。 */
+      function commitForm(id) {
+        const r = rep(id)
+        const edit = S.edit
+        const form = {
+          ...edit.f, name: edit.f.name.trim(), no: edit.f.no.trim(),
+        }
+        const changed = JSON.stringify(r.form) !== JSON.stringify(form)
+          || JSON.stringify(sortedItems(r.items))
+            !== JSON.stringify(sortedItems(edit.items))
+        if (changed) {
+          r.form = form
+          r.items = [...edit.items]
+          r.defs = { ...edit.defs }
+          r.cnt = sum(r.items)
+          r.upd = fakeNow()
+          r.formRevision = (r.formRevision || 1) + 1
+          r.status = 'draft'
+          if (r.hasPreview) {
+            r.stale = true
+            if (!r.staleWhy.some((w) => w.kind === 'form'))
+              r.staleWhy.push({ kind: 'form', text: '表單內容已修改' })
+          }
+        }
+        return changed
+      }
+
+      function createOrUpdateDraft() {
+        const ids = sortedItems(S.sel)
+        if (S.flow && S.flow.id) {
+          const edit = beginEdit(S.flow.id)
+          const oldDefs = edit.defs
+          const nextDefs = defaultsFor(ids, oldDefs.no)
+          Object.keys(nextDefs).forEach((key) => {
+            if (edit.f[key] === oldDefs[key]) edit.f[key] = nextDefs[key]
+          })
+          edit.defs = nextDefs
+          edit.items = ids
+          S.flow.step = 2
+          return edit.id
+        }
+        const no = `RPT-${pad6(S.nextSeq++)}`
+        const id = 'r' + (S.reports.length + 1)
+        const r = mkReport(id, no, ids, { rest: { upd: fakeNow() } })
+        S.reports.unshift(r)
+        S.flow = { id, step: 2 }
+        beginEdit(id)
+        return id
+      }
+
+      const ACT = {
+        notes() {
+          S.notes = !S.notes
+          render()
+          if (S.notes) $('#drawer').focus()
+        },
+        role(d) {
+          S.role = d.v
+          S.edit = null
+          render()
+        },
+        theme(d) {
+          S.theme = d.v
+          render()
+        },
+        reset() {
+          S = fresh()
+          S.notes = false
+          if (location.hash !== '#/reports') location.hash = '#/reports'
+          else render({ nav: true })
+        },
+        stub(d) {
+          setToast('info', d.m)
+          render()
+        },
+        noPerm() {
+          const w = $('#viewer-why')
+          w && w.scrollIntoView({ block: 'center' })
+        },
+        closeToast() {
+          S.toast = null
+          render()
+        },
+        dl(d, el) {
+          const r = rep(d.id)
+          const box = el.closest('.download-action')
+          const status = box && box.querySelector('[data-download-status]')
+          if (status) {
+            status.textContent =
+              `（原型）這裡會下載 ${r.form.no} 的 ${d.k} 預覽檔；原型不含實際檔案。`
+            status.hidden = false
+          }
+        },
+        photoSelect(d) {
+          const r = rep(d.id)
+          if (!r) return
+          S.flow = { id: r.id, step: 2 }
+          S.edit = null
+          S.sel = new Set(beginEdit(r.id).items)
+          S.zone = ''
+        },
+        newReport() {
+          S.edit = null
+          S.flow = null
+          S.sel = new Set()
+          S.zone = ''
+        },
+        backSel(d, el, ev) {
+          ev && ev.preventDefault()
+          if (S.edit) {
+            const errors = collectErrors(S.edit.id)
+            if (errors.length) {
+              S.edit.shown = true
+              S.edit.touchedNo = true
+              failForm()
+              return
+            }
+          }
+          const editId = S.edit && S.edit.id
+          const flowId = editId || (S.flow && S.flow.id)
+          S.flow = flowId ? { id: flowId, step: 2 } : null
+          // 回到挑選僅保留暫存，直到使用者明確儲存。
+          const edit = flowId && beginEdit(flowId)
+          if (edit) S.sel = new Set(edit.items)
+          go('#/reports/new')
+        },
+        pick(d, el) {
+          el.checked ? S.sel.add(d.id) : S.sel.delete(d.id)
+          render()
+        },
+        selAll(d, el) {
+          const vis = ITEMS.filter((i) => i.st === 'done' && (!S.zone || i.zone === S.zone))
+          vis.forEach((i) => (el.checked ? S.sel.add(i.id) : S.sel.delete(i.id)))
+          render()
+        },
+        toForm() {
+          const id = createOrUpdateDraft()
+          go(`#/reports/${id}/form`)
+        },
+        openDraft(d) {
+          S.flow = { id: d.id, step: 2 }
+          S.edit = null
+        },
+        resetf(d) {
+          S.edit.f[d.k] = S.edit.defs[d.k]
+          const inp = $(`#f-${d.k}`)
+          inp.value = S.edit.defs[d.k]
+          syncField(d.k)
+          inp.focus()
+        },
+        resetNo() {
+          S.edit.f.no = S.edit.defs.no
+          $('#f-no').value = S.edit.defs.no
+          syncField('no')
+          $('#f-no').focus()
+        },
+        fillDup() {
+          S.edit.f.no = 'RPT-000002'
+          $('#f-no').value = 'RPT-000002'
+          syncField('no')
+          $('#f-no').focus()
+        },
+        focusf(d, el, ev) {
+          ev.preventDefault()
+          const i = $(`#f-${d.k}`)
+          i && (i.scrollIntoView({ block: 'center' }), i.focus({ preventScroll: true }))
+        },
+        saveDraft() {
+          S.edit.touchedNo = true
+          S.edit.shown = true
+          if (collectErrors(S.edit.id).length) {
+            S.edit.shown = true
+            paintErrors(S.edit.id)
+            const e = $('#errsum')
+            e.scrollIntoView({ block: 'center' })
+            e.focus({ preventScroll: true })
+            return
+          }
+          commitForm(S.edit.id)
+          setToast('success', '<b>草稿已儲存。</b><span class="sub">隨時可以從列表按「繼續填寫」接著做。</span>', true)
+          S.edit = null
+          go('#/reports')
+        },
+        cancelEdit() {
+          const id = S.edit.id
+          S.edit = null
+          S.flow = null
+          go(`#/reports/${id}`)
+        },
+        saveOnly() {
+          S.edit.touchedNo = true
+          S.edit.shown = true
+          if (collectErrors(S.edit.id).length) return failForm()
+          const id = S.edit.id
+          const changed = commitForm(id)
+          S.edit = null
+          changed
+            ? setToast('warn', '<b>表單已儲存，但預覽還是舊內容。</b><span class="sub">按「重新產生」才會反映這次修改。</span>', true)
+            : setToast('info', '表單沒有變動。', true)
+          go(`#/reports/${id}`)
+        },
+        genForm() {
+          S.edit.touchedNo = true
+          S.edit.shown = true
+          if (collectErrors(S.edit.id).length) return failForm()
+          const id = S.edit.id
+          if (S.sim === 'busy') {
+            // 429 在表單上就擋下：不離開頁面，內容保留。
+            commitForm(id)
+            S.sim = 'ok'
+            S.busy[id] = Date.now() + 15000
+            return render({ alert: true })
+          }
+          commitForm(id)
+          S.edit = null
+          S.flow = { id, step: 3 }
+          go(`#/reports/${id}`)
+          startGen(id)
+        },
+        gen(d) {
+          startGen(d.id)
+        },
+        simStale() {
+          const route = parse()
+          const cur = route.id && rep(route.id)
+          const t =
+            cur && cur.hasPreview && !cur.stale && cur.status === 'ready'
+              ? cur
+              : S.reports.find((r) => r.hasPreview && !r.stale && r.status === 'ready')
+          if (!t) {
+            setToast('info', '沒有可模擬的報告：需要一份「預覽可下載」的報告。可以先產生一份，或按「重設示範資料」。')
+            return render()
+          }
+          markStale(t)
+          setToast('info', `<b>已模擬：${esc(t.form.no)} 的來源查核資料被修改了。</b><span class="sub"><a href="#/reports/${t.id}">開啟這份報告</a>，看「已過期」橫幅。</span>`)
+          render()
+        },
+        simStaleFor(d) {
+          const t = rep(d.id)
+          markStale(t)
+          setToast('warn', '<b>資料已修改，這份報告的預覽變成已過期。</b>', true)
+          go(`#/reports/${t.id}`)
+        },
+        w(d) {
+          const s = +d.s
+          S.edit = null
+          if (s === 1) {
+            S.role = 'eng'
+            go('#/reports')
+          } else if (s === 2) {
+            S.role = 'eng'
+            S.flow = null
+            S.sel = new Set()
+            S.zone = ''
+            go('#/reports/new')
+          } else if (s >= 3 && s <= 6) {
+            S.role = 'eng'
+            S.flow = { id: 'r3', step: 2 }
+            go('#/reports/r3/form')
+            setTimeout(() => {
+              if (s === 4) ACT.fillDup()
+              if (s === 5) {
+                const l = $('#locked')
+                l.scrollIntoView({ block: 'center' })
+                l.focus({ preventScroll: true })
+              }
+              if (s === 6) $('#formwrap').scrollIntoView({ block: 'center' })
+              if (s === 3) $('#f-place').focus()
+            }, 90)
+          } else if (s === 7) {
+            S.role = 'eng'
+            const t = rep('r2')
+            if (t.hasPreview && !t.stale) markStale(t)
+            setToast('info', '<b>已模擬 RPT-000002 的來源資料被修改。</b><span class="sub">看下方的「已過期」橫幅，按「重新產生」。</span>', true)
+            go('#/reports/r2')
+          } else if (s === 8) {
+            S.role = 'eng'
+            S.sim = 'pdf'
+            setToast('info', '<b>已把「下次按產生的結果」設成 PDF 轉換失敗。</b><span class="sub">按「重新產生」看失敗訊息；也可以在控制列改成「系統忙碌」或「來源資料已變」再試。</span>', true)
+            go('#/reports/r1')
+          } else if (s === 9) {
+            S.role = 'viewer'
+            go('#/reports')
+          } else if (s === 10) {
+            S.notes = true
+            render()
+            $('#drawer').focus()
+          }
+        },
+      }
+
+      function markStale(t) {
+        t.stale = true
+        t.staleWhy = [
+          ...t.staleWhy.filter((w) => w.kind === 'form'),
+          { kind: 'data', text: '12/16 10:42 示範工程師乙 修改了「配電盤接地」的實測值（接地電阻）' },
+          { kind: 'data', text: '12/16 10:44 示範工程師乙 更換了項次 3 的 1 張照片' },
+        ]
+      }
+
+      function failForm() {
+        paintErrors(S.edit.id)
+        const e = $('#errsum')
+        e.scrollIntoView({ block: 'center' })
+        e.focus({ preventScroll: true })
+      }
+
+      document.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-act]')
+        if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') {
+          if (t && t.getAttribute('aria-disabled') === 'true') ACT.noPerm()
+          return
+        }
+        if (t.tagName === 'INPUT') return
+        const f = ACT[t.dataset.act]
+        f && f(t.dataset, t, e)
+      })
+      document.addEventListener('change', (e) => {
+        const t = e.target
+        if (t.id === 'sim') {
+          S.sim = t.value
+          return render()
+        }
+        if (t.id === 'zone') {
+          S.zone = t.value
+          S.sel = new Set()
+          return render()
+        }
+        if (t.tagName === 'INPUT' && t.type === 'checkbox' && t.dataset.act) ACT[t.dataset.act](t.dataset, t, e)
+      })
+      document.addEventListener('input', (e) => {
+        const k = e.target.dataset && e.target.dataset.f
+        if (!k || !S.edit) return
+        S.edit.f[k] = e.target.value
+        syncField(k)
+      })
+      document.addEventListener('toggle', (e) => {
+        if (e.target.classList.contains('walk')) S.walk = e.target.open
+      }, true)
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && S.notes) ACT.notes()
+      })
+      let previousRoute = parse()
+      window.addEventListener('hashchange', () => {
+        if (S.toast && S.toast.fresh) S.toast.fresh = false
+        else S.toast = null
+        const r = parse()
+        const leavingDetail = previousRoute.v === 'detail'
+          && !(r.v === 'detail' && r.id === previousRoute.id)
+        const continuingSelection = r.v === 'select' && S.flow
+          && S.flow.id === previousRoute.id && S.flow.step === 2
+        // 保留詳情頁明確發起的同份報告挑選流程，其他離頁清除舊流程。
+        if (leavingDetail && !continuingSelection) S.flow = null
+        previousRoute = r
+        // 同份報告的挑選／表單往返屬同一筆尚未儲存的編輯。
+        const keepEdit = S.edit && (
+          (r.v === 'form' && S.edit.id === r.id)
+          || (r.v === 'select' && S.flow && S.flow.step === 2
+            && S.flow.id === S.edit.id)
+        )
+        if (!keepEdit) S.edit = null
+        S.reports.forEach((x) => (x.justDone = false))
+        render({ nav: true })
+      })
+
+      /* ===================== 啟動 ===================== */
+      if (qs.get('walk') === '0') S.walk = false
+      render({ nav: false })
+    </script>
+  </body>
+</html>
