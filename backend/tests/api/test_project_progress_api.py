@@ -74,9 +74,16 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         )
         if index in (2, 3):
             task.started_by = world["field_user"].id
+            task.started_by_snapshot = {
+                "name_zh": world["field_user"].name_zh,
+                "source": "event_time",
+            }
         if index == 3:
             task.completed_by = world["field_user_two"].id
-            task.completed_by_snapshot = {"name_zh": "完成當下的歷史姓名"}
+            task.completed_by_snapshot = {
+                "name_zh": "完成當下的歷史姓名",
+                "name_source": "event_time",
+            }
         if index in (1, 2, 5, 6):
             item = db_session.scalar(
                 select(TaskInspectionItem).where(
@@ -285,11 +292,15 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     assert detail.json()["started_by_user"] == {
         "id": str(world["field_user"].id),
         "name_zh": world["field_user"].name_zh,
+        "name_source": "event_time",
     }
     assert detail.json()["completed_by_user"] == {
         "id": str(world["field_user_two"].id),
         "name_zh": "完成當下的歷史姓名",
+        "name_source": "event_time",
     }
+    assert detail.json()["started_by_user"]["name_source"] == "event_time"
+    assert detail.json()["completed_by_user"]["name_source"] == "event_time"
     assert set(detail.json()["started_by_user"]) == set(contract["actor_keys"])
     assert set(detail.json()["completed_by_user"]) == set(
         contract["actor_keys"]

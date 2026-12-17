@@ -760,7 +760,9 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
 
     def capture(_conn, _cursor, statement, _params, _ctx, _many):
         statements.append(statement.lower())
-        if statement.lower().startswith("update companies"):
+        if _conn.dialect.name == "postgresql" and statement.lower().startswith(
+            "update companies"
+        ):
             company_writes.append((statement.lower(), dict(_params)))
 
     engine = db_session.get_bind()

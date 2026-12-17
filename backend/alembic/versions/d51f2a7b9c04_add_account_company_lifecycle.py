@@ -17,7 +17,20 @@ down_revision: str | Sequence[str] | None = "a1065c0b1d2e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-MAY_CHANGE_ROWS = True
+MAY_CHANGE_ROWS = [
+    {
+        "table": "company_identifier_reservations",
+        "reason": "為現存公司建立識別保留列",
+    },
+    {
+        "table": "users",
+        "reason": "保守標記既有帳號曾被引用",
+    },
+    {
+        "table": "companies",
+        "reason": "回填引用旗標並保守保留公司識別歷史",
+    },
+]
 
 
 @contextmanager

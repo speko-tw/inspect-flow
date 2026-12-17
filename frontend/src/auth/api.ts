@@ -50,6 +50,22 @@ export interface CurrentUser {
   department?: string | null
   location?: string | null
   employee_no?: string | null
+  extension_1: string | null
+  extension_2: string | null
+  mobile: string | null
+  line_id: string | null
+  wechat_id: string | null
+  responsibilities: string | null
+  management_rights: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
+  management_grants: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
 }
 
 /**

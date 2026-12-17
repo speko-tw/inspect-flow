@@ -44,6 +44,14 @@ const USER: CurrentUser = {
   can_create_project: false,
   has_project_access: false,
   is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_rights: { people: false, all_projects: false, templates: false },
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 const PROJECT_ITEM: ProjectItemListData = {
