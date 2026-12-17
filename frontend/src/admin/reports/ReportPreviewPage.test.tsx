@@ -217,7 +217,7 @@ describe('ReportPreviewPage', () => {
     await waitFor(() => expect(selectedItemCount()).toHaveTextContent('0'))
   })
 
-  it('reveals repeated selection notices for each applied filter', async () => {
+  it('reveals selection notices after each applied filter', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       'scrollIntoView',
