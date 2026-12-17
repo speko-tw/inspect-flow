@@ -292,6 +292,9 @@ export default function FieldResults({
   )
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [completionSource, setCompletionSource] = useState<HTMLElement | null>(
+    null,
+  )
   const [screen, setScreen] = useState<
     'list' | 'answer' | 'check' | 'detail' | 'overview'
   >('list')
@@ -968,6 +971,7 @@ export default function FieldResults({
   }
 
   async function finish() {
+    setCompletionSource(document.activeElement as HTMLElement | null)
     setSaving(true)
     setError('')
     try {
@@ -990,6 +994,7 @@ export default function FieldResults({
       )
       // CMV-R09：成功回應是完成權威；詳情讀取失敗不能重開
       // 寫入入口。
+      savedCorrectionReveal.current = true
       setCompletedLocally(true)
       onCompleted()
       setConfirming(false)
@@ -1407,7 +1412,17 @@ export default function FieldResults({
           </Button>
         </Notice>
       )}
-      {notice && notice !== '已儲存更正。' && <Notice>{notice}</Notice>}
+      {notice && notice !== '已儲存更正。' && (
+        <Notice
+          sourceElement={
+            notice === resultCopy.completionNotice
+              ? completionSource
+              : undefined
+          }
+        >
+          {notice}
+        </Notice>
+      )}
       {error &&
         (!['請檢查標示的欄位。', '請先選擇查核結果。'].includes(error) ||
           Object.keys(fieldErrors).length > 0) && (

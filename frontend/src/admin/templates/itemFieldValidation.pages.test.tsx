@@ -179,9 +179,7 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
     save()
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
     await waitFor(() => expect(field).toHaveFocus())
-    expect(screen.getAllByText(`請填寫有效的${label}`).length).toBeGreaterThan(
-      0,
-    )
+    expect(screen.getAllByText('請填數字，例如 1.0').length).toBeGreaterThan(0)
     expect(write).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
   })

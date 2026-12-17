@@ -18,7 +18,7 @@ import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
-import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
+import { mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { managementErrorMessage } from '../api'
 import { InspectionPointCard } from './InspectionPointCard'
@@ -31,7 +31,7 @@ import {
   boundField,
   forWire,
   localizeTemplateItem,
-  TEMPLATE_FIELD_ERROR_MESSAGES,
+  templateFieldErrorMessage,
   templateFieldErrorBindings,
 } from './templateEditorUtils'
 import {
@@ -146,6 +146,13 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const expansionRequestId = useRef(0)
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [actionAttempt, setAttempt] = useState(0)
+
+  // 同文的新操作仍需依 UDS-R18 揭露。
+  function showActionError(message: string) {
+    setAttempt((value) => value + 1)
+    setActionError(message)
+  }
   const [error, setError] = useState('')
   const [backgroundError, setBackgroundError] = useState('')
   const [notice, setNotice] = useState('')
@@ -378,7 +385,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     setExpansionRequest(undefined)
     setFocusRequest(null)
     setAttemptedSave(false)
-    setActionError('')
+    showActionError('')
     setConfirmField('')
   }
 
@@ -450,7 +457,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   function beginName(nextMode: Mode, initial = ''): void {
     setNotice('')
     setError('')
-    setActionError('')
+    showActionError('')
     setMode(nextMode)
     setNameDraft(initial)
     setMobilePane('detail')
@@ -780,7 +787,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         const messages = Object.fromEntries(
           Object.entries(mapped.errors).map(([key, code]) => [
             key,
-            fieldErrorMessage(code, TEMPLATE_FIELD_ERROR_MESSAGES),
+            templateFieldErrorMessage(key, code),
           ]),
         )
         setServerFieldErrors(messages)
@@ -852,7 +859,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     } catch (caught) {
       setNotice('')
       setError('')
-      setActionError(apiMessage(caught))
+      showActionError(apiMessage(caught))
       setMode('view')
     } finally {
       submitGuard.leave()
@@ -1081,7 +1088,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   className="btn-danger-outline"
                   onClick={() => {
                     setNotice('')
-                    setActionError(
+                    showActionError(
                       childCount ? '此類別還有系統，請先處理系統。' : '',
                     )
                     setMode(childCount ? 'view' : 'delete-category')
@@ -1091,9 +1098,13 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   刪除
                 </button>
                 {actionError && mode !== 'delete-category' && (
-                  <p className="field-error" role="alert">
+                  <Notice
+                    variant="error"
+                    requestKey={actionAttempt}
+                    className="field-error"
+                  >
                     {actionError}
-                  </p>
+                  </Notice>
                 )}
                 <button
                   className="btn-primary"
@@ -1172,7 +1183,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   className="btn-danger-outline"
                   onClick={() => {
                     setNotice('')
-                    setActionError(
+                    showActionError(
                       childCount ? '此系統還有查核項目，請先處理項目。' : '',
                     )
                     setMode(childCount ? 'view' : 'delete-system')
@@ -1182,9 +1193,13 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   刪除
                 </button>
                 {actionError && mode !== 'delete-system' && (
-                  <p className="field-error" role="alert">
+                  <Notice
+                    variant="error"
+                    requestKey={actionAttempt}
+                    className="field-error"
+                  >
                     {actionError}
-                  </p>
+                  </Notice>
                 )}
                 <button
                   className="btn-primary"
@@ -1258,7 +1273,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                 <button
                   className="btn-danger-outline"
                   onClick={() => {
-                    setActionError('')
+                    showActionError('')
                     setMode('delete-item')
                   }}
                   type="button"
@@ -1266,9 +1281,13 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   刪除查核項目
                 </button>
                 {actionError && (
-                  <p className="field-error" role="alert">
+                  <Notice
+                    variant="error"
+                    requestKey={actionAttempt}
+                    className="field-error"
+                  >
                     {actionError}
-                  </p>
+                  </Notice>
                 )}
               </>
             )}

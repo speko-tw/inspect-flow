@@ -1,6 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-
-import { revealElement } from './reveal'
+import { useRef, type ReactNode } from 'react'
+import { useFeedbackReveal } from './useFeedbackReveal'
 
 /** UDS-R18：成功只播報；需要修正的錯誤才聚焦，不以計時器隱藏結果。 */
 export function Notice({
@@ -10,6 +9,10 @@ export function Notice({
   autoReveal = true,
   preserveInputFocus = false,
   focusResult = false,
+  className,
+  requestKey,
+  sourceElement,
+  'aria-labelledby': labelledBy,
 }: {
   children: ReactNode
   variant?: 'success' | 'error' | 'info'
@@ -20,41 +23,34 @@ export function Notice({
   preserveInputFocus?: boolean
   /** UDS-R18：來源在成功後消失時，讓結果承接焦點；一般成功仍不搶焦點。 */
   focusResult?: boolean
+  /** 保留頁面既有的局部版型樣式。 */
+  className?: string
+  /** 同一文案的新操作識別值；改變時重新揭露結果。 */
+  requestKey?: unknown
+  /** 精確來源；提交後消失才由成功結果承接焦點。 */
+  sourceElement?: HTMLElement | null
+  'aria-labelledby'?: string
 }) {
   const root = useRef<HTMLDivElement>(null)
-  const previous = useRef<{
-    variant: string
-    text: string
-    autoReveal: boolean
-  } | null>(null)
-  useEffect(() => {
-    const text = root.current?.textContent ?? ''
-    if (
-      previous.current?.variant === variant &&
-      previous.current.text === text &&
-      previous.current.autoReveal === autoReveal
-    )
-      return
-    previous.current = { variant, text, autoReveal }
-    if (!autoReveal) return
-    revealElement(root.current)
-    const editing = document.activeElement?.closest(
-      'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
-    )
-    if (
-      (variant === 'error' || focusResult) &&
-      !(preserveInputFocus && editing)
-    ) {
-      root.current?.focus({ preventScroll: true })
-    }
-  }, [children, variant, autoReveal, preserveInputFocus, focusResult])
+  useFeedbackReveal({
+    ref: root,
+    variant,
+    autoReveal,
+    preserveInputFocus,
+    focusResult,
+    requestKey,
+    sourceElement,
+  })
   return (
     <div
-      className={`notice notice-${variant}`}
+      className={`notice notice-${variant}${className ? ` ${className}` : ''}`}
       id={id}
+      aria-labelledby={labelledBy}
       ref={root}
       role={variant === 'error' ? 'alert' : 'status'}
-      tabIndex={variant === 'error' || focusResult ? -1 : undefined}
+      tabIndex={
+        variant === 'error' || focusResult || sourceElement ? -1 : undefined
+      }
     >
       {children}
     </div>

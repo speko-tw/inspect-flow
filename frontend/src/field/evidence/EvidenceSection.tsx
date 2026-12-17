@@ -645,7 +645,7 @@ export default function EvidenceSection({
       return (
         <>
           {failedUpload && (
-            <Notice autoReveal preserveInputFocus variant="error">
+            <Notice autoReveal variant="error">
               <p>
                 照片上傳失敗。
                 {failedUpload.status === 'failed'
@@ -660,7 +660,7 @@ export default function EvidenceSection({
             </Notice>
           )}
           {!failedUpload && message?.variant !== 'success' && message && (
-            <Notice autoReveal preserveInputFocus variant={message.variant}>
+            <Notice autoReveal variant={message.variant}>
               {message.text}
             </Notice>
           )}
@@ -689,7 +689,7 @@ export default function EvidenceSection({
       const scopedContent = (
         <>
           {failedUpload && (
-            <Notice autoReveal preserveInputFocus variant="error">
+            <Notice autoReveal variant="error">
               <p>
                 照片上傳失敗。
                 {failedUpload.status === 'failed'
@@ -704,7 +704,7 @@ export default function EvidenceSection({
             </Notice>
           )}
           {!failedUpload && message?.variant !== 'success' && message && (
-            <Notice autoReveal preserveInputFocus variant={message.variant}>
+            <Notice autoReveal variant={message.variant}>
               {message.text}
             </Notice>
           )}
@@ -922,7 +922,7 @@ export default function EvidenceSection({
           title={<span id="evidence-heading">照片佐證</span>}
         />
         {failedUpload ? (
-          <Notice autoReveal preserveInputFocus variant="error">
+          <Notice autoReveal variant="error">
             <p>
               照片上傳失敗。
               {failedUpload.status === 'failed'

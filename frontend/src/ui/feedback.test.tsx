@@ -251,3 +251,98 @@ it('B4a 來源消失的成功結果承接焦點，一般成功仍維持預設', 
   expect(screen.getByRole('status')).toHaveFocus()
   expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
 })
+
+it('Notice 普通重繪依 DOM 文字去重，同文的新 requestKey 會重播', () => {
+  const notice = (requestKey: number) => (
+    <Notice requestKey={requestKey}>
+      <span>已儲存。</span>
+    </Notice>
+  )
+  const view = render(notice(1))
+  expect(scroll).toHaveBeenCalledTimes(1)
+  view.rerender(notice(1))
+  expect(scroll).toHaveBeenCalledTimes(1)
+  view.rerender(notice(2))
+  expect(scroll).toHaveBeenCalledTimes(2)
+})
+
+it('Notice 依 DOM 文字偵測更新，不因 children identity 改變重播', () => {
+  const view = render(<Notice>{['已', '儲存。']}</Notice>)
+  expect(scroll).toHaveBeenCalledTimes(1)
+  view.rerender(<Notice>{['已', '儲存。']}</Notice>)
+  expect(scroll).toHaveBeenCalledTimes(1)
+  view.rerender(<Notice>{['已', '完成。']}</Notice>)
+  expect(scroll).toHaveBeenCalledTimes(2)
+})
+
+it('同文結果切為 focusResult 時重新揭露並承接焦點', () => {
+  const view = render(<Notice>項目已移除。</Notice>)
+  const status = screen.getByRole('status')
+  expect(status).not.toHaveFocus()
+  scroll.mockClear()
+  view.rerender(<Notice focusResult>項目已移除。</Notice>)
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(screen.getByRole('status')).toHaveFocus()
+})
+
+it('來源在後續提交才消失時，重播揭露並由結果承接焦點', () => {
+  const source = document.createElement('button')
+  document.body.append(source)
+  source.focus()
+  const view = render(<Notice sourceElement={source}>已派出。</Notice>)
+  expect(source).toHaveFocus()
+  scroll.mockClear()
+  source.remove()
+  view.rerender(<Notice sourceElement={source}>已派出。</Notice>)
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+  expect(screen.getByRole('status')).toHaveFocus()
+})
+
+it('來源仍在的一般成功保留焦點；消失時也不搶走正在編輯的輸入', () => {
+  const source = document.createElement('button')
+  document.body.append(source)
+  source.focus()
+  const content = () => (
+    <>
+      <input aria-label="其他編輯" />
+      <Notice sourceElement={source}>已儲存。</Notice>
+    </>
+  )
+  const view = render(content())
+  expect(source).toHaveFocus()
+  const input = screen.getByRole('textbox')
+  input.focus()
+  source.remove()
+  view.rerender(content())
+  expect(input).toHaveFocus()
+})
+
+it('隱藏分支不消耗揭露，真正可見後才捲入並聚焦結果', () => {
+  const content = (hidden: boolean) => (
+    <div hidden={hidden}>
+      <Notice focusResult>已更新地點。</Notice>
+    </div>
+  )
+  const view = render(content(true))
+  expect(scroll).not.toHaveBeenCalled()
+  view.rerender(content(false))
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+  expect(screen.getByRole('status')).toHaveFocus()
+})
+
+it('來源隱藏視為消失；已隱藏的輸入不阻擋可見成功結果承接焦點', () => {
+  const host = document.createElement('div')
+  const input = document.createElement('input')
+  const source = document.createElement('button')
+  host.append(input, source)
+  document.body.append(host)
+  input.focus()
+  host.hidden = true
+  render(
+    <Notice sourceElement={source} preserveInputFocus>
+      已儲存地點。
+    </Notice>,
+  )
+  expect(screen.getByRole('status')).toHaveFocus()
+  host.remove()
+})

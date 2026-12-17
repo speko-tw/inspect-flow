@@ -1,0 +1,264 @@
+/*
+ * 無權限歡迎頁（#1155、SUP-R46～R48）。
+ *
+ * 只用既有語意 token，淺深色由 token 自動切換。全頁文字一律靠左
+ * （負責人要求）；Logo 沿用 deployment.css 的淺深色切換與白底板。
+ * 窗口卡在桌機放右欄、手機排在內容下方；沒有 fixed 或 absolute。
+ */
+
+.welcome-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding-block: var(--space-4) var(--space-8);
+  text-align: left;
+}
+
+.welcome-brand {
+  min-height: 3rem;
+  margin-block-end: var(--space-8);
+}
+
+/*
+ * 原型版面：Logo 在左，右側上行為名稱（大、粗）、下行為小字產品名，
+ * 兩行靠左堆疊並與 Logo 垂直置中。deployment.css 的識別區預設置中、
+ * 可換行、帶下邊距；這裡改成靠左、不換行、不留邊距。
+ */
+.welcome-brand .welcome-brand__identity {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+/* 尺寸取原型值：Logo 高 40px、名稱 1rem、小字 0.8125rem、行距收緊。 */
+.welcome-brand .deployment-logo__img {
+  max-height: 40px;
+}
+
+.welcome-brand .deployment-identity__text {
+  gap: 2px;
+}
+
+.welcome-brand .deployment-identity__name {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.welcome-brand .deployment-identity__caption:not(:only-child) {
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.welcome-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(17.5rem, 0.8fr);
+  gap: var(--space-10);
+  align-items: start;
+}
+
+.welcome-main,
+.welcome-contact {
+  min-width: 0;
+  text-align: left;
+}
+
+.welcome-eyebrow {
+  margin-block-end: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.welcome-main h1 {
+  margin-block-end: var(--space-4);
+  font-size: clamp(1.75rem, 4vw, 2.375rem);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.welcome-lead {
+  max-width: 62ch;
+  margin-block-end: var(--space-6);
+  color: var(--color-text-secondary);
+  font-size: 1.125rem;
+  line-height: 1.65;
+}
+
+.welcome-status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-block: var(--space-6);
+}
+
+.welcome-status__mark {
+  display: grid;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  font-weight: 700;
+}
+
+.welcome-status strong {
+  display: block;
+  margin-block-end: var(--space-1);
+}
+
+.welcome-status p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.welcome-steps {
+  margin-block: var(--space-4) var(--space-6);
+  padding-inline-start: var(--space-6);
+}
+
+.welcome-steps li {
+  margin-block-end: var(--space-2);
+  padding-inline-start: var(--space-2);
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-6);
+}
+
+/* 載入中先佔住主要按鈕的位置（高度同 --control-primary-height）。 */
+.welcome-actions-reserve {
+  min-height: var(--control-primary-height);
+  margin-block-start: var(--space-6);
+}
+
+.welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.welcome-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+.welcome-contact {
+  /* 「聯絡公司窗口」捲過去時，上緣留一點空隙。 */
+  scroll-margin-block: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.welcome-contact h2 {
+  margin-block: 0 var(--space-2);
+  font-size: 1.25rem;
+}
+
+.welcome-contact__intro,
+.welcome-contact__muted {
+  margin-block-end: var(--space-4);
+  color: var(--color-text-secondary);
+}
+
+.welcome-contact__fields {
+  margin: 0;
+}
+
+/* 多位窗口時，每位窗口之間用較粗的線隔開。 */
+.welcome-contact__fields + .welcome-contact__fields {
+  margin-block-start: var(--space-4);
+  border-block-start: 2px solid var(--color-border);
+}
+
+.welcome-contact__fields > div {
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.welcome-contact__fields > div:first-child {
+  border-block-start: 0;
+}
+
+.welcome-contact__fields dt {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.welcome-contact__fields dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.welcome-contact__fields a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+.welcome-contact__empty,
+.welcome-contact__error {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.welcome-contact__error {
+  margin-block-end: var(--space-4);
+}
+
+.welcome-contact__empty p:last-child {
+  margin-block-end: 0;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 40rem) {
+  .welcome-page {
+    padding-block-start: var(--space-2);
+  }
+
+  .welcome-brand {
+    margin-block-end: var(--space-6);
+  }
+
+  .welcome-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .welcome-main h1 {
+    font-size: 1.75rem;
+  }
+
+  .welcome-lead {
+    font-size: 1.0625rem;
+  }
+
+  .welcome-contact {
+    padding: var(--space-4);
+  }
+
+  /* 寬 Logo（例如 4:1）在窄螢幕縮小，名稱與小字才不會被擠成多行。 */
+  .welcome-brand .deployment-logo {
+    max-width: 8rem;
+  }
+
+  .welcome-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 手機改直向清單，三個連結一致排列。 */
+  .welcome-links {
+    flex-direction: column;
+    gap: 0;
+  }
+}

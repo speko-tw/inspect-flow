@@ -1,3 +1,4 @@
+import { Notice } from '../ui/Notice'
 // 登入後各頁共用的頁首（#494）：Admin 與 Field 都用同一個外殼。
 //
 // 品牌列：左邊是系統名稱（連到這個帳號的落點）與可選的標籤，右邊是
@@ -84,6 +85,34 @@ function updateScrollHints(el: HTMLElement) {
   const max = el.scrollWidth - el.clientWidth
   el.toggleAttribute('data-more-start', el.scrollLeft > 1)
   el.toggleAttribute('data-more-end', el.scrollLeft < max - 1)
+  const wrap = el.closest('.app-header-nav-wrap')
+  const active = document.activeElement
+  const focusedArrow =
+    active instanceof HTMLButtonElement &&
+    active.parentElement === wrap &&
+    active.hasAttribute('data-nav-scroll')
+      ? active
+      : null
+  for (const direction of ['start', 'end']) {
+    const button = wrap?.querySelector<HTMLButtonElement>(
+      `[data-nav-scroll="${direction}"]`,
+    )
+    if (!button) continue
+    button.hidden = max <= 1
+    button.disabled =
+      direction === 'start' ? el.scrollLeft <= 1 : el.scrollLeft >= max - 1
+  }
+  // 原生聚焦頁籤的捲動可能先於 scroll 事件；禁用已聚焦方向時需保住焦點。
+  if (focusedArrow && (focusedArrow.disabled || focusedArrow.hidden)) {
+    const next = wrap?.querySelector<HTMLButtonElement>(
+      '.app-header-nav-scroll:not(:disabled):not([hidden])',
+    )
+    const target =
+      next ??
+      el.querySelector<HTMLElement>('[aria-current="page"]') ??
+      el.querySelector<HTMLAnchorElement>('a[href]')
+    target?.focus({ preventScroll: true })
+  }
 }
 
 export default function AppHeader({
@@ -141,9 +170,9 @@ export default function AppHeader({
     const margin = 8
     const left = tab.offsetLeft
     const right = left + tab.offsetWidth
-    if (left < nav.scrollLeft) {
+    if (left < nav.scrollLeft + margin) {
       nav.scrollLeft = Math.max(0, left - margin)
-    } else if (right > nav.scrollLeft + nav.clientWidth) {
+    } else if (right > nav.scrollLeft + nav.clientWidth - margin) {
       nav.scrollLeft = right - nav.clientWidth + margin
     }
     updateScrollHints(nav)
@@ -329,6 +358,26 @@ export default function AppHeader({
       )}
     </nav>
   )
+  /** 聚焦方向鈕時即更新真實邊界，避免延遲 scroll 事件使按鍵擊到 body。 */
+  function syncNavigationFocus() {
+    const nav = scrollerRef.current
+    if (nav) updateScrollHints(nav)
+  }
+  /** 每次移動一段可視寬度，保留重疊內容方便辨認所在位置（#1156）。 */
+  function scrollNavigation(direction: number) {
+    const nav = scrollerRef.current
+    if (!nav) return
+    const max = Math.max(0, nav.scrollWidth - nav.clientWidth)
+    // 不加捲動動畫，同時保留減少動態效果偏好與原生觸控操作。
+    nav.scrollLeft = Math.max(
+      0,
+      Math.min(
+        max,
+        nav.scrollLeft + direction * Math.max(44, nav.clientWidth * 0.75),
+      ),
+    )
+    updateScrollHints(nav)
+  }
   const name = user.name_zh ?? user.username
   return (
     <>
@@ -345,7 +394,35 @@ export default function AppHeader({
             {badge ??
               (user.is_admin ? <p className="topbar-badge">Admin</p> : null)}
           </div>
-          <div className="app-header-nav-wrap">{navigation}</div>
+          <div className="app-header-nav-wrap">
+            {navigation}
+            {navigation && !locked && (
+              <>
+                <button
+                  aria-label="向左捲動導覽列"
+                  className="app-header-nav-scroll"
+                  data-nav-scroll="start"
+                  hidden
+                  onClick={() => scrollNavigation(-1)}
+                  onFocus={syncNavigationFocus}
+                  type="button"
+                >
+                  <span aria-hidden="true">‹</span>
+                </button>
+                <button
+                  aria-label="向右捲動導覽列"
+                  className="app-header-nav-scroll"
+                  data-nav-scroll="end"
+                  hidden
+                  onClick={() => scrollNavigation(1)}
+                  onFocus={syncNavigationFocus}
+                  type="button"
+                >
+                  <span aria-hidden="true">›</span>
+                </button>
+              </>
+            )}
+          </div>
           <div className="app-header-account">
             {locked ? (
               <span className="topbar-user">登入者：{name}</span>
@@ -403,9 +480,9 @@ export default function AppHeader({
         </div>
       </header>
       {logoutError && (
-        <p className="app-header-error" role="alert">
+        <Notice variant="error" className="app-header-error">
           {logoutError}
-        </p>
+        </Notice>
       )}
     </>
   )

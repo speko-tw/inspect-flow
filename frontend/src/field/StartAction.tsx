@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useFeedbackReveal } from '../ui/useFeedbackReveal'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { Button } from '../components/Button'
@@ -67,10 +68,12 @@ export default function StartAction({
   const guard = useSubmitGuard()
   const startedRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    // 依 UDS-R18 例外：成功後觸發按鈕會消失，焦點移到結果狀態區。
-    if (started) startedRef.current?.focus()
-  }, [started])
+  useFeedbackReveal({
+    ref: startedRef,
+    variant: 'success',
+    autoReveal: started,
+    focusResult: true,
+  })
 
   // 清單只列 PENDING 與 IN_PROGRESS（FUI-R02）：進行中改標狀態，
   // 已完成或已取消的任務從清單移除。

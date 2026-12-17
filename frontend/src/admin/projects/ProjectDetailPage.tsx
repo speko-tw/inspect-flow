@@ -217,6 +217,9 @@ function ProjectMembersSection({
     useState<Loaded<MemberCandidate[]>>(LOADING)
   const [rolesState, setRolesState] = useState<Loaded<Role[]>>(LOADING)
   const [reloadKey, setReloadKey] = useState(0)
+  const [manualReloadProject, setManualReloadProject] = useState('')
+  const reloadManualPending = useRef('')
+  const [manualReloadRequest, setManualReloadRequest] = useState(0)
   const [rolesRefreshing, setRolesRefreshing] = useState(false)
   const [busy, setBusy] = useState(false)
   const guard = useSubmitGuard()
@@ -330,6 +333,10 @@ function ProjectMembersSection({
   const [removing, setRemoving] = useState<ProjectMember | null>(null)
 
   useEffect(() => {
+    setManualReloadProject(
+      reloadManualPending.current === projectId ? projectId : '',
+    )
+    reloadManualPending.current = ''
     let active = true
     function track<T>(load: Promise<T>, set: (next: Loaded<T>) => void) {
       load.then(
@@ -570,7 +577,10 @@ function ProjectMembersSection({
   const editableRoles = editing?.member.is_external_collaborator
     ? roles.filter((role) => role.is_external_allowed)
     : roles
-  function reload() {
+  function reload(manual = false) {
+    // UDS-R18：只有明確重試才揭露載入失敗，mutation 後重讀保持背景。
+    reloadManualPending.current = manual ? projectId : ''
+    if (manual) setManualReloadRequest((value) => value + 1)
     // 舊角色仍可顯示，但新增成員提示須等角色重查完成才揭露（#734）。
     setRolesRefreshing(true)
     // 更新時保留已載入的清單，避免卸載成員列而丟失焦點與捲動位置。
@@ -644,8 +654,14 @@ function ProjectMembersSection({
       <section aria-labelledby="project-heading">
         <BackLink to={memberListPath}>返回成員清單</BackLink>
         <h2 id="project-heading">修改成員角色</h2>
-        <p role="alert">無法載入成員：{membersState.message}</p>
-        <button className="btn" onClick={reload} type="button">
+        <Notice
+          variant="error"
+          autoReveal={manualReloadProject === projectId}
+          requestKey={manualReloadRequest}
+        >
+          無法載入成員：{membersState.message}
+        </Notice>
+        <button className="btn" onClick={() => reload(true)} type="button">
           重新載入
         </button>
       </section>
@@ -680,10 +696,19 @@ function ProjectMembersSection({
         >
           {rolesState.status === 'failed' ? (
             <div className="member-load-error">
-              <p id="member-roles-load-error" role="alert">
+              <Notice
+                variant="error"
+                autoReveal={manualReloadProject === projectId}
+                requestKey={manualReloadRequest}
+                id="member-roles-load-error"
+              >
                 無法載入角色：{rolesState.message}
-              </p>
-              <button className="btn" onClick={reload} type="button">
+              </Notice>
+              <button
+                className="btn"
+                onClick={() => reload(true)}
+                type="button"
+              >
                 重新載入
               </button>
             </div>
@@ -793,10 +818,15 @@ function ProjectMembersSection({
       <UnsavedLeaveBox guard={leaveGuard} />
       {mode === 'list' && rolesState.status === 'failed' ? (
         <div className="member-load-error">
-          <p id="member-roles-load-error" role="alert">
+          <Notice
+            variant="error"
+            autoReveal={manualReloadProject === projectId}
+            requestKey={manualReloadRequest}
+            id="member-roles-load-error"
+          >
             無法載入角色：{rolesState.message}
-          </p>
-          <button className="btn" onClick={reload} type="button">
+          </Notice>
+          <button className="btn" onClick={() => reload(true)} type="button">
             重新載入
           </button>
         </div>
@@ -811,10 +841,14 @@ function ProjectMembersSection({
           >
             {candidatesState.status === 'failed' ? (
               <div className="member-load-error">
-                <p role="alert">
+                <Notice
+                  variant="error"
+                  autoReveal={manualReloadProject === projectId}
+                  requestKey={manualReloadRequest}
+                >
                   無法載入可加入的成員：{candidatesState.message}
-                </p>
-                <button onClick={reload} type="button">
+                </Notice>
+                <button onClick={() => reload(true)} type="button">
                   重新載入
                 </button>
               </div>
@@ -896,10 +930,15 @@ function ProjectMembersSection({
               <>
                 {rolesState.status === 'failed' ? (
                   <div className="member-load-error">
-                    <p id="member-roles-load-error" role="alert">
+                    <Notice
+                      variant="error"
+                      autoReveal={manualReloadProject === projectId}
+                      requestKey={manualReloadRequest}
+                      id="member-roles-load-error"
+                    >
                       無法載入角色：{rolesState.message}
-                    </p>
-                    <button onClick={reload} type="button">
+                    </Notice>
+                    <button onClick={() => reload(true)} type="button">
                       重新載入
                     </button>
                   </div>
@@ -1081,8 +1120,14 @@ function ProjectMembersSection({
             )}
           {membersState.status === 'failed' ? (
             <div className="member-load-error">
-              <p role="alert">無法載入成員列表：{membersState.message}</p>
-              <button onClick={reload} type="button">
+              <Notice
+                variant="error"
+                autoReveal={manualReloadProject === projectId}
+                requestKey={manualReloadRequest}
+              >
+                無法載入成員列表：{membersState.message}
+              </Notice>
+              <button onClick={() => reload(true)} type="button">
                 重新載入
               </button>
             </div>
