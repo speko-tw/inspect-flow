@@ -218,12 +218,12 @@
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
-| DOM-R93 | User 永久退場保留原 UUID、建立／修改識別與必要 FK，新增唯讀 deleted_at；其一經設值不得清回空值，並強制 is_active=false。清除下表帳號主檔個資、公司連結與認證資料，不能靠一般啟用、重設密碼、批次更新或外部同步復活。名冊顯示已刪除人員；工程與報告從必要歷史姓名快照顯示，不再讀被清空的個資。原帳號名稱／email 清除後不再占用其唯一值；重新建立只能得到新 UUID 與新授權，不能接回舊會員或歷史操作者。 | 必須 | KD-21；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；欄位／佔位值為技術設計 | DOM-AC07、AC101～AC103 |
+| DOM-R93 | User 永久退場保留原 UUID、建立／修改識別與必要 FK，新增唯讀 deleted_at；其一經設值不得清回空值，並強制 is_active=false。清除下表帳號主檔個資、公司連結與認證資料，不能靠一般啟用、重設密碼、批次更新或外部同步復活。名冊顯示已刪除人員；工程與報告從必要歷史姓名快照顯示，不再讀被清空的個資。Task 開始者新紀錄在開始當下保存姓名；刪除前只為舊列補寫的姓名標記為刪除前最後可得姓名，不宣稱為事件當下快照。導入生命週期旗標前的既存 User／Company 引用來源無法完整重建，migration 一律保守標為曾引用；新列才依同交易追蹤維護。原帳號名稱／email 清除後不再占用其唯一值；重新建立只能得到新 UUID 與新授權，不能接回舊會員或歷史操作者。 | 必須 | KD-21；[公司與人員生命週期裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)；欄位／佔位值為技術設計 | DOM-AC07、AC101～AC103 |
 
 | 資料 | 永久退場處理 |
 |---|---|
-| User 主檔 | email、name_zh、name_en、extension_1、extension_2、mobile、line_id、wechat_id、responsibilities、employee_no、department、location、company_id 清為 NULL；其他既有個人聯絡欄位一併清除。external_source、external_id、external_synced_at 清空，auth_source 置 local，避免同步匹配復活。 |
-| 帳號／認證 | username 改為不含原個資的唯一內部佔位值：deleted_ 加 24 個小寫英數字，總長 32；不得由該字串推導狀態，以 deleted_at 為準，碰撞須重新配置且同交易。原 username／email 不保留占用；刪除 UserPassword 及全部 AuthSession，任何既有憑證均不能使用。普通未刪除帳號仍遵守原必填、格式與唯一約束。 |
+| User 主檔 | email、name_en、extension_1、extension_2、mobile、line_id、wechat_id、responsibilities、employee_no、department、location、company_id 清為 NULL；name_zh 改為固定非個資標記「已刪除人員」，不保留原姓名於主檔；其他既有個人聯絡欄位一併清除。external_source、external_id、external_synced_at 清空，auth_source 置 local，避免同步匹配復活。
+| 帳號／認證 | username 改為不含原個資的唯一內部佔位值；本次技術設計採 `deleted-` 加 UUID 前 24 位小寫十六進位字元，總長 32，符合 username 格式及唯一約束。不得由佔位值推導狀態，以 deleted_at 為準。原 username／email 不保留占用；刪除 UserPassword 及全部 AuthSession，任何既有憑證均不能使用。普通未刪除帳號仍遵守原必填、格式與唯一約束。 |
 | 歷史顯示 | 已保存的姓名／actor／uploader／recorded_by／completed_by 快照不改寫。只有 User FK 而無姓名快照的顯示，刪除前保存其原有必要顯示資料並標明來源；最後可得姓名不得冒稱事件當時姓名。不把接任者回填為歷史操作者，也不為清除證明再複製 email、手機、LINE。 |
 | Company 主檔 | 有引用者保留原 UUID、deleted_at、名稱與廠商識別，以及 RPT-R09 需要的 report_name／report_name_en、tax_id、address、phone、fax、email、website、Logo／雜湊等公司資料。清除所有聯絡窗口資料，不再提供一般名錄／候選或啟用／編修入口。Logo 不得因主檔退場而被檔案清理移除。 |
 | 刪除狀態與引用 | User／Company 的 deleted_at 為唯讀且單向；is_active=false 不足以表示已刪除。has_ever_been_referenced 為單調歷史引用標記，引用建立須同交易記錄；不能因移除現行 FK／專案關係而清回 false。既有資料須盤點各 FK、無 FK 的業務識別與歷史快照，不只查 ProjectCompany；無法證明從未引用時採保留識別的永久退場，不猜成零引用。引用盤點涵蓋任何既存紀錄中的對象／操作者識別（含附屬資料與稽核），不能僅因紀錄自足或無 FK 就忽略；刪除本次新增的結果事件不倒推改變提交前已驗證的分支。 |
@@ -315,6 +315,21 @@
 | 程式碼 | 固定角色權限動作碼登記表；各功能模組只登記被固定角色矩陣使用的代碼 | DOM-R35 |
 | 程式介面 | `Project` 新增、修改入口；依 `project_code` 查出既有 `Project` 的介面（供重複警告） | DOM-R40、DOM-R42 |
 
+### 公司與人員生命週期 API（#1077）
+
+沿用人員管理權／Admin 的目標範圍，P2 API 對照與三管理權欄位見 `admin-dashboard` 介面表。人員清單的 `counts` 為完整篩選範圍總數，保留 `q`、`company_id`、`without_projects`，不套 `is_active`、`cursor` 或 `limit`；刪除影響只回目前可盤點的引用數量與唯一 PM 布林值。零個目前引用不等於已證明從未引用：生命週期欄位導入前的既存 User／Company 來源無法完整證明，migration 保守標為曾引用，需永久退場；UI 以 DELETE 回應的實際分支呈現，不得只憑計數承諾實體刪除。`DELETE /users/{id}` 本體 `{confirmation_name}` 必須等於目標 `username`；公司刪除仍確認完整公司名稱。確認值錯誤及可修正狀態條件用 422 欄位錯誤；唯一 PM 與並行狀態衝突用 409。人員刪除拒絕以 `user.delete_blocked` 的 `details.reason` 回傳穩定原因碼，不得回傳私有專案名稱。人員／公司刪除和成功事件同一交易。ProjectCompany 尚由 #922 負責；本次 `report_project_count` 只描述已存在且可實際查詢的 ReportCompanyRoleMapping 專案引用，不代表 ProjectCompany 整合。
+
+| 方法與路徑 | 回應及邊界 | 權限 |
+|---|---|---|
+| `GET /api/v1/users?q=&company_id=&is_active=&without_projects=&cursor=&limit=` | `{items:[UserListItemResponse],next_cursor,counts:{all,active,inactive,deleted}}`；UserListItemResponse 沿用 UserResponse 並含 `company_name`；未刪除人員保留原狀態，刪除識別不回個資 | Admin 或人員管理權；非 Admin 不得查 Admin／system 帳號 |
+| `GET /api/v1/users/{id}/delete-impact` | `{referenced_project_count,incomplete_assignment_count,sole_project_manager}`；不洩漏專案名稱或工作內容 | Admin 或人員管理權 |
+| `DELETE /api/v1/users/{id}` | `{confirmation_name}`（必須等於 `username`）→ `{id,deleted,permanently_disabled,display_name,physically_deleted}`；按已驗證歷史引用選實體刪除或保留原 UUID 永久退場；可修正條件錯誤 422，刪除拒絕 409 `user.delete_blocked` 並帶安全 `details.reason` | Admin 或人員管理權 |
+| `GET /api/v1/companies/{id}/delete-impact` | `{employee_count,report_project_count,unfinished_assignments,sole_project_manager,reference_count}`；只包含真實存在且掃描到的關聯 | Admin 或人員管理權 |
+| `DELETE /api/v1/companies/{id}` | `{confirmation_name}` → `{id,deleted,permanently_retired,physically_deleted}`；被引用公司保留必要報告資料，清除 CompanyContact；零引用公司以識別保留簿防止重用原名稱／廠商代碼 | Admin 或人員管理權 |
+| `GET /api/v1/users/{id}/management-rights`、`PUT /api/v1/users/{id}/management-rights` | `management_rights:{people,all_projects,templates}`；三項獨立授權，目標已刪除時不可讀寫 | 僅 Admin |
+
+錯誤使用 API-R05 envelope；欄位錯誤必須附 JSON Pointer。`/api/v1/auth/me` 本人管理權摘要與 `/auth/me/contact` 本人欄位另見 authentication AUT-R08、介面表。
+
 ### 公司報告資料與 Logo API（#873）
 
 以下端點均在 `/api/v1` 下，沿用人員／公司管理權（Admin 或人員管理權）與登入限制。JSON 回應包含 DOM-R80 八個選填文字欄位（未填為 `null`）及 `has_logo: boolean`，不含儲存鍵；既有公司清單／改名回應不變。此介面為規格設計，依上述 #873 指示在同一 PR 落地。
@@ -332,7 +347,7 @@
 <a id="company-vendor-api"></a>
 ### 公司廠商資料、聯絡窗口與承接工項 API（#1034、#1088）
 
-端點均在 `/api/v1` 下，沿用公司管理的 Admin 或人員管理權與登入限制；廠商資料沿用 `vendor-profile` 子資源，聯絡窗口以 `PUT` 整批取代，讓「恰好一位主要窗口」與稽核前後值在同一交易完成。欄位錯誤回 422 `request.validation_failed`，`error.fields` 的 `path` 指到出錯欄位（聯絡窗口為 `/contacts/<列索引>/<欄位>`）。範圍依 #1088 負責人指示於同一 PR 更新規格與實作。
+端點均在 `/api/v1` 下，沿用公司管理的 Admin 或人員管理權與登入限制；永久退場公司只讀，不提供重填個資／聯絡窗口或改寫公司報告資料／Logo 的入口；廠商資料沿用 `vendor-profile` 子資源，聯絡窗口以 `PUT` 整批取代，讓「恰好一位主要窗口」與稽核前後值在同一交易完成。欄位錯誤回 422 `request.validation_failed`，`error.fields` 的 `path` 指到出錯欄位（聯絡窗口為 `/contacts/<列索引>/<欄位>`）。範圍依 #1088 負責人指示於同一 PR 更新規格與實作。
 
 | 方法與路徑 | 本文 | 成功／錯誤 |
 |---|---|---|

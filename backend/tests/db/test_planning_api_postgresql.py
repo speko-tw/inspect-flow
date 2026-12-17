@@ -697,6 +697,27 @@ def test_dashboard_workload_union_all_on_database(db_session, make_client):
     assert rows[str(world["field_reader_user"].id)]["completed_by_count"] == 1
 
 
+def _company_prelock_seen(
+    company_id: str, writes: list[tuple[str, dict[str, object]]]
+) -> bool:
+    """只接受指定公司的唯一中性 PK 寫入作為首個 row lock。"""
+    expected = (
+        "update companies set updated_by=companies.updated_by, "
+        "updated_at=companies.updated_at "
+        "where companies.id = %(id_1)s::uuid"
+    )
+    for statement, params in writes:
+        key = params.get("id_1", params.get("companies_id"))
+        if key is None:
+            return False
+        if str(key) != company_id:
+            continue
+        return " ".join(statement.split()) == expected and set(params) == {
+            "id_1"
+        }
+    return False
+
+
 def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     """ADM-R13、#712：三個批次入口在 PostgreSQL 實際鎖列且提交整批。"""
     from sqlalchemy import event
@@ -735,9 +756,14 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     company_ids = [str(user.company_id) for user in users]
     project_id, role_id = str(project.id), str(role.id)
     statements = []
+    company_writes = []
 
     def capture(_conn, _cursor, statement, _params, _ctx, _many):
         statements.append(statement.lower())
+        if _conn.dialect.name == "postgresql" and statement.lower().startswith(
+            "update companies"
+        ):
+            company_writes.append((statement.lower(), dict(_params)))
 
     engine = db_session.get_bind()
     event.listen(Engine, "before_cursor_execute", capture)
@@ -773,10 +799,79 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     assert all(not row["is_active"] for row in accounts.json()["items"])
     assert all(not row["is_active"] for row in companies.json()["items"])
     if engine.dialect.name == "postgresql":
-        for table in ("users", "companies", "project_members"):
+        for table in ("users", "project_members"):
             assert any(
                 f"from {table}" in sql and "for update" in sql
                 for sql in statements
             ), table
+        for company_id in company_ids:
+            assert _company_prelock_seen(company_id, company_writes), (
+                company_id
+            )
     db_session.expire_all()
     assert all(not user.is_active for user in users)
+
+
+def test_company_mutation_lock_blocks_competing_writer(
+    db_session: Session,
+    engine: Engine,
+    request: pytest.FixtureRequest,
+):
+    """用 PostgreSQL 真實阻塞確認公司 mutation lock 有效。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from sqlalchemy import text
+
+    if request.config.getoption("--db-backend") != "postgresql":
+        pytest.skip("requires PostgreSQL row-lock observation")
+
+    from app.services.companies import lock_company_for_mutation
+    from tests.db.conftest import create_root_user_with_company
+
+    actor = create_root_user_with_company(db_session, "PGLOCKPROBE")
+    company_id = actor.company_id
+    db_session.commit()
+    ready = Event()
+    worker_pid: list[int] = []
+
+    def competing_writer() -> None:
+        with Session(engine) as other:
+            other.execute(text("set local lock_timeout='5s'"))
+            other.execute(text("set local statement_timeout='8s'"))
+            company = other.get(Company, company_id)
+            assert company is not None
+            worker_pid.append(other.scalar(text("select pg_backend_pid()")))
+            ready.set()
+            lock_company_for_mutation(other, company)
+            other.rollback()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(engine) as first:
+            company = first.get(Company, company_id)
+            assert company is not None
+            pid = first.scalar(text("select pg_backend_pid()"))
+            lock_company_for_mutation(first, company)
+            future = pool.submit(competing_writer)
+            try:
+                assert ready.wait(3)
+                deadline = monotonic() + 2
+                blocked = False
+                while monotonic() < deadline:
+                    with engine.connect() as observer:
+                        blockers = observer.execute(
+                            text("select pg_blocking_pids(:pid)"),
+                            {"pid": worker_pid[0]},
+                        ).scalar_one()
+                    if pid in blockers:
+                        blocked = True
+                        break
+                    if future.done():
+                        break
+                    sleep(0.02)
+                assert blocked
+                assert not future.done()
+            finally:
+                first.rollback()
+            future.result(timeout=3)

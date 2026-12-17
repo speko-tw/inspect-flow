@@ -942,6 +942,48 @@ register_audit_event(
     project_scoped=True,
 )
 register_audit_event(
+    "user.deleted",
+    entity_type="user",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "username",
+        "name_zh",
+        "branch",
+        "company_id",
+        "deleted_at",
+        "cleared_fields",
+    ),
+    nullable_fields=("company_id",),
+)
+register_audit_event(
+    "company.deleted",
+    entity_type="company",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "name",
+        "vendor_code",
+        "branch",
+        "deleted_at",
+        "reference_count",
+        "contact_count",
+    ),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "company.active_changed",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active", "name", "vendor_code"),
+    always_recorded=("name", "vendor_code"),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "user.management_right_changed",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=("management_rights",),
+)
+register_audit_event(
     "user.admin_changed",
     entity_type="user",
     kind=AuditEventKind.UPDATED,

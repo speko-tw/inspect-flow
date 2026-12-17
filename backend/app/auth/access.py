@@ -92,6 +92,7 @@ class AccessLevel(Enum):
     PUBLIC = auto()
     LOGIN_REQUIRED = auto()
     ADMIN_REQUIRED = auto()
+    PEOPLE_MANAGEMENT_REQUIRED = auto()
     PROJECT_PERMISSION = auto()
     SELF_OR_ADMIN = auto()
     MODULE_PERMISSION_REQUIRED = auto()
@@ -260,6 +261,21 @@ def require_admin(
 
 
 _mark(require_admin, RouteAccessDeclaration(level=AccessLevel.ADMIN_REQUIRED))
+
+
+def require_people_management(
+    user: User = Depends(require_login, scope="function"),  # noqa
+) -> User:
+    """依 AUT-R20 放行 Admin 或具 P2 人員管理權者。"""
+    if not user.is_admin and not user.can_manage_people:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return user
+
+
+_mark(
+    require_people_management,
+    RouteAccessDeclaration(level=AccessLevel.PEOPLE_MANAGEMENT_REQUIRED),
+)
 
 
 def require_admin_or_any_project_permission(

@@ -189,10 +189,12 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     assert task.completed_at is not None
     assert set(identity) == {
         "name_zh",
+        "name_source",
         "company_name",
         "department",
         "is_external_collaborator",
     }
+    assert identity["name_source"] == "event_time"
     original = actor.name_zh
     actor.name_zh = "改名後"
     db_session.commit()
@@ -1163,7 +1165,11 @@ def test_field_detail_exposes_completion_identity_snapshots(
     detail = world["field"].get(path)
     assert detail.status_code == 200, detail.text
     data = detail.json()
-    assert data["completed_by"] == {"name_zh": original_name, "is_me": True}
+    assert data["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": True,
+        "name_source": "event_time",
+    }
     assert data["actual_inspector"] == expected_inspector
     assert data["proxy_entry"] is (mode != "self")
     other = world["field_two"].get(path)
@@ -1171,6 +1177,7 @@ def test_field_detail_exposes_completion_identity_snapshots(
     assert other.json()["completed_by"] == {
         "name_zh": original_name,
         "is_me": False,
+        "name_source": "event_time",
     }
 
 

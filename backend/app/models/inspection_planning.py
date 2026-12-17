@@ -164,6 +164,10 @@ class InspectionTask(AuditMixin, TimestampedBase):
     started_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id")
     )
+    # DOM-R93：保留開始查核當下姓名，刪除帳號後仍能顯示歷史操作者。
+    started_by_snapshot: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True), server_default=text("NULL")
+    )
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     completed_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id")

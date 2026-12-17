@@ -9,6 +9,8 @@ _CONFLICT_CODES = {
     ErrorCode.USER_EMAIL_CONFLICT,
     ErrorCode.USER_EMPLOYEE_NO_CONFLICT,
     ErrorCode.COMPANY_NAME_CONFLICT,
+    ErrorCode.COMPANY_DELETE_BLOCKED,
+    ErrorCode.USER_DELETE_BLOCKED,
     ErrorCode.COMPANY_VENDOR_CODE_CONFLICT,
 }
 
@@ -37,8 +39,16 @@ def integrity_error_code(exc: IntegrityError) -> ErrorCode | None:
         "ix_companies_name_lower" in details
     ):
         return ErrorCode.COMPANY_NAME_CONFLICT
+    if constraint == "ix_company_reservation_name_lower" or (
+        "ix_company_reservation_name_lower" in details
+    ):
+        return ErrorCode.COMPANY_NAME_CONFLICT
     if constraint == "ix_companies_vendor_code_lower" or (
         "ix_companies_vendor_code_lower" in details
+    ):
+        return ErrorCode.COMPANY_VENDOR_CODE_CONFLICT
+    if constraint == "ix_company_reservation_vendor_lower" or (
+        "ix_company_reservation_vendor_lower" in details
     ):
         return ErrorCode.COMPANY_VENDOR_CODE_CONFLICT
     validation_constraints = (
@@ -63,4 +73,16 @@ def management_api_error(exc: Exception) -> APIError | None:
     code = integrity_error_code(exc)
     if code is None:
         return None
-    return APIError(code, management_error_status(code))
+    field = {
+        ErrorCode.USER_USERNAME_CONFLICT: "username",
+        ErrorCode.USER_EMAIL_CONFLICT: "email",
+        ErrorCode.USER_EMPLOYEE_NO_CONFLICT: "employee_no",
+        ErrorCode.COMPANY_NAME_CONFLICT: "name",
+        ErrorCode.COMPANY_VENDOR_CODE_CONFLICT: "vendor_code",
+    }.get(code)
+    details: dict[str, object] | None = (
+        {"field": f"/{field}", "reason": "conflict"}
+        if field is not None
+        else None
+    )
+    return APIError(code, management_error_status(code), details=details)
