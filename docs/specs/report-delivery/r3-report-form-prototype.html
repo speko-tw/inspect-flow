@@ -2194,9 +2194,14 @@
           return {
             head: `這次沒有產生：${f.photos.length} 張照片的檔案找不到，放不進報告。`,
             body: `${old}重新上傳或更換照片後，再回來按「重試產生」。${
-              r.hasPreview ? '' : '若要取消照片，請回到挑選取消勾選。'
+              eng() ? '若要取消照片，請回到挑選取消勾選。' : ''
             }`,
             photos: f.photos,
+          }
+        if (f.kind === 'lease_expired')
+          return {
+            head: '產生超過 90 秒，這次已停止。',
+            body: `${old}請按「重試產生」，表單與挑選內容都還在。`,
           }
         if (f.kind === 'changed')
           return {
@@ -2243,6 +2248,7 @@
         if (!r || r.status !== 'generating') return
         const att = r.attempts[0]
         const at = fakeNow()
+        r.genStart = null
         if (mode === 'ok') {
           r.status = 'ready'
           r.hasPreview = true
@@ -2276,6 +2282,10 @@
       /* 每 0.5 秒更新倒數與已等秒數；不重畫整頁，避免搶走焦點。 */
       setInterval(() => {
         const now = Date.now()
+        // 種子與一般工作共用逾時邊界，避免示範計時永不結束。
+        S.reports.filter((r) => r.status === 'generating'
+          && r.genStart && now - r.genStart >= 90000)
+          .forEach((r) => finishGen(r.id, 'lease_expired'))
         let again = false
         Object.entries(S.busy).forEach(([id, until]) => {
           if (until <= now) {
@@ -2508,12 +2518,12 @@
         let acts = ''
         if (r.status === 'generating') acts = open
         else if (r.lastFail)
-          acts = (can ? regen('重試產生', 'btn-primary') : '') + open
+          acts = (can ? regen('重試產生', '') : '') + open
         else if (r.stale)
-          acts = (can ? regen('重新產生', 'btn-primary') : '') + open
+          acts = (can ? regen('重新產生', '') : '') + open
         else if (r.status === 'draft') acts = can
           ? A(
-              'btn-primary', '繼續填寫', `#/reports/${r.id}/form`,
+              '', '繼續填寫', `#/reports/${r.id}/form`,
               da('openDraft', { id: r.id }),
             ) + open
           : open
@@ -2666,12 +2676,13 @@
       }
 
       function viewForm(id) {
-        const r = rep(id)
+        let r = rep(id)
         if (!r) return notFound()
         if (!eng()) return guard()
         if (r.status === 'generating')
           return `${notice('info', '<b>這份報告正在產生，先不要改表單。</b><span class="sub">等產生完成再回來改。</span>')}<div class="btnrow start" style="margin-top:var(--space-4)">${A('', '看產生進度', `#/reports/${id}`)}</div>`
-        if (!S.edit || S.edit.id !== id) S.edit = { id, f: { ...r.form }, shown: false }
+        const edit = beginEdit(id)
+        r = { ...r, defs: edit.defs, cnt: sum(edit.items) }
         const f = S.edit.f
         const isNew = !r.hasPreview
         const c = r.cnt
@@ -2754,9 +2765,7 @@
                   <li><a href="#/stub/items?r=${id}">${
                     '照片 → 到該項次的照片處理'
                   }</a><span class="muted small">重新上傳或更換照片。${
-                    !r.hasPreview
-                      ? '要取消放進報告的照片，請回到挑選取消勾選。'
-                      : ''
+                    '要取消放進報告的照片，請回到挑選取消勾選。'
                   }</span></li>
                 </ul>
                 <div class="sep"><b>放進報告的範圍</b><p class="small muted">${
@@ -2829,7 +2838,7 @@
       }
 
       function syncField(k) {
-        const r = rep(S.edit.id)
+        const r = { ...rep(S.edit.id), defs: S.edit.defs }
         const box = $(`[data-field="${k}"]`)
         if (!box) return
         const f = S.edit.f
@@ -2918,12 +2927,14 @@
                 ? A('btn-text', '到查核資料處理', `#/stub/items?r=${id}`)
                 : ''
             }${
-              t.photos && !r.hasPreview
+              can && t.photos
                 ? A(
                     'btn-text', '回到挑選取消勾選', `#/reports/new`,
                     da('photoSelect', { id }),
                   )
-                : ''
+                : (t.photos
+                    ? '<span class="muted small">請通知專案工程師</span>'
+                    : '')
             }</span>${bz ? busyInline(id) : ''}`,
             '',
             'data-alert="fail" tabindex="-1"',
@@ -3029,7 +3040,13 @@
             </div>
             <div class="acts">
               ${can && r.hasPreview && !stale && !fail && !gen ? regenBtn('重新產生', '') : ''}
-              ${can && r.status === 'draft' && !fail && !gen ? A('btn-primary', '繼續填寫', `#/reports/${id}/form`, da('openDraft', { id })) : ''}
+              ${can && r.hasPreview === false && r.status === 'draft' &&
+                !fail && !gen
+                ? A(
+                    'btn-primary', '繼續填寫', `#/reports/${id}/form`,
+                    da('openDraft', { id }),
+                  )
+                : ''}
               ${A('', '回到列表', '#/reports')}
             </div>
           </div>
@@ -3077,11 +3094,11 @@
           <div class="q"><b>2. 表頭哪些欄位讓人改？</b>
             <p class="small">原型：工程名稱、業務編號、業主、地點都能改，每欄標「來自專案」，改了顯示「已改・只影響這份報告」並可還原。版次、頁碼唯讀。</p>
             <p class="small muted">替代：只開放地點與業務編號，工程名稱與業主鎖定專案值，避免報告和合約寫法不一致。</p></div>
-          <div class="q"><b>5. 已過期的舊預覽還能下載嗎？</b>
-            <p class="small">原型：可以，但縮圖蓋「已過期」章、旁邊標「舊預覽」。規格也要求保留前次預覽供檢視（RPT-R12）。</p>
-            <p class="small muted">替代：過期就不給下載，逼大家先重新產生。</p></div>
           <h3>規格既定行為</h3>
-          <div class="q"><b>3. 預設文件編號格式（規格已定）</b>
+          <div class="q"><b>3. 前次預覽仍可下載檢視</b>
+            <p class="small">RPT-R12／RPT-AC12：保留前次預覽供下載檢視，
+              並標示過期；過期預覽禁止核發。</p></div>
+          <div class="q"><b>4. 預設文件編號格式（規格已定）</b>
             <p class="small">原型：<span class="num">RPT-000006</span>${
               '（依規格 RPT-R10，每個專案各自從 RPT-000001 遞增，取消不倒退）。'
             }</p>
@@ -3089,7 +3106,7 @@
               '規格已定為 RPT-{sequence:06d}（RPT-R10）；' +
               '若要換成其他格式，須走規格變更。'
             }</p></div>
-          <div class="q"><b>4. 產生過預覽後，還能改放進報告的範圍嗎？</b>
+          <div class="q"><b>5. 產生過預覽後，還能改放進報告的範圍嗎？</b>
             <p>${
               '規格既定行為：產生預覽後仍可回到挑選調整範圍，也可修改表單；' +
               '儲存後回到草稿，form revision 加 1，舊預覽標為過期（RPT-R12）。'
@@ -3168,13 +3185,37 @@
 
       /* ===================== 操作與事件 ===================== */
 
+      /* 編輯與範圍共用暫存，取消不需反向修改正式報告。 */
+      function beginEdit(id) {
+        if (!S.edit || S.edit.id !== id) {
+          const r = rep(id)
+          S.edit = {
+            id, f: { ...r.form }, items: [...r.items],
+            defs: { ...r.defs }, shown: false,
+          }
+        }
+        return S.edit
+      }
+
+      /* 集合順序不代表內容異動（N5），也避免重排改掉預設值。 */
+      const sortedItems = (ids) => [...ids].sort()
+
+      /* 僅明確儲存或產生才寫回，文字與範圍合併為一次修訂。 */
       function commitForm(id) {
         const r = rep(id)
-        const before = JSON.stringify(r.form)
-        r.form = { ...S.edit.f, name: S.edit.f.name.trim(), no: S.edit.f.no.trim() }
-        r.upd = fakeNow()
-        const changed = before !== JSON.stringify(r.form)
+        const edit = S.edit
+        const form = {
+          ...edit.f, name: edit.f.name.trim(), no: edit.f.no.trim(),
+        }
+        const changed = JSON.stringify(r.form) !== JSON.stringify(form)
+          || JSON.stringify(sortedItems(r.items))
+            !== JSON.stringify(sortedItems(edit.items))
         if (changed) {
+          r.form = form
+          r.items = [...edit.items]
+          r.defs = { ...edit.defs }
+          r.cnt = sum(r.items)
+          r.upd = fakeNow()
           r.formRevision = (r.formRevision || 1) + 1
           r.status = 'draft'
           if (r.hasPreview) {
@@ -3187,39 +3228,25 @@
       }
 
       function createOrUpdateDraft() {
-        const ids = [...S.sel]
+        const ids = sortedItems(S.sel)
         if (S.flow && S.flow.id) {
-          const r = rep(S.flow.id)
-          const oldItems = JSON.stringify(r.items)
-          const oldDefs = r.defs
+          const edit = beginEdit(S.flow.id)
+          const oldDefs = edit.defs
           const nextDefs = defaultsFor(ids, oldDefs.no)
           Object.keys(nextDefs).forEach((key) => {
-            if (r.form[key] === oldDefs[key]) r.form[key] = nextDefs[key]
+            if (edit.f[key] === oldDefs[key]) edit.f[key] = nextDefs[key]
           })
-          r.defs = nextDefs
-          r.items = ids
-          r.cnt = sum(ids)
-          if (oldItems !== JSON.stringify(ids)) {
-            r.formRevision = (r.formRevision || 1) + 1
-            r.status = 'draft'
-            if (r.hasPreview) {
-              r.stale = true
-              if (!r.staleWhy.some((w) => w.kind === 'form')) {
-                r.staleWhy.push({
-                  kind: 'form',
-                  text: '報告範圍已修改',
-                })
-              }
-            }
-          }
+          edit.defs = nextDefs
+          edit.items = ids
           S.flow.step = 2
-          return r.id
+          return edit.id
         }
         const no = `RPT-${pad6(S.nextSeq++)}`
-        const id = 'r' + (S.reports.length + 1 + Math.floor(Math.random() * 0))
+        const id = 'r' + (S.reports.length + 1)
         const r = mkReport(id, no, ids, { rest: { upd: fakeNow() } })
         S.reports.unshift(r)
         S.flow = { id, step: 2 }
+        beginEdit(id)
         return id
       }
 
@@ -3270,27 +3297,33 @@
           const r = rep(d.id)
           if (!r) return
           S.flow = { id: r.id, step: 2 }
-          S.sel = new Set(r.items)
+          S.edit = null
+          S.sel = new Set(beginEdit(r.id).items)
           S.zone = ''
         },
         newReport() {
+          S.edit = null
           S.flow = null
           S.sel = new Set()
           S.zone = ''
         },
         backSel(d, el, ev) {
+          ev && ev.preventDefault()
+          if (S.edit) {
+            const errors = collectErrors(S.edit.id)
+            if (errors.length) {
+              S.edit.shown = true
+              S.edit.touchedNo = true
+              failForm()
+              return
+            }
+          }
           const editId = S.edit && S.edit.id
           const flowId = editId || (S.flow && S.flow.id)
           S.flow = flowId ? { id: flowId, step: 2 } : null
-          if (S.edit) {
-            // 回到挑選前先保留已輸入的表單內容。
-            const r = rep(S.edit.id)
-            if (r) commitForm(r.id)
-          }
-          const r = S.flow && rep(S.flow.id)
-          if (r) S.sel = new Set(r.items)
-          S.edit = null
-          ev && ev.preventDefault()
+          // 回到挑選僅保留暫存，直到使用者明確儲存。
+          const edit = flowId && beginEdit(flowId)
+          if (edit) S.sel = new Set(edit.items)
           go('#/reports/new')
         },
         pick(d, el) {
@@ -3304,7 +3337,6 @@
         },
         toForm() {
           const id = createOrUpdateDraft()
-          S.edit = null
           go(`#/reports/${id}/form`)
         },
         openDraft(d) {
@@ -3312,17 +3344,15 @@
           S.edit = null
         },
         resetf(d) {
-          const r = rep(S.edit.id)
-          S.edit.f[d.k] = r.defs[d.k]
+          S.edit.f[d.k] = S.edit.defs[d.k]
           const inp = $(`#f-${d.k}`)
-          inp.value = r.defs[d.k]
+          inp.value = S.edit.defs[d.k]
           syncField(d.k)
           inp.focus()
         },
         resetNo() {
-          const r = rep(S.edit.id)
-          S.edit.f.no = r.defs.no
-          $('#f-no').value = r.defs.no
+          S.edit.f.no = S.edit.defs.no
+          $('#f-no').value = S.edit.defs.no
           syncField('no')
           $('#f-no').focus()
         },
@@ -3356,6 +3386,7 @@
         cancelEdit() {
           const id = S.edit.id
           S.edit = null
+          S.flow = null
           go(`#/reports/${id}`)
         },
         saveOnly() {
@@ -3523,7 +3554,13 @@
         // 保留詳情頁明確發起的同份報告挑選流程，其他離頁清除舊流程。
         if (leavingDetail && !continuingSelection) S.flow = null
         previousRoute = r
-        if (!(r.v === 'form' && S.edit && S.edit.id === r.id)) S.edit = null
+        // 同份報告的挑選／表單往返屬同一筆尚未儲存的編輯。
+        const keepEdit = S.edit && (
+          (r.v === 'form' && S.edit.id === r.id)
+          || (r.v === 'select' && S.flow && S.flow.step === 2
+            && S.flow.id === S.edit.id)
+        )
+        if (!keepEdit) S.edit = null
         S.reports.forEach((x) => (x.justDone = false))
         render({ nav: true })
       })
