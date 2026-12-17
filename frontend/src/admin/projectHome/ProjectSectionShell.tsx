@@ -37,7 +37,8 @@ const SECTIONS = [
 
 const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
   home: [],
-  members: [],
+  // ADM-R17：目前名冊 API 要求 manage；#1081 承接普通成員唯讀名冊。
+  members: ['project_member.manage'],
   // 列表允許專案成員讀取；修改與套用範本仍由各自權限把關。
   'inspection-items': [],
   // 導覽只認 project_zone.read，是 GET /projects/{id}/zones 讀取權限的子集，

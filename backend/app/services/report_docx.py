@@ -41,6 +41,7 @@ from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
 
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
 _VML = "urn:schemas-microsoft-com:vml"
+_OFFICE = "urn:schemas-microsoft-com:office:office"
 etree = import_module("lxml.etree")
 
 
@@ -279,6 +280,7 @@ def _page_field():
 def _watermarks(document):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
+    index = 0
     for section in document.sections:
         for header in (
             section.header,
@@ -288,22 +290,34 @@ def _watermarks(document):
             if id(header.part._element) in seen:
                 continue
             seen.add(id(header.part._element))
+            index += 1
             paragraph = header.add_paragraph()
             pict = OxmlElement("w:pict")
             # VML 名稱不加入全域 namespace map，避免影響其他 DOCX 工作。
 
+            shape_type = etree.SubElement(pict, f"{{{_VML}}}shapetype")
+            shape_type.set("id", "_x0000_t136")
+            shape_type.set("coordsize", "21600,21600")
+            shape_type.set(f"{{{_OFFICE}}}spt", "136")
+            shape_type.set("path", "m0,0l21600,0m0,21600l21600,21600e")
+            type_path = etree.SubElement(shape_type, f"{{{_VML}}}path")
+            type_path.set("textpathok", "t")
+            etree.SubElement(shape_type, f"{{{_VML}}}textpath").set("on", "t")
             shape = etree.SubElement(pict, f"{{{_VML}}}shape")
+            shape.set("type", "#_x0000_t136")
+            shape.set("id", f"InspectFlowPreviewWatermark{index}")
             shape.set(
                 "style",
-                "position:absolute;rotation:315;width:420pt;"
-                "height:80pt;mso-position-horizontal:center;"
-                "mso-position-vertical:center;z-index:-251654144",
+                "position:absolute;rotation:315;width:360pt;"
+                "height:60pt;mso-position-horizontal:center;"
+                "mso-position-horizontal-relative:page;"
+                "mso-position-vertical:center;"
+                "mso-position-vertical-relative:page;"
+                "z-index:-251654144",
             )
             shape.set("fillcolor", "#D9D9D9")
             shape.set("stroked", "f")
-            shape.set("path", "m 0,0 l 21600,0 21600,21600 0,21600 x e")
-            path = etree.SubElement(shape, f"{{{_VML}}}path")
-            path.set("textpathok", "t")
+            etree.SubElement(shape, f"{{{_VML}}}path").set("textpathok", "t")
             text = etree.SubElement(shape, f"{{{_VML}}}textpath")
             text.set("on", "t")
             text.set("fitshape", "t")

@@ -96,7 +96,11 @@ def _install_output_stubs(monkeypatch) -> None:
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        lambda docx, *, preview: (
+            b"%PDF-1.7\nsynthetic\n%%EOF"
+            if preview
+            else b"invalid preview flag"
+        ),
     )
 
 
@@ -287,7 +291,11 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        lambda docx, *, preview: (
+            b"%PDF-1.7\nsynthetic\n%%EOF"
+            if preview
+            else b"invalid preview flag"
+        ),
     )
 
     response = client.post(
@@ -509,7 +517,11 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        lambda docx, *, preview: (
+            b"%PDF-1.7\nsynthetic\n%%EOF"
+            if preview
+            else b"invalid preview flag"
+        ),
     )
     url = f"/api/v1/projects/{world['project'].id}/reports:generate"
     body = {"selections": _selections(world)}
@@ -688,7 +700,8 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     client = _make_client(make_client, db_session, user)
     converted: list[bytes] = []
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         converted.append(docx)
         return b"%PDF-1.7\nsynthetic\n%%EOF"
 
@@ -759,7 +772,8 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     db_session.commit()
     client = _make_client(make_client, db_session, user)
 
-    def fail_conversion(docx: bytes) -> bytes:
+    def fail_conversion(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         raise PdfConversionError("conversion")
 
     monkeypatch.setattr(
@@ -1343,7 +1357,8 @@ def test_other_writes_succeed_while_generation_converts_pdf(
     )
     seen: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         # 例外要吞下並記錄；直接 assert 會被產製流程當成失敗而掩蓋原因。
         try:
             with Session(observer) as other:
@@ -1421,7 +1436,11 @@ def test_unexpected_renderer_error_records_failed_attempt_and_audit(
         raise ValueError("private-source-text")
 
     monkeypatch.setattr(generation, "render_report", explode)
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+    )
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
         json={"selections": _selections(world)},
@@ -1467,7 +1486,11 @@ def test_xml_illegal_characters_in_source_text_are_stripped(
     world["result"].comment = "前段\x0b後段\x0c結尾"
     db_session.commit()
     client = _make_client(make_client, db_session, user)
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+    )
 
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
@@ -1554,7 +1577,8 @@ def test_generation_limits_reject_with_429_and_release_slots(
     body = {"selections": _selections(world)}
     blocked: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         try:
             blocked["user"] = same_user.post(url, json=body)
             blocked["server"] = other_user.post(url, json=body)
@@ -1590,16 +1614,25 @@ def test_generation_limits_reject_with_429_and_release_slots(
         == 2
     )
     # 名額已歸還：成功後同一使用者可再產製一次。
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+    )
     assert client.post(url, json=body).status_code == 201
 
     # 失敗路徑同樣歸還名額。
-    def boom(docx: bytes) -> bytes:
+    def boom(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         raise PdfConversionError("conversion")
 
     monkeypatch.setattr(generation, "convert_docx_to_pdf", boom)
     assert client.post(url, json=body).status_code == 503
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        lambda docx, *, preview: _PDF if preview else b"invalid preview flag",
+    )
     assert client.post(url, json=body).status_code == 201
 
 
@@ -1812,7 +1845,8 @@ def test_source_change_during_conversion_rejects_stale_output(
     result_id = world["result"].id
     changed: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         try:
             with Session(observer) as other:
                 row = other.get(result_type, result_id)
@@ -1880,7 +1914,8 @@ def test_late_worker_cannot_overwrite_recovered_attempt(
     )
     seen: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         # worker 已載入並開始轉檔；此時 lease 到期，另一個請求讀預覽而回收。
         try:
             with Session(observer) as other:
