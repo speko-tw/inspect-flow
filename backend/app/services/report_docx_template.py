@@ -1,6 +1,9 @@
 """RPT-R07：建立通用且不含客戶資料的自主檢查 DOCX 樣板。"""
 
+import hashlib
+from functools import lru_cache
 from io import BytesIO
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 from docx import Document
 from docx.oxml import OxmlElement
@@ -18,6 +21,43 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
+
+BUILTIN_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+
+
+def canonicalize_docx_package(content: bytes) -> bytes:
+    """穩定 DOCX ZIP metadata，供內建樣板以內容而非名稱識別。"""
+    source = ZipFile(BytesIO(content))
+    output = BytesIO()
+    with source, ZipFile(output, "w", compression=ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            stable_entry = ZipInfo(
+                entry.filename, date_time=BUILTIN_TEMPLATE_ZIP_TIMESTAMP
+            )
+            stable_entry.compress_type = entry.compress_type
+            stable_entry.create_system = entry.create_system
+            stable_entry.external_attr = entry.external_attr
+            stable_entry.internal_attr = entry.internal_attr
+            stable_entry.comment = entry.comment
+            target.writestr(stable_entry, source.read(entry.filename))
+    return output.getvalue()
+
+
+@lru_cache(maxsize=1)
+def builtin_template_sha256() -> str:
+    """回傳預設內建樣板穩定封裝後的內容摘要。"""
+    return hashlib.sha256(
+        canonicalize_docx_package(build_mvp_template())
+    ).hexdigest()
+
+
+def is_builtin_mvp_template(content: bytes) -> bool:
+    """只依完整正規化內容辨識預設內建樣板。"""
+    try:
+        canonical = canonicalize_docx_package(content)
+    except (BadZipFile, EOFError, OSError, ValueError):
+        return False
+    return hashlib.sha256(canonical).hexdigest() == builtin_template_sha256()
 
 
 def build_mvp_template(

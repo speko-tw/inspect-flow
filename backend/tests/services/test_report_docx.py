@@ -1,6 +1,8 @@
 """RPT-AC03／07／15：固定資料、合成模板與照片的純 DOCX 驗收。"""
 
 import re
+import shutil
+import subprocess
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
@@ -16,8 +18,15 @@ from docx.shared import Cm, Pt
 from PIL import Image
 
 from app.report_template_syntax import parse_template
-from app.services.report_docx import ReportRenderError, render_report_docx
+from app.services.report_docx import (
+    ReportRenderError,
+    _estimated_photo_row_height_pt,
+    _photo_caption_fragments,
+    render_report_docx,
+)
 from app.services.report_docx_template import build_mvp_template
+from app.services.report_layout import PHOTO_FRAGMENT_ROW_CAPACITY_PT
+from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
 from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
 
 
@@ -413,6 +422,54 @@ def test_untrusted_mapping_rejected(world):
     )
     with pytest.raises(ReportRenderError, match="TEMPLATE_MAPPING_MISMATCH"):
         render_report_docx(model, photo_bytes=images, template_docx=template)
+
+
+@pytest.mark.parametrize(
+    ("keep_identifier", "builtin_opt_in"),
+    [(True, False), (False, False), (True, True)],
+)
+def test_modified_builtin_clone_uses_generic_template_renderer(
+    world, keep_identifier, builtin_opt_in
+):
+    model, images = world
+    document = Document(BytesIO(build_mvp_template()))
+    document.add_paragraph("DEMO 自訂版面註記")
+    if not keep_identifier:
+        document.core_properties.identifier = ""
+    template = _save(document)
+    model["template_version"]["mapping"] = _mapping(template)
+
+    raw = render_report_docx(
+        model,
+        photo_bytes=images,
+        template_docx=template,
+        builtin_template=builtin_opt_in,
+    )
+
+    assert "DEMO 自訂版面註記" in _texts(raw)
+
+
+def test_explicit_stock_template_is_generic_unless_trusted_opt_in(world):
+    model, images = world
+    template = build_mvp_template()
+    model["template_version"]["mapping"] = _mapping(template)
+    model["report"]["text_fields"] = {"form.report.workflow": "施工完成"}
+
+    generic = _texts(
+        render_report_docx(model, photo_bytes=images, template_docx=template)
+    )
+    native = _texts(
+        render_report_docx(
+            model,
+            photo_bytes=images,
+            template_docx=template,
+            builtin_template=True,
+        )
+    )
+
+    assert "施工完成" in generic
+    assert "■施工完成" not in generic
+    assert "■施工完成" in native
 
 
 @pytest.mark.parametrize("failure", ["missing", "hash", "corrupt"])
@@ -954,6 +1011,29 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     assert photo_title.paragraph_format.page_break_before
 
 
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        ("施工完成", "■施工完成"),
+        ("施工後", "■施工完成"),
+        ("非施工完成", "□施工完成"),
+    ],
+)
+def test_workflow_uses_exact_canonical_option(world, workflow, expected):
+    model, images = world
+    model["report"]["text_fields"] = {"form.report.workflow": workflow}
+    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    workflow_cell = next(
+        row.cells[1]
+        for row in output.tables[0].rows
+        if row.cells[0].text == "施工流程"
+    )
+
+    assert "施工前" in workflow_cell.text
+    assert "施工中" in workflow_cell.text
+    assert expected in workflow_cell.text
+
+
 def test_photo_failure_result_has_triangle_and_bold_label(world):
     model, images = world
     photo = deepcopy(model["inspection_items"][0]["photos"][0])
@@ -978,21 +1058,21 @@ def test_photo_failure_result_has_triangle_and_bold_label(world):
     assert fail_run.bold
 
 
-def test_long_photo_note_gets_titled_continuation_batch(world):
+def test_photo_batching_preserves_original_three_two_one_rows(world):
     model, images = world
     item = model["inspection_items"][0]
-    short_photos = deepcopy(item["photos"])
+    photos = deepcopy(item["photos"])
     long_note = "DEMO 長註記：" + "施工狀況需完整保留，不得截斷。" * 9
     for index in range(4):
         photo = deepcopy(item["photos"][0])
         photo.update(
-            id=f"long-note-photo-{index}",
+            id=f"batch-photo-{index}",
             is_overview=False,
             point_ids=["point-1"],
-            caption=long_note if index == 3 else f"DEMO 註記 {index}",
+            caption=(long_note if index == 3 else f"DEMO 註記 {index}"),
         )
-        short_photos.append(photo)
-    item["photos"] = short_photos
+        photos.append(photo)
+    item["photos"] = photos
 
     raw = render_report_docx(model, photo_bytes=images)
     output = Document(BytesIO(raw))
@@ -1013,6 +1093,120 @@ def test_long_photo_note_gets_titled_continuation_batch(world):
         for paragraph in output.paragraphs
         if paragraph.text == "查驗照片頁"
     )
+
+
+def test_404_character_photo_note_gets_titled_continuations(world):
+    model, images = world
+    item = model["inspection_items"][0]
+    long_note = ("DEMO施工現況\n" * 44) + "DEMO施工現況"
+    assert len(long_note) == 404
+    assert len(long_note.splitlines()) == 45
+    photo = deepcopy(item["photos"][0])
+    photo.update(
+        id="long-note-photo",
+        is_overview=False,
+        point_ids=["point-1"],
+        caption=long_note,
+    )
+    item["photos"] = [photo]
+    render_input = deepcopy(model)
+
+    raw = render_report_docx(model, photo_bytes=images)
+    output = Document(BytesIO(raw))
+    text = _texts(raw)
+    photo_tables = [
+        table
+        for table in output.tables
+        if any(row._tr.xpath(".//a:blip") for row in table.rows)
+        or any("註記續" in row.cells[0].text for row in table.rows)
+    ]
+
+    assert len(photo_tables) == 3
+    assert text.count("查驗照片頁") == len(photo_tables)
+    assert "查驗照片頁（續）" not in text
+    assert "（續）" in text
+    assert text.count("DEMO施工現況") == 45
+    assert text.count("照片 1（註記續）") == 2
+    assert model == render_input
+    assert all(table.rows for table in photo_tables)
+    assert all(
+        paragraph.paragraph_format.page_break_before
+        for paragraph in output.paragraphs
+        if paragraph.text == "查驗照片頁"
+    )
+
+
+def test_photo_caption_fragments_preserve_unique_line_order():
+    note = "\n".join(f"D{index:02d}X施工現況" for index in range(45))
+    fragments = _photo_caption_fragments(note)
+
+    assert len(fragments) > 1
+    assert "".join(fragments) == note
+    assert all(
+        _estimated_photo_row_height_pt(fragment)
+        <= PHOTO_FRAGMENT_ROW_CAPACITY_PT
+        for fragment in fragments
+    )
+
+
+def test_long_photo_note_pdf_has_titled_pages_and_complete_caption(
+    world, tmp_path
+):
+    if not shutil.which("pdfinfo") or not shutil.which("pdftotext"):
+        pytest.skip("PDF text inspection tools are unavailable")
+    model, images = world
+    long_note = ("DEMO施工現況\n" * 44) + "DEMO施工現況"
+    photo = deepcopy(model["inspection_items"][0]["photos"][0])
+    photo.update(
+        id="pdf-long-note-photo",
+        is_overview=False,
+        point_ids=["point-1"],
+        caption=long_note,
+    )
+    model["inspection_items"][0]["photos"] = [photo]
+    raw = render_report_docx(model, photo_bytes=images)
+    try:
+        pdf = convert_docx_to_pdf(
+            raw,
+            preview=True,
+            temporary_root=tmp_path,
+        )
+    except PdfConversionError as exc:
+        if exc.reason == "unavailable":
+            pytest.skip("LibreOffice is unavailable")
+        raise
+    pdf_path = tmp_path / "long-photo-note.pdf"
+    pdf_path.write_bytes(pdf)
+    info = subprocess.run(
+        ["pdfinfo", str(pdf_path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    text = subprocess.run(
+        ["pdftotext", "-layout", str(pdf_path), "-"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    page_match = re.search(r"^Pages:\s+(\d+)$", info, re.MULTILINE)
+    assert page_match is not None
+    pages = int(page_match.group(1))
+    page_texts = [page for page in text.split("\f") if page.strip()]
+
+    assert pages == len(page_texts)
+    photo_pages = [page for page in page_texts if "查驗照片頁" in page]
+    assert len(photo_pages) >= 2
+    assert pages == len(photo_pages) + 1
+    assert any("自主檢查表" in page for page in page_texts)
+    assert all(
+        "查驗照片頁" in page and "項目：" in page for page in photo_pages
+    )
+    assert all("照片 1" in page for page in photo_pages)
+    assert all("本項共 1 張" in page for page in photo_pages)
+    normalized_pages = [re.sub(r"\s+", "", page) for page in photo_pages]
+    assert all("DEMO施工現況" in page for page in normalized_pages)
+    assert re.sub(r"\s+", "", text).count("DEMO施工現況") == 45
 
 
 def test_builtin_item_numbers_keep_snapshot_sequence_without_renumbering(

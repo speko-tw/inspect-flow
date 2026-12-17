@@ -2,8 +2,10 @@
 
 import hashlib
 import io
+import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -205,6 +207,23 @@ def test_office_label_uses_capture_time_and_upload_fallback():
     assert _resolved_fields(legacy_source, default_layer(), "Asia/Taipei")[
         -1
     ] == ("上傳時間", "2026/12/17 09:00")
+
+
+def test_frontend_photo_label_time_fixture_matches_backend():
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "frontend/src/field/evidence/fixtures/label-time-cases.json"
+    )
+    cases = json.loads(fixture.read_text(encoding="utf-8"))
+    assert cases
+    for case in cases:
+        fields = _resolved_fields(
+            case["labels"], default_layer(), case["timezone"]
+        )
+        assert fields[-1] == (
+            case["expectedTitle"],
+            case["expectedValue"],
+        ), case["name"]
 
 
 def test_missing_font_glyph_logs_codepoint_and_does_not_fail(caplog):

@@ -641,12 +641,19 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     db_session.commit()
     client = _make_client(make_client, db_session, user)
     converted: list[bytes] = []
+    builtin_modes: list[bool] = []
+    render = generation.render_report
+
+    def render_selected_template(view_model, **kwargs):
+        builtin_modes.append(kwargs["builtin_template"])
+        return render(view_model, **kwargs)
 
     def convert(docx: bytes, *, preview: bool) -> bytes:
         assert preview is True
         converted.append(docx)
         return b"%PDF-1.7\nsynthetic\n%%EOF"
 
+    monkeypatch.setattr(generation, "render_report", render_selected_template)
     monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
@@ -654,6 +661,7 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     )
 
     assert response.status_code == 201, response.text
+    assert builtin_modes == [True]
     data = response.json()
     docx_response = client.get(data["downloads"]["docx"])
     pdf_response = client.get(data["downloads"]["pdf"])

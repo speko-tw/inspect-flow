@@ -516,6 +516,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         )
     )
     assert project is not None and snapshot is not None
+    replacement_uploaded_at = utc_now()
     source = build_label_source(
         source_kind="correction",
         project_name=project.name,
@@ -523,8 +524,8 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
         uploader_name=uploader_label_name(user),
-        uploaded_at=utc_now(),
-        captured_at=photo.captured_at,
+        uploaded_at=replacement_uploaded_at,
+        captured_at=raw["captured_at"],
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。
     layer = deepcopy(photo.label_layer)

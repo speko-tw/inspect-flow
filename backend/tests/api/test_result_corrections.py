@@ -1078,6 +1078,64 @@ def test_replacement_capture_flag_uses_current_field_upload_time(
     )
 
 
+@pytest.mark.parametrize(
+    ("replacement_capture", "expected_title", "expected_value"),
+    [
+        (
+            "2026-12-16T23:30:00Z",
+            "拍攝時間",
+            "2026/12/17 07:30",
+        ),
+        ("", "上傳時間", "2026/12/17 09:00"),
+    ],
+)
+def test_replacement_office_labels_use_new_photo_times(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    replacement_capture,
+    expected_title,
+    expected_value,
+):
+    """FEV-R22：替換 OFFICE 標示只用本次原圖的 capture/upload 時間。"""
+    from datetime import UTC, datetime
+
+    from app.services.evidence_images import _resolved_fields
+
+    replacement_uploaded_at = datetime(2026, 12, 17, 1, tzinfo=UTC)
+    old_captured_at = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    assert photo is not None
+    photo.captured_at = old_captured_at
+    photo.label_source = {
+        **photo.label_source,
+        "captured_at": old_captured_at.isoformat().replace("+00:00", "Z"),
+        "uploaded_at": "2026-12-14T09:00:00Z",
+    }
+    db_session.commit()
+    monkeypatch.setattr(service, "utc_now", lambda: replacement_uploaded_at)
+
+    response = _replacement(
+        w,
+        capture_source="library",
+        captured_at=replacement_capture,
+    )
+
+    assert response.status_code == 200, response.text
+    labels = response.json()["labels"]
+    assert labels["captured_at"] == (replacement_capture or None)
+    assert labels["uploaded_at"] == "2026-12-17T01:00:00Z"
+    photo = db_session.get(Evidence, photo.id)
+    assert photo is not None
+    resolved = _resolved_fields(
+        photo.label_source, photo.label_layer, "Asia/Taipei"
+    )
+    assert resolved[-1] == (expected_title, expected_value)
+    assert resolved[-1][1] != "2026/12/14 16:00"
+
+
 @pytest.mark.parametrize("reason", ["deleted", "voided"])
 def test_correction_photo_lock_keeps_fev_reason(
     db_session,

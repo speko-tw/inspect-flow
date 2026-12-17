@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from hashlib import sha256
 from importlib import import_module
 from io import BytesIO
@@ -32,7 +33,10 @@ from app.report_template_syntax import (
     _container_blocks,
     parse_template,
 )
-from app.services.report_docx_template import build_mvp_template
+from app.services.report_docx_template import (
+    build_mvp_template,
+    is_builtin_mvp_template,
+)
 from app.services.report_docx_values import (
     RenderContext,
     _text,
@@ -97,9 +101,11 @@ from app.services.report_layout import (
     PHOTO_BOX_CM,
     PHOTO_CAPTION_SMALL_THRESHOLD,
     PHOTO_CELL_MARGIN_TWIPS,
+    PHOTO_CONTINUATION_ROW_MIN_CM,
     PHOTO_CUSTOM_BOX_INCHES,
     PHOTO_DETAIL_CONTENT_WIDTH_PT,
     PHOTO_DETAIL_LINE_ADVANCE_PT,
+    PHOTO_FRAGMENT_ROW_CAPACITY_PT,
     PHOTO_HEADING_BORDER_SIZE,
     PHOTO_HEADING_BORDER_SPACE_PT,
     PHOTO_PAGE_ROW_CAPACITY_PT,
@@ -215,15 +221,91 @@ def _estimated_photo_row_height_pt(note: str) -> float:
     )
 
 
+@dataclass(frozen=True)
+class _PhotoPageRow:
+    """一筆內部呈現列；續片仍指向原照片與原編號。"""
+
+    photo: dict[str, Any]
+    photo_number: int
+    caption: str
+    continuation: bool
+
+
+def _photo_caption_fragments(note: str) -> list[str]:
+    """依安全頁容量切註記字串，串接片段仍等於原文。"""
+    fragments: list[str] = []
+    current: list[str] = []
+    paragraph_widths = [3.0]
+
+    def estimated_height(widths: list[float]) -> float:
+        lines = sum(
+            max(
+                1,
+                ceil(
+                    width * FONT_PHOTO_VALUE_PT / PHOTO_DETAIL_CONTENT_WIDTH_PT
+                ),
+            )
+            for width in widths
+        )
+        return PHOTO_ROW_BASE_HEIGHT_PT + max(0, lines - 1) * (
+            PHOTO_DETAIL_LINE_ADVANCE_PT
+        )
+
+    for character in note:
+        candidate_widths = paragraph_widths.copy()
+        if character == "\n":
+            candidate_widths.append(0.0)
+        else:
+            candidate_widths[-1] += 1.0 if not character.isascii() else 0.5
+        if current and estimated_height(candidate_widths) > (
+            PHOTO_FRAGMENT_ROW_CAPACITY_PT
+        ):
+            fragments.append("".join(current))
+            current = [character]
+            paragraph_widths = [3.0]
+            if character == "\n":
+                paragraph_widths.append(0.0)
+            else:
+                paragraph_widths[-1] += 1.0 if not character.isascii() else 0.5
+        else:
+            current.append(character)
+            paragraph_widths = candidate_widths
+    if current or not fragments:
+        fragments.append("".join(current))
+    return fragments
+
+
+def _photo_page_rows(
+    photos: list[dict[str, Any]],
+    notes: list[str],
+    *,
+    first_photo_number: int,
+) -> list[_PhotoPageRow]:
+    """將超長註記拆為同照片編號的顯示列，不更改來源 View Model。"""
+    rows = []
+    for offset, (photo, note) in enumerate(zip(photos, notes, strict=True)):
+        fragments = _photo_caption_fragments(note)
+        for index, fragment in enumerate(fragments):
+            rows.append(
+                _PhotoPageRow(
+                    photo=photo,
+                    photo_number=first_photo_number + offset,
+                    caption=fragment,
+                    continuation=index > 0,
+                )
+            )
+    return rows
+
+
 def _photo_page_batches(
-    photos: list[dict[str, Any]], notes: list[str]
-) -> list[list[dict[str, Any]]]:
-    """每頁最多三張，並把估算超出剩餘頁高的列移至標題續頁。"""
-    batches: list[list[dict[str, Any]]] = []
-    batch: list[dict[str, Any]] = []
+    rows: list[_PhotoPageRow],
+) -> list[list[_PhotoPageRow]]:
+    """每頁最多三列，並將註記續片放在有標題的頁面。"""
+    batches: list[list[_PhotoPageRow]] = []
+    batch: list[_PhotoPageRow] = []
     used_height = 0.0
-    for photo, note in zip(photos, notes, strict=True):
-        row_height = _estimated_photo_row_height_pt(note)
+    for row in rows:
+        row_height = _estimated_photo_row_height_pt(row.caption)
         if batch and (
             len(batch) >= PHOTO_ROWS_PER_PAGE
             or used_height + row_height > PHOTO_PAGE_ROW_CAPACITY_PT
@@ -231,7 +313,7 @@ def _photo_page_batches(
             batches.append(batch)
             batch = []
             used_height = 0.0
-        batch.append(photo)
+        batch.append(row)
         used_height += row_height
     if batch:
         batches.append(batch)
@@ -726,9 +808,16 @@ def _render_builtin_report(
             cursor += 1
         put(cursor, 0, "施工流程", "")
         workflow = values.get("施工流程", "")
-        choices = ("施工前", "施工中", "施工後")
+        selected_workflow = {
+            "施工前": "施工前",
+            "施工中": "施工中",
+            "施工完成": "施工完成",
+            "施工後": "施工完成",
+        }.get(workflow, "")
+        choices = ("施工前", "施工中", "施工完成")
         line = "　".join(
-            ("■" if choice in workflow else "□") + choice for choice in choices
+            ("■" if choice == selected_workflow else "□") + choice
+            for choice in choices
         )
         put(cursor, 1, "", line, merge=True)
         for row in table.rows:
@@ -1138,7 +1227,13 @@ def _render_builtin_report(
             )
             for photo in photos_for_item
         ]
-        photo_batches = _photo_page_batches(photos_for_item, photo_notes)
+        photo_rows = _photo_page_rows(
+            photos_for_item,
+            photo_notes,
+            first_photo_number=photo_number + 1,
+        )
+        photo_number += len(photos_for_item)
+        photo_batches = _photo_page_batches(photo_rows)
         for batch_index, batch in enumerate(photo_batches):
             photo_item_context = RenderContext(model, item)
             photo_title = document.add_paragraph(style="IFTitle")
@@ -1176,12 +1271,70 @@ def _render_builtin_report(
             table = document.add_table(rows=0, cols=2)
             set_table_widths(table, PHOTO_WIDTHS_CM)
             set_table_borders(table)
-            for photo in batch:
-                photo_number += 1
+            for page_row in batch:
+                photo = page_row.photo
+                photo_number = page_row.photo_number
                 row = table.add_row()
                 mark_cant_split(row)
-                set_row_min_height(row, PHOTO_ROW_MIN_CM)
+                set_row_min_height(
+                    row,
+                    (
+                        PHOTO_CONTINUATION_ROW_MIN_CM
+                        if page_row.continuation
+                        else PHOTO_ROW_MIN_CM
+                    ),
+                )
                 cells = row.cells
+                if page_row.continuation:
+                    cell = cells[0].merge(cells[1])
+                    set_cell_margins(
+                        cell,
+                        top=PHOTO_CELL_MARGIN_TWIPS,
+                        start=PHOTO_CELL_MARGIN_TWIPS,
+                        bottom=PHOTO_CELL_MARGIN_TWIPS,
+                        end=PHOTO_CELL_MARGIN_TWIPS,
+                    )
+                    cell.text = ""
+                    heading = cell.paragraphs[0]
+                    heading.paragraph_format.keep_together = True
+                    heading.paragraph_format.space_before = Pt(
+                        PARAGRAPH_ZERO_SPACE_PT
+                    )
+                    heading.paragraph_format.space_after = Pt(
+                        PHOTO_TITLE_SPACE_AFTER_PT
+                    )
+                    heading.paragraph_format.line_spacing = (
+                        PHOTO_PARAGRAPH_LINE_SPACING
+                    )
+                    set_paragraph_shading(heading, PHOTO_TITLE_BACKGROUND)
+                    title_run = heading.add_run(
+                        f"照片 {photo_number}（註記續）"
+                    )
+                    set_font(title_run, size=FONT_PHOTO_TITLE_PT, bold=True)
+                    paragraph = cell.add_paragraph()
+                    paragraph.paragraph_format.keep_together = True
+                    paragraph.paragraph_format.space_before = Pt(
+                        PARAGRAPH_ZERO_SPACE_PT
+                    )
+                    paragraph.paragraph_format.space_after = Pt(
+                        PARAGRAPH_ZERO_SPACE_PT
+                    )
+                    paragraph.paragraph_format.line_spacing = (
+                        PHOTO_PARAGRAPH_LINE_SPACING
+                    )
+                    label_run = paragraph.add_run("註記：")
+                    set_font(
+                        label_run,
+                        size=FONT_PHOTO_LABEL_PT,
+                        bold=True,
+                        color=MUTED,
+                    )
+                    value_run = paragraph.add_run(page_row.caption)
+                    set_font(
+                        value_run,
+                        size=FONT_PHOTO_VALUE_PT,
+                    )
+                    continue
                 for cell in cells:
                     set_cell_margins(
                         cell,
@@ -1277,9 +1430,7 @@ def _render_builtin_report(
                     (time_label, timestamp),
                     (
                         "註記",
-                        field_value(
-                            "evidence.note", photo_context, preview=preview
-                        ),
+                        page_row.caption,
                     ),
                     ("結果", result_text),
                 ]
@@ -1397,13 +1548,15 @@ def render_report_docx(
     *,
     photo_bytes: Mapping[str, bytes],
     template_docx: bytes | None = None,
+    builtin_template: bool = False,
     preview: bool = True,
 ) -> bytes:
-    """以唯一固定資料輸入與其 hash 定址照片產生 DOCX，不讀 DB 或檔案。
+    """以固定 View Model 與 hash 定址照片產生 DOCX，不讀 DB 或檔案。
 
     photo_bytes 是呼叫端從同份快照擷取的位元組，以 office_sha256 為鍵，
     不是 Storage callback。preview 只控制產物標記，不變更資料快照。
     未提供 template_docx 時使用通用 MVP；自訂樣板必須附 T4 mapping。
+    只有可信產製 caller 可要求內建版面，且仍需通過內容摘要比對。
     所有照片先通過 B2，失敗只回傳具問題 ID 的錯誤，T2 負責狀態／重試。
     """
     model = deepcopy(dict(view_model))
@@ -1414,6 +1567,7 @@ def render_report_docx(
     context = RenderContext(model)
     _check_photos(context, photo_bytes)
     custom = template_docx is not None
+    native_builtin = template_docx is None
     if template_docx is None:
         pages = model.get("report", {}).get("optional_pages", [])
         template_docx = build_mvp_template(
@@ -1443,10 +1597,10 @@ def render_report_docx(
         ):
             raise ReportRenderError("TEMPLATE_MAPPING_MISMATCH")
     source_document = Document(BytesIO(template_docx))
-    if (
-        source_document.core_properties.identifier
-        == "inspectflow:report-mvp:v2"
-    ):
+    native_builtin = native_builtin or (
+        builtin_template and is_builtin_mvp_template(template_docx)
+    )
+    if native_builtin:
         document = _render_builtin_report(model, photo_bytes, preview=preview)
     else:
         document = source_document

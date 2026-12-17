@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from io import BytesIO
 from uuid import UUID, uuid4
-from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
+from zipfile import BadZipFile
 
 from sqlalchemy import event, select, text, update
 from sqlalchemy.orm import Session, defer
@@ -34,7 +34,12 @@ from app.services.audit import (
     record_audit_event,
     register_audit_event,
 )
-from app.services.report_docx_template import build_mvp_template
+from app.services.report_docx_template import (
+    BUILTIN_TEMPLATE_ZIP_TIMESTAMP,
+    build_mvp_template,
+    canonicalize_docx_package,
+    is_builtin_mvp_template,
+)
 from app.services.report_generation_limits import (
     RETRY_AFTER_SECONDS,
     GenerationBusyError,
@@ -71,7 +76,7 @@ from app.storage import Storage
 logger = logging.getLogger(__name__)
 
 _DEMO_TEMPLATE_NAME = "InspectFlow R2 demonstration"
-_DEMO_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+_DEMO_TEMPLATE_ZIP_TIMESTAMP = BUILTIN_TEMPLATE_ZIP_TIMESTAMP
 _CLEANUP_KEY = "report_generation_storage_cleanup"
 _SAFE_ERROR_CODES = frozenset(
     {
@@ -92,20 +97,7 @@ _SAFE_ERROR_CODES = frozenset(
 
 def _canonicalize_demo_template(content: bytes) -> bytes:
     """穩定 ZIP metadata，讓生成樣板的內容身份跨請求與程序一致。"""
-    source = ZipFile(BytesIO(content))
-    output = BytesIO()
-    with source, ZipFile(output, "w", compression=ZIP_DEFLATED) as target:
-        for entry in source.infolist():
-            stable_entry = ZipInfo(
-                entry.filename, date_time=_DEMO_TEMPLATE_ZIP_TIMESTAMP
-            )
-            stable_entry.compress_type = entry.compress_type
-            stable_entry.create_system = entry.create_system
-            stable_entry.external_attr = entry.external_attr
-            stable_entry.internal_attr = entry.internal_attr
-            stable_entry.comment = entry.comment
-            target.writestr(stable_entry, source.read(entry.filename))
-    return output.getvalue()
+    return canonicalize_docx_package(content)
 
 
 @lru_cache(maxsize=1)
@@ -113,7 +105,7 @@ def _demo_template_content() -> bytes:
     """首次需要時由合成欄位 builder 產生並快取內建樣板。"""
     # RPT-R07：樣板以程式生成，讓審查保留可讀文字 diff 與可重現來源；
     # 不提交 DOCX binary，也不包含真實公司、人員、業主或客戶資料。
-    return _canonicalize_demo_template(build_mvp_template())
+    return canonicalize_docx_package(build_mvp_template())
 
 
 class ReportGenerationError(RuntimeError):
@@ -742,6 +734,7 @@ def _generate_in_slot(
             view_model,
             photo_bytes=photo_bytes,
             template_docx=template_docx,
+            builtin_template=is_builtin_mvp_template(template_docx),
         )
         pdf = convert_docx_to_pdf(docx, preview=True)
         docx_key = storage.save(BytesIO(docx))
