@@ -67,7 +67,9 @@ def integrity_error_code(exc: IntegrityError) -> ErrorCode | None:
 
 
 def management_api_error(exc: Exception) -> APIError | None:
-    """將已知管理資料衝突轉為 API 錯誤，保留未知資料庫錯誤。"""
+    """轉譯已知管理錯誤，不回傳拒絕原因或暴露未知資料庫錯誤。"""
+    if isinstance(exc, PermissionError):
+        return APIError(ErrorCode.PERMISSION_DENIED, 403)
     if not isinstance(exc, IntegrityError):
         return None
     code = integrity_error_code(exc)

@@ -16,6 +16,7 @@ const CURRENT_USER = {
   name_en: 'Test User',
   name_zh: '測試使用者',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: false,
   has_field_access: true,

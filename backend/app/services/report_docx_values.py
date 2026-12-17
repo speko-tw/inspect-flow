@@ -177,6 +177,10 @@ def _standard(point: Mapping[str, Any]) -> str:
     else:
         symbol = {"<=": "≤", ">=": "≥", "=": "="}.get(condition, "")
         value = f"{symbol} {numeric.get('value', '')}".strip()
+        # 「＝ 標準值 ± 誤差」的誤差存在 tolerance；與畫面格式一致，不得印丟。
+        tolerance = numeric.get("tolerance")
+        if tolerance not in (None, ""):
+            value = f"{value} ± {tolerance}"
     return f"{value} {unit}".strip()
 
 

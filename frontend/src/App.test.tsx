@@ -86,7 +86,7 @@ describe('App routing', () => {
     })
 
     expect(
-      await screen.findByRole('heading', { name: '人員' }),
+      await screen.findByRole('heading', { name: '人員與公司' }),
     ).toBeInTheDocument()
     expect(
       await screen.findByText(`InspectFlow v${__INSPECTFLOW_VERSION__}`),

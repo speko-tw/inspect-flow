@@ -6,7 +6,7 @@ export type RoutePermission =
   | 'public'
   | 'authenticated'
   | 'admin-only'
-  | 'admin-or-account-delegate'
+  | 'people-management'
   | 'project-list-access'
   | 'dashboard-access'
   | 'project-create-access'
@@ -83,22 +83,22 @@ export const ROUTES = {
   adminIndex: {
     path: '/accounts',
     title: PAGE_TITLES.account,
-    permission: 'admin-or-account-delegate',
+    permission: 'people-management',
   },
   adminAccountNew: {
     path: '/accounts/new',
     title: PAGE_TITLES.personNew,
-    permission: 'admin-only',
+    permission: 'people-management',
   },
   adminPeople: {
     path: '/accounts/:personId?',
     title: PAGE_TITLES.account,
-    permission: 'admin-or-account-delegate',
+    permission: 'people-management',
   },
   adminCompanies: {
     path: '/companies',
     title: PAGE_TITLES.company,
-    permission: 'admin-only',
+    permission: 'people-management',
   },
   adminRoles: {
     path: '/roles',
@@ -109,12 +109,12 @@ export const ROUTES = {
   adminCompanyNew: {
     path: '/companies/new',
     title: '新增公司',
-    permission: 'admin-only',
+    permission: 'people-management',
   },
   adminCompanyDetail: {
     path: '/companies/:companyId',
     title: '公司詳情',
-    permission: 'admin-only',
+    permission: 'people-management',
   },
   adminRoleNew: {
     path: '/roles/new',
@@ -315,6 +315,11 @@ export const ROUTES = {
 /** 路由權限判斷需要的使用者存取摘要。 */
 export type RouteAccessUser = {
   is_admin: boolean
+  management_rights?: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
   can_inspect_tasks?: boolean
   can_create_project?: boolean
   can_manage_project_planning_or_members?: boolean
@@ -323,6 +328,13 @@ export type RouteAccessUser = {
   can_manage_template_library?: boolean
   delegated_modules?: readonly string[]
   module_permissions?: readonly string[]
+}
+
+/** Admin 或持有 P2 people 管理權的人可管理人員與公司。 */
+export function canManagePeople(
+  user: Pick<RouteAccessUser, 'is_admin' | 'management_rights'>,
+): boolean {
+  return user.is_admin || user.management_rights?.people === true
 }
 
 /** 依路由宣告的權限類別判斷是否可進入；資料 API 仍是最終授權。 */
@@ -337,8 +349,8 @@ export function canAccessRoute(
       return true
     case 'admin-only':
       return user.is_admin
-    case 'admin-or-account-delegate':
-      return user.is_admin || (user.delegated_modules?.length ?? 0) > 0
+    case 'people-management':
+      return canManagePeople(user)
     case 'project-list-access':
       return Boolean(
         user.is_admin || user.has_project_access || user.can_create_project,

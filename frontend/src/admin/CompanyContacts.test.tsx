@@ -181,6 +181,37 @@ it('後端回報某一列欄位錯誤時，指到該列並保留草稿', async (
   expect(names[1]).toHaveValue('乙')
 })
 
+it('後端要求主要窗口時，錯誤聚焦到主要窗口群組', async () => {
+  const user = userEvent.setup()
+  stubRoutes({
+    'GET /companies/demo/contacts': Response.json({ items: [] }),
+    'PUT /companies/demo/contacts': Response.json(
+      {
+        error: {
+          code: 'request.validation_failed',
+          fields: [{ path: '/contacts', code: 'field.invalid' }],
+        },
+      },
+      { status: 422 },
+    ),
+  })
+  mount()
+  await user.click(await screen.findByRole('button', { name: '新增聯絡窗口' }))
+  const form = screen.getByRole('form', { name: '修改聯絡窗口' })
+  await user.type(within(form).getAllByLabelText(/^姓名/)[0], '甲')
+  await user.type(within(form).getAllByLabelText(/^手機/)[0], '0900-000-001')
+  await user.click(within(form).getByRole('button', { name: '儲存聯絡窗口' }))
+
+  expect(
+    (await within(form).findAllByText('請選出一位主要窗口。')).length,
+  ).toBeGreaterThan(0)
+  await waitFor(() =>
+    expect(
+      within(form).getByRole('radiogroup', { name: '主要窗口' }),
+    ).toHaveFocus(),
+  )
+})
+
 it('移除主要窗口後由下一位有資料的窗口接任', async () => {
   const user = userEvent.setup()
   const fetcher = stubRoutes({

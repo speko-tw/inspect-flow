@@ -66,8 +66,16 @@ export interface InspectionTask {
   cancelled_from: 'PENDING' | 'IN_PROGRESS' | null
   started_by: string | null
   completed_by: string | null
-  started_by_user?: { id: string; name_zh: string | null } | null
-  completed_by_user?: { id: string; name_zh: string | null } | null
+  started_by_user?: {
+    id: string
+    name_zh: string | null
+    name_source?: 'event_time' | 'pre_deletion_last_known_name'
+  } | null
+  completed_by_user?: {
+    id: string
+    name_zh: string | null
+    name_source?: 'event_time' | 'pre_deletion_last_known_name' | null
+  } | null
   dispatched_at: string | null
   created_at: string
   updated_at: string

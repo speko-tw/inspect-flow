@@ -40,6 +40,74 @@ async function settleInitial(
 }
 
 describe('useCursorList race conditions', () => {
+  it('keeps server counts instead of deriving totals from each page length', async () => {
+    const counts = { all: 243, active: 102, inactive: 121, deleted: 20 }
+    let calls = 0
+    const fetchPage = vi.fn(async (params: ListPageOptions) => {
+      if (calls > 0) expect(params.cursor).toBe('cursor-2')
+      calls += 1
+      return {
+        items: [{ id: calls === 1 ? 'first' : 'second' }],
+        next_cursor: calls === 1 ? 'cursor-2' : null,
+        counts,
+      }
+    })
+    const getErrorMessage = vi.fn(() => '載入失敗')
+    const view = renderHook(() => useCursorList(fetchPage, getErrorMessage))
+
+    await waitFor(() =>
+      expect(view.result.current.pageResponse?.counts).toEqual(counts),
+    )
+    expect(view.result.current.items).toHaveLength(1)
+    await act(async () => view.result.current.loadMore())
+
+    expect(view.result.current.items).toHaveLength(2)
+    expect(view.result.current.pageResponse?.counts).toEqual(counts)
+  })
+
+  it('clears counts with rows when a new query response key starts loading', async () => {
+    type CountPage = Page<Row> & {
+      counts: {
+        all: number
+        active: number
+        inactive: number
+        deleted: number
+      }
+    }
+    const first = deferred<CountPage>()
+    const second = deferred<CountPage>()
+    let call = 0
+    const fetchPage = vi.fn(() => [first.promise, second.promise][call++])
+    const getErrorMessage = vi.fn(() => '載入失敗')
+    const view = renderHook(() => useCursorList(fetchPage, getErrorMessage))
+
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(1))
+    await act(async () =>
+      first.resolve({
+        items: [{ id: 'old' }],
+        next_cursor: null,
+        counts: { all: 50, active: 20, inactive: 25, deleted: 5 },
+      }),
+    )
+    expect(view.result.current.pageResponse?.counts.all).toBe(50)
+
+    let search!: Promise<void>
+    act(() => {
+      search = view.result.current.search('new')
+    })
+    expect(view.result.current.items).toEqual([])
+    expect(view.result.current.pageResponse).toBeNull()
+    await act(async () => {
+      second.resolve({
+        items: [{ id: 'new' }],
+        next_cursor: null,
+        counts: { all: 12, active: 4, inactive: 7, deleted: 1 },
+      })
+      await search
+    })
+    expect(view.result.current.pageResponse?.counts.all).toBe(12)
+  })
+
   it('reads initialQuery only from the first render', async () => {
     const gate = deferred<Page<Row>>()
     const calls: ListPageOptions[] = []

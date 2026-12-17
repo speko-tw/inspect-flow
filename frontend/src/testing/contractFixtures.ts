@@ -22,6 +22,11 @@ export function currentUserFixture(
     name_en: null,
     name_zh: '示範使用者',
     is_admin: false,
+    management_rights: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     is_system: false,
     must_change_password: false,
     has_office_access: false,
@@ -54,11 +59,6 @@ export function currentUserFixture(
     line_id: null,
     wechat_id: null,
     responsibilities: null,
-    management_rights: {
-      people: false,
-      all_projects: false,
-      templates: false,
-    },
     management_grants: {
       people: false,
       all_projects: false,

@@ -658,6 +658,79 @@ def test_people_manager_cannot_reset_or_grant_privileged_rights(
     )
 
 
+def test_people_manager_batch_reactivation_is_denied_before_any_write(
+    db_session, make_client
+):
+    """重新啟用僅限 Admin：人員管理者的批次啟用回 403，不是 500。"""
+    _admin(db_session)
+    manager = create_user(
+        db_session,
+        username="p2batchmanager",
+        email="batchmanager@demo.example",
+        name_zh="批次管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username="p2batchtarget",
+        email="batchtarget@demo.example",
+        name_zh="已停用人員",
+        is_external_collaborator=False,
+    )
+    target.is_active = False
+    db_session.commit()
+    client = _client(manager, db_session, make_client)
+
+    response = client.post(
+        "/api/v1/users:batch-active-status",
+        json={
+            "user_ids": [str(target.id)],
+            "is_active": True,
+            "restore": [
+                {
+                    "user_id": str(target.id),
+                    "restore": {
+                        "permission_codes": [],
+                        "delegated_modules": [],
+                        "project_ids": [],
+                        "task_ids": [],
+                    },
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "permission.denied"
+    db_session.expire_all()
+    assert db_session.get(User, target.id).is_active is False
+
+
+def test_single_deactivation_cannot_target_self(db_session, make_client):
+    """單筆停用與批次、刪除一致：不可停用自己（ADM-R13、#414）。"""
+    _admin(db_session)
+    manager = create_user(
+        db_session,
+        username="p2selfmanager",
+        email="selfmanager@demo.example",
+        name_zh="自停管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    db_session.commit()
+    client = _client(manager, db_session, make_client)
+
+    response = client.put(
+        f"/api/v1/users/{manager.id}/active", json={"is_active": False}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "request.validation_failed"
+    db_session.expire_all()
+    assert db_session.get(User, manager.id).is_active is True
+
+
 def test_user_list_counts_ignore_status_filter_and_page(
     db_session, make_client
 ):

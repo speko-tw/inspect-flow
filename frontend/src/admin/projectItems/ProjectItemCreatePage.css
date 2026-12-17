@@ -1,0 +1,65 @@
+.project-item-create {
+  display: grid;
+  gap: 14px;
+}
+.project-item-create__fieldset {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.project-item-create__title {
+  display: grid;
+  gap: 6px;
+  max-width: 760px;
+}
+.project-item-create__title label {
+  font-weight: 700;
+}
+.project-item-create__title input {
+  min-height: 48px;
+  padding: 0 12px;
+}
+.project-item-create__notice {
+  padding: 12px 14px;
+  border: 1px solid var(--color-status-warning-border, #765000);
+  border-radius: 8px;
+  background: var(--color-status-warning-bg, #fff3cf);
+  color: var(--color-status-warning, #765000);
+}
+.project-item-create__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+}
+.project-item-create__draft-status {
+  margin: 0;
+}
+.project-item-create__footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.project-item-create__body {
+  display: grid;
+  gap: 14px;
+}
+/* 按鈕尺寸、圓角與主要鈕樣式沿用全站（UDS-R28）：主要 48、其餘 44。 */
+.project-item-create__footer a.btn {
+  text-decoration: none;
+}
+@media (max-width: 700px) {
+  .project-item-create__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .project-item-create__footer > div {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

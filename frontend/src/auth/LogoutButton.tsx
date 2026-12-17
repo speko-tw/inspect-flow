@@ -9,6 +9,7 @@ import { Notice } from '../ui/Notice'
 import { useState } from 'react'
 
 import { outageErrorMessage } from '../http'
+import { clearProjectItemDrafts } from '../shared/projectItemDraftStorage'
 import { logout } from './api'
 import { useCurrentUser } from './useCurrentUser'
 import { NAV_LABELS } from '../layout/navigationLabels'
@@ -34,6 +35,11 @@ export default function LogoutButton({
     onErrorChange?.(null)
     try {
       await logout()
+      try {
+        clearProjectItemDrafts()
+      } catch {
+        // AUT-R30：本機清理受瀏覽器限制時，不得推翻已成功的登出。
+      }
       clear()
     } catch (caught) {
       // UDS-R40：代理維護或上游中斷時說明原因（登出沒有完成）。

@@ -84,6 +84,11 @@ function renderPage(
     name_en: null,
     email: null,
     is_admin: false,
+    management_rights: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     must_change_password: false,
     has_office_access: false,
     can_manage_project_planning_or_members: false,
@@ -101,11 +106,6 @@ function renderPage(
     line_id: null,
     wechat_id: null,
     responsibilities: null,
-    management_rights: {
-      people: false,
-      all_projects: false,
-      templates: false,
-    },
     management_grants: {
       people: false,
       all_projects: false,

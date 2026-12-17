@@ -13,7 +13,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Link, Route, Routes, useNavigate } from 'react-router'
+import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -30,6 +30,7 @@ const TEMP_PASSWORD_USER = {
   name_en: 'Test User',
   name_zh: '測試使用者',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: true,
   has_office_access: false,
   has_field_access: true,
@@ -675,10 +676,21 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
     )
   }
 
+  function LocationProbe() {
+    const location = useLocation()
+    return (
+      <span data-testid="location">
+        {location.pathname}
+        {location.search}
+      </span>
+    )
+  }
+
   function renderAt(entry: { pathname: string; state?: unknown }) {
     render(
       <DataMemoryRouter initialEntries={[entry]}>
         <App />
+        <LocationProbe />
       </DataMemoryRouter>,
     )
   }
@@ -721,8 +733,16 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
 
     await submitChange()
 
-    await screen.findByRole('heading', { name: '人員', level: 1 })
-    await screen.findByText('目前沒有人員。')
+    await screen.findByRole('heading', { name: '人員與公司', level: 1 })
+    await screen.findByText(
+      (_, element) => element?.textContent === '目前沒有人員。',
+    )
+    // 人員頁會把網址補成預設篩選；等這次導覽完成後，提示仍必須在。
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/accounts?is_active=true',
+      ),
+    )
     expect(screen.getByRole('status').textContent).toBe('密碼已變更。')
   })
 
