@@ -68,6 +68,7 @@ def list_audit_logs(
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, object]:
+    """提供 Admin 唯讀的稽核紀錄明細，依時間與 id 降冪 cursor 分頁。"""
     start, end = _validated_query_times(from_time, to_time, event_type)
 
     rows, has_more = query_audit_events(

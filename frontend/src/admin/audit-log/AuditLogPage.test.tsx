@@ -843,10 +843,8 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
         url.searchParams.get('cursor'),
       ),
     ).toEqual([null, 'p2', 'p3'])
-    expect(screen.getByRole('button', { name: '載入更多' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
+    // 沒有下一頁就不顯示停用的「載入更多」。
+    expect(screen.queryByRole('button', { name: '載入更多' })).toBeNull()
   })
 
   it('載入更多進行中顯示「載入中…」並標示 aria-busy', async () => {
@@ -995,5 +993,72 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(within(table).getByRole('cell', { name: '3' })).toHaveClass(
       'data-table-number',
     )
+  })
+
+  it('開頁載入失敗不搶焦點，使用者重試後再失敗才揭露錯誤', async () => {
+    mockFetch(() => Response.json({}, { status: 500 }))
+    renderAuditLogPage()
+
+    const alert = await screen.findByRole('alert')
+    expect(document.activeElement).not.toBe(alert)
+    expect(alert.contains(document.activeElement)).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('alert'))
+    })
+  })
+
+  it('依操作者重播失敗同樣不在開頁時搶焦點', async () => {
+    mockFetch(undefined, undefined, undefined, () =>
+      Response.json({}, { status: 500 }),
+    )
+    renderAuditLogPage([operatorEntry('project.created')])
+
+    const alert = await screen.findByRole('alert')
+    expect(document.activeElement).not.toBe(alert)
+  })
+
+  it('查詢成功後焦點留在查詢鈕，不移到結果狀態區', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    fireEvent.change(screen.getByLabelText('事件類型'), {
+      target: { value: 'project_zone.updated' },
+    })
+    const submit = screen.getByRole('button', { name: '查詢' })
+    submit.focus()
+    fireEvent.click(submit)
+
+    await screen.findByText('新增分區', { selector: 'h2' })
+    expect(document.activeElement).toBe(submit)
+  })
+
+  it.each([
+    ['全部紀錄', '/admin/audit-logs', '/audit-logs'],
+    ['依操作者', '/admin/audit-logs?view=operators', '/audit-logs/operators'],
+  ])('%s：篩選改變只打一次請求', async (_name, entry, suffix) => {
+    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe(entry)
+    await waitFor(() => expect(requestsTo(fetcher, suffix)).toHaveLength(1))
+    fireEvent.change(screen.getByLabelText('事件類型'), {
+      target: { value: 'project_zone.updated' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+
+    await waitFor(() => {
+      expect(searchOf().get('event_type')).toBe('project_zone.updated')
+    })
+    // 等請求都送完再數，避免漏掉稍後才出現的重複請求。
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const calls = requestsTo(fetcher, suffix)
+    expect(calls).toHaveLength(2)
+    expect(
+      calls.filter(
+        (url) => url.searchParams.get('event_type') === 'project_zone.updated',
+      ),
+    ).toHaveLength(1)
   })
 })

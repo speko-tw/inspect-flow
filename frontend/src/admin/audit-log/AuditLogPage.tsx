@@ -140,6 +140,9 @@ export default function AuditLogPage() {
   const [eventType, setEventType] = useState(urlEventType)
   const [filterErrors, setFilterErrors] = useState<FilterErrors>({})
   const [refreshGeneration, setRefreshGeneration] = useState(0)
+  // 開頁、返回或重新整理的背景載入失敗不搶焦點；使用者操作之後
+  // 才揭露錯誤（UDS-R18）。
+  const [interacted, setInteracted] = useState(false)
   const fromRef = useRef<HTMLInputElement>(null)
   const toRef = useRef<HTMLInputElement>(null)
   const statusRef = useRef<HTMLParagraphElement>(null)
@@ -380,20 +383,27 @@ export default function AuditLogPage() {
       target?.focus({ preventScroll: true })
       return
     }
-    setRefreshGeneration((generation) => generation + 1)
-    setSearchParams(
-      auditSearchParams(
-        {
-          project_id: projectId,
-          actor_id: actorId,
-          from: fromDate?.toISOString() ?? '',
-          to: toDate?.toISOString() ?? '',
-          event_type: eventType,
-        },
-        view,
-      ),
+    const nextParams = auditSearchParams(
+      {
+        project_id: projectId,
+        actor_id: actorId,
+        from: fromDate?.toISOString() ?? '',
+        to: toDate?.toISOString() ?? '',
+        event_type: eventType,
+      },
+      view,
     )
-    focusResults()
+    setInteracted(true)
+    // 狀態會變就讓網址驅動請求，只打一次；檢視、篩選與 cursor 鏈
+    // 完全相同（重送同一組篩選，例如失敗後再查一次）才遞增 generation
+    // 強制重新請求。
+    // 兩者同時更新會先以舊篩選多打一次、結果又被丟棄。
+    const currentParams = auditSearchParams(filters, view, cursorChain)
+    if (nextParams.toString() === currentParams.toString()) {
+      setRefreshGeneration((generation) => generation + 1)
+    } else {
+      setSearchParams(nextParams)
+    }
   }
 
   function nextPage() {
@@ -401,6 +411,7 @@ export default function AuditLogPage() {
       view === 'all' ? result?.next_cursor : operatorCurrent?.nextCursor
     if (!nextCursor) return
     if (view === 'operators' && (operatorPending || operatorError)) return
+    setInteracted(true)
     setSearchParams(
       auditSearchParams(filters, view, [...cursorChain, nextCursor]),
       { replace: true },
@@ -409,6 +420,7 @@ export default function AuditLogPage() {
 
   function previousPage() {
     if (!cursorChain.length) return
+    setInteracted(true)
     setSearchParams(
       auditSearchParams(filters, view, cursorChain.slice(0, -1)),
       { replace: true },
@@ -416,6 +428,10 @@ export default function AuditLogPage() {
   }
 
   function retry() {
+    setInteracted(true)
+    // 重試鈕會隨錯誤訊息一起消失，焦點先移到結果狀態區；再失敗時
+    // 錯誤訊息會接手焦點。
+    focusResults()
     if (view === 'all') setRefreshGeneration((generation) => generation + 1)
     else setOperatorRetry((count) => count + 1)
   }
@@ -423,10 +439,12 @@ export default function AuditLogPage() {
   function changeView(nextView: AuditView) {
     // 點已選中的分段不動作，否則會丟掉已載入的 cursor 鏈。
     if (nextView === view) return
+    setInteracted(true)
     setSearchParams(auditSearchParams(filters, nextView))
   }
 
   function filterByActor(id: string) {
+    setInteracted(true)
     setSearchParams(auditSearchParams({ ...filters, actor_id: id }, 'all'))
     focusResults()
   }
@@ -623,7 +641,7 @@ export default function AuditLogPage() {
       </p>
       {(view === 'all' ? error : operatorError) && (
         <div className="audit-load-error">
-          <Notice variant="error">
+          <Notice variant="error" autoReveal={interacted}>
             {view === 'all' ? error : operatorError}
           </Notice>
           <button onClick={retry} type="button">
@@ -792,23 +810,22 @@ export default function AuditLogPage() {
               ]}
             />
           ) : null}
-          <div className="audit-pagination">
-            <button
-              aria-busy={operatorPending || undefined}
-              aria-disabled={
-                operatorPending ||
-                Boolean(operatorError) ||
-                !operatorCurrent?.nextCursor ||
-                undefined
-              }
-              onClick={nextPage}
-              type="button"
-            >
-              {operatorPending && operatorItems.length
-                ? '載入中…'
-                : '載入更多'}
-            </button>
-          </div>
+          {operatorPending || operatorCurrent?.nextCursor ? (
+            <div className="audit-pagination">
+              <button
+                aria-busy={operatorPending || undefined}
+                aria-disabled={
+                  operatorPending || Boolean(operatorError) || undefined
+                }
+                onClick={nextPage}
+                type="button"
+              >
+                {operatorPending && operatorItems.length
+                  ? '載入中…'
+                  : '載入更多'}
+              </button>
+            </div>
+          ) : null}
         </>
       )}
     </section>
