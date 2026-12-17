@@ -164,3 +164,19 @@ UDS-R40／AC39 不屬 #1003 的批次，由 #1007 單獨一個 PR 落地：新�
 - **電腦內文 15px 改 16px** 會讓電腦版略大，表格密度要再驗。
 - **手機原型 10／22px 改 8／12／full** 是 token 對齊，未做視覺比對；若負責人認為 10px 才是質感來源，改 token 比改原型便宜。
 - **頁首專用焦點環與 56px 品牌列**需實測：淺色通用焦點環對比約 2.84:1；手機長姓名不得被擠出視窗。
+
+### #1156 試用回饋補驗
+
+- B1：文字按鈕常態顯示底線，保留既定按鈕數量矩陣與層級；驗我的專案及其他列表一致（UDS-R23）。
+- B3／T7：將主導覽溢出提示改成可操作的 ‹／› 按鈕；保留觸控、鍵盤及目前頁籤自動入視野，方向鈕不得遮住頁籤（UDS-R19、UDS-AC18）。
+- 補導覽點擊一段、兩端停用、無溢出隱藏、resize 同步、鎖定狀態不新增操作的回歸測試，並保存 375／1280 × 淺／深色修正前後截圖；WebKit／Safari 依 #1156 工作單實測，未跑明列 NOT_RUN。
+
+
+| #1156 項目 | 改動檔案 | 對應驗證 |
+|---|---|---|
+| 1：列表文字動作 | `frontend/src/styles.css` 的 `.btn-text` | 沿用 `frontend/src/admin/projects/MyProjectsPage.test.tsx` 的套用範本入口回歸；以我的專案及其他列表的 375／1280 淺深色畫面確認常態可點提示與按鈕數量矩陣不變（UDS-R23、UDS-AC22）。 |
+| 2：報告完成日期空值 | `frontend/src/admin/reports/ReportPreviewPage.tsx`、`ReportPreviewPage.css` | `ReportPreviewPage.test.tsx` 驗空值／清除後不限日期與原篩選契約；WebKit／Chrome 實測空值顯示「不限」、聚焦後可選日期、清除恢復不限（RPT-AC01、RPT-AC25）。 |
+| 3：結果判定與照片說明 | `frontend/src/admin/results/ResultBadges.tsx`、`ResultHistory.tsx` | 同目錄 `OfficeResultsPage.test.tsx` 驗 PASS／FAIL／NA 沿用唯一徽章表、照片拍攝時間取 `captured_at` 而非不同的 `uploaded_at`，缺拍攝時間與註記時如實提示；瀏覽器確認具名欄位及 375／1280 可讀性（UDS-AC30、CMV-AC30）。 |
+| 5：窄寬度導覽方向鈕 | `frontend/src/layout/AppHeader.tsx`、`frontend/src/styles/g7-shell.css` | `frontend/src/layout/AppHeader.test.tsx` 驗點擊捲動、兩端停用、原生捲動／resize 同步、無溢出隱藏與鎖定不新增操作；瀏覽器驗 44px 命中、鍵盤 Enter／空白、目前頁籤可見與不溢出（UDS-AC18、UDS-R39）。Safari 依鍵盤設定使用 Option+Tab 移焦，與原生按鈕對照校準。 |
+
+表中檔名未重列目錄者與同列來源檔同目錄。此表是本單改動與驗證的對照，不表示尚未執行的驗收已通過；實跑命令、退出碼、截圖及 NOT_RUN 另記工作單回報。

@@ -12,6 +12,7 @@ import {
   localizeTemplateItem,
   TEMPLATE_FIELD_ERROR_MESSAGES,
   templateFieldErrorBindings,
+  templateFieldErrorMessage,
 } from './templateEditorUtils'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -229,5 +230,30 @@ describe('templateFieldErrorBindings', () => {
       errors: {},
       unmatched: templateWriteErrorFixture.error.fields,
     })
+  })
+})
+
+describe('templateFieldErrorMessage 數值語境', () => {
+  it.each(['lower', 'upper', 'value', 'tolerance'])(
+    '%s 的 field.invalid 提供數字範例',
+    (field) => {
+      expect(
+        templateFieldErrorMessage(`point:0:${field}`, 'field.invalid'),
+      ).toBe('請填數字，例如 1.0')
+    },
+  )
+  it('非數值格式錯誤、缺值與業務原因保留原本訊息', () => {
+    expect(templateFieldErrorMessage('point:0:title', 'field.invalid')).toBe(
+      fieldErrorMessage('field.invalid'),
+    )
+    expect(templateFieldErrorMessage('point:0:lower', 'field.required')).toBe(
+      fieldErrorMessage('field.required'),
+    )
+    expect(
+      templateFieldErrorMessage(
+        'point:0:binding',
+        'template.numeric_field_unbound',
+      ),
+    ).toBe('請選擇有效的數字欄位。')
   })
 })

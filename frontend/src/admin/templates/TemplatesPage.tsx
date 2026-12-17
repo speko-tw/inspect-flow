@@ -18,7 +18,7 @@ import { UnsavedLeaveBox } from '../../ui/navigation'
 import * as navigationGuard from '../../ui/navigation'
 import { RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
-import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
+import { mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { managementErrorMessage } from '../api'
 import { InspectionPointCard } from './InspectionPointCard'
@@ -31,7 +31,7 @@ import {
   boundField,
   forWire,
   localizeTemplateItem,
-  TEMPLATE_FIELD_ERROR_MESSAGES,
+  templateFieldErrorMessage,
   templateFieldErrorBindings,
 } from './templateEditorUtils'
 import {
@@ -780,7 +780,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         const messages = Object.fromEntries(
           Object.entries(mapped.errors).map(([key, code]) => [
             key,
-            fieldErrorMessage(code, TEMPLATE_FIELD_ERROR_MESSAGES),
+            templateFieldErrorMessage(key, code),
           ]),
         )
         setServerFieldErrors(messages)

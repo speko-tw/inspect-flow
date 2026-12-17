@@ -325,23 +325,45 @@ export default function ReportPreviewPage({
         </label>
         <label>
           完成日期（起）
-          <input
-            type="date"
-            value={draft.completed_from ?? ''}
-            onChange={(event) =>
-              changeFilter('completed_from', event.target.value)
-            }
-          />
+          <span
+            className="report-preview-date"
+            data-empty={!draft.completed_from}
+          >
+            <input
+              aria-label="完成日期（起）"
+              aria-describedby="completed_from-help"
+              type="date"
+              value={draft.completed_from ?? ''}
+              onChange={(event) =>
+                changeFilter('completed_from', event.target.value)
+              }
+            />
+            {!draft.completed_from && <span aria-hidden="true">不限</span>}
+          </span>
+          <span className="report-preview-sr-only" id="completed_from-help">
+            留空表示不限日期，選擇日期後再套用篩選。
+          </span>
         </label>
         <label>
           完成日期（迄）
-          <input
-            type="date"
-            value={draft.completed_to ?? ''}
-            onChange={(event) =>
-              changeFilter('completed_to', event.target.value)
-            }
-          />
+          <span
+            className="report-preview-date"
+            data-empty={!draft.completed_to}
+          >
+            <input
+              aria-label="完成日期（迄）"
+              aria-describedby="completed_to-help"
+              type="date"
+              value={draft.completed_to ?? ''}
+              onChange={(event) =>
+                changeFilter('completed_to', event.target.value)
+              }
+            />
+            {!draft.completed_to && <span aria-hidden="true">不限</span>}
+          </span>
+          <span className="report-preview-sr-only" id="completed_to-help">
+            留空表示不限日期，選擇日期後再套用篩選。
+          </span>
         </label>
         <label>
           查核計畫
