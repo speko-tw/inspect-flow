@@ -551,7 +551,8 @@ def test_failed_regeneration_preserves_previous_snapshot_on_database_backend(
     )
     conversion_count = 0
 
-    def convert(_docx):
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         nonlocal conversion_count
         conversion_count += 1
         if conversion_count == 2:

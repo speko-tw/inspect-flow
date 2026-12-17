@@ -583,11 +583,12 @@ def test_regenerate_keeps_report_and_form_revision(
         "render_report",
         lambda *args, **kwargs: b"synthetic-docx",
     )
-    monkeypatch.setattr(
-        generation,
-        "convert_docx_to_pdf",
-        lambda _docx: b"%PDF-1.7\nsynthetic\n%%EOF",
-    )
+
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
+        return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+    monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
     user = create_root_user_with_company(db_session, "R3REGEN")
     make_system_admin(user)
     db_session.flush()
@@ -654,7 +655,8 @@ def test_failed_regeneration_keeps_previous_preview_downloadable(
     )
     conversions = 0
 
-    def convert(_docx):
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         nonlocal conversions
         conversions += 1
         if conversions == 1:
@@ -753,7 +755,8 @@ def test_form_edit_failed_regeneration_keeps_draft_preview_downloadable(
     )
     conversions = 0
 
-    def convert(_docx):
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         nonlocal conversions
         conversions += 1
         if conversions == 1:
@@ -898,7 +901,8 @@ def test_regenerate_failure_keeps_report_retryable(
     )
     calls = 0
 
-    def convert(_docx):
+    def convert(_docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         nonlocal calls
         calls += 1
         if calls == 1:
