@@ -6,11 +6,13 @@ import { demoBaseUrl } from './base-url.mjs'
 
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR ?? '/private/tmp/inspectflow-demo-e2e'
-const output = process.env.ROLES_COMPANIES_HANDOFF_DIR ??
-  path.join(work, 'roles-companies')
+const output =
+  process.env.ROLES_COMPANIES_HANDOFF_DIR ?? path.join(work, 'roles-companies')
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch({
-  channel: 'chrome', headless: true, args: ['--no-sandbox'],
+  channel: 'chrome',
+  headless: true,
+  args: ['--no-sandbox'],
 })
 const context = await browser.newContext({
   viewport: { width: 1280, height: 1000 },
@@ -24,14 +26,18 @@ page.on('pageerror', (error) => failures.push(error.message))
 page.on('dialog', (dialog) => dialog.accept())
 
 async function api(url, method = 'GET', body) {
-  const result = await page.evaluate(async ({ url, method, body }) => {
-    const response = await fetch(`/api/v1${url}`, {
-      method, credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    return { status: response.status, data: await response.json() }
-  }, { url, method, body })
+  const result = await page.evaluate(
+    async ({ url, method, body }) => {
+      const response = await fetch(`/api/v1${url}`, {
+        method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      return { status: response.status, data: await response.json() }
+    },
+    { url, method, body },
+  )
   assert.ok(result.status < 300, `${method} ${url}: ${result.status}`)
   return result.data
 }
@@ -58,38 +64,50 @@ async function capture(name, theme, width) {
       document.activeElement.blur()
     }
     window.scrollTo(0, 0)
-    await new Promise((resolve) => requestAnimationFrame(() =>
-      requestAnimationFrame(resolve)))
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    )
   })
   await page.mouse.move(0, 0)
   const value = await page.locator('main').evaluate((main) => {
-    const visible = (el) => Boolean(el.getClientRects().length) &&
+    const visible = (el) =>
+      Boolean(el.getClientRects().length) &&
       getComputedStyle(el).visibility !== 'hidden'
-    const buttons = Array.from(main.querySelectorAll('button, a.btn'))
-      .filter(visible)
+    const buttons = Array.from(main.querySelectorAll('button, a.btn')).filter(
+      visible,
+    )
     const describe = (el) => ({
-      text: el.textContent.trim(), height: el.getBoundingClientRect().height,
+      text: el.textContent.trim(),
+      height: el.getBoundingClientRect().height,
       fontWeight: getComputedStyle(el).fontWeight,
     })
     const primary = buttons.filter((el) => el.matches('.btn-primary'))
-    const secondary = buttons.filter((el) => !el.matches(
-      '.btn-primary, .btn-danger, .btn-danger-outline, .btn-emphasis',
-    ))
+    const secondary = buttons.filter(
+      (el) =>
+        !el.matches(
+          '.btn-primary, .btn-danger, .btn-danger-outline, .btn-emphasis',
+        ),
+    )
     return {
-      primaryCount: primary.length, primary: primary.map(describe),
+      primaryCount: primary.length,
+      primary: primary.map(describe),
       secondary: secondary.map(describe),
-      emphasis: buttons.filter((el) => el.matches('.btn-emphasis'))
+      emphasis: buttons
+        .filter((el) => el.matches('.btn-emphasis'))
         .map(describe),
-      dangerOutline: buttons.filter((el) => el.matches('.btn-danger-outline'))
+      dangerOutline: buttons
+        .filter((el) => el.matches('.btn-danger-outline'))
         .map(describe),
       solidDangerCount: buttons.filter((el) => el.matches('.btn-danger'))
         .length,
       horizontalOverflow: document.documentElement.scrollWidth > innerWidth,
       theme: document.documentElement.dataset.theme,
       definitionMargins: Array.from(main.querySelectorAll('dd')).map(
-        (el) => getComputedStyle(el).marginInlineStart),
+        (el) => getComputedStyle(el).marginInlineStart,
+      ),
       requiredLabels: Array.from(main.querySelectorAll('.required-label'))
-        .filter(visible).map((el) => ({
+        .filter(visible)
+        .map((el) => ({
           text: el.textContent.trim(),
           height: el.getBoundingClientRect().height,
           lineHeight: getComputedStyle(el).lineHeight,
@@ -99,7 +117,8 @@ async function capture(name, theme, width) {
   metrics.push({ page: name, width, expectedTheme: theme, ...value })
   await page.screenshot({
     path: path.join(output, `${name}-${width}-${theme}.png`),
-    fullPage: true, animations: 'disabled',
+    fullPage: true,
+    animations: 'disabled',
   })
   assert.equal(value.theme, theme)
   assert.ok(value.primaryCount <= 1, `${name}: 主按鈕數量`)
@@ -137,8 +156,7 @@ try {
   await heading('網址驗收角色')
   await page.reload()
   await heading('網址驗收角色')
-  assert.equal(await page.getByText('已新增角色「網址驗收角色」。')
-    .count(), 0)
+  assert.equal(await page.getByText('已新增角色「網址驗收角色」。').count(), 0)
   await page.getByRole('link', { name: '修改角色', exact: true }).click()
   await page.waitForURL(`**${rolePath}/edit`)
   await page.getByLabel('角色名稱').fill('網址驗收角色已修改')
@@ -183,7 +201,8 @@ try {
   await visit('/companies', '公司管理')
   await page.getByLabel('搜尋公司').fill('網址驗收')
   await page.getByRole('button', { name: '搜尋', exact: true }).click()
-  await page.getByRole('link', { name: '網址驗收公司已改名', exact: true })
+  await page
+    .getByRole('link', { name: '網址驗收公司已改名', exact: true })
     .click()
   await heading('網址驗收公司已改名')
   await page.getByRole('link', { name: '返回公司清單' }).click()
@@ -195,17 +214,21 @@ try {
   const creator = await api('/roles/creator-role')
   const creatorData = await api(`/roles/${creator.role_id}`)
   const externalRole = await api('/roles', 'POST', {
-    name: '外部協作驗收角色', permission_codes: ['project.read'],
+    name: '外部協作驗收角色',
+    permission_codes: ['project.read'],
   })
   await api(`/roles/${externalRole.id}`, 'PATCH', {
     is_external_allowed: true,
   })
-  const consultantRoles = `/projects/${seed.projects.B}/members/` +
-    `${seed.users.consultant}/roles`
+  const consultantRoles =
+    `/projects/${seed.projects.B}/members/` + `${seed.users.consultant}/roles`
   await api(consultantRoles, 'PUT', { role_ids: [externalRole.id] })
   const companyWithUsers = await api(`/companies/${seed.company_id}`)
   const readerRole = roles.find((role) => role.name === '專案查閱人員')
-  for (const [width, theme] of [[1280, 'light'], [360, 'dark']]) {
+  for (const [width, theme] of [
+    [1280, 'light'],
+    [360, 'dark'],
+  ]) {
     await page.setViewportSize({ width, height: 1000 })
     await api('/auth/me', 'PATCH', { appearance: theme })
     for (const [name, url, title] of [
@@ -230,10 +253,15 @@ try {
     }
     await visit(`/roles/${engineer.id}`, engineer.name)
     await page.getByRole('heading', { name: /權限（共/ }).waitFor()
-    assert.equal(await page.getByRole('button', { name: /完整權限/ }).count(), 0)
+    assert.equal(
+      await page.getByRole('button', { name: /完整權限/ }).count(),
+      0,
+    )
     await capture('engineer-detail', theme, width)
     await visit(`/roles/${creator.role_id}`, creatorData.name)
-    await page.getByText('這個角色是「新專案預設角色」', { exact: false }).waitFor()
+    await page
+      .getByText('這個角色是「新專案預設角色」', { exact: false })
+      .waitFor()
     await capture('creator-detail', theme, width)
 
     await visit('/roles/new', '新增角色')
@@ -257,14 +285,19 @@ try {
     await page.getByRole('button', { name: '確認修改角色' }).click()
     await page.getByText('角色名稱已被使用（不分大小寫）。').waitFor()
     await capture('role-name-error', theme, width)
-    await visit(`/roles/${externalRole.id}/edit`, `修改角色「${externalRole.name}」`)
+    await visit(
+      `/roles/${externalRole.id}/edit`,
+      `修改角色「${externalRole.name}」`,
+    )
     await page.getByLabel('外部協作人員可用', { exact: true }).uncheck()
     await page.getByRole('button', { name: '儲存角色', exact: true }).click()
     await page.getByRole('button', { name: '確認修改角色' }).click()
-    await page.getByText(
-      '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。' +
-      '請先移除他們的這個角色。',
-    ).waitFor()
+    await page
+      .getByText(
+        '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。' +
+          '請先移除他們的這個角色。',
+      )
+      .waitFor()
     await capture('role-external-error', theme, width)
     await visit(createdPath, `${createdName}已修改`)
     await page.getByRole('button', { name: '刪除角色', exact: true }).click()
@@ -274,15 +307,22 @@ try {
     const realCompanyPath = `/companies/${companyWithUsers.id}`
     await visit(realCompanyPath, companyWithUsers.name)
     await page.getByRole('button', { name: '修改基本資料' }).click()
-    assert.equal(await page.getByRole('button', {
-      name: '停用公司', exact: true,
-    }).isDisabled(), true)
+    assert.equal(
+      await page
+        .getByRole('button', {
+          name: '停用公司',
+          exact: true,
+        })
+        .isDisabled(),
+      true,
+    )
     await capture('company-renaming', theme, width)
     await page.getByRole('button', { name: '取消', exact: true }).click()
     const rename = page.getByRole('button', { name: '修改基本資料' })
-    assert.equal(await rename.evaluate(
-      (el) => el === document.activeElement,
-    ), true)
+    assert.equal(
+      await rename.evaluate((el) => el === document.activeElement),
+      true,
+    )
     await page.getByRole('button', { name: '停用公司', exact: true }).click()
     await page.getByRole('button', { name: '確認停用公司' }).waitFor()
     await capture('company-disable-confirm', theme, width)
@@ -290,7 +330,8 @@ try {
     await page.getByText(`已停用公司「${companyWithUsers.name}」。`).waitFor()
     await capture('company-disabled-success', theme, width)
     await api(realCompanyPath + '/active', 'PUT', {
-      is_active: true, disable_user_ids: [],
+      is_active: true,
+      disable_user_ids: [],
     })
   }
   await api(consultantRoles, 'PUT', { role_ids: [readerRole.id] })
@@ -298,11 +339,19 @@ try {
   adminAppearance = undefined
   await login('demo-field-a', 'DemoFieldA2026', '/tasks')
   fieldAppearance = (await api('/auth/me')).appearance
-  for (const [width, theme] of [[1280, 'light'], [360, 'dark']]) {
+  for (const [width, theme] of [
+    [1280, 'light'],
+    [360, 'dark'],
+  ]) {
     await page.setViewportSize({ width, height: 1000 })
     await api('/auth/me', 'PATCH', { appearance: theme })
-    for (const url of ['/roles/new', rolePath, `${rolePath}/edit`,
-      '/companies/new', companyPath]) {
+    for (const url of [
+      '/roles/new',
+      rolePath,
+      `${rolePath}/edit`,
+      '/companies/new',
+      companyPath,
+    ]) {
       await visit(url, '無權限')
       assert.equal(await page.getByRole('textbox').count(), 0)
       await page.reload()
@@ -324,7 +373,9 @@ try {
     await login('admin', 'DemoAdmin2026', '/overview')
     await api('/auth/me', 'PATCH', { appearance: adminAppearance })
   }
-  await writeFile(path.join(output, 'metrics.json'),
-    JSON.stringify(metrics, null, 2) + '\n')
+  await writeFile(
+    path.join(output, 'metrics.json'),
+    JSON.stringify(metrics, null, 2) + '\n',
+  )
   await browser.close()
 }

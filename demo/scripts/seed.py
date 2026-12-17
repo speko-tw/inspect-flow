@@ -277,7 +277,9 @@ def create_task(
     return task_id
 
 
-def set_task_status(office: Api, task_id: str, task: dict, sessions: dict) -> None:
+def set_task_status(
+    office: Api, task_id: str, task: dict, sessions: dict
+) -> None:
     """在同一計畫的任務都建立後，才派出或完成指定任務。"""
     desired = task["status"]
     if desired == "DRAFT":
@@ -296,7 +298,9 @@ def set_task_status(office: Api, task_id: str, task: dict, sessions: dict) -> No
     field.call("POST", f"/inspection-tasks/{task_id}:start")
 
 
-def create_project_items(office: Api, project_id: str, specs: list[dict]) -> dict:
+def create_project_items(
+    office: Api, project_id: str, specs: list[dict]
+) -> dict:
     """直接建立 DEMO-C 項目；系統分類與階段留在項目名稱及說明。"""
     result = {}
     for spec in specs:
@@ -306,7 +310,9 @@ def create_project_items(office: Api, project_id: str, specs: list[dict]) -> dic
             f"/projects/{project_id}/inspection-items",
             {
                 "title": spec["title"],
-                "instruction": (f"工程系統：{spec['system']}。階段：{spec['stage']}。"),
+                "instruction": (
+                    f"工程系統：{spec['system']}。階段：{spec['stage']}。"
+                ),
                 "inspection_points": points,
             },
         )
@@ -314,7 +320,9 @@ def create_project_items(office: Api, project_id: str, specs: list[dict]) -> dic
     return result
 
 
-def upload_overview_photo(api: Api, task_id: str, item_id: str, caption: str) -> dict:
+def upload_overview_photo(
+    api: Api, task_id: str, item_id: str, caption: str
+) -> dict:
     """以正式上傳端點建立一張總覽照片（不連結任何項次）。
 
     為什麼：報告頁籤要能示範「總覽照片排在最前面」，總覽照片必須
@@ -435,10 +443,14 @@ def complete_task(
                     "points": point_records,
                 },
                 index,
-                caption=(photo_caption or f"DEMO 完成查核佐證 {index + 1:02d}"),
+                caption=(
+                    photo_caption or f"DEMO 完成查核佐證 {index + 1:02d}"
+                ),
             )
         if overview_photo:
-            upload_overview_photo(api, task_id, item["item_id"], "DEMO 現場整體概況")
+            upload_overview_photo(
+                api, task_id, item["item_id"], "DEMO 現場整體概況"
+            )
     complete_body = None
     if proxy_member_name or proxy_external_name:
         if proxy_external_name:
@@ -453,11 +465,15 @@ def complete_task(
             candidates = api.call(
                 "GET", f"/inspection-tasks/{task_id}/inspector-candidates"
             )["items"]
-            member = next(row for row in candidates if row["name"] == proxy_member_name)
+            member = next(
+                row for row in candidates if row["name"] == proxy_member_name
+            )
             complete_body = {
                 "proxy_entry": True,
                 "actual_inspector_identity_type": "PROJECT_MEMBER",
-                "actual_inspector_project_member_id": member["project_member_id"],
+                "actual_inspector_project_member_id": member[
+                    "project_member_id"
+                ],
             }
     api.call("POST", f"/inspection-tasks/{task_id}:complete", complete_body)
     return saved_results
@@ -576,10 +592,14 @@ def seed(base: str, code: str) -> dict:
         project_items[project["key"]] = item_ids
         zone_names = project.get("zones")
         if zone_names is None:
-            zone_names = list(dict.fromkeys(task["zone"] for task in project["tasks"]))
+            zone_names = list(
+                dict.fromkeys(task["zone"] for task in project["tasks"])
+            )
         zones = {}
         for name in zone_names:
-            zone = office.call("POST", f"/projects/{project_id}/zones", {"name": name})
+            zone = office.call(
+                "POST", f"/projects/{project_id}/zones", {"name": name}
+            )
             zones[name] = zone["id"]
         if project.get("plans"):
             deferred = []
@@ -589,7 +609,9 @@ def seed(base: str, code: str) -> dict:
                     f"/projects/{project_id}/inspection-plans",
                     {
                         "name": plan_spec["name"],
-                        "planned_completion_date": plan_spec["planned_completion_date"],
+                        "planned_completion_date": plan_spec[
+                            "planned_completion_date"
+                        ],
                     },
                 )
                 for task in plan_spec["tasks"]:

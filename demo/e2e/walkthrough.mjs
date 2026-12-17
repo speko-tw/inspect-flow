@@ -76,12 +76,17 @@ try {
   await projectCard.getByRole('link', { name: '開啟專案' }).click()
   await page.getByRole('link', { name: '查核計畫' }).click()
   await page.getByRole('heading', { name: '查核計畫' }).first().waitFor()
-  await page.getByRole('link', {
-    name: '示範廠擴建機電工程查核計畫',
-  }).click()
-  await page.getByRole('link', {
-    name: '擴建廠機房派工示範', exact: true,
-  }).click()
+  await page
+    .getByRole('link', {
+      name: '示範廠擴建機電工程查核計畫',
+    })
+    .click()
+  await page
+    .getByRole('link', {
+      name: '擴建廠機房派工示範',
+      exact: true,
+    })
+    .click()
   await page.getByText('擴建廠機房派工示範').waitFor()
   const walkthrough = page.locator('article').filter({
     hasText: '擴建廠機房派工示範',
@@ -116,13 +121,19 @@ try {
   await page.getByText('吳怡君').waitFor()
   await saveScreenshot('05-dashboard-workload.png')
 
-  process.stdout.write(JSON.stringify({
-    result: 'PASS',
-    browser: 'Google Chrome via Playwright',
-    project: result.projects.B,
-    walkthrough_task: result.tasks.B_walkthrough,
-    screenshots: 5,
-  }, null, 2) + '\n')
+  process.stdout.write(
+    JSON.stringify(
+      {
+        result: 'PASS',
+        browser: 'Google Chrome via Playwright',
+        project: result.projects.B,
+        walkthrough_task: result.tasks.B_walkthrough,
+        screenshots: 5,
+      },
+      null,
+      2,
+    ) + '\n',
+  )
 } finally {
   await browser.close()
 }
