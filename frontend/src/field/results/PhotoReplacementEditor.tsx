@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '../../components/Button'
@@ -168,7 +169,7 @@ export function PhotoReplacementEditor({
         <h3>更正現場版 2／2</h3>
         <img alt="替換現場版預覽" src={preview} />
         <p>更正者與時間會更新；原照片的圖層設定會保留。</p>
-        {error && <p role="alert">{error}</p>}
+        {error && <Notice variant="error">{error}</Notice>}
         <Button
           disabled={saving}
           onClick={returnToEditor}
@@ -203,7 +204,7 @@ export function PhotoReplacementEditor({
     <section className="field-photo-replacement">
       <h3>替換現場版</h3>
       <p>替換後會標示更正者與更正時間，並保留原照片的圖層設定。</p>
-      {hashError && <p role="alert">{hashError}</p>}
+      {hashError && <Notice variant="error">{hashError}</Notice>}
       <input
         accept="image/*"
         aria-label="使用相機替換現場照片"

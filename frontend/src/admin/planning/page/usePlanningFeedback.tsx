@@ -35,10 +35,11 @@ export function usePlanningFeedback(
     () =>
       (
         location.state as {
-          planningNotice?: { area: NoticeArea; text: string }
+          planningNotice?: PlanningNotice
         } | null
       )?.planningNotice ?? null,
   )
+  const [noticeSource, setNoticeSource] = useState<HTMLElement | null>(null)
   const errorMessage = useRef<HTMLParagraphElement | null>(null)
 
   useEffect(() => {
@@ -103,7 +104,13 @@ export function usePlanningFeedback(
 
   const noticeFor = (area: NoticeArea) =>
     notice?.area === area ? (
-      <Notice key={notice.text} preserveInputFocus>
+      <Notice
+        key={notice.text}
+        requestKey={notice}
+        sourceElement={noticeSource}
+        focusResult={notice.focusResult}
+        preserveInputFocus
+      >
         {notice.text}
       </Notice>
     ) : null
@@ -122,6 +129,7 @@ export function usePlanningFeedback(
     setServerFieldFocus,
     notice,
     setNotice,
+    setNoticeSource,
     hasFieldError,
     fieldErrorId,
     fieldErrorText,

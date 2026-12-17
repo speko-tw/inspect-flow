@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -124,9 +125,9 @@ export function ProposeSuggestion({
             </p>
           )}
           {error && (
-            <p className="field-error" role="alert">
+            <Notice variant="error" className="field-error">
               {error}
-            </p>
+            </Notice>
           )}
         </ConfirmBox>
       )}

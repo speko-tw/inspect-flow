@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
@@ -250,7 +251,7 @@ export default function ProjectHomePage() {
           </p>
         )}
         {duplicateProjectCode && !duplicateWarningDismissed && (
-          <div className="notice-warning" role="alert">
+          <Notice variant="info" className="notice-warning">
             <p>
               警告：專案代號「{duplicateProjectCode}
               」與其他專案重複，仍已儲存。
@@ -261,7 +262,7 @@ export default function ProjectHomePage() {
             >
               關閉警告
             </button>
-          </div>
+          </Notice>
         )}
         {loading && <EmptyState kind="loading" subject="概況" />}
         {error && <p role="alert">{error}</p>}

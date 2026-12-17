@@ -217,6 +217,49 @@ describe('ReportPreviewPage', () => {
     await waitFor(() => expect(selectedItemCount()).toHaveTextContent('0'))
   })
 
+  it('reveals selection notices after each applied filter', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    try {
+      render(page())
+      fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+      for (const zoneId of ['zone-1', '']) {
+        await screen.findByText('查核項目 1', { selector: 'strong' })
+        fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+        fireEvent.change(screen.getByLabelText('分區'), {
+          target: { value: zoneId },
+        })
+        const apply = screen.getByRole('button', { name: '套用篩選' })
+        apply.focus()
+        scroll.mockClear()
+        fireEvent.click(apply)
+        const notice = screen.getByText('已清除已勾選項目。')
+        expect(notice).toHaveAttribute('role', 'status')
+        await waitFor(() => expect(scroll.mock.contexts).toContain(notice))
+        expect(apply).toHaveFocus()
+        expect(selectedItemCount()).toHaveTextContent('0')
+      }
+      expect(getReportPreviewSources).toHaveBeenCalledTimes(3)
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          descriptor,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
+  })
+
   it('rejects a reversed date range without dropping the current selection', async () => {
     const previousScrollIntoView = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { Notice } from '../../ui/Notice'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useParams } from 'react-router'
 
@@ -47,6 +48,8 @@ export default function ProjectSectionPage({
   const { user } = useCurrentUser()
   const { loadSectionSummary } = useWorkflowSummary()
   const [retry, setRetry] = useState(0)
+  const [retryScope, setRetryScope] = useState('')
+  const manualPending = useRef('')
   const [result, setResult] = useState<{
     projectId: string
     project: { project_code: string; name: string }
@@ -59,6 +62,12 @@ export default function ProjectSectionPage({
   } | null>(null)
 
   useEffect(() => {
+    setRetryScope(
+      manualPending.current === `${projectId}:${section}`
+        ? `${projectId}:${section}`
+        : '',
+    )
+    manualPending.current = ''
     let active = true
     loadSectionSummary(projectId)
       .then((summary) => {
@@ -102,12 +111,23 @@ export default function ProjectSectionPage({
     if (currentResult.denied) return <ProjectDeniedPage />
     if (currentResult.notFound) return <ProjectNotFound />
     return (
-      <p role="alert">
+      <Notice
+        variant="error"
+        autoReveal={retryScope === `${projectId}:${section}`}
+        requestKey={retry}
+      >
         {currentResult.error}{' '}
-        <button type="button" onClick={() => setRetry((value) => value + 1)}>
+        <button
+          type="button"
+          onClick={() => {
+            setResult(null)
+            manualPending.current = `${projectId}:${section}`
+            setRetry((value) => value + 1)
+          }}
+        >
           重新載入
         </button>
-      </p>
+      </Notice>
     )
   }
   if (!currentResult) {

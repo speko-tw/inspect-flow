@@ -273,6 +273,7 @@ function PlanningContent({
     setServerFieldFocus,
     notice,
     setNotice,
+    setNoticeSource,
     clearFieldError,
     rejectBlank,
     noticeFor,
@@ -741,6 +742,20 @@ function PlanningContent({
     codeFields: Readonly<Record<string, FieldKey>> = {},
   ): Promise<boolean> {
     if (!guard.enter()) return false
+    // UDS-R18：保留原始來源，等待資料重讀提交後再判斷是否已消失。
+    const source = confirmation
+      ? confirmationTrigger.current
+      : cancelTask
+        ? cancelTrigger.current
+        : editingLocation
+          ? locationTrigger.current
+          : editingName
+            ? nameTrigger.current
+            : editingTaskItems
+              ? taskItemsTrigger.current
+              : editingAssignee
+                ? assigneeTrigger.current
+                : (document.activeElement as HTMLElement | null)
     setError('')
     setFieldError(null)
     setServerFieldErrors({})
@@ -757,6 +772,7 @@ function PlanningContent({
     setBusy(true)
     try {
       await operation()
+      setNoticeSource(source)
       setNotice(success)
       setConfirmation(null)
       setCancelTask(null)
@@ -773,7 +789,7 @@ function PlanningContent({
         leaveGuard.allowNavigation(() =>
           navigate(planPath, {
             replace: true,
-            state: { planningNotice: success },
+            state: { planningNotice: { ...success, focusResult: true } },
           }),
         )
       }
@@ -781,7 +797,7 @@ function PlanningContent({
         leaveGuard.allowNavigation(() =>
           navigate(taskPath, {
             replace: true,
-            state: { planningNotice: success },
+            state: { planningNotice: { ...success, focusResult: true } },
           }),
         )
       }
@@ -873,6 +889,7 @@ function PlanningContent({
             planningNotice: {
               area: 'plan-detail',
               text: '已新增查核計畫，接著新增查核任務。',
+              focusResult: true,
             },
           },
         }),
@@ -923,6 +940,7 @@ function PlanningContent({
             planningNotice: {
               area: 'tasks',
               text: '已新增草稿查核任務，派出後現場才看得到。',
+              focusResult: true,
             },
           },
         }),
