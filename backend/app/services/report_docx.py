@@ -8,12 +8,16 @@ from copy import deepcopy
 from hashlib import sha256
 from importlib import import_module
 from io import BytesIO
-from typing import Any
+from math import ceil
+from typing import Any, cast
 
 from docx import Document
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches
+from docx.shared import Cm, Inches, Pt
+from docx.styles.style import ParagraphStyle
 from docx.table import Table, _Row
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
@@ -39,6 +43,113 @@ from app.services.report_docx_values import (
     point_contexts,
     read_path,
 )
+from app.services.report_layout import (
+    BRAND,
+    CELL_MARGIN_ZERO_TWIPS,
+    CHECKLIST_CELL_MARGIN_HORIZONTAL_TWIPS,
+    CHECKLIST_CELL_MARGIN_TOP_BOTTOM_TWIPS,
+    CHECKLIST_HEADER_MIN_CM,
+    CHECKLIST_ROW_MIN_CM,
+    CHECKLIST_TOTAL_MIN_CM,
+    FAIL_LEFT_BORDER_SIZE,
+    FONT_BODY_PT,
+    FONT_INFO_LABEL_PT,
+    FONT_INFO_VALUE_PT,
+    FONT_MEASUREMENT_EMPTY_PT,
+    FONT_NAME,
+    FONT_PHOTO_LABEL_PT,
+    FONT_PHOTO_RESULT_PT,
+    FONT_PHOTO_TITLE_PT,
+    FONT_PHOTO_VALUE_PT,
+    FONT_POINT_DESCRIPTION_PT,
+    FONT_POINT_NAME_PT,
+    FONT_PROJECT_HEADER_PT,
+    FONT_RESULT_LABEL_PT,
+    FONT_RESULT_NOTE_PT,
+    FONT_RESULT_SYMBOL_PT,
+    FONT_SECTION_PT,
+    FONT_SMALL_PT,
+    FONT_TITLE_PT,
+    FONT_TOTAL_PT,
+    FONT_WATERMARK_PT,
+    FOOTER_BORDER_SIZE,
+    FOOTER_BORDER_SPACE_PT,
+    GRID,
+    HEADER_BOTTOM_BORDER_SIZE,
+    HEADER_MARGIN_BOTTOM_TWIPS,
+    HEADER_WIDTHS_CM,
+    INFO_LABEL_MARGIN_HORIZONTAL_TWIPS,
+    INFO_LABEL_MARGIN_TOP_TWIPS,
+    INFO_ROW_MIN_CM,
+    INFO_SEPARATOR_HEIGHT_PT,
+    INFO_SEPARATOR_SPACE_AFTER_PT,
+    INFO_TWO_CHARACTER_SPACING_TWENTIETHS,
+    INFO_VALUE_MARGIN_HORIZONTAL_TWIPS,
+    INFO_VALUE_MARGIN_TOP_TWIPS,
+    INFO_WIDTHS_CM,
+    INK,
+    MUTED,
+    PAGE_WIDTH_CM,
+    PALE,
+    PALE_FAIL,
+    PALE_TOTAL,
+    PARAGRAPH_ZERO_SPACE_PT,
+    PHOTO_BOX_CM,
+    PHOTO_CAPTION_SMALL_THRESHOLD,
+    PHOTO_CELL_MARGIN_TWIPS,
+    PHOTO_CUSTOM_BOX_INCHES,
+    PHOTO_DETAIL_CONTENT_WIDTH_PT,
+    PHOTO_DETAIL_LINE_ADVANCE_PT,
+    PHOTO_HEADING_BORDER_SIZE,
+    PHOTO_HEADING_BORDER_SPACE_PT,
+    PHOTO_PAGE_ROW_CAPACITY_PT,
+    PHOTO_PARAGRAPH_LINE_SPACING,
+    PHOTO_RESULT_FAIL_BOLD,
+    PHOTO_RESULT_FAIL_COLOR,
+    PHOTO_RESULT_FAIL_PREFIX,
+    PHOTO_RIBBON_SPACE_AFTER_PT,
+    PHOTO_ROW_BASE_HEIGHT_PT,
+    PHOTO_ROW_MIN_CM,
+    PHOTO_ROWS_PER_PAGE,
+    PHOTO_TITLE_BACKGROUND,
+    PHOTO_TITLE_SPACE_AFTER_PT,
+    PHOTO_WIDTHS_CM,
+    POINT_WIDTHS_CM,
+    RESULT_PARAGRAPH_LINE_SPACING,
+    REVIEW_ROW_MIN_CM,
+    REVIEW_WIDTHS_CM,
+    RULE,
+    SECTION_BORDER_SIZE,
+    SECTION_BORDER_SPACE_PT,
+    SECTION_SPACE_AFTER_PT,
+    SECTION_SPACE_BEFORE_PT,
+    SIGNATURE_HEIGHT_CM,
+    SIGNATURE_MARGIN_BOTTOM_TWIPS,
+    SIGNATURE_MARGIN_HORIZONTAL_TWIPS,
+    SIGNATURE_MARGIN_TOP_TWIPS,
+    SIGNATURE_WIDTH_CM,
+    TABLE_BORDER_NONE_SIZE,
+    TITLE_CHARACTER_SPACING_TWENTIETHS,
+    TITLE_SPACE_AFTER_PT,
+    UNSELECTED,
+    WATERMARK_COLOR,
+    WATERMARK_HEIGHT_PT,
+    WATERMARK_OFFSET_PT,
+    WATERMARK_WIDTH_PT,
+    configure_builtin_document,
+    mark_cant_split,
+    mark_header_row,
+    set_cell_border,
+    set_cell_margins,
+    set_cell_shading,
+    set_character_spacing,
+    set_font,
+    set_paragraph_border,
+    set_paragraph_shading,
+    set_row_min_height,
+    set_table_borders,
+    set_table_widths,
+)
 from app.services.report_templates import FIELD_CATALOG, REQUIRED_FIELDS
 
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
@@ -56,30 +167,75 @@ class ReportRenderError(ValueError):
         super().__init__(code)
 
 
-_CHECKBOX_FONT = "Arial Unicode MS"
-_RESULT_FONT = "Heiti TC"
-
-
-def _set_result_font(run):
-    """讓結果標籤在 PDF 字型子集化後仍保留正確中文字形。"""
-    run.font.name = _RESULT_FONT
-    run._element.get_or_add_rPr().get_or_add_rFonts().set(
-        qn("w:eastAsia"), _RESULT_FONT
-    )
-
-
 def _checkbox_lines(cell, labels, selected_labels):
-    """以有完整 U+2610／U+2611 字形的符號呈現唯讀勾選結果。"""
+    """用 Noto CJK 具備的黑白方框顯示唯讀勾選結果。"""
     cell.text = ""
     for index, label in enumerate(labels):
         paragraph = cell.paragraphs[0] if index == 0 else cell.add_paragraph()
-        symbol = paragraph.add_run("☑" if label in selected_labels else "☐")
-        symbol.font.name = _CHECKBOX_FONT
-        symbol._element.get_or_add_rPr().get_or_add_rFonts().set(
-            qn("w:eastAsia"), _CHECKBOX_FONT
+        selected = label in selected_labels
+        symbol = paragraph.add_run("■" if selected else "□")
+        set_font(
+            symbol,
+            size=FONT_RESULT_SYMBOL_PT,
+            bold=selected,
+            color=INK if selected else UNSELECTED,
         )
         label_run = paragraph.add_run(f" {label}")
-        _set_result_font(label_run)
+        set_font(
+            label_run,
+            size=FONT_RESULT_LABEL_PT,
+            bold=selected,
+            color=INK if selected else UNSELECTED,
+        )
+        if selected and label == "不符合":
+            label_run.underline = True
+        paragraph.paragraph_format.space_before = Pt(PARAGRAPH_ZERO_SPACE_PT)
+        paragraph.paragraph_format.space_after = Pt(PARAGRAPH_ZERO_SPACE_PT)
+        paragraph.paragraph_format.line_spacing = RESULT_PARAGRAPH_LINE_SPACING
+
+
+def _estimated_photo_row_height_pt(note: str) -> float:
+    """估算完整註記換行增加的列高，供 RPT-R08 分批保留頁面標題。"""
+    paragraphs = ("註記：" + note).splitlines() or [""]
+    line_count = 0
+    for paragraph in paragraphs:
+        width_units = sum(
+            1.0 if not character.isascii() else 0.5 for character in paragraph
+        )
+        line_count += max(
+            1,
+            ceil(
+                width_units
+                * FONT_PHOTO_VALUE_PT
+                / PHOTO_DETAIL_CONTENT_WIDTH_PT
+            ),
+        )
+    return PHOTO_ROW_BASE_HEIGHT_PT + max(0, line_count - 1) * (
+        PHOTO_DETAIL_LINE_ADVANCE_PT
+    )
+
+
+def _photo_page_batches(
+    photos: list[dict[str, Any]], notes: list[str]
+) -> list[list[dict[str, Any]]]:
+    """每頁最多三張，並把估算超出剩餘頁高的列移至標題續頁。"""
+    batches: list[list[dict[str, Any]]] = []
+    batch: list[dict[str, Any]] = []
+    used_height = 0.0
+    for photo, note in zip(photos, notes, strict=True):
+        row_height = _estimated_photo_row_height_pt(note)
+        if batch and (
+            len(batch) >= PHOTO_ROWS_PER_PAGE
+            or used_height + row_height > PHOTO_PAGE_ROW_CAPACITY_PT
+        ):
+            batches.append(batch)
+            batch = []
+            used_height = 0.0
+        batch.append(photo)
+        used_height += row_height
+    if batch:
+        batches.append(batch)
+    return batches
 
 
 def _use_single_frame_with_inner_grid(table):
@@ -286,7 +442,10 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
             try:
                 embedded = _docx_thumbnail(raw)
                 with Image.open(BytesIO(raw)) as image:
-                    scale = min(2.5 / image.width, 2 / image.height)
+                    scale = min(
+                        PHOTO_CUSTOM_BOX_INCHES[0] / image.width,
+                        PHOTO_CUSTOM_BOX_INCHES[1] / image.height,
+                    )
                     width, height = image.width * scale, image.height * scale
                 run.add_picture(
                     BytesIO(embedded),
@@ -358,12 +517,27 @@ def _render_builtin_report(
     preview: bool,
 ):
     """RPT-R07：將內建通用版型展開為每任務一表及分組照片頁。"""
-    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.shared import Inches
-
     document = Document()
+    configure_builtin_document(document)
     section = document.sections[0]
+    from docx.enum.style import WD_STYLE_TYPE
+
+    title_style = cast(
+        ParagraphStyle,
+        document.styles.add_style("IFTitle", WD_STYLE_TYPE.PARAGRAPH),
+    )
+    set_font(title_style, size=FONT_TITLE_PT, bold=True)
+    title_style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_style.paragraph_format.space_after = Pt(TITLE_SPACE_AFTER_PT)
+    title_style.paragraph_format.keep_with_next = True
+    section_style = cast(
+        ParagraphStyle,
+        document.styles.add_style("IFSection", WD_STYLE_TYPE.PARAGRAPH),
+    )
+    set_font(section_style, size=FONT_SECTION_PT, bold=True)
+    section_style.paragraph_format.space_before = Pt(SECTION_SPACE_BEFORE_PT)
+    section_style.paragraph_format.space_after = Pt(SECTION_SPACE_AFTER_PT)
+    section_style.paragraph_format.keep_with_next = True
     root_context = RenderContext(model)
     project_name = field_value("project.name", root_context, preview=preview)
     document_number = field_value(
@@ -374,28 +548,86 @@ def _render_builtin_report(
     )
     if not project_name.strip() or not document_number.strip():
         raise ReportRenderError("REQUIRED_FIELD_EMPTY")
-    header = section.header.paragraphs[0]
-    header.text = "｜".join(
-        (
-            project_name,
-            document_number,
-            revision,
+    header = section.header
+    header.paragraphs[0].text = ""
+    header_table = header.add_table(1, 2, Cm(PAGE_WIDTH_CM))
+    set_table_widths(header_table, HEADER_WIDTHS_CM)
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        border = OxmlElement(f"w:{edge}")
+        border.set(qn("w:val"), "nil")
+        borders.append(border)
+    header_table._tbl.tblPr.append(borders)
+    for cell in header_table.rows[0].cells:
+        set_cell_margins(
+            cell,
+            top=CELL_MARGIN_ZERO_TWIPS,
+            start=CELL_MARGIN_ZERO_TWIPS,
+            bottom=HEADER_MARGIN_BOTTOM_TWIPS,
+            end=CELL_MARGIN_ZERO_TWIPS,
         )
-    )
+        set_cell_border(
+            cell,
+            bottom={
+                "val": "single",
+                "sz": str(HEADER_BOTTOM_BORDER_SIZE),
+                "color": BRAND,
+            },
+        )
+    header_table.cell(0, 0).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.LEFT
+    header_table.cell(0, 1).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    header_table.cell(0, 0).text = project_name
+    if preview:
+        revision = revision.removesuffix("／PREVIEW")
+    header_table.cell(0, 1).text = f"{document_number}　{revision}"
+    for run in header_table.cell(0, 0).paragraphs[0].runs:
+        set_font(run, size=FONT_PROJECT_HEADER_PT, bold=True)
+    for run in header_table.cell(0, 1).paragraphs[0].runs:
+        set_font(run, size=FONT_SMALL_PT, color=MUTED)
     footer = section.footer.paragraphs[0]
-    footer.add_run("第 ")
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    set_paragraph_border(
+        footer,
+        "top",
+        color=RULE,
+        size=FOOTER_BORDER_SIZE,
+        space=FOOTER_BORDER_SPACE_PT,
+    )
+    run = footer.add_run("第 ")
+    set_font(run, size=FONT_SMALL_PT, color=MUTED)
     for element in _page_field():
-        footer.add_run()._r.append(element)
-    footer.add_run(" 頁／共 ")
+        run = footer.add_run()
+        set_font(run, size=FONT_SMALL_PT, color=MUTED)
+        run._r.append(element)
+    run = footer.add_run(" 頁／共 ")
+    set_font(run, size=FONT_SMALL_PT, color=MUTED)
     for element in _field_code("NUMPAGES"):
-        footer.add_run()._r.append(element)
-    footer.add_run(" 頁")
+        run = footer.add_run()
+        set_font(run, size=FONT_SMALL_PT, color=MUTED)
+        run._r.append(element)
+    run = footer.add_run(" 頁")
+    set_font(run, size=FONT_SMALL_PT, color=MUTED)
     document.core_properties.author = "InspectFlow"
     document.core_properties.title = "DEMO 自主檢查表"
     document.core_properties.identifier = "inspectflow:report-mvp:v2"
     optional_pages = model.get("report", {}).get("optional_pages", [])
+
+    def title_line(value):
+        paragraph = document.add_paragraph(style="IFTitle")
+        run = paragraph.add_run(value)
+        set_font(run, size=FONT_TITLE_PT, bold=True)
+        set_character_spacing(run, TITLE_CHARACTER_SPACING_TWENTIETHS)
+        set_paragraph_border(
+            paragraph,
+            "bottom",
+            color=BRAND,
+            size=PHOTO_HEADING_BORDER_SIZE,
+            space=PHOTO_HEADING_BORDER_SPACE_PT,
+        )
+        return paragraph
+
     if "cover" in optional_pages:
-        document.add_heading("封面送審表", 0)
+        title_line("封面送審表")
         for name in ("文件名稱", "專業別", "種類", "會簽意見"):
             path = FIELD_CATALOG[name][1]
             value = field_value(path, root_context, preview=preview)
@@ -404,7 +636,7 @@ def _render_builtin_report(
         document.add_paragraph("業主簽認：________________")
         document.add_page_break()
     if "application" in optional_pages:
-        document.add_heading("查驗申請單", 0)
+        title_line("查驗申請單")
         for name in (
             "申請填表日期",
             "承商",
@@ -420,26 +652,95 @@ def _render_builtin_report(
         document.add_page_break()
 
     def labeled_table(rows):
-        table = document.add_table(rows=len(rows), cols=2)
-        table.style = "Table Grid"
-        for row, (label, value) in zip(table.rows, rows, strict=True):
-            row.cells[0].text = label
-            if label == "施工流程":
-                choices = ("施工前", "施工中", "施工後")
-                _checkbox_lines(
-                    row.cells[1],
-                    choices,
-                    {choice for choice in choices if choice in value},
-                )
-            else:
-                row.cells[1].text = value
+        values = dict(rows)
+        table = document.add_table(
+            rows=5 + bool(values.get("協力廠商")), cols=4
+        )
+        set_table_widths(table, INFO_WIDTHS_CM)
+        set_table_borders(table)
+
+        def put(row, col, label, value, *, merge=False):
+            cell = table.cell(row, col)
+            cell.text = label if col % 2 == 0 else value
+            if col % 2 == 0:
+                set_cell_shading(cell, PALE)
+            for paragraph in cell.paragraphs:
+                for run in paragraph.runs:
+                    set_font(
+                        run,
+                        size=(
+                            FONT_INFO_LABEL_PT
+                            if col % 2 == 0
+                            else FONT_INFO_VALUE_PT
+                        ),
+                        bold=col % 2 == 0,
+                    )
+                    if col % 2 == 0 and len(label) == 2:
+                        set_character_spacing(
+                            run,
+                            INFO_TWO_CHARACTER_SPACING_TWENTIETHS,
+                        )
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            set_cell_margins(
+                cell,
+                top=(
+                    INFO_LABEL_MARGIN_TOP_TWIPS
+                    if col % 2 == 0
+                    else INFO_VALUE_MARGIN_TOP_TWIPS
+                ),
+                start=(
+                    INFO_LABEL_MARGIN_HORIZONTAL_TWIPS
+                    if col % 2 == 0
+                    else INFO_VALUE_MARGIN_HORIZONTAL_TWIPS
+                ),
+                bottom=(
+                    INFO_LABEL_MARGIN_TOP_TWIPS
+                    if col % 2 == 0
+                    else INFO_VALUE_MARGIN_TOP_TWIPS
+                ),
+                end=(
+                    INFO_LABEL_MARGIN_HORIZONTAL_TWIPS
+                    if col % 2 == 0
+                    else INFO_VALUE_MARGIN_HORIZONTAL_TWIPS
+                ),
+            )
+            if merge:
+                cell.merge(table.cell(row, 3))
+
+        put(0, 0, "工程名稱", "")
+        put(0, 1, "", values.get("工程名稱", ""), merge=True)
+        rows = (
+            ("查核項目", "任務名稱"),
+            ("位置", "日期"),
+            ("檢查人員", "業務編號"),
+        )
+        for row_index, (left, right) in enumerate(rows, 1):
+            put(row_index, 0, left, "")
+            put(row_index, 1, "", values.get(left, ""))
+            put(row_index, 2, right, "")
+            put(row_index, 3, "", values.get(right, ""))
+        cursor = 4
+        if values.get("協力廠商"):
+            put(cursor, 0, "協力廠商", "")
+            put(cursor, 1, "", values["協力廠商"], merge=True)
+            cursor += 1
+        put(cursor, 0, "施工流程", "")
+        workflow = values.get("施工流程", "")
+        choices = ("施工前", "施工中", "施工後")
+        line = "　".join(
+            ("■" if choice in workflow else "□") + choice for choice in choices
+        )
+        put(cursor, 1, "", line, merge=True)
+        for row in table.rows:
+            mark_cant_split(row)
+            set_row_min_height(row, INFO_ROW_MIN_CM)
         return table
 
     for item_index, item in enumerate(model.get("inspection_items", []), 1):
         item_context = RenderContext(model, item)
         if item_index > 1:
             document.add_page_break()
-        document.add_heading("自主檢查表", 1)
+        title_line("自主檢查表")
         point_rows = item.get("points", [])
         workflow = model.get("report", {}).get("text_fields", {})
         workflow_text = _text(workflow.get("form.report.workflow"))
@@ -514,19 +815,34 @@ def _render_builtin_report(
                 )
             ]
         )
+        separator = document.add_paragraph()
+        separator.paragraph_format.space_before = Pt(PARAGRAPH_ZERO_SPACE_PT)
+        separator.paragraph_format.space_after = Pt(
+            INFO_SEPARATOR_SPACE_AFTER_PT
+        )
+        separator.paragraph_format.line_spacing = Pt(INFO_SEPARATOR_HEIGHT_PT)
+        set_font(separator.add_run(), size=INFO_SEPARATOR_HEIGHT_PT)
         table = document.add_table(rows=1, cols=7)
-        table.style = "Table Grid"
+        set_table_widths(table, POINT_WIDTHS_CM)
+        set_table_borders(table)
+        mark_header_row(table.rows[0])
+        set_row_min_height(table.rows[0], CHECKLIST_HEADER_MIN_CM)
         headers = (
             "項次",
-            "名稱／查核說明",
-            "標準",
-            "實測",
+            "檢查項目",
+            "檢查標準",
+            "實測值",
             "結果",
             "備註",
             "照片編號",
         )
         for cell, label in zip(table.rows[0].cells, headers, strict=True):
             cell.text = label
+            cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            set_cell_shading(cell, PALE)
+            set_cell_margins(cell)
+            for run in cell.paragraphs[0].runs:
+                set_font(run, size=FONT_BODY_PT, bold=True)
         outcomes = []
         for point in point_rows:
             result = point.get("result") or {}
@@ -554,17 +870,20 @@ def _render_builtin_report(
                 "MODERATE": "一般",
                 "SEVERE": "嚴重",
             }.get(str(severity), "")
-            note = []
+            note_lines: list[tuple[str, bool]] = []
             if severity_label:
-                note.append(f"嚴重度：{severity_label}")
+                note_lines.append((f"嚴重度：{severity_label}", True))
             if result.get("na_reason"):
-                note.append(_text(result["na_reason"]))
+                note_lines.append((_text(result["na_reason"]), False))
             if result.get("comment"):
-                note.append(
-                    field_value(
-                        "inspection_result.note",
-                        point_context,
-                        preview=preview,
+                note_lines.append(
+                    (
+                        field_value(
+                            "inspection_result.note",
+                            point_context,
+                            preview=preview,
+                        ),
+                        False,
                     )
                 )
             photos_for_point = [
@@ -583,33 +902,29 @@ def _render_builtin_report(
                 if str(point.get("id")) in photo_context.get("point_ids", [])
             ]
             cells = table.add_row().cells
+            mark_cant_split(table.rows[-1])
+            set_row_min_height(table.rows[-1], CHECKLIST_ROW_MIN_CM)
+            point_title = field_value(
+                "inspection_result.title",
+                point_context,
+                preview=preview,
+            )
+            point_instruction = field_value(
+                "inspection_result.instruction",
+                point_context,
+                preview=preview,
+            )
             values = (
                 field_value(
                     "inspection_result.item_number",
                     point_context,
                     preview=preview,
                 ),
-                "\n".join(
-                    filter(
-                        None,
-                        (
-                            field_value(
-                                "inspection_result.title",
-                                point_context,
-                                preview=preview,
-                            ),
-                            field_value(
-                                "inspection_result.instruction",
-                                point_context,
-                                preview=preview,
-                            ),
-                        ),
-                    )
-                ),
+                point_title,
                 standard_text,
-                measurement_text,
+                measurement_text or "—",
                 None,
-                "；".join(note),
+                None,
                 "、".join(photos_for_point),
             )
             for index, (cell, value) in enumerate(
@@ -621,22 +936,127 @@ def _render_builtin_report(
                         ("符合", "不符合", "不適用"),
                         {outcome_labels.get(outcome, "")},
                     )
+                elif index == 1:
+                    cell.text = ""
+                    title_run = cell.paragraphs[0].add_run(value or "")
+                    set_font(title_run, size=FONT_POINT_NAME_PT, bold=True)
+                    if point_instruction:
+                        paragraph = cell.add_paragraph()
+                        paragraph.paragraph_format.space_before = Pt(
+                            PARAGRAPH_ZERO_SPACE_PT
+                        )
+                        paragraph.paragraph_format.space_after = Pt(
+                            PARAGRAPH_ZERO_SPACE_PT
+                        )
+                        paragraph.paragraph_format.line_spacing = (
+                            PHOTO_PARAGRAPH_LINE_SPACING
+                        )
+                        instruction_run = paragraph.add_run(point_instruction)
+                        set_font(
+                            instruction_run,
+                            size=FONT_POINT_DESCRIPTION_PT,
+                            color=MUTED,
+                        )
+                elif index == 5:
+                    cell.text = ""
+                    for note_index, (note_text, bold) in enumerate(note_lines):
+                        paragraph = (
+                            cell.paragraphs[0]
+                            if note_index == 0
+                            else cell.add_paragraph()
+                        )
+                        paragraph.paragraph_format.space_before = Pt(
+                            PARAGRAPH_ZERO_SPACE_PT
+                        )
+                        paragraph.paragraph_format.space_after = Pt(
+                            PARAGRAPH_ZERO_SPACE_PT
+                        )
+                        paragraph.paragraph_format.line_spacing = (
+                            PHOTO_PARAGRAPH_LINE_SPACING
+                        )
+                        note_run = paragraph.add_run(note_text)
+                        set_font(
+                            note_run,
+                            size=FONT_BODY_PT if bold else FONT_RESULT_NOTE_PT,
+                            bold=bold,
+                            color=INK if bold else MUTED,
+                        )
+                elif index == 3 and not measurement_text:
+                    cell.text = "—"
+                    set_font(
+                        cell.paragraphs[0].runs[0],
+                        size=FONT_MEASUREMENT_EMPTY_PT,
+                    )
+                    cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 else:
                     cell.text = value or ""
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-        document.add_paragraph(
-            "統計："
-            + "　".join(
-                f"{label} {outcomes.count(code)}"
-                for code, label in (
-                    ("PASS", "符合"),
-                    ("FAIL", "不符合"),
-                    ("NA", "不適用"),
+                set_cell_margins(
+                    cell,
+                    top=CHECKLIST_CELL_MARGIN_TOP_BOTTOM_TWIPS,
+                    start=CHECKLIST_CELL_MARGIN_HORIZONTAL_TWIPS,
+                    bottom=CHECKLIST_CELL_MARGIN_TOP_BOTTOM_TWIPS,
+                    end=CHECKLIST_CELL_MARGIN_HORIZONTAL_TWIPS,
                 )
-            )
-        )
+                if outcome == "FAIL":
+                    set_cell_shading(cell, PALE_FAIL)
+                if index == 0 and outcome == "FAIL":
+                    set_cell_border(
+                        cell,
+                        left={
+                            "val": "single",
+                            "sz": str(FAIL_LEFT_BORDER_SIZE),
+                            "color": GRID,
+                        },
+                    )
+                if index in (0, 4, 6):
+                    cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        total_cells = table.add_row().cells
+        total_cells[0].merge(total_cells[-1])
+        total_cells[0].text = ""
+        total_paragraph = total_cells[0].paragraphs[0]
+        total_paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        run = total_paragraph.add_run("合計 ")
+        set_font(run, size=FONT_TOTAL_PT)
+        run = total_paragraph.add_run(str(len(outcomes)))
+        set_font(run, size=FONT_TOTAL_PT, bold=True)
+        run = total_paragraph.add_run(" 項　")
+        set_font(run, size=FONT_TOTAL_PT)
+        for index, (code, label) in enumerate(
+            (("PASS", "符合"), ("FAIL", "不符合"), ("NA", "不適用"))
+        ):
+            if index:
+                run = total_paragraph.add_run("　")
+                set_font(run, size=FONT_TOTAL_PT)
+            run = total_paragraph.add_run(label + " ")
+            set_font(run, size=FONT_TOTAL_PT)
+            run = total_paragraph.add_run(str(outcomes.count(code)))
+            set_font(run, size=FONT_TOTAL_PT, bold=True)
+        set_cell_shading(total_cells[0], PALE_TOTAL)
+        mark_cant_split(table.rows[-1])
+        set_row_min_height(table.rows[-1], CHECKLIST_TOTAL_MIN_CM)
         if "FAIL" in outcomes:
-            document.add_heading("缺失複查頁", 2)
+            heading = document.add_paragraph(style="IFSection")
+            heading.add_run("缺失複查")
+            set_paragraph_border(
+                heading,
+                "left",
+                color=BRAND,
+                size=SECTION_BORDER_SIZE,
+                space=SECTION_BORDER_SPACE_PT,
+            )
+            review_table = document.add_table(rows=1, cols=3)
+            set_table_widths(review_table, REVIEW_WIDTHS_CM)
+            set_table_borders(review_table)
+            for cell, label in zip(
+                review_table.rows[0].cells,
+                ("項次", "缺失說明", "嚴重度"),
+                strict=True,
+            ):
+                cell.text = label
+                set_cell_shading(cell, PALE)
+                for run in cell.paragraphs[0].runs:
+                    set_font(run, bold=True)
             for point in point_rows:
                 if (point.get("result") or {}).get("outcome") == "FAIL":
                     review_context = RenderContext(model, item, point)
@@ -655,10 +1075,54 @@ def _render_builtin_report(
                         review_context,
                         preview=preview,
                     )
-                    document.add_paragraph(f"{sequence}　{title}：{comment}")
-        document.add_paragraph(
-            "檢查人員簽名：________________　工地主任簽名：________________"
+                    cells = review_table.add_row().cells
+                    values = (
+                        sequence,
+                        f"{title}：{comment}",
+                        {
+                            "MINOR": "輕微",
+                            "MODERATE": "一般",
+                            "SEVERE": "嚴重",
+                        }.get(
+                            str((point.get("result") or {}).get("severity")),
+                            "",
+                        ),
+                    )
+                    for cell, value in zip(cells, values, strict=True):
+                        cell.text = value
+            note = document.add_paragraph()
+            note.paragraph_format.space_after = Pt(SECTION_SPACE_AFTER_PT)
+            followup = document.add_table(rows=1, cols=1)
+            set_table_widths(followup, (PAGE_WIDTH_CM,))
+            set_table_borders(followup)
+            set_row_min_height(followup.rows[0], REVIEW_ROW_MIN_CM)
+            followup.cell(0, 0).text = (
+                "改善照片：　　　　　　　　　複查日期：＿＿＿＿＿＿　"
+                "複查人員：＿＿＿＿＿＿"
+            )
+        signature = document.add_table(rows=1, cols=4)
+        set_table_widths(signature, (SIGNATURE_WIDTH_CM,) * 4)
+        set_table_borders(
+            signature,
+            inside_h=TABLE_BORDER_NONE_SIZE,
         )
+        set_row_min_height(signature.rows[0], SIGNATURE_HEIGHT_CM)
+        for cell, label in zip(
+            signature.rows[0].cells,
+            ("檢查人員簽名", "", "工地主任簽名", ""),
+            strict=True,
+        ):
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+            set_cell_margins(
+                cell,
+                top=SIGNATURE_MARGIN_TOP_TWIPS,
+                start=SIGNATURE_MARGIN_HORIZONTAL_TWIPS,
+                bottom=SIGNATURE_MARGIN_BOTTOM_TWIPS,
+                end=SIGNATURE_MARGIN_HORIZONTAL_TWIPS,
+            )
+            cell.text = label
+            for run in cell.paragraphs[0].runs:
+                set_font(run, size=FONT_SMALL_PT, color=MUTED)
 
     photo_number = 0
     for item in model.get("inspection_items", []):
@@ -666,46 +1130,83 @@ def _render_builtin_report(
             item.get("photos", []),
             key=lambda photo: not photo.get("is_overview", False),
         )
-        for batch_start in range(0, len(photos_for_item), 3):
-            batch = photos_for_item[batch_start : batch_start + 3]
-            document.add_page_break()
+        photo_notes = [
+            field_value(
+                "evidence.note",
+                RenderContext(model, item, photo=photo),
+                preview=preview,
+            )
+            for photo in photos_for_item
+        ]
+        photo_batches = _photo_page_batches(photos_for_item, photo_notes)
+        for batch_index, batch in enumerate(photo_batches):
             photo_item_context = RenderContext(model, item)
-            document.add_heading(
-                "查驗照片頁｜"
+            photo_title = document.add_paragraph(style="IFTitle")
+            photo_title.paragraph_format.page_break_before = True
+            photo_title.add_run("查驗照片頁")
+            set_paragraph_border(
+                photo_title,
+                "bottom",
+                color=BRAND,
+                size=PHOTO_HEADING_BORDER_SIZE,
+                space=PHOTO_HEADING_BORDER_SPACE_PT,
+            )
+            ribbon = document.add_paragraph()
+            ribbon.add_run(
+                "項目："
                 + field_value(
                     "inspection_item.section",
                     photo_item_context,
                     preview=preview,
-                ),
-                1,
+                )
+                + "　任務："
+                + field_value(
+                    "inspection_item.task_name",
+                    photo_item_context,
+                    preview=preview,
+                )
+                + f"　本項共 {len(photos_for_item)} 張"
+                + ("（續）" if batch_index else "")
+            )
+            for run in ribbon.runs:
+                set_font(run, size=FONT_SMALL_PT, color=MUTED)
+            ribbon.paragraph_format.space_after = Pt(
+                PHOTO_RIBBON_SPACE_AFTER_PT
             )
             table = document.add_table(rows=0, cols=2)
-            table.style = "Table Grid"
-            table.autofit = False
-            table.columns[0].width = Inches(2.4)
-            table.columns[1].width = Inches(4.1)
+            set_table_widths(table, PHOTO_WIDTHS_CM)
+            set_table_borders(table)
             for photo in batch:
                 photo_number += 1
                 row = table.add_row()
-                row_properties = row._tr.get_or_add_trPr()
-                row_properties.append(OxmlElement("w:cantSplit"))
+                mark_cant_split(row)
+                set_row_min_height(row, PHOTO_ROW_MIN_CM)
                 cells = row.cells
                 for cell in cells:
-                    for paragraph in cell.paragraphs:
-                        paragraph.paragraph_format.keep_together = True
+                    set_cell_margins(
+                        cell,
+                        top=PHOTO_CELL_MARGIN_TWIPS,
+                        start=PHOTO_CELL_MARGIN_TWIPS,
+                        bottom=PHOTO_CELL_MARGIN_TWIPS,
+                        end=PHOTO_CELL_MARGIN_TWIPS,
+                    )
                 cells[0].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                cells[0].paragraphs[0].paragraph_format.keep_together = True
                 cells[1].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
                 digest = photo.get("office_sha256")
                 raw = photos.get(digest) if isinstance(digest, str) else None
                 if raw:
                     with Image.open(BytesIO(raw)) as image:
                         width, height = image.size
-                    scale = min(2.1 / width, 1.35 / height)
+                    scale = min(
+                        PHOTO_BOX_CM[0] / width,
+                        PHOTO_BOX_CM[1] / height,
+                    )
                     cells[0].paragraphs[0].add_run().add_picture(
                         BytesIO(_docx_thumbnail(raw)),
-                        width=Inches(width * scale),
-                        height=Inches(height * scale),
+                        width=Cm(width * scale),
+                        height=Cm(height * scale),
                     )
                 else:
                     cells[0].text = "照片不可用"
@@ -732,6 +1233,8 @@ def _render_builtin_report(
                     )
                     or "總覽"
                 )
+                if "不符合" in result_text:
+                    result_text = PHOTO_RESULT_FAIL_PREFIX + result_text
                 photo_context = RenderContext(
                     model, item, photo=photo, photo_number=photo_number
                 )
@@ -742,7 +1245,7 @@ def _render_builtin_report(
                     "evidence.created_at", photo_context, preview=preview
                 )
                 details = [
-                    ("編號", str(photo_number)),
+                    ("照片編號", str(photo_number)),
                     (
                         "項目",
                         field_value(
@@ -780,27 +1283,58 @@ def _render_builtin_report(
                     ),
                     ("結果", result_text),
                 ]
-                right = cells[1].add_table(rows=len(details), cols=2)
-                right.style = "Table Grid"
-                _use_single_frame_with_inner_grid(right)
-                right.autofit = False
-                right.columns[0].width = Inches(0.9)
-                right.columns[1].width = Inches(3.2)
-                leading_paragraph = cells[1].paragraphs[0]
-                if not leading_paragraph.text:
-                    leading_paragraph._p.getparent().remove(
-                        leading_paragraph._p
+                cells[1].text = ""
+                heading = cells[1].paragraphs[0]
+                heading.paragraph_format.keep_together = True
+                heading.paragraph_format.space_before = Pt(
+                    PARAGRAPH_ZERO_SPACE_PT
+                )
+                heading.paragraph_format.space_after = Pt(
+                    PHOTO_TITLE_SPACE_AFTER_PT
+                )
+                heading.paragraph_format.line_spacing = (
+                    PHOTO_PARAGRAPH_LINE_SPACING
+                )
+                set_paragraph_shading(heading, PHOTO_TITLE_BACKGROUND)
+                title_run = heading.add_run(f"照片 {photo_number}")
+                set_font(title_run, size=FONT_PHOTO_TITLE_PT, bold=True)
+                for label, value in details[1:]:
+                    paragraph = cells[1].add_paragraph()
+                    paragraph.paragraph_format.keep_together = True
+                    paragraph.paragraph_format.space_before = Pt(
+                        PARAGRAPH_ZERO_SPACE_PT
                     )
-                for subrow, (label, value) in zip(
-                    right.rows, details, strict=True
-                ):
-                    subrow.cells[0].text = label
-                    subrow.cells[1].text = value
-                    if label == "結果" and value:
-                        _set_result_font(subrow.cells[1].paragraphs[0].runs[0])
-                    for cell in subrow.cells:
-                        for paragraph in cell.paragraphs:
-                            paragraph.paragraph_format.keep_together = True
+                    paragraph.paragraph_format.space_after = Pt(
+                        PARAGRAPH_ZERO_SPACE_PT
+                    )
+                    paragraph.paragraph_format.line_spacing = (
+                        PHOTO_PARAGRAPH_LINE_SPACING
+                    )
+                    label_run = paragraph.add_run(f"{label}：")
+                    set_font(
+                        label_run,
+                        size=FONT_PHOTO_LABEL_PT,
+                        bold=True,
+                        color=MUTED,
+                    )
+                    value_run = paragraph.add_run(value)
+                    set_font(
+                        value_run,
+                        size=FONT_PHOTO_VALUE_PT
+                        if label == "註記"
+                        and len(value) > PHOTO_CAPTION_SMALL_THRESHOLD
+                        else FONT_PHOTO_RESULT_PT,
+                        bold=(
+                            label == "結果"
+                            and PHOTO_RESULT_FAIL_BOLD
+                            and "不符合" in value
+                        ),
+                        color=(
+                            PHOTO_RESULT_FAIL_COLOR
+                            if label == "結果" and "不符合" in value
+                            else INK
+                        ),
+                    )
     return document
 
 
@@ -835,20 +1369,25 @@ def _watermarks(document):
             shape.set("id", f"InspectFlowPreviewWatermark{index}")
             shape.set(
                 "style",
-                "position:absolute;rotation:315;width:360pt;"
-                "height:60pt;mso-position-horizontal:center;"
+                f"position:absolute;rotation:315;width:{WATERMARK_WIDTH_PT}pt;"
+                f"height:{WATERMARK_HEIGHT_PT}pt;"
+                f"margin-top:{WATERMARK_OFFSET_PT}pt;"
+                "mso-position-horizontal:center;"
                 "mso-position-horizontal-relative:page;"
                 "mso-position-vertical:center;"
                 "mso-position-vertical-relative:page;"
                 "z-index:-251654144",
             )
-            shape.set("fillcolor", "#D9D9D9")
+            shape.set("fillcolor", f"#{WATERMARK_COLOR}")
             shape.set("stroked", "f")
             etree.SubElement(shape, f"{{{_VML}}}path").set("textpathok", "t")
             text = etree.SubElement(shape, f"{{{_VML}}}textpath")
             text.set("on", "t")
             text.set("fitshape", "t")
-            text.set("style", "font-family:Noto Sans CJK TC;font-size:48pt")
+            text.set(
+                "style",
+                f"font-family:{FONT_NAME};font-size:{FONT_WATERMARK_PT}pt",
+            )
             text.set("string", "預覽 PREVIEW")
             paragraph.add_run()._r.append(pict)
 

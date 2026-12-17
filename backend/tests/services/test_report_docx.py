@@ -9,8 +9,10 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Cm, Pt
 from PIL import Image
 
 from app.report_template_syntax import parse_template
@@ -192,7 +194,7 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     document = Document(BytesIO(raw))
     text = _texts(raw)
     assert "自主檢查表" in text and "查驗照片頁" in text
-    assert "缺失複查頁" in text
+    assert "缺失複查" in text
     assert "5 mm" in text and "厚度" in text
     assert "measurement-id" not in text and "field-1" not in text
     assert "嚴重度：嚴重" in text
@@ -203,10 +205,10 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     checklist_tables = [
         table
         for table in document.tables
-        if table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
     ]
     assert len(checklist_tables) == 1
-    assert len(checklist_tables[0].rows) == 4
+    assert len(checklist_tables[0].rows) == 5
     assert (
         len([table for table in document.tables if len(table.columns) == 2])
         >= 1
@@ -268,7 +270,9 @@ def test_preview_watermark_revision_and_page_field(world):
         assert 'type="#_x0000_t136"' in header
         assert 'id="InspectFlowPreviewWatermark' in header
         assert 'string="預覽 PREVIEW"' in header
-        assert "rotation:315" in header and "#D9D9D9" in header
+        assert "rotation:315" in header and "#CFCFCF" in header
+        assert "width:400pt" in header and "height:70pt" in header
+        assert "margin-top:42.5pt" in header
         assert "font-size:48pt" in header
         assert "mso-position-horizontal-relative:page" in header
         assert "mso-position-vertical-relative:page" in header
@@ -283,7 +287,8 @@ def test_preview_watermark_revision_and_page_field(world):
     assert sum(
         "InspectFlowPreviewWatermark" in h for h in headers.values()
     ) == len(marked)
-    assert any("REV.1（預覽）／PREVIEW" in h for h in headers.values())
+    assert any("REV.1（預覽）" in h for h in headers.values())
+    assert not any("REV.1（預覽）／PREVIEW" in h for h in headers.values())
     assert any(
         " PAGE " in v
         for n, v in preview.items()
@@ -343,32 +348,31 @@ def test_rendered_photo_rows_keep_each_photo_and_description_together(world):
             is not None
         )
         assert row.cells[0].paragraphs[0].paragraph_format.keep_together
-        details = row.cells[1].tables[0]
-        right_children = list(row.cells[1]._tc)
-        detail_position = right_children.index(details._tbl)
-        assert not any(
-            child.tag.endswith("}p")
-            for child in right_children[:detail_position]
-        )
+        assert not row.cells[1].tables
+        assert row.cells[1].paragraphs[0].text.startswith("照片 ")
+        assert "照片說明" in row.cells[1].text
         assert row.cells[0].paragraphs[0].alignment == 1
         assert row.cells[1].vertical_alignment == 0
-        borders = details._tbl.tblPr.find(qn("w:tblBorders"))
+        borders = row._tr.getparent().tblPr.find(qn("w:tblBorders"))
         assert borders is not None
         edge_values = {
             border.tag.rsplit("}", 1)[-1]: border.get(qn("w:val"))
             for border in borders
         }
         assert all(
-            edge_values[edge] == "nil"
-            for edge in ("top", "left", "bottom", "right")
+            edge_values[edge] == "single"
+            for edge in (
+                "top",
+                "left",
+                "bottom",
+                "right",
+                "insideH",
+                "insideV",
+            )
         )
-        assert edge_values["insideH"] == "single"
-        assert edge_values["insideV"] == "single"
         assert all(
             paragraph.paragraph_format.keep_together
-            for detail_row in details.rows
-            for cell in detail_row.cells
-            for paragraph in cell.paragraphs
+            for paragraph in row.cells[1].paragraphs
         )
         assert row._tr.xpath(".//a:blip")
     assert "2026/12/16" in document_xml
@@ -584,8 +588,8 @@ def test_portrait_photo_is_fitted_without_distortion(world):
     rendered = render_report_docx(model, photo_bytes=images)
     document = Document(BytesIO(rendered))
     portrait = document.inline_shapes[1]
-    assert portrait.height <= 2 * 914400
-    assert portrait.width <= 2.5 * 914400
+    assert portrait.height <= 6.4 * 360000
+    assert portrait.width <= 8.2 * 360000
     assert portrait.height / portrait.width == pytest.approx(10)
     with ZipFile(BytesIO(rendered)) as archive:
         images = [
@@ -762,10 +766,12 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     checklist_tables = [
         table
         for table in output.tables
-        if table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
     ]
     assert len(checklist_tables) == 3
-    assert [len(table.rows) for table in checklist_tables] == [4, 2, 2]
+    assert [len(table.rows) for table in checklist_tables] == [5, 3, 3]
+    assert checklist_tables[0].rows[0].cells[2].text == "檢查標準"
+    assert checklist_tables[0].rows[0].cells[3].text == "實測值"
     assert [table.rows[1].cells[0].text for table in checklist_tables] == [
         "1",
         "1",
@@ -773,9 +779,9 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     ]
     assert "DEMO 任務一" in text and "DEMO 任務二" in text
     assert "合成檢查員" in text and "合成檢查員二" in text
-    assert "☑ 符合" in checklist_tables[0].rows[1].cells[4].text
-    assert "☑ 不適用" in checklist_tables[0].rows[3].cells[4].text
-    assert "☐ 不符合" in checklist_tables[0].rows[1].cells[4].text
+    assert "■ 符合" in checklist_tables[0].rows[1].cells[4].text
+    assert "■ 不適用" in checklist_tables[0].rows[3].cells[4].text
+    assert "□ 不符合" in checklist_tables[0].rows[1].cells[4].text
     assert "2026/12/14" in text and "2026-12-14T" not in text
     assert "NA" not in text and "SEVERE" not in text
     assert "厚度：0 mm" in text
@@ -784,31 +790,30 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     assert "2026/12/16 18:00" in text
     assert "2026/12/16 19:30" in text
     assert "DEMO 查核說明" in text
-    assert "嚴重度：嚴重；待整理" in text
-    assert "統計：符合 1　不符合 1　不適用 1" in text
+    assert "嚴重度：嚴重" in text and "待整理" in text
+    assert (
+        "合計 3 項　符合 1　不符合 1　不適用 1"
+        in checklist_tables[0].rows[-1].cells[0].text
+    )
     assert "統計:" not in text and "嚴重度:" not in text
     result_cell = checklist_tables[0].rows[1].cells[4]
     symbol = next(run for run in result_cell.paragraphs[0].runs if run.text)
-    assert symbol.text == "☑"
-    assert symbol.font.name == "Arial Unicode MS"
+    assert symbol.text == "■"
+    assert symbol.font.name == "Noto Sans CJK TC"
     result_label = next(
         run for run in result_cell.paragraphs[0].runs if "符合" in run.text
     )
-    assert result_label.font.name == "Heiti TC"
+    assert result_label.font.name == "Noto Sans CJK TC"
     result_label_fonts = (
         result_label._element.get_or_add_rPr().get_or_add_rFonts()
     )
-    assert result_label_fonts.get(qn("w:eastAsia")) == "Heiti TC"
+    assert result_label_fonts.get(qn("w:eastAsia")) == "Noto Sans CJK TC"
     workflow_cell = next(
         row.cells[1]
         for row in output.tables[0].rows
         if row.cells[0].text == "施工流程"
     )
-    workflow_symbol = next(
-        run for run in workflow_cell.paragraphs[1].runs if run.text
-    )
-    assert workflow_symbol.text == "☑"
-    assert workflow_symbol.font.name == "Arial Unicode MS"
+    assert "■施工中" in workflow_cell.text
     assert text.count("DEMO 任務二照片") == 4
     photo_groups = [
         table
@@ -817,23 +822,197 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     ]
     assert len(photo_groups) == 4
     photo_result_runs = [
-        cell.paragraphs[0].runs[0]
+        run
         for table in photo_groups
         for row in table.rows
-        for nested in row.cells[1].tables
-        for detail_row in nested.rows
-        if detail_row.cells[0].text == "結果"
-        and detail_row.cells[1].text == "符合"
-        for cell in [detail_row.cells[1]]
+        for cell in row.cells[1:]
+        for paragraph in cell.paragraphs
+        for run in paragraph.runs
+        if run.text.strip() == "符合"
     ]
     assert photo_result_runs
-    assert all(run.font.name == "Heiti TC" for run in photo_result_runs)
+    assert all(
+        run.font.name == "Noto Sans CJK TC" for run in photo_result_runs
+    )
     assert all(
         run._element.get_or_add_rPr().get_or_add_rFonts().get(qn("w:eastAsia"))
-        == "Heiti TC"
+        == "Noto Sans CJK TC"
         for run in photo_result_runs
     )
-    assert "簽名：________________" in text
+    assert "檢查人員簽名" in text and "工地主任簽名" in text
+    signature_table = next(
+        table
+        for table in output.tables
+        if len(table.columns) == 4 and table.cell(0, 0).text == "檢查人員簽名"
+    )
+    signature_properties = signature_table.rows[0]._tr.trPr
+    assert signature_properties is not None
+    signature_height = signature_properties.find(qn("w:trHeight"))
+    assert signature_height is not None
+    assert signature_height.get(qn("w:val")) == str(int(Cm(2).twips))
+    assert signature_height.get(qn("w:hRule")) == "atLeast"
+
+    info_table = output.tables[0]
+    for cell in (info_table.cell(2, 0), info_table.cell(2, 2)):
+        spacing = cell.paragraphs[0].runs[0]._element.get_or_add_rPr()
+        spacing = spacing.find(qn("w:spacing"))
+        assert spacing is not None and spacing.get(qn("w:val")) == "20"
+
+    pass_cell = checklist_tables[0].rows[1].cells[4]
+    pass_label = next(
+        run for run in pass_cell.paragraphs[0].runs if "符合" in run.text
+    )
+    assert pass_label.bold
+    unselected_fail = next(
+        run for run in pass_cell.paragraphs[1].runs if "不符合" in run.text
+    )
+    assert not unselected_fail.bold
+    assert str(unselected_fail.font.color.rgb) == "777777"
+
+    fail_row = checklist_tables[0].rows[2]
+    fail_cell = fail_row.cells[4]
+    fail_label = next(
+        run for run in fail_cell.paragraphs[1].runs if "不符合" in run.text
+    )
+    assert fail_label.bold and fail_label.underline
+    assert fail_row.cells[3].text == "—"
+    assert (
+        fail_row.cells[3].paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER
+    )
+    severity = next(
+        run for run in fail_row.cells[5].paragraphs[0].runs if run.text
+    )
+    assert severity.text == "嚴重度：嚴重" and severity.bold
+    assert fail_row.cells[5].paragraphs[1].text == "待整理"
+    assert not fail_row.cells[5].paragraphs[1].runs[0].bold
+
+    stats = checklist_tables[0].rows[-1].cells[0].paragraphs[0]
+    digit_runs = [run for run in stats.runs if run.text.strip().isdigit()]
+    label_runs = [
+        run
+        for run in stats.runs
+        if run.text.strip() in {"合計", "項", "符合", "不符合", "不適用"}
+    ]
+    assert digit_runs and label_runs
+    assert all(run.bold for run in digit_runs)
+    assert all(not run.bold for run in label_runs)
+
+    body_elements = list(output.element.body)
+    checklist_index = body_elements.index(checklist_tables[0]._tbl)
+    separator = body_elements[checklist_index - 1]
+    assert separator.tag == qn("w:p")
+    separator_properties = separator.find(qn("w:pPr"))
+    assert separator_properties is not None
+    separator_spacing = separator_properties.find(qn("w:spacing"))
+    assert separator_spacing is not None
+    assert separator_spacing.get(qn("w:after")) == str(int(Pt(6).twips))
+    assert separator_spacing.get(qn("w:line")) == str(int(Pt(2).twips))
+    assert separator_spacing.get(qn("w:lineRule")) == "exact"
+    separator_run = separator.find(qn("w:r"))
+    assert separator_run is not None
+    run_properties = separator_run.find(qn("w:rPr"))
+    assert run_properties is not None
+    assert run_properties.find(qn("w:sz")).get(qn("w:val")) == "4"
+
+    for photo_table in photo_groups:
+        heading = photo_table.rows[0].cells[1].paragraphs[0]
+        assert heading.text.startswith("照片 ")
+        heading_run = next(run for run in heading.runs if run.text)
+        assert heading_run.font.size == Pt(11)
+        assert heading_run.bold
+        heading_properties = heading._p.pPr
+        assert heading_properties is not None
+        heading_shading = heading_properties.find(qn("w:shd"))
+        assert heading_shading is not None
+        assert heading_shading.get(qn("w:fill")) == "EDEDED"
+        for paragraph in photo_table.rows[0].cells[1].paragraphs[1:]:
+            paragraph_properties = paragraph._p.pPr
+            assert paragraph_properties is not None
+            spacing = paragraph_properties.find(qn("w:spacing"))
+            assert spacing is not None
+            assert spacing.get(qn("w:before")) == "0"
+            assert spacing.get(qn("w:after")) == "0"
+            assert spacing.get(qn("w:line")) == "276"
+            assert spacing.get(qn("w:lineRule")) == "auto"
+        first_tc_pr = photo_table.rows[0].cells[0]._tc.find(qn("w:tcPr"))
+        assert first_tc_pr is not None
+        assert first_tc_pr.find(qn("w:tcMar")) is not None
+        for cell in photo_table.rows[0].cells:
+            tc_pr = cell._tc.find(qn("w:tcPr"))
+            assert tc_pr is not None
+            margins = tc_pr.find(qn("w:tcMar"))
+            assert margins is not None
+            assert margins.find(qn("w:top")).get(qn("w:w")) == "113"
+            assert margins.find(qn("w:bottom")).get(qn("w:w")) == "113"
+            assert margins.find(qn("w:start")).get(qn("w:w")) == "113"
+            assert margins.find(qn("w:end")).get(qn("w:w")) == "113"
+    photo_title = next(
+        paragraph
+        for paragraph in output.paragraphs
+        if paragraph.text == "查驗照片頁"
+    )
+    assert photo_title.paragraph_format.page_break_before
+
+
+def test_photo_failure_result_has_triangle_and_bold_label(world):
+    model, images = world
+    photo = deepcopy(model["inspection_items"][0]["photos"][0])
+    photo.update(id="photo-fail", point_ids=["point-2"])
+    model["inspection_items"][0]["photos"].append(photo)
+    output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
+    photo_table = next(
+        table
+        for table in output.tables
+        if any(row._tr.xpath(".//a:blip") for row in table.rows)
+        and any("▲ 不符合" in row.cells[1].text for row in table.rows)
+    )
+    photo_row = next(
+        row for row in photo_table.rows if "▲ 不符合" in row.cells[1].text
+    )
+    fail_run = next(
+        run
+        for paragraph in photo_row.cells[1].paragraphs
+        for run in paragraph.runs
+        if "▲ 不符合" in run.text
+    )
+    assert fail_run.bold
+
+
+def test_long_photo_note_gets_titled_continuation_batch(world):
+    model, images = world
+    item = model["inspection_items"][0]
+    short_photos = deepcopy(item["photos"])
+    long_note = "DEMO 長註記：" + "施工狀況需完整保留，不得截斷。" * 9
+    for index in range(4):
+        photo = deepcopy(item["photos"][0])
+        photo.update(
+            id=f"long-note-photo-{index}",
+            is_overview=False,
+            point_ids=["point-1"],
+            caption=long_note if index == 3 else f"DEMO 註記 {index}",
+        )
+        short_photos.append(photo)
+    item["photos"] = short_photos
+
+    raw = render_report_docx(model, photo_bytes=images)
+    output = Document(BytesIO(raw))
+    text = _texts(raw)
+    photo_groups = [
+        table
+        for table in output.tables
+        if any(row._tr.xpath(".//a:blip") for row in table.rows)
+    ]
+
+    assert [len(table.rows) for table in photo_groups] == [3, 2, 1]
+    assert text.count("查驗照片頁") == 3
+    assert "查驗照片頁（續）" not in text
+    assert "（續）" in text
+    assert long_note in text
+    assert all(
+        paragraph.paragraph_format.page_break_before
+        for paragraph in output.paragraphs
+        if paragraph.text == "查驗照片頁"
+    )
 
 
 def test_builtin_item_numbers_keep_snapshot_sequence_without_renumbering(
@@ -847,19 +1026,20 @@ def test_builtin_item_numbers_keep_snapshot_sequence_without_renumbering(
     table = next(
         table
         for table in output.tables
-        if table.rows[0].cells[0].text == "項次"
+        if len(table.columns) == 7 and table.rows[0].cells[0].text == "項次"
     )
 
-    assert [row.cells[0].text for row in table.rows[1:]] == ["4", "7", "3"]
+    assert [row.cells[0].text for row in table.rows[1:-1]] == ["4", "7", "3"]
 
 
 def test_literal_marker_text_in_data_is_not_reinterpreted(world):
     model, images = world
     model["project"]["name"] = "DEMO {{文件編號}} <原文>"
     output = Document(BytesIO(render_report_docx(model, photo_bytes=images)))
-    header = output.sections[0].header.paragraphs[0].text
+    header = output.sections[0].header.tables[0].cell(0, 0).text
+    header_number = output.sections[0].header.tables[0].cell(0, 1).text
     assert "DEMO {{文件編號}} <原文>" in header
-    assert "RPT-000001" in header
+    assert "RPT-000001" in header_number
 
 
 def test_text_override_uses_editable_catalog_and_keeps_company_local(world):

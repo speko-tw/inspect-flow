@@ -205,9 +205,9 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
         table.rows[0].cells[0].text == "項次"
         for table in rendered_document.tables
     )
-    assert "（預覽）／PREVIEW" in (
-        rendered_document.sections[0].header.paragraphs[0].text
-    )
+    preview_header = rendered_document.sections[0].header.tables[0].cell(0, 1)
+    assert "（預覽）" in preview_header.text
+    assert "／PREVIEW" not in preview_header.text
     assert report.template_version_id != legacy_version.id
     assert world["report"].template_version_id == legacy_version.id
     assert template.active_version_id == legacy_version.id
