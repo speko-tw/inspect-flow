@@ -1582,9 +1582,11 @@ describe('TemplatesPage', () => {
       target: { value: '3.0' },
     })
     fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
-    expect(await screen.findByText('請填數字，例如 1.0', {
-      selector: '.field-error',
-    })).toBeVisible()
+    expect(
+      await screen.findByText('請填數字，例如 1.0', {
+        selector: '.field-error',
+      }),
+    ).toBeVisible()
     expect(screen.getByLabelText(/^下限/)).toHaveValue('1.0')
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
