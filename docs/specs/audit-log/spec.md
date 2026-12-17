@@ -324,6 +324,17 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 事件不含文件內容、儲存鍵、路徑或 converter／renderer 原始錯誤。操作者與時間由既有單一入口取得，`project_id` 必填；對應 ALG-R34。欄位形狀與 `CREATED` kind 是規格設計（非負責人裁定）。
 
+## Report 表單與編號事件（#907 R3）
+
+表單或文件編號成功修改時，與 Report 更新在同一交易寫一筆修改事件；無變動不寫。事件只記錄報告名稱、文字欄位與文件編號前後值，不記查核來源或產物內容。
+
+| 事件代碼 | 什麼時候寫 | `entity_type` | `entity_id` | `project_scoped` | `before`／`after` |
+|---|---|---|---|---|---|
+| `report.form_updated` | 報告名稱或文字覆寫成功變更 | `report` | Report ID | `true` | `name`、`text_fields` |
+| `report.document_number_updated` | 文件編號成功變更 | `report` | Report ID | `true` | `document_number` |
+
+操作者、時間及專案脈絡由既有單一入口取得。事件欄位與同交易時點為規格設計（非負責人裁定），依 ALG-R05～R09、R24。
+
 
 ## 公司廠商資料事件（#1034、#1088）
 
