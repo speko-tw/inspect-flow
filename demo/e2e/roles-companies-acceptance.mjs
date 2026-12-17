@@ -55,7 +55,22 @@ async function heading(name) {
 async function visit(url, name) {
   await page.goto(base + url)
   await heading(name)
-  await page.getByText('載入中…', { exact: true }).waitFor({ state: 'hidden' })
+  // 獨立區塊會同時載入，需等待本頁所有相關提示消失。
+  await page.waitForFunction(() => {
+    const root = document.querySelector('main') ?? document.body
+    if (!root) return false
+    return [...root.querySelectorAll('h1,h2,h3,h4,h5,h6,p')].every(
+      (node) => {
+        if (node.textContent?.trim() !== '載入中…') return true
+        const rect = node.getBoundingClientRect()
+        return (
+          rect.width === 0 ||
+          rect.height === 0 ||
+          getComputedStyle(node).visibility === 'hidden'
+        )
+      },
+    )
+  })
 }
 async function capture(name, theme, width) {
   await page.evaluate(async () => {
@@ -170,7 +185,7 @@ try {
   await page.waitForURL(`**${rolePath}`)
   await heading('網址驗收角色已修改')
 
-  await visit('/companies', '公司管理')
+  await visit('/companies', '人員與公司')
   await page.getByRole('link', { name: '新增公司', exact: true }).click()
   await page.waitForURL('**/companies/new')
   await page.reload()
@@ -185,8 +200,16 @@ try {
   await page.waitForURL(`**${companyPath}`)
   await heading('網址驗收公司')
   await page.getByRole('button', { name: '修改基本資料' }).click()
-  await page.getByLabel('簡稱', { exact: true }).fill('網址驗收公司已改名')
-  await page.getByRole('button', { name: '儲存基本資料' }).click()
+  const companyForm = page.getByRole('form', {
+    name: '修改基本資料',
+    exact: true,
+  })
+  await companyForm
+    .getByLabel('簡稱', { exact: true })
+    .fill('網址驗收公司已改名')
+  await companyForm
+    .getByRole('button', { name: '儲存基本資料', exact: true })
+    .click()
   await heading('網址驗收公司已改名')
   await page.getByRole('button', { name: '停用公司', exact: true }).click()
   await page.getByRole('button', { name: '確認停用公司' }).waitFor()
@@ -198,7 +221,7 @@ try {
   await page.getByRole('button', { name: '確認啟用公司' }).click()
   await page.getByRole('button', { name: '停用公司', exact: true }).waitFor()
 
-  await visit('/companies', '公司管理')
+  await visit('/companies', '人員與公司')
   await page.getByLabel('搜尋公司').fill('網址驗收')
   await page.getByRole('button', { name: '搜尋', exact: true }).click()
   await page
@@ -236,18 +259,15 @@ try {
       ['role-detail', rolePath, '網址驗收角色已修改'],
       ['role-new', '/roles/new', '新增角色'],
       ['role-edit', `${rolePath}/edit`, '修改角色「網址驗收角色已修改」'],
-      ['companies-list', '/companies', '公司管理'],
+      ['companies-list', '/companies', '人員與公司'],
       ['company-detail', companyPath, '網址驗收公司已改名'],
       ['company-new', '/companies/new', '新增公司'],
     ]) {
       await visit(url, title)
       if (url.endsWith('/new') || url.endsWith('/edit')) {
-        const label = name.startsWith('role')
-          ? '角色名稱'
-          : name === 'company-edit'
-            ? '簡稱'
-            : '公司名稱'
-        await page.getByLabel(label).waitFor()
+        await page
+          .getByLabel(name.startsWith('role') ? '角色名稱' : '公司名稱')
+          .waitFor()
       }
       await capture(name, theme, width)
     }
@@ -307,6 +327,9 @@ try {
     const realCompanyPath = `/companies/${companyWithUsers.id}`
     await visit(realCompanyPath, companyWithUsers.name)
     await page.getByRole('button', { name: '修改基本資料' }).click()
+    await page
+      .getByRole('form', { name: '修改基本資料', exact: true })
+      .waitFor()
     assert.equal(
       await page
         .getByRole('button', {
@@ -318,7 +341,10 @@ try {
     )
     await capture('company-renaming', theme, width)
     await page.getByRole('button', { name: '取消', exact: true }).click()
-    const rename = page.getByRole('button', { name: '修改基本資料' })
+    const rename = page.getByRole('button', {
+      name: '修改基本資料',
+      exact: true,
+    })
     assert.equal(
       await rename.evaluate((el) => el === document.activeElement),
       true,

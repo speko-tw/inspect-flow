@@ -411,12 +411,6 @@ describe('second design review layout rules', () => {
         read('src/admin/projects/ProjectMembers.css'),
       )['align-items'],
     ).toBe('center')
-    expect(
-      declarationsOf(
-        '.wizard-actions',
-        read('src/admin/module-permissions/ModulePermissionsPage.css'),
-      )['align-items'],
-    ).toBe('center')
   })
 
   it('aligns narrow page content with the header at 16px', () => {

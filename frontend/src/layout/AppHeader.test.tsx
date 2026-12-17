@@ -54,6 +54,9 @@ const SUPERVISOR = currentUserFixture({
   module_permissions: ['all_project_progress.read'],
 })
 const DELEGATE = currentUserFixture({ delegated_modules: ['account.manage'] })
+const PEOPLE_MANAGER = currentUserFixture({
+  management_rights: { people: true, all_projects: false, templates: false },
+})
 const EXTERNAL = currentUserFixture({
   has_project_access: true,
   is_external_collaborator: true,
@@ -346,7 +349,8 @@ describe('AppHeader', () => {
     ['內業工程師', OFFICE, ['我的專案']],
     ['現場工程師', FIELD, ['我的任務']],
     ['範本管理者', TEMPLATE_MANAGER, ['範本']],
-    ['委派者', DELEGATE, ['人員與公司']],
+    ['舊帳號委派者', DELEGATE, []],
+    ['人員管理者', PEOPLE_MANAGER, ['人員與公司']],
     ['外部協作', EXTERNAL, ['我的專案']],
     ['全無權限', currentUserFixture(), []],
   ])('%s 只看到符合權限的固定順序導覽', (_role, user, labels) => {

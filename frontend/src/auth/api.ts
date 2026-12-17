@@ -25,6 +25,12 @@ export interface CurrentUser {
   name_en: string | null
   name_zh: string | null
   is_admin: boolean
+  /** P2 管理權只回本人摘要；不可從舊 module/delegate 權限推算。 */
+  management_rights: {
+    people: boolean
+    all_projects: boolean
+    templates: boolean
+  }
   // 內建系統帳號（DOM-R50）；正式回應必填，舊元件 fixture 可省略。
   is_system?: boolean
   must_change_password: boolean
@@ -50,22 +56,67 @@ export interface CurrentUser {
   department?: string | null
   location?: string | null
   employee_no?: string | null
-  extension_1: string | null
-  extension_2: string | null
   mobile: string | null
   line_id: string | null
   wechat_id: string | null
+  extension_1: string | null
+  extension_2: string | null
   responsibilities: string | null
-  management_rights: {
-    people: boolean
-    all_projects: boolean
-    templates: boolean
-  }
+  /** 登入與 /me 同時回傳相同的 P2 權限摘要。 */
   management_grants: {
     people: boolean
     all_projects: boolean
     templates: boolean
   }
+}
+
+/** 本人可修改的六欄聯絡資料；空值以 null 清除。 */
+export type PersonalContactInput = Pick<
+  CurrentUser,
+  | 'mobile'
+  | 'line_id'
+  | 'wechat_id'
+  | 'extension_1'
+  | 'extension_2'
+  | 'responsibilities'
+>
+
+const PERSONAL_CONTACT_FIELDS = [
+  'extension_1',
+  'extension_2',
+  'mobile',
+  'line_id',
+  'wechat_id',
+  'responsibilities',
+] as const satisfies readonly (keyof PersonalContactInput)[]
+
+/** 更新本人聯絡方式，不接受其他帳號識別欄位。 */
+export async function updateMyContacts(
+  input: PersonalContactInput,
+): Promise<PersonalContactInput> {
+  const body = Object.fromEntries(
+    PERSONAL_CONTACT_FIELDS.map((field) => {
+      const value = input[field]?.trim()
+      return [field, value || null]
+    }),
+  )
+  const response = await fetch(withBasePath(`${AUTH_BASE}/me/contact`), {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw await apiFailure(response)
+  const payload = (await response.json()) as Partial<PersonalContactInput>
+  return Object.fromEntries(
+    PERSONAL_CONTACT_FIELDS.map((field) => [field, payload[field] ?? null]),
+  ) as PersonalContactInput
+}
+
+/** 安全保留 API 驗證錯誤中可供表單定位的 JSON Pointer 與代碼。 */
+export interface ApiFieldError {
+  path: string
+  code: string
 }
 
 /**
@@ -81,13 +132,20 @@ export class ApiError extends Error {
   readonly code?: string
   /** 錯誤 envelope 的 `error.details`；代理維護用它帶 `reason`（UDS-R40）。 */
   readonly details?: unknown
+  readonly fields?: ApiFieldError[]
 
-  constructor(status: number, code?: string, details?: unknown) {
+  constructor(
+    status: number,
+    code?: string,
+    details?: unknown,
+    fields?: ApiFieldError[],
+  ) {
     super(`API 錯誤（狀態碼 ${status}）`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.details = details
+    this.fields = fields
   }
 }
 
@@ -112,12 +170,30 @@ export async function readErrorCode(
 export async function apiFailure(response: Response): Promise<ApiError> {
   let code: string | undefined
   let details: unknown
+  let fields: ApiFieldError[] | undefined
   try {
     const body = (await response.json()) as {
-      error?: { code?: string; details?: unknown }
+      error?: {
+        code?: string
+        details?: unknown
+        fields?: unknown
+      }
     }
     code = body.error?.code
     details = body.error?.details
+    if (Array.isArray(body.error?.fields)) {
+      fields = body.error.fields.filter(
+        (field): field is ApiFieldError =>
+          field !== null &&
+          typeof field === 'object' &&
+          'path' in field &&
+          typeof field.path === 'string' &&
+          field.path.startsWith('/') &&
+          'code' in field &&
+          typeof field.code === 'string' &&
+          /^[a-z][a-z0-9_.-]{0,63}$/.test(field.code),
+      )
+    }
   } catch {
     // 非 JSON 錯誤回應只以狀態碼處理。
   }
@@ -127,7 +203,7 @@ export async function apiFailure(response: Response): Promise<ApiError> {
     details,
     response.headers?.get?.('Retry-After'),
   )
-  return new ApiError(response.status, code, details)
+  return new ApiError(response.status, code, details, fields)
 }
 
 /**

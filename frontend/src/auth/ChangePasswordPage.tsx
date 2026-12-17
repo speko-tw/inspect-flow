@@ -16,13 +16,14 @@
 // 頁面也放了 `LogoutButton`：臨時密碼帳號被導到本頁後，若不想現
 // 在改密碼，仍可登出（AUT-R30、AUT-R33 允許登出）。
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { BackLink } from '../layout/BackLink'
 import { ApiError, changePassword } from './api'
 import AuthLayout from './AuthLayout'
 import AppearanceSettings from './AppearanceSettings'
+import { PersonalContactsSettings } from './PersonalContactsSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
 import { ROUTES } from '../routes'
 import { UnsavedLeaveBox } from '../ui/navigation'
@@ -91,8 +92,15 @@ export default function ChangePasswordPage() {
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
   const [serverError, setServerError] = useState(false)
+  const [contactsDirty, setContactsDirty] = useState(false)
+  const reportContactsDirty = useCallback(
+    (dirty: boolean) => setContactsDirty(dirty),
+    [],
+  )
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
-    Boolean(currentPassword || newPassword || confirmPassword),
+    Boolean(
+      currentPassword || newPassword || confirmPassword || contactsDirty,
+    ),
   )
 
   useEffect(() => {
@@ -221,7 +229,7 @@ export default function ChangePasswordPage() {
           ? undefined
           : forced
             ? '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。'
-            : '調整外觀或變更密碼。'
+            : '調整外觀、更新聯絡方式或變更密碼。'
       }
     >
       {!hasFeatureAccess && (
@@ -232,6 +240,9 @@ export default function ChangePasswordPage() {
         </p>
       )}
       {!forced && <AppearanceSettings />}
+      {!forced && (
+        <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
+      )}
       <UnsavedLeaveBox guard={leaveGuard} />
       <Form
         onSubmit={handleSubmit}

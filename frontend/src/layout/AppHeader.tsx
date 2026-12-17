@@ -44,7 +44,8 @@ type HeaderUser = Pick<
   | 'can_manage_template_library'
   | 'delegated_modules'
   | 'must_change_password'
->
+> &
+  Partial<Pick<CurrentUser, 'management_rights'>>
 
 /**
  * 非系統管理者（內業、現場、範本管理、混合）共用的導覽項目：只列後端

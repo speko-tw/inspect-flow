@@ -33,6 +33,7 @@ const officeUser: CurrentUser = {
   name_en: null,
   name_zh: '示範內業',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -50,7 +51,6 @@ const officeUser: CurrentUser = {
   line_id: null,
   wechat_id: null,
   responsibilities: null,
-  management_rights: { people: false, all_projects: false, templates: false },
   management_grants: { people: false, all_projects: false, templates: false },
 }
 
@@ -61,6 +61,7 @@ const adminUser: CurrentUser = {
   name_en: null,
   name_zh: null,
   is_admin: true,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
   can_manage_project_planning_or_members: true,
@@ -78,7 +79,6 @@ const adminUser: CurrentUser = {
   line_id: null,
   wechat_id: null,
   responsibilities: null,
-  management_rights: { people: false, all_projects: false, templates: false },
   management_grants: { people: false, all_projects: false, templates: false },
 }
 

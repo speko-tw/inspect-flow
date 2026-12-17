@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.errors import ErrorCode
+from app.api.v1._management_errors import management_api_error
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -601,6 +602,10 @@ def test_reactivation_preview_and_choice_api(admin_client, db_session):
     user.is_active = False
     db_session.commit()
 
+    deactivation = client.get(f"/api/v1/users/{user.id}/deactivation-check")
+    assert deactivation.status_code == 200, deactivation.text
+    assert deactivation.json()["user_id"] == str(user.id)
+
     preview = client.get(f"/api/v1/users/{user.id}/reactivation-preview")
     assert preview.status_code == 200
     assert preview.json()["permission_codes"] == []
@@ -630,6 +635,140 @@ def test_reactivation_preview_and_choice_api(admin_client, db_session):
     assert restored.status_code == 200
     db_session.refresh(user)
     assert user.is_active is True
+
+
+def test_management_permission_error_is_generic_forbidden():
+    error = management_api_error(
+        PermissionError("private permission failure detail")
+    )
+
+    assert error is not None
+    assert error.status_code == 403
+    assert error.code == ErrorCode.PERMISSION_DENIED
+    assert error.details is None
+
+
+def test_people_manager_cannot_read_lifecycle_previews_or_reactivate(
+    admin_client, db_session, make_client
+):
+    _admin_client, _admin = admin_client
+    manager = create_user(
+        db_session,
+        username="lifecycle.manager",
+        email="lifecycle-manager@demo.example",
+        name_zh="人員管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username="lifecycle.target",
+        email="lifecycle-target@demo.example",
+        name_zh="待重新啟用",
+        is_external_collaborator=False,
+    )
+    target.is_active = False
+    db_session.flush()
+    _, token = create_session(db_session, manager)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+
+    audit_before = db_session.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.entity_id == target.id)
+    )
+    membership_before = db_session.scalar(
+        select(func.count())
+        .select_from(ProjectMember)
+        .where(ProjectMember.user_id == target.id)
+    )
+    responses = [
+        client.get(f"/api/v1/users/{target.id}/deactivation-check"),
+        client.get(f"/api/v1/users/{target.id}/reactivation-preview"),
+        client.post(
+            f"/api/v1/users/{target.id}:reactivate",
+            json={
+                "restore": {
+                    "permission_codes": [],
+                    "delegated_modules": [],
+                    "project_ids": [],
+                    "task_ids": [],
+                }
+            },
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [403, 403, 403]
+    private_values = (
+        "lifecycle.target",
+        "lifecycle-target@demo.example",
+        "待重新啟用",
+    )
+    assert all(
+        value not in response.text
+        for response in responses
+        for value in private_values
+    )
+    db_session.refresh(target)
+    assert target.is_active is False
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(ProjectMember)
+            .where(ProjectMember.user_id == target.id)
+        )
+        == membership_before
+    )
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.entity_id == target.id)
+        )
+        == audit_before
+    )
+
+
+def test_people_manager_can_deactivate_but_cannot_reactivate_via_active_route(
+    admin_client, db_session, make_client
+):
+    _admin_client, _admin = admin_client
+    manager = create_user(
+        db_session,
+        username="status.manager",
+        email="status-manager@demo.example",
+        name_zh="人員管理者",
+        is_external_collaborator=False,
+    )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username="status.target",
+        email="status-target@demo.example",
+        name_zh="一般人員",
+        is_external_collaborator=False,
+    )
+    _, token = create_session(db_session, manager)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+
+    deactivated = client.put(
+        f"/api/v1/users/{target.id}/active", json={"is_active": False}
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    db_session.refresh(target)
+    assert target.is_active is False
+
+    bypass = client.put(
+        f"/api/v1/users/{target.id}/active", json={"is_active": True}
+    )
+    assert bypass.status_code == 422
+    assert bypass.json()["error"]["code"] == "user.reactivation_required"
+    db_session.refresh(target)
+    assert target.is_active is False
 
 
 def test_external_and_unmanaged_admin_lists(admin_client):

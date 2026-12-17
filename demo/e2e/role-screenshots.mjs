@@ -36,8 +36,8 @@ const roles = [
   ],
   ['demo-template-manager', 'DemoTemplate2026', '/templates', ['範本'], false],
   [
-    'demo-template-delegate',
-    'DemoDelegate2026',
+    'demo-people-manager',
+    'DemoPeople2026',
     '/accounts',
     ['人員與公司'],
     false,

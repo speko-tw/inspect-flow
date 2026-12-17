@@ -38,14 +38,16 @@ def test_demo_accounts_cover_two_layer_access_identities():
     assert set(accounts) == {
         "office",
         "manager",
+        "people_manager",
         "field_a",
         "field_b",
+        "inactive_field",
         "consultant",
         "template_delegate",
         "template_manager",
         "no_access",
     }
-    assert len(accounts) + 1 == 9
+    assert len(accounts) + 1 == 11
     assert data["admin"] == {
         "username": "admin",
         "password": "DemoAdmin2026",
@@ -64,6 +66,12 @@ def test_demo_accounts_cover_two_layer_access_identities():
             [],
             False,
         ),
+        "people_manager": (
+            "demo-people-manager",
+            set(),
+            [],
+            False,
+        ),
         "field_a": (
             "demo-field-a",
             {"project.use", "inspection.use"},
@@ -73,6 +81,12 @@ def test_demo_accounts_cover_two_layer_access_identities():
         "field_b": (
             "demo-field-b",
             {"project.use", "inspection.use"},
+            [],
+            False,
+        ),
+        "inactive_field": (
+            "demo-inactive-field",
+            set(),
             [],
             False,
         ),
@@ -108,6 +122,13 @@ def test_demo_accounts_cover_two_layer_access_identities():
         assert account["delegated_modules"] == delegated
         assert account["external"] is external
 
+    assert accounts["people_manager"]["management_rights"] == {
+        "people": True,
+        "all_projects": False,
+        "templates": False,
+    }
+    assert accounts["inactive_field"]["is_active"] is False
+
     assert (
         "template.manage" not in accounts["template_delegate"]["permissions"]
     )
@@ -132,8 +153,10 @@ def test_demo_accounts_cover_two_layer_access_identities():
         "admin": [],
         "office": ["專案工程師", "專案工程師", "專案工程師"],
         "manager": [],
+        "people_manager": [],
         "field_a": ["現場工程師", "現場工程師", "現場工程師"],
         "field_b": ["現場工程師", "現場工程師", "現場工程師"],
+        "inactive_field": [],
         "consultant": ["專案查閱人員"],
         "template_delegate": [],
         "template_manager": [],
@@ -386,10 +409,12 @@ def test_readme_account_table_matches_seed_accounts():
     landings = {
         "office": "我的專案",
         "manager": "全部專案",
+        "people_manager": "人員與公司",
         "field_a": "我的任務",
         "field_b": "我的任務",
+        "inactive_field": None,
         "consultant": "我的專案",
-        "template_delegate": "人員與公司",
+        "template_delegate": "歡迎使用",
         "template_manager": "範本",
         "no_access": "歡迎使用",
     }
@@ -411,7 +436,10 @@ def test_readme_account_table_matches_seed_accounts():
     for username, (password, landing) in expected.items():
         cells = rows[username]
         assert cells[1] == f"`{password}`"
-        assert f"登入落在「{landing}」" in cells[2]
+        if landing is None:
+            assert "無法登入" in cells[2]
+        else:
+            assert f"登入落在「{landing}」" in cells[2]
 
 
 def test_external_accounts_hold_only_external_allowed_permissions():
