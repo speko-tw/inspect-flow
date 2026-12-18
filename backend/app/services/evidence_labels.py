@@ -111,6 +111,7 @@ def build_label_source(
     location_text: str | None,
     uploader_name: str | None,
     uploaded_at: datetime,
+    captured_at: datetime | None = None,
     result_id: UUID | None = None,
     resolve_result: Callable[[UUID], ImprovementLabelContext | None]
     | None = None,
@@ -142,6 +143,11 @@ def build_label_source(
         "location": _location(zone_name, location_text),
         "uploader_name": uploader_name,
         "uploaded_at": uploaded_at.isoformat().replace("+00:00", "Z"),
+        "captured_at": (
+            captured_at.isoformat().replace("+00:00", "Z")
+            if captured_at
+            else None
+        ),
     }
 
 

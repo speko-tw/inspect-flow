@@ -19,7 +19,7 @@ R3 後端 API（#907）依 RPT-R01／R02／R10～R12 提供專案報告清單與
 | T3 | Report View Model、唯一輸入、查核來源查詢、三層勾選保存及過期偵測 | View Model builder、選取/query service 與子 API、對應 tests | T1；`completion-validation`／`inspection-planning` 查詢契約 | RPT-AC01～AC05、AC12 | #900 |
 | T4 | Report Template 匯入、驗證、版本保存、欄位目錄與啟用；匯入語法依 #77 負責人裁定的 RPT-R06 | `backend/app/report_template_syntax.py`、`backend/app/services/report_templates.py`、獨立 API adapter `backend/app/api/v1/report_templates.py`、`backend/pyproject.toml`／`backend/uv.lock`、合成 DOCX fixture 與 tests | T1；欄位目錄 RPT-R08；依 #77 裁定 | RPT-AC06、AC15（映射與版本資料契約；渲染由 T6 驗收） | #901 |
 | T5 | Docker 內 LibreOffice Headless、中文字型與 PDF converter；用合成 DOCX 驗證轉檔，不處理 Report migration | Docker image/entrypoint/requirements 專屬檔、converter service/tests、合成 DOCX fixture、獨立 `.github/workflows/report-pdf.yml` 與 fixture 說明（含字型授權） | 規格凍結；無 T1～T4 依賴 | RPT-AC16 | #902 |
-| T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印；嵌圖驗證原始 bytes/hash 後縮至長邊最多 1600px、維持比例且不放大小圖 | `backend/app/services/report_docx.py`、`report_docx_values.py`、`report_docx_template.py`、`backend/tests/services/test_report_docx.py` 與 `fixtures/report_docx/` | T3；RPT-R08 欄位目錄；依 #903 B7 僅放行純渲染 | RPT-AC03、AC07、AC15 | #903 |
+| T6 | DOCX 樣板渲染、欄位映射、頁碼／照片頁／選配頁、預覽標記與浮水印；內建自主檢查表按查核項目×任務展開，照片按項目分組且每頁最多三張，影像標示優先取拍攝時間；嵌圖驗證原始 bytes/hash 後縮至長邊最多 1600px、維持比例且不放大小圖 | `backend/app/services/report_docx.py`、`report_docx_values.py`、`report_docx_template.py`、`report_view_model.py`、相關照片標示 helper、`backend/tests/services/test_report_docx.py` 與 fixtures | T3；RPT-R08 欄位目錄；依 #903 B7 僅放行純渲染；#1151 對內建樣板版面及照片時間的澄清不改 API／model | RPT-AC03、AC07、AC15、AC30 | #903、#1151 |
 | T7-0 | 依 #917 採 C 裁定定稿 ProjectCompany 與報告帶入規則；角色鍵、候選、授權與稽核為規格設計，實作分由 #922／#923 承接 | `domain-model`、`admin-dashboard`、`report-delivery` spec／plan | 依[負責人裁定（#917，採 C）](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)；本 PR 人工審查合併 | DOM-AC83、ADM-AC60、RPT-AC20 | #917 |
 | T7-A | 公司角色映射、預設候選順位、報告覆寫與快照保存 | Company role mapping service/API 子模組及 `test_report_company_roles.py` | 依本 PR 的 domain-model 新需求 DOM-R84；#922 model／migration／GET/PUT 與 #923 專案設定頁完成；T1；#873 Company 欄位；RPT-R09 | RPT-AC08、AC20 | #904 |
 | T7-B | 報告端照片引用註冊與守門：呼叫既有 `register_report_reference_checker`，只在已核發引用時鎖照片；核發與來源更新若共用鎖或 CAS，驗收兩端協作 | `backend/app/services/evidence_office.py` 報告引用接點、Report 引用 service 及 `test_report_evidence_references.py` | T2；`field-evidence` 既有 checker 契約；#842 現行 409 行為已釐清 | RPT-AC14、AC17、AC21 | #905 |
@@ -57,6 +57,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 - `photo_bytes` 是同一快照的圖片資產，鍵為 `office_sha256`；選用的公司 Logo／改善圖片亦以其固定欄位的 hash 定址。不得傳入檔案路徑或即時 Storage callback；所有收錄照片先校驗 hash 與解碼，再渲染。
 - 未提供自訂樣板時使用合成通用 MVP。`report.optional_pages` 為固定輸入內的 `cover`／`application` 選項；未給則不產生。T2 從持久化表單組成快照時承接此投影，不在 T6 增加資料表或 API。
+- #1151 更新內建 MVP 版面：每個已勾選查核項目×任務各產生自主檢查表；照片按項目分組、總覽優先、每頁最多三張，顯示全報告一致的照片編號。Task `actual_inspector`、Evidence `captured_at` 與 `created_at` 由 View Model 納入固定輸入；拍攝時間優先，沒有拍攝時間時以「上傳時間」標示建立時間。日期與照片時間來自快照來源且唯讀。自訂不可變 TemplateVersion 不改寫；內建版面變更由正常內建樣板服務建立並啟用新版本。
 - 自訂樣板必須附 T4 `report-template-mapping-v1` mapping，欄位與 source_path 須符合欄位目錄，依樣板位置輸出；不允許改指向未公告的個人資料。
 - 報告文字覆寫以 `report.text_fields["header.<source_path>"]`、`form.*`、`cover.*`、`application.*` 提供，僅投影公司／報告文字與專案表頭；不可覆寫來源結果、照片、鎖定編號或簽認值。缺少的選填來源輸出空值，不查詢即時資料猜值。
 - `ReportRenderError.code`／`photo_ids` 供 T2 記錄產製失敗、顯示問題照片與重試。T6 不寫 attempt／狀態、不產 PDF、不發布 Storage 檔案。正式版以相同固定資料重產，不能把預覽存檔直接改成已核發。
@@ -101,7 +102,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | RPT-AC09、AC19、AC24 | DB migration 與唯一性驗收，包含未釋放系列編號的部分唯一索引及 `(series_id, revision)` 永久唯一；欄位責任由 Report spec 對照 domain-model。 |
 | RPT-AC10～AC13、AC17～AC18 | 待核發預覽過期後不改表單直接重產，失敗回待核發、保留過期預覽並禁止核發，重試成功才可核發；pipeline 在快照、DOCX、PDF、Storage、核發各階段注入失敗與併發，驗證重試、正式檔核發時產生、舊版原子保留、唯一 key/hash。 |
 | RPT-AC14、AC21 | 呼叫既有 `register_report_reference_checker`；驗證草稿不鎖、核發引用阻止刪除／現場版替換、內業整理可行且照片 hash 副本不變。 |
-| RPT-AC15～AC16 | T4 以兩種不同欄位映射的合成 DOCX 驗證欄位目錄、映射解析與版本保存；相同 View Model 的實際文件呈現與 LibreOffice 轉換由 T6/T5 驗證。 |
+| RPT-AC15～AC16、AC30 | T4 以兩種不同欄位映射的合成 DOCX 驗證欄位目錄、映射解析與版本保存；T6 以 DB-backed View Model 及多任務、多結果、多照片 DEMO 驗證內建文件內容與一致編號；LibreOffice 產 PDF 並逐頁檢查 180dpi PNG，頁數須與 PNG 數一致。另驗內建版本升級不改舊版本、不取代自訂 active version。 |
 | RPT-AC20～AC21 | Company 角色候選、報告照片引用與既有守門對照 spec 驗收條件。 |
 | RPT-AC22 | 逐角色驗收 RPT-R24 的列表／版本讀取、草稿編修與取消、產製／重試、樣板管理、核發、作廢及建立新版門檻；確認範本管理權不授予報告內容讀取、拒絕操作無副作用，並保留 P3 前既有授權且不新增舊模組權限碼。 |
 | RPT-AC23 | 重複與並行產製注入、lease 過期回收測試；確認有效狀態轉移及失敗產物不可下載。 |
