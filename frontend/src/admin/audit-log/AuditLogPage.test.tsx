@@ -100,6 +100,22 @@ function mockFetch(
   return fetcher
 }
 
+/** 空值的起訖時間是唯讀的「不限」文字框；聚焦後才換成 datetime-local。 */
+function setDateTime(label: string, value: string): HTMLInputElement {
+  const field = screen.getByLabelText(label)
+  if (field.getAttribute('type') === 'text') fireEvent.focus(field)
+  const input = screen.getByLabelText(label) as HTMLInputElement
+  fireEvent.change(input, { target: { value } })
+  return input
+}
+
+function searchOfFetch(fetcher: ReturnType<typeof mockFetch>) {
+  const urls = fetcher.mock.calls
+    .map(([input]) => new URL(String(input), 'http://localhost'))
+    .filter((url) => url.pathname.endsWith('/audit-logs'))
+  return urls[urls.length - 1].searchParams
+}
+
 function RouterProbe() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -371,12 +387,8 @@ describe('稽核查詢頁', () => {
     fireEvent.change(screen.getByLabelText('操作者'), {
       target: { value: actorId },
     })
-    fireEvent.change(screen.getByLabelText('起始時間（含）'), {
-      target: { value: auditContract.local_from },
-    })
-    fireEvent.change(screen.getByLabelText('結束時間（不含）'), {
-      target: { value: auditContract.local_to },
-    })
+    setDateTime('起始時間（含）', auditContract.local_from)
+    setDateTime('結束時間（不含）', auditContract.local_to)
     fireEvent.change(screen.getByLabelText('事件類型'), {
       target: { value: auditContract.query.event_type },
     })
@@ -491,13 +503,8 @@ describe('稽核查詢頁', () => {
     renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
     const before = fetcher.mock.calls.length
-    fireEvent.change(screen.getByLabelText('起始時間（含）'), {
-      target: { value: '2026-10-11T08:00' },
-    })
-    const toInput = screen.getByLabelText('結束時間（不含）')
-    fireEvent.change(toInput, {
-      target: { value: '2026-10-10T08:00' },
-    })
+    setDateTime('起始時間（含）', '2026-10-11T08:00')
+    const toInput = setDateTime('結束時間（不含）', '2026-10-10T08:00')
     fireEvent.click(screen.getByRole('button', { name: '查詢' }))
     expect(screen.getByRole('alert')).toHaveTextContent(
       '起始時間不得晚於結束時間。',
@@ -513,9 +520,7 @@ describe('稽核查詢頁', () => {
       screen.getByText('新增分區', { selector: 'h2' }),
     ).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('起始時間（含）'), {
-      target: { value: '2026-10-09T08:00' },
-    })
+    setDateTime('起始時間（含）', '2026-10-09T08:00')
     expect(toInput).toHaveAttribute('aria-invalid', 'false')
     expect(toInput).toHaveAttribute('aria-describedby', 'audit-to-hint')
     expect(screen.queryByText('起始時間不得晚於結束時間。')).toBeNull()
@@ -1146,25 +1151,57 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     ).toBeNull()
   })
 
-  it('起訖時間空值有提示，有值才出現清除鈕且清除後焦點留在欄位', async () => {
+  it('起訖時間空值是「不限」文字框，聚焦後換成選擇器，有值才有清除鈕', async () => {
     mockFetch()
     renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
 
-    const from = screen.getByLabelText('起始時間（含）')
-    expect(from).toHaveAccessibleDescription('留空表示不限')
+    const empty = screen.getByLabelText('起始時間（含）')
+    expect(empty).toHaveAttribute('type', 'text')
+    expect(empty).toHaveValue('不限')
+    expect(empty).toHaveAccessibleDescription('留空表示不限')
     expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
-    fireEvent.change(from, { target: { value: '2026-10-10T08:00' } })
-    const clear = screen.getByRole('button', { name: '清除起始時間' })
-    fireEvent.click(clear)
-    expect(from).toHaveValue('')
-    expect(from).toHaveFocus()
+
+    // Tab 進入（聚焦）就換成可輸入的 datetime-local，且焦點留在新欄位。
+    fireEvent.focus(empty)
+    const picker = screen.getByLabelText('起始時間（含）')
+    expect(picker).toHaveAttribute('type', 'datetime-local')
+    expect(picker).toHaveFocus()
+    // 沒填就離開，回到「不限」。
+    fireEvent.blur(picker)
+    expect(screen.getByLabelText('起始時間（含）')).toHaveAttribute(
+      'type',
+      'text',
+    )
+
+    const filled = setDateTime('起始時間（含）', '2026-10-10T08:00')
+    expect(filled).toHaveAttribute('type', 'datetime-local')
+    fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
+    const cleared = screen.getByLabelText('起始時間（含）')
+    expect(cleared).toHaveAttribute('type', 'text')
+    expect(cleared).toHaveValue('不限')
+    expect(cleared).toHaveFocus()
     expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
-    fireEvent.change(screen.getByLabelText('結束時間（不含）'), {
-      target: { value: '2026-10-11T08:00' },
-    })
+
+    setDateTime('結束時間（不含）', '2026-10-11T08:00')
     fireEvent.click(screen.getByRole('button', { name: '清除結束時間' }))
-    expect(screen.getByLabelText('結束時間（不含）')).toHaveValue('')
+    expect(screen.getByLabelText('結束時間（不含）')).toHaveValue('不限')
+  })
+
+  it('起訖時間填值後送出的值不變，清除後不再帶條件', async () => {
+    const fetcher = mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    setDateTime('起始時間（含）', auditContract.local_from)
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+    await waitFor(() => {
+      expect(searchOfFetch(fetcher).get('from')).toBe(auditContract.query.from)
+    })
+    fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+    await waitFor(() => {
+      expect(searchOfFetch(fetcher).has('from')).toBe(false)
+    })
   })
 
   it('事件類型下拉依類別分組，並涵蓋每個事件', async () => {
@@ -1311,5 +1348,40 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(
       within(select).getByRole('option', { name: '其他操作' }),
     ).toBeInTheDocument()
+  })
+
+  it('借用同頁快照時取最新一筆（紀錄由新到舊，已有就不覆蓋）', async () => {
+    mockFetch(() =>
+      Response.json(
+        auditLogPageFixture({
+          items: [
+            auditLogEntryFixture({
+              id: 'new',
+              created_by: 'gone-user',
+              actor_snapshot: '新姓名．甲公司',
+              entity_type: 'user',
+              entity_id: 'gone-user',
+              event_type: 'user.active_changed',
+              after: { is_active: false },
+            }),
+            auditLogEntryFixture({
+              id: 'old',
+              created_by: 'gone-user',
+              actor_snapshot: '舊姓名．甲公司',
+              entity_type: 'user',
+              entity_id: 'gone-user',
+              event_type: 'user.active_changed',
+              after: { is_active: true },
+            }),
+          ],
+        }),
+      ),
+    )
+    renderAuditLogPage()
+
+    await waitFor(() =>
+      expect(screen.getAllByText('人員：新姓名．甲公司')).toHaveLength(2),
+    )
+    expect(screen.queryByText('人員：舊姓名．甲公司')).toBeNull()
   })
 })

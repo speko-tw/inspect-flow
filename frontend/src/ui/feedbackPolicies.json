@@ -102,16 +102,10 @@
     "excerpt": "<p role=\"alert\">篩選選項載入失敗：{optionsError}</p>"
   },
   {
-    "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "fadd50a6",
+    "file": "admin/audit-log/AuditDateTimeField.tsx",
+    "signature": "fdb6d73b",
     "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
-    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-from-error\" role=\"alert\" > {filterErrors.from} </span>"
-  },
-  {
-    "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "7f7d638c",
-    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
-    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-to-error\" role=\"alert\" > {filterErrors.to} </span>"
+    "excerpt": "<span className=\"audit-filter-error\" id={errorId} role=\"alert\"> {error} </span>"
   },
   {
     "file": "admin/audit-log/AuditLogPage.tsx",

@@ -37,14 +37,29 @@
 }
 
 .audit-datetime-hint button {
-  /* 觸控高度往外延伸，避免有值時比另一欄高、兩欄底部對不齊。 */
-  margin-block: -0.75rem;
+  /* 觸控區（≥ 44）只往下延伸，不蓋到上方的輸入框；用偽元素外延，
+     不撐高這一行，兩欄底部才對得齊。 */
+  position: relative;
+  min-height: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--link);
   font: inherit;
   text-decoration: underline;
+  cursor: pointer;
+}
+
+.audit-datetime-hint button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px -22px;
+  z-index: 1;
+}
+
+/* 空值的起訖時間是唯讀的「不限」文字框（見 AuditDateTimeField）。 */
+.audit-filters .audit-datetime-empty {
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -99,11 +114,19 @@
   }
 }
 
-/* 全域 td button 的 44px 觸控高度會把列內撐出一大塊空白；文字行外
-   的觸控區改往外延伸，視覺間距才貼近內容（UDS-R39 命中區不變）。 */
+/* 全域 td button 的 44px 最小高度會在列內撐出一大塊空白；改成按鈕
+   只占文字高度，觸控區（≥ 44，UDS-R39）用偽元素往上下外延。 */
 .audit-table .audit-expand,
 .audit-table .audit-actor-link {
-  margin-block: -0.5rem;
+  position: relative;
+  min-height: 0;
+}
+
+.audit-table .audit-expand::after,
+.audit-table .audit-actor-link::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
 }
 
 .audit-expand {
@@ -191,6 +214,8 @@
 
 .audit-table .audit-diff th,
 .audit-table .audit-diff td {
+  padding-block: var(--space-2);
+  font-size: var(--font-size-small);
   vertical-align: top;
 }
 
@@ -208,6 +233,12 @@
     border: 0;
     border-radius: 0;
     background: transparent;
+  }
+
+  /* 列卡內各欄的上下內距收緊（預設 12）：觸控區改用偽元素外延，上下
+     兩個按鈕的外延區（各 10）仍不重疊，間距約少一行。 */
+  .audit-table .data-table > tbody > tr > td {
+    padding-block: var(--space-2);
   }
 
   /* 手機把對照表拆成一欄一段；DataTable 的列卡規則（.data-table tr、

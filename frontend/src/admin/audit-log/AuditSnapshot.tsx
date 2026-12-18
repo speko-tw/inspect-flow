@@ -86,14 +86,18 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 /**
- * 把一層巢狀物件攤平成 `外層.內層`（例如更正事件的 `values.comment`），
- * 差異表才能逐欄比對；`inspection_points` 另有專屬摘要，不攤平。
+ * 只攤平更正事件的 `values`（例如 `values.comment`），差異表才能逐欄
+ * 比對。其他巢狀物件（例如照片標示的 `labels.location`）不攤平：
+ * 內層鍵名和別的事件欄位同名時會被誤標成別的意思（辦公地點等）。
+ * `inspection_points` 另有專屬摘要。
  */
+const FLATTENED_OBJECTS = new Set(['values'])
+
 function flatten(value: Record<string, unknown>): Record<string, unknown> {
   const flat: Record<string, unknown> = {}
   for (const [key, item] of Object.entries(value)) {
     if (
-      key !== 'inspection_points' &&
+      FLATTENED_OBJECTS.has(key) &&
       item &&
       typeof item === 'object' &&
       !Array.isArray(item)
@@ -225,13 +229,28 @@ export function AuditChanges({
       after: readable(current[key], leafField(key), lookup),
     }))
     .filter((row) => row.before !== null || row.after !== null)
+  // 一次更正多個實測欄位時，同名「實測值」分不出是哪一項，依序編號。
+  const measurementRows = rows.filter((row) => row.label === '實測值')
+  if (measurementRows.length > 1) {
+    measurementRows.forEach((row, index) => {
+      row.label = `實測值 ${index + 1}`
+    })
+  }
+  // 只換照片檔時 values 只有雜湊與大小（技術欄位，不顯示），補一句白話。
+  const photoReplaced =
+    rows.length === 0 &&
+    eventType === 'inspection_task.corrected' &&
+    canonical(previous['values.sha256']) !==
+      canonical(current['values.sha256'])
   const creation = before == null
   const deletion = after == null
   return (
     <section className="audit-entry-changes" aria-label="改了什麼">
       <h3>{creation ? '新增內容' : deletion ? '刪除前內容' : '改了什麼'}</h3>
       {rows.length === 0 ? (
-        <p>這次沒有可顯示的欄位變更。</p>
+        <p>
+          {photoReplaced ? '已更換照片檔案。' : '這次沒有可顯示的欄位變更。'}
+        </p>
       ) : creation || deletion ? (
         <dl className="audit-summary-fields">
           {rows

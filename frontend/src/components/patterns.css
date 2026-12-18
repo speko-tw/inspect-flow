@@ -29,10 +29,10 @@
   border-bottom: 0;
 }
 /* 明細列接在資料列正下方，兩列之間不畫分隔線。 */
-.data-table tr:has(+ .data-table-detail) td {
+.data-table tr:has(+ .data-table-detail) > td {
   border-bottom: 0;
 }
-.data-table .data-table-detail td {
+.data-table .data-table-detail > td {
   padding-top: 0;
 }
 .segmented-filter {
@@ -164,11 +164,11 @@
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
-  .data-table .data-table-detail td {
+  .data-table .data-table-detail > td {
     display: block;
     padding-top: 0;
   }
-  .data-table .data-table-detail td::before {
+  .data-table .data-table-detail > td::before {
     content: none;
   }
   .data-table td::before {

@@ -230,3 +230,67 @@ it('更正照片說明顯示「照片說明」', () => {
     '新說明',
   )
 })
+
+it('照片標示的 labels 不攤平：內層鍵名不會被誤標成別的欄位', () => {
+  render(
+    <AuditChanges
+      eventType="evidence.layer_updated"
+      lookup={lookup}
+      before={{
+        layer: 'FIELD',
+        labels: { location: 'A 棟', department: '工務' },
+      }}
+      after={{
+        layer: 'FIELD',
+        labels: { location: 'B 棟', department: '工務' },
+      }}
+    />,
+  )
+  expect(screen.queryByText('辦公地點')).toBeNull()
+  expect(screen.queryByText('部門')).toBeNull()
+  expect(screen.getByText('這次沒有可顯示的欄位變更。')).toBeVisible()
+})
+
+it('更正多個實測欄位時依序編號，單一實測欄位維持「實測值」', () => {
+  const two = (a: number, b: number) => ({
+    values: {
+      'measurement:00000000-0000-0000-0000-000000000001': a,
+      'measurement:00000000-0000-0000-0000-000000000002': b,
+    },
+  })
+  const { unmount } = render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={two(1, 2)}
+      after={two(3, 4)}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /實測值 1/ })).toHaveTextContent('3')
+  expect(screen.getByRole('row', { name: /實測值 2/ })).toHaveTextContent('4')
+  unmount()
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { 'measurement:x': 1 } }}
+      after={{ values: { 'measurement:x': 2 } }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /實測值/ })).not.toHaveTextContent(
+    '實測值 1',
+  )
+})
+
+it('只換照片檔（雜湊與大小）時顯示「已更換照片檔案」', () => {
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { sha256: 'aaa', byte_size: 10 } }}
+      after={{ values: { sha256: 'bbb', byte_size: 12 } }}
+    />,
+  )
+  expect(screen.getByText('已更換照片檔案。')).toBeVisible()
+  expect(screen.queryByText('aaa')).toBeNull()
+})

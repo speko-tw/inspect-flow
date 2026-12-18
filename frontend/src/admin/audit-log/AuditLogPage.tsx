@@ -24,6 +24,7 @@ import {
   isGroupedEventType,
 } from './auditLabels'
 import './AuditLogPage.css'
+import { AuditDateTimeField } from './AuditDateTimeField'
 import { AuditChanges } from './AuditSnapshot'
 import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
@@ -31,6 +32,12 @@ import { revealElement } from '../../ui/reveal'
 const reversedRangeError = '起始時間不得晚於結束時間。'
 const technicalDetailsLabel = '技術細節（工程人員用）'
 type AuditView = 'all' | 'operators'
+
+function payloadOf(value: unknown): { name_zh?: unknown } | null {
+  return value && typeof value === 'object'
+    ? (value as { name_zh?: unknown })
+    : null
+}
 
 function localDateTimeInput(value: string): string {
   const date = new Date(value)
@@ -553,20 +560,25 @@ export default function AuditLogPage() {
   // 人員名單查不到（例如人員已刪除）時，借用同一頁紀錄裡留下的名稱：
   // 對象是該人員的事件帶 name_zh 快照（如「刪除人員」），或該人員
   // 自己做過的操作帶操作者快照。停用、啟用這類事件本身不存名稱，
-  // 靠這個才不會只剩「人員」兩個字。
+  // 靠這個才不會只剩「人員」兩個字。紀錄由新到舊，同一人以最新的
+  // 快照為準（已有就不覆蓋）。
   const knownPeople = new Map<string, string>()
   for (const entry of result?.items ?? []) {
-    knownPeople.set(
-      entry.created_by,
-      actorDisplay(entry.actor_snapshot, null).name,
-    )
-  }
-  for (const entry of result?.items ?? []) {
-    if (entry.entity_type !== 'user') continue
-    for (const payload of [entry.before, entry.after]) {
-      const name = (payload as { name_zh?: unknown } | null)?.name_zh
-      if (typeof name === 'string' && name)
+    if (!knownPeople.has(entry.created_by)) {
+      knownPeople.set(
+        entry.created_by,
+        actorDisplay(entry.actor_snapshot, null).name,
+      )
+    }
+    if (entry.entity_type !== 'user' || knownPeople.has(entry.entity_id)) {
+      continue
+    }
+    for (const payload of [payloadOf(entry.after), payloadOf(entry.before)]) {
+      const name = payload?.name_zh
+      if (typeof name === 'string' && name) {
         knownPeople.set(entry.entity_id, name)
+        break
+      }
     }
   }
 
@@ -574,7 +586,8 @@ export default function AuditLogPage() {
   function userName(id: string): string | null {
     const user = users.find((candidate) => candidate.id === id)
     if (user) return `${user.name_zh || user.username} (${user.username})`
-    return knownPeople.get(id) ?? null
+    // 名單載入完成前不借用快照，免得名單到達後文字又換一次。
+    return usersReady ? (knownPeople.get(id) ?? null) : null
   }
 
   function projectName(id: string | null): string {
@@ -665,107 +678,34 @@ export default function AuditLogPage() {
             ))}
           </select>
         </label>
-        <div className="audit-datetime">
-          <label htmlFor="audit-from">起始時間（含）</label>
-          <input
-            aria-describedby={
-              filterErrors.from
-                ? 'audit-from-hint audit-from-error'
-                : 'audit-from-hint'
-            }
-            aria-invalid={Boolean(filterErrors.from)}
-            id="audit-from"
-            onChange={(event) => {
-              setFrom(event.target.value)
-              setFilterErrors((previous) => ({
-                ...previous,
-                from: undefined,
-                to:
-                  previous.to === reversedRangeError ? undefined : previous.to,
-              }))
-            }}
-            ref={fromRef}
-            type="datetime-local"
-            value={from}
-          />
-          <p className="audit-datetime-hint" id="audit-from-hint">
-            留空表示不限
-            {from && (
-              <button
-                onClick={() => {
-                  setFrom('')
-                  setFilterErrors((previous) => ({
-                    ...previous,
-                    from: undefined,
-                    to:
-                      previous.to === reversedRangeError
-                        ? undefined
-                        : previous.to,
-                  }))
-                  fromRef.current?.focus()
-                }}
-                type="button"
-              >
-                清除起始時間
-              </button>
-            )}
-          </p>
-          {filterErrors.from && (
-            <span
-              className="audit-filter-error"
-              id="audit-from-error"
-              role="alert"
-            >
-              {filterErrors.from}
-            </span>
-          )}
-        </div>
-        <div className="audit-datetime">
-          <label htmlFor="audit-to">結束時間（不含）</label>
-          <input
-            aria-describedby={
-              filterErrors.to
-                ? 'audit-to-hint audit-to-error'
-                : 'audit-to-hint'
-            }
-            aria-invalid={Boolean(filterErrors.to)}
-            id="audit-to"
-            onChange={(event) => {
-              setTo(event.target.value)
-              setFilterErrors((previous) => ({ ...previous, to: undefined }))
-            }}
-            ref={toRef}
-            type="datetime-local"
-            value={to}
-          />
-          <p className="audit-datetime-hint" id="audit-to-hint">
-            留空表示不限
-            {to && (
-              <button
-                onClick={() => {
-                  setTo('')
-                  setFilterErrors((previous) => ({
-                    ...previous,
-                    to: undefined,
-                  }))
-                  toRef.current?.focus()
-                }}
-                type="button"
-              >
-                清除結束時間
-              </button>
-            )}
-          </p>
-          {filterErrors.to && (
-            <span
-              className="audit-filter-error"
-              id="audit-to-error"
-              role="alert"
-            >
-              {filterErrors.to}
-            </span>
-          )}
-        </div>
+        <AuditDateTimeField
+          clearLabel="清除起始時間"
+          error={filterErrors.from}
+          id="audit-from"
+          inputRef={fromRef}
+          label="起始時間（含）"
+          onChange={(next) => {
+            setFrom(next)
+            setFilterErrors((previous) => ({
+              ...previous,
+              from: undefined,
+              to: previous.to === reversedRangeError ? undefined : previous.to,
+            }))
+          }}
+          value={from}
+        />
+        <AuditDateTimeField
+          clearLabel="清除結束時間"
+          error={filterErrors.to}
+          id="audit-to"
+          inputRef={toRef}
+          label="結束時間（不含）"
+          onChange={(next) => {
+            setTo(next)
+            setFilterErrors((previous) => ({ ...previous, to: undefined }))
+          }}
+          value={to}
+        />
         <label>
           事件類型
           <select
