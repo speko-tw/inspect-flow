@@ -442,6 +442,48 @@ def test_readme_account_table_matches_seed_accounts():
             assert f"登入落在「{landing}」" in cells[2]
 
 
+def test_seed_creates_inactive_company_without_people():
+    """#1186：停用且無人員的示範公司，供走查公司停用與刪除。"""
+    seed = load_seed_module()
+    data = load_seed_data()
+
+    assert data["inactive_company"]
+    assert data["inactive_company"] != data["company"]
+
+    class RecordingApi:
+        def __init__(self):
+            self.calls = []
+
+        def call(self, method, path, body=None):
+            self.calls.append((method, path, body))
+            return {"id": "inactive-1"}
+
+    api = RecordingApi()
+    company = seed.create_inactive_company(api, data["inactive_company"])
+
+    assert company == {"id": "inactive-1"}
+    assert api.calls == [
+        ("POST", "/companies", {"name": data["inactive_company"]}),
+        (
+            "PUT",
+            "/companies/inactive-1/active",
+            {"is_active": False, "disable_user_ids": []},
+        ),
+    ]
+
+
+def test_readme_documents_people_and_company_walkthrough():
+    """走查要寫明停用公司，以及 admin 與人員管理者的對照。"""
+    readme = README_PATH.read_text()
+    data = load_seed_data()
+    section = readme.split("## 人員與公司走查", 1)[1].split("\n## ", 1)[0]
+
+    assert data["inactive_company"] in section
+    assert "`admin`" in section and "`demo-people-manager`" in section
+    for label in ("刪除公司…", "刪除人員…", "啟用帳號", "（已停用）"):
+        assert label in section
+
+
 def test_external_accounts_hold_only_external_allowed_permissions():
     """外部協作帳號不得直接持有登記表標為「外部不可用」的權限。"""
     registry = json.loads(PERMISSION_CODES_PATH.read_text())["codes"]

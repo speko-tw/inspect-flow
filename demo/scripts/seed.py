@@ -619,6 +619,22 @@ def add_follow_up(
     )
 
 
+def create_inactive_company(admin: Api, name: str) -> dict:
+    """建立一家已停用且沒有任何人員的公司。
+
+    為什麼：走查要能看到公司清單的「（已停用）」徽章、人員表單的
+    公司下拉排除停用公司，以及「停用後才能刪除公司」的流程。這家公司
+    刻意不放人員，才能在不影響其他示範資料時演練刪除。
+    """
+    company = admin.call("POST", "/companies", {"name": name})
+    admin.call(
+        "PUT",
+        f"/companies/{company['id']}/active",
+        {"is_active": False, "disable_user_ids": []},
+    )
+    return company
+
+
 def seed(base: str, code: str) -> dict:
     """建立公司、人員、專案、範本及各狀態示範任務。"""
     import evidence_photos
@@ -648,6 +664,7 @@ def seed(base: str, code: str) -> dict:
             f"/companies/{company['id']}/vendor-profile",
             {"work_scope": work_scope},
         )
+    inactive_company = create_inactive_company(admin, data["inactive_company"])
     users, sessions = create_accounts(base, admin, company["id"], data)
     deleted_people = data.get("deleted_people", [])
     for person in deleted_people:
@@ -930,6 +947,7 @@ def seed(base: str, code: str) -> dict:
     create_deleted_people(admin_view, data, users, projects)
     return {
         "company_id": company["id"],
+        "inactive_company_id": inactive_company["id"],
         "users": users,
         "projects": projects,
         "tasks": tasks,

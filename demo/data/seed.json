@@ -1,6 +1,7 @@
 {
   "company": "示範公司",
   "company_work_scope": "機電設備安裝、給排水與消防工程",
+  "inactive_company": "示範停用公司",
   "admin": {
     "username": "admin",
     "password": "DemoAdmin2026"
