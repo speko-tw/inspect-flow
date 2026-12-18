@@ -484,6 +484,54 @@ def test_readme_documents_people_and_company_walkthrough():
         assert label in section
 
 
+def test_seed_has_exactly_one_overview_photo_with_capture_time():
+    """#1186：一張帶拍攝時間，其餘只有上傳時間，兩種標示都能走查。"""
+    data = load_seed_data()
+    captured = [
+        task
+        for project in data["projects"]
+        for task in seed_tasks(project)
+        if task.get("overview_captured_minutes_ago") is not None
+    ]
+
+    assert [task["name"] for task in captured] == ["設備間試壓紀錄"]
+    assert captured[0]["overview_photo"] is True
+    # 600 秒內才不會被標成非即時拍攝（FEV-R27）。
+    assert 0 < captured[0]["overview_captured_minutes_ago"] < 10
+
+
+def test_overview_photo_upload_sends_capture_time_only_when_asked(
+    monkeypatch,
+):
+    # 照片產生器與 seed 同在 demo/scripts，執行時靠腳本目錄在 sys.path。
+    monkeypatch.syspath_prepend(str(SCRIPT_PATH.parent))
+    seed = load_seed_module()
+
+    class RecordingApi:
+        def __init__(self):
+            self.bodies = []
+
+        def send(self, method, path, data, headers, ok):
+            self.bodies.append(data.decode("latin-1"))
+            return {"id": "photo"}
+
+    plain, timed = RecordingApi(), RecordingApi()
+    seed.upload_overview_photo(plain, "task", "item", "無拍攝時間")
+    seed.upload_overview_photo(timed, "task", "item", "有拍攝時間", 3)
+
+    assert "captured_at" not in plain.bodies[0]
+    assert 'name="captured_at"' in timed.bodies[0]
+    assert "camera" in timed.bodies[0]
+
+
+def test_readme_documents_photo_page_walkthrough():
+    section = README_PATH.read_text().split("## 報告頁籤走查", 1)[1]
+    section = section.split("\n## ", 1)[0]
+
+    for phrase in ("查驗照片", "拍攝時間", "上傳時間", "每頁最多 3 張"):
+        assert phrase in section
+
+
 def test_external_accounts_hold_only_external_allowed_permissions():
     """外部協作帳號不得直接持有登記表標為「外部不可用」的權限。"""
     registry = json.loads(PERMISSION_CODES_PATH.read_text())["codes"]

@@ -7,6 +7,7 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -429,12 +430,19 @@ def create_project_items(
 
 
 def upload_overview_photo(
-    api: Api, task_id: str, item_id: str, caption: str
+    api: Api,
+    task_id: str,
+    item_id: str,
+    caption: str,
+    captured_minutes_ago: int | None = None,
 ) -> dict:
     """以正式上傳端點建立一張總覽照片（不連結任何項次）。
 
     為什麼：報告頁籤要能示範「總覽照片排在最前面」，總覽照片必須
     `is_overview=true` 且不帶 point_ids（見 evidence 服務的檢查）。
+    captured_minutes_ago 有值時，以「相機」來源帶上拍攝時間（現在往前
+    推幾分鐘，落在非即時判斷的 600 秒內）；其餘照片不帶，工程標示與
+    報告查驗照片頁就會顯示「上傳時間」，兩種時間都能走查。
     """
     import hashlib
 
@@ -450,6 +458,10 @@ def upload_overview_photo(
         "caption": caption,
         "layer": json.dumps({"enabled": True, "corner": "bottom_right"}),
     }
+    if captured_minutes_ago is not None:
+        captured = datetime.now(UTC) - timedelta(minutes=captured_minutes_ago)
+        fields["capture_source"] = "camera"
+        fields["captured_at"] = captured.isoformat()
     parts = [
         f"--{boundary}\r\nContent-Disposition: form-data; "
         f'name="{name}"\r\n\r\n{value}\r\n'.encode()
@@ -482,6 +494,7 @@ def complete_task(
     overview_photo: bool = False,
     measurement_values: dict | None = None,
     photo_caption: str | None = None,
+    overview_captured_minutes_ago: int | None = None,
 ) -> list[tuple[dict, dict]]:
     """依現行 API 建立結果與足量照片後完成任務。
 
@@ -557,7 +570,11 @@ def complete_task(
             )
         if overview_photo:
             upload_overview_photo(
-                api, task_id, item["item_id"], "DEMO 現場整體概況"
+                api,
+                task_id,
+                item["item_id"],
+                "DEMO 現場整體概況",
+                overview_captured_minutes_ago,
             )
     complete_body = None
     if proxy_member_name or proxy_external_name:
@@ -823,6 +840,7 @@ def seed(base: str, code: str) -> dict:
             task.get("overview_photo", False),
             task.get("measurement_values"),
             task.get("photo_caption"),
+            task.get("overview_captured_minutes_ago"),
         )
         completed_records[key] = records
         office_results = sessions["office"].call(

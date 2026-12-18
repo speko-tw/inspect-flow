@@ -245,6 +245,7 @@
           "name": "設備間試壓紀錄",
           "scenario": "general",
           "overview_photo": true,
+          "overview_captured_minutes_ago": 3,
           "correction_by": "field_b",
           "follow_up": true
         },

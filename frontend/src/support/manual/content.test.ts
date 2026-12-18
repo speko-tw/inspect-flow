@@ -298,3 +298,20 @@ describe('搜尋（SUP-R23）', () => {
     expect(hit?.snippet).toContain('近期已完成')
   })
 })
+
+describe('#1186：報告下載頁的查驗照片頁說明', () => {
+  it('寫明分組、每頁張數、時間來源與註記續頁', () => {
+    const text = manual.find(
+      (page) => page.slug === 'page-report-download',
+    )!.text
+    for (const phrase of [
+      '依項目分組',
+      '每頁最多 3 張',
+      '拍攝時間',
+      '上傳時間',
+      '（註記續）',
+    ]) {
+      expect(text, phrase).toContain(phrase)
+    }
+  })
+})
