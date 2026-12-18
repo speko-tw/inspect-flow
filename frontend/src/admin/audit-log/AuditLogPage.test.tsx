@@ -100,10 +100,7 @@ function mockFetch(
   return fetcher
 }
 
-/** 空值的起訖時間是唯讀的「不限」文字框；聚焦後才換成 datetime-local。 */
 function setDateTime(label: string, value: string): HTMLInputElement {
-  const field = screen.getByLabelText(label)
-  if (field.getAttribute('type') === 'text') fireEvent.focus(field)
   const input = screen.getByLabelText(label) as HTMLInputElement
   fireEvent.change(input, { target: { value } })
   return input
@@ -513,7 +510,7 @@ describe('稽核查詢頁', () => {
     expect(toInput).toHaveAttribute('aria-invalid', 'true')
     expect(toInput).toHaveAttribute(
       'aria-describedby',
-      'audit-to-hint audit-to-error',
+      'audit-to-error audit-to-hint',
     )
     expect(fetcher.mock.calls).toHaveLength(before)
     expect(
@@ -1151,41 +1148,89 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     ).toBeNull()
   })
 
-  it('起訖時間空值是「不限」文字框，聚焦後換成選擇器，有值才有清除鈕', async () => {
+  it('起訖時間永遠是 datetime-local：空值未聚焦顯示「不限」，聚焦或有值顯示原生欄位', async () => {
     mockFetch()
     renderAuditLogPage()
     await screen.findByText('新增分區', { selector: 'h2' })
 
-    const empty = screen.getByLabelText('起始時間（含）')
-    expect(empty).toHaveAttribute('type', 'text')
-    expect(empty).toHaveValue('不限')
-    expect(empty).toHaveAccessibleDescription('留空表示不限')
-    expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
-
-    // Tab 進入（聚焦）就換成可輸入的 datetime-local，且焦點留在新欄位。
-    fireEvent.focus(empty)
-    const picker = screen.getByLabelText('起始時間（含）')
-    expect(picker).toHaveAttribute('type', 'datetime-local')
-    expect(picker).toHaveFocus()
-    // 沒填就離開，回到「不限」。
-    fireEvent.blur(picker)
-    expect(screen.getByLabelText('起始時間（含）')).toHaveAttribute(
-      'type',
-      'text',
+    const input = screen.getByLabelText('起始時間（含）')
+    const control = input.closest('.audit-datetime-control') as HTMLElement
+    expect(input).toHaveAttribute('type', 'datetime-local')
+    expect(input).toHaveValue('')
+    expect(input).toHaveAccessibleDescription('留空表示不限')
+    expect(control).toHaveAttribute('data-unlimited')
+    expect(within(control).getByText('不限')).toHaveAttribute(
+      'aria-hidden',
+      'true',
     )
-
-    const filled = setDateTime('起始時間（含）', '2026-10-10T08:00')
-    expect(filled).toHaveAttribute('type', 'datetime-local')
-    fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
-    const cleared = screen.getByLabelText('起始時間（含）')
-    expect(cleared).toHaveAttribute('type', 'text')
-    expect(cleared).toHaveValue('不限')
-    expect(cleared).toHaveFocus()
     expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
+
+    // Tab 進入（聚焦）：同一個欄位，不換型態，覆蓋層消失。
+    fireEvent.focus(input)
+    expect(screen.getByLabelText('起始時間（含）')).toBe(input)
+    expect(control).not.toHaveAttribute('data-unlimited')
+    expect(within(control).queryByText('不限')).toBeNull()
+    // 沒填就離開，回到「不限」。
+    fireEvent.blur(input)
+    expect(control).toHaveAttribute('data-unlimited')
+  })
+
+  it('有值時顯示原生欄位；清除後焦點留在欄位並可再輸入，離開才顯示「不限」', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+
+    const input = setDateTime('起始時間（含）', '2026-10-10T08:00')
+    const control = input.closest('.audit-datetime-control') as HTMLElement
+    expect(control).not.toHaveAttribute('data-unlimited')
+    fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
+    expect(input).toHaveValue('')
+    expect(input).toHaveFocus()
+    // 仍聚焦：顯示原生空欄位，可以直接再輸入或再點擊。
+    expect(control).not.toHaveAttribute('data-unlimited')
+    expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
+    fireEvent.change(input, { target: { value: '2026-10-12T09:30' } })
+    expect(input).toHaveValue('2026-10-12T09:30')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(control).toHaveAttribute('data-unlimited')
 
     setDateTime('結束時間（不含）', '2026-10-11T08:00')
     fireEvent.click(screen.getByRole('button', { name: '清除結束時間' }))
-    expect(screen.getByLabelText('結束時間（不含）')).toHaveValue('不限')
+    expect(screen.getByLabelText('結束時間（不含）')).toHaveValue('')
+  })
+
+  it('編輯中（含網址帶值後）清掉一段不會被換成「不限」', async () => {
+    mockFetch()
+    renderWithProbe('/admin/audit-logs?view=all&from=2026-10-10T00:00:00.000Z')
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const input = screen.getByLabelText('起始時間（含）') as HTMLInputElement
+    expect(input.value).not.toBe('')
+    input.focus()
+    // Backspace 清掉一段時，瀏覽器會讓 value 變成空字串。
+    fireEvent.change(input, { target: { value: '' } })
+    const control = input.closest('.audit-datetime-control') as HTMLElement
+    expect(screen.getByLabelText('起始時間（含）')).toBe(input)
+    expect(input).toHaveFocus()
+    expect(control).not.toHaveAttribute('data-unlimited')
+    expect(within(control).queryByText('不限')).toBeNull()
+  })
+
+  it('網址帶起訖值，清空後離開欄位顯示「不限」，送出不再帶條件', async () => {
+    const fetcher = mockFetch()
+    renderWithProbe('/admin/audit-logs?view=all&from=2026-10-10T00:00:00.000Z')
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const input = screen.getByLabelText('起始時間（含）') as HTMLInputElement
+    fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
+    fireEvent.blur(input)
+    expect(input.closest('.audit-datetime-control')).toHaveAttribute(
+      'data-unlimited',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+    await waitFor(() => {
+      expect(searchOfFetch(fetcher).has('from')).toBe(false)
+    })
+    expect(searchOf().has('from')).toBe(false)
   })
 
   it('起訖時間填值後送出的值不變，清除後不再帶條件', async () => {
