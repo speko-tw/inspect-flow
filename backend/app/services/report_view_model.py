@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.models import (
+    Evidence,
+    InspectionTask,
     Project,
     Report,
     ReportCompanyRoleMapping,
@@ -132,6 +134,48 @@ def build_report_view_model(
                 "photos": selected_photos,
             }
         )
+    task_ids = {UUID(item["task_id"]) for item in selected_items}
+    inspector_by_task = (
+        dict(
+            db.execute(
+                select(
+                    InspectionTask.id, InspectionTask.actual_inspector
+                ).where(InspectionTask.id.in_(task_ids))
+            ).all()
+        )
+        if task_ids
+        else {}
+    )
+    evidence_ids = {
+        UUID(photo["id"])
+        for item in selected_items
+        for photo in item["photos"]
+    }
+    evidence_times = (
+        db.execute(
+            select(
+                Evidence.id, Evidence.captured_at, Evidence.created_at
+            ).where(Evidence.id.in_(evidence_ids))
+        ).all()
+        if evidence_ids
+        else []
+    )
+    evidence_time_by_id = {
+        evidence_id: (captured_at, uploaded_at)
+        for evidence_id, captured_at, uploaded_at in evidence_times
+    }
+    for item in selected_items:
+        item["actual_inspector"] = inspector_by_task.get(UUID(item["task_id"]))
+        for photo in item["photos"]:
+            captured_at, uploaded_at = evidence_time_by_id.get(
+                UUID(photo["id"]), (None, None)
+            )
+            photo["captured_at"] = (
+                captured_at.isoformat() if captured_at else None
+            )
+            photo["uploaded_at"] = (
+                uploaded_at.isoformat() if uploaded_at else None
+            )
     mappings = db.scalars(
         select(ReportCompanyRoleMapping)
         .where(ReportCompanyRoleMapping.report_id == report.id)

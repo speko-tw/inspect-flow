@@ -1,0 +1,31 @@
+[
+  {
+    "name": "capture-priority-taipei-midnight",
+    "labels": {
+      "captured_at": "2026-12-16T23:30:00Z",
+      "uploaded_at": "2026-12-17T01:00:00Z"
+    },
+    "timezone": "Asia/Taipei",
+    "expectedTitle": "拍攝時間",
+    "expectedValue": "2026/12/17 07:30"
+  },
+  {
+    "name": "capture-null-upload-fallback",
+    "labels": {
+      "captured_at": null,
+      "uploaded_at": "2026-12-17T01:00:00Z"
+    },
+    "timezone": "Asia/Taipei",
+    "expectedTitle": "上傳時間",
+    "expectedValue": "2026/12/17 09:00"
+  },
+  {
+    "name": "legacy-capture-absent-upload-fallback",
+    "labels": {
+      "uploaded_at": "2026-12-17T01:00:00Z"
+    },
+    "timezone": "Asia/Taipei",
+    "expectedTitle": "上傳時間",
+    "expectedValue": "2026/12/17 09:00"
+  }
+]

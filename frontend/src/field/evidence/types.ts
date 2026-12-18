@@ -34,6 +34,8 @@ export interface LayerLabels {
   location: string | null
   uploader_name: string | null
   uploaded_at: string | null
+  /** 工程標示預覽優先使用的拍攝時間；舊回應可能省略。 */
+  captured_at?: string | null
 }
 
 /** 現場編修摘要，只供稽核，後端無法驗證（FEV-R02、FEV-R18）。 */

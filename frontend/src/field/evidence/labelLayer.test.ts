@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { formatRecordedTime } from './labelText'
 
 import {
   DEFAULT_LAYER,
+  drawLabelLayer,
   PENDING_TIME_TEXT,
   formatLabelTime,
   labelValues,
+  officeLabelTime,
   layoutLayer,
   wrapText,
 } from './labelLayer'
@@ -156,6 +158,106 @@ describe('labelValues', () => {
     expect(formatLabelTime('2026-10-31T17:30:45Z')).toBe('2026/11/01 01:30')
     expect(formatLabelTime(null)).toBe('未記錄')
     expect(formatLabelTime('壞掉')).toBe('未記錄')
+  })
+})
+
+describe('工程標示時間來源', () => {
+  it('優先使用拍攝時間並依保存時區格式化', () => {
+    expect(
+      officeLabelTime(
+        {
+          uploaded_at: '2026-12-17T01:00:00Z',
+          captured_at: '2026-12-16T23:30:00Z',
+        },
+        'Asia/Taipei',
+      ),
+    ).toEqual({ title: '拍攝時間', value: '2026/12/17 07:30' })
+  })
+
+  it.each([null, undefined])(
+    '拍攝時間缺值（%s）時標示上傳時間',
+    (capturedAt) => {
+      expect(
+        officeLabelTime({
+          uploaded_at: '2026-12-17T01:00:00Z',
+          captured_at: capturedAt,
+        }),
+      ).toEqual({ title: '上傳時間', value: '2026/12/17 09:00' })
+    },
+  )
+
+  it('舊來源完全沒有 captured_at 時沿用上傳時間', () => {
+    const legacy = {
+      project_name: null,
+      item_title: null,
+      location: null,
+      uploader_name: null,
+      uploaded_at: '2026-12-17T01:00:00Z',
+    }
+    expect(officeLabelTime(legacy)).toEqual({
+      title: '上傳時間',
+      value: '2026/12/17 09:00',
+    })
+  })
+})
+
+describe('drawLabelLayer 工程標示時間', () => {
+  it.each([
+    [
+      {
+        captured_at: '2026-12-16T23:30:00Z',
+        uploaded_at: '2026-12-17T01:00:00Z',
+      },
+      '拍攝時間',
+      '2026/12/17 07:30',
+    ],
+    [
+      { captured_at: null, uploaded_at: '2026-12-17T01:00:00Z' },
+      '上傳時間',
+      '2026/12/17 09:00',
+    ],
+    [{ uploaded_at: '2026-12-17T01:00:00Z' }, '上傳時間', '2026/12/17 09:00'],
+  ])('畫布實際繪製來源時間與標籤', (times, title, value) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200
+    canvas.height = 800
+    const fillText = vi.fn()
+    const ctx = {
+      font: '',
+      textBaseline: '',
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      fillText,
+    }
+    vi.spyOn(canvas, 'getContext').mockReturnValue(
+      ctx as unknown as CanvasRenderingContext2D,
+    )
+    const layout = drawLabelLayer(canvas, DEFAULT_LAYER, {
+      project_name: 'DEMO 工程',
+      item_title: 'DEMO 項目',
+      location: 'DEMO 位置',
+      uploader_name: 'DEMO 人員',
+      ...times,
+    })
+    expect(layout?.rows[4].titleLines.join('')).toBe(title)
+    expect(layout?.rows[4].valueLines.join('')).toBe(value)
+    expect(
+      fillText.mock.calls.flatMap(([text]) => String(text).split('\n')),
+    ).toContain(title)
+    expect(
+      fillText.mock.calls.flatMap(([text]) => String(text).split('\n')),
+    ).toContain(value)
   })
 })
 
