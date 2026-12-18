@@ -282,11 +282,13 @@ def get_project_report(
         **_summary(report, _last_attempts(db, [report.id]).get(report.id)),
         "name": report.name_override,
         "text_fields": report.text_overrides_json or {},
+        # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
+        # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
         "defaults": {
             "header.project.name": project.name,
-            "header.project.project_code": project.project_code,
-            "header.project.client_name": project.client_name,
-            "header.project.site_location": project.site_location,
+            "header.project.business_number": project.project_code,
+            "header.company.client": project.client_name,
+            "header.project.location": project.site_location,
         },
         "form_revision": report.form_revision,
         "selections": [

@@ -630,6 +630,28 @@ def test_form_update_without_change_still_rejects_locked_report(db_session):
     assert response.status_code == 409, response.text
 
 
+def test_report_defaults_can_be_sent_back_as_text_fields(db_session):
+    """defaults 的鍵都在可編輯欄位目錄內，原樣回送 PATCH form 要成功。"""
+    from app.services.report_selection import EDITABLE_TEXT_KEYS
+
+    user = create_root_user_with_company(db_session, "R3DEFAULTS")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    base = (
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+
+    defaults = client.get(base).json()["defaults"]
+    assert set(defaults) <= EDITABLE_TEXT_KEYS
+    sent = {key: value or "" for key, value in defaults.items()}
+    saved = client.patch(f"{base}/form", json={"text_fields": sent})
+
+    assert saved.status_code == 200, saved.text
+    assert client.get(base).json()["text_fields"] == sent
+
+
 def test_form_update_rejects_unbounded_text_fields(db_session):
     """鍵須在欄位目錄內，且鍵數與值長有上限，超過回 422。"""
     from app.services.report_selection import (

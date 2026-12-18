@@ -133,6 +133,23 @@ def validate_report_text_overrides(value: object) -> dict[str, str]:
     return dict(value)
 
 
+def keep_valid_text_overrides(
+    existing: dict[str, str] | None,
+) -> dict[str, str]:
+    """合併前丟棄既有資料中不合現行規則的鍵或值。
+
+    為什麼：規則收緊前存下的舊資料可能含目錄外的鍵或過長的值；合併後
+    整包再驗證時，這些舊內容會讓報告永遠 422、無法儲存也無法清除。
+    """
+    return {
+        key: text
+        for key, text in (existing or {}).items()
+        if key in EDITABLE_TEXT_KEYS
+        and not is_read_only_text_path(key)
+        and len(text) <= MAX_TEXT_OVERRIDE_VALUE_LENGTH
+    }
+
+
 @dataclass(frozen=True)
 class SourceTree:
     """單次查詢整理的來源樹，供列出、驗證及 View Model 共用。"""
