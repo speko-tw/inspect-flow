@@ -146,6 +146,7 @@ def keep_valid_text_overrides(
         for key, text in (existing or {}).items()
         if key in EDITABLE_TEXT_KEYS
         and not is_read_only_text_path(key)
+        and isinstance(text, str)
         and len(text) <= MAX_TEXT_OVERRIDE_VALUE_LENGTH
     }
 

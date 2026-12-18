@@ -108,6 +108,7 @@ def test_report_text_update_drops_legacy_keys_outside_catalog(db_session):
         "form.note": "舊的自由鍵",
         "header.project.name": "舊工程名",
         "header.company.client": "x" * 3000,
+        "header.project.business_number": 123,
     }
     db_session.flush()
     client = _report_text_client(db_session, operator)
