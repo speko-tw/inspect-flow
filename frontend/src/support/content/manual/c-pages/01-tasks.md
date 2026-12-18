@@ -56,4 +56,4 @@ updated_for: 0.7
 ## 相關頁面
 
 - [[role-field]]：現場人員一天的流程。
-- [[basics-overview]]：任務、專案等六個常用詞。
+- [[basics-overview]]：任務、專案等常用詞。

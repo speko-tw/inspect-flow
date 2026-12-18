@@ -83,7 +83,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['C', 'page-people-companies'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
-      '認識系統與六個常用詞',
+      '認識系統與常用詞',
       '登入與第一次改密碼',
       '現場人員入門',
       '任務清單',
@@ -104,9 +104,17 @@ describe('SUP-AC18：正式目錄範圍', () => {
     ).toBe(false)
   })
 
-  it('六個常用詞都在第一篇', () => {
+  it('常用詞都在第一篇', () => {
     const text = manual[0].text
-    for (const word of ['人員', '專案', '成員', '角色', '管理權', '任務']) {
+    for (const word of [
+      '人員',
+      '公司',
+      '專案',
+      '成員',
+      '角色',
+      '管理權',
+      '任務',
+    ]) {
       expect(text, word).toContain(word)
     }
   })
