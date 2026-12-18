@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { auditLogEntryFixture } from '../../testing/contractFixtures'
+import auditContract from './fixtures/audit-log-contract.json'
 import { entityLabel, eventLabel, UNKNOWN_EVENT_LABEL } from './auditLabels'
 
 const noLookup = { userName: () => null, projectName: () => null }
@@ -133,6 +134,13 @@ describe('稽核事件白話對照', () => {
     'template_system.updated',
     'company.active_changed',
     'company.deleted',
+    'evidence.layer_updated',
+    'evidence.office_version_edited',
+    'evidence.photo_deleted',
+    'evidence.photo_updated',
+    'inspection_result.follow_up_registered',
+    'inspection_task.corrected',
+    'report.generation_failed',
     'report.document_number_updated',
     'report.form_updated',
     'user.active_changed',
@@ -226,6 +234,19 @@ it.each([
   ['user.management_right_changed', '變更管理權'],
   ['report.form_updated', '修改報告表單'],
   ['report.document_number_updated', '修改文件編號'],
+  ['evidence.layer_updated', '修改照片標示'],
+  ['evidence.office_version_edited', '編修內業版'],
+  ['evidence.photo_deleted', '刪除照片'],
+  ['evidence.photo_updated', '修改照片資料'],
+  ['inspection_result.follow_up_registered', '登記改善複查'],
+  ['inspection_task.corrected', '更正已完成任務'],
+  ['report.generation_failed', '報告產製失敗'],
+  ['project_inspection_item.created', '新增查核項目'],
+  ['template_suggestion.submitted', '提出範本建議'],
+  ['template_suggestion.approved', '核准範本建議'],
+  ['template_suggestion.returned', '退回範本建議'],
+  ['template_suggestion.revised', '修訂範本建議'],
+  ['template_suggestion.withdrawn', '撤回範本建議'],
 ])('事件 %s 的白話是「%s」', (code, label) => {
   expect(eventLabel(auditLogEntryFixture({ event_type: code }))).toBe(label)
 })
@@ -241,4 +262,16 @@ it('報告對象顯示類型與名稱', () => {
       noLookup,
     ),
   ).toBe('報告：期中報告')
+})
+
+it('後端事件目錄的每個事件碼都有前端白話標籤，不會落到「其他操作」', () => {
+  // 清單來自共用契約；後端測試保證它與 `_EVENT_CATALOG` 完全一致，
+  // 後端新增事件卻漏補標籤時，這裡會列出缺的事件碼（#713、RG-M22）。
+  const missing = auditContract.event_types.filter(
+    (code) =>
+      eventLabel(auditLogEntryFixture({ event_type: code })) ===
+      UNKNOWN_EVENT_LABEL,
+  )
+  expect(auditContract.event_types.length).toBeGreaterThan(50)
+  expect(missing).toEqual([])
 })

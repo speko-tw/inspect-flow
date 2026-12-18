@@ -533,3 +533,11 @@ def test_operator_summary_validation_matches_detail_contract(
         # 明細端點對同一組壞參數的回應必須相同。
         detail = client.get("/api/v1/audit-logs", params=params)
         assert detail.status_code == 422, params
+
+
+def test_event_catalog_matches_frontend_label_contract():
+    """RG-M22: 前端白話標籤測試依這份清單；新增事件要同步更新契約。"""
+    import app.main  # noqa: F401  確保所有模組的事件都已登記
+    from app.services import audit
+
+    assert sorted(audit._EVENT_CATALOG) == _contract()["event_types"]
