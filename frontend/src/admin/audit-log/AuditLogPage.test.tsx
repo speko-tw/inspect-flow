@@ -128,7 +128,19 @@ function RouterProbe() {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // jsdom 沒有 showPicker；測試裝上的替身用完拿掉，避免影響其他案例。
+  delete (HTMLInputElement.prototype as { showPicker?: () => void }).showPicker
 })
+
+/** 在 jsdom 的 input 上裝 showPicker 替身（jsdom 本身不提供）。 */
+function installShowPicker(impl: () => void = () => {}) {
+  const spy = vi.fn(impl)
+  Object.defineProperty(HTMLInputElement.prototype, 'showPicker', {
+    configurable: true,
+    value: spy,
+  })
+  return spy
+}
 
 describe('稽核查詢頁', () => {
   it('全部紀錄同篩選重新查詢時重試失敗的請求', async () => {
@@ -1214,6 +1226,66 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(input).toHaveFocus()
     expect(control).not.toHaveAttribute('data-unlimited')
     expect(within(control).queryByText('不限')).toBeNull()
+  })
+
+  it('showPicker 只在「點在不限覆蓋層」時開一次：空值未聚焦的 pointerdown 後接 click', async () => {
+    const showPicker = installShowPicker()
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const input = screen.getByLabelText('起始時間（含）')
+
+    fireEvent.pointerDown(input)
+    fireEvent.click(input)
+    expect(showPicker).toHaveBeenCalledTimes(1)
+
+    // 旗標用完即清：之後沒有新的 pointerdown，單獨的 click 不再開。
+    fireEvent.click(input)
+    expect(showPicker).toHaveBeenCalledTimes(1)
+  })
+
+  it('showPicker 不會在已聚焦、已有值或沒有 pointerdown 的 click 呼叫', async () => {
+    const showPicker = installShowPicker()
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const input = screen.getByLabelText('起始時間（含）')
+
+    // 沒有 pointerdown 的 click（例如鍵盤或程式觸發）。
+    fireEvent.click(input)
+    // 已聚焦（編輯各段）：覆蓋層不在，不彈視窗。
+    fireEvent.focus(input)
+    fireEvent.pointerDown(input)
+    fireEvent.click(input)
+    fireEvent.blur(input)
+    // 有值：沒有「不限」覆蓋層。
+    fireEvent.change(input, { target: { value: '2026-10-10T08:00' } })
+    fireEvent.pointerDown(input)
+    fireEvent.click(input)
+    expect(showPicker).not.toHaveBeenCalled()
+  })
+
+  it('瀏覽器不支援 showPicker 或呼叫時丟錯，欄位仍可正常輸入', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const input = screen.getByLabelText('起始時間（含）')
+
+    // 不支援：HTMLInputElement 上沒有 showPicker。
+    expect((input as { showPicker?: () => void }).showPicker).toBeUndefined()
+    fireEvent.pointerDown(input)
+    expect(() => fireEvent.click(input)).not.toThrow()
+
+    // 支援但丟錯（例如沒有使用者啟用狀態）。
+    const showPicker = installShowPicker(() => {
+      throw new DOMException('no user activation', 'NotAllowedError')
+    })
+    fireEvent.pointerDown(input)
+    expect(() => fireEvent.click(input)).not.toThrow()
+    expect(showPicker).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(input, { target: { value: '2026-10-10T08:00' } })
+    expect(input).toHaveValue('2026-10-10T08:00')
   })
 
   it('網址帶起訖值，清空後離開欄位顯示「不限」，送出不再帶條件', async () => {

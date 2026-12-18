@@ -67,6 +67,13 @@
   color: transparent;
 }
 
+/* inline 輸入框的基線會讓容器多出幾 px 空隙，Safari 上覆蓋層的
+   inset-block 就對不準；改成 block 後容器高度等於輸入框高度，覆蓋層
+   以 flex 置中即與文字對齊。 */
+.audit-datetime-control input {
+  display: block;
+}
+
 .audit-datetime-control[data-unlimited] input::-webkit-datetime-edit,
 .audit-datetime-control[data-unlimited]
   input::-webkit-datetime-edit-fields-wrapper,
