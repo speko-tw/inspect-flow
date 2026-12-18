@@ -30,8 +30,10 @@ export async function waitForFocus(
  *
  * 用在「先等到第一個錯誤出現，再立刻按重試」的測試：`findBy*` 可能在
  * 第一個錯誤的 effect 之前就 resolve，此時按下重試會被那個舊 effect
- * 搶先消耗掉「使用者已要求重試」的旗標，第二次失敗就不會聚焦。真實
- * 使用者不可能在同一個畫格內按下按鈕，所以這是測試時序，不是產品缺陷。
+ * 搶先消耗掉「使用者已要求重試」的旗標，第二次失敗就不會聚焦。
+ * 重試鈕與錯誤在同一次 commit 才出現，passive effect 在 commit 後的
+ * 下一個 task 就會執行，真人點擊必然更晚，所以這是測試時序，
+ * 不是產品缺陷。
  */
 export async function flushEffects(): Promise<void> {
   await act(async () => {})

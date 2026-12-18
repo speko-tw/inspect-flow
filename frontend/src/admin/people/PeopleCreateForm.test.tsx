@@ -362,9 +362,10 @@ it('使用者重試公司選項仍失敗時，焦點移到警示', async () => {
   setup(fetcher)
   const alert = await screen.findByRole('alert')
   // 初次載入失敗是背景讀取，不搶焦點。
-  expect(alert).not.toHaveFocus()
-  // 第一個錯誤的 effect 要先跑完，否則重試旗標會被它消耗掉。
+  // 第一個錯誤的 effect 要先跑完，否則重試旗標會被它消耗掉，
+  // 也要先跑完才有意義地斷言「初次失敗不搶焦點」。
   await flushEffects()
+  expect(alert).not.toHaveFocus()
 
   fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
 

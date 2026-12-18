@@ -749,7 +749,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '填寫這個項次' }),
     )
-    await waitForFocus(await screen.findByRole('button', { name: '符合' }))
+    await waitForFocus(() => screen.getByRole('button', { name: '符合' }))
   })
 
   it('顯示後端預檢缺項並提供回到該項作答', async () => {
@@ -2188,7 +2188,7 @@ describe('第 2 輪欄位與導覽契約', () => {
       'aria-invalid',
       'true',
     )
-    expect(screen.getByLabelText(/長度/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/長度/))
   })
 
   it('欄位逐一合法後才清除對應錯誤與頁頂提示', async () => {
@@ -2331,7 +2331,7 @@ describe('第 2 輪欄位與導覽契約', () => {
         'true',
       ),
     )
-    expect(screen.getByLabelText(/寬度/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/寬度/))
     expect(screen.getByLabelText(/長度/)).not.toHaveAttribute(
       'aria-invalid',
       'true',

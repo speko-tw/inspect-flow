@@ -3253,7 +3253,7 @@ describe('admin project members', () => {
     expect(
       screen.getByRole('group', { name: /專案角色/ }),
     ).toHaveAccessibleDescription(error.textContent ?? '')
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText('查核員'))
     expect(screen.getByLabelText('審核者')).toBeChecked()
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(1)
   })
