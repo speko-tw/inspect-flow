@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { flushEffects, waitForFocus } from '../../testing/focus'
 import { PeopleCreateForm } from './PeopleCreateForm'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -310,7 +311,7 @@ it('把 422 欄位錯誤標到電話與公司並在請求中停用送出', async
   expect(await screen.findAllByRole('alert')).toHaveLength(2)
   expect(screen.getByLabelText('電話')).toHaveAttribute('aria-invalid', 'true')
   expect(screen.getByLabelText('公司')).toHaveAttribute('aria-invalid', 'true')
-  expect(screen.getByLabelText('電話')).toHaveFocus()
+  await waitForFocus(() => screen.getByLabelText('電話'))
 })
 
 it('送出失敗只聚焦一次；在本欄打字清錯時焦點不跳到另一個錯誤欄', async () => {
@@ -338,7 +339,7 @@ it('送出失敗只聚焦一次；在本欄打字清錯時焦點不跳到另一�
   fireEvent.click(submit)
   expect(await screen.findAllByRole('alert')).toHaveLength(2)
   const mobile = screen.getByLabelText('電話')
-  expect(mobile).toHaveFocus()
+  await waitForFocus(mobile)
 
   fireEvent.change(mobile, { target: { value: '0912345678' } })
 
@@ -362,12 +363,12 @@ it('使用者重試公司選項仍失敗時，焦點移到警示', async () => {
   const alert = await screen.findByRole('alert')
   // 初次載入失敗是背景讀取，不搶焦點。
   expect(alert).not.toHaveFocus()
+  // 第一個錯誤的 effect 要先跑完，否則重試旗標會被它消耗掉。
+  await flushEffects()
 
   fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
 
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus(), {
-    timeout: 5000,
-  })
+  await waitForFocus(() => screen.getByRole('alert'))
 })
 
 it.each([
