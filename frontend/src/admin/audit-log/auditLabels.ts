@@ -8,7 +8,9 @@ import type { AuditLogEntry } from './api'
  */
 const EVENT_LABELS: Record<string, string> = {
   'inspection_plan.completion_date_changed': '修改計畫預定查完日',
+  'company.active_changed': '停用／啟用公司',
   'company.contacts_updated': '修改公司聯絡窗口',
+  'company.deleted': '刪除公司',
   'company.report_profile_updated': '修改公司報告用資料',
   'company.vendor_profile_updated': '修改公司廠商資料',
   'creator_role.changed': '變更專案建立者的預設角色',
@@ -57,10 +59,14 @@ const EVENT_LABELS: Record<string, string> = {
   'user.active_changed': '停用或啟用帳號',
   'user.admin_changed': '變更帳號的系統管理身分',
   'user.company_changed': '修改帳號的公司與部門',
+  'report.document_number_updated': '修改文件編號',
+  'report.form_updated': '修改報告表單',
   'user.created': '新增人員',
+  'user.deleted': '刪除人員',
   'user.email_changed': '修改帳號電子郵件',
   'user.external_flag_changed': '變更帳號的外部協作身分',
   'user.locked': '登入失敗過多，帳號被鎖定',
+  'user.management_right_changed': '變更管理權',
   'user.password_set': '設定帳號密碼',
   'user.username_changed': '修改帳號名稱',
 }
@@ -78,6 +84,7 @@ const ENTITY_LABELS: Record<string, string> = {
   project_inspection_item: '查核項目',
   project_member: '成員',
   project_zone: '分區',
+  report: '報告',
   role: '角色',
   template_item: '範本項目',
   template_category: '工程類別',

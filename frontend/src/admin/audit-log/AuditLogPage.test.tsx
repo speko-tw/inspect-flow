@@ -210,7 +210,7 @@ describe('稽核查詢頁', () => {
     )
 
     expect(await screen.findByText('3')).toBeVisible()
-    expect(screen.getByText('已刪除帳號')).toBeVisible()
+    expect(screen.getByText('已刪除人員')).toBeVisible()
     expect(screen.getByText('帳號：inactive-user')).toBeVisible()
     expect(screen.getByText('林承安（事件快照）')).toBeVisible()
     expect(document.body.textContent).not.toContain(
@@ -792,7 +792,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(await screen.findByRole('alert')).toBeVisible()
     expect(screen.getByText('第一頁操作者')).toBeVisible()
     expect(screen.queryByText('第二頁操作者')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
 
     expect(await screen.findByText('第二頁操作者')).toBeVisible()
     expect(screen.getByText('第一頁操作者')).toBeVisible()
@@ -1003,7 +1003,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(document.activeElement).not.toBe(alert)
     expect(alert.contains(document.activeElement)).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('alert'))
     })

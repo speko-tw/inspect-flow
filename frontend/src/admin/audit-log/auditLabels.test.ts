@@ -131,6 +131,10 @@ describe('稽核事件白話對照', () => {
     'template_system.created',
     'template_system.deleted',
     'template_system.updated',
+    'company.active_changed',
+    'company.deleted',
+    'report.document_number_updated',
+    'report.form_updated',
     'user.active_changed',
     'user.admin_changed',
     'user.company_changed',
@@ -138,7 +142,9 @@ describe('稽核事件白話對照', () => {
     'user.email_changed',
     'user.account_expiry_changed',
     'user.created',
+    'user.deleted',
     'user.locked',
+    'user.management_right_changed',
     'user.password_set',
     'user.username_changed',
   ])('後端事件 %s 有白話對照', (code) => {
@@ -211,4 +217,28 @@ it('套用範本的對象維持專案名，不把來源範本名當成專案', (
       { ...noLookup, projectName: () => '示範工程' },
     ),
   ).toBe('專案：示範工程')
+})
+
+it.each([
+  ['user.deleted', '刪除人員'],
+  ['company.deleted', '刪除公司'],
+  ['company.active_changed', '停用／啟用公司'],
+  ['user.management_right_changed', '變更管理權'],
+  ['report.form_updated', '修改報告表單'],
+  ['report.document_number_updated', '修改文件編號'],
+])('事件 %s 的白話是「%s」', (code, label) => {
+  expect(eventLabel(auditLogEntryFixture({ event_type: code }))).toBe(label)
+})
+
+it('報告對象顯示類型與名稱', () => {
+  expect(
+    entityLabel(
+      auditLogEntryFixture({
+        entity_type: 'report',
+        event_type: 'report.form_updated',
+        after: { name: '期中報告' },
+      }),
+      noLookup,
+    ),
+  ).toBe('報告：期中報告')
 })

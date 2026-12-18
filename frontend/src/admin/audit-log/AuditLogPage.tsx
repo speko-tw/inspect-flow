@@ -499,7 +499,7 @@ export default function AuditLogPage() {
     return project ? `${project.name} (${project.project_code})` : '未知專案'
   }
 
-  // 操作者下拉只來自 /users（不含已刪除帳號）。篩選中的操作者不在
+  // 操作者下拉只來自 /users（不含已刪除人員）。篩選中的操作者不在
   // 名單內時，補一個用事件快照姓名的選項，下拉顯示才會和實際篩選
   // 的人一致，而不是退回「全部操作者」。
   const actorMissingFromUsers =
@@ -512,7 +512,9 @@ export default function AuditLogPage() {
       null)
     : null
   const missingActorLabel = usersReady
-    ? `${missingActorSnapshot ?? '已刪除的帳號'}（已刪除）`
+    ? missingActorSnapshot
+      ? `${missingActorSnapshot}（已刪除）`
+      : '已刪除人員'
     : (missingActorSnapshot ?? '指定的操作者')
 
   const resultStatus =
@@ -669,7 +671,7 @@ export default function AuditLogPage() {
             {view === 'all' ? error : operatorError}
           </Notice>
           <button onClick={retry} type="button">
-            重試
+            重新載入
           </button>
         </div>
       )}
@@ -808,7 +810,7 @@ export default function AuditLogPage() {
                       </button>
                       <small>
                         {operator.is_deleted
-                          ? '已刪除帳號'
+                          ? '已刪除人員'
                           : operator.username
                             ? `帳號：${operator.username}`
                             : ''}
