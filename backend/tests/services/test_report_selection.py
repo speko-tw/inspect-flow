@@ -756,7 +756,7 @@ def test_pending_text_edit_returns_to_draft_and_increments_revision(
         report.id,
         operator.id,
         name_override="更正報告名稱",
-        text_overrides={"header.title": "更正表頭"},
+        text_overrides={"header.project.name": "更正表頭"},
     )
 
     assert report.status == "DRAFT"

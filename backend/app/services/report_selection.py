@@ -37,6 +37,7 @@ from app.models import (
     TaskSnapshotPoint,
     TaskSnapshotTextStandard,
 )
+from app.services.report_docx_values import TEXT_PATHS
 from app.services.report_state import edit_form
 
 ITEM = "inspection_item"
@@ -58,6 +59,16 @@ _READ_ONLY_TEXT_TOKENS = {
     "photos",
 }
 _TEXT_OVERRIDE_PREFIXES = ("header.", "form.", "cover.", "application.")
+# 可編輯鍵＝區段前綴＋樣板欄位目錄中的文字路徑（與 DOCX 取值同源）。
+EDITABLE_TEXT_KEYS = frozenset(
+    f"{prefix}{path}"
+    for prefix in _TEXT_OVERRIDE_PREFIXES
+    for path in TEXT_PATHS
+)
+# 每次儲存都會全文寫入稽核與快照，必須有上限。鍵數另設上限，
+# 避免目錄日後擴充時悄悄放寬。
+MAX_TEXT_OVERRIDE_KEYS = 100
+MAX_TEXT_OVERRIDE_VALUE_LENGTH = 2000
 
 
 def is_read_only_text_path(path: str) -> bool:
@@ -78,7 +89,13 @@ def is_read_only_text_path(path: str) -> bool:
 
 
 def validate_report_text_overrides(value: object) -> dict[str, str]:
-    """RPT-AC05：確認鍵值只屬文字區段，且每個值都是字串。"""
+    """RPT-AC05：確認鍵在可編輯欄位目錄內，值是有長度上限的字串。"""
+    if isinstance(value, dict) and len(value) > MAX_TEXT_OVERRIDE_KEYS:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=[f"文字覆寫欄位最多 {MAX_TEXT_OVERRIDE_KEYS} 個。"],
+        )
     if not isinstance(value, dict) or any(
         not isinstance(key, str) or not isinstance(text, str)
         for key, text in value.items()
@@ -94,12 +111,23 @@ def validate_report_text_overrides(value: object) -> dict[str, str]:
             422,
             details=["查核結果、實測值與照片不可透過報告文字欄位修改。"],
         )
-    if any(not key.startswith(_TEXT_OVERRIDE_PREFIXES) for key in value):
+    if any(key not in EDITABLE_TEXT_KEYS for key in value):
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
             details=[
-                "文字覆寫欄位須位於 header、form、cover 或 application 區段。"
+                "文字覆寫欄位須是報告可編輯的欄位"
+                "（header、form、cover 或 application 區段）。"
+            ],
+        )
+    if any(
+        len(text) > MAX_TEXT_OVERRIDE_VALUE_LENGTH for text in value.values()
+    ):
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            details=[
+                f"文字覆寫的每個值最多 {MAX_TEXT_OVERRIDE_VALUE_LENGTH} 字。"
             ],
         )
     return dict(value)

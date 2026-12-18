@@ -121,7 +121,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
         f"/api/v1/reports/{report.id}/text",
         json={
             "name_override": "本報告名稱",
-            "text_overrides": {"header.project_name": "本報告工程"},
+            "text_overrides": {"header.project.name": "本報告工程"},
         },
     )
     assert response.status_code == 200, response.text
@@ -135,7 +135,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
     )
     assert view["report"]["name"] == "本報告名稱"
     assert view["report"]["text_fields"] == {
-        "header.project_name": "本報告工程"
+        "header.project.name": "本報告工程"
     }
     assert other.name_override is None
     assert other.text_overrides_json == {}

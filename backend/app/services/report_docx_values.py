@@ -11,7 +11,9 @@ from zoneinfo import ZoneInfo
 
 from app.services.report_templates import FIELD_CATALOG
 
-_TEXT_PATHS = frozenset(
+# 報告表單可覆寫的文字來源路徑；API 驗證與產製共用同一份目錄，
+# 才不會出現「存得進去、卻不會被採用」的鍵。
+TEXT_PATHS = frozenset(
     field[1]
     for field in FIELD_CATALOG.values()
     if field[2] and field[1] not in {"report.document_number", "company.logo"}
@@ -198,7 +200,7 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     fields = model.get("report", {}).get("text_fields", {})
     for prefix in ("header", "form", "cover", "application"):
         key = f"{prefix}.{path}"
-        if key in fields and path in _TEXT_PATHS:
+        if key in fields and path in TEXT_PATHS:
             return _text(fields[key])
     if path.startswith("company."):
         role = path.split(".", 1)[1]
