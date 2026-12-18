@@ -2,14 +2,22 @@ import { describe, expect, it } from 'vitest'
 
 import { auditLogEntryFixture } from '../../testing/contractFixtures'
 import auditContract from './fixtures/audit-log-contract.json'
-import { entityLabel, eventLabel, UNKNOWN_EVENT_LABEL } from './auditLabels'
+import {
+  actorDisplay,
+  actorOptionLabel,
+  entityLabel,
+  EVENT_TYPE_GROUPS,
+  eventLabel,
+  eventTypeOptionLabel,
+  UNKNOWN_EVENT_LABEL,
+} from './auditLabels'
 
 const noLookup = { userName: () => null, projectName: () => null }
 
 describe('稽核事件白話對照', () => {
   it.each([
-    ['user.active_changed', { is_active: false }, '停用帳號'],
-    ['user.active_changed', { is_active: true }, '啟用帳號'],
+    ['user.active_changed', { is_active: false }, '停用人員'],
+    ['user.active_changed', { is_active: true }, '啟用人員'],
     ['module_permission.granted', null, '開通權限'],
     ['module_permission.revoked', null, '收回權限'],
     ['module_delegation.granted', null, '委派權限管理'],
@@ -24,7 +32,7 @@ describe('稽核事件白話對照', () => {
     ['project_inspection_item.deactivated', null, '停用查核項目'],
     ['project_inspection_item.reactivated', null, '恢復查核項目'],
     ['user.created', null, '新增人員'],
-    ['user.email_changed', null, '修改帳號電子郵件'],
+    ['user.email_changed', null, '修改人員電子郵件'],
     ['user.account_expiry_changed', null, '修改帳號到期日'],
   ])('把 %s 顯示成「%s」', (eventType, after, label) => {
     expect(
@@ -36,7 +44,7 @@ describe('稽核事件白話對照', () => {
     const label = eventLabel(
       auditLogEntryFixture({ event_type: 'user.active_changed', after: null }),
     )
-    expect(label).toBe('停用或啟用帳號')
+    expect(label).toBe('停用或啟用人員')
   })
 
   it('查不到對照的事件顯示「其他操作」', () => {
@@ -62,7 +70,7 @@ describe('稽核事件白話對照', () => {
         }),
         { userName: () => '目前姓名', projectName: () => null },
       ),
-    ).toBe('帳號：當時姓名')
+    ).toBe('人員：當時姓名')
   })
 
   it('修改帳號名稱仍以目前人員清單顯示姓名與帳號', () => {
@@ -75,7 +83,7 @@ describe('稽核事件白話對照', () => {
         }),
         { ...noLookup, userName: () => '鄧安娜 (anna.d)' },
       ),
-    ).toBe('帳號：鄧安娜 (anna.d)')
+    ).toBe('人員：鄧安娜 (anna.d)')
   })
 
   it('對象沒有名稱時只顯示類型，不顯示編號', () => {
@@ -211,7 +219,7 @@ it('角色只改權限時仍顯示角色名；帳號快照可提供刪除前名�
       }),
       noLookup,
     ),
-  ).toBe('帳號：林承安')
+  ).toBe('人員：林承安')
 })
 
 it('套用範本的對象維持專案名，不把來源範本名當成專案', () => {
@@ -274,4 +282,85 @@ it('後端事件目錄的每個事件碼都有前端白話標籤，不會落到�
   )
   expect(auditContract.event_types.length).toBeGreaterThan(50)
   expect(missing).toEqual([])
+})
+
+it('下拉分組涵蓋後端每個事件碼，且每個事件碼只出現在一組', () => {
+  const grouped = EVENT_TYPE_GROUPS.flatMap((group) => group.codes)
+  expect(new Set(grouped).size).toBe(grouped.length)
+  expect([...grouped].sort()).toEqual([...auditContract.event_types].sort())
+  expect(EVENT_TYPE_GROUPS.map((group) => group.label)).toEqual([
+    '照片',
+    '任務與計畫',
+    '專案與查核項目',
+    '分區與角色',
+    '人員與帳號',
+    '公司',
+    '權限',
+    '範本與範本建議',
+    '報告',
+  ])
+})
+
+it('使用者面對的人稱「人員」，帳號只用在登入身分', () => {
+  const labels = EVENT_TYPE_GROUPS.flatMap((group) => group.codes).map(
+    (code) => eventTypeOptionLabel(code),
+  )
+  const mentionsAccount = labels.filter((label) => label.includes('帳號'))
+  expect([...mentionsAccount].sort()).toEqual(
+    [
+      '修改帳號名稱',
+      '修改帳號到期日',
+      '登入失敗過多，帳號被鎖定',
+      '設定帳號密碼',
+    ].sort(),
+  )
+})
+
+describe('操作者顯示', () => {
+  const person = {
+    name_zh: '黃子晴',
+    username: 'demo-consultant',
+    company_name: null,
+  }
+
+  it('舊版外部協作者類別文字改顯示姓名，類別留作次要說明', () => {
+    expect(actorDisplay('外部協作人員（未填單位）', person)).toEqual({
+      name: '黃子晴',
+      note: '外部協作人員（未填單位）',
+    })
+    expect(
+      actorDisplay('外部協作人員（未填單位）', {
+        ...person,
+        company_name: '甲公司',
+      }).name,
+    ).toBe('黃子晴．甲公司')
+    expect(actorDisplay('王小明．外部協作人員．乙公司', null)).toEqual({
+      name: '王小明．乙公司',
+      note: '外部協作人員',
+    })
+  })
+
+  it('一般快照原樣顯示；查不到人員的舊類別文字維持原文', () => {
+    expect(actorDisplay('安娜．甲公司', person)).toEqual({
+      name: '安娜．甲公司',
+      note: null,
+    })
+    expect(actorDisplay('外部協作人員（未填單位）', null).name).toBe(
+      '外部協作人員（未填單位）',
+    )
+  })
+
+  it('下拉選項是「姓名．單位 (帳號名稱)」，沒有姓名時用帳號名稱', () => {
+    expect(actorOptionLabel({ ...person, company_name: '甲公司' })).toBe(
+      '黃子晴．甲公司 (demo-consultant)',
+    )
+    expect(actorOptionLabel(person)).toBe('黃子晴 (demo-consultant)')
+    expect(
+      actorOptionLabel({
+        name_zh: null,
+        username: 'robot',
+        company_name: null,
+      }),
+    ).toBe('robot（未填姓名）')
+  })
 })

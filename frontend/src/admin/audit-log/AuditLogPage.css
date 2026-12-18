@@ -12,7 +12,8 @@
 }
 
 /* 欄名與輸入欄之間 6px 是 UDS-R30 列明的例外。 */
-.audit-filters label {
+.audit-filters label,
+.audit-datetime {
   display: grid;
   gap: 6px;
 }
@@ -21,6 +22,30 @@
 .audit-filters input {
   width: 100%;
   min-width: 0;
+}
+
+/* Safari 的空 datetime-local 會畫成灰色的「現在時間」，像是已填值；
+   用提示說明留空的意思，有值時再給清除鈕。 */
+.audit-datetime-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.audit-datetime-hint button {
+  /* 觸控高度往外延伸，避免有值時比另一欄高、兩欄底部對不齊。 */
+  margin-block: -0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .audit-filter-error {
@@ -54,6 +79,52 @@
   justify-items: start;
   gap: var(--space-2);
   margin-block-end: var(--space-4);
+}
+
+/* 欄寬（只在表格版型；手機是列卡，欄寬不適用）：時間不換行、操作者
+   給下限，剩下的寬度讓事件欄吃滿，對象與專案欄只取內容所需。展開
+   內容在列下方，不佔欄寬。 */
+@media (min-width: 40.0625rem) {
+  .audit-table .audit-col-time {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .audit-table .audit-col-event {
+    width: 45%;
+  }
+
+  .audit-table .audit-col-actor {
+    min-width: 11rem;
+  }
+}
+
+/* 全域 td button 的 44px 觸控高度會把列內撐出一大塊空白；文字行外
+   的觸控區改往外延伸，視覺間距才貼近內容（UDS-R39 命中區不變）。 */
+.audit-table .audit-expand,
+.audit-table .audit-actor-link {
+  margin-block: -0.5rem;
+}
+
+.audit-expand {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 展開內容：用整列寬度，不被擠進事件欄。 */
+.audit-detail {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.audit-detail > details > summary {
+  cursor: pointer;
 }
 
 /* 表格外框、表頭與手機列卡由 DataTable（UDS-R33）負責，這裡只處理
@@ -113,6 +184,16 @@
   background: transparent;
 }
 
+/* 展開後整列都是對照表，第一欄只需放欄位名稱，其餘平分。 */
+.audit-table .audit-diff th:first-child {
+  width: 12rem;
+}
+
+.audit-table .audit-diff th,
+.audit-table .audit-diff td {
+  vertical-align: top;
+}
+
 .audit-pagination {
   display: flex;
   align-items: center;
@@ -122,6 +203,13 @@
 }
 
 @media (max-width: 40rem) {
+  /* 全域 table 的框線與底色會在手機列卡外再圍一圈（框套框）。 */
+  .audit-table .data-table {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
   /* 手機把對照表拆成一欄一段；DataTable 的列卡規則（.data-table tr、
      td、td::before）會連巢狀的對照表一起命中，要在這裡逐項還原。 */
   .audit-table .audit-diff,

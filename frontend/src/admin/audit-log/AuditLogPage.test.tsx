@@ -358,7 +358,7 @@ describe('稽核查詢頁', () => {
     expect(screen.getAllByText('甲專案 (P-1)')).toHaveLength(2)
     expect(screen.getByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByText('帳號：anna')).toBeVisible()
-    expect(screen.getByText('安娜新名 (anna)')).toBeVisible()
+    expect(screen.getByText('安娜新名．乙公司 (anna)')).toBeVisible()
     const userRequests = fetcher.mock.calls
       .map(([input]) => new URL(String(input), 'http://localhost'))
       .filter((url) => url.pathname.endsWith('/users'))
@@ -466,14 +466,14 @@ describe('稽核查詢頁', () => {
     )
     renderAuditLogPage()
 
-    expect(await screen.findByText('停用帳號')).toBeVisible()
+    expect(await screen.findByText('停用人員')).toBeVisible()
     expect(screen.getByText('開通權限', { selector: 'h2' })).toBeVisible()
     expect(screen.getByText('新增角色', { selector: 'h2' })).toBeVisible()
     expect(screen.getByText('其他操作')).toBeVisible()
     await waitFor(() =>
       expect(screen.getAllByText('帳號：anna')).toHaveLength(4),
     )
-    expect(screen.getAllByText('帳號：安娜新名 (anna)')).toHaveLength(2)
+    expect(screen.getAllByText('人員：安娜新名 (anna)')).toHaveLength(2)
     expect(screen.getByText('角色：現場工程師')).toBeVisible()
     expect(document.querySelector('td[data-label="對象"]')).toBeVisible()
     // 收合的「改前與改後內容」是給稽核者看的原始資料，不在白話範圍。
@@ -504,7 +504,10 @@ describe('稽核查詢頁', () => {
     )
     expect(toInput).toHaveFocus()
     expect(toInput).toHaveAttribute('aria-invalid', 'true')
-    expect(toInput).toHaveAttribute('aria-describedby', 'audit-to-error')
+    expect(toInput).toHaveAttribute(
+      'aria-describedby',
+      'audit-to-hint audit-to-error',
+    )
     expect(fetcher.mock.calls).toHaveLength(before)
     expect(
       screen.getByText('新增分區', { selector: 'h2' }),
@@ -514,7 +517,7 @@ describe('稽核查詢頁', () => {
       target: { value: '2026-10-09T08:00' },
     })
     expect(toInput).toHaveAttribute('aria-invalid', 'false')
-    expect(toInput).not.toHaveAttribute('aria-describedby')
+    expect(toInput).toHaveAttribute('aria-describedby', 'audit-to-hint')
     expect(screen.queryByText('起始時間不得晚於結束時間。')).toBeNull()
     expect(fetcher.mock.calls).toHaveLength(before)
   })
@@ -542,7 +545,7 @@ describe('稽核查詢頁', () => {
       within(select).getByRole('option', { name: '新增分區' }),
     ).toHaveValue('project_zone.created')
     expect(
-      within(select).getByRole('option', { name: '停用或啟用帳號' }),
+      within(select).getByRole('option', { name: '停用或啟用人員' }),
     ).toHaveValue('user.active_changed')
     // 選項文字不得露出事件碼。
     options.forEach((option) =>
@@ -676,8 +679,18 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(
     within(card).getByText('範本項目：排水管坡度檢查（業主版）'),
   ).toBeVisible()
-  fireEvent.click(within(card).getByText('查看改前與改後內容'))
-  const column = within(card).getByRole('region', { name: '改了什麼' })
+  const toggle = within(card).getByRole('button', {
+    name: '查看改前與改後內容',
+  })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  // 展開內容在該列正下方、跨全部欄，不在事件欄裡。
+  const detail = card.nextElementSibling as HTMLElement
+  expect(detail).toHaveClass('data-table-detail')
+  expect(detail.querySelector('td')).toHaveAttribute('colspan', '5')
+  expect(card.contains(detail)).toBe(false)
+  const column = within(detail).getByRole('region', { name: '改了什麼' })
   const changedName = within(column).getByRole('row', { name: /名稱/ })
   expect(changedName).toHaveTextContent('排水管坡度檢查（業主版）')
   expect(
@@ -686,7 +699,7 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(within(column).queryByRole('row', { name: /順序/ })).toBeNull()
   expect(column.textContent).not.toMatch(/system_id|field_type|title/)
   expect(column.textContent).not.toContain(systemId)
-  const advanced = within(card)
+  const advanced = within(detail)
     .getByText('技術細節（工程人員用）')
     .closest('details') as HTMLDetailsElement
   expect(advanced).not.toHaveAttribute('open')
@@ -1131,5 +1144,172 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(
       screen.queryByRole('button', { name: /載入更多|載入中/ }),
     ).toBeNull()
+  })
+
+  it('起訖時間空值有提示，有值才出現清除鈕且清除後焦點留在欄位', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+
+    const from = screen.getByLabelText('起始時間（含）')
+    expect(from).toHaveAccessibleDescription('留空表示不限')
+    expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
+    fireEvent.change(from, { target: { value: '2026-10-10T08:00' } })
+    const clear = screen.getByRole('button', { name: '清除起始時間' })
+    fireEvent.click(clear)
+    expect(from).toHaveValue('')
+    expect(from).toHaveFocus()
+    expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('結束時間（不含）'), {
+      target: { value: '2026-10-11T08:00' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '清除結束時間' }))
+    expect(screen.getByLabelText('結束時間（不含）')).toHaveValue('')
+  })
+
+  it('事件類型下拉依類別分組，並涵蓋每個事件', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const select = screen.getByRole('combobox', { name: '事件類型' })
+    const groups = [...select.querySelectorAll('optgroup')]
+    expect(groups.map((group) => group.label)).toEqual([
+      '照片',
+      '任務與計畫',
+      '專案與查核項目',
+      '分區與角色',
+      '人員與帳號',
+      '公司',
+      '權限',
+      '範本與範本建議',
+      '報告',
+    ])
+    expect(
+      within(groups[0]).getByRole('option', { name: '刪除照片' }),
+    ).toHaveValue('evidence.photo_deleted')
+    const grouped = groups.flatMap((group) =>
+      [...group.querySelectorAll('option')].map((option) => option.value),
+    )
+    expect(new Set(grouped)).toEqual(new Set(auditContract.event_types))
+  })
+
+  it('操作者下拉與表格都是「姓名．單位」，舊的外部協作類別文字改顯示姓名', async () => {
+    mockFetch(() =>
+      Response.json(
+        auditLogPageFixture({
+          items: [
+            auditLogEntryFixture({
+              id: 'legacy',
+              created_by: 'user-2',
+              actor_snapshot: '外部協作人員（未填單位）',
+            }),
+          ],
+        }),
+      ),
+    )
+    renderAuditLogPage()
+
+    const row = (
+      await screen.findByText('新增分區', { selector: 'h2' })
+    ).closest('tr') as HTMLElement
+    const link = await within(row).findByRole('button', { name: '班' })
+    expect(link).toBeVisible()
+    expect(within(row).getByText('外部協作人員（未填單位）')).toBeVisible()
+    expect(within(row).getByText('帳號：ben')).toBeVisible()
+    expect(
+      await screen.findByRole('option', { name: '班 (ben)' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: '安娜新名．乙公司 (anna)' }),
+    ).toBeInTheDocument()
+  })
+
+  it('人員名單查不到時，對象借用同頁的名稱快照而不是只顯示「人員」', async () => {
+    mockFetch(() =>
+      Response.json(
+        auditLogPageFixture({
+          items: [
+            auditLogEntryFixture({
+              id: 'active',
+              event_type: 'user.active_changed',
+              entity_type: 'user',
+              entity_id: 'gone-user',
+              before: { is_active: true },
+              after: { is_active: false },
+            }),
+            auditLogEntryFixture({
+              id: 'deleted',
+              event_type: 'user.deleted',
+              entity_type: 'user',
+              entity_id: 'gone-user',
+              before: { username: 'gone', name_zh: '林家禾' },
+              after: null,
+            }),
+          ],
+        }),
+      ),
+    )
+    renderAuditLogPage()
+
+    await screen.findAllByText('人員：林家禾')
+    expect(screen.getAllByText('人員：林家禾')).toHaveLength(2)
+  })
+
+  it('展開的改前改後在該列下方整列顯示，收合時沒有明細列', async () => {
+    mockFetch()
+    renderAuditLogPage()
+    const row = (
+      await screen.findByText('新增分區', { selector: 'h2' })
+    ).closest('tr') as HTMLElement
+    expect(document.querySelector('.data-table-detail')).toBeNull()
+    const toggle = within(row).getByRole('button', {
+      name: '查看改前與改後內容',
+    })
+    fireEvent.click(toggle)
+    expect(document.querySelectorAll('.data-table-detail')).toHaveLength(1)
+    expect(toggle).toHaveAttribute(
+      'aria-controls',
+      row.nextElementSibling?.querySelector('.audit-detail')?.id,
+    )
+    fireEvent.click(toggle)
+    expect(document.querySelector('.data-table-detail')).toBeNull()
+  })
+
+  it('切換檢視時表單還原成網址的條件，網址的事件碼不在下拉時也不顯示「全部」', async () => {
+    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe(
+      '/admin/audit-logs?view=all&event_type=project_zone.created',
+    )
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const select = screen.getByRole('combobox', { name: '事件類型' })
+    expect(select).toHaveValue('project_zone.created')
+
+    // 改了草稿但沒按「查詢」；名單只吃網址的條件，表單必須一致。
+    fireEvent.change(select, { target: { value: 'project_zone.updated' } })
+    fireEvent.click(screen.getByRole('button', { name: /依操作者/ }))
+    await screen.findByText('已載入 1 位操作者')
+    expect(screen.getByRole('combobox', { name: '事件類型' })).toHaveValue(
+      'project_zone.created',
+    )
+    expect(
+      requestsTo(fetcher, '/audit-logs/operators')
+        .at(-1)
+        ?.searchParams.get('event_type'),
+    ).toBe('project_zone.created')
+  })
+
+  it('網址的事件碼不在下拉分組時補一個選項，不退回「全部」', async () => {
+    mockFetch()
+    renderAuditLogPage([
+      '/admin/audit-logs?view=all&event_type=future.unmapped',
+    ])
+    await screen.findByText('新增分區', { selector: 'h2' })
+    const select = screen.getByRole('combobox', { name: '事件類型' })
+    expect(select).toHaveValue('future.unmapped')
+    expect(
+      within(select).getByRole('option', { name: '其他操作' }),
+    ).toBeInTheDocument()
   })
 })

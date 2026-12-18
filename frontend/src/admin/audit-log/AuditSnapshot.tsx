@@ -34,12 +34,16 @@ const FIELD_LABELS: Record<string, string> = {
   sequence: '順序',
   instruction: '說明',
   location_text: '位置',
-  user_id: '帳號',
+  user_id: '人員',
   project_id: '專案',
   creator_role_user_id: '建立者角色人選',
   inspection_points: '查核項次',
   source_name: '來源名稱',
   item_count: '查核項目數量',
+  comment: '註記',
+  na_reason: '不適用原因',
+  caption: '照片說明',
+  measurement: '實測值',
 }
 const VALUE_LABELS: Record<string, string> = {
   project: '專案',
@@ -79,6 +83,35 @@ function record(value: unknown): Record<string, unknown> {
     return value as Record<string, unknown>
   }
   return value == null ? {} : { status: value }
+}
+
+/**
+ * 把一層巢狀物件攤平成 `外層.內層`（例如更正事件的 `values.comment`），
+ * 差異表才能逐欄比對；`inspection_points` 另有專屬摘要，不攤平。
+ */
+function flatten(value: Record<string, unknown>): Record<string, unknown> {
+  const flat: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (
+      key !== 'inspection_points' &&
+      item &&
+      typeof item === 'object' &&
+      !Array.isArray(item)
+    ) {
+      for (const [inner, innerValue] of Object.entries(item)) {
+        flat[`${key}.${inner}`] = innerValue
+      }
+    } else {
+      flat[key] = item
+    }
+  }
+  return flat
+}
+
+/** 攤平後的鍵取最內層當欄位名；實測欄位的鍵帶識別碼，統一成 measurement。 */
+function leafField(key: string): string {
+  const leaf = key.includes('.') ? key.slice(key.indexOf('.') + 1) : key
+  return leaf.startsWith('measurement:') ? 'measurement' : leaf
 }
 
 // 把值轉成固定寫法再比較：物件鍵依字母排序，內容相同但鍵順序不同
@@ -174,22 +207,22 @@ export function AuditChanges({
       </p>
     )
   }
-  const previous = record(before)
-  const current = record(after)
+  const previous = flatten(record(before))
+  const current = flatten(record(after))
   const keys = [
     ...new Set([...Object.keys(previous), ...Object.keys(current)]),
   ]
   const rows = keys
     .filter(
       (key) =>
-        FIELD_LABELS[key] &&
+        FIELD_LABELS[leafField(key)] &&
         canonical(previous[key]) !== canonical(current[key]),
     )
     .map((key) => ({
       key,
-      label: FIELD_LABELS[key],
-      before: readable(previous[key], key, lookup),
-      after: readable(current[key], key, lookup),
+      label: FIELD_LABELS[leafField(key)],
+      before: readable(previous[key], leafField(key), lookup),
+      after: readable(current[key], leafField(key), lookup),
     }))
     .filter((row) => row.before !== null || row.after !== null)
   const creation = before == null

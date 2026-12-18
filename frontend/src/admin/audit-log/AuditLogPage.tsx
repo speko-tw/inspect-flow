@@ -14,7 +14,15 @@ import {
   type AuditLogPage,
 } from './api'
 import { PAGE_TITLES } from '../../terms'
-import { entityLabel, EVENT_TYPE_OPTIONS, eventLabel } from './auditLabels'
+import {
+  actorDisplay,
+  actorOptionLabel,
+  entityLabel,
+  EVENT_TYPE_GROUPS,
+  eventLabel,
+  eventTypeOptionLabel,
+  isGroupedEventType,
+} from './auditLabels'
 import './AuditLogPage.css'
 import { AuditChanges } from './AuditSnapshot'
 import { Notice } from '../../ui/Notice'
@@ -151,18 +159,25 @@ export default function AuditLogPage() {
   const fromRef = useRef<HTMLInputElement>(null)
   const toRef = useRef<HTMLInputElement>(null)
   const statusRef = useRef<HTMLParagraphElement>(null)
+  // 展開改前改後的紀錄；展開內容放在該列正下方、用整列寬度。
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  )
 
   // 網址的篩選改變（送出查詢、點操作者、瀏覽器返回）時，把表單草稿
   // 同步成網址的值；在 render 中調整而非 effect，避免多畫一次舊草稿。
-  const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey)
-  if (syncedFilterKey !== filterKey) {
-    setSyncedFilterKey(filterKey)
+  function resetDraftToUrl() {
     setProjectId(urlProjectId)
     setActorId(urlActorId)
     setFrom(urlFrom ? localDateTimeInput(urlFrom) : '')
     setTo(urlTo ? localDateTimeInput(urlTo) : '')
     setEventType(urlEventType)
     setFilterErrors({})
+  }
+  const [syncedFilterKey, setSyncedFilterKey] = useState(filterKey)
+  if (syncedFilterKey !== filterKey) {
+    setSyncedFilterKey(filterKey)
+    resetDraftToUrl()
   }
 
   const requestKey = [view, filterKey, chainKey, refreshGeneration].join('|')
@@ -465,12 +480,60 @@ export default function AuditLogPage() {
   function changeView(nextView: AuditView) {
     // 點已選中的分段不動作，否則會丟掉已載入的 cursor 鏈。
     if (nextView === view) return
+    // 兩個檢視都只吃網址上的篩選；沒按「查詢」的草稿若留在表單，就會
+    // 出現表單和實際條件不一致，所以切換時一併還原成網址的條件。
+    resetDraftToUrl()
     navigateTo(auditSearchParams(filters, nextView))
   }
 
   function filterByActor(id: string) {
     navigateTo(auditSearchParams({ ...filters, actor_id: id }, 'all'))
     focusResults()
+  }
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((previous) => {
+      const next = new Set(previous)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  /**
+   * 操作者儲存格（紀錄表與彙總表共用，兩處寫法一致）：主行「姓名．單位」
+   * 可點、套用該操作者篩選；次要文字依序是身分說明與登入帳號名稱。
+   */
+  function renderActor({
+    actorId,
+    snapshot,
+    isDeleted = false,
+    username,
+  }: {
+    actorId: string
+    snapshot: string
+    isDeleted?: boolean
+    username?: string | null
+  }) {
+    const user = users.find((candidate) => candidate.id === actorId) ?? null
+    const display = actorDisplay(snapshot, user)
+    const account = username ?? accountUsername(actorId)
+    return (
+      <>
+        <button
+          className="audit-actor-link"
+          onClick={() => filterByActor(actorId)}
+          type="button"
+        >
+          {display.name}
+        </button>
+        {display.note && <small>{display.note}</small>}
+        {isDeleted ? (
+          <small>已刪除人員</small>
+        ) : (
+          account && <small>帳號：{account}</small>
+        )}
+      </>
+    )
   }
 
   // ALG-R22：角色以「目前名稱」呈現，不是事件當時的名稱；角色清單
@@ -487,10 +550,31 @@ export default function AuditLogPage() {
     return user?.username ?? null
   }
 
+  // 人員名單查不到（例如人員已刪除）時，借用同一頁紀錄裡留下的名稱：
+  // 對象是該人員的事件帶 name_zh 快照（如「刪除人員」），或該人員
+  // 自己做過的操作帶操作者快照。停用、啟用這類事件本身不存名稱，
+  // 靠這個才不會只剩「人員」兩個字。
+  const knownPeople = new Map<string, string>()
+  for (const entry of result?.items ?? []) {
+    knownPeople.set(
+      entry.created_by,
+      actorDisplay(entry.actor_snapshot, null).name,
+    )
+  }
+  for (const entry of result?.items ?? []) {
+    if (entry.entity_type !== 'user') continue
+    for (const payload of [entry.before, entry.after]) {
+      const name = (payload as { name_zh?: unknown } | null)?.name_zh
+      if (typeof name === 'string' && name)
+        knownPeople.set(entry.entity_id, name)
+    }
+  }
+
   // 內部編號不給人看：查不到名稱就回 null，由呼叫端決定怎麼說。
   function userName(id: string): string | null {
     const user = users.find((candidate) => candidate.id === id)
-    return user ? `${user.name_zh || user.username} (${user.username})` : null
+    if (user) return `${user.name_zh || user.username} (${user.username})`
+    return knownPeople.get(id) ?? null
   }
 
   function projectName(id: string | null): string {
@@ -576,19 +660,21 @@ export default function AuditLogPage() {
             )}
             {users.map((user) => (
               <option key={user.id} value={user.id}>
-                {user.name_zh || user.username} ({user.username})
+                {actorOptionLabel(user)}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          <span id="audit-from-label">起始時間（含）</span>
+        <div className="audit-datetime">
+          <label htmlFor="audit-from">起始時間（含）</label>
           <input
             aria-describedby={
-              filterErrors.from ? 'audit-from-error' : undefined
+              filterErrors.from
+                ? 'audit-from-hint audit-from-error'
+                : 'audit-from-hint'
             }
             aria-invalid={Boolean(filterErrors.from)}
-            aria-labelledby="audit-from-label"
+            id="audit-from"
             onChange={(event) => {
               setFrom(event.target.value)
               setFilterErrors((previous) => ({
@@ -602,6 +688,28 @@ export default function AuditLogPage() {
             type="datetime-local"
             value={from}
           />
+          <p className="audit-datetime-hint" id="audit-from-hint">
+            留空表示不限
+            {from && (
+              <button
+                onClick={() => {
+                  setFrom('')
+                  setFilterErrors((previous) => ({
+                    ...previous,
+                    from: undefined,
+                    to:
+                      previous.to === reversedRangeError
+                        ? undefined
+                        : previous.to,
+                  }))
+                  fromRef.current?.focus()
+                }}
+                type="button"
+              >
+                清除起始時間
+              </button>
+            )}
+          </p>
           {filterErrors.from && (
             <span
               className="audit-filter-error"
@@ -611,13 +719,17 @@ export default function AuditLogPage() {
               {filterErrors.from}
             </span>
           )}
-        </label>
-        <label>
-          <span id="audit-to-label">結束時間（不含）</span>
+        </div>
+        <div className="audit-datetime">
+          <label htmlFor="audit-to">結束時間（不含）</label>
           <input
-            aria-describedby={filterErrors.to ? 'audit-to-error' : undefined}
+            aria-describedby={
+              filterErrors.to
+                ? 'audit-to-hint audit-to-error'
+                : 'audit-to-hint'
+            }
             aria-invalid={Boolean(filterErrors.to)}
-            aria-labelledby="audit-to-label"
+            id="audit-to"
             onChange={(event) => {
               setTo(event.target.value)
               setFilterErrors((previous) => ({ ...previous, to: undefined }))
@@ -626,6 +738,24 @@ export default function AuditLogPage() {
             type="datetime-local"
             value={to}
           />
+          <p className="audit-datetime-hint" id="audit-to-hint">
+            留空表示不限
+            {to && (
+              <button
+                onClick={() => {
+                  setTo('')
+                  setFilterErrors((previous) => ({
+                    ...previous,
+                    to: undefined,
+                  }))
+                  toRef.current?.focus()
+                }}
+                type="button"
+              >
+                清除結束時間
+              </button>
+            )}
+          </p>
           {filterErrors.to && (
             <span
               className="audit-filter-error"
@@ -635,7 +765,7 @@ export default function AuditLogPage() {
               {filterErrors.to}
             </span>
           )}
-        </label>
+        </div>
         <label>
           事件類型
           <select
@@ -643,10 +773,21 @@ export default function AuditLogPage() {
             value={eventType}
           >
             <option value="">全部</option>
-            {EVENT_TYPE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {/* 網址帶了下拉沒有的事件碼時補一個選項，否則會顯示「全部」，
+                和實際套用的篩選不一致。 */}
+            {eventType && !isGroupedEventType(eventType) && (
+              <option value={eventType}>
+                {eventTypeOptionLabel(eventType)}
               </option>
+            )}
+            {EVENT_TYPE_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.codes.map((code) => (
+                  <option key={code} value={code}>
+                    {eventTypeOptionLabel(code)}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -683,10 +824,39 @@ export default function AuditLogPage() {
               label="操作紀錄"
               rows={result.items}
               rowKey={(entry) => entry.id}
+              renderDetail={(entry) =>
+                expandedIds.has(entry.id) ? (
+                  <div
+                    className="audit-detail"
+                    id={`audit-detail-${entry.id}`}
+                  >
+                    <AuditChanges
+                      eventType={entry.event_type}
+                      before={entry.before}
+                      after={entry.after}
+                      lookup={{
+                        roleName,
+                        userName,
+                        projectName: (id) =>
+                          projects.find((item) => item.id === id)?.name ??
+                          null,
+                      }}
+                    />
+                    <details>
+                      <summary>{technicalDetailsLabel}</summary>
+                      <h3>改前原文</h3>
+                      <pre>{displayJson(entry.before)}</pre>
+                      <h3>改後原文</h3>
+                      <pre>{displayJson(entry.after)}</pre>
+                    </details>
+                  </div>
+                ) : null
+              }
               columns={[
                 {
                   key: 'time',
                   label: '時間',
+                  className: 'audit-col-time',
                   render: (entry) => (
                     <time dateTime={entry.created_at}>
                       {new Date(entry.created_at).toLocaleString('zh-TW')}
@@ -696,53 +866,31 @@ export default function AuditLogPage() {
                 {
                   key: 'event',
                   label: '事件',
+                  className: 'audit-col-event',
                   render: (entry) => (
                     <>
                       <h2>{eventLabel(entry)}</h2>
-                      <details>
-                        <summary>查看改前與改後內容</summary>
-                        <AuditChanges
-                          eventType={entry.event_type}
-                          before={entry.before}
-                          after={entry.after}
-                          lookup={{
-                            roleName,
-                            userName,
-                            projectName: (id) =>
-                              projects.find((item) => item.id === id)?.name ??
-                              null,
-                          }}
-                        />
-                        <details>
-                          <summary>{technicalDetailsLabel}</summary>
-                          <h3>改前原文</h3>
-                          <pre>{displayJson(entry.before)}</pre>
-                          <h3>改後原文</h3>
-                          <pre>{displayJson(entry.after)}</pre>
-                        </details>
-                      </details>
+                      <button
+                        aria-controls={`audit-detail-${entry.id}`}
+                        aria-expanded={expandedIds.has(entry.id)}
+                        className="audit-expand"
+                        onClick={() => toggleExpanded(entry.id)}
+                        type="button"
+                      >
+                        查看改前與改後內容
+                      </button>
                     </>
                   ),
                 },
                 {
                   key: 'actor',
                   label: '操作者',
-                  render: (entry) => (
-                    <>
-                      <button
-                        className="audit-actor-link"
-                        onClick={() => filterByActor(entry.created_by)}
-                        type="button"
-                      >
-                        {entry.actor_snapshot}
-                      </button>
-                      {accountUsername(entry.created_by) && (
-                        <small>
-                          帳號：{accountUsername(entry.created_by)}
-                        </small>
-                      )}
-                    </>
-                  ),
+                  className: 'audit-col-actor',
+                  render: (entry) =>
+                    renderActor({
+                      actorId: entry.created_by,
+                      snapshot: entry.actor_snapshot,
+                    }),
                 },
                 {
                   key: 'entity',
@@ -799,24 +947,13 @@ export default function AuditLogPage() {
                 {
                   key: 'actor',
                   label: '操作者',
-                  render: (operator) => (
-                    <>
-                      <button
-                        className="audit-actor-link"
-                        onClick={() => filterByActor(operator.actor_id)}
-                        type="button"
-                      >
-                        {operator.actor_snapshot}
-                      </button>
-                      <small>
-                        {operator.is_deleted
-                          ? '已刪除人員'
-                          : operator.username
-                            ? `帳號：${operator.username}`
-                            : ''}
-                      </small>
-                    </>
-                  ),
+                  render: (operator) =>
+                    renderActor({
+                      actorId: operator.actor_id,
+                      isDeleted: operator.is_deleted,
+                      snapshot: operator.actor_snapshot,
+                      username: operator.username,
+                    }),
                 },
                 {
                   key: 'count',

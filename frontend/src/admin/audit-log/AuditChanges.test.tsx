@@ -172,3 +172,61 @@ it.each([
     expect(row).not.toHaveTextContent('planned_completion_date')
   },
 )
+
+it('更正事件的巢狀 values 逐欄比對，欄名用白話且不露出內部欄位', () => {
+  const before = {
+    project_id: 'p',
+    target_type: 'RESULT',
+    target_id: 't',
+    reason: '補充說明',
+    values: {
+      comment: 'DEMO 嚴重缺失',
+      na_reason: null,
+      'measurement:00000000-0000-0000-0000-000000000735': 12,
+      sha256: 'abc',
+    },
+  }
+  const after = {
+    ...before,
+    values: {
+      comment: 'DEMO 完成後更正',
+      na_reason: null,
+      'measurement:00000000-0000-0000-0000-000000000735': 15,
+      sha256: 'def',
+    },
+  }
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={before}
+      after={after}
+    />,
+  )
+  const table = screen.getByRole('table')
+  const comment = within(table).getByRole('row', { name: /註記/ })
+  expect(comment).toHaveTextContent('DEMO 嚴重缺失')
+  expect(comment).toHaveTextContent('DEMO 完成後更正')
+  const measured = within(table).getByRole('row', { name: /實測值/ })
+  expect(measured).toHaveTextContent('12')
+  expect(measured).toHaveTextContent('15')
+  // 沒變的欄位與技術欄位（雜湊、識別碼）不列。
+  expect(within(table).queryByRole('row', { name: /不適用原因/ })).toBeNull()
+  expect(table.textContent).not.toMatch(/sha256|values\.|target_id/)
+  expect(table.textContent).not.toContain('00000000-0000')
+  expect(screen.queryByText('這次沒有可顯示的欄位變更。')).toBeNull()
+})
+
+it('更正照片說明顯示「照片說明」', () => {
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { caption: '舊說明' } }}
+      after={{ values: { caption: '新說明' } }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /照片說明/ })).toHaveTextContent(
+    '新說明',
+  )
+})

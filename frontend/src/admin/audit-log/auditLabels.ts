@@ -63,9 +63,9 @@ const EVENT_LABELS: Record<string, string> = {
   'template_system.updated': '修改範本系統',
   'project.template_applied': '套用範本',
   'user.account_expiry_changed': '修改帳號到期日',
-  'user.active_changed': '停用或啟用帳號',
-  'user.admin_changed': '變更帳號的系統管理身分',
-  'user.company_changed': '修改帳號的公司與部門',
+  'user.active_changed': '停用或啟用人員',
+  'user.admin_changed': '變更人員的系統管理身分',
+  'user.company_changed': '修改人員的公司與部門',
   'report.document_number_updated': '修改文件編號',
   'report.form_updated': '修改報告表單',
   'report.generation_failed': '報告產製失敗',
@@ -76,8 +76,8 @@ const EVENT_LABELS: Record<string, string> = {
   'template_suggestion.withdrawn': '撤回範本建議',
   'user.created': '新增人員',
   'user.deleted': '刪除人員',
-  'user.email_changed': '修改帳號電子郵件',
-  'user.external_flag_changed': '變更帳號的外部協作身分',
+  'user.email_changed': '修改人員電子郵件',
+  'user.external_flag_changed': '變更人員的外部協作身分',
   'user.locked': '登入失敗過多，帳號被鎖定',
   'user.management_right_changed': '變更管理權',
   'user.password_set': '設定帳號密碼',
@@ -105,22 +105,152 @@ const ENTITY_LABELS: Record<string, string> = {
   template_category: '工程類別',
   template_suggestion: '範本建議',
   template_system: '系統',
-  user: '帳號',
+  user: '人員',
 }
 
 export const UNKNOWN_EVENT_LABEL = '其他操作'
 
 /**
- * 「事件類型」篩選的下拉選項：顯示白話、值仍是事件碼（API 契約不變）。
- * 停用與啟用共用一個事件碼，下拉只能選碼，所以用合併後的說法。
+ * 「事件類型」下拉的分類與組內順序（常用的在前）。值仍是事件碼（API
+ * 契約不變）；停用與啟用共用一個事件碼，所以標籤用合併後的說法。
+ * 「人員」是使用者面對的稱呼；「帳號」只用在登入身分（帳號名稱、
+ * 密碼、鎖定、到期）。後端新增事件時要放進其中一組，測試會檢查。
  */
-export const EVENT_TYPE_OPTIONS: ReadonlyArray<{
-  value: string
+export const EVENT_TYPE_GROUPS: ReadonlyArray<{
   label: string
-}> = Object.entries(EVENT_LABELS).map(([value, label]) => ({
-  value,
-  label,
-}))
+  codes: readonly string[]
+}> = [
+  {
+    label: '照片',
+    codes: [
+      'evidence.photo_updated',
+      'evidence.office_version_edited',
+      'evidence.layer_updated',
+      'evidence.photo_deleted',
+    ],
+  },
+  {
+    label: '任務與計畫',
+    codes: [
+      'inspection_task.corrected',
+      'inspection_task.renamed',
+      'inspection_task.location_updated',
+      'inspection_task.items_updated',
+      'inspection_task.cancelled',
+      'inspection_task.restored',
+      'inspection_task.deleted',
+      'inspection_plan.completion_date_changed',
+      'inspection_result.follow_up_registered',
+    ],
+  },
+  {
+    label: '專案與查核項目',
+    codes: [
+      'project.created',
+      'project.updated',
+      'project.template_applied',
+      'project_member.roles_changed',
+      'project_member.removed',
+      'project_member.assignment_denied',
+      'project_inspection_item.created',
+      'project_inspection_item.updated',
+      'project_inspection_item.deactivated',
+      'project_inspection_item.reactivated',
+      'project_inspection_item.deleted',
+    ],
+  },
+  {
+    label: '分區與角色',
+    codes: [
+      'project_zone.created',
+      'project_zone.updated',
+      'project_zone.deleted',
+      'role.created',
+      'role.updated',
+      'role.deleted',
+      'creator_role.changed',
+    ],
+  },
+  {
+    label: '人員與帳號',
+    codes: [
+      'user.created',
+      'user.active_changed',
+      'user.deleted',
+      'user.company_changed',
+      'user.email_changed',
+      'user.username_changed',
+      'user.password_set',
+      'user.locked',
+      'user.account_expiry_changed',
+      'user.external_flag_changed',
+    ],
+  },
+  {
+    label: '公司',
+    codes: [
+      'company.contacts_updated',
+      'company.report_profile_updated',
+      'company.vendor_profile_updated',
+      'company.active_changed',
+      'company.deleted',
+    ],
+  },
+  {
+    label: '權限',
+    codes: [
+      'user.management_right_changed',
+      'user.admin_changed',
+      'module_permission.granted',
+      'module_permission.revoked',
+      'module_permission.grant_denied',
+      'module_delegation.granted',
+      'module_delegation.revoked',
+      'permission_bundle.created',
+      'permission_bundle.updated',
+      'permission_bundle.applied',
+      'permission_bundle.deleted',
+    ],
+  },
+  {
+    label: '範本與範本建議',
+    codes: [
+      'template_system.created',
+      'template_system.updated',
+      'template_system.deleted',
+      'template_category.created',
+      'template_category.updated',
+      'template_category.deleted',
+      'template_item.created',
+      'template_item.created_from_project',
+      'template_item.updated',
+      'template_item.deleted',
+      'template_suggestion.submitted',
+      'template_suggestion.revised',
+      'template_suggestion.approved',
+      'template_suggestion.returned',
+      'template_suggestion.withdrawn',
+    ],
+  },
+  {
+    label: '報告',
+    codes: [
+      'report.form_updated',
+      'report.document_number_updated',
+      'report.generation_failed',
+    ],
+  },
+]
+
+/** 事件碼是否出現在下拉分組裡（不在時頁面要補一個選項，免得顯示成「全部」）。 */
+export function isGroupedEventType(code: string): boolean {
+  return EVENT_TYPE_GROUPS.some((group) => group.codes.includes(code))
+}
+
+/** 下拉選項的白話標籤；與 `eventLabel` 同源，沒有資料可判斷停用或啟用。 */
+export function eventTypeOptionLabel(code: string): string {
+  return EVENT_LABELS[code] ?? UNKNOWN_EVENT_LABEL
+}
 
 function payloadOf(entry: AuditLogEntry): Record<string, unknown> {
   const before =
@@ -138,8 +268,8 @@ function payloadOf(entry: AuditLogEntry): Record<string, unknown> {
 export function eventLabel(entry: AuditLogEntry): string {
   if (entry.event_type === 'user.active_changed') {
     const active = (entry.after as { is_active?: unknown } | null)?.is_active
-    if (active === true) return '啟用帳號'
-    if (active === false) return '停用帳號'
+    if (active === true) return '啟用人員'
+    if (active === false) return '停用人員'
   }
   return EVENT_LABELS[entry.event_type] ?? UNKNOWN_EVENT_LABEL
 }
@@ -169,7 +299,7 @@ export function entityLabel(
   const person =
     snapshotPerson || (personId ? lookup.userName(personId) : null)
   if (person) {
-    return `${entry.entity_type === 'project_member' ? '成員' : '帳號'}：${person}`
+    return `${entry.entity_type === 'project_member' ? '成員' : '人員'}：${person}`
   }
   const kind = ENTITY_LABELS[entry.entity_type] ?? '對象'
   const name =
@@ -194,4 +324,51 @@ export function entityLabel(
       ? lookup.projectName(entry.entity_id)
       : null)
   return name ? `${kind}：${name}` : kind
+}
+
+/** 舊版快照把外部協作者寫成類別文字，沒有姓名（ALG-R29 之前的寫法）。 */
+const LEGACY_EXTERNAL_NO_UNIT = '外部協作人員（未填單位）'
+const LEGACY_EXTERNAL_WITH_UNIT = /^(.+)．外部協作人員．(.+)$/
+
+type ActorUser = {
+  name_zh?: string | null
+  username: string
+  company_name?: string | null
+} | null
+
+/**
+ * 操作者的顯示：主行固定是「姓名．單位」，其他說明放次要文字。
+ *
+ * 事件快照原樣保存（人員日後改名也不改寫）；只有舊版把外部協作者寫成
+ * 類別文字的快照，才改用目前名單的姓名，類別留作次要說明，查不到人員
+ * （例如已刪除）時維持原文。
+ */
+export function actorDisplay(
+  snapshot: string,
+  user: ActorUser,
+): { name: string; note: string | null } {
+  const withUnit = LEGACY_EXTERNAL_WITH_UNIT.exec(snapshot)
+  if (withUnit) {
+    return { name: `${withUnit[1]}．${withUnit[2]}`, note: '外部協作人員' }
+  }
+  if (snapshot === LEGACY_EXTERNAL_NO_UNIT && user) {
+    const person = user.name_zh || user.username
+    return {
+      name: user.company_name ? `${person}．${user.company_name}` : person,
+      note: snapshot,
+    }
+  }
+  return { name: snapshot, note: null }
+}
+
+/**
+ * 「操作者」下拉的選項文字：與表格同樣是「姓名．單位」，登入帳號名稱
+ * 放在括號。沒有姓名的人直接顯示帳號名稱，並說明尚未填姓名。
+ */
+export function actorOptionLabel(user: NonNullable<ActorUser>): string {
+  if (!user.name_zh) return `${user.username}（未填姓名）`
+  const person = user.company_name
+    ? `${user.name_zh}．${user.company_name}`
+    : user.name_zh
+  return `${person} (${user.username})`
 }
