@@ -1061,4 +1061,75 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
       ),
     ).toHaveLength(1)
   })
+
+  it('首次載入失敗後的第一個操作，焦點留在觸發的分段鈕', async () => {
+    let auditCalls = 0
+    mockFetch(
+      () => {
+        auditCalls += 1
+        return auditCalls === 1
+          ? Response.json({}, { status: 500 })
+          : Response.json(auditLogPageFixture())
+      },
+      undefined,
+      undefined,
+      () => Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe('/admin/audit-logs')
+    await screen.findByRole('alert')
+
+    const segment = screen.getByRole('button', { name: /依操作者/ })
+    segment.focus()
+    fireEvent.click(segment)
+
+    expect(await screen.findByText('已載入 1 位操作者')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(segment)
+  })
+
+  it('互動過後瀏覽器返回造成的載入失敗不搶焦點', async () => {
+    let plainCalls = 0
+    mockFetch((url) => {
+      if (url.searchParams.get('event_type')) {
+        return Response.json(auditLogPageFixture())
+      }
+      plainCalls += 1
+      return plainCalls === 1
+        ? Response.json(auditLogPageFixture())
+        : Response.json({}, { status: 500 })
+    })
+    renderWithProbe('/admin/audit-logs')
+    await screen.findByText('新增分區', { selector: 'h2' })
+    fireEvent.change(screen.getByLabelText('事件類型'), {
+      target: { value: 'project_zone.updated' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '查詢' }))
+    await waitFor(() => {
+      expect(searchOf().get('event_type')).toBe('project_zone.updated')
+    })
+    await screen.findByText('新增分區', { selector: 'h2' })
+
+    const back = screen.getByRole('button', { name: '測試返回' })
+    back.focus()
+    fireEvent.click(back)
+
+    const alert = await screen.findByRole('alert')
+    expect(document.activeElement).not.toBe(alert)
+    expect(alert.contains(document.activeElement)).toBe(false)
+  })
+
+  it('依操作者初次載入尚無資料時不顯示載入更多鈕', async () => {
+    mockFetch(
+      undefined,
+      undefined,
+      undefined,
+      () => new Promise<Response>(() => {}) as unknown as Response,
+    )
+    renderWithProbe(operatorEntry('project.created'))
+
+    expect(await screen.findByText('載入操作者彙總中…')).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: /載入更多|載入中/ }),
+    ).toBeNull()
+  })
 })

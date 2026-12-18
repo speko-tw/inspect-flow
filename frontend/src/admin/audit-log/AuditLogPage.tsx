@@ -74,6 +74,8 @@ interface OperatorState extends OperatorSnapshot {
   error: string
   /** 錯誤發生時的重試次數；使用者按「重試」後舊錯誤自動失效。 */
   errorRetry: number
+  /** 這次載入是否由使用者發起；失敗訊息只在是時才揭露並取得焦點。 */
+  reveal: boolean
 }
 
 interface FilterErrors {
@@ -140,9 +142,12 @@ export default function AuditLogPage() {
   const [eventType, setEventType] = useState(urlEventType)
   const [filterErrors, setFilterErrors] = useState<FilterErrors>({})
   const [refreshGeneration, setRefreshGeneration] = useState(0)
-  // 開頁、返回或重新整理的背景載入失敗不搶焦點；使用者操作之後
-  // 才揭露錯誤（UDS-R18）。
-  const [interacted, setInteracted] = useState(false)
+  // 「這次請求是使用者發起的」旗標：handler 在發請求前設 true，載入
+  // effect 發出請求時讀取並立刻清除，結果記進該次載入的狀態
+  // （`reveal`）。開頁、重新整理與瀏覽器返回不經 handler，所以失敗
+  // 時不搶焦點；也不會因旗標在 render 中翻轉，讓仍掛著的舊錯誤訊息
+  // 在使用者操作當下被揭露、隨即卸載而讓焦點掉到 body（UDS-R18）。
+  const userInitiatedRef = useRef(false)
   const fromRef = useRef<HTMLInputElement>(null)
   const toRef = useRef<HTMLInputElement>(null)
   const statusRef = useRef<HTMLParagraphElement>(null)
@@ -166,6 +171,7 @@ export default function AuditLogPage() {
     key: string
     page: AuditLogPage | null
     error: string
+    reveal: boolean
   } | null>(null)
   const result = auditState?.key === requestKey ? auditState.page : null
   const error = auditState?.key === requestKey ? auditState.error : ''
@@ -197,6 +203,10 @@ export default function AuditLogPage() {
     !operatorError &&
     (!operatorCurrent || operatorCurrent.pages.length < wantedPages.length)
   const operatorItems = operatorCurrent?.items ?? []
+  const errorReveal =
+    view === 'all'
+      ? Boolean(auditState?.reveal)
+      : Boolean(operatorCurrent?.reveal)
 
   // 篩選選項與對象名稱對照只載入一次；操作者主行固定使用寫入時快照，
   // 名單只提供登入名與沒有對象快照時的備援查找（ALG-R22）。
@@ -235,6 +245,8 @@ export default function AuditLogPage() {
   useEffect(() => {
     if (view !== 'all') return
     let active = true
+    const reveal = userInitiatedRef.current
+    userInitiatedRef.current = false
     void listAuditLogs(
       {
         project_id: urlProjectId,
@@ -247,7 +259,7 @@ export default function AuditLogPage() {
     ).then(
       (page) => {
         if (active) {
-          setAuditState({ key: requestKey, page, error: '' })
+          setAuditState({ key: requestKey, page, error: '', reveal })
         }
       },
       (caught: unknown) => {
@@ -256,6 +268,7 @@ export default function AuditLogPage() {
             key: requestKey,
             page: null,
             error: httpErrorMessage(caught),
+            reveal,
           })
         }
       },
@@ -281,6 +294,8 @@ export default function AuditLogPage() {
   useEffect(() => {
     if (view !== 'operators') return
     let active = true
+    const reveal = userInitiatedRef.current
+    userInitiatedRef.current = false
     const wanted: Array<string | null> = [
       null,
       ...(JSON.parse(chainKey) as string[]),
@@ -318,6 +333,7 @@ export default function AuditLogPage() {
               ...snapshot,
               error: httpErrorMessage(caught),
               errorRetry: operatorRetry,
+              reveal,
             })
           }
           return
@@ -335,7 +351,7 @@ export default function AuditLogPage() {
           nextCursor: page.next_cursor,
         }
         operatorSnapshot.current = snapshot
-        setOperatorState({ ...snapshot, error: '', errorRetry: 0 })
+        setOperatorState({ ...snapshot, error: '', errorRetry: 0, reveal })
       }
     }
     void loadMissingPages()
@@ -393,17 +409,28 @@ export default function AuditLogPage() {
       },
       view,
     )
-    setInteracted(true)
     // 狀態會變就讓網址驅動請求，只打一次；檢視、篩選與 cursor 鏈
     // 完全相同（重送同一組篩選，例如失敗後再查一次）才遞增 generation
-    // 強制重新請求。
-    // 兩者同時更新會先以舊篩選多打一次、結果又被丟棄。
-    const currentParams = auditSearchParams(filters, view, cursorChain)
-    if (nextParams.toString() === currentParams.toString()) {
+    // 強制重新請求。兩者同時更新會先以舊篩選多打一次、結果又被丟棄。
+    if (!navigateTo(nextParams)) {
+      userInitiatedRef.current = true
       setRefreshGeneration((generation) => generation + 1)
-    } else {
-      setSearchParams(nextParams)
     }
+  }
+
+  /**
+   * 由使用者操作改網址；回傳 false 表示網址所代表的狀態沒有變（不會
+   * 觸發請求，也就不留下旗標，免得被之後的瀏覽器返回誤用）。
+   */
+  function navigateTo(
+    next: URLSearchParams,
+    options?: { replace: boolean },
+  ): boolean {
+    const current = auditSearchParams(filters, view, cursorChain)
+    if (next.toString() === current.toString()) return false
+    userInitiatedRef.current = true
+    setSearchParams(next, options)
+    return true
   }
 
   function nextPage() {
@@ -411,24 +438,23 @@ export default function AuditLogPage() {
       view === 'all' ? result?.next_cursor : operatorCurrent?.nextCursor
     if (!nextCursor) return
     if (view === 'operators' && (operatorPending || operatorError)) return
-    setInteracted(true)
-    setSearchParams(
+    navigateTo(
       auditSearchParams(filters, view, [...cursorChain, nextCursor]),
-      { replace: true },
+      {
+        replace: true,
+      },
     )
   }
 
   function previousPage() {
     if (!cursorChain.length) return
-    setInteracted(true)
-    setSearchParams(
-      auditSearchParams(filters, view, cursorChain.slice(0, -1)),
-      { replace: true },
-    )
+    navigateTo(auditSearchParams(filters, view, cursorChain.slice(0, -1)), {
+      replace: true,
+    })
   }
 
   function retry() {
-    setInteracted(true)
+    userInitiatedRef.current = true
     // 重試鈕會隨錯誤訊息一起消失，焦點先移到結果狀態區；再失敗時
     // 錯誤訊息會接手焦點。
     focusResults()
@@ -439,13 +465,11 @@ export default function AuditLogPage() {
   function changeView(nextView: AuditView) {
     // 點已選中的分段不動作，否則會丟掉已載入的 cursor 鏈。
     if (nextView === view) return
-    setInteracted(true)
-    setSearchParams(auditSearchParams(filters, nextView))
+    navigateTo(auditSearchParams(filters, nextView))
   }
 
   function filterByActor(id: string) {
-    setInteracted(true)
-    setSearchParams(auditSearchParams({ ...filters, actor_id: id }, 'all'))
+    navigateTo(auditSearchParams({ ...filters, actor_id: id }, 'all'))
     focusResults()
   }
 
@@ -641,7 +665,7 @@ export default function AuditLogPage() {
       </p>
       {(view === 'all' ? error : operatorError) && (
         <div className="audit-load-error">
-          <Notice variant="error" autoReveal={interacted}>
+          <Notice variant="error" autoReveal={errorReveal}>
             {view === 'all' ? error : operatorError}
           </Notice>
           <button onClick={retry} type="button">
@@ -810,7 +834,8 @@ export default function AuditLogPage() {
               ]}
             />
           ) : null}
-          {operatorPending || operatorCurrent?.nextCursor ? (
+          {(operatorPending && operatorItems.length > 0) ||
+          operatorCurrent?.nextCursor ? (
             <div className="audit-pagination">
               <button
                 aria-busy={operatorPending || undefined}
@@ -820,9 +845,7 @@ export default function AuditLogPage() {
                 onClick={nextPage}
                 type="button"
               >
-                {operatorPending && operatorItems.length
-                  ? '載入中…'
-                  : '載入更多'}
+                {operatorPending ? '載入中…' : '載入更多'}
               </button>
             </div>
           ) : null}
