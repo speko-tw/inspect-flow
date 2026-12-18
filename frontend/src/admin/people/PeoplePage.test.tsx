@@ -307,7 +307,7 @@ describe('PeoplePage', () => {
       screen.getByRole('heading', { name: '已新增人員：新帳號' }),
     ).toBeVisible()
     // UDS-R18：建立表單已消失，完成結果承接焦點，不能掉到 body。
-    // 焦點由 effect／rAF 交接，不是同步完成，故用 waitFor 等待。
+    // 焦點由 effect 交接，不是同步完成，故用 waitFor 等待。
     await waitFor(() =>
       expect(
         screen
