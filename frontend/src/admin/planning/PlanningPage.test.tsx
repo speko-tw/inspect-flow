@@ -9,6 +9,7 @@ import {
 import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { describe, expect, it, vi } from 'vitest'
 
 import { deferred, expectImeEnterIgnored } from '../../testing/submitGuard'
@@ -1023,9 +1024,9 @@ describe('planning management page', () => {
     expect(plan.closest('tr')).toBeInTheDocument()
     expect(plan.getAttribute('href')).toMatch(/\/planning\/[^/]+$/)
     await click(plan)
-    expect(
+    await waitForFocus(
       await screen.findByRole('heading', { name: /選取樣式/ }),
-    ).toHaveFocus()
+    )
     expect(screen.queryByRole('link', { name: '選取樣式' })).toBeNull()
   })
 
