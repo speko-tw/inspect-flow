@@ -851,8 +851,8 @@ describe('UsersPage 帳號詳情', () => {
     )
     const notice = await screen.findByRole('status')
     expect(notice).toHaveTextContent('鄧安娜 已停用。')
-    // UDS-R18：停用確認框已消失，成功結果承接焦點。
-    expect(notice).toHaveFocus()
+    // UDS-R18：停用確認框已消失，成功結果承接焦點（effect 交接，需等待）。
+    await waitFor(() => expect(notice).toHaveFocus())
   })
 
   it('keeps success notices with the changed account', async () => {
@@ -2488,7 +2488,9 @@ describe('#734 T7 公司操作回饋位置', () => {
 
       const notice = await screen.findByText('已新增公司「示範公司」。')
 
-      expect(notice.closest('[role="status"]')).toHaveFocus()
+      await waitFor(() =>
+        expect(notice.closest('[role="status"]')).toHaveFocus(),
+      )
     },
   )
 
