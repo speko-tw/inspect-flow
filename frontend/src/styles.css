@@ -900,6 +900,11 @@ table {
   text-decoration: underline;
 }
 
+/* 姓名欄的補充說明（例如自己的帳號不能批次停用）不加外距。 */
+.users-account-table tbody th > .field-hint {
+  margin: 0;
+}
+
 /* 選取欄只放一個勾選框，固定窄寬；其餘欄分配剩下的寬度。 */
 @media (min-width: 601px) {
   .users-account-table thead th:first-child,
