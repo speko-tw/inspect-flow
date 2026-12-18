@@ -25,9 +25,9 @@ import {
   getLayerPreviewRect,
   moveLayerOffset,
 } from './layerGeometry'
-import { formatRecordedTime } from './labelTime'
 import { fitStageSize } from './stageGeometry'
 import { labelText } from '../../field/evidence/labelText'
+import { officeLabelTime } from '../../field/evidence/labelLayer'
 import {
   officeImageUrl,
   type OfficeEdit,
@@ -389,19 +389,13 @@ export function OfficePhotoEditor({
   ).errors as Partial<Record<OfficeFieldKey, string>>
   const hasMappedFieldErrors = Object.keys(fieldErrors).length > 0
   const shortEdge = Math.min(imageSize.width, imageSize.height)
+  const layerTime = officeLabelTime(photo.labels, photo.label_timezone)
   const layerFields = [
     ['工程名稱', layer.overrides.project_name ?? photo.labels.project_name],
     ['檢驗項目', layer.overrides.item_name ?? photo.labels.item_title],
     ['檢驗位置', layer.overrides.inspection_location ?? photo.labels.location],
     ['檢驗人員', photo.labels.uploader_name],
-    [
-      '檢驗時間',
-      formatRecordedTime(
-        photo.labels.uploaded_at,
-        photo.label_timezone,
-        false,
-      ),
-    ],
+    [layerTime.title, layerTime.value],
   ] as const
   const layerValue = (title: string, value: string | null | undefined) =>
     labelText(value, title === '檢驗位置')
@@ -1956,14 +1950,8 @@ export function OfficePhotoEditor({
                 />
               </label>
               <label>
-                檢驗時間
-                <input
-                  disabled
-                  value={formatRecordedTime(
-                    photo.labels.uploaded_at,
-                    photo.label_timezone,
-                  )}
-                />
+                {layerTime.title}
+                <input disabled value={layerTime.value} />
               </label>
             </fieldset>
           )}

@@ -122,7 +122,9 @@ def test_layer_audit_history_and_repeat_office_application(read_world):
         "location",
         "uploader_name",
         "uploaded_at",
+        "captured_at",
     }
+    assert logs[0].after["labels"]["captured_at"] is None
     history = w["reader"].get(url).json()["layer_history"]["items"]
     assert len(history) == 1
     assert history[0]["after"] == logs[0].after

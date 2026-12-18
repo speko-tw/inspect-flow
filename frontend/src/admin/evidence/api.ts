@@ -22,6 +22,7 @@ export type OfficeLabels = {
   location?: string | null
   uploader_name?: string | null
   uploaded_at?: string | null
+  captured_at?: string | null
 }
 
 /** API 對照片的內業視圖；OFFICE 圖片只由保存檔案端點提供。 */

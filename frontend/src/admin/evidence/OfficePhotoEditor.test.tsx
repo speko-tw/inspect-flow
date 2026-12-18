@@ -243,24 +243,16 @@ describe('OfficePhotoEditor', () => {
       expect(screen.getByLabelText(name)).toBeEnabled()
     }
     expect(screen.getByLabelText('檢驗人員')).toBeDisabled()
-    expect(screen.getByLabelText('檢驗時間')).toBeDisabled()
+    expect(screen.getByLabelText('上傳時間')).toBeDisabled()
     expect(
       screen.getByText('檢驗人員與檢驗時間由系統記錄，不能在此修改。'),
     ).toBeVisible()
   })
 
   it.each([
-    [
-      'Asia/Taipei',
-      '2026-11-06T15:43:37.141490Z',
-      '2026/11/06 23:43（Asia/Taipei）',
-    ],
-    [
-      'Asia/Taipei',
-      '2026-11-06T18:43:37.141490Z',
-      '2026/11/07 02:43（Asia/Taipei）',
-    ],
-    ['UTC', '2026-11-06T18:43:37.141490Z', '2026/11/06 18:43（UTC）'],
+    ['Asia/Taipei', '2026-11-06T15:43:37.141490Z', '2026/11/06 23:43'],
+    ['Asia/Taipei', '2026-11-06T18:43:37.141490Z', '2026/11/07 02:43'],
+    ['UTC', '2026-11-06T18:43:37.141490Z', '2026/11/06 18:43'],
   ])('formats the recorded upload time in %s', (timezone, value, expected) => {
     renderEditor(undefined, {
       captured_at: '2000-01-01T00:00:00Z',
@@ -269,7 +261,7 @@ describe('OfficePhotoEditor', () => {
       labels: { ...photo.labels, uploaded_at: value },
     })
     fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
-    expect(screen.getByLabelText('檢驗時間')).toHaveValue(expected)
+    expect(screen.getByLabelText('上傳時間')).toHaveValue(expected)
   })
 
   it('does not invent a missing recorded inspection time', () => {
@@ -278,7 +270,7 @@ describe('OfficePhotoEditor', () => {
       labels: { ...photo.labels, uploaded_at: undefined },
     })
     fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
-    expect(screen.getByLabelText('檢驗時間')).toHaveValue('未記錄')
+    expect(screen.getByLabelText('上傳時間')).toHaveValue('未記錄')
   })
 
   it('uses rendered names in override validation errors', () => {
@@ -1241,10 +1233,34 @@ it('空字串人員顯示後端缺值字樣，時間採 API 時區', () => {
   })
   fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
   expect(screen.getByLabelText('檢驗人員')).toHaveValue('未記錄')
-  expect(screen.getByLabelText('檢驗時間')).toHaveValue(
-    '2026/10/31 21:30（America/New_York）',
-  )
+  expect(screen.getByLabelText('上傳時間')).toHaveValue('2026/10/31 21:30')
   const previewSummary = screen.getByText(/工程標示預覽。.*檢驗位置：未填寫/)
-  expect(previewSummary).toHaveTextContent('檢驗時間：2026/10/31 21:30')
+  expect(previewSummary).toHaveTextContent('上傳時間：2026/10/31 21:30')
   expect(previewSummary).not.toHaveTextContent('America/New_York')
+})
+
+it('工程標示預覽優先顯示拍攝時間', () => {
+  renderEditor(undefined, {
+    label_timezone: 'Asia/Taipei',
+    labels: {
+      ...photo.labels,
+      uploaded_at: '2026-12-17T01:00:00Z',
+      captured_at: '2026-12-16T23:30:00Z',
+    },
+  })
+  fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
+  expect(screen.getByLabelText('拍攝時間')).toHaveValue('2026/12/17 07:30')
+})
+
+it('工程標示預覽缺少拍攝時間時標示上傳時間', () => {
+  renderEditor(undefined, {
+    label_timezone: 'Asia/Taipei',
+    labels: {
+      ...photo.labels,
+      uploaded_at: '2026-12-17T01:00:00Z',
+      captured_at: null,
+    },
+  })
+  fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
+  expect(screen.getByLabelText('上傳時間')).toHaveValue('2026/12/17 09:00')
 })
