@@ -387,7 +387,7 @@ export function ProjectCreationForm({
                 type="search"
                 value={search.query}
               />
-              <p className="field-hint" aria-live="polite">
+              <p className="field-hint">
                 {search.status === 'loading'
                   ? '搜尋中…'
                   : search.status === 'failed'

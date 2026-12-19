@@ -919,7 +919,7 @@ function ProjectMembersSection({
                   value={candidateSearch.query}
                 />
               </label>
-              <p className="field-hint" aria-live="polite">
+              <p className="field-hint">
                 {candidateSearch.status === 'loading'
                   ? '搜尋中…'
                   : candidateSearch.tooShort
