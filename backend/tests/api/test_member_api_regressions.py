@@ -79,7 +79,8 @@ def test_member_api_matches_frontend_contract_fixture(perm_world):
     assert error["fields"][0]["path"] == expected["path"]
     candidates = client.get(
         f"/api/v1/projects/{perm_world.project.id}/member-candidates",
-        params={"q": "st"},
+        # stranger 前面已加入專案，候選清單不會再列他；改找尚未加入的 target。
+        params={"q": "targ"},
     )
     assert candidates.status_code == 200, candidates.text
     assert sorted(candidates.json()) == fixture["candidate_page_keys"]
@@ -135,14 +136,15 @@ def test_candidate_search_paging_and_cross_company_rules(perm_world):
     # 候選人不限公司：不同公司的人員也可以被找到。
     from tests.db.conftest import create_root_user_with_company
 
+    # perm_world 的操作者沒有公司，這裡先替他建公司 A，再建公司 B 的人。
+    home = create_root_user_with_company(perm_world.db, "HCOMPANY")
     other_company = create_root_user_with_company(perm_world.db, "XCOMPANY")
+    perm_world.user("manager").company_id = home.company_id
     perm_world.db.commit()
     # 操作者屬公司 A、被找的人屬另一家公司 B：證明候選不限公司。
     assert other_company.company_id is not None
-    assert perm_world.user("manager").company_id not in (
-        None,
-        other_company.company_id,
-    )
+    assert home.company_id != other_company.company_id
+    assert perm_world.user("manager").company_id == home.company_id
     found = client.get(url, params={"q": other_company.username[:6]})
     assert found.status_code == 200
     assert str(other_company.id) in {i["id"] for i in found.json()["items"]}
