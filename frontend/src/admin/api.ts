@@ -504,7 +504,10 @@ export function managementErrorMessage(error: unknown): string {
     error instanceof ManagementApiError &&
     error.code === 'user.restore_selection_invalid'
   ) {
-    const reasons = errorDetailStrings(error.details)
+    // 只放行白話（含中文）原因；英文 details 是內部描述，不外露。
+    const reasons = errorDetailStrings(error.details).filter((reason) =>
+      /[\u4e00-\u9fff]/.test(reason),
+    )
     if (reasons.length) return reasons.join('；')
   }
   return httpErrorMessage(error, { codes: ERROR_MESSAGES })

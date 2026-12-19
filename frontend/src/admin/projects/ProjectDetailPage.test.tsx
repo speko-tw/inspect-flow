@@ -70,7 +70,7 @@ function createMember(id: string, username: string, roleIds: string[]) {
 }
 
 function renderMembers(
-  failBatch = false,
+  failBatch: boolean | 'reason' = false,
   bobRoleIds = ['role-a'],
   active = true,
   reloadGate?: Deferred<void>,
@@ -113,6 +113,16 @@ function renderMembers(
       if (call.method === 'GET' && call.path.endsWith('/assignable-roles'))
         return Response.json({ items: [roleA, roleB], next_cursor: null })
       if (call.path.endsWith('/members:batch-roles')) {
+        if (failBatch === 'reason')
+          return Response.json(
+            {
+              error: {
+                code: 'request.validation_failed',
+                fields: [{ path: '/reason', code: 'field.required' }],
+              },
+            },
+            { status: 422 },
+          )
         if (failBatch)
           return Response.json(
             { error: { code: 'request.validation_failed' } },
@@ -264,6 +274,23 @@ describe('專案成員批次角色（#414）', () => {
     expect(
       calls.filter((call) => call.path.endsWith('/members:batch-roles')),
     ).toHaveLength(1)
+  })
+  it('Admin 批次降級經理被要求原因時，提示改用「修改角色」', async () => {
+    renderMembers('reason')
+    await screen.findByText('林鮑伯')
+    fireEvent.click(screen.getByRole('checkbox', { name: /林鮑伯/ }))
+    fireEvent.change(await screen.findByLabelText('批次角色'), {
+      target: { value: 'role-b' },
+    })
+    fireEvent.click(
+      await screen.findByRole('button', { name: '批次指派角色' }),
+    )
+
+    const section = screen.getByRole('region', { name: '批次角色操作' })
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      '降級專案經理須填寫原因，請改用該成員的「修改角色」。',
+    )
+    expect(screen.getByRole('checkbox', { name: /林鮑伯/ })).toBeChecked()
   })
 })
 

@@ -357,7 +357,6 @@ def test_seed_retains_default_system_id_for_project_task_templates():
 
 
 README_PATH = REPO / "demo" / "README.md"
-PERMISSION_CODES_PATH = REPO / "backend" / "app" / "permission_codes.json"
 
 
 def test_readme_account_table_matches_seed_accounts():
@@ -441,6 +440,9 @@ def test_readme_documents_people_and_company_walkthrough():
     assert "`admin`" in section and "`demo-people-manager`" in section
     for label in ("刪除公司…", "刪除人員…", "啟用帳號", "（已停用）"):
         assert label in section
+    # 專案角色頁籤已移除，人員管理者也能重新啟用一般人員。
+    assert "重新啟用僅限系統管理員" not in section
+    assert "「專案角色」" not in section
 
 
 def test_seed_has_exactly_one_overview_photo_with_capture_time():

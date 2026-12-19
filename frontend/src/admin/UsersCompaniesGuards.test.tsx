@@ -703,6 +703,28 @@ describe('UsersPage 帳號詳情', () => {
       ).toBeVisible()
       expect(screen.queryByText('恢復項目已變動，請重新載入預覽。')).toBeNull()
     })
+
+    it('後端 details 只有英文時不外露，維持通用的「項目已變動」', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+        fail: (call) => /:reactivate$/.test(call.path),
+        failureStatus: 422,
+        failureCode: 'user.restore_selection_invalid',
+        failureDetails: ['membership 7 is a manager'],
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      expect(
+        await screen.findByText('恢復項目已變動，請重新載入預覽。'),
+      ).toBeVisible()
+      expect(screen.queryByText(/membership 7/)).toBeNull()
+    })
   })
 
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {

@@ -96,6 +96,9 @@ function dataOf<T>(state: Loaded<T[]>): T[] {
 
 const REASON_REQUIRED_TEXT = '降級或移出專案經理須填寫原因。'
 const REASON_TOO_LONG_TEXT = '原因請在 500 字以內。'
+// 批次只送角色、沒有原因欄；Admin 勾到經理要降級時後端回 `/reason`。
+const BATCH_REASON_TEXT =
+  '降級專案經理須填寫原因，請改用該成員的「修改角色」。'
 
 /** 後端指到 `/reason` 的欄位錯誤；系統管理員才會看到原因欄。 */
 function reasonFieldError(caught: unknown): string | null {
@@ -421,7 +424,9 @@ function ProjectMembersSection({
       reload()
     } catch (caught) {
       setBatchRoleError(
-        assignmentError(caught) ?? managementErrorMessage(caught),
+        reasonFieldError(caught)
+          ? BATCH_REASON_TEXT
+          : (assignmentError(caught) ?? managementErrorMessage(caught)),
       )
     } finally {
       guard.leave()
