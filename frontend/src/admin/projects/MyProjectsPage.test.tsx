@@ -113,6 +113,12 @@ describe('我的專案頁', () => {
       'href',
       '/projects/project-1/inspection-items/templates',
     )
+    // #1195：套用範本與開啟專案並排，同為次要（外框）按鈕，不是文字連結。
+    for (const name of ['套用範本', '開啟專案']) {
+      const link = screen.getByRole('link', { name })
+      expect(link).toHaveClass('btn', 'btn-secondary')
+      expect(link).not.toHaveClass('btn-text')
+    }
   })
 
   it('沒有套用能力時不顯示範本入口', async () => {

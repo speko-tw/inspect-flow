@@ -174,6 +174,17 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(screen.queryByLabelText('查核項目名稱')).not.toBeInTheDocument()
   })
 
+  it('必填星號是 label 內的共用標記，不會掉到下一行（#1195）', () => {
+    renderPage(apiWith())
+    const label = document.querySelector('label[for="project-item-title"]')
+    expect(label).not.toBeNull()
+    // 全域 label 是 grid；只有 .required-mark 有對應規則把標籤改回文字同行。
+    const marks = label!.querySelectorAll(':scope > .required-mark')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(label!.querySelector(':scope > :not(.required-mark)')).toBeNull()
+  })
+
   it('提供預設表格尾列與可切換長條模式', () => {
     renderPage(apiWith())
     expect(

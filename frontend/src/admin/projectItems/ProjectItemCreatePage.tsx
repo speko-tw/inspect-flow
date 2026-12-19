@@ -15,7 +15,7 @@ import { useCurrentUser } from '../../auth/useCurrentUser'
 import { httpErrorMessage, isForbidden } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { fieldErrorMessage } from '../../ui/fieldErrors'
-import { FieldError } from '../../ui/Form'
+import { FieldError, RequiredMark } from '../../ui/Form'
 import {
   UnsavedLeaveBox,
   useUnsavedNavigationGuard,
@@ -545,7 +545,7 @@ function ProjectItemCreateEditor({
           <fieldset disabled={busy} className="project-item-create__fieldset">
             <div className="project-item-create__title">
               <label htmlFor="project-item-title">
-                查核項目名稱 <span aria-hidden="true">*</span>
+                查核項目名稱 <RequiredMark />
               </label>
               <input
                 ref={titleRef}
