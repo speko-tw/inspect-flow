@@ -829,7 +829,7 @@ describe('UsersPage 帳號詳情', () => {
       '要停用的帳號：鄧安娜（anna.deng）他會立刻被登出，之後不能再登入。',
     )
     expect(box).toHaveTextContent(
-      '他的功能權限與專案成員關係會先留著，重新啟用時由你逐項決定要不要恢復。',
+      '他的管理權與專案成員關係會先留著，重新啟用前會先顯示將恢復的專案角色與管理權，再由你確認。',
     )
     const confirm = within(box).getByRole('button', { name: '確認停用帳號' })
     await waitFor(() => expect(confirm).toBeEnabled())
@@ -2045,7 +2045,7 @@ describe('#734 T1/T2/T3 帳號批次回饋', () => {
           within(box).getByRole('list', { name: '要停用的帳號' }),
         ).toHaveTextContent('anna.deng')
         expect(box).toHaveTextContent('會立刻被登出，之後不能再登入')
-        expect(box).toHaveTextContent('功能權限與專案成員關係會先留著')
+        expect(box).toHaveTextContent('管理權與專案成員關係會先留著')
         expect(box).toHaveTextContent(
           '已派出但沒做完的任務不會自動轉走，請通知內業改派',
         )
