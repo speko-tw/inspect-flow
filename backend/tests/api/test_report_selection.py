@@ -97,6 +97,35 @@ def _report_text_client(db_session, operator):
     return TestClient(app, base_url="https://testserver")
 
 
+def test_report_text_update_drops_legacy_keys_outside_catalog(db_session):
+    """舊資料含目錄外鍵時仍可儲存：合併時丟棄，不讓報告永遠 422。"""
+    operator = create_root_user_with_company(db_session, "RPT1186LEG")
+    make_system_admin(operator)
+    db_session.flush()
+    world = _world(db_session, operator)
+    report = world["report"]
+    report.text_overrides_json = {
+        "form.note": "舊的自由鍵",
+        "header.project.name": "舊工程名",
+        "header.company.client": "x" * 3000,
+        "header.project.business_number": 123,
+    }
+    db_session.flush()
+    client = _report_text_client(db_session, operator)
+
+    response = client.patch(
+        f"/api/v1/reports/{report.id}/text",
+        json={"text_overrides": {"header.project.location": "新地點"}},
+    )
+
+    assert response.status_code == 200, response.text
+    db_session.refresh(report)
+    assert report.text_overrides_json == {
+        "header.project.name": "舊工程名",
+        "header.project.location": "新地點",
+    }
+
+
 def test_report_text_update_is_scoped_and_view_model_uses_overrides(
     db_session,
 ):
@@ -121,7 +150,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
         f"/api/v1/reports/{report.id}/text",
         json={
             "name_override": "本報告名稱",
-            "text_overrides": {"header.project_name": "本報告工程"},
+            "text_overrides": {"header.project.name": "本報告工程"},
         },
     )
     assert response.status_code == 200, response.text
@@ -135,7 +164,7 @@ def test_report_text_update_is_scoped_and_view_model_uses_overrides(
     )
     assert view["report"]["name"] == "本報告名稱"
     assert view["report"]["text_fields"] == {
-        "header.project_name": "本報告工程"
+        "header.project.name": "本報告工程"
     }
     assert other.name_override is None
     assert other.text_overrides_json == {}

@@ -294,11 +294,13 @@ def get_project_report(
         **_summary(report, _last_attempts(db, [report.id]).get(report.id)),
         "name": report.name_override,
         "text_fields": report.text_overrides_json or {},
+        # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
+        # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
         "defaults": {
             "header.project.name": project.name,
-            "header.project.project_code": project.project_code,
-            "header.project.client_name": project.client_name,
-            "header.project.site_location": project.site_location,
+            "header.project.business_number": project.project_code,
+            "header.company.client": project.client_name,
+            "header.project.location": project.site_location,
         },
         "form_revision": report.form_revision,
         "selections": [
@@ -421,6 +423,10 @@ def update_project_report_form(
         "text_fields": report.text_overrides_json or {},
     }
     after = {"name": body.name, "text_fields": text}
+    # 內容沒變（含空表單首次儲存、重送）時稽核會拒絕「未變更」，
+    # 直接回目前版次；狀態不可編輯時仍交給 save 回 409。
+    if before == after and report.status in {"DRAFT", "PENDING_ISSUE"}:
+        return {"form_revision": report.form_revision}
     result = save_report_text_overrides(
         db,
         report.id,
@@ -455,6 +461,14 @@ def update_project_report_number(
     _authorize(db, project_id, user)
     report = _record(db, project_id, report_id)
     before = {"document_number": report.series.document_number}
+    # 編號沒變時稽核會拒絕「未變更」；可改號的狀態下直接回目前值，
+    # 其餘狀態仍交給 rename_document 回 409。
+    if (
+        before["document_number"] == body.document_number
+        and report.status in {"DRAFT", "PENDING_ISSUE"}
+        and report.revision == 1
+    ):
+        return {"document_number": before["document_number"]}
     try:
         rename_document(db, report, body.document_number, actor_id=user.id)
         record_audit_event(

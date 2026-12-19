@@ -328,12 +328,17 @@ def test_rendered_docx_includes_only_selected_nonempty_photo_caption(
     world, caption, expected
 ):
     model, images = world
-    model["inspection_items"][0]["photos"][0]["caption"] = caption
+    # 所有照片用同一個註記，才能斷言「註記：」標籤整行有無。
+    for item in model["inspection_items"]:
+        for photo in item["photos"]:
+            photo["caption"] = caption
 
     rendered = render_report_docx(model, photo_bytes=images)
     document_xml = _xml(rendered)["word/document.xml"]
 
     assert ("照片註記回歸1144" in document_xml) is expected
+    # 沒有註記時連「註記：」標籤都不輸出，不留空行。
+    assert ("註記：" in document_xml) is expected
     assert "None" not in document_xml
     assert "{{evidence.note}}" not in document_xml
 

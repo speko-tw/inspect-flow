@@ -311,7 +311,7 @@ export function PeopleCreateForm({
               ))}
             </select>
             <small id="company-hint">
-              未填公司時，專案管理者會看到尚未設定公司的提醒。
+              未填公司時，專案經理會看到尚未設定公司的提醒。
             </small>
             {fieldErrors.company_id && (
               <small id="create-company-error" role="alert">

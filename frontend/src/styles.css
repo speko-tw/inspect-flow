@@ -900,6 +900,20 @@ table {
   text-decoration: underline;
 }
 
+/* 姓名欄的補充說明（例如自己的帳號不能批次停用）不加外距。 */
+.users-account-table tbody th > .field-hint {
+  margin: 0;
+}
+
+/* 選取欄只放一個勾選框，固定窄寬；其餘欄分配剩下的寬度。 */
+@media (min-width: 601px) {
+  .users-account-table thead th:first-child,
+  .users-account-table tbody td:first-child {
+    width: 3.75rem;
+    padding-inline: var(--space-2);
+  }
+}
+
 @media (max-width: 600px) {
   .users-table-scroll:has(.users-account-table) {
     overflow: visible;
@@ -938,12 +952,6 @@ table {
     gap: var(--space-2);
     padding-inline: 0;
     border: 0;
-  }
-
-  /* 「不能批次停用自己的帳號」說明跨整張卡寬，不擠在右欄窄窄的一條。 */
-  .users-table-scroll .users-account-table tbody td > .field-hint {
-    grid-column: 1 / -1;
-    margin: 0;
   }
 
   /* 卡片列是兩欄 grid，badge 是 grid 項目會被拉滿整欄；貼合內容靠左。 */

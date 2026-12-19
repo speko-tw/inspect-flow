@@ -1095,6 +1095,17 @@ describe('自己的帳號保護（#414）', () => {
     ).toBeDisabled()
     expect(screen.getByText('不能批次停用自己的帳號。')).toBeVisible()
   })
+  it('原因放在姓名欄，選取欄只留勾選框，不被長句撐寬', async () => {
+    stubBackend({ users: [self] })
+    renderUsers()
+    const box = await screen.findByRole('checkbox', { name: '選取 me.admin' })
+    const reason = screen.getByText('不能批次停用自己的帳號。')
+
+    expect(box).toHaveAttribute('title', '不能批次停用自己的帳號。')
+    expect(box).toHaveAccessibleDescription('不能批次停用自己的帳號。')
+    expect(box.closest('td')).not.toContainElement(reason)
+    expect(reason.closest('th')).toBeInTheDocument()
+  })
   it('詳情不可重設自己的臨時密碼，並顯示原因', async () => {
     stubBackend({ users: [self] })
     renderUsers({ detailUserId: self.id })

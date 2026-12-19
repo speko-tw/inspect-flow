@@ -510,7 +510,7 @@ function ProjectItemCreateEditor({
         }
         setErrorReveal(false)
         setErrorKey((key) => key + 1)
-        setError('請檢查欄位內容，修正後再建立。')
+        setError('請檢查欄位內容，修正後再新增。')
       } else {
         setErrorReveal(true)
         setErrorKey((key) => key + 1)
@@ -532,14 +532,14 @@ function ProjectItemCreateEditor({
   const statusText =
     persistence.savedAt && dirty && !persistence.suspended
       ? `草稿已暫存 ${timeFormat.format(persistence.savedAt)}`
-      : persistence.notice || '草稿只保存在本機，不會建立項目。'
+      : persistence.notice || '草稿只保存在本機，不會新增項目。'
 
   return (
     <section className="project-item-create" aria-label="新增專案查核項目">
       <div className="project-item-create__body">
         <h1>新增專案查核項目</h1>
         <p className="tpl-hint muted-text">
-          在本專案整理多個查核項次；完成後一次建立。範本庫仍可用於其他專案。
+          在本專案整理多個查核項次；完成後一次新增。範本庫仍可用於其他專案。
         </p>
         <form noValidate onSubmit={submit}>
           <fieldset disabled={busy} className="project-item-create__fieldset">
@@ -568,7 +568,7 @@ function ProjectItemCreateEditor({
               <FieldError id={TITLE_ERROR_ID}>{titleError}</FieldError>
             </div>
             <div className="project-item-create__notice" role="note">
-              尚未建立，資料只存在這台裝置；沒按「建立」就不會存進系統。離開頁面時仍會提醒。
+              尚未新增，資料只存在這台裝置；沒按「新增查核項目」就不會存進系統。離開頁面時仍會提醒。
             </div>
             <PointGrid
               rows={draft.rows}
@@ -621,7 +621,7 @@ function ProjectItemCreateEditor({
                 >
                   {busy
                     ? '正在儲存查核項目…'
-                    : `建立查核項目（${itemCount} 個項次）`}
+                    : `新增查核項目（${itemCount} 個項次）`}
                 </button>
               </div>
             </div>

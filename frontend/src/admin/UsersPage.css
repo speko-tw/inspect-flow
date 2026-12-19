@@ -8,16 +8,28 @@
   margin-block-start: var(--space-6);
 }
 
+/* 分段篩選在左、搜尋框與搜尋鈕在右，同一列底邊對齊；窄畫面改單欄。 */
 .users-list-controls {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(16rem, 1fr);
+  grid-template-columns: max-content minmax(16rem, 1fr);
   align-items: end;
+  justify-content: space-between;
   gap: var(--space-4);
   margin-block: var(--space-4);
 }
 
+.users-list-controls .segmented-filter {
+  margin-bottom: 0;
+}
+
 .users-list-search {
+  display: flex;
+  justify-content: flex-end;
   min-width: 0;
+}
+
+.users-list-search .cursor-list-search {
+  width: 100%;
 }
 
 .users-secondary-filters {
@@ -348,4 +360,10 @@
   .person-lifecycle-card form button {
     width: 100%;
   }
+}
+
+/* 搜尋框與搜尋鈕和左側分段篩選等高（含分段外框的內距）。 */
+.users-list-controls .users-list-search input,
+.users-list-controls .users-list-search button {
+  min-height: calc(var(--touch-target) + 2 * var(--space-segment-inset));
 }

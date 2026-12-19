@@ -1461,6 +1461,9 @@ def _render_builtin_report(
                 title_run = heading.add_run(f"照片 {photo_number}")
                 set_font(title_run, size=FONT_PHOTO_TITLE_PT, bold=True)
                 for label, value in details[1:]:
+                    # 沒有註記就不印「註記：」空行（續片走上方獨立分支）。
+                    if label == "註記" and not value:
+                        continue
                     paragraph = cells[1].add_paragraph()
                     paragraph.paragraph_format.keep_together = True
                     paragraph.paragraph_format.space_before = Pt(
