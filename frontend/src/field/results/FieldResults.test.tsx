@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createMemoryRouter, RouterProvider, Link } from 'react-router'
+import { waitForFocus } from '../../testing/focus'
 import FieldResults from './FieldResults'
 import type { FieldTaskDetail, FieldResultTable } from '../api'
 import {
@@ -748,7 +749,7 @@ describe('現場逐項結果', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: '填寫這個項次' }),
     )
-    expect(await screen.findByRole('button', { name: '符合' })).toHaveFocus()
+    await waitForFocus(() => screen.getByRole('button', { name: '符合' }))
   })
 
   it('顯示後端預檢缺項並提供回到該項作答', async () => {
@@ -1031,14 +1032,14 @@ describe('現場逐項結果', () => {
     fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(await screen.findByText('請選擇實際檢查人。')).toBeVisible()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getByLabelText(/實際檢查人/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/實際檢查人/))
     // 選外部人員後才要求姓名，錯誤落在姓名欄。
     fireEvent.change(screen.getByLabelText(/實際檢查人/), {
       target: { value: '__external__' },
     })
     fireEvent.click(screen.getByRole('button', { name: '檢查並完成' }))
     expect(await screen.findByText('請填寫實際檢查人姓名。')).toBeVisible()
-    expect(screen.getByLabelText(/外部人員姓名/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/外部人員姓名/))
     expect(
       screen.queryByRole('heading', { name: '確認完成這個任務？' }),
     ).toBeNull()
@@ -1230,7 +1231,7 @@ describe('現場逐項結果', () => {
     expect(
       await screen.findByText('這位成員目前無法代登，請重新選擇。'),
     ).toBeVisible()
-    expect(select).toHaveFocus()
+    await waitForFocus(select)
   })
 
   it('成員清單讀取失敗時提示並仍可選外部人員', async () => {
@@ -1304,7 +1305,7 @@ describe('現場逐項結果', () => {
     expect(
       await screen.findByText('實際檢查人姓名最多 100 個字元。'),
     ).toBeVisible()
-    expect(inspector).toHaveFocus()
+    await waitForFocus(inspector)
     expect(fetcher).not.toHaveBeenCalledWith(
       expect.stringContaining(':complete'),
       expect.anything(),
@@ -2187,7 +2188,7 @@ describe('第 2 輪欄位與導覽契約', () => {
       'aria-invalid',
       'true',
     )
-    expect(screen.getByLabelText(/長度/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/長度/))
   })
 
   it('欄位逐一合法後才清除對應錯誤與頁頂提示', async () => {
@@ -2330,7 +2331,7 @@ describe('第 2 輪欄位與導覽契約', () => {
         'true',
       ),
     )
-    expect(screen.getByLabelText(/寬度/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/寬度/))
     expect(screen.getByLabelText(/長度/)).not.toHaveAttribute(
       'aria-invalid',
       'true',

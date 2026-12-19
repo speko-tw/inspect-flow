@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser } from '../../auth/api'
@@ -4005,7 +4006,7 @@ describe('project members forms guard (#507)', () => {
       }),
     ).toBeVisible()
     expect(name).toHaveAttribute('aria-invalid', 'true')
-    expect(name).toHaveFocus()
+    await waitForFocus(name)
     expect(name).toHaveValue('保留草稿名稱')
     expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
   })
