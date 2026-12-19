@@ -134,8 +134,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 事件代碼 | 什麼時候寫 | entity_type | before | after |
 |---|---|---|---|---|
-| `project_member.roles_changed` | 新加入成員即指定固定角色，或修改該單一角色；同值不寫 | `project_member` | `project_id`、`user_id`、`role`（首次加入為null） | 同樣識別及新的固定 `role` |
-| `project_member.removed` | 依經理保護規則將成員移出，刪除該ProjectMember | `project_member` | `project_id`、`user_id`、`role` | 空值 |
+| `project_member.roles_changed` | 新加入成員即指定固定角色，或修改該單一角色；同值不寫 | `project_member` | `project_id`、`user_id`、`role`（首次加入為null） | 同樣識別及新的固定 `role`；Admin 降級經理時另記必填原因 `after.reason` |
+| `project_member.removed` | 依經理保護規則將成員移出，刪除該ProjectMember | `project_member` | `project_id`、`user_id`、`role` | 空值；Admin 移出經理時另記必填原因 `before.reason` |
 | `user.admin_changed` | `User.is_admin` 實際改變 | `user` | `is_admin` | `is_admin` |
 
 移出只寫一筆 project_member.removed，不另寫同人的 roles_changed。固定四角色不提供角色定義CRUD，因此不新增 role.created／updated／deleted；既有這些事件及其 permission_codes／role_ids／project_member_ids 陣列保留原樣可讀，不能套用新單一role形狀去重寫。新事件的集合值（例如多項管理權）依ALG-R09／R10正規化，UUID仍使用字串。
@@ -194,7 +194,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 |---|---|---|
 | `user.management_right_changed` | 系統管理員對目標人員授予／收回人員管理、跨專案管理、範本管理；entity_type=user | `before={management_rights:[...已授權key...]}`、`after={management_rights:[...已授權key...]}`；key 僅 people、all_projects、templates 並排序；project_id 為空；無變化不寫 |
 | `user.management_right_grant_denied` | 非系統管理員嘗試授予／收回管理權；entity_type=user | after包含目標user_id、企圖變更的三管理權、reason；獨立交易的安全拒絕事件，不冒充成功事件；project_id為空 |
-| `project.manager_transferred` | 執行專案經理轉移；entity_type=project | project_id、from_user_id／to_user_id及兩人成員角色的完整前後值；與兩人變更同一交易，任何失敗全部回滾；不另仿造一般角色變更成功事件 |
+| `project.manager_transferred` | 執行專案經理轉移；entity_type=project | project_id、from_user_id／to_user_id及兩人成員角色的完整前後值；與兩人變更同一交易，任何失敗全部回滾；不另仿造一般角色變更成功事件；原經理退出專案時 `after.from_role` 為空值 |
+| `project.manager_assigned` | 專案沒有啟用中經理時，Admin 或跨專案管理者指定經理（非成員自動加入）；entity_type=project | project_id、`user_id`（被指定者）、`assigned_by`（指定者）、`was_member`；同一交易，不另寫一般角色變更事件（[負責人 2026-12-19 裁定 1](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7859733886)） |
 | `project.lifecycle_changed` | 專案結案、封存、恢復、提出／取消移出申請、線上移出、正式銷毀、測試／示範專案直接刪除（action=`direct_deleted`）；entity_type=project | project_id、project_code／name快照、action、狀態前後值；恢復含原因；移出含目錄卡、封存包ID、報告編號／版次與hash、保管人及位置；Admin報告匯出例外含理由；銷毀含保存期滿、無保全與核可依據；直接刪除含原 UUID、專案代號與名稱快照、`issued_report_count=0` 的提交時驗證結果、操作者及刪除原因（操作介面有填寫時記錄；DOM-R95 未規定必填），不含封存包、保管人、保存期或核可欄位，且不得與移出／銷毀的 action 混用；事件保留且可查，不改寫既有稽核 |
 | `company.active_changed` | 公司停用／啟用；entity_type=company | is_active 前後值、原識別、操作者與 UTC 時間；僅未刪除公司可啟用；明確連帶停用者逐人另記 user.active_changed，不把公司停用當成人員自動停用 |
 | `user.deleted` | 人員刪除；entity_type=user | `before={username,name_zh,branch,company_id,deleted_at,cleared_fields}`、`after=null`；branch 為 physical／retired；company_id 可為 null；只留必要姓名快照與欄位名稱，不留被清除值；與主檔清除／憑證撤銷／永久停用同交易，歷史 actor_snapshot 不變 |

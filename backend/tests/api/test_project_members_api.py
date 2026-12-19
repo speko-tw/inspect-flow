@@ -143,18 +143,18 @@ def test_manager_cannot_change_own_role_but_admin_can_edit_others(perm_world):
     assert denied[-1].after["role"] == "engineer"
 
 
-def test_managers_are_protected_from_demotion_and_removal(perm_world):
+def test_managers_cannot_demote_or_remove_each_other(perm_world):
     other = perm_world.user("manager2")
     path = f"{_members(perm_world)}/{other.id}"
-    for client in ("manager", "admin"):
-        demote = perm_world.client(client).put(
-            f"{path}/roles", json={"role_id": "viewer"}
-        )
-        assert demote.status_code == 422, client
-        assert demote.json()["error"]["code"] == "project.manager_protected"
-        remove = perm_world.client(client).delete(path)
-        assert remove.status_code == 422, client
-        assert remove.json()["error"]["code"] == "project.manager_protected"
+    manager = perm_world.client("manager")
+    demote = manager.put(
+        f"{path}/roles", json={"role_id": "viewer", "reason": "想換人"}
+    )
+    assert demote.status_code == 422
+    assert demote.json()["error"]["code"] == "project.manager_protected"
+    remove = manager.delete(path, params={"reason": "想換人"})
+    assert remove.status_code == 422
+    assert remove.json()["error"]["code"] == "project.manager_protected"
     perm_world.db.expire_all()
     member = perm_world.db.scalar(
         select(ProjectMember).where(ProjectMember.user_id == other.id)
@@ -165,6 +165,78 @@ def test_managers_are_protected_from_demotion_and_removal(perm_world):
         for event in _events(perm_world, "project_member.assignment_denied")
     }
     assert "manager_protected" in reasons
+
+
+def test_admin_demotes_a_manager_with_reason_and_audit(perm_world):
+    other = perm_world.user("manager2")
+    path = f"{_members(perm_world)}/{other.id}/roles"
+    admin = perm_world.client("admin")
+    # 沒有原因：422 指到 /reason，什麼都不變。
+    for body in (
+        {"role_id": "engineer"},
+        {"role_id": "engineer", "reason": "  "},
+    ):
+        missing = admin.put(path, json=body)
+        assert missing.status_code == 422, body
+        assert missing.json()["error"]["fields"] == [
+            {"path": "/reason", "code": "field.required"}
+        ]
+    ok = admin.put(
+        path,
+        json={
+            "role_id": "engineer",
+            "reason": "經理異動，專案改由一位經理負責",
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["role_id"] == "engineer"
+    event = [
+        item
+        for item in _events(perm_world, "project_member.roles_changed")
+        if item.after.get("reason")
+    ][-1]
+    assert event.before["role"] == "manager"
+    assert event.after["role"] == "engineer"
+    assert event.after["reason"] == "經理異動，專案改由一位經理負責"
+    assert event.created_by == perm_world.user("admin").id
+
+
+def test_admin_removes_a_manager_with_reason_but_not_the_last_one(perm_world):
+    admin = perm_world.client("admin")
+    second = perm_world.user("manager2")
+    first = perm_world.user("manager")
+    no_reason = admin.delete(f"{_members(perm_world)}/{second.id}")
+    assert no_reason.status_code == 422
+    # 測試世界裡還有一位同時持有管理權的經理，先一併調離。
+    for leaving in (second, perm_world.user("cross_and_manager")):
+        removed = admin.delete(
+            f"{_members(perm_world)}/{leaving.id}",
+            params={"reason": "調離專案"},
+        )
+        assert removed.status_code == 204
+    [event] = [
+        item
+        for item in _events(perm_world, "project_member.removed")
+        if item.before["user_id"] == str(second.id)
+    ]
+    assert event.before["reason"] == "調離專案"
+    # 只剩一位經理：降級或移出都被擋（必須先指定接手者）。
+    last_remove = admin.delete(
+        f"{_members(perm_world)}/{first.id}", params={"reason": "調離專案"}
+    )
+    assert last_remove.status_code == 422
+    assert last_remove.json()["error"]["code"] == "project.last_manager"
+    last_demote = admin.put(
+        f"{_members(perm_world)}/{first.id}/roles",
+        json={"role_id": "engineer", "reason": "調離專案"},
+    )
+    assert last_demote.status_code == 422
+    assert last_demote.json()["error"]["code"] == "project.last_manager"
+    perm_world.db.expire_all()
+    still = perm_world.db.scalar(
+        select(ProjectMember).where(ProjectMember.user_id == first.id)
+    )
+    assert still is not None and still.role == "manager"
 
 
 def test_remove_member_writes_one_removed_event(perm_world):
@@ -357,3 +429,54 @@ def test_manager_candidates_for_creating_projects(perm_world):
     admin = perm_world.client("admin").get(path)
     assert admin.status_code == 200
     assert all(item["username"] != "admin" for item in admin.json()["items"])
+
+
+def test_transfer_default_role_choice_and_leaving_the_project(perm_world):
+    path = f"/api/v1/projects/{perm_world.project.id}/manager-transfer"
+    # 預設改為專案工程師（已由第一個轉移測試覆蓋）；這裡改選其他角色。
+    chosen = perm_world.client("manager").post(
+        path,
+        json={
+            "to_user_id": str(perm_world.user("engineer").id),
+            "previous_manager_role": "viewer",
+        },
+    )
+    assert chosen.status_code == 200, chosen.text
+    roles = {
+        item["user_id"]: item["role_id"] for item in chosen.json()["items"]
+    }
+    assert roles[str(perm_world.user("manager").id)] == "viewer"
+    # 原經理也可退出專案（只回接任者）。
+    leave = perm_world.client("manager2").post(
+        path,
+        json={
+            "to_user_id": str(perm_world.user("inspector").id),
+            "leave_project": True,
+        },
+    )
+    assert leave.status_code == 200, leave.text
+    assert [item["role_id"] for item in leave.json()["items"]] == ["manager"]
+    perm_world.db.expire_all()
+    gone = perm_world.db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.user_id == perm_world.user("manager2").id
+        )
+    )
+    assert gone is None
+    event = _events(perm_world, "project.manager_transferred")[-1]
+    assert event.after["from_role"] is None
+    # 目標必須是啟用中人員。
+    inactive = perm_world.user("viewer")
+    inactive.is_active = False
+    perm_world.db.commit()
+    refused = perm_world.client("admin").post(
+        path,
+        json={
+            "to_user_id": str(inactive.id),
+            "from_user_id": str(perm_world.user("inspector").id),
+        },
+    )
+    assert refused.status_code == 422
+    assert (
+        refused.json()["error"]["code"] == "project.manager_transfer_invalid"
+    )

@@ -932,9 +932,9 @@ register_audit_event(
     kind=AuditEventKind.UPDATED,
     # P3（#1075）起每位成員只有一個固定角色，新事件寫 ``role``（首次
     # 加入時 before 為空值）；舊事件的 ``role_ids`` 陣列保留原樣可讀。
-    fields=("role_ids", "role", "project_id", "user_id"),
+    fields=("role_ids", "role", "project_id", "user_id", "reason"),
     always_recorded=("project_id", "user_id"),
-    optional_fields=("role_ids", "role"),
+    optional_fields=("role_ids", "role", "reason"),
     nullable_fields=("role",),
     project_scoped=True,
 )
@@ -942,9 +942,17 @@ register_audit_event(
     "project_member.removed",
     entity_type="project_member",
     kind=AuditEventKind.DELETED,
-    fields=("project_id", "user_id", "role_ids", "role"),
-    optional_fields=("role_ids", "role"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role", "reason"),
     nullable_fields=("role",),
+    project_scoped=True,
+)
+# 負責人裁定 1：補指定經理，記錄指定者；非成員自動加入。
+register_audit_event(
+    "project.manager_assigned",
+    entity_type="project",
+    kind=AuditEventKind.CREATED,
+    fields=("user_id", "assigned_by", "was_member"),
     project_scoped=True,
 )
 # ALG-R26：專案經理責任轉移，與兩位成員的角色變更同一交易。

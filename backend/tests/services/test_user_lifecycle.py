@@ -213,8 +213,17 @@ def test_reactivation_preview_is_read_only_and_choices_are_applied(
             "project_code": "RESTORE-1",
             "project_name": "恢復測試專案",
             "role_id": "engineer",
+            "role_name": "專案工程師",
         }
     ]
+    # 啟用前要看得到將恢復的管理權與擔任經理的專案數（裁定 9）。
+    assert preview["management_rights"] == {
+        "people": False,
+        "all_projects": False,
+        "templates": False,
+    }
+    assert preview["manager_project_count"] == 0
+    assert preview["is_admin"] is False
     assert "permission_codes" not in preview
     assert "delegated_modules" not in preview
     assert len(list(session.scalars(event_query))) == prior_events

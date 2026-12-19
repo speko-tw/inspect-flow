@@ -24,6 +24,7 @@ from app.auth.access import (
     require_all_projects_management_or_any_project_permission,
     require_any_project_member_or_template_management,
     require_login_access,
+    require_named_project_permission,
     require_people_management,
     require_project_permission,
     require_project_permission_or_all_projects_management,
@@ -31,11 +32,11 @@ from app.auth.access import (
     require_template_management,
 )
 from app.auth.passwords import hash_password
-from app.auth.sessions import SESSION_COOKIE_NAME
+from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.main import create_app
 from app.models import Project, ProjectMember, User, UserPassword
 from tests.auth.conftest import DEFAULT_TEST_PASSWORD, make_local_user
-from tests.db.conftest import create_root_user_with_company
+from tests.db.conftest import create_root_user_with_company, make_system_admin
 
 PASSWORD = DEFAULT_TEST_PASSWORD
 _ANY_UUID = str(uuid.uuid4())
@@ -150,6 +151,12 @@ def probe() -> tuple[FastAPI, dict[str, int]]:
         require_project_permission_or_all_projects_management(
             "project_member.manage"
         ),
+    )
+    # 核發／作廢報告（report.issue）：具名帳號才行（負責人裁定 8）。
+    register(
+        "named_issue",
+        "/api/v1/test/named-issue/{project_id}",
+        require_named_project_permission("report.issue"),
     )
     app.include_router(router)
     return app, calls
@@ -575,3 +582,47 @@ def test_aut_ac44_viewer_is_denied_every_higher_level(
             client.get(f"/api/v1/test/role-{role}/{project.id}").status_code
             == 403
         )
+
+
+def test_builtin_admin_cannot_issue_or_void_reports_but_named_accounts_can(
+    db_session: Session, probe_client
+) -> None:
+    """負責人裁定 8：內建 admin 不得核發、作廢報告；具名 Admin 與該專案
+    經理可以，專案工程師仍是 403。
+    """
+    builtin = create_root_user_with_company(db_session, "NAMED-BUILTIN")
+    make_system_admin(builtin)
+    named_admin = make_local_user(db_session, "NAMED-ADM")
+    named_admin.is_admin = True
+    manager = make_local_user(db_session, "NAMED-MGR")
+    engineer = make_local_user(db_session, "NAMED-ENG")
+    project = _make_project(db_session, named_admin, "PRJ-NAMED")
+    _add_member(db_session, named_admin, project, manager, "manager")
+    _add_member(db_session, named_admin, project, engineer, "engineer")
+    db_session.commit()
+    path = f"/api/v1/test/named-issue/{project.id}"
+
+    client, _ = probe_client
+    _, token = create_session(db_session, builtin)
+    db_session.commit()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    denied = client.get(path)
+    assert denied.status_code == 403
+    error = denied.json()["error"]
+    assert error["code"] == "report.builtin_admin_not_allowed"
+    assert error["details"] == [
+        "請用你本人的帳號操作；需要系統管理員權限請建立具名管理員帳號"
+    ]
+    assert (
+        _client_for(probe_client, db_session, named_admin)
+        .get(path)
+        .status_code
+        == 200
+    )
+    assert (
+        _client_for(probe_client, db_session, manager).get(path).status_code
+        == 200
+    )
+    engineer_denied = _client_for(probe_client, db_session, engineer).get(path)
+    assert engineer_denied.status_code == 403
+    assert engineer_denied.json()["error"]["code"] == "permission.denied"

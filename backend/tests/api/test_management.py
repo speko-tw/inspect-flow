@@ -23,7 +23,6 @@ from app.models import (
     Company,
     LoginCounter,
     LoginFailure,
-    ProjectMember,
     User,
     UserPassword,
 )
@@ -414,9 +413,10 @@ def test_management_permission_error_is_generic_forbidden():
     assert error.details is None
 
 
-def test_people_manager_cannot_read_lifecycle_previews_or_reactivate(
+def test_people_manager_reactivates_general_people_with_preview(
     admin_client, db_session, make_client
 ):
+    """負責人裁定 9：人員管理者可預覽並重新啟用一般人員。"""
     _admin_client, _admin = admin_client
     manager = create_user(
         db_session,
@@ -438,61 +438,91 @@ def test_people_manager_cannot_read_lifecycle_previews_or_reactivate(
     client = make_client()
     client.cookies.set(SESSION_COOKIE_NAME, token)
 
-    audit_before = db_session.scalar(
-        select(func.count())
-        .select_from(AuditLog)
-        .where(AuditLog.entity_id == target.id)
+    # 停用前檢查（會顯示專案名稱）仍只給 Admin。
+    check = client.get(f"/api/v1/users/{target.id}/deactivation-check")
+    assert check.status_code == 403
+    preview = client.get(f"/api/v1/users/{target.id}/reactivation-preview")
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["management_rights"] == {
+        "people": False,
+        "all_projects": False,
+        "templates": False,
+    }
+    assert body["manager_project_count"] == 0
+    assert body["project_memberships"] == []
+    restored = client.post(
+        f"/api/v1/users/{target.id}:reactivate",
+        json={"restore": {"project_ids": [], "task_ids": []}},
     )
-    membership_before = db_session.scalar(
-        select(func.count())
-        .select_from(ProjectMember)
-        .where(ProjectMember.user_id == target.id)
+    assert restored.status_code == 200, restored.text
+    db_session.refresh(target)
+    assert target.is_active is True
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        "can_manage_people",
+        "can_manage_all_projects",
+        "can_manage_templates",
+        "is_admin",
+    ],
+)
+def test_people_manager_cannot_reactivate_a_person_with_rights(
+    admin_client, db_session, make_client, right
+):
+    """被啟用者具任一管理權或為 Admin 時，只有 Admin 可以（裁定 9）。"""
+    _admin_client, _admin = admin_client
+    manager = create_user(
+        db_session,
+        username=f"rights.manager.{right}"[:30],
+        email=f"rights-manager-{right}@demo.example",
+        name_zh="人員管理者",
     )
+    manager.can_manage_people = True
+    target = create_user(
+        db_session,
+        username=f"rights.target.{right}"[:30],
+        email=f"rights-target-{right}@demo.example",
+        name_zh="具管理權",
+    )
+    setattr(target, right, True)
+    target.is_active = False
+    db_session.flush()
+    _, token = create_session(db_session, manager)
+    db_session.commit()
+    client = make_client()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    restore = {"restore": {"project_ids": [], "task_ids": []}}
     responses = [
-        client.get(f"/api/v1/users/{target.id}/deactivation-check"),
         client.get(f"/api/v1/users/{target.id}/reactivation-preview"),
+        client.post(f"/api/v1/users/{target.id}:reactivate", json=restore),
         client.post(
-            f"/api/v1/users/{target.id}:reactivate",
+            "/api/v1/users:batch-active-status",
             json={
-                "restore": {
-                    "permission_codes": [],
-                    "delegated_modules": [],
-                    "project_ids": [],
-                    "task_ids": [],
-                }
+                "user_ids": [str(target.id)],
+                "is_active": True,
+                "restore": [{"user_id": str(target.id), **restore}],
             },
         ),
     ]
-
-    assert [response.status_code for response in responses] == [403, 403, 403]
-    private_values = (
-        "lifecycle.target",
-        "lifecycle-target@demo.example",
-        "待重新啟用",
-    )
-    assert all(
-        value not in response.text
-        for response in responses
-        for value in private_values
-    )
+    for response in responses:
+        # Admin 目標對人員管理者不可見（404）；其餘管理權回 403 與白話訊息。
+        if right == "is_admin":
+            assert response.status_code == 404, response.text
+        else:
+            assert response.status_code == 403, response.text
+            error = response.json()["error"]
+            assert error["code"] == "user.reactivation_requires_admin"
+            assert error["details"] == ["此人具有管理權，請洽系統管理員恢復"]
     db_session.refresh(target)
     assert target.is_active is False
-    assert (
-        db_session.scalar(
-            select(func.count())
-            .select_from(ProjectMember)
-            .where(ProjectMember.user_id == target.id)
-        )
-        == membership_before
+    # Admin 仍可恢復。
+    admin_response = _admin_client.post(
+        f"/api/v1/users/{target.id}:reactivate", json=restore
     )
-    assert (
-        db_session.scalar(
-            select(func.count())
-            .select_from(AuditLog)
-            .where(AuditLog.entity_id == target.id)
-        )
-        == audit_before
-    )
+    assert admin_response.status_code == 200, admin_response.text
 
 
 def test_people_manager_can_deactivate_but_cannot_reactivate_via_active_route(

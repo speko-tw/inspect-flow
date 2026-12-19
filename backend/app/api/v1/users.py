@@ -394,6 +394,28 @@ def _ensure_general_user_target(actor: User, target: User) -> None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
 
 
+_REACTIVATION_NEEDS_ADMIN_MESSAGE = "此人具有管理權，請洽系統管理員恢復"
+
+
+def _ensure_reactivation_allowed(actor: User, target: User) -> None:
+    """人員管理者可重新啟用一般人員（負責人裁定 9）；被啟用者是 Admin
+    或持有任一管理權時只有 Admin 可以。
+    """
+    if actor.is_admin:
+        return
+    if (
+        target.is_admin
+        or target.can_manage_people
+        or target.can_manage_all_projects
+        or target.can_manage_templates
+    ):
+        raise APIError(
+            ErrorCode.USER_REACTIVATION_REQUIRES_ADMIN,
+            403,
+            details=[_REACTIVATION_NEEDS_ADMIN_MESSAGE],
+        )
+
+
 def _lock_general_user_target(
     db: Session,
     actor: User,
@@ -909,10 +931,6 @@ def batch_change_active_status(
 ) -> BatchUserStatusResponse:
     """Apply one account status to a batch in one transaction (ADM-R13)."""
     actor = get_current_operator(db)
-    # 重新啟用僅限系統管理員（intents 07）；先擋，避免人員管理者
-    # 走到鎖定與預檢後由 Service 層丟出未映射的 PermissionError。
-    if body.is_active and not actor.is_admin:
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     ids = body.user_ids
     require_batch_size(len(ids))
     # ADM-R13、#414：整批預檢，不能先停用其他人再發現選到了自己。
@@ -942,6 +960,10 @@ def batch_change_active_status(
     ]
     if not body.is_active and any(not user.is_active for user in targets):
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    if body.is_active:
+        # 具管理權者只有 Admin 能恢復，整批一律先檢查（裁定 9）。
+        for user in targets:
+            _ensure_reactivation_allowed(actor, user)
 
     restore_by_user = {item.user_id: item.restore for item in body.restore}
     if body.is_active and (
@@ -1008,16 +1030,17 @@ def get_deactivation_check(
 @admin_lifecycle_router.get("/{user_id}/reactivation-preview")
 def get_reactivation_preview(
     user_id: UUID,
-    actor: User = Depends(require_admin, scope="function"),  # noqa
+    actor: User = Depends(require_people_management, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> dict[str, Any]:
-    """預覽停用帳號現有且可由 Admin 選擇恢復的項目（DOM-R67）。
+    """預覽停用帳號將恢復的專案角色（含經理數）、管理權與任務（DOM-R67）。
 
-    僅 Admin 可讀取帳號關係與任務名稱；帳號不存在或仍啟用時分別
-    回傳 404、422。
+    Admin 與人員管理者可讀（裁定 9）；被啟用者具管理權時人員管理者回
+    403；帳號不存在或仍啟用時分別回傳 404、422。
     """
     user = _get_user(db, user_id)
     _ensure_general_user_target(actor, user)
+    _ensure_reactivation_allowed(actor, user)
     if user.is_active:
         raise APIError(ErrorCode.USER_REACTIVATION_REQUIRED, 422)
     return reactivation_preview(db, user)
@@ -1029,15 +1052,17 @@ def get_reactivation_preview(
 def restore_user(
     user_id: UUID,
     body: ReactivateRequest,
-    actor: User = Depends(require_admin, scope="function"),  # noqa
+    actor: User = Depends(require_people_management, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> User:
     """依 Admin 選取的預覽項目重新啟用帳號（DOM-R67）。
 
-    僅 Admin 可呼叫；不存在的帳號回傳 404，無效選項回傳 422。
+    Admin 與人員管理者可呼叫（裁定 9）；被啟用者具管理權時人員管理者
+    回 403；不存在的帳號回傳 404，無效選項回傳 422。
     """
     target = _get_user(db, user_id)
     _ensure_general_user_target(actor, target)
+    _ensure_reactivation_allowed(actor, target)
     try:
         return write_call(
             lambda: reactivate_user(

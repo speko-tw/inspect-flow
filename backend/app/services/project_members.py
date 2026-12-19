@@ -10,14 +10,17 @@ DOM-R36、DOM-R64～R70，#1075）。
 - :func:`set_project_member_role`：修改單一角色，同值不寫；
 - :func:`remove_project_member`：移出成員，寫 ``project_member.removed``；
 - :func:`transfer_project_manager`：同一交易把經理責任轉給另一位成員，
-  只寫 ``project.manager_transferred``；
+  原經理改為指定角色（預設專案工程師）或退出專案，只寫
+  ``project.manager_transferred``；
 - :func:`assign_project_manager`：專案沒有啟用中經理時，由 Admin 或
-  跨專案管理者指定（不能指定自己，DOM-R70）。
+  跨專案管理者指定任何人（非成員自動加入），只寫
+  ``project.manager_assigned``（含指定者）。
 
-專案經理保護（DOM-R67、DOM-R70）：任何人（含 Admin）都不能用一般移出
-或降級移除經理，責任換人必須用轉移；被拒絕的角色指派另以獨立交易
-保存 ``project_member.assignment_denied``（ALG-R28）。專案列是同一專案
-角色異動共用的鎖，序列化最後一位經理檢查。
+專案經理保護（DOM-R67、DOM-R70，負責人 2026-12-19 裁定 2）：經理之間
+不能互相移出或降級；只有 Admin 能移出或降級經理，且必須填原因、操作後
+仍至少有一位啟用中經理；經理責任換人則用轉移。被拒絕的角色指派另以
+獨立交易保存 ``project_member.assignment_denied``（ALG-R28）。專案列是
+同一專案角色異動共用的鎖，序列化最後一位經理檢查。
 """
 
 import logging
@@ -40,6 +43,8 @@ _MANAGER = ProjectRole.MANAGER.value
 _SELF_ROLE_CHANGE_REASON = "self_role_change"
 _MANAGER_PROTECTED_REASON = "manager_protected"
 _SELF_ASSIGNMENT_REASON = "self_assignment"
+_SELF_CREATED_ACCOUNT_REASON = "self_created_account"
+_MAX_REASON_LENGTH = 500
 
 
 class ProjectMemberError(ValueError):
@@ -78,6 +83,14 @@ class SelfManagerAssignmentError(ProjectMemberError):
     """代為指定經理時不得指定自己（DOM-R70）。"""
 
 
+class SelfCreatedAccountAssignmentError(ProjectMemberError):
+    """跨專案管理不能指定自己建立的帳號當經理（裁定 1，Admin 不受限）。"""
+
+
+class ManagerChangeReasonRequiredError(ProjectMemberError):
+    """Admin 移出或降級經理必須填原因（裁定 2）。"""
+
+
 def check_role(role: object) -> str:
     """回傳合法的固定角色鍵，否則丟 :class:`InvalidProjectRoleError`。"""
     if not isinstance(role, str) or role not in ROLE_KEYS:
@@ -108,7 +121,15 @@ def _record_roles_changed(
     *,
     before_role: str | None,
     after_role: str | None,
+    reason: str | None = None,
 ) -> None:
+    after: dict[str, object] = {
+        "role": after_role,
+        "project_id": member.project_id,
+        "user_id": member.user_id,
+    }
+    if reason is not None:
+        after["reason"] = reason
     record_audit_event(
         session,
         "project_member.roles_changed",
@@ -119,11 +140,7 @@ def _record_roles_changed(
             "project_id": member.project_id,
             "user_id": member.user_id,
         },
-        after={
-            "role": after_role,
-            "project_id": member.project_id,
-            "user_id": member.user_id,
-        },
+        after=after,
     )
 
 
@@ -156,6 +173,50 @@ def _record_denied(
         )
     except Exception:
         logger.exception("Could not write independent role denial")
+
+
+def _clean_reason(reason: str | None) -> str:
+    """Admin 異動經理的原因：去頭尾空白後必須有內容且不超過上限。"""
+    cleaned = (reason or "").strip()
+    if not cleaned or len(cleaned) > _MAX_REASON_LENGTH:
+        raise ManagerChangeReasonRequiredError(
+            "A reason of 1-500 characters is required"
+        )
+    return cleaned
+
+
+def _guard_manager_change(
+    session: Session,
+    member: ProjectMember,
+    *,
+    actor: User | None,
+    role_for_audit: str | None,
+    reason: str | None,
+) -> str:
+    """移出或降級經理的共同檢查，回傳清理後的原因。
+
+    只有 Admin 可以（經理之間不能互相動手）；必須有原因；動完之後
+    專案仍要有另一位啟用中的經理。
+    """
+    if actor is None or not actor.is_admin:
+        _record_denied(
+            session,
+            project_id=member.project_id,
+            project_member_id=member.id,
+            user_id=member.user_id,
+            role=role_for_audit,
+            reason=_MANAGER_PROTECTED_REASON,
+        )
+        raise ManagerProtectedError(
+            "Only an admin can remove or demote a manager"
+        )
+    cleaned = _clean_reason(reason)
+    others = _active_manager_ids(session, member.project_id) - {member.user_id}
+    if not others:
+        raise LastProjectManagerError(
+            "A project must keep one active manager; assign a successor first"
+        )
+    return cleaned
 
 
 def _check_eligible(user: User | None) -> User:
@@ -204,11 +265,13 @@ def set_project_member_role(
     role: str,
     *,
     actor_user_id: uuid.UUID | None = None,
+    reason: str | None = None,
 ) -> ProjectMember:
     """以單一固定角色取代成員的角色（DOM-R19、DOM-R70）。
 
-    同值不寫稽核也不改時間戳。非 Admin 不能改自己的角色；任何人都不能
-    以降級移除經理，責任換人須用 :func:`transfer_project_manager`。
+    同值不寫稽核也不改時間戳。非 Admin 不能改自己的角色；降級經理只有
+    Admin 可以，須帶 ``reason`` 且專案仍要有另一位啟用中經理，責任換人
+    則用 :func:`transfer_project_manager`。
     """
     role = check_role(role)
     operator = get_current_operator(session)
@@ -232,17 +295,14 @@ def set_project_member_role(
             reason=_SELF_ROLE_CHANGE_REASON,
         )
         raise SelfRoleChangeError("Users cannot change their own role")
+    cleaned_reason: str | None = None
     if before_role == _MANAGER:
-        _record_denied(
+        cleaned_reason = _guard_manager_change(
             session,
-            project_id=member.project_id,
-            project_member_id=member.id,
-            user_id=user.id,
-            role=role,
-            reason=_MANAGER_PROTECTED_REASON,
-        )
-        raise ManagerProtectedError(
-            "A manager cannot be demoted; use manager transfer"
+            member,
+            actor=actor,
+            role_for_audit=role,
+            reason=reason,
         )
     if user.is_active is False and role != before_role:
         raise IneligibleMemberError("Inactive users cannot change roles")
@@ -250,7 +310,11 @@ def set_project_member_role(
     member.updated_by = operator.id
     session.flush()
     _record_roles_changed(
-        session, member, before_role=before_role, after_role=role
+        session,
+        member,
+        before_role=before_role,
+        after_role=role,
+        reason=cleaned_reason,
     )
     return member
 
@@ -291,31 +355,29 @@ def remove_project_member(
     *,
     actor_user_id: uuid.UUID | None = None,
     protect_manager: bool = True,
+    reason: str | None = None,
 ) -> None:
     """把人移出專案（DOM-R36）：刪除 ``ProjectMember`` 列並寫一筆
     ``project_member.removed``。
 
-    一般移出不得移除專案經理（DOM-R67、DOM-R70）；
-    ``protect_manager=False`` 只給人員刪除與帳號重新啟用這類已先確認
-    過交接的內部流程使用。
+    移出經理只有 Admin 可以（DOM-R67、DOM-R70）：須帶 ``reason``，且專案
+    仍要有另一位啟用中經理；``protect_manager=False`` 只給人員刪除與帳號
+    重新啟用這類已先確認過交接的內部流程使用。
     """
     operator = get_current_operator(session)
     actor_id = actor_user_id or operator.id
     _lock_project(session, member.project_id)
     session.refresh(member)
-    if protect_manager and member.role == _MANAGER:
-        _record_denied(
-            session,
-            project_id=member.project_id,
-            project_member_id=member.id,
-            user_id=member.user_id,
-            role=None,
-            reason=_MANAGER_PROTECTED_REASON,
-        )
-        raise ManagerProtectedError(
-            "A manager cannot be removed; use manager transfer"
-        )
     actor = session.get(User, actor_id)
+    cleaned_reason: str | None = None
+    if protect_manager and member.role == _MANAGER:
+        cleaned_reason = _guard_manager_change(
+            session,
+            member,
+            actor=actor,
+            role_for_audit=None,
+            reason=reason,
+        )
     if (
         protect_manager
         and actor is not None
@@ -345,7 +407,11 @@ def remove_project_member(
         "project_member.removed",
         entity_id=member_id,
         project_id=project_id,
-        before=before,
+        before=(
+            before
+            if cleaned_reason is None
+            else {**before, "reason": cleaned_reason}
+        ),
         after=None,
     )
 
@@ -356,16 +422,17 @@ def transfer_project_manager(
     project_id: uuid.UUID,
     from_user_id: uuid.UUID,
     to_user_id: uuid.UUID,
-    previous_manager_role: str = ProjectRole.ENGINEER.value,
-) -> tuple[ProjectMember, ProjectMember]:
+    previous_manager_role: str | None = ProjectRole.ENGINEER.value,
+) -> tuple[ProjectMember | None, ProjectMember]:
     """同一交易把專案經理責任由現任經理轉給另一位現有成員（DOM-R67）。
 
-    現任經理改為 ``previous_manager_role``（預設專案工程師，且必須低於
-    經理）；失敗時兩筆角色都不變。對象必須是啟用中的現有成員，且目前
-    不是經理。只寫一筆 ``project.manager_transferred``，不另寫一般角色
-    變更事件。
+    現任經理改為 ``previous_manager_role``（預設專案工程師，必須低於
+    經理）；傳 ``None`` 表示原經理退出專案（回傳的第一個值為 ``None``）。
+    失敗時兩邊都不變。對象必須是啟用中的現有成員，且目前不是經理。
+    只寫一筆 ``project.manager_transferred``，不另寫一般角色變更事件。
     """
-    previous_manager_role = check_role(previous_manager_role)
+    if previous_manager_role is not None:
+        previous_manager_role = check_role(previous_manager_role)
     if previous_manager_role == _MANAGER or from_user_id == to_user_id:
         raise ManagerTransferInvalidError("Transfer source and target differ")
     operator = get_current_operator(session)
@@ -396,10 +463,15 @@ def transfer_project_manager(
             "Target must be an active non-manager member"
         )
     target_before_role = target.role
-    source.role = previous_manager_role
     target.role = _MANAGER
-    source.updated_by = operator.id
     target.updated_by = operator.id
+    kept_source: ProjectMember | None = source
+    if previous_manager_role is None:
+        session.delete(source)
+        kept_source = None
+    else:
+        source.role = previous_manager_role
+        source.updated_by = operator.id
     session.flush()
     record_audit_event(
         session,
@@ -419,7 +491,7 @@ def transfer_project_manager(
             "to_role": _MANAGER,
         },
     )
-    return source, target
+    return kept_source, target
 
 
 def assign_project_manager(
@@ -429,10 +501,12 @@ def assign_project_manager(
     user_id: uuid.UUID,
     actor_user_id: uuid.UUID | None = None,
 ) -> ProjectMember:
-    """專案沒有啟用中經理時代為指定經理（DOM-R70）。
+    """專案沒有啟用中經理時代為指定經理（DOM-R70，裁定 1）。
 
-    對象可以是現有成員（升為經理）或非成員（加入並設為經理）；不能指定
-    操作者自己。已有啟用中經理時拒絕，換人須用轉移。
+    對象可以是任何啟用中的人員：現有成員升為經理，非成員自動加入並設為
+    經理。不能指定操作者自己；跨專案管理者不能指定自己建立的帳號
+    （Admin 不受限）。已有啟用中經理時拒絕，換人須用轉移。只寫一筆
+    ``project.manager_assigned``（含指定者），不另寫一般角色事件。
     """
     operator = get_current_operator(session)
     actor_id = actor_user_id or operator.id
@@ -452,22 +526,55 @@ def assign_project_manager(
     if _active_manager_ids(session, project_id):
         raise ManagerAlreadyAssignedError("Project already has a manager")
     user = _check_eligible(session.get(User, user_id))
+    actor = session.get(User, actor_id)
+    if (
+        actor is not None
+        and not actor.is_admin
+        and user.created_by == actor.id
+    ):
+        _record_denied(
+            session,
+            project_id=project_id,
+            project_member_id=uuid7(),
+            user_id=user_id,
+            role=_MANAGER,
+            reason=_SELF_CREATED_ACCOUNT_REASON,
+        )
+        raise SelfCreatedAccountAssignmentError(
+            "Cannot assign an account you created as manager"
+        )
     member = session.scalar(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
             ProjectMember.user_id == user.id,
         )
     )
+    was_member = member is not None
     if member is None:
-        return add_project_member(
-            session, project_id=project_id, user_id=user.id, role=_MANAGER
+        member = ProjectMember(
+            id=uuid7(),
+            project_id=project_id,
+            user_id=user.id,
+            role=_MANAGER,
+            created_by=operator.id,
+            updated_by=operator.id,
         )
-    before_role = member.role
-    member.role = _MANAGER
-    member.updated_by = operator.id
+        session.add(member)
+    else:
+        member.role = _MANAGER
+        member.updated_by = operator.id
     session.flush()
-    _record_roles_changed(
-        session, member, before_role=before_role, after_role=_MANAGER
+    record_audit_event(
+        session,
+        "project.manager_assigned",
+        entity_id=project_id,
+        project_id=project_id,
+        before=None,
+        after={
+            "user_id": user.id,
+            "assigned_by": actor_id,
+            "was_member": was_member,
+        },
     )
     return member
 
@@ -480,6 +587,8 @@ __all__ = [
     "ManagerProtectedError",
     "ManagerTransferInvalidError",
     "ProjectMemberError",
+    "ManagerChangeReasonRequiredError",
+    "SelfCreatedAccountAssignmentError",
     "SelfManagerAssignmentError",
     "SelfRoleChangeError",
     "add_project_member",

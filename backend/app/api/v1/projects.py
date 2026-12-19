@@ -38,10 +38,13 @@ from app.services.permissions import calculate_effective_access
 from app.services.project_members import (
     IneligibleMemberError,
     InvalidProjectRoleError,
+    LastProjectManagerError,
     ManagerAlreadyAssignedError,
+    ManagerChangeReasonRequiredError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
     ProjectMemberError,
+    SelfCreatedAccountAssignmentError,
     SelfManagerAssignmentError,
     SelfRoleChangeError,
     add_project_member,
@@ -210,7 +213,10 @@ class AddProjectMemberRequest(BaseModel):
 
 
 class SetProjectMemberRoleRequest(BaseModel):
+    """``reason`` 只有 Admin 降級專案經理時必填（裁定 2），其餘忽略。"""
+
     role_id: str
+    reason: str | None = None
 
 
 class BatchProjectMemberRoleItem(BaseModel):
@@ -236,11 +242,16 @@ class BatchProjectMemberRolesResponse(BaseModel):
     items: list[ProjectMemberResponse]
 
 
-class ProjectMemberDetailResponse(ProjectMemberResponse):
-    """名冊的一筆成員；只含姓名、公司與角色，不含 email 或電話
-    （DOM-R70、ADM-R27）。
+class ProjectRosterEntryResponse(BaseModel):
+    """名冊的一筆成員；獨立於成員寫入回應，只含姓名、公司與角色，不含
+    email 或電話（DOM-R70、ADM-R27，負責人裁定：名冊另立回應模型）。
     """
 
+    id: UUID
+    user_id: UUID
+    username: str
+    role_id: str | None
+    role_name: str | None
     name_zh: str | None
     company_id: UUID | None
     company_name: str | None
@@ -286,9 +297,13 @@ class ManagerTransferRequest(BaseModel):
     to_user_id: UUID
     from_user_id: UUID | None = None
     previous_manager_role: str = "engineer"
+    # 原經理退出專案（裁定 2）；為真時忽略 previous_manager_role。
+    leave_project: bool = False
 
 
 class ManagerTransferResponse(BaseModel):
+    """轉移後仍在專案內的成員；原經理退出時只有接任者。"""
+
     items: list[ProjectMemberResponse]
 
 
@@ -398,9 +413,9 @@ def _member_detail_response(
     user: User,
     company: Company | None,
     is_effectively_active: bool,
-) -> ProjectMemberDetailResponse:
+) -> ProjectRosterEntryResponse:
     """組出名冊成員，同時回原始 ``is_active`` 與有效狀態（ADM-R12）。"""
-    return ProjectMemberDetailResponse(
+    return ProjectRosterEntryResponse(
         id=member.id,
         user_id=user.id,
         username=user.username,
@@ -462,6 +477,25 @@ def _member_error(exc: ProjectMemberError) -> APIError:
         return APIError(ErrorCode.PROJECT_MANAGER_TRANSFER_INVALID, 422)
     if isinstance(exc, ManagerAlreadyAssignedError):
         return APIError(ErrorCode.PROJECT_MANAGER_ALREADY_ASSIGNED, 409)
+    if isinstance(exc, LastProjectManagerError):
+        return APIError(ErrorCode.PROJECT_LAST_MANAGER, 422)
+    if isinstance(exc, ManagerChangeReasonRequiredError):
+        return APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[
+                {
+                    "path": "/reason",
+                    "code": FieldErrorCode.REQUIRED.value,
+                }
+            ],
+        )
+    if isinstance(exc, SelfCreatedAccountAssignmentError):
+        return APIError(
+            ErrorCode.PROJECT_MANAGER_SELF_CREATED_ACCOUNT,
+            403,
+            details=["跨專案管理不能指定自己建立的帳號當專案經理。"],
+        )
     if isinstance(exc, SelfManagerAssignmentError):
         return APIError(ErrorCode.PERMISSION_DENIED, 403)
     if isinstance(exc, IneligibleMemberError | InvalidProjectRoleError):
@@ -706,13 +740,13 @@ def edit_project(
 
 @router.get(
     "/{project_id}/members",
-    response_model=list[ProjectMemberDetailResponse],
+    response_model=list[ProjectRosterEntryResponse],
     dependencies=[_PROJECT_READ_ACCESS],
 )
 def list_members(
     project_id: UUID,
     db: Session = Depends(get_db, scope="function"),  # noqa
-) -> list[ProjectMemberDetailResponse]:
+) -> list[ProjectRosterEntryResponse]:
     """列出專案名冊（姓名、公司、固定角色），不分頁；專案成員與 Admin
     可讀，不含 email 與電話（DOM-R70）。
     """
@@ -883,12 +917,19 @@ def edit_member_role(
 ) -> ProjectMemberResponse:
     """以單一固定角色取代成員的角色，限專案經理與 Admin。
 
-    不能改自己；一般操作不得降級經理，換人須用 ``manager-transfer``。
+    不能改自己；降級經理只有 Admin 可以，須帶 ``reason`` 且專案仍要有
+    另一位啟用中經理，經理之間不能互相降級，換人用 ``manager-transfer``。
     """
     member = _get_member(db, project_id, user_id)
     role = _role_or_422(body.role_id)
     try:
-        set_project_member_role(db, member, role, actor_user_id=caller.id)
+        set_project_member_role(
+            db,
+            member,
+            role,
+            actor_user_id=caller.id,
+            reason=body.reason,
+        )
     except ProjectMemberError as exc:
         raise _member_error(exc) from exc
     return _member_response(db, member)
@@ -952,13 +993,20 @@ def batch_edit_member_roles(
 def remove_member(
     project_id: UUID,
     user_id: UUID,
+    reason: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db, scope="function"),  # noqa
     caller: User = _PROJECT_MEMBER_ACCESS,
 ) -> None:
-    """移出成員，限專案經理與 Admin；不得移出經理（DOM-R67）。"""
+    """移出成員，限專案經理與 Admin。
+
+    移出經理只有 Admin 可以：須帶 ``reason`` 且專案仍要有另一位啟用中
+    經理（DOM-R67，裁定 2）。
+    """
     member = _get_member(db, project_id, user_id)
     try:
-        remove_project_member(db, member, actor_user_id=caller.id)
+        remove_project_member(
+            db, member, actor_user_id=caller.id, reason=reason
+        )
     except ProjectMemberError as exc:
         raise _member_error(exc) from exc
 
@@ -1000,12 +1048,17 @@ def manager_transfer(
             project_id=project_id,
             from_user_id=from_user_id,
             to_user_id=body.to_user_id,
-            previous_manager_role=_role_or_422(body.previous_manager_role),
+            previous_manager_role=(
+                None
+                if body.leave_project
+                else _role_or_422(body.previous_manager_role)
+            ),
         )
     except ProjectMemberError as exc:
         raise _member_error(exc) from exc
+    kept = [source] if source is not None else []
     return ManagerTransferResponse(
-        items=[_member_response(db, source), _member_response(db, target)]
+        items=[_member_response(db, member) for member in (*kept, target)]
     )
 
 
@@ -1022,7 +1075,9 @@ def manager_assignment(
 ) -> ProjectMemberResponse:
     """專案沒有啟用中經理時，由 Admin 或跨專案管理者代為指定。
 
-    不能指定自己（403）；已有啟用中經理回 409。管理權只放行這個動作，
+    對象可為任何啟用中人員（非成員自動加入）；不能指定自己（403）；
+    跨專案管理者不能指定自己建立的帳號（403，Admin 不受限）；已有啟用中
+    經理回 409。管理權只放行這個動作，
     不使操作者成為成員或取得專案內容（DOM-R60、DOM-R70）。
     """
     _get_project(db, project_id)

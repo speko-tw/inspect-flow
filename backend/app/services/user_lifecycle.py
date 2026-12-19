@@ -18,6 +18,7 @@ from app.models import (
     User,
     UserPassword,
 )
+from app.project_roles import ROLE_NAMES
 from app.services.account_status import effectively_active_user_clause
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
@@ -440,12 +441,27 @@ def reactivation_preview(session: Session, user: User) -> dict[str, Any]:
     return {
         "user_id": user.id,
         "username": user.username,
+        # 將恢復的管理權（裁定 9）：確認前讓操作者看到這個人回來後
+        # 能做什麼；持有任一管理權者只有 Admin 能啟用。
+        "management_rights": {
+            "people": user.can_manage_people,
+            "all_projects": user.can_manage_all_projects,
+            "templates": user.can_manage_templates,
+        },
+        "is_admin": user.is_admin,
+        # 將恢復的專案角色，其中擔任經理的專案數另列。
+        "manager_project_count": sum(
+            1 for member, _project in memberships if member.role == "manager"
+        ),
         "project_memberships": [
             {
                 "project_id": project.id,
                 "project_code": project.project_code,
                 "project_name": project.name,
                 "role_id": member.role,
+                "role_name": ROLE_NAMES.get(member.role)
+                if member.role
+                else None,
             }
             for member, project in memberships
         ],
@@ -468,7 +484,7 @@ def reactivate_user(
     project_ids: list[uuid.UUID],
     task_ids: list[uuid.UUID],
 ) -> User:
-    """依 Admin 勾選結果原子恢復帳號項目並稽核（DOM-R67）。
+    """依勾選結果原子恢復帳號項目並稽核（DOM-R67，裁定 9）。
 
     只恢復勾選的項目；沒勾的成員身分被移除、任務的建議指派被清空，
     各自依原事件寫稽核，最後寫一筆 ``user.active_changed`` 記下恢復與
@@ -476,9 +492,10 @@ def reactivate_user(
     否則丟 :class:`InvalidRestoreSelectionError`。
     """
     actor = get_current_operator(session)
-    # Service 層自己檢查 Admin，不只依賴路由層的 Admin 檢查。
-    if not actor.is_admin:
-        raise PermissionError("Only Admin may reactivate an account")
+    # Service 層自己檢查，不只依賴路由層：Admin 或人員管理者可以，
+    # 但被啟用者是 Admin 或持有任一管理權時只有 Admin 可以（裁定 9）。
+    if not actor.is_admin and not actor.can_manage_people:
+        raise PermissionError("Only Admin or people management may reactivate")
     user = session.get(User, user_id)
     if user is None:
         raise LookupError("User does not exist")
@@ -486,6 +503,13 @@ def reactivate_user(
         user = lock_user_for_mutation(session, user)
     except UserNoLongerExistsError as exc:
         raise LookupError("User does not exist") from exc
+    if not actor.is_admin and (
+        user.is_admin
+        or user.can_manage_people
+        or user.can_manage_all_projects
+        or user.can_manage_templates
+    ):
+        raise PermissionError("Only Admin may reactivate a person with rights")
     if user.deleted_at is not None:
         raise InvalidRestoreSelectionError(["已刪除人員不可重新啟用。"])
     if user.is_active:

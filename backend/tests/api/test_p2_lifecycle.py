@@ -649,10 +649,10 @@ def test_people_manager_cannot_reset_or_grant_privileged_rights(
     )
 
 
-def test_people_manager_batch_reactivation_is_denied_before_any_write(
+def test_people_manager_batch_reactivation_general_ok_rights_denied(
     db_session, make_client
 ):
-    """重新啟用僅限 Admin：人員管理者的批次啟用回 403，不是 500。"""
+    """人員管理者可批次重新啟用一般人員（裁定 9）；具管理權者回 403。"""
     _admin(db_session)
     manager = create_user(
         db_session,
@@ -685,10 +685,9 @@ def test_people_manager_batch_reactivation_is_denied_before_any_write(
         },
     )
 
-    assert response.status_code == 403, response.text
-    assert response.json()["error"]["code"] == "permission.denied"
+    assert response.status_code == 200, response.text
     db_session.expire_all()
-    assert db_session.get(User, target.id).is_active is False
+    assert db_session.get(User, target.id).is_active is True
 
 
 def test_single_deactivation_cannot_target_self(db_session, make_client):

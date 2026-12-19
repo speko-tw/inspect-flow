@@ -14,9 +14,12 @@ from app.models import AuditLog, Project, ProjectMember
 from app.services.project_members import (
     IneligibleMemberError,
     InvalidProjectRoleError,
+    LastProjectManagerError,
     ManagerAlreadyAssignedError,
+    ManagerChangeReasonRequiredError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
+    SelfCreatedAccountAssignmentError,
     SelfManagerAssignmentError,
     SelfRoleChangeError,
     add_project_member,
@@ -175,25 +178,63 @@ class TestSetRole:
         member = session.get(ProjectMember, member.id)
         assert member is not None and member.role == "engineer"
 
-    def test_manager_cannot_be_demoted_even_by_admin(
+    def test_manager_demotion_is_admin_only_with_reason_and_a_successor(
         self, session, operator, world
     ):
         project, people = world
-        member = add_project_member(
+        boss = add_project_member(
             session,
             project_id=project.id,
             user_id=people["boss"].id,
             role="manager",
         )
+        second = add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["other"].id,
+            role="manager",
+        )
         session.commit()
+        # 經理（非 Admin）不能降級另一位經理。
         with pytest.raises(ManagerProtectedError):
             set_project_member_role(
-                session, member, "engineer", actor_user_id=operator.id
+                session,
+                second,
+                "engineer",
+                actor_user_id=people["boss"].id,
+                reason="想換人",
             )
         session.rollback()
-        assert session.get(ProjectMember, member.id).role == "manager"  # type: ignore[union-attr]
         denied = _audit(session, "project_member.assignment_denied")
         assert _field(denied[0].after, "reason") == "manager_protected"
+        # Admin 沒有原因不行。
+        with pytest.raises(ManagerChangeReasonRequiredError):
+            set_project_member_role(
+                session, second, "engineer", actor_user_id=operator.id
+            )
+        session.rollback()
+        # Admin 帶原因可以，原因寫進稽核。
+        set_project_member_role(
+            session,
+            second,
+            "engineer",
+            actor_user_id=operator.id,
+            reason="  調整人力  ",
+        )
+        session.commit()
+        event = _audit(session, "project_member.roles_changed", second.id)[-1]
+        assert _field(event.after, "reason") == "調整人力"
+        # 剩最後一位經理：連 Admin 也不能降級。
+        with pytest.raises(LastProjectManagerError):
+            set_project_member_role(
+                session,
+                boss,
+                "engineer",
+                actor_user_id=operator.id,
+                reason="調整人力",
+            )
+        session.rollback()
+        assert session.get(ProjectMember, boss.id).role == "manager"  # type: ignore[union-attr]
 
 
 class TestRemove:
@@ -214,19 +255,43 @@ class TestRemove:
         assert _field(events[0].before, "role") == "inspector"
         assert events[0].after is None
 
-    def test_manager_cannot_be_removed(self, session, world):
+    def test_manager_removal_is_admin_only_with_reason_and_a_successor(
+        self, session, operator, world
+    ):
         project, people = world
-        member = add_project_member(
+        boss = add_project_member(
             session,
             project_id=project.id,
             user_id=people["boss"].id,
             role="manager",
         )
+        second = add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["other"].id,
+            role="manager",
+        )
         session.commit()
         with pytest.raises(ManagerProtectedError):
-            remove_project_member(session, member)
+            remove_project_member(
+                session, second, actor_user_id=people["boss"].id, reason="x"
+            )
         session.rollback()
-        assert session.get(ProjectMember, member.id) is not None
+        with pytest.raises(ManagerChangeReasonRequiredError):
+            remove_project_member(session, second, actor_user_id=operator.id)
+        session.rollback()
+        remove_project_member(
+            session, second, actor_user_id=operator.id, reason="調離專案"
+        )
+        session.commit()
+        removed = _audit(session, "project_member.removed")[-1]
+        assert _field(removed.before, "reason") == "調離專案"
+        with pytest.raises(LastProjectManagerError):
+            remove_project_member(
+                session, boss, actor_user_id=operator.id, reason="調離專案"
+            )
+        session.rollback()
+        assert session.get(ProjectMember, boss.id) is not None
 
 
 class TestTransfer:
@@ -256,7 +321,7 @@ class TestTransfer:
             from_user_id=people["boss"].id,
             to_user_id=people["target"].id,
         )
-        assert source.role == "engineer"
+        assert source is not None and source.role == "engineer"
         assert new_manager.role == "manager"
         events = _audit(session, "project.manager_transferred")
         assert len(events) == 1
@@ -292,6 +357,21 @@ class TestTransfer:
         assert session.get(ProjectMember, boss.id).role == "manager"  # type: ignore[union-attr]
         assert session.get(ProjectMember, target.id).role == "viewer"  # type: ignore[union-attr]
         assert not _audit(session, "project.manager_transferred")
+
+    def test_previous_manager_may_leave_the_project(self, session, world):
+        project, people, boss, _target = self._setup(session, world)
+        source, new_manager = transfer_project_manager(
+            session,
+            project_id=project.id,
+            from_user_id=people["boss"].id,
+            to_user_id=people["target"].id,
+            previous_manager_role=None,
+        )
+        session.commit()
+        assert source is None and new_manager.role == "manager"
+        assert session.get(ProjectMember, boss.id) is None
+        event = _audit(session, "project.manager_transferred")[0]
+        assert _field(event.after, "from_role") is None
 
     def test_previous_manager_cannot_stay_manager(self, session, world):
         project, people, *_ = self._setup(session, world)
@@ -337,8 +417,52 @@ class TestAssignManager:
             session, project_id=second_project.id, user_id=people["viewer"].id
         )
         assert promoted.role == "manager"
-        events = _audit(session, "project_member.roles_changed", promoted.id)
-        assert _field(events[-1].before, "role") == "viewer"
+        # 只寫一筆「指定經理」事件（含指定者、是否原為成員），不另寫一般
+        # 角色變更。
+        assigned = _audit(session, "project.manager_assigned")
+        assert [_field(e.after, "was_member") for e in assigned] == [
+            False,
+            True,
+        ]
+        assert all(
+            _field(e.after, "assigned_by") == str(operator.id)
+            for e in assigned
+        )
+        # 一般角色事件只剩當初加入那一筆。
+        assert (
+            len(_audit(session, "project_member.roles_changed", promoted.id))
+            == 1
+        )
+
+    def test_cross_project_manager_cannot_assign_an_account_they_created(
+        self, session, operator, world
+    ):
+        project, people = world
+        creator = people["other"]
+        creator.can_manage_all_projects = True
+        own = people["target"]
+        own.created_by = creator.id
+        session.commit()
+        with pytest.raises(SelfCreatedAccountAssignmentError):
+            assign_project_manager(
+                session,
+                project_id=project.id,
+                user_id=own.id,
+                actor_user_id=creator.id,
+            )
+        session.rollback()
+        denied = _audit(session, "project_member.assignment_denied")
+        assert _field(denied[-1].after, "reason") == "self_created_account"
+        # 別人建立的帳號可以；Admin 不受此限。
+        assert (
+            assign_project_manager(
+                session,
+                project_id=project.id,
+                user_id=people["viewer"].id,
+                actor_user_id=creator.id,
+            ).role
+            == "manager"
+        )
 
     def test_cannot_assign_self_and_denial_is_audited(
         self, session, operator, world

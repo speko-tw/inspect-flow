@@ -3,19 +3,34 @@
     {
       "event_type": "project_member.roles_changed",
       "entity_type": "project_member",
-      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值。",
-      "fields": ["before.role", "after.role"],
+      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因。",
+      "fields": [
+        "before.role",
+        "after.role",
+        "after.reason"
+      ],
       "conditions": []
     },
     {
       "event_type": "project.manager_transferred",
       "entity_type": "project",
-      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色。",
+      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值。",
       "fields": [
         "after.from_user_id",
         "after.to_user_id",
         "after.from_role",
         "after.to_role"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.manager_assigned",
+      "entity_type": "project",
+      "description": "專案沒有啟用中經理時，由 Admin 或跨專案管理者指定經理（非成員自動加入）；記錄被指定者與指定者。",
+      "fields": [
+        "after.user_id",
+        "after.assigned_by",
+        "after.was_member"
       ],
       "conditions": []
     }

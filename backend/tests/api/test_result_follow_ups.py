@@ -318,11 +318,13 @@ def test_follow_up_invalid_targets_required_photo_and_authorization(
         json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
     )
     assert reader_denied.status_code == 403
-    inspect_only = world["field"].post(
+    # 專案查核人員可填複查結果，但「登記已改善」限專案工程師以上
+    # （負責人裁定 10）。
+    inspect_improved = world["field"].post(
         url,
-        json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
+        json={"outcome": "IMPROVED", "note": "完成", "photo_ids": []},
     )
-    assert inspect_only.status_code == 403
+    assert inspect_improved.status_code == 403
     plain_denied = world["plain"].post(
         url,
         json={"outcome": "NOT_IMPROVED", "note": "追蹤", "photo_ids": []},
@@ -883,3 +885,60 @@ def test_follow_up_upload_reuses_existing_evidence_pipeline(
     )
     assert replay.status_code == 200, replay.text
     assert replay.json()["id"] == response.json()["id"]
+
+
+def test_inspector_can_add_photos_and_recheck_but_not_register_improved(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """負責人裁定 10：查核人員以上可補拍改善照片、填複查結果；登記已
+    改善仍限工程師以上，查閱人員什麼都不行。
+    """
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    point_id = world["points"][0].source_point_id
+    image = _jpeg()
+
+    def upload(client):
+        return client.post(
+            _url(world, point_id, "follow-up-photos"),
+            headers={"Idempotency-Key": str(uuid4())},
+            data={
+                "sha256": hashlib.sha256(image).hexdigest(),
+                "capture_source": "library",
+            },
+            files={"file": ("follow-up.jpg", image, "image/jpeg")},
+        )
+
+    assert upload(world["reader"]).status_code == 403
+    assert upload(world["outsider"]).status_code == 403
+    photo = upload(world["field"])
+    assert photo.status_code == 201, photo.text
+    recheck = world["field"].post(
+        _url(world, point_id),
+        json={"outcome": "NOT_IMPROVED", "note": "仍需追蹤", "photo_ids": []},
+    )
+    assert recheck.status_code == 201, recheck.text
+    improved = world["field"].post(
+        _url(world, point_id),
+        json={
+            "outcome": "IMPROVED",
+            "note": "完成",
+            "photo_ids": [photo.json()["id"]],
+        },
+    )
+    assert improved.status_code == 403
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="engineer",
+    )
+    ok = world["field"].post(
+        _url(world, point_id),
+        json={
+            "outcome": "IMPROVED",
+            "note": "完成",
+            "photo_ids": [photo.json()["id"]],
+        },
+    )
+    assert ok.status_code == 201, ok.text

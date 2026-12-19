@@ -467,7 +467,9 @@ def test_audit_query_route_requires_admin() -> None:
 
 
 def test_admin_only_user_routes_declare_admin_required() -> None:
-    """人員管理權不含重設密碼、變更管理員與重新啟用（intents 07）。"""
+    """人員管理權不含重設密碼、變更管理員與停用前檢查（intents 07）；
+    重新啟用開放給人員管理者（負責人裁定 9），具管理權者由路由內判斷。
+    """
     app = create_app()
     routes = {
         (info.method, info.path): info.declaration
@@ -477,12 +479,21 @@ def test_admin_only_user_routes_declare_admin_required() -> None:
         ("POST", "/api/v1/users/{user_id}/temporary-password"),
         ("PUT", "/api/v1/users/{user_id}/admin"),
         ("GET", "/api/v1/users/{user_id}/deactivation-check"),
-        ("GET", "/api/v1/users/{user_id}/reactivation-preview"),
-        ("POST", "/api/v1/users/{user_id}:reactivate"),
     ):
         declaration = routes[key]
         assert declaration is not None, key
         assert declaration.level is AccessLevel.ADMIN_REQUIRED, key
+    for key in (
+        ("GET", "/api/v1/users/{user_id}/reactivation-preview"),
+        ("POST", "/api/v1/users/{user_id}:reactivate"),
+        ("GET", "/api/v1/admin/projects/unmanaged"),
+    ):
+        declaration = routes[key]
+        assert declaration is not None, key
+        assert declaration.level in {
+            AccessLevel.PEOPLE_MANAGEMENT_REQUIRED,
+            AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED,
+        }, key
 
 
 def test_template_library_routes_declare_read_and_write_access() -> None:

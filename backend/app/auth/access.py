@@ -429,6 +429,46 @@ def require_project_permission(
     )
 
 
+BUILTIN_ADMIN_MESSAGE = (
+    "請用你本人的帳號操作；需要系統管理員權限請建立具名管理員帳號"
+)
+
+
+def require_named_project_permission(
+    code: str,
+    *,
+    param_name: str = "project_id",
+) -> Callable[..., User]:
+    """專案權限檢查再加「必須是具名帳號」（負責人裁定 8）。
+
+    內建 admin（系統帳號，沒有具名人員）不得核發或作廢報告：它即使是
+    Admin 也回 403 ``report.builtin_admin_not_allowed`` 與白話訊息，
+    請改用具名 Admin 或該專案經理操作。其餘規則同
+    :func:`require_project_permission`。
+    """
+    inner = require_project_permission(code, param_name=param_name)
+
+    def _check(
+        user: User = Depends(inner, scope="function"),  # noqa
+    ) -> User:
+        if user.is_system:
+            raise APIError(
+                ErrorCode.REPORT_BUILTIN_ADMIN_NOT_ALLOWED,
+                403,
+                details=[BUILTIN_ADMIN_MESSAGE],
+            )
+        return user
+
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=AccessLevel.PROJECT_PERMISSION,
+            permission_code=code,
+            param_name=param_name,
+        ),
+    )
+
+
 def require_project_permission_or_all_projects_management(
     code: str,
     *,

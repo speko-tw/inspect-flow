@@ -314,6 +314,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "evidence.office_version_edited",
         "evidence.layer_updated",
         "project.created",
+        "project.manager_assigned",
         "project.manager_transferred",
         "project.updated",
         "project.template_applied",

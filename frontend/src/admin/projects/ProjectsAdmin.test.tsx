@@ -3281,7 +3281,7 @@ describe('admin project members', () => {
 
   it('uses mock shapes that match the backend member schema', async () => {
     projectFetch({ members: [memberAnna] })
-    // 清單列的欄位必須等於後端 ProjectMemberDetailResponse 的欄位。
+    // 清單列的欄位必須等於後端 ProjectRosterEntryResponse 的欄位。
     expect(Object.keys(memberAnna).sort()).toEqual(
       contract.member_list_item_keys,
     )

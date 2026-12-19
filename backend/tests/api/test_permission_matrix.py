@@ -9,8 +9,11 @@
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
+from app.models import AuditLog
 from tests.api.permission_world import PermissionWorld
+from tests.fixed_roles import create_project
 
 EVERYONE = (
     "admin",
@@ -99,10 +102,20 @@ def test_roster_has_no_email_or_phone(perm_world):
         "engineer",
         "manager",
     }
+    # 名冊是獨立的回應模型：欄位逐一列出，不含 email、電話或任何聯絡方式。
     for row in rows:
-        assert "email" not in row
-        assert "mobile" not in row
-        assert {"name_zh", "company_name", "role_id", "role_name"} <= set(row)
+        assert set(row) == {
+            "id",
+            "user_id",
+            "username",
+            "role_id",
+            "role_name",
+            "name_zh",
+            "company_id",
+            "company_name",
+            "is_active",
+            "is_effectively_active",
+        }
 
 
 def test_fixed_role_directory_is_read_only_and_four_roles(perm_world):
@@ -533,6 +546,55 @@ def test_admin_can_assign_manager_but_not_self(perm_world):
         json={"user_id": str(perm_world.user("viewer").id)},
     )
     assert ok.status_code == 201
+
+
+def test_cross_project_manager_cannot_assign_an_account_they_created(
+    perm_world,
+):
+    """負責人裁定 1：跨專案管理不能指定自己建立的帳號當經理；Admin 可以。"""
+    mine = perm_world.user("all_projects_mgr")
+    own = perm_world.user("stranger")
+    own.created_by = mine.id
+    perm_world.db.commit()
+    url = f"/api/v1/projects/{perm_world.orphan.id}/manager-assignment"
+    denied = perm_world.client("all_projects_mgr").post(
+        url, json={"user_id": str(own.id)}
+    )
+    assert denied.status_code == 403
+    error = denied.json()["error"]
+    assert error["code"] == "project.manager_self_created_account"
+    assert error["details"] == ["跨專案管理不能指定自己建立的帳號當專案經理。"]
+    # 別人建立的帳號（非成員）可以，自動加入並寫含指定者的稽核。
+    other = perm_world.user("target")
+    ok = perm_world.client("all_projects_mgr").post(
+        url, json={"user_id": str(other.id)}
+    )
+    assert ok.status_code == 201, ok.text
+    perm_world.db.expire_all()
+    event = perm_world.db.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "project.manager_assigned"
+        )
+    )
+    assert event is not None
+    assert event.after["user_id"] == str(other.id)
+    assert event.after["assigned_by"] == str(mine.id)
+    assert event.after["was_member"] is False
+    assert event.project_id == perm_world.orphan.id
+    # 另一個沒有經理的專案：Admin 不受「自己建立」的限制。
+    second = create_project(
+        perm_world.db,
+        project_code="PW-ORPHAN-2",
+        name="第二個無經理工程",
+        client_name="示範業主",
+        site_location="示範工地",
+    )
+    perm_world.db.commit()
+    admin_assign = perm_world.client("admin").post(
+        f"/api/v1/projects/{second.id}/manager-assignment",
+        json={"user_id": str(own.id)},
+    )
+    assert admin_assign.status_code == 201, admin_assign.text
 
 
 def test_template_management_only_does_not_reach_project_content(perm_world):
