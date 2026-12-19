@@ -1767,6 +1767,22 @@ function managerRestoreLocked(
   )
 }
 
+/**
+ * 逐項清單中每個專案「回去後的角色」（#1071 裁定）：原為經理而專案已有
+ * 其他經理時是工程師，並註明原因；舊後端沒回欄位時不顯示。
+ */
+function restoredRoleNote(
+  member: RestorePreview['project_memberships'][number],
+): string {
+  const restored = member.restored_role_id
+  if (restored === undefined) return ''
+  const name =
+    member.restored_role_name ?? (restored ? ROLE_LABELS[restored] : null)
+  if (!name) return ''
+  const demoted = member.role_id === 'manager' && restored !== 'manager'
+  return ` 回去後的角色：${name}${demoted ? '（已有其他專案經理）' : ''}`
+}
+
 /** 將恢復的管理權、角色與經理數的白話說明（裁定 9）。 */
 function RestoreImpact({
   preview,
@@ -1821,6 +1837,11 @@ function RestoreSummaryChoice({
           {item.role_name ?? '尚未指定角色'}：{item.count} 個專案
         </p>
       ))}
+      {(preview.manager_demoted_count ?? 0) > 0 && (
+        <p>
+          {`其中 ${preview.manager_demoted_count} 個專案已有其他經理，回去後改為工程師`}
+        </p>
+      )}
       <RestoreImpact preview={preview} />
       <label>
         <input
@@ -1906,6 +1927,7 @@ function RestoreChoices({
                   {member.role_id
                     ? `（${member.role_name ?? ROLE_LABELS[member.role_id] ?? ''}）`
                     : ''}
+                  {restoredRoleNote(member)}
                 </label>
               ))}
             </section>

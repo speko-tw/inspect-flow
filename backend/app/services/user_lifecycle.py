@@ -413,6 +413,23 @@ def unmanaged_project_ids(session: Session) -> frozenset[uuid.UUID]:
     )
 
 
+def _restored_role(
+    session: Session, user: User, project_id: uuid.UUID, role: str | None
+) -> str | None:
+    """重新啟用後在該專案的角色（負責人裁定 2026-12-19，#1071）。
+
+    原本是經理、而專案目前已有「其他」啟用中經理時，以工程師回去，
+    避免同一專案出現兩位經理；沒有其他經理則仍是經理。預覽與
+    ``reactivate_user`` 的降級條件必須一致，所以共用這個判斷。
+    """
+    if role != "manager":
+        return role
+    others = active_project_manager_ids(session, project_id=project_id) - {
+        user.id
+    }
+    return "engineer" if others else role
+
+
 def reactivation_preview(
     session: Session, user: User, *, summary_only: bool = False
 ) -> dict[str, Any]:
@@ -444,6 +461,10 @@ def reactivation_preview(
             .order_by(InspectionTask.id)
         )
     )
+    restored_roles = {
+        project.id: _restored_role(session, user, project.id, member.role)
+        for member, project in memberships
+    }
     if summary_only:
         role_counts: dict[str, int] = {}
         for member, _project in memberships:
@@ -459,6 +480,14 @@ def reactivation_preview(
             },
             "is_admin": user.is_admin,
             "manager_project_count": role_counts.get("manager", 0),
+            # 其中回去後改為工程師的專案數（已有其他經理）；只給數量，
+            # 不洩漏專案名稱。
+            "manager_demoted_count": sum(
+                1
+                for member, project in memberships
+                if member.role == "manager"
+                and restored_roles[project.id] != "manager"
+            ),
             "project_count": len(memberships),
             "role_summary": [
                 {
@@ -494,6 +523,11 @@ def reactivation_preview(
                 "role_name": ROLE_NAMES.get(member.role)
                 if member.role
                 else None,
+                # 回去後的角色：原為經理但專案已有其他經理時是工程師。
+                "restored_role_id": restored_roles[project.id],
+                "restored_role_name": ROLE_NAMES.get(
+                    restored_roles[project.id] or ""
+                ),
             }
             for member, project in memberships
         ],
@@ -581,18 +615,26 @@ def reactivate_user(
 
     # project_members 與本模組互相呼叫，函式內才匯入。
     from app.services.project_members import (
+        demote_restored_manager,
         lock_project,
         remove_project_member,
     )
 
     selected_projects = set(project_ids)
     removed_projects = available_projects - selected_projects
-    ordered_removed = sorted(removed_projects)
+    # 要還原的專案裡，原本是經理的也要在專案鎖內重判是否已有其他經理
+    # （預覽的角色可能已過期），所以一併鎖。
+    manager_project_ids = {
+        item["project_id"]
+        for item in preview["project_memberships"]
+        if item["role_id"] == "manager"
+        and item["project_id"] in selected_projects
+    }
     # 鎖順序與其他成員異動一致：先依 id 排序鎖專案列，再鎖成員列；
     # 先鎖成員列再鎖專案會與單筆移出、經理轉移互相等待而死結。
-    for project_id in ordered_removed:
+    for project_id in sorted(removed_projects | manager_project_ids):
         lock_project(session, project_id)
-    for project_id in ordered_removed:
+    for project_id in sorted(removed_projects):
         member = session.scalar(
             select(ProjectMember)
             .where(
@@ -606,6 +648,20 @@ def reactivate_user(
             # 全部還原，上面已擋）；Admin 在預覽看過清單才勾選，視同
             # 已確認交接，所以不再套一般移出的經理保護與原因（DOM-R67）。
             remove_project_member(session, member, protect_manager=False)
+    # 負責人裁定 2026-12-19（#1071）：專案已有其他啟用中經理時，原經理
+    # 以工程師回去；沒有則仍是經理。
+    demoted_projects: set[uuid.UUID] = set()
+    for project_id in sorted(manager_project_ids):
+        member = session.scalar(
+            select(ProjectMember)
+            .where(
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == user.id,
+            )
+            .with_for_update()
+        )
+        if member is not None and demote_restored_manager(session, member):
+            demoted_projects.add(project_id)
 
     selected_tasks = set(task_ids)
     cleared_tasks = available_tasks - selected_tasks
@@ -635,6 +691,7 @@ def reactivate_user(
             "is_active": True,
             "restored_project_ids": selected_projects,
             "removed_project_ids": removed_projects,
+            "demoted_project_ids": demoted_projects,
             "cleared_task_ids": cleared_tasks,
         },
     )

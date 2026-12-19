@@ -214,6 +214,8 @@ def test_reactivation_preview_is_read_only_and_choices_are_applied(
             "project_name": "恢復測試專案",
             "role_id": "engineer",
             "role_name": "專案工程師",
+            "restored_role_id": "engineer",
+            "restored_role_name": "專案工程師",
         }
     ]
     # 啟用前要看得到將恢復的管理權與擔任經理的專案數（裁定 9）。
@@ -246,3 +248,171 @@ def test_reactivation_preview_is_read_only_and_choices_are_applied(
     ]
     assert len(activation) == 1
     assert activation[0].after["removed_project_ids"] == [str(project.id)]
+
+
+def _project(session, operator, code):
+    project = Project(
+        project_code=code,
+        name=f"專案 {code}",
+        client_name="業主",
+        site_location="工地",
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(project)
+    session.flush()
+    return project
+
+
+def _member(session, operator, project, user, role):
+    session.add(
+        ProjectMember(
+            project_id=project.id,
+            user_id=user.id,
+            role=role,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+
+
+def test_reactivation_demotes_manager_only_when_another_manager_is_active(
+    session, operator
+):
+    """負責人裁定 2026-12-19（#1071）：有其他經理→工程師、沒有→維持
+    經理、原本不是經理→不變；預覽與稽核同步。
+    """
+    returning = create_root_user_with_company(session, "RESTORE-RET")
+    successor = create_root_user_with_company(session, "RESTORE-SUC")
+    taken = _project(session, operator, "RR-TAKEN")
+    vacant = _project(session, operator, "RR-VACANT")
+    plain = _project(session, operator, "RR-PLAIN")
+    _member(session, operator, taken, returning, "manager")
+    _member(session, operator, taken, successor, "manager")
+    _member(session, operator, vacant, returning, "manager")
+    _member(session, operator, plain, returning, "inspector")
+    session.commit()
+    set_is_active(session, returning, False)
+    session.commit()
+
+    preview = reactivation_preview(session, returning)
+    assert {
+        item["project_code"]: (
+            item["role_id"],
+            item["restored_role_id"],
+            item["restored_role_name"],
+        )
+        for item in preview["project_memberships"]
+    } == {
+        "RR-TAKEN": ("manager", "engineer", "專案工程師"),
+        "RR-VACANT": ("manager", "manager", "專案經理"),
+        "RR-PLAIN": ("inspector", "inspector", "專案查核人員"),
+    }
+    assert preview["manager_project_count"] == 2
+    summary = reactivation_preview(session, returning, summary_only=True)
+    assert summary["manager_project_count"] == 2
+    assert summary["manager_demoted_count"] == 1
+    # 摘要只有數量，不洩漏專案名稱或代碼。
+    assert "RR-" not in repr(summary)
+    assert "專案 RR" not in repr(summary)
+
+    reactivate_user(
+        session,
+        user_id=returning.id,
+        project_ids=[],
+        task_ids=[],
+        restore_all=True,
+    )
+    session.commit()
+
+    roles = {
+        row.project_id: row.role
+        for row in session.scalars(
+            select(ProjectMember).where(ProjectMember.user_id == returning.id)
+        )
+    }
+    assert roles == {
+        taken.id: "engineer",
+        vacant.id: "manager",
+        plain.id: "inspector",
+    }
+    # 接任的經理不受影響，已接任的專案不會有兩位經理。
+    assert (
+        session.scalar(
+            select(ProjectMember.role).where(
+                ProjectMember.user_id == successor.id
+            )
+        )
+        == "manager"
+    )
+    activation = [
+        event
+        for event in session.scalars(
+            select(AuditLog).where(AuditLog.entity_id == returning.id)
+        )
+        if event.event_type == "user.active_changed"
+        and event.after.get("is_active") is True
+    ]
+    assert len(activation) == 1
+    assert activation[0].after["demoted_project_ids"] == [str(taken.id)]
+    assert sorted(activation[0].after["restored_project_ids"]) == sorted(
+        str(project.id) for project in (taken, vacant, plain)
+    )
+    member_events = [
+        event
+        for event in session.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "project_member.roles_changed",
+                AuditLog.project_id == taken.id,
+            )
+        )
+        if event.before.get("user_id") == str(returning.id)
+    ]
+    assert [
+        (event.before["role"], event.after["role"]) for event in member_events
+    ] == [("manager", "engineer")]
+    assert not [
+        event
+        for event in session.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "project_member.roles_changed",
+                AuditLog.project_id.in_((vacant.id, plain.id)),
+            )
+        )
+        if event.before.get("user_id") == str(returning.id)
+    ]
+
+
+def test_reactivation_without_demotion_records_empty_demoted_list(
+    session, operator
+):
+    user = create_root_user_with_company(session, "RESTORE-EMPTY")
+    project = _project(session, operator, "RE-1")
+    _member(session, operator, project, user, "manager")
+    session.commit()
+    set_is_active(session, user, False)
+    session.commit()
+
+    reactivate_user(
+        session,
+        user_id=user.id,
+        project_ids=[project.id],
+        task_ids=[],
+    )
+    session.commit()
+
+    event = [
+        event
+        for event in session.scalars(
+            select(AuditLog).where(AuditLog.entity_id == user.id)
+        )
+        if event.event_type == "user.active_changed"
+        and event.after.get("is_active") is True
+    ][0]
+    assert event.after["demoted_project_ids"] == []
+    assert (
+        session.scalar(
+            select(ProjectMember.role).where(ProjectMember.user_id == user.id)
+        )
+        == "manager"
+    )

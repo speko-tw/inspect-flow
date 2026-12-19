@@ -1214,7 +1214,7 @@ register_audit_event(
 
 # Two-layer permission and project events (ALG-R25~ALG-R28, plan.md T6).
 # 刻意不標 project_scoped：停用或啟用牽動的專案不只一個
-# （restored_project_ids／removed_project_ids），沒有單一 project_id。
+# （restored／removed／demoted_project_ids），沒有單一 project_id。
 register_audit_event(
     "user.active_changed",
     entity_type="user",
@@ -1228,6 +1228,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     always_recorded=("is_active",),
@@ -1239,6 +1240,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     allow_system_event=True,

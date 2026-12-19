@@ -379,3 +379,34 @@ it('只換照片檔（雜湊與大小）時顯示「已更換照片檔案」', (
   expect(screen.getByText('已更換照片檔案。')).toBeVisible()
   expect(screen.queryByText('aaa')).toBeNull()
 })
+
+it('重新啟用時降為工程師的專案以專案名稱列出，沒有降級就不列', () => {
+  const { unmount } = render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="user.active_changed"
+      before={{ is_active: false }}
+      after={{
+        is_active: true,
+        restored_project_ids: ['known-project'],
+        demoted_project_ids: ['known-project', 'unknown-project'],
+      }}
+    />,
+  )
+  const row = screen.getByRole('row', { name: /回去後改為工程師的專案/ })
+  expect(row).toHaveTextContent('辦公大樓')
+  expect(row).not.toHaveTextContent('known-project')
+  unmount()
+
+  render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="user.active_changed"
+      before={{ is_active: false }}
+      after={{ is_active: true, demoted_project_ids: [] }}
+    />,
+  )
+  expect(
+    screen.queryByRole('row', { name: /回去後改為工程師的專案/ }),
+  ).toBeNull()
+})

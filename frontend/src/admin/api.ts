@@ -92,6 +92,9 @@ export interface RestorePreview extends RestorePreviewRights {
     project_name: string
     role_id: string | null
     role_name?: string | null
+    /** 回去後的角色：原為經理但專案已有其他經理時是工程師（#1071）。 */
+    restored_role_id?: string | null
+    restored_role_name?: string | null
   }>
   tasks: Array<{
     task_id: string
@@ -110,6 +113,8 @@ export interface RestorePreviewSummary extends RestorePreviewRights {
   username: string
   project_count: number
   task_count: number
+  /** 其中回去後由經理改為工程師的專案數（已有其他經理）；不含名稱。 */
+  manager_demoted_count?: number
   role_summary: Array<{
     role_id: string | null
     role_name: string | null

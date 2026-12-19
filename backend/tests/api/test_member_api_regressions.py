@@ -509,6 +509,91 @@ def test_reactivation_preview_counts_manager_projects(perm_world):
         (item["project_id"], item["role_id"], item["role_name"])
         for item in body["project_memberships"]
     ] == [(str(perm_world.project.id), "manager", "專案經理")]
+    # manager2 仍是啟用中的經理：回去後的角色是工程師（#1071 裁定）。
+    assert [
+        (item["restored_role_id"], item["restored_role_name"])
+        for item in body["project_memberships"]
+    ] == [("engineer", "專案工程師")]
+
+
+def test_admin_restore_demotes_manager_when_another_manager_is_active(
+    perm_world,
+):
+    """專案已有其他啟用中經理：還原後以工程師回去並寫稽核（#1071）。"""
+    manager = perm_world.user("manager")
+    manager.is_active = False
+    perm_world.db.commit()
+    project_id = str(perm_world.project.id)
+    restored = perm_world.client("admin").post(
+        f"/api/v1/users/{manager.id}:reactivate",
+        json={"restore": {"project_ids": [project_id], "task_ids": []}},
+    )
+    assert restored.status_code == 200, restored.text
+    perm_world.db.expire_all()
+    member = perm_world.db.scalar(
+        select(ProjectMember).where(ProjectMember.user_id == manager.id)
+    )
+    assert member is not None and member.role == "engineer"
+    # 另一位經理不受影響，專案仍有經理。
+    other = perm_world.db.scalar(
+        select(ProjectMember).where(
+            ProjectMember.user_id == perm_world.user("manager2").id
+        )
+    )
+    assert other is not None and other.role == "manager"
+    active = perm_world.db.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "user.active_changed",
+            AuditLog.entity_id == manager.id,
+        )
+    ).all()
+    assert [event.after["demoted_project_ids"] for event in active] == [
+        [project_id]
+    ]
+    changed = perm_world.db.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "project_member.roles_changed",
+            AuditLog.entity_id == member.id,
+        )
+    ).all()
+    assert [(e.before["role"], e.after["role"]) for e in changed][-1] == (
+        "manager",
+        "engineer",
+    )
+
+
+def test_reactivation_keeps_manager_when_no_other_manager(perm_world):
+    """沒有其他啟用中經理時，Admin 還原的經理仍是經理，不寫降級稽核。"""
+    manager = perm_world.user("manager")
+    for name in ("manager", "manager2", "cross_and_manager"):
+        perm_world.user(name).is_active = False
+    perm_world.db.commit()
+    admin = perm_world.client("admin")
+    preview = admin.get(f"/api/v1/users/{manager.id}/reactivation-preview")
+    assert preview.status_code == 200, preview.text
+    assert [
+        item["restored_role_id"]
+        for item in preview.json()["project_memberships"]
+    ] == ["manager"]
+    people = perm_world.client("people_mgr").get(
+        f"/api/v1/users/{manager.id}/reactivation-preview"
+    )
+    assert people.json()["manager_demoted_count"] == 0
+    restored = admin.post(
+        f"/api/v1/users/{manager.id}:reactivate",
+        json={
+            "restore": {
+                "project_ids": [str(perm_world.project.id)],
+                "task_ids": [],
+            }
+        },
+    )
+    assert restored.status_code == 200, restored.text
+    perm_world.db.expire_all()
+    kept = perm_world.db.scalar(
+        select(ProjectMember).where(ProjectMember.user_id == manager.id)
+    )
+    assert kept is not None and kept.role == "manager"
 
 
 def test_people_manager_preview_is_counts_only(perm_world):
@@ -526,11 +611,14 @@ def test_people_manager_preview_is_counts_only(perm_world):
         "management_rights",
         "is_admin",
         "manager_project_count",
+        "manager_demoted_count",
         "project_count",
         "role_summary",
         "task_count",
     }
     assert body["manager_project_count"] == 1
+    # manager2 仍在任，所以回去後改為工程師；只給數量（#1071 裁定）。
+    assert body["manager_demoted_count"] == 1
     assert body["project_count"] == 1
     assert body["role_summary"] == [
         {"role_id": "manager", "role_name": "專案經理", "count": 1}
@@ -559,7 +647,8 @@ def test_people_manager_preview_is_counts_only(perm_world):
     kept = perm_world.db.scalar(
         select(ProjectMember).where(ProjectMember.user_id == manager.id)
     )
-    assert kept is not None and kept.role == "manager"
+    # 專案已有另一位啟用中經理（manager2），所以以工程師回去。
+    assert kept is not None and kept.role == "engineer"
 
 
 def test_people_manager_restore_none_removes_memberships(perm_world):

@@ -432,6 +432,28 @@ def remove_project_member(
     )
 
 
+def demote_restored_manager(session: Session, member: ProjectMember) -> bool:
+    """帳號重新啟用時，專案已有其他經理就把原經理降為工程師（DOM-R67）。
+
+    由 ``reactivate_user`` 在專案鎖內呼叫；原本不是經理、或專案沒有
+    「其他」啟用中經理時不動，回傳是否降級。不套一般降級的原因與
+    最後經理保護：這是負責人裁定的自動規則，不是操作者降級經理。
+    """
+    if member.role != _MANAGER:
+        return False
+    others = _active_manager_ids(session, member.project_id) - {member.user_id}
+    if not others:
+        return False
+    operator = get_current_operator(session)
+    member.role = ProjectRole.ENGINEER.value
+    member.updated_by = operator.id
+    session.flush()
+    _record_roles_changed(
+        session, member, before_role=_MANAGER, after_role=member.role
+    )
+    return True
+
+
 def transfer_project_manager(
     session: Session,
     *,
@@ -626,6 +648,7 @@ __all__ = [
     "add_project_member",
     "assign_project_manager",
     "check_role",
+    "demote_restored_manager",
     "list_project_members",
     "lock_project",
     "remove_project_member",

@@ -727,6 +727,125 @@ describe('UsersPage 帳號詳情', () => {
     })
   })
 
+  describe('重新啟用預覽顯示回去後的角色（#1071 裁定）', () => {
+    const rights = { people: false, all_projects: false, templates: false }
+
+    it('人員管理者摘要只顯示已有其他經理的專案數，不含專案名稱', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 2,
+          manager_demoted_count: 1,
+          project_memberships: undefined,
+          tasks: undefined,
+          project_count: 2,
+          task_count: 0,
+          role_summary: [
+            { role_id: 'manager', role_name: '專案經理', count: 2 },
+          ],
+        } as unknown as Partial<RestorePreview>,
+      })
+      renderUsers({
+        detailUserId: inactive.id,
+        viewer: {
+          ...currentUser,
+          id: 'manager-1',
+          is_admin: false,
+          management_rights: { ...rights, people: true },
+        },
+      })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      expect(
+        await screen.findByText('其中 1 個專案已有其他經理，回去後改為工程師'),
+      ).toBeVisible()
+      // 原規則不變：擔任經理的人仍只能全部還原。
+      expect(screen.getByLabelText(/全部不還原/)).toBeDisabled()
+    })
+
+    it('沒有專案要降級時摘要不顯示這一句', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 1,
+          manager_demoted_count: 0,
+          project_memberships: undefined,
+          tasks: undefined,
+          project_count: 1,
+          task_count: 0,
+          role_summary: [
+            { role_id: 'manager', role_name: '專案經理', count: 1 },
+          ],
+        } as unknown as Partial<RestorePreview>,
+      })
+      renderUsers({
+        detailUserId: inactive.id,
+        viewer: {
+          ...currentUser,
+          id: 'manager-1',
+          is_admin: false,
+          management_rights: { ...rights, people: true },
+        },
+      })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：1')
+      expect(screen.queryByText(/已有其他經理/)).toBeNull()
+    })
+
+    it('Admin 逐項清單在每個專案旁寫出回去後的角色', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 2,
+          project_memberships: [
+            {
+              project_id: 'p1',
+              project_code: 'P-1',
+              project_name: '已有接任經理',
+              role_id: 'manager',
+              role_name: '專案經理',
+              restored_role_id: 'engineer',
+              restored_role_name: '專案工程師',
+            },
+            {
+              project_id: 'p2',
+              project_code: 'P-2',
+              project_name: '無人接任',
+              role_id: 'manager',
+              role_name: '專案經理',
+              restored_role_id: 'manager',
+              restored_role_name: '專案經理',
+            },
+          ],
+          tasks: [],
+        },
+      })
+      renderUsers({ detailUserId: inactive.id })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      const demoted = await screen.findByLabelText(/P-1／已有接任經理/)
+      expect(demoted.closest('label')).toHaveTextContent(
+        '回去後的角色：專案工程師（已有其他專案經理）',
+      )
+      const kept = screen.getByLabelText(/P-2／無人接任/)
+      expect(kept.closest('label')).toHaveTextContent('回去後的角色：專案經理')
+      expect(kept.closest('label')).not.toHaveTextContent('已有其他專案經理')
+    })
+  })
+
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {
     const systemAdmin = {
       ...regularUser,

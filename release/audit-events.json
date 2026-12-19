@@ -3,12 +3,13 @@
     {
       "event_type": "user.active_changed",
       "entity_type": "user",
-      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、被清空建議指派的任務。",
+      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、因專案已有其他經理而降為工程師的專案、被清空建議指派的任務。",
       "fields": [
         "after.is_active",
         "after.reason",
         "after.restored_project_ids",
         "after.removed_project_ids",
+        "after.demoted_project_ids",
         "after.cleared_task_ids"
       ],
       "conditions": []

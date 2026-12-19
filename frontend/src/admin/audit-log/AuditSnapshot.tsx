@@ -13,6 +13,7 @@ const FIELD_LABELS: Record<string, string> = {
   assigned_by: '指定者',
   was_member: '原本已是成員',
   previous_role: '原本的角色',
+  demoted_project_ids: '回去後改為工程師的專案',
   name: '名稱',
   title: '名稱',
   username: '帳號名稱',
@@ -167,6 +168,15 @@ function readable(
   lookup: Lookup,
   eventType?: string,
 ): string | null {
+  // 重新啟用時因專案已有其他經理而降為工程師的專案；沒有時整欄不列，
+  // 不要每次重新啟用都顯示「未設定 → 無」。
+  if (field === 'demoted_project_ids') {
+    if (!Array.isArray(value) || value.length === 0) return null
+    const names = value
+      .map((id) => (typeof id === 'string' ? lookup.projectName(id) : null))
+      .filter((name): name is string => Boolean(name))
+    return names.length ? names.join('、') : null
+  }
   if (value == null) return field.endsWith('_id') ? null : '未設定'
   if (field === 'inspection_points') {
     const items = Array.isArray(value) ? value : record(value).items

@@ -294,7 +294,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `user.email_changed` | 帳號管理 API 修改 `User.email` 且新舊值不同 | `user` | `email` | `email` |
 | `user.created` | 帳號管理 API 成功建立帳號；只記錄必要識別資訊，不記錄密碼或聯絡方式 | `user` | 空值 | `username`、`name_zh`、`email`、`auth_source` |
 | `user.company_changed` | `User.company_id` 改變：換公司、連結公司、解除連結（DOM-R47）；因此被清空的工號、部門、地點一併記下（ALG-R20） | `user` | `company_id`、`employee_no`、`department`、`location` | 同左 |
-| `user.active_changed` | User.is_active 實際變更：停用／啟用；公司停用時選中的人員逐人記錄。重新啟用依當前固定角色與成員關係恢復，不提供舊模組／委派恢復清單；無專案或舊到期日不自動停用 | `user` | `is_active` | `is_active`；重新啟用時另記 `restored_project_ids`（保留成員身分的專案）、`removed_project_ids`（被移出的專案）與 `cleared_task_ids`（被清空建議指派的任務），集合排序後保存，不清除未授權的歷史事實 |
+| `user.active_changed` | User.is_active 實際變更：停用／啟用；公司停用時選中的人員逐人記錄。重新啟用依當前固定角色與成員關係恢復，不提供舊模組／委派恢復清單；無專案或舊到期日不自動停用 | `user` | `is_active` | `is_active`；重新啟用時另記 `restored_project_ids`（保留成員身分的專案）、`removed_project_ids`（被移出的專案）、`demoted_project_ids`（原為經理、因專案已有其他啟用中經理而以工程師回去的專案；該專案另寫一筆 `project_member.roles_changed`，負責人裁定 2026-12-19，#1071）與 `cleared_task_ids`（被清空建議指派的任務），集合排序後保存，不清除未授權的歷史事實 |
 
 - 值用 `username` 存放的小寫（DOM-R45）；`company_id` 沒有公司時是空值；欄位沒有值時記空值，不省略。
 - 本系統人員一律依姓名、公司與固定角色／管理權處理；外部身分同步的資料覆蓋仍依ALG-R13記錄，與已移除的內外部授權分類不同。
