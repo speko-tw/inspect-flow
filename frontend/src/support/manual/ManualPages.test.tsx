@@ -16,6 +16,7 @@ import {
 import App from '../../App'
 import { resetSessionMemory } from '../../auth/sessionMemory'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { preloadLazyRoutes } from '../../testing/preloadRoutes'
 import { stubSupportBackend } from '../../testing/supportBackend'
 import { getContent } from './content'
@@ -138,8 +139,8 @@ describe('手冊文章版型（SUP-R23）', () => {
       level: 1,
       name: '登入與第一次改密碼',
     })
-    // 進文章後焦點在標題。
-    expect(title).toHaveFocus()
+    // 進文章後焦點在標題（焦點在 effect 交接，要等待）。
+    await waitForFocus(title)
     expect(
       screen.getByText('第一次登入：設定自己的新密碼', { selector: 'h2' }),
     ).toBeVisible()
@@ -421,7 +422,7 @@ describe('SUP-AC20：搜尋', () => {
       level: 1,
       name: '我忘記密碼了，怎麼辦？',
     })
-    expect(title).toHaveFocus()
+    await waitForFocus(title)
     expect(screen.queryByRole('searchbox')).toBeNull()
     const back = screen.getByRole('link', { name: /回到搜尋結果「密碼」/ })
     expect(back).toHaveAttribute('href', '/support/manual')
@@ -720,13 +721,13 @@ describe('本頁目錄目前段落（SUP-R45）', () => {
     const scroll = vi.fn()
     target.scrollIntoView = scroll
     fireEvent.click(link)
-    expect(target).toHaveFocus()
+    await waitForFocus(target)
     expect(target).toHaveAttribute('tabindex', '-1')
     expect(scroll).toHaveBeenCalledWith({ block: 'start' })
     // 重複點同一錨點也要重新移焦與捲動。
     link.focus()
     fireEvent.click(link)
-    expect(target).toHaveFocus()
+    await waitForFocus(target)
     expect(scroll).toHaveBeenCalledTimes(2)
   })
 })
