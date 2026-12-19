@@ -17,6 +17,7 @@ from app.services.project_members import (
     LastProjectManagerError,
     ManagerAlreadyAssignedError,
     ManagerChangeReasonRequiredError,
+    ManagerChangeReasonTooLongError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
     SelfCreatedAccountAssignmentError,
@@ -318,6 +319,53 @@ class TestRemove:
             )
         session.rollback()
         assert session.get(ProjectMember, boss.id) is not None
+
+    def test_reason_over_500_characters_is_too_long_not_missing(
+        self, session, operator, world
+    ):
+        """Service 層自己擋：501 字是「過長」，與「沒填」是不同例外，
+        API 才能對應 field.too_long 與 field.required（DOM-R67）。
+        """
+        project, people = world
+        add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["boss"].id,
+            role="manager",
+        )
+        second = add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["other"].id,
+            role="manager",
+        )
+        session.commit()
+        too_long = "因" * 501
+        with pytest.raises(ManagerChangeReasonTooLongError):
+            set_project_member_role(
+                session,
+                second,
+                "engineer",
+                actor_user_id=operator.id,
+                reason=too_long,
+            )
+        session.rollback()
+        with pytest.raises(ManagerChangeReasonTooLongError):
+            remove_project_member(
+                session, second, actor_user_id=operator.id, reason=too_long
+            )
+        session.rollback()
+        # 被拒後資料不變；剛好 500 字仍可通過。
+        assert session.get(ProjectMember, second.id).role == "manager"
+        set_project_member_role(
+            session,
+            second,
+            "engineer",
+            actor_user_id=operator.id,
+            reason="因" * 500,
+        )
+        session.commit()
+        assert session.get(ProjectMember, second.id).role == "engineer"
 
 
 class TestTransfer:

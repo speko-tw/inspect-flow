@@ -612,7 +612,11 @@ def list_manager_candidates(
     limit: int = Query(
         default=_CANDIDATE_PAGE_SIZE, ge=1, le=_CANDIDATE_PAGE_SIZE
     ),
-    q: str | None = Query(default=None, max_length=128),
+    q: str | None = Query(
+        default=None,
+        max_length=128,
+        description="關鍵字，必填；去頭尾空白後至少 2 字，最多 128 字。",
+    ),
     db: Session = Depends(get_db, scope="function"),  # noqa
     _user: User = _ALL_PROJECTS_ACCESS,
 ) -> MemberCandidateListResponse:
@@ -830,7 +834,11 @@ def list_member_candidates(
     limit: int = Query(
         default=_CANDIDATE_PAGE_SIZE, ge=1, le=_CANDIDATE_PAGE_SIZE
     ),
-    q: str | None = Query(default=None, max_length=128),
+    q: str | None = Query(
+        default=None,
+        max_length=128,
+        description="關鍵字，必填；去頭尾空白後至少 2 字，最多 128 字。",
+    ),
     db: Session = Depends(get_db, scope="function"),  # noqa
     user: User = _PROJECT_MEMBER_ACCESS,
 ) -> MemberCandidateListResponse:

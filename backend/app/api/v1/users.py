@@ -290,7 +290,7 @@ class RestoreSelection(BaseModel):
     task_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_BATCH_ITEMS
     )
-    # 全部還原（DOM-R67、DOM-AC108）：人員管理者只看得到數量、不能逐項
+    # 全部還原（ADM-R33、ADM-AC82）：人員管理者只看得到數量、不能逐項
     # 勾選，只能全部還原或全部不還原（對經理則只能全部還原）；Admin 兩種
     # 方式都可以，但不得同時給 restore_all 與逐項識別碼。
     restore_all: bool = False
@@ -427,7 +427,9 @@ def _resolve_restore(
 
     Admin 可逐項勾選或全部還原，但不得兩者同時給；人員管理者看不到
     專案與任務名稱，只能「全部還原」或「全部不還原」，帶任何識別碼回
-    422。「全部還原」交給 Service 在鎖定目標後展開，這裡不先算清單。
+    422；對在任一專案擔任經理的人只能全部還原（不還原等於移出經理，
+    只有 Admin 能處理，由 Service 判斷）。「全部還原」交給 Service 在
+    鎖定目標後展開，這裡不先算清單。
     """
     has_ids = bool(selection.project_ids or selection.task_ids)
     if selection.restore_all and has_ids:

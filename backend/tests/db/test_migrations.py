@@ -1694,7 +1694,7 @@ def test_fixed_role_migration_keeps_legacy_rows_in_both_directions(db_url):
     cfg = _alembic_config()
     command.upgrade(cfg, "d51f2a7b9c04")
     engine = create_engine_from_settings(db_url)
-    ids = _seed_legacy_membership(engine)
+    _seed_legacy_membership(engine)
     before = _legacy_counts(engine)
     assert before == {
         "project_members": 1,
@@ -1740,7 +1740,6 @@ def test_fixed_role_migration_keeps_legacy_rows_in_both_directions(db_url):
                 connection.execute(text("PRAGMA foreign_key_check")).all()
                 == []
             )
-    assert ids["member"]
     engine.dispose()
     command.upgrade(cfg, "head")
 

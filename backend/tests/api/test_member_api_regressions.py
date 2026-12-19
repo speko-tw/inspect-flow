@@ -149,8 +149,11 @@ def test_candidate_search_paging_and_cross_company_rules(perm_world):
     assert found.status_code == 200
     assert str(other_company.id) in {i["id"] for i in found.json()["items"]}
     # 一頁最多 20 筆；超過 20 回 422（intents 07、ADM-R34）。
-    too_many = client.get(url, params={"limit": 21})
+    # 帶 q 才能證明 422 是 limit 超限造成，而不是缺 q 湊巧失敗。
+    too_many = client.get(url, params={"q": "pa", "limit": 21})
     assert too_many.status_code == 422
+    # 缺 q 的 422 會指到 /q；limit 是 query 參數驗證，沒有欄位指標。
+    assert too_many.json() == {"error": {"code": "request.validation_failed"}}
     seen: list[str] = []
     cursor = None
     while True:
@@ -228,6 +231,8 @@ def test_batch_roles_cap_and_inactive_member_roll_back_the_whole_batch(
             ]
         },
     )
+    assert at_cap.status_code == 422
+    assert at_cap.json()["error"].get("details") != error["details"]
     assert at_cap.json()["error"].get("fields") != error["fields"]
     viewer = perm_world.user("viewer")
     inspector = perm_world.user("inspector")
