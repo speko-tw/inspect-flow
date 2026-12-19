@@ -498,5 +498,14 @@ export function managementErrorMessage(error: unknown): string {
   ) {
     return batchLimitMessage
   }
+  // 恢復選擇被拒時，後端 details 是白話原因（例如「此人是專案經理，移出
+  // 經理須由系統管理員處理」）；有就顯示，沒有才用通用的「項目已變動」。
+  if (
+    error instanceof ManagementApiError &&
+    error.code === 'user.restore_selection_invalid'
+  ) {
+    const reasons = errorDetailStrings(error.details)
+    if (reasons.length) return reasons.join('；')
+  }
   return httpErrorMessage(error, { codes: ERROR_MESSAGES })
 }

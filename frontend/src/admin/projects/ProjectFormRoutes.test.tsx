@@ -85,14 +85,17 @@ describe('dedicated project create route integration', () => {
     api.createProject.mockResolvedValue(createdProject)
     api.getProject.mockResolvedValue(createdProject)
     api.getWorkflowSummary.mockResolvedValue(workflowSummary)
-    api.searchManagerCandidates.mockResolvedValue([
-      {
-        id: 'user-1',
-        username: 'demo',
-        name_zh: '示範使用者',
-        company_name: null,
-      },
-    ])
+    api.searchManagerCandidates.mockResolvedValue({
+      items: [
+        {
+          id: 'user-1',
+          username: 'demo',
+          name_zh: '示範使用者',
+          company_name: null,
+        },
+      ],
+      hasMore: false,
+    })
     api.listCompanyRoles.mockResolvedValue([
       {
         value: 'contractor',

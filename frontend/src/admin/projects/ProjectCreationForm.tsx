@@ -24,7 +24,10 @@ import {
   type Project,
   type ProjectInput,
 } from './api'
-import { useCandidateSearch } from './useCandidateSearch'
+import {
+  CANDIDATE_TRUNCATED_HINT,
+  useCandidateSearch,
+} from './useCandidateSearch'
 
 // 表單草稿：日期與專案經理人選用字串保存（輸入框的值）。送出時日期
 // 轉成 null；專案經理必選（DOM-R65）。
@@ -383,6 +386,10 @@ export function ProjectCreationForm({
               <input
                 aria-label="搜尋人員"
                 onChange={(event) => search.setQuery(event.target.value)}
+                // 在搜尋框按 Enter 是要搜尋，不是送出整張新增專案表單。
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault()
+                }}
                 placeholder="輸入至少 2 個字搜尋帳號或姓名"
                 type="search"
                 value={search.query}
@@ -396,7 +403,9 @@ export function ProjectCreationForm({
                       ? '輸入至少 2 個字後顯示符合的人員。'
                       : search.candidates.length === 0
                         ? '沒有符合的人員。'
-                        : ''}
+                        : search.hasMore
+                          ? CANDIDATE_TRUNCATED_HINT
+                          : ''}
               </p>
               <select
                 {...control}

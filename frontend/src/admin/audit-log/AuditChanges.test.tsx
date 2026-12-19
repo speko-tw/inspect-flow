@@ -203,19 +203,28 @@ it('指定經理：指定者顯示姓名、原本的角色換白話，查不到�
   expect(screen.queryByText('指定者')).toBeNull()
 })
 
-it('Admin 降級或移出經理的原因是自由文字，原樣顯示；拒絕代碼仍轉白話', () => {
+it('Admin 降級、移出或移交經理的原因是自由文字，原樣顯示；拒絕代碼仍轉白話', () => {
+  for (const eventType of [
+    'project_member.roles_changed',
+    'project_member.removed',
+    'project.manager_transferred',
+  ]) {
+    const { unmount } = render(
+      <AuditChanges
+        eventType={eventType}
+        lookup={lookup}
+        before={{ role: 'manager' }}
+        after={{ role: 'engineer', reason: '專案改由工程師負責' }}
+      />,
+    )
+    expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
+      '專案改由工程師負責',
+    )
+    unmount()
+  }
   render(
     <AuditChanges
-      lookup={lookup}
-      before={{ role: 'manager' }}
-      after={{ role: 'engineer', reason: '專案改由工程師負責' }}
-    />,
-  )
-  expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
-    '專案改由工程師負責',
-  )
-  render(
-    <AuditChanges
+      eventType="project_member.roles_changed"
       lookup={lookup}
       before={{}}
       after={{ reason: 'manager_protected' }}
@@ -224,4 +233,27 @@ it('Admin 降級或移出經理的原因是自由文字，原樣顯示；拒絕�
   expect(
     screen.getAllByText('專案經理不能降級或移出', { exact: false }).length,
   ).toBeGreaterThan(0)
+})
+
+it('其他事件的 reason 是內部代碼，不認得就隱藏，不放行自由文字', () => {
+  render(
+    <AuditChanges
+      eventType="evidence.office_version_edited"
+      lookup={lookup}
+      before={{ reason: null }}
+      after={{ reason: 'label_rule_change' }}
+    />,
+  )
+  expect(screen.queryByText('label_rule_change')).toBeNull()
+})
+
+it('沒帶事件類型時，不認得的 reason 一律隱藏', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{}}
+      after={{ reason: '專案改由工程師負責' }}
+    />,
+  )
+  expect(screen.queryByText('專案改由工程師負責')).toBeNull()
 })

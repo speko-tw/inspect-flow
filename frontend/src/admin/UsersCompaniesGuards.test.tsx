@@ -102,6 +102,7 @@ function stubBackend(
     fail?: (call: Call) => boolean
     failureCode?: string
     failureStatus?: number
+    failureDetails?: unknown
     users?: User[]
     usersByQuery?: Record<string, User[]>
     usersByCursor?: Record<string, User[]>
@@ -156,7 +157,14 @@ function stubBackend(
       if (gate) await gate.promise
       if (options.fail?.(call)) {
         return Response.json(
-          { error: { code: options.failureCode ?? 'x' } },
+          {
+            error: {
+              code: options.failureCode ?? 'x',
+              ...(options.failureDetails === undefined
+                ? {}
+                : { details: options.failureDetails }),
+            },
+          },
           { status: options.failureStatus ?? 500 },
         )
       }
@@ -600,6 +608,101 @@ describe('UsersPage 帳號詳情', () => {
     ).toBe(false)
     expect(activeBackend.count('GET', /participating-projects$/)).toBe(0)
     expect(activeBackend.count('GET', /reactivation-preview$/)).toBe(0)
+  })
+
+  describe('人員管理者重新啟用擔任經理的人', () => {
+    const peopleManager = {
+      ...currentUser,
+      id: 'manager-1',
+      is_admin: false,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    const summary = (managerCount: number) =>
+      ({
+        management_rights: {
+          people: false,
+          all_projects: false,
+          templates: false,
+        },
+        is_admin: false,
+        manager_project_count: managerCount,
+        project_memberships: undefined,
+        tasks: undefined,
+        project_count: 2,
+        task_count: 0,
+        role_summary: [
+          { role_id: 'engineer', role_name: '專案工程師', count: 2 },
+        ],
+      }) as unknown as Partial<RestorePreview>
+
+    it('預設全部還原，「全部不還原」停用並說明原因', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      const backend = stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(1),
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：1')
+      expect(screen.getByLabelText('全部還原')).toBeChecked()
+      expect(screen.getByLabelText(/全部不還原/)).toBeDisabled()
+      expect(
+        screen.getByText(/此人是專案經理，移出經理須由系統管理員處理/),
+      ).toBeVisible()
+      // 不必動任何選項，直接確認就是全部還原。
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      await waitFor(() =>
+        expect(backend.count('POST', /:reactivate$/)).toBe(1),
+      )
+      const sent = backend.calls.find((call) => /:reactivate$/.test(call.path))
+      expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+        restore: { project_ids: [], task_ids: [], restore_all: true },
+      })
+    })
+
+    it('不是經理的人仍預設全部不還原，兩個選項都可選', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      expect(screen.getByLabelText(/全部不還原/)).toBeChecked()
+      expect(screen.getByLabelText(/全部不還原/)).toBeEnabled()
+      expect(screen.queryByText(/移出經理須由系統管理員處理/)).toBeNull()
+    })
+
+    it('後端回 422 時顯示白話原因，而不是通用的「項目已變動」', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+        fail: (call) => /:reactivate$/.test(call.path),
+        failureStatus: 422,
+        failureCode: 'user.restore_selection_invalid',
+        failureDetails: ['此人是專案經理，移出經理須由系統管理員處理'],
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      expect(
+        await screen.findByText('此人是專案經理，移出經理須由系統管理員處理'),
+      ).toBeVisible()
+      expect(screen.queryByText('恢復項目已變動，請重新載入預覽。')).toBeNull()
+    })
   })
 
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {

@@ -521,7 +521,15 @@ export default function UsersPage({
         .then((data) => {
           if (!active) return
           setActionPreview(data)
-          setRestoreSelection({ project_ids: [], task_ids: [] })
+          // 擔任經理的人不能被人員管理者移出經理（裁定 2、9），預設就是
+          // 全部還原，避免一送出就被後端 422 退回。
+          setRestoreSelection({
+            project_ids: [],
+            task_ids: [],
+            ...(managerRestoreLocked(pendingAction.user, data)
+              ? { restore_all: true }
+              : {}),
+          })
         })
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
@@ -1138,6 +1146,10 @@ export default function UsersPage({
                             }
                             selection={restoreSelection}
                             onChange={setRestoreSelection}
+                            restoreAllOnly={managerRestoreLocked(
+                              pendingAction.user,
+                              actionPreview,
+                            )}
                           />
                         )}
                       {pendingAction.kind === 'activate' &&
@@ -1733,6 +1745,21 @@ function companyLabel(user: User, companies: Company[]): string {
   return user.department ? `${name}／${user.department}` : name
 }
 
+/**
+ * 人員管理者重新啟用「擔任經理的人」時只能全部還原：不還原等於把這個人
+ * 移出經理職位，而移出經理只有 Admin 能處理（裁定 2、9）。
+ */
+function managerRestoreLocked(
+  user: User,
+  preview: RestorePreview | RestorePreviewSummary,
+): boolean {
+  return (
+    'role_summary' in preview &&
+    !user.is_admin &&
+    (preview.manager_project_count ?? 0) > 0
+  )
+}
+
 /** 將恢復的管理權、角色與經理數的白話說明（裁定 9）。 */
 function RestoreImpact({
   preview,
@@ -1764,11 +1791,14 @@ function RestoreSummaryChoice({
   name,
   selection,
   onChange,
+  restoreAllOnly = false,
 }: {
   preview: RestorePreviewSummary
   name: string
   selection: RestorePreviewSelection
   onChange: (value: RestorePreviewSelection) => void
+  /** 此人擔任經理：「全部不還原」停用，只能全部還原。 */
+  restoreAllOnly?: boolean
 }) {
   return (
     <fieldset>
@@ -1788,6 +1818,7 @@ function RestoreSummaryChoice({
       <label>
         <input
           checked={selection.restore_all !== true}
+          disabled={restoreAllOnly}
           name="restore-mode"
           onChange={() =>
             onChange({ project_ids: [], task_ids: [], restore_all: false })
@@ -1795,6 +1826,9 @@ function RestoreSummaryChoice({
           type="radio"
         />
         全部不還原（移出所有專案）
+        {restoreAllOnly && (
+          <span> 此人是專案經理，移出經理須由系統管理員處理</span>
+        )}
       </label>
       <label>
         <input

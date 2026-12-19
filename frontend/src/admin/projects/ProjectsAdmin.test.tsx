@@ -275,6 +275,7 @@ function projectFetch({
   members = [] as ProjectMember[],
   rolePages = [[roleA, roleB]] as Role[][],
   candidates,
+  candidatesNextCursor = null,
   office = false,
   failWith,
   viewerPermissions,
@@ -283,6 +284,8 @@ function projectFetch({
   members?: ProjectMember[]
   rolePages?: Role[][]
   candidates?: MemberCandidate[]
+  /** 候選搜尋還有下一頁時的游標（只取第一頁，畫面要提示縮小範圍）。 */
+  candidatesNextCursor?: string | null
   /** 內業（非管理者、有 project_member.manage）：全域 API 一律 403。 */
   office?: boolean
   failWith?: {
@@ -515,7 +518,7 @@ function projectFetch({
               name_zh: user.name_zh,
               company_name: null,
             }))
-        return Response.json({ items, next_cursor: null })
+        return Response.json({ items, next_cursor: candidatesNextCursor })
       }
       if (/\/projects\/[^/]+\/assignable-roles$/.test(parsed.pathname)) {
         const cursor = parsed.searchParams.get('cursor')
@@ -3090,6 +3093,8 @@ describe('admin project members', () => {
     expect(
       await within(confirm).findByText('降級或移出專案經理須填寫原因。'),
     ).toBeVisible()
+    // 漏填原因時，焦點回到原因欄，不讓使用者自己找。
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
     expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
 
     fireEvent.change(within(confirm).getByLabelText(/移出原因/), {
@@ -3104,6 +3109,63 @@ describe('admin project members', () => {
       'http://localhost',
     )
     expect(url.searchParams.get('reason')).toBe('專案改由新經理負責')
+  })
+
+  it('shows a server-side /reason field error on the remove form and focuses it', async () => {
+    projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+      failWith: {
+        match: /\/members\//,
+        method: 'DELETE',
+        code: 'request.validation_failed',
+        status: 422,
+        fields: [{ path: '/reason', code: 'field.too_long' }],
+      },
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    const confirm = screen.getByRole('group', { name: '移出確認' })
+    fireEvent.change(within(confirm).getByLabelText(/移出原因/), {
+      target: { value: '專案改由新經理負責' },
+    })
+    fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
+    expect(
+      await within(confirm).findByText('原因請在 500 字以內。'),
+    ).toBeVisible()
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('shows a server-side /reason field error on the demote form and focuses it', async () => {
+    projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+      failWith: {
+        match: /\/roles$/,
+        method: 'PUT',
+        code: 'request.validation_failed',
+        status: 422,
+        fields: [{ path: '/reason', code: 'field.required' }],
+      },
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    await screen.findByLabelText('審核者')
+    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.change(screen.getByLabelText(/降級原因/), {
+      target: { value: '轉由工程師負責' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
+    expect(
+      await screen.findByText('降級或移出專案經理須填寫原因。'),
+    ).toBeVisible()
+    expect(screen.getByLabelText(/降級原因/)).toHaveFocus()
   })
 
   it('requires an Admin to give a reason before demoting a manager', async () => {
@@ -3439,6 +3501,31 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
       '執行查核（拍照、填結果、更正）。',
     )
+  })
+
+  it('does not submit the add form when Enter is pressed in the search box', async () => {
+    const fetchMock = projectFetch({ members: [memberAnna] })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+    await openMemberAddForm()
+    const input = await screen.findByLabelText('搜尋成員')
+    // fireEvent 回傳 false 代表預設動作（隱含送出表單）被取消。
+    expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })).toBe(
+      false,
+    )
+    expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
+  })
+
+  it('tells the user to narrow the search when only the first page is listed', async () => {
+    projectFetch({ members: [], candidatesNextCursor: 'more' })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('還沒有成員')
+    await openMemberAddForm()
+    await searchMembers()
+
+    expect(
+      await screen.findByText('只列出前 20 位，請輸入更多字縮小範圍。'),
+    ).toBeVisible()
   })
 
   it('searches candidates on the server only from 2 characters, 20 per page', async () => {

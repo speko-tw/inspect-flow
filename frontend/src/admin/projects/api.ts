@@ -1,6 +1,7 @@
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
 import { listAllPages, request, type Page } from '../api'
+import { CANDIDATE_PAGE_SIZE } from './candidatePageSize'
 export { listMyProjects } from '../../projects/myProjects'
 export type { MyProject } from '../../projects/myProjects'
 
@@ -99,6 +100,12 @@ export interface MemberCandidate {
   company_name: string | null
 }
 
+/** 候選搜尋的一頁結果；`hasMore` 表示還有沒列出的人（只取第一頁）。 */
+export interface CandidatePage {
+  items: MemberCandidate[]
+  hasMore: boolean
+}
+
 export const DUPLICATE_CODE_WARNING = 'project_code.duplicate'
 
 export function hasDuplicateCodeWarning(project: Project): boolean {
@@ -158,28 +165,31 @@ export function listProjectMembers(
 
 /** 候選人搜尋：關鍵字至少 2 字（見 useCandidateSearch）、一頁最多 20 筆。 */
 function candidateQuery(q: string): string {
-  return new URLSearchParams({ q: q.trim(), limit: '20' }).toString()
+  return new URLSearchParams({
+    q: q.trim(),
+    limit: String(CANDIDATE_PAGE_SIZE),
+  }).toString()
 }
 
 /** 專案範圍的候選搜尋，限專案經理與 Admin（#481、ADM-R26）。 */
 export async function searchMemberCandidates(
   projectId: string,
   q: string,
-): Promise<MemberCandidate[]> {
+): Promise<CandidatePage> {
   const page = await request<Page<MemberCandidate>>(
     `/projects/${projectId}/member-candidates?${candidateQuery(q)}`,
   )
-  return page.items
+  return { items: page.items, hasMore: Boolean(page.next_cursor) }
 }
 
 /** 開專案與代為指定經理的候選搜尋，限 Admin 與跨專案管理權（DOM-R65）。 */
 export async function searchManagerCandidates(
   q: string,
-): Promise<MemberCandidate[]> {
+): Promise<CandidatePage> {
   const page = await request<Page<MemberCandidate>>(
     `/projects/manager-candidates?${candidateQuery(q)}`,
   )
-  return page.items
+  return { items: page.items, hasMore: Boolean(page.next_cursor) }
 }
 
 /** 四個固定角色（依層級由低到高）。 */

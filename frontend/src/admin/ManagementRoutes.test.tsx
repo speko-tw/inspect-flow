@@ -280,7 +280,7 @@ describe('ADM-AC55 公司網址', () => {
       )
       await screen.findByRole('heading', { name: '新資料', level: 1 })
       expect(
-        screen.getByText(/已(?:新增角色|新增公司)「新資料」。/, {
+        screen.getByText(/已新增公司「新資料」。/, {
           selector: '.notice',
         }),
       ).toBeVisible()
@@ -295,7 +295,7 @@ describe('ADM-AC55 公司網址', () => {
       fireEvent.click(screen.getByRole('button', { name: '測試下一頁' }))
       await screen.findByRole('heading', { name: '新資料', level: 1 })
       expect(
-        screen.queryByText(/已(?:新增角色|新增公司)「新資料」。/, {
+        screen.queryByText(/已新增公司「新資料」。/, {
           selector: '.notice',
         }),
       ).not.toBeInTheDocument()

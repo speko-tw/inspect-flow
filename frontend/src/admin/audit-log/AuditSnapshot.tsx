@@ -85,6 +85,14 @@ const permissionNames = new Map(
 )
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
+// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因。
+// 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
+const FREE_TEXT_REASON_EVENTS = new Set([
+  'project_member.roles_changed',
+  'project_member.removed',
+  'project.manager_transferred',
+])
+
 type Lookup = {
   roleName?: (id: string) => string | null
   userName: (id: string) => string | null
@@ -120,6 +128,7 @@ function readable(
   value: unknown,
   field: string,
   lookup: Lookup,
+  eventType?: string,
 ): string | null {
   if (value == null) return field.endsWith('_id') ? null : '未設定'
   if (field === 'inspection_points') {
@@ -138,7 +147,7 @@ function readable(
   if (typeof value === 'number') return String(value)
   if (Array.isArray(value)) {
     const items = value
-      .map((item) => readable(item, field, lookup))
+      .map((item) => readable(item, field, lookup, eventType))
       .filter((item): item is string => Boolean(item))
     return items.length ? items.join('、') : value.length ? null : '無'
   }
@@ -158,9 +167,13 @@ function readable(
   if (field === 'permission_codes' || field === 'permission_code') {
     return permissionNames.get(value) ?? null
   }
-  // reason 在拒絕事件是代碼、在 Admin 降級或移出經理時是自由文字原因；
-  // 認得的代碼轉白話，其餘原樣顯示（長度已由 API 限制 500 字）。
-  if (field === 'reason') return VALUE_LABELS[value] ?? value
+  // reason 在拒絕事件是代碼、在 Admin 降級、移出或移交經理時是自由文字
+  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述三種
+  // 事件才原樣顯示自由文字，其他事件不認得就隱藏。
+  if (field === 'reason') {
+    if (VALUE_LABELS[value]) return VALUE_LABELS[value]
+    return eventType && FREE_TEXT_REASON_EVENTS.has(eventType) ? value : null
+  }
   if (
     [
       'module',
@@ -219,8 +232,8 @@ export function AuditChanges({
     .map((key) => ({
       key,
       label: FIELD_LABELS[key],
-      before: readable(previous[key], key, lookup),
-      after: readable(current[key], key, lookup),
+      before: readable(previous[key], key, lookup, eventType),
+      after: readable(current[key], key, lookup, eventType),
     }))
     .filter((row) => row.before !== null || row.after !== null)
   const creation = before == null

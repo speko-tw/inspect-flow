@@ -81,14 +81,17 @@ function renderCreateFlow(canCreateProject: boolean) {
 beforeEach(() => {
   vi.mocked(listMyProjects).mockReset()
   vi.mocked(listCompanyRoles).mockResolvedValue([])
-  vi.mocked(searchManagerCandidates).mockResolvedValue([
-    {
-      id: 'user-1',
-      username: 'demo',
-      name_zh: '示範使用者',
-      company_name: null,
-    },
-  ])
+  vi.mocked(searchManagerCandidates).mockResolvedValue({
+    items: [
+      {
+        id: 'user-1',
+        username: 'demo',
+        name_zh: '示範使用者',
+        company_name: null,
+      },
+    ],
+    hasMore: false,
+  })
   vi.mocked(createProject).mockReset()
 })
 

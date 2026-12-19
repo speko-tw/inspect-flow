@@ -629,7 +629,7 @@ function AdminPageContent() {
 }
 
 // 非系統管理者的管理頁外殼（#480）：頂部導覽只列有權限的項目。
-// 人員與公司管理依 P2 people 權限；角色管理仍限定系統管理者。
+// 人員與公司管理依 people 管理權（P3 起沒有角色管理頁）。
 function MemberAdminShell({
   dashboardAccess,
   user,

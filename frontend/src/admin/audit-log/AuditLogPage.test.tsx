@@ -26,11 +26,6 @@ function mockFetch(
           })
         : auditLogPageFixture({ next_cursor: 'second-page' }),
     ),
-  rolesResponse = () =>
-    Response.json({
-      items: [{ id: 'field-role', name: '現場工程師' }],
-      next_cursor: null,
-    }),
   usersResponse = (url: URL) =>
     Response.json(
       url.searchParams.get('cursor')
@@ -54,7 +49,6 @@ function mockFetch(
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname.endsWith('/roles')) return rolesResponse()
       if (url.pathname.endsWith('/projects')) {
         return Response.json({
           items: [{ id: projectId, name: '甲專案', project_code: 'P-1' }],
@@ -81,7 +75,7 @@ afterEach(() => {
 
 describe('稽核查詢頁', () => {
   it('人員清單失敗時仍以操作者快照顯示舊姓名與單位', async () => {
-    mockFetch(undefined, undefined, () => Response.json({}, { status: 500 }))
+    mockFetch(undefined, () => Response.json({}, { status: 500 }))
     render(<AuditLogPage />)
     expect(await screen.findByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent('篩選選項載入失敗')
@@ -439,21 +433,19 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
 })
 
 it('舊制角色識別在歷史事件中只顯示「舊制角色」，不露 UUID', async () => {
-  mockFetch(
-    () =>
-      Response.json(
-        auditLogPageFixture({
-          items: [
-            auditLogEntryFixture({
-              event_type: 'project_member.roles_changed',
-              entity_type: 'project_member',
-              before: { role_ids: [] },
-              after: { role_ids: ['field-role'] },
-            }),
-          ],
-        }),
-      ),
-    () => Response.json({ items: [], next_cursor: null }),
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'project_member.roles_changed',
+            entity_type: 'project_member',
+            before: { role_ids: [] },
+            after: { role_ids: ['field-role'] },
+          }),
+        ],
+      }),
+    ),
   )
   render(<AuditLogPage />)
   fireEvent.click(await screen.findByText('查看改前與改後內容'))

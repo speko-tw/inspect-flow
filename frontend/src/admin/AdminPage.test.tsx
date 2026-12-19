@@ -151,7 +151,6 @@ function TestNavigation() {
       <output data-testid="pathname">{location.pathname}</output>
       <output data-testid="search">{location.search}</output>
       <Link to="/companies">測試 SPA 管理頁導覽</Link>
-      <Link to="/roles">測試 SPA 離開管理頁</Link>
       <button onClick={() => navigate(-1)} type="button">
         測試瀏覽器上一頁
       </button>
@@ -322,31 +321,6 @@ function managementFetch({
           ],
           next_cursor: null,
         })
-      }
-      if (parsed.pathname === '/api/v1/roles' && method === 'GET') {
-        return Response.json({
-          items: [
-            {
-              id: 'office-role',
-              name: '專案工程師',
-              permission_codes: ['project_member.manage'],
-              user_count: 0,
-              inactive_user_count: 0,
-              project_count: 0,
-              created_at: '',
-              updated_at: '',
-              is_assignable: true,
-              is_external_allowed: false,
-            },
-          ],
-          next_cursor: null,
-        })
-      }
-      if (
-        parsed.pathname === '/api/v1/roles/creator-role' &&
-        method === 'GET'
-      ) {
-        return Response.json({ role_id: 'office-role' })
       }
       if (
         /\/projects\/project-demo-1\/inspection-items$/.test(

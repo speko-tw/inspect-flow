@@ -48,17 +48,6 @@ const regularUser: User = {
   is_system: false,
 }
 
-const role = {
-  id: 'role-1',
-  name: '示範內業',
-  permission_codes: [],
-  user_count: 0,
-  inactive_user_count: 0,
-  project_count: 0,
-  created_at: '2026-10-01T00:00:00.000000Z',
-  updated_at: '2026-10-01T00:00:00.000000Z',
-}
-
 const currentUser: CurrentUser = {
   id: 'admin-id',
   username: 'admin',
@@ -109,10 +98,6 @@ function stubBackend(conflictCode: string) {
       if (pathname.endsWith('/companies')) {
         return Response.json({ items: [company], next_cursor: null })
       }
-      if (pathname.endsWith('/roles/permission-codes')) {
-        return Response.json({ items: [] })
-      }
-      if (pathname.endsWith('/roles')) return Response.json({ items: [role] })
       return Response.json({})
     }),
   )
