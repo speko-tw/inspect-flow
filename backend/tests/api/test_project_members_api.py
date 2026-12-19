@@ -377,6 +377,7 @@ def test_manager_transfer_errors_change_nothing(perm_world):
             "to_user_id": str(perm_world.user("viewer").id),
             "from_user_id": str(perm_world.user("manager2").id),
             "previous_manager_role": "inspector",
+            "reason": "專案人力重整",
         },
     )
     assert admin_ok.status_code == 200, admin_ok.text
@@ -474,6 +475,7 @@ def test_transfer_default_role_choice_and_leaving_the_project(perm_world):
         json={
             "to_user_id": str(inactive.id),
             "from_user_id": str(perm_world.user("inspector").id),
+            "reason": "專案人力重整",
         },
     )
     assert refused.status_code == 422

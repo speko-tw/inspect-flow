@@ -452,7 +452,10 @@ def test_people_manager_reactivates_general_people_with_preview(
         "templates": False,
     }
     assert body["manager_project_count"] == 0
-    assert body["project_memberships"] == []
+    # 人員管理者只看摘要：沒有專案與任務內容。
+    assert body["project_count"] == 0
+    assert body["role_summary"] == []
+    assert "project_memberships" not in body
     restored = client.post(
         f"/api/v1/users/{target.id}:reactivate",
         json={"restore": {"project_ids": [], "task_ids": []}},
