@@ -136,21 +136,42 @@
 }
 
 /* 欄寬（只在表格版型；手機是列卡，欄寬不適用）：時間不換行、操作者
-   給下限，剩下的寬度讓事件欄吃滿，對象與專案欄只取內容所需。展開
-   內容在列下方，不佔欄寬。 */
+   與專案給下限，其餘欄位交給瀏覽器依內容分配。事件欄不設寬度，否則
+   會吃掉剩餘空間，把專案名稱擠成窄窄一條。展開內容在列下方，不佔
+   欄寬。 */
 @media (min-width: 40.0625rem) {
   .audit-table .audit-col-time {
     width: 1%;
     white-space: nowrap;
   }
 
-  .audit-table .audit-col-event {
-    width: 45%;
-  }
-
   .audit-table .audit-col-actor {
     min-width: 11rem;
   }
+
+  .audit-table .audit-col-project {
+    min-width: 12em;
+  }
+}
+
+/* 專案代號整段不拆：儲存格預設 overflow-wrap: anywhere，窄欄會把
+   「(DEMO-B)」從連字號處斷開。 */
+.audit-project-code {
+  white-space: nowrap;
+}
+
+/* 在某位操作者的明細時，表格上方的標題與返回連結。 */
+.audit-actor-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-4);
+}
+
+.audit-actor-heading h2 {
+  margin: 0;
+  font-size: var(--font-size-h3);
 }
 
 /* 全域 td button 的 44px 最小高度會在列內撐出一大塊空白；改成按鈕

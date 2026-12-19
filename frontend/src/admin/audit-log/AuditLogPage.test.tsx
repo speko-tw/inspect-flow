@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 
@@ -380,7 +381,9 @@ describe('稽核查詢頁', () => {
     expect(
       await screen.findByRole('option', { name: '班 (ben)' }),
     ).toBeInTheDocument()
-    expect(screen.getAllByText('甲專案 (P-1)')).toHaveLength(2)
+    // 下拉選項一筆；表格儲存格的代號另包一段不可斷行，文字被拆成兩節點。
+    expect(screen.getAllByText('甲專案 (P-1)')).toHaveLength(1)
+    expect(screen.getByText('(P-1)')).toHaveClass('audit-project-code')
     expect(screen.getByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByText('帳號：anna')).toBeVisible()
     expect(screen.getByText('安娜新名．乙公司 (anna)')).toBeVisible()
@@ -982,6 +985,76 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(document.activeElement).toBe(screen.getByText('本頁 1 筆紀錄'))
     expect(requestsTo(fetcher, '/roles')).toHaveLength(1)
     expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
+  })
+
+  it('從操作者清單點姓名後顯示「某人的操作紀錄」，可返回並保留其他篩選', async () => {
+    mockFetch(undefined, undefined, undefined, () =>
+      Response.json(auditLogOperatorPageFixture()),
+    )
+    renderWithProbe(operatorEntry('project_zone.created'))
+    expect(screen.queryByText(/的操作紀錄/)).toBeNull()
+    fireEvent.click(
+      await screen.findByRole('button', { name: '安娜．甲公司' }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: '安娜．甲公司 的操作紀錄' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '‹ 返回操作者清單' }))
+
+    await waitFor(() => {
+      const params = new URLSearchParams(
+        screen.getByTestId('location-search').textContent ?? '',
+      )
+      expect(params.get('view')).toBe('operators')
+      expect(params.has('actor_id')).toBe(false)
+      expect(params.get('project_id')).toBe(projectId)
+      expect(params.get('event_type')).toBe('project_zone.created')
+    })
+    expect(screen.queryByText(/的操作紀錄/)).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: '‹ 返回操作者清單' }),
+    ).toBeNull()
+  })
+
+  it('重新整理後網址已有操作者篩選，仍顯示標題與返回連結', async () => {
+    mockFetch()
+    renderWithProbe(`/admin/audit-logs?view=all&actor_id=${actorId}`)
+
+    expect(
+      await screen.findByRole('heading', { name: '安娜．甲公司 的操作紀錄' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: '‹ 返回操作者清單' }),
+    ).toBeVisible()
+  })
+
+  it('沒有操作者篩選時不顯示操作者標題', async () => {
+    mockFetch()
+    renderWithProbe('/admin/audit-logs?view=all')
+
+    await screen.findByText('新增分區', { selector: 'h2' })
+    expect(screen.queryByText(/的操作紀錄/)).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: '‹ 返回操作者清單' }),
+    ).toBeNull()
+  })
+
+  it('專案欄把代號包成不可斷行的一段，並給專案欄下限寬度', async () => {
+    mockFetch()
+    renderWithProbe('/admin/audit-logs?view=all')
+
+    const code = await screen.findByText('(P-1)')
+    expect(code).toHaveClass('audit-project-code')
+    expect(code.closest('td')).toHaveTextContent('甲專案 (P-1)')
+
+    const css = readFileSync('src/admin/audit-log/AuditLogPage.css', 'utf8')
+    expect(css).toMatch(
+      /\.audit-table \.audit-col-project\s*\{[^}]*min-width:\s*12em/,
+    )
+    expect(css).toMatch(/\.audit-project-code\s*\{[^}]*white-space:\s*nowrap/)
+    // 事件欄不得再吃掉剩餘寬度。
+    expect(css).not.toMatch(/\.audit-col-event\s*\{[^}]*width/)
   })
 
   it('篩選的操作者不在人員名單時，下拉補上快照姓名並標「已刪除」', async () => {

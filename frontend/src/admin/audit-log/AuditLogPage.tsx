@@ -498,6 +498,16 @@ export default function AuditLogPage() {
     focusResults()
   }
 
+  /**
+   * 從某位操作者的明細回到「依操作者」清單：去掉操作者篩選、保留其他
+   * 條件，和切換檢視一樣先把未送出的草稿還原成網址的條件。
+   */
+  function backToOperators() {
+    resetDraftToUrl()
+    navigateTo(auditSearchParams({ ...filters, actor_id: '' }, 'operators'))
+    focusResults()
+  }
+
   function toggleExpanded(id: string) {
     setExpandedIds((previous) => {
       const next = new Set(previous)
@@ -596,6 +606,21 @@ export default function AuditLogPage() {
     return project ? `${project.name} (${project.project_code})` : '未知專案'
   }
 
+  // 專案欄：代號包成不可斷行的一段，窄欄時只會在名稱與代號之間換行，
+  // 不會把「(DEMO-B)」從連字號拆開。
+  function renderProject(id: string | null) {
+    const project = id
+      ? projects.find((candidate) => candidate.id === id)
+      : null
+    if (!project) return projectName(id)
+    return (
+      <>
+        {project.name}{' '}
+        <span className="audit-project-code">({project.project_code})</span>
+      </>
+    )
+  }
+
   // 操作者下拉只來自 /users（不含已刪除人員）。篩選中的操作者不在
   // 名單內時，補一個用事件快照姓名的選項，下拉顯示才會和實際篩選
   // 的人一致，而不是退回「全部操作者」。
@@ -613,6 +638,25 @@ export default function AuditLogPage() {
       ? `${missingActorSnapshot}（已刪除）`
       : '已刪除人員'
     : (missingActorSnapshot ?? '指定的操作者')
+
+  // 有操作者篩選時（多半是從「依操作者」點姓名進來），表格上方標明
+  // 正在看誰的紀錄。姓名依序取人員名單、事件快照、彙總快照；都沒有
+  // 才用通稱，不顯示內部編號。
+  const actorHeadingUser = urlActorId
+    ? (users.find((user) => user.id === urlActorId) ?? null)
+    : null
+  const actorHeadingSnapshot = urlActorId
+    ? (result?.items.find((entry) => entry.created_by === urlActorId)
+        ?.actor_snapshot ??
+      operatorItems.find((item) => item.actor_id === urlActorId)
+        ?.actor_snapshot ??
+      null)
+    : null
+  const actorHeadingName = actorHeadingSnapshot
+    ? actorDisplay(actorHeadingSnapshot, actorHeadingUser).name
+    : actorHeadingUser
+      ? actorHeadingUser.name_zh || actorHeadingUser.username
+      : '指定的操作者'
 
   const resultStatus =
     view === 'all'
@@ -738,6 +782,14 @@ export default function AuditLogPage() {
         )}
         <button type="submit">查詢</button>
       </form>
+      {view === 'all' && urlActorId && (
+        <div className="audit-actor-heading">
+          <h2>{actorHeadingName} 的操作紀錄</h2>
+          <button onClick={backToOperators} type="button">
+            ‹ 返回操作者清單
+          </button>
+        </div>
+      )}
       <p
         className="audit-result-status"
         ref={statusRef}
@@ -852,7 +904,8 @@ export default function AuditLogPage() {
                 {
                   key: 'project',
                   label: '專案',
-                  render: (entry) => projectName(entry.project_id),
+                  className: 'audit-col-project',
+                  render: (entry) => renderProject(entry.project_id),
                 },
               ]}
             />
