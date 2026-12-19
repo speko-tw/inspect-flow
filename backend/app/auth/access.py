@@ -97,6 +97,7 @@ class AccessLevel(Enum):
     PROJECT_PERMISSION_OR_ALL_PROJECTS_MANAGEMENT = auto()
     ANY_PROJECT_MEMBER_OR_TEMPLATE_MANAGEMENT = auto()
     ALL_PROJECTS_MANAGEMENT_OR_ANY_PROJECT_PERMISSION = auto()
+    PROJECT_PERMISSION_AND_TEMPLATE_MANAGEMENT = auto()
 
 
 @dataclass(frozen=True)
@@ -330,10 +331,11 @@ def require_all_projects_management_or_any_project_permission(
             return user
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
 
+    level = AccessLevel.ALL_PROJECTS_MANAGEMENT_OR_ANY_PROJECT_PERMISSION
     return _mark(
         _check,
         RouteAccessDeclaration(
-            level=AccessLevel.ALL_PROJECTS_MANAGEMENT_OR_ANY_PROJECT_PERMISSION,
+            level=level,
             permission_code=permission_code,
         ),
     )
@@ -463,6 +465,36 @@ def require_named_project_permission(
         _check,
         RouteAccessDeclaration(
             level=AccessLevel.PROJECT_PERMISSION,
+            permission_code=code,
+            param_name=param_name,
+        ),
+    )
+
+
+def require_project_permission_and_template_management(
+    code: str,
+    *,
+    param_name: str = "project_id",
+) -> Callable[..., User]:
+    """兩個條件都要成立：該專案的固定角色持有 ``code``，且持有範本
+    管理權（Admin 兩者皆放行）。
+
+    用於把專案內容存回範本庫：範本管理權本身不讀專案內容（DOM-R60），
+    所以非成員的範本管理者不能複製任何專案的查核項目。
+    """
+    inner = require_project_permission(code, param_name=param_name)
+
+    def _check(
+        user: User = Depends(inner, scope="function"),  # noqa
+    ) -> User:
+        if not user.is_admin and not user.can_manage_templates:
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        return user
+
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=AccessLevel.PROJECT_PERMISSION_AND_TEMPLATE_MANAGEMENT,
             permission_code=code,
             param_name=param_name,
         ),

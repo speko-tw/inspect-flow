@@ -822,16 +822,6 @@ def test_project_patch_null_required_field_and_empty_body_are_422(project_api):
     )
 
 
-def _contract_fixture() -> dict:
-    return json.loads(
-        (
-            Path(__file__).parents[3]
-            / "frontend/src/admin/projects/fixtures"
-            / "member-roles-contract.json"
-        ).read_text(encoding="utf-8")
-    )
-
-
 def _company_role_contract() -> dict:
     """前後端共用的本公司角色契約（RG-M22）。"""
     return json.loads(
@@ -841,35 +831,3 @@ def _company_role_contract() -> dict:
             / "company-role-contract.json"
         ).read_text(encoding="utf-8")
     )
-
-
-def _candidate_world(db_session: Session, project_api: ProjectApiContext):
-    """The manager joins company A; users around them cover each rule."""
-    company_a = create_company(db_session, name="示範公司甲")
-    company_b = create_company(db_session, name="示範公司乙")
-    actor = project_api["actor"]
-    project = project_api["project"]
-    assert isinstance(actor, User)
-    assert isinstance(project, Project)
-    actor.company_id = company_a.id
-    users = {}
-    for key, company, active in (
-        ("same_b", company_a, True),
-        ("same_a", company_a, True),
-        ("same_joined", company_a, True),
-        ("same_inactive", company_a, False),
-        ("other_company", company_b, True),
-    ):
-        users[key] = create_user(
-            db_session,
-            username=f"cand.{key}",
-            email=f"cand.{key}@demo.example",
-            name_zh=f"候選 {key}",
-            company_id=company.id,
-            is_active=active,
-        )
-    add_project_member(
-        db_session, project_id=project.id, user_id=users["same_joined"].id
-    )
-    db_session.commit()
-    return users

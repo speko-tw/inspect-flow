@@ -952,7 +952,9 @@ register_audit_event(
     "project.manager_assigned",
     entity_type="project",
     kind=AuditEventKind.CREATED,
-    fields=("user_id", "assigned_by", "was_member"),
+    fields=("user_id", "assigned_by", "was_member", "previous_role"),
+    optional_fields=("previous_role",),
+    nullable_fields=("previous_role",),
     project_scoped=True,
 )
 # ALG-R26：專案經理責任轉移，與兩位成員的角色變更同一交易。
@@ -960,8 +962,9 @@ register_audit_event(
     "project.manager_transferred",
     entity_type="project",
     kind=AuditEventKind.UPDATED,
-    fields=("from_user_id", "to_user_id", "from_role", "to_role"),
+    fields=("from_user_id", "to_user_id", "from_role", "to_role", "reason"),
     always_recorded=("from_user_id", "to_user_id", "from_role", "to_role"),
+    optional_fields=("reason",),
     nullable_fields=("from_role", "to_role"),
     project_scoped=True,
 )
@@ -1243,6 +1246,8 @@ register_audit_event(
     kind=AuditEventKind.CREATED,
     fields=("project_id", "user_id", "role_ids", "role", "reason"),
     optional_fields=("role_ids", "role"),
+    # 移出成員被拒絕時沒有「企圖指定的角色」，role 為空值。
+    nullable_fields=("role",),
     project_scoped=True,
 )
 # 刻意不標 project_scoped：授權拒絕是全域事件，沒有專案脈絡（ALG-R24）。

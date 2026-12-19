@@ -31,13 +31,16 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.models import (
     Company,
     CompanyIdentifierReservation,
+    Project,
     ProjectInspectionItem,
+    ProjectMember,
     User,
 )
 
@@ -1531,6 +1534,10 @@ def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
         session.commit()
         company_id = company.id
 
+    # 先單獨降一版（固定角色欄，a1075f0c9d3e）：失敗的是更早的永久退場
+    # migration，PostgreSQL 的交易式 DDL 會把同一次降級全部回滾，所以
+    # 要把「失敗後停在哪一版」固定在 d51f2a7b9c04 才跨資料庫一致。
+    command.downgrade(cfg, "d51f2a7b9c04")
     with pytest.raises(RuntimeError, match="permanently deleted"):
         command.downgrade(cfg, "a1065c0b1d2e")
 
@@ -1547,4 +1554,109 @@ def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
         )
         assert reservation is not None
         assert reservation.retired_at is not None
+    engine.dispose()
+
+
+def _project_member_columns(engine) -> dict[str, dict]:
+    return {
+        column["name"]: column
+        for column in inspect(engine).get_columns("project_members")
+    }
+
+
+def test_fixed_role_migration_adds_a_nullable_checked_column(db_url):
+    """#1075：a1075f0c9d3e 只加可空的 role 欄與值域約束，可單獨升降級，
+    且不碰既有成員列。
+    """
+    from app.db.engine import create_engine_from_settings
+    from tests.db.conftest import create_root_user_with_company
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    assert "role" not in _project_member_columns(engine)
+    with Session(engine) as session:
+        user = create_root_user_with_company(session, "FIXROLE-M")
+        session.commit()
+        user_id = str(user.id)
+    engine.dispose()
+
+    command.upgrade(cfg, "a1075f0c9d3e")
+    engine = create_engine_from_settings(db_url)
+    column = _project_member_columns(engine)["role"]
+    assert column["nullable"] is True
+    engine.dispose()
+
+    command.downgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    assert "role" not in _project_member_columns(engine)
+    with Session(engine) as session:
+        assert (
+            session.execute(
+                text("SELECT COUNT(*) FROM users WHERE id = :id"),
+                {"id": user_id.replace("-", "")}
+                if engine.dialect.name == "sqlite"
+                else {"id": user_id},
+            ).scalar_one()
+            == 1
+        )
+    engine.dispose()
+    command.upgrade(cfg, "head")
+
+
+def test_project_member_role_check_constraint_rejects_unknown_roles(db_url):
+    """DB 層：role 只能是四個固定角色或 NULL；'admin' 被擋，NULL 可存。"""
+    from app.db.engine import create_engine_from_settings
+    from tests.db.conftest import create_root_user_with_company
+
+    command.upgrade(_alembic_config(), "head")
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        creator = create_root_user_with_company(session, "ROLECHK-A")
+        member_user = create_root_user_with_company(session, "ROLECHK-B")
+        project = Project(
+            project_code="ROLECHK",
+            name="約束測試",
+            client_name="業主",
+            site_location="工地",
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(project)
+        session.flush()
+        member = ProjectMember(
+            project_id=project.id,
+            user_id=member_user.id,
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(member)
+        session.commit()
+        assert member.role is None
+        for role in ("viewer", "inspector", "engineer", "manager"):
+            member.role = role
+            session.commit()
+        session.expire_all()
+        assert member.role == "manager"
+        member_id = member.id
+    for bad in ("admin", "Viewer", ""):
+        with Session(engine) as session:
+            row = session.get(ProjectMember, member_id)
+            assert row is not None
+            row.role = None  # 先通過 ORM 驗證，再用原生 SQL 寫入錯誤值
+            session.commit()
+        with pytest.raises(IntegrityError):
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "UPDATE project_members SET role = :role "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "role": bad,
+                        "id": member_id.hex
+                        if engine.dialect.name == "sqlite"
+                        else str(member_id),
+                    },
+                )
     engine.dispose()

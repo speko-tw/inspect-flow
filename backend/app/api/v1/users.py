@@ -290,6 +290,9 @@ class RestoreSelection(BaseModel):
     task_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_BATCH_ITEMS
     )
+    # 全部還原；人員管理者只看得到數量，不能逐項勾選，只能全部還原或
+    # 全部不還原（Admin 兩種方式都可以）。
+    restore_all: bool = False
 
 
 class ReactivateRequest(BatchLimitedRequest):
@@ -414,6 +417,37 @@ def _ensure_reactivation_allowed(actor: User, target: User) -> None:
             403,
             details=[_REACTIVATION_NEEDS_ADMIN_MESSAGE],
         )
+
+
+def _resolve_restore(
+    db: Session, actor: User, target: User, selection: RestoreSelection
+) -> dict[str, list[UUID]]:
+    """把請求的還原選擇轉成要恢復的專案與任務識別碼。
+
+    Admin 可逐項勾選或全部還原；人員管理者看不到專案與任務名稱，只能
+    「全部還原」或「全部不還原」，帶任何識別碼回 422。
+    """
+    if actor.is_admin:
+        if not selection.restore_all:
+            return {
+                "project_ids": selection.project_ids,
+                "task_ids": selection.task_ids,
+            }
+    elif selection.project_ids or selection.task_ids:
+        raise APIError(
+            ErrorCode.USER_RESTORE_SELECTION_INVALID,
+            422,
+            details=["人員管理者只能選擇全部還原或全部不還原。"],
+        )
+    if not selection.restore_all:
+        return {"project_ids": [], "task_ids": []}
+    full = reactivation_preview(db, target)
+    return {
+        "project_ids": [
+            item["project_id"] for item in full["project_memberships"]
+        ],
+        "task_ids": [item["task_id"] for item in full["tasks"]],
+    }
 
 
 def _lock_general_user_target(
@@ -979,7 +1013,9 @@ def batch_change_active_status(
                 reactivate_user(
                     db,
                     user_id=user.id,
-                    **restore_by_user[user.id].model_dump(),
+                    **_resolve_restore(
+                        db, actor, user, restore_by_user[user.id]
+                    ),
                 )
                 for user in targets
             ]
@@ -1043,7 +1079,7 @@ def get_reactivation_preview(
     _ensure_reactivation_allowed(actor, user)
     if user.is_active:
         raise APIError(ErrorCode.USER_REACTIVATION_REQUIRED, 422)
-    return reactivation_preview(db, user)
+    return reactivation_preview(db, user, summary_only=not actor.is_admin)
 
 
 @admin_lifecycle_router.post(
@@ -1068,7 +1104,7 @@ def restore_user(
             lambda: reactivate_user(
                 db,
                 user_id=user_id,
-                **body.restore.model_dump(),
+                **_resolve_restore(db, actor, target, body.restore),
             ),
             error_mapper=management_api_error,
         )

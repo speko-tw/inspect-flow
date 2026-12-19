@@ -159,16 +159,18 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
     assert visible_before_role == expected
 
     # 另一個專案只有查閱角色（沒有 inspect）：它的任務不出現在現場清單。
-    visible_after_role = _field_task_ids(field, prefix, params)
-    assert len(visible_after_role) == 5
-    assert visible_after_role == visible_before_role
-
     hidden_project = _create_permission_test_project(
         world,
         db_session,
         project_code="PG-FIELD-NO-INSPECT",
         role_id="viewer",
     )
+    visible_after_role = _field_task_ids(field, prefix, params)
+    assert len(visible_after_role) == 5
+    assert visible_after_role == visible_before_role
+    assert hidden_project["task_id"] not in {
+        str(task_id) for task_id in visible_after_role
+    }
     large_selects, large_items = select_count(field, url, **params)
     assert (large_selects, large_items) == (small_selects, small_items)
 

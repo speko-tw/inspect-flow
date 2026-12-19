@@ -11,7 +11,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.models import AuditLog
+from app.models import (
+    AuditLog,
+    InspectionPlan,
+    InspectionTask,
+    ProjectZone,
+)
 from tests.api.permission_world import PermissionWorld
 from tests.fixed_roles import create_project
 
@@ -46,7 +51,12 @@ MANAGER_UP = ENGINEER_UP - {"engineer"}
 
 
 def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
-    """``passing`` 內的人不得是 403；其餘一律 403。"""
+    """``passing`` 內的人不得是 403；其餘一律 403。
+
+    放行者的 GET 必須是 200（不只是「不是 403」），避免拿 404 或 500
+    蒙混；寫入請求的放行者以不是 403／401／5xx 判定，因為測試用的本文
+    常刻意不合法（授權先於驗證，422 代表通過授權）。
+    """
     for name in EVERYONE:
         response = getattr(world.client(name), method)(path, **kwargs)
         if name in passing:
@@ -57,6 +67,13 @@ def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
                 response.text,
             )
             assert response.status_code != 401, (name, method, path)
+            assert response.status_code < 500, (name, method, path)
+            if method == "get":
+                assert response.status_code == 200, (
+                    name,
+                    path,
+                    response.status_code,
+                )
         else:
             assert response.status_code == 403, (
                 name,
@@ -161,6 +178,81 @@ def test_planning_writes_need_engineer_or_above(perm_world):
         ENGINEER_UP,
         json={"name": ""},
     )
+
+
+def test_planning_and_task_writes_are_denied_below_engineer(perm_world):
+    """規劃與任務寫入（建立、派出、指派、取消、恢復、刪除草稿、計畫修改／
+    封存／取消封存、分區修改／刪除）對查閱與查核人員、非成員與只有管理權
+    的人一律 403（AUT-R19、DOM-R19）。
+    """
+    db = perm_world.db
+    admin_id = perm_world.user("admin").id
+    plan = InspectionPlan(
+        project_id=perm_world.project.id,
+        name="矩陣測試計畫",
+        created_by=admin_id,
+        updated_by=admin_id,
+    )
+    zone = ProjectZone(
+        project_id=perm_world.project.id,
+        name="矩陣測試分區",
+        created_by=admin_id,
+        updated_by=admin_id,
+    )
+    db.add_all([plan, zone])
+    db.flush()
+    task = InspectionTask(
+        plan_id=plan.id,
+        project_id=perm_world.project.id,
+        name="矩陣測試任務",
+        status="DRAFT",
+        created_by=admin_id,
+        updated_by=admin_id,
+    )
+    db.add(task)
+    db.commit()
+    project = f"/api/v1/projects/{perm_world.project.id}"
+    routes = [
+        ("post", f"/api/v1/inspection-plans/{plan.id}/tasks", {"name": "x"}),
+        ("post", f"/api/v1/inspection-tasks/{task.id}:dispatch", None),
+        ("post", f"/api/v1/inspection-tasks/{task.id}:assign", {}),
+        ("post", f"/api/v1/inspection-tasks/{task.id}:cancel", {}),
+        ("post", f"/api/v1/inspection-tasks/{task.id}:restore", None),
+        ("delete", f"/api/v1/inspection-tasks/{task.id}", None),
+        ("patch", f"/api/v1/inspection-tasks/{task.id}", {"name": "改"}),
+        ("patch", f"/api/v1/inspection-plans/{plan.id}", {"name": "改"}),
+        ("post", f"/api/v1/inspection-plans/{plan.id}:archive", None),
+        ("post", f"/api/v1/inspection-plans/{plan.id}:unarchive", None),
+        ("patch", f"{project}/zones/{zone.id}", {"name": "改"}),
+        ("delete", f"{project}/zones/{zone.id}", None),
+    ]
+    below_engineer = (
+        "viewer",
+        "inspector",
+        "stranger",
+        "people_mgr",
+        "all_projects_mgr",
+        "template_mgr",
+        "template_and_viewer",
+    )
+    non_members = {
+        "stranger",
+        "people_mgr",
+        "all_projects_mgr",
+        "template_mgr",
+    }
+    for method, path, body in routes:
+        for name in below_engineer:
+            kwargs = {} if body is None else {"json": body}
+            response = getattr(perm_world.client(name), method)(path, **kwargs)
+            # 成員被拒是 403；非成員看不到資源，計畫與任務層級回 404。
+            denied = (403, 404) if name in non_members else (403,)
+            assert response.status_code in denied, (name, method, path)
+    # 工程師以上才不是 403（驗證測試資料真的指向該專案，不是靠 404 蒙混）。
+    probe = perm_world.client("engineer").patch(
+        f"{project}/zones/{zone.id}", json={"name": "工程師改名"}
+    )
+    assert probe.status_code == 200, probe.text
 
 
 def test_template_apply_and_suggestions_need_engineer_or_above(perm_world):

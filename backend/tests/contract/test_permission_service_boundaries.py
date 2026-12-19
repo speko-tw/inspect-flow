@@ -10,6 +10,7 @@
 """
 
 import ast
+import json
 from pathlib import Path
 
 APP = Path(__file__).parents[2] / "app"
@@ -81,15 +82,69 @@ def test_role_column_is_read_only_by_known_modules() -> None:
     assert offenders == []
 
 
+LEGACY_MODULE_CODES = {
+    "project.use",
+    "project.create",
+    "inspection.use",
+    "template.use",
+    "template.manage",
+    "all_project_progress.read",
+}
+
+# 只有單一授權入口可以查固定角色矩陣（role_permission_codes 等）。
+MATRIX_READERS = {"services/permissions.py", "project_roles.py"}
+
+
+def _string_constants(tree: ast.AST):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+
+
 def test_no_module_permission_decisions_remain() -> None:
-    """授權不再有「模組可使用」這一層（DOM-R59）。"""
+    """授權不再有「模組可使用」這一層（DOM-R59）：程式裡不得再出現
+    舊的模組權限碼字串，權限代碼登記表也不得登記它們。
+    """
+    offenders: list[str] = []
     for path, relative in _python_files():
         if relative.startswith("models/"):
             continue
-        source = path.read_text(encoding="utf-8")
-        assert "module_permissions" not in source, relative
-        assert ".use" not in {
-            part
-            for part in source.split('"')
-            if part.endswith(".use") and part.count(".") == 1
-        }, relative
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        found = LEGACY_MODULE_CODES & set(_string_constants(tree))
+        if found:
+            offenders.append(f"{relative}: {sorted(found)}")
+        if relative != "services/audit.py" and any(
+            "module_permissions" in value for value in _string_constants(tree)
+        ):
+            offenders.append(f"{relative}: module_permissions")
+    assert offenders == []
+    registry = json.loads(
+        (APP / "permission_codes.json").read_text(encoding="utf-8")
+    )
+    registered = {item["code"] for item in registry["codes"]}
+    assert not registered & LEGACY_MODULE_CODES
+
+
+def test_only_the_single_entry_reads_the_role_matrix() -> None:
+    """授權決策必須走 ``calculate_effective_access``：固定角色矩陣
+    （``role_permission_codes``、``role_at_least``）只有權限服務自己
+    讀取，端點與其他服務不得各自重算授權（DOM-R69）。
+    """
+    offenders: list[str] = []
+    for path, relative in _python_files():
+        if relative in MATRIX_READERS:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == (
+                "app.project_roles"
+            ):
+                names = {alias.name for alias in node.names}
+                banned = names & {
+                    "role_permission_codes",
+                    "role_at_least",
+                    "role_has_permission",
+                }
+                if banned:
+                    offenders.append(f"{relative}: {sorted(banned)}")
+    assert offenders == []

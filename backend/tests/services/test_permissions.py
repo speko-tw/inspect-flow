@@ -67,30 +67,57 @@ def test_roles_are_cumulative() -> None:
     assert role_permission_codes("custom") == frozenset()
 
 
+# 手寫的期望表（不從 permission_codes.json 推導）：每個專案權限代碼的
+# 最低固定角色。新增代碼時必須在這裡明確釘一個，否則完整性測試失敗。
+MINIMUM_ROLE_BY_CODE: dict[str, str] = {
+    "project.read": "viewer",
+    "project_inspection_item.read": "viewer",
+    "project_zone.read": "viewer",
+    "inspection_plan.read": "viewer",
+    "inspection_task.read": "viewer",
+    "inspection_result.read": "viewer",
+    "evidence.read": "viewer",
+    "report.read": "viewer",
+    "inspection_task.inspect": "inspector",
+    "inspection_task.correct": "inspector",
+    "evidence.read_history": "inspector",
+    "inspection_result.read_history": "inspector",
+    "report.read_history": "inspector",
+    "project.update": "engineer",
+    "project_inspection_item.edit": "engineer",
+    "project_zone.manage": "engineer",
+    "inspection_plan.create": "engineer",
+    "inspection_plan.manage": "engineer",
+    "inspection_plan.archive": "engineer",
+    "inspection_plan.unarchive": "engineer",
+    "inspection_task.create": "engineer",
+    "inspection_task.manage": "engineer",
+    "inspection_task.dispatch": "engineer",
+    "inspection_task.assign": "engineer",
+    "inspection_task.cancel": "engineer",
+    "inspection_task.delete_draft": "engineer",
+    "evidence.manage": "engineer",
+    "inspection_result.follow_up": "engineer",
+    "report.generate": "engineer",
+    "template.apply": "engineer",
+    "project_member.manage": "manager",
+    "report.issue": "manager",
+}
+
+
+def test_every_project_code_has_a_pinned_minimum_role() -> None:
+    from app.permission_codes import PERMISSION_DEFINITIONS
+
+    registered = {
+        code
+        for code, definition in PERMISSION_DEFINITIONS.items()
+        if definition.scope == "project"
+    }
+    assert registered == set(MINIMUM_ROLE_BY_CODE)
+
+
 @pytest.mark.parametrize(
-    ("code", "minimum"),
-    [
-        ("project.read", "viewer"),
-        ("inspection_result.read", "viewer"),
-        ("evidence.read", "viewer"),
-        ("report.read", "viewer"),
-        ("inspection_task.inspect", "inspector"),
-        ("inspection_task.correct", "inspector"),
-        ("evidence.read_history", "inspector"),
-        ("inspection_result.read_history", "inspector"),
-        ("report.read_history", "inspector"),
-        ("project.update", "engineer"),
-        ("project_inspection_item.edit", "engineer"),
-        ("inspection_plan.create", "engineer"),
-        ("inspection_task.dispatch", "engineer"),
-        ("inspection_task.assign", "engineer"),
-        ("evidence.manage", "engineer"),
-        ("inspection_result.follow_up", "engineer"),
-        ("report.generate", "engineer"),
-        ("template.apply", "engineer"),
-        ("project_member.manage", "manager"),
-        ("report.issue", "manager"),
-    ],
+    ("code", "minimum"), sorted(MINIMUM_ROLE_BY_CODE.items())
 )
 def test_minimum_role_per_action(code: str, minimum: str) -> None:
     for role in ROLE_ORDER:
@@ -253,3 +280,50 @@ class TestReadOnly:
             for statement in statements
         )
         assert not session.dirty
+
+
+class TestNoAutoflushOnRead:
+    """讀取入口不得把呼叫端尚未 flush 的變更寫出去：呼叫端手上可能有
+    進行中的角色或管理權修改，唯讀的授權計算與成員查詢不能替它 flush。
+    """
+
+    def test_pending_edits_are_not_autoflushed(self, session, operator):
+        project = _project(session, operator, "PERM-NOFLUSH")
+        user = create_root_user_with_company(session, "PERM-NF")
+        member = _member(session, operator, project, user, "viewer")
+        session.commit()
+        # 先取好識別碼：commit 後讀屬性會重新載入，那是測試自己的 flush。
+        user_id, project_id = user.id, project.id
+        statements: list[str] = []
+
+        def record(conn, cursor, statement, *_):
+            statements.append(statement)
+
+        # 有尚未 flush 的變更：這正是要測的狀態。
+        member.role = "engineer"
+        user.can_manage_templates = True
+        assert member in session.dirty and user in session.dirty
+        bind = session.get_bind()
+        event.listen(bind, "before_cursor_execute", record)
+        try:
+            calculate_effective_access(
+                session, user_id=user_id, project_id=project_id
+            )
+            project_member_ids_with_permission(
+                session,
+                project_id=project_id,
+                permission_code="inspection_task.inspect",
+                active_only=True,
+            )
+            active_project_manager_ids(session, project_id=project_id)
+        finally:
+            event.remove(bind, "before_cursor_execute", record)
+        assert statements, "讀取入口應該有查詢"
+        assert [
+            statement
+            for statement in statements
+            if statement.lstrip()
+            .upper()
+            .startswith(("INSERT", "UPDATE", "DELETE"))
+        ] == []
+        assert member in session.dirty and user in session.dirty

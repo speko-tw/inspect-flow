@@ -19,6 +19,7 @@ from app.services.project_member_counts import (
 )
 from app.services.project_members import (
     IneligibleMemberError,
+    MemberUserNotFoundError,
     add_project_member,
 )
 
@@ -123,12 +124,8 @@ def create_project(
             user_id=manager_user_id,
             role=ProjectRole.MANAGER.value,
         )
-    except (ValueError, IneligibleMemberError) as exc:
-        if isinstance(exc, IneligibleMemberError) or "does not exist" in str(
-            exc
-        ):
-            raise InvalidProjectManagerError(str(exc)) from exc
-        raise
+    except (IneligibleMemberError, MemberUserNotFoundError) as exc:
+        raise InvalidProjectManagerError(str(exc)) from exc
     return project
 
 

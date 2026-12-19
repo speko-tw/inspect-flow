@@ -59,6 +59,10 @@ class IneligibleMemberError(ProjectMemberError):
     """人員已停用或是系統帳號，不能加入專案。"""
 
 
+class MemberUserNotFoundError(ProjectMemberError):
+    """要加入或指定的人員不存在。"""
+
+
 class SelfRoleChangeError(ProjectMemberError):
     """不能修改自己在專案的角色（DOM-R70）。"""
 
@@ -99,7 +103,11 @@ def check_role(role: object) -> str:
 
 
 def _lock_project(session: Session, project_id: uuid.UUID) -> None:
-    """鎖專案列，序列化同一專案的角色異動與最後經理檢查。"""
+    """鎖專案列，序列化同一專案的角色異動與最後經理檢查。
+
+    鎖順序固定是「先專案列、再成員列」：單筆、批次與經理轉移都照這個
+    順序，不同請求才不會互相等待而死結。
+    """
     found = session.scalar(
         select(Project.id).where(Project.id == project_id).with_for_update()
     )
@@ -221,7 +229,7 @@ def _guard_manager_change(
 
 def _check_eligible(user: User | None) -> User:
     if user is None:
-        raise ValueError("User does not exist")
+        raise MemberUserNotFoundError("User does not exist")
     if not user.is_active or user.is_system or user.deleted_at is not None:
         raise IneligibleMemberError(
             "Inactive, deleted or system users cannot join projects"
@@ -423,6 +431,7 @@ def transfer_project_manager(
     from_user_id: uuid.UUID,
     to_user_id: uuid.UUID,
     previous_manager_role: str | None = ProjectRole.ENGINEER.value,
+    reason: str | None = None,
 ) -> tuple[ProjectMember | None, ProjectMember]:
     """同一交易把專案經理責任由現任經理轉給另一位現有成員（DOM-R67）。
 
@@ -430,7 +439,13 @@ def transfer_project_manager(
     經理）；傳 ``None`` 表示原經理退出專案（回傳的第一個值為 ``None``）。
     失敗時兩邊都不變。對象必須是啟用中的現有成員，且目前不是經理。
     只寫一筆 ``project.manager_transferred``，不另寫一般角色變更事件。
+
+    ``reason`` 給 Admin 代為轉移（交棒者不是操作者本人）：必填，寫進
+    稽核（裁定 2：Admin 異動經理須填原因）。經理自己交棒不需要。
     """
+    cleaned_reason: str | None = None
+    if reason is not None:
+        cleaned_reason = _clean_reason(reason)
     if previous_manager_role is not None:
         previous_manager_role = check_role(previous_manager_role)
     if previous_manager_role == _MANAGER or from_user_id == to_user_id:
@@ -489,6 +504,7 @@ def transfer_project_manager(
             "to_user_id": to_user_id,
             "from_role": previous_manager_role,
             "to_role": _MANAGER,
+            **({"reason": cleaned_reason} if cleaned_reason else {}),
         },
     )
     return kept_source, target
@@ -550,6 +566,7 @@ def assign_project_manager(
         )
     )
     was_member = member is not None
+    previous_role = member.role if member is not None else None
     if member is None:
         member = ProjectMember(
             id=uuid7(),
@@ -574,15 +591,19 @@ def assign_project_manager(
             "user_id": user.id,
             "assigned_by": actor_id,
             "was_member": was_member,
+            **({"previous_role": previous_role} if was_member else {}),
         },
     )
     return member
 
 
+lock_project = _lock_project
+
 __all__ = [
     "IneligibleMemberError",
     "InvalidProjectRoleError",
     "LastProjectManagerError",
+    "MemberUserNotFoundError",
     "ManagerAlreadyAssignedError",
     "ManagerProtectedError",
     "ManagerTransferInvalidError",
@@ -595,6 +616,7 @@ __all__ = [
     "assign_project_manager",
     "check_role",
     "list_project_members",
+    "lock_project",
     "remove_project_member",
     "set_project_member_role",
     "set_project_member_roles_batch",

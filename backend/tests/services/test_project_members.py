@@ -234,7 +234,8 @@ class TestSetRole:
                 reason="調整人力",
             )
         session.rollback()
-        assert session.get(ProjectMember, boss.id).role == "manager"  # type: ignore[union-attr]
+        kept = session.get(ProjectMember, boss.id)
+        assert kept is not None and kept.role == "manager"
 
 
 class TestRemove:
@@ -354,8 +355,34 @@ class TestTransfer:
                 to_user_id=arguments[1],
             )
         session.rollback()
-        assert session.get(ProjectMember, boss.id).role == "manager"  # type: ignore[union-attr]
-        assert session.get(ProjectMember, target.id).role == "viewer"  # type: ignore[union-attr]
+        kept = session.get(ProjectMember, boss.id)
+        assert kept is not None and kept.role == "manager"
+        kept_target = session.get(ProjectMember, target.id)
+        assert kept_target is not None and kept_target.role == "viewer"
+        assert not _audit(session, "project.manager_transferred")
+
+    def test_target_that_is_already_another_manager_is_rejected(
+        self, session, world
+    ):
+        project, people, boss, _target = self._setup(session, world)
+        other_manager = add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["other"].id,
+            role="manager",
+        )
+        session.commit()
+        with pytest.raises(ManagerTransferInvalidError):
+            transfer_project_manager(
+                session,
+                project_id=project.id,
+                from_user_id=people["boss"].id,
+                to_user_id=people["other"].id,
+            )
+        session.rollback()
+        kept = session.get(ProjectMember, boss.id)
+        assert kept is not None and kept.role == "manager"
+        assert session.get(ProjectMember, other_manager.id) is not None
         assert not _audit(session, "project.manager_transferred")
 
     def test_previous_manager_may_leave_the_project(self, session, world):

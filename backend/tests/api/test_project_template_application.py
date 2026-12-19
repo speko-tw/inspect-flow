@@ -84,8 +84,24 @@ def _world(db_session, make_client):
         db_session, "APPLY-TPL-ADMIN"
     )
     template_admin.can_manage_templates = True
+    # 範本管理者同時是 DEMO 專案的查閱成員：存為範本要「成員＋範本管理權」。
+    db_session.add(
+        ProjectMember(
+            project_id=project.id,
+            user_id=template_admin.id,
+            role="viewer",
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    # 只有範本管理權、不是任何專案成員：不能讀或複製專案內容（DOM-R60）。
+    template_outsider = create_root_user_with_company(
+        db_session, "APPLY-TPL-OUT"
+    )
+    template_outsider.can_manage_templates = True
     db_session.commit()
     tokens = {
+        "template_outsider": create_session(db_session, template_outsider)[1],
         "admin": create_session(db_session, admin)[1],
         "editor": create_session(db_session, editor)[1],
         "outsider": create_session(db_session, outsider)[1],
@@ -99,6 +115,9 @@ def _world(db_session, make_client):
         "editor": _client_for(make_client, tokens["editor"]),
         "outsider": _client_for(make_client, tokens["outsider"]),
         "template_admin": _client_for(make_client, tokens["template_admin"]),
+        "template_outsider": _client_for(
+            make_client, tokens["template_outsider"]
+        ),
     }
 
 
@@ -1202,7 +1221,7 @@ def test_project_item_list_authorization_and_cursor_pagination(
     )
     assert admin_missing.status_code == 404
     assert admin_missing.json() == {"error": {"code": "resource.not_found"}}
-    missing = world["template_admin"].get(
+    missing = world["template_outsider"].get(
         f"/api/v1/projects/{uuid4()}/inspection-items"
     )
     assert missing.status_code == 403
@@ -1216,16 +1235,36 @@ def test_project_item_list_authorization_and_cursor_pagination(
             "system_id": system_id,
         },
     )
-    assert cross_copy.status_code == 404
+    # 範本管理者不是 other_project 的成員：存為範本需要成員資格（403）。
+    assert cross_copy.status_code == 403
+    copy_body = {
+        "project_inspection_item_id": first_page["items"][0]["id"],
+        "system_id": system_id,
+    }
+    project_templates = f"/api/v1/projects/{world['project'].id}/templates"
+    # 非成員的範本管理者不能複製任何專案的查核項目；專案成員但沒有範本
+    # 管理權的人也不行。
+    assert (
+        world["template_outsider"]
+        .post(project_templates, json=copy_body)
+        .status_code
+        == 403
+    )
+    assert (
+        world["editor"].post(project_templates, json=copy_body).status_code
+        == 403
+    )
     cross_list_url = f"/api/v1/projects/{other_project.id}/inspection-items"
     # 範本管理權不能讀任何專案的項目（DOM-R60）。
-    assert world["template_admin"].get(cross_list_url).status_code == 403
-    assert world["template_admin"].get(url).status_code == 403
+    assert world["template_outsider"].get(cross_list_url).status_code == 403
+    assert world["template_outsider"].get(url).status_code == 403
     assert world["admin"].get(cross_list_url).status_code == 200
     assert world["editor"].get(cross_list_url).status_code == 403
 
     # 範本管理權不含全部專案清單（那是跨專案管理權）。
-    assert world["template_admin"].get("/api/v1/projects").status_code == 403
+    assert (
+        world["template_outsider"].get("/api/v1/projects").status_code == 403
+    )
     source_items = world["editor"].get(url)
     assert source_items.status_code == 200, source_items.text
     source_id = source_items.json()["items"][0]["id"]

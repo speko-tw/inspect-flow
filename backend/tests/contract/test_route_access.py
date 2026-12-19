@@ -335,7 +335,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert declaration.permission_code == "template.apply"
     declaration = routes[save_template]
     assert declaration is not None
-    assert declaration.level is AccessLevel.TEMPLATE_MANAGEMENT_REQUIRED
+    # 存為範本：專案成員（讀得到查核項目）且持有範本管理權。
+    assert (
+        declaration.level
+        is AccessLevel.PROJECT_PERMISSION_AND_TEMPLATE_MANAGEMENT
+    )
+    assert declaration.permission_code == "project_inspection_item.read"
     declaration = routes[list_inspection_items]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
@@ -483,17 +488,21 @@ def test_admin_only_user_routes_declare_admin_required() -> None:
         declaration = routes[key]
         assert declaration is not None, key
         assert declaration.level is AccessLevel.ADMIN_REQUIRED, key
-    for key in (
-        ("GET", "/api/v1/users/{user_id}/reactivation-preview"),
-        ("POST", "/api/v1/users/{user_id}:reactivate"),
-        ("GET", "/api/v1/admin/projects/unmanaged"),
-    ):
+    expected_levels = {
+        ("GET", "/api/v1/users/{user_id}/reactivation-preview"): (
+            AccessLevel.PEOPLE_MANAGEMENT_REQUIRED
+        ),
+        ("POST", "/api/v1/users/{user_id}:reactivate"): (
+            AccessLevel.PEOPLE_MANAGEMENT_REQUIRED
+        ),
+        ("GET", "/api/v1/admin/projects/unmanaged"): (
+            AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED
+        ),
+    }
+    for key, level in expected_levels.items():
         declaration = routes[key]
         assert declaration is not None, key
-        assert declaration.level in {
-            AccessLevel.PEOPLE_MANAGEMENT_REQUIRED,
-            AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED,
-        }, key
+        assert declaration.level is level, key
 
 
 def test_template_library_routes_declare_read_and_write_access() -> None:

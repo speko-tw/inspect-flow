@@ -413,7 +413,9 @@ def unmanaged_project_ids(session: Session) -> frozenset[uuid.UUID]:
     )
 
 
-def reactivation_preview(session: Session, user: User) -> dict[str, Any]:
+def reactivation_preview(
+    session: Session, user: User, *, summary_only: bool = False
+) -> dict[str, Any]:
     """回傳停用帳號中可供 Admin 勾選恢復的目前資料（DOM-R67）。
 
     唯讀，不改任何資料。停用期間成員身分保留（只是不生效），所以直接
@@ -438,6 +440,32 @@ def reactivation_preview(session: Session, user: User) -> dict[str, Any]:
             .order_by(InspectionTask.id)
         )
     )
+    if summary_only:
+        role_counts: dict[str, int] = {}
+        for member, _project in memberships:
+            key = member.role or ""
+            role_counts[key] = role_counts.get(key, 0) + 1
+        return {
+            "user_id": user.id,
+            "username": user.username,
+            "management_rights": {
+                "people": user.can_manage_people,
+                "all_projects": user.can_manage_all_projects,
+                "templates": user.can_manage_templates,
+            },
+            "is_admin": user.is_admin,
+            "manager_project_count": role_counts.get("manager", 0),
+            "project_count": len(memberships),
+            "role_summary": [
+                {
+                    "role_id": key or None,
+                    "role_name": ROLE_NAMES.get(key) if key else None,
+                    "count": count,
+                }
+                for key, count in sorted(role_counts.items())
+            ],
+            "task_count": len(tasks),
+        }
     return {
         "user_id": user.id,
         "username": user.username,

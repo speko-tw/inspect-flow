@@ -75,6 +75,7 @@ class EffectiveAccess:
 
     @property
     def is_member_of_any_project(self) -> bool:
+        """是否至少加入一個專案（含尚未轉換、沒有固定角色的舊成員）。"""
         return bool(self.project_roles)
 
 

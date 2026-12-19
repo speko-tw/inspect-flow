@@ -51,6 +51,7 @@ from app.services.project_members import (
     assign_project_manager,
     check_role,
     list_project_members,
+    lock_project,
     remove_project_member,
     set_project_member_role,
     set_project_member_roles_batch,
@@ -77,6 +78,10 @@ _PROJECT_PLANNING_READ_ACCESS = Depends(
 )
 _PROJECT_READ_ACCESS = _PROJECT_PLANNING_READ_ACCESS
 _PROJECT_UPDATE_ACCESS = require_project_permission("project.update")
+# Admin 或跨專案管理權（只放行動作本身，不含專案內容，DOM-R60）。
+_ALL_PROJECTS_ACCESS = Depends(
+    require_all_projects_management, scope="function"
+)
 _PROJECT_MEMBER_ACCESS = Depends(
     require_project_permission(
         "project_member.manage", uuid_path_params=("user_id",)
@@ -299,6 +304,8 @@ class ManagerTransferRequest(BaseModel):
     previous_manager_role: str = "engineer"
     # 原經理退出專案（裁定 2）；為真時忽略 previous_manager_role。
     leave_project: bool = False
+    # Admin 代為轉移（交棒者不是本人）時必填（裁定 2）。
+    reason: str | None = None
 
 
 class ManagerTransferResponse(BaseModel):
@@ -308,6 +315,8 @@ class ManagerTransferResponse(BaseModel):
 
 
 class ManagerAssignmentRequest(BaseModel):
+    """代為指定專案經理的對象；可為任何啟用中人員，非成員會自動加入。"""
+
     user_id: UUID
 
 
@@ -467,6 +476,26 @@ def _role_or_422(role_id: str) -> str:
         ) from exc
 
 
+# 候選人搜尋（intents 07、ADM-R34）：關鍵字至少 2 字、一頁最多 20 筆，
+# 避免用單字掃出整份人員名單。
+_CANDIDATE_PAGE_SIZE = 20
+_CANDIDATE_MIN_QUERY = 2
+
+
+def _candidate_keyword(q: str | None) -> str | None:
+    """去頭尾空白後回傳關鍵字；有填但不足 2 字回 422 指到 ``/q``。"""
+    keyword = (q or "").strip()
+    if not keyword:
+        return None
+    if len(keyword) < _CANDIDATE_MIN_QUERY:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/q", "code": FieldErrorCode.TOO_SHORT.value}],
+        )
+    return keyword
+
+
 def _member_error(exc: ProjectMemberError) -> APIError:
     """把成員規則違反轉成對應的 HTTP 錯誤（DOM-R70、ADM-R26）。"""
     if isinstance(exc, SelfRoleChangeError):
@@ -566,10 +595,12 @@ def list_projects(
 )
 def list_manager_candidates(
     cursor: str | None = None,
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(
+        default=_CANDIDATE_PAGE_SIZE, ge=1, le=_CANDIDATE_PAGE_SIZE
+    ),
     q: str | None = Query(default=None, max_length=128),
     db: Session = Depends(get_db, scope="function"),  # noqa
-    _user: User = Depends(require_all_projects_management, scope="function"),  # noqa
+    _user: User = _ALL_PROJECTS_ACCESS,
 ) -> MemberCandidateListResponse:
     """開專案與代為指定經理時可選的人員（DOM-R65、DOM-R70）。
 
@@ -581,11 +612,12 @@ def list_manager_candidates(
         User.is_system.is_(False),
         User.deleted_at.is_(None),
     ]
-    if q:
+    keyword = _candidate_keyword(q)
+    if keyword:
         filters.append(
             or_(
-                ilike_contains(User.username, q),
-                ilike_contains(User.name_zh, q),
+                ilike_contains(User.username, keyword),
+                ilike_contains(User.name_zh, keyword),
             )
         )
     result = page_by_text_key(
@@ -782,7 +814,9 @@ def list_members(
 def list_member_candidates(
     project_id: UUID,
     cursor: str | None = None,
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(
+        default=_CANDIDATE_PAGE_SIZE, ge=1, le=_CANDIDATE_PAGE_SIZE
+    ),
     q: str | None = Query(default=None, max_length=128),
     db: Session = Depends(get_db, scope="function"),  # noqa
     user: User = _PROJECT_MEMBER_ACCESS,
@@ -798,11 +832,12 @@ def list_member_candidates(
             ProjectMember.user_id == User.id,
         ),
     ]
-    if q:
+    keyword = _candidate_keyword(q)
+    if keyword:
         filters.append(
             or_(
-                ilike_contains(User.username, q),
-                ilike_contains(User.name_zh, q),
+                ilike_contains(User.username, keyword),
+                ilike_contains(User.name_zh, keyword),
             )
         )
     result = page_by_text_key(
@@ -953,6 +988,12 @@ def batch_edit_member_roles(
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     roles = {item.user_id: _role_or_422(item.role_id) for item in body.items}
 
+    # 鎖順序與單筆操作相同：先鎖專案列，再鎖成員列，避免兩個請求互相
+    # 等待造成死結。
+    try:
+        lock_project(db, project_id)
+    except ProjectMemberError as exc:
+        raise _member_error(exc) from exc
     members = list(
         db.scalars(
             select(ProjectMember)
@@ -1042,6 +1083,19 @@ def manager_transfer(
         from_user_id = caller.id
     elif not caller.is_admin and from_user_id != caller.id:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    # Admin 代別人交棒等於替他移出經理責任：須填原因並寫稽核。
+    acting_for_other = caller.is_admin and from_user_id != caller.id
+    if acting_for_other and not (body.reason or "").strip():
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[
+                {
+                    "path": "/reason",
+                    "code": FieldErrorCode.REQUIRED.value,
+                }
+            ],
+        )
     try:
         source, target = transfer_project_manager(
             db,
@@ -1053,6 +1107,7 @@ def manager_transfer(
                 if body.leave_project
                 else _role_or_422(body.previous_manager_role)
             ),
+            reason=body.reason if acting_for_other else None,
         )
     except ProjectMemberError as exc:
         raise _member_error(exc) from exc
@@ -1071,7 +1126,7 @@ def manager_assignment(
     project_id: UUID,
     body: ManagerAssignmentRequest,
     db: Session = Depends(get_db, scope="function"),  # noqa
-    caller: User = Depends(require_all_projects_management, scope="function"),  # noqa
+    caller: User = _ALL_PROJECTS_ACCESS,
 ) -> ProjectMemberResponse:
     """專案沒有啟用中經理時，由 Admin 或跨專案管理者代為指定。
 
@@ -1088,6 +1143,11 @@ def manager_assignment(
             user_id=body.user_id,
             actor_user_id=caller.id,
         )
+    except IntegrityError as exc:
+        # 並行加入同一人時由唯一限制擋下，與 add_member 一致回 409。
+        if not _member_conflict(exc):
+            raise
+        raise APIError(ErrorCode.PROJECT_MEMBER_CONFLICT, 409) from exc
     except ProjectMemberError as exc:
         raise _member_error(exc) from exc
     return _member_response(db, member)

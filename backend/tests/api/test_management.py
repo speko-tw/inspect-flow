@@ -23,6 +23,8 @@ from app.models import (
     Company,
     LoginCounter,
     LoginFailure,
+    Project,
+    ProjectMember,
     User,
     UserPassword,
 )
@@ -1564,3 +1566,339 @@ def test_temporary_password_keeps_leading_zeroes(monkeypatch):
     password = users._temporary_password()
     assert password == "0" * 20
     assert check_password_length(password)
+
+
+def test_reactivation_preview_and_choice_api(admin_client, db_session):
+    client, _admin = admin_client
+    user = create_root_user_with_company(db_session, "R578RESTORE")
+    user.is_active = False
+    db_session.commit()
+
+    deactivation = client.get(f"/api/v1/users/{user.id}/deactivation-check")
+    assert deactivation.status_code == 200, deactivation.text
+    assert deactivation.json()["user_id"] == str(user.id)
+
+    preview = client.get(f"/api/v1/users/{user.id}/reactivation-preview")
+    assert preview.status_code == 200
+    assert "permission_codes" not in preview.json()
+    assert preview.json()["project_memberships"] == []
+    assert user.is_active is False
+
+    direct_enable = client.put(
+        f"/api/v1/users/{user.id}/active",
+        json={"is_active": True},
+    )
+    assert direct_enable.status_code == 422
+    assert (
+        direct_enable.json()["error"]["code"] == "user.reactivation_required"
+    )
+
+    restored = client.post(
+        f"/api/v1/users/{user.id}:reactivate",
+        json={"restore": {"project_ids": [], "task_ids": []}},
+    )
+    assert restored.status_code == 200
+    db_session.refresh(user)
+    assert user.is_active is True
+
+
+@pytest.mark.parametrize(("active", "expected_count"), [(False, 0), (True, 1)])
+def test_unmanaged_list_counts_only_effectively_active_members(
+    admin_client,
+    db_session,
+    active,
+    expected_count,
+):
+    """ADM-R36、#286：成員數只算啟用中的人員（含沒有角色的舊成員）。"""
+    client, admin = admin_client
+    member = create_root_user_with_company(db_session, "COUNT286")
+    member.is_active = active
+    project = Project(
+        project_code="COUNT286",
+        name="啟用成員數測試",
+        client_name="業主",
+        site_location="工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.flush()
+    db_session.add(
+        ProjectMember(
+            project_id=project.id,
+            user_id=member.id,
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    db_session.commit()
+    project_id = str(project.id)
+
+    response = client.get("/api/v1/admin/projects/unmanaged")
+
+    assert response.status_code == 200
+    item = next(
+        item for item in response.json()["items"] if item["id"] == project_id
+    )
+    assert item["member_count"] == expected_count
+    db_session.refresh(member)
+    assert member.is_active is active
+
+
+def test_http_builtin_external_managed_and_username_rules(
+    admin_client, db_session
+):
+    client, admin = admin_client
+    company = client.post("/api/v1/companies", json={"name": "示範公司甲"})
+    company_id = company.json()["id"]
+    external = create_user(
+        db_session,
+        username="external.user",
+        email="external@demo.example",
+        name_zh="外部人員",
+        company_id=UUID(company_id),
+        auth_source="external",
+        external_source="ldap",
+        external_id="external-263",
+    )
+    db_session.commit()
+
+    for method, path, body in (
+        (
+            "put",
+            f"/api/v1/users/{admin.id}/active",
+            {
+                "is_active": False,
+            },
+        ),
+        (
+            "put",
+            f"/api/v1/users/{admin.id}/admin",
+            {
+                "is_admin": False,
+            },
+        ),
+        (
+            "patch",
+            f"/api/v1/users/{admin.id}",
+            {
+                "username": "other.admin",
+            },
+        ),
+    ):
+        denied = getattr(client, method)(path, json=body)
+        assert denied.status_code == 422
+        assert denied.json()["error"]["code"] == ("user.builtin_protected")
+    for method, path, body in (
+        (
+            "patch",
+            f"/api/v1/users/{external.id}",
+            {
+                "email": "changed@demo.example",
+            },
+        ),
+        (
+            "put",
+            f"/api/v1/users/{external.id}/company",
+            {
+                "company_id": None,
+            },
+        ),
+    ):
+        denied = getattr(client, method)(path, json=body)
+        assert denied.status_code == 422
+        assert denied.json()["error"]["code"] == "user.external_managed"
+    db_session.expire_all()
+    assert db_session.get(User, admin.id).is_active is True
+    assert db_session.get(User, admin.id).is_admin is True
+    assert db_session.get(User, admin.id).username == "admin"
+    assert db_session.get(User, external.id).email == "external@demo.example"
+    assert db_session.get(User, external.id).company_id == UUID(company_id)
+
+    created = client.post(
+        "/api/v1/users",
+        json={
+            "username": "old.name",
+            "email": "old@demo.example",
+            "name_zh": "本地人員",
+        },
+    )
+    user_id = created.json()["id"]
+    duplicate = client.post(
+        "/api/v1/users",
+        json={
+            "username": "taken.name",
+            "email": "taken@demo.example",
+            "name_zh": "已存在",
+        },
+    )
+    assert duplicate.status_code == 201
+    rejected = client.patch(
+        f"/api/v1/users/{user_id}", json={"username": "TAKEN.NAME"}
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "user.username_conflict"
+    assert (
+        db_session.scalar(
+            select(func.count()).where(
+                AuditLog.entity_id == UUID(user_id),
+                AuditLog.event_type == "user.username_changed",
+            )
+        )
+        == 0
+    )
+    changed = client.patch(
+        f"/api/v1/users/{user_id}", json={"username": "New.Name"}
+    )
+    assert changed.status_code == 200
+    assert changed.json()["username"] == "new.name"
+    events = list(
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.entity_id == UUID(user_id),
+                AuditLog.event_type == "user.username_changed",
+            )
+        )
+    )
+    assert len(events) == 1
+    assert events[0].before == {"username": "old.name"}
+    assert events[0].after == {"username": "new.name"}
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "disable_user_ids",
+        "restore",
+        "project_ids",
+        "task_ids",
+    ],
+)
+def test_batch_nested_lists_validate_before_database_access(
+    admin_client, field
+):
+    """#731：子清單也先驗長度，避免大量 IN 查詢變成 500。"""
+    from app.api.v1.companies import BatchCompanyStatusRequest
+    from app.api.v1.users import BatchActiveStatusRequest
+
+    client, _ = admin_client
+    user_id = str(uuid4())
+    ids = [str(uuid4()) for _ in range(200)]
+    if field == "disable_user_ids":
+        model = BatchCompanyStatusRequest
+        path = "/api/v1/companies:batch-status"
+        body = {
+            "items": [
+                {
+                    "company_id": str(uuid4()),
+                    "is_active": False,
+                    field: ids,
+                }
+            ]
+        }
+        values = body["items"][0][field]
+        pointer = "/items/0/disable_user_ids"
+    else:
+        model = BatchActiveStatusRequest
+        path = "/api/v1/users:batch-active-status"
+        selection = {} if field == "restore" else {field: ids}
+        item = {"user_id": user_id, "restore": selection}
+        body = {
+            "user_ids": [user_id],
+            "is_active": True,
+            "restore": [item] * 200 if field == "restore" else [item],
+        }
+        values = body["restore"] if field == "restore" else selection[field]
+        pointer = (
+            "/restore" if field == "restore" else f"/restore/0/restore/{field}"
+        )
+    model.model_validate(body)
+    values.append(values[0])
+    response = client.post(path, json=body)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "request.validation_failed"
+    assert error["fields"] == [{"path": pointer, "code": "field.too_long"}]
+    assert error["details"] == ["一次最多選取 200 筆，請減少數量後再試。"]
+
+
+def test_batch_reactivation_keeps_each_persons_choices_atomic(
+    admin_client, db_session
+):
+    """批次重新啟用：逐人保留自己勾選的成員身分與任務；任何一人的選擇
+    不合法，整批 422 且全部不動（ADM-R13、DOM-R67）。
+    """
+    client, admin = admin_client
+    project = Project(
+        project_code="BATCHREACT",
+        name="批次啟用測試",
+        client_name="業主",
+        site_location="工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.flush()
+    people = []
+    for index in range(2):
+        person = create_root_user_with_company(db_session, f"BR{index}")
+        person.is_active = False
+        db_session.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=person.id,
+                role="inspector",
+                created_by=admin.id,
+                updated_by=admin.id,
+            )
+        )
+        people.append(person)
+    db_session.commit()
+    ids = [str(person.id) for person in people]
+
+    def body(first, second):
+        return {
+            "user_ids": ids,
+            "is_active": True,
+            "restore": [
+                {"user_id": ids[0], "restore": first},
+                {"user_id": ids[1], "restore": second},
+            ],
+        }
+
+    bad = client.post(
+        "/api/v1/users:batch-active-status",
+        json=body(
+            {"project_ids": [str(project.id)], "task_ids": []},
+            {"project_ids": [str(uuid4())], "task_ids": []},
+        ),
+    )
+    assert bad.status_code == 422, bad.text
+    db_session.expire_all()
+    assert all(not person.is_active for person in people)
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(ProjectMember)
+            .where(ProjectMember.project_id == project.id)
+        )
+        == 2
+    )
+    ok = client.post(
+        "/api/v1/users:batch-active-status",
+        json=body(
+            {"project_ids": [str(project.id)], "task_ids": []},
+            {"project_ids": [], "task_ids": []},
+        ),
+    )
+    assert ok.status_code == 200, ok.text
+    db_session.expire_all()
+    assert all(person.is_active for person in people)
+    remaining = {
+        member.user_id
+        for member in db_session.scalars(
+            select(ProjectMember).where(ProjectMember.project_id == project.id)
+        )
+    }
+    # 第一位勾選保留成員身分，第二位沒勾所以被移出。
+    assert remaining == {people[0].id}

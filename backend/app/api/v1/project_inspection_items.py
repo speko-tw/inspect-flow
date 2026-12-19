@@ -17,7 +17,7 @@ from app.api.v1.template_library import (
 from app.auth.access import (
     require_login_access,
     require_project_permission,
-    require_template_management,
+    require_project_permission_and_template_management,
 )
 from app.auth.dependencies import get_db
 from app.models import (
@@ -36,9 +36,14 @@ from app.services.project_templates import (
 )
 
 router = APIRouter(prefix="/projects", tags=["project-inspection-items"])
-# TPL-R09：待決（負責人）——專案內直接存為範本的門檻；暫以範本管理權
-# 對應舊「管理範本」權限，不續用舊模組碼。
-_TEMPLATE_WRITE = Depends(require_template_management, scope="function")
+# TPL-R09：專案內直接存為範本須同時是該專案的成員（讀得到查核項目）
+# 且持有範本管理權；範本管理權本身不讀專案內容（DOM-R60）。
+_TEMPLATE_WRITE = Depends(
+    require_project_permission_and_template_management(
+        "project_inspection_item.read"
+    ),
+    scope="function",
+)
 
 
 class ApplyTemplateRequest(BaseModel):
