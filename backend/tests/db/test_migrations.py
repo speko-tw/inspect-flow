@@ -1571,7 +1571,8 @@ def _filler(column, tag: str):
     kind = column.type.__class__.__name__.lower()
     if "uuid" in kind:
         return _uuid.uuid4()
-    if "datetime" in kind:
+    # SQLite 反射出 DATETIME，PostgreSQL 反射出 TIMESTAMP。
+    if "datetime" in kind or "timestamp" in kind:
         return datetime.now(UTC)
     if "bool" in kind:
         return False
