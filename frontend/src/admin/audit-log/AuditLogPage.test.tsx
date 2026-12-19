@@ -833,11 +833,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     })
     first.unmount()
 
-    const fetcher = mockFetch(
-      undefined,
-      undefined,
-      operatorPages(pages),
-    )
+    const fetcher = mockFetch(undefined, undefined, operatorPages(pages))
     const reopened = new URLSearchParams(
       operatorEntry('project.created').split('?')[1],
     )
@@ -1090,9 +1086,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   })
 
   it('依操作者重播失敗同樣不在開頁時搶焦點', async () => {
-    mockFetch(undefined, undefined, () =>
-      Response.json({}, { status: 500 }),
-    )
+    mockFetch(undefined, undefined, () => Response.json({}, { status: 500 }))
     renderAuditLogPage([operatorEntry('project.created')])
 
     const alert = await screen.findByRole('alert')

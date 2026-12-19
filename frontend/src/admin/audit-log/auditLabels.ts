@@ -154,6 +154,8 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
       'project_member.roles_changed',
       'project_member.removed',
       'project_member.assignment_denied',
+      'project.manager_assigned',
+      'project.manager_transferred',
       'project_inspection_item.created',
       'project_inspection_item.updated',
       'project_inspection_item.deactivated',
