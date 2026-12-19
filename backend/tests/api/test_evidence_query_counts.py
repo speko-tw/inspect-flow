@@ -58,13 +58,15 @@ def test_batched_reads_have_constant_select_count(read_world):
     _add_history(w, photo, 1)
     base, field, detail = _paths(w, photo)
     probes = (
-        (w["reader"], base),
+        (w["field_reader"], base),
         (w["field"], field + "/photos"),
         (w["field"], field + "/evidence"),
     )
     small = [select_count(client, path, limit=100) for client, path in probes]
     assert all(count > 0 and size == 1 for count, size in small)
-    small_detail = _detail_count(w["reader"], detail, layer_history_limit=100)
+    small_detail = _detail_count(
+        w["field_reader"], detail, layer_history_limit=100
+    )
     assert small_detail[0] > 0
     assert len(small_detail[1]["point_ids"]) == 1
     assert small_detail[1]["point_sequences"] == [1]
@@ -115,19 +117,21 @@ def test_batched_reads_have_constant_select_count(read_world):
     assert [count for count, _ in small] == [count for count, _ in large]
     coverage = w["field"].get(field + "/evidence").json()
     assert len(coverage["items"][0]["points"]) == 100
-    large_detail = _detail_count(w["reader"], detail, layer_history_limit=100)
+    large_detail = _detail_count(
+        w["field_reader"], detail, layer_history_limit=100
+    )
     assert large_detail[0] == small_detail[0]
     assert len(large_detail[1]["point_ids"]) == 100
     assert large_detail[1]["point_sequences"] == list(range(1, 101))
     assert len(large_detail[1]["layer_history"]["items"]) == 100
     first_count, first = _detail_count(
-        w["reader"], detail, layer_history_limit=1
+        w["field_reader"], detail, layer_history_limit=1
     )
     assert first_count == small_detail[0]
     cursor = first["layer_history"]["next_cursor"]
     assert cursor
     next_count, next_page = _detail_count(
-        w["reader"],
+        w["field_reader"],
         detail,
         layer_history_limit=100,
         layer_history_cursor=cursor,

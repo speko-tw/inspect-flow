@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.api.v1.template_library import template_write_call
 from app.auth.access import (
     require_login_access,
-    require_module_and_project_permission,
-    require_module_permission,
+    require_project_permission,
+    require_template_management,
 )
 from app.auth.dependencies import get_db
 from app.services import template_suggestions as service
@@ -19,15 +19,11 @@ from app.template_structure import StrictBody
 router = APIRouter(tags=["template-suggestions"])
 _db: Any = Depends(get_db, scope="function")
 _login = Depends(require_login_access, scope="function")
-_review = Depends(
-    require_module_permission("template.manage"), scope="function"
-)
-# TPL-R29：僅初次提出由路徑專案宣告兩層權限；歷史可在失權後讀取。
+_review = Depends(require_template_management, scope="function")
+# TPL-R29：僅初次提出由路徑專案宣告固定角色（工程師以上）；歷史可在
+# 失權後讀取。
 _create_access = Depends(
-    require_module_and_project_permission(
-        "inspection.use", "project_inspection_item.edit"
-    ),
-    scope="function",
+    require_project_permission("template.apply"), scope="function"
 )
 # TPL-R31：expected 狀態也必須使用同一組狀態機名稱。
 SuggestionStatus = Literal["PENDING", "RETURNED", "APPROVED", "WITHDRAWN"]

@@ -1,25 +1,21 @@
 {
   "events": [
     {
-      "event_type": "user.active_changed",
-      "entity_type": "user",
-      "description": "帳號啟用狀態改變；外部協作者到期時由系統自動停用。",
-      "fields": ["after.is_active", "after.reason"],
-      "conditions": [
-        {
-          "field": "after.reason",
-          "equals": "account_expired",
-          "meaning": "帳號到期日已過，系統自動停用（系統事件）"
-        }
-      ]
+      "event_type": "project_member.roles_changed",
+      "entity_type": "project_member",
+      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值。",
+      "fields": ["before.role", "after.role"],
+      "conditions": []
     },
     {
-      "event_type": "user.account_expiry_changed",
-      "entity_type": "user",
-      "description": "管理者變更帳號到期日；身分轉換連帶清除到期日時也會寫入。",
+      "event_type": "project.manager_transferred",
+      "entity_type": "project",
+      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色。",
       "fields": [
-        "before.account_expires_on",
-        "after.account_expires_on"
+        "after.from_user_id",
+        "after.to_user_id",
+        "after.from_role",
+        "after.to_role"
       ],
       "conditions": []
     }

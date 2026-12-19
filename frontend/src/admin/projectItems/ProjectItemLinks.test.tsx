@@ -749,10 +749,8 @@ describe('IP-R34 專案內直接新增入口', () => {
     return render(
       <CurrentUserProvider
         value={{
-          // 沒有任何範本模組權限：入口不能綁在 template.manage 上。
-          user: currentUserFixture({
-            module_permissions: ['project.use', 'inspection.use'],
-          }),
+          // 沒有範本管理權：入口不能綁在範本管理權上。
+          user: currentUserFixture(),
           clear: vi.fn(),
         }}
       >

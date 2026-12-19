@@ -25,9 +25,15 @@ from app.services.report_state import ReportStateError, can_read_preview
 from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-generation"])
-_EDIT = require_project_permission("project_inspection_item.edit")
+# B4／RPT-R24：產製、編輯與重產限專案工程師以上；草稿與歷史版本預覽
+# 下載限專案查核人員以上。
 _DB = Depends(get_db, scope="function")
-_USER = Depends(_EDIT, scope="function")
+_USER = Depends(
+    require_project_permission("report.generate"), scope="function"
+)
+_HISTORY_USER = Depends(
+    require_project_permission("report.read_history"), scope="function"
+)
 
 
 class RegenerationResponse(BaseModel):
@@ -229,7 +235,7 @@ def download_preview_docx(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    user: User = _USER,
+    user: User = _HISTORY_USER,
 ) -> Response:
     """下載或預覽報告 DOCX。"""
     return _preview_response(
@@ -249,7 +255,7 @@ def download_preview_pdf(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    user: User = _USER,
+    user: User = _HISTORY_USER,
 ) -> Response:
     """下載或預覽報告 PDF。"""
     return _preview_response(

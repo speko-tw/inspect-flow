@@ -15,18 +15,15 @@ from app.models import (
     ProjectInspectionPoint,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectTextStandard,
     ProjectZone,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
     TaskSnapshotPoint,
     TaskSnapshotTextStandard,
-    UserModulePermission,
 )
+from app.project_roles import ROLE_RANK
 from app.services import inspection_planning as planning_service
 from app.services.inspection_planning import (
     PlanningError,
@@ -55,8 +52,8 @@ from app.services.inspection_planning import (
     update_task_location,
 )
 from app.services.permissions import EffectiveAccess
-from app.services.projects import create_project
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import create_project, min_role_for
 
 
 def _project(session, operator, suffix="A"):
@@ -70,33 +67,31 @@ def _project(session, operator, suffix="A"):
 
 
 def _grant(session, operator, project, *codes, user=None):
-    role = Role(
-        name=f"planning-{uuid.uuid4().hex[:8]}",
-        created_by=operator.id,
-        updated_by=operator.id,
-        permission_codes=[RolePermission(code=code) for code in codes],
-    )
-    session.add(role)
-    session.flush()
-    member = ProjectMember(
-        project_id=project.id,
-        user_id=(user or operator).id,
-        created_by=operator.id,
-        updated_by=operator.id,
-        role_assignments=[ProjectMemberRole(role_id=role.id)],
-    )
-    session.add(member)
-    session.flush()
-    if user is not None and "inspection_task.inspect" in codes:
-        session.add(
-            UserModulePermission(
-                user_id=user.id,
-                permission_code="inspection.use",
-                source="manual",
-            )
+    """給成員涵蓋 ``codes`` 的最低固定角色（只升不降）。
+
+    操作者可能是系統帳號，不能走正式的加入成員服務，所以直接建立成員列。
+    """
+    person = user or operator
+    member = session.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == person.id,
         )
-        session.flush()
-    return role
+    )
+    wanted = min_role_for(codes)
+    if member is None:
+        member = ProjectMember(
+            project_id=project.id,
+            user_id=person.id,
+            created_by=operator.id,
+            updated_by=operator.id,
+            role=wanted,
+        )
+        session.add(member)
+    elif member.role is None or ROLE_RANK[wanted] > ROLE_RANK[member.role]:
+        member.role = wanted
+    session.flush()
+    return member
 
 
 def _add_member(session, operator, project, user):
@@ -327,13 +322,7 @@ def test_unchanged_task_name_by_another_operator_changes_nothing(
     )
     other = create_root_user_with_company(session, "RENAMENOOP-OTHER")
     _grant(session, operator, project, "inspection_task.manage", user=other)
-    session.add(
-        UserModulePermission(
-            user_id=other.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
+    pass
     session.flush()
     before_by = task.updated_by
     before_at = task.updated_at
@@ -556,8 +545,6 @@ def test_field_task_filters_use_central_permission_calculation(
     access = EffectiveAccess(
         is_active=True,
         is_admin=False,
-        module_permissions=frozenset({"inspection.use"}),
-        delegated_modules=frozenset(),
         project_permissions=frozenset(),
         project_permissions_by_project={
             allowed_project_id: frozenset({"inspection_task.inspect"}),
@@ -588,11 +575,9 @@ def test_field_task_filters_use_central_permission_calculation(
     denied_access = EffectiveAccess(
         is_active=True,
         is_admin=False,
-        module_permissions=frozenset(),
-        delegated_modules=frozenset(),
         project_permissions=frozenset(),
         project_permissions_by_project={
-            allowed_project_id: frozenset({"inspection_task.inspect"}),
+            allowed_project_id: frozenset({"inspection_task.read"}),
         },
     )
     monkeypatch.setattr(

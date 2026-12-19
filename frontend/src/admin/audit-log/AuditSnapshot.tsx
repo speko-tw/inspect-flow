@@ -3,7 +3,13 @@ import permissionCodeContract from '../../permissionCodeContract'
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
 const FIELD_LABELS: Record<string, string> = {
   planned_completion_date: '預定查完日',
-  role_ids: '專案角色',
+  role_ids: '專案角色（舊制）',
+  role: '專案角色',
+  from_role: '交棒者的角色',
+  to_role: '接任者的角色',
+  from_user_id: '交棒的經理',
+  to_user_id: '接任的經理',
+  manager_user_id: '專案經理',
   name: '名稱',
   title: '名稱',
   username: '帳號名稱',
@@ -50,6 +56,13 @@ const VALUE_LABELS: Record<string, string> = {
   implied: '自動包含',
   backfill: '既有資料回填',
   system: '系統',
+  viewer: '專案查閱人員',
+  inspector: '專案查核人員',
+  engineer: '專案工程師',
+  manager: '專案經理',
+  self_role_change: '不能修改自己的角色',
+  manager_protected: '專案經理不能降級或移出',
+  self_assignment: '不能指定自己為經理',
   contractor: '承攬施工方',
   supervisor: '監造方',
   PENDING: '待執行',
@@ -126,10 +139,9 @@ function readable(
     return items.length ? items.join('、') : value.length ? null : '無'
   }
   if (typeof value !== 'string') return null
-  // ALG-R22：角色以目前名稱呈現；角色清單載入成功仍查不到才是已刪除，
-  // 載入中或失敗的說明由 roleName 自己回傳。
+  // P3 起沒有自訂角色；舊事件的角色識別碼只保留歷史，不再能查到名稱。
   if (field === 'role_ids') {
-    return lookup.roleName?.(value) ?? '已刪除的角色'
+    return lookup.roleName?.(value) ?? '舊制自訂角色'
   }
   if (field.endsWith('user_id')) return lookup.userName(value)
   if (field === 'project_id') return lookup.projectName(value)
@@ -140,7 +152,16 @@ function readable(
     return permissionNames.get(value) ?? null
   }
   if (
-    ['module', 'source', 'reason', 'status', 'company_role'].includes(field)
+    [
+      'module',
+      'source',
+      'reason',
+      'status',
+      'company_role',
+      'role',
+      'from_role',
+      'to_role',
+    ].includes(field)
   ) {
     return VALUE_LABELS[value] ?? null
   }

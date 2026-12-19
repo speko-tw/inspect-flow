@@ -39,17 +39,18 @@ export interface CurrentUser {
   has_office_access: boolean
   has_field_access: boolean
   can_inspect_tasks: boolean
-  can_manage_project_planning_or_members: boolean
   has_template_access: boolean
   // Capability flags are computed from the same effective-access registry
   // as the API guards; older fixtures may omit them during migration.
   can_browse_templates?: boolean
   can_manage_template_library?: boolean
-  module_permissions: string[]
-  delegated_modules: string[]
+  /**
+   * 本人在所有專案持有的固定角色鍵（去重、由高到低：manager、engineer、
+   * inspector、viewer，DOM-R19）；登入落點依此判斷（ADM-R23）。
+   */
+  project_roles: string[]
   can_create_project: boolean
   has_project_access: boolean
-  is_external_collaborator: boolean
   // 登入與 `me` 回傳同一份本體（AUT-R05、AUT-R08）；這四個公司欄位
   // 由我的工作台讀取，其他呼叫端不需要，所以型別上選填。
   company?: { id: string; name: string } | null

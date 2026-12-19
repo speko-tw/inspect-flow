@@ -71,18 +71,21 @@ class SelectionUpdate(BaseModel):
 def _authorize_report(
     db: Session, report_id: UUID, user: User, *, write: bool
 ) -> Report:
-    """RPT-AC01：隔離專案並要求報告模組及專案範圍權限。"""
+    """RPT-AC01：隔離專案並依固定角色授權（B4）。
+
+    寫入（選取、文字、檢視模型）限專案工程師以上；讀取來源限專案
+    查核人員以上。
+    """
     report = db.get(Report, report_id)
     if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     access = calculate_effective_access(
         db, user_id=user.id, project_id=report.project_id
     )
-    project_code = "report.generate" if write else "report.read"
+    project_code = "report.generate" if write else "report.read_history"
     allowed = access.is_admin or (
         access.is_active
         and report.project_id in access.project_memberships
-        and "report.use" in access.module_permissions
         and project_code in access.project_permissions
     )
     if not allowed:

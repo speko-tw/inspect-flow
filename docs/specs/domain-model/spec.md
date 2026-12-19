@@ -366,16 +366,18 @@
 | `GET /api/v1/projects/{project_id}` | 專案成員依既有回應格式讀取專案基本欄位（含 `company_role` 與生命週期狀態）；專案工程師、專案經理與 Admin 可取得可修改欄位；狀態與操作依 DOM-R43、DOM-R94 | 專案成員；Admin 僅依固定系統管理例外，管理權不授予專案內容讀取 |
 | `GET /api/v1/projects/{project_id}/companies`、`PUT /api/v1/projects/{project_id}/companies` | GET 回關係、Company 啟用狀態與 revision；PUT 以 `expected_revision` 完整替換，伺服器重驗候選及授權，成功與稽核同交易 | GET／PUT／候選 API 精確角色門檻待決（負責人）；保留 `expected_revision`、完整替換與候選／scope 驗證契約。其他 scope 403、停用／不合資格 Company 422、revision 衝突 409；依 DOM-R84 |
 | `GET /api/v1/projects?q=&cursor=&limit=` | `{items: [{id, project_code, name, client_name, site_location, company_role, planned_start_date, planned_completion_date, warnings, member_count}], next_cursor}`；`client_name`（客戶名稱）與 `site_location`（地點）屬專案基本資料，依跨專案摘要白名單提供；`warnings` 為 `[{code: "project_code.duplicate"}]` 或空陣列；`member_count` 依 DOM-R77 計算有效啟用成員；依 `(name,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；`q` 省略或空白時不篩選，否則以不分大小寫子字串搜尋 `name`、`project_code`；無效 cursor、超長 `q` 或超出範圍的 `limit` 回 422 | Admin 或跨專案管理權可進入跨專案摘要；僅提供核准的進度數字、異常與任務清單，不含照片或查核結果；`GET /me/projects` 僅本人 ProjectMember 範圍（DOM-R69） |
-| `POST /api/v1/projects` | 新增專案；同一交易必須指定一位專案經理並建立其 ProjectMember（DOM-R65）；建立者可指定自己；不得使用獨立建立者角色或自動套用建立者角色。可帶 `company_role`，省略為 `contractor`（DOM-R76）；寫 `project.created` | Admin 或跨專案管理權 |
+| `POST /api/v1/projects` | 新增專案；本文必填 `manager_user_id`，同一交易必須指定一位啟用、非系統帳號的專案經理並建立其 ProjectMember（DOM-R65）；建立者可指定自己；缺少或不合格的人選回 422（`/manager_user_id`），專案與成員不得部分提交；不得使用獨立建立者角色或自動套用建立者角色。可帶 `company_role`，省略為 `contractor`（DOM-R76）；寫 `project.created`（含 `manager_user_id`）與經理加入事件 | Admin 或跨專案管理權 |
 | `PATCH /api/v1/projects/{project_id}` | 修改專案；可帶 `company_role` 與 `company_role_change_reason`，改角色時缺原因或原因為空白回 422 專用錯誤碼 `project.company_role_reason_required`，原因超過上限回共用驗證錯誤（DOM-R76） | 專案工程師、專案經理或 Admin；成功寫 `project.updated` |
 | `GET /api/v1/project-company-roles` | 回 `{items: [{value, label, inspection_level}]}`：登記表中的本公司角色，依登記順序（`contractor` 承攬施工方、`supervisor` 監造方），`label` 為中文標籤、`inspection_level` 為 `self_inspection` 或 `spot_check`；唯讀、不分頁，供開案與設定畫面取得選項（DOM-R76、`admin-dashboard` ADM-R40）。端點路徑與回應形狀為規格設計（非負責人裁定） | 需登入（AUT-R18）；未登入回 401 |
 | `GET /api/v1/projects/{project_id}/members` | 列出全體專案成員，依加入時間排序，不分頁；回傳原始 `is_active` 與依 DOM-R77 計算的唯讀 `is_effectively_active`；專案不存在回 404 | 專案成員；Admin 依系統管理例外 |
 | `GET /api/v1/projects/{project_id}/member-candidates?cursor=&limit=` | `{items: [{id, username, name_zh, company_name}], next_cursor}`；`company_name` 無公司時為空值；可選 `q` 依帳號名稱或姓名篩選；依 `(username,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；無效 cursor、超長 `q` 或超出範圍 `limit` 回 422；專案不存在回 404 | 專案經理或 Admin；不放寬全域 `GET /api/v1/users` |
-| `GET /api/v1/projects/{project_id}/roles?cursor=&limit=` | `{items: [{id, name, role_key}], next_cursor}`；回傳四個固定角色，依固定層級排序；依 `(created_at,id)` 升冪 cursor 分頁，預設 `limit=50`、範圍 1–100；無效 cursor 或超出範圍回 422；專案不存在回 404 | 專案成員或 Admin；僅唯讀四固定角色，不提供全域或專案 Role CRUD |
-| `POST /api/v1/projects/{project_id}/members` | 加入一位人員並指定恰一個固定角色；候選資格依 DOM-R21；資源不存在回 404、未授權回 403、無效輸入回 422；成功回 HTTP 201 並依 DOM-R22 寫稽核 | 專案經理或 Admin |
-| `PUT /api/v1/projects/{project_id}/members/{user_id}/roles` | 以一個固定角色更新成員角色；拒絕空值或多角色集合；一般操作不得降級／移除其他經理，經理責任換人須使用轉移操作；成功回 HTTP 200 並依 DOM-R22 寫稽核 | 專案經理或 Admin |
+| `GET /api/v1/projects/{project_id}/roles` | `{items: [{id, name, role_key, description}], next_cursor}`；回傳四個固定角色（`id` 即角色鍵 `viewer`／`inspector`／`engineer`／`manager`），依固定層級由低到高排序，白話 `description` 不含權限碼；固定四筆、`next_cursor` 恆為 `null`；專案不存在回 404 | 專案成員或 Admin；僅唯讀四固定角色，不提供全域或專案 Role CRUD |
+| `POST /api/v1/projects/{project_id}/members` | 本文 `{user_id, role_id}`，加入一位人員並指定恰一個固定角色（`role_id` 為角色鍵；舊的 `role_ids` 陣列不再接受）；候選資格依 DOM-R21；資源不存在回 404、未授權回 403、角色不合法回 422（`/role_id`）；成功回 HTTP 201 與 `{id, user_id, username, role_id, role_name}`，並依 DOM-R22 寫稽核 | 專案經理或 Admin |
+| `PUT /api/v1/projects/{project_id}/members/{user_id}/roles` | 本文 `{role_id}`，以一個固定角色更新成員角色；拒絕空值或多角色集合；不能改自己的角色（422 `project.member_self_role_change`）；任何人（含 Admin）都不得降級經理（422 `project.manager_protected`），經理責任換人須使用轉移操作；成功回 HTTP 200 並依 DOM-R22 寫稽核 | 專案經理或 Admin |
 | `DELETE /api/v1/projects/{project_id}/members/{user_id}` | 移出一般成員；不得一般移出其他經理或最後一位經理；成功回 HTTP 204 並依 DOM-R22 寫稽核 | 專案經理或 Admin |
-| `POST /api/v1/projects/{project_id}/manager-transfer` | 同一交易把專案經理責任由現任經理轉給一位現有成員；回傳更新後的兩筆 ProjectMember；失敗時兩筆角色均不變；成功依 DOM-R22 寫稽核 | 專案經理或 Admin |
+| `POST /api/v1/projects/{project_id}/manager-transfer` | 本文 `{to_user_id, from_user_id?, previous_manager_role?}`：同一交易把專案經理責任由現任經理轉給一位啟用中、目前不是經理的現有成員；現任經理操作時交棒者是本人（帶別人的 `from_user_id` 回 403），Admin 必須帶 `from_user_id`；交棒者之後的角色預設專案工程師（`previous_manager_role`，不得為經理）。回 `{items: [交棒者, 接任者]}`；來源不是經理或對象不合格回 422 `project.manager_transfer_invalid`，兩筆角色均不變；成功只寫一筆 `project.manager_transferred`，不另寫一般角色事件 | 專案經理或 Admin |
+| `POST /api/v1/projects/{project_id}/manager-assignment` | 本文 `{user_id}`：專案沒有啟用中的經理時，由 Admin 或跨專案管理者代為指定（對象可為現有成員或非成員，加入並設為經理）；不能指定操作者自己（403）；已有啟用中經理回 409 `project.manager_already_assigned`；被拒絕的自我指定另寫獨立交易的 `project_member.assignment_denied`。此權限只放行這個動作，不使操作者成為成員 | Admin 或跨專案管理權 |
+| `GET /api/v1/projects/manager-candidates?cursor=&limit=&q=` | 開專案與代為指定經理的候選人：`{items:[{id,username,name_zh,company_name}], next_cursor}`；限啟用、非系統、未刪除人員，只回名冊欄位；讓沒有人員管理權的跨專案管理者也能挑經理 | Admin 或跨專案管理權 |
 
 新增與修改專案的回應**必須**在 `warnings` 陣列中指出重複的
 `project_code`（警告代碼 `project_code.duplicate`），但仍成功儲存；此警告
@@ -393,7 +395,7 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 
 | 方法與路徑 | 行為 | 存取層級 |
 |---|---|---|
-| `GET /api/v1/me/projects` | 回傳屬於目前使用者的 ProjectMember 專案陣列，不分頁，依 `project_code`、`name`、`id` 排序。每筆含 `id`、`project_code`、`name`、`client_name`、`site_location`、選填 `planned_start_date`、`planned_completion_date` 及本人唯一固定角色摘要；專案封存功能上線時，每筆另帶足以區分使用中／已封存的生命週期狀態，具體欄位表示由該功能技術設計承接。完整本人會員集合保留封存專案的角色資訊供 ADM-R23 判斷角色，唯一使用中專案只在完整集合排除封存後計數，不以 PM 角色或管理權再過濾；不含他人專案或角色。Admin 也只看到自己參與的專案，未參與任何專案時回空陣列。 | 需登入；未登入 401（AUT-R18） |
+| `GET /api/v1/me/projects` | 回傳屬於目前使用者的 ProjectMember 專案陣列，不分頁，依 `project_code`、`name`、`id` 排序。每筆含 `id`、`project_code`、`name`、`client_name`、`site_location`、選填 `planned_start_date`、`planned_completion_date`、本人唯一固定角色鍵 `role_id`（尚未轉換的舊資料為空值）與白話名稱 `role_name`，另有 `has_office_access`（工程師以上）與 `can_apply_templates`；專案封存功能上線時，每筆另帶足以區分使用中／已封存的生命週期狀態，具體欄位表示由該功能技術設計承接。完整本人會員集合保留封存專案的角色資訊供 ADM-R23 判斷角色，唯一使用中專案只在完整集合排除封存後計數，不以 PM 角色或管理權再過濾；不含他人專案或角色。Admin 也只看到自己參與的專案，未參與任何專案時回空陣列。 | 需登入；未登入 401（AUT-R18） |
 
 固定角色讀取 API 不提供寫入操作；專案成員加入、角色更新、移出及經理轉移沿用共用錯誤 envelope，未登入 401、未授權 403、無效輸入 422。ProjectCompany API 的 GET／PUT／候選權限門檻仍待決（負責人），revision 衝突維持 409。
 

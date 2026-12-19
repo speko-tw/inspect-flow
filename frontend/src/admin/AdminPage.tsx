@@ -36,7 +36,6 @@ import RouteNotFound from '../RouteNotFound'
 import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
-import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
@@ -534,16 +533,8 @@ function AdminPageContent() {
               element={<CompaniesPage />}
             />
             <Route
-              path={nestedRoutePath(ROUTES.adminRoles, ROUTES.adminShell)}
-              element={<RolesPage />}
-            />
-            <Route
               path={nestedRoutePath(ROUTES.adminCompanyNew, ROUTES.adminShell)}
               element={<CompaniesPage />}
-            />
-            <Route
-              path={nestedRoutePath(ROUTES.adminRoleNew, ROUTES.adminShell)}
-              element={<RolesPage />}
             />
             <Route element={<RequireValidRouteIds />}>
               <Route
@@ -552,17 +543,6 @@ function AdminPageContent() {
                   ROUTES.adminShell,
                 )}
                 element={<CompaniesPage />}
-              />
-              <Route
-                path={nestedRoutePath(
-                  ROUTES.adminRoleDetail,
-                  ROUTES.adminShell,
-                )}
-                element={<RolesPage />}
-              />
-              <Route
-                path={nestedRoutePath(ROUTES.adminRoleEdit, ROUTES.adminShell)}
-                element={<RolesPage />}
               />
             </Route>
             <Route

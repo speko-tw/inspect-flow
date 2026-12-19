@@ -100,12 +100,7 @@ export const ROUTES = {
     title: PAGE_TITLES.company,
     permission: 'people-management',
   },
-  adminRoles: {
-    path: '/roles',
-    title: PAGE_TITLES.projectRoles,
-    permission: 'admin-only',
-  },
-  // ADM-R55：公司單欄改名留詳情，角色使用獨立新增與修改頁。
+  // ADM-R55：公司單欄改名留詳情。
   adminCompanyNew: {
     path: '/companies/new',
     title: '新增公司',
@@ -115,21 +110,6 @@ export const ROUTES = {
     path: '/companies/:companyId',
     title: '公司詳情',
     permission: 'people-management',
-  },
-  adminRoleNew: {
-    path: '/roles/new',
-    title: '新增角色',
-    permission: 'admin-only',
-  },
-  adminRoleDetail: {
-    path: '/roles/:roleId',
-    title: '角色詳情',
-    permission: 'admin-only',
-  },
-  adminRoleEdit: {
-    path: '/roles/:roleId/edit',
-    title: '修改角色',
-    permission: 'admin-only',
   },
   adminProjects: {
     path: '/projects',
@@ -322,12 +302,18 @@ export type RouteAccessUser = {
   }
   can_inspect_tasks?: boolean
   can_create_project?: boolean
-  can_manage_project_planning_or_members?: boolean
   has_project_access?: boolean
   can_browse_templates?: boolean
   can_manage_template_library?: boolean
-  delegated_modules?: readonly string[]
-  module_permissions?: readonly string[]
+  /** 本人在所有專案持有的固定角色鍵（DOM-R19）。 */
+  project_roles?: readonly string[]
+}
+
+/** 本人是否在任一專案擔任專案經理（登入落點用，ADM-R23）。 */
+export function isProjectManager(
+  user: Pick<RouteAccessUser, 'project_roles'>,
+): boolean {
+  return user.project_roles?.includes('manager') === true
 }
 
 /** Admin 或持有 P2 people 管理權的人可管理人員與公司。 */
@@ -342,7 +328,6 @@ export function canAccessRoute(
   user: RouteAccessUser,
   route: ProductRoute,
 ): boolean {
-  const modules = user.module_permissions ?? []
   switch (route.permission) {
     case 'public':
     case 'authenticated':
@@ -358,13 +343,9 @@ export function canAccessRoute(
     case 'project-create-access':
       return Boolean(user.is_admin || user.can_create_project)
     case 'dashboard-access':
-      return user.is_admin || modules.includes('all_project_progress.read')
+      return user.is_admin || user.management_rights?.all_projects === true
     case 'template-library-access':
-      return Boolean(
-        user.is_admin ||
-        user.can_manage_template_library ||
-        modules.includes('template.manage'),
-      )
+      return Boolean(user.is_admin || user.can_manage_template_library)
     case 'project-access':
       return Boolean(user.is_admin || user.has_project_access)
     case 'project-template-access':
@@ -372,9 +353,7 @@ export function canAccessRoute(
         user.is_admin ||
         user.has_project_access ||
         user.can_browse_templates ||
-        user.can_manage_template_library ||
-        modules.includes('template.manage') ||
-        modules.includes('template.use'),
+        user.can_manage_template_library,
       )
     case 'field-task-access':
       return Boolean(user.is_admin || user.can_inspect_tasks)
@@ -402,11 +381,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.adminPeople, end: false },
   { route: ROUTES.adminCompanyNew, end: true },
   { route: ROUTES.adminCompanyDetail, end: true },
-  { route: ROUTES.adminRoleNew, end: true },
-  { route: ROUTES.adminRoleDetail, end: true },
-  { route: ROUTES.adminRoleEdit, end: true },
   { route: ROUTES.adminCompanies, end: false },
-  { route: ROUTES.adminRoles, end: false },
   { route: ROUTES.adminAuditLogs, end: false },
   { route: ROUTES.projectInspectionTemplates, end: true },
   { route: ROUTES.projectItemNew, end: true },

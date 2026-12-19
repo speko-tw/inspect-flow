@@ -37,7 +37,7 @@ const FIELD_PROJECT = currentUserFixture({
 })
 const MIXED = currentUserFixture({
   has_project_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
 })
@@ -47,19 +47,17 @@ const TEMPLATE_USE_ONLY = currentUserFixture({
 })
 const TEMPLATE_MANAGER = currentUserFixture({
   can_manage_template_library: true,
-  module_permissions: ['template.manage'],
 })
 const SUPERVISOR = currentUserFixture({
   has_project_access: true,
-  module_permissions: ['all_project_progress.read'],
+  management_rights: { people: false, all_projects: true, templates: false },
 })
-const DELEGATE = currentUserFixture({ delegated_modules: ['account.manage'] })
+const DELEGATE = currentUserFixture()
 const PEOPLE_MANAGER = currentUserFixture({
   management_rights: { people: true, all_projects: false, templates: false },
 })
 const EXTERNAL = currentUserFixture({
   has_project_access: true,
-  is_external_collaborator: true,
 })
 const ORIGINAL_INNER_WIDTH = window.innerWidth
 
@@ -689,7 +687,7 @@ describe('AppHeader', () => {
     )
   })
 
-  it.each(['/accounts/user-1', '/accounts/new', '/companies/1', '/roles/new'])(
+  it.each(['/accounts/user-1', '/accounts/new', '/companies/1'])(
     '人員與公司分頁在所屬管理路徑 %s 標示目前頁面',
     (path) => {
       renderHeader(ADMIN, {}, path)

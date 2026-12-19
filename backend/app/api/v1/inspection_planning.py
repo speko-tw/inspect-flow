@@ -66,7 +66,6 @@ from app.models import (
     TaskSnapshotTextStandard,
     User,
 )
-from app.permission_codes import permission_code_module
 from app.services.access_summary import has_project_office_access
 from app.services.batch_load import load_by_id, load_grouped
 from app.services.inspection_planning import (
@@ -338,12 +337,7 @@ def _resource_permission(resource_type: str, permission: str):
         )
         if resource.project_id not in access.project_memberships:
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
-        module = permission_code_module(permission)
-        module_use = f"{module}.use" if module is not None else None
-        if (
-            permission not in access.project_permissions
-            or module_use not in access.module_permissions
-        ):
+        if permission not in access.project_permissions:
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
         return user
 
@@ -363,15 +357,13 @@ def _task_read_permission():
             db, user_id=user.id, project_id=task.project_id
         )
         permissions = access.project_permissions
-        module = permission_code_module("inspection_task.read")
-        module_use = f"{module}.use" if module is not None else None
-        if not user.is_admin and (
-            not {
+        if (
+            not user.is_admin
+            and not {
                 "inspection_task.read",
                 "inspection_task.inspect",
             }
             & permissions
-            or module_use not in access.module_permissions
         ):
             if task.project_id not in access.project_memberships:
                 raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -1329,9 +1321,9 @@ def assignees(
     access = calculate_effective_access(
         db, user_id=_user.id, project_id=project_id
     )
-    if not access.is_admin and (
-        "inspection.use" not in access.module_permissions
-        or not {
+    if (
+        not access.is_admin
+        and not {
             "inspection_task.create",
             "inspection_task.assign",
         }
@@ -1339,12 +1331,12 @@ def assignees(
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     _project_exists(db, project_id)
+    # IP-R12：候選為專案查核人員、工程師與經理（逐層包含）。
     candidate_ids = project_member_ids_with_permission(
         db,
         project_id=project_id,
         permission_code="inspection_task.inspect",
         active_only=True,
-        module_permission_code="inspection.use",
     )
     return page(
         db,

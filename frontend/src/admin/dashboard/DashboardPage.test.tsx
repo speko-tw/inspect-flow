@@ -29,9 +29,10 @@ const api = vi.hoisted(() => ({
   }),
   getDashboardSummary: vi.fn(),
   hasGlobalDashboardAccess: vi.fn(
-    (user: { is_admin: boolean; module_permissions: string[] }) =>
-      user.is_admin ||
-      user.module_permissions.includes('all_project_progress.read'),
+    (user: {
+      is_admin: boolean
+      management_rights?: { all_projects?: boolean }
+    }) => user.is_admin || user.management_rights?.all_projects === true,
   ),
   listAllDashboardProjects: vi.fn(),
   listDashboardEngineers: vi.fn(),
@@ -95,7 +96,11 @@ function setup(global = true, isAdmin = false) {
   const user = currentUserFixture({
     has_office_access: true,
     is_admin: isAdmin,
-    module_permissions: global ? ['all_project_progress.read'] : [],
+    management_rights: {
+      people: false,
+      all_projects: global,
+      templates: false,
+    },
   })
   render(
     <MemoryRouter>
@@ -107,9 +112,10 @@ function setup(global = true, isAdmin = false) {
 beforeEach(() => {
   vi.clearAllMocks()
   api.hasGlobalDashboardAccess.mockImplementation(
-    (user: { is_admin: boolean; module_permissions: string[] }) =>
-      user.is_admin ||
-      user.module_permissions.includes('all_project_progress.read'),
+    (user: {
+      is_admin: boolean
+      management_rights?: { all_projects?: boolean }
+    }) => user.is_admin || user.management_rights?.all_projects === true,
   )
 })
 afterEach(() => vi.useRealTimers())
@@ -461,7 +467,11 @@ describe('Dashboard 頁面', () => {
         <DashboardPage
           user={currentUserFixture({
             is_admin: false,
-            module_permissions: ['all_project_progress.read'],
+            management_rights: {
+              people: false,
+              all_projects: true,
+              templates: false,
+            },
           })}
         />
       </MemoryRouter>,
@@ -483,7 +493,11 @@ describe('Dashboard 頁面', () => {
         <DashboardPage
           user={currentUserFixture({
             is_admin: false,
-            module_permissions: ['all_project_progress.read'],
+            management_rights: {
+              people: false,
+              all_projects: true,
+              templates: false,
+            },
           })}
         />
       </MemoryRouter>,
@@ -544,7 +558,6 @@ it('無專案範圍不掛載逾期區塊也不發送全域查詢', async () => {
         user={currentUserFixture({
           is_admin: false,
           has_office_access: true,
-          module_permissions: [],
         })}
       />
     </MemoryRouter>,

@@ -38,11 +38,9 @@ type HeaderUser = Pick<
   | 'is_admin'
   | 'can_inspect_tasks'
   | 'can_create_project'
-  | 'can_manage_project_planning_or_members'
   | 'has_project_access'
-  | 'module_permissions'
   | 'can_manage_template_library'
-  | 'delegated_modules'
+  | 'project_roles'
   | 'must_change_password'
 > &
   Partial<Pick<CurrentUser, 'management_rights'>>
@@ -69,7 +67,7 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
     items.push({
       to: ROUTES.adminPeople.path.replace('/:personId?', ''),
       label: NAV_LABELS.people,
-      activePaths: [ROUTES.adminCompanies.path, ROUTES.adminRoles.path],
+      activePaths: [ROUTES.adminCompanies.path],
     })
   }
   if (canAccessRoute(user, ROUTES.adminAuditLogs)) {

@@ -30,7 +30,7 @@ def load_seed_module():
     return module
 
 
-def test_demo_accounts_cover_two_layer_access_identities():
+def test_demo_accounts_cover_fixed_role_and_management_right_identities():
     data = load_seed_data()
     accounts = {account["key"]: account for account in data["accounts"]}
 
@@ -43,122 +43,82 @@ def test_demo_accounts_cover_two_layer_access_identities():
         "field_b",
         "inactive_field",
         "consultant",
-        "template_delegate",
         "template_manager",
         "no_access",
     }
-    assert len(accounts) + 1 == 11
+    assert len(accounts) + 1 == 10
     assert data["admin"] == {
         "username": "admin",
         "password": "DemoAdmin2026",
     }
-
-    expected = {
-        "office": (
-            "demo-office",
-            {"project.create", "inspection.use", "template.use"},
-            [],
-            False,
-        ),
-        "manager": (
-            "demo-manager",
-            {"all_project_progress.read"},
-            [],
-            False,
-        ),
-        "people_manager": (
-            "demo-people-manager",
-            set(),
-            [],
-            False,
-        ),
-        "field_a": (
-            "demo-field-a",
-            {"project.use", "inspection.use"},
-            [],
-            False,
-        ),
-        "field_b": (
-            "demo-field-b",
-            {"project.use", "inspection.use"},
-            [],
-            False,
-        ),
-        "inactive_field": (
-            "demo-inactive-field",
-            set(),
-            [],
-            False,
-        ),
-        "consultant": (
-            "demo-consultant",
-            {"project.use", "inspection.use", "template.use"},
-            [],
-            True,
-        ),
-        "template_delegate": (
-            "demo-template-delegate",
-            set(),
-            ["template"],
-            False,
-        ),
-        "template_manager": (
-            "demo-template-manager",
-            {"template.manage"},
-            [],
-            False,
-        ),
-        "no_access": (
-            "demo-no-access",
-            set(),
-            [],
-            False,
-        ),
+    usernames = {
+        "office": "demo-office",
+        "manager": "demo-manager",
+        "people_manager": "demo-people-manager",
+        "field_a": "demo-field-a",
+        "field_b": "demo-field-b",
+        "inactive_field": "demo-inactive-field",
+        "consultant": "demo-consultant",
+        "template_manager": "demo-template-manager",
+        "no_access": "demo-no-access",
     }
-    for key, (username, permissions, delegated, external) in expected.items():
-        account = accounts[key]
-        assert account["username"] == username
-        assert set(account["permissions"]) == permissions
-        assert account["delegated_modules"] == delegated
-        assert account["external"] is external
+    for key, username in usernames.items():
+        assert accounts[key]["username"] == username
+        # 沒有模組權限、委派與外部協作旗標（#1075）。
+        assert not {"permissions", "delegated_modules", "external"} & set(
+            accounts[key]
+        )
 
-    assert accounts["people_manager"]["management_rights"] == {
+    rights = {
+        key: account.get("management_rights")
+        for key, account in accounts.items()
+    }
+    assert rights["people_manager"] == {
         "people": True,
         "all_projects": False,
         "templates": False,
     }
+    assert rights["manager"] == {
+        "people": False,
+        "all_projects": True,
+        "templates": False,
+    }
+    assert rights["template_manager"] == {
+        "people": False,
+        "all_projects": False,
+        "templates": True,
+    }
     assert accounts["inactive_field"]["is_active"] is False
-
-    assert (
-        "template.manage" not in accounts["template_delegate"]["permissions"]
-    )
-    assert accounts["no_access"]["permissions"] == []
-    assert accounts["no_access"]["delegated_modules"] == []
 
     projects = data["projects"]
     assert {project["client"] for project in projects} == {
         "示範公司",
         "示範廠機電工程",
     }
-    role_names = data["roles"]
+    # 專案角色只有四個固定角色鍵（DOM-R19）。
+    assert data["roles"] == {
+        "office": "engineer",
+        "field": "inspector",
+        "reader": "viewer",
+    }
+    role_keys = data["roles"]
     project_roles = {key: [] for key in accounts}
     project_roles["admin"] = []
     for project in projects:
-        # 專案建立 API 會自動給建立者內業角色，因此要補入角色預期。
-        project_roles["office"].append(role_names["office"])
+        # 種子由 Admin 建立專案並指定 demo-office 為專案經理。
+        project_roles["office"].append("manager")
         for member, role in project["members"]:
-            project_roles[member].append(role_names[role])
+            project_roles[member].append(role_keys[role])
 
     assert project_roles == {
         "admin": [],
-        "office": ["專案工程師", "專案工程師", "專案工程師"],
+        "office": ["manager", "manager", "manager"],
         "manager": [],
         "people_manager": [],
-        "field_a": ["現場工程師", "現場工程師", "現場工程師"],
-        "field_b": ["現場工程師", "現場工程師", "現場工程師"],
+        "field_a": ["inspector", "inspector", "inspector"],
+        "field_b": ["inspector", "inspector", "inspector"],
         "inactive_field": [],
-        "consultant": ["專案查閱人員"],
-        "template_delegate": [],
+        "consultant": ["viewer"],
         "template_manager": [],
         "no_access": [],
     }
@@ -414,7 +374,6 @@ def test_readme_account_table_matches_seed_accounts():
         "field_b": "我的任務",
         "inactive_field": None,
         "consultant": "我的專案",
-        "template_delegate": "歡迎使用",
         "template_manager": "範本",
         "no_access": "歡迎使用",
     }
@@ -440,22 +399,6 @@ def test_readme_account_table_matches_seed_accounts():
             assert "無法登入" in cells[2]
         else:
             assert f"登入落在「{landing}」" in cells[2]
-
-
-def test_external_accounts_hold_only_external_allowed_permissions():
-    """外部協作帳號不得直接持有登記表標為「外部不可用」的權限。"""
-    registry = json.loads(PERMISSION_CODES_PATH.read_text())["codes"]
-    allowed = {item["code"] for item in registry if item["external_allowed"]}
-    external = [
-        account
-        for account in load_seed_data()["accounts"]
-        if account["external"]
-    ]
-
-    assert external
-    for account in external:
-        assert set(account["permissions"]) <= allowed, account["username"]
-        assert account["delegated_modules"] == []
 
 
 def test_seed_rejects_non_loopback_base():

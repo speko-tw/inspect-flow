@@ -1,0 +1,664 @@
+"""#1071「誰能做什麼」逐項 API 測試（含 403）與管理權／專案角色互不
+衝突（#1075）。
+
+每個測試案例都以真實 HTTP 呼叫驗證四個固定角色（逐層包含）、三種
+全域管理權與 Admin 的授權結果；``expected`` 表列出能通過的人，其餘
+一律 403。
+"""
+
+from uuid import uuid4
+
+import pytest
+
+from tests.api.permission_world import PermissionWorld
+
+EVERYONE = (
+    "admin",
+    "viewer",
+    "inspector",
+    "engineer",
+    "manager",
+    "manager2",
+    "stranger",
+    "people_mgr",
+    "all_projects_mgr",
+    "template_mgr",
+    "cross_and_manager",
+    "template_and_viewer",
+)
+# 專案內容：只有該專案的固定角色（逐層包含）與 Admin；管理權不算。
+VIEWER_UP = {
+    "admin",
+    "viewer",
+    "inspector",
+    "engineer",
+    "manager",
+    "manager2",
+    "cross_and_manager",
+    "template_and_viewer",
+}
+INSPECTOR_UP = VIEWER_UP - {"viewer", "template_and_viewer"}
+ENGINEER_UP = INSPECTOR_UP - {"inspector"}
+MANAGER_UP = ENGINEER_UP - {"engineer"}
+
+
+def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
+    """``passing`` 內的人不得是 403；其餘一律 403。"""
+    for name in EVERYONE:
+        response = getattr(world.client(name), method)(path, **kwargs)
+        if name in passing:
+            assert response.status_code != 403, (
+                name,
+                method,
+                path,
+                response.text,
+            )
+            assert response.status_code != 401, (name, method, path)
+        else:
+            assert response.status_code == 403, (
+                name,
+                method,
+                path,
+                response.status_code,
+                response.text,
+            )
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "",
+        "/workflow-summary",
+        "/members",
+        "/roles",
+        "/inspection-plans",
+        "/zones",
+        "/inspection-tasks",
+        "/inspection-items",
+    ],
+)
+def test_project_reads_need_viewer_or_above(perm_world, suffix):
+    project_id = perm_world.project.id
+    _check(
+        perm_world,
+        "get",
+        f"/api/v1/projects/{project_id}{suffix}",
+        VIEWER_UP,
+    )
+
+
+def test_roster_has_no_email_or_phone(perm_world):
+    roster = perm_world.client("viewer").get(
+        f"/api/v1/projects/{perm_world.project.id}/members"
+    )
+    assert roster.status_code == 200
+    rows = roster.json()
+    assert {row["role_id"] for row in rows} == {
+        "viewer",
+        "inspector",
+        "engineer",
+        "manager",
+    }
+    for row in rows:
+        assert "email" not in row
+        assert "mobile" not in row
+        assert {"name_zh", "company_name", "role_id", "role_name"} <= set(row)
+
+
+def test_fixed_role_directory_is_read_only_and_four_roles(perm_world):
+    body = perm_world.client("viewer").get(
+        f"/api/v1/projects/{perm_world.project.id}/roles"
+    )
+    assert [item["role_key"] for item in body.json()["items"]] == [
+        "viewer",
+        "inspector",
+        "engineer",
+        "manager",
+    ]
+    for method in ("post", "put", "patch", "delete"):
+        response = getattr(perm_world.client("admin"), method)(
+            f"/api/v1/projects/{perm_world.project.id}/roles"
+        )
+        assert response.status_code in {404, 405}, method
+
+
+def test_project_update_needs_engineer_or_above(perm_world):
+    _check(
+        perm_world,
+        "patch",
+        f"/api/v1/projects/{perm_world.project.id}",
+        ENGINEER_UP,
+        json={"name": "改名後的示範工程"},
+    )
+
+
+def test_planning_writes_need_engineer_or_above(perm_world):
+    project_id = perm_world.project.id
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/zones",
+        ENGINEER_UP,
+        json={"name": ""},
+    )
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/inspection-plans",
+        ENGINEER_UP,
+        json={"name": ""},
+    )
+
+
+def test_template_apply_and_suggestions_need_engineer_or_above(perm_world):
+    project_id = perm_world.project.id
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/inspection-items:apply-template",
+        ENGINEER_UP,
+        json={},
+    )
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/template-suggestions",
+        ENGINEER_UP,
+        json={},
+    )
+
+
+def test_field_task_entry_needs_inspector_or_above(perm_world):
+    # 現場入口看任一專案的固定角色（查核人員以上）。
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/field/inspection-tasks",
+        INSPECTOR_UP,
+    )
+
+
+def test_report_matrix_follows_b4(perm_world):
+    project_id = perm_world.project.id
+    # 草稿與歷史版本：查核人員以上；產製、編輯、重產：工程師以上。
+    _check(
+        perm_world,
+        "get",
+        f"/api/v1/projects/{project_id}/reports",
+        INSPECTOR_UP,
+    )
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/reports",
+        ENGINEER_UP,
+        json={"template_version_id": str(uuid4())},
+    )
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/projects/{project_id}/reports:generate",
+        ENGINEER_UP,
+        json={"selections": []},
+    )
+
+
+def test_member_management_needs_manager_or_admin(perm_world):
+    project_id = perm_world.project.id
+    stranger = perm_world.user("stranger")
+    base = f"/api/v1/projects/{project_id}"
+    _check(perm_world, "get", f"{base}/member-candidates", MANAGER_UP)
+    _check(perm_world, "get", f"{base}/assignable-roles", MANAGER_UP)
+    _check(
+        perm_world,
+        "post",
+        f"{base}/members",
+        MANAGER_UP,
+        json={"user_id": str(uuid4()), "role_id": "viewer"},
+    )
+    _check(
+        perm_world,
+        "put",
+        f"{base}/members/{perm_world.user('viewer').id}/roles",
+        MANAGER_UP - {"manager2", "cross_and_manager", "manager"}
+        | {"admin", "manager", "manager2", "cross_and_manager"},
+        json={"role_id": "bogus"},
+    )
+    _check(
+        perm_world,
+        "post",
+        f"{base}/manager-transfer",
+        MANAGER_UP,
+        json={"to_user_id": str(stranger.id), "from_user_id": None},
+    )
+
+
+def test_reading_current_and_history_results_and_photos(perm_world):
+    # 沒有任務資料時仍可驗證授權：不存在的任務對沒有角色的人也是 403/404，
+    # 這裡只驗證端點宣告的角色門檻不會被管理權繞過。
+    for name in ("people_mgr", "all_projects_mgr", "template_mgr"):
+        client = perm_world.client(name)
+        assert (
+            client.get(
+                f"/api/v1/projects/{perm_world.project.id}/inspection-tasks"
+            ).status_code
+            == 403
+        )
+
+
+# -- 全域管理權 -------------------------------------------------------
+
+
+def test_cross_project_list_needs_all_projects_management_or_admin(
+    perm_world,
+):
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/projects",
+        {"admin", "all_projects_mgr", "cross_and_manager"},
+    )
+
+
+def test_people_directory_needs_people_management_or_admin(perm_world):
+    _check(perm_world, "get", "/api/v1/users", {"admin", "people_mgr"})
+    _check(perm_world, "get", "/api/v1/companies", {"admin", "people_mgr"})
+
+
+def test_template_library_read_and_write_follow_tpl_r09(perm_world):
+    # 讀取：任一專案成員、範本管理權者與 Admin；只有人員／跨專案管理權
+    # 或陌生人不行。
+    readers = {
+        "admin",
+        "viewer",
+        "inspector",
+        "engineer",
+        "manager",
+        "manager2",
+        "cross_and_manager",
+        "template_mgr",
+        "template_and_viewer",
+    }
+    _check(perm_world, "get", "/api/v1/template-categories", readers)
+    # 寫入：只有範本管理權與 Admin（專案角色再高也不行）。
+    _check(
+        perm_world,
+        "post",
+        "/api/v1/template-categories",
+        {"admin", "template_mgr", "template_and_viewer"},
+        json={"name": ""},
+    )
+
+
+def test_admin_only_operations_reject_every_management_right(perm_world):
+    target = perm_world.user("target")
+    _check(perm_world, "get", "/api/v1/audit-logs", {"admin"})
+    _check(
+        perm_world,
+        "put",
+        f"/api/v1/users/{target.id}/management-rights",
+        {"admin"},
+        json={"people": True, "all_projects": False, "templates": False},
+    )
+    _check(
+        perm_world,
+        "post",
+        f"/api/v1/users/{target.id}/temporary-password",
+        {"admin"},
+    )
+    _check(
+        perm_world,
+        "put",
+        f"/api/v1/users/{target.id}/admin",
+        {"admin"},
+        json={"is_admin": True},
+    )
+
+
+def test_dashboard_scope_is_management_or_progress_role(perm_world):
+    # 全部專案範圍只給 Admin 與跨專案管理權；專案角色（查閱人員以上）
+    # 只看得到自己專案的進度清單；其他管理權與陌生人 403。
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/admin/dashboard/summary",
+        {"admin", "all_projects_mgr", "cross_and_manager"},
+    )
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/admin/dashboard/projects",
+        {
+            "admin",
+            "all_projects_mgr",
+            "cross_and_manager",
+            "viewer",
+            "inspector",
+            "engineer",
+            "manager",
+            "manager2",
+            "template_and_viewer",
+        },
+    )
+
+
+def test_unmanaged_project_list_is_for_admin_and_all_projects_management(
+    perm_world,
+):
+    # ADM-R36（#1071）：跨專案管理可替沒有經理的專案指定經理，所以能看
+    # 清單；人員、範本管理權與專案角色（含經理）都不行。
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/admin/projects/unmanaged",
+        {"admin", "all_projects_mgr", "cross_and_manager"},
+    )
+
+
+def test_dashboard_summary_for_one_project_needs_that_projects_role(
+    perm_world,
+):
+    # 跨專案管理權不足以讀單一專案內容；Admin 與該專案角色可以。
+    _check(
+        perm_world,
+        "get",
+        "/api/v1/admin/dashboard/summary",
+        {
+            "admin",
+            "viewer",
+            "inspector",
+            "engineer",
+            "manager",
+            "manager2",
+            "cross_and_manager",
+            "template_and_viewer",
+        },
+        params={"project_id": str(perm_world.project.id)},
+    )
+
+
+# -- 管理權與專案角色互不帶出（#1075 追加驗收） ----------------------------
+
+
+def test_all_projects_only_does_not_reach_project_content(perm_world):
+    client = perm_world.client("all_projects_mgr")
+    project_id = perm_world.project.id
+    for suffix in (
+        "",
+        "/workflow-summary",
+        "/members",
+        "/inspection-tasks",
+        "/inspection-plans",
+        "/inspection-items",
+        "/reports",
+        "/report-preview/sources",
+    ):
+        response = client.get(f"/api/v1/projects/{project_id}{suffix}")
+        assert response.status_code == 403, suffix
+    # 不是成員：不能把自己（或別人）加進別人的專案。
+    add_self = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={
+            "user_id": str(perm_world.user("all_projects_mgr").id),
+            "role_id": "viewer",
+        },
+    )
+    assert add_self.status_code == 403
+    assert client.get("/api/v1/me/projects").json() == []
+
+
+def test_all_projects_can_create_project_with_self_as_manager(perm_world):
+    client = perm_world.client("all_projects_mgr")
+    me = perm_world.user("all_projects_mgr")
+    created = client.post(
+        "/api/v1/projects",
+        json={
+            "project_code": "PW-NEW",
+            "name": "跨專案管理者開的案子",
+            "client_name": "示範業主",
+            "site_location": "示範工地",
+            "manager_user_id": str(me.id),
+        },
+    )
+    assert created.status_code == 201, created.text
+    # 指定自己為經理後才成為該專案成員，並取得經理內容權限。
+    project_id = created.json()["id"]
+    assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
+    roster = client.get(f"/api/v1/projects/{project_id}/members").json()
+    assert [(row["user_id"], row["role_id"]) for row in roster] == [
+        (str(me.id), "manager")
+    ]
+    # 沒有加入的別的專案仍是 403。
+    assert (
+        client.get(f"/api/v1/projects/{perm_world.project.id}").status_code
+        == 403
+    )
+
+
+@pytest.mark.parametrize(
+    "who",
+    [
+        "manager",
+        "engineer",
+        "viewer",
+        "people_mgr",
+        "template_mgr",
+        "stranger",
+    ],
+)
+def test_only_admin_or_all_projects_can_create_projects(perm_world, who):
+    response = perm_world.client(who).post(
+        "/api/v1/projects",
+        json={
+            "project_code": "PW-DENY",
+            "name": "不得新增",
+            "client_name": "示範業主",
+            "site_location": "示範工地",
+            "manager_user_id": str(perm_world.user(who).id),
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_create_project_requires_a_valid_manager(perm_world):
+    client = perm_world.client("all_projects_mgr")
+    base = {
+        "project_code": "PW-NOMGR",
+        "name": "沒有經理",
+        "client_name": "示範業主",
+        "site_location": "示範工地",
+    }
+    missing = client.post("/api/v1/projects", json=base)
+    assert missing.status_code == 422
+    assert missing.json()["error"]["fields"][0]["path"] == "/manager_user_id"
+    unknown = client.post(
+        "/api/v1/projects", json={**base, "manager_user_id": str(uuid4())}
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()["error"]["fields"][0]["path"] == "/manager_user_id"
+    # 失敗時專案不得留下半筆。
+    listing = client.get("/api/v1/projects", params={"q": "PW-NOMGR"})
+    assert listing.json()["items"] == []
+
+
+def test_all_projects_assigns_manager_to_orphan_but_not_self(perm_world):
+    client = perm_world.client("all_projects_mgr")
+    orphan_id = perm_world.orphan.id
+    me = perm_world.user("all_projects_mgr")
+    target = perm_world.user("stranger")
+    self_assign = client.post(
+        f"/api/v1/projects/{orphan_id}/manager-assignment",
+        json={"user_id": str(me.id)},
+    )
+    assert self_assign.status_code == 403
+    assigned = client.post(
+        f"/api/v1/projects/{orphan_id}/manager-assignment",
+        json={"user_id": str(target.id)},
+    )
+    assert assigned.status_code == 201, assigned.text
+    assert assigned.json()["role_id"] == "manager"
+    # 已有經理後不再代為指定。
+    again = client.post(
+        f"/api/v1/projects/{orphan_id}/manager-assignment",
+        json={"user_id": str(perm_world.user("viewer").id)},
+    )
+    assert again.status_code == 409
+    # 指定完成後，操作者仍沒有該專案的內容權限。
+    assert client.get(f"/api/v1/projects/{orphan_id}").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "who", ["manager", "engineer", "people_mgr", "template_mgr", "stranger"]
+)
+def test_manager_assignment_is_not_for_roles_or_other_rights(perm_world, who):
+    response = perm_world.client(who).post(
+        f"/api/v1/projects/{perm_world.orphan.id}/manager-assignment",
+        json={"user_id": str(perm_world.user("viewer").id)},
+    )
+    assert response.status_code == 403
+
+
+def test_admin_can_assign_manager_but_not_self(perm_world):
+    client = perm_world.client("admin")
+    orphan_id = perm_world.orphan.id
+    # Admin 是內建系統帳號，連自己也不能被指定。
+    me = perm_world.user("admin")
+    denied = client.post(
+        f"/api/v1/projects/{orphan_id}/manager-assignment",
+        json={"user_id": str(me.id)},
+    )
+    assert denied.status_code == 403
+    ok = client.post(
+        f"/api/v1/projects/{orphan_id}/manager-assignment",
+        json={"user_id": str(perm_world.user("viewer").id)},
+    )
+    assert ok.status_code == 201
+
+
+def test_template_management_only_does_not_reach_project_content(perm_world):
+    client = perm_world.client("template_mgr")
+    project_id = perm_world.project.id
+    for suffix in ("", "/inspection-items", "/inspection-tasks", "/reports"):
+        assert (
+            client.get(f"/api/v1/projects/{project_id}{suffix}").status_code
+            == 403
+        )
+    assert client.get("/api/v1/projects").status_code == 403
+    assert client.get("/api/v1/users").status_code == 403
+
+
+def test_people_management_only_does_not_reach_project_content(perm_world):
+    client = perm_world.client("people_mgr")
+    project_id = perm_world.project.id
+    assert client.get(f"/api/v1/projects/{project_id}").status_code == 403
+    assert client.get("/api/v1/projects").status_code == 403
+    assert client.get("/api/v1/template-categories").status_code == 403
+
+
+def test_project_manager_only_has_no_cross_project_or_other_project_access(
+    perm_world,
+):
+    client = perm_world.client("manager")
+    assert client.get("/api/v1/projects").status_code == 403
+    assert client.get("/api/v1/admin/dashboard/projects").status_code == 200
+    assert (
+        client.get(
+            f"/api/v1/projects/{perm_world.other_project.id}"
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/projects/{perm_world.other_project.id}/members",
+            json={
+                "user_id": str(perm_world.user("stranger").id),
+                "role_id": "viewer",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/v1/projects",
+            json={
+                "project_code": "PW-MGR",
+                "name": "經理不能開案",
+                "client_name": "示範業主",
+                "site_location": "示範工地",
+                "manager_user_id": str(perm_world.user("manager").id),
+            },
+        ).status_code
+        == 403
+    )
+
+
+def test_management_rights_and_role_are_a_union_not_a_replacement(perm_world):
+    client = perm_world.client("cross_and_manager")
+    project_id = perm_world.project.id
+    # 管理權：全部專案列表。
+    assert client.get("/api/v1/projects").status_code == 200
+    # 專案角色：該專案成員管理與內容。
+    assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
+    assert (
+        client.get(
+            f"/api/v1/projects/{project_id}/member-candidates"
+        ).status_code
+        == 200
+    )
+    # 專案角色不外溢到別的專案。
+    assert (
+        client.get(
+            f"/api/v1/projects/{perm_world.other_project.id}"
+        ).status_code
+        == 403
+    )
+    # 範本管理權加查閱人員：能寫範本庫，但在專案仍只有查閱能力。
+    tpl = perm_world.client("template_and_viewer")
+    assert (
+        tpl.post("/api/v1/template-categories", json={"name": ""}).status_code
+        != 403
+    )
+    assert tpl.get(f"/api/v1/projects/{project_id}").status_code == 200
+    assert (
+        tpl.patch(
+            f"/api/v1/projects/{project_id}", json={"name": "不行"}
+        ).status_code
+        == 403
+    )
+
+
+def test_removing_the_role_keeps_the_management_right_and_vice_versa(
+    perm_world,
+):
+    from app.models import ProjectMember, User
+
+    db = perm_world.db
+    both = perm_world.user("cross_and_manager")
+    client = perm_world.client("cross_and_manager")
+    project_id = perm_world.project.id
+    member = (
+        db.query(ProjectMember)
+        .filter_by(user_id=both.id, project_id=project_id)
+        .one()
+    )
+    db.delete(member)
+    db.commit()
+    # 失去專案角色：專案內容 403，但管理權不被收回。
+    assert client.get(f"/api/v1/projects/{project_id}").status_code == 403
+    assert client.get("/api/v1/projects").status_code == 200
+    # 收回管理權、重新給角色：只剩專案角色。
+    user = db.get(User, both.id)
+    assert user is not None
+    user.can_manage_all_projects = False
+    db.add(
+        ProjectMember(
+            project_id=project_id,
+            user_id=both.id,
+            role="engineer",
+            created_by=both.id,
+            updated_by=both.id,
+        )
+    )
+    db.commit()
+    assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
+    assert client.get("/api/v1/projects").status_code == 403

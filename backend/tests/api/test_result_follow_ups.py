@@ -7,7 +7,7 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
@@ -18,9 +18,8 @@ from app.models import (
     InspectionPlan,
     InspectionResult,
     InspectionTask,
+    ProjectMember,
     ResultFollowUp,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
@@ -32,6 +31,7 @@ from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import _dispatched_field_task
 from tests.api.test_results_voiding import _change
 from tests.api.test_results_write import _put, _result_world
+from tests.fixed_roles import set_member_role
 
 
 def _completed_defects(
@@ -216,17 +216,13 @@ def test_office_user_can_register_and_read_follow_up(
     db_session, make_client, monkeypatch, tmp_path
 ):
     world = _result_world(db_session, make_client)
-    office_role = db_session.scalar(
-        select(Role).where(Role.name == "API planning reader")
+    # 追蹤改善紀錄限專案工程師以上（inspection_result.follow_up）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["reader_user"].id,
+        role="engineer",
     )
-    assert office_role is not None
-    office_role.permission_codes.extend(
-        [
-            RolePermission(code="inspection_result.read"),
-            RolePermission(code="inspection_result.follow_up"),
-        ]
-    )
-    db_session.commit()
     task_id, _ = _completed_defects(world, db_session, monkeypatch, tmp_path)
     point_id = world["points"][0].source_point_id
 
@@ -598,17 +594,12 @@ def test_follow_up_upload_rechecks_revoked_permission_after_wait(
     import app.api.v1.result_follow_ups as follow_up_api
 
     world = _result_world(db_session, make_client)
-    role = db_session.scalar(
-        select(Role).where(Role.name == "API planning reader")
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["reader_user"].id,
+        role="engineer",
     )
-    assert role is not None
-    role.permission_codes.extend(
-        [
-            RolePermission(code="inspection_result.read"),
-            RolePermission(code="inspection_result.follow_up"),
-        ]
-    )
-    db_session.commit()
     _completed_defects(world, db_session, monkeypatch, tmp_path)
     waiting = Event()
     release = Event()
@@ -655,12 +646,15 @@ def test_follow_up_upload_rechecks_revoked_permission_after_wait(
             )
             assert waiting.wait(timeout=15)
             with Session(engine) as concurrent:
-                concurrent.execute(
-                    delete(RolePermission).where(
-                        RolePermission.role_id == role.id,
-                        RolePermission.code == "inspection_result.follow_up",
+                member = concurrent.scalar(
+                    select(ProjectMember).where(
+                        ProjectMember.project_id == world["project"].id,
+                        ProjectMember.user_id == world["reader_user"].id,
                     )
                 )
+                assert member is not None
+                # 降為查閱人員：失去 follow_up 權限。
+                member.role = "viewer"
                 concurrent.commit()
             release.set()
             response = future.result(timeout=20)

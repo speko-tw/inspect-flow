@@ -53,11 +53,3 @@ def test_backend_code_uses_the_contract_strings() -> None:
         assert f'"{event["event_type"]}"' in source, event["event_type"]
         for condition in event["conditions"]:
             assert f'"{condition["equals"]}"' in source, condition["equals"]
-
-
-def test_account_expiry_is_recorded_as_the_contracted_reason() -> None:
-    """帳號到期的自動停用要帶契約規定的 ``after.reason``。"""
-    from app.services import user_lifecycle
-
-    lifecycle = Path(user_lifecycle.__file__).read_text(encoding="utf-8")
-    assert 'reason="account_expired"' in lifecycle

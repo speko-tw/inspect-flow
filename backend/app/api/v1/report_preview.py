@@ -26,7 +26,7 @@ _login = Depends(require_login_access, scope="function")
 def _authorize_project_preview(
     db: Session, project_id: UUID, user: User
 ) -> None:
-    """RPT-R22：沿用查核結果讀取的專案與模組授權條件。"""
+    """RPT-R22：沿用查核結果讀取的專案固定角色授權條件。"""
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     access = calculate_effective_access(
@@ -36,7 +36,6 @@ def _authorize_project_preview(
         access.is_active
         and project_id in access.project_memberships
         and "inspection_result.read" in access.project_permissions
-        and "inspection.use" in access.module_permissions
     )
     if not allowed:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)

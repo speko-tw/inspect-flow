@@ -32,16 +32,12 @@ from app.models import (
     InspectionTask,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectNumericStandard,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotNumericStandard,
     TaskSnapshotPoint,
     User,
-    UserModulePermission,
 )
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
@@ -154,8 +150,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
         )
     ]
 
-    # The member has inspect access in the current project. Adding a role
-    # without inspect access must preserve the union of its project roles.
+    # 成員在目前專案是查核人員。
     url = "/api/v1/field/inspection-tasks"
     params = {"assigned_to_me": "false", "limit": 2}
     small_selects, small_items = select_count(field, url, **params)
@@ -163,26 +158,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
     visible_before_role = _field_task_ids(field, prefix, params)
     assert visible_before_role == expected
 
-    no_inspect_role = Role(
-        name="PostgreSQL planning-only role",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="inspection_plan.read")],
-    )
-    db_session.add(no_inspect_role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == world["field_user"].id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(
-        ProjectMemberRole(role_id=no_inspect_role.id)
-    )
-    db_session.commit()
-
+    # 另一個專案只有查閱角色（沒有 inspect）：它的任務不出現在現場清單。
     visible_after_role = _field_task_ids(field, prefix, params)
     assert len(visible_after_role) == 5
     assert visible_after_role == visible_before_role
@@ -191,7 +167,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
         world,
         db_session,
         project_code="PG-FIELD-NO-INSPECT",
-        role_id=no_inspect_role.id,
+        role_id="viewer",
     )
     large_selects, large_items = select_count(field, url, **params)
     assert (large_selects, large_items) == (small_selects, small_items)
@@ -377,21 +353,7 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
 ):
     world = _planning_world(db_session, make_client)
     project_id = world["project"].id
-    inspect_role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
-    )
-    assert inspect_role is not None
     url = f"/api/v1/projects/{project_id}/inspection-task-assignees"
-    assign_role = Role(
-        name="PostgreSQL task assigner",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[
-            RolePermission(code="inspection_task.assign"),
-        ],
-    )
-    db_session.add(assign_role)
-    db_session.flush()
     member = db_session.scalar(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
@@ -399,7 +361,8 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
         )
     )
     assert member is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=assign_role.id))
+    # 指派人選清單限專案工程師以上（inspection_task.assign）。
+    member.role = "engineer"
     db_session.commit()
     small_selects, small_items = select_count(world["field"], url, limit=2)
     assert small_items == 2
@@ -423,7 +386,7 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
             user_id=user.id,
             created_by=world["admin_user"].id,
             updated_by=world["admin_user"].id,
-            role_assignments=[ProjectMemberRole(role_id=inspect_role.id)],
+            role="inspector",
         )
         db_session.add(candidate_member)
         expected_ids.add(user.id)
@@ -475,13 +438,7 @@ def create_candidate(
     )
     db_session.add(user)
     db_session.flush()
-    db_session.add(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
+    pass
     db_session.add(
         Company(
             id=company_id,
@@ -731,14 +688,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
         create_root_user_with_company(db_session, f"BATCHPG{index}")
         for index in range(2)
     ]
-    role = Role(
-        name="資料庫批次角色",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project.read")],
-    )
-    db_session.add(role)
-    db_session.flush()
+    role_key = "inspector"
     db_session.add_all(
         [
             ProjectMember(
@@ -746,7 +696,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
                 user_id=user.id,
                 created_by=admin.id,
                 updated_by=admin.id,
-                role_assignments=[ProjectMemberRole(role_id=role.id)],
+                role="viewer",
             )
             for user in users
         ]
@@ -754,7 +704,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     db_session.commit()
     user_ids = [str(user.id) for user in users]
     company_ids = [str(user.company_id) for user in users]
-    project_id, role_id = str(project.id), str(role.id)
+    project_id, role_id = str(project.id), role_key
     statements = []
     company_writes = []
 
@@ -772,7 +722,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
             f"/api/v1/projects/{project_id}/members:batch-roles",
             json={
                 "items": [
-                    {"user_id": user_id, "role_ids": [role_id]}
+                    {"user_id": user_id, "role_id": role_id}
                     for user_id in user_ids
                 ]
             },

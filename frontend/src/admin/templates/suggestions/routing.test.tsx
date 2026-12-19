@@ -43,10 +43,10 @@ describe('路由權限（TPL-R34、ADM-R50）', () => {
 
   it('審核清單、詳情、修改與比較都需要 template.manage（Admin 放行）', () => {
     const manager = currentUserFixture({
-      module_permissions: ['template.manage'],
+      can_manage_template_library: true,
     })
     const onlyUse = currentUserFixture({
-      module_permissions: ['template.use'],
+      can_browse_templates: true,
     })
     for (const path of [
       '/templates/suggestions',
@@ -74,7 +74,6 @@ describe('TPL-AC40 沒有新增全域入口', () => {
       can_inspect_tasks: true,
       can_create_project: true,
       can_manage_template_library: true,
-      module_permissions: ['template.manage', 'template.use'],
     })
     const links = memberNavItems(everything).map((item) => item.to)
     expect(links.join(' ')).not.toMatch(/suggestion/)
@@ -109,7 +108,6 @@ describe('管理外殼註冊', () => {
     has_template_access: true,
     can_manage_template_library: true,
     can_browse_templates: true,
-    module_permissions: ['template.manage'],
   })
 
   function renderAt(path: string, user: CurrentUser) {
@@ -152,7 +150,6 @@ describe('管理外殼註冊', () => {
       currentUserFixture({
         can_manage_template_library: true,
         has_template_access: true,
-        module_permissions: ['template.manage'],
       }),
     )
     expect(

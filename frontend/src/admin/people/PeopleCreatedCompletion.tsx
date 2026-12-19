@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { isForbidden } from '../../http'
 import { EmptyState } from '../../components'
 import { useCurrentUser } from '../../auth/useCurrentUser'
+import { isProjectManager } from '../../routes'
 import { ManagementApiError, managementErrorMessage } from '../api'
 import {
   addProjectMember,
@@ -55,7 +56,7 @@ export function PeopleCreatedCompletion({
   const [catalogReload, setCatalogReload] = useState(0)
   const [selectedProjectId, setSelectedProjectId] = useState('')
   const [rolesState, setRolesState] = useState<RolesState>({ kind: 'idle' })
-  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([])
+  const [selectedRoleId, setSelectedRoleId] = useState('')
   const [roleError, setRoleError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,6 +66,7 @@ export function PeopleCreatedCompletion({
   const roleCache = useRef(new Map<string, Role[]>())
   const roleRequest = useRef(0)
 
+  const isManager = isProjectManager(user)
   useEffect(() => {
     let active = true
 
@@ -83,7 +85,7 @@ export function PeopleCreatedCompletion({
           return
         }
 
-        if (!user.can_manage_project_planning_or_members) {
+        if (!isManager) {
           if (active) setCatalog({ kind: 'ready', projects: [] })
           return
         }
@@ -131,17 +133,13 @@ export function PeopleCreatedCompletion({
       active = false
       roleRequest.current += 1
     }
-  }, [
-    catalogReload,
-    user.can_manage_project_planning_or_members,
-    user.is_admin,
-  ])
+  }, [catalogReload, isManager, user.is_admin])
 
   async function selectProject(projectId: string) {
     roleRequest.current += 1
     const requestId = roleRequest.current
     setSelectedProjectId(projectId)
-    setSelectedRoleIds([])
+    setSelectedRoleId('')
     setRoleError('')
     setSubmitError('')
     if (!projectId) {
@@ -171,15 +169,15 @@ export function PeopleCreatedCompletion({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !selectedProjectId || rolesState.kind !== 'ready') return
-    if (selectedRoleIds.length === 0) {
-      setRoleError('請至少選擇一個專案角色。')
+    if (selectedRoleId === '') {
+      setRoleError('請選擇一個專案角色。')
       return
     }
     setBusy(true)
     setRoleError('')
     setSubmitError('')
     try {
-      await addProjectMember(selectedProjectId, created.id, selectedRoleIds)
+      await addProjectMember(selectedProjectId, created.id, selectedRoleId)
       const project =
         catalog.kind === 'ready'
           ? catalog.projects.find((item) => item.id === selectedProjectId)
@@ -197,7 +195,7 @@ export function PeopleCreatedCompletion({
       )
       setSelectedProjectId('')
       setRolesState({ kind: 'idle' })
-      setSelectedRoleIds([])
+      setSelectedRoleId('')
       onJoined()
     } catch (caught) {
       if (
@@ -289,9 +287,9 @@ export function PeopleCreatedCompletion({
           {rolesState.kind === 'ready' && (
             <MemberRoleFields
               error={roleError}
-              onChange={setSelectedRoleIds}
+              onChange={setSelectedRoleId}
               roles={rolesState.roles}
-              selected={selectedRoleIds}
+              selected={selectedRoleId}
             />
           )}
           {submitError && <Notice variant="error">{submitError}</Notice>}
@@ -300,7 +298,7 @@ export function PeopleCreatedCompletion({
               busy ||
               !selectedProjectId ||
               rolesState.kind !== 'ready' ||
-              selectedRoleIds.length === 0
+              selectedRoleId === ''
             }
             loading={busy}
             type="submit"

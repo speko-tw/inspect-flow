@@ -22,16 +22,12 @@ from app.models import (
     LoginCounter,
     LoginFailure,
     ProjectMember,
-    ProjectMemberRole,
     Report,
     ReportCompanyRoleMapping,
     ReportSeries,
     ReportTemplate,
     ReportTemplateVersion,
-    Role,
-    RolePermission,
     User,
-    UserModulePermission,
     UserPassword,
 )
 from app.services import user_lifecycle
@@ -41,11 +37,15 @@ from app.services.companies import (
     create_company,
 )
 from app.services.company_profile import update_profile
-from app.services.project_members import add_project_member
-from app.services.projects import create_project
 from app.services.user_lifecycle import _user_reference_count
 from app.services.users import CompanyNotActiveError, create_user
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import (
+    add_project_member,
+    create_project,
+    create_role,
+    highest_role,
+)
 
 
 def test_reference_tracker_retains_targets_until_outer_transaction_ends(
@@ -186,7 +186,6 @@ def test_password_change_cannot_recreate_credentials_after_user_retirement(
         username="p2passwordrace",
         email="p2passwordrace@example.test",
         name_zh="改密碼競態",
-        is_external_collaborator=False,
     )
     user.has_ever_been_referenced = True
     db_session.add(
@@ -287,7 +286,6 @@ def test_login_cannot_create_state_after_user_retirement(
         username="p2loginrace",
         email="p2loginrace@example.test",
         name_zh="登入競態",
-        is_external_collaborator=False,
     )
     user.has_ever_been_referenced = True
     db_session.add(
@@ -382,7 +380,6 @@ def test_people_manager_company_user_routes_hide_and_protect_admins(
         username="p2companymanager",
         email="p2companymanager@demo.example",
         name_zh="公司管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     company_owner = create_root_user_with_company(db_session, "P2COWNER")
@@ -395,7 +392,6 @@ def test_people_manager_company_user_routes_hide_and_protect_admins(
         email="p2companyadmin@demo.example",
         name_zh="管理員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     admin_target.is_admin = True
     ordinary = create_user(
@@ -404,7 +400,6 @@ def test_people_manager_company_user_routes_hide_and_protect_admins(
         email="p2companyordinary@demo.example",
         name_zh="一般人員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     db_session.commit()
     client = _client(manager, db_session, make_client)
@@ -455,7 +450,6 @@ def test_people_manager_can_manage_company_vendor_and_contacts(
         username="p2vendorpeople",
         email="p2vendorpeople@demo.example",
         name_zh="公司資料管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     ordinary = create_user(
@@ -463,7 +457,6 @@ def test_people_manager_can_manage_company_vendor_and_contacts(
         username="p2vendorordinary",
         email="p2vendorordinary@demo.example",
         name_zh="無權人員",
-        is_external_collaborator=False,
     )
     db_session.commit()
     manager_client = _client(manager, db_session, make_client)
@@ -555,7 +548,6 @@ def test_people_manager_cannot_reset_or_grant_privileged_rights(
         username="p2manager",
         email="manager@demo.example",
         name_zh="管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     target = create_user(
@@ -563,7 +555,6 @@ def test_people_manager_cannot_reset_or_grant_privileged_rights(
         username="p2target",
         email="target@demo.example",
         name_zh="一般人員",
-        is_external_collaborator=False,
     )
     db_session.commit()
     manager.updated_by = target.id
@@ -668,7 +659,6 @@ def test_people_manager_batch_reactivation_is_denied_before_any_write(
         username="p2batchmanager",
         email="batchmanager@demo.example",
         name_zh="批次管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     target = create_user(
@@ -676,7 +666,6 @@ def test_people_manager_batch_reactivation_is_denied_before_any_write(
         username="p2batchtarget",
         email="batchtarget@demo.example",
         name_zh="已停用人員",
-        is_external_collaborator=False,
     )
     target.is_active = False
     db_session.commit()
@@ -690,12 +679,7 @@ def test_people_manager_batch_reactivation_is_denied_before_any_write(
             "restore": [
                 {
                     "user_id": str(target.id),
-                    "restore": {
-                        "permission_codes": [],
-                        "delegated_modules": [],
-                        "project_ids": [],
-                        "task_ids": [],
-                    },
+                    "restore": {"project_ids": [], "task_ids": []},
                 }
             ],
         },
@@ -715,7 +699,6 @@ def test_single_deactivation_cannot_target_self(db_session, make_client):
         username="p2selfmanager",
         email="selfmanager@demo.example",
         name_zh="自停管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     db_session.commit()
@@ -742,7 +725,6 @@ def test_user_list_counts_ignore_status_filter_and_page(
         email="active@demo.example",
         name_zh="啟用人員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     inactive = create_user(
         db_session,
@@ -750,7 +732,6 @@ def test_user_list_counts_ignore_status_filter_and_page(
         email="inactive@demo.example",
         name_zh="停用人員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     inactive.is_active = False
     db_session.commit()
@@ -786,7 +767,6 @@ def test_deleted_member_is_permanently_retired_and_history_keeps_membership(
         name_zh="待刪除姓名",
         company_id=company.id,
         mobile="0912000000",
-        is_external_collaborator=False,
     )
     project = create_project(
         db_session,
@@ -967,7 +947,6 @@ def test_user_delete_audit_failure_rolls_back_snapshot_and_credentials(
         username="p2rollbackhistory",
         email="rollback-history@demo.example",
         name_zh="回滾歷史姓名",
-        is_external_collaborator=False,
     )
     project = create_project(
         db_session,
@@ -1071,7 +1050,6 @@ def test_self_contact_is_narrow_and_updates_current_user(
         username="p2contact",
         email="contact@demo.example",
         name_zh="聯絡人員",
-        is_external_collaborator=False,
     )
     client = _client(person, db_session, make_client)
     original_updated_at = person.updated_at
@@ -1262,7 +1240,6 @@ def test_credentials_alone_do_not_force_user_retirement(
         username="p2physical",
         email="physical@demo.example",
         name_zh="短期帳號",
-        is_external_collaborator=False,
     )
     create_session(db_session, target)
     target.is_active = False
@@ -1420,7 +1397,6 @@ def test_disabled_sole_project_manager_cannot_be_deleted(
         username="p2solepm",
         email="solepm@demo.example",
         name_zh="唯一專案管理者",
-        is_external_collaborator=False,
     )
     target.is_active = False
     project = create_project(
@@ -1430,27 +1406,19 @@ def test_disabled_sole_project_manager_cannot_be_deleted(
         client_name="業主",
         site_location="地點",
     )
-    role = Role(
-        name="P2唯一PM角色",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project_member.manage")],
+    role = create_role(
+        None, name="P2唯一PM角色", permission_codes=["project_member.manage"]
     )
-    db_session.add(role)
+    pass
     db_session.flush()
     db_session.add_all(
         [
-            UserModulePermission(
-                user_id=target.id,
-                permission_code="project.use",
-                source="manual",
-            ),
             ProjectMember(
                 project_id=project.id,
                 user_id=target.id,
                 created_by=admin.id,
                 updated_by=admin.id,
-                role_assignments=[ProjectMemberRole(role_id=role.id)],
+                role=highest_role([role.id]),
             ),
         ]
     )
@@ -1484,7 +1452,6 @@ def test_deleted_project_manager_no_longer_counts_as_sole_manager(
             username=f"p2sharedpm{index}",
             email=f"shared-pm-{index}@demo.example",
             name_zh=f"共管者{index}",
-            is_external_collaborator=False,
         )
         for index in (1, 2)
     ]
@@ -1497,28 +1464,20 @@ def test_deleted_project_manager_no_longer_counts_as_sole_manager(
         client_name="業主",
         site_location="地點",
     )
-    role = Role(
-        name="P2共管PM角色",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project_member.manage")],
+    role = create_role(
+        None, name="P2共管PM角色", permission_codes=["project_member.manage"]
     )
-    db_session.add(role)
+    pass
     db_session.flush()
     for person in people:
         db_session.add_all(
             [
-                UserModulePermission(
-                    user_id=person.id,
-                    permission_code="project.use",
-                    source="manual",
-                ),
                 ProjectMember(
                     project_id=project.id,
                     user_id=person.id,
                     created_by=admin.id,
                     updated_by=admin.id,
-                    role_assignments=[ProjectMemberRole(role_id=role.id)],
+                    role=highest_role([role.id]),
                 ),
             ]
         )
@@ -1572,7 +1531,6 @@ def test_concurrent_project_manager_deletes_are_serialized_on_postgresql(
             username=f"p2concurrentpm{index}",
             email=f"concurrent-pm-{index}@demo.example",
             name_zh=f"並行共管者{index}",
-            is_external_collaborator=False,
         )
         for index in (1, 2)
     ]
@@ -1585,28 +1543,22 @@ def test_concurrent_project_manager_deletes_are_serialized_on_postgresql(
         client_name="業主",
         site_location="地點",
     )
-    role = Role(
+    role = create_role(
+        None,
         name="P2並行共管PM角色",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project_member.manage")],
+        permission_codes=["project_member.manage"],
     )
-    db_session.add(role)
+    pass
     db_session.flush()
     for person in people:
         db_session.add_all(
             [
-                UserModulePermission(
-                    user_id=person.id,
-                    permission_code="project.use",
-                    source="manual",
-                ),
                 ProjectMember(
                     project_id=project.id,
                     user_id=person.id,
                     created_by=admin.id,
                     updated_by=admin.id,
-                    role_assignments=[ProjectMemberRole(role_id=role.id)],
+                    role=highest_role([role.id]),
                 ),
             ]
         )
@@ -1707,7 +1659,6 @@ def test_company_active_change_audits_real_transition_once(
         email="statusaudit@demo.example",
         name_zh="公司停用連帶人員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     db_session.commit()
     company_id, user_id = company.id, target.id
@@ -1775,7 +1726,6 @@ def test_company_status_audit_failure_rolls_back_linked_user(
         email="statusmember@demo.example",
         name_zh="狀態連帶人員",
         company_id=company.id,
-        is_external_collaborator=False,
     )
     db_session.commit()
     company_id, user_id = company.id, target.id
@@ -1850,7 +1800,6 @@ def test_stale_company_object_cannot_repopulate_retired_profile(
                 email="retired-company@demo.example",
                 name_zh="不得綁定退場公司",
                 company_id=company_id,
-                is_external_collaborator=False,
             )
     finally:
         stale_session.close()
@@ -1872,7 +1821,6 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
         username="p2staleusermanager",
         email="stale-manager@demo.example",
         name_zh="人員管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     target = create_user(
@@ -1880,7 +1828,6 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
         username="p2staleuser",
         email="stale-user@demo.example",
         name_zh="退場前姓名",
-        is_external_collaborator=False,
     )
     target.is_active = False
     target.has_ever_been_referenced = True
@@ -1953,7 +1900,6 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
             username="p2reactivatedbeforedelete",
             email="reactivated-before-delete@demo.example",
             name_zh="重新啟用競態",
-            is_external_collaborator=False,
         )
         disabled.is_active = False
         db_session.commit()
@@ -1963,8 +1909,6 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
         user_lifecycle.reactivate_user(
             second,
             user_id=disabled_id,
-            permission_codes=[],
-            delegated_modules=[],
             project_ids=[],
             task_ids=[],
         )
@@ -1986,7 +1930,6 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
             username="p2promotedafterlookup",
             email="promoted-after-lookup@demo.example",
             name_zh="升權競態",
-            is_external_collaborator=False,
         )
         db_session.commit()
         stale_promoted = first.get(User, promoted.id)
@@ -2016,7 +1959,6 @@ def test_audit_entity_ids_prevent_physical_user_and_company_deletion(
         username="p2auditentity",
         email="audit-entity@demo.example",
         name_zh="稽核對象人員",
-        is_external_collaborator=False,
     )
     db_session.commit()
     client = _client(admin, db_session, make_client)
@@ -2074,13 +2016,11 @@ def test_create_user_duplicate_username_and_email_return_field_conflicts(
         username="p2duplicate",
         email="duplicate@demo.example",
         name_zh="既有人員",
-        is_external_collaborator=False,
     )
     db_session.commit()
     client = _client(admin, db_session, make_client)
     base = {
         "name_zh": "新示範人員",
-        "is_external_collaborator": False,
     }
 
     duplicate_username = client.post(
@@ -2135,7 +2075,6 @@ def test_creating_user_does_not_change_company_timestamp_for_lock(
             "email": "company-timestamp@demo.example",
             "name_zh": "新公司人員",
             "company_id": str(company.id),
-            "is_external_collaborator": False,
         },
     )
 
@@ -2158,7 +2097,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
         username="p2summarymanager",
         email="summary-manager@demo.example",
         name_zh="公司清單管理者",
-        is_external_collaborator=False,
     )
     manager.can_manage_people = True
     first = create_company(db_session, name="P2摘要甲公司")
@@ -2170,7 +2108,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
             email="summary-active@demo.example",
             name_zh="啟用人員",
             company_id=first.id,
-            is_external_collaborator=False,
         ),
         create_user(
             db_session,
@@ -2178,7 +2115,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
             email="summary-inactive@demo.example",
             name_zh="停用人員",
             company_id=first.id,
-            is_external_collaborator=False,
         ),
     ]
     first_people[1].is_active = False
@@ -2188,7 +2124,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
         email="summary-deleted@demo.example",
         name_zh="已刪除人員",
         company_id=first.id,
-        is_external_collaborator=False,
     )
     deleted.deleted_at = datetime.now(UTC)
     deleted.is_active = False
@@ -2198,7 +2133,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
         email="summary-admin@demo.example",
         name_zh="管理者帳號",
         company_id=first.id,
-        is_external_collaborator=False,
     )
     admin_target.is_admin = True
     create_user(
@@ -2207,7 +2141,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
         email="summary-other@demo.example",
         name_zh="另一家公司人員",
         company_id=second.id,
-        is_external_collaborator=False,
     )
     db_session.add_all(
         [
@@ -2244,7 +2177,6 @@ def test_company_directory_summaries_match_visible_roster_without_n_plus_one(
         email="company-admin@demo.example",
         name_zh="公司管理員",
         company_id=first.id,
-        is_external_collaborator=False,
     )
     company_admin.is_admin = True
     db_session.commit()

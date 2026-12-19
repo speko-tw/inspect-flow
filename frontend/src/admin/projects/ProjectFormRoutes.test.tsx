@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   getProject: vi.fn(),
   getWorkflowSummary: vi.fn(),
   listCompanyRoles: vi.fn(),
+  listManagerCandidates: vi.fn(),
 }))
 
 vi.mock('./api', async (importOriginal) => ({
@@ -23,6 +24,7 @@ vi.mock('./api', async (importOriginal) => ({
   createProject: api.createProject,
   getProject: api.getProject,
   listCompanyRoles: api.listCompanyRoles,
+  listManagerCandidates: api.listManagerCandidates,
 }))
 
 vi.mock('../projectHome/api', async (importOriginal) => ({
@@ -83,6 +85,14 @@ describe('dedicated project create route integration', () => {
     api.createProject.mockResolvedValue(createdProject)
     api.getProject.mockResolvedValue(createdProject)
     api.getWorkflowSummary.mockResolvedValue(workflowSummary)
+    api.listManagerCandidates.mockResolvedValue([
+      {
+        id: 'user-1',
+        username: 'demo',
+        name_zh: '示範使用者',
+        company_name: null,
+      },
+    ])
     api.listCompanyRoles.mockResolvedValue([
       {
         value: 'contractor',

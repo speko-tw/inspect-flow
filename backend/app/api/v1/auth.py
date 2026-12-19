@@ -137,13 +137,15 @@ class MeResponse(CurrentUserResponse):
     has_field_access: bool
     # 現場任務入口採用此兩層權限摘要，不由前端推導。
     can_inspect_tasks: bool
-    can_manage_project_planning_or_members: bool
     has_template_access: bool
     # TPL-R09：明確區分範本瀏覽與管理能力，避免前端自行推導。
     can_browse_templates: bool
     can_manage_template_library: bool
-    module_permissions: list[str]
-    # P2 三種人員/管理入口權限只描述本人授權，不併入舊模組權限。
+    # 本人在所有專案持有的固定角色鍵（去重、由高到低，DOM-R19）；登入
+    # 落點依此判斷專案經理、工程師或查核人員（ADM-R23），前端不自行
+    # 合併角色與管理權（AUT-R51）。
+    project_roles: list[str]
+    # 三種全域管理權只描述本人授權，與專案角色互不帶出（DOM-R60）。
     management_rights: dict[str, bool]
     management_grants: dict[str, bool]
     extension_1: str | None
@@ -152,10 +154,8 @@ class MeResponse(CurrentUserResponse):
     line_id: str | None
     wechat_id: str | None
     responsibilities: str | None
-    delegated_modules: list[str]
     can_create_project: bool
     has_project_access: bool
-    is_external_collaborator: bool
 
 
 def _current_user_response(db: Session, user: User) -> CurrentUserResponse:
@@ -195,13 +195,10 @@ def _me_response(db: Session, user: User) -> MeResponse:
         has_office_access=access.has_office_access,
         has_field_access=access.has_field_access,
         can_inspect_tasks=access.can_inspect_tasks,
-        can_manage_project_planning_or_members=(
-            access.can_manage_project_planning_or_members
-        ),
         has_template_access=access.has_template_access,
         can_browse_templates=access.can_browse_templates,
         can_manage_template_library=access.can_manage_template_library,
-        module_permissions=sorted(access.module_permissions),
+        project_roles=list(access.project_roles),
         management_rights={
             "people": user.can_manage_people,
             "all_projects": user.can_manage_all_projects,
@@ -218,10 +215,8 @@ def _me_response(db: Session, user: User) -> MeResponse:
         line_id=user.line_id,
         wechat_id=user.wechat_id,
         responsibilities=user.responsibilities,
-        delegated_modules=sorted(access.delegated_modules),
         can_create_project=access.can_create_project,
         has_project_access=access.has_project_access,
-        is_external_collaborator=user.is_external_collaborator,
     )
 
 
@@ -265,12 +260,6 @@ def login(
     if user is None:
         # A raised APIError rolls back get_db's unit of work. Persist
         # the failure counter and any user.locked event first.
-        db.commit()
-        raise APIError(ErrorCode.AUTH_INVALID_CREDENTIALS, 401)
-
-    from app.services.user_lifecycle import expire_external_account_if_due
-
-    if expire_external_account_if_due(db, user.id):
         db.commit()
         raise APIError(ErrorCode.AUTH_INVALID_CREDENTIALS, 401)
 

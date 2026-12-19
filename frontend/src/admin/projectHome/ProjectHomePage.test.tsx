@@ -948,7 +948,6 @@ describe('project home', () => {
       has_office_access: true,
       has_field_access: true,
       has_project_access: true,
-      can_manage_project_planning_or_members: false,
     })
 
     expect(await screen.findByText('Field 工作台')).toBeVisible()

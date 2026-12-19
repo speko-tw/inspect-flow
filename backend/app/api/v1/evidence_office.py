@@ -41,24 +41,16 @@ def _authorize(
         user_id=user.id,
         project_id=task.project_id,
     )
-    module, project = permission_gaps(
-        access,
-        module_codes=("inspection.use",),
-        project_codes=("evidence.manage",),
-    )
-    if not access.is_active or module or project:
+    missing = permission_gaps(access, project_codes=("evidence.manage",))
+    if not access.is_active or missing:
         if task.status == "DRAFT":
             raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     lock_photo(session, task_id, photo_id)
-    missing_module, missing_read = permission_gaps(
-        access,
-        module_codes=("inspection.use",),
-        project_codes=("evidence.read",),
-    )
+    missing_read = permission_gaps(access, project_codes=("evidence.read",))
     # 登入活動寫入已完成；排隊期間不占 DB 交易／鎖。
     session.commit()
-    return not missing_module and not missing_read
+    return not missing_read
 
 
 def _apply(

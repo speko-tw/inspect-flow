@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.models import (
-    AuditLog,
     Project,
     ProjectMember,
     ProjectMemberRole,
@@ -22,9 +21,7 @@ from app.models import (
     User,
     UserModulePermission,
 )
-from app.services.access_summary import summarize_access
-from app.services.permissions import calculate_effective_access
-from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.db.conftest import create_root_user_with_company
 
 pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
@@ -112,134 +109,6 @@ def _current_revision(db_url: str) -> str:
             return connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-    finally:
-        engine.dispose()
-
-
-def test_template_admin_conversion_preserves_internal_and_external_read(
-    db_url,
-):
-    command.upgrade(_cfg(), _PARENT_REVISION)
-    old_engine = create_engine_from_settings(db_url)
-    try:
-        with Session(old_engine) as session:
-            internal = create_root_user_with_company(session, "M579I")
-            external = create_root_user_with_company(session, "M579E")
-            admin = create_root_user_with_company(session, "M579A")
-            admin_without_role = create_root_user_with_company(
-                session, "M579N"
-            )
-            external.is_external_collaborator = True
-            admin.is_admin = True
-            admin_without_role.is_admin = True
-            _add_legacy_project_template_read(session, internal, external)
-            session.add(
-                UserModulePermission(
-                    user_id=external.id,
-                    permission_code="template.manage",
-                    source="manual",
-                )
-            )
-            _insert_legacy_assignment(session, internal)
-            _insert_legacy_assignment(session, external)
-            _insert_legacy_assignment(session, admin)
-            session.commit()
-            internal_id = internal.id
-            external_id = external.id
-            admin_id = admin.id
-            admin_without_role_id = admin_without_role.id
-    finally:
-        old_engine.dispose()
-
-    # 完整升版會檢查舊角色補權稽核，先建立合法系統操作者（DOM-AC63、ALG-R27）。
-    command.upgrade(_cfg(), "b1034c0a1d2e")
-    engine = create_engine_from_settings(db_url)
-    try:
-        with Session(engine) as session:
-            assert session.scalars(select(AuditLog)).all() == []
-            system = create_root_user_with_company(session, "M579SYS")
-            make_system_admin(system)
-            session.commit()
-    finally:
-        engine.dispose()
-    command.upgrade(_cfg(), "head")
-    engine = create_engine_from_settings(db_url)
-    try:
-        inspector = inspect(engine)
-        assert "system_role_assignments" not in inspector.get_table_names()
-        with Session(engine) as session:
-            internal_access = calculate_effective_access(
-                session, user_id=internal_id
-            )
-            external_access = calculate_effective_access(
-                session, user_id=external_id
-            )
-            admin_access = calculate_effective_access(
-                session, user_id=admin_id
-            )
-            assert internal_access.module_permissions == frozenset(
-                {"template.manage", "template.use"}
-            )
-            assert external_access.module_permissions == frozenset(
-                {"template.use", "project.use", "inspection.use"}
-            )
-            assert {"template.manage", "template.use"} <= (
-                admin_access.module_permissions
-            )
-            admin_permissions = set(
-                session.scalars(
-                    select(UserModulePermission.permission_code).where(
-                        UserModulePermission.user_id == admin_id
-                    )
-                ).all()
-            )
-            admin_without_role_permissions = set(
-                session.scalars(
-                    select(UserModulePermission.permission_code).where(
-                        UserModulePermission.user_id == admin_without_role_id
-                    )
-                ).all()
-            )
-            assert {"template.manage", "template.use"} <= admin_permissions
-            assert (
-                not {
-                    "template.manage",
-                    "template.use",
-                }
-                & admin_without_role_permissions
-            )
-            internal_user = session.get(User, internal_id)
-            external_user = session.get(User, external_id)
-            assert internal_user is not None
-            assert external_user is not None
-            assert (
-                summarize_access(session, internal_user).has_template_access
-                is True
-            )
-            assert (
-                summarize_access(session, external_user).has_template_access
-                is False
-            )
-            assert session.scalars(
-                select(UserModulePermission.permission_code)
-                .where(UserModulePermission.user_id == external_id)
-                .where(
-                    UserModulePermission.permission_code.in_(
-                        {"template.manage", "template.use"}
-                    )
-                )
-            ).all() == ["template.use"]
-            external_permissions = session.scalars(
-                select(UserModulePermission)
-                .where(UserModulePermission.user_id == external_id)
-                .where(
-                    UserModulePermission.permission_code.in_(
-                        {"template.manage", "template.use"}
-                    )
-                )
-            ).all()
-            assert len(external_permissions) == 1
-            assert external_permissions[0].source == "backfill"
     finally:
         engine.dispose()
 

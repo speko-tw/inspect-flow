@@ -163,7 +163,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 
 ## 稽核事件契約是公開介面
 
-`release/audit-events.json` 列出外部（部署端、報表、監控）可以依賴的稽核事件：事件代碼、欄位，以及具特定意義的欄位值。例如帳號到期由系統自動停用，會寫 `user.active_changed` 且 `after.reason=account_expired`；管理者改到期日寫 `user.account_expiry_changed`。
+`release/audit-events.json` 列出外部（部署端、報表、監控）可以依賴的稽核事件：事件代碼、欄位，以及具特定意義的欄位值。例如專案成員的固定角色變更會寫 `project_member.roles_changed`，專案經理轉移會寫 `project.manager_transferred`。
 
 - 契約是**公開介面**：新增、改名、移除事件或欄位，或改變條件值，都要寫進該版 Release Notes 的「公開介面變動」。
 - 單一權威檔就是 `release/audit-events.json`；後端測試 `tests/contract/test_release_audit_contract.py` 確認其中每個事件已登錄、欄位存在、字串確實出現在後端程式。改了契約或程式使測試失敗時，兩邊要一起改。

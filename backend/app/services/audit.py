@@ -930,15 +930,31 @@ register_audit_event(
     "project_member.roles_changed",
     entity_type="project_member",
     kind=AuditEventKind.UPDATED,
-    fields=("role_ids", "project_id", "user_id"),
+    # P3（#1075）起每位成員只有一個固定角色，新事件寫 ``role``（首次
+    # 加入時 before 為空值）；舊事件的 ``role_ids`` 陣列保留原樣可讀。
+    fields=("role_ids", "role", "project_id", "user_id"),
     always_recorded=("project_id", "user_id"),
+    optional_fields=("role_ids", "role"),
+    nullable_fields=("role",),
     project_scoped=True,
 )
 register_audit_event(
     "project_member.removed",
     entity_type="project_member",
     kind=AuditEventKind.DELETED,
-    fields=("project_id", "user_id", "role_ids"),
+    fields=("project_id", "user_id", "role_ids", "role"),
+    optional_fields=("role_ids", "role"),
+    nullable_fields=("role",),
+    project_scoped=True,
+)
+# ALG-R26：專案經理責任轉移，與兩位成員的角色變更同一交易。
+register_audit_event(
+    "project.manager_transferred",
+    entity_type="project",
+    kind=AuditEventKind.UPDATED,
+    fields=("from_user_id", "to_user_id", "from_role", "to_role"),
+    always_recorded=("from_user_id", "to_user_id", "from_role", "to_role"),
+    nullable_fields=("from_role", "to_role"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1016,9 +1032,11 @@ register_audit_event(
         "username",
         "name_zh",
         "email",
+        # 舊事件保留此欄；P3（#1075）起新事件不再寫外部協作旗標。
         "is_external_collaborator",
         "auth_source",
     ),
+    optional_fields=("is_external_collaborator",),
 )
 register_audit_event(
     "user.company_changed",
@@ -1181,8 +1199,14 @@ register_audit_event(
     entity_type="project",
     kind=AuditEventKind.CREATED,
     # company_role：開案時選定的本公司角色（DOM-R76）。
-    fields=("project_code", "name", "company_role", "creator_role_user_id"),
-    optional_fields=("creator_role_user_id",),
+    fields=(
+        "project_code",
+        "name",
+        "company_role",
+        "creator_role_user_id",
+        "manager_user_id",
+    ),
+    optional_fields=("creator_role_user_id", "manager_user_id"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1209,7 +1233,8 @@ register_audit_event(
     "project_member.assignment_denied",
     entity_type="project_member",
     kind=AuditEventKind.CREATED,
-    fields=("project_id", "user_id", "role_ids", "reason"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role"),
     project_scoped=True,
 )
 # 刻意不標 project_scoped：授權拒絕是全域事件，沒有專案脈絡（ALG-R24）。

@@ -12,7 +12,6 @@ from sqlalchemy.engine import make_url
 from alembic import command
 from app.db.engine import create_engine_from_settings, dispose_engine
 from tests.api.test_evidence_office import (
-    test_access_two_layers_and_manage_without_read_does_not_leak_office,
     test_capture_flag_boundary_and_layer_disabled_exact_field_bytes,
     test_edit_repeat_reset_preserves_field_baseline_and_only_two_files,
     test_failed_replacement_restores_original_rows_keys_and_bytes,
@@ -20,6 +19,7 @@ from tests.api.test_evidence_office import (
     test_maintenance_preserves_inputs_skips_locks_and_is_repeatable,
     test_missing_office_failed_commit_does_not_restore_a_phantom_file,
     test_missing_office_is_rebuilt_from_field,
+    test_office_edit_needs_engineer_role_and_does_not_leak_internals,
     test_parallel_office_edits_leave_exactly_the_two_committed_files,
     test_saved_small_baseline_legacy_inference_and_source_never_refreshes,
     test_straighten_fills_working_frame_without_black_corners,
@@ -43,7 +43,7 @@ __all__ = [
     "test_missing_office_failed_commit_does_not_restore_a_phantom_file",
     "test_failed_replacement_restores_original_rows_keys_and_bytes",
     "test_task_plan_and_photo_lock_precedence",
-    "test_access_two_layers_and_manage_without_read_does_not_leak_office",
+    "test_office_edit_needs_engineer_role_and_does_not_leak_internals",
     "test_capture_flag_boundary_and_layer_disabled_exact_field_bytes",
     "test_maintenance_preserves_inputs_skips_locks_and_is_repeatable",
     "test_transform_brightness_endpoints_rounding_and_clockwise_order",

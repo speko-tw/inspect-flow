@@ -17,7 +17,7 @@ from app.auth.passwords import hash_password
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db.engine import create_engine_from_settings
 from app.main import create_app
-from app.models import AuditLog, User, UserModulePermission, UserPassword
+from app.models import AuditLog, Project, ProjectMember, User, UserPassword
 from tests.db.conftest import create_root_user_with_company
 
 _CFG = str(Path(__file__).resolve().parents[2] / "alembic.ini")
@@ -49,11 +49,24 @@ def account(engine, account_kind):
         if account_kind == "admin":
             user.is_admin = True
         elif account_kind == "general":
+            # 一般人員 = 至少加入一個專案（固定角色），可瀏覽範本庫。
+            project = Project(
+                project_code="APPEAR515",
+                name="示範專案",
+                client_name="示範業主",
+                site_location="示範工地",
+                created_by=other.id,
+                updated_by=other.id,
+            )
+            db.add(project)
+            db.flush()
             db.add(
-                UserModulePermission(
+                ProjectMember(
+                    project_id=project.id,
                     user_id=user.id,
-                    permission_code="template.use",
-                    source="manual",
+                    role="viewer",
+                    created_by=other.id,
+                    updated_by=other.id,
                 )
             )
         # AUT-AC82：初始修改者與時間刻意不同，漏寫任一欄位都必須使斷言失敗。
@@ -91,10 +104,10 @@ def test_self_appearance_persists_across_devices_without_audit(
     profile = client.get("/api/v1/auth/me").json()
     assert profile["is_admin"] == (account_kind == "admin")
     if account_kind == "general":
-        assert "template.use" in profile["module_permissions"]
+        assert profile["project_roles"] == ["viewer"]
         assert profile["can_browse_templates"] is True
     elif account_kind == "no-access":
-        assert profile["module_permissions"] == []
+        assert profile["project_roles"] == []
         assert profile["has_project_access"] is False
         assert profile["can_browse_templates"] is False
     with Session(engine) as db:

@@ -14,9 +14,6 @@ from app.models import (
     AuditLog,
     Project,
     ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
     TemplateCategory,
     TemplateEvidenceRequirement,
     TemplateInspectionPoint,
@@ -25,9 +22,9 @@ from app.models import (
     TemplateNumericStandard,
     TemplateSystem,
     TemplateTextStandard,
-    UserModulePermission,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import create_role
 
 
 @pytest.fixture
@@ -37,24 +34,8 @@ def clients(db_session, make_client):
     manager = create_root_user_with_company(db_session, "TPL-MANAGER")
     editor = create_root_user_with_company(db_session, "TPL-EDITOR")
     outsider = create_root_user_with_company(db_session, "TPL-OUTSIDER")
+    manager.can_manage_templates = True
     db_session.flush()
-    db_session.add_all(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="template.manage"
-            if user is manager
-            else "template.use",
-            source="manual",
-        )
-        for user in (manager, editor)
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=manager.id,
-            permission_code="template.use",
-            source="manual",
-        )
-    )
     project = Project(
         project_code="TPL-PROJECT",
         name="示範專案",
@@ -63,15 +44,16 @@ def clients(db_session, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    role = Role(
+    role = create_role(
+        None,
         name="Project manager",
-        created_by=admin.id,
-        updated_by=admin.id,
+        permission_codes=["project_inspection_item.edit"],
     )
-    role.permission_codes.append(
-        RolePermission(code="project_inspection_item.edit")
+    db_session.add_all(
+        [
+            project,
+        ]
     )
-    db_session.add_all([project, role])
     db_session.flush()
     member = ProjectMember(
         project_id=project.id,
@@ -79,7 +61,7 @@ def clients(db_session, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
+    member.role = role.id
     db_session.add(member)
     users = {
         "admin": admin,

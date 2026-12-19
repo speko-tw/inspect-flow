@@ -16,7 +16,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import CompaniesPage from './CompaniesPage'
-import RolesPage from './roles/RolesPage'
 import UsersPage from './UsersPage'
 import type { Company, User } from './api'
 
@@ -70,15 +69,12 @@ const currentUser: CurrentUser = {
   management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
   has_template_access: true,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: true,
   has_project_access: true,
-  is_external_collaborator: false,
   extension_1: null,
   extension_2: null,
   mobile: null,
@@ -222,24 +218,6 @@ describe('存檔失敗的錯誤顯示在表單裡並聚焦（F-O02）', () => {
     expect(alert).toHaveTextContent(
       '已刪除公司仍保留名稱與代碼，不能重複使用。',
     )
-    await waitFor(() => expect(input).toHaveFocus())
-    expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(input).toHaveAttribute('aria-describedby', alert.id)
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
-  })
-
-  it('角色表單', async () => {
-    stubBackend('role.name_conflict')
-    renderPage(<RolesPage />, '/roles/new')
-    const input = await screen.findByLabelText('角色名稱')
-    fireEvent.change(input, { target: { value: '新角色' } })
-    const form = input.closest('form') as HTMLFormElement
-
-    const save = within(form).getByRole('button', { name: '新增角色' })
-    save.focus()
-    fireEvent.click(save)
-
-    const alert = await within(form).findByRole('alert')
     await waitFor(() => expect(input).toHaveFocus())
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveAttribute('aria-describedby', alert.id)

@@ -11,14 +11,7 @@
       "username": "demo-office",
       "name": "林承安",
       "email": "demo-office@example.com",
-      "password": "DemoOffice2026",
-      "external": false,
-      "permissions": [
-        "project.create",
-        "inspection.use",
-        "template.use"
-      ],
-      "delegated_modules": []
+      "password": "DemoOffice2026"
     },
     {
       "key": "manager",
@@ -26,11 +19,11 @@
       "name": "許庭安",
       "email": "demo-manager@example.com",
       "password": "DemoManager2026",
-      "external": false,
-      "permissions": [
-        "all_project_progress.read"
-      ],
-      "delegated_modules": []
+      "management_rights": {
+        "people": false,
+        "all_projects": true,
+        "templates": false
+      }
     },
     {
       "key": "people_manager",
@@ -38,9 +31,6 @@
       "name": "林人員管理者",
       "email": "demo-people-manager@example.com",
       "password": "DemoPeople2026",
-      "external": false,
-      "permissions": [],
-      "delegated_modules": [],
       "management_rights": {
         "people": true,
         "all_projects": false,
@@ -52,26 +42,14 @@
       "username": "demo-field-a",
       "name": "吳怡君",
       "email": "demo-field-a@example.com",
-      "password": "DemoFieldA2026",
-      "external": false,
-      "permissions": [
-        "project.use",
-        "inspection.use"
-      ],
-      "delegated_modules": []
+      "password": "DemoFieldA2026"
     },
     {
       "key": "field_b",
       "username": "demo-field-b",
       "name": "陳柏勳",
       "email": "demo-field-b@example.com",
-      "password": "DemoFieldB2026",
-      "external": false,
-      "permissions": [
-        "project.use",
-        "inspection.use"
-      ],
-      "delegated_modules": []
+      "password": "DemoFieldB2026"
     },
     {
       "key": "inactive_field",
@@ -79,9 +57,6 @@
       "name": "周明哲",
       "email": "demo-inactive-field@example.com",
       "password": "DemoInactive2026",
-      "external": false,
-      "permissions": [],
-      "delegated_modules": [],
       "is_active": false
     },
     {
@@ -89,26 +64,7 @@
       "username": "demo-consultant",
       "name": "黃子晴",
       "email": "demo-consultant@example.com",
-      "password": "DemoConsultant2026",
-      "external": true,
-      "permissions": [
-        "project.use",
-        "inspection.use",
-        "template.use"
-      ],
-      "delegated_modules": []
-    },
-    {
-      "key": "template_delegate",
-      "username": "demo-template-delegate",
-      "name": "張立衡",
-      "email": "demo-template-delegate@example.com",
-      "password": "DemoDelegate2026",
-      "external": false,
-      "permissions": [],
-      "delegated_modules": [
-        "template"
-      ]
+      "password": "DemoConsultant2026"
     },
     {
       "key": "template_manager",
@@ -116,21 +72,18 @@
       "name": "鄭亦凡",
       "email": "demo-template-manager@example.com",
       "password": "DemoTemplate2026",
-      "external": false,
-      "permissions": [
-        "template.manage"
-      ],
-      "delegated_modules": []
+      "management_rights": {
+        "people": false,
+        "all_projects": false,
+        "templates": true
+      }
     },
     {
       "key": "no_access",
       "username": "demo-no-access",
       "name": "周子由",
       "email": "demo-no-access@example.com",
-      "password": "DemoNoAccess2026",
-      "external": false,
-      "permissions": [],
-      "delegated_modules": []
+      "password": "DemoNoAccess2026"
     }
   ],
   "deleted_people": [
@@ -144,9 +97,9 @@
     }
   ],
   "roles": {
-    "office": "專案工程師",
-    "field": "現場工程師",
-    "reader": "專案查閱人員"
+    "office": "engineer",
+    "field": "inspector",
+    "reader": "viewer"
   },
   "projects": [
     {

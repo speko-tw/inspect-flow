@@ -92,7 +92,7 @@ it('物件鍵順序不算變更，未知欄位與 UUID 不出現在白話區', (
   expect(area.textContent).not.toContain(id)
 })
 
-it('角色識別轉成專案角色名稱，遺失的角色不露 UUID', () => {
+it('舊制角色識別只顯示歷史說明，不露 UUID', () => {
   render(
     <AuditChanges
       lookup={{
@@ -104,7 +104,7 @@ it('角色識別轉成專案角色名稱，遺失的角色不露 UUID', () => {
     />,
   )
   expect(screen.getByRole('row', { name: /專案角色/ })).toHaveTextContent(
-    '現場工程師、已刪除的角色',
+    '現場工程師、舊制自訂角色',
   )
 })
 

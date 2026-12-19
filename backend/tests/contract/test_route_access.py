@@ -19,7 +19,6 @@ from app.auth.access import (
     undeclared_routes,
 )
 from app.main import create_app
-from app.permission_codes import permission_code_module
 from tests.contract.test_error_envelope import DOT_NAMESPACE_RE
 
 
@@ -150,7 +149,6 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "/api/v1/projects/{project_id}/members:batch-roles",
     )
     member_routes = {
-        ("GET", "/api/v1/projects/{project_id}/members"),
         ("POST", "/api/v1/projects/{project_id}/members"),
         (
             "PUT",
@@ -159,7 +157,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("DELETE", "/api/v1/projects/{project_id}/members/{user_id}"),
         ("GET", "/api/v1/projects/{project_id}/member-candidates"),
         ("GET", "/api/v1/projects/{project_id}/assignable-roles"),
+        ("POST", "/api/v1/projects/{project_id}/manager-transfer"),
     }
+    roster_routes = {
+        ("GET", "/api/v1/projects/{project_id}/members"),
+        ("GET", "/api/v1/projects/{project_id}/roles"),
+    }
+    manager_assignment = (
+        "POST",
+        "/api/v1/projects/{project_id}/manager-assignment",
+    )
+    manager_candidates = ("GET", "/api/v1/projects/manager-candidates")
     apply_template = (
         "POST",
         "/api/v1/projects/{project_id}/inspection-items:apply-template",
@@ -239,8 +247,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert (
         set(routes)
         == member_routes
+        | roster_routes
         | report_routes
         | {
+            manager_assignment,
+            manager_candidates,
             project_update,
             create_project,
             cross_project_list,
@@ -255,13 +266,28 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         }
         | planning_routes
     )
+    # B4／RPT-R24：產製與編輯限工程師以上；草稿與歷史讀取限查核人員
+    # 以上。
+    report_read_routes = {
+        ("GET", "/api/v1/projects/{project_id}/reports"),
+        ("GET", "/api/v1/projects/{project_id}/reports/{report_id}"),
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/reports/{report_id}/preview.docx",
+        ),
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/reports/{report_id}/preview.pdf",
+        ),
+    }
     for route in report_routes:
         declaration = routes[route]
         assert declaration is not None
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
-        assert declaration.permission_code == "project_inspection_item.edit"
-        assert (
-            permission_code_module(declaration.permission_code) == "inspection"
+        assert declaration.permission_code == (
+            "report.read_history"
+            if route in report_read_routes
+            else "report.generate"
         )
     declaration = routes[project_update]
     assert declaration is not None
@@ -269,12 +295,19 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert declaration.permission_code == "project.update"
     declaration = routes[create_project]
     assert declaration is not None
-    assert declaration.level is AccessLevel.MODULE_PERMISSION_REQUIRED
-    assert declaration.module_permission_code == "project.create"
+    # DOM-R65：開專案限 Admin 或跨專案管理權。
+    assert declaration.level is AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED
+    declaration = routes[manager_assignment]
+    assert declaration is not None
+    assert declaration.level is AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED
+    for route in roster_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == "project.read"
     declaration = routes[cross_project_list]
     assert declaration is not None
-    # #728：登入後由端點透過人員 Service 檢查兩個模組權限的聯集。
-    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    assert declaration.level is AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED
     declaration = routes[planning_project_get]
     assert declaration is not None
     assert declaration.level is AccessLevel.PROJECT_PERMISSION
@@ -298,15 +331,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         assert declaration.permission_code == "project_member.manage"
     declaration = routes[apply_template]
     assert declaration is not None
-    assert declaration.level is AccessLevel.MODULE_AND_PROJECT_PERMISSION
-    assert declaration.module_permission_code == "template.use"
-    assert declaration.project_permission_code == (
-        "project_inspection_item.edit"
-    )
+    assert declaration.level is AccessLevel.PROJECT_PERMISSION
+    assert declaration.permission_code == "template.apply"
     declaration = routes[save_template]
     assert declaration is not None
-    assert declaration.level is AccessLevel.MODULE_PERMISSION_REQUIRED
-    assert declaration.module_permission_code == "template.manage"
+    assert declaration.level is AccessLevel.TEMPLATE_MANAGEMENT_REQUIRED
     declaration = routes[list_inspection_items]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
@@ -473,11 +502,14 @@ def test_template_library_routes_declare_read_and_write_access() -> None:
     for (method, _path), declaration in routes.items():
         assert declaration is not None
         if method == "GET":
-            assert declaration.level is AccessLevel.MODULE_PERMISSION_REQUIRED
-            assert declaration.module_permission_code == "template.use"
+            assert (
+                declaration.level
+                is AccessLevel.ANY_PROJECT_MEMBER_OR_TEMPLATE_MANAGEMENT
+            )
         else:
-            assert declaration.level is AccessLevel.MODULE_PERMISSION_REQUIRED
-            assert declaration.module_permission_code == "template.manage"
+            assert (
+                declaration.level is AccessLevel.TEMPLATE_MANAGEMENT_REQUIRED
+            )
 
 
 def test_aut_ac22_error_code_registry_has_the_three_access_codes() -> None:
@@ -577,15 +609,11 @@ def test_t16_suggestion_routes_have_exact_access_declarations() -> None:
     for key in reviewing:
         declaration = routes[key]
         assert declaration is not None
-        assert declaration.level is AccessLevel.MODULE_PERMISSION_REQUIRED
-        assert declaration.module_permission_code == "template.manage"
+        assert declaration.level is AccessLevel.TEMPLATE_MANAGEMENT_REQUIRED
     declaration = routes[creation]
     assert declaration is not None
-    assert declaration.level is AccessLevel.MODULE_AND_PROJECT_PERMISSION
-    assert declaration.module_permission_code == "inspection.use"
-    assert (
-        declaration.project_permission_code == "project_inspection_item.edit"
-    )
+    assert declaration.level is AccessLevel.PROJECT_PERMISSION
+    assert declaration.permission_code == "template.apply"
     for key in logged_in:
         declaration = routes[key]
         assert declaration is not None

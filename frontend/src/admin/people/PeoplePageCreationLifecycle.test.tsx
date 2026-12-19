@@ -34,7 +34,6 @@ const person = {
   is_active: true,
   is_admin: false,
   is_system: false,
-  is_external_collaborator: false,
   account_expires_on: null,
   deleted_at: null,
 }
@@ -234,7 +233,7 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
                     id: 'project-1',
                     project_code: 'DEMO-A',
                     name: '示範專案',
-                    roles: [{ id: 'role-1', name: '專案查閱人員' }],
+                    roles: [{ id: 'viewer', name: '專案查閱人員' }],
                   },
                 ]
               : [],
@@ -261,10 +260,10 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
           return Response.json({
             items: [
               {
-                id: 'role-1',
+                id: 'viewer',
                 name: '專案查閱人員',
-                permission_codes: ['project.read'],
-                is_external_allowed: true,
+                role_key: 'viewer',
+                description: '看進度、查核計畫與成員名冊。',
               },
             ],
             next_cursor: null,
@@ -278,7 +277,7 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
             id: 'member-1',
             user_id: person.id,
             username: person.username,
-            role_ids: ['role-1'],
+            role_id: 'viewer',
           })
         }
         if (url.pathname === '/api/v1/users/new-person/deactivation-check')
@@ -373,9 +372,7 @@ describe('PeoplePage create, join, and delete lifecycle', () => {
     fireEvent.change(await screen.findByLabelText('專案'), {
       target: { value: 'project-1' },
     })
-    fireEvent.click(
-      await screen.findByRole('checkbox', { name: '專案查閱人員' }),
-    )
+    fireEvent.click(await screen.findByRole('radio', { name: '專案查閱人員' }))
     fireEvent.click(screen.getByRole('button', { name: '加入專案' }))
     expect(await screen.findByText('已加入「示範專案」。')).toBeVisible()
     expect(

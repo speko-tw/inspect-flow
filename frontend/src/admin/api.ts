@@ -38,11 +38,9 @@ export interface User {
     all_projects: boolean
     templates: boolean
   }
-  is_external_collaborator?: boolean
-  account_expires_on?: string | null
 }
 
-/** 參與專案摘要（既有 module-permissions API 契約）。 */
+/** 參與專案摘要：每個專案只有一個固定角色（DOM-R19）。 */
 export interface ParticipatingProject {
   id: string
   project_code: string
@@ -80,15 +78,11 @@ export interface UserManagementRightsResponse {
 export interface RestorePreview {
   user_id: string
   username: string
-  is_external_collaborator: boolean
-  account_expires_on: string | null
-  account_expired: boolean
-  permission_codes: string[]
-  delegated_modules: string[]
   project_memberships: Array<{
     project_id: string
     project_code: string
     project_name: string
+    role_id: string | null
   }>
   tasks: Array<{
     task_id: string
@@ -197,8 +191,6 @@ export type UserInput = {
   department?: string | null
   location?: string | null
   employee_no?: string | null
-  is_external_collaborator: boolean
-  account_expires_on?: string | null
   is_admin?: boolean
 }
 
@@ -214,8 +206,6 @@ export interface TemporaryPasswordReset {
 }
 
 export interface UserRestoreSelection {
-  permission_codes: string[]
-  delegated_modules: string[]
   project_ids: string[]
   task_ids: string[]
 }
@@ -366,8 +356,6 @@ export function getReactivationPreview(id: string): Promise<RestorePreview> {
 export function reactivateUser(
   id: string,
   restore: {
-    permission_codes: string[]
-    delegated_modules: string[]
     project_ids: string[]
     task_ids: string[]
   },
@@ -376,10 +364,6 @@ export function reactivateUser(
     method: 'POST',
     body: JSON.stringify({ restore }),
   })
-}
-
-export function listExternalUsersWithoutProject(): Promise<User[]> {
-  return listAllPages('/admin/users/external-without-project')
 }
 
 export function listUnmanagedProjects(): Promise<UnmanagedProject[]> {

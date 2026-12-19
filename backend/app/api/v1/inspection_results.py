@@ -111,5 +111,5 @@ def office_voided_results(
     user: User = _login,
 ) -> dict:
     """CMV-R06：作廢結果獨立分頁，不混入有效作答表。"""
-    task = authorize_results(db, task_id, user)
+    task = authorize_results(db, task_id, user, history=True)
     return voided_results(db, task, user.id, cursor=cursor, limit=limit)

@@ -25,9 +25,7 @@ import { Badge, StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { BatchActionBar } from '../ui/BatchActionBar'
 import { Notice } from '../ui/Notice'
-import { revealElement } from '../ui/reveal'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
-import permissionCodeContract from '../permissionCodeContract'
 import { STATUS_BADGES, type BadgeStatus } from '../ui/statusBadge'
 import { activeStatus } from '../ui/statusBadge'
 import { useSubmitGuard } from '../ui/submitGuard'
@@ -43,7 +41,6 @@ import {
   getDeactivationCheck,
   getReactivationPreview,
   getUserParticipatingProjects,
-  listExternalUsersWithoutProject,
   listUnmanagedProjects,
   request,
   reactivateUser,
@@ -70,23 +67,24 @@ import type { UserDeleteResponse } from './lifecycleApi'
 import './UsersPage.css'
 
 type RestorePreviewSelection = {
-  permission_codes: string[]
-  delegated_modules: string[]
   project_ids: string[]
   task_ids: string[]
 }
 
 /** ADM-R33：恢復項目預設不勾選，避免重新啟用時默認恢復舊授權。 */
 function emptyRestorePreviewSelection(): RestorePreviewSelection {
-  return {
-    permission_codes: [],
-    delegated_modules: [],
-    project_ids: [],
-    task_ids: [],
-  }
+  return { project_ids: [], task_ids: [] }
 }
 
 const NEEDS_COMPANY_HINT = '連結公司後才能填寫'
+
+/** 固定角色鍵 -> 白話名稱（DOM-R19）。 */
+const ROLE_LABELS: Record<string, string> = {
+  viewer: '專案查閱人員',
+  inspector: '專案查核人員',
+  engineer: '專案工程師',
+  manager: '專案經理',
+}
 /** 停用對象獨立標示，避免姓名看起來像另一項後果。 */
 function deactivationAccountText(user: User): string {
   const name = user.name_zh || user.username
@@ -254,10 +252,6 @@ export default function UsersPage({
   const { user: currentUser } = useCurrentUser()
   const location = useLocation()
   const navigate = useNavigate()
-  const editExpiryRequested =
-    new URLSearchParams(location.search).get('edit') === 'expiry'
-  const consumedExpiryRequest = useRef('')
-  const [expiryEditorUser, setExpiryEditorUser] = useState<string | null>(null)
   const userList = useCursorList(
     listUsersPage,
     managementErrorMessage,
@@ -301,9 +295,7 @@ export default function UsersPage({
     userId: string
     message: string
   } | null>(null)
-  const [externalNoProject, setExternalNoProject] = useState<User[]>([])
-  // ADM-R47：提醒保持精簡，兩組獨立展開完整清單。
-  const [showAllExternal, setShowAllExternal] = useState(false)
+  // ADM-R47：提醒保持精簡，可展開完整清單。
   const [showAllUnmanaged, setShowAllUnmanaged] = useState(false)
   const [unmanagedProjects, setUnmanagedProjects] = useState<
     UnmanagedProject[]
@@ -391,8 +383,6 @@ export default function UsersPage({
     Record<string, RestorePreviewSelection>
   >({})
   const [restoreSelection, setRestoreSelection] = useState({
-    permission_codes: [] as string[],
-    delegated_modules: [] as string[],
     project_ids: [] as string[],
     task_ids: [] as string[],
   })
@@ -491,30 +481,6 @@ export default function UsersPage({
   }, [detailUserId, detailReloadKey, onNotFound, listedDetailUser])
 
   useEffect(() => {
-    // 到期日捷徑只消費網址；replace 不得重載詳情或重掛表單（#741）。
-    if (
-      !detailUser ||
-      detailUser.id !== detailUserId ||
-      !editExpiryRequested ||
-      consumedExpiryRequest.current === location.key
-    )
-      return
-    consumedExpiryRequest.current = location.key
-    setExpiryEditorUser(detailUser.id)
-    setEditingUser(detailUser.id)
-    const params = new URLSearchParams(location.search)
-    params.delete('edit')
-    navigate(
-      {
-        pathname: location.pathname,
-        search: params.toString(),
-        hash: location.hash,
-      },
-      { replace: true, state: location.state, preventScrollReset: true },
-    )
-  }, [detailUser, detailUserId, editExpiryRequested, location, navigate])
-
-  useEffect(() => {
     // T3：清單結果不屬於詳情或另一頁，不能隨共用頁面狀態留下。
     invalidateBatchDeactivationPreview()
     setBatchDeactivationError('')
@@ -549,12 +515,7 @@ export default function UsersPage({
         .then((data) => {
           if (!active) return
           setActionPreview(data)
-          setRestoreSelection({
-            permission_codes: [],
-            delegated_modules: [],
-            project_ids: [],
-            task_ids: [],
-          })
+          setRestoreSelection({ project_ids: [], task_ids: [] })
         })
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
@@ -596,12 +557,7 @@ export default function UsersPage({
     setLifecycleLoading(true)
     setLifecycleError('')
     try {
-      const [externalUsers, projects] = await Promise.all([
-        listExternalUsersWithoutProject(),
-        listUnmanagedProjects(),
-      ])
-      setExternalNoProject(externalUsers)
-      setUnmanagedProjects(projects)
+      setUnmanagedProjects(await listUnmanagedProjects())
       setLifecycleLoaded(true)
     } catch (caught) {
       setLifecycleError(managementErrorMessage(caught))
@@ -784,15 +740,7 @@ export default function UsersPage({
   async function confirmBatchActivation() {
     clearBatchMessages()
     if (!batchActivationPreview || batchActivationBusy) return
-    // DOM-R75：到期帳號須先改到期日；不可混入這次批次啟用請求。
-    const expiredIds = new Set(
-      batchActivationPreview.previews
-        .filter((preview) => preview.account_expired)
-        .map((preview) => preview.user_id),
-    )
-    const selected = batchActivationPreview.users.filter(
-      (user) => !expiredIds.has(user.id),
-    )
+    const selected = batchActivationPreview.users
     if (!selected.length) return
     const restore = selected.map((user) => ({
       user_id: user.id,
@@ -921,14 +869,7 @@ export default function UsersPage({
       : ''
   }
 
-  const expiredBatchUsers =
-    batchActivationPreview?.users.filter((user) =>
-      batchActivationPreview.previews.some(
-        (preview) => preview.user_id === user.id && preview.account_expired,
-      ),
-    ) ?? []
-  const eligibleBatchCount =
-    (batchActivationPreview?.users.length ?? 0) - expiredBatchUsers.length
+  const eligibleBatchCount = batchActivationPreview?.users.length ?? 0
 
   const detail = detailUserId ? detailUser : null
 
@@ -1006,7 +947,6 @@ export default function UsersPage({
                         detail.is_system || detail.auth_source !== 'local'
                       }
                       onClick={() => {
-                        setExpiryEditorUser(null)
                         setEditingUser(detail.id)
                       }}
                       type="button"
@@ -1043,12 +983,7 @@ export default function UsersPage({
                     <div className="person-detail-card__heading">
                       <div>
                         <h2 id="person-profile-heading">基本資料</h2>
-                        <p>
-                          {detail.is_active ? '啟用中' : '已停用'}
-                          {detail.is_external_collaborator
-                            ? ' ・ 外部協作人員'
-                            : ''}
-                        </p>
+                        <p>{detail.is_active ? '啟用中' : '已停用'}</p>
                       </div>
                     </div>
                     <dl className="person-detail-facts">
@@ -1116,11 +1051,7 @@ export default function UsersPage({
                       busy={busyUser === detail.id}
                       confirmDisabled={
                         pendingAction.kind !== 'reset' &&
-                        (!actionPreview ||
-                          Boolean(previewError) ||
-                          (pendingAction.kind === 'activate' &&
-                            'account_expired' in actionPreview &&
-                            actionPreview.account_expired))
+                        (!actionPreview || Boolean(previewError))
                       }
                       key={`${detail.id}:${pendingAction.kind}`}
                       confirmLabel={
@@ -1189,7 +1120,7 @@ export default function UsersPage({
                         )}
                       {pendingAction.kind === 'activate' &&
                         actionPreview &&
-                        'permission_codes' in actionPreview && (
+                        'project_memberships' in actionPreview && (
                           <RestoreChoices
                             preview={actionPreview}
                             name={
@@ -1204,12 +1135,10 @@ export default function UsersPage({
                   )}
                   {editingUser === detail.id && (
                     <UserDetailsForm
-                      focusExpiry={expiryEditorUser === detail.id}
                       busy={busyUser !== null}
                       error={rowError(detail.id, 'details')}
                       errorFocusRequest={saveError?.request}
                       onCancel={() => {
-                        setExpiryEditorUser(null)
                         setEditingUser(null)
                         setSaveError(null)
                         reportDirty(`details:${detail.id}`, false)
@@ -1275,50 +1204,13 @@ export default function UsersPage({
       ) : null}
       {!detailUserId && (
         <>
-          {(externalNoProject.length > 0 || unmanagedProjects.length > 0) && (
+          {unmanagedProjects.length > 0 && (
             <section aria-label="提醒">
               <p>
-                提醒：
-                {externalNoProject.length > 0 &&
-                  `無專案外部協作帳號 ${externalNoProject.length} 個`}
-                {externalNoProject.length > 0 && unmanagedProjects.length > 0
-                  ? '；'
-                  : ''}
-                {unmanagedProjects.length > 0 &&
-                  `沒有管理成員的專案 ${unmanagedProjects.length} 個`}
-                {'；請查看以下項目'}
+                {`提醒：沒有專案經理的專案 ${unmanagedProjects.length} 個；請查看以下項目`}
               </p>
-              {externalNoProject.length > 0 && (
-                <section aria-label="沒有參與專案的外部協作帳號">
-                  <ul>
-                    {externalNoProject
-                      .slice(0, showAllExternal ? undefined : 5)
-                      .map((user) => (
-                        <li key={user.id}>
-                          <Link to={`/accounts/${user.id}`}>
-                            {user.name_zh || user.username}（{user.username}）
-                          </Link>
-                          {user.account_expires_on
-                            ? `，到期日 ${user.account_expires_on}`
-                            : ''}
-                        </li>
-                      ))}
-                  </ul>
-                  {externalNoProject.length > 5 && (
-                    <button
-                      aria-expanded={showAllExternal}
-                      onClick={() => setShowAllExternal(!showAllExternal)}
-                      type="button"
-                    >
-                      {showAllExternal
-                        ? '只看前 5 筆'
-                        : `查看全部（${externalNoProject.length}）`}
-                    </button>
-                  )}
-                </section>
-              )}
               {unmanagedProjects.length > 0 && (
-                <section aria-label="沒有啟用管理成員的專案">
+                <section aria-label="沒有專案經理的專案">
                   <ul>
                     {unmanagedProjects
                       .slice(0, showAllUnmanaged ? undefined : 5)
@@ -1701,9 +1593,7 @@ export default function UsersPage({
                         confirmLabel={
                           batchActivationBusy
                             ? '正在啟用帳號…'
-                            : expiredBatchUsers.length
-                              ? `確認啟用其餘 ${eligibleBatchCount} 個帳號`
-                              : '確認啟用帳號'
+                            : '確認啟用帳號'
                         }
                         label="批次啟用確認"
                         onCancel={() => {
@@ -1713,51 +1603,33 @@ export default function UsersPage({
                         onConfirm={confirmBatchActivation}
                         role="region"
                       >
-                        {expiredBatchUsers.length > 0 && (
-                          <div className="notice-warning" role="status">
-                            <ul>
-                              {expiredBatchUsers.map((user) => (
-                                <li key={user.id}>
-                                  <Link
-                                    to={`/accounts/${user.id}?edit=expiry`}
-                                  >
-                                    {user.name_zh || user.username}
-                                  </Link>
-                                  已過到期日，不能啟用。請先改到期日，再回來啟用。
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
                         {eligibleBatchCount > 0 && (
                           <p>
-                            請逐一確認每個帳號要恢復的權限、成員身分與未完成任務。
+                            請逐一確認每個帳號要恢復的專案成員身分與未完成任務。
                           </p>
                         )}
-                        {batchActivationPreview.previews
-                          .filter((preview) => !preview.account_expired)
-                          .map((preview) => (
-                            <RestoreChoices
-                              key={preview.user_id}
-                              name={
-                                batchActivationPreview.users.find(
-                                  (user) => user.id === preview.user_id,
-                                )?.name_zh ?? preview.username
-                              }
-                              preview={preview}
-                              selection={
-                                batchRestoreSelections[preview.user_id] ??
-                                emptyRestorePreviewSelection()
-                              }
-                              disabled={batchActivationBusy}
-                              onChange={(selection) =>
-                                setBatchRestoreSelections((current) => ({
-                                  ...current,
-                                  [preview.user_id]: selection,
-                                }))
-                              }
-                            />
-                          ))}
+                        {batchActivationPreview.previews.map((preview) => (
+                          <RestoreChoices
+                            key={preview.user_id}
+                            name={
+                              batchActivationPreview.users.find(
+                                (user) => user.id === preview.user_id,
+                              )?.name_zh ?? preview.username
+                            }
+                            preview={preview}
+                            selection={
+                              batchRestoreSelections[preview.user_id] ??
+                              emptyRestorePreviewSelection()
+                            }
+                            disabled={batchActivationBusy}
+                            onChange={(selection) =>
+                              setBatchRestoreSelections((current) => ({
+                                ...current,
+                                [preview.user_id]: selection,
+                              }))
+                            }
+                          />
+                        ))}
                       </ConfirmBox>
                     )}
                     {batchDeactivationPreview && (
@@ -1851,18 +1723,13 @@ function RestoreChoices({
   name: string
   preview: RestorePreview
   selection: {
-    permission_codes: string[]
-    delegated_modules: string[]
     project_ids: string[]
     task_ids: string[]
   }
   onChange: (value: typeof selection) => void
 }) {
   const hasRestorableContent =
-    preview.permission_codes.length > 0 ||
-    preview.delegated_modules.length > 0 ||
-    preview.project_memberships.length > 0 ||
-    preview.tasks.length > 0
+    preview.project_memberships.length > 0 || preview.tasks.length > 0
 
   function toggle<K extends keyof typeof selection>(key: K, value: string) {
     const current = selection[key]
@@ -1875,55 +1742,17 @@ function RestoreChoices({
   }
 
   return (
-    <fieldset disabled={disabled || preview.account_expired}>
+    <fieldset disabled={disabled}>
       <legend>
         {name || preview.username}（{preview.username}）
       </legend>
-      {preview.account_expired && (
-        <p role="alert">外部帳號已到期，請先修改到期日後再重新啟用。</p>
-      )}
       {!hasRestorableContent ? (
-        <p>這個帳號沒有需要恢復的權限或專案。</p>
+        <p>這個帳號沒有需要恢復的專案成員身分。</p>
       ) : (
         <>
-          {preview.permission_codes.length > 0 && (
-            <section>
-              <h4>選擇要恢復的權限</h4>
-              {preview.permission_codes.map((code) => (
-                <label key={code}>
-                  <input
-                    checked={selection.permission_codes.includes(code)}
-                    onChange={() => toggle('permission_codes', code)}
-                    type="checkbox"
-                  />
-                  {permissionCodeContract.codes
-                    .find((item) => item.code === code)
-                    ?.description.replace('模組', '功能') ?? '其他功能'}
-                </label>
-              ))}
-            </section>
-          )}
-          {preview.delegated_modules.length > 0 && (
-            <section>
-              <h4>選擇要恢復的委派範圍</h4>
-              {preview.delegated_modules.map((module) => (
-                <label key={module}>
-                  <input
-                    checked={selection.delegated_modules.includes(module)}
-                    onChange={() => toggle('delegated_modules', module)}
-                    type="checkbox"
-                  />
-                  {{ project: '專案', inspection: '查核', template: '範本' }[
-                    module
-                  ] ?? '其他'}
-                  權限管理
-                </label>
-              ))}
-            </section>
-          )}
           {preview.project_memberships.length > 0 && (
             <section>
-              <h4>選擇要恢復的專案成員關係</h4>
+              <h4>選擇要恢復的專案成員身分</h4>
               {preview.project_memberships.map((member) => (
                 <label key={member.project_id}>
                   <input
@@ -1932,6 +1761,9 @@ function RestoreChoices({
                     type="checkbox"
                   />
                   {member.project_code}／{member.project_name}
+                  {member.role_id
+                    ? `（${ROLE_LABELS[member.role_id] ?? ''}）`
+                    : ''}
                 </label>
               ))}
             </section>
@@ -1982,7 +1814,6 @@ function UsersNavigationGuard({
 
 /** 帳號基本資料的獨立草稿，將未儲存狀態交給頁面統一保護。 */
 function UserDetailsForm({
-  focusExpiry = false,
   user,
   busy,
   error,
@@ -1991,7 +1822,6 @@ function UserDetailsForm({
   onSave,
   onDirtyChange,
 }: {
-  focusExpiry?: boolean
   user: User
   /** 任何一個動作進行中就停用儲存，與送出防護的範圍一致。 */
   busy: boolean
@@ -2004,20 +1834,12 @@ function UserDetailsForm({
     email: string
     name_zh: string
     name_en: string | null
-    account_expires_on?: string | null
   }) => Promise<void>
 }) {
   const [username, setUsername] = useState(user.username)
   const [email, setEmail] = useState(user.email ?? '')
   const [nameZh, setNameZh] = useState(user.name_zh ?? '')
   const [nameEn, setNameEn] = useState(user.name_en ?? '')
-  const expiryRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!focusExpiry) return
-    revealElement(expiryRef.current)
-    expiryRef.current?.focus({ preventScroll: true })
-  }, [focusExpiry])
-  const [expiresOn, setExpiresOn] = useState(user.account_expires_on ?? '')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [errorAttempt, setErrorAttempt] = useState(0)
   const focusedErrorAttempt = useRef(0)
@@ -2025,8 +1847,7 @@ function UserDetailsForm({
     username !== user.username ||
     email !== (user.email ?? '') ||
     nameZh !== (user.name_zh ?? '') ||
-    nameEn !== (user.name_en ?? '') ||
-    expiresOn !== (user.account_expires_on ?? ''),
+    nameEn !== (user.name_en ?? ''),
   )
 
   useEffect(() => {
@@ -2083,9 +1904,6 @@ function UserDetailsForm({
       email,
       name_zh: nameZh,
       name_en: nameEn || null,
-      ...(user.is_external_collaborator
-        ? { account_expires_on: expiresOn || null }
-        : {}),
     })
   }
 
@@ -2199,19 +2017,6 @@ function UserDetailsForm({
             />
           )}
         </FormField>
-        {user.is_external_collaborator && (
-          <FormField label="外部帳號到期日（留空代表不設定到期日）">
-            {(control) => (
-              <input
-                {...control}
-                ref={expiryRef}
-                onChange={(event) => setExpiresOn(event.target.value)}
-                type="date"
-                value={expiresOn}
-              />
-            )}
-          </FormField>
-        )}
       </FormGroup>
       <button onClick={onCancel} type="button">
         取消

@@ -16,8 +16,8 @@ from app.api.v1.template_library import (
 )
 from app.auth.access import (
     require_login_access,
-    require_module_and_project_permission,
-    require_module_permission,
+    require_project_permission,
+    require_template_management,
 )
 from app.auth.dependencies import get_db
 from app.models import (
@@ -36,10 +36,9 @@ from app.services.project_templates import (
 )
 
 router = APIRouter(prefix="/projects", tags=["project-inspection-items"])
-_TEMPLATE_WRITE = Depends(
-    require_module_permission("template.manage"),
-    scope="function",
-)
+# TPL-R09：待決（負責人）——專案內直接存為範本的門檻；暫以範本管理權
+# 對應舊「管理範本」權限，不續用舊模組碼。
+_TEMPLATE_WRITE = Depends(require_template_management, scope="function")
 
 
 class ApplyTemplateRequest(BaseModel):
@@ -94,10 +93,9 @@ class CreateTemplateFromProjectRequest(BaseModel):
     response_model=list[AppliedItemResponse],
     status_code=201,
     dependencies=[
+        # TPL-R09：套用範本須為目標專案工程師以上。
         Depends(
-            require_module_and_project_permission(
-                "template.use", "project_inspection_item.edit"
-            ),
+            require_project_permission("template.apply"),
             scope="function",
         ),
     ],
@@ -187,22 +185,22 @@ def list_project_inspection_items(
     db: Session = Depends(get_db, scope="function"),  # noqa
     user: User = Depends(require_login_access, scope="function"),  # noqa
 ) -> dict:
-    """依 TPL-R09 允許專案成員或範本管理者讀取查核項目。"""
+    """專案成員（查閱人員以上）與 Admin 可讀查核項目；範本管理權
+    不讀取專案內容（TPL-R09）。
+    """
     access = calculate_effective_access(
         db, user_id=user.id, project_id=project_id
     )
     if (
         not access.is_admin
-        and "template.manage" not in access.module_permissions
-        and project_id not in access.project_memberships
+        and "project_inspection_item.read" not in access.project_permissions
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    can_edit_items = access.is_admin or (
-        "inspection.use" in access.module_permissions
-        and "project_inspection_item.edit"
-        in access.project_permissions_by_project.get(project_id, frozenset())
+    can_edit_items = (
+        access.is_admin
+        or "project_inspection_item.edit" in access.project_permissions
     )
 
     return page(

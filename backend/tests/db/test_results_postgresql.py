@@ -7,9 +7,9 @@ from tests.api.test_results_query_counts import (
 )
 from tests.api.test_results_read import (
     test_legacy_completed_is_not_backfilled_or_changed,
-    test_module_switch_and_external_writes_remain_closed,
-    test_office_draft_snapshot_requires_task_read,
+    test_office_draft_snapshot_requires_office_role,
     test_office_permission_safe_projection_and_snapshot_trace,
+    test_revoked_or_read_only_roles_remain_closed,
     test_voided_results_are_separate_and_cursor_has_no_gaps,
 )
 from tests.api.test_results_voiding import (
@@ -69,7 +69,7 @@ __all__ = [
     "test_measurement_limits_use_trimmed_value",
     "test_non_assignee_updates_actual_actor_without_replacing_creator",
     "test_optional_text_normalizes_before_storage_and_limits",
-    "test_office_draft_snapshot_requires_task_read",
+    "test_office_draft_snapshot_requires_office_role",
     "test_revision_conflict_returns_current_without_overwriting",
     "test_all_failure_severities_and_full_replacement",
     "test_measurement_matrix_precision_limits_and_ownership",
@@ -80,7 +80,7 @@ __all__ = [
     "test_standard_edit_and_result_write_serialize_in_both_orders",
     "test_office_permission_safe_projection_and_snapshot_trace",
     "test_voided_results_are_separate_and_cursor_has_no_gaps",
-    "test_module_switch_and_external_writes_remain_closed",
+    "test_revoked_or_read_only_roles_remain_closed",
     "test_legacy_completed_is_not_backfilled_or_changed",
     "test_results_reads_batch_points_and_measurements",
     "_dispose_shared_engine",
@@ -109,7 +109,7 @@ def _show_new_postgresql_cases(request, capsys, engine):
         "test_optional_text_normalizes_before_storage_and_limits",
         "test_measurement_limits_use_trimmed_value",
         "test_non_assignee_updates_actual_actor_without_replacing_creator",
-        "test_office_draft_snapshot_requires_task_read",
+        "test_office_draft_snapshot_requires_office_role",
         "test_standard_edit_and_result_write_serialize_in_both_orders",
     }:
         with capsys.disabled():

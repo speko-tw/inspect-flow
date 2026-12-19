@@ -29,7 +29,7 @@ from app.services.permissions import calculate_effective_access
 def authorize_follow_up(
     db: Session, task_id: UUID, user: User, *, write: bool = False
 ) -> InspectionTask:
-    """CMV-R16：檢查改善權限與模組開通，並隱藏草稿任務。"""
+    """CMV-R16：檢查改善權限（寫入限工程師以上），並隱藏草稿任務。"""
     task = db.get(InspectionTask, task_id)
     if task is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -42,12 +42,7 @@ def authorize_follow_up(
         and task.project_id in access.project_memberships
         and code in access.project_permissions
     )
-    if write and user.is_external_collaborator and not access.is_admin:
-        allowed = False
-    if not allowed or (
-        not access.is_admin
-        and "inspection.use" not in access.module_permissions
-    ):
+    if not allowed:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if task.status == "DRAFT":
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)

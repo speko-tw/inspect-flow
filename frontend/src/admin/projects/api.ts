@@ -43,7 +43,7 @@ export interface ProjectPage {
   next_cursor: string | null
 }
 
-export type ProjectInput = {
+export type ProjectFieldsInput = {
   project_code: string
   name: string
   client_name: string
@@ -52,60 +52,50 @@ export type ProjectInput = {
   company_role: string
   planned_start_date: string | null
   planned_completion_date: string | null
-  /** ADM-R32：Admin 選填；建立時同交易指派建立者角色。 */
-  creator_role_user_id?: string
 }
 
+/** 新增專案：DOM-R65 必須同交易指定一位專案經理（可以是自己）。 */
+export type ProjectInput = ProjectFieldsInput & { manager_user_id: string }
+
 /** 修改專案；改本公司角色時必須同時帶原因（DOM-R76、ADM-R42）。 */
-export type ProjectUpdateInput = Partial<ProjectInput> & {
+export type ProjectUpdateInput = Partial<ProjectFieldsInput> & {
   company_role_change_reason?: string
 }
 
-/** ADM-R26：成員跨專案使用權限的摘要。 */
-export interface ModuleStatus {
-  project_use: boolean
-  inspection_use: boolean
-}
-
-/** ADM-R26：專案成員清單回傳的顯示與權限狀態。 */
+/** 專案成員與其唯一固定角色（DOM-R19、ADM-R22）；名冊不含 email 與電話。 */
 export interface ProjectMember {
   id: string
   user_id: string
   username: string
-  role_ids: string[]
-  /** 與 role_ids 同序；含不可指派的角色（例如專案建立者角色）。 */
-  role_names: string[]
+  /** 固定角色鍵：viewer、inspector、engineer、manager；尚未轉換的舊資料為空。 */
+  role_id: string | null
+  role_name: string | null
   name_zh: string | null
-  email: string | null
   company_id: string | null
   company_name: string | null
   is_active: boolean
   is_effectively_active: boolean
-  is_external_collaborator: boolean
-  module_status: ModuleStatus
 }
 
 export interface BatchProjectMemberRolesItem {
   user_id: string
-  role_ids: string[]
+  role_id: string
 }
 
-/** ADM-R34：可指派角色及外部協作者可用狀態。 */
+/** 四個固定角色之一，只有白話說明，沒有權限碼（ADM-R21、ADM-R26）。 */
 export interface Role {
   id: string
   name: string
-  permission_codes: string[]
-  is_external_allowed: boolean
+  role_key: string
+  description: string
 }
 
-/** ADM-R26：可加入專案的人員與畫面顯示所需的公司、模組狀態。 */
+/** ADM-R26：可加入專案的人員與畫面顯示所需的公司名稱。 */
 export interface MemberCandidate {
   id: string
   username: string
   name_zh: string | null
   company_name: string | null
-  is_external_collaborator: boolean
-  module_status: ModuleStatus
 }
 
 export const DUPLICATE_CODE_WARNING = 'project_code.duplicate'
@@ -165,13 +155,19 @@ export function listProjectMembers(
   return request(`/projects/${projectId}/members`)
 }
 
-/** 專案範圍的候選清單，權限同 `project_member.manage`（#481）。 */
+/** 專案範圍的候選清單，限專案經理與 Admin（#481、ADM-R26）。 */
 export function listMemberCandidates(
   projectId: string,
 ): Promise<MemberCandidate[]> {
   return listAllPages(`/projects/${projectId}/member-candidates`)
 }
 
+/** 開專案與代為指定經理的候選人，限 Admin 與跨專案管理權（DOM-R65）。 */
+export function listManagerCandidates(): Promise<MemberCandidate[]> {
+  return listAllPages('/projects/manager-candidates')
+}
+
+/** 四個固定角色（依層級由低到高）。 */
 export function listAssignableRoles(projectId: string): Promise<Role[]> {
   return listAllPages(`/projects/${projectId}/assignable-roles`)
 }
@@ -179,26 +175,26 @@ export function listAssignableRoles(projectId: string): Promise<Role[]> {
 export function addProjectMember(
   projectId: string,
   userId: string,
-  roleIds: string[],
+  roleId: string,
 ): Promise<ProjectMember> {
   return request(`/projects/${projectId}/members`, {
     method: 'POST',
-    body: JSON.stringify({ user_id: userId, role_ids: roleIds }),
+    body: JSON.stringify({ user_id: userId, role_id: roleId }),
   })
 }
 
-export function setProjectMemberRoles(
+export function setProjectMemberRole(
   projectId: string,
   userId: string,
-  roleIds: string[],
+  roleId: string,
 ): Promise<ProjectMember> {
   return request(`/projects/${projectId}/members/${userId}/roles`, {
     method: 'PUT',
-    body: JSON.stringify({ role_ids: roleIds }),
+    body: JSON.stringify({ role_id: roleId }),
   })
 }
 
-/** ADM-R13：以一個原子請求替換多位成員的專案角色。 */
+/** ADM-R13：以一個原子請求替換多位成員的固定角色。 */
 export function setProjectMemberRolesBatch(
   projectId: string,
   items: BatchProjectMemberRolesItem[],
@@ -206,6 +202,21 @@ export function setProjectMemberRolesBatch(
   return request(`/projects/${projectId}/members:batch-roles`, {
     method: 'POST',
     body: JSON.stringify({ items }),
+  })
+}
+
+/** DOM-R67：同一交易把專案經理責任轉給另一位現有成員。 */
+export function transferProjectManager(
+  projectId: string,
+  toUserId: string,
+  fromUserId?: string,
+): Promise<{ items: ProjectMember[] }> {
+  return request(`/projects/${projectId}/manager-transfer`, {
+    method: 'POST',
+    body: JSON.stringify({
+      to_user_id: toUserId,
+      ...(fromUserId ? { from_user_id: fromUserId } : {}),
+    }),
   })
 }
 

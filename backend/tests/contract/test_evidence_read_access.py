@@ -4,15 +4,8 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, select
 
-from app.models import (
-    Evidence,
-    InspectionTask,
-    Role,
-    RolePermission,
-    UserModulePermission,
-)
+from app.models import Evidence, InspectionTask
 from tests.api.test_evidence_read import (
     _add_photo,
     _paths,
@@ -21,6 +14,7 @@ from tests.api.test_evidence_read import (
     read_world as read_world,
 )
 from tests.api.test_inspection_planning_api import _dispatched_field_task
+from tests.fixed_roles import set_member_role
 
 
 def test_ac13_two_layer_role_matrix_and_u7_ruling(read_world):
@@ -35,8 +29,11 @@ def test_ac13_two_layer_role_matrix_and_u7_ruling(read_world):
         detail + "/image",
         detail + "/image?variant=office",
     ]
+    # 固定角色（FEV-R12）：查核人員以上讀兩層；查閱人員只讀內業層，
+    # 現場層還要是被指派人；沒有角色的成員與非成員都被擋。
     expected = {
-        "field": [200, 200, 403, 403, 200, 403],
+        "field": [200] * 6,
+        "field_reader": [200] * 6,
         "reader": [404, 404, 200, 200, 200, 200],
         "plain": [404, 404, 403, 403, 403, 403],
         "outsider": [404, 404, 403, 403, 403, 403],
@@ -51,32 +48,18 @@ def test_ac13_two_layer_role_matrix_and_u7_ruling(read_world):
         assert anonymous.get(path).status_code == 401
     anonymous.close()
     db = w["db"]
-    task_reader = db.scalar(
-        select(Role).where(Role.name == "API field planning reader")
+    # 收回角色（失去專案內的固定角色）：現場層 403，與專案隱藏規則分開。
+    set_member_role(
+        db,
+        project_id=w["project"].id,
+        user_id=w["field_user"].id,
+        role=None,
     )
-    task_reader.permission_codes = [
-        RolePermission(code="inspection_task.read")
-    ]
-    db.commit()
     for path, status in zip(
         paths, [404, 404, 403, 403, 403, 403], strict=True
     ):
-        assert w["field_reader"].get(path).status_code == status
-    role = db.scalar(select(Role).where(Role.name == "API planning reader"))
-    role.permission_codes.append(RolePermission(code="evidence.manage"))
-    db.commit()
-    assert all(w["reader"].get(path).status_code == 200 for path in paths[2:])
-    db.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == w["field_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    db.commit()
-    # 負責人裁定：U7 在 /field/ 亦回 403，缺專案／Task 才隱藏 404。
-    for path in paths:
         response = w["field"].get(path)
-        assert response.status_code == 403, response.text
+        assert response.status_code == status, (path, response.text)
 
 
 @pytest.mark.parametrize("kind", ["deleted", "voided"])
@@ -97,13 +80,18 @@ def test_ac10_ac11_invalidated_photos_visible_only_to_office(read_world, kind):
     assert w["field"].get(field + "/photos").json()["items"] == []
     coverage = w["field"].get(field + "/evidence").json()
     assert coverage["items"][0]["points"][0]["photo_count"] == 0
-    assert w["field"].get(detail + "/image").status_code == 404
-    for path in (detail, detail + "/image", detail + "/image?variant=office"):
-        response = w["reader"].get(path)
+    # 作廢、已刪除照片限專案查核人員以上（FEV-R12）：查核人員可看，
+    # 查閱人員看不到（詳情與圖檔 404、列表不含、要求看歷史 403）。
+    paths = (detail, detail + "/image", detail + "/image?variant=office")
+    for path in paths:
+        response = w["field"].get(path)
         assert response.status_code == 200, response.text
-    assert len(w["reader"].get(base).json()["items"]) == 1
-    assert len(w["reader"].get(base, params={kind: True}).json()["items"]) == 1
-    assert w["reader"].get(base, params={kind: False}).json()["items"] == []
+        assert w["reader"].get(path).status_code == 404
+    assert len(w["field"].get(base).json()["items"]) == 1
+    assert len(w["field"].get(base, params={kind: True}).json()["items"]) == 1
+    assert w["field"].get(base, params={kind: False}).json()["items"] == []
+    assert w["reader"].get(base).json()["items"] == []
+    assert w["reader"].get(base, params={kind: True}).status_code == 403
 
 
 def test_cross_task_resources_and_draft_are_hidden(read_world):
@@ -138,6 +126,9 @@ def test_cross_task_resources_and_draft_are_hidden(read_world):
     task = db.get(InspectionTask, UUID(w["task"]))
     task.status = "DRAFT"
     db.commit()
-    for path in (field + "/photos", field + "/evidence", detail + "/image"):
+    # FEV-R09：DRAFT 只對現場層隱藏；查核人員以上同時持有 evidence.read，
+    # 內業層照片仍可讀。
+    for path in (field + "/photos", field + "/evidence"):
         assert w["field"].get(path).status_code == 404
+    assert w["field"].get(detail + "/image").status_code == 200
     assert w["reader"].get(base).status_code == 200

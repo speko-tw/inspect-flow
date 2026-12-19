@@ -40,13 +40,12 @@ describe('PeopleCompanyTabs', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['/accounts', '/companies', '/roles'])
+    ).toEqual(['/accounts', '/companies'])
   })
 
   it.each([
     ['people', '人員'],
     ['companies', '公司'],
-    ['roles', '專案角色'],
   ] as const)('目前區段 %s 只有「%s」標 aria-current', (active, label) => {
     renderTabs({ is_admin: true }, active)
     const current = screen
@@ -55,7 +54,7 @@ describe('PeopleCompanyTabs', () => {
     expect(current.map((link) => link.textContent)).toEqual([label])
   })
 
-  it('P2 people manager 看到人員與公司，但沒有專案角色', () => {
+  it('P2 people manager 看到人員與公司', () => {
     renderTabs({
       management_rights: {
         people: true,
@@ -81,15 +80,6 @@ describe('PeopleCompanyTabs', () => {
       'href',
       '/companies',
     )
-  })
-
-  // P2 權限不由舊委派碼推導；
-  // 只有一個頁籤時整條不顯示。
-  it('舊委派人員碼不顯示 P2 管理頁籤', () => {
-    renderTabs({ delegated_modules: ['template.manage'] })
-    expect(
-      screen.queryByRole('navigation', { name: '人員與公司管理' }),
-    ).toBeNull()
   })
 
   it('沒有任何管理權的帳號不渲染', () => {
