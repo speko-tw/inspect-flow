@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
+import { waitForFocus } from '../../testing/focus'
 import { Notice } from '../../ui/Notice'
 import { sha256Hex } from './imageEdit'
 import EvidenceSection from './EvidenceSection'
@@ -1508,7 +1509,7 @@ describe('T5 修改入口與狀態說明', () => {
       name: '儲存照片說明與項次？',
     })
     expect(requests.some((r) => r.method === 'PATCH')).toBe(false)
-    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
+    await waitForFocus(() => within(box).getByRole('button', { name: '取消' }))
     fireEvent.click(within(box).getByRole('button', { name: '確認儲存' }))
     const group = await screen.findByRole('region', { name: '鋼筋工程的照片' })
     expect(

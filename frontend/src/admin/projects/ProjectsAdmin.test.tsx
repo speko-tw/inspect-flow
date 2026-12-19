@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser } from '../../auth/api'
@@ -3164,7 +3165,7 @@ describe('admin project members', () => {
     )
 
     expect(await screen.findByText('請至少選一個角色。')).toBeVisible()
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText('查核員'))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(anna.id)
   })
@@ -3224,7 +3225,7 @@ describe('admin project members', () => {
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
     expect(await screen.findByText('請至少選一個角色。')).toBeVisible()
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText('查核員'))
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -3252,7 +3253,7 @@ describe('admin project members', () => {
     expect(
       screen.getByRole('group', { name: /專案角色/ }),
     ).toHaveAccessibleDescription(error.textContent ?? '')
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText('查核員'))
     expect(screen.getByLabelText('審核者')).toBeChecked()
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(1)
   })
@@ -4282,7 +4283,7 @@ describe('project members forms guard (#507)', () => {
       }),
     ).toBeVisible()
     expect(name).toHaveAttribute('aria-invalid', 'true')
-    expect(name).toHaveFocus()
+    await waitForFocus(name)
     expect(name).toHaveValue('保留草稿名稱')
     expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
   })
