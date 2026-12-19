@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 
+import { RequiredMark } from '../../ui/Form'
 import {
   filledPointRows,
   formatPointRowStandard,
@@ -234,7 +235,10 @@ function PointRowViewBase({
                 <label htmlFor={controlId(row.id, column.key)}>
                   {column.label}
                   {REQUIRED_FIELDS.includes(column.key) && (
-                    <span aria-hidden="true"> *</span>
+                    <>
+                      {' '}
+                      <RequiredMark />
+                    </>
                   )}
                 </label>
                 {content}

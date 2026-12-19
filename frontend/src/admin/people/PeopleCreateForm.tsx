@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button } from '../../components/Button'
 import { HttpError } from '../../http'
+import { RequiredMark } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
 import {
   createUser,
@@ -213,7 +214,7 @@ export function PeopleCreateForm({
         <div className="people-create-form__fields">
           <div className="people-create-form__field">
             <label htmlFor="create-name">
-              姓名 <strong aria-hidden="true">*</strong>
+              姓名 <RequiredMark />
             </label>
             <input
               id="create-name"
@@ -234,7 +235,7 @@ export function PeopleCreateForm({
           </div>
           <div className="people-create-form__field">
             <label htmlFor="create-username">
-              帳號名稱 <strong aria-hidden="true">*</strong>
+              帳號名稱 <RequiredMark />
             </label>
             <input
               id="create-username"
@@ -254,7 +255,7 @@ export function PeopleCreateForm({
           </div>
           <div className="people-create-form__field">
             <label htmlFor="create-email">
-              電子郵件 <strong aria-hidden="true">*</strong>
+              電子郵件 <RequiredMark />
             </label>
             <input
               id="create-email"

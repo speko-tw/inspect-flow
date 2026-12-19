@@ -167,13 +167,16 @@ export default function MyProjectsPage({
                   {project.has_office_access &&
                     project.can_apply_templates && (
                       <Link
-                        className="btn btn-text"
+                        className="btn btn-secondary"
                         to={projectTemplatePath(project.id)}
                       >
                         套用範本
                       </Link>
                     )}
-                  <Link className="btn" to={`/projects/${project.id}`}>
+                  <Link
+                    className="btn btn-secondary"
+                    to={`/projects/${project.id}`}
+                  >
                     開啟專案
                   </Link>
                 </div>
