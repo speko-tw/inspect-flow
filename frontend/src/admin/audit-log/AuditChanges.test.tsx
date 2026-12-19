@@ -257,3 +257,125 @@ it('沒帶事件類型時，不認得的 reason 一律隱藏', () => {
   )
   expect(screen.queryByText('專案改由工程師負責')).toBeNull()
 })
+
+it('更正事件的巢狀 values 逐欄比對，欄名用白話且不露出內部欄位', () => {
+  const before = {
+    project_id: 'p',
+    target_type: 'RESULT',
+    target_id: 't',
+    reason: '補充說明',
+    values: {
+      comment: 'DEMO 嚴重缺失',
+      na_reason: null,
+      'measurement:00000000-0000-0000-0000-000000000735': 12,
+      sha256: 'abc',
+    },
+  }
+  const after = {
+    ...before,
+    values: {
+      comment: 'DEMO 完成後更正',
+      na_reason: null,
+      'measurement:00000000-0000-0000-0000-000000000735': 15,
+      sha256: 'def',
+    },
+  }
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={before}
+      after={after}
+    />,
+  )
+  const table = screen.getByRole('table')
+  const comment = within(table).getByRole('row', { name: /註記/ })
+  expect(comment).toHaveTextContent('DEMO 嚴重缺失')
+  expect(comment).toHaveTextContent('DEMO 完成後更正')
+  const measured = within(table).getByRole('row', { name: /實測值/ })
+  expect(measured).toHaveTextContent('12')
+  expect(measured).toHaveTextContent('15')
+  // 沒變的欄位與技術欄位（雜湊、識別碼）不列。
+  expect(within(table).queryByRole('row', { name: /不適用原因/ })).toBeNull()
+  expect(table.textContent).not.toMatch(/sha256|values\.|target_id/)
+  expect(table.textContent).not.toContain('00000000-0000')
+  expect(screen.queryByText('這次沒有可顯示的欄位變更。')).toBeNull()
+})
+
+it('更正照片說明顯示「照片說明」', () => {
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { caption: '舊說明' } }}
+      after={{ values: { caption: '新說明' } }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /照片說明/ })).toHaveTextContent(
+    '新說明',
+  )
+})
+
+it('照片標示的 labels 不攤平：內層鍵名不會被誤標成別的欄位', () => {
+  render(
+    <AuditChanges
+      eventType="evidence.layer_updated"
+      lookup={lookup}
+      before={{
+        layer: 'FIELD',
+        labels: { location: 'A 棟', department: '工務' },
+      }}
+      after={{
+        layer: 'FIELD',
+        labels: { location: 'B 棟', department: '工務' },
+      }}
+    />,
+  )
+  expect(screen.queryByText('辦公地點')).toBeNull()
+  expect(screen.queryByText('部門')).toBeNull()
+  expect(screen.getByText('這次沒有可顯示的欄位變更。')).toBeVisible()
+})
+
+it('更正多個實測欄位時依序編號，單一實測欄位維持「實測值」', () => {
+  const two = (a: number, b: number) => ({
+    values: {
+      'measurement:00000000-0000-0000-0000-000000000001': a,
+      'measurement:00000000-0000-0000-0000-000000000002': b,
+    },
+  })
+  const { unmount } = render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={two(1, 2)}
+      after={two(3, 4)}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /實測值 1/ })).toHaveTextContent('3')
+  expect(screen.getByRole('row', { name: /實測值 2/ })).toHaveTextContent('4')
+  unmount()
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { 'measurement:x': 1 } }}
+      after={{ values: { 'measurement:x': 2 } }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /實測值/ })).not.toHaveTextContent(
+    '實測值 1',
+  )
+})
+
+it('只換照片檔（雜湊與大小）時顯示「已更換照片檔案」', () => {
+  render(
+    <AuditChanges
+      eventType="inspection_task.corrected"
+      lookup={lookup}
+      before={{ values: { sha256: 'aaa', byte_size: 10 } }}
+      after={{ values: { sha256: 'bbb', byte_size: 12 } }}
+    />,
+  )
+  expect(screen.getByText('已更換照片檔案。')).toBeVisible()
+  expect(screen.queryByText('aaa')).toBeNull()
+})

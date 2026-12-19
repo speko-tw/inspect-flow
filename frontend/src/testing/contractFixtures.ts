@@ -4,7 +4,12 @@
 
 import type { CurrentUser } from '../auth/api'
 import type { MyProject } from '../admin/projects/api'
-import type { AuditLogEntry, AuditLogPage } from '../admin/audit-log/api'
+import type {
+  AuditLogEntry,
+  AuditLogOperatorPage,
+  AuditLogOperatorSummary,
+  AuditLogPage,
+} from '../admin/audit-log/api'
 
 export function currentUserFixture(
   overrides: Partial<CurrentUser> = {},
@@ -102,6 +107,30 @@ export function auditLogPageFixture(
 ): AuditLogPage {
   return {
     items: [auditLogEntryFixture()],
+    next_cursor: null,
+    ...overrides,
+  }
+}
+
+export function auditLogOperatorFixture(
+  overrides: Partial<AuditLogOperatorSummary> = {},
+): AuditLogOperatorSummary {
+  return {
+    actor_id: '00000000-0000-0000-0000-000000000001',
+    actor_snapshot: '安娜．甲公司',
+    username: 'anna',
+    is_deleted: false,
+    count: 3,
+    last_at: '2026-10-10T08:30:00Z',
+    ...overrides,
+  }
+}
+
+export function auditLogOperatorPageFixture(
+  overrides: Partial<AuditLogOperatorPage> = {},
+): AuditLogOperatorPage {
+  return {
+    items: [auditLogOperatorFixture()],
     next_cursor: null,
     ...overrides,
   }

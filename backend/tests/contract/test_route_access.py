@@ -465,10 +465,15 @@ def test_audit_query_route_requires_admin() -> None:
         for info in iter_route_access(app)
         if info.path.startswith("/api/v1/audit-logs")
     }
-    assert set(routes) == {("GET", "/api/v1/audit-logs")}
-    declaration = routes[("GET", "/api/v1/audit-logs")]
-    assert declaration is not None
-    assert declaration.level is AccessLevel.ADMIN_REQUIRED
+    expected_routes = {
+        ("GET", "/api/v1/audit-logs"),
+        ("GET", "/api/v1/audit-logs/operators"),
+    }
+    assert set(routes) == expected_routes
+    for route in expected_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.ADMIN_REQUIRED
 
 
 def test_admin_only_user_routes_declare_admin_required() -> None:

@@ -102,28 +102,16 @@
     "excerpt": "<p role=\"alert\">篩選選項載入失敗：{optionsError}</p>"
   },
   {
-    "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "fadd50a6",
+    "file": "admin/audit-log/AuditDateTimeField.tsx",
+    "signature": "fdb6d73b",
     "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
-    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-from-error\" role=\"alert\" > {filterErrors.from} </span>"
+    "excerpt": "<span className=\"audit-filter-error\" id={errorId} role=\"alert\"> {error} </span>"
   },
   {
     "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "7f7d638c",
-    "reason": "欄位驗證：保留 UDS-R07 欄位或摘要焦點",
-    "excerpt": "<span className=\"audit-filter-error\" id=\"audit-to-error\" role=\"alert\" > {filterErrors.to} </span>"
-  },
-  {
-    "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "298d0d0d",
+    "signature": "68ff9991",
     "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">載入稽核紀錄中…</p>"
-  },
-  {
-    "file": "admin/audit-log/AuditLogPage.tsx",
-    "signature": "f1b927f0",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">沒有符合條件的稽核紀錄。</p>"
+    "excerpt": "<p className=\"audit-result-status\" ref={statusRef} role=\"status\" tabIndex={-1} > {resultStatus} </p>"
   },
   {
     "file": "admin/audit-log/AuditSnapshot.tsx",

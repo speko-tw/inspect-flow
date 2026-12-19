@@ -6,20 +6,100 @@
 .audit-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
+  gap: var(--space-4);
   align-items: end;
-  margin-block: 1.5rem;
+  margin-block: var(--space-6);
 }
 
-.audit-filters label {
+/* 欄名與輸入欄之間 6px 是 UDS-R30 列明的例外。 */
+.audit-filters label,
+.audit-datetime {
   display: grid;
-  gap: 0.35rem;
+  gap: 6px;
 }
 
 .audit-filters select,
 .audit-filters input {
   width: 100%;
   min-width: 0;
+}
+
+/* Safari 的空 datetime-local 會畫成灰色的「現在時間」，像是已填值；
+   用提示說明留空的意思，有值時再給清除鈕。 */
+.audit-datetime-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+}
+
+.audit-datetime-hint button {
+  /* 觸控區（≥ 44）只往下延伸，不蓋到上方的輸入框；用偽元素外延，
+     不撐高這一行，兩欄底部才對得齊。 */
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.audit-datetime-hint button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px -22px;
+  z-index: 1;
+}
+
+/* 空值且沒有焦點時，隱藏原生日期（Safari 會畫成淡色的現在時間，像
+   已填值），改由覆蓋層顯示「不限」；點擊穿透到下方的輸入框。 */
+.audit-datetime-control {
+  position: relative;
+}
+
+.audit-datetime-control[data-unlimited] input {
+  color: transparent;
+}
+
+/* inline 輸入框的基線會讓容器多出幾 px 空隙，Safari 上覆蓋層的
+   inset-block 就對不準；改成 block 後容器高度等於輸入框高度，覆蓋層
+   以 flex 置中即與文字對齊。 */
+.audit-datetime-control input {
+  display: block;
+}
+
+.audit-datetime-control[data-unlimited] input::-webkit-datetime-edit,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-fields-wrapper,
+.audit-datetime-control[data-unlimited] input::-webkit-datetime-edit-text,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-year-field,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-month-field,
+.audit-datetime-control[data-unlimited] input::-webkit-datetime-edit-day-field,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-hour-field,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-minute-field,
+.audit-datetime-control[data-unlimited]
+  input::-webkit-datetime-edit-ampm-field {
+  color: transparent;
+}
+
+.audit-datetime-unlimited {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-3) + 1px);
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  pointer-events: none;
 }
 
 .audit-filter-error {
@@ -32,100 +112,214 @@
   color: var(--text-muted);
 }
 
-.audit-results {
-  display: grid;
-  gap: 1rem;
+/* 結果狀態區同時是焦點落點（tabIndex=-1）。它每次查詢都會出現，用
+   全域 role=status 的訊息框會變成一則常駐訊息，所以降為輔助文字。 */
+.audit-page .audit-result-status {
+  margin: var(--space-4) 0;
   padding: 0;
-  list-style: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 400;
 }
 
-.audit-entry {
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+.audit-page .audit-result-status::before {
+  content: none;
 }
 
-.audit-entry-heading {
+.audit-load-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+/* 欄寬（只在表格版型；手機是列卡，欄寬不適用）：時間不換行、操作者
+   與專案給下限，其餘欄位交給瀏覽器依內容分配。事件欄不設寬度，否則
+   會吃掉剩餘空間，把專案名稱擠成窄窄一條。展開內容在列下方，不佔
+   欄寬。 */
+@media (min-width: 40.0625rem) {
+  .audit-table .audit-col-time {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .audit-table .audit-col-actor {
+    min-width: 11rem;
+  }
+
+  .audit-table .audit-col-project {
+    min-width: 12em;
+  }
+}
+
+/* 專案代號整段不拆：儲存格預設 overflow-wrap: anywhere，窄欄會把
+   「(DEMO-B)」從連字號處斷開。 */
+.audit-project-code {
+  white-space: nowrap;
+}
+
+/* 在某位操作者的明細時，表格上方的標題與返回連結。 */
+.audit-actor-heading {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-4);
 }
 
-.audit-entry-heading h2 {
+.audit-actor-heading h2 {
   margin: 0;
-  overflow-wrap: anywhere;
+  font-size: var(--font-size-h3);
 }
 
-.audit-entry dl,
-.audit-entry-changes {
+/* 全域 td button 的 44px 最小高度會在列內撐出一大塊空白；改成按鈕
+   只占文字高度，觸控區（≥ 44，UDS-R39）用偽元素往上下外延。 */
+.audit-table .audit-expand,
+.audit-table .audit-actor-link {
+  position: relative;
+  min-height: 0;
+}
+
+.audit-table .audit-expand::after,
+.audit-table .audit-actor-link::after {
+  content: '';
+  position: absolute;
+  inset: -12px 0;
+}
+
+.audit-expand {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 展開內容：用整列寬度，不被擠進事件欄。 */
+.audit-detail {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
-.audit-entry dt {
-  font-weight: 700;
+.audit-detail > details > summary {
+  cursor: pointer;
 }
 
-.audit-entry dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+/* 表格外框、表頭與手機列卡由 DataTable（UDS-R33）負責，這裡只處理
+   本頁儲存格內的內容。 */
+.audit-table h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-h3);
 }
 
-.audit-actor {
-  display: grid;
-  gap: 0.2rem;
-}
-
-.audit-actor small {
+.audit-table td small {
+  display: block;
   color: var(--text-muted);
 }
 
-.audit-entry pre {
+.audit-actor-link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 技術原文常是長 JSON：必須換行，否則手機會撐出橫向捲動（ALG-AC40）。 */
+.audit-table pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.audit-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  margin-block: 1.5rem;
-}
-
-.audit-readable-fields {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-2);
-}
-
-.audit-readable-fields ol {
-  margin: 0;
-  padding-inline-start: var(--space-5);
 }
 
 .audit-entry-changes {
   display: block;
 }
 
-.audit-entry .audit-summary-fields {
+.audit-table .audit-summary-fields {
+  display: grid;
   grid-template-columns: 1fr;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.audit-table .audit-summary-fields dt {
+  font-weight: 700;
+}
+
+.audit-table .audit-summary-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 改前改後對照表在儲存格內，不再自帶外框：全域 table 的框線、圓角、
+   底色與下邊距會讓它在列卡內形成巢狀框（ALG-R37）。 */
+.audit-table .audit-diff {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 展開後整列都是對照表，第一欄只需放欄位名稱，其餘平分。 */
+.audit-table .audit-diff th:first-child {
+  width: 12rem;
+}
+
+.audit-table .audit-diff th,
+.audit-table .audit-diff td {
+  padding-block: var(--space-2);
+  font-size: var(--font-size-small);
+  vertical-align: top;
+}
+
+.audit-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-block: var(--space-6);
 }
 
 @media (max-width: 40rem) {
-  .audit-diff,
-  .audit-diff tbody,
-  .audit-diff tr,
-  .audit-diff th,
-  .audit-diff td {
+  /* 全域 table 的框線與底色會在手機列卡外再圍一圈（框套框）。 */
+  .audit-table .data-table {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  /* 列卡內各欄的上下內距收緊（預設 12）：觸控區改用偽元素外延，上下
+     兩個按鈕的外延區（各 10）仍不重疊，間距約少一行。 */
+  .audit-table .data-table > tbody > tr > td {
+    padding-block: var(--space-2);
+  }
+
+  .audit-table .audit-expand::after,
+  .audit-table .audit-actor-link::after {
+    inset: -10px 0;
+  }
+
+  /* 手機把對照表拆成一欄一段；DataTable 的列卡規則（.data-table tr、
+     td、td::before）會連巢狀的對照表一起命中，要在這裡逐項還原。 */
+  .audit-table .audit-diff,
+  .audit-table .audit-diff tbody,
+  .audit-table .audit-diff tr,
+  .audit-table .audit-diff th,
+  .audit-table .audit-diff td {
     display: block;
     width: 100%;
     box-sizing: border-box;
   }
 
-  .audit-diff thead {
+  .audit-table .audit-diff thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -133,15 +327,24 @@
     clip-path: inset(50%);
   }
 
-  .audit-diff tr {
-    padding: var(--space-2);
-    margin-block: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+  .audit-table .audit-diff tr {
+    min-height: 0;
+    padding: var(--space-2) 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
-  .audit-diff td::before {
+  .audit-table .audit-diff th,
+  .audit-table .audit-diff td {
+    padding: var(--space-1) 0;
+    border: 0;
+  }
+
+  .audit-table .audit-diff td::before {
     content: attr(data-label) '：';
+    color: inherit;
     font-weight: 700;
   }
 }

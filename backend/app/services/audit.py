@@ -79,7 +79,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
@@ -858,6 +858,129 @@ def _write_independent_audit_event(item: _PendingAuditEvent) -> uuid.UUID:
     return event_id
 
 
+def _audit_event_filters(
+    *,
+    project_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None,
+    from_time: datetime | None,
+    to_time: datetime | None,
+    event_type: str | None,
+) -> list[Any]:
+    """讓紀錄清單與操作者彙總共用同一組篩選條件。"""
+    filters = []
+    if project_id is not None:
+        filters.append(AuditLog.project_id == project_id)
+    if actor_id is not None:
+        filters.append(AuditLog.created_by == actor_id)
+    if from_time is not None:
+        filters.append(AuditLog.created_at >= from_time)
+    if to_time is not None:
+        filters.append(AuditLog.created_at < to_time)
+    if event_type is not None:
+        filters.append(AuditLog.event_type == event_type)
+    return filters
+
+
+@dataclass(frozen=True)
+class AuditActorSummary:
+    """操作紀錄依穩定操作者 UUID 彙總後的唯讀資料。"""
+
+    actor_id: uuid.UUID
+    actor_snapshot: str
+    username: str | None
+    is_deleted: bool
+    count: int
+    last_at: datetime
+
+
+def query_audit_actors(
+    session: Session,
+    *,
+    project_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None,
+    from_time: datetime | None,
+    to_time: datetime | None,
+    event_type: str | None,
+    cursor_key: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> tuple[list[AuditActorSummary], bool]:
+    """回傳符合篩選的操作者摘要與最新快照。
+
+    兩個容易被誤改的地方：
+
+    - 筆數用視窗函式 ``count() over (partition by created_by)`` 在
+      cursor 過濾**之前**算好。cursor 只決定「這一頁從哪個操作者
+      開始」，若先套 cursor 再數，翻到後面頁的操作者筆數會被截斷，
+      和同篩選下的紀錄清單總數對不上（ALG-R37）。
+    - 姓名快照取 ``row_number() = 1``（依 ``created_at, id`` 降冪的
+      最新一筆），而不是 ``max(actor_snapshot)``：操作者改名後舊事件
+      保留當時姓名，要顯示的是符合篩選的「最新」事件所記的姓名。
+    """
+    filters = _audit_event_filters(
+        project_id=project_id,
+        actor_id=actor_id,
+        from_time=from_time,
+        to_time=to_time,
+        event_type=event_type,
+    )
+    ranked = (
+        select(
+            AuditLog.created_by.label("actor_id"),
+            AuditLog.actor_snapshot.label("actor_snapshot"),
+            AuditLog.created_at.label("last_at"),
+            func.count()
+            .over(partition_by=AuditLog.created_by)
+            .label("event_count"),
+            func.row_number()
+            .over(
+                partition_by=AuditLog.created_by,
+                order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()),
+            )
+            .label("actor_rank"),
+        )
+        .where(*filters)
+        .subquery()
+    )
+    statement = (
+        select(
+            ranked.c.actor_id,
+            ranked.c.actor_snapshot,
+            User.username,
+            User.deleted_at,
+            ranked.c.event_count,
+            ranked.c.last_at,
+        )
+        .join(User, User.id == ranked.c.actor_id)
+        .where(ranked.c.actor_rank == 1)
+    )
+    if cursor_key is not None:
+        statement = statement.where(
+            or_(
+                ranked.c.last_at < cursor_key[0],
+                and_(
+                    ranked.c.last_at == cursor_key[0],
+                    ranked.c.actor_id < cursor_key[1],
+                ),
+            )
+        )
+    statement = statement.order_by(
+        ranked.c.last_at.desc(), ranked.c.actor_id.desc()
+    ).limit(limit + 1)
+    rows = list(session.execute(statement))
+    summaries = [
+        AuditActorSummary(
+            actor_id=row.actor_id,
+            actor_snapshot=row.actor_snapshot,
+            username=row.username if row.deleted_at is None else None,
+            is_deleted=row.deleted_at is not None,
+            count=row.event_count,
+            last_at=row.last_at,
+        )
+        for row in rows[:limit]
+    ]
+    return summaries, len(rows) > limit
+
+
 def query_audit_events(
     session: Session,
     *,
@@ -870,17 +993,13 @@ def query_audit_events(
     limit: int,
 ) -> tuple[list[AuditLog], bool]:
     """Read one stable, descending page without changing audit rows."""
-    filters = []
-    if project_id is not None:
-        filters.append(AuditLog.project_id == project_id)
-    if actor_id is not None:
-        filters.append(AuditLog.created_by == actor_id)
-    if from_time is not None:
-        filters.append(AuditLog.created_at >= from_time)
-    if to_time is not None:
-        filters.append(AuditLog.created_at < to_time)
-    if event_type is not None:
-        filters.append(AuditLog.event_type == event_type)
+    filters = _audit_event_filters(
+        project_id=project_id,
+        actor_id=actor_id,
+        from_time=from_time,
+        to_time=to_time,
+        event_type=event_type,
+    )
     if cursor_key is not None:
         filters.append(
             or_(

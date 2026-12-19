@@ -43,12 +43,16 @@ const FIELD_LABELS: Record<string, string> = {
   sequence: '順序',
   instruction: '說明',
   location_text: '位置',
-  user_id: '帳號',
+  user_id: '人員',
   project_id: '專案',
   creator_role_user_id: '建立者角色人選',
   inspection_points: '查核項次',
   source_name: '來源名稱',
   item_count: '查核項目數量',
+  comment: '註記',
+  na_reason: '不適用原因',
+  caption: '照片說明',
+  measurement: '實測值',
 }
 const VALUE_LABELS: Record<string, string> = {
   project: '專案',
@@ -104,6 +108,39 @@ function record(value: unknown): Record<string, unknown> {
     return value as Record<string, unknown>
   }
   return value == null ? {} : { status: value }
+}
+
+/**
+ * 只攤平更正事件的 `values`（例如 `values.comment`），差異表才能逐欄
+ * 比對。其他巢狀物件（例如照片標示的 `labels.location`）不攤平：
+ * 內層鍵名和別的事件欄位同名時會被誤標成別的意思（辦公地點等）。
+ * `inspection_points` 另有專屬摘要。
+ */
+const FLATTENED_OBJECTS = new Set(['values'])
+
+function flatten(value: Record<string, unknown>): Record<string, unknown> {
+  const flat: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (
+      FLATTENED_OBJECTS.has(key) &&
+      item &&
+      typeof item === 'object' &&
+      !Array.isArray(item)
+    ) {
+      for (const [inner, innerValue] of Object.entries(item)) {
+        flat[`${key}.${inner}`] = innerValue
+      }
+    } else {
+      flat[key] = item
+    }
+  }
+  return flat
+}
+
+/** 攤平後的鍵取最內層當欄位名；實測欄位的鍵帶識別碼，統一成 measurement。 */
+function leafField(key: string): string {
+  const leaf = key.includes('.') ? key.slice(key.indexOf('.') + 1) : key
+  return leaf.startsWith('measurement:') ? 'measurement' : leaf
 }
 
 // 把值轉成固定寫法再比較：物件鍵依字母排序，內容相同但鍵順序不同
@@ -218,31 +255,46 @@ export function AuditChanges({
       </p>
     )
   }
-  const previous = record(before)
-  const current = record(after)
+  const previous = flatten(record(before))
+  const current = flatten(record(after))
   const keys = [
     ...new Set([...Object.keys(previous), ...Object.keys(current)]),
   ]
   const rows = keys
     .filter(
       (key) =>
-        FIELD_LABELS[key] &&
+        FIELD_LABELS[leafField(key)] &&
         canonical(previous[key]) !== canonical(current[key]),
     )
     .map((key) => ({
       key,
-      label: FIELD_LABELS[key],
-      before: readable(previous[key], key, lookup, eventType),
-      after: readable(current[key], key, lookup, eventType),
+      label: FIELD_LABELS[leafField(key)],
+      before: readable(previous[key], leafField(key), lookup, eventType),
+      after: readable(current[key], leafField(key), lookup, eventType),
     }))
     .filter((row) => row.before !== null || row.after !== null)
+  // 一次更正多個實測欄位時，同名「實測值」分不出是哪一項，依序編號。
+  const measurementRows = rows.filter((row) => row.label === '實測值')
+  if (measurementRows.length > 1) {
+    measurementRows.forEach((row, index) => {
+      row.label = `實測值 ${index + 1}`
+    })
+  }
+  // 只換照片檔時 values 只有雜湊與大小（技術欄位，不顯示），補一句白話。
+  const photoReplaced =
+    rows.length === 0 &&
+    eventType === 'inspection_task.corrected' &&
+    canonical(previous['values.sha256']) !==
+      canonical(current['values.sha256'])
   const creation = before == null
   const deletion = after == null
   return (
     <section className="audit-entry-changes" aria-label="改了什麼">
       <h3>{creation ? '新增內容' : deletion ? '刪除前內容' : '改了什麼'}</h3>
       {rows.length === 0 ? (
-        <p>這次沒有可顯示的欄位變更。</p>
+        <p>
+          {photoReplaced ? '已更換照片檔案。' : '這次沒有可顯示的欄位變更。'}
+        </p>
       ) : creation || deletion ? (
         <dl className="audit-summary-fields">
           {rows
