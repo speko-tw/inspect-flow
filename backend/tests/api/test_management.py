@@ -1951,3 +1951,65 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
     # 任務也逐人套用：第一位勾選保留建議指派，第二位沒勾所以被清空。
     assert tasks[0].assignee_id == people[0].id
     assert tasks[1].assignee_id is None
+
+
+def test_batch_reactivation_two_former_managers_leaves_one_manager(
+    admin_client, db_session
+):
+    """兩位停用經理同專案、專案沒有其他經理：批次啟用後一位經理、一位
+    工程師，依 User.id 順序後處理者降級（#1071 裁定、ADM-AC84）。
+    """
+    client, admin = admin_client
+    project = Project(
+        project_code="BATCHMGR",
+        name="批次經理測試",
+        client_name="業主",
+        site_location="工地",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(project)
+    db_session.flush()
+    people = []
+    for index in range(2):
+        person = create_root_user_with_company(db_session, f"BM{index}")
+        person.is_active = False
+        db_session.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=person.id,
+                role="manager",
+                created_by=admin.id,
+                updated_by=admin.id,
+            )
+        )
+        people.append(person)
+    db_session.commit()
+    ordered = sorted(people, key=lambda person: person.id)
+    response = client.post(
+        "/api/v1/users:batch-active-status",
+        json={
+            "user_ids": [str(person.id) for person in people],
+            "is_active": True,
+            "restore": [
+                {
+                    "user_id": str(person.id),
+                    "restore": {
+                        "project_ids": [],
+                        "task_ids": [],
+                        "restore_all": True,
+                    },
+                }
+                for person in people
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    roles = {
+        member.user_id: member.role
+        for member in db_session.scalars(
+            select(ProjectMember).where(ProjectMember.project_id == project.id)
+        )
+    }
+    assert roles == {ordered[0].id: "manager", ordered[1].id: "engineer"}

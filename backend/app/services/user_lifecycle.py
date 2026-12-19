@@ -420,7 +420,8 @@ def _restored_role(
 
     原本是經理、而專案目前已有「其他」啟用中經理時，以工程師回去，
     避免同一專案出現兩位經理；沒有其他經理則仍是經理。預覽與
-    ``reactivate_user`` 的降級條件必須一致，所以共用這個判斷。
+    ``demote_restored_manager`` 用同一個查詢（``active_project_manager_ids``）
+    判斷，條件必須一致。
     """
     if role != "manager":
         return role

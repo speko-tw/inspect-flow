@@ -135,7 +135,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 事件代碼 | 什麼時候寫 | entity_type | before | after |
 |---|---|---|---|---|
-| `project_member.roles_changed` | 新加入成員即指定固定角色，或修改該單一角色；同值不寫 | `project_member` | `project_id`、`user_id`、`role`（首次加入為null） | 同樣識別及新的固定 `role`；Admin 降級經理時另記必填原因 `after.reason` |
+| `project_member.roles_changed` | 新加入成員即指定固定角色，或修改該單一角色；同值不寫 | `project_member` | `project_id`、`user_id`、`role`（首次加入為null） | 同樣識別及新的固定 `role`；Admin 降級經理時另記必填原因 `after.reason`；帳號重新啟用時系統自動由經理改為工程師的這筆沒有 `reason`（見 `user.active_changed.demoted_project_ids`） |
 | `project_member.removed` | 依經理保護規則將成員移出，刪除該ProjectMember | `project_member` | `project_id`、`user_id`、`role` | 空值；Admin 移出經理時另記必填原因 `before.reason` |
 | `user.admin_changed` | `User.is_admin` 實際改變 | `user` | `is_admin` | `is_admin` |
 

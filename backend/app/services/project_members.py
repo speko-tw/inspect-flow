@@ -439,6 +439,9 @@ def demote_restored_manager(session: Session, member: ProjectMember) -> bool:
     「其他」啟用中經理時不動，回傳是否降級。不套一般降級的原因與
     最後經理保護：這是負責人裁定的自動規則，不是操作者降級經理。
     """
+    # 專案鎖取得後才讀最新值：鎖之前讀到的角色可能已被並行的轉移或
+    # 降級改掉，不重讀會對已非經理的人多寫一筆 roles_changed。
+    session.refresh(member)
     if member.role != _MANAGER:
         return False
     others = _active_manager_ids(session, member.project_id) - {member.user_id}
