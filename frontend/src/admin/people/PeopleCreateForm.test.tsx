@@ -465,3 +465,13 @@ it('未知 409 欄位路徑不標錯欄，改顯示表單層級錯誤', async ()
     'false',
   )
 })
+
+it('三個必填欄位的星號都是共用標記，不會掉到下一行（#1195）', () => {
+  setup()
+  for (const id of ['create-name', 'create-username', 'create-email']) {
+    const label = document.querySelector(`label[for="${id}"]`)
+    expect(label).not.toBeNull()
+    expect(label!.querySelectorAll(':scope > .required-mark')).toHaveLength(1)
+    expect(label!.querySelector(':scope > :not(.required-mark)')).toBeNull()
+  }
+})

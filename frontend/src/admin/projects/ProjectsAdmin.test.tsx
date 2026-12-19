@@ -1116,8 +1116,10 @@ describe('admin projects page', () => {
       .closest('tr') as HTMLElement
     const cardLinks = within(card).getAllByRole('link')
     expect(cardLinks[0]).toHaveAccessibleName('修改專案「示範工程」')
-    expect(cardLinks[1]).toHaveClass('btn')
-    expect(cardLinks[0]).toHaveClass('btn-text')
+    // #1195：修改專案與開啟專案都是次要（外框）按鈕，不再是文字連結。
+    expect(cardLinks[0]).toHaveClass('btn', 'btn-secondary')
+    expect(cardLinks[1]).toHaveClass('btn', 'btn-secondary')
+    expect(cardLinks[0]).not.toHaveClass('btn-text')
     expect(cardLinks[0]).not.toHaveClass('btn-primary')
     expect(cardLinks[1]).toHaveAccessibleName('開啟專案')
     expect(cardLinks[1]).not.toHaveClass('btn-primary')

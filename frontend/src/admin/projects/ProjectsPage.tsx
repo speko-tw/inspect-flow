@@ -247,7 +247,7 @@ function AdminProjectsPage() {
                 render: (project) => (
                   <div className="card-actions project-card-actions">
                     <Link
-                      className="btn btn-text"
+                      className="btn btn-secondary"
                       state={stateQuery}
                       aria-label={'修改專案「' + project.name + '」'}
                       to={ROUTES.projectEdit.path.replace(
@@ -258,7 +258,7 @@ function AdminProjectsPage() {
                       修改專案
                     </Link>
                     <Link
-                      className="btn"
+                      className="btn btn-secondary"
                       state={stateQuery}
                       to={'/projects/' + project.id}
                     >
