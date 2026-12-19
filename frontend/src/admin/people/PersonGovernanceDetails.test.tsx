@@ -122,8 +122,8 @@ describe('PersonGovernanceDetails', () => {
       screen.getByText(/不能查看系統管理員、重設臨時密碼/),
     ).toBeInTheDocument()
 
-    // 跨專案與範本管理要到權限切換才生效：保留勾選，但說明不可寫成已能用。
-    expect(screen.getAllByText('下一版起生效，目前只記錄。')).toHaveLength(2)
+    // 固定角色模型（#1071 P3）起三種管理權都立即生效，不得再寫「下一版起生效」。
+    expect(screen.queryByText(/下一版起生效/)).toBeNull()
     expect(
       screen.getByText(/新增、結案、封存、恢復、移出專案；/),
     ).toBeInTheDocument()
