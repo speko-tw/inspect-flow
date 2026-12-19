@@ -12,7 +12,6 @@ export const NAV_LABELS = {
   management: '管理',
   account: '人員',
   company: '公司',
-  roles: '角色',
   settings: '設定',
   support: '支援',
   logout: '登出',

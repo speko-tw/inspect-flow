@@ -170,32 +170,29 @@ export function PersonLifecycleActions({
       className="account-detail-actions person-lifecycle-card"
     >
       <h2>危險操作</h2>
-      {!user.is_system &&
-        !isSelf &&
-        userTargetAllowed &&
-        (user.is_active || canManagePeople) && (
-          <div className="person-lifecycle-row">
-            <div>
-              <strong>{user.is_active ? '停用帳號' : '重新啟用帳號'}</strong>
-              <p>
-                {user.is_active
-                  ? '停用後，此人員將無法登入。'
-                  : '確認恢復前會顯示將恢復的專案角色與管理權；具管理權者需由系統管理員恢復。'}
-              </p>
-            </div>
-            <Button
-              className={user.is_active ? 'btn-danger-outline' : undefined}
-              disabled={busy || busyDelete}
-              onClick={() =>
-                onRequestAction(user.is_active ? 'deactivate' : 'activate')
-              }
-              type="button"
-              variant={user.is_active ? 'danger' : 'secondary'}
-            >
-              {user.is_active ? '停用帳號' : '啟用帳號'}
-            </Button>
+      {!user.is_system && !isSelf && userTargetAllowed && (
+        <div className="person-lifecycle-row">
+          <div>
+            <strong>{user.is_active ? '停用帳號' : '重新啟用帳號'}</strong>
+            <p>
+              {user.is_active
+                ? '停用後，此人員將無法登入。'
+                : '確認恢復前會顯示將恢復的專案角色與管理權；具管理權者需由系統管理員恢復。'}
+            </p>
           </div>
-        )}
+          <Button
+            className={user.is_active ? 'btn-danger-outline' : undefined}
+            disabled={busy || busyDelete}
+            onClick={() =>
+              onRequestAction(user.is_active ? 'deactivate' : 'activate')
+            }
+            type="button"
+            variant={user.is_active ? 'danger' : 'secondary'}
+          >
+            {user.is_active ? '停用帳號' : '啟用帳號'}
+          </Button>
+        </div>
+      )}
       {isAdmin &&
         !user.is_system &&
         !isSelf &&

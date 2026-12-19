@@ -1,6 +1,6 @@
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
-import { listAllPages, request } from '../api'
+import { listAllPages, request, type Page } from '../api'
 export { listMyProjects } from '../../projects/myProjects'
 export type { MyProject } from '../../projects/myProjects'
 
@@ -156,18 +156,30 @@ export function listProjectMembers(
   return request(`/projects/${projectId}/members`)
 }
 
-/** 專案範圍的候選清單，限專案經理與 Admin（#481、ADM-R26）。 */
-export function listMemberCandidates(
-  projectId: string,
-): Promise<MemberCandidate[]> {
-  return listAllPages(`/projects/${projectId}/member-candidates`, {
-    limit: '20',
-  })
+/** 候選人搜尋：關鍵字至少 2 字（見 useCandidateSearch）、一頁最多 20 筆。 */
+function candidateQuery(q: string): string {
+  return new URLSearchParams({ q: q.trim(), limit: '20' }).toString()
 }
 
-/** 開專案與代為指定經理的候選人，限 Admin 與跨專案管理權（DOM-R65）。 */
-export function listManagerCandidates(): Promise<MemberCandidate[]> {
-  return listAllPages('/projects/manager-candidates', { limit: '20' })
+/** 專案範圍的候選搜尋，限專案經理與 Admin（#481、ADM-R26）。 */
+export async function searchMemberCandidates(
+  projectId: string,
+  q: string,
+): Promise<MemberCandidate[]> {
+  const page = await request<Page<MemberCandidate>>(
+    `/projects/${projectId}/member-candidates?${candidateQuery(q)}`,
+  )
+  return page.items
+}
+
+/** 開專案與代為指定經理的候選搜尋，限 Admin 與跨專案管理權（DOM-R65）。 */
+export async function searchManagerCandidates(
+  q: string,
+): Promise<MemberCandidate[]> {
+  const page = await request<Page<MemberCandidate>>(
+    `/projects/manager-candidates?${candidateQuery(q)}`,
+  )
+  return page.items
 }
 
 /** 四個固定角色（依層級由低到高）。 */
@@ -190,10 +202,12 @@ export function setProjectMemberRole(
   projectId: string,
   userId: string,
   roleId: string,
+  reason?: string,
 ): Promise<ProjectMember> {
   return request(`/projects/${projectId}/members/${userId}/roles`, {
     method: 'PUT',
-    body: JSON.stringify({ role_id: roleId }),
+    // 降級專案經理只有系統管理員能做，且必須附原因（DOM-R70、裁定 2）。
+    body: JSON.stringify({ role_id: roleId, ...(reason ? { reason } : {}) }),
   })
 }
 
@@ -223,11 +237,14 @@ export function transferProjectManager(
   })
 }
 
+/** 移出成員；移出專案經理只有系統管理員能做，須附原因（裁定 2）。 */
 export function removeProjectMember(
   projectId: string,
   userId: string,
+  reason?: string,
 ): Promise<void> {
-  return request(`/projects/${projectId}/members/${userId}`, {
+  const query = reason ? `?${new URLSearchParams({ reason })}` : ''
+  return request(`/projects/${projectId}/members/${userId}${query}`, {
     method: 'DELETE',
   })
 }

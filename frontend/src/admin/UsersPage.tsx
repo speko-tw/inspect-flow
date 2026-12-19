@@ -515,7 +515,7 @@ export default function UsersPage({
           if (active) setPreviewError(managementErrorMessage(caught))
         })
     } else {
-      // 系統管理員看完整預覽；人員管理者看摘要（裁定 9）。被啟用者具
+      // 系統管理員看完整預覽；人員管理者看摘要（裁定 9）。要啟用的人具
       // 管理權時後端回 403，錯誤訊息就地顯示「請洽系統管理員恢復」。
       void getReactivationPreview(pendingAction.user.id)
         .then((data) => {

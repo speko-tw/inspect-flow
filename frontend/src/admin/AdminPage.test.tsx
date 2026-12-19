@@ -612,9 +612,13 @@ function managementFetch({
         return Response.json({
           user_id: 'user-1',
           username: 'anna.deng',
-          account_expires_on: null,
-          account_expired: false,
-          permission_codes: [],
+          management_rights: {
+            people: false,
+            all_projects: false,
+            templates: false,
+          },
+          is_admin: false,
+          manager_project_count: 0,
           project_memberships: [],
           tasks: [],
         })

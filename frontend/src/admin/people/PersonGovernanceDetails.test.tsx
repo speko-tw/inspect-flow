@@ -113,7 +113,8 @@ describe('PersonGovernanceDetails', () => {
     expect(
       screen.getByRole('checkbox', { name: /人員與公司管理/ }),
     ).toBeChecked()
-    // intents 07：重新啟用僅限系統管理員，人員管理者的說明不可寫成能啟用人員。
+    // intents 07：人員管理者可重新啟用一般人員（啟用前看數量摘要）；
+    // 具管理權者才限系統管理員，說明文字要和這個範圍一致。
     expect(
       screen.getByText(/新增、修改、停用、重新啟用、刪除一般人員；/),
     ).toBeInTheDocument()

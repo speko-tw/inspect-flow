@@ -147,7 +147,10 @@ function readable(
   if (field === 'role_ids') {
     return lookup.roleName?.(value) ?? '舊制角色'
   }
-  if (field.endsWith('user_id')) return lookup.userName(value)
+  // assigned_by 是指定經理的操作者，同樣是帳號識別碼，只顯示查得到的姓名。
+  if (field.endsWith('user_id') || field === 'assigned_by') {
+    return lookup.userName(value)
+  }
   if (field === 'project_id') return lookup.projectName(value)
   if (field.endsWith('_id') || field.endsWith('_ids') || UUID.test(value)) {
     return null
@@ -155,16 +158,19 @@ function readable(
   if (field === 'permission_codes' || field === 'permission_code') {
     return permissionNames.get(value) ?? null
   }
+  // reason 在拒絕事件是代碼、在 Admin 降級或移出經理時是自由文字原因；
+  // 認得的代碼轉白話，其餘原樣顯示（長度已由 API 限制 500 字）。
+  if (field === 'reason') return VALUE_LABELS[value] ?? value
   if (
     [
       'module',
       'source',
-      'reason',
       'status',
       'company_role',
       'role',
       'from_role',
       'to_role',
+      'previous_role',
     ].includes(field)
   ) {
     return VALUE_LABELS[value] ?? null

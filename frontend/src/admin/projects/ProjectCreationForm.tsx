@@ -17,13 +17,14 @@ import {
   createProject,
   DEFAULT_COMPANY_ROLE,
   listCompanyRoles,
-  listManagerCandidates,
+  searchManagerCandidates,
   personLabel,
   type CompanyRole,
   type MemberCandidate,
   type Project,
   type ProjectInput,
 } from './api'
+import { useCandidateSearch } from './useCandidateSearch'
 
 // 表單草稿：日期與專案經理人選用字串保存（輸入框的值）。送出時日期
 // 轉成 null；專案經理必選（DOM-R65）。
@@ -64,10 +65,25 @@ export function ProjectCreationForm({
   onCreated: (project: Project) => void
 }) {
   const guard = useSubmitGuard()
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
-  const [roles, setRoles] = useState<CompanyRole[]>([])
   const { user: currentUser } = useCurrentUser()
-  const [people, setPeople] = useState<MemberCandidate[]>([])
+  // 預設把自己當專案經理（內建系統帳號不能當經理，所以不預設）；其他人
+  // 用搜尋框挑選。
+  const self: MemberCandidate | null = currentUser.is_system
+    ? null
+    : {
+        id: currentUser.id,
+        username: currentUser.username,
+        name_zh: currentUser.name_zh,
+        company_name: null,
+      }
+  const [draft, setDraft] = useState<ProjectDraft>({
+    ...EMPTY_DRAFT,
+    manager_user_id: self?.id ?? '',
+  })
+  const [roles, setRoles] = useState<CompanyRole[]>([])
+  const search = useCandidateSearch(searchManagerCandidates)
+  // 已選的人要在改搜尋後仍留在選單裡，所以另存選中的那一位。
+  const [picked, setPicked] = useState<MemberCandidate | null>(self)
   const [loadError, setLoadError] = useState('')
   const [optionsLoading, setOptionsLoading] = useState(true)
   const [optionsRetry, setOptionsRetry] = useState(0)
@@ -79,10 +95,15 @@ export function ProjectCreationForm({
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const requestErrorRef = useRef<HTMLParagraphElement | null>(null)
   const Heading = isAdmin ? 'h2' : 'h1'
-  const dirty = Object.keys(EMPTY_DRAFT).some(
+  // 預設的專案經理（自己）不算使用者改過的欄位。
+  const initialDraft: ProjectDraft = {
+    ...EMPTY_DRAFT,
+    manager_user_id: self?.id ?? '',
+  }
+  const dirty = Object.keys(initialDraft).some(
     (field) =>
       draft[field as keyof ProjectDraft] !==
-      EMPTY_DRAFT[field as keyof ProjectDraft],
+      initialDraft[field as keyof ProjectDraft],
   )
 
   useEffect(() => {
@@ -109,23 +130,12 @@ export function ProjectCreationForm({
     setOptionsReveal(optionsManualPending.current === isAdmin)
     optionsManualPending.current = null
     let active = true
-    Promise.all([
-      listCompanyRoles(),
-      // 專案經理人選由專用的候選端點提供（限 Admin 與跨專案管理權，
-      // 只回名冊欄位），不依賴需要人員管理權的 GET /users（DOM-R65）。
-      listManagerCandidates(),
-    ])
-      .then(([companyRoles, candidates]) => {
+    // 專案經理人選改由搜尋框查詢專用的候選端點（限 Admin 與跨專案管理
+    // 權，只回名冊欄位），不依賴需要人員管理權的 GET /users（DOM-R65）。
+    listCompanyRoles()
+      .then((companyRoles) => {
         if (!active) return
         setRoles(companyRoles)
-        setPeople(candidates)
-        // 預設選自己（若自己是合格人選），否則請操作者挑一位。
-        setDraft((current) =>
-          current.manager_user_id ||
-          !candidates.some((person) => person.id === currentUser.id)
-            ? current
-            : { ...current, manager_user_id: currentUser.id },
-        )
       })
       .catch((caught: unknown) => {
         if (active) setLoadError(managementErrorMessage(caught))
@@ -369,22 +379,55 @@ export function ProjectCreationForm({
           error={fieldErrors.manager_user_id}
         >
           {(control) => (
-            <select
-              {...control}
-              required
-              aria-required="true"
-              value={draft.manager_user_id}
-              onChange={(event) =>
-                change('manager_user_id', event.target.value)
-              }
-            >
-              <option value="">請選擇專案經理</option>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {personLabel(person)}
-                </option>
-              ))}
-            </select>
+            <>
+              <input
+                aria-label="搜尋人員"
+                onChange={(event) => search.setQuery(event.target.value)}
+                placeholder="輸入至少 2 個字搜尋帳號或姓名"
+                type="search"
+                value={search.query}
+              />
+              <p className="field-hint" aria-live="polite">
+                {search.status === 'loading'
+                  ? '搜尋中…'
+                  : search.status === 'failed'
+                    ? `搜尋失敗：${search.message}`
+                    : search.tooShort
+                      ? '輸入至少 2 個字後顯示符合的人員。'
+                      : search.candidates.length === 0
+                        ? '沒有符合的人員。'
+                        : ''}
+              </p>
+              <select
+                {...control}
+                required
+                aria-required="true"
+                value={draft.manager_user_id}
+                onChange={(event) => {
+                  change('manager_user_id', event.target.value)
+                  setPicked(
+                    search.candidates.find(
+                      (person) => person.id === event.target.value,
+                    ) ?? null,
+                  )
+                }}
+              >
+                <option value="">請選擇專案經理</option>
+                {picked &&
+                  !search.candidates.some(
+                    (person) => person.id === picked.id,
+                  ) && (
+                    <option key={picked.id} value={picked.id}>
+                      {personLabel(picked)}
+                    </option>
+                  )}
+                {search.candidates.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {personLabel(person)}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
         </FormField>
       </FormGroup>

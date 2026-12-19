@@ -51,14 +51,8 @@ function Probe() {
       <button type="button" onClick={() => navigate(1)}>
         測試下一頁
       </button>
-      <Link replace to="/roles/r2/edit">
-        切換角色
-      </Link>
       <Link replace to="/companies/c2">
         切換公司
-      </Link>
-      <Link replace to="/roles/r1">
-        離開詳情
       </Link>
     </>
   )
@@ -126,18 +120,6 @@ function backend() {
     { id: 'c1', name: '甲公司', is_active: true },
     { id: 'c2', name: '乙公司', is_active: false },
   ]
-  const roles = ['r1', 'r2'].map((id, i) => ({
-    id,
-    name: `角色${i + 1}`,
-    permission_codes: ['project.read'],
-    user_count: 0,
-    inactive_user_count: 0,
-    project_count: 0,
-    is_assignable: true,
-    is_external_allowed: false,
-    created_at: '2026-10-01',
-    updated_at: '2026-10-01',
-  }))
   let failure: {
     path: string
     method: string
@@ -162,28 +144,6 @@ function backend() {
         )
       }
       const body = init?.body ? JSON.parse(String(init.body)) : {}
-      if (path === '/roles/permission-codes')
-        return Response.json({
-          items: [{ code: 'project.read', description: '查看專案' }],
-        })
-      if (path === '/roles/creator-role') {
-        return Response.json({ role_id: 'creator' })
-      }
-      if (path === '/roles') {
-        if (method === 'POST') {
-          const created = { ...roles[0], ...body, id: 'r3' }
-          roles.push(created)
-          return Response.json(created, { status: 201 })
-        }
-        return Response.json({ items: roles, next_cursor: null })
-      }
-      if (path.startsWith('/roles/')) {
-        const role = roles.find((item) => path === `/roles/${item.id}`)
-        if (role) {
-          if (method === 'PATCH') Object.assign(role, body)
-          return Response.json(role)
-        }
-      }
       if (path === '/companies:batch-status') {
         for (const item of body.items) {
           Object.assign(
@@ -232,7 +192,6 @@ function backend() {
   vi.stubGlobal('fetch', fetcher)
   return {
     fetcher,
-    roles,
     companies,
     fail: (value: typeof failure) => {
       failure = value
@@ -266,16 +225,7 @@ describe('ADM-AC55 公司網址', () => {
   it.each(paths)('直接載入及重新掛載 %s 保持原頁', async (path) => {
     backend()
     const view = mount(path)
-    const title =
-      path === '/roles/new'
-        ? '新增角色'
-        : path.endsWith('/edit')
-          ? '修改角色「角色1」'
-          : path === '/roles/r1'
-            ? '角色1'
-            : path === '/companies/new'
-              ? '新增公司'
-              : '甲公司'
+    const title = path === '/companies/new' ? '新增公司' : '甲公司'
     await screen.findByRole('heading', { name: title, level: 1 })
     view.unmount()
     mount(path)
@@ -297,7 +247,7 @@ describe('ADM-AC55 公司網址', () => {
       api.fail(null)
       fireEvent.click(retry)
       await screen.findByRole('heading', {
-        name: path.startsWith('/roles') ? '角色1' : '甲公司',
+        name: '甲公司',
         level: 1,
       })
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -317,15 +267,15 @@ describe('ADM-AC55 公司網址', () => {
     async (kind) => {
       backend()
       const path = `/${kind}/new`
-      const previous = kind === 'roles' ? '/companies' : '/roles'
+      const previous = '/companies'
       mount(path, true, [previous, path])
-      const label = kind === 'roles' ? '角色名稱' : '公司名稱'
+      const label = '公司名稱'
       fireEvent.change(await screen.findByLabelText(label), {
         target: { value: '新資料' },
       })
       fireEvent.click(
         screen.getByRole('button', {
-          name: kind === 'roles' ? '新增角色' : '新增公司',
+          name: '新增公司',
         }),
       )
       await screen.findByRole('heading', { name: '新資料', level: 1 })
@@ -395,13 +345,11 @@ describe('ADM-AC55 公司網址', () => {
       fields: [{ path: '/name', code: 'field.invalid' }],
     })
     mount(`/${kind}/new`)
-    const field = await screen.findByLabelText(
-      kind === 'roles' ? '角色名稱' : '公司名稱',
-    )
+    const field = await screen.findByLabelText('公司名稱')
     fireEvent.change(field, { target: { value: '保留草稿' } })
     fireEvent.click(
       screen.getByRole('button', {
-        name: kind === 'roles' ? '新增角色' : '新增公司',
+        name: '新增公司',
       }),
     )
     await waitFor(() => expect(field).toHaveFocus())
@@ -418,13 +366,12 @@ describe('ADM-AC55 表單狀態隔離', () => {
     const api = backend()
     api.fail({ path: `/${kind}`, method: 'POST', status: 403 })
     mount(`/${kind}/new`)
-    fireEvent.change(
-      await screen.findByLabelText(kind === 'roles' ? '角色名稱' : '公司名稱'),
-      { target: { value: '新資料' } },
-    )
+    fireEvent.change(await screen.findByLabelText('公司名稱'), {
+      target: { value: '新資料' },
+    })
     fireEvent.click(
       screen.getByRole('button', {
-        name: kind === 'roles' ? '新增角色' : '新增公司',
+        name: '新增公司',
       }),
     )
     await screen.findByRole('heading', { name: '無權限' })
@@ -520,11 +467,11 @@ it.each(['companies'])('清單到 %s 詳情保留瀏覽歷史', async (kind) => 
   mount(`/${kind}`)
   fireEvent.click(
     await screen.findByRole('link', {
-      name: kind === 'roles' ? '角色1' : '查看公司 甲公司',
+      name: '查看公司 甲公司',
     }),
   )
   await screen.findByRole('heading', {
-    name: kind === 'roles' ? '角色1' : '甲公司',
+    name: '甲公司',
     level: 1,
   })
   fireEvent.click(screen.getByRole('button', { name: '測試上一頁' }))
@@ -577,25 +524,24 @@ it.each(['companies'])(
   async (kind) => {
     backend()
     mount(`/${kind}/new`)
-    fireEvent.change(
-      await screen.findByLabelText(kind === 'roles' ? '角色名稱' : '公司名稱'),
-      { target: { value: '立即返回驗收' } },
-    )
+    fireEvent.change(await screen.findByLabelText('公司名稱'), {
+      target: { value: '立即返回驗收' },
+    })
     fireEvent.click(
       screen.getByRole('button', {
-        name: kind === 'roles' ? '新增角色' : '新增公司',
+        name: '新增公司',
       }),
     )
     await screen.findByRole('heading', { name: '立即返回驗收', level: 1 })
     // 不等路由 state 清空；使用者看到完成頁就可以直接返回。
     fireEvent.click(
       screen.getByRole('link', {
-        name: kind === 'roles' ? '返回角色清單' : '返回公司清單',
+        name: '返回公司清單',
       }),
     )
     expect(
       await screen.findByRole('heading', {
-        name: kind === 'roles' ? '專案角色' : '人員與公司',
+        name: '人員與公司',
         level: 1,
       }),
     ).toBeVisible()

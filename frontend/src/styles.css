@@ -1093,17 +1093,6 @@ td .btn {
   margin: 0;
 }
 
-/* ---- 角色管理表：名稱欄不折行，長的權限清單在自己那欄折行（#526） ---- */
-
-.roles-table tbody th {
-  width: 1%;
-  white-space: nowrap;
-}
-
-.roles-table td button {
-  white-space: nowrap;
-}
-
 /* ---- 訊息 ----
  * 外觀由 role 提供預設：alert 是錯誤、status 是中性（載入中、唯讀、
  * 權限說明等不是成功的狀態訊息）。用 :where 讓預設的特異性為 0，

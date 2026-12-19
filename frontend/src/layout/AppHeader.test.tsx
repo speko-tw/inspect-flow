@@ -367,11 +367,10 @@ describe('AppHeader', () => {
         ],
         managementItems: [
           { to: '/companies', label: NAV_LABELS.company },
-          { to: '/roles', label: NAV_LABELS.roles },
           { to: '/logs', label: NAV_LABELS.records },
         ],
       },
-      '/roles',
+      '/logs',
     )
     const trigger = screen.getByRole('button', { name: /管理/ })
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
@@ -448,7 +447,6 @@ describe('AppHeader', () => {
       managementItems: [
         { to: '/accounts', label: NAV_LABELS.account },
         { to: '/companies', label: NAV_LABELS.company },
-        { to: '/roles', label: NAV_LABELS.roles },
         { to: '/logs', label: NAV_LABELS.records },
       ],
     })
@@ -462,7 +460,7 @@ describe('AppHeader', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['人員', '公司', '角色', '操作紀錄'])
+    ).toEqual(['人員', '公司', '操作紀錄'])
   })
 
   it('系統管理員的全站頁籤依新固定順序呈現', () => {

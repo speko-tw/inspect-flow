@@ -172,3 +172,56 @@ it.each([
     expect(row).not.toHaveTextContent('planned_completion_date')
   },
 )
+
+it('指定經理：指定者顯示姓名、原本的角色換白話，查不到的人整欄隱藏', () => {
+  const { rerender } = render(
+    <AuditChanges
+      lookup={lookup}
+      before={null}
+      after={{
+        user_id: 'known-user',
+        assigned_by: 'known-user',
+        was_member: true,
+        previous_role: 'viewer',
+      }}
+    />,
+  )
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  expect(within(area).getByText('指定者').nextSibling).toHaveTextContent(
+    '林承安',
+  )
+  expect(within(area).getByText('原本的角色').nextSibling).toHaveTextContent(
+    '專案查閱人員',
+  )
+  rerender(
+    <AuditChanges
+      lookup={lookup}
+      before={null}
+      after={{ assigned_by: '00000000-0000-0000-0000-000000000735' }}
+    />,
+  )
+  expect(screen.queryByText('指定者')).toBeNull()
+})
+
+it('Admin 降級或移出經理的原因是自由文字，原樣顯示；拒絕代碼仍轉白話', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{ role: 'manager' }}
+      after={{ role: 'engineer', reason: '專案改由工程師負責' }}
+    />,
+  )
+  expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
+    '專案改由工程師負責',
+  )
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{}}
+      after={{ reason: 'manager_protected' }}
+    />,
+  )
+  expect(
+    screen.getAllByText('專案經理不能降級或移出', { exact: false }).length,
+  ).toBeGreaterThan(0)
+})

@@ -8,7 +8,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import {
   createProject,
   listCompanyRoles,
-  listManagerCandidates,
+  searchManagerCandidates,
   listMyProjects,
   type MyProject,
   type Project,
@@ -21,7 +21,7 @@ vi.mock('./api', () => ({
   DEFAULT_COMPANY_ROLE: 'contractor',
   hasDuplicateCodeWarning: vi.fn(() => false),
   listCompanyRoles: vi.fn(),
-  listManagerCandidates: vi.fn(),
+  searchManagerCandidates: vi.fn(),
   listMyProjects: vi.fn(),
   personLabel: (person: { username: string }) => person.username,
 }))
@@ -81,7 +81,7 @@ function renderCreateFlow(canCreateProject: boolean) {
 beforeEach(() => {
   vi.mocked(listMyProjects).mockReset()
   vi.mocked(listCompanyRoles).mockResolvedValue([])
-  vi.mocked(listManagerCandidates).mockResolvedValue([
+  vi.mocked(searchManagerCandidates).mockResolvedValue([
     {
       id: 'user-1',
       username: 'demo',
