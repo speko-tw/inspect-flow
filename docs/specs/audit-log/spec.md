@@ -194,8 +194,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 |---|---|---|
 | `user.management_right_changed` | 系統管理員對目標人員授予／收回人員管理、跨專案管理、範本管理；entity_type=user | `before={management_rights:[...已授權key...]}`、`after={management_rights:[...已授權key...]}`；key 僅 people、all_projects、templates 並排序；project_id 為空；無變化不寫 |
 | `user.management_right_grant_denied` | 非系統管理員嘗試授予／收回管理權；entity_type=user | after包含目標user_id、企圖變更的三管理權、reason；獨立交易的安全拒絕事件，不冒充成功事件；project_id為空 |
-| `project.manager_transferred` | 執行專案經理轉移；entity_type=project | project_id、from_user_id／to_user_id及兩人成員角色的完整前後值；與兩人變更同一交易，任何失敗全部回滾；不另仿造一般角色變更成功事件；原經理退出專案時 `after.from_role` 為空值 |
-| `project.manager_assigned` | 專案沒有啟用中經理時，Admin 或跨專案管理者指定經理（非成員自動加入）；entity_type=project | project_id、`user_id`（被指定者）、`assigned_by`（指定者）、`was_member`；同一交易，不另寫一般角色變更事件（[負責人 2026-12-19 裁定 1](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7859733886)） |
+| `project.manager_transferred` | 執行專案經理轉移；entity_type=project | project_id、from_user_id／to_user_id及兩人成員角色的完整前後值；與兩人變更同一交易，任何失敗全部回滾；不另仿造一般角色變更成功事件；原經理退出專案時 `after.from_role` 為空值；Admin 代為轉移時 `after.reason` 記必填原因 |
+| `project.manager_assigned` | 專案沒有啟用中經理時，Admin 或跨專案管理者指定經理（非成員自動加入）；entity_type=project | project_id、`user_id`（被指定者）、`assigned_by`（指定者）、`was_member`，原本已是成員時另記 `previous_role`（指定前的固定角色）；同一交易，不另寫一般角色變更事件（[負責人 2026-12-19 裁定 1](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7859733886)） |
 | `project.lifecycle_changed` | 專案結案、封存、恢復、提出／取消移出申請、線上移出、正式銷毀、測試／示範專案直接刪除（action=`direct_deleted`）；entity_type=project | project_id、project_code／name快照、action、狀態前後值；恢復含原因；移出含目錄卡、封存包ID、報告編號／版次與hash、保管人及位置；Admin報告匯出例外含理由；銷毀含保存期滿、無保全與核可依據；直接刪除含原 UUID、專案代號與名稱快照、`issued_report_count=0` 的提交時驗證結果、操作者及刪除原因（操作介面有填寫時記錄；DOM-R95 未規定必填），不含封存包、保管人、保存期或核可欄位，且不得與移出／銷毀的 action 混用；事件保留且可查，不改寫既有稽核 |
 | `company.active_changed` | 公司停用／啟用；entity_type=company | is_active 前後值、原識別、操作者與 UTC 時間；僅未刪除公司可啟用；明確連帶停用者逐人另記 user.active_changed，不把公司停用當成人員自動停用 |
 | `user.deleted` | 人員刪除；entity_type=user | `before={username,name_zh,branch,company_id,deleted_at,cleared_fields}`、`after=null`；branch 為 physical／retired；company_id 可為 null；只留必要姓名快照與欄位名稱，不留被清除值；與主檔清除／憑證撤銷／永久停用同交易，歷史 actor_snapshot 不變 |
@@ -293,7 +293,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `user.email_changed` | 帳號管理 API 修改 `User.email` 且新舊值不同 | `user` | `email` | `email` |
 | `user.created` | 帳號管理 API 成功建立帳號；只記錄必要識別資訊，不記錄密碼或聯絡方式 | `user` | 空值 | `username`、`name_zh`、`email`、`auth_source` |
 | `user.company_changed` | `User.company_id` 改變：換公司、連結公司、解除連結（DOM-R47）；因此被清空的工號、部門、地點一併記下（ALG-R20） | `user` | `company_id`、`employee_no`、`department`、`location` | 同左 |
-| `user.active_changed` | User.is_active 實際變更：停用／啟用；公司停用時選中的人員逐人記錄。重新啟用依當前固定角色與成員關係恢復，不提供舊模組／委派恢復清單；無專案或舊到期日不自動停用 | `user` | `is_active` | `is_active`；重新啟用時可記恢復的project_id集合，排序後保存，不清除未授權的歷史事實 |
+| `user.active_changed` | User.is_active 實際變更：停用／啟用；公司停用時選中的人員逐人記錄。重新啟用依當前固定角色與成員關係恢復，不提供舊模組／委派恢復清單；無專案或舊到期日不自動停用 | `user` | `is_active` | `is_active`；重新啟用時另記 `restored_project_ids`（保留成員身分的專案）、`removed_project_ids`（被移出的專案）與 `cleared_task_ids`（被清空建議指派的任務），集合排序後保存，不清除未授權的歷史事實 |
 
 - 值用 `username` 存放的小寫（DOM-R45）；`company_id` 沒有公司時是空值；欄位沒有值時記空值，不省略。
 - 本系統人員一律依姓名、公司與固定角色／管理權處理；外部身分同步的資料覆蓋仍依ALG-R13記錄，與已移除的內外部授權分類不同。
