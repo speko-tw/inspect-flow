@@ -498,14 +498,14 @@ describe('#1196 白話區補齊業務欄位', () => {
     expect(area.textContent).not.toContain('X1')
   })
 
-  it('停用人員時連帶移出的專案以名稱列出，空清單與查不到的專案不列', () => {
+  it('重新啟用人員時，未勾選恢復而被移出的專案以名稱列出，空清單與查不到的不列', () => {
     render(
       <AuditChanges
         lookup={lookup}
         eventType="user.active_changed"
-        before={{ is_active: true }}
+        before={{ is_active: false }}
         after={{
-          is_active: false,
+          is_active: true,
           removed_project_ids: ['known-project', 'gone-project'],
           restored_project_ids: [],
           removed_permission_codes: ['unknown.code'],
@@ -523,30 +523,87 @@ describe('#1196 白話區補齊業務欄位', () => {
     ).toHaveTextContent('2 項')
   })
 
-  it('管理權變更列出有的項目', () => {
+  it('管理權（後端寫已授權 key 的排序清單）列出有的項目', () => {
     render(
       <AuditChanges
         lookup={lookup}
         eventType="user.management_right_changed"
-        before={{
-          management_rights: {
-            people: false,
-            all_projects: false,
-            templates: false,
-          },
-        }}
-        after={{
-          management_rights: {
-            people: true,
-            all_projects: false,
-            templates: true,
-          },
-        }}
+        before={{ management_rights: ['all_projects'] }}
+        after={{ management_rights: ['people', 'templates'] }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /管理權/ }))).toEqual([
+      '跨專案管理',
+      '人員管理、範本管理',
+    ])
+  })
+
+  it('管理權全部收回顯示「無」；兩邊相同不列', () => {
+    const { unmount } = render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="user.management_right_changed"
+        before={{ management_rights: ['people'] }}
+        after={{ management_rights: [] }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /管理權/ }))).toEqual([
+      '人員管理',
+      '無',
+    ])
+    unmount()
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="user.management_right_changed"
+        before={{ management_rights: ['people', 'templates'] }}
+        after={{ management_rights: ['people', 'templates'] }}
+      />,
+    )
+    expect(screen.queryByRole('row', { name: /管理權/ })).toBeNull()
+  })
+
+  it('也接受 {key: 布林} 形狀的管理權', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        before={{ management_rights: { people: false, templates: false } }}
+        after={{ management_rights: { people: true, templates: false } }}
       />,
     )
     expect(cells(screen.getByRole('row', { name: /管理權/ }))).toEqual([
       '無',
-      '人員管理、範本管理',
+      '人員管理',
+    ])
+  })
+
+  it('只改統一編號時白話區仍列出統一編號，不被識別碼規則吃掉', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="company.report_profile_updated"
+        before={{ tax_id: '12345678' }}
+        after={{ tax_id: '87654321' }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /統一編號/ }))).toEqual([
+      '12345678',
+      '87654321',
+    ])
+    expect(screen.queryByText(/沒有可顯示/)).toBeNull()
+  })
+
+  it('統一編號被清空顯示「未設定」', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        before={{ tax_id: '12345678' }}
+        after={{ tax_id: null }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /統一編號/ }))).toEqual([
+      '12345678',
+      '未設定',
     ])
   })
 
@@ -564,10 +621,10 @@ describe('#1196 白話區補齊業務欄位', () => {
       />,
     )
     expect(cells(screen.getByRole('row', { name: /狀態/ }))).toEqual([
-      '待審核',
-      '已退回',
+      '待審',
+      '退回',
     ])
-    expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
+    expect(screen.getByRole('row', { name: /退回原因/ })).toHaveTextContent(
       '請補充查核標準',
     )
   })

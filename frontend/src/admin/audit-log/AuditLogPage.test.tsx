@@ -721,6 +721,49 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(originals[1]).toBeVisible()
 })
 
+it('#1196：UUID 與不認得的代碼只出現在技術細節，白話區顯示業務欄位', async () => {
+  const taskId = '0190a000-0000-7000-8000-0000000000c1'
+  const after = {
+    project_id: taskId,
+    task_id: taskId,
+    point_id: '0190a000-0000-7000-8000-0000000000c2',
+    outcome: 'IMPROVED',
+    note: '已重新灌漿',
+    photo_count: 2,
+    internal_flag: 'SECRET_CODE',
+  }
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'inspection_result.follow_up_registered',
+            entity_type: 'inspection_result',
+            before: null,
+            after,
+          }),
+        ],
+      }),
+    ),
+  )
+  renderAuditLogPage()
+  fireEvent.click(await screen.findByText('查看改前與改後內容'))
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  expect(area).toHaveTextContent('結果已改善')
+  expect(area).toHaveTextContent('說明已重新灌漿')
+  expect(area).toHaveTextContent('照片數量2 張')
+  expect(area.textContent).not.toContain(taskId)
+  expect(area.textContent).not.toContain('SECRET_CODE')
+  expect(area.textContent).not.toContain('IMPROVED')
+  const advanced = screen
+    .getByText('技術細節（工程人員用）')
+    .closest('details') as HTMLDetailsElement
+  fireEvent.click(within(advanced).getByText('技術細節（工程人員用）'))
+  const originals = advanced.querySelectorAll('pre')
+  expect(originals[1]).toHaveTextContent(taskId)
+  expect(originals[1]).toHaveTextContent('SECRET_CODE')
+})
+
 it('舊制角色識別在歷史事件中只顯示「舊制角色」，不露 UUID', async () => {
   mockFetch(() =>
     Response.json(

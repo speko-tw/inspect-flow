@@ -110,6 +110,27 @@ describe('稽核事件白話對照', () => {
     ).toBe('報告：A-002')
   })
 
+  it('report_name 只在對象是報告時當名稱，其他對象不借用', () => {
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          entity_type: 'report',
+          after: { report_name: '期中報告' },
+        }),
+        noLookup,
+      ),
+    ).toBe('報告：期中報告')
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          entity_type: 'company',
+          after: { report_name: '報告用名稱' },
+        }),
+        noLookup,
+      ),
+    ).toBe('公司')
+  })
+
   it('對象沒有名稱時只顯示類型，不顯示編號', () => {
     const label = entityLabel(
       auditLogEntryFixture({

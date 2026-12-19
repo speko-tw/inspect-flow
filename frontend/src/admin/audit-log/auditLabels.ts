@@ -317,7 +317,9 @@ export function entityLabel(
       payload.source_name) ||
     (typeof payload.bundle_name === 'string' && payload.bundle_name) ||
     (typeof payload.document_number === 'string' && payload.document_number) ||
-    (typeof payload.report_name === 'string' && payload.report_name) ||
+    (entry.entity_type === 'report' &&
+      typeof payload.report_name === 'string' &&
+      payload.report_name) ||
     (typeof payload.name_zh === 'string' && payload.name_zh) ||
     (typeof payload.username === 'string' && payload.username) ||
     (entry.entity_type === 'role'

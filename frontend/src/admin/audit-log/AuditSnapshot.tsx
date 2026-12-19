@@ -93,6 +93,7 @@ const VALUE_LABELS: Record<string, string> = {
   project: '專案',
   inspection: '查核',
   template: '範本',
+  report: '報告',
   manual: '手動設定',
   bundle: '權限組合',
   implied: '自動包含',
@@ -113,7 +114,7 @@ const VALUE_LABELS: Record<string, string> = {
   PASS: '符合',
   FAIL: '不符合',
   NA: '不適用',
-  PENDING: '待執行',
+  PENDING: '待開始',
   IN_PROGRESS: '進行中',
   COMPLETED: '已完成',
   CANCELLED: '已取消',
@@ -123,8 +124,8 @@ const VALUE_LABELS: Record<string, string> = {
 }
 // 範本建議的狀態與任務狀態共用 PENDING 等字，意思不同，另放一張表。
 const SUGGESTION_STATUS_LABELS: Record<string, string> = {
-  PENDING: '待審核',
-  RETURNED: '已退回',
+  PENDING: '待審',
+  RETURNED: '退回',
   APPROVED: '已核准',
   WITHDRAWN: '已撤回',
 }
@@ -138,6 +139,12 @@ const MANAGEMENT_RIGHT_LABELS: Record<string, string> = {
   templates: '範本管理',
 }
 // 停用／啟用人員時連帶變動的清單；空清單代表沒有連帶變動，整欄不列。
+// tax_id（統一編號）是業務資料，不是識別碼，不能被 `_id` 結尾規則隱藏。
+function isIdField(field: string): boolean {
+  return (
+    field !== 'tax_id' && (field.endsWith('_id') || field.endsWith('_ids'))
+  )
+}
 const OPTIONAL_LIST_FIELDS = new Set([
   'restored_permission_codes',
   'removed_permission_codes',
@@ -157,7 +164,8 @@ const permissionNames = new Map(
 )
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
-// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因。
+// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因，
+// 以及審核者退回範本建議時填寫的退回原因。
 // 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
 const FREE_TEXT_REASON_EVENTS = new Set([
   'project_member.roles_changed',
@@ -248,11 +256,17 @@ function readable(
       return names.length ? names.join('、') : null
     }
   }
-  // 管理權是 {people, all_projects, templates} 的布林組合，列出有的項目。
+  // 管理權：後端寫已授權 key 的排序清單（["people","templates"]）；也接受
+  // {key: 布林} 的寫法。認得的項目列白話名稱，空的顯示「無」。
   if (field === 'management_rights') {
-    const rights = Object.entries(MANAGEMENT_RIGHT_LABELS)
-      .filter(([key]) => record(value)[key] === true)
-      .map(([, label]) => label)
+    const granted = Array.isArray(value)
+      ? value
+      : Object.entries(record(value))
+          .filter(([, enabled]) => enabled === true)
+          .map(([key]) => key)
+    const rights = Object.keys(MANAGEMENT_RIGHT_LABELS)
+      .filter((key) => granted.includes(key))
+      .map((key) => MANAGEMENT_RIGHT_LABELS[key])
     return rights.length ? rights.join('、') : '無'
   }
   // items 是 {項目編號: 名稱}：編號不外露，只列名稱。
@@ -262,7 +276,7 @@ function readable(
     )
     return names.length ? names.join('、') : '無'
   }
-  if (value == null) return field.endsWith('_id') ? null : '未設定'
+  if (value == null) return isIdField(field) ? null : '未設定'
   if (field === 'inspection_points') {
     const items = Array.isArray(value) ? value : record(value).items
     return Array.isArray(items) ? `${items.length} 項` : null
@@ -295,7 +309,7 @@ function readable(
     return lookup.userName(value)
   }
   if (field === 'project_id') return lookup.projectName(value)
-  if (field.endsWith('_id') || field.endsWith('_ids') || UUID.test(value)) {
+  if (isIdField(field) || UUID.test(value)) {
     return null
   }
   if (field.endsWith('permission_codes') || field === 'permission_code') {
@@ -310,7 +324,7 @@ function readable(
     return SUGGESTION_STATUS_LABELS[value] ?? null
   }
   // reason 在拒絕事件是代碼、在 Admin 降級、移出或移交經理時是自由文字
-  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述三種
+  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述四種
   // 事件才原樣顯示自由文字，其他事件不認得就隱藏。
   if (field === 'reason') {
     if (VALUE_LABELS[value]) return VALUE_LABELS[value]
@@ -375,7 +389,11 @@ export function AuditChanges({
     )
     .map((key) => ({
       key,
-      label: FIELD_LABELS[leafField(key)],
+      label:
+        eventType === 'template_suggestion.returned' &&
+        leafField(key) === 'reason'
+          ? '退回原因'
+          : FIELD_LABELS[leafField(key)],
       before: readable(previous[key], leafField(key), lookup, eventType),
       after: readable(current[key], leafField(key), lookup, eventType),
     }))
