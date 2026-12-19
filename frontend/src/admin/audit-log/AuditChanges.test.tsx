@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { AuditChanges } from './AuditSnapshot'
 
@@ -409,4 +409,195 @@ it('重新啟用時降為工程師的專案以專案名稱列出，沒有降級�
   expect(
     screen.queryByRole('row', { name: /回去後改為工程師的專案/ }),
   ).toBeNull()
+})
+
+// #1196：每種事件的白話區至少要看得到改了哪些業務欄位。
+describe('#1196 白話區補齊業務欄位', () => {
+  const cells = (row: HTMLElement) =>
+    within(row)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent)
+
+  it.each([
+    ['IMPROVED', '已改善'],
+    ['NOT_IMPROVED', '改善中'],
+  ])('登記改善複查：結果 %s 顯示為「%s」，附說明與照片數', (outcome, text) => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="inspection_result.follow_up_registered"
+        before={null}
+        after={{
+          project_id: 'known-project',
+          task_id: '00000000-0000-0000-0000-000000000001',
+          point_id: '00000000-0000-0000-0000-000000000002',
+          outcome,
+          note: '已重新灌漿',
+          photo_count: 2,
+        }}
+      />,
+    )
+    const area = screen.getByRole('region', { name: '改了什麼' })
+    expect(area).toHaveTextContent(`結果${text}`)
+    expect(area).toHaveTextContent('說明已重新灌漿')
+    expect(area).toHaveTextContent('照片數量2 張')
+    expect(area).toHaveTextContent('專案辦公大樓')
+    expect(area.textContent).not.toContain('00000000-0000')
+    expect(area.textContent).not.toContain(outcome)
+  })
+
+  it('修改查核項目：需要重新查核由空變成是', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="project_inspection_item.updated"
+        before={{ reinspection_required: null }}
+        after={{ reinspection_required: true }}
+      />,
+    )
+    const row = screen.getByRole('row', { name: /需要重新查核/ })
+    expect(cells(row)).toEqual(['未設定', '是'])
+    expect(row).not.toHaveTextContent('reinspection_required')
+  })
+
+  it('修改任務的查核項目只列名稱，不露項目編號', () => {
+    const id = '00000000-0000-0000-0000-000000000003'
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="inspection_task.items_updated"
+        before={{ items: { [id]: '鋼筋' } }}
+        after={{
+          items: {
+            [id]: '鋼筋',
+            '00000000-0000-0000-0000-000000000004': '模板',
+          },
+          task_name: '一樓',
+        }}
+      />,
+    )
+    const row = screen.getByRole('row', { name: /查核項目/ })
+    expect(cells(row)).toEqual(['鋼筋', '鋼筋、模板'])
+    expect(row.textContent).not.toContain('0000')
+    expect(screen.queryByRole('row', { name: /任務名稱/ })).toBeNull()
+  })
+
+  it('不認得的結果代碼與狀態代碼不外露', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="inspection_result.follow_up_registered"
+        before={null}
+        after={{ outcome: 'SOMETHING_NEW', note: '備註', secret_code: 'X1' }}
+      />,
+    )
+    const area = screen.getByRole('region', { name: '改了什麼' })
+    expect(area).toHaveTextContent('說明備註')
+    expect(within(area).queryByText('結果')).toBeNull()
+    expect(area.textContent).not.toContain('SOMETHING_NEW')
+    expect(area.textContent).not.toContain('X1')
+  })
+
+  it('停用人員時連帶移出的專案以名稱列出，空清單與查不到的專案不列', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="user.active_changed"
+        before={{ is_active: true }}
+        after={{
+          is_active: false,
+          removed_project_ids: ['known-project', 'gone-project'],
+          restored_project_ids: [],
+          removed_permission_codes: ['unknown.code'],
+          cleared_task_ids: ['a', 'b'],
+        }}
+      />,
+    )
+    expect(screen.getByRole('row', { name: /移出的專案/ })).toHaveTextContent(
+      '辦公大樓',
+    )
+    expect(screen.queryByRole('row', { name: /恢復的專案/ })).toBeNull()
+    expect(screen.queryByRole('row', { name: /移除的權限/ })).toBeNull()
+    expect(
+      screen.getByRole('row', { name: /清除指派的任務/ }),
+    ).toHaveTextContent('2 項')
+  })
+
+  it('管理權變更列出有的項目', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="user.management_right_changed"
+        before={{
+          management_rights: {
+            people: false,
+            all_projects: false,
+            templates: false,
+          },
+        }}
+        after={{
+          management_rights: {
+            people: true,
+            all_projects: false,
+            templates: true,
+          },
+        }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /管理權/ }))).toEqual([
+      '無',
+      '人員管理、範本管理',
+    ])
+  })
+
+  it('範本建議的狀態使用審核用語，退回原因原樣顯示', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="template_suggestion.returned"
+        before={{ status: 'PENDING' }}
+        after={{
+          status: 'RETURNED',
+          reason: '請補充查核標準',
+          review_id: '00000000-0000-0000-0000-000000000005',
+        }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /狀態/ }))).toEqual([
+      '待審核',
+      '已退回',
+    ])
+    expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
+      '請補充查核標準',
+    )
+  })
+
+  it('套用範本顯示來源類型，公司資料顯示廠商欄位', () => {
+    const { unmount } = render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="project.template_applied"
+        before={null}
+        after={{ source_type: 'system', source_name: '給排水', item_count: 5 }}
+      />,
+    )
+    expect(screen.getByRole('region')).toHaveTextContent('來源類型範本系統')
+    unmount()
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="company.vendor_profile_updated"
+        before={{ vendor_code: 'V-001', remarks: null }}
+        after={{ vendor_code: 'V-002', remarks: '新備註' }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /廠商代碼/ }))).toEqual([
+      'V-001',
+      'V-002',
+    ])
+    expect(cells(screen.getByRole('row', { name: /備註/ }))).toEqual([
+      '未設定',
+      '新備註',
+    ])
+  })
 })

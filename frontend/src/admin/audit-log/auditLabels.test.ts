@@ -86,6 +86,30 @@ describe('稽核事件白話對照', () => {
     ).toBe('人員：鄧安娜 (anna.d)')
   })
 
+  it('#1196：沒有名稱快照的事件只顯示類型；有文件編號或報告名稱時補上', () => {
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          event_type: 'inspection_result.follow_up_registered',
+          entity_type: 'inspection_result',
+          after: { outcome: 'IMPROVED', task_id: 't', point_id: 'p' },
+        }),
+        noLookup,
+      ),
+    ).toBe('查核結果')
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          event_type: 'report.document_number_updated',
+          entity_type: 'report',
+          before: { document_number: 'A-001' },
+          after: { document_number: 'A-002' },
+        }),
+        noLookup,
+      ),
+    ).toBe('報告：A-002')
+  })
+
   it('對象沒有名稱時只顯示類型，不顯示編號', () => {
     const label = entityLabel(
       auditLogEntryFixture({
