@@ -42,9 +42,7 @@ function renderAdmin(
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.hasGlobalDashboardAccess.mockImplementation(
-    (user) =>
-      user.is_admin ||
-      user.module_permissions.includes('all_project_progress.read'),
+    (user) => user.is_admin || user.management_rights?.all_projects === true,
   )
 })
 
@@ -52,7 +50,6 @@ describe('Dashboard 導覽與路由權限', () => {
   it('專案範圍權限不能開啟總覽或顯示總覽導覽', async () => {
     const user = currentUserFixture({
       has_office_access: false,
-      module_permissions: ['inspection.use'],
     })
     renderAdmin('/overview', user)
 
@@ -74,7 +71,6 @@ describe('Dashboard 導覽與路由權限', () => {
       '/projects/..%2Fcompanies%3F/planning',
       currentUserFixture({
         has_office_access: false,
-        module_permissions: ['inspection.use'],
       }),
     )
 
@@ -87,7 +83,11 @@ describe('Dashboard 導覽與路由權限', () => {
     mocks.hasGlobalDashboardAccess.mockReturnValue(true)
     const user = currentUserFixture({
       has_office_access: false,
-      module_permissions: ['all_project_progress.read'],
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: false,
+      },
     })
     renderAdmin('/overview', user)
 
@@ -100,7 +100,6 @@ describe('Dashboard 導覽與路由權限', () => {
   it('專案範圍權限不能直開全部任務明細', async () => {
     const user = currentUserFixture({
       has_office_access: false,
-      module_permissions: ['inspection.use'],
     })
     renderAdmin('/overview/projects/project-1/tasks/task-1', user)
 
@@ -121,7 +120,11 @@ describe('Dashboard 導覽與路由權限', () => {
     mocks.hasGlobalDashboardAccess.mockReturnValue(true)
     const user = currentUserFixture({
       has_office_access: false,
-      module_permissions: ['all_project_progress.read'],
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: false,
+      },
     })
     renderAdmin('/overview/projects/project-1/tasks/task-1', user)
 

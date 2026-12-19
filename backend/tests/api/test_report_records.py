@@ -14,15 +14,11 @@ from app.main import create_app
 from app.models import (
     AuditLog,
     ProjectMember,
-    ProjectMemberRole,
     Report,
     ReportGenerationAttempt,
     ReportSelection,
     ReportSnapshot,
-    Role,
-    RolePermission,
     User,
-    UserModulePermission,
 )
 from app.services import report_generation as generation
 from app.services.report_pdf import PdfConversionError
@@ -59,34 +55,16 @@ def _client(db_session, user):
     return client
 
 
-def _project_member(
-    db_session, project, actor, *, can_edit, has_module_use=True
-):
-    role = Role(
-        name=f"R3-{actor.id}",
-        created_by=actor.id,
-        updated_by=actor.id,
-    )
-    if has_module_use:
-        role.permission_codes.append(
-            RolePermission(code="project_inspection_item.edit")
-        )
+def _project_member(db_session, project, actor, *, role):
+    """以固定角色加入成員並回傳該人員的客戶端。"""
     member = ProjectMember(
         project_id=project.id,
         user_id=actor.id,
         created_by=actor.id,
         updated_by=actor.id,
+        role=role,
     )
-    member.role_assignments.append(ProjectMemberRole(role=role))
     db_session.add(member)
-    if can_edit:
-        db_session.add(
-            UserModulePermission(
-                user_id=actor.id,
-                permission_code="inspection.use",
-                source="manual",
-            )
-        )
     db_session.flush()
     return _client(db_session, actor)
 
@@ -316,35 +294,19 @@ def test_report_endpoints_require_member_and_edit_permission(
     db_session.flush()
     world = _world(db_session, owner)
     editor = create_root_user_with_company(db_session, "R3AUTHEDITOR")
-    denied = create_root_user_with_company(db_session, "R3AUTHDENIED")
-    missing_module = create_root_user_with_company(
-        db_session, "R3AUTHNOMODULE"
-    )
-    missing_edit = create_root_user_with_company(db_session, "R3AUTHNOEDIT")
+    viewer = create_root_user_with_company(db_session, "R3AUTHVIEWER")
+    inspector = create_root_user_with_company(db_session, "R3AUTHINSPECTOR")
     db_session.flush()
+    # 報告：專案工程師以上可建立、修改與產生（report.generate）；
+    # 查核人員可讀紀錄（report.read_history）；查閱人員只讀已核發報告。
     editor_client = _project_member(
-        db_session, world["project"], editor, can_edit=True
+        db_session, world["project"], editor, role="engineer"
     )
     denied_client = _project_member(
-        db_session,
-        world["project"],
-        denied,
-        can_edit=False,
-        has_module_use=True,
+        db_session, world["project"], viewer, role="viewer"
     )
-    missing_edit_client = _project_member(
-        db_session,
-        world["project"],
-        missing_edit,
-        can_edit=False,
-        has_module_use=True,
-    )
-    missing_module_client = _project_member(
-        db_session,
-        world["project"],
-        missing_module,
-        can_edit=True,
-        has_module_use=False,
+    reader_client = _project_member(
+        db_session, world["project"], inspector, role="inspector"
     )
     outsider = create_root_user_with_company(db_session, "R3AUTHOUTSIDER")
     db_session.flush()
@@ -382,51 +344,27 @@ def test_report_endpoints_require_member_and_edit_permission(
         ),
         ("post", f"{report_url}:generate", None),
     ]
+
+    def call(client, method, url, body):
+        request = getattr(client, method)
+        return request(url) if method == "get" else request(url, json=body)
+
     for method, url, body in operations:
-        request = getattr(editor_client, method)
-        response = request(url) if method == "get" else request(url, json=body)
+        response = call(editor_client, method, url, body)
         assert response.status_code in {200, 201}, (
             f"{method.upper()} {url}: {response.text}"
         )
-        denied_request = getattr(denied_client, method)
-        outsider_request = getattr(outsider_client, method)
-        denied_response = (
-            denied_request(url)
-            if method == "get"
-            else denied_request(url, json=body)
-        )
-        outsider_response = (
-            outsider_request(url)
-            if method == "get"
-            else outsider_request(url, json=body)
-        )
-        missing_edit_request = getattr(missing_edit_client, method)
-        missing_module_request = getattr(missing_module_client, method)
-        missing_edit_response = (
-            missing_edit_request(url)
-            if method == "get"
-            else missing_edit_request(url, json=body)
-        )
-        missing_module_response = (
-            missing_module_request(url)
-            if method == "get"
-            else missing_module_request(url, json=body)
-        )
-        assert denied_response.status_code == 403
-        assert outsider_response.status_code == 403
-        assert missing_edit_response.status_code == 403
-        assert missing_module_response.status_code == 403
+        assert call(denied_client, method, url, body).status_code == 403
+        assert call(outsider_client, method, url, body).status_code == 403
+        reader_response = call(reader_client, method, url, body)
+        # 查核人員讀得到紀錄，但不能建立、修改或產生。
+        assert reader_response.status_code == (200 if method == "get" else 403)
 
     invalid_bodies = [
         ("post", base, {}),
         ("patch", f"{report_url}/form", {"unexpected": True}),
     ]
-    for unauthorized_client in (
-        denied_client,
-        missing_edit_client,
-        missing_module_client,
-        outsider_client,
-    ):
+    for unauthorized_client in (denied_client, reader_client, outsider_client):
         for method, url, body in invalid_bodies:
             response = getattr(unauthorized_client, method)(url, json=body)
             assert response.status_code == 403, response.text

@@ -678,24 +678,6 @@
     "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   },
   {
-    "file": "admin/roles/RolesPage.tsx",
-    "signature": "f80a7ff4",
-    "reason": "欄位驗證：fieldError effect 聚焦角色名稱欄，依 UDS-R07",
-    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-name-error\"> {fieldError.message} </p>"
-  },
-  {
-    "file": "admin/roles/RolesPage.tsx",
-    "signature": "d1d2d455",
-    "reason": "欄位驗證：fieldError effect 聚焦權限群組，依 UDS-R07",
-    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-permissions-error\" > {fieldError.message} </p>"
-  },
-  {
-    "file": "admin/roles/RolesPage.tsx",
-    "signature": "cf736df",
-    "reason": "欄位驗證：fieldError effect 聚焦對應的勾選欄，依 UDS-R07",
-    "excerpt": "<p className=\"field-error\" role=\"alert\" id=\"role-scope-error\"> {fieldError.message} </p>"
-  },
-  {
     "file": "admin/templates/MeasurementFieldEditor.tsx",
     "signature": "1bf738e",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",

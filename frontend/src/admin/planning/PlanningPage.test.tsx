@@ -3858,7 +3858,6 @@ describe('#727 唯讀身分', () => {
           viewerPermissions={['inspection_plan.read', 'inspection_task.read']}
         />,
         currentUserFixture({
-          is_external_collaborator: identity === '外部協作',
           has_project_access: true,
           has_field_access: identity === '現場工程師',
           can_inspect_tasks: identity === '現場工程師',

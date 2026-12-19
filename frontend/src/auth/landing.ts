@@ -1,7 +1,12 @@
 import type { CurrentUser } from './api'
 import { isSafeRedirectPath } from './safeRedirect'
 import type { PreviousSession } from './sessionMemory'
-import { canAccessRoute, routeForPath, ROUTES } from '../routes'
+import {
+  canAccessRoute,
+  isProjectManager,
+  routeForPath,
+  ROUTES,
+} from '../routes'
 import type { LandingLabelKey } from '../terms'
 import { landingLabel as getLandingLabel } from '../terms'
 import { listMyProjects } from '../projects/myProjects'
@@ -12,16 +17,14 @@ type AccessSummary = Pick<
   | 'is_admin'
   | 'can_inspect_tasks'
   | 'can_create_project'
-  | 'can_manage_project_planning_or_members'
   | 'has_project_access'
-  | 'delegated_modules'
+  | 'project_roles'
 > &
   Partial<
     Pick<
       CurrentUser,
       | 'can_browse_templates'
       | 'can_manage_template_library'
-      | 'module_permissions'
       | 'management_rights'
     >
   > &
@@ -31,13 +34,8 @@ type AccessSummary = Pick<
 export function canManageTemplateLibrary(user: {
   is_admin: boolean
   can_manage_template_library?: boolean
-  module_permissions?: string[]
 }): boolean {
-  return Boolean(
-    user.is_admin ||
-    user.can_manage_template_library ||
-    user.module_permissions?.includes('template.manage'),
-  )
+  return Boolean(user.is_admin || user.can_manage_template_library)
 }
 
 /** 判斷範本庫是否可讀取；僅供直接路由守衛與頁面呈現。 */
@@ -46,22 +44,16 @@ export function canBrowseTemplates(user: {
   has_template_access?: boolean
   can_browse_templates?: boolean
   can_manage_template_library?: boolean
-  module_permissions?: string[]
 }): boolean {
-  return Boolean(
-    user.can_browse_templates ||
-    canManageTemplateLibrary(user) ||
-    user.module_permissions?.includes('template.use'),
-  )
+  return Boolean(user.can_browse_templates || canManageTemplateLibrary(user))
 }
 
 /** 依權限摘要選擇固定的登入落點順序。 */
 export function landingPath(user: AccessSummary): string {
   if (canAccessRoute(user, ROUTES.dashboardIndex))
     return ROUTES.dashboardIndex.path
-  // P1 先以現有權限摘要暫代角色，P3 再改用四種專案角色。
-  // 這個摘要旗標也包含計畫管理權限。
-  if (user.can_manage_project_planning_or_members && user.has_project_access)
+  // ADM-R23：任一專案的固定角色為專案經理者先到「我的專案」。
+  if (isProjectManager(user) && user.has_project_access)
     return ROUTES.adminProjects.path
   if (canAccessRoute(user, ROUTES.fieldTasks)) return ROUTES.fieldTasks.path
   if (canAccessRoute(user, ROUTES.adminProjects))
@@ -86,13 +78,13 @@ export async function resolveLandingPath(
   if (defaultPath !== ROUTES.adminProjects.path) return defaultPath
   const memberCanLandInsideProject =
     user.has_project_access &&
-    (user.can_manage_project_planning_or_members || !user.can_inspect_tasks)
+    (isProjectManager(user) || !user.can_inspect_tasks)
   if (!memberCanLandInsideProject) return landingPath(user)
   try {
     const projects = await getProjects()
     if (projects.length !== 1) return landingPath(user)
     const project = projects[0]
-    if (user.can_manage_project_planning_or_members) {
+    if (isProjectManager(user)) {
       return ROUTES.projectHome.path.replace(':projectId', project.id)
     }
     const summary = await getPermissions(project.id)

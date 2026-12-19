@@ -143,9 +143,7 @@ export default function MyProjectsPage({
                   <Tag className="project-code">{project.project_code}</Tag>
                   <h2>{project.name}</h2>
                   <p>{project.site_location}</p>
-                  {project.role_names.length > 0 && (
-                    <p>我的角色：{project.role_names.join('、')}</p>
-                  )}
+                  {project.role_name && <p>我的角色：{project.role_name}</p>}
                 </>
               ),
             },

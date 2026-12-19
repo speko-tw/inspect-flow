@@ -14,8 +14,6 @@ from app.models import (
     TemplateItem,
     TemplateSuggestion,
     TemplateSystem,
-    UserModuleDelegation,
-    UserModulePermission,
 )
 from app.services import template_suggestions as service
 from app.services.permissions import calculate_effective_access
@@ -58,19 +56,8 @@ def review_world(db_session, world):
     system = TemplateSystem(category_id=category.id, name="核准系統", **audit)
     empty = TemplateSystem(category_id=category.id, name="空系統", **audit)
     db_session.add_all([system, empty])
-    db_session.add(
-        UserModulePermission(
-            user_id=world["users"]["reader"].id,
-            permission_code="template.use",
-            source="manual",
-        )
-    )
-    db_session.add(
-        UserModuleDelegation(
-            user_id=world["users"]["delegate"].id,
-            module="template",
-        )
-    )
+    pass
+    pass
     db_session.commit()
     return world | {
         "category": category,
@@ -358,7 +345,7 @@ def test_ac37_manager_has_no_source_write_or_withdraw_access(
         user_id=w["users"]["manager"].id,
         project_id=w["project"].id,
     )
-    assert "template.manage" in access.module_permissions
+    assert access.can_manage_templates
     assert w["project"].id not in access.project_memberships
     assert not access.project_permissions
     manager = w["clients"]["manager"]

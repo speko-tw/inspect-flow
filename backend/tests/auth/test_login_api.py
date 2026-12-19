@@ -146,11 +146,9 @@ class TestAutAc05LoginCookieAndBody:
                 "has_office_access": False,
                 "has_field_access": False,
                 "can_inspect_tasks": False,
-                "can_manage_project_planning_or_members": False,
                 "has_template_access": False,
                 "can_browse_templates": False,
                 "can_manage_template_library": False,
-                "module_permissions": [],
                 "management_rights": {
                     "people": False,
                     "all_projects": False,
@@ -167,10 +165,9 @@ class TestAutAc05LoginCookieAndBody:
                 "line_id": None,
                 "wechat_id": None,
                 "responsibilities": None,
-                "delegated_modules": [],
                 "can_create_project": False,
                 "has_project_access": False,
-                "is_external_collaborator": False,
+                "project_roles": [],
             }
 
             # AUT-R05: the login body is identical to ``me``'s.
@@ -290,11 +287,9 @@ class TestAutAc08CurrentUser:
             "has_office_access",
             "has_field_access",
             "can_inspect_tasks",
-            "can_manage_project_planning_or_members",
             "has_template_access",
             "can_browse_templates",
             "can_manage_template_library",
-            "module_permissions",
             "management_rights",
             "management_grants",
             "extension_1",
@@ -303,10 +298,9 @@ class TestAutAc08CurrentUser:
             "line_id",
             "wechat_id",
             "responsibilities",
-            "delegated_modules",
             "can_create_project",
             "has_project_access",
-            "is_external_collaborator",
+            "project_roles",
         }
         for account in (user, admin):
             account_client = make_client()

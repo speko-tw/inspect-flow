@@ -18,8 +18,20 @@ const roles = [
     ['全部專案', '我的任務', '我的專案', '範本', '人員與公司', '操作紀錄'],
     false,
   ],
-  ['demo-manager', 'DemoManager2026', '/overview', ['全部專案'], false],
-  ['demo-office', 'DemoOffice2026', '/projects', ['我的專案'], false],
+  [
+    'demo-manager',
+    'DemoManager2026',
+    '/overview',
+    ['全部專案', '我的專案'],
+    false,
+  ],
+  [
+    'demo-office',
+    'DemoOffice2026',
+    '/projects',
+    ['我的任務', '我的專案'],
+    false,
+  ],
   [
     'demo-field-a',
     'DemoFieldA2026',

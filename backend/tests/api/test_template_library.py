@@ -1,6 +1,7 @@
 """Template library HTTP contract (TPL-AC01/02/03/04/07/08/09/11)."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -14,9 +15,6 @@ from app.models import (
     AuditLog,
     Project,
     ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
     TemplateCategory,
     TemplateEvidenceRequirement,
     TemplateInspectionPoint,
@@ -25,9 +23,10 @@ from app.models import (
     TemplateNumericStandard,
     TemplateSystem,
     TemplateTextStandard,
-    UserModulePermission,
+    User,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import create_role
 
 
 @pytest.fixture
@@ -37,24 +36,8 @@ def clients(db_session, make_client):
     manager = create_root_user_with_company(db_session, "TPL-MANAGER")
     editor = create_root_user_with_company(db_session, "TPL-EDITOR")
     outsider = create_root_user_with_company(db_session, "TPL-OUTSIDER")
+    manager.can_manage_templates = True
     db_session.flush()
-    db_session.add_all(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="template.manage"
-            if user is manager
-            else "template.use",
-            source="manual",
-        )
-        for user in (manager, editor)
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=manager.id,
-            permission_code="template.use",
-            source="manual",
-        )
-    )
     project = Project(
         project_code="TPL-PROJECT",
         name="示範專案",
@@ -63,15 +46,16 @@ def clients(db_session, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    role = Role(
+    role = create_role(
+        None,
         name="Project manager",
-        created_by=admin.id,
-        updated_by=admin.id,
+        permission_codes=["project_inspection_item.edit"],
     )
-    role.permission_codes.append(
-        RolePermission(code="project_inspection_item.edit")
+    db_session.add_all(
+        [
+            project,
+        ]
     )
-    db_session.add_all([project, role])
     db_session.flush()
     member = ProjectMember(
         project_id=project.id,
@@ -79,7 +63,7 @@ def clients(db_session, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
+    member.role = role.id
     db_session.add(member)
     users = {
         "admin": admin,
@@ -1780,3 +1764,74 @@ def test_template_noop_overwrite_does_not_write_audit_event(
         .where(AuditLog.event_type == "template_item.updated")
     )
     assert count == 0
+
+
+def _same_second_categories(db_session, admin_id):
+    created_at = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+    ids = [UUID(int=100), UUID(int=200), UUID(int=300)]
+    db_session.add_all(
+        TemplateCategory(
+            id=category_id,
+            name=f"Same time {index}",
+            created_at=created_at,
+            updated_at=created_at,
+            created_by=admin_id,
+            updated_by=admin_id,
+        )
+        for index, category_id in enumerate(ids)
+    )
+    db_session.commit()
+    return created_at, ids
+
+
+def test_category_cursor_breaks_same_timestamp_ties_by_id(clients, db_session):
+    """API-AC12：以真實清單端點驗證游標以「時間＋UUID」排序；游標前插入
+    同秒資料，不得改變下一頁的起點。
+    """
+    admin = db_session.scalar(select(User).where(User.is_admin.is_(True)))
+    created_at, ids = _same_second_categories(db_session, admin.id)
+    client = clients["manager"]
+    first = client.get("/api/v1/template-categories", params={"limit": 2})
+    assert first.status_code == 200, first.text
+    assert [UUID(item["id"]) for item in first.json()["items"]] == ids[:2]
+    cursor = first.json()["next_cursor"]
+    assert cursor
+    db_session.add(
+        TemplateCategory(
+            id=UUID(int=150),
+            name="Inserted before cursor",
+            created_at=created_at,
+            updated_at=created_at,
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    db_session.commit()
+    second = client.get(
+        "/api/v1/template-categories", params={"limit": 2, "cursor": cursor}
+    )
+    assert second.status_code == 200
+    assert [UUID(item["id"]) for item in second.json()["items"]] == [ids[2]]
+    assert second.json()["next_cursor"] is None
+    invalid = client.get("/api/v1/template-categories?cursor=not-a-cursor")
+    assert invalid.status_code == 422
+
+
+def test_category_cursor_ignores_rows_removed_before_the_cursor(
+    clients, db_session
+):
+    """API-AC12：移除已讀範圍之前的資料，不得改變下一頁的起點。"""
+    admin = db_session.scalar(select(User).where(User.is_admin.is_(True)))
+    _created_at, ids = _same_second_categories(db_session, admin.id)
+    client = clients["manager"]
+    first = client.get("/api/v1/template-categories", params={"limit": 2})
+    cursor = first.json()["next_cursor"]
+    removed = db_session.get(TemplateCategory, ids[0])
+    db_session.delete(removed)
+    db_session.commit()
+    second = client.get(
+        "/api/v1/template-categories", params={"limit": 2, "cursor": cursor}
+    )
+    assert second.status_code == 200
+    assert [UUID(item["id"]) for item in second.json()["items"]] == [ids[2]]
+    assert second.json()["next_cursor"] is None

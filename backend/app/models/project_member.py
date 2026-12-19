@@ -1,83 +1,37 @@
-"""``ProjectMember`` model (DOM-R15, DOM-R25) plus its role-
-assignment subtable ``ProjectMemberRole``.
+"""``ProjectMember`` model (DOM-R15, DOM-R19, DOM-R25) plus the legacy
+role-assignment table ``ProjectMemberRole``.
 
 ``ProjectMember`` shares the common structure DOM-R15 lists for it
 (UUID primary key, ``created_at``/``updated_at``/``created_by``/
 ``updated_by`` via ``TimestampedBase``/``AuditMixin``, same as
-``Company``/``Role``): a ``Project``/``User`` pair, unique per
-DOM-R25, optionally holding any number of ``Role`` assignments.
+``Company``): a ``Project``/``User`` pair, unique per DOM-R25.
 
-A member may have zero roles (DOM-R36): there is no ``NOT NULL`` or
-minimum-count constraint tying a ``ProjectMember`` to any
-``ProjectMemberRole`` row -- an empty ``role_assignments`` collection
-is exactly as valid as a populated one, and DOM-R26's effective-
-permission union over zero rows is simply the empty set.
+P3（#1075）起每位成員在每個專案恰有一個固定角色，存在 ``role`` 欄
+（``viewer``／``inspector``／``engineer``／``manager``，DOM-R19）。
+``role`` 在資料庫允許為空，只因 #1083 的轉換程式要先讀舊角色資料再填
+入對應的固定角色；為空的成員不持有任何專案權限（沒有權限聯集可
+推導）。應用程式的寫入路徑一律帶角色，#1083 完成轉換後再收緊為
+``NOT NULL``。
 
-``ProjectMemberRole`` (the role-assignment table) is deliberately
-*not* combined with ``AuditMixin``, for the same reason
-``app/models/role.py``'s ``RolePermission`` is not: DOM-R15 only
-lists ``ProjectMember`` itself (not its child table) as sharing the
-common structure, and neither DOM-R25 nor DOM-R36 defines a
-"who/when" value for a single assignment row. It still gets
-``TimestampedBase`` (a UUID primary key plus ``created_at``/
-``updated_at``), matching DOM-AC18's inspector check that both
-tables carry a UUID primary key and created/updated timestamp
-columns, and the same "every table gets a UUID surrogate key"
-convention ``RolePermission`` follows.
-
-Removing either side of an assignment must remove the assignment
-itself, both per DOM-R36 (deleting a ``ProjectMember`` removes its
-role assignments) and per DOM-R21 (deleting a ``Role`` removes every
-``ProjectMember``'s assignment to it, without disturbing the member
-row itself or its other role assignments). Both are enforced by the
-database's own ``ON DELETE CASCADE`` on ``ProjectMemberRole``'s two
-foreign keys, not by the ORM. The ``role_assignments`` relationship
-below therefore sets ``passive_deletes="all"``, not plain ``True``:
-with plain ``True`` the ORM still skips the SELECT for an *unloaded*
-collection, but if the collection happens to already be loaded in
-the session, ``cascade="delete-orphan"`` would still make it emit a
-``DELETE FROM project_member_roles`` per row itself before the
-database's cascade ever runs -- ``passive_deletes="all"`` disables
-that regardless of load state, so a ``session.delete(member)`` never
-touches ``ProjectMemberRole`` rows either way (verified for both
-cases in ``tests/db/test_role_member.py``). The cascade tuple is
-correspondingly trimmed to ``"save-update, merge"``: with deletes
-fully handed to the database, keeping ``"delete, delete-orphan"``
-declared here would be both inert and misleading about which layer
-is actually responsible. ``"save-update"`` is what makes
-``member.role_assignments.append(...)`` still persist a new
-assignment on flush. No relationship connects ``Role`` to
-``ProjectMemberRole`` at all (see ``app/models/role.py``'s
-docstring) -- DOM-R21's cascade only needs the ``role_id`` foreign
-key's own ``ON DELETE CASCADE``, verified in
-``tests/db/test_role_member.py``.
+``ProjectMemberRole`` 是舊制多角色指派表，P3 起不參與授權，也沒有
+ORM 關聯；資料表保留，只供 #1083 轉換程式讀取後移除。
 """
 
 import uuid
-from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, validates
 from sqlalchemy.types import Uuid
 
 from app.db.base import TimestampedBase
 from app.models._audit import AuditMixin
-
-if TYPE_CHECKING:
-    # Only for the ``Mapped["Role"]`` forward reference below --
-    # importing ``app.models.role`` for real would be circular
-    # (``role.py`` does not import this module, but both are
-    # imported by ``app/models/__init__.py``, and this avoids
-    # depending on import order between the two).
-    from app.models.role import Role
+from app.project_roles import ROLE_KEYS
 
 
 class ProjectMember(AuditMixin, TimestampedBase):
-    """One ``User``'s participation in one ``Project`` (DOM-R25).
-    ``project_id``/``user_id`` are both required and unique as a
-    pair; a member's ``Role`` assignments live in
-    ``ProjectMemberRole`` (``role_assignments`` below), and may be
-    empty (DOM-R36).
+    """One ``User``'s participation in one ``Project`` (DOM-R25) with
+    exactly one fixed project role (DOM-R19). ``project_id``/``user_id``
+    are both required and unique as a pair.
     """
 
     __tablename__ = "project_members"
@@ -88,17 +42,26 @@ class ProjectMember(AuditMixin, TimestampedBase):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id"), nullable=False
     )
-
-    role_assignments: Mapped[list["ProjectMemberRole"]] = relationship(
-        back_populates="member",
-        cascade="save-update, merge",
-        passive_deletes="all",
-    )
+    # DOM-R19：固定四角色之一；空值只存在於 #1083 轉換前的舊資料。
+    role: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     __table_args__ = (
         # DOM-R25: one membership row per (project, user) pair.
         UniqueConstraint("project_id", "user_id"),
+        CheckConstraint(
+            "role IS NULL OR role IN "
+            "('viewer', 'inspector', 'engineer', 'manager')",
+            name="role",
+        ),
     )
+
+    @validates("role")
+    def _validate_role(self, key: str, value: str | None) -> str | None:
+        if value is not None and value not in ROLE_KEYS:
+            raise ValueError(
+                f"ProjectMember.role must be one of {sorted(ROLE_KEYS)}"
+            )
+        return value
 
 
 class ProjectMemberRole(TimestampedBase):
@@ -121,15 +84,6 @@ class ProjectMemberRole(TimestampedBase):
         ForeignKey("roles.id", ondelete="CASCADE"),
         nullable=False,
     )
-
-    member: Mapped["ProjectMember"] = relationship(
-        back_populates="role_assignments"
-    )
-    # No back-reference on ``Role`` (see ``app/models/role.py``'s
-    # docstring): nothing here needs to walk from a ``Role`` to its
-    # assignments through the ORM, only through DOM-R23's influence-
-    # range query (plan.md T5), which reads this table directly.
-    role: Mapped["Role"] = relationship()
 
     __table_args__ = (
         # DOM-R25: no duplicate role assignment on the same member.

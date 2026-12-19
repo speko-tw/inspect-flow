@@ -236,7 +236,7 @@ try {
     `${base}/projects/${result.projects.B}/inspection-items/templates`,
   )
   await page.getByRole('heading', { name: '套用範本到專案' }).waitFor()
-  // 外部協作只能唯讀瀏覽：先選到系統，再確認沒有套用入口並說明原因。
+  // 專案查閱人員只能唯讀瀏覽：先選到系統，再確認沒有套用入口並說明原因。
   await selectElectricalSystem()
   await page.getByText('你沒有修改此專案查核項目的權限。').waitFor()
   assert.equal(
@@ -256,8 +256,12 @@ try {
   assert.equal(deniedApply.status, 403)
 
   await signIn('demo-field-b', 'DemoFieldB2026')
-  const noTemplateAccess = await api('/template-categories')
-  assert.equal(noTemplateAccess.status, 403)
+  // TPL-R09：任一專案成員可讀範本庫，但不能寫入。
+  assert.equal((await api('/template-categories')).status, 200)
+  assert.equal(
+    (await api('/template-categories', 'POST', { name: '不該建立' })).status,
+    403,
+  )
 
   // IP-AC23～26：真 API 保留草稿，UI 停用、過濾與恢復，兩種外觀留證。
   await signIn('admin', 'DemoAdmin2026')
@@ -758,7 +762,7 @@ try {
     duplicate: 'real API returned 409 without partial writes',
     saveConflict: 'real API conflict visible in the Admin UI',
     external: 'library readable; template write and project apply denied',
-    noTemplateModule: 'template library API returned 403',
+    memberRead: 'any project member can read the library; writes denied',
   }, null, 2) + '\n')
 } catch (error) {
   await writeFile(

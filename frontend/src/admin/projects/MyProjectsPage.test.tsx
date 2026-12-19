@@ -8,6 +8,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import {
   createProject,
   listCompanyRoles,
+  searchManagerCandidates,
   listMyProjects,
   type MyProject,
   type Project,
@@ -20,7 +21,9 @@ vi.mock('./api', () => ({
   DEFAULT_COMPANY_ROLE: 'contractor',
   hasDuplicateCodeWarning: vi.fn(() => false),
   listCompanyRoles: vi.fn(),
+  searchManagerCandidates: vi.fn(),
   listMyProjects: vi.fn(),
+  personLabel: (person: { username: string }) => person.username,
 }))
 
 const PROJECT: MyProject = {
@@ -31,7 +34,8 @@ const PROJECT: MyProject = {
   site_location: '示範地點',
   planned_start_date: null,
   planned_completion_date: null,
-  role_names: ['現場工程師'],
+  role_id: 'inspector',
+  role_name: '專案查核人員',
   has_office_access: true,
   can_apply_templates: true,
 }
@@ -77,6 +81,17 @@ function renderCreateFlow(canCreateProject: boolean) {
 beforeEach(() => {
   vi.mocked(listMyProjects).mockReset()
   vi.mocked(listCompanyRoles).mockResolvedValue([])
+  vi.mocked(searchManagerCandidates).mockResolvedValue({
+    items: [
+      {
+        id: 'user-1',
+        username: 'demo',
+        name_zh: '示範使用者',
+        company_name: null,
+      },
+    ],
+    hasMore: false,
+  })
   vi.mocked(createProject).mockReset()
 })
 

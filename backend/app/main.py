@@ -40,7 +40,6 @@ from app.api.v1.report_preview import router as report_preview_router
 from app.api.v1.report_records import router as report_records_router
 from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_follow_ups import router as result_follow_ups_router
-from app.api.v1.roles import router as roles_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
     category_router,
@@ -51,16 +50,15 @@ from app.api.v1.template_suggestions import (
     router as template_suggestions_router,
 )
 from app.api.v1.users import (
+    access_router,
+    management_rights_router,
+    participating_projects_router,
+)
+from app.api.v1.users import (
     admin_lifecycle_router as admin_user_lifecycle_router,
 )
 from app.api.v1.users import (
     admin_router as admin_users_router,
-)
-from app.api.v1.users import (
-    management_rights_router,
-    module_delegate_router,
-    module_permission_router,
-    participating_projects_router,
 )
 from app.api.v1.users import (
     router as users_router,
@@ -135,15 +133,13 @@ def create_app() -> FastAPI:
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
     app.include_router(evidence_read_router, prefix="/api/v1")
-    app.include_router(roles_router, prefix="/api/v1")
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_user_lifecycle_router, prefix="/api/v1")
     app.include_router(management_rights_router, prefix="/api/v1")
     app.include_router(participating_projects_router, prefix="/api/v1")
     app.include_router(admin_users_router, prefix="/api/v1")
-    app.include_router(module_delegate_router, prefix="/api/v1")
-    app.include_router(module_permission_router, prefix="/api/v1")
+    app.include_router(access_router, prefix="/api/v1")
     app.include_router(companies_router, prefix="/api/v1")
     app.include_router(company_vendor_router, prefix="/api/v1")
     app.include_router(category_router, prefix="/api/v1")

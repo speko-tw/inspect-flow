@@ -1,44 +1,18 @@
-"""Permission code registry (DOM-R35).
+"""Fixed-role permission code registry (DOM-R35, DOM-R19, DOM-R26).
 
-``Role``/``RolePermission`` (``app/models/role.py``) must not be
-able to store a permission code no feature spec has ever registered
--- but the registry itself is not a database table (DOM-R35): it is
-kept in code, the same pattern ``app/api/errors.py``'s ``ErrorCode``
-uses for KD-15's error codes (code paired with a human-readable
-description, via the shared ``DescribedStrEnum`` base).
+P3 起授權只有四個固定專案角色（專案查閱人員、專案查核人員、專案工程師、
+專案經理），沒有自訂角色，也沒有模組權限。權限代碼因此退化為「動作名稱
+對應最低角色」的單一登記表：``permission_codes.json`` 每個代碼都標
+``min_role``，角色逐層包含（DOM-R19），由
+``app/project_roles.py`` 展開成每個角色的代碼集合。權限判斷只讀這一份
+登記表，端點、``/auth/me`` 與 Service 不各自重算（DOM-R59、AUT-R51）。
 
-The registry contains only codes registered by frozen feature
-specifications. `domain-model` registers
-``project_member.manage`` for managing project members and their
-roles; `template-system` registers
-``project_inspection_item.edit`` for editing a project's inspection
-items.
+``is_permission_code_registered`` 仍是 ``app/models/role.py`` 舊制
+``RolePermission`` 寫入前的檢查；舊 Role 資料表只為 P3 轉換（#1083）
+保留，不再參與授權。
 
-``is_permission_code_registered`` is the single query function
-``app/models/role.py``'s ``RolePermission._check_code`` calls before
-storing any code (DOM-R31's "one check per column, run before every
-write" rule) -- so no write path can store an unregistered code any
-more than it can store an over-length one.
-
-Testing DOM-R35's registered/unregistered behavior also uses
-test-only codes. An ``Enum``'s member set is fixed at class-definition
-time -- Python has no supported way to add a member to an existing
-``Enum`` subclass afterwards. Both query functions below therefore
-read ``_active_registry``, a module-level reference that always points
-at ``PermissionCode`` in production;
-``tests/conftest.py``'s ``registered_permission_codes`` fixture is
-the only thing that ever reassigns it, swapping in a throwaway
-``DescribedStrEnum`` subclass for the duration of one test -- the
-same "test-only enum standing in for the real one" pattern
-``tests/contract/test_error_envelope.py``'s ``SupersetCode``/
-``SwappedCode`` use for ``ErrorCode`` (API-AC10b). That fixture lives
-at the top of ``backend/tests/`` rather than under ``tests/db/``
-alone so the future T5 (``services/test_permissions.py``) and T7
-(``services/test_roles.py``) tasks (plan.md) can reuse it without
-duplicating the test enum.
-
-權限目錄由前後端共用，讓權限中繼資料只有一份來源。DOM-R30 的格式與長度檢查，
-仍由 ``app/models/role.py`` 的 ``RolePermission`` 負責。
+``_active_registry`` 供測試暫時替換登記表（Enum 成員無法事後新增）；
+production 一律指向 ``PermissionCode``。
 """
 
 import json
@@ -58,11 +32,14 @@ class _PermissionCodeRegistry(Protocol):
 
 @dataclass(frozen=True)
 class PermissionDefinition:
-    """Metadata required to validate and route one permission code."""
+    """Metadata required to validate and route one permission code.
+
+    ``min_role`` 是能做這個動作的最低固定專案角色（DOM-R19 逐層包含）。
+    """
 
     scope: str
     module: str
-    external_allowed: bool = False
+    min_role: str = "manager"
 
 
 _permission_catalog = json.loads(
@@ -90,23 +67,23 @@ else:
 # reassigns this, and only for the duration of one test.
 _active_registry: _PermissionCodeRegistry = PermissionCode
 
-MODULES = frozenset({"project", "inspection", "template"})
+MODULES = frozenset({"project", "inspection", "template", "report"})
 
-# Every production permission has explicit scope, owning module, and
-# external-collaborator eligibility. Test-only registry entries use the
+# Every production permission has explicit scope, owning module and the
+# minimum fixed role that holds it. Test-only registry entries use the
 # conservative fallback below.
 PERMISSION_DEFINITIONS = {
     item["code"]: PermissionDefinition(
         scope=item["scope"],
         module=item["module"],
-        external_allowed=item["external_allowed"],
+        min_role=item["min_role"],
     )
     for item in _permission_catalog
 }
 
 
 def permission_code_scope(code: str) -> str | None:
-    """Return the registered code scope: ``module`` or ``project``."""
+    """Return the registered code scope (always ``project`` in P3)."""
     if not is_permission_code_registered(code):
         return None
     definition = PERMISSION_DEFINITIONS.get(code)
@@ -123,15 +100,6 @@ def permission_code_module(code: str) -> str | None:
     return code.split(".", 1)[0]
 
 
-def permission_code_external_allowed(code: str) -> bool:
-    definition = PERMISSION_DEFINITIONS.get(code)
-    return bool(
-        definition
-        and is_permission_code_registered(code)
-        and definition.external_allowed
-    )
-
-
 def is_permission_code_registered(code: str) -> bool:
     """DOM-R35: whether ``code`` is currently registered in
     whichever registry is active (``PermissionCode`` in production).
@@ -146,3 +114,11 @@ def permission_code_descriptions() -> dict[str, str]:
     ``app.api.errors.build_error_code_descriptions``.
     """
     return {member.value: member.description for member in _active_registry}
+
+
+def permission_code_min_role(code: str) -> str | None:
+    """Return the lowest fixed project role holding ``code`` (DOM-R19)."""
+    if not is_permission_code_registered(code):
+        return None
+    definition = PERMISSION_DEFINITIONS.get(code)
+    return definition.min_role if definition else None

@@ -81,20 +81,29 @@ def _read_access(
         if field:
             raise _not_found()
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    # FEV-AC13：未開通模組的 U7 仍回 403，與專案隱藏規則分開。
-    if (
-        not access.is_admin
-        and "inspection.use" not in access.module_permissions
-    ):
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     # FEV-R09：DRAFT 只對現場隱藏；內業仍依 evidence.read。
     if task.status == "DRAFT" and (field or not office):
         raise _not_found()
     return task, office
 
 
+def _can_read_history(db: Session, user: User, task: InspectionTask) -> bool:
+    """FEV-R12：已作廢、已刪除照片與圖層歷程限專案查核人員以上。"""
+    access = calculate_effective_access(
+        db, user_id=user.id, project_id=task.project_id
+    )
+    return access.is_admin or "evidence.read_history" in (
+        access.project_permissions
+    )
+
+
 def _photo(
-    db: Session, task: InspectionTask, photo_id: UUID, *, office: bool
+    db: Session,
+    task: InspectionTask,
+    photo_id: UUID,
+    *,
+    office: bool,
+    user: User | None = None,
 ) -> Evidence:
     photo = db.scalar(
         select(Evidence).where(
@@ -103,9 +112,16 @@ def _photo(
             Evidence.project_id == task.project_id,
         )
     )
+    invalid = photo is not None and (
+        photo.deleted_at is not None or photo.voided_at is not None
+    )
+    # 現場層一律看不到失效照片；內業層限能讀歷程者（FEV-R12）。
     if photo is None or (
-        not office
-        and (photo.deleted_at is not None or photo.voided_at is not None)
+        invalid
+        and (
+            not office
+            or (user is not None and not _can_read_history(db, user, task))
+        )
     ):
         raise _not_found()
     return photo
@@ -156,8 +172,13 @@ def get_office_photos(
     db: Session = _db,
     user: User = _login,
 ) -> dict:
-    """FEV-R11、R13：內業可查作廢、軟刪除與兩版追溯資料。"""
+    """FEV-R11、R13：目前有效照片專案查閱人員以上可讀；作廢、軟刪除
+    與兩版追溯資料限專案查核人員以上（FEV-R12）。
+    """
     task, _ = _read_access(db, task_id, user)
+    history = _can_read_history(db, user, task)
+    if not history and (voided or deleted):
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     return list_photos(
         db,
         task,
@@ -168,6 +189,7 @@ def get_office_photos(
         item_id=item_id,
         voided=voided,
         deleted=deleted,
+        include_history=history,
     )
 
 
@@ -185,12 +207,27 @@ def get_photo_detail(
 ) -> dict:
     """FEV-R24：一般專案讀取權即可查本照片完整圖層歷程。"""
     task, _ = _read_access(db, task_id, user)
+    history = _can_read_history(db, user, task)
     photo = _photo(db, task, photo_id, office=True)
+    if not history and (
+        photo.deleted_at is not None or photo.voided_at is not None
+    ):
+        raise _not_found()
     data = serialize_photos(
         db, [photo], user_id=user.id, office=True, task=task
     )[0]
-    data["layer_history"] = layer_history(
-        db, task, photo, cursor=layer_history_cursor, limit=layer_history_limit
+    # 專案查閱人員可讀目前有效照片，但不因此取得圖層修改歷程
+    # （FEV-R24）。
+    data["layer_history"] = (
+        layer_history(
+            db,
+            task,
+            photo,
+            cursor=layer_history_cursor,
+            limit=layer_history_limit,
+        )
+        if history
+        else {"items": [], "next_cursor": None}
     )
     return data
 
@@ -235,7 +272,7 @@ def _prepare_image(
     settings: StorageSettings,
 ) -> _PreparedImage:
     task, office = _read_access(db, task_id, user, variant=variant)
-    _photo(db, task, photo_id, office=office)
+    _photo(db, task, photo_id, office=office, user=user)
     storage = LocalStorage(settings.root)
     for attempt in range(2):
         version = db.scalar(

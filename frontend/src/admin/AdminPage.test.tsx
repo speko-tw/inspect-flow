@@ -82,15 +82,12 @@ const currentUser: CurrentUser = {
   management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
   has_template_access: true,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: true,
   has_project_access: true,
-  is_external_collaborator: false,
   extension_1: null,
   extension_2: null,
   mobile: null,
@@ -112,11 +109,8 @@ function renderAdmin(
       | 'has_template_access'
       | 'can_browse_templates'
       | 'can_manage_template_library'
-      | 'is_external_collaborator'
       | 'has_project_access'
       | 'can_create_project'
-      | 'delegated_modules'
-      | 'module_permissions'
       | 'management_rights'
     >
   > = {},
@@ -157,7 +151,6 @@ function TestNavigation() {
       <output data-testid="pathname">{location.pathname}</output>
       <output data-testid="search">{location.search}</output>
       <Link to="/companies">測試 SPA 管理頁導覽</Link>
-      <Link to="/roles">測試 SPA 離開管理頁</Link>
       <button onClick={() => navigate(-1)} type="button">
         測試瀏覽器上一頁
       </button>
@@ -281,10 +274,10 @@ function managementFetch({
         return Response.json({
           items: [
             {
-              id: 'project-reader',
+              id: 'viewer',
               name: '專案查閱人員',
-              permission_codes: ['project.read'],
-              is_external_allowed: true,
+              role_key: 'viewer',
+              description: '看進度、查核計畫與成員名冊。',
             },
           ],
           next_cursor: null,
@@ -303,7 +296,7 @@ function managementFetch({
         }
         const body = JSON.parse(String(init?.body)) as {
           user_id: string
-          role_ids: string[]
+          role_id: string
         }
         return Response.json(body)
       }
@@ -328,31 +321,6 @@ function managementFetch({
           ],
           next_cursor: null,
         })
-      }
-      if (parsed.pathname === '/api/v1/roles' && method === 'GET') {
-        return Response.json({
-          items: [
-            {
-              id: 'office-role',
-              name: '專案工程師',
-              permission_codes: ['project_member.manage'],
-              user_count: 0,
-              inactive_user_count: 0,
-              project_count: 0,
-              created_at: '',
-              updated_at: '',
-              is_assignable: true,
-              is_external_allowed: false,
-            },
-          ],
-          next_cursor: null,
-        })
-      }
-      if (
-        parsed.pathname === '/api/v1/roles/creator-role' &&
-        method === 'GET'
-      ) {
-        return Response.json({ role_id: 'office-role' })
       }
       if (
         /\/projects\/project-demo-1\/inspection-items$/.test(
@@ -618,11 +586,13 @@ function managementFetch({
         return Response.json({
           user_id: 'user-1',
           username: 'anna.deng',
-          is_external_collaborator: false,
-          account_expires_on: null,
-          account_expired: false,
-          permission_codes: [],
-          delegated_modules: [],
+          management_rights: {
+            people: false,
+            all_projects: false,
+            templates: false,
+          },
+          is_admin: false,
+          manager_project_count: 0,
           project_memberships: [],
           tasks: [],
         })
@@ -709,7 +679,7 @@ describe('管理表單未儲存導覽防護', () => {
     {
       label: '公司',
       path: '/companies/new',
-      entries: ['/accounts', '/companies/new', '/roles'],
+      entries: ['/accounts', '/companies/new', '/accounts/new'],
       input: '公司名稱',
       value: '未儲存公司',
     },
@@ -757,7 +727,7 @@ describe('管理表單未儲存導覽防護', () => {
       }),
     )
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
-    const nextHeading = item.label === '人員' ? '人員與公司' : '專案角色'
+    const nextHeading = item.label === '人員' ? '人員與公司' : '新增人員'
     expect(
       await screen.findByRole('heading', { name: nextHeading }),
     ).toBeInTheDocument()
@@ -813,7 +783,7 @@ describe('admin user and company pages', () => {
       within(peopleNav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['人員', '公司', '專案角色'])
+    ).toEqual(['人員', '公司'])
     expect(
       within(peopleNav).getByRole('link', { name: '人員' }),
     ).toHaveAttribute('href', '/accounts?q=anna&is_active=true')
@@ -823,9 +793,6 @@ describe('admin user and company pages', () => {
     expect(
       within(peopleNav).getByRole('link', { name: '公司' }),
     ).not.toHaveAttribute('aria-current')
-    expect(
-      within(peopleNav).getByRole('link', { name: '專案角色' }),
-    ).toHaveAttribute('href', '/roles')
     expect(within(nav).queryByRole('link', { name: '設定' })).toBeNull()
 
     fireEvent.click(await screen.findByRole('link', { name: '鄧安娜' }))
@@ -837,7 +804,7 @@ describe('admin user and company pages', () => {
     )
   })
 
-  // 區段頁籤要出現在人員、公司、專案角色三頁（含詳情與新增），
+  // 區段頁籤要出現在人員、公司兩頁（含詳情與新增），
   // 且只有所屬區段是目前頁籤；曾只有人員頁有，進到另兩頁就回不去。
   it.each([
     ['/accounts', '人員'],
@@ -845,10 +812,8 @@ describe('admin user and company pages', () => {
     ['/companies', '公司'],
     ['/companies/new', '公司'],
     ['/companies/company-1', '公司'],
-    ['/roles', '專案角色'],
-    ['/roles/new', '專案角色'],
   ])(
-    'Admin 在 %s 看得到三個區段頁籤，目前頁籤是 %s',
+    'Admin 在 %s 看得到兩個區段頁籤，目前頁籤是 %s',
     async (path, current) => {
       managementFetch()
       renderAdmin(path)
@@ -857,11 +822,7 @@ describe('admin user and company pages', () => {
         name: '人員與公司管理',
       })
       const links = within(tabs).getAllByRole('link')
-      expect(links.map((link) => link.textContent)).toEqual([
-        '人員',
-        '公司',
-        '專案角色',
-      ])
+      expect(links.map((link) => link.textContent)).toEqual(['人員', '公司'])
       for (const link of links)
         if (link.textContent === current)
           expect(link).toHaveAttribute('aria-current', 'page')
@@ -869,7 +830,7 @@ describe('admin user and company pages', () => {
     },
   )
 
-  it('Admin 能用區段頁籤在人員、公司、專案角色之間來回切換', async () => {
+  it('Admin 能用區段頁籤在人員、公司之間來回切換', async () => {
     managementFetch()
     renderAdmin('/companies')
 
@@ -887,7 +848,6 @@ describe('admin user and company pages', () => {
         ).getByRole('link', { name }),
       ).toHaveAttribute('aria-current', 'page')
     }
-    await open('專案角色', '/roles')
     await open('人員', '/accounts')
     await open('公司', '/companies')
   })
@@ -1988,8 +1948,6 @@ describe('admin user and company pages', () => {
     )
     expect(JSON.parse(String(restoreRequest?.[1]?.body))).toEqual({
       restore: {
-        permission_codes: [],
-        delegated_modules: [],
         project_ids: [],
         task_ids: [],
       },
@@ -2058,7 +2016,7 @@ describe('admin user and company pages', () => {
     )
   })
 
-  it.each(['/accounts', '/accounts/user-1', '/companies', '/roles', '/logs'])(
+  it.each(['/accounts', '/accounts/user-1', '/companies', '/logs'])(
     'denies non-admin access to protected route %s',
     (path) => {
       managementFetch()
@@ -2177,7 +2135,6 @@ describe('admin user and company pages', () => {
     const fetchMock = managementFetch()
     renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
       can_manage_template_library: true,
-      module_permissions: ['template.manage'],
     })
 
     expect(
@@ -2272,7 +2229,6 @@ describe('admin user and company pages', () => {
       can_inspect_tasks: false,
       can_manage_template_library: true,
       can_browse_templates: true,
-      module_permissions: ['template.manage'],
     })
 
     expect(await screen.findByText('DEMO-001｜示範工程')).toBeVisible()
@@ -2298,7 +2254,6 @@ describe('admin user and company pages', () => {
       has_template_access: true,
       can_browse_templates: true,
       can_manage_template_library: true,
-      module_permissions: ['template.manage'],
     }
     render(
       <DataMemoryRouter
@@ -2370,7 +2325,6 @@ describe('admin user and company pages', () => {
       has_template_access: false,
       can_browse_templates: true,
       can_manage_template_library: false,
-      is_external_collaborator: true,
     })
 
     expect(screen.getByRole('heading', { name: '無權限' })).toBeInTheDocument()
@@ -2458,7 +2412,11 @@ describe('admin user and company pages', () => {
         can_manage_template_library: false,
         has_project_access: true,
         can_create_project: false,
-        module_permissions: ['all_project_progress.read'],
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: false,
+        },
       })
 
       await screen.findByRole('link', { name: '全部專案' })
@@ -2564,7 +2522,6 @@ describe('admin user and company pages', () => {
           all_projects: false,
           templates: false,
         },
-        delegated_modules: ['template.manage'],
       })
       const navElement = nav()
       expect(
@@ -2598,7 +2555,6 @@ describe('admin user and company pages', () => {
           all_projects: false,
           templates: false,
         },
-        delegated_modules: ['template.manage'],
       })
       expect(
         await screen.findByRole('heading', { name: '無權限' }),
@@ -2994,7 +2950,7 @@ describe('management error messages', () => {
     ['user.builtin_protected', '內建 admin 帳號不可修改或停用。'],
     ['user.last_admin', '系統至少要保留一位啟用中的系統管理員。'],
     ['user.external_managed', '此帳號的基本資料由外部來源管理。'],
-    ['user.external_not_qualified', '外部協作人員不可指派系統管理員權限。'],
+    ['user.reactivation_requires_admin', '此人具有管理權，請洽系統管理員恢復'],
     ['company.inactive', '不能把帳號連結到已停用的公司。'],
     ['user.username_conflict', '帳號名稱已被使用。'],
     ['user.email_conflict', '電子郵件已被使用。'],
@@ -3118,33 +3074,6 @@ it('ADM-AC56：直接開新增人員有單一 h1，重新進頁清空草稿', as
   )
   expect(screen.getByTestId('pathname')).toHaveTextContent('/accounts/new')
 })
-
-it.each([{ delegated_modules: [] }, { delegated_modules: ['project'] }])(
-  'ADM-AC56：沒有 people grant 的人員直接開新增網址被拒絕：%j',
-  async ({ delegated_modules }) => {
-    const fetchMock = managementFetch()
-    renderAdmin('/accounts/new', false, { delegated_modules })
-    expect(
-      await screen.findByRole('heading', { name: '無權限' }),
-    ).toBeVisible()
-    expect(screen.getByText('你沒有新增人員的權限。')).toBeVisible()
-    expect(screen.queryByText(/如需使用，請洽系統管理員/)).toBeNull()
-    expect(screen.queryByRole('textbox', { name: '帳號名稱' })).toBeNull()
-    expect(
-      fetchMock.mock.calls.some(([url]) =>
-        /\/(companies|roles|permission-bundles|projects)(?:[/?]|$)/.test(
-          String(url),
-        ),
-      ),
-    ).toBe(false)
-    expect(screen.getByTestId('pathname')).toHaveTextContent('/accounts/new')
-    expect(
-      fetchMock.mock.calls.some(([url]) =>
-        /\/users\/new(?:[/?]|$)/.test(String(url)),
-      ),
-    ).toBe(false)
-  },
-)
 
 it('ADM-AC56：新增頁選項載入 403 顯示無權限', async () => {
   const fetchMock = managementFetch()
@@ -3277,7 +3206,7 @@ it('專案加入 403 後可重試，保留同一人員與一次性密碼', async
     target: { value: 'project-demo-1' },
   })
   fireEvent.click(
-    await within(join).findByRole('checkbox', { name: /專案查閱人員/ }),
+    await within(join).findByRole('radio', { name: /專案查閱人員/ }),
   )
   fireEvent.click(within(join).getByRole('button', { name: '加入專案' }))
   expect(await within(join).findByRole('alert')).toBeVisible()
@@ -3285,7 +3214,7 @@ it('專案加入 403 後可重試，保留同一人員與一次性密碼', async
     'retry-once-password',
   )
   expect(
-    within(join).getByRole('checkbox', { name: /專案查閱人員/ }),
+    within(join).getByRole('radio', { name: /專案查閱人員/ }),
   ).toBeChecked()
 
   fireEvent.click(within(join).getByRole('button', { name: '加入專案' }))
@@ -3307,7 +3236,7 @@ it('專案加入 403 後可重試，保留同一人員與一次性密碼', async
   expect(joins).toHaveLength(2)
   expect(JSON.parse(String(joins[0][1]?.body))).toMatchObject({
     user_id: 'retry-person',
-    role_ids: ['project-reader'],
+    role_id: 'viewer',
   })
   expect(JSON.parse(String(joins[1][1]?.body))).toEqual(
     JSON.parse(String(joins[0][1]?.body)),

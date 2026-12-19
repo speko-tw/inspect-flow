@@ -124,7 +124,6 @@ export function PeopleCreateForm({
       location: null,
       employee_no: null,
       mobile: values.mobile.trim() || null,
-      is_external_collaborator: false,
     }
     try {
       onCreated(await createUser(input))

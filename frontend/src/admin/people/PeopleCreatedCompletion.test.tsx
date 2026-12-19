@@ -19,10 +19,10 @@ const project = {
 
 const roles = [
   {
-    id: 'role-1',
+    id: 'viewer',
     name: '專案查閱人員',
-    permission_codes: ['project.read'],
-    is_external_allowed: true,
+    role_key: 'viewer',
+    description: '看進度、查核計畫與成員名冊。',
   },
 ]
 
@@ -42,7 +42,7 @@ function renderCompletion({
         value={{
           user: currentUserFixture({
             is_admin: isAdmin,
-            can_manage_project_planning_or_members: canManageProject,
+            project_roles: canManageProject ? ['manager'] : [],
             management_rights: {
               people: true,
               all_projects: false,
@@ -132,7 +132,7 @@ describe('PeopleCreatedCompletion', () => {
             id: 'member-1',
             user_id: created.id,
             username: created.username,
-            role_ids: ['role-1'],
+            role_id: 'viewer',
           })
         return Response.json(
           { error: { code: 'resource.not_found' } },
@@ -145,9 +145,7 @@ describe('PeopleCreatedCompletion', () => {
     fireEvent.change(await screen.findByLabelText('專案'), {
       target: { value: project.id },
     })
-    fireEvent.click(
-      await screen.findByRole('checkbox', { name: '專案查閱人員' }),
-    )
+    fireEvent.click(await screen.findByRole('radio', { name: '專案查閱人員' }))
     fireEvent.click(screen.getByRole('button', { name: '加入專案' }))
 
     expect(await screen.findByText('已加入「示範專案」。')).toBeVisible()
@@ -155,7 +153,7 @@ describe('PeopleCreatedCompletion', () => {
     expect(calls).toContainEqual({
       path: '/api/v1/projects/project-1/members',
       method: 'POST',
-      body: { user_id: created.id, role_ids: ['role-1'] },
+      body: { user_id: created.id, role_id: 'viewer' },
     })
     expect(calls.some((call) => call.path === '/api/v1/me/projects')).toBe(
       false,

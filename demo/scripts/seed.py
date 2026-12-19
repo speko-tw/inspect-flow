@@ -152,18 +152,10 @@ def build_template_points(spec: list[dict]) -> list[dict]:
     return points
 
 
-def get_role_id(api: Api, name: str) -> str:
-    roles = api.call("GET", "/roles")
-    for role in roles["items"]:
-        if role["name"] == name:
-            return role["id"]
-    raise RuntimeError(f"預建角色不存在：{name}")
-
-
 def create_accounts(
     base: str, admin: Api, company_id: str, data: dict
 ) -> tuple[dict, dict]:
-    """建立虛構帳號並依兩層模型設定模組權限與委派。"""
+    """建立虛構帳號；管理權（人員／跨專案／範本）由 Admin 授予。"""
     users = {}
     sessions = {}
     for account in data["accounts"]:
@@ -174,8 +166,7 @@ def create_accounts(
                 "username": account["username"],
                 "email": account["email"],
                 "name_zh": account["name"],
-                "company_id": (None if account["external"] else company_id),
-                "is_external_collaborator": account["external"],
+                "company_id": company_id,
             },
         )
         user_id = created["id"]
@@ -186,16 +177,6 @@ def create_accounts(
             created["temporary_password"],
             account["password"],
         )
-        for code in account["permissions"]:
-            admin.call(
-                "PUT",
-                f"/users/{user_id}/module-permissions/{code}",
-            )
-        for module in account["delegated_modules"]:
-            admin.call(
-                "PUT",
-                f"/users/{user_id}/module-delegations/{module}",
-            )
         rights = account.get("management_rights")
         if rights:
             admin.call(
@@ -269,7 +250,6 @@ def create_deleted_people(
             "line_id",
             "wechat_id",
             "responsibilities",
-            "account_expires_on",
         )
         # 遮罩姓名由上方獨立比對；不可同時要求它為 None。
         if (
@@ -301,8 +281,8 @@ def create_deleted_people(
         prior, current = history_before[0], history_after[0]
         if (
             current["id"] != prior["id"]
-            or current["role_ids"] != prior["role_ids"]
-            or current["role_names"] != prior["role_names"]
+            or current["role_id"] != prior["role_id"]
+            or current["role_name"] != prior["role_name"]
             or current["name_zh"] != deleted["display_name"]
             or person["name"] in json.dumps(current, ensure_ascii=False)
         ):
@@ -693,16 +673,14 @@ def seed(base: str, code: str) -> dict:
                 "email": person["username"] + "@example.com",
                 "name_zh": person["name"],
                 "company_id": company["id"],
-                "is_external_collaborator": False,
             },
         )
         users[person["key"]] = created["id"]
     account_names = {}
     for account in data["accounts"]:
         account_names[account["key"]] = account["name"]
-    role_ids = {}
-    for key, name in data["roles"].items():
-        role_ids[key] = get_role_id(admin, name)
+    # 專案角色是四個固定角色（DOM-R19），種子資料直接寫角色鍵。
+    role_ids = dict(data["roles"])
     template_ids = create_templates(admin, data["templates"])
     projects = {}
     tasks = {}
@@ -710,7 +688,9 @@ def seed(base: str, code: str) -> dict:
     project_items = {}
     for project in data["projects"]:
         office = sessions["office"]
-        created = office.call(
+        # 建立專案需要跨專案管理權或 Admin；示範由 Admin 建立並指定
+        # demo-office 為專案經理（DOM-R65）。
+        created = admin.call(
             "POST",
             "/projects",
             {
@@ -718,18 +698,19 @@ def seed(base: str, code: str) -> dict:
                 "name": project["name"],
                 "client_name": project["client"],
                 "site_location": project["location"],
+                # DOM-R65：新專案必須同時指定專案經理。
+                "manager_user_id": users["office"],
             },
         )
         project_id = created["id"]
         projects[project["key"]] = project_id
-        # DOM-R65 讓建立者在同一交易自動取得預建角色。
         for user_key, role_key in project["members"]:
             office.call(
                 "POST",
                 f"/projects/{project_id}/members",
                 {
                     "user_id": users[user_key],
-                    "role_ids": [role_ids[role_key]],
+                    "role_id": role_ids[role_key],
                 },
             )
         for person in deleted_people:
@@ -739,7 +720,7 @@ def seed(base: str, code: str) -> dict:
                     f"/projects/{project_id}/members",
                     {
                         "user_id": users[person["key"]],
-                        "role_ids": [role_ids[person["role_key"]]],
+                        "role_id": role_ids[person["role_key"]],
                     },
                 )
         if project.get("inspection_items"):

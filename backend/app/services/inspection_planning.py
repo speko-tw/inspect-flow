@@ -185,7 +185,7 @@ def _require_permission(
 def project_permissions_for(
     session: Session, project_id: uuid.UUID
 ) -> frozenset[str]:
-    """依 AUT-R19 回傳 Admin 全權限或查核模組可使用的專案權限。"""
+    """依 AUT-R19 回傳 Admin 全權限或固定角色持有的專案權限。"""
     operator = get_current_operator(session)
     access = calculate_effective_access(
         session, user_id=operator.id, project_id=project_id
@@ -196,9 +196,6 @@ def project_permissions_for(
             for code in PermissionCode
             if permission_code_scope(code.value) == "project"
         )
-    # 依 AUT-R19，inspection.use 是查核專案內動作的總開關。
-    if "inspection.use" not in access.module_permissions:
-        return frozenset()
     return access.project_permissions
 
 
@@ -507,7 +504,6 @@ def _validate_assignee(
         or not access.is_active
         or access.is_admin
         or "inspection_task.inspect" not in access.project_permissions
-        or "inspection.use" not in access.module_permissions
     ):
         raise PlanningError("inspection_task.invalid_assignee")
 
@@ -762,20 +758,19 @@ def field_inspection_task_filters(
         session, user_id=user_id, project_id=project_id
     )
     is_admin = access.is_admin
-    has_inspection_use = "inspection.use" in access.module_permissions
     if project_id is None:
-        permissioned_projects = set()
-        for (
-            member_project_id,
-            permissions,
-        ) in access.project_permissions_by_project.items():
-            if has_inspection_use and "inspection_task.inspect" in permissions:
-                permissioned_projects.add(member_project_id)
+        permissioned_projects = {
+            member_project_id
+            for (
+                member_project_id,
+                permissions,
+            ) in access.project_permissions_by_project.items()
+            if "inspection_task.inspect" in permissions
+        }
     else:
         permissioned_projects = (
             {project_id}
-            if has_inspection_use
-            and "inspection_task.inspect" in access.project_permissions
+            if "inspection_task.inspect" in access.project_permissions
             else set()
         )
     if not is_admin:
@@ -827,7 +822,6 @@ def get_field_inspection_task(
     )
     if not access.is_admin and (
         task.project_id not in access.project_memberships
-        or "inspection.use" not in access.module_permissions
         or "inspection_task.inspect" not in access.project_permissions
     ):
         raise PlanningError("inspection_task.not_found")
@@ -1226,9 +1220,9 @@ def start_inspection_task(
     access = calculate_effective_access(
         session, user_id=operator.id, project_id=task.project_id
     )
-    if not access.is_admin and (
-        "inspection.use" not in access.module_permissions
-        or "inspection_task.inspect" not in access.project_permissions
+    if (
+        not access.is_admin
+        and "inspection_task.inspect" not in access.project_permissions
     ):
         raise PlanningError("authorization.forbidden")
     plan, task = _lock_plan_and_task(session, task.id)
@@ -1267,7 +1261,6 @@ def complete_inspection_task(
     )
     if not access.is_admin and (
         not access.is_active
-        or "inspection.use" not in access.module_permissions
         or "inspection_task.inspect" not in access.project_permissions
         or task.project_id not in access.project_memberships
     ):

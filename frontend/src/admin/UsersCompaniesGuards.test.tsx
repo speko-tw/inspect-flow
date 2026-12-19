@@ -70,15 +70,12 @@ const currentUser: CurrentUser = {
   },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
   has_template_access: true,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: true,
   has_project_access: true,
-  is_external_collaborator: false,
   extension_1: null,
   extension_2: null,
   mobile: null,
@@ -106,6 +103,7 @@ function stubBackend(
     fail?: (call: Call) => boolean
     failureCode?: string
     failureStatus?: number
+    failureDetails?: unknown
     users?: User[]
     usersByQuery?: Record<string, User[]>
     usersByCursor?: Record<string, User[]>
@@ -160,7 +158,14 @@ function stubBackend(
       if (gate) await gate.promise
       if (options.fail?.(call)) {
         return Response.json(
-          { error: { code: options.failureCode ?? 'x' } },
+          {
+            error: {
+              code: options.failureCode ?? 'x',
+              ...(options.failureDetails === undefined
+                ? {}
+                : { details: options.failureDetails }),
+            },
+          },
           { status: options.failureStatus ?? 500 },
         )
       }
@@ -224,11 +229,13 @@ function stubBackend(
           return Response.json({
             user_id: userId,
             username: previewUser?.username ?? 'anna.deng',
-            is_external_collaborator: false,
-            account_expires_on: null,
-            account_expired: false,
-            permission_codes: [],
-            delegated_modules: [],
+            management_rights: {
+              people: false,
+              all_projects: false,
+              templates: false,
+            },
+            is_admin: false,
+            manager_project_count: 0,
             project_memberships: [],
             tasks: [],
             ...options.preview,
@@ -531,9 +538,30 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
   })
 
-  it('人員管理者停用只讀安全計數，沒有單筆或批次啟用入口', async () => {
+  it('人員管理者看摘要預覽並全部還原／全部不還原，沒有批次啟用入口', async () => {
     const inactive = { ...regularUser, is_active: false }
-    const backend = stubBackend({ users: [inactive], detailUser: inactive })
+    const backend = stubBackend({
+      users: [inactive],
+      detailUser: inactive,
+      preview: {
+        management_rights: {
+          people: false,
+          all_projects: false,
+          templates: false,
+        },
+        is_admin: false,
+        manager_project_count: 1,
+        // 摘要預覽沒有逐項內容。
+        project_memberships: undefined,
+        tasks: undefined,
+        project_count: 2,
+        task_count: 1,
+        role_summary: [
+          { role_id: 'manager', role_name: '專案經理', count: 1 },
+          { role_id: 'inspector', role_name: '專案查核人員', count: 1 },
+        ],
+      } as unknown as Partial<RestorePreview>,
+    })
     const viewer = {
       ...currentUser,
       id: 'manager-1',
@@ -546,9 +574,20 @@ describe('UsersPage 帳號詳情', () => {
     }
     const rendered = renderUsers({ detailUserId: inactive.id, viewer })
     await screen.findByRole('heading', { name: '鄧安娜' })
-    expect(screen.queryByRole('button', { name: '啟用帳號' })).toBeNull()
     expect(screen.queryByRole('button', { name: '批次啟用帳號' })).toBeNull()
-    expect(backend.count('GET', /reactivation-preview$/)).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+    expect(await screen.findByText('專案經理：1 個專案')).toBeVisible()
+    expect(screen.getByText('擔任專案經理的專案數：1')).toBeVisible()
+    expect(screen.getByText('將恢復的管理權：無')).toBeVisible()
+    // 摘要沒有專案與任務名稱，也沒有逐項勾選。
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.click(screen.getByLabelText('全部還原'))
+    fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+    await waitFor(() => expect(backend.count('POST', /:reactivate$/)).toBe(1))
+    const sent = backend.calls.find((call) => /:reactivate$/.test(call.path))
+    expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+      restore: { project_ids: [], task_ids: [], restore_all: true },
+    })
     expect(backend.count('GET', /deactivation-check$/)).toBe(0)
 
     rendered.unmount()
@@ -570,6 +609,242 @@ describe('UsersPage 帳號詳情', () => {
     ).toBe(false)
     expect(activeBackend.count('GET', /participating-projects$/)).toBe(0)
     expect(activeBackend.count('GET', /reactivation-preview$/)).toBe(0)
+  })
+
+  describe('人員管理者重新啟用擔任經理的人', () => {
+    const peopleManager = {
+      ...currentUser,
+      id: 'manager-1',
+      is_admin: false,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    const summary = (managerCount: number) =>
+      ({
+        management_rights: {
+          people: false,
+          all_projects: false,
+          templates: false,
+        },
+        is_admin: false,
+        manager_project_count: managerCount,
+        project_memberships: undefined,
+        tasks: undefined,
+        project_count: 2,
+        task_count: 0,
+        role_summary: [
+          { role_id: 'engineer', role_name: '專案工程師', count: 2 },
+        ],
+      }) as unknown as Partial<RestorePreview>
+
+    it('預設全部還原，「全部不還原」停用並說明原因', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      const backend = stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(1),
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：1')
+      expect(screen.getByLabelText('全部還原')).toBeChecked()
+      expect(screen.getByLabelText(/全部不還原/)).toBeDisabled()
+      expect(
+        screen.getByText(/此人是專案經理，移出經理須由系統管理員處理/),
+      ).toBeVisible()
+      // 不必動任何選項，直接確認就是全部還原。
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      await waitFor(() =>
+        expect(backend.count('POST', /:reactivate$/)).toBe(1),
+      )
+      const sent = backend.calls.find((call) => /:reactivate$/.test(call.path))
+      expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+        restore: { project_ids: [], task_ids: [], restore_all: true },
+      })
+    })
+
+    it('不是經理的人仍預設全部不還原，兩個選項都可選', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      expect(screen.getByLabelText(/全部不還原/)).toBeChecked()
+      expect(screen.getByLabelText(/全部不還原/)).toBeEnabled()
+      expect(screen.queryByText(/移出經理須由系統管理員處理/)).toBeNull()
+    })
+
+    it('後端回 422 時顯示白話原因，而不是通用的「項目已變動」', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+        fail: (call) => /:reactivate$/.test(call.path),
+        failureStatus: 422,
+        failureCode: 'user.restore_selection_invalid',
+        failureDetails: ['此人是專案經理，移出經理須由系統管理員處理'],
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      expect(
+        await screen.findByText('此人是專案經理，移出經理須由系統管理員處理'),
+      ).toBeVisible()
+      expect(screen.queryByText('恢復項目已變動，請重新載入預覽。')).toBeNull()
+    })
+
+    it('後端 details 只有英文時不外露，維持通用的「項目已變動」', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: summary(0),
+        fail: (call) => /:reactivate$/.test(call.path),
+        failureStatus: 422,
+        failureCode: 'user.restore_selection_invalid',
+        failureDetails: ['membership 7 is a manager'],
+      })
+      renderUsers({ detailUserId: inactive.id, viewer: peopleManager })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：0')
+      fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+      expect(
+        await screen.findByText('恢復項目已變動，請重新載入預覽。'),
+      ).toBeVisible()
+      expect(screen.queryByText(/membership 7/)).toBeNull()
+    })
+  })
+
+  describe('重新啟用預覽顯示回去後的角色（#1071 裁定）', () => {
+    const rights = { people: false, all_projects: false, templates: false }
+
+    it('人員管理者摘要只顯示已有其他經理的專案數，不含專案名稱', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 2,
+          manager_demoted_count: 1,
+          project_memberships: undefined,
+          tasks: undefined,
+          project_count: 2,
+          task_count: 0,
+          role_summary: [
+            { role_id: 'manager', role_name: '專案經理', count: 2 },
+          ],
+        } as unknown as Partial<RestorePreview>,
+      })
+      renderUsers({
+        detailUserId: inactive.id,
+        viewer: {
+          ...currentUser,
+          id: 'manager-1',
+          is_admin: false,
+          management_rights: { ...rights, people: true },
+        },
+      })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      expect(
+        await screen.findByText('其中 1 個專案已有其他經理，回去後改為工程師'),
+      ).toBeVisible()
+      // 原規則不變：擔任經理的人仍只能全部還原。
+      expect(screen.getByLabelText(/全部不還原/)).toBeDisabled()
+    })
+
+    it('沒有專案要降級時摘要不顯示這一句', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 1,
+          manager_demoted_count: 0,
+          project_memberships: undefined,
+          tasks: undefined,
+          project_count: 1,
+          task_count: 0,
+          role_summary: [
+            { role_id: 'manager', role_name: '專案經理', count: 1 },
+          ],
+        } as unknown as Partial<RestorePreview>,
+      })
+      renderUsers({
+        detailUserId: inactive.id,
+        viewer: {
+          ...currentUser,
+          id: 'manager-1',
+          is_admin: false,
+          management_rights: { ...rights, people: true },
+        },
+      })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      await screen.findByText('擔任專案經理的專案數：1')
+      expect(screen.queryByText(/已有其他經理/)).toBeNull()
+    })
+
+    it('Admin 逐項清單在每個專案旁寫出回去後的角色', async () => {
+      const inactive = { ...regularUser, is_active: false }
+      stubBackend({
+        users: [inactive],
+        detailUser: inactive,
+        preview: {
+          management_rights: rights,
+          is_admin: false,
+          manager_project_count: 2,
+          project_memberships: [
+            {
+              project_id: 'p1',
+              project_code: 'P-1',
+              project_name: '已有接任經理',
+              role_id: 'manager',
+              role_name: '專案經理',
+              restored_role_id: 'engineer',
+              restored_role_name: '專案工程師',
+            },
+            {
+              project_id: 'p2',
+              project_code: 'P-2',
+              project_name: '無人接任',
+              role_id: 'manager',
+              role_name: '專案經理',
+              restored_role_id: 'manager',
+              restored_role_name: '專案經理',
+            },
+          ],
+          tasks: [],
+        },
+      })
+      renderUsers({ detailUserId: inactive.id })
+      await screen.findByRole('heading', { name: '鄧安娜' })
+      fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+      const demoted = await screen.findByLabelText(/P-1／已有接任經理/)
+      expect(demoted.closest('label')).toHaveTextContent(
+        '回去後的角色：專案工程師（已有其他專案經理）',
+      )
+      const kept = screen.getByLabelText(/P-2／無人接任/)
+      expect(kept.closest('label')).toHaveTextContent('回去後的角色：專案經理')
+      expect(kept.closest('label')).not.toHaveTextContent('已有其他專案經理')
+    })
   })
 
   it('人員管理者直開系統管理員詳情時不顯示識別資料或管理操作', async () => {
@@ -756,45 +1031,6 @@ describe('UsersPage 帳號詳情', () => {
     ).toBeVisible()
   })
 
-  it('有提醒時進入清單便直接顯示，不需手動展開', async () => {
-    stubBackend({
-      externalNoProject: [
-        {
-          id: 'external-1',
-          username: 'outside',
-          name_zh: '外部人員',
-          account_expires_on: null,
-        },
-      ],
-      unmanagedProjects: [
-        {
-          id: 'project-1',
-          project_code: 'P-1',
-          name: '未管理專案',
-          member_count: 2,
-        },
-      ],
-    })
-    renderUsers()
-    expect(await screen.findByText(/提醒：/)).toBeVisible()
-    expect(screen.getByText('外部人員（outside）')).toBeVisible()
-    expect(screen.getByRole('link', { name: /P-1／未管理專案/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /查看提醒/ })).toBeNull()
-  })
-
-  it('進入清單自動載入提醒，沒有提醒時整塊隱藏', async () => {
-    const backend = stubBackend()
-    renderUsers()
-    await screen.findByRole('row', { name: /anna\.deng/ })
-    await waitFor(() => {
-      expect(backend.count('GET', /external-without-project/)).toBe(1)
-      expect(backend.count('GET', /projects\/unmanaged/)).toBe(1)
-    })
-    expect(screen.queryByText('檢查帳號與專案提醒')).toBeNull()
-    expect(screen.queryByText('沒有需要處理的帳號或專案提醒。')).toBeNull()
-    expect(screen.queryByText(/提醒：/)).toBeNull()
-  })
-
   it('shows basic account data without the list or create form', async () => {
     stubBackend()
     renderUsers({ detailUserId: 'user-1' })
@@ -843,7 +1079,7 @@ describe('UsersPage 帳號詳情', () => {
       '要停用的帳號：鄧安娜（anna.deng）他會立刻被登出，之後不能再登入。',
     )
     expect(box).toHaveTextContent(
-      '他的功能權限與專案成員關係會先留著，重新啟用時由你逐項決定要不要恢復。',
+      '他的管理權與專案成員關係會先留著，重新啟用前會先顯示將恢復的專案角色與管理權，再由你確認。',
     )
     const confirm = within(box).getByRole('button', { name: '確認停用帳號' })
     await waitFor(() => expect(confirm).toBeEnabled())
@@ -1078,70 +1314,6 @@ describe('UsersPage 批次停用帳號（#414）', () => {
     expect(backend.count('POST', /:batch-active-status$/)).toBe(1)
   })
 
-  it('批次啟用逐帳號顯示恢復項目，依勾選提交 restore bundle', async () => {
-    const backend = stubBackend({
-      users: [{ ...regularUser, is_active: false }],
-      preview: {
-        permission_codes: ['project.use'],
-        delegated_modules: ['inspection'],
-        project_memberships: [
-          {
-            project_id: 'project-1',
-            project_code: 'P-1',
-            project_name: '測試專案',
-          },
-        ],
-        tasks: [
-          {
-            task_id: 'task-1',
-            project_id: 'project-1',
-            name: '未完成任務',
-            status: 'PENDING',
-          },
-        ],
-      },
-    })
-    renderUsers({})
-    await screen.findByRole('row', { name: /anna\.deng/ })
-    fireEvent.click(screen.getByRole('checkbox', { name: '選取 anna.deng' }))
-    fireEvent.click(screen.getByRole('button', { name: '批次啟用帳號' }))
-
-    const box = await screen.findByRole('region', { name: '批次啟用確認' })
-    expect(within(box).getByText('使用專案功能')).toBeVisible()
-    expect(within(box).getByText('查核權限管理')).toBeVisible()
-    expect(within(box).getByText(/P-1／測試專案/)).toBeVisible()
-    expect(within(box).getByText('未完成任務（待開始）')).toBeVisible()
-    fireEvent.click(within(box).getByLabelText('使用專案功能'))
-    fireEvent.click(within(box).getByLabelText('查核權限管理'))
-    fireEvent.click(within(box).getByLabelText(/P-1／測試專案/))
-    fireEvent.click(within(box).getByLabelText(/未完成任務/))
-    fireEvent.click(within(box).getByRole('button', { name: '確認啟用帳號' }))
-
-    await waitFor(() => {
-      expect(
-        backend.calls.find((call) =>
-          call.path.endsWith(':batch-active-status'),
-        )?.body,
-      ).toBe(
-        JSON.stringify({
-          user_ids: ['user-1'],
-          is_active: true,
-          restore: [
-            {
-              user_id: 'user-1',
-              restore: {
-                permission_codes: ['project.use'],
-                delegated_modules: ['inspection'],
-                project_ids: ['project-1'],
-                task_ids: ['task-1'],
-              },
-            },
-          ],
-        }),
-      )
-    })
-  })
-
   it('批次啟用整批失敗時保留原狀態與選取', async () => {
     const backend = stubBackend({
       users: [{ ...regularUser, is_active: false }],
@@ -1160,101 +1332,6 @@ describe('UsersPage 批次停用帳號（#414）', () => {
       screen.getByRole('checkbox', { name: '選取 anna.deng' }),
     ).toBeChecked()
     expect(backend.count('POST', /:batch-active-status$/)).toBe(1)
-  })
-
-  it('批次啟用各帳號保留獨立的恢復勾選', async () => {
-    const bob = {
-      ...regularUser,
-      id: 'user-2',
-      username: 'bob.lin',
-      is_active: false,
-    }
-    const backend = stubBackend({
-      users: [{ ...regularUser, is_active: false }, bob],
-      preview: {
-        permission_codes: ['project.use'],
-        project_memberships: [
-          {
-            project_id: 'project-1',
-            project_code: 'P-1',
-            project_name: '測試專案',
-          },
-        ],
-      },
-    })
-    renderUsers({})
-    await screen.findByRole('row', { name: /anna\.deng/ })
-    fireEvent.click(screen.getByRole('checkbox', { name: '選取 anna.deng' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: '選取 bob.lin' }))
-    fireEvent.click(screen.getByRole('button', { name: '批次啟用帳號' }))
-
-    const box = await screen.findByRole('region', { name: '批次啟用確認' })
-    const anna = within(box).getByRole('group', { name: /anna\.deng/ })
-    const bobGroup = within(box).getByRole('group', { name: /bob\.lin/ })
-    fireEvent.click(within(anna).getByLabelText('使用專案功能'))
-    fireEvent.click(within(bobGroup).getByLabelText(/P-1／測試專案/))
-    fireEvent.click(within(box).getByRole('button', { name: '確認啟用帳號' }))
-
-    await waitFor(() => {
-      const call = backend.calls.find((item) =>
-        item.path.endsWith(':batch-active-status'),
-      )
-      expect(call && JSON.parse(call.body)).toEqual({
-        user_ids: ['user-1', 'user-2'],
-        is_active: true,
-        restore: [
-          {
-            user_id: 'user-1',
-            restore: {
-              permission_codes: ['project.use'],
-              delegated_modules: [],
-              project_ids: [],
-              task_ids: [],
-            },
-          },
-          {
-            user_id: 'user-2',
-            restore: {
-              permission_codes: [],
-              delegated_modules: [],
-              project_ids: ['project-1'],
-              task_ids: [],
-            },
-          },
-        ],
-      })
-    })
-  })
-
-  it('到期外部帳號不能透過批次啟用確認', async () => {
-    const backend = stubBackend({
-      users: [
-        {
-          ...regularUser,
-          is_active: false,
-          is_external_collaborator: true,
-        },
-      ],
-      preview: { account_expired: true },
-    })
-    renderUsers({})
-    await screen.findByRole('row', { name: /anna\.deng/ })
-    fireEvent.click(screen.getByRole('checkbox', { name: '選取 anna.deng' }))
-    fireEvent.click(screen.getByRole('button', { name: '批次啟用帳號' }))
-    const box = await screen.findByRole('region', { name: '批次啟用確認' })
-
-    expect(within(box).getByRole('status')).toHaveTextContent(
-      '鄧安娜已過到期日，不能啟用。請先改到期日，再回來啟用。',
-    )
-    expect(within(box).getByRole('link', { name: '鄧安娜' })).toHaveAttribute(
-      'href',
-      '/accounts/user-1?edit=expiry',
-    )
-    expect(within(box).queryByRole('button', { name: /確認啟用/ })).toBeNull()
-    expect(within(box).getAllByText(/鄧安娜/)).toHaveLength(1)
-    expect(backend.count('POST', /:batch-active-status$/)).toBe(0)
-    expect(within(box).queryByText(/請逐一確認每個帳號要恢復/)).toBeNull()
-    expect(within(box).queryByRole('group')).toBeNull()
   })
 })
 
@@ -1779,110 +1856,6 @@ describe('UsersPage 確認框顏色依動作效果（#527）', () => {
     )
   })
 
-  it('啟用只送出 Admin 勾選的預覽項目', async () => {
-    const backend = stubBackend({
-      users: [{ ...regularUser, is_active: false }],
-      preview: {
-        permission_codes: ['project.use'],
-        delegated_modules: ['inspection'],
-        project_memberships: [
-          {
-            project_id: 'project-1',
-            project_code: 'P-1',
-            project_name: '測試專案',
-          },
-        ],
-        tasks: [
-          {
-            task_id: 'task-1',
-            project_id: 'project-1',
-            name: '未完成任務',
-            status: 'PENDING',
-          },
-        ],
-      },
-    })
-    renderUsers({ detailUserId: 'user-1' })
-    const box = await openFor(/anna\.deng/, '啟用')
-    const permission = await within(box).findByLabelText('使用專案功能')
-    const membership = within(box).getByLabelText(/P-1／測試專案/)
-    fireEvent.click(permission)
-    fireEvent.click(membership)
-    await waitFor(() => expect(confirmButton(box)).toBeEnabled())
-    fireEvent.click(confirmButton(box))
-
-    await waitFor(() =>
-      expect(
-        backend.calls.find((call) => call.path.endsWith(':reactivate'))?.body,
-      ).toBe(
-        JSON.stringify({
-          restore: {
-            permission_codes: ['project.use'],
-            delegated_modules: [],
-            project_ids: ['project-1'],
-            task_ids: [],
-          },
-        }),
-      ),
-    )
-  })
-
-  it('沒有任何恢復項目時以一句話說明，不顯示空標題', async () => {
-    stubBackend({ users: [{ ...regularUser, is_active: false }] })
-    renderUsers({ detailUserId: 'user-1' })
-    await screen.findByRole('heading', { name: '鄧安娜' })
-    fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
-    const box = await screen.findByRole('region', { name: '操作確認' })
-
-    expect(
-      within(box).getByText('這個帳號沒有需要恢復的權限或專案。'),
-    ).toBeInTheDocument()
-    expect(within(box).queryByText('選擇要恢復的權限')).toBeNull()
-    expect(within(box).queryByText('選擇要恢復的委派範圍')).toBeNull()
-    expect(within(box).queryByText('選擇要恢復的專案成員關係')).toBeNull()
-    expect(
-      within(box).queryByText('選擇要保留的未完成任務建議指派'),
-    ).toBeNull()
-  })
-
-  it('部分內容只顯示有項目的恢復區塊', async () => {
-    stubBackend({
-      users: [{ ...regularUser, is_active: false }],
-      preview: { permission_codes: ['project.use'] },
-    })
-    renderUsers({ detailUserId: 'user-1' })
-    await screen.findByRole('heading', { name: '鄧安娜' })
-    fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
-    const box = await screen.findByRole('region', { name: '操作確認' })
-
-    expect(await within(box).findByLabelText('使用專案功能')).toBeVisible()
-    expect(within(box).getByText('選擇要恢復的權限')).toBeInTheDocument()
-    expect(within(box).queryByText('選擇要恢復的委派範圍')).toBeNull()
-    expect(within(box).queryByText('選擇要恢復的專案成員關係')).toBeNull()
-    expect(
-      within(box).queryByText('選擇要保留的未完成任務建議指派'),
-    ).toBeNull()
-  })
-
-  it('到期的外部帳號顯示提示並阻止確認', async () => {
-    stubBackend({
-      users: [
-        {
-          ...regularUser,
-          is_active: false,
-          is_external_collaborator: true,
-        },
-      ],
-      preview: { account_expired: true },
-    })
-    renderUsers({ detailUserId: 'user-1' })
-    const box = await openFor(/anna\.deng/, '啟用')
-    expect(await within(box).findByRole('alert')).toHaveTextContent(
-      '外部帳號已到期',
-    )
-    expect(confirmButton(box)).toBeDisabled()
-  })
-
   it('詳情不再提供系統管理員切換', async () => {
     stubBackend()
     renderUsers({ detailUserId: 'user-1' })
@@ -2111,19 +2084,6 @@ describe('帳號詳情與批次的審查修正（#414）', () => {
     expect(alert.closest('.account-detail-actions')).toBeNull()
   })
 
-  it('批次啟用沒有恢復項目時逐帳號顯示空狀態', async () => {
-    stubBackend({ users: [{ ...regularUser, is_active: false }] })
-    renderUsers()
-    fireEvent.click(
-      await screen.findByRole('checkbox', { name: '選取 anna.deng' }),
-    )
-    fireEvent.click(screen.getByRole('button', { name: '批次啟用帳號' }))
-    const box = await screen.findByRole('region', { name: '批次啟用確認' })
-    expect(
-      within(box).getByText('這個帳號沒有需要恢復的權限或專案。'),
-    ).toBeVisible()
-  })
-
   it('詳情的公司選項載入失敗時顯示原因並可重試', async () => {
     let fail = true
     const backend = stubBackend({
@@ -2236,62 +2196,6 @@ describe('#727 帳號操作保護', () => {
   })
 })
 
-describe('#727 恢復項目的共用白話內容', () => {
-  it.each(['single', 'batch'])(
-    '%s 不顯示英文碼且具姓名 legend',
-    async (mode) => {
-      stubBackend({
-        users: [{ ...regularUser, is_active: false }],
-        preview: {
-          permission_codes: ['project.use', 'inspection.use'],
-          delegated_modules: ['inspection'],
-          tasks: [
-            {
-              task_id: 't1',
-              project_id: 'project-1',
-              name: '管線查核',
-              status: 'IN_PROGRESS',
-            },
-          ],
-        },
-      })
-      renderUsers(mode === 'batch' ? {} : { detailUserId: 'user-1' })
-      let box: HTMLElement
-      if (mode === 'batch') {
-        fireEvent.click(
-          await screen.findByRole('checkbox', { name: '選取 anna.deng' }),
-        )
-        fireEvent.click(screen.getByRole('button', { name: '批次啟用帳號' }))
-        box = await screen.findByRole('region', { name: '批次啟用確認' })
-      } else {
-        fireEvent.click(
-          await screen.findByRole('button', { name: '啟用帳號' }),
-        )
-        box = await screen.findByRole('region', { name: '操作確認' })
-        await within(box).findByText('選擇要恢復的權限')
-      }
-      expect(
-        within(box).getByRole('group', { name: '鄧安娜（anna.deng）' }),
-      ).toBeVisible()
-      expect(
-        within(box).getByRole('checkbox', { name: '使用專案功能' }),
-      ).toBeVisible()
-      expect(
-        within(box).getByRole('checkbox', { name: '使用查核功能' }),
-      ).toBeVisible()
-      expect(
-        within(box).getByRole('checkbox', { name: '查核權限管理' }),
-      ).toBeVisible()
-      expect(
-        within(box).getByRole('checkbox', { name: '管線查核（進行中）' }),
-      ).toBeVisible()
-      expect(box).not.toHaveTextContent(
-        /project\.use|inspection\.use|IN_PROGRESS/,
-      )
-    },
-  )
-})
-
 describe('#727 批次錯誤清除', () => {
   it.each([true, false])(
     '取消與搜尋清除批次錯誤（啟用狀態 %s）',
@@ -2402,7 +2306,7 @@ describe('#734 T1/T2/T3 帳號批次回饋', () => {
           within(box).getByRole('list', { name: '要停用的帳號' }),
         ).toHaveTextContent('anna.deng')
         expect(box).toHaveTextContent('會立刻被登出，之後不能再登入')
-        expect(box).toHaveTextContent('功能權限與專案成員關係會先留著')
+        expect(box).toHaveTextContent('管理權與專案成員關係會先留著')
         expect(box).toHaveTextContent(
           '已派出但沒做完的任務不會自動轉走，請通知內業改派',
         )
@@ -2626,169 +2530,6 @@ it('改派專案載入失敗時保留確認，禁止在影響資料未齊時停�
   expect(screen.queryByRole('region', { name: '操作確認' })).toBeNull()
 })
 
-it('提醒自動載入失敗才顯示錯誤與重試，重試成功無提醒則隱藏', async () => {
-  let failed = true
-  const backend = stubBackend({
-    fail: (call) => failed && call.path.endsWith('/external-without-project'),
-  })
-  renderUsers()
-  await screen.findByRole('alert')
-  failed = false
-  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-  expect(backend.count('GET', /external-without-project/)).toBe(2)
-  expect(screen.queryByText(/提醒：/)).toBeNull()
-})
-
-it('批次啟用排除到期者，警示附編輯連結且只送出其餘帳號', async () => {
-  const bob = {
-    ...regularUser,
-    id: 'user-2',
-    username: 'bob',
-    name_zh: '林柏',
-    is_active: false,
-  }
-  const backend = stubBackend({
-    users: [
-      { ...regularUser, is_active: false, is_external_collaborator: true },
-      bob,
-    ],
-    previews: { 'user-1': { account_expired: true } },
-  })
-  renderUsers({})
-  fireEvent.click(
-    await screen.findByRole('checkbox', {
-      name: '選取 anna.deng',
-    }),
-  )
-  fireEvent.click(screen.getByRole('checkbox', { name: '選取 bob' }))
-  const area = screen.getByRole('region', { name: '批次帳號操作' })
-  fireEvent.click(within(area).getByRole('button', { name: '批次啟用帳號' }))
-  const box = await within(area).findByRole('region', { name: '批次啟用確認' })
-  expect(within(box).getByRole('status')).toHaveTextContent(
-    '鄧安娜已過到期日，不能啟用。請先改到期日，再回來啟用。',
-  )
-  expect(within(box).getByRole('link', { name: '鄧安娜' })).toHaveAttribute(
-    'href',
-    '/accounts/user-1?edit=expiry',
-  )
-  expect(within(box).getAllByRole('group')).toHaveLength(1)
-  fireEvent.click(
-    within(box).getByRole('button', {
-      name: '確認啟用其餘 1 個帳號',
-    }),
-  )
-  await within(area).findByText('已啟用 1 個帳號。')
-  const body = JSON.parse(
-    backend.calls.find((call) => call.path.endsWith(':batch-active-status'))!
-      .body,
-  )
-  expect(body.user_ids).toEqual(['user-2'])
-  expect(
-    body.restore.map((item: { user_id: string }) => item.user_id),
-  ).toEqual(['user-2'])
-})
-
-it('到期參數 replace 消費一次，取消重開不再聚焦日期', async () => {
-  stubBackend({ users: [{ ...regularUser, is_external_collaborator: true }] })
-  function LocationProbe() {
-    const location = useLocation()
-    const navigate = useNavigate()
-    return (
-      <>
-        <output aria-label="測試網址">
-          {location.pathname + location.search}
-        </output>
-        <button onClick={() => navigate(-1)}>測試上一頁</button>
-      </>
-    )
-  }
-  render(
-    <DataMemoryRouter
-      initialEntries={['/before', '/accounts/user-1?edit=expiry&keep=1']}
-    >
-      <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
-        <UsersPage detailUserId="user-1" onTemporaryPassword={vi.fn()} />
-        <LocationProbe />
-      </CurrentUserProvider>
-    </DataMemoryRouter>,
-  )
-  const date = await screen.findByLabelText(/外部帳號到期日/)
-  await waitFor(() => expect(date).toHaveFocus())
-  expect(date).toHaveAttribute('type', 'date')
-  await waitFor(() =>
-    expect(screen.getByLabelText('測試網址')).toHaveTextContent(
-      '/accounts/user-1?keep=1',
-    ),
-  )
-  const currentDate = screen.getByLabelText(/外部帳號到期日/)
-  await waitFor(() => expect(currentDate).toHaveFocus())
-  fireEvent.click(
-    within(currentDate.closest('form')!).getByRole('button', {
-      name: '取消',
-    }),
-  )
-  fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
-  const reopened = await screen.findByLabelText(/外部帳號到期日/)
-  expect(reopened).not.toHaveFocus()
-  fireEvent.click(screen.getByRole('button', { name: '測試上一頁' }))
-  await waitFor(() =>
-    expect(screen.getByLabelText('測試網址')).toHaveTextContent('/before'),
-  )
-})
-
-it('清單外的到期詳情只載入一次，消費參數不重掛表單', async () => {
-  const listGate = deferred()
-  const backend = stubBackend({
-    users: [],
-    detailUser: { ...regularUser, is_external_collaborator: true },
-    hold: (call) => (call.path === '/api/v1/users' ? listGate : undefined),
-  })
-  function LocationProbe() {
-    const location = useLocation()
-    return <output aria-label="測試網址">{location.search}</output>
-  }
-  const view = render(
-    <DataMemoryRouter initialEntries={['/accounts/user-1?edit=expiry']}>
-      <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
-        <UsersPage detailUserId="user-1" onTemporaryPassword={vi.fn()} />
-        <LocationProbe />
-      </CurrentUserProvider>
-    </DataMemoryRouter>,
-  )
-  const date = await screen.findByLabelText(/外部帳號到期日/)
-  await waitFor(() => expect(date).toHaveFocus())
-  const form = date.closest('form')
-  fireEvent.change(date, { target: { value: '2030-01-01' } })
-  await waitFor(() =>
-    expect(screen.getByLabelText('測試網址')).toBeEmptyDOMElement(),
-  )
-  // 清單仍在載入，replace 不得重取詳情或重掛表單（#741）。
-  expect(backend.count('GET', '/api/v1/users/user-1')).toBe(1)
-  expect(screen.getByLabelText(/外部帳號到期日/)).toBe(date)
-  expect(date.closest('form')).toBe(form)
-  expect(date).toHaveValue('2030-01-01')
-  view.unmount()
-  listGate.resolve()
-})
-
-it('提醒背景失敗不搶搜尋焦點，主動重試失敗才聚焦錯誤', async () => {
-  const backend = stubBackend({
-    fail: (call) => call.path.endsWith('/external-without-project'),
-  })
-  renderUsers()
-  const search = screen.getByLabelText('搜尋人員')
-  search.focus()
-  fireEvent.change(search, { target: { value: '林' } })
-  const alert = await screen.findByRole('alert')
-  expect(search).toHaveFocus()
-  expect(search).toHaveValue('林')
-  expect(alert).not.toHaveFocus()
-  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
-  expect(backend.count('GET', /external-without-project/)).toBe(2)
-})
-
 it('批次兩個帳號共用專案只顯示一個改派連結', async () => {
   const other = { ...regularUser, id: 'user-2', username: 'other' }
   const project = {
@@ -2928,88 +2669,6 @@ it('批次預覽同時最多六個帳號、十二個 GET 在途', async () => {
 })
 
 describe('W-741 R4 回歸', () => {
-  it('詳情在途才放行不含目標的清單，只取一次且保留表單', async () => {
-    const listGate = deferred()
-    const detailGate = deferred()
-    const backend = stubBackend({
-      users: [],
-      detailUser: { ...regularUser, is_external_collaborator: true },
-      hold: (call) =>
-        call.path === '/api/v1/users'
-          ? listGate
-          : call.path === '/api/v1/users/user-1'
-            ? detailGate
-            : undefined,
-    })
-    function LocationProbe() {
-      return <output aria-label="測試網址">{useLocation().search}</output>
-    }
-    const view = render(
-      <DataMemoryRouter initialEntries={['/accounts/user-1?edit=expiry']}>
-        <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
-          <UsersPage detailUserId="user-1" onTemporaryPassword={vi.fn()} />
-          <LocationProbe />
-        </CurrentUserProvider>
-      </DataMemoryRouter>,
-    )
-    try {
-      await waitFor(() =>
-        expect(backend.count('GET', '/api/v1/users/user-1')).toBe(1),
-      )
-      await act(async () => listGate.resolve())
-      expect(backend.count('GET', '/api/v1/users')).toBe(1)
-      expect(backend.count('GET', '/api/v1/users/user-1')).toBe(1)
-      await act(async () => detailGate.resolve())
-      const date = await screen.findByLabelText(/外部帳號到期日/)
-      const form = date.closest('form')
-      expect(form).not.toBeNull()
-      fireEvent.change(date, { target: { value: '2030-01-01' } })
-      await waitFor(() =>
-        expect(screen.getByLabelText('測試網址')).toBeEmptyDOMElement(),
-      )
-      expect(backend.count('GET', '/api/v1/users/user-1')).toBe(1)
-      expect(screen.getByLabelText(/外部帳號到期日/)).toBe(date)
-      expect(date.closest('form')).toBe(form)
-      expect(date).toHaveValue('2030-01-01')
-    } finally {
-      view.unmount()
-      listGate.resolve()
-      detailGate.resolve()
-    }
-  })
-
-  it('大寫 UUID 的到期捷徑沿用小寫 API 帳號並只取一次', async () => {
-    const id = 'abcdefab-1234-4321-9876-abcdefabcdef'
-    const backend = stubBackend({
-      users: [],
-      detailUser: {
-        ...regularUser,
-        id,
-        is_external_collaborator: true,
-      },
-    })
-    render(
-      <DataMemoryRouter
-        initialEntries={[`/accounts/${id.toUpperCase()}?edit=expiry`]}
-      >
-        <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
-          <UsersPage
-            detailUserId={id.toUpperCase()}
-            onTemporaryPassword={vi.fn()}
-          />
-        </CurrentUserProvider>
-      </DataMemoryRouter>,
-    )
-    const date = await screen.findByLabelText(/外部帳號到期日/)
-    await waitFor(() => expect(date).toHaveFocus())
-    expect(backend.count('GET', `/api/v1/users/${id}`)).toBe(1)
-    expect(
-      backend.calls.filter((call) =>
-        call.path.toLowerCase().endsWith(`/users/${id}`),
-      ),
-    ).toHaveLength(1)
-  })
-
   it.each(['修改基本資料', '修改公司連結'])(
     '詳情%s取消後返回清單不再攔截未儲存變更',
     async (action) => {
@@ -3370,44 +3029,4 @@ it('帳號詳情：資料寫入中互鎖停用、重設及儲存，完成後恢�
   expect(screen.getByRole('button', { name: '重設臨時密碼' })).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: '修改基本資料' }))
   expect(screen.getByRole('button', { name: '儲存資料' })).toBeEnabled()
-})
-
-it('提醒每組先列五筆，提供帳號連結並能查看全部', async () => {
-  stubBackend({
-    externalNoProject: Array.from({ length: 7 }, (_, i) => ({
-      id: `external-${i}`,
-      username: `outside${i}`,
-      name_zh: `外部人員${i}`,
-      account_expires_on: null,
-    })),
-    unmanagedProjects: Array.from({ length: 6 }, (_, i) => ({
-      id: `project-${i}`,
-      project_code: `P-${i}`,
-      name: `未管理專案${i}`,
-      member_count: 2,
-    })),
-  })
-  renderUsers()
-  const reminders = await screen.findByRole('region', { name: '提醒' })
-  const external = within(reminders).getByRole('region', {
-    name: '沒有參與專案的外部協作帳號',
-  })
-  const projects = within(reminders).getByRole('region', {
-    name: '沒有啟用管理成員的專案',
-  })
-  expect(within(external).getAllByRole('listitem')).toHaveLength(5)
-  expect(within(projects).getAllByRole('listitem')).toHaveLength(5)
-  expect(
-    within(external).getByRole('link', { name: '外部人員0（outside0）' }),
-  ).toHaveAttribute('href', '/accounts/external-0')
-  expect(within(external).queryByText(/外部人員5/)).toBeNull()
-  fireEvent.click(
-    within(external).getByRole('button', { name: '查看全部（7）' }),
-  )
-  expect(within(external).getAllByRole('listitem')).toHaveLength(7)
-  expect(within(projects).getAllByRole('listitem')).toHaveLength(5)
-  fireEvent.click(
-    within(projects).getByRole('button', { name: '查看全部（6）' }),
-  )
-  expect(within(projects).getAllByRole('listitem')).toHaveLength(6)
 })

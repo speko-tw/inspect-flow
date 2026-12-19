@@ -135,7 +135,6 @@ it('delegate-only user without people right is denied', async () => {
         all_projects: true,
         templates: false,
       },
-      delegated_modules: ['people'],
     }),
   )
   expect(await screen.findByText(/沒有權限|無權限/)).toBeVisible()

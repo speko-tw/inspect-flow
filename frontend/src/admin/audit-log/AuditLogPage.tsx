@@ -145,10 +145,6 @@ export default function AuditLogPage() {
   const [projects, setProjects] = useState<Project[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [usersReady, setUsersReady] = useState(false)
-  const [roles, setRoles] = useState<Array<{ id: string; name: string }>>([])
-  const [rolesState, setRolesState] = useState<'loading' | 'ready' | 'error'>(
-    'loading',
-  )
   const [optionsError, setOptionsError] = useState('')
   const [projectId, setProjectId] = useState(urlProjectId)
   const [actorId, setActorId] = useState(urlActorId)
@@ -234,16 +230,6 @@ export default function AuditLogPage() {
   // 名單只提供登入名與沒有對象快照時的備援查找（ALG-R22）。
   useEffect(() => {
     let active = true
-    void listAllPages<{ id: string; name: string }>('/roles')
-      .then((rows) => {
-        if (active) {
-          setRoles(rows)
-          setRolesState('ready')
-        }
-      })
-      .catch(() => {
-        if (active) setRolesState('error')
-      })
     void Promise.all([
       listAllPages<Project>('/projects'),
       listAllPages<User>('/users'),
@@ -553,13 +539,11 @@ export default function AuditLogPage() {
     )
   }
 
-  // ALG-R22：角色以「目前名稱」呈現，不是事件當時的名稱；角色清單
-  // 成功載入後仍找不到才回 null（role_ids 摘要顯示「已刪除的角色」；
-  // 對象欄查不到名稱時只保留類型，ALG-AC17），載入中或失敗時顯示
-  // 暫時無法顯示，兩者不能混為一談，也不得顯示 UUID。
+  // P3 起沒有自訂角色：舊事件的角色識別碼只保留歷史，統一顯示為
+  // 「舊制角色」，不得顯示 UUID。
   function roleName(id: string): string | null {
-    if (rolesState !== 'ready') return '角色名稱暫時無法顯示'
-    return roles.find((role) => role.id === id)?.name ?? null
+    void id
+    return '舊制角色'
   }
 
   function accountUsername(id: string): string | null {

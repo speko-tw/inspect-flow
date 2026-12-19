@@ -31,13 +31,16 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.models import (
     Company,
     CompanyIdentifierReservation,
+    Project,
     ProjectInspectionItem,
+    ProjectMember,
     User,
 )
 
@@ -1531,6 +1534,10 @@ def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
         session.commit()
         company_id = company.id
 
+    # 先單獨降一版（固定角色欄，a1075f0c9d3e）：失敗的是更早的永久退場
+    # migration，PostgreSQL 的交易式 DDL 會把同一次降級全部回滾，所以
+    # 要把「失敗後停在哪一版」固定在 d51f2a7b9c04 才跨資料庫一致。
+    command.downgrade(cfg, "d51f2a7b9c04")
     with pytest.raises(RuntimeError, match="permanently deleted"):
         command.downgrade(cfg, "a1065c0b1d2e")
 
@@ -1547,4 +1554,249 @@ def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
         )
         assert reservation is not None
         assert reservation.retired_at is not None
+    engine.dispose()
+
+
+def _project_member_columns(engine) -> dict[str, dict]:
+    return {
+        column["name"]: column
+        for column in inspect(engine).get_columns("project_members")
+    }
+
+
+def _filler(column, tag: str):
+    """為舊 schema 的必填欄位產生合法預設值（不依賴現行 ORM）。"""
+    import uuid as _uuid
+
+    kind = column.type.__class__.__name__.lower()
+    if "uuid" in kind:
+        return _uuid.uuid4()
+    # SQLite 反射出 DATETIME，PostgreSQL 反射出 TIMESTAMP。
+    if "datetime" in kind or "timestamp" in kind:
+        return datetime.now(UTC)
+    if "bool" in kind:
+        return False
+    if "integer" in kind:
+        return 1
+    return f"{tag}-{column.name}"[: getattr(column.type, "length", None) or 64]
+
+
+def _raw_insert(connection, metadata, table_name, **values):
+    """以反射的舊 schema 直接插入一列，缺的必填欄位用預設值補。"""
+    table = metadata.tables[table_name]
+    row = dict(values)
+    for column in table.columns:
+        if column.name in row or column.nullable:
+            continue
+        if column.default is not None or column.server_default is not None:
+            continue
+        row[column.name] = _filler(column, table_name)
+    connection.execute(table.insert().values(**row))
+    return row
+
+
+def _seed_legacy_membership(engine):
+    """在 d51f2a7b9c04 的舊 schema 建專案、成員、舊制角色與指派。"""
+    from sqlalchemy import MetaData
+
+    metadata = MetaData()
+    metadata.reflect(
+        engine,
+        only=[
+            "users",
+            "companies",
+            "projects",
+            "project_members",
+            "roles",
+            "project_member_roles",
+        ],
+    )
+    import uuid as _uuid
+
+    # SQLite 把 UUID 存成 32 字元十六進位字串，PostgreSQL 用原生 uuid。
+    ids = {
+        name: (
+            _uuid.uuid4().hex
+            if engine.dialect.name == "sqlite"
+            else _uuid.uuid4()
+        )
+        for name in ("user", "project", "member", "role")
+    }
+    with engine.begin() as connection:
+        _raw_insert(
+            connection,
+            metadata,
+            "users",
+            id=ids["user"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+            username="legacy.member",
+            email="legacy.member@demo.example",
+            name_zh="舊成員",
+            is_system=False,
+            is_active=True,
+            is_admin=False,
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "projects",
+            id=ids["project"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "roles",
+            id=ids["role"],
+            name="舊制自訂角色",
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "project_members",
+            id=ids["member"],
+            project_id=ids["project"],
+            user_id=ids["user"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "project_member_roles",
+            project_member_id=ids["member"],
+            role_id=ids["role"],
+        )
+    return ids
+
+
+def _legacy_counts(engine) -> dict[str, int]:
+    with engine.connect() as connection:
+        return {
+            name: connection.execute(
+                text(f"SELECT COUNT(*) FROM {name}")
+            ).scalar_one()
+            for name in ("project_members", "project_member_roles", "roles")
+        }
+
+
+def test_fixed_role_migration_keeps_legacy_rows_in_both_directions(db_url):
+    """#1075：a1075f0c9d3e 只加可空的 role 欄與值域約束；SQLite 重建
+    project_members 時不得連鎖刪掉舊制 project_member_roles（資料保留，
+    #1083 轉換要用），升級與降級皆然，且外鍵設定回復開啟。
+    """
+    from app.db.engine import create_engine_from_settings
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    _seed_legacy_membership(engine)
+    before = _legacy_counts(engine)
+    assert before == {
+        "project_members": 1,
+        "project_member_roles": 1,
+        "roles": 1,
+    }
+    assert "role" not in _project_member_columns(engine)
+    engine.dispose()
+
+    command.upgrade(cfg, "a1075f0c9d3e")
+    engine = create_engine_from_settings(db_url)
+    assert _legacy_counts(engine) == before
+    column = _project_member_columns(engine)["role"]
+    assert column["nullable"] is True
+    with engine.connect() as connection:
+        # 舊成員沒有固定角色：由 #1083 轉換，不由本 migration 猜測。
+        assert (
+            connection.execute(
+                text("SELECT COUNT(*) FROM project_members WHERE role IS NULL")
+            ).scalar_one()
+            == 1
+        )
+        if engine.dialect.name == "sqlite":
+            assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+            assert (
+                connection.execute(text("PRAGMA foreign_key_check")).all()
+                == []
+            )
+    engine.dispose()
+
+    command.downgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    assert _legacy_counts(engine) == before
+    assert "role" not in _project_member_columns(engine)
+    with engine.connect() as connection:
+        member = connection.execute(
+            text("SELECT COUNT(*) FROM project_members")
+        ).scalar_one()
+        assert member == 1
+        if engine.dialect.name == "sqlite":
+            assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+            assert (
+                connection.execute(text("PRAGMA foreign_key_check")).all()
+                == []
+            )
+    engine.dispose()
+    command.upgrade(cfg, "head")
+
+
+def test_project_member_role_check_constraint_rejects_unknown_roles(db_url):
+    """DB 層：role 只能是四個固定角色或 NULL；'admin' 被擋，NULL 可存。"""
+    from app.db.engine import create_engine_from_settings
+    from tests.db.conftest import create_root_user_with_company
+
+    command.upgrade(_alembic_config(), "head")
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        creator = create_root_user_with_company(session, "ROLECHK-A")
+        member_user = create_root_user_with_company(session, "ROLECHK-B")
+        project = Project(
+            project_code="ROLECHK",
+            name="約束測試",
+            client_name="業主",
+            site_location="工地",
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(project)
+        session.flush()
+        member = ProjectMember(
+            project_id=project.id,
+            user_id=member_user.id,
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(member)
+        session.commit()
+        assert member.role is None
+        for role in ("viewer", "inspector", "engineer", "manager"):
+            member.role = role
+            session.commit()
+        session.expire_all()
+        assert member.role == "manager"
+        member_id = member.id
+    for bad in ("admin", "Viewer", ""):
+        with Session(engine) as session:
+            row = session.get(ProjectMember, member_id)
+            assert row is not None
+            row.role = None  # 先通過 ORM 驗證，再用原生 SQL 寫入錯誤值
+            session.commit()
+        with pytest.raises(IntegrityError):
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "UPDATE project_members SET role = :role "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "role": bad,
+                        "id": member_id.hex
+                        if engine.dialect.name == "sqlite"
+                        else str(member_id),
+                    },
+                )
     engine.dispose()

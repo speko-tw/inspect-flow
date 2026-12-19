@@ -3,7 +3,17 @@ import permissionCodeContract from '../../permissionCodeContract'
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
 const FIELD_LABELS: Record<string, string> = {
   planned_completion_date: '預定查完日',
-  role_ids: '專案角色',
+  role_ids: '專案角色（舊制）',
+  role: '專案角色',
+  from_role: '交棒者的角色',
+  to_role: '接任者的角色',
+  from_user_id: '交棒的經理',
+  to_user_id: '接任的經理',
+  manager_user_id: '專案經理',
+  assigned_by: '指定者',
+  was_member: '原本已是成員',
+  previous_role: '原本的角色',
+  demoted_project_ids: '回去後改為工程師的專案',
   name: '名稱',
   title: '名稱',
   username: '帳號名稱',
@@ -54,6 +64,14 @@ const VALUE_LABELS: Record<string, string> = {
   implied: '自動包含',
   backfill: '既有資料回填',
   system: '系統',
+  viewer: '專案查閱人員',
+  inspector: '專案查核人員',
+  engineer: '專案工程師',
+  manager: '專案經理',
+  self_role_change: '不能修改自己的角色',
+  manager_protected: '專案經理不能降級或移出',
+  self_assignment: '不能指定自己為經理',
+  self_created_account: '跨專案管理不能指定自己建立的帳號',
   contractor: '承攬施工方',
   supervisor: '監造方',
   PENDING: '待執行',
@@ -71,6 +89,14 @@ const permissionNames = new Map(
   ]),
 )
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
+
+// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因。
+// 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
+const FREE_TEXT_REASON_EVENTS = new Set([
+  'project_member.roles_changed',
+  'project_member.removed',
+  'project.manager_transferred',
+])
 
 type Lookup = {
   roleName?: (id: string) => string | null
@@ -140,7 +166,17 @@ function readable(
   value: unknown,
   field: string,
   lookup: Lookup,
+  eventType?: string,
 ): string | null {
+  // 重新啟用時因專案已有其他經理而降為工程師的專案；沒有時整欄不列，
+  // 不要每次重新啟用都顯示「未設定 → 無」。
+  if (field === 'demoted_project_ids') {
+    if (!Array.isArray(value) || value.length === 0) return null
+    const names = value
+      .map((id) => (typeof id === 'string' ? lookup.projectName(id) : null))
+      .filter((name): name is string => Boolean(name))
+    return names.length ? names.join('、') : null
+  }
   if (value == null) return field.endsWith('_id') ? null : '未設定'
   if (field === 'inspection_points') {
     const items = Array.isArray(value) ? value : record(value).items
@@ -158,17 +194,19 @@ function readable(
   if (typeof value === 'number') return String(value)
   if (Array.isArray(value)) {
     const items = value
-      .map((item) => readable(item, field, lookup))
+      .map((item) => readable(item, field, lookup, eventType))
       .filter((item): item is string => Boolean(item))
     return items.length ? items.join('、') : value.length ? null : '無'
   }
   if (typeof value !== 'string') return null
-  // ALG-R22：角色以目前名稱呈現；角色清單載入成功仍查不到才是已刪除，
-  // 載入中或失敗的說明由 roleName 自己回傳。
+  // P3 起沒有自訂角色；舊事件的角色識別碼只保留歷史，不再能查到名稱。
   if (field === 'role_ids') {
-    return lookup.roleName?.(value) ?? '已刪除的角色'
+    return lookup.roleName?.(value) ?? '舊制角色'
   }
-  if (field.endsWith('user_id')) return lookup.userName(value)
+  // assigned_by 是指定經理的操作者，同樣是帳號識別碼，只顯示查得到的姓名。
+  if (field.endsWith('user_id') || field === 'assigned_by') {
+    return lookup.userName(value)
+  }
   if (field === 'project_id') return lookup.projectName(value)
   if (field.endsWith('_id') || field.endsWith('_ids') || UUID.test(value)) {
     return null
@@ -176,8 +214,24 @@ function readable(
   if (field === 'permission_codes' || field === 'permission_code') {
     return permissionNames.get(value) ?? null
   }
+  // reason 在拒絕事件是代碼、在 Admin 降級、移出或移交經理時是自由文字
+  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述三種
+  // 事件才原樣顯示自由文字，其他事件不認得就隱藏。
+  if (field === 'reason') {
+    if (VALUE_LABELS[value]) return VALUE_LABELS[value]
+    return eventType && FREE_TEXT_REASON_EVENTS.has(eventType) ? value : null
+  }
   if (
-    ['module', 'source', 'reason', 'status', 'company_role'].includes(field)
+    [
+      'module',
+      'source',
+      'status',
+      'company_role',
+      'role',
+      'from_role',
+      'to_role',
+      'previous_role',
+    ].includes(field)
   ) {
     return VALUE_LABELS[value] ?? null
   }
@@ -225,8 +279,8 @@ export function AuditChanges({
     .map((key) => ({
       key,
       label: FIELD_LABELS[leafField(key)],
-      before: readable(previous[key], leafField(key), lookup),
-      after: readable(current[key], leafField(key), lookup),
+      before: readable(previous[key], leafField(key), lookup, eventType),
+      after: readable(current[key], leafField(key), lookup, eventType),
     }))
     .filter((row) => row.before !== null || row.after !== null)
   // 一次更正多個實測欄位時，同名「實測值」分不出是哪一項，依序編號。

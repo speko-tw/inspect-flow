@@ -212,7 +212,7 @@ check-sqlite-shard:
 		--ci-shard-count 6 tests
 
 # PostgreSQL compatibility check (DBF-R10, DBF-AC08). Includes
-# role API regressions alongside migration and tests/db (#741). Uses
+# migration and tests/db (#741). Uses
 # INSPECTFLOW_TEST_POSTGRES_URL rather than INSPECTFLOW_DATABASE_URL
 # because this check drops and recreates the target database's
 # entire `public` schema -- a developer's configured
@@ -228,9 +228,7 @@ check-postgres:
 	cd backend && uv run --locked python -m tests.db.reset_postgres_schema && \
 	INSPECTFLOW_DATABASE_URL="$$INSPECTFLOW_TEST_POSTGRES_URL" \
 		uv run --locked alembic upgrade head && \
-	uv run --locked pytest tests/db --db-backend=postgresql && \
-	INSPECTFLOW_TEST_ROLE_API_POSTGRES=1 \
-		uv run --locked pytest tests/api/test_roles_api.py
+	uv run --locked pytest tests/db --db-backend=postgresql
 
 # 每個 CI PostgreSQL 分片使用獨立 service，避免測試重設 schema 時互撞。
 check-postgres-shard:

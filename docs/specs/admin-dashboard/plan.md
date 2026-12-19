@@ -26,7 +26,7 @@
 | T11 | P3 專案成員區段：全體成員名冊、加入、單一固定角色調整、移出與經理轉移；成員寫入僅專案經理/Admin，保護最後一位經理 | 專案成員頁與 API、相關測試及契約 fixture | T10；domain-model P3；原型核可 | ADM-AC20～22、64 | #449、#1073 P3 |
 | T12 | P3 成員候選、我的任務與查核入口：候選／執行資格涵蓋查核人員以上（含工程師、經理）；候選資格不授予管理權；工程師被指派後可在我的任務看到並完成查核；成員治理仍限經理/Admin | 成員與任務 API、前後端測試、契約 fixture | T11；domain-model、field-ui 固定角色契約 | ADM-AC20～22、64、66 | #481、#1073 P3 |
 | T13 | v0.3.0 角色走查後的操作回饋與文案整理：統一入口名稱、非管理者外殼與計畫任務頁的成功提示、項目修改確認依任務狀態分兩種說法並拿掉英文術語、建立任務的項目清單不顯示項次、成員頁無候選時隱藏表單、存為範本後更新範本樹項目數、變更密碼頁顯示密碼規則；補前端測試與真後端無頭瀏覽器走查 | `docs/specs/admin-dashboard/spec.md`、`docs/specs/admin-dashboard/plan.md`、`frontend/src/admin/AdminPage.tsx`、`frontend/src/admin/planning/PlanningPage.tsx`、`frontend/src/admin/projectItems/ProjectItemChangePage.tsx`、`frontend/src/admin/projects/ProjectDetailPage.tsx`、`frontend/src/field/FieldPage.tsx`、`frontend/src/admin/projects/ProjectTemplatesPage.tsx`、`frontend/src/auth/ChangePasswordPage.tsx` 及各自的前端測試 | T10、T11、T12 已合併；專案項目修改頁的數值標準編輯屬 #596（待 #595 保留點位與欄位 id 後再做），不在此 | ADM-AC27 | #487 |
-| T14 | 固定四角色唯讀目錄與舊角色資料處理：只顯示固定角色名稱與白話說明，歷史未知值按 domain-model 顯示安全提示；不提供 Role CRUD、可指派白名單、外部標記或權限組合 | `RolesPage.tsx`、角色說明及測試 | domain-model DOM-R19、R34、R68；#1071 | ADM-R34、R55；ADM-AC28、64 | #496；#1073 P3 |
+| T14 | 固定四角色白話說明與舊角色資料處理：說明放在加成員與調整角色的選單（沒有獨立角色頁；負責人裁定 2026-12-19；選單先只放各角色的功能描述，「適合誰」的一句話與手冊對應段落標為 [#1081](https://github.com/speko-tw/inspect-flow/issues/1081)），歷史未知值按 domain-model 顯示安全提示；不提供 Role CRUD、可指派白名單、外部標記或權限組合 | 成員頁選單的角色說明及測試 | domain-model DOM-R19、R34、R68；#1071 | ADM-R34、R55；ADM-AC28、64 | #496；#1073 P3 |
 | T15 | P3 專案開設與成員交接：入口限 Admin／跨專案管理；建立時必指經理，可指派自己；既有無經理專案補指定不得自任。保留表單欄位、重複代號提示與建立後路由 | 專案表單、建立 API、管理者指定經理流程與測試 | domain-model 專案建立／經理規則；T10；P2 可獨立先上 | ADM-R32、R36、R54；ADM-AC54、64 | #1073 P3 |
 | T16 | 將 Admin 的大型範本庫、專案範本及專案項目修改頁改為路由層 lazy chunk，並將專案範本頁及其專用 API／測試移至 `admin/projects/`；量測修改前後的 Admin chunk | `frontend/src/admin/AdminPage.tsx`、`frontend/src/admin/projects/ProjectTemplatesPage.tsx`、`frontend/src/admin/projects/projectTemplatesApi.ts`、相關測試與 `frontend/src/testing/preloadRoutes.ts`、`frontend/src/field/api.ts` | #469；維持 `/admin/*` 與 `/field/*` 單一 app 的路由拆分；不改 UI 路徑、權限或 API 契約 | SKL-AC03、FUI-AC10；另以 build chunk 尺寸及 Admin 路由測試驗收 | #469 |
 | T17 | 同步 v0.3.1 已實作的 UI 共通規則（危險操作顏色、確認框、狀態標籤顏色、啟用使用者確認）到規格與計畫，並把 skeleton 規格的版本範例改為 `<VERSION>`；對應程式已於 #510、#511、#530 完成，本任務只更新文件，不改程式 | `docs/specs/admin-dashboard/`、`docs/specs/field-ui/`、`docs/specs/template-system/plan.md`、`docs/specs/skeleton/spec.md` | 無 | ADM-AC14、ADM-AC36～38；`field-ui` FUI-AC14 | [#533](https://github.com/speko-tw/inspect-flow/issues/533) |
@@ -39,7 +39,7 @@
 | T24 | #734 帳號與權限區試用修正：回饋就近、白話停用後果、清單訊息生命週期、臨時密碼安全、固定角色／公司確認及稽核快照呈現；維持共用視覺與操作回饋 | `frontend/src/admin/UsersPage.tsx`、`AdminPage.tsx`、`people/`、`roles/`、`CompaniesPage.tsx`、audit-log 與相關測試；本規格 | #734 裁定；按目前固定角色與管理權契約更新，不保留模組／委派 UI | ADM-AC27；UDS-AC17 | #735 |
 | T26 | P1 導覽名稱與入口：更新六項全站及六項專案 tab 名稱，先修範本先於人員與公司落點順序，底層沿用現行授權；驗收既有路由、空狀態、鍵盤及手機尺寸 | `frontend/src/admin/AdminPage.tsx`、`AppHeader`、導覽測試與 UDS 對照 | 共用元件；不依賴 P3 | ADM-R23、R24、R28、R50；ADM-AC61、AC70 | #1073 P1 |
 | T27 | P2 人員／公司獨立管理切片：單頁新增人員、三管理權、CompanyContact 與純文字承接工項；一般 User/Company CRUD 與本次停用／刪除生命週期由 #1077 於 v0.7.5 承接，人員管理權不取得專案內容，Admin 專屬密碼／Admin／操作紀錄 | people/company 頁、API client、測試及本規格 | 共用元件；#1088；P2 不依賴 P3 | ADM-R09、R10、R35、R46、R55、R56、R60；ADM-AC62～63 | #1073 P2 |
-| T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁、唯讀角色目錄、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
+| T28 | P3 固定角色與成員治理：成員讀取、經理/Admin 寫入、原子經理轉移、ADM-R23 固定落點優先序及完整會員範圍；PM 依專案固定角色判斷，不沿用 can_manage_project_planning_or_members；四角色逐層包含且單人單專案只持一角色 | 成員頁（含角色說明選單）、登入路由及矩陣測試 | domain-model／authentication P3；P1/P2 可先交付 | ADM-R17、R22～R24、R32～R36、R45；ADM-AC64～69、AC71～AC74 | #1073 P3 |
 | T29 | P4 跨專案摘要、結案／封存與專案移出：摘要僅呈現核定欄位，今日工作量、跨專案進度、逾期計數與明細排除封存專案（ADM-R62），封存會員仍供角色判斷；結案鎖查核資料但依報告角色允許報告操作；封存凍結全部寫入；一般專案移出採申請後 30 天冷靜期、完整封存包驗證與保管交接，保留目錄卡，不等於正式銷毀；測試／示範專案只在提交時確認從未核發報告才可直接刪除；/me/projects 帶生命週期狀態供完整會員唯一判定，角色仍計入封存會員；精確 API 角色門檻仍待決；主管任務清單與明細均驗證唯讀任務名稱並保留地點標題；ProjectCompany 接點依 DOM-R75／R84 | Dashboard、專案 lifecycle UI/API、audit-log/state-machines 接點與測試 | P3 角色契約及 lifecycle spec；完整封存包依賴 #1106、報告匯出依賴 #1105 | ADM-R06、R23～R24、R57、R59～R60、R62；ADM-AC57、AC71～AC72、AC80～AC81；lifecycle AC | #1073 P4 |
 
 - 每個 task 一個 PR 即可單獨驗收；每個 AC 至少由一個 task 涵蓋。
@@ -101,7 +101,7 @@
 | ADM-AC43、44 | 前端元件測試：七個篩選與數字取自摘要、「全部」為合計、網址 `status` 的保留與不認得值、首頁連結（含「待開始」「進行中」並列）與不可點條件、卡片欄位與標記、載入更多、失敗重新載入、詳情欄位、返回保留篩選／頁數／捲動、找不到與無權限；契約 fixture 與 `inspection-planning` T13 一致；SQLite 真後端、Vite 與無頭瀏覽器走查 1280px 與 360px，截圖附在 PR |
 | ADM-AC46 | API 測試覆蓋 Admin 唯讀診斷、固定角色／三管理權摘要、即時撤權、停用目標、403／404 及最小欄位；SQLite 定向驗證，專用 PostgreSQL 驗證同一路由契約 |
 | ADM-AC47 | SQLite 與 PostgreSQL API 測試：僅 Admin 可查診斷；回應不含舊模組、委派或權限組合來源；跨專案管理權不擴大 membership 範圍 |
-| ADM-AC49 | 人員／公司、角色目錄、AppHeader、Dashboard 與專案首頁前端測試驗入口權限、搜尋、鍵盤、手機版型、提醒及錯誤回饋；API 驗證僅 Admin 授予管理權；工程師指派後可由我的任務完成查核依 AC66 單獨驗收 |
+| ADM-AC49 | 人員／公司、加成員與調整角色選單、AppHeader、Dashboard 與專案首頁前端測試驗入口權限、搜尋、鍵盤、手機版型、提醒及錯誤回饋；API 驗證僅 Admin 授予管理權；工程師指派後可由我的任務完成查核依 AC66 單獨驗收 |
 | ADM-AC61～66 | 各切片契約測試：P1 名稱／入口且授權不變；P2 單頁人員管理、Admin-only grants、CompanyContact 及可清空承接工項；P3 固定角色、候選、經理保護、工程師受派後在我的任務完成查核、ADM-R23 固定優先序；P4 摘要白名單、封存唯讀、刪除報告數確認及稽核 |
 | ADM-AC67～74 | P1 先驗無專案角色的範本／人員管理落點順序；P3 驗 A 案 PM＋B 案查核、工程師兼查核與零待辦、全查閱兼範本管理、完整會員唯一性及清單失敗、安全深連結與切換帳號；封存上線時再驗生命週期狀態、排除封存後計唯一但角色判斷仍計入 |
 純文件規格 PR 不跑 `make setup`／`make check`。產品實作 task 依範圍執行必要檢查及資料庫驗收；PostgreSQL 未設定時記為 SKIPPED，不能當成 PASS。
@@ -119,7 +119,6 @@
 
 依據：負責人裁定（#534，2026-10-26）。對應 ADM-R55／ADM-AC55；不占用 #755 的 ADM-R54／AC54。
 
-- `RolesPage` 拆成清單、唯讀詳情、新增與修改路由；保留影響確認、建立者角色及旗標規則。
 - `CompaniesPage` 拆成清單、詳情、新增；只有名稱可改，詳情原地改名，啟用／停用（含批次）確認。
 - 路由守門、壞網址零 API、一般導頁與離開表單 replace、一次性訊息、BackLink、錯誤定位／重試與草稿清理；搜尋 q 以本頁最小方式保存，不改共用 cursor hook。
 - 前端測試覆蓋直接網址、返回、權限、錯誤及歷史；Chrome 真後端流程、八頁各兩種視窗／主題截圖與按鈕量測；完整 make check 與 demo E2E。

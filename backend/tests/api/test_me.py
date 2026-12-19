@@ -9,14 +9,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
-from app.models import User, UserModulePermission
+from app.models import ProjectMember, User
 from app.services.companies import create_company
-from app.services.project_members import add_project_member
-from app.services.projects import create_project
-from app.services.roles import create_role
 from app.services.users import create_user
 from tests.api.query_count import select_count
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import add_project_member, create_project
 
 ME_PROJECTS = "/api/v1/me/projects"
 
@@ -51,7 +49,6 @@ def seed(db_session: Session, make_client):
         email="alice@demo.example",
         name_zh="愛麗絲",
         name_en="Alice",
-        is_external_collaborator=False,
         company_id=company.id,
         department="機電部",
         location="台北",
@@ -62,7 +59,6 @@ def seed(db_session: Session, make_client):
         username="bob",
         email="bob@demo.example",
         name_zh="鮑伯",
-        is_external_collaborator=False,
     )
     mine = create_project(
         db_session,
@@ -87,45 +83,21 @@ def seed(db_session: Session, make_client):
         client_name="示範業主",
         site_location="示範工地丙",
     )
-    inspector = create_role(
-        db_session,
-        name="查核員",
-        permission_codes=["project.read", "project_member.manage"],
-    )
-    reviewer = create_role(db_session, name="審核員", permission_codes=[])
-    other_role = create_role(
-        db_session,
-        name="別人的角色",
-        permission_codes=["project.read"],
-    )
+    # 固定角色（DOM-R19）：每個專案只有一個角色。
     add_project_member(
-        db_session,
-        project_id=mine.id,
-        user_id=alice.id,
-        role_ids=[inspector.id, reviewer.id],
+        db_session, project_id=mine.id, user_id=alice.id, role="engineer"
     )
-    add_project_member(
-        db_session, project_id=also_mine.id, user_id=alice.id, role_ids=[]
-    )
-    add_project_member(
-        db_session,
-        project_id=others.id,
-        user_id=bob.id,
-        role_ids=[other_role.id],
-    )
+    # 尚未轉換的舊成員沒有角色，不會列在「我的專案」。
     db_session.add(
-        UserModulePermission(
+        ProjectMember(
+            project_id=also_mine.id,
             user_id=alice.id,
-            permission_code="project.use",
-            source="manual",
+            created_by=alice.id,
+            updated_by=alice.id,
         )
     )
-    db_session.add(
-        UserModulePermission(
-            user_id=bob.id,
-            permission_code="project.use",
-            source="manual",
-        )
+    add_project_member(
+        db_session, project_id=others.id, user_id=bob.id, role="viewer"
     )
     db_session.commit()
     return {
@@ -135,7 +107,6 @@ def seed(db_session: Session, make_client):
         "mine": mine,
         "also_mine": also_mine,
         "others": others,
-        "inspector": inspector,
         "alice_client": _client_for(db_session, make_client, alice),
         "bob_client": _client_for(db_session, make_client, bob),
         "admin_client": _client_for(db_session, make_client, root),
@@ -186,9 +157,10 @@ def test_my_projects_lists_only_own_projects_with_own_roles(seed):
             "site_location": "示範工地甲",
             "planned_start_date": "2026-10-01",
             "planned_completion_date": "2027-04-01",
-            "role_names": ["審核員", "查核員"],
+            "role_id": "engineer",
+            "role_name": "專案工程師",
             "has_office_access": True,
-            "can_apply_templates": False,
+            "can_apply_templates": True,
         },
     ]
 
@@ -214,7 +186,7 @@ def test_my_projects_role_name_query_count_does_not_grow(
             db_session,
             project_id=project.id,
             user_id=seed["alice"].id,
-            role_ids=[seed["inspector"].id],
+            role="inspector",
         )
     db_session.commit()
 
@@ -229,9 +201,13 @@ def test_my_projects_role_name_query_count_does_not_grow(
         "DEMO-290-A",
         *extra_codes,
     ]
-    assert [project["role_names"] for project in body] == [
-        ["審核員", "查核員"],
-        *([["查核員"]] * len(extra_codes)),
+    assert [project["role_id"] for project in body] == [
+        "engineer",
+        *(["inspector"] * len(extra_codes)),
+    ]
+    assert [project["role_name"] for project in body] == [
+        "專案工程師",
+        *(["專案查核人員"] * len(extra_codes)),
     ]
     assert all(
         set(project)
@@ -243,7 +219,8 @@ def test_my_projects_role_name_query_count_does_not_grow(
             "site_location",
             "planned_start_date",
             "planned_completion_date",
-            "role_names",
+            "role_id",
+            "role_name",
             "has_office_access",
             "can_apply_templates",
         }
@@ -257,7 +234,8 @@ def test_my_projects_never_shows_other_users_projects_or_roles(seed):
     assert resp.status_code == 200
     body = resp.json()
     assert [item["id"] for item in body] == [str(seed["others"].id)]
-    assert body[0]["role_names"] == ["別人的角色"]
+    assert body[0]["role_id"] == "viewer"
+    assert body[0]["role_name"] == "專案查閱人員"
 
 
 def test_my_projects_is_empty_for_admin_without_membership(seed):

@@ -24,6 +24,7 @@ from app.models import (
     TaskSnapshotPoint,
     User,
 )
+from app.services.access_summary import has_project_office_access
 from app.services.permissions import calculate_effective_access
 
 _NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?\Z")
@@ -44,8 +45,13 @@ def authorize_results(
     *,
     field: bool = False,
     write: bool = False,
+    history: bool = False,
 ) -> InspectionTask:
-    """CMV-R16、FUI-R06：兩層授權；現場隱藏跨專案及草稿。"""
+    """CMV-R16、FUI-R06：固定角色授權；現場隱藏跨專案及草稿。
+
+    有效結果專案查閱人員以上可讀；作廢結果與更正歷史（``history``）
+    限專案查核人員以上。
+    """
     task = db.get(InspectionTask, task_id)
     if task is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -55,16 +61,17 @@ def authorize_results(
     code = (
         "inspection_task.inspect"
         if field or write
-        else ("inspection_result.read")
+        else (
+            "inspection_result.read_history"
+            if history
+            else "inspection_result.read"
+        )
     )
     allowed = access.is_admin or (
         access.is_active
         and task.project_id in access.project_memberships
         and code in access.project_permissions
     )
-    # #550 尚未裁定；inspect 現行 external_allowed=false，不開新寫入。
-    if write and user.is_external_collaborator and not access.is_admin:
-        allowed = False
     if not allowed:
         raise APIError(
             ErrorCode.RESOURCE_NOT_FOUND
@@ -72,17 +79,15 @@ def authorize_results(
             else (ErrorCode.PERMISSION_DENIED),
             404 if field else 403,
         )
-    if (
-        not access.is_admin
-        and "inspection.use" not in access.module_permissions
-    ):
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     # IP-R09：內業結果包含快照結構，不能繞過 Task 的 DRAFT 讀取限制。
+    # 與任務清單同一套規則：草稿只對內業（專案工程師以上）可見。
     if task.status == "DRAFT" and (
         field
         or (
             not access.is_admin
-            and ("inspection_task.read" not in access.project_permissions)
+            and not has_project_office_access(
+                db, user_id=user.id, project_id=task.project_id
+            )
         )
     ):
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)

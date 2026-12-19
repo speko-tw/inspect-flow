@@ -122,7 +122,7 @@
 |---|---|---|---|
 | PDP-R32 | 【產品】每次發版**必須**自動產生機器可讀的 `release.json`，附在 GitHub Release：版本、commit、image 名稱與 sha256 digest、alembic head 與前一版 head、是否有 migration、新增表與預期筆數、可能改變筆數的表與原因、`compose.yaml` 與前一版的差異摘要（tmpfs、`read_only`、`cap_drop`、mount 等）、公開稽核事件契約清單（PDP-R34）。CI **必須**驗證 `release.json` 結構，並與實際 image、migration 一致。理由：升級最花人工、最易出錯的是收集版本資訊。 | 必須（v0.7.1 起） | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)（協調者工作單；非負責人裁定） |
 | PDP-R33 | 【產品】Release Notes 與 `.env.example` **必須**附 image digest（`TAG=版本@sha256:…`），並寫明有無 migration、`compose.yaml` 與 `.env` 的增減。 | 必須 | 部署端現況（目前已做到）；[#109 部署端建議第 1 點](https://github.com/speko-tw/inspect-flow/issues/109)（協調者整理） |
-| PDP-R34 | 【產品】部署端會依稽核事件判斷系統狀態（例：帳號到期自動停用是 `user.active_changed` 且 `after.reason=account_expired`）。被列入清單的事件代碼與關鍵欄位是**公開介面**：必須列在文件；改名、改欄位語意或停止寫入時，**必須**寫進 Release Notes 與 `release.json`。清單的落點與初始內容見 PDP-Q5。 | 必須 | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)；[`audit-log`](../audit-log/spec.md)（事件目錄、ALG-R25）；DOM-R75 |
+| PDP-R34 | 【產品】部署端會依稽核事件判斷系統狀態（例：帳號停用或重新啟用是 `user.active_changed` 的 `after.is_active`；專案經理異動是 `project.manager_transferred`、`project.manager_assigned`）。被列入清單的事件代碼與關鍵欄位是**公開介面**：必須列在文件；改名、改欄位語意或停止寫入時，**必須**寫進 Release Notes 與 `release.json`。清單的落點與初始內容見 PDP-Q5。 | 必須 | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)；[`audit-log`](../audit-log/spec.md)（事件目錄、ALG-R25）；DOM-R75 |
 
 ### 安全與驗收
 
@@ -290,7 +290,7 @@
 <a id="pdp-q4"></a>
 - **PDP-Q4：已核發 DOCX／PDF 的封存方式**。報告能力上線後才有；屬 [`report-delivery`](../report-delivery/spec.md) 與 PDP-Q1，本規格先不定。
 <a id="pdp-q5"></a>
-- **PDP-Q5：公開稽核事件清單的落點與初始內容**。**協調者建議**：在 [`audit-log`](../audit-log/spec.md) 的事件目錄加一欄標示「公開」，由 [#1032](https://github.com/speko-tw/inspect-flow/issues/1032) 決定初始清單（至少含帳號到期自動停用的 `user.active_changed`、`after.reason=account_expired`）；`audit-log` 已凍結，加欄位屬範圍變更，需先走 spec-change。
+- **PDP-Q5：公開稽核事件清單的落點與初始內容**。**協調者建議**：在 [`audit-log`](../audit-log/spec.md) 的事件目錄加一欄標示「公開」，由 [#1032](https://github.com/speko-tw/inspect-flow/issues/1032) 決定初始清單（至少含帳號停用／啟用的 `user.active_changed` 與專案經理異動的 `project.manager_transferred`、`project.manager_assigned`；外部協作帳號到期已隨 P3 移除）；`audit-log` 已凍結，加欄位屬範圍變更，需先走 spec-change。
 <a id="pdp-q6"></a>
 - **PDP-Q6：官方隔離演練的 Compose override**（[#934](https://github.com/speko-tw/inspect-flow/issues/934)）。現況靠文件指示用 bind mount 覆寫，容易人工打錯。**協調者建議**：提供官方演練用的 override 範例（獨立 project、bind mount、另一組 port 與子網），或讓 volume 名稱可依 project 設定；列為計畫選配任務 T8，不阻擋其他任務。
 <a id="pdp-q7"></a>

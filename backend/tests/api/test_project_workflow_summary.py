@@ -1,26 +1,20 @@
 """Project workflow summary API contract (Issue #446)."""
 
-from datetime import date
-
 from sqlalchemy import select
 
-from app.db import clock
 from app.models import (
     InspectionPlan,
     InspectionTask,
     Project,
     ProjectInspectionItem,
     ProjectMember,
-    ProjectMemberRole,
     ProjectZone,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     User,
-    UserModulePermission,
 )
 from app.permission_codes import PermissionCode, permission_code_scope
 from tests.api.test_inspection_planning_api import _planning_world
+from tests.fixed_roles import grant_role, set_member_role
 
 
 def _summary_path(project_id):
@@ -28,24 +22,13 @@ def _summary_path(project_id):
 
 
 def _grant_permission(db_session, world, user, permission: str) -> None:
-    admin = world["admin_user"]
-    project = world["project"]
-    role = Role(
-        name=f"summary {permission}",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code=permission)],
+    """給成員涵蓋 ``permission`` 的最低固定角色（只升不降）。"""
+    grant_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=user.id,
+        codes=[permission],
     )
-    db_session.add(role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project.id,
-            ProjectMember.user_id == user.id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
     db_session.commit()
 
 
@@ -78,13 +61,14 @@ def test_summary_reports_company_role_without_a_detail_call(
         )
 
 
-def test_summary_template_apply_flag_uses_module_and_project_permissions(
+def test_summary_template_apply_flag_follows_fixed_role(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
     project = world["project"]
     plain = world["plain"]
 
+    # 套用範本限專案工程師以上（TPL-R09）。
     _grant_permission(
         db_session, world, world["plain_user"], "project_zone.read"
     )
@@ -92,21 +76,7 @@ def test_summary_template_apply_flag_uses_module_and_project_permissions(
     assert response.status_code == 200, response.text
     assert response.json()["can_apply_templates"] is False
 
-    _grant_permission(
-        db_session,
-        world,
-        world["plain_user"],
-        "project_inspection_item.edit",
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=world["plain_user"].id,
-            permission_code="template.use",
-            source="manual",
-        )
-    )
-    db_session.commit()
-
+    _grant_permission(db_session, world, world["plain_user"], "template.apply")
     response = plain.get(_summary_path(project.id))
     assert response.status_code == 200, response.text
     assert response.json()["can_apply_templates"] is True
@@ -157,7 +127,7 @@ def test_empty_project_reports_first_setup_step(db_session, make_client):
     ]
 
 
-def test_summary_counts_active_external_member_but_not_expired_account(
+def test_summary_counts_only_active_members_and_matches_project_list(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
@@ -172,33 +142,18 @@ def test_summary_counts_active_external_member_but_not_expired_account(
     )
     db_session.add(project)
     db_session.flush()
-    active = User(
-        username="summary.active.external",
-        email="summary.active.external@example.com",
-        name_zh="啟用外部成員",
-        is_external_collaborator=True,
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    expires_today = User(
-        username="summary.today.external",
-        email="summary.today.external@example.com",
-        name_zh="到期日外部成員",
-        is_external_collaborator=True,
-        account_expires_on=clock.utc_now().date(),
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    expired = User(
-        username="summary.expired.external",
-        email="summary.expired.external@example.com",
-        name_zh="到期外部成員",
-        is_external_collaborator=True,
-        account_expires_on=date(2000, 1, 1),
-        created_by=admin.id,
-        updated_by=admin.id,
-    )
-    db_session.add_all([active, expires_today, expired])
+    users = [
+        User(
+            username=f"summary.member.{index}",
+            email=f"summary.member.{index}@example.com",
+            name_zh=f"成員{index}",
+            is_active=index != 2,
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all(users)
     db_session.flush()
     db_session.add_all(
         [
@@ -208,7 +163,7 @@ def test_summary_counts_active_external_member_but_not_expired_account(
                 created_by=admin.id,
                 updated_by=admin.id,
             )
-            for user in (active, expires_today, expired)
+            for user in users
         ]
     )
     db_session.commit()
@@ -224,28 +179,17 @@ def test_summary_counts_active_external_member_but_not_expired_account(
             if row["id"] == str(project.id)
         )
         summary_count = summary.json()["member_count"]
+        # 停用的人員不計入成員數，清單與摘要口徑一致。
         assert list_count == summary_count == 2
         return summary_count
 
     count_before_role = assert_counts_match()
-
-    role = Role(
-        name="summary external member role",
-        created_by=admin.id,
-        updated_by=admin.id,
+    set_member_role(
+        db_session,
+        project_id=project.id,
+        user_id=users[0].id,
+        role="viewer",
     )
-    db_session.add(role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project.id,
-            ProjectMember.user_id == active.id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
-    db_session.commit()
-
     count_after_role = assert_counts_match()
     assert count_before_role == count_after_role
 
@@ -568,9 +512,8 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
         "name": project.name,
         "company_role": "contractor",
     }
-    assert field.json()["viewer_permission_codes"] == [
-        "inspection_task.inspect"
-    ]
+    # 查核人員：固定角色逐層包含查閱，能看任務數字。
+    assert "inspection_task.inspect" in field.json()["viewer_permission_codes"]
     assert field.json()["task_counts_visible"] is True
     assert field.json()["task_counts"]["DRAFT"] == 0
     assert field.json()["task_counts"]["PENDING"] == 1
@@ -580,13 +523,13 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     plan_reader = world["reader"].get(_summary_path(project.id))
     assert plan_reader.status_code == 200, plan_reader.text
     assert plan_reader.json()["project"] == field.json()["project"]
-    assert plan_reader.json()["viewer_permission_codes"] == [
-        "inspection_plan.read"
-    ]
-    assert plan_reader.json()["task_counts_visible"] is False
-    assert set(plan_reader.json()["task_counts"].values()) == {0}
-    assert plan_reader.json()["pending_reinspection_task_count"] == 0
+    codes = plan_reader.json()["viewer_permission_codes"]
+    assert "inspection_plan.read" in codes
+    assert "inspection_task.inspect" not in codes
+    # 查閱人員同樣看得到任務數（inspection_task.read，AUT-R19）。
+    assert plan_reader.json()["task_counts_visible"] is True
 
+    # 尚未轉換、沒有固定角色的成員讀不到摘要。
     plain_member = world["plain"].get(_summary_path(project.id))
     assert plain_member.status_code == 403
 
@@ -595,23 +538,10 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     )
     zone_reader = world["plain"].get(_summary_path(project.id))
     assert zone_reader.status_code == 200, zone_reader.text
-    assert zone_reader.json()["viewer_permission_codes"] == [
-        "project_zone.read"
-    ]
-    assert zone_reader.json()["task_counts_visible"] is False
-
-    _grant_permission(
-        db_session, world, world["plain_user"], "inspection_task.read"
-    )
-    task_reader = world["plain"].get(_summary_path(project.id))
-    assert task_reader.status_code == 200, task_reader.text
-    assert task_reader.json()["viewer_permission_codes"] == [
-        "inspection_task.read",
-        "project_zone.read",
-    ]
-    assert task_reader.json()["task_counts_visible"] is True
-    assert task_reader.json()["task_counts"]["DRAFT"] == 0
-    assert task_reader.json()["draft_tasks_missing_assignee"] == 0
+    assert "project_zone.read" in zone_reader.json()["viewer_permission_codes"]
+    assert zone_reader.json()["task_counts_visible"] is True
+    assert zone_reader.json()["task_counts"]["DRAFT"] == 0
+    assert zone_reader.json()["draft_tasks_missing_assignee"] == 0
 
     assert world["plain"].get(_summary_path(project.id)).status_code == 200
     assert world["outsider"].get(_summary_path(project.id)).status_code == 403
@@ -624,45 +554,18 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
     assert invalid_uuid.status_code == 422
 
 
-def test_project_read_and_project_use_open_summary_without_task_counts(
+def test_viewer_summary_lists_role_codes_and_task_counts(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
     user = world["plain_user"]
-    db_session.add(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="project.use",
-            source="manual",
-        )
-    )
-    db_session.query(UserModulePermission).filter_by(
-        user_id=user.id,
-        permission_code="inspection.use",
-    ).delete()
-    db_session.commit()
     _grant_permission(db_session, world, user, "project.read")
-    _grant_permission(db_session, world, user, "inspection_task.read")
 
     response = world["plain"].get(_summary_path(world["project"].id))
 
     assert response.status_code == 200, response.text
-    assert set(response.json()["viewer_permission_codes"]) == {
-        "project.read",
-    }
-    assert response.json()["task_counts_visible"] is False
-    assert set(response.json()["task_counts"].values()) == {0}
-
-    db_session.add(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
-    db_session.commit()
-    response_with_module = world["plain"].get(
-        _summary_path(world["project"].id)
-    )
-    assert response_with_module.status_code == 200
-    assert response_with_module.json()["task_counts_visible"] is True
+    codes = set(response.json()["viewer_permission_codes"])
+    assert "project.read" in codes
+    # 查閱人員不含更新、核發等代碼。
+    assert not codes & {"project.update", "report.issue"}
+    assert response.json()["task_counts_visible"] is True

@@ -763,6 +763,8 @@ class AuditLog(Base):
         Uuid, ForeignKey("users.id"), nullable=False
     )
     actor_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
+    # 可空：帳號、公司、範本等不屬於任何專案的事件沒有專案；專案事件才
+    # 填，讓專案範圍的稽核查詢能走索引。
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, nullable=True, index=True
     )

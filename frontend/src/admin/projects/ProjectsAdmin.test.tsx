@@ -37,15 +37,12 @@ const officeUser: CurrentUser = {
   management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: false,
   can_inspect_tasks: false,
   has_template_access: false,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: false,
   has_project_access: false,
-  is_external_collaborator: false,
   extension_1: null,
   extension_2: null,
   mobile: null,
@@ -65,15 +62,12 @@ const adminUser: CurrentUser = {
   management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
   has_template_access: true,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: true,
   has_project_access: true,
-  is_external_collaborator: false,
   extension_1: null,
   extension_2: null,
   mobile: null,
@@ -122,42 +116,32 @@ function makeUser(id: string, username: string, nameZh: string): User {
   }
 }
 
+// 四個固定角色的子集（DOM-R19）；ids 就是角色鍵。
 const roleA: Role = {
-  id: 'role-a',
+  id: 'inspector',
   name: '查核員',
-  permission_codes: ['inspection_task.inspect', 'inspection_task.read'],
-  is_external_allowed: true,
+  role_key: 'inspector',
+  description: '執行查核（拍照、填結果、更正）。',
 }
 const roleB: Role = {
-  id: 'role-b',
+  id: 'engineer',
   name: '審核者',
-  permission_codes: [
-    'inspection_plan.create',
-    'inspection_task.create',
-    'inspection_task.dispatch',
-  ],
-  is_external_allowed: true,
+  role_key: 'engineer',
+  description: '規劃查核項目與分區、派出任務。',
 }
 const roleInternalOnly: Role = {
-  id: 'role-internal',
+  id: 'viewer',
   name: '內部角色',
-  permission_codes: ['project.update'],
-  is_external_allowed: false,
+  role_key: 'viewer',
+  description: '看進度與目前有效的資料。',
 }
 
-// 與後端相同：成員回應附角色名稱，與 role_ids 同序。
-function namesOf(ids: string[]): string[] {
-  return ids.map(
-    (id) => [roleA, roleB].find((role) => role.id === id)?.name ?? '',
+// 與後端相同：成員回應附角色名稱。
+function nameOf(id: string | null): string | null {
+  return (
+    [roleA, roleB, roleInternalOnly].find((role) => role.id === id)?.name ??
+    null
   )
-}
-const externalCandidate: MemberCandidate = {
-  id: 'external-1',
-  username: 'partner.user',
-  name_zh: '外部協作者',
-  company_name: '合作公司',
-  is_external_collaborator: true,
-  module_status: { project_use: false, inspection_use: false },
 }
 const anna = makeUser('user-1', 'anna.deng', '鄧安娜')
 const bob = makeUser('user-2', 'bob.lin', '林鮑伯')
@@ -167,7 +151,6 @@ const inactive = {
 }
 const externalUser = {
   ...makeUser('user-4', 'partner.user', '外部人員'),
-  is_external_collaborator: true,
 }
 const systemAdmin = {
   ...makeUser('user-0', 'admin', '系統管理員'),
@@ -292,6 +275,7 @@ function projectFetch({
   members = [] as ProjectMember[],
   rolePages = [[roleA, roleB]] as Role[][],
   candidates,
+  candidatesNextCursor = null,
   office = false,
   failWith,
   viewerPermissions,
@@ -300,6 +284,8 @@ function projectFetch({
   members?: ProjectMember[]
   rolePages?: Role[][]
   candidates?: MemberCandidate[]
+  /** 候選搜尋還有下一頁時的游標（只取第一頁，畫面要提示縮小範圍）。 */
+  candidatesNextCursor?: string | null
   /** 內業（非管理者、有 project_member.manage）：全域 API 一律 403。 */
   office?: boolean
   failWith?: {
@@ -340,6 +326,29 @@ function projectFetch({
           { error: { code: 'permission.denied' } },
           { status: 403 },
         )
+      }
+      if (
+        parsed.pathname === '/api/v1/projects/manager-candidates' &&
+        method === 'GET'
+      ) {
+        // 與後端相同：專案經理候選人只含名冊欄位；操作者自己也在名單內。
+        return Response.json({
+          items: [
+            {
+              id: 'admin-id',
+              username: 'admin.self',
+              name_zh: '操作者',
+              company_name: null,
+            },
+            ...[anna, bob].map((user) => ({
+              id: user.id,
+              username: user.username,
+              name_zh: user.name_zh,
+              company_name: null,
+            })),
+          ],
+          next_cursor: null,
+        })
       }
       if (parsed.pathname === '/api/v1/project-company-roles') {
         // 與後端相同：回應形狀取自共用契約 fixture（RG-M22）。
@@ -443,34 +452,25 @@ function projectFetch({
       }
       if (url.endsWith('/members') && method === 'POST') {
         const body = jsonBody(init)
-        // 與後端相同：請求欄位固定，零角色回 422（ADM-R20）。
+        // 與後端相同：請求欄位固定，只接受一個固定角色（ADM-R20）。
         expect(Object.keys(body).sort()).toEqual(contract.add_request_keys)
-        if ((body.role_ids as string[]).length === 0) {
-          return Response.json(
-            { error: { code: contract.zero_role_error.code } },
-            { status: contract.zero_role_error.status },
-          )
-        }
         const user = [anna, bob].find((item) => item.id === body.user_id)
         const added: ProjectMember = {
           id: `member-${memberRows.length + 1}`,
           user_id: String(body.user_id),
           username: user?.username ?? '',
-          role_ids: body.role_ids as string[],
-          role_names: namesOf(body.role_ids as string[]),
+          role_id: String(body.role_id),
+          role_name: nameOf(String(body.role_id)),
           name_zh: user?.name_zh ?? null,
-          email: user?.email ?? null,
           company_id: null,
           company_name: null,
           is_active: true,
           is_effectively_active: true,
-          is_external_collaborator: user?.is_external_collaborator ?? false,
-          module_status: { project_use: true, inspection_use: true },
         }
         memberRows.push(added)
-        const { id, user_id, username, role_ids } = added
+        const { id, user_id, username, role_id, role_name } = added
         return Response.json(
-          { id, user_id, username, role_ids },
+          { id, user_id, username, role_id, role_name },
           { status: 201 },
         )
       }
@@ -480,16 +480,10 @@ function projectFetch({
         expect(Object.keys(body).sort()).toEqual(
           contract.set_roles_request_keys,
         )
-        if ((body.role_ids as string[]).length === 0) {
-          return Response.json(
-            { error: { code: contract.zero_role_error.code } },
-            { status: contract.zero_role_error.status },
-          )
-        }
         const row = memberRows.find((item) => item.user_id === rolesMatch[1])
         if (row) {
-          row.role_ids = body.role_ids as string[]
-          row.role_names = namesOf(row.role_ids)
+          row.role_id = String(body.role_id)
+          row.role_name = nameOf(row.role_id)
         }
         return Response.json(row)
       }
@@ -502,6 +496,13 @@ function projectFetch({
         return new Response(null, { status: 204 })
       }
       if (/\/projects\/[^/]+\/member-candidates$/.test(parsed.pathname)) {
+        // 與後端相同：q 必填且至少 2 字，否則 422（ADM-R34）。
+        if ((parsed.searchParams.get('q') ?? '').trim().length < 2) {
+          return Response.json(
+            { error: { code: 'request.validation_failed' } },
+            { status: 422 },
+          )
+        }
         // 與後端相同：啟用、非系統帳號、尚未加入（欄位見契約檔）。
         const joined = new Set(memberRows.map((row) => row.user_id))
         const items =
@@ -516,21 +517,19 @@ function projectFetch({
               username: user.username,
               name_zh: user.name_zh,
               company_name: null,
-              is_external_collaborator: false,
-              module_status: { project_use: true, inspection_use: true },
             }))
-        return Response.json({ items, next_cursor: null })
+        return Response.json({ items, next_cursor: candidatesNextCursor })
       }
       if (/\/projects\/[^/]+\/assignable-roles$/.test(parsed.pathname)) {
         const cursor = parsed.searchParams.get('cursor')
         const index = cursor ? Number(cursor) : 0
         return Response.json({
           items: rolePages[index].map(
-            ({ id, name, permission_codes, is_external_allowed }) => ({
+            ({ id, name, role_key, description }) => ({
               id,
               name,
-              permission_codes,
-              is_external_allowed,
+              role_key,
+              description,
             }),
           ),
           next_cursor: index + 1 < rolePages.length ? String(index + 1) : null,
@@ -1305,6 +1304,7 @@ describe('admin projects page', () => {
     ).toBeVisible()
     const [, init] = calls(fetchMock, 'POST', /\/projects$/)[0]
     expect(JSON.parse(String(init?.body))).toEqual({
+      manager_user_id: 'admin-id',
       company_role: 'contractor',
       project_code: 'DEMO-002',
       name: '第二示範工程',
@@ -1366,42 +1366,6 @@ describe('admin projects page', () => {
         within(form).getByRole('button', { name: '新增專案' }),
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-  })
-
-  it('lets Admin choose an eligible project creator', async () => {
-    const fetchMock = projectFetch()
-    renderAt('/projects')
-    await screen.findAllByText('示範工程')
-    fireEvent.click(screen.getByRole('link', { name: '新增專案' }))
-
-    const creator = await screen.findByLabelText(/建立者角色人選/)
-    expect(
-      screen.getByText(
-        '選一位人員，以建立者角色加入這個專案；不選的話專案先沒有成員，之後到『成員』頁再加入。',
-      ),
-    ).toBeVisible()
-    await within(creator).findByRole('option', {
-      name: '林鮑伯（bob.lin）',
-    })
-    const options = within(creator).getAllByRole('option')
-    expect(options.map((option) => option.textContent)).toEqual([
-      '不指定',
-      '鄧安娜（anna.deng）',
-      '林鮑伯（bob.lin）',
-    ])
-    fireEvent.change(creator, { target: { value: bob.id } })
-    fillProjectForm()
-    await waitForNewProjectSubmit()
-    fireEvent.click(screen.getByRole('button', { name: '新增專案' }))
-
-    await screen.findByRole('heading', {
-      name: 'DEMO-002｜第二示範工程',
-    })
-    const [, init] = calls(fetchMock, 'POST', /\/projects$/)[0]
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      creator_role_user_id: bob.id,
-      company_role: 'contractor',
-    })
   })
 
   it('warns about a duplicate project code but still saves', async () => {
@@ -2491,16 +2455,13 @@ const memberAnna: ProjectMember = {
   id: 'member-1',
   user_id: anna.id,
   username: anna.username,
-  role_ids: [roleA.id],
-  role_names: [roleA.name],
+  role_id: roleA.id,
+  role_name: roleA.name,
   name_zh: anna.name_zh,
-  email: anna.email,
   company_id: 'company-1',
   company_name: '示範公司',
   is_active: true,
   is_effectively_active: true,
-  is_external_collaborator: false,
-  module_status: { project_use: true, inspection_use: true },
 }
 
 function addForm(): HTMLElement {
@@ -2512,11 +2473,29 @@ async function openMemberAddForm() {
   await screen.findByRole('heading', { name: '加入成員' })
 }
 
+/** 成員候選改為伺服器端搜尋：輸入關鍵字、等結果出現在選單後再選人。 */
+async function searchMembers() {
+  fireEvent.change(await screen.findByLabelText('搜尋成員'), {
+    target: { value: '示範' },
+  })
+}
+
+async function pickMember(userId: string) {
+  await searchMembers()
+  const select = screen.getByRole('combobox', { name: '成員' })
+  await waitFor(() =>
+    expect(
+      [...(select as HTMLSelectElement).options].some(
+        (option) => option.value === userId,
+      ),
+    ).toBe(true),
+  )
+  fireEvent.change(select, { target: { value: userId } })
+}
+
 describe('專案成員表單未儲存導覽防護', () => {
-  function selectMember() {
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+  async function selectMember() {
+    await pickMember(bob.id)
   }
 
   it('實際選擇成員後攔截站內導覽與 Back/Forward', async () => {
@@ -2532,7 +2511,7 @@ describe('專案成員表單未儲存導覽防護', () => {
       index: 2,
     })
     await screen.findByRole('heading', { name: '加入成員' })
-    selectMember()
+    await selectMember()
 
     fireEvent.click(screen.getByRole('link', { name: '離開成員頁' }))
     expect(
@@ -2559,7 +2538,7 @@ describe('專案成員表單未儲存導覽防護', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
-    selectMember()
+    await selectMember()
     const event = new Event('beforeunload', { cancelable: true })
 
     window.dispatchEvent(event)
@@ -2775,8 +2754,8 @@ describe('admin project members', () => {
           name_zh: bob.name_zh,
           company_id: null,
           company_name: null,
-          role_ids: [],
-          role_names: [],
+          role_id: null,
+          role_name: null,
         },
       ],
     })
@@ -2819,7 +2798,6 @@ describe('admin project members', () => {
       members: [
         {
           ...memberAnna,
-          is_external_collaborator: true,
           is_effectively_active: false,
         },
       ],
@@ -2838,7 +2816,6 @@ describe('admin project members', () => {
       members: [
         {
           ...memberAnna,
-          is_external_collaborator: true,
           is_effectively_active: true,
         },
       ],
@@ -2868,10 +2845,10 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '可執行現場查核、讀取查核任務',
+      '執行查核（拍照、填結果、更正）。',
     )
     expect(screen.getByLabelText('審核者')).toHaveAccessibleDescription(
-      '可建立查核計畫、建立查核任務、派出查核任務',
+      '規劃查核項目與分區、派出任務。',
     )
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
   })
@@ -2883,7 +2860,11 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
+    await searchMembers()
     const select = screen.getByRole('combobox', { name: '成員' })
+    await waitFor(() =>
+      expect(within(select).getAllByRole('option')).toHaveLength(2),
+    )
     const optionNames = within(select)
       .getAllByRole('option')
       .map((option) => option.textContent)
@@ -2903,7 +2884,7 @@ describe('admin project members', () => {
     const [, init] = calls(fetchMock, 'POST', /\/members$/)[0]
     expect(JSON.parse(String(init?.body))).toEqual({
       user_id: bob.id,
-      role_ids: [roleA.id, roleB.id],
+      role_id: roleB.id,
     })
     expect(screen.getByRole('status')).toHaveTextContent(
       '已加入「林鮑伯（bob.lin）」。',
@@ -2921,11 +2902,14 @@ describe('admin project members', () => {
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
     await openMemberAddForm()
-    expect(screen.getByText('沒有可加入的成員。')).toBeVisible()
-    expect(within(addForm()).queryByRole('checkbox')).toBeNull()
+    // 已加入的人不會再出現在搜尋結果：搜尋後沒有可選的人。
+    await searchMembers()
+    expect(await screen.findByText('沒有符合的成員。')).toBeVisible()
     expect(
-      within(addForm()).queryByRole('button', { name: '加入成員' }),
-    ).toBeNull()
+      within(screen.getByRole('combobox', { name: '成員' })).getAllByRole(
+        'option',
+      ),
+    ).toHaveLength(1)
   })
 
   it('reveals the added-member notice after roles finish loading', async () => {
@@ -2935,8 +2919,7 @@ describe('admin project members', () => {
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
 
-    const select = screen.getByRole('combobox', { name: '成員' })
-    fireEvent.change(select, { target: { value: bob.id } })
+    await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('查核員'))
     const rolesGate = holdRequests(fetchMock, 'GET', /\/assignable-roles/)
     fireEvent.click(
@@ -2955,50 +2938,6 @@ describe('admin project members', () => {
       expect(scroll.scrollIntoView.mock.contexts).toContain(rowNotice)
     })
     expect(scroll.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
-  })
-
-  it('filters assignable roles for external candidates', async () => {
-    projectFetch({
-      office: true,
-      candidates: [externalCandidate],
-      rolePages: [[roleA, roleInternalOnly]],
-    })
-    renderAt('/projects/project-1/members', officeUser)
-    await screen.findByText('還沒有成員')
-    await openMemberAddForm()
-
-    const select = screen.getByRole('combobox', { name: '成員' })
-    fireEvent.change(select, { target: { value: externalCandidate.id } })
-    expect(
-      within(select).getByRole('option', {
-        name: /合作公司 · 外部協作人員/,
-      }),
-    ).toBeVisible()
-    expect(await screen.findByText(/尚未開通專案權限/)).toBeVisible()
-    expect(screen.getByLabelText('查核員')).toBeVisible()
-    expect(screen.queryByLabelText('內部角色')).toBeNull()
-  })
-
-  it('filters edit roles for existing external members', async () => {
-    const externalMember = {
-      ...memberAnna,
-      user_id: externalCandidate.id,
-      username: externalCandidate.username,
-      name_zh: externalCandidate.name_zh,
-      company_name: externalCandidate.company_name,
-      is_external_collaborator: true,
-    }
-    projectFetch({
-      members: [externalMember],
-      rolePages: [[roleA, roleInternalOnly]],
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('外部協作者')
-
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-
-    expect(screen.getByLabelText('查核員')).toBeVisible()
-    expect(screen.queryByLabelText('內部角色')).toBeNull()
   })
 
   it('disables role editing on the current user row with an explanation', async () => {
@@ -3033,91 +2972,30 @@ describe('admin project members', () => {
     )
   })
 
-  it('shows the not-assignable error by role choices', async () => {
-    const fetchMock = projectFetch({
-      failWith: {
-        match: /\/members$/,
-        method: 'POST',
-        code: 'project.role_not_assignable',
-        status: 422,
-      },
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('還沒有成員')
-    await openMemberAddForm()
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
-    fireEvent.click(screen.getByLabelText('查核員'))
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
-
-    const error = await screen.findByText(
-      '你不能指派這個角色，請選擇可指派的角色。',
-    )
-    expect(addForm().contains(error)).toBe(true)
-    expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(bob.id)
-    expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
-  })
-
-  it('shows the external-role error by role choices', async () => {
-    const fetchMock = projectFetch({
-      candidates: [externalCandidate],
-      failWith: {
-        match: /\/members$/,
-        method: 'POST',
-        code: 'project.external_role_not_allowed',
-        status: 422,
-      },
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('還沒有成員')
-    await openMemberAddForm()
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: externalCandidate.id },
-    })
-    fireEvent.click(screen.getByLabelText('查核員'))
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
-
-    const error = await screen.findByText(
-      '外部協作人員只能指派外部可用的角色。',
-    )
-    expect(addForm().contains(error)).toBe(true)
-    expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(
-      externalCandidate.id,
-    )
-    expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
-  })
-
   it('blocks a member without roles, shows the error by the field, and keeps the chosen person', async () => {
     const fetchMock = projectFetch()
     renderAt('/projects/project-1/members')
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
 
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: anna.id },
-    })
+    await pickMember(anna.id)
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
 
-    const error = screen.getByText('請至少選一個角色。')
+    const error = screen.getByText('請選擇一個角色。')
     expect(error).toBeVisible()
     expect(addForm().contains(error)).toBe(true)
     expect(
       screen.getByRole('group', { name: /專案角色/ }),
-    ).toHaveAccessibleDescription('請至少選一個角色。')
+    ).toHaveAccessibleDescription('請選擇一個角色。')
     expect(screen.getByLabelText('查核員')).toHaveFocus()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(anna.id)
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
 
     // 選了角色，欄旁錯誤立即消失；送出成功。
     fireEvent.click(screen.getByLabelText('查核員'))
-    expect(screen.queryByText('請至少選一個角色。')).toBeNull()
+    expect(screen.queryByText('請選擇一個角色。')).toBeNull()
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
@@ -3136,38 +3014,9 @@ describe('admin project members', () => {
     )
 
     expect(screen.getByText('請選擇要加入的成員。')).toBeVisible()
-    expect(screen.getByText('請至少選一個角色。')).toBeVisible()
+    expect(screen.getByText('請選擇一個角色。')).toBeVisible()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveFocus()
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
-  })
-
-  it('maps the server zero-role 422 to the roles field', async () => {
-    // 前端擋下之後，後端仍是最後一道：模擬另一個分頁讓角色集合失效的情況，
-    // 直接讓 POST 回 422 project.member_roles_required。
-    projectFetch({
-      failWith: {
-        match: /\/members$/,
-        method: 'POST',
-        code: contract.zero_role_error.code,
-        status: contract.zero_role_error.status,
-      },
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('還沒有成員')
-    await openMemberAddForm()
-
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: anna.id },
-    })
-    fireEvent.click(within(addForm()).getByLabelText('查核員'))
-    fireEvent.click(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    )
-
-    expect(await screen.findByText('請至少選一個角色。')).toBeVisible()
-    await waitForFocus(() => screen.getByLabelText('查核員'))
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('combobox', { name: '成員' })).toHaveValue(anna.id)
   })
 
   it('edits roles on a separate screen and requires at least one role', async () => {
@@ -3185,15 +3034,10 @@ describe('admin project members', () => {
     expect(screen.getByLabelText('查核員')).toBeChecked()
     expect(screen.getByLabelText('審核者')).not.toBeChecked()
 
-    // 全部取消後送出：擋下、錯誤在角色欄旁、聚焦、不送出。
-    fireEvent.click(screen.getByLabelText('查核員'))
-    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
-    expect(screen.getByText('請至少選一個角色。')).toBeVisible()
-    expect(screen.getByLabelText('查核員')).toHaveFocus()
-    expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(0)
-
+    // 單選：改選另一個角色後儲存，只送出一個固定角色。
     fireEvent.click(screen.getByLabelText('審核者'))
-    expect(screen.queryByText('請至少選一個角色。')).toBeNull()
+    expect(screen.getByLabelText('審核者')).toBeChecked()
+    expect(screen.getByLabelText('查核員')).not.toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('已更新')
@@ -3204,58 +3048,7 @@ describe('admin project members', () => {
     expect(card).not.toHaveTextContent('查核員')
     expect(
       JSON.parse(String(calls(fetchMock, 'PUT', /\/roles$/)[0][1]?.body)),
-    ).toEqual({ role_ids: [roleB.id] })
-  })
-
-  it('maps the server zero-role 422 on edit to the roles field', async () => {
-    projectFetch({
-      members: [memberAnna],
-      failWith: {
-        match: /\/roles$/,
-        method: 'PUT',
-        code: contract.zero_role_error.code,
-        status: contract.zero_role_error.status,
-      },
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('鄧安娜')
-
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    fireEvent.click(screen.getByLabelText('審核者'))
-    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
-
-    expect(await screen.findByText('請至少選一個角色。')).toBeVisible()
-    await waitForFocus(() => screen.getByLabelText('查核員'))
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
-
-  it('maps the last-manager error on edit to the roles field', async () => {
-    const fetchMock = projectFetch({
-      members: [memberAnna],
-      failWith: {
-        match: /\/roles$/,
-        method: 'PUT',
-        code: 'project.last_manager',
-        status: 409,
-      },
-    })
-    renderAt('/projects/project-1/members')
-    await screen.findByText('鄧安娜')
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
-    await screen.findByRole('heading', { name: /修改「.*」的角色/ })
-    fireEvent.click(screen.getByLabelText('審核者'))
-    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
-
-    const error = await screen.findByText(
-      '這是此專案最後一位管理者，請先安排其他管理者後再修改角色。',
-    )
-    expect(error).toBeVisible()
-    expect(
-      screen.getByRole('group', { name: /專案角色/ }),
-    ).toHaveAccessibleDescription(error.textContent ?? '')
-    await waitForFocus(() => screen.getByLabelText('查核員'))
-    expect(screen.getByLabelText('審核者')).toBeChecked()
-    expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(1)
+    ).toEqual({ role_id: roleB.id })
   })
 
   it('asks before discarding unsaved role changes; Escape cancels', async () => {
@@ -3285,6 +3078,124 @@ describe('admin project members', () => {
     )
     expect(screen.getByRole('heading', { name: '成員列表' })).toBeVisible()
     expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(0)
+  })
+
+  it('requires an Admin to give a reason before removing a manager', async () => {
+    const fetchMock = projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    const confirm = screen.getByRole('group', { name: '移出確認' })
+    fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
+    expect(
+      await within(confirm).findByText('降級或移出專案經理須填寫原因。'),
+    ).toBeVisible()
+    // 漏填原因時，焦點回到原因欄，不讓使用者自己找。
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
+    expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(0)
+
+    fireEvent.change(within(confirm).getByLabelText(/移出原因/), {
+      target: { value: '  專案改由新經理負責  ' },
+    })
+    fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
+    await waitFor(() =>
+      expect(calls(fetchMock, 'DELETE', /members/)).toHaveLength(1),
+    )
+    const url = new URL(
+      String(calls(fetchMock, 'DELETE', /members/)[0][0]),
+      'http://localhost',
+    )
+    expect(url.searchParams.get('reason')).toBe('專案改由新經理負責')
+  })
+
+  it('shows a server-side /reason field error on the remove form and focuses it', async () => {
+    projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+      failWith: {
+        match: /\/members\//,
+        method: 'DELETE',
+        code: 'request.validation_failed',
+        status: 422,
+        fields: [{ path: '/reason', code: 'field.too_long' }],
+      },
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    const confirm = screen.getByRole('group', { name: '移出確認' })
+    fireEvent.change(within(confirm).getByLabelText(/移出原因/), {
+      target: { value: '專案改由新經理負責' },
+    })
+    fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
+    expect(
+      await within(confirm).findByText('原因請在 500 字以內。'),
+    ).toBeVisible()
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveFocus()
+    expect(within(confirm).getByLabelText(/移出原因/)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('shows a server-side /reason field error on the demote form and focuses it', async () => {
+    projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+      failWith: {
+        match: /\/roles$/,
+        method: 'PUT',
+        code: 'request.validation_failed',
+        status: 422,
+        fields: [{ path: '/reason', code: 'field.required' }],
+      },
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    await screen.findByLabelText('審核者')
+    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.change(screen.getByLabelText(/降級原因/), {
+      target: { value: '轉由工程師負責' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
+    expect(
+      await screen.findByText('降級或移出專案經理須填寫原因。'),
+    ).toBeVisible()
+    expect(screen.getByLabelText(/降級原因/)).toHaveFocus()
+  })
+
+  it('requires an Admin to give a reason before demoting a manager', async () => {
+    const fetchMock = projectFetch({
+      members: [{ ...memberAnna, role_id: 'manager', role_name: '專案經理' }],
+    })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+
+    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    await screen.findByLabelText('審核者')
+    // 仍選專案經理（不降級）時不出現原因欄。
+    expect(screen.queryByLabelText(/降級原因/)).toBeNull()
+    fireEvent.click(screen.getByLabelText('審核者'))
+    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
+    expect(
+      await screen.findByText('降級或移出專案經理須填寫原因。'),
+    ).toBeVisible()
+    expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(0)
+
+    fireEvent.change(screen.getByLabelText(/降級原因/), {
+      target: { value: '轉由工程師負責' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
+    await waitFor(() =>
+      expect(calls(fetchMock, 'PUT', /\/roles$/)).toHaveLength(1),
+    )
+    expect(
+      JSON.parse(String(calls(fetchMock, 'PUT', /\/roles$/)[0][1]?.body)),
+    ).toEqual({ role_id: 'engineer', reason: '轉由工程師負責' })
   })
 
   it('asks for confirmation before removing a member', async () => {
@@ -3340,9 +3251,7 @@ describe('admin project members', () => {
     await screen.findByText('還沒有成員')
     await openMemberAddForm()
 
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: anna.id },
-    })
+    await pickMember(anna.id)
     fireEvent.click(within(addForm()).getByLabelText('查核員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
@@ -3359,9 +3268,7 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+    await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('查核員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
@@ -3378,9 +3285,7 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+    await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('審核者'))
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
     const prompt = screen.getByRole('group', {
@@ -3398,9 +3303,7 @@ describe('admin project members', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+    await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('審核者'))
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
     const prompt = screen.getByRole('group', {
@@ -3427,7 +3330,7 @@ describe('admin project members', () => {
     )
 
     expect(screen.getByText('請選擇要加入的成員。')).toBeVisible()
-    expect(screen.getByText('請至少選一個角色。')).toBeVisible()
+    expect(screen.getByText('請選擇一個角色。')).toBeVisible()
     expect(screen.getByRole('combobox', { name: '成員' })).toHaveAttribute(
       'aria-invalid',
       'true',
@@ -3442,7 +3345,7 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     expect(screen.queryByText('請選擇要加入的成員。')).toBeNull()
-    expect(screen.queryByText('請至少選一個角色。')).toBeNull()
+    expect(screen.queryByText('請選擇一個角色。')).toBeNull()
     expect(screen.getByRole('combobox', { name: '成員' })).not.toHaveAttribute(
       'aria-invalid',
       'true',
@@ -3477,9 +3380,7 @@ describe('admin project members', () => {
     })
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+    await pickMember(bob.id)
     fireEvent.click(screen.getByLabelText('查核員'))
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
@@ -3521,7 +3422,7 @@ describe('admin project members', () => {
 
   it('uses mock shapes that match the backend member schema', async () => {
     projectFetch({ members: [memberAnna] })
-    // 清單列的欄位必須等於後端 ProjectMemberDetailResponse 的欄位。
+    // 清單列的欄位必須等於後端 ProjectRosterEntryResponse 的欄位。
     expect(Object.keys(memberAnna).sort()).toEqual(
       contract.member_list_item_keys,
     )
@@ -3531,7 +3432,7 @@ describe('admin project members', () => {
     projectFetch({ members: [memberAnna] })
     const base = '/api/v1/projects/project-1'
     const candidates = (await (
-      await fetch(`${base}/member-candidates`)
+      await fetch(`${base}/member-candidates?q=示範`)
     ).json()) as { items: Record<string, unknown>[] }
     expect(Object.keys(candidates).sort()).toEqual(
       contract.candidate_page_keys,
@@ -3593,32 +3494,64 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(calls(fetchMock, 'GET', globalReads)).toHaveLength(0)
     expect(calls(fetchMock, 'GET', /\/projects\/project-1$/)).toHaveLength(0)
-    expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(1)
+    // 候選人改為搜尋才查：開表單時不打 API（至少 2 字才查）。
+    expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(0)
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(1)
-    // 角色說明仍依權限碼產生，不顯示代碼（#449）。
+    // 角色說明由後端的白話描述提供，不顯示代碼（#449）。
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '可執行現場查核、讀取查核任務',
+      '執行查核（拍照、填結果、更正）。',
     )
   })
 
-  it('expands and collapses role permissions without changing selection', async () => {
-    projectFetch({ office: true, members: [memberAnna] })
+  it('does not submit the add form when Enter is pressed in the search box', async () => {
+    const fetchMock = projectFetch({ members: [memberAnna] })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('鄧安娜')
+    await openMemberAddForm()
+    const input = await screen.findByLabelText('搜尋成員')
+    // fireEvent 回傳 false 代表預設動作（隱含送出表單）被取消。
+    expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })).toBe(
+      false,
+    )
+    expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
+  })
+
+  it('tells the user to narrow the search when only the first page is listed', async () => {
+    projectFetch({ members: [], candidatesNextCursor: 'more' })
+    renderAt('/projects/project-1/members')
+    await screen.findByText('還沒有成員')
+    await openMemberAddForm()
+    await searchMembers()
+
+    expect(
+      await screen.findByText('只列出前 20 位，請輸入更多字縮小範圍。'),
+    ).toBeVisible()
+  })
+
+  it('searches candidates on the server only from 2 characters, 20 per page', async () => {
+    const fetchMock = projectFetch({ office: true, members: [memberAnna] })
     renderAt(path, officeUser)
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
-    const checkbox = screen.getByLabelText('查核員')
-    const button = screen.getByRole('button', {
-      name: '查看完整權限（查核員）',
-    })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    const checked = (checkbox as HTMLInputElement).checked
-    fireEvent.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('執行現場查核')).toBeVisible()
-    expect((checkbox as HTMLInputElement).checked).toBe(checked)
-    fireEvent.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'false')
+    const box = await screen.findByLabelText('搜尋成員')
+    fireEvent.change(box, { target: { value: '林' } })
+    expect(
+      await screen.findByText('輸入至少 2 個字後顯示符合的人員。'),
+    ).toBeVisible()
+    expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(0)
+
+    fireEvent.change(box, { target: { value: ' 林鮑 ' } })
+    await waitFor(() =>
+      expect(calls(fetchMock, 'GET', /\/member-candidates/)).toHaveLength(1),
+    )
+    const url = new URL(
+      String(calls(fetchMock, 'GET', /\/member-candidates/)[0][0]),
+      'http://localhost',
+    )
+    expect(url.searchParams.get('q')).toBe('林鮑')
+    expect(url.searchParams.get('limit')).toBe('20')
+    expect(url.searchParams.get('cursor')).toBeNull()
   })
 
   it('adds a member by clicking, with a required role', async () => {
@@ -3627,18 +3560,21 @@ describe('project members for an office user (not admin, #481)', () => {
     await screen.findByText('鄧安娜')
     await openMemberAddForm()
 
+    await searchMembers()
     const select = screen.getByRole('combobox', { name: '成員' })
-    expect(
-      within(select)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 未連結公司'])
+    await waitFor(() =>
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 未連結公司']),
+    )
     fireEvent.change(select, { target: { value: bob.id } })
     fireEvent.click(
       within(addForm()).getByRole('button', { name: '加入成員' }),
     )
     // 沒選角色：擋下，錯誤在角色欄（沿用 #449）。
-    expect(await screen.findByText('請至少選一個角色。')).toBeVisible()
+    expect(await screen.findByText('請選擇一個角色。')).toBeVisible()
     expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(0)
 
     fireEvent.click(within(addForm()).getByLabelText('查核員'))
@@ -3648,7 +3584,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByText('林鮑伯', { selector: 'p' })).toBeVisible()
     expect(
       JSON.parse(String(calls(fetchMock, 'POST', /\/members$/)[0][1]?.body)),
-    ).toEqual({ user_id: bob.id, role_ids: [roleA.id] })
+    ).toEqual({ user_id: bob.id, role_id: roleA.id })
     expect(await screen.findByRole('status')).toHaveTextContent(
       '已加入「林鮑伯（bob.lin）」。',
     )
@@ -3671,7 +3607,7 @@ describe('project members for an office user (not admin, #481)', () => {
       JSON.parse(
         String(calls(fetchMock, 'PUT', /\/members\/.*\/roles$/)[0][1]?.body),
       ),
-    ).toEqual({ role_ids: [roleA.id, roleB.id] })
+    ).toEqual({ role_id: roleB.id })
   })
 
   it('removes a member after confirming', async () => {
@@ -3707,10 +3643,8 @@ describe('project members for an office user (not admin, #481)', () => {
       screen.getByRole('link', { name: /修改「.*」的角色/ }),
     ).toBeEnabled()
     await openMemberAddForm()
-    expect(await screen.findByText(/無法載入可加入的成員/)).toBeVisible()
-    expect(
-      within(addForm()).getByRole('button', { name: '加入成員' }),
-    ).toBeDisabled()
+    await searchMembers()
+    expect(await screen.findByText(/無法搜尋成員/)).toBeVisible()
     // 新增表單的角色選擇仍可用；取消後回到原清單。
     expect(within(addForm()).getByLabelText('查核員')).toBeVisible()
     fireEvent.click(screen.getByRole('link', { name: '取消' }))
@@ -3720,24 +3654,6 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(
       screen.getByRole('link', { name: /修改「.*」的角色/ }),
     ).toBeEnabled()
-  })
-
-  // #713：專案建立者角色不可指派，不在可指派清單，名稱仍要正確。
-  it('shows the creator role name instead of an unknown role', async () => {
-    projectFetch({
-      office: true,
-      members: [
-        {
-          ...memberAnna,
-          role_ids: ['role-creator'],
-          role_names: ['專案建立者'],
-        },
-      ],
-    })
-    renderAt(path, officeUser)
-
-    expect(await screen.findByText('專案建立者')).toBeVisible()
-    expect(screen.queryByText('（未知角色）')).toBeNull()
   })
 
   it('keeps the member list when the role list fails', async () => {
@@ -3778,12 +3694,17 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByRole('heading', { name: '成員列表' })
     await openMemberAddForm()
-    await screen.findByText(/無法載入可加入的成員/)
+    await searchMembers()
+    await screen.findByText(/無法搜尋成員/)
 
     failing = false
-    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-    expect(await screen.findByRole('combobox', { name: '成員' })).toBeVisible()
-    expect(screen.queryByText(/無法載入可加入的成員/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '重新搜尋' }))
+    await waitFor(() => expect(screen.queryByText(/無法搜尋成員/)).toBeNull())
+    expect(
+      await within(screen.getByRole('combobox', { name: '成員' })).findByText(
+        /林鮑伯/,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('shows no member actions without the manage permission', async () => {
@@ -3826,8 +3747,9 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByRole('heading', { name: '成員列表' })
     await openMemberAddForm()
+    await searchMembers()
 
-    expect(await screen.findByText('沒有可加入的成員。')).toBeVisible()
+    expect(await screen.findByText('沒有符合的成員。')).toBeVisible()
     expect(screen.getByText(/需要新增人員請洽系統管理員/)).toBeVisible()
     expect(screen.getByText(/可加入尚未參與這個專案的成員/)).toBeVisible()
     expect(screen.queryByText(/只能加入和你同公司/)).toBeNull()
@@ -3865,9 +3787,7 @@ function formOf(element: HTMLElement): HTMLFormElement {
 
 describe('project members forms guard (#507)', () => {
   async function fillAdd() {
-    fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-      target: { value: bob.id },
-    })
+    await pickMember(bob.id)
     fireEvent.click(within(addForm()).getByLabelText('查核員'))
   }
 
@@ -3983,7 +3903,7 @@ describe('project members forms guard (#507)', () => {
     expect(screen.getByLabelText(/本公司在這個案子的角色/)).toHaveValue(
       'contractor',
     )
-    expect(screen.getByLabelText(/建立者角色人選/)).toBeVisible()
+    expect(await screen.findByLabelText(/專案經理/)).toBeVisible()
     fillProjectForm()
     fireEvent.click(screen.getByRole('button', { name: '新增專案' }))
 
@@ -4112,7 +4032,7 @@ describe('project members forms guard (#507)', () => {
     expect(
       await screen.findByRole('heading', { name: '新增專案' }),
     ).toBeVisible()
-    expect(screen.queryByLabelText('建立者角色人選')).toBeNull()
+    expect(await screen.findByLabelText(/專案經理/)).toBeVisible()
     creatorView.unmount()
 
     const deniedUser: CurrentUser = {
@@ -4439,9 +4359,7 @@ it('B4a 加入成員送出時呈現進行式、busy 與同交易取消停用', a
   renderAt('/projects/project-1/members')
   await screen.findByText('鄧安娜')
   await openMemberAddForm()
-  fireEvent.change(screen.getByRole('combobox', { name: '成員' }), {
-    target: { value: bob.id },
-  })
+  await pickMember(bob.id)
   fireEvent.click(within(addForm()).getByLabelText('查核員'))
   const gate = holdRequests(fetchMock, 'POST', /\/members$/)
   const button = within(addForm()).getByRole('button', { name: '加入成員' })

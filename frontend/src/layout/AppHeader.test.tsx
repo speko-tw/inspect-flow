@@ -37,7 +37,7 @@ const FIELD_PROJECT = currentUserFixture({
 })
 const MIXED = currentUserFixture({
   has_project_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
 })
@@ -47,19 +47,17 @@ const TEMPLATE_USE_ONLY = currentUserFixture({
 })
 const TEMPLATE_MANAGER = currentUserFixture({
   can_manage_template_library: true,
-  module_permissions: ['template.manage'],
 })
 const SUPERVISOR = currentUserFixture({
   has_project_access: true,
-  module_permissions: ['all_project_progress.read'],
+  management_rights: { people: false, all_projects: true, templates: false },
 })
-const DELEGATE = currentUserFixture({ delegated_modules: ['account.manage'] })
+const DELEGATE = currentUserFixture()
 const PEOPLE_MANAGER = currentUserFixture({
   management_rights: { people: true, all_projects: false, templates: false },
 })
 const EXTERNAL = currentUserFixture({
   has_project_access: true,
-  is_external_collaborator: true,
 })
 const ORIGINAL_INNER_WIDTH = window.innerWidth
 
@@ -369,11 +367,10 @@ describe('AppHeader', () => {
         ],
         managementItems: [
           { to: '/companies', label: NAV_LABELS.company },
-          { to: '/roles', label: NAV_LABELS.roles },
           { to: '/logs', label: NAV_LABELS.records },
         ],
       },
-      '/roles',
+      '/logs',
     )
     const trigger = screen.getByRole('button', { name: /管理/ })
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
@@ -450,7 +447,6 @@ describe('AppHeader', () => {
       managementItems: [
         { to: '/accounts', label: NAV_LABELS.account },
         { to: '/companies', label: NAV_LABELS.company },
-        { to: '/roles', label: NAV_LABELS.roles },
         { to: '/logs', label: NAV_LABELS.records },
       ],
     })
@@ -464,7 +460,7 @@ describe('AppHeader', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['人員', '公司', '角色', '操作紀錄'])
+    ).toEqual(['人員', '公司', '操作紀錄'])
   })
 
   it('系統管理員的全站頁籤依新固定順序呈現', () => {
@@ -689,7 +685,7 @@ describe('AppHeader', () => {
     )
   })
 
-  it.each(['/accounts/user-1', '/accounts/new', '/companies/1', '/roles/new'])(
+  it.each(['/accounts/user-1', '/accounts/new', '/companies/1'])(
     '人員與公司分頁在所屬管理路徑 %s 標示目前頁面',
     (path) => {
       renderHeader(ADMIN, {}, path)

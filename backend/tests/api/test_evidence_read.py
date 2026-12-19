@@ -28,8 +28,6 @@ from app.models import (
     InspectionPlan,
     InspectionTask,
     ProjectEvidenceRequirement,
-    Role,
-    RolePermission,
     TaskRequirementSnapshot,
     TaskSnapshotEvidenceRequirement,
     TaskSnapshotPoint,
@@ -102,15 +100,6 @@ def read_world(request, tmp_path, monkeypatch) -> Generator[dict, None, None]:
                     )
 
                 world, task, item, point = _ready(db, client)
-                # U5 只有 evidence.read；不把普通讀取驗收綁在 Admin 特例。
-                role = db.scalar(
-                    select(Role).where(Role.name == "API planning reader")
-                )
-                assert role is not None
-                role.permission_codes.append(
-                    RolePermission(code="evidence.read")
-                )
-                db.commit()
                 world.update(
                     db=db,
                     engine=engine,
@@ -300,7 +289,7 @@ def test_ac06_ac19_views_labels_snapshot_and_traceability(read_world):
     w["field_user"].name_zh = "改名之後"
     db.commit()
     base, field, detail = _paths(w, photo)
-    office = w["reader"].get(detail)
+    office = w["field_reader"].get(detail)
     assert office.status_code == 200, office.text
     data = office.json()
     assert data["caption"] == "現場註記"
@@ -330,7 +319,7 @@ def test_ac06_ac19_views_labels_snapshot_and_traceability(read_world):
         "uploader_snapshot",
     ):
         assert forbidden not in result
-    for response in (office, w["reader"].get(base)):
+    for response in (office, w["field_reader"].get(base)):
         assert "storage_key" not in response.text
         for version in db.scalars(select(EvidenceVariant)):
             assert str(version.storage_key) not in response.text
@@ -346,7 +335,10 @@ def test_ac20_stable_pagination_filters_and_scoped_cursors(read_world):
     second = _add_photo(w)
     overview = _add_photo(w, is_overview="true", point_ids=[])
     base, field, _ = _paths(w)
-    for client, path in ((w["field"], field + "/photos"), (w["reader"], base)):
+    for client, path in (
+        (w["field"], field + "/photos"),
+        (w["field_reader"], base),
+    ):
         ids, cursor = [], None
         while True:
             params = {"limit": 1}
@@ -360,7 +352,9 @@ def test_ac20_stable_pagination_filters_and_scoped_cursors(read_world):
             if not cursor:
                 break
         assert ids == [overview["id"], first["id"], second["id"]]
-    cursor = w["reader"].get(base, params={"limit": 1}).json()["next_cursor"]
+    cursor = (
+        w["field_reader"].get(base, params={"limit": 1}).json()["next_cursor"]
+    )
     for path, params in (
         (base, {"cursor": cursor, "deleted": False}),
         (base, {"cursor": cursor, "item_id": str(w["item_id"])}),
@@ -369,10 +363,12 @@ def test_ac20_stable_pagination_filters_and_scoped_cursors(read_world):
         (base, {"limit": 101}),
         (base, {"limit": 0}),
     ):
-        client = w["field"] if "/field/" in path else w["reader"]
+        client = w["field"] if "/field/" in path else w["field_reader"]
         assert client.get(path, params=params).status_code == 422
     assert (
-        w["reader"].get(base, params={"item_id": str(uuid4())}).json()["items"]
+        w["field_reader"]
+        .get(base, params={"item_id": str(uuid4())})
+        .json()["items"]
         == []
     )
 
@@ -402,7 +398,7 @@ def test_ac39_non_realtime_flag_is_office_only(
     db.commit()
     base, field, detail = _paths(w, photo)
     for path in (base, detail):
-        response = w["reader"].get(path)
+        response = w["field_reader"].get(path)
         assert response.status_code == 200, response.text
         data = response.json()
         if path == base:
@@ -434,7 +430,7 @@ def test_image_stream_and_transient_thumbnail_are_authorized(
             )
         )
         image_url = detail + "/image"
-        original = w["reader"].get(
+        original = w["field_reader"].get(
             image_url, params={"variant": version, **query}
         )
         assert original.status_code == 200, original.text
@@ -446,7 +442,7 @@ def test_image_stream_and_transient_thumbnail_are_authorized(
             (600, (600, 400)),
             (4096, (1200, 800)),
         ):
-            response = w["reader"].get(
+            response = w["field_reader"].get(
                 image_url,
                 params={"variant": version, "max_edge": edge, **query},
             )
@@ -454,14 +450,15 @@ def test_image_stream_and_transient_thumbnail_are_authorized(
             assert Image.open(io.BytesIO(response.content)).size == size
         for edge in (63, 4097):
             assert (
-                w["reader"]
+                w["field_reader"]
                 .get(image_url, params={"max_edge": edge})
                 .status_code
                 == 422
             )
     assert {p.name: p.read_bytes() for p in w["root"].iterdir()} == before
     assert w["field"].get(detail + "/image").status_code == 200
-    assert w["field"].get(detail + "/image?variant=office").status_code == 403
+    # 專案查核人員起持有 evidence.read，也可讀內業版（FEV-R12）。
+    assert w["field"].get(detail + "/image?variant=office").status_code == 200
     assert w["make_client"]().get(detail + "/image").status_code == 401
     field_row = w["db"].scalar(
         select(EvidenceVariant).where(
@@ -470,7 +467,7 @@ def test_image_stream_and_transient_thumbnail_are_authorized(
         )
     )
     LocalStorage(w["root"]).delete(field_row.storage_key)
-    response = w["reader"].get(detail + "/image")
+    response = w["field_reader"].get(detail + "/image")
     assert response.status_code == 404
     assert str(w["root"]) not in response.text
 
@@ -523,14 +520,14 @@ def test_ac36_history_full_values_actor_snapshot_pagination_and_scope(
     db.commit()
     before = db.scalar(select(func.count()).select_from(AuditLog))
     detail = _paths(w, photo)[2]
-    response = w["reader"].get(detail, params={"layer_history_limit": 1})
+    response = w["field_reader"].get(detail, params={"layer_history_limit": 1})
     assert response.status_code == 200, response.text
     history = response.json()["layer_history"]
     cursor = history["next_cursor"]
     received = history["items"]
     first_cursor = cursor
     while cursor:
-        response = w["reader"].get(
+        response = w["field_reader"].get(
             detail,
             params={
                 "layer_history_limit": 1,
@@ -549,12 +546,12 @@ def test_ac36_history_full_values_actor_snapshot_pagination_and_scope(
     assert all(row["occurred_at"].endswith("Z") for row in received)
     other_url = _paths(w, other)[2]
     assert (
-        w["reader"]
+        w["field_reader"]
         .get(other_url, params={"layer_history_cursor": first_cursor})
         .status_code
         == 422
     )
-    assert w["reader"].get("/api/v1/audit-logs").status_code == 403
+    assert w["field_reader"].get("/api/v1/audit-logs").status_code == 403
     db.expire_all()
     assert db.scalar(select(func.count()).select_from(AuditLog)) == before
 
@@ -585,9 +582,9 @@ def test_ac12_ac18_read_is_allowed_in_all_dispatched_states(
     for client, path in (
         (w["field"], field + "/photos"),
         (w["field"], field + "/evidence"),
-        (w["reader"], base),
-        (w["reader"], detail),
-        (w["reader"], detail + "/image"),
+        (w["field_reader"], base),
+        (w["field_reader"], detail),
+        (w["field_reader"], detail + "/image"),
     ):
         response = client.get(path)
         assert response.status_code == 200, response.text
@@ -663,7 +660,10 @@ def test_default_page_size_and_legacy_render_metadata(read_world):
     office.label_rule = None
     db.commit()
     base, field, detail = _paths(w, photo)
-    for client, path in ((w["reader"], base), (w["field"], field + "/photos")):
+    for client, path in (
+        (w["field_reader"], base),
+        (w["field"], field + "/photos"),
+    ):
         response = client.get(path)
         assert response.status_code == 200, response.text
         assert len(response.json()["items"]) == 50
@@ -672,7 +672,7 @@ def test_default_page_size_and_legacy_render_metadata(read_world):
             len(client.get(path, params={"cursor": cursor}).json()["items"])
             == 2
         )
-    assert w["reader"].get(detail).json()["layer_render"] == {
+    assert w["field_reader"].get(detail).json()["layer_render"] == {
         "render_state": None,
         "effective_size": None,
     }
@@ -754,7 +754,7 @@ def test_ac20_ac29_item_group_order_precedes_overview_and_tied_uploads(
     db.commit()
     for client, prefix in (
         (w["field"], "/api/v1/field"),
-        (w["reader"], "/api/v1"),
+        (w["field_reader"], "/api/v1"),
     ):
         path = f"{prefix}/inspection-tasks/{task}/photos"
         found, cursor = [], None
@@ -816,13 +816,13 @@ def test_tampered_inner_cursor_is_validation_error(
             "layer_history_cursor",
             "layer_history_limit",
         )
-        client = w["reader"]
+        client = w["field_reader"]
         cursor = client.get(path, params={limit: 1}).json()["layer_history"][
             "next_cursor"
         ]
     else:
         path = field + "/photos" if target == "field" else base
-        client = w["field"] if target == "field" else w["reader"]
+        client = w["field"] if target == "field" else w["field_reader"]
         param, limit = "cursor", "limit"
         cursor = client.get(path, params={limit: 1}).json()["next_cursor"]
     assert cursor
@@ -889,13 +889,13 @@ def test_image_releases_login_transaction_before_decoding(
         assert release.wait(10)
         return original(*args, **kwargs)
 
-    app = w["reader"].app
+    app = w["field_reader"].app
     app.dependency_overrides[get_db] = observed_db
     monkeypatch.setattr(Image, "open", paused_open)
     try:
         with ThreadPoolExecutor(max_workers=2) as executor:
             pending = executor.submit(
-                w["reader"].get, _paths(w, photo)[2] + "/image" + query
+                w["field_reader"].get, _paths(w, photo)[2] + "/image" + query
             )
             try:
                 assert ready.wait(5)
@@ -958,7 +958,7 @@ def test_image_concurrency_uses_bounded_dedicated_workers(
     event.listen(Session, "after_commit", after_commit)
     try:
         with TestClient(
-            w["reader"].app, base_url="https://testserver"
+            w["field_reader"].app, base_url="https://testserver"
         ) as shared:
             with ThreadPoolExecutor(max_workers=4) as executor:
                 pending = [
@@ -1002,7 +1002,7 @@ def test_ac40_checks_actual_decode_pixel_limit(
     w = read_world
     photo = _add_photo(w)
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_MAX_DECODE_PIXELS", "1000")
-    response = w["reader"].get(
+    response = w["field_reader"].get(
         _paths(w, photo)[2] + "/image",
         params={"variant": variant, **({"max_edge": edge} if edge else {})},
     )
@@ -1036,11 +1036,11 @@ def test_small_thumbnail_is_reencoded_without_trailing_data(
     w["db"].commit()
     url = _paths(w, photo)[2] + "/image"
 
-    original = w["reader"].get(url, params={"variant": variant})
+    original = w["field_reader"].get(url, params={"variant": variant})
     assert original.status_code == 200, original.text
     assert original.content == stored
     for edge in (64, 640, 4096):
-        thumb = w["reader"].get(
+        thumb = w["field_reader"].get(
             url, params={"variant": variant, "max_edge": edge}
         )
         assert thumb.status_code == 200, thumb.text
@@ -1098,7 +1098,9 @@ def test_image_reloads_variant_once_when_old_storage_key_disappears(
         return original(store, key)
 
     monkeypatch.setattr(LocalStorage, "open", replace_after_first_lookup)
-    response = w["reader"].get(_paths(w, photo)[2] + "/image?variant=office")
+    response = w["field_reader"].get(
+        _paths(w, photo)[2] + "/image?variant=office"
+    )
     assert response.status_code == 200, response.text
     assert response.content == data
     assert calls == [old_key, new_key]
@@ -1151,10 +1153,10 @@ def test_label_timezone_follows_saved_office_rule_and_falls_back_to_setting(
         "INSPECTFLOW_EVIDENCE_LABEL_TIMEZONE", fallback_timezone
     )
     office, field, detail = _paths(w, photo)
-    response = w["reader"].get(office)
+    response = w["field_reader"].get(office)
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["label_timezone"] == deployment_timezone
-    response = w["reader"].get(detail)
+    response = w["field_reader"].get(detail)
     assert response.status_code == 200
     assert response.json()["label_timezone"] == deployment_timezone
 
@@ -1171,10 +1173,10 @@ def test_label_timezone_follows_saved_office_rule_and_falls_back_to_setting(
     )
     version.label_rule = {}
     w["db"].commit()
-    response = w["reader"].get(office)
+    response = w["field_reader"].get(office)
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["label_timezone"] == fallback_timezone
-    response = w["reader"].get(detail)
+    response = w["field_reader"].get(detail)
     assert response.status_code == 200
     assert response.json()["label_timezone"] == fallback_timezone
 
@@ -1195,10 +1197,10 @@ def test_invalid_deployment_timezone_is_sanitized_before_saving_rule(
         )
     )
     assert office_variant.label_rule["timezone"] == "Asia/Taipei"
-    response = w["reader"].get(office)
+    response = w["field_reader"].get(office)
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["label_timezone"] == "Asia/Taipei"
-    response = w["reader"].get(detail)
+    response = w["field_reader"].get(detail)
     assert response.status_code == 200, response.text
     assert response.json()["label_timezone"] == "Asia/Taipei"
 
@@ -1225,10 +1227,10 @@ def test_invalid_saved_zone_uses_taipei_and_valid_saved_zone_is_preserved(
     monkeypatch.setenv(
         "INSPECTFLOW_EVIDENCE_LABEL_TIMEZONE", "Not/A-Time-Zone"
     )
-    response = w["reader"].get(office)
+    response = w["field_reader"].get(office)
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["label_timezone"] == "UTC"
-    response = w["reader"].get(detail)
+    response = w["field_reader"].get(detail)
     assert response.status_code == 200, response.text
     assert response.json()["label_timezone"] == "UTC"
     response = w["admin"].patch(detail, json={})
@@ -1243,7 +1245,7 @@ def test_invalid_saved_zone_uses_taipei_and_valid_saved_zone_is_preserved(
     w["db"].expire(office_variant)
     w["db"].refresh(office_variant)
     assert office_variant.label_rule["timezone"] == "Not/A-Time-Zone"
-    response = w["reader"].get(detail)
+    response = w["field_reader"].get(detail)
     assert response.status_code == 200, response.text
     assert response.json()["label_timezone"] == "Asia/Taipei"
 
@@ -1294,7 +1296,7 @@ def test_ac40_storage_failures_are_server_errors(
         return stream
 
     monkeypatch.setattr(LocalStorage, "open", failing_open)
-    response = w["reader"].get(
+    response = w["field_reader"].get(
         _paths(w, photo)[2] + "/image",
         params={"variant": variant, **({"max_edge": edge} if edge else {})},
     )

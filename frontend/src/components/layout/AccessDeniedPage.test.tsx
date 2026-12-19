@@ -13,7 +13,11 @@ describe('AccessDeniedPage', () => {
     [currentUserFixture({ can_inspect_tasks: true }), '/tasks'],
     [
       currentUserFixture({
-        module_permissions: ['all_project_progress.read'],
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: false,
+        },
       }),
       '/overview',
     ],

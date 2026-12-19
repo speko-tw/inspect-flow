@@ -37,7 +37,7 @@ from tests.api.test_evidence_upload import (
     test_tiny_valid_jpeg_is_saved_when_layer_cannot_fit,
     test_upload_capture_source_and_captured_at_contract,
     test_upload_rejects_bad_content_and_hash_without_files,
-    test_upload_requires_project_inspect_and_inspection_module_access,
+    test_upload_requires_project_inspect_role,
     test_upload_revalidates_snapshot_changed_while_request_waits,
     test_upload_writes_two_variants_and_replays_by_full_fingerprint,
 )
@@ -57,7 +57,7 @@ __all__ = [
     "test_upload_capture_source_and_captured_at_contract",
     "test_upload_rejects_bad_content_and_hash_without_files",
     "test_upload_revalidates_snapshot_changed_while_request_waits",
-    "test_upload_requires_project_inspect_and_inspection_module_access",
+    "test_upload_requires_project_inspect_role",
     "test_upload_writes_two_variants_and_replays_by_full_fingerprint",
 ]
 
