@@ -103,8 +103,8 @@ def test_metadata_matches_the_repository(metadata: dict) -> None:
     assert metadata["previous"]["tag"] == BASELINE_TAG
     assert metadata["image"]["tag"] == version
     assert {e["event_type"] for e in metadata["audit_events"]} >= {
-        "user.active_changed",
-        "user.account_expiry_changed",
+        "project_member.roles_changed",
+        "project.manager_transferred",
     }
 
 
