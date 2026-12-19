@@ -15,13 +15,9 @@ from app.models import (
     InspectionTask,
     Project,
     ProjectMember,
-    ProjectMemberRole,
     Report,
     ReportSelection,
-    Role,
-    RolePermission,
     User,
-    UserModulePermission,
 )
 from tests.db.conftest import create_root_user_with_company, make_system_admin
 from tests.services.test_report_selection import _world
@@ -88,12 +84,11 @@ def test_production_report_preview_is_read_only_and_hides_storage_keys(
 
 
 @pytest.mark.parametrize(
-    "active,membership,project_permission,module_permission",
+    "active,membership,project_permission",
     [
-        (False, True, True, True),
-        (True, False, True, True),
-        (True, True, False, True),
-        (True, True, True, False),
+        (False, True, True),
+        (True, False, True),
+        (True, True, False),
     ],
 )
 def test_report_preview_requires_all_existing_read_gates(
@@ -102,7 +97,6 @@ def test_report_preview_requires_all_existing_read_gates(
     active,
     membership,
     project_permission,
-    module_permission,
 ):
     operator = create_root_user_with_company(db_session, "RPT1090DEN")
     make_system_admin(operator)
@@ -116,7 +110,6 @@ def test_report_preview_requires_all_existing_read_gates(
         project_permissions=(
             {"inspection_result.read"} if project_permission else set()
         ),
-        module_permissions={"inspection.use"} if module_permission else set(),
     )
     monkeypatch.setattr(
         report_preview,
@@ -157,7 +150,6 @@ def test_report_preview_hides_draft_sources_without_task_read(
         is_active=True,
         project_memberships={project_id},
         project_permissions={"inspection_result.read"},
-        module_permissions={"inspection.use"},
     )
     monkeypatch.setattr(
         report_preview,
@@ -304,33 +296,15 @@ def test_non_admin_member_reads_only_granted_project_sources(db_session):
     db_session.flush()
     world = _world(db_session, owner)
     operator = create_root_user_with_company(db_session, "RPT1090MEM")
-    role = Role(
-        name="RPT1090-reader",
-        created_by=owner.id,
-        updated_by=owner.id,
-        permission_codes=[
-            RolePermission(code="inspection_result.read"),
-        ],
-    )
+    # 專案查閱人員已持有 inspection_result.read。
     member = ProjectMember(
         project_id=world["project"].id,
         user_id=operator.id,
         created_by=owner.id,
         updated_by=owner.id,
-        role_assignments=[ProjectMemberRole(role=role)],
+        role="viewer",
     )
-    db_session.add_all(
-        [
-            operator,
-            role,
-            member,
-            UserModulePermission(
-                user_id=operator.id,
-                permission_code="inspection.use",
-                source="manual",
-            ),
-        ]
-    )
+    db_session.add(member)
     db_session.flush()
     app = create_app()
 

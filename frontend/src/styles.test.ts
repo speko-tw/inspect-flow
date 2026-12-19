@@ -318,9 +318,6 @@ describe('page-level rules that must not flatten the primary button', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
   it('keeps 44px page rules off the 48px primary button', () => {
-    expect(read('src/styles/g7-shell.css')).toContain(
-      '.roles-page-tools > button:not(.btn-primary)',
-    )
     expect(read('src/admin/projects/ProjectMembers.css')).toContain(
       '.member-add-form button:not(.btn-primary)',
     )
@@ -398,11 +395,6 @@ describe('second design review layout rules', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
   it('centres rows that mix 44px and 48px buttons', () => {
-    expect(
-      declarationsOf('.roles-page-tools', read('src/styles/g7-shell.css'))[
-        'align-items'
-      ],
-    ).toBe('center')
     expect(declarationsOf('.card-actions')['align-items']).toBe('center')
     expect(declarationsOf('.named-row-actions')['align-items']).toBe('center')
     expect(
@@ -812,12 +804,6 @@ describe('named row rules', () => {
     const declarations = declarationsOf('.named-row')
     expect(declarations['border-bottom']).toMatch(/^1px solid/)
     expect(declarations['justify-content']).toBe('space-between')
-  })
-
-  it('keeps role names on one line while permissions wrap', () => {
-    expect(declarationsOf('.roles-table tbody th')['white-space']).toBe(
-      'nowrap',
-    )
   })
 })
 

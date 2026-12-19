@@ -6,7 +6,7 @@
       "description": "管理專案成員與其角色",
       "scope": "project",
       "module": "project",
-      "external_allowed": false
+      "min_role": "manager"
     },
     {
       "name": "PROJECT_UPDATE",
@@ -14,7 +14,7 @@
       "description": "調整專案",
       "scope": "project",
       "module": "project",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "PROJECT_READ",
@@ -22,55 +22,7 @@
       "description": "檢視專案",
       "scope": "project",
       "module": "project",
-      "external_allowed": true
-    },
-    {
-      "name": "PROJECT_USE",
-      "code": "project.use",
-      "description": "使用專案模組",
-      "scope": "module",
-      "module": "project",
-      "external_allowed": true
-    },
-    {
-      "name": "PROJECT_CREATE",
-      "code": "project.create",
-      "description": "開設專案",
-      "scope": "module",
-      "module": "project",
-      "external_allowed": false
-    },
-    {
-      "name": "ALL_PROJECT_PROGRESS_READ",
-      "code": "all_project_progress.read",
-      "description": "檢視所有專案進度",
-      "scope": "module",
-      "module": "project",
-      "external_allowed": false
-    },
-    {
-      "name": "INSPECTION_USE",
-      "code": "inspection.use",
-      "description": "使用查核模組",
-      "scope": "module",
-      "module": "inspection",
-      "external_allowed": true
-    },
-    {
-      "name": "TEMPLATE_USE",
-      "code": "template.use",
-      "description": "使用範本模組",
-      "scope": "module",
-      "module": "template",
-      "external_allowed": true
-    },
-    {
-      "name": "TEMPLATE_MANAGE",
-      "code": "template.manage",
-      "description": "管理範本庫",
-      "scope": "module",
-      "module": "template",
-      "external_allowed": false
+      "min_role": "viewer"
     },
     {
       "name": "PROJECT_INSPECTION_ITEM_EDIT",
@@ -78,7 +30,7 @@
       "description": "編輯專案查核項目",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "PROJECT_INSPECTION_ITEM_READ",
@@ -86,7 +38,7 @@
       "description": "讀取專案查核項目",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "PROJECT_ZONE_READ",
@@ -94,7 +46,7 @@
       "description": "讀取專案分區",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "PROJECT_ZONE_MANAGE",
@@ -102,7 +54,7 @@
       "description": "管理專案分區",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_PLAN_READ",
@@ -110,7 +62,7 @@
       "description": "讀取查核計畫",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "INSPECTION_PLAN_CREATE",
@@ -118,7 +70,7 @@
       "description": "建立查核計畫",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_PLAN_MANAGE",
@@ -126,7 +78,7 @@
       "description": "管理查核計畫",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_PLAN_ARCHIVE",
@@ -134,7 +86,7 @@
       "description": "封存查核計畫",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_PLAN_UNARCHIVE",
@@ -142,7 +94,7 @@
       "description": "取消封存查核計畫",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_READ",
@@ -150,7 +102,7 @@
       "description": "讀取查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "INSPECTION_TASK_MANAGE",
@@ -158,7 +110,7 @@
       "description": "管理查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_CREATE",
@@ -166,7 +118,7 @@
       "description": "建立查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_DISPATCH",
@@ -174,7 +126,7 @@
       "description": "派出查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_ASSIGN",
@@ -182,7 +134,7 @@
       "description": "指派查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_INSPECT",
@@ -190,7 +142,7 @@
       "description": "執行現場查核",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "inspector"
     },
     {
       "name": "INSPECTION_TASK_DELETE_DRAFT",
@@ -198,7 +150,7 @@
       "description": "刪除草稿查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_CANCEL",
@@ -206,7 +158,7 @@
       "description": "取消或恢復查核任務",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "EVIDENCE_READ",
@@ -214,7 +166,7 @@
       "description": "讀取照片佐證",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "EVIDENCE_MANAGE",
@@ -222,7 +174,7 @@
       "description": "管理照片佐證",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_RESULT_READ",
@@ -230,7 +182,7 @@
       "description": "讀取查核結果",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": true
+      "min_role": "viewer"
     },
     {
       "name": "INSPECTION_RESULT_FOLLOW_UP",
@@ -238,7 +190,7 @@
       "description": "登記查核結果複查",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "engineer"
     },
     {
       "name": "INSPECTION_TASK_CORRECT",
@@ -246,7 +198,63 @@
       "description": "更正已完成查核資料",
       "scope": "project",
       "module": "inspection",
-      "external_allowed": false
+      "min_role": "inspector"
+    },
+    {
+      "name": "EVIDENCE_READ_HISTORY",
+      "code": "evidence.read_history",
+      "description": "讀取已作廢與更正歷程的照片",
+      "scope": "project",
+      "module": "inspection",
+      "min_role": "inspector"
+    },
+    {
+      "name": "INSPECTION_RESULT_READ_HISTORY",
+      "code": "inspection_result.read_history",
+      "description": "讀取作廢與更正紀錄",
+      "scope": "project",
+      "module": "inspection",
+      "min_role": "inspector"
+    },
+    {
+      "name": "REPORT_READ",
+      "code": "report.read",
+      "description": "讀取目前有效的已核發報告",
+      "scope": "project",
+      "module": "report",
+      "min_role": "viewer"
+    },
+    {
+      "name": "REPORT_READ_HISTORY",
+      "code": "report.read_history",
+      "description": "讀取報告歷史版本與草稿",
+      "scope": "project",
+      "module": "report",
+      "min_role": "inspector"
+    },
+    {
+      "name": "REPORT_GENERATE",
+      "code": "report.generate",
+      "description": "產生、編輯草稿與重新產生報告",
+      "scope": "project",
+      "module": "report",
+      "min_role": "engineer"
+    },
+    {
+      "name": "REPORT_ISSUE",
+      "code": "report.issue",
+      "description": "核發、作廢與出新版報告",
+      "scope": "project",
+      "module": "report",
+      "min_role": "manager"
+    },
+    {
+      "name": "TEMPLATE_APPLY",
+      "code": "template.apply",
+      "description": "套用範本與提出範本建議",
+      "scope": "project",
+      "module": "template",
+      "min_role": "engineer"
     }
   ]
 }

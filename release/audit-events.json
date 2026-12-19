@@ -3,23 +3,50 @@
     {
       "event_type": "user.active_changed",
       "entity_type": "user",
-      "description": "帳號啟用狀態改變；外部協作者到期時由系統自動停用。",
-      "fields": ["after.is_active", "after.reason"],
-      "conditions": [
-        {
-          "field": "after.reason",
-          "equals": "account_expired",
-          "meaning": "帳號到期日已過，系統自動停用（系統事件）"
-        }
-      ]
+      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、因專案已有其他經理而降為工程師的專案、被清空建議指派的任務。",
+      "fields": [
+        "after.is_active",
+        "after.reason",
+        "after.restored_project_ids",
+        "after.removed_project_ids",
+        "after.demoted_project_ids",
+        "after.cleared_task_ids"
+      ],
+      "conditions": []
     },
     {
-      "event_type": "user.account_expiry_changed",
-      "entity_type": "user",
-      "description": "管理者變更帳號到期日；身分轉換連帶清除到期日時也會寫入。",
+      "event_type": "project_member.roles_changed",
+      "entity_type": "project_member",
+      "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因；帳號重新啟用時系統自動由經理改為工程師的這筆沒有 reason。",
       "fields": [
-        "before.account_expires_on",
-        "after.account_expires_on"
+        "before.role",
+        "after.role",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.manager_transferred",
+      "entity_type": "project",
+      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值；Admin 代為轉移時 after.reason 為必填原因。",
+      "fields": [
+        "after.from_user_id",
+        "after.to_user_id",
+        "after.from_role",
+        "after.to_role",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.manager_assigned",
+      "entity_type": "project",
+      "description": "專案沒有啟用中經理時，由 Admin 或跨專案管理者指定經理（非成員自動加入）；記錄被指定者與指定者；原本已是成員時 after.previous_role 為指定前的固定角色。",
+      "fields": [
+        "after.user_id",
+        "after.assigned_by",
+        "after.was_member",
+        "after.previous_role"
       ],
       "conditions": []
     }

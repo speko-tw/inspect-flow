@@ -113,16 +113,17 @@ describe('PersonGovernanceDetails', () => {
     expect(
       screen.getByRole('checkbox', { name: /人員與公司管理/ }),
     ).toBeChecked()
-    // intents 07：重新啟用僅限系統管理員，人員管理者的說明不可寫成能啟用人員。
+    // intents 07：人員管理者可重新啟用一般人員（啟用前看數量摘要）；
+    // 具管理權者才限系統管理員，說明文字要和這個範圍一致。
     expect(
-      screen.getByText(/新增、修改、停用、刪除一般人員；/),
+      screen.getByText(/新增、修改、停用、重新啟用、刪除一般人員；/),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/不能查看系統管理員、重新啟用已停用人員、重設臨時密碼/),
+      screen.getByText(/不能查看系統管理員、重設臨時密碼/),
     ).toBeInTheDocument()
 
-    // 跨專案與範本管理要到權限切換才生效：保留勾選，但說明不可寫成已能用。
-    expect(screen.getAllByText('下一版起生效，目前只記錄。')).toHaveLength(2)
+    // 固定角色模型（#1071 P3）起三種管理權都立即生效，不得再寫「下一版起生效」。
+    expect(screen.queryByText(/下一版起生效/)).toBeNull()
     expect(
       screen.getByText(/新增、結案、封存、恢復、移出專案；/),
     ).toBeInTheDocument()

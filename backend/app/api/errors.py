@@ -252,6 +252,34 @@ class ErrorCode(DescribedStrEnum):
         "project.last_manager",
         "A project must retain one active member manager.",
     )
+    PROJECT_MANAGER_PROTECTED = (
+        "project.manager_protected",
+        "A project manager cannot be removed or demoted this way; "
+        "transfer the manager role instead.",
+    )
+    PROJECT_MANAGER_TRANSFER_INVALID = (
+        "project.manager_transfer_invalid",
+        "The manager transfer target or source is invalid.",
+    )
+    PROJECT_MANAGER_ALREADY_ASSIGNED = (
+        "project.manager_already_assigned",
+        "The project already has an active manager.",
+    )
+    PROJECT_MANAGER_SELF_CREATED_ACCOUNT = (
+        "project.manager_self_created_account",
+        "A cross-project manager cannot assign an account they created "
+        "as project manager.",
+    )
+    REPORT_BUILTIN_ADMIN_NOT_ALLOWED = (
+        "report.builtin_admin_not_allowed",
+        "The built-in admin account cannot issue or void reports; use a "
+        "named account.",
+    )
+    USER_REACTIVATION_REQUIRES_ADMIN = (
+        "user.reactivation_requires_admin",
+        "Only an admin can reactivate a person who holds a management "
+        "right or is an admin.",
+    )
     MODULE_PERMISSION_EXTERNAL_NOT_ALLOWED = (
         "module_permission.external_not_allowed",
         "This permission cannot be granted to external collaborators.",

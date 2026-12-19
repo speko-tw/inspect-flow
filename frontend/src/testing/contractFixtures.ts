@@ -33,7 +33,6 @@ export function currentUserFixture(
     has_field_access: false,
     can_inspect_tasks:
       overrides.can_inspect_tasks ?? overrides.has_field_access ?? false,
-    can_manage_project_planning_or_members: false,
     has_template_access: false,
     can_browse_templates:
       overrides.can_browse_templates ??
@@ -44,11 +43,9 @@ export function currentUserFixture(
       overrides.can_manage_template_library ??
       overrides.has_template_access ??
       false,
-    module_permissions: [],
-    delegated_modules: [],
+    project_roles: [],
     can_create_project: false,
     has_project_access: false,
-    is_external_collaborator: false,
     company: null,
     department: null,
     location: null,
@@ -79,7 +76,8 @@ export function myProjectFixture(
     site_location: '示範工地',
     planned_start_date: null,
     planned_completion_date: null,
-    role_names: [],
+    role_id: null,
+    role_name: null,
     has_office_access: true,
     can_apply_templates: false,
     ...overrides,

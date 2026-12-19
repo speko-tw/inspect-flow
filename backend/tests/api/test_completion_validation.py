@@ -14,6 +14,7 @@ from app.models import (
 )
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
+from tests.fixed_roles import set_member_role
 
 
 def _check(world):
@@ -867,12 +868,10 @@ def test_excluded_photos_never_satisfy_completion(
     assert _complete(world).status_code == 422
 
 
-def test_precheck_permissions_draft_module_and_external_fallback(
+def test_precheck_permissions_draft_and_revoked_role(
     db_session,
     make_client,
 ):
-    from app.models import UserModulePermission
-
     world = _result_world(db_session, make_client)
     path = (
         f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
@@ -883,25 +882,23 @@ def test_precheck_permissions_draft_module_and_external_fallback(
     db_session.commit()
     assert _check(world).status_code == 404
     task.status = "IN_PROGRESS"
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == world["field_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 失去專案角色（固定角色，AUT-R19）後預檢與完成都被拒絕。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=None,
     )
-    db_session.delete(permission)
-    db_session.commit()
-    assert _check(world).status_code == 403
+    # 現場層對沒有 inspect 的人隱藏專案：預檢 404、完成 403。
+    assert _check(world).status_code == 404
     assert _complete(world).status_code == 403
-    db_session.add(
-        UserModulePermission(
-            user_id=world["field_user"].id,
-            permission_code="inspection.use",
-            source="manual",
-        )
+    # 只剩查閱角色也不能完成（沒有 inspect）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="viewer",
     )
-    world["field_user"].is_external_collaborator = True
-    db_session.commit()
     assert _complete(world).status_code == 403
 
 

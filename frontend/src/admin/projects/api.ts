@@ -1,6 +1,7 @@
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
-import { listAllPages, request } from '../api'
+import { listAllPages, request, type Page } from '../api'
+import { CANDIDATE_PAGE_SIZE } from './candidatePageSize'
 export { listMyProjects } from '../../projects/myProjects'
 export type { MyProject } from '../../projects/myProjects'
 
@@ -43,7 +44,8 @@ export interface ProjectPage {
   next_cursor: string | null
 }
 
-export type ProjectInput = {
+/** 專案基本欄位；新增另需指定專案經理（見 `ProjectInput`）。 */
+export type ProjectFieldsInput = {
   project_code: string
   name: string
   client_name: string
@@ -52,60 +54,56 @@ export type ProjectInput = {
   company_role: string
   planned_start_date: string | null
   planned_completion_date: string | null
-  /** ADM-R32：Admin 選填；建立時同交易指派建立者角色。 */
-  creator_role_user_id?: string
 }
 
+/** 新增專案：DOM-R65 必須同交易指定一位專案經理（可以是自己）。 */
+export type ProjectInput = ProjectFieldsInput & { manager_user_id: string }
+
 /** 修改專案；改本公司角色時必須同時帶原因（DOM-R76、ADM-R42）。 */
-export type ProjectUpdateInput = Partial<ProjectInput> & {
+export type ProjectUpdateInput = Partial<ProjectFieldsInput> & {
   company_role_change_reason?: string
 }
 
-/** ADM-R26：成員跨專案使用權限的摘要。 */
-export interface ModuleStatus {
-  project_use: boolean
-  inspection_use: boolean
-}
-
-/** ADM-R26：專案成員清單回傳的顯示與權限狀態。 */
+/** 專案成員與其唯一固定角色（DOM-R19、ADM-R22）；名冊不含 email 與電話。 */
 export interface ProjectMember {
   id: string
   user_id: string
   username: string
-  role_ids: string[]
-  /** 與 role_ids 同序；含不可指派的角色（例如專案建立者角色）。 */
-  role_names: string[]
+  /** 固定角色鍵：viewer、inspector、engineer、manager；尚未轉換的舊資料為空。 */
+  role_id: string | null
+  role_name: string | null
   name_zh: string | null
-  email: string | null
   company_id: string | null
   company_name: string | null
   is_active: boolean
   is_effectively_active: boolean
-  is_external_collaborator: boolean
-  module_status: ModuleStatus
 }
 
 export interface BatchProjectMemberRolesItem {
   user_id: string
-  role_ids: string[]
+  role_id: string
 }
 
-/** ADM-R34：可指派角色及外部協作者可用狀態。 */
+/** 四個固定角色之一，只有白話說明，沒有權限碼（ADM-R21、ADM-R26）。 */
 export interface Role {
   id: string
   name: string
-  permission_codes: string[]
-  is_external_allowed: boolean
+  role_key: string
+  description: string
 }
 
-/** ADM-R26：可加入專案的人員與畫面顯示所需的公司、模組狀態。 */
+/** ADM-R26：可加入專案的人員與畫面顯示所需的公司名稱。 */
 export interface MemberCandidate {
   id: string
   username: string
   name_zh: string | null
   company_name: string | null
-  is_external_collaborator: boolean
-  module_status: ModuleStatus
+}
+
+/** 候選搜尋的一頁結果；`hasMore` 表示還有沒列出的人（只取第一頁）。 */
+export interface CandidatePage {
+  items: MemberCandidate[]
+  hasMore: boolean
 }
 
 export const DUPLICATE_CODE_WARNING = 'project_code.duplicate'
@@ -165,13 +163,36 @@ export function listProjectMembers(
   return request(`/projects/${projectId}/members`)
 }
 
-/** 專案範圍的候選清單，權限同 `project_member.manage`（#481）。 */
-export function listMemberCandidates(
-  projectId: string,
-): Promise<MemberCandidate[]> {
-  return listAllPages(`/projects/${projectId}/member-candidates`)
+/** 候選人搜尋：關鍵字至少 2 字（見 useCandidateSearch）、一頁最多 20 筆。 */
+function candidateQuery(q: string): string {
+  return new URLSearchParams({
+    q: q.trim(),
+    limit: String(CANDIDATE_PAGE_SIZE),
+  }).toString()
 }
 
+/** 專案範圍的候選搜尋，限專案經理與 Admin（#481、ADM-R26）。 */
+export async function searchMemberCandidates(
+  projectId: string,
+  q: string,
+): Promise<CandidatePage> {
+  const page = await request<Page<MemberCandidate>>(
+    `/projects/${projectId}/member-candidates?${candidateQuery(q)}`,
+  )
+  return { items: page.items, hasMore: Boolean(page.next_cursor) }
+}
+
+/** 開專案與代為指定經理的候選搜尋，限 Admin 與跨專案管理權（DOM-R65）。 */
+export async function searchManagerCandidates(
+  q: string,
+): Promise<CandidatePage> {
+  const page = await request<Page<MemberCandidate>>(
+    `/projects/manager-candidates?${candidateQuery(q)}`,
+  )
+  return { items: page.items, hasMore: Boolean(page.next_cursor) }
+}
+
+/** 四個固定角色（依層級由低到高）。 */
 export function listAssignableRoles(projectId: string): Promise<Role[]> {
   return listAllPages(`/projects/${projectId}/assignable-roles`)
 }
@@ -179,26 +200,28 @@ export function listAssignableRoles(projectId: string): Promise<Role[]> {
 export function addProjectMember(
   projectId: string,
   userId: string,
-  roleIds: string[],
+  roleId: string,
 ): Promise<ProjectMember> {
   return request(`/projects/${projectId}/members`, {
     method: 'POST',
-    body: JSON.stringify({ user_id: userId, role_ids: roleIds }),
+    body: JSON.stringify({ user_id: userId, role_id: roleId }),
   })
 }
 
-export function setProjectMemberRoles(
+export function setProjectMemberRole(
   projectId: string,
   userId: string,
-  roleIds: string[],
+  roleId: string,
+  reason?: string,
 ): Promise<ProjectMember> {
   return request(`/projects/${projectId}/members/${userId}/roles`, {
     method: 'PUT',
-    body: JSON.stringify({ role_ids: roleIds }),
+    // 降級專案經理只有系統管理員能做，且必須附原因（DOM-R70、裁定 2）。
+    body: JSON.stringify({ role_id: roleId, ...(reason ? { reason } : {}) }),
   })
 }
 
-/** ADM-R13：以一個原子請求替換多位成員的專案角色。 */
+/** ADM-R13：以一個原子請求替換多位成員的固定角色。 */
 export function setProjectMemberRolesBatch(
   projectId: string,
   items: BatchProjectMemberRolesItem[],
@@ -209,11 +232,29 @@ export function setProjectMemberRolesBatch(
   })
 }
 
+/** DOM-R67：同一交易把專案經理責任轉給另一位現有成員。 */
+export function transferProjectManager(
+  projectId: string,
+  toUserId: string,
+  fromUserId?: string,
+): Promise<{ items: ProjectMember[] }> {
+  return request(`/projects/${projectId}/manager-transfer`, {
+    method: 'POST',
+    body: JSON.stringify({
+      to_user_id: toUserId,
+      ...(fromUserId ? { from_user_id: fromUserId } : {}),
+    }),
+  })
+}
+
+/** 移出成員；移出專案經理只有系統管理員能做，須附原因（裁定 2）。 */
 export function removeProjectMember(
   projectId: string,
   userId: string,
+  reason?: string,
 ): Promise<void> {
-  return request(`/projects/${projectId}/members/${userId}`, {
+  const query = reason ? `?${new URLSearchParams({ reason })}` : ''
+  return request(`/projects/${projectId}/members/${userId}${query}`, {
     method: 'DELETE',
   })
 }

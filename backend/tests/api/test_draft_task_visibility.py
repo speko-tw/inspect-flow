@@ -11,18 +11,11 @@ import uvicorn
 from sqlalchemy import select
 
 from app.main import create_app
-from app.models import (
-    InspectionTask,
-    Project,
-    ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
-    UserModulePermission,
-)
+from app.models import InspectionTask, Project, ProjectMember
 from tests.api.test_admin_dashboard import _grant_task_read
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_overdue_plans import _plan
+from tests.fixed_roles import set_member_role
 
 
 @pytest.fixture
@@ -108,6 +101,7 @@ def test_draft_visibility_on_every_http_surface(
     assert summary.status_code == 200, summary.text
     assert summary.json()["task_counts"]["DRAFT"] == 0
     dashboard = "/api/v1/admin/dashboard"
+    # 總覽的任務明細只給跨專案管理權者（ADM-R06），專案角色不夠。
     dashboard_tasks = client.get(
         f"{dashboard}/projects/{plan.project_id}/tasks"
     )
@@ -154,48 +148,34 @@ def test_draft_visibility_on_every_http_surface(
     assert overdue.status_code == 403, overdue.text
 
 
-@pytest.mark.parametrize("office", [False, True])
-def test_read_only_role_needs_office_operation_for_drafts(
-    db_session, make_client, office
-):
-    """唯讀碼不代表內業；加上有效內業操作碼才可讀草稿。"""
+@pytest.mark.parametrize("role", ["inspector", "engineer"])
+def test_only_office_role_reads_drafts(db_session, make_client, role):
+    """查核人員以下看不到草稿；專案工程師（內業）才可讀。"""
     world = _planning_world(db_session, make_client)
-    _grant_task_read(db_session, world, world["field_user"])
-    role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=role,
     )
-    assert role is not None
-    role.permission_codes = []
-    if office:
-        role.permission_codes.append(
-            RolePermission(code="inspection_plan.manage")
-        )
-    db_session.commit()
     plan = _plan(db_session, world, "草稿計畫", None, ("DRAFT",))
     task = db_session.scalar(
         select(InspectionTask).where(InspectionTask.plan_id == plan.id)
     )
     assert task is not None
     response = world["field"].get(f"/api/v1/inspection-tasks/{task.id}")
-    assert response.status_code == (200 if office else 404), response.text
+    expected = 200 if role == "engineer" else 404
+    assert response.status_code == expected, response.text
 
 
-@pytest.mark.parametrize("scope", ["same", "other", "disabled"])
-def test_office_access_requires_matching_project_and_module(
+@pytest.mark.parametrize("scope", ["same", "other"])
+def test_office_role_must_belong_to_the_same_project(
     db_session, make_client, scope
 ):
-    """內業碼不得跨案借用，亦不可忽略該碼所屬模組總開關。"""
+    """內業角色不得跨案借用：只在別的專案是工程師，本案仍看不到草稿。"""
     world = _planning_world(db_session, make_client)
-    _grant_task_read(db_session, world, world["field_user"])
     admin = world["admin_user"]
     project = world["project"]
-    role = Role(
-        name="專案內業",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project.update")],
-    )
-    db_session.add(role)
     if scope == "other":
         project = Project(
             project_code="OTHER-OFFICE",
@@ -206,29 +186,22 @@ def test_office_access_requires_matching_project_and_module(
             updated_by=admin.id,
         )
         db_session.add(project)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project.id,
-            ProjectMember.user_id == world["field_user"].id,
+        db_session.flush()
+        db_session.add(
+            ProjectMember(
+                project_id=project.id,
+                user_id=world["field_user"].id,
+                created_by=admin.id,
+                updated_by=admin.id,
+                role="engineer",
+            )
         )
-    )
-    if member is None:
-        member = ProjectMember(
+    else:
+        set_member_role(
+            db_session,
             project_id=project.id,
             user_id=world["field_user"].id,
-            created_by=admin.id,
-            updated_by=admin.id,
-        )
-        db_session.add(member)
-    member.role_assignments.append(ProjectMemberRole(role=role))
-    if scope != "disabled":
-        db_session.add(
-            UserModulePermission(
-                user_id=world["field_user"].id,
-                permission_code="project.use",
-                source="manual",
-            )
+            role="engineer",
         )
     db_session.commit()
     plan = _plan(db_session, world, "草稿", None, ("DRAFT",))

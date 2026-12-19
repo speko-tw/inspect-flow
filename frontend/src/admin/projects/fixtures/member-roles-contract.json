@@ -1,39 +1,31 @@
 {
-  "add_request_keys": ["role_ids", "user_id"],
-  "set_roles_request_keys": ["role_ids"],
-  "member_write_response_keys": ["id", "role_ids", "user_id", "username"],
-  "member_list_item_keys": [
-    "company_id",
-    "company_name",
-    "email",
+  "add_request_keys": ["role_id", "user_id"],
+  "set_roles_request_keys": ["role_id"],
+  "member_write_response_keys": [
     "id",
-    "is_active",
-    "is_effectively_active",
-    "is_external_collaborator",
-    "module_status",
-    "name_zh",
-    "role_ids",
-    "role_names",
+    "role_id",
+    "role_name",
     "user_id",
     "username"
   ],
-  "zero_role_error": {
-    "status": 422,
-    "code": "project.member_roles_required"
-  },
-  "candidate_page_keys": ["items", "next_cursor"],
-  "member_candidate_item_keys": [
+  "member_list_item_keys": [
+    "company_id",
     "company_name",
     "id",
-    "is_external_collaborator",
-    "module_status",
+    "is_active",
+    "is_effectively_active",
     "name_zh",
+    "role_id",
+    "role_name",
+    "user_id",
     "username"
   ],
-  "assignable_role_item_keys": [
-    "id",
-    "is_external_allowed",
-    "name",
-    "permission_codes"
-  ]
+  "invalid_role_error": {
+    "status": 422,
+    "code": "request.validation_failed",
+    "path": "/role_id"
+  },
+  "candidate_page_keys": ["items", "next_cursor"],
+  "member_candidate_item_keys": ["company_name", "id", "name_zh", "username"],
+  "assignable_role_item_keys": ["description", "id", "name", "role_key"]
 }

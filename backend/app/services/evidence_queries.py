@@ -340,8 +340,13 @@ def list_photos(
     item_id: UUID | None,
     voided: bool | None = None,
     deleted: bool | None = None,
+    include_history: bool = True,
 ) -> dict:
-    """FEV-AC20：按項目、總覽優先、上傳時間與 UUID 穩定分頁。"""
+    """FEV-AC20：按項目、總覽優先、上傳時間與 UUID 穩定分頁。
+
+    ``include_history`` 為假時（專案查閱人員，FEV-R12）固定排除已作廢與
+    已刪除照片；游標範圍仍只依呼叫端傳入的篩選值，不因此改變。
+    """
     scope = {
         "kind": "office" if office else "field",
         "task": str(task.id),
@@ -376,8 +381,11 @@ def list_photos(
             Evidence.task_inspection_item_id == item_id
         )
     for column, value in (
-        (Evidence.voided_at, voided if office else False),
-        (Evidence.deleted_at, deleted if office else False),
+        (Evidence.voided_at, voided if office and include_history else False),
+        (
+            Evidence.deleted_at,
+            deleted if office and include_history else False,
+        ),
     ):
         if value is not None:
             statement = statement.where(

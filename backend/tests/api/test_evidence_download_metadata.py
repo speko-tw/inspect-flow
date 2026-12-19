@@ -51,7 +51,7 @@ def test_office_download_sequences_follow_saved_revision(read_world):
     db.commit()
     office, field, detail = _paths(w, photo)
     # point_b 的 UUID 排在前面，仍按序號而不是 UUID 回傳 1、2。
-    assert w["reader"].get(detail).json()["point_sequences"] == [1, 2]
+    assert w["field_reader"].get(detail).json()["point_sequences"] == [1, 2]
     assert (
         "point_sequences"
         not in (w["field"].get(field + "/photos").json()["items"][0])
@@ -59,7 +59,8 @@ def test_office_download_sequences_follow_saved_revision(read_world):
 
     overview = _add_photo(w, is_overview="true", point_ids=[])
     assert (
-        w["reader"].get(_paths(w, overview)[2]).json()["point_sequences"] == []
+        w["field_reader"].get(_paths(w, overview)[2]).json()["point_sequences"]
+        == []
     )
 
     saved.is_current = False
@@ -98,10 +99,10 @@ def test_office_download_sequences_follow_saved_revision(read_world):
     row.deleted_by = actor
     db.commit()
     for data in (
-        w["reader"].get(detail).json(),
+        w["field_reader"].get(detail).json(),
         next(
             item
-            for item in w["reader"].get(office).json()["items"]
+            for item in w["field_reader"].get(office).json()["items"]
             if item["id"] == photo["id"]
         ),
     ):

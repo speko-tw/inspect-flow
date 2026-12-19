@@ -221,9 +221,7 @@ describe('PeoplePage', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: '人員與公司' }),
     ).toBeVisible()
-    expect(
-      screen.getByText('管理人員帳號、公司資料與專案角色。'),
-    ).toBeVisible()
+    expect(screen.getByText('管理人員帳號與公司資料。')).toBeVisible()
   })
 
   it('新增頁公司選項回傳 403 時顯示無權限頁', async () => {

@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth.access import (
+    require_all_projects_management_or_any_project_permission,
     require_login_access,
-    require_module_or_any_project_permission,
 )
 from app.auth.dependencies import get_db
 from app.models import User
@@ -27,8 +27,8 @@ router = APIRouter(
     prefix="/admin/dashboard",
     tags=["admin-dashboard"],
 )
-_DASHBOARD_ACCESS = require_module_or_any_project_permission(
-    "all_project_progress.read", "inspection_task.read"
+_DASHBOARD_ACCESS = require_all_projects_management_or_any_project_permission(
+    "inspection_task.read"
 )
 _DB_DEPENDENCY = Depends(get_db, scope="function")
 _ACCESS_DEPENDENCY = Depends(_DASHBOARD_ACCESS, scope="function")

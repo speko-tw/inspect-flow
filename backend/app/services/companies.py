@@ -28,7 +28,6 @@ from app.models import (
     CompanyIdentifierReservation,
     InspectionTask,
     ProjectMember,
-    ProjectMemberRole,
     Report,
     ReportCompanyRoleMapping,
     User,
@@ -203,7 +202,6 @@ def company_delete_impact(session: Session, company: Company) -> dict:
 
         project_ids = session.scalars(
             select(ProjectMember.project_id)
-            .join(ProjectMemberRole)
             .where(ProjectMember.user_id.in_(user_ids))
             .distinct()
         )
@@ -213,7 +211,6 @@ def company_delete_impact(session: Session, company: Company) -> dict:
                 project_id=project_id,
                 permission_code="project_member.manage",
                 active_only=True,
-                module_permission_code="project.use",
             )
             if len(managers) == 1 and managers.issubset(user_ids):
                 sole_project_manager = True

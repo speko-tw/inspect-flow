@@ -61,6 +61,8 @@
     "permission_bundle.deleted",
     "permission_bundle.updated",
     "project.created",
+    "project.manager_assigned",
+    "project.manager_transferred",
     "project.template_applied",
     "project.updated",
     "project_inspection_item.created",

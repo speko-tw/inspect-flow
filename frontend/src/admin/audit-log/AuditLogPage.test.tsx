@@ -47,11 +47,6 @@ function mockFetch(
           })
         : auditLogPageFixture({ next_cursor: 'second-page' }),
     ),
-  rolesResponse = () =>
-    Response.json({
-      items: [{ id: 'field-role', name: '現場工程師' }],
-      next_cursor: null,
-    }),
   usersResponse = (url: URL) =>
     Response.json(
       url.searchParams.get('cursor')
@@ -77,7 +72,6 @@ function mockFetch(
   const fetcher = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname.endsWith('/roles')) return rolesResponse()
       if (url.pathname.endsWith('/projects')) {
         return Response.json({
           items: [{ id: projectId, name: '甲專案', project_code: 'P-1' }],
@@ -166,7 +160,7 @@ describe('稽核查詢頁', () => {
 
   it('依操作者同篩選重新查詢時重新請求摘要', async () => {
     let operatorCalls = 0
-    const fetcher = mockFetch(undefined, undefined, undefined, () => {
+    const fetcher = mockFetch(undefined, undefined, () => {
       operatorCalls += 1
       if (operatorCalls === 1) {
         return Response.json({}, { status: 500 })
@@ -197,7 +191,7 @@ describe('稽核查詢頁', () => {
   })
 
   it('操作者篩選與瀏覽器返回沿用 URL 狀態', async () => {
-    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+    const fetcher = mockFetch(undefined, undefined, () =>
       Response.json({
         items: [
           {
@@ -280,7 +274,7 @@ describe('稽核查詢頁', () => {
 
   it('操作者載入更多並以 URL 還原已載入列', async () => {
     const secondActorId = 'actor-second-page'
-    const fetcher = mockFetch(undefined, undefined, undefined, (url) =>
+    const fetcher = mockFetch(undefined, undefined, (url) =>
       Response.json(
         url.searchParams.get('cursor')
           ? {
@@ -364,7 +358,7 @@ describe('稽核查詢頁', () => {
   })
 
   it('人員清單失敗時仍以操作者快照顯示舊姓名與單位', async () => {
-    mockFetch(undefined, undefined, () => Response.json({}, { status: 500 }))
+    mockFetch(undefined, () => Response.json({}, { status: 500 }))
     renderAuditLogPage()
     expect(await screen.findByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent('篩選選項載入失敗')
@@ -727,39 +721,26 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(originals[1]).toBeVisible()
 })
 
-it.each([false, true])(
-  '角色名稱解析與目錄失敗退化（失敗 %s）',
-  async (failed) => {
-    mockFetch(
-      () =>
-        Response.json(
-          auditLogPageFixture({
-            items: [
-              auditLogEntryFixture({
-                event_type: 'project_member.roles_changed',
-                entity_type: 'project_member',
-                before: { role_ids: [] },
-                after: { role_ids: ['field-role'] },
-              }),
-            ],
+it('舊制角色識別在歷史事件中只顯示「舊制角色」，不露 UUID', async () => {
+  mockFetch(() =>
+    Response.json(
+      auditLogPageFixture({
+        items: [
+          auditLogEntryFixture({
+            event_type: 'project_member.roles_changed',
+            entity_type: 'project_member',
+            before: { role_ids: [] },
+            after: { role_ids: ['field-role'] },
           }),
-        ),
-      () =>
-        failed
-          ? Response.json({}, { status: 503 })
-          : Response.json({
-              items: [{ id: 'field-role', name: '現場工程師' }],
-              next_cursor: null,
-            }),
-    )
-    renderAuditLogPage()
-    fireEvent.click(await screen.findByText('查看改前與改後內容'))
-    expect(
-      await screen.findByText(failed ? '角色名稱暫時無法顯示' : '現場工程師'),
-    ).toBeVisible()
-    expect(screen.queryByText('已刪除的角色')).toBeNull()
-  },
-)
+        ],
+      }),
+    ),
+  )
+  renderAuditLogPage()
+  fireEvent.click(await screen.findByText('查看改前與改後內容'))
+  expect(await screen.findByText('舊制角色')).toBeVisible()
+  expect(screen.queryByText('field-role')).toBeNull()
+})
 
 function searchOf(): URLSearchParams {
   return new URLSearchParams(
@@ -805,7 +786,7 @@ function operatorPages(
 describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('載入更多失敗時保留已載入列，重試只重打失敗那一頁', async () => {
     let secondPageCalls = 0
-    const fetcher = mockFetch(undefined, undefined, undefined, (url) => {
+    const fetcher = mockFetch(undefined, undefined, (url) => {
       const cursor = url.searchParams.get('cursor')
       if (!cursor) {
         return operatorPages({ '': { name: '第一頁操作者', next: 'p2' } })(url)
@@ -840,7 +821,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
       p2: { name: '乙', next: 'p3' },
       p3: { name: '丙', next: null },
     }
-    mockFetch(undefined, undefined, undefined, operatorPages(pages))
+    mockFetch(undefined, undefined, operatorPages(pages))
     const first = renderWithProbe(operatorEntry('project.created'))
     await screen.findByText('甲')
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
@@ -852,12 +833,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     })
     first.unmount()
 
-    const fetcher = mockFetch(
-      undefined,
-      undefined,
-      undefined,
-      operatorPages(pages),
-    )
+    const fetcher = mockFetch(undefined, undefined, operatorPages(pages))
     const reopened = new URLSearchParams(
       operatorEntry('project.created').split('?')[1],
     )
@@ -879,7 +855,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
 
   it('載入更多進行中顯示「載入中…」並標示 aria-busy', async () => {
     let release: (response: Response) => void = () => {}
-    mockFetch(undefined, undefined, undefined, (url) => {
+    mockFetch(undefined, undefined, (url) => {
       if (url.searchParams.get('cursor')) {
         return new Promise<Response>((resolve) => {
           release = resolve
@@ -944,7 +920,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   })
 
   it('切換分段不重掛頁面：名單只載一次、焦點不掉到 body', async () => {
-    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+    const fetcher = mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe('/admin/audit-logs')
@@ -966,13 +942,13 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
       operatorCalls,
     )
 
-    expect(requestsTo(fetcher, '/roles')).toHaveLength(1)
+    expect(requestsTo(fetcher, '/roles')).toHaveLength(0)
     expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
     expect(requestsTo(fetcher, '/users')).toHaveLength(2)
   })
 
   it('點操作者後焦點移到結果狀態區，且不重抓名單', async () => {
-    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+    const fetcher = mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe(operatorEntry('project_zone.created'))
@@ -983,12 +959,12 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     await screen.findByText('新增分區', { selector: 'h2' })
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement).toBe(screen.getByText('本頁 1 筆紀錄'))
-    expect(requestsTo(fetcher, '/roles')).toHaveLength(1)
+    expect(requestsTo(fetcher, '/roles')).toHaveLength(0)
     expect(requestsTo(fetcher, '/projects')).toHaveLength(1)
   })
 
   it('從操作者清單點姓名後顯示「某人的操作紀錄」，可返回並保留其他篩選', async () => {
-    mockFetch(undefined, undefined, undefined, () =>
+    mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe(operatorEntry('project_zone.created'))
@@ -1081,7 +1057,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   })
 
   it('操作者彙總表有名稱，筆數欄靠右並使用等寬數字', async () => {
-    mockFetch(undefined, undefined, undefined, () =>
+    mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe(operatorEntry('project.created'))
@@ -1110,9 +1086,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   })
 
   it('依操作者重播失敗同樣不在開頁時搶焦點', async () => {
-    mockFetch(undefined, undefined, undefined, () =>
-      Response.json({}, { status: 500 }),
-    )
+    mockFetch(undefined, undefined, () => Response.json({}, { status: 500 }))
     renderAuditLogPage([operatorEntry('project.created')])
 
     const alert = await screen.findByRole('alert')
@@ -1138,7 +1112,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     ['全部紀錄', '/admin/audit-logs', '/audit-logs'],
     ['依操作者', '/admin/audit-logs?view=operators', '/audit-logs/operators'],
   ])('%s：篩選改變只打一次請求', async (_name, entry, suffix) => {
-    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+    const fetcher = mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe(entry)
@@ -1171,7 +1145,6 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
           ? Response.json({}, { status: 500 })
           : Response.json(auditLogPageFixture())
       },
-      undefined,
       undefined,
       () => Response.json(auditLogOperatorPageFixture()),
     )
@@ -1220,7 +1193,6 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
 
   it('依操作者初次載入尚無資料時不顯示載入更多鈕', async () => {
     mockFetch(
-      undefined,
       undefined,
       undefined,
       () => new Promise<Response>(() => {}) as unknown as Response,
@@ -1503,7 +1475,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   })
 
   it('切換檢視時表單還原成網址的條件，網址的事件碼不在下拉時也不顯示「全部」', async () => {
-    const fetcher = mockFetch(undefined, undefined, undefined, () =>
+    const fetcher = mockFetch(undefined, undefined, () =>
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe(

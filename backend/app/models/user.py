@@ -303,8 +303,10 @@ class User(AuditMixin, TimestampedBase):
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # 舊制外部協作旗標與到期日：P3（#1075）起不參與任何授權或登入判斷、
+    # 也沒有寫入路徑；欄位保留只為 #1083 轉換程式讀取舊資料後移除。
     is_external_collaborator: Mapped[bool] = mapped_column(
-        Boolean, nullable=False
+        Boolean, nullable=False, default=False
     )
     account_expires_on: Mapped[date | None] = mapped_column(
         Date, nullable=True

@@ -1049,15 +1049,42 @@ register_audit_event(
     "project_member.roles_changed",
     entity_type="project_member",
     kind=AuditEventKind.UPDATED,
-    fields=("role_ids", "project_id", "user_id"),
+    # P3（#1075）起每位成員只有一個固定角色，新事件寫 ``role``（首次
+    # 加入時 before 為空值）；舊事件的 ``role_ids`` 陣列保留原樣可讀。
+    fields=("role_ids", "role", "project_id", "user_id", "reason"),
     always_recorded=("project_id", "user_id"),
+    optional_fields=("role_ids", "role", "reason"),
+    nullable_fields=("role",),
     project_scoped=True,
 )
 register_audit_event(
     "project_member.removed",
     entity_type="project_member",
     kind=AuditEventKind.DELETED,
-    fields=("project_id", "user_id", "role_ids"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role", "reason"),
+    nullable_fields=("role",),
+    project_scoped=True,
+)
+# 負責人裁定 1：補指定經理，記錄指定者；非成員自動加入。
+register_audit_event(
+    "project.manager_assigned",
+    entity_type="project",
+    kind=AuditEventKind.CREATED,
+    fields=("user_id", "assigned_by", "was_member", "previous_role"),
+    optional_fields=("previous_role",),
+    nullable_fields=("previous_role",),
+    project_scoped=True,
+)
+# ALG-R26：專案經理責任轉移，與兩位成員的角色變更同一交易。
+register_audit_event(
+    "project.manager_transferred",
+    entity_type="project",
+    kind=AuditEventKind.UPDATED,
+    fields=("from_user_id", "to_user_id", "from_role", "to_role", "reason"),
+    always_recorded=("from_user_id", "to_user_id", "from_role", "to_role"),
+    optional_fields=("reason",),
+    nullable_fields=("from_role", "to_role"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1135,9 +1162,11 @@ register_audit_event(
         "username",
         "name_zh",
         "email",
+        # 舊事件保留此欄；P3（#1075）起新事件不再寫外部協作旗標。
         "is_external_collaborator",
         "auth_source",
     ),
+    optional_fields=("is_external_collaborator",),
 )
 register_audit_event(
     "user.company_changed",
@@ -1185,7 +1214,7 @@ register_audit_event(
 
 # Two-layer permission and project events (ALG-R25~ALG-R28, plan.md T6).
 # 刻意不標 project_scoped：停用或啟用牽動的專案不只一個
-# （restored_project_ids／removed_project_ids），沒有單一 project_id。
+# （restored／removed／demoted_project_ids），沒有單一 project_id。
 register_audit_event(
     "user.active_changed",
     entity_type="user",
@@ -1199,6 +1228,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     always_recorded=("is_active",),
@@ -1210,6 +1240,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     allow_system_event=True,
@@ -1300,8 +1331,14 @@ register_audit_event(
     entity_type="project",
     kind=AuditEventKind.CREATED,
     # company_role：開案時選定的本公司角色（DOM-R76）。
-    fields=("project_code", "name", "company_role", "creator_role_user_id"),
-    optional_fields=("creator_role_user_id",),
+    fields=(
+        "project_code",
+        "name",
+        "company_role",
+        "creator_role_user_id",
+        "manager_user_id",
+    ),
+    optional_fields=("creator_role_user_id", "manager_user_id"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1328,7 +1365,10 @@ register_audit_event(
     "project_member.assignment_denied",
     entity_type="project_member",
     kind=AuditEventKind.CREATED,
-    fields=("project_id", "user_id", "role_ids", "reason"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role"),
+    # 移出成員被拒絕時沒有「企圖指定的角色」，role 為空值。
+    nullable_fields=("role",),
     project_scoped=True,
 )
 # 刻意不標 project_scoped：授權拒絕是全域事件，沒有專案脈絡（ALG-R24）。

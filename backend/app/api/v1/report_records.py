@@ -37,8 +37,12 @@ from app.services.report_state import (
 
 router = APIRouter(tags=["report-records"])
 _DB = Depends(get_db, scope="function")
-_EDIT = require_project_permission("project_inspection_item.edit")
-_USER = Depends(_EDIT, scope="function")
+_USER = Depends(
+    require_project_permission("report.generate"), scope="function"
+)
+_HISTORY_USER = Depends(
+    require_project_permission("report.read_history"), scope="function"
+)
 
 
 class DraftReportBody(BaseModel):
@@ -114,8 +118,17 @@ class DocumentNumberResponse(BaseModel):
     document_number: str
 
 
-def _authorize(db: Session, project_id: UUID, user: User) -> None:
-    """RPT-R22：R3 沿用產製權限及有效專案成員守門。"""
+def _authorize(
+    db: Session,
+    project_id: UUID,
+    user: User,
+    code: str = "report.generate",
+) -> None:
+    """RPT-R22／R24：專案存在，並依固定角色持有 ``code``。
+
+    產製與編輯限專案工程師以上（``report.generate``）；草稿與歷史版本
+    讀取限專案查核人員以上（``report.read_history``）。
+    """
     project = db.get(Project, project_id)
     if project is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -127,8 +140,7 @@ def _authorize(db: Session, project_id: UUID, user: User) -> None:
     if (
         not access.is_active
         or project_id not in access.project_memberships
-        or "project_inspection_item.edit" not in access.project_permissions
-        or "inspection.use" not in access.module_permissions
+        or code not in access.project_permissions
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
 
@@ -224,10 +236,10 @@ def list_project_reports(
     limit: int = 100,
     offset: int = 0,
     db: Session = _DB,
-    user: User = _USER,
+    user: User = _HISTORY_USER,
 ) -> dict:
     """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
-    _authorize(db, project_id, user)
+    _authorize(db, project_id, user, "report.read_history")
     if limit < 1 or limit > 200 or offset < 0:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -262,10 +274,10 @@ def get_project_report(
     project_id: UUID,
     report_id: UUID,
     db: Session = _DB,
-    user: User = _USER,
+    user: User = _HISTORY_USER,
 ) -> dict:
     """R3 詳情：回傳本報告表單、勾選與可用預覽下載 URL。"""
-    _authorize(db, project_id, user)
+    _authorize(db, project_id, user, "report.read_history")
     report = _record(db, project_id, report_id)
     project = db.get(Project, project_id)
     assert project is not None

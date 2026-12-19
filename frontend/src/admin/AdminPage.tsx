@@ -36,7 +36,6 @@ import RouteNotFound from '../RouteNotFound'
 import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
-import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
@@ -534,16 +533,8 @@ function AdminPageContent() {
               element={<CompaniesPage />}
             />
             <Route
-              path={nestedRoutePath(ROUTES.adminRoles, ROUTES.adminShell)}
-              element={<RolesPage />}
-            />
-            <Route
               path={nestedRoutePath(ROUTES.adminCompanyNew, ROUTES.adminShell)}
               element={<CompaniesPage />}
-            />
-            <Route
-              path={nestedRoutePath(ROUTES.adminRoleNew, ROUTES.adminShell)}
-              element={<RolesPage />}
             />
             <Route element={<RequireValidRouteIds />}>
               <Route
@@ -552,17 +543,6 @@ function AdminPageContent() {
                   ROUTES.adminShell,
                 )}
                 element={<CompaniesPage />}
-              />
-              <Route
-                path={nestedRoutePath(
-                  ROUTES.adminRoleDetail,
-                  ROUTES.adminShell,
-                )}
-                element={<RolesPage />}
-              />
-              <Route
-                path={nestedRoutePath(ROUTES.adminRoleEdit, ROUTES.adminShell)}
-                element={<RolesPage />}
               />
             </Route>
             <Route
@@ -649,7 +629,7 @@ function AdminPageContent() {
 }
 
 // 非系統管理者的管理頁外殼（#480）：頂部導覽只列有權限的項目。
-// 人員與公司管理依 P2 people 權限；角色管理仍限定系統管理者。
+// 人員與公司管理依 people 管理權（P3 起沒有角色管理頁）。
 function MemberAdminShell({
   dashboardAccess,
   user,

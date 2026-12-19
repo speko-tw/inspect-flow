@@ -89,3 +89,11 @@ def make_client(engine: Engine) -> Callable[[], TestClient]:
         return TestClient(create_app(), base_url="https://testserver")
 
     return create_client
+
+
+@pytest.fixture
+def perm_world(db_session: Session, make_client):
+    """固定角色與管理權的共用測試世界（#1071、#1075）。"""
+    from tests.api.permission_world import build_permission_world
+
+    return build_permission_world(db_session, make_client)

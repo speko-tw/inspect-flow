@@ -15,7 +15,8 @@ from app.api.errors import APIError, ErrorCode
 from app.api.limits import TEMPLATES_MAX
 from app.api.pagination import page, write_call
 from app.auth.access import (
-    require_module_permission,
+    require_any_project_member_or_template_management,
+    require_template_management,
 )
 from app.auth.dependencies import get_db
 from app.models import (
@@ -77,13 +78,11 @@ system_router = APIRouter(
     prefix="/template-systems", tags=["template-library"]
 )
 template_router = APIRouter(prefix="/templates", tags=["template-library"])
-_write = Depends(
-    require_module_permission("template.manage"),
-    scope="function",
-)
+# TPL-R09：範本庫寫入限範本管理權與 Admin；讀取限任一專案成員、
+# 範本管理權者與 Admin。
+_write = Depends(require_template_management, scope="function")
 _read = Depends(
-    require_module_permission("template.use"),
-    scope="function",
+    require_any_project_member_or_template_management, scope="function"
 )
 _db_dependency: Any = Depends(get_db, scope="function")
 _PAGE_SIZE = 50

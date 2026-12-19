@@ -22,13 +22,13 @@ from app.models import (
     InspectionTask,
     TaskInspectionItem,
     TaskSnapshotPoint,
-    UserModulePermission,
 )
 from app.storage import LocalStorage
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
     _planning_world,
 )
+from tests.fixed_roles import create_role, set_member_role
 
 
 def _jpeg() -> bytes:
@@ -546,7 +546,7 @@ def test_upload_capture_source_and_captured_at_contract(
     assert missing_source.status_code == 422
 
 
-def test_upload_requires_project_inspect_and_inspection_module_access(
+def test_upload_requires_project_inspect_role(
     db_session, make_client, monkeypatch, tmp_path
 ):
     storage_root = tmp_path / "photos"
@@ -626,11 +626,15 @@ def test_upload_requires_project_inspect_and_inspection_module_access(
     assert oversized.json()["error"]["code"] == "evidence.file_too_large"
     assert spools and all(spool.closed for spool in spools)
 
-    db_session.query(UserModulePermission).filter_by(
+    # 收回專案角色後不能上傳（固定角色，FEV-R12）；先放寬大小上限，
+    # 讓拒絕原因只可能是授權。
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_MAX_FILE_BYTES", str(10**8))
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
         user_id=world["field_user"].id,
-        permission_code="inspection.use",
-    ).delete()
-    db_session.commit()
+        role=None,
+    )
     missing_module = _upload(world, task_id, item.id, point_id, image, uuid4())
     assert missing_module.status_code == 403
     assert missing_module.json()["error"]["code"] == "permission.denied"
@@ -1157,9 +1161,6 @@ def test_ac13_admin_passes_and_task_reader_cannot_upload(
     """FEV-AC13：測試 upload 對 U2 與 Admin 的兩端授權界線。"""
     from app.models import (
         ProjectMember,
-        ProjectMemberRole,
-        Role,
-        RolePermission,
         TaskRequirementSnapshot,
     )
 
@@ -1191,13 +1192,12 @@ def test_ac13_admin_passes_and_task_reader_cannot_upload(
     )
     assert point_id is not None
 
-    reader_role = Role(
+    reader_role = create_role(
+        None,
         name=f"FEV U2 task reader {uuid4()}",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="inspection_task.read")],
+        permission_codes=["inspection_task.read"],
     )
-    db_session.add(reader_role)
+    pass
     db_session.flush()
     plain_member = db_session.scalar(
         select(ProjectMember).where(
@@ -1206,9 +1206,7 @@ def test_ac13_admin_passes_and_task_reader_cannot_upload(
         )
     )
     assert plain_member is not None
-    plain_member.role_assignments.append(
-        ProjectMemberRole(role_id=reader_role.id)
-    )
+    plain_member.role = reader_role.id
     db_session.commit()
 
     image = _jpeg()

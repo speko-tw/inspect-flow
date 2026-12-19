@@ -227,7 +227,11 @@ describe('dashboard API client', () => {
     expect(
       hasGlobalDashboardAccess({
         is_admin: false,
-        module_permissions: ['all_project_progress.read'],
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: false,
+        },
       }),
     ).toBe(true)
     const fetchMock = vi.fn()
@@ -236,7 +240,11 @@ describe('dashboard API client', () => {
     await expect(
       canOpenDashboard({
         is_admin: false,
-        module_permissions: ['all_project_progress.read'],
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: false,
+        },
       }),
     ).resolves.toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -252,9 +260,7 @@ describe('dashboard API client', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(
-      canOpenDashboard({ is_admin: false, module_permissions: [] }),
-    ).resolves.toBe(true)
+    await expect(canOpenDashboard({ is_admin: false })).resolves.toBe(true)
     expect(String(fetchMock.mock.calls[0][0])).toContain('limit=1')
   })
 })

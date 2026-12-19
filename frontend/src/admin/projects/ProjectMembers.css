@@ -144,8 +144,10 @@
   padding-bottom: var(--space-2);
 }
 
-.member-role-choice .role-permission-summary {
+.member-role-description {
+  display: block;
   margin-left: 1.6rem;
+  color: var(--text-muted);
 }
 
 .member-role-option input {
@@ -214,6 +216,6 @@
 .member-actions {
   justify-content: end;
 }
-.member-role-choice .role-permission-summary {
+.member-role-description {
   margin-left: var(--space-6);
 }

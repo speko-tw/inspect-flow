@@ -2,7 +2,8 @@
 
 AUT-R18 requires every ``/api/v1`` business route to declare exactly
 one access level -- 公開 (public), 需登入 (login required), 需 Admin
-(admin required), 需專案權限 (project permission) or 本人或 Admin
+(admin required), 需管理權 (people / all-projects / template
+management), 需專案固定角色 (project permission) or 本人或 Admin
 (self or admin) -- and an automated test to fail for any route that
 does not. This module provides:
 
@@ -74,12 +75,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError, ErrorCode
 from app.auth.dependencies import bind_request_scope, get_db, require_login
 from app.models import User
-from app.permission_codes import (
-    MODULES,
-    is_permission_code_registered,
-    permission_code_module,
-    permission_code_scope,
-)
+from app.permission_codes import is_permission_code_registered
 from app.services.permissions import (
     EffectiveAccess,
     calculate_effective_access,
@@ -93,13 +89,15 @@ class AccessLevel(Enum):
     LOGIN_REQUIRED = auto()
     ADMIN_REQUIRED = auto()
     PEOPLE_MANAGEMENT_REQUIRED = auto()
+    ALL_PROJECTS_MANAGEMENT_REQUIRED = auto()
+    TEMPLATE_MANAGEMENT_REQUIRED = auto()
     PROJECT_PERMISSION = auto()
     SELF_OR_ADMIN = auto()
-    MODULE_PERMISSION_REQUIRED = auto()
-    MODULE_DELEGATE_REQUIRED = auto()
-    MODULE_PERMISSION_OR_ANY_PROJECT_PERMISSION = auto()
     ADMIN_OR_ANY_PROJECT_PERMISSION = auto()
-    MODULE_AND_PROJECT_PERMISSION = auto()
+    PROJECT_PERMISSION_OR_ALL_PROJECTS_MANAGEMENT = auto()
+    ANY_PROJECT_MEMBER_OR_TEMPLATE_MANAGEMENT = auto()
+    ALL_PROJECTS_MANAGEMENT_OR_ANY_PROJECT_PERMISSION = auto()
+    PROJECT_PERMISSION_AND_TEMPLATE_MANAGEMENT = auto()
 
 
 @dataclass(frozen=True)
@@ -111,9 +109,6 @@ class RouteAccessDeclaration:
     level: AccessLevel
     permission_code: str | None = None
     param_name: str | None = None
-    module: str | None = None
-    module_permission_code: str | None = None
-    project_permission_code: str | None = None
 
 
 def _mark(
@@ -156,32 +151,16 @@ def _parse_uuid(raw: object) -> uuid.UUID | None:
 def permission_gaps(
     access: EffectiveAccess,
     *,
-    module_codes: tuple[str, ...] = (),
     project_codes: tuple[str, ...] = (),
-) -> tuple[list[str], list[str]]:
-    """回傳既有模組與專案 guard 規則下缺少的權限代碼。"""
+) -> list[str]:
+    """回傳目前固定角色缺少的專案權限代碼；Admin 不缺。"""
     if access.is_admin:
-        return [], []
-    missing_module = [
-        code for code in module_codes if code not in access.module_permissions
-    ]
-    required_module_codes = list(module_codes)
-    for code in project_codes:
-        module = permission_code_module(code)
-        module_use = f"{module}.use" if module else None
-        if module_use and module_use not in required_module_codes:
-            required_module_codes.append(module_use)
-    missing_module.extend(
-        code
-        for code in required_module_codes
-        if code not in access.module_permissions and code not in missing_module
-    )
-    missing_project = [
+        return []
+    return [
         code
         for code in project_codes
         if code not in access.project_permissions
     ]
-    return missing_module, missing_project
 
 
 # -- 公開 (AUT-R18) -----------------------------------------------
@@ -278,15 +257,98 @@ _mark(
 )
 
 
+def require_all_projects_management(
+    user: User = Depends(require_login, scope="function"),  # noqa
+) -> User:
+    """放行 Admin 或跨專案管理權者；管理權不含專案內容（DOM-R60）。"""
+    if not user.is_admin and not user.can_manage_all_projects:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return user
+
+
+_mark(
+    require_all_projects_management,
+    RouteAccessDeclaration(level=AccessLevel.ALL_PROJECTS_MANAGEMENT_REQUIRED),
+)
+
+
+def require_template_management(
+    user: User = Depends(require_login, scope="function"),  # noqa
+) -> User:
+    """放行 Admin 或範本管理權者（TPL-R09）。"""
+    if not user.is_admin and not user.can_manage_templates:
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return user
+
+
+_mark(
+    require_template_management,
+    RouteAccessDeclaration(level=AccessLevel.TEMPLATE_MANAGEMENT_REQUIRED),
+)
+
+
+def require_any_project_member_or_template_management(
+    user: User = Depends(require_login, scope="function"),  # noqa
+    db: Session = Depends(get_db, scope="function"),  # noqa
+) -> User:
+    """範本讀取（TPL-R09）：任一專案的成員，或範本管理權者、Admin。
+
+    只有人員／跨專案管理權而沒有專案身分者不能讀範本庫。
+    """
+    access = calculate_effective_access(db, user_id=user.id)
+    if not (access.has_template_management or access.is_member_of_any_project):
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+    return user
+
+
+_mark(
+    require_any_project_member_or_template_management,
+    RouteAccessDeclaration(
+        level=AccessLevel.ANY_PROJECT_MEMBER_OR_TEMPLATE_MANAGEMENT
+    ),
+)
+
+
+def require_all_projects_management_or_any_project_permission(
+    permission_code: str,
+) -> Callable[..., User]:
+    """跨專案管理台入口：Admin、跨專案管理權者，或在任一專案的固定
+    角色持有 ``permission_code`` 者。具體專案範圍由 Service 再收斂
+    （ADM-R06），管理權不帶出專案內容。
+    """
+    if not is_permission_code_registered(permission_code):
+        raise ValueError(f"unregistered permission code: {permission_code}")
+
+    def _check(
+        user: User = Depends(require_login, scope="function"),  # noqa
+        db: Session = Depends(get_db, scope="function"),  # noqa
+    ) -> User:
+        access = calculate_effective_access(db, user_id=user.id)
+        if access.has_all_projects_management or any(
+            permission_code in codes
+            for codes in access.project_permissions_by_project.values()
+        ):
+            return user
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+
+    level = AccessLevel.ALL_PROJECTS_MANAGEMENT_OR_ANY_PROJECT_PERMISSION
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=level,
+            permission_code=permission_code,
+        ),
+    )
+
+
 def require_admin_or_any_project_permission(
     permission_code: str,
 ) -> Callable[..., User]:
     """Allow Admin or a user holding a permission in any project.
 
     給「跨專案入口」用（例如現場 Task 清單
-    GET /field/inspection-tasks）：不指定專案，只要在任一專案持有
-    該代碼即放行；非 Admin 另須具該代碼所屬模組的「可使用」
-    （AUT-R19）。具體專案內的動作仍由各專案端點另行檢查。
+    GET /field/inspection-tasks）：不指定專案，只要在任一專案的固定
+    角色持有該代碼即放行；具體專案內的動作仍由各專案端點另行檢查。
     """
     if not is_permission_code_registered(permission_code):
         raise ValueError(f"unregistered permission code: {permission_code}")
@@ -298,13 +360,8 @@ def require_admin_or_any_project_permission(
         if user.is_admin:
             return user
         access = calculate_effective_access(db, user_id=user.id)
-        # 依 AUT-R19，專案代碼須搭配其模組可使用權限；因此要同時
-        # 看專案代碼與模組「可使用」，不能只看專案角色。
-        module = permission_code_module(permission_code)
-        module_use = f"{module}.use" if module is not None else None
         if not any(
             permission_code in codes
-            and module_use in access.module_permissions
             for codes in access.project_permissions_by_project.values()
         ):
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
@@ -315,185 +372,6 @@ def require_admin_or_any_project_permission(
         RouteAccessDeclaration(
             level=AccessLevel.ADMIN_OR_ANY_PROJECT_PERMISSION,
             permission_code=permission_code,
-        ),
-    )
-
-
-def require_module_permission(permission_code: str) -> Callable[..., User]:
-    """宣告 AUT-R48 的模組權限；委派不會替代實際權限。"""
-    if (
-        not is_permission_code_registered(permission_code)
-        or permission_code_scope(permission_code) != "module"
-    ):
-        raise ValueError(
-            f"require_module_permission: {permission_code!r} is not "
-            "a registered module permission code"
-        )
-
-    def _check(
-        user: User = Depends(require_login, scope="function"),  # noqa
-        db: Session = Depends(get_db, scope="function"),  # noqa
-    ) -> User:
-        # 只看模組權限；Admin 在 permission_gaps 內放行，委派者
-        # 沒有該代碼仍是 403（AUT-R48：委派不附帶模組編輯能力）。
-        access = calculate_effective_access(db, user_id=user.id)
-        missing_module, missing_project = permission_gaps(
-            access, module_codes=(permission_code,)
-        )
-        if missing_module or missing_project:
-            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-        return user
-
-    return _mark(
-        _check,
-        RouteAccessDeclaration(
-            level=AccessLevel.MODULE_PERMISSION_REQUIRED,
-            permission_code=permission_code,
-            module=permission_code_module(permission_code),
-            module_permission_code=permission_code,
-        ),
-    )
-
-
-def require_module_delegation(
-    module: str | None = None,
-) -> Callable[..., User]:
-    """宣告 AUT-R49；未指定模組時允許任一模組的委派者。"""
-    if module is not None and module not in MODULES:
-        raise ValueError(f"unknown module: {module}")
-
-    def _check(
-        user: User = Depends(require_login, scope="function"),  # noqa
-        db: Session = Depends(get_db, scope="function"),  # noqa
-    ) -> User:
-        # 委派只決定能不能授權／收回，不給編輯能力（AUT-R48、
-        # AUT-R49），所以這裡只看 delegated_modules。
-        access = calculate_effective_access(db, user_id=user.id)
-        if module is None:
-            allowed = bool(access.delegated_modules)
-        else:
-            allowed = module in access.delegated_modules
-        if not allowed:
-            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-        return user
-
-    return _mark(
-        _check,
-        RouteAccessDeclaration(
-            level=AccessLevel.MODULE_DELEGATE_REQUIRED,
-            module=module,
-        ),
-    )
-
-
-def require_module_or_any_project_permission(
-    module_permission_code: str,
-    project_permission_code: str,
-) -> Callable[..., User]:
-    """宣告 AUT-R18 的模組權限或任一專案權限層級。"""
-    if (
-        not is_permission_code_registered(module_permission_code)
-        or permission_code_scope(module_permission_code) != "module"
-    ):
-        raise ValueError(
-            f"unregistered module permission: {module_permission_code}"
-        )
-    if (
-        not is_permission_code_registered(project_permission_code)
-        or permission_code_scope(project_permission_code) != "project"
-    ):
-        raise ValueError(
-            f"unregistered project permission: {project_permission_code}"
-        )
-
-    def _check(
-        user: User = Depends(require_login, scope="function"),  # noqa
-        db: Session = Depends(get_db, scope="function"),  # noqa
-    ) -> User:
-        access = calculate_effective_access(db, user_id=user.id)
-        if access.is_admin:
-            return user
-        # 兩條路任一成立即可：有模組權限，或在任一專案持有專案
-        # 代碼；後者須具該模組「可使用」（AUT-R19）。
-        module = permission_code_module(project_permission_code)
-        module_use_code = f"{module}.use" if module else None
-        project_granted = any(
-            project_permission_code in codes
-            and module_use_code in access.module_permissions
-            for codes in access.project_permissions_by_project.values()
-        )
-        if (
-            module_permission_code not in access.module_permissions
-            and not project_granted
-        ):
-            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-        return user
-
-    return _mark(
-        _check,
-        RouteAccessDeclaration(
-            level=AccessLevel.MODULE_PERMISSION_OR_ANY_PROJECT_PERMISSION,
-            module=permission_code_module(module_permission_code),
-            module_permission_code=module_permission_code,
-            project_permission_code=project_permission_code,
-        ),
-    )
-
-
-def require_module_and_project_permission(
-    module_permission_code: str,
-    project_permission_code: str,
-    *,
-    param_name: str = "project_id",
-) -> Callable[..., User]:
-    """宣告同時具備模組權限與指定專案權限的存取層級。"""
-    if (
-        not is_permission_code_registered(module_permission_code)
-        or permission_code_scope(module_permission_code) != "module"
-    ):
-        raise ValueError(
-            f"unregistered module permission: {module_permission_code}"
-        )
-    if (
-        not is_permission_code_registered(project_permission_code)
-        or permission_code_scope(project_permission_code) != "project"
-    ):
-        raise ValueError(
-            f"unregistered project permission: {project_permission_code}"
-        )
-
-    def _check(
-        request: Request,
-        user: User = Depends(require_login, scope="function"),  # noqa
-        db: Session = Depends(get_db, scope="function"),  # noqa
-    ) -> User:
-        # 路徑專案 id 不是 UUID 一律 422（含 Admin），與
-        # require_project_permission 相同；不同處是這裡另要求指定的
-        # 模組權限代碼。非 Admin 須模組與專案兩邊都具備，缺哪邊都
-        # 403；Admin 放行。
-        project_id = _parse_uuid(request.path_params.get(param_name))
-        if project_id is None:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-        access = calculate_effective_access(
-            db, user_id=user.id, project_id=project_id
-        )
-        missing_module, missing_project = permission_gaps(
-            access,
-            module_codes=(module_permission_code,),
-            project_codes=(project_permission_code,),
-        )
-        if missing_module or missing_project:
-            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-        return user
-
-    return _mark(
-        _check,
-        RouteAccessDeclaration(
-            level=AccessLevel.MODULE_AND_PROJECT_PERMISSION,
-            param_name=param_name,
-            module=permission_code_module(module_permission_code),
-            module_permission_code=module_permission_code,
-            project_permission_code=project_permission_code,
         ),
     )
 
@@ -510,8 +388,8 @@ def require_project_permission(
     """宣告 AUT-R19 專案權限檢查，
     從 ``param_name`` 取得專案識別碼。
 
-    Admin 通過 UUID 格式檢查後放行；非 Admin 必須同時持有
-    專案角色代碼與該代碼所屬模組的「可使用」權限。
+    Admin 通過 UUID 格式檢查後放行；非 Admin 必須在該專案的唯一固定
+    角色持有 ``code``（逐層包含，DOM-R19）。管理權不構成專案內容權限。
     每次請求依 DOM-R69 重新計算，不跨請求快取；
     未登記代碼在宣告時立即拒絕。
     """
@@ -539,10 +417,7 @@ def require_project_permission(
         access = calculate_effective_access(
             db, user_id=user.id, project_id=project_id
         )
-        missing_module, missing_project = permission_gaps(
-            access, project_codes=(code,)
-        )
-        if missing_module or missing_project:
+        if permission_gaps(access, project_codes=(code,)):
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
         return user
 
@@ -550,6 +425,121 @@ def require_project_permission(
         _check,
         RouteAccessDeclaration(
             level=AccessLevel.PROJECT_PERMISSION,
+            permission_code=code,
+            param_name=param_name,
+        ),
+    )
+
+
+BUILTIN_ADMIN_MESSAGE = (
+    "請用你本人的帳號操作；需要系統管理員權限請建立具名管理員帳號"
+)
+
+
+def require_named_project_permission(
+    code: str,
+    *,
+    param_name: str = "project_id",
+) -> Callable[..., User]:
+    """專案權限檢查再加「必須是具名帳號」（負責人裁定 8）。
+
+    內建 admin（系統帳號，沒有具名人員）不得核發或作廢報告：它即使是
+    Admin 也回 403 ``report.builtin_admin_not_allowed`` 與白話訊息，
+    請改用具名 Admin 或該專案經理操作。其餘規則同
+    :func:`require_project_permission`。
+    """
+    inner = require_project_permission(code, param_name=param_name)
+
+    def _check(
+        user: User = Depends(inner, scope="function"),  # noqa
+    ) -> User:
+        if user.is_system:
+            raise APIError(
+                ErrorCode.REPORT_BUILTIN_ADMIN_NOT_ALLOWED,
+                403,
+                details=[BUILTIN_ADMIN_MESSAGE],
+            )
+        return user
+
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=AccessLevel.PROJECT_PERMISSION,
+            permission_code=code,
+            param_name=param_name,
+        ),
+    )
+
+
+def require_project_permission_and_template_management(
+    code: str,
+    *,
+    param_name: str = "project_id",
+) -> Callable[..., User]:
+    """兩個條件都要成立：該專案的固定角色持有 ``code``，且持有範本
+    管理權（Admin 兩者皆放行）。
+
+    用於把專案內容存回範本庫：範本管理權本身不讀專案內容（DOM-R60），
+    所以非成員的範本管理者不能複製任何專案的查核項目。
+    """
+    inner = require_project_permission(code, param_name=param_name)
+
+    def _check(
+        user: User = Depends(inner, scope="function"),  # noqa
+    ) -> User:
+        if not user.is_admin and not user.can_manage_templates:
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        return user
+
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=AccessLevel.PROJECT_PERMISSION_AND_TEMPLATE_MANAGEMENT,
+            permission_code=code,
+            param_name=param_name,
+        ),
+    )
+
+
+def require_project_permission_or_all_projects_management(
+    code: str,
+    *,
+    param_name: str = "project_id",
+) -> Callable[..., User]:
+    """兩條路徑任一成立即放行：專案固定角色持有 ``code``，或 Admin／
+    跨專案管理權（例如結案、封存與恢復專案：專案經理、跨專案管理或
+    Admin 皆可，DOM-R94）。
+
+    兩條路徑互不帶出內容權限：跨專案管理權只放行這個動作本身，不使
+    持有者成為成員（DOM-R60）。
+    """
+    if not is_permission_code_registered(code):
+        raise ValueError(
+            f"require_project_permission_or_all_projects_management: "
+            f"{code!r} is not a registered permission code (DOM-R35)"
+        )
+
+    def _check(
+        request: Request,
+        user: User = Depends(require_login, scope="function"),  # noqa
+        db: Session = Depends(get_db, scope="function"),  # noqa
+    ) -> User:
+        project_id = _parse_uuid(request.path_params.get(param_name))
+        if project_id is None:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        access = calculate_effective_access(
+            db, user_id=user.id, project_id=project_id
+        )
+        if access.has_all_projects_management or not permission_gaps(
+            access, project_codes=(code,)
+        ):
+            return user
+        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+
+    return _mark(
+        _check,
+        RouteAccessDeclaration(
+            level=AccessLevel.PROJECT_PERMISSION_OR_ALL_PROJECTS_MANAGEMENT,
             permission_code=code,
             param_name=param_name,
         ),

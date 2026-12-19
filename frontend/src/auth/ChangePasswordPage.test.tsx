@@ -40,9 +40,6 @@ const TEMP_PASSWORD_USER = {
   can_manage_template_library: false,
   can_create_project: false,
   has_project_access: false,
-  is_external_collaborator: false,
-  module_permissions: [],
-  delegated_modules: [],
 }
 const NO_FEATURE_USER = {
   ...TEMP_PASSWORD_USER,
@@ -169,8 +166,6 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
           can_manage_template_library: false,
           has_project_access: false,
           can_create_project: false,
-          module_permissions: [],
-          delegated_modules: [],
         }),
       ),
     )

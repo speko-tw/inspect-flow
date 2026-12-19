@@ -32,13 +32,13 @@ import {
   updateProject,
   type CompanyRole,
   type Project,
-  type ProjectInput,
+  type ProjectFieldsInput,
 } from './api'
 
 const REASON_MAX_LENGTH = 256
 
 type Draft = Omit<
-  ProjectInput,
+  ProjectFieldsInput,
   'planned_start_date' | 'planned_completion_date'
 > & {
   planned_start_date: string
@@ -72,7 +72,7 @@ function toDraft(project: Project): Draft {
   }
 }
 
-function toInput(draft: Draft): ProjectInput {
+function toInput(draft: Draft): ProjectFieldsInput {
   return {
     ...draft,
     project_code: draft.project_code.trim(),
@@ -321,7 +321,7 @@ export default function ProjectEditPage() {
     const original = toInput(toDraft(project))
     const changed = Object.fromEntries(
       Object.entries(input).filter(
-        ([key, value]) => original[key as keyof ProjectInput] !== value,
+        ([key, value]) => original[key as keyof ProjectFieldsInput] !== value,
       ),
     )
     if (Object.keys(changed).length === 0) {

@@ -100,7 +100,7 @@ const BOTH = {
   ...NON_ADMIN,
   has_office_access: true,
   has_project_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: true,
   can_inspect_tasks: true,
   has_template_access: false,
@@ -117,7 +117,6 @@ const TEMPLATE_ONLY = {
   has_template_access: true,
   can_browse_templates: true,
   can_manage_template_library: true,
-  module_permissions: ['template.manage'],
 }
 const TEMPLATE_FIELD = {
   ...TEMPLATE_ONLY,
@@ -150,7 +149,8 @@ const MY_PROJECTS = [
     id: 'project-a',
     project_code: 'DEMO-A',
     name: '示範工程甲',
-    role_names: ['內業'],
+    role_id: 'engineer',
+    role_name: '專案工程師',
   }),
 ]
 
@@ -259,6 +259,9 @@ function stubBackend(
       }
       if (/\/users\/[^/]+\/participating-projects$/.test(url)) {
         return Response.json({ items: [] })
+      }
+      if (url.includes('/projects/manager-candidates')) {
+        return Response.json({ items: [], next_cursor: null })
       }
       if (url.endsWith(`/users/${ADMIN.id}`) && method === 'GET') {
         return Response.json({

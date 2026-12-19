@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import event, select
 
 from app.db.engine import get_engine
-from app.models import InspectionPlan, InspectionTask, Role, TaskInspectionItem
+from app.models import InspectionPlan, InspectionTask, TaskInspectionItem
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_planning_query_counts import (
@@ -222,15 +222,11 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         )
         assert mismatched.status_code == 422
 
-    inspect_role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
-    )
-    assert inspect_role is not None
     _create_permission_test_project(
         world,
         db_session,
         project_code="PROGRESS-FOREIGN",
-        role_id=inspect_role.id,
+        role_id="inspector",
     )
     all_ids = {row["id"] for row in admin.get(prefix).json()["items"]}
     assert all_ids == {str(identifier) for identifier in identifiers}

@@ -1,6 +1,5 @@
 """Endpoints about the logged-in user's own data (#290)."""
 
-from collections import defaultdict
 from datetime import date
 from uuid import UUID
 
@@ -11,24 +10,22 @@ from sqlalchemy.orm import Session
 
 from app.auth.access import require_login_access
 from app.auth.dependencies import get_db
-from app.models import Project, ProjectMember, ProjectMemberRole, Role, User
-from app.services.access_summary import (
-    INSPECTION_OFFICE_PERMISSION_CODES,
-    PROJECT_OFFICE_PERMISSION_CODES,
-)
+from app.models import Project, ProjectMember, User
+from app.project_roles import ROLE_NAMES
+from app.services.access_summary import OFFICE_PERMISSION_CODES
 from app.services.permissions import calculate_effective_access
 
 router = APIRouter(prefix="/me", tags=["me"])
 
 
 class MyProjectResponse(BaseModel):
-    """One project the current user takes part in, with the names of
-    the roles the user holds in it (empty when the member has none).
-    ``has_office_access`` is true when the user holds at least one
-    office permission code in the project (#480); the office project
-    list shows only those projects.
-    ``can_apply_templates`` follows TPL-R09 and includes both module
-    permissions and the project's edit permission.
+    """One project the current user takes part in, with the user's
+    single fixed project role in it (DOM-R19, DOM-R69). ``role_id`` is
+    ``None`` only for legacy rows not yet converted (#1083).
+    ``has_office_access`` is true when the role holds an office
+    permission code in the project (#480); the office project list
+    shows only those projects. ``can_apply_templates`` follows TPL-R09
+    (engineer or above, or Admin).
     """
 
     id: UUID
@@ -38,7 +35,8 @@ class MyProjectResponse(BaseModel):
     site_location: str
     planned_start_date: date | None
     planned_completion_date: date | None
-    role_names: list[str]
+    role_id: str | None
+    role_name: str | None
     has_office_access: bool
     can_apply_templates: bool
 
@@ -50,41 +48,22 @@ def list_my_projects(
 ) -> list[MyProjectResponse]:
     """Projects the current user is a member of (DOM-R25), ordered by
     project code, name, then id. Not paginated: one person's project
-    count is small.
+    count is small. Admin and the all-projects management right do
+    not widen the list (DOM-R69).
     """
     rows = db.execute(
-        select(Project, ProjectMember.id)
+        select(Project, ProjectMember.role)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .where(ProjectMember.user_id == user.id)
         .order_by(Project.project_code, Project.name, Project.id)
     ).all()
     access = calculate_effective_access(db, user_id=user.id)
     codes_by_project = access.project_permissions_by_project
-    has_project_module = "project.use" in access.module_permissions
-    role_names_by_member: dict[UUID, list[str]] = defaultdict(list)
-    if rows:
-        member_ids = [member_id for _, member_id in rows]
-        # 一次載入所有成員的角色，避免專案數增加時逐筆查詢造成 N+1
-        # （#529）。
-        role_rows = db.execute(
-            select(ProjectMemberRole.project_member_id, Role.name)
-            .join(Role, ProjectMemberRole.role_id == Role.id)
-            .where(ProjectMemberRole.project_member_id.in_(member_ids))
-            .order_by(
-                ProjectMemberRole.project_member_id,
-                Role.name,
-                Role.id,
-            )
-        ).all()
-        for member_id, role_name in role_rows:
-            role_names_by_member[member_id].append(role_name)
 
     result: list[MyProjectResponse] = []
-    for project, member_id in rows:
+    for project, role in rows:
         project_codes = codes_by_project.get(project.id, frozenset())
-        if not access.is_admin and (
-            not has_project_module or "project.read" not in project_codes
-        ):
+        if not access.is_admin and "project.read" not in project_codes:
             continue
         result.append(
             MyProjectResponse(
@@ -95,24 +74,13 @@ def list_my_projects(
                 site_location=project.site_location,
                 planned_start_date=project.planned_start_date,
                 planned_completion_date=project.planned_completion_date,
-                role_names=role_names_by_member[member_id],
+                role_id=role,
+                role_name=ROLE_NAMES.get(role) if role else None,
                 has_office_access=bool(
-                    (
-                        "project.use" in access.module_permissions
-                        and project_codes & PROJECT_OFFICE_PERMISSION_CODES
-                    )
-                    or (
-                        "inspection.use" in access.module_permissions
-                        and project_codes & INSPECTION_OFFICE_PERMISSION_CODES
-                    )
+                    project_codes & OFFICE_PERMISSION_CODES
                 ),
                 can_apply_templates=(
-                    access.is_admin
-                    or (
-                        "template.use" in access.module_permissions
-                        and "inspection.use" in access.module_permissions
-                        and "project_inspection_item.edit" in project_codes
-                    )
+                    access.is_admin or "template.apply" in project_codes
                 ),
             )
         )

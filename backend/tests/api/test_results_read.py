@@ -2,18 +2,12 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.db.clock import utc_now
-from app.models import (
-    InspectionResult,
-    InspectionTask,
-    ProjectMember,
-    ProjectMemberRole,
-    RolePermission,
-    UserModulePermission,
-)
+from app.models import InspectionResult, InspectionTask
 from tests.api.test_results_write import _put, _result_world
+from tests.fixed_roles import set_member_role
 
 
 def _read(world, *, office=False, client=None):
@@ -27,22 +21,10 @@ def test_office_permission_safe_projection_and_snapshot_trace(
     db_session, make_client
 ):
     world = _result_world(db_session, make_client, multiple_items=True)
-    assert _read(world, office=True, client=world["reader"]).status_code == 403
-    role_id = db_session.scalar(
-        select(ProjectMemberRole.role_id)
-        .join(
-            ProjectMember,
-            ProjectMember.id == ProjectMemberRole.project_member_id,
-        )
-        .where(
-            ProjectMember.project_id == world["project"].id,
-            ProjectMember.user_id == world["field_user"].id,
-        )
-    )
-    db_session.add(
-        RolePermission(role_id=role_id, code="inspection_result.read")
-    )
-    db_session.commit()
+    # 查閱人員起即可讀目前有效的結果（inspection_result.read）；
+    # 沒有角色的成員不行。
+    assert _read(world, office=True, client=world["reader"]).status_code == 200
+    assert _read(world, office=True, client=world["plain"]).status_code == 403
     created = _put(
         world,
         {
@@ -111,7 +93,9 @@ def test_voided_results_are_separate_and_cursor_has_no_gaps(
         point["result"] is None for point in field.json()["items"][0]["points"]
     )
     base = f"/api/v1/inspection-tasks/{world['task_id']}/voided-results"
-    assert world["field"].get(base).status_code == 403
+    # 作廢紀錄限專案查核人員以上（inspection_result.read_history）。
+    assert world["reader"].get(base).status_code == 403
+    assert world["field"].get(base).status_code == 200
     assert len(field.json()["items"]) == 2
     assert all(
         point["result"] is None
@@ -139,20 +123,24 @@ def test_voided_results_are_separate_and_cursor_has_no_gaps(
     )
 
 
-def test_module_switch_and_external_writes_remain_closed(
-    db_session, make_client
-):
+def test_revoked_or_read_only_roles_remain_closed(db_session, make_client):
     world = _result_world(db_session, make_client)
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == world["field_user"].id
-        )
+    # 失去專案角色後讀寫都被拒絕。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=None,
     )
-    db_session.commit()
     assert _put(world, {"outcome": "PASS"}).status_code == 403
-    assert _read(world).status_code == 403
-    world["field_user_two"].is_external_collaborator = True
-    db_session.commit()
+    assert _read(world).status_code == 404
+    # 查閱人員不能寫結果（沒有 inspect）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user_two"].id,
+        role="viewer",
+    )
     assert (
         _put(world, {"outcome": "PASS"}, client=world["field_two"]).status_code
         == 403
@@ -184,20 +172,9 @@ def test_legacy_completed_is_not_backfilled_or_changed(
     assert db_session.scalar(select(InspectionResult)) is None
 
 
-def test_office_draft_snapshot_requires_task_read(db_session, make_client):
+def test_office_draft_snapshot_requires_office_role(db_session, make_client):
     """IP-R09：結果唯讀權不能繞過草稿 Task 的結構隱藏規則。"""
     world = _result_world(db_session, make_client)
-    member_role = db_session.scalar(
-        select(ProjectMemberRole.role_id)
-        .join(ProjectMember)
-        .where(
-            ProjectMember.project_id == world["project"].id,
-            ProjectMember.user_id == world["field_user"].id,
-        )
-    )
-    db_session.add(
-        RolePermission(role_id=member_role, code="inspection_result.read")
-    )
     task = db_session.get(InspectionTask, UUID(world["task_id"]))
     task.status = "DRAFT"
     db_session.commit()
@@ -207,10 +184,13 @@ def test_office_draft_snapshot_requires_task_read(db_session, make_client):
         assert hidden.status_code == 404, hidden.text
         assert hidden.json()["error"]["code"] == "resource.not_found"
         assert world["admin"].get(prefix + endpoint).status_code == 200
-    db_session.add(
-        RolePermission(role_id=member_role, code="inspection_task.read")
+    # 內業（專案工程師）才看得到草稿結構。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="engineer",
     )
-    db_session.commit()
     for endpoint in ("/results", "/voided-results"):
         visible = world["field"].get(prefix + endpoint)
         assert visible.status_code == 200, visible.text

@@ -1,13 +1,12 @@
 import { useId, type Ref } from 'react'
 
 import { RequiredMark } from '../../ui/Form'
-import RolePermissionSummary from './RolePermissionSummary'
-import { describeRole } from './roleDescriptions'
 import type { Role } from './api'
 
 /**
- * 角色複選：每個角色名稱旁附一行白話說明（依權限碼產生，不顯示代碼）。
- * 錯誤顯示在這一欄的下方；`firstRef` 讓表單在錯誤時把焦點移到第一個選項。
+ * 固定角色單選（DOM-R19、ADM-R21）：每位成員在專案只有一個角色，四個
+ * 角色逐層包含；每個角色名稱旁附白話說明，不顯示權限碼。錯誤顯示在
+ * 這一欄的下方；`firstRef` 讓表單在錯誤時把焦點移到第一個選項。
  */
 export default function MemberRoleFields({
   roles,
@@ -17,8 +16,8 @@ export default function MemberRoleFields({
   firstRef,
 }: {
   roles: Role[]
-  selected: string[]
-  onChange: (next: string[]) => void
+  selected: string
+  onChange: (next: string) => void
   error?: string
   firstRef?: Ref<HTMLInputElement>
 }) {
@@ -33,7 +32,9 @@ export default function MemberRoleFields({
         專案角色
         <RequiredMark />
       </legend>
-      <p className="field-hint">至少選一個，角色決定這個人能做什麼。</p>
+      <p className="field-hint">
+        每個人在一個專案只有一個角色，角色決定這個人能做什麼；上一層包含下一層的能力。
+      </p>
       {roles.map((role, index) => {
         const nameId = `${baseId}-name-${role.id}`
         const descId = `${baseId}-desc-${role.id}`
@@ -45,29 +46,20 @@ export default function MemberRoleFields({
                 aria-invalid={error ? true : undefined}
                 aria-labelledby={nameId}
                 aria-required="true"
-                required={index === 0 && selected.length === 0}
-                checked={selected.includes(role.id)}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked
-                      ? [...selected, role.id]
-                      : selected.filter((id) => id !== role.id),
-                  )
-                }
+                required
+                checked={selected === role.id}
+                name={`${baseId}-role`}
+                onChange={() => onChange(role.id)}
                 ref={index === 0 ? firstRef : undefined}
-                type="checkbox"
+                type="radio"
                 value={role.id}
               />
               <span className="member-role-name" id={nameId}>
                 {role.name}
               </span>
             </label>
-            <RolePermissionSummary
-              codes={role.permission_codes}
-              name={role.name}
-            />
-            <span className="visually-hidden" id={descId}>
-              {describeRole(role.permission_codes)}
+            <span className="member-role-description" id={descId}>
+              {role.description}
             </span>
           </div>
         )

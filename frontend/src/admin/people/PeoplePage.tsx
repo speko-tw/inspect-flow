@@ -276,7 +276,7 @@ function PeopleRoute({
             <p>
               {createFormOpen
                 ? '建立人員帳號並設定基本聯絡資料。'
-                : '管理人員帳號、公司資料與專案角色。'}
+                : '管理人員帳號與公司資料。'}
             </p>
           </div>
           {!createFormOpen && canManagePeople(user) && (

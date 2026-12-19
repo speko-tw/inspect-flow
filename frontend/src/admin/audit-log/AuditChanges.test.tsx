@@ -92,7 +92,7 @@ it('物件鍵順序不算變更，未知欄位與 UUID 不出現在白話區', (
   expect(area.textContent).not.toContain(id)
 })
 
-it('角色識別轉成專案角色名稱，遺失的角色不露 UUID', () => {
+it('舊制角色識別只顯示歷史說明，不露 UUID', () => {
   render(
     <AuditChanges
       lookup={{
@@ -104,7 +104,7 @@ it('角色識別轉成專案角色名稱，遺失的角色不露 UUID', () => {
     />,
   )
   expect(screen.getByRole('row', { name: /專案角色/ })).toHaveTextContent(
-    '現場工程師、已刪除的角色',
+    '現場工程師、舊制角色',
   )
 })
 
@@ -172,6 +172,91 @@ it.each([
     expect(row).not.toHaveTextContent('planned_completion_date')
   },
 )
+
+it('指定經理：指定者顯示姓名、原本的角色換白話，查不到的人整欄隱藏', () => {
+  const { rerender } = render(
+    <AuditChanges
+      lookup={lookup}
+      before={null}
+      after={{
+        user_id: 'known-user',
+        assigned_by: 'known-user',
+        was_member: true,
+        previous_role: 'viewer',
+      }}
+    />,
+  )
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  expect(within(area).getByText('指定者').nextSibling).toHaveTextContent(
+    '林承安',
+  )
+  expect(within(area).getByText('原本的角色').nextSibling).toHaveTextContent(
+    '專案查閱人員',
+  )
+  rerender(
+    <AuditChanges
+      lookup={lookup}
+      before={null}
+      after={{ assigned_by: '00000000-0000-0000-0000-000000000735' }}
+    />,
+  )
+  expect(screen.queryByText('指定者')).toBeNull()
+})
+
+it('Admin 降級、移出或移交經理的原因是自由文字，原樣顯示；拒絕代碼仍轉白話', () => {
+  for (const eventType of [
+    'project_member.roles_changed',
+    'project_member.removed',
+    'project.manager_transferred',
+  ]) {
+    const { unmount } = render(
+      <AuditChanges
+        eventType={eventType}
+        lookup={lookup}
+        before={{ role: 'manager' }}
+        after={{ role: 'engineer', reason: '專案改由工程師負責' }}
+      />,
+    )
+    expect(screen.getByRole('row', { name: /原因/ })).toHaveTextContent(
+      '專案改由工程師負責',
+    )
+    unmount()
+  }
+  render(
+    <AuditChanges
+      eventType="project_member.roles_changed"
+      lookup={lookup}
+      before={{}}
+      after={{ reason: 'manager_protected' }}
+    />,
+  )
+  expect(
+    screen.getAllByText('專案經理不能降級或移出', { exact: false }).length,
+  ).toBeGreaterThan(0)
+})
+
+it('其他事件的 reason 是內部代碼，不認得就隱藏，不放行自由文字', () => {
+  render(
+    <AuditChanges
+      eventType="evidence.office_version_edited"
+      lookup={lookup}
+      before={{ reason: null }}
+      after={{ reason: 'label_rule_change' }}
+    />,
+  )
+  expect(screen.queryByText('label_rule_change')).toBeNull()
+})
+
+it('沒帶事件類型時，不認得的 reason 一律隱藏', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      before={{}}
+      after={{ reason: '專案改由工程師負責' }}
+    />,
+  )
+  expect(screen.queryByText('專案改由工程師負責')).toBeNull()
+})
 
 it('更正事件的巢狀 values 逐欄比對，欄名用白話且不露出內部欄位', () => {
   const before = {
@@ -293,4 +378,35 @@ it('只換照片檔（雜湊與大小）時顯示「已更換照片檔案」', (
   )
   expect(screen.getByText('已更換照片檔案。')).toBeVisible()
   expect(screen.queryByText('aaa')).toBeNull()
+})
+
+it('重新啟用時降為工程師的專案以專案名稱列出，沒有降級就不列', () => {
+  const { unmount } = render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="user.active_changed"
+      before={{ is_active: false }}
+      after={{
+        is_active: true,
+        restored_project_ids: ['known-project'],
+        demoted_project_ids: ['known-project', 'unknown-project'],
+      }}
+    />,
+  )
+  const row = screen.getByRole('row', { name: /回去後改為工程師的專案/ })
+  expect(row).toHaveTextContent('辦公大樓')
+  expect(row).not.toHaveTextContent('known-project')
+  unmount()
+
+  render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="user.active_changed"
+      before={{ is_active: false }}
+      after={{ is_active: true, demoted_project_ids: [] }}
+    />,
+  )
+  expect(
+    screen.queryByRole('row', { name: /回去後改為工程師的專案/ }),
+  ).toBeNull()
 })
