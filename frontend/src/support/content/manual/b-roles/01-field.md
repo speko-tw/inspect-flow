@@ -56,7 +56,7 @@ updated_for: 0.7
 
 - [[page-tasks]]：任務清單怎麼切換、各個標籤的意思。
 - [[basics-login]]：登入與第一次改密碼。
-- [[basics-overview]]：六個常用詞與畫面上方的導覽。
+- [[basics-overview]]：常用詞與畫面上方的導覽。
 
 ## 卡住了怎麼辦
 

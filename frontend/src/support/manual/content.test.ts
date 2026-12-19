@@ -83,7 +83,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['C', 'page-people-companies'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
-      '認識系統與六個常用詞',
+      '認識系統與常用詞',
       '登入與第一次改密碼',
       '現場人員入門',
       '任務清單',
@@ -104,9 +104,17 @@ describe('SUP-AC18：正式目錄範圍', () => {
     ).toBe(false)
   })
 
-  it('六個常用詞都在第一篇', () => {
+  it('常用詞都在第一篇', () => {
     const text = manual[0].text
-    for (const word of ['人員', '專案', '成員', '角色', '管理權', '任務']) {
+    for (const word of [
+      '人員',
+      '公司',
+      '專案',
+      '成員',
+      '角色',
+      '管理權',
+      '任務',
+    ]) {
       expect(text, word).toContain(word)
     }
   })
@@ -288,5 +296,22 @@ describe('搜尋（SUP-R23）', () => {
       (r) => r.path === '/support/manual/page-tasks',
     )
     expect(hit?.snippet).toContain('近期已完成')
+  })
+})
+
+describe('#1186：報告下載頁的查驗照片頁說明', () => {
+  it('寫明分組、每頁張數、時間來源與註記續頁', () => {
+    const text = manual.find(
+      (page) => page.slug === 'page-report-download',
+    )!.text
+    for (const phrase of [
+      '依項目分組',
+      '每頁最多 3 張',
+      '拍攝時間',
+      '上傳時間',
+      '（註記續）',
+    ]) {
+      expect(text, phrase).toContain(phrase)
+    }
   })
 })

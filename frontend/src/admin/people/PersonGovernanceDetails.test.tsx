@@ -121,6 +121,12 @@ describe('PersonGovernanceDetails', () => {
       screen.getByText(/不能查看系統管理員、重新啟用已停用人員、重設臨時密碼/),
     ).toBeInTheDocument()
 
+    // 跨專案與範本管理要到權限切換才生效：保留勾選，但說明不可寫成已能用。
+    expect(screen.getAllByText('下一版起生效，目前只記錄。')).toHaveLength(2)
+    expect(
+      screen.getByText(/新增、結案、封存、恢復、移出專案；/),
+    ).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('checkbox', { name: /跨專案管理/ }))
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
     fireEvent.click(await screen.findByRole('button', { name: '儲存管理權' }))

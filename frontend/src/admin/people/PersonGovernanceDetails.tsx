@@ -25,14 +25,17 @@ const grantDescriptions = [
   {
     key: 'all_projects',
     title: '跨專案管理',
-    can: '使用「全部專案」；新增、結案封存、恢復、刪除專案；替沒有專案經理的專案指定經理。',
+    can: '使用「全部專案」；新增、結案、封存、恢復、移出專案；替沒有專案經理的專案指定經理。',
     cannot: '看不到照片、查核結果或報告，也不能把自己加入別人的專案。',
+    // 授權判斷要到權限切換（P3，v0.7.6）才生效；目前只記錄勾選。
+    note: '下一版起生效，目前只記錄。',
   },
   {
     key: 'templates',
     title: '範本管理',
-    can: '新增、修改、刪除範本；審核範本建議；匯入 Excel 範本。',
+    can: '新增、修改、刪除範本；審核範本建議；匯入 Excel 範本；管理報告樣板。',
     cannot: '看不到專案內容，也不會取得人員管理權。',
+    note: '下一版起生效，目前只記錄。',
   },
 ] as const
 
@@ -223,6 +226,7 @@ export function PersonGovernanceDetails({
                   <strong>{grant.title}</strong>
                   <span>能做：{grant.can}</span>
                   <span>不能做：{grant.cannot}</span>
+                  {'note' in grant && <span>{grant.note}</span>}
                 </div>
               </label>
             ))}

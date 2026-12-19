@@ -430,11 +430,18 @@ describe('second design review layout rules', () => {
     expect(declarationsOf('.project-title-name').display).toBe('inline-block')
   })
 
-  it('lets the self-batch hint span the whole account card', () => {
-    expect(css).toContain(
-      '.users-table-scroll .users-account-table tbody td > .field-hint {',
+  it('removes the margin of the name-cell hint without touching global p', () => {
+    expect(
+      declarationsOf('.users-account-table tbody th > .field-hint'),
+    ).toMatchObject({
+      margin: '0',
+    })
+  })
+
+  it('keeps the account selection column narrow on wide screens', () => {
+    expect(css).toMatch(
+      /@media \(min-width: 601px\) \{\s+\.users-account-table thead th:first-child,\s+\.users-account-table tbody td:first-child \{\s+width: 3\.75rem;/,
     )
-    expect(css).toMatch(/td > \.field-hint \{\s+grid-column: 1 \/ -1;/)
   })
 })
 

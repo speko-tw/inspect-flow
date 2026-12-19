@@ -1,0 +1,18 @@
+/* 清單搜尋列：標籤在輸入框上方，搜尋鈕與輸入框同一列、底邊對齊；
+ * 放不下時整列自然換行。蓋掉全站表單「每個欄位占一整列」的預設。 */
+.cursor-list-search {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: 36rem;
+  margin-bottom: 0;
+}
+
+.cursor-list-search > label {
+  flex: 1 1 12rem;
+}
+
+.cursor-list-search > button {
+  flex: 0 0 auto;
+  min-height: var(--touch-target);
+}

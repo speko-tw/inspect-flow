@@ -561,10 +561,139 @@ def test_form_update_audits_text_and_rejects_source_fields(db_session):
     assert invalid_namespace.json()["error"] == {
         "code": "request.validation_failed",
         "details": [
-            "文字覆寫欄位須位於 header、form、cover 或 application 區段。"
+            "文字覆寫欄位須是報告可編輯的欄位"
+            "（header、form、cover 或 application 區段）。"
         ],
         "fields": [{"path": "/text_fields", "code": "field.invalid"}],
     }
+
+
+def _form_audit_count(db_session) -> int:
+    return len(
+        db_session.scalars(
+            select(AuditLog).where(
+                AuditLog.event_type == "report.form_updated"
+            )
+        ).all()
+    )
+
+
+def test_form_update_without_change_returns_current_revision(db_session):
+    """空表單首次儲存與原樣重送都不該 500，也不留稽核與版次。"""
+    user = create_root_user_with_company(db_session, "R3SAME")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/form"
+    )
+    revision = world["report"].form_revision
+
+    empty = client.patch(url, json={"text_fields": {}})
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {"form_revision": revision}
+    assert _form_audit_count(db_session) == 0
+
+    body = {
+        "name": "本次報告",
+        "text_fields": {"header.project.name": "報告工程"},
+    }
+    first = client.patch(url, json=body)
+    assert first.status_code == 200, first.text
+    assert first.json() == {"form_revision": revision + 1}
+    assert _form_audit_count(db_session) == 1
+
+    resend = client.patch(url, json=body)
+    assert resend.status_code == 200, resend.text
+    assert resend.json() == {"form_revision": revision + 1}
+    assert _form_audit_count(db_session) == 1
+
+
+def test_form_update_without_change_still_rejects_locked_report(db_session):
+    """內容沒變也不能繞過狀態限制：產製中等不可編輯狀態仍回 409。"""
+    user = create_root_user_with_company(db_session, "R3LOCK")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    world["report"].status = "GENERATING"
+    db_session.flush()
+    client = _client(db_session, user)
+
+    response = client.patch(
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/form",
+        json={"text_fields": {}},
+    )
+
+    assert response.status_code == 409, response.text
+
+
+def test_report_defaults_can_be_sent_back_as_text_fields(db_session):
+    """defaults 的鍵都在可編輯欄位目錄內，原樣回送 PATCH form 要成功。"""
+    from app.services.report_selection import EDITABLE_TEXT_KEYS
+
+    user = create_root_user_with_company(db_session, "R3DEFAULTS")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    base = (
+        f"/api/v1/projects/{world['project'].id}/reports/{world['report'].id}"
+    )
+
+    defaults = client.get(base).json()["defaults"]
+    assert set(defaults) <= EDITABLE_TEXT_KEYS
+    sent = {key: value or "" for key, value in defaults.items()}
+    saved = client.patch(f"{base}/form", json={"text_fields": sent})
+
+    assert saved.status_code == 200, saved.text
+    assert client.get(base).json()["text_fields"] == sent
+
+
+def test_form_update_rejects_unbounded_text_fields(db_session):
+    """鍵須在欄位目錄內，且鍵數與值長有上限，超過回 422。"""
+    from app.services.report_selection import (
+        MAX_TEXT_OVERRIDE_KEYS,
+        MAX_TEXT_OVERRIDE_VALUE_LENGTH,
+    )
+
+    user = create_root_user_with_company(db_session, "R3LIMIT")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/form"
+    )
+    revision = world["report"].form_revision
+
+    cases = [
+        {"header.project.name": "x" * (MAX_TEXT_OVERRIDE_VALUE_LENGTH + 1)},
+        {"header.not_in_catalog": "x"},
+        {"header.project.name" + "x" * 500: "x"},
+        {f"header.k{i}": "x" for i in range(MAX_TEXT_OVERRIDE_KEYS + 1)},
+    ]
+    for text_fields in cases:
+        response = client.patch(url, json={"text_fields": text_fields})
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["fields"] == [
+            {"path": "/text_fields", "code": "field.invalid"}
+        ]
+
+    at_limit = client.patch(
+        url,
+        json={
+            "text_fields": {
+                "header.project.name": "x" * MAX_TEXT_OVERRIDE_VALUE_LENGTH
+            }
+        },
+    )
+    assert at_limit.status_code == 200, at_limit.text
+    assert at_limit.json() == {"form_revision": revision + 1}
+    assert _form_audit_count(db_session) == 1
 
 
 def test_regenerate_keeps_report_and_form_revision(
@@ -1019,3 +1148,36 @@ def test_document_number_update_audits_and_conflict_is_field_scoped(
     )
     assert conflict.status_code == 409
     assert conflict.json()["error"]["details"]["path"] == "document_number"
+
+
+def test_document_number_update_with_same_value_skips_audit(db_session):
+    """同值文件編號不該 500：直接回目前值，不寫稽核、不動版次。"""
+    user = create_root_user_with_company(db_session, "R3SAMENUM")
+    make_system_admin(user)
+    db_session.flush()
+    world = _world(db_session, user)
+    client = _client(db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/"
+        f"{world['report'].id}/document-number"
+    )
+    current = world["report"].series.document_number
+    revision = world["report"].form_revision
+
+    same = client.patch(url, json={"document_number": current})
+    assert same.status_code == 200, same.text
+    assert same.json() == {"document_number": current}
+    db_session.refresh(world["report"])
+    assert world["report"].form_revision == revision
+
+    changed = client.patch(url, json={"document_number": "SPEC-2026-7"})
+    assert changed.status_code == 200, changed.text
+    resend = client.patch(url, json={"document_number": "SPEC-2026-7"})
+    assert resend.status_code == 200, resend.text
+    assert resend.json() == {"document_number": "SPEC-2026-7"}
+    events = db_session.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "report.document_number_updated"
+        )
+    ).all()
+    assert len(events) == 1

@@ -140,7 +140,7 @@ export function PersonalContactsSettings({
       <p>只有本人與具有人員管理權的管理者可以查看。</p>
       {loadError && (
         <>
-          <Notice variant="error">聯絡方式載入失敗，請重試。</Notice>
+          <Notice variant="error">聯絡方式載入失敗，請重新載入。</Notice>
           <Button
             type="button"
             variant="secondary"
@@ -149,7 +149,7 @@ export function PersonalContactsSettings({
               setReloadKey((key) => key + 1)
             }}
           >
-            重試載入
+            重新載入
           </Button>
         </>
       )}

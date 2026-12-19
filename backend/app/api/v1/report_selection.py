@@ -25,6 +25,7 @@ from app.services.permissions import calculate_effective_access
 from app.services.report_selection import (
     detect_stale_preview,
     is_read_only_text_path,
+    keep_valid_text_overrides,
     list_report_sources,
     save_report_selections,
     save_report_text_overrides,
@@ -174,7 +175,7 @@ def update_report_text(
         if "name_override" in body
         else report.name_override
     )
-    text = dict(report.text_overrides_json or {})
+    text = keep_valid_text_overrides(report.text_overrides_json)
     if "text_overrides" in body:
         text.update(update.text_overrides or {})
     return save_report_text_overrides(
