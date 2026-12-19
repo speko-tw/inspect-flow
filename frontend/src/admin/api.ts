@@ -75,7 +75,15 @@ export interface UserManagementRightsResponse {
   management_rights: UserManagementRights
 }
 
-export interface RestorePreview {
+/** 重新啟用預覽：將恢復的管理權與擔任專案經理的專案數（裁定 9）。 */
+export interface RestorePreviewRights {
+  management_rights: UserManagementRights
+  is_admin: boolean
+  manager_project_count: number
+}
+
+/** 系統管理員看到的完整預覽，可逐項勾選要恢復的專案與任務。 */
+export interface RestorePreview extends RestorePreviewRights {
   user_id: string
   username: string
   project_memberships: Array<{
@@ -83,12 +91,29 @@ export interface RestorePreview {
     project_code: string
     project_name: string
     role_id: string | null
+    role_name?: string | null
   }>
   tasks: Array<{
     task_id: string
     project_id: string
     name: string
     status: string
+  }>
+}
+
+/**
+ * 人員管理者看到的摘要預覽：只有角色名稱與數量，沒有專案與任務內容，
+ * 因此只能「全部還原」或「全部不還原」。
+ */
+export interface RestorePreviewSummary extends RestorePreviewRights {
+  user_id: string
+  username: string
+  project_count: number
+  task_count: number
+  role_summary: Array<{
+    role_id: string | null
+    role_name: string | null
+    count: number
   }>
 }
 
@@ -349,7 +374,9 @@ export function getDeactivationCheck(id: string): Promise<DeactivationCheck> {
   return request(`/users/${id}/deactivation-check`)
 }
 
-export function getReactivationPreview(id: string): Promise<RestorePreview> {
+export function getReactivationPreview(
+  id: string,
+): Promise<RestorePreview | RestorePreviewSummary> {
   return request(`/users/${id}/reactivation-preview`)
 }
 
@@ -358,6 +385,8 @@ export function reactivateUser(
   restore: {
     project_ids: string[]
     task_ids: string[]
+    /** 人員管理者只能全部還原或全部不還原。 */
+    restore_all?: boolean
   },
 ): Promise<User> {
   return request(`/users/${id}:reactivate`, {
@@ -435,23 +464,15 @@ export function listActiveCompanyUsers(
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
-  'role.external_in_use':
-    '目前有外部協作人員持有這個角色，不能取消「外部協作人員可用」。請先移除他們的這個角色。',
-  'role.external_allowed_invalid':
-    '這個角色含有外部協作人員不能使用的權限，或它是新專案預設角色，不能設成「外部協作人員可用」。',
-  'role.creator_role_requires_permissions':
-    '這是新專案預設角色，必須保留「查看專案」「調整專案」「管理專案成員與其角色」三項權限。',
-
   'request.validation_failed': '資料格式不正確，請檢查輸入內容。',
   'resource.not_found': '找不到這筆資料，請重新整理後再試。',
   'user.builtin_protected': '內建 admin 帳號不可修改或停用。',
   'user.last_admin': '系統至少要保留一位啟用中的系統管理員。',
   'user.delete_blocked': '刪除條件已變動，請重新載入帳號資料與刪除影響摘要。',
-  'user.account_expiry_passed': '外部帳號已到期，請先延長或清除到期日。',
   'user.restore_selection_invalid': '恢復項目已變動，請重新載入預覽。',
   'user.reactivation_required': '請使用恢復預覽選取要重新啟用的項目。',
+  'user.reactivation_requires_admin': '此人具有管理權，請洽系統管理員恢復',
   'user.external_managed': '此帳號的基本資料由外部來源管理。',
-  'user.external_not_qualified': '外部協作人員不可指派系統管理員權限。',
   'company.inactive': '不能把帳號連結到已停用的公司。',
   'user.username_conflict': '帳號名稱已被使用。',
   'user.email_conflict': '電子郵件已被使用。',

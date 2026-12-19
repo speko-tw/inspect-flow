@@ -173,14 +173,14 @@ export function PersonLifecycleActions({
       {!user.is_system &&
         !isSelf &&
         userTargetAllowed &&
-        (user.is_active || isAdmin) && (
+        (user.is_active || canManagePeople) && (
           <div className="person-lifecycle-row">
             <div>
               <strong>{user.is_active ? '停用帳號' : '重新啟用帳號'}</strong>
               <p>
                 {user.is_active
                   ? '停用後，此人員將無法登入。'
-                  : '確認恢復需要重新選擇要還原的專案項目。'}
+                  : '確認恢復前會顯示將恢復的專案角色與管理權；具管理權者需由系統管理員恢復。'}
               </p>
             </div>
             <Button

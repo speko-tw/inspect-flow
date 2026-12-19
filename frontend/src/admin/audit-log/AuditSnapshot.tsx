@@ -10,6 +10,9 @@ const FIELD_LABELS: Record<string, string> = {
   from_user_id: '交棒的經理',
   to_user_id: '接任的經理',
   manager_user_id: '專案經理',
+  assigned_by: '指定者',
+  was_member: '原本已是成員',
+  previous_role: '原本的角色',
   name: '名稱',
   title: '名稱',
   username: '帳號名稱',
@@ -63,6 +66,7 @@ const VALUE_LABELS: Record<string, string> = {
   self_role_change: '不能修改自己的角色',
   manager_protected: '專案經理不能降級或移出',
   self_assignment: '不能指定自己為經理',
+  self_created_account: '跨專案管理不能指定自己建立的帳號',
   contractor: '承攬施工方',
   supervisor: '監造方',
   PENDING: '待執行',
@@ -141,7 +145,7 @@ function readable(
   if (typeof value !== 'string') return null
   // P3 起沒有自訂角色；舊事件的角色識別碼只保留歷史，不再能查到名稱。
   if (field === 'role_ids') {
-    return lookup.roleName?.(value) ?? '舊制自訂角色'
+    return lookup.roleName?.(value) ?? '舊制角色'
   }
   if (field.endsWith('user_id')) return lookup.userName(value)
   if (field === 'project_id') return lookup.projectName(value)

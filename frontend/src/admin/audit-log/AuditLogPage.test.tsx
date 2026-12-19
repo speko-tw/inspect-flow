@@ -438,7 +438,7 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   expect(originals[1]).toBeVisible()
 })
 
-it('舊制角色識別在歷史事件中只顯示「舊制自訂角色」，不露 UUID', async () => {
+it('舊制角色識別在歷史事件中只顯示「舊制角色」，不露 UUID', async () => {
   mockFetch(
     () =>
       Response.json(
@@ -457,6 +457,6 @@ it('舊制角色識別在歷史事件中只顯示「舊制自訂角色」，不�
   )
   render(<AuditLogPage />)
   fireEvent.click(await screen.findByText('查看改前與改後內容'))
-  expect(await screen.findByText('舊制自訂角色')).toBeVisible()
+  expect(await screen.findByText('舊制角色')).toBeVisible()
   expect(screen.queryByText('field-role')).toBeNull()
 })

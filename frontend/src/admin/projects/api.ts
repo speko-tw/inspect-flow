@@ -43,6 +43,7 @@ export interface ProjectPage {
   next_cursor: string | null
 }
 
+/** 專案基本欄位；新增另需指定專案經理（見 `ProjectInput`）。 */
 export type ProjectFieldsInput = {
   project_code: string
   name: string
@@ -159,12 +160,14 @@ export function listProjectMembers(
 export function listMemberCandidates(
   projectId: string,
 ): Promise<MemberCandidate[]> {
-  return listAllPages(`/projects/${projectId}/member-candidates`)
+  return listAllPages(`/projects/${projectId}/member-candidates`, {
+    limit: '20',
+  })
 }
 
 /** 開專案與代為指定經理的候選人，限 Admin 與跨專案管理權（DOM-R65）。 */
 export function listManagerCandidates(): Promise<MemberCandidate[]> {
-  return listAllPages('/projects/manager-candidates')
+  return listAllPages('/projects/manager-candidates', { limit: '20' })
 }
 
 /** 四個固定角色（依層級由低到高）。 */

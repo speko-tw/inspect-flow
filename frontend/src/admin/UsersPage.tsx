@@ -51,6 +51,7 @@ import {
   type Company,
   type DeactivationCheck,
   type RestorePreview,
+  type RestorePreviewSummary,
   type UnmanagedProject,
   type User,
   type UserDetail,
@@ -69,6 +70,8 @@ import './UsersPage.css'
 type RestorePreviewSelection = {
   project_ids: string[]
   task_ids: string[]
+  /** 人員管理者只能全部還原或全部不還原。 */
+  restore_all?: boolean
 }
 
 /** ADM-R33：恢復項目預設不勾選，避免重新啟用時默認恢復舊授權。 */
@@ -99,8 +102,8 @@ function DeactivationConsequences({ count }: { count?: number }) {
       <li>{subject}會立刻被登出，之後不能再登入。</li>
       <li>過去的查核紀錄與專案資料都會保留。</li>
       <li>
-        {`${subject}的功能權限與專案成員關係會先留著，` +
-          '重新啟用時由你逐項決定要不要恢復。'}
+        {`${subject}的管理權與專案成員關係會先留著，` +
+          '重新啟用前會先顯示將恢復的專案角色與管理權，再由你確認。'}
       </li>
       <li>{subject}手上已派出但沒做完的任務不會自動轉走，請通知內業改派。</li>
     </ul>
@@ -345,7 +348,7 @@ export default function UsersPage({
     message: string
   } | null>(null)
   const [actionPreview, setActionPreview] = useState<
-    DeactivationPreview | RestorePreview | null
+    DeactivationPreview | RestorePreview | RestorePreviewSummary | null
   >(null)
   const [previewError, setPreviewError] = useState('')
   const [selectedBatchUserIds, setSelectedBatchUserIds] = useState<string[]>(
@@ -382,10 +385,11 @@ export default function UsersPage({
   const [batchRestoreSelections, setBatchRestoreSelections] = useState<
     Record<string, RestorePreviewSelection>
   >({})
-  const [restoreSelection, setRestoreSelection] = useState({
-    project_ids: [] as string[],
-    task_ids: [] as string[],
-  })
+  const [restoreSelection, setRestoreSelection] =
+    useState<RestorePreviewSelection>({
+      project_ids: [],
+      task_ids: [],
+    })
   const [dirtyForms, setDirtyForms] = useState<Record<string, boolean>>({})
   const appliedQueryRef = useRef(appliedQuery)
   appliedQueryRef.current = appliedQuery
@@ -510,7 +514,9 @@ export default function UsersPage({
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
         })
-    } else if (currentUser.is_admin) {
+    } else {
+      // 系統管理員看完整預覽；人員管理者看摘要（裁定 9）。被啟用者具
+      // 管理權時後端回 403，錯誤訊息就地顯示「請洽系統管理員恢復」。
       void getReactivationPreview(pendingAction.user.id)
         .then((data) => {
           if (!active) return
@@ -520,8 +526,6 @@ export default function UsersPage({
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
         })
-    } else {
-      setActionPreview(null)
     }
     return () => {
       active = false
@@ -718,8 +722,13 @@ export default function UsersPage({
     setBatchActivationNotice('')
     setBatchActivationLoading(true)
     try {
-      const previews = await mapWithConcurrency(selected, (user) =>
-        getReactivationPreview(user.id),
+      const previews = (
+        await mapWithConcurrency(selected, (user) =>
+          getReactivationPreview(user.id),
+        )
+      ).filter(
+        (preview): preview is RestorePreview =>
+          'project_memberships' in preview,
       )
       setBatchActivationPreview({ users: selected, previews })
       setBatchRestoreSelections(
@@ -1117,6 +1126,19 @@ export default function UsersPage({
                               <p>此人是至少一個專案的唯一專案經理。</p>
                             )}
                           </section>
+                        )}
+                      {pendingAction.kind === 'activate' &&
+                        actionPreview &&
+                        'role_summary' in actionPreview && (
+                          <RestoreSummaryChoice
+                            preview={actionPreview}
+                            name={
+                              pendingAction.user.name_zh ??
+                              pendingAction.user.username
+                            }
+                            selection={restoreSelection}
+                            onChange={setRestoreSelection}
+                          />
                         )}
                       {pendingAction.kind === 'activate' &&
                         actionPreview &&
@@ -1711,6 +1733,84 @@ function companyLabel(user: User, companies: Company[]): string {
   return user.department ? `${name}／${user.department}` : name
 }
 
+/** 將恢復的管理權、角色與經理數的白話說明（裁定 9）。 */
+function RestoreImpact({
+  preview,
+}: {
+  preview: RestorePreview | RestorePreviewSummary
+}) {
+  const rights = [
+    preview.management_rights?.people && '人員管理',
+    preview.management_rights?.all_projects && '跨專案管理',
+    preview.management_rights?.templates && '範本管理',
+  ].filter(Boolean)
+  return (
+    <>
+      <p>
+        擔任專案經理的專案數：
+        {preview.manager_project_count ?? 0}
+      </p>
+      <p>將恢復的管理權：{rights.length ? rights.join('、') : '無'}</p>
+    </>
+  )
+}
+
+/**
+ * 人員管理者看不到專案與任務名稱，只能依摘要選擇「全部還原」或「全部不
+ * 還原」；要逐項選擇請洽系統管理員（裁定 9）。
+ */
+function RestoreSummaryChoice({
+  preview,
+  name,
+  selection,
+  onChange,
+}: {
+  preview: RestorePreviewSummary
+  name: string
+  selection: RestorePreviewSelection
+  onChange: (value: RestorePreviewSelection) => void
+}) {
+  return (
+    <fieldset>
+      <legend>
+        {name || preview.username}（{preview.username}）
+      </legend>
+      <p>
+        參與專案數：{preview.project_count}；未完成任務建議指派數：
+        {preview.task_count}
+      </p>
+      {preview.role_summary.map((item) => (
+        <p key={item.role_id ?? 'none'}>
+          {item.role_name ?? '尚未指定角色'}：{item.count} 個專案
+        </p>
+      ))}
+      <RestoreImpact preview={preview} />
+      <label>
+        <input
+          checked={selection.restore_all !== true}
+          name="restore-mode"
+          onChange={() =>
+            onChange({ project_ids: [], task_ids: [], restore_all: false })
+          }
+          type="radio"
+        />
+        全部不還原（移出所有專案）
+      </label>
+      <label>
+        <input
+          checked={selection.restore_all === true}
+          name="restore-mode"
+          onChange={() =>
+            onChange({ project_ids: [], task_ids: [], restore_all: true })
+          }
+          type="radio"
+        />
+        全部還原
+      </label>
+    </fieldset>
+  )
+}
+
 /** 讓 Admin 對預覽中的資料逐項選擇，避免整包復原過期授權。 */
 function RestoreChoices({
   preview,
@@ -1746,6 +1846,7 @@ function RestoreChoices({
       <legend>
         {name || preview.username}（{preview.username}）
       </legend>
+      <RestoreImpact preview={preview} />
       {!hasRestorableContent ? (
         <p>這個帳號沒有需要恢復的專案成員身分。</p>
       ) : (
@@ -1762,7 +1863,7 @@ function RestoreChoices({
                   />
                   {member.project_code}／{member.project_name}
                   {member.role_id
-                    ? `（${ROLE_LABELS[member.role_id] ?? ''}）`
+                    ? `（${member.role_name ?? ROLE_LABELS[member.role_id] ?? ''}）`
                     : ''}
                 </label>
               ))}

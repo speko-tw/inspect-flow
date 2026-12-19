@@ -99,7 +99,13 @@ function assignmentError(caught: unknown): string | null {
     return '不能修改自己的專案角色。'
   }
   if (caught.code === 'project.manager_protected') {
-    return '專案經理不能用一般操作降級或移出，請改用「轉移專案經理」。'
+    return '專案經理不能由一般操作降級或移出，請洽系統管理員。'
+  }
+  if (caught.fields?.some((field) => field.path === '/reason')) {
+    return '降級或移出專案經理須由系統管理員填寫原因後處理，請洽系統管理員。'
+  }
+  if (caught.code === 'project.last_manager') {
+    return '這是專案最後一位經理，請先指定接手的經理。'
   }
   return null
 }

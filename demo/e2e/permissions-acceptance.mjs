@@ -39,8 +39,8 @@ const expectedNavigation = {
       '操作紀錄',
     ],
   },
-  'demo-manager': { links: ['全部專案'] },
-  'demo-office': { links: ['我的專案'] },
+  'demo-manager': { links: ['全部專案', '我的專案'] },
+  'demo-office': { links: ['我的任務', '我的專案'] },
   'demo-field-a': { links: ['我的任務', '我的專案'] },
   'demo-field-b': { links: ['我的任務', '我的專案'] },
   'demo-template-manager': { links: ['範本'] },
@@ -149,7 +149,6 @@ async function assertDeletedSeedPerson() {
     'line_id',
     'wechat_id',
     'responsibilities',
-    'account_expires_on',
   ]) {
     assert.equal(detail.data[field], null, `retired user ${field} is cleared`)
   }
@@ -161,7 +160,7 @@ async function assertDeletedSeedPerson() {
   assert.ok(historicalMember, 'project membership remains under the same ID')
   assert.equal(historicalMember.name_zh, '已刪除人員')
   assert.equal(historicalMember.is_active, false)
-  assert.deepEqual(historicalMember.role_names, ['現場工程師'])
+  assert.equal(historicalMember.role_name, '專案查核人員')
   assert.notEqual(historicalMember.name_zh, '林家禾')
 }
 
@@ -233,7 +232,7 @@ try {
       name: '示範廠 D 棟設備間',
     })
     .waitFor()
-  await assertAllDenied(['/accounts', '/companies', '/roles', '/logs'])
+  await assertAllDenied(['/accounts', '/companies', '/logs'])
   await assertApiStatus('/users', 403)
   await assertApiStatus('/audit-logs', 403)
 
@@ -248,8 +247,8 @@ try {
   })
   await officeProject.getByRole('link', { name: '開啟專案' }).waitFor()
   await officeProject.getByRole('link', { name: '套用範本' }).waitFor()
-  await assertAllDenied(['/accounts', '/companies', '/roles', '/logs'])
-  for (const pathname of ['/users', '/companies', '/roles', '/audit-logs']) {
+  await assertAllDenied(['/accounts', '/companies', '/logs'])
+  for (const pathname of ['/users', '/companies', '/audit-logs']) {
     await assertApiStatus(pathname, 403)
   }
 
@@ -258,7 +257,12 @@ try {
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
   await page.getByRole('heading', { name: '無權限' }).waitFor()
-  assert.equal((await api('/template-categories')).status, 403)
+  // TPL-R09：任一專案成員可讀範本庫（唯讀），但不能寫入。
+  assert.equal((await api('/template-categories')).status, 200)
+  assert.equal(
+    (await api('/template-categories', 'POST', { name: '不該建立' })).status,
+    403,
+  )
   await assertDenied('/accounts')
   await assertApiStatus('/users', 403)
 
@@ -296,13 +300,8 @@ try {
     await page.getByRole('link', { name: '範本', exact: true }).count(),
     0,
   )
-  assert.equal(
-    await page.getByRole('link', { name: '專案角色', exact: true }).count(),
-    0,
-  )
   await assertDenied('/overview')
   await assertDenied('/templates')
-  await assertDenied('/roles')
   await assertDenied('/logs')
   const managerId = await userIdOf('demo-people-manager')
   const ownRights = await api(`/users/${managerId}/management-rights`)
@@ -330,28 +329,11 @@ try {
     'referenced_project_count',
     'sole_project_manager',
   ])
-  const reactivationPreview = await api(
-    `/users/${noAccessId}/reactivation-preview`,
+  // 啟用中的人員沒有重新啟用預覽（要先停用）。
+  assert.equal(
+    (await api(`/users/${noAccessId}/reactivation-preview`)).status,
+    422,
   )
-  const reactivationAttempt = await api(
-    `/users/${noAccessId}:reactivate`,
-    'POST',
-    {
-      restore: {
-        permission_codes: [],
-        delegated_modules: [],
-        project_ids: [],
-        task_ids: [],
-      },
-    },
-  )
-  for (const response of [reactivationPreview, reactivationAttempt]) {
-    assert.equal(response.status, 403)
-    assert.equal(response.data.error.code, 'permission.denied')
-    assert.equal(response.data.error.details, undefined)
-    assert.ok(!response.data.error.message?.includes('demo-no-access'))
-    assert.ok(!response.data.error.message?.includes('周子由'))
-  }
   assert.equal((await api(`/users/${noAccessId}`)).data.is_active, true)
 
   const managerHomeLink = page.getByRole('link', {
@@ -397,39 +379,36 @@ try {
   })
   await inactiveRow.getByRole('link', { name: '周子由' }).click()
   await page.getByRole('heading', { name: '周子由' }).waitFor()
-  assert.equal(
-    await page.getByRole('button', { name: '啟用帳號' }).count(),
-    0,
-  )
+  // 裁定 9：人員管理者可重新啟用一般人員，啟用前只看到摘要（角色名稱與
+  // 數量、經理數、管理權），不看專案與任務內容。
+  const inactiveSelection = page.getByRole('checkbox', {
+    name: '選取 demo-no-access',
+  })
   await page.getByRole('link', { name: '返回人員清單' }).click()
   await page
     .getByRole('group', { name: '帳號狀態' })
     .getByRole('button', { name: /^已停用（\d+）$/ })
     .click()
-  const inactiveSelection = page.getByRole('checkbox', {
-    name: '選取 demo-no-access',
-  })
   await inactiveSelection.check()
+  // 批次啟用只給系統管理員；人員管理者逐一啟用。
   assert.equal(
     await page.getByRole('button', { name: '批次啟用帳號' }).count(),
     0,
   )
-
-  await signIn('admin', 'DemoAdmin2026', '/overview')
-  await page
-    .getByRole('navigation', { name: '管理功能' })
-    .getByRole('link', { name: '人員與公司', exact: true })
-    .click()
-  await page
-    .getByRole('group', { name: '帳號狀態' })
-    .getByRole('button', { name: /^已停用（\d+）$/ })
-    .click()
-  const adminNoAccessRow = page.getByRole('row').filter({
-    hasText: 'demo-no-access',
-  })
-  await adminNoAccessRow.getByRole('link', { name: '周子由' }).click()
+  await inactiveSelection.uncheck()
+  await inactiveRow.getByRole('link', { name: '周子由' }).click()
   await page.getByRole('heading', { name: '周子由' }).waitFor()
+  const summary = await api(`/users/${noAccessId}/reactivation-preview`)
+  assert.equal(summary.status, 200)
+  assert.deepEqual(summary.data.management_rights, {
+    people: false,
+    all_projects: false,
+    templates: false,
+  })
+  assert.equal(summary.data.project_memberships, undefined)
   await page.getByRole('button', { name: '啟用帳號' }).click()
+  await page.getByText('擔任專案經理的專案數：0').waitFor()
+  await page.getByLabel('全部不還原（移出所有專案）').check()
   await page.getByRole('button', { name: '確認啟用帳號' }).click()
   await page.getByText('周子由 已重新啟用。').waitFor()
   assert.equal((await api(`/users/${noAccessId}`)).data.is_active, true)
@@ -519,7 +498,7 @@ try {
   await project.selectOption({
     label: 'DEMO-B／示範廠擴建機電工程',
   })
-  await page.getByRole('checkbox', { name: '現場工程師' }).check()
+  await page.getByRole('radio', { name: '專案查核人員' }).check()
   await page.getByRole('button', { name: '加入專案' }).click()
   await page.getByText('已加入「示範廠擴建機電工程」。').waitFor()
   const membership = await api(`/users/${createdId}/participating-projects`)
@@ -529,7 +508,7 @@ try {
   )
   assert.ok(joinedProject)
   assert.equal(joinedProject.roles.length, 1)
-  assert.equal(joinedProject.roles[0].name, '現場工程師')
+  assert.equal(joinedProject.roles[0].name, '專案查核人員')
   assert.ok(joinedProject.roles[0].id)
   await page.getByRole('link', { name: '返回人員清單' }).click()
   await page.getByRole('heading', { name: '臨時密碼抄下了嗎？' }).waitFor()
@@ -539,13 +518,13 @@ try {
     .getByRole('region', { name: '參與專案與角色' })
     .getByRole('listitem')
     .filter({
-      hasText: /^DEMO-B／示範廠擴建機電工程：\s*現場工程師$/,
+      hasText: /^DEMO-B／示範廠擴建機電工程：\s*專案查核人員$/,
     })
   await projectRole.waitFor()
   assert.equal(await projectRole.count(), 1)
   assert.match(
     (await projectRole.textContent())?.trim() ?? '',
-    /^DEMO-B／示範廠擴建機電工程：\s*現場工程師$/,
+    /^DEMO-B／示範廠擴建機電工程：\s*專案查核人員$/,
   )
   assert.equal(await page.getByText(temporaryPassword).count(), 0)
   await mkdir(screenshots, { recursive: true })

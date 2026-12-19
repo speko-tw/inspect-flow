@@ -162,10 +162,10 @@ export default function AuditLogPage() {
   }
 
   // P3 起沒有自訂角色：舊事件的角色識別碼只保留歷史，統一顯示為
-  // 「舊制自訂角色」，不得顯示 UUID。
+  // 「舊制角色」，不得顯示 UUID。
   function roleName(id: string): string | null {
     void id
-    return '舊制自訂角色'
+    return '舊制角色'
   }
 
   function accountUsername(id: string): string | null {

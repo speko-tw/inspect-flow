@@ -1,6 +1,16 @@
 {
   "events": [
     {
+      "event_type": "user.active_changed",
+      "entity_type": "user",
+      "description": "帳號啟用狀態改變（停用、重新啟用）。",
+      "fields": [
+        "after.is_active",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
       "event_type": "project_member.roles_changed",
       "entity_type": "project_member",
       "description": "專案成員加入或修改單一固定角色；加入時 before.role 為空值；Admin 降級經理時 after.reason 為必填原因。",

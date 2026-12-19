@@ -525,9 +525,30 @@ describe('UsersPage 帳號詳情', () => {
     expect(backend.count('GET', /\/participating-projects$/)).toBe(0)
   })
 
-  it('人員管理者停用只讀安全計數，沒有單筆或批次啟用入口', async () => {
+  it('人員管理者看摘要預覽並全部還原／全部不還原，沒有批次啟用入口', async () => {
     const inactive = { ...regularUser, is_active: false }
-    const backend = stubBackend({ users: [inactive], detailUser: inactive })
+    const backend = stubBackend({
+      users: [inactive],
+      detailUser: inactive,
+      preview: {
+        management_rights: {
+          people: false,
+          all_projects: false,
+          templates: false,
+        },
+        is_admin: false,
+        manager_project_count: 1,
+        // 摘要預覽沒有逐項內容。
+        project_memberships: undefined,
+        tasks: undefined,
+        project_count: 2,
+        task_count: 1,
+        role_summary: [
+          { role_id: 'manager', role_name: '專案經理', count: 1 },
+          { role_id: 'inspector', role_name: '專案查核人員', count: 1 },
+        ],
+      } as unknown as Partial<RestorePreview>,
+    })
     const viewer = {
       ...currentUser,
       id: 'manager-1',
@@ -540,9 +561,20 @@ describe('UsersPage 帳號詳情', () => {
     }
     const rendered = renderUsers({ detailUserId: inactive.id, viewer })
     await screen.findByRole('heading', { name: '鄧安娜' })
-    expect(screen.queryByRole('button', { name: '啟用帳號' })).toBeNull()
     expect(screen.queryByRole('button', { name: '批次啟用帳號' })).toBeNull()
-    expect(backend.count('GET', /reactivation-preview$/)).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: '啟用帳號' }))
+    expect(await screen.findByText('專案經理：1 個專案')).toBeVisible()
+    expect(screen.getByText('擔任專案經理的專案數：1')).toBeVisible()
+    expect(screen.getByText('將恢復的管理權：無')).toBeVisible()
+    // 摘要沒有專案與任務名稱，也沒有逐項勾選。
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.click(screen.getByLabelText('全部還原'))
+    fireEvent.click(screen.getByRole('button', { name: '確認啟用帳號' }))
+    await waitFor(() => expect(backend.count('POST', /:reactivate$/)).toBe(1))
+    const sent = backend.calls.find((call) => /:reactivate$/.test(call.path))
+    expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+      restore: { project_ids: [], task_ids: [], restore_all: true },
+    })
     expect(backend.count('GET', /deactivation-check$/)).toBe(0)
 
     rendered.unmount()

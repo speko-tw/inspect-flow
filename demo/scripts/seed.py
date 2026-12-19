@@ -249,7 +249,6 @@ def create_deleted_people(
             "line_id",
             "wechat_id",
             "responsibilities",
-            "account_expires_on",
         )
         # 遮罩姓名由上方獨立比對；不可同時要求它為 None。
         if (

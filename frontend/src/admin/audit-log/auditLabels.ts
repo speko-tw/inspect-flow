@@ -28,6 +28,8 @@ const EVENT_LABELS: Record<string, string> = {
   'permission_bundle.deleted': '刪除權限組合',
   'permission_bundle.updated': '修改權限組合',
   'project.created': '新增專案',
+  'project.manager_assigned': '指定專案經理',
+  'project.manager_transferred': '轉移專案經理',
   'project.updated': '修改專案',
   'project_inspection_item.deleted': '刪除查核項目',
   'project_inspection_item.deactivated': '停用查核項目',

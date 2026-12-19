@@ -104,7 +104,7 @@ it('舊制角色識別只顯示歷史說明，不露 UUID', () => {
     />,
   )
   expect(screen.getByRole('row', { name: /專案角色/ })).toHaveTextContent(
-    '現場工程師、舊制自訂角色',
+    '現場工程師、舊制角色',
   )
 })
 
