@@ -3,10 +3,13 @@
     {
       "event_type": "user.active_changed",
       "entity_type": "user",
-      "description": "帳號啟用狀態改變（停用、重新啟用）。",
+      "description": "帳號啟用狀態改變（停用、重新啟用）；重新啟用時另記恢復與移除的專案、被清空建議指派的任務。",
       "fields": [
         "after.is_active",
-        "after.reason"
+        "after.reason",
+        "after.restored_project_ids",
+        "after.removed_project_ids",
+        "after.cleared_task_ids"
       ],
       "conditions": []
     },
@@ -24,23 +27,25 @@
     {
       "event_type": "project.manager_transferred",
       "entity_type": "project",
-      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值。",
+      "description": "專案經理責任轉移，記錄交棒者與接任者轉移前後的固定角色；交棒者退出專案時 after.from_role 為空值；Admin 代為轉移時 after.reason 為必填原因。",
       "fields": [
         "after.from_user_id",
         "after.to_user_id",
         "after.from_role",
-        "after.to_role"
+        "after.to_role",
+        "after.reason"
       ],
       "conditions": []
     },
     {
       "event_type": "project.manager_assigned",
       "entity_type": "project",
-      "description": "專案沒有啟用中經理時，由 Admin 或跨專案管理者指定經理（非成員自動加入）；記錄被指定者與指定者。",
+      "description": "專案沒有啟用中經理時，由 Admin 或跨專案管理者指定經理（非成員自動加入）；記錄被指定者與指定者；原本已是成員時 after.previous_role 為指定前的固定角色。",
       "fields": [
         "after.user_id",
         "after.assigned_by",
-        "after.was_member"
+        "after.was_member",
+        "after.previous_role"
       ],
       "conditions": []
     }

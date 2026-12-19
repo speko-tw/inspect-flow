@@ -418,6 +418,9 @@ def reactivation_preview(
 ) -> dict[str, Any]:
     """回傳停用帳號中可供 Admin 勾選恢復的目前資料（DOM-R67）。
 
+    ``summary_only`` 只回數量與角色分佈、不含專案與任務名稱，給只能
+    「全部還原／全部不還原」的人員管理者使用（裁定 9）。
+
     唯讀，不改任何資料。停用期間成員身分保留（只是不生效），所以直接
     讀目前的資料列即可；沒有舊模組權限或委派可恢復（ADM-R33）。
     """
@@ -511,8 +514,13 @@ def reactivate_user(
     user_id: uuid.UUID,
     project_ids: list[uuid.UUID],
     task_ids: list[uuid.UUID],
+    restore_all: bool = False,
 ) -> User:
     """依勾選結果原子恢復帳號項目並稽核（DOM-R67，裁定 9）。
+
+    ``restore_all`` 為真時，在鎖定目標後以重算的預覽展開成全部專案與
+    任務，不使用呼叫端先前算出的清單，避免預覽到送出之間資料變動而
+    漏還原或還原過期項目；此時不得同時帶 ``project_ids``／``task_ids``。
 
     只恢復勾選的項目；沒勾的成員身分被移除、任務的建議指派被清空，
     各自依原事件寫稽核，最後寫一筆 ``user.active_changed`` 記下恢復與
@@ -551,6 +559,19 @@ def reactivate_user(
         item["project_id"] for item in preview["project_memberships"]
     }
     available_tasks = {item["task_id"] for item in preview["tasks"]}
+    if restore_all:
+        if project_ids or task_ids:
+            raise InvalidRestoreSelectionError(
+                ["restore_all 不得與 project_ids、task_ids 同時使用"]
+            )
+        project_ids = list(available_projects)
+        task_ids = list(available_tasks)
+    elif not actor.is_admin and preview["manager_project_count"] > 0:
+        # 人員管理者看不到逐項內容；不還原等於把這個人移出經理職位，
+        # 而移出經理只有 Admin 能做（裁定 2、9），所以只能全部還原。
+        raise InvalidRestoreSelectionError(
+            ["此人是專案經理，移出經理須由系統管理員處理"]
+        )
     errors = _selection_errors(
         project_ids, task_ids, available_projects, available_tasks
     )
@@ -558,11 +579,19 @@ def reactivate_user(
         raise InvalidRestoreSelectionError(sorted(set(errors)))
 
     # project_members 與本模組互相呼叫，函式內才匯入。
-    from app.services.project_members import remove_project_member
+    from app.services.project_members import (
+        lock_project,
+        remove_project_member,
+    )
 
     selected_projects = set(project_ids)
     removed_projects = available_projects - selected_projects
-    for project_id in sorted(removed_projects, key=str):
+    ordered_removed = sorted(removed_projects)
+    # 鎖順序與其他成員異動一致：先依 id 排序鎖專案列，再鎖成員列；
+    # 先鎖成員列再鎖專案會與單筆移出、經理轉移互相等待而死結。
+    for project_id in ordered_removed:
+        lock_project(session, project_id)
+    for project_id in ordered_removed:
         member = session.scalar(
             select(ProjectMember)
             .where(
@@ -572,8 +601,9 @@ def reactivate_user(
             .with_for_update()
         )
         if member is not None:
-            # 經理的交接已在停用／重新啟用前由 Admin 確認，這裡不再套
-            # 一般移出的經理保護（DOM-R67）。
+            # 走到這裡移出經理的只有 Admin（人員管理者對經理目標只能
+            # 全部還原，上面已擋）；Admin 在預覽看過清單才勾選，視同
+            # 已確認交接，所以不再套一般移出的經理保護與原因（DOM-R67）。
             remove_project_member(session, member, protect_manager=False)
 
     selected_tasks = set(task_ids)

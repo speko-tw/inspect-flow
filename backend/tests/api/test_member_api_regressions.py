@@ -63,6 +63,7 @@ def test_member_api_matches_frontend_contract_fixture(perm_world):
     assert sorted(replaced.json()) == fixture["member_write_response_keys"]
     listed = client.get(_members(perm_world))
     assert listed.status_code == 200
+    assert listed.json(), "名冊不可為空，否則逐列欄位檢查什麼都沒驗"
     assert all(
         sorted(row) == fixture["member_list_item_keys"]
         for row in listed.json()
@@ -77,9 +78,12 @@ def test_member_api_matches_frontend_contract_fixture(perm_world):
     assert error["code"] == expected["code"]
     assert error["fields"][0]["path"] == expected["path"]
     candidates = client.get(
-        f"/api/v1/projects/{perm_world.project.id}/member-candidates"
+        f"/api/v1/projects/{perm_world.project.id}/member-candidates",
+        params={"q": "st"},
     )
+    assert candidates.status_code == 200, candidates.text
     assert sorted(candidates.json()) == fixture["candidate_page_keys"]
+    assert candidates.json()["items"]
     assert all(
         sorted(item) == fixture["member_candidate_item_keys"]
         for item in candidates.json()["items"]
@@ -87,6 +91,8 @@ def test_member_api_matches_frontend_contract_fixture(perm_world):
     roles = client.get(
         f"/api/v1/projects/{perm_world.project.id}/assignable-roles"
     )
+    assert roles.status_code == 200, roles.text
+    assert roles.json()["items"]
     assert all(
         sorted(item) == fixture["assignable_role_item_keys"]
         for item in roles.json()["items"]
@@ -100,7 +106,9 @@ def test_roster_and_candidate_query_counts_do_not_grow(perm_world):
         f"/api/v1/projects/{perm_world.project.id}/member-candidates"
     )
     roster_before, rows_before = select_count(client, roster_url)
-    candidate_before, _ = select_count(client, candidates_url, limit=20)
+    candidate_before, _ = select_count(
+        client, candidates_url, limit=20, q="cand"
+    )
     for index in range(6):
         person = _new_person(perm_world, f"grow{index}")
         add = client.post(
@@ -111,7 +119,9 @@ def test_roster_and_candidate_query_counts_do_not_grow(perm_world):
     for index in range(6):
         _new_person(perm_world, f"cand{index}")
     roster_after, rows_after = select_count(client, roster_url)
-    candidate_after, _ = select_count(client, candidates_url, limit=20)
+    candidate_after, _ = select_count(
+        client, candidates_url, limit=20, q="cand"
+    )
     assert rows_after == rows_before + 6
     assert roster_after == roster_before
     assert candidate_after == candidate_before
@@ -127,7 +137,12 @@ def test_candidate_search_paging_and_cross_company_rules(perm_world):
 
     other_company = create_root_user_with_company(perm_world.db, "XCOMPANY")
     perm_world.db.commit()
+    # 操作者屬公司 A、被找的人屬另一家公司 B：證明候選不限公司。
     assert other_company.company_id is not None
+    assert perm_world.user("manager").company_id not in (
+        None,
+        other_company.company_id,
+    )
     found = client.get(url, params={"q": other_company.username[:6]})
     assert found.status_code == 200
     assert str(other_company.id) in {i["id"] for i in found.json()["items"]}
@@ -149,11 +164,15 @@ def test_candidate_search_paging_and_cross_company_rules(perm_world):
         if cursor is None:
             break
     assert len(seen) == len(set(seen)) == 25
-    # 關鍵字至少 2 字：一個字 422、兩個字可以；空白視為沒有關鍵字。
+    # 關鍵字必填且至少 2 字（去頭尾空白後）：沒給、空白、一個字都 422，
+    # 兩個字才可以（協調者決定，ADM-R34）。
+    assert client.get(url).status_code == 422
+    blank = client.get(url, params={"q": "   "})
+    assert blank.status_code == 422
+    assert blank.json()["error"]["fields"][0]["path"] == "/q"
     assert client.get(url, params={"q": "p"}).status_code == 422
     assert client.get(url, params={"q": " p "}).status_code == 422
     assert client.get(url, params={"q": "pa"}).status_code == 200
-    assert client.get(url, params={"q": "   "}).status_code == 200
     # 跨專案管理者找經理候選人：同樣關鍵字至少 2 字、一頁最多 20 筆。
     manager_candidates = perm_world.client("all_projects_mgr").get(
         "/api/v1/projects/manager-candidates", params={"q": "st"}
@@ -168,7 +187,10 @@ def test_candidate_search_paging_and_cross_company_rules(perm_world):
     )
     assert (
         perm_world.client("all_projects_mgr")
-        .get("/api/v1/projects/manager-candidates", params={"limit": 21})
+        .get(
+            "/api/v1/projects/manager-candidates",
+            params={"q": "st", "limit": 21},
+        )
         .status_code
         == 422
     )
@@ -189,6 +211,22 @@ def test_batch_roles_cap_and_inactive_member_roll_back_the_whole_batch(
         },
     )
     assert too_many.status_code == 422
+    # 被擋的原因必須是批次上限（指到 /items、field.too_long、附限額訊息），
+    # 不能是別的 422 湊巧通過。
+    error = too_many.json()["error"]
+    assert error["fields"] == [{"path": "/items", "code": "field.too_long"}]
+    assert error["details"] == ["一次最多選取 200 筆，請減少數量後再試。"]
+    # 剛好 200 筆不被上限擋下（之後因成員不存在才失敗，但不是上限錯誤）。
+    at_cap = manager.post(
+        url,
+        json={
+            "items": [
+                {"user_id": str(uuid4()), "role_id": "viewer"}
+                for _ in range(200)
+            ]
+        },
+    )
+    assert at_cap.json()["error"].get("fields") != error["fields"]
     viewer = perm_world.user("viewer")
     inspector = perm_world.user("inspector")
     inspector.is_active = False
@@ -336,6 +374,7 @@ def test_denied_manager_removals_are_audited_even_without_a_role(perm_world):
         str(other.id),
         str(me.id),
     }
+    assert protected
     assert all(event.after["role"] is None for event in protected)
 
 
@@ -533,3 +572,75 @@ def test_people_manager_restore_none_removes_memberships(perm_world):
         )
         is None
     )
+
+
+def test_people_manager_cannot_restore_none_for_a_project_manager(perm_world):
+    """人員管理者對經理目標選「全部不還原」會移出經理，只有 Admin 能做
+    （裁定 2、9）：回 422 且不動任何資料，也不啟用帳號。
+    """
+    manager = perm_world.user("manager")
+    manager.is_active = False
+    perm_world.db.commit()
+    refused = perm_world.client("people_mgr").post(
+        f"/api/v1/users/{manager.id}:reactivate",
+        json={"restore": {"project_ids": [], "task_ids": []}},
+    )
+    assert refused.status_code == 422, refused.text
+    assert "此人是專案經理，移出經理須由系統管理員處理" in refused.text
+    perm_world.db.expire_all()
+    assert perm_world.db.get(type(manager), manager.id).is_active is False
+    kept = perm_world.db.scalar(
+        select(ProjectMember).where(ProjectMember.user_id == manager.id)
+    )
+    assert kept is not None and kept.role == "manager"
+    # Admin 仍可選擇不還原（移出經理由 Admin 負責）。
+    assert (
+        perm_world.client("admin")
+        .post(
+            f"/api/v1/users/{manager.id}:reactivate",
+            json={"restore": {"project_ids": [], "task_ids": []}},
+        )
+        .status_code
+        == 200
+    )
+
+
+def test_restore_all_cannot_be_mixed_with_picked_ids(perm_world):
+    viewer = perm_world.user("viewer")
+    viewer.is_active = False
+    perm_world.db.commit()
+    mixed = perm_world.client("admin").post(
+        f"/api/v1/users/{viewer.id}:reactivate",
+        json={
+            "restore": {
+                "project_ids": [str(perm_world.project.id)],
+                "task_ids": [],
+                "restore_all": True,
+            }
+        },
+    )
+    assert mixed.status_code == 422, mixed.text
+
+
+def test_manager_change_reason_errors_are_distinct(perm_world):
+    """原因沒填回 ``field.required``，過長回 ``field.too_long``，兩者都
+    指向 ``/reason``（Admin 降級經理，裁定 2）。
+    """
+    admin = perm_world.client("admin")
+    url = (
+        f"/api/v1/projects/{perm_world.project.id}/members/"
+        f"{perm_world.user('manager').id}/roles"
+    )
+    missing = admin.put(url, json={"role_id": "engineer"})
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["error"]["fields"][0] == {
+        "path": "/reason",
+        "code": "field.required",
+    }
+    too_long = admin.put(
+        url, json={"role_id": "engineer", "reason": "長" * 501}
+    )
+    assert too_long.status_code == 422, too_long.text
+    field = too_long.json()["error"]["fields"][0]
+    assert field["path"].endswith("/reason")
+    assert field["code"] == "field.too_long"

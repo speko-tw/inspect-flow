@@ -273,6 +273,11 @@ class TestReadOnly:
             calculate_effective_access(
                 session, user_id=user.id, project_id=project.id
             )
+        # 先確認真的有讀取（否則空清單會讓下面的 all() 空轉通過）。
+        assert any(
+            statement.lstrip().upper().startswith("SELECT")
+            for statement in statements
+        )
         assert all(
             not statement.lstrip()
             .upper()

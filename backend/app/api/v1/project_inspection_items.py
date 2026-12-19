@@ -36,8 +36,9 @@ from app.services.project_templates import (
 )
 
 router = APIRouter(prefix="/projects", tags=["project-inspection-items"])
-# TPL-R09：專案內直接存為範本須同時是該專案的成員（讀得到查核項目）
-# 且持有範本管理權；範本管理權本身不讀專案內容（DOM-R60）。
+# TPL-R09（協調者判斷，待負責人確認）：專案內直接存為範本須同時是該
+# 專案的成員（讀得到查核項目）且持有範本管理權；範本管理權本身不讀
+# 專案內容（DOM-R60）。
 _TEMPLATE_WRITE = Depends(
     require_project_permission_and_template_management(
         "project_inspection_item.read"

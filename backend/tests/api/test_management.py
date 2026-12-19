@@ -21,6 +21,8 @@ from app.models import (
     AuditLog,
     AuthSession,
     Company,
+    InspectionPlan,
+    InspectionTask,
     LoginCounter,
     LoginFailure,
     Project,
@@ -1585,6 +1587,8 @@ def test_reactivation_preview_and_choice_api(admin_client, db_session):
     assert preview.status_code == 200
     assert "permission_codes" not in preview.json()
     assert preview.json()["project_memberships"] == []
+    # 預覽是唯讀的：重新讀取資料庫後仍是停用（不靠舊的記憶體物件）。
+    db_session.refresh(user)
     assert user.is_active is False
 
     direct_enable = client.put(
@@ -1856,8 +1860,32 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
             )
         )
         people.append(person)
+    plan = InspectionPlan(
+        project_id=project.id,
+        name="批次啟用計畫",
+        created_by=admin.id,
+        updated_by=admin.id,
+    )
+    db_session.add(plan)
+    db_session.flush()
+    # 兩人各有一個已派出、未完成、建議指派指向自己的任務（DOM-R67）。
+    tasks = []
+    for index, person in enumerate(people):
+        task = InspectionTask(
+            project_id=project.id,
+            plan_id=plan.id,
+            name=f"批次任務{index}",
+            status="PENDING",
+            assignee_id=person.id,
+            dispatched_at=datetime.now(UTC),
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+        db_session.add(task)
+        tasks.append(task)
     db_session.commit()
     ids = [str(person.id) for person in people]
+    task_ids = [str(task.id) for task in tasks]
 
     def body(first, second):
         return {
@@ -1872,11 +1900,26 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
     bad = client.post(
         "/api/v1/users:batch-active-status",
         json=body(
-            {"project_ids": [str(project.id)], "task_ids": []},
+            {"project_ids": [str(project.id)], "task_ids": [task_ids[0]]},
             {"project_ids": [str(uuid4())], "task_ids": []},
         ),
     )
     assert bad.status_code == 422, bad.text
+    db_session.expire_all()
+    assert all(not person.is_active for person in people)
+    # 任務也要原樣不動：失敗的整批沒有清掉任何建議指派。
+    assert [task.assignee_id for task in tasks] == [
+        person.id for person in people
+    ]
+    # 勾選別人的任務（不在這個人的預覽內）同樣整批 422。
+    foreign = client.post(
+        "/api/v1/users:batch-active-status",
+        json=body(
+            {"project_ids": [], "task_ids": [task_ids[1]]},
+            {"project_ids": [], "task_ids": []},
+        ),
+    )
+    assert foreign.status_code == 422, foreign.text
     db_session.expire_all()
     assert all(not person.is_active for person in people)
     assert (
@@ -1890,7 +1933,7 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
     ok = client.post(
         "/api/v1/users:batch-active-status",
         json=body(
-            {"project_ids": [str(project.id)], "task_ids": []},
+            {"project_ids": [str(project.id)], "task_ids": [task_ids[0]]},
             {"project_ids": [], "task_ids": []},
         ),
     )
@@ -1905,3 +1948,6 @@ def test_batch_reactivation_keeps_each_persons_choices_atomic(
     }
     # 第一位勾選保留成員身分，第二位沒勾所以被移出。
     assert remaining == {people[0].id}
+    # 任務也逐人套用：第一位勾選保留建議指派，第二位沒勾所以被清空。
+    assert tasks[0].assignee_id == people[0].id
+    assert tasks[1].assignee_id is None

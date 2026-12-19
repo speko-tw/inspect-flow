@@ -391,7 +391,8 @@ def test_manager_transfer_errors_change_nothing(perm_world):
 def test_member_candidates_expose_only_roster_fields(perm_world):
     client = perm_world.client("manager")
     response = client.get(
-        f"/api/v1/projects/{perm_world.project.id}/member-candidates"
+        f"/api/v1/projects/{perm_world.project.id}/member-candidates",
+        params={"q": "st"},
     )
     assert response.status_code == 200
     items = response.json()["items"]
@@ -426,9 +427,11 @@ def test_manager_candidates_for_creating_projects(perm_world):
     assert ok.status_code == 200
     assert [item["username"] for item in ok.json()["items"]] == ["stranger"]
     for who in ("manager", "people_mgr", "template_mgr", "stranger"):
-        assert perm_world.client(who).get(path).status_code == 403
-    admin = perm_world.client("admin").get(path)
+        denied = perm_world.client(who).get(path, params={"q": "st"})
+        assert denied.status_code == 403
+    admin = perm_world.client("admin").get(path, params={"q": "st"})
     assert admin.status_code == 200
+    assert admin.json()["items"]
     assert all(item["username"] != "admin" for item in admin.json()["items"])
 
 

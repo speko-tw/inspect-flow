@@ -50,12 +50,16 @@ ENGINEER_UP = INSPECTOR_UP - {"inspector"}
 MANAGER_UP = ENGINEER_UP - {"engineer"}
 
 
+PASSED_STATUSES = frozenset({200, 201, 204, 409, 422})
+
+
 def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
     """``passing`` 內的人不得是 403；其餘一律 403。
 
     放行者的 GET 必須是 200（不只是「不是 403」），避免拿 404 或 500
-    蒙混；寫入請求的放行者以不是 403／401／5xx 判定，因為測試用的本文
-    常刻意不合法（授權先於驗證，422 代表通過授權）。
+    蒙混；寫入請求的放行者必須落在明確的允許集合（成功、衝突或 422，
+    因為測試用的本文常刻意不合法，授權先於驗證，422 代表通過授權），
+    排除 404／405。
     """
     for name in EVERYONE:
         response = getattr(world.client(name), method)(path, **kwargs)
@@ -68,6 +72,15 @@ def _check(world: PermissionWorld, method: str, path: str, passing, **kwargs):
             )
             assert response.status_code != 401, (name, method, path)
             assert response.status_code < 500, (name, method, path)
+            # 授權已通過時只可能是成功或業務／驗證拒絕；404／405 代表
+            # 路由或資源根本沒打到，不能當作「已放行」。
+            assert response.status_code in PASSED_STATUSES, (
+                name,
+                method,
+                path,
+                response.status_code,
+                response.text,
+            )
             if method == "get":
                 assert response.status_code == 200, (
                     name,
@@ -312,21 +325,22 @@ def test_member_management_needs_manager_or_admin(perm_world):
     project_id = perm_world.project.id
     stranger = perm_world.user("stranger")
     base = f"/api/v1/projects/{project_id}"
-    _check(perm_world, "get", f"{base}/member-candidates", MANAGER_UP)
+    _check(perm_world, "get", f"{base}/member-candidates?q=st", MANAGER_UP)
     _check(perm_world, "get", f"{base}/assignable-roles", MANAGER_UP)
     _check(
         perm_world,
         "post",
         f"{base}/members",
         MANAGER_UP,
-        json={"user_id": str(uuid4()), "role_id": "viewer"},
+        # 對象存在但角色不合法：授權通過後穩定回 422，不會因資源不存在
+        # 回 404 而被誤認為已放行。
+        json={"user_id": str(stranger.id), "role_id": "bogus"},
     )
     _check(
         perm_world,
         "put",
         f"{base}/members/{perm_world.user('viewer').id}/roles",
-        MANAGER_UP - {"manager2", "cross_and_manager", "manager"}
-        | {"admin", "manager", "manager2", "cross_and_manager"},
+        MANAGER_UP | {"admin", "manager", "manager2", "cross_and_manager"},
         json={"role_id": "bogus"},
     )
     _check(
@@ -755,7 +769,7 @@ def test_management_rights_and_role_are_a_union_not_a_replacement(perm_world):
     assert client.get(f"/api/v1/projects/{project_id}").status_code == 200
     assert (
         client.get(
-            f"/api/v1/projects/{project_id}/member-candidates"
+            f"/api/v1/projects/{project_id}/member-candidates?q=st"
         ).status_code
         == 200
     )

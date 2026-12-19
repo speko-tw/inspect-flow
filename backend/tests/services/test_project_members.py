@@ -256,6 +256,31 @@ class TestRemove:
         assert _field(events[0].before, "role") == "inspector"
         assert events[0].after is None
 
+    def test_non_admin_cannot_remove_themselves(self, session, world):
+        """非 Admin 把自己移出專案一律拒絕（與改自己的角色同一規則），
+        成員列保留，並以獨立交易留一筆拒絕稽核。
+        """
+        project, people = world
+        member = add_project_member(
+            session,
+            project_id=project.id,
+            user_id=people["viewer"].id,
+            role="viewer",
+        )
+        session.commit()
+        member_id = member.id
+        with pytest.raises(SelfRoleChangeError):
+            remove_project_member(
+                session, member, actor_user_id=people["viewer"].id
+            )
+        session.rollback()
+        assert session.get(ProjectMember, member_id) is not None
+        denied = _audit(session, "project_member.assignment_denied", member_id)
+        assert [_field(e.after, "reason") for e in denied] == [
+            "self_role_change"
+        ]
+        assert _audit(session, "project_member.removed", member_id) == []
+
     def test_manager_removal_is_admin_only_with_reason_and_a_successor(
         self, session, operator, world
     ):
@@ -345,8 +370,17 @@ class TestTransfer:
             "same": (people["boss"].id, people["boss"].id),
             "target_not_member": (people["boss"].id, people["other"].id),
             "source_not_manager": (people["target"].id, people["boss"].id),
-            "target_manager": (people["boss"].id, people["boss"].id),
+            # 接任者本來就是另一位經理（不是交棒者本人）。
+            "target_manager": (people["boss"].id, people["other"].id),
         }[case]
+        if case == "target_manager":
+            add_project_member(
+                session,
+                project_id=project.id,
+                user_id=people["other"].id,
+                role="manager",
+            )
+            session.commit()
         with pytest.raises(ManagerTransferInvalidError):
             transfer_project_manager(
                 session,

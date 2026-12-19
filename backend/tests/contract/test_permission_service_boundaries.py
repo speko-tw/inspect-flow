@@ -125,26 +125,89 @@ def test_no_module_permission_decisions_remain() -> None:
     assert not registered & LEGACY_MODULE_CODES
 
 
+# 固定角色矩陣與判斷函式：只有權限服務自己可以讀（DOM-R69）。
+MATRIX_NAMES = {
+    "role_permission_codes",
+    "role_at_least",
+    "role_has_permission",
+    "ROLE_RANK",
+    "is_valid_role",
+}
+
+
+def _matrix_uses(tree: ast.AST) -> set[str]:
+    """回傳語法樹內碰到矩陣名稱的方式：匯入、模組屬性存取或別名。"""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module in {"app.project_roles", "app"}:
+                for alias in node.names:
+                    if alias.name in MATRIX_NAMES:
+                        found.add(f"from-import {alias.name}")
+                    if alias.name == "project_roles":
+                        # from app import project_roles：之後以屬性存取，
+                        # 由下面的 Attribute 分支抓。
+                        found.add("module project_roles")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "app.project_roles":
+                    found.add("module project_roles")
+        elif isinstance(node, ast.Attribute) and node.attr in MATRIX_NAMES:
+            found.add(f"attribute {node.attr}")
+    # 只有匯入模組本身、沒有碰矩陣名稱不算違規。
+    if not any(
+        item.startswith(("from-import", "attribute")) for item in found
+    ):
+        return set()
+    return found
+
+
 def test_only_the_single_entry_reads_the_role_matrix() -> None:
     """授權決策必須走 ``calculate_effective_access``：固定角色矩陣
-    （``role_permission_codes``、``role_at_least``）只有權限服務自己
-    讀取，端點與其他服務不得各自重算授權（DOM-R69）。
+    （``role_permission_codes``、``role_at_least``、``ROLE_RANK``、
+    ``is_valid_role`` 等）只有權限服務自己讀取，端點與其他服務不得各自
+    重算授權（DOM-R69）。掃的是語法樹（匯入、別名與屬性存取），不是
+    字串比對。
     """
     offenders: list[str] = []
     for path, relative in _python_files():
         if relative in MATRIX_READERS:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == (
-                "app.project_roles"
-            ):
-                names = {alias.name for alias in node.names}
-                banned = names & {
-                    "role_permission_codes",
-                    "role_at_least",
-                    "role_has_permission",
-                }
-                if banned:
-                    offenders.append(f"{relative}: {sorted(banned)}")
+        used = _matrix_uses(tree)
+        if used:
+            offenders.append(f"{relative}: {sorted(used)}")
     assert offenders == []
+
+
+def test_project_permission_guards_go_through_the_single_entry() -> None:
+    """正向確認：``app/auth/access.py`` 的 ``require_project_permission*``
+    守衛要嘛直接呼叫 ``calculate_effective_access``，要嘛組合另一個
+    同系列守衛，沒有第三條路（避免守衛被改成自己讀矩陣或放行）。
+    """
+    tree = ast.parse((APP / "auth/access.py").read_text(encoding="utf-8"))
+    guards = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name.startswith("require_project_permission")
+        or isinstance(node, ast.FunctionDef)
+        and node.name == "require_named_project_permission"
+    }
+    assert "require_project_permission" in guards
+    assert "require_named_project_permission" in guards
+
+    def called_names(fn: ast.FunctionDef) -> set[str]:
+        return {
+            call.func.id
+            for call in ast.walk(fn)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+        }
+
+    for name, fn in guards.items():
+        calls = called_names(fn)
+        composes = any(
+            other.startswith(("require_project_permission", "require_named_"))
+            for other in calls
+        )
+        assert "calculate_effective_access" in calls or composes, name

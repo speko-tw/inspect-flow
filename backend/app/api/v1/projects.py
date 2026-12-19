@@ -41,6 +41,7 @@ from app.services.project_members import (
     LastProjectManagerError,
     ManagerAlreadyAssignedError,
     ManagerChangeReasonRequiredError,
+    ManagerChangeReasonTooLongError,
     ManagerProtectedError,
     ManagerTransferInvalidError,
     ProjectMemberError,
@@ -221,7 +222,7 @@ class SetProjectMemberRoleRequest(BaseModel):
     """``reason`` 只有 Admin 降級專案經理時必填（裁定 2），其餘忽略。"""
 
     role_id: str
-    reason: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class BatchProjectMemberRoleItem(BaseModel):
@@ -305,7 +306,7 @@ class ManagerTransferRequest(BaseModel):
     # 原經理退出專案（裁定 2）；為真時忽略 previous_manager_role。
     leave_project: bool = False
     # Admin 代為轉移（交棒者不是本人）時必填（裁定 2）。
-    reason: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class ManagerTransferResponse(BaseModel):
@@ -482,11 +483,19 @@ _CANDIDATE_PAGE_SIZE = 20
 _CANDIDATE_MIN_QUERY = 2
 
 
-def _candidate_keyword(q: str | None) -> str | None:
-    """去頭尾空白後回傳關鍵字；有填但不足 2 字回 422 指到 ``/q``。"""
+def _candidate_keyword(q: str | None) -> str:
+    """去頭尾空白後回傳關鍵字；沒給或不足 2 字回 422 指到 ``/q``。
+
+    候選清單一定要搜尋，不提供「列出全部人員」的用法（intents 07、
+    ADM-R34；協調者決定採必填）。
+    """
     keyword = (q or "").strip()
     if not keyword:
-        return None
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/q", "code": FieldErrorCode.REQUIRED.value}],
+        )
     if len(keyword) < _CANDIDATE_MIN_QUERY:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -509,13 +518,18 @@ def _member_error(exc: ProjectMemberError) -> APIError:
     if isinstance(exc, LastProjectManagerError):
         return APIError(ErrorCode.PROJECT_LAST_MANAGER, 422)
     if isinstance(exc, ManagerChangeReasonRequiredError):
+        too_long = isinstance(exc, ManagerChangeReasonTooLongError)
         return APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
             fields=[
                 {
                     "path": "/reason",
-                    "code": FieldErrorCode.REQUIRED.value,
+                    "code": (
+                        FieldErrorCode.TOO_LONG
+                        if too_long
+                        else FieldErrorCode.REQUIRED
+                    ).value,
                 }
             ],
         )
@@ -548,7 +562,7 @@ def list_projects(
     cursor: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db, scope="function"),  # noqa
-    _user: User = Depends(require_all_projects_management, scope="function"),  # noqa
+    _user: User = _ALL_PROJECTS_ACCESS,
 ) -> ProjectListResponse:
     """分頁列出跨專案基本欄位，不附帶專案詳情或修改權限。
 
@@ -613,13 +627,12 @@ def list_manager_candidates(
         User.deleted_at.is_(None),
     ]
     keyword = _candidate_keyword(q)
-    if keyword:
-        filters.append(
-            or_(
-                ilike_contains(User.username, keyword),
-                ilike_contains(User.name_zh, keyword),
-            )
+    filters.append(
+        or_(
+            ilike_contains(User.username, keyword),
+            ilike_contains(User.name_zh, keyword),
         )
+    )
     result = page_by_text_key(
         db,
         User,
@@ -833,13 +846,12 @@ def list_member_candidates(
         ),
     ]
     keyword = _candidate_keyword(q)
-    if keyword:
-        filters.append(
-            or_(
-                ilike_contains(User.username, keyword),
-                ilike_contains(User.name_zh, keyword),
-            )
+    filters.append(
+        or_(
+            ilike_contains(User.username, keyword),
+            ilike_contains(User.name_zh, keyword),
         )
+    )
     result = page_by_text_key(
         db,
         User,

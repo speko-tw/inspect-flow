@@ -95,6 +95,10 @@ class ManagerChangeReasonRequiredError(ProjectMemberError):
     """Admin 移出或降級經理必須填原因（裁定 2）。"""
 
 
+class ManagerChangeReasonTooLongError(ManagerChangeReasonRequiredError):
+    """原因超過上限；與「沒填」分開回報，欄位錯誤碼才對得上。"""
+
+
 def check_role(role: object) -> str:
     """回傳合法的固定角色鍵，否則丟 :class:`InvalidProjectRoleError`。"""
     if not isinstance(role, str) or role not in ROLE_KEYS:
@@ -105,8 +109,10 @@ def check_role(role: object) -> str:
 def _lock_project(session: Session, project_id: uuid.UUID) -> None:
     """鎖專案列，序列化同一專案的角色異動與最後經理檢查。
 
-    鎖順序固定是「先專案列、再成員列」：單筆、批次與經理轉移都照這個
-    順序，不同請求才不會互相等待而死結。
+    鎖順序固定是「先專案列、再成員列」：單筆、批次、經理轉移與帳號
+    重新啟用（``reactivate_user`` 依專案 id 排序先鎖專案）都照這個
+    順序，不同請求才不會互相等待而死結。對外名稱 ``lock_project`` 給
+    其他 Service 共用同一把鎖，避免各自實作出不同的鎖方式。
     """
     found = session.scalar(
         select(Project.id).where(Project.id == project_id).with_for_update()
@@ -186,9 +192,11 @@ def _record_denied(
 def _clean_reason(reason: str | None) -> str:
     """Admin 異動經理的原因：去頭尾空白後必須有內容且不超過上限。"""
     cleaned = (reason or "").strip()
-    if not cleaned or len(cleaned) > _MAX_REASON_LENGTH:
-        raise ManagerChangeReasonRequiredError(
-            "A reason of 1-500 characters is required"
+    if not cleaned:
+        raise ManagerChangeReasonRequiredError("A reason is required")
+    if len(cleaned) > _MAX_REASON_LENGTH:
+        raise ManagerChangeReasonTooLongError(
+            f"A reason may be at most {_MAX_REASON_LENGTH} characters"
         )
     return cleaned
 
@@ -597,6 +605,8 @@ def assign_project_manager(
     return member
 
 
+# 公開別名：其他 Service（如帳號重新啟用）需要同一把專案鎖，且不該
+# 依賴底線開頭的私有名稱（DOM-R70 鎖順序）。
 lock_project = _lock_project
 
 __all__ = [
@@ -609,6 +619,7 @@ __all__ = [
     "ManagerTransferInvalidError",
     "ProjectMemberError",
     "ManagerChangeReasonRequiredError",
+    "ManagerChangeReasonTooLongError",
     "SelfCreatedAccountAssignmentError",
     "SelfManagerAssignmentError",
     "SelfRoleChangeError",

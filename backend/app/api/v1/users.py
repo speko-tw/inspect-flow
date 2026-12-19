@@ -290,8 +290,9 @@ class RestoreSelection(BaseModel):
     task_ids: list[UUID] = Field(
         default_factory=list, max_length=MAX_BATCH_ITEMS
     )
-    # 全部還原；人員管理者只看得到數量，不能逐項勾選，只能全部還原或
-    # 全部不還原（Admin 兩種方式都可以）。
+    # 全部還原（DOM-R67、DOM-AC108）：人員管理者只看得到數量、不能逐項
+    # 勾選，只能全部還原或全部不還原（對經理則只能全部還原）；Admin 兩種
+    # 方式都可以，但不得同時給 restore_all 與逐項識別碼。
     restore_all: bool = False
 
 
@@ -420,33 +421,31 @@ def _ensure_reactivation_allowed(actor: User, target: User) -> None:
 
 
 def _resolve_restore(
-    db: Session, actor: User, target: User, selection: RestoreSelection
-) -> dict[str, list[UUID]]:
-    """把請求的還原選擇轉成要恢復的專案與任務識別碼。
+    actor: User, selection: RestoreSelection
+) -> dict[str, Any]:
+    """把請求的還原選擇轉成 Service 參數。
 
-    Admin 可逐項勾選或全部還原；人員管理者看不到專案與任務名稱，只能
-    「全部還原」或「全部不還原」，帶任何識別碼回 422。
+    Admin 可逐項勾選或全部還原，但不得兩者同時給；人員管理者看不到
+    專案與任務名稱，只能「全部還原」或「全部不還原」，帶任何識別碼回
+    422。「全部還原」交給 Service 在鎖定目標後展開，這裡不先算清單。
     """
-    if actor.is_admin:
-        if not selection.restore_all:
-            return {
-                "project_ids": selection.project_ids,
-                "task_ids": selection.task_ids,
-            }
-    elif selection.project_ids or selection.task_ids:
+    has_ids = bool(selection.project_ids or selection.task_ids)
+    if selection.restore_all and has_ids:
+        raise APIError(
+            ErrorCode.USER_RESTORE_SELECTION_INVALID,
+            422,
+            details=["全部還原與逐項勾選不能同時使用。"],
+        )
+    if not actor.is_admin and has_ids:
         raise APIError(
             ErrorCode.USER_RESTORE_SELECTION_INVALID,
             422,
             details=["人員管理者只能選擇全部還原或全部不還原。"],
         )
-    if not selection.restore_all:
-        return {"project_ids": [], "task_ids": []}
-    full = reactivation_preview(db, target)
     return {
-        "project_ids": [
-            item["project_id"] for item in full["project_memberships"]
-        ],
-        "task_ids": [item["task_id"] for item in full["tasks"]],
+        "project_ids": selection.project_ids,
+        "task_ids": selection.task_ids,
+        "restore_all": selection.restore_all,
     }
 
 
@@ -1013,9 +1012,7 @@ def batch_change_active_status(
                 reactivate_user(
                     db,
                     user_id=user.id,
-                    **_resolve_restore(
-                        db, actor, user, restore_by_user[user.id]
-                    ),
+                    **_resolve_restore(actor, restore_by_user[user.id]),
                 )
                 for user in targets
             ]
@@ -1104,7 +1101,7 @@ def restore_user(
             lambda: reactivate_user(
                 db,
                 user_id=user_id,
-                **_resolve_restore(db, actor, target, body.restore),
+                **_resolve_restore(actor, body.restore),
             ),
             error_mapper=management_api_error,
         )
