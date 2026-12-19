@@ -11,6 +11,7 @@ import {
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
+import { flushEffects } from '../testing/focus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser } from '../auth/api'
@@ -688,6 +689,7 @@ describe('UsersPage 帳號詳情', () => {
     })
     renderUsers({ detailUserId: 'user-1' })
     const first = await screen.findByRole('alert')
+    await flushEffects()
     expect(first).not.toHaveFocus()
 
     fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
