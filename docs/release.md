@@ -155,6 +155,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
   }
   ```
 
+- **筆數取決於部署端資料時**：`expected_rows` 只能填固定整數，預期筆數若等於升級前某表的列數（例如依既有公司回填），不得硬填數字。此時只在 `reason` 寫明核對方式（`expected_rows` 維持預設 0 僅是佔位），並在該版 Release Notes 的升級步驟寫出升級前要取得的數字與查詢方式；部署端依 Release Notes 載明的升級前查詢值核對，不以 `expected_rows` 判定；這是 PDP-R16、PDP-AC12 的例外。
 - `tables`、`alembic`、`compose` 只比較「前一版 tag 與本版」；跨多版升級時，部署端要依序讀每個中間版本的 `release.json`。
 
 ### Alembic migration 撰寫說明

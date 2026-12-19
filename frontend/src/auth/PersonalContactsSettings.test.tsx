@@ -297,3 +297,25 @@ function ContactsGuardHost() {
     </Routes>
   )
 }
+
+it('讀取失敗時按鈕叫「重新載入」，按下後重讀並恢復表單', async () => {
+  let failing = true
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) =>
+    failing
+      ? Promise.reject(new TypeError('network'))
+      : responseFor(input, init),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  render(
+    <DataMemoryRouter>
+      <CurrentUserProvider value={{ user, clear: vi.fn() }}>
+        <PersonalContactsSettings onDirtyChange={onDirtyChange} />
+      </CurrentUserProvider>
+    </DataMemoryRouter>,
+  )
+  expect(await screen.findByText(/聯絡方式載入失敗/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /重試/ })).toBeNull()
+  failing = false
+  fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
+})

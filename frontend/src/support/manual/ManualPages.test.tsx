@@ -87,7 +87,7 @@ describe('SUP-AC18：手冊首頁', () => {
       .getByRole('heading', { name: '依身分開始' })
       .closest('section')!
     expect(
-      within(start).getByRole('link', { name: /認識系統與六個常用詞/ }),
+      within(start).getByRole('link', { name: /認識系統與常用詞/ }),
     ).toHaveAttribute('href', '/support/manual/basics-overview')
     expect(
       within(start).getByRole('link', { name: /現場人員入門/ }),

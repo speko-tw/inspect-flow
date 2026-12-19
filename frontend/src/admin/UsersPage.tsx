@@ -1536,16 +1536,13 @@ export default function UsersPage({
                                         ? `self-batch-${user.id}`
                                         : undefined
                                     }
+                                    title={
+                                      user.id === currentUser.id
+                                        ? '不能批次停用自己的帳號。'
+                                        : undefined
+                                    }
                                   />
                                 </label>
-                                {user.id === currentUser.id && (
-                                  <p
-                                    className="field-hint"
-                                    id={`self-batch-${user.id}`}
-                                  >
-                                    不能批次停用自己的帳號。
-                                  </p>
-                                )}
                               </>
                             )}
                           </td>
@@ -1564,6 +1561,16 @@ export default function UsersPage({
                                 {user.name_zh || user.username}
                               </Link>
                             )}
+                            {/* 說明放在姓名欄：選取欄維持窄寬，不被長句撐開。 */}
+                            {!user.deleted_at &&
+                              user.id === currentUser.id && (
+                                <p
+                                  className="field-hint"
+                                  id={`self-batch-${user.id}`}
+                                >
+                                  不能批次停用自己的帳號。
+                                </p>
+                              )}
                           </th>
                           <td data-label="帳號">
                             {user.deleted_at ? '—' : user.username}

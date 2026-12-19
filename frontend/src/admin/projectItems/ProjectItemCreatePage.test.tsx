@@ -145,7 +145,7 @@ function fillMinimum(name = '給水管試壓') {
 }
 
 function submit() {
-  fireEvent.click(screen.getByRole('button', { name: /建立查核項目/ }))
+  fireEvent.click(screen.getByRole('button', { name: /新增查核項目/ }))
 }
 
 function failWith(
@@ -517,7 +517,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(screen.getByLabelText('照片至少 第 1 項')).toHaveValue(3)
     expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: /建立查核項目（1 個項次）/ }),
+      screen.getByRole('button', { name: /新增查核項目（1 個項次）/ }),
     ).toBeVisible()
   })
 
@@ -817,8 +817,8 @@ describe('ProjectItemCreatePage 表格建立', () => {
     }).parentElement
     expect(
       Array.from(actions?.children ?? []).map((node) => node.textContent),
-    ).toEqual(['返回專案查核項目', '暫時保存', '建立查核項目（0 個項次）'])
-    expect(screen.getByRole('button', { name: /建立查核項目/ })).toHaveClass(
+    ).toEqual(['返回專案查核項目', '暫時保存', '新增查核項目（0 個項次）'])
+    expect(screen.getByRole('button', { name: /新增查核項目/ })).toHaveClass(
       'btn-primary',
     )
   })
