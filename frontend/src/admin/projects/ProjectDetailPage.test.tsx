@@ -851,7 +851,7 @@ describe('治理確認不可沿用（#1081）', () => {
     ).not.toHaveAttribute('aria-invalid', 'true')
     fireEvent.click(confirmation)
     expect(confirmation).not.toHaveAttribute('aria-invalid')
-    expect(screen.queryByText('請確認要指派專案經理角色.')).toBeNull()
+    expect(screen.queryByText('請確認要指派專案經理角色。')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '加入成員' }))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(JSON.parse(calls[0].body)).toEqual({

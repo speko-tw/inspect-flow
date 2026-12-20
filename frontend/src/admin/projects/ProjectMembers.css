@@ -251,3 +251,10 @@
 .member-manager-transfer button {
   min-height: 44px;
 }
+
+@media (min-width: 601px) {
+  .member-manager-transfer > button {
+    justify-self: start;
+    width: fit-content;
+  }
+}
