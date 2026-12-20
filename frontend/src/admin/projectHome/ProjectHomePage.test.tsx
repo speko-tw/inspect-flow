@@ -304,9 +304,7 @@ describe('project home', () => {
     expect(
       screen.queryByRole('link', { name: `前往${label}` }),
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: '成員' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
   })
 
   it.each([
@@ -642,9 +640,7 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(
-      screen.queryByRole('link', { name: '成員' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '查核項目' })).toBeVisible()
     expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
     expect(

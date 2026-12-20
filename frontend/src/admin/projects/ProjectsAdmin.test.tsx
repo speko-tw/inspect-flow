@@ -299,6 +299,20 @@ function projectFetch({
 } = {}) {
   const projectRows = projects.map((row) => ({ ...row }))
   const memberRows = members.map((row) => ({ ...row }))
+  if (office) {
+    memberRows.push({
+      id: 'membership-office-id',
+      user_id: officeUser.id,
+      username: officeUser.username,
+      role_id: 'manager',
+      role_name: '專案經理',
+      name_zh: officeUser.name_zh,
+      company_id: 'company-1',
+      company_name: '示範公司',
+      is_active: true,
+      is_effectively_active: true,
+    })
+  }
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -315,7 +329,7 @@ function projectFetch({
         )
       }
       const parsed = new URL(url, 'http://testserver')
-      // 與後端相同：內業不能讀全域 /users、/roles、/projects（#481）。
+      // 與後端相同：專案經理不能讀全域 /users、/roles、/projects（#481）。
       if (
         office &&
         method === 'GET' &&
@@ -2847,10 +2861,12 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。',
+      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
+        '適合現場人員，拍照、填寫查核結果。',
     )
     expect(screen.getByLabelText('審核者')).toHaveAccessibleDescription(
-      '規劃查核項目與分區、派出任務。',
+      '規劃查核項目與分區、派出任務。 可執行查核 ' +
+        '適合內業人員，規劃、派任務、產生報告。',
     )
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
   })
@@ -3026,7 +3042,11 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    fireEvent.click(
+      screen.getByRole('link', {
+        name: /^修改「鄧安娜（anna\.deng）」的角色$/,
+      }),
+    )
     // 獨立畫面：清單與加入表單不在同一畫面。
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: /修改「/ })).toHaveFocus(),
@@ -3089,7 +3109,11 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /^將「鄧安娜（anna\.deng）」移出專案$/,
+      }),
+    )
     const confirm = screen.getByRole('group', { name: '移出確認' })
     fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
     expect(
@@ -3501,7 +3525,8 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(1)
     // 角色說明由後端的白話描述提供，不顯示代碼（#449）。
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。',
+      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
+        '適合現場人員，拍照、填寫查核結果。',
     )
   })
 
@@ -3597,9 +3622,17 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    const editLink = screen.getByRole('link', {
+      name: '修改「鄧安娜（anna.deng）」的角色',
+    })
+    await waitFor(() =>
+      expect(editLink).not.toHaveAttribute('aria-disabled', 'true'),
+    )
+    fireEvent.click(editLink)
     expect(
-      await screen.findByRole('heading', { name: /修改「.*」的角色/ }),
+      await screen.findByRole('heading', {
+        name: '修改「鄧安娜（anna.deng）」的角色',
+      }),
     ).toBeVisible()
     fireEvent.click(screen.getByLabelText('審核者'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
@@ -3617,13 +3650,20 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '將「鄧安娜（anna.deng）」移出專案',
+      }),
+    )
     expect(calls(fetchMock, 'DELETE', /\/members\//)).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: '確認移出' }))
 
     expect(await screen.findByText(/已將「.*」移出專案/)).toBeVisible()
     expect(calls(fetchMock, 'DELETE', /\/members\/user-1$/)).toHaveLength(1)
-    expect(await screen.findByText('還沒有成員')).toBeVisible()
+    await waitFor(() => expect(screen.queryByText('鄧安娜')).toBeNull())
+    expect(
+      screen.getByText('示範內業', { selector: 'p.member-card-name' }),
+    ).toBeVisible()
   })
 
   it('keeps the member list when the candidate list fails', async () => {
@@ -3642,7 +3682,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByText('鄧安娜')).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toBeEnabled()
     await openMemberAddForm()
     await searchMembers()
@@ -3654,7 +3694,7 @@ describe('project members for an office user (not admin, #481)', () => {
       await screen.findByRole('heading', { name: '成員列表' }),
     ).toBeVisible()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toBeEnabled()
   })
 
@@ -3679,7 +3719,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(screen.queryByText('（角色名稱無法顯示）')).toBeNull()
     expect(screen.queryByRole('combobox', { name: '成員' })).toBeNull()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toHaveAttribute('aria-disabled', 'true')
   })
 
@@ -3734,7 +3774,11 @@ describe('project members for an office user (not admin, #481)', () => {
     )
     expect(screen.queryByRole('button', { name: '加入成員' })).toBeNull()
     expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
+    expect(
+      screen.queryByRole('button', {
+        name: '將「鄧安娜（anna.deng）」移出專案',
+      }),
+    ).toBeNull()
     expect(screen.queryByText('鄧安娜')).toBeNull()
   })
 
