@@ -32,3 +32,11 @@ def test_outbound_declaration_added_and_none(tmp_path):
     path.write_text(json.dumps([row, row]))
     with pytest.raises(module.ReleaseMetadataError, match="duplicate"):
         module.compare_outbound_calls(previous, current)
+
+
+def test_exported_ref_includes_outbound_catalog(tmp_path):
+    module = load_script()
+    module.export_tree(module.resolve_commit("HEAD"), tmp_path)
+    path = tmp_path / "release/outbound-calls.json"
+    assert path.is_file()
+    assert json.loads(path.read_text())[0]["name"] == "mail.test"

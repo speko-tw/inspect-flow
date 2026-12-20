@@ -47,6 +47,7 @@ EXPORT_PATHS = (
     "backend/alembic",
     AUDIT_CONTRACT_FILE,
     OVERRIDES_FILE,
+    "release/outbound-calls.json",
 )
 ROW_CHANGE_SQL = re.compile(
     r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
