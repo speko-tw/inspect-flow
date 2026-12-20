@@ -24,6 +24,12 @@ const roles = [
     role_key: 'viewer',
     description: '看進度、查核計畫與成員名冊。',
   },
+  {
+    id: 'manager',
+    name: '專案經理',
+    role_key: 'manager',
+    description: '管理專案成員。',
+  },
 ]
 
 function renderCompletion({
@@ -61,6 +67,85 @@ function renderCompletion({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('PeopleCreatedCompletion', () => {
+  it('加入專案經理需先勾選確認才會送出', async () => {
+    const calls: Array<{ method: string; body?: unknown }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'http://testserver')
+        if (url.pathname === '/api/v1/projects')
+          return Response.json({ items: [project], next_cursor: null })
+        if (url.pathname.endsWith('/assignable-roles'))
+          return Response.json({ items: roles, next_cursor: null })
+        if (url.pathname.endsWith('/members')) {
+          calls.push({
+            method: init?.method ?? 'GET',
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          })
+          return Response.json({ id: 'member-1' })
+        }
+        return Response.json({})
+      }),
+    )
+    const { onJoined } = renderCompletion()
+    fireEvent.change(await screen.findByLabelText('專案'), {
+      target: { value: project.id },
+    })
+    fireEvent.click(await screen.findByRole('radio', { name: '專案經理' }))
+    fireEvent.click(screen.getByRole('button', { name: '加入專案' }))
+    expect(calls).toHaveLength(0)
+    expect(await screen.findByText('請確認要指派專案經理角色。')).toBeVisible()
+    const confirmManager = screen.getByLabelText('我確認要指派專案經理角色。')
+    await waitFor(() => expect(confirmManager).toHaveFocus())
+    expect(confirmManager).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      document.getElementById(
+        confirmManager.getAttribute('aria-describedby')!,
+      ),
+    ).toHaveTextContent('請確認要指派專案經理角色。')
+    fireEvent.click(confirmManager)
+    fireEvent.click(screen.getByRole('button', { name: '加入專案' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]).toEqual({
+      method: 'POST',
+      body: { user_id: created.id, role_id: 'manager' },
+    })
+    expect(onJoined).toHaveBeenCalledOnce()
+  })
+
+  it('角色或專案變更會清除舊的經理確認', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://testserver')
+        if (url.pathname === '/api/v1/projects')
+          return Response.json({
+            items: [project, { ...project, id: 'project-2' }],
+          })
+        if (url.pathname.endsWith('/assignable-roles'))
+          return Response.json({ items: roles, next_cursor: null })
+        return Response.json({})
+      }),
+    )
+    renderCompletion()
+    const projectSelect = await screen.findByLabelText('專案')
+    fireEvent.change(projectSelect, { target: { value: project.id } })
+    fireEvent.click(await screen.findByRole('radio', { name: '專案經理' }))
+    fireEvent.click(screen.getByLabelText('我確認要指派專案經理角色。'))
+    fireEvent.click(await screen.findByRole('radio', { name: '專案查閱人員' }))
+    expect(screen.queryByLabelText('我確認要指派專案經理角色。')).toBeNull()
+    fireEvent.click(await screen.findByRole('radio', { name: '專案經理' }))
+    expect(
+      screen.getByLabelText('我確認要指派專案經理角色。'),
+    ).not.toBeChecked()
+    fireEvent.change(projectSelect, { target: { value: 'project-2' } })
+    expect(screen.queryByLabelText('我確認要指派專案經理角色。')).toBeNull()
+    fireEvent.change(projectSelect, { target: { value: project.id } })
+    expect(
+      await screen.findByRole('radio', { name: '專案經理' }),
+    ).not.toBeChecked()
+  })
+
   it('受限併發載入專案角色，不同時發出超過四個請求', async () => {
     const projects = Array.from({ length: 9 }, (_, index) => ({
       id: `project-${index}`,

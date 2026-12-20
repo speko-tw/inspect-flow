@@ -236,13 +236,21 @@ export function setProjectMemberRolesBatch(
 export function transferProjectManager(
   projectId: string,
   toUserId: string,
-  fromUserId?: string,
+  options: {
+    fromUserId?: string
+    previousManagerRole?: string
+    leaveProject?: boolean
+    reason?: string
+  } = {},
 ): Promise<{ items: ProjectMember[] }> {
   return request(`/projects/${projectId}/manager-transfer`, {
     method: 'POST',
     body: JSON.stringify({
       to_user_id: toUserId,
-      ...(fromUserId ? { from_user_id: fromUserId } : {}),
+      ...(options.fromUserId ? { from_user_id: options.fromUserId } : {}),
+      previous_manager_role: options.previousManagerRole ?? 'engineer',
+      leave_project: options.leaveProject ?? false,
+      ...(options.reason ? { reason: options.reason } : {}),
     }),
   })
 }
