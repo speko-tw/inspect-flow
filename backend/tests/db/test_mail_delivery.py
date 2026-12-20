@@ -165,6 +165,18 @@ def test_success_and_no_sensitive_persistence(factory, caplog):
                 for c in inspect(db.bind).get_columns("mail_deliveries")
             }
         assert not columns & {"body", "html", "subject", "token", "password"}
+        with factory() as db:
+            names = {
+                item["name"]
+                for item in inspect(db.bind).get_check_constraints(
+                    "mail_deliveries"
+                )
+            }
+        assert names == {
+            "ck_mail_deliveries_status",
+            "ck_mail_deliveries_attempts",
+        }
+
         assert not MailWorker(config, factory).once()
 
 

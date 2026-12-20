@@ -38,10 +38,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "status IN ('queued','sending','sent','failed',"
             "'dry-run','cancelled')",
-            name="ck_mail_deliveries_status",
+            name=op.f("ck_mail_deliveries_status"),
         ),
         sa.CheckConstraint(
-            "attempts >= 0", name="ck_mail_deliveries_attempts"
+            "attempts >= 0", name=op.f("ck_mail_deliveries_attempts")
         ),
     )
     op.create_index(
