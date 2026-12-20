@@ -66,6 +66,20 @@ docs/specs/
 
 **本 PR 凍結狀態**：依 [#1076 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)新增的 Project 生命週期條文（DOM-R43、DOM-R94～R95、DOM-AC106～AC107、STM-R19／STM-AC16、RPT-R25／RPT-AC27，以及相應稽核條文）於本 PR 合併後納入各規格凍結範圍；合併前仍屬本 PR 草稿。未來實作需新增 migration。
 
+### 郵件系列規格增量（#1208）
+
+[#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 為同一 PR 的意圖變更＋範圍變更文件工作；新增契約合併前為草稿，PR 合併後僅下表範圍納入實作基準，不改其他實體／議題的凍結門檻，也不代表產品已實作。#1214 歸 0.8.x，其餘郵件系列歸 0.7.x，依負責人 2026-12-21 指示；任務與依賴見 [郵件系列計畫](authentication/plan.md#郵件系列後續實作1208)。
+
+| 規格 | 郵件契約及驗收 |
+| --- | --- |
+| authentication | AUT-R57～R64、AUT-AC87～AC96；相關 R09、R33～R38、R41、R46 與介面改寫；R63／AC95 為後續選配 |
+| domain-model | DOM-R96～R98、DOM-AC110～AC112；R04／R14 的 email 及本人上下文邊界 |
+| audit-log | ALG-R39～R40、ALG-AC42～AC43；R05／R15／R18／R31 與事件目錄同步 |
+| support-center | SUP-R13／R16、SUP-AC14 |
+| admin-dashboard | ADM-R86～R88、ADM-AC86～AC89；R15／R56 的邀請及後備分支 |
+| pilot-deployment | PDP-R39～R42、PDP-AC35～AC38；R30／R32／R36 的外呼與演練邊界 |
+| inspection-planning | IP-R33／IP-AC31 日期說明改引逾期彙整，不宣稱永不通知 |
+
 ## 狀態
 
 | 狀態 | 意思 | 什麼時候改 |

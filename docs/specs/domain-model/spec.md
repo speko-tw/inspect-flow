@@ -63,7 +63,7 @@
 | DOM-R01 | **已被取代**（由 DOM-R46 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原規定：`User` 必須具備公司、部門、地點、工號、英文姓名、中文姓名、email、`is_active`，且都不得為空值（`is_active` 預設 `true`）；改由 DOM-R46 依「公司可選、內建 admin 例外」重新定義。 | 已取代 | 原依據：負責人決定（#63，2026-09-26）；[KD-23](../../intents/03-decisions-and-stack.md#kd-23)（人員屬於一個 `Company`）；`is_active` 預設啟用為負責人裁定（[DOM-Q7](#dom-q7)，[#127](https://github.com/speko-tw/inspect-flow/issues/127)，2026-09-26）；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | 原驗收：DOM-AC01（已隨取代條文改寫） |
 | DOM-R02 | `email` 是登入識別之一（另一個是帳號名稱，DOM-R45），有值時在所有 `User`（含已停用）之間**必須**唯一，由資料庫約束保證；`email` 只有內建 `admin` 得為空值（DOM-R50），空值不參與唯一比對。email 的比對與唯一性**必須**不分大小寫：`Anna.Deng@company.com` 與 `anna.deng@company.com` 是同一個 email，已有其中一個時，另一個新增會被擋下。`email` **必須**保留輸入的原樣存放，只在比對與唯一約束時轉成小寫；唯一約束的寫法（以小寫比對的唯一索引，或另存正規化欄位並加唯一約束）由實作任務選擇，並寫在計畫。其他以 email 找帳號的地方（`authentication` 的登入、`external-identity-sync` 的帳號對應）也**必須**不分大小寫 | 必須 | [KD-45](../../intents/03-decisions-and-stack.md#kd-45)（登入帳號為帳號名稱或 email，見 DOM-R45）、[KD-20](../../intents/03-decisions-and-stack.md#kd-20)（同步以 email 找本系統帳號）、[KD-21](../../intents/03-decisions-and-stack.md#kd-21)（停用後資料保留）；唯一（含已停用帳號）為負責人決定（[#70 留言](https://github.com/speko-tw/inspect-flow/issues/70#issuecomment-5844708436)，2026-09-26）；不分大小寫與原樣存放為負責人決定（[#122 裁定](https://github.com/speko-tw/inspect-flow/issues/122#issuecomment-5845418601)，2026-09-26；[DOM-Q2](#dom-q2)）；刪除「不另設帳號名稱欄位」並允許內建 `admin` 的 email 空值：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29），[KD-45](../../intents/03-decisions-and-stack.md#kd-45)、[KD-44](../../intents/03-decisions-and-stack.md#kd-44) | DOM-AC02 |
 | DOM-R03 | `User` **必須**具備聯絡與補充欄位：分機1 `extension_1`、分機2 `extension_2`、手機 `mobile`、Line ID `line_id`、WeChat `wechat_id`、負責事務 `responsibilities`；皆為選填（允許空值） | 必須；應（欄位名） | [KD-17](../../intents/03-decisions-and-stack.md#kd-17) | DOM-AC01 |
-| DOM-R04 | 基本欄位（DOM-R46 列出的欄位，含帳號名稱、公司、部門、地點、工號、姓名、email）的可修改性依帳號來源決定：local 帳號由 Admin 或具人員管理權者修改；external 帳號基本欄位只由外部身分同步覆蓋，Service 必須拒絕人工修改。聯絡與補充欄位由本人、Admin 或具人員管理權者依本人資料政策修改；同步不得覆蓋。Service 區分人工修改與同步來源，操作者認證及個人欄位門檻由 authentication 定義。 | 必須 | KD-46、KD-17；#259；#1071 | DOM-AC04；驗權由 authentication 驗收；同步由 external-identity-sync 驗收 |
+| DOM-R04 | 基本欄位（DOM-R46 列出的欄位，含帳號名稱、公司、部門、地點、工號、姓名、email）的可修改性依帳號來源決定：local 帳號由 Admin 或具人員管理權者修改；email 另允許本人依 AUT-R60 驗現密碼發起，所有 email 變更須遵守 DOM-R96，不能以一般欄位修改繞過確認；external 帳號基本欄位只由外部身分同步覆蓋，Service 必須拒絕人工修改。聯絡與補充欄位由本人、Admin 或具人員管理權者依本人資料政策修改；同步不得覆蓋。Service 區分人工修改與同步來源，操作者認證及個人欄位門檻由 authentication 定義。 | 必須 | KD-46、KD-17；#259；#1071 | DOM-AC04；驗權由 authentication 驗收；同步由 external-identity-sync 驗收 |
 | DOM-R05 | `User` **必須**具備系統欄位 `is_admin`（系統管理者）、`is_system`（內建帳號），皆為不可空值的布林值，未指定時為 `false`。系統管理者是 `User` 身上的開關，**不得**以 `Role` 或 `ProjectMember` 表示。內建帳號的欄位規則見 DOM-R50 | 必須 | [KD-19](../../intents/03-decisions-and-stack.md#kd-19)、[KD-24](../../intents/03-decisions-and-stack.md#kd-24) | DOM-AC01 |
 | DOM-R06 | `is_system = true` 的帳號，Service 層**必須**拒絕將其停用（`is_active` 改為 `false`）或拿掉 Admin（`is_admin` 改為 `false`），資料不變；操作者是誰都一樣，包含具 Admin 權限的其他人與內建 `admin` 本人 | 必須 | [KD-19](../../intents/03-decisions-and-stack.md#kd-19)、[KD-44](../../intents/03-decisions-and-stack.md#kd-44)；「任何人都不能收回」：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | DOM-AC05 |
 | DOM-R07 | 一次修改若會讓「啟用中且 `is_admin = true`」的 `User` 數量變成 0，Service 層**必須**拒絕，資料不變。「拿掉 Admin」包含取消 `is_admin` 與停用帳號兩種情況。內建 `admin` 永遠是啟用中的 Admin（DOM-R06），所以資料庫裡有內建帳號時，這條規則不會被觸發；保留它作為防線，擋住沒有內建帳號的資料（例如測試資料）與日後規則變動 | 必須 | [KD-29](../../intents/03-decisions-and-stack.md#kd-29)；「停用也算拿掉」是本規格的判讀，理由：停用後不能登入（[KD-21](../../intents/03-decisions-and-stack.md#kd-21)），實際上就沒有人能行使 Admin | DOM-AC06 |
@@ -90,7 +90,7 @@
 | DOM-R11 | **已被取代**（由 DOM-R53 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)；預建範本角色部分再由負責人裁定（#261，2026-09-29）取代）。原規定：初始化指令在同一個交易裡建立本公司（`kind = internal`）、內建 `admin`、負責人個人帳號與三個範本角色（權限為空集合），任何一步失敗整批不生效，初始化不寫稽核；改由 DOM-R53 定義（不再建立公司、個人帳號或範本角色）。 | 已取代 | 原依據：[KD-26](../../intents/03-decisions-and-stack.md#kd-26)；[#54](https://github.com/speko-tw/inspect-flow/issues/54) 兩則裁定（`created_by` 規則；認證前資料的操作者為 `admin`）；權限為空集合為負責人裁定（[DOM-Q4](#dom-q4)，[#124](https://github.com/speko-tw/inspect-flow/issues/124)，2026-09-27）；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)、#261，2026-09-29） | 原驗收：DOM-AC08（已被 DOM-AC43 與 #261 裁定取代） |
 | DOM-R12 | **已被取代**（由 DOM-R53 取代，[#259](https://github.com/speko-tw/inspect-flow/issues/259)）。原規定：公司的代碼、名稱與兩個帳號的必填基本欄位必須在執行指令時輸入，repo 內不得寫入這些值或預設值；初始化指令不再詢問任何公司或個人資料，改由 DOM-R53 定義。 | 已取代 | 原依據：負責人決定（[#70 留言](https://github.com/speko-tw/inspect-flow/issues/70#issuecomment-5844531219)，2026-09-26：詢問全部必填欄位與本公司）；取代依據：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | 原驗收：DOM-AC08（已隨取代條文改寫） |
 | DOM-R13 | 資料庫已有 `is_system = true` 的 `User` 時，初始化指令**必須**不重複建立內建 `admin`，也不寫入任何其他資料。`admin` 已設定密碼時，指令**必須**拒絕並回報系統已初始化；`admin` 尚未設定密碼時的處理（作廢舊首次登入碼、印出新碼）由 `authentication` 定義（AUT-R43） | 必須 | [KD-43](../../intents/03-decisions-and-stack.md#kd-43)、[KD-44](../../intents/03-decisions-and-stack.md#kd-44)；「不重複建立」是本規格的推導；已設定密碼即拒絕、未設定密碼時可重跑：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | DOM-AC44；作廢舊碼與印新碼由 `authentication` 驗收 |
-| DOM-R14 | Service 層**必須**從單一入口取得「目前操作者」，用來填 `created_by`、`updated_by`。`authentication` 完成前，這個入口一律回傳內建 `admin`（`is_system = true` 的 `User`）；完成後改由 `authentication` 回傳實際登入的人。首次設定流程（`admin` 還沒有密碼，只能以首次登入碼進入）建立的資料，操作者同樣記為內建 `admin`，`created_by`、`updated_by` 都指向它 | 必須 | [#54](https://github.com/speko-tw/inspect-flow/issues/54) 補充裁定（負責人，2026-09-26）；DBF-R14；首次設定流程的操作者為 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29） | DOM-AC10、DOM-AC46 |
+| DOM-R14 | Service 從單一入口取得目前操作者填 created_by／updated_by。認證後需登入請求取實際登入者；未登入請求不得退回 admin。首次設定與非 HTTP 指令依 KD-43 記內建 admin。公開郵件流程只可在 AUT-R57 驗證 token 及帳號狀態成功後，建立限定該用途的本人上下文，由入口讀取 token 綁定的 User；不得相信請求傳入的操作者或把 token 當一般登入（ALG-R05、R39）。 | 必須 | #54、#259；[KD-79](../../intents/03-decisions-and-stack.md#kd-79)；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；郵件上下文為規格設計（非負責人裁定） | DOM-AC10、DOM-AC46、DOM-AC110 |
 | DOM-R53 | 初始化指令必須在單一交易建立內建 `admin` 及四個固定專案角色（專案查閱人員、專案查核人員、專案工程師、專案經理），並保證四者存在且不重複；不得建立自訂角色、權限組合或公司／一般人員資料。任何一步失敗全數回滾，不寫稽核；內建 admin 欄位依 DOM-R50。 | 必須 | KD-43、KD-44；#1071；初始化依 #259/#538 | DOM-AC43 |
 | DOM-R54 | 既有資料的 migration **必須**：為每個既有 `User` 回填 `username`——內建 `admin` 填 `admin`，其他人取 `email` 的 `@` 前段轉小寫，重複時加數字，使回填後的值在所有 `User` 之間唯一；內建 `admin` 的公司、姓名、部門、地點、工號清空（DOM-R50）；移除 `Company` 的 `code`、`kind`、`parent_id`，並建立 DOM-R80 的選填報告欄位，`tax_id` 初始為空值。`email` 前段不符 DOM-R45 格式（過短、非字母開頭、含不允許的字元、是保留字）時的處理，以及既有公司名稱重複時的處理，裁定沒有涵蓋，見 [DOM-Q9](#dom-q9) | 必須 | [KD-45](../../intents/03-decisions-and-stack.md#kd-45)；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：回填規則（內建 `admin` 填 `admin`、其他人取 email 前段轉小寫、重複加數字）；清空內建 `admin` 的欄位與移除公司欄位是為了符合 DOM-R48、DOM-R50 的推導 | DOM-AC45 |
 
@@ -231,6 +231,16 @@
 | 確認、交易與保存 | 刪除前先停用、重查引用／旗下人員／唯一 PM 與名稱，須在同一交易內再次驗證，不能只靠確認畫面的舊數量。未完成指派顯示影響並提供合法交接入口，不改寫完成者。唯一 PM 未完成轉移、公司尚有人員、名稱不符或交易失敗均不留下部分清除／成功事件；重送已完成刪除不重複寫成功事件。零引用主檔刪除後仍保留必要稽核與公司識別保留簿，不承諾所有資料消失。 |
 
 個資清除範圍為帳號主檔與本裁定指定的公司聯絡窗口；必要歷史姓名／合法既有快照依工程保存需要保留，期限由使用單位確認。自動實體清除已永久退場公司不在本次範圍。P2 的刪除保護不得因 P3 尚未切換而略過，既有角色相容表示依 DOM-R68 已裁映射及 #1077 技術設計承接，不自行猜測未裁定資料。
+
+### 郵件帳號資料（#1208）
+
+此擴充於本 PR 合併後納入 User 基準；其餘實體凍結狀態不變。欄位命名與約束為規格設計（非負責人裁定），依 [KD-79](../../intents/03-decisions-and-stack.md#kd-79)～[KD-81](../../intents/03-decisions-and-stack.md#kd-81)。
+
+| 編號 | 需求 | 強度 | 依據 | 驗收 |
+| --- | --- | --- | --- | --- |
+| DOM-R96 | User 新增 email_verified_at（UTC、可空）及 pending_email（可空）；email_verified_at 只證明目前正式 email。既有帳號 migration 一律留空，不批次認證。本人與人員管理者改已啟用帳號時，先存待確認資料，正式 email 與其驗證標記不變；確認須新信箱 token 加本人登入與現密碼（AUT-R60），不得由人員管理者或新信箱持有人單憑連結取代本人；成功才依 DOM-R02 不分大小寫唯一性原子換值並驗證、清 pending。Admin 強制更正需明確確認、清驗證標記與舊 token／Session、新舊信箱通知。未接受邀請改信箱可直接修正，但清標記與舊邀請並重寄；舊地址不再具安全憑證效力。驗證狀態及 pending 只提供本人與可管理帳號者，不擴張專案名冊欄位。 | 必須 | KD-79；AUT-R60～R61；#1210 | DOM-AC110 |
+| DOM-R97 | 一般 local 帳號區分待接受邀請與可用（建議 account_activation=pending_invitation／ready，非 is_active 的替代）。既有帳號預設 ready；邀請建帳為 pending_invitation，未接受不能密碼登入或成為新任務指派、成員新增及唯一啟用經理的候選。本人接受邀請或明確切換臨時密碼後備才轉 ready；is_active=false 或 deleted_at 非空仍不可登入／接受。邀請不得自行增加專案角色／管理權。邀請與 token 詳細資料歸 authentication，不在 User 儲存明文連結。 | 必須 | KD-79；AUT-R46、R62；#1212；狀態設計為規格設計（非負責人裁定） | DOM-AC111 |
+| DOM-R98 | 個人逾期通知偏好（建議 overdue_email_enabled，布林、預設 true）由本人維護；Admin 全站逾期開關另以系統設定儲存。兩者只管查核逾期信，不能停寄帳號安全信；部署總寄信／dry-run 開關仍優先。郵件寄送紀錄與每日冪等紀錄依 PDP-R40／ADM-R86 保存，均不得存密碼、明文 token 或信件全文。 | 必須；應（欄位名、偏好預設） | KD-80、KD-81；#1213；資料形狀為規格設計（非負責人裁定） | DOM-AC112 |
 
 ## 資料
 
@@ -593,6 +603,14 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 | DOM-AC96 | 專案 P 的專案查閱人員 V、查核人員 C、工程師 E、經理 M、Admin A、跨專案管理者 X；Project 既有欄位含選填日期與 `company_role` | V、C、X 嘗試修改專案；E、M、A 以有效與無效欄位修改；比較 omission、null、原因邊界與 revision 衝突 | 僅 E、M、A 可修改專案資料；其餘 403；原有非政策欄位格式、nullability、revision、交易、錯誤與警告回應保持；非法輸入 422、revision 衝突 409 | DOM-R40～R44、R66、R76 |
 
 
+### 郵件資料驗收（#1208）
+
+| 編號 | Given | When | Then | 對應需求 |
+| --- | --- | --- | --- | --- |
+| DOM-AC110 | 既有 User、已驗證／未驗證帳號，email 唯一性競爭；公開有效／無效 token | migration、待確認變更、本人確認與 Admin 強制更正；嘗試請求指定 actor | 既有標記留空，pending 不影響舊登入識別；確認才原子換值與寫本人稽核，競爭失敗不消耗；Admin 強改清標記、撤舊憑證且兩邊通知；無效 token／任意 actor 拒絕 | DOM-R14、DOM-R96；AUT-R57、R60 |
+| DOM-AC111 | 已有可用帳號、邀請待接受、已接受、停用及已刪除帳號 | 升級、登入、查成員／指派／經理候選、接受邀請與改後備 | 舊帳號仍可用；待接受不具新候選資格；成功接受或切後備才可用且不擴權；停用／刪除不可復活 | DOM-R97 |
+| DOM-AC112 | 個人與全站逾期開關、dry-run 各組合 | 保存偏好並寄逾期／安全信；讀取寄送資料 | 本人偏好可跨裝置讀回，其他人不可代改；全站關閉不寄逾期，個人拒收不影響安全信；dry-run 不真寄，資料不含密碼、token 或全文 | DOM-R98 |
+
 ## 待釐清
 
 撰寫中發現、本規格不自行拍板的問題。若負責人判定需要團隊裁定，另開 issue 移到 `05-open-questions.md`，並在此留連結。
@@ -667,6 +685,8 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - **DOM-Q16：檢查人員身分快照與代登**（已裁定，落地在 `completion-validation`）。裁定：不設必填的「由誰檢查」欄位，檢查人員取提交者的身分快照；代登時必須勾選「代登」並以文字填寫實際檢查人（不必是系統帳號），印在報表檢查人員欄旁，不得只放在一般備註（[#559 專家審視後修正](https://github.com/speko-tw/inspect-flow/issues/559#issuecomment-6093171971)、[KD-51](../../intents/03-decisions-and-stack.md#kd-51)）。落地：`completion-validation` 的 CMV-R22、CMV-AC36、D23（#546）已把提交者身分快照與代登欄位寫成需求，本規格不重複；任務開始者與完成者的身分快照屬 #550（0.7.x）；只剩報表如何呈現（0.8.x 報表規格）待處理，追蹤在 [#559](https://github.com/speko-tw/inspect-flow/issues/559)。
 
 ## 變更紀錄
+
+- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：新增 DOM-R96～R98、DOM-AC110～AC112，定義 email 驗證／待確認、邀請啟用與通知偏好，更新 DOM-R04、R14 的修改與操作者邊界。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。忘記密碼與變更密碼寄信認證、0.7.x 排程為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 範圍／意圖變更（負責人直接指示，#1076）：Project 新增生命週期狀態，明定結案、封存、恢復、移出、保全與正式銷毀規則及驗收；DOM-R43、DOM-R94～R95、DOM-AC106～AC107 於本 PR 合併後凍結。來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)；追蹤：[issue #1076](https://github.com/speko-tw/inspect-flow/issues/1076)。未來實作須新增 migration。
 

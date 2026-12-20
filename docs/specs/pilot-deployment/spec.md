@@ -113,14 +113,14 @@
 |---|---|---|---|
 | PDP-R28 | 【產品】`GET /api/v1/health` 公開、只回 `{"status":"ok"}`，不讀任何設定、不回機密；`GET /api/v1/version` 公開，只回版本與選填 commit。容器 healthcheck 直接打容器內 HTTP，不依賴反向代理與憑證。 | 必須 | [PR-14](../../intents/02-principles.md#pr-14)（架構基準 §22.14）；現行實作 |
 | PDP-R29 | 【部署端】上線前最小監控集**必須**涵蓋七類，並以固定週期（現況每 15 分鐘）檢查：備份新鮮且驗證通過、維護旗標沒有卡住、health endpoint、磁碟使用率超過門檻、systemd 失敗單元、TLS 憑證剩餘不足 30 天、備份排程存在。理由：這七類各自對應「資料遺失」「卡在維護」「服務掛了」「空間耗盡」「憑證過期」其中一種真實事故。 | 必須 | 部署端現況（2026-12-13 回報）；協調者整理（非負責人裁定） |
-| PDP-R30 | 【部署端】告警**必須**同時：（1）寫入主機日誌（journald）與內網健康頁，健康頁超過 30 分鐘沒更新標 STALE；（2）以 **email** 主動推播到開發方支援信箱，信箱地址放部署端設定，**不得**寫進 repo。信件主旨格式 `［Inspect Flow］<嚴重度>：<檢查項目> <狀態>（<環境>）`；內文**必須**含狀況、開始時間、影響範圍、目前數值與門檻、建議處置、檢查項目與系統版本。嚴重度：**嚴重**（服務中斷、備份失效、磁碟 >95%、憑證已過期）、**警告**（磁碟 >85%、憑證剩餘不足 30 天、排程異常、維護旗標卡住）、**已恢復**。同一狀況持續時每 6 小時最多提醒一次，恢復時寄一封「已恢復」。app 本身**不內建**寄信（見 PDP-R36）。其餘磁碟比例見 PDP-Q1。 | 必須 | [負責人裁定（#86，2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)（信件範本由協調者撰寫、部署端實作，規格只定規則與欄位）；部署端現況 |
+| PDP-R30 | 【部署端】告警**必須**同時：（1）寫入主機日誌（journald）與內網健康頁，健康頁超過 30 分鐘沒更新標 STALE；（2）以 **email** 主動推播到開發方支援信箱，信箱地址放部署端設定，**不得**寫進 repo。信件主旨格式 `［Inspect Flow］<嚴重度>：<檢查項目> <狀態>（<環境>）`；內文**必須**含狀況、開始時間、影響範圍、目前數值與門檻、建議處置、檢查項目與系統版本。嚴重度：**嚴重**（服務中斷、備份失效、磁碟 >95%、憑證已過期）、**警告**（磁碟 >85%、憑證剩餘不足 30 天、排程異常、維護旗標卡住）、**已恢復**。同一狀況持續時每 6 小時最多提醒一次，恢復時寄一封「已恢復」。此為部署端監控告警，不使用 app 業務寄信佇列，服務故障時仍須可告警；app 帳號安全信與查核逾期信另依 PDP-R39～R42，不得用個人通知偏好關閉部署端告警。其餘磁碟比例見 PDP-Q1。 | 必須 | [負責人裁定（#86，2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)（信件範本由協調者撰寫、部署端實作，規格只定規則與欄位）；部署端現況 |
 | PDP-R31 | 【部署端】主機**需要**做時間同步（NTP）：時間戳、session 時效與憑證驗證都依賴正確時間。**不列為**現階段的上線阻擋條件，排在 0.10.x（試營運強化）完成；完成前未同步屬已知風險，上線檢查清單要記錄目前狀態。 | 必須（0.10.x 完成；完成前列風險） | [負責人裁定（#86，2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)；部署端現況（主機尚未做時間同步） |
 
 ### Release metadata 與公開稽核事件契約
 
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
-| PDP-R32 | 【產品】每次發版**必須**自動產生機器可讀的 `release.json`，附在 GitHub Release：版本、commit、image 名稱與 sha256 digest、alembic head 與前一版 head、是否有 migration、新增表與預期筆數、可能改變筆數的表與原因、`compose.yaml` 與前一版的差異摘要（tmpfs、`read_only`、`cap_drop`、mount 等）、公開稽核事件契約清單（PDP-R34）。CI **必須**驗證 `release.json` 結構，並與實際 image、migration 一致。理由：升級最花人工、最易出錯的是收集版本資訊。 | 必須（v0.7.1 起） | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)（協調者工作單；非負責人裁定） |
+| PDP-R32 | 【產品】每次發版**必須**自動產生機器可讀的 `release.json`，附在 GitHub Release：版本、commit、image 名稱與 sha256 digest、alembic head 與前一版 head、是否有 migration、新增表與預期筆數、可能改變筆數的表與原因、`compose.yaml` 與前一版的差異摘要（tmpfs、`read_only`、`cap_drop`、mount 等）、公開稽核事件契約清單（PDP-R34），以及新增對外呼叫／郵件用途、環境變數名稱與演練防護宣告（不含實際值，PDP-R36、R39～R41）。CI **必須**驗證 `release.json` 結構，並與實際 image、migration 一致。理由：升級最花人工、最易出錯的是收集版本資訊。 | 必須（v0.7.1 起） | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)（協調者工作單；非負責人裁定） |
 | PDP-R33 | 【產品】Release Notes 與 `.env.example` **必須**附 image digest（`TAG=版本@sha256:…`），並寫明有無 migration、`compose.yaml` 與 `.env` 的增減。 | 必須 | 部署端現況（目前已做到）；[#109 部署端建議第 1 點](https://github.com/speko-tw/inspect-flow/issues/109)（協調者整理） |
 | PDP-R34 | 【產品】部署端會依稽核事件判斷系統狀態（例：帳號停用或重新啟用是 `user.active_changed` 的 `after.is_active`；專案經理異動是 `project.manager_transferred`、`project.manager_assigned`）。被列入清單的事件代碼與關鍵欄位是**公開介面**：必須列在文件；改名、改欄位語意或停止寫入時，**必須**寫進 Release Notes 與 `release.json`。清單的落點與初始內容見 PDP-Q5。 | 必須 | [#1032](https://github.com/speko-tw/inspect-flow/issues/1032)；[`audit-log`](../audit-log/spec.md)（事件目錄、ALG-R25）；DOM-R75 |
 
@@ -129,7 +129,7 @@
 | 編號 | 需求 | 強度 | 依據 |
 |---|---|---|---|
 | PDP-R35 | 【部署端】測試資料政策：正式機重置後**不登入、不寫測試資料**；驗收測試只在交付前做，驗收完以 `down -v` 重置、取得新的首次登入碼再交付；交付後的驗證只做**免登入檢查**：`version` 等於目標版本、`health`、子路徑 308／200 且轉址不跳出前綴、所有靜態資源在前綴下回 200、上傳上限（app 與代理各自回 413）、跨站寫入負面測試（403）、同源未登入寫入（401）、cookie 屬性（`__Host-`、Secure、HttpOnly、SameSite=Strict、`Path=/`）、port 只綁 loopback。需要登入測試時走 PDP-R12／PDP-R13 的維護時段，並以升級前備份或升級後基準備份還原。理由：登入、登出都會寫入只增不減的稽核紀錄；照片是軟刪除、檔案會留下，用 API 清不乾淨。 | 必須 | [負責人裁定（#86，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86)（OQ-18 測試資料子題）；部署端現況（A1–A9、免登入驗證） |
-| PDP-R36 | 【產品】系統目前沒有寄信或對外通知，測試與演練沒有外部副作用。每次發版前檢查**必須**確認有沒有新增對外呼叫；有就要在 Release Notes 與 `release.json` 標明，並重新檢視演練流程。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86)共通規則 |
+| PDP-R36 | 【產品】新增對外郵件屬外部副作用；每次發版前須檢查新增對外呼叫，於 Release Notes 與 release.json 宣告（無新增亦明記無），同步更新演練程序。郵件底座、驗證、重設／變更密碼、邀請與逾期信首次上線及後續新增用途均列入宣告。測試、示範及演練依 PDP-R41 預設 dry-run，不因還原正式資料而外寄；不能再以系統沒有通知為由略過檢查。 | 必須 | [KD-81](../../intents/03-decisions-and-stack.md#kd-81)；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；#1209；#86 演練隔離原則 |
 | PDP-R37 | 【產品＋部署端】跨站寫入防護兩層並存：app 依 AUT-R56 檢查來源；代理**應**在子路徑範例以選用規則再擋一次（部署端現況已啟用）。 | 應 | AUT-R56；[#872 部署紀錄](https://github.com/speko-tw/inspect-flow/issues/872)；[#109 部署端建議第 8 點](https://github.com/speko-tw/inspect-flow/issues/109)（協調者整理） |
 | PDP-R38 | 【產品＋部署端】每次交付前必須依本節三層檢查表逐列核對 D01～D15；每列只有一個所屬層級，並列出責任人、驗證方法、證據狀態、依據及對應 PDP-R／AC。原 DoD 不得刪減或合併；無逐項證據不得標完成。種子上線前必須項、上線後 N 週觀察項、1.0 前項分開記錄；N 與尚未裁定的新增硬門檻保留待負責人確認。 | 必須 | [#109 負責人指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343)；[原始 DoD（merge 前基線）](https://github.com/speko-tw/inspect-flow/blob/780e8a146c5aca824eb626bf9e5b24b965804453/docs/specs/pilot-deployment/spec.md#dod-%E5%B0%8D%E7%85%A7)；[Review #4899711775](https://github.com/speko-tw/inspect-flow/pull/1035#discussion_r4899711775)；[`intents/01-overview`](../../intents/01-overview.md)的可部署定義；[`intents/06`](../../intents/06-versioning-and-milestone-governance.md#vg-07)的 1.0.0 發布條件 |
 
@@ -172,6 +172,15 @@
 | D13 | 主機時間同步（NTP）完成。 | 部署維護者檢查設定的時間來源與同步狀態，保存去識別狀態輸出。 | 已裁定排入 0.10.x，非種子上線阻擋條件；1.0 前仍須完成。外聯網中斷後需改內部 NTP；本次未驗證。 | [#86 NTP 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)、[部署端更正](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7657339154)；PDP-R31、PDP-AC27 |
 | D14 | Backup／Restore 經驗證，含代表性 Pilot。 | 產品與部署維護者共同用代表性 Pilot 資料完成備份、隔離區還原、完整性／照片引用核對及升級後驗收；負責人審閱證據。 | #86 已裁定升級流程；尚無代表性 Pilot 的完整去識別證據，本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#86 流程 B/A 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)；PDP-R11～R16、R21、R25、PDP-AC07～13、17、21 |
 | D15 | 核心流程可實際使用、重要資料可追溯、沒有阻擋正式使用的已知 Critical 問題，且 Pilot 必要修正完成。 | 產品負責人依完整業務流程與 Pilot 證據檢視各項發布條件，記錄未解 Critical 問題及修正結果；未滿足 VG-07 任一條件不得判定 1.0 通過。 | 2026-12-15 v0.7.3 部署回報不是本項驗收證據；本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#109 滾動上線指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343) |
+
+### 業務郵件底座（#1208／#1209）
+
+| 編號 | 需求 | 強度 | 依據 |
+| --- | --- | --- | --- |
+| PDP-R39 | 【產品／部署端】SMTP 主機、連接埠、TLS 模式、選填帳密、寄件位址、回覆位址、總寄信開關、dry-run 與排程放部署 `.env`（權限 0600）；不放 inspectflow.toml 或公開 deployment profile，Compose、.env.example 與部署檢查同步欄位，示例僅用保留測試值。INSPECTFLOW_PUBLIC_BASE_URL 須為可信 HTTPS 絕對網址並保留子路徑，不接受使用者資訊、query 或 fragment；信中連結只從此值組出，不用 Host／X-Forwarded-Host。未設定 SMTP 預設不啟用、不連網；啟用但缺必要值／TLS 或公開網址錯誤須阻擋啟動並給無機密錯誤。已確認連線類型為 Microsoft 365 連接器轉送：連接埠 25、免帳密、以主機來源授權；須支援免驗證及 STARTTLS（伺服器支援時使用並驗證憑證），憑證或 TLS 握手錯誤不得降級成明文重試。帳密選填，不得因免驗證拒絕啟動。寄件顯示名稱固定「InspectFlow 查核系統」，不取使用單位名稱；改名須先通知部署端加入白名單。實際寄件／回覆位址、網域、relay、來源授權與額度只在部署主機，repo、issue、PR、測試與紀錄不寫真實公司、網域、主機名或人名。 | 必須 | KD-77、KD-81；負責人 2026-12-21 指示（[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）；連線類型及固定名稱依工作單部署端確認事實，非實際值 |
+| PDP-R40 | 【產品】同機背景寄送，交易提交後才寄，不引入 Redis／Celery。保存寄送紀錄（用途、user、收件者、狀態、次數、下次嘗試時間、安全錯誤類別），狀態至少可分排隊、寄送中、成功、失敗、dry-run、取消。有限次重試且間隔遞增；上限與退避集中為正值部署設定、在 #1209 計畫寫明預設與邊界。含連結信只在記憶體組成，不持久化明文 token 或信件全文；需重試或重啟時須產生新 token 並撤銷舊 token，不得為可重試而存明文。寄前重新驗帳號／用途與收件 email，已過期／撤銷／失去資格取消。跨程序領取、資料回滾及寄後狀態不確定須有測試；逾期彙整以 user＋臺灣日期唯一及不可重寄的派送保留策略確保至多一封，SMTP 已接收但狀態未寫回不得盲重試。安全信寄送失敗不得誤報寄送成功；已生效的帳號操作維持結果，另顯通知失敗類別與重寄／後備出路，不得洩漏秘密。 | 必須 | KD-79～KD-81；PR-11、PR-14；#1209、#1213；資料與重試機制為規格設計（非負責人裁定） |
+| PDP-R41 | 【產品／部署端】預設總寄信關閉；示範站與演練環境即使載入正式 email、SMTP 及待寄紀錄亦須由環境隔離強制 dry-run，只記安全化寄送紀錄／日誌，不連 SMTP；不得記錄密碼、token、信件全文或完整真實收件位址。自動測試只用替身。還原備份後先停 worker、保留 dry-run 並取消還原出的舊待寄／重試紀錄及未完成郵件 token，不重播舊信；恢復正式寄送前，須建立新的寄送世代與當日彙整防重寄柵欄，當日已寄狀態無法可靠重建時略過當日彙整，以保證每人每日最多一封，不以重新開機清除冪等。只有部署端確認環境／收件來源及 Admin 設定後才可顯式啟用；正式 SMTP 實測須獨立於演練且僅用獲授權測試信箱，證據去識別。 | 必須 | KD-81；PDP-R36；#1209、#1213；世代與柵欄為規格設計（非負責人裁定） |
+| PDP-R42 | 【產品】提供繁中純文字與簡單 HTML 信件範本，使用固定寄件顯示名稱，頁尾保留既有開發商資訊；密碼不可放信中。CLI mail-test 與 Admin「寄測試信」共用寄送底座；Admin 端後端驗權、限速，限可控的測試收件者，非 Admin 拒絕。成功／失敗都有寄送紀錄，無 SMTP 不連網、dry-run 不真寄；對外回應與日誌不回傳 SMTP 憑證、token 或全文。release.json 與 docs/release.md 須宣告新表、預期筆數／變動原因、環境變數名稱與新增外呼；還原／重試與 TLS 整合測試須涵蓋 SQLite 與 PostgreSQL。 | 必須 | KD-81；PDP-R32、R36；#1209；範本與介面細節為規格設計（非負責人裁定） |
 
 ## 資料
 
@@ -277,6 +286,15 @@
 
 - v0.7.3 已成功升級的逐項驗收證據及目前條件的實際運作狀態；未提供證據者維持未驗證。
 
+### 業務郵件驗收（#1208／#1209）
+
+| 編號 | Given | When | Then | 對應需求 |
+| --- | --- | --- | --- | --- |
+| PDP-AC35 | SMTP 未設定、啟用但缺值／錯值、免帳密 port 25、STARTTLS 可用／不可用／憑證錯誤；HTTPS 含子路徑基底及偽造 Host | 啟動、部署檢查與寄測試信 | 未設定不連網、啟用錯值拒絕；免帳密正常，支援時 STARTTLS 驗證憑證，握手／憑證錯誤不得明文降級；名稱固定，所有信連結用設定基底且含子路徑，公開設定與證據無真實部署值 | PDP-R39 |
+| PDP-AC36 | SQLite 與 PostgreSQL；交易回滾、SMTP 斷線、worker 並發／重啟、寄後未記成功的故障、token 過期／撤銷及 email 更正 | 寄送、重試至上限、重啟後重試 | 提交後才寄、失敗分類可查、退避遞增且有上限；資料不存 token／全文；重試重新發 token、舊 token 失效；失資格者取消；不確定寄送不盲重寄當日彙整，並發至多一封 | PDP-R40 |
+| PDP-AC37 | 演練／示範複製正式 email、SMTP、待寄／重試及當日彙整資料 | 啟動、還原、重啟、觸發安全信／測試信／彙整，再顯式準備正式恢復 | 預設 dry-run 且 SMTP 替身呼叫為零，有安全化紀錄無 token／真實完整收件位址；舊信與 token 取消、舊佇列不重播；正式恢復需新世代與當日防重柵欄，無可靠已寄紀錄則略過當日 | PDP-R36、PDP-R41 |
+| PDP-AC38 | Admin／非 Admin、CLI、測試信限流邊界與一次郵件功能發版 | 寄成功／失敗、dry-run，檢查範本與 release 產物 | 非 Admin 拒絕，超限不寄；有無機密的成功／失敗紀錄，文字／HTML 繁中、固定名稱及既有頁尾；Release Notes、release.json 與 release.md 宣告外呼、新表與筆數、環境變數且不含實際值 | PDP-R32、PDP-R36、PDP-R42 |
+
 ## 待釐清
 
 以下**都未經負責人裁定**（已裁定的見上方[裁定紀錄](#裁定紀錄)），「協調者建議」只是整理來源與現況後的提案，負責人可推翻。
@@ -297,5 +315,7 @@
 - **PDP-Q7：非完全確定的判定**。（1）PDP-R13 的還原前閘門只能偵測 `created_by`／`updated_by`、`auth_sessions.last_seen_at` 與代理的寫入請求來源，**非完全確定**能涵蓋所有寫入路徑，新增寫入路徑時要回頭檢查；（2）PDP-R22 的互斥鎖放在資料 volume、由 app 與備份 CLI 兩個容器共用，跨容器的 advisory lock 是否可靠**非完全確定**，由 [#947](https://github.com/speko-tw/inspect-flow/issues/947) 實作時以並行測試證明；不可靠時改由資料庫層鎖（需 migration）；（3）PDP-R15 的契約由代理產生，app 端沒有對應實作，驗收靠實機。
 
 ## 變更紀錄
+
+- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：新增 PDP-R39～R42、PDP-AC35～AC38 郵件底座、部署連線及演練防護；PDP-R30 區分部署告警與業務信，R32／R36 納入發版外呼宣告。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。忘記密碼與變更密碼寄信認證、0.7.x 排程為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 新增本規格（#109，協調者整理，非負責人裁定）：依部署端 2026-12-13 的正式機現況，納入負責人已裁定的 [#86（2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86) 升級流程、[#98（2026-12-08，部分）](https://github.com/speko-tw/inspect-flow/issues/98) RPO／RTO 與 [PR-13](../../intents/02-principles.md#pr-13) 的部署順序；未定項列於待釐清。

@@ -6,6 +6,12 @@
 
 本計畫涵蓋 spec 標頭「凍結範圍」內的部分（DOM-R01～DOM-R36、DOM-R40～DOM-R55、DOM-R59～DOM-R75、DOM-AC01～DOM-AC50、DOM-AC55～DOM-AC72，已被取代或撤回的條目除外（DOM-R23、R71～R73、R86、R87 與 DOM-AC17、AC48、AC49、AC55～AC62、AC64～AC72、AC75 已撤回，現行驗收見 DOM-AC92～AC105）；DOM-R59～DOM-R75 由[兩層權限模型後續實作](#1073-固定角色及管理權分期實作)涵蓋；DOM-R76、DOM-AC73～DOM-AC74 由[本公司角色後續實作](#本公司角色後續實作)涵蓋）。T1～T8 是本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）之前完成的任務，內容保持當時的樣子；本次變更對 `User`、`Company`、初始化的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～H 接手。DOM-R22（稽核紀錄）的資料模型與驗收由 `audit-log` 規格定義（[#203](https://github.com/speko-tw/inspect-flow/issues/203)），本計畫不建稽核紀錄的資料表。會寫入權限與角色變更的入口集中在 T7，T7 等 `audit-log` T2（[#216](https://github.com/speko-tw/inspect-flow/issues/216)）建好稽核紀錄的寫入入口後才開工；其餘任務只建資料表、只做讀取，或依 DOM-R22 不寫稽核紀錄（T6 初始化）。`Project` 業務欄位（DOM-R40～DOM-R44）由 T8 負責，依 [KD-39](../../intents/03-decisions-and-stack.md#kd-39) 裁定（[#246](https://github.com/speko-tw/inspect-flow/issues/246)）從草稿轉為正式後才開工。其他實體在擴大凍結範圍後，再於同一份計畫補任務。
 
+## 郵件系列銜接（#1208）
+
+DOM-R96～R98、DOM-AC110～AC112，由 #1210／#1212／#1213 分波承接 email 驗證欄位、邀請啟用及通知偏好；操作者入口須先支援經驗證的用途限定本人上下文，未登入不得退回 admin。
+
+依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |

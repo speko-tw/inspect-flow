@@ -66,7 +66,7 @@
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 |---|---|---|---|---|
-| ALG-R05 | Service 層**必須**從單一入口寫稽核紀錄。`created_by` **必須**取自「目前操作者」入口（DOM-R14、AUT-R09），`created_at` 由後端填寫，呼叫端不能指定；系統事件依 ALG-R15、ALG-R18 | 必須 | [KD-29](../../intents/03-decisions-and-stack.md#kd-29)；DOM-R14、AUT-R09（請求中沒有登入者時拒絕，不記成內建 `admin`） | ALG-AC04 |
+| ALG-R05 | Service 從單一入口寫稽核；created_by 由目前操作者入口（DOM-R14、AUT-R09）取得，時間由後端填，呼叫端不得任意指定。已登入操作記登入者；系統事件依 ALG-R15、R18。公開郵件 token 流程只在 ALG-R39 驗證成功並建立用途限定的本人上下文後，記 token 綁定的帳號本人，不記內建 admin；其他未登入請求仍拒絕。 | 必須 | KD-29；DOM-R14；[KD-79](../../intents/03-decisions-and-stack.md#kd-79)；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208) | ALG-AC04、ALG-AC42 |
 | ALG-R06 | 稽核紀錄**必須**和它記錄的變更在同一個交易（DBF-R09）寫入：變更回滾時紀錄一起回滾；寫紀錄失敗時變更也不生效 | 必須 | 本規格推導：[KD-29](../../intents/03-decisions-and-stack.md#kd-29) 要求所有變更都有紀錄，分開提交會留下「改了但沒紀錄」 | ALG-AC05 |
 | ALG-R07 | `event_type` **必須**是事件目錄（ALG-R11）登記過的代碼，否則拒絕寫入。代碼**應**採 `<資料>.<動作>`，符合 `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$` | 必須（登記）；應（格式） | [KD-29](../../intents/03-decisions-and-stack.md#kd-29)；格式沿用 API-R07、DOM-R30 的 dot-namespace（[KD-15](../../intents/03-decisions-and-stack.md#kd-15)），理由：同一套命名好辨認 | ALG-AC06、ALG-AC10 |
 | ALG-R08 | `before`、`after` **必須**只含事件目錄為該事件宣告的欄位，多出的欄位拒絕寫入；密碼、密碼雜湊、Session 值**不得**出現在任何事件的宣告欄位裡 | 必須 | [PR-14](../../intents/02-principles.md#pr-14)（log 不得記錄密碼、Session secret）；稽核紀錄也是一種 log，本規格從嚴判讀 | ALG-AC06 |
@@ -81,10 +81,10 @@
 | ALG-R12 | 初始化指令（DOM-R53）**不得**寫稽核紀錄。初始化建立內建 `admin`、首次登入碼（AUT-R42）與四個固定專案角色；不建立舊權限組合、建立者角色設定或委派。這些是系統安裝資料，不含任何人工操作；之後由首次設定流程產生的事件依 ALG-R18 | 必須 | [#126](https://github.com/speko-tw/inspect-flow/issues/126) 裁定（初始化是系統安裝，不是權限變更；資料本身已有建立紀錄）；負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：初始化指令改寫為 DOM-R53，首次設定另算系統事件 | ALG-AC08 |
 | ALG-R13 | 外部來源的值覆蓋 `User` 基本欄位時，每次覆蓋**必須**寫一筆稽核紀錄；事件代碼與欄位由 `external-identity-sync` 登記進事件目錄。本規格的資料表與寫入入口**必須**不改 schema 就能登記新事件 | 必須 | [KD-20](../../intents/03-decisions-and-stack.md#kd-20)；「不改 schema」是本規格為預留所做的推導 | ALG-AC09（新增事件不需 migration）；覆蓋時寫紀錄由 `external-identity-sync` 驗收 |
 | ALG-R14 | DOM-R22 列出的每一種變更成功時，**必須**在同一個交易裡寫恰好一筆對應事件的紀錄，內容依[第一批事件](#第一批事件)與[帳號與公司連結事件](#帳號與公司連結事件)；變更被拒絕或回滾時**不得**留下紀錄（記錄被拒絕安全嘗試的獨立事件例外見 ALG-R28，不視為成功變更事件）；加入專案須指定一個固定角色並依成員事件記錄，不建立新的無角色成員契約 | 必須 | [KD-29](../../intents/03-decisions-and-stack.md#kd-29)；DOM-R22（由本規格驗收，範圍含帳號名稱修改與公司連結變更：負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29））；「恰好一筆」是本規格推導，理由：同一次變更寫多筆或漏寫都會讓紀錄對不上 | ALG-AC11；帳號名稱與公司連結的變更由 ALG-AC14、ALG-AC15 |
-| ALG-R15 | 事件目錄**得**把事件標為「系統事件」：由系統自動觸發、沒有登入者的事件（例如帳號被鎖）。系統事件的 `created_by` **必須**是內建 `admin`（`is_system = true`），不論是否在請求中、有沒有登入者；未標為系統事件的事件照 ALG-R05，請求中沒有登入者時仍拒絕 | 得（標記）；必須（操作者） | [AUT-Q6](../authentication/spec.md#aut-q6) 裁定（帳號被鎖寫稽核紀錄，[#148](https://github.com/speko-tw/inspect-flow/issues/148)）；鎖定發生在未登入的登入請求裡，照 ALG-R05 會被拒絕。用內建 `admin` 是本規格的推導，理由：它本來就是「不在請求中」時的系統操作者（DOM-R14）；只開放給標記的事件，漏掛需登入的一般寫入仍會被擋 | ALG-AC12 |
+| ALG-R15 | 事件目錄**得**把事件標為「系統事件」：由系統自動觸發、沒有登入者的事件（例如帳號被鎖）。系統事件的 `created_by` **必須**是內建 `admin`（`is_system = true`），不論是否在請求中、有沒有登入者；未標為系統事件的事件照 ALG-R05；未登入的郵件本人操作僅依 ALG-R39 的受驗證上下文放行，其餘仍拒絕 | 得（標記）；必須（操作者） | [AUT-Q6](../authentication/spec.md#aut-q6) 裁定（帳號被鎖寫稽核紀錄，[#148](https://github.com/speko-tw/inspect-flow/issues/148)）；鎖定發生在未登入的登入請求裡，照 ALG-R05 會被拒絕。用內建 `admin` 是本規格的推導，理由：它本來就是「不在請求中」時的系統操作者（DOM-R14）；只開放給標記的事件，漏掛需登入的一般寫入仍會被擋 | ALG-AC12 |
 | ALG-R16 | 事件目錄**得**把事件標為「每次都寫」：宣告的欄位一律記錄，`before`、`after` 相同也照寫，不適用 ALG-R09 的「只記有變動的欄位」與「無變動不寫」 | 得 | 本規格推導：設定密碼時旗標可能不變（例如本人把非臨時密碼換成另一組），但這仍是一次要留紀錄的事件，差別在雜湊，而雜湊不得記錄（ALG-R08） | ALG-AC12 |
 | ALG-R17 | 事件目錄**必須**包含 [`authentication` 事件](#authentication-事件)，欄位依該表 | 必須 | [AUT-Q6](../authentication/spec.md#aut-q6) 裁定；依 ALG-R13 只登記事件，不改資料表 | ALG-AC12 |
-| ALG-R18 | 首次設定 `admin` 密碼（[AUT-R44](../authentication/spec.md)）**必須**寫一筆 `user.password_set`，並視為系統事件：操作者是內建 `admin`（`is_system = true`），即使該次請求沒有登入者。事件目錄把 `user.password_set` 標為「得為系統事件」，由呼叫端明確宣告；只有首次設定的公開路由這樣呼叫，本人變更密碼、Service 入口等其他來源照 ALG-R05，沒有登入者時仍拒絕 | 必須（首次設定的事件與操作者）；得（標記） | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：首次設定當系統事件、操作者 `admin`，比照 ALG-R15；「由呼叫端宣告、其他來源不受影響」是本規格的判讀（見 [ALG-Q6](#alg-q6)），理由：`user.password_set` 也有需要登入者的來源，不能像 `user.locked` 一樣整個事件都固定成系統事件 | ALG-AC13 |
+| ALG-R18 | 首次設定 `admin` 密碼（[AUT-R44](../authentication/spec.md)）**必須**寫一筆 `user.password_set`，並視為系統事件：操作者是內建 `admin`（`is_system = true`），即使該次請求沒有登入者。事件目錄把 `user.password_set` 標為「得為系統事件」，由呼叫端明確宣告；只有首次設定的公開路由這樣呼叫，本人變更密碼、Service 入口等其他來源照 ALG-R05；公開郵件本人流程依 ALG-R39，不能宣告為 admin 系統事件 | 必須（首次設定的事件與操作者）；得（標記） | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：首次設定當系統事件、操作者 `admin`，比照 ALG-R15；「由呼叫端宣告、其他來源不受影響」是本規格的判讀（見 [ALG-Q6](#alg-q6)），理由：`user.password_set` 也有需要登入者的來源，不能像 `user.locked` 一樣整個事件都固定成系統事件 | ALG-AC13 |
 | ALG-R19 | 事件目錄**必須**包含[帳號與公司連結事件](#帳號與公司連結事件)，欄位依該表 | 必須 | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）（帳號名稱修改與公司連結變更要寫稽核，DOM-R22）；依 ALG-R13 只登記事件，不改資料表 | ALG-AC14、ALG-AC15 |
 | ALG-R20 | `user.company_changed` 只在 `User.company_id` 改變（換公司、連結、解除連結）時寫；`before`、`after` **必須**一律記錄 `company_id`、`employee_no`、`department`、`location` 四個欄位，讓被清空與被重新填入的值看得出來。單獨修改工號、部門或地點（`company_id` 不變）不寫 | 必須（欄位與觸發）；應（一律記錄四欄） | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：換公司或解除連結時清空欄位要寫稽核；「四欄一律記錄」與「單獨改工號不寫」是本規格的判讀（見 [ALG-Q6](#alg-q6)），理由：讀紀錄的人一眼看出清掉了什麼；沿用專案成員事件一律記錄專案／人員識別的做法；舊事件的 role_ids 仍按原形狀讀取 | ALG-AC15 |
 | ALG-R21 | `admin` 重設指令（[AUT-R47](../authentication/spec.md)）沿用 `user.password_set`，**不得**新增事件代碼；因為指令不在 HTTP 請求中，操作者依 DOM-R14 是內建 `admin`，`is_temporary` 記為 `false`（重設後的密碼不是臨時密碼） | 必須 | 負責人裁定（[#259](https://github.com/speko-tw/inspect-flow/issues/259)，2026-09-29）：重設指令沿用 `user.password_set`；`is_temporary` 為 `false` 依 AUT-R47 重設後不標臨時 | ALG-AC16 |
@@ -106,7 +106,7 @@
 | ALG-R28 | 專案新增／修改依 project.created／project.updated 同交易留紀錄；成員加入、角色更改、移出與經理轉移依現行事件目錄。被拒絕的角色指派／改自己角色／違反經理保護，以及非系統管理員企圖授予管理權，分別以 project_member.assignment_denied／user.management_right_grant_denied 記錄安全拒絕嘗試，在獨立交易保存，不隨被拒絕的業務交易回滾；這不是成功授權事件。其他格式／狀態／最後一位啟用經理等一般業務拒絕，不因本條新增成功事件。拒絕事件僅記對象識別、企圖選的固定角色或三管理權與原因，不保存密碼或內容。 | 必須 | ALG-R14、ALG-R26、#1071；沿用獨立交易安全拒絕紀錄不變式，事件形狀為規格設計 | ALG-AC23、ALG-AC24、ALG-AC28 |
 | ALG-R29 | 每筆新稽核紀錄**必須**保存寫入當下的 actor_snapshot（沿用既有不可空值文字欄位）：有 name_zh 時保存姓名及有值的單位，沒有單位只保存姓名；沒有 name_zh 時以 username 作快照姓名，單位存在才附加。新快照不依內外部旗標分類或授權。人員日後改名、換公司、停用或刪除都不改寫已保存文字。歷史快照中原有的「外部協作人員」等文字仍如實讀取，不重算、不移除，亦不成為現行授權條件。**展示例外**：Admin 稽核查詢頁讀取歷史快照時，舊式外部協作類別文字不當作人名顯示：「姓名．外部協作人員．單位」顯示為「姓名．單位」並以次要文字標註外部協作人員；沒有姓名的「外部協作人員（未填單位）」改用目前人員名單的「姓名（有單位時附單位）」顯示，原類別文字留作次要說明，名單查不到時維持原文。這只影響畫面，不改寫已保存的快照。本次轉換不新增快照欄位、不重新執行已完成的歷史回填。 | 必須 | [#1071 固定角色與管理權](https://github.com/speko-tw/inspect-flow/issues/1071)；既有不可變身分快照原則依 #538、#580；新快照組成為規格設計 | ALG-AC25 |
 | ALG-R30 | 稽核查詢以 `created_at DESC, id DESC` 穩定分頁；為操作者與事件類型篩選，資料庫**必須**分別建立 `(created_by, created_at, id)` 與 `(event_type, created_at, id)` 複合索引。索引依實際查詢條件及排序設計；只新增或移除索引的 migration 不得重建 `audit_logs` | 必須 | 維護者決定（#624，2026-10-16）：依 `query_audit_events` 的篩選欄位與分頁排序新增複合索引 | ALG-AC29 |
-| ALG-R31 | 帳號管理 API 成功建立帳號時**必須**在建立帳號的同一交易寫一筆 `user.created`；成功修改 email 時，只在值確實改變時寫一筆 user.email_changed；本切片不提供到期日設定或寫入新到期事件，既有到期事件僅為歷史可讀。拒絕、回滾或值未變時不得留下這些事件。事件內容依[帳號與公司連結事件](#帳號與公司連結事件)，不得包含密碼、密碼雜湊、臨時密碼或 Session 值 | 必須 | #712（評估補 email 變更、帳號到期日變更、建立帳號稽核事件）；事件代碼與欄位為規格設計，依 ALG-R07～ALG-R09、ALG-R14 | ALG-AC30 |
+| ALG-R31 | 帳號管理 API 成功建立帳號時**必須**在建立帳號的同一交易寫一筆 `user.created`；成功修改 email 時，只在 AUT-R60 正式生效且值確實改變時寫一筆 user.email_changed；僅發起、寄驗證或 pending 變動不寫 email_changed；本切片不提供到期日設定或寫入新到期事件，既有到期事件僅為歷史可讀。拒絕、回滾或值未變時不得留下這些事件。事件內容依[帳號與公司連結事件](#帳號與公司連結事件)，不得包含密碼、密碼雜湊、臨時密碼或 Session 值 | 必須 | #712（評估補 email 變更、帳號到期日變更、建立帳號稽核事件）；事件代碼與欄位為規格設計，依 ALG-R07～ALG-R09、ALG-R14 | ALG-AC30 |
 | ALG-R32 | 範本庫分類、系統與查核項目的成功新增、修改及刪除，**必須**依[範本庫事件](#範本庫事件)在相同交易寫入恰好一筆紀錄；整系統覆蓋依其實際新增、修改、刪除的項目各寫一筆，無變更不寫。套用範本時單項與整系統各以一筆 `project.template_applied` 記錄目標專案、來源種類／ID／名稱與實際副本數；空系統不寫。稽核寫入失敗時業務變更與事件一起回滾 | 必須 | 範圍依負責人指示（[#382](https://github.com/speko-tw/inspect-flow/issues/382)）；事件代碼、欄位及套用每次一筆為規格設計，依 ALG-R06、ALG-R09、ALG-R14 的同交易與單筆事件原則 | ALG-AC31 |
 
 ## Issue #580 維護者決定（2026-10-16）
@@ -279,7 +279,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | 標記 | `before` | `after` |
 |---|---|---|---|---|---|
-| `user.password_set` | 設定或變更本地密碼：首次設定 `admin` 密碼（系統事件，ALG-R18）、`admin` 重設指令（ALG-R21）、Service 入口（含 Admin 新增使用者時設的臨時密碼）、本人變更密碼（AUT-R39） | `user` | 每次都寫；得為系統事件 | `is_temporary`（設定前的 `must_change_password`）；之前沒有密碼時為空值 | `is_temporary`（設定後的 `must_change_password`） |
+| `user.password_set` | 設定或變更本地密碼：首次設定 `admin` 密碼（系統事件，ALG-R18）、`admin` 重設指令（ALG-R21）、Service 入口（含 Admin 新增使用者時設的臨時密碼）、本人變更密碼、寄信重設、接受邀請設定密碼（AUT-R39、R58、R62、ALG-R39） | `user` | 每次都寫；得為系統事件 | `is_temporary`（設定前的 `must_change_password`）；之前沒有密碼時為空值 | `is_temporary`（設定後的 `must_change_password`） |
 | `user.locked` | 帳號因連續登入失敗被鎖（AUT-R28） | `user` | 系統事件 | 空值 | `locked_until`（解鎖時間，API-R09 格式） |
 
 寫入時機由 `authentication` 驗收（AUT-AC49～AUT-AC51、AUT-AC62）。
@@ -292,7 +292,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 事件代碼 | 什麼時候寫 | `entity_type` | `before` | `after` |
 |---|---|---|---|---|
 | `user.username_changed` | `User.username` 被修改（DOM-R45）；只有具 Admin 權限的人能改，改前改後相同不寫 | `user` | `username` | `username` |
-| `user.email_changed` | 帳號管理 API 修改 `User.email` 且新舊值不同 | `user` | `email` | `email` |
+| `user.email_changed` | AUT-R60 正式生效的 `User.email` 修改且新舊值不同；本人公開確認記本人，Admin 強制更正記該 Admin；未接受邀請的誤植更正記管理者 | `user` | `email` | `email` |
 | `user.created` | 帳號管理 API 成功建立帳號；只記錄必要識別資訊，不記錄密碼或聯絡方式 | `user` | 空值 | `username`、`name_zh`、`email`、`auth_source` |
 | `user.company_changed` | `User.company_id` 改變：換公司、連結公司、解除連結（DOM-R47）；因此被清空的工號、部門、地點一併記下（ALG-R20） | `user` | `company_id`、`employee_no`、`department`、`location` | 同左 |
 | `user.active_changed` | User.is_active 實際變更：停用／啟用；公司停用時選中的人員逐人記錄。重新啟用依當前固定角色與成員關係恢復，不提供舊模組／委派恢復清單；無專案或舊到期日不自動停用 | `user` | `is_active` | `is_active`；重新啟用時另記 `restored_project_ids`（保留成員身分的專案）、`removed_project_ids`（被移出的專案）、`demoted_project_ids`（原為經理、因專案已有其他啟用中經理而以工程師回去的專案；該專案另寫一筆 `project_member.roles_changed`，負責人裁定 2026-12-19，#1071）與 `cleared_task_ids`（被清空建議指派的任務），集合排序後保存，不清除未授權的歷史事實 |
@@ -349,6 +349,13 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `company.contacts_updated` | 公司聯絡窗口整批替換後內容改變（修改） | `company` | `contacts`（每位窗口一行文字：第幾位、姓名、職稱、遮罩後的手機與 Email、是否主要窗口；窗口順序是保存資料，只換順序也算變動） |
 
 聯絡窗口的手機與 Email 屬個資，`company.contacts_updated` **不得**記完整值：手機只留最後三碼、Email 只留第一個字元與網域；只改了遮罩看不出的部分時，該窗口那一行附「聯絡方式已變更」。此遮罩是協調者判斷（現行規格沒有個資稽核規則），非負責人裁定。
+
+### 公開郵件流程稽核（#1208）
+
+| 編號 | 需求 | 強度 | 依據 | 驗收 |
+| --- | --- | --- | --- | --- |
+| ALG-R39 | 公開郵件 token 先驗證用途、期限、未消耗／未撤銷、綁定帳號與 email 及啟用狀態，成功後在該用途的 Service 內建立本人上下文；目前操作者入口據此填 token 所屬帳號，不能由 HTTP 參數指定 actor，不能沿用任意登入者或退回 admin。重設密碼、邀請設定密碼沿用 user.password_set；email 正式變更沿用 user.email_changed；確認／驗證完成與 token 消耗、資料修改、對應事件同交易。請求重設只寫不含輸入原文的應用日誌；無效或僅開頁不寫成功稽核。未驗證請求及非該用途寫入仍拒絕。 | 必須 | KD-79；AUT-R09、R57～R62；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；上下文機制為規格設計（非負責人裁定） | ALG-AC42 |
+| ALG-R40 | 邀請實際寄出、接受及撤銷分別記 user.invitation_sent／user.invitation_accepted／user.invitation_revoked（entity_type=user）。寄出由背景寄送成功狀態轉移與稽核同交易記錄、actor=原發起管理者；接受 actor=本人；撤銷 actor=有權管理者。每次狀態成功轉移一筆；接受的 user.password_set 另按 ALG-R39 各一筆。可記邀請紀錄 ID、時間與安全狀態，不存密碼、token／雜湊、全文或 SMTP 憑證；寄送失敗只入寄送紀錄，不冒充寄出。重試成功只能為該次成功轉移記一次，寄送狀態不確定時不得謊報寄出成功。 | 必須 | KD-79；#1212；事件碼與記錄時點為規格設計（非負責人裁定） | ALG-AC43 |
 
 ## 資料
 
@@ -449,6 +456,13 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | ALG-AC40 | 多位操作者各有跨專案、時間及事件類型的紀錄，其中包含同一時間、停用帳號與已刪除帳號；Admin、非 Admin 與未登入者 | 以組合篩選查操作者摘要及紀錄清單，遍歷 cursor（含相同時間）；比對摘要筆數與明細筆數；載入至少兩頁、點擊操作者後瀏覽器返回；檢查刪除對象名稱快照與 1280px／375px 版面 | 彙總與明細使用完全相同的 AND 篩選，筆數一致；摘要以最新符合紀錄的 `actor_snapshot` 顯示，cursor 穩定且無重複遺漏；載入更多追加新列並保留先前列，不顯示頁碼；已載入 cursor 鏈保存在 URL，返回恢復摘要列與篩選；停用帳號仍顯示目前登入名，已刪除帳號不顯示登入名或 UUID；`user.deleted` 對象使用事件內 `name_zh` 快照；未登入 401、非 Admin 403；GET 不新增、修改或刪除 audit row；桌面精簡列、手機單層卡片且無水平溢出 | ALG-R22、R23、R37；UDS-R33～R34、UDS-AC32 |
 | ALG-AC41 | 已有登記改善複查（結果、說明、照片數）、修改查核項目（`reinspection_required` 由空改為 true）、修改任務的查核項目、重新啟用人員（未勾選恢復的專案被移出，`removed_project_ids`）、管理權變更（`management_rights` 為已授權 key 清單）、只修改統一編號的公司報告資料各一筆紀錄；其中一筆帶不認得的結果代碼與內部識別碼 | 展開各筆的「查看改前與改後內容」，對照白話區與技術細節 | 白話區列出結果（已改善）、說明、照片數量（N 張）、需要重新查核（未設定→是）、查核項目名稱、移出的專案名稱、管理權項目（全收回顯示「無」，兩邊相同不列）與統一編號；不認得的代碼與所有 UUID 不出現在白話區，只出現在技術細節；沒有名稱快照的事件「對象」欄只顯示類型 | ALG-R38 |
 
+### 郵件稽核驗收（#1208）
+
+| 編號 | Given | When | Then | 對應需求 |
+| --- | --- | --- | --- | --- |
+| ALG-AC42 | 有效／無效／過期／跨用途 token；不同本人登入、無登入、任意 actor 參數及可注入交易失敗 | 重設密碼、確認 email／邀請，另嘗試無上下文直接寫入或用 token 寫無關事件 | 成功者 token 與更新及既定事件同交易，actor 為綁定本人；錯 actor 不可指定，無關事件／未驗證均拒絕；失敗全部回滾；GET／請求重設無成功稽核，不含輸入原文、密碼或 token | ALG-R05、ALG-R39 |
+| ALG-AC43 | 有權管理者寄送／重寄／撤銷邀請；SMTP 成功／失敗及背景重試 | 寄送、本人接受、撤銷，並注入交易失敗 | 只有成功狀態各一筆 invitation 事件、actor 符 ALG-R40；接受另有一筆本人 password_set，失敗無假成功；所有紀錄不含 token、雜湊、全文或 SMTP 憑證 | ALG-R40 |
+
 ## 待釐清
 
 以下未裁定議題沒有 intents 依據，本規格不自行拍板；需要團隊裁定時另開 issue 移到 `05-open-questions.md`。ALG-Q1、Q3、Q4 不影響資料表；ALG-Q5 若選 B，要另加一支 migration 新增可空值的來源欄位，本規格已凍結的欄位不變。ALG-Q2、Q6 已裁定；都不擋凍結。
@@ -469,6 +483,8 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 
 ## 變更紀錄
+
+- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：調整 ALG-R05／R15／R18／R31 與事件目錄，公開郵件成功操作記帳號本人；新增 ALG-R39～R40、ALG-AC42～AC43，涵蓋邀請事件與 email 僅生效時稽核。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。忘記密碼與變更密碼寄信認證、0.7.x 排程為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 規格澄清（#1132 PR 審查）：ALG-R29 補「舊式外部協作類別快照的展示例外」、ALG-R37 補操作者顯示一致；只影響查詢頁畫面，不改寫快照，不改需求強度與驗收條件 — [#1132](https://github.com/speko-tw/inspect-flow/issues/1132)
 

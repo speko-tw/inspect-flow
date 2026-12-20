@@ -6,6 +6,12 @@
 
 第一批（T1～T6，加上 T0 的頁尾）合在一起上線；手冊後續各批（T7～T13）不限在 0.7.x，依功能穩定程度分批。母單是 [#965](https://github.com/speko-tw/inspect-flow/issues/965)，第一批隨 v0.7.0 上線（負責人指示，2026-12-11）。
 
+## 郵件系列銜接（#1208）
+
+SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁、手冊與 Q&A 依郵件是否啟用分流；#1210～#1213 交付各自功能時同步手冊與 DEMO，不在本文件 PR 改產品文案。
+
+依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
@@ -23,7 +29,7 @@
 | T10 | 手冊批 5：內業人員（B 的內業、C 的專案清單、專案詳情、範本庫）；Q&A 內業類 | `frontend/src/support/content/` | T6；`inspection-planning`、`template-system` 穩定 | SUP-AC18、SUP-AC19、SUP-AC22 | #975 |
 | T11 | 手冊批 6：現場證據與完成驗證（拍照上傳、完成驗證）；**同批補**故事式 Q&A「工地拍完照片，上傳一直失敗」（可安全確認的步驟、應提供的錯誤訊息、求助入口） | `frontend/src/support/content/` | T6；`field-evidence`、`completion-validation` **已上線** | SUP-AC18、SUP-AC19、SUP-AC22 | #976 |
 | T12 | 手冊批 7：報告與交付及 Q&A，依 #977／#1089 的 R1～R5 逐版切片；R1 選取預覽、R2 示範樣板產檔下載先交付草稿，R3 表單與重產、R4 核發生命週期、R5 樣板匯入與公司角色隨各版補齊 | `frontend/src/support/content/`、`frontend/src/support/manual/content.test.ts`、`frontend/src/support/manual/ManualPages.test.tsx`、`docs/specs/support-center/plan.md`（本項計畫調整） | T6；草稿可先合併，正式發布依賴 `report-delivery` 對應 R1～R5 切片已上線，不等待全數上線 | SUP-AC18、SUP-AC19、SUP-AC22 | #977 |
-| T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼自助方案見 #966（目前採方案 A，手冊與畫面文案不預告） | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
+| T13 | 手冊批 8：收尾（D 名詞與狀態；強化）；接 #964 系統內回報；現場代號是否進系統資訊（綁 #964）；忘記密碼由 #966 依 SUP-R16 實作寄信自助及未設郵件後備，手冊與畫面同步，不預告未交付功能 | `frontend/src/support/content/`、`frontend/src/support/` | T6；#964、#966 | SUP-AC18、SUP-AC19、SUP-AC22 | #978 |
 | T14 | 維護規則文件：發版前檢查加「手冊走查」、PR 範本加手冊勾選項、審查準則新條 | `docs/release.md`、`.github/pull_request_template.md`、`docs/review-guidelines.md` | T6 | SUP-AC23 | 待開 task |
 | T15 | 第三方開源授權：`scripts/licenses.py` 產生清單、`make licenses`／`check-licenses`（併入 `make check`）、支援頁底部的「開源授權」區（收合、展開才載入、搜尋、全文收合）；LGPL 套件的額外聲明；系統套件另案 | `scripts/licenses.py`、`scripts/licenses-extra.json`、`backend/tests/test_licenses_script.py`、`Makefile`、`frontend/.prettierignore`、`frontend/src/support/licenses/`、`frontend/src/support/SupportPage.tsx`、`frontend/src/support/SupportPage.test.tsx`、`frontend/src/support/support.css` | T5 | SUP-AC37 | #994 |
 | SUP-AC38 | `WelcomePage.test.tsx`（有窗口、tel 有無、焦點移動、只請求 profile 端點） |

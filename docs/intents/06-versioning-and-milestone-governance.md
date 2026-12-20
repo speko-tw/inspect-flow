@@ -170,6 +170,7 @@ Milestone 不代表 Sprint、開發者、Priority、Effort 或 Issue 狀態；**
 | 離線上傳佇列與重載恢復（#811） | 0.7.x | 依負責人指示（[#811](https://github.com/speko-tw/inspect-flow/issues/811)）排入 0.7.x；未上傳照片與編修設定在重載後恢復，含有網路時遭系統重載 |
 | 權限改版（#1071～#1084）與專案報告產生 | 依 #1089 分別為 v0.7.3～v0.7.7 | P1～P4 與 R1～R5 按本節切片交付；B1～B6 已裁定並寫回 intents，不把已裁事項列為待決 gate；各版自己的 PR 寫回並放行相關規格 |
 | 支援中心第一批（#965） | 0.7.x | 依負責人指示（2026-12-11，[#965](https://github.com/speko-tw/inspect-flow/issues/965)）排入 0.7.x |
+| 郵件能力（#1208～#1213、#966）與申請加入選配（#1214） | 郵件底座、email 驗證、密碼重設／變更、邀請及逾期彙整歸 0.7.x；#1214 歸 0.8.x | 依負責人 2026-12-21 指示（[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）；選配申請預設關閉，不代表公開註冊 |
 | Docker 試用部署（#758）與客戶伺服器部署上線（#109、#769、#86、#98、#220、#872） | Docker image、Compose、試用安裝說明依負責人指示（2026-10-27，[#758](https://github.com/speko-tw/inspect-flow/issues/758)）歸 0.6.x；客戶伺服器部署與上線依負責人指示（2026-11-29，[#871](https://github.com/speko-tw/inspect-flow/issues/871)）歸 0.7.x；客戶伺服器正式部署與上線範圍見上列 0.7.x 路線圖 | 試用 Docker 安裝見 [安裝說明](../deployment/pilot-install.md) |
 
 規格索引標為「延後」的能力（例如 `external-identity-sync`）排進路線圖前**不**開 Issue，因此不需要 Milestone；決定要做時，再依 [VG-06](#vg-06)（新增系列的條件）或排入 1.0 之後的版本。（依據：負責人決定（2026-09-27））

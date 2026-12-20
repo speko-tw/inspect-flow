@@ -8,6 +8,22 @@
 
 本計畫涵蓋 AUT-AC01～AUT-AC53，以及本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）新增的 AUT-AC54～AUT-AC66；已被取代的 AUT-AC23、AUT-AC32 除外。T1～T12 是本次變更之前完成或已排定的任務，內容保持當時的樣子；本次變更對登入、初始化與密碼流程的改寫，由[本次變更後續實作](#本次變更後續實作)的 B～I 接手。跨規格的依賴：`database-foundation` T4（[#59](https://github.com/speko-tw/inspect-flow/issues/59)，`User`、`Project` 資料表），以及 `domain-model` 計畫的 T2（`User` 業務欄位）、T4（目前操作者與 Service 層）、T5（有效權限計算）、T6（初始化指令）；後者開 task issue 前還沒有編號，下表以「DOM T<n>」表示，開 issue 時換成 issue 編號。
 
+## 郵件系列後續實作（#1208）
+
+本段是文件工作單的後續任務對照，不表示已完成實作。規格於 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作為實作基準；只寫文件的 #1208 不開 migration、不改手冊產品內容。每個後續 issue 實作時需在自己的 PR 更新手冊、Q&A、DEMO 與受影響測試，重大畫面仍依 [原型與試用關卡](../README.md#ui-prototype-gate)，本文件不宣告已通過 UI 核可。
+
+| Issue | 前置 | 規格／驗收與責任範圍 |
+| --- | --- | --- |
+| #1209 郵件底座 | #1208 合併 | pilot-deployment PDP-R39～R42、PDP-AC35～AC38；背景寄送、紀錄、SMTP、測試信、Compose／.env.example、發版外呼與演練文件。固定顯示名稱以工作單為準，不採 issue 早期「取使用單位名稱」文字 |
+| #1210 email 驗證 | #1209 | AUT-R57、R60～R61、R64／AUT-AC87、AC91～AC92、AC94、AC96；DOM-R96／AC110、ALG-R05／R39、ADM-R88。共用 token、本人上下文及 email 變更先於或同版 #966，不把既有信箱批次驗證 |
+| #966 忘記密碼 | #1209、#1210（同版或更早） | AUT-R58／AUT-AC88～AC89、SUP-R13／R16、SUP-AC14、ALG-R39／AC42；公開入口、固定回應、限流及完成後全登出 |
+| #1211 變更密碼確認 | #1209、#1210 | AUT-R33～R35、R38、R59／AUT-AC90、AC96；未設郵件後備、臨時密碼 gate、其他裝置失效與安全通知 |
+| #1212 邀請 | #1209、#1210 | AUT-R46、R62／AUT-AC93、DOM-R97／AC111、ADM-R15／R56／R88／AC89、ALG-R40／AC43；本人設密碼、重寄／撤銷、清單與故障後備 |
+| #1213 每日逾期彙整 | #1208、#1209；實際寄送亦需 #1210 的已驗證 email | ADM-R86～R87／ADM-AC86～AC88、DOM-R98／AC112、PDP-R40～R41；共用 ADM-R57、每日冪等、偏好及還原防重寄 |
+| #1214 申請加入（0.8.x） | #1212、#966 | AUT-R63／AUT-AC95；預設關閉、白名單、驗證後待核准清單，核准才建帳邀請。申請驗證／核准／駁回端點由該 issue 計畫補完整契約，未通過計畫與 UI gate 不實作 |
+
+同一時間只有一個任務擁有 migration 鏈、共用 token／actor 入口與 User 回應；有依賴就分波，不能讓各 issue 各自發明一套。個別 task 的實際來源檔、限流／重試數值、migration 與測試分工由各 issue 開工時依當下 main 補入計畫，不以本文件猜測來源檔。SMTP 實際值由部署端提供且不進 repo。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
@@ -190,7 +206,7 @@ P1 是相容導覽版本，底層授權仍沿用當前行為；P3 才把 API 授
 
 ## 考慮過但沒採用的做法
 
-- **初始化指令直接詢問密碼**：部署人員少執行一步，但密碼會出現在初始化的輸入裡，也要求部署當下就決定 `admin` 的密碼。改為初始化只印一組一次性首次登入碼，`admin` 的密碼由負責人在網頁上自己設定（[#259](https://github.com/speko-tw/inspect-flow/issues/259) 裁定，取代原本「獨立的設定密碼指令」的做法）；之後忘記密碼時，`admin` 用重設指令，一般使用者由 Admin 重設。
+- **初始化指令直接詢問密碼**：部署人員少執行一步，但密碼會出現在初始化的輸入裡，也要求部署當下就決定 `admin` 的密碼。改為初始化只印一組一次性首次登入碼，`admin` 的密碼由負責人在網頁上自己設定（[#259](https://github.com/speko-tw/inspect-flow/issues/259) 裁定，取代原本「獨立的設定密碼指令」的做法）；之後忘記密碼時，`admin` 用重設指令，一般使用者依 AUT-R58 自助重設，未設郵件時才由 Admin 提供臨時密碼後備。
 - **把 `password_hash` 放在 `User` 上**：少一張表，但外部帳號會有一個永遠是空值的欄位，`User` 的查詢與修改入口也容易意外帶出雜湊；理由見規格的[資料](spec.md#資料)段。
 - **資料庫存 token 本身**：實作最簡單，但資料庫備份外洩時，裡面的 token 可以直接拿來登入；存 SHA-256 的成本只是多一次雜湊。token 本身有 256 位元的隨機性，不需要加 salt 或用慢雜湊。
 - **用框架或套件的簽章 Cookie（例如 Starlette `SessionMiddleware`）**：把資料放在 Cookie 裡，不是伺服器端保存，停用人員時無法讓既有登入立即失效，牴觸 [KD-30](../../intents/03-decisions-and-stack.md#kd-30)。
