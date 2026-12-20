@@ -194,4 +194,48 @@ describe('管理外殼註冊', () => {
       expect.anything(),
     )
   })
+  it.each([
+    ['viewer', false, true],
+    ['inspector', false, true],
+    ['engineer', true, true],
+    ['manager', true, true],
+    ['admin', true, true],
+    ['template-manager', true, true],
+    ['newcomer', false, false],
+  ] as const)('%s 的實際範本頁與全站入口', async (role, nav, read) => {
+    const isMember = ['viewer', 'inspector', 'engineer', 'manager'].includes(
+      role,
+    )
+    renderAt(
+      '/templates',
+      currentUserFixture({
+        is_admin: role === 'admin',
+        project_roles: isMember ? [role] : [],
+        has_project_access: isMember,
+        can_browse_templates: read,
+        can_manage_template_library: role === 'template-manager',
+      }),
+    )
+    if (!read) {
+      expect(
+        await screen.findByRole('heading', { name: '無權限' }),
+      ).toBeVisible()
+      return
+    }
+    expect(
+      await screen.findByRole('heading', { name: '查核範本' }),
+    ).toBeVisible()
+    expect(Boolean(screen.queryByRole('link', { name: '範本' }))).toBe(nav)
+    expect(screen.getByRole('navigation', { name: '範本頁籤' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '從專案存為範本' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: '新增工程類別' }) !== null,
+    ).toBe(['admin', 'template-manager'].includes(role))
+  })
+
+  it('移除的跨專案存範本網址回 404', async () => {
+    renderAt('/templates/from-project', admin)
+    expect(await screen.findByText(/找不到/)).toBeVisible()
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

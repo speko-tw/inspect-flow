@@ -12,6 +12,19 @@ import type {
 // TPL-R29～R36：HTTP DTO 在 wire.ts；本檔的事件與核准型別是畫面模型。
 // 顯示模型由真實 transitions／reviews 衍生，不假設後端存在 events。
 
+/** 建議寫入成功後重讀頁籤的待審數，不在前端自行加減。 */
+export const SUGGESTIONS_CHANGED = 'template-suggestions-changed'
+
+function suggestionWrite(
+  path: string,
+  options: { method: string; body: string },
+): Promise<SuggestionResult> {
+  return request<SuggestionResult>(path, options).then((result) => {
+    window.dispatchEvent(new Event(SUGGESTIONS_CHANGED))
+    return result
+  })
+}
+
 /** TPL-R31 狀態機的四種狀態。 */
 export type SuggestionStatus =
   'PENDING' | 'RETURNED' | 'APPROVED' | 'WITHDRAWN'
@@ -144,7 +157,7 @@ export function createSuggestion(
   projectId: string,
   projectInspectionItemId: string,
 ): Promise<SuggestionResult> {
-  return request(`/projects/${projectId}/template-suggestions`, {
+  return suggestionWrite(`/projects/${projectId}/template-suggestions`, {
     method: 'POST',
     body: JSON.stringify({
       project_inspection_item_id: projectInspectionItemId,
@@ -251,7 +264,7 @@ export function saveRevision(
   content: SuggestionContent,
   expected: Expected,
 ): Promise<SuggestionResult> {
-  return request(`/template-suggestions/${id}/revisions`, {
+  return suggestionWrite(`/template-suggestions/${id}/revisions`, {
     method: 'POST',
     body: JSON.stringify({ content, ...expected }),
   })
@@ -262,7 +275,7 @@ export function submitSuggestion(
   id: string,
   expected: Expected,
 ): Promise<SuggestionResult> {
-  return request(`/template-suggestions/${id}:submit`, {
+  return suggestionWrite(`/template-suggestions/${id}:submit`, {
     method: 'POST',
     body: JSON.stringify(expected),
   })
@@ -273,7 +286,7 @@ export function withdrawSuggestion(
   id: string,
   expected: Expected,
 ): Promise<SuggestionResult> {
-  return request(`/template-suggestions/${id}:withdraw`, {
+  return suggestionWrite(`/template-suggestions/${id}:withdraw`, {
     method: 'POST',
     body: JSON.stringify(expected),
   })
@@ -285,7 +298,7 @@ export function returnSuggestion(
   reason: string,
   expected: Expected,
 ): Promise<SuggestionResult> {
-  return request(`/template-suggestions/${id}:return`, {
+  return suggestionWrite(`/template-suggestions/${id}:return`, {
     method: 'POST',
     body: JSON.stringify({ reason, ...expected }),
   })
@@ -300,7 +313,7 @@ export function approveSuggestion(
   target: { category_id: string; system_id: string },
   expected: Expected,
 ): Promise<SuggestionResult> {
-  return request(`/template-suggestions/${id}:approve`, {
+  return suggestionWrite(`/template-suggestions/${id}:approve`, {
     method: 'POST',
     body: JSON.stringify({ ...target, ...expected }),
   })

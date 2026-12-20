@@ -168,12 +168,12 @@ describe('loginTarget：登入後要去哪（#489）', () => {
     )
   })
 
-  it('template.use-only 不能進範本管理頁，也沒有範本管理落點', async () => {
-    expect(canVisit(TEMPLATE_USE_ONLY, '/templates')).toBe(false)
+  it('範本讀取者可回返唯讀範本頁，讀取權本身不改預設落點', async () => {
+    expect(canVisit(TEMPLATE_USE_ONLY, '/templates')).toBe(true)
     expect(landingPath(TEMPLATE_USE_ONLY)).toBe('/welcome')
     expect(
       await loginTarget(TEMPLATE_USE_ONLY, '/templates', NOBODY_BEFORE),
-    ).toBe('/welcome')
+    ).toBe('/templates')
   })
 
   it('管理者登入後直接進總覽', () => {

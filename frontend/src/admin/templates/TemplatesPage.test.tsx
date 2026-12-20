@@ -488,10 +488,7 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
     within(navAfterRoute).getByRole('button', { name: '土木工程' }),
   )
   expect(notice).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: '從專案存為範本' })).toHaveAttribute(
-    'href',
-    '/templates/from-project',
-  )
+  expect(screen.queryByRole('link', { name: '從專案存為範本' })).toBeNull()
 })
 
 it('背景系統載入失敗時保留焦點且不揭露錯誤', async () => {
@@ -2450,20 +2447,6 @@ describe('template forms guard (#507)', () => {
 })
 
 describe('TPL-AC40 待審建議入口', () => {
-  it('範本管理者在範本頁看到「待審建議（N）」並連到審核清單', async () => {
-    const fetchMock = templateFetch()
-    const base = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation(async (input, init) =>
-      new URL(String(input), 'http://localhost').pathname ===
-      '/api/v1/template-suggestions:pending-count'
-        ? Response.json({ pending_count: 3 })
-        : base(input, init),
-    )
-    render(<TemplatesPage canManage />)
-    const link = await screen.findByRole('link', { name: '待審建議（3）' })
-    expect(link).toHaveAttribute('href', '/templates/suggestions')
-  })
-
   it('唯讀瀏覽者看不到入口，也不讀待審數量', async () => {
     const fetchMock = templateFetch()
     render(<TemplatesPage canManage={false} />)

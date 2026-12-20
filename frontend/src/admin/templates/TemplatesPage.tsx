@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 
 import { HttpError, isForbidden } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
@@ -24,7 +24,6 @@ import { managementErrorMessage } from '../api'
 import { InspectionPointCard } from './InspectionPointCard'
 import { TemplateItemEditor } from './TemplateItemEditor'
 import { validateItemFields } from './itemFieldValidation'
-import { PendingSuggestionsLink } from './suggestions'
 import { TemplateLibraryNav } from './TemplateLibraryNav'
 import {
   blankPoint,
@@ -1330,12 +1329,6 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       <header className="tpl-page-heading">
         <h1 id="templates-heading">{PAGE_TITLES.templates}</h1>
         {readOnly && <span className="tpl-readonly">唯讀查看</span>}
-        {canManage && (
-          <Link className="btn" to="/templates/from-project">
-            從專案存為範本
-          </Link>
-        )}
-        {canManage && <PendingSuggestionsLink />}
       </header>
       {wizardNotice && <Notice>{wizardNotice}</Notice>}
       {loading ? (
