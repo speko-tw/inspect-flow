@@ -601,7 +601,7 @@ docker compose exec app python -m app mail-test --to operator@example.test
 ```
 
 CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`dry-run`
-只模擬；失敗或已排程待重試回非零。Admin 可在「設定 → 外觀」的
+只模擬；失敗或已排程待重試回非零。Admin 可在「設定」的
 「郵件測試」寄到本人帳號信箱；沒有信箱時先補個人資料；沒有個人信箱的內建 admin 請改用主機 CLI。按鈕旁的
 「已排程」不代表已送達。測試信依負責人確認只寫寄送紀錄、不另寫稽核事件。
 

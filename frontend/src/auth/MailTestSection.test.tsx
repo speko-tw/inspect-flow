@@ -7,7 +7,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { CurrentUserProvider } from '../auth/useCurrentUser'
+import { CurrentUserProvider } from './useCurrentUser'
 import { currentUserFixture } from '../testing/contractFixtures'
 import MailTestSection from './MailTestSection'
 

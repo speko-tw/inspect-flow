@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 
-import { useCurrentUser } from '../auth/useCurrentUser'
+import { useCurrentUser } from './useCurrentUser'
 import { Button, FormGroup } from '../components'
 import { httpErrorMessage, request } from '../http'
 import { useFeedbackReveal } from '../ui/useFeedbackReveal'

@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import { outageErrorMessage } from '../http'
 import { SettingsSuggestionsSection } from '../admin/templates/suggestions'
-import MailTestSection from '../admin/MailTestSection'
 import { FormGroup } from '../components'
 import { APPEARANCE_LABELS } from '../terms'
 import type { Appearance } from './appearance'
@@ -113,7 +112,6 @@ export default function AppearanceSettings() {
           {feedback}
         </p>
       </FormGroup>
-      <MailTestSection />
       {/* TPL-R34：只對曾提議者顯示，放在外觀之後、密碼表單之前。 */}
       <SettingsSuggestionsSection />
     </>
