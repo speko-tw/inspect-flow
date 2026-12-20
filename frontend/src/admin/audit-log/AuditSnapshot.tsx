@@ -54,11 +54,46 @@ const FIELD_LABELS: Record<string, string> = {
   na_reason: '不適用原因',
   caption: '照片說明',
   measurement: '實測值',
+  // #1196：每種事件的白話區至少要看得到改了哪些業務欄位。識別碼、
+  // 雜湊與內部狀態仍不列入，只留給技術細節。
+  outcome: '結果',
+  note: '說明',
+  photo_count: '照片數量',
+  reinspection_required: '需要重新查核',
+  cancellation_reason: '取消原因',
+  items: '查核項目',
+  planned_start_date: '預定開始日',
+  document_number: '文件編號',
+  vendor_code: '廠商代碼',
+  erp_vendor_code: 'ERP 廠商代碼',
+  remarks: '備註',
+  report_name: '報告用公司名稱',
+  report_name_en: '報告用公司英文名稱',
+  tax_id: '統一編號',
+  address: '地址',
+  phone: '電話',
+  fax: '傳真',
+  website: '網站',
+  reference_count: '被引用數量',
+  contact_count: '聯絡窗口數量',
+  deleted_at: '刪除時間',
+  locked_until: '鎖定到',
+  bundle_name: '權限組合',
+  source_type: '來源類型',
+  management_rights: '管理權',
+  restored_permission_codes: '恢復的權限',
+  removed_permission_codes: '移除的權限',
+  restored_delegated_modules: '恢復的權限管理委派',
+  removed_delegated_modules: '移除的權限管理委派',
+  restored_project_ids: '恢復的專案',
+  removed_project_ids: '移出的專案',
+  cleared_task_ids: '清除指派的任務',
 }
 const VALUE_LABELS: Record<string, string> = {
   project: '專案',
   inspection: '查核',
   template: '範本',
+  report: '報告',
   manual: '手動設定',
   bundle: '權限組合',
   implied: '自動包含',
@@ -74,7 +109,12 @@ const VALUE_LABELS: Record<string, string> = {
   self_created_account: '跨專案管理不能指定自己建立的帳號',
   contractor: '承攬施工方',
   supervisor: '監造方',
-  PENDING: '待執行',
+  IMPROVED: '已改善',
+  NOT_IMPROVED: '改善中',
+  PASS: '符合',
+  FAIL: '不符合',
+  NA: '不適用',
+  PENDING: '待開始',
   IN_PROGRESS: '進行中',
   COMPLETED: '已完成',
   CANCELLED: '已取消',
@@ -82,6 +122,40 @@ const VALUE_LABELS: Record<string, string> = {
   account_expired: '帳號已到期',
   last_membership_removed: '已移出最後專案',
 }
+// 範本建議的狀態與任務狀態共用 PENDING 等字，意思不同，另放一張表。
+const SUGGESTION_STATUS_LABELS: Record<string, string> = {
+  PENDING: '待審',
+  RETURNED: '退回',
+  APPROVED: '已核准',
+  WITHDRAWN: '已撤回',
+}
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  item: '範本項目',
+  system: '範本系統',
+}
+const MANAGEMENT_RIGHT_LABELS: Record<string, string> = {
+  people: '人員管理',
+  all_projects: '跨專案管理',
+  templates: '範本管理',
+}
+// 停用／啟用人員時連帶變動的清單；空清單代表沒有連帶變動，整欄不列。
+// tax_id（統一編號）是業務資料，不是識別碼，不能被 `_id` 結尾規則隱藏。
+function isIdField(field: string): boolean {
+  return (
+    field !== 'tax_id' && (field.endsWith('_id') || field.endsWith('_ids'))
+  )
+}
+const OPTIONAL_LIST_FIELDS = new Set([
+  'restored_permission_codes',
+  'removed_permission_codes',
+  'restored_delegated_modules',
+  'removed_delegated_modules',
+  'restored_project_ids',
+  'removed_project_ids',
+  'cleared_task_ids',
+  'demoted_project_ids',
+])
+const DATETIME_FIELDS = new Set(['deleted_at', 'locked_until'])
 const permissionNames = new Map(
   permissionCodeContract.codes.map((item) => [
     item.code,
@@ -90,12 +164,14 @@ const permissionNames = new Map(
 )
 const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
-// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因。
+// reason 是自由文字的事件：Admin 移出、降級或移交經理時填寫的原因，
+// 以及審核者退回範本建議時填寫的退回原因。
 // 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
 const FREE_TEXT_REASON_EVENTS = new Set([
   'project_member.roles_changed',
   'project_member.removed',
   'project.manager_transferred',
+  'template_suggestion.returned',
 ])
 
 type Lookup = {
@@ -168,16 +244,39 @@ function readable(
   lookup: Lookup,
   eventType?: string,
 ): string | null {
-  // 重新啟用時因專案已有其他經理而降為工程師的專案；沒有時整欄不列，
-  // 不要每次重新啟用都顯示「未設定 → 無」。
-  if (field === 'demoted_project_ids') {
+  // 連帶變動清單（例如重新啟用時降為工程師的專案）沒有內容時整欄不列，
+  // 不要每次都顯示「未設定 → 無」。專案以名稱呈現，查不到的不外露。
+  if (OPTIONAL_LIST_FIELDS.has(field)) {
     if (!Array.isArray(value) || value.length === 0) return null
-    const names = value
-      .map((id) => (typeof id === 'string' ? lookup.projectName(id) : null))
-      .filter((name): name is string => Boolean(name))
-    return names.length ? names.join('、') : null
+    if (field === 'cleared_task_ids') return `${value.length} 項`
+    if (field.endsWith('project_ids')) {
+      const names = value
+        .map((id) => (typeof id === 'string' ? lookup.projectName(id) : null))
+        .filter((name): name is string => Boolean(name))
+      return names.length ? names.join('、') : null
+    }
   }
-  if (value == null) return field.endsWith('_id') ? null : '未設定'
+  // 管理權：後端寫已授權 key 的排序清單（["people","templates"]）；也接受
+  // {key: 布林} 的寫法。認得的項目列白話名稱，空的顯示「無」。
+  if (field === 'management_rights') {
+    const granted = Array.isArray(value)
+      ? value
+      : Object.entries(record(value))
+          .filter(([, enabled]) => enabled === true)
+          .map(([key]) => key)
+    const rights = Object.keys(MANAGEMENT_RIGHT_LABELS)
+      .filter((key) => granted.includes(key))
+      .map((key) => MANAGEMENT_RIGHT_LABELS[key])
+    return rights.length ? rights.join('、') : '無'
+  }
+  // items 是 {項目編號: 名稱}：編號不外露，只列名稱。
+  if (field === 'items' && value && typeof value === 'object') {
+    const names = Object.values(record(value)).filter(
+      (name): name is string => typeof name === 'string' && name !== '',
+    )
+    return names.length ? names.join('、') : '無'
+  }
+  if (value == null) return isIdField(field) ? null : '未設定'
   if (field === 'inspection_points') {
     const items = Array.isArray(value) ? value : record(value).items
     return Array.isArray(items) ? `${items.length} 項` : null
@@ -191,7 +290,9 @@ function readable(
         ? '是'
         : '否'
   }
-  if (typeof value === 'number') return String(value)
+  if (typeof value === 'number') {
+    return field === 'photo_count' ? `${value} 張` : String(value)
+  }
   if (Array.isArray(value)) {
     const items = value
       .map((item) => readable(item, field, lookup, eventType))
@@ -208,14 +309,22 @@ function readable(
     return lookup.userName(value)
   }
   if (field === 'project_id') return lookup.projectName(value)
-  if (field.endsWith('_id') || field.endsWith('_ids') || UUID.test(value)) {
+  if (isIdField(field) || UUID.test(value)) {
     return null
   }
-  if (field === 'permission_codes' || field === 'permission_code') {
+  if (field.endsWith('permission_codes') || field === 'permission_code') {
     return permissionNames.get(value) ?? null
   }
+  if (DATETIME_FIELDS.has(field)) {
+    const time = new Date(value)
+    return Number.isNaN(time.getTime()) ? null : time.toLocaleString('zh-TW')
+  }
+  if (field === 'source_type') return SOURCE_TYPE_LABELS[value] ?? null
+  if (field === 'status' && eventType?.startsWith('template_suggestion.')) {
+    return SUGGESTION_STATUS_LABELS[value] ?? null
+  }
   // reason 在拒絕事件是代碼、在 Admin 降級、移出或移交經理時是自由文字
-  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述三種
+  // 原因（長度已由 API 限制 500 字）：認得的代碼轉白話；只有上述四種
   // 事件才原樣顯示自由文字，其他事件不認得就隱藏。
   if (field === 'reason') {
     if (VALUE_LABELS[value]) return VALUE_LABELS[value]
@@ -226,12 +335,14 @@ function readable(
       'module',
       'source',
       'status',
+      'outcome',
       'company_role',
       'role',
       'from_role',
       'to_role',
       'previous_role',
-    ].includes(field)
+    ].includes(field) ||
+    field.endsWith('_delegated_modules')
   ) {
     return VALUE_LABELS[value] ?? null
   }
@@ -278,7 +389,11 @@ export function AuditChanges({
     )
     .map((key) => ({
       key,
-      label: FIELD_LABELS[leafField(key)],
+      label:
+        eventType === 'template_suggestion.returned' &&
+        leafField(key) === 'reason'
+          ? '退回原因'
+          : FIELD_LABELS[leafField(key)],
       before: readable(previous[key], leafField(key), lookup, eventType),
       after: readable(current[key], leafField(key), lookup, eventType),
     }))
