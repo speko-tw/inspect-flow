@@ -35,6 +35,7 @@ def upgrade() -> None:
         sa.Column("error_category", sa.String(40)),
         sa.Column("generation", sa.String(64), nullable=False),
         sa.Column("throttle_key", sa.String(150), unique=True),
+        sa.Column("global_throttle_key", sa.String(150), unique=True),
         sa.CheckConstraint(
             "status IN ('queued','sending','sent','failed',"
             "'dry-run','cancelled')",

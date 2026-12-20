@@ -2,11 +2,11 @@
 
 import logging
 import threading
+import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select, true, update
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
@@ -29,6 +29,7 @@ def queue_test(
     *,
     user_id: UUID | None = None,
     throttle_key: str | None = None,
+    global_throttle_key: str | None = None,
 ) -> MailDelivery:
     """只寫呼叫者的交易；worker 的獨立連線看不到未提交的紀錄。"""
     if settings.mode == "off":
@@ -42,6 +43,7 @@ def queue_test(
         next_attempt_at=clock.utc_now(),
         generation=settings.generation,
         throttle_key=throttle_key,
+        global_throttle_key=global_throttle_key,
     )
     db.add(row)
     db.flush()
@@ -62,6 +64,7 @@ class MailWorker:
         self.unit_name = unit_name
         self.owner = uuid4()
         self.stop_event = threading.Event()
+        self.next_cleanup = 0.0
         self.thread: threading.Thread | None = None
 
     @property
@@ -101,7 +104,9 @@ class MailWorker:
         """領取一筆已提交紀錄，回寫只接受自己的 lease。"""
         if self.settings.mode == "off":
             return False
-        self.cleanup()
+        if time.monotonic() >= self.next_cleanup:
+            self.cleanup()
+            self.next_cleanup = time.monotonic() + 60
         now = clock.utc_now()
         due = (
             MailDelivery.id == delivery_id if delivery_id else true(),
@@ -109,7 +114,13 @@ class MailWorker:
             MailDelivery.generation == self.settings.generation,
             MailDelivery.next_attempt_at <= now,
             MailDelivery.attempts < self.settings.attempts,
+            MailDelivery.created_at
+            >= now - timedelta(seconds=self.settings.max_age_seconds),
         )
+        # 閒置時只做 SELECT；讀取交易先結束，再用 UPDATE 重驗資格。
+        with self.factory() as db:
+            if db.scalar(select(MailDelivery.id).where(*due).limit(1)) is None:
+                return False
         # 同一條 UPDATE 內重驗候選資格，避免舊 SELECT 略過新退避期限，
         # 也避免 SQLite 讀取交易升級為寫入時的 snapshot 競爭。
         candidate_query = (
@@ -149,7 +160,6 @@ class MailWorker:
                     user
                     and user.is_active
                     and user.deleted_at is None
-                    and user.email == recipient
                     and user.is_admin
                 )
         status, category, delay = "sent", None, 0
@@ -162,6 +172,7 @@ class MailWorker:
                 send_smtp(
                     test_message(recipient, self.settings, self.unit_name),
                     self.settings,
+                    recipient,
                 )
             except DeliveryError as error:
                 category = error.category
@@ -172,7 +183,7 @@ class MailWorker:
                 )
                 delay = self.settings.retry_seconds * (2 ** (attempts - 1))
         with self.factory.begin() as db:
-            db.execute(
+            written = db.scalar(
                 update(MailDelivery)
                 .where(
                     MailDelivery.id == candidate,
@@ -186,7 +197,11 @@ class MailWorker:
                     lease_until=None,
                     lease_owner=None,
                 )
+                .returning(MailDelivery.id)
             )
+        if written is None:
+            logger.warning("mail purpose=test recipient=*** lease_lost")
+            return True
         # 收件地址完全遮罩；不記 SMTP 例外、主機、內容或 token。
         logger.info(
             "mail purpose=test recipient=*** status=%s error=%s",
@@ -199,7 +214,9 @@ class MailWorker:
         """lifespan 啟動背景執行緒；off 連資料庫也不接觸。"""
         if self.settings.mode == "off":
             return
-        self.cleanup()
+        if self.thread is not None and self.thread.is_alive():
+            return
+        self.stop_event.clear()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -207,9 +224,9 @@ class MailWorker:
         while not self.stop_event.is_set():
             try:
                 worked = self.once()
-            except SQLAlchemyError:
-                # 不輸出 SQL 參數；資料庫暫時不可用時停止忙迴圈。
-                logger.error("mail worker database_unavailable")
+            except Exception as error:
+                # 第三方與模板錯誤也不能終止 thread；只留類別、不留參數。
+                logger.error("mail worker error=%s", type(error).__name__)
                 worked = False
             if not worked:
                 self.stop_event.wait(1)
@@ -218,4 +235,4 @@ class MailWorker:
         """等待目前工作退出；未完成的 lease 不會被其他 worker 重寄。"""
         self.stop_event.set()
         if self.thread is not None:
-            self.thread.join(timeout=self.settings.timeout_seconds * 10 + 60)
+            self.thread.join(timeout=5)

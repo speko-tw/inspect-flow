@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import time
 
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,6 +12,8 @@ from app.deployment_config import load_deployment_config
 from app.mail.service import MailDisabledError, MailWorker, queue_test
 from app.mail.settings import InvalidMailSettingError, get_mail_settings
 from app.models import MailDelivery
+
+WAIT_SECONDS = 60
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -31,12 +34,22 @@ def main(arguments: list[str] | None = None) -> int:
             factory,
             load_deployment_config().config.identity.display_name,
         )
-        worker.once(delivery_id)
-        with factory() as db:
-            row = db.get(MailDelivery, delivery_id)
-            assert row is not None
-            print(f"mail-test status={row.status}")
-            return 0 if row.status in {"sent", "dry-run"} else 1
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            worker.once(delivery_id)
+            with factory() as db:
+                row = db.get(MailDelivery, delivery_id)
+                assert row is not None
+                status = row.status
+            if status in {"sent", "dry-run", "failed", "cancelled"}:
+                print(f"mail-test status={status}")
+                return 0 if status in {"sent", "dry-run"} else 1
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print(f"mail-test status={status} timeout")
+                return 1
+            # app worker 先領走時只等狀態，不把 sending 誤當寄送失敗。
+            time.sleep(min(0.2, remaining))
     except SQLAlchemyError:
         print("mail-test database_unavailable", file=sys.stderr)
         return 1

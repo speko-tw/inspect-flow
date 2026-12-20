@@ -36,3 +36,7 @@ class MailDelivery(TimestampedBase):
     generation: Mapped[str] = mapped_column(String(64))
     # 固定時窗的唯一鍵讓多程序限速也由 DB 保證；CLI 不受此欄限制。
     throttle_key: Mapped[str | None] = mapped_column(String(150), unique=True)
+    # 每小時固定 20 個全域名額；與每帳號唯一鍵同交易成功才占用。
+    global_throttle_key: Mapped[str | None] = mapped_column(
+        String(150), unique=True
+    )

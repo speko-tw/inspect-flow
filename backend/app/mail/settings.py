@@ -1,7 +1,9 @@
 """郵件行為只讀部署環境，不從公開 TOML 取值（PDP-R39）。"""
 
+import ipaddress
 import os
 import re
+import ssl
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -17,6 +19,7 @@ def address(value: str) -> str:
     """只接受單一信箱，拒絕標頭注入與收件群組。"""
     if (
         not value.isascii()
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
         or len(value) > 254
         or not _ADDRESS.fullmatch(value)
     ):
@@ -44,6 +47,7 @@ class MailSettings:
     host: str = field(default="", repr=False)
     port: int = 25
     tls: str = "starttls-required"
+    ca_file: str = field(default="", repr=False)
     username: str = field(default="", repr=False)
     password: str = field(default="", repr=False)
     sender: str = field(default="", repr=False)
@@ -111,10 +115,28 @@ def get_mail_settings() -> MailSettings:
                     f"{PREFIX}{key} 必須是單一 email"
                 ) from None
     host = env("SMTP_HOST")
-    if host and re.search(r"[\s/\\\x00-\x1f\x7f]", host):
-        raise InvalidMailSettingError(
-            "INSPECTFLOW_SMTP_HOST 必須是不含路徑的主機名稱"
-        )
+    if host:
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            labels = host.rstrip(".").split(".")
+            if len(host) > 253 or any(
+                not re.fullmatch(
+                    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label
+                )
+                for label in labels
+            ):
+                raise InvalidMailSettingError(
+                    "INSPECTFLOW_SMTP_HOST 必須是有效主機名稱或 IP"
+                ) from None
+    ca_file = env("SMTP_CA_FILE")
+    if ca_file:
+        try:
+            ssl.create_default_context(cafile=ca_file)
+        except (OSError, ValueError):
+            raise InvalidMailSettingError(
+                "INSPECTFLOW_SMTP_CA_FILE 必須是可讀的 PEM CA 檔"
+            ) from None
     username, password = env("SMTP_USERNAME"), env("SMTP_PASSWORD")
     if bool(username) != bool(password):
         raise InvalidMailSettingError(
@@ -143,6 +165,7 @@ def get_mail_settings() -> MailSettings:
     return MailSettings(
         mode=mode,
         host=host,
+        ca_file=ca_file,
         port=_positive("SMTP_PORT", 25, 65535),
         tls=tls,
         username=username,

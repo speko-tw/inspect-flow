@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,15 +34,47 @@ MAIL_ENVIRONMENT_NAMES = {
     "INSPECTFLOW_SMTP_USERNAME",
     "INSPECTFLOW_SMTP_PASSWORD",
     "INSPECTFLOW_SMTP_HOST",
+    "INSPECTFLOW_SMTP_CA_FILE",
     "INSPECTFLOW_MAIL_MODE",
 }
 
 
-def check_mail_environment(services: dict[str, Any]) -> None:
+def check_mail_environment(
+    services: dict[str, Any], *, root: Path = ROOT
+) -> None:
     """PDP-R39：Compose 必須傳入完整郵件設定，預設不外寄。"""
     environment = services["app"]["environment"]
     required = MAIL_ENVIRONMENT_NAMES
-    require(required <= set(environment), "app 缺少郵件環境欄位")
+    source = ast.parse(
+        (root / "backend/app/mail/settings.py").read_text(encoding="utf-8")
+    )
+    declared = {
+        "INSPECTFLOW_" + node.args[0].value
+        for node in ast.walk(source)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"env", "_positive"}
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    }
+    require(declared == required, "settings 郵件欄位與檢查目錄不一致")
+    for path in (root / ".env.example", root / "deploy/.env.example"):
+        names = set(
+            re.findall(
+                r"^(INSPECTFLOW_(?:MAIL_\w+|SMTP_\w+|PUBLIC_BASE_URL))=",
+                path.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        )
+        require(names == required, f"{path.name} 郵件欄位與 settings 不一致")
+    actual = {
+        name
+        for name in environment
+        if name.startswith(("INSPECTFLOW_MAIL_", "INSPECTFLOW_SMTP_"))
+        or name == "INSPECTFLOW_PUBLIC_BASE_URL"
+    }
+    require(actual == required, "app 郵件欄位與 settings 不一致")
     require(environment["INSPECTFLOW_MAIL_MODE"] == "off", "預設必須 off")
     require(
         environment["INSPECTFLOW_SMTP_TLS_MODE"] == "starttls-required",

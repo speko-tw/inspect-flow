@@ -143,3 +143,23 @@
   後端驗證地址，只寫寄送紀錄，日誌遮罩收件者；CLI 維持 `--to`。
 - 負責人本輪確認：測試信只記寄送紀錄、不新增稽核事件，頁尾沿用既有開發商品牌。
 - `mail_deliveries` 新表預期零筆；新環境欄位與新增 SMTP 外呼同時納入發版契約。
+
+
+### 郵件審查第 1 輪的設計值（#1209）
+
+- 測試信寄前只重驗發起帳號啟用、未刪除且仍為 Admin，不要求該帳號的
+  email 等於測試收件者；內建 admin 無 email。未來各用途另定收件重驗。
+- Admin API 除每帳號固定時窗外，全系統每 UTC 固定小時最多 20 封；
+  20 個全域名額唯一鍵與寄送紀錄同交易占用，回滾不占額度。CLI 不受
+  Admin API 限額影響。這是本單規格設計值，不標為負責人裁定。
+- `INSPECTFLOW_SMTP_CA_FILE` 選填 PEM CA bundle；未設時用系統信任庫，
+  有設時使用指定信任來源並維持憑證與主機名驗證，不接受跳過驗證。
+- worker 閒置先唯讀預檢，每 60 秒執行過期清理；領取 UPDATE 仍重驗資格，
+  並包含信件年齡限制。關閉最多 join 5 秒，不改 sending lease 的安全處理。
+- worker 捕捉一般例外只記類別名並繼續迴圈；失去 lease 時不宣告 sent。
+  SMTP 已接受但寫回失敗，維持 sending，lease 逾期記 delivery_unknown，
+  不自動再寄。DATA 命令明確 4xx 拒絕可重試，失去確認則不可重試。
+- 郵件有 Date、寄件網域 Message-ID，文字與 HTML 皆 quoted-printable，
+  不要求 relay 支援 8BITMIME。已驗證收件者直接用於 SMTP envelope。
+- CLI 最多輪詢 60 秒至 sent／dry-run／failed／cancelled；其他 worker
+  先領走時持續等待。逾時印當前狀態與 timeout、回非零，不冒稱已交付。

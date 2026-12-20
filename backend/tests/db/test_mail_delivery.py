@@ -34,12 +34,21 @@ class Sink(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, *, disconnect=False, tls_context=None, uncertain=False):
+    def __init__(
+        self,
+        *,
+        disconnect=False,
+        tls_context=None,
+        uncertain=False,
+        data_code=None,
+    ):
         self.messages = []
+        self.recipients = []
         self.connections = 0
         self.disconnect = disconnect
         self.tls_context = tls_context
         self.uncertain = uncertain
+        self.data_code = data_code
         super().__init__(("127.0.0.1", 0), Handler)
 
 
@@ -72,9 +81,15 @@ class Handler(socketserver.StreamRequestHandler):
                 self.connection = connection
                 self.rfile = connection.makefile("rb")
                 self.wfile = connection.makefile("wb", buffering=0)
-            elif verb in {"MAIL", "RCPT", "RSET"}:
+            elif verb == "RCPT":
+                sink.recipients.append(line.strip())
+                self.wfile.write(b"250 OK\r\n")
+            elif verb in {"MAIL", "RSET"}:
                 self.wfile.write(b"250 OK\r\n")
             elif verb == "DATA":
+                if sink.data_code:
+                    self.wfile.write(f"{sink.data_code} Rejected\r\n".encode())
+                    continue
                 self.wfile.write(b"354 Continue\r\n")
                 lines = []
                 while (part := self.rfile.readline()) not in {b".\r\n", b""}:
@@ -156,6 +171,20 @@ def test_success_and_no_sensitive_persistence(factory, caplog):
         assert row.status == "sent" and row.attempts == 1
         assert len(sink.messages) == 1
         assert b"multipart/alternative" in sink.messages[0]
+        from email import policy
+        from email.parser import BytesParser
+        from email.utils import parsedate_to_datetime
+
+        message = BytesParser(policy=policy.default).parsebytes(
+            sink.messages[0]
+        )
+        assert parsedate_to_datetime(message["Date"]) is not None
+        assert str(message["Message-ID"]).endswith("@example.test>")
+        assert sink.messages[0].isascii()
+        assert all(
+            part["Content-Transfer-Encoding"] == "quoted-printable"
+            for part in message.iter_parts()
+        )
         assert "operator@example.test" not in caplog.text
         assert "InspectFlow 測試信" not in caplog.text
         assert "recipient=***" in caplog.text
@@ -489,3 +518,304 @@ def test_off_worker_does_not_initialize_database(monkeypatch):
     monkeypatch.setattr(mail_test, "get_session_factory", forbidden_factory)
     monkeypatch.setattr(mail_test, "get_mail_settings", lambda: MailSettings())
     assert mail_test.main(["--to", "operator@example.test"]) == 2
+
+
+def test_active_worker_lifecycle_survives_unexpected_error(
+    factory, monkeypatch, caplog
+):
+    """非 DB 例外也只記類別，thread 下一輪仍可完成工作。"""
+    config = settings(mode="dry-run")
+    identity = enqueue(factory, config)
+    worker = MailWorker(config, factory)
+    original = worker.once
+    finished = threading.Event()
+    calls = 0
+
+    def unstable():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ValueError("secret-recipient@example.test")
+        worked = original()
+        if worked:
+            finished.set()
+        return worked
+
+    monkeypatch.setattr(worker, "once", unstable)
+    with caplog.at_level(logging.INFO):
+        worker.start()
+        thread = worker.thread
+        assert thread is not None
+        try:
+            assert finished.wait(timeout=10)
+            assert thread.is_alive()
+        finally:
+            worker.stop()
+    assert not thread.is_alive()
+    assert record(factory, identity).status == "dry-run"
+    assert "error=ValueError" in caplog.text
+    assert "secret-recipient" not in caplog.text
+
+
+def test_stop_uses_bounded_join(monkeypatch):
+    """SMTP 可超過 Docker 寬限期；關閉最多等五秒，lease 留給復原。"""
+    from unittest.mock import Mock
+
+    worker = MailWorker(settings())
+    thread = Mock()
+    worker.thread = thread
+    worker.stop()
+    thread.join.assert_called_once_with(timeout=5)
+    assert worker.stop_event.is_set()
+
+
+def test_smtp_accepted_but_status_write_failed_never_resends(factory):
+    """PDP-AC36：SMTP 已接受但寫回失敗，lease 到期後不得盲重寄。"""
+    from sqlalchemy import event
+    from sqlalchemy.exc import SQLAlchemyError
+
+    engine = factory.kw["bind"]
+
+    def fail_result_write(_connection, _cursor, statement, *_args):
+        if (
+            statement.lstrip().upper().startswith("UPDATE MAIL_DELIVERIES")
+            and "lease_owner" in statement
+            and "attempts" not in statement
+        ):
+            raise SQLAlchemyError("private-smtp-state")
+
+    with smtp_sink() as sink:
+        config = settings(sink)
+        identity = enqueue(factory, config)
+        event.listen(engine, "before_cursor_execute", fail_result_write)
+        try:
+            with pytest.raises(SQLAlchemyError):
+                MailWorker(config, factory).once()
+        finally:
+            event.remove(engine, "before_cursor_execute", fail_result_write)
+        assert len(sink.messages) == 1
+        assert record(factory, identity).status == "sending"
+        assert not MailWorker(config, factory).once()
+        with factory.begin() as db:
+            db.get(MailDelivery, identity).lease_until = (
+                clock.utc_now() - timedelta(seconds=1)
+            )
+        assert not MailWorker(config, factory).once()
+        row = record(factory, identity)
+        assert row.status == "failed"
+        assert row.error_category == "delivery_unknown"
+        assert len(sink.messages) == 1
+
+
+def test_idle_polling_has_no_writes_after_cleanup(factory):
+    """沒有待寄時，60 秒內輪詢只有讀取，不反覆取得寫鎖。"""
+    from sqlalchemy import event
+
+    engine = factory.kw["bind"]
+    writes = []
+
+    def observe(_connection, _cursor, statement, *_args):
+        if (
+            statement.lstrip()
+            .upper()
+            .startswith(("UPDATE", "INSERT", "DELETE"))
+        ):
+            writes.append(statement)
+
+    worker = MailWorker(settings(mode="dry-run"), factory)
+    assert not worker.once()
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        for _ in range(3):
+            assert not worker.once()
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+    assert writes == []
+
+
+def test_lease_loss_does_not_log_sent(factory, monkeypatch, caplog):
+    """交付期間失去 lease，不能印出未成功寫回的 sent。"""
+    from uuid import uuid4
+
+    from app.mail import service
+
+    identity = enqueue(factory, settings())
+
+    def lose_lease(*_args):
+        with factory.begin() as db:
+            db.get(MailDelivery, identity).lease_owner = uuid4()
+
+    monkeypatch.setattr(service, "send_smtp", lose_lease)
+    with caplog.at_level(logging.INFO):
+        assert MailWorker(settings(), factory).once()
+    assert record(factory, identity).status == "sending"
+    assert "lease_lost" in caplog.text
+    assert "status=sent" not in caplog.text
+
+
+@pytest.mark.parametrize("terminal", ["sent", "failed"])
+def test_cli_waits_for_another_worker(factory, monkeypatch, capsys, terminal):
+    """app worker 先領走時，CLI 等到真正終態才決定退出碼。"""
+    from sqlalchemy import select
+
+    from app.cli import mail_test
+
+    monkeypatch.setattr(mail_test, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(mail_test, "get_mail_settings", lambda: settings())
+
+    def claimed(_worker, delivery_id):
+        with factory.begin() as db:
+            row = db.get(MailDelivery, delivery_id)
+            if row.status == "queued":
+                row.status = "sending"
+        return False
+
+    def completed(_seconds):
+        with factory.begin() as db:
+            row = db.scalar(select(MailDelivery))
+            assert row.status == "sending"
+            row.status = terminal
+
+    monkeypatch.setattr(mail_test.MailWorker, "once", claimed)
+    monkeypatch.setattr(mail_test.time, "sleep", completed)
+    assert mail_test.main(["--to", "operator@example.test"]) == (
+        0 if terminal == "sent" else 1
+    )
+    assert f"status={terminal}" in capsys.readouterr().out
+
+
+def test_cli_poll_timeout_reports_current_state(factory, monkeypatch, capsys):
+    """逾時保留可查的 queued 狀態，不把正在排程冒稱已交付。"""
+    from app.cli import mail_test
+
+    monkeypatch.setattr(mail_test, "get_session_factory", lambda: factory)
+    monkeypatch.setattr(mail_test, "get_mail_settings", lambda: settings())
+    monkeypatch.setattr(mail_test.MailWorker, "once", lambda *_args: False)
+    monkeypatch.setattr(mail_test, "WAIT_SECONDS", 0)
+    assert mail_test.main(["--to", "operator@example.test"]) == 1
+    assert "status=queued timeout" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("code, expected", [(451, "queued"), (554, "failed")])
+def test_data_command_rejection_is_known_not_delivered(
+    factory, code, expected
+):
+    """DATA 未獲 354 時沒有寄出本文，4xx 可重試、5xx 終止。"""
+    with smtp_sink(data_code=code) as sink:
+        config = settings(sink)
+        identity = enqueue(factory, config)
+        assert MailWorker(config, factory).once()
+        row = record(factory, identity)
+        assert row.status == expected
+        assert row.error_category == "data_rejected"
+        assert sink.messages == []
+
+
+@pytest.mark.parametrize("error", [ValueError, UnicodeError])
+def test_transport_maps_invalid_values_to_safe_category(monkeypatch, error):
+    from app.mail import transport
+
+    def broken(*_args, **_kwargs):
+        raise error("secret@example.test")
+
+    monkeypatch.setattr(transport.smtplib, "SMTP", broken)
+    with pytest.raises(transport.DeliveryError) as result:
+        transport.send_smtp(
+            transport.test_message("operator@example.test", settings(), None),
+            settings(),
+            "operator@example.test",
+        )
+    assert result.value.category == "message_invalid"
+    assert not result.value.retryable
+    assert "secret" not in str(result.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a\x00@example.test",
+        "a\x01@example.test",
+        "a\x1f@example.test",
+        "a\x7f@example.test",
+    ],
+)
+def test_address_rejects_all_ascii_controls(value):
+    from app.mail.settings import address
+
+    with pytest.raises(InvalidMailSettingError):
+        address(value)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "smtp..example.test",
+        ".example.test",
+        "-smtp.example.test",
+        "smtp/example.test",
+    ],
+)
+def test_settings_reject_malformed_hostname(monkeypatch, host):
+    monkeypatch.setenv("INSPECTFLOW_SMTP_HOST", host)
+    with pytest.raises(InvalidMailSettingError, match="SMTP_HOST"):
+        get_mail_settings()
+
+
+def test_private_ca_trusts_sink_without_disabling_hostname_checks(
+    factory, tmp_path, monkeypatch
+):
+    """私有 CA 是明確提供的信任來源，不能以關閉驗證取代。"""
+    cert, key = tmp_path / "ca.pem", tmp_path / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+            "-days",
+            "1",
+            "-subj",
+            "/CN=smtp.example.test",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setenv("INSPECTFLOW_SMTP_CA_FILE", str(cert))
+    assert get_mail_settings().ca_file == str(cert)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    with smtp_sink(tls_context=context) as sink:
+        config = settings(sink, tls="starttls-required", ca_file=str(cert))
+        identity = enqueue(factory, config)
+        assert MailWorker(config, factory).once()
+        assert record(factory, identity).status == "sent"
+        assert len(sink.messages) == 1
+        mismatch = enqueue(factory, config)
+        assert MailWorker(replace(config, host="localhost"), factory).once()
+        assert record(factory, mismatch).error_category == "tls_failed"
+        assert len(sink.messages) == 1
+    monkeypatch.setenv(
+        "INSPECTFLOW_SMTP_CA_FILE", str(tmp_path / "absent.pem")
+    )
+    with pytest.raises(InvalidMailSettingError, match="SMTP_CA_FILE"):
+        get_mail_settings()
+
+
+def test_envelope_uses_validated_recipient_not_message_header():
+    """RCPT 直接取已驗證地址，信件 To 標頭不作 envelope 來源。"""
+    from app.mail import transport
+
+    with smtp_sink() as sink:
+        config = settings(sink)
+        message = transport.test_message("header@example.test", config, None)
+        transport.send_smtp(message, config, "envelope@example.test")
+        assert len(sink.messages) == 1
+        assert sink.recipients[0].endswith(b"<envelope@example.test>")

@@ -594,13 +594,19 @@ INSPECTFLOW_SMTP_REPLY_TO=support@example.test
 寄件名稱為部署端白名單指定，不得自行更改。
 公開網址必須 HTTPS，可含子路徑，不可含 userinfo、query 或 fragment。
 
+私有 CA 環境可選填 `INSPECTFLOW_SMTP_CA_FILE=/config/smtp-ca.pem`，
+把 CA PEM bundle 放在既有唯讀 `/config` 掛載來源；這是容器內路徑，
+啟動時必須可讀且能載入。未設定則使用系統信任庫，設定後仍驗證主機名，
+不可用停用 TLS 或略過憑證驗證來替代。CLI 直接在主機執行時改用主機檔案路徑。
+
 先 migration，再啟動 app。CLI 與 app 共用底座：
 
 ```bash
 docker compose exec app python -m app mail-test --to operator@example.test
 ```
 
-CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`dry-run`
+CLI 最多等候 60 秒（包括其他 worker 先領走的情況），列印最終狀態；
+逾時會列當前狀態與 timeout 並回非零。CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`dry-run`
 只模擬；失敗或已排程待重試回非零。Admin 可在「設定」的
 「郵件測試」輸入單一收件地址；有登入者信箱時預填，可自行修改。
 內建 admin 沒有 email，仍可輸入測試收件地址使用，不必修改帳號。按鈕旁的
@@ -612,6 +618,8 @@ CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`d
 收到或 lease 到期者標 `delivery_unknown` 並停止重試，必須人工判斷。
 `SMTP_TIMEOUT_SECONDS` 預設 10（1～60）。Admin 測試依
 `MAIL_TEST_INTERVAL_SECONDS`（預設 60，1～86400）的固定時窗限每帳號一封。
+另有全系統每固定 UTC 小時 20 封的 Admin API 上限，換帳號／收件地址不增加
+全域額度；額滿回 429 與 Retry-After，CLI 不計入此 Admin API 限額。
 只記用途、user、收件地址、狀態／嘗試時間及安全錯誤類別，本文不落地；
 應用日誌完全遮罩收件地址。不要開啟 SMTP debug log。
 
