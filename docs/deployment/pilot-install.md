@@ -564,3 +564,67 @@ INSPECTFLOW_NETWORK_SUBNET=172.30.248.0/24
 4. 確認匿名 pull 成功，記錄發布來源 SHA，再交安裝者下載同版設定與安裝。
 
 手動 tag 禁止 `latest` 或以數字三段版本開頭；只有完整 `vX.Y.Z` Git tag 更新 latest，rc 等預發布不更新。本工作不建立 tag、不觸發 workflow、不推送 image。正式客戶部署與上線已依 #871 移至 0.7.x 的 `pilot-deployment`。
+
+
+## 郵件設定與測試（PDP-R39～R42）
+
+SMTP 等行為設定只放主機 `.env`（權限 0600），不放公開 TOML。
+預設 `INSPECTFLOW_MAIL_MODE=off`，不建立郵件流程、不連 SMTP。
+先用 `dry-run` 演練；`on` 才外寄。設定錯誤會阻擋啟動，訊息只指出欄位。
+
+```dotenv
+INSPECTFLOW_MAIL_MODE=dry-run
+INSPECTFLOW_MAIL_ENVIRONMENT=rehearsal
+INSPECTFLOW_MAIL_GENERATION=rehearsal_001
+INSPECTFLOW_PUBLIC_BASE_URL=https://inspect.example.test/inspection
+INSPECTFLOW_SMTP_HOST=smtp.example.test
+INSPECTFLOW_SMTP_PORT=25
+INSPECTFLOW_SMTP_TLS_MODE=starttls-required
+INSPECTFLOW_SMTP_USERNAME=
+INSPECTFLOW_SMTP_PASSWORD=
+INSPECTFLOW_SMTP_FROM_ADDRESS=service@example.test
+INSPECTFLOW_SMTP_FROM_NAME=InspectFlow 查核系統
+INSPECTFLOW_SMTP_REPLY_TO=support@example.test
+```
+
+支援來源授權的 port 25 免帳密 relay。帳密須同填或同留空；有帳密時
+必須 `starttls-required`。TLS 可為 required／opportunistic／none
+（完整值見範例檔）；opportunistic 僅在伺服器未提供 STARTTLS 時可用明文，
+若提供則必須驗證憑證，握手失敗不得降級。none 只適用明確允許明文的環境。
+寄件名稱為部署端白名單指定，不得自行更改。
+公開網址必須 HTTPS，可含子路徑，不可含 userinfo、query 或 fragment。
+
+先 migration，再啟動 app。CLI 與 app 共用底座：
+
+```bash
+docker compose exec app python -m app mail-test --to operator@example.test
+```
+
+CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`dry-run`
+只模擬；失敗或已排程待重試回非零。Admin 可在「設定 → 外觀」的
+「郵件測試」寄到本人帳號信箱；沒有信箱時先補個人資料；沒有個人信箱的內建 admin 請改用主機 CLI。按鈕旁的
+「已排程」不代表已送達。測試信依負責人確認只寫寄送紀錄、不另寫稽核事件。
+
+`MAIL_MAX_ATTEMPTS` 預設 3（1～10），`MAIL_RETRY_SECONDS` 預設 60
+（1～3600），第 n 次失敗等待 `60 × 2^(n-1)` 秒；超過上限標失敗。
+`MAIL_MAX_AGE_SECONDS` 預設 900（1～86400），過舊待寄取消；SMTP 已可能
+收到或 lease 到期者標 `delivery_unknown` 並停止重試，必須人工判斷。
+`SMTP_TIMEOUT_SECONDS` 預設 10（1～60）。Admin 測試依
+`MAIL_TEST_INTERVAL_SECONDS`（預設 60，1～86400）的固定時窗限每帳號一封。
+只記用途、user、收件地址、狀態／嘗試時間及安全錯誤類別，本文不落地；
+應用日誌完全遮罩收件地址。不要開啟 SMTP debug log。
+
+### 還原與隔離
+
+1. 停 app／worker，再還原備份；保持 `MAIL_MODE=dry-run`、
+   `MAIL_ENVIRONMENT=rehearsal`，不得讓正式模式先啟動。
+2. 用相同 `.env` 及 volume 執行取消指令：
+   `docker compose run --rm --no-deps app python -m app mail-reset`。
+   所有 queued／sending 舊紀錄均取消。
+3. 更換 `MAIL_GENERATION`（1～64 英數、底線或連字號；不得重用舊世代），
+   例如 `restore_002`。啟動後不同世代或過舊待寄不重播。
+4. 以 dry-run 測試無 SMTP 連線。demo／rehearsal／test 的
+   `MAIL_ENVIRONMENT` 無論原始模式都強制 dry-run。
+5. 只有部署端確認環境及收件來源後，才明確設為 production＋on。
+   目前只有測試信用途；後續 token 與每日彙整需各自實作撤銷與當日柵欄，
+   不得用本指令聲稱已處理尚未上線的用途。

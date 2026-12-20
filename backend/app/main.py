@@ -27,6 +27,7 @@ from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
 from app.api.v1.inspection_planning import router as inspection_planning_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.mail import router as mail_router
 from app.api.v1.me import router as me_router
 from app.api.v1.project_company_roles import (
     router as project_company_roles_router,
@@ -67,6 +68,8 @@ from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
+from app.mail.service import MailWorker
+from app.mail.settings import get_mail_settings
 from app.static_files import mount_frontend
 from app.version import release_identity
 
@@ -91,11 +94,20 @@ def create_app() -> FastAPI:
     unauthenticated write (AUT-R09).
     """
     validate_auth_settings()
+    mail_settings = get_mail_settings()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("%s", release_identity())
-        yield
+        worker = MailWorker(
+            mail_settings,
+            unit_name=_app.state.deployment.config.identity.display_name,
+        )
+        worker.start()
+        try:
+            yield
+        finally:
+            worker.stop()
 
     enable_api_docs = (
         os.environ.get("INSPECTFLOW_ENABLE_API_DOCS", "").lower() == "true"
@@ -118,6 +130,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(admin_dashboard_router, prefix="/api/v1")
     app.include_router(audit_logs_router, prefix="/api/v1")
+    app.include_router(mail_router, prefix="/api/v1")
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(report_generation_router, prefix="/api/v1")

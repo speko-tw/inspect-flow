@@ -15,6 +15,39 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 
+MAIL_ENVIRONMENT_NAMES = {
+    "INSPECTFLOW_MAIL_MAX_ATTEMPTS",
+    "INSPECTFLOW_SMTP_TLS_MODE",
+    "INSPECTFLOW_MAIL_GENERATION",
+    "INSPECTFLOW_PUBLIC_BASE_URL",
+    "INSPECTFLOW_MAIL_TEST_INTERVAL_SECONDS",
+    "INSPECTFLOW_SMTP_FROM_ADDRESS",
+    "INSPECTFLOW_SMTP_FROM_NAME",
+    "INSPECTFLOW_SMTP_REPLY_TO",
+    "INSPECTFLOW_SMTP_TIMEOUT_SECONDS",
+    "INSPECTFLOW_MAIL_MAX_AGE_SECONDS",
+    "INSPECTFLOW_SMTP_PORT",
+    "INSPECTFLOW_MAIL_ENVIRONMENT",
+    "INSPECTFLOW_MAIL_RETRY_SECONDS",
+    "INSPECTFLOW_SMTP_USERNAME",
+    "INSPECTFLOW_SMTP_PASSWORD",
+    "INSPECTFLOW_SMTP_HOST",
+    "INSPECTFLOW_MAIL_MODE",
+}
+
+
+def check_mail_environment(services: dict[str, Any]) -> None:
+    """PDP-R39：Compose 必須傳入完整郵件設定，預設不外寄。"""
+    environment = services["app"]["environment"]
+    required = MAIL_ENVIRONMENT_NAMES
+    require(required <= set(environment), "app 缺少郵件環境欄位")
+    require(environment["INSPECTFLOW_MAIL_MODE"] == "off", "預設必須 off")
+    require(
+        environment["INSPECTFLOW_SMTP_TLS_MODE"] == "starttls-required",
+        "預設 SMTP 必須要求 STARTTLS",
+    )
+
+
 def render_config(
     files: tuple[str, ...], env: dict[str, str]
 ) -> dict[str, Any]:
@@ -227,6 +260,8 @@ def main() -> int:
     """檢查預設具名 volume 與選用的主機資料夾 設定。"""
     check_image_tags()
     env = os.environ.copy()
+    for name in MAIL_ENVIRONMENT_NAMES:
+        env.pop(name, None)
     env.update(
         {
             "INSPECTFLOW_IMAGE_TAG": "compose-config-check",
@@ -323,6 +358,15 @@ def main() -> int:
         )
     check_env_example()
     default_config_dir = str(ROOT / "config")
+    check_mail_environment(services)
+    broken_mail = copy.deepcopy(services)
+    broken_mail["app"]["environment"].pop("INSPECTFLOW_SMTP_TLS_MODE")
+    try:
+        check_mail_environment(broken_mail)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("郵件負向探針未攔下缺少 TLS 設定")
     check_config_mount(services, default_config_dir)
     check_config_mount_negative_cases(services, default_config_dir)
     require(

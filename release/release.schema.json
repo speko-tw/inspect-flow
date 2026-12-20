@@ -13,9 +13,58 @@
     "tables",
     "compose",
     "audit_events",
-    "audit_events_source"
+    "audit_events_source",
+    "outbound_calls"
   ],
   "properties": {
+    "outbound_calls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "new",
+        "declaration"
+      ],
+      "properties": {
+        "declaration": {
+          "type": "string",
+          "enum": [
+            "none",
+            "added"
+          ]
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "purpose",
+              "transport",
+              "protection"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "purpose": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "transport": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "protection": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      }
+    },
     "schema_version": { "const": 1 },
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
     "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },

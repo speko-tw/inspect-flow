@@ -1,0 +1,213 @@
+"""交易佇列與有限重試；目前只接受測試信用途（PDP-R40、R42）。"""
+
+import logging
+import threading
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import or_, select, true, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.db import clock
+from app.db.engine import get_session_factory
+from app.mail.settings import MailSettings, address
+from app.mail.transport import DeliveryError, send_smtp, test_message
+from app.models import MailDelivery, User
+
+logger = logging.getLogger(__name__)
+
+
+class MailDisabledError(ValueError):
+    """off 不排程、不建立外部副作用。"""
+
+
+def queue_test(
+    db: Session,
+    recipient: str,
+    settings: MailSettings,
+    *,
+    user_id: UUID | None = None,
+    throttle_key: str | None = None,
+) -> MailDelivery:
+    """只寫呼叫者的交易；worker 的獨立連線看不到未提交的紀錄。"""
+    if settings.mode == "off":
+        raise MailDisabledError("郵件已關閉")
+    row = MailDelivery(
+        purpose="test",
+        recipient=address(recipient),
+        user_id=user_id,
+        status="queued",
+        attempts=0,
+        next_attempt_at=clock.utc_now(),
+        generation=settings.generation,
+        throttle_key=throttle_key,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+class MailWorker:
+    """每次領取均用 CAS 與獨立交易，SMTP 不持有 DB transaction。"""
+
+    def __init__(
+        self,
+        settings: MailSettings,
+        factory: sessionmaker[Session] | None = None,
+        unit_name: str | None = None,
+    ):
+        self.settings = settings
+        self.factory = factory or get_session_factory()
+        self.unit_name = unit_name
+        self.owner = uuid4()
+        self.stop_event = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def cleanup(self) -> None:
+        """過舊／跨世代待寄取消；已逾 lease 的傳送永不盲目重試。"""
+        now = clock.utc_now()
+        with self.factory.begin() as db:
+            db.execute(
+                update(MailDelivery)
+                .where(
+                    MailDelivery.status == "queued",
+                    or_(
+                        MailDelivery.generation != self.settings.generation,
+                        MailDelivery.created_at
+                        < now
+                        - timedelta(seconds=self.settings.max_age_seconds),
+                    ),
+                )
+                .values(status="cancelled", error_category="stale")
+            )
+            db.execute(
+                update(MailDelivery)
+                .where(
+                    MailDelivery.status == "sending",
+                    MailDelivery.lease_until <= now,
+                )
+                .values(status="failed", error_category="delivery_unknown")
+            )
+
+    def once(self, delivery_id: UUID | None = None) -> bool:
+        """領取一筆已提交紀錄，回寫只接受自己的 lease。"""
+        if self.settings.mode == "off":
+            return False
+        self.cleanup()
+        now = clock.utc_now()
+        with self.factory.begin() as db:
+            candidate = db.scalar(
+                select(MailDelivery.id)
+                .where(
+                    MailDelivery.id == delivery_id if delivery_id else true(),
+                    MailDelivery.status == "queued",
+                    MailDelivery.generation == self.settings.generation,
+                    MailDelivery.next_attempt_at <= now,
+                )
+                .order_by(MailDelivery.created_at, MailDelivery.id)
+                .limit(1)
+            )
+            if candidate is None:
+                return False
+            claimed = db.scalar(
+                update(MailDelivery)
+                .where(
+                    MailDelivery.id == candidate,
+                    MailDelivery.status == "queued",
+                )
+                .values(
+                    status="sending",
+                    lease_owner=self.owner,
+                    lease_until=now
+                    + timedelta(
+                        seconds=self.settings.timeout_seconds * 10 + 60
+                    ),
+                    attempts=MailDelivery.attempts + 1,
+                )
+                .returning(MailDelivery.id)
+            )
+            if claimed is None:
+                return False
+        # commit 已離開上面的 begin；傳送中 process crash 由 lease 清理。
+        with self.factory() as db:
+            row = db.get(MailDelivery, candidate)
+            assert row is not None
+            recipient, attempts = row.recipient, row.attempts
+            eligible = row.purpose == "test"
+            if row.user_id is not None:
+                user = db.get(User, row.user_id)
+                eligible = eligible and bool(
+                    user
+                    and user.is_active
+                    and user.deleted_at is None
+                    and user.email == recipient
+                    and user.is_admin
+                )
+        status, category, delay = "sent", None, 0
+        if not eligible:
+            status, category = "cancelled", "ineligible"
+        elif self.settings.mode == "dry-run":
+            status = "dry-run"
+        else:
+            try:
+                send_smtp(
+                    test_message(recipient, self.settings, self.unit_name),
+                    self.settings,
+                )
+            except DeliveryError as error:
+                category = error.category
+                status = (
+                    "queued"
+                    if error.retryable and attempts < self.settings.attempts
+                    else "failed"
+                )
+                delay = self.settings.retry_seconds * (2 ** (attempts - 1))
+        with self.factory.begin() as db:
+            db.execute(
+                update(MailDelivery)
+                .where(
+                    MailDelivery.id == candidate,
+                    MailDelivery.status == "sending",
+                    MailDelivery.lease_owner == self.owner,
+                )
+                .values(
+                    status=status,
+                    error_category=category,
+                    next_attempt_at=clock.utc_now() + timedelta(seconds=delay),
+                    lease_until=None,
+                    lease_owner=None,
+                )
+            )
+        # 收件地址完全遮罩；不記 SMTP 例外、主機、內容或 token。
+        logger.info(
+            "mail purpose=test recipient=*** status=%s error=%s",
+            status,
+            category or "none",
+        )
+        return True
+
+    def start(self) -> None:
+        """lifespan 啟動背景執行緒；off 連資料庫也不接觸。"""
+        if self.settings.mode == "off":
+            return
+        self.cleanup()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                worked = self.once()
+            except SQLAlchemyError:
+                # 不輸出 SQL 參數；資料庫暫時不可用時停止忙迴圈。
+                logger.error("mail worker database_unavailable")
+                worked = False
+            if not worked:
+                self.stop_event.wait(1)
+
+    def stop(self) -> None:
+        """等待目前工作退出；未完成的 lease 不會被其他 worker 重寄。"""
+        self.stop_event.set()
+        if self.thread is not None:
+            self.thread.join(timeout=self.settings.timeout_seconds * 10 + 60)
