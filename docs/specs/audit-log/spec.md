@@ -280,6 +280,9 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 事件代碼 | 什麼時候寫 | `entity_type` | 標記 | `before` | `after` |
 |---|---|---|---|---|---|
 | `user.password_set` | 設定或變更本地密碼：首次設定 `admin` 密碼（系統事件，ALG-R18）、`admin` 重設指令（ALG-R21）、Service 入口（含 Admin 新增使用者時設的臨時密碼）、本人變更密碼、寄信重設、接受邀請設定密碼（AUT-R39、R58、R62、ALG-R39） | `user` | 每次都寫；得為系統事件 | `is_temporary`（設定前的 `must_change_password`）；之前沒有密碼時為空值 | `is_temporary`（設定後的 `must_change_password`） |
+| `user.invitation_sent` | 管理者 HTTP 寄送／重寄請求成功排程，與邀請及待寄寫入同交易；不表示送達，actor=目前管理者 | `user` | 一般請求事件 | null | invitation_id、delivery_id、state（queued 或 dry-run）、requested_at |
+| `user.invitation_accepted` | 本人成功接受，與消耗 token 及設密碼同交易；actor=該帳號本人（ALG-R05／R39） | `user` | 郵件本人事件 | invitation_id、account_activation（pending_invitation） | invitation_id、account_activation（ready）、accepted_at |
+| `user.invitation_revoked` | 管理者 HTTP 成功撤銷，與作廢邀請同交易；actor=目前管理者 | `user` | 一般請求事件 | invitation_id、revoked_at（null） | invitation_id、revoked_at |
 | `user.locked` | 帳號因連續登入失敗被鎖（AUT-R28） | `user` | 系統事件 | 空值 | `locked_until`（解鎖時間，API-R09 格式） |
 
 寫入時機由 `authentication` 驗收（AUT-AC49～AUT-AC51、AUT-AC62）。
@@ -355,7 +358,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 | --- | --- | --- | --- | --- |
 | ALG-R39 | 公開郵件 token 先驗證用途、期限、未消耗／未撤銷、綁定帳號與 email 及啟用狀態，成功後在該用途的 Service 內建立本人上下文；目前操作者入口據此填 token 所屬帳號，不能由 HTTP 參數指定 actor，不能沿用任意登入者或退回 admin。重設密碼、邀請設定密碼沿用 user.password_set；email 正式變更沿用 user.email_changed；確認／驗證完成與 token 消耗、資料修改、對應事件同交易。請求重設只寫不含輸入原文的應用日誌；無效或僅開頁不寫成功稽核。未驗證請求及非該用途寫入仍拒絕。 | 必須 | KD-79；AUT-R09、R57～R62；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；上下文機制為規格設計（非負責人裁定） | ALG-AC42 |
-| ALG-R40 | 邀請實際寄出、接受及撤銷分別記 user.invitation_sent／user.invitation_accepted／user.invitation_revoked（entity_type=user）。寄出由背景寄送成功狀態轉移與稽核同交易記錄、actor=原發起管理者；接受 actor=本人；撤銷 actor=有權管理者。每次狀態成功轉移一筆；接受的 user.password_set 另按 ALG-R39 各一筆。可記邀請紀錄 ID、時間與安全狀態，不存密碼、token／雜湊、全文或 SMTP 憑證；寄送失敗只入寄送紀錄，不冒充寄出。重試成功只能為該次成功轉移記一次，寄送狀態不確定時不得謊報寄出成功。 | 必須 | KD-79；#1212；事件碼與記錄時點為規格設計（非負責人裁定） | ALG-AC43 |
+| ALG-R40 | 邀請事件 user.invitation_sent／user.invitation_accepted／user.invitation_revoked 必須登記於 authentication 事件目錄。管理者發起寄送／重寄或撤銷時，在該 HTTP 請求交易中與邀請／待寄紀錄更新一起寫入，actor 為目前管理者；sent 表示管理者的寄送請求已接受排程，不表示 SMTP 已送達。背景 worker 只更新寄送紀錄，不寫稽核、不保留或重建管理者 actor 上下文。接受時 actor=經 token 驗證的帳號本人（ALG-R05／R39），與 token 消耗及密碼設定同交易；另依 ALG-R39 寫 user.password_set。各成功業務動作一筆事件，拒絕／回滾不寫，不因 worker 重試多寫。欄位只記目錄白名單 ID／狀態／時間，不含 token、雜湊、全文或 SMTP 憑證。 | 必須 | KD-79；#1212；事件碼、時點、actor 與欄位為協調者規格設計，非負責人裁定 | ALG-AC43 |
 
 ## 資料
 
@@ -461,7 +464,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 編號 | Given | When | Then | 對應需求 |
 | --- | --- | --- | --- | --- |
 | ALG-AC42 | 有效／無效／過期／跨用途 token；不同本人登入、無登入、任意 actor 參數及可注入交易失敗 | 重設密碼、確認 email／邀請，另嘗試無上下文直接寫入或用 token 寫無關事件 | 成功者 token 與更新及既定事件同交易，actor 為綁定本人；錯 actor 不可指定，無關事件／未驗證均拒絕；失敗全部回滾；GET／請求重設無成功稽核，不含輸入原文、密碼或 token | ALG-R05、ALG-R39 |
-| ALG-AC43 | 有權管理者寄送／重寄／撤銷邀請；SMTP 成功／失敗及背景重試 | 寄送、本人接受、撤銷，並注入交易失敗 | 只有成功狀態各一筆 invitation 事件、actor 符 ALG-R40；接受另有一筆本人 password_set，失敗無假成功；所有紀錄不含 token、雜湊、全文或 SMTP 憑證 | ALG-R40 |
+| ALG-AC43 | 管理者 HTTP 寄送／重寄／撤銷邀請，含 dry-run；worker SMTP 成功／失敗／重試／狀態不確定；本人接受及交易失敗注入 | 逐次檢查稽核事件目錄、請求交易與背景更新 | 三事件皆有 when／entity／before／after 白名單；寄送請求及撤銷只在 HTTP 成功交易各一筆、actor=該管理者，背景 worker 無新增稽核；送達／失敗只更新寄送紀錄；接受各一筆本人 invitation_accepted／password_set；回滾無事件，無 token／雜湊／全文／SMTP 憑證 | ALG-R40 |
 
 ## 待釐清
 
@@ -484,7 +487,9 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 ## 變更紀錄
 
-- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：調整 ALG-R05／R15／R18／R31 與事件目錄，公開郵件成功操作記帳號本人；新增 ALG-R39～R40、ALG-AC42～AC43，涵蓋邀請事件與 email 僅生效時稽核。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。忘記密碼與變更密碼寄信認證、0.7.x 排程為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
+- 審查修正（#1208／PR #1215 R1，協調者規格設計，非負責人裁定）：登記三種邀請事件的時點、entity 及 before／after；管理者請求與撤銷在 HTTP 交易記當事人，worker 只更新寄送紀錄，不寫稽核；[議題依據](https://github.com/speko-tw/inspect-flow/issues/1208)。僅修文件，不宣告產品實作驗收。
+
+- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：調整 ALG-R05／R15／R18／R31 與事件目錄，公開郵件成功操作記帳號本人；新增 ALG-R39～R40、ALG-AC42～AC43，涵蓋邀請事件與 email 僅生效時稽核。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。寄信重設、變更密碼寄信認證、0.7.x 排程與寄件名稱為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 規格澄清（#1132 PR 審查）：ALG-R29 補「舊式外部協作類別快照的展示例外」、ALG-R37 補操作者顯示一致；只影響查詢頁畫面，不改寫快照，不改需求強度與驗收條件 — [#1132](https://github.com/speko-tw/inspect-flow/issues/1132)
 

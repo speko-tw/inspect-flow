@@ -297,7 +297,7 @@ Plan 的有效狀態為 `DRAFT`、`IN_PROGRESS`、`COMPLETED`、`CANCELLED`；�
 
 ## 變更紀錄
 
-- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：IP-R33／IP-AC31 的日期說明改指查核逾期彙整規則，移除不通知的衝突文案。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。忘記密碼與變更密碼寄信認證、0.7.x 排程為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
+- 意圖變更＋範圍變更（負責人指示，2026-12-21，[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)）：IP-R33／IP-AC31 的日期說明改指查核逾期彙整規則，移除不通知的衝突文案。本 PR 僅修改文件，後續實作依相關 issue；合併前新增條文仍為草稿。寄信重設、變更密碼寄信認證、0.7.x 排程與寄件名稱為負責人直接要求，其餘細節依 #1208 協調者決定與各條規格設計，不混作逐項負責人裁定。
 
 - 範圍變更（負責人指示，#1157）：新增 IP-R35、IP-AC38，專案新增查核項目改為表格與長條雙模式輸入、貼上預覽、本機草稿；PR #1177 第 1、2 輪審查修正補明標準文法（裸 `± 誤差` 為 tolerance 範圍）、貼上攔截條件、草稿生命週期（401 不清草稿、進頁清非目前使用者草稿）、modal 對話框焦點規則與伺服器錯誤待驗證標示，並修正報告 DOCX 不印「＝ 標準值 ± 誤差」誤差的缺漏。決定依據：[方案 2 決定](https://github.com/speko-tw/inspect-flow/issues/1157#issuecomment-7797281943)、[原型走查結果](https://github.com/speko-tw/inspect-flow/issues/1157#issuecomment-7798905844)、[兩種輸入模式](https://github.com/speko-tw/inspect-flow/issues/1157#issuecomment-7801200985) — [#1157](https://github.com/speko-tw/inspect-flow/issues/1157)
 
