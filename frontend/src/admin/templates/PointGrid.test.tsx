@@ -63,7 +63,16 @@ function stubMedia(matches: boolean) {
   } as unknown as MediaQueryList
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
-    value: vi.fn(() => query),
+    value: vi.fn((text: string) =>
+      text.includes('40rem')
+        ? {
+            ...query,
+            matches: false,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          }
+        : query,
+    ),
   })
   return {
     change(next: boolean) {
@@ -86,10 +95,43 @@ describe('PointGrid', () => {
     vi.restoreAllMocks()
   })
 
-  it('寬桌面預設表格、窄觸控預設長條，未手選時跟隨媒體變化', () => {
+  it('卡片零項次預設一張可輸入卡片與操作說明，仍計為零', () => {
+    stubMedia(false)
+    render(<Harness />)
+
+    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText('已填 0／200')).toBeVisible()
+    expect(
+      screen.getByText('逐項填寫，或從 Excel 複製後直接貼上。'),
+    ).toBeVisible()
+  })
+
+  it('零項次切換後重用空卡，填寫後新增下一卡且保留原資料', () => {
+    stubMedia(true)
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: '卡片' }))
+    const first = screen.getByLabelText('項次名稱 第 1 項')
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(first).toHaveFocus()
+    fireEvent.change(first, { target: { value: '第一列' } })
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
+    fireEvent.change(screen.getByLabelText('項次名稱 第 2 項'), {
+      target: { value: '第二列' },
+    })
+    expect(screen.getByLabelText('項次名稱 第 1 項')).toBe(first)
+    fireEvent.click(screen.getByRole('button', { name: '表格' }))
+    fireEvent.click(screen.getByRole('button', { name: '卡片' }))
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveValue('第二列')
+  })
+
+  it('寬桌面預設表格、窄觸控預設卡片，未手選時跟隨媒體變化', () => {
     const media = stubMedia(false)
     const { rerender } = render(<Harness />)
-    expect(screen.getByRole('button', { name: '長條' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '卡片' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -101,7 +143,7 @@ describe('PointGrid', () => {
       'true',
     )
     act(() => media.change(false))
-    expect(screen.getByRole('button', { name: '長條' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '卡片' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -120,7 +162,7 @@ describe('PointGrid', () => {
     )
   })
 
-  it('手動切換記住偏好且不遺失列值，長條不顯示自動空卡', () => {
+  it('手動切換記住偏好且不遺失列值，卡片不顯示自動空卡', () => {
     const media = stubMedia(true)
     const first = {
       ...testBlankPointRow(),
@@ -128,31 +170,31 @@ describe('PointGrid', () => {
       judgment: 'none' as const,
     }
     render(<Harness initialRows={[first, testBlankPointRow()]} />)
-    fireEvent.click(screen.getByRole('button', { name: '長條' }))
+    fireEvent.click(screen.getByRole('button', { name: '卡片' }))
     expect(window.localStorage.getItem(GRID_MODE_KEY)).toBe('strip')
     act(() => media.change(true))
     act(() => media.change(false))
     act(() => media.change(true))
-    expect(screen.getByRole('button', { name: '長條' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '卡片' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('留存項次')
     expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
     expect(screen.getByLabelText('項次名稱 第 2 項')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('項次名稱 第 2 項'), {
       target: { value: '第二項' },
     })
     expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
-    expect(screen.getByText('目前 2 / 200 個項次')).toBeVisible()
+    expect(screen.getByText('已填 2／200')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '表格' }))
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('留存項次')
     expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveValue('第二項')
     expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
   })
 
-  it('長條模式使用共同貼上預覽並顯示加入項次', () => {
+  it('卡片模式使用共同貼上預覽並顯示加入項次', () => {
     stubMedia(false)
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
@@ -194,23 +236,26 @@ describe('PointGrid', () => {
     )
   })
 
-  it('長條明確新增的卡片清空後仍保留到使用者移除', () => {
+  it('卡片明確新增的卡片清空後仍保留到使用者移除', () => {
     stubMedia(false)
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
-    const title = screen.getByLabelText('項次名稱 第 1 項')
-    fireEvent.change(title, { target: { value: '暫填項次' } })
     fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
-      target: { value: '' },
+      target: { value: '保留第一項' },
     })
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    const title = screen.getByLabelText('項次名稱 第 2 項')
+    fireEvent.change(title, { target: { value: '暫填項次' } })
+    fireEvent.change(title, { target: { value: '' } })
 
-    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('')
-    expect(screen.getByRole('button', { name: '移除第 1 列' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '移除第 1 列' }))
-    expect(screen.queryByLabelText('項次名稱 第 1 項')).not.toBeInTheDocument()
+    expect(title).toHaveValue('')
+    expect(screen.getByRole('button', { name: '移除第 2 列' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '移除第 2 列' }))
+    expect(title).not.toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
   })
 
-  it('長條貼上有錯但全空的列仍可見並可修正', () => {
+  it('卡片貼上有錯但全空的列仍可見並可修正', () => {
     stubMedia(false)
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
@@ -229,10 +274,10 @@ describe('PointGrid', () => {
     )
   })
 
-  it('長條 Enter 移到下一個可見欄位', () => {
+  it('卡片 Enter 移到下一個可見欄位', () => {
     stubMedia(false)
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
     const title = screen.getByLabelText('項次名稱 第 1 項')
     title.focus()
     fireEvent.keyDown(title, { key: 'Enter' })
@@ -436,7 +481,7 @@ describe('PointGrid', () => {
 
   it('新增貼上列超過 200 項次時停用加入', () => {
     const rows = [
-      ...Array.from({ length: 200 }, (_, index) => ({
+      ...Array.from({ length: 199 }, (_, index) => ({
         ...testBlankPointRow(),
         title: `項次 ${index + 1}`,
         judgment: 'none' as const,
@@ -454,7 +499,7 @@ describe('PointGrid', () => {
       name: '預覽貼上的表格資料',
     })
     fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
-      target: { value: '新增項次\t無\t\t\t1\t' },
+      target: { value: '新增一\t無\t\t\t1\t\n新增二\t無\t\t\t1\t' },
     })
     expect(
       within(dialog).getByRole('button', { name: '加入表格' }),
@@ -675,12 +720,12 @@ describe('PointGrid', () => {
     expect(copy).toHaveAccessibleDescription(hint.textContent ?? '')
   })
 
-  it('新增一列、複製、移除後焦點交給對應列，不掉到頁面', () => {
+  it('＋ 新增項次、複製、移除後焦點交給對應列，不掉到頁面', () => {
     const first = { ...testBlankPointRow(), title: '一列' }
     render(<Harness initialRows={[first, testBlankPointRow()]} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
-    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    expect(screen.getByLabelText('項次名稱 新項次')).toHaveFocus()
 
     fireEvent.click(screen.getByRole('button', { name: '複製第 1 列' }))
     expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveFocus()
@@ -691,7 +736,7 @@ describe('PointGrid', () => {
     expect(document.activeElement).toHaveAttribute('data-point-field', 'title')
   })
 
-  it('長條卡片的標籤以 for 關聯輸入欄，必填與錯誤說明可被讀出', () => {
+  it('卡片卡片的標籤以 for 關聯輸入欄，必填與錯誤說明可被讀出', () => {
     window.localStorage.setItem(GRID_MODE_KEY, 'strip')
     const row = { ...testBlankPointRow(), title: '壓力' }
     render(

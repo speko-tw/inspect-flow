@@ -185,7 +185,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(label!.querySelector(':scope > :not(.required-mark)')).toBeNull()
   })
 
-  it('提供預設表格尾列與可切換長條模式', () => {
+  it('提供預設表格尾列與可切換卡片模式', () => {
     renderPage(apiWith())
     expect(
       screen.getByRole('heading', { name: '新增專案查核項目' }),
@@ -196,13 +196,11 @@ describe('ProjectItemCreatePage 表格建立', () => {
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: '長條' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '卡片' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
-    expect(
-      screen.getByText(/可從 Excel、Google 試算表、Numbers/),
-    ).toBeVisible()
+    expect(screen.getByText(/逐項填寫，或從 Excel/)).toBeVisible()
   })
 
   it('末列開始輸入後增列，並只呼叫一次建立 API', async () => {
@@ -256,38 +254,111 @@ describe('ProjectItemCreatePage 表格建立', () => {
     await waitFor(() => expect(firstPointName).toHaveFocus())
   })
 
-  it('長條模式沒有項次時送出會聚焦可見新增列按鈕', async () => {
+  it('卡片預設空卡不送出，送出與零項次摘要皆聚焦名稱', async () => {
     localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
-    renderPage(apiWith())
+    const create = vi.fn(async () => created)
+    renderPage(apiWith(create))
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
-      target: { value: '長條空表' },
+      target: { value: '卡片空表' },
     })
+    const title = screen.getByLabelText('項次名稱 第 1 項')
+    expect(screen.getByText('已填 0／200')).toBeVisible()
     submit()
 
-    const addRow = screen.getByRole('button', { name: '新增一列' })
-    await waitFor(() => expect(addRow).toHaveFocus())
-    expect(screen.getByRole('alert')).toHaveTextContent('至少新增')
-    expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
+    await waitFor(() => expect(title).toHaveFocus())
+    expect(create).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '查核項次：請至少填寫一個項次（名稱與判定）',
+      }),
+    )
+    expect(title).toHaveFocus()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(create).not.toHaveBeenCalled()
   })
 
-  it('長條模式有效列旁新增的全空卡片離開時不出現全表錯誤', () => {
+  it('只有名稱的卡片草稿還原後可直接輸入，空卡不進建立請求', async () => {
+    localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
+    const create = vi.fn<ProjectItemCreateApi['create']>(async () => created)
+    const first = renderPage(apiWith(create))
+    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+      target: { value: '還原卡片空卡' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '暫時保存' }))
+    first.unmount()
+    renderPage(apiWith(create))
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+
+    const title = screen.getByLabelText('項次名稱 第 1 項')
+    expect(title).toHaveValue('')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    fireEvent.change(title, { target: { value: '還原後填入項次' } })
+    fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
+      target: { value: 'none' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    submit()
+
+    await screen.findByTestId('state')
+    expect(create).toHaveBeenCalledTimes(1)
+    const input = create.mock.calls[0][1]
+    expect(input.inspection_points).toHaveLength(1)
+    expect(input.inspection_points[0].title).toBe('還原後填入項次')
+  })
+
+  it('卡片預設空卡尚未填寫就新增下一列，不先顯示送出錯誤', () => {
+    localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
+    renderPage(apiWith())
+    screen.getByLabelText('項次名稱 第 1 項').focus()
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
+    expect(screen.getByText('已填 0／200')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('卡片模式有效列旁新增的全空卡片離開時不出現全表錯誤', () => {
     localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
     renderPage(apiWith())
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
-      target: { value: '長條有效列' },
+      target: { value: '卡片有效列' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
     fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
       target: { value: '已完成項次' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
     const blankTitle = screen.getByLabelText('項次名稱 第 2 項')
 
     fireEvent.blur(blankTitle, { relatedTarget: document.body })
 
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('清空未完成項次時立即移除本地錯誤，尾端動作不因失焦跳動', () => {
+    renderPage(apiWith())
+    fillMinimum()
+    fireEvent.change(screen.getByLabelText('項次名稱 新項次'), {
+      target: { value: '暫填的第二項' },
+    })
+    const title = screen.getByLabelText('項次名稱 第 2 項')
+    fireEvent.blur(title, { relatedTarget: document.body })
+    expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+
+    fireEvent.change(title, { target: { value: '' } })
+
+    expect(screen.getByLabelText('判定 第 2 項')).toHaveAttribute(
+      'aria-invalid',
+      'false',
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -798,7 +869,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
   it('只多一列空白或名稱只有空白不算有未建立內容，離頁不攔截', () => {
     renderPage(apiWith())
-    fireEvent.click(screen.getByRole('button', { name: '新增一列' }))
+    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '   ' },
     })

@@ -1048,5 +1048,11 @@
     "signature": "1af9ef4b",
     "reason": "共用語意元件：由本身或呼叫端管理 reveal、欄位或載入狀態",
     "excerpt": "<main className=\"page-load-error\" role=\"alert\"> <h1>頁面發生錯誤</h1> <p>這個頁面發生錯誤，請重新載入；若持續發生請聯絡系統管理員。</p> <button className=\"btn-primary\" onClick={this.props.onReloa"
+  },
+  {
+    "file": "admin/templates/PointGrid.tsx",
+    "signature": "b019550e",
+    "reason": "IP-R35 項次計數膠囊：隨輸入持續更新的衍生狀態，以 polite 播報；每個按鍵不得捲動或搶走欄位焦點，貼上結果另由 Notice 負責",
+    "excerpt": "<span className=\"point-grid__count\" aria-live=\"polite\"> 已填 {count}／{MAX_INSPECTION_POINTS} </span>"
   }
 ]

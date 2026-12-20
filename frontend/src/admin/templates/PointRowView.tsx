@@ -92,7 +92,15 @@ function PointRowViewBase({
       'aria-label': `${column.label} ${accessibleRow}`,
       'aria-invalid': Boolean(error),
       'aria-required': REQUIRED_FIELDS.includes(key) || undefined,
-      'aria-describedby': error ? errorId(row.id, key) : undefined,
+      'aria-describedby':
+        [
+          error ? errorId(row.id, key) : '',
+          card && key === 'standard' && row.judgment === 'numeric'
+            ? `${controlId(row.id, key)}-example`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
       'data-point-row': row.id,
       'data-point-field': key,
       disabled: blocked,
@@ -135,7 +143,9 @@ function PointRowViewBase({
                 : row.judgment === 'text'
                   ? '輸入文字條件'
                   : '—'
-              : undefined
+              : key === 'title' && tail
+                ? '輸入項次名稱，自動新增下一列'
+                : undefined
           }
           type={key === 'photos' ? 'number' : 'text'}
           value={row[key]}
@@ -158,6 +168,11 @@ function PointRowViewBase({
       content: (
         <>
           {control}
+          {card && key === 'standard' && row.judgment === 'numeric' && (
+            <small id={`${controlId(row.id, key)}-example`}>
+              例：≥ 0.5、5～10、10 ± 0.5
+            </small>
+          )}
           {preview}
           {error && (
             <small

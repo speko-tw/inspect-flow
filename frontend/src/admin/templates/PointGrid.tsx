@@ -44,6 +44,7 @@ type GridMode = 'table' | 'strip'
 
 const GRID_MODE_KEY = 'inspect-flow:project-item-grid-mode'
 const GRID_MODE_QUERY = '(min-width: 900px) and (pointer: fine)'
+const COMPACT_GRID_QUERY = '(width < 40rem)'
 const LIMIT_HINT_ID = 'point-grid-limit-hint'
 
 function readGridMode(): GridMode | null {
@@ -59,6 +60,12 @@ function matchesTableMode(): boolean {
   return typeof window.matchMedia === 'function'
     ? window.matchMedia(GRID_MODE_QUERY).matches
     : window.innerWidth >= 900
+}
+
+function matchesCompactMode(): boolean {
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia(COMPACT_GRID_QUERY).matches
+    : window.innerWidth < 640
 }
 
 /** 把「列 ID:欄位」錯誤鍵依列分組，供每列只拿到自己的錯誤。 */
@@ -98,6 +105,9 @@ function PointGridTable({
                 {['title', 'judgment'].includes(column.key) && (
                   <span aria-hidden="true"> *</span>
                 )}
+                {column.key === 'standard' && (
+                  <small>例：≥ 0.5、5～10、10 ± 0.5</small>
+                )}
               </th>
             ))}
             <th>
@@ -120,9 +130,13 @@ export function PointGrid({
   onFocusError,
 }: PointGridProps) {
   const [savedMode] = useState<GridMode | null>(() => readGridMode())
-  const [mode, setMode] = useState<GridMode>(
+  const [preferredMode, setPreferredMode] = useState<GridMode>(
     savedMode ?? (matchesTableMode() ? 'table' : 'strip'),
   )
+  const [compact, setCompact] = useState(matchesCompactMode)
+  const mode = compact ? 'strip' : preferredMode
+  const gridRef = useRef<HTMLElement>(null)
+  const [pasteNotice, setPasteNotice] = useState('')
   const [hasManualMode, setHasManualMode] = useState(savedMode !== null)
   const [visibleStripRowIds, setVisibleStripRowIds] = useState<Set<string>>(
     () => new Set(),
@@ -140,51 +154,66 @@ export function PointGrid({
     [rows],
   )
 
-  function rowsVisibleInStrip(source: PointRow[]) {
-    return source.filter(
+  function rowsVisibleInStrip(source: PointRow[], showDefault = true) {
+    const visible = source.filter(
       (row) =>
         filledPointRows([row]).length > 0 ||
         visibleStripRowIds.has(row.id) ||
         rowErrors.has(row.id),
     )
+    // IP-R35：零項次沿用既有空白列作為輸入入口，不另建列或改變計數。
+    return visible.length || !showDefault ? visible : source.slice(0, 1)
   }
 
-  const setAutomaticMode = useCallback(
-    (next: GridMode) => {
-      if (next === mode) return
-      if (next === 'table' && filledPointRows(rows).length === rows.length) {
-        onRowsChange([...rows, createBlankPointRow()])
-      }
-      setMode(next)
-    },
-    [mode, onRowsChange, rows],
-  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(COMPACT_GRID_QUERY)
+    const update = (event: MediaQueryListEvent) => setCompact(event.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
 
   useEffect(() => {
     if (hasManualMode || typeof window.matchMedia !== 'function') return
     const query = window.matchMedia(GRID_MODE_QUERY)
     const update = (event: MediaQueryListEvent) =>
-      setAutomaticMode(event.matches ? 'table' : 'strip')
+      setPreferredMode(event.matches ? 'table' : 'strip')
     query.addEventListener('change', update)
     return () => query.removeEventListener('change', update)
-  }, [hasManualMode, setAutomaticMode])
+  }, [hasManualMode])
+
+  // IP-R35：卡片不自動續卡；回到表格（含離開手機寬度）才補唯一尾列。
+  useEffect(() => {
+    const tail = rows.at(-1)
+    if (
+      !tail ||
+      (mode === 'table' &&
+        count < MAX_INSPECTION_POINTS &&
+        filledPointRows([tail]).length > 0)
+    ) {
+      onRowsChange([...rows, createBlankPointRow()])
+    }
+  }, [rows, mode, count, onRowsChange])
+
+  const focusCell = useCallback((rowId: string, field: PointCell) => {
+    const element = gridRef.current?.querySelector<HTMLElement>(
+      `[data-point-row="${rowId}"][data-point-field="${field}"]`,
+    )
+    element?.focus()
+    element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    return Boolean(element)
+  }, [])
 
   // 新增、複製、移除、貼上後把焦點交給指定欄位；等列渲染完才找得到元素。
   useEffect(() => {
     const target = pendingFocus.current
     if (!target) return
     pendingFocus.current = null
-    const element = document.querySelector<HTMLElement>(
-      `[data-point-row="${target.rowId}"][data-point-field="${target.field}"]`,
-    )
-    if (element) element.focus()
-    else {
-      document.querySelector<HTMLElement>('[data-point-add-row]')?.focus()
-    }
-  }, [rows])
+    focusCell(target.rowId, target.field)
+  }, [rows, mode, visibleStripRowIds, focusCell])
 
   function chooseMode(next: GridMode) {
-    setAutomaticMode(next)
+    setPreferredMode(next)
     setHasManualMode(true)
     try {
       window.localStorage.setItem(GRID_MODE_KEY, next)
@@ -195,18 +224,22 @@ export function PointGrid({
 
   function addRow() {
     if (atLimit) return
-    const draftRow = createBlankPointRow()
+    const tail = rows.at(-1)
+    // IP-R35：重用尚未填寫的尾列／尾卡，不因連按而累積空白項次。
+    const draftRow =
+      tail && filledPointRows([tail]).length === 0
+        ? tail
+        : createBlankPointRow()
     pendingFocus.current = { rowId: draftRow.id, field: 'title' }
     if (mode === 'strip') {
-      onRowsChange([...rowsVisibleInStrip(rows), draftRow])
       setVisibleStripRowIds((current) => new Set(current).add(draftRow.id))
-      return
     }
-    onRowsChange([
-      ...rows.slice(0, -1),
-      draftRow,
-      rows.at(-1) ?? createBlankPointRow(),
-    ])
+    if (draftRow !== tail) {
+      onRowsChange([...rows, draftRow])
+    } else if (focusCell(draftRow.id, 'title')) {
+      // 已就地聚焦就消耗請求，避免下次編輯別欄時又被拉回名稱。
+      pendingFocus.current = null
+    }
   }
 
   function update(id: string, field: PointCell, value: string) {
@@ -247,7 +280,8 @@ export function PointGrid({
           element.dataset.pointRow === id &&
           element.dataset.pointField === field,
       )
-      fields[current + 1]?.focus()
+      if (current === fields.length - 1) addRow()
+      else fields[current + 1]?.focus()
       return
     }
     const index = rows.findIndex((row) => row.id === id)
@@ -304,16 +338,19 @@ export function PointGrid({
     }
     const pastedRows = assignFreshPointRowIds(parsed.rows)
     pendingFocus.current = { rowId: pastedRows[0].id, field: 'title' }
-    if (mode === 'strip') {
-      onRowsChange([...rowsVisibleInStrip(rows), ...pastedRows])
-    } else {
-      const tail = rows.at(-1)
-      onRowsChange([
-        ...rows.slice(0, -1),
-        ...pastedRows,
-        tail ?? createBlankPointRow(),
-      ])
+    // IP-R35：保留未填完的資料，只取代完全空白的尾列／起始卡。
+    const next = [...filledPointRows(rows), ...pastedRows]
+    const tail = next.at(-1)
+    if (
+      mode === 'table' &&
+      tail &&
+      filledPointRows([tail]).length > 0 &&
+      filledPointRows(next).length < MAX_INSPECTION_POINTS
+    ) {
+      next.push(createBlankPointRow())
     }
+    onRowsChange(next)
+    setPasteNotice(`已加入 ${pastedRows.length} 個項次`)
     setVisibleStripRowIds(
       (current) => new Set([...current, ...pastedRows.map((row) => row.id)]),
     )
@@ -323,9 +360,15 @@ export function PointGrid({
   function copyRow(id: string) {
     const source = rows.find((row) => row.id === id)
     if (!source || atLimit) return
+    // IP-R35：複製全空卡也重用輸入入口，不累積沒有內容的卡片。
+    if (filledPointRows([source]).length === 0) {
+      focusCell(id, 'title')
+      return
+    }
     const index = rows.findIndex((row) => row.id === id)
     const copy = { ...source, id: crypto.randomUUID() }
     pendingFocus.current = { rowId: copy.id, field: 'title' }
+    setVisibleStripRowIds((current) => new Set([...current, id, copy.id]))
     onRowsChange([...rows.slice(0, index + 1), copy, ...rows.slice(index + 1)])
   }
 
@@ -337,11 +380,17 @@ export function PointGrid({
       updated.delete(id)
       return updated
     })
-    if (!next.length || filledPointRows(next).length === next.length) {
+    if (
+      !next.length ||
+      (mode === 'table' &&
+        filledPointRows(next).length < MAX_INSPECTION_POINTS &&
+        filledPointRows([next[next.length - 1]]).length > 0)
+    ) {
       next.push(createBlankPointRow())
     }
-    // 焦點交給原位置的下一列（沒有就上一列），避免移除後掉到 body。
-    const neighbour = next[Math.min(index, next.length - 1)]
+    // 焦點交給可見鄰列；卡片的隱藏表格尾列不是可聚焦的對象。
+    const candidates = mode === 'strip' ? rowsVisibleInStrip(next) : next
+    const neighbour = candidates[Math.min(index, candidates.length - 1)]
     if (neighbour) {
       pendingFocus.current = { rowId: neighbour.id, field: 'title' }
     }
@@ -395,49 +444,93 @@ export function PointGrid({
 
   return (
     <section
+      ref={gridRef}
       className="point-grid"
       aria-label="查核項次表格"
       data-point-mode={mode}
     >
       <div className="point-grid__heading">
-        <div>
+        <div className="point-grid__title">
           <h2>查核項次</h2>
-          <p>
-            {mode === 'table'
-              ? '輸入一列後會接續新增空白列；按 Enter 前往下一列同欄。'
-              : '每個項次以長條呈現；按「新增一列」加入項次。'}
-          </p>
+          <span className="point-grid__count" aria-live="polite">
+            已填 {count}／{MAX_INSPECTION_POINTS}
+          </span>
         </div>
-        <div className="point-grid__actions">
-          <button
-            type="button"
-            onClick={() => {
-              setPasteText('')
-              setPasteOpen(true)
-            }}
-          >
-            貼上表格資料
-          </button>
-          <button
-            type="button"
-            aria-describedby={atLimit ? LIMIT_HINT_ID : undefined}
-            data-point-add-row
-            onClick={addRow}
-            disabled={atLimit}
-          >
-            新增一列
-          </button>
-        </div>
+        {!compact && (
+          <div className="point-grid__view">
+            <span>檢視</span>
+            <div
+              className="point-grid__mode-switch"
+              role="group"
+              aria-label="檢視"
+            >
+              {(
+                [
+                  ['table', '表格'],
+                  ['strip', '卡片'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => chooseMode(value)}
+                >
+                  <span aria-hidden="true" className="point-grid__mode-mark">
+                    ✓
+                  </span>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-      <p className="point-grid__paste-hint">
-        可從 Excel、Google 試算表、Numbers 直接複製貼上，或貼上逗號分隔的 CSV
-        文字
+      <p className="point-grid__intro">
+        逐項填寫，或從 Excel 複製後直接貼上。
       </p>
-      {atLimit && (
-        <p className="point-grid__limit-hint" id={LIMIT_HINT_ID}>
-          已達 {MAX_INSPECTION_POINTS}{' '}
-          個項次上限，無法再新增或複製；請移除不需要的列。
-        </p>
+      {mode === 'table' ? (
+        <PointGridTable onPaste={onPaste}>
+          {renderRows(rows, false)}
+        </PointGridTable>
+      ) : (
+        <div className="point-grid__strip" onPaste={onPaste}>
+          {renderRows(rowsVisibleInStrip(rows), true)}
+        </div>
+      )}
+      <div className="point-grid__actions">
+        <button
+          type="button"
+          aria-describedby={atLimit ? LIMIT_HINT_ID : undefined}
+          data-point-add-row
+          onClick={addRow}
+          disabled={atLimit}
+        >
+          ＋ 新增項次
+        </button>
+        <button
+          className="point-grid__paste-action"
+          type="button"
+          aria-describedby={atLimit ? LIMIT_HINT_ID : undefined}
+          disabled={atLimit}
+          onClick={() => {
+            setPasteText('')
+            setPasteOpen(true)
+          }}
+        >
+          貼上表格資料
+        </button>
+        {atLimit && (
+          <p className="point-grid__limit-hint" id={LIMIT_HINT_ID}>
+            已達 {MAX_INSPECTION_POINTS} 個項次上限，無法再新增、貼上或複製；
+            請移除不需要的項次。
+          </p>
+        )}
+      </div>
+      {pasteNotice && (
+        <Notice autoReveal={false} className="point-grid__paste-result">
+          {pasteNotice}
+        </Notice>
       )}
       {errorCount > 0 && (
         <Notice
@@ -460,8 +553,10 @@ export function PointGrid({
                     type="button"
                     onClick={() => {
                       if (globalRowsError) {
-                        document
-                          .querySelector<HTMLElement>('[data-point-add-row]')
+                        gridRef.current
+                          ?.querySelector<HTMLElement>(
+                            '[data-point-field="title"]',
+                          )
                           ?.focus()
                       } else {
                         onFocusError(rowId, field)
@@ -481,45 +576,6 @@ export function PointGrid({
           </ul>
         </Notice>
       )}
-      <div
-        className="point-grid__mode-switch"
-        role="group"
-        aria-label="項次輸入模式"
-      >
-        {(
-          [
-            ['table', '表格'],
-            ['strip', '長條'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={mode === value}
-            onClick={() => chooseMode(value)}
-          >
-            <span aria-hidden="true" className="point-grid__mode-mark">
-              ✓
-            </span>
-            {label}
-          </button>
-        ))}
-      </div>
-      {mode === 'table' ? (
-        <PointGridTable onPaste={onPaste}>
-          {renderRows(rows, false)}
-        </PointGridTable>
-      ) : (
-        <div className="point-grid__strip" onPaste={onPaste}>
-          {renderRows(rowsVisibleInStrip(rows), true)}
-        </div>
-      )}
-      <div className="point-grid__footer">
-        <span>
-          目前 {count} / {MAX_INSPECTION_POINTS} 個項次
-        </span>
-        <span>數值例：≥ 0.5、5～10、10 ± 0.5</span>
-      </div>
       {pasteOpen && (
         <PastePreviewDialog
           currentCount={count}

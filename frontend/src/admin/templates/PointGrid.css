@@ -6,7 +6,6 @@
   color: var(--color-text-primary, #101828);
 }
 .point-grid__heading,
-.point-grid__footer,
 .point-grid__paste-summary {
   display: flex;
   align-items: center;
@@ -21,27 +20,54 @@
   margin: 0;
   font-size: 16px;
 }
-.point-grid__heading p,
-.point-grid__paste-hint {
-  margin: 4px 0 0;
+.point-grid__intro {
+  padding: 12px 18px;
+  margin: 0;
   color: var(--color-text-secondary, #536174);
   font-size: 12px;
 }
+.point-grid__title,
+.point-grid__view,
 .point-grid__actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+.point-grid__title,
+.point-grid__actions {
+  flex-wrap: wrap;
+}
+.point-grid__count {
+  padding: 4px 10px;
+  border: 1px solid var(--grid-border);
+  border-radius: 999px;
+  background: var(--color-bg-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.point-grid__view > span {
+  font-size: 13px;
+}
+.point-grid__actions {
+  justify-content: flex-start;
+  padding: 14px 18px;
+  border-top: 1px solid var(--grid-border);
+}
+.point-grid__paste-result {
+  margin: 0 18px 14px;
+  color: var(--color-status-success, #176b3a);
+  font-size: 14px;
 }
 .point-grid__mode-switch {
   display: inline-flex;
   gap: 0;
-  margin: 10px 18px;
   overflow: hidden;
   border: 1px solid var(--color-border-control, #7d8a9a);
   border-radius: 8px;
 }
 .point-grid__mode-switch button {
-  min-width: 88px;
+  min-width: 80px;
+  min-height: 44px;
   border: 0;
   border-radius: 0;
 }
@@ -64,12 +90,9 @@
 }
 .point-grid__limit-hint {
   margin: 0;
-  padding: 10px 18px;
+  padding: 0;
   color: var(--color-status-warning, #765000);
   font-size: 13px;
-}
-.point-grid__paste-hint {
-  padding: 10px 18px;
 }
 /* 外觀由共用 Notice（UDS-R35）提供，這裡只留與表格的間距。 */
 .point-grid__errors {
@@ -91,7 +114,7 @@
 }
 .point-grid table {
   width: 100%;
-  min-width: 900px;
+  min-width: 0;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -217,12 +240,6 @@
 .point-grid__card .point-grid__row-actions {
   margin-top: 8px;
 }
-.point-grid__footer {
-  padding: 12px 18px;
-  border-top: 1px solid var(--grid-border);
-  color: var(--color-text-secondary, #536174);
-  font-size: 12px;
-}
 /* 預覽對話框以 portal 掛在 body，不在 .point-grid 之內，樣式獨立。 */
 .confirm-box-modal:has(.point-grid__paste-body) {
   width: min(760px, calc(100vw - 28px));
@@ -303,17 +320,25 @@
 .point-grid__preview-more {
   margin: 4px 0 0;
 }
-@media (max-width: 700px) {
+@media (width < 40rem) {
   .point-grid__heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .point-grid__footer {
-    align-items: flex-start;
-    flex-direction: column;
+    padding-inline: 12px;
   }
   .point-grid__strip {
     padding-inline: 12px;
+  }
+  .point-grid__actions {
+    align-items: stretch;
+    flex-direction: column;
+    padding-inline: 12px;
+  }
+  .point-grid__actions > button {
+    min-height: 44px;
+  }
+  .point-grid__paste-action {
+    border: 0;
+    background: transparent;
+    text-decoration: underline;
   }
   .point-grid input,
   .point-grid select,
