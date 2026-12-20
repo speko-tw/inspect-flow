@@ -20,6 +20,8 @@ def main(arguments: list[str] | None = None) -> int:
     args = parser.parse_args(arguments)
     try:
         settings = get_mail_settings()
+        if settings.mode == "off":
+            raise MailDisabledError("郵件已關閉")
         factory = get_session_factory()
         with factory.begin() as db:
             row = queue_test(db, args.to, settings)

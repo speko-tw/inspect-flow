@@ -58,11 +58,18 @@ class MailWorker:
         unit_name: str | None = None,
     ):
         self.settings = settings
-        self.factory = factory or get_session_factory()
+        self._factory = factory
         self.unit_name = unit_name
         self.owner = uuid4()
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
+
+    @property
+    def factory(self) -> sessionmaker[Session]:
+        """真正使用 worker 才初始化 DB，維持 off 的原啟動行為。"""
+        if self._factory is None:
+            self._factory = get_session_factory()
+        return self._factory
 
     def cleanup(self) -> None:
         """過舊／跨世代待寄取消；已逾 lease 的傳送永不盲目重試。"""
