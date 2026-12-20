@@ -299,6 +299,10 @@ export function updateUser(
   })
 }
 
+export function getUser(id: string): Promise<UserDetail> {
+  return request(`/users/${encodeURIComponent(id)}`)
+}
+
 export function linkUserCompany(
   id: string,
   companyId: string | null,
@@ -485,8 +489,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   'company.name_conflict': '公司名稱已被使用。',
   'company.vendor_code_conflict': '廠商代碼已被其他公司使用。',
   'project.member_conflict': '這個帳號已經是此專案的成員。',
-  'project.member_company_mismatch':
-    '目前只能把同公司的帳號加入此專案，請由 Admin 處理跨公司成員。',
   'project.member_roles_required': '請至少選擇一個專案角色。',
   'project.role_not_assignable': '所選角色已無法指派，請重新載入角色清單。',
   'project.company_role_reason_required': '改本公司角色必須填寫變更原因。',
