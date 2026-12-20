@@ -27,27 +27,37 @@ from app.services.permissions import calculate_effective_access
 
 
 def authorize_follow_up(
-    db: Session, task_id: UUID, user: User, *, write: bool = False
+    db: Session,
+    task_id: UUID,
+    user: User,
+    *,
+    write: bool = False,
+    improved: bool = False,
 ) -> InspectionTask:
-    """CMV-R16：檢查改善權限與模組開通，並隱藏草稿任務。"""
+    """CMV-R16：檢查改善權限，並隱藏草稿任務。
+
+    負責人裁定 10：補拍改善照片與填複查結果（未改善）專案查核人員以上
+    即可（``inspection_task.inspect``）；「登記已改善」（``improved``）
+    仍限專案工程師以上（``inspection_result.follow_up``）。
+    """
     task = db.get(InspectionTask, task_id)
     if task is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     access = calculate_effective_access(
         db, user_id=user.id, project_id=task.project_id
     )
-    code = "inspection_result.follow_up" if write else "inspection_result.read"
+    if not write:
+        code = "inspection_result.read"
+    elif improved:
+        code = "inspection_result.follow_up"
+    else:
+        code = "inspection_task.inspect"
     allowed = access.is_admin or (
         access.is_active
         and task.project_id in access.project_memberships
         and code in access.project_permissions
     )
-    if write and user.is_external_collaborator and not access.is_admin:
-        allowed = False
-    if not allowed or (
-        not access.is_admin
-        and "inspection.use" not in access.module_permissions
-    ):
+    if not allowed:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if task.status == "DRAFT":
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -65,8 +75,12 @@ def _identity_snapshot(db: Session, user: User) -> dict:
     }
 
 
-def _lock_completed_task(db: Session, task_id: UUID, user: User):
-    task = authorize_follow_up(db, task_id, user, write=True)
+def _lock_completed_task(
+    db: Session, task_id: UUID, user: User, *, improved: bool = False
+):
+    task = authorize_follow_up(
+        db, task_id, user, write=True, improved=improved
+    )
     plan = db.scalar(
         select(InspectionPlan)
         .where(InspectionPlan.id == task.plan_id)
@@ -236,6 +250,11 @@ def read_follow_ups(
                         "id": str(photo.id),
                         "image_version": field_image_version(sha256),
                         "uploaded_at": format_utc(photo.created_at),
+                        "captured_at": (
+                            format_utc(photo.captured_at)
+                            if photo.captured_at is not None
+                            else None
+                        ),
                         "caption": photo.caption,
                     }
                 )
@@ -276,7 +295,9 @@ def register_follow_up(
     photo_ids: list[UUID],
 ) -> dict:
     """CMV-AC17、AC18、AC26：交易內新增複查並掛接已上傳照片。"""
-    task = _lock_completed_task(db, task_id, user)
+    task = _lock_completed_task(
+        db, task_id, user, improved=outcome == "IMPROVED"
+    )
     result = db.scalar(
         select(InspectionResult)
         .where(

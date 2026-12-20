@@ -292,6 +292,9 @@ export default function FieldResults({
   )
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [completionSource, setCompletionSource] = useState<HTMLElement | null>(
+    null,
+  )
   const [screen, setScreen] = useState<
     'list' | 'answer' | 'check' | 'detail' | 'overview'
   >('list')
@@ -850,9 +853,19 @@ export default function FieldResults({
   }
 
   async function saveAnswer() {
-    if (!current || !draft.outcome) {
-      setFieldErrors({ '/outcome': 'field.required' })
-      setError('請先選擇查核結果。')
+    if (!current) return
+    if (!draft.outcome) {
+      // CMV-R02：缺少判定時不能送 API，也要同時標出所有必填實測值。
+      const missing: Record<string, string> = {
+        '/outcome': 'field.required',
+      }
+      current.fields.forEach((field, index) => {
+        if (!(draft.measurements[field.id] ?? '').trim()) {
+          missing[`/measurements/${index}/value`] = 'field.required'
+        }
+      })
+      setFieldErrors(missing)
+      setError('請檢查標示的欄位。')
       return
     }
     setSaving(true)
@@ -958,6 +971,7 @@ export default function FieldResults({
   }
 
   async function finish() {
+    setCompletionSource(document.activeElement as HTMLElement | null)
     setSaving(true)
     setError('')
     try {
@@ -980,6 +994,7 @@ export default function FieldResults({
       )
       // CMV-R09：成功回應是完成權威；詳情讀取失敗不能重開
       // 寫入入口。
+      savedCorrectionReveal.current = true
       setCompletedLocally(true)
       onCompleted()
       setConfirming(false)
@@ -1397,7 +1412,17 @@ export default function FieldResults({
           </Button>
         </Notice>
       )}
-      {notice && notice !== '已儲存更正。' && <Notice>{notice}</Notice>}
+      {notice && notice !== '已儲存更正。' && (
+        <Notice
+          sourceElement={
+            notice === resultCopy.completionNotice
+              ? completionSource
+              : undefined
+          }
+        >
+          {notice}
+        </Notice>
+      )}
       {error &&
         (!['請檢查標示的欄位。', '請先選擇查核結果。'].includes(error) ||
           Object.keys(fieldErrors).length > 0) && (
@@ -1948,7 +1973,7 @@ export default function FieldResults({
           ) : check.ready ? (
             <>
               <Notice>
-                都齊了，按下方「確認完成任務」。
+                都齊了，按下方「檢查並完成」，再確認完成任務。
                 <br />
                 {check.summary.answered_count} 項已填，其中不符合{' '}
                 {check.summary.fail_count} 項，不適用 {check.summary.na_count}{' '}
@@ -2213,7 +2238,7 @@ export default function FieldResults({
               disabled={!check?.ready || saving || confirming}
               onClick={() => void requestFinish()}
             >
-              確認完成任務
+              檢查並完成
             </Button>
           </BottomBar>
         </>

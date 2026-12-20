@@ -9,6 +9,7 @@ import {
 import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { describe, expect, it, vi } from 'vitest'
 
 import { deferred, expectImeEnterIgnored } from '../../testing/submitGuard'
@@ -542,6 +543,9 @@ describe('planning management page', () => {
         name: /橋梁外牆複查/,
       })
       await expectNotice('已派出任務，現場可以查看了。')
+      await waitFor(() =>
+        expect(screen.getByText('已派出任務，現場可以查看了。')).toHaveFocus(),
+      )
 
       const refreshedTask = screen
         .getByRole('heading', {
@@ -1020,9 +1024,9 @@ describe('planning management page', () => {
     expect(plan.closest('tr')).toBeInTheDocument()
     expect(plan.getAttribute('href')).toMatch(/\/planning\/[^/]+$/)
     await click(plan)
-    expect(
+    await waitForFocus(
       await screen.findByRole('heading', { name: /選取樣式/ }),
-    ).toHaveFocus()
+    )
     expect(screen.queryByRole('link', { name: '選取樣式' })).toBeNull()
   })
 
@@ -1665,7 +1669,7 @@ describe('planning management page', () => {
       expect(returnLink).toBeVisible()
       await waitFor(() =>
         expect(
-          screen.getByRole('heading', { name: /混凝土外觀/ }),
+          screen.getByText('已新增草稿查核任務，派出後現場才看得到。'),
         ).toHaveFocus(),
       )
       await click(screen.getByRole('link', { name: '返回計畫詳情' }))
@@ -3854,7 +3858,6 @@ describe('#727 唯讀身分', () => {
           viewerPermissions={['inspection_plan.read', 'inspection_task.read']}
         />,
         currentUserFixture({
-          is_external_collaborator: identity === '外部協作',
           has_project_access: true,
           has_field_access: identity === '現場工程師',
           can_inspect_tasks: identity === '現場工程師',

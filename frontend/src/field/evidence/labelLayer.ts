@@ -18,7 +18,7 @@ export const LABEL_ROWS: ReadonlyArray<{
   { key: 'item_title', title: '檢驗項目' },
   { key: 'location', title: '檢驗位置' },
   { key: 'uploader_name', title: '檢驗人員' },
-  { key: 'uploaded_at', title: '檢驗時間' },
+  { key: 'uploaded_at', title: '上傳時間' },
 ]
 
 /** 上傳前還沒有伺服器時間（FEV-R23）。 */
@@ -104,14 +104,18 @@ function layoutAtSize(
   size: LayerSize,
   values: Record<string, string>,
   measure: Measure,
+  timeTitle: string,
 ): LayerLayout | null {
   const box = getLayerBox({ width, height }, { ...layer, size })
   if (!box.fits) return null
   const { fontSize, inner: padding, lineHeight } = box
   const titleWidth = box.titleColumnWidth + padding
   const rows = LABEL_ROWS.map((row) => ({
+    ...('key' in row && row.key === 'uploaded_at'
+      ? { title: timeTitle }
+      : { title: row.title }),
     titleLines: wrapText(
-      row.title,
+      row.key === 'uploaded_at' ? timeTitle : row.title,
       titleWidth - 2 * padding,
       fontSize,
       measure,
@@ -149,9 +153,18 @@ export function layoutLayer(
   layer: StoredLayer,
   values: Record<string, string>,
   measure: Measure,
+  timeTitle = '上傳時間',
 ): LayerLayout | null {
   for (const size of [layer.size, 'small'] as const) {
-    const layout = layoutAtSize(width, height, layer, size, values, measure)
+    const layout = layoutAtSize(
+      width,
+      height,
+      layer,
+      size,
+      values,
+      measure,
+      timeTitle,
+    )
     if (layout) return layout
   }
   return null
@@ -172,8 +185,25 @@ export function labelValues(
     uploader_name: labelText(labels.uploader_name),
     uploaded_at: pending
       ? PENDING_TIME_TEXT
-      : formatRecordedTime(labels.uploaded_at, timezone),
+      : formatRecordedTime(labels.captured_at ?? labels.uploaded_at, timezone),
   }
+}
+
+/** 依 FEV-R22 顯示工程標示時間；舊來源缺欄位時回退上傳時間。 */
+export function officeLabelTime(
+  labels: {
+    uploaded_at?: string | null
+    captured_at?: string | null
+  },
+  timezone = 'Asia/Taipei',
+): { title: string; value: string } {
+  const capturedAt = labels.captured_at
+  return capturedAt
+    ? { title: '拍攝時間', value: formatRecordedTime(capturedAt, timezone) }
+    : {
+        title: '上傳時間',
+        value: formatRecordedTime(labels.uploaded_at, timezone),
+      }
 }
 
 /**
@@ -200,6 +230,7 @@ export function drawLabelLayer(
     layer,
     labelValues(labels, pending, timezone),
     measure,
+    pending ? '上傳時間' : officeLabelTime(labels, timezone).title,
   )
   if (!layout) return null
   ctx.save()

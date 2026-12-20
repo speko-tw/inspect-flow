@@ -20,6 +20,8 @@ export interface ReportPreviewPhoto {
   id: string
   overview: boolean
   point_ids: string[]
+  /** 有填才顯示；收錄選擇由獨立的 evidence_caption 決定。 */
+  caption: string | null
   thumbnail_url: string
   image_url: string
 }
@@ -61,13 +63,7 @@ export async function getReportPreviewSources(
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (!value) continue
-    if (key === 'completed_from') {
-      query.set(key, `${value}T00:00:00Z`)
-    } else if (key === 'completed_to') {
-      query.set(key, `${value}T23:59:59.999999Z`)
-    } else {
-      query.set(key, value)
-    }
+    query.set(key, value)
   }
   const suffix = query.size ? `?${query.toString()}` : ''
   return request(`/projects/${projectId}/report-preview/sources${suffix}`, {
@@ -83,6 +79,7 @@ export interface ReportSelectionEntry {
     | 'result'
     | 'measurement'
     | 'evidence'
+    | 'evidence_caption'
   source_record_id: string
   selected: boolean
 }

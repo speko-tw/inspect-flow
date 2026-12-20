@@ -27,7 +27,11 @@ export interface ReportGeneration {
   run: GenerationRun
   /** 本次操作最近一次成功的預覽；沒有成功過為 null。 */
   latest: GeneratedPreview | null
-  generate: (items: ReportPreviewItem[]) => Promise<void>
+  /** 產製所選項目；排除集合用於保留照片但不收錄其註記。 */
+  generate: (
+    items: ReportPreviewItem[],
+    excludedCaptionIds?: ReadonlySet<string>,
+  ) => Promise<void>
 }
 
 /**
@@ -41,9 +45,12 @@ export function useReportGeneration(projectId: string): ReportGeneration {
   const inFlight = useRef(false)
 
   const generate = useCallback(
-    async (items: ReportPreviewItem[]) => {
+    async (
+      items: ReportPreviewItem[],
+      excludedCaptionIds: ReadonlySet<string> = new Set(),
+    ) => {
       if (inFlight.current || items.length === 0) return
-      const selections = buildSelections(items)
+      const selections = buildSelections(items, excludedCaptionIds)
       if (selections.length > MAX_SELECTIONS) {
         setRun({
           phase: 'failed',

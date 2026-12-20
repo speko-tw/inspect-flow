@@ -14,6 +14,7 @@ the real default database under ``backend/data``.
 """
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -27,12 +28,21 @@ from sqlalchemy import (
     create_engine,
     insert,
     inspect,
+    select,
     text,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
-from app.models import ProjectInspectionItem
+from app.models import (
+    Company,
+    CompanyIdentifierReservation,
+    Project,
+    ProjectInspectionItem,
+    ProjectMember,
+    User,
+)
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _ALEMBIC_INI = _BACKEND_DIR / "alembic.ini"
@@ -207,6 +217,7 @@ def test_project_item_source_path_migration_is_nullable_and_reversible(db_url):
         engine.dispose()
 
 
+@pytest.mark.usefixtures("historical_user_schema")
 def test_task_dispatch_time_migration_backfills_only_dispatched_tasks(db_url):
     from datetime import UTC, datetime
     from uuid import UUID, uuid4
@@ -536,6 +547,50 @@ def test_task_dispatch_time_migration_backfills_only_dispatched_tasks(db_url):
     engine.dispose()
 
 
+@pytest.mark.sqlite_only
+def test_lifecycle_downgrade_restores_existing_functional_indexes(db_url):
+    from app.db.engine import create_engine_from_settings
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "a1065c0b1d2e")
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "a1065c0b1d2e")
+    engine = create_engine_from_settings(db_url)
+    expected = {
+        "ix_users_email_lower": "lower(email)",
+        "ix_companies_name_lower": "lower(name)",
+        "ix_companies_vendor_code_lower": "lower(vendor_code)",
+    }
+    with engine.connect() as connection:
+        indexes = dict(
+            connection.execute(
+                text(
+                    "SELECT name, sql FROM sqlite_master "
+                    "WHERE type = 'index' AND sql IS NOT NULL"
+                )
+            ).all()
+        )
+        for name, expression in expected.items():
+            assert expression in indexes[name]
+        for table_name, index_name in (
+            ("users", "ix_users_email_lower"),
+            ("companies", "ix_companies_name_lower"),
+            ("companies", "ix_companies_vendor_code_lower"),
+        ):
+            index_rows = connection.exec_driver_sql(
+                f"PRAGMA index_list('{table_name}')"
+            ).mappings()
+            assert (
+                next(
+                    row["unique"]
+                    for row in index_rows
+                    if row["name"] == index_name
+                )
+                == 1
+            )
+    engine.dispose()
+
+
 _PLANNING_INDEXES = {
     "inspection_tasks": {
         "ix_inspection_tasks_project_created_id": [
@@ -579,6 +634,7 @@ def _planning_index_columns(engine) -> dict[str, list[str]]:
     return found
 
 
+@pytest.mark.usefixtures("historical_user_schema")
 def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     from datetime import UTC, datetime
     from uuid import uuid4
@@ -688,6 +744,7 @@ def test_planning_list_index_migration_adds_and_drops_only_indexes(db_url):
     engine.dispose()
 
 
+@pytest.mark.usefixtures("historical_user_schema")
 def test_evidence_unique_migration_keeps_largest_min_count_per_point(
     db_url,
 ):
@@ -937,12 +994,13 @@ def test_upgrade_head_works_from_a_non_backend_working_directory(
     assert _stamped_version(db_url) == expected_head
 
 
+@pytest.mark.usefixtures("historical_user_schema")
 def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
     """CMV-AC24：以各狀態 Task 與依賴資料實測升降，不追溯補結果。"""
     from datetime import UTC, datetime
     from uuid import uuid4
 
-    from sqlalchemy import func, select
+    from sqlalchemy import func
 
     from app.models import (
         Evidence,
@@ -1204,12 +1262,11 @@ def test_completion_result_migration_preserves_tasks_and_dependents(db_url):
     engine.dispose()
 
 
+@pytest.mark.usefixtures("historical_user_schema")
 def test_actual_inspector_identity_migration_keeps_history(db_url):
     """CMV-R22：新增身分鍵欄位只加結構，舊代登紀錄不回填、可降級。"""
     from datetime import UTC, datetime
     from uuid import uuid4
-
-    from sqlalchemy import select
 
     from app.db.engine import create_engine_from_settings
     from app.models import InspectionPlan, InspectionTask, Project
@@ -1291,4 +1348,455 @@ def test_actual_inspector_identity_migration_keeps_history(db_url):
         ).scalar_one()
     assert kept == "舊外部人員"
     command.upgrade(cfg, revision)
+    engine.dispose()
+
+
+def test_lifecycle_migration_backfills_non_fk_history_references(db_url):
+    from datetime import UTC, datetime
+    from uuid import UUID, uuid4
+
+    from app.db.engine import create_engine_from_settings
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "a1065c0b1d2e")
+    engine = create_engine_from_settings(db_url)
+    metadata = MetaData()
+    users = Table("users", metadata, autoload_with=engine)
+    companies = Table("companies", metadata, autoload_with=engine)
+    audit_logs = Table("audit_logs", metadata, autoload_with=engine)
+    actor_id, target_id, unreferenced_id, company_id = (
+        uuid4().hex,
+        uuid4().hex,
+        uuid4().hex,
+        uuid4().hex,
+    )
+    now = datetime.now(UTC)
+    user_rows = [
+        {
+            "id": actor_id,
+            "username": "lifecycle-actor",
+            "name_zh": "回填操作者",
+            "email": "actor@demo.example",
+            "is_active": True,
+            "is_admin": False,
+            "is_system": False,
+            "auth_source": "local",
+            "is_external_collaborator": False,
+            "created_at": now,
+            "updated_at": now,
+            "created_by": actor_id,
+            "updated_by": actor_id,
+        },
+        {
+            "id": target_id,
+            "username": "lifecycle-audit",
+            "name_zh": "稽核對象人員",
+            "email": "target@demo.example",
+            "is_active": False,
+            "is_admin": False,
+            "is_system": False,
+            "auth_source": "local",
+            "is_external_collaborator": False,
+            "created_at": now,
+            "updated_at": now,
+            "created_by": actor_id,
+            "updated_by": actor_id,
+        },
+        {
+            "id": unreferenced_id,
+            "username": "lifecycle-no-history",
+            "name_zh": "無引用舊人員",
+            "email": "no-history@demo.example",
+            "is_active": False,
+            "is_admin": False,
+            "is_system": False,
+            "auth_source": "local",
+            "is_external_collaborator": False,
+            "created_at": now,
+            "updated_at": now,
+            "created_by": actor_id,
+            "updated_by": actor_id,
+        },
+    ]
+    company_row = {
+        "id": company_id,
+        "name": "生命週期稽核對象公司",
+        "is_active": False,
+        "created_at": now,
+        "updated_at": now,
+        "created_by": actor_id,
+        "updated_by": actor_id,
+    }
+    audit_rows = [
+        {
+            "id": uuid4().hex,
+            "created_at": now,
+            "created_by": actor_id,
+            "actor_snapshot": "回填測試操作者",
+            "event_type": "user.active_changed",
+            "entity_type": "user",
+            "entity_id": target_id,
+            "before": {"is_active": True},
+            "after": {"is_active": False},
+        },
+        {
+            "id": uuid4().hex,
+            "created_at": now,
+            "created_by": actor_id,
+            "actor_snapshot": "回填測試操作者",
+            "event_type": "company.active_changed",
+            "entity_type": "company",
+            "entity_id": company_id,
+            "before": {"is_active": True},
+            "after": {"is_active": False},
+        },
+    ]
+    with engine.begin() as connection:
+        connection.execute(users.insert(), user_rows)
+        connection.execute(companies.insert(), company_row)
+        connection.execute(audit_logs.insert(), audit_rows)
+    command.upgrade(cfg, "head")
+    with Session(engine) as session:
+        migrated_user = session.get(User, UUID(hex=target_id))
+        unreferenced_user = session.get(User, UUID(hex=unreferenced_id))
+        migrated_company = session.get(Company, UUID(hex=company_id))
+        assert migrated_user is not None
+        assert migrated_user.has_ever_been_referenced
+        assert unreferenced_user is not None
+        assert unreferenced_user.has_ever_been_referenced
+        assert migrated_company is not None
+        assert migrated_company.has_ever_been_referenced
+        assert migrated_company.updated_at == now
+
+        operator = session.get(User, UUID(hex=actor_id))
+        assert operator is not None
+        operator.username = "admin"
+        operator.is_admin = True
+        operator.is_system = True
+        operator.company_id = None
+        operator.employee_no = None
+        operator.name_zh = None
+        operator.name_en = None
+        operator.email = None
+        operator.department = None
+        operator.location = None
+        session.flush()
+        from app.services.user_lifecycle import delete_user
+
+        physically_deleted = delete_user(
+            session,
+            unreferenced_user,
+            confirmed_name="lifecycle-no-history",
+        )
+        assert physically_deleted is False
+        assert unreferenced_user.deleted_at is not None
+        assert unreferenced_user.name_zh == "已刪除人員"
+        session.commit()
+    if engine.dialect.name == "sqlite":
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql(
+                "PRAGMA foreign_keys"
+            ).scalar_one()
+            assert (
+                connection.exec_driver_sql("PRAGMA foreign_key_check").all()
+                == []
+            )
+    engine.dispose()
+
+
+def test_lifecycle_downgrade_rejects_retired_company_data(db_url):
+    from app.db.engine import create_engine_from_settings
+    from tests.db.conftest import create_root_user_with_company
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        user = create_root_user_with_company(session, "LIFE-DOWN")
+        company = session.get(Company, user.company_id)
+        assert company is not None
+        company.deleted_at = datetime.now(UTC)
+        company.is_active = False
+        reservation = CompanyIdentifierReservation(
+            company_id=company.id,
+            name=company.name,
+            vendor_code=company.vendor_code,
+        )
+        session.add(reservation)
+        session.flush()
+        reservation = session.scalar(
+            select(CompanyIdentifierReservation).where(
+                CompanyIdentifierReservation.company_id == company.id
+            )
+        )
+        assert reservation is not None
+        reservation.retired_at = company.deleted_at
+        session.commit()
+        company_id = company.id
+
+    # 先單獨降一版（固定角色欄，a1075f0c9d3e）：失敗的是更早的永久退場
+    # migration，PostgreSQL 的交易式 DDL 會把同一次降級全部回滾，所以
+    # 要把「失敗後停在哪一版」固定在 d51f2a7b9c04 才跨資料庫一致。
+    command.downgrade(cfg, "d51f2a7b9c04")
+    with pytest.raises(RuntimeError, match="permanently deleted"):
+        command.downgrade(cfg, "a1065c0b1d2e")
+
+    assert _stamped_version(db_url) == "d51f2a7b9c04"
+    with Session(engine) as session:
+        company = session.get(Company, company_id)
+        assert company is not None
+        assert company.deleted_at is not None
+        assert company.is_active is False
+        reservation = session.scalar(
+            select(CompanyIdentifierReservation).where(
+                CompanyIdentifierReservation.company_id == company_id
+            )
+        )
+        assert reservation is not None
+        assert reservation.retired_at is not None
+    engine.dispose()
+
+
+def _project_member_columns(engine) -> dict[str, dict]:
+    return {
+        column["name"]: column
+        for column in inspect(engine).get_columns("project_members")
+    }
+
+
+def _filler(column, tag: str):
+    """為舊 schema 的必填欄位產生合法預設值（不依賴現行 ORM）。"""
+    import uuid as _uuid
+
+    kind = column.type.__class__.__name__.lower()
+    if "uuid" in kind:
+        return _uuid.uuid4()
+    # SQLite 反射出 DATETIME，PostgreSQL 反射出 TIMESTAMP。
+    if "datetime" in kind or "timestamp" in kind:
+        return datetime.now(UTC)
+    if "bool" in kind:
+        return False
+    if "integer" in kind:
+        return 1
+    return f"{tag}-{column.name}"[: getattr(column.type, "length", None) or 64]
+
+
+def _raw_insert(connection, metadata, table_name, **values):
+    """以反射的舊 schema 直接插入一列，缺的必填欄位用預設值補。"""
+    table = metadata.tables[table_name]
+    row = dict(values)
+    for column in table.columns:
+        if column.name in row or column.nullable:
+            continue
+        if column.default is not None or column.server_default is not None:
+            continue
+        row[column.name] = _filler(column, table_name)
+    connection.execute(table.insert().values(**row))
+    return row
+
+
+def _seed_legacy_membership(engine):
+    """在 d51f2a7b9c04 的舊 schema 建專案、成員、舊制角色與指派。"""
+    from sqlalchemy import MetaData
+
+    metadata = MetaData()
+    metadata.reflect(
+        engine,
+        only=[
+            "users",
+            "companies",
+            "projects",
+            "project_members",
+            "roles",
+            "project_member_roles",
+        ],
+    )
+    import uuid as _uuid
+
+    # SQLite 把 UUID 存成 32 字元十六進位字串，PostgreSQL 用原生 uuid。
+    ids = {
+        name: (
+            _uuid.uuid4().hex
+            if engine.dialect.name == "sqlite"
+            else _uuid.uuid4()
+        )
+        for name in ("user", "project", "member", "role")
+    }
+    with engine.begin() as connection:
+        _raw_insert(
+            connection,
+            metadata,
+            "users",
+            id=ids["user"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+            username="legacy.member",
+            email="legacy.member@demo.example",
+            name_zh="舊成員",
+            is_system=False,
+            is_active=True,
+            is_admin=False,
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "projects",
+            id=ids["project"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "roles",
+            id=ids["role"],
+            name="舊制自訂角色",
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "project_members",
+            id=ids["member"],
+            project_id=ids["project"],
+            user_id=ids["user"],
+            created_by=ids["user"],
+            updated_by=ids["user"],
+        )
+        _raw_insert(
+            connection,
+            metadata,
+            "project_member_roles",
+            project_member_id=ids["member"],
+            role_id=ids["role"],
+        )
+    return ids
+
+
+def _legacy_counts(engine) -> dict[str, int]:
+    with engine.connect() as connection:
+        return {
+            name: connection.execute(
+                text(f"SELECT COUNT(*) FROM {name}")
+            ).scalar_one()
+            for name in ("project_members", "project_member_roles", "roles")
+        }
+
+
+def test_fixed_role_migration_keeps_legacy_rows_in_both_directions(db_url):
+    """#1075：a1075f0c9d3e 只加可空的 role 欄與值域約束；SQLite 重建
+    project_members 時不得連鎖刪掉舊制 project_member_roles（資料保留，
+    #1083 轉換要用），升級與降級皆然，且外鍵設定回復開啟。
+    """
+    from app.db.engine import create_engine_from_settings
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    _seed_legacy_membership(engine)
+    before = _legacy_counts(engine)
+    assert before == {
+        "project_members": 1,
+        "project_member_roles": 1,
+        "roles": 1,
+    }
+    assert "role" not in _project_member_columns(engine)
+    engine.dispose()
+
+    command.upgrade(cfg, "a1075f0c9d3e")
+    engine = create_engine_from_settings(db_url)
+    assert _legacy_counts(engine) == before
+    column = _project_member_columns(engine)["role"]
+    assert column["nullable"] is True
+    with engine.connect() as connection:
+        # 舊成員沒有固定角色：由 #1083 轉換，不由本 migration 猜測。
+        assert (
+            connection.execute(
+                text("SELECT COUNT(*) FROM project_members WHERE role IS NULL")
+            ).scalar_one()
+            == 1
+        )
+        if engine.dialect.name == "sqlite":
+            assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+            assert (
+                connection.execute(text("PRAGMA foreign_key_check")).all()
+                == []
+            )
+    engine.dispose()
+
+    command.downgrade(cfg, "d51f2a7b9c04")
+    engine = create_engine_from_settings(db_url)
+    assert _legacy_counts(engine) == before
+    assert "role" not in _project_member_columns(engine)
+    with engine.connect() as connection:
+        member = connection.execute(
+            text("SELECT COUNT(*) FROM project_members")
+        ).scalar_one()
+        assert member == 1
+        if engine.dialect.name == "sqlite":
+            assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+            assert (
+                connection.execute(text("PRAGMA foreign_key_check")).all()
+                == []
+            )
+    engine.dispose()
+    command.upgrade(cfg, "head")
+
+
+def test_project_member_role_check_constraint_rejects_unknown_roles(db_url):
+    """DB 層：role 只能是四個固定角色或 NULL；'admin' 被擋，NULL 可存。"""
+    from app.db.engine import create_engine_from_settings
+    from tests.db.conftest import create_root_user_with_company
+
+    command.upgrade(_alembic_config(), "head")
+    engine = create_engine_from_settings(db_url)
+    with Session(engine) as session:
+        creator = create_root_user_with_company(session, "ROLECHK-A")
+        member_user = create_root_user_with_company(session, "ROLECHK-B")
+        project = Project(
+            project_code="ROLECHK",
+            name="約束測試",
+            client_name="業主",
+            site_location="工地",
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(project)
+        session.flush()
+        member = ProjectMember(
+            project_id=project.id,
+            user_id=member_user.id,
+            created_by=creator.id,
+            updated_by=creator.id,
+        )
+        session.add(member)
+        session.commit()
+        assert member.role is None
+        for role in ("viewer", "inspector", "engineer", "manager"):
+            member.role = role
+            session.commit()
+        session.expire_all()
+        assert member.role == "manager"
+        member_id = member.id
+    for bad in ("admin", "Viewer", ""):
+        with Session(engine) as session:
+            row = session.get(ProjectMember, member_id)
+            assert row is not None
+            row.role = None  # 先通過 ORM 驗證，再用原生 SQL 寫入錯誤值
+            session.commit()
+        with pytest.raises(IntegrityError):
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "UPDATE project_members SET role = :role "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "role": bad,
+                        "id": member_id.hex
+                        if engine.dialect.name == "sqlite"
+                        else str(member_id),
+                    },
+                )
     engine.dispose()

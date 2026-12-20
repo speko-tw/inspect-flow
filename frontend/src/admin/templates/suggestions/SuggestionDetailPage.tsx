@@ -1,3 +1,4 @@
+import { Notice } from '../../../ui/Notice'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 
@@ -387,11 +388,7 @@ export default function SuggestionDetailPage({
               重新送審
             </button>
             {missing && (
-              <section
-                className="suggestion-error-summary"
-                role="alert"
-                tabIndex={-1}
-              >
+              <Notice variant="error" className="suggestion-error-summary">
                 <h3>此版尚未送審，請完成以下欄位</h3>
                 <ul>
                   {Object.entries(missing).map(([key, message]) => (
@@ -405,7 +402,7 @@ export default function SuggestionDetailPage({
                     </li>
                   ))}
                 </ul>
-              </section>
+              </Notice>
             )}
             {pending === 'resubmit' && (
               <ConfirmBox
@@ -421,7 +418,9 @@ export default function SuggestionDetailPage({
                   版重新交給範本管理者審核；沿用同一件建議，先前內容與退回原因繼續保留。
                   {PENDING_WARNING}
                 </p>
-                {confirmError && <p role="alert">{confirmError}</p>}
+                {confirmError && (
+                  <Notice variant="error">{confirmError}</Notice>
+                )}
               </ConfirmBox>
             )}
           </section>
@@ -483,7 +482,7 @@ export default function SuggestionDetailPage({
                 撤回「{displayTitle(latest.content.title)}
                 」後不再審核；各版與退回原因保留，本件不能再重送。需要再次提議時請新增一件建議。
               </p>
-              {confirmError && <p role="alert">{confirmError}</p>}
+              {confirmError && <Notice variant="error">{confirmError}</Notice>}
             </ConfirmBox>
           )}
         </section>

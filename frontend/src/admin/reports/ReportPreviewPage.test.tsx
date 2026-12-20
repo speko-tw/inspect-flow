@@ -58,6 +58,7 @@ const source = (
       id: 'photo-shared',
       overview: false,
       point_ids: [`point-${id}`],
+      caption: id === '1' ? '照片一註記' : null,
       thumbnail_url: '/protected/photo?max_edge=320',
       image_url: '/protected/photo',
     },
@@ -159,6 +160,49 @@ describe('ReportPreviewPage', () => {
     expect(screen.queryByText(/下一版開放產生/)).not.toBeInTheDocument()
   })
 
+  it('shows eligible items first and preserves order within each group', async () => {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [
+        source('3', 'self_inspection', false),
+        source('1'),
+        source('5', 'spot_check', false),
+        source('2'),
+      ],
+    })
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    expect(
+      screen
+        .getAllByText(/查核項目 [1-5]/, { selector: 'strong' })
+        .map((title) => title.textContent),
+    ).toEqual(['查核項目 1', '查核項目 2', '查核項目 3', '查核項目 5'])
+  })
+
+  it('空日期維持不限，清除後不附帶日期篩選', async () => {
+    render(page())
+    fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+    await screen.findByText('查核項目 1', { selector: 'strong' })
+    const from = screen.getByLabelText('完成日期（起）')
+    const to = screen.getByLabelText('完成日期（迄）')
+    expect(from).toHaveValue('')
+    expect(to).toHaveValue('')
+    expect(from).toHaveAccessibleDescription(/留空表示不限日期/)
+    expect(to).toHaveAccessibleDescription(/留空表示不限日期/)
+    expect(screen.getAllByText('不限')).toHaveLength(2)
+    fireEvent.change(from, { target: { value: '2026-11-30' } })
+    expect(screen.getAllByText('不限')).toHaveLength(1)
+    fireEvent.change(from, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '套用篩選' }))
+    await waitFor(() => {
+      expect(getReportPreviewSources).toHaveBeenLastCalledWith(
+        'project-1',
+        {},
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
   it('sends every applied filter and keeps selection until filters are applied', async () => {
     render(page())
     fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
@@ -195,6 +239,49 @@ describe('ReportPreviewPage', () => {
       )
     })
     await waitFor(() => expect(selectedItemCount()).toHaveTextContent('0'))
+  })
+
+  it('reveals selection notices after each applied filter', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollIntoView',
+    )
+    const scroll = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    try {
+      render(page())
+      fireEvent.click(screen.getByRole('button', { name: '新增報告' }))
+      for (const zoneId of ['zone-1', '']) {
+        await screen.findByText('查核項目 1', { selector: 'strong' })
+        fireEvent.click(within(itemRow('1')).getByRole('checkbox'))
+        fireEvent.change(screen.getByLabelText('分區'), {
+          target: { value: zoneId },
+        })
+        const apply = screen.getByRole('button', { name: '套用篩選' })
+        apply.focus()
+        scroll.mockClear()
+        fireEvent.click(apply)
+        const notice = screen.getByText('已清除已勾選項目。')
+        expect(notice).toHaveAttribute('role', 'status')
+        await waitFor(() => expect(scroll.mock.contexts).toContain(notice))
+        expect(apply).toHaveFocus()
+        expect(selectedItemCount()).toHaveTextContent('0')
+      }
+      expect(getReportPreviewSources).toHaveBeenCalledTimes(3)
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          'scrollIntoView',
+          descriptor,
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+      }
+    }
   })
 
   it('rejects a reversed date range without dropping the current selection', async () => {
@@ -447,6 +534,7 @@ describe('ReportPreviewPage', () => {
       id,
       overview,
       point_ids,
+      caption: null,
       thumbnail_url: `/protected/${id}?max_edge=320`,
       image_url: `/protected/${id}`,
     })
@@ -655,6 +743,11 @@ describe('ReportPreviewPage generation', () => {
         source_record_id: 'photo-shared',
         selected: true,
       },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+        selected: true,
+      },
     ])
     // 產生中：按鈕停用並標示忙碌，旁邊有進度說明。
     const busy = screen.getByRole('button', { name: '產生中…' })
@@ -664,6 +757,34 @@ describe('ReportPreviewPage generation', () => {
     await act(async () => finish(generated))
     expect(screen.queryByText(/產生中…已等/)).not.toBeInTheDocument()
     expect(generateButton()).toBeEnabled()
+  })
+
+  it('lets the operator exclude a caption while keeping its photo selected', async () => {
+    vi.mocked(generateReport).mockResolvedValue(generated)
+    await openAndSelect()
+    const row = itemRow('1')
+    fireEvent.click(
+      within(row).getByRole('button', { name: /展開項次與照片/ }),
+    )
+    const checkbox = screen.getByRole('checkbox', {
+      name: '收錄查核項目 1第 1 張照片註記',
+    })
+    expect(checkbox).toBeChecked()
+    fireEvent.click(checkbox)
+    fireEvent.click(generateButton())
+    await waitFor(() => expect(generateReport).toHaveBeenCalled())
+    const selections = vi.mocked(generateReport).mock.calls[0]![1]
+    expect(selections).toContainEqual({
+      selection_type: 'evidence',
+      source_record_id: 'photo-shared',
+      selected: true,
+    })
+    expect(selections).not.toContainEqual(
+      expect.objectContaining({
+        selection_type: 'evidence_caption',
+        source_record_id: 'photo-shared',
+      }),
+    )
   })
 
   it('shows the preview with watermark wording and base-path download links', async () => {
@@ -776,6 +897,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'overview',
         overview: true,
         point_ids: [],
+        caption: null,
         thumbnail_url: '/p/overview?max_edge=320',
         image_url: '/p/overview',
       },
@@ -783,6 +905,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'linked',
         overview: false,
         point_ids: ['point-1'],
+        caption: null,
         thumbnail_url: '/p/linked?max_edge=320',
         image_url: '/p/linked',
       },
@@ -790,6 +913,7 @@ describe('ReportPreviewPage generation', () => {
         id: 'follow-up',
         overview: false,
         point_ids: [],
+        caption: null,
         thumbnail_url: '/p/follow-up?max_edge=320',
         image_url: '/p/follow-up',
       },

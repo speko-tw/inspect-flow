@@ -232,8 +232,7 @@
   gap: var(--space-1);
 }
 
-.layout-setup-steps .layout-step,
-.layout-setup-steps .module-permission-wizard-step-copy {
+.layout-setup-steps .layout-step {
   width: 100%;
 }
 
@@ -260,10 +259,6 @@
 }
 
 @media (max-width: 600px) {
-  .module-permission-wizard-steps .layout-step {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .layout-list-detail {
     display: block;
   }

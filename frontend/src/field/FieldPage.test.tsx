@@ -84,17 +84,30 @@ function renderPage(
     name_en: null,
     email: null,
     is_admin: false,
+    management_rights: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     must_change_password: false,
     has_office_access: false,
-    can_manage_project_planning_or_members: false,
+    project_roles: [],
     has_field_access: true,
     can_inspect_tasks: true,
     has_template_access: false,
-    module_permissions: [],
-    delegated_modules: [],
     can_create_project: false,
     has_project_access: false,
-    is_external_collaborator: false,
+    extension_1: null,
+    extension_2: null,
+    mobile: null,
+    line_id: null,
+    wechat_id: null,
+    responsibilities: null,
+    management_grants: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
   }
   const clear = vi.fn()
   const currentUser = { ...user, ...options.user }
@@ -269,7 +282,6 @@ describe('今日任務首頁', () => {
         has_project_access: true,
         has_template_access: true,
         can_manage_template_library: true,
-        module_permissions: ['template.manage'],
       },
     })
 
@@ -1535,9 +1547,8 @@ describe('完成任務後返回清單', () => {
     expect(within(card).getByText('進行中')).toBeInTheDocument()
     fireEvent.click(card)
     fireEvent.click(await screen.findByRole('button', { name: /檢查並完成/ }))
-    fireEvent.click(
-      await screen.findByRole('button', { name: '確認完成任務' }),
-    )
+    await screen.findByRole('heading', { name: '完成前檢查' })
+    fireEvent.click(await screen.findByRole('button', { name: '檢查並完成' }))
     const confirmBox = await screen.findByRole('group', {
       name: '確認完成這個任務？',
     })

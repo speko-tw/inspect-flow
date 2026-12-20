@@ -16,6 +16,7 @@ import {
 import App from '../../App'
 import { resetSessionMemory } from '../../auth/sessionMemory'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { preloadLazyRoutes } from '../../testing/preloadRoutes'
 import { stubSupportBackend } from '../../testing/supportBackend'
 import { getContent } from './content'
@@ -65,6 +66,7 @@ describe('SUP-AC18：手冊首頁', () => {
       'page-report-selection',
       'page-report-download',
       'page-project-items',
+      'page-people-companies',
     ])
     expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
@@ -86,7 +88,7 @@ describe('SUP-AC18：手冊首頁', () => {
       .getByRole('heading', { name: '依身分開始' })
       .closest('section')!
     expect(
-      within(start).getByRole('link', { name: /認識系統與六個常用詞/ }),
+      within(start).getByRole('link', { name: /認識系統與常用詞/ }),
     ).toHaveAttribute('href', '/support/manual/basics-overview')
     expect(
       within(start).getByRole('link', { name: /現場人員入門/ }),
@@ -112,10 +114,11 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/page-report-selection',
       '/support/manual/page-report-download',
       '/support/manual/page-project-items',
+      '/support/manual/page-people-companies',
     ])
   })
 
-  it('Q&A 清單依分類列出八則', async () => {
+  it('Q&A 清單依分類列出九則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -125,7 +128,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(8)
+    ).toHaveLength(9)
   })
 })
 
@@ -136,8 +139,8 @@ describe('手冊文章版型（SUP-R23）', () => {
       level: 1,
       name: '登入與第一次改密碼',
     })
-    // 進文章後焦點在標題。
-    expect(title).toHaveFocus()
+    // 進文章後焦點在標題（焦點在 effect 交接，要等待）。
+    await waitForFocus(title)
     expect(
       screen.getByText('第一次登入：設定自己的新密碼', { selector: 'h2' }),
     ).toBeVisible()
@@ -179,7 +182,7 @@ describe('手冊文章版型（SUP-R23）', () => {
   it('表格在自己的框內捲動，可用鍵盤聚焦', async () => {
     await renderAt('/support/manual/basics-overview')
     const table = await screen.findByRole('group', {
-      name: '表格（可左右捲動）',
+      name: '手冊表格',
     })
     expect(table).toHaveAttribute('tabindex', '0')
     expect(within(table).getAllByRole('columnheader')).toHaveLength(3)
@@ -232,6 +235,113 @@ describe('手機版目錄（SUP-R23、R43）', () => {
       selector: 'summary',
     })
     expect(summary.closest('details')).toHaveAttribute('open')
+  })
+})
+
+describe('試用回饋：目錄狀態與手機表格語意', () => {
+  it('手機目錄資料完整，原生開合、換篇後提示與 aria 一致', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+    await renderAt('/support/manual/basics-overview')
+    const summary = await screen.findByText('章節目錄', {
+      selector: 'summary',
+    })
+    const details = summary.closest('details')!
+    expect(details.querySelectorAll('nav a')).toHaveLength(8)
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+    expect(within(summary).getByText('點選展開')).toBeInTheDocument()
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(
+      within(details).getByRole('link', {
+        name: '挑選報告內容與預覽',
+      }),
+    )
+    await screen.findByRole('heading', {
+      level: 1,
+      name: '挑選報告內容與預覽',
+    })
+    expect(details).toHaveAttribute('open')
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(within(summary).getByText('點選收合')).toBeInTheDocument()
+    details.open = false
+    fireEvent(details, new Event('toggle'))
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('斷點改變會同步目錄，桌機不允許原生事件收合', async () => {
+    let notify = () => {}
+    const media = {
+      matches: false,
+      addEventListener: (_type: string, callback: () => void) => {
+        notify = callback
+      },
+      removeEventListener: vi.fn(),
+    }
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) =>
+        query.includes('60rem')
+          ? media
+          : {
+              matches: false,
+              addEventListener: vi.fn(),
+              removeEventListener: vi.fn(),
+            },
+      ),
+    )
+    await renderAt('/support/manual/basics-overview')
+    const summary = await screen.findByText('章節目錄', {
+      selector: 'summary',
+    })
+    const details = summary.closest('details')!
+    act(() => {
+      media.matches = true
+      notify()
+    })
+    expect(details.open).toBe(true)
+    details.open = false
+    fireEvent(details, new Event('toggle'))
+    expect(details.open).toBe(true)
+    act(() => {
+      media.matches = false
+      notify()
+    })
+    expect(details.open).toBe(false)
+    expect(summary).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('手機欄名副本正確且不重複輔助科技的表頭語意', () => {
+    const { blocks } = parseMarkdown(
+      '| 狀態 | 說明 |\n| --- | --- |\n| 完成 | 可以查看 |',
+    )
+    render(
+      <MemoryRouter>
+        <ManualBlocks blocks={blocks} state={undefined} />
+      </MemoryRouter>,
+    )
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(2)
+    const cells = within(table).getAllByRole('cell')
+    expect(cells[0].querySelector('.manual-table__label')).toHaveTextContent(
+      '狀態',
+    )
+    expect(cells[1].querySelector('.manual-table__label')).toHaveTextContent(
+      '說明',
+    )
+    for (const cell of cells) {
+      expect(cell.querySelector('.manual-table__label')).toHaveAttribute(
+        'aria-hidden',
+        'true',
+      )
+    }
   })
 })
 
@@ -312,7 +422,7 @@ describe('SUP-AC20：搜尋', () => {
       level: 1,
       name: '我忘記密碼了，怎麼辦？',
     })
-    expect(title).toHaveFocus()
+    await waitForFocus(title)
     expect(screen.queryByRole('searchbox')).toBeNull()
     const back = screen.getByRole('link', { name: /回到搜尋結果「密碼」/ })
     expect(back).toHaveAttribute('href', '/support/manual')
@@ -611,13 +721,13 @@ describe('本頁目錄目前段落（SUP-R45）', () => {
     const scroll = vi.fn()
     target.scrollIntoView = scroll
     fireEvent.click(link)
-    expect(target).toHaveFocus()
+    await waitForFocus(target)
     expect(target).toHaveAttribute('tabindex', '-1')
     expect(scroll).toHaveBeenCalledWith({ block: 'start' })
     // 重複點同一錨點也要重新移焦與捲動。
     link.focus()
     fireEvent.click(link)
-    expect(target).toHaveFocus()
+    await waitForFocus(target)
     expect(scroll).toHaveBeenCalledTimes(2)
   })
 })

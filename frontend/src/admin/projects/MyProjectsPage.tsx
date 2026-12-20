@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 // 非系統管理者的專案清單（ADM-R24）：列出我可讀取的參與專案，唯讀
 // 專案不顯示範本套用等修改入口。資料來自既有的 `GET /me/projects`。
 
@@ -91,7 +92,13 @@ export default function MyProjectsPage({
       )}
       {state.kind === 'error' && (
         <div>
-          <p role="alert">{state.message}</p>
+          <Notice
+            variant="error"
+            autoReveal={reloadKey > 0}
+            requestKey={reloadKey}
+          >
+            {state.message}
+          </Notice>
           <button
             onClick={() => {
               setState({ kind: 'loading' })
@@ -136,9 +143,7 @@ export default function MyProjectsPage({
                   <Tag className="project-code">{project.project_code}</Tag>
                   <h2>{project.name}</h2>
                   <p>{project.site_location}</p>
-                  {project.role_names.length > 0 && (
-                    <p>我的角色：{project.role_names.join('、')}</p>
-                  )}
+                  {project.role_name && <p>我的角色：{project.role_name}</p>}
                 </>
               ),
             },
@@ -162,13 +167,16 @@ export default function MyProjectsPage({
                   {project.has_office_access &&
                     project.can_apply_templates && (
                       <Link
-                        className="btn btn-text"
+                        className="btn btn-secondary"
                         to={projectTemplatePath(project.id)}
                       >
                         套用範本
                       </Link>
                     )}
-                  <Link className="btn" to={`/projects/${project.id}`}>
+                  <Link
+                    className="btn btn-secondary"
+                    to={`/projects/${project.id}`}
+                  >
                     開啟專案
                   </Link>
                 </div>

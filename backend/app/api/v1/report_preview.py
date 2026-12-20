@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from app.services.permissions import calculate_effective_access
 from app.services.report_selection import load_source_tree
 
 router = APIRouter(tags=["report-preview"])
+_TAIPEI = ZoneInfo("Asia/Taipei")
 _db = Depends(get_db, scope="function")
 _login = Depends(require_login_access, scope="function")
 
@@ -24,7 +26,7 @@ _login = Depends(require_login_access, scope="function")
 def _authorize_project_preview(
     db: Session, project_id: UUID, user: User
 ) -> None:
-    """RPT-R22：沿用查核結果讀取的專案與模組授權條件。"""
+    """RPT-R22：沿用查核結果讀取的專案固定角色授權條件。"""
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     access = calculate_effective_access(
@@ -34,10 +36,30 @@ def _authorize_project_preview(
         access.is_active
         and project_id in access.project_memberships
         and "inspection_result.read" in access.project_permissions
-        and "inspection.use" in access.module_permissions
     )
     if not allowed:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+
+
+def _date_boundary(value: str | None, *, end: bool) -> datetime | None:
+    """展開台灣日期邊界，同時保留舊 aware timestamp 的瞬間語意。"""
+    if value is None:
+        return None
+    try:
+        if len(value) == 10:
+            parsed_date = date.fromisoformat(value)
+            if parsed_date.isoformat() != value:
+                raise ValueError("日期格式錯誤")
+            local_time = time.max if end else time.min
+            return datetime.combine(
+                parsed_date, local_time, _TAIPEI
+            ).astimezone(UTC)
+        parsed_datetime = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (OverflowError, ValueError) as exc:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+    if parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    return parsed_datetime
 
 
 def _visible_sources(
@@ -103,6 +125,7 @@ def _serialize_item(item: dict) -> dict:
             "id": photo["id"],
             "overview": photo["is_overview"],
             "point_ids": photo["point_ids"],
+            "caption": photo["caption"],
             "thumbnail_url": (
                 f"/api/v1/inspection-tasks/{item['task_id']}/photos/"
                 f"{photo['id']}/image?variant=office&max_edge=320"
@@ -136,8 +159,8 @@ def _serialize_item(item: dict) -> dict:
 @router.get("/projects/{project_id}/report-preview/sources")
 def report_preview_sources(
     project_id: UUID,
-    completed_from: datetime | None = None,
-    completed_to: datetime | None = None,
+    completed_from: str | None = None,
+    completed_to: str | None = None,
     zone_id: UUID | None = None,
     work_item_id: UUID | None = None,
     plan_id: UUID | None = None,
@@ -146,22 +169,19 @@ def report_preview_sources(
 ) -> dict:
     """列出可暫存挑選的項目；此讀取不建立或更新報告資料。"""
     _authorize_project_preview(db, project_id, user)
-    for boundary in (completed_from, completed_to):
-        if boundary is not None and (
-            boundary.tzinfo is None or boundary.utcoffset() is None
-        ):
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    completed_from_utc = _date_boundary(completed_from, end=False)
+    completed_to_utc = _date_boundary(completed_to, end=True)
     if (
-        completed_from is not None
-        and completed_to is not None
-        and completed_from > completed_to
+        completed_from_utc is not None
+        and completed_to_utc is not None
+        and completed_from_utc > completed_to_utc
     ):
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
     tree = load_source_tree(
         db,
         project_id,
-        completed_from=completed_from,
-        completed_to=completed_to,
+        completed_from=completed_from_utc,
+        completed_to=completed_to_utc,
         zone_id=zone_id,
         work_item_id=work_item_id,
         plan_id=plan_id,

@@ -1556,6 +1556,43 @@ describe('TemplatesPage', () => {
     expect(screen.queryByText(/欄位路徑/)).not.toBeInTheDocument()
   })
 
+  it('數值欄後端格式錯誤提供填寫範例並保留已輸入小數', async () => {
+    const fetchMock = templateFetch({
+      items: [],
+      writeError: 422,
+      writeFields: [
+        {
+          path: '/inspection_points/0/numeric_standard/lower_bound',
+          code: 'field.invalid',
+        },
+      ],
+    })
+    render(<TemplatesPage canManage />)
+    await startNewItem()
+    fireEvent.change(screen.getByLabelText(/欄位名稱/), {
+      target: { value: '坡度' },
+    })
+    fireEvent.change(screen.getByLabelText(/單位/), {
+      target: { value: '%' },
+    })
+    fireEvent.change(screen.getByLabelText(/^下限/), {
+      target: { value: '1.0' },
+    })
+    fireEvent.change(screen.getByLabelText(/^上限/), {
+      target: { value: '3.0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    expect(
+      await screen.findByText('請填數字，例如 1.0', {
+        selector: '.field-error',
+      }),
+    ).toBeVisible()
+    expect(screen.getByLabelText(/^下限/)).toHaveValue('1.0')
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'),
+    ).toBe(true)
+  })
+
   it('maps server field errors, opens the affected point, and keeps the draft', async () => {
     const focusedErrorStates: Array<{
       open: boolean
@@ -1618,6 +1655,11 @@ describe('TemplatesPage', () => {
     fireEvent.change(screen.getAllByLabelText(/項次標題/)[1], {
       target: { value: '寬度' },
     })
+    const collapsedCards =
+      document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card')
+    for (const card of collapsedCards) {
+      if (card.open) fireEvent.click(card.querySelector('summary')!)
+    }
     fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
 
     expect(await screen.findAllByText('請填寫此欄位。')).toHaveLength(4)
@@ -1654,6 +1696,102 @@ describe('TemplatesPage', () => {
     expect(
       screen.queryByText(/measurement_fields\/0\/client_id/),
     ).not.toBeInTheDocument()
+  })
+
+  it('編輯範本的 422 展開錯誤項次並聚焦首錯', async () => {
+    const editedItem = structuredClone(sampleItem)
+    const secondPoint = {
+      ...structuredClone(editedItem.inspection_points[0]),
+      id: 'point-2',
+      sequence: 2,
+      title: '第二項次',
+    }
+    secondPoint.measurement_fields = secondPoint.measurement_fields.map(
+      (field, index) => ({ ...field, id: `point-2-field-${index + 1}` }),
+    )
+    secondPoint.numeric_standard = {
+      ...secondPoint.numeric_standard!,
+      measurement_field_id: 'point-2-field-1',
+    }
+    const thirdPoint = {
+      ...structuredClone(editedItem.inspection_points[0]),
+      id: 'point-3',
+      sequence: 3,
+      title: '第三項次',
+    }
+    thirdPoint.measurement_fields = thirdPoint.measurement_fields.map(
+      (field, index) => ({ ...field, id: `point-3-field-${index + 1}` }),
+    )
+    thirdPoint.numeric_standard = {
+      ...thirdPoint.numeric_standard!,
+      measurement_field_id: 'point-3-field-1',
+    }
+    editedItem.inspection_points.push(secondPoint, thirdPoint)
+    const fetchMock = templateFetch({
+      items: [editedItem],
+      writeError: 422,
+      writeFields: [
+        { path: '/inspection_points/0/title', code: 'field.required' },
+        { path: '/inspection_points/2/title', code: 'field.required' },
+      ],
+    })
+    render(<TemplatesPage canManage />)
+    await openSystem()
+    fireEvent.click(screen.getByRole('button', { name: '欄杆尺寸' }))
+    fireEvent.click(screen.getByRole('button', { name: '編輯查核項目' }))
+    const cards = () =>
+      Array.from(
+        document.querySelectorAll<HTMLDetailsElement>('.tpl-point-card'),
+      )
+    for (const card of cards()) {
+      if (card.open) fireEvent.click(card.querySelector('summary')!)
+    }
+    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+      target: { value: '欄杆尺寸新版' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/templates/template-1') &&
+            init?.method === 'PUT',
+        ),
+      ).toBe(true),
+    )
+    fireEvent.click(cards()[2].querySelector('summary')!)
+    expect(cards()[2].open).toBe(false)
+    fireEvent.change(screen.getAllByLabelText(/項次標題/)[0], {
+      target: { value: '修正第一項次' },
+    })
+    expect(cards()[2].open).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: '儲存查核項目' }))
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            String(url).endsWith('/templates/template-1') &&
+            init?.method === 'PUT',
+        ),
+      ).toHaveLength(2),
+    )
+    await waitFor(() => expect(cards()[2].open).toBe(true))
+    await waitFor(() => {
+      expect(cards()[0].open).toBe(true)
+      expect(cards()[2].open).toBe(true)
+    })
+    expect(cards()[1].open).toBe(false)
+    await waitFor(() =>
+      expect(screen.getAllByLabelText(/項次標題/)[0]).toHaveFocus(),
+    )
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/templates/template-1') &&
+          init?.method === 'PUT',
+      ),
+    ).toBe(true)
   })
 
   it('clears a server field error when its point is edited', async () => {

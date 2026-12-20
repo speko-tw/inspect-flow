@@ -4,7 +4,6 @@ import hashlib
 import logging
 from io import BytesIO
 
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models import Company
@@ -14,6 +13,7 @@ from app.models.company import (
     normalize_profile_field,
 )
 from app.services.audit import record_audit_event
+from app.services.companies import lock_company_for_mutation
 from app.services.logo_images import LogoImageError, normalize_logo_image
 from app.services.operator import get_current_operator
 from app.services.storage_guard import guarded
@@ -33,6 +33,7 @@ def update_profile(
     session: Session, company: Company, values: dict[str, str | None]
 ) -> Company:
     """先驗證所有欄位，再更新；清空與省略欄位的語意分開。"""
+    lock_company_for_mutation(session, company)
     clean = {
         name: normalize_profile_field(name, value)
         for name, value in values.items()
@@ -92,17 +93,12 @@ def replace_logo(
     storage: Storage | None = None,
 ) -> Company:
     """新檔與 DB 成功後才清除舊檔；失敗則回滾並清掉未提交新檔。"""
+    lock_company_for_mutation(session, company)
     normalized = normalize_logo(content) if content is not None else None
     storage = storage or company_storage()
     operator = get_current_operator(session)
     # SQLite 先取得寫鎖，再重新讀鍵；PostgreSQL 也以相同列序列化。
     # 先鎖列並讀取最新內容，避免相同檔案重傳覆寫更新者或時間。
-    session.execute(
-        update(Company)
-        .where(Company.id == company.id)
-        .values(updated_by=Company.updated_by)
-    )
-    session.refresh(company)
     old_key, old_digest = company.logo_key, company.logo_digest
     digest = (
         hashlib.sha256(normalized).hexdigest()

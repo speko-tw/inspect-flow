@@ -8,6 +8,7 @@ import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import {
   createProject,
   listCompanyRoles,
+  searchManagerCandidates,
   listMyProjects,
   type MyProject,
   type Project,
@@ -20,7 +21,9 @@ vi.mock('./api', () => ({
   DEFAULT_COMPANY_ROLE: 'contractor',
   hasDuplicateCodeWarning: vi.fn(() => false),
   listCompanyRoles: vi.fn(),
+  searchManagerCandidates: vi.fn(),
   listMyProjects: vi.fn(),
+  personLabel: (person: { username: string }) => person.username,
 }))
 
 const PROJECT: MyProject = {
@@ -31,7 +34,8 @@ const PROJECT: MyProject = {
   site_location: '示範地點',
   planned_start_date: null,
   planned_completion_date: null,
-  role_names: ['現場工程師'],
+  role_id: 'inspector',
+  role_name: '專案查核人員',
   has_office_access: true,
   can_apply_templates: true,
 }
@@ -77,6 +81,17 @@ function renderCreateFlow(canCreateProject: boolean) {
 beforeEach(() => {
   vi.mocked(listMyProjects).mockReset()
   vi.mocked(listCompanyRoles).mockResolvedValue([])
+  vi.mocked(searchManagerCandidates).mockResolvedValue({
+    items: [
+      {
+        id: 'user-1',
+        username: 'demo',
+        name_zh: '示範使用者',
+        company_name: null,
+      },
+    ],
+    hasMore: false,
+  })
   vi.mocked(createProject).mockReset()
 })
 
@@ -98,6 +113,12 @@ describe('我的專案頁', () => {
       'href',
       '/projects/project-1/inspection-items/templates',
     )
+    // #1195：套用範本與開啟專案並排，同為次要（外框）按鈕，不是文字連結。
+    for (const name of ['套用範本', '開啟專案']) {
+      const link = screen.getByRole('link', { name })
+      expect(link).toHaveClass('btn', 'btn-secondary')
+      expect(link).not.toHaveClass('btn-text')
+    }
   })
 
   it('沒有套用能力時不顯示範本入口', async () => {
@@ -318,4 +339,28 @@ describe('我的專案頁', () => {
     expect(open).not.toHaveClass('btn-primary')
     expect(screen.queryByRole('link', { name: '套用範本' })).toBeNull()
   })
+})
+
+it('我的專案初載錯誤不搶焦點，主動重試同文失敗才聚焦', async () => {
+  vi.mocked(listMyProjects).mockRejectedValue(new Error('DEMO offline'))
+  render(
+    <MemoryRouter>
+      <MyProjectsPage />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+  }
+})
+
+it('新增專案選項初載失敗不搶焦點，重試後錯誤聚焦', async () => {
+  vi.mocked(listMyProjects).mockResolvedValue([])
+  vi.mocked(listCompanyRoles).mockRejectedValue(new Error('DEMO offline'))
+  renderCreateFlow(true)
+  fireEvent.click(await screen.findByRole('link', { name: '新增專案' }))
+  expect(await screen.findByRole('alert')).not.toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
 })

@@ -5,15 +5,45 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.services.report_templates import FIELD_CATALOG
 
-_TEXT_PATHS = frozenset(
+# 報告表單可覆寫的文字來源路徑；API 驗證與產製共用同一份目錄，
+# 才不會出現「存得進去、卻不會被採用」的鍵。
+TEXT_PATHS = frozenset(
     field[1]
     for field in FIELD_CATALOG.values()
     if field[2] and field[1] not in {"report.document_number", "company.logo"}
 )
+_TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+def _photo_time(value: Any) -> str | None:
+    """依原時間值格式化照片時間；壞值回退來源文字避免報告中止。"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return _text(value)
+    else:
+        timestamp = value
+    if not isinstance(timestamp, datetime):
+        return _text(value)
+    if timestamp.tzinfo is None:
+        # UTCDateTime 的 naive 相容值固定按 UTC 解讀，不依主機時區漂移。
+        timestamp = timestamp.replace(tzinfo=UTC)
+    return timestamp.astimezone(_TAIPEI).strftime("%Y/%m/%d %H:%M")
+
+
+def format_date(value: Any) -> str:
+    """以報告時區呈現來源日期，不輸出資料庫的原始 ISO 時間。"""
+    rendered = _photo_time(value)
+    return rendered[:10] if rendered else ""
 
 
 @dataclass(frozen=True)
@@ -114,7 +144,14 @@ def _outcome(result: Mapping[str, Any]) -> str:
         str(result.get("outcome", "")), str(result.get("outcome", ""))
     )
     if result.get("severity"):
-        value += f"（嚴重度：{result['severity']}）"
+        severity = str(result["severity"])
+        # 報告沿用畫面用語，未知代碼仍保留來源值供辨識。
+        severity_label = {
+            "MINOR": "輕微",
+            "MODERATE": "一般",
+            "SEVERE": "嚴重",
+        }.get(severity, severity)
+        value += f"（嚴重度：{severity_label}）"
     if result.get("na_reason"):
         value += f"：{result['na_reason']}"
     return value
@@ -149,6 +186,10 @@ def _standard(point: Mapping[str, Any]) -> str:
     else:
         symbol = {"<=": "≤", ">=": "≥", "=": "="}.get(condition, "")
         value = f"{symbol} {numeric.get('value', '')}".strip()
+        # 「＝ 標準值 ± 誤差」的誤差存在 tolerance；與畫面格式一致，不得印丟。
+        tolerance = numeric.get("tolerance")
+        if tolerance not in (None, ""):
+            value = f"{value} ± {tolerance}"
     return f"{value} {unit}".strip()
 
 
@@ -166,7 +207,7 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
     fields = model.get("report", {}).get("text_fields", {})
     for prefix in ("header", "form", "cover", "application"):
         key = f"{prefix}.{path}"
-        if key in fields and path in _TEXT_PATHS:
+        if key in fields and path in TEXT_PATHS:
             return _text(fields[key])
     if path.startswith("company."):
         role = path.split(".", 1)[1]
@@ -179,19 +220,34 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         "project.business_number": read_path(model, "project.project_code"),
         "project.location": read_path(model, "project.site_location"),
         "inspection_item.section": item.get("title"),
-        "inspection_item.location": item.get("location_text"),
+        "inspection_item.task_name": item.get("task_name"),
+        "inspection_item.inspector": item.get("actual_inspector"),
+        "inspection_item.location": _join_nonempty(
+            item.get("zone_name"), item.get("location_text")
+        ),
         "inspection_item.date": item.get("completed_at"),
         "inspection_result.item_number": point.get("sequence"),
+        "inspection_result.title": point.get("title"),
+        "inspection_result.instruction": point.get("instruction"),
         "inspection_result.standard": _standard(point),
         "inspection_result.actual_condition": _measurements(point, result),
         "inspection_result.result": _outcome(result),
         "inspection_result.note": result.get("comment"),
+        "inspection_result.photo_numbers": _photo_numbers(
+            context, point.get("id")
+        ),
         "evidence.number": context.photo_number if photo else None,
         "evidence.note": photo.get("caption"),
-        "evidence.created_at": photo.get(
-            "created_at", item.get("completed_at")
+        "evidence.created_at": _photo_time(
+            photo.get("captured_at") or photo.get("uploaded_at")
         ),
-        "evidence.location": item.get("location_text"),
+        "evidence.time_label": (
+            "拍攝時間" if photo.get("captured_at") else "上傳時間"
+        ),
+        "evidence.points": _photo_points(item, photo),
+        "evidence.location": _join_nonempty(
+            item.get("zone_name"), item.get("location_text")
+        ),
     }
     if path.startswith(
         ("inspection_item.", "inspection_result.", "evidence.")
@@ -216,3 +272,40 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
             )
         )
     return _text(value)
+
+
+def _join_nonempty(*values: Any) -> str:
+    return "、".join(str(value) for value in values if value)
+
+
+def _photo_number_map(model: Mapping[str, Any]) -> dict[str, int]:
+    contexts = photo_contexts(RenderContext(model))
+    return {
+        str(context.photo["id"]): context.photo_number
+        for context in contexts
+        if context.photo is not None
+    }
+
+
+def _photo_numbers(context: RenderContext, point_id: Any) -> str:
+    if point_id is None:
+        return ""
+    numbers = _photo_number_map(context.model)
+    item = context.item or {}
+    result = []
+    for photo in item.get("photos", []):
+        if str(point_id) in photo.get("point_ids", []):
+            number = numbers.get(str(photo["id"]))
+            if number is not None:
+                result.append(str(number))
+    return "、".join(result)
+
+
+def _photo_points(item: Mapping[str, Any], photo: Mapping[str, Any]) -> str:
+    point_ids = set(photo.get("point_ids", []))
+    points = [
+        str(point.get("sequence", ""))
+        for point in item.get("points", [])
+        if str(point.get("id")) in point_ids
+    ]
+    return "、".join(points) if points else "總覽"

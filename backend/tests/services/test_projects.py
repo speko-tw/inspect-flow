@@ -7,10 +7,10 @@ import pytest
 from app.services.projects import (
     InvalidProjectFieldError,
     ProjectUnchangedError,
-    create_project,
     find_projects_by_code,
     update_project,
 )
+from tests.fixed_roles import create_project
 
 
 def test_create_and_update_project_fill_operator_and_optional_dates(

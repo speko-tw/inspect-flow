@@ -32,16 +32,12 @@ from app.models import (
     InspectionTask,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectNumericStandard,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotNumericStandard,
     TaskSnapshotPoint,
     User,
-    UserModulePermission,
 )
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
@@ -154,8 +150,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
         )
     ]
 
-    # The member has inspect access in the current project. Adding a role
-    # without inspect access must preserve the union of its project roles.
+    # 成員在目前專案是查核人員。
     url = "/api/v1/field/inspection-tasks"
     params = {"assigned_to_me": "false", "limit": 2}
     small_selects, small_items = select_count(field, url, **params)
@@ -163,36 +158,19 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
     visible_before_role = _field_task_ids(field, prefix, params)
     assert visible_before_role == expected
 
-    no_inspect_role = Role(
-        name="PostgreSQL planning-only role",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="inspection_plan.read")],
-    )
-    db_session.add(no_inspect_role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == world["field_user"].id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(
-        ProjectMemberRole(role_id=no_inspect_role.id)
-    )
-    db_session.commit()
-
-    visible_after_role = _field_task_ids(field, prefix, params)
-    assert len(visible_after_role) == 5
-    assert visible_after_role == visible_before_role
-
+    # 另一個專案只有查閱角色（沒有 inspect）：它的任務不出現在現場清單。
     hidden_project = _create_permission_test_project(
         world,
         db_session,
         project_code="PG-FIELD-NO-INSPECT",
-        role_id=no_inspect_role.id,
+        role_id="viewer",
     )
+    visible_after_role = _field_task_ids(field, prefix, params)
+    assert len(visible_after_role) == 5
+    assert visible_after_role == visible_before_role
+    assert hidden_project["task_id"] not in {
+        str(task_id) for task_id in visible_after_role
+    }
     large_selects, large_items = select_count(field, url, **params)
     assert (large_selects, large_items) == (small_selects, small_items)
 
@@ -377,21 +355,7 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
 ):
     world = _planning_world(db_session, make_client)
     project_id = world["project"].id
-    inspect_role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
-    )
-    assert inspect_role is not None
     url = f"/api/v1/projects/{project_id}/inspection-task-assignees"
-    assign_role = Role(
-        name="PostgreSQL task assigner",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[
-            RolePermission(code="inspection_task.assign"),
-        ],
-    )
-    db_session.add(assign_role)
-    db_session.flush()
     member = db_session.scalar(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id,
@@ -399,7 +363,8 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
         )
     )
     assert member is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=assign_role.id))
+    # 指派人選清單限專案工程師以上（inspection_task.assign）。
+    member.role = "engineer"
     db_session.commit()
     small_selects, small_items = select_count(world["field"], url, limit=2)
     assert small_items == 2
@@ -423,7 +388,7 @@ def test_assignee_candidates_union_and_created_at_id_cursor(
             user_id=user.id,
             created_by=world["admin_user"].id,
             updated_by=world["admin_user"].id,
-            role_assignments=[ProjectMemberRole(role_id=inspect_role.id)],
+            role="inspector",
         )
         db_session.add(candidate_member)
         expected_ids.add(user.id)
@@ -475,13 +440,7 @@ def create_candidate(
     )
     db_session.add(user)
     db_session.flush()
-    db_session.add(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
+    pass
     db_session.add(
         Company(
             id=company_id,
@@ -697,6 +656,27 @@ def test_dashboard_workload_union_all_on_database(db_session, make_client):
     assert rows[str(world["field_reader_user"].id)]["completed_by_count"] == 1
 
 
+def _company_prelock_seen(
+    company_id: str, writes: list[tuple[str, dict[str, object]]]
+) -> bool:
+    """只接受指定公司的唯一中性 PK 寫入作為首個 row lock。"""
+    expected = (
+        "update companies set updated_by=companies.updated_by, "
+        "updated_at=companies.updated_at "
+        "where companies.id = %(id_1)s::uuid"
+    )
+    for statement, params in writes:
+        key = params.get("id_1", params.get("companies_id"))
+        if key is None:
+            return False
+        if str(key) != company_id:
+            continue
+        return " ".join(statement.split()) == expected and set(params) == {
+            "id_1"
+        }
+    return False
+
+
 def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     """ADM-R13、#712：三個批次入口在 PostgreSQL 實際鎖列且提交整批。"""
     from sqlalchemy import event
@@ -710,14 +690,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
         create_root_user_with_company(db_session, f"BATCHPG{index}")
         for index in range(2)
     ]
-    role = Role(
-        name="資料庫批次角色",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="project.read")],
-    )
-    db_session.add(role)
-    db_session.flush()
+    role_key = "inspector"
     db_session.add_all(
         [
             ProjectMember(
@@ -725,7 +698,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
                 user_id=user.id,
                 created_by=admin.id,
                 updated_by=admin.id,
-                role_assignments=[ProjectMemberRole(role_id=role.id)],
+                role="viewer",
             )
             for user in users
         ]
@@ -733,11 +706,16 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     db_session.commit()
     user_ids = [str(user.id) for user in users]
     company_ids = [str(user.company_id) for user in users]
-    project_id, role_id = str(project.id), str(role.id)
+    project_id, role_id = str(project.id), role_key
     statements = []
+    company_writes = []
 
     def capture(_conn, _cursor, statement, _params, _ctx, _many):
         statements.append(statement.lower())
+        if _conn.dialect.name == "postgresql" and statement.lower().startswith(
+            "update companies"
+        ):
+            company_writes.append((statement.lower(), dict(_params)))
 
     engine = db_session.get_bind()
     event.listen(Engine, "before_cursor_execute", capture)
@@ -746,7 +724,7 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
             f"/api/v1/projects/{project_id}/members:batch-roles",
             json={
                 "items": [
-                    {"user_id": user_id, "role_ids": [role_id]}
+                    {"user_id": user_id, "role_id": role_id}
                     for user_id in user_ids
                 ]
             },
@@ -773,10 +751,79 @@ def test_batch_status_and_role_lock_paths_on_database(db_session, make_client):
     assert all(not row["is_active"] for row in accounts.json()["items"])
     assert all(not row["is_active"] for row in companies.json()["items"])
     if engine.dialect.name == "postgresql":
-        for table in ("users", "companies", "project_members"):
+        for table in ("users", "project_members"):
             assert any(
                 f"from {table}" in sql and "for update" in sql
                 for sql in statements
             ), table
+        for company_id in company_ids:
+            assert _company_prelock_seen(company_id, company_writes), (
+                company_id
+            )
     db_session.expire_all()
     assert all(not user.is_active for user in users)
+
+
+def test_company_mutation_lock_blocks_competing_writer(
+    db_session: Session,
+    engine: Engine,
+    request: pytest.FixtureRequest,
+):
+    """用 PostgreSQL 真實阻塞確認公司 mutation lock 有效。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from sqlalchemy import text
+
+    if request.config.getoption("--db-backend") != "postgresql":
+        pytest.skip("requires PostgreSQL row-lock observation")
+
+    from app.services.companies import lock_company_for_mutation
+    from tests.db.conftest import create_root_user_with_company
+
+    actor = create_root_user_with_company(db_session, "PGLOCKPROBE")
+    company_id = actor.company_id
+    db_session.commit()
+    ready = Event()
+    worker_pid: list[int] = []
+
+    def competing_writer() -> None:
+        with Session(engine) as other:
+            other.execute(text("set local lock_timeout='5s'"))
+            other.execute(text("set local statement_timeout='8s'"))
+            company = other.get(Company, company_id)
+            assert company is not None
+            worker_pid.append(other.scalar(text("select pg_backend_pid()")))
+            ready.set()
+            lock_company_for_mutation(other, company)
+            other.rollback()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(engine) as first:
+            company = first.get(Company, company_id)
+            assert company is not None
+            pid = first.scalar(text("select pg_backend_pid()"))
+            lock_company_for_mutation(first, company)
+            future = pool.submit(competing_writer)
+            try:
+                assert ready.wait(3)
+                deadline = monotonic() + 2
+                blocked = False
+                while monotonic() < deadline:
+                    with engine.connect() as observer:
+                        blockers = observer.execute(
+                            text("select pg_blocking_pids(:pid)"),
+                            {"pid": worker_pid[0]},
+                        ).scalar_one()
+                    if pid in blockers:
+                        blocked = True
+                        break
+                    if future.done():
+                        break
+                    sleep(0.02)
+                assert blocked
+                assert not future.done()
+            finally:
+                first.rollback()
+            future.result(timeout=3)

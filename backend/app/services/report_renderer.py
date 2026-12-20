@@ -18,6 +18,7 @@ def render_report(
     *,
     photo_bytes: Mapping[str, bytes],
     template_docx: bytes,
+    builtin_template: bool = False,
 ) -> bytes:
     """以固定 View Model、sha256 定址照片及內建樣板產出預覽 DOCX。"""
     try:
@@ -32,6 +33,7 @@ def render_report(
             view_model,
             photo_bytes=photo_bytes,
             template_docx=template_docx,
+            builtin_template=builtin_template,
             preview=True,
         )
     except ReportRenderError as exc:

@@ -16,7 +16,6 @@ from app.models import (
 )
 from app.permission_codes import (
     PermissionCode,
-    permission_code_module,
     permission_code_scope,
 )
 from app.services.inspection_planning import (
@@ -87,7 +86,7 @@ def get_project_workflow_summary(
     access = calculate_effective_access(
         session, user_id=operator.id, project_id=project_id
     )
-    # IP-R30 回傳的碼供前端判斷入口，須反映模組可使用總開關。
+    # IP-R30 回傳的碼供前端判斷入口，來自固定角色（Admin 為全部）。
     permissions = (
         frozenset(
             code.value
@@ -95,14 +94,7 @@ def get_project_workflow_summary(
             if permission_code_scope(code.value) == "project"
         )
         if access.is_admin
-        else frozenset(
-            code
-            for code in access.project_permissions
-            if (
-                (module := permission_code_module(code)) is not None
-                and f"{module}.use" in access.module_permissions
-            )
-        )
+        else access.project_permissions
     )
     readable_permissions = {
         "project.read",
@@ -112,16 +104,7 @@ def get_project_workflow_summary(
         "inspection_task.inspect",
     }
 
-    def can_read_project_code(code: str) -> bool:
-        module = permission_code_module(code)
-        return (
-            code in permissions
-            and f"{module}.use" in access.module_permissions
-        )
-
-    if not access.is_admin and not any(
-        can_read_project_code(code) for code in readable_permissions
-    ):
+    if not access.is_admin and not readable_permissions & permissions:
         raise PlanningError("authorization.forbidden")
 
     project = session.get(Project, project_id)
@@ -164,12 +147,9 @@ def get_project_workflow_summary(
         "COMPLETED": 0,
         "CANCELLED": 0,
     }
-    task_counts_visible = access.is_admin or (
-        "inspection.use" in access.module_permissions
-        and bool(
-            {"inspection_task.read", "inspection_task.inspect"}.intersection(
-                permissions
-            )
+    task_counts_visible = access.is_admin or bool(
+        {"inspection_task.read", "inspection_task.inspect"}.intersection(
+            permissions
         )
     )
     pending_reinspection_count = 0
@@ -276,15 +256,9 @@ def get_project_workflow_summary(
             "company_role": project.company_role,
         },
         "viewer_permission_codes": sorted(permissions),
-        # TPL-R09：與套用端點共用有效模組及專案權限來源。
+        # TPL-R09：與套用端點共用固定角色權限來源（工程師以上）。
         "can_apply_templates": (
-            access.is_admin
-            or (
-                "template.use" in access.module_permissions
-                and "inspection.use" in access.module_permissions
-                and "project_inspection_item.edit"
-                in access.project_permissions
-            )
+            access.is_admin or "template.apply" in access.project_permissions
         ),
         "member_count": member_count,
         "inspection_item_count": item_count,

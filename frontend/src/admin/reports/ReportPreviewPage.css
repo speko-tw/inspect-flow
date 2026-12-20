@@ -311,3 +311,33 @@
   display: block;
   color: var(--color-text-secondary);
 }
+
+/* Safari 可能替空 date 顯示今天；不變更值，只覆蓋未編輯的空白外觀。 */
+.report-preview-date {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.report-preview-date input {
+  width: 100%;
+}
+.report-preview-date > span {
+  position: absolute;
+  inset-inline-start: 0.75rem;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--color-text-secondary);
+}
+.report-preview-date[data-empty='true'] input:not(:focus) {
+  color: transparent;
+}
+.report-preview-date[data-empty='true']
+  input:not(:focus)::-webkit-datetime-edit,
+.report-preview-date[data-empty='true']
+  input:not(:focus)::-webkit-date-and-time-value {
+  color: transparent;
+}
+.report-preview-date input:focus + span {
+  display: none;
+}

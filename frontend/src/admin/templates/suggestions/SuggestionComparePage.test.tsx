@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -6,7 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../../auth/useCurrentUser'
@@ -53,7 +54,10 @@ function threeVersions(): SuggestionRevision[] {
   return [first, second, third]
 }
 
-function renderCompare(revisions: SuggestionRevision[]) {
+function renderCompare(
+  revisions: SuggestionRevision[],
+  withNavigation = false,
+) {
   vi.mocked(getSuggestion).mockResolvedValue(
     makeDetail({ current_revision: revisions.at(-1)! }),
   )
@@ -71,6 +75,11 @@ function renderCompare(revisions: SuggestionRevision[]) {
       <MemoryRouter
         initialEntries={[`/templates/suggestions/${IDS.suggestion}/compare`]}
       >
+        {withNavigation && (
+          <Link to="/templates/suggestions/suggestion-b/compare">
+            另一件建議
+          </Link>
+        )}
         <Routes>
           <Route
             element={<SuggestionComparePage />}
@@ -246,6 +255,99 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
     })
     expect(await screen.findByRole('alert')).toHaveTextContent('操作失敗')
   })
+
+  it.each(['read', 'compare'] as const)(
+    'A 手動選版失敗後導覽 B，B 自動 %s 失敗不捲動或移焦',
+    async (failure) => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        'scrollIntoView',
+      )
+      const scroll = vi.fn()
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: scroll,
+      })
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      try {
+        renderCompare(threeVersions(), true)
+        await screen.findByText('刪除')
+        vi.mocked(compareRevisions).mockRejectedValueOnce(new HttpError(422))
+        fireEvent.change(screen.getByLabelText('相鄰版本'), {
+          target: { value: '2' },
+        })
+        const manualError = await screen.findByRole('alert')
+        await waitFor(() => expect(manualError).toHaveFocus())
+        expect(scroll.mock.contexts).toContain(manualError)
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+
+        const versions = threeVersions().map((revision) => ({
+          ...revision,
+          id: `b-${revision.id}`,
+        }))
+        let rejectBackground!: (reason: unknown) => void
+        const background = new Promise<never>((_, reject) => {
+          rejectBackground = reject
+        })
+        vi.mocked(listRevisions).mockResolvedValueOnce(versions)
+        if (failure === 'read') {
+          vi.mocked(getSuggestion).mockReturnValueOnce(background)
+        } else {
+          vi.mocked(getSuggestion).mockResolvedValueOnce(
+            makeDetail({
+              id: 'suggestion-b',
+              current_revision: versions.at(-1)!,
+            }),
+          )
+          vi.mocked(compareRevisions).mockReturnValue(background)
+        }
+        const navigation = screen.getByRole('link', { name: '另一件建議' })
+        navigation.focus()
+        scroll.mockClear()
+        focus.mockClear()
+        fireEvent.click(navigation)
+        await waitFor(() =>
+          expect(getSuggestion).toHaveBeenLastCalledWith(
+            'suggestion-b',
+            expect.any(Promise),
+          ),
+        )
+        if (failure === 'compare') {
+          await waitFor(() =>
+            expect(compareRevisions).toHaveBeenLastCalledWith(
+              'suggestion-b',
+              'b-rev-2',
+              'b-rev-3',
+            ),
+          )
+        }
+        await act(async () => {
+          rejectBackground(new HttpError(500))
+          await Promise.resolve()
+        })
+        expect(await screen.findByRole('alert')).toBeVisible()
+        expect(navigation).toHaveFocus()
+        expect(scroll).not.toHaveBeenCalled()
+        expect(focus).not.toHaveBeenCalled()
+        expect(vi.mocked(compareRevisions).mock.calls).not.toContainEqual([
+          'suggestion-b',
+          'rev-1',
+          'rev-2',
+        ])
+      } finally {
+        focus.mockRestore()
+        if (descriptor) {
+          Object.defineProperty(
+            HTMLElement.prototype,
+            'scrollIntoView',
+            descriptor,
+          )
+        } else {
+          Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+        }
+      }
+    },
+  )
 
   it('沒有範本管理權限時顯示無權限頁，不洩漏內容', async () => {
     vi.mocked(getSuggestion).mockRejectedValue(

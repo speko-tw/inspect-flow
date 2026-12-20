@@ -606,7 +606,6 @@ describe('首次設定第 3 步完成畫面的臨時密碼（#284 第 7 項）',
     fireEvent.change(screen.getByLabelText(/^中文姓名/), {
       target: { value: '鄧安娜' },
     })
-    fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
     fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     await screen.findByLabelText('臨時密碼')
@@ -642,7 +641,6 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     fireEvent.change(screen.getByLabelText(/^中文姓名/), {
       target: { value: '鄧安娜' },
     })
-    fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
     fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByLabelText('臨時密碼')).toHaveTextContent(
@@ -719,7 +717,6 @@ describe('首次設定：設定密碼後新增第一個使用者（AUT-AC65）',
     fireEvent.change(screen.getByLabelText(/^中文姓名/), {
       target: { value: '鄧安娜' },
     })
-    fireEvent.click(screen.getByRole('radio', { name: '內部帳號' }))
     fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

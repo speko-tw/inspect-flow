@@ -31,10 +31,12 @@ from app.models import (
 from app.services import report_generation as generation
 from app.services import report_generation_limits as limits
 from app.services.report_pdf import PdfConversionError
+from app.services.report_selection import save_report_selections
 from app.services.report_state import create_draft, start_preview
 from app.services.report_templates import (
     activate_template_version,
     create_template_version,
+    read_global_template_docx,
 )
 from app.storage import LocalStorage
 from tests.db.conftest import create_root_user_with_company
@@ -85,6 +87,18 @@ def _selections(world, *, include_photo: bool = False) -> list[dict]:
     return selections
 
 
+def _preview_pdf(_docx: bytes, *, preview: bool) -> bytes:
+    """驗證產生流程使用預覽模式並回傳測試 PDF。"""
+    assert preview is True
+    return b"%PDF-1.7\nsynthetic\n%%EOF"
+
+
+def _project_template_pdf(_docx: bytes, *, preview: bool) -> bytes:
+    """保留專案範本測試原本的 PDF 內容。"""
+    assert preview is True
+    return b"%PDF-1.7\nproject-template\n%%EOF"
+
+
 def _install_output_stubs(monkeypatch) -> None:
     """只驗證 T2 orchestration；不代表 T6 renderer 整合通過。"""
     monkeypatch.setattr(
@@ -95,8 +109,132 @@ def _install_output_stubs(monkeypatch) -> None:
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        _preview_pdf,
     )
+
+
+def test_project_template_docx_is_read_from_its_project_scope(
+    db_session, make_client, monkeypatch, tmp_path: Path
+):
+    """RPT-R02：同專案啟用樣板可產製，外專案與停用版本仍拒絕。"""
+    storage_root = tmp_path / "storage"
+    monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(storage_root))
+    user = create_root_user_with_company(db_session, "R2PROJTEMPLATE")
+    user.is_admin = True
+    db_session.flush()
+    world = _world(db_session, user)
+    content = (
+        Path(__file__).parents[2]
+        / "tests"
+        / "fixtures"
+        / "report_templates"
+        / "demo.docx"
+    ).read_bytes()
+    storage = LocalStorage(storage_root)
+    template = ReportTemplate(
+        project_id=world["project"].id,
+        name="DEMO same-project template",
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(template)
+    db_session.flush()
+    template_key = storage.save(BytesIO(content))
+    version = ReportTemplateVersion(
+        template_id=template.id,
+        version=1,
+        docx_storage_key=str(template_key),
+        mapping_json={},
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(version)
+    db_session.flush()
+    template.active_version_id = version.id
+    report = create_draft(
+        db_session,
+        project_id=world["project"].id,
+        template_version_id=version.id,
+        actor_id=user.id,
+    )
+    save_report_selections(
+        db_session,
+        report.id,
+        user.id,
+        _selections(world),
+    )
+    db_session.commit()
+    client = _make_client(make_client, db_session, user)
+    url = (
+        f"/api/v1/projects/{world['project'].id}/reports/{report.id}:generate"
+    )
+
+    template.active_version_id = None
+    db_session.commit()
+    disabled = client.post(url)
+    assert disabled.status_code == 422
+    assert disabled.json()["error"]["fields"] == [
+        {"path": "/report_id", "code": "TEMPLATE_NOT_ACTIVE"}
+    ]
+
+    other_project = Project(
+        project_code="R2FOREIGNTEMPLATE",
+        name="DEMO foreign project",
+        client_name="DEMO client",
+        site_location="DEMO site",
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(other_project)
+    db_session.flush()
+    foreign_template = ReportTemplate(
+        project_id=other_project.id,
+        name="DEMO foreign template",
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(foreign_template)
+    db_session.flush()
+    foreign_version = ReportTemplateVersion(
+        template_id=foreign_template.id,
+        version=1,
+        docx_storage_key=str(uuid4()),
+        mapping_json={},
+        created_by=user.id,
+        updated_by=user.id,
+    )
+    db_session.add(foreign_version)
+    db_session.flush()
+    foreign_template.active_version_id = foreign_version.id
+    template.active_version_id = version.id
+    report.template_version_id = foreign_version.id
+    db_session.commit()
+    cross_project = client.post(url)
+    assert cross_project.status_code == 422
+    assert cross_project.json()["error"]["fields"] == [
+        {"path": "/report_id", "code": "TEMPLATE_NOT_ACTIVE"}
+    ]
+
+    report.template_version_id = version.id
+    db_session.commit()
+    used_templates: list[bytes] = []
+    monkeypatch.setattr(
+        generation,
+        "render_report",
+        lambda _view_model, *, template_docx, **_kwargs: (
+            used_templates.append(template_docx) or b"project-template-docx"
+        ),
+    )
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        _project_template_pdf,
+    )
+
+    generated = client.post(url)
+    assert generated.status_code == 200, generated.text
+    assert used_templates == [content]
+    assert generated.json()["status"] == "PENDING_ISSUE"
 
 
 def test_builtin_demo_template_is_generated_with_stable_semantics():
@@ -133,7 +271,7 @@ def test_builtin_demo_template_is_generated_with_stable_semantics():
         assert not any(name.startswith("word/media/") for name in names)
 
 
-def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
+def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     db_session, make_client, monkeypatch, tmp_path: Path
 ):
     storage_root = tmp_path / "storage"
@@ -143,7 +281,11 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
     db_session.flush()
     world = _world(db_session, user)
     storage = LocalStorage(storage_root)
-    legacy_content = generation.build_mvp_template()
+    legacy_document = Document(BytesIO(generation.build_mvp_template()))
+    legacy_document.core_properties.identifier = "inspectflow:report-mvp:v1"
+    legacy_content_buffer = BytesIO()
+    legacy_document.save(legacy_content_buffer)
+    legacy_content = legacy_content_buffer.getvalue()
     template, legacy_version = create_template_version(
         db_session,
         storage,
@@ -157,12 +299,20 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
         version_id=legacy_version.id,
         actor_id=user.id,
     )
+    world["report"].template_version_id = legacy_version.id
+    old_bytes = read_global_template_docx(
+        db_session,
+        storage,
+        template_id=template.id,
+        version_id=legacy_version.id,
+    )
+    old_sha256 = sha256(old_bytes).hexdigest()
     db_session.commit()
     client = _make_client(make_client, db_session, user)
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        _preview_pdf,
     )
 
     response = client.post(
@@ -172,8 +322,62 @@ def test_builtin_template_reuses_legacy_zip_with_generated_content_identity(
 
     assert response.status_code == 201, response.text
     report = db_session.get(Report, UUID(response.json()["report_id"]))
-    assert report.template_version_id == legacy_version.id
+    assert report.preview_docx_storage_key is not None
+    with storage.open(UUID(report.preview_docx_storage_key)) as stream:
+        rendered_docx = stream.read()
+    rendered_document = Document(BytesIO(rendered_docx))
+    assert any(
+        paragraph.text == "自主檢查表"
+        for paragraph in rendered_document.paragraphs
+    )
+    assert any(
+        table.rows[0].cells[0].text == "項次"
+        for table in rendered_document.tables
+    )
+    preview_header = rendered_document.sections[0].header.tables[0].cell(0, 1)
+    assert "（預覽）" in preview_header.text
+    assert "／PREVIEW" not in preview_header.text
+    assert report.template_version_id != legacy_version.id
+    assert world["report"].template_version_id == legacy_version.id
     assert template.active_version_id == legacy_version.id
+    upgraded = db_session.get(
+        ReportTemplateVersion, report.template_version_id
+    )
+    assert upgraded is not None and upgraded.id != legacy_version.id
+    upgraded_template = db_session.get(ReportTemplate, upgraded.template_id)
+    assert upgraded_template is not None
+    assert upgraded_template.active_version_id == upgraded.id
+    assert db_session.get(ReportTemplateVersion, legacy_version.id) is not None
+    assert (
+        sha256(
+            read_global_template_docx(
+                db_session,
+                storage,
+                template_id=template.id,
+                version_id=legacy_version.id,
+            )
+        ).hexdigest()
+        == old_sha256
+    )
+    template_count = len(
+        db_session.scalars(
+            select(ReportTemplate).where(
+                ReportTemplate.name.like("InspectFlow R2 demonstration%")
+            )
+        ).all()
+    )
+    repeated = generation._demo_template(db_session, storage, user.id)
+    assert repeated.id == upgraded.id
+    assert (
+        len(
+            db_session.scalars(
+                select(ReportTemplate).where(
+                    ReportTemplate.name.like("InspectFlow R2 demonstration%")
+                )
+            ).all()
+        )
+        == template_count
+    )
     assert (
         db_session.scalar(
             select(ReportTemplate.id).where(
@@ -384,7 +588,7 @@ def test_builtin_template_identity_survives_name_collision_and_active_change(
     monkeypatch.setattr(
         generation,
         "convert_docx_to_pdf",
-        lambda docx: b"%PDF-1.7\nsynthetic\n%%EOF",
+        _preview_pdf,
     )
     url = f"/api/v1/projects/{world['project'].id}/reports:generate"
     body = {"selections": _selections(world)}
@@ -562,11 +766,19 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     db_session.commit()
     client = _make_client(make_client, db_session, user)
     converted: list[bytes] = []
+    builtin_modes: list[bool] = []
+    render = generation.render_report
 
-    def convert(docx: bytes) -> bytes:
+    def render_selected_template(view_model, **kwargs):
+        builtin_modes.append(kwargs["builtin_template"])
+        return render(view_model, **kwargs)
+
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         converted.append(docx)
         return b"%PDF-1.7\nsynthetic\n%%EOF"
 
+    monkeypatch.setattr(generation, "render_report", render_selected_template)
     monkeypatch.setattr(generation, "convert_docx_to_pdf", convert)
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
@@ -574,6 +786,7 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
     )
 
     assert response.status_code == 201, response.text
+    assert builtin_modes == [True]
     data = response.json()
     docx_response = client.get(data["downloads"]["docx"])
     pdf_response = client.get(data["downloads"]["pdf"])
@@ -634,7 +847,8 @@ def test_pdf_conversion_failure_commits_failed_attempt_and_audit(
     db_session.commit()
     client = _make_client(make_client, db_session, user)
 
-    def fail_conversion(docx: bytes) -> bytes:
+    def fail_conversion(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         raise PdfConversionError("conversion")
 
     monkeypatch.setattr(
@@ -1218,7 +1432,8 @@ def test_other_writes_succeed_while_generation_converts_pdf(
     )
     seen: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         # 例外要吞下並記錄；直接 assert 會被產製流程當成失敗而掩蓋原因。
         try:
             with Session(observer) as other:
@@ -1296,7 +1511,11 @@ def test_unexpected_renderer_error_records_failed_attempt_and_audit(
         raise ValueError("private-source-text")
 
     monkeypatch.setattr(generation, "render_report", explode)
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        _preview_pdf,
+    )
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
         json={"selections": _selections(world)},
@@ -1342,7 +1561,11 @@ def test_xml_illegal_characters_in_source_text_are_stripped(
     world["result"].comment = "前段\x0b後段\x0c結尾"
     db_session.commit()
     client = _make_client(make_client, db_session, user)
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        _preview_pdf,
+    )
 
     response = client.post(
         f"/api/v1/projects/{world['project'].id}/reports:generate",
@@ -1429,7 +1652,8 @@ def test_generation_limits_reject_with_429_and_release_slots(
     body = {"selections": _selections(world)}
     blocked: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         try:
             blocked["user"] = same_user.post(url, json=body)
             blocked["server"] = other_user.post(url, json=body)
@@ -1465,16 +1689,25 @@ def test_generation_limits_reject_with_429_and_release_slots(
         == 2
     )
     # 名額已歸還：成功後同一使用者可再產製一次。
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        _preview_pdf,
+    )
     assert client.post(url, json=body).status_code == 201
 
     # 失敗路徑同樣歸還名額。
-    def boom(docx: bytes) -> bytes:
+    def boom(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         raise PdfConversionError("conversion")
 
     monkeypatch.setattr(generation, "convert_docx_to_pdf", boom)
     assert client.post(url, json=body).status_code == 503
-    monkeypatch.setattr(generation, "convert_docx_to_pdf", lambda d: _PDF)
+    monkeypatch.setattr(
+        generation,
+        "convert_docx_to_pdf",
+        _preview_pdf,
+    )
     assert client.post(url, json=body).status_code == 201
 
 
@@ -1687,7 +1920,8 @@ def test_source_change_during_conversion_rejects_stale_output(
     result_id = world["result"].id
     changed: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         try:
             with Session(observer) as other:
                 row = other.get(result_type, result_id)
@@ -1755,7 +1989,8 @@ def test_late_worker_cannot_overwrite_recovered_attempt(
     )
     seen: dict[str, Any] = {}
 
-    def convert(docx: bytes) -> bytes:
+    def convert(docx: bytes, *, preview: bool) -> bytes:
+        assert preview is True
         # worker 已載入並開始轉檔；此時 lease 到期，另一個請求讀預覽而回收。
         try:
             with Session(observer) as other:

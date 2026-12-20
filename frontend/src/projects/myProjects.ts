@@ -10,7 +10,9 @@ export interface MyProject {
   site_location: string
   planned_start_date: string | null
   planned_completion_date: string | null
-  role_names: string[]
+  /** 本人在這個專案的唯一固定角色鍵（DOM-R19）；舊資料尚無角色時為空。 */
+  role_id: string | null
+  role_name: string | null
   /** 我在這個專案有內業權限碼；唯讀專案此值為 false。 */
   has_office_access: boolean
   can_apply_templates: boolean

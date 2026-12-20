@@ -1,0 +1,332 @@
+.point-grid {
+  --grid-border: var(--color-border, #d4dce7);
+  border: 1px solid var(--grid-border);
+  border-radius: 12px;
+  background: var(--color-bg-surface, #fff);
+  color: var(--color-text-primary, #101828);
+}
+.point-grid__heading,
+.point-grid__footer,
+.point-grid__paste-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.point-grid__heading {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--grid-border);
+}
+.point-grid__heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.point-grid__heading p,
+.point-grid__paste-hint {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary, #536174);
+  font-size: 12px;
+}
+.point-grid__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.point-grid__mode-switch {
+  display: inline-flex;
+  gap: 0;
+  margin: 10px 18px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-control, #7d8a9a);
+  border-radius: 8px;
+}
+.point-grid__mode-switch button {
+  min-width: 88px;
+  border: 0;
+  border-radius: 0;
+}
+.point-grid__mode-switch button + button {
+  border-left: 1px solid var(--color-border-control, #7d8a9a);
+}
+/* UDS-R27：選中狀態除了底色，還要有 ✓ 與輪廓，不只靠顏色辨認。 */
+.point-grid__mode-switch button[aria-pressed='true'] {
+  background: var(--color-action-primary, #002060);
+  color: var(--color-text-on-primary, #fff);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 2px var(--color-text-on-primary, #fff);
+}
+.point-grid__mode-mark {
+  margin-inline-end: 4px;
+  visibility: hidden;
+}
+.point-grid__mode-switch button[aria-pressed='true'] .point-grid__mode-mark {
+  visibility: visible;
+}
+.point-grid__limit-hint {
+  margin: 0;
+  padding: 10px 18px;
+  color: var(--color-status-warning, #765000);
+  font-size: 13px;
+}
+.point-grid__paste-hint {
+  padding: 10px 18px;
+}
+/* 外觀由共用 Notice（UDS-R35）提供，這裡只留與表格的間距。 */
+.point-grid__errors {
+  margin: 10px 16px;
+}
+.point-grid__errors ul {
+  margin: 4px 0 0;
+}
+.point-grid__errors button {
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  background: transparent;
+}
+.point-grid__table-scroll {
+  overflow-x: auto;
+}
+.point-grid table {
+  width: 100%;
+  min-width: 900px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.point-grid th,
+.point-grid td {
+  padding: 6px;
+  border-bottom: 1px solid var(--grid-border);
+  text-align: left;
+  vertical-align: top;
+}
+.point-grid thead th {
+  background: var(--color-bg-muted, #eaf0f7);
+  color: var(--color-text-secondary, #536174);
+  font-size: 11px;
+}
+.point-grid thead th:first-child,
+.point-grid tbody th {
+  width: 42px;
+  text-align: center;
+}
+.point-grid thead th:nth-child(3) {
+  width: 118px;
+}
+.point-grid thead th:nth-child(5) {
+  width: 76px;
+}
+.point-grid thead th:nth-child(6) {
+  width: 88px;
+}
+.point-grid tbody tr.is-tail {
+  background: color-mix(
+    in srgb,
+    var(--color-bg-muted, #eaf0f7) 34%,
+    var(--color-bg-surface, #fff)
+  );
+}
+.point-grid input,
+.point-grid select,
+.point-grid tbody textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border-control, #7d8a9a);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-surface, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.point-grid tbody textarea {
+  resize: vertical;
+}
+.point-grid small {
+  display: block;
+  color: var(--color-text-secondary, #536174);
+  font-size: 11px;
+}
+.point-grid small.point-grid__standard-preview {
+  color: var(--color-status-success, #176b3a);
+}
+.point-grid small.point-grid__standard-preview.is-invalid,
+.point-grid small.point-grid__cell-error {
+  color: var(--color-status-danger, #a12b25);
+}
+.point-grid thead th:last-child {
+  width: 124px;
+}
+.point-grid__row-actions {
+  white-space: nowrap;
+}
+.point-grid__row-buttons {
+  display: flex;
+  gap: 8px;
+}
+/* UDS-R23：列內動作是文字按鈕，常態有底線；高度沿用全站 44px。 */
+.point-grid__row-buttons button {
+  min-width: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  text-decoration: underline;
+}
+.point-grid__strip {
+  display: grid;
+  gap: 12px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 18px;
+}
+.point-grid__card {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--grid-border);
+  border-radius: 10px;
+  background: var(--color-bg-surface, #fff);
+}
+.point-grid__card.is-tail {
+  background: color-mix(
+    in srgb,
+    var(--color-bg-muted, #eaf0f7) 34%,
+    var(--color-bg-surface, #fff)
+  );
+}
+.point-grid__card > header {
+  margin-bottom: 10px;
+  color: var(--color-text-secondary, #536174);
+  font-size: 13px;
+  font-weight: 700;
+}
+.point-grid__card-fields {
+  display: grid;
+  gap: 10px;
+}
+.point-grid__field > label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-text-secondary, #536174);
+  font-size: 12px;
+  font-weight: 700;
+}
+.point-grid__card .point-grid__row-actions {
+  margin-top: 8px;
+}
+.point-grid__footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--grid-border);
+  color: var(--color-text-secondary, #536174);
+  font-size: 12px;
+}
+/* 預覽對話框以 portal 掛在 body，不在 .point-grid 之內，樣式獨立。 */
+.confirm-box-modal:has(.point-grid__paste-body) {
+  width: min(760px, calc(100vw - 28px));
+  max-height: 90vh;
+}
+.point-grid__paste-body p {
+  color: var(--color-text-secondary, #536174);
+  font-size: 13px;
+}
+.point-grid__paste-body textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 10px;
+  border: 1px solid var(--color-border-control, #7d8a9a);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-surface, #fff);
+  color: inherit;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+.point-grid__paste-body small {
+  display: block;
+  font-size: 11px;
+}
+.point-grid__paste-summary {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.point-grid__paste-summary span {
+  padding: 3px 8px;
+  border: 1px solid var(--grid-border);
+  border-radius: 20px;
+}
+.point-grid__paste-summary .is-error {
+  color: var(--color-status-danger, #a12b25);
+}
+.point-grid__paste-summary .is-warning {
+  color: var(--color-status-warning, #765000);
+}
+.point-grid__preview-rows {
+  display: grid;
+  gap: 5px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+.point-grid__preview-rows li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--grid-border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.point-grid__preview-rows li.error {
+  border-color: var(--color-status-danger-border, #a12b25);
+  background: var(--color-status-danger-bg, #fff0ed);
+}
+.point-grid__preview-rows li.warning {
+  border-color: var(--color-status-warning-border, #765000);
+  background: var(--color-status-warning-bg, #fff3cf);
+}
+.point-grid__preview-rows small {
+  margin-top: 3px;
+}
+.point-grid__preview-rows li.error small {
+  color: var(--color-status-danger, #a12b25);
+}
+.point-grid__preview-rows li.warning small {
+  color: var(--color-status-warning, #765000);
+}
+.point-grid__preview-more {
+  margin: 4px 0 0;
+}
+@media (max-width: 700px) {
+  .point-grid__heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .point-grid__footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .point-grid__strip {
+    padding-inline: 12px;
+  }
+  .point-grid input,
+  .point-grid select,
+  .point-grid tbody textarea {
+    min-height: 48px;
+    font-size: 16px;
+  }
+}
+/* 觸控裝置（含寬螢幕平板）輸入欄也用 16px，避免 iOS 聚焦時自動放大。 */
+@media (pointer: coarse) {
+  .point-grid input,
+  .point-grid select,
+  .point-grid tbody textarea {
+    font-size: 16px;
+  }
+}

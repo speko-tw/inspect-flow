@@ -136,9 +136,30 @@ FIELD_CATALOG = {
         "每頁",
         "產製時計算",
     ),
+    "總頁數": (
+        "每頁共用表尾",
+        "render.page_count",
+        False,
+        "每份報告",
+        "產製時計算",
+    ),
     "分項": (
         "自主檢查表",
         "inspection_item.section",
+        False,
+        "每個已勾選查核項目",
+        "空值略過",
+    ),
+    "任務名稱": (
+        "自主檢查表",
+        "inspection_item.task_name",
+        False,
+        "每個已勾選查核項目",
+        "空值略過",
+    ),
+    "檢查人員": (
+        "自主檢查表",
+        "inspection_item.inspector",
         False,
         "每個已勾選查核項目",
         "空值略過",
@@ -177,6 +198,27 @@ FIELD_CATALOG = {
         False,
         "每個已勾選項次",
         "未勾選不輸出",
+    ),
+    "項次名稱": (
+        "自主檢查表",
+        "inspection_result.title",
+        False,
+        "每個已勾選項次",
+        "空值略過",
+    ),
+    "查核說明": (
+        "自主檢查表",
+        "inspection_result.instruction",
+        False,
+        "每個已勾選項次",
+        "空值略過",
+    ),
+    "項次照片編號": (
+        "自主檢查表",
+        "inspection_result.photo_numbers",
+        False,
+        "每個已勾選項次",
+        "未勾照片不輸出",
     ),
     "標準": (
         "自主檢查表",
@@ -240,6 +282,20 @@ FIELD_CATALOG = {
         False,
         "每張已勾照片",
         "空值略過",
+    ),
+    "照片時間標籤": (
+        "查驗照片頁",
+        "evidence.time_label",
+        False,
+        "每張已勾照片",
+        "拍攝時間優先；缺值標示上傳時間",
+    ),
+    "照片項次": (
+        "查驗照片頁",
+        "evidence.points",
+        False,
+        "每張已勾照片",
+        "空值表示總覽照片",
     ),
     "照片位置": (
         "查驗照片頁",
@@ -647,6 +703,41 @@ def read_global_template_docx(
         .where(
             ReportTemplate.id == template_id,
             ReportTemplate.project_id.is_(None),
+            ReportTemplateVersion.id == version_id,
+        )
+    )
+    if row is None:
+        raise ReportTemplateError("TEMPLATE_VERSION_NOT_FOUND")
+    try:
+        key = UUID(row.docx_storage_key)
+    except ValueError as exc:
+        raise ReportTemplateError("TEMPLATE_STORAGE_KEY_INVALID") from exc
+    try:
+        with storage.open(key) as source:
+            return source.read(MAX_TEMPLATE_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise ReportTemplateError("TEMPLATE_STORAGE_FILE_NOT_FOUND") from exc
+
+
+def read_project_template_docx(
+    db: Session,
+    storage: Storage,
+    *,
+    project_id: UUID,
+    template_id: UUID,
+    version_id: UUID,
+) -> bytes:
+    """讀取該專案目前啟用的不可變樣板版本 DOCX。"""
+    row = db.scalar(
+        select(ReportTemplateVersion)
+        .join(
+            ReportTemplate,
+            ReportTemplate.id == ReportTemplateVersion.template_id,
+        )
+        .where(
+            ReportTemplate.id == template_id,
+            ReportTemplate.project_id == project_id,
+            ReportTemplate.active_version_id == version_id,
             ReportTemplateVersion.id == version_id,
         )
     )

@@ -226,6 +226,13 @@ async function feedbackScreenshots(page, theme, label) {
     await previous.check()
     await page.getByText(/外觀儲存失敗，已回復原設定/).waitFor()
     assert.equal(await target.isChecked(), true)
+    // UDS-R18：錯誤結果是 role=alert 且聚焦，焦點不留在選項上；
+    // 回到選項只需一次 Shift+Tab，重試仍有鍵盤路徑。
+    // 焦點由 effect 交接，輪詢等待而非同步斷言。
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.appearance-feedback[role="alert"]'),
+    )
+    await page.keyboard.press('Shift+Tab')
     assert.equal(
       await target.evaluate((el) => el === document.activeElement),
       true,
@@ -330,7 +337,9 @@ try {
       )
       await capture(page, `settings-${theme}-${size}`)
       await page.goto(`${base}/projects`)
-      await page.getByRole('heading', { name: '專案', exact: true }).waitFor()
+      await page
+        .getByRole('heading', { name: '我的專案', exact: true })
+        .waitFor()
       await page.locator('.app-header').waitFor()
       await capture(page, `projects-${theme}-${size}`)
     }

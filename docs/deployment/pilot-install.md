@@ -140,7 +140,7 @@ docker compose run --rm --no-deps app \
 )
 ```
 
-80 轉 443；VPN 環境不須對網際網路開放。換證時替換 Nginx 的 fullchain 與私鑰，重新 `nginx -t` 及 reload。手機顯示不安全時，檢查完整憑證鏈、公司 CA 信任與 VPN DNS。範例上限為 32 MiB，大於後端照片單檔預設 30 MiB，預留 multipart 欄位與標頭空間；讀取逾時為 60 秒。Compose 將照片寫入已掛載的 `/uploads`，下方備份章節的停機備份會同時打包 `/data` 與 `/uploads`，線上備份也涵蓋兩者。
+80 轉 443；VPN 環境不須對網際網路開放。換證時替換 Nginx 的 fullchain 與私鑰，重新 `nginx -t` 及 reload。手機顯示不安全時，檢查完整憑證鏈、公司 CA 信任與 VPN DNS。範例上限為 32 MiB，大於後端照片單檔預設 30 MiB，預留 multipart 欄位與標頭空間；報告產製讀取逾時為 180 秒；PDF 轉換最多 60 秒，另需 DOCX 組裝時間，因此預留 180 秒。 正式機升級時務必同步調整 Nginx 逾時設定，執行 `nginx -t` 並 reload，且驗證報告產製可完成。Compose 將照片寫入已掛載的 `/uploads`，下方備份章節的停機備份會同時打包 `/data` 與 `/uploads`，線上備份也涵蓋兩者。
 
 Nginx 範例會送出一年期 HSTS。瀏覽器記住後會強制 HTTPS，換證出錯可能讓使用者無法連線，也無法用 HTTP 暫時繞過。先修復有效憑證與完整鏈；若要撤回 HSTS，須在可正常驗證的 HTTPS 上回傳 `Strict-Transport-Security: max-age=0` 並讓用戶端成功連線，單純刪掉標頭不會清除已快取政策。
 
@@ -156,7 +156,7 @@ Nginx 範例會送出一年期 HSTS。瀏覽器記住後會強制 HTTPS，換證
 
 優先使用專用主機名稱；與其他應用共用主機名稱時，只放受信任的應用，因為同源頁面的 XSS 可以呼叫 InspectFlow API。
 
-改下載同版 `deploy/nginx/inspectflow-subpath.conf.example`，並在 `.env` 設 `INSPECTFLOW_BASE_PATH=/inspectflow` 後重建容器：`docker compose up -d`。若同網域已有 `server` 區塊，只複製範例中的兩個 `location` 區塊到既有 HTTPS server，不要再建重複的 server。只複製 `location` 不會帶入範例的 server 層安全標頭與 `client_max_body_size`；須將它們一併合入既有 HTTPS server，並檢查 location 自訂 `add_header` 是否影響繼承。Nginx 將 `/inspectflow` 轉至 `/inspectflow/`，再剝掉前綴轉送。不要同時由代理與 app 各剝一次。
+改下載同版 `deploy/nginx/inspectflow-subpath.conf.example`，並在 `.env` 設 `INSPECTFLOW_BASE_PATH=/inspectflow` 後重建容器：`docker compose up -d`。若同網域已有 `server` 區塊，只複製範例中的兩個 `location` 區塊到既有 HTTPS server，不要再建重複的 server。只複製 `location` 不會帶入範例的 server 層安全標頭與 `client_max_body_size`；須將它們一併合入既有 HTTPS server，並檢查 location 自訂 `add_header` 是否影響繼承。Nginx 將 `/inspectflow` 轉至 `/inspectflow/`，再剝掉前綴轉送。不要同時由代理與 app 各剝一次。子路徑範例同樣使用 `proxy_read_timeout 180s`。正式機升級時務必同步調整 Nginx 逾時設定，執行 `nginx -t` 並 reload，且驗證報告產製可完成。
 
 同一個 image 在執行期注入入口資源、React Router basename、API 前綴與 manifest 的 start_url、scope、icons。深層網址重新整理也會使用絕對的部署前綴。因 `__Host-` 規則要求 Path=/，cookie 維持整個主機的 `/`，登出以同一路徑清除；同網域只部署一份 InspectFlow。現階段產品未註冊 service worker，沒有離線功能；本次保持停用，日後啟用時須一起驗證 scope。
 

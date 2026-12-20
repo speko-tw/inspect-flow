@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 
@@ -31,13 +32,13 @@ import {
   updateProject,
   type CompanyRole,
   type Project,
-  type ProjectInput,
+  type ProjectFieldsInput,
 } from './api'
 
 const REASON_MAX_LENGTH = 256
 
 type Draft = Omit<
-  ProjectInput,
+  ProjectFieldsInput,
   'planned_start_date' | 'planned_completion_date'
 > & {
   planned_start_date: string
@@ -71,7 +72,7 @@ function toDraft(project: Project): Draft {
   }
 }
 
-function toInput(draft: Draft): ProjectInput {
+function toInput(draft: Draft): ProjectFieldsInput {
   return {
     ...draft,
     project_code: draft.project_code.trim(),
@@ -122,6 +123,10 @@ export default function ProjectEditPage() {
         : '返回概況'
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
+  const [loadRetryProject, setLoadRetryProject] = useState('')
+  const loadManualPending = useRef('')
+  const [rolesRetryProject, setRolesRetryProject] = useState('')
+  const [rolesRetry, setRolesRetry] = useState(0)
   const [draftState, setDraftState] = useState<{
     projectId: string
     draft: Draft
@@ -157,6 +162,11 @@ export default function ProjectEditPage() {
   }, [])
 
   useEffect(() => {
+    setLoadRetryProject(
+      loadManualPending.current === projectId ? projectId : '',
+    )
+    loadManualPending.current = ''
+    setRolesRetryProject('')
     let active = true
     getWorkflowSummary(projectId)
       .then(async (summary) => {
@@ -267,6 +277,8 @@ export default function ProjectEditPage() {
   const leaveGuard = useUnsavedNavigationGuard(isDirty)
 
   async function retryRoles() {
+    setRolesRetryProject(projectId)
+    setRolesRetry((value) => value + 1)
     setFieldErrors((current) => ({ ...current, company_role: '' }))
     setError('')
     setRoleState({ projectId, status: 'loading', roles: [] })
@@ -309,7 +321,7 @@ export default function ProjectEditPage() {
     const original = toInput(toDraft(project))
     const changed = Object.fromEntries(
       Object.entries(input).filter(
-        ([key, value]) => original[key as keyof ProjectInput] !== value,
+        ([key, value]) => original[key as keyof ProjectFieldsInput] !== value,
       ),
     )
     if (Object.keys(changed).length === 0) {
@@ -425,9 +437,16 @@ export default function ProjectEditPage() {
         <BackLink state={returnState} to={returnTo}>
           {backLabel}
         </BackLink>
-        <p role="alert">{loadState.message}</p>
+        <Notice
+          variant="error"
+          autoReveal={loadRetryProject === projectId}
+          requestKey={retry}
+        >
+          {loadState.message}
+        </Notice>
         <button
           onClick={() => {
+            loadManualPending.current = projectId
             setLoadState({ kind: 'loading' })
             setError('')
             setFieldErrors({})
@@ -519,12 +538,16 @@ export default function ProjectEditPage() {
                 )}
               </FormField>
               {roleStatus === 'error' && (
-                <p role="alert">
+                <Notice
+                  variant="error"
+                  autoReveal={rolesRetryProject === projectId}
+                  requestKey={rolesRetry}
+                >
                   無法載入角色選項。{' '}
                   <button onClick={() => void retryRoles()} type="button">
                     重新載入
                   </button>
-                </p>
+                </Notice>
               )}
               <FormField
                 error={fieldErrors.project_code}

@@ -32,7 +32,12 @@ from app.auth.dependencies import (
 from app.auth.passwords import hash_password, verify_password
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session, hash_token
 from app.main import create_app
-from app.models import AuditLog, AuthSession, User, UserPassword
+from app.models import (
+    AuditLog,
+    AuthSession,
+    User,
+    UserPassword,
+)
 from tests.auth.conftest import DEFAULT_TEST_PASSWORD, make_local_user
 from tests.auth.test_password_gate import (
     _make_external_user_with_leftover_flag,

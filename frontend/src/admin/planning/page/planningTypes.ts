@@ -18,7 +18,12 @@ export type PlanningPageClient = PlanningClient & {
 export type NoticeArea = 'plans' | 'plan-detail' | 'tasks'
 
 /** 成功提示的內容與位置。 */
-export type PlanningNotice = { area: NoticeArea; text: string }
+export type PlanningNotice = {
+  area: NoticeArea
+  text: string
+  /** 表單或來源隨導頁消失；只傳布林，不把 DOM 放進 history state。 */
+  focusResult?: boolean
+}
 
 /**
  * 可顯示欄位錯誤的欄位代號。必填錯誤等送出才顯示，避免輸入前就出現

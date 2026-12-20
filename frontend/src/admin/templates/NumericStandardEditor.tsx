@@ -50,7 +50,7 @@ export function NumericStandardEditor({
     <section className="tpl-point-section" aria-label="判定標準">
       <h4>判定標準</h4>
       <div className="tpl-point-section-body">
-        <fieldset className="tpl-radio-group">
+        <fieldset className="tpl-radio-group tpl-option-buttons">
           <legend>判定方式</legend>
           {[
             ['none', '無'],
@@ -104,6 +104,9 @@ export function NumericStandardEditor({
                 value={kind}
               />
               {label}
+              <span aria-hidden="true" className="tpl-option-mark">
+                ✓
+              </span>
             </label>
           ))}
         </fieldset>
@@ -183,7 +186,7 @@ export function NumericStandardEditor({
             {inputError(`${key}:binding`) && (
               <p className="field-error">{inputError(`${key}:binding`)}</p>
             )}
-            <fieldset className="tpl-radio-group">
+            <fieldset className="tpl-radio-group tpl-option-buttons">
               <legend>條件</legend>
               {[
                 ['range', '範圍'],
@@ -223,11 +226,14 @@ export function NumericStandardEditor({
                     value={condition}
                   />
                   {label}
+                  <span aria-hidden="true" className="tpl-option-mark">
+                    ✓
+                  </span>
                 </label>
               ))}
             </fieldset>
             {standard.condition === 'range' && (
-              <fieldset className="tpl-radio-group">
+              <fieldset className="tpl-radio-group tpl-option-buttons">
                 <legend>範圍形式</legend>
                 {[
                   ['interval', '區間（下限～上限）'],
@@ -246,6 +252,9 @@ export function NumericStandardEditor({
                       value={form}
                     />
                     {label}
+                    <span aria-hidden="true" className="tpl-option-mark">
+                      ✓
+                    </span>
                   </label>
                 ))}
               </fieldset>

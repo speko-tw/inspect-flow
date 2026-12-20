@@ -52,13 +52,25 @@ describe('validateItemFields', () => {
     const item = draft()
     item.inspection_points[0].numeric_standard!.lower_bound = value
     expect(validateItemFields(item, {})).toEqual({
-      'point:0:lower': '請填寫有效的下限',
+      'point:0:lower': '請填數字，例如 1.0',
     })
     item.inspection_points[0].numeric_standard!.lower_bound = '0'
     item.inspection_points[0].numeric_standard!.upper_bound = value
     expect(validateItemFields(item, {})).toEqual({
-      'point:0:upper': '請填寫有效的上限',
+      'point:0:upper': '請填數字，例如 1.0',
     })
+  })
+
+  it('數字欄位拒絕 abc 並提示格式，接受合法小數', () => {
+    const item = draft()
+    const numeric = item.inspection_points[0].numeric_standard!
+    numeric.lower_bound = 'abc'
+    expect(validateItemFields(item, {})).toEqual({
+      'point:0:lower': '請填數字，例如 1.0',
+    })
+    numeric.lower_bound = '1.0'
+    numeric.upper_bound = '2.5'
+    expect(validateItemFields(item, {})).toEqual({})
   })
 
   it('零界限有效，反向區間回報下限錯誤', () => {
@@ -89,7 +101,7 @@ describe('validateItemFields', () => {
       }
       item.inspection_points[0].numeric_standard!.tolerance = 'Infinity'
       expect(validateItemFields(item, {})).toEqual({
-        'point:0:tolerance': '請填寫有效的容許誤差',
+        'point:0:tolerance': '請填數字，例如 1.0',
       })
       item.inspection_points[0].numeric_standard!.tolerance = null
       expect(validateItemFields(item, {})).toEqual({})

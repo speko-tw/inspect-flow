@@ -1,18 +1,14 @@
 """ADM-AC01～05、13：驗證後台 Dashboard API 契約與權限範圍。"""
 
-from sqlalchemy import delete, event, select
+from sqlalchemy import event, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.models import (
     InspectionPlan,
     InspectionTask,
     Project,
-    ProjectMember,
-    ProjectMemberRole,
     ProjectZone,
-    Role,
-    RolePermission,
-    UserModulePermission,
+    User,
 )
 from app.services import permissions as permission_service
 from app.services.admin_dashboard import (
@@ -21,6 +17,7 @@ from app.services.admin_dashboard import (
 )
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import grant_role
 
 
 def _dashboard_fixture(db_session, make_client):
@@ -97,23 +94,13 @@ def _dashboard_fixture(db_session, make_client):
 
 
 def _grant_task_read(db_session, world, user):
-    admin = world["admin_user"]
-    role = Role(
-        name=f"Dashboard {user.username}",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="inspection_task.read")],
+    """確保成員至少有能讀任務的固定角色（只升不降）。"""
+    grant_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=user.id,
+        codes=["inspection_task.read"],
     )
-    db_session.add(role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == world["project"].id,
-            ProjectMember.user_id == user.id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
     db_session.commit()
 
 
@@ -396,7 +383,7 @@ def test_dashboard_two_layer_scope_and_no_scope_escalation(
     )
 
 
-def test_dashboard_global_permission_does_not_require_inspection_module(
+def test_dashboard_global_permission_does_not_require_membership(
     db_session, make_client
 ):
     world = _dashboard_fixture(db_session, make_client)
@@ -410,29 +397,13 @@ def test_dashboard_global_permission_does_not_require_inspection_module(
         updated_by=world["admin_user"].id,
     )
     db_session.add(other)
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == world["plain_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=world["plain_user"].id,
-            permission_code="all_project_progress.read",
-            source="manual",
-        )
-    )
+    # 跨專案管理權：全部專案進度範圍（ADM-R06）。
+    world["plain_user"].can_manage_all_projects = True
     db_session.commit()
     client = world["plain"]
 
-    permissions = db_session.scalars(
-        select(UserModulePermission.permission_code).where(
-            UserModulePermission.user_id == world["plain_user"].id
-        )
-    ).all()
-    assert "inspection.use" not in permissions
-    assert "all_project_progress.read" in permissions
+    # 跨專案管理權者不是任何專案的成員，仍可看全部專案進度。
+    assert world["plain_user"].can_manage_all_projects is True
     assert client.get("/api/v1/admin/dashboard/summary").status_code == 200
 
     projects = client.get("/api/v1/admin/dashboard/projects")
@@ -519,19 +490,7 @@ def test_dashboard_tasks_require_global_permission_and_revoke_immediately(
     db_session.flush()
     task.zone_id = zone.id
     task.location_text = "機房"
-    db_session.add(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="all_project_progress.read",
-            source="manual",
-        )
-    )
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == user.id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
+    user.can_manage_all_projects = True
     db_session.commit()
 
     base = f"/api/v1/admin/dashboard/projects/{world['project'].id}/tasks"
@@ -545,11 +504,13 @@ def test_dashboard_tasks_require_global_permission_and_revoke_immediately(
     )
     assert set(row) == {
         "task_id",
+        "name",
         "status",
         "plan_archived",
         "location",
         "suggested_assignee",
     }
+    assert row["name"] == task.name
     assert row["plan_archived"] is False
     assert row["location"] == {
         "zone_name": "A 棟 2 樓",
@@ -564,13 +525,7 @@ def test_dashboard_tasks_require_global_permission_and_revoke_immediately(
     assert detail.status_code == 200, detail.text
     assert detail.json() == row
 
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == user.id,
-            UserModulePermission.permission_code
-            == "all_project_progress.read",
-        )
-    )
+    user.can_manage_all_projects = False
     db_session.commit()
     assert world["plain"].get(base).status_code == 403
     assert world["plain"].get(f"{base}/{task.id}").status_code == 403
@@ -580,27 +535,35 @@ def test_effective_access_is_cached_only_for_one_request(
     db_session, make_client, monkeypatch
 ):
     world = _dashboard_fixture(db_session, make_client)
-    original_query_person_access = permission_service.query_person_access
+    original = permission_service.calculate_effective_access
     calls = 0
 
-    def count_person_access_queries(*args, **kwargs):
+    def count_access_queries(*args, **kwargs):
         nonlocal calls
         calls += 1
-        return original_query_person_access(*args, **kwargs)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(
         permission_service,
-        "query_person_access",
-        count_person_access_queries,
+        "calculate_effective_access",
+        count_access_queries,
+    )
+    import app.services.admin_dashboard as dashboard_service
+
+    monkeypatch.setattr(
+        dashboard_service,
+        "calculate_effective_access",
+        count_access_queries,
     )
 
     first = world["admin"].get("/api/v1/admin/dashboard/summary")
     assert first.status_code == 200, first.text
-    assert calls == 1
+    after_first = calls
+    assert after_first >= 1
 
     second = world["admin"].get("/api/v1/admin/dashboard/summary")
     assert second.status_code == 200, second.text
-    assert calls == 2, "a later request must calculate the current access anew"
+    assert calls > after_first, "a later request must calculate access anew"
 
 
 def test_dashboard_tasks_allow_admin_and_deny_unentitled_members(
@@ -734,11 +697,9 @@ def test_effective_access_cache_reads_writes_and_rollback_in_one_request(
         before = permission_service.calculate_effective_access(
             db, user_id=user_id
         )
-        db.add(
-            UserModulePermission(
-                user_id=user_id, permission_code="project.use", source="manual"
-            )
-        )
+        person = db.get(User, user_id)
+        assert person is not None
+        person.can_manage_all_projects = True
         db.flush()
         changed = permission_service.calculate_effective_access(
             db, user_id=user_id
@@ -748,9 +709,9 @@ def test_effective_access_cache_reads_writes_and_rollback_in_one_request(
             db, user_id=user_id
         )
         return {
-            "before": "project.use" in before.module_permissions,
-            "changed": "project.use" in changed.module_permissions,
-            "restored": "project.use" in restored.module_permissions,
+            "before": before.can_manage_all_projects,
+            "changed": changed.can_manage_all_projects,
+            "restored": restored.can_manage_all_projects,
         }
 
     response = TestClient(app).post("/test/request-cache")

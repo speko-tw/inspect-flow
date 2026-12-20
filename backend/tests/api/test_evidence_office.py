@@ -19,11 +19,8 @@ from app.models import (
     EvidenceVariant,
     InspectionPlan,
     InspectionTask,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskSnapshotPoint,
-    UserModulePermission,
 )
 from app.services import evidence_office as office_service
 from app.services.evidence_images import default_layer
@@ -34,6 +31,7 @@ from tests.api.test_inspection_planning_api import (
     _planning_world,
 )
 from tests.db.conftest import make_system_admin
+from tests.fixed_roles import set_member_role
 
 
 def _office_world(db_session, make_client, monkeypatch, tmp_path, size=None):
@@ -367,47 +365,39 @@ def test_task_plan_and_photo_lock_precedence(
         assert _state(db_session, world) == before
 
 
-def test_access_two_layers_and_manage_without_read_does_not_leak_office(
+def test_office_edit_needs_engineer_role_and_does_not_leak_internals(
     db_session,
     make_client,
     monkeypatch,
     tmp_path,
 ):
     world = _office_world(db_session, make_client, monkeypatch, tmp_path)
+    # 查核人員、查閱人員、沒有角色的成員與非成員都不能內業編修。
     for who in ("field", "reader", "plain", "outsider"):
         denied = world[who].put(world["url"], content="invalid")
         assert denied.status_code == 403, denied.text
     anonymous = make_client().put(world["url"], json={})
     assert anonymous.status_code == 401
-    role = db_session.scalar(
-        select(Role).where(
-            Role.name == "API field inspector",
-        )
+    # 專案工程師以上才有 evidence.manage（FEV-R12）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="engineer",
     )
-    assert role is not None
-    role.permission_codes.append(RolePermission(code="evidence.manage"))
-    db_session.commit()
     allowed = world["field"].put(world["url"], json={"brightness": 50})
     assert allowed.status_code == 200, allowed.text
     body = allowed.json()
-    assert "variants" not in body
-    assert "sha256" not in allowed.text
-    assert "edit_params" not in allowed.text
-    assert "is_non_realtime_capture" not in body
+    assert set(body["variants"]) == {"field", "office"}
+    assert "storage_key" not in allowed.text
     assert body["uploaded_by"]["is_me"] is True
-    role.permission_codes.append(RolePermission(code="evidence.read"))
-    db_session.commit()
-    allowed = world["field"].put(world["url"], json={})
-    assert allowed.status_code == 200, allowed.text
-    assert set(allowed.json()["variants"]) == {"field", "office"}
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == world["field_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 失去專案角色後立刻 403。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=None,
     )
-    db_session.delete(permission)
-    db_session.commit()
     assert world["field"].put(world["url"], json={}).status_code == 403
     missing = world["url"].replace(str(world["photo_id"]), str(uuid4()))
     response = world["admin"].put(missing, json={})

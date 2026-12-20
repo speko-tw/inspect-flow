@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from starlette.responses import Response
 
 from app.auth.settings import get_session_timeouts
@@ -49,10 +49,38 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+class SessionUserUnavailableError(ValueError):
+    """最新帳號已停用、退場或實體移除，不得再簽發登入狀態。"""
+
+
 def create_session(db: Session, user: User) -> tuple[AuthSession, str]:
     """建立登入狀態並回傳明文代碼；不驗證密碼（AUT-R27）。
 
-    僅 flush，由請求交易提交；操作者記為登入者本人。"""
+    僅 flush，由請求交易提交；操作者記為登入者本人。簽發前鎖定並
+    刷新 User，避免停用或退場交易提交後才新增 AuthSession。
+    """
+    from app.services.users import (
+        UserNoLongerExistsError,
+        lock_user_for_mutation,
+    )
+
+    if object_session(user) is not db:
+        fresh_user = db.get(User, user.id)
+        if fresh_user is None:
+            raise SessionUserUnavailableError
+        user = fresh_user
+    try:
+        current_user = lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError as exc:
+        raise SessionUserUnavailableError from exc
+    if current_user is None:
+        raise SessionUserUnavailableError
+    user = current_user
+    if user.deleted_at is not None or not user.is_active:
+        raise SessionUserUnavailableError(
+            "User is inactive or permanently retired"
+        )
+
     token = generate_token()
     now = clock.utc_now()
     timeouts = get_session_timeouts()
@@ -95,15 +123,6 @@ def validate_and_touch_session(db: Session, token: str) -> User | None:
     now = clock.utc_now()
     timeouts = get_session_timeouts()
     user = db.get(User, row.user_id)
-
-    if user is not None and user.is_active:
-        from app.services.user_lifecycle import (
-            expire_external_account_if_due,
-        )
-
-        if expire_external_account_if_due(db, user.id, today=now.date()):
-            db.commit()
-            return None
 
     if (
         user is None

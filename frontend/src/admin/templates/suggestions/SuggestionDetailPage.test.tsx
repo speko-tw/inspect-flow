@@ -47,6 +47,7 @@ import {
 } from './fixtures'
 import { SUGGESTION_BASE, type SuggestionMode } from './paths'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../../testing/focus'
 import SuggestionDetailPage from './SuggestionDetailPage'
 import SuggestionEditPage from './SuggestionEditPage'
 
@@ -448,7 +449,7 @@ describe('TPL-R33 管理者審核', () => {
     fireEvent.click(await screen.findByRole('button', { name: '核准入庫' }))
     const category = screen.getByLabelText(/目標工程類別/)
     expect(await screen.findByText('請選擇目標工程類別')).toBeVisible()
-    expect(category).toHaveFocus()
+    await waitForFocus(category)
     expect(category).toBeInvalid()
     expect(screen.getByLabelText(/目標系統/)).toBeDisabled()
     await screen.findByRole('option', { name: '建築工程' })
@@ -456,7 +457,7 @@ describe('TPL-R33 管理者審核', () => {
     await screen.findByRole('option', { name: '結構工程' })
     fireEvent.click(screen.getByRole('button', { name: '核准入庫' }))
     expect(await screen.findByText('請選擇目標系統')).toBeVisible()
-    expect(screen.getByLabelText(/目標系統/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/目標系統/))
     expect(approveSuggestion).not.toHaveBeenCalled()
   })
 
@@ -633,7 +634,7 @@ describe('TPL-R33 管理者審核', () => {
     await screen.findByText(/核准前請修改名稱或改選系統/)
     fireEvent.click(screen.getByRole('button', { name: '核准入庫' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('本次沒有新增')
-    expect(screen.getByLabelText(/入庫名稱/)).toHaveFocus()
+    await waitForFocus(() => screen.getByLabelText(/入庫名稱/))
     expect(screen.getByLabelText(/入庫名稱/)).toBeInvalid()
     expect(approveSuggestion).not.toHaveBeenCalled()
     expect(screen.getByLabelText(/目標系統/)).toHaveValue('sys-structure')
@@ -704,7 +705,7 @@ describe('TPL-R33 管理者審核', () => {
     fireEvent.change(reason, { target: { value: '   ' } })
     fireEvent.click(screen.getByRole('button', { name: '退回建議' }))
     expect(await screen.findByText('請填寫退回原因')).toBeVisible()
-    expect(reason).toHaveFocus()
+    await waitForFocus(reason)
     fireEvent.change(reason, { target: { value: 'x'.repeat(1001) } })
     fireEvent.click(screen.getByRole('button', { name: '退回建議' }))
     expect(await screen.findByText('退回原因不得超過 1000 字元')).toBeVisible()
@@ -823,7 +824,7 @@ describe('建議確認框焦點（#822）', () => {
     trigger.focus()
     fireEvent.click(trigger)
     const box = await screen.findByRole('group', { name: boxName })
-    expect(within(box).getByRole('button', { name: '取消' })).toHaveFocus()
+    await waitForFocus(() => within(box).getByRole('button', { name: '取消' }))
     return { trigger, box, detail }
   }
 

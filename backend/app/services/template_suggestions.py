@@ -206,7 +206,7 @@ def _write_lock(db: Session) -> None:
 
 
 def _require_edit(db: Session, project_id: UUID) -> None:
-    # AUT-R19、TPL-R29：重用兩層授權，不以範本管理權或委派替代專案角色。
+    # AUT-R19、TPL-R29：重用固定角色授權，不以範本管理權替代專案角色。
     if "project_inspection_item.edit" not in project_permissions_for(
         db, project_id
     ):
@@ -235,7 +235,7 @@ def _owned(db: Session, suggestion_id: UUID, *, lock: bool = False):
 def _can_review(db: Session) -> bool:
     actor = get_current_operator(db)
     access = calculate_effective_access(db, user_id=actor.id)
-    return access.is_admin or "template.manage" in access.module_permissions
+    return access.has_template_management
 
 
 def _require_review(db: Session) -> None:

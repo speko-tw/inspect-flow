@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
+import { waitForFocus } from '../../testing/focus'
 import { ManagementApiError } from '../api'
 import type { TaskStatus } from '../projectItems/api'
 import {
@@ -500,9 +501,9 @@ describe('OfficeEvidencePage', () => {
     expect(
       screen.queryByRole('button', { name: '載入更多歷程' }),
     ).not.toBeInTheDocument()
-    expect(
+    await waitForFocus(() =>
       screen.getByRole('heading', { name: /圖層修改歷程｜/ }),
-    ).toHaveFocus()
+    )
     finish({
       ...photo,
       layer_history: { items: [], next_cursor: 'next-cursor' },
@@ -523,17 +524,15 @@ describe('OfficeEvidencePage', () => {
     expect(
       screen.queryByRole('button', { name: '載入更多歷程' }),
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: /圖層修改歷程｜/ }),
-    ).toHaveFocus()
+    await waitFor(() => expect(within(card).getByRole('alert')).toHaveFocus())
     vi.mocked(getOfficePhoto).mockResolvedValueOnce({
       ...photo,
       layer_history: { items: [], next_cursor: null },
     })
     fireEvent.click(within(card).getByRole('button', { name: '重新載入' }))
-    expect(
+    await waitForFocus(() =>
       screen.getByRole('heading', { name: /圖層修改歷程｜/ }),
-    ).toHaveFocus()
+    )
     expect(
       await screen.findByText('這張照片還沒有修改過工程標示。'),
     ).toBeVisible()

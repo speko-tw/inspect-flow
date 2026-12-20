@@ -12,16 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
     User,
-    UserModulePermission,
 )
 from tests.api.test_evidence_mutations import _state
 from tests.api.test_evidence_read import _add_photo, _paths
 from tests.api.test_evidence_read import read_world as read_world
 from tests.api.test_evidence_upload import _jpeg, _upload
+from tests.fixed_roles import set_member_role
 
 
 def _revoke(w, user_id, scope):
@@ -30,27 +27,18 @@ def _revoke(w, user_id, scope):
             user = other.get(User, user_id)
             assert user is not None and user.is_active
             user.is_active = False
-        elif scope != "none":
-            if scope == "module":
-                query = select(UserModulePermission).where(
-                    UserModulePermission.user_id == user_id,
-                    UserModulePermission.permission_code == "inspection.use",
+        elif scope == "project":
+            member = other.scalar(
+                select(ProjectMember).where(
+                    ProjectMember.user_id == user_id,
+                    ProjectMember.project_id == w["project"].id,
                 )
-            else:
-                member = other.scalar(
-                    select(ProjectMember.id).where(
-                        ProjectMember.user_id == user_id,
-                        ProjectMember.project_id == w["project"].id,
-                    )
-                )
-                assert member is not None
-                query = select(ProjectMemberRole).where(
-                    ProjectMemberRole.project_member_id == member
-                )
-            rows = list(other.scalars(query))
-            assert rows, "撤權探針必須移除實際存在的授權"
-            for row in rows:
-                other.delete(row)
+            )
+            assert member is not None and member.role is not None, (
+                "撤權探針必須移除實際存在的授權"
+            )
+            # 固定角色模型：撤權就是失去該專案的角色。
+            member.role = None
         other.commit()
 
 
@@ -74,11 +62,11 @@ def _queue_gate(monkeypatch, api, ready, release):
 
 @pytest.mark.parametrize("operation", ["upload", "office"])
 @pytest.mark.parametrize("wait_at", ["body", "limiter"])
-@pytest.mark.parametrize("scope", ["module", "project", "inactive", "none"])
+@pytest.mark.parametrize("scope", ["project", "inactive", "none"])
 def test_write_rechecks_access_after_wait(
     read_world, monkeypatch, operation, wait_at, scope
 ):
-    """撤模組、撤角色、停用都拒絕；同一等待路徑保留成功對照。"""
+    """撤角色、停用都拒絕；同一等待路徑保留成功對照。"""
     from app.api.v1 import evidence as upload_api
     from app.api.v1 import evidence_office as office_api
 
@@ -86,12 +74,13 @@ def test_write_rechecks_access_after_wait(
     photo = _add_photo(w)
     _, _, url = _paths(w, photo)
     if operation == "office":
-        role = w["db"].scalar(
-            select(Role).where(Role.name == "API field planning reader")
+        # 內業版編修限專案工程師以上（FEV-R12）。
+        set_member_role(
+            w["db"],
+            project_id=w["project"].id,
+            user_id=w["field_reader_user"].id,
+            role="engineer",
         )
-        assert role is not None
-        role.permission_codes.append(RolePermission(code="evidence.manage"))
-        w["db"].commit()
         client = w["field_reader"]
         user_id = w["field_reader_user"].id
         url += "/office-version"
@@ -162,7 +151,7 @@ def test_write_rechecks_access_after_wait(
         assert _state(w) == before
 
 
-@pytest.mark.parametrize("scope", ["module", "project", "inactive", "none"])
+@pytest.mark.parametrize("scope", ["project", "inactive", "none"])
 def test_replay_rechecks_access_after_body_wait(
     read_world, monkeypatch, scope
 ):

@@ -73,12 +73,10 @@ def _check_upload_access(
     access = calculate_effective_access(
         session, user_id=user.id, project_id=task.project_id
     )
-    missing_module, missing_project = permission_gaps(
-        access,
-        module_codes=("inspection.use",),
-        project_codes=("inspection_task.inspect",),
+    missing = permission_gaps(
+        access, project_codes=("inspection_task.inspect",)
     )
-    if not access.is_active or missing_module or missing_project:
+    if not access.is_active or missing:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
 
 

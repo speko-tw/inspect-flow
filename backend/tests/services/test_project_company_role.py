@@ -7,6 +7,8 @@
 （腳本、之後的任務）才不會繞過。
 """
 
+import uuid
+
 import pytest
 from sqlalchemy import select
 
@@ -19,15 +21,20 @@ from app.services.projects import (
     create_project,
     update_project,
 )
+from tests.db.conftest import create_root_user_with_company
 
 
 def _project(session, **kwargs):
+    manager = create_root_user_with_company(
+        session, f"MGR-{uuid.uuid4().hex[:8]}"
+    )
     return create_project(
         session,
         project_code="DEMO",
         name="示範工程",
         client_name="示範業主",
         site_location="示範工地",
+        manager_user_id=manager.id,
         **kwargs,
     )
 
@@ -51,11 +58,17 @@ def test_create_defaults_to_contractor_and_writes_project_created(
     [event] = _events(session, "project.created")
     assert event.entity_id == project.id
     assert event.project_id == project.id
-    assert event.after == {
+    assert event.after is not None
+    assert {
+        key: value
+        for key, value in event.after.items()
+        if key != "manager_user_id"
+    } == {
         "project_code": "DEMO",
         "name": "示範工程",
         "company_role": "contractor",
     }
+    assert "manager_user_id" in event.after
 
 
 def test_create_with_supervisor_and_invalid_values(session, operator):

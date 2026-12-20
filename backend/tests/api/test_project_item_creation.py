@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
@@ -19,18 +19,16 @@ from app.models import (
     ProjectInspectionPoint,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectNumericStandard,
     ProjectTextStandard,
-    Role,
-    RolePermission,
-    UserModulePermission,
+    User,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import set_member_role
 
 
 def creation_world(db, make_client):
-    """內業僅有查核模組及專案編輯能力，沒有任何範本模組權限。"""
+    """內業是專案工程師，沒有任何範本管理權。"""
     admin = create_root_user_with_company(db, "CREATE1065ADMIN")
     admin.is_admin = True
     office = create_root_user_with_company(db, "CREATE1065OFFICE")
@@ -42,22 +40,11 @@ def creation_world(db, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    role = Role(
-        name="1065專案內業",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[
-            RolePermission(code=code)
-            for code in (
-                "project_inspection_item.edit",
-                "inspection_plan.create",
-                "inspection_plan.read",
-                "inspection_task.create",
-                "inspection_task.read",
-            )
-        ],
+    db.add_all(
+        [
+            project,
+        ]
     )
-    db.add_all([project, role])
     db.flush()
     db.add(
         ProjectMember(
@@ -65,16 +52,10 @@ def creation_world(db, make_client):
             user_id=office.id,
             created_by=admin.id,
             updated_by=admin.id,
-            role_assignments=[ProjectMemberRole(role_id=role.id)],
+            role="engineer",
         )
     )
-    db.add(
-        UserModulePermission(
-            user_id=office.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
+    pass
     db.commit()
     clients = {}
     tokens = {}
@@ -95,7 +76,6 @@ def creation_world(db, make_client):
         project_id=project.id,
         office_id=office.id,
         admin_id=admin.id,
-        role_id=role.id,
         admin=clients["admin"],
         office=clients["office"],
         error_office=error_office,
@@ -281,22 +261,23 @@ def test_duplicate_names_include_inactive_and_unicode_casefold(
     assert counts(engine) == before
 
 
-@pytest.mark.parametrize("missing", ["edit", "inspection", "other_project"])
+@pytest.mark.parametrize("missing", ["edit", "no_role", "other_project"])
 def test_creation_permission_boundary(world, db_session, engine, missing):
+    # 新增項目限專案工程師以上（project_inspection_item.edit）。
     if missing == "edit":
-        db_session.execute(
-            delete(RolePermission).where(
-                RolePermission.role_id == world.role_id,
-                RolePermission.code == "project_inspection_item.edit",
-            )
+        set_member_role(
+            db_session,
+            project_id=world.project_id,
+            user_id=world.office_id,
+            role="inspector",
         )
-    elif missing == "inspection":
-        db_session.execute(
-            delete(UserModulePermission).where(
-                UserModulePermission.user_id == world.office_id
-            )
+    elif missing == "no_role":
+        set_member_role(
+            db_session,
+            project_id=world.project_id,
+            user_id=world.office_id,
+            role=None,
         )
-    db_session.commit()
     url = (
         path(world)
         if missing != "other_project"
@@ -580,22 +561,15 @@ def test_creation_rejects_server_owned_fields(world, engine, field):
 
 
 def test_template_management_alone_cannot_create(world, db_session, engine):
-    """不能藉只有範本管理能力越過專案編輯與查核模組權限。"""
-    db_session.execute(
-        delete(RolePermission).where(RolePermission.role_id == world.role_id)
+    """只有範本管理權（沒有專案角色）不能藉此新增專案項目。"""
+    set_member_role(
+        db_session,
+        project_id=world.project_id,
+        user_id=world.office_id,
+        role=None,
     )
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == world.office_id
-        )
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=world.office_id,
-            permission_code="template.manage",
-            source="manual",
-        )
-    )
+    office_user = db_session.get(User, world.office_id)
+    office_user.can_manage_templates = True
     db_session.commit()
     result = world.office.post(path(world), json=item_body())
     assert result.status_code == 403, result.text

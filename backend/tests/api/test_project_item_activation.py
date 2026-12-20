@@ -9,14 +9,10 @@ from app.models import (
     AuditLog,
     InspectionTask,
     ProjectInspectionItem,
-    ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
-    UserModulePermission,
 )
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.api.test_project_template_application import _create_templates
+from tests.fixed_roles import set_member_role
 
 
 @pytest.fixture
@@ -121,33 +117,15 @@ def test_new_selection_rejected_but_retained_inactive_draft_can_dispatch(
     )
 
 
-def test_activation_permissions_module_boundary_and_scope(world, db_session):
-    """有 edit 但無 inspection.use 不得切換；Admin 及有效編輯者可切換。"""
-    admin_id = world["admin_user"].id
+def test_activation_permissions_follow_fixed_role_and_scope(world, db_session):
+    """查核人員以下不得切換；Admin 及專案工程師以上可切換。"""
     user_id = world["plain_user"].id
-    role = Role(
-        name="停用編輯者",
-        created_by=admin_id,
-        updated_by=admin_id,
-        permission_codes=[RolePermission(code="project_inspection_item.edit")],
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=user_id,
+        role="inspector",
     )
-    db_session.add(role)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.user_id == user_id,
-            ProjectMember.project_id == world["project"].id,
-        )
-    )
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
-    grant = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == user_id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    db_session.delete(grant)
-    db_session.commit()
     path = _path(world)
     for action in ("deactivate", "activate"):
         for who in ("plain", "field", "outsider"):
@@ -160,14 +138,12 @@ def test_activation_permissions_module_boundary_and_scope(world, db_session):
             assert (
                 world["admin"].post(f"{foreign}:{action}").status_code == 404
             )
-    db_session.add(
-        UserModulePermission(
-            user_id=user_id,
-            permission_code="inspection.use",
-            source="manual",
-        )
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=user_id,
+        role="engineer",
     )
-    db_session.commit()
     for action in ("deactivate", "activate"):
         response = world["plain"].post(f"{path}:{action}")
         assert response.status_code == 200, response.text

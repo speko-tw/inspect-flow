@@ -103,8 +103,8 @@ def test_metadata_matches_the_repository(metadata: dict) -> None:
     assert metadata["previous"]["tag"] == BASELINE_TAG
     assert metadata["image"]["tag"] == version
     assert {e["event_type"] for e in metadata["audit_events"]} >= {
-        "user.active_changed",
-        "user.account_expiry_changed",
+        "project_member.roles_changed",
+        "project.manager_transferred",
     }
 
 
@@ -199,7 +199,7 @@ def test_table_overrides_apply_and_reject_stale_entries() -> None:
     }
 
     tables = module.compare_tables(
-        ["t_old"], ["t_old", "t_new", "t_plain"], overrides
+        ["t_old"], ["t_old", "t_new", "t_plain"], overrides, []
     )
 
     assert tables["new"] == [
@@ -209,8 +209,344 @@ def test_table_overrides_apply_and_reject_stale_entries() -> None:
     assert tables["may_change_rows"] == overrides["may_change_rows"]
     with pytest.raises(module.ReleaseMetadataError):
         module.compare_tables(
-            ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}
+            ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}, []
         )
+
+
+def test_migration_row_declarations_merge_and_allow_overrides() -> None:
+    module = load_script()
+    declarations = [
+        {"table": "roles", "reason": "second"},
+        {"table": "roles", "reason": "first"},
+        {"table": "audit_logs", "reason": "inserted"},
+    ]
+
+    tables = module.compare_tables(
+        ["roles", "audit_logs"],
+        ["roles", "audit_logs"],
+        {"may_change_rows": [{"table": "roles", "reason": "override"}]},
+        declarations,
+    )
+
+    assert tables["may_change_rows"] == [
+        {"table": "audit_logs", "reason": "inserted"},
+        {"table": "roles", "reason": "override"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        'op.execute("PRAGMA foreign_keys=OFF")',
+        "op.bulk_insert(table, rows)",
+        'sa.text("UPDATE companies SET work_scope = :value")',
+        'sa.text("INSERT INTO roles (id) VALUES (:id)")',
+        'sa.text("DELETE FROM roles WHERE id = :id")',
+        "sa.update(table)",
+        "table.insert()",
+        "table.delete()",
+    ],
+)
+def test_new_migration_row_operations_require_declarations(
+    tmp_path: Path, operation: str
+) -> None:
+    module = load_script()
+    path = tmp_path / "migration.py"
+    path.write_text(
+        f"from alembic import op\ndef upgrade():\n    {operation}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.migration_row_changes(path)
+
+
+def test_row_neutral_migration_operation_requires_explicit_empty_declaration(
+    tmp_path: Path,
+) -> None:
+    module = load_script()
+    path = tmp_path / "migration.py"
+    path.write_text(
+        "MAY_CHANGE_ROWS: list[dict[str, str]] = []\n"
+        'op.execute("PRAGMA foreign_keys=OFF")\n',
+        encoding="utf-8",
+    )
+
+    assert module.migration_row_changes(path) == []
+
+
+def test_release_range_rejects_unmarked_migration_after_policy_baseline(
+    tmp_path: Path,
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n',
+        encoding="utf-8",
+    )
+    migration = versions / "new.py"
+    migration.write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        'op.execute("PRAGMA foreign_keys=OFF")\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+    migration.write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        "MAY_CHANGE_ROWS = []\n"
+        'op.execute("PRAGMA foreign_keys=OFF")\n',
+        encoding="utf-8",
+    )
+    assert (
+        module.collect_migration_row_changes(tmp_path, {"new_revision"}) == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("verb", "name"),
+    [
+        pytest.param(
+            verb,
+            name,
+            id=f"{verb.lower()}-{name.replace(' ', '').replace('.', '-')}",
+        )
+        for verb in ("DELETE", "UPDATE", "INSERT INTO")
+        for name in (
+            "roles",
+            '"roles"',
+            "`roles`",
+            "[roles]",
+            "public.roles",
+            '"public"."roles"',
+            "`public`.`roles`",
+            "[public].[roles]",
+        )
+    ],
+)
+def test_release_range_rejects_unmarked_quoted_sql_identifiers(
+    tmp_path: Path, verb: str, name: str
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    if verb == "DELETE":
+        sql = f"DELETE FROM {name} WHERE id = 1"
+    elif verb == "UPDATE":
+        sql = f"UPDATE {name} SET name = 'new' WHERE id = 1"
+    else:
+        sql = f"INSERT INTO {name} (id) VALUES (1)"
+    statement = f"connection.execute(sa.text({sql!r}))"
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n',
+        encoding="utf-8",
+    )
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        "import sqlalchemy as sa\n"
+        "def upgrade():\n"
+        f"    {statement}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
+@pytest.mark.parametrize(
+    ("imports", "operation"),
+    [
+        ("", "connection.execute(table.delete())"),
+        (
+            "import sqlalchemy as sa\n",
+            'connection.execute(sa.text("DELETE FROM roles WHERE id = :id"))',
+        ),
+        (
+            "from sqlalchemy import update\n",
+            'connection.execute(update(table).values(name="new"))',
+        ),
+        (
+            "from sqlalchemy import insert\n",
+            "connection.execute(insert(table).values(id=1))",
+        ),
+        (
+            "from sqlalchemy import delete as remove_rows\n",
+            "connection.execute(remove_rows(table))",
+        ),
+        (
+            "",
+            "    from sqlalchemy import delete as remove_rows\n"
+            "    connection.execute(remove_rows(table))",
+        ),
+    ],
+)
+def test_release_range_rejects_unmarked_direct_import_dml(
+    tmp_path: Path, imports: str, operation: str
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n',
+        encoding="utf-8",
+    )
+    indented_operation = operation
+    if not operation.startswith("    "):
+        indented_operation = f"    {operation}"
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        f"{imports}"
+        "def upgrade():\n"
+        f"{indented_operation}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
+@pytest.mark.parametrize("verb", ["DELETE", "UPDATE", "INSERT INTO"])
+@pytest.mark.parametrize("use_fstring", [False, True])
+def test_release_range_detects_escaped_sql(
+    tmp_path: Path, verb: str, use_fstring: bool
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    table_name = '"roles"'
+    sql = (
+        f"{verb} FROM {table_name} WHERE id = 1"
+        if verb == "DELETE"
+        else f"{verb} {table_name} SET name = 'new' WHERE id = 1"
+        if verb == "UPDATE"
+        else f"{verb} {table_name} (id) VALUES (1)"
+    )
+    escaped_sql = sql.replace('"', '\\"')
+    literal = f'f"{escaped_sql} {{1}}"' if use_fstring else f'"{escaped_sql}"'
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n', encoding="utf-8"
+    )
+    (versions / "new.py").write_text(
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        "import sqlalchemy as sa\ndef upgrade():\n"
+        f"    connection.execute(sa.text({literal}))\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(module.ReleaseMetadataError, match="MAY_CHANGE_ROWS"):
+        module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
+@pytest.mark.parametrize("verb", ["DELETE FROM", "UPDATE", "INSERT INTO"])
+@pytest.mark.parametrize("declared", [False, True])
+def test_release_range_detects_interpolated_table_names(
+    tmp_path: Path, verb: str, declared: bool
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    baseline = module.ROW_CHANGE_DECLARATION_BASELINE
+    declaration = (
+        'MAY_CHANGE_ROWS = [{"table": "roles", "reason": "test"}]\n'
+        if declared
+        else ""
+    )
+    sql = f'f"{verb} {{table}} WHERE id = 1"'
+    source = (
+        f'revision = "new_revision"\ndown_revision = "{baseline}"\n'
+        f"{declaration}"
+        "import sqlalchemy as sa\n"
+        "def upgrade():\n"
+        '    table = "roles"\n'
+        f"    connection.execute(sa.text({sql}))\n"
+    )
+    (versions / "baseline.py").write_text(
+        f'revision = "{baseline}"\ndown_revision = None\n', encoding="utf-8"
+    )
+    path = versions / "new.py"
+    path.write_text(source, encoding="utf-8")
+    if declared:
+        assert module.collect_migration_row_changes(
+            tmp_path, {"new_revision"}
+        ) == [{"table": "roles", "reason": "test"}]
+    else:
+        with pytest.raises(
+            module.ReleaseMetadataError,
+            match=(
+                r"new\.py:6: SQL table is unknown.*"
+                r"manually declare MAY_CHANGE_ROWS"
+            ),
+        ):
+            module.collect_migration_row_changes(tmp_path, {"new_revision"})
+
+
+def test_historic_migrations_before_policy_baseline_are_grandfathered(
+    tmp_path: Path,
+) -> None:
+    module = load_script()
+    versions = tmp_path / "backend/alembic/versions"
+    versions.mkdir(parents=True)
+    (versions / "historic.py").write_text(
+        'revision = "historic_revision"\ndown_revision = None\n'
+        'op.execute("PRAGMA foreign_keys=OFF")\n',
+        encoding="utf-8",
+    )
+
+    assert (
+        module.collect_migration_row_changes(tmp_path, {"historic_revision"})
+        == []
+    )
+
+
+def test_current_repository_migrations_have_policy_declarations() -> None:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    module = load_script()
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "backend/alembic"))
+    revisions = {
+        revision.revision
+        for revision in ScriptDirectory.from_config(config).walk_revisions()
+    }
+
+    changes = module.collect_migration_row_changes(ROOT, revisions)
+
+    assert {item["table"] for item in changes} >= {
+        "roles",
+        "role_permissions",
+        "audit_logs",
+        "companies",
+        "reports",
+        "report_photo_references",
+        "report_photo_blobs",
+    }
+
+
+def test_migration_row_declarations_must_be_literal_and_well_formed(
+    tmp_path: Path,
+) -> None:
+    module = load_script()
+    path = tmp_path / "migration.py"
+    path.write_text(
+        "MAY_CHANGE_ROWS = make_declaration()\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(module.ReleaseMetadataError, match="literal list"):
+        module.migration_row_changes(path)
+
+    path.write_text(
+        'MAY_CHANGE_ROWS = [{"table": "roles"}]\n', encoding="utf-8"
+    )
+    with pytest.raises(module.ReleaseMetadataError, match="table and reason"):
+        module.migration_row_changes(path)
 
 
 def test_contract_files_are_read_from_the_exported_ref(

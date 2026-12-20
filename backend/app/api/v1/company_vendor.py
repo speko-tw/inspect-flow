@@ -14,10 +14,15 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError, ErrorCode
 from app.api.pagination import write_call
 from app.api.v1._management_errors import management_api_error
-from app.auth.access import require_admin
+from app.auth.access import require_people_management
 from app.auth.dependencies import get_db
 from app.models import Company, CompanyContact
 from app.models.company import InvalidProfileFieldError
+from app.services.companies import (
+    DeletedCompanyError,
+    RetiredCompanyIdentifierConflictError,
+    lock_company_for_mutation,
+)
 from app.services.company_vendor import (
     ContactInput,
     check_vendor_requirements,
@@ -30,7 +35,7 @@ from app.services.company_vendor import (
 router = APIRouter(
     prefix="/companies",
     tags=["companies"],
-    dependencies=[Depends(require_admin, scope="function")],
+    dependencies=[Depends(require_people_management, scope="function")],
 )
 
 # 傳輸層上限：高於各欄位的領域上限，讓領域檢查自己回報超長。
@@ -107,6 +112,16 @@ def _get_company(db: Session, company_id: UUID) -> Company:
     return company
 
 
+def _get_writable_company(db: Session, company_id: UUID) -> Company:
+    """DOM-R93：拒絕對永久退場公司的子資源寫入。"""
+    company = _get_company(db, company_id)
+    try:
+        lock_company_for_mutation(db, company)
+    except DeletedCompanyError as exc:
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404) from exc
+    return company
+
+
 def _field_error(exc: InvalidProfileFieldError) -> APIError:
     return APIError(
         ErrorCode.REQUEST_VALIDATION_FAILED,
@@ -146,7 +161,7 @@ def patch_vendor_profile(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> VendorProfileResponse:
     """DOM-R48、R49：廠商代碼不分大小寫唯一，重複回 409。"""
-    company = _get_company(db, company_id)
+    company = _get_writable_company(db, company_id)
     try:
         write_call(
             lambda: update_vendor_profile(
@@ -156,6 +171,13 @@ def patch_vendor_profile(
         )
     except InvalidProfileFieldError as exc:
         raise _field_error(exc) from exc
+    except RetiredCompanyIdentifierConflictError as exc:
+        error_code = (
+            ErrorCode.COMPANY_NAME_CONFLICT
+            if exc.field == "name"
+            else ErrorCode.COMPANY_VENDOR_CODE_CONFLICT
+        )
+        raise APIError(error_code, 409) from exc
     return _vendor_response(company)
 
 
@@ -175,7 +197,7 @@ def put_contacts(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> ContactsResponse:
     """DOM-R85：整批取代；欄位錯誤以 ``/contacts/<索引>/<欄位>`` 定位。"""
-    company = _get_company(db, company_id)
+    company = _get_writable_company(db, company_id)
     items = [
         ContactInput(
             id=item.id,

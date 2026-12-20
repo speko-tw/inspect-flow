@@ -9,6 +9,7 @@ from app.models import Report, ReportGenerationAttempt, ReportSnapshot
 from app.services.report_state import (
     ReportStateError,
     VerifiedReportFiles,
+    can_read_preview,
     complete_preview,
     edit_form,
     expire_preview,
@@ -59,6 +60,32 @@ def _records(status="DRAFT"):
         report.preview_docx_storage_key = "old/docx"
         report.preview_pdf_storage_key = "old/pdf"
     return report, snapshot, attempt
+
+
+@pytest.mark.parametrize(
+    ("status", "has_preview", "readable"),
+    [
+        ("DRAFT", False, False),
+        ("DRAFT", True, True),
+        ("PENDING_ISSUE", False, False),
+        ("PENDING_ISSUE", True, True),
+        ("GENERATING", True, False),
+        ("ISSUED", True, False),
+        ("SUPERSEDED", True, False),
+        ("CANCELLED", True, False),
+    ],
+)
+def test_preview_readability_requires_draft_or_pending_with_artifact(
+    status, has_preview, readable
+):
+    report, *_ = _records(status)
+    if has_preview:
+        report.preview_docx_storage_key = "old/docx"
+        report.preview_pdf_storage_key = "old/pdf"
+    else:
+        report.preview_docx_storage_key = None
+        report.preview_pdf_storage_key = None
+    assert can_read_preview(report) is readable
 
 
 @pytest.mark.parametrize("origin", ["DRAFT", "PENDING_ISSUE"])

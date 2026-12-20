@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 
 import { Notice } from '../ui/Notice'
 import type { Company } from './api'
 import { CompanyBasics } from './CompanyBasics'
 import { CompanyContacts } from './CompanyContacts'
 import { CompanyLogo } from './CompanyLogo'
+import { CompanyPeople } from './CompanyPeople'
 import {
   getCompanyChecks,
   VENDOR_MISSING_LABELS,
@@ -23,12 +30,16 @@ export function CompanyDetail({
   onCompanyChange,
   onDirty,
   onEditingChange,
+  dangerActions,
+  onPeopleLoaded,
 }: {
   company: Company
   onCompanyChange: (company: Company) => void
   onDirty: (dirty: boolean) => void
   /** 有區塊正在修改時回報 true，讓頁面鎖住停用／啟用公司。 */
   onEditingChange: (editing: boolean) => void
+  dangerActions?: ReactNode
+  onPeopleLoaded?: (count: number) => void
 }) {
   // 以公司為生命週期：切換公司時各區塊重新載入、不沿用舊草稿。
   return (
@@ -38,6 +49,8 @@ export function CompanyDetail({
       onCompanyChange={onCompanyChange}
       onDirty={onDirty}
       onEditingChange={onEditingChange}
+      dangerActions={dangerActions}
+      onPeopleLoaded={onPeopleLoaded}
     />
   )
 }
@@ -47,11 +60,15 @@ function CompanyDetailSections({
   onCompanyChange,
   onDirty,
   onEditingChange,
+  dangerActions,
+  onPeopleLoaded,
 }: {
   company: Company
   onCompanyChange: (company: Company) => void
   onDirty: (dirty: boolean) => void
   onEditingChange: (editing: boolean) => void
+  dangerActions?: ReactNode
+  onPeopleLoaded?: (count: number) => void
 }) {
   const [activeSection, setActiveSection] = useState<SectionId | null>(null)
   const [dirty, setDirty] = useState<Record<string, boolean>>({})
@@ -118,9 +135,22 @@ function CompanyDetailSections({
         company={company}
         checks={checks}
         onCompanyChange={onCompanyChange}
-      />
+      >
+        <CompanyLogo
+          embedded
+          companyId={company.id}
+          onDirty={section('logo').onDirty}
+        />
+      </CompanyBasics>
       <CompanyContacts {...section('contacts')} companyId={company.id} />
-      <CompanyLogo companyId={company.id} onDirty={section('logo').onDirty} />
+      <CompanyPeople companyId={company.id} onPeopleLoaded={onPeopleLoaded} />
+      <section
+        className="company-section company-danger-actions"
+        aria-labelledby="company-danger-heading"
+      >
+        <h2 id="company-danger-heading">危險操作</h2>
+        {dangerActions}
+      </section>
     </div>
   )
 }

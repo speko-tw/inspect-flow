@@ -14,15 +14,12 @@ from app.models import (
     ProjectInspectionItem,
     ProjectInspectionPoint,
     ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
     User,
-    UserModulePermission,
 )
 from tests.api.query_count import select_count
 from tests.api.test_inspection_planning_api import _planning_world
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import highest_role
 
 # Generous ceiling for the fixed number of statements one list request may
 # issue (auth, permission and batched child loads). A per-row query on any
@@ -283,37 +280,13 @@ def test_field_task_permission_select_count_does_not_grow_with_projects(
     dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
     assert dispatched.status_code == 200, dispatched.text
 
-    inspect_role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
-    )
-    assert inspect_role is not None
-    no_inspect_role = Role(
-        name="Query count without inspection",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="inspection_plan.read")],
-    )
-    db_session.add(no_inspect_role)
-    db_session.flush()
-
-    # Project A has two roles: X lacks inspect, while Y grants it.
-    member_a = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == world["project"].id,
-            ProjectMember.user_id == world["field_user"].id,
-        )
-    )
-    assert member_a is not None
-    member_a.role_assignments.append(
-        ProjectMemberRole(role_id=no_inspect_role.id)
-    )
-
-    # Project B is a member project with a dispatched Task, but only role X.
+    # 專案 A 的成員是查核人員；專案 B 雖有已派出任務，但成員只有查閱角色，
+    # 沒有 inspect，所以 B 的任務不出現在現場清單。
     project_b = _create_permission_test_project(
         world,
         db_session,
         project_code="PERMISSION-COUNT-NEGATIVE",
-        role_id=no_inspect_role.id,
+        role_id="viewer",
     )
     task_b_id = project_b["task_id"]
 
@@ -339,7 +312,7 @@ def test_field_task_permission_select_count_does_not_grow_with_projects(
                 world,
                 db_session,
                 project_code=f"PERMISSION-COUNT-{index}",
-                role_id=inspect_role.id,
+                role_id="inspector",
             )
         count, visible_tasks = select_count(world["field"], url, **params)
         assert visible_tasks == target_projects
@@ -368,7 +341,7 @@ def _create_permission_test_project(
         user_id=world["field_user"].id,
         created_by=creator.id,
         updated_by=creator.id,
-        role_assignments=[ProjectMemberRole(role_id=role_id)],
+        role=highest_role([role_id]),
     )
     item = ProjectInspectionItem(
         id=uuid4(),
@@ -414,10 +387,6 @@ def test_assignee_query_count_and_cursor_page_do_not_grow_with_members(
     small, small_items = select_count(world["admin"], url, limit=2)
     assert small_items == 2
 
-    inspect_role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
-    )
-    assert inspect_role is not None
     added_users = []
     for sequence in range(8):
         person = create_root_user_with_company(db_session, f"PQ{sequence:02}")
@@ -428,16 +397,7 @@ def test_assignee_query_count_and_cursor_page_do_not_grow_with_members(
             updated_by=world["admin_user"].id,
         )
         if sequence % 2 == 0:
-            member.role_assignments.append(
-                ProjectMemberRole(role_id=inspect_role.id)
-            )
-            db_session.add(
-                UserModulePermission(
-                    user_id=person.id,
-                    permission_code="inspection.use",
-                    source="manual",
-                )
-            )
+            member.role = "inspector"
         db_session.add(member)
         added_users.append(person)
 
@@ -599,45 +559,31 @@ def test_locked_item_patch_batches_evidence_lookup(db_session, make_client):
     assert counts[0][1] == counts[1][1]
 
 
-@pytest.mark.parametrize("inspection_enabled", [True, False])
 def test_project_item_task_counts_are_only_computed_for_editors(
-    world, db_session, make_client, inspection_enabled
+    world, db_session, make_client
 ):
     """TPL-R27：唯讀項目清單不計算編輯專用的引用數。"""
     project_id = world["project"].id
     url = f"/api/v1/projects/{project_id}/inspection-items"
     editor = create_root_user_with_company(db_session, "COUNT-EDITOR")
-    role = Role(
-        name="Item editor",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="project_inspection_item.edit")],
-    )
-    db_session.add(role)
-    db_session.flush()
+    # 編輯項目（project_inspection_item.edit）是專案工程師以上。
     db_session.add(
         ProjectMember(
             project_id=project_id,
             user_id=editor.id,
             created_by=world["admin_user"].id,
             updated_by=world["admin_user"].id,
-            role_assignments=[ProjectMemberRole(role_id=role.id)],
+            role="engineer",
         )
     )
-    if inspection_enabled:
-        db_session.add(
-            UserModulePermission(
-                user_id=editor.id,
-                permission_code="inspection.use",
-                source="manual",
-            )
-        )
-    manager = create_root_user_with_company(db_session, "COUNT-MANAGER")
+    viewer = create_root_user_with_company(db_session, "COUNT-VIEWER")
     db_session.add(
-        UserModulePermission(
-            user_id=manager.id,
-            permission_code="template.manage",
-            source="manual",
+        ProjectMember(
+            project_id=project_id,
+            user_id=viewer.id,
+            created_by=world["admin_user"].id,
+            updated_by=world["admin_user"].id,
+            role="viewer",
         )
     )
     db_session.commit()
@@ -646,9 +592,9 @@ def test_project_item_task_counts_are_only_computed_for_editors(
     editor_client.cookies.set(
         SESSION_COOKIE_NAME, create_session(db_session, editor)[1]
     )
-    manager_client = make_client()
-    manager_client.cookies.set(
-        SESSION_COOKIE_NAME, create_session(db_session, manager)[1]
+    viewer_client = make_client()
+    viewer_client.cookies.set(
+        SESSION_COOKIE_NAME, create_session(db_session, viewer)[1]
     )
     db_session.commit()
 
@@ -667,10 +613,8 @@ def test_project_item_task_counts_are_only_computed_for_editors(
             event.remove(engine, "before_cursor_execute", record)
         return response, statements
 
-    editors = [world["admin"]]
-    readers = [world["field"], world["plain"], manager_client]
-    # AUT-R19：角色編輯權限須搭配 inspection.use 才能讀引用數。
-    (editors if inspection_enabled else readers).append(editor_client)
+    editors = [world["admin"], editor_client]
+    readers = [world["field"], viewer_client]
     for client in editors:
         response, statements = get_with_sql(client)
         assert response.status_code == 200, response.text

@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from 'react'
 
 import { FormErrorSummary, FormField, FormGroup } from '../components'
@@ -57,7 +58,12 @@ const FIELDS = [
   { key: 'email', label: '公司 Email', limit: 254, group: 'contact' },
   { key: 'website', label: '網站', limit: 512, group: 'contact' },
   { key: 'remarks', label: '備註', limit: 2000, group: 'remarks' },
-  { key: 'work_scope', label: '承接工項', group: 'vendor' },
+  {
+    key: 'work_scope',
+    label: '承接工項',
+    group: 'vendor',
+    hint: '選填。填寫公司承接的工程或服務內容，也可以留空。',
+  },
 ] as const
 
 const GROUPS = [
@@ -125,11 +131,28 @@ function serverFieldMessage(key: FieldKey, code: string): string {
   return '欄位內容不符合規則，請檢查後再試。'
 }
 
+function conflictField(error: HttpError): FieldKey | undefined {
+  if (error.status !== 409) return undefined
+  const details = error.details
+  if (
+    !details ||
+    typeof details !== 'object' ||
+    !('field' in details) ||
+    !('reason' in details) ||
+    details.reason !== 'conflict'
+  )
+    return undefined
+  if (details.field === '/name') return 'name'
+  if (details.field === '/vendor_code') return 'vendor_code'
+  return undefined
+}
+
 /** DOM-R90：基本資料區；一次儲存簡稱、報告用資料與廠商資料。 */
 export function CompanyBasics({
   company,
   checks,
   onCompanyChange,
+  children,
   onDirty,
   onChanged,
   activeSection,
@@ -138,6 +161,7 @@ export function CompanyBasics({
   company: Company
   checks: CompanyChecks | null
   onCompanyChange: (company: Company) => void
+  children?: ReactNode
 }) {
   const companyId = company.id
   const editing = useSectionEditing('basics', {
@@ -251,12 +275,23 @@ export function CompanyBasics({
   /** 失敗時把錯誤指到欄位；不認得的錯誤留在儲存鈕旁。 */
   function fail(caught: unknown) {
     if (caught instanceof HttpError) {
+      const conflict = conflictField(caught)
+      if (conflict === 'name')
+        return showErrors({
+          name: '已刪除公司仍保留名稱與代碼，不能重複使用。',
+        })
+      if (conflict === 'vendor_code')
+        return showErrors({
+          vendor_code: '已刪除公司仍保留名稱與代碼，不能重複使用。',
+        })
       if (caught.code === 'company.vendor_code_conflict')
         return showErrors({
-          vendor_code: '這個廠商代碼已被其他公司使用（不分大小寫）。',
+          vendor_code: '已刪除公司仍保留名稱與代碼，不能重複使用。',
         })
       if (caught.code === 'company.name_conflict')
-        return showErrors({ name: '這個簡稱已被其他公司使用。' })
+        return showErrors({
+          name: '已刪除公司仍保留名稱與代碼，不能重複使用。',
+        })
       const field = caught.fields?.[0]
       const key = FIELDS.find(
         ({ key: name }) => `/${name}` === field?.path,
@@ -429,7 +464,11 @@ export function CompanyBasics({
                     <FormField
                       key={field.key}
                       id={fieldId(field.key)}
-                      label={field.label}
+                      label={
+                        field.key === 'work_scope'
+                          ? `${field.label}（選填）`
+                          : field.label
+                      }
                       required={'required' in field}
                       description={
                         field.key === 'tax_id' && duplicateHint
@@ -510,6 +549,7 @@ export function CompanyBasics({
           )}
         </form>
       )}
+      {children}
     </section>
   )
 }

@@ -7,3 +7,363 @@
 .account-edit-title {
   margin-block-start: var(--space-6);
 }
+
+/* 分段篩選在左、搜尋框與搜尋鈕在右，同一列底邊對齊；窄畫面改單欄。 */
+.users-list-controls {
+  display: grid;
+  grid-template-columns: max-content minmax(16rem, 1fr);
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+}
+
+.users-list-controls .segmented-filter {
+  margin-bottom: 0;
+}
+
+.users-list-search {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.users-list-search .cursor-list-search {
+  width: 100%;
+}
+
+.users-secondary-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.users-secondary-filters select {
+  min-height: 44px;
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-3);
+}
+
+.users-secondary-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.users-company-filter {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.users-secondary-filters .users-deleted-count {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.users-secondary-filters .users-no-projects-filter input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.users-row-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.users-row-select input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.users-account-name-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.users-page button,
+.users-page a,
+.users-page select {
+  min-height: 44px;
+}
+
+.person-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.person-detail-heading h1,
+.person-detail-heading p {
+  margin: 0;
+}
+
+.person-detail-heading p {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.person-detail-heading button {
+  min-height: 44px;
+}
+
+.person-detail-heading__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.person-detail-card {
+  margin-block: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.person-detail-card > :first-child {
+  margin-block-start: 0;
+}
+
+.person-detail-card > :last-child {
+  margin-block-end: 0;
+}
+
+.person-detail-card h2 {
+  margin-block: 0 var(--space-3);
+}
+
+.person-detail-card__heading p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.person-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4) 0;
+}
+
+.person-detail-facts div {
+  min-width: 0;
+}
+
+.person-detail-facts dt {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.person-detail-facts dd {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.person-detail-facts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.users-company-missing {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.person-retired-card p {
+  margin-block: 0;
+}
+
+.person-governance-section + .person-governance-section {
+  margin-block-start: var(--space-4);
+}
+
+.person-governance-section > p {
+  color: var(--color-text-secondary);
+}
+
+.person-governance-grants {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.person-governance-grants legend {
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+
+.person-governance-grants label {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: start;
+  min-height: 44px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.person-governance-grants label input {
+  grid-row: 1;
+  align-self: start;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.person-governance-grant-copy {
+  display: grid;
+  grid-column: 2;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.person-governance-grant-copy span {
+  display: block;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+.person-governance-grants > button {
+  justify-self: start;
+  min-height: 48px;
+  margin-block-start: var(--space-2);
+}
+
+.person-lifecycle-card {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.person-lifecycle-card h2 {
+  margin: 0;
+  color: var(--color-status-danger);
+}
+
+.person-lifecycle-card > :not(h2) {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.person-lifecycle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.person-lifecycle-row p {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.person-lifecycle-row button {
+  min-height: 44px;
+  flex: 0 0 auto;
+}
+
+.person-lifecycle-card form {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.person-lifecycle-card form input {
+  min-height: 44px;
+  padding-inline: var(--space-3);
+}
+
+.person-lifecycle-card form button {
+  min-height: 44px;
+  justify-self: start;
+}
+
+@media (max-width: 600px) {
+  .users-list-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .users-secondary-filters {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .users-secondary-filters label {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .users-secondary-filters select {
+    flex: 1;
+    margin-inline-start: 0;
+  }
+
+  .person-detail-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .person-detail-heading button {
+    width: 100%;
+  }
+
+  .person-detail-heading__actions {
+    flex-direction: column;
+  }
+
+  .person-detail-card {
+    padding: var(--space-4);
+  }
+
+  .person-detail-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .person-lifecycle-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .person-lifecycle-row button,
+  .person-lifecycle-card form button {
+    width: 100%;
+  }
+}
+
+/* 搜尋框與搜尋鈕和左側分段篩選等高（含分段外框的內距）。 */
+.users-list-controls .users-list-search input,
+.users-list-controls .users-list-search button {
+  min-height: calc(var(--touch-target) + 2 * var(--space-segment-inset));
+}

@@ -1,7 +1,8 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import type { User } from '../api'
-import { listAllPages, managementErrorMessage } from '../api'
+import { managementErrorMessage } from '../api'
+import { useCurrentUser } from '../../auth/useCurrentUser'
 import {
   BottomBar,
   FormErrorSummary,
@@ -16,20 +17,27 @@ import {
   createProject,
   DEFAULT_COMPANY_ROLE,
   listCompanyRoles,
+  searchManagerCandidates,
+  personLabel,
   type CompanyRole,
+  type MemberCandidate,
   type Project,
   type ProjectInput,
 } from './api'
+import {
+  CANDIDATE_TRUNCATED_HINT,
+  useCandidateSearch,
+} from './useCandidateSearch'
 
-// 表單草稿：日期與建立者角色人選用字串保存（輸入框的值）。送出時
-// 日期轉成 null；建立者角色人選沒選就不送該欄位。
+// 表單草稿：日期與專案經理人選用字串保存（輸入框的值）。送出時日期
+// 轉成 null；專案經理必選（DOM-R65）。
 type ProjectDraft = Omit<
   ProjectInput,
-  'planned_start_date' | 'planned_completion_date' | 'creator_role_user_id'
+  'planned_start_date' | 'planned_completion_date' | 'manager_user_id'
 > & {
   planned_start_date: string
   planned_completion_date: string
-  creator_role_user_id: string
+  manager_user_id: string
 }
 
 const EMPTY_DRAFT: ProjectDraft = {
@@ -40,11 +48,11 @@ const EMPTY_DRAFT: ProjectDraft = {
   site_location: '',
   planned_start_date: '',
   planned_completion_date: '',
-  creator_role_user_id: '',
+  manager_user_id: '',
 }
 
 /**
- * ADM-R32：開設專案；Admin 可選填建立者角色人選。
+ * ADM-R32、DOM-R65：開設專案必須指定一位專案經理（可以是自己）。
  *
  * 表單頁父層負責離頁確認與成功導向，這裡只回報送出結果。
  */
@@ -60,22 +68,45 @@ export function ProjectCreationForm({
   onCreated: (project: Project) => void
 }) {
   const guard = useSubmitGuard()
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
+  const { user: currentUser } = useCurrentUser()
+  // 預設把自己當專案經理（內建系統帳號不能當經理，所以不預設）；其他人
+  // 用搜尋框挑選。
+  const self: MemberCandidate | null = currentUser.is_system
+    ? null
+    : {
+        id: currentUser.id,
+        username: currentUser.username,
+        name_zh: currentUser.name_zh,
+        company_name: null,
+      }
+  const [draft, setDraft] = useState<ProjectDraft>({
+    ...EMPTY_DRAFT,
+    manager_user_id: self?.id ?? '',
+  })
   const [roles, setRoles] = useState<CompanyRole[]>([])
-  const [people, setPeople] = useState<User[]>([])
+  const search = useCandidateSearch(searchManagerCandidates)
+  // 已選的人要在改搜尋後仍留在選單裡，所以另存選中的那一位。
+  const [picked, setPicked] = useState<MemberCandidate | null>(self)
   const [loadError, setLoadError] = useState('')
   const [optionsLoading, setOptionsLoading] = useState(true)
   const [optionsRetry, setOptionsRetry] = useState(0)
+  const optionsManualPending = useRef<boolean | null>(null)
+  const [optionsReveal, setOptionsReveal] = useState(false)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const requestErrorRef = useRef<HTMLParagraphElement | null>(null)
   const Heading = isAdmin ? 'h2' : 'h1'
-  const dirty = Object.keys(EMPTY_DRAFT).some(
+  // 預設的專案經理（自己）不算使用者改過的欄位。
+  const initialDraft: ProjectDraft = {
+    ...EMPTY_DRAFT,
+    manager_user_id: self?.id ?? '',
+  }
+  const dirty = Object.keys(initialDraft).some(
     (field) =>
       draft[field as keyof ProjectDraft] !==
-      EMPTY_DRAFT[field as keyof ProjectDraft],
+      initialDraft[field as keyof ProjectDraft],
   )
 
   useEffect(() => {
@@ -99,26 +130,15 @@ export function ProjectCreationForm({
   }, [error])
 
   useEffect(() => {
+    setOptionsReveal(optionsManualPending.current === isAdmin)
+    optionsManualPending.current = null
     let active = true
-    Promise.all([
-      listCompanyRoles(),
-      // 只有 Admin 能列全部人員（非 Admin 呼叫 GET /users 會 403），也
-      // 只有 Admin 能指定建立者角色人選（DOM-R65）。
-      isAdmin ? listAllPages<User>('/users') : Promise.resolve([]),
-    ])
-      .then(([companyRoles, users]) => {
+    // 專案經理人選改由搜尋框查詢專用的候選端點（限 Admin 與跨專案管理
+    // 權，只回名冊欄位），不依賴需要人員管理權的 GET /users（DOM-R65）。
+    listCompanyRoles()
+      .then((companyRoles) => {
         if (!active) return
         setRoles(companyRoles)
-        // 建立者角色人選限啟用、非系統帳號、非外部協作人員（DOM-R65、
-        // DOM-R71）；後端同樣會檢查。
-        setPeople(
-          users.filter(
-            (user) =>
-              user.is_active &&
-              !user.is_system &&
-              !user.is_external_collaborator,
-          ),
-        )
       })
       .catch((caught: unknown) => {
         if (active) setLoadError(managementErrorMessage(caught))
@@ -129,7 +149,7 @@ export function ProjectCreationForm({
     return () => {
       active = false
     }
-  }, [isAdmin, optionsRetry])
+  }, [isAdmin, optionsRetry, currentUser.id])
 
   function change(field: keyof ProjectDraft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }))
@@ -149,11 +169,7 @@ export function ProjectCreationForm({
       company_role: draft.company_role,
       planned_start_date: draft.planned_start_date || null,
       planned_completion_date: draft.planned_completion_date || null,
-      // 非 Admin 開專案自己就是建立者；帶這個欄位後端會回 422
-      // （DOM-R65），所以只有 Admin 且有選人時才送。
-      ...(isAdmin && draft.creator_role_user_id
-        ? { creator_role_user_id: draft.creator_role_user_id }
-        : {}),
+      manager_user_id: draft.manager_user_id,
     }
     try {
       const project = await createProject(input)
@@ -168,6 +184,7 @@ export function ProjectCreationForm({
           { path: '/client_name', key: 'client_name' },
           { path: '/site_location', key: 'site_location' },
           { path: '/company_role', key: 'company_role' },
+          { path: '/manager_user_id', key: 'manager_user_id' },
         ])
         const messages = Object.fromEntries(
           Object.entries(mapped.errors).map(([key, code]) => [
@@ -201,10 +218,17 @@ export function ProjectCreationForm({
       </Heading>
       {loadError && (
         <div>
-          <p role="alert">無法載入選項：{loadError}</p>
+          <Notice
+            variant="error"
+            autoReveal={optionsReveal}
+            requestKey={optionsRetry}
+          >
+            無法載入選項：{loadError}
+          </Notice>
           <button
             disabled={optionsLoading}
             onClick={() => {
+              optionsManualPending.current = isAdmin
               setOptionsLoading(true)
               setLoadError('')
               setOptionsRetry((value) => value + 1)
@@ -222,6 +246,7 @@ export function ProjectCreationForm({
           ['client_name', 'client-name', '業主／委託單位'],
           ['site_location', 'site-location', '整體工程地點'],
           ['company_role', 'company-role', '本公司在這個案子的角色'],
+          ['manager_user_id', 'manager-user', '專案經理'],
         ].flatMap(([key, fieldId, fieldLabel]) =>
           fieldErrors[key]
             ? [{ fieldId, fieldLabel, message: fieldErrors[key] }]
@@ -349,30 +374,71 @@ export function ProjectCreationForm({
             />
           )}
         </FormField>
-        {isAdmin && (
-          <FormField
-            id="creator-role-user"
-            label="建立者角色人選"
-            description="選一位人員，以建立者角色加入這個專案；不選的話專案先沒有成員，之後到『成員』頁再加入。"
-          >
-            {(control) => (
+        <FormField
+          id="manager-user"
+          label="專案經理"
+          required
+          description="每個專案都要有一位專案經理，可以選自己；之後由專案經理加入其他成員。"
+          error={fieldErrors.manager_user_id}
+        >
+          {(control) => (
+            <>
+              <input
+                aria-label="搜尋人員"
+                onChange={(event) => search.setQuery(event.target.value)}
+                // 在搜尋框按 Enter 是要搜尋，不是送出整張新增專案表單。
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.preventDefault()
+                }}
+                placeholder="輸入至少 2 個字搜尋帳號或姓名"
+                type="search"
+                value={search.query}
+              />
+              <p className="field-hint">
+                {search.status === 'loading'
+                  ? '搜尋中…'
+                  : search.status === 'failed'
+                    ? `搜尋失敗：${search.message}`
+                    : search.tooShort
+                      ? '輸入至少 2 個字後顯示符合的人員。'
+                      : search.candidates.length === 0
+                        ? '沒有符合的人員。'
+                        : search.hasMore
+                          ? CANDIDATE_TRUNCATED_HINT
+                          : ''}
+              </p>
               <select
                 {...control}
-                value={draft.creator_role_user_id}
-                onChange={(event) =>
-                  change('creator_role_user_id', event.target.value)
-                }
+                required
+                aria-required="true"
+                value={draft.manager_user_id}
+                onChange={(event) => {
+                  change('manager_user_id', event.target.value)
+                  setPicked(
+                    search.candidates.find(
+                      (person) => person.id === event.target.value,
+                    ) ?? null,
+                  )
+                }}
               >
-                <option value="">不指定</option>
-                {people.map((person) => (
+                <option value="">請選擇專案經理</option>
+                {picked &&
+                  !search.candidates.some(
+                    (person) => person.id === picked.id,
+                  ) && (
+                    <option key={picked.id} value={picked.id}>
+                      {personLabel(picked)}
+                    </option>
+                  )}
+                {search.candidates.map((person) => (
                   <option key={person.id} value={person.id}>
-                    {person.name_zh || person.username}（{person.username}）
+                    {personLabel(person)}
                   </option>
                 ))}
               </select>
-            )}
-          </FormField>
-        )}
+            </>
+          )}
+        </FormField>
       </FormGroup>
       {error && (
         <p ref={requestErrorRef} role="alert" tabIndex={-1}>

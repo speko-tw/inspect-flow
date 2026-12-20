@@ -22,54 +22,55 @@ const currentUser: CurrentUser = {
   name_en: null,
   name_zh: '鄧安娜',
   is_admin: false,
+  management_rights: { people: false, all_projects: false, templates: false },
   must_change_password: false,
   has_office_access: true,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_field_access: false,
   can_inspect_tasks: false,
   has_template_access: false,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: false,
   has_project_access: true,
-  is_external_collaborator: false,
+  extension_1: null,
+  extension_2: null,
+  mobile: null,
+  line_id: null,
+  wechat_id: null,
+  responsibilities: null,
+  management_grants: { people: false, all_projects: false, templates: false },
 }
 
 const roleA = {
   id: 'role-a',
   name: '檢視者',
-  permission_codes: ['project.read'],
-  is_external_allowed: true,
+  role_key: 'viewer',
+  description: '看進度。',
 }
 const roleB = {
   id: 'role-b',
   name: '管理者',
-  permission_codes: ['project.update'],
-  is_external_allowed: true,
+  role_key: 'manager',
+  description: '管理成員。',
 }
 
+// 每位成員只有一個固定角色（DOM-R19）；roleIds 只取第一個。
 function createMember(id: string, username: string, roleIds: string[]) {
+  const roleId = roleIds[0] ?? null
   return {
     id: `membership-${id}`,
     user_id: id,
     username,
-    role_ids: roleIds,
-    role_names: roleIds.map(
-      (roleId) =>
-        [roleA, roleB].find((role) => role.id === roleId)?.name ?? '',
-    ),
+    role_id: roleId,
+    role_name: [roleA, roleB].find((role) => role.id === roleId)?.name ?? null,
     name_zh: id === 'user-1' ? '鄧安娜' : '林鮑伯',
-    email: null,
     company_id: null,
     company_name: null,
     is_active: true,
-    is_external_collaborator: false,
-    module_status: { project_use: true, inspection_use: true },
   }
 }
 
 function renderMembers(
-  failBatch = false,
+  failBatch: boolean | 'reason' = false,
   bobRoleIds = ['role-a'],
   active = true,
   reloadGate?: Deferred<void>,
@@ -112,13 +113,23 @@ function renderMembers(
       if (call.method === 'GET' && call.path.endsWith('/assignable-roles'))
         return Response.json({ items: [roleA, roleB], next_cursor: null })
       if (call.path.endsWith('/members:batch-roles')) {
+        if (failBatch === 'reason')
+          return Response.json(
+            {
+              error: {
+                code: 'request.validation_failed',
+                fields: [{ path: '/reason', code: 'field.required' }],
+              },
+            },
+            { status: 422 },
+          )
         if (failBatch)
           return Response.json(
             { error: { code: 'request.validation_failed' } },
             { status: 422 },
           )
         const body = JSON.parse(call.body) as {
-          items: Array<{ user_id: string; role_ids: string[] }>
+          items: Array<{ user_id: string; role_id: string }>
         }
         for (const item of body.items) {
           const member = members.find(
@@ -127,7 +138,7 @@ function renderMembers(
           if (member) {
             Object.assign(
               member,
-              createMember(member.user_id, member.username, item.role_ids),
+              createMember(member.user_id, member.username, [item.role_id]),
             )
           }
         }
@@ -195,7 +206,7 @@ describe('專案成員批次角色（#414）', () => {
 
       await act(async () => gate.resolve())
       if (action === '批次改角色') {
-        expect(await within(card).findByText('檢視者、管理者')).toBeVisible()
+        expect(await within(card).findByText('管理者')).toBeVisible()
         expect(card.parentElement).toBe(list)
       } else {
         await waitFor(() => expect(screen.queryByText('林鮑伯')).toBeNull())
@@ -237,7 +248,7 @@ describe('專案成員批次角色（#414）', () => {
       ).toMatchObject({
         method: 'POST',
         body: JSON.stringify({
-          items: [{ user_id: 'user-2', role_ids: ['role-a', 'role-b'] }],
+          items: [{ user_id: 'user-2', role_id: 'role-b' }],
         }),
       }),
     )
@@ -264,149 +275,47 @@ describe('專案成員批次角色（#414）', () => {
       calls.filter((call) => call.path.endsWith('/members:batch-roles')),
     ).toHaveLength(1)
   })
-
-  it('收回成員最後一個角色時在前端拒絕，不送請求', async () => {
-    const { calls } = renderMembers()
+  it('Admin 批次降級經理被要求原因時，提示改用「修改角色」', async () => {
+    renderMembers('reason')
     await screen.findByText('林鮑伯')
     fireEvent.click(screen.getByRole('checkbox', { name: /林鮑伯/ }))
     fireEvent.change(await screen.findByLabelText('批次角色'), {
-      target: { value: 'role-a' },
+      target: { value: 'role-b' },
     })
     fireEvent.click(
-      await screen.findByRole('button', { name: '批次收回角色' }),
+      await screen.findByRole('button', { name: '批次指派角色' }),
     )
-    fireEvent.click(screen.getByRole('button', { name: '確認收回角色' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      '至少保留一個角色',
+    const section = screen.getByRole('region', { name: '批次角色操作' })
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      '降級專案經理須填寫原因，請改用該成員的「修改角色」。',
     )
-    expect(
-      calls.some((call) => call.path.endsWith('/members:batch-roles')),
-    ).toBe(false)
+    expect(screen.getByRole('checkbox', { name: /林鮑伯/ })).toBeChecked()
   })
-
-  it('批次收回角色以完整剩餘角色集合呼叫端點', async () => {
-    const { calls } = renderMembers(false, ['role-a', 'role-b'])
-    await screen.findByText('林鮑伯')
-    fireEvent.click(screen.getByRole('checkbox', { name: /林鮑伯/ }))
-    fireEvent.change(await screen.findByLabelText('批次角色'), {
-      target: { value: 'role-a' },
-    })
-    fireEvent.click(
-      await screen.findByRole('button', { name: '批次收回角色' }),
-    )
-    fireEvent.click(screen.getByRole('button', { name: '確認收回角色' }))
-
-    await waitFor(() =>
-      expect(
-        calls.find((call) => call.path.endsWith('/members:batch-roles')),
-      ).toMatchObject({
-        method: 'POST',
-        body: JSON.stringify({
-          items: [{ user_id: 'user-2', role_ids: ['role-b'] }],
-        }),
-      }),
-    )
-  })
-})
-
-it('B4a 勾選才顯示批次列；撤權先確認，Esc 不呼叫寫入 API', async () => {
-  const { calls } = renderMembers(false, ['role-a', 'role-b'])
-  const selection = await screen.findByRole('checkbox', { name: /林鮑伯/ })
-  expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
-  fireEvent.click(selection)
-  const toolbar = screen.getByRole('region', { name: '批次角色操作' })
-  expect(
-    within(toolbar).getByRole('button', { name: '批次收回角色' }),
-  ).toHaveAccessibleDescription('請先選擇要指派或收回的角色。')
-  expect(within(toolbar).getByLabelText(/批次角色/)).toBeRequired()
-
-  fireEvent.change(within(toolbar).getByLabelText('批次角色'), {
-    target: { value: 'role-a' },
-  })
-  fireEvent.click(
-    within(toolbar).getByRole('button', { name: '批次收回角色' }),
-  )
-  const confirm = screen.getByRole('group', { name: '收回專案角色' })
-  expect(
-    within(confirm).getByRole('button', { name: '確認收回角色' }),
-  ).toHaveClass('btn-danger')
-  expect(within(confirm).getByRole('button', { name: '取消' })).toHaveFocus()
-  fireEvent.keyDown(confirm, { key: 'Escape' })
-  expect(
-    calls.some((call) => call.path.endsWith('/members:batch-roles')),
-  ).toBe(false)
-  fireEvent.click(selection)
-  expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
 })
 
 // UDS-R18：成功後批次列卸載，結果必須接住鍵盤使用者的焦點。
-it.each(['assign', 'revoke'] as const)(
-  '批次 %s 成功後結果捲入視窗並接手焦點',
-  async (action) => {
-    const scrollIntoView = vi.fn()
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scrollIntoView,
-    })
-    renderMembers(false, ['role-a', 'role-b'])
-    fireEvent.click(await screen.findByRole('checkbox', { name: /bob.lin/ }))
-    fireEvent.change(screen.getByLabelText('批次角色'), {
-      target: { value: 'role-a' },
-    })
-    const toolbar = screen.getByRole('region', { name: '批次角色操作' })
-    const trigger = within(toolbar).getByRole('button', {
-      name: action === 'assign' ? '批次指派角色' : '批次收回角色',
-    })
-    trigger.focus()
-    fireEvent.click(trigger)
-    if (action === 'revoke') {
-      const confirm = within(toolbar).getByRole('button', {
-        name: '確認收回角色',
-      })
-      confirm.focus()
-      fireEvent.click(confirm)
-    }
-    const result = await screen.findByRole('status')
-    expect(result).toHaveTextContent(
-      action === 'assign' ? '指派角色「檢視者」' : '收回角色「檢視者」',
-    )
-    await waitFor(() => expect(result).toHaveFocus())
-    expect(scrollIntoView.mock.contexts).toContain(result)
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
-    expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
-  },
-)
-
-it.each(['清空', '增加對象'] as const)(
-  '收回確認後%s選取集合，必須重新開啟確認',
-  async (change) => {
-    const { calls } = renderMembers(
-      false,
-      ['role-a', 'role-b'],
-      true,
-      undefined,
-      [createMember('user-3', 'charlie.lin', ['role-a', 'role-b'])],
-    )
-    const selection = await screen.findByRole('checkbox', { name: /bob.lin/ })
-    fireEvent.click(selection)
-    fireEvent.change(screen.getByLabelText('批次角色'), {
-      target: { value: 'role-a' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '批次收回角色' }))
-    expect(screen.getByRole('group', { name: '收回專案角色' })).toBeVisible()
-    if (change === '清空') {
-      fireEvent.click(selection)
-      fireEvent.click(selection)
-    } else {
-      fireEvent.click(screen.getByRole('checkbox', { name: /charlie.lin/ }))
-    }
-    expect(screen.queryByRole('group', { name: '收回專案角色' })).toBeNull()
-    expect(screen.getByLabelText('批次角色')).toBeEnabled()
-    expect(
-      calls.filter((call) => call.path.endsWith('/members:batch-roles')),
-    ).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: '批次收回角色' }))
-    expect(screen.getByRole('group', { name: '收回專案角色' })).toBeVisible()
-  },
-)
+it('批次指派成功後結果捲入視窗並接手焦點', async () => {
+  const scrollIntoView = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  })
+  renderMembers(false, ['role-b'])
+  fireEvent.click(await screen.findByRole('checkbox', { name: /bob.lin/ }))
+  fireEvent.change(screen.getByLabelText('批次角色'), {
+    target: { value: 'role-a' },
+  })
+  const toolbar = screen.getByRole('region', { name: '批次角色操作' })
+  const trigger = within(toolbar).getByRole('button', {
+    name: '批次指派角色',
+  })
+  trigger.focus()
+  fireEvent.click(trigger)
+  const result = await screen.findByRole('status')
+  expect(result).toHaveTextContent('指派角色「檢視者」')
+  await waitFor(() => expect(result).toHaveFocus())
+  expect(scrollIntoView.mock.contexts).toContain(result)
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+  expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
+})

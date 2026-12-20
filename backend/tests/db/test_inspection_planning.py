@@ -24,10 +24,7 @@ from app.models import (
     ProjectInspectionItemChange,
     ProjectInspectionPoint,
     ProjectMember,
-    ProjectMemberRole,
     ProjectZone,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotEvidenceRequirement,
@@ -37,6 +34,7 @@ from app.models import (
     TaskSnapshotTextStandard,
 )
 from tests.db.conftest import create_root_user_with_company, make_system_admin
+from tests.fixed_roles import create_role, highest_role
 
 _ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -797,20 +795,19 @@ def test_postgres_concurrent_completion_derives_completed_plan(
     actor = create_root_user_with_company(session, "IP406RACE")
     make_system_admin(actor)
     project = _project(session, actor, "IP406RACE")
-    role = Role(
+    role = create_role(
+        None,
         name="planning-406-concurrent-inspect",
-        created_by=actor.id,
-        updated_by=actor.id,
-        permission_codes=[RolePermission(code="inspection_task.inspect")],
+        permission_codes=["inspection_task.inspect"],
     )
-    session.add(role)
+    pass
     session.flush()
     member = ProjectMember(
         project_id=project.id,
         user_id=actor.id,
         created_by=actor.id,
         updated_by=actor.id,
-        role_assignments=[ProjectMemberRole(role_id=role.id)],
+        role=highest_role([role.id]),
     )
     session.add(member)
     plan = InspectionPlan(

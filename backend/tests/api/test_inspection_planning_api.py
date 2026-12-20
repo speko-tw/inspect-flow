@@ -26,17 +26,14 @@ from app.models import (
     ProjectInspectionPoint,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectZone,
-    Role,
-    RolePermission,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotMeasurementField,
     TaskSnapshotPoint,
-    UserModulePermission,
 )
 from tests.db.conftest import create_root_user_with_company
+from tests.fixed_roles import create_role, highest_role, set_member_role
 
 _API_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -73,57 +70,47 @@ def _planning_world(db_session, make_client):
         created_by=admin.id,
         updated_by=admin.id,
     )
-    role = Role(
+    role = create_role(
+        None,
         name="API field inspector",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[
-            RolePermission(code="inspection_task.inspect"),
-        ],
+        permission_codes=["inspection_task.inspect"],
     )
-    field_reader_role = Role(
+    field_reader_role = create_role(
+        None,
         name="API field planning reader",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[
-            RolePermission(code="inspection_task.inspect"),
-            RolePermission(code="inspection_plan.read"),
-        ],
+        permission_codes=["inspection_plan.read", "inspection_task.inspect"],
     )
-    reader_role = Role(
+    reader_role = create_role(
+        None,
         name="API planning reader",
-        created_by=admin.id,
-        updated_by=admin.id,
-        permission_codes=[RolePermission(code="inspection_plan.read")],
+        permission_codes=["inspection_plan.read"],
     )
-    manager_role = Role(
+    manager_role = create_role(
+        None,
         name="API planning manager",
-        created_by=admin.id,
-        updated_by=admin.id,
         permission_codes=[
-            RolePermission(code=code)
-            for code in (
-                "inspection_plan.read",
-                "inspection_plan.create",
-                "inspection_plan.manage",
-                "inspection_plan.archive",
-                "inspection_plan.unarchive",
-                "inspection_task.read",
-                "inspection_task.manage",
-                "inspection_task.create",
-                "inspection_task.dispatch",
-                "inspection_task.assign",
-                "inspection_task.inspect",
-                "inspection_task.delete_draft",
-                "inspection_task.cancel",
-                "project_zone.read",
-                "project_zone.manage",
-                "project_inspection_item.edit",
-            )
+            "inspection_plan.archive",
+            "inspection_plan.create",
+            "inspection_plan.manage",
+            "inspection_plan.read",
+            "inspection_plan.unarchive",
+            "inspection_task.assign",
+            "inspection_task.cancel",
+            "inspection_task.create",
+            "inspection_task.delete_draft",
+            "inspection_task.dispatch",
+            "inspection_task.inspect",
+            "inspection_task.manage",
+            "inspection_task.read",
+            "project_inspection_item.edit",
+            "project_zone.manage",
+            "project_zone.read",
         ],
     )
     db_session.add_all(
-        [project, role, field_reader_role, reader_role, manager_role]
+        [
+            project,
+        ]
     )
     db_session.flush()
     member = ProjectMember(
@@ -131,28 +118,28 @@ def _planning_world(db_session, make_client):
         user_id=field_user.id,
         created_by=admin.id,
         updated_by=admin.id,
-        role_assignments=[ProjectMemberRole(role_id=role.id)],
+        role=highest_role([role.id]),
     )
     field_member_two = ProjectMember(
         project_id=project.id,
         user_id=field_user_two.id,
         created_by=admin.id,
         updated_by=admin.id,
-        role_assignments=[ProjectMemberRole(role_id=role.id)],
+        role=highest_role([role.id]),
     )
     field_reader_member = ProjectMember(
         project_id=project.id,
         user_id=field_reader.id,
         created_by=admin.id,
         updated_by=admin.id,
-        role_assignments=[ProjectMemberRole(role_id=field_reader_role.id)],
+        role=highest_role([field_reader_role.id]),
     )
     reader_member = ProjectMember(
         project_id=project.id,
         user_id=reader.id,
         created_by=admin.id,
         updated_by=admin.id,
-        role_assignments=[ProjectMemberRole(role_id=reader_role.id)],
+        role=highest_role([reader_role.id]),
     )
     plain_member_row = ProjectMember(
         project_id=project.id,
@@ -165,7 +152,7 @@ def _planning_world(db_session, make_client):
         user_id=admin.id,
         created_by=admin.id,
         updated_by=admin.id,
-        role_assignments=[ProjectMemberRole(role_id=manager_role.id)],
+        role=highest_role([manager_role.id]),
     )
     item = ProjectInspectionItem(
         id=uuid7(),
@@ -220,21 +207,7 @@ def _planning_world(db_session, make_client):
             item_two_point,
         ]
     )
-    db_session.add_all(
-        UserModulePermission(
-            user_id=user.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-        for user in (
-            field_user,
-            field_reader,
-            field_user_two,
-            reader,
-            plain_member,
-            admin,
-        )
-    )
+    pass
     db_session.commit()
     tokens = {
         "admin": create_session(db_session, admin)[1],
@@ -257,6 +230,7 @@ def _planning_world(db_session, make_client):
         "field_user": field_user,
         "field_user_two": field_user_two,
         "field_reader_user": field_reader,
+        "reader_user": reader,
         "plain_user": plain_member,
         "admin_user": admin,
         "project": project,
@@ -288,41 +262,10 @@ def test_single_project_read_is_limited_for_planning_members(
     project_id = world["project"].id
     path = f"/api/v1/projects/{project_id}"
 
-    assert world["reader"].get(path).status_code == 403
-    assert world["field"].get(path).status_code == 403
+    # 非成員、尚未轉換（沒有固定角色）的成員都不能讀。
     assert world["outsider"].get(path).status_code == 403
-
-    project_reader = world["plain_user"]
-    project_reader_permission = Role(
-        name="Project basic reader",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
-        permission_codes=[RolePermission(code="project.read")],
-    )
-    db_session.add(project_reader_permission)
-    db_session.flush()
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == project_reader.id,
-        )
-    )
-    assert member is not None
-    member.role_assignments.append(
-        ProjectMemberRole(role_id=project_reader_permission.id)
-    )
-    db_session.add(
-        UserModulePermission(
-            user_id=project_reader.id,
-            permission_code="project.use",
-            source="manual",
-        )
-    )
-    db_session.commit()
-
-    basic = world["plain"].get(path)
-    assert basic.status_code == 200, basic.text
-    assert set(basic.json()) == {
+    assert world["plain"].get(path).status_code == 403
+    basic_keys = {
         "id",
         "project_code",
         "name",
@@ -330,13 +273,27 @@ def test_single_project_read_is_limited_for_planning_members(
         "planned_start_date",
         "planned_completion_date",
     }
+    # 查閱人員與查核人員只看基本欄位；工程師以上才有完整欄位。
+    for key in ("reader", "field"):
+        basic = world[key].get(path)
+        assert basic.status_code == 200, basic.text
+        assert set(basic.json()) == basic_keys
     assert basic.json()["project_code"] == "PLAN-API-1"
-    assert basic.json()["company_role"] == "contractor"
 
-    db_session.query(UserModulePermission).filter_by(
-        user_id=project_reader.id,
-        permission_code="project.use",
-    ).delete()
+    set_member_role(
+        db_session,
+        project_id=project_id,
+        user_id=world["plain_user"].id,
+        role="viewer",
+    )
+    db_session.commit()
+    assert world["plain"].get(path).status_code == 200
+    set_member_role(
+        db_session,
+        project_id=project_id,
+        user_id=world["plain_user"].id,
+        role=None,
+    )
     db_session.commit()
     assert world["plain"].get(path).status_code == 403
 
@@ -370,19 +327,18 @@ def test_assignee_candidates_require_active_member_and_inspection_use(
     assert inactive.id not in candidate_ids
 
 
-def test_assignee_candidates_exclude_members_without_inspection_use(
+def test_assignee_candidates_exclude_members_without_inspection_role(
     db_session, make_client
 ):
     world = _planning_world(db_session, make_client)
     user = world["field_user_two"]
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == user.id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 降為查閱人員後沒有「查核」權限，不再是可指派人選。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=user.id,
+        role="viewer",
     )
-    assert permission is not None
-    db_session.delete(permission)
     db_session.commit()
 
     response = world["admin"].get(
@@ -408,46 +364,27 @@ def test_assignee_candidates_require_caller_inspection_use(
 ):
     world = _planning_world(db_session, make_client)
     caller = world["plain_user"]
-    member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == world["project"].id,
-            ProjectMember.user_id == caller.id,
-        )
-    )
-    assert member is not None
-    manager_role = db_session.scalar(
-        select(Role).where(Role.name == "API planning manager")
-    )
-    assert manager_role is not None
-    member.role_assignments.append(ProjectMemberRole(role_id=manager_role.id))
-    db_session.commit()
     path = f"/api/v1/projects/{world['project'].id}/inspection-task-assignees"
-
+    # 指派人選清單限專案工程師以上（inspection_task.assign）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=caller.id,
+        role="engineer",
+    )
+    db_session.commit()
     allowed = world["plain"].get(path)
     assert allowed.status_code == 200, allowed.text
 
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == caller.id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=caller.id,
+        role="inspector",
     )
-    assert permission is not None
-    db_session.delete(permission)
     db_session.commit()
-
     denied = world["plain"].get(path)
     assert denied.status_code == 403
-
-    admin_permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == world["admin_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    assert admin_permission is not None
-    db_session.delete(admin_permission)
-    db_session.commit()
 
     admin_response = world["admin"].get(path)
     assert admin_response.status_code == 200, admin_response.text
@@ -2608,11 +2545,13 @@ def test_field_task_detail_shows_starter_name_and_cancel_reason_only(
     assert mine.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": True,
+        "name_source": "event_time",
     }
     theirs = world["field_two"].get(url)
     assert theirs.json()["started_by"] == {
         "name_zh": "示範查核員甲",
         "is_me": False,
+        "name_source": "event_time",
     }
     # Names only: no account name, e-mail or user id leaks through.
     for leaked in (starter.username, str(starter.id), str(other.id)):
@@ -2701,16 +2640,15 @@ def test_field_access_revocation_blocks_reads_and_start_without_mutation(
 ):
     world = _planning_world(db_session, make_client)
     _, task_id = _dispatched_field_task(
-        world, "收回查核模組使用權", world["field_user"].id
+        world, "收回查核角色", world["field_user"].id
     )
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == world["field_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 固定角色模型：收回就是失去該專案的角色。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=None,
     )
-    assert permission is not None
-    db_session.delete(permission)
     db_session.commit()
 
     list_response = world["field"].get(
@@ -3418,7 +3356,8 @@ def test_project_scoped_resources_hide_cross_project_rows_and_candidates(
     assert world["reader"].get(f"{member_plan_path}/tasks").status_code == 200
     for path in (member_plan_path, f"{member_plan_path}/tasks"):
         assert world["plain"].get(path).status_code == 403
-    assert world["reader"].get(member_task_path).status_code == 403
+    # 查閱人員以上都能讀任務（固定角色，AUT-R19）。
+    assert world["reader"].get(member_task_path).status_code == 200
     assert world["field"].get(member_task_path).status_code == 200
     assert (
         world["field"]
@@ -3561,16 +3500,15 @@ def test_global_plan_task_writes_hide_nonmember_resources(
         assert response.status_code == 404, (method, path, response.text)
         assert response.json() == {"error": {"code": "resource.not_found"}}
 
-    role = Role(
+    role = create_role(
+        None,
         name="API archive member",
-        created_by=world["admin_user"].id,
-        updated_by=world["admin_user"].id,
         permission_codes=[
-            RolePermission(code="inspection_plan.archive"),
-            RolePermission(code="inspection_plan.unarchive"),
+            "inspection_plan.archive",
+            "inspection_plan.unarchive",
         ],
     )
-    db_session.add(role)
+    pass
     db_session.flush()
     manager_user = create_root_user_with_company(
         db_session, "PLAN-API-MANAGER"
@@ -3581,16 +3519,10 @@ def test_global_plan_task_writes_hide_nonmember_resources(
             user_id=manager_user.id,
             created_by=world["admin_user"].id,
             updated_by=world["admin_user"].id,
-            role_assignments=[ProjectMemberRole(role_id=role.id)],
+            role=highest_role([role.id]),
         )
     )
-    db_session.add(
-        UserModulePermission(
-            user_id=manager_user.id,
-            permission_code="inspection.use",
-            source="manual",
-        )
-    )
+    pass
     db_session.commit()
     manager_token = create_session(db_session, manager_user)[1]
     db_session.commit()
@@ -3900,20 +3832,12 @@ def test_task_rename_validates_permissions_state_and_audit(
 
     task = db_session.get(InspectionTask, task_id)
     assert task is not None
-    manager_role = db_session.scalar(
-        select(Role).where(Role.name == "API planning manager")
+    set_member_role(
+        db_session,
+        project_id=project.id,
+        user_id=world["field_user_two"].id,
+        role="engineer",
     )
-    manager_member = db_session.scalar(
-        select(ProjectMember).where(
-            ProjectMember.project_id == project.id,
-            ProjectMember.user_id == world["field_user_two"].id,
-        )
-    )
-    assert manager_role is not None and manager_member is not None
-    manager_member.role_assignments.append(
-        ProjectMemberRole(role_id=manager_role.id)
-    )
-    db_session.commit()
     manager = world["field_two"]
 
     for invalid_name in ("   ", "x" * 129):

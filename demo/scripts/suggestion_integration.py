@@ -31,7 +31,6 @@ from seed import (  # noqa: E402
     Api,
     build_template_points,
     change_first_password,
-    get_role_id,
     require_loopback_base,
 )
 
@@ -141,8 +140,12 @@ def make_template(admin: Raw, system_id: str, sequence: int, title: str):
     return created
 
 
-def create_user(base, admin, company_id, key, name, tag, permissions):
-    """建立虛構人員並換掉臨時密碼，回傳可直接登入的資訊。"""
+def create_user(base, admin, company_id, key, name, tag, rights):
+    """建立虛構人員並換掉臨時密碼，回傳可直接登入的資訊。
+
+    ``rights`` 是要授予的管理權（people／all_projects／templates），沒有
+    就不授予；專案角色另外在加入專案時指定。
+    """
     username = f"demo-{key}-{tag}"
     created = admin.call(
         "POST",
@@ -152,14 +155,22 @@ def create_user(base, admin, company_id, key, name, tag, permissions):
             "email": f"{username}@example.com",
             "name_zh": name,
             "company_id": company_id,
-            "is_external_collaborator": False,
         },
     )
     change_first_password(
         base, username, created["temporary_password"], PASSWORD
     )
-    for code in permissions:
-        admin.call("PUT", f"/users/{created['id']}/module-permissions/{code}")
+    if rights:
+        admin.call(
+            "PUT",
+            f"/users/{created['id']}/management-rights",
+            {
+                "people": False,
+                "all_projects": False,
+                "templates": False,
+                **rights,
+            },
+        )
     return {
         "id": created["id"],
         "username": username,
@@ -172,17 +183,16 @@ def build_world(base: str, seed_result: dict, tag: str) -> dict:
     """在示範資料上另建獨立的人員、專案、來源項目與目標系統。"""
     admin = session(base, "admin", "DemoAdmin2026")
     company_id = seed_result["company_id"]
-    roles = {
-        "edit": get_role_id(admin, "專案工程師"),
-        "field": get_role_id(admin, "現場工程師"),
-        "reader": get_role_id(admin, "專案查閱人員"),
-    }
+    # 專案角色就是四個固定角色鍵（DOM-R19）。
+    roles = {"edit": "engineer", "field": "inspector", "reader": "viewer"}
     people = {
-        "lin": ("林小姐", ["inspection.use"]),
-        "chen": ("陳先生", ["inspection.use"]),
-        "wu": ("吳經理", ["template.manage"]),
-        "wang": ("王主任", ["template.manage"]),
-        "noinsp": ("周助理", []),
+        "boss": ("鄭經理", None),
+        "lin": ("林小姐", None),
+        "chen": ("陳先生", None),
+        "wu": ("吳經理", {"templates": True}),
+        "wang": ("王主任", {"templates": True}),
+        # 只有查閱角色：不能提議範本建議。
+        "noinsp": ("周助理", None),
     }
     users = {
         key: create_user(base, admin, company_id, key, name, tag, perms)
@@ -192,7 +202,6 @@ def build_world(base: str, seed_result: dict, tag: str) -> dict:
     for key, login, secret in (
         ("field", "demo-field-a", "DemoFieldA2026"),
         ("consultant", "demo-consultant", "DemoConsultant2026"),
-        ("delegate", "demo-template-delegate", "DemoDelegate2026"),
         ("no_access", "demo-no-access", "DemoNoAccess2026"),
     ):
         users[key] = {
@@ -200,7 +209,6 @@ def build_world(base: str, seed_result: dict, tag: str) -> dict:
                 {
                     "field": "field_a",
                     "consultant": "consultant",
-                    "delegate": "template_delegate",
                     "no_access": "no_access",
                 }[key]
             ],
@@ -251,12 +259,14 @@ def build_world(base: str, seed_result: dict, tag: str) -> dict:
             "name": f"範本建議驗收工程{tag}",
             "client_name": "示範公司",
             "site_location": "示範市驗收路一號",
+            # DOM-R65：新專案必須同時指定專案經理。
+            "manager_user_id": users["boss"]["id"],
         },
     )
     members = (
         ("lin", "edit"),
         ("chen", "edit"),
-        ("noinsp", "edit"),
+        ("noinsp", "reader"),
         ("field", "field"),
         ("consultant", "reader"),
     )
@@ -264,7 +274,7 @@ def build_world(base: str, seed_result: dict, tag: str) -> dict:
         admin.call(
             "POST",
             f"/projects/{project['id']}/members",
-            {"user_id": users[key]["id"], "role_ids": [roles[role]]},
+            {"user_id": users[key]["id"], "role_id": roles[role]},
         )
     for system_id in (drain["id"], systems["source"]["id"]):
         admin.call(
@@ -454,7 +464,7 @@ def source_item(admin: Raw, project: str, item_id: str) -> dict:
 
 
 def scenario_ac33(f: Flow, base: str) -> None:
-    """TPL-AC33：資格矩陣、停用來源須先恢復、不要求 template.use。"""
+    """TPL-AC33：資格矩陣（專案工程師以上）、停用來源須先恢復。"""
     admin = f.s["admin"]
     title = "素材1"
     before = (audit_total(admin), len(pending_all(f.s["wu"])))
@@ -467,7 +477,6 @@ def scenario_ac33(f: Flow, base: str) -> None:
         "consultant": 403,
         "wu": 403,
         "wang": 403,
-        "delegate": 403,
         "no_access": 403,
     }
     for who, want in expected_status.items():
@@ -486,14 +495,14 @@ def scenario_ac33(f: Flow, base: str) -> None:
         after == (before[0] + successes, before[1] + successes),
         f"前 {before} 後 {after}",
     )
-    codes = admin.call(
-        "GET", f"/users/{f.w['users']['lin']['id']}/module-permissions"
-    )["permission_codes"]
+    rights = admin.call(
+        "GET", f"/users/{f.w['users']['lin']['id']}/management-rights"
+    )["management_rights"]
     check(
         "TPL-AC33",
-        "林小姐只有 inspection.use、沒有 template.use 仍可提議",
-        codes == ["inspection.use"],
-        f"模組權限 {codes}",
+        "林小姐沒有任何管理權，只憑專案工程師角色即可提議",
+        rights == {"people": False, "all_projects": False, "templates": False},
+        f"管理權 {rights}",
     )
     # 停用來源：先恢復才可初次提出。
     inactive = "素材2"
@@ -878,7 +887,7 @@ def scenario_ac37(f: Flow) -> None:
     admin = f.s["admin"]
     sug = f.make("lin", "素材1")
     sid = sug["id"]
-    for who in ("field", "consultant", "delegate", "noinsp", "lin"):
+    for who in ("field", "consultant", "noinsp", "lin"):
         list_status = f.s[who].req("GET", "/template-suggestions")[0]
         ret = f.action(
             who,
@@ -1315,7 +1324,7 @@ def scenario_ac41(f: Flow) -> None:
         admin.call(
             "POST",
             f"/projects/{f.project}/members",
-            {"user_id": user_id, "role_ids": [f.w["roles"]["edit"]]},
+            {"user_id": user_id, "role_id": f.w["roles"]["edit"]},
         )
     foreign = f.make("chen", "素材1")
     foreign_revs = f.revisions("chen", foreign["id"])

@@ -2,8 +2,10 @@
 
 import hashlib
 import io
+import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -11,6 +13,7 @@ from PIL import Image
 
 from app.services import evidence_images
 from app.services.evidence_images import (
+    _resolved_fields,
     _resolved_values,
     default_layer,
     fit_office_layer,
@@ -182,6 +185,47 @@ def test_label_sources_keep_complete_values_and_format_missing_fields():
     ]
 
 
+def test_office_label_uses_capture_time_and_upload_fallback():
+    source: dict[str, str | None] = {
+        "project_name": "DEMO 工程",
+        "item_title": "DEMO 項目",
+        "location": "DEMO 位置",
+        "uploader_name": "DEMO 人員",
+        "uploaded_at": "2026-12-17T01:00:00Z",
+        "captured_at": "2026-12-16T23:30:00Z",
+    }
+    fields = _resolved_fields(source, default_layer(), "Asia/Taipei")
+    assert fields[-1] == ("拍攝時間", "2026/12/17 07:30")
+
+    source["captured_at"] = None
+    fields = _resolved_fields(source, default_layer(), "Asia/Taipei")
+    assert fields[-1] == ("上傳時間", "2026/12/17 09:00")
+
+    legacy_source = {
+        key: value for key, value in source.items() if key != "captured_at"
+    }
+    assert _resolved_fields(legacy_source, default_layer(), "Asia/Taipei")[
+        -1
+    ] == ("上傳時間", "2026/12/17 09:00")
+
+
+def test_frontend_photo_label_time_fixture_matches_backend():
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "frontend/src/field/evidence/fixtures/label-time-cases.json"
+    )
+    cases = json.loads(fixture.read_text(encoding="utf-8"))
+    assert cases
+    for case in cases:
+        fields = _resolved_fields(
+            case["labels"], default_layer(), case["timezone"]
+        )
+        assert fields[-1] == (
+            case["expectedTitle"],
+            case["expectedValue"],
+        ), case["name"]
+
+
 def test_missing_font_glyph_logs_codepoint_and_does_not_fail(caplog):
     image = _jpeg((1200, 800))
     source = {
@@ -216,6 +260,7 @@ def test_normal_correction_and_improvement_sources_use_fixed_snapshots():
     assert normal == correction
     assert normal["location"] == "三樓／北側"
     assert normal["uploaded_at"] == "2026-11-02T04:00:00Z"
+    assert normal["captured_at"] is None
 
     result_id = uuid4()
     context = ImprovementLabelContext(
@@ -249,6 +294,7 @@ def test_normal_correction_and_improvement_sources_use_fixed_snapshots():
         "location": "二樓／東側補充位置",
         "uploader_name": "改善上傳者",
         "uploaded_at": "2026-11-02T04:00:00Z",
+        "captured_at": None,
     }
 
     invalid = ImprovementLabelContext(

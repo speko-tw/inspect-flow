@@ -1,46 +1,36 @@
-"""Tests for ``app/services/permissions.py`` (domain-model plan.md
-T5, issue #133).
+"""固定角色授權的集中計算（DOM-R19、DOM-R26、DOM-R59、DOM-R60）。
 
-AC labels follow ``docs/specs/domain-model/spec.md``'s final
-numbering:
+涵蓋：
 
-- DOM-AC15: :func:`effective_permissions` (DOM-R26) -- the union of
-  a member's role codes, recomputed live from ``Role`` rather than
-  copied onto ``ProjectMember``.
-- DOM-AC17: :func:`role_impact_scope` (DOM-R23) -- how many
-  ``ProjectMember`` rows and distinct ``User``s hold a ``Role``.
-- An extra ``TestReadOnly`` class checks both read functions never
-  add, flush or delete anything, per this task's ticket.
-
-Fixtures (``session``, ``operator``) come from this directory's
-``conftest.py``; ``registered_permission_codes`` comes from
-``backend/tests/conftest.py``.
+- 專案權限只來自該專案成員的唯一固定角色，逐層包含；
+- 三項全域管理權與專案角色互不帶出、同一人兼具時各自生效；
+- ``role`` 為空的舊資料（#1083 轉換前）不持有任何專案權限；
+- 讀取入口不 flush、不寫入。
 """
 
 from contextlib import contextmanager
 
-from sqlalchemy import event, inspect
+import pytest
+from sqlalchemy import event
 
-from app.models import (
-    Project,
-    ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
-    User,
-    UserModulePermission,
+from app.models import Project, ProjectMember, User
+from app.project_roles import (
+    ROLE_ORDER,
+    role_at_least,
+    role_has_permission,
+    role_permission_codes,
 )
 from app.services.permissions import (
-    RoleImpactScope,
+    active_project_manager_ids,
     calculate_effective_access,
     effective_permissions,
-    role_impact_scope,
+    project_member_ids_with_permission,
 )
 from tests.db.conftest import create_root_user_with_company
 
 
-def _new_project(code: str, creator: User) -> Project:
-    return Project(
+def _project(session, creator: User, code: str = "PERM-1") -> Project:
+    project = Project(
         name="示範廠機電工程",
         client_name="示範業主",
         site_location="示範工地",
@@ -48,295 +38,297 @@ def _new_project(code: str, creator: User) -> Project:
         created_by=creator.id,
         updated_by=creator.id,
     )
+    session.add(project)
+    session.flush()
+    return project
 
 
-def _new_role(creator: User, name: str, *codes: str) -> Role:
-    role = Role(name=name, created_by=creator.id, updated_by=creator.id)
-    role.permission_codes.extend(RolePermission(code=code) for code in codes)
-    return role
-
-
-def _new_member(
-    creator: User, project: Project, user: User, *roles: Role
-) -> ProjectMember:
+def _member(session, creator, project, user, role) -> ProjectMember:
     member = ProjectMember(
         project_id=project.id,
         user_id=user.id,
+        role=role,
         created_by=creator.id,
         updated_by=creator.id,
     )
-    member.role_assignments.extend(
-        ProjectMemberRole(role=role) for role in roles
-    )
+    session.add(member)
+    session.flush()
     return member
 
 
-@contextmanager
-def _record_sql_statements(engine):
-    """Record every SQL statement run on ``engine`` for the
-    duration of the ``with`` block, so a test can assert on which
-    statements did (or, more often here, did not) run.
-    """
-    statements: list[str] = []
-
-    def _record_statement(
-        conn, cursor, statement, parameters, context, executemany
-    ):
-        statements.append(statement)
-
-    event.listen(engine, "before_cursor_execute", _record_statement)
-    try:
-        yield statements
-    finally:
-        event.remove(engine, "before_cursor_execute", _record_statement)
+def test_roles_are_cumulative() -> None:
+    previous: frozenset[str] = frozenset()
+    for role in ROLE_ORDER:
+        codes = role_permission_codes(role.value)
+        assert previous <= codes
+        previous = codes
+    assert role_permission_codes(ROLE_ORDER[0].value)
+    assert role_permission_codes(None) == frozenset()
+    assert role_permission_codes("custom") == frozenset()
 
 
-def _mutating_statements(statements: list[str]) -> list[str]:
-    return [
-        statement
-        for statement in statements
-        if statement.strip().upper().startswith(("INSERT", "UPDATE", "DELETE"))
-    ]
+# 手寫的期望表（不從 permission_codes.json 推導）：每個專案權限代碼的
+# 最低固定角色。新增代碼時必須在這裡明確釘一個，否則完整性測試失敗。
+MINIMUM_ROLE_BY_CODE: dict[str, str] = {
+    "project.read": "viewer",
+    "project_inspection_item.read": "viewer",
+    "project_zone.read": "viewer",
+    "inspection_plan.read": "viewer",
+    "inspection_task.read": "viewer",
+    "inspection_result.read": "viewer",
+    "evidence.read": "viewer",
+    "report.read": "viewer",
+    "inspection_task.inspect": "inspector",
+    "inspection_task.correct": "inspector",
+    "evidence.read_history": "inspector",
+    "inspection_result.read_history": "inspector",
+    "report.read_history": "inspector",
+    "project.update": "engineer",
+    "project_inspection_item.edit": "engineer",
+    "project_zone.manage": "engineer",
+    "inspection_plan.create": "engineer",
+    "inspection_plan.manage": "engineer",
+    "inspection_plan.archive": "engineer",
+    "inspection_plan.unarchive": "engineer",
+    "inspection_task.create": "engineer",
+    "inspection_task.manage": "engineer",
+    "inspection_task.dispatch": "engineer",
+    "inspection_task.assign": "engineer",
+    "inspection_task.cancel": "engineer",
+    "inspection_task.delete_draft": "engineer",
+    "evidence.manage": "engineer",
+    "inspection_result.follow_up": "engineer",
+    "report.generate": "engineer",
+    "template.apply": "engineer",
+    "project_member.manage": "manager",
+    "report.issue": "manager",
+}
 
 
-class TestDomAc15EffectivePermissions:
-    """DOM-AC15 (DOM-R26): U holds R1 (``report.read``) and R2
-    (``report.approve``, ``report.read``) on project P; U is not a
-    member of Q; V is a member of P with no role at all. P's result
-    is the union of R1/R2's codes; Q and V are both empty. Changing
-    R1's own codes (via the ORM, flushed but not through this
-    service) is reflected in P's next calculation without touching
-    ``ProjectMember``/``ProjectMemberRole``.
-    """
+def test_every_project_code_has_a_pinned_minimum_role() -> None:
+    from app.permission_codes import PERMISSION_DEFINITIONS
 
-    def test_dom_ac15_union_across_roles_and_empty_for_non_member(
-        self, session, operator, registered_permission_codes
-    ):
-        project_p = _new_project("P-AC15", operator)
-        project_q = _new_project("Q-AC15", operator)
-        user_u = create_root_user_with_company(session, "U-AC15")
-        user_v = create_root_user_with_company(session, "V-AC15")
-        session.add_all([project_p, project_q, user_u, user_v])
-        session.flush()
+    registered = {
+        code
+        for code, definition in PERMISSION_DEFINITIONS.items()
+        if definition.scope == "project"
+    }
+    assert registered == set(MINIMUM_ROLE_BY_CODE)
 
-        role_1 = _new_role(operator, "R1-AC15", "report.read")
-        role_2 = _new_role(
-            operator, "R2-AC15", "report.approve", "report.read"
-        )
-        session.add_all([role_1, role_2])
-        session.flush()
 
-        member_u_p = _new_member(operator, project_p, user_u, role_1, role_2)
-        member_v_p = _new_member(operator, project_p, user_v)
-        session.add_all([member_u_p, member_v_p])
-        session.flush()
-
-        assert effective_permissions(
-            session, user_id=user_u.id, project_id=project_p.id
-        ) == frozenset({"report.read", "report.approve"})
-        assert (
-            effective_permissions(
-                session, user_id=user_u.id, project_id=project_q.id
-            )
-            == frozenset()
-        )
-        assert (
-            effective_permissions(
-                session, user_id=user_v.id, project_id=project_p.id
-            )
-            == frozenset()
+@pytest.mark.parametrize(
+    ("code", "minimum"), sorted(MINIMUM_ROLE_BY_CODE.items())
+)
+def test_minimum_role_per_action(code: str, minimum: str) -> None:
+    for role in ROLE_ORDER:
+        assert role_has_permission(role.value, code) is role_at_least(
+            role.value, minimum
         )
 
-        # DOM-R26: change R1's own content (not ProjectMember) and
-        # recompute -- the new code shows up immediately.
-        role_1.permission_codes.clear()
-        role_1.permission_codes.append(RolePermission(code="evidence.read"))
-        session.flush()
 
-        assert effective_permissions(
-            session, user_id=user_u.id, project_id=project_p.id
-        ) == frozenset({"evidence.read", "report.read", "report.approve"})
+def test_effective_access_uses_single_role_per_project(session, operator):
+    user = create_root_user_with_company(session, "PERM-U1")
+    first = _project(session, operator, "PERM-A")
+    second = _project(session, operator, "PERM-B")
+    _member(session, operator, first, user, "inspector")
+    _member(session, operator, second, user, "manager")
+    session.flush()
 
-    def test_dom_ac15_no_permission_code_column_on_membership_tables(
-        self, engine
+    in_first = calculate_effective_access(
+        session, user_id=user.id, project_id=first.id
+    )
+    in_second = calculate_effective_access(
+        session, user_id=user.id, project_id=second.id
+    )
+    assert in_first.project_role == "inspector"
+    assert "inspection_task.inspect" in in_first.project_permissions
+    assert "project_member.manage" not in in_first.project_permissions
+    assert in_second.project_role == "manager"
+    assert "project_member.manage" in in_second.project_permissions
+    # 沒指定專案時不回單一專案的權限，但保留各專案角色。
+    overview = calculate_effective_access(session, user_id=user.id)
+    assert overview.project_permissions == frozenset()
+    assert overview.project_roles == {
+        first.id: "inspector",
+        second.id: "manager",
+    }
+    assert effective_permissions(
+        session, user_id=user.id, project_id=first.id
+    ) == role_permission_codes("inspector")
+
+
+def test_non_member_and_legacy_member_have_no_project_permissions(
+    session, operator
+):
+    stranger = create_root_user_with_company(session, "PERM-U2")
+    legacy = create_root_user_with_company(session, "PERM-U3")
+    project = _project(session, operator)
+    _member(session, operator, project, legacy, None)
+
+    outsider = calculate_effective_access(
+        session, user_id=stranger.id, project_id=project.id
+    )
+    assert outsider.project_permissions == frozenset()
+    assert outsider.project_memberships == frozenset()
+    converted_later = calculate_effective_access(
+        session, user_id=legacy.id, project_id=project.id
+    )
+    assert converted_later.project_permissions == frozenset()
+    assert project.id in converted_later.project_memberships
+
+
+def test_management_rights_do_not_grant_project_content(session, operator):
+    manager = create_root_user_with_company(session, "PERM-U4")
+    manager.can_manage_people = True
+    manager.can_manage_all_projects = True
+    manager.can_manage_templates = True
+    project = _project(session, operator)
+    session.flush()
+
+    access = calculate_effective_access(
+        session, user_id=manager.id, project_id=project.id
+    )
+    assert access.has_people_management
+    assert access.has_all_projects_management
+    assert access.has_template_management
+    assert access.project_permissions == frozenset()
+    assert access.project_memberships == frozenset()
+
+
+def test_management_rights_and_project_role_are_a_union(session, operator):
+    user = create_root_user_with_company(session, "PERM-U5")
+    user.can_manage_all_projects = True
+    project = _project(session, operator)
+    _member(session, operator, project, user, "engineer")
+    session.flush()
+
+    access = calculate_effective_access(
+        session, user_id=user.id, project_id=project.id
+    )
+    assert access.has_all_projects_management
+    assert "project.update" in access.project_permissions
+    assert not access.has_people_management
+    assert not access.has_template_management
+
+
+def test_unknown_user_has_no_access(session):
+    import uuid
+
+    access = calculate_effective_access(session, user_id=uuid.uuid4())
+    assert access.is_active is False
+    assert access.is_admin is False
+    assert not access.has_all_projects_management
+
+
+def test_candidate_and_manager_queries_follow_fixed_roles(session, operator):
+    project = _project(session, operator)
+    viewer = create_root_user_with_company(session, "PERM-V")
+    inspector = create_root_user_with_company(session, "PERM-I")
+    engineer = create_root_user_with_company(session, "PERM-E")
+    manager = create_root_user_with_company(session, "PERM-M")
+    disabled_manager = create_root_user_with_company(session, "PERM-D")
+    disabled_manager.is_active = False
+    for user, role in (
+        (viewer, "viewer"),
+        (inspector, "inspector"),
+        (engineer, "engineer"),
+        (manager, "manager"),
+        (disabled_manager, "manager"),
     ):
-        for table_name in ("project_members", "project_member_roles"):
-            columns = {
-                col["name"] for col in inspect(engine).get_columns(table_name)
-            }
-            assert "code" not in columns
-            assert "permission_codes" not in columns
+        _member(session, operator, project, user, role)
+    session.flush()
 
-    def test_dom_ac64_central_access_includes_module_and_project_codes(
-        self, session, operator
-    ):
-        project = _new_project("P-AC64", operator)
-        member = create_root_user_with_company(session, "U-AC64")
-        role = _new_role(operator, "R-AC64", "project.read")
-        session.add_all([project, role])
-        session.flush()
-        session.add(_new_member(operator, project, member, role))
-        session.add(
-            UserModulePermission(
-                user_id=member.id,
-                permission_code="inspection.use",
-                source="manual",
-            )
-        )
-        session.flush()
-
-        access = calculate_effective_access(
-            session, user_id=member.id, project_id=project.id
-        )
-        assert access.is_active is True
-        assert access.module_permissions == frozenset({"inspection.use"})
-        assert access.project_permissions == frozenset({"project.read"})
-        assert access.project_permissions_by_project == {
-            project.id: frozenset({"project.read"})
-        }
-
-
-class TestDomAc17RoleImpactScope:
-    """DOM-AC17 (DOM-R23): a role held by three ``ProjectMember``
-    rows across two ``User``s (one of whom holds it on two
-    projects) reports 3 members / 2 users; an unheld role reports
-    0 / 0.
-    """
-
-    def test_dom_ac17_member_and_user_counts(
-        self, session, operator, registered_permission_codes
-    ):
-        project_1 = _new_project("P1-AC17", operator)
-        project_2 = _new_project("P2-AC17", operator)
-        user_a = create_root_user_with_company(session, "A-AC17")
-        user_b = create_root_user_with_company(session, "B-AC17")
-        session.add_all([project_1, project_2, user_a, user_b])
-        session.flush()
-
-        held_role = _new_role(operator, "Held-AC17", "report.read")
-        unheld_role = _new_role(operator, "Unheld-AC17", "report.read")
-        session.add_all([held_role, unheld_role])
-        session.flush()
-
-        member_a1 = _new_member(operator, project_1, user_a, held_role)
-        member_a2 = _new_member(operator, project_2, user_a, held_role)
-        member_b1 = _new_member(operator, project_1, user_b, held_role)
-        session.add_all([member_a1, member_a2, member_b1])
-        session.flush()
-
-        assert role_impact_scope(
-            session, role_id=held_role.id
-        ) == RoleImpactScope(member_count=3, user_count=2)
-        assert role_impact_scope(
-            session, role_id=unheld_role.id
-        ) == RoleImpactScope(member_count=0, user_count=0)
+    candidates = project_member_ids_with_permission(
+        session,
+        project_id=project.id,
+        permission_code="inspection_task.inspect",
+        active_only=True,
+    )
+    assert candidates == {inspector.id, engineer.id, manager.id}
+    managers = active_project_manager_ids(session, project_id=project.id)
+    assert managers == {manager.id}
 
 
 class TestReadOnly:
-    """This task's ticket: neither read function may add,
-    flush, commit or otherwise modify any row.
-    """
+    @contextmanager
+    def _no_writes(self, session):
+        statements: list[str] = []
 
-    def test_read_functions_leave_the_session_unchanged(
-        self, session, operator, registered_permission_codes
-    ):
-        project = _new_project("P-RO", operator)
-        user = create_root_user_with_company(session, "U-RO")
-        session.add_all([project, user])
-        session.flush()
+        def record(conn, cursor, statement, *_):
+            statements.append(statement)
 
-        role = _new_role(operator, "Role-RO", "report.read")
-        session.add(role)
-        session.flush()
-        member = _new_member(operator, project, user, role)
-        session.add(member)
-        session.flush()
+        bind = session.get_bind()
+        event.listen(bind, "before_cursor_execute", record)
+        try:
+            yield statements
+        finally:
+            event.remove(bind, "before_cursor_execute", record)
 
-        assert effective_permissions(
-            session, user_id=user.id, project_id=project.id
-        ) == frozenset({"report.read"})
-        assert role_impact_scope(session, role_id=role.id) == RoleImpactScope(
-            member_count=1, user_count=1
+    def test_calculation_neither_flushes_nor_writes(self, session, operator):
+        user = create_root_user_with_company(session, "PERM-RO")
+        project = _project(session, operator)
+        _member(session, operator, project, user, "viewer")
+        session.commit()
+        with self._no_writes(session) as statements:
+            calculate_effective_access(
+                session, user_id=user.id, project_id=project.id
+            )
+        # 先確認真的有讀取（否則空清單會讓下面的 all() 空轉通過）。
+        assert any(
+            statement.lstrip().upper().startswith("SELECT")
+            for statement in statements
         )
-
-        assert not session.new
+        assert all(
+            not statement.lstrip()
+            .upper()
+            .startswith(("INSERT", "UPDATE", "DELETE"))
+            for statement in statements
+        )
         assert not session.dirty
-        assert not session.deleted
 
 
 class TestNoAutoflushOnRead:
-    """PR #226 review comment 4113944357: a caller may hold a
-    pending (unflushed) edit on a ``Role`` -- e.g. it is mid-way
-    through renaming one -- when it asks one of these
-    functions a read-only question. None of them may flush that
-    pending edit out as a side effect of their own ``SELECT``s: this
-    module's docstring says a caller must flush its own pending
-    changes itself if it wants them counted, which only holds if a
-    read here never does that flushing on the caller's behalf
-    (SQLAlchemy's default autoflush otherwise runs a pending
-    ``UPDATE`` before every ``SELECT``).
-
-    Both functions use ``no_autoflush`` around their database reads.
+    """讀取入口不得把呼叫端尚未 flush 的變更寫出去：呼叫端手上可能有
+    進行中的角色或管理權修改，唯讀的授權計算與成員查詢不能替它 flush。
     """
 
-    def test_pending_role_edit_is_not_autoflushed(
-        self, session, engine, operator, registered_permission_codes
-    ):
-        project = _new_project("P-NOFLUSH", operator)
-        user = create_root_user_with_company(session, "U-NOFLUSH")
-        session.add_all([project, user])
-        session.flush()
+    def test_pending_edits_are_not_autoflushed(self, session, operator):
+        project = _project(session, operator, "PERM-NOFLUSH")
+        user = create_root_user_with_company(session, "PERM-NF")
+        member = _member(session, operator, project, user, "viewer")
+        session.commit()
+        # 先取好識別碼：commit 後讀屬性會重新載入，那是測試自己的 flush。
+        user_id, project_id = user.id, project.id
+        statements: list[str] = []
 
-        role = _new_role(operator, "Role-NOFLUSH", "report.read")
-        session.add(role)
-        session.flush()
+        def record(conn, cursor, statement, *_):
+            statements.append(statement)
 
-        member = _new_member(operator, project, user, role)
-        session.add(member)
-        session.flush()
-
-        # A pending, unflushed edit -- this is the state under test.
-        role.name = "Role-NOFLUSH-renamed"
-        with _record_sql_statements(engine) as statements:
-            effective_permissions(
-                session, user_id=user.id, project_id=project.id
+        # 有尚未 flush 的變更：這正是要測的狀態。
+        member.role = "engineer"
+        user.can_manage_templates = True
+        assert member in session.dirty and user in session.dirty
+        bind = session.get_bind()
+        event.listen(bind, "before_cursor_execute", record)
+        try:
+            calculate_effective_access(
+                session, user_id=user_id, project_id=project_id
             )
-            role_impact_scope(session, role_id=role.id)
-
-        assert _mutating_statements(statements) == []
-        assert role in session.dirty
-
-
-def test_request_access_cache_reads_flushed_changes_and_rollback(
-    session, operator, monkeypatch
-):
-    """DOM-R69、#712：同請求 flush 後讀新權限，rollback 後讀回原權限。"""
-    from app.auth import dependencies
-
-    user = create_root_user_with_company(session, "CACHE712")
-    session.commit()
-    user_id = user.id
-    cache = {}
-    monkeypatch.setattr(
-        dependencies, "get_request_effective_access_cache", lambda: cache
-    )
-    from app.services import permissions
-
-    monkeypatch.setattr(
-        permissions, "get_request_effective_access_cache", lambda: cache
-    )
-    initial = calculate_effective_access(session, user_id=user_id)
-    assert "project.use" not in initial.module_permissions
-    session.add(
-        UserModulePermission(
-            user_id=user_id, permission_code="project.use", source="manual"
-        )
-    )
-    session.flush()
-    changed = calculate_effective_access(session, user_id=user_id)
-    assert "project.use" in changed.module_permissions
-    assert calculate_effective_access(session, user_id=user_id) is changed
-    session.rollback()
-    restored = calculate_effective_access(session, user_id=user_id)
-    assert "project.use" not in restored.module_permissions
-    assert restored is not changed
+            project_member_ids_with_permission(
+                session,
+                project_id=project_id,
+                permission_code="inspection_task.inspect",
+                active_only=True,
+            )
+            active_project_manager_ids(session, project_id=project_id)
+        finally:
+            event.remove(bind, "before_cursor_execute", record)
+        assert statements, "讀取入口應該有查詢"
+        assert [
+            statement
+            for statement in statements
+            if statement.lstrip()
+            .upper()
+            .startswith(("INSERT", "UPDATE", "DELETE"))
+        ] == []
+        assert member in session.dirty and user in session.dirty

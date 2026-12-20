@@ -1,4 +1,10 @@
-"""Module permissions and configuration models (DOM-R59, R61, R63, R64)."""
+"""Legacy module-permission tables (DOM-R59, R61, R63, R64 -- retired).
+
+P3（#1075）起授權只看固定專案角色與三項全域管理權，這些資料表不再
+參與授權，也沒有任何寫入路徑。資料表保留只是因為 #1083 的轉換程式要
+讀取舊資料（例如委派者、自訂權限）逐人確認；轉換完成後由該 issue 的
+migration 移除。
+"""
 
 import uuid
 
@@ -20,11 +26,6 @@ from sqlalchemy.types import Uuid
 
 from app.db.base import TimestampedBase
 from app.models._audit import AuditMixin
-from app.permission_codes import (
-    MODULES,
-    is_permission_code_registered,
-    permission_code_scope,
-)
 
 
 class UserModulePermission(TimestampedBase):
@@ -51,21 +52,6 @@ class UserModulePermission(TimestampedBase):
         ),
     )
 
-    @validates("permission_code")
-    def _validate_permission_code(self, key: str, value: str) -> str:
-        if (
-            not is_permission_code_registered(value)
-            or permission_code_scope(value) != "module"
-        ):
-            raise ValueError("User module permission code is not registered")
-        return value
-
-    @validates("source")
-    def _validate_source(self, key: str, value: str) -> str:
-        if value not in {"manual", "implied", "bundle", "backfill"}:
-            raise ValueError("Invalid user module permission source")
-        return value
-
 
 class UserModuleDelegation(TimestampedBase):
     """一個人被委派管理的模組（DOM-R61）。
@@ -87,12 +73,6 @@ class UserModuleDelegation(TimestampedBase):
             "module IN ('project', 'inspection', 'template')", name="module"
         ),
     )
-
-    @validates("module")
-    def _validate_module(self, key: str, value: str) -> str:
-        if value not in MODULES:
-            raise ValueError("Unregistered module delegation")
-        return value
 
 
 class PermissionBundle(AuditMixin, TimestampedBase):
@@ -146,15 +126,6 @@ class PermissionBundlePermission(TimestampedBase):
     )
 
     __table_args__ = (UniqueConstraint("bundle_id", "permission_code"),)
-
-    @validates("permission_code")
-    def _validate_permission_code(self, key: str, value: str) -> str:
-        if (
-            not is_permission_code_registered(value)
-            or permission_code_scope(value) != "module"
-        ):
-            raise ValueError("Bundle permission code is not registered")
-        return value
 
 
 class CreatorRoleSetting(TimestampedBase):

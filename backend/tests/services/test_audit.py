@@ -253,6 +253,7 @@ def test_alg_ac19_to_ac24_two_layer_event_catalog():
             "name",
             "company_role",
             "creator_role_user_id",
+            "manager_user_id",
         },
         "project.updated": {
             "project_code",
@@ -268,6 +269,7 @@ def test_alg_ac19_to_ac24_two_layer_event_catalog():
             "project_id",
             "user_id",
             "role_ids",
+            "role",
             "reason",
         },
         "module_permission.grant_denied": {
@@ -312,6 +314,8 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "evidence.office_version_edited",
         "evidence.layer_updated",
         "project.created",
+        "project.manager_assigned",
+        "project.manager_transferred",
         "project.updated",
         "project.template_applied",
         "project_member.roles_changed",
@@ -341,6 +345,8 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "template_suggestion.approved",
         "template_suggestion.withdrawn",
         "report.generation_failed",
+        "report.form_updated",
+        "report.document_number_updated",
     }
     project_entities = {
         "evidence",

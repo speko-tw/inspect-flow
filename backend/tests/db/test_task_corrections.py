@@ -118,11 +118,15 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     assert len(ScriptDirectory.from_config(config).get_heads()) == 1
     assert "task_corrections" in inspect(engine).get_table_names()
-    # a927 之後新增的代登身分鍵欄位隨後續 migration 降級，不屬本 migration。
+    assert "started_by_snapshot" in {
+        c["name"] for c in inspect(engine).get_columns("inspection_tasks")
+    }
+    # a927 身分鍵與 P2 開始者快照由後續 migration 引入，降版時應移除。
     later = {
         "actual_inspector_identity_type",
         "actual_inspector_project_member_id",
         "actual_inspector_user_id",
+        "started_by_snapshot",
     }
     task_columns = [
         c["name"]
@@ -136,6 +140,9 @@ def test_correction_migration_round_trip_preserves_tasks(migrated_url, engine):
     ] == task_columns
     command.upgrade(config, "head")
     assert "task_corrections" in inspect(engine).get_table_names()
+    assert "started_by_snapshot" in {
+        c["name"] for c in inspect(engine).get_columns("inspection_tasks")
+    }
 
 
 @pytest.fixture(autouse=True)

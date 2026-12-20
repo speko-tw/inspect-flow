@@ -19,13 +19,11 @@ from app.models import (
     Project,
     ProjectInspectionItem,
     ResultMeasurement,
-    Role,
     TaskInspectionItem,
     TaskRequirementSnapshot,
     TaskSnapshotPoint,
 )
 from app.models.evidence import UploaderSnapshot
-from app.services.default_permissions import ensure_default_permissions
 from tests.db.conftest import create_root_user_with_company
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
@@ -306,36 +304,6 @@ def test_measurement_value_constraints(world, value):
                 updated_by=actor.id,
             )
         )
-
-
-def test_cmv_default_roles_preserve_existing_customizations(world):
-    session, actor, *_ = world
-    ensure_default_permissions(session, actor_id=actor.id)
-    session.commit()
-    roles = {r.name: r for r in session.scalars(select(Role))}
-    codes = {
-        name: {p.code for p in role.permission_codes}
-        for name, role in roles.items()
-    }
-    assert {
-        "inspection_result.read",
-        "inspection_result.follow_up",
-        "inspection_task.correct",
-    } <= codes["專案工程師"]
-    assert "inspection_task.correct" in codes["現場工程師"]
-    assert "inspection_result.read" not in codes["現場工程師"]
-    assert "inspection_result.follow_up" not in codes["現場工程師"]
-    assert "inspection_result.read" in codes["專案查閱人員"]
-    assert "inspection_task.correct" not in codes["專案查閱人員"]
-    assert "inspection_result.follow_up" not in codes["專案查閱人員"]
-    role = roles["專案工程師"]
-    role.permission_codes = [
-        p for p in role.permission_codes if p.code == "project.read"
-    ]
-    session.commit()
-    ensure_default_permissions(session, actor_id=actor.id)
-    session.commit()
-    assert {p.code for p in role.permission_codes} == {"project.read"}
 
 
 def test_same_source_point_can_be_answered_in_another_task(world):

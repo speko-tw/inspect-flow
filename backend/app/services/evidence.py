@@ -419,6 +419,7 @@ def upload_evidence(
         location_text=task.location_text,
         uploader_name=uploader_label_name(uploader),
         uploaded_at=uploaded_at,
+        captured_at=captured_at,
     )
     uploader_snapshot = {
         "name_zh": uploader.name_zh,
@@ -562,7 +563,7 @@ def upload_evidence(
 def authorize_photo_mutation(
     session: Session, task_id: UUID, photo_id: UUID, user: User
 ) -> tuple[Evidence, bool]:
-    """FEV-R12：先覆核兩層及拍照者，再依 D18 檢查照片寫入狀態。"""
+    """FEV-R12：先覆核固定角色及拍照者，再依 D18 檢查照片寫入狀態。"""
     from app.auth.access import permission_gaps
     from app.services.evidence_office import lock_photo
     from app.services.permissions import calculate_effective_access
@@ -573,16 +574,9 @@ def authorize_photo_mutation(
     access = calculate_effective_access(
         session, user_id=user.id, project_id=task.project_id
     )
-    missing_module, _ = permission_gaps(
-        access, module_codes=("inspection.use",), project_codes=()
-    )
-    if missing_module:
-        raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
-    _, no_manage = permission_gaps(
-        access, module_codes=(), project_codes=("evidence.manage",)
-    )
-    _, no_inspect = permission_gaps(
-        access, module_codes=(), project_codes=("inspection_task.inspect",)
+    no_manage = permission_gaps(access, project_codes=("evidence.manage",))
+    no_inspect = permission_gaps(
+        access, project_codes=("inspection_task.inspect",)
     )
     if no_manage and no_inspect:
         raise _api_error(
@@ -609,9 +603,7 @@ def authorize_photo_mutation(
         photo_id,
         task_statuses=frozenset({"IN_PROGRESS"}),
     )
-    _, no_read = permission_gaps(
-        access, module_codes=(), project_codes=("evidence.read",)
-    )
+    no_read = permission_gaps(access, project_codes=("evidence.read",))
     return photo, not no_read
 
 

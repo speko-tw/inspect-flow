@@ -1,6 +1,7 @@
 """共用清單 cursor 解析函式的嚴格性測試（API-AC12、API-R08）。
 
-真實端點的翻頁行為由 tests/api/test_roles_api.py 驗證；
+真實端點的翻頁行為由 tests/api/test_template_library.py 的範本類別清單
+（`/api/v1/template-categories`）驗證；
 這裡只鎖定 page_cursor_key 對格式錯誤 cursor 的拒絕行為。
 """
 

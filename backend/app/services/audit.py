@@ -79,7 +79,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
@@ -858,6 +858,129 @@ def _write_independent_audit_event(item: _PendingAuditEvent) -> uuid.UUID:
     return event_id
 
 
+def _audit_event_filters(
+    *,
+    project_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None,
+    from_time: datetime | None,
+    to_time: datetime | None,
+    event_type: str | None,
+) -> list[Any]:
+    """讓紀錄清單與操作者彙總共用同一組篩選條件。"""
+    filters = []
+    if project_id is not None:
+        filters.append(AuditLog.project_id == project_id)
+    if actor_id is not None:
+        filters.append(AuditLog.created_by == actor_id)
+    if from_time is not None:
+        filters.append(AuditLog.created_at >= from_time)
+    if to_time is not None:
+        filters.append(AuditLog.created_at < to_time)
+    if event_type is not None:
+        filters.append(AuditLog.event_type == event_type)
+    return filters
+
+
+@dataclass(frozen=True)
+class AuditActorSummary:
+    """操作紀錄依穩定操作者 UUID 彙總後的唯讀資料。"""
+
+    actor_id: uuid.UUID
+    actor_snapshot: str
+    username: str | None
+    is_deleted: bool
+    count: int
+    last_at: datetime
+
+
+def query_audit_actors(
+    session: Session,
+    *,
+    project_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None,
+    from_time: datetime | None,
+    to_time: datetime | None,
+    event_type: str | None,
+    cursor_key: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> tuple[list[AuditActorSummary], bool]:
+    """回傳符合篩選的操作者摘要與最新快照。
+
+    兩個容易被誤改的地方：
+
+    - 筆數用視窗函式 ``count() over (partition by created_by)`` 在
+      cursor 過濾**之前**算好。cursor 只決定「這一頁從哪個操作者
+      開始」，若先套 cursor 再數，翻到後面頁的操作者筆數會被截斷，
+      和同篩選下的紀錄清單總數對不上（ALG-R37）。
+    - 姓名快照取 ``row_number() = 1``（依 ``created_at, id`` 降冪的
+      最新一筆），而不是 ``max(actor_snapshot)``：操作者改名後舊事件
+      保留當時姓名，要顯示的是符合篩選的「最新」事件所記的姓名。
+    """
+    filters = _audit_event_filters(
+        project_id=project_id,
+        actor_id=actor_id,
+        from_time=from_time,
+        to_time=to_time,
+        event_type=event_type,
+    )
+    ranked = (
+        select(
+            AuditLog.created_by.label("actor_id"),
+            AuditLog.actor_snapshot.label("actor_snapshot"),
+            AuditLog.created_at.label("last_at"),
+            func.count()
+            .over(partition_by=AuditLog.created_by)
+            .label("event_count"),
+            func.row_number()
+            .over(
+                partition_by=AuditLog.created_by,
+                order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()),
+            )
+            .label("actor_rank"),
+        )
+        .where(*filters)
+        .subquery()
+    )
+    statement = (
+        select(
+            ranked.c.actor_id,
+            ranked.c.actor_snapshot,
+            User.username,
+            User.deleted_at,
+            ranked.c.event_count,
+            ranked.c.last_at,
+        )
+        .join(User, User.id == ranked.c.actor_id)
+        .where(ranked.c.actor_rank == 1)
+    )
+    if cursor_key is not None:
+        statement = statement.where(
+            or_(
+                ranked.c.last_at < cursor_key[0],
+                and_(
+                    ranked.c.last_at == cursor_key[0],
+                    ranked.c.actor_id < cursor_key[1],
+                ),
+            )
+        )
+    statement = statement.order_by(
+        ranked.c.last_at.desc(), ranked.c.actor_id.desc()
+    ).limit(limit + 1)
+    rows = list(session.execute(statement))
+    summaries = [
+        AuditActorSummary(
+            actor_id=row.actor_id,
+            actor_snapshot=row.actor_snapshot,
+            username=row.username if row.deleted_at is None else None,
+            is_deleted=row.deleted_at is not None,
+            count=row.event_count,
+            last_at=row.last_at,
+        )
+        for row in rows[:limit]
+    ]
+    return summaries, len(rows) > limit
+
+
 def query_audit_events(
     session: Session,
     *,
@@ -870,17 +993,13 @@ def query_audit_events(
     limit: int,
 ) -> tuple[list[AuditLog], bool]:
     """Read one stable, descending page without changing audit rows."""
-    filters = []
-    if project_id is not None:
-        filters.append(AuditLog.project_id == project_id)
-    if actor_id is not None:
-        filters.append(AuditLog.created_by == actor_id)
-    if from_time is not None:
-        filters.append(AuditLog.created_at >= from_time)
-    if to_time is not None:
-        filters.append(AuditLog.created_at < to_time)
-    if event_type is not None:
-        filters.append(AuditLog.event_type == event_type)
+    filters = _audit_event_filters(
+        project_id=project_id,
+        actor_id=actor_id,
+        from_time=from_time,
+        to_time=to_time,
+        event_type=event_type,
+    )
     if cursor_key is not None:
         filters.append(
             or_(
@@ -930,16 +1049,85 @@ register_audit_event(
     "project_member.roles_changed",
     entity_type="project_member",
     kind=AuditEventKind.UPDATED,
-    fields=("role_ids", "project_id", "user_id"),
+    # P3（#1075）起每位成員只有一個固定角色，新事件寫 ``role``（首次
+    # 加入時 before 為空值）；舊事件的 ``role_ids`` 陣列保留原樣可讀。
+    fields=("role_ids", "role", "project_id", "user_id", "reason"),
     always_recorded=("project_id", "user_id"),
+    optional_fields=("role_ids", "role", "reason"),
+    nullable_fields=("role",),
     project_scoped=True,
 )
 register_audit_event(
     "project_member.removed",
     entity_type="project_member",
     kind=AuditEventKind.DELETED,
-    fields=("project_id", "user_id", "role_ids"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role", "reason"),
+    nullable_fields=("role",),
     project_scoped=True,
+)
+# 負責人裁定 1：補指定經理，記錄指定者；非成員自動加入。
+register_audit_event(
+    "project.manager_assigned",
+    entity_type="project",
+    kind=AuditEventKind.CREATED,
+    fields=("user_id", "assigned_by", "was_member", "previous_role"),
+    optional_fields=("previous_role",),
+    nullable_fields=("previous_role",),
+    project_scoped=True,
+)
+# ALG-R26：專案經理責任轉移，與兩位成員的角色變更同一交易。
+register_audit_event(
+    "project.manager_transferred",
+    entity_type="project",
+    kind=AuditEventKind.UPDATED,
+    fields=("from_user_id", "to_user_id", "from_role", "to_role", "reason"),
+    always_recorded=("from_user_id", "to_user_id", "from_role", "to_role"),
+    optional_fields=("reason",),
+    nullable_fields=("from_role", "to_role"),
+    project_scoped=True,
+)
+register_audit_event(
+    "user.deleted",
+    entity_type="user",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "username",
+        "name_zh",
+        "branch",
+        "company_id",
+        "deleted_at",
+        "cleared_fields",
+    ),
+    nullable_fields=("company_id",),
+)
+register_audit_event(
+    "company.deleted",
+    entity_type="company",
+    kind=AuditEventKind.DELETED,
+    fields=(
+        "name",
+        "vendor_code",
+        "branch",
+        "deleted_at",
+        "reference_count",
+        "contact_count",
+    ),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "company.active_changed",
+    entity_type="company",
+    kind=AuditEventKind.UPDATED,
+    fields=("is_active", "name", "vendor_code"),
+    always_recorded=("name", "vendor_code"),
+    nullable_fields=("vendor_code",),
+)
+register_audit_event(
+    "user.management_right_changed",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=("management_rights",),
 )
 register_audit_event(
     "user.admin_changed",
@@ -974,9 +1162,11 @@ register_audit_event(
         "username",
         "name_zh",
         "email",
+        # 舊事件保留此欄；P3（#1075）起新事件不再寫外部協作旗標。
         "is_external_collaborator",
         "auth_source",
     ),
+    optional_fields=("is_external_collaborator",),
 )
 register_audit_event(
     "user.company_changed",
@@ -1024,7 +1214,7 @@ register_audit_event(
 
 # Two-layer permission and project events (ALG-R25~ALG-R28, plan.md T6).
 # 刻意不標 project_scoped：停用或啟用牽動的專案不只一個
-# （restored_project_ids／removed_project_ids），沒有單一 project_id。
+# （restored／removed／demoted_project_ids），沒有單一 project_id。
 register_audit_event(
     "user.active_changed",
     entity_type="user",
@@ -1038,6 +1228,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     always_recorded=("is_active",),
@@ -1049,6 +1240,7 @@ register_audit_event(
         "removed_delegated_modules",
         "restored_project_ids",
         "removed_project_ids",
+        "demoted_project_ids",
         "cleared_task_ids",
     ),
     allow_system_event=True,
@@ -1139,8 +1331,14 @@ register_audit_event(
     entity_type="project",
     kind=AuditEventKind.CREATED,
     # company_role：開案時選定的本公司角色（DOM-R76）。
-    fields=("project_code", "name", "company_role", "creator_role_user_id"),
-    optional_fields=("creator_role_user_id",),
+    fields=(
+        "project_code",
+        "name",
+        "company_role",
+        "creator_role_user_id",
+        "manager_user_id",
+    ),
+    optional_fields=("creator_role_user_id", "manager_user_id"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1167,7 +1365,10 @@ register_audit_event(
     "project_member.assignment_denied",
     entity_type="project_member",
     kind=AuditEventKind.CREATED,
-    fields=("project_id", "user_id", "role_ids", "reason"),
+    fields=("project_id", "user_id", "role_ids", "role", "reason"),
+    optional_fields=("role_ids", "role"),
+    # 移出成員被拒絕時沒有「企圖指定的角色」，role 為空值。
+    nullable_fields=("role",),
     project_scoped=True,
 )
 # 刻意不標 project_scoped：授權拒絕是全域事件，沒有專案脈絡（ALG-R24）。
@@ -1414,5 +1615,24 @@ register_audit_event(
         "note",
         "photo_count",
     ),
+    project_scoped=True,
+)
+
+# RPT-R02／RPT-R10：表單及文件編號異動只記錄報告專屬值。
+register_audit_event(
+    "report.form_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("name", "text_fields"),
+    always_recorded=("name", "text_fields"),
+    nullable_fields=("name",),
+    project_scoped=True,
+)
+register_audit_event(
+    "report.document_number_updated",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("document_number",),
+    always_recorded=("document_number",),
     project_scoped=True,
 )

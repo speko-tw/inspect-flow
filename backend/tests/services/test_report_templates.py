@@ -12,7 +12,7 @@ import pytest
 from docx import Document
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import Table, create_engine
+from sqlalchemy import Engine, Table, create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -20,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.errors import register_error_handlers
 from app.api.v1.report_templates import create_report_template_router
 from app.db.base import Base
+from app.models import Company, User
 from app.models.reports import ReportTemplate, ReportTemplateVersion
 from app.services.report_templates import (
     ReportTemplateError,
@@ -65,6 +66,42 @@ class MemoryStorage(Storage):
         self.files[key] = source.read()
 
 
+def _create_template_schema(engine: Engine) -> None:
+    """提供真實稽核操作者，讓正式引用追蹤與局部樣板測試共用。"""
+    Base.metadata.create_all(
+        engine,
+        tables=cast(
+            Sequence[Table],
+            [
+                Company.__table__,
+                User.__table__,
+                ReportTemplate.__table__,
+                ReportTemplateVersion.__table__,
+            ],
+        ),
+    )
+    with Session(engine) as session:
+        session.add(
+            User(
+                id=_ACTOR,
+                username="admin",
+                is_system=True,
+                is_admin=True,
+                is_external_collaborator=False,
+                company_id=None,
+                employee_no=None,
+                department=None,
+                location=None,
+                name_en=None,
+                name_zh=None,
+                email=None,
+                created_by=_ACTOR,
+                updated_by=_ACTOR,
+            )
+        )
+        session.commit()
+
+
 @pytest.fixture
 def db() -> Generator[Session, None, None]:
     engine = create_engine(
@@ -72,13 +109,7 @@ def db() -> Generator[Session, None, None]:
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    Base.metadata.create_all(
-        engine,
-        tables=cast(
-            Sequence[Table],
-            [ReportTemplate.__table__, ReportTemplateVersion.__table__],
-        ),
-    )
+    _create_template_schema(engine)
     session = sessionmaker(bind=engine)()
     yield session
     session.close()
@@ -188,13 +219,7 @@ def test_distinct_mapping_locations_preserve_earlier_version(db):
 def test_api_import_commit_read_activate_and_fresh_session(tmp_path):
     storage = MemoryStorage()
     engine = create_engine(f"sqlite+pysqlite:///{tmp_path / 'templates.db'}")
-    Base.metadata.create_all(
-        engine,
-        tables=cast(
-            Sequence[Table],
-            [ReportTemplate.__table__, ReportTemplateVersion.__table__],
-        ),
-    )
+    _create_template_schema(engine)
     sessions = sessionmaker(bind=engine)
 
     def db_dependency():

@@ -115,93 +115,6 @@ header.app-header {
   min-width: 0;
 }
 
-.roles-page-tools {
-  display: flex;
-  flex-wrap: wrap;
-  /* 一列內有 44px 與 48px（主要）按鈕，置中對齊才不會一高一低。 */
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
-}
-
-.roles-page-tools > section {
-  flex-basis: 100%;
-}
-
-/* 主要按鈕的 48px 高度由 .btn-primary 決定，這裡排除，避免特異性相同時
-   被 44px 蓋回去。 */
-.roles-page-tools > button:not(.btn-primary),
-.roles-page-editor button:not(.btn-primary) {
-  min-height: 2.75rem;
-}
-
-.roles-page-editor {
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-}
-
-@media (max-width: 600px) {
-  .roles-page .roles-table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0 var(--space-3);
-  }
-
-  .roles-page .roles-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    clip-path: inset(50%);
-  }
-
-  .roles-page .roles-table tbody tr {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-  }
-
-  .roles-page .roles-table tbody th,
-  .roles-page .roles-table tbody td {
-    display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: var(--space-2);
-    width: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-    white-space: normal;
-  }
-
-  .roles-page .roles-table tbody th {
-    display: block;
-    font-size: 1.05rem;
-  }
-
-  .roles-page .roles-table tbody td::before {
-    color: var(--text-muted);
-    content: attr(data-label);
-    font-size: var(--font-size-small);
-  }
-
-  .roles-page .roles-table tbody td[data-label='操作'] {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-top: var(--space-1);
-  }
-
-  .roles-page .roles-table tbody td[data-label='操作']::before {
-    flex-basis: 100%;
-  }
-}
-
 /* B3：桌機的品牌、導覽與帳號共用 56px，底線計入高度。 */
 header.app-header {
   padding: 0 max(var(--space-8), calc((100% - 1200px) / 2 + 32px));
@@ -318,5 +231,61 @@ body .field-shell.field-redesign {
   .app-shell > main,
   .field-shell.field-redesign > main {
     padding-inline: var(--space-4);
+  }
+}
+
+/* 固定在捲動區外，避免控制項跟著內容滑走或增加 scrollWidth。 */
+.app-header-nav-wrap {
+  position: relative;
+  min-width: 0;
+}
+.app-header-nav-wrap:has(.app-header-nav-scroll) {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+}
+.app-header-nav-wrap > .app-header-nav {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  scroll-padding-inline: 8px;
+}
+.app-header-nav-scroll {
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-brand-primary);
+  color: var(--color-brand-accent);
+  font-size: var(--font-size-body);
+}
+.app-header-nav-scroll[data-nav-scroll='start'] {
+  grid-column: 1;
+}
+.app-header-nav-scroll[data-nav-scroll='end'] {
+  grid-column: 3;
+}
+/* 預留兩側位置，避免邊界變動引起版寬震盪或遮住頁籤。 */
+.app-header-nav-scroll[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+.app-header-nav-scroll:disabled {
+  opacity: 0.5;
+}
+.app-header-nav-scroll:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -5px;
+  box-shadow: inset 0 0 0 2px var(--color-brand-primary);
+}
+@media (max-width: 40rem) {
+  .app-header-nav-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }

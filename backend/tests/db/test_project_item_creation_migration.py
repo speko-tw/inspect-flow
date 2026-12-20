@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from sqlalchemy import delete, inspect, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from alembic import command
 from app.db.engine import create_engine_from_settings
@@ -21,6 +21,8 @@ from app.models import (
     TaskSnapshotPoint,
 )
 from tests.db.conftest import create_root_user_with_company
+
+pytestmark = pytest.mark.usefixtures("historical_user_schema")
 
 PARENT = "c204d5e6f7a8"
 REVISION = "a1065c0b1d2e"
@@ -111,12 +113,13 @@ def seed_legacy(engine):
             updated_by=actor.id,
         )
         db.add(snapshot_point)
+        task_id = task.id
         db.commit()
         return (
             actor.id,
             project.id,
             item.id,
-            task.id,
+            task_id,
             association.id,
             snapshot.id,
             point.id,
@@ -135,7 +138,12 @@ def legacy_state(engine, ids):
         assert item is not None and snapshot is not None
         assert association is not None and point is not None
         assert snapshot_point is not None
-        assert db.get(InspectionTask, ids[3]) is not None
+        assert (
+            db.get(
+                InspectionTask, ids[3], options=[load_only(InspectionTask.id)]
+            )
+            is not None
+        )
         assert association.project_inspection_item_id == ids[2]
         assert point.project_inspection_item_id == ids[2]
         assert snapshot_point.snapshot_id == ids[5]

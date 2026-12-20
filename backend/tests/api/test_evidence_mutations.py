@@ -15,6 +15,7 @@ from tests.api.test_evidence_read import (
 from tests.api.test_evidence_read import (
     read_world as read_world,
 )
+from tests.fixed_roles import set_member_role
 
 
 def _events(world, photo, kind):
@@ -50,7 +51,8 @@ def test_partial_patch_ownership_soft_delete_and_changed_only_audit(
     changed = w["field"].patch(url, json={"caption": "新註記"})
     assert changed.status_code == 200, changed.text
     assert changed.json()["point_ids"] == photo["point_ids"]
-    assert "variants" not in changed.json()
+    # 專案查核人員起持有 evidence.read，回應含兩版本資訊（FEV-R12）。
+    assert "variants" in changed.json()
     same = w["field"].patch(url, json={"caption": "新註記"})
     assert same.status_code == 200, same.text
     logs = _events(w, photo, "photo_updated")
@@ -70,10 +72,14 @@ def test_partial_patch_ownership_soft_delete_and_changed_only_audit(
     assert len(_events(w, photo, "photo_deleted")) == 1
     assert w["field"].get(f"{field}/photos").json()["items"] == []
     assert (
-        len(w["reader"].get(base, params={"deleted": True}).json()["items"])
+        len(
+            w["field_reader"]
+            .get(base, params={"deleted": True})
+            .json()["items"]
+        )
         == 1
     )
-    assert w["reader"].get(url).status_code == 200
+    assert w["field_reader"].get(url).status_code == 200
 
 
 def test_kd55_photo_only_item_voids_and_marks_reinspection(read_world):
@@ -96,10 +102,14 @@ def test_kd55_photo_only_item_voids_and_marks_reinspection(read_world):
     base, field, url = _paths(w, photo)
     assert w["field"].get(f"{field}/photos").json()["items"] == []
     assert (
-        len(w["reader"].get(base, params={"voided": True}).json()["items"])
+        len(
+            w["field_reader"]
+            .get(base, params={"voided": True})
+            .json()["items"]
+        )
         == 1
     )
-    assert w["reader"].get(url).status_code == 200
+    assert w["field_reader"].get(url).status_code == 200
 
 
 def test_layer_audit_history_and_repeat_office_application(read_world):
@@ -122,8 +132,10 @@ def test_layer_audit_history_and_repeat_office_application(read_world):
         "location",
         "uploader_name",
         "uploaded_at",
+        "captured_at",
     }
-    history = w["reader"].get(url).json()["layer_history"]["items"]
+    assert logs[0].after["labels"]["captured_at"] is None
+    history = w["field_reader"].get(url).json()["layer_history"]["items"]
     assert len(history) == 1
     assert history[0]["after"] == logs[0].after
     assert history[0]["actor"]["id"] == str(w["admin_user"].id)
@@ -306,55 +318,25 @@ def test_photo_locks_rejection_does_not_change_rows_or_files(read_world):
         office.register_report_reference_checker(None)
 
 
-def test_permissions_module_gate_and_non_admin_manager(read_world):
-    """AC13／14：U2、U3、U5、U6、U7 拒絕，U4 可刪他人照片。"""
-    from sqlalchemy import delete
-
-    from app.models import (
-        ProjectMember,
-        ProjectMemberRole,
-        Role,
-        RolePermission,
-        UserModulePermission,
-    )
-
+def test_permissions_by_fixed_role_and_non_admin_manager(read_world):
+    """AC13／14：U2、U3 拒絕；內業編修限專案工程師以上，U4 可刪他人照片。"""
     w = read_world
     db = w["db"]
-    role = Role(
-        name="T5 task-read only",
-        created_by=w["admin_user"].id,
-        updated_by=w["admin_user"].id,
-        permission_codes=[RolePermission(code="inspection_task.read")],
-    )
-    db.add(role)
-    db.flush()
-    member = db.scalar(
-        select(ProjectMember).where(
-            ProjectMember.user_id == w["plain_user"].id,
-            ProjectMember.project_id == w["project"].id,
-        )
-    )
-    member.role_assignments.append(ProjectMemberRole(role_id=role.id))
-    db.commit()
     photo = _add_photo(w)
     _, _, url = _paths(w, photo)
+    # 沒有角色的成員、非成員、只有查閱角色與另一位查核人員都不能改他人照片。
     for key in ("plain", "outsider", "reader", "field_two"):
         response = w[key].delete(url)
         assert response.status_code == 403, (key, response.text)
     anonymous = w["make_client"]().delete(url)
     assert anonymous.status_code == 401
-    db = w["db"]
-    db.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == w["field_user"].id
-        )
+    # 查閱人員升為專案工程師後才可內業編修與刪除（FEV-R12）。
+    set_member_role(
+        db,
+        project_id=w["project"].id,
+        user_id=w["reader_user"].id,
+        role="engineer",
     )
-    db.commit()
-    response = w["field"].patch(url, json={"caption": "無模組"})
-    assert response.status_code == 403
-    role = db.scalar(select(Role).where(Role.name == "API planning reader"))
-    role.permission_codes.append(RolePermission(code="evidence.manage"))
-    db.commit()
     response = w["reader"].patch(url, json={"caption": None})
     assert response.status_code == 200, response.text
     assert "variants" in response.json()
@@ -406,7 +388,7 @@ def test_cancel_restore_defers_invalidation_and_is_atomic(read_world):
         == 200
     )
     assert w["field"].patch(url, json={}).status_code == 409
-    assert w["reader"].get(url).status_code == 200
+    assert w["field_reader"].get(url).status_code == 200
     # 未修改標準的恢復仍可現場寫入。
     assert w["admin"].post(task + ":restore").status_code == 200
     assert (
@@ -544,7 +526,7 @@ def test_stable_points_text_reorder_and_deleted_point_invalidation(read_world):
         point.update(sequence=sequence, title=f"更正文案 {sequence}")
     corrected = _change(w, reinspect=False, inspection_points=points)
     assert corrected.status_code == 200, corrected.text
-    assert set(w["reader"].get(url).json()["point_ids"]) == set(
+    assert set(w["field_reader"].get(url).json()["point_ids"]) == set(
         photo["point_ids"]
     )
     # 只重排文字不影響每個穩定項次的實際覆蓋數。
@@ -564,10 +546,12 @@ def test_stable_points_text_reorder_and_deleted_point_invalidation(read_world):
         denied.json()["error"]["code"]
         == "project_inspection_item.structure_locked"
     )
-    assert w["reader"].get(url).json()["voided_at"] is None
+    assert w["field_reader"].get(url).json()["voided_at"] is None
     changed = _change(w, inspection_points=points[:1])
     assert changed.status_code == 200, changed.text
-    assert w["reader"].get(url).json()["void_reason"] == "STANDARD_CHANGED"
+    assert (
+        w["field_reader"].get(url).json()["void_reason"] == "STANDARD_CHANGED"
+    )
 
 
 def test_maintenance_cli_records_system_actor_reason_and_rules(read_world):
@@ -611,7 +595,7 @@ def test_actual_layer_history_pagination_preserves_full_text_and_scope(
         layer["overrides"] = {"project_name": value, "item_name": ""}
         result = w["admin"].put(f"{url}/office-version", json={"layer": layer})
         assert result.status_code == 200, result.text
-    first = w["reader"].get(url, params={"layer_history_limit": 1})
+    first = w["field_reader"].get(url, params={"layer_history_limit": 1})
     assert first.status_code == 200, first.text
     history = first.json()["layer_history"]
     assert len(history["items"]) == 1 and history["next_cursor"]
@@ -619,7 +603,7 @@ def test_actual_layer_history_pagination_preserves_full_text_and_scope(
     assert latest["after"]["labels"]["project_name"] == "乙" * 998
     assert latest["after"]["labels"]["item_title"] == ""
     assert latest["after"]["labels"]["uploaded_at"].endswith("Z")
-    second = w["reader"].get(
+    second = w["field_reader"].get(
         url,
         params={
             "layer_history_limit": 1,
@@ -630,7 +614,7 @@ def test_actual_layer_history_pagination_preserves_full_text_and_scope(
     assert second.json()["layer_history"]["items"][0]["id"] != latest["id"]
     other = _add_photo(w)
     _, _, other_url = _paths(w, other)
-    rejected = w["reader"].get(
+    rejected = w["field_reader"].get(
         other_url,
         params={
             "layer_history_cursor": history["next_cursor"],
@@ -640,7 +624,7 @@ def test_actual_layer_history_pagination_preserves_full_text_and_scope(
     assert w["outsider"].get(url).status_code == 403
 
 
-@pytest.mark.parametrize("scope", ["module", "project"])
+@pytest.mark.parametrize("scope", ["project"])
 def test_streaming_patch_rechecks_revoked_permissions(read_world, scope):
     """FEV-R12：本文尚未送完時撤權，第二階段必須拒絕且不寫資料。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -648,11 +632,7 @@ def test_streaming_patch_rechecks_revoked_permissions(read_world, scope):
 
     from sqlalchemy.orm import Session
 
-    from app.models import (
-        ProjectMember,
-        ProjectMemberRole,
-        UserModulePermission,
-    )
+    from app.models import ProjectMember
 
     w = read_world
     photo = _add_photo(w, caption="撤權前")
@@ -685,28 +665,12 @@ def test_streaming_patch_rechecks_revoked_permissions(read_world, scope):
             )
             assert ready.wait(10)
             with Session(w["engine"]) as other:
-                if scope == "module":
-                    rows = list(
-                        other.scalars(
-                            select(UserModulePermission).where(
-                                UserModulePermission.user_id == user_id,
-                                UserModulePermission.permission_code
-                                == "inspection.use",
-                            )
-                        )
-                    )
-                else:
-                    rows = list(
-                        other.scalars(
-                            select(ProjectMemberRole).where(
-                                ProjectMemberRole.project_member_id
-                                == member_id
-                            )
-                        )
-                    )
-                assert rows, "revocation must remove an existing grant"
-                for row in rows:
-                    other.delete(row)
+                member = other.get(ProjectMember, member_id)
+                assert member is not None and member.role is not None, (
+                    "revocation must remove an existing grant"
+                )
+                # 固定角色模型：撤權就是失去該專案的角色。
+                member.role = None
                 other.commit()
             release.set()
             response = request.result(20)

@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
@@ -149,9 +150,9 @@ function AdminProjectsPage() {
         </p>
       )}
       {duplicateProjectCode && (
-        <p role="alert">
+        <Notice variant="info">
           警告：專案代號「{duplicateProjectCode}」與其他專案重複，仍已儲存。
-        </p>
+        </Notice>
       )}
       {loading ? <EmptyState kind="loading" subject="專案" /> : null}
       <Form
@@ -246,7 +247,7 @@ function AdminProjectsPage() {
                 render: (project) => (
                   <div className="card-actions project-card-actions">
                     <Link
-                      className="btn btn-text"
+                      className="btn btn-secondary"
                       state={stateQuery}
                       aria-label={'修改專案「' + project.name + '」'}
                       to={ROUTES.projectEdit.path.replace(
@@ -257,7 +258,7 @@ function AdminProjectsPage() {
                       修改專案
                     </Link>
                     <Link
-                      className="btn"
+                      className="btn btn-secondary"
                       state={stateQuery}
                       to={'/projects/' + project.id}
                     >

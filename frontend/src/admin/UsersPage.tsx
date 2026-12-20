@@ -6,20 +6,26 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MutableRefObject,
 } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { isNotFound } from '../http'
 import RouteNotFound from '../RouteNotFound'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
-import { FormErrorSummary, FormField, FormGroup } from '../components'
-import { StatusBadge } from '../ui/Badge'
+import { canManagePeople } from '../routes'
+import {
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+  SegmentedFilter,
+} from '../components'
+import AccessDeniedPage from '../components/layout/AccessDeniedPage'
+import { Badge, StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
 import { BatchActionBar } from '../ui/BatchActionBar'
 import { Notice } from '../ui/Notice'
-import { revealElement } from '../ui/reveal'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
-import permissionCodeContract from '../permissionCodeContract'
 import { STATUS_BADGES, type BadgeStatus } from '../ui/statusBadge'
 import { activeStatus } from '../ui/statusBadge'
 import { useSubmitGuard } from '../ui/submitGuard'
@@ -34,47 +40,54 @@ import {
   managementErrorMessage,
   getDeactivationCheck,
   getReactivationPreview,
-  listExternalUsersWithoutProject,
+  getUserParticipatingProjects,
   listUnmanagedProjects,
   request,
   reactivateUser,
   resetUserTemporaryPassword,
   setUserActive,
   setUsersActiveStatus,
-  setUserAdmin,
   updateUser,
   type Company,
   type DeactivationCheck,
   type RestorePreview,
+  type RestorePreviewSummary,
   type UnmanagedProject,
   type User,
   type UserDetail,
 } from './api'
+import { getUserDeleteImpact, type UserDeleteImpact } from './lifecycleApi'
+import { deletionNotice } from './deletionNotice'
 import { mapWithConcurrency } from './mapWithConcurrency'
-import { getUserParticipatingProjects } from './module-permissions/api'
 import { useCursorList } from './useCursorList'
 import { ACCOUNT_LABEL } from '../layout/navigationLabels'
+import { PersonGovernanceDetails } from './people/PersonGovernanceDetails'
+import { PersonLifecycleActions } from './people/PersonLifecycleActions'
+import { UserManagementBadges } from './people/UserManagementBadges'
+import type { UserDeleteResponse } from './lifecycleApi'
 import './UsersPage.css'
 
 type RestorePreviewSelection = {
-  permission_codes: string[]
-  delegated_modules: string[]
   project_ids: string[]
   task_ids: string[]
+  /** 人員管理者只能全部還原或全部不還原。 */
+  restore_all?: boolean
 }
 
 /** ADM-R33：恢復項目預設不勾選，避免重新啟用時默認恢復舊授權。 */
 function emptyRestorePreviewSelection(): RestorePreviewSelection {
-  return {
-    permission_codes: [],
-    delegated_modules: [],
-    project_ids: [],
-    task_ids: [],
-  }
+  return { project_ids: [], task_ids: [] }
 }
 
-const SELF_REVOKED_NOTICE = '已收回你的系統管理員權限。'
 const NEEDS_COMPANY_HINT = '連結公司後才能填寫'
+
+/** 固定角色鍵 -> 白話名稱（DOM-R19）。 */
+const ROLE_LABELS: Record<string, string> = {
+  viewer: '專案查閱人員',
+  inspector: '專案查核人員',
+  engineer: '專案工程師',
+  manager: '專案經理',
+}
 /** 停用對象獨立標示，避免姓名看起來像另一項後果。 */
 function deactivationAccountText(user: User): string {
   const name = user.name_zh || user.username
@@ -89,8 +102,8 @@ function DeactivationConsequences({ count }: { count?: number }) {
       <li>{subject}會立刻被登出，之後不能再登入。</li>
       <li>過去的查核紀錄與專案資料都會保留。</li>
       <li>
-        {`${subject}的功能權限與專案成員關係會先留著，` +
-          '重新啟用時由你逐項決定要不要恢復。'}
+        {`${subject}的管理權與專案成員關係會先留著，` +
+          '重新啟用前會先顯示將恢復的專案角色與管理權，再由你確認。'}
       </li>
       <li>{subject}手上已派出但沒做完的任務不會自動轉走，請通知內業改派。</li>
     </ul>
@@ -144,19 +157,33 @@ function DeactivationReassignmentLinks({
 }
 
 /** 停用確認的頁面資料；保留 API 原有的最後管理者警告契約。 */
-type DeactivationPreview = DeactivationCheck & {
-  reassignment_projects: DeactivationCheck['last_manager_projects']
-}
+type DeactivationPreview =
+  | (DeactivationCheck & {
+      kind: 'admin'
+      reassignment_projects: DeactivationCheck['last_manager_projects']
+    })
+  | (UserDeleteImpact & { kind: 'safe'; user_id: string })
 
-/** ADM-R33：整合既有查詢，讓一般成員也能直接前往參與專案改派。 */
+/** ADM-R33：只有管理員讀取改派專案，受限管理者只取得安全計數。 */
 async function loadDeactivationPreview(
   userId: string,
+  includeParticipatingProjects: boolean,
 ): Promise<DeactivationPreview> {
+  if (!includeParticipatingProjects) {
+    const impact = await getUserDeleteImpact(userId)
+    return {
+      kind: 'safe',
+      user_id: userId,
+      referenced_project_count: impact.referenced_project_count,
+      incomplete_assignment_count: impact.incomplete_assignment_count,
+      sole_project_manager: impact.sole_project_manager,
+    }
+  }
   const [check, projects] = await Promise.all([
     getDeactivationCheck(userId),
     getUserParticipatingProjects(userId),
   ])
-  return { ...check, reassignment_projects: projects }
+  return { ...check, kind: 'admin', reassignment_projects: projects }
 }
 
 /** 工號衝突由 API 判斷，錯誤需提供可執行的修正方向。 */
@@ -185,7 +212,7 @@ function companyLinkErrorMessage(error: unknown): string {
 
 type PendingAction = {
   user: User
-  kind: 'admin' | 'deactivate' | 'activate' | 'reset'
+  kind: 'deactivate' | 'activate' | 'reset'
 }
 
 /** 帳號清單與詳情；列上只提供詳情連結，修改在詳情中完成。 */
@@ -194,9 +221,13 @@ export default function UsersPage({
   detailUserId: rawDetailUserId,
   initialQuery,
   externalNavigationGuard = false,
+  onDeleted,
   onQueryApplied,
   onDirtyChange,
   onNotFound,
+  listFilters = {},
+  onFilterChange,
+  projectsRevision = 0,
 }: {
   onTemporaryPassword: (
     username: string,
@@ -207,26 +238,32 @@ export default function UsersPage({
   detailUserId?: string | null
   initialQuery?: string
   externalNavigationGuard?: boolean
+  onDeleted?: (result: UserDeleteResponse) => void
+  projectsRevision?: number
   onQueryApplied?: (query: string) => void
   onDirtyChange?: (dirty: boolean) => void
   onNotFound?: (missing: boolean) => void
+  listFilters?: {
+    company_id?: string
+    is_active?: boolean
+    without_projects?: boolean
+  }
+  onFilterChange?: (key: string, value: string) => void
 }) {
   // 網址 UUID 可為大寫；統一請求鍵與比對，避免重載或漏掉到期捷徑。
   const detailUserId = rawDetailUserId?.toLowerCase()
   const { user: currentUser } = useCurrentUser()
   const location = useLocation()
   const navigate = useNavigate()
-  const editExpiryRequested =
-    new URLSearchParams(location.search).get('edit') === 'expiry'
-  const consumedExpiryRequest = useRef('')
-  const [expiryEditorUser, setExpiryEditorUser] = useState<string | null>(null)
   const userList = useCursorList(
     listUsersPage,
     managementErrorMessage,
     initialQuery?.trim() ?? '',
+    listFilters,
   )
   const {
     items: users,
+    pageResponse,
     query,
     setQuery,
     appliedQuery,
@@ -239,6 +276,7 @@ export default function UsersPage({
     reload,
     loadMore,
   } = userList
+  const pageCounts = pageResponse?.counts
   const [companies, setCompanies] = useState<Company[]>([])
   const companyListLoaded = useRef(false)
   const companyListRequest = useRef<Promise<void> | null>(null)
@@ -260,9 +298,7 @@ export default function UsersPage({
     userId: string
     message: string
   } | null>(null)
-  const [externalNoProject, setExternalNoProject] = useState<User[]>([])
-  // ADM-R47：提醒保持精簡，兩組獨立展開完整清單。
-  const [showAllExternal, setShowAllExternal] = useState(false)
+  // ADM-R47：提醒保持精簡，可展開完整清單。
   const [showAllUnmanaged, setShowAllUnmanaged] = useState(false)
   const [unmanagedProjects, setUnmanagedProjects] = useState<
     UnmanagedProject[]
@@ -272,6 +308,24 @@ export default function UsersPage({
   const [lifecycleError, setLifecycleError] = useState('')
   const [lifecycleInteractive, setLifecycleInteractive] = useState(false)
   const [companyListError, setCompanyListError] = useState('')
+  // UDS-R18：只有使用者按「重新載入」之後再次失敗才把焦點交給警示；
+  // 初次載入或背景重讀失敗不搶焦點。
+  const detailErrorRef = useRef<HTMLParagraphElement>(null)
+  const detailRetryRequested = useRef(false)
+  const companyErrorRef = useRef<HTMLDivElement>(null)
+  const companyRetryRequested = useRef(false)
+  useEffect(() => {
+    if (detailError && detailRetryRequested.current) {
+      detailRetryRequested.current = false
+      detailErrorRef.current?.focus()
+    }
+  }, [detailError])
+  useEffect(() => {
+    if (companyListError && companyRetryRequested.current) {
+      companyRetryRequested.current = false
+      companyErrorRef.current?.focus()
+    }
+  }, [companyListError])
   // 修改資料與公司連結的存檔錯誤：顯示在那一列的表單裡並聚焦。放在頁頂
   // 的話，列表一長就在視窗外，螢幕閱讀器使用者也不會被帶過去（F-O02）。
   // 同一列的兩個表單可同時開啟，所以錯誤要記是哪個表單送出的，否則
@@ -294,11 +348,14 @@ export default function UsersPage({
     message: string
   } | null>(null)
   const [actionPreview, setActionPreview] = useState<
-    DeactivationPreview | RestorePreview | null
+    DeactivationPreview | RestorePreview | RestorePreviewSummary | null
   >(null)
   const [previewError, setPreviewError] = useState('')
   const [selectedBatchUserIds, setSelectedBatchUserIds] = useState<string[]>(
     [],
+  )
+  const selectedUsers = users.filter(
+    (user) => !user.deleted_at && selectedBatchUserIds.includes(user.id),
   )
   const [batchDeactivationLoading, setBatchDeactivationLoading] =
     useState(false)
@@ -328,12 +385,11 @@ export default function UsersPage({
   const [batchRestoreSelections, setBatchRestoreSelections] = useState<
     Record<string, RestorePreviewSelection>
   >({})
-  const [restoreSelection, setRestoreSelection] = useState({
-    permission_codes: [] as string[],
-    delegated_modules: [] as string[],
-    project_ids: [] as string[],
-    task_ids: [] as string[],
-  })
+  const [restoreSelection, setRestoreSelection] =
+    useState<RestorePreviewSelection>({
+      project_ids: [],
+      task_ids: [],
+    })
   const [dirtyForms, setDirtyForms] = useState<Record<string, boolean>>({})
   const appliedQueryRef = useRef(appliedQuery)
   appliedQueryRef.current = appliedQuery
@@ -341,11 +397,35 @@ export default function UsersPage({
   const companyRequestId = useRef(0)
   const actionGuard = useSubmitGuard()
   const hasDirtyForms = Object.values(dirtyForms).some(Boolean)
+  const localNavigationGuard = useRef<{
+    allowNavigation: (action: () => void) => void
+  } | null>(null)
   const reportDirty = useCallback((key: string, dirty: boolean) => {
     setDirtyForms((current) =>
       current[key] === dirty ? current : { ...current, [key]: dirty },
     )
   }, [])
+
+  function finishDelete(result: UserDeleteResponse) {
+    setDirtyForms({})
+    setEditingUser(null)
+    setEditingCompany(null)
+    setDetailUser(null)
+    detailSnapshot.current = null
+    const params = new URLSearchParams(location.search)
+    params.delete('cursor')
+    const destination = `/accounts${params.toString() ? `?${params.toString()}` : ''}`
+    if (onDeleted) {
+      onDeleted(result)
+      return
+    }
+    const managementNotice = deletionNotice('user', result)
+    const action = () =>
+      navigate(destination, { replace: true, state: { managementNotice } })
+    if (localNavigationGuard.current)
+      localNavigationGuard.current.allowNavigation(action)
+    else action()
+  }
 
   useEffect(() => {
     onDirtyChange?.(hasDirtyForms)
@@ -405,30 +485,6 @@ export default function UsersPage({
   }, [detailUserId, detailReloadKey, onNotFound, listedDetailUser])
 
   useEffect(() => {
-    // 到期日捷徑只消費網址；replace 不得重載詳情或重掛表單（#741）。
-    if (
-      !detailUser ||
-      detailUser.id !== detailUserId ||
-      !editExpiryRequested ||
-      consumedExpiryRequest.current === location.key
-    )
-      return
-    consumedExpiryRequest.current = location.key
-    setExpiryEditorUser(detailUser.id)
-    setEditingUser(detailUser.id)
-    const params = new URLSearchParams(location.search)
-    params.delete('edit')
-    navigate(
-      {
-        pathname: location.pathname,
-        search: params.toString(),
-        hash: location.hash,
-      },
-      { replace: true, state: location.state, preventScrollReset: true },
-    )
-  }, [detailUser, detailUserId, editExpiryRequested, location, navigate])
-
-  useEffect(() => {
     // T3：清單結果不屬於詳情或另一頁，不能隨共用頁面狀態留下。
     invalidateBatchDeactivationPreview()
     setBatchDeactivationError('')
@@ -445,7 +501,7 @@ export default function UsersPage({
   ])
 
   useEffect(() => {
-    if (!pendingAction || ['admin', 'reset'].includes(pendingAction.kind)) {
+    if (!pendingAction || pendingAction.kind === 'reset') {
       setActionPreview(null)
       return
     }
@@ -453,21 +509,26 @@ export default function UsersPage({
     setPreviewError('')
     setActionPreview(null)
     if (pendingAction.kind === 'deactivate') {
-      void loadDeactivationPreview(pendingAction.user.id)
+      void loadDeactivationPreview(pendingAction.user.id, currentUser.is_admin)
         .then((data) => active && setActionPreview(data))
         .catch((caught: unknown) => {
           if (active) setPreviewError(managementErrorMessage(caught))
         })
     } else {
+      // 系統管理員看完整預覽；人員管理者看摘要（裁定 9）。要啟用的人具
+      // 管理權時後端回 403，錯誤訊息就地顯示「請洽系統管理員恢復」。
       void getReactivationPreview(pendingAction.user.id)
         .then((data) => {
           if (!active) return
           setActionPreview(data)
+          // 擔任經理的人不能被人員管理者移出經理（裁定 2、9），預設就是
+          // 全部還原，避免一送出就被後端 422 退回。
           setRestoreSelection({
-            permission_codes: [],
-            delegated_modules: [],
             project_ids: [],
             task_ids: [],
+            ...(managerRestoreLocked(pendingAction.user, data)
+              ? { restore_all: true }
+              : {}),
           })
         })
         .catch((caught: unknown) => {
@@ -477,7 +538,7 @@ export default function UsersPage({
     return () => {
       active = false
     }
-  }, [pendingAction])
+  }, [pendingAction, currentUser.is_admin])
 
   const loadCompanies = useCallback(async () => {
     if (companyListLoaded.current) return
@@ -508,12 +569,7 @@ export default function UsersPage({
     setLifecycleLoading(true)
     setLifecycleError('')
     try {
-      const [externalUsers, projects] = await Promise.all([
-        listExternalUsersWithoutProject(),
-        listUnmanagedProjects(),
-      ])
-      setExternalNoProject(externalUsers)
-      setUnmanagedProjects(projects)
+      setUnmanagedProjects(await listUnmanagedProjects())
       setLifecycleLoaded(true)
     } catch (caught) {
       setLifecycleError(managementErrorMessage(caught))
@@ -523,8 +579,8 @@ export default function UsersPage({
   }, [])
 
   useEffect(() => {
-    if (!detailUserId) void loadLifecycleLists()
-  }, [detailUserId, loadLifecycleLists])
+    if (currentUser.is_admin && !detailUserId) void loadLifecycleLists()
+  }, [currentUser.is_admin, detailUserId, loadLifecycleLists])
 
   useEffect(() => {
     return () => {
@@ -589,20 +645,17 @@ export default function UsersPage({
 
   async function prepareBatchDeactivation() {
     clearBatchMessages()
-    const selected = users.filter(
-      (user) =>
-        selectedBatchUserIds.includes(user.id) && user.id !== currentUser.id,
-    )
+    const selected = selectedUsers.filter((user) => user.id !== currentUser.id)
     if (selected.length === 0 || batchDeactivationLoading) return
     const requestId = ++batchDeactivationRequestId.current
     setBatchDeactivationError('')
     setBatchDeactivationNotice('')
     setBatchDeactivationLoading(true)
     try {
-      // 每個帳號兩個查詢；限制並行帳號數，避免批次預覽壓滿連線。
+      // 依操作者取得必要預覽；限制並行帳號數，避免壓滿連線。
       const checks = await mapWithConcurrency(
         selected,
-        (user) => loadDeactivationPreview(user.id),
+        (user) => loadDeactivationPreview(user.id, currentUser.is_admin),
         {
           isStale: () => requestId !== batchDeactivationRequestId.current,
         },
@@ -618,6 +671,7 @@ export default function UsersPage({
         DeactivationCheck['last_manager_projects'][number]
       >()
       checks.forEach((check) => {
+        if (check.kind !== 'admin') return
         check.reassignment_projects.forEach((project) =>
           reassignmentProjects.set(project.id, project),
         )
@@ -664,9 +718,8 @@ export default function UsersPage({
 
   async function prepareBatchActivation() {
     clearBatchMessages()
-    const selected = users.filter((user) =>
-      selectedBatchUserIds.includes(user.id),
-    )
+    if (!currentUser.is_admin) return
+    const selected = selectedUsers
     if (
       selected.length === 0 ||
       selected.some((user) => user.is_active || user.is_system) ||
@@ -677,8 +730,13 @@ export default function UsersPage({
     setBatchActivationNotice('')
     setBatchActivationLoading(true)
     try {
-      const previews = await mapWithConcurrency(selected, (user) =>
-        getReactivationPreview(user.id),
+      const previews = (
+        await mapWithConcurrency(selected, (user) =>
+          getReactivationPreview(user.id),
+        )
+      ).filter(
+        (preview): preview is RestorePreview =>
+          'project_memberships' in preview,
       )
       setBatchActivationPreview({ users: selected, previews })
       setBatchRestoreSelections(
@@ -699,15 +757,7 @@ export default function UsersPage({
   async function confirmBatchActivation() {
     clearBatchMessages()
     if (!batchActivationPreview || batchActivationBusy) return
-    // DOM-R75：到期帳號須先改到期日；不可混入這次批次啟用請求。
-    const expiredIds = new Set(
-      batchActivationPreview.previews
-        .filter((preview) => preview.account_expired)
-        .map((preview) => preview.user_id),
-    )
-    const selected = batchActivationPreview.users.filter(
-      (user) => !expiredIds.has(user.id),
-    )
+    const selected = batchActivationPreview.users
     if (!selected.length) return
     const restore = selected.map((user) => ({
       user_id: user.id,
@@ -762,31 +812,9 @@ export default function UsersPage({
       return
     }
     setActionError('')
-    if (kind === 'admin' && user.is_admin && user.id === currentUser.id) {
-      setBusyUser(user.id)
-      try {
-        await setUserAdmin(user.id, false)
-        setPendingAction(null)
-        // 落點交給 HomeRedirect 依存取摘要決定（F-O04）：這個人收回後
-        // 不一定有現場權限，導回首頁由權限落點決定。
-        navigate('/', {
-          replace: true,
-          state: { notice: SELF_REVOKED_NOTICE },
-        })
-      } catch (caught) {
-        setActionError(managementErrorMessage(caught))
-        setBusyUser(null)
-      }
-      return
-    }
     setBusyUser(user.id)
     try {
-      if (kind === 'admin') {
-        const updated = await setUserAdmin(user.id, !user.is_admin)
-        setDetailUser((current) =>
-          current?.id === user.id ? updated : current,
-        )
-      } else if (kind === 'deactivate') {
+      if (kind === 'deactivate') {
         const updated = await setUserActive(user.id, false)
         setDetailUser((current) =>
           current?.id === user.id ? updated : current,
@@ -829,12 +857,7 @@ export default function UsersPage({
     if (kind === 'activate') {
       return `重新啟用${name}（${user.username}）後，他可以再次登入。`
     }
-    if (user.is_admin) {
-      return user.id === currentUser.id
-        ? `收回 ${user.username} 的系統管理員權限後，你將無法再進入管理頁。`
-        : `收回 ${user.username} 的系統管理員權限後，該帳號將失去系統管理權限。`
-    }
-    return `授予 ${user.username} 系統管理員身分後，該人員將擁有系統全部權限。`
+    return `重新啟用${name}（${user.username}）後，他可以再次登入。`
   }
 
   function requestAction(user: User, kind: PendingAction['kind']) {
@@ -847,14 +870,9 @@ export default function UsersPage({
   // 確認框的顏色看動作的效果：立刻拿掉他人權限或登入（停用、收回管理者）
   // 用紅色；授予或恢復（啟用、設為系統管理者）用一般主色。管理者身分
   // 只影響「設為／收回管理者」這個切換動作，不影響啟用與停用。
-  function confirmVariant({ user, kind }: PendingAction) {
+  function confirmVariant({ kind }: PendingAction) {
     if (kind === 'deactivate' || kind === 'reset') return 'danger'
-    if (kind === 'admin' && user.is_admin) return 'danger'
     return 'neutral'
-  }
-
-  function toggleAdmin(user: User) {
-    requestAction(user, 'admin')
   }
 
   function cancelPendingAction() {
@@ -868,16 +886,17 @@ export default function UsersPage({
       : ''
   }
 
-  const expiredBatchUsers =
-    batchActivationPreview?.users.filter((user) =>
-      batchActivationPreview.previews.some(
-        (preview) => preview.user_id === user.id && preview.account_expired,
-      ),
-    ) ?? []
-  const eligibleBatchCount =
-    (batchActivationPreview?.users.length ?? 0) - expiredBatchUsers.length
+  const eligibleBatchCount = batchActivationPreview?.users.length ?? 0
 
   const detail = detailUserId ? detailUser : null
+
+  if (
+    detail &&
+    !currentUser.is_admin &&
+    (detail.is_admin || detail.is_system)
+  ) {
+    return <AccessDeniedPage message="你沒有權限查看系統管理員帳號。" />
+  }
 
   if (detailNotFound) {
     return (
@@ -892,19 +911,26 @@ export default function UsersPage({
     <section
       aria-label={!detailUserId ? `${ACCOUNT_LABEL}清單` : undefined}
       aria-labelledby={detailUserId ? 'person-basic-heading' : undefined}
+      className="users-page"
     >
       {!externalNavigationGuard && (
-        <UsersNavigationGuard hasUnsavedChanges={hasDirtyForms} />
+        <UsersNavigationGuard
+          guardRef={localNavigationGuard}
+          hasUnsavedChanges={hasDirtyForms}
+        />
       )}
       {detailUserId ? (
         <section aria-labelledby="person-basic-heading">
           {!detail && <h1 id="person-basic-heading">帳號詳情</h1>}
           {detailError && (
             <>
-              <p role="alert">{detailError}</p>
+              <p ref={detailErrorRef} role="alert" tabIndex={-1}>
+                {detailError}
+              </p>
               <button
                 type="button"
                 onClick={() => {
+                  detailRetryRequested.current = true
                   setDetailError('')
                   setDetailReloadKey((key) => key + 1)
                 }}
@@ -916,210 +942,294 @@ export default function UsersPage({
           {!detail && !detailError && <p role="status">載入中…</p>}
           {detail && (
             <>
-              <h1 id="person-basic-heading">
-                {detail.name_zh || detail.username}
-              </h1>
-              <p>帳號：{detail.username}</p>
-              {detail.is_external_collaborator && <p>外部協作人員</p>}
-              <p>電子郵件：{detail.email || '未填寫'}</p>
-              <p>公司：{companyLabel(detail, companies)}</p>
-              <p>狀態：{detail.is_active ? '啟用中' : '已停用'}</p>
-              <div className="account-detail-actions">
-                <button
-                  disabled={detail.is_system || detail.auth_source !== 'local'}
-                  onClick={() => {
-                    setExpiryEditorUser(null)
-                    setEditingUser(detail.id)
-                  }}
-                  type="button"
-                >
-                  修改資料
-                </button>
-                <button
-                  disabled={detail.is_system || detail.auth_source !== 'local'}
-                  onClick={() => {
-                    setEditingCompany(detail.id)
-                    void loadCompanies()
-                  }}
-                  type="button"
-                >
-                  修改公司連結
-                </button>
-                <button
-                  disabled={detail.is_system || busyUser !== null}
-                  onClick={() => toggleAdmin(detail)}
-                  type="button"
-                >
-                  {detail.is_admin ? '收回系統管理員權限' : '設為系統管理員'}
-                </button>
-                <button
-                  className={
-                    detail.is_active ? 'btn-danger-outline' : undefined
-                  }
-                  disabled={detail.is_system || busyUser !== null}
-                  onClick={() =>
-                    requestAction(
-                      detail,
-                      detail.is_active ? 'deactivate' : 'activate',
-                    )
-                  }
-                  type="button"
-                >
-                  {detail.is_active ? '停用帳號' : '啟用帳號'}
-                </button>
-                <button
-                  disabled={
-                    detail.is_system ||
-                    detail.id === currentUser.id ||
-                    detail.auth_source !== 'local' ||
-                    busyUser !== null
-                  }
-                  onClick={() => requestAction(detail, 'reset')}
-                  type="button"
-                >
-                  {busyUser === detail.id
-                    ? '正在重設臨時密碼…'
-                    : '重設臨時密碼'}
-                </button>
+              <div className="person-detail-heading">
+                <div>
+                  <h1 id="person-basic-heading">
+                    {detail.deleted_at
+                      ? '已刪除人員'
+                      : detail.name_zh || detail.username}
+                  </h1>
+                  {!detail.deleted_at && (
+                    <p>
+                      帳號：{detail.username} ・ 公司：
+                      {companyLabel(detail, companies)}
+                    </p>
+                  )}
+                </div>
+                {!detail.deleted_at && canManagePeople(currentUser) && (
+                  <div className="person-detail-heading__actions">
+                    <button
+                      className="btn btn-secondary"
+                      disabled={
+                        detail.is_system || detail.auth_source !== 'local'
+                      }
+                      onClick={() => {
+                        setEditingUser(detail.id)
+                      }}
+                      type="button"
+                    >
+                      修改基本資料
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      disabled={
+                        detail.is_system || detail.auth_source !== 'local'
+                      }
+                      onClick={() => {
+                        setEditingCompany(detail.id)
+                        void loadCompanies()
+                      }}
+                      type="button"
+                    >
+                      修改公司連結
+                    </button>
+                  </div>
+                )}
               </div>
-              {detail.id === currentUser.id && (
-                <p className="field-hint">請到設定變更自己的密碼。</p>
-              )}
-              {passwordResetError?.userId === detail.id && (
-                <Notice variant="error">{passwordResetError.message}</Notice>
-              )}
-              {actionNotice?.userId === detail.id && (
-                <Notice>{actionNotice.message}</Notice>
-              )}
-              {pendingAction?.user.id === detail.id && (
-                <ConfirmBox
-                  busy={busyUser === detail.id}
-                  confirmDisabled={
-                    !['admin', 'reset'].includes(pendingAction.kind) &&
-                    (!actionPreview ||
-                      Boolean(previewError) ||
-                      (pendingAction.kind === 'activate' &&
-                        'account_expired' in actionPreview &&
-                        actionPreview.account_expired))
-                  }
-                  key={`${detail.id}:${pendingAction.kind}`}
-                  confirmLabel={
-                    pendingAction.kind === 'reset'
-                      ? '確認重設'
-                      : pendingAction.kind === 'deactivate'
-                        ? '確認停用帳號'
-                        : '確認'
-                  }
-                  label="操作確認"
-                  onCancel={cancelPendingAction}
-                  onConfirm={confirmAction}
-                  role="region"
-                  revealRequest={actionPreview ? 1 : 0}
-                  rootRef={confirmationRef}
-                  variant={confirmVariant(pendingAction)}
-                >
-                  {pendingAction.kind === 'deactivate' && (
-                    <h2>停用 1 個帳號？</h2>
-                  )}
-                  <p>
-                    {pendingAction.kind === 'deactivate'
-                      ? deactivationAccountText(pendingAction.user)
-                      : actionMessage(pendingAction)}
-                  </p>
-                  {pendingAction.kind === 'deactivate' && (
-                    <DeactivationConsequences />
-                  )}
-                  {previewError && (
-                    <Notice variant="error">{previewError}</Notice>
-                  )}
-                  {actionError && (
-                    <Notice variant="error">{actionError}</Notice>
-                  )}
-                  {pendingAction.kind === 'deactivate' &&
-                    actionPreview &&
-                    'last_manager_projects' in actionPreview && (
-                      <>
-                        <DeactivationWarning
-                          projects={actionPreview.last_manager_projects}
-                        />
-                        <DeactivationReassignmentLinks
-                          projects={actionPreview.reassignment_projects}
-                        />
-                      </>
-                    )}
-                  {pendingAction.kind === 'activate' &&
-                    actionPreview &&
-                    'permission_codes' in actionPreview && (
-                      <RestoreChoices
-                        preview={actionPreview}
-                        name={
-                          pendingAction.user.name_zh ??
-                          pendingAction.user.username
-                        }
-                        selection={restoreSelection}
-                        onChange={setRestoreSelection}
-                      />
-                    )}
-                </ConfirmBox>
-              )}
-              {editingUser === detail.id && (
-                <UserDetailsForm
-                  focusExpiry={expiryEditorUser === detail.id}
-                  busy={busyUser !== null}
-                  error={rowError(detail.id, 'details')}
-                  errorFocusRequest={saveError?.request}
-                  onCancel={() => {
-                    setExpiryEditorUser(null)
-                    setEditingUser(null)
-                    setSaveError(null)
-                    reportDirty(`details:${detail.id}`, false)
-                  }}
-                  onDirtyChange={(dirty) =>
-                    reportDirty(`details:${detail.id}`, dirty)
-                  }
-                  onSave={(fields) =>
-                    act(detail.id, 'details', () =>
-                      updateUser(detail.id, fields),
-                    )
-                  }
-                  user={detail}
-                />
-              )}
-              {editingCompany === detail.id && (
+              {detail.deleted_at ? (
+                <section className="person-detail-card person-retired-card">
+                  <h2>已永久退場</h2>
+                  <p>個人資料不再顯示；既有工程紀錄仍會保留。</p>
+                </section>
+              ) : (
                 <>
-                  {companyListError && (
-                    <div>
-                      <p role="alert">公司清單載入失敗：{companyListError}</p>
-                      <button
-                        onClick={() => void loadCompanies()}
-                        type="button"
-                      >
-                        重新載入公司清單
-                      </button>
+                  <section
+                    aria-labelledby="person-profile-heading"
+                    className="person-detail-card"
+                  >
+                    <div className="person-detail-card__heading">
+                      <div>
+                        <h2 id="person-profile-heading">基本資料</h2>
+                        <p>{detail.is_active ? '啟用中' : '已停用'}</p>
+                      </div>
                     </div>
-                  )}
-                  <CompanyLinkForm
-                    busy={busyUser !== null}
-                    companies={companies}
-                    error={rowError(detail.id, 'company')}
-                    errorFocusRequest={saveError?.request}
-                    onCancel={() => {
-                      setEditingCompany(null)
-                      setSaveError(null)
-                      reportDirty(`company:${detail.id}`, false)
-                    }}
+                    <dl className="person-detail-facts">
+                      <div>
+                        <dt>姓名</dt>
+                        <dd>{detail.name_zh || '未填寫'}</dd>
+                      </div>
+                      <div>
+                        <dt>帳號名稱</dt>
+                        <dd>{detail.username}</dd>
+                      </div>
+                      <div>
+                        <dt>狀態</dt>
+                        <dd>{detail.is_active ? '啟用中' : '已停用'}</dd>
+                      </div>
+                      <div>
+                        <dt>公司</dt>
+                        <dd>
+                          {detail.company_id ? (
+                            <Link
+                              to={`/companies/${encodeURIComponent(detail.company_id)}`}
+                            >
+                              {companyLabel(detail, companies)}
+                            </Link>
+                          ) : (
+                            <span className="users-company-missing">
+                              未填公司
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+                  <PersonGovernanceDetails
+                    key={detail.id}
                     onDirtyChange={(dirty) =>
-                      reportDirty(`company:${detail.id}`, dirty)
+                      reportDirty(`rights:${detail.id}`, dirty)
                     }
-                    onSave={(companyId, fields) =>
-                      act(detail.id, 'company', () =>
-                        companyId === detail.company_id
-                          ? updateUser(detail.id, fields)
-                          : linkUserCompany(detail.id, companyId, fields),
-                      )
-                    }
+                    projectsRevision={projectsRevision}
                     user={detail}
                   />
+                  <PersonLifecycleActions
+                    busy={busyUser !== null}
+                    canManagePeople={canManagePeople(currentUser)}
+                    isAdmin={currentUser.is_admin}
+                    onDeleted={finishDelete}
+                    onRequestAction={(kind) => requestAction(detail, kind)}
+                    user={detail}
+                    viewerId={currentUser.id}
+                  />
+                  {detail.id === currentUser.id && (
+                    <p className="field-hint">請到設定變更自己的密碼。</p>
+                  )}
+                  {passwordResetError &&
+                    passwordResetError.userId === detail.id && (
+                      <Notice variant="error">
+                        {passwordResetError.message}
+                      </Notice>
+                    )}
+                  {actionNotice && actionNotice.userId === detail.id && (
+                    <Notice focusResult>{actionNotice.message}</Notice>
+                  )}
+                  {pendingAction?.user.id === detail.id && (
+                    <ConfirmBox
+                      busy={busyUser === detail.id}
+                      confirmDisabled={
+                        pendingAction.kind !== 'reset' &&
+                        (!actionPreview || Boolean(previewError))
+                      }
+                      key={`${detail.id}:${pendingAction.kind}`}
+                      confirmLabel={
+                        pendingAction.kind === 'reset'
+                          ? '確認重設'
+                          : pendingAction.kind === 'deactivate'
+                            ? '確認停用帳號'
+                            : '確認啟用帳號'
+                      }
+                      label="操作確認"
+                      onCancel={cancelPendingAction}
+                      onConfirm={confirmAction}
+                      role="region"
+                      revealRequest={actionPreview ? 1 : 0}
+                      rootRef={confirmationRef}
+                      variant={confirmVariant(pendingAction)}
+                    >
+                      {pendingAction.kind === 'deactivate' && (
+                        <h2>停用 1 個帳號？</h2>
+                      )}
+                      <p>
+                        {pendingAction.kind === 'deactivate'
+                          ? deactivationAccountText(pendingAction.user)
+                          : actionMessage(pendingAction)}
+                      </p>
+                      {pendingAction.kind === 'deactivate' && (
+                        <DeactivationConsequences />
+                      )}
+                      {previewError && (
+                        <Notice variant="error">{previewError}</Notice>
+                      )}
+                      {actionError && (
+                        <Notice variant="error">{actionError}</Notice>
+                      )}
+                      {pendingAction.kind === 'deactivate' &&
+                        actionPreview &&
+                        'kind' in actionPreview &&
+                        actionPreview.kind === 'admin' && (
+                          <>
+                            <DeactivationWarning
+                              projects={actionPreview.last_manager_projects}
+                            />
+                            <DeactivationReassignmentLinks
+                              projects={actionPreview.reassignment_projects}
+                            />
+                          </>
+                        )}
+                      {pendingAction.kind === 'deactivate' &&
+                        !currentUser.is_admin &&
+                        actionPreview &&
+                        'kind' in actionPreview &&
+                        actionPreview.kind === 'safe' && (
+                          <section aria-label="停用影響摘要">
+                            <p>
+                              引用專案數：
+                              {actionPreview.referenced_project_count}
+                            </p>
+                            <p>
+                              未完成指派數：
+                              {actionPreview.incomplete_assignment_count}
+                            </p>
+                            {actionPreview.sole_project_manager && (
+                              <p>此人是至少一個專案的唯一專案經理。</p>
+                            )}
+                          </section>
+                        )}
+                      {pendingAction.kind === 'activate' &&
+                        actionPreview &&
+                        'role_summary' in actionPreview && (
+                          <RestoreSummaryChoice
+                            preview={actionPreview}
+                            name={
+                              pendingAction.user.name_zh ??
+                              pendingAction.user.username
+                            }
+                            selection={restoreSelection}
+                            onChange={setRestoreSelection}
+                            restoreAllOnly={managerRestoreLocked(
+                              pendingAction.user,
+                              actionPreview,
+                            )}
+                          />
+                        )}
+                      {pendingAction.kind === 'activate' &&
+                        actionPreview &&
+                        'project_memberships' in actionPreview && (
+                          <RestoreChoices
+                            preview={actionPreview}
+                            name={
+                              pendingAction.user.name_zh ??
+                              pendingAction.user.username
+                            }
+                            selection={restoreSelection}
+                            onChange={setRestoreSelection}
+                          />
+                        )}
+                    </ConfirmBox>
+                  )}
+                  {editingUser === detail.id && (
+                    <UserDetailsForm
+                      busy={busyUser !== null}
+                      error={rowError(detail.id, 'details')}
+                      errorFocusRequest={saveError?.request}
+                      onCancel={() => {
+                        setEditingUser(null)
+                        setSaveError(null)
+                        reportDirty(`details:${detail.id}`, false)
+                      }}
+                      onDirtyChange={(dirty) =>
+                        reportDirty(`details:${detail.id}`, dirty)
+                      }
+                      onSave={(fields) =>
+                        act(detail.id, 'details', () =>
+                          updateUser(detail.id, fields),
+                        )
+                      }
+                      user={detail}
+                    />
+                  )}
+                  {editingCompany === detail.id && (
+                    <>
+                      {companyListError && (
+                        <div>
+                          <p ref={companyErrorRef} role="alert" tabIndex={-1}>
+                            公司清單載入失敗：{companyListError}
+                          </p>
+                          <button
+                            onClick={() => {
+                              companyRetryRequested.current = true
+                              void loadCompanies()
+                            }}
+                            type="button"
+                          >
+                            重新載入公司清單
+                          </button>
+                        </div>
+                      )}
+                      <CompanyLinkForm
+                        busy={busyUser !== null}
+                        companies={companies}
+                        error={rowError(detail.id, 'company')}
+                        errorFocusRequest={saveError?.request}
+                        onCancel={() => {
+                          setEditingCompany(null)
+                          setSaveError(null)
+                          reportDirty(`company:${detail.id}`, false)
+                        }}
+                        onDirtyChange={(dirty) =>
+                          reportDirty(`company:${detail.id}`, dirty)
+                        }
+                        onSave={(companyId, fields) =>
+                          act(detail.id, 'company', () =>
+                            companyId === detail.company_id
+                              ? updateUser(detail.id, fields)
+                              : linkUserCompany(detail.id, companyId, fields),
+                          )
+                        }
+                        user={detail}
+                      />
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -1128,50 +1238,13 @@ export default function UsersPage({
       ) : null}
       {!detailUserId && (
         <>
-          {(externalNoProject.length > 0 || unmanagedProjects.length > 0) && (
+          {unmanagedProjects.length > 0 && (
             <section aria-label="提醒">
               <p>
-                提醒：
-                {externalNoProject.length > 0 &&
-                  `無專案外部協作帳號 ${externalNoProject.length} 個`}
-                {externalNoProject.length > 0 && unmanagedProjects.length > 0
-                  ? '；'
-                  : ''}
-                {unmanagedProjects.length > 0 &&
-                  `沒有管理成員的專案 ${unmanagedProjects.length} 個`}
-                {'；請查看以下項目'}
+                {`提醒：沒有專案經理的專案 ${unmanagedProjects.length} 個；請查看以下項目`}
               </p>
-              {externalNoProject.length > 0 && (
-                <section aria-label="沒有參與專案的外部協作帳號">
-                  <ul>
-                    {externalNoProject
-                      .slice(0, showAllExternal ? undefined : 5)
-                      .map((user) => (
-                        <li key={user.id}>
-                          <Link to={`/accounts/${user.id}`}>
-                            {user.name_zh || user.username}（{user.username}）
-                          </Link>
-                          {user.account_expires_on
-                            ? `，到期日 ${user.account_expires_on}`
-                            : ''}
-                        </li>
-                      ))}
-                  </ul>
-                  {externalNoProject.length > 5 && (
-                    <button
-                      aria-expanded={showAllExternal}
-                      onClick={() => setShowAllExternal(!showAllExternal)}
-                      type="button"
-                    >
-                      {showAllExternal
-                        ? '只看前 5 筆'
-                        : `查看全部（${externalNoProject.length}）`}
-                    </button>
-                  )}
-                </section>
-              )}
               {unmanagedProjects.length > 0 && (
-                <section aria-label="沒有啟用管理成員的專案">
+                <section aria-label="沒有專案經理的專案">
                   <ul>
                     {unmanagedProjects
                       .slice(0, showAllUnmanaged ? undefined : 5)
@@ -1214,20 +1287,95 @@ export default function UsersPage({
             </div>
           )}
           {loading ? <p>載入中…</p> : null}
-          <div>
-            <CursorListSearch
-              disabled={loading}
-              label={`搜尋${ACCOUNT_LABEL}`}
-              onQueryChange={setQuery}
-              onSearch={(event) => {
-                event.preventDefault()
-                invalidateBatchDeactivationPreview()
-                clearBatchMessages()
-                setSelectedBatchUserIds([])
-                void search(query).then(() => onQueryApplied?.(query.trim()))
-              }}
-              query={query}
-            />
+          <div className="users-list-content">
+            <div className="users-list-controls">
+              {!detailUserId && (
+                <SegmentedFilter
+                  label="帳號狀態"
+                  value={
+                    listFilters.is_active === false ? 'inactive' : 'active'
+                  }
+                  onChange={(value) =>
+                    onFilterChange?.(
+                      'is_active',
+                      value === 'inactive' ? 'false' : 'true',
+                    )
+                  }
+                  options={[
+                    {
+                      value: 'active',
+                      label: pageCounts
+                        ? `啟用中（${pageCounts.active}）`
+                        : '啟用中',
+                      disabled: !pageCounts,
+                    },
+                    {
+                      value: 'inactive',
+                      label: pageCounts
+                        ? `已停用（${pageCounts.inactive}）`
+                        : '已停用',
+                      disabled: !pageCounts,
+                    },
+                  ]}
+                />
+              )}
+              <div className="users-list-search">
+                <CursorListSearch
+                  disabled={loading}
+                  label={`搜尋${ACCOUNT_LABEL}`}
+                  onQueryChange={setQuery}
+                  onSearch={(event) => {
+                    event.preventDefault()
+                    invalidateBatchDeactivationPreview()
+                    clearBatchMessages()
+                    setSelectedBatchUserIds([])
+                    void search(query).then(() =>
+                      onQueryApplied?.(query.trim()),
+                    )
+                  }}
+                  query={query}
+                />
+              </div>
+            </div>
+            {!detailUserId && (
+              <div className="users-secondary-filters">
+                <label className="users-company-filter">
+                  公司
+                  <select
+                    aria-label="依公司篩選"
+                    value={listFilters.company_id ?? ''}
+                    onChange={(event) =>
+                      onFilterChange?.('company_id', event.target.value)
+                    }
+                  >
+                    <option value="">所有公司</option>
+                    {companies.map((company) => (
+                      <option key={company.id} value={company.id}>
+                        {company.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {pageCounts && pageCounts.deleted > 0 && (
+                  <p className="users-deleted-count">
+                    {`已刪除人員：${pageCounts.deleted}`}
+                  </p>
+                )}
+                <label className="users-no-projects-filter">
+                  <input
+                    checked={Boolean(listFilters.without_projects)}
+                    onChange={(event) =>
+                      onFilterChange?.(
+                        'without_projects',
+                        event.target.checked ? 'true' : '',
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  沒有專案的人員
+                </label>
+              </div>
+            )}
             <FormError>{userListError || companyListError}</FormError>
             {!loading && users.length === 0 ? (
               appliedQuery ? (
@@ -1268,6 +1416,10 @@ export default function UsersPage({
                       <th scope="col">帳號</th>
                       <th scope="col">公司</th>
                       <th scope="col">狀態</th>
+                      {canManagePeople(currentUser) && (
+                        <th scope="col">管理權</th>
+                      )}
+                      <th scope="col">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1275,59 +1427,125 @@ export default function UsersPage({
                       <Fragment key={user.id}>
                         <tr>
                           <td data-label="選取">
-                            <input
-                              aria-label={`選取 ${user.username}`}
-                              checked={selectedBatchUserIds.includes(user.id)}
-                              disabled={
-                                user.is_system ||
-                                user.id === currentUser.id ||
-                                batchDeactivationBusy ||
-                                batchActivationBusy
-                              }
-                              onChange={(event) =>
-                                setSelectedBatchUserIds((current) =>
-                                  event.target.checked
-                                    ? [...current, user.id]
-                                    : current.filter((id) => id !== user.id),
-                                )
-                              }
-                              type="checkbox"
-                              value={user.id}
-                              aria-describedby={
-                                user.id === currentUser.id
-                                  ? `self-batch-${user.id}`
-                                  : undefined
-                              }
-                            />
-                            {user.id === currentUser.id && (
-                              <p
-                                className="field-hint"
-                                id={`self-batch-${user.id}`}
-                              >
-                                不能批次停用自己的帳號。
-                              </p>
+                            {user.deleted_at ? (
+                              <span aria-label="已刪除人員不可選取">—</span>
+                            ) : (
+                              <>
+                                <label className="users-row-select">
+                                  <span className="visually-hidden">
+                                    選取 {user.username}
+                                  </span>
+                                  <input
+                                    aria-label={`選取 ${user.username}`}
+                                    checked={selectedBatchUserIds.includes(
+                                      user.id,
+                                    )}
+                                    disabled={
+                                      user.is_system ||
+                                      user.id === currentUser.id ||
+                                      batchDeactivationBusy ||
+                                      batchActivationBusy
+                                    }
+                                    onChange={(event) =>
+                                      setSelectedBatchUserIds((current) =>
+                                        event.target.checked
+                                          ? [...current, user.id]
+                                          : current.filter(
+                                              (id) => id !== user.id,
+                                            ),
+                                      )
+                                    }
+                                    type="checkbox"
+                                    value={user.id}
+                                    aria-describedby={
+                                      user.id === currentUser.id
+                                        ? `self-batch-${user.id}`
+                                        : undefined
+                                    }
+                                    title={
+                                      user.id === currentUser.id
+                                        ? '不能批次停用自己的帳號。'
+                                        : undefined
+                                    }
+                                  />
+                                </label>
+                              </>
                             )}
                           </td>
                           <th scope="row">
-                            <Link
-                              className="users-account-name-link"
-                              to={
-                                '/accounts/' +
-                                encodeURIComponent(user.id) +
-                                location.search
-                              }
-                            >
-                              {user.name_zh || user.username}
-                            </Link>
+                            {user.deleted_at ? (
+                              '已刪除人員'
+                            ) : (
+                              <Link
+                                className="users-account-name-link"
+                                to={
+                                  '/accounts/' +
+                                  encodeURIComponent(user.id) +
+                                  location.search
+                                }
+                              >
+                                {user.name_zh || user.username}
+                              </Link>
+                            )}
+                            {/* 說明放在姓名欄：選取欄維持窄寬，不被長句撐開。 */}
+                            {!user.deleted_at &&
+                              user.id === currentUser.id && (
+                                <p
+                                  className="field-hint"
+                                  id={`self-batch-${user.id}`}
+                                >
+                                  不能批次停用自己的帳號。
+                                </p>
+                              )}
                           </th>
-                          <td data-label="帳號">{user.username}</td>
+                          <td data-label="帳號">
+                            {user.deleted_at ? '—' : user.username}
+                          </td>
                           <td data-label="公司">
-                            {companyLabel(user, companies)}
+                            {user.deleted_at ? (
+                              '—'
+                            ) : user.company_id ? (
+                              companyLabel(user, companies)
+                            ) : (
+                              <span className="users-company-missing">
+                                未填公司
+                              </span>
+                            )}
                           </td>
                           <td data-label="狀態">
-                            <StatusBadge
-                              status={activeStatus(user.is_active)}
-                            />
+                            {user.deleted_at ? (
+                              <Badge>已刪除</Badge>
+                            ) : (
+                              <StatusBadge
+                                status={activeStatus(user.is_active)}
+                              />
+                            )}
+                          </td>
+                          {canManagePeople(currentUser) && (
+                            <td data-label="管理權">
+                              {user.deleted_at ? (
+                                '—'
+                              ) : (
+                                <UserManagementBadges
+                                  isAdmin={user.is_admin}
+                                  rights={user.management_rights}
+                                />
+                              )}
+                            </td>
+                          )}
+                          <td data-label="操作">
+                            {!user.deleted_at && (
+                              <Link
+                                className="btn btn-secondary users-row-view"
+                                to={
+                                  '/accounts/' +
+                                  encodeURIComponent(user.id) +
+                                  location.search
+                                }
+                              >
+                                查看
+                              </Link>
+                            )}
                           </td>
                         </tr>
                       </Fragment>
@@ -1353,16 +1571,14 @@ export default function UsersPage({
                 label="批次帳號操作"
                 actions={
                   <>
-                    <p>已選取 {selectedBatchUserIds.length} 個帳號。</p>
+                    <p>已選取 {selectedUsers.length} 個帳號。</p>
                     <button
                       className="btn-danger-outline"
                       disabled={
-                        selectedBatchUserIds.length === 0 ||
-                        users
-                          .filter((user) =>
-                            selectedBatchUserIds.includes(user.id),
-                          )
-                          .some((user) => !user.is_active || user.is_system) ||
+                        selectedUsers.length === 0 ||
+                        selectedUsers.some(
+                          (user) => !user.is_active || user.is_system,
+                        ) ||
                         batchDeactivationLoading ||
                         batchDeactivationBusy ||
                         batchActivationBusy
@@ -1374,14 +1590,11 @@ export default function UsersPage({
                         ? '正在檢查帳號…'
                         : '批次停用帳號'}
                     </button>
-                    {selectedBatchUserIds.length > 0 &&
-                      users
-                        .filter((user) =>
-                          selectedBatchUserIds.includes(user.id),
-                        )
-                        .every(
-                          (user) => !user.is_active && !user.is_system,
-                        ) && (
+                    {currentUser.is_admin &&
+                      selectedUsers.length > 0 &&
+                      selectedUsers.every(
+                        (user) => !user.is_active && !user.is_system,
+                      ) && (
                         <button
                           disabled={
                             batchActivationLoading || batchActivationBusy
@@ -1421,9 +1634,7 @@ export default function UsersPage({
                         confirmLabel={
                           batchActivationBusy
                             ? '正在啟用帳號…'
-                            : expiredBatchUsers.length
-                              ? `確認啟用其餘 ${eligibleBatchCount} 個帳號`
-                              : '確認啟用帳號'
+                            : '確認啟用帳號'
                         }
                         label="批次啟用確認"
                         onCancel={() => {
@@ -1433,51 +1644,33 @@ export default function UsersPage({
                         onConfirm={confirmBatchActivation}
                         role="region"
                       >
-                        {expiredBatchUsers.length > 0 && (
-                          <div className="notice-warning" role="status">
-                            <ul>
-                              {expiredBatchUsers.map((user) => (
-                                <li key={user.id}>
-                                  <Link
-                                    to={`/accounts/${user.id}?edit=expiry`}
-                                  >
-                                    {user.name_zh || user.username}
-                                  </Link>
-                                  已過到期日，不能啟用。請先改到期日，再回來啟用。
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
                         {eligibleBatchCount > 0 && (
                           <p>
-                            請逐一確認每個帳號要恢復的權限、成員身分與未完成任務。
+                            請逐一確認每個帳號要恢復的專案成員身分與未完成任務。
                           </p>
                         )}
-                        {batchActivationPreview.previews
-                          .filter((preview) => !preview.account_expired)
-                          .map((preview) => (
-                            <RestoreChoices
-                              key={preview.user_id}
-                              name={
-                                batchActivationPreview.users.find(
-                                  (user) => user.id === preview.user_id,
-                                )?.name_zh ?? preview.username
-                              }
-                              preview={preview}
-                              selection={
-                                batchRestoreSelections[preview.user_id] ??
-                                emptyRestorePreviewSelection()
-                              }
-                              disabled={batchActivationBusy}
-                              onChange={(selection) =>
-                                setBatchRestoreSelections((current) => ({
-                                  ...current,
-                                  [preview.user_id]: selection,
-                                }))
-                              }
-                            />
-                          ))}
+                        {batchActivationPreview.previews.map((preview) => (
+                          <RestoreChoices
+                            key={preview.user_id}
+                            name={
+                              batchActivationPreview.users.find(
+                                (user) => user.id === preview.user_id,
+                              )?.name_zh ?? preview.username
+                            }
+                            preview={preview}
+                            selection={
+                              batchRestoreSelections[preview.user_id] ??
+                              emptyRestorePreviewSelection()
+                            }
+                            disabled={batchActivationBusy}
+                            onChange={(selection) =>
+                              setBatchRestoreSelections((current) => ({
+                                ...current,
+                                [preview.user_id]: selection,
+                              }))
+                            }
+                          />
+                        ))}
                       </ConfirmBox>
                     )}
                     {batchDeactivationPreview && (
@@ -1559,6 +1752,127 @@ function companyLabel(user: User, companies: Company[]): string {
   return user.department ? `${name}／${user.department}` : name
 }
 
+/**
+ * 人員管理者重新啟用「擔任經理的人」時只能全部還原：不還原等於把這個人
+ * 移出經理職位，而移出經理只有 Admin 能處理（裁定 2、9）。
+ */
+function managerRestoreLocked(
+  user: User,
+  preview: RestorePreview | RestorePreviewSummary,
+): boolean {
+  return (
+    'role_summary' in preview &&
+    !user.is_admin &&
+    (preview.manager_project_count ?? 0) > 0
+  )
+}
+
+/**
+ * 逐項清單中每個專案「回去後的角色」（#1071 裁定）：原為經理而專案已有
+ * 其他經理時是工程師，並註明原因；舊後端沒回欄位時不顯示。
+ */
+function restoredRoleNote(
+  member: RestorePreview['project_memberships'][number],
+): string {
+  const restored = member.restored_role_id
+  if (restored === undefined) return ''
+  const name =
+    member.restored_role_name ?? (restored ? ROLE_LABELS[restored] : null)
+  if (!name) return ''
+  const demoted = member.role_id === 'manager' && restored !== 'manager'
+  return ` 回去後的角色：${name}${demoted ? '（已有其他專案經理）' : ''}`
+}
+
+/** 將恢復的管理權、角色與經理數的白話說明（裁定 9）。 */
+function RestoreImpact({
+  preview,
+}: {
+  preview: RestorePreview | RestorePreviewSummary
+}) {
+  const rights = [
+    preview.management_rights?.people && '人員管理',
+    preview.management_rights?.all_projects && '跨專案管理',
+    preview.management_rights?.templates && '範本管理',
+  ].filter(Boolean)
+  return (
+    <>
+      <p>
+        擔任專案經理的專案數：
+        {preview.manager_project_count ?? 0}
+      </p>
+      <p>將恢復的管理權：{rights.length ? rights.join('、') : '無'}</p>
+    </>
+  )
+}
+
+/**
+ * 人員管理者看不到專案與任務名稱，只能依摘要選擇「全部還原」或「全部不
+ * 還原」；要逐項選擇請洽系統管理員（裁定 9）。
+ */
+function RestoreSummaryChoice({
+  preview,
+  name,
+  selection,
+  onChange,
+  restoreAllOnly = false,
+}: {
+  preview: RestorePreviewSummary
+  name: string
+  selection: RestorePreviewSelection
+  onChange: (value: RestorePreviewSelection) => void
+  /** 此人擔任經理：「全部不還原」停用，只能全部還原。 */
+  restoreAllOnly?: boolean
+}) {
+  return (
+    <fieldset>
+      <legend>
+        {name || preview.username}（{preview.username}）
+      </legend>
+      <p>
+        參與專案數：{preview.project_count}；未完成任務建議指派數：
+        {preview.task_count}
+      </p>
+      {preview.role_summary.map((item) => (
+        <p key={item.role_id ?? 'none'}>
+          {item.role_name ?? '尚未指定角色'}：{item.count} 個專案
+        </p>
+      ))}
+      {(preview.manager_demoted_count ?? 0) > 0 && (
+        <p>
+          {`其中 ${preview.manager_demoted_count} 個專案已有其他經理，回去後改為工程師`}
+        </p>
+      )}
+      <RestoreImpact preview={preview} />
+      <label>
+        <input
+          checked={selection.restore_all !== true}
+          disabled={restoreAllOnly}
+          name="restore-mode"
+          onChange={() =>
+            onChange({ project_ids: [], task_ids: [], restore_all: false })
+          }
+          type="radio"
+        />
+        全部不還原（移出所有專案）
+        {restoreAllOnly && (
+          <span> 此人是專案經理，移出經理須由系統管理員處理</span>
+        )}
+      </label>
+      <label>
+        <input
+          checked={selection.restore_all === true}
+          name="restore-mode"
+          onChange={() =>
+            onChange({ project_ids: [], task_ids: [], restore_all: true })
+          }
+          type="radio"
+        />
+        全部還原
+      </label>
+    </fieldset>
+  )
+}
+
 /** 讓 Admin 對預覽中的資料逐項選擇，避免整包復原過期授權。 */
 function RestoreChoices({
   preview,
@@ -1571,18 +1885,13 @@ function RestoreChoices({
   name: string
   preview: RestorePreview
   selection: {
-    permission_codes: string[]
-    delegated_modules: string[]
     project_ids: string[]
     task_ids: string[]
   }
   onChange: (value: typeof selection) => void
 }) {
   const hasRestorableContent =
-    preview.permission_codes.length > 0 ||
-    preview.delegated_modules.length > 0 ||
-    preview.project_memberships.length > 0 ||
-    preview.tasks.length > 0
+    preview.project_memberships.length > 0 || preview.tasks.length > 0
 
   function toggle<K extends keyof typeof selection>(key: K, value: string) {
     const current = selection[key]
@@ -1595,55 +1904,18 @@ function RestoreChoices({
   }
 
   return (
-    <fieldset disabled={disabled || preview.account_expired}>
+    <fieldset disabled={disabled}>
       <legend>
         {name || preview.username}（{preview.username}）
       </legend>
-      {preview.account_expired && (
-        <p role="alert">外部帳號已到期，請先修改到期日後再重新啟用。</p>
-      )}
+      <RestoreImpact preview={preview} />
       {!hasRestorableContent ? (
-        <p>這個帳號沒有需要恢復的權限或專案。</p>
+        <p>這個帳號沒有需要恢復的專案成員身分。</p>
       ) : (
         <>
-          {preview.permission_codes.length > 0 && (
-            <section>
-              <h4>選擇要恢復的權限</h4>
-              {preview.permission_codes.map((code) => (
-                <label key={code}>
-                  <input
-                    checked={selection.permission_codes.includes(code)}
-                    onChange={() => toggle('permission_codes', code)}
-                    type="checkbox"
-                  />
-                  {permissionCodeContract.codes
-                    .find((item) => item.code === code)
-                    ?.description.replace('模組', '功能') ?? '其他功能'}
-                </label>
-              ))}
-            </section>
-          )}
-          {preview.delegated_modules.length > 0 && (
-            <section>
-              <h4>選擇要恢復的委派範圍</h4>
-              {preview.delegated_modules.map((module) => (
-                <label key={module}>
-                  <input
-                    checked={selection.delegated_modules.includes(module)}
-                    onChange={() => toggle('delegated_modules', module)}
-                    type="checkbox"
-                  />
-                  {{ project: '專案', inspection: '查核', template: '範本' }[
-                    module
-                  ] ?? '其他'}
-                  權限管理
-                </label>
-              ))}
-            </section>
-          )}
           {preview.project_memberships.length > 0 && (
             <section>
-              <h4>選擇要恢復的專案成員關係</h4>
+              <h4>選擇要恢復的專案成員身分</h4>
               {preview.project_memberships.map((member) => (
                 <label key={member.project_id}>
                   <input
@@ -1652,6 +1924,10 @@ function RestoreChoices({
                     type="checkbox"
                   />
                   {member.project_code}／{member.project_name}
+                  {member.role_id
+                    ? `（${member.role_name ?? ROLE_LABELS[member.role_id] ?? ''}）`
+                    : ''}
+                  {restoredRoleNote(member)}
                 </label>
               ))}
             </section>
@@ -1682,17 +1958,26 @@ function RestoreChoices({
 
 /** 將離頁守衛獨立掛載，讓外層接管導覽時不重複攔截。 */
 function UsersNavigationGuard({
+  guardRef,
   hasUnsavedChanges,
 }: {
+  guardRef: MutableRefObject<{
+    allowNavigation: (action: () => void) => void
+  } | null>
   hasUnsavedChanges: boolean
 }) {
   const guard = navigationGuard.useUnsavedNavigationGuard(hasUnsavedChanges)
+  useEffect(() => {
+    guardRef.current = guard
+    return () => {
+      if (guardRef.current === guard) guardRef.current = null
+    }
+  }, [guard, guardRef])
   return <UnsavedLeaveBox guard={guard} />
 }
 
 /** 帳號基本資料的獨立草稿，將未儲存狀態交給頁面統一保護。 */
 function UserDetailsForm({
-  focusExpiry = false,
   user,
   busy,
   error,
@@ -1701,7 +1986,6 @@ function UserDetailsForm({
   onSave,
   onDirtyChange,
 }: {
-  focusExpiry?: boolean
   user: User
   /** 任何一個動作進行中就停用儲存，與送出防護的範圍一致。 */
   busy: boolean
@@ -1714,20 +1998,12 @@ function UserDetailsForm({
     email: string
     name_zh: string
     name_en: string | null
-    account_expires_on?: string | null
   }) => Promise<void>
 }) {
   const [username, setUsername] = useState(user.username)
   const [email, setEmail] = useState(user.email ?? '')
   const [nameZh, setNameZh] = useState(user.name_zh ?? '')
   const [nameEn, setNameEn] = useState(user.name_en ?? '')
-  const expiryRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!focusExpiry) return
-    revealElement(expiryRef.current)
-    expiryRef.current?.focus({ preventScroll: true })
-  }, [focusExpiry])
-  const [expiresOn, setExpiresOn] = useState(user.account_expires_on ?? '')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [errorAttempt, setErrorAttempt] = useState(0)
   const focusedErrorAttempt = useRef(0)
@@ -1735,8 +2011,7 @@ function UserDetailsForm({
     username !== user.username ||
     email !== (user.email ?? '') ||
     nameZh !== (user.name_zh ?? '') ||
-    nameEn !== (user.name_en ?? '') ||
-    expiresOn !== (user.account_expires_on ?? ''),
+    nameEn !== (user.name_en ?? ''),
   )
 
   useEffect(() => {
@@ -1793,9 +2068,6 @@ function UserDetailsForm({
       email,
       name_zh: nameZh,
       name_en: nameEn || null,
-      ...(user.is_external_collaborator
-        ? { account_expires_on: expiresOn || null }
-        : {}),
     })
   }
 
@@ -1909,19 +2181,6 @@ function UserDetailsForm({
             />
           )}
         </FormField>
-        {user.is_external_collaborator && (
-          <FormField label="外部帳號到期日（留空代表不設定到期日）">
-            {(control) => (
-              <input
-                {...control}
-                ref={expiryRef}
-                onChange={(event) => setExpiresOn(event.target.value)}
-                type="date"
-                value={expiresOn}
-              />
-            )}
-          </FormField>
-        )}
       </FormGroup>
       <button onClick={onCancel} type="button">
         取消

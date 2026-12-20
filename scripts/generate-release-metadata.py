@@ -15,6 +15,7 @@ Compose 差異靠 ``docker compose config`` 正規化，需要 Docker CLI。
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import os
@@ -36,6 +37,8 @@ STABLE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # 與 compose.yaml 的 ${INSPECTFLOW_IMAGE_TAG:-…} 對應；固定值讓兩邊的
 # image 欄位只在映像名稱改變時才有差異。
 COMPOSE_IMAGE_TAG = "TAG"
+# #1128 從 v0.7.3 首支 revision 起檢查資料異動宣告。
+ROW_CHANGE_DECLARATION_BASELINE = "a64b82e1f309"
 # 要從 git 取出的路徑；缺的路徑（舊 tag 沒有 compose.yaml）會被略過。
 EXPORT_PATHS = (
     "VERSION",
@@ -44,6 +47,12 @@ EXPORT_PATHS = (
     "backend/alembic",
     AUDIT_CONTRACT_FILE,
     OVERRIDES_FILE,
+)
+ROW_CHANGE_SQL = re.compile(
+    r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
+    r"(?:[\"`\[]?[a-z_][a-z0-9_$]*[\"`\]]?)"
+    r"(?:\s*\.\s*(?:[\"`\[]?[a-z_][a-z0-9_$]*[\"`\]]?))*",
+    re.IGNORECASE,
 )
 TABLES_SCRIPT = (
     "import json\n"
@@ -250,6 +259,7 @@ def compare_tables(
     previous: list[str],
     current: list[str],
     overrides: dict[str, Any],
+    migration_changes: list[dict[str, str]],
 ) -> dict[str, Any]:
     """新增表、移除表，以及可能改變既有表筆數的表。
 
@@ -274,7 +284,15 @@ def compare_tables(
                 "reason": entry.get("reason", ""),
             }
         )
-    may_change = overrides.get("may_change_rows", [])
+    by_table: dict[str, set[str]] = {}
+    for item in migration_changes:
+        by_table.setdefault(item["table"], set()).add(item["reason"])
+    for item in overrides.get("may_change_rows", []):
+        by_table[item["table"]] = {item["reason"]}
+    may_change = [
+        {"table": table, "reason": "; ".join(sorted(reasons))}
+        for table, reasons in sorted(by_table.items())
+    ]
     unknown_existing = sorted(
         item["table"] for item in may_change if item["table"] not in current
     )
@@ -287,6 +305,237 @@ def compare_tables(
         "removed": sorted(set(previous) - set(current)),
         "may_change_rows": may_change,
     }
+
+
+def _has_row_change_operation(tree: ast.Module) -> bool:
+    """判斷 migration 是否含需明確說明的資料操作。"""
+    sql_literals = [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    if any(ROW_CHANGE_SQL.search(value) for value in sql_literals):
+        return True
+    dml_prefix = re.compile(
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        if not any(
+            isinstance(value, ast.FormattedValue) for value in node.values
+        ):
+            continue
+        fixed = "".join(
+            value.value
+            for value in node.values
+            if isinstance(value, ast.Constant) and isinstance(value.value, str)
+        )
+        if dml_prefix.search(fixed):
+            return True
+    dml_names = {"bulk_insert"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module != "sqlalchemy" and not (node.module or "").startswith(
+            "sqlalchemy."
+        ):
+            continue
+        for alias in node.names:
+            if alias.name in {"update", "insert", "delete"}:
+                dml_names.add(alias.asname or alias.name)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        function = node.func
+        if isinstance(function, ast.Name) and function.id in dml_names:
+            return True
+        if isinstance(function, ast.Attribute):
+            if function.attr in {"bulk_insert", "delete", "insert", "update"}:
+                return True
+            if (
+                function.attr == "execute"
+                and isinstance(function.value, ast.Name)
+                and function.value.id == "op"
+            ):
+                return True
+    return False
+
+
+def _unknown_sql_table_line(tree: ast.Module) -> int | None:
+    """回傳表名經插值且無法靜態解析之 SQL 的行號。"""
+    dml_prefix = re.compile(
+        r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.I
+    )
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        if not any(
+            isinstance(value, ast.FormattedValue) for value in node.values
+        ):
+            continue
+        fixed = "".join(
+            value.value
+            for value in node.values
+            if isinstance(value, ast.Constant) and isinstance(value.value, str)
+        )
+        if dml_prefix.search(fixed):
+            return node.lineno
+    return None
+
+
+def migration_row_changes(
+    path: Path, *, require_declaration: bool = True
+) -> list[dict[str, str]]:
+    """讀取 migration 的模組常數，不執行 migration 程式碼。"""
+    source = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        raise ReleaseMetadataError(
+            f"cannot parse migration {path}: {exc}"
+        ) from exc
+    declaration = None
+    found_declaration = False
+    for node in tree.body:
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+            value = node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+            value = node.value
+        else:
+            continue
+        if any(
+            isinstance(target, ast.Name) and target.id == "MAY_CHANGE_ROWS"
+            for target in targets
+        ):
+            if found_declaration:
+                raise ReleaseMetadataError(
+                    f"{path}: duplicate MAY_CHANGE_ROWS declaration"
+                )
+            found_declaration = True
+            try:
+                declaration = ast.literal_eval(value)
+            except (ValueError, TypeError) as exc:
+                raise ReleaseMetadataError(
+                    f"{path}: MAY_CHANGE_ROWS must be a literal list"
+                ) from exc
+    if not found_declaration:
+        unknown_sql_line = _unknown_sql_table_line(tree)
+        if require_declaration and unknown_sql_line is not None:
+            raise ReleaseMetadataError(
+                f"{path}:{unknown_sql_line}: SQL table is unknown; "
+                "cannot be "
+                "statically resolved; manually declare MAY_CHANGE_ROWS"
+            )
+        if require_declaration and _has_row_change_operation(tree):
+            raise ReleaseMetadataError(
+                f"{path}: row-changing migration must declare MAY_CHANGE_ROWS "
+                "(manually declare tables for SQL with interpolated "
+                "table names)"
+            )
+        return []
+    if not isinstance(declaration, list):
+        raise ReleaseMetadataError(f"{path}: MAY_CHANGE_ROWS must be a list")
+    for item in declaration:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"table", "reason"}
+            or not isinstance(item["table"], str)
+            or not isinstance(item["reason"], str)
+            or not item["table"]
+            or not item["reason"].strip()
+        ):
+            raise ReleaseMetadataError(
+                f"{path}: each MAY_CHANGE_ROWS entry needs table and reason"
+            )
+    return declaration
+
+
+def collect_migration_row_changes(
+    tree: Path, revisions: set[str]
+) -> list[dict[str, str]]:
+    """彙整新增 revisions，並檢查政策基準 revision 以後的宣告。"""
+    paths: dict[str, Path] = {}
+    parents: dict[str, tuple[str, ...]] = {}
+    for path in sorted((tree / "backend/alembic/versions").glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        try:
+            module = ast.parse(source, filename=str(path))
+        except SyntaxError as exc:
+            raise ReleaseMetadataError(
+                f"cannot parse migration {path}: {exc}"
+            ) from exc
+        revision = None
+        down_revision = None
+        for node in module.body:
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+                value = node.value
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+                value = node.value
+            else:
+                continue
+            names = {
+                target.id for target in targets if isinstance(target, ast.Name)
+            }
+            if "revision" in names:
+                try:
+                    revision = ast.literal_eval(value)
+                except (ValueError, TypeError):
+                    revision = None
+            if "down_revision" in names:
+                try:
+                    down_revision = ast.literal_eval(value)
+                except (ValueError, TypeError):
+                    down_revision = None
+        if isinstance(revision, str):
+            if revision in paths:
+                raise ReleaseMetadataError(
+                    f"duplicate migration revision {revision}"
+                )
+            paths[revision] = path
+            if down_revision is None:
+                parents[revision] = ()
+            elif isinstance(down_revision, str):
+                parents[revision] = (down_revision,)
+            elif isinstance(down_revision, (list, tuple)) and all(
+                isinstance(parent, str) for parent in down_revision
+            ):
+                parents[revision] = tuple(down_revision)
+            else:
+                raise ReleaseMetadataError(
+                    f"{path}: down_revision must be a literal revision or list"
+                )
+
+    def has_baseline(revision: str, visited: set[str]) -> bool:
+        if revision == ROW_CHANGE_DECLARATION_BASELINE:
+            return True
+        if revision in visited:
+            return False
+        visited.add(revision)
+        return any(
+            has_baseline(parent, visited)
+            for parent in parents.get(revision, ())
+        )
+
+    changes = []
+    for revision in sorted(revisions):
+        path = paths.get(revision)
+        if path is None:
+            raise ReleaseMetadataError(
+                f"cannot locate migration file for revision {revision}"
+            )
+        require_declaration = has_baseline(revision, set())
+        changes.extend(
+            migration_row_changes(
+                path, require_declaration=require_declaration
+            )
+        )
+    return changes
 
 
 def previous_stable_tag(version: str) -> str:
@@ -418,11 +667,18 @@ def build_metadata(
         version = read_version(current_tree)
         previous_head, previous_revisions = alembic_state(previous_tree)
         head, revisions = alembic_state(current_tree)
+        new_revisions = revisions - previous_revisions
+        migration_changes = collect_migration_row_changes(
+            current_tree, new_revisions
+        )
         audit_events, overrides, audit_source = read_ref_contract(
             current_tree, version
         )
         tables = compare_tables(
-            table_names(previous_tree), table_names(current_tree), overrides
+            table_names(previous_tree),
+            table_names(current_tree),
+            overrides,
+            migration_changes,
         )
         compose = compare_compose(
             render_compose(previous_tree), render_compose(current_tree)
@@ -445,7 +701,7 @@ def build_metadata(
             "head": head,
             "previous_head": previous_head,
             "has_migration": head != previous_head,
-            "new_revisions": sorted(revisions - previous_revisions),
+            "new_revisions": sorted(new_revisions),
         },
         "tables": tables,
         "compose": compose,

@@ -12,7 +12,7 @@ vi.mock('../../http', () => ({ request: vi.fn() }))
 describe('getReportPreviewSources', () => {
   beforeEach(() => vi.mocked(request).mockReset())
 
-  it('turns selected calendar dates into inclusive UTC day boundaries', async () => {
+  it('sends selected calendar dates unchanged for Taipei-day filtering', async () => {
     const signal = new AbortController().signal
     vi.mocked(request).mockResolvedValue({ items: [] })
 
@@ -27,8 +27,8 @@ describe('getReportPreviewSources', () => {
 
     const [path, init] = vi.mocked(request).mock.calls[0]!
     const params = new URL(path, 'https://test.invalid').searchParams
-    expect(params.get('completed_from')).toBe('2026-11-30T00:00:00Z')
-    expect(params.get('completed_to')).toBe('2026-11-30T23:59:59.999999Z')
+    expect(params.get('completed_from')).toBe('2026-11-30')
+    expect(params.get('completed_to')).toBe('2026-11-30')
     expect(init).toEqual({ signal })
   })
 })
@@ -42,6 +42,11 @@ describe('generateReport', () => {
       {
         selection_type: 'inspection_item' as const,
         source_record_id: 'i',
+        selected: true,
+      },
+      {
+        selection_type: 'evidence_caption' as const,
+        source_record_id: 'photo-1',
         selected: true,
       },
     ]

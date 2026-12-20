@@ -36,7 +36,6 @@ import RouteNotFound from '../RouteNotFound'
 import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
-import RolesPage from './roles/RolesPage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
@@ -353,7 +352,7 @@ export default function AdminPage() {
   )
 }
 
-/** ADM-R15、#499：結果出現時才掛載 blocker，避免與帳號精靈重疊。 */
+/** ADM-R15、#499：結果出現時才掛載 blocker，避免攔截新增表單載入流程。 */
 function TemporaryPasswordResult({
   children,
   onDone,
@@ -534,16 +533,8 @@ function AdminPageContent() {
               element={<CompaniesPage />}
             />
             <Route
-              path={nestedRoutePath(ROUTES.adminRoles, ROUTES.adminShell)}
-              element={<RolesPage />}
-            />
-            <Route
               path={nestedRoutePath(ROUTES.adminCompanyNew, ROUTES.adminShell)}
               element={<CompaniesPage />}
-            />
-            <Route
-              path={nestedRoutePath(ROUTES.adminRoleNew, ROUTES.adminShell)}
-              element={<RolesPage />}
             />
             <Route element={<RequireValidRouteIds />}>
               <Route
@@ -552,17 +543,6 @@ function AdminPageContent() {
                   ROUTES.adminShell,
                 )}
                 element={<CompaniesPage />}
-              />
-              <Route
-                path={nestedRoutePath(
-                  ROUTES.adminRoleDetail,
-                  ROUTES.adminShell,
-                )}
-                element={<RolesPage />}
-              />
-              <Route
-                path={nestedRoutePath(ROUTES.adminRoleEdit, ROUTES.adminShell)}
-                element={<RolesPage />}
               />
             </Route>
             <Route
@@ -648,9 +628,8 @@ function AdminPageContent() {
   )
 }
 
-// 非系統管理者的管理頁外殼（#480）：頂部導覽只列後端存取摘要確認
-// 有權限的項目，不出現點了才 403 的入口；人員、公司、角色管理
-// 只屬系統管理者，這裡一律不列。
+// 非系統管理者的管理頁外殼（#480）：頂部導覽只列有權限的項目。
+// 人員與公司管理依 people 管理權（P3 起沒有角色管理頁）。
 function MemberAdminShell({
   dashboardAccess,
   user,
@@ -718,6 +697,33 @@ function MemberAdminShell({
               path={nestedRoutePath(ROUTES.adminPeople, ROUTES.adminShell)}
               element={<PeoplePage onTemporaryPassword={() => undefined} />}
             />
+          )}
+          {canManageAccounts && (
+            <>
+              <Route
+                path={nestedRoutePath(
+                  ROUTES.adminCompanies,
+                  ROUTES.adminShell,
+                )}
+                element={<CompaniesPage />}
+              />
+              <Route
+                path={nestedRoutePath(
+                  ROUTES.adminCompanyNew,
+                  ROUTES.adminShell,
+                )}
+                element={<CompaniesPage />}
+              />
+              <Route element={<RequireValidRouteIds />}>
+                <Route
+                  path={nestedRoutePath(
+                    ROUTES.adminCompanyDetail,
+                    ROUTES.adminShell,
+                  )}
+                  element={<CompaniesPage />}
+                />
+              </Route>
+            </>
           )}
           <Route
             path={nestedRoutePath(ROUTES.dashboard, ROUTES.adminShell)}

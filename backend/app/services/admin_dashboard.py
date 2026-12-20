@@ -22,9 +22,7 @@ from app.models import (
 from app.services.access_summary import has_project_office_access
 from app.services.permissions import calculate_effective_access
 
-_ALL_PROGRESS = "all_project_progress.read"
 _TASK_READ = "inspection_task.read"
-_INSPECTION_USE = "inspection.use"
 
 
 def _visible_project_ids(
@@ -32,8 +30,13 @@ def _visible_project_ids(
     *,
     user_id: UUID,
     project_id: UUID | None = None,
+    role_required_for_project: bool = False,
 ) -> tuple[bool, set[UUID]]:
-    """依 ADM-R06 回傳全域範圍或通過兩層權限的專案。"""
+    """依 ADM-R06 回傳全域範圍或固定角色可讀進度的專案。
+
+    ``role_required_for_project`` 為真時，指定專案的查詢（摘要）仍須
+    該專案的固定角色，跨專案管理權不足以讀單一專案內容（Admin 例外）。
+    """
     access = calculate_effective_access(
         session, user_id=user_id, project_id=project_id
     )
@@ -42,24 +45,28 @@ def _visible_project_ids(
     # 不存在的專案與沒有權限的專案同樣回 403，呼叫端無法分辨。
     if project_id is not None and session.get(Project, project_id) is None:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    # ADM-R06：全部專案範圍只看 all_project_progress.read（Admin
-    # 放行），不需要查核模組「可使用」；專案權限不得擴大成這個範圍。
-    if access.is_admin or _ALL_PROGRESS in access.module_permissions:
+    if (
+        role_required_for_project
+        and project_id is not None
+        and not access.is_admin
+    ):
+        if _TASK_READ not in access.project_permissions:
+            raise APIError(ErrorCode.PERMISSION_DENIED, 403)
+        return False, {project_id}
+    # ADM-R06：全部專案範圍只看跨專案管理權（Admin 放行）；專案
+    # 角色不得擴大成這個範圍。
+    if access.has_all_projects_management:
         return True, set()
-    # 其餘人員逐專案要「看專案進度與工作量」專案權限，並具查核模組
-    # 「可使用」才算可見（ADM-R06、AUT-R19）。
+    # 其餘人員逐專案要固定角色持有「看專案進度與工作量」代碼
+    # （專案查閱人員以上，AUT-R19）。
     if project_id is not None:
-        allowed = (
-            _TASK_READ in access.project_permissions
-            and _INSPECTION_USE in access.module_permissions
-        )
-        if not allowed:
+        if _TASK_READ not in access.project_permissions:
             raise APIError(ErrorCode.PERMISSION_DENIED, 403)
         return False, {project_id}
     visible = {
         key
         for key, codes in access.project_permissions_by_project.items()
-        if _TASK_READ in codes and _INSPECTION_USE in access.module_permissions
+        if _TASK_READ in codes
     }
     return False, visible
 
@@ -126,9 +133,12 @@ def get_dashboard_summary(
 ) -> dict[str, int | float]:
     """依授權範圍計算 Dashboard 摘要數值。"""
     all_projects, project_ids = _visible_project_ids(
-        session, user_id=user_id, project_id=project_id
+        session,
+        user_id=user_id,
+        project_id=project_id,
+        role_required_for_project=True,
     )
-    # ADM-R06：沒有 all_project_progress.read 的人只能看指定專案的
+    # ADM-R06：沒有跨專案管理權的人只能看指定專案的
     # 總覽，不指定專案（全部專案範圍）一律 403。
     if project_id is None and not all_projects:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
@@ -438,15 +448,12 @@ def _require_all_progress_access(
 ) -> None:
     """依 ADM-R06 驗證全部進度權限及專案存在。
 
-    任務明細只要 all_project_progress.read（Admin 放行），不另需
-    查核模組「可使用」；專案權限不能取代它。
+    任務明細只看跨專案管理權（Admin 放行）；專案角色不能取代它。
     """
     access = calculate_effective_access(
         session, user_id=user_id, project_id=project_id
     )
-    if not access.is_active or not (
-        access.is_admin or _ALL_PROGRESS in access.module_permissions
-    ):
+    if not access.is_active or not access.has_all_projects_management:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
     if session.get(Project, project_id) is None:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
@@ -469,6 +476,7 @@ def _dashboard_task_item(
         zone = None
     return {
         "task_id": task.id,
+        "name": task.name,
         "status": task.status,
         "plan_archived": plan_archived,
         "location": {

@@ -5,8 +5,8 @@ import { canAccessRoute, ROUTES, type ProductRoute } from '../routes'
 
 import './PeopleCompanyTabs.css'
 
-/** 「人員與公司」區段的三個子頁；名稱沿用 UDS 導覽詞庫。 */
-export type PeopleCompanySection = 'people' | 'companies' | 'roles'
+/** 「人員與公司」區段的兩個子頁；名稱沿用 UDS 導覽詞庫。 */
+export type PeopleCompanySection = 'people' | 'companies'
 
 const TABS: {
   id: PeopleCompanySection
@@ -26,21 +26,14 @@ const TABS: {
     route: ROUTES.adminCompanies,
     to: ROUTES.adminCompanies.path,
   },
-  {
-    id: 'roles',
-    label: '專案角色',
-    route: ROUTES.adminRoles,
-    to: ROUTES.adminRoles.path,
-  },
 ]
 
 /**
- * 人員、公司、專案角色三頁共用的區段頁籤。
+ * 人員與公司兩頁共用的區段頁籤。
  *
- * 顯示規則與各頁的路由權限相同（`canAccessRoute`），不另寫一份
- * 角色判斷：專案角色與公司只給 Admin，被委派管理人員者只會看到
- * 「人員」。只剩一個頁籤時切換沒有意義，整條不渲染。
- * 詳情與新增頁也算在所屬區段，所以人員詳情時「人員」仍是目前頁籤。
+ * 顯示規則與各頁的路由權限相同（`canAccessRoute`）：人員與公司限
+ * Admin 或人員管理權。只剩一個可進入的區段時不渲染切換列；
+ * 人員詳情與新增仍屬人員區段。
  *
  * @param active 目前所在的區段。
  * @param peopleTo 「人員」頁籤的目標；人員頁要保留搜尋條件時傳入。

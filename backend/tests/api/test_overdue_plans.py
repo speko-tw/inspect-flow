@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, event, select
+from sqlalchemy import event, select
 
 from app.models import (
     AuditLog,
@@ -14,15 +14,12 @@ from app.models import (
     InspectionTask,
     Project,
     ProjectMember,
-    ProjectMemberRole,
-    Role,
-    RolePermission,
-    UserModulePermission,
 )
 from app.services import admin_dashboard
 from app.services.inspection_planning import derive_plan_status
 from tests.api.test_admin_dashboard import _grant_task_read
 from tests.api.test_inspection_planning_api import _planning_world
+from tests.fixed_roles import create_role, highest_role, set_member_role
 
 _PATH = "/api/v1/admin/dashboard/overdue-plans"
 
@@ -303,33 +300,20 @@ def test_overdue_scopes_pagination_and_query_count(
         if cursor is None:
             break
     assert len(seen) == 12
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == world["plain_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    grant = UserModulePermission(
-        user_id=world["plain_user"].id,
-        permission_code="all_project_progress.read",
-        source="manual",
-    )
-    db_session.add(grant)
+    # 跨專案管理權者（不是成員也可）看全部專案的逾期計畫（ADM-R06）。
+    world["plain_user"].can_manage_all_projects = True
     db_session.commit()
     assert world["plain"].get(_PATH).status_code == 200
-    db_session.delete(grant)
+    world["plain_user"].can_manage_all_projects = False
     db_session.commit()
     assert world["plain"].get(_PATH).status_code == 403
 
 
 def _grant_office(db, world, user):
     """提供同專案內業操作，不變更任務草稿的既有讀取規則。"""
-    role = db.scalar(
-        select(Role).where(Role.name == f"Dashboard {user.username}")
+    set_member_role(
+        db, project_id=world["project"].id, user_id=user.id, role="engineer"
     )
-    assert role is not None
-    role.permission_codes.append(RolePermission(code="inspection_plan.manage"))
-    db.commit()
 
 
 def test_overdue_cross_project_isolation(db_session, make_client, monkeypatch):
@@ -391,24 +375,18 @@ def test_overdue_cross_project_isolation(db_session, make_client, monkeypatch):
     )
     assert world["plain"].get(_PATH).status_code == 403
     # 把內業操作移到另一專案，不能借用跨專案的內業資格。
-    role = db_session.scalar(
-        select(Role).where(
-            Role.name == f"Dashboard {world['plain_user'].username}"
-        )
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["plain_user"].id,
+        role="viewer",
     )
-    assert role is not None
-    role.permission_codes = [
-        entry
-        for entry in role.permission_codes
-        if entry.code == "inspection_task.read"
-    ]
-    office_role = Role(
+    office_role = create_role(
+        None,
         name="Other project office",
-        created_by=admin_id,
-        updated_by=admin_id,
-        permission_codes=[RolePermission(code="inspection_plan.manage")],
+        permission_codes=["inspection_plan.manage"],
     )
-    db_session.add(office_role)
+    pass
     db_session.flush()
     db_session.add(
         ProjectMember(
@@ -416,7 +394,7 @@ def test_overdue_cross_project_isolation(db_session, make_client, monkeypatch):
             user_id=world["plain_user"].id,
             created_by=admin_id,
             updated_by=admin_id,
-            role_assignments=[ProjectMemberRole(role_id=office_role.id)],
+            role=highest_role([office_role.id]),
         )
     )
     db_session.commit()

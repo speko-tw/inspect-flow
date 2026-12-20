@@ -13,7 +13,6 @@ from app.db.base import uuid7
 from app.db.engine import get_session_factory
 from app.db.unit_of_work import unit_of_work
 from app.models import User, UserPassword
-from app.services.default_permissions import ensure_default_permissions
 from app.services.setup_codes import issue_setup_code
 
 Output = Callable[[str], None]
@@ -26,8 +25,8 @@ class AlreadyInitializedError(RuntimeError):
 def initialize_system(session: Session) -> tuple[User, str]:
     """建立系統資料，或簽發新的首次登入代碼。
 
-    DOM-R68 角色與權限組合和第一位管理員在同一交易內建立，避免初始化失敗
-    時留下不完整的系統資料。
+    P3 起沒有預設角色或權限組合要建立（固定四角色由程式定義，DOM-R20、
+    DOM-R53）；只建立內建管理員與首次登入碼。
     """
     if session.get_bind().dialect.name == "sqlite":
         # SQLite ignores SELECT FOR UPDATE. Take its database writer
@@ -49,7 +48,6 @@ def initialize_system(session: Session) -> tuple[User, str]:
             is not None
         ):
             raise AlreadyInitializedError("System is already initialized.")
-        ensure_default_permissions(session, actor_id=admin.id)
         return admin, issue_setup_code(session, admin)
 
     admin_id = uuid7()
@@ -65,14 +63,11 @@ def initialize_system(session: Session) -> tuple[User, str]:
         employee_no=None,
         is_admin=True,
         is_system=True,
-        is_external_collaborator=False,
         created_by=admin_id,
         updated_by=admin_id,
     )
     session.add(admin)
     session.flush()
-
-    ensure_default_permissions(session, actor_id=admin.id)
 
     return admin, issue_setup_code(session, admin)
 

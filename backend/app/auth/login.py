@@ -26,6 +26,7 @@ from app.auth.lockout import (
 )
 from app.auth.passwords import hash_password, needs_rehash, verify_password
 from app.models import User, UserPassword
+from app.services.users import UserNoLongerExistsError, lock_user_for_mutation
 
 logger = logging.getLogger("app.auth")
 
@@ -41,6 +42,15 @@ logger = logging.getLogger("app.auth")
 _DUMMY_PASSWORD_HASH = hash_password(
     "inspectflow-dummy-hash-for-timing-safety-only"
 )
+
+
+def _lock_login_user(db: Session, user: User) -> User | None:
+    """在更新登入失敗計數前取得 User 鎖並刷新身份狀態。"""
+    wait_for_sqlite_login_write_lock(db)
+    try:
+        return lock_user_for_mutation(db, user)
+    except UserNoLongerExistsError:
+        return None
 
 
 def authenticate(db: Session, login: str, password: str) -> User | None:
@@ -122,31 +132,58 @@ def authenticate(db: Session, login: str, password: str) -> User | None:
         return None
     if user_password is None:
         db.commit()
+        user = _lock_login_user(db, user)
+        if user is None or user.deleted_at is not None or not user.is_active:
+            _log_failed(str(user_id), "invalid_credentials")
+            return None
         record_failure(db, user_id)
         _log_failed(str(user_id), "invalid_credentials")
         return None
     if user.auth_source != "local":
         db.commit()
+        user = _lock_login_user(db, user)
+        if user is None or user.deleted_at is not None or not user.is_active:
+            _log_failed(str(user_id), "invalid_credentials")
+            return None
         record_failure(db, user_id)
         _log_failed(str(user_id), "invalid_credentials")
         return None
     if not password_ok:
         db.commit()
+        user = _lock_login_user(db, user)
+        if user is None or user.deleted_at is not None or not user.is_active:
+            _log_failed(str(user_id), "invalid_credentials")
+            return None
         record_failure(db, user_id)
         _log_failed(str(user_id), "invalid_credentials")
         return None
     db.commit()
-    # The earlier lock check preceded Argon2 and cannot authorize success:
-    # a concurrent tenth failure may have locked this account meanwhile.
-    # Recheck while holding the same per-account write lock used by failures.
+    user = _lock_login_user(db, user)
+    if user is None or user.deleted_at is not None or not user.is_active:
+        _log_failed(str(user_id), "account_disabled")
+        return None
+    if user.auth_source != "local":
+        _log_failed(str(user_id), "invalid_credentials")
+        return None
+    current_password = db.scalar(
+        select(UserPassword).where(UserPassword.user_id == user_id)
+    )
+    if current_password is None:
+        record_failure(db, user_id)
+        _log_failed(str(user_id), "invalid_credentials")
+        return None
+    if current_password.password_hash != password_hash and not verify_password(
+        current_password.password_hash, password
+    ):
+        record_failure(db, user_id)
+        _log_failed(str(user_id), "invalid_credentials")
+        return None
+    user_password = current_password
+    password_hash = current_password.password_hash
+    # User is already locked, so this per-account Counter lock follows the
+    # same User-to-Counter order used by failed attempts and password writes.
     if not clear_after_successful_check(db, user_id):
         _log_failed(str(user_id), "locked")
-        return None
-    from app.services.user_lifecycle import expire_external_account_if_due
-
-    if user.is_active and expire_external_account_if_due(db, user.id):
-        db.commit()
-        _log_failed(str(user.id), "account_disabled")
         return None
     if not user.is_active:
         _log_failed(str(user.id), "account_disabled")

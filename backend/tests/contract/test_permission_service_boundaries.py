@@ -1,439 +1,213 @@
-"""靜態鎖定 DOM-R60 與 DOM-R69 的權限服務責任邊界。"""
+"""靜態鎖定固定角色授權的責任邊界（DOM-R59、AUT-R51、#1075）。
+
+授權只有一個來源：``app/project_roles.py`` 的固定角色矩陣，經
+``app/services/permissions.py`` 的單一入口計算。這裡用靜態掃描確認：
+
+- 舊制資料表（自訂角色、模組權限、委派、權限組合、建立者角色）不再被
+  任何授權或業務程式匯入，只有 ORM 模型本身（保留供 #1083 轉換）；
+- 讀取 ``ProjectMember.role`` 來決定權限的模組限於已知清單，新增的
+  端點不得各自重算授權。
+"""
 
 import ast
+import json
 from pathlib import Path
 
-BACKEND = Path(__file__).parents[2]
+APP = Path(__file__).parents[2] / "app"
+
+LEGACY_NAMES = {
+    "Role",
+    "RolePermission",
+    "ProjectMemberRole",
+    "UserModulePermission",
+    "UserModuleDelegation",
+    "PermissionBundle",
+    "PermissionBundlePermission",
+    "CreatorRoleSetting",
+}
+
+# 可以直接讀 ProjectMember.role 的模組：計算授權的唯一入口、成員寫入
+# 服務，以及需要「列出／統計經理或角色」的顯示與生命週期查詢。
+ROLE_COLUMN_READERS = {
+    "api/v1/me.py",
+    "api/v1/users.py",
+    "models/project_member.py",
+    "services/permissions.py",
+    "services/project_members.py",
+    "services/user_lifecycle.py",
+}
 
 
-def _function_names(
-    path: str, function_name: str, *, enclosing: str | None = None
-) -> set[str]:
-    tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    candidates = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == function_name
-    ]
-    if enclosing is not None:
-        candidates = [
-            node
-            for node in candidates
-            if any(
-                isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and parent.name == enclosing
-                for parent in _ancestors(node, parents)
-            )
-        ]
-    assert len(candidates) == 1
-    function = candidates[0]
-    return {
-        node.id for node in ast.walk(function) if isinstance(node, ast.Name)
-    }
+def _python_files():
+    for path in APP.rglob("*.py"):
+        yield path, path.relative_to(APP).as_posix()
 
 
-def _ancestors(node: ast.AST, parents: dict[ast.AST, ast.AST]):
-    current = parents.get(node)
-    while current is not None:
-        yield current
-        current = parents.get(current)
-
-
-def _query_model_names(path: str) -> set[str]:
-    tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(
-            node.func, ast.Name
-        ):
+def test_legacy_permission_tables_are_not_used_outside_models() -> None:
+    offenders: list[str] = []
+    for path, relative in _python_files():
+        if relative.startswith("models/"):
             continue
-        if node.func.id not in {"select", "update", "delete"}:
-            continue
-        names.update(
-            child.id for child in ast.walk(node) if isinstance(child, ast.Name)
-        )
-    return names
-
-
-def _query_function_names(path: str, model_name: str) -> set[str]:
-    tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    function_names: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        query_constructor = isinstance(node.func, ast.Name) and (
-            node.func.id in {"select", "update", "delete"}
-        )
-        join_call = isinstance(
-            node.func, ast.Attribute
-        ) and node.func.attr in {"join", "outerjoin"}
-        if not query_constructor and not join_call:
-            continue
-        if model_name not in {
-            child.id for child in ast.walk(node) if isinstance(child, ast.Name)
-        }:
-            continue
-        enclosing_functions = [
-            parent.name
-            for parent in _ancestors(node, parents)
-            if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
-        if enclosing_functions:
-            function_names.add(enclosing_functions[-1])
-    return function_names
-
-
-def _function_query_models(
-    path: str, function_name: str, *, enclosing: str | None = None
-) -> set[str]:
-    tree = ast.parse((BACKEND / path).read_text(encoding="utf-8"))
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    candidates = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == function_name
-    ]
-    if enclosing is not None:
-        candidates = [
-            node
-            for node in candidates
-            if any(
-                isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and parent.name == enclosing
-                for parent in _ancestors(node, parents)
-            )
-        ]
-    assert len(candidates) == 1
-    function = candidates[0]
-    models: set[str] = set()
-    for node in ast.walk(function):
-        if not isinstance(node, ast.Call):
-            continue
-        is_query = isinstance(node.func, ast.Name) and node.func.id in {
-            "select",
-            "update",
-            "delete",
-        }
-        is_model_lookup = (
-            isinstance(node.func, ast.Attribute) and node.func.attr == "get"
-        )
-        if is_query or is_model_lookup:
-            models.update(
-                child.id
-                for child in ast.walk(node)
-                if isinstance(child, ast.Name)
-            )
-    return models
-
-
-def test_permission_calculation_delegates_person_data_to_dom_r60_service():
-    path = BACKEND / "app/services/permissions.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-    imports = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-    }
-
-    assert "query_person_access" in imports
-    assert not names.intersection(
-        {"User", "Company", "UserModulePermission", "InspectionTask"}
-    )
-
-
-def test_inspection_permission_entry_points_do_not_recompute_membership():
-    api_path = "app/api/v1/inspection_planning.py"
-    item_path = "app/api/v1/project_inspection_items.py"
-    service_path = "app/services/inspection_planning.py"
-
-    assert "calculate_effective_access" in _function_names(
-        api_path, "_is_project_member"
-    )
-    assert "project_member_ids_with_permission" in _function_names(
-        api_path, "assignees"
-    )
-    assert not _function_names(api_path, "assignees").intersection(
-        {"ProjectMember", "ProjectMemberRole", "RolePermission"}
-    )
-    assert "calculate_effective_access" in _function_names(
-        item_path, "list_project_inspection_items"
-    )
-    assert "calculate_effective_access" in _function_names(
-        service_path, "_validate_assignee"
-    )
-    assignee_names = _function_names(service_path, "_validate_assignee")
-    assert not assignee_names.intersection({"ProjectMember", "User"})
-
-
-def test_project_list_uses_the_effective_access_entry_point():
-    path = "app/api/v1/projects.py"
-    assert "calculate_effective_access" in _function_names(
-        path, "list_projects"
-    )
-    assert "query_person_access" not in _function_names(path, "list_projects")
-
-
-def test_project_authorization_decisions_use_central_permission_entries():
-    access_path = "app/auth/access.py"
-    assert "calculate_effective_access" in _function_names(
-        access_path, "_check", enclosing="require_project_permission"
-    )
-    for outer in (
-        "require_admin_or_any_project_permission",
-        "require_module_or_any_project_permission",
-        "require_module_and_project_permission",
-    ):
-        assert "calculate_effective_access" in _function_names(
-            access_path, "_check", enclosing=outer
-        )
-
-    planning_path = "app/services/inspection_planning.py"
-    for function_name in (
-        "project_permissions_for",
-        "field_inspection_task_filters",
-        "get_field_inspection_task",
-        "start_inspection_task",
-        "complete_inspection_task",
-    ):
-        names = _function_names(planning_path, function_name)
-        assert names.intersection(
-            {"calculate_effective_access", "effective_permissions"}
-        ), function_name
-
-    assert _function_names(
-        "app/api/v1/inspection_planning.py",
-        "check",
-        enclosing="_resource_permission",
-    ).intersection({"calculate_effective_access", "effective_permissions"})
-    assert _function_names(
-        "app/api/v1/inspection_planning.py",
-        "check",
-        enclosing="_task_read_permission",
-    ).intersection({"calculate_effective_access", "effective_permissions"})
-
-
-def test_project_routes_do_not_join_permission_tables_for_recalculation():
-    project_routes = (
-        "app/api/v1/projects.py",
-        "app/api/v1/inspection_planning.py",
-        "app/api/v1/project_inspection_items.py",
-        "app/api/v1/me.py",
-        "app/services/inspection_planning.py",
-        "app/services/access_summary.py",
-    )
-    forbidden_join_models = {
-        "User",
-        "RolePermission",
-        "UserModulePermission",
-        "UserModuleDelegation",
-    }
-    for relative_path in project_routes:
-        tree = ast.parse((BACKEND / relative_path).read_text(encoding="utf-8"))
-        tree_parents: dict[ast.AST, ast.AST] = {}
-        for parent in ast.walk(tree):
-            for child in ast.iter_child_nodes(parent):
-                tree_parents[child] = parent
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in {"join", "outerjoin"}
-            ):
-                names = {
-                    child.id
-                    for child in ast.walk(node)
-                    if isinstance(child, ast.Name)
-                }
-                forbidden = names.intersection(forbidden_join_models)
-                if "User" in forbidden:
-                    owner = next(
-                        (
-                            parent.name
-                            for parent in _ancestors(node, tree_parents)
-                            if isinstance(
-                                parent, (ast.FunctionDef, ast.AsyncFunctionDef)
-                            )
-                        ),
-                        None,
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names = {alias.name for alias in node.names}
+                if node.module.startswith("app.models") and (
+                    names & LEGACY_NAMES
+                ):
+                    offenders.append(
+                        f"{relative}: {sorted(names & LEGACY_NAMES)}"
                     )
-                    # 成員清單的使用者資料只用於回傳身分欄位，不參與授權。
-                    if relative_path == "app/api/v1/projects.py":
-                        assert owner == "list_members"
-                        forbidden.remove("User")
-                assert not forbidden, (
-                    relative_path,
-                    node.lineno,
-                )
+    assert offenders == []
 
-        role_assignment_queries = _query_function_names(
-            relative_path, "ProjectMemberRole"
-        )
-        expected_display_queries = (
-            {"list_my_projects"}
-            if relative_path == "app/api/v1/me.py"
-            else set()
-        )
-        assert role_assignment_queries == expected_display_queries
 
-        permission_queries = _query_function_names(
-            relative_path, "RolePermission"
-        )
-        expected_role_code_display = (
-            {"list_assignable_roles"}
-            if relative_path == "app/api/v1/projects.py"
-            else set()
-        )
-        assert permission_queries == expected_role_code_display
+def test_removed_modules_are_gone() -> None:
+    for relative in (
+        "services/module_permissions.py",
+        "services/roles.py",
+        "services/default_permissions.py",
+        "api/v1/roles.py",
+    ):
+        assert not (APP / relative).exists(), relative
 
-    # 專案成員端點只讀角色名稱以呈現資料；授權仍由中央服務計算。
-    assert _query_function_names("app/api/v1/me.py", "ProjectMemberRole") == {
-        "list_my_projects"
+
+def test_role_column_is_read_only_by_known_modules() -> None:
+    offenders: list[str] = []
+    for path, relative in _python_files():
+        source = path.read_text(encoding="utf-8")
+        if "ProjectMember.role" in source and relative not in (
+            ROLE_COLUMN_READERS
+        ):
+            offenders.append(relative)
+    assert offenders == []
+
+
+LEGACY_MODULE_CODES = {
+    "project.use",
+    "project.create",
+    "inspection.use",
+    "template.use",
+    "template.manage",
+    "all_project_progress.read",
+}
+
+# 只有單一授權入口可以查固定角色矩陣（role_permission_codes 等）。
+MATRIX_READERS = {"services/permissions.py", "project_roles.py"}
+
+
+def _string_constants(tree: ast.AST):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.value
+
+
+def test_no_module_permission_decisions_remain() -> None:
+    """授權不再有「模組可使用」這一層（DOM-R59）：程式裡不得再出現
+    舊的模組權限碼字串，權限代碼登記表也不得登記它們。
+    """
+    offenders: list[str] = []
+    for path, relative in _python_files():
+        if relative.startswith("models/"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        found = LEGACY_MODULE_CODES & set(_string_constants(tree))
+        if found:
+            offenders.append(f"{relative}: {sorted(found)}")
+        if relative != "services/audit.py" and any(
+            "module_permissions" in value for value in _string_constants(tree)
+        ):
+            offenders.append(f"{relative}: module_permissions")
+    assert offenders == []
+    registry = json.loads(
+        (APP / "permission_codes.json").read_text(encoding="utf-8")
+    )
+    registered = {item["code"] for item in registry["codes"]}
+    assert not registered & LEGACY_MODULE_CODES
+
+
+# 固定角色矩陣與判斷函式：只有權限服務自己可以讀（DOM-R69）。
+MATRIX_NAMES = {
+    "role_permission_codes",
+    "role_at_least",
+    "role_has_permission",
+    "ROLE_RANK",
+    "is_valid_role",
+}
+
+
+def _matrix_uses(tree: ast.AST) -> set[str]:
+    """回傳語法樹內碰到矩陣名稱的方式：匯入、模組屬性存取或別名。"""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.module in {"app.project_roles", "app"}:
+                for alias in node.names:
+                    if alias.name in MATRIX_NAMES:
+                        found.add(f"from-import {alias.name}")
+                    if alias.name == "project_roles":
+                        # from app import project_roles：之後以屬性存取，
+                        # 由下面的 Attribute 分支抓。
+                        found.add("module project_roles")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "app.project_roles":
+                    found.add("module project_roles")
+        elif isinstance(node, ast.Attribute) and node.attr in MATRIX_NAMES:
+            found.add(f"attribute {node.attr}")
+    # 只有匯入模組本身、沒有碰矩陣名稱不算違規。
+    if not any(
+        item.startswith(("from-import", "attribute")) for item in found
+    ):
+        return set()
+    return found
+
+
+def test_only_the_single_entry_reads_the_role_matrix() -> None:
+    """授權決策必須走 ``calculate_effective_access``：固定角色矩陣
+    （``role_permission_codes``、``role_at_least``、``ROLE_RANK``、
+    ``is_valid_role`` 等）只有權限服務自己讀取，端點與其他服務不得各自
+    重算授權（DOM-R69）。掃的是語法樹（匯入、別名與屬性存取），不是
+    字串比對。
+    """
+    offenders: list[str] = []
+    for path, relative in _python_files():
+        if relative in MATRIX_READERS:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        used = _matrix_uses(tree)
+        if used:
+            offenders.append(f"{relative}: {sorted(used)}")
+    assert offenders == []
+
+
+def test_project_permission_guards_go_through_the_single_entry() -> None:
+    """正向確認：``app/auth/access.py`` 的 ``require_project_permission*``
+    守衛要嘛直接呼叫 ``calculate_effective_access``，要嘛組合另一個
+    同系列守衛，沒有第三條路（避免守衛被改成自己讀矩陣或放行）。
+    """
+    tree = ast.parse((APP / "auth/access.py").read_text(encoding="utf-8"))
+    guards = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name.startswith("require_project_permission")
+        or isinstance(node, ast.FunctionDef)
+        and node.name == "require_named_project_permission"
     }
-    assert "calculate_effective_access" in _function_names(
-        "app/api/v1/me.py", "list_my_projects"
-    )
-    assert "calculate_effective_access" in _function_names(
-        "app/services/access_summary.py", "summarize_access"
-    )
+    assert "require_project_permission" in guards
+    assert "require_named_project_permission" in guards
 
-    authorization_functions = (
-        ("app/auth/access.py", "_check", "require_project_permission"),
-        (
-            "app/api/v1/inspection_planning.py",
-            "_is_project_member",
-            None,
-        ),
-        ("app/api/v1/inspection_planning.py", "assignees", None),
-        (
-            "app/api/v1/inspection_planning.py",
-            "check",
-            "_resource_permission",
-        ),
-        (
-            "app/api/v1/inspection_planning.py",
-            "check",
-            "_task_read_permission",
-        ),
-        (
-            "app/api/v1/project_inspection_items.py",
-            "list_project_inspection_items",
-            None,
-        ),
-        ("app/services/inspection_planning.py", "_validate_assignee", None),
-        (
-            "app/services/inspection_planning.py",
-            "field_inspection_task_filters",
-            None,
-        ),
-    )
-    for relative_path, function_name, enclosing in authorization_functions:
-        # 只檢查查詢／載入模型，避免把 User 型別與 Admin 欄位判斷
-        # 誤判為直接讀取人員或權限資料表（DOM-R60、DOM-R69）。
-        query_models = _function_query_models(
-            relative_path, function_name, enclosing=enclosing
+    def called_names(fn: ast.FunctionDef) -> set[str]:
+        return {
+            call.func.id
+            for call in ast.walk(fn)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+        }
+
+    for name, fn in guards.items():
+        calls = called_names(fn)
+        composes = any(
+            other.startswith(("require_project_permission", "require_named_"))
+            for other in calls
         )
-        assert not query_models.intersection(
-            {
-                "User",
-                "Company",
-                "UserModulePermission",
-                "UserModuleDelegation",
-                "PermissionBundle",
-            }
-        ), (relative_path, function_name, query_models)
-
-    # 專案角色代碼只供回應序列化；其他權限計算一律走中央 Service。
-    project_query_models = _query_model_names("app/api/v1/projects.py")
-    assert "RolePermission" in project_query_models
-
-
-def test_permission_calculation_scope_covers_new_service_boundaries():
-    scoped_paths = {
-        "app/auth/access.py",
-        "app/services/project_workflow_summary.py",
-        "app/services/project_members.py",
-        "app/services/projects.py",
-        "app/services/module_permissions.py",
-    }
-    forbidden_models = {
-        "RolePermission",
-        "ProjectMemberRole",
-        "ProjectMember",
-        "UserModulePermission",
-        "UserModuleDelegation",
-    }
-    calculation_functions = {
-        "app/auth/access.py": (
-            ("_check", "require_project_permission"),
-            ("_check", "require_admin_or_any_project_permission"),
-            ("_check", "require_module_or_any_project_permission"),
-            ("_check", "require_module_and_project_permission"),
-        ),
-        "app/services/project_workflow_summary.py": (),
-        "app/services/project_members.py": (("add_project_member", None),),
-        "app/services/projects.py": (
-            ("create_project", None),
-            ("update_project", None),
-        ),
-        "app/services/module_permissions.py": (
-            ("permission_revoke_impact", None),
-        ),
-    }
-    assert scoped_paths <= set(calculation_functions)
-    assert "calculate_effective_access" in _function_names(
-        "app/services/project_workflow_summary.py",
-        "get_project_workflow_summary",
-    )
-    for relative_path, functions in calculation_functions.items():
-        for function_name, enclosing in functions:
-            models = _function_query_models(
-                relative_path, function_name, enclosing=enclosing
-            )
-            assert not models.intersection(forbidden_models), (
-                relative_path,
-                function_name,
-                models,
-            )
-
-    # 人員與專案 permission joins 僅由集中計算服務擁有。
-    central_models = _function_query_models(
-        "app/services/permissions.py", "project_member_management_impact"
-    )
-    assert {"ProjectMember", "RolePermission"} <= central_models
-    assert "project_member_management_impact" in _query_function_names(
-        "app/services/permissions.py", "ProjectMemberRole"
-    )
-    assert "query_people_access" in _function_names(
-        "app/services/permissions.py", "project_member_management_impact"
-    )
-
-
-def test_project_routes_do_not_import_inspection_data_models():
-    tree = ast.parse(
-        (BACKEND / "app/api/v1/projects.py").read_text(encoding="utf-8")
-    )
-    model_names = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == "app.models"
-        for alias in node.names
-    }
-    assert not any(
-        name.startswith(("Inspection", "TaskInspection"))
-        for name in model_names
-    )
+        assert "calculate_effective_access" in calls or composes, name

@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 
 import { Form, FormSubmitButton } from '../ui/Form'
+import './CursorListSearch.css'
 
 /** 管理清單共用搜尋表單，保留原生表單送出與鍵盤操作。 */
 export function CursorListSearch({
@@ -17,7 +18,7 @@ export function CursorListSearch({
   disabled: boolean
 }) {
   return (
-    <Form onSubmit={onSearch}>
+    <Form className="cursor-list-search" onSubmit={onSearch}>
       <label>
         {label}
         <input

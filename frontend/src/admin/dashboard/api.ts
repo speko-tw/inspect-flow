@@ -1,21 +1,26 @@
 import { collectPages, HttpError } from '../../http'
 import { request, type Page } from '../api'
 
-/** ADM-R06：判斷是否可查全部專案，不要求 inspection.use。 */
+/** ADM-R06：判斷是否可查全部專案（Admin 或跨專案管理權）。 */
 export function hasGlobalDashboardAccess(user: {
   is_admin: boolean
-  module_permissions: string[]
+  management_rights?: {
+    people?: boolean
+    all_projects?: boolean
+    templates?: boolean
+  }
 }): boolean {
-  return (
-    user.is_admin ||
-    user.module_permissions.includes('all_project_progress.read')
-  )
+  return user.is_admin || user.management_rights?.all_projects === true
 }
 
 /** ADM-R06：以 Dashboard 專案 API 確認目前使用者的有效範圍。 */
 export async function canOpenDashboard(user: {
   is_admin: boolean
-  module_permissions: string[]
+  management_rights?: {
+    people?: boolean
+    all_projects?: boolean
+    templates?: boolean
+  }
 }): Promise<boolean> {
   if (hasGlobalDashboardAccess(user)) return true
   try {
@@ -81,6 +86,7 @@ export type DashboardProjectPage = Page<DashboardProject>
 export interface DashboardTask {
   plan_archived?: boolean
   task_id: string
+  name: string
   status: string
   location: {
     zone_name: string | null

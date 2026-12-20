@@ -17,6 +17,7 @@ skipped under ``--db-backend=postgresql`` (see
 """
 
 import os
+import sys
 import uuid
 from collections.abc import Generator
 from copy import copy
@@ -159,20 +160,38 @@ def make_system_admin(user: User) -> User:
 
 @pytest.fixture
 def historical_user_schema():
-    """只供指定舊版回歸：當時的 User 讀取不包含後來才新增的外觀。"""
+    """指定歷史測試只讀當時欄位，並隔離需要 head 欄位的引用 hook。"""
+    tracking = sys.modules.get("app.services.reference_tracking")
+    listener = getattr(tracking, "_mark_references", None)
+    registered = listener is not None and event.contains(
+        Session, "before_flush", listener
+    )
+    if listener is not None and registered:
+        event.remove(Session, "before_flush", listener)
 
-    def omit_future_preference(state):
+    def omit_future_user_columns(state):
         if not state.is_select:
             return
         descriptions = getattr(state.statement, "column_descriptions", [])
         if any(d.get("expr") is User for d in descriptions):
-            state.statement = state.statement.options(defer(User.appearance))
+            columns = {
+                c["name"]
+                for c in inspect(state.session.connection()).get_columns(
+                    "users"
+                )
+            }
+            future = {c.name for c in User.__table__.columns} - columns
+            state.statement = state.statement.options(
+                *(defer(getattr(User, name)) for name in future)
+            )
 
-    event.listen(Session, "do_orm_execute", omit_future_preference)
+    event.listen(Session, "do_orm_execute", omit_future_user_columns)
     try:
         yield
     finally:
-        event.remove(Session, "do_orm_execute", omit_future_preference)
+        event.remove(Session, "do_orm_execute", omit_future_user_columns)
+        if listener is not None and registered:
+            event.listen(Session, "before_flush", listener)
 
 
 def run_historical_init(session_factory, **kwargs):
@@ -284,6 +303,30 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
     # 新 model 的預設值與 SELECT 不得滲入舊 schema；保留真正的歷史資料形狀。
     if not {c.name for c in User.__table__.columns} <= user_columns:
         user = _historical_user(user, user_columns)
+    # before_flush 會讀取 Company；完整性拒絕須先於任何 ORM 寫入。
+    connection = session.connection()
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("companies")
+    }
+    future = {c.name for c in Company.__table__.columns} - columns
+    if future:
+        # DOM-AC79、DOM-R91：c204、a1065 沿用2f的 Company 欄位完整性契約。
+        revision = session.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+        assert not (
+            revision
+            in {
+                "2f1088c7d4a1",
+                "c204d5e6f7a8",
+                "a1065c0b1d2e",
+            }
+            and (future - {"deleted_at", "has_ever_been_referenced"})
+            or revision in {"d51f2a7b9c04", "a1075f0c9d3e"}
+            and future
+        ), "current company schema is incomplete"
+
     session.add(user)
     session.flush()
 
@@ -296,22 +339,7 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
         "created_at": clock.utc_now(),
         "updated_at": clock.utc_now(),
     }
-    connection = session.connection()
-    columns = {
-        column["name"]
-        for column in inspect(connection).get_columns("companies")
-    }
-    future = {c.name for c in Company.__table__.columns} - columns
     if future:
-        # DOM-AC79、DOM-R91：c204、a1065 沿用2f的 Company 欄位完整性契約。
-        revision = session.scalar(
-            text("SELECT version_num FROM alembic_version")
-        )
-        assert revision not in {
-            "2f1088c7d4a1",
-            "c204d5e6f7a8",
-            "a1065c0b1d2e",
-        }, "current company schema is incomplete"
         # SQLite 反射 UUID 會變 CHAR；沿用型別處理器，避免失去 UUID 綁定。
         historical = Table(
             "companies",

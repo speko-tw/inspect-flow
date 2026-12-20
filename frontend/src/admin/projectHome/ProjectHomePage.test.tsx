@@ -230,7 +230,10 @@ describe('project home', () => {
     renderAt()
 
     expect(await screen.findByText(label)).toBeVisible()
-    expect(screen.getByText(/本公司角色/)).toBeVisible()
+    expect(screen.getByText(/本公司角色：/)).toBeVisible()
+    expect(
+      screen.getByText('這是專案設定的本公司角色，與成員所屬公司無關。'),
+    ).toBeVisible()
     expect(mocks.getProject).not.toHaveBeenCalled()
   })
 
@@ -301,7 +304,9 @@ describe('project home', () => {
     expect(
       screen.queryByRole('link', { name: `前往${label}` }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '成員' }),
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -384,7 +389,7 @@ describe('project home', () => {
 
     renderAt()
 
-    expect(await screen.findByText(/本公司角色/)).toBeVisible()
+    expect(await screen.findByText(/本公司角色：/)).toBeVisible()
     // 登記表還沒回來：不顯示英文值，也沒有中文標籤。
     expect(screen.queryByText('contractor')).toBeNull()
     expect(screen.queryByText('承攬施工方')).toBeNull()
@@ -637,7 +642,9 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '成員' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '查核項目' })).toBeVisible()
     expect(screen.getByRole('link', { name: '查核計畫' })).toBeVisible()
     expect(
@@ -941,7 +948,6 @@ describe('project home', () => {
       has_office_access: true,
       has_field_access: true,
       has_project_access: true,
-      can_manage_project_planning_or_members: false,
     })
 
     expect(await screen.findByText('Field 工作台')).toBeVisible()

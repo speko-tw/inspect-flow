@@ -14,7 +14,12 @@ import { CompanyBasics } from './CompanyBasics'
 import type { CompanyChecks } from './companyVendorApi'
 import { sentBodies, stubRoutes } from './companyTestFixtures'
 
-const company: Company = { id: 'demo', name: '示範廠商', is_active: true }
+const company: Company = {
+  id: 'demo',
+  name: '示範廠商',
+  is_active: true,
+  deleted_at: null,
+}
 const report = {
   report_name: null,
   report_name_en: null,
@@ -134,7 +139,10 @@ it('一次儲存：先廠商資料、再簡稱、最後報告資料，且只送�
   await user.type(within(form).getByLabelText(/^簡稱/), '新簡稱')
   await user.type(within(form).getByLabelText('全名'), '示範廠商有限公司')
   await user.type(within(form).getByLabelText('備註'), '示範備註')
-  await user.type(within(form).getByLabelText('承接工項'), '  空調\n消防  ')
+  await user.type(
+    within(form).getByLabelText('承接工項（選填）'),
+    '  空調\n消防  ',
+  )
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(await screen.findByText('基本資料已儲存。')).toBeVisible()
   expect(order).toEqual(['vendor', 'name', 'report'])
@@ -166,7 +174,7 @@ it('承接工項不設字數上限，內部換行保留並隨基本資料送出'
   })
   mount()
   const form = await openForm(user)
-  const field = within(form).getByLabelText('承接工項')
+  const field = within(form).getByLabelText('承接工項（選填）')
   const longText = `\n${'承接項目'.repeat(600)}\n水電\n消防  `
   fireEvent.change(field, { target: { value: longText } })
   expect(field).not.toHaveAttribute('maxLength')
@@ -194,13 +202,47 @@ it('廠商代碼重複：錯誤指到欄位、聚焦、保留草稿，且沒有�
   await user.type(within(form).getByLabelText('全名'), '示範草稿')
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(
-    (await within(form).findAllByText(/這個廠商代碼已被其他公司使用/)).length,
+    (await within(form).findAllByText(/已刪除公司仍保留名稱與代碼/)).length,
   ).toBeGreaterThan(0)
   await waitFor(() => expect(code).toHaveFocus())
   expect(code).toHaveAttribute('aria-invalid', 'true')
   expect(within(form).getByLabelText('全名')).toHaveValue('示範草稿')
   expect(sentBodies(fetcher, 'PATCH', '/companies/demo')).toEqual([])
   expect(sentBodies(fetcher, 'PATCH', '/report-profile')).toEqual([])
+})
+
+it('409 details.field 指向廠商代碼欄，不回顯提交值', async () => {
+  const user = userEvent.setup()
+  stubRoutes({
+    'GET /companies/demo/report-profile': Response.json(report),
+    'GET /companies/demo/vendor-profile': Response.json(vendor),
+    'PATCH /companies/demo/vendor-profile': Response.json(
+      {
+        error: {
+          code: 'company.unique_conflict',
+          details: { field: '/vendor_code', reason: 'conflict' },
+        },
+      },
+      { status: 409 },
+    ),
+  })
+  mount()
+  const form = await openForm(user)
+  const code = within(form).getByLabelText('廠商代碼')
+  await user.type(code, 'private-value')
+  await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
+  await waitFor(() =>
+    expect(code).toHaveAttribute(
+      'aria-describedby',
+      expect.stringContaining('company-basics-vendor_code-error'),
+    ),
+  )
+  expect(
+    document.getElementById('company-basics-vendor_code-error'),
+  ).toHaveTextContent('已刪除公司仍保留名稱與代碼，不能重複使用。')
+  await waitFor(() => expect(code).toHaveFocus())
+  expect(code).toHaveValue('private-value')
+  expect(within(form).queryByText('private-value')).toBeNull()
 })
 
 it('簡稱重複與後端欄位長度錯誤都指到對應欄位', async () => {
@@ -220,7 +262,11 @@ it('簡稱重複與後端欄位長度錯誤都指到對應欄位', async () => {
   await user.type(name, '重複簡稱')
   await user.click(within(form).getByRole('button', { name: '儲存基本資料' }))
   expect(
-    (await within(form).findAllByText('這個簡稱已被其他公司使用。')).length,
+    (
+      await within(form).findAllByText(
+        '已刪除公司仍保留名稱與代碼，不能重複使用。',
+      )
+    ).length,
   ).toBeGreaterThan(0)
   await waitFor(() => expect(name).toHaveFocus())
 })

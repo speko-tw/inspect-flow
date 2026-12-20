@@ -11,13 +11,11 @@ const NONE = {
   id: 'u1',
   is_admin: false,
   has_office_access: false,
-  can_manage_project_planning_or_members: false,
+  project_roles: [],
   has_field_access: false,
   can_inspect_tasks: false,
   has_template_access: false,
   has_project_access: false,
-  module_permissions: [],
-  delegated_modules: [],
   can_create_project: false,
 }
 const ADMIN = { ...NONE, is_admin: true }
@@ -25,7 +23,7 @@ const OFFICE = { ...NONE, has_project_access: true }
 const FIELD = { ...NONE, has_field_access: true, can_inspect_tasks: true }
 const FIELD_PROJECT = {
   ...FIELD,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
   has_project_access: true,
 }
 const FIELD_READ_ONLY_PROJECT = {
@@ -34,38 +32,39 @@ const FIELD_READ_ONLY_PROJECT = {
 }
 const FIELD_PLANNING = {
   ...FIELD_READ_ONLY_PROJECT,
-  can_manage_project_planning_or_members: true,
+  project_roles: ['manager'],
 }
 const TEMPLATE = {
   ...NONE,
   has_template_access: true,
   can_manage_template_library: true,
-  module_permissions: ['template.manage'],
 }
 const TEMPLATE_USE_ONLY = {
   ...NONE,
   can_browse_templates: true,
-  module_permissions: ['template.use'],
   can_manage_template_library: false,
 }
-const DELEGATE = { ...NONE, delegated_modules: ['account.manage'] }
+const DELEGATE = { ...NONE }
+const PEOPLE_MANAGER = {
+  ...NONE,
+  management_rights: { people: true, all_projects: false, templates: false },
+}
 const SUPERVISOR = {
   ...NONE,
   has_project_access: true,
-  module_permissions: ['all_project_progress.read'],
+  management_rights: { people: false, all_projects: true, templates: false },
 }
 const EXTERNAL = {
   ...NONE,
   has_project_access: true,
-  is_external_collaborator: true,
 }
 
 describe('canVisit：新帳號看得到的頁面（#489）', () => {
   it.each([
     [ADMIN, '/accounts'],
     [ADMIN, '/accounts/user-1'],
-    [DELEGATE, '/accounts'],
-    [DELEGATE, '/accounts/user-1'],
+    [PEOPLE_MANAGER, '/accounts'],
+    [PEOPLE_MANAGER, '/accounts/user-1'],
     [ADMIN, '/tasks/t1?scope=all'],
     [OFFICE, '/projects'],
     [OFFICE, '/projects/p1/planning?x=1#top'],
@@ -92,6 +91,8 @@ describe('canVisit：新帳號看得到的頁面（#489）', () => {
     [OFFICE, '/accounts'],
     [OFFICE, '/accounts/user-1'],
     [DELEGATE, '/companies'],
+    [DELEGATE, '/accounts'],
+    [DELEGATE, '/accounts/user-1'],
     [DELEGATE, '/roles'],
     [DELEGATE, '/logs'],
     [OFFICE, '/accounts'],
@@ -114,7 +115,8 @@ describe('各身分登入落點（role-tasks.md）', () => {
     ['內業工程師', OFFICE, '/projects'],
     ['現場工程師', FIELD, '/tasks'],
     ['範本管理者', TEMPLATE, '/templates'],
-    ['委派者', DELEGATE, '/accounts'],
+    ['舊帳號委派者', DELEGATE, '/welcome'],
+    ['人員管理者', PEOPLE_MANAGER, '/accounts'],
     ['外部協作', EXTERNAL, '/projects'],
     ['全無權限', NONE, '/welcome'],
   ])('%s → %s', (_label, user, expected) => {
@@ -296,7 +298,11 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   it('同時有範本與人員管理權時先進範本', async () => {
     const peopleAndTemplates = {
       ...TEMPLATE,
-      delegated_modules: ['account.manage'],
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
     }
     await expect(resolveLandingPath(peopleAndTemplates)).resolves.toBe(
       '/templates',
@@ -304,6 +310,6 @@ describe('loginTarget：登入後要去哪（#489）', () => {
   })
 
   it('只有人員管理權時進人員與公司', async () => {
-    await expect(resolveLandingPath(DELEGATE)).resolves.toBe('/accounts')
+    await expect(resolveLandingPath(PEOPLE_MANAGER)).resolves.toBe('/accounts')
   })
 })

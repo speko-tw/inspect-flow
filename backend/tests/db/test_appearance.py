@@ -1,5 +1,6 @@
 """AUT-AC80～82、DOM-AC77：相同案例實跑 SQLite 與 PostgreSQL。"""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +17,7 @@ from app.auth.passwords import hash_password
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db.engine import create_engine_from_settings
 from app.main import create_app
-from app.models import AuditLog, User, UserModulePermission, UserPassword
+from app.models import AuditLog, Project, ProjectMember, User, UserPassword
 from tests.db.conftest import create_root_user_with_company
 
 _CFG = str(Path(__file__).resolve().parents[2] / "alembic.ini")
@@ -48,11 +49,24 @@ def account(engine, account_kind):
         if account_kind == "admin":
             user.is_admin = True
         elif account_kind == "general":
+            # 一般人員 = 至少加入一個專案（固定角色），可瀏覽範本庫。
+            project = Project(
+                project_code="APPEAR515",
+                name="示範專案",
+                client_name="示範業主",
+                site_location="示範工地",
+                created_by=other.id,
+                updated_by=other.id,
+            )
+            db.add(project)
+            db.flush()
             db.add(
-                UserModulePermission(
+                ProjectMember(
+                    project_id=project.id,
                     user_id=user.id,
-                    permission_code="template.use",
-                    source="manual",
+                    role="viewer",
+                    created_by=other.id,
+                    updated_by=other.id,
                 )
             )
         # AUT-AC82：初始修改者與時間刻意不同，漏寫任一欄位都必須使斷言失敗。
@@ -66,6 +80,7 @@ def account(engine, account_kind):
                 updated_by=user.id,
             )
         )
+        db.flush()
         _, token = create_session(db, user)
         ids = (user.id, other.id, token, user.username)
         db.commit()
@@ -89,10 +104,10 @@ def test_self_appearance_persists_across_devices_without_audit(
     profile = client.get("/api/v1/auth/me").json()
     assert profile["is_admin"] == (account_kind == "admin")
     if account_kind == "general":
-        assert "template.use" in profile["module_permissions"]
+        assert profile["project_roles"] == ["viewer"]
         assert profile["can_browse_templates"] is True
     elif account_kind == "no-access":
-        assert profile["module_permissions"] == []
+        assert profile["project_roles"] == []
         assert profile["has_project_access"] is False
         assert profile["can_browse_templates"] is False
     with Session(engine) as db:
@@ -193,7 +208,7 @@ def test_admin_account_patch_ignores_another_users_appearance(
         f"/api/v1/users/{other_id}",
         json={"appearance": "dark"},
     )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert "appearance" not in response.json()
     with Session(engine) as db:
         other = db.get(User, other_id)
@@ -218,6 +233,11 @@ def test_appearance_database_constraint_rejects_raw_updates(
 
 def test_appearance_migration_backfill_and_roundtrip(db_url):
     """附加欄位後舊帳號預設 system，降升版不破壞原外鍵或帳號。"""
+
+    def canonical_foreign_keys(rows):
+        """表重建可能改列舉順序，仍須比較完整外鍵語意及基數。"""
+        return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
+
     cfg = Config(_CFG)
     command.upgrade(cfg, "c489a760d1e3")
     eng = create_engine_from_settings(db_url)
@@ -242,14 +262,19 @@ def test_appearance_migration_backfill_and_roundtrip(db_url):
                     updated_at=now,
                 )
             )
-        foreign_keys = inspect(eng).get_foreign_keys("users")
+        foreign_keys = canonical_foreign_keys(
+            inspect(eng).get_foreign_keys("users")
+        )
         command.upgrade(cfg, "head")
         with Session(eng) as db:
             user = db.get(User, user_id)
             assert user is not None and user.appearance == "system"
             user.appearance = "dark"
             db.commit()
-        assert inspect(eng).get_foreign_keys("users") == foreign_keys
+        assert (
+            canonical_foreign_keys(inspect(eng).get_foreign_keys("users"))
+            == foreign_keys
+        )
         new_users = Table("users", MetaData(), autoload_with=eng)
         fresh_id = uuid4()
         stored_fresh = (

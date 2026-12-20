@@ -14,6 +14,7 @@ from app.models import (
 )
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_results_write import _put, _result_world
+from tests.fixed_roles import set_member_role
 
 
 def _check(world):
@@ -189,10 +190,12 @@ def test_ready_completes_plan_and_preserves_actor_snapshot(
     assert task.completed_at is not None
     assert set(identity) == {
         "name_zh",
+        "name_source",
         "company_name",
         "department",
         "is_external_collaborator",
     }
+    assert identity["name_source"] == "event_time"
     original = actor.name_zh
     actor.name_zh = "改名後"
     db_session.commit()
@@ -865,12 +868,10 @@ def test_excluded_photos_never_satisfy_completion(
     assert _complete(world).status_code == 422
 
 
-def test_precheck_permissions_draft_module_and_external_fallback(
+def test_precheck_permissions_draft_and_revoked_role(
     db_session,
     make_client,
 ):
-    from app.models import UserModulePermission
-
     world = _result_world(db_session, make_client)
     path = (
         f"/api/v1/field/inspection-tasks/{world['task_id']}/completion-check"
@@ -881,25 +882,23 @@ def test_precheck_permissions_draft_module_and_external_fallback(
     db_session.commit()
     assert _check(world).status_code == 404
     task.status = "IN_PROGRESS"
-    permission = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id == world["field_user"].id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 失去專案角色（固定角色，AUT-R19）後預檢與完成都被拒絕。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role=None,
     )
-    db_session.delete(permission)
-    db_session.commit()
-    assert _check(world).status_code == 403
+    # 現場層對沒有 inspect 的人隱藏專案：預檢 404、完成 403。
+    assert _check(world).status_code == 404
     assert _complete(world).status_code == 403
-    db_session.add(
-        UserModulePermission(
-            user_id=world["field_user"].id,
-            permission_code="inspection.use",
-            source="manual",
-        )
+    # 只剩查閱角色也不能完成（沒有 inspect）。
+    set_member_role(
+        db_session,
+        project_id=world["project"].id,
+        user_id=world["field_user"].id,
+        role="viewer",
     )
-    world["field_user"].is_external_collaborator = True
-    db_session.commit()
     assert _complete(world).status_code == 403
 
 
@@ -1163,7 +1162,11 @@ def test_field_detail_exposes_completion_identity_snapshots(
     detail = world["field"].get(path)
     assert detail.status_code == 200, detail.text
     data = detail.json()
-    assert data["completed_by"] == {"name_zh": original_name, "is_me": True}
+    assert data["completed_by"] == {
+        "name_zh": original_name,
+        "is_me": True,
+        "name_source": "event_time",
+    }
     assert data["actual_inspector"] == expected_inspector
     assert data["proxy_entry"] is (mode != "self")
     other = world["field_two"].get(path)
@@ -1171,6 +1174,7 @@ def test_field_detail_exposes_completion_identity_snapshots(
     assert other.json()["completed_by"] == {
         "name_zh": original_name,
         "is_me": False,
+        "name_source": "event_time",
     }
 
 

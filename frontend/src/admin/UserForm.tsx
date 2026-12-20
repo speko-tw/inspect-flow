@@ -36,10 +36,6 @@ export default function UserForm({
   const [location, setLocation] = useState('')
   const [employeeNo, setEmployeeNo] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
-  const [isExternalCollaborator, setIsExternalCollaborator] = useState<
-    boolean | null
-  >(null)
-  const [accountTypeError, setAccountTypeError] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -47,7 +43,6 @@ export default function UserForm({
   const focusedErrorAttempt = useRef(0)
 
   const fieldsDisabled = companyId === ''
-  const accountTypeRef = useRef<HTMLInputElement>(null)
   const dirty = Boolean(
     username ||
     email ||
@@ -57,8 +52,7 @@ export default function UserForm({
     department ||
     location ||
     employeeNo ||
-    isAdmin ||
-    isExternalCollaborator !== null,
+    isAdmin,
   )
 
   useEffect(() => {
@@ -66,7 +60,7 @@ export default function UserForm({
   }, [dirty, onDirtyChange])
 
   useEffect(() => {
-    // 依帳號資料、姓名、帳號類型的表單順序聚焦第一個錯誤欄位。
+    // 依帳號資料與姓名的表單順序聚焦第一個錯誤欄位。
     // 只有再次送出才跳到錯誤欄位，修正其他欄位時保留游標。
     if (!errorAttempt || focusedErrorAttempt.current === errorAttempt) return
     focusedErrorAttempt.current = errorAttempt
@@ -74,13 +68,12 @@ export default function UserForm({
       'user-account-name',
       'user-email',
       'user-name-zh',
-      'user-account-type',
     ].find(
       (id) =>
         document.getElementById(id)?.getAttribute('aria-invalid') === 'true',
     )
     document.getElementById(firstError ?? '')?.focus()
-  }, [errorAttempt, fieldErrors, accountTypeError])
+  }, [errorAttempt, fieldErrors])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,12 +106,7 @@ export default function UserForm({
       nextErrors.nameZh = '中文姓名尚未填寫。請輸入帳號持有人的姓名。'
     }
     setFieldErrors(nextErrors)
-    const nextAccountTypeError =
-      isExternalCollaborator === null
-        ? '帳號類型尚未選擇。請選擇內部帳號或外部協作人員。'
-        : ''
-    setAccountTypeError(nextAccountTypeError)
-    if (Object.keys(nextErrors).length || nextAccountTypeError) {
+    if (Object.keys(nextErrors).length) {
       setErrorAttempt((attempt) => attempt + 1)
       return
     }
@@ -133,7 +121,6 @@ export default function UserForm({
         department: companyId ? department || null : null,
         location: companyId ? location || null : null,
         employee_no: companyId ? employeeNo || null : null,
-        is_external_collaborator: isExternalCollaborator ?? false,
         is_admin: isAdmin,
       })
       setUsername('')
@@ -145,7 +132,6 @@ export default function UserForm({
       setLocation('')
       setEmployeeNo('')
       setIsAdmin(false)
-      setIsExternalCollaborator(null)
       onCreated(user)
     } catch (caught) {
       const message = managementErrorMessage(caught).replace(/[。.!?]+$/, '')
@@ -190,15 +176,6 @@ export default function UserForm({
                   : '中文姓名',
             message,
           })),
-          ...(accountTypeError
-            ? [
-                {
-                  fieldId: 'user-account-type',
-                  fieldLabel: '帳號類型',
-                  message: accountTypeError,
-                },
-              ]
-            : []),
         ]}
         focusRequest={0}
       />
@@ -310,54 +287,6 @@ export default function UserForm({
             </select>
           )}
         </FormField>
-        <fieldset
-          aria-invalid={accountTypeError ? 'true' : undefined}
-          aria-describedby={
-            accountTypeError ? 'user-account-type-error' : undefined
-          }
-          aria-required="true"
-          role="radiogroup"
-          className="form-pattern-group-fields"
-        >
-          <legend>
-            帳號類型 <span className="required-mark" aria-hidden="true" />
-            <span className="visually-hidden">（必填）</span>
-          </legend>
-          <label>
-            <input
-              checked={isExternalCollaborator === false}
-              name="account-type"
-              onChange={() => {
-                setIsExternalCollaborator(false)
-                setAccountTypeError('')
-                setError('')
-              }}
-              ref={accountTypeRef}
-              type="radio"
-              id="user-account-type"
-              aria-invalid={Boolean(accountTypeError)}
-            />
-            內部帳號
-          </label>
-          <label>
-            <input
-              checked={isExternalCollaborator === true}
-              name="account-type"
-              onChange={() => {
-                setIsExternalCollaborator(true)
-                setIsAdmin(false)
-                setAccountTypeError('')
-                setError('')
-              }}
-              type="radio"
-              aria-invalid={Boolean(accountTypeError)}
-            />
-            外部協作人員
-          </label>
-          {accountTypeError && (
-            <small id="user-account-type-error">{accountTypeError}</small>
-          )}
-        </fieldset>
         <FormField
           label="部門"
           description={fieldsDisabled ? NEEDS_COMPANY_HINT : undefined}
@@ -403,7 +332,6 @@ export default function UserForm({
           <input
             checked={isAdmin}
             onChange={(event) => setIsAdmin(event.target.checked)}
-            disabled={isExternalCollaborator === true}
             type="checkbox"
           />
           授予系統管理員身分

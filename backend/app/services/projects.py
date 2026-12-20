@@ -9,18 +9,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.company_roles import DEFAULT_COMPANY_ROLE, is_company_role_registered
-from app.models import CreatorRoleSetting, Project
+from app.models import Project
+from app.project_roles import ProjectRole
 from app.services import UNSET, _Unset
 from app.services.audit import record_audit_event
-from app.services.module_permissions import (
-    InvalidCreatorRoleUserError,
-    query_person_access,
-)
 from app.services.operator import get_current_operator
 from app.services.project_member_counts import (
     count_active_project_members as _count_active_project_members,
 )
-from app.services.project_members import add_project_member
+from app.services.project_members import (
+    IneligibleMemberError,
+    MemberUserNotFoundError,
+    add_project_member,
+)
 
 # DOM-R76：改本公司角色的原因，去除前後空白後 1～256 字元。
 COMPANY_ROLE_REASON_MAX_LENGTH = 256
@@ -50,6 +51,10 @@ class CompanyRoleReasonTooLongError(InvalidProjectFieldError):
     """
 
 
+class InvalidProjectManagerError(ValueError):
+    """DOM-R65：開專案指定的專案經理不存在、已停用或是系統帳號。"""
+
+
 class CompanyRoleReasonRequiredError(ValueError):
     """DOM-R76：改了 ``company_role`` 卻沒給可用的原因。
 
@@ -65,18 +70,18 @@ def create_project(
     name: str,
     client_name: str,
     site_location: str,
+    manager_user_id: uuid.UUID,
     company_role: str | None = DEFAULT_COMPANY_ROLE,
     planned_start_date: date | None = None,
     planned_completion_date: date | None = None,
-    creator_role_user_id: uuid.UUID | None = None,
 ) -> Project:
-    """建立專案並依 DOM-R65 在同一交易指派建立者角色。
+    """建立專案並依 DOM-R65 在同一交易指定一位專案經理。
 
+    ``manager_user_id`` 必填，可以是操作者自己（#1071）；專案、經理的
+    ``ProjectMember`` 與 ``project.created`` 稽核同一交易寫入，要嘛一起
+    成功、要嘛一起回滾。呼叫端須先確認操作者是 Admin 或跨專案管理者。
     ``company_role`` 省略時為承攬施工方（DOM-R76）；帶 ``None`` 或
     未登記的值會被拒絕，未登記時丟 ``InvalidCompanyRoleError``。
-    ``project.created`` 與專案同一交易寫入，兩者要嘛一起成功、要嘛
-    一起回滾（DOM-R65、ALG-R28）。非 Admin 自動成員，Admin 可指定
-    一位符合資格的人選；Admin 本人不自動成為成員。
     """
     _require_registered_role(company_role)
     fields: dict[str, object] = {
@@ -87,14 +92,6 @@ def create_project(
         "company_role": company_role,
     }
     operator = get_current_operator(session)
-    actor_access = query_person_access(session, user_id=operator.id)
-    if actor_access is None:
-        raise InvalidProjectFieldError("Project creator does not exist")
-    is_admin = actor_access.is_admin
-    if creator_role_user_id is not None and not is_admin:
-        raise InvalidCreatorRoleUserError(
-            "Only Admin may select a creator-role user"
-        )
     try:
         project = Project(
             **fields,
@@ -116,31 +113,19 @@ def create_project(
             "project_code": project.project_code,
             "name": project.name,
             "company_role": project.company_role,
+            "manager_user_id": manager_user_id,
         },
         project_id=project.id,
     )
-    member_user_id = creator_role_user_id if is_admin else operator.id
-    if member_user_id is not None:
-        creator_role_id = session.scalar(
-            select(CreatorRoleSetting.role_id).where(
-                CreatorRoleSetting.setting_key == "creator_role"
-            )
+    try:
+        add_project_member(
+            session,
+            project_id=project.id,
+            user_id=manager_user_id,
+            role=ProjectRole.MANAGER.value,
         )
-        if creator_role_id is None:
-            raise InvalidProjectFieldError(
-                "Creator role setting has not been initialized"
-            )
-        try:
-            add_project_member(
-                session,
-                project_id=project.id,
-                user_id=member_user_id,
-                role_ids=[creator_role_id],
-                allow_self_assignment=not is_admin,
-                require_creator_user=is_admin,
-            )
-        except InvalidCreatorRoleUserError:
-            raise
+    except (IneligibleMemberError, MemberUserNotFoundError) as exc:
+        raise InvalidProjectManagerError(str(exc)) from exc
     return project
 
 
@@ -296,6 +281,7 @@ __all__ = [
     "CompanyRoleReasonTooLongError",
     "InvalidCompanyRoleError",
     "InvalidProjectFieldError",
+    "InvalidProjectManagerError",
     "ProjectUnchangedError",
     "count_active_project_members",
     "create_project",

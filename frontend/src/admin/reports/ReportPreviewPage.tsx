@@ -1,3 +1,4 @@
+import { Notice } from '../../ui/Notice'
 import {
   useEffect,
   useMemo,
@@ -78,8 +79,19 @@ export default function ReportPreviewPage({
   } | null>(null)
   const [requestVersion, setRequestVersion] = useState(0)
   const [selectionNotice, setSelectionNotice] = useState('')
+  const [selectionAttempt, setSelectionAttempt] = useState(0)
   const [levelNotice, setLevelNotice] = useState('')
+  const [levelAttempt, setAttempt] = useState(0)
+
+  // 同文的新操作仍需依 UDS-R18 揭露。
+  function showLevelNotice(message: string) {
+    setAttempt((value) => value + 1)
+    setLevelNotice(message)
+  }
   const [photo, setPhoto] = useState<ReportPreviewPhoto | null>(null)
+  const [excludedCaptionIds, setExcludedCaptionIds] = useState<Set<string>>(
+    new Set(),
+  )
   const photoTriggerRef = useRef<HTMLButtonElement>(null)
   const dateErrorRef = useRef<HTMLParagraphElement>(null)
   const sourceErrorRef = useRef<HTMLParagraphElement>(null)
@@ -102,6 +114,7 @@ export default function ReportPreviewPage({
         if (!active) return
         setSourceError(null)
         setItems(result.items.map((item) => ({ ...item, selected: false })))
+        setExcludedCaptionIds(new Set())
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
         }
@@ -163,13 +176,15 @@ export default function ReportPreviewPage({
     setDateError(null)
     if (JSON.stringify(filters) === JSON.stringify(draft)) return
     focusSourceError.current = true
+    setSelectionAttempt((attempt) => attempt + 1)
     setSelectionNotice(
       items.some((item) => item.selected) ? '已清除已勾選項目。' : '',
     )
-    setLevelNotice('')
+    showLevelNotice('')
     setLoading(true)
     setSourceError(null)
     setItems([])
+    setExcludedCaptionIds(new Set())
     setExpanded([])
     setFilters({ ...draft })
     setRequestVersion((version) => version + 1)
@@ -182,6 +197,7 @@ export default function ReportPreviewPage({
     setDateError(null)
     setSourceError(null)
     setItems([])
+    setExcludedCaptionIds(new Set())
     setExpanded([])
   }
 
@@ -200,10 +216,10 @@ export default function ReportPreviewPage({
       selectedLevels.size > 0 &&
       !selectedLevels.has(target.inspection_level)
     ) {
-      setLevelNotice('不同檢查層級不可混合，請另建報告。')
+      showLevelNotice('不同檢查層級不可混合，請另建報告。')
       return
     }
-    setLevelNotice('')
+    showLevelNotice('')
     setItems((current) =>
       current.map((item) =>
         item.id === id ? { ...item, selected: checked } : item,
@@ -211,15 +227,25 @@ export default function ReportPreviewPage({
     )
   }
 
+  /** 取消時只排除註記，保留照片本身供報告使用。 */
+  function toggleCaption(photoId: string, checked: boolean) {
+    setExcludedCaptionIds((current) => {
+      const next = new Set(current)
+      if (checked) next.delete(photoId)
+      else next.add(photoId)
+      return next
+    })
+  }
+
   function toggleAll() {
     if (!canSelectAll) {
-      setLevelNotice(
+      showLevelNotice(
         '目前結果含多種檢查層級；請逐項選取同一層級，其他層級需另建報告。',
       )
       return
     }
     const next = !allSelected
-    setLevelNotice('')
+    showLevelNotice('')
     setItems((current) =>
       current.map((item) =>
         item.eligible ? { ...item, selected: next } : item,
@@ -309,23 +335,45 @@ export default function ReportPreviewPage({
         </label>
         <label>
           完成日期（起）
-          <input
-            type="date"
-            value={draft.completed_from ?? ''}
-            onChange={(event) =>
-              changeFilter('completed_from', event.target.value)
-            }
-          />
+          <span
+            className="report-preview-date"
+            data-empty={!draft.completed_from}
+          >
+            <input
+              aria-label="完成日期（起）"
+              aria-describedby="completed_from-help"
+              type="date"
+              value={draft.completed_from ?? ''}
+              onChange={(event) =>
+                changeFilter('completed_from', event.target.value)
+              }
+            />
+            {!draft.completed_from && <span aria-hidden="true">不限</span>}
+          </span>
+          <span className="report-preview-sr-only" id="completed_from-help">
+            留空表示不限日期，選擇日期後再套用篩選。
+          </span>
         </label>
         <label>
           完成日期（迄）
-          <input
-            type="date"
-            value={draft.completed_to ?? ''}
-            onChange={(event) =>
-              changeFilter('completed_to', event.target.value)
-            }
-          />
+          <span
+            className="report-preview-date"
+            data-empty={!draft.completed_to}
+          >
+            <input
+              aria-label="完成日期（迄）"
+              aria-describedby="completed_to-help"
+              type="date"
+              value={draft.completed_to ?? ''}
+              onChange={(event) =>
+                changeFilter('completed_to', event.target.value)
+              }
+            />
+            {!draft.completed_to && <span aria-hidden="true">不限</span>}
+          </span>
+          <span className="report-preview-sr-only" id="completed_to-help">
+            留空表示不限日期，選擇日期後再套用篩選。
+          </span>
         </label>
         <label>
           查核計畫
@@ -343,7 +391,7 @@ export default function ReportPreviewPage({
         </label>
         <button type="submit">套用篩選</button>
         <p className="report-preview-filter-note">
-          日期以 UTC 日曆日含起訖日；變更篩選會清除已勾選項目。
+          日期以 Asia/Taipei 日曆日含起訖日；變更篩選會清除已勾選項目。
         </p>
         {dateError && (
           <p
@@ -382,14 +430,22 @@ export default function ReportPreviewPage({
             變更篩選會清除已勾選項目。
           </p>
           {selectionNotice && (
-            <p className="notice notice-info" role="status">
+            <Notice
+              variant="info"
+              requestKey={selectionAttempt}
+              className="notice notice-info"
+            >
               {selectionNotice}
-            </p>
+            </Notice>
           )}
           {levelNotice && (
-            <p className="notice notice-warning" role="alert">
+            <Notice
+              variant="error"
+              requestKey={levelAttempt}
+              className="notice notice-warning"
+            >
               {levelNotice}
-            </p>
+            </Notice>
           )}
           {loading && (
             <p className="notice notice-info" role="status">
@@ -415,25 +471,32 @@ export default function ReportPreviewPage({
             </p>
           )}
           <ul>
-            {items.map((item) => (
-              <ReportItem
-                expanded={expanded.includes(item.id)}
-                item={item}
-                key={item.id}
-                onPhoto={(selectedPhoto, trigger) => {
-                  photoTriggerRef.current = trigger
-                  setPhoto(selectedPhoto)
-                }}
-                onToggle={() =>
-                  setExpanded((current) =>
-                    current.includes(item.id)
-                      ? current.filter((id) => id !== item.id)
-                      : [...current, item.id],
-                  )
-                }
-                onSelect={(checked) => toggleItem(item.id, checked)}
-              />
-            ))}
+            {[...items]
+              .sort(
+                (left, right) =>
+                  Number(right.eligible) - Number(left.eligible),
+              )
+              .map((item) => (
+                <ReportItem
+                  expanded={expanded.includes(item.id)}
+                  item={item}
+                  excludedCaptionIds={excludedCaptionIds}
+                  key={item.id}
+                  onPhoto={(selectedPhoto, trigger) => {
+                    photoTriggerRef.current = trigger
+                    setPhoto(selectedPhoto)
+                  }}
+                  onToggle={() =>
+                    setExpanded((current) =>
+                      current.includes(item.id)
+                        ? current.filter((id) => id !== item.id)
+                        : [...current, item.id],
+                    )
+                  }
+                  onSelect={(checked) => toggleItem(item.id, checked)}
+                  onCaptionChange={toggleCaption}
+                />
+              ))}
           </ul>
         </section>
         <aside aria-label="目前選取摘要" className="report-preview-summary">
@@ -453,7 +516,10 @@ export default function ReportPreviewPage({
           className="report-preview-generate"
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
-            void generation.generate(items.filter((item) => item.selected))
+            void generation.generate(
+              items.filter((item) => item.selected),
+              excludedCaptionIds,
+            )
           }
           type="button"
         >
@@ -493,15 +559,19 @@ function SummaryValue({ label, value }: { label: string; value: number }) {
 
 function ReportItem({
   expanded,
+  excludedCaptionIds,
   item,
   onPhoto,
   onSelect,
+  onCaptionChange,
   onToggle,
 }: {
   expanded: boolean
+  excludedCaptionIds: ReadonlySet<string>
   item: SelectableItem
   onPhoto: (photo: ReportPreviewPhoto, trigger: HTMLButtonElement) => void
   onSelect: (checked: boolean) => void
+  onCaptionChange: (photoId: string, checked: boolean) => void
   onToggle: () => void
 }) {
   const excludedCount = item.photos.filter(
@@ -565,27 +635,45 @@ function ReportItem({
             ))}
           </ol>
           <div aria-label="查核照片" className="report-preview-photos">
-            {orderedPhotos(item.photos, item.points).map((entry) => (
-              <figure key={entry.id}>
-                <button
-                  onClick={(event) => onPhoto(entry, event.currentTarget)}
-                  type="button"
-                >
-                  <ProtectedThumbnail photo={entry} />
-                  <span>看原比例</span>
-                </button>
-                <figcaption>
-                  {entry.overview
-                    ? '總覽照片'
-                    : pointLabels(entry.point_ids, item.points)}
-                  {!isReportPhoto(item, entry) && (
-                    <small className="report-preview-photo-excluded">
-                      {EXCLUDED_PHOTO_REASON}
-                    </small>
-                  )}
-                </figcaption>
-              </figure>
-            ))}
+            {orderedPhotos(item.photos, item.points).map(
+              (entry, photoIndex) => (
+                <figure key={entry.id}>
+                  <button
+                    onClick={(event) => onPhoto(entry, event.currentTarget)}
+                    type="button"
+                  >
+                    <ProtectedThumbnail photo={entry} />
+                    <span>看原比例</span>
+                  </button>
+                  <figcaption>
+                    {entry.overview
+                      ? '總覽照片'
+                      : pointLabels(entry.point_ids, item.points)}
+                    {!isReportPhoto(item, entry) && (
+                      <small className="report-preview-photo-excluded">
+                        {EXCLUDED_PHOTO_REASON}
+                      </small>
+                    )}
+                    {isReportPhoto(item, entry) && entry.caption && (
+                      <>
+                        <p>{entry.caption}</p>
+                        <label>
+                          <input
+                            aria-label={`收錄${item.title}第 ${photoIndex + 1} 張照片註記`}
+                            checked={!excludedCaptionIds.has(entry.id)}
+                            onChange={(event) =>
+                              onCaptionChange(entry.id, event.target.checked)
+                            }
+                            type="checkbox"
+                          />
+                          收錄照片註記
+                        </label>
+                      </>
+                    )}
+                  </figcaption>
+                </figure>
+              ),
+            )}
           </div>
         </div>
       )}

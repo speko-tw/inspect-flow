@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-import { canAccessRoute, routeForPath, ROUTES } from './routes'
+import {
+  canAccessRoute,
+  canManagePeople,
+  routeForPath,
+  ROUTES,
+} from './routes'
 import { canVisit } from './auth/landing'
 
 type RouteRegistrations = {
@@ -166,24 +171,51 @@ describe('product route metadata', () => {
     is_admin: false,
     can_inspect_tasks: false,
     can_create_project: false,
-    can_manage_project_planning_or_members: false,
+    project_roles: [],
     has_project_access: false,
-    delegated_modules: [],
-    module_permissions: [],
   }
 
-  it('reserves account creation for admins before matching person IDs', () => {
+  it('reserves account creation for Admin and P2 people managers', () => {
     expect(routeForPath('/accounts/new')).toBe(ROUTES.adminAccountNew)
     expect(canAccessRoute(noAccess, ROUTES.adminAccountNew)).toBe(false)
-    expect(
-      canAccessRoute(
-        { ...noAccess, delegated_modules: ['project'] },
-        ROUTES.adminAccountNew,
-      ),
-    ).toBe(false)
+    const legacyDelegate = {
+      ...noAccess,
+    }
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminPeople)).toBe(false)
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminCompanies)).toBe(false)
+    expect(canAccessRoute(legacyDelegate, ROUTES.adminAccountNew)).toBe(false)
     expect(
       canAccessRoute({ ...noAccess, is_admin: true }, ROUTES.adminAccountNew),
     ).toBe(true)
+    const manager = {
+      ...noAccess,
+      management_rights: {
+        people: true,
+        all_projects: false,
+        templates: false,
+      },
+    }
+    for (const route of [
+      ROUTES.adminIndex,
+      ROUTES.adminPeople,
+      ROUTES.adminAccountNew,
+      ROUTES.adminCompanies,
+      ROUTES.adminCompanyNew,
+      ROUTES.adminCompanyDetail,
+    ]) {
+      expect(canAccessRoute(manager, route)).toBe(true)
+    }
+    expect(canManagePeople(manager)).toBe(true)
+    expect(
+      canManagePeople({
+        ...noAccess,
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: true,
+        },
+      }),
+    ).toBe(false)
   })
 
   it('SUP-R01：支援頁、手冊與 Q&A 都登記為公開', () => {
@@ -269,11 +301,6 @@ describe('product route metadata', () => {
       [ROUTES.adminCompanies, '/companies'],
       [ROUTES.adminCompanyNew, '/companies/new'],
       [ROUTES.adminCompanyDetail, '/companies/c1'],
-      [ROUTES.adminRoleNew, '/roles/new'],
-      [ROUTES.adminRoleDetail, '/roles/r1'],
-      [ROUTES.adminRoleEdit, '/roles/r1/edit'],
-
-      [ROUTES.adminRoles, '/roles'],
       [ROUTES.adminAuditLogs, '/logs'],
       [ROUTES.adminProjects, '/projects'],
       [ROUTES.projectListManage, '/projects/manage'],
@@ -316,18 +343,20 @@ describe('product route metadata', () => {
   })
 
   it('uses the route permission value for access decisions', () => {
-    const delegate = { ...noAccess, delegated_modules: ['account.manage'] }
-    const rolesRoute = routeForPath('/roles')
+    const delegate = { ...noAccess }
+    const peopleRoute = routeForPath('/companies')
 
-    expect(rolesRoute).toBe(ROUTES.adminRoles)
-    expect(canAccessRoute(delegate, rolesRoute!)).toBe(false)
+    expect(peopleRoute).toBe(ROUTES.adminCompanies)
+    expect(canAccessRoute(delegate, peopleRoute!)).toBe(false)
     expect(
       canAccessRoute(delegate, {
-        ...rolesRoute!,
+        ...peopleRoute!,
         permission: 'authenticated',
       }),
     ).toBe(true)
-    expect(canVisit(delegate, '/roles')).toBe(false)
+    expect(canVisit(delegate, '/companies')).toBe(false)
+    // 專案角色頁已移除：舊網址是找不到的路由（#1075）。
+    expect(routeForPath('/roles')).toBeUndefined()
   })
 
   it('管理清單沿用專案列表權限且靜態路由優先於專案識別碼', () => {

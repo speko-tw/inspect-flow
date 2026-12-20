@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 
+import app.services.reference_tracking  # noqa: F401
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
 from app.api.origin_checks import OriginChecksMiddleware
@@ -36,9 +37,9 @@ from app.api.v1.project_inspection_items import (
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
 from app.api.v1.report_preview import router as report_preview_router
+from app.api.v1.report_records import router as report_records_router
 from app.api.v1.result_corrections import router as result_corrections_router
 from app.api.v1.result_follow_ups import router as result_follow_ups_router
-from app.api.v1.roles import router as roles_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.template_library import (
     category_router,
@@ -49,12 +50,15 @@ from app.api.v1.template_suggestions import (
     router as template_suggestions_router,
 )
 from app.api.v1.users import (
-    admin_router as admin_users_router,
+    access_router,
+    management_rights_router,
+    participating_projects_router,
 )
 from app.api.v1.users import (
-    module_delegate_router,
-    module_permission_router,
-    participating_projects_router,
+    admin_lifecycle_router as admin_user_lifecycle_router,
+)
+from app.api.v1.users import (
+    admin_router as admin_users_router,
 )
 from app.api.v1.users import (
     router as users_router,
@@ -117,6 +121,7 @@ def create_app() -> FastAPI:
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(report_generation_router, prefix="/api/v1")
+    app.include_router(report_records_router, prefix="/api/v1")
     app.include_router(project_company_roles_router, prefix="/api/v1")
     app.include_router(project_inspection_items_router, prefix="/api/v1")
     app.include_router(inspection_planning_router, prefix="/api/v1")
@@ -128,13 +133,13 @@ def create_app() -> FastAPI:
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(evidence_office_router, prefix="/api/v1")
     app.include_router(evidence_read_router, prefix="/api/v1")
-    app.include_router(roles_router, prefix="/api/v1")
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
+    app.include_router(admin_user_lifecycle_router, prefix="/api/v1")
+    app.include_router(management_rights_router, prefix="/api/v1")
     app.include_router(participating_projects_router, prefix="/api/v1")
     app.include_router(admin_users_router, prefix="/api/v1")
-    app.include_router(module_delegate_router, prefix="/api/v1")
-    app.include_router(module_permission_router, prefix="/api/v1")
+    app.include_router(access_router, prefix="/api/v1")
     app.include_router(companies_router, prefix="/api/v1")
     app.include_router(company_vendor_router, prefix="/api/v1")
     app.include_router(category_router, prefix="/api/v1")

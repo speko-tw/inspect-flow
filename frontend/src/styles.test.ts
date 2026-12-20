@@ -318,9 +318,6 @@ describe('page-level rules that must not flatten the primary button', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
   it('keeps 44px page rules off the 48px primary button', () => {
-    expect(read('src/styles/g7-shell.css')).toContain(
-      '.roles-page-tools > button:not(.btn-primary)',
-    )
     expect(read('src/admin/projects/ProjectMembers.css')).toContain(
       '.member-add-form button:not(.btn-primary)',
     )
@@ -398,23 +395,12 @@ describe('second design review layout rules', () => {
   const read = (file: string) => readFileSync(file, 'utf8')
 
   it('centres rows that mix 44px and 48px buttons', () => {
-    expect(
-      declarationsOf('.roles-page-tools', read('src/styles/g7-shell.css'))[
-        'align-items'
-      ],
-    ).toBe('center')
     expect(declarationsOf('.card-actions')['align-items']).toBe('center')
     expect(declarationsOf('.named-row-actions')['align-items']).toBe('center')
     expect(
       declarationsOf(
         '.member-actions',
         read('src/admin/projects/ProjectMembers.css'),
-      )['align-items'],
-    ).toBe('center')
-    expect(
-      declarationsOf(
-        '.wizard-actions',
-        read('src/admin/module-permissions/ModulePermissionsPage.css'),
       )['align-items'],
     ).toBe('center')
   })
@@ -436,11 +422,18 @@ describe('second design review layout rules', () => {
     expect(declarationsOf('.project-title-name').display).toBe('inline-block')
   })
 
-  it('lets the self-batch hint span the whole account card', () => {
-    expect(css).toContain(
-      '.users-table-scroll .users-account-table tbody td > .field-hint {',
+  it('removes the margin of the name-cell hint without touching global p', () => {
+    expect(
+      declarationsOf('.users-account-table tbody th > .field-hint'),
+    ).toMatchObject({
+      margin: '0',
+    })
+  })
+
+  it('keeps the account selection column narrow on wide screens', () => {
+    expect(css).toMatch(
+      /@media \(min-width: 601px\) \{\s+\.users-account-table thead th:first-child,\s+\.users-account-table tbody td:first-child \{\s+width: 3\.75rem;/,
     )
-    expect(css).toMatch(/td > \.field-hint \{\s+grid-column: 1 \/ -1;/)
   })
 })
 
@@ -811,12 +804,6 @@ describe('named row rules', () => {
     const declarations = declarationsOf('.named-row')
     expect(declarations['border-bottom']).toMatch(/^1px solid/)
     expect(declarations['justify-content']).toBe('space-between')
-  })
-
-  it('keeps role names on one line while permissions wrap', () => {
-    expect(declarationsOf('.roles-table tbody th')['white-space']).toBe(
-      'nowrap',
-    )
   })
 })
 

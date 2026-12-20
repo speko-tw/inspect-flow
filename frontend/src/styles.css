@@ -900,6 +900,20 @@ table {
   text-decoration: underline;
 }
 
+/* 姓名欄的補充說明（例如自己的帳號不能批次停用）不加外距。 */
+.users-account-table tbody th > .field-hint {
+  margin: 0;
+}
+
+/* 選取欄只放一個勾選框，固定窄寬；其餘欄分配剩下的寬度。 */
+@media (min-width: 601px) {
+  .users-account-table thead th:first-child,
+  .users-account-table tbody td:first-child {
+    width: 3.75rem;
+    padding-inline: var(--space-2);
+  }
+}
+
 @media (max-width: 600px) {
   .users-table-scroll:has(.users-account-table) {
     overflow: visible;
@@ -938,12 +952,6 @@ table {
     gap: var(--space-2);
     padding-inline: 0;
     border: 0;
-  }
-
-  /* 「不能批次停用自己的帳號」說明跨整張卡寬，不擠在右欄窄窄的一條。 */
-  .users-table-scroll .users-account-table tbody td > .field-hint {
-    grid-column: 1 / -1;
-    margin: 0;
   }
 
   /* 卡片列是兩欄 grid，badge 是 grid 項目會被拉滿整欄；貼合內容靠左。 */
@@ -1091,17 +1099,6 @@ td .btn {
 .named-row > .confirm-box {
   flex: 1 1 100%;
   margin: 0;
-}
-
-/* ---- 角色管理表：名稱欄不折行，長的權限清單在自己那欄折行（#526） ---- */
-
-.roles-table tbody th {
-  width: 1%;
-  white-space: nowrap;
-}
-
-.roles-table td button {
-  white-space: nowrap;
 }
 
 /* ---- 訊息 ----
@@ -2758,6 +2755,8 @@ textarea[aria-invalid='true'] {
 
 /* B1：Button 與舊 btn-* 都使用這一套四層外觀與 pressed token。 */
 .btn-text {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
   border-color: transparent;
   background: transparent;
   color: var(--color-link);
@@ -2812,4 +2811,49 @@ textarea[aria-invalid='true'] {
   justify-content: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* UDS-R34：範本內少量單選沿用選項按鈕外觀，保留原生 radio 鍵盤語意。 */
+.tpl-option-buttons .tpl-radio-option {
+  position: relative;
+  min-height: 44px;
+  min-width: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.tpl-option-buttons .tpl-radio-option input[type='radio'] {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.tpl-option-buttons .tpl-radio-option:has(input:checked) {
+  border-color: var(--color-action-primary);
+  font-weight: 700;
+}
+.tpl-option-buttons .tpl-radio-option:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.tpl-option-buttons .tpl-radio-option:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.tpl-option-mark {
+  visibility: hidden;
+  font-weight: 700;
+}
+.tpl-option-buttons input:checked ~ .tpl-option-mark {
+  visibility: visible;
+}
+@media (max-width: 40rem) {
+  .tpl-option-buttons .tpl-radio-option {
+    min-height: 48px;
+  }
 }

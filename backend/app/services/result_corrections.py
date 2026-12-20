@@ -59,7 +59,7 @@ from app.storage import LocalStorage, get_storage_settings
 
 
 def authorize_correction(db: Session, task_id: UUID, user: User):
-    """CMV-R16：兩層權限及專案成員；#550 前外部寫入不開放。"""
+    """CMV-R16：固定角色（查核人員以上）及專案成員。"""
     task = db.get(InspectionTask, task_id)
     if task is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
@@ -68,9 +68,7 @@ def authorize_correction(db: Session, task_id: UUID, user: User):
     )
     if not access.is_admin and not (
         access.is_active
-        and not user.is_external_collaborator
         and task.project_id in access.project_memberships
-        and "inspection.use" in access.module_permissions
         and "inspection_task.correct" in access.project_permissions
     ):
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
@@ -383,8 +381,8 @@ def correct_caption(db, task_id, photo_id, user, raw):
 
 
 def read_corrections(db, task_id, user, *, cursor, limit):
-    """CMV-R16：讀取只需結果讀取權，快照不再查詢使用者關聯。"""
-    task = authorize_results(db, task_id, user)
+    """CMV-R16：更正歷史限專案查核人員以上，快照不再查詢使用者關聯。"""
+    task = authorize_results(db, task_id, user, history=True)
     return page(
         db,
         TaskCorrection,
@@ -516,6 +514,7 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         )
     )
     assert project is not None and snapshot is not None
+    replacement_uploaded_at = utc_now()
     source = build_label_source(
         source_kind="correction",
         project_name=project.name,
@@ -523,7 +522,8 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
         uploader_name=uploader_label_name(user),
-        uploaded_at=utc_now(),
+        uploaded_at=replacement_uploaded_at,
+        captured_at=raw["captured_at"],
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。
     layer = deepcopy(photo.label_layer)

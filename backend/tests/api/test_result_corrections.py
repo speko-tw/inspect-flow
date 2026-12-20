@@ -20,11 +20,7 @@ from app.models import (
     InspectionResult,
     InspectionTask,
     ResultMeasurement,
-    Role,
-    RolePermission,
     TaskCorrection,
-    User,
-    UserModulePermission,
 )
 from app.services import result_corrections as service
 from app.services.evidence_office import register_report_reference_checker
@@ -36,6 +32,7 @@ from tests.api.test_results_write import (
     _put,
     _result_world,
 )
+from tests.fixed_roles import set_member_role
 
 
 def _world(db, make_client, monkeypatch, tmp_path, *, complete=True):
@@ -43,26 +40,6 @@ def _world(db, make_client, monkeypatch, tmp_path, *, complete=True):
     tmp_path = tmp_path / "photos"
     w = _result_world(db, make_client)
     monkeypatch.setenv("INSPECTFLOW_EVIDENCE_STORAGE_ROOT", str(tmp_path))
-    role = db.scalar(select(Role).where(Role.name == "API field inspector"))
-    if role is None:
-        role = db.scalar(
-            select(Role)
-            .where(
-                Role.permission_codes.any(
-                    RolePermission.code == "inspection_task.inspect"
-                )
-            )
-            .order_by(Role.created_at, Role.id)
-        )
-    assert role is not None
-    role.permission_codes.append(
-        RolePermission(code="inspection_task.correct")
-    )
-    reader = db.scalar(select(Role).where(Role.name == "API planning reader"))
-    reader.permission_codes.append(
-        RolePermission(code="inspection_result.read")
-    )
-    db.commit()
     fields = _measurement_fields(db, w)
     for i, point in enumerate(w["points"]):
         body: dict = {"outcome": "PASS", "comment": "原註解"}
@@ -374,7 +351,7 @@ def test_proxied_member_removed_is_not_original_until_added_again(
     tmp_path,
 ):
     """CMV-R11：移出期間不是原檢查人；同一人重新加入（換新成員鍵）判回本人。"""
-    from app.models import ProjectMember, ProjectMemberRole
+    from app.models import ProjectMember
 
     w = _world(db_session, make_client, monkeypatch, tmp_path, complete=False)
     proxied = w["field_user_two"]
@@ -391,7 +368,7 @@ def test_proxied_member_removed_is_not_original_until_added_again(
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     assert task.actual_inspector_user_id == proxied.id
     member = db_session.get(ProjectMember, UUID(old_id))
-    role_ids = [a.role_id for a in member.role_assignments]
+    old_role = member.role
     admin_id = w["admin_user"].id
     db_session.delete(member)
     db_session.commit()
@@ -406,7 +383,7 @@ def test_proxied_member_removed_is_not_original_until_added_again(
             user_id=proxied.id,
             created_by=admin_id,
             updated_by=admin_id,
-            role_assignments=[ProjectMemberRole(role_id=r) for r in role_ids],
+            role=old_role,
         )
     )
     db_session.commit()
@@ -524,16 +501,16 @@ def test_access_status_and_history_permission_matrix(
             ).status_code
             == 403
         )
-    assert w["reader"].get(read_url).status_code == 200
+    # 更正歷史限專案查核人員以上（inspection_result.read_history）。
+    assert w["reader"].get(read_url).status_code == 403
     assert w["outsider"].get(read_url).status_code == 403
-    # U4 使用只有更正權的內業角色，不依靠 Admin 放行。
-    role = db_session.scalar(
-        select(Role).where(Role.name == "API planning reader")
+    # U4 使用具更正權的固定角色（查核人員），不依靠 Admin 放行。
+    set_member_role(
+        db_session,
+        project_id=w["project"].id,
+        user_id=w["reader_user"].id,
+        role="inspector",
     )
-    role.permission_codes.append(
-        RolePermission(code="inspection_task.correct")
-    )
-    db_session.commit()
     response = w["reader"].patch(
         _path(w),
         json={
@@ -565,19 +542,13 @@ def test_access_status_and_history_permission_matrix(
         .status_code
         == 200
     )
-    # 模組開關與外部身分皆不能繞過兩層授權。
-    module = db_session.scalar(
-        select(UserModulePermission).where(
-            UserModulePermission.user_id
-            == db_session.scalar(
-                select(User.id).where(User.employee_no == "PLAN-API-READER")
-            ),
-            UserModulePermission.permission_code == "inspection.use",
-        )
+    # 失去專案角色後立即不能更正。
+    set_member_role(
+        db_session,
+        project_id=w["project"].id,
+        user_id=w["reader_user"].id,
+        role=None,
     )
-    assert module is not None
-    db_session.delete(module)
-    db_session.commit()
     assert (
         w["reader"]
         .patch(
@@ -1078,6 +1049,64 @@ def test_replacement_capture_flag_uses_current_field_upload_time(
     )
 
 
+@pytest.mark.parametrize(
+    ("replacement_capture", "expected_title", "expected_value"),
+    [
+        (
+            "2026-12-16T23:30:00Z",
+            "拍攝時間",
+            "2026/12/17 07:30",
+        ),
+        ("", "上傳時間", "2026/12/17 09:00"),
+    ],
+)
+def test_replacement_office_labels_use_new_photo_times(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+    replacement_capture,
+    expected_title,
+    expected_value,
+):
+    """FEV-R22：替換 OFFICE 標示只用本次原圖的 capture/upload 時間。"""
+    from datetime import UTC, datetime
+
+    from app.services.evidence_images import _resolved_fields
+
+    replacement_uploaded_at = datetime(2026, 12, 17, 1, tzinfo=UTC)
+    old_captured_at = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    assert photo is not None
+    photo.captured_at = old_captured_at
+    photo.label_source = {
+        **photo.label_source,
+        "captured_at": old_captured_at.isoformat().replace("+00:00", "Z"),
+        "uploaded_at": "2026-12-14T09:00:00Z",
+    }
+    db_session.commit()
+    monkeypatch.setattr(service, "utc_now", lambda: replacement_uploaded_at)
+
+    response = _replacement(
+        w,
+        capture_source="library",
+        captured_at=replacement_capture,
+    )
+
+    assert response.status_code == 200, response.text
+    labels = response.json()["labels"]
+    assert labels["captured_at"] == (replacement_capture or None)
+    assert labels["uploaded_at"] == "2026-12-17T01:00:00Z"
+    photo = db_session.get(Evidence, photo.id)
+    assert photo is not None
+    resolved = _resolved_fields(
+        photo.label_source, photo.label_layer, "Asia/Taipei"
+    )
+    assert resolved[-1] == (expected_title, expected_value)
+    assert resolved[-1][1] != "2026/12/14 16:00"
+
+
 @pytest.mark.parametrize("reason", ["deleted", "voided"])
 def test_correction_photo_lock_keeps_fev_reason(
     db_session,
@@ -1150,14 +1179,13 @@ def test_replacement_replay_before_mutable_checks_after_authorization(
     conflict = _replacement(w, key=key, caption="原註記", reason="不同原因")
     assert conflict.status_code == 409, conflict.text
     assert conflict.json()["error"]["code"] == "evidence.idempotency_conflict"
-    role = db_session.scalar(
-        select(Role).where(Role.name == "API field inspector")
+    # 降為查閱人員：失去更正權後同一個 key 的重放也不可再執行。
+    set_member_role(
+        db_session,
+        project_id=w["project"].id,
+        user_id=w["field_user"].id,
+        role="viewer",
     )
-    permission = next(
-        p for p in role.permission_codes if p.code == "inspection_task.correct"
-    )
-    role.permission_codes.remove(permission)
-    db_session.commit()
     denied = _replacement(w, key=key, caption="原註記")
     assert denied.status_code == 403, denied.text
     assert denied.json()["error"]["code"] == "permission.denied"
@@ -1196,13 +1224,22 @@ def test_photo_correction_access_and_state_matrix(
         denied = request(client)
         assert denied.status_code == 403, denied.text
         assert denied.json()["error"]["code"] == "permission.denied"
-    w["field_user"].is_external_collaborator = True
-    db_session.commit()
+    # 降為查閱人員（沒有 inspection_task.correct）就不能更正。
+    set_member_role(
+        db_session,
+        project_id=w["project"].id,
+        user_id=w["field_user"].id,
+        role="viewer",
+    )
     denied = request(w["field"])
     assert denied.status_code == 403, denied.text
     assert denied.json()["error"]["code"] == "permission.denied"
-    w["field_user"].is_external_collaborator = False
-    db_session.commit()
+    set_member_role(
+        db_session,
+        project_id=w["project"].id,
+        user_id=w["field_user"].id,
+        role="inspector",
+    )
     task = db_session.get(InspectionTask, UUID(w["task_id"]))
     for state in ("IN_PROGRESS", "CANCELLED"):
         task.status = state

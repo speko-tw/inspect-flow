@@ -10,7 +10,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import OperationalError
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
@@ -25,17 +25,12 @@ from app.models import (
     ProjectInspectionPoint,
     ProjectMeasurementField,
     ProjectMember,
-    ProjectMemberRole,
     ProjectNumericStandard,
     ProjectTextStandard,
-    Role,
-    RolePermission,
     TemplateSuggestion,
     TemplateSuggestionReview,
     TemplateSuggestionRevision,
     TemplateSuggestionTransition,
-    UserModuleDelegation,
-    UserModulePermission,
 )
 from app.services import template_suggestions as service
 from tests.db.conftest import create_root_user_with_company
@@ -91,53 +86,24 @@ def world(db_session, make_client):
     )
     db_session.add_all([project, other_project])
     db_session.flush()
-    roles = {}
-    for name, code in (
-        ("edit", "project_inspection_item.edit"),
-        ("field", "inspection_task.inspect"),
-        ("read", "project.read"),
-    ):
-        role = Role(name=f"SUG803-{name}", **audit)
-        role.permission_codes.append(RolePermission(code=code))
-        db_session.add(role)
-        db_session.flush()
-        roles[name] = role
-    for name, role_name in (
-        ("editor", "edit"),
-        ("peer", "edit"),
-        ("field", "field"),
-        ("reader", "read"),
+    # 提議限專案工程師以上（template.apply）；審查靠範本管理權，
+    # 範本管理權不讀專案內容（DOM-R60）。
+    for name, role in (
+        ("editor", "engineer"),
+        ("peer", "engineer"),
+        ("field", "inspector"),
+        ("reader", "viewer"),
         ("member", None),
     ):
-        member = ProjectMember(
-            project_id=project.id, user_id=users[name].id, **audit
-        )
-        if role_name:
-            member.role_assignments.append(
-                ProjectMemberRole(role_id=roles[role_name].id)
-            )
-        db_session.add(member)
-    for name in ("editor", "peer", "field", "reader", "outsider", "member"):
         db_session.add(
-            UserModulePermission(
+            ProjectMember(
+                project_id=project.id,
                 user_id=users[name].id,
-                permission_code="inspection.use",
-                source="manual",
+                role=role,
+                **audit,
             )
         )
-    db_session.add_all(
-        [
-            UserModulePermission(
-                user_id=users["manager"].id,
-                permission_code=code,
-                source="manual",
-            )
-            for code in ("template.use", "template.manage")
-        ]
-    )
-    db_session.add(
-        UserModuleDelegation(user_id=users["delegate"].id, module="inspection")
-    )
+    users["manager"].can_manage_templates = True
     item = ProjectInspectionItem(
         project_id=project.id,
         sequence=1,
@@ -338,28 +304,12 @@ def _returned(db, world, data, reason="\u3000 請補充依據\t"):
         "member",
     ],
 )
-@pytest.mark.parametrize("inspection_use", [False, True])
 def test_ac33_permission_matrix_no_suggestion_or_audit(
-    db_session, world, name, inspection_use
+    db_session, world, name
 ):
     user = world["users"][name]
-    db_session.execute(
-        delete(UserModulePermission).where(
-            UserModulePermission.user_id == user.id,
-            UserModulePermission.permission_code == "inspection.use",
-        )
-    )
-    if inspection_use:
-        db_session.add(
-            UserModulePermission(
-                user_id=user.id,
-                permission_code="inspection.use",
-                source="manual",
-            )
-        )
-    db_session.commit()
     before = _counts(db_session)
-    allowed = name == "admin" or name == "editor" and inspection_use
+    allowed = name in {"admin", "editor"}
     result = _create(world, name, status=201 if allowed else 403)
     after = _counts(db_session)
     if not allowed:
@@ -536,17 +486,16 @@ def test_ac35_incomplete_draft_cannot_submit(db_session, world):
     assert _counts(db_session) == before
 
 
-@pytest.mark.parametrize("loss", ["module", "membership", "project"])
+@pytest.mark.parametrize("loss", ["role", "membership", "project"])
 def test_ac41_history_and_withdraw_survive_permission_loss(
     db_session, world, loss
 ):
     data = _returned(db_session, world, _create(world))
-    if loss == "module":
+    if loss == "role":
         db_session.execute(
-            delete(UserModulePermission).where(
-                UserModulePermission.user_id == world["users"]["editor"].id,
-                UserModulePermission.permission_code == "inspection.use",
-            )
+            update(ProjectMember)
+            .where(ProjectMember.user_id == world["users"]["editor"].id)
+            .values(role=None)
         )
     elif loss == "membership":
         db_session.execute(

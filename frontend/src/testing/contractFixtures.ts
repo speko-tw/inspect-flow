@@ -4,7 +4,12 @@
 
 import type { CurrentUser } from '../auth/api'
 import type { MyProject } from '../admin/projects/api'
-import type { AuditLogEntry, AuditLogPage } from '../admin/audit-log/api'
+import type {
+  AuditLogEntry,
+  AuditLogOperatorPage,
+  AuditLogOperatorSummary,
+  AuditLogPage,
+} from '../admin/audit-log/api'
 
 export function currentUserFixture(
   overrides: Partial<CurrentUser> = {},
@@ -17,13 +22,17 @@ export function currentUserFixture(
     name_en: null,
     name_zh: '示範使用者',
     is_admin: false,
+    management_rights: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     is_system: false,
     must_change_password: false,
     has_office_access: false,
     has_field_access: false,
     can_inspect_tasks:
       overrides.can_inspect_tasks ?? overrides.has_field_access ?? false,
-    can_manage_project_planning_or_members: false,
     has_template_access: false,
     can_browse_templates:
       overrides.can_browse_templates ??
@@ -34,15 +43,24 @@ export function currentUserFixture(
       overrides.can_manage_template_library ??
       overrides.has_template_access ??
       false,
-    module_permissions: [],
-    delegated_modules: [],
+    project_roles: [],
     can_create_project: false,
     has_project_access: false,
-    is_external_collaborator: false,
     company: null,
     department: null,
     location: null,
     employee_no: null,
+    extension_1: null,
+    extension_2: null,
+    mobile: null,
+    line_id: null,
+    wechat_id: null,
+    responsibilities: null,
+    management_grants: {
+      people: false,
+      all_projects: false,
+      templates: false,
+    },
     ...overrides,
   }
 }
@@ -58,7 +76,8 @@ export function myProjectFixture(
     site_location: '示範工地',
     planned_start_date: null,
     planned_completion_date: null,
-    role_names: [],
+    role_id: null,
+    role_name: null,
     has_office_access: true,
     can_apply_templates: false,
     ...overrides,
@@ -88,6 +107,30 @@ export function auditLogPageFixture(
 ): AuditLogPage {
   return {
     items: [auditLogEntryFixture()],
+    next_cursor: null,
+    ...overrides,
+  }
+}
+
+export function auditLogOperatorFixture(
+  overrides: Partial<AuditLogOperatorSummary> = {},
+): AuditLogOperatorSummary {
+  return {
+    actor_id: '00000000-0000-0000-0000-000000000001',
+    actor_snapshot: '安娜．甲公司',
+    username: 'anna',
+    is_deleted: false,
+    count: 3,
+    last_at: '2026-10-10T08:30:00Z',
+    ...overrides,
+  }
+}
+
+export function auditLogOperatorPageFixture(
+  overrides: Partial<AuditLogOperatorPage> = {},
+): AuditLogOperatorPage {
+  return {
+    items: [auditLogOperatorFixture()],
     next_cursor: null,
     ...overrides,
   }

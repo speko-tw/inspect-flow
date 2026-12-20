@@ -216,6 +216,11 @@ class User(AuditMixin, TimestampedBase):
     )
 
     # -- DOM-R46: basic fields -----------------------------------
+    # DOM-R93：退場帳號保留 UUID/FK，但不得再次啟用。
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    has_ever_been_referenced: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # ``deferrable``/``initially`` (DEFERRABLE INITIALLY DEFERRED):
     # ``Company.created_by`` also points back at ``users.id`` and is
     # checked immediately, so the first row of each written in the
@@ -283,14 +288,25 @@ class User(AuditMixin, TimestampedBase):
     )
 
     # -- DOM-R05: system fields -----------------------------------
+    can_manage_people: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    can_manage_all_projects: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    can_manage_templates: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     is_admin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
     is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # 舊制外部協作旗標與到期日：P3（#1075）起不參與任何授權或登入判斷、
+    # 也沒有寫入路徑；欄位保留只為 #1083 轉換程式讀取舊資料後移除。
     is_external_collaborator: Mapped[bool] = mapped_column(
-        Boolean, nullable=False
+        Boolean, nullable=False, default=False
     )
     account_expires_on: Mapped[date | None] = mapped_column(
         Date, nullable=True
@@ -351,8 +367,13 @@ class User(AuditMixin, TimestampedBase):
         # DOM-R46: an ordinary account needs both; the built-in
         # account may have neither.
         CheckConstraint(
-            "is_system OR (email IS NOT NULL AND name_zh IS NOT NULL)",
+            "is_system OR deleted_at IS NOT NULL OR "
+            "(email IS NOT NULL AND name_zh IS NOT NULL)",
             name="email_and_name_zh_required",
+        ),
+        CheckConstraint(
+            "deleted_at IS NULL OR NOT is_active",
+            name="deleted_account_inactive",
         ),
         CheckConstraint(
             "is_external_collaborator OR account_expires_on IS NULL",

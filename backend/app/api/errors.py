@@ -67,6 +67,10 @@ class ErrorCode(DescribedStrEnum):
         "resource.not_found",
         "The requested resource was not found.",
     )
+    REPORT_DOCUMENT_NUMBER_CONFLICT = (
+        "report.document_number_conflict",
+        "A reserved report document number already exists in this project.",
+    )
     SERVER_INTERNAL_ERROR = (
         "server.internal_error",
         "An unexpected server error occurred.",
@@ -172,6 +176,10 @@ class ErrorCode(DescribedStrEnum):
         "user.last_admin",
         "The last active administrator cannot be removed.",
     )
+    USER_DELETE_BLOCKED = (
+        "user.delete_blocked",
+        "The account cannot be deleted in its current state.",
+    )
     USER_REACTIVATION_REQUIRED = (
         "user.reactivation_required",
         "Use the restore workflow to reactivate this account.",
@@ -203,6 +211,10 @@ class ErrorCode(DescribedStrEnum):
     USER_EMPLOYEE_NO_CONFLICT = (
         "user.employee_no_conflict",
         "The employee number is already in use at this company.",
+    )
+    COMPANY_DELETE_BLOCKED = (
+        "company.delete_blocked",
+        "The company cannot be deleted in its current state.",
     )
     COMPANY_NAME_CONFLICT = (
         "company.name_conflict",
@@ -239,6 +251,34 @@ class ErrorCode(DescribedStrEnum):
     PROJECT_LAST_MANAGER = (
         "project.last_manager",
         "A project must retain one active member manager.",
+    )
+    PROJECT_MANAGER_PROTECTED = (
+        "project.manager_protected",
+        "A project manager cannot be removed or demoted this way; "
+        "transfer the manager role instead.",
+    )
+    PROJECT_MANAGER_TRANSFER_INVALID = (
+        "project.manager_transfer_invalid",
+        "The manager transfer target or source is invalid.",
+    )
+    PROJECT_MANAGER_ALREADY_ASSIGNED = (
+        "project.manager_already_assigned",
+        "The project already has an active manager.",
+    )
+    PROJECT_MANAGER_SELF_CREATED_ACCOUNT = (
+        "project.manager_self_created_account",
+        "A cross-project manager cannot assign an account they created "
+        "as project manager.",
+    )
+    REPORT_BUILTIN_ADMIN_NOT_ALLOWED = (
+        "report.builtin_admin_not_allowed",
+        "The built-in admin account cannot issue or void reports; use a "
+        "named account.",
+    )
+    USER_REACTIVATION_REQUIRES_ADMIN = (
+        "user.reactivation_requires_admin",
+        "Only an admin can reactivate a person who holds a management "
+        "right or is an admin.",
     )
     MODULE_PERMISSION_EXTERNAL_NOT_ALLOWED = (
         "module_permission.external_not_allowed",

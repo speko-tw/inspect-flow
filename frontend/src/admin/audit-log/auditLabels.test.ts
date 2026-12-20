@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
 import { auditLogEntryFixture } from '../../testing/contractFixtures'
-import { entityLabel, eventLabel, UNKNOWN_EVENT_LABEL } from './auditLabels'
+import auditContract from './fixtures/audit-log-contract.json'
+import {
+  actorDisplay,
+  actorOptionLabel,
+  entityLabel,
+  EVENT_TYPE_GROUPS,
+  eventLabel,
+  eventTypeOptionLabel,
+  UNKNOWN_EVENT_LABEL,
+} from './auditLabels'
 
 const noLookup = { userName: () => null, projectName: () => null }
 
 describe('稽核事件白話對照', () => {
   it.each([
-    ['user.active_changed', { is_active: false }, '停用帳號'],
-    ['user.active_changed', { is_active: true }, '啟用帳號'],
+    ['user.active_changed', { is_active: false }, '停用人員'],
+    ['user.active_changed', { is_active: true }, '啟用人員'],
     ['module_permission.granted', null, '開通權限'],
     ['module_permission.revoked', null, '收回權限'],
     ['module_delegation.granted', null, '委派權限管理'],
@@ -23,7 +32,7 @@ describe('稽核事件白話對照', () => {
     ['project_inspection_item.deactivated', null, '停用查核項目'],
     ['project_inspection_item.reactivated', null, '恢復查核項目'],
     ['user.created', null, '新增人員'],
-    ['user.email_changed', null, '修改帳號電子郵件'],
+    ['user.email_changed', null, '修改人員電子郵件'],
     ['user.account_expiry_changed', null, '修改帳號到期日'],
   ])('把 %s 顯示成「%s」', (eventType, after, label) => {
     expect(
@@ -35,7 +44,7 @@ describe('稽核事件白話對照', () => {
     const label = eventLabel(
       auditLogEntryFixture({ event_type: 'user.active_changed', after: null }),
     )
-    expect(label).toBe('停用或啟用帳號')
+    expect(label).toBe('停用或啟用人員')
   })
 
   it('查不到對照的事件顯示「其他操作」', () => {
@@ -61,7 +70,7 @@ describe('稽核事件白話對照', () => {
         }),
         { userName: () => '目前姓名', projectName: () => null },
       ),
-    ).toBe('帳號：當時姓名')
+    ).toBe('人員：當時姓名')
   })
 
   it('修改帳號名稱仍以目前人員清單顯示姓名與帳號', () => {
@@ -74,7 +83,52 @@ describe('稽核事件白話對照', () => {
         }),
         { ...noLookup, userName: () => '鄧安娜 (anna.d)' },
       ),
-    ).toBe('帳號：鄧安娜 (anna.d)')
+    ).toBe('人員：鄧安娜 (anna.d)')
+  })
+
+  it('#1196：沒有名稱快照的事件只顯示類型；有文件編號或報告名稱時補上', () => {
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          event_type: 'inspection_result.follow_up_registered',
+          entity_type: 'inspection_result',
+          after: { outcome: 'IMPROVED', task_id: 't', point_id: 'p' },
+        }),
+        noLookup,
+      ),
+    ).toBe('查核結果')
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          event_type: 'report.document_number_updated',
+          entity_type: 'report',
+          before: { document_number: 'A-001' },
+          after: { document_number: 'A-002' },
+        }),
+        noLookup,
+      ),
+    ).toBe('報告：A-002')
+  })
+
+  it('report_name 只在對象是報告時當名稱，其他對象不借用', () => {
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          entity_type: 'report',
+          after: { report_name: '期中報告' },
+        }),
+        noLookup,
+      ),
+    ).toBe('報告：期中報告')
+    expect(
+      entityLabel(
+        auditLogEntryFixture({
+          entity_type: 'company',
+          after: { report_name: '報告用名稱' },
+        }),
+        noLookup,
+      ),
+    ).toBe('公司')
   })
 
   it('對象沒有名稱時只顯示類型，不顯示編號', () => {
@@ -131,6 +185,17 @@ describe('稽核事件白話對照', () => {
     'template_system.created',
     'template_system.deleted',
     'template_system.updated',
+    'company.active_changed',
+    'company.deleted',
+    'evidence.layer_updated',
+    'evidence.office_version_edited',
+    'evidence.photo_deleted',
+    'evidence.photo_updated',
+    'inspection_result.follow_up_registered',
+    'inspection_task.corrected',
+    'report.generation_failed',
+    'report.document_number_updated',
+    'report.form_updated',
     'user.active_changed',
     'user.admin_changed',
     'user.company_changed',
@@ -138,7 +203,9 @@ describe('稽核事件白話對照', () => {
     'user.email_changed',
     'user.account_expiry_changed',
     'user.created',
+    'user.deleted',
     'user.locked',
+    'user.management_right_changed',
     'user.password_set',
     'user.username_changed',
   ])('後端事件 %s 有白話對照', (code) => {
@@ -191,12 +258,13 @@ it('角色只改權限時仍顯示角色名；帳號快照可提供刪除前名�
   expect(
     entityLabel(
       auditLogEntryFixture({
+        event_type: 'user.deleted',
         entity_type: 'user',
-        after: { name_zh: '林承安' },
+        before: { name_zh: '林承安' },
       }),
       noLookup,
     ),
-  ).toBe('帳號：林承安')
+  ).toBe('人員：林承安')
 })
 
 it('套用範本的對象維持專案名，不把來源範本名當成專案', () => {
@@ -210,4 +278,134 @@ it('套用範本的對象維持專案名，不把來源範本名當成專案', (
       { ...noLookup, projectName: () => '示範工程' },
     ),
   ).toBe('專案：示範工程')
+})
+
+it.each([
+  ['user.deleted', '刪除人員'],
+  ['company.deleted', '刪除公司'],
+  ['company.active_changed', '停用／啟用公司'],
+  ['user.management_right_changed', '變更管理權'],
+  ['report.form_updated', '修改報告表單'],
+  ['report.document_number_updated', '修改文件編號'],
+  ['evidence.layer_updated', '修改照片標示'],
+  ['evidence.office_version_edited', '編修內業版'],
+  ['evidence.photo_deleted', '刪除照片'],
+  ['evidence.photo_updated', '修改照片資料'],
+  ['inspection_result.follow_up_registered', '登記改善複查'],
+  ['inspection_task.corrected', '更正已完成任務'],
+  ['report.generation_failed', '報告產製失敗'],
+  ['project_inspection_item.created', '新增查核項目'],
+  ['template_suggestion.submitted', '提出範本建議'],
+  ['template_suggestion.approved', '核准範本建議'],
+  ['template_suggestion.returned', '退回範本建議'],
+  ['template_suggestion.revised', '修訂範本建議'],
+  ['template_suggestion.withdrawn', '撤回範本建議'],
+])('事件 %s 的白話是「%s」', (code, label) => {
+  expect(eventLabel(auditLogEntryFixture({ event_type: code }))).toBe(label)
+})
+
+it('報告對象顯示類型與名稱', () => {
+  expect(
+    entityLabel(
+      auditLogEntryFixture({
+        entity_type: 'report',
+        event_type: 'report.form_updated',
+        after: { name: '期中報告' },
+      }),
+      noLookup,
+    ),
+  ).toBe('報告：期中報告')
+})
+
+it('後端事件目錄的每個事件碼都有前端白話標籤，不會落到「其他操作」', () => {
+  // 清單來自共用契約；後端測試保證它與 `_EVENT_CATALOG` 完全一致，
+  // 後端新增事件卻漏補標籤時，這裡會列出缺的事件碼（#713、RG-M22）。
+  const missing = auditContract.event_types.filter(
+    (code) =>
+      eventLabel(auditLogEntryFixture({ event_type: code })) ===
+      UNKNOWN_EVENT_LABEL,
+  )
+  expect(auditContract.event_types.length).toBeGreaterThan(50)
+  expect(missing).toEqual([])
+})
+
+it('下拉分組涵蓋後端每個事件碼，且每個事件碼只出現在一組', () => {
+  const grouped = EVENT_TYPE_GROUPS.flatMap((group) => group.codes)
+  expect(new Set(grouped).size).toBe(grouped.length)
+  expect([...grouped].sort()).toEqual([...auditContract.event_types].sort())
+  expect(EVENT_TYPE_GROUPS.map((group) => group.label)).toEqual([
+    '照片',
+    '任務與計畫',
+    '專案與查核項目',
+    '分區與角色',
+    '人員與帳號',
+    '公司',
+    '權限',
+    '範本與範本建議',
+    '報告',
+  ])
+})
+
+it('使用者面對的人稱「人員」，帳號只用在登入身分', () => {
+  const labels = EVENT_TYPE_GROUPS.flatMap((group) => group.codes).map(
+    (code) => eventTypeOptionLabel(code),
+  )
+  const mentionsAccount = labels.filter((label) => label.includes('帳號'))
+  expect([...mentionsAccount].sort()).toEqual(
+    [
+      '修改帳號名稱',
+      '修改帳號到期日',
+      '登入失敗過多，帳號被鎖定',
+      '設定帳號密碼',
+    ].sort(),
+  )
+})
+
+describe('操作者顯示', () => {
+  const person = {
+    name_zh: '黃子晴',
+    username: 'demo-consultant',
+    company_name: null,
+  }
+
+  it('舊版外部協作者類別文字改顯示姓名，類別留作次要說明', () => {
+    expect(actorDisplay('外部協作人員（未填單位）', person)).toEqual({
+      name: '黃子晴',
+      note: '外部協作人員（未填單位）',
+    })
+    expect(
+      actorDisplay('外部協作人員（未填單位）', {
+        ...person,
+        company_name: '甲公司',
+      }).name,
+    ).toBe('黃子晴．甲公司')
+    expect(actorDisplay('王小明．外部協作人員．乙公司', null)).toEqual({
+      name: '王小明．乙公司',
+      note: '外部協作人員',
+    })
+  })
+
+  it('一般快照原樣顯示；查不到人員的舊類別文字維持原文', () => {
+    expect(actorDisplay('安娜．甲公司', person)).toEqual({
+      name: '安娜．甲公司',
+      note: null,
+    })
+    expect(actorDisplay('外部協作人員（未填單位）', null).name).toBe(
+      '外部協作人員（未填單位）',
+    )
+  })
+
+  it('下拉選項是「姓名．單位 (帳號名稱)」，沒有姓名時用帳號名稱', () => {
+    expect(actorOptionLabel({ ...person, company_name: '甲公司' })).toBe(
+      '黃子晴．甲公司 (demo-consultant)',
+    )
+    expect(actorOptionLabel(person)).toBe('黃子晴 (demo-consultant)')
+    expect(
+      actorOptionLabel({
+        name_zh: null,
+        username: 'robot',
+        company_name: null,
+      }),
+    ).toBe('robot（未填姓名）')
+  })
 })

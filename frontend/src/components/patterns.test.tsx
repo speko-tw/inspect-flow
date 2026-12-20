@@ -52,6 +52,101 @@ it('DataTable保留欄名、儲存格與資料列身分，重讀不拆掉同一�
   expect(screen.getByText('更新成員').closest('tr')).toBe(row)
 })
 
+it('DataTable的欄位className同時加在表頭與每個儲存格', () => {
+  render(
+    <DataTable
+      label="紀錄"
+      rows={[{ id: '1', name: '甲', note: '乙' }]}
+      rowKey={(row) => row.id}
+      columns={[
+        {
+          key: 'name',
+          label: '名稱',
+          className: 'wide',
+          render: (row) => row.name,
+        },
+        {
+          key: 'note',
+          label: '備註',
+          numeric: true,
+          className: 'narrow',
+          render: (row) => row.note,
+        },
+      ]}
+    />,
+  )
+
+  expect(screen.getByRole('columnheader', { name: '名稱' })).toHaveClass(
+    'wide',
+  )
+  expect(screen.getByText('甲').closest('td')).toHaveClass('wide')
+  // numeric 與自訂 className 可並存。
+  expect(screen.getByText('乙').closest('td')).toHaveClass(
+    'data-table-number',
+    'narrow',
+  )
+})
+
+it('DataTable的renderDetail在該列下方加一列跨全部欄的明細，沒有明細時DOM不變', () => {
+  const columns = [
+    { key: 'a', label: 'A', render: (row: { id: string }) => row.id },
+    { key: 'b', label: 'B', render: () => 'b' },
+    { key: 'c', label: 'C', render: () => 'c' },
+  ]
+  const rows = [{ id: '1' }, { id: '2' }]
+  const plain = render(
+    <DataTable
+      label="無明細"
+      rows={rows}
+      rowKey={(row) => row.id}
+      columns={columns}
+    />,
+  )
+  const plainHtml = plain.container.innerHTML
+  plain.unmount()
+
+  const none = render(
+    <DataTable
+      label="無明細"
+      renderDetail={() => null}
+      rows={rows}
+      rowKey={(row) => row.id}
+      columns={columns}
+    />,
+  )
+  expect(none.container.innerHTML).toBe(plainHtml)
+  none.unmount()
+
+  const view = render(
+    <DataTable
+      label="有明細"
+      renderDetail={(row) => (row.id === '2' ? <p>第二列明細</p> : null)}
+      rows={rows}
+      rowKey={(row) => row.id}
+      columns={columns}
+    />,
+  )
+  const detail = screen.getByText('第二列明細').closest('tr')
+  expect(detail).toHaveClass('data-table-detail')
+  expect(detail?.previousElementSibling).toBe(
+    screen.getAllByRole('cell', { name: '2' })[0].closest('tr'),
+  )
+  expect(detail?.querySelector('td')).toHaveAttribute('colspan', '3')
+  expect(view.container.querySelectorAll('.data-table-detail')).toHaveLength(1)
+})
+
+it('明細列的樣式只命中它自己的儲存格（子代選擇器），不漏進展開內容裡的巢狀表格', () => {
+  const css = readFileSync('src/components/patterns.css', 'utf8')
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)]
+    .map((match) => match[1].trim())
+    .filter((selector) => selector.includes('data-table-detail'))
+  expect(selectors.length).toBeGreaterThan(0)
+  for (const selector of selectors) {
+    expect(selector).not.toMatch(/data-table-detail\s+td/)
+    expect(selector).not.toMatch(/data-table-detail\)\s+td/)
+  }
+})
+
 it('DataTable的numeric欄表頭與儲存格同時帶靠右樣式，其他欄不帶', () => {
   render(
     <DataTable
