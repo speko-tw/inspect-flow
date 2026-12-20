@@ -137,6 +137,7 @@ export function PointGrid({
   const mode = compact ? 'strip' : preferredMode
   const gridRef = useRef<HTMLElement>(null)
   const [pasteNotice, setPasteNotice] = useState('')
+  const [pasteNoticeKey, setPasteNoticeKey] = useState(0)
   const [hasManualMode, setHasManualMode] = useState(savedMode !== null)
   const [visibleStripRowIds, setVisibleStripRowIds] = useState<Set<string>>(
     () => new Set(),
@@ -222,8 +223,17 @@ export function PointGrid({
     }
   }
 
+  function revealLimit() {
+    document.getElementById(LIMIT_HINT_ID)?.scrollIntoView?.({
+      block: 'nearest',
+    })
+  }
+
   function addRow() {
-    if (atLimit) return
+    if (atLimit) {
+      revealLimit()
+      return
+    }
     const tail = rows.at(-1)
     // IP-R35：重用尚未填寫的尾列／尾卡，不因連按而累積空白項次。
     const draftRow =
@@ -325,6 +335,10 @@ export function PointGrid({
     if (multiline && !text.includes('\t')) return
     if (!looksLikeTablePaste(text)) return
     event.preventDefault()
+    if (atLimit) {
+      revealLimit()
+      return
+    }
     setPasteText(text)
     setPasteOpen(true)
   }
@@ -351,6 +365,7 @@ export function PointGrid({
     }
     onRowsChange(next)
     setPasteNotice(`已加入 ${pastedRows.length} 個項次`)
+    setPasteNoticeKey((key) => key + 1)
     setVisibleStripRowIds(
       (current) => new Set([...current, ...pastedRows.map((row) => row.id)]),
     )
@@ -421,7 +436,7 @@ export function PointGrid({
 
   const lastIndex = rows.length - 1
   function renderRows(source: PointRow[], card: boolean) {
-    return source.map((row) => {
+    return source.map((row, visibleIndex) => {
       const index = indexById.get(row.id) ?? 0
       const blank = filledPointRows([row]).length === 0
       return (
@@ -430,7 +445,7 @@ export function PointGrid({
           atLimit={atLimit}
           blocked={blank && atLimit}
           card={card}
-          index={index}
+          index={card ? visibleIndex : index}
           key={row.id}
           limitHintId={LIMIT_HINT_ID}
           onBlurValidate={onBlurValidate}
@@ -528,7 +543,11 @@ export function PointGrid({
         )}
       </div>
       {pasteNotice && (
-        <Notice autoReveal={false} className="point-grid__paste-result">
+        <Notice
+          key={pasteNoticeKey}
+          autoReveal={false}
+          className="point-grid__paste-result"
+        >
           {pasteNotice}
         </Notice>
       )}
@@ -538,12 +557,21 @@ export function PointGrid({
           className="point-grid__errors"
           variant="error"
         >
-          <strong>有 {errorCount} 個欄位需要修正</strong>
+          <strong>
+            {errors['item:rows']
+              ? '還不能建立'
+              : `有 ${errorCount} 個欄位需要修正`}
+          </strong>
           <ul>
             {Object.entries(errors).map(([key, message]) => {
               const globalRowsError = key === 'item:rows'
               const [rowId, field] = key.split(':') as [string, PointCell]
-              const rowIndex = indexById.get(rowId) ?? -1
+              const rowIndex =
+                mode === 'strip'
+                  ? rowsVisibleInStrip(rows).findIndex(
+                      (row) => row.id === rowId,
+                    )
+                  : (indexById.get(rowId) ?? -1)
               const fieldLabel = POINT_COLUMNS.find(
                 (column) => column.key === field,
               )?.label

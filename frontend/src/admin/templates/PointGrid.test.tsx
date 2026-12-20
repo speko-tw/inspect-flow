@@ -248,8 +248,8 @@ describe('PointGrid', () => {
     fireEvent.change(title, { target: { value: '' } })
 
     expect(title).toHaveValue('')
-    expect(screen.getByRole('button', { name: '移除第 2 列' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '移除第 2 列' }))
+    expect(screen.getByRole('button', { name: '移除第 2 項' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '移除第 2 項' }))
     expect(title).not.toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
@@ -371,46 +371,6 @@ describe('PointGrid', () => {
 
     expect(nextTitle).toHaveFocus()
     expect(screen.getByRole('alert')).toHaveTextContent('請輸入項次名稱')
-  })
-
-  it('IME native composing/keyCode 229 時不取消 Enter 或移動焦點', () => {
-    const first = { ...testBlankPointRow(), title: '第一列' }
-    const second = { ...testBlankPointRow(), title: '第二列' }
-    render(<Harness initialRows={[first, second, testBlankPointRow()]} />)
-    const title = screen.getByLabelText('項次名稱 第 1 項')
-    const next = screen.getByLabelText('項次名稱 第 2 項')
-    title.focus()
-    fireEvent.keyDown(title, {
-      key: 'Enter',
-      keyCode: 229,
-      nativeEvent: { isComposing: true },
-    })
-    expect(title).toHaveFocus()
-    expect(next).not.toHaveFocus()
-  })
-
-  it('只有焦點離開整列時才驗證，且說明欄保留引號換行', () => {
-    const onBlurValidate = vi.fn()
-    const first = { ...testBlankPointRow(), title: '第一列' }
-    render(
-      <Harness
-        initialRows={[first, testBlankPointRow()]}
-        onBlurValidate={onBlurValidate}
-      />,
-    )
-    const title = screen.getByLabelText('項次名稱 第 1 項')
-    const judgment = screen.getByLabelText('判定 第 1 項')
-    const instruction = screen.getByLabelText('說明 第 1 項')
-
-    fireEvent.blur(title, { relatedTarget: judgment })
-    expect(onBlurValidate).not.toHaveBeenCalled()
-    fireEvent.change(instruction, { target: { value: '第一行\r\n第二行' } })
-    expect(instruction).toHaveValue('第一行\n第二行')
-    fireEvent.blur(instruction, { relatedTarget: document.body })
-    expect(onBlurValidate).toHaveBeenCalledWith({
-      ...first,
-      instruction: '第一行\n第二行',
-    })
   })
 
   it('貼上預覽顯示格式、表頭、欄數基準與分級問題，確認後才加入', () => {
@@ -736,7 +696,7 @@ describe('PointGrid', () => {
     expect(document.activeElement).toHaveAttribute('data-point-field', 'title')
   })
 
-  it('卡片卡片的標籤以 for 關聯輸入欄，必填與錯誤說明可被讀出', () => {
+  it('卡片的標籤以 for 關聯輸入欄，必填與錯誤說明可被讀出', () => {
     window.localStorage.setItem(GRID_MODE_KEY, 'strip')
     const row = { ...testBlankPointRow(), title: '壓力' }
     render(

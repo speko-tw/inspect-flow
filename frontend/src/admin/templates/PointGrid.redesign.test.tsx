@@ -108,7 +108,7 @@ describe('PointGrid 定案輸入流程', () => {
         ])
       }
       if (mode === 'strip') {
-        fireEvent.click(screen.getByRole('button', { name: '複製第 1 列' }))
+        fireEvent.click(screen.getByRole('button', { name: '複製第 1 項' }))
         expect(screen.getAllByRole('article')).toHaveLength(1)
         expect(title).toHaveFocus()
       }
@@ -173,6 +173,7 @@ describe('PointGrid 定案輸入流程', () => {
       screen.getByRole('table').compareDocumentPosition(actions) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+    expect(screen.getByText('還不能建立')).toBeVisible()
     expect(
       actions.compareDocumentPosition(screen.getByRole('alert')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -191,7 +192,7 @@ describe('PointGrid 定案輸入流程', () => {
   it('移除最後一項後仍有一張可輸入的起始卡', () => {
     useMode('strip')
     render(<Harness initialRows={filledRows(1)} />)
-    fireEvent.click(screen.getByRole('button', { name: '移除第 1 列' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除第 1 項' }))
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue('')
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
@@ -274,6 +275,116 @@ describe('PointGrid 定案輸入流程', () => {
       expect(titles[3]).toHaveFocus()
     },
   )
+
+  it.each(['table', 'strip'] as const)(
+    '%s 貼上保留只有名稱的半填列，相同筆數再次加入仍更新播報',
+    (mode) => {
+      useMode(mode)
+      render(
+        <Harness
+          initialRows={[
+            { ...blankPointRow('partial'), title: '尚未選判定' },
+            blankPointRow('tail'),
+          ]}
+        />,
+      )
+      let previous: HTMLElement | null = null
+      for (let index = 0; index < 2; index += 1) {
+        fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
+        const dialog = screen.getByRole('dialog')
+        fireEvent.change(within(dialog).getByRole('textbox'), {
+          target: { value: '新項次\t無\t\t\t1\t' },
+        })
+        fireEvent.click(
+          within(dialog).getByRole('button', {
+            name: /加入(項次|表格)/,
+          }),
+        )
+        expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveValue(
+          '尚未選判定',
+        )
+        expect(screen.getByLabelText('判定 第 1 項')).toHaveValue('')
+        const notice = screen.getByRole('status')
+        expect(notice).toHaveTextContent('已加入 1 個項次')
+        if (previous) expect(previous).not.toBeInTheDocument()
+        previous = notice
+      }
+    },
+  )
+
+  it('卡片文字判定不顯示數值例', () => {
+    useMode('strip')
+    render(<Harness />)
+    fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
+      target: { value: 'text' },
+    })
+    expect(
+      screen.queryByText('例：≥ 0.5、5～10、10 ± 0.5'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('199 項貼上 1 項恰好達到上限', () => {
+    render(<Harness initialRows={filledRows(199)} />)
+    fireEvent.click(screen.getByText('貼上表格資料', { selector: 'button' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByRole('textbox'), {
+      target: { value: '最後一項\t無\t\t\t1\t' },
+    })
+    const confirm = within(dialog).getByRole('button', { name: '加入表格' })
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
+    expect(screen.getByText('已填 200／200')).toBeVisible()
+    expect(screen.getByLabelText('項次名稱 第 200 項')).toHaveValue('最後一項')
+    expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
+  })
+
+  it('200 項卡片末欄 Enter 保持焦點並揭露上限，貼上不開預覽', () => {
+    useMode('strip')
+    render(<Harness initialRows={filledRows(200)} />)
+    const hint = screen.getByText(/已達 200 個項次上限/)
+    const reveal = vi.fn()
+    hint.scrollIntoView = reveal
+    const last = screen.getByLabelText('說明 第 200 項')
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Enter' })
+    expect(last).toHaveFocus()
+    expect(reveal).toHaveBeenCalledOnce()
+    fireEvent.paste(last, {
+      clipboardData: { getData: () => '新項次\t無' },
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(reveal).toHaveBeenCalledTimes(2)
+    expect(last).toHaveFocus()
+  })
+
+  it('200 項的停用尾列關聯上限說明，且不再提示自動新增', () => {
+    render(
+      <Harness initialRows={[...filledRows(200), blankPointRow('tail')]} />,
+    )
+    const tail = screen.getByLabelText('項次名稱 新項次')
+    expect(tail).toBeDisabled()
+    expect(tail).toHaveAccessibleDescription(/已達 200 個項次上限/)
+    expect(tail).not.toHaveAttribute('placeholder')
+  })
+
+  it('卡片略過全空中間列後依可見順序編號，錯誤仍可定位', () => {
+    const rows = filledRows(3)
+    render(
+      <Harness
+        initialRows={[rows[0], blankPointRow('middle'), rows[2]]}
+        errors={{ 'row-2:judgment': '請修正判定' }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '卡片' }))
+    expect(screen.getByLabelText('項次名稱 第 2 項')).toHaveValue('手打項次 3')
+    expect(screen.queryByLabelText('項次名稱 第 3 項')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '複製第 2 項' })).toBeVisible()
+    expect(
+      screen.getByRole('button', {
+        name: '第 2 項・判定：請修正判定',
+      }),
+    ).toBeVisible()
+  })
 
   it('小於 40rem 強制卡片並隱藏切換，不覆寫桌面偏好', () => {
     const resize = viewport(true)

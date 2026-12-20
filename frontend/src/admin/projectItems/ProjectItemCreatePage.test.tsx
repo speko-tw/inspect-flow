@@ -168,6 +168,46 @@ describe('ProjectItemCreatePage 表格建立', () => {
     localStorage.clear()
   })
 
+  it('還原滿 200 項草稿不增加空白尾列', () => {
+    writeProjectItemDraft('p', currentUserFixture().id, {
+      title: '滿額草稿',
+      rows: Array.from({ length: 200 }, (_, index) => ({
+        ...blankPointRow(`full-${index}`),
+        title: `項次 ${index + 1}`,
+        judgment: 'none' as const,
+      })),
+    })
+    renderPage(apiWith())
+    fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByText('已填 200／200')).toBeVisible()
+    expect(screen.queryByLabelText('項次名稱 新項次')).not.toBeInTheDocument()
+  })
+
+  it('卡片送出失敗後切回表格補尾列仍保留頁面錯誤', async () => {
+    localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
+    renderPage(apiWith(failWith(500, 'internal_error')))
+    fireEvent.change(screen.getByLabelText('查核項目名稱'), {
+      target: { value: '保留送出錯誤' },
+    })
+    fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
+      target: { value: '有效項次' },
+    })
+    fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
+      target: { value: 'none' },
+    })
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '新增查核項目（1 個項次）',
+      }),
+    )
+    expect(
+      await screen.findByText('伺服器暫時無法處理，請稍後再試。'),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '表格' }))
+    expect(screen.getByLabelText('項次名稱 新項次')).toBeVisible()
+    expect(screen.getByText('伺服器暫時無法處理，請稍後再試。')).toBeVisible()
+  })
+
   it('沒有專案編輯權限時不顯示建立表單', () => {
     renderPage(apiWith(), ['inspection_plan.read'])
     expect(screen.getByRole('heading', { name: '無權限' })).toBeVisible()
@@ -816,7 +856,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
     // 剩下的唯一錯誤是「至少要有一個項次」，伺服器錯誤已隨該列消失。
     expect(screen.queryByRole('button', { name: /標準內容/ })).toBeNull()
-    expect(screen.getByText('有 1 個欄位需要修正')).toBeVisible()
+    expect(screen.getByText('還不能建立')).toBeVisible()
     expect(screen.getByRole('button', { name: /查核項次：/ })).toBeVisible()
   })
 

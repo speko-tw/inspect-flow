@@ -30,6 +30,7 @@ import {
 import { ManagementApiError } from '../api'
 import {
   filledPointRows,
+  MAX_INSPECTION_POINTS,
   rowToPoint,
   validatePointRows,
   type PointCell,
@@ -374,7 +375,9 @@ function ProjectItemCreateEditor({
     if (!restoreDraft) return
     const lastRow = restoreDraft.rows.at(-1)
     const restored =
-      lastRow && filledPointRows([lastRow]).length > 0
+      lastRow &&
+      filledPointRows([lastRow]).length > 0 &&
+      filledPointRows(restoreDraft.rows).length < MAX_INSPECTION_POINTS
         ? [...restoreDraft.rows, createBlankPointRow()]
         : restoreDraft.rows
     setDraft({ ...restoreDraft, rows: restored })
@@ -408,7 +411,18 @@ function ProjectItemCreateEditor({
     if (edited.length) {
       setStaleKeys((current) => new Set([...current, ...edited]))
     }
-    setError('')
+    // 補空白尾列只是檢視同步；只有資料編輯才清除頁面送出錯誤。
+    if (
+      edited.length ||
+      filledPointRows(previous).some((row) => !live.has(row.id)) ||
+      rows.some(
+        (row) =>
+          !previous.some((old) => old.id === row.id) &&
+          filledPointRows([row]).length > 0,
+      )
+    ) {
+      setError('')
+    }
   }, [])
 
   const validateRow = useCallback((row: PointRow) => {
