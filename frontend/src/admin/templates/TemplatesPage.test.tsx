@@ -437,11 +437,6 @@ it('範本麵包屑在系統、項目與編輯頁保留斜線兩側空白', asyn
 })
 
 it('存檔後返回並選取新範本，顯示目標類別與系統', async () => {
-  const scrollIntoView = vi.fn()
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-    configurable: true,
-    value: scrollIntoView,
-  })
   templateFetch({
     categories: [category],
     systems: [system],
@@ -454,8 +449,6 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
         savedTemplateId: 'saved-template',
         savedCategoryId: category.id,
         savedSystemId: system.id,
-        savedTemplateTitle: '欄杆尺寸',
-        savedTemplatePath: '土木工程 / 護欄',
       },
     },
   ])
@@ -478,16 +471,12 @@ it('存檔後返回並選取新範本，顯示目標類別與系統', async () =
   expect(
     await within(navAfterRoute).findByRole('button', { name: '欄杆尺寸' }),
   ).toHaveAttribute('aria-current', 'true')
-  const notice = screen.getByText('已存入『土木工程 / 護欄』：欄杆尺寸')
-  expect(notice).toHaveAttribute('role', 'status')
-  await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(notice))
   await waitFor(() =>
     expect(screen.getByTestId('route-state')).toHaveTextContent('null'),
   )
   fireEvent.click(
     within(navAfterRoute).getByRole('button', { name: '土木工程' }),
   )
-  expect(notice).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: '從專案存為範本' })).toBeNull()
 })
 
@@ -540,8 +529,6 @@ it('逐階延遲系統與項目仍保留返回選取，資料齊備後才消費 
         savedTemplateId: 'saved-template',
         savedCategoryId: category.id,
         savedSystemId: system.id,
-        savedTemplateTitle: sampleItem.title,
-        savedTemplatePath: '土木工程 / 護欄',
       },
     },
   ])

@@ -239,16 +239,15 @@ export default function ProjectTemplatesPage({
     let active = true
     async function loadProject() {
       // TPL-R09：存為範本只開放 Admin 或範本管理者，依後端摘要判斷。
-      // #728：主管也可讀全部專案清單，但不因此取得存為範本的權限。
+      // 跨專案管理權與範本管理權獨立；範本管理者以本人成員清單載入。
       const canManage =
         user.can_manage_template_library ?? user.has_template_access === true
       setSaveAllowed(canManage)
       try {
-        // Members read their own projects instead of falling back after
-        // a 403 from `GET /projects`.
-        const projects = canManage
-          ? await listAllProjects()
-          : await listMyProjects()
+        const projects =
+          user.is_admin || user.management_rights?.all_projects
+            ? await listAllProjects()
+            : await listMyProjects()
         if (active) {
           const found = projects.find((item) => item.id === projectId)
           setProject(
@@ -271,7 +270,13 @@ export default function ProjectTemplatesPage({
     return () => {
       active = false
     }
-  }, [projectId, user.can_manage_template_library, user.has_template_access])
+  }, [
+    projectId,
+    user.can_manage_template_library,
+    user.has_template_access,
+    user.is_admin,
+    user.management_rights?.all_projects,
+  ])
 
   useEffect(() => {
     let active = true
@@ -1274,7 +1279,7 @@ export default function ProjectTemplatesPage({
                   {!canApplyTemplates ? (
                     <p className="tpl-hint muted-text">
                       {canEditProjectItems
-                        ? '需要範本可使用與查核可使用權限，才能套用範本。'
+                        ? '套用範本需專案工程師以上角色'
                         : '你沒有修改此專案查核項目的權限。'}
                     </p>
                   ) : applyConfirm ? (

@@ -1,5 +1,5 @@
-import { act, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { canAccessRoute, ROUTES } from '../../routes'
@@ -117,4 +117,69 @@ it('失去範本讀取權不在個人歷程頁顯示範本頁籤', () => {
     </MemoryRouter>,
   )
   expect(screen.queryByRole('navigation')).toBeNull()
+})
+
+it('非審核者開審核網址不高亮個人建議頁籤', () => {
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  render(
+    <MemoryRouter initialEntries={['/templates/suggestions']}>
+      <TemplateTabs user={person('viewer')} />
+    </MemoryRouter>,
+  )
+  expect(
+    screen.getByRole('link', { name: '我的範本建議' }),
+  ).not.toHaveAttribute('aria-current')
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+it('範本庫尾斜線仍顯示並高亮頁籤', () => {
+  render(
+    <MemoryRouter initialEntries={['/templates/']}>
+      <TemplateTabs user={person('viewer')} />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('link', { name: '查核項目範本' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+})
+
+function NavigateReview() {
+  const navigate = useNavigate()
+  return (
+    <button onClick={() => navigate('/templates/suggestions')}>
+      前往審核
+    </button>
+  )
+}
+
+it('換頁等待新待審數時保留上次數量，回應後更新', async () => {
+  let resolveCount!: (response: Response) => void
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ pending_count: 3 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveCount = resolve
+        }),
+    )
+  vi.stubGlobal('fetch', fetchMock)
+  render(
+    <MemoryRouter initialEntries={['/templates']}>
+      <NavigateReview />
+      <TemplateTabs user={person('template-manager')} />
+    </MemoryRouter>,
+  )
+  await screen.findByRole('link', { name: '範本建議（待審 3）' })
+  fireEvent.click(screen.getByRole('button', { name: '前往審核' }))
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(
+    screen.getByRole('link', { name: '範本建議（待審 3）' }),
+  ).toHaveAttribute('aria-current', 'page')
+  await act(async () => resolveCount(Response.json({ pending_count: 2 })))
+  expect(
+    screen.getByRole('link', { name: '範本建議（待審 2）' }),
+  ).toBeVisible()
 })

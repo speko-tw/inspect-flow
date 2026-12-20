@@ -233,8 +233,19 @@ describe('管理外殼註冊', () => {
     ).toBe(['admin', 'template-manager'].includes(role))
   })
 
-  it('移除的跨專案存範本網址回 404', async () => {
-    renderAt('/templates/from-project', admin)
+  it.each([
+    ['admin', admin],
+    ['newcomer', NO_ACCESS],
+    [
+      'viewer',
+      currentUserFixture({
+        project_roles: ['viewer'],
+        has_project_access: true,
+        can_browse_templates: true,
+      }),
+    ],
+  ])('%s：移除的跨專案存範本網址回 404', async (_role, user) => {
+    renderAt('/templates/from-project', user)
     expect(await screen.findByText(/找不到/)).toBeVisible()
     expect(fetch).not.toHaveBeenCalled()
   })

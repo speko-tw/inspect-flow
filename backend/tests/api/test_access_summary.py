@@ -329,7 +329,9 @@ def test_permission_views_agree_across_project_endpoints(world):
     assert "project_member.manage" in manager_codes
 
 
-def test_legacy_member_without_role_has_no_access(world) -> None:
+def test_legacy_member_without_role_can_read_templates_but_not_project(
+    world,
+) -> None:
     db = world["db"]
     legacy = create_user(
         db,
@@ -356,6 +358,9 @@ def test_legacy_member_without_role_has_no_access(world) -> None:
     body = client.get(ME).json()
     assert body["has_project_access"] is False
     assert body["project_roles"] == []
+    assert body["can_browse_templates"] is True
+    assert client.get("/api/v1/template-categories").status_code == 200
+    assert client.get("/api/v1/templates").status_code == 200
 
 
 def test_responses_match_frontend_contract_fixture(world) -> None:

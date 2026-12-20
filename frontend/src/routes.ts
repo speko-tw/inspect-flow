@@ -418,7 +418,7 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
   { route: ROUTES.reviewSuggestions, end: false },
-  { route: ROUTES.adminTemplates, end: false },
+  { route: ROUTES.adminTemplates, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },
   { route: ROUTES.fieldShell, end: false },

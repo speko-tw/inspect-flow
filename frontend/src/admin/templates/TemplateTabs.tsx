@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, matchPath, useLocation } from 'react-router'
 
 import type { CurrentUser } from '../../auth/api'
 import {
@@ -13,7 +13,7 @@ import './TemplateTabs.css'
 /** TPL-R09／R34：共用範本頁籤；個人歷程保留既有 settings 深連結。 */
 export function TemplateTabs({ user }: { user: CurrentUser }) {
   const { pathname, key } = useLocation()
-  const library = pathname === '/templates'
+  const library = Boolean(matchPath('/templates', pathname))
   const review =
     pathname.startsWith(`${SUGGESTION_BASE.review}/`) ||
     pathname === SUGGESTION_BASE.review
@@ -23,7 +23,7 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
   const visible = canBrowseTemplates(user) && (library || review || mine)
   const manager = canManageTemplateLibrary(user)
   const [pending, setPending] = useState<{
-    key: string
+    userId: string
     count: number | null
   } | null>(null)
 
@@ -36,13 +36,13 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
       getPendingCount()
         .then(({ pending_count }) => {
           if (active && current === requestNo) {
-            setPending({ key, count: pending_count })
+            setPending({ userId: user.id, count: pending_count })
           }
         })
         .catch(() => {
           // 不把讀取失敗誤報成零件；清單入口仍可使用。
           if (active && current === requestNo) {
-            setPending({ key, count: null })
+            setPending({ userId: user.id, count: null })
           }
         })
     }
@@ -55,14 +55,14 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
   }, [key, manager, user.id, visible])
 
   if (!visible) return null
-  const count = pending?.key === key ? pending.count : null
+  const count = pending?.userId === user.id ? pending.count : null
   return (
     <nav aria-label="範本頁籤" className="template-tabs">
       <Link aria-current={library ? 'page' : undefined} to="/templates">
         查核項目範本
       </Link>
       <Link
-        aria-current={review || mine ? 'page' : undefined}
+        aria-current={(manager ? review || mine : mine) ? 'page' : undefined}
         to={manager ? SUGGESTION_BASE.review : SUGGESTION_BASE.mine}
       >
         {manager ? '範本建議' : '我的範本建議'}

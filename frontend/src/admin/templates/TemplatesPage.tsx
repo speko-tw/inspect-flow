@@ -107,16 +107,6 @@ function apiMessage(error: unknown): string {
 export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const location = useLocation()
   const navigateRoute = useNavigate()
-  const [wizardNotice, setWizardNotice] = useState(() => {
-    const state = location.state as {
-      savedTemplateTitle?: unknown
-      savedTemplatePath?: unknown
-    } | null
-    return typeof state?.savedTemplateTitle === 'string' &&
-      typeof state.savedTemplatePath === 'string'
-      ? `已存入『${state.savedTemplatePath}』：${state.savedTemplateTitle}`
-      : ''
-  })
   const [categories, setCategories] = useState<TemplateCategory[]>([])
   const [systems, setSystems] = useState<TemplateSystem[]>([])
   const [items, setItems] = useState<TemplateItem[]>([])
@@ -155,7 +145,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const [error, setError] = useState('')
   const [backgroundError, setBackgroundError] = useState('')
   const [notice, setNotice] = useState('')
-  const handledWizardResult = useRef(false)
+  const handledSavedTemplate = useRef(false)
   const [loading, setLoading] = useState(true)
   const [accessDenied, setAccessDenied] = useState(false)
   const [readOnly, setReadOnly] = useState(!canManage)
@@ -185,12 +175,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       savedTemplateId?: unknown
       savedCategoryId?: unknown
       savedSystemId?: unknown
-      savedTemplateTitle?: unknown
-      savedTemplatePath?: unknown
     } | null
     if (!state) return
     if (
-      handledWizardResult.current ||
+      handledSavedTemplate.current ||
       typeof state.savedTemplateId !== 'string' ||
       typeof state.savedCategoryId !== 'string' ||
       typeof state.savedSystemId !== 'string' ||
@@ -198,7 +186,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     ) {
       return
     }
-    handledWizardResult.current = true
+    handledSavedTemplate.current = true
     const savedTemplateId = state.savedTemplateId
     const savedCategoryId = state.savedCategoryId
     const savedSystemId = state.savedSystemId
@@ -406,7 +394,6 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   }
 
   function navigate(next: Selection): void {
-    setWizardNotice('')
     setNotice('')
     setError('')
     setBackgroundError('')
@@ -1330,7 +1317,6 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         <h1 id="templates-heading">{PAGE_TITLES.templates}</h1>
         {readOnly && <span className="tpl-readonly">唯讀查看</span>}
       </header>
-      {wizardNotice && <Notice>{wizardNotice}</Notice>}
       {loading ? (
         <p>載入中…</p>
       ) : (

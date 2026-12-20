@@ -2137,10 +2137,15 @@ describe('admin user and company pages', () => {
     )
   })
 
-  it('allows a non-member template manager to browse without workflow summary', async () => {
+  it('範本與跨專案管理者以非成員身分瀏覽時不讀 workflow summary', async () => {
     const fetchMock = managementFetch()
     renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
       can_manage_template_library: true,
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: true,
+      },
     })
 
     expect(
@@ -2227,13 +2232,18 @@ describe('admin user and company pages', () => {
     ).toBe(false)
   })
 
-  it('opens template bypass for a non-member manager', async () => {
+  it('範本與跨專案管理者可開啟非成員範本頁', async () => {
     managementFetch()
     renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
       has_office_access: false,
       has_field_access: false,
       can_inspect_tasks: false,
       can_manage_template_library: true,
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: true,
+      },
       can_browse_templates: true,
     })
 
