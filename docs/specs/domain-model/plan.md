@@ -290,3 +290,12 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 | T12 | P2 公司／人員生命週期：deleted_at、歷史引用標記、個資清除與佔位值、User CHECK／唯一性、公司名稱代碼保留、FK／CAS與報告資料；盤點舊資料並保留可追溯姓名，不自動合併或偽造歷史 | User／Company model-service-API、認證清理、單一新 migration、API／service／SQLite／PostgreSQL tests；必要報告 FK 接點 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | DOM-AC07、AC83、AC98～AC105；RPT-AC29 | #1077 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
+
+## #1200 權限轉換唯讀預覽（#1083 前置）
+
+依 #1200／#1083 的協調者工作單，本項只交付確認材料，不執行轉換或新增稽核事件，不代負責人裁定個別映射。
+
+| 工作 | 責任檔案 | 驗收 |
+|---|---|---|
+| 純函式重建舊有效授權、固定角色映射與未決分類；CLI 在同一唯讀快照輸出 Markdown／JSON | `backend/app/services/permission_conversion.py`、`backend/app/cli/permission_preview.py`、`backend/app/cli/__main__.py` | DOM-R19～R22、R25～R26；ALG-R35 的影響清單前置；每條映射及分類的測試、雙資料庫全表列數與內容雜湊不變、重跑一致 |
+| 共用唯讀驗收與維運說明 | `backend/tests/services/test_permission_conversion.py`、`backend/tests/cli/test_permission_preview.py`、`backend/tests/cli/permission_preview_support.py`、`backend/tests/db/test_permission_preview.py`、`docs/deployment/permission-preview.md`、本段 | `make check`、既有 PostgreSQL 測試入口；實際轉換及負責人確認留給 #1083 |

@@ -1,0 +1,333 @@
+"""#1200：以唯讀快照輸出 #1083 轉換前的逐人確認材料。"""
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.db.settings import get_database_url
+from app.models import (
+    Project,
+    ProjectMember,
+    ProjectMemberRole,
+    Role,
+    RolePermission,
+    User,
+    UserModuleDelegation,
+    UserModulePermission,
+)
+from app.services.permission_conversion import (
+    REVIEW_REASONS,
+    LegacyRole,
+    Membership,
+    Person,
+    preview_person,
+)
+
+
+@contextmanager
+def readonly_session(engine: Engine) -> Iterator[Session]:
+    """同一快照完成預覽，資料庫拒絕寫入；結束一律回滾。
+
+    不用一般引擎的 SQLite WAL 初始化 hook，避免預覽更動 journal 模式。
+    dialect 指令只設定交易，不變更 schema 或業務資料（PR-03）。
+    """
+    with engine.connect() as connection:
+        dialect = connection.dialect.name
+        if dialect not in {"sqlite", "postgresql"}:
+            raise ValueError("僅支援 SQLite 與 PostgreSQL")
+        try:
+            if dialect == "sqlite":
+                # db-dependency: sqlite；BEGIN 避免多次 SELECT 讀到不同快照。
+                connection.exec_driver_sql("PRAGMA query_only=ON")
+                connection.exec_driver_sql("BEGIN")
+            else:
+                # db-dependency: postgresql；第一個讀取前固定唯讀快照。
+                connection.exec_driver_sql(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+                )
+            with Session(bind=connection, autoflush=False) as session:
+                yield session
+        finally:
+            connection.rollback()
+            if dialect == "sqlite":
+                connection.exec_driver_sql("PRAGMA query_only=OFF")
+                connection.rollback()
+
+
+def build_preview(session: Session) -> dict[str, Any]:
+    """只批次 SELECT 必要授權欄位，不讀取帳號認證或個人聯絡資料。"""
+    with session.no_autoflush:
+        projects = dict(
+            session.execute(select(Project.id, Project.name)).all()
+        )
+        codes: dict[Any, set[str]] = defaultdict(set)
+        for role_id, code in session.execute(
+            select(RolePermission.role_id, RolePermission.code)
+        ):
+            codes[role_id].add(code)
+        roles = {
+            role_id: LegacyRole(str(role_id), name, frozenset(codes[role_id]))
+            for role_id, name in session.execute(select(Role.id, Role.name))
+        }
+        assignments: dict[Any, list[LegacyRole]] = defaultdict(list)
+        for member_id, role_id in session.execute(
+            select(
+                ProjectMemberRole.project_member_id, ProjectMemberRole.role_id
+            )
+        ):
+            assignments[member_id].append(roles[role_id])
+        memberships: dict[Any, list[Membership]] = defaultdict(list)
+        for member_id, user_id, project_id, role in session.execute(
+            select(
+                ProjectMember.id,
+                ProjectMember.user_id,
+                ProjectMember.project_id,
+                ProjectMember.role,
+            )
+        ):
+            memberships[user_id].append(
+                Membership(
+                    str(project_id),
+                    projects[project_id],
+                    tuple(assignments[member_id]),
+                    role,
+                )
+            )
+        modules: dict[Any, set[str]] = defaultdict(set)
+        for user_id, code in session.execute(
+            select(
+                UserModulePermission.user_id,
+                UserModulePermission.permission_code,
+            )
+        ):
+            modules[user_id].add(code)
+        delegations: dict[Any, set[str]] = defaultdict(set)
+        for user_id, module in session.execute(
+            select(UserModuleDelegation.user_id, UserModuleDelegation.module)
+        ):
+            delegations[user_id].add(module)
+        people = []
+        for row in session.execute(
+            select(
+                User.id,
+                User.username,
+                User.name_zh,
+                User.name_en,
+                User.is_active,
+                User.is_admin,
+                User.is_external_collaborator,
+                User.can_manage_people,
+                User.can_manage_all_projects,
+                User.can_manage_templates,
+            ).order_by(User.id)
+        ):
+            rights = frozenset(
+                name
+                for name, enabled in (
+                    ("people", row.can_manage_people),
+                    ("all_projects", row.can_manage_all_projects),
+                    ("templates", row.can_manage_templates),
+                )
+                if enabled
+            )
+            people.append(
+                preview_person(
+                    Person(
+                        id=str(row.id),
+                        username=row.username,
+                        name=row.name_zh or row.name_en or row.username,
+                        active=row.is_active,
+                        admin=row.is_admin,
+                        external=row.is_external_collaborator,
+                        module_codes=frozenset(modules[row.id]),
+                        delegations=frozenset(delegations[row.id]),
+                        management_rights=rights,
+                        memberships=tuple(memberships[row.id]),
+                    ),
+                    tuple(str(key) for key in projects),
+                )
+            )
+        revisions = sorted(
+            session.scalars(
+                text("SELECT version_num FROM alembic_version")
+            ).all()
+        )
+    return {
+        "kind": "permission-conversion-preview",
+        "legacy_source": "b209b60",
+        "database_revisions": revisions,
+        "notes": [
+            "唯讀預覽，未執行轉換，未新增或改寫操作紀錄。",
+            "待確認者的 after 僅列已知部分；removed 不代表已核准收回。",
+            "held 是持有授權，effective 另排除停用帳號。",
+            "比較授權動作與模組碼，非逐端點業務可操作保證；"
+            "狀態、原作答者、生命週期及 CAS 等條件仍適用。",
+            "舊模組 .use 碼退場不等於同模組功能全部消失，"
+            "請一併查看專案動作差異與三項管理權。",
+        ],
+        "review_reasons": REVIEW_REASONS,
+        "users": people,
+    }
+
+
+def _escape(value: object) -> str:
+    return (
+        str(value)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "&#124;")
+        .replace("`", "&#96;")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
+
+
+def _codes(values: Sequence[str]) -> str:
+    return "、".join(_escape(v) for v in values) or "無"
+
+
+def _render_comparison(title: str, comparison: dict) -> list[str]:
+    return [
+        f"**{title}**",
+        "",
+        "| 轉換前 | 轉換後 | 多了什麼 | 少了什麼 |",
+        "|---|---|---|---|",
+        "| "
+        + " | ".join(
+            _codes(comparison[k])
+            for k in ("before", "after", "added", "removed")
+        )
+        + " |",
+        "",
+    ]
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    """產出負責人可核對的逐人清單；跳脫資料中的表格與 HTML 語法。"""
+    lines = [
+        "# 權限轉換唯讀預覽",
+        "",
+        *report["notes"],
+        "",
+        "資料庫 revision：" + _codes(report["database_revisions"]),
+        "",
+    ]
+    for user in report["users"]:
+        lines.extend(
+            [
+                f"## {_escape(user['name'])}（{_escape(user['username'])}）",
+                "",
+                f"人員識別：{user['user_id']}",
+                "",
+                f"帳號：{'啟用' if user['active'] else '停用'}；"
+                f"Admin：{'是' if user['admin'] else '否'}；"
+                "映射："
+                + ("已知" if user["mapping_complete"] else "待逐人確認"),
+                "",
+                "管理權："
+                + _codes(user["management_before"])
+                + " → "
+                + _codes(user["management_after"]),
+                "",
+                "舊模組碼：" + _codes(user["module_codes"]),
+                "",
+                "舊委派：" + _codes(user["delegations"]),
+                "",
+            ]
+        )
+        lines.extend(_render_comparison("全域持有授權", user["global_held"]))
+        lines.extend(
+            _render_comparison("全域目前可用", user["global_effective"])
+        )
+        for project in user["projects"]:
+            lines.extend(
+                [
+                    "### " + _escape(project["project_name"]),
+                    "",
+                    "專案識別：" + project["project_id"],
+                    "",
+                    "舊角色："
+                    + _codes(
+                        [
+                            f"{r['name']} ({r['id']})"
+                            for r in project["legacy_roles"]
+                        ]
+                    ),
+                    "",
+                    "目前固定角色：" + (project["current_role"] or "無") + "；"
+                    "預計固定角色：" + (project["proposed_role"] or "待確認"),
+                    "",
+                ]
+            )
+            lines.extend(_render_comparison("專案持有授權", project["held"]))
+            lines.extend(
+                _render_comparison("專案目前可用", project["effective"])
+            )
+        lines.extend(["**逐人確認清單**", ""])
+        lines.extend(
+            "- "
+            + REVIEW_REASONS[item["reason"]]
+            + (f"（專案 {item['project_id']}）" if item["project_id"] else "")
+            for item in user["review"]
+        )
+        if not user["review"]:
+            lines.append("無")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """沿用資料庫環境變數，只輸出 stdout；錯誤不洩露連線字串。"""
+    parser = argparse.ArgumentParser(
+        description="權限轉換唯讀預覽（不轉換資料）"
+    )
+    parser.add_argument(
+        "--format", choices=("markdown", "json"), default="markdown"
+    )
+    args = parser.parse_args(argv)
+    engine = None
+    try:
+        url = make_url(get_database_url())
+        if url.get_backend_name() == "sqlite":
+            # 只允許既有檔案，避免拼錯路徑時建立空資料庫。
+            path = Path(url.database or "").resolve(strict=True)
+            url = url.set(
+                database=path.as_uri(),
+                query={
+                    "mode": "ro",
+                    "uri": "true",
+                },
+            )
+        engine = create_engine(url)
+        with readonly_session(engine) as session:
+            report = build_preview(session)
+        print(
+            json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
+            if args.format == "json"
+            else render_markdown(report)
+        )
+        return 0
+    except (SQLAlchemyError, OSError, ValueError):
+        print(
+            "permission-preview: 無法讀取資料庫，請確認連線與 schema 已升版。",
+            file=sys.stderr,
+        )
+        return 2
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

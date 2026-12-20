@@ -13,7 +13,11 @@ def main(arguments: list[str] | None = None) -> int:
     if args == ["version"]:
         print(release_identity())
         return 0
-    print("Usage: python -m app version", file=sys.stderr)
+    if args and args[0] == "permission-preview":
+        from app.cli.permission_preview import main as preview
+
+        return preview(args[1:])
+    print("Usage: python -m app {version|permission-preview}", file=sys.stderr)
     return 2
 
 
