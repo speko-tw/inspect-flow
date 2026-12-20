@@ -9,7 +9,7 @@
     <title>R3 報告表單原型（#1135）</title>
     <!--
   #1135 可點原型：專案「報告」頁籤的 R3 切片（#907）——報告列表與狀態、
-  新增報告流程、報告表單（表頭、文字欄位、文件編號）、已過期提示、
+  新增報告流程、報告表單（表頭、文字欄位、文件編號）、資料已變動提示、
   重新產生與失敗訊息、唯讀身分。
   - 單一自足檔案，不連外部資源；資料全是虛構的示範資料。
   - 視覺 token 與元件規則沿用 UDS（docs/specs/ui-design-system）與
@@ -1917,6 +1917,17 @@
           grid-column: 1 / -1;
         }
       }
+      a[href] {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        min-width: 44px;
+      }
+      button, summary { min-width: 44px; }
+      .acts-cell:has([data-discard]) { white-space: normal; }
+      [data-discard] { margin-top: var(--space-3); min-width: 0; }
+      [data-discard] .nb { white-space: normal; }
+      [data-proposed] { margin-top: var(--space-2); }
     </style>
   </head>
   <body>
@@ -1994,26 +2005,36 @@
       }
 
       /* 依所選項目算出表單的預設值（RPT-R08 欄位目錄「自動帶入」的部分）。 */
+      function dateRange(ids) {
+        const dates = ids.map(item).map((i) => i.done).filter(Boolean).sort()
+        if (!dates.length) return '尚無日期'
+        return dates[0] === dates.at(-1)
+          ? dates[0] : `${dates[0]} ～ ${dates.at(-1)}`
+      }
+
       function defaultsFor(ids, no) {
         const its = ids.map(item)
         const uniq = (k) => [...new Set(its.map((i) => i[k]))]
-        const dates = its.map((i) => i.done).filter(Boolean).sort()
         const zones = uniq('zone')
+        const area = zones.length > 1
+          ? `${zones[0]} 等 ${zones.length} 區` : zones[0]
         return {
-          name: `${zones.join('、')} 自主檢查報告`,
+          name: `${area} 自主檢查報告 ${dateRange(ids)}`,
           no,
           title: PROJ.title,
           biz: PROJ.biz,
           owner: PROJ.owner,
           place: PROJ.place,
-          sub: uniq('trade').join('、'),
-          loc: zones.join('、'),
-          dates:
-            dates.length > 1 && dates[0] !== dates[dates.length - 1]
-              ? `${dates[0]} ～ ${dates[dates.length - 1]}`
-              : dates[0] || '',
           contractor: '',
           note: '',
+        }
+      }
+
+      /* 預覽固定產製當下的表頭與逐筆內容，不讀取後續表單。 */
+      function previewSnapshot(r, at) {
+        return {
+          form: { ...r.form }, cnt: { ...r.cnt }, at,
+          items: r.items.map((id) => ({ ...item(id) })),
         }
       }
 
@@ -2039,7 +2060,7 @@
         }
         // 預覽保留產生當下的計數，避免範圍變更改寫舊快照。
         report.preview = report.hasPreview
-          ? { cnt: { ...report.cnt }, at: report.previewAt }
+          ? previewSnapshot(report, report.previewAt)
           : null
         return report
       }
@@ -2123,6 +2144,8 @@
           sim: 'ok',
           clock: 0,
           nextSeq: 6,
+          nextReport: 6,
+          discard: null,
           nextAtt: 8,
           reports: seed(),
           sel: new Set(),
@@ -2181,7 +2204,7 @@
         if (r.status === 'generating') return { k: 'info', t: '◔ 產生中' }
         if (r.lastFail) return { k: 'danger', t: '✕ 產生失敗' }
         if (r.status === 'draft') return { k: 'neutral', t: '✎ 草稿' }
-        if (r.stale) return { k: 'warning', t: '▲ 已過期' }
+        if (r.stale) return { k: 'warning', t: '▲ 資料已變動' }
         return { k: 'success', t: '✓ 預覽可下載' }
       }
       const statBadge = (r) => {
@@ -2205,7 +2228,7 @@
           }
         if (f.kind === 'lease_expired')
           return {
-            head: '產生超過 90 秒，這次已停止。',
+            head: '讀取狀態時發現產製工作已逾期，這次已停止。',
             body: `${old}請按「重試產生」，表單與挑選內容都還在。`,
           }
         if (f.kind === 'changed')
@@ -2238,6 +2261,7 @@
           at: fakeNow(),
           res: 'run',
         }
+        att.snapshot = previewSnapshot(r, att.at)
         r.attempts.unshift(att)
         r.status = 'generating'
         r.genStart = Date.now()
@@ -2276,7 +2300,7 @@
         })
       }
 
-      function finishGen(id, mode) {
+      function finishGen(id, mode, refresh = true) {
         const r = rep(id)
         if (!r || r.status !== 'generating') return
         const att = r.attempts[0]
@@ -2290,7 +2314,7 @@
           r.lastFail = null
           r.previewAt = at
           // 新預覽另存計數快照，不與可變的報告計數共用物件。
-          r.preview = { cnt: { ...r.cnt }, at }
+          r.preview = { ...(att.snapshot || previewSnapshot(r, at)), at }
           r.justDone = true
           att.res = 'ok'
           r.upd = at
@@ -2309,17 +2333,13 @@
           r.lastFail = { kind: mode, at, attId: att.id, photos: [] }
           r.upd = at
         }
-        if (refreshReport(id, mode === 'ok' ? {} : { alert: true }))
+        if (refresh && refreshReport(id, mode === 'ok' ? {} : { alert: true }))
           announce(mode === 'ok' ? '預覽已產生，可以下載' : '產生失敗')
       }
 
       /* 每 0.5 秒更新倒數與已等秒數；不重畫整頁，避免搶走焦點。 */
       setInterval(() => {
         const now = Date.now()
-        // 種子與一般工作共用逾時邊界，避免示範計時永不結束。
-        S.reports.filter((r) => r.status === 'generating'
-          && r.genStart && now - r.genStart >= 90000)
-          .forEach((r) => finishGen(r.id, 'lease_expired'))
         const expired = []
         Object.entries(S.busy).forEach(([id, until]) => {
           if (until <= now) {
@@ -2385,7 +2405,10 @@
               <span class="proto-tag">原型控制列（不是產品畫面）</span>
               <span class="proto-who">目前身分：<b>${r.name}</b>（${r.note}）</span>
               <div class="proto-tools">
-                ${B('chip', S.notes ? '關閉備註面板' : '備註面板：設計決定與待決問題', `${da('notes')} aria-expanded="${S.notes}" aria-controls="drawer"`)}
+                ${B('chip', S.notes ? '關閉備註面板'
+                  : '備註面板：已定案與設計決定',
+                  `${da('notes')} aria-expanded="${S.notes}"`
+                  + ' aria-controls="drawer"')}
               </div>
             </div>
             <div class="proto-row">
@@ -2422,16 +2445,19 @@
       }
 
       const WALK = [
-        ['看報告列表：五種狀態各一份（草稿、產生中、預覽可下載、已過期、產生失敗）。', da('w', { s: 1 })],
+        ['看報告列表：五種狀態各一份（草稿、產生中、預覽可下載、資料已變動、產生失敗）。', da('w', { s: 1 })],
         ['按「新增報告」，勾選查核項目（先勾 3F 機房的三項），按「下一步」。', da('w', { s: 2 })],
-        ['開草稿的表單：看表頭預帶值、「來自專案」標籤，改地點看「只影響這份報告」。', da('w', { s: 3 })],
+        [`看日期區間預設名稱與唯讀「本報告涵蓋」；改工程名稱或業主，看來源、還原與專案資料提示。改報告名稱`
+          + `後回挑選換範圍，再按下一步看「套用新預設」。`,
+          da('w', { s: 3 })],
         ['把文件編號改成 RPT-000002，看重複錯誤與「改回預設編號」。', da('w', { s: 4 })],
-        ['看右側「不能在這裡改」：查核結果、實測值、照片要回查核資料修。', da('w', { s: 5 })],
+        ['核對各欄實際印出位置；分項、檢查位置、檢查日期逐筆唯讀，結果、實測值、照片回查核資料修。', da('w', { s: 5 })],
         ['按「產生報告」，看產生中進度，完成後下載預覽。', da('w', { s: 6 })],
-        ['按控制列「模擬：查核資料被改了」，再開該報告看「已過期」橫幅，按「重新產生」。', da('w', { s: 7 })],
+        ['按控制列「模擬：查核資料被改了」，再開該報告看「資料已變動」橫幅，按「重新產生」。', da('w', { s: 7 })],
         ['把「下次按產生的結果」改成忙碌、來源已變或 PDF 失敗，再按重新產生，看失敗訊息位置。', da('w', { s: 8 })],
         ['切到「專案查核人員」，看只能檢視的列表與說明。', da('w', { s: 9 })],
-        ['打開「備註面板」，看設計決定與給負責人的待決問題。', da('w', { s: 10 })],
+        ['打開備註面板，核對已定案 D1～D3 及實作邊界。', da('w', { s: 10 })],
+        ['回列表捨棄草稿：先取消再確認，核對「編號不回收」；新增下一份，序號不倒退。', da('w', { s: 11 })],
       ]
 
       function header() {
@@ -2477,7 +2503,15 @@
 
       /* ===================== 報告列表 ===================== */
 
+      /* 原型於讀取時模擬回收；秒數只供示範，不是服務完成承諾。 */
+      function recoverExpired() {
+        S.reports.filter((r) => r.status === 'generating'
+          && r.genStart && Date.now() - r.genStart >= 90000)
+          .forEach((r) => finishGen(r.id, 'lease_expired', false))
+      }
+
       function viewList() {
+        recoverExpired()
         const rows = S.reports
         const can = eng()
         const newBtn = can
@@ -2531,7 +2565,10 @@
         if (r.status === 'generating')
           sub = `<span class="sub"><span class="spin" aria-hidden="true" style="width:12px;height:12px;border-width:2px;vertical-align:-1px"></span> 已等 <span data-elapsed="${r.id}">${r.genStart ? Math.floor((Date.now() - r.genStart) / 1000) : r.seedElapsed}</span> 秒</span>`
         else if (r.lastFail)
-          sub = `<span class="sub warn-n">${esc(failText(r).head.replace('這次沒有產生：', ''))}</span>${r.hasPreview ? '<span class="sub">舊預覽仍可下載，但已過期</span>' : ''}`
+          sub = '<span class="sub warn-n">'
+            + esc(failText(r).head.replace('這次沒有產生：', ''))
+            + '</span>' + (r.hasPreview
+              ? '<span class="sub">舊預覽仍可下載，但資料已變動</span>' : '')
         else if (r.stale)
           sub = `<span class="sub">${staleSummary(r)}，預覽還是舊內容</span>`
         else if (r.status === 'draft') sub = '<span class="sub">還沒產生預覽</span>'
@@ -2564,13 +2601,29 @@
             ) + open
           : open
         else acts = open
+        if (can && r.status === 'draft') {
+          acts += B('btn-text', '捨棄草稿',
+            `${da('discard', { id: r.id })} data-fk="discard-${r.id}"`)
+        }
+        const confirmation = S.discard === r.id
+          ? `<div class="notice n-warn" role="group"
+              aria-labelledby="discard-title" data-discard>
+              <div class="nb"><b id="discard-title">捨棄草稿？</b>
+                <p>將移除「${esc(f.name)}」及其預覽。
+                  編號不回收，系統預設序號不會倒退。</p>
+                <div class="btnrow start">
+                  ${B('', '取消捨棄', da('cancelDiscard'))}
+                  ${B('btn-danger', '確認捨棄',
+                    da('confirmDiscard', { id: r.id }))}
+                </div></div></div>` : ''
         return `<tr>
           <td class="nm" data-label="報告名稱"><a href="#/reports/${r.id}">${esc(f.name)}</a></td>
           <td class="mini num" data-label="文件編號">${esc(f.no)}<span class="sub">REV.1</span></td>
           <td data-label="狀態">${statusCell(r)}</td>
           <td class="mini" data-label="內容">${r.cnt.items} 個項目<span class="sub">${r.cnt.photos} 張照片</span></td>
           <td class="mini num" data-label="最後更新">${esc(r.upd)}</td>
-          <td class="acts-cell"><div class="rowbtns">${acts}</div></td>
+          ${`<td class="acts-cell"><div class="rowbtns">`
+            + `${acts}</div>${confirmation}</td>`}
         </tr>`
       }
 
@@ -2664,19 +2717,51 @@
       /* ===================== 步驟 2：報告表單 ===================== */
 
       /* 表頭與文字欄位目錄（RPT-R08）：k 是 report.text_fields 的鍵。 */
+      const NAME_FIELD = {
+        k: 'name', label: '報告名稱', req: true,
+        src: '來自本報告涵蓋範圍',
+        print: '列表辨識名稱；內建表單標題仍是「自主檢查表」。'
+          + '選配封面啟用時，文件名稱才會印出。',
+      }
       const HEAD_FIELDS = [
-        { k: 'title', label: '工程名稱', req: true, src: '來自專案' },
-        { k: 'biz', label: '業務編號', src: '來自專案' },
-        { k: 'owner', label: '業主', src: '來自專案' },
-        { k: 'place', label: '地點', src: '來自專案' },
+        { k: 'title', label: '工程名稱', req: true, src: '來自專案',
+          print: '印在每頁頁首及自主檢查表內。' },
+        { k: 'biz', label: '業務編號', src: '來自專案',
+          print: '印在自主檢查表內，不在每頁頁首。' },
+        { k: 'owner', label: '業主', src: '來自專案',
+          print: '欄位目錄支援映射；目前內建樣板未印此欄。' },
+        { k: 'place', label: '地點', src: '來自專案',
+          print: '工程地點；目前內建樣板未印此欄。'
+            + '各表檢查位置依查核紀錄逐筆帶出。' },
       ]
       const TEXT_FIELDS = [
-        { k: 'sub', label: '分項', src: '來自所選項目的工項' },
-        { k: 'loc', label: '檢查位置', src: '來自所選項目的分區' },
-        { k: 'dates', label: '檢查日期', src: '來自所選項目的完成日期' },
-        { k: 'contractor', label: '承包商', hint: '先用文字填。自動帶入公司資料在後續版本（R5）。' },
-        { k: 'note', label: '說明／備註', area: true, hint: '會印在報告最後，最多 300 字。' },
+        { k: 'contractor', label: '承包商',
+          print: '目前內建輸出有值時，在表內列為「協力廠商」。'
+            + '公司角色自動帶入留待 R5。' },
+        { k: 'note', label: '說明／備註', area: true,
+          print: '最多 300 字；目前內建樣板未配置一般備註，'
+            + '不會印在報告最後，需樣板有對應欄位才輸出。' },
       ]
+
+      function coverage(ids) {
+        const rows = ids.map(item)
+        const unique = (key) => [...new Set(rows.map((i) => i[key]))]
+        return `<section class="panel fsec" aria-label="本報告涵蓋">
+          <h2>本報告涵蓋</h2>
+          <p>分項、檢查位置、檢查日期不能在表單修改；
+            每張「查核項目×任務」表依查核紀錄逐筆帶出。</p>
+          <dl class="dls">
+            <div><dt>分項</dt><dd>${esc(unique('name').join('、'))}</dd></div>
+            <div><dt>檢查位置</dt>
+              <dd>${esc(unique('zone').join('、'))}</dd></div>
+            <div><dt>檢查日期</dt><dd>${esc(dateRange(ids))}</dd></div>
+          </dl>
+          <details class="fold"><summary>逐筆查核紀錄（${rows.length} 筆）</summary>
+            <ul>${rows.map((i) => `<li>${esc(i.name)}：
+              ${esc(i.zone)}；${esc(i.done)}</li>`).join('')}</ul>
+          </details>
+        </section>`
+      }
 
       function guard() {
         return `${notice('info', '<b>你的身分不能新增或修改報告。</b><span class="sub">需要專案工程師以上。</span>')}<div class="btnrow start" style="margin-top:var(--space-4)">${A('', '回到報告列表', '#/reports')}</div>`
@@ -2707,6 +2792,20 @@
           </div>
           ${input}
           <p class="hint" id="${id}-h" data-hint>${hasSrc ? (dirty ? `原本的值：${esc(def)}` : '') : esc(d.hint || '')}</p>
+          <p class="hint">${esc(d.print || '')}</p>
+          ${['title', 'owner'].includes(d.k)
+            ? `<p class="hint warn-n" data-repeat ${dirty ? '' : 'hidden'}>
+              每份報告都要這樣印的話，請專案管理者修改專案資料。</p>` : ''}
+          <div data-proposed ${S.edit.proposed?.[d.k] === undefined
+            ? 'hidden' : ''}>
+            <p class="hint warn-n">挑選範圍已變，新預設是
+              「${esc(S.edit.proposed?.[d.k])}」，要套用嗎？</p>
+            <div class="btnrow start">
+              ${B('', '套用新預設', da('applyDefault', { k: d.k }))}
+              ${B('btn-text', '保留目前填寫',
+                da('keepDefault', { k: d.k }))}
+            </div>
+          </div>
           <p class="err" id="${id}-e" data-err hidden></p>
         </div>`
       }
@@ -2745,12 +2844,7 @@
               <section class="panel fsec" aria-labelledby="h-no">
                 <h2 id="h-no">文件編號與名稱</h2>
                 <p class="lead">編號用來在這個專案裡認出這份報告；核發後編號鎖定，不能再改。</p>
-                <div class="field" data-field="name">
-                  <div class="flabel"><label for="f-name">報告名稱 <span class="req" aria-hidden="true">*</span></label></div>
-                  <input type="text" id="f-name" data-f="name" value="${esc(f.name)}" required aria-describedby="f-name-h f-name-e">
-                  <p class="hint" id="f-name-h">列表上看到的名字，也會印在報告上。</p>
-                  <p class="err" id="f-name-e" data-err hidden></p>
-                </div>
+                ${fieldHTML(NAME_FIELD, r, f)}
                 <div class="field" data-field="no">
                   <div class="flabel"><label for="f-no">文件編號 <span class="req" aria-hidden="true">*</span></label>
                     <span class="tag" data-src ${f.no !== defNo ? 'hidden' : ''}>系統預設</span>
@@ -2761,8 +2855,8 @@
                     <button type="button" class="btn" data-reset ${f.no !== defNo ? '' : 'hidden'} ${da('resetNo')} data-fk="reset-no">改回預設編號 ${esc(defNo)}</button>
                   </div>
                   <p class="hint" id="f-no-h">${
-                    '同一個專案裡不能重複。核發後編號鎖定，不能再改。' +
-                    '取消草稿與編號釋放規則見 RPT-R21；此原型不提供取消入口。'
+                    '單份報告的文件編號可依業主收文習慣修改，' +
+                    '同一專案不能重複。核發後鎖定；捨棄草稿不讓預設序號倒退。'
                   }<span class="muted">（原型：試試填 <button type="button"
                     class="btn-text btn" style="min-height:44px"
                     ${da('fillDup')}>RPT-000002</button>）</span></p>
@@ -2774,14 +2868,15 @@
               </section>
 
               <section class="panel fsec" aria-labelledby="h-head">
-                <h2 id="h-head">表頭資料（每頁表頭都會印）</h2>
+                <h2 id="h-head">本報告的專案文字</h2>
                 ${notice('info', '<b>只影響這份報告。</b><span class="sub">這裡改的字不會改到專案資料，也不會影響別份報告。要改專案資料請到專案「概況」。</span>', '', 'style="margin:var(--space-3) 0 var(--space-4)"')}
                 ${HEAD_FIELDS.map((d) => fieldHTML(d, r, f)).join('')}
               </section>
 
+              ${coverage(edit.items)}
               <section class="panel fsec" aria-labelledby="h-text">
                 <h2 id="h-text">其他文字欄位</h2>
-                <p class="lead">帶入的值可以改；不想印的欄位留空就不會印。</p>
+                <p class="lead">本報告專用；是否印出依目前樣板的實際欄位，請看各欄說明。</p>
                 ${TEXT_FIELDS.map((d) => fieldHTML(d, r, f)).join('')}
               </section>
             </div>
@@ -2893,13 +2988,20 @@
           else inp.removeAttribute('aria-invalid')
           return
         }
-        const d = [...HEAD_FIELDS, ...TEXT_FIELDS].find((x) => x.k === k)
+        const d = [NAME_FIELD, ...HEAD_FIELDS, ...TEXT_FIELDS]
+          .find((x) => x.k === k)
         if (d && d.src) {
           const dirty = f[k] !== r.defs[k]
           $('[data-src]', box).hidden = dirty
           $('[data-chg]', box).hidden = !dirty
           $('[data-reset]', box).hidden = !dirty
-          $('[data-hint]', box).textContent = dirty ? `原本的值：${r.defs[k]}` : ''
+          $('[data-hint]', box).textContent = dirty
+            ? `原本的值：${r.defs[k]}` : ''
+          const repeat = $('[data-repeat]', box)
+          if (repeat) repeat.hidden = !dirty
+          if (!dirty && S.edit.proposed) delete S.edit.proposed[k]
+          $('[data-proposed]', box).hidden =
+            S.edit.proposed?.[k] === undefined
         }
         if (S.edit.shown) paintErrors(r.id)
       }
@@ -2911,12 +3013,19 @@
       }
 
       function paper(r, old) {
-        const f = r.form
-        return `<div class="paper${old ? ' old' : ''}" role="img" aria-label="預覽檔縮圖：${esc(f.name)}${old ? '（已過期）' : ''}">
-          <div class="ph"><b>${esc(f.title)}</b><span>${esc(f.no)}　REV.1</span><span>業主：${esc(f.owner)}　地點：${esc(f.place)}</span></div>
-          <div class="ln"></div><div class="ln s"></div><div class="ln"></div><div class="ln"></div><div class="ln s"></div><div class="ln"></div>
+        const f = r.preview.form
+        return `<div class="paper${old ? ' old' : ''}" role="img"
+          aria-label="預覽檔縮圖：${esc(f.name)}${old
+            ? '（過期・僅供核對）' : ''}">
+          <div class="ph"><b>${esc(f.title)}</b>
+            <span>${esc(f.no)}　REV.1</span></div>
+          <p>自主檢查表</p>
+          <p>業務編號：${esc(f.biz)}</p>
+          <p>${r.preview.items.map((i) => esc(i.name)).join('、')}</p>
+          <div class="ln"></div><div class="ln s"></div>
           <div class="wm" aria-hidden="true">預覽</div>
-          ${old ? '<div class="stamp" aria-hidden="true">已過期</div>' : ''}</div>`
+          ${old ? '<div class="stamp">過期・僅供核對</div>' : ''}
+        </div>`
       }
 
       function viewDetail(id) {
@@ -2940,7 +3049,13 @@
           const sec = r.genStart ? Math.floor((Date.now() - r.genStart) / 1000) : r.seedElapsed || 0
           banner = notice(
             'info',
-            `<b><span class="spin" aria-hidden="true"></span> 產生中…已等 <span data-elapsed="${id}">${sec}</span> 秒</b><span class="sub">DOCX 與 PDF 都完成才會出現下載連結，轉成 PDF 可能要一分鐘左右，請先不要離開這一頁。超過時間沒完成，系統會自動標成失敗，可以重試。</span><span class="acts-in"><button type="button" class="btn" disabled>產生中…</button></span>`,
+            `<b><span class="spin" aria-hidden="true"></span>`
+            + ` 產生中…已等 <span data-elapsed="${id}">${sec}</span>`
+            + ` 秒</b><span class="sub">DOCX 與 PDF 都完成才會出現下載連結，處`
+            + `理時間依內容與系統負載而異，請勿重複送出。若連線中斷，請回列表查看同一份報告的最新狀態；離頁不代`
+            + `表取消或成功。</span><span class="acts-in"><button type`
+            + `="button" class="btn" disabled>產生中…</button></sp`
+            + `an>`,
             '',
             'data-gen tabindex="-1"',
           )
@@ -2978,7 +3093,7 @@
         } else if (stale) {
           banner = notice(
             'warn',
-            `<b>這份預覽已過期：${staleSummary(r)}。</b><span class="sub">${
+            `<b>這份預覽資料已變動：${staleSummary(r)}。</b><span class="sub">${
               '現在下載到的是舊內容，不能當最新結果使用。' +
               '按「重新產生」即可更新預覽。'
             }</span><details class="fold" open><summary>${
@@ -3007,17 +3122,19 @@
               <div class="prevgrid">
                 ${paper(r, r.stale)}
                 <div class="stack" style="--stack:var(--space-3)">
-                  <p>${r.stale ? `${badge('warning', '▲ 舊預覽')} ` : ''}產生時間
+                  <p>${r.stale ? `${badge('warning', '▲ 過期・僅供核對')} ` : ''}產生時間
                     <span class="num">${esc(r.previewAt)}</span>・
                     ${previewCount.items} 個查核項目、
                     ${previewCount.photos} 張照片</p>
                   <div class="btnrow start">
                     <div class="download-action">${
-                      B('', '下載 PDF 預覽', da('dl', { id, k: 'PDF' }))
+                      B('', `${r.stale ? '過期・僅供核對｜' : ''}下載 PDF 預覽`,
+                        da('dl', { id, k: 'PDF' }))
                     }<span class="small" data-download-status role="status"
                       hidden></span></div>
                     <div class="download-action">${
-                      B('', '下載 DOCX 預覽', da('dl', { id, k: 'DOCX' }))
+                      B('', `${r.stale ? '過期・僅供核對｜' : ''}下載 DOCX 預覽`,
+                        da('dl', { id, k: 'DOCX' }))
                     }<span class="small" data-download-status role="status"
                       hidden></span></div>
                   </div>
@@ -3040,20 +3157,23 @@
             <p class="hint">查核結果、實測值與照片不能在報告上改。要改請到 <a href="#/stub/items?r=${id}">查核項目</a> 修正，修好後在這裡按「重新產生」。</p>
           </section>`
 
+        const value = (key) => `${esc(f[key]) || '（空白）'}${
+          f[key] !== r.defs[key]
+            ? `<span class="tag tag-warn">已改・只影響這份報告</span>
+              <span class="sub">原預填：${esc(r.defs[key]) || '（空白）'}</span>`
+            : ''}`
         const form = `<section class="panel" aria-labelledby="h-form">
             <div class="toolbar"><h2 id="h-form">這份報告的表單資料</h2>${can ? A('', '編輯表單', `#/reports/${id}/form`) : ''}</div>
             <dl class="dls" style="margin-top:var(--space-3)">
-              <div><dt>報告名稱</dt><dd>${esc(f.name)}</dd></div>
-              <div><dt>文件編號／版次</dt><dd class="num">${esc(f.no)}　REV.1</dd></div>
-              <div><dt>工程名稱</dt><dd>${esc(f.title)}</dd></div>
-              <div><dt>業務編號</dt><dd>${esc(f.biz)}</dd></div>
-              <div><dt>業主</dt><dd>${esc(f.owner)}</dd></div>
-              <div><dt>地點</dt><dd>${esc(f.place)}</dd></div>
-              <div><dt>分項</dt><dd>${esc(f.sub)}</dd></div>
-              <div><dt>檢查位置</dt><dd>${esc(f.loc)}</dd></div>
-              <div><dt>承包商</dt><dd>${esc(f.contractor) || '<span class="muted">（空白，不印）</span>'}</dd></div>
-              <div><dt>檢查日期</dt><dd>${esc(f.dates)}</dd></div>
-              <div class="wide"><dt>說明／備註</dt><dd>${esc(f.note) || '<span class="muted">（空白，不印）</span>'}</dd></div>
+              <div><dt>報告名稱</dt><dd>${value('name')}</dd></div>
+              ${`<div><dt>文件編號／版次</dt><dd class="num">`
+                + `${value('no')}　REV.1</dd></div>`}
+              <div><dt>工程名稱</dt><dd>${value('title')}</dd></div>
+              <div><dt>業務編號</dt><dd>${value('biz')}</dd></div>
+              <div><dt>業主</dt><dd>${value('owner')}</dd></div>
+              <div><dt>地點</dt><dd>${value('place')}</dd></div>
+              <div><dt>承包商</dt><dd>${value('contractor')}</dd></div>
+              <div class="wide"><dt>說明／備註</dt><dd>${value('note')}</dd></div>
             </dl>
           </section>`
 
@@ -3067,7 +3187,7 @@
                     photo: '照片檔案找不到',
                     changed: '產生期間查核資料被修改',
                     pdf: 'PDF 轉換失敗',
-                    lease_expired: '產生超過 90 秒被系統停止',
+                    lease_expired: '讀取時發現工作已逾期並回收',
                   }
                   const why = a.res === 'fail' ? whyMap[a.kind] : ''
                   return `<li><span class="when">${esc(a.at)}</span><span class="what">第 ${a.n} 次 ${res} <span class="muted small">${a.id}${why ? '・' + why : ''}</span></span></li>`
@@ -3106,7 +3226,7 @@
             : ''}
           <div class="stack">
             ${banner}
-            ${dl}${content}${form}${att}
+            ${dl}${content}${coverage(r.items)}${form}${att}
           </div>`
       }
 
@@ -3132,14 +3252,19 @@
 
       function drawer() {
         return `
-          <div class="drawer-h"><h2 id="drawer-t" style="font-size:1.125rem">備註：設計決定與待決問題</h2>${B('', '關閉', da('notes'))}</div>
-          <h3>給負責人的待決問題</h3>
-          <div class="q"><b>1. 表單放在挑選之前，還是之後？</b>
-            <p class="small"><span class="rec">建議：之後。</span>預設名稱、分項、位置、日期都要看挑了什麼才算得出來；檢查層級不能混（RPT-R04），挑完才知道屬於哪個系列；也和已上線的挑選畫面（「新增報告」不建草稿）一致。</p>
-            <p class="small muted">替代：先填表單再挑選。好處是一開始就能命名、拿到編號；壞處是換篩選會清掉勾選，表單卻還留著，兩邊容易對不上。</p></div>
-          <div class="q"><b>2. 表頭哪些欄位讓人改？</b>
-            <p class="small">原型：工程名稱、業務編號、業主、地點都能改，每欄標「來自專案」，改了顯示「已改・只影響這份報告」並可還原。版次、頁碼唯讀。</p>
-            <p class="small muted">替代：只開放地點與業務編號，工程名稱與業主鎖定專案值，避免報告和合約寫法不一致。</p></div>
+          ${`<div class="drawer-h"><h2 id="drawer-t" style="f`
+            + `ont-size:1.125rem">備註：已定案與設計決定</h2>`
+            + `${B('', '關閉', da('notes'))}</div>`}
+          <h3>已定案（2026-12-20）</h3>
+          <p>依 #907 定案留言 7880670999；協調者複核同意，負責人可推翻。</p>
+          <div class="q"><b>D1：先挑選，再填表單</b>
+            <p>挑選 → 填表單 → 產生；按下一步才建立草稿與編號。</p></div>
+          <div class="q"><b>D2：專案表頭文字皆可改</b>
+            <p>工程名稱、業務編號、業主、地點只影響本報告，
+              可還原；版次與頁碼唯讀。各欄另說明樣板實際印出位置。</p></div>
+          <div class="q"><b>D3：現場事實逐筆帶出</b>
+            <p>分項、檢查位置、檢查日期不在表單改，
+              以唯讀「本報告涵蓋」摘要及逐筆紀錄呈現。</p></div>
           <h3>規格既定行為</h3>
           <div class="q"><b>3. 前次預覽仍可下載檢視</b>
             <p class="small">RPT-R12／RPT-AC12：保留前次預覽供下載檢視，
@@ -3150,9 +3275,9 @@
             }</p>
             <p class="small muted">${
               '規格已定為 RPT-{sequence:06d}（RPT-R10）；' +
-              '若要換成其他格式，須走規格變更。'
+              '單份文件編號可依業主習慣修改；只有改系統預設規則才須規格變更。'
             }</p></div>
-          <div class="q"><b>5. 產生過預覽後，還能改放進報告的範圍嗎？</b>
+          <div class="q"><b>5. 產生預覽後仍可修改收錄範圍</b>
             <p>${
               '規格既定行為：產生預覽後仍可回到挑選調整範圍，也可修改表單；' +
               '儲存後回到草稿，form revision 加 1，舊預覽標為過期（RPT-R12）。'
@@ -3161,17 +3286,23 @@
           <h3>設計決定</h3>
           <ol>
             <li><b>流程：</b>挑選 → 填表單 → 產生與下載，頂端用三步驟列。按「下一步」才建立草稿並給編號；中途離開，草稿留在列表。</li>
-            <li><b>狀態用白話，每個都有符號與文字：</b>草稿、產生中、預覽可下載、已過期、產生失敗。對照規格狀態：草稿、產出中、待核發（預覽）。「已過期」是待核發加過期旗標；失敗後若有前次預覽，列表仍顯示「產生失敗」並註明舊預覽已過期。</li>
-            <li><b>過期不要人手動處理：</b>來源查核資料或照片異動後，自動在報告旁出現橫幅，列出變了什麼，一顆「重新產生」按鈕，不必進表單（RPT-R11、R12）。</li>
+            ${`<li><b>狀態用白話，每個都有符號與文字：</b>草稿、產生中、預覽可下載、資料已變動、產生`
+              + `失敗。對照規格狀態：草稿、產出中、待核發（預覽）。「資料已變動」是待核發加過期旗標；失敗後若有前`
+              + `次預覽，列表仍顯示「產生失敗」並註明舊預覽資料已變動。</li>`}
+            ${`<li><b>資料變動自動提示：</b>來源查核資料或照片異動後，自動在報告旁出現橫幅，列出變了`
+              + `什麼，一顆「重新產生」按鈕，不必進表單（RPT-R11、R12）。</li>`}
             <li><b>表單修改依規格回草稿：</b>${
               '儲存後 form revision 加 1，舊預覽標過期；' +
               '可儲存並重新產生（RPT-R12）。'
             }</li>
-            <li><b>表頭「只影響這份報告」寫在區塊最上面，</b>每欄再標來源與是否改過，並提供還原。</li>
+            ${`<li><b>表頭「只影響這份報告」寫在區塊最上面，</b>每欄再標來源與是否改過，並提供還原；`
+              + `範圍變更後，人工值與新預設不同就提示套用或保留。改工程名稱／業主時提醒專案資料的維護入口，詳情也`
+              + `標出修改。</li>`}
             <li><b>不能改的內容放右側唯讀區：</b>說明為什麼不能改、去哪修、修完做什麼。手機上排在表單之後。</li>
             <li><b>文件編號即時檢查：</b>一輸入就檢查同專案是否重複，錯誤顯示在欄位下，並提供「改回預設編號」；版次不能改。</li>
             <li><b>失敗訊息靠近按鈕：</b>說明發生什麼事、資料有沒有受影響、下一步。忙碌（429）顯示倒數並停用按鈕，表單內容保留。</li>
-            <li><b>產生進度在按鈕旁：</b>已等秒數、預期時間與「不要離開」；完成後下方出現下載。</li>
+            ${`<li><b>產生進度在按鈕旁：</b>顯示已等秒數，不承諾固定完成時間。中斷後回列表查同一報告`
+              + `，離頁不代表取消；逾期工作於讀取時模擬回收，真實後端續跑行為由 R3 驗證。</li>`}
             <li><b>專案查核人員：</b>${
               '依 RPT-R24 可查看草稿、歷史及下載預覽；' +
               '不能新增、修改表單或產生。需要修改或產生，請洽專案工程師。'
@@ -3180,9 +3311,9 @@
           </ol>
           <h3>這個原型沒做的</h3>
           <ul>
-            <li>公司角色帶入表頭（承包商、監造等）：R5（#922）。現在承包商先用文字欄。</li>
+            <li>公司角色資料自動帶入（承包商、監造等）：R5（#922）。現在承包商先用文字欄。</li>
             <li>${
-              '取消草稿（RPT-R21）、三層勾選（RPT-R03）、樣板選擇（RPT-R02）' +
+              '三層勾選（RPT-R03）、樣板選擇（RPT-R02）' +
               '及選配封面／申請頁（RPT-R07）。'
             }</li>
             <li>欄位目錄的「流程」欄。</li>
@@ -3197,6 +3328,7 @@
       /* ===================== 主畫面與渲染 ===================== */
 
       function render(o = {}) {
+        recoverExpired()
         const ae = document.activeElement
         const fk = ae && ae.dataset && ae.dataset.fk
         const route = parse()
@@ -3237,7 +3369,7 @@
           const r = rep(id)
           S.edit = {
             id, f: { ...r.form }, items: [...r.items],
-            defs: { ...r.defs }, shown: false,
+            defs: { ...r.defs }, shown: false, proposed: {},
           }
         }
         return S.edit
@@ -3279,16 +3411,27 @@
           const edit = beginEdit(S.flow.id)
           const oldDefs = edit.defs
           const nextDefs = defaultsFor(ids, oldDefs.no)
-          Object.keys(nextDefs).forEach((key) => {
-            if (edit.f[key] === oldDefs[key]) edit.f[key] = nextDefs[key]
-          })
+          const changed = JSON.stringify(sortedItems(edit.items))
+            !== JSON.stringify(ids)
+          if (changed) {
+            edit.proposed = {}
+            Object.keys(nextDefs).forEach((key) => {
+              if (edit.f[key] === oldDefs[key]) {
+                edit.f[key] = nextDefs[key]
+              } else if (key === 'name'
+                || HEAD_FIELDS.some((d) => d.k === key)) {
+                if (edit.f[key] !== nextDefs[key])
+                  edit.proposed[key] = nextDefs[key]
+              }
+            })
+          }
           edit.defs = nextDefs
           edit.items = ids
           S.flow.step = 2
           return edit.id
         }
         const no = `RPT-${pad6(S.nextSeq++)}`
-        const id = 'r' + (S.reports.length + 1)
+        const id = 'r' + S.nextReport++
         const r = mkReport(id, no, ids, { rest: { upd: fakeNow() } })
         S.reports.unshift(r)
         S.flow = { id, step: 2 }
@@ -3335,7 +3478,9 @@
           const status = box && box.querySelector('[data-download-status]')
           if (status) {
             status.textContent =
-              `（原型）這裡會下載 ${r.form.no} 的 ${d.k} 預覽檔；原型不含實際檔案。`
+              `（原型）${r.stale ? '過期・僅供核對｜' : ''}`
+              + `${r.preview.form.no} 的 ${d.k} 預覽檔；`
+              + `產製於 ${r.preview.at}，原型不含實際檔案。`
             status.hidden = false
           }
         },
@@ -3388,6 +3533,47 @@
         openDraft(d) {
           S.flow = { id: d.id, step: 2 }
           S.edit = null
+        },
+        applyDefault(d) {
+          const edit = S.edit
+          edit.f[d.k] = edit.proposed[d.k]
+          delete edit.proposed[d.k]
+          render()
+          $(`#f-${d.k}`).focus({ preventScroll: true })
+        },
+        keepDefault(d) {
+          delete S.edit.proposed[d.k]
+          render()
+          $(`#f-${d.k}`).focus({ preventScroll: true })
+        },
+        discard(d) {
+          if (!eng()) return
+          S.discard = d.id
+          render()
+          const box = $('[data-discard]')
+          box.scrollIntoView({ block: 'nearest' })
+          $('[data-act="cancelDiscard"]').focus({ preventScroll: true })
+        },
+        cancelDiscard() {
+          const id = S.discard
+          S.discard = null
+          render()
+          $(`[data-fk="discard-${id}"]`).focus({ preventScroll: true })
+        },
+        confirmDiscard(d) {
+          const r = rep(d.id)
+          if (!eng() || !r || r.status !== 'draft') return
+          S.reports = S.reports.filter((row) => row.id !== d.id)
+          S.discard = null
+          if (S.edit?.id === d.id) S.edit = null
+          if (S.flow?.id === d.id) S.flow = null
+          setToast('success', `已捨棄草稿 ${esc(r.form.no)}。`
+            + '編號不回收，系統預設序號不會倒退。')
+          render()
+          const result = $('[data-toast]')
+          result.tabIndex = -1
+          result.scrollIntoView({ block: 'nearest' })
+          result.focus({ preventScroll: true })
         },
         resetf(d) {
           S.edit.f[d.k] = S.edit.defs[d.k]
@@ -3480,13 +3666,15 @@
             return render()
           }
           markStale(t)
-          setToast('info', `<b>已模擬：${esc(t.form.no)} 的來源查核資料被修改了。</b><span class="sub"><a href="#/reports/${t.id}">開啟這份報告</a>，看「已過期」橫幅。</span>`)
+          setToast('info', `<b>已模擬：${esc(t.form.no)} 的來源查核資料被修改了。</b><span c`
+            + `lass="sub"><a href="#/reports/${t.id}">開啟這份報告</a`
+            + `>，看「資料已變動」橫幅。</span>`)
           render()
         },
         simStaleFor(d) {
           const t = rep(d.id)
           markStale(t)
-          setToast('warn', '<b>資料已修改，這份報告的預覽變成已過期。</b>', true)
+          setToast('warn', '<b>資料已修改，這份報告的預覽變成資料已變動。</b>', true)
           go(`#/reports/${t.id}`)
         },
         w(d) {
@@ -3506,20 +3694,22 @@
             S.flow = { id: 'r3', step: 2 }
             go('#/reports/r3/form')
             setTimeout(() => {
-              if (s === 4) ACT.fillDup()
+              if (s === 4 && $('#f-no') && S.edit?.id === 'r3')
+                ACT.fillDup()
               if (s === 5) {
                 const l = $('#locked')
-                l.scrollIntoView({ block: 'center' })
-                l.focus({ preventScroll: true })
+                l?.scrollIntoView({ block: 'center' })
+                l?.focus({ preventScroll: true })
               }
-              if (s === 6) $('#formwrap').scrollIntoView({ block: 'center' })
-              if (s === 3) $('#f-place').focus()
+              if (s === 6) $('#formwrap')?.scrollIntoView({ block: 'center' })
+              if (s === 3) $('#f-title')?.focus()
             }, 90)
           } else if (s === 7) {
             S.role = 'eng'
             const t = rep('r2')
             if (t.hasPreview && !t.stale) markStale(t)
-            setToast('info', '<b>已模擬 RPT-000002 的來源資料被修改。</b><span class="sub">看下方的「已過期」橫幅，按「重新產生」。</span>', true)
+            setToast('info', `<b>已模擬 RPT-000002 的來源資料被修改。</b><span class="sub"`
+              + `>看下方的「資料已變動」橫幅，按「重新產生」。</span>`, true)
             go('#/reports/r2')
           } else if (s === 8) {
             S.role = 'eng'
@@ -3528,6 +3718,9 @@
             go('#/reports/r1')
           } else if (s === 9) {
             S.role = 'viewer'
+            go('#/reports')
+          } else if (s === 11) {
+            S.role = 'eng'
             go('#/reports')
           } else if (s === 10) {
             S.notes = true
