@@ -4,7 +4,7 @@
 ``app/services/permissions.py`` 的單一入口計算。這裡用靜態掃描確認：
 
 - 舊制資料表（自訂角色、模組權限、委派、權限組合、建立者角色）不再被
-  任何授權或業務程式匯入，只有 ORM 模型本身（保留供 #1083 轉換）；
+  任何授權或業務程式匯入；ORM 模型及隔離的唯讀預覽例外（#1200）；
 - 讀取 ``ProjectMember.role`` 來決定權限的模組限於已知清單，新增的
   端點不得各自重算授權。
 """
@@ -14,6 +14,11 @@ import json
 from pathlib import Path
 
 APP = Path(__file__).parents[2] / "app"
+
+# #1200 只在維運 CLI 重建歷史資料；不得讓例外擴散到業務授權。
+PREVIEW_CLI = "cli/permission_preview.py"
+PREVIEW_SERVICE = "services/permission_conversion.py"
+PREVIEW_MODULES = {PREVIEW_CLI, PREVIEW_SERVICE}
 
 LEGACY_NAMES = {
     "Role",
@@ -29,6 +34,7 @@ LEGACY_NAMES = {
 # 可以直接讀 ProjectMember.role 的模組：計算授權的唯一入口、成員寫入
 # 服務，以及需要「列出／統計經理或角色」的顯示與生命週期查詢。
 ROLE_COLUMN_READERS = {
+    PREVIEW_CLI,
     "api/v1/me.py",
     "api/v1/users.py",
     "models/project_member.py",
@@ -46,7 +52,7 @@ def _python_files():
 def test_legacy_permission_tables_are_not_used_outside_models() -> None:
     offenders: list[str] = []
     for path, relative in _python_files():
-        if relative.startswith("models/"):
+        if relative.startswith("models/") or relative == PREVIEW_CLI:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -92,7 +98,11 @@ LEGACY_MODULE_CODES = {
 }
 
 # 只有單一授權入口可以查固定角色矩陣（role_permission_codes 等）。
-MATRIX_READERS = {"services/permissions.py", "project_roles.py"}
+MATRIX_READERS = {
+    "services/permissions.py",
+    "project_roles.py",
+    PREVIEW_SERVICE,
+}
 
 
 def _string_constants(tree: ast.AST):
@@ -107,7 +117,7 @@ def test_no_module_permission_decisions_remain() -> None:
     """
     offenders: list[str] = []
     for path, relative in _python_files():
-        if relative.startswith("models/"):
+        if relative.startswith("models/") or relative in PREVIEW_MODULES:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         found = LEGACY_MODULE_CODES & set(_string_constants(tree))
@@ -211,3 +221,114 @@ def test_project_permission_guards_go_through_the_single_entry() -> None:
             for other in calls
         )
         assert "calculate_effective_access" in calls or composes, name
+
+
+def _preview_write_calls(tree: ast.AST) -> set[str]:
+    """預覽 CLI 只允許 SELECT 和有限的交易設定，拒絕 DML 或 commit。"""
+    forbidden = {
+        "add",
+        "add_all",
+        "delete",
+        "flush",
+        "commit",
+        "merge",
+        "insert",
+        "update",
+        "bulk_save_objects",
+        "bulk_insert_mappings",
+        "bulk_update_mappings",
+    }
+    controls = {
+        "PRAGMA query_only=ON",
+        "BEGIN",
+        "PRAGMA query_only=OFF",
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    }
+    violations = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = (
+            node.func.attr
+            if isinstance(node.func, ast.Attribute)
+            else node.func.id
+            if isinstance(node.func, ast.Name)
+            else ""
+        )
+        # 三個已宣告的 set 集合是在彙整讀取結果，並非 Session.add。
+        collection_add = (
+            name == "add"
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Subscript)
+            and isinstance(node.func.value.value, ast.Name)
+            and node.func.value.value.id in {"codes", "modules", "delegations"}
+        )
+        if name in forbidden and not collection_add:
+            violations.add(name)
+        if name in {"text", "exec_driver_sql"}:
+            allowed = (
+                controls
+                if name == "exec_driver_sql"
+                else {
+                    "SELECT version_num FROM alembic_version",
+                }
+            )
+            if not node.args or not isinstance(node.args[0], ast.Constant):
+                violations.add("dynamic SQL")
+            elif node.args[0].value not in allowed:
+                violations.add("SQL outside read-only controls")
+    return violations
+
+
+def test_preview_exception_is_isolated_and_readonly() -> None:
+    """#1200 精確例外：業務模組不能消費預覽計算，CLI 不能送出寫入。"""
+    targets = {
+        "app.cli.permission_preview",
+        "app.services.permission_conversion",
+    }
+    allowed = PREVIEW_MODULES | {"cli/__main__.py"}
+    offenders = []
+    for path, relative in _python_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if relative == PREVIEW_CLI:
+            assert _preview_write_calls(tree) == set()
+        if relative in allowed:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                imported = {node.module} | {
+                    f"{node.module}.{alias.name}" for alias in node.names
+                }
+            elif isinstance(node, ast.Import):
+                imported = {alias.name for alias in node.names}
+            else:
+                continue
+            if any(
+                module
+                and any(
+                    module == t or module.startswith(t + ".") for t in targets
+                )
+                for module in imported
+            ):
+                offenders.append(relative)
+    assert offenders == []
+
+
+def test_preview_write_probe_detects_writes_and_dynamic_sql() -> None:
+    """正向探針防止預覽的靜態寫入防線變成永遠回空集合。"""
+    assert _preview_write_calls(ast.parse("session.commit()")) == {"commit"}
+    assert _preview_write_calls(ast.parse("session.add(person)")) == {"add"}
+    assert (
+        _preview_write_calls(ast.parse('codes[key].add("project.read")'))
+        == set()
+    )
+    assert _preview_write_calls(
+        ast.parse('session.execute(text("UPDATE users SET is_active=false"))')
+    ) == {"SQL outside read-only controls"}
+    assert _preview_write_calls(
+        ast.parse("connection.exec_driver_sql(sql)")
+    ) == {"dynamic SQL"}
+    assert (
+        _preview_write_calls(ast.parse('connection.exec_driver_sql("BEGIN")'))
+        == set()
+    )
