@@ -28,9 +28,10 @@ import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import { revealElement } from '../../ui/reveal'
 import { ManagementApiError, managementErrorMessage } from '../api'
 import { isResourceId } from '../../resourceId'
-import { RequiredMark } from '../../ui/Form'
+import { FormError, RequiredMark } from '../../ui/Form'
 import { ACCOUNT_LABEL } from '../../layout/navigationLabels'
 import MemberRoleFields from './MemberRoleFields'
+import RoleCapabilityBadge from './RoleCapabilityBadge'
 import {
   CANDIDATE_TRUNCATED_HINT,
   useCandidateSearch,
@@ -126,6 +127,12 @@ function assignmentError(caught: unknown): string | null {
   }
   if (caught.code === 'project.last_manager') {
     return '這是專案最後一位經理，請先指定接手的經理。'
+  }
+  if (caught.code === 'project.manager_transfer_invalid') {
+    return '目前或新的專案經理不符合轉移條件，請重新選擇。'
+  }
+  if (caught.code === 'project.manager_already_assigned') {
+    return '這個專案已有啟用中的專案經理，請重新載入名冊。'
   }
   return null
 }
@@ -270,7 +277,10 @@ function ProjectMembersSection({
   const [transferRole, setTransferRole] = useState('engineer')
   const [transferLeave, setTransferLeave] = useState(false)
   const [transferReason, setTransferReason] = useState('')
-  const [transferSource, setTransferSource] = useState('')
+  const [transferSource, setTransferSource] = useState(
+    isAdmin ? '' : currentUser.id,
+  )
+  const [transferExpanded, setTransferExpanded] = useState(false)
   const [confirmTransfer, setConfirmTransfer] = useState(false)
   const [transferError, setTransferError] = useState('')
 
@@ -278,6 +288,8 @@ function ProjectMembersSection({
   const [newUserId, setNewUserId] = useState('')
   const [newRoleId, setNewRoleId] = useState('')
   const [confirmManagerAdd, setConfirmManagerAdd] = useState(false)
+  const [addManagerError, setAddManagerError] = useState('')
+  const addManagerRef = useRef<HTMLInputElement>(null)
   const [formRouteKey, setFormRouteKey] = useState(`${mode}:${userId}`)
   const [userError, setUserError] = useState('')
   const [rolesError, setRolesError] = useState('')
@@ -293,9 +305,11 @@ function ProjectMembersSection({
     reason: string
     reasonError: string
     confirmManager: boolean
+    confirmManagerError: string
     confirmDiscard: boolean
   } | null>(null)
   const reasonRef = useRef<HTMLInputElement>(null)
+  const editManagerRef = useRef<HTMLInputElement>(null)
   const removeReasonRef = useRef<HTMLInputElement>(null)
   const [removeReason, setRemoveReason] = useState('')
   const [removeReasonError, setRemoveReasonError] = useState('')
@@ -405,6 +419,17 @@ function ProjectMembersSection({
   >(undefined)
 
   const operatorCompanyName = isAdmin ? adminCompanyName : self?.company_name
+  // R85 暫以操作者公司比較；Admin 不一定是專案成員，需另查本人公司。
+  // ProjectCompany（#922）完成後應重新檢視這個比較基準。
+  const companyReminder =
+    !pickedCandidate || (isAdmin && !operatorCompanyName)
+      ? ''
+      : !operatorCompanyName || !pickedCandidate.company_name
+        ? '您或此人的公司資料尚未填寫，確認後仍可加入專案。'
+        : operatorCompanyName.toLowerCase() ===
+            pickedCandidate.company_name.toLowerCase()
+          ? ''
+          : '此人與您的公司不同，仍可加入專案。'
 
   useEffect(() => {
     if (!isAdmin) return
@@ -514,6 +539,7 @@ function ProjectMembersSection({
     const missingRoles = newRoleId === ''
     setUserError(missingUser ? '請選擇要加入的成員。' : '')
     setRolesError(missingRoles ? ROLES_REQUIRED_TEXT : '')
+    setAddManagerError('')
     if (missingUser) {
       userRef.current?.focus()
       return
@@ -526,8 +552,8 @@ function ProjectMembersSection({
       roles.find((role) => role.id === newRoleId)?.role_key === 'manager' &&
       !confirmManagerAdd
     ) {
-      setRolesError('請確認要指派專案經理角色。')
-      addRolesRef.current?.focus()
+      setAddManagerError('請確認要指派專案經理角色。')
+      addManagerRef.current?.focus()
       return
     }
     if (!guard.enter()) return
@@ -593,8 +619,11 @@ function ProjectMembersSection({
         'manager' &&
       !editing.confirmManager
     ) {
-      setEditing({ ...editing, error: '請確認要指派專案經理角色。' })
-      editRolesRef.current?.focus()
+      setEditing({
+        ...editing,
+        confirmManagerError: '請確認要指派專案經理角色。',
+      })
+      editManagerRef.current?.focus()
       return
     }
     const reason = editing.reason.trim()
@@ -713,10 +742,12 @@ function ProjectMembersSection({
       reason: '',
       reasonError: '',
       confirmManager: false,
+      confirmManagerError: '',
       confirmDiscard: false,
     })
   }
   function reload(manual = false) {
+    setConfirmTransfer(false)
     // UDS-R18：只有明確重試才揭露載入失敗，mutation 後重讀保持背景。
     reloadManualPending.current = manual ? projectId : ''
     if (manual) setManualReloadRequest((value) => value + 1)
@@ -765,12 +796,12 @@ function ProjectMembersSection({
     return <AccessDeniedPage headingLevel={2} />
   }
 
-  // 成員列表是判斷權限的依據（沒有管理權限時它回 403）；先等它回來，
-  // 避免候選、角色的失敗訊息在權限訊息出現前閃一下。
+  // 先等名冊確認頁面權限，再顯示候選與角色載入狀態。
   if (
     membersState.status === 'loading' ||
-    (mode === 'add' && rolesState.status === 'loading') ||
-    (mode === 'edit' && rolesState.status === 'loading')
+    (membersState.status === 'ready' &&
+      mode !== 'list' &&
+      rolesState.status === 'loading')
   ) {
     return (
       <section aria-labelledby="project-heading">
@@ -780,11 +811,13 @@ function ProjectMembersSection({
     )
   }
 
-  if (mode === 'edit' && membersState.status === 'failed') {
+  if (mode !== 'list' && membersState.status === 'failed') {
     return (
       <section aria-labelledby="project-heading">
         <BackLink to={memberListPath}>返回成員清單</BackLink>
-        <h2 id="project-heading">修改成員角色</h2>
+        <h2 id="project-heading">
+          {mode === 'add' ? '加入成員' : '修改成員角色'}
+        </h2>
         <Notice
           variant="error"
           autoReveal={manualReloadProject === projectId}
@@ -855,6 +888,7 @@ function ProjectMembersSection({
                         roleId: next,
                         error: '',
                         confirmManager: false,
+                        confirmManagerError: '',
                       }
                     : current,
                 )
@@ -867,12 +901,19 @@ function ProjectMembersSection({
             'manager' && (
             <label className="member-manager-confirm">
               <input
+                aria-describedby={
+                  editing.confirmManagerError
+                    ? 'edit-manager-error'
+                    : undefined
+                }
+                aria-invalid={editing.confirmManagerError ? true : undefined}
                 checked={editing.confirmManager}
+                ref={editManagerRef}
                 onChange={(event) =>
                   setEditing({
                     ...editing,
                     confirmManager: event.target.checked,
-                    error: '',
+                    confirmManagerError: '',
                   })
                 }
                 type="checkbox"
@@ -880,6 +921,9 @@ function ProjectMembersSection({
               我確認要指派專案經理角色。
             </label>
           )}
+          <FormError id="edit-manager-error">
+            {editing.confirmManagerError}
+          </FormError>
           {isAdmin &&
             editing.member.role_id === 'manager' &&
             editing.roleId !== 'manager' && (
@@ -984,9 +1028,24 @@ function ProjectMembersSection({
   const transferCandidates = members.filter(
     (member) =>
       member.is_active &&
+      member.is_effectively_active &&
       member.role_id !== 'manager' &&
       member.user_id !== transferSource,
   )
+  const transferTargetMember = transferCandidates.find(
+    (member) => member.user_id === transferTarget,
+  )
+  const transferDisabledReason = busy
+    ? '正在轉移專案經理。'
+    : !transferSourceMember
+      ? '請選擇目前的專案經理。'
+      : !transferTargetMember
+        ? '請選擇新的專案經理。'
+        : isAdmin &&
+            transferSource !== currentUser.id &&
+            !transferReason.trim()
+          ? '請填寫代為轉移的原因。'
+          : ''
 
   return (
     <section aria-labelledby="project-heading">
@@ -1024,166 +1083,192 @@ function ProjectMembersSection({
       {mode === 'list' && canManage && managers.length > 0 && (
         <section className="member-manager-transfer" aria-label="轉移專案經理">
           <h3>轉移專案經理</h3>
-          <label>
-            交棒經理
-            <select
-              disabled={busy}
-              value={transferSource}
-              onChange={(event) => {
-                setConfirmTransfer(false)
-                setTransferSource(event.target.value)
-              }}
-            >
-              <option value="">選擇交棒經理</option>
-              {managers
-                .filter(
-                  (member) => isAdmin || member.user_id === currentUser.id,
-                )
-                .map((member) => (
-                  <option key={member.user_id} value={member.user_id}>
-                    {personLabel(member)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            接任經理
-            <select
-              disabled={busy}
-              value={transferTarget}
-              onChange={(event) => {
-                setConfirmTransfer(false)
-                setTransferTarget(event.target.value)
-              }}
-            >
-              <option value="">選擇接任成員</option>
-              {transferCandidates
-                .filter((member) => member.is_effectively_active)
-                .map((member) => (
-                  <option key={member.user_id} value={member.user_id}>
-                    {personLabel(member)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            原經理後續安排
-            <select
-              disabled={busy}
-              value={transferLeave ? 'leave' : transferRole}
-              onChange={(event) => {
-                setConfirmTransfer(false)
-                setTransferLeave(event.target.value === 'leave')
-                if (event.target.value !== 'leave')
-                  setTransferRole(event.target.value)
-              }}
-            >
-              <option value="engineer">改為專案工程師</option>
-              <option value="inspector">改為專案查核人員</option>
-              <option value="viewer">改為專案查閱人員</option>
-              <option value="leave">退出專案</option>
-            </select>
-          </label>
-          {isAdmin && transferSource && transferSource !== currentUser.id && (
-            <label>
-              代轉原因 <RequiredMark />
-              <textarea
-                disabled={busy}
-                maxLength={500}
-                value={transferReason}
-                onChange={(event) => {
-                  setConfirmTransfer(false)
-                  setTransferReason(event.target.value)
-                }}
-              />
-            </label>
-          )}
-          {transferError && (
-            <Notice variant="error" autoReveal>
-              {transferError}
-            </Notice>
-          )}
-          {!confirmTransfer ? (
-            <button
-              className="btn-danger-outline"
-              disabled={
-                busy ||
-                !transferSourceMember ||
-                !transferTarget ||
-                (isAdmin &&
-                  transferSource !== currentUser.id &&
-                  !transferReason.trim())
-              }
-              type="button"
-              onClick={() => {
-                setTransferError('')
-                setConfirmTransfer(true)
-              }}
-            >
-              轉移專案經理
-            </button>
-          ) : (
-            <ConfirmBox
-              busy={busy}
-              variant="danger"
-              confirmLabel="確認轉移"
-              cancelLabel="返回修改"
-              onCancel={() => setConfirmTransfer(false)}
-              onConfirm={async () => {
-                if (!transferSourceMember || !transferTarget) return
-                if (
-                  isAdmin &&
-                  transferSource !== currentUser.id &&
-                  !transferReason.trim()
-                ) {
-                  setTransferError('請填寫代轉原因。')
-                  setConfirmTransfer(false)
-                  return
-                }
-                if (!guard.enter()) return
-                setBusy(true)
-                try {
-                  await transferProjectManager(projectId, transferTarget, {
-                    fromUserId: isAdmin ? transferSource : undefined,
-                    previousManagerRole: transferRole,
-                    leaveProject: transferLeave,
-                    reason: transferReason.trim() || undefined,
-                  })
-                  setNotice('已轉移專案經理。')
-                  setTransferTarget('')
-                  setTransferReason('')
-                  setConfirmTransfer(false)
-                  reload()
-                } catch (caught) {
-                  setTransferError(
-                    assignmentError(caught) ?? managementErrorMessage(caught),
-                  )
-                } finally {
-                  guard.leave()
-                  setBusy(false)
-                }
-              }}
-              label="轉移經理確認"
-            >
-              <p>
-                接任經理：
-                {transferCandidates.find((m) => m.user_id === transferTarget)
-                  ?.name_zh ?? transferTarget}
-              </p>
-              <p>原經理：{personLabel(transferSourceMember!)}</p>
-              <p>
-                {transferLeave
-                  ? '原經理將退出專案。'
-                  : `原經理將改為${
-                      {
-                        engineer: '專案工程師',
-                        inspector: '專案查核人員',
-                        viewer: '專案查閱人員',
-                      }[transferRole] ?? '專案工程師'
-                    }。`}
-              </p>
-              {transferReason && <p>代轉原因：{transferReason}</p>}
-            </ConfirmBox>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            aria-expanded={transferExpanded}
+            aria-controls="manager-transfer-form"
+            onClick={() => {
+              setTransferExpanded((expanded) => !expanded)
+              setConfirmTransfer(false)
+              if (transferExpanded) setTransferError('')
+            }}
+          >
+            {transferExpanded ? '收起轉移表單' : '轉移專案經理'}
+          </button>
+          {transferExpanded && (
+            <div id="manager-transfer-form">
+              <label>
+                目前的專案經理
+                <select
+                  disabled={busy}
+                  value={transferSource}
+                  onChange={(event) => {
+                    setConfirmTransfer(false)
+                    setTransferSource(event.target.value)
+                  }}
+                >
+                  <option value="">選擇目前的專案經理</option>
+                  {managers
+                    .filter(
+                      (member) => isAdmin || member.user_id === currentUser.id,
+                    )
+                    .map((member) => (
+                      <option key={member.user_id} value={member.user_id}>
+                        {personLabel(member)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                新的專案經理
+                <select
+                  disabled={busy}
+                  value={transferTarget}
+                  onChange={(event) => {
+                    setConfirmTransfer(false)
+                    setTransferTarget(event.target.value)
+                  }}
+                >
+                  <option value="">選擇接任成員</option>
+                  {transferCandidates.map((member) => (
+                    <option key={member.user_id} value={member.user_id}>
+                      {personLabel(member)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                原經理之後的角色
+                <select
+                  disabled={busy}
+                  value={transferLeave ? 'leave' : transferRole}
+                  onChange={(event) => {
+                    setConfirmTransfer(false)
+                    setTransferLeave(event.target.value === 'leave')
+                    if (event.target.value !== 'leave')
+                      setTransferRole(event.target.value)
+                  }}
+                >
+                  <option value="engineer">改為專案工程師</option>
+                  <option value="inspector">改為專案查核人員</option>
+                  <option value="viewer">改為專案查閱人員</option>
+                  <option value="leave">退出專案</option>
+                </select>
+              </label>
+              {isAdmin &&
+                transferSource &&
+                transferSource !== currentUser.id && (
+                  <label>
+                    代為轉移的原因 <RequiredMark />
+                    <textarea
+                      disabled={busy}
+                      maxLength={500}
+                      value={transferReason}
+                      onChange={(event) => {
+                        setConfirmTransfer(false)
+                        setTransferReason(event.target.value)
+                      }}
+                    />
+                  </label>
+                )}
+              {transferError && (
+                <Notice variant="error" autoReveal>
+                  {transferError}
+                </Notice>
+              )}
+              {!confirmTransfer ? (
+                <>
+                  <button
+                    className="btn-danger-outline"
+                    aria-describedby="transfer-disabled-reason"
+                    disabled={!!transferDisabledReason}
+                    type="button"
+                    onClick={() => {
+                      setTransferError('')
+                      setConfirmTransfer(true)
+                    }}
+                  >
+                    轉移專案經理
+                  </button>
+                  {transferDisabledReason && (
+                    <p className="field-hint" id="transfer-disabled-reason">
+                      {transferDisabledReason}
+                    </p>
+                  )}
+                </>
+              ) : transferSourceMember && transferTargetMember ? (
+                <ConfirmBox
+                  busy={busy}
+                  variant="danger"
+                  confirmLabel="確認轉移"
+                  cancelLabel="返回修改"
+                  onCancel={() => setConfirmTransfer(false)}
+                  onConfirm={async () => {
+                    setTransferError('')
+                    if (!transferSourceMember || !transferTarget) return
+                    if (
+                      isAdmin &&
+                      transferSource !== currentUser.id &&
+                      !transferReason.trim()
+                    ) {
+                      setTransferError('請填寫代為轉移的原因。')
+                      setConfirmTransfer(false)
+                      return
+                    }
+                    if (!guard.enter()) return
+                    setBusy(true)
+                    try {
+                      await transferProjectManager(projectId, transferTarget, {
+                        fromUserId: isAdmin ? transferSource : undefined,
+                        previousManagerRole: transferRole,
+                        leaveProject: transferLeave,
+                        reason: transferReason.trim() || undefined,
+                      })
+                      setTransferError('')
+                      setNotice('已轉移專案經理。')
+                      setTransferTarget('')
+                      setTransferReason('')
+                      setConfirmTransfer(false)
+                      if (!isAdmin && transferLeave) {
+                        navigate('/projects', {
+                          state: { notice: '已轉移專案經理，您已退出專案。' },
+                        })
+                      } else {
+                        reload()
+                      }
+                    } catch (caught) {
+                      setTransferError(
+                        assignmentError(caught) ??
+                          managementErrorMessage(caught),
+                      )
+                    } finally {
+                      guard.leave()
+                      setBusy(false)
+                    }
+                  }}
+                  label="轉移經理確認"
+                >
+                  <p>
+                    新的專案經理：
+                    {personLabel(transferTargetMember)}
+                  </p>
+                  <p>原經理：{personLabel(transferSourceMember)}</p>
+                  <p>
+                    {transferLeave
+                      ? '原經理將退出專案。'
+                      : `原經理將改為${
+                          {
+                            engineer: '專案工程師',
+                            inspector: '專案查核人員',
+                            viewer: '專案查閱人員',
+                          }[transferRole] ?? '專案工程師'
+                        }。`}
+                  </p>
+                  {transferReason && <p>代為轉移的原因：{transferReason}</p>}
+                </ConfirmBox>
+              ) : null}
+            </div>
           )}
         </section>
       )}
@@ -1299,12 +1384,13 @@ function ProjectMembersSection({
                         value={pickedCandidate.id}
                       >
                         {personLabel(pickedCandidate)} ·{' '}
-                        {pickedCandidate.company_name ?? '未連結公司'}
+                        {pickedCandidate.company_name ?? '尚未填寫公司資料'}
                       </option>
                     )}
                   {candidates.map((user) => (
                     <option key={user.id} value={user.id}>
-                      {personLabel(user)} · {user.company_name ?? '未連結公司'}
+                      {personLabel(user)} ·{' '}
+                      {user.company_name ?? '尚未填寫公司資料'}
                     </option>
                   ))}
                 </select>
@@ -1314,15 +1400,8 @@ function ProjectMembersSection({
                   {userError}
                 </p>
               )}
-              {pickedCandidate && (
-                <p className="field-hint">
-                  {operatorCompanyName && pickedCandidate.company_name
-                    ? operatorCompanyName.toLowerCase() !==
-                      pickedCandidate.company_name.toLowerCase()
-                      ? '此人與您的公司不同，仍可加入專案。'
-                      : ''
-                    : '本人或此候選人未連結公司，請確認公司資訊；仍可加入專案。'}
-                </p>
+              {companyReminder && (
+                <Notice variant="info">{companyReminder}</Notice>
               )}
             </div>
             {rolesState.status === 'failed' ? (
@@ -1349,6 +1428,7 @@ function ProjectMembersSection({
                   setNewRoleId(next)
                   setConfirmManagerAdd(false)
                   setRolesError('')
+                  setAddManagerError('')
                 }}
                 roles={roles}
                 selected={newRoleId}
@@ -1356,16 +1436,25 @@ function ProjectMembersSection({
             )}
             {roles.find((role) => role.id === newRoleId)?.role_key ===
               'manager' && (
-              <label className="member-manager-confirm">
-                <input
-                  checked={confirmManagerAdd}
-                  onChange={(event) =>
-                    setConfirmManagerAdd(event.target.checked)
-                  }
-                  type="checkbox"
-                />
-                我確認要指派專案經理角色。
-              </label>
+              <>
+                <label className="member-manager-confirm">
+                  <input
+                    aria-describedby={
+                      addManagerError ? 'add-manager-error' : undefined
+                    }
+                    aria-invalid={addManagerError ? true : undefined}
+                    checked={confirmManagerAdd}
+                    ref={addManagerRef}
+                    onChange={(event) => {
+                      setConfirmManagerAdd(event.target.checked)
+                      setAddManagerError('')
+                    }}
+                    type="checkbox"
+                  />
+                  我確認要指派專案經理角色。
+                </label>
+                <FormError id="add-manager-error">{addManagerError}</FormError>
+              </>
             )}
             {!rolesReady && (
               <p className="field-hint" id="member-options-help">
@@ -1607,7 +1696,7 @@ function ProjectMembersSection({
                       <p className="field-hint">
                         {[
                           member.name_zh ? member.username : null,
-                          member.company_name ?? '未連結公司',
+                          member.company_name ?? '尚未填寫公司資料',
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -1626,175 +1715,174 @@ function ProjectMembersSection({
                         </span>
                       ) : (
                         <>
-                          <span>{member.role_name}</span>
-                          <span>
-                            {' '}
-                            ·{' '}
-                            {member.role_id === 'viewer'
-                              ? '只能查看'
-                              : '可執行查核'}
-                          </span>
+                          <span>{member.role_name}</span>{' '}
+                          <RoleCapabilityBadge roleKey={member.role_id} />
                         </>
                       )}
                     </p>
                   ),
                 },
-                {
-                  key: 'actions',
-                  label: '操作',
-                  render: (member) => (
-                    <>
-                      {canManage && (
-                        <div className="member-card-actions">
-                          {!isAdmin &&
-                            member.role_id === 'manager' &&
-                            member.user_id !== currentUser.id && (
-                              <p className="field-hint">
-                                請使用「轉移專案經理」調整經理。
-                              </p>
-                            )}
-                          <Link
-                            className="btn btn-secondary"
-                            aria-label={memberEditLabel(member)}
-                            aria-describedby={
-                              member.user_id === currentUser.id
-                                ? `self-role-warning-${member.id}`
-                                : undefined
-                            }
-                            aria-disabled={
-                              (!isAdmin &&
-                                member.role_id === 'manager' &&
-                                member.user_id !== currentUser.id) ||
-                              removing?.id === member.id ||
-                              busy ||
-                              !rolesReady ||
-                              member.user_id === currentUser.id
-                            }
-                            tabIndex={
-                              !isAdmin &&
-                              member.role_id === 'manager' &&
-                              member.user_id !== currentUser.id
-                                ? -1
-                                : removing?.id === member.id ||
+                ...(canManage
+                  ? [
+                      {
+                        key: 'actions' as const,
+                        label: '操作',
+                        render: (member: ProjectMember) => (
+                          <>
+                            {canManage && (
+                              <div className="member-card-actions">
+                                {!isAdmin &&
+                                  member.role_id === 'manager' &&
+                                  member.user_id !== currentUser.id && (
+                                    <p className="field-hint">
+                                      請使用「轉移專案經理」調整經理。
+                                    </p>
+                                  )}
+                                <Link
+                                  className="btn btn-secondary"
+                                  aria-label={memberEditLabel(member)}
+                                  aria-describedby={
+                                    member.user_id === currentUser.id
+                                      ? `self-role-warning-${member.id}`
+                                      : undefined
+                                  }
+                                  aria-disabled={
+                                    (!isAdmin &&
+                                      member.role_id === 'manager' &&
+                                      member.user_id !== currentUser.id) ||
+                                    removing?.id === member.id ||
                                     busy ||
                                     !rolesReady ||
                                     member.user_id === currentUser.id
-                                  ? -1
-                                  : undefined
-                            }
-                            onClick={(event) => {
-                              if (
-                                (!isAdmin &&
-                                  member.role_id === 'manager' &&
-                                  member.user_id !== currentUser.id) ||
-                                removing?.id === member.id ||
-                                busy ||
-                                !rolesReady ||
-                                member.user_id === currentUser.id
-                              ) {
-                                event.preventDefault()
-                              } else {
-                                clearMessages()
-                                setRemoving(null)
-                              }
-                            }}
-                            to={memberEditPath(memberListPath, member)}
-                            state={{ returnTo: memberListPath }}
-                          >
-                            修改角色
-                          </Link>
-                          <button
-                            aria-label={memberRemoveLabel(member)}
-                            className="btn-danger-outline"
-                            disabled={
-                              (!isAdmin &&
-                                member.role_id === 'manager' &&
-                                member.user_id !== currentUser.id) ||
-                              removing?.id === member.id ||
-                              busy ||
-                              member.user_id === currentUser.id
-                            }
-                            onClick={() => {
-                              clearMessages()
-                              setRemoveReason('')
-                              setRemoveReasonError('')
-                              setRemoving(member)
-                            }}
-                            type="button"
-                          >
-                            移出專案
-                          </button>
-                        </div>
-                      )}
+                                  }
+                                  tabIndex={
+                                    !isAdmin &&
+                                    member.role_id === 'manager' &&
+                                    member.user_id !== currentUser.id
+                                      ? -1
+                                      : removing?.id === member.id ||
+                                          busy ||
+                                          !rolesReady ||
+                                          member.user_id === currentUser.id
+                                        ? -1
+                                        : undefined
+                                  }
+                                  onClick={(event) => {
+                                    if (
+                                      (!isAdmin &&
+                                        member.role_id === 'manager' &&
+                                        member.user_id !== currentUser.id) ||
+                                      removing?.id === member.id ||
+                                      busy ||
+                                      !rolesReady ||
+                                      member.user_id === currentUser.id
+                                    ) {
+                                      event.preventDefault()
+                                    } else {
+                                      clearMessages()
+                                      setRemoving(null)
+                                    }
+                                  }}
+                                  to={memberEditPath(memberListPath, member)}
+                                  state={{ returnTo: memberListPath }}
+                                >
+                                  修改角色
+                                </Link>
+                                <button
+                                  aria-label={memberRemoveLabel(member)}
+                                  className="btn-danger-outline"
+                                  disabled={
+                                    (!isAdmin &&
+                                      member.role_id === 'manager' &&
+                                      member.user_id !== currentUser.id) ||
+                                    removing?.id === member.id ||
+                                    busy ||
+                                    member.user_id === currentUser.id
+                                  }
+                                  onClick={() => {
+                                    clearMessages()
+                                    setRemoveReason('')
+                                    setRemoveReasonError('')
+                                    setRemoving(member)
+                                  }}
+                                  type="button"
+                                >
+                                  移出專案
+                                </button>
+                              </div>
+                            )}
 
-                      {removing?.id === member.id && (
-                        <ConfirmBox
-                          busy={busy}
-                          confirmLabel="確認移出"
-                          label="移出確認"
-                          onCancel={() => {
-                            setRemoving(null)
-                            setRemoveReason('')
-                            setRemoveReasonError('')
-                          }}
-                          onConfirm={confirmRemove}
-                          variant="danger"
-                        >
-                          <p>
-                            {`要把「${personLabel(member)}」移出專案嗎？` +
-                              '移出後這個人在本專案的角色會一併移除；' +
-                              '不影響他在其他專案的角色。'}
-                          </p>
-                          {isAdmin && member.role_id === 'manager' && (
-                            <div>
-                              <label htmlFor="member-remove-reason">
-                                移出原因
-                                <RequiredMark />
-                              </label>
-                              <input
-                                aria-describedby={
-                                  removeReasonError
-                                    ? 'member-remove-reason-error'
-                                    : undefined
-                                }
-                                aria-invalid={
-                                  removeReasonError ? true : undefined
-                                }
-                                id="member-remove-reason"
-                                maxLength={500}
-                                onChange={(event) => {
-                                  setRemoveReason(event.target.value)
+                            {removing?.id === member.id && (
+                              <ConfirmBox
+                                busy={busy}
+                                confirmLabel="確認移出"
+                                label="移出確認"
+                                onCancel={() => {
+                                  setRemoving(null)
+                                  setRemoveReason('')
                                   setRemoveReasonError('')
                                 }}
-                                ref={removeReasonRef}
-                                required
-                                value={removeReason}
-                              />
-                              {removeReasonError && (
+                                onConfirm={confirmRemove}
+                                variant="danger"
+                              >
+                                <p>
+                                  {`要把「${personLabel(member)}」移出專案嗎？` +
+                                    '移出後這個人在本專案的角色會一併移除；' +
+                                    '不影響他在其他專案的角色。'}
+                                </p>
+                                {isAdmin && member.role_id === 'manager' && (
+                                  <div>
+                                    <label htmlFor="member-remove-reason">
+                                      移出原因
+                                      <RequiredMark />
+                                    </label>
+                                    <input
+                                      aria-describedby={
+                                        removeReasonError
+                                          ? 'member-remove-reason-error'
+                                          : undefined
+                                      }
+                                      aria-invalid={
+                                        removeReasonError ? true : undefined
+                                      }
+                                      id="member-remove-reason"
+                                      maxLength={500}
+                                      onChange={(event) => {
+                                        setRemoveReason(event.target.value)
+                                        setRemoveReasonError('')
+                                      }}
+                                      ref={removeReasonRef}
+                                      required
+                                      value={removeReason}
+                                    />
+                                    {removeReasonError && (
+                                      <p
+                                        className="field-error"
+                                        id="member-remove-reason-error"
+                                      >
+                                        {removeReasonError}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                                {alertFor('remove')}
+                              </ConfirmBox>
+                            )}
+                            {canManage &&
+                              member.user_id === currentUser.id && (
                                 <p
-                                  className="field-error"
-                                  id="member-remove-reason-error"
+                                  className="field-hint"
+                                  style={{ flexBasis: '100%', margin: 0 }}
+                                  id={`self-role-warning-${member.id}`}
                                 >
-                                  {removeReasonError}
+                                  不能修改自己的角色或把自己移出專案。
                                 </p>
                               )}
-                            </div>
-                          )}
-                          {alertFor('remove')}
-                        </ConfirmBox>
-                      )}
-                      {member.user_id === currentUser.id && (
-                        <p
-                          className="field-hint"
-                          style={{ flexBasis: '100%', margin: 0 }}
-                          id={`self-role-warning-${member.id}`}
-                        >
-                          不能修改自己的角色或把自己移出專案。
-                        </p>
-                      )}
-                    </>
-                  ),
-                },
+                          </>
+                        ),
+                      },
+                    ]
+                  : []),
               ]}
             />
           )}

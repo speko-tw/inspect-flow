@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser } from '../../auth/api'
@@ -332,16 +332,37 @@ it('批次指派成功後結果捲入視窗並接手焦點', async () => {
   expect(screen.queryByRole('region', { name: '批次角色操作' })).toBeNull()
 })
 
+function ProjectNoticeDestination() {
+  const location = useLocation()
+  const state = location.state as { notice?: string } | null
+  return <p role="status">{state?.notice}</p>
+}
+
+async function openTransferForm() {
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '轉移專案經理',
+    }),
+  )
+  return screen.findByRole('combobox', { name: '目前的專案經理' })
+}
+
 /** #1081 使用固定角色與有效狀態驗證真實名冊契約。 */
 function renderGovernance(
   role: string,
   admin = false,
   route = '/projects/project-1/members',
-  transferFailure = '',
+  transferFailure: string | string[] = '',
+  options: { membersFailOnce?: boolean; rolesFailOnce?: boolean } = {},
 ) {
   const gate = deferred()
+  const failures = Array.isArray(transferFailure)
+    ? [...transferFailure]
+    : [transferFailure]
   const requests: string[] = []
   const calls: Array<{ path: string; body: string }> = []
+  let memberRequests = 0
+  let roleRequests = 0
   const members = [
     {
       ...createMember('user-1', 'anna.deng', [role]),
@@ -371,12 +392,11 @@ function renderGovernance(
       if (path.endsWith('/manager-transfer')) {
         calls.push({ path, body: String(init?.body) })
         await gate.promise
-        if (transferFailure)
+        const failure = failures.shift()
+        if (failure)
           return Response.json(
-            {
-              error: { code: transferFailure },
-            },
-            { status: 409 },
+            { error: { code: failure } },
+            { status: failure.endsWith('_invalid') ? 422 : 409 },
           )
         return Response.json({ items: members })
       }
@@ -405,8 +425,16 @@ function renderGovernance(
           next_cursor: null,
         })
       }
-      if (path.endsWith('/members')) return Response.json(members)
+      if (path.endsWith('/members')) {
+        memberRequests += 1
+        if (options.membersFailOnce && memberRequests === 1)
+          return Response.json({}, { status: 500 })
+        return Response.json(members)
+      }
       if (path.endsWith('/assignable-roles')) {
+        roleRequests += 1
+        if (options.rolesFailOnce && roleRequests === 1)
+          return Response.json({}, { status: 500 })
         return Response.json({
           items: [
             {
@@ -448,14 +476,96 @@ function renderGovernance(
             path="/projects/:projectId/members"
             element={<ProjectDetailPage />}
           />
+          <Route path="/projects" element={<ProjectNoticeDestination />} />
         </Routes>
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  return { calls, gate, requests }
+  return { calls, gate, members, requests }
 }
 
 describe('成員治理（#1081）', () => {
+  it.each(['new', 'edit'] as const)(
+    '%s 名冊載入失敗可重試後顯示表單',
+    async (mode) => {
+      const route =
+        mode === 'new'
+          ? '/projects/project-1/members/new'
+          : '/projects/project-1/members/user-2/edit'
+      const { requests } = renderGovernance('manager', false, route, '', {
+        membersFailOnce: true,
+      })
+      expect(await screen.findByText(/無法載入成員：/)).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+      if (mode === 'new') {
+        expect(
+          await screen.findByRole('heading', { name: '加入成員' }),
+        ).toBeVisible()
+        expect(
+          await screen.findByRole('radio', { name: '專案經理' }),
+        ).toBeVisible()
+      } else {
+        expect(
+          await screen.findByRole('heading', { name: /修改「/ }),
+        ).toBeVisible()
+        expect(
+          await screen.findByRole('radio', { name: '專案經理' }),
+        ).toBeVisible()
+      }
+      expect(
+        requests.filter((path) => path.endsWith('/members')),
+      ).toHaveLength(2)
+    },
+  )
+
+  it.each(['user-1', 'user-2', 'inactive-user-2'] as const)(
+    '轉移確認期間來源或接任者 %s 消失後關閉確認',
+    async (removedUserId) => {
+      const { members } = renderGovernance(
+        'manager',
+        false,
+        '/projects/project-1/members',
+        '',
+        { rolesFailOnce: true },
+      )
+      const source = await openTransferForm()
+      fireEvent.change(source, { target: { value: 'user-1' } })
+      fireEvent.change(screen.getByLabelText('新的專案經理'), {
+        target: { value: 'user-2' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: '轉移專案經理' }))
+      expect(screen.getByRole('button', { name: '確認轉移' })).toBeVisible()
+      expect(screen.getByText(/新的專案經理：林鮑伯（bob.lin）/)).toBeVisible()
+
+      if (removedUserId === 'inactive-user-2') {
+        members.find(
+          (member) => member.user_id === 'user-2',
+        )!.is_effectively_active = false
+      } else {
+        members.splice(
+          members.findIndex((member) => member.user_id === removedUserId),
+          1,
+        )
+      }
+      expect(await screen.findByText(/無法載入角色：/)).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: '確認轉移' })).toBeNull(),
+      )
+      expect(await screen.findByText('陳經理')).toBeVisible()
+      if (removedUserId === 'user-2')
+        expect(screen.queryByText('林鮑伯')).toBeNull()
+      if (removedUserId === 'inactive-user-2') {
+        const submit = screen.getByRole('button', {
+          name: '轉移專案經理',
+        })
+        expect(submit).toBeDisabled()
+        expect(submit).toHaveAccessibleDescription('請選擇新的專案經理。')
+      }
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
+
   it.each(['viewer', 'inspector', 'engineer', 'manager', 'admin'])(
     '%s 可讀名冊，只有經理與系統管理員可操作',
     async (identity) => {
@@ -464,13 +574,27 @@ describe('成員治理（#1081）', () => {
         identity === 'admin',
       )
       expect(await screen.findByText('林鮑伯')).toBeVisible()
+      const bobRow = screen.getByText('林鮑伯').closest('tr')!
+      expect(within(bobRow).getByText('只能查看')).toHaveClass('badge')
       expect(document.body).not.toHaveTextContent(
         'roster-private@example.test',
       )
       expect(document.body).not.toHaveTextContent('0988123456')
       const manages = ['manager', 'admin'].includes(identity)
+      const ownRow = screen.getByText('鄧安娜').closest('tr')!
+      expect(
+        within(ownRow).getByText(
+          identity === 'viewer' || identity === 'admin'
+            ? '只能查看'
+            : '可執行查核',
+        ),
+      ).toHaveClass('badge')
       expect(!!screen.queryByRole('link', { name: '加入成員' })).toBe(manages)
-      expect(!!screen.queryByLabelText('交棒經理')).toBe(manages)
+      expect(
+        !!screen.queryByRole('button', {
+          name: '轉移專案經理',
+        }),
+      ).toBe(manages)
       if (manages) {
         expect(
           screen.getByRole('link', {
@@ -489,6 +613,10 @@ describe('成員治理（#1081）', () => {
         )
         expect(await screen.findByLabelText('批次角色')).toBeVisible()
       } else {
+        expect(screen.queryByText('操作')).toBeNull()
+        expect(
+          screen.queryByText('不能修改自己的角色或把自己移出專案。'),
+        ).toBeNull()
         expect(screen.queryByLabelText('批次角色')).toBeNull()
         expect(screen.queryByRole('checkbox')).toBeNull()
         expect(screen.queryByRole('link', { name: /修改.*的角色/ })).toBeNull()
@@ -508,13 +636,46 @@ describe('成員治理（#1081）', () => {
     },
   )
 
+  it('轉移表單收合、展開與缺少接任者提示正確', async () => {
+    renderGovernance('manager')
+    expect(await screen.findByText('林鮑伯')).toBeVisible()
+    expect(screen.queryByLabelText('目前的專案經理')).toBeNull()
+    const toggle = screen.getByRole('button', {
+      name: '轉移專案經理',
+    })
+    expect(toggle).toHaveClass('btn-secondary')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    const source = await screen.findByRole('combobox', {
+      name: '目前的專案經理',
+    })
+    expect(source).toHaveValue('user-1')
+    const submit = screen.getByRole('button', {
+      name: '轉移專案經理',
+    })
+    expect(submit).toBeDisabled()
+    expect(submit).toHaveAccessibleDescription('請選擇新的專案經理。')
+    fireEvent.change(screen.getByLabelText('新的專案經理'), {
+      target: { value: 'user-2' },
+    })
+    fireEvent.click(submit)
+    expect(
+      await screen.findByRole('button', { name: '確認轉移' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '收起轉移表單' }))
+    expect(screen.queryByRole('button', { name: '確認轉移' })).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('button', { name: '確認轉移' })).toBeNull()
+  })
+
   it('修改轉移內容撤銷確認；送出時鎖定欄位且只發出一次請求', async () => {
-    const { calls, gate } = renderGovernance('manager')
-    const source = await screen.findByLabelText('交棒經理')
-    const target = screen.getByLabelText('接任經理')
-    const arrangement = screen.getByLabelText('原經理後續安排')
+    const { calls, gate, requests } = renderGovernance('manager')
+    const source = await openTransferForm()
+    const target = screen.getByLabelText('新的專案經理')
+    const arrangement = screen.getByLabelText('原經理之後的角色')
     fireEvent.change(source, { target: { value: 'user-1' } })
     fireEvent.change(target, { target: { value: 'user-2' } })
+    fireEvent.change(arrangement, { target: { value: 'leave' } })
     fireEvent.click(screen.getByRole('button', { name: '轉移專案經理' }))
     expect(screen.getByRole('button', { name: '確認轉移' })).toBeVisible()
     fireEvent.change(arrangement, { target: { value: 'leave' } })
@@ -523,7 +684,7 @@ describe('成員治理（#1081）', () => {
     const confirm = screen.getByRole('button', { name: '確認轉移' })
     expect(confirm).toHaveClass('btn-danger')
     expect(screen.getByText('原經理將退出專案。')).toBeVisible()
-    expect(screen.getByText(/接任經理：林鮑伯/)).toBeVisible()
+    expect(screen.getByText(/新的專案經理：林鮑伯/)).toBeVisible()
     fireEvent.click(confirm)
     fireEvent.click(confirm)
     await waitFor(() => expect(calls).toHaveLength(1))
@@ -535,7 +696,41 @@ describe('成員治理（#1081）', () => {
       leave_project: true,
     })
     await act(async () => gate.resolve())
+    expect(
+      await screen.findByText('已轉移專案經理，您已退出專案。'),
+    ).toBeVisible()
+    expect(requests.filter((path) => path.endsWith('/members'))).toHaveLength(
+      1,
+    )
+  })
+
+  it('轉移失敗後重試成功會清除舊錯誤並重新載入名冊', async () => {
+    const { calls, gate, requests } = renderGovernance(
+      'manager',
+      false,
+      '/projects/project-1/members',
+      ['project.manager_transfer_invalid', ''],
+    )
+    const source = await openTransferForm()
+    fireEvent.change(source, { target: { value: 'user-1' } })
+    fireEvent.change(screen.getByLabelText('新的專案經理'), {
+      target: { value: 'user-2' },
+    })
+    const reloadsBefore = requests.filter((path) =>
+      path.endsWith('/members'),
+    ).length
+    fireEvent.click(screen.getByRole('button', { name: '轉移專案經理' }))
+    fireEvent.click(screen.getByRole('button', { name: '確認轉移' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(async () => gate.resolve())
+    expect(await screen.findByRole('alert')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '確認轉移' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
     expect(await screen.findByText('已轉移專案經理。')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(
+      requests.filter((path) => path.endsWith('/members')).length,
+    ).toBeGreaterThan(reloadsBefore)
   })
 })
 
@@ -604,7 +799,16 @@ describe('治理確認不可沿用（#1081）', () => {
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
     expect(calls).toHaveLength(0)
     expect(await screen.findByText('請確認要指派專案經理角色。')).toBeVisible()
-    fireEvent.click(screen.getByLabelText('我確認要指派專案經理角色。'))
+    const confirmation = screen.getByLabelText('我確認要指派專案經理角色。')
+    await waitFor(() => expect(confirmation).toHaveFocus())
+    expect(confirmation).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      document.getElementById(confirmation.getAttribute('aria-describedby')!),
+    ).toHaveTextContent('請確認要指派專案經理角色。')
+    expect(manager).not.toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(confirmation)
+    expect(confirmation).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText('請確認要指派專案經理角色。')).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '專案查閱人員' }))
     fireEvent.click(manager)
     expect(
@@ -636,7 +840,18 @@ describe('治理確認不可沿用（#1081）', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入成員' }))
     expect(calls).toHaveLength(0)
     expect(await screen.findByText('請確認要指派專案經理角色。')).toBeVisible()
-    fireEvent.click(screen.getByLabelText('我確認要指派專案經理角色。'))
+    const confirmation = screen.getByLabelText('我確認要指派專案經理角色。')
+    await waitFor(() => expect(confirmation).toHaveFocus())
+    expect(confirmation).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      document.getElementById(confirmation.getAttribute('aria-describedby')!),
+    ).toHaveTextContent('請確認要指派專案經理角色。')
+    expect(
+      screen.getByRole('radio', { name: '專案經理' }),
+    ).not.toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(confirmation)
+    expect(confirmation).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText('請確認要指派專案經理角色.')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '加入成員' }))
     await waitFor(() => expect(calls).toHaveLength(1))
     expect(JSON.parse(calls[0].body)).toEqual({
@@ -647,13 +862,13 @@ describe('治理確認不可沿用（#1081）', () => {
 
   it('Admin 代轉須填原因，預設原經理改工程師且傳送來源', async () => {
     const { calls, gate } = renderGovernance('viewer', true)
-    fireEvent.change(await screen.findByLabelText('交棒經理'), {
+    fireEvent.change(await openTransferForm(), {
       target: { value: 'user-3' },
     })
-    fireEvent.change(screen.getByLabelText('接任經理'), {
+    fireEvent.change(screen.getByLabelText('新的專案經理'), {
       target: { value: 'user-2' },
     })
-    const reason = screen.getByRole('textbox', { name: /代轉原因/ })
+    const reason = screen.getByRole('textbox', { name: /代為轉移的原因/ })
     const submit = screen.getByRole('button', { name: '轉移專案經理' })
     expect(submit).toBeDisabled()
     fireEvent.change(reason, { target: { value: '   ' } })
@@ -694,10 +909,13 @@ it.each(['viewer', 'inspector', 'engineer'])(
 )
 
 it.each([
-  ['project.last_manager', '這是專案最後一位經理，請先指定接手的經理。'],
   [
-    'project.manager_protected',
-    '專案經理不能由一般操作降級或移出，請洽系統管理員。',
+    'project.manager_transfer_invalid',
+    '目前或新的專案經理不符合轉移條件，請重新選擇。',
+  ],
+  [
+    'project.manager_already_assigned',
+    '這個專案已有啟用中的專案經理，請重新載入名冊。',
   ],
 ])('轉移遇到 %s 在來源區塊提示且保留輸入', async (code, message) => {
   const { gate } = renderGovernance(
@@ -706,8 +924,8 @@ it.each([
     '/projects/project-1/members',
     code,
   )
-  const source = await screen.findByLabelText('交棒經理')
-  const target = screen.getByLabelText('接任經理')
+  const source = await openTransferForm()
+  const target = screen.getByLabelText('新的專案經理')
   fireEvent.change(source, { target: { value: 'user-1' } })
   fireEvent.change(target, { target: { value: 'user-2' } })
   fireEvent.click(screen.getByRole('button', { name: '轉移專案經理' }))

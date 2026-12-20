@@ -24,10 +24,32 @@ describe('固定角色說明（#1081）', () => {
         onChange={vi.fn()}
       />,
     )
-    const description = within(screen.getByRole('group')).getByText(
-      /伺服器能力說明/,
-    )
+    const group = within(screen.getByRole('group'))
+    const description = group.getByText(/伺服器能力說明/)
     expect(description).toHaveTextContent(audience)
-    expect(description).toHaveTextContent(capability)
+    expect(group.getByText(capability)).toHaveClass('badge', 'badge-info')
   })
+
+  it.each(['unknown', 'constructor', 'toString', '__proto__', null])(
+    '%s 不顯示能力標籤或原型屬性',
+    (key) => {
+      render(
+        <MemberRoleFields
+          roles={[
+            {
+              id: 'legacy',
+              role_key: key as string,
+              name: '舊角色',
+              description: '保留伺服器說明',
+            },
+          ]}
+          selected=""
+          onChange={vi.fn()}
+        />,
+      )
+      expect(screen.getByText('保留伺服器說明')).toBeVisible()
+      expect(screen.queryByText('只能查看')).toBeNull()
+      expect(screen.queryByText('可執行查核')).toBeNull()
+    },
+  )
 })

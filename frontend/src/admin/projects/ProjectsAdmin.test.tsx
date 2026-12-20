@@ -2789,7 +2789,7 @@ describe('admin project members', () => {
     const bobCard = cards.find((card) =>
       card.textContent?.includes('林鮑伯'),
     ) as HTMLElement
-    expect(within(bobCard).getByText(/未連結公司/)).toBeVisible()
+    expect(within(bobCard).getByText(/尚未填寫公司資料/)).toBeVisible()
     // 舊資料沒有角色：明確提示要補，而不是顯示空白。
     expect(within(bobCard).getByText(/尚未指派角色/)).toBeVisible()
   })
@@ -2868,7 +2868,89 @@ describe('admin project members', () => {
       '規劃查核項目與分區、派出任務。 可執行查核 ' +
         '適合內業人員，規劃、派任務、產生報告。',
     )
+    const capabilityBadges = screen.getAllByText('可執行查核')
+    expect(capabilityBadges).toHaveLength(2)
+    capabilityBadges.forEach((badge) =>
+      expect(badge).toHaveClass('badge', 'badge-info'),
+    )
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
+  })
+
+  it('does not show a company notice for a same-company candidate', async () => {
+    const sameCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '示範公司',
+    }
+    projectFetch({ office: true, candidates: [sameCompany] })
+    renderAt('/projects/project-1/members', officeUser)
+    await openMemberAddForm()
+    await pickMember(sameCompany.id)
+
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+  })
+
+  it('warns about a different-company candidate without blocking add', async () => {
+    const otherCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '協作公司',
+    }
+    projectFetch({ office: true, candidates: [otherCompany] })
+    renderAt('/projects/project-1/members', officeUser)
+    await openMemberAddForm()
+    await pickMember(bob.id)
+
+    expect(within(addForm()).getByRole('status')).toHaveTextContent(
+      '此人與您的公司不同，仍可加入專案。',
+    )
+    const submit = within(addForm()).getByRole('button', { name: '加入成員' })
+    expect(submit).toBeEnabled()
+    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(submit)
+    expect(await screen.findByText('林鮑伯')).toBeVisible()
+  })
+
+  it('does not warn when an Admin has no company', async () => {
+    const otherCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '協作公司',
+    }
+    const profile = deferred<Response>()
+    const fetchMock = projectFetch({ candidates: [otherCompany] })
+    const base = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/users/admin-id')) {
+        return profile.promise
+      }
+      return (base as NonNullable<typeof base>)(input, init)
+    })
+    renderAt('/projects/project-1/members', adminUser)
+    await openMemberAddForm()
+    await pickMember(bob.id)
+
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+    expect(
+      within(addForm()).queryByText(/未連結公司|尚未填寫公司資料|不同/),
+    ).toBeNull()
+    profile.resolve(
+      Response.json({
+        ...systemAdmin,
+        company_id: null,
+        company_name: null,
+      }),
+    )
+    await waitFor(() =>
+      expect(within(addForm()).queryByRole('status')).toBeNull(),
+    )
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+    expect(
+      within(addForm()).queryByText(/未連結公司|尚未填寫公司資料|不同/),
+    ).toBeNull()
   })
 
   it('adds a member; hides existing, inactive, system users', async () => {
@@ -2888,7 +2970,7 @@ describe('admin project members', () => {
       .map((option) => option.textContent)
     expect(optionNames).toEqual([
       '請選擇成員',
-      '林鮑伯（bob.lin） · 未連結公司',
+      '林鮑伯（bob.lin） · 尚未填寫公司資料',
     ])
 
     fireEvent.change(select, { target: { value: bob.id } })
@@ -3594,7 +3676,7 @@ describe('project members for an office user (not admin, #481)', () => {
         within(select)
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 未連結公司']),
+      ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 尚未填寫公司資料']),
     )
     fireEvent.change(select, { target: { value: bob.id } })
     fireEvent.click(
@@ -3749,9 +3831,8 @@ describe('project members for an office user (not admin, #481)', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows no member actions without the manage permission', async () => {
+  it('shows access denied when a non-member roster request returns 403', async () => {
     projectFetch({
-      office: true,
       members: [memberAnna],
       failWith: {
         match: /\/projects\/project-1\/members$/,
@@ -3773,13 +3854,54 @@ describe('project members for an office user (not admin, #481)', () => {
       '/welcome',
     )
     expect(screen.queryByRole('button', { name: '加入成員' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /修改「/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
     expect(
       screen.queryByRole('button', {
         name: '將「鄧安娜（anna.deng）」移出專案',
       }),
     ).toBeNull()
     expect(screen.queryByText('鄧安娜')).toBeNull()
+  })
+
+  it('shows a viewer member the roster without member management actions', async () => {
+    const viewer = {
+      ...officeUser,
+      id: 'viewer-id',
+      username: 'demo-viewer',
+      name_zh: '查閱人員',
+      project_roles: ['viewer'],
+    }
+    const viewerMember: ProjectMember = {
+      ...memberAnna,
+      id: 'membership-viewer-id',
+      user_id: viewer.id,
+      username: viewer.username,
+      name_zh: viewer.name_zh,
+      role_id: 'viewer',
+      role_name: '專案查閱人員',
+    }
+    const fetchMock = projectFetch({
+      members: [viewerMember, memberAnna],
+      viewerPermissions: ['project.read'],
+    })
+    renderAt('/projects/project-1/members', viewer)
+
+    expect(await screen.findByRole('row', { name: /查閱人員/ })).toBeVisible()
+    expect(screen.getByText('鄧安娜')).toBeVisible()
+    expect(screen.queryByRole('link', { name: '加入成員' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: '操作' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/assignable-roles'),
+      ),
+    ).toBe(false)
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/member-candidates'),
+      ),
+    ).toBe(false)
   })
 
   it('tells an office user without candidates who to ask', async () => {
