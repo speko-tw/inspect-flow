@@ -299,6 +299,20 @@ function projectFetch({
 } = {}) {
   const projectRows = projects.map((row) => ({ ...row }))
   const memberRows = members.map((row) => ({ ...row }))
+  if (office) {
+    memberRows.push({
+      id: 'membership-office-id',
+      user_id: officeUser.id,
+      username: officeUser.username,
+      role_id: 'manager',
+      role_name: '專案經理',
+      name_zh: officeUser.name_zh,
+      company_id: 'company-1',
+      company_name: '示範公司',
+      is_active: true,
+      is_effectively_active: true,
+    })
+  }
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -315,7 +329,7 @@ function projectFetch({
         )
       }
       const parsed = new URL(url, 'http://testserver')
-      // 與後端相同：內業不能讀全域 /users、/roles、/projects（#481）。
+      // 與後端相同：專案經理不能讀全域 /users、/roles、/projects（#481）。
       if (
         office &&
         method === 'GET' &&
@@ -2775,7 +2789,7 @@ describe('admin project members', () => {
     const bobCard = cards.find((card) =>
       card.textContent?.includes('林鮑伯'),
     ) as HTMLElement
-    expect(within(bobCard).getByText(/未連結公司/)).toBeVisible()
+    expect(within(bobCard).getByText(/尚未填寫公司資料/)).toBeVisible()
     // 舊資料沒有角色：明確提示要補，而不是顯示空白。
     expect(within(bobCard).getByText(/尚未指派角色/)).toBeVisible()
   })
@@ -2847,12 +2861,96 @@ describe('admin project members', () => {
     await openMemberAddForm()
 
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。',
+      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
+        '適合現場人員，拍照、填寫查核結果。',
     )
     expect(screen.getByLabelText('審核者')).toHaveAccessibleDescription(
-      '規劃查核項目與分區、派出任務。',
+      '規劃查核項目與分區、派出任務。 可執行查核 ' +
+        '適合內業人員，規劃、派任務、產生報告。',
+    )
+    const capabilityBadges = screen.getAllByText('可執行查核')
+    expect(capabilityBadges).toHaveLength(2)
+    capabilityBadges.forEach((badge) =>
+      expect(badge).toHaveClass('badge', 'badge-info'),
     )
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
+  })
+
+  it('does not show a company notice for a same-company candidate', async () => {
+    const sameCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '示範公司',
+    }
+    projectFetch({ office: true, candidates: [sameCompany] })
+    renderAt('/projects/project-1/members', officeUser)
+    await openMemberAddForm()
+    await pickMember(sameCompany.id)
+
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+  })
+
+  it('warns about a different-company candidate without blocking add', async () => {
+    const otherCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '協作公司',
+    }
+    projectFetch({ office: true, candidates: [otherCompany] })
+    renderAt('/projects/project-1/members', officeUser)
+    await openMemberAddForm()
+    await pickMember(bob.id)
+
+    expect(within(addForm()).getByRole('status')).toHaveTextContent(
+      '此人與您的公司不同，仍可加入專案。',
+    )
+    const submit = within(addForm()).getByRole('button', { name: '加入成員' })
+    expect(submit).toBeEnabled()
+    fireEvent.click(within(addForm()).getByLabelText('查核員'))
+    fireEvent.click(submit)
+    expect(await screen.findByText('林鮑伯')).toBeVisible()
+  })
+
+  it('does not warn when an Admin has no company', async () => {
+    const otherCompany: MemberCandidate = {
+      id: bob.id,
+      username: bob.username,
+      name_zh: bob.name_zh,
+      company_name: '協作公司',
+    }
+    const profile = deferred<Response>()
+    const fetchMock = projectFetch({ candidates: [otherCompany] })
+    const base = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/users/admin-id')) {
+        return profile.promise
+      }
+      return (base as NonNullable<typeof base>)(input, init)
+    })
+    renderAt('/projects/project-1/members', adminUser)
+    await openMemberAddForm()
+    await pickMember(bob.id)
+
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+    expect(
+      within(addForm()).queryByText(/未連結公司|尚未填寫公司資料|不同/),
+    ).toBeNull()
+    profile.resolve(
+      Response.json({
+        ...systemAdmin,
+        company_id: null,
+        company_name: null,
+      }),
+    )
+    await waitFor(() =>
+      expect(within(addForm()).queryByRole('status')).toBeNull(),
+    )
+    expect(within(addForm()).queryByRole('status')).toBeNull()
+    expect(
+      within(addForm()).queryByText(/未連結公司|尚未填寫公司資料|不同/),
+    ).toBeNull()
   })
 
   it('adds a member; hides existing, inactive, system users', async () => {
@@ -2872,7 +2970,7 @@ describe('admin project members', () => {
       .map((option) => option.textContent)
     expect(optionNames).toEqual([
       '請選擇成員',
-      '林鮑伯（bob.lin） · 未連結公司',
+      '林鮑伯（bob.lin） · 尚未填寫公司資料',
     ])
 
     fireEvent.change(select, { target: { value: bob.id } })
@@ -3026,7 +3124,11 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    fireEvent.click(
+      screen.getByRole('link', {
+        name: /^修改「鄧安娜（anna\.deng）」的角色$/,
+      }),
+    )
     // 獨立畫面：清單與加入表單不在同一畫面。
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: /修改「/ })).toHaveFocus(),
@@ -3089,7 +3191,11 @@ describe('admin project members', () => {
     renderAt('/projects/project-1/members')
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /^將「鄧安娜（anna\.deng）」移出專案$/,
+      }),
+    )
     const confirm = screen.getByRole('group', { name: '移出確認' })
     fireEvent.click(within(confirm).getByRole('button', { name: '確認移出' }))
     expect(
@@ -3501,7 +3607,8 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(calls(fetchMock, 'GET', /\/assignable-roles/)).toHaveLength(1)
     // 角色說明由後端的白話描述提供，不顯示代碼（#449）。
     expect(screen.getByLabelText('查核員')).toHaveAccessibleDescription(
-      '執行查核（拍照、填結果、更正）。',
+      '執行查核（拍照、填結果、更正）。 可執行查核 ' +
+        '適合現場人員，拍照、填寫查核結果。',
     )
   })
 
@@ -3569,7 +3676,7 @@ describe('project members for an office user (not admin, #481)', () => {
         within(select)
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 未連結公司']),
+      ).toEqual(['請選擇成員', '林鮑伯（bob.lin） · 尚未填寫公司資料']),
     )
     fireEvent.change(select, { target: { value: bob.id } })
     fireEvent.click(
@@ -3597,9 +3704,17 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('link', { name: /修改「.*」的角色/ }))
+    const editLink = screen.getByRole('link', {
+      name: '修改「鄧安娜（anna.deng）」的角色',
+    })
+    await waitFor(() =>
+      expect(editLink).not.toHaveAttribute('aria-disabled', 'true'),
+    )
+    fireEvent.click(editLink)
     expect(
-      await screen.findByRole('heading', { name: /修改「.*」的角色/ }),
+      await screen.findByRole('heading', {
+        name: '修改「鄧安娜（anna.deng）」的角色',
+      }),
     ).toBeVisible()
     fireEvent.click(screen.getByLabelText('審核者'))
     fireEvent.click(screen.getByRole('button', { name: '儲存角色' }))
@@ -3617,13 +3732,20 @@ describe('project members for an office user (not admin, #481)', () => {
     renderAt(path, officeUser)
     await screen.findByText('鄧安娜')
 
-    fireEvent.click(screen.getByRole('button', { name: /移出專案/ }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '將「鄧安娜（anna.deng）」移出專案',
+      }),
+    )
     expect(calls(fetchMock, 'DELETE', /\/members\//)).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: '確認移出' }))
 
     expect(await screen.findByText(/已將「.*」移出專案/)).toBeVisible()
     expect(calls(fetchMock, 'DELETE', /\/members\/user-1$/)).toHaveLength(1)
-    expect(await screen.findByText('還沒有成員')).toBeVisible()
+    await waitFor(() => expect(screen.queryByText('鄧安娜')).toBeNull())
+    expect(
+      screen.getByText('示範內業', { selector: 'p.member-card-name' }),
+    ).toBeVisible()
   })
 
   it('keeps the member list when the candidate list fails', async () => {
@@ -3642,7 +3764,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(await screen.findByText('鄧安娜')).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toBeEnabled()
     await openMemberAddForm()
     await searchMembers()
@@ -3654,7 +3776,7 @@ describe('project members for an office user (not admin, #481)', () => {
       await screen.findByRole('heading', { name: '成員列表' }),
     ).toBeVisible()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toBeEnabled()
   })
 
@@ -3679,7 +3801,7 @@ describe('project members for an office user (not admin, #481)', () => {
     expect(screen.queryByText('（角色名稱無法顯示）')).toBeNull()
     expect(screen.queryByRole('combobox', { name: '成員' })).toBeNull()
     expect(
-      screen.getByRole('link', { name: /修改「.*」的角色/ }),
+      screen.getByRole('link', { name: '修改「鄧安娜（anna.deng）」的角色' }),
     ).toHaveAttribute('aria-disabled', 'true')
   })
 
@@ -3709,9 +3831,8 @@ describe('project members for an office user (not admin, #481)', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows no member actions without the manage permission', async () => {
+  it('shows access denied when a non-member roster request returns 403', async () => {
     projectFetch({
-      office: true,
       members: [memberAnna],
       failWith: {
         match: /\/projects\/project-1\/members$/,
@@ -3733,9 +3854,54 @@ describe('project members for an office user (not admin, #481)', () => {
       '/welcome',
     )
     expect(screen.queryByRole('button', { name: '加入成員' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /修改「/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
+    expect(
+      screen.queryByRole('button', {
+        name: '將「鄧安娜（anna.deng）」移出專案',
+      }),
+    ).toBeNull()
     expect(screen.queryByText('鄧安娜')).toBeNull()
+  })
+
+  it('shows a viewer member the roster without member management actions', async () => {
+    const viewer = {
+      ...officeUser,
+      id: 'viewer-id',
+      username: 'demo-viewer',
+      name_zh: '查閱人員',
+      project_roles: ['viewer'],
+    }
+    const viewerMember: ProjectMember = {
+      ...memberAnna,
+      id: 'membership-viewer-id',
+      user_id: viewer.id,
+      username: viewer.username,
+      name_zh: viewer.name_zh,
+      role_id: 'viewer',
+      role_name: '專案查閱人員',
+    }
+    const fetchMock = projectFetch({
+      members: [viewerMember, memberAnna],
+      viewerPermissions: ['project.read'],
+    })
+    renderAt('/projects/project-1/members', viewer)
+
+    expect(await screen.findByRole('row', { name: /查閱人員/ })).toBeVisible()
+    expect(screen.getByText('鄧安娜')).toBeVisible()
+    expect(screen.queryByRole('link', { name: '加入成員' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /修改「/ })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: '操作' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/assignable-roles'),
+      ),
+    ).toBe(false)
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/member-candidates'),
+      ),
+    ).toBe(false)
   })
 
   it('tells an office user without candidates who to ask', async () => {

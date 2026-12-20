@@ -86,17 +86,17 @@ function renderWithPath(path: string) {
 }
 
 it.each([
-  [[], ['概況', '查核項目']],
+  [[], ['概況', '查核項目', '成員']],
   [['project_member.manage'], ['概況', '查核項目', '成員']],
-  [['project_zone.manage'], ['概況', '查核項目']],
-  [['project_zone.read'], ['概況', '查核項目']],
-  [['inspection_plan.read'], ['概況', '查核計畫', '查核項目']],
-  [['inspection_task.inspect'], ['概況', '查核項目']],
-  [['inspection_task.read'], ['概況', '進度', '查核項目']],
-  [['inspection_result.read'], ['概況', '報告', '查核項目']],
+  [['project_zone.manage'], ['概況', '查核項目', '成員']],
+  [['project_zone.read'], ['概況', '查核項目', '成員']],
+  [['inspection_plan.read'], ['概況', '查核計畫', '查核項目', '成員']],
+  [['inspection_task.inspect'], ['概況', '查核項目', '成員']],
+  [['inspection_task.read'], ['概況', '進度', '查核項目', '成員']],
+  [['inspection_result.read'], ['概況', '報告', '查核項目', '成員']],
   [
     ['inspection_task.read', 'inspection_result.read'],
-    ['概況', '進度', '報告', '查核項目'],
+    ['概況', '進度', '報告', '查核項目', '成員'],
   ],
 ])('只顯示讀取摘要允許的區段：%j', (access, labels) => {
   open('/projects/project-1', access)

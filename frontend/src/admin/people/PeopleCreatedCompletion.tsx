@@ -16,6 +16,7 @@ import {
 } from '../projects/api'
 import MemberRoleFields from '../projects/MemberRoleFields'
 import { Notice } from '../../ui/Notice'
+import { FormError } from '../../ui/Form'
 import { mapWithConcurrency } from '../mapWithConcurrency'
 
 type CreatedPerson = {
@@ -58,6 +59,9 @@ export function PeopleCreatedCompletion({
   const [rolesState, setRolesState] = useState<RolesState>({ kind: 'idle' })
   const [selectedRoleId, setSelectedRoleId] = useState('')
   const [roleError, setRoleError] = useState('')
+  const [confirmManager, setConfirmManager] = useState(false)
+  const [managerError, setManagerError] = useState('')
+  const managerConfirmRef = useRef<HTMLInputElement>(null)
   const [submitError, setSubmitError] = useState('')
   const [busy, setBusy] = useState(false)
   const [joined, setJoined] = useState<
@@ -141,6 +145,8 @@ export function PeopleCreatedCompletion({
     setSelectedProjectId(projectId)
     setSelectedRoleId('')
     setRoleError('')
+    setConfirmManager(false)
+    setManagerError('')
     setSubmitError('')
     if (!projectId) {
       setRolesState({ kind: 'idle' })
@@ -173,8 +179,18 @@ export function PeopleCreatedCompletion({
       setRoleError('請選擇一個專案角色。')
       return
     }
+    if (
+      rolesState.roles.find((role) => role.id === selectedRoleId)?.role_key ===
+        'manager' &&
+      !confirmManager
+    ) {
+      setManagerError('請確認要指派專案經理角色。')
+      managerConfirmRef.current?.focus()
+      return
+    }
     setBusy(true)
     setRoleError('')
+    setManagerError('')
     setSubmitError('')
     try {
       await addProjectMember(selectedProjectId, created.id, selectedRoleId)
@@ -287,11 +303,40 @@ export function PeopleCreatedCompletion({
           {rolesState.kind === 'ready' && (
             <MemberRoleFields
               error={roleError}
-              onChange={setSelectedRoleId}
+              onChange={(roleId) => {
+                setSelectedRoleId(roleId)
+                setConfirmManager(false)
+                setManagerError('')
+              }}
               roles={rolesState.roles}
               selected={selectedRoleId}
             />
           )}
+          {rolesState.kind === 'ready' &&
+            rolesState.roles.find((role) => role.id === selectedRoleId)
+              ?.role_key === 'manager' && (
+              <>
+                <label className="member-manager-confirm">
+                  <input
+                    aria-describedby={
+                      managerError ? 'created-manager-error' : undefined
+                    }
+                    aria-invalid={managerError ? true : undefined}
+                    checked={confirmManager}
+                    onChange={(event) => {
+                      setConfirmManager(event.target.checked)
+                      setManagerError('')
+                    }}
+                    ref={managerConfirmRef}
+                    type="checkbox"
+                  />
+                  我確認要指派專案經理角色。
+                </label>
+                <FormError id="created-manager-error">
+                  {managerError}
+                </FormError>
+              </>
+            )}
           {submitError && <Notice variant="error">{submitError}</Notice>}
           <Button
             disabled={
