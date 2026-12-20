@@ -95,6 +95,7 @@ def readonly_session(engine: Engine) -> Iterator[Session]:
         finally:
             connection.rollback()
             if dialect == "sqlite":
+                # db-dependency: sqlite；還原這條連線的唯讀設定。
                 connection.exec_driver_sql("PRAGMA query_only=OFF")
                 connection.rollback()
 
