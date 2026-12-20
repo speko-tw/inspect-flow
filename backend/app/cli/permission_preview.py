@@ -25,6 +25,8 @@ from app.models import (
     UserModuleDelegation,
     UserModulePermission,
 )
+from app.permission_codes import PermissionCode
+from app.project_roles import ROLE_NAMES
 from app.services.permission_conversion import (
     REVIEW_REASONS,
     LegacyRole,
@@ -32,6 +34,39 @@ from app.services.permission_conversion import (
     Person,
     preview_person,
 )
+
+# Markdown 供負責人閱讀；JSON 保留穩定代碼供逐帳號比對。
+_CAPABILITY_NAMES = {
+    code.value: code.description for code in PermissionCode
+} | {
+    "project.use": "使用專案模組（舊制）",
+    "inspection.use": "使用查核模組（舊制）",
+    "report.use": "使用報告模組（舊制）",
+    "template.use": "讀取範本庫",
+    "project.create": "新增專案",
+    "all_project_progress.read": "查看全部專案進度",
+    "template.manage": "管理範本庫",
+    "management.people": "人員管理權",
+    "management.all_projects": "跨專案管理權",
+    "management.templates": "範本管理權",
+    "people": "人員管理權",
+    "all_projects": "跨專案管理權",
+    "templates": "範本管理權",
+    "report.draft.read": "讀取報告草稿",
+    "template.propose": "提出範本建議",
+    "admin.all": "Admin 全域例外",
+    "admin.all_project_content": "Admin 全部專案內容例外",
+    **{
+        f"delegation.{key}": f"舊制{label}模組委派"
+        for key, label in (
+            ("project", "專案"),
+            ("inspection", "查核"),
+            ("template", "範本"),
+            ("report", "報告"),
+        )
+    },
+    **ROLE_NAMES,
+}
 
 
 @contextmanager
@@ -194,7 +229,17 @@ def _escape(value: object) -> str:
 
 
 def _codes(values: Sequence[str]) -> str:
-    return "、".join(_escape(v) for v in values) or "無"
+    return (
+        "、".join(
+            _escape(
+                f"{_CAPABILITY_NAMES[v]} ({v})"
+                if v in _CAPABILITY_NAMES
+                else v
+            )
+            for v in values
+        )
+        or "無"
+    )
 
 
 def _render_comparison(title: str, comparison: dict) -> list[str]:
@@ -265,8 +310,19 @@ def render_markdown(report: dict[str, Any]) -> str:
                         ]
                     ),
                     "",
-                    "目前固定角色：" + (project["current_role"] or "無") + "；"
-                    "預計固定角色：" + (project["proposed_role"] or "待確認"),
+                    "目前固定角色："
+                    + _codes(
+                        [project["current_role"]]
+                        if project["current_role"]
+                        else []
+                    )
+                    + "；"
+                    "預計固定角色："
+                    + (
+                        _codes([project["proposed_role"]])
+                        if project["proposed_role"]
+                        else "待確認"
+                    ),
                     "",
                 ]
             )

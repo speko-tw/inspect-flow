@@ -214,3 +214,14 @@ def test_legacy_template_apply_requires_template_use_but_propose_does_not():
         m,
     )
     assert "template.apply" in codes
+
+
+def test_admin_global_exception_does_not_report_spurious_module_changes():
+    p = person(
+        admin=True,
+        memberships=(member("專案工程師"),),
+        delegations=frozenset({"project"}),
+    )
+    report = preview_person(p, ("p",))
+    assert report["global_effective"]["added"] == []
+    assert report["global_effective"]["removed"] == []

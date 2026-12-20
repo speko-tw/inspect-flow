@@ -183,6 +183,8 @@ def proposed_management_rights(person: Person) -> frozenset[str]:
 
 
 def _global_capabilities(person: Person, *, after: bool) -> frozenset[str]:
+    if person.admin:
+        return frozenset({"admin.all"})
     codes = set()
     rights = (
         proposed_management_rights(person)
@@ -201,9 +203,6 @@ def _global_capabilities(person: Person, *, after: bool) -> frozenset[str]:
     else:
         codes.update(person.module_codes)
         codes.update(f"delegation.{m}" for m in person.delegations)
-    if person.admin:
-        # 全域例外以能力表達，不把非成員誤記為持有專案經理。
-        codes.add("admin.all")
     return frozenset(codes)
 
 

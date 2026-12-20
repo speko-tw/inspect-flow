@@ -21,6 +21,8 @@ def test_preview_cli_is_readonly_and_repeatable(engine: Engine, capsys):
     markdown = capsys.readouterr().out
     assert "DEMO 權限演練" in markdown
     assert "manager" in markdown
+    assert "跨專案管理權" in markdown
+    assert "執行現場查核" in markdown
     assert "多了什麼" in markdown and "少了什麼" in markdown
     assert "待逐人確認" in markdown and "原可開專案" in markdown
     assert fingerprint(engine) == before
