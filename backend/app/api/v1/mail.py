@@ -1,4 +1,4 @@
-"""Admin 測試信只寄本人信箱，避免成為任意轉送器（PDP-R42）。"""
+"""Admin 指定測試收件者；帳號限速不隨收件地址改變（PDP-R42）。"""
 
 from uuid import UUID
 
@@ -18,6 +18,12 @@ from app.models import User
 router = APIRouter(prefix="/admin/mail", tags=["mail"])
 
 
+class MailTestRequest(BaseModel):
+    """KD-44：內建 admin 無 email，測試收件者由管理員明確指定。"""
+
+    recipient: str
+
+
 class MailTestResponse(BaseModel):
     """排程成功不代表 SMTP 已收件，不向用戶端曝露寄件設定。"""
 
@@ -27,23 +33,18 @@ class MailTestResponse(BaseModel):
 
 @router.post("/test", status_code=202, response_model=MailTestResponse)
 def mail_test(
+    body: MailTestRequest,
     user: User = Depends(require_admin, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> MailTestResponse:
-    """本人信箱與固定時窗唯一鍵共用帳號／收件者限速，回滾不耗額度。"""
-    if not user.email:
-        raise APIError(
-            ErrorCode.MAIL_ADDRESS_INVALID,
-            422,
-            "請先在個人資料設定收件信箱。",
-        )
+    """固定時窗唯一鍵限制管理員帳號，換址不多寄、回滾不耗額度。"""
     settings = get_mail_settings()
     slot = int(clock.utc_now().timestamp()) // settings.test_interval_seconds
     try:
         with db.begin_nested():
             row = queue_test(
                 db,
-                user.email,
+                body.recipient,
                 settings,
                 user_id=user.id,
                 throttle_key=f"test:{user.id}:{slot}",
@@ -56,7 +57,7 @@ def mail_test(
         raise APIError(
             ErrorCode.MAIL_ADDRESS_INVALID,
             422,
-            "請先更正個人資料的收件信箱。",
+            "請輸入有效的單一收件地址。",
         ) from None
     except IntegrityError:
         raise APIError(
