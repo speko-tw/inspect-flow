@@ -5,6 +5,7 @@ default_permissions；不得以 P3 登記表反推已撤回的模組使用權。
 輸出是授權能力比較，不取代業務狀態、原作答者、生命週期或 CAS 守門。
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.project_roles import ROLE_RANK, role_permission_codes
@@ -58,6 +59,7 @@ REVIEW_REASONS = {
     "module_not_enabled": "成員角色所需模組未完整開通",
     "custom_role": "自建、改名或調整過內容的角色；未推定固定角色",
     "external_account": "舊制外部帳號；未推定角色或新增管理權",
+    "deleted_account": "已刪除帳號；須確認保留的歷史授權",
 }
 
 
@@ -90,6 +92,7 @@ class Person:
     active: bool = True
     admin: bool = False
     external: bool = False
+    deleted_at: str | None = None
     module_codes: frozenset[str] = frozenset()
     delegations: frozenset[str] = frozenset()
     management_rights: frozenset[str] = frozenset()
@@ -133,6 +136,18 @@ def legacy_permissions(person: Person, member: Membership) -> frozenset[str]:
     return frozenset(effective)
 
 
+def missing_module_codes(person: Person, member: Membership) -> list[str]:
+    """列出舊角色尚缺的模組開通碼，讓負責人知道待確認的具體原因。"""
+    if person.admin:
+        return []
+    required = {
+        f"{legacy_module(code)}.use"
+        for role in member.roles
+        for code in role.codes
+    }
+    return sorted(required - person.module_codes)
+
+
 def classify(person: Person, member: Membership | None = None) -> list[str]:
     """依 #1083 列出確認原因，不用分類結果創造新的權限。"""
     reasons: set[str] = set()
@@ -143,6 +158,8 @@ def classify(person: Person, member: Membership | None = None) -> list[str]:
             reasons.add("delegate")
         if person.external:
             reasons.add("external_account")
+        if person.deleted_at is not None:
+            reasons.add("deleted_account")
     else:
         if not member.roles and member.current_role is None:
             reasons.add("no_role")
@@ -151,12 +168,7 @@ def classify(person: Person, member: Membership | None = None) -> list[str]:
             for r in member.roles
         ):
             reasons.add("custom_role")
-        required = {
-            f"{legacy_module(code)}.use"
-            for role in member.roles
-            for code in role.codes
-        }
-        if not person.admin and not required <= person.module_codes:
+        if missing_module_codes(person, member):
             reasons.add("module_not_enabled")
     return sorted(reasons)
 
@@ -215,13 +227,28 @@ def _comparison(before: frozenset[str], after: frozenset[str]) -> dict:
     }
 
 
-def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
+def preview_person(
+    person: Person,
+    project_ids: tuple[str, ...],
+    *,
+    project_names: Mapping[str, str] | None = None,
+) -> dict:
     """產出確定性逐人比較；有未決映射的 after 僅為已知部分。
 
     Admin 以全域例外涵蓋所有專案；非成員不因全域管理權取得內容權限。
     停用帳號仍列出 held，effective 則為空，避免隱藏重新啟用的影響。
     """
-    review = [{"reason": r, "project_id": None} for r in classify(person)]
+    enabled = person.active and person.deleted_at is None
+    review = [
+        {
+            "reason": r,
+            "project_id": None,
+            "project_name": None,
+            "missing_module_codes": [],
+        }
+        for r in classify(person)
+    ]
+    names = project_names or {}
     projects = []
     members = {m.project_id: m for m in person.memberships}
     for project_id in sorted(set(project_ids) | set(members)):
@@ -229,9 +256,23 @@ def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
         if member is None and not person.admin:
             continue
         role = proposed_role(person, member) if member else None
+        project_name = (
+            member.project_name
+            if member
+            else names.get(project_id, project_id)
+        )
         if member:
             review.extend(
-                {"reason": r, "project_id": project_id}
+                {
+                    "reason": r,
+                    "project_id": project_id,
+                    "project_name": project_name,
+                    "missing_module_codes": missing_module_codes(
+                        person, member
+                    )
+                    if r == "module_not_enabled"
+                    else [],
+                }
                 for r in classify(person, member)
             )
         before = legacy_permissions(person, member) if member else frozenset()
@@ -245,7 +286,7 @@ def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
         projects.append(
             {
                 "project_id": project_id,
-                "project_name": member.project_name if member else project_id,
+                "project_name": project_name,
                 "legacy_roles": [
                     {"id": r.id, "name": r.name, "codes": sorted(r.codes)}
                     for r in sorted(member.roles, key=lambda r: r.id)
@@ -256,8 +297,8 @@ def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
                 "proposed_role": role,
                 "held": _comparison(before, after),
                 "effective": _comparison(
-                    before if person.active else frozenset(),
-                    after if person.active else frozenset(),
+                    before if enabled else frozenset(),
+                    after if enabled else frozenset(),
                 ),
             }
         )
@@ -270,6 +311,10 @@ def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
         "active": person.active,
         "admin": person.admin,
         "external": person.external,
+        "deleted_at": person.deleted_at,
+        "status": "deleted"
+        if person.deleted_at is not None
+        else ("active" if person.active else "inactive"),
         "module_codes": sorted(person.module_codes),
         "delegations": sorted(person.delegations),
         "management_before": sorted(person.management_rights),
@@ -277,8 +322,8 @@ def preview_person(person: Person, project_ids: tuple[str, ...]) -> dict:
         "mapping_complete": not review,
         "global_held": _comparison(before_global, after_global),
         "global_effective": _comparison(
-            before_global if person.active else frozenset(),
-            after_global if person.active else frozenset(),
+            before_global if enabled else frozenset(),
+            after_global if enabled else frozenset(),
         ),
         "projects": projects,
         "review": review,

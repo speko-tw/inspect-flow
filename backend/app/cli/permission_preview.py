@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import NoSuchModuleError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.settings import get_database_url
@@ -160,6 +160,7 @@ def build_preview(session: Session) -> dict[str, Any]:
                 User.name_zh,
                 User.name_en,
                 User.is_active,
+                User.deleted_at,
                 User.is_admin,
                 User.is_external_collaborator,
                 User.can_manage_people,
@@ -185,12 +186,18 @@ def build_preview(session: Session) -> dict[str, Any]:
                         active=row.is_active,
                         admin=row.is_admin,
                         external=row.is_external_collaborator,
+                        deleted_at=row.deleted_at.isoformat()
+                        if row.deleted_at is not None
+                        else None,
                         module_codes=frozenset(modules[row.id]),
                         delegations=frozenset(delegations[row.id]),
                         management_rights=rights,
                         memberships=tuple(memberships[row.id]),
                     ),
                     tuple(str(key) for key in projects),
+                    project_names={
+                        str(key): name for key, name in projects.items()
+                    },
                 )
             )
         revisions = sorted(
@@ -205,14 +212,36 @@ def build_preview(session: Session) -> dict[str, Any]:
         "notes": [
             "唯讀預覽，未執行轉換，未新增或改寫操作紀錄。",
             "待確認者的 after 僅列已知部分；removed 不代表已核准收回。",
-            "held 是持有授權，effective 另排除停用帳號。",
+            "held 是持有授權，effective 另排除停用及已刪除帳號。",
+            "evidence.read 新增代表內業照片讀取路徑；舊制現場人員原可"
+            "透過查核任務看照片，不代表原本看不到照片。",
             "比較授權動作與模組碼，非逐端點業務可操作保證；"
             "狀態、原作答者、生命週期及 CAS 等條件仍適用。",
             "舊模組 .use 碼退場不等於同模組功能全部消失，"
             "請一併查看專案動作差異與三項管理權。",
         ],
+        "review_summary": _review_summary(people),
         "review_reasons": REVIEW_REASONS,
         "users": people,
+    }
+
+
+def _review_summary(people: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    pending = [user for user in people if user["review"]]
+    return {
+        "pending_users": len(pending),
+        "total_users": len(people),
+        "items": [
+            {
+                "user_id": user["user_id"],
+                "username": user["username"],
+                "name": user["name"],
+                "status": user["status"],
+                **item,
+            }
+            for user in pending
+            for item in user["review"]
+        ],
     }
 
 
@@ -259,6 +288,45 @@ def _render_comparison(title: str, comparison: dict) -> list[str]:
     ]
 
 
+def _review_reason(item: dict) -> str:
+    reason = REVIEW_REASONS[item["reason"]]
+    if item["missing_module_codes"]:
+        reason += "；缺少 " + _codes(item["missing_module_codes"])
+    return reason
+
+
+def _render_access(title: str, held: dict, effective: dict) -> list[str]:
+    lines = _render_comparison(title + "持有授權", held)
+    if held != effective:
+        lines.extend(_render_comparison(title + "目前可用", effective))
+    return lines
+
+
+def _render_review_summary(summary: dict) -> list[str]:
+    lines = [
+        f"## 待確認 {summary['pending_users']}／{summary['total_users']} 人",
+        "",
+        "| 人員 | 原因 | 專案名稱 |",
+        "|---|---|---|",
+    ]
+    for item in summary["items"]:
+        person = f"{item['name']}（{item['username']}）"
+        lines.append(
+            "| "
+            + " | ".join(
+                (
+                    _escape(person),
+                    _review_reason(item),
+                    _escape(item["project_name"] or "全域"),
+                )
+            )
+            + " |"
+        )
+    if not summary["items"]:
+        lines.append("| 無 | 無待確認項目 | — |")
+    return lines + [""]
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     """產出負責人可核對的逐人清單；跳脫資料中的表格與 HTML 語法。"""
     lines = [
@@ -269,14 +337,18 @@ def render_markdown(report: dict[str, Any]) -> str:
         "資料庫 revision：" + _codes(report["database_revisions"]),
         "",
     ]
+    lines.extend(_render_review_summary(report["review_summary"]))
     for user in report["users"]:
+        status = {"active": "啟用", "inactive": "停用", "deleted": "已刪除"}[
+            user["status"]
+        ]
         lines.extend(
             [
                 f"## {_escape(user['name'])}（{_escape(user['username'])}）",
                 "",
                 f"人員識別：{user['user_id']}",
                 "",
-                f"帳號：{'啟用' if user['active'] else '停用'}；"
+                f"帳號：{status}；"
                 f"Admin：{'是' if user['admin'] else '否'}；"
                 "映射："
                 + ("已知" if user["mapping_complete"] else "待逐人確認"),
@@ -292,11 +364,28 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "",
             ]
         )
-        lines.extend(_render_comparison("全域持有授權", user["global_held"]))
         lines.extend(
-            _render_comparison("全域目前可用", user["global_effective"])
+            _render_access(
+                "全域", user["global_held"], user["global_effective"]
+            )
         )
-        for project in user["projects"]:
+        if user["admin"]:
+            lines.extend(
+                [
+                    "Admin 全部專案內容例外（admin.all_project_content）："
+                    "仍依帳號狀態、業務狀態及資料完整性規則判定存取。",
+                    "涵蓋專案："
+                    + (
+                        "、".join(
+                            _escape(project["project_name"])
+                            for project in user["projects"]
+                        )
+                        or "無"
+                    ),
+                    "",
+                ]
+            )
+        for project in [] if user["admin"] else user["projects"]:
             lines.extend(
                 [
                     "### " + _escape(project["project_name"]),
@@ -327,15 +416,18 @@ def render_markdown(report: dict[str, Any]) -> str:
                     "",
                 ]
             )
-            lines.extend(_render_comparison("專案持有授權", project["held"]))
             lines.extend(
-                _render_comparison("專案目前可用", project["effective"])
+                _render_access("專案", project["held"], project["effective"])
             )
         lines.extend(["**逐人確認清單**", ""])
         lines.extend(
             "- "
-            + REVIEW_REASONS[item["reason"]]
-            + (f"（專案 {item['project_id']}）" if item["project_id"] else "")
+            + _review_reason(item)
+            + (
+                f"（專案 {_escape(item['project_name'])}）"
+                if item["project_name"]
+                else ""
+            )
             for item in user["review"]
         )
         if not user["review"]:
@@ -356,6 +448,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     engine = None
     try:
         url = make_url(get_database_url())
+        if url.get_backend_name() not in {"sqlite", "postgresql"}:
+            raise ValueError("Unsupported database backend")
         if url.get_backend_name() == "sqlite":
             # 只允許既有檔案，避免拼錯路徑時建立空資料庫。
             path = Path(url.database or "").resolve(strict=True)
@@ -375,7 +469,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             else render_markdown(report)
         )
         return 0
-    except (SQLAlchemyError, OSError, ValueError):
+    except (ImportError, NoSuchModuleError):
+        print(
+            "permission-preview: 缺少資料庫驅動或不支援指定驅動，"
+            "請確認安裝與設定。",
+            file=sys.stderr,
+        )
+        return 2
+    except ValueError:
+        print(
+            "permission-preview: 資料庫設定無效或不支援；"
+            "僅支援 SQLite 與 PostgreSQL。",
+            file=sys.stderr,
+        )
+        return 2
+    except (SQLAlchemyError, OSError):
         print(
             "permission-preview: 無法讀取資料庫，請確認連線與 schema 已升版。",
             file=sys.stderr,

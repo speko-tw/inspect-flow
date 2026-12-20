@@ -16,6 +16,7 @@ from app.services.permission_conversion import (
     proposed_management_rights,
     proposed_role,
 )
+from tests.permission_conversion_fixtures import LEGACY_ROLE_CODES
 
 
 def member(*names: str, **kwargs) -> Membership:
@@ -24,7 +25,7 @@ def member(*names: str, **kwargs) -> Membership:
         "p",
         "工程",
         tuple(
-            LegacyRole(str(i), name, LEGACY_PRESETS[name])
+            LegacyRole(str(i), name, LEGACY_ROLE_CODES[name])
             for i, name in enumerate(names)
         ),
         **kwargs,
@@ -52,6 +53,9 @@ def person(**kwargs) -> Person:
         (("專案查閱人員",), "viewer"),
         (("專案查閱人員", "現場工程師", "專案工程師"), "manager"),
         (("專案查閱人員", "現場工程師"), "inspector"),
+        (("專案工程師", "現場工程師", "專案查閱人員"), "manager"),
+        (("現場工程師", "專案工程師", "專案查閱人員"), "manager"),
+        (("現場工程師", "專案查閱人員"), "inspector"),
     ],
 )
 def test_maps_each_role_and_keeps_highest(names, expected):
@@ -112,6 +116,9 @@ def test_person_review_categories_do_not_grant_rights(changes, reason):
     p = person(**changes)
     assert reason in classify(p)
     assert proposed_management_rights(p) == frozenset()
+    codes = preview_person(p, ())["global_held"]["after"]
+    assert "project.create" not in codes
+    assert not any(code.startswith("management.") for code in codes)
 
 
 @pytest.mark.parametrize(
@@ -163,6 +170,9 @@ def test_external_known_roles_and_modules_remain_unresolved():
     )
     assert proposed_role(p, p.memberships[0]) is None
     assert proposed_management_rights(p) == frozenset()
+    codes = preview_person(p, ())["global_held"]["after"]
+    assert "project.create" not in codes
+    assert not any(code.startswith("management.") for code in codes)
     assert "external_account" in classify(p)
 
 
@@ -225,3 +235,58 @@ def test_admin_global_exception_does_not_report_spurious_module_changes():
     report = preview_person(p, ("p",))
     assert report["global_effective"]["added"] == []
     assert report["global_effective"]["removed"] == []
+
+
+def test_frozen_presets_match_independent_migration_target_literals():
+    """a64b82e1f309 的目標集合是獨立依據，不從待測常數產生期待值。"""
+    assert {name: len(codes) for name, codes in LEGACY_ROLE_CODES.items()} == {
+        "專案工程師": 24,
+        "現場工程師": 7,
+        "專案查閱人員": 7,
+    }
+    assert LEGACY_PRESETS == LEGACY_ROLE_CODES
+
+
+def test_review_contains_project_name_and_exact_missing_modules():
+    p = person(module_codes=frozenset(), memberships=(member("專案查閱人員"),))
+    item = next(
+        item
+        for item in preview_person(p, ("p",))["review"]
+        if item["reason"] == "module_not_enabled"
+    )
+    assert item["project_name"] == "工程"
+    assert item["missing_module_codes"] == ["inspection.use", "project.use"]
+
+
+def test_deleted_is_distinct_from_inactive_and_keeps_known_proposal():
+    p = person(
+        active=False,
+        deleted_at="2026-01-01T00:00:00+00:00",
+        memberships=(member("現場工程師"),),
+    )
+    report = preview_person(p, ("p",))
+    assert report["status"] == "deleted"
+    assert report["projects"][0]["proposed_role"] == "inspector"
+    assert report["mapping_complete"] is False
+    assert {item["reason"] for item in report["review"]} == {"deleted_account"}
+    assert (
+        preview_person(replace(p, deleted_at=None), ("p",))["status"]
+        == "inactive"
+    )
+
+
+def test_create_and_delegate_keep_known_role_but_require_confirmation():
+    p = person(
+        module_codes=frozenset(
+            {"project.use", "inspection.use", "project.create"}
+        ),
+        delegations=frozenset({"project"}),
+        memberships=(member("專案工程師"),),
+    )
+    report = preview_person(p, ("p",))
+    assert report["projects"][0]["proposed_role"] == "manager"
+    assert report["mapping_complete"] is False
+    assert {item["reason"] for item in report["review"]} == {
+        "can_create_project",
+        "delegate",
+    }

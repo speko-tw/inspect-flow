@@ -15,11 +15,11 @@ uv run --locked python -m app permission-preview --format json > preview.json
 
 PostgreSQL 同樣使用 `INSPECTFLOW_DATABASE_URL`（SQLAlchemy 的 `postgresql+psycopg` URL）。可使用僅能讀取所需資料表的帳號。不需啟動 API，不需登入，也不接受套用／確認參數。請由具資料庫操作權限的維運人員執行。
 
-SQLite 只開啟既有檔案（`mode=ro`），另開啟 `query_only` 並明確開始讀取交易；不切換 WAL 模式。PostgreSQL 使用 `REPEATABLE READ READ ONLY` 交易。所有查詢共用同一快照，結束一律回滾；唯讀設定失敗就停止。成功退出碼為 0，資料庫連線、schema 或路徑錯誤為 2。連線錯誤只顯示通用訊息，不印連線字串。
+SQLite 只開啟既有檔案（`mode=ro`），另開啟 `query_only` 並明確開始讀取交易；不切換 WAL 模式。WAL 資料庫在唯讀連線下仍可能建立空的 `-wal`／`-shm` 輔助檔，主檔不變；請將副本放在可寫目錄。PostgreSQL 使用 `REPEATABLE READ READ ONLY` 交易。所有查詢共用同一快照，結束一律回滾；唯讀設定失敗就停止。成功退出碼為 0，資料庫連線、schema 或路徑錯誤為 2。不支援的資料庫設定與缺少驅動分開顯示一行原因，不輸出 traceback 或連線字串。
 
 ## 閱讀結果
 
-每人列出舊模組碼、委派、現有及預計管理權；每個成員專案列出舊角色識別及內容、目前及預計固定角色、轉換前後與新增／減少的授權動作。`held` 是持有授權，`effective` 另排除停用帳號；停用者保留資料，以便評估日後啟用的影響。Admin 以全域例外表示，包含非成員專案，不虛構經理角色。
+每人列出舊模組碼、委派、現有及預計管理權；每個成員專案列出舊角色識別及內容、目前及預計固定角色、轉換前後與新增／減少的授權動作。`held` 是持有授權，`effective` 另排除停用及已刪除帳號；停用者保留資料，以便評估日後啟用的影響。Admin 的全部專案內容例外在 Markdown 合併說明，涵蓋專案以名稱列出，不虛構經理角色。`held` 與 `effective` 相同時省略重複表格。
 
 已裁定映射：
 
@@ -34,11 +34,15 @@ SQLite 只開啟既有檔案（`mode=ro`），另開啟 `query_only` 並明確�
 
 既有三項管理權與固定角色保留。自建、改名或改過權限內容的同名角色不依名稱猜測；預設角色內容以 `b209b60` 的 `default_permissions.py` 及當時代碼表辨識。歷史角色早期尚未包含後來新增代碼時，也會保守列入確認。
 
-確認清單包含：原可開專案者、委派者、無角色成員、角色所需模組未完整開通者、自建／修改角色與外部帳號。委派不會變成人員管理權；可開專案不會直接變成跨專案管理。外部帳號不推定新增固定角色或管理權；其他未決成員不補 `viewer`。同一人的已裁定映射仍可列出，但 `mapping_complete=false` 表示結果未完整，`after` 僅為已知部分；此時 `removed` **不是核准收回清單**。須交負責人逐人確認後，才在 #1083 決定最終轉換。
+Markdown 開頭的「待確認 X／Y 人」表列出人員、原因與專案名稱；JSON 的 `review_summary` 提供相同彙總，同一人有多個原因仍只計一人。未開通項會列出缺少的 `.use` 碼。已刪除帳號顯示「已刪除」，以 `deleted_account` 分類列入確認，和停用分開。
+
+確認清單包含：原可開專案者、委派者、無角色成員、角色所需模組未完整開通者、自建／修改角色與外部及已刪除帳號。委派不會變成人員管理權；可開專案不會直接變成跨專案管理。外部帳號不推定新增固定角色或管理權；其他未決成員不補 `viewer`。同一人的已裁定映射仍可列出，但 `mapping_complete=false` 表示結果未完整，`after` 僅為已知部分；此時 `removed` **不是核准收回清單**。須交負責人逐人確認後，才在 #1083 決定最終轉換。
 
 ## 比較邊界與重現
 
 舊側規則凍結自 `b209b60` 的 `services/permissions.py`、`module_permissions.py`、`auth/access.py` 與預設角色：採實際角色代碼聯集，再套用代碼所屬模組的 `.use` 門檻。委派不提供業務編輯權，外部標記不另行擴權。舊內業照片／結果讀取包含作廢紀錄，預覽將它們展開為目前的歷史讀取動作；R3 產製草稿沿用 `project_inspection_item.edit`，另正規化為 `report.generate` 與 `report.draft.read`。舊範本套用需 `template.use` 加 `project_inspection_item.edit`，提出建議則只需後者及查核模組；預覽分為 `template.apply` 與比較用別名 `template.propose`。新側的 `template.apply` 包含套用與建議。新側使用正式的 `role_permission_codes` 逐層包含矩陣；`report.draft.read` 為比較用別名，包含在新制 `report.read_history` 中，不新增正式權限碼。
+
+`evidence.read` 的新增表示內業照片讀取路徑；舊制現場人員原可透過查核任務看照片，不代表原本看不到照片。
 
 比較的是授權動作集合，並非逐筆資料或逐端點可操作的保證；Task／Plan 狀態、原作答者、照片上傳者、報告狀態、專案生命週期及 revision／CAS 等業務條件仍適用。P3 的報告能力以新角色矩陣呈現；未推出的核發能力可能出現在新增欄位。舊 `.use` 碼退場不代表同模組功能全部消失，應併看專案動作與管理權。人員管理權保持現值，不由舊委派推導。
 
