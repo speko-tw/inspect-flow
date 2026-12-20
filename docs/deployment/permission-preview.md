@@ -45,3 +45,5 @@ SQLite 只開啟既有檔案（`mode=ro`），另開啟 `query_only` 並明確�
 JSON 含資料庫的 Alembic revision、舊規則來源及每筆未決原因，不含執行時間或連線字串。同一份資料與同一程式重跑，兩種格式各自逐位元組一致；有其他寫入時應重新執行並重新確認，不以舊輸出當成轉換承諾。
 
 測試透過真正 migration 與非空授權／稽核資料，對全部資料表（含 `audit_logs`、`alembic_version`）比較前後列數與內容雜湊，驗證重跑一致及資料庫確實拒絕 UPDATE。`tests/db/test_permission_preview.py` 隨既有 `make check-postgres` 入口在專用 PostgreSQL 測試資料庫執行，與 SQLite 使用同一套驗收；未設定測試 URL 時屬 SKIPPED，不能當成 PostgreSQL 通過。
+
+授權責任邊界測試只對這兩個隔離預覽模組保留歷史碼與矩陣讀取例外，另驗證業務模組不得匯入它們，以及 CLI 不得使用 ORM 寫入／commit、任意或動態 SQL。正式權限判斷仍由既有單一入口負責。

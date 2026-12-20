@@ -298,4 +298,4 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 | 工作 | 責任檔案 | 驗收 |
 |---|---|---|
 | 純函式重建舊有效授權、固定角色映射與未決分類；CLI 在同一唯讀快照輸出 Markdown／JSON | `backend/app/services/permission_conversion.py`、`backend/app/cli/permission_preview.py`、`backend/app/cli/__main__.py` | DOM-R19～R22、R25～R26；ALG-R35 的影響清單前置；每條映射及分類的測試、雙資料庫全表列數與內容雜湊不變、重跑一致 |
-| 共用唯讀驗收與維運說明 | `backend/tests/services/test_permission_conversion.py`、`backend/tests/cli/test_permission_preview.py`、`backend/tests/cli/permission_preview_support.py`、`backend/tests/db/test_permission_preview.py`、`docs/deployment/permission-preview.md`、本段 | `make check`、既有 PostgreSQL 測試入口；實際轉換及負責人確認留給 #1083 |
+| 共用唯讀驗收與維運說明 | `backend/tests/services/test_permission_conversion.py`、`backend/tests/cli/test_permission_preview.py`、`backend/tests/cli/permission_preview_support.py`、`backend/tests/db/test_permission_preview.py`、`backend/tests/contract/test_permission_service_boundaries.py`、`docs/deployment/permission-preview.md`、本段 | `make check`、既有 PostgreSQL 測試入口；實際轉換及負責人確認留給 #1083 |
