@@ -358,7 +358,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 | --- | --- | --- | --- | --- |
 | ALG-R39 | 公開郵件 token 先驗證用途、期限、未消耗／未撤銷、綁定帳號與 email 及啟用狀態，成功後在該用途的 Service 內建立本人上下文；目前操作者入口據此填 token 所屬帳號，不能由 HTTP 參數指定 actor，不能沿用任意登入者或退回 admin。重設密碼、邀請設定密碼沿用 user.password_set；email 正式變更沿用 user.email_changed；確認／驗證完成與 token 消耗、資料修改、對應事件同交易。請求重設只寫不含輸入原文的應用日誌；無效或僅開頁不寫成功稽核。未驗證請求及非該用途寫入仍拒絕。 | 必須 | KD-79；AUT-R09、R57～R62；[#1208](https://github.com/speko-tw/inspect-flow/issues/1208)；上下文機制為規格設計（非負責人裁定） | ALG-AC42 |
-| ALG-R40 | 邀請事件 user.invitation_sent／user.invitation_accepted／user.invitation_revoked 必須登記於 authentication 事件目錄。管理者發起寄送／重寄或撤銷時，在該 HTTP 請求交易中與邀請／待寄紀錄更新一起寫入，actor 為目前管理者；sent 表示管理者的寄送請求已接受排程，不表示 SMTP 已送達。背景 worker 只更新寄送紀錄，不寫稽核、不保留或重建管理者 actor 上下文。接受時 actor=經 token 驗證的帳號本人（ALG-R05／R39），與 token 消耗及密碼設定同交易；另依 ALG-R39 寫 user.password_set。各成功業務動作一筆事件，拒絕／回滾不寫，不因 worker 重試多寫。欄位只記目錄白名單 ID／狀態／時間，不含 token、雜湊、全文或 SMTP 憑證。 | 必須 | KD-79；#1212；事件碼、時點、actor 與欄位為協調者規格設計，非負責人裁定 | ALG-AC43 |
+| ALG-R40 | 邀請事件 user.invitation_sent／user.invitation_accepted／user.invitation_revoked 必須登記於 authentication 事件目錄。管理者發起寄送／重寄或撤銷時，在該 HTTP 請求交易中與邀請／待寄紀錄更新一起寫入，actor 為目前管理者；sent 表示管理者的寄送請求已接受排程，不表示 SMTP 已送達。背景 worker 只更新寄送紀錄，不寫稽核、不保留或重建管理者 actor 上下文。接受時 actor=經 token 驗證的帳號本人（ALG-R05／R39），與 token 消耗及密碼設定同交易；另依 ALG-R39 寫 user.password_set。後備切換時，同交易寫 user.invitation_revoked 與 user.password_set，actor＝該管理者。各成功業務動作一筆事件，拒絕／回滾不寫，不因 worker 重試多寫。欄位只記目錄白名單 ID／狀態／時間，不含 token、雜湊、全文或 SMTP 憑證。 | 必須 | KD-79；#1212；事件碼、時點、actor 與欄位為協調者規格設計，非負責人裁定 | ALG-AC43 |
 
 ## 資料
 
