@@ -205,21 +205,38 @@ def test_modes_never_connect(factory, mode):
         assert sink.connections == 0
 
 
-def test_disconnect_backoff_exhaustion_and_restart(factory):
+def test_disconnect_backoff_exhaustion_and_restart(factory, db_url):
     with smtp_sink(disconnect=True) as sink:
-        config = settings(sink)
+        config = settings(sink, retry_seconds=60)
         identity = enqueue(factory, config)
         for attempt in range(1, 4):
-            # 每次重建 worker 模擬重啟；重試狀態由 DB 保留。
+            # 每次以新 interpreter 啟動 worker，驗證重啟不靠程序記憶體。
             before = clock.utc_now()
-            assert MailWorker(config, factory).once()
+            context = multiprocessing.get_context("spawn")
+            results = context.Queue()
+            # spawn 完成反序列化前要保留 semaphore 的父程序強引用。
+            gate = context.Barrier(1)
+            process = context.Process(
+                target=_process_worker,
+                args=(db_url, config, gate, results),
+            )
+            process.start()
+            try:
+                process.join(timeout=30)
+                assert process.exitcode == 0
+                assert results.get(timeout=5) is True
+            finally:
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5)
+                results.close()
             row = record(factory, identity)
             assert row.attempts == attempt
             assert row.error_category == "connection_failed"
             if attempt < 3:
                 assert row.status == "queued"
                 assert row.next_attempt_at >= before + timedelta(
-                    seconds=2 ** (attempt - 1)
+                    seconds=60 * 2 ** (attempt - 1)
                 )
                 assert not MailWorker(config, factory).once()
                 due_now(factory, identity)

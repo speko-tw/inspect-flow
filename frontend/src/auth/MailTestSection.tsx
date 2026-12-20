@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { useCurrentUser } from './useCurrentUser'
 import { Button, FormGroup } from '../components'
 import { httpErrorMessage, request } from '../http'
-import { useFeedbackReveal } from '../ui/useFeedbackReveal'
+import { Notice } from '../ui/Notice'
 
 /** PDP-R42：只寄給本人，排程訊息放在按鈕附近且不冒稱已送達。 */
 export default function MailTestSection() {
@@ -11,12 +11,6 @@ export default function MailTestSection() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
-  const feedback = useRef<HTMLParagraphElement>(null)
-  useFeedbackReveal({
-    ref: feedback,
-    variant: failed ? 'error' : 'info',
-    autoReveal: !busy && !!message,
-  })
   const inFlight = useRef(false)
   if (!user.is_admin) return null
 
@@ -59,13 +53,7 @@ export default function MailTestSection() {
         寄測試信
       </Button>
       {message && (
-        <p
-          ref={feedback}
-          role={failed ? 'alert' : 'status'}
-          tabIndex={failed ? -1 : undefined}
-        >
-          {message}
-        </p>
+        <Notice variant={failed ? 'error' : 'info'}>{message}</Notice>
       )}
     </FormGroup>
   )
