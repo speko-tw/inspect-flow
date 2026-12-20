@@ -616,6 +616,15 @@ CLI 回報 `sent` 才代表 SMTP 接受（不保證收件匣最終送達）；`d
 
 ### 還原與隔離
 
+演練啟動時必須把固定防護 override 放在最後，避免 `.env` 的正式 on 被帶入：
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
+```
+
+接下來的 `run`／`up` 同樣帶這兩個 `-f`。override 固定 dry-run＋rehearsal，
+不依賴還原出的 `.env`；示範啟動腳本也固定 dry-run＋demo。
+
 1. 停 app／worker，再還原備份；保持 `MAIL_MODE=dry-run`、
    `MAIL_ENVIRONMENT=rehearsal`，不得讓正式模式先啟動。
 2. 用相同 `.env` 及 volume 執行取消指令：

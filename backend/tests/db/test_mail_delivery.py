@@ -401,3 +401,42 @@ def test_cli_dry_run_and_restore_cancel(factory, monkeypatch, capsys):
     monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "off")
     assert main(["--to", "operator@example.test"]) == 2
     assert reset([]) == 2
+
+
+def test_delayed_claim_respects_new_retry_deadline(factory):
+    """另一 worker 排入退避後，延遲的領取不得沿用舊的候選快照。"""
+    from sqlalchemy import event
+
+    reached, release = threading.Event(), threading.Event()
+    engine = factory.kw["bind"]
+
+    def pause_claim(_connection, _cursor, statement, *_args):
+        if (
+            threading.current_thread().name.startswith("delayed-mail-worker")
+            and statement.lstrip().upper().startswith("UPDATE")
+            and "lease_owner" in statement
+            and "attempts" in statement
+        ):
+            reached.set()
+            assert release.wait(timeout=10)
+
+    event.listen(engine, "before_cursor_execute", pause_claim)
+    try:
+        with smtp_sink(disconnect=True) as sink:
+            config = settings(sink, retry_seconds=60)
+            identity = enqueue(factory, config)
+            with ThreadPoolExecutor(
+                1, thread_name_prefix="delayed-mail-worker"
+            ) as pool:
+                future = pool.submit(MailWorker(config, factory).once)
+                try:
+                    assert reached.wait(timeout=10)
+                    assert MailWorker(config, factory).once()
+                finally:
+                    release.set()
+                assert future.result(timeout=10) is False
+            assert record(factory, identity).attempts == 1
+            assert sink.connections == 1
+    finally:
+        release.set()
+        event.remove(engine, "before_cursor_execute", pause_claim)

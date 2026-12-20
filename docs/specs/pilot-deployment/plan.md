@@ -127,7 +127,8 @@
   預設 900 秒以上的待寄取消（1～86400）。SMTP timeout 10 秒（1～60），
   lease 為 timeout × 10 + 60 秒；逾期 sending 標不確定失敗，不重新領取。
 - demo／rehearsal／test 環境強制 dry-run，還原先停 worker 並取消所有未完成信，
-  更換寄送世代後再啟動。不引入 Redis／Celery。
+  更換寄送世代後再啟動。提供固定 dry-run Compose override，示範啟動腳本
+  也覆寫繼承的正式 on。不引入 Redis／Celery。
 - 本次只接受測試信用途，不建立 token 或各業務流程；未來用途須獨立加入寄前
   資格與收件者重驗、重新發 token／撤銷舊 token、彙整每日柵欄，不能直接套用
   測試信當作上述流程。SMTP 已可能接收、未收到確認時，不自動重試。

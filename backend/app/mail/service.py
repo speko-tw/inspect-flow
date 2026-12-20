@@ -96,26 +96,26 @@ class MailWorker:
             return False
         self.cleanup()
         now = clock.utc_now()
+        due = (
+            MailDelivery.id == delivery_id if delivery_id else true(),
+            MailDelivery.status == "queued",
+            MailDelivery.generation == self.settings.generation,
+            MailDelivery.next_attempt_at <= now,
+            MailDelivery.attempts < self.settings.attempts,
+        )
+        # 同一條 UPDATE 內重驗候選資格，避免舊 SELECT 略過新退避期限，
+        # 也避免 SQLite 讀取交易升級為寫入時的 snapshot 競爭。
+        candidate_query = (
+            select(MailDelivery.id)
+            .where(*due)
+            .order_by(MailDelivery.created_at, MailDelivery.id)
+            .limit(1)
+            .scalar_subquery()
+        )
         with self.factory.begin() as db:
             candidate = db.scalar(
-                select(MailDelivery.id)
-                .where(
-                    MailDelivery.id == delivery_id if delivery_id else true(),
-                    MailDelivery.status == "queued",
-                    MailDelivery.generation == self.settings.generation,
-                    MailDelivery.next_attempt_at <= now,
-                )
-                .order_by(MailDelivery.created_at, MailDelivery.id)
-                .limit(1)
-            )
-            if candidate is None:
-                return False
-            claimed = db.scalar(
                 update(MailDelivery)
-                .where(
-                    MailDelivery.id == candidate,
-                    MailDelivery.status == "queued",
-                )
+                .where(MailDelivery.id == candidate_query, *due)
                 .values(
                     status="sending",
                     lease_owner=self.owner,
@@ -126,8 +126,9 @@ class MailWorker:
                     attempts=MailDelivery.attempts + 1,
                 )
                 .returning(MailDelivery.id)
+                .execution_options(synchronize_session=False)
             )
-            if claimed is None:
+            if candidate is None:
                 return False
         # commit 已離開上面的 begin；傳送中 process crash 由 lease 清理。
         with self.factory() as db:

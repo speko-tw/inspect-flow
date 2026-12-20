@@ -34,7 +34,9 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
     _write_executable(
         python,
         f"#!{sys.executable}\n"
-        "import importlib.util, sys\n"
+        "import importlib.util, os, sys\n"
+        "assert os.environ['INSPECTFLOW_MAIL_MODE'] == 'dry-run'\n"
+        "assert os.environ['INSPECTFLOW_MAIL_ENVIRONMENT'] == 'demo'\n"
         "if sys.argv[1:3] == ['-m', 'uvicorn']:\n"
         "    sys.exit(0)\n"
         "spec = importlib.util.spec_from_file_location(\n"
@@ -62,6 +64,8 @@ def test_start_script_passes_leading_dash_setup_code_to_seed_cli(
         '#!/bin/sh\nprintf "%s\\n" "$@" > "$DEMO_WORK_DIR/cert-args"\n',
     )
     env = os.environ.copy()
+    env["INSPECTFLOW_MAIL_MODE"] = "on"
+    env["INSPECTFLOW_MAIL_ENVIRONMENT"] = "production"
     env.update(
         {
             "PATH": f"{bin_dir}:{env['PATH']}",

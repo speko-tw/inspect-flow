@@ -278,6 +278,19 @@ def main() -> int:
     )
     default = render_config(("compose.yaml",), env)
     services = default["services"]
+    rehearsal = render_config(
+        ("compose.yaml", "deploy/compose.mail-dry-run.yaml"),
+        {
+            **env,
+            "INSPECTFLOW_MAIL_MODE": "on",
+            "INSPECTFLOW_MAIL_ENVIRONMENT": "production",
+        },
+    )["services"]["app"]["environment"]
+    require(
+        rehearsal["INSPECTFLOW_MAIL_MODE"] == "dry-run"
+        and rehearsal["INSPECTFLOW_MAIL_ENVIRONMENT"] == "rehearsal",
+        "演練 override 必須蓋過正式環境的 on／production",
+    )
     require(
         services["app"]["environment"]["INSPECTFLOW_ALLOWED_ORIGINS"] == "",
         "額外允許來源預設必須為空。",

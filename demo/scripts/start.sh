@@ -47,6 +47,10 @@ rm -f "$DEMO_WORK_DIR/init.log" "$DEMO_WORK_DIR/migrate.log"
 rm -f "$DEMO_WORK_DIR/backend.pid" "$DEMO_WORK_DIR/frontend.pid"
 rm -f "$DEMO_WORK_DIR/seed-result.json"
 export INSPECTFLOW_DATABASE_URL="$DB_URL"
+# PDP-R41：不得繼承正式環境的 on；示範即使帶 SMTP 也只記錄。
+export INSPECTFLOW_MAIL_MODE=dry-run
+export INSPECTFLOW_MAIL_ENVIRONMENT=demo
+export INSPECTFLOW_PUBLIC_BASE_URL=https://demo.example.test
 # 重建資料庫時另開儲存目錄，避免上一輪照片變成本輪的孤兒檔。
 export INSPECTFLOW_EVIDENCE_STORAGE_ROOT
 INSPECTFLOW_EVIDENCE_STORAGE_ROOT="$(mktemp -d \
