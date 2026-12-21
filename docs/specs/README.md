@@ -48,7 +48,7 @@ docs/specs/
 | [`database-foundation`](database-foundation/spec.md) | P1、P3 | 功能 | 已凍結 | 無；範本與最小專案副本 schema 依 `template-system` 凍結，P4 擴充副本欄位及流程；MVP 不設 interval，未來選用功能依 [KD-36](../intents/03-decisions-and-stack.md#kd-36) 另行處理 |
 | [`domain-model`](domain-model/spec.md) | P1、P3、P4、P6、P8 | 共用 | 部分凍結 | 凍結範圍含專案相關公司 ProjectCompany／ProjectCompanySet（DOM-R84、DOM-AC83；依 [#917 採 C 裁定](https://github.com/speko-tw/inspect-flow/issues/917#issuecomment-7331070565)定稿，隨本 PR 合併納入），以及既有 User／Company／Role／ProjectMember／Project 與初始化、角色 API，以及 `ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯、`Task Requirement Snapshot`（DOM-R56～R58、DOM-AC51～AC53），Plan 選填預定查完日（#778，DOM-R83、DOM-AC82），專案成員數口徑（DOM-R77、DOM-AC76；負責人裁定 #286，2026-10-22），以及固定四角色、三項全域管理權、專案經理保護與專案生命週期（DOM-R19～R22、R59～R70、R75、R92～R93；DOM-AC92～AC96；依 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071) 逐層包含裁定）；本 PR 新增的 DOM-R43、DOM-R94～R95、DOM-AC106～AC107 依 [#1076 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)，本 PR 合併後納入凍結範圍；原人員模組權限、模組委派、權限組合、建立者角色、外部協作人員與工項類別條目（DOM-R23、R71～R73、R86、R87；DOM-AC17、AC48、AC49、AC55～AC72、AC75）已撤回，保留編號、不再驗收；公司廠商基本資料、聯絡窗口與承接工項純文字 `Company.work_scope`（DOM-R85、R88～R91、DOM-AC84～AC91；負責人指示，#1023 第一階段、#1034，工項類別依 [#1088](https://github.com/speko-tw/inspect-flow/issues/1088) 改為純文字）；ProjectCompany 的讀寫／候選 API 門檻仍待負責人裁定，承接工項為選填（[負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)，#1111／#1112 已實作）；公司／人員停用與刪除生命週期依 DOM-R10、R75、R93／DOM-AC98～AC105 及 [#1071 刪除裁定](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7706533623)已定；一般 CompanyContact 規則維持既定；其餘 Evidence／Result／Report 實體依各自門檻維持草稿，詳見[逐項比對](domain-model/spec.md#projectzone-plan-task-門檻比對)。照片流程與刪除政策已由負責人裁定（#542，2026-10-13 確認），見 [KD-61](../intents/03-decisions-and-stack.md#kd-61)、[KD-62](../intents/03-decisions-and-stack.md#kd-62) |
 | [`state-machines`](state-machines/spec.md) | P4、P6、P7、P8 | 共用 | 部分凍結 | Plan／Task 狀態轉換維持原契約；專案結案／封存、恢復、移出及正式銷毀依 STM-R19、DOM-R94～R95 與 report-delivery RPT-R25，於本 PR 合併後凍結；Plan 封存仍為 STM-R16。 |
-| [`authentication`](authentication/spec.md) | P2、P3、P4 | 功能 | 已凍結 | 登入與停用立即失效依現行契約；專案權限使用單一固定角色逐層包含，另有三種全域管理權，依 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；歷史 KD-69 模組權限規則不作現行授權依據；首次登入碼與帳號名稱登入依 [#259](https://github.com/speko-tw/inspect-flow/issues/259)，[AUT-Q7](authentication/spec.md#aut-q7) 已裁定 |
+| [`authentication`](authentication/spec.md) | P2、P3、P4、P7（郵件）；P8（申請加入選配） | 功能 | 已凍結 | 登入與停用立即失效依現行契約；專案權限使用單一固定角色逐層包含，另有三種全域管理權，依 [#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；歷史 KD-69 模組權限規則不作現行授權依據；首次登入碼與帳號名稱登入依 [#259](https://github.com/speko-tw/inspect-flow/issues/259)，[AUT-Q7](authentication/spec.md#aut-q7) 已裁定 |
 | [`audit-log`](audit-log/spec.md) | P2、P3、P4 | 共用 | 部分凍結 | 管理權、角色、經理轉移與專案生命週期稽核依 ALG-R26；既有事件與歷史資料保留。其餘待決項目依各 Q 列，不阻擋逐切片交付。 |
 | `external-identity-sync`（外部身分同步） | 延後 | 功能 | 未開始 | — |
 | [`template-system`](template-system/spec.md) | P1、P3、P6 | 功能 | 部分凍結 | 範本讀取、導覽、套用、建議審核及 DOCX 樣板管理依 TPL-R09、[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；僅封存專案成員範本讀取細節待決（負責人）。 |
@@ -65,6 +65,20 @@ docs/specs/
 | （尚無專屬規格） | P10 | 功能 | 未開始 | — |
 
 **本 PR 凍結狀態**：依 [#1076 負責人裁定](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)新增的 Project 生命週期條文（DOM-R43、DOM-R94～R95、DOM-AC106～AC107、STM-R19／STM-AC16、RPT-R25／RPT-AC27，以及相應稽核條文）於本 PR 合併後納入各規格凍結範圍；合併前仍屬本 PR 草稿。未來實作需新增 migration。
+
+### 郵件系列規格增量（#1208）
+
+[#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 為同一 PR 的意圖變更＋範圍變更文件工作；新增契約合併前為草稿，PR 合併後僅下表範圍納入實作基準，不改其他實體／議題的凍結門檻，也不代表產品已實作。#1214 歸 0.8.x，其餘郵件系列歸 0.7.x，依負責人 2026-12-21 指示；任務與依賴見 [郵件系列計畫](authentication/plan.md#郵件系列後續實作1208)。
+
+| 規格 | 郵件契約及驗收 |
+| --- | --- |
+| authentication | AUT-R57～R64、AUT-AC87～AC98；相關 R09、R33～R38、R41、R46 與介面改寫；R63／AC95 為後續選配 |
+| domain-model | DOM-R96～R98、DOM-AC110～AC112；R04／R14 的 email 及本人上下文邊界 |
+| audit-log | ALG-R39～R40、ALG-AC42～AC43；R05／R15／R18／R31 與事件目錄同步 |
+| support-center | SUP-R13／R16、SUP-AC14 |
+| admin-dashboard | ADM-R86～R88、ADM-AC86～AC89；R15／R56 的邀請及後備分支 |
+| pilot-deployment | PDP-R39～R42、PDP-AC35～AC38；R30／R32／R36 的外呼與演練邊界 |
+| inspection-planning | IP-R33／IP-AC31 日期說明改引逾期彙整，不宣稱永不通知 |
 
 ## 狀態
 
