@@ -309,3 +309,19 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 |---|---|---|
 | 純函式重建舊有效授權、固定角色映射與未決分類；CLI 在同一唯讀快照輸出 Markdown／JSON | `backend/app/services/permission_conversion.py`、`backend/app/cli/permission_preview.py`、`backend/app/cli/__main__.py` | DOM-R19～R22、R25～R26；ALG-R35 的影響清單前置；每條映射及分類的測試、雙資料庫全表列數與內容雜湊不變、重跑一致 |
 | 共用唯讀驗收與維運說明 | `backend/tests/services/test_permission_conversion.py`、`backend/tests/permission_conversion_fixtures.py`、`backend/tests/cli/test_permission_preview.py`、`backend/tests/cli/permission_preview_support.py`、`backend/tests/db/test_permission_preview.py`、`backend/tests/contract/test_permission_service_boundaries.py`、`docs/deployment/permission-preview.md`、本段 | `make check`、既有 PostgreSQL 測試入口；實際轉換及負責人確認留給 #1083 |
+
+## #1083 權限正式轉換（P3 切換）
+
+依 #1083／#1071 已裁定映射與 ALG-R35，在 #1200 的唯讀預覽之上新增正式轉換指令；仍只新增資料、不改寫既有稽核與舊制資料表，不重新裁定個別映射。
+
+| 工作 | 責任檔案 | 驗收 |
+|---|---|---|
+| 預覽加「要你決定」欄與管理權兩種來源說明；`decisions-template` 輸出待填決定檔 | `backend/app/cli/permission_preview.py`、`backend/app/services/permission_conversion.py` | 每個待確認項目都有問句；說明同段寫清「映射來的跨專案管理」與「未自動授予的可開專案」 |
+| 決定檔解析與寫入計畫（純計算，`digest` 為寫入內容的 sha256）；已刪除帳號不套用管理權映射 | `backend/app/services/permission_conversion.py` | 格式錯誤一次列完；未決定者列出且 apply 拒絕；`none`（維持無角色）與 `null`（未決定）分開 |
+| `permission-apply`：dry-run（預設）與 `--apply --confirm-backup --expect-digest`；單一交易、寫入不重複（已有轉換紀錄時預設拒絕重跑，須 `--allow-rerun`）、提交前後逐帳號比對、提交後不一致以結束碼 3 要求還原 | `backend/app/cli/permission_apply.py`、`backend/app/cli/__main__.py` | dry-run 與 apply 計畫一致；全表指紋只有 `project_members`、`users`、`audit_logs` 變動；提交前比對失敗或中途失敗全回滾；已有轉換紀錄時重跑被拒；已刪除帳號不自動映射；SQLite 與 PostgreSQL 皆通過 |
+| 稽核事件 `user.permission_migrated`（ALG-R35）：每位實際轉換的人員一筆，同次共用 `conversion_id` | `backend/app/services/audit.py`、`frontend/src/admin/audit-log/`（標籤、契約清單、欄位顯示） | 事件目錄與前端標籤契約一致；轉換前的稽核列內容與筆數不變，新增筆數＝實際轉換人數 |
+| 責任邊界與維運說明 | `backend/tests/contract/test_permission_service_boundaries.py`、`docs/deployment/permission-cutover.md`、`docs/deployment/permission-preview.md`、`docs/deployment/pilot-install.md` 第 5 節 | 靜態確認 apply 不用原始 SQL（僅 SQLite 取寫入鎖）、不碰操作紀錄表與舊制資料表；文件列出隔離區演練 → 負責人確認 → 備份 → apply → 比對 |
+
+測試：`backend/tests/services/test_permission_conversion_apply.py`（純計算）、`backend/tests/cli/test_permission_apply.py` 與 `backend/tests/db/test_permission_apply.py`（共用 `backend/tests/cli/permission_apply_support.py`，後者隨 `make check-postgres` 在 PostgreSQL 執行）。
+
+範圍外：實際正式資料的轉換與負責人確認清單（等負責人確認後執行）；舊制資料表與外部協作欄位的移除（切換穩定後另開 migration）。
