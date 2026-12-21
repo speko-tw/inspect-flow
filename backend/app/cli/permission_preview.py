@@ -1,11 +1,12 @@
-"""#1200：以唯讀快照輸出 #1083 轉換前的逐人確認材料。"""
+"""#1200／#1083：以唯讀快照輸出轉換前的逐人確認材料與決定檔範本。"""
 
 import argparse
 import json
 import sys
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from app.services.permission_conversion import (
     LegacyRole,
     Membership,
     Person,
+    decisions_template,
     preview_person,
 )
 
@@ -100,7 +102,16 @@ def readonly_session(engine: Engine) -> Iterator[Session]:
                 connection.rollback()
 
 
-def build_preview(session: Session) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Snapshot:
+    """同一快照內載入的授權資料；預覽與正式轉換共用，避免兩邊各讀各的。"""
+
+    people: tuple[Person, ...]
+    projects: Mapping[str, str]
+    revisions: tuple[str, ...]
+
+
+def load_snapshot(session: Session) -> Snapshot:
     """只批次 SELECT 必要授權欄位，不讀取帳號認證或個人聯絡資料。"""
     with session.no_autoflush:
         projects = dict(
@@ -178,26 +189,20 @@ def build_preview(session: Session) -> dict[str, Any]:
                 if enabled
             )
             people.append(
-                preview_person(
-                    Person(
-                        id=str(row.id),
-                        username=row.username,
-                        name=row.name_zh or row.name_en or row.username,
-                        active=row.is_active,
-                        admin=row.is_admin,
-                        external=row.is_external_collaborator,
-                        deleted_at=row.deleted_at.isoformat()
-                        if row.deleted_at is not None
-                        else None,
-                        module_codes=frozenset(modules[row.id]),
-                        delegations=frozenset(delegations[row.id]),
-                        management_rights=rights,
-                        memberships=tuple(memberships[row.id]),
-                    ),
-                    tuple(str(key) for key in projects),
-                    project_names={
-                        str(key): name for key, name in projects.items()
-                    },
+                Person(
+                    id=str(row.id),
+                    username=row.username,
+                    name=row.name_zh or row.name_en or row.username,
+                    active=row.is_active,
+                    admin=row.is_admin,
+                    external=row.is_external_collaborator,
+                    deleted_at=row.deleted_at.isoformat()
+                    if row.deleted_at is not None
+                    else None,
+                    module_codes=frozenset(modules[row.id]),
+                    delegations=frozenset(delegations[row.id]),
+                    management_rights=rights,
+                    memberships=tuple(memberships[row.id]),
                 )
             )
         revisions = sorted(
@@ -205,6 +210,22 @@ def build_preview(session: Session) -> dict[str, Any]:
                 text("SELECT version_num FROM alembic_version")
             ).all()
         )
+    return Snapshot(
+        tuple(people),
+        {str(key): name for key, name in projects.items()},
+        tuple(revisions),
+    )
+
+
+def build_preview(session: Session) -> dict[str, Any]:
+    """逐人預覽；與正式轉換共用 ``load_snapshot`` 的同一份資料。"""
+    snapshot = load_snapshot(session)
+    project_ids = tuple(snapshot.projects)
+    people = [
+        preview_person(person, project_ids, project_names=snapshot.projects)
+        for person in snapshot.people
+    ]
+    revisions = list(snapshot.revisions)
     return {
         "kind": "permission-conversion-preview",
         "legacy_source": "b209b60",
@@ -219,6 +240,10 @@ def build_preview(session: Session) -> dict[str, Any]:
             "狀態、原作答者、生命週期及 CAS 等條件仍適用。",
             "舊模組 .use 碼退場不等於同模組功能全部消失，"
             "請一併查看專案動作差異與三項管理權。",
+            "管理權的來源有兩種，不要混在一起看：已裁定的映射"
+            "（「看全部專案進度」→ 跨專案管理權、「管理範本」→ 範本管理權）"
+            "會自動套用；「未自動授予」指的是可開專案（project.create），"
+            "沒有對應映射，須在「要你決定」欄逐人回答。",
         ],
         "review_summary": _review_summary(people),
         "review_reasons": REVIEW_REASONS,
@@ -306,8 +331,13 @@ def _render_review_summary(summary: dict) -> list[str]:
     lines = [
         f"## 待確認 {summary['pending_users']}／{summary['total_users']} 人",
         "",
-        "| 人員 | 原因 | 專案名稱 |",
-        "|---|---|---|",
+        "管理權來源：已裁定的映射（「看全部專案進度」→ 跨專案管理權、"
+        "「管理範本」→ 範本管理權）會自動套用，不在此列；下表「原因」是"
+        "未自動決定的類別（例如可開專案 project.create），"
+        "「要你決定」是需要你回答的問題。",
+        "",
+        "| 人員 | 原因 | 專案名稱 | 要你決定 |",
+        "|---|---|---|---|",
     ]
     for item in summary["items"]:
         person = f"{item['name']}（{item['username']}）"
@@ -318,12 +348,13 @@ def _render_review_summary(summary: dict) -> list[str]:
                     _escape(person),
                     _review_reason(item),
                     _escape(item["project_name"] or "全域"),
+                    _escape(item["decision"]),
                 )
             )
             + " |"
         )
     if not summary["items"]:
-        lines.append("| 無 | 無待確認項目 | — |")
+        lines.append("| 無 | 無待確認項目 | — | — |")
     return lines + [""]
 
 
@@ -428,6 +459,8 @@ def render_markdown(report: dict[str, Any]) -> str:
                 if item["project_name"]
                 else ""
             )
+            + "。要你決定："
+            + _escape(item["decision"])
             for item in user["review"]
         )
         if not user["review"]:
@@ -436,36 +469,54 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def ensure_database_exists() -> None:
+    """SQLite 只允許既有檔案，避免拼錯路徑時建立空資料庫（預覽與轉換共用）。"""
+    url = make_url(get_database_url())
+    if url.get_backend_name() not in {"sqlite", "postgresql"}:
+        raise ValueError("Unsupported database backend")
+    if url.get_backend_name() == "sqlite":
+        Path(url.database or "").resolve(strict=True)
+
+
+def open_readonly_engine() -> Engine:
+    """依環境變數建立引擎；SQLite 只開既有檔案並以 ``mode=ro`` 開啟。"""
+    ensure_database_exists()
+    url = make_url(get_database_url())
+    if url.get_backend_name() == "sqlite":
+        path = Path(url.database or "").resolve(strict=True)
+        url = url.set(
+            database=path.as_uri(),
+            query={"mode": "ro", "uri": "true"},
+        )
+    return create_engine(url)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """沿用資料庫環境變數，只輸出 stdout；錯誤不洩露連線字串。"""
     parser = argparse.ArgumentParser(
         description="權限轉換唯讀預覽（不轉換資料）"
     )
     parser.add_argument(
-        "--format", choices=("markdown", "json"), default="markdown"
+        "--format",
+        choices=("markdown", "json", "decisions-template"),
+        default="markdown",
+        help="decisions-template 輸出待填的決定檔範本（供 permission-apply）",
     )
     args = parser.parse_args(argv)
     engine = None
     try:
-        url = make_url(get_database_url())
-        if url.get_backend_name() not in {"sqlite", "postgresql"}:
-            raise ValueError("Unsupported database backend")
-        if url.get_backend_name() == "sqlite":
-            # 只允許既有檔案，避免拼錯路徑時建立空資料庫。
-            path = Path(url.database or "").resolve(strict=True)
-            url = url.set(
-                database=path.as_uri(),
-                query={
-                    "mode": "ro",
-                    "uri": "true",
-                },
-            )
-        engine = create_engine(url)
+        engine = open_readonly_engine()
         with readonly_session(engine) as session:
-            report = build_preview(session)
+            if args.format == "decisions-template":
+                snapshot = load_snapshot(session)
+                report = decisions_template(
+                    snapshot.people, snapshot.revisions
+                )
+            else:
+                report = build_preview(session)
         print(
             json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
-            if args.format == "json"
+            if args.format != "markdown"
             else render_markdown(report)
         )
         return 0

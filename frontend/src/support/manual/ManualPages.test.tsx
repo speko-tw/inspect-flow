@@ -67,6 +67,7 @@ describe('SUP-AC18：手冊首頁', () => {
       'page-report-download',
       'page-project-items',
       'page-people-companies',
+      'page-template-library',
     ])
     expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
@@ -115,6 +116,7 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/page-report-download',
       '/support/manual/page-project-items',
       '/support/manual/page-people-companies',
+      '/support/manual/page-template-library',
     ])
   })
 
@@ -253,7 +255,7 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
       selector: 'summary',
     })
     const details = summary.closest('details')!
-    expect(details.querySelectorAll('nav a')).toHaveLength(8)
+    expect(details.querySelectorAll('nav a')).toHaveLength(9)
     expect(summary).toHaveAttribute('aria-expanded', 'false')
     expect(within(summary).getByText('點選展開')).toBeInTheDocument()
     details.open = true
