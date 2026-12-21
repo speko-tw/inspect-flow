@@ -74,11 +74,23 @@
                 "type": "string",
                 "pattern": "^[a-z0-9_]+$"
               },
+              "expected_rows_check": { "const": "manual" },
               "reason": { "type": "string" }
             },
-            "oneOf": [
-              { "required": ["expected_rows"] },
-              { "required": ["expected_rows_from"] }
+            "allOf": [
+              {
+                "oneOf": [
+                  { "required": ["expected_rows"] },
+                  { "required": ["expected_rows_from"] },
+                  { "required": ["expected_rows_check"] }
+                ]
+              },
+              {
+                "anyOf": [
+                  { "required": ["expected_rows"] },
+                  { "properties": { "reason": { "pattern": "\\S" } } }
+                ]
+              }
             ]
           }
         },
