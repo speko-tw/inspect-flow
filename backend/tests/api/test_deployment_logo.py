@@ -1,5 +1,6 @@
 """SUP-AC28～AC31：部署 Logo 端點、profile 的 logo 區塊與獨立性。"""
 
+import ast
 import re
 from pathlib import Path
 
@@ -202,12 +203,58 @@ def test_sup_ac31_company_logo_and_deployment_logo_are_independent(
     assert company_logo != before_logo
 
 
+def _assert_mail_identity_only(source: str) -> None:
+    """PDP-R42 僅允許 CLI 取使用單位名稱，不能拿到 Logo 或設定物件。"""
+    tree = ast.parse(source)
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").startswith("app.deployment_config")
+    ]
+    assert len(imports) == 1
+    assert imports[0].module == "app.deployment_config"
+    assert [(item.name, item.asname) for item in imports[0].names] == [
+        ("load_deployment_config", None)
+    ]
+    assert not any(
+        isinstance(node, ast.Import)
+        and any(
+            item.name.startswith("app.deployment_config")
+            for item in node.names
+        )
+        for node in ast.walk(tree)
+    )
+    references = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "load_deployment_config"
+    ]
+    assert len(references) == 1
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    node = parents[references[0]]
+    assert isinstance(node, ast.Call) and node.func is references[0]
+    for name in ("config", "identity", "display_name"):
+        parent = parents[node]
+        assert isinstance(parent, ast.Attribute)
+        assert parent.value is node and parent.attr == name
+        node = parent
+
+
 def test_sup_ac31_deployment_config_is_only_used_by_its_own_endpoints() -> (
     None
 ):
     """報告、信件與 PDF 不得使用部署 Logo（SUP-R37）：部署設定只由
-    啟動載入、兩條公開端點與部署前檢查指令使用，其他模組不得 import。"""
+    啟動載入、公開端點與部署檢查使用；PDP-R42 的 CLI 窄例外只准
+    讀 identity.display_name，並以 AST 保持 Logo 的隔離限制。"""
+    mail_cli = APP_DIR / "cli" / "mail_test.py"
+    _assert_mail_identity_only(mail_cli.read_text(encoding="utf-8"))
     allowed = {
+        mail_cli,
         APP_DIR / "main.py",
         APP_DIR / "api" / "v1" / "deployment.py",
         APP_DIR / "cli" / "validate_deployment_config.py",
@@ -221,3 +268,14 @@ def test_sup_ac31_deployment_config_is_only_used_by_its_own_endpoints() -> (
     ]
 
     assert offenders == []
+
+
+def test_mail_cli_identity_exception_still_rejects_deployment_logo() -> None:
+    """負向探針：即使檔案在窄例外名單，改讀 Logo 仍須失敗。"""
+    source = (APP_DIR / "cli" / "mail_test.py").read_text(encoding="utf-8")
+    needle = ".config.identity.display_name"
+    assert source.count(needle) == 1
+    with pytest.raises(AssertionError):
+        _assert_mail_identity_only(
+            source.replace(needle, ".config.branding.logo")
+        )

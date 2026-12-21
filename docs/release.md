@@ -173,3 +173,20 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 ## 不做
 
 - 自動建立 tag 與 Release、自動撰寫 Release Notes：維持手動（負責人操作）。除了附 `release.json`，發布流程沒有其他自動化；需要時再開 issue。
+
+
+## 新增對外呼叫檢查（PDP-R36）
+
+每次發版前檢查新增外部副作用，在 Release Notes 明寫有／無新增外呼。
+`release/outbound-calls.json` 為完整用途目錄；新增用途必須加入目錄。
+產生器比較前一版與本版的目錄，輸出 `outbound_calls.new`，無新增時
+`outbound_calls.declaration=none`。不得寫入實際 SMTP 主機、收件者或憑證。
+
+- 本次新增：SMTP 測試信 `mail.test`，預設 off。
+- 新表 `mail_deliveries` 升級後預期 **0 筆**，既有表筆數不變。
+- 新環境欄位見 `.env.example` 的郵件區；發版產物
+  `compose.services.app.environment_names` 必須含所有郵件設定名稱。
+- 示範／演練先用 `MAIL_ENVIRONMENT=demo/rehearsal` 強制 dry-run，
+  還原後先取消舊待寄再更換世代，確認無 SMTP 連線才進行演練。
+- 正式測試信必須與還原演練分開，只使用部署人員授權的測試收件信箱。
+- 本次不增加驗證、邀請、密碼或逾期通知用途；將來每個用途首次發版均需更新目錄。

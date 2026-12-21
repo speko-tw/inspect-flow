@@ -55,6 +55,15 @@ class ErrorCode(DescribedStrEnum):
     truth API-R07 requires.
     """
 
+    MAIL_DISABLED = ("mail.disabled", "Mail delivery is disabled.")
+    MAIL_ADDRESS_INVALID = (
+        "mail.address_invalid",
+        "A valid account email is required.",
+    )
+    MAIL_RATE_LIMITED = (
+        "mail.rate_limited",
+        "Too many test mail requests. Please retry later.",
+    )
     REQUEST_VALIDATION_FAILED = (
         "request.validation_failed",
         "The request failed validation.",
