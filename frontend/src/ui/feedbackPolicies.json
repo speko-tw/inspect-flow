@@ -690,24 +690,6 @@
     "excerpt": "<div role=\"alert\" tabIndex={-1} ref={(node) => alertRef(`${actionKey}:remove`, node)} > <p className=\"field-error\"> {actionErrors[actionKey]?.remove} </p> <butt"
   },
   {
-    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
-    "signature": "d94c968e",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
-    "signature": "1da3198e",
-    "reason": "精靈目前步驟的螢幕閱讀器播報，非操作結果",
-    "excerpt": "<p className=\"visually-hidden\" role=\"status\"> 目前在步驟 {currentStep}，共 3 步 </p>"
-  },
-  {
-    "file": "admin/templates/SaveTemplateFromProjectPage.tsx",
-    "signature": "b5352634",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">載入中…</p>"
-  },
-  {
     "file": "admin/templates/TemplateItemEditor.tsx",
     "signature": "2ffec455",
     "reason": "欄位錯誤摘要；focusRequest 路徑展開並聚焦第一個欄位，依 UDS-R07",

@@ -12,12 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../../http'
 import {
   createSuggestion,
-  getPendingCount,
   listMySuggestions,
   type SuggestionSummary,
 } from './api'
 import { IDS, makeSummary } from './fixtures'
-import { PendingSuggestionsLink } from './PendingSuggestionsLink'
 import { ProjectSuggestionLink } from './ProjectSuggestionLink'
 import { ProposeSuggestion } from './ProposeSuggestion'
 import { SettingsSuggestionsSection } from './SettingsSuggestionsSection'
@@ -87,22 +85,6 @@ describe('TPL-AC33 專案頁「我的範本建議（本案共 N 件）」', () =
     expect(
       await screen.findByText('我的範本建議（本案共 2 件）'),
     ).toBeVisible()
-  })
-})
-
-describe('TPL-AC40 範本管理頁「待審建議（N）」', () => {
-  it('顯示全部待審件數並連到審核清單', async () => {
-    vi.mocked(getPendingCount).mockResolvedValue({ pending_count: 3 })
-    renderInRouter(<PendingSuggestionsLink />)
-    const link = await screen.findByRole('link', { name: '待審建議（3）' })
-    expect(link).toHaveAttribute('href', '/templates/suggestions')
-  })
-
-  it('讀不到數量時仍可進入，不顯示錯誤的 0', async () => {
-    vi.mocked(getPendingCount).mockRejectedValue(new HttpError(500))
-    renderInRouter(<PendingSuggestionsLink />)
-    await waitFor(() => expect(getPendingCount).toHaveBeenCalled())
-    expect(screen.getByRole('link', { name: '待審建議' })).toBeVisible()
   })
 })
 

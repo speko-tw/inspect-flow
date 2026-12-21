@@ -575,6 +575,7 @@ describe('AppHeader', () => {
     expect(names(screen.getByRole('navigation'))).toEqual([
       '我的任務',
       '我的專案',
+      '範本',
     ])
     view.unmount()
     renderHeader(FIELD)
