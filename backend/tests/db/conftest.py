@@ -323,7 +323,13 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
                 "a1065c0b1d2e",
             }
             and (future - {"deleted_at", "has_ever_been_referenced"})
-            or revision in {"d51f2a7b9c04", "a1075f0c9d3e"}
+            or revision
+            in {
+                "d51f2a7b9c04",
+                "a1075f0c9d3e",
+                "b1209a1e0001",
+                "b1210a1e0002",
+            }
             and future
         ), "current company schema is incomplete"
 

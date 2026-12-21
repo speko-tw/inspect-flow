@@ -18,16 +18,14 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.auth.access import PUBLIC, require_login_access
+from app.auth.current_password import (
+    clear_after_check,
+    verify_current_password,
+)
 from app.auth.dependencies import (
     get_db,
     has_effective_temporary_password_flag,
     register_temporary_password_allowed,
-)
-from app.auth.lockout import (
-    clear_after_successful_check,
-    is_locked,
-    record_failure,
-    wait_for_sqlite_login_write_lock,
 )
 from app.auth.login import authenticate
 from app.auth.password_service import set_password
@@ -40,12 +38,11 @@ from app.auth.sessions import (
     hash_token,
     set_session_cookie,
 )
-from app.models import AuthSession, Company, User, UserPassword
+from app.mail.settings import get_mail_settings
+from app.models import AuthSession, Company, User
 from app.services.access_summary import summarize_access
 from app.services.users import (
     InvalidUserFieldError,
-    UserNoLongerExistsError,
-    lock_user_for_mutation,
     update_user_manual,
 )
 
@@ -108,6 +105,9 @@ class CurrentUserResponse(BaseModel):
     # 都用它決定是否顯示「系統管理員」，前端不得以帳號名稱猜測。
     is_system: bool
     must_change_password: bool
+    # DOM-R96：驗證狀態與待確認信箱只給本人看，畫面據此提示驗證。
+    email_verified: bool
+    pending_email: str | None
     appearance: Literal["system", "light", "dark"]
 
 
@@ -171,6 +171,8 @@ def _current_user_response(db: Session, user: User) -> CurrentUserResponse:
             {"appearance": user.appearance}
         ).appearance,
         must_change_password=has_effective_temporary_password_flag(db, user),
+        email_verified=user.email_verified_at is not None,
+        pending_email=user.pending_email,
     )
 
 
@@ -228,20 +230,6 @@ def _clear_session_cookie(response: Response) -> None:
         secure=True,
         samesite="strict",
     )
-
-
-def _lock_password_account(db: Session, user: User) -> User:
-    """在任何密碼／Counter 寫入前刷新登入者的最新狀態。"""
-    wait_for_sqlite_login_write_lock(db)
-    try:
-        user = lock_user_for_mutation(db, user)
-    except UserNoLongerExistsError as exc:
-        raise APIError(ErrorCode.AUTH_NOT_AUTHENTICATED, 401) from exc
-    if user.deleted_at is not None or not user.is_active:
-        raise APIError(ErrorCode.AUTH_NOT_AUTHENTICATED, 401)
-    if user.auth_source != "local":
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-    return user
 
 
 @router.post("/login", response_model=MeResponse, dependencies=[PUBLIC])
@@ -408,41 +396,19 @@ def change_password(
     is then created for this request and returned as a new Cookie
     (AUT-R35) -- the caller does not have to log in again.
     """
-    if user.auth_source != "local":
-        raise APIError(ErrorCode.PERMISSION_DENIED, 403)
-
-    user_password = db.scalar(
-        select(UserPassword).where(UserPassword.user_id == user.id)
-    )
-    if is_locked(db, user.id):
-        raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
-    checked_hash = (
-        None if user_password is None else user_password.password_hash
-    )
-    current_password_ok = user_password is not None and verify_password(
-        user_password.password_hash, body.current_password
+    # AUT-R34：dry-run／on 的一般帳號必須走寄信確認（AUT-R59）；
+    # 臨時密碼、off 與內建 admin 才是直接模式。
+    if (
+        user.auth_source == "local"
+        and not user.is_system
+        and get_mail_settings().mode != "off"
+        and not has_effective_temporary_password_flag(db, user)
+    ):
+        raise APIError(ErrorCode.AUTH_MAIL_CONFIRMATION_REQUIRED, 409)
+    user, user_password = verify_current_password(
+        db, user, body.current_password
     )
 
-    # 結束查詢交易後先鎖 User，再讀取最新密碼列或取得 Counter 寫鎖。
-    user_id = user.id
-    db.commit()
-    user = _lock_password_account(db, user)
-    user_password = db.scalar(
-        select(UserPassword).where(UserPassword.user_id == user_id)
-    )
-    if user_password is None:
-        current_password_ok = False
-    elif user_password.password_hash != checked_hash:
-        current_password_ok = verify_password(
-            user_password.password_hash, body.current_password
-        )
-
-    if not current_password_ok:
-        record_failure(db, user_id)
-        db.commit()
-        raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
-
-    assert user_password is not None
     if not check_password_length(body.new_password):
         raise APIError(ErrorCode.AUTH_PASSWORD_INVALID, 422)
 
@@ -451,8 +417,7 @@ def change_password(
     ):
         raise APIError(ErrorCode.AUTH_PASSWORD_UNCHANGED, 422)
 
-    if not clear_after_successful_check(db, user_id):
-        raise APIError(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, 400)
+    clear_after_check(db, user)
 
     set_password(db, user, body.new_password, is_temporary=False)
 

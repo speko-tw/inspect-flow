@@ -92,7 +92,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '新增與管理專案查核項目',
       '管理人員與公司',
     ])
-    expect(production.content.faq).toHaveLength(9)
+    expect(production.content.faq).toHaveLength(10)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)
@@ -238,12 +238,15 @@ describe('SUP-AC14：忘記密碼的說法一致', () => {
     })
   })
 
-  it('手冊、Q&A 與登入頁沒有「不提供自助重設」或暗示之後會有自助找回的字樣', () => {
-    const forbidden =
-      /不提供自助|自助重設|自助找回|之後(會|將)(有|提供)|將來(會|將)|敬請期待/
+  it('手冊、Q&A 與登入頁沒有預告之後會有的字樣；說法依郵件模式一致', () => {
+    const forbidden = /之後(會|將)(有|提供)|將來(會|將)|敬請期待/
     for (const file of files)
       expect(file.text, file.path).not.toMatch(forbidden)
     expect(loginPage).not.toMatch(forbidden)
+    // AUT-R64：Email 重設只在郵件啟用時提供；手冊要同時交代兩種做法。
+    expect(forgot.text).toContain('用 Email 重設密碼')
+    expect(forgot.text).toContain('沒有 Email 重設')
+    expect(loginPage).toContain('用 Email 重設密碼')
   })
 
   it('登入頁與手冊都說「請聯絡貴公司的系統管理員」', () => {

@@ -55,6 +55,15 @@ class ErrorCode(DescribedStrEnum):
     truth API-R07 requires.
     """
 
+    MAIL_DISABLED = ("mail.disabled", "Mail delivery is disabled.")
+    MAIL_ADDRESS_INVALID = (
+        "mail.address_invalid",
+        "A valid account email is required.",
+    )
+    MAIL_RATE_LIMITED = (
+        "mail.rate_limited",
+        "Too many test mail requests. Please retry later.",
+    )
     REQUEST_VALIDATION_FAILED = (
         "request.validation_failed",
         "The request failed validation.",
@@ -119,6 +128,18 @@ class ErrorCode(DescribedStrEnum):
     AUTH_PASSWORD_UNCHANGED = (
         "auth.password_unchanged",
         "The new password must differ from the current temporary password.",
+    )
+    AUTH_INVALID_MAIL_TOKEN = (
+        "auth.invalid_mail_token",
+        "The link is invalid, expired or already used.",
+    )
+    AUTH_MAIL_CONFIRMATION_REQUIRED = (
+        "auth.mail_confirmation_required",
+        "This change must be confirmed by email.",
+    )
+    AUTH_EMAIL_UNVERIFIED = (
+        "auth.email_unverified",
+        "The account email must be verified first.",
     )
     ROLE_NOT_FOUND = (
         "role.not_found",

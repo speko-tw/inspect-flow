@@ -30,6 +30,8 @@ from app.models.inspection_planning import (
 from app.models.inspection_results import InspectionResult, ResultMeasurement
 from app.models.login_counter import LoginCounter
 from app.models.login_failure import LoginFailure
+from app.models.mail_delivery import MailDelivery
+from app.models.mail_token import MailRateSlot, MailToken
 from app.models.module_permissions import (
     CreatorRoleSetting,
     PermissionBundle,
@@ -82,6 +84,9 @@ from app.models.user import User
 from app.models.user_password import UserPassword
 
 __all__ = [
+    "MailDelivery",
+    "MailRateSlot",
+    "MailToken",
     "Report",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",

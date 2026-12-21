@@ -11,6 +11,8 @@ import { Link, useLocation, useNavigate } from 'react-router'
 
 import { ApiError, login } from './api'
 import AuthLayout from './AuthLayout'
+import { useDeploymentProfile } from '../deployment/useDeploymentProfile'
+import { Notice } from '../ui/Notice'
 import { outageErrorMessage } from '../http'
 import { RequiredMark } from '../ui/Form'
 import { loginTarget } from './landing'
@@ -28,6 +30,8 @@ type ErrorHelp = 'contact' | 'report'
 
 interface RedirectState {
   from?: unknown
+  /** 重設密碼成功後帶回登入頁的提示。 */
+  notice?: unknown
 }
 
 export default function LoginPage() {
@@ -41,6 +45,17 @@ export default function LoginPage() {
   >(null)
   const [errorHelp, setErrorHelp] = useState<ErrorHelp | null>(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
+  // SUP-R13、AUT-R64：只看公開旗標；載入中、失敗或逾時都視為 off，
+  // 維持「請聯絡貴公司的系統管理員」，登入照常可用。
+  const { state: profileState } = useDeploymentProfile()
+  const resetEnabled =
+    profileState.status === 'ready' &&
+    profileState.profile.auth.password_reset_enabled
+  const deliveryNotice =
+    profileState.status === 'ready'
+      ? profileState.profile.auth.mail_delivery_notice
+      : null
+  const arrivalNotice = (location.state as RedirectState | null)?.notice
   const accountInput = useRef<HTMLInputElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
 
@@ -98,6 +113,9 @@ export default function LoginPage() {
       deploymentIdentity
       environmentBadge
     >
+      {typeof arrivalNotice === 'string' ? (
+        <Notice autoReveal={false}>{arrivalNotice}</Notice>
+      ) : null}
       <Form onSubmit={handleSubmit} noValidate>
         <div>
           <label htmlFor="login-account">
@@ -180,10 +198,19 @@ export default function LoginPage() {
           ) : null}
         </div>
         <div className="auth-help">
-          <p>
-            <strong>忘記密碼或無法登入？</strong>
-            請聯絡貴公司的系統管理員。
-          </p>
+          {resetEnabled ? (
+            <p>
+              <strong>忘記密碼？</strong>
+              <Link to={ROUTES.forgotPassword.path}>用 Email 重設密碼</Link>
+              。收不到信或無法登入，請聯絡貴公司的系統管理員。
+              {deliveryNotice ? ` ${deliveryNotice}。` : ''}
+            </p>
+          ) : (
+            <p>
+              <strong>忘記密碼或無法登入？</strong>
+              請聯絡貴公司的系統管理員。
+            </p>
+          )}
           <Link
             className="btn btn-text"
             state={{ from: ROUTES.login.path }}

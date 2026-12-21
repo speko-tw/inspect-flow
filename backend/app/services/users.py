@@ -38,6 +38,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.mail.tokens import revoke_tokens
 from app.models import Company, User
 from app.services import UNSET, _Unset
 from app.services.audit import record_audit_event
@@ -370,6 +371,11 @@ def update_user_manual(
         )
     # ALG-R31：只記錄確實改變的聯絡 email。
     if user.email != old_email:
+        # DOM-R96：驗證標記只證明目前正式 email；換信箱後舊憑證全失效。
+        user.email_verified_at = None
+        user.pending_email = None
+        revoke_tokens(session, user.id)
+        session.flush()
         record_audit_event(
             session,
             "user.email_changed",

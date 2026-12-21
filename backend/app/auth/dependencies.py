@@ -8,6 +8,7 @@ T4 builds "需 Admin"、"需專案權限"、"本人或 Admin" on top of both
 dependency so the gate applies to every layer).
 """
 
+import contextlib
 import contextvars
 from collections.abc import AsyncGenerator, Callable, Generator
 from typing import Any
@@ -143,6 +144,22 @@ async def bind_request_scope() -> AsyncGenerator[None, None]:
         yield
     finally:
         _request_effective_access_cache.reset(cache_token)
+        _request_user.reset(token)
+
+
+@contextlib.contextmanager
+def acting_as(user: User) -> Generator[None, None, None]:
+    """暫時以 token 綁定的本人作為目前操作者（ALG-R39）。
+
+    公開郵件流程（重設密碼、驗證信箱）沒有登入，但 token 已證明帳號
+    本人；只有在 token 驗證成功後、同一個 Service 內才可進入這個上下
+    文，讓稽核與 ``updated_by`` 記到本人，而不是退回內建 admin 或讓
+    呼叫端自行指定。離開時一定還原，不外溢到同請求的其他程式。
+    """
+    token = _request_user.set(user)
+    try:
+        yield
+    finally:
         _request_user.reset(token)
 
 

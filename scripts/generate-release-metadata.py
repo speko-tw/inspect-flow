@@ -47,6 +47,7 @@ EXPORT_PATHS = (
     "backend/alembic",
     AUDIT_CONTRACT_FILE,
     OVERRIDES_FILE,
+    "release/outbound-calls.json",
 )
 ROW_CHANGE_SQL = re.compile(
     r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
@@ -648,6 +649,42 @@ def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
                 validate(value, schema["items"], f"{path}[{index}]")
 
 
+def compare_outbound_calls(previous: Path, current: Path) -> dict[str, Any]:
+    """PDP-R36：從兩個 ref 比對外呼用途，空清單明確表示無新增。"""
+
+    def read(tree: Path) -> list[dict[str, str]]:
+        path = tree / "release/outbound-calls.json"
+        if not path.exists():
+            return []
+        rows = load_json(path)
+        if not isinstance(rows, list):
+            raise ReleaseMetadataError("outbound-calls must be an array")
+        names = set()
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {
+                "name",
+                "purpose",
+                "transport",
+                "protection",
+            }:
+                raise ReleaseMetadataError("invalid outbound call declaration")
+            if any(
+                not isinstance(v, str) or not v.strip() for v in row.values()
+            ):
+                raise ReleaseMetadataError("empty outbound call declaration")
+            if row["name"] in names:
+                raise ReleaseMetadataError("duplicate outbound call name")
+            names.add(row["name"])
+        return rows
+
+    old_names = {row["name"] for row in read(previous)}
+    added = sorted(
+        (row for row in read(current) if row["name"] not in old_names),
+        key=lambda row: row["name"],
+    )
+    return {"declaration": "added" if added else "none", "new": added}
+
+
 def build_metadata(
     *,
     previous_tag: str,
@@ -680,6 +717,7 @@ def build_metadata(
             overrides,
             migration_changes,
         )
+        outbound = compare_outbound_calls(previous_tree, current_tree)
         compose = compare_compose(
             render_compose(previous_tree), render_compose(current_tree)
         )
@@ -707,6 +745,7 @@ def build_metadata(
         "compose": compose,
         "audit_events": audit_events,
         "audit_events_source": audit_source,
+        "outbound_calls": outbound,
     }
 
 
