@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { useParams } from 'react-router'
 
 import { httpErrorMessage, isForbidden, isNotFound } from '../../http'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
@@ -15,7 +15,6 @@ import { useSubmitGuard } from '../../ui/submitGuard'
 import { UnsavedLeaveBox } from '../../ui/navigation'
 import { useUnsavedNavigationGuard } from '../../ui/navigation'
 import { ManagementApiError } from '../api'
-import { readCreatedItemNotice } from './createdItemNotice'
 import { TemplateItemEditor } from '../templates/TemplateItemEditor'
 import { validateItemFields } from '../templates/itemFieldValidation'
 import {
@@ -252,6 +251,48 @@ function hasStructureChange(
   return false
 }
 
+/** 還沒存過、也完全沒填的項次：沒有 id、沒有任何內容。 */
+function isBlankNewPoint(point: InspectionPoint): boolean {
+  return (
+    !point.id &&
+    !point.title.trim() &&
+    !point.instruction.trim() &&
+    !point.text_standard &&
+    !point.numeric_standard &&
+    point.measurement_fields.length === 0 &&
+    point.evidence_requirements.every(
+      (requirement) => requirement.min_count === 1,
+    )
+  )
+}
+
+/**
+ * 去掉空白的新項次與它們的照片張數草稿，用來和載入時的基準比對。
+ * 照片草稿以項次位置為鍵，空白項次只會接在尾端，剔除後其餘位置不變。
+ */
+function withoutBlankNewPoints<
+  T extends {
+    inspectionPoints: InspectionPoint[]
+    photoDraft: Record<string, string>
+  },
+>(values: T): T {
+  const blank = new Set(
+    values.inspectionPoints.flatMap((point, index) =>
+      isBlankNewPoint(point) ? [String(index)] : [],
+    ),
+  )
+  if (blank.size === 0) return values
+  return {
+    ...values,
+    inspectionPoints: values.inspectionPoints.filter(
+      (_point, index) => !blank.has(String(index)),
+    ),
+    photoDraft: Object.fromEntries(
+      Object.entries(values.photoDraft).filter(([key]) => !blank.has(key)),
+    ),
+  }
+}
+
 function structureSignature(
   points: InspectionPoint[],
   photoDraft: Record<string, string>,
@@ -346,10 +387,6 @@ export default function ProjectItemChangePage({
   api: ProjectItemApi
 }) {
   const { projectId, itemId } = useParams()
-  const location = useLocation()
-  const navigate = useNavigate()
-  // IP-R34：剛新增完才會帶來；顯示在頁首，就在使用者剛按下的操作旁。
-  const [createdNotice] = useState(() => readCreatedItemNotice(location.state))
   const [preview, setPreview] = useState<ProjectItemPreview | null>(null)
   const [title, setTitle] = useState('')
   const [instruction, setInstruction] = useState('')
@@ -401,7 +438,11 @@ export default function ProjectItemChangePage({
     inspectionPoints,
     photoDraft,
   }
-  const dirty = baseline !== null && baseline !== JSON.stringify(editorValues)
+  // IP-R35：舊編輯器新增的空白項次在填寫前不算未儲存變更（比照新增頁），
+  // 按了「再填一個項次」又不填就離開，不該跳出離頁確認。
+  const dirty =
+    baseline !== null &&
+    baseline !== JSON.stringify(withoutBlankNewPoints(editorValues))
   const leaveGuard = useUnsavedNavigationGuard(dirty)
   const draftOnly = preview ? isDraftOnly(preview.affectedTasks) : false
   const hasDraft = preview
@@ -426,17 +467,6 @@ export default function ProjectItemChangePage({
         point.evidence_requirements[0]?.min_count,
     ),
   )
-
-  const noticeCleared = useRef(false)
-  useEffect(() => {
-    if (!createdNotice || noticeCleared.current) return
-    noticeCleared.current = true
-    // 提示只播放一次：清掉 history state，重新整理與返回不再出現。
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: null },
-    )
-  }, [createdNotice, location.pathname, location.search, navigate])
 
   useEffect(() => {
     const current = structureSignature(inspectionPoints, photoDraft)
@@ -871,12 +901,6 @@ export default function ProjectItemChangePage({
   return (
     <section aria-labelledby="project-item-heading">
       <h2 id="project-item-heading">修改專案查核項目</h2>
-      {createdNotice && (
-        <Notice focusResult>
-          {`已新增「${createdNotice.createdItemTitle}」，現在可以用在新任務。` +
-            '要讓其他專案也能用，可在下方「範本操作」處理。'}
-        </Notice>
-      )}
       {readOnly && (
         <p className="notice-info" role="status">
           唯讀查看
@@ -924,6 +948,7 @@ export default function ProjectItemChangePage({
                 }}
                 confirmField={confirmField}
                 contextLabel={`專案查核項目 / ${preview.item.title}`}
+                hideHeading
                 dirty={dirty}
                 errors={{ ...serverFieldErrors, ...localErrors }}
                 expandPointsWithErrors={expansionRequest}

@@ -1,6 +1,9 @@
 import type { InspectionPoint } from './api'
 import { blankPoint } from './templateEditorUtils'
-import { formatInspectionStandard } from '../../ui/inspectionStandard'
+import {
+  formatInspectionStandard,
+  type NumericCondition,
+} from '../../ui/inspectionStandard'
 
 /** IP-R35：專案查核項次建立上限，貼上預覽與送出驗證共用。 */
 export const MAX_INSPECTION_POINTS = 200
@@ -70,29 +73,50 @@ const normalize = (value: string) =>
 
 type ParsedStandard = NonNullable<InspectionPoint['numeric_standard']>
 
+/** 取出已正規化、並去掉結尾單位的標準文字。 */
+function standardBody(raw: string, unit: string): string {
+  const normalized = normalize(raw)
+  const suffix = unit.trim()
+  if (!suffix || !normalized.endsWith(suffix)) return normalized
+  return normalized.slice(0, -suffix.length).trim()
+}
+
+/** 比較符號與解析出的條件；`>`、`<` 是不含等於的嚴格比較（TPL-R06）。 */
+const COMPARISONS: Record<string, NumericCondition> = {
+  '≥': '>=',
+  '≤': '<=',
+  '>': '>',
+  '<': '<',
+  '=': '=',
+}
+
 /** 將表格標準文法轉成項次結構；不把連字號猜成區間。 */
 export function parseInspectionStandard(
   raw: string,
   unit = '',
 ): ParsedStandard | null {
-  const normalized = normalize(raw)
   const suffix = unit.trim()
-  const withUnit = (value: string) => {
-    const clean = value.trim()
-    if (!suffix || !clean.endsWith(suffix)) return clean
-    return clean.slice(0, -suffix.length).trim()
-  }
-  const value = withUnit(normalized)
+  const value = standardBody(raw, unit)
   let match = value.match(
     /^(≥|≤|=)\s*(-?\d+(?:\.\d+)?)(?:\s*±\s*(\d+(?:\.\d+)?))?$/,
   )
   if (match) {
-    const condition = match[1] === '≥' ? '>=' : match[1] === '≤' ? '<=' : '='
     return {
       value: match[2],
-      condition,
+      condition: COMPARISONS[match[1]],
       unit: suffix,
       tolerance: match[3] ?? null,
+    }
+  }
+  // 嚴格比較帶誤差的意思不明確（> 1 ± 0.5 該從哪裡算起），所以不接受；
+  // 要容許誤差請用 ≥、≤、= 或「標準值 ± 誤差」。
+  match = value.match(/^(>|<)\s*(-?\d+(?:\.\d+)?)$/)
+  if (match) {
+    return {
+      value: match[2],
+      condition: COMPARISONS[match[1]],
+      unit: suffix,
+      tolerance: null,
     }
   }
   // TPL-R13：沒有比較符號的「標準值 ± 誤差」是 range／tolerance，
@@ -124,6 +148,21 @@ export function parseInspectionStandard(
   return null
 }
 
+/** 無法解析時列出全部可用寫法，讓使用者知道該怎麼改。 */
+const STANDARD_USAGE = '可用：≥ 1、≤ 1、> 1、< 1、= 1、5～10、10 ± 0.5'
+
+/**
+ * 數值標準無法解析時的錯誤訊息。只有輸入連字號區間（如 `5-10`）
+ * 才提示改用 ～；其他輸入一律列出全部可用寫法，不猜使用者的意思。
+ */
+export function numericStandardError(raw: string, unit = ''): string {
+  const value = standardBody(raw, unit)
+  if (/^-?\d+(?:\.\d+)?\s*-\s*-?\d+(?:\.\d+)?$/.test(value)) {
+    return `數值格式不正確；區間請使用 ～，不能使用連字號。${STANDARD_USAGE}`
+  }
+  return `數值格式不正確；${STANDARD_USAGE}`
+}
+
 /**
  * 以共用的 `inspectionStandard` 格式器輸出標準文字，供往返比對解析結果。
  * 這只是顯示用格式，不是送進建立 API 的內容。
@@ -147,6 +186,13 @@ export function formatPointRowStandard(row: PointRow): string {
   }
   if (standard.condition === '<=') {
     return `→ ${standard.value} 以下${unit}${extra}`
+  }
+  // 「大於／小於」不含標準值本身，與「以上／以下」刻意分開用詞。
+  if (standard.condition === '>') {
+    return `→ 大於 ${standard.value}${unit}`
+  }
+  if (standard.condition === '<') {
+    return `→ 小於 ${standard.value}${unit}`
   }
   if (standard.tolerance) {
     return `→ ${standard.value} ± ${standard.tolerance}${unit}`
@@ -338,7 +384,7 @@ export function parseBatchRows(input: string): ParsedBatch {
       issues.push({
         row: rowIndex,
         field: 'standard',
-        message: '數值格式不正確；區間請使用 ～，不能使用連字號',
+        message: numericStandardError(row.standard, row.unit),
         severity: 'error',
       })
     }
@@ -418,8 +464,10 @@ export function validatePointRows(rows: PointRow[]): Record<string, string> {
       row.judgment === 'numeric' &&
       !parseInspectionStandard(row.standard, row.unit)
     ) {
-      result[`${row.id}:standard`] =
-        '數值格式不正確；區間請使用 ～，不能使用連字號'
+      result[`${row.id}:standard`] = numericStandardError(
+        row.standard,
+        row.unit,
+      )
     }
     if (row.judgment === 'numeric' && !row.unit.trim()) {
       result[`${row.id}:unit`] = '數值判定請輸入單位'

@@ -521,7 +521,7 @@ export function PointGrid({
           onClick={addRow}
           disabled={atLimit}
         >
-          ＋ 新增項次
+          再填一個項次
         </button>
         <button
           className="point-grid__paste-action"

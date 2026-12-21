@@ -1,4 +1,7 @@
-import { formatInspectionStandard } from '../../../ui/inspectionStandard'
+import {
+  formatInspectionStandard,
+  type NumericCondition,
+} from '../../../ui/inspectionStandard'
 import type { InspectionPoint, TemplateItem } from '../api'
 import { validateItemFields } from '../itemFieldValidation'
 import { forWire, localizeInspectionPoints } from '../templateEditorUtils'
@@ -18,7 +21,7 @@ export interface SuggestionField {
 
 export interface SuggestionNumericStandard {
   value: string | null
-  condition: '<=' | '>=' | '=' | 'range'
+  condition: NumericCondition
   unit: string | null
   tolerance: string | null
   range_form?: 'interval' | 'tolerance' | null

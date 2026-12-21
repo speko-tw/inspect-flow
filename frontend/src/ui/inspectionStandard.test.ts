@@ -70,6 +70,23 @@ describe('formatInspectionStandard', () => {
     ).toBe(expected)
   })
 
+  it.each([
+    ['>', '> 5 cm'],
+    ['<', '< 5 cm'],
+  ] as const)('formats the strict comparison %s', (condition, expected) => {
+    expect(
+      formatInspectionStandard({
+        ...point,
+        numeric_standard: {
+          ...point.numeric_standard,
+          condition,
+          value: '5',
+          tolerance: null,
+        },
+      }),
+    ).toBe(expected)
+  })
+
   it('requires both interval bounds only when formatting an editor draft', () => {
     const draft = {
       ...point,

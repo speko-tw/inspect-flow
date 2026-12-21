@@ -57,6 +57,13 @@ vi.mock('../templates/suggestions/ProposeSuggestion', async () => {
   }
 })
 
+function StateProbe() {
+  const location = useLocation()
+  return (
+    <output aria-label="導覽狀態">{JSON.stringify(location.state)}</output>
+  )
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('ProjectItemLinks', () => {
@@ -110,6 +117,138 @@ describe('ProjectItemLinks', () => {
       'href',
       '/overview',
     )
+  })
+
+  describe('剛新增的項目（IP-R35）', () => {
+    const point = {
+      id: 'point-1',
+      sequence: 1,
+      title: '出水壓力',
+      instruction: '',
+      text_standard: null,
+      numeric_standard: {
+        value: '1',
+        condition: '>',
+        unit: 'MPa',
+        tolerance: null,
+        measurement_field_id: 'field-1',
+      },
+      measurement_fields: [
+        { id: 'field-1', name: '壓力', field_type: 'number', unit: 'MPa' },
+      ],
+      evidence_requirements: [{ min_count: 2 }],
+    }
+
+    function renderCreated(state: unknown) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          Response.json({
+            items: [
+              {
+                id: 'new-1',
+                project_id: 'project-1',
+                sequence: 1,
+                title: '給水管試壓',
+                instruction: '',
+                source_template_name: null,
+                applied_at: null,
+                inspection_points: [point],
+                task_count: 0,
+              },
+              {
+                id: 'old-1',
+                project_id: 'project-1',
+                sequence: 2,
+                title: '既有項目',
+                instruction: '',
+                source_template_name: null,
+                applied_at: null,
+                inspection_points: [point],
+                task_count: 0,
+              },
+            ],
+            next_cursor: null,
+          }),
+        ),
+      )
+      return render(
+        <CurrentUserProvider
+          value={{
+            user: currentUserFixture({ is_admin: true }),
+            clear: vi.fn(),
+          }}
+        >
+          <MemoryRouter
+            initialEntries={[
+              { pathname: '/projects/project-1/inspection-items', state },
+            ]}
+          >
+            <Routes>
+              <Route
+                element={
+                  <>
+                    <ProjectItemLinks
+                      projectId="project-1"
+                      viewerPermissions={['project_inspection_item.edit']}
+                    />
+                    <StateProbe />
+                  </>
+                }
+                path="/projects/:projectId/inspection-items"
+              />
+            </Routes>
+          </MemoryRouter>
+        </CurrentUserProvider>,
+      )
+    }
+
+    const created = {
+      createdItemId: 'new-1',
+      createdItemTitle: '給水管試壓',
+      highlightedItemIds: ['new-1'],
+      highlightSource: 'created',
+    }
+
+    it('標亮「剛新增」並只在被標亮的列展開白話摘要', async () => {
+      renderCreated(created)
+      expect(await screen.findByText('剛新增')).toBeVisible()
+      expect(screen.queryByText('剛套用')).toBeNull()
+      const summaries = screen.getAllByText(/出水壓力｜/)
+      expect(summaries).toHaveLength(1)
+      expect(summaries[0]).toHaveTextContent(
+        '出水壓力｜> 1 MPa｜照片至少 2 張',
+      )
+      expect(summaries[0].closest('details')).toHaveAttribute('open')
+    })
+
+    it('提示附「修改這個項目」「再新增一個」，只播一次', async () => {
+      renderCreated(created)
+      expect(
+        await screen.findByText(/已新增「給水管試壓」，現在可以用在新任務/),
+      ).toBeVisible()
+      expect(
+        screen.getByRole('link', { name: '修改這個項目' }),
+      ).toHaveAttribute('href', '/projects/project-1/inspection-items/new-1')
+      expect(screen.getByRole('link', { name: '再新增一個' })).toHaveAttribute(
+        'href',
+        '/projects/project-1/inspection-items/new',
+      )
+      // 一次性欄位從 history 清掉，標亮欄位保留。
+      await waitFor(() =>
+        expect(screen.getByLabelText('導覽狀態')).toHaveTextContent(
+          '{"highlightedItemIds":["new-1"],"highlightSource":"created"}',
+        ),
+      )
+      expect(screen.getByText('剛新增')).toBeVisible()
+    })
+
+    it('沒有來源時沿用「剛套用」，且不出現新增提示', async () => {
+      renderCreated({ highlightedItemIds: ['new-1'] })
+      expect(await screen.findByText('剛套用')).toBeVisible()
+      expect(screen.queryByText('剛新增')).toBeNull()
+      expect(screen.queryByRole('link', { name: '再新增一個' })).toBeNull()
+    })
   })
 
   it('shows source, applied time, and new-item highlight', async () => {

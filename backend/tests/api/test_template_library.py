@@ -280,6 +280,30 @@ def test_range_forms_validate_on_create_and_update(clients, standard, valid):
     assert invalid.status_code == 422
 
 
+@pytest.mark.parametrize("condition", ["<", ">"])
+def test_strict_conditions_round_trip_on_create_and_update(clients, condition):
+    """TPL-R06：`<`、`>` 可建立、讀回與更新，其他符號仍被拒絕。"""
+    manager = clients["manager"]
+    _, system_id = _tree(manager)
+    body = _template(system_id)
+    numeric = body["inspection_points"][0]["numeric_standard"]
+    numeric.update({"condition": condition, "value": "1", "tolerance": None})
+    created = manager.post("/api/v1/templates", json=body)
+    assert created.status_code == 201, created.text
+    saved = created.json()["inspection_points"][0]["numeric_standard"]
+    assert saved["condition"] == condition and saved["value"] == "1"
+    assert saved["range_form"] is None
+    changed = manager.put(
+        f"/api/v1/templates/{created.json()['id']}", json=body
+    )
+    assert changed.status_code == 200, changed.text
+    numeric["condition"] = "!="
+    invalid = manager.put(
+        f"/api/v1/templates/{created.json()['id']}", json=body
+    )
+    assert invalid.status_code == 422
+
+
 @pytest.mark.parametrize("tolerance", [None, "", "  ", "omitted"])
 def test_legacy_range_empty_tolerance_defaults_to_zero(
     clients, db_session, tolerance

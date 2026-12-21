@@ -483,9 +483,17 @@ function ProjectItemCreateEditor({
         inspection_points: points,
       })
       persistence.discard()
-      const notice: CreatedItemNotice = { createdItemTitle: created.title }
+      // IP-R35：成功後 replace 回清單並標亮新項目，上一頁不會回到
+      // 已送出的空白新增頁；不再直接進入舊式修改頁。
+      const notice: CreatedItemNotice = {
+        createdItemId: created.id,
+        createdItemTitle: created.title,
+        highlightedItemIds: [created.id],
+        highlightSource: 'created',
+      }
       leaveGuard.allowNavigation(() =>
-        navigate(`/projects/${projectId}/inspection-items/${created.id}`, {
+        navigate(`/projects/${projectId}/inspection-items`, {
+          replace: true,
           state: notice,
         }),
       )
@@ -534,8 +542,6 @@ function ProjectItemCreateEditor({
   }
 
   const choosing = draftStatus === 'choose'
-  // UDS-R27：停用的按鈕要在旁邊說明原因，並以 aria-describedby 關聯。
-  const saveDisabledReason = persistence.suspended ? persistence.notice : ''
   const statusText =
     persistence.savedAt && dirty && !persistence.suspended
       ? `草稿已暫存 ${timeFormat.format(persistence.savedAt)}`
@@ -606,20 +612,8 @@ function ProjectItemCreateEditor({
                   className="btn"
                   to={`/projects/${projectId}/inspection-items`}
                 >
-                  返回專案查核項目
+                  取消
                 </Link>
-                <button
-                  type="button"
-                  aria-describedby={
-                    saveDisabledReason
-                      ? 'project-item-draft-status'
-                      : undefined
-                  }
-                  onClick={persistence.saveNow}
-                  disabled={choosing || persistence.suspended}
-                >
-                  暫時保存
-                </button>
                 <button
                   type="submit"
                   className="btn-primary"

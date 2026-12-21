@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Link, Route, Routes, useLocation } from 'react-router'
+import { Link, Route, Routes } from 'react-router'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -500,7 +500,7 @@ describe('ProjectItemChangePage', () => {
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
     expect(screen.queryByRole('radio', { name: reinspectChoice })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     await waitFor(() => expect(pointTitles[1]).toHaveFocus())
     fireEvent.change(pointTitles[1], {
@@ -593,7 +593,7 @@ describe('ProjectItemChangePage', () => {
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     expect(
@@ -632,7 +632,7 @@ describe('ProjectItemChangePage', () => {
     const api = apiWith({ loadPreview: vi.fn(async () => assigned) })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1477,7 +1477,7 @@ describe('ProjectItemChangePage review round 2', () => {
       within(firstDialog).getByRole('radio', { name: noReinspectChoice }),
     )
     fireEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const pointTitles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(pointTitles.at(-1)!, { target: { value: '新增點位' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
@@ -1632,7 +1632,7 @@ describe('ProjectItemChangePage review round 2', () => {
     })
     renderPage(api)
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const titles = await screen.findAllByLabelText('項次標題')
     fireEvent.change(titles[1], { target: { value: '新增點位' } })
     await confirm('yes')
@@ -1660,7 +1660,7 @@ describe('ProjectItemChangePage review round 2', () => {
   it('keys a new point error by its own client key', async () => {
     renderPage(apiWith())
     await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '新增查核項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const titles = await screen.findAllByLabelText('項次標題')
     fireEvent.click(screen.getByRole('button', { name: '儲存變更' }))
     await waitFor(() => expect(titles[1]).toHaveFocus())
@@ -1861,67 +1861,42 @@ describe('IP-AC23：停用項目唯讀', () => {
   })
 })
 
-function LocationStateProbe() {
-  const location = useLocation()
-  return (
-    <output aria-label="導覽狀態">{JSON.stringify(location.state)}</output>
-  )
-}
+describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
+  it('只有一個 h2「修改專案查核項目」，編輯器不再另設「編輯」標題', async () => {
+    renderPage(apiWith())
+    await screen.findByLabelText('查核項目名稱')
+    const headings = screen.getAllByRole('heading', { level: 2 })
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      '修改專案查核項目',
+    ])
+    expect(screen.queryByRole('heading', { name: /^編輯「/ })).toBeNull()
+  })
 
-describe('ProjectItemChangePage 剛新增完（IP-R34）', () => {
-  function renderCreated(state: unknown, api: ProjectItemApi = apiWith()) {
-    return render(
-      <DataMemoryRouter
-        initialEntries={[{ pathname: '/projects/p/items/item-1', state }]}
-      >
-        <CurrentUserProvider
-          value={{
-            user: currentUserFixture({ is_admin: true }),
-            clear: vi.fn(),
-          }}
-        >
-          <LocationStateProbe />
-          <Routes>
-            <Route
-              element={<ProjectItemChangePage api={api} />}
-              path="/projects/:projectId/items/:itemId"
-            />
-          </Routes>
-        </CurrentUserProvider>
-      </DataMemoryRouter>,
-    )
-  }
+  it('按「再填一個項次」後不填就離開，不跳出離頁確認', async () => {
+    renderPage(apiWith())
+    await screen.findByLabelText('查核項目名稱')
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    expect(await screen.findAllByLabelText('項次標題')).toHaveLength(2)
 
-  it('shows a success notice at the top for a self-built item', async () => {
-    const selfBuilt = structuredClone(preview)
-    selfBuilt.item.source_template_name = null
-    selfBuilt.item.source_category_name = null
-    selfBuilt.item.source_system_name = null
-    selfBuilt.item.applied_at = null
-    selfBuilt.affectedTasks = []
-    renderCreated(
-      { createdItemTitle: '混凝土表面檢查' },
-      apiWith({ loadPreview: vi.fn(async () => selfBuilt) }),
+    fireEvent.click(
+      screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
     )
     expect(
-      await screen.findByText(/已新增「混凝土表面檢查」，現在可以用在新任務/),
-    ).toBeVisible()
-    expect(screen.queryByText(/來源範本|undefined/)).toBeNull()
+      screen.queryByRole('group', { name: '有尚未儲存的變更' }),
+    ).not.toBeInTheDocument()
   })
 
-  it('shows no notice without the creation state', async () => {
-    renderCreated(null)
+  it('填了新項次的內容才算未儲存變更', async () => {
+    renderPage(apiWith())
     await screen.findByLabelText('查核項目名稱')
-    expect(screen.queryByText(/已新增「/)).toBeNull()
-  })
-
-  it('plays the notice once by clearing the history state', async () => {
-    renderCreated({ createdItemTitle: '混凝土表面檢查' })
-    expect(await screen.findByText(/已新增「/)).toBeVisible()
-    // 重新整理或返回時 state 已清空，不會再播放一次；畫面上的提示保留。
-    await waitFor(() =>
-      expect(screen.getByLabelText('導覽狀態')).toHaveTextContent('null'),
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    const titles = await screen.findAllByLabelText('項次標題')
+    fireEvent.change(titles[1], { target: { value: '新點位' } })
+    fireEvent.click(
+      screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
     )
-    expect(screen.getByText(/已新增「/)).toBeVisible()
+    expect(
+      await screen.findByRole('group', { name: '有尚未儲存的變更' }),
+    ).toBeVisible()
   })
 })

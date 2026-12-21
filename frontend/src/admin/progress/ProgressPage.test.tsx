@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -163,20 +169,20 @@ beforeEach(() => {
 
 it('keeps filter focus and reloads when returning to the list directly', async () => {
   page(`/projects/${projectId}/progress`)
-  const pending = await screen.findByRole('link', { name: '待開始 1' })
+  const pending = await screen.findByRole('button', { name: '待開始 1' })
   pending.focus()
   fireEvent.click(pending)
-  await waitFor(() => expect(pending).toHaveAttribute('aria-current', 'true'))
+  await waitFor(() => expect(pending).toHaveAttribute('aria-pressed', 'true'))
   expect(pending).toHaveFocus()
   expect(mocks.list).toHaveBeenCalledTimes(2)
 
-  fireEvent.click(screen.getByRole('link', { name: '全部 1' }))
+  fireEvent.click(screen.getByRole('button', { name: '全部 1' }))
   await screen.findByRole('link', { name: /表面檢查等 2 項/ })
   expect(mocks.list).toHaveBeenCalledTimes(3)
 
   fireEvent.click(screen.getByRole('link', { name: '離開進度' }))
   fireEvent.click(await screen.findByRole('link', { name: '返回進度' }))
-  await screen.findByRole('link', { name: '待開始 1' })
+  await screen.findByRole('button', { name: '待開始 1' })
   expect(mocks.list).toHaveBeenCalledTimes(4)
 })
 
@@ -236,15 +242,17 @@ it('uses the saved task name before the item summary', async () => {
   ).toBeVisible()
 })
 
-it('shows seven server filtered links and a single keyboard reachable card', async () => {
+it('shows seven server filtered toggle buttons and a single keyboard reachable card', async () => {
   page(`/projects/${projectId}/progress?status=reinspection`)
-  const current = await screen.findByRole('link', {
-    name: '待重查 1',
-  })
-  expect(current).toHaveAttribute('aria-current', 'true')
-  expect(
-    screen.getByRole('navigation', { name: '任務狀態' }).querySelectorAll('a'),
-  ).toHaveLength(7)
+  const current = await screen.findByRole('button', { name: '待重查 1' })
+  expect(current).toHaveAttribute('aria-pressed', 'true')
+  // IP-R35／UDS-R34：與「我的任務」同一套切換按鈕，不再是帶底線的連結。
+  const group = screen.getByRole('group', { name: '任務狀態' })
+  expect(group.querySelectorAll('button')).toHaveLength(7)
+  expect(group.querySelectorAll('a')).toHaveLength(0)
+  expect(within(group).getAllByRole('button', { pressed: true })).toHaveLength(
+    1,
+  )
   expect(mocks.list).toHaveBeenCalledWith(projectId, 'reinspection')
   const card = await screen.findByRole('link', {
     name: /表面檢查等 2 項/,
@@ -263,10 +271,9 @@ it('shows seven server filtered links and a single keyboard reachable card', asy
 
 it('treats an unknown URL filter as all without hiding the list', async () => {
   page(`/projects/${projectId}/progress?status=BOGUS`)
-  expect(await screen.findByRole('link', { name: '全部 1' })).toHaveAttribute(
-    'aria-current',
-    'true',
-  )
+  expect(
+    await screen.findByRole('button', { name: '全部 1' }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(mocks.list).toHaveBeenCalledWith(projectId, 'all')
   expect(
     await screen.findByRole('link', {
@@ -380,7 +387,7 @@ it('clears saved progress pages when the user signs out', async () => {
   await screen.findByRole('heading', { name: '任務詳情' })
   markSignedOut()
   fireEvent.click(screen.getByRole('link', { name: '返回進度' }))
-  await screen.findByRole('link', { name: '全部 1' })
+  await screen.findByRole('button', { name: '全部 1' })
   expect(mocks.list).toHaveBeenCalledTimes(2)
 })
 
@@ -432,11 +439,10 @@ it('returns to the saved filter and cards after opening read only detail', async
   ).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: '返回進度' }))
   await waitFor(() =>
-    expect(
-      screen.getByRole('link', {
-        name: '待開始 1',
-      }),
-    ).toHaveAttribute('aria-current', 'true'),
+    expect(screen.getByRole('button', { name: '待開始 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    ),
   )
   expect(mocks.list).toHaveBeenCalledTimes(1)
 })
@@ -568,7 +574,7 @@ it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩�
   expect(await screen.findByRole('alert')).not.toHaveFocus()
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
-  const pending = screen.getByRole('link', { name: '待開始 1' })
+  const pending = screen.getByRole('button', { name: '待開始 1' })
   pending.focus()
   fireEvent.click(pending)
   await waitFor(() =>
@@ -576,7 +582,7 @@ it('手動失敗後 A→B→A 的自動載入不沿用手動身分或搶走篩�
   )
   // B 保持請求中就返回 A，來源必須在路由提交前清除。
   expect(pending).toHaveFocus()
-  const all = screen.getByRole('link', { name: '全部 1' })
+  const all = screen.getByRole('button', { name: '全部 1' })
   all.focus()
   fireEvent.click(all)
   await waitFor(() =>
