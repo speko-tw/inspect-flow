@@ -26,6 +26,11 @@ _PURPOSES = (
 
 def upgrade() -> None:
     """新表預期零筆；users 只新增空欄位。"""
+    # 從舊版本一路升級時，前面的帳號改版遷移已在同一個交易裡更新過
+    # users 列；PostgreSQL 的延遲外鍵檢查尚未觸發，直接 ALTER TABLE
+    # 會被拒絕（pending trigger events）。先讓延遲檢查立即執行。
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("SET CONSTRAINTS ALL IMMEDIATE")
     op.add_column(
         "users",
         sa.Column("email_verified_at", sa.DateTime(timezone=True)),
