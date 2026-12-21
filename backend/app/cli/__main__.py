@@ -22,7 +22,14 @@ def main(arguments: list[str] | None = None) -> int:
         from app.cli.permission_preview import main as preview
 
         return preview(args[1:])
-    print("Usage: python -m app {version|permission-preview}", file=sys.stderr)
+    if args and args[0] == "permission-apply":
+        from app.cli.permission_apply import main as apply
+
+        return apply(args[1:])
+    print(
+        "Usage: python -m app {version|permission-preview|permission-apply}",
+        file=sys.stderr,
+    )
     return 2
 
 
