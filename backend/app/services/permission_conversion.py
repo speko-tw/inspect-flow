@@ -214,7 +214,11 @@ def proposed_role(
     """
     if member.current_role is not None:
         return member.current_role
-    if person.external or classify(person, member):
+    if (
+        person.external
+        or person.deleted_at is not None
+        or classify(person, member)
+    ):
         choice = (
             decision.project_roles.get(member.project_id) if decision else None
         )
@@ -250,7 +254,11 @@ def global_decision_reasons(person: Person) -> list[str]:
 
 
 def projects_needing_role(person: Person) -> list[Membership]:
-    """尚無固定角色、且映射無法決定的成員專案，須由負責人逐一指定。"""
+    """尚無固定角色、且映射無法決定的成員專案，須由負責人逐一指定。
+
+    已刪除帳號（DOM-R93 退場）不自動映射；即使舊角色可辨識，也由負責人
+    確認，範本預設建議 ``none``。
+    """
     return [
         m
         for m in person.memberships
@@ -546,19 +554,27 @@ def decisions_template(
             "_name": person.name,
             "username": person.username,
         }
+        # 已刪除帳號只預填「不授予」，仍須負責人檢視並填 confirmed_by。
+        gone = person.deleted_at is not None
         if reasons:
             entry["_questions"] = [decision_prompt(r, person) for r in reasons]
-            entry["management_rights"] = None
+            entry["management_rights"] = [] if gone else None
         if needed:
             entry["_project_names"] = {
                 m.project_id: m.project_name for m in needed
             }
-            entry["project_roles"] = {m.project_id: None for m in needed}
+            entry["project_roles"] = {
+                m.project_id: NO_ROLE if gone else None for m in needed
+            }
         users[person.id] = entry
     return {
         "_說明": "management_rights 填額外授予的管理權清單（可空 []，"
         f"選項 {sorted(RIGHT_KEYS)}）；project_roles 填 {sorted(ROLE_KEYS)} "
-        f"之一，或 {NO_ROLE}（維持無固定角色）。null 代表尚未決定。",
+        f"之一，或 {NO_ROLE}（維持無固定角色）。null 代表尚未決定；"
+        "已刪除帳號預填不授予。角色對照：viewer＝專案查閱人員、"
+        "inspector＝專案查核人員、engineer＝專案工程師（新制）、"
+        "manager＝專案經理。注意：舊制「專案工程師」映射為新制 manager，"
+        "新制 engineer 才是「專案工程師」，兩者不同。",
         "kind": DECISIONS_KIND,
         "database_revisions": list(revisions),
         "confirmed_by": None,
@@ -595,12 +611,30 @@ def build_plan(
             and decision.username != person.username
         ):
             errors.append(f"{user_id}：帳號 {decision.username} 與資料庫不符")
-        owned = {m.project_id for m in person.memberships}
-        for project_id in decision.project_roles:
-            if project_id not in owned:
+        members = {m.project_id: m for m in person.memberships}
+        needed = {m.project_id for m in projects_needing_role(person)}
+        for project_id, choice in decision.project_roles.items():
+            member = members.get(project_id)
+            if member is None:
                 errors.append(
                     f"{user_id}：專案 {project_id} 不是此人的成員專案"
                 )
+            elif project_id in needed:
+                continue
+            elif member.current_role is not None:
+                # 同一份決定檔重跑時，已寫入的答案相同才容忍；其餘不覆蓋。
+                if choice != member.current_role:
+                    errors.append(
+                        f"{user_id}／{member.project_name}：已有固定角色 "
+                        f"{member.current_role}，決定檔的答案不會覆蓋，請移除"
+                    )
+            else:
+                errors.append(
+                    f"{user_id}／{member.project_name}：此專案已可依舊角色"
+                    "自動映射，不需決定，請移除"
+                )
+        if decision.rights is not None and not global_decision_reasons(person):
+            errors.append(f"{user_id}：此人沒有需要決定的管理權，請移除")
         if person.deleted_at is not None and decision.rights:
             errors.append(f"{user_id}：已刪除帳號不得授予管理權")
     unresolved: list[dict] = []
@@ -630,6 +664,8 @@ def build_plan(
                 decision.project_roles.get(member.project_id) is None
             ):
                 member_reasons = classify(person, member)
+                if person.deleted_at is not None:
+                    member_reasons = [*member_reasons, "deleted_account"]
                 unresolved.append(
                     {
                         "user_id": person.id,

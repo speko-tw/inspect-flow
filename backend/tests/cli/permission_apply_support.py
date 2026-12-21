@@ -6,6 +6,7 @@
 """
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,15 @@ from sqlalchemy.orm import Session
 from app.cli import permission_apply
 from app.cli.__main__ import main
 from app.cli.init_system import initialize_system
-from app.models import AuditLog, Project, ProjectMember, User
+from app.models import (
+    AuditLog,
+    Project,
+    ProjectMember,
+    ProjectMemberRole,
+    Role,
+    User,
+    UserModulePermission,
+)
 from tests.cli.permission_preview_support import fingerprint, seed_legacy
 
 # apply 唯一可以動的資料表；其餘（含舊制授權表、既有稽核）必須逐位元不變。
@@ -28,7 +37,46 @@ def seed_world(engine: Engine) -> None:
     seed_legacy(engine, include_variants=True)
     with Session(engine) as session:
         initialize_system(session)
+        _seed_deleted_legacy(session)
         session.commit()
+
+
+def _seed_deleted_legacy(session: Session) -> None:
+    """已刪除帳號、舊預設角色可辨識、固定角色仍為空：不得被自動映射。"""
+    actor = session.scalars(
+        select(User).where(User.is_admin.is_(False))
+    ).first()
+    assert actor is not None
+    audit = {"created_by": actor.id, "updated_by": actor.id}
+    project = session.scalars(
+        select(Project).where(Project.name == "DEMO 工程")
+    ).one()
+    role = session.scalars(
+        select(Role).where(Role.name == "專案查閱人員")
+    ).one()
+    user = User(
+        username="preview-deleted-legacy",
+        name_zh="已刪除人員",
+        email=None,
+        is_active=False,
+        deleted_at=datetime(2026, 1, 1, tzinfo=UTC),
+        **audit,
+    )
+    session.add(user)
+    session.flush()
+    member = ProjectMember(
+        project_id=project.id, user_id=user.id, role=None, **audit
+    )
+    session.add(member)
+    session.flush()
+    session.add(
+        ProjectMemberRole(project_member_id=member.id, role_id=role.id)
+    )
+    session.add(
+        UserModulePermission(
+            user_id=user.id, permission_code="project.use", source="manual"
+        )
+    )
 
 
 def run(capsys, *args: str) -> tuple[int, str, str]:
@@ -79,7 +127,7 @@ def audit_count(engine: Engine, event_type: str | None = None) -> int:
 def fill(raw: dict, path: Path) -> dict:
     """把範本填成負責人的決定：每種類別各取一個有代表性的答案。"""
     by_username = {e["username"]: e for e in raw["users"].values()}
-    assert set(by_username) == {
+    base = {
         "demo-preview",
         "preview-external",
         "preview-custom",
@@ -87,6 +135,13 @@ def fill(raw: dict, path: Path) -> dict:
         "preview-unprovisioned",
         "preview-deleted",
     }
+    # 額外的已刪除帳號只在 seed_world 建立；範本一律預填「不授予」。
+    gone = {"preview-deleted-legacy"} & set(by_username)
+    assert set(by_username) == base | gone
+    for name in {"preview-deleted"} | gone:
+        entry = by_username[name]
+        assert entry["management_rights"] == []
+        assert set(entry.get("project_roles", {}).values()) <= {"none"}
     by_username["demo-preview"]["management_rights"] = ["people"]
     by_username["preview-external"]["management_rights"] = []
     by_username["preview-deleted"]["management_rights"] = []
@@ -119,12 +174,15 @@ def exercise_apply(engine: Engine, capsys, tmp_path: Path) -> None:
     seed_world(engine)
     decisions = tmp_path / "decisions.json"
     raw = template(capsys)
-    # 範本只列待決項目，且全部是 null；已有固定角色或已映射的人不出現。
-    assert all(
-        e.get("management_rights") is None
-        and all(v is None for v in e.get("project_roles", {}).values())
-        for e in raw["users"].values()
-    )
+    # 範本只列待決項目；一般人全是 null，已刪除帳號預填不授予。
+    for entry in raw["users"].values():
+        empty = "deleted" in entry["username"]
+        assert (entry.get("management_rights") is None) is not empty
+        expected = "none" if empty else None
+        assert all(
+            v == expected for v in entry.get("project_roles", {}).values()
+        )
+    assert "新制 engineer 才是" in raw["_說明"]
     assert raw["confirmed_by"] is None and raw["database_revisions"]
     decisions.write_text(json.dumps(raw, ensure_ascii=False))
     pristine = fingerprint(engine)
@@ -342,19 +400,32 @@ def exercise_apply(engine: Engine, capsys, tmp_path: Path) -> None:
     assert new["rights"]["preview-deleted"] == []
     assert new["rights"]["preview-external"] == []
 
-    # 8. 冪等：同樣指令再跑一次，不寫入、不新增紀錄。
+    # 8. 已有轉換紀錄時，同樣指令重跑預設拒絕；明確加旗標才允許，且不寫入。
+    code, _, err = run(capsys, *base, *BACKUP, "--expect-digest", digest)
+    assert code == 1 and "--allow-rerun" in err
+    assert fingerprint(engine) == after
     code, out, err = run(
-        capsys, *base, *BACKUP, "--expect-digest", digest, "--format", "json"
+        capsys,
+        *base,
+        *BACKUP,
+        "--expect-digest",
+        digest,
+        "--allow-rerun",
+        "--format",
+        "json",
     )
     assert code == 0 and "已套用過" in err
     rerun = json.loads(out)
     assert rerun["plan"]["changes"] == []
     assert rerun["comparison"]["ok"] is True
     assert fingerprint(engine) == after
-    # dry-run 也顯示沒有待寫入項目。
+    # dry-run 也顯示沒有待寫入項目，並提醒已有轉換紀錄。
     code, out, _ = run(capsys, "--decisions", str(decisions))
-    assert code == 0 and "已套用過" in out
+    assert code == 0 and "已套用過" in out and "--allow-rerun" in out
     assert fingerprint(engine) == after
+    # 已刪除帳號不被自動映射：維持沒有固定角色與管理權。
+    assert new["roles"][("preview-deleted-legacy", project)] is None
+    assert new["rights"]["preview-deleted-legacy"] == []
 
 
 def exercise_stale_digest(engine: Engine, capsys, tmp_path: Path) -> None:
@@ -371,9 +442,9 @@ def exercise_stale_digest(engine: Engine, capsys, tmp_path: Path) -> None:
         member = session.scalars(
             select(ProjectMember)
             .join(User, User.id == ProjectMember.user_id)
-            .where(User.username == "preview-unprovisioned")
+            .where(User.username == "preview-multi")
         ).one()
-        member.role = "manager"
+        member.role = "viewer"
         session.commit()
     before = fingerprint(engine)
     code, _, err = run(
@@ -387,3 +458,48 @@ def exercise_stale_digest(engine: Engine, capsys, tmp_path: Path) -> None:
     )
     assert code == 1 and "--expect-digest" in err
     assert fingerprint(engine) == before
+
+
+def exercise_post_commit_failure(
+    engine: Engine, capsys, tmp_path: Path, mode: str
+) -> None:
+    """提交後才失敗：資料已寫入，必須用結束碼 3，且不得說「已回滾」。"""
+    seed_world(engine)
+    decisions = tmp_path / "decisions.json"
+    fill(template(capsys), decisions)
+    code, out, _ = run(
+        capsys, "--decisions", str(decisions), "--format", "json"
+    )
+    digest = json.loads(out)["plan"]["digest"]
+    pristine = fingerprint(engine)
+    real = permission_apply.compare_access
+    calls = []
+
+    def after_commit_failure(session, plan):
+        calls.append(1)
+        if len(calls) == 2:
+            if mode == "error":
+                raise RuntimeError("post-commit boom")
+            report = real(session, plan)
+            report["ok"] = False
+            return report
+        return real(session, plan)
+
+    permission_apply.compare_access = after_commit_failure
+    try:
+        code, _, err = run(
+            capsys,
+            "--decisions",
+            str(decisions),
+            "--apply",
+            *BACKUP,
+            "--expect-digest",
+            digest,
+        )
+    finally:
+        permission_apply.compare_access = real
+    assert code == 3
+    assert "已提交" in err and "依備份還原" in err and "已回滾" not in err
+    # 資料確實已寫入：不是回滾。
+    assert fingerprint(engine) != pristine
+    assert audit_count(engine, "user.permission_migrated") > 0

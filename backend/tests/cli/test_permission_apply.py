@@ -8,6 +8,7 @@ from sqlalchemy import Engine
 from app.cli.__main__ import main
 from tests.cli.permission_apply_support import (
     exercise_apply,
+    exercise_post_commit_failure,
     exercise_stale_digest,
     fill,
     run,
@@ -113,3 +114,39 @@ def test_template_and_plan_never_leak_contact_data(
     )
     assert SEED_EMAIL not in out and SEED_PASSWORD_HASH not in out
     assert "@example.test" not in out
+
+
+@pytest.mark.parametrize("mode", ["mismatch", "error"])
+def test_post_commit_failure_uses_exit_code_3(engine, capsys, tmp_path, mode):
+    exercise_post_commit_failure(engine, capsys, tmp_path, mode)
+
+
+def test_apply_never_creates_a_missing_database(tmp_path, monkeypatch, capsys):
+    """--apply 與 dry-run 一樣不得為拼錯的路徑建立空資料庫。"""
+    missing = tmp_path / "missing.db"
+    monkeypatch.setenv("INSPECTFLOW_DATABASE_URL", f"sqlite:///{missing}")
+    decisions = tmp_path / "d.json"
+    decisions.write_text(
+        json.dumps(
+            {
+                "kind": "permission-conversion-decisions",
+                "database_revisions": [],
+                "confirmed_by": "DEMO 負責人",
+                "users": {},
+            }
+        )
+    )
+    code = main(
+        [
+            "permission-apply",
+            "--decisions",
+            str(decisions),
+            "--apply",
+            "--confirm-backup",
+            "--expect-digest",
+            "0" * 64,
+        ]
+    )
+    assert code == 2
+    assert not missing.exists()
+    assert "無法讀寫資料庫" in capsys.readouterr().err

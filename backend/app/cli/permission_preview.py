@@ -469,13 +469,20 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def open_readonly_engine() -> Engine:
-    """依環境變數建立引擎；SQLite 只開既有檔案並以 ``mode=ro`` 開啟。"""
+def ensure_database_exists() -> None:
+    """SQLite 只允許既有檔案，避免拼錯路徑時建立空資料庫（預覽與轉換共用）。"""
     url = make_url(get_database_url())
     if url.get_backend_name() not in {"sqlite", "postgresql"}:
         raise ValueError("Unsupported database backend")
     if url.get_backend_name() == "sqlite":
-        # 只允許既有檔案，避免拼錯路徑時建立空資料庫。
+        Path(url.database or "").resolve(strict=True)
+
+
+def open_readonly_engine() -> Engine:
+    """依環境變數建立引擎；SQLite 只開既有檔案並以 ``mode=ro`` 開啟。"""
+    ensure_database_exists()
+    url = make_url(get_database_url())
+    if url.get_backend_name() == "sqlite":
         path = Path(url.database or "").resolve(strict=True)
         url = url.set(
             database=path.as_uri(),

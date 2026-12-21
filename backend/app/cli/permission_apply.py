@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from app.cli.ops_common import alembic_heads
 from app.cli.permission_preview import (
     Snapshot,
+    ensure_database_exists,
     load_snapshot,
     open_readonly_engine,
     readonly_session,
@@ -50,6 +51,7 @@ from app.services.permission_conversion import (
     build_plan,
     parse_decisions,
 )
+from app.services.permission_cutover_state import prior_conversion_events
 from app.services.permissions import calculate_effective_access
 
 _PROG = "permission-apply"
@@ -59,6 +61,10 @@ _RIGHT_COLUMNS = {
     "all_projects": "can_manage_all_projects",
     "templates": "can_manage_templates",
 }
+
+
+class PostCommitError(Exception):
+    """已提交之後才發生的問題；資料已寫入，只能依備份還原（結束碼 3）。"""
 
 
 class RefusedError(Exception):
@@ -254,12 +260,14 @@ def write_session(engine: Engine) -> Iterator[tuple[Session, Any]]:
 
 
 def run_apply(
-    parsed: ParsedDecisions, expect_digest: str
+    parsed: ParsedDecisions, expect_digest: str, *, allow_rerun: bool = False
 ) -> tuple[dict, dict, bool]:
     """套用並回傳 (計畫, 比對報告, 是否有寫入)。
 
-    任何一步失敗（含提交前比對不一致）都回滾，資料庫維持原狀。
+    提交前任何一步失敗（含比對不一致）都回滾，資料庫維持原狀；提交後
+    才失敗時拋 ``PostCommitError``，資料已寫入。
     """
+    ensure_database_exists()
     engine = create_engine_from_settings(get_database_url())
     try:
         with write_session(engine) as (session, connection):
@@ -267,10 +275,15 @@ def run_apply(
             plan = build_plan(
                 snapshot.people, snapshot.projects, parsed.decisions
             )
-            _check_plan(
-                plan,
-                _readiness_problems(parsed, snapshot, applying=True),
-            )
+            prior = prior_conversion_events(session)
+            plan["prior_conversion_events"] = prior
+            problems = _readiness_problems(parsed, snapshot, applying=True)
+            if prior and not allow_rerun:
+                problems.append(
+                    f"資料庫已有 {prior} 筆權限轉換紀錄，這不是第一次執行；"
+                    "確認要再次轉換請加 --allow-rerun"
+                )
+            _check_plan(plan, problems)
             changed = bool(plan["changes"])
             if changed:
                 if plan["digest"] != expect_digest:
@@ -288,9 +301,13 @@ def run_apply(
                     ["提交前比對有效權限不一致，交易已回滾，沒有任何寫入"]
                 )
             connection.commit()
-        # 提交後以全新連線重做一次，證明留在資料庫的就是比對過的內容。
-        with Session(engine) as fresh:
-            after = compare_access(fresh, plan)
+        # 提交後以全新連線重做一次，證明留在資料庫的就是比對過的內容；
+        # 此後任何失敗都已無法回滾，一律改報 PostCommitError。
+        try:
+            with Session(engine) as fresh:
+                after = compare_access(fresh, plan)
+        except Exception as error:
+            raise PostCommitError("提交後比對時發生錯誤") from error
         return plan, after, changed
     finally:
         engine.dispose()
@@ -324,6 +341,12 @@ def render_plan(plan: Mapping[str, Any], parsed: ParsedDecisions) -> str:
         f"未決定 {summary['unresolved']} 項。",
         "",
     ]
+    if plan.get("prior_conversion_events"):
+        lines += [
+            f"注意：資料庫已有 {plan['prior_conversion_events']} 筆權限轉換"
+            "紀錄；apply 需加 --allow-rerun。",
+            "",
+        ]
     if plan["errors"]:
         lines += ["## 決定檔問題", ""]
         lines += [f"- {escape(e)}" for e in plan["errors"]]
@@ -401,7 +424,7 @@ def _load_decisions(path: str) -> ParsedDecisions:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """退出碼：0 完成；1 拒絕執行（未決定、比對不一致）；2 設定錯誤。"""
+    """退出碼：0 完成；1 拒絕（資料未動）；2 設定錯誤；3 已提交須還原。"""
     parser = argparse.ArgumentParser(
         prog=_PROG,
         description="依決定檔切換底層授權（預設 dry-run，不寫資料）",
@@ -420,6 +443,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="dry-run 印出的計畫 digest；apply 必填，不同即拒絕",
     )
     parser.add_argument(
+        "--allow-rerun",
+        action="store_true",
+        help="資料庫已有轉換紀錄時仍要再次轉換（預設拒絕）",
+    )
+    parser.add_argument(
         "--format", choices=("markdown", "json"), default="markdown"
     )
     args = parser.parse_args(argv)
@@ -433,14 +461,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         parsed = _load_decisions(args.decisions)
         if args.apply:
-            plan, report, changed = run_apply(parsed, args.expect_digest)
+            plan, report, changed = run_apply(
+                parsed, args.expect_digest, allow_rerun=args.allow_rerun
+            )
             _emit(plan, report, parsed, args.format)
             if not report["ok"]:
                 print(
-                    f"{_PROG}: 提交後比對不一致；請立即停止服務並依備份還原。",
+                    f"{_PROG}: 已提交，但提交後比對不一致；"
+                    "須依備份還原，不要啟動服務。",
                     file=sys.stderr,
                 )
-                return 1
+                return 3
             if not changed:
                 print(
                     f"{_PROG}: 沒有可寫入的項目（已套用過）。",
@@ -451,14 +482,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             with readonly_session(engine) as session:
                 snapshot = load_snapshot(session)
+                prior = prior_conversion_events(session)
         finally:
             engine.dispose()
         problems = _readiness_problems(parsed, snapshot, applying=False)
         if problems:
             raise RefusedError(problems)
         plan = build_plan(snapshot.people, snapshot.projects, parsed.decisions)
+        plan["prior_conversion_events"] = prior
         _emit(plan, None, parsed, args.format)
         return 1 if plan["errors"] or plan["unresolved"] else 0
+    except PostCommitError as error:
+        print(
+            f"{_PROG}: 已提交，但{error}；資料已寫入，須依備份還原，"
+            "不要啟動服務。",
+            file=sys.stderr,
+        )
+        return 3
     except DecisionFileError as error:
         print(f"{_PROG}: 決定檔有問題：", file=sys.stderr)
         for problem in error.problems:

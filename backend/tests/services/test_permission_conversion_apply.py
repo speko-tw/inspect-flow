@@ -245,3 +245,63 @@ def test_template_lists_only_pending_with_nulls():
     # 範本本身可被解析（底線註記被忽略），且仍是全部未決定。
     parsed = parse_decisions(template)
     assert parsed.decisions["a"].rights is None
+
+
+def test_unneeded_or_ineffective_decisions_are_errors_not_ignored():
+    """R1：不需決定（已可自動映射）或不會生效的條目要列為錯誤。"""
+    auto = person("a", memberships=(member("p1", "專案工程師"),))
+    done = person(
+        "b", memberships=(member("p1", "專案查閱人員", current_role="viewer"),)
+    )
+    plain = person("c")
+    projects = {"p1": "工程 p1"}
+    plan = build_plan(
+        [auto, done, plain],
+        projects,
+        {
+            "a": Decision(project_roles={"p1": "viewer"}),
+            "b": Decision(project_roles={"p1": "manager"}),
+            "c": Decision(frozenset({"people"})),
+        },
+    )
+    text = "\n".join(plan["errors"])
+    assert "已可依舊角色自動映射" in text
+    assert "已有固定角色 viewer" in text
+    assert "沒有需要決定的管理權" in text
+    # 同一份決定檔重跑：答案與現值相同的條目不算錯。
+    again = build_plan(
+        [done],
+        projects,
+        {"b": Decision(project_roles={"p1": "viewer"})},
+    )
+    assert again["errors"] == []
+
+
+def test_deleted_accounts_are_never_auto_mapped():
+    """已刪除帳號即使舊角色可辨識也不自動映射；範本預填 none。"""
+    gone = person(
+        "g",
+        active=False,
+        deleted_at="2026-01-01T00:00:00+00:00",
+        memberships=(member("p1", "專案工程師"),),
+    )
+    plan = build_plan([gone], {"p1": "工程 p1"}, {})
+    assert plan["changes"] == []
+    assert {u["item"] for u in plan["unresolved"]} == {
+        "management_rights",
+        "project_role",
+    }
+    template = decisions_template([gone], ["r1"])["users"]["g"]
+    assert template["management_rights"] == []
+    assert template["project_roles"] == {"p1": "none"}
+    decided = build_plan(
+        [gone],
+        {"p1": "工程 p1"},
+        {"g": Decision(frozenset(), {"p1": "none"})},
+    )
+    assert decided["unresolved"] == [] and decided["changes"] == []
+    # 停用但未刪除者仍照映射（重新啟用時的影響要看得到）。
+    inactive = replace(gone, deleted_at=None)
+    assert build_plan([inactive], {"p1": "工程 p1"}, {})["changes"] == [
+        "role:g:p1:manager"
+    ]

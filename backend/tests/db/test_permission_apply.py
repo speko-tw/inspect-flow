@@ -8,6 +8,7 @@ from alembic import command
 from app.db.engine import create_engine_from_settings
 from tests.cli.permission_apply_support import (
     exercise_apply,
+    exercise_post_commit_failure,
     exercise_stale_digest,
 )
 
@@ -30,5 +31,15 @@ def test_permission_apply_rejects_stale_digest(db_url: str, capsys, tmp_path):
     engine = _migrated_engine(db_url)
     try:
         exercise_stale_digest(engine, capsys, tmp_path)
+    finally:
+        engine.dispose()
+
+
+def test_permission_apply_post_commit_failure_exit_3(
+    db_url: str, capsys, tmp_path
+):
+    engine = _migrated_engine(db_url)
+    try:
+        exercise_post_commit_failure(engine, capsys, tmp_path, "mismatch")
     finally:
         engine.dispose()

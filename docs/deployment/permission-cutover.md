@@ -7,43 +7,57 @@ v0.7.6（P3）起，授權只看「專案固定角色」與三項管理權。舊
 - 只寫「尚無固定角色的專案成員」的角色，以及「尚未持有」的管理權旗標；已有的固定角色與管理權一律保留。
 - 舊制資料表（角色、模組權限、委派）原樣保留，供追查與日後收尾。
 - 每位實際被轉換的人員新增一筆 `user.permission_migrated`（操作者為內建 admin）；沒有變動的人不寫。既有稽核列不改。
-- 整個轉換是單一交易，任何一步失敗全部回滾。
+- 整個轉換是單一交易，提交前任何一步失敗全部回滾（資料不動）。
 
 ## 步驟總覽
 
-| 步驟 | 做什麼 | 在哪裡做 |
+| 章節 | 做什麼 | 在哪裡做 |
 |---|---|---|
-| 1 | 備份正式機，還原到隔離區副本 | 隔離區（見 pilot-install 第 5 節） |
-| 2 | 產出預覽與決定檔範本 | 隔離區副本 |
-| 3 | 負責人逐人確認，填好決定檔 | 負責人 |
-| 4 | 在副本 dry-run 並實跑 apply，檢查比對報告 | 隔離區副本 |
-| 5 | 正式機停機備份、apply、比對 | 正式機 |
-| 6 | 驗證登入與各角色落點後恢復使用 | 正式機 |
+| 1 | 備份還原到隔離區副本、升到要上線的版本，產出預覽與決定檔範本 | 隔離區 |
+| 2 | 負責人逐人確認，填好決定檔 | 負責人 |
+| 3 | 在副本 dry-run 並實跑 apply，檢查比對報告 | 隔離區副本 |
+| 4 | 還原（沒有反向轉換） | 正式機 |
+| 5 | 正式機：停機備份 → 驗證備份 → 換 image → migrate → dry-run → apply → 確認 0 不一致 → 才啟動 | 正式機 |
+| 6 | 驗證登入與各角色落點 | 正式機 |
+
+**為什麼不能先 `up`：** 升級後、轉換前，所有專案成員的固定角色是空的，等於沒有專案權限；服務一啟動就會有人以「沒有權限」的狀態登入並操作。所以 migrate 一律用 `docker compose run --rm --no-deps migrate` 單獨跑，確認轉換與比對都完成才 `up -d`。
 
 ## 1. 隔離區副本演練
 
-先依 [pilot-install 第 5 節](pilot-install.md#5-更新與失敗還原) 做停機備份，並在隔離區（獨立 Compose 目錄與 `.env`）還原，再把隔離區升到要上線的版本（跑 migration）。**不要在正式資料上直接試。**
+先在正式機做停機備份，並在隔離區還原驗證（指令見下方「5. 正式機切換」的步驟 B、C，出處是 [pilot-install 第 5 節](pilot-install.md#5-更新與失敗還原)）；還原完成後，再把隔離區副本升到要上線的版本。
 
-以下指令在隔離區的 Compose 目錄執行；決定檔放在隔離區專用資料夾（含人員資料，請存放在受控位置、不要提交到版本控制）：
+隔離區（獨立 Compose 目錄與 `.env`，`-p inspectflow-trial`）的 `.env` 把 `INSPECTFLOW_IMAGE_TAG` 改成要上線的版本，從該版本的來源 tag 取得同版 `compose.yaml`，然後只跑 migrate（不要 `up`）：
+
+```sh
+( set -eu
+  cd /絕對路徑/inspectflow-trial
+  SOURCE_REF=v0.7.6 # 改成要上線版本的來源 tag 或完整 SHA
+  curl -fL "https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF/compose.yaml" -o compose.yaml
+  docker compose -p inspectflow-trial pull
+  docker compose -p inspectflow-trial run --rm --no-deps migrate
+)
+```
+
+接著在隔離區的 Compose 目錄執行以下指令；決定檔放在隔離區專用資料夾（含人員資料，請存放在受控位置、不要提交到版本控制）：
 
 ```sh
 mkdir -p cutover
-docker compose run --rm --no-deps -T app \
+docker compose -p inspectflow-trial run --rm --no-deps -T app \
   python -m app permission-preview > cutover/preview.md
-docker compose run --rm --no-deps -T app \
+docker compose -p inspectflow-trial run --rm --no-deps -T app \
   python -m app permission-preview --format decisions-template \
   > cutover/decisions.json
 ```
 
 - `preview.md`：逐人「多了什麼、少了什麼」。開頭的「待確認」表有「要你決定」欄，寫出每個待決項目要回答的問題。
-- `decisions.json`：待填的決定檔，只列需要逐人決定的項目，值都是 `null`（尚未決定）。
+- `decisions.json`：待填的決定檔，只列需要逐人決定的項目，值都是 `null`（尚未決定）；已刪除帳號預填「不授予」（仍須負責人檢視）。
 
 管理權有兩種來源，不要混在一起看：
 
 - **已裁定的映射，自動套用**：「看全部專案進度」→ 跨專案管理權、「管理範本」→ 範本管理權。預覽的管理權欄出現「無 → 跨專案管理權」就是這個來源。
 - **未自動授予**：指「可開專案」（`project.create`）。它沒有對應映射，須由負責人在決定檔逐人回答要不要另外授予管理權。委派者同理，不會自動變成人員管理權。
 
-已刪除帳號依 DOM-R93 不得持有管理權：不套用映射，決定檔也不得授予。
+已刪除帳號依 DOM-R93 不得持有管理權：不套用管理權映射，決定檔也不得授予；其成員專案也不自動映射固定角色，由決定檔確認（預填 `none`）。
 
 ## 2. 負責人確認、填決定檔
 
@@ -68,16 +82,30 @@ docker compose run --rm --no-deps -T app \
 |---|---|
 | `confirmed_by` | 確認者姓名，必填；會寫進轉換紀錄 |
 | `management_rights` | **額外**授予的管理權：`people`、`all_projects`、`templates` 的清單；確認「不另外授予」填 `[]`；`null` 代表還沒決定 |
-| `project_roles` | 每個無法自動映射的成員專案：`viewer`、`inspector`、`engineer`、`manager` 之一，或 `none`（維持沒有固定角色）；`null` 代表還沒決定 |
+| `project_roles` | 每個無法自動映射的成員專案：四個角色鍵之一，或 `none`（維持沒有固定角色）；`null` 代表還沒決定 |
 
-自動映射可決定的人不會出現在範本：舊專案工程師 → 專案經理、現場工程師 → 專案查核人員、查閱 → 專案查閱人員、多角色取最高。需要逐人確認的類別有：可開專案、委派者、無角色或未開通成員、自建／改過內容的角色、外部帳號（外部標記不再參與授權，每個專案要明確指定角色）、已刪除帳號。
+**角色鍵與中文名對照（務必核對）：**
+
+| 角色鍵 | 中文名 |
+|---|---|
+| `viewer` | 專案查閱人員 |
+| `inspector` | 專案查核人員 |
+| `engineer` | 專案工程師（新制） |
+| `manager` | 專案經理 |
+
+> **陷阱：** 舊制的「專案工程師」映射為新制的 **`manager`（專案經理）**；新制的 `engineer` 才叫「專案工程師」，權限範圍與舊制的專案工程師不同，以固定角色的權限矩陣為準。填 `engineer` 前請確認你要的是新制工程師，不是舊制專案工程師。
+
+自動映射可決定的人不會出現在範本：舊專案工程師 → `manager`、現場工程師 → `inspector`、查閱 → `viewer`、多角色取最高。需要逐人確認的類別有：可開專案、委派者、無角色或未開通成員、自建／改過內容的角色、外部帳號（外部標記不再參與授權，每個專案要明確指定角色）、已刪除帳號。
+
+**決定檔不容許多餘的答案：** 對已可自動映射的專案、已有固定角色且答案不同的專案、沒有待決管理權的人所填的條目，dry-run 與 apply 都會列為錯誤，請移除。（同一份決定檔在 apply 之後重跑時，答案與已寫入的值相同者不算錯。）
 
 ## 3. dry-run 與 apply
 
 在隔離區副本先實跑一次（apply 前一律先 dry-run）：
 
 ```sh
-docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
+docker compose -p inspectflow-trial run --rm --no-deps -T \
+  -v "$PWD/cutover:/cutover:ro" app \
   python -m app permission-apply --decisions /cutover/decisions.json
 ```
 
@@ -87,7 +115,8 @@ docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
 確認計畫無誤後，備份完成才可以 apply。三個條件缺一不可：
 
 ```sh
-docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
+docker compose -p inspectflow-trial run --rm --no-deps -T \
+  -v "$PWD/cutover:/cutover:ro" app \
   python -m app permission-apply --decisions /cutover/decisions.json \
   --apply --confirm-backup --expect-digest <dry-run 印出的 digest>
 ```
@@ -97,47 +126,120 @@ docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
 | `--apply` | 實際寫入；沒有它只是 dry-run |
 | `--confirm-backup` | 聲明已完成並驗證備份（本指令無法替你查證，請依第 5 節確實備份） |
 | `--expect-digest` | 綁定 dry-run 看過的計畫；資料或決定檔在 dry-run 之後變動，digest 不同就拒絕 |
+| `--allow-rerun` | 資料庫已有轉換紀錄時才需要；預設拒絕重跑，避免誤用 |
 
-apply 的保證：
+apply 的行為：
 
-- dry-run 與 apply 用同一個計算，寫入內容完全等於 dry-run 的 `將寫入的內容`。
-- 單一交易；SQLite 先取寫入鎖、PostgreSQL 用可序列化隔離，過程中不會被其他寫入插隊。
+- dry-run 與 apply 用同一個計算，寫入內容完全等於 dry-run 的「將寫入的內容」。
+- 單一交易；任何提交前的失敗整筆回滾。資料庫層會先取得寫入鎖（SQLite）或使用可序列化隔離（PostgreSQL），但**真正防止切換期間有人寫入的是先 `docker compose down`**，不要依賴資料庫鎖。
 - 提交前以所有路由守衛使用的授權入口逐帳號比對：管理權與每個專案的有效權限，須與預覽的預期完全一致，不一致就回滾、不寫任何資料。提交後再用全新連線比對一次並印出「轉換後比對報告」。
-- 冪等：重跑同一個指令時，計畫是空的，不寫入、不新增紀錄，只重做比對。
+- 寫入內容不會重複（只寫尚無固定角色的成員與尚未持有的管理權，已有的不覆蓋；重跑時計畫為空，不新增紀錄）。但這不代表可以隨意重跑：資料庫已有 `user.permission_migrated` 紀錄時，**預設拒絕重跑**（結束碼 1），要明確加 `--allow-rerun` 才會執行（例如重做比對）。dry-run 會提醒目前已有幾筆轉換紀錄。
 
-結束碼：`0` 完成；`1` 拒絕執行（未決定、決定檔過期、digest 不符、比對不一致）；`2` 設定或環境錯誤（找不到資料庫、未升版、決定檔格式有誤、缺少旗標）。
+**結束碼：**
 
-## 4. 正式機切換
+| 碼 | 意義 | 資料狀態 | 要做什麼 |
+|---|---|---|---|
+| 0 | 完成 | 已寫入（或無需寫入），比對一致 | 繼續下一步 |
+| 1 | 拒絕執行：未決定、決定檔過期或有多餘答案、digest 不符、已有轉換紀錄、提交前比對不一致 | **沒有任何寫入** | 依訊息修正後重跑；不需還原 |
+| 2 | 設定或環境錯誤：找不到資料庫、未升版、決定檔格式有誤、缺少旗標、資料庫連線或讀寫失敗 | **沒有任何寫入**（資料庫失敗時交易已回滾） | 修正後重跑；不需還原 |
+| 3 | **已提交**，但提交後比對不一致或比對時出錯 | **資料已寫入** | **須依備份還原**，不要啟動服務；通知開發端 |
 
-隔離區演練通過、負責人確認清單後，才動正式機。這段要停機，避免切換期間有新寫入：
+**只有結束碼 3 需要還原。** 指令被中斷（連線斷、主機重開）而不確定有沒有提交時：先跑 dry-run，若顯示「資料庫已有 N 筆權限轉換紀錄」即已提交，此時以 `--allow-rerun` 重跑確認比對一致即可；比對不一致才還原；沒有該提示表示沒提交，直接重跑。
+
+## 4. 還原
+
+沒有「反向轉換」指令，因為新增的固定角色與管理權旗標一旦被使用者操作，反向會覆蓋新操作；回復一律靠切換前的備份，步驟見 pilot-install 第 5 節的還原與回滾區塊。
+
+## 5. 正式機切換
+
+隔離區演練通過、負責人確認清單後才動正式機。全程維持停機（服務不啟動）。
+
+**A. 記錄目前 image digest：**
+
+```sh
+docker image inspect "$(docker compose images -q app)" \
+  --format '{{json .RepoDigests}}'
+```
+
+**B. 停機備份**（取自 pilot-install 第 5 節；有排程線上備份時，整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，見該節）：
 
 ```sh
 ( set -eu
   docker compose down
-  # 依 pilot-install 第 5 節：停機完整性報告 + 打包備份 + 隔離區還原驗證
+  mkdir -p backups
+  BACKUP="backups/inspectflow-$(date +%Y%m%d-%H%M%S).tar.gz"
+  docker compose run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json > "$BACKUP.report.json"
+  docker compose run --rm --no-deps -T --entrypoint tar app \
+    -czf - /data /uploads > "$BACKUP.part"
+  gzip -t "$BACKUP.part"
+  mv "$BACKUP.part" "$BACKUP"
 )
 ```
 
-備份驗證通過後，用**同一份**決定檔 apply（正式機資料若與演練時不同，digest 會不同，須重新 dry-run 並由負責人確認差異）：
+**C. 驗證備份**（隔離區還原並與基準報告比對，取自 pilot-install 第 5 節；`integrity_report` 非 0 或 `diff` 有輸出，這份備份不可用，不得往下）：
+
+```sh
+( set -eu
+  BACKUP=/絕對路徑/backups/inspectflow-YYYYmmdd-HHMMSS.tar.gz
+  cd /絕對路徑/inspectflow-trial
+  gzip -t "$BACKUP"
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    --entrypoint /bin/sh app \
+    -ec 'find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +'
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    --entrypoint tar app -xzf - -C / < "$BACKUP"
+  docker compose -p inspectflow-trial run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json > "$BACKUP.restored.json"
+  KEEP='{alembic: .alembic.revisions, tables, photos,
+         files: .uploads.file_count, bytes: .uploads.total_bytes}'
+  diff <(jq -S "$KEEP" "$BACKUP.report.json") \
+       <(jq -S "$KEEP" "$BACKUP.restored.json")
+)
+```
+
+**D. 換 image、只跑 migrate（不要 `up`）：** 把 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改成目標版本，取得同版 `compose.yaml` 與 `.env.example`（比對新增設定項，不得覆蓋自己的 `.env`），然後：
+
+```sh
+( set -eu
+  SOURCE_REF=v0.7.6 # 改成新 image 的來源 tag 或完整 SHA
+  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
+  curl -fL "$SOURCE/compose.yaml" -o compose.yaml
+  curl -fL "$SOURCE/deploy/.env.example" -o .env.example
+  docker compose pull
+  docker compose run --rm --no-deps app \
+    python -m app.cli.validate_deployment_config
+  docker compose run --rm --no-deps migrate
+)
+```
+
+migrate 失敗：先看 `docker compose logs migrate`，依 pilot-install 第 5 節還原備份並把 image tag 改回舊版，不要啟動新版。
+
+**E. dry-run → apply：** 用隔離區演練時負責人確認過的決定檔，放在正式機的 `cutover/`。正式機資料若與演練時不同，digest 會不同，須重新 dry-run 並由負責人確認差異。
 
 ```sh
 docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
   python -m app permission-apply --decisions /cutover/decisions.json
-# 確認 digest 後：
+# 確認計畫與 digest 後：
 docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
   python -m app permission-apply --decisions /cutover/decisions.json \
   --apply --confirm-backup --expect-digest <digest>
 ```
 
-比對報告顯示「不一致 0 個」才可啟動服務。切換後待辦：
+結束碼與處置見上方第 3 節表格。**比對報告須顯示「不一致 0 個」且結束碼為 0**，才進下一步；結束碼 3 要還原。
+
+**F. 啟動服務：**
+
+```sh
+docker compose up -d --wait --wait-timeout 120
+docker compose ps -a
+```
+
+## 6. 切換後驗證
 
 - 以各角色帳號登入，確認登入落點與導覽符合 #1071 裁定。
 - 處理「沒有啟用中專案經理」的專案。
 - 發版通知附 DB 資訊（head、`audit_logs` 新增筆數＝實際轉換人數）。
-
-## 回復
-
-apply 之後若發現問題：依 pilot-install 第 5 節還原切換前的備份，並把 `.env` 的映像改回舊版。本流程沒有「反向轉換」指令，因為新增的固定角色與管理權旗標一旦被使用者操作，反向會覆蓋新操作。
 
 ## 範圍外
 

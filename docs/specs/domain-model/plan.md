@@ -308,7 +308,7 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 |---|---|---|
 | 預覽加「要你決定」欄與管理權兩種來源說明；`decisions-template` 輸出待填決定檔 | `backend/app/cli/permission_preview.py`、`backend/app/services/permission_conversion.py` | 每個待確認項目都有問句；說明同段寫清「映射來的跨專案管理」與「未自動授予的可開專案」 |
 | 決定檔解析與寫入計畫（純計算，`digest` 為寫入內容的 sha256）；已刪除帳號不套用管理權映射 | `backend/app/services/permission_conversion.py` | 格式錯誤一次列完；未決定者列出且 apply 拒絕；`none`（維持無角色）與 `null`（未決定）分開 |
-| `permission-apply`：dry-run（預設）與 `--apply --confirm-backup --expect-digest`；單一交易、冪等、提交前後逐帳號比對 | `backend/app/cli/permission_apply.py`、`backend/app/cli/__main__.py` | dry-run 與 apply 計畫一致；全表指紋只有 `project_members`、`users`、`audit_logs` 變動；比對失敗或中途失敗全回滾；重跑不寫入；SQLite 與 PostgreSQL 皆通過 |
+| `permission-apply`：dry-run（預設）與 `--apply --confirm-backup --expect-digest`；單一交易、寫入不重複（已有轉換紀錄時預設拒絕重跑，須 `--allow-rerun`）、提交前後逐帳號比對、提交後不一致以結束碼 3 要求還原 | `backend/app/cli/permission_apply.py`、`backend/app/cli/__main__.py` | dry-run 與 apply 計畫一致；全表指紋只有 `project_members`、`users`、`audit_logs` 變動；提交前比對失敗或中途失敗全回滾；已有轉換紀錄時重跑被拒；已刪除帳號不自動映射；SQLite 與 PostgreSQL 皆通過 |
 | 稽核事件 `user.permission_migrated`（ALG-R35）：每位實際轉換的人員一筆，同次共用 `conversion_id` | `backend/app/services/audit.py`、`frontend/src/admin/audit-log/`（標籤、契約清單、欄位顯示） | 事件目錄與前端標籤契約一致；轉換前的稽核列內容與筆數不變，新增筆數＝實際轉換人數 |
 | 責任邊界與維運說明 | `backend/tests/contract/test_permission_service_boundaries.py`、`docs/deployment/permission-cutover.md`、`docs/deployment/permission-preview.md`、`docs/deployment/pilot-install.md` 第 5 節 | 靜態確認 apply 不用原始 SQL（僅 SQLite 取寫入鎖）、不碰操作紀錄表與舊制資料表；文件列出隔離區演練 → 負責人確認 → 備份 → apply → 比對 |
 
