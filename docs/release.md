@@ -130,7 +130,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 | `previous` | 比較對象：前一版 `tag`、`version`、`commit` | 版號小於本版的最大穩定 tag |
 | `image` | `name`、`tag`、`digest`（`sha256:…`） | push 後 workflow 取得 |
 | `alembic` | `head`、`previous_head`、`has_migration`、`new_revisions` | 兩版的 migration 腳本 |
-| `tables.new` | 本版新增的資料表與升級後預期筆數（預設 0） | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫 |
+| `tables.new` | 本版新增的資料表與升級後預期筆數：固定整數 `expected_rows`（預設 0），或「等於升級前某表筆數」的 `expected_rows_from`，二擇一 | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫與判讀 |
 | `tables.removed` | 本版移除的資料表 | 同上 |
 | `tables.may_change_rows` | migration 可能改動既有列或寫入資料的表與原因 | 新增 migration 的宣告與覆寫檔合併 |
 | `compose` | 與前一版 `compose.yaml` 的差異（`services_added`、`services_removed`、`services_changed`），以及本版各 service 的快照 | `docker compose config` 正規化後比較 |
@@ -155,7 +155,23 @@ uv run --locked python ../scripts/generate-release-metadata.py \
   }
   ```
 
-- **筆數取決於部署端資料時**：`expected_rows` 只能填固定整數，預期筆數若等於升級前某表的列數（例如依既有公司回填），不得硬填數字。此時只在 `reason` 寫明核對方式（`expected_rows` 維持預設 0 僅是佔位），並在該版 Release Notes 的升級步驟寫出升級前要取得的數字與查詢方式；部署端依 Release Notes 載明的升級前查詢值核對，不以 `expected_rows` 判定；這是 PDP-R16、PDP-AC12 的例外。
+- **筆數取決於部署端資料時**：預期筆數若等於升級前某表的列數（例如依既有公司逐列回填），不得硬填數字；改在 `new_table_rows` 的項目用 `expected_rows_from` 寫來源表名，與 `expected_rows` 二擇一（兩者並存、或來源表不是前一版就存在的表，腳本會失敗）。
+
+  ```json
+  {
+    "0.8.0": {
+      "new_table_rows": {
+        "some_new_table": {
+          "expected_rows_from": "some_old_table",
+          "reason": "migration 依升級前 some_old_table 逐列回填（含已刪除）"
+        }
+      }
+    }
+  }
+  ```
+
+  `release.json` 的 `tables.new` 項目會是 `{"name": "some_new_table", "expected_rows_from": "some_old_table", "reason": "…"}`，沒有 `expected_rows`。
+- **部署端怎麼判讀 `tables.new`**：每個項目只會有 `expected_rows` 或 `expected_rows_from` 其中之一。有 `expected_rows` 時，升級後該表筆數必須等於這個整數；有 `expected_rows_from` 時，必須在**升級前**對來源表執行 `SELECT COUNT(*) FROM <來源表>`（不加任何篩選，已刪除的列也算），升級後新表筆數必須等於這個數字。升級後來源表可能已被改動，所以升級前先記下，不可事後再查。升級前就要取得的數字，應一併寫進該版 Release Notes 的升級步驟，方便人工核對。
 - `tables`、`alembic`、`compose` 只比較「前一版 tag 與本版」；跨多版升級時，部署端要依序讀每個中間版本的 `release.json`。
 
 ### Alembic migration 撰寫說明

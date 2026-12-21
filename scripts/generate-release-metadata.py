@@ -264,8 +264,12 @@ def compare_tables(
     """新增表、移除表，以及可能改變既有表筆數的表。
 
     新表的預期筆數預設 0；migration 會寫入種子資料或回填時，在
-    ``release/overrides.json`` 補上。覆寫指到不存在的新表視為錯誤，
-    避免版本之間留下過期的設定。
+    ``release/overrides.json`` 補上。筆數固定就寫 ``expected_rows``；
+    筆數取決於部署端資料（例如依既有公司逐列回填）時，改寫
+    ``expected_rows_from``，值為升級前的來源表名，意思是「升級後筆數
+    等於升級前該表的筆數」，部署端自行 ``COUNT(*)`` 核對。兩者二擇一
+    （PDP-R16）。覆寫指到不存在的新表、或來源表在前一版不存在，都視為
+    錯誤，避免版本之間留下過期的設定。
     """
     new_names = sorted(set(current) - set(previous))
     table_overrides = overrides.get("new_table_rows", {})
@@ -277,13 +281,25 @@ def compare_tables(
     new_tables = []
     for name in new_names:
         entry = table_overrides.get(name, {})
-        new_tables.append(
-            {
-                "name": name,
-                "expected_rows": entry.get("expected_rows", 0),
-                "reason": entry.get("reason", ""),
-            }
-        )
+        if "expected_rows" in entry and "expected_rows_from" in entry:
+            raise ReleaseMetadataError(
+                f"overrides for {name} set both expected_rows and "
+                "expected_rows_from; use only one"
+            )
+        row: dict[str, Any] = {"name": name}
+        source = entry.get("expected_rows_from")
+        if source is None:
+            row["expected_rows"] = entry.get("expected_rows", 0)
+        else:
+            # 來源必須是升級前就存在的表，部署端才查得到升級前筆數。
+            if source not in previous:
+                raise ReleaseMetadataError(
+                    f"expected_rows_from for {name} names {source!r}, "
+                    "which is not a table in the previous version"
+                )
+            row["expected_rows_from"] = source
+        row["reason"] = entry.get("reason", "")
+        new_tables.append(row)
     by_table: dict[str, set[str]] = {}
     for item in migration_changes:
         by_table.setdefault(item["table"], set()).add(item["reason"])
@@ -604,7 +620,7 @@ def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
 
     專案沒有 jsonschema 套件且不新增依賴，所以只實作 type、enum、
     const、pattern、minimum、required、properties、
-    additionalProperties、items、minItems。
+    additionalProperties、items、minItems、oneOf。
     """
     expected = schema.get("type")
     if expected is not None:
@@ -640,6 +656,20 @@ def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
                 raise ReleaseMetadataError(f"{path}: unexpected {key!r}")
             elif isinstance(extra, dict):
                 validate(value, extra, f"{path}.{key}")
+    if "oneOf" in schema:
+        # 恰好一個子 schema 通過；用於 expected_rows 與
+        # expected_rows_from 的二擇一。
+        matched = 0
+        for sub in schema["oneOf"]:
+            try:
+                validate(instance, sub, path)
+            except ReleaseMetadataError:
+                continue
+            matched += 1
+        if matched != 1:
+            raise ReleaseMetadataError(
+                f"{path}: must match exactly one of oneOf (matched {matched})"
+            )
     if isinstance(instance, list):
         if len(instance) < schema.get("minItems", 0):
             raise ReleaseMetadataError(f"{path}: too few items")

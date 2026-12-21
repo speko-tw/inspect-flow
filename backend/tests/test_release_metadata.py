@@ -129,7 +129,10 @@ def test_new_tables_match_the_current_models(metadata: dict) -> None:
     new = {table["name"] for table in metadata["tables"]["new"]}
     assert new <= set(Base.metadata.tables)
     for table in metadata["tables"]["new"]:
-        assert table["expected_rows"] >= 0
+        # 固定筆數與「等於升級前某表」二擇一（PDP-R16）。
+        assert ("expected_rows" in table) != ("expected_rows_from" in table)
+        if "expected_rows" in table:
+            assert table["expected_rows"] >= 0
 
 
 def test_schema_rejects_a_broken_document(metadata: dict) -> None:
@@ -211,6 +214,73 @@ def test_table_overrides_apply_and_reject_stale_entries() -> None:
         module.compare_tables(
             ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}, []
         )
+
+
+def test_new_table_rows_can_derive_from_an_existing_table() -> None:
+    module = load_script()
+    overrides = {
+        "new_table_rows": {
+            "t_derived": {
+                "expected_rows_from": "t_old",
+                "reason": "backfilled from t_old",
+            }
+        }
+    }
+
+    tables = module.compare_tables(
+        ["t_old"], ["t_old", "t_derived", "t_plain"], overrides, []
+    )
+
+    assert tables["new"] == [
+        {
+            "name": "t_derived",
+            "expected_rows_from": "t_old",
+            "reason": "backfilled from t_old",
+        },
+        {"name": "t_plain", "expected_rows": 0, "reason": ""},
+    ]
+
+
+def test_expected_rows_from_rejects_conflicts_and_unknown_sources() -> None:
+    module = load_script()
+    both = {
+        "t_new": {
+            "expected_rows": 1,
+            "expected_rows_from": "t_old",
+            "reason": "x",
+        }
+    }
+    with pytest.raises(module.ReleaseMetadataError, match="only one"):
+        module.compare_tables(
+            ["t_old"], ["t_old", "t_new"], {"new_table_rows": both}, []
+        )
+    # 來源若是本版才新增的表，部署端升級前查不到筆數。
+    unknown = {"t_new": {"expected_rows_from": "t_other", "reason": "x"}}
+    with pytest.raises(module.ReleaseMetadataError, match="previous"):
+        module.compare_tables(
+            ["t_old"],
+            ["t_old", "t_new", "t_other"],
+            {"new_table_rows": unknown},
+            [],
+        )
+
+
+def test_schema_requires_exactly_one_row_expectation() -> None:
+    module = load_script()
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    table_schema = schema["properties"]["tables"]["properties"]["new"]["items"]
+    fixed = {"name": "t", "expected_rows": 0, "reason": ""}
+    derived = {"name": "t", "expected_rows_from": "t_old", "reason": ""}
+    module.validate(fixed, table_schema)
+    module.validate(derived, table_schema)
+    for broken in (
+        {"name": "t", "reason": ""},
+        {**fixed, "expected_rows_from": "t_old"},
+        {**derived, "expected_rows_from": "Bad Name"},
+        {**derived, "expected_rows_from": 3},
+    ):
+        with pytest.raises(module.ReleaseMetadataError):
+            module.validate(broken, table_schema)
 
 
 def test_migration_row_declarations_merge_and_allow_overrides() -> None:
