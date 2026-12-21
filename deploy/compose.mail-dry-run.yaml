@@ -1,0 +1,6 @@
+# 演練／示範必須放在 compose.yaml 之後，覆寫還原出的正式寄信模式。
+services:
+  app:
+    environment:
+      INSPECTFLOW_MAIL_MODE: dry-run
+      INSPECTFLOW_MAIL_ENVIRONMENT: rehearsal
