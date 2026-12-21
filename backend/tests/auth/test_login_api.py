@@ -136,6 +136,8 @@ class TestAutAc05LoginCookieAndBody:
                 "is_admin": user.is_admin,
                 "is_system": user.is_system,
                 "must_change_password": False,
+                "email_verified": False,
+                "pending_email": None,
                 "company": {
                     "id": str(company.id),
                     "name": company.name,
@@ -280,6 +282,8 @@ class TestAutAc08CurrentUser:
             "is_admin",
             "is_system",
             "must_change_password",
+            "email_verified",
+            "pending_email",
             "company",
             "department",
             "location",

@@ -129,6 +129,18 @@ class ErrorCode(DescribedStrEnum):
         "auth.password_unchanged",
         "The new password must differ from the current temporary password.",
     )
+    AUTH_INVALID_MAIL_TOKEN = (
+        "auth.invalid_mail_token",
+        "The link is invalid, expired or already used.",
+    )
+    AUTH_MAIL_CONFIRMATION_REQUIRED = (
+        "auth.mail_confirmation_required",
+        "This change must be confirmed by email.",
+    )
+    AUTH_EMAIL_UNVERIFIED = (
+        "auth.email_unverified",
+        "The account email must be verified first.",
+    )
     ROLE_NOT_FOUND = (
         "role.not_found",
         "The requested role does not exist.",

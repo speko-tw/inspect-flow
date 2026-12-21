@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.errors import ErrorCode, build_error_code_descriptions
+from app.api.v1.account_mail import request_email_verification
 from app.api.v1.auth import (
     change_password,
     get_me,
@@ -77,16 +78,17 @@ def test_password_change_commits_before_response_start(db_session):
 
 
 class TestAutAc36AllowlistHasThreeEntries:
-    """AUT-AC36: the allowlist is exactly ``me``, ``logout`` and
-    change-password, and each names a real route on the actual
-    application.
+    """AUT-AC36: the allowlist is exactly ``me``, ``logout``,
+    change-password and (AUT-R33, AUT-R61) the own-email verification
+    request, and each names a real route on the actual application.
     """
 
-    def test_allowlist_is_exactly_three_operations(self):
+    def test_allowlist_is_exactly_the_four_operations(self):
         assert TEMPORARY_PASSWORD_ALLOWLIST == {
             ("GET", get_me),
             ("POST", logout),
             ("POST", change_password),
+            ("POST", request_email_verification),
         }
 
     def test_allowlist_entries_match_real_routes(self):
@@ -100,6 +102,7 @@ class TestAutAc36AllowlistHasThreeEntries:
             ("GET", "/api/v1/auth/me"),
             ("POST", "/api/v1/auth/logout"),
             ("POST", "/api/v1/auth/password"),
+            ("POST", "/api/v1/auth/email-verification-requests"),
         }
 
 
