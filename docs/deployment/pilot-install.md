@@ -455,6 +455,8 @@ docker image inspect "$(docker compose images -q app)" \
 
 升級後的 `compose.yaml` 可能新增設定項；`config/` 目錄裡的設定檔與 Logo 不會被覆蓋。若新版範例檔（`deploy/inspectflow.toml.example`）有新增欄位，另存比較後再決定是否加入（新增的選填欄位不影響舊設定檔）。
 
+> **v0.7.6 不適用下面這組通用升級步驟**（它在 `down` 後直接 `up`，而權限轉換必須在 `up` 之前完成）；升到 v0.7.6 請改走 [權限切換](permission-cutover.md) 第 5 節。
+
 接著依備份 → `down` → 改 tag → `pull` → `up -d` → healthy 的順序，將 `.env` 中 `INSPECTFLOW_IMAGE_TAG` 改為目標版本，並從新 image 的來源 tag/SHA **只下載 `compose.yaml`**。部署範本另存為 `.env.example` 以供比對，逐項合入新增設定，**不得覆蓋自己的 `.env`**：
 
 ```sh

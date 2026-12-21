@@ -13,20 +13,55 @@ v0.7.6（P3）起，授權只看「專案固定角色」與三項管理權。舊
 
 | 章節 | 做什麼 | 在哪裡做 |
 |---|---|---|
-| 1 | 備份還原到隔離區副本、升到要上線的版本，產出預覽與決定檔範本 | 隔離區 |
+| 1 | 線上備份正式機（不停機）→ 還原到隔離區 → 升到要上線的版本 → 產出預覽與決定檔範本 | 正式機只備份；其餘在隔離區 |
 | 2 | 負責人逐人確認，填好決定檔 | 負責人 |
 | 3 | 在副本 dry-run 並實跑 apply，檢查比對報告 | 隔離區副本 |
 | 4 | 還原（沒有反向轉換） | 正式機 |
-| 5 | 正式機：停機備份 → 驗證備份 → 換 image → migrate → dry-run → apply → 確認 0 不一致 → 才啟動 | 正式機 |
+| 5 | 正式機：記 digest → 預檢新版 → 停機備份並驗證 → 換 image → migrate → dry-run → apply → 確認 0 不一致 → 才啟動 | 正式機（此時才停機） |
 | 6 | 驗證登入與各角色落點 | 正式機 |
 
 **為什麼不能先 `up`：** 升級後、轉換前，所有專案成員的固定角色是空的，等於沒有專案權限；服務一啟動就會有人以「沒有權限」的狀態登入並操作。所以 migrate 一律用 `docker compose run --rm --no-deps migrate` 單獨跑，確認轉換與比對都完成才 `up -d`。
 
 ## 1. 隔離區副本演練
 
-先在正式機做停機備份，並在隔離區還原驗證（指令見下方「5. 正式機切換」的步驟 B、C，出處是 [pilot-install 第 5 節](pilot-install.md#5-更新與失敗還原)）；還原完成後，再把隔離區副本升到要上線的版本。
+演練全程**正式機不停機**：備份用不停機的線上備份，正式機的停機只發生在第 5 節。隔離區是另建的專用 Compose 目錄與獨立 `.env`（見 [pilot-install 暫時驗收環境](pilot-install.md#暫時驗收環境與驗收資料清除934)；一律加 `-p inspectflow-trial`，使用全新的 bind mount，不碰正式 volume）。
 
-隔離區（獨立 Compose 目錄與 `.env`，`-p inspectflow-trial`）的 `.env` 把 `INSPECTFLOW_IMAGE_TAG` 改成要上線的版本，從該版本的來源 tag 取得同版 `compose.yaml`，然後只跑 migrate（不要 `up`）：
+**1-1. 正式機做線上備份**（[pilot-install 4.1](pilot-install.md#41-線上備份不停機)，需先完成該節一次性的 `compose.override.yaml` 設定；`--keep-forever` 讓這份不被輪替）：
+
+```sh
+( set -eu
+  REF="$(docker image inspect "$(docker compose images -q app)" \
+    --format '{{index .RepoDigests 0}}')"
+  docker compose exec -T app python -m app.cli.backup --output /backups \
+    --keep-forever --image "${REF%@*}" --image-digest "${REF#*@}"
+)
+```
+
+**1-2. 在隔離區還原並驗證。** 還原與驗證只能對「相同 image、相同 revision」進行，所以此刻隔離區 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 與 `compose.yaml` 必須是**正式機目前的版本**（尚未升級）：
+
+```sh
+( set -eu
+  NAME=inspectflow-backup-YYYYmmddTHHMMSSZ-keep   # 以 online-backups/ 內實際目錄名為準
+  BK=/絕對路徑/正式機/online-backups
+  cd /絕對路徑/inspectflow-trial
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    -v "$BK:/backups:ro" app python -m app.cli.integrity_report \
+    --backup "/backups/$NAME"
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    -v "$BK:/backups:ro" --entrypoint /bin/sh app -ec "
+    find /data /uploads -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    cp /backups/$NAME/database/inspectflow.db /data/inspectflow.db
+    find /backups/$NAME/uploads -type f -exec cp {} /uploads/ ';'
+  "
+  docker compose -p inspectflow-trial run --rm --no-deps -T \
+    -v "$BK:/backups:ro" app python -m app.cli.integrity_report \
+    --manifest "/backups/$NAME/manifest.json"
+)
+```
+
+`integrity_report` 任一步非 0 都代表這份備份不可用，不得往下。
+
+**1-3. 把隔離區副本升到要上線的版本，只跑 migrate（不要 `up`）。** 把隔離區 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改成目標版本——**image tag 不含 `v`**（來源 tag `v0.7.6` 對應 image tag `0.7.6`，見 [pilot-install 第 1 節](pilot-install.md#1-取得同版設定)）：
 
 ```sh
 ( set -eu
@@ -140,8 +175,8 @@ apply 的行為：
 | 碼 | 意義 | 資料狀態 | 要做什麼 |
 |---|---|---|---|
 | 0 | 完成 | 已寫入（或無需寫入），比對一致 | 繼續下一步 |
-| 1 | 拒絕執行：未決定、決定檔過期或有多餘答案、digest 不符、已有轉換紀錄、提交前比對不一致 | **沒有任何寫入** | 依訊息修正後重跑；不需還原 |
-| 2 | 設定或環境錯誤：找不到資料庫、未升版、決定檔格式有誤、缺少旗標、資料庫連線或讀寫失敗 | **沒有任何寫入**（資料庫失敗時交易已回滾） | 修正後重跑；不需還原 |
+| 1 | 拒絕執行：資料庫尚未升版（migration 未完成）、未決定、決定檔過期或有多餘答案、digest 不符、已有轉換紀錄、提交前比對不一致 | **沒有任何寫入** | 依訊息修正後重跑；不需還原 |
+| 2 | 設定或環境錯誤：找不到資料庫、決定檔格式有誤、缺少旗標、資料庫連線或讀寫失敗 | **沒有任何寫入**（資料庫失敗時交易已回滾） | 修正後重跑；不需還原 |
 | 3 | **已提交**，但提交後比對不一致或比對時出錯 | **資料已寫入** | **須依備份還原**，不要啟動服務；通知開發端 |
 
 **只有結束碼 3 需要還原。** 指令被中斷（連線斷、主機重開）而不確定有沒有提交時：先跑 dry-run，若顯示「資料庫已有 N 筆權限轉換紀錄」即已提交，此時以 `--allow-rerun` 重跑確認比對一致即可；比對不一致才還原；沒有該提示表示沒提交，直接重跑。
@@ -152,16 +187,33 @@ apply 的行為：
 
 ## 5. 正式機切換
 
-隔離區演練通過、負責人確認清單後才動正式機。全程維持停機（服務不啟動）。
+隔離區演練通過、負責人確認清單後才動正式機。順序與 [pilot-install 第 5 節](pilot-install.md#5-更新與失敗還原) 一致：演練 → 確認 → 備份 → apply。**服務只在 B 步驟 `down` 之後停機，直到 F 才啟動。**
 
-**A. 記錄目前 image digest：**
+**A. 記錄目前 image digest**（服務還在跑時執行；`down` 之後容器不存在，這個指令讀不到）：
 
 ```sh
 docker image inspect "$(docker compose images -q app)" \
   --format '{{json .RepoDigests}}'
 ```
 
-**B. 停機備份**（取自 pilot-install 第 5 節；有排程線上備份時，整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，見該節）：
+**B. 預檢新版（服務仍在跑，不改 `.env`）：** 新版 `compose.yaml` 先存成另一個檔名，目標 tag 用 shell 環境變數覆蓋，**不要現在改 `.env`**（C 的完整性報告要用舊版 image 對舊資料）。image tag 不含 `v`：
+
+```sh
+( set -eu
+  SOURCE_REF=v0.7.6 # 改成新 image 的來源 tag 或完整 SHA
+  NEW_TAG=0.7.6     # 不含 v
+  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
+  curl -fL "$SOURCE/compose.yaml" -o compose.yaml.new
+  curl -fL "$SOURCE/deploy/.env.example" -o .env.example
+  INSPECTFLOW_IMAGE_TAG="$NEW_TAG" docker compose -f compose.yaml.new pull
+  INSPECTFLOW_IMAGE_TAG="$NEW_TAG" docker compose -f compose.yaml.new \
+    run --rm --no-deps app python -m app.cli.validate_deployment_config
+)
+```
+
+預檢失敗時服務還在跑，什麼都沒改；修正設定後重跑 B。比對 `.env.example` 的新增設定項並合入你的 `.env`，**不得覆蓋自己的 `.env`**。
+
+**C. 停機備份並驗證**（取自 pilot-install 第 5 節；有排程線上備份時，整段包在 `sudo flock -x online-backups/.maintenance.lock sh -c '…'` 內，見該節）。此時仍是舊 `.env`、舊 `compose.yaml`：
 
 ```sh
 ( set -eu
@@ -177,7 +229,7 @@ docker image inspect "$(docker compose images -q app)" \
 )
 ```
 
-**C. 驗證備份**（隔離區還原並與基準報告比對，取自 pilot-install 第 5 節；`integrity_report` 非 0 或 `diff` 有輸出，這份備份不可用，不得往下）：
+接著在隔離區還原並與基準報告比對。**還原前必須先讓隔離區回到正式機目前的版本**（演練時它已被升到新版）：把隔離區 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改回正式機目前的 tag，並 `cp /絕對路徑/正式機/compose.yaml /絕對路徑/inspectflow-trial/compose.yaml`（正式機的 `compose.yaml` 此時仍是舊版）；否則完整性報告會因 revision 不符而必然失敗。`integrity_report` 非 0 或 `diff` 有輸出，這份備份不可用，不得往下：
 
 ```sh
 ( set -eu
@@ -198,22 +250,18 @@ docker image inspect "$(docker compose images -q app)" \
 )
 ```
 
-**D. 換 image、只跑 migrate（不要 `up`）：** 把 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改成目標版本，取得同版 `compose.yaml` 與 `.env.example`（比對新增設定項，不得覆蓋自己的 `.env`），然後：
+**D. 換 image、只跑 migrate（不要 `up`）：** 備份驗證通過後，才把 B 存下的新 `compose.yaml` 換上，並把 `.env` 的 `INSPECTFLOW_IMAGE_TAG` 改成目標版本（不含 `v`）：
 
 ```sh
 ( set -eu
-  SOURCE_REF=v0.7.6 # 改成新 image 的來源 tag 或完整 SHA
-  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
-  curl -fL "$SOURCE/compose.yaml" -o compose.yaml
-  curl -fL "$SOURCE/deploy/.env.example" -o .env.example
+  mv compose.yaml.new compose.yaml
+  # 此時編輯 .env：INSPECTFLOW_IMAGE_TAG=0.7.6
   docker compose pull
-  docker compose run --rm --no-deps app \
-    python -m app.cli.validate_deployment_config
   docker compose run --rm --no-deps migrate
 )
 ```
 
-migrate 失敗：先看 `docker compose logs migrate`，依 pilot-install 第 5 節還原備份並把 image tag 改回舊版，不要啟動新版。
+**任一步失敗：維持停機、不要 `up`。** 看 `docker compose logs migrate` 或指令輸出，修正原因後重跑 D（已成功的 `pull`、`migrate` 重跑無妨）。若 migration 本身無法修好，依 pilot-install 第 5 節還原步驟取回 C 的備份，`.env` tag 改回舊版與 A 記下的 digest，才可啟動。
 
 **E. dry-run → apply：** 用隔離區演練時負責人確認過的決定檔，放在正式機的 `cutover/`。正式機資料若與演練時不同，digest 會不同，須重新 dry-run 並由負責人確認差異。
 
@@ -226,7 +274,7 @@ docker compose run --rm --no-deps -T -v "$PWD/cutover:/cutover:ro" app \
   --apply --confirm-backup --expect-digest <digest>
 ```
 
-結束碼與處置見上方第 3 節表格。**比對報告須顯示「不一致 0 個」且結束碼為 0**，才進下一步；結束碼 3 要還原。
+結束碼與處置見第 3 節表格。**比對報告須顯示「不一致 0 個」且結束碼為 0**，才進下一步；結束碼 3 要還原，結束碼 1、2 沒有寫入，修正後重跑（仍維持停機）。
 
 **F. 啟動服務：**
 
