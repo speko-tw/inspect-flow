@@ -2,6 +2,7 @@
   "0.7.5": {
     "new_table_rows": {
       "company_identifier_reservations": {
+        "expected_rows_from": "companies",
         "reason": "migration 依升級前 companies 逐列回填；實際預期筆數等於升級前公司數（含已刪除），不是 0，升級前以 SELECT COUNT(*) FROM companies 取得"
       },
       "mail_deliveries": {
@@ -18,7 +19,7 @@
       },
       "mail_generation_fences": {
         "expected_rows": 0,
-        "reason": "寄送世代第一次啟動時才建立當日柵欄，升級時不回填"
+        "reason": "寄送世代第一次排信時才建立當日柵欄，升級時不回填"
       }
     }
   }

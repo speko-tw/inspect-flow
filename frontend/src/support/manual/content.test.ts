@@ -81,6 +81,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['C', 'page-report-download'],
       ['C', 'page-project-items'],
       ['C', 'page-people-companies'],
+      ['C', 'page-template-library'],
       ['C', 'page-overdue-email'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
@@ -92,9 +93,10 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '產生報告並下載 DOCX／PDF 預覽',
       '新增與管理專案查核項目',
       '管理人員與公司',
+      '範本庫：查看、套用與建議',
       '查核計畫逾期通知信',
     ])
-    expect(production.content.faq).toHaveLength(10)
+    expect(production.content.faq).toHaveLength(11)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)

@@ -115,12 +115,32 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "expected_rows", "reason"],
+            "required": ["name", "reason"],
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z0-9_]+$" },
               "expected_rows": { "type": "integer", "minimum": 0 },
+              "expected_rows_from": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+$"
+              },
+              "expected_rows_check": { "const": "manual" },
               "reason": { "type": "string" }
-            }
+            },
+            "allOf": [
+              {
+                "oneOf": [
+                  { "required": ["expected_rows"] },
+                  { "required": ["expected_rows_from"] },
+                  { "required": ["expected_rows_check"] }
+                ]
+              },
+              {
+                "anyOf": [
+                  { "required": ["expected_rows"] },
+                  { "properties": { "reason": { "pattern": "\\S" } } }
+                ]
+              }
+            ]
           }
         },
         "removed": {
