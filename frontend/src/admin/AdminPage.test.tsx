@@ -2189,6 +2189,94 @@ describe('admin user and company pages', () => {
     ).toBeInTheDocument()
   })
 
+  it('純範本管理者開非成員專案套用頁時導回範本管理（TPL-R23）', async () => {
+    const fetchMock = managementFetch()
+    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+      has_office_access: false,
+      has_field_access: false,
+      can_inspect_tasks: false,
+      has_project_access: false,
+      can_create_project: false,
+      can_manage_template_library: true,
+      can_browse_templates: true,
+      management_rights: {
+        people: false,
+        all_projects: false,
+        templates: true,
+      },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId('pathname')).toHaveTextContent(
+        /^\/templates$/,
+      ),
+    )
+    expect(
+      screen.queryByRole('region', { name: '範本操作' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: '套用範本到專案' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    // 不得為了顯示獨立頁而讀專案內容。
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/projects/project-demo-1'),
+      ),
+    ).toBe(false)
+  })
+
+  it('Admin 非成員開套用頁時進專案頁框，不停在權限確認（TPL-R23）', async () => {
+    const fetchMock = managementFetch()
+    renderAdmin('/projects/project-demo-1/inspection-items/templates', true)
+
+    expect(
+      await screen.findByRole('region', { name: '範本操作' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'DEMO-001｜示範工程' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('正在確認專案權限…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).endsWith('/workflow-summary'),
+      ),
+    ).toBe(true)
+  })
+
+  it('純跨專案管理權（可讀範本）的非成員開套用頁時導回落點（TPL-R23）', async () => {
+    const fetchMock = managementFetch()
+    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+      has_office_access: false,
+      has_field_access: false,
+      can_inspect_tasks: false,
+      has_project_access: false,
+      can_create_project: false,
+      has_template_access: false,
+      can_browse_templates: true,
+      can_manage_template_library: false,
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: false,
+      },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/overview$/),
+    )
+    expect(
+      screen.queryByRole('region', { name: '範本操作' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/projects/project-demo-1'),
+      ),
+    ).toBe(false)
+  })
+
   it('現場-only 成員開套用頁時會導回權限落點', async () => {
     const fetchMock = managementFetch({
       memberProjectIds: ['project-demo-1'],

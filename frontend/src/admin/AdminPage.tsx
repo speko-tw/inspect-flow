@@ -152,7 +152,7 @@ function ProjectTemplatesRoute() {
   const isProjectMember =
     membership?.projectId === projectId ? membership.isMember : null
 
-  // ADM-R17、TPL-R23：非成員範本管理員直接瀏覽獨立頁，
+  // ADM-R17、TPL-R23：兼具跨專案管理權的非成員範本管理員直接瀏覽獨立頁，
   // 不載入 workflow-summary；成員仍由 ProjectSectionPage 依 ADM-R25 分流。
   if (
     !canAccessRoute(user, ROUTES.projectInspectionTemplates) ||
@@ -165,7 +165,9 @@ function ProjectTemplatesRoute() {
     if (isProjectMember === null) {
       return <p role="status">正在確認專案權限…</p>
     }
-    if (!canManageTemplates) {
+    // TPL-R23：僅有範本管理權的非成員不得載入專案內容或套用頁；
+    // 獨立頁只留給兼具跨專案管理權的範本管理者（Admin 走成員分支）。
+    if (!canManageTemplates || user.management_rights?.all_projects !== true) {
       return <Navigate replace to={landingPath(user)} />
     }
     return (
