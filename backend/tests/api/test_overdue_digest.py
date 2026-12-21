@@ -1,5 +1,6 @@
 """#1213：逾期彙整信的收件者、冪等、寄前重驗、排程與開關。"""
 
+import threading
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from email import message_from_bytes, policy
@@ -575,6 +576,86 @@ def test_scheduler_time_weekday_boundaries_and_restart(
     )
     assert later.run_due(datetime(2026, 12, 1, 2, 0, tzinfo=UTC)) == 0
     assert len(_rows(db_session)) == 1
+
+
+def test_scheduler_global_off_retries_same_day_and_makes_no_fence(
+    world, db_session, factory, verified
+):
+    """全站關閉不標當日已處理，也不建柵欄；開回來後不多略過一天。"""
+    manager = world.user()
+    world.member(manager, "manager")
+    world.plan("甲", tasks=[("PENDING", None)])
+    db_session.query(MailNotificationSettings).update(
+        {"overdue_email_enabled": False}
+    )
+    db_session.commit()
+    scheduler = OverdueDigestScheduler(_settings(), factory=factory)
+    afternoon = datetime(2026, 12, 1, 6, 0, tzinfo=UTC)
+    assert scheduler.run_due(afternoon) == 0
+    assert scheduler._done is None
+    assert db_session.scalar(select(func.count(MailGenerationFence.id))) == 0
+    # 同一天重新開啟：這次才真正排信流程，建立當日柵欄（略過當日）。
+    db_session.query(MailNotificationSettings).update(
+        {"overdue_email_enabled": True}
+    )
+    db_session.commit()
+    assert scheduler.run_due(afternoon) == 0
+    assert scheduler._done == TODAY
+    fence = db_session.scalar(select(MailGenerationFence))
+    assert fence.fence_date == TODAY
+    # 隔天就寄，沒有因為先前關閉而多略過一天。
+    assert scheduler.run_due(datetime(2026, 12, 2, 6, 0, tzinfo=UTC)) == 1
+
+
+def test_fence_is_not_created_when_nothing_is_attempted(
+    world, db_session, factory, verified
+):
+    """off、非寄送日、未到點都不建柵欄。"""
+    manager = world.user()
+    world.member(manager, "manager")
+    world.plan("甲", tasks=[("PENDING", None)])
+    off = OverdueDigestScheduler(_settings(mode="off"), factory=factory)
+    assert off.run_due(NOON) == 0
+    on = OverdueDigestScheduler(_settings(), factory=factory)
+    assert on.run_due(datetime(2026, 11, 30, 23, 59, tzinfo=UTC)) == 0
+    assert on.run_due(datetime(2026, 12, 5, 4, 0, tzinfo=UTC)) == 0
+    assert db_session.scalar(select(func.count(MailGenerationFence.id))) == 0
+
+
+def test_concurrent_enqueue_is_deadlock_free_and_idempotent(
+    world, db_session, factory, engine, verified
+):
+    """兩個 session 同時排信（PostgreSQL）：不互鎖、不重複、不漏。"""
+    if engine.dialect.name != "postgresql":
+        pytest.skip("需要 PostgreSQL 才有真實的並行鎖行為")
+    people = 12
+    for _ in range(people):
+        user = world.user()
+        world.member(user, "manager")
+    world.plan("甲", tasks=[("PENDING", None)])
+    db_session.add(MailGenerationFence(generation="g1", fence_date=YESTERDAY))
+    db_session.commit()
+    gate = threading.Barrier(2)
+    queued: list[int] = []
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            with factory() as db:
+                gate.wait(timeout=10)
+                queued.append(enqueue_digests(db, _settings(), TODAY))
+                db.commit()
+        except BaseException as error:  # noqa: BLE001
+            errors.append(error)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert errors == []
+    assert sum(queued) == people
+    assert len(_rows(db_session)) == people
 
 
 def test_scheduler_off_does_nothing(world, db_session, factory, verified):

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
 from app.db.engine import get_session_factory
-from app.mail.overdue import enqueue_digests
+from app.mail.overdue import enqueue_digests, global_overdue_enabled
 from app.mail.settings import MailSettings
 from app.services.overdue_plans import taipei_local
 
@@ -55,6 +55,10 @@ class OverdueDigestScheduler:
         ):
             return 0
         with self.factory.begin() as db:
+            # 全站開關關閉時不標記當日已處理：當天重新開啟仍可補排。
+            # 柵欄也只在真正排信時才建立，關閉期間不會多略過一天。
+            if not global_overdue_enabled(db):
+                return 0
             queued = enqueue_digests(db, self.settings, today)
         self._done = today
         logger.info("mail overdue_digest date=%s queued=%d", today, queued)

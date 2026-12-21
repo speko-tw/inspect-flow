@@ -178,6 +178,7 @@ def collect_items(
             ProjectMember.role == ProjectRole.MANAGER.value,
             *_live_user_clauses(),
         )
+        .order_by(ProjectMember.user_id)
     )
     assignees = (
         select(InspectionTask.plan_id, InspectionTask.assignee_id)
@@ -194,6 +195,7 @@ def collect_items(
             *_live_user_clauses(),
         )
         .distinct()
+        .order_by(InspectionTask.assignee_id)
     )
     if only_user is not None:
         managers = managers.where(ProjectMember.user_id == only_user)
@@ -264,7 +266,9 @@ def enqueue_digests(db: Session, settings: MailSettings, today: date) -> int:
             select(User).where(User.id.in_(list(candidates)))
         )
     }
-    for user_id in candidates:
+    # 固定以 user_id 排序插入：多個程序同時排信時以相同順序取鎖，
+    # 讓後到者等待而不是互鎖（PostgreSQL 唯一鍵）。
+    for user_id in sorted(candidates):
         user = users.get(user_id)
         if recipient_block(db, user) is not None:
             continue
