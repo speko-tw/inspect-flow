@@ -159,7 +159,7 @@ PDP-R39～R42、PDP-AC35～AC38 由 #1209 承接，共用底座先於各信件�
   （預設 `1,2,3,4,5`），與其他郵件欄位一起進 Compose、兩份 `.env.example` 與部署檢查；
   非法值阻擋啟動，`off` 不啟動排程。這是規格設計，非負責人裁定。
 - 排程與 worker 共用 `mail_deliveries`；用途 `overdue_digest` 以 `user＋臺灣日期` 唯一鍵冪等。
-  新表 `mail_generation_fences` 記每個寄送世代第一次啟動的日期，當日略過、隔日起才寄；
+  新表 `mail_generation_fences` 記每個寄送世代第一次排信的日期，當日略過、隔日起才寄；
   還原後依 PDP-R41 更換世代即得到新柵欄。操作步驟見 `docs/deployment/pilot-install.md`。
 - 新表預期筆數：`mail_notification_settings` 1、`user_mail_preferences` 0、`mail_generation_fences` 0；
   外呼目錄新增 `mail.overdue_digest`。

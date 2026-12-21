@@ -194,4 +194,4 @@ uv run --locked python ../scripts/generate-release-metadata.py \
   新表 `mail_notification_settings` 升級後預期 **1 筆**（全站開關單例，預設開啟）、
   `user_mail_preferences` 與 `mail_generation_fences` 預期 **0 筆**，既有表筆數不變。
   新環境欄位 `INSPECTFLOW_MAIL_OVERDUE_TIME`、`INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS`。
-  發版後第一個寄送世代的首日不寄逾期信（柵欄），部署公告須寫明。
+  發版後第一個寄送世代第一次排信的那一天不寄逾期信（柵欄），部署公告須寫明。

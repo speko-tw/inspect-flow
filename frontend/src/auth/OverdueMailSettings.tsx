@@ -101,7 +101,7 @@ export default function OverdueMailSettings() {
   return (
     <FormGroup
       title="逾期通知信"
-      description="系統每個工作日早上寄一封彙整信，列出你負責專案裡已逾期的查核計畫；一天最多一封，沒有逾期就不寄。"
+      description="系統依排定時間寄一封彙整信，列出你負責專案裡已逾期的查核計畫；一天最多一封，沒有逾期就不寄。"
     >
       <SwitchRow
         label="寄給我查核計畫逾期彙整信"
