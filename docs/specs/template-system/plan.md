@@ -80,7 +80,7 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 | TPL-AC17 | API 整合測試驗證欄位順序在範本建立／讀取、套用、存回範本及任務快照中一致；migration 對舊資料依 `created_at`、`id` 回填。 |
 | TPL-AC17（#427 第 2 輪） | 含資料的 migration 測試：範本、專案副本、任務快照的測量欄位與數值標準在 upgrade、downgrade、再 upgrade 後筆數與內容保留，且欄位順序回填正確。 |
 | TPL-AC24（#486） | 共用格式化單元測試及範本編輯器、專案查核項目修改、套用預覽、現場任務詳情前端測試：區間、公差、單側、文字回退與未設定顯示一致；編輯器草稿的單側區間顯示未設定；桌面與 360px 登入後點擊走查，截圖附在 PR。 |
-| TPL-AC45（#1226） | `backend/tests/db/test_strict_numeric_condition_migration.py`（SQLite 與 PostgreSQL：三張標準表接受 `<`、`>`、拒絕未知條件，升級／降級／再升級，降級遇嚴格條件資料時拒絕）；`backend/tests/api/test_template_library.py`、`test_project_item_creation.py`（範本、專案項次、任務快照往返）；`backend/tests/services/test_report_docx.py`（報告印出 `> 1 m`、`< 5 m`）；前端 `inspectionStandard.test.ts`、`batchRows.test.ts`、`NumericStandardEditor.test.tsx`（格式化、解析往返、條件選項）。 |
+| TPL-AC46（#1226） | `backend/tests/db/test_strict_numeric_condition_migration.py`（SQLite 與 PostgreSQL：三張標準表接受 `<`、`>`、拒絕未知條件，升級／降級／再升級，降級遇嚴格條件資料時拒絕）；`backend/tests/api/test_template_library.py`、`test_project_item_creation.py`（範本、專案項次、任務快照往返）；`backend/tests/services/test_report_docx.py`（報告印出 `> 1 m`、`< 5 m`）；前端 `inspectionStandard.test.ts`、`batchRows.test.ts`、`NumericStandardEditor.test.tsx`（格式化、解析往返、條件選項）。 |
 | TPL-AC26（#432） | 後端 API 測試：各結構違規（含綁定欄位帶單位）與模型驗證的 422 回 `error.fields`（路徑含整系統覆蓋的 `/items/{k}`、重複者各一筆）；資料庫約束的 422 沒有 `fields`；sentinel 測試回應不含請求值；既有 409、403 不變。 |
 | TPL-AC27（#432） | 前端測試：帶 `fields` 時錯誤顯示在欄位旁、有錯誤項次展開並聚焦第一個錯誤；沒有 `fields` 或形狀錯誤時一般提示並保留草稿；路徑對不到欄位併入一般提示；對真實後端走查，桌面與 360px 截圖附在 PR。 |
 | TPL-AC28（#382） | `backend/tests/api/test_template_library.py`、`backend/tests/api/test_project_template_application.py`、`frontend/src/admin/audit-log/auditLabels.test.ts`：驗證分類／系統／項目 CRUD 與整系統覆蓋、單筆套用事件與項目數、空系統及冪等操作不寫、稽核失敗回滾與新事件白話對照。 |
@@ -259,6 +259,6 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T24 | 數值標準新增嚴格比較 `<`、`>`：後端 `Literal` 與三張標準表 CHECK（migration 可升降版，降級遇嚴格條件資料時拒絕）、報告標準文字；前端共用條件型別、格式器、表格文法與白話預覽、範本編輯器條件選項；表格輸入的錯誤訊息改列全部可用寫法；同步手冊與 Q&A | `backend/alembic/versions/c1226a1b2c3d_strict_numeric_conditions.py`、`backend/app/template_structure.py`、`backend/app/models/template_system.py`、`backend/app/models/inspection_planning.py`、`backend/app/services/report_docx_values.py`、`frontend/src/ui/inspectionStandard.ts`、`frontend/src/admin/templates/batchRows.ts`、`NumericStandardEditor.tsx`、`api.ts`、`suggestions/content.ts`、`frontend/src/field/api.ts`、相關測試、`frontend/src/support/content/` | T22 | TPL-AC45 | #1226 |
+| T24 | 數值標準新增嚴格比較 `<`、`>`：後端 `Literal` 與三張標準表 CHECK（migration 可升降版，降級遇嚴格條件資料時拒絕）、報告標準文字；前端共用條件型別、格式器、表格文法與白話預覽、範本編輯器條件選項；表格輸入的錯誤訊息改列全部可用寫法；同步手冊與 Q&A | `backend/alembic/versions/c1226a1b2c3d_strict_numeric_conditions.py`、`backend/app/template_structure.py`、`backend/app/models/template_system.py`、`backend/app/models/inspection_planning.py`、`backend/app/services/report_docx_values.py`、`frontend/src/ui/inspectionStandard.ts`、`frontend/src/admin/templates/batchRows.ts`、`NumericStandardEditor.tsx`、`api.ts`、`suggestions/content.ts`、`frontend/src/field/api.ts`、相關測試、`frontend/src/support/content/` | T22 | TPL-AC46 | #1226 |
 
 系統仍不依標準值自動判定（KD-37、CMV-R01）；本任務只讓 `<`、`>` 能被記錄、顯示並印進報告。

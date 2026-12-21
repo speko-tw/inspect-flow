@@ -267,7 +267,7 @@
     .success-item span { color: var(--secondary); font-size: 12px; }
     .kbd { display: inline-block; padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; font: 10px ui-monospace, monospace; color: var(--secondary); }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-    /* ---------- 輸入方式切換（表格／長條） ---------- */
+    /* ---------- 輸入方式切換（表格／卡片） ---------- */
     .mode-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 16px; }
     .seg { display: inline-flex; border: 1px solid var(--control-border); border-radius: 8px; overflow: hidden; background: var(--surface); }
     .seg-btn { min-height: 44px; min-width: 88px; padding: 0 16px; border: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 650; }
@@ -408,9 +408,9 @@
         </div>
 
         <section class="panel mode-bar" aria-label="輸入方式">
-          <div class="seg" role="group" aria-label="輸入方式：表格或長條">
+          <div class="seg" role="group" aria-label="輸入方式：表格或卡片">
             <button type="button" class="seg-btn" id="modeTable" data-mode="table" aria-pressed="true">表格</button>
-            <button type="button" class="seg-btn" id="modeCards" data-mode="cards" aria-pressed="false">長條</button>
+            <button type="button" class="seg-btn" id="modeCards" data-mode="cards" aria-pressed="false">卡片</button>
           </div>
           <span class="mode-auto-note" id="modeAutoNote">依裝置自動選擇，可自行切換</span>
         </section>
@@ -443,7 +443,7 @@
             </table>
           </div>
           <div class="cards-wrap" id="cardsWrap">
-            <div class="cards" id="cards" aria-label="查核項次長條清單"></div>
+            <div class="cards" id="cards" aria-label="查核項次卡片清單"></div>
             <div class="cards-actions">
               <button class="btn" type="button" id="addRowBottom"><span class="icon">＋</span><span>新增一列</span></button>
               <button class="btn" type="button" id="pasteToggleBottom" aria-controls="pastePanel"><span class="icon">↧</span><span>貼上表格資料</span></button>
@@ -578,7 +578,7 @@
       let viewChoice = readViewChoice();
       const wideQuery = window.matchMedia('(min-width: 900px)');
       const fineQuery = window.matchMedia('(pointer: fine)');
-      // 沒選過時：寬螢幕＋滑鼠 → 表格；其餘（手機、平板觸控）→ 長條。
+      // 沒選過時：寬螢幕＋滑鼠 → 表格；其餘（手機、平板觸控）→ 卡片。
       const autoMode = () => (wideQuery.matches && fineQuery.matches ? 'table' : 'cards');
 
       function normalizeStandard(raw) {
@@ -747,7 +747,7 @@
         });
         const count = items.length; const bad = Object.keys(errors).length;
         closePastePanel();
-        // 長條模式：剛加入的卡片短暫高亮，讓人看得出新增了哪幾張。
+        // 卡片模式：剛加入的卡片短暫高亮，讓人看得出新增了哪幾張。
         highlight = new Set(items.map((_, offset) => insertion + offset));
         render(); touch();
         if (viewMode === 'cards' && !bad) document.querySelector(`.card[data-index="${insertion}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -760,7 +760,7 @@
       }
 
       function fieldError(rowIndex, key) { return errors[`${rowIndex}:${key}`] || ''; }
-      // 控制項本體（輸入框／下拉＋白話預覽＋錯誤訊息）：表格與長條共用，只差外層包裝。
+      // 控制項本體（輸入框／下拉＋白話預覽＋錯誤訊息）：表格與卡片共用，只差外層包裝。
       function renderControl(row, index, key, cardMode) {
         const isTail = index === rows.length - 1;
         const tailDisabled = isTail && filledRows().length >= MAX_ROWS;
@@ -788,7 +788,7 @@
       function renderCell(row, index, key) {
         return `<td data-label="${labels[key]}">${renderControl(row, index, key, false)}</td>`;
       }
-      // 長條卡片：數值相關欄位依判定方式顯示；已有內容的欄位一律顯示，避免資料被藏起來。
+      // 卡片：數值相關欄位依判定方式顯示；已有內容的欄位一律顯示，避免資料被藏起來。
       function cardKeys(row) {
         const keys = ['name', 'judgment'];
         if (row.judgment !== 'none' || row.standard.trim()) keys.push('standard');
@@ -806,7 +806,7 @@
       }
       function renderCards() {
         const last = rows.length - 1;
-        // 最後一列是自動維護的空白尾列，長條模式不顯示（用「新增一列」加入）。
+        // 最後一列是自動維護的空白尾列，卡片模式不顯示（用「新增一列」加入）。
         const visible = isEmptyRow(rows[last]) ? last : rows.length;
         const html = rows.slice(0, visible).map((row, index) => renderCard(row, index)).join('');
         el('cards').innerHTML = html || '<div class="cards-empty">還沒有項次。按下方「新增一列」或「貼上表格資料」開始。</div>';
@@ -1013,7 +1013,7 @@
         toast('已捨棄暫存草稿');
       }
 
-      // 表格與長條共用同一組事件處理：委派在各自的容器上，資料操作完全相同。
+      // 表格與卡片共用同一組事件處理：委派在各自的容器上，資料操作完全相同。
       function handleRowAction(event) {
         const button = event.target.closest('[data-action]'); if (!button) return;
         const index = Number(button.dataset.row);
@@ -1037,7 +1037,7 @@
           if (!event.target.matches('[data-field]')) return;
           event.preventDefault();
           if (!cardMode) { moveNext(event.target); return; }
-          // 長條模式：Enter 前往畫面上的下一個欄位。
+          // 卡片模式：Enter 前往畫面上的下一個欄位。
           const all = Array.from(container.querySelectorAll('[data-field]'));
           all[all.indexOf(event.target) + 1]?.focus();
         });
@@ -1102,7 +1102,7 @@
         const cards = viewMode === 'cards';
         el('modeTable').setAttribute('aria-pressed', String(!cards));
         el('modeCards').setAttribute('aria-pressed', String(cards));
-        el('modeName').textContent = cards ? '長條輸入' : '表格輸入';
+        el('modeName').textContent = cards ? '卡片輸入' : '表格輸入';
         el('modeDesc').textContent = cards ? '每個項次一張卡片，適合手機逐項填寫；草稿會先保存在這台裝置。' : '適合一次整理多個項次；草稿會先保存在這台裝置。';
         el('headlineHint').textContent = cards ? '一張卡片是一個項次；按下方「新增一列」加入下一項。' : '輸入一列後會接續新增空白列；按 Enter 前往下一列同欄。';
         el('modeAutoNote').textContent = viewChoice ? '已記住你的選擇，可隨時切換' : '依裝置自動選擇，可自行切換';

@@ -552,7 +552,7 @@ describe('#435 刪除專案查核項目', () => {
     const item = await screen
       .findByText('未使用項目')
       .then((title) => title.closest('tr'))
-    expect(screen.queryByText(/需要「管理範本庫」/)).toBeNull()
+    expect(screen.queryByText(/需要「範本管理權」/)).toBeNull()
     const actions = within(item!).getByRole('link', {
       name: '修改「未使用項目」',
     }).parentElement

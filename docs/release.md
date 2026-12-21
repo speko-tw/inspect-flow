@@ -117,11 +117,12 @@
 
 ```bash
 cd backend
-uv run --locked python ../scripts/generate-release-metadata.py \
-  --previous-tag v0.7.0
+uv run --locked python ../scripts/generate-release-metadata.py
 ```
 
-`--current-ref` 可指定本版 ref（預設 `HEAD`）；沒有 `--image-digest` 時 `image.digest` 為 `null`。`make check` 會以 `v0.7.0` 對 `HEAD` 試算一次，驗證結構與腳本可執行。
+省略 `--previous-tag` 時取版號小於本版 `VERSION` 的最大穩定 tag，與發版流程一致。覆寫只認本版 `VERSION` 的項目，所以拿更早的 tag 對 `HEAD` 試算時，中間版本的回填表會因缺少覆寫而失敗，這是預期行為，不是設定錯誤。
+
+`--current-ref` 可指定本版 ref（預設 `HEAD`）；沒有 `--image-digest` 時 `image.digest` 為 `null`。後端測試（`make check`）會用同樣的預設前一版對 `HEAD` 試算一次，驗證結構與腳本可執行。
 
 | 欄位 | 內容 | 來源 |
 |---|---|---|
@@ -130,7 +131,7 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 | `previous` | 比較對象：前一版 `tag`、`version`、`commit` | 版號小於本版的最大穩定 tag |
 | `image` | `name`、`tag`、`digest`（`sha256:…`） | push 後 workflow 取得 |
 | `alembic` | `head`、`previous_head`、`has_migration`、`new_revisions` | 兩版的 migration 腳本 |
-| `tables.new` | 本版新增的資料表與升級後預期筆數（預設 0） | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫 |
+| `tables.new` | 本版新增的資料表與升級後預期筆數：固定整數 `expected_rows`（預設 0）、「等於升級前某表筆數」的 `expected_rows_from`，或「無機器可核對值」的 `expected_rows_check: "manual"`，三擇一 | 兩版 SQLAlchemy metadata 比較；筆數見下方覆寫與判讀 |
 | `tables.removed` | 本版移除的資料表 | 同上 |
 | `tables.may_change_rows` | migration 可能改動既有列或寫入資料的表與原因 | 新增 migration 的宣告與覆寫檔合併 |
 | `compose` | 與前一版 `compose.yaml` 的差異（`services_added`、`services_removed`、`services_changed`），以及本版各 service 的快照 | `docker compose config` 正規化後比較 |
@@ -155,8 +156,30 @@ uv run --locked python ../scripts/generate-release-metadata.py \
   }
   ```
 
-- **筆數取決於部署端資料時**：`expected_rows` 只能填固定整數，預期筆數若等於升級前某表的列數（例如依既有公司回填），不得硬填數字。此時只在 `reason` 寫明核對方式（`expected_rows` 維持預設 0 僅是佔位），並在該版 Release Notes 的升級步驟寫出升級前要取得的數字與查詢方式；部署端依 Release Notes 載明的升級前查詢值核對，不以 `expected_rows` 判定；這是 PDP-R16、PDP-AC12 的例外。
+- **筆數取決於部署端資料時**：預期筆數若等於升級前某表的列數（例如依既有公司逐列回填），不得硬填數字；改在 `new_table_rows` 的項目用 `expected_rows_from` 寫來源表名，並附非空 `reason`。`expected_rows`、`expected_rows_from`、`expected_rows_check` 三擇一：兩種並存、`reason` 為空、或來源表不是前一版就存在的表，腳本與 schema 都會失敗。新表若同時被 migration 寫入（出現在 `tables.may_change_rows`），三種形式必須明寫其一，不得沿用預設 0；明寫 `"expected_rows": 0` 是有意識的宣告。
+
+  ```json
+  {
+    "0.8.0": {
+      "new_table_rows": {
+        "some_new_table": {
+          "expected_rows_from": "some_old_table",
+          "reason": "migration 依升級前 some_old_table 逐列回填（含已刪除）"
+        }
+      }
+    }
+  }
+  ```
+
+  `release.json` 的 `tables.new` 項目會是 `{"name": "some_new_table", "expected_rows_from": "some_old_table", "reason": "…"}`，沒有 `expected_rows`。
+- **條件或聚合型回填沒有機器可核對形式**：例如只回填符合條件的列、或依欄位去重後才建列，筆數無法用單一來源表的 `COUNT(*)` 表達，也**不可**用 `expected_rows_from` 近似。此時寫 `"expected_rows_check": "manual"` 並附非空 `reason`，在 `reason` 與該版 Release Notes 寫明升級前要執行的查詢與推算方式。`release.json` 不放 SQL，部署端以 Release Notes 為準人工核對。
+- **部署端怎麼判讀 `tables.new`**：每個項目只會有 `expected_rows`、`expected_rows_from`、`expected_rows_check` 其中之一。
+  - `expected_rows`：升級後該表筆數必須等於這個整數。
+  - `expected_rows_from`：必須在**升級前**對來源表執行 `SELECT COUNT(*) FROM <來源表>`（不加任何篩選，已刪除的列也算），升級後新表筆數必須等於這個數字。升級後來源表可能已被改動，所以升級前先記下，不可事後再查。
+  - `expected_rows_check: "manual"`：沒有可自動比對的值，依 `reason` 與 Release Notes 載明的查詢與推算方式核對。
+  - 遇到不認得的形狀（沒有上述三個欄位之一，或出現新欄位）必須失敗，不可略過該表；`expected_rows` 不再保證存在。
 - `tables`、`alembic`、`compose` 只比較「前一版 tag 與本版」；跨多版升級時，部署端要依序讀每個中間版本的 `release.json`。
+- **跨多版升級與 `expected_rows_from`**：只有來源表在升級**起點版本**就存在、且中間各版都不改它的筆數時，才能一次升級後用起點的 `COUNT(*)` 核對；否則（來源表在中間版本才出現，或中間版本會改動它的筆數）必須逐版升級，每一版各自在升級前記錄一次。Release Notes 寫出升級前要記錄筆數的步驟與查詢。
 
 ### Alembic migration 撰寫說明
 

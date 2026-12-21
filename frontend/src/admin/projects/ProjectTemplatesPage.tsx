@@ -105,7 +105,7 @@ function pointEvidenceText(
 /**
  * 提供專案範本瀏覽、套用及存回範本流程。
  *
- * standalone 僅供非成員範本管理員旁路檢視與返回範本管理；
+ * standalone 僅供兼具跨專案管理權的範本管理者（非成員）唯讀檢視並返回範本管理；
  * 沒有 `project_inspection_item.edit` 時不顯示套用操作。
  */
 export default function ProjectTemplatesPage({
@@ -117,7 +117,7 @@ export default function ProjectTemplatesPage({
   /** 由 workflow-summary 依 TPL-R09 的完整套用權限計算。 */
   canApplyTemplates?: boolean
   /**
-   * 非成員範本管理員旁路瀏覽時設為 true，
+   * 兼具跨專案管理權的範本管理者唯讀檢視時設為 true，
    * 顯示獨立頁標題並隱藏區段外殼。
    * 此旗標不授予 `project_inspection_item.edit` 權限。
    */
