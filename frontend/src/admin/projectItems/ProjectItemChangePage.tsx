@@ -252,7 +252,7 @@ function hasStructureChange(
 }
 
 /** 還沒存過、也完全沒填的項次：沒有 id、沒有任何內容。 */
-function isBlankNewPoint(point: InspectionPoint): boolean {
+function isBlankNewPoint(point: InspectionPoint, photoDraft = '1'): boolean {
   return (
     !point.id &&
     !point.title.trim() &&
@@ -260,6 +260,8 @@ function isBlankNewPoint(point: InspectionPoint): boolean {
     !point.text_standard &&
     !point.numeric_standard &&
     point.measurement_fields.length === 0 &&
+    // IP-R35：照片輸入獨立保存在草稿，不能漏掉尚未送出的張數變更。
+    photoDraft === '1' &&
     point.evidence_requirements.every(
       (requirement) => requirement.min_count === 1,
     )
@@ -278,7 +280,9 @@ function withoutBlankNewPoints<
 >(values: T): T {
   const blank = new Set(
     values.inspectionPoints.flatMap((point, index) =>
-      isBlankNewPoint(point) ? [String(index)] : [],
+      isBlankNewPoint(point, values.photoDraft[String(index)])
+        ? [String(index)]
+        : [],
     ),
   )
   if (blank.size === 0) return values

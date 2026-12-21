@@ -1886,17 +1886,25 @@ describe('ProjectItemChangePage 修改頁止血（IP-R35）', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('填了新項次的內容才算未儲存變更', async () => {
-    renderPage(apiWith())
-    await screen.findByLabelText('查核項目名稱')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
-    const titles = await screen.findAllByLabelText('項次標題')
-    fireEvent.change(titles[1], { target: { value: '新點位' } })
-    fireEvent.click(
-      screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
-    )
-    expect(
-      await screen.findByRole('group', { name: '有尚未儲存的變更' }),
-    ).toBeVisible()
-  })
+  it.each(['標題', '照片需求'])(
+    '只填新項次的%s就算未儲存變更',
+    async (field) => {
+      renderPage(apiWith())
+      await screen.findByLabelText('查核項目名稱')
+      fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+      if (field === '標題') {
+        const titles = await screen.findAllByLabelText('項次標題')
+        fireEvent.change(titles[1], { target: { value: '新點位' } })
+      } else {
+        const photos = await screen.findAllByLabelText(/照片至少幾張/)
+        fireEvent.change(photos[1], { target: { value: '3' } })
+      }
+      fireEvent.click(
+        screen.getAllByRole('link', { name: '返回專案查核項目' })[0],
+      )
+      expect(
+        await screen.findByRole('group', { name: '有尚未儲存的變更' }),
+      ).toBeVisible()
+    },
+  )
 })
