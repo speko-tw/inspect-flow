@@ -4662,6 +4662,9 @@ describe('#778 預定查完日', () => {
     })
     const date = screen.getByLabelText('預定查完日（選填）')
     expect(date).not.toHaveAttribute('required')
+    // IP-AC31：說明改指每日彙整，不再宣稱永不通知。
+    expect(date).toHaveAccessibleDescription(/每日彙整信寄出/)
+    expect(date).not.toHaveAccessibleDescription(/不會發送/)
     fireEvent.change(date, { target: { value: '2026-11-29' } })
     await click(screen.getByRole('button', { name: '新增查核計畫' }))
     await screen.findByText('預定查完日：2026-11-29')
@@ -4670,6 +4673,9 @@ describe('#778 預定查完日', () => {
       planned_completion_date: '2026-11-29',
     })
     await click(screen.getByRole('button', { name: '修改計畫資料' }))
+    expect(
+      screen.getByLabelText('預定查完日（選填）'),
+    ).toHaveAccessibleDescription(/不會立即寄信。逾期通知只在每日彙整信寄出/)
     fireEvent.change(screen.getByLabelText('預定查完日（選填）'), {
       target: { value: '' },
     })

@@ -24,6 +24,7 @@ import { ApiError, changePassword } from './api'
 import AuthLayout from './AuthLayout'
 import AppearanceSettings from './AppearanceSettings'
 import MailTestSection from './MailTestSection'
+import OverdueMailSettings from './OverdueMailSettings'
 import { PersonalContactsSettings } from './PersonalContactsSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
 import { ROUTES } from '../routes'
@@ -241,6 +242,7 @@ export default function ChangePasswordPage() {
         </p>
       )}
       {!forced && <AppearanceSettings />}
+      {!forced && <OverdueMailSettings />}
       {!forced && user.is_admin && <MailTestSection />}
       {!forced && (
         <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
