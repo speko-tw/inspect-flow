@@ -67,7 +67,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列九篇已發布手冊與十則 Q&A，草稿不進正式目錄', () => {
+  it('只列九篇已發布手冊與十一則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -94,7 +94,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '管理人員與公司',
       '範本庫：查看、套用與建議',
     ])
-    expect(production.content.faq).toHaveLength(10)
+    expect(production.content.faq).toHaveLength(11)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)
