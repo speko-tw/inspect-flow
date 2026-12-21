@@ -47,6 +47,7 @@ import {
   resetUserTemporaryPassword,
   setUserActive,
   setUsersActiveStatus,
+  overrideUserEmail,
   updateUser,
   type Company,
   type DeactivationCheck,
@@ -56,6 +57,7 @@ import {
   type User,
   type UserDetail,
 } from './api'
+import { EmailOverridePanel } from './EmailOverridePanel'
 import { getUserDeleteImpact, type UserDeleteImpact } from './lifecycleApi'
 import { deletionNotice } from './deletionNotice'
 import { mapWithConcurrency } from './mapWithConcurrency'
@@ -1185,6 +1187,14 @@ export default function UsersPage({
                           updateUser(detail.id, fields),
                         )
                       }
+                      onOverrideEmail={
+                        currentUser.is_admin && detail.id !== currentUser.id
+                          ? (email) =>
+                              act(detail.id, 'details', () =>
+                                overrideUserEmail(detail.id, email),
+                              )
+                          : undefined
+                      }
                       user={detail}
                     />
                   )}
@@ -1984,6 +1994,7 @@ function UserDetailsForm({
   errorFocusRequest,
   onCancel,
   onSave,
+  onOverrideEmail,
   onDirtyChange,
 }: {
   user: User
@@ -1993,6 +2004,8 @@ function UserDetailsForm({
   errorFocusRequest: number | undefined
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
+  /** 只有系統管理員修改他人時才有（ADM-R88）。 */
+  onOverrideEmail?: (email: string) => Promise<void>
   onSave: (fields: {
     username: string
     email: string
@@ -2151,6 +2164,19 @@ function UserDetailsForm({
             />
           )}
         </FormField>
+        <p>
+          若系統已啟用郵件，修改 Email
+          會寄確認信給本人，新信箱確認後才生效；確認前仍用舊信箱。
+        </p>
+        {onOverrideEmail ? (
+          <EmailOverridePanel
+            busy={busy}
+            onOverride={onOverrideEmail}
+            user={user}
+          />
+        ) : user.pending_email ? (
+          <p>待本人確認的新信箱：{user.pending_email}</p>
+        ) : null}
         <FormField
           label="中文姓名"
           id="user-edit-name-zh"

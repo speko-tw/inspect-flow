@@ -34,6 +34,16 @@ export interface DeploymentContact {
   note: string | null
 }
 
+/**
+ * 由後端郵件模式衍生的登入頁旗標（SUP-R33、AUT-R64）。
+ * `password_reset_enabled`：dry-run／on 為 true、off 為 false；
+ * `mail_delivery_notice`：只有 dry-run 且有環境標籤時才有固定提示。
+ */
+export interface DeploymentAuth {
+  password_reset_enabled: boolean
+  mail_delivery_notice: string | null
+}
+
 /** `GET /api/v1/deployment/profile` 的回應（SUP-R33）。 */
 export interface DeploymentProfile {
   identity: {
@@ -42,6 +52,7 @@ export interface DeploymentProfile {
   }
   branding: { logo: DeploymentLogo | null }
   support: { contacts: DeploymentContact[] }
+  auth: DeploymentAuth
 }
 
 /**
@@ -116,6 +127,29 @@ function parseContact(value: unknown): DeploymentContact | undefined {
 }
 
 /**
+ * 欄位缺漏或型別不符一律視為 off（AUT-R64）：登入頁維持「請聯絡
+ * 管理員」，不能因為這一塊壞掉就讓整份 profile 失效。
+ */
+function parseAuth(value: unknown): DeploymentAuth {
+  const off: DeploymentAuth = {
+    password_reset_enabled: false,
+    mail_delivery_notice: null,
+  }
+  if (!isRecord(value)) return off
+  const notice = textOrNull(value.mail_delivery_notice)
+  if (
+    typeof value.password_reset_enabled !== 'boolean' ||
+    notice === undefined
+  ) {
+    return off
+  }
+  return {
+    password_reset_enabled: value.password_reset_enabled,
+    mail_delivery_notice: notice,
+  }
+}
+
+/**
  * 把回應轉成型別化的 profile；任何欄位型別不符就整份視為格式不符
  * （回傳 `null`），不拿一半的資料畫畫面。
  */
@@ -151,6 +185,7 @@ export function parseDeploymentProfile(
     },
     branding: { logo },
     support: { contacts },
+    auth: parseAuth(body.auth),
   }
 }
 

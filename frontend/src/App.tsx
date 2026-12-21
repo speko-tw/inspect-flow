@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import {
   Link,
   Route,
@@ -7,10 +7,16 @@ import {
   useNavigationType,
 } from 'react-router'
 
+import ConfirmEmailChangePage from './auth/ConfirmEmailChangePage'
+import ConfirmPasswordChangePage from './auth/ConfirmPasswordChangePage'
+import ForgotPasswordPage from './auth/ForgotPasswordPage'
 import HomeRedirect from './auth/HomeRedirect'
 import LoginPage from './auth/LoginPage'
 import OptionalSession from './auth/OptionalSession'
 import RequireAuth from './auth/RequireAuth'
+import ResetPasswordPage from './auth/ResetPasswordPage'
+import VerifyEmailPage from './auth/VerifyEmailPage'
+import { captureFragmentToken } from './auth/mailToken'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -20,7 +26,7 @@ import VersionFooter from './VersionFooter'
 import { SESSION_EXPIRED_EVENT } from './http'
 import { MaintenanceBanner } from './maintenance/MaintenanceBanner'
 import { Notice } from './ui/Notice'
-import { ROUTES } from './routes'
+import { ROUTES, type ProductRoute } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
@@ -38,6 +44,28 @@ function SupportRoute() {
         <SupportPage />
       </RouteLoadErrorBoundary>
     </OptionalSession>
+  )
+}
+
+/**
+ * 需要登入的郵件確認頁：token 要在 `RequireAuth` 可能把人導去登入頁
+ * 之前就讀進記憶體並移出網址（AUT-R57），否則 fragment 會跟著 `from`
+ * 寫進歷程。這個外層元件先取，再交給 `RequireAuth`。
+ */
+function CapturedMailTokenRoute({
+  purpose,
+  route,
+  children,
+}: {
+  purpose: string
+  route: ProductRoute
+  children: ReactNode
+}) {
+  captureFragmentToken(purpose)
+  return (
+    <RequireAuth key={purpose} route={route}>
+      <RouteLoadErrorBoundary>{children}</RouteLoadErrorBoundary>
+    </RequireAuth>
   )
 }
 
@@ -148,6 +176,40 @@ export default function App() {
                 <RouteLoadErrorBoundary>
                   <SetupPage />
                 </RouteLoadErrorBoundary>
+              }
+            />
+            <Route
+              path={ROUTES.forgotPassword.path}
+              element={<ForgotPasswordPage />}
+            />
+            <Route
+              path={ROUTES.resetPassword.path}
+              element={<ResetPasswordPage />}
+            />
+            <Route
+              path={ROUTES.verifyEmail.path}
+              element={<VerifyEmailPage />}
+            />
+            <Route
+              path={ROUTES.confirmEmailChange.path}
+              element={
+                <CapturedMailTokenRoute
+                  purpose="change_email"
+                  route={ROUTES.confirmEmailChange}
+                >
+                  <ConfirmEmailChangePage />
+                </CapturedMailTokenRoute>
+              }
+            />
+            <Route
+              path={ROUTES.confirmPasswordChange.path}
+              element={
+                <CapturedMailTokenRoute
+                  purpose="change_password"
+                  route={ROUTES.confirmPasswordChange}
+                >
+                  <ConfirmPasswordChangePage />
+                </CapturedMailTokenRoute>
               }
             />
             <Route path={ROUTES.support.path} element={<SupportRoute />} />

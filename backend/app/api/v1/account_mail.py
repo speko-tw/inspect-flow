@@ -133,16 +133,20 @@ def reset_password(
     account_mail.reset_password(db, body.token, body.new_password, settings)
 
 
-@router.post("/email-verification-requests", status_code=202)
+@router.post(
+    "/email-verification-requests",
+    status_code=202,
+    response_model=DeliveryNotice,
+)
 def request_email_verification(
     request: Request,
     user: User = Depends(require_login_access, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
-) -> None:
+) -> DeliveryNotice:
     """AUT-R61：本人一鍵寄驗證信；臨時密碼狀態也可使用。"""
-    account_mail.request_email_verification(
-        db, user, _ip(request), get_mail_settings()
-    )
+    settings = get_mail_settings()
+    account_mail.request_email_verification(db, user, _ip(request), settings)
+    return _notice(settings)
 
 
 # AUT-R33、AUT-R61：臨時密碼登入後仍可寄驗證信，但不是先決條件。
@@ -159,13 +163,15 @@ def confirm_email_verification(
     account_mail.confirm_email_verification(db, body.token)
 
 
-@router.post("/email-change-requests", status_code=202)
+@router.post(
+    "/email-change-requests", status_code=202, response_model=DeliveryNotice
+)
 def request_email_change(
     body: EmailChangeRequestBody,
     request: Request,
     user: User = Depends(require_login_access, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
-) -> None:
+) -> DeliveryNotice:
     """AUT-R60：驗現密碼後寄確認信；正式 email 在確認前不變。"""
     settings = get_mail_settings()
     account_mail.require_enabled(settings)
@@ -184,6 +190,7 @@ def request_email_change(
     account_mail.start_email_change(
         db, user, new_email, _ip(request), settings
     )
+    return _notice(settings)
 
 
 @router.post("/email-changes", status_code=204)
@@ -202,13 +209,17 @@ def confirm_email_change(
     account_mail.confirm_email_change(db, user, body.token)
 
 
-@router.post("/password-change-requests", status_code=202)
+@router.post(
+    "/password-change-requests",
+    status_code=202,
+    response_model=DeliveryNotice,
+)
 def request_password_change(
     body: CurrentPasswordBody,
     request: Request,
     user: User = Depends(require_login_access, scope="function"),  # noqa
     db: Session = Depends(get_db, scope="function"),  # noqa
-) -> None:
+) -> DeliveryNotice:
     """AUT-R59：驗現密碼後寄確認連結，此時不改密碼也不登出任何裝置。"""
     settings = get_mail_settings()
     account_mail.require_enabled(settings)
@@ -218,6 +229,7 @@ def request_password_change(
     user, _password = verify_current_password(db, user, body.current_password)
     clear_after_check(db, user)
     account_mail.request_password_change(db, user, _ip(request), settings)
+    return _notice(settings)
 
 
 @router.post("/password-changes", status_code=204)

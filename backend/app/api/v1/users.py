@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -838,7 +838,6 @@ def reset_temporary_password(
 def edit_user(
     user_id: UUID,
     body: UpdateUserRequest,
-    request: Request,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
@@ -877,7 +876,8 @@ def edit_user(
                 db,
                 updated_user,
                 pending_email,
-                request.client.host if request.client else None,
+                # 已登入的管理者：限流看帳號與收件信箱，不另計來源 IP。
+                None,
                 get_mail_settings(),
             )
         return updated_user

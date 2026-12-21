@@ -749,7 +749,8 @@ class TestManagerAndAdminEmail:
         target = verified_user(db_session, "M02")
         other = verified_user(db_session, "M03", "dup@example.test")
         response = client.patch(
-            f"/api/v1/users/{target.id}", json={"email": other.email.upper()}
+            f"/api/v1/users/{target.id}",
+            json={"email": (other.email or "").upper()},
         )
         assert response.status_code == 409
         db_session.expire_all()

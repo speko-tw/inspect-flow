@@ -34,6 +34,10 @@ export interface CurrentUser {
   // 內建系統帳號（DOM-R50）；正式回應必填，舊元件 fixture 可省略。
   is_system?: boolean
   must_change_password: boolean
+  /** DOM-R96：目前 email 是否已驗證；舊 fixture 可省略。 */
+  email_verified?: boolean
+  /** AUT-R60：待本人確認的新信箱。 */
+  pending_email?: string | null
   // 後端依有效權限算好的存取摘要（#480）：登入落點與管理頁導覽
   // 只讀這三個值，前端不自行猜測；系統管理者三者皆為 true。
   has_office_access: boolean
