@@ -498,6 +498,8 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     stubBackend(ADMIN)
     renderApp('/settings')
     await screen.findByRole('heading', { name: '個人設定' })
+    // 旗標載入完成前不畫表單（避免畫面在兩種流程間閃動），要等它出現。
+    await screen.findByLabelText('目前密碼')
 
     fireEvent.change(screen.getByLabelText('目前密碼'), {
       target: { value: 'old-password' },
@@ -520,6 +522,8 @@ describe('登入後依身分導向（#284 第 1 項）', () => {
     backend.assignedTasks = [ASSIGNED_FIELD_TASK]
     renderApp('/settings')
     await screen.findByRole('heading', { name: '個人設定' })
+    // 旗標載入完成前不畫表單（避免畫面在兩種流程間閃動），要等它出現。
+    await screen.findByLabelText('目前密碼')
 
     fireEvent.change(screen.getByLabelText('目前密碼'), {
       target: { value: 'old-password' },
@@ -593,6 +597,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
 
   async function changePassword() {
     await screen.findByRole('heading', { name: '個人設定' })
+    await screen.findByLabelText('目前密碼')
     fireEvent.change(screen.getByLabelText('目前密碼'), {
       target: { value: 'old-password' },
     })

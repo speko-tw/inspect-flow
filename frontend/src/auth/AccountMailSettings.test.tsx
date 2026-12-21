@@ -116,7 +116,11 @@ describe('登入信箱區塊', () => {
       target: { value: 'bad' },
     })
     fireEvent.click(screen.getByRole('button', { name: '寄出確認信' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('目前密碼錯誤')
+    // UDS-R32：錯誤綁在「目前密碼」欄位（aria-invalid、文字在欄位下）。
+    expect(await screen.findByText(/目前密碼錯誤/)).toBeVisible()
+    const field = screen.getByLabelText(/目前密碼/)
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveFocus()
   })
 
   it('有待確認的新信箱時顯示提示', () => {

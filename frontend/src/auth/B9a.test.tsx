@@ -116,10 +116,10 @@ describe('B9a 登入類呈現與當欄重驗', () => {
     expect(confirmation).toHaveAttribute('aria-required', 'true')
   })
 
-  it('變更密碼只清除相符的確認錯誤，摘要同步且保留輸入', () => {
+  it('變更密碼只清除相符的確認錯誤，摘要同步且保留輸入', async () => {
     backend()
     render(<DataMemoryRouter>{settings()}</DataMemoryRouter>)
-    const current = screen.getByLabelText('目前密碼', { exact: true })
+    const current = await screen.findByLabelText('目前密碼', { exact: true })
     const password = screen.getByLabelText('新密碼', { exact: true })
     const confirm = screen.getByLabelText('再輸入一次新密碼')
     fireEvent.change(current, { target: { value: 'old-password' } })
@@ -141,9 +141,12 @@ describe('B9a 登入類呈現與當欄重驗', () => {
   it('伺服器密碼錯誤修改後保留待驗證提示，不預測後端結果', async () => {
     backend('auth.password_invalid')
     render(<DataMemoryRouter>{settings()}</DataMemoryRouter>)
-    fireEvent.change(screen.getByLabelText('目前密碼', { exact: true }), {
-      target: { value: 'old-password' },
-    })
+    fireEvent.change(
+      await screen.findByLabelText('目前密碼', { exact: true }),
+      {
+        target: { value: 'old-password' },
+      },
+    )
     const password = screen.getByLabelText('新密碼', { exact: true })
     fireEvent.change(password, { target: { value: 'new-password' } })
     fireEvent.change(screen.getByLabelText('再輸入一次新密碼'), {

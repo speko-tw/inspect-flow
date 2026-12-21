@@ -209,6 +209,9 @@ class PublicAuth(BaseModel):
     """
 
     password_reset_enabled: bool
+    # dry-run：郵件只模擬、不會真寄；前端據此在設定頁一進頁就說明，
+    # 不必等使用者操作後才知道（與有無環境標籤無關）。
+    mail_simulated: bool
     mail_delivery_notice: str | None
 
 

@@ -2,50 +2,74 @@
 //
 // dry-run／on 的一般帳號：先輸入目前密碼，系統寄確認連結到已驗證的信
 // 箱；點連結後才設定新密碼並生效。此時畫面不接收新密碼，也不會改動
-// 任何登入狀態。信箱尚未驗證時先引導驗證。
+// 任何登入狀態。信箱尚未驗證時先引導驗證；dry-run 一進頁就說明不會寄信，
+// 並引導找管理員重設臨時密碼。
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button, FormField, FormGroup, Input } from '../components'
 import { Notice } from '../ui/Notice'
-import { useFreshAccount } from './useFreshAccount'
 import {
   mailFlowErrorMessage,
   requestPasswordChange,
   type DeliveryNotice,
 } from './mailFlowApi'
+import { CURRENT_PASSWORD_INCORRECT_MESSAGE } from './mailMessages'
+import { useFreshAccount } from './useFreshAccount'
 
-export default function MailPasswordChange() {
+const PASSWORD_ID = 'mail-password-current'
+
+export default function MailPasswordChange({
+  simulated = false,
+}: {
+  simulated?: boolean
+}) {
   const user = useFreshAccount()
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<DeliveryNotice | null>(null)
-  const [error, setError] = useState('')
+  const [fieldError, setFieldError] = useState('')
+  const [formError, setFormError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const inFlight = useRef(false)
+
+  useEffect(() => {
+    if (attempt && fieldError) document.getElementById(PASSWORD_ID)?.focus()
+    // 只在每次送出後移動焦點，修正輸入時不搶焦點。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (inFlight.current) return
+    setResult(null)
+    setFormError('')
+    if (password === '') {
+      setFieldError('請輸入目前密碼。')
+      setAttempt((count) => count + 1)
+      return
+    }
+    setFieldError('')
     inFlight.current = true
     setBusy(true)
-    setError('')
-    setResult(null)
     try {
       setResult(await requestPasswordChange(password))
       setPassword('')
     } catch (caught) {
-      setError(
-        mailFlowErrorMessage(
-          caught,
-          {
-            'auth.current_password_incorrect':
-              '目前密碼錯誤。請確認目前密碼後再試一次。',
-            'auth.email_unverified':
-              '登入信箱尚未驗證。請先在上方「登入信箱」寄驗證信並完成驗證，再變更密碼。',
-          },
-          '無法寄出確認信，請稍後再試，或聯絡貴公司的系統管理員。',
-        ),
+      const code = (caught as { code?: string } | null)?.code
+      const message = mailFlowErrorMessage(
+        caught,
+        {
+          'auth.current_password_incorrect':
+            CURRENT_PASSWORD_INCORRECT_MESSAGE,
+          'auth.email_unverified':
+            '登入信箱尚未驗證。請先在上方「登入信箱」寄驗證信並完成驗證，再變更密碼。',
+        },
+        '無法寄出確認信，請稍後再試，或聯絡貴公司的系統管理員。',
       )
+      if (code === 'auth.current_password_incorrect') setFieldError(message)
+      else setFormError(message)
+      setAttempt((count) => count + 1)
     } finally {
       setBusy(false)
       inFlight.current = false
@@ -53,17 +77,26 @@ export default function MailPasswordChange() {
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)}>
+    <form noValidate onSubmit={(event) => void submit(event)}>
       <FormGroup
         title="變更密碼"
         description="為了安全，變更密碼要先確認你的信箱：輸入目前密碼後，系統會寄確認連結，點連結才設定新密碼。"
       >
-        {!user.email_verified ? (
+        {simulated ? (
+          <Notice variant="info" autoReveal={false}>
+            此環境不會寄信，密碼不會因為這個操作而變更。需要新密碼請找系統管理員重設臨時密碼。
+          </Notice>
+        ) : !user.email_verified ? (
           <Notice variant="info" autoReveal={false}>
             登入信箱尚未驗證，請先在上方「登入信箱」完成驗證，才能變更密碼。
           </Notice>
         ) : null}
-        <FormField label="目前密碼" required>
+        <FormField
+          label="目前密碼"
+          id={PASSWORD_ID}
+          required
+          error={fieldError || undefined}
+        >
           {(control) => (
             <Input
               {...control}
@@ -72,7 +105,10 @@ export default function MailPasswordChange() {
               autoComplete="current-password"
               value={password}
               disabled={busy}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                if (fieldError && event.target.value !== '') setFieldError('')
+              }}
             />
           )}
         </FormField>
@@ -86,7 +122,7 @@ export default function MailPasswordChange() {
               : `已寄確認連結到 ${user.email}（15 分鐘內有效）。請在這個瀏覽器開啟連結，設定新密碼後才會生效。`}
           </Notice>
         ) : null}
-        {error ? <Notice variant="error">{error}</Notice> : null}
+        {formError ? <Notice variant="error">{formError}</Notice> : null}
       </FormGroup>
     </form>
   )

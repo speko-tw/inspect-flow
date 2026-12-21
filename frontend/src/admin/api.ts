@@ -305,7 +305,8 @@ export function updateUser(
 
 /**
  * ADM-R88：系統管理員在信箱確實登記錯誤時強制更正；新舊信箱都會收到
- * 通知，新信箱需重新驗證，對方所有登入都會失效。
+ * 通知，新信箱需重新驗證，對方所有登入都會失效。後端要求明確的
+ * `confirm: true`，缺少時回 422，所以這裡永遠帶上。
  */
 export function overrideUserEmail(
   id: string,
@@ -313,7 +314,7 @@ export function overrideUserEmail(
 ): Promise<UserDetail> {
   return request(`/users/${encodeURIComponent(id)}/email-overrides`, {
     method: 'POST',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, confirm: true }),
   })
 }
 

@@ -50,6 +50,7 @@ def test_sup_ac28_full_profile_has_exactly_the_whitelisted_keys(
     # SUP-R33：郵件模式 off（預設）時不提供自助入口、沒有不真寄提示。
     assert body["auth"] == {
         "password_reset_enabled": False,
+        "mail_simulated": False,
         "mail_delivery_notice": None,
     }
     assert body["identity"] == {
@@ -97,6 +98,7 @@ def test_sup_ac28_generic_mode_is_200_with_empty_data(
         "support": {"contacts": []},
         "auth": {
             "password_reset_enabled": False,
+            "mail_simulated": False,
             "mail_delivery_notice": None,
         },
     }
@@ -220,6 +222,7 @@ def test_sup_r33_auth_flags_follow_mail_mode(
 
     assert body["auth"] == {
         "password_reset_enabled": enabled,
+        "mail_simulated": mode == "dry-run",
         "mail_delivery_notice": notice_with_label,
     }
     assert "smtp" not in client.get(PATH).text.lower()
@@ -227,3 +230,5 @@ def test_sup_r33_auth_flags_follow_mail_mode(
     generic = client_for(monkeypatch, None).get(PATH).json()
     assert generic["auth"]["mail_delivery_notice"] is None
     assert generic["auth"]["password_reset_enabled"] is enabled
+    # 沒有環境標籤時仍要讓前端知道是模擬，設定頁才能一進頁就說明。
+    assert generic["auth"]["mail_simulated"] is (mode == "dry-run")

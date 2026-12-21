@@ -16,6 +16,9 @@ function stub(response: Response) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      // 確認信箱頁會重抓 /auth/me 顯示待確認信箱，不計入被測端點。
+      if (String(input).endsWith('/auth/me'))
+        return new Response(null, { status: 401 })
       calls.push({
         url: String(input),
         body: init?.body ? JSON.parse(String(init.body)) : undefined,

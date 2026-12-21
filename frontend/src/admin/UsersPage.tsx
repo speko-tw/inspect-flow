@@ -623,6 +623,21 @@ export default function UsersPage({
     }
   }
 
+  /**
+   * ADM-R88：強制更正 Email。不走 `act`：失敗要讓面板自己顯示錯誤並保留
+   * 輸入，成功也不關閉編輯表單，所以錯誤原樣往上拋。
+   */
+  async function overrideEmail(userId: string, email: string) {
+    setBusyUser(userId)
+    try {
+      const updated = await overrideUserEmail(userId, email)
+      setDetailUser((current) => (current?.id === userId ? updated : current))
+      await reload()
+    } finally {
+      setBusyUser(null)
+    }
+  }
+
   async function resetTemporaryPassword(user: User) {
     if (busyUser !== null || user.id === currentUser.id) return
     setPasswordResetError(null)
@@ -1171,6 +1186,7 @@ export default function UsersPage({
                   )}
                   {editingUser === detail.id && (
                     <UserDetailsForm
+                      key={`${detail.id}:${detail.email ?? ''}`}
                       busy={busyUser !== null}
                       error={rowError(detail.id, 'details')}
                       errorFocusRequest={saveError?.request}
@@ -1187,17 +1203,18 @@ export default function UsersPage({
                           updateUser(detail.id, fields),
                         )
                       }
-                      onOverrideEmail={
-                        currentUser.is_admin && detail.id !== currentUser.id
-                          ? (email) =>
-                              act(detail.id, 'details', () =>
-                                overrideUserEmail(detail.id, email),
-                              )
-                          : undefined
-                      }
                       user={detail}
                     />
                   )}
+                  {editingUser === detail.id &&
+                    currentUser.is_admin &&
+                    detail.id !== currentUser.id && (
+                      <EmailOverridePanel
+                        busy={busyUser !== null}
+                        onOverride={(email) => overrideEmail(detail.id, email)}
+                        user={detail}
+                      />
+                    )}
                   {editingCompany === detail.id && (
                     <>
                       {companyListError && (
@@ -1994,7 +2011,6 @@ function UserDetailsForm({
   errorFocusRequest,
   onCancel,
   onSave,
-  onOverrideEmail,
   onDirtyChange,
 }: {
   user: User
@@ -2004,8 +2020,6 @@ function UserDetailsForm({
   errorFocusRequest: number | undefined
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
-  /** 只有系統管理員修改他人時才有（ADM-R88）。 */
-  onOverrideEmail?: (email: string) => Promise<void>
   onSave: (fields: {
     username: string
     email: string
@@ -2168,13 +2182,7 @@ function UserDetailsForm({
           若系統已啟用郵件，修改 Email
           會寄確認信給本人，新信箱確認後才生效；確認前仍用舊信箱。
         </p>
-        {onOverrideEmail ? (
-          <EmailOverridePanel
-            busy={busy}
-            onOverride={onOverrideEmail}
-            user={user}
-          />
-        ) : user.pending_email ? (
+        {user.pending_email ? (
           <p>待本人確認的新信箱：{user.pending_email}</p>
         ) : null}
         <FormField

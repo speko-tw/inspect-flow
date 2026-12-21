@@ -10,7 +10,8 @@ import ForgotPasswordPage, {
   RESET_QUEUED_MESSAGE,
   RESET_SIMULATED_MESSAGE,
 } from './ForgotPasswordPage'
-import ResetPasswordPage, { INVALID_LINK_MESSAGE } from './ResetPasswordPage'
+import ResetPasswordPage from './ResetPasswordPage'
+import { INVALID_RESET_LINK_MESSAGE } from './mailMessages'
 import VerifyEmailPage from './VerifyEmailPage'
 import { discardHeldToken } from './mailToken'
 import {
@@ -193,7 +194,7 @@ describe('重設密碼頁', () => {
   it('缺 token 或後端判定失效：都只顯示同一句失效訊息', async () => {
     stubSupportBackend()
     renderRoutes('/reset-password')
-    expect(screen.getByText(INVALID_LINK_MESSAGE)).toBeInTheDocument()
+    expect(screen.getByText(INVALID_RESET_LINK_MESSAGE)).toBeInTheDocument()
   })
 
   it('失效／過期／已使用的 token 回同一句，並不再保留 token', async () => {
@@ -207,7 +208,9 @@ describe('重設密碼頁', () => {
     window.history.replaceState(null, '', '/reset-password#token=gone')
     renderRoutes('/reset-password#token=gone')
     fill('a-long-new-password', 'a-long-new-password')
-    expect(await screen.findByText(INVALID_LINK_MESSAGE)).toBeInTheDocument()
+    expect(
+      await screen.findByText(INVALID_RESET_LINK_MESSAGE),
+    ).toBeInTheDocument()
   })
 })
 

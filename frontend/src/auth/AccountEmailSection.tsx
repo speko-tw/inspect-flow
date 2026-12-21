@@ -2,19 +2,21 @@
 //
 // 顯示目前信箱與驗證狀態、一鍵寄驗證信，以及變更信箱的入口：輸入新信箱
 // 與目前密碼後，系統寄確認連結到新信箱、寄通知到舊信箱；確認前登入與
-// 重設仍用舊信箱。dry-run 時只顯示「此環境不會寄出實際郵件」，不說已寄出。
+// 重設仍用舊信箱。dry-run 一進頁就說明「此環境不會寄出實際郵件」，操作
+// 結果也只顯示模擬，不說已寄出。
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Button, FormField, FormGroup, Input } from '../components'
 import { Notice } from '../ui/Notice'
-import { useFreshAccount } from './useFreshAccount'
 import {
   mailFlowErrorMessage,
   requestEmailChange,
   requestEmailVerification,
   type DeliveryNotice,
 } from './mailFlowApi'
+import { CURRENT_PASSWORD_INCORRECT_MESSAGE } from './mailMessages'
+import { useFreshAccount } from './useFreshAccount'
 
 /** 依伺服器回應決定措辭：模擬時絕不說已寄出。 */
 export function deliveryText(
@@ -25,16 +27,37 @@ export function deliveryText(
   return notice.delivery === 'simulated' ? simulated : sent
 }
 
-export default function AccountEmailSection() {
+const EMAIL_ID = 'account-email-new'
+const PASSWORD_ID = 'account-email-password'
+
+export default function AccountEmailSection({
+  simulated = false,
+}: {
+  /** 公開 profile 的 dry-run 旗標：一進頁就說明，不等操作後才知道。 */
+  simulated?: boolean
+}) {
   const user = useFreshAccount()
   const [verifyMessage, setVerifyMessage] = useState('')
   const [verifyFailed, setVerifyFailed] = useState(false)
   const [newEmail, setNewEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [errors, setErrors] = useState<{
+    email?: string
+    password?: string
+    form?: string
+  }>({})
+  const [attempt, setAttempt] = useState(0)
   const [changeMessage, setChangeMessage] = useState('')
-  const [changeFailed, setChangeFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
+
+  useEffect(() => {
+    if (!attempt) return
+    const id = errors.email ? EMAIL_ID : errors.password ? PASSWORD_ID : null
+    if (id) document.getElementById(id)?.focus()
+    // 只在每次送出後移動焦點，修正輸入時不搶焦點。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt])
 
   async function guarded(action: () => Promise<void>) {
     if (inFlight.current) return
@@ -72,7 +95,15 @@ export default function AccountEmailSection() {
   async function submitChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setChangeMessage('')
-    setChangeFailed(false)
+    const next: typeof errors = {}
+    if (newEmail.trim() === '') next.email = '請輸入新信箱。'
+    if (password === '') next.password = '請輸入目前密碼。'
+    if (next.email || next.password) {
+      setErrors(next)
+      setAttempt((count) => count + 1)
+      return
+    }
+    setErrors({})
     await guarded(async () => {
       try {
         const notice = await requestEmailChange(password, newEmail.trim())
@@ -86,18 +117,25 @@ export default function AccountEmailSection() {
           ),
         )
       } catch (error) {
-        setChangeFailed(true)
-        setChangeMessage(
-          mailFlowErrorMessage(
-            error,
-            {
-              'auth.current_password_incorrect':
-                '目前密碼錯誤。請確認後再試一次。',
-              'mail.address_invalid': '請輸入有效的 Email。',
-            },
-            '無法送出變更申請，請確認新信箱與目前密碼後再試。',
-          ),
+        const message = mailFlowErrorMessage(
+          error,
+          {
+            'auth.current_password_incorrect':
+              CURRENT_PASSWORD_INCORRECT_MESSAGE,
+            'mail.address_invalid': '請輸入有效的 Email。',
+          },
+          '無法送出變更申請，請確認新信箱與目前密碼後再試。',
         )
+        const code = (error as { code?: string } | null)?.code
+        // UDS-R32：能對應到欄位的錯誤綁在欄位上，其餘顯示在表單。
+        setErrors(
+          code === 'auth.current_password_incorrect'
+            ? { password: message }
+            : code === 'mail.address_invalid'
+              ? { email: message }
+              : { form: message },
+        )
+        setAttempt((count) => count + 1)
       }
     })
   }
@@ -108,6 +146,12 @@ export default function AccountEmailSection() {
         title="登入信箱"
         description="登入、重設密碼與安全通知都會用這個信箱。"
       >
+        {simulated ? (
+          <Notice variant="info" autoReveal={false}>
+            此環境不會寄出實際郵件：下面的操作只會記錄模擬結果，不會收到信，
+            信箱也不會真的變更。需要處理請找系統管理員。
+          </Notice>
+        ) : null}
         <p id="account-email-title">
           目前信箱：<strong>{user.email}</strong>（
           {user.email_verified ? '已驗證' : '尚未驗證'}）
@@ -134,12 +178,17 @@ export default function AccountEmailSection() {
           </Notice>
         ) : null}
       </FormGroup>
-      <form onSubmit={(event) => void submitChange(event)}>
+      <form noValidate onSubmit={(event) => void submitChange(event)}>
         <FormGroup
           title="變更登入信箱"
           description="新信箱要點連結確認後才會生效。"
         >
-          <FormField label="新信箱" required>
+          <FormField
+            label="新信箱"
+            id={EMAIL_ID}
+            required
+            error={errors.email}
+          >
             {(control) => (
               <Input
                 {...control}
@@ -149,11 +198,21 @@ export default function AccountEmailSection() {
                 autoComplete="email"
                 value={newEmail}
                 disabled={busy}
-                onChange={(event) => setNewEmail(event.target.value)}
+                onChange={(event) => {
+                  setNewEmail(event.target.value)
+                  if (errors.email && event.target.value.trim() !== '') {
+                    setErrors((current) => ({ ...current, email: undefined }))
+                  }
+                }}
               />
             )}
           </FormField>
-          <FormField label="目前密碼" required>
+          <FormField
+            label="目前密碼"
+            id={PASSWORD_ID}
+            required
+            error={errors.password}
+          >
             {(control) => (
               <Input
                 {...control}
@@ -162,17 +221,24 @@ export default function AccountEmailSection() {
                 autoComplete="current-password"
                 value={password}
                 disabled={busy}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  if (errors.password && event.target.value !== '') {
+                    setErrors((current) => ({
+                      ...current,
+                      password: undefined,
+                    }))
+                  }
+                }}
               />
             )}
           </FormField>
           <Button type="submit" loading={busy}>
             寄出確認信
           </Button>
+          {errors.form ? <Notice variant="error">{errors.form}</Notice> : null}
           {changeMessage ? (
-            <Notice variant={changeFailed ? 'error' : 'info'}>
-              {changeMessage}
-            </Notice>
+            <Notice variant="info">{changeMessage}</Notice>
           ) : null}
         </FormGroup>
       </form>

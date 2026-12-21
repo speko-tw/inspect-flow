@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
 from app.auth.access import PUBLIC, require_login_access
+from app.auth.account_mail import is_ordinary_local
 from app.auth.current_password import (
     clear_after_check,
     verify_current_password,
@@ -108,6 +109,9 @@ class CurrentUserResponse(BaseModel):
     # DOM-R96：驗證狀態與待確認信箱只給本人看，畫面據此提示驗證。
     email_verified: bool
     pending_email: str | None
+    # AUT-R61、AUT-R64：登入後是否提示驗證信箱。只在郵件啟用、一般本地帳號、
+    # 有信箱且未驗證、且不在臨時密碼狀態時為真；內建 admin 不提示。
+    email_verification_prompt: bool
     appearance: Literal["system", "light", "dark"]
 
 
@@ -159,6 +163,7 @@ class MeResponse(CurrentUserResponse):
 
 
 def _current_user_response(db: Session, user: User) -> CurrentUserResponse:
+    must_change = has_effective_temporary_password_flag(db, user)
     return CurrentUserResponse(
         id=user.id,
         username=user.username,
@@ -170,9 +175,16 @@ def _current_user_response(db: Session, user: User) -> CurrentUserResponse:
         appearance=AppearancePreference.model_validate(
             {"appearance": user.appearance}
         ).appearance,
-        must_change_password=has_effective_temporary_password_flag(db, user),
+        must_change_password=must_change,
         email_verified=user.email_verified_at is not None,
         pending_email=user.pending_email,
+        email_verification_prompt=(
+            get_mail_settings().mode != "off"
+            and is_ordinary_local(user)
+            and bool(user.email)
+            and user.email_verified_at is None
+            and not must_change
+        ),
     )
 
 
