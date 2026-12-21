@@ -40,6 +40,17 @@ export function resetPassword(
   return post('/password-resets', { token, new_password: newPassword })
 }
 
+/**
+ * 接受邀請（AUT-R62）：本人用信中連結的 token 設定自己的密碼；成功
+ * 後帳號啟用、email 同時驗證，但不會自動登入。
+ */
+export function acceptInvitation(
+  token: string,
+  password: string,
+): Promise<void> {
+  return post('/invitation-acceptances', { token, password })
+}
+
 /** 本人一鍵寄驗證信（AUT-R61）。 */
 export function requestEmailVerification(): Promise<DeliveryNotice> {
   return post<DeliveryNotice>('/email-verification-requests', undefined, true)

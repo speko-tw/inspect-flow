@@ -47,7 +47,8 @@ function decodePersonId(segment: string): string {
 type CreationResult = {
   id: string
   username: string
-  temporary_password: string
+  /** 郵件啟用時走邀請，沒有臨時密碼（AUT-R46）。 */
+  temporary_password: string | null
   name_zh: string | null
 }
 
@@ -137,8 +138,9 @@ function PeopleRoute({
   const [companyOptionsForbidden, setCompanyOptionsForbidden] = useState(false)
   const denyCreate = useCallback(() => setCompanyOptionsForbidden(true), [])
   const pageGuard = useUnsavedNavigationGuard(
-    createFormDirty || userFormsDirty || Boolean(created),
-    created
+    // 邀請模式沒有要抄的密碼，不需要離頁提醒（ADM-R15）。
+    createFormDirty || userFormsDirty || Boolean(created?.temporary_password),
+    created?.temporary_password
       ? '臨時密碼抄下了嗎？離開後就無法再查看。'
       : '有尚未儲存的變更。確定要離開嗎？',
   )
@@ -249,7 +251,7 @@ function PeopleRoute({
       aria-labelledby={personId ? 'person-basic-heading' : 'people-heading'}
       className="admin-page"
     >
-      {created && pageGuard.pending ? (
+      {created?.temporary_password && pageGuard.pending ? (
         <ConfirmBox
           cancelLabel="留在此頁"
           confirmLabel="離開此頁"
@@ -301,13 +303,22 @@ function PeopleRoute({
             <h2>已新增人員：{created.name_zh || created.username}</h2>
           </Notice>
           <p>帳號：{created.username}</p>
-          <div className="notice notice-warning" role="status">
-            請複製這組密碼交給{created.name_zh || created.username}。
-            {/* 吃掉 JSX 換行空白，避免全形句號後多出半形空白。 */}
-            {''}
-            對方第一次登入時必須改成自己的密碼。這組密碼只顯示這一次，離開這頁後就無法再查看。
-          </div>
-          <TemporaryPassword password={created.temporary_password} />
+          {created.temporary_password ? (
+            <>
+              <div className="notice notice-warning" role="status">
+                請複製這組密碼交給{created.name_zh || created.username}。
+                {/* 吃掉 JSX 換行空白，避免全形句號後多出半形空白。 */}
+                {''}
+                對方第一次登入時必須改成自己的密碼。這組密碼只顯示這一次，離開這頁後就無法再查看。
+              </div>
+              <TemporaryPassword password={created.temporary_password} />
+            </>
+          ) : (
+            <Notice variant="info" autoReveal={false}>
+              已排入寄送邀請信給{created.name_zh || created.username}
+              。本人點信中連結自己設定密碼後即可登入；你看不到密碼或連結。收不到信時，可到人員頁重寄邀請，或改用臨時密碼。
+            </Notice>
+          )}
           <PeopleCreatedCompletion
             created={created}
             onJoined={() =>
@@ -363,7 +374,7 @@ function PeopleRoute({
       {createFormOpen && (
         <>
           <Notice>
-            新人尚未取得專案內容權限。完成新增後會顯示一次性臨時密碼；新人需加入專案才能查看專案內容。
+            新人尚未取得專案內容權限，需加入專案才能查看專案內容。郵件啟用時，完成新增後系統會寄邀請信給本人；郵件未啟用時，會顯示一次性臨時密碼。
           </Notice>
           <PeopleCreateForm
             onCancel={() => navigate(listPath, { replace: true })}

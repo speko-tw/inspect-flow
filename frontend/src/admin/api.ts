@@ -11,6 +11,17 @@ import { ManagementApiError } from '../shared/managementApiError'
 
 export { ManagementApiError } from '../shared/managementApiError'
 
+/**
+ * AUT-R62、ADM-R88：待接受邀請的狀態；只有狀態、時間與安全的失敗類別，
+ * 不含連結或密碼。
+ */
+export interface InvitationInfo {
+  state: 'queued' | 'sent' | 'dry_run' | 'failed' | 'expired' | 'revoked'
+  last_sent_at?: string | null
+  expires_at?: string | null
+  failure_category?: string | null
+}
+
 export interface User {
   id: string
   username: string
@@ -19,6 +30,9 @@ export interface User {
   email_verified_at?: string | null
   /** AUT-R60：等本人確認的新信箱。 */
   pending_email?: string | null
+  /** DOM-R97：待接受邀請者尚未設定密碼、不能登入。 */
+  account_activation?: 'pending_invitation' | 'ready'
+  invitation?: InvitationInfo | null
   name_zh: string | null
   name_en: string | null
   company_id: string | null
@@ -229,7 +243,8 @@ export type UserInput = {
 }
 
 export interface CreatedUser extends User {
-  temporary_password: string
+  /** 郵件啟用時走邀請，這裡為 null（AUT-R46）。 */
+  temporary_password: string | null
 }
 
 export interface TemporaryPasswordReset {
@@ -397,6 +412,29 @@ export function resetUserTemporaryPassword(
   return request(`/users/${id}/temporary-password`, { method: 'POST' })
 }
 
+/** AUT-R62：寄送或重寄邀請；舊連結立即失效，回應不含連結。 */
+export function sendInvitation(id: string): Promise<UserDetail> {
+  return request(`/users/${encodeURIComponent(id)}/invitations`, {
+    method: 'POST',
+  })
+}
+
+/** AUT-R62：撤銷邀請；帳號維持待接受。 */
+export function revokeInvitation(id: string): Promise<void> {
+  return request(`/users/${encodeURIComponent(id)}/invitations`, {
+    method: 'DELETE',
+  })
+}
+
+/** AUT-R46：邀請寄不到時改用臨時密碼，只回傳一次。 */
+export function switchInvitationToTemporaryPassword(
+  id: string,
+): Promise<TemporaryPasswordReset> {
+  return request(`/users/${encodeURIComponent(id)}/invitation-fallback`, {
+    method: 'POST',
+  })
+}
+
 export function getDeactivationCheck(id: string): Promise<DeactivationCheck> {
   return request(`/users/${id}/deactivation-check`)
 }
@@ -511,6 +549,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   'project.role_not_assignable': '所選角色已無法指派，請重新載入角色清單。',
   'project.company_role_reason_required': '改本公司角色必須填寫變更原因。',
   'auth.password_invalid': '密碼長度不符合要求。',
+  'user.invitation_not_pending':
+    '這個帳號已不是待接受邀請的狀態，請重新載入後再試。',
+  'mail.rate_limited': '寄信次數過多，請稍後再試。',
+  'mail.disabled': '郵件功能尚未啟用，請改用臨時密碼。',
 }
 
 export function managementErrorMessage(error: unknown): string {

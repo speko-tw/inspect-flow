@@ -7,6 +7,7 @@ import {
   useNavigationType,
 } from 'react-router'
 
+import AcceptInvitationPage from './auth/AcceptInvitationPage'
 import ConfirmEmailChangePage from './auth/ConfirmEmailChangePage'
 import ConfirmPasswordChangePage from './auth/ConfirmPasswordChangePage'
 import ForgotPasswordPage from './auth/ForgotPasswordPage'
@@ -189,6 +190,10 @@ export default function App() {
             <Route
               path={ROUTES.verifyEmail.path}
               element={<VerifyEmailPage />}
+            />
+            <Route
+              path={ROUTES.acceptInvitation.path}
+              element={<AcceptInvitationPage />}
             />
             <Route
               path={ROUTES.confirmEmailChange.path}

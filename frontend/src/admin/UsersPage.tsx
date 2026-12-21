@@ -45,8 +45,11 @@ import {
   request,
   reactivateUser,
   resetUserTemporaryPassword,
+  revokeInvitation,
+  sendInvitation,
   setUserActive,
   setUsersActiveStatus,
+  switchInvitationToTemporaryPassword,
   overrideUserEmail,
   updateUser,
   type Company,
@@ -58,6 +61,7 @@ import {
   type UserDetail,
 } from './api'
 import { EmailOverridePanel } from './EmailOverridePanel'
+import { InvitationPanel, invitationBadge } from './InvitationPanel'
 import { getUserDeleteImpact, type UserDeleteImpact } from './lifecycleApi'
 import { deletionNotice } from './deletionNotice'
 import { mapWithConcurrency } from './mapWithConcurrency'
@@ -297,6 +301,10 @@ export default function UsersPage({
     promise: Promise<UserDetail>
   } | null>(null)
   const [passwordResetError, setPasswordResetError] = useState<{
+    userId: string
+    message: string
+  } | null>(null)
+  const [invitationError, setInvitationError] = useState<{
     userId: string
     message: string
   } | null>(null)
@@ -637,6 +645,31 @@ export default function UsersPage({
       )
     } catch (caught) {
       setPasswordResetError({
+        userId: user.id,
+        message: managementErrorMessage(caught),
+      })
+    } finally {
+      setBusyUser(null)
+    }
+  }
+
+  /**
+   * AUT-R62：邀請的重寄、撤銷與後備都在這裡走同一條路：成功後重讀
+   * 帳號詳情，讓狀態與清單一致；失敗就地顯示、不關閉頁面。
+   */
+  async function runInvitation(user: User, operation: () => Promise<unknown>) {
+    if (busyUser !== null) return
+    setInvitationError(null)
+    setBusyUser(user.id)
+    try {
+      await operation()
+      const fresh = await request<UserDetail>(
+        `/users/${encodeURIComponent(user.id)}`,
+      )
+      setDetailUser((current) => (current?.id === user.id ? fresh : current))
+      await reload()
+    } catch (caught) {
+      setInvitationError({
         userId: user.id,
         message: managementErrorMessage(caught),
       })
@@ -1016,7 +1049,10 @@ export default function UsersPage({
                       </div>
                       <div>
                         <dt>狀態</dt>
-                        <dd>{detail.is_active ? '啟用中' : '已停用'}</dd>
+                        <dd>
+                          {detail.is_active ? '啟用中' : '已停用'}
+                          {invitationBadge(detail)}
+                        </dd>
                       </div>
                       <div>
                         <dt>公司</dt>
@@ -1036,6 +1072,39 @@ export default function UsersPage({
                       </div>
                     </dl>
                   </section>
+                  {canManagePeople(currentUser) && (
+                    <InvitationPanel
+                      busy={busyUser !== null}
+                      error={
+                        invitationError?.userId === detail.id
+                          ? invitationError.message
+                          : null
+                      }
+                      onFallback={() =>
+                        runInvitation(detail, async () => {
+                          const result =
+                            await switchInvitationToTemporaryPassword(
+                              detail.id,
+                            )
+                          onTemporaryPassword(
+                            detail.username,
+                            result.temporary_password,
+                            'reset',
+                            detail.name_zh || detail.username,
+                          )
+                        })
+                      }
+                      onRevoke={() =>
+                        runInvitation(detail, () =>
+                          revokeInvitation(detail.id),
+                        )
+                      }
+                      onSend={() =>
+                        runInvitation(detail, () => sendInvitation(detail.id))
+                      }
+                      user={detail}
+                    />
+                  )}
                   <PersonGovernanceDetails
                     key={detail.id}
                     onDirtyChange={(dirty) =>
@@ -1526,9 +1595,12 @@ export default function UsersPage({
                             {user.deleted_at ? (
                               <Badge>已刪除</Badge>
                             ) : (
-                              <StatusBadge
-                                status={activeStatus(user.is_active)}
-                              />
+                              <>
+                                <StatusBadge
+                                  status={activeStatus(user.is_active)}
+                                />
+                                {invitationBadge(user)}
+                              </>
                             )}
                           </td>
                           {canManagePeople(currentUser) && (
