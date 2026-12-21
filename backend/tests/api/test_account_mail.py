@@ -26,6 +26,10 @@ from app.models import (
     UserPassword,
 )
 from tests.auth.conftest import DEFAULT_TEST_PASSWORD, make_local_user
+from tests.db.conftest import (
+    create_root_user_with_company,
+    make_system_admin,
+)
 
 NEW_PASSWORD = "Demo-New-Pass1"
 BASE = "/api/v1/auth"
@@ -680,6 +684,9 @@ class TestEmailChange:
     def test_password_failures_share_the_login_lockout(
         self, db_session, make_client, mail_on
     ):
+        # 鎖定會寫稽核事件，需要內建系統帳號存在（DOM-R11）。
+        make_system_admin(create_root_user_with_company(db_session, "SYS08"))
+        db_session.commit()
         user = verified_user(db_session, "E08")
         client = login_client(db_session, make_client, user)
         for _ in range(10):
