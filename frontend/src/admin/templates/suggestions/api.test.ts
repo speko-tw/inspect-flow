@@ -178,3 +178,25 @@ describe('範本建議 API 契約（TPL-R29～R36）', () => {
     }
   })
 })
+
+it('建議狀態寫入成功才通知頁籤重讀數量，失敗不發成功事件', async () => {
+  const changed = vi.fn()
+  window.addEventListener('template-suggestions-changed', changed)
+  try {
+    stub(Response.json({ id: 's1' }))
+    await withdrawSuggestion('s1', EXPECTED)
+    expect(changed).toHaveBeenCalledTimes(1)
+    stub(
+      Response.json(
+        { error: { code: 'permission.denied' } },
+        {
+          status: 403,
+        },
+      ),
+    )
+    await expect(withdrawSuggestion('s1', EXPECTED)).rejects.toThrow()
+    expect(changed).toHaveBeenCalledTimes(1)
+  } finally {
+    window.removeEventListener('template-suggestions-changed', changed)
+  }
+})

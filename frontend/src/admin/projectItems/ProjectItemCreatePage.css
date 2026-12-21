@@ -63,3 +63,10 @@
     flex-direction: column;
   }
 }
+
+/* IP-R35：表格使用專案內容寬度，避免全域 40rem 表單限制導致橫向捲動。 */
+.project-item-create__body > form {
+  max-width: none;
+  width: 100%;
+  min-width: 0;
+}

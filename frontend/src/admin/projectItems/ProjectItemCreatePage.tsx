@@ -30,6 +30,7 @@ import {
 import { ManagementApiError } from '../api'
 import {
   filledPointRows,
+  MAX_INSPECTION_POINTS,
   rowToPoint,
   validatePointRows,
   type PointCell,
@@ -56,7 +57,6 @@ type FocusTarget = {
   rowId?: string
   field?: PointCell
   title?: boolean
-  addRow?: boolean
 }
 const TITLE_ERROR_ID = 'project-item-title-error'
 const timeFormat = new Intl.DateTimeFormat('zh-TW', {
@@ -96,6 +96,11 @@ function clearEditedErrors(
   for (const row of next) {
     const old = before.get(row.id)
     if (!old || old === row) continue
+    // IP-R35：全空列不參與送出；立即清本地錯誤，避免失焦時尾端動作跳位。
+    if (filledPointRows([row]).length === 0) {
+      FIELD_NAMES.forEach((name) => delete result[`${row.id}:${name}`])
+      continue
+    }
     const edited = new Set(
       FIELD_NAMES.filter((name) => old[name] !== row[name]),
     )
@@ -340,8 +345,6 @@ function ProjectItemCreateEditor({
     focusTarget.current = null
     if (target.title) {
       titleRef.current?.focus()
-    } else if (target.addRow) {
-      document.querySelector<HTMLElement>('[data-point-add-row]')?.focus()
     } else if (target.rowId && target.field) {
       const { rowId, field } = target
       document
@@ -372,7 +375,9 @@ function ProjectItemCreateEditor({
     if (!restoreDraft) return
     const lastRow = restoreDraft.rows.at(-1)
     const restored =
-      lastRow && filledPointRows([lastRow]).length > 0
+      lastRow &&
+      filledPointRows([lastRow]).length > 0 &&
+      filledPointRows(restoreDraft.rows).length < MAX_INSPECTION_POINTS
         ? [...restoreDraft.rows, createBlankPointRow()]
         : restoreDraft.rows
     setDraft({ ...restoreDraft, rows: restored })
@@ -406,15 +411,25 @@ function ProjectItemCreateEditor({
     if (edited.length) {
       setStaleKeys((current) => new Set([...current, ...edited]))
     }
-    setError('')
+    // 補空白尾列只是檢視同步；只有資料編輯才清除頁面送出錯誤。
+    if (
+      edited.length ||
+      filledPointRows(previous).some((row) => !live.has(row.id)) ||
+      rows.some(
+        (row) =>
+          !previous.some((old) => old.id === row.id) &&
+          filledPointRows([row]).length > 0,
+      )
+    ) {
+      setError('')
+    }
   }, [])
 
   const validateRow = useCallback((row: PointRow) => {
-    const rows = rowsRef.current
     const ownKeys = (key: string) => key.startsWith(`${row.id}:`)
-    const untouchedTail =
-      rows.at(-1)?.id === row.id && filledPointRows([row]).length === 0
-    const rowErrors = untouchedTail ? {} : validatePointRows([row])
+    // IP-R35：空白卡片不算項次；離開空卡不應產生全表的零項次錯誤。
+    const emptyRow = filledPointRows([row]).length === 0
+    const rowErrors = emptyRow ? {} : validatePointRows([row])
     setBlurErrors((current) => ({
       ...Object.fromEntries(
         Object.entries(current).filter(([key]) => !ownKeys(key)),
@@ -438,19 +453,11 @@ function ProjectItemCreateEditor({
     if (!titleOk) {
       requestFocus({ title: true })
     } else if (first === 'item:rows') {
-      const stripMode =
-        document
-          .querySelector('.point-grid')
-          ?.getAttribute('data-point-mode') === 'strip'
-      if (stripMode) {
-        requestFocus({ addRow: true })
-      } else {
-        const row =
-          draft.rows.find(
-            (candidate) => filledPointRows([candidate]).length === 0,
-          ) ?? draft.rows[0]
-        if (row) requestFocus({ rowId: row.id, field: 'title' })
-      }
+      const row =
+        draft.rows.find(
+          (candidate) => filledPointRows([candidate]).length === 0,
+        ) ?? draft.rows[0]
+      if (row) requestFocus({ rowId: row.id, field: 'title' })
     } else if (first) {
       const [rowId, field] = first.split(':') as [string, PointCell]
       requestFocus({ rowId, field })

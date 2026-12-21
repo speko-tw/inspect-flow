@@ -395,6 +395,37 @@ async function chooseSystem(itemTitle = '管線查核') {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('專案範本套用與存為範本（#429）', () => {
+  it('範本管理者兼工程師以本人成員專案載入套用頁', async () => {
+    const calls = mockApi()
+    renderPage({
+      ...USER,
+      project_roles: ['engineer'],
+      has_project_access: true,
+      can_manage_template_library: true,
+      management_rights: {
+        people: false,
+        all_projects: false,
+        templates: true,
+      },
+    })
+    expect(
+      await screen.findByText('試用 A 試用專案 A', {
+        selector: '.tpl-crumb',
+      }),
+    ).toBeVisible()
+    await chooseSystem()
+    expect(screen.getByRole('button', { name: '套用至專案' })).toBeEnabled()
+    expect(calls).toHaveBeenCalledWith(
+      '/api/v1/me/projects',
+      expect.anything(),
+    )
+    expect(
+      calls.mock.calls.some(([url]) =>
+        String(url).startsWith('/api/v1/projects?'),
+      ),
+    ).toBe(false)
+  })
+
   it('標題層級預設為 h2，避免與專案頁框的 h1 重複（F-O08）', async () => {
     mockApi({ canSave: true })
     renderPage({ ...USER, has_template_access: true }, [])
@@ -752,9 +783,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     renderPage(USER, ['project_inspection_item.edit'], false, false, false)
     await chooseSystem()
 
-    expect(
-      screen.getByText('需要範本可使用與查核可使用權限，才能套用範本。'),
-    ).toBeVisible()
+    expect(screen.getByText('套用範本需專案工程師以上角色')).toBeVisible()
     expect(
       screen.queryByRole('button', { name: '套用至專案' }),
     ).not.toBeInTheDocument()
@@ -1351,8 +1380,8 @@ describe('專案範本套用與存為範本（#429）', () => {
         await screen.findByRole('button', { name: '存為範本' }),
       ).toBeInTheDocument()
       expect(await screen.findByText(/試用專案 A/)).toBeInTheDocument()
-      expect(urls(calls)).toContain('/api/v1/projects?limit=100')
-      expect(urls(calls)).not.toContain('/api/v1/me/projects')
+      expect(urls(calls)).not.toContain('/api/v1/projects?limit=100')
+      expect(urls(calls)).toContain('/api/v1/me/projects')
     })
 
     it('Admin（三項存取皆 true）看得到存為範本', async () => {

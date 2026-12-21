@@ -46,13 +46,11 @@ import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
+import { TemplateTabs } from './templates/TemplateTabs'
 
 const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
-const SaveTemplateFromProjectPage = lazy(
-  () => import('./templates/SaveTemplateFromProjectPage'),
-)
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -453,6 +451,7 @@ function AdminPageContent() {
         user={user}
       />
       <main>
+        <TemplateTabs user={user} />
         {typeof notice === 'string' && <Notice>{notice}</Notice>}
         {temporaryPassword &&
         location.pathname === temporaryPassword.path &&
@@ -583,17 +582,6 @@ function AdminPageContent() {
             />
             {PROJECT_ROUTES}
             <Route
-              path={nestedRoutePath(
-                ROUTES.templateSaveFromProject,
-                ROUTES.adminShell,
-              )}
-              element={
-                <AdminRouteSuspense>
-                  <SaveTemplateFromProjectPage />
-                </AdminRouteSuspense>
-              }
-            />
-            <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}
               element={
                 <AdminRouteSuspense>
@@ -654,6 +642,7 @@ function MemberAdminShell({
         user={user}
       />
       <main>
+        <TemplateTabs user={user} />
         {typeof notice === 'string' && <Notice>{notice}</Notice>}
         <Routes>
           <Route path={ROUTES.welcome.path} element={<WelcomePage />} />
@@ -740,19 +729,6 @@ function MemberAdminShell({
             }
           />
           {PROJECT_ROUTES}
-          {canAccessRoute(user, ROUTES.templateSaveFromProject) && (
-            <Route
-              path={nestedRoutePath(
-                ROUTES.templateSaveFromProject,
-                ROUTES.adminShell,
-              )}
-              element={
-                <AdminRouteSuspense>
-                  <SaveTemplateFromProjectPage />
-                </AdminRouteSuspense>
-              }
-            />
-          )}
           {canAccessRoute(user, ROUTES.adminTemplates) && (
             <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}

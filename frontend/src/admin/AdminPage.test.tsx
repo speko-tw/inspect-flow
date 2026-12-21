@@ -117,7 +117,13 @@ function renderAdmin(
   strictMode = false,
   history?: { entries: string[]; index: number },
 ) {
-  const signedInUser = { ...currentUser, is_admin: isAdmin, ...access }
+  const signedInUser = {
+    ...currentUser,
+    // 一般帳號不繼承 Admin fixture 的經理角色；角色矩陣另有完整整合測試。
+    project_roles: isAdmin ? currentUser.project_roles : [],
+    is_admin: isAdmin,
+    ...access,
+  }
   const page = (
     <DataMemoryRouter
       initialEntries={history?.entries ?? [path]}
@@ -2131,10 +2137,15 @@ describe('admin user and company pages', () => {
     )
   })
 
-  it('allows a non-member template manager to browse without workflow summary', async () => {
+  it('範本與跨專案管理者以非成員身分瀏覽時不讀 workflow summary', async () => {
     const fetchMock = managementFetch()
     renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
       can_manage_template_library: true,
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: true,
+      },
     })
 
     expect(
@@ -2221,13 +2232,18 @@ describe('admin user and company pages', () => {
     ).toBe(false)
   })
 
-  it('opens template bypass for a non-member manager', async () => {
+  it('範本與跨專案管理者可開啟非成員範本頁', async () => {
     managementFetch()
     renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
       has_office_access: false,
       has_field_access: false,
       can_inspect_tasks: false,
       can_manage_template_library: true,
+      management_rights: {
+        people: false,
+        all_projects: true,
+        templates: true,
+      },
       can_browse_templates: true,
     })
 
@@ -2319,31 +2335,23 @@ describe('admin user and company pages', () => {
     ).toBe(true)
   })
 
-  it('template.use-only 使用者不能進入範本管理頁', () => {
+  it('範本讀取者可直接進唯讀頁，沒有管理操作或全站入口', async () => {
     const fetchMock = managementFetch()
     renderAdmin('/templates', false, {
       has_template_access: false,
       can_browse_templates: true,
       can_manage_template_library: false,
     })
-
-    expect(screen.getByRole('heading', { name: '無權限' })).toBeInTheDocument()
     expect(
-      screen
-        .getByText('你沒有使用這個頁面的權限', { exact: true })
-        .closest('p[role="status"]'),
-    ).toHaveAttribute('role', 'status')
-    expect(
-      screen
-        .getByText('你沒有使用這個頁面的權限', { exact: true })
-        .closest('p[role="status"]'),
-    ).toHaveTextContent('你沒有使用這個頁面的權限。如需使用，請洽系統管理員。')
+      await screen.findByRole('heading', { name: '查核範本' }),
+    ).toBeVisible()
     expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新增工程類別' })).toBeNull()
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).includes('/api/v1/template-categories'),
       ),
-    ).toBe(false)
+    ).toBe(true)
   })
 
   describe('non-admin navigation (#480)', () => {

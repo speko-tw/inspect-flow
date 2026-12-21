@@ -458,3 +458,5 @@ ADM-AC50 是目前 UI 路由、登入落點及導覽權限的權威驗收；ADM-
 - 範圍變更（負責人指示，#1136）：跨專案任務清單增加獨立唯讀任務名稱，保留地點作標題；不含照片、查核結果或修改能力。
 
 - 範圍變更（負責人裁定，[#1071](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7865674836)，2026-12-19）：重新啟用的專案經理回到已有其他經理的專案時改為專案工程師，確認框逐專案顯示回去後的角色（ADM-R33、ADM-AC84）；與 DOM-R33、DOM-R67 同步。
+
+- 規格澄清（#1082，ADM-R50／ADM-AC50）：`/templates` 由任一專案成員、範本管理權者與 Admin 讀取；全站入口限工程師以上、範本管理權者與 Admin。審核 `/templates/suggestions/*` 仍只限範本管理權與 Admin，本人 `/settings/template-suggestions/*` 保留已登入即可讀取自己歷史的契約。兩種建議頁沿用範本子頁籤往返；舊 `/templates/from-project` 回 404。讀取權與頁籤變更不影響 ADM-R23 的 A1 預設落點。

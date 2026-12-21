@@ -1,0 +1,36 @@
+/* 兩個頁籤在 360px 仍完整呈現；報告樣板待 R5 再加入。 */
+.template-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-end: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.template-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2);
+  border-bottom: 3px solid transparent;
+  color: var(--color-text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.template-tabs a[aria-current='page'] {
+  border-bottom-color: var(--color-selection);
+  background: var(--color-selected-bg);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .template-tabs a:hover {
+    background: var(--color-bg-muted);
+  }
+}
+
+.template-tabs a:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}

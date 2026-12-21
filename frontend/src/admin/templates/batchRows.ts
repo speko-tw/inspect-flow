@@ -406,7 +406,7 @@ export function parseBatchRows(input: string): ParsedBatch {
 export function validatePointRows(rows: PointRow[]): Record<string, string> {
   const result: Record<string, string> = {}
   const filled = filledPointRows(rows)
-  if (!filled.length) result['item:rows'] = '請至少新增一個查核項次'
+  if (!filled.length) result['item:rows'] = '請至少填寫一個項次（名稱與判定）'
   if (filled.length > MAX_INSPECTION_POINTS) {
     result['item:rows'] = '最多可建立 200 個項次'
   }

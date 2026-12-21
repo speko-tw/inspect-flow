@@ -1838,8 +1838,8 @@ a.app-header-tab[aria-current='page'] {
 }
 
 .tpl-readonly {
-  color: var(--danger);
-  font-weight: 700;
+  color: var(--color-text-secondary);
+  font-weight: 500;
 }
 
 .tpl-layout {

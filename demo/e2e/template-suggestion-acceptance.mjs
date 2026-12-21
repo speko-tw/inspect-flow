@@ -311,8 +311,8 @@ async function flowDesktop() {
 
   const pending = await api(wuPage, '/template-suggestions:pending-count')
   await wuPage.goto(`${base}/templates`)
-  await say(wuPage, `待審建議（${pending.data.pending_count}）`)
-  await wuPage.getByRole('link', { name: /待審建議/ }).click()
+  await say(wuPage, `範本建議（待審 ${pending.data.pending_count}）`)
+  await wuPage.getByRole('link', { name: /範本建議（待審 \d+）/ }).click()
   await say(wuPage, first)
   await snap(wuPage, 'desktop-03-review-list')
   const firstId = await suggestionFor(first, ['PENDING'])
