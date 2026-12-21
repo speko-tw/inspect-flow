@@ -48,7 +48,7 @@ ROLE_DEFINITIONS: tuple[RoleDefinition, ...] = (
     RoleDefinition(
         "viewer",
         "專案查閱人員",
-        "看進度、查核計畫、查核項目、成員名冊、範本，以及目前有效的"
+        "看進度、查核計畫、查核項目、成員名冊，以及目前有效的"
         "照片、結果與已核發報告。",
     ),
     RoleDefinition(

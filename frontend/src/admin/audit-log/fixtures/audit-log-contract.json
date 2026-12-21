@@ -108,6 +108,7 @@
     "user.locked",
     "user.management_right_changed",
     "user.password_set",
+    "user.permission_migrated",
     "user.username_changed"
   ]
 }

@@ -258,7 +258,7 @@ def test_review_contains_project_name_and_exact_missing_modules():
     assert item["missing_module_codes"] == ["inspection.use", "project.use"]
 
 
-def test_deleted_is_distinct_from_inactive_and_keeps_known_proposal():
+def test_deleted_is_distinct_from_inactive_and_is_not_auto_mapped():
     p = person(
         active=False,
         deleted_at="2026-01-01T00:00:00+00:00",
@@ -266,13 +266,13 @@ def test_deleted_is_distinct_from_inactive_and_keeps_known_proposal():
     )
     report = preview_person(p, ("p",))
     assert report["status"] == "deleted"
-    assert report["projects"][0]["proposed_role"] == "inspector"
+    # #1083：已退場帳號不自動映射固定角色，改由負責人逐人確認。
+    assert report["projects"][0]["proposed_role"] is None
     assert report["mapping_complete"] is False
     assert {item["reason"] for item in report["review"]} == {"deleted_account"}
-    assert (
-        preview_person(replace(p, deleted_at=None), ("p",))["status"]
-        == "inactive"
-    )
+    inactive = preview_person(replace(p, deleted_at=None), ("p",))
+    assert inactive["status"] == "inactive"
+    assert inactive["projects"][0]["proposed_role"] == "inspector"
 
 
 def test_create_and_delegate_keep_known_role_but_require_confirmation():

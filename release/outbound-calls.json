@@ -1,0 +1,8 @@
+[
+  {
+    "name": "mail.test",
+    "purpose": "Admin 或主機操作者發起測試信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；還原先取消待寄並更換世代"
+  }
+]

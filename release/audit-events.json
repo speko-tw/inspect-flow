@@ -49,6 +49,19 @@
         "after.previous_role"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "user.permission_migrated",
+      "entity_type": "user",
+      "description": "P3 權限切換（permission-apply）對每位實際被轉換的人員寫一筆，操作者為內建 admin；同一次轉換共用 after.conversion_id，after.plan_digest 為轉換計畫的 sha256，after.confirmed_by 為負責人確認者。只記有變動的 management_rights（已授權管理權 key）與 project_roles（{專案識別: 固定角色}，before 為空值）；沒有變動的人不寫。",
+      "fields": [
+        "after.conversion_id",
+        "after.plan_digest",
+        "after.confirmed_by",
+        "after.management_rights",
+        "after.project_roles"
+      ],
+      "conditions": []
     }
   ]
 }

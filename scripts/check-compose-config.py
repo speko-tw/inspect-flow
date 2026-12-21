@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,71 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+MAIL_ENVIRONMENT_NAMES = {
+    "INSPECTFLOW_MAIL_MAX_ATTEMPTS",
+    "INSPECTFLOW_SMTP_TLS_MODE",
+    "INSPECTFLOW_MAIL_GENERATION",
+    "INSPECTFLOW_PUBLIC_BASE_URL",
+    "INSPECTFLOW_MAIL_TEST_INTERVAL_SECONDS",
+    "INSPECTFLOW_SMTP_FROM_ADDRESS",
+    "INSPECTFLOW_SMTP_FROM_NAME",
+    "INSPECTFLOW_SMTP_REPLY_TO",
+    "INSPECTFLOW_SMTP_TIMEOUT_SECONDS",
+    "INSPECTFLOW_MAIL_MAX_AGE_SECONDS",
+    "INSPECTFLOW_SMTP_PORT",
+    "INSPECTFLOW_MAIL_ENVIRONMENT",
+    "INSPECTFLOW_MAIL_RETRY_SECONDS",
+    "INSPECTFLOW_SMTP_USERNAME",
+    "INSPECTFLOW_SMTP_PASSWORD",
+    "INSPECTFLOW_SMTP_HOST",
+    "INSPECTFLOW_SMTP_CA_FILE",
+    "INSPECTFLOW_MAIL_MODE",
+}
+
+
+def check_mail_environment(
+    services: dict[str, Any], *, root: Path = ROOT
+) -> None:
+    """PDP-R39：Compose 必須傳入完整郵件設定，預設不外寄。"""
+    environment = services["app"]["environment"]
+    required = MAIL_ENVIRONMENT_NAMES
+    source = ast.parse(
+        (root / "backend/app/mail/settings.py").read_text(encoding="utf-8")
+    )
+    declared = {
+        "INSPECTFLOW_" + node.args[0].value
+        for node in ast.walk(source)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"env", "_positive"}
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    }
+    require(declared == required, "settings 郵件欄位與檢查目錄不一致")
+    for path in (root / ".env.example", root / "deploy/.env.example"):
+        names = set(
+            re.findall(
+                r"^(INSPECTFLOW_(?:MAIL_\w+|SMTP_\w+|PUBLIC_BASE_URL))=",
+                path.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        )
+        require(names == required, f"{path.name} 郵件欄位與 settings 不一致")
+    actual = {
+        name
+        for name in environment
+        if name.startswith(("INSPECTFLOW_MAIL_", "INSPECTFLOW_SMTP_"))
+        or name == "INSPECTFLOW_PUBLIC_BASE_URL"
+    }
+    require(actual == required, "app 郵件欄位與 settings 不一致")
+    require(environment["INSPECTFLOW_MAIL_MODE"] == "off", "預設必須 off")
+    require(
+        environment["INSPECTFLOW_SMTP_TLS_MODE"] == "starttls-required",
+        "預設 SMTP 必須要求 STARTTLS",
+    )
 
 
 def render_config(
@@ -227,6 +294,8 @@ def main() -> int:
     """檢查預設具名 volume 與選用的主機資料夾 設定。"""
     check_image_tags()
     env = os.environ.copy()
+    for name in MAIL_ENVIRONMENT_NAMES:
+        env.pop(name, None)
     env.update(
         {
             "INSPECTFLOW_IMAGE_TAG": "compose-config-check",
@@ -243,6 +312,19 @@ def main() -> int:
     )
     default = render_config(("compose.yaml",), env)
     services = default["services"]
+    rehearsal = render_config(
+        ("compose.yaml", "deploy/compose.mail-dry-run.yaml"),
+        {
+            **env,
+            "INSPECTFLOW_MAIL_MODE": "on",
+            "INSPECTFLOW_MAIL_ENVIRONMENT": "production",
+        },
+    )["services"]["app"]["environment"]
+    require(
+        rehearsal["INSPECTFLOW_MAIL_MODE"] == "dry-run"
+        and rehearsal["INSPECTFLOW_MAIL_ENVIRONMENT"] == "rehearsal",
+        "演練 override 必須蓋過正式環境的 on／production",
+    )
     require(
         services["app"]["environment"]["INSPECTFLOW_ALLOWED_ORIGINS"] == "",
         "額外允許來源預設必須為空。",
@@ -323,6 +405,15 @@ def main() -> int:
         )
     check_env_example()
     default_config_dir = str(ROOT / "config")
+    check_mail_environment(services)
+    broken_mail = copy.deepcopy(services)
+    broken_mail["app"]["environment"].pop("INSPECTFLOW_SMTP_TLS_MODE")
+    try:
+        check_mail_environment(broken_mail)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("郵件負向探針未攔下缺少 TLS 設定")
     check_config_mount(services, default_config_dir)
     check_config_mount_negative_cases(services, default_config_dir)
     require(

@@ -7,7 +7,7 @@
 必須用後端虛擬環境執行（要匯入 SQLAlchemy 與 Alembic），例如::
 
     cd backend && uv run --locked python \\
-        ../scripts/generate-release-metadata.py --previous-tag v0.7.0
+        ../scripts/generate-release-metadata.py
 
 Compose 差異靠 ``docker compose config`` 正規化，需要 Docker CLI。
 """
@@ -47,6 +47,7 @@ EXPORT_PATHS = (
     "backend/alembic",
     AUDIT_CONTRACT_FILE,
     OVERRIDES_FILE,
+    "release/outbound-calls.json",
 )
 ROW_CHANGE_SQL = re.compile(
     r"\b(?:UPDATE\s+|INSERT\s+INTO\s+|DELETE\s+FROM\s+)"
@@ -54,6 +55,8 @@ ROW_CHANGE_SQL = re.compile(
     r"(?:\s*\.\s*(?:[\"`\[]?[a-z_][a-z0-9_$]*[\"`\]]?))*",
     re.IGNORECASE,
 )
+# 新表預期筆數的三種明寫形式，一次只能用一種。
+ROW_FORMS = ("expected_rows", "expected_rows_from", "expected_rows_check")
 TABLES_SCRIPT = (
     "import json\n"
     "import app.models\n"
@@ -264,8 +267,19 @@ def compare_tables(
     """新增表、移除表，以及可能改變既有表筆數的表。
 
     新表的預期筆數預設 0；migration 會寫入種子資料或回填時，在
-    ``release/overrides.json`` 補上。覆寫指到不存在的新表視為錯誤，
-    避免版本之間留下過期的設定。
+    ``release/overrides.json`` 補上，且必須明寫下列三種形式之一
+    （PDP-R16）：
+
+    - ``expected_rows``：固定整數。
+    - ``expected_rows_from``：升級前的來源表名，意思是「升級後筆數等於
+      升級前該表的筆數」，部署端自行 ``COUNT(*)`` 核對。
+    - ``expected_rows_check: "manual"``：條件或聚合型回填，沒有機器
+      可核對的值，改由 ``reason`` 與 Release Notes 寫明查詢與推算。
+
+    ``expected_rows_from`` 與 ``manual`` 必須附非空 ``reason``。新表若
+    同時出現在 ``may_change_rows``（migration 會寫入它）卻沒有明寫，
+    視為漏填而失敗，避免部署端拿預設 0 去核對。覆寫指到不存在的新表、
+    來源表在前一版不存在，也都視為錯誤，避免版本之間留下過期的設定。
     """
     new_names = sorted(set(current) - set(previous))
     table_overrides = overrides.get("new_table_rows", {})
@@ -274,21 +288,51 @@ def compare_tables(
         raise ReleaseMetadataError(
             f"overrides name tables that are not new: {unknown}"
         )
-    new_tables = []
-    for name in new_names:
-        entry = table_overrides.get(name, {})
-        new_tables.append(
-            {
-                "name": name,
-                "expected_rows": entry.get("expected_rows", 0),
-                "reason": entry.get("reason", ""),
-            }
-        )
     by_table: dict[str, set[str]] = {}
     for item in migration_changes:
         by_table.setdefault(item["table"], set()).add(item["reason"])
     for item in overrides.get("may_change_rows", []):
         by_table[item["table"]] = {item["reason"]}
+    new_tables = []
+    for name in new_names:
+        entry = table_overrides.get(name, {})
+        forms = [key for key in ROW_FORMS if key in entry]
+        if len(forms) > 1:
+            raise ReleaseMetadataError(
+                f"overrides for {name} set {forms}; use only one of "
+                f"{list(ROW_FORMS)}"
+            )
+        if not forms and name in by_table:
+            raise ReleaseMetadataError(
+                f"new table {name} is written by a migration; declare "
+                f"one of {list(ROW_FORMS)} in new_table_rows"
+            )
+        reason = entry.get("reason", "")
+        row: dict[str, Any] = {"name": name}
+        if not forms or forms[0] == "expected_rows":
+            row["expected_rows"] = entry.get("expected_rows", 0)
+        else:
+            if not reason.strip():
+                raise ReleaseMetadataError(
+                    f"{forms[0]} for {name} needs a non-empty reason"
+                )
+            if forms[0] == "expected_rows_from":
+                source = entry["expected_rows_from"]
+                # 來源必須是升級前就存在的表，部署端才查得到筆數。
+                if source not in previous:
+                    raise ReleaseMetadataError(
+                        f"expected_rows_from for {name} names {source!r}, "
+                        "which is not a table in the previous version"
+                    )
+                row["expected_rows_from"] = source
+            else:
+                if entry["expected_rows_check"] != "manual":
+                    raise ReleaseMetadataError(
+                        f"expected_rows_check for {name} must be 'manual'"
+                    )
+                row["expected_rows_check"] = "manual"
+        row["reason"] = reason
+        new_tables.append(row)
     may_change = [
         {"table": table, "reason": "; ".join(sorted(reasons))}
         for table, reasons in sorted(by_table.items())
@@ -599,12 +643,21 @@ def json_type_matches(value: Any, expected: str) -> bool:
     raise ValueError(f"unsupported schema type: {expected}")
 
 
+def _passes(instance: Any, schema: dict[str, Any], path: str) -> bool:
+    """子 schema 是否通過；供 ``oneOf``／``anyOf`` 計數。"""
+    try:
+        validate(instance, schema, path)
+    except ReleaseMetadataError:
+        return False
+    return True
+
+
 def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
     """最小的 JSON Schema 檢查，涵蓋 ``release.schema.json`` 用到的子集。
 
     專案沒有 jsonschema 套件且不新增依賴，所以只實作 type、enum、
     const、pattern、minimum、required、properties、
-    additionalProperties、items、minItems。
+    additionalProperties、items、minItems、allOf、anyOf、oneOf。
     """
     expected = schema.get("type")
     if expected is not None:
@@ -640,12 +693,60 @@ def validate(instance: Any, schema: dict[str, Any], path: str = "$") -> None:
                 raise ReleaseMetadataError(f"{path}: unexpected {key!r}")
             elif isinstance(extra, dict):
                 validate(value, extra, f"{path}.{key}")
+    for sub in schema.get("allOf", []):
+        validate(instance, sub, path)
+    if "oneOf" in schema:
+        count = sum(_passes(instance, sub, path) for sub in schema["oneOf"])
+        if count != 1:
+            raise ReleaseMetadataError(
+                f"{path}: must match exactly one of oneOf (matched {count})"
+            )
+    if "anyOf" in schema and not any(
+        _passes(instance, sub, path) for sub in schema["anyOf"]
+    ):
+        raise ReleaseMetadataError(f"{path}: must match one of anyOf")
     if isinstance(instance, list):
         if len(instance) < schema.get("minItems", 0):
             raise ReleaseMetadataError(f"{path}: too few items")
         if "items" in schema:
             for index, value in enumerate(instance):
                 validate(value, schema["items"], f"{path}[{index}]")
+
+
+def compare_outbound_calls(previous: Path, current: Path) -> dict[str, Any]:
+    """PDP-R36：從兩個 ref 比對外呼用途，空清單明確表示無新增。"""
+
+    def read(tree: Path) -> list[dict[str, str]]:
+        path = tree / "release/outbound-calls.json"
+        if not path.exists():
+            return []
+        rows = load_json(path)
+        if not isinstance(rows, list):
+            raise ReleaseMetadataError("outbound-calls must be an array")
+        names = set()
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {
+                "name",
+                "purpose",
+                "transport",
+                "protection",
+            }:
+                raise ReleaseMetadataError("invalid outbound call declaration")
+            if any(
+                not isinstance(v, str) or not v.strip() for v in row.values()
+            ):
+                raise ReleaseMetadataError("empty outbound call declaration")
+            if row["name"] in names:
+                raise ReleaseMetadataError("duplicate outbound call name")
+            names.add(row["name"])
+        return rows
+
+    old_names = {row["name"] for row in read(previous)}
+    added = sorted(
+        (row for row in read(current) if row["name"] not in old_names),
+        key=lambda row: row["name"],
+    )
+    return {"declaration": "added" if added else "none", "new": added}
 
 
 def build_metadata(
@@ -680,6 +781,7 @@ def build_metadata(
             overrides,
             migration_changes,
         )
+        outbound = compare_outbound_calls(previous_tree, current_tree)
         compose = compare_compose(
             render_compose(previous_tree), render_compose(current_tree)
         )
@@ -707,6 +809,7 @@ def build_metadata(
         "compose": compose,
         "audit_events": audit_events,
         "audit_events_source": audit_source,
+        "outbound_calls": outbound,
     }
 
 

@@ -67,7 +67,7 @@ describe('SUP-AC22：實際內容通過建置檢查', () => {
 })
 
 describe('SUP-AC18：正式目錄範圍', () => {
-  it('只列八篇已發布手冊與九則 Q&A，草稿不進正式目錄', () => {
+  it('只列九篇已發布手冊與十則 Q&A，草稿不進正式目錄', () => {
     const production = buildContent(files, { includeDrafts: false })
     expect(production.errors).toEqual([])
     expect(
@@ -81,6 +81,7 @@ describe('SUP-AC18：正式目錄範圍', () => {
       ['C', 'page-report-download'],
       ['C', 'page-project-items'],
       ['C', 'page-people-companies'],
+      ['C', 'page-template-library'],
     ])
     expect(production.content.manual.map((page) => page.title)).toEqual([
       '認識系統與常用詞',
@@ -91,8 +92,9 @@ describe('SUP-AC18：正式目錄範圍', () => {
       '產生報告並下載 DOCX／PDF 預覽',
       '新增與管理專案查核項目',
       '管理人員與公司',
+      '範本庫：查看、套用與建議',
     ])
-    expect(production.content.faq).toHaveLength(9)
+    expect(production.content.faq).toHaveLength(10)
     expect(production.content.manual.every((page) => !page.draft)).toBe(true)
 
     const drafts = manual.filter((page) => page.draft)
