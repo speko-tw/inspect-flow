@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from app.auth.passwords import verify_password
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
 from app.db import clock
-from app.mail import limits, service
+from app.mail import limits, service, tokens
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
 from app.models import (
@@ -271,12 +271,33 @@ class TestForgotPassword:
     def test_resend_revokes_older_link(self, db_session, make_client, mail_on):
         user = verified_user(db_session, "F11")
         client = make_client()
-        for _ in range(2):
+        client.post(
+            f"{BASE}/password-reset-requests",
+            json={"login": user.username},
+        )
+        assert run_worker(db_session) == 1
+        first_token = token_from(mail_on[0])
+        assert tokens.find_valid(db_session, first_token, "reset_password")
+        response = client.post(
+            f"{BASE}/password-reset-requests",
+            json={"login": user.username},
+        )
+        assert response.status_code == 202
+        assert len(mail_on) == 1
+        db_session.expire_all()
+        assert (
+            tokens.find_valid(db_session, first_token, "reset_password")
+            is None
+        )
+        # AUT-AC87：worker 尚未執行，舊連結就必須拒絕。
+        assert (
             client.post(
-                f"{BASE}/password-reset-requests",
-                json={"login": user.username},
-            )
-            run_worker(db_session)
+                f"{BASE}/password-resets",
+                json={"token": first_token, "new_password": NEW_PASSWORD},
+            ).status_code
+            == 400
+        )
+        assert run_worker(db_session) == 1
         first, second = (token_from(m) for m in mail_on)
         assert first != second
         stale = client.post(
@@ -289,6 +310,61 @@ class TestForgotPassword:
             json={"token": second, "new_password": NEW_PASSWORD},
         )
         assert fresh.status_code == 204
+
+    @pytest.mark.parametrize("rejected", ["limited", "unverified", "disabled"])
+    def test_rejected_resend_keeps_existing_token(
+        self, db_session, make_client, mail_on, monkeypatch, rejected
+    ):
+        user = verified_user(db_session, "F11R")
+        client = make_client()
+        first = client.post(
+            f"{BASE}/password-reset-requests",
+            json={"login": user.username},
+        )
+        assert run_worker(db_session) == 1
+        raw = token_from(mail_on[0])
+        assert tokens.find_valid(db_session, raw, "reset_password")
+        if rejected == "limited":
+            monkeypatch.setattr(limits, "ACCOUNT_PER_HOUR", 1)
+        elif rejected == "unverified":
+            user.email_verified_at = None
+        else:
+            user.is_active = False
+        db_session.commit()
+        response = client.post(
+            f"{BASE}/password-reset-requests",
+            json={"login": user.username},
+        )
+        unknown = client.post(
+            f"{BASE}/password-reset-requests", json={"login": "nobody"}
+        )
+        assert response.status_code == unknown.status_code == 202
+        assert response.text == unknown.text == first.text
+        db_session.expire_all()
+        assert tokens.find_valid(db_session, raw, "reset_password")
+        assert len(list(db_session.scalars(select(MailDelivery)))) == 1
+        assert run_worker(db_session) == 0
+
+    def test_resend_rollback_preserves_token_and_queue(
+        self, db_session, mail_on
+    ):
+        user = verified_user(db_session, "F11B")
+        assert user.email is not None
+        raw = tokens.issue_token(
+            db_session, user.id, "reset_password", user.email
+        )
+        db_session.commit()
+        service.queue_mail(
+            db_session,
+            "reset_password",
+            user,
+            user.email,
+            get_mail_settings(),
+        )
+        assert tokens.find_valid(db_session, raw, "reset_password") is None
+        db_session.rollback()
+        assert tokens.find_valid(db_session, raw, "reset_password")
+        assert list(db_session.scalars(select(MailDelivery))) == []
 
     def test_invalid_new_password_keeps_token(
         self, db_session, make_client, mail_on

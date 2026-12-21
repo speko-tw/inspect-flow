@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db import clock
 from app.db.engine import get_session_factory
 from app.mail.flows import FLOW_PURPOSES, prepare
+from app.mail.messages import LINK_PATHS
 from app.mail.settings import MailSettings, address
+from app.mail.tokens import revoke_tokens
 from app.mail.transport import DeliveryError, send_smtp, test_message
 from app.models import MailDelivery, User
 
@@ -67,6 +69,10 @@ def queue_mail(
         raise ValueError(f"unknown mail purpose: {purpose}")
     if settings.mode == "off":
         raise MailDisabledError("郵件已關閉")
+    if purpose in LINK_PATHS:
+        # AUT-R57：受理即撤銷，不能讓舊連結在 worker 等待期間仍有效。
+        # 呼叫端先完成資格及限流檢查；撤銷與排程隨同一交易提交／回滾。
+        revoke_tokens(db, user.id, (purpose,))
     row = MailDelivery(
         purpose=purpose,
         recipient=address(recipient),
