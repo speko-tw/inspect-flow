@@ -12,6 +12,8 @@ R1 契約同步：郵件模式只依 [PDP-R39](../pilot-deployment/spec.md#業�
 
 DOM-R96～R98、DOM-AC110～AC112，由 #1210／#1212／#1213 分波承接 email 驗證欄位、邀請啟用及通知偏好；操作者入口須先支援經驗證的用途限定本人上下文，未登入不得退回 admin。
 
+#1213 實作時，個人 `overdue_email_enabled` 另存 `user_mail_preferences`（無列＝預設允許、`user_id` 唯一），不新增 `User` 欄位，避免與 #1210 的 email 驗證欄位同時改同一個 model；全站開關為單例 `mail_notification_settings`（`singleton` 固定 true 並唯一，migration 建立一列）。這是規格設計，非負責人裁定。
+
 依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
 
 ## 任務

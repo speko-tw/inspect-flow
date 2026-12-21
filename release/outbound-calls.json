@@ -4,5 +4,11 @@
     "purpose": "Admin 或主機操作者發起測試信",
     "transport": "smtp",
     "protection": "預設 off；demo/rehearsal/test 強制 dry-run；還原先取消待寄並更換世代"
+  },
+  {
+    "name": "mail.overdue_digest",
+    "purpose": "每日查核計畫逾期彙整信（每人每臺灣日期最多一封）",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；以 user＋日期唯一鍵冪等；還原更換世代並以當日柵欄略過當日"
   }
 ]

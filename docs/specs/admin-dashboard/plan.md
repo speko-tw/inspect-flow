@@ -12,6 +12,29 @@ R1 契約同步：郵件模式只依 [PDP-R39](../pilot-deployment/spec.md#業�
 
 ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀請清單與後備分支，#1213 抽共用 ADM-R57 查詢、加入個人／全站開關及當日冪等；不重寫逾期定義。
 
+### 逾期彙整信實作（#1213）
+
+本節是 #1213 實作時的計畫調整與規格澄清，非負責人裁定。
+
+- **共用判定**：`backend/app/services/overdue_plans.py` 持有臺灣當日、未完成／未取消／未封存條件與
+  「日期嚴格早於當日」判定；總覽 `list_overdue_plans` 與彙整信都呼叫它。Project 生命週期
+  （ADM-R62）上線時只改這一處。目前 Project 尚無封存欄位，故兩邊同樣尚未排除封存專案。
+- **收件者**：專案固定角色 `manager`；逾期計畫內狀態 `PENDING`／`IN_PROGRESS`（已派出、未完成）
+  任務的 assignee，且在該專案仍為 inspector 以上。排程與寄前各查一次帳號啟用、未刪除、非系統帳號、
+  有 email、email 已驗證與兩個開關；寄前另驗 email 未更動、日期仍是當日、仍有逾期項目。
+- **email 驗證**：`email_verified_at` 由 #1210 新增；#1213 只透過 `is_email_verified()` 單一入口讀取，
+  欄位未上線前沒有人算已驗證。
+- **偏好與開關**：個人偏好另表 `user_mail_preferences`（無列＝允許），不改 `User`；全站開關為單例
+  `mail_notification_settings`（含 `updated_at`／`updated_by`）。API：`GET／PUT /api/v1/me/mail-preferences`
+  （需登入、只能改本人）、`GET／PUT /api/v1/admin/mail/notification-settings`（限 Admin）；
+  回應只有開關值與更新時間。介面在「設定」頁「逾期通知信」，勾選即儲存。
+  ADM-R87 的「修改紀錄」以單例的 `updated_at`／`updated_by` 保存，不另增稽核事件，避免改動公開稽核事件契約。
+- **排程**：app 內背景執行緒，`INSPECTFLOW_MAIL_OVERDUE_TIME`（HH:MM，臺灣時間，預設 08:00）與
+  `INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS`（1～7，預設 1～5）。時區固定 `Asia/Taipei`，因為逾期判定與
+  冪等日期鍵都以臺灣日期為準；到點後當日第一次檢查即排信，重啟補排不會重寄。
+- **冪等**：寄送紀錄 `throttle_key = overdue_digest:<user>:<日期>` 唯一；每個寄送世代第一次出現時建立
+  `mail_generation_fences`，只寄晚於柵欄日期的日子（還原後換世代即略過當日）。
+
 依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
 
 ## 任務

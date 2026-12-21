@@ -189,4 +189,9 @@ uv run --locked python ../scripts/generate-release-metadata.py \
 - 示範／演練先用 `MAIL_ENVIRONMENT=demo/rehearsal` 強制 dry-run，
   還原後先取消舊待寄再更換世代，確認無 SMTP 連線才進行演練。
 - 正式測試信必須與還原演練分開，只使用部署人員授權的測試收件信箱。
-- 本次不增加驗證、邀請、密碼或逾期通知用途；將來每個用途首次發版均需更新目錄。
+- 本次不增加驗證、邀請或密碼用途；將來每個用途首次發版均需更新目錄。
+- 逾期彙整信（#1213）新增用途 `mail.overdue_digest`，同樣預設 off、演練強制 dry-run。
+  新表 `mail_notification_settings` 升級後預期 **1 筆**（全站開關單例，預設開啟）、
+  `user_mail_preferences` 與 `mail_generation_fences` 預期 **0 筆**，既有表筆數不變。
+  新環境欄位 `INSPECTFLOW_MAIL_OVERDUE_TIME`、`INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS`。
+  發版後第一個寄送世代的首日不寄逾期信（柵欄），部署公告須寫明。
