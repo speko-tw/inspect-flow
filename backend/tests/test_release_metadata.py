@@ -1,8 +1,9 @@
 """``scripts/generate-release-metadata.py`` 與 release.json 結構檢查。
 
-以前一版 tag（v0.7.0）對目前的 HEAD 試算一次，確認腳本能在本 repo
-執行、輸出符合 ``release/release.schema.json``，且與實際 migration
-與 metadata 一致（issue #1032）。
+以前一個穩定 tag（與發版流程相同，由 HEAD 的 VERSION 推得）對目前的
+HEAD 試算一次，確認腳本能在本 repo 執行、輸出符合
+``release/release.schema.json``，且與實際 migration 與 metadata 一致
+（issue #1032）。
 """
 
 import importlib.util
@@ -19,7 +20,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/generate-release-metadata.py"
 SCHEMA = ROOT / "release/release.schema.json"
-# 以此 tag 對 HEAD 試算：它已發布、不會再變。
+# 歷史 ref 測試用：它已發布、不會再變。
 BASELINE_TAG = "v0.7.0"
 
 
@@ -69,8 +70,6 @@ def metadata() -> dict:
         [
             sys.executable,
             str(SCRIPT),
-            "--previous-tag",
-            BASELINE_TAG,
             "--image-digest",
             "sha256:" + "0" * 64,
             "--require-digest",
@@ -100,7 +99,9 @@ def test_metadata_matches_the_repository(metadata: dict) -> None:
     ).stdout.strip()
     assert metadata["version"] == version
     assert metadata["commit"] == head
-    assert metadata["previous"]["tag"] == BASELINE_TAG
+    # 省略 --previous-tag：與發版流程一樣取版號小於本版的最大穩定 tag。
+    previous = load_script().previous_stable_tag(version)
+    assert metadata["previous"]["tag"] == previous
     assert metadata["image"]["tag"] == version
     assert {e["event_type"] for e in metadata["audit_events"]} >= {
         "project_member.roles_changed",
@@ -128,8 +129,21 @@ def test_new_tables_match_the_current_models(metadata: dict) -> None:
 
     new = {table["name"] for table in metadata["tables"]["new"]}
     assert new <= set(Base.metadata.tables)
+    forms = ("expected_rows", "expected_rows_from", "expected_rows_check")
     for table in metadata["tables"]["new"]:
-        assert table["expected_rows"] >= 0
+        # 三種形式恰好用一種（PDP-R16）。
+        assert sum(form in table for form in forms) == 1
+        if "expected_rows" in table:
+            assert table["expected_rows"] >= 0
+    # v0.7.5 的回填表在本範圍內時，要走「等於升級前公司數」的新路徑。
+    reservations = [
+        table
+        for table in metadata["tables"]["new"]
+        if table["name"] == "company_identifier_reservations"
+    ]
+    for table in reservations:
+        assert table["expected_rows_from"] == "companies"
+        assert table["reason"].strip()
 
 
 def test_schema_rejects_a_broken_document(metadata: dict) -> None:
@@ -211,6 +225,142 @@ def test_table_overrides_apply_and_reject_stale_entries() -> None:
         module.compare_tables(
             ["t_old"], ["t_old"], {"new_table_rows": {"gone": {}}}, []
         )
+
+
+def test_new_table_rows_can_derive_from_an_existing_table() -> None:
+    module = load_script()
+    overrides = {
+        "new_table_rows": {
+            "t_derived": {
+                "expected_rows_from": "t_old",
+                "reason": "backfilled from t_old",
+            }
+        }
+    }
+
+    tables = module.compare_tables(
+        ["t_old"], ["t_old", "t_derived", "t_plain"], overrides, []
+    )
+
+    assert tables["new"] == [
+        {
+            "name": "t_derived",
+            "expected_rows_from": "t_old",
+            "reason": "backfilled from t_old",
+        },
+        {"name": "t_plain", "expected_rows": 0, "reason": ""},
+    ]
+
+
+def test_new_table_rows_can_be_checked_manually() -> None:
+    module = load_script()
+    overrides = {
+        "new_table_rows": {
+            "t_manual": {
+                "expected_rows_check": "manual",
+                "reason": "conditional backfill; see release notes",
+            }
+        }
+    }
+
+    tables = module.compare_tables(
+        ["t_old"], ["t_old", "t_manual"], overrides, []
+    )
+
+    assert tables["new"] == [
+        {
+            "name": "t_manual",
+            "expected_rows_check": "manual",
+            "reason": "conditional backfill; see release notes",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry", "match"),
+    [
+        (
+            {
+                "expected_rows": 1,
+                "expected_rows_from": "t_old",
+                "reason": "x",
+            },
+            "only one",
+        ),
+        (
+            {"expected_rows_check": "manual", "expected_rows_from": "t_old"},
+            "only one",
+        ),
+        ({"expected_rows_from": "t_other", "reason": "x"}, "previous"),
+        ({"expected_rows_from": "t_old"}, "reason"),
+        ({"expected_rows_from": "t_old", "reason": "  "}, "reason"),
+        ({"expected_rows_check": "manual"}, "reason"),
+        ({"expected_rows_check": "auto", "reason": "x"}, "manual"),
+    ],
+)
+def test_expected_rows_forms_reject_invalid_overrides(
+    entry: dict, match: str
+) -> None:
+    module = load_script()
+    with pytest.raises(module.ReleaseMetadataError, match=match):
+        module.compare_tables(
+            ["t_old"],
+            ["t_old", "t_new", "t_other"],
+            {"new_table_rows": {"t_new": entry}},
+            [],
+        )
+
+
+def test_written_new_table_must_declare_its_expected_rows() -> None:
+    module = load_script()
+    written = [{"table": "t_new", "reason": "backfilled"}]
+
+    # migration 會寫入新表卻沒明寫預期筆數：不得退回預設 0。
+    with pytest.raises(module.ReleaseMetadataError, match="t_new"):
+        module.compare_tables(["t_old"], ["t_old", "t_new"], {}, written)
+    with pytest.raises(module.ReleaseMetadataError, match="t_new"):
+        module.compare_tables(
+            ["t_old"],
+            ["t_old", "t_new"],
+            {"new_table_rows": {"t_new": {"reason": "only a reason"}}},
+            written,
+        )
+    # 明寫固定 0 是有意識的宣告，允許。
+    tables = module.compare_tables(
+        ["t_old"],
+        ["t_old", "t_new"],
+        {"new_table_rows": {"t_new": {"expected_rows": 0, "reason": "r"}}},
+        written,
+    )
+    assert tables["new"][0]["expected_rows"] == 0
+    # 純新增空表（沒有資料異動宣告）維持預設 0。
+    tables = module.compare_tables(["t_old"], ["t_old", "t_new"], {}, [])
+    assert tables["new"][0]["expected_rows"] == 0
+
+
+def test_schema_requires_exactly_one_row_expectation() -> None:
+    module = load_script()
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    table_schema = schema["properties"]["tables"]["properties"]["new"]["items"]
+    fixed = {"name": "t", "expected_rows": 0, "reason": ""}
+    derived = {"name": "t", "expected_rows_from": "t_old", "reason": "r"}
+    manual = {"name": "t", "expected_rows_check": "manual", "reason": "r"}
+    for valid in (fixed, derived, manual):
+        module.validate(valid, table_schema)
+    for broken in (
+        {"name": "t", "reason": ""},
+        {**fixed, "expected_rows_from": "t_old"},
+        {**fixed, "expected_rows_check": "manual"},
+        {**derived, "expected_rows_check": "manual"},
+        {**derived, "expected_rows_from": "Bad Name"},
+        {**derived, "expected_rows_from": 3},
+        {**derived, "reason": ""},
+        {**derived, "reason": "  "},
+        {**manual, "reason": ""},
+        {**manual, "expected_rows_check": "auto"},
+    ):
+        with pytest.raises(module.ReleaseMetadataError):
+            module.validate(broken, table_schema)
 
 
 def test_migration_row_declarations_merge_and_allow_overrides() -> None:
