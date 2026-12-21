@@ -521,7 +521,8 @@ describe('專案範本套用與存為範本（#429）', () => {
     expect(screen.getByText('試用 A｜試用專案 A')).toBeInTheDocument()
   })
 
-  it('非成員且本人清單為空時，Admin 以 /projects 載入專案', async () => {
+  it('Admin 載入專案的資料來源是 /projects，不是本人成員清單', async () => {
+    // 只鎖資料來源；Admin 實際走成員頁框，不代表走獨立頁（見 AdminPage 測試）。
     const calls = mockApi({ canSave: true, nonMember: true })
     renderPage(
       {
