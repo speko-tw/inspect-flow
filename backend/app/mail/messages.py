@@ -22,6 +22,7 @@ LINK_PATHS = {
 NOTICE_PURPOSES = (
     "email_change_notice",
     "email_changed_notice",
+    "email_change_done_notice",
     "password_changed_notice",
 )
 FOOTER = "Powered by SPEKO"
@@ -59,6 +60,7 @@ _SUBJECTS = {
     "change_email": "InspectFlow 確認變更登入信箱",
     "email_change_notice": "InspectFlow 登入信箱變更通知",
     "email_changed_notice": "InspectFlow 登入信箱已變更",
+    "email_change_done_notice": "InspectFlow 登入信箱已完成變更",
     "password_changed_notice": "InspectFlow 密碼已變更",
 }
 
@@ -129,6 +131,17 @@ def _paragraphs(ctx: MessageContext) -> tuple[list[str], str | None]:
                 f"{mask_email(ctx.new_email)}。新信箱需要重新驗證，驗證前"
                 "不會寄出重設密碼等安全通知。",
                 "若您不知道這項變更，請儘快聯絡貴公司的系統管理員。",
+            ],
+            None,
+        )
+    if ctx.purpose == "email_change_done_notice":
+        return (
+            [
+                hello,
+                f"帳號 {ctx.username} 的登入信箱已由本人確認，改為 "
+                f"{mask_email(ctx.new_email)}。這個信箱不再用於登入與"
+                "重設密碼，也不會再收到這個帳號的安全通知。",
+                "若這不是您的操作，請立刻聯絡貴公司的系統管理員。",
             ],
             None,
         )

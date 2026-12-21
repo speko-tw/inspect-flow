@@ -8,7 +8,7 @@ AC98 與 ALG-AC42 中屬於本次範圍的情境。
 import re
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.passwords import verify_password
@@ -1043,3 +1043,409 @@ class TestPasswordChange:
                 json={"login": first.username},
             )
         assert len(list(db_session.scalars(select(MailDelivery)))) == 2
+
+
+# ---- 後端安全審查第 1 輪補強 -----------------------------------------------
+
+
+def _admin_client(db_session, make_client, number):
+    admin = make_local_user(db_session, number)
+    admin.is_admin = True
+    admin.email = f"{number.lower()}-boss@example.test"
+    db_session.commit()
+    return admin, login_client(db_session, make_client, admin)
+
+
+def _request_reset_token(db_session, make_client, mail_on, user):
+    """走公開入口取得一枚有效的重設 token（信寄出時才簽發）。"""
+    make_client().post(
+        f"{BASE}/password-reset-requests", json={"login": user.username}
+    )
+    assert run_worker(db_session) == 1
+    return token_from(mail_on[-1])
+
+
+class TestTokensDieWithAccountChanges:
+    def test_admin_temporary_password_revokes_pending_reset_link(
+        self, db_session, make_client, mail_on
+    ):
+        user = verified_user(db_session, "S01")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+        _admin, admin = _admin_client(db_session, make_client, "S02")
+
+        reset = admin.post(
+            f"/api/v1/users/{user.id}/temporary-password", json={}
+        )
+        assert reset.status_code == 200, reset.text
+
+        used = make_client().post(
+            f"{BASE}/password-resets",
+            json={"token": token, "new_password": NEW_PASSWORD},
+        )
+        assert used.status_code == 400
+        assert used.json()["error"]["code"] == "auth.invalid_mail_token"
+        # 管理員給的臨時密碼沒有被舊連結覆蓋。
+        db_session.expire_all()
+        stored = db_session.scalar(
+            select(UserPassword).where(UserPassword.user_id == user.id)
+        )
+        assert stored.must_change_password is True
+        assert not verify_password(stored.password_hash, NEW_PASSWORD)
+
+    def test_direct_password_change_revokes_pending_links(
+        self, db_session, make_client, mail_on
+    ):
+        user = verified_user(db_session, "S03")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+        client = login_client(db_session, make_client, user)
+
+        changed = client.put(
+            f"{BASE}/password",
+            json={
+                "current_password": DEFAULT_TEST_PASSWORD,
+                "new_password": NEW_PASSWORD,
+            },
+        )
+
+        # 郵件模式下一般帳號不能直接改（走確認信）；任何走 set_password
+        # 的路徑都必須撤銷舊連結，所以在服務層直接驗證單一入口。
+        if changed.status_code != 200:
+            from app.auth.dependencies import acting_as
+            from app.auth.password_service import set_password
+
+            with acting_as(user):
+                set_password(
+                    db_session, user, NEW_PASSWORD, is_temporary=False
+                )
+            db_session.commit()
+        used = make_client().post(
+            f"{BASE}/password-resets",
+            json={"token": token, "new_password": "Another-Pass-9"},
+        )
+        assert used.status_code == 400
+
+    def test_disable_revokes_links_and_reactivation_does_not_revive(
+        self, db_session, make_client, mail_on
+    ):
+        user = verified_user(db_session, "S04")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+        _admin, admin = _admin_client(db_session, make_client, "S05")
+
+        off = admin.put(
+            f"/api/v1/users/{user.id}/active", json={"is_active": False}
+        )
+        assert off.status_code == 200, off.text
+        db_session.expire_all()
+        assert db_session.scalar(select(MailToken)).revoked_at is not None
+        db_session.get(User, user.id).is_active = True
+        db_session.commit()
+
+        used = make_client().post(
+            f"{BASE}/password-resets",
+            json={"token": token, "new_password": NEW_PASSWORD},
+        )
+        assert used.status_code == 400
+
+    def test_delete_revokes_links_and_clears_email_state(
+        self, db_session, make_client, mail_on
+    ):
+        from app.mail import tokens
+
+        user = verified_user(db_session, "S06")
+        user.pending_email = "next@example.test"
+        db_session.commit()
+        # 寄過信的帳號被 mail_deliveries 參照，刪除會走「退場」分支。
+        _request_reset_token(db_session, make_client, mail_on, user)
+        _admin, admin = _admin_client(db_session, make_client, "S07")
+        assert (
+            admin.put(
+                f"/api/v1/users/{user.id}/active", json={"is_active": False}
+            ).status_code
+            == 200
+        )
+        raw = tokens.issue_token(db_session, user.id, "verify_email", "x")
+        db_session.commit()
+
+        deleted = admin.request(
+            "DELETE",
+            f"/api/v1/users/{user.id}",
+            json={"confirmation_name": user.username},
+        )
+
+        assert deleted.status_code == 200, deleted.text
+        db_session.expire_all()
+        stored = db_session.get(User, user.id)
+        assert stored is not None and stored.deleted_at is not None
+        assert stored.email is None
+        assert stored.email_verified_at is None
+        assert stored.pending_email is None
+        assert tokens.find_valid(db_session, raw, "verify_email") is None
+        event = db_session.scalar(
+            select(AuditLog)
+            .where(AuditLog.event_type == "user.deleted")
+            .order_by(AuditLog.id.desc())
+        )
+        cleared = event.before["cleared_fields"]
+        assert "pending_email" in cleared and "email_verified_at" in cleared
+
+
+class TestRecheckAfterLock:
+    """token 驗證與鎖定帳號列之間，帳號狀態可能剛變；鎖後必須重驗。"""
+
+    def _race(self, monkeypatch, change):
+        from app.auth import account_mail
+
+        original = account_mail.lock_user_for_mutation
+
+        def lock_after_change(db, user):
+            change(db, user)
+            return original(db, user)
+
+        monkeypatch.setattr(
+            account_mail, "lock_user_for_mutation", lock_after_change
+        )
+
+    def test_reset_refused_when_account_disabled_in_between(
+        self, db_session, make_client, mail_on, monkeypatch
+    ):
+        user = verified_user(db_session, "S10")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+
+        def disable(db, target):
+            db.execute(
+                update(User)
+                .where(User.id == target.id)
+                .values(is_active=False)
+            )
+
+        self._race(monkeypatch, disable)
+        used = make_client().post(
+            f"{BASE}/password-resets",
+            json={"token": token, "new_password": NEW_PASSWORD},
+        )
+
+        assert used.status_code == 400
+        assert used.json()["error"]["code"] == "auth.invalid_mail_token"
+        db_session.expire_all()
+        stored = db_session.scalar(
+            select(UserPassword).where(UserPassword.user_id == user.id)
+        )
+        assert not verify_password(stored.password_hash, NEW_PASSWORD)
+
+    def test_reset_refused_when_email_unverified_in_between(
+        self, db_session, make_client, mail_on, monkeypatch
+    ):
+        user = verified_user(db_session, "S11")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+
+        def unverify(db, target):
+            db.execute(
+                update(User)
+                .where(User.id == target.id)
+                .values(email_verified_at=None)
+            )
+
+        self._race(monkeypatch, unverify)
+        used = make_client().post(
+            f"{BASE}/password-resets",
+            json={"token": token, "new_password": NEW_PASSWORD},
+        )
+        assert used.status_code == 400
+
+    def test_email_change_refused_when_pending_cleared_in_between(
+        self, db_session, make_client, mail_on, monkeypatch
+    ):
+        user = verified_user(db_session, "S12")
+        client = login_client(db_session, make_client, user)
+        client.post(
+            f"{BASE}/email-change-requests",
+            json={
+                "current_password": DEFAULT_TEST_PASSWORD,
+                "email": "n12@example.test",
+            },
+        )
+        run_worker(db_session)
+        token = token_from(
+            next(m for m in mail_on if str(m["To"]) == "n12@example.test")
+        )
+
+        def clear_pending(db, target):
+            db.execute(
+                update(User)
+                .where(User.id == target.id)
+                .values(pending_email=None)
+            )
+
+        self._race(monkeypatch, clear_pending)
+        done = client.post(
+            f"{BASE}/email-changes",
+            json={"token": token, "current_password": DEFAULT_TEST_PASSWORD},
+        )
+
+        assert done.status_code == 400
+        db_session.expire_all()
+        assert db_session.get(User, user.id).email == "alice@example.test"
+
+
+class TestRateLimitIsolation:
+    def test_public_forgot_password_cannot_exhaust_logged_in_quota(
+        self, db_session, make_client, mail_on, monkeypatch
+    ):
+        monkeypatch.setattr(limits, "ACCOUNT_PER_HOUR", 1)
+        user = verified_user(db_session, "S20")
+        anonymous = make_client()
+        for _ in range(4):
+            anonymous.post(
+                f"{BASE}/password-reset-requests",
+                json={"login": user.username},
+            )
+        client = login_client(db_session, make_client, user)
+
+        mine = client.post(
+            f"{BASE}/password-change-requests",
+            json={"current_password": DEFAULT_TEST_PASSWORD},
+        )
+
+        # 公開入口只用自己的帳號桶，不占用登入後操作的名額。
+        assert mine.status_code == 202
+
+    def test_security_notices_are_not_skipped_by_recipient_quota(
+        self, db_session, make_client, mail_on, monkeypatch
+    ):
+        monkeypatch.setattr(limits, "RECIPIENT_PER_DAY", 1)
+        user = verified_user(db_session, "S21")
+        token = _request_reset_token(db_session, make_client, mail_on, user)
+        # 名額已被重設信用完；通知不得因此靜默消失。
+        assert (
+            make_client()
+            .post(
+                f"{BASE}/password-resets",
+                json={"token": token, "new_password": NEW_PASSWORD},
+            )
+            .status_code
+            == 204
+        )
+        run_worker(db_session)
+        assert any(m["Subject"] == "InspectFlow 密碼已變更" for m in mail_on)
+
+    def test_unknown_login_consumes_the_same_kinds_of_slots(
+        self, db_session, make_client, mail_on
+    ):
+        from app.models import MailRateSlot
+
+        def kinds():
+            db_session.expire_all()
+            rows = db_session.scalars(select(MailRateSlot)).all()
+            return sorted(row.slot_key.split(":")[0] for row in rows)
+
+        user = verified_user(db_session, "S22")
+        make_client().post(
+            f"{BASE}/password-reset-requests", json={"login": "ghost-22"}
+        )
+        ghost = kinds()
+        for row in db_session.scalars(select(MailRateSlot)).all():
+            db_session.delete(row)
+        db_session.commit()
+        make_client().post(
+            f"{BASE}/password-reset-requests", json={"login": user.username}
+        )
+
+        assert ghost == kinds() == ["ip", "rcpt", "reset"]
+
+    def test_counter_is_one_row_per_window_and_never_exceeds_limit(
+        self, db_session
+    ):
+        from app.models import MailRateSlot
+
+        results = [
+            limits._take(db_session, "unit", limits.HOUR, 3) for _ in range(6)
+        ]
+        db_session.commit()
+
+        assert results == [True, True, True, False, False, False]
+        rows = list(db_session.scalars(select(MailRateSlot)))
+        assert len(rows) == 1 and rows[0].count == 3
+
+
+class TestEmailChangeCompletionNotice:
+    def test_old_address_is_told_with_masked_new_address(
+        self, db_session, make_client, mail_on
+    ):
+        user = verified_user(db_session, "S30")
+        client = login_client(db_session, make_client, user)
+        client.post(
+            f"{BASE}/email-change-requests",
+            json={
+                "current_password": DEFAULT_TEST_PASSWORD,
+                "email": "brand-new@example.test",
+            },
+        )
+        run_worker(db_session)
+        token = token_from(
+            next(
+                m for m in mail_on if str(m["To"]) == "brand-new@example.test"
+            )
+        )
+        mail_on.clear()
+
+        done = client.post(
+            f"{BASE}/email-changes",
+            json={"token": token, "current_password": DEFAULT_TEST_PASSWORD},
+        )
+
+        assert done.status_code == 204, done.text
+        run_worker(db_session)
+        notice = next(
+            m
+            for m in mail_on
+            if m["Subject"] == "InspectFlow 登入信箱已完成變更"
+        )
+        assert str(notice["To"]) == "alice@example.test"
+        text = notice.get_body(("plain",)).get_content()
+        assert "b***@example.test" in text
+        assert "brand-new" not in text and "token=" not in text
+
+
+class TestVerificationPrompt:
+    """AUT-R61、AUT-R64：登入後只對該提示的人提示驗證信箱。"""
+
+    def _prompt(self, db_session, make_client, user):
+        client = login_client(db_session, make_client, user)
+        me = client.get(f"{BASE}/me")
+        assert me.status_code == 200, me.text
+        return me.json()["email_verification_prompt"]
+
+    def test_unverified_ordinary_account_is_prompted_only_in_mail_modes(
+        self, db_session, make_client, monkeypatch
+    ):
+        user = make_local_user(db_session, "S40")
+        user.email = "s40@example.test"
+        db_session.commit()
+        assert self._prompt(db_session, make_client, user) is False
+        monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "dry-run")
+        monkeypatch.setenv(
+            "INSPECTFLOW_PUBLIC_BASE_URL", "https://inspect.example.test"
+        )
+        assert self._prompt(db_session, make_client, user) is True
+
+    def test_verified_or_temporary_password_not_prompted(
+        self, db_session, make_client, monkeypatch
+    ):
+        monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "dry-run")
+        monkeypatch.setenv(
+            "INSPECTFLOW_PUBLIC_BASE_URL", "https://inspect.example.test"
+        )
+        verified = verified_user(db_session, "S41")
+        assert self._prompt(db_session, make_client, verified) is False
+        temp = make_local_user(db_session, "S43")
+        temp.email = "s43@example.test"
+        password = db_session.scalar(
+            select(UserPassword).where(UserPassword.user_id == temp.id)
+        )
+        password.must_change_password = True
+        db_session.commit()
+        # 臨時密碼登入先改密碼，改完才提示（AUT-R64）。
+        assert self._prompt(db_session, make_client, temp) is False
+        password.must_change_password = False
+        db_session.commit()
+        assert self._prompt(db_session, make_client, temp) is True

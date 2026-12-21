@@ -27,6 +27,9 @@ from app.models import MailToken, User
 from app.services.audit import record_audit_event
 from app.services.users import lock_user_for_mutation, update_user_manual
 
+# 公開忘記密碼自己的帳號名額桶，不與登入後的操作共用（AUT-R57）。
+RESET_SCOPE = "reset"
+
 
 def invalid_token() -> APIError:
     """所有 token 問題都回同一個錯誤，不洩漏是過期、用過或用途不符。"""
@@ -93,6 +96,17 @@ def load_token(
     if actor is not None and token.user_id != actor.id:
         raise invalid_token()
     user = db.get(User, token.user_id)
+    check_binding(user, token, purpose)
+    assert user is not None
+    return token, user
+
+
+def check_binding(user: User | None, token: MailToken, purpose: str) -> None:
+    """帳號資格與信箱綁定；不符一律同一個錯誤。
+
+    取得 token 時先檢查一次，鎖定帳號列後必須再檢查一次：兩次之間帳號
+    可能剛被停用、刪除、改信箱或解除驗證（AUT-R57～R61）。
+    """
     if not is_ordinary_local(user):
         raise invalid_token()
     assert user is not None
@@ -110,7 +124,6 @@ def load_token(
         valid = False
     if not valid:
         raise invalid_token()
-    return token, user
 
 
 def _notify(
@@ -120,11 +133,15 @@ def _notify(
     recipient: str | None,
     settings: MailSettings,
 ) -> None:
-    """安全通知：只受收件信箱每日上限約束；超限就不寄。"""
+    """安全通知：不受每日收件上限約束，也不占用名額。
+
+    通知是帳號被動到時讓本人得知的最後防線，不能因為別人先灌滿同一
+    信箱的名額就被靜默略過；它只會在已通過驗證的操作（現密碼、token、
+    系統管理員）成功後產生，數量本來就受觸發端點的限流約束（AUT-R57）。
+    """
     if settings.mode == "off" or not recipient:
         return
-    if limits.allow_send(db, account=None, ip=None, recipient=recipient):
-        queue_mail(db, purpose, user, recipient, settings)
+    queue_mail(db, purpose, user, recipient, settings)
 
 
 # ---- 忘記密碼（AUT-R58）----------------------------------------------
@@ -156,9 +173,24 @@ def request_password_reset(
         or user.email is None
         or user.email_verified_at is None
     ):
-        limits.allow_send(db, account=None, ip=ip, recipient=None)
+        # 不合格也照樣占用「帳號桶」與「收件桶」各一格（以輸入內容雜湊
+        # 為鍵），名額消耗與帳號是否存在無關（AUT-R58）。
+        text = login.strip()[:254]
+        limits.allow_send(
+            db,
+            account=limits.digest(text),
+            ip=ip,
+            recipient=text,
+            account_scope=RESET_SCOPE,
+        )
         return
-    if not limits.allow_send(db, account=user.id, ip=ip, recipient=user.email):
+    if not limits.allow_send(
+        db,
+        account=user.id,
+        ip=ip,
+        recipient=user.email,
+        account_scope=RESET_SCOPE,
+    ):
         return
     queue_mail(db, "reset_password", user, user.email, settings)
 
@@ -169,14 +201,15 @@ def reset_password(
     """token 加新密碼：成功後登出全部裝置、不自動登入（AUT-R58）。"""
     token, user = load_token(db, raw, "reset_password")
     user = lock_user_for_mutation(db, user)
+    check_binding(user, token, "reset_password")
     if not check_password_length(new_password):
         raise APIError(ErrorCode.AUTH_PASSWORD_INVALID, 422)
     if not tokens.consume(db, token):
         raise invalid_token()
     with acting_as(user):
-        # set_password 會刪全部登入狀態、解除鎖定並寫 user.password_set。
+        # set_password 會刪全部登入狀態、解除鎖定、撤銷帳號所有尚未
+        # 使用的 token，並寫 user.password_set。
         set_password(db, user, new_password, is_temporary=False)
-    tokens.revoke_tokens(db, user.id)
     _notify(db, "password_changed_notice", user, user.email, settings)
 
 
@@ -201,6 +234,7 @@ def confirm_email_verification(db: Session, raw: str) -> None:
     """只設驗證標記；不改密碼、不解除強制改密碼、不產生登入（AUT-R61）。"""
     token, user = load_token(db, raw, "verify_email")
     user = lock_user_for_mutation(db, user)
+    check_binding(user, token, "verify_email")
     if not tokens.consume(db, token):
         raise invalid_token()
     user.email_verified_at = clock.utc_now()
@@ -244,10 +278,13 @@ def start_email_change(
     _notify(db, "email_change_notice", user, user.email, settings)
 
 
-def confirm_email_change(db: Session, actor: User, raw: str) -> None:
+def confirm_email_change(
+    db: Session, actor: User, raw: str, settings: MailSettings
+) -> None:
     """本人登入並驗過現密碼後呼叫；唯一性競爭失敗不消耗 token。"""
     token, user = load_token(db, raw, "change_email", actor)
     user = lock_user_for_mutation(db, user)
+    check_binding(user, token, "change_email")
     new_email = user.pending_email
     assert new_email is not None
     if email_in_use(db, new_email, user):
@@ -272,6 +309,9 @@ def confirm_email_change(db: Session, actor: User, raw: str) -> None:
         before={"email": old_email},
         after={"email": user.email},
     )
+    # 舊信箱最後一次收到這個帳號的信：告知已改成哪個（遮罩）新信箱，
+    # 萬一不是本人操作還能及時發現（AUT-R60）。
+    _notify(db, "email_change_done_notice", user, old_email, settings)
 
 
 def override_email(
@@ -334,12 +374,12 @@ def confirm_password_change(
     """本人在原登入上下文點連結並設定新密碼後才生效（AUT-R59）。"""
     token, user = load_token(db, raw, "change_password", actor)
     user = lock_user_for_mutation(db, user)
+    check_binding(user, token, "change_password")
     if not check_password_length(new_password):
         raise APIError(ErrorCode.AUTH_PASSWORD_INVALID, 422)
     if not tokens.consume(db, token):
         raise invalid_token()
     set_password(db, user, new_password, is_temporary=False)
-    tokens.revoke_tokens(db, user.id)
     _notify(db, "password_changed_notice", user, user.email, settings)
     return user
 

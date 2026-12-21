@@ -541,6 +541,8 @@ def set_is_active(
     user.is_active = is_active
     user.updated_by = operator.id
     delete_all_sessions_for_user(session, user.id)
+    # 停用後連結不得再生效；重新啟用也不會讓舊連結復活（AUT-R57）。
+    revoke_tokens(session, user.id)
     session.flush()
     after: dict[str, bool | str] = {"is_active": False}
     if reason is not None:

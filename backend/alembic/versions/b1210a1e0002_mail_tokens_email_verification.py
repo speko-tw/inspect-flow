@@ -69,6 +69,9 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("slot_key", sa.String(200), nullable=False, unique=True),
+        sa.Column(
+            "count", sa.Integer(), nullable=False, server_default="1"
+        ),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index(
