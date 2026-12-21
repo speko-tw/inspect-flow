@@ -42,7 +42,7 @@ export type RowActions = {
 
 type PointRowViewProps = {
   row: PointRow
-  /** 在完整列清單中的位置，用於「第 N 項」。 */
+  /** 在目前可見列清單中的位置，用於「第 N 項」。 */
   index: number
   /** 表格模式的空白尾列。 */
   tail: boolean
@@ -57,6 +57,7 @@ type PointRowViewProps = {
   onBlurValidate: (row: PointRow) => void
 }
 
+/** 穩定列 ID 與欄位組成的控制項 ID，供標籤與錯誤聚焦共用。 */
 export const controlId = (rowId: string, field: PointCell) =>
   `point-${rowId}-${field}`
 const errorId = (rowId: string, field: PointCell) =>
@@ -92,7 +93,16 @@ function PointRowViewBase({
       'aria-label': `${column.label} ${accessibleRow}`,
       'aria-invalid': Boolean(error),
       'aria-required': REQUIRED_FIELDS.includes(key) || undefined,
-      'aria-describedby': error ? errorId(row.id, key) : undefined,
+      'aria-describedby':
+        [
+          error ? errorId(row.id, key) : '',
+          blocked ? limitHintId : '',
+          card && key === 'standard' && row.judgment === 'numeric'
+            ? `${controlId(row.id, key)}-example`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
       'data-point-row': row.id,
       'data-point-field': key,
       disabled: blocked,
@@ -135,7 +145,9 @@ function PointRowViewBase({
                 : row.judgment === 'text'
                   ? '輸入文字條件'
                   : '—'
-              : undefined
+              : key === 'title' && tail && !blocked
+                ? '輸入項次名稱，自動新增下一列'
+                : undefined
           }
           type={key === 'photos' ? 'number' : 'text'}
           value={row[key]}
@@ -158,6 +170,11 @@ function PointRowViewBase({
       content: (
         <>
           {control}
+          {card && key === 'standard' && row.judgment === 'numeric' && (
+            <small id={`${controlId(row.id, key)}-example`}>
+              例：≥ 0.5、5～10、10 ± 0.5
+            </small>
+          )}
           {preview}
           {error && (
             <small
@@ -183,7 +200,7 @@ function PointRowViewBase({
       <button
         type="button"
         aria-describedby={atLimit ? limitHintId : undefined}
-        aria-label={`複製第 ${index + 1} 列`}
+        aria-label={`複製第 ${index + 1} ${card ? '項' : '列'}`}
         disabled={atLimit}
         onClick={() => actions.copy(row.id)}
       >
@@ -191,7 +208,7 @@ function PointRowViewBase({
       </button>
       <button
         type="button"
-        aria-label={`移除第 ${index + 1} 列`}
+        aria-label={`移除第 ${index + 1} ${card ? '項' : '列'}`}
         onClick={() => actions.remove(row.id)}
       >
         移除
