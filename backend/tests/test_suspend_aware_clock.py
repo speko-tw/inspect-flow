@@ -48,7 +48,7 @@ def test_without_suspend_returns_wall_time_unchanged():
     assert source() == host.wall_time
 
 
-def test_session_survives_observed_host_sleep():
+def test_login_survives_observed_host_sleep():
     host = _FakeHost()
     source = _clock(host)
     created = source()
