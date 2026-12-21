@@ -2189,6 +2189,43 @@ describe('admin user and company pages', () => {
     ).toBeInTheDocument()
   })
 
+  it('純範本管理者開非成員專案套用頁時導回範本管理（TPL-R23）', async () => {
+    const fetchMock = managementFetch()
+    renderAdmin('/projects/project-demo-1/inspection-items/templates', false, {
+      has_office_access: false,
+      has_field_access: false,
+      can_inspect_tasks: false,
+      has_project_access: false,
+      can_create_project: false,
+      can_manage_template_library: true,
+      can_browse_templates: true,
+      management_rights: {
+        people: false,
+        all_projects: false,
+        templates: true,
+      },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId('pathname')).toHaveTextContent(
+        /^\/templates$/,
+      ),
+    )
+    expect(
+      screen.queryByRole('region', { name: '範本操作' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: '套用範本到專案' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    // 不得為了顯示獨立頁而讀專案內容。
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes('/projects/project-demo-1'),
+      ),
+    ).toBe(false)
+  })
+
   it('現場-only 成員開套用頁時會導回權限落點', async () => {
     const fetchMock = managementFetch({
       memberProjectIds: ['project-demo-1'],

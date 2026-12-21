@@ -114,6 +114,8 @@ function mockApi(
     reloadFailsAfterSave?: boolean
     listCounts?: boolean
     failProjectItemsOnRequest?: number
+    // 非成員情境：本人成員清單為空，專案只能由 /projects 取得。
+    nonMember?: boolean
   } = {},
 ) {
   let saveRequests = 0
@@ -143,6 +145,7 @@ function mockApi(
           )
     }
     if (url === '/api/v1/me/projects') {
+      if (options.nonMember) return Response.json([])
       return Response.json([
         {
           id: 'project-1',
@@ -476,13 +479,32 @@ describe('專案範本套用與存為範本（#429）', () => {
   })
 
   it('非成員套用頁沒有專案頁框，標題從 h1 開始（F-O08）', async () => {
-    mockApi({ canSave: true })
-    renderPage({ ...USER, has_template_access: true }, [], false, true)
+    // TPL-R23：獨立頁只給 Admin 或跨專案管理權；本人不是成員，
+    // /me/projects 必須為空，專案資料要走 /projects。
+    const calls = mockApi({ canSave: true, nonMember: true })
+    renderPage(
+      {
+        ...USER,
+        has_template_access: true,
+        can_manage_template_library: true,
+        management_rights: {
+          people: false,
+          all_projects: true,
+          templates: true,
+        },
+      },
+      [],
+      false,
+      true,
+    )
 
     // #744：獨立頁的 h1 同樣須先等專案資料，不以最終標題代替載入前提。
     await screen.findByText('試用 A｜試用專案 A', {
       selector: '.tpl-crumb',
     })
+    const requested = calls.mock.calls.map(([input]) => String(input))
+    expect(requested).toContain('/api/v1/projects?limit=100')
+    expect(requested).not.toContain('/api/v1/me/projects')
     expect(
       await screen.findByRole('heading', {
         level: 1,
@@ -497,6 +519,28 @@ describe('專案範本套用與存為範本（#429）', () => {
     ).not.toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByText('試用 A｜試用專案 A')).toBeInTheDocument()
+  })
+
+  it('非成員且本人清單為空時，Admin 以 /projects 載入專案', async () => {
+    const calls = mockApi({ canSave: true, nonMember: true })
+    renderPage(
+      {
+        ...USER,
+        is_admin: true,
+        has_template_access: true,
+        can_manage_template_library: true,
+      },
+      [],
+      false,
+      true,
+    )
+
+    await screen.findByText('試用 A｜試用專案 A', {
+      selector: '.tpl-crumb',
+    })
+    const requested = calls.mock.calls.map(([input]) => String(input))
+    expect(requested).toContain('/api/v1/projects?limit=100')
+    expect(requested).not.toContain('/api/v1/me/projects')
   })
 
   it('把 409 衝突名稱轉成原型指定訊息，並保留中性 404', () => {
@@ -1385,7 +1429,7 @@ describe('專案範本套用與存為範本（#429）', () => {
     })
 
     it('Admin（三項存取皆 true）看得到存為範本', async () => {
-      mockApi({ canSave: true, projectItems: [PROJECT_ITEM] })
+      const calls = mockApi({ canSave: true, projectItems: [PROJECT_ITEM] })
       renderPage({
         ...USER,
         is_admin: true,
@@ -1397,6 +1441,9 @@ describe('專案範本套用與存為範本（#429）', () => {
       expect(
         await screen.findByRole('button', { name: '存為範本' }),
       ).toBeInTheDocument()
+      // Admin 不是靠成員清單看專案，必須走全部專案的 /projects。
+      expect(urls(calls)).toContain('/api/v1/projects?limit=100')
+      expect(urls(calls)).not.toContain('/api/v1/me/projects')
     })
 
     it('has_template_access 缺值（fallback）時不顯示存為範本', async () => {
