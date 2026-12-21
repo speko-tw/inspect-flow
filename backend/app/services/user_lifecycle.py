@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import MetaData, Table, func, inspect, select
 from sqlalchemy.orm import Session
 
+from app.mail.tokens import revoke_tokens
 from app.models import (
     AuditLog,
     AuthSession,
@@ -307,6 +308,9 @@ def delete_user(
     session.query(LoginFailure).filter(LoginFailure.user_id == user.id).delete(
         synchronize_session=False
     )
+    # 退場後信箱已清除，尚未使用的郵件連結（含邀請）全數作廢。寄送紀錄
+    # 以外鍵計入引用，所以寄過信的帳號走保留歷史列，不會撞到 RESTRICT。
+    revoke_tokens(session, user.id)
     from app.services.audit import record_audit_event
 
     record_audit_event(

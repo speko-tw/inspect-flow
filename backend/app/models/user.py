@@ -217,6 +217,15 @@ class User(AuditMixin, TimestampedBase):
         _bounded_string("email"), nullable=True
     )
 
+    # DOM-R97：待接受邀請者不能密碼登入，與 ``is_active`` 分開；舊帳號
+    # 一律 ready。接受邀請或改用臨時密碼後備才轉 ready。
+    account_activation: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="ready",
+        server_default="ready",
+    )
+
     # DOM-R78：偏好屬帳號，資料庫預設也涵蓋直接 SQL 建立的帳號。
     appearance: Mapped[str] = mapped_column(
         String(6), nullable=False, default="system", server_default="system"
@@ -343,6 +352,10 @@ class User(AuditMixin, TimestampedBase):
         CheckConstraint(
             "appearance IN ('system', 'light', 'dark')",
             name="appearance_values",
+        ),
+        CheckConstraint(
+            "account_activation IN ('pending_invitation', 'ready')",
+            name="account_activation",
         ),
         CheckConstraint(
             "auth_source IN ('local', 'external')", name="auth_source"

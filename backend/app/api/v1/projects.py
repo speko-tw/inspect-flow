@@ -629,6 +629,8 @@ def list_manager_candidates(
         User.is_active.is_(True),
         User.is_system.is_(False),
         User.deleted_at.is_(None),
+        # DOM-R97：經理候選須已接受邀請、可登入履責。
+        User.account_activation == "ready",
     ]
     keyword = _candidate_keyword(q)
     filters.append(

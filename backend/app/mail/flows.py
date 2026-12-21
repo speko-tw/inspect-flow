@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.mail import tokens
@@ -21,7 +22,7 @@ from app.mail.messages import (
     link_for,
 )
 from app.mail.settings import MailSettings
-from app.models import MailDelivery, User
+from app.models import MailDelivery, User, UserInvitation
 
 # 本模組處理的帳號郵件用途；其餘（test）由 worker 原邏輯處理。
 FLOW_PURPOSES = tuple(LINK_PATHS) + NOTICE_PURPOSES
@@ -61,10 +62,27 @@ def _eligible(user: User | None, purpose: str, recipient: str) -> bool:
         return user.email_verified_at is None and _same(user.email, recipient)
     if purpose == "change_email":
         return _same(user.pending_email, recipient)
+    if purpose == "invitation":
+        # 邀請寄出前仍須是待接受、信箱未被更正；撤銷或後備切換後
+        # 帳號已不是待接受，排隊中的邀請信隨之取消（AUT-R62）。
+        return user.account_activation == "pending_invitation" and _same(
+            user.email, recipient
+        )
     if purpose == "password_changed_notice":
         return _same(user.email, recipient)
     # 舊信箱／新信箱的變更通知：收件者本來就不等於目前信箱。
     return True
+
+
+def _invitation_active(db: Session, user: User) -> bool:
+    """帳號目前有一筆仍有效、且綁定目前信箱的邀請。"""
+    target = db.scalar(
+        select(UserInvitation.target_email).where(
+            UserInvitation.user_id == user.id,
+            UserInvitation.state == "active",
+        )
+    )
+    return target is not None and _same(target, user.email)
 
 
 def prepare(
@@ -84,6 +102,9 @@ def prepare(
     if not _eligible(user, delivery.purpose, delivery.recipient):
         return Prepared(False)
     assert user is not None
+    if delivery.purpose == "invitation" and not _invitation_active(db, user):
+        # 撤銷、重寄或更正信箱後，舊的待寄邀請不得再寄（AUT-R62）。
+        return Prepared(False)
     if not mint:
         return Prepared(True)
     link = None

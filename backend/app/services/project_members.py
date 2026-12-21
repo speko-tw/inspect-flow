@@ -505,6 +505,8 @@ def transfer_project_manager(
         target.role == _MANAGER
         or target_user is None
         or not target_user.is_active
+        # DOM-R97：待接受邀請者不能成為專案經理。
+        or target_user.account_activation != "ready"
         or target_user.deleted_at is not None
     ):
         raise ManagerTransferInvalidError(

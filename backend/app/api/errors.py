@@ -229,6 +229,10 @@ class ErrorCode(DescribedStrEnum):
         "user.email_conflict",
         "The email is already in use.",
     )
+    USER_INVITATION_NOT_PENDING = (
+        "user.invitation_not_pending",
+        "The account is not waiting for an invitation to be accepted.",
+    )
     USER_EMPLOYEE_NO_CONFLICT = (
         "user.employee_no_conflict",
         "The employee number is already in use at this company.",

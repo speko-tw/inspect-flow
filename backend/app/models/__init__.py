@@ -81,12 +81,14 @@ from app.models.template_system import (
     TemplateTextStandard,
 )
 from app.models.user import User
+from app.models.user_invitation import UserInvitation
 from app.models.user_password import UserPassword
 
 __all__ = [
     "MailDelivery",
     "MailRateSlot",
     "MailToken",
+    "UserInvitation",
     "Report",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",

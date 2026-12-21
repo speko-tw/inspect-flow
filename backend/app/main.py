@@ -28,6 +28,7 @@ from app.api.v1.evidence_read import router as evidence_read_router
 from app.api.v1.health import router as health_router
 from app.api.v1.inspection_planning import router as inspection_planning_router
 from app.api.v1.inspection_results import router as inspection_results_router
+from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
 from app.api.v1.me import router as me_router
 from app.api.v1.project_company_roles import (
@@ -133,6 +134,7 @@ def create_app() -> FastAPI:
     app.include_router(audit_logs_router, prefix="/api/v1")
     app.include_router(mail_router, prefix="/api/v1")
     app.include_router(account_mail_router, prefix="/api/v1")
+    app.include_router(invitations_router, prefix="/api/v1")
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(report_generation_router, prefix="/api/v1")
