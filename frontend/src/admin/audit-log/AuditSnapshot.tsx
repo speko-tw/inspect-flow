@@ -81,6 +81,8 @@ const FIELD_LABELS: Record<string, string> = {
   bundle_name: '權限組合',
   source_type: '來源類型',
   management_rights: '管理權',
+  confirmed_by: '確認者',
+  project_roles: '專案固定角色',
   restored_permission_codes: '恢復的權限',
   removed_permission_codes: '移除的權限',
   restored_delegated_modules: '恢復的權限管理委派',
@@ -268,6 +270,19 @@ function readable(
       .filter((key) => granted.includes(key))
       .map((key) => MANAGEMENT_RIGHT_LABELS[key])
     return rights.length ? rights.join('、') : '無'
+  }
+  // 權限改制轉換：{專案識別: 固定角色或 null}；專案以名稱呈現，
+  // 查不到名稱的不外露，沒有角色顯示「無」。
+  if (field === 'project_roles') {
+    const parts = Object.entries(record(value))
+      .map(([id, role]) => {
+        const name = lookup.projectName(id)
+        if (!name) return null
+        const label = typeof role === 'string' ? VALUE_LABELS[role] : null
+        return `${name}：${label ?? '無'}`
+      })
+      .filter((part): part is string => part !== null)
+    return parts.length ? parts.join('、') : null
   }
   // items 是 {項目編號: 名稱}：編號不外露，只列名稱。
   if (field === 'items' && value && typeof value === 'object') {

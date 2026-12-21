@@ -222,3 +222,21 @@ def test_missing_dialect_plugin_is_reported_as_driver_error(
         "private-value" not in captured.err and "Traceback" not in captured.err
     )
     assert "schema" not in captured.err and captured.out == ""
+
+
+def test_review_table_asks_what_the_owner_must_decide(engine):
+    """#1083：「要你決定」欄寫出問題，並說清管理權兩種來源的差別。"""
+    report = exercise_preview(engine)
+    markdown = render_markdown(report)
+    header = "| 人員 | 原因 | 專案名稱 | 要你決定 |"
+    assert header in markdown
+    # 同一段開頭交代：映射來的管理權自動套用；未自動授予指 project.create。
+    intro = markdown.split("## 待確認", 1)[1].split(header, 1)[0]
+    assert "看全部專案進度" in intro and "跨專案管理權" in intro
+    assert "project.create" in intro and "要你決定" in intro
+    assert "此人已因已裁定的「看全部專案進度」映射取得跨專案管理權" in markdown
+    assert "要不要授予人員管理" in markdown
+    assert "要給哪個固定角色" in markdown
+    for item in report["review_summary"]["items"]:
+        assert item["decision"]
+    assert "未自動授予" in "".join(report["notes"])

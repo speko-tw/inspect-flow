@@ -563,6 +563,36 @@ describe('#1196 白話區補齊業務欄位', () => {
     expect(screen.queryByRole('row', { name: /管理權/ })).toBeNull()
   })
 
+  it('權限改制轉換：專案以名稱列出固定角色，查不到的專案與識別碼不外露', () => {
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="user.permission_migrated"
+        before={{
+          conversion_id: 'c-1',
+          plan_digest: 'd',
+          confirmed_by: 'DEMO 負責人',
+          project_roles: { 'known-project': null, 'gone-project': null },
+        }}
+        after={{
+          conversion_id: 'c-1',
+          plan_digest: 'd',
+          confirmed_by: 'DEMO 負責人',
+          project_roles: {
+            'known-project': 'manager',
+            'gone-project': 'viewer',
+          },
+        }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /專案固定角色/ }))).toEqual([
+      '辦公大樓：無',
+      '辦公大樓：專案經理',
+    ])
+    expect(screen.queryByText(/c-1/)).toBeNull()
+    expect(screen.queryByText(/gone-project/)).toBeNull()
+  })
+
   it('也接受 {key: 布林} 形狀的管理權', () => {
     render(
       <AuditChanges
