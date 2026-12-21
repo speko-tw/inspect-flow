@@ -229,6 +229,7 @@
 | `POST` | `/api/v1/auth/invitation-acceptances` | `{token,password}`；成功 204，完成後至登入頁 | 公開、僅 invitation token |
 | `POST` | `/api/v1/users/{user_id}/invitations` | 寄送／重寄邀請，202；回應無連結 | Admin 或人員管理權，僅可管理之待接受帳號 |
 | `DELETE` | `/api/v1/users/{user_id}/invitations` | 撤銷邀請，204 | 同上 |
+| `POST` | `/api/v1/users/{user_id}/invitation-fallback` | 撤銷邀請並改發臨時密碼（AUT-R46 後備）；回應同重設臨時密碼，密碼只顯示一次，帳號回到 ready 並須先改密碼 | Admin 或人員管理權，僅可管理之待接受帳號 |
 | `POST` | `/api/v1/join-requests`（0.8.x） | 開啟時一律 202「請查收信箱」，關閉 404；驗證、核准／駁回介面由 #1214 計畫補齊 | 選配公開申請；核准／駁回限人員管理權／Admin |
 | `GET` | `/api/v1/setup/status` | 回傳 `{"setup_required": true \| false}`；`admin` 尚未設定密碼時為 `true` | 公開（AUT-R44） |
 | `POST` | `/api/v1/setup/admin-password` | 本體 `{"code": "…", "password": "…"}`；成功 204，設定 `admin` 密碼、作廢首次登入碼、設定登入 Cookie；碼錯誤、過期、作廢或被鎖 401 `setup.invalid_code`；已設定過密碼 409 `setup.already_completed`；密碼不符規則 422 `auth.password_invalid` | 公開（AUT-R44） |

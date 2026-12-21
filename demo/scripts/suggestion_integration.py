@@ -32,6 +32,7 @@ from seed import (  # noqa: E402
     build_template_points,
     change_first_password,
     require_loopback_base,
+    temporary_password_of,
 )
 
 PASSWORD = "DemoSuggest2026"
@@ -158,7 +159,7 @@ def create_user(base, admin, company_id, key, name, tag, rights):
         },
     )
     change_first_password(
-        base, username, created["temporary_password"], PASSWORD
+        base, username, temporary_password_of(admin, created), PASSWORD
     )
     if rights:
         admin.call(
