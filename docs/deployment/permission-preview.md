@@ -1,6 +1,6 @@
 # 權限轉換唯讀預覽
 
-本指令是 #1200／#1083 的演練工具，供負責人逐人確認固定角色切換影響。它不執行轉換，也不新增、回填或改寫操作紀錄（ALG-R35）。實際轉換、轉換事件、備份及收緊約束由 #1083 處理。
+本指令是 #1200／#1083 的演練工具，供負責人逐人確認固定角色切換影響。它不執行轉換，也不新增、回填或改寫操作紀錄（ALG-R35）。實際轉換見 [權限切換](permission-cutover.md)（`permission-apply`）；本指令仍是唯讀。
 
 ## 執行
 
@@ -11,6 +11,8 @@ export INSPECTFLOW_DATABASE_URL='sqlite:////absolute/path/to/copy.db'
 cd backend
 uv run --locked python -m app permission-preview > preview.md
 uv run --locked python -m app permission-preview --format json > preview.json
+uv run --locked python -m app permission-preview \
+  --format decisions-template > decisions.json
 ```
 
 PostgreSQL 同樣使用 `INSPECTFLOW_DATABASE_URL`（SQLAlchemy 的 `postgresql+psycopg` URL）。可使用僅能讀取所需資料表的帳號。不需啟動 API，不需登入，也不接受套用／確認參數。請由具資料庫操作權限的維運人員執行。
@@ -34,9 +36,11 @@ SQLite 只開啟既有檔案（`mode=ro`），另開啟 `query_only` 並明確�
 
 既有三項管理權與固定角色保留。自建、改名或改過權限內容的同名角色不依名稱猜測；預設角色內容以 `b209b60` 的 `default_permissions.py` 及當時代碼表辨識。歷史角色早期尚未包含後來新增代碼時，也會保守列入確認。
 
-Markdown 開頭的「待確認 X／Y 人」表列出人員、原因與專案名稱；JSON 的 `review_summary` 提供相同彙總，同一人有多個原因仍只計一人。未開通項會列出缺少的 `.use` 碼。已刪除帳號顯示「已刪除」，以 `deleted_account` 分類列入確認，和停用分開。
+Markdown 開頭的「待確認 X／Y 人」表列出人員、原因、專案名稱與「要你決定」（寫出要回答的問題）；JSON 的 `review_summary` 提供相同彙總，同一人有多個原因仍只計一人。未開通項會列出缺少的 `.use` 碼。已刪除帳號顯示「已刪除」，以 `deleted_account` 分類列入確認，和停用分開。
 
-確認清單包含：原可開專案者、委派者、無角色成員、角色所需模組未完整開通者、自建／修改角色與外部及已刪除帳號。委派不會變成人員管理權；可開專案不會直接變成跨專案管理。外部帳號不推定新增固定角色或管理權；其他未決成員不補 `viewer`。同一人的已裁定映射仍可列出，但 `mapping_complete=false` 表示結果未完整，`after` 僅為已知部分；此時 `removed` **不是核准收回清單**。須交負責人逐人確認後，才在 #1083 決定最終轉換。
+確認清單包含：原可開專案者、委派者、無角色成員、角色所需模組未完整開通者、自建／修改角色與外部及已刪除帳號。委派不會變成人員管理權；可開專案不會直接變成跨專案管理。外部帳號不推定新增固定角色或管理權；其他未決成員不補 `viewer`。同一人的已裁定映射仍可列出，但 `mapping_complete=false` 表示結果未完整，`after` 僅為已知部分；此時 `removed` **不是核准收回清單**。須交負責人逐人確認後，才可轉換：用 `--format decisions-template` 產出待填的決定檔，再依[權限切換](permission-cutover.md)流程 dry-run 與 apply。
+
+管理權有兩種來源：已裁定的映射（「看全部專案進度」→ 跨專案管理權、「管理範本」→ 範本管理權）自動套用，所以管理權欄會出現「無 → 跨專案管理權」；「未自動授予」指的是可開專案（`project.create`），沒有對應映射，須在決定檔逐人回答。已刪除帳號不得持有管理權（DOM-R93），不套用映射。
 
 ## 比較邊界與重現
 
