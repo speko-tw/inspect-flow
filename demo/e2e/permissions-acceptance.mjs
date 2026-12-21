@@ -40,7 +40,7 @@ const expectedNavigation = {
     ],
   },
   'demo-manager': { links: ['全部專案', '我的專案'] },
-  'demo-office': { links: ['我的任務', '我的專案'] },
+  'demo-office': { links: ['我的任務', '我的專案', '範本'] },
   'demo-field-a': { links: ['我的任務', '我的專案'] },
   'demo-field-b': { links: ['我的任務', '我的專案'] },
   'demo-template-manager': { links: ['範本'] },
@@ -256,7 +256,16 @@ try {
   await page.getByRole('heading', { name: '我的任務' }).waitFor()
   await page.getByText('大樓機房排水檢查').waitFor()
   await page.goto(`${base}/templates`)
-  await page.getByRole('heading', { name: '無權限' }).waitFor()
+  await page.getByRole('heading', { name: '查核範本' }).waitFor()
+  await page.getByText('唯讀查看', { exact: true }).waitFor()
+  assert.equal(
+    await page.getByRole('link', { name: '範本', exact: true }).count(),
+    0,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: '新增工程類別' }).count(),
+    0,
+  )
   // TPL-R09：任一專案成員可讀範本庫（唯讀），但不能寫入。
   assert.equal((await api('/template-categories')).status, 200)
   assert.equal(

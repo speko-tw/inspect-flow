@@ -247,3 +247,9 @@ T1～T20 的條文是各歷史 issue／PR 的實作範圍記錄；其舊授權�
 | 判定方式／條件／範圍形式的選項按鈕 | `frontend/src/admin/templates/NumericStandardEditor.tsx`、`frontend/src/styles.css` 的 `.tpl-option-buttons` | 同目錄 `NumericStandardEditor.test.tsx` 驗兩卡三組互相獨立、原回呼與鎖定語意；沿用 `MeasurementFieldEditor.test.tsx` 回歸。375／1280 淺深色瀏覽器檢查 radio 本體實際命中區手機至少 48px／電腦至少 44px、✓＋2px 主色框＋700、兩卡一致、鍵盤及 disabled 行為（UDS-R34、UDS-R39）。 |
 
 表中未重列目錄的檔案均位於 `frontend/src/admin/templates/`。原第二卡色差未在本次基準重現；本單依 UDS-R34 統一選項按鈕外觀，不將未重現原因當成已排除。此表列驗證方法，實測結果以工作單回報為準。
+
+## P3 範本讀取與頁籤（#1082）
+
+依 TPL-R09／R34、ADM-R50 與 UDS-R19，保留後端既有授權，前端分開範本讀取路由與全站入口；共用子頁籤連到查核項目範本、審核／本人建議，R5 前不顯示報告樣板。移除舊跨專案存為範本 UI 與路由，取代 T6 對該流程的舊描述，不處理 TPL-R09 尚待裁定的專案內直接存檔後端。角色矩陣驗證查閱、查核、工程師、經理、Admin、範本管理者與新人，重跑 A1 落點、建議權限與 `make check`；1440／360 淺深色各留工程師與查閱視角截圖。僅封存專案成員讀取仍待決，維持可讀。
+
+改動責任範圍：`frontend/src/routes.ts`、`auth/landing.ts`、`layout/AppHeader.tsx`、`admin/AdminPage.tsx` 與各自測試；`admin/templates/TemplateTabs.*`、`TemplatesPage.*`、`suggestions/api.*`、`suggestions/routing.test.tsx`；移除 `SaveTemplateFromProjectPage.*`；`frontend/src/styles.css` 僅唯讀標記中性色；`backend/tests/api/test_template_read_rules.py`；本工作單涉及的 ADM／TPL／UDS 規格、計畫與意圖用詞。沒有 migration、manifest 或 lockfile 變更。

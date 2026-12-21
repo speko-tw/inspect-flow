@@ -6,6 +6,14 @@
 
 目前 UI 路由、導覽及落點依規格 ADM-R50；P1 沿用既有授權，例外先修範本先於人員與公司落點順序；P3 依 ADM-R23 固定優先序及專案固定角色判斷 PM，封存上線時 /me/projects 帶生命週期狀態。本計畫較早任務中的 `/admin/...` 字樣只保留為當時背景，不代表現行 UI 路徑。API 路徑不隨 UI 路由調整。
 
+## 郵件系列銜接（#1208）
+
+R1 契約同步：郵件模式只依 [PDP-R39](../pilot-deployment/spec.md#業務郵件底座12081209) 的 off／dry-run／on；登入頁旗標及不真寄提示由既有 profile 的 SUP-R33 白名單提供，不新增公開端點。所有臨時密碼均可直接改密碼後進系統，再驗 email；邀請未接受者可先加入專案；寄送／撤銷稽核在管理者 HTTP 交易，worker 不寫稽核。上述協調者細節為規格設計，非負責人裁定；驗收含 AUT-AC97～AC98。
+
+ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀請清單與後備分支，#1213 抽共用 ADM-R57 查詢、加入個人／全站開關及當日冪等；不重寫逾期定義。
+
+依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
@@ -188,3 +196,9 @@
 | T30 | P2 停用／刪除雙操作、名稱確認、影響數量／唯一PM交接與不可恢復提示；既有停用／刪除引用整批PUT差異驗證；人員管理者只有數量，名稱按專案原授權；後端落實全量計數、個資清除／歷史快照、永久識別台帳與稽核同交易。交付拆分：後端由 #1153／PR #1152 交付；前端刪除確認畫面（影響預覽、輸入名稱確認、不可恢復提示）由 #1079 的 PR 交付；兩者合併後 #1077 才算完成。 | `backend/app/api/v1/users.py`、`companies.py`、`auth.py`、`backend/app/services/user_lifecycle.py`、`companies.py`、`users.py`、`company_vendor.py`、`reference_tracking.py`、`backend/app/models/`、單一新 Alembic migration、API/auth/service tests、P2 API 契約 | 本次規格人工審查合併；#1077；ProjectCompany model/API 真實整合由 #922 獨立負責，不以 ReportCompanyRoleMapping 代替 | ADM-AC35、AC60、AC75～AC79；DOM-AC105 | #1077、#1153、#1079 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
+
+## P3 範本讀取與頁籤（#1082）
+
+依 TPL-R09／R34、ADM-R50 與 UDS-R19，保留後端既有授權，前端分開範本讀取路由與全站入口；共用子頁籤連到查核項目範本、審核／本人建議，R5 前不顯示報告樣板。移除舊跨專案存為範本 UI 與路由，取代 T6 對該流程的舊描述，不處理 TPL-R09 尚待裁定的專案內直接存檔後端。角色矩陣驗證查閱、查核、工程師、經理、Admin、範本管理者與新人，重跑 A1 落點、建議權限與 `make check`；1440／360 淺深色各留工程師與查閱視角截圖。僅封存專案成員讀取仍待決，維持可讀。
+
+改動責任範圍：`frontend/src/routes.ts`、`auth/landing.ts`、`layout/AppHeader.tsx`、`admin/AdminPage.tsx` 與各自測試；`admin/templates/TemplateTabs.*`、`TemplatesPage.*`、`suggestions/api.*`、`suggestions/routing.test.tsx`；移除 `SaveTemplateFromProjectPage.*`；`frontend/src/styles.css` 僅唯讀標記中性色；`backend/tests/api/test_template_read_rules.py`；本工作單涉及的 ADM／TPL／UDS 規格、計畫與意圖用詞。沒有 migration、manifest 或 lockfile 變更。

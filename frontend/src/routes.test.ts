@@ -309,7 +309,6 @@ describe('product route metadata', () => {
       [ROUTES.dashboardTasks, '/overview/projects/p1/tasks'],
       [ROUTES.dashboardTask, '/overview/projects/p1/tasks/t1'],
       [ROUTES.adminTemplates, '/templates'],
-      [ROUTES.templateSaveFromProject, '/templates/from-project'],
       [ROUTES.projectHome, '/projects/p1'],
       [ROUTES.projectEdit, '/projects/p1/edit'],
       [ROUTES.projectMembers, '/projects/p1/members'],

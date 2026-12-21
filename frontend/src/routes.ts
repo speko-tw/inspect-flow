@@ -11,6 +11,7 @@ export type RoutePermission =
   | 'dashboard-access'
   | 'project-create-access'
   | 'template-library-access'
+  | 'template-management'
   | 'project-access'
   | 'project-template-access'
   | 'field-task-access'
@@ -161,17 +162,12 @@ export const ROUTES = {
   reviewSuggestions: {
     path: '/templates/suggestions/*',
     title: PAGE_TITLES.templateSuggestions,
-    permission: 'template-library-access',
+    permission: 'template-management',
   },
   mySuggestions: {
     path: '/settings/template-suggestions/*',
     title: PAGE_TITLES.mySuggestions,
     permission: 'authenticated',
-  },
-  templateSaveFromProject: {
-    path: '/templates/from-project',
-    title: PAGE_TITLES.templates,
-    permission: 'template-library-access',
   },
   projectHome: {
     path: '/projects/:projectId',
@@ -323,6 +319,15 @@ export function canManagePeople(
   return user.is_admin || user.management_rights?.people === true
 }
 
+/** TPL-R09／A2：導覽與讀取權分開，查閱／查核仍可由深連結讀取。 */
+export function showTemplatesNavigation(user: RouteAccessUser): boolean {
+  return Boolean(
+    user.is_admin ||
+    user.can_manage_template_library ||
+    user.project_roles?.some((role) => ['engineer', 'manager'].includes(role)),
+  )
+}
+
 /** 依路由宣告的權限類別判斷是否可進入；資料 API 仍是最終授權。 */
 export function canAccessRoute(
   user: RouteAccessUser,
@@ -345,6 +350,12 @@ export function canAccessRoute(
     case 'dashboard-access':
       return user.is_admin || user.management_rights?.all_projects === true
     case 'template-library-access':
+      return Boolean(
+        user.is_admin ||
+        user.can_browse_templates ||
+        user.can_manage_template_library,
+      )
+    case 'template-management':
       return Boolean(user.is_admin || user.can_manage_template_library)
     case 'project-access':
       return Boolean(user.is_admin || user.has_project_access)
@@ -406,9 +417,8 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   { route: ROUTES.projectListManage, end: true },
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
-  { route: ROUTES.templateSaveFromProject, end: true },
   { route: ROUTES.reviewSuggestions, end: false },
-  { route: ROUTES.adminTemplates, end: false },
+  { route: ROUTES.adminTemplates, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },
   { route: ROUTES.fieldShell, end: false },

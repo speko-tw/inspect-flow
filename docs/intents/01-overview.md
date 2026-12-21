@@ -22,11 +22,13 @@ MVP 核心是本公司人員自己的查核流程（內業派工、現場查核�
 
 檢查時機與停留點，MVP 不做，之後再加；缺失改善追蹤（[#76](https://github.com/speko-tw/inspect-flow/issues/76)，0.7.x）與簽認（[#77](https://github.com/speko-tw/inspect-flow/issues/77)，0.7.x）另有版本處理。
 
-跨專案管理台顯示查核計畫的「查核逾期」與未設日期計畫；預定查完日選填、不從專案工期推算，只顯示、不通知、不表示施工進度（依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；[KD-74](03-decisions-and-stack.md#kd-74)）。
+跨專案管理台顯示查核計畫的「查核逾期」與未設日期計畫；預定查完日選填、不從專案工期推算，不表示施工進度；逾期郵件採每人每日最多一封彙整，見 [KD-80](03-decisions-and-stack.md#kd-80)（依據：[負責人裁定（#778，2026-10-29）](https://github.com/speko-tw/inspect-flow/issues/778)；[KD-74](03-decisions-and-stack.md#kd-74)）。
 
 `Dashboard` 用來監控；DOCX／PDF 才是正式交付與歸檔產物（依據：架構基準 §20.1、§20.22）。Pilot 還要驗證現場操作、排程、網路、容量、備份與報告產製時間（依據：架構基準 §31）。
 
 現場流程**應**在手機與平板上容易操作；Pilot 要實測現場裝置與網路（依據：架構基準 §5.3、§13A.13、§31）。
+
+一般帳號採邀請制，由管理者建帳、本人接受邀請設定密碼；支援已驗證信箱的忘記密碼自助重設、變更密碼寄信認證與 email 變更驗證。PDP-R39 off 或寄送失敗時保留一次性臨時密碼後備；所有臨時密碼以現密碼＋新密碼直接完成首次變更，成功後才引導驗證 email（規格設計，非負責人裁定）；首次設定精靈與內建 `admin` 伺服器救援維持原邊界。公開申請加入屬 0.8.x 預設關閉的選配，不開放直接註冊（依據：負責人 2026-12-21 指示與 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 協調者決定；[KD-79](03-decisions-and-stack.md#kd-79)～[KD-81](03-decisions-and-stack.md#kd-81)）。郵件底座、邀請、驗證、密碼與逾期彙整歸 0.7.x；實際完成狀態以程式碼與 issue 為準。
 
 ### 核心價值
 
@@ -102,10 +104,10 @@ flowchart LR
 - **Phase 4 — Inspection Planning**：`InspectionPlan`、`InspectionTask`、任務需求快照；查驗項目與查驗點由內業事先給定，MVP 不以間距（interval）自動切分任務為必要流程（見 [KD-36](03-decisions-and-stack.md#kd-36)）。
 - **Phase 5 — Field UI & Admin Dashboard（現場介面與管理後台）**：今日任務、任務詳情、證據檢查清單、狀態；後台交付原定的今日工作量、完成數、完成率、專案進度、工程師進度、唯讀總覽、管理畫面及 Dashboard 查詢 API。完成數與完成率於 0.5.x 依 Task 狀態計算，0.7.x 完成驗證上線後，同一指標改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)）；沒有其他需依證據或伺服器完成驗證才得出的指標。
 - **Phase 6 — Evidence（證據）**：拍照、現場編修並確認產生現場版、上傳、內業加工產生內業版（內業之後編修直接更新內業版本身，不另存新版本）、儲存、Evidence 紀錄（見 [KD-32](03-decisions-and-stack.md#kd-32)、[KD-61](03-decisions-and-stack.md#kd-61)）。
-- **Phase 7 — Completion Validation、權限改版與報告交付**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不因完成驗證另拆儀表板指標；另依 [KD-74](03-decisions-and-stack.md#kd-74) 顯示查核計畫逾期及未設日期資訊，只顯示、不通知、不碰施工進度；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。 權限改版（[KD-78](03-decisions-and-stack.md#kd-78)）與專案報告產生並列近期最優先，依 [負責人指示](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7675303946)。
+- **Phase 7 — Completion Validation、權限改版與報告交付**：必要證據 vs. 已上傳證據的伺服器端驗證；查核項次結果分符合、不符合、不適用，各結果的必填內容見 [KD-54](03-decisions-and-stack.md#kd-54)。完成驗證上線後，管理後台完成數與完成率改採伺服器驗證結果（依 [KD-66](03-decisions-and-stack.md#kd-66)），不因完成驗證另拆儀表板指標；另依 [KD-74](03-decisions-and-stack.md#kd-74) 顯示查核計畫逾期及未設日期資訊，不碰施工進度，逾期彙整依 [KD-80](03-decisions-and-stack.md#kd-80)；客戶伺服器部署與上線依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。 權限改版（[KD-78](03-decisions-and-stack.md#kd-78)）與專案報告產生並列近期最優先，依 [負責人指示](https://github.com/speko-tw/inspect-flow/issues/1071#issuecomment-7675303946)。
 
   報告交付包含 Report View Model、DOCX 範本、DOCX／PDF 與版次資料。MVP **必須**保存報告範本（報告版面）版本、文件編號、版次、產製者與時間、兩種檔案鍵、資料快照與 SHA-256；已核發檔案**不得**覆蓋（依據：架構基準 §20.22、§30 Phase 9）。MVP 簽名欄留白並列印後親筆簽名，角色由樣板決定（[KD-76](03-decisions-and-stack.md#kd-76)；其他簽核流程仍待另行裁定）（依據：架構基準 §15、§20.12）。
-- **Phase 8 — Formal Report Delivery**：專案報告產生與治理已依負責人指示提前併入 Phase 7／0.7.x，本階段不重複排入；範圍與來源見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)。
+- **Phase 8 — 申請加入選配**：專案報告產生與治理已依負責人指示提前併入 Phase 7／0.7.x；本階段提供預設關閉、驗證後由人員管理者核准的申請加入選配（#1214，[KD-79](03-decisions-and-stack.md#kd-79)）；範圍與來源見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)。
 
 - **Phase 9 — Pilot Deployment**：客戶伺服器部署與上線已依負責人指示移至 0.7.x（見 [版本路線圖](06-versioning-and-milestone-governance.md#roadmap)）。Docker 試用部署已提前在 0.6.x（#758）落地：單一 Linux 主機、Docker Compose、持久化儲存；瀏覽器經主機反向代理 HTTPS 連入，代理以 HTTP 轉送同時提供前端與 API 的單一容器（見 [KD-09](03-decisions-and-stack.md#kd-09)）。
 - **Phase 10 — Pilot Hardening & Release Readiness（試營運強化與發布整備）**：依試營運回饋修正問題，強化效能、資安與維運，驗證相容性、備份／還原及報告正確性，完成發布整備。

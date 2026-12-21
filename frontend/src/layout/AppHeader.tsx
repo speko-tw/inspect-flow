@@ -17,7 +17,7 @@ import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
-import { canAccessRoute, ROUTES } from '../routes'
+import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
 import { NAV_LABELS } from '../terms'
 
 export const SYSTEM_NAME = 'InspectFlow 工程查核系統'
@@ -60,7 +60,7 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
   if (canAccessRoute(user, ROUTES.adminProjects)) {
     items.push({ to: ROUTES.adminProjects.path, label: NAV_LABELS.projects })
   }
-  if (canAccessRoute(user, ROUTES.adminTemplates)) {
+  if (showTemplatesNavigation(user)) {
     items.push({ to: ROUTES.adminTemplates.path, label: NAV_LABELS.templates })
   }
   if (canAccessRoute(user, ROUTES.adminPeople)) {

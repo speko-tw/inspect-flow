@@ -4,6 +4,12 @@
 
 本計畫依已凍結的 Plan／Task、ProjectZone 與 Task 地點需求及驗收條件拆分工作。KD-56 沒有涵蓋的細節及本規格選定的規格設計見 [spec.md](spec.md#開工門檻逐實體比對)；實作 task 開立前仍須核對最新來源及責任檔案。
 
+## 郵件系列銜接（#1208）
+
+IP-R33／IP-AC31 的日期說明由 #1213 與逾期彙整同步更新，不因修改日期立即寄信；實際逾期判定只用 ADM-R57 共用入口。
+
+依賴、Issue-to-AC 對照與共用檔案責任見 [郵件系列後續實作](../authentication/plan.md#郵件系列後續實作1208)。本次只改文件，新增／改寫郵件契約待 [#1208](https://github.com/speko-tw/inspect-flow/issues/1208) 的 PR 合併後作基準，不宣告已實作或已通過畫面原型關卡。
+
 ## 任務
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
@@ -24,7 +30,7 @@
 | T15 | 將專案查核項目 PATCH 的查詢、驗證、寫入與受影響 Task 組裝移入 Service 層；同一來源項目的 Task 以批次查詢載入，每個受影響 Plan 只重算一次；以服務層委派契約、既有 PATCH 行為測試及多 Plan／多 Task 回歸測試驗證行為不變 | `backend/app/api/v1/inspection_planning.py`、`backend/app/services/inspection_planning.py`、`backend/tests/contract/test_project_item_edit_service_boundary.py`、`backend/tests/services/test_inspection_planning.py` | T2、T3、T12 | IP-AC03～IP-AC05 | #622 |
 | T13 | 草稿 Task 修改查核項目（IP-R20）：新增 `PUT /api/v1/inspection-tasks/{task_id}/items` 與服務層；入口先預檢封存 Plan 與 Task 狀態、鎖後複檢，依來源項目、Plan、Task 的鎖序在同一交易重建明細與 Snapshot，持鎖後重讀舊項目集合，並寫入 `inspection_task.items_updated`；計畫頁草稿任務加「修改查核項目」獨立表單頁（IP-R28，含取消、未儲存提醒、錯誤在欄位旁），缺查核項目的派出阻擋捷徑改開此表單；補後端、PostgreSQL 並行與前端測試 | `backend/app/services/inspection_planning.py`、`backend/app/api/v1/inspection_planning.py`、`backend/tests/services/test_inspection_planning.py`、`backend/tests/api/test_inspection_planning_api.py`、`backend/tests/db/test_project_item_edit_concurrency.py`、`backend/tests/services/test_audit.py`、`frontend/src/admin/planning/` | T3、T4、T12 | IP-AC20、ADM-AC42 | [#615](https://github.com/speko-tw/inspect-flow/issues/615) |
 | T16 | P3 角色切換與任務指派權限：實作指派候選查詢與建立／派出／調整端點的角色分離；候選限同專案啟用查核人員以上，規劃操作者限工程師以上；保留 Task／Plan 狀態、revision、快照、分區及排序分頁 | 指派 API／service、授權測試及 `inspection-planning` 規格 | domain-model／authentication P3 授權契約；不依賴 P4 完成 | IP-R05、R09、R12；候選／操作者拒絕與交易回滾測試 | #1073 P3 |
-| T30 | 將專案「新增查核項目」改為桌面預設表格、窄版預設長條且可記憶切換的雙模式輸入；建立可由範本庫（#1163）與 #1066 匯入共用的列轉項次、標準文法與 TSV／CSV parser；接入列錯誤、共用貼上預覽（共用 ConfirmBox 與 inert 焦點陷阱）、200 項次上限、本機暫存生命週期（逾期與非目前使用者草稿清理、登出清除、離開時寫出）；報告 DOCX 補印等於標準的誤差；同步支援文件與合成貼上資料 | `frontend/src/admin/templates/batchRows.ts`、PointGrid 表格／長條呈現與列、貼上預覽元件、`frontend/src/admin/projectItems/ProjectItemCreatePage.tsx` 與草稿 hook、`frontend/src/ui/useModalInert.ts`、草稿儲存工具、`frontend/src/auth/LogoutButton.tsx`、`backend/app/services/report_docx_values.py`、相關測試、`frontend/src/support/content/`、`demo/` | IP-R34、IP-R35、現有 `projectItemCreateApi.create`、`inspectionStandard`；不改後端 API 與範本庫頁面（僅報告文字格式化補誤差） | IP-AC38 | #1157 |
+| T30 | 將專案「新增查核項目」改為桌面預設表格、窄版預設卡片且可記憶切換的雙模式輸入（#1205：標題計數／檢視、零項次起始卡、尾端次要動作、重用空列、40rem 強制卡片、摘要聚焦、末欄 Enter 續卡、貼上取代空列及加入回饋）；建立可由範本庫（#1163）與 #1066 匯入共用的列轉項次、標準文法與 TSV／CSV parser；接入列錯誤、共用貼上預覽（共用 ConfirmBox 與 inert 焦點陷阱）、200 項次上限、本機暫存生命週期（逾期與非目前使用者草稿清理、登出清除、離開時寫出）；報告 DOCX 補印等於標準的誤差；同步支援文件與合成貼上資料 | `frontend/src/admin/templates/batchRows.ts`、PointGrid 表格／卡片呈現與列、貼上預覽元件、`frontend/src/admin/projectItems/ProjectItemCreatePage.tsx` 與草稿 hook、`frontend/src/ui/useModalInert.ts`、`frontend/src/ui/feedbackPolicies.json`（項次計數播報例外）、草稿儲存工具、`frontend/src/auth/LogoutButton.tsx`、`backend/app/services/report_docx_values.py`、相關測試、`frontend/src/support/content/`、`demo/` | IP-R34、IP-R35、現有 `projectItemCreateApi.create`、`inspectionStandard`；依 [#1205 定案](https://github.com/speko-tw/inspect-flow/issues/1205#issuecomment-7886644524) 同步 IP-R35／IP-AC38、手冊與 FAQ，補 0／1／3／200、移除最後一項、未完成資料切換、3＋10 貼上、IME 與手機測試及真 DEMO 截圖，檢查 900～965px 表格寬度；不改後端 API 與範本庫頁面（僅報告文字格式化補誤差） | IP-AC38 | #1157、#1205 |
 
 - 每個 task issue 開立前，應將路徑清單縮到具體檔案，並依共用 migration、model registry、router、API client 等實際重疊情況調整責任界線。
 - 所有 AC 至少由一個 task 涵蓋（IP-AC11 由 T1～T4 涵蓋；IP-AC12 由 T7 涵蓋，其 `project.read` 分支與 IP-R12、IP-AC13 由 `authentication` 任務 P 涵蓋）；IP-Q 業務裁定已納入 KD-55／KD-56；KD-55 項目級補充依負責人留言 5970063986，`state-machines` 的 SM-Q03 已同步並凍結。本規格 Plan／Task 原範圍已凍結；依 #369 擴增的 ProjectZone、Task 地點與對應驗收納入本次凍結範圍。
