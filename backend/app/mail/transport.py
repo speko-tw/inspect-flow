@@ -19,12 +19,15 @@ class DeliveryError(Exception):
         super().__init__(category)
 
 
-def test_message(
-    recipient: str, settings: MailSettings, unit_name: str | None
+FOOTER = "Powered by SPEKO"
+
+
+def new_message(
+    recipient: str, subject: str, settings: MailSettings
 ) -> EmailMessage:
-    """PDP-R42：文字與簡單 HTML 共用文案，部署文字必須跳脫。"""
+    """PDP-R42：所有用途共用的標頭（固定寄件名稱、Date、Message-ID）。"""
     message = EmailMessage()
-    message["Subject"] = "InspectFlow 測試信"
+    message["Subject"] = subject
     message["From"] = formataddr((settings.sender_name, settings.sender))
     message["To"] = address(recipient)
     message["Date"] = formatdate(localtime=False)
@@ -32,8 +35,16 @@ def test_message(
     message["Message-ID"] = make_msgid(domain=domain)
     if settings.reply_to:
         message["Reply-To"] = settings.reply_to
+    return message
+
+
+def test_message(
+    recipient: str, settings: MailSettings, unit_name: str | None
+) -> EmailMessage:
+    """PDP-R42：文字與簡單 HTML 共用文案，部署文字必須跳脫。"""
+    message = new_message(recipient, "InspectFlow 測試信", settings)
     unit = unit_name or "InspectFlow"
-    footer = "Powered by SPEKO"
+    footer = FOOTER
     text = f"{unit}：這是 InspectFlow 郵件設定測試信。\n\n{footer}\n"
     message.set_content(text, cte="quoted-printable")
     message.add_alternative(
