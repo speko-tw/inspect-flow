@@ -57,6 +57,25 @@ function DetailProbe() {
   return <span data-testid="state">{JSON.stringify(location.state)}</span>
 }
 
+/** 清單頁替身：同時露出導覽 state，驗證標亮與一次性提示的來源。 */
+function ListProbe() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <div>專案查核項目列表</div>
+      <button onClick={() => navigate(-1)} type="button">
+        上一頁
+      </button>
+      <span data-testid="state">{JSON.stringify(location.state)}</span>
+    </>
+  )
+}
+
+const CREATED_STATE =
+  '{"createdItemId":"new-item","createdItemTitle":"給水管試壓",' +
+  '"highlightedItemIds":["new-item"],"highlightSource":"created"}'
+
 function SwitchProjectButton() {
   const navigate = useNavigate()
   return (
@@ -72,9 +91,13 @@ function SwitchProjectButton() {
 function renderPage(
   api: ProjectItemCreateApi,
   viewerPermissions = ['project_inspection_item.edit'],
+  history: { entries?: string[]; index?: number } = {},
 ) {
   return render(
-    <DataMemoryRouter initialEntries={['/projects/p/inspection-items/new']}>
+    <DataMemoryRouter
+      initialEntries={history.entries ?? ['/projects/p/inspection-items/new']}
+      initialIndex={history.index}
+    >
       <CurrentUserProvider
         value={{ user: currentUserFixture(), clear: vi.fn() }}
       >
@@ -93,9 +116,10 @@ function renderPage(
             path="/projects/:projectId/inspection-items/:itemId"
           />
           <Route
-            element={<div>專案查核項目列表</div>}
+            element={<ListProbe />}
             path="/projects/:projectId/inspection-items"
           />
+          <Route element={<div>上一頁來源</div>} path="/before" />
         </Routes>
       </CurrentUserProvider>
     </DataMemoryRouter>,
@@ -250,9 +274,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
     submit()
 
-    expect(await screen.findByTestId('state')).toHaveTextContent(
-      '{"createdItemTitle":"給水管試壓"}',
-    )
+    expect(await screen.findByTestId('state')).toHaveTextContent(CREATED_STATE)
     expect(create).toHaveBeenCalledTimes(1)
     const [projectId, input] = create.mock.calls[0] as unknown as [
       string,
@@ -317,6 +339,22 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  it('新增成功後 replace 回清單並標亮，上一頁不會回到空白新增頁', async () => {
+    renderPage(apiWith(), ['project_inspection_item.edit'], {
+      entries: ['/before', '/projects/p/inspection-items/new'],
+      index: 1,
+    })
+    fillMinimum('給水管試壓')
+    submit()
+
+    expect(await screen.findByText('專案查核項目列表')).toBeVisible()
+    expect(screen.getByTestId('state')).toHaveTextContent(CREATED_STATE)
+    // 新增頁被清單取代：往回一步直接到新增頁之前的頁面。
+    fireEvent.click(screen.getByRole('button', { name: '上一頁' }))
+    expect(await screen.findByText('上一頁來源')).toBeVisible()
+    expect(screen.queryByLabelText('查核項目名稱')).toBeNull()
+  })
+
   it('只有名稱的卡片草稿還原後可直接輸入，空卡不進建立請求', async () => {
     localStorage.setItem('inspect-flow:project-item-grid-mode', 'strip')
     const create = vi.fn<ProjectItemCreateApi['create']>(async () => created)
@@ -324,7 +362,10 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '還原卡片空卡' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '暫時保存' }))
+    // 草稿只靠自動暫存；頁面隱藏時把最後一次輸入寫出。
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
     first.unmount()
     renderPage(apiWith(create))
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
@@ -336,7 +377,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     submit()
 
     await screen.findByTestId('state')
@@ -351,7 +392,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     renderPage(apiWith())
     screen.getByLabelText('項次名稱 第 1 項').focus()
 
-    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
 
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
@@ -365,14 +406,14 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '卡片有效列' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
       target: { value: '已完成項次' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const blankTitle = screen.getByLabelText('項次名稱 第 2 項')
 
     fireEvent.blur(blankTitle, { relatedTarget: document.body })
@@ -725,11 +766,8 @@ describe('ProjectItemCreatePage 表格建立', () => {
     expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
     expect(screen.getByLabelText('項次名稱 第 1 項')).toBeDisabled()
     expect(screen.getByRole('button', { name: '貼上表格資料' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '暫時保存' })).toBeDisabled()
     resolveCreate(created)
-    expect(await screen.findByTestId('state')).toHaveTextContent(
-      '{"createdItemTitle":"給水管試壓"}',
-    )
+    expect(await screen.findByTestId('state')).toHaveTextContent(CREATED_STATE)
   })
 
   it('捨棄草稿會清除該專案草稿且離頁仍有提醒', async () => {
@@ -756,7 +794,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '尚未建立' },
     })
-    fireEvent.click(screen.getByRole('link', { name: '返回專案查核項目' }))
+    fireEvent.click(screen.getByRole('link', { name: '取消' }))
     expect(
       await screen.findByRole('button', { name: '捨棄變更' }),
     ).toBeVisible()
@@ -909,12 +947,12 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
   it('只多一列空白或名稱只有空白不算有未建立內容，離頁不攔截', () => {
     renderPage(apiWith())
-    fireEvent.click(screen.getByRole('button', { name: '＋ 新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '   ' },
     })
 
-    fireEvent.click(screen.getByRole('link', { name: '返回專案查核項目' }))
+    fireEvent.click(screen.getByRole('link', { name: '取消' }))
 
     expect(screen.queryByRole('button', { name: '捨棄變更' })).toBeNull()
     expect(screen.getByText('專案查核項目列表')).toBeVisible()
@@ -932,14 +970,15 @@ describe('ProjectItemCreatePage 表格建立', () => {
     )
   })
 
-  it('按鈕列依［退出］［暫存］［主要］排列，建立鈕是主要按鈕', () => {
+  it('按鈕列依［退出］［主要］排列，建立鈕是主要按鈕', () => {
     renderPage(apiWith())
-    const actions = screen.getByRole('link', {
-      name: '返回專案查核項目',
-    }).parentElement
+    const actions = screen.getByRole('link', { name: '取消' }).parentElement
     expect(
       Array.from(actions?.children ?? []).map((node) => node.textContent),
-    ).toEqual(['返回專案查核項目', '暫時保存', '新增查核項目（0 個項次）'])
+    ).toEqual(['取消', '新增查核項目（0 個項次）'])
+    // 已有自動暫存，不另設「暫時保存」；頁面上只剩一顆「新增…」主要鈕。
+    expect(screen.queryByRole('button', { name: '暫時保存' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^新增/ })).toHaveLength(1)
     expect(screen.getByRole('button', { name: /新增查核項目/ })).toHaveClass(
       'btn-primary',
     )
@@ -998,7 +1037,6 @@ describe('ProjectItemCreatePage 表格建立', () => {
         clearProjectItemDrafts()
       })
       expect(screen.getByText(/不再暫存/)).toBeVisible()
-      expect(screen.getByRole('button', { name: '暫時保存' })).toBeDisabled()
       page.unmount()
 
       expect(localStorage.getItem(draftKey)).toBeNull()
@@ -1031,7 +1069,6 @@ describe('ProjectItemCreatePage 表格建立', () => {
         window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       })
       expect(screen.queryByText(/不再暫存/)).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '暫時保存' })).toBeEnabled()
       fireEvent.change(screen.getByLabelText('查核項目名稱'), {
         target: { value: '逾時後仍可暫存' },
       })

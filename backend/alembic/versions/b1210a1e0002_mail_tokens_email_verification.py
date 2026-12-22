@@ -1,5 +1,8 @@
 """新增郵件 token、限流名額，以及 email 驗證欄位（AUT-R57、DOM-R96）。
 
+Revision ID: b1210a1e0002
+Revises: c1226a1b2c3d
+
 既有帳號的 ``email_verified_at`` 一律留空：舊信箱從未驗證過，不能
 批次視為已驗證（AUT-R61）。
 """
@@ -9,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "b1210a1e0002"
-down_revision = "b1209a1e0001"
+down_revision = "c1226a1b2c3d"
 branch_labels = None
 depends_on = None
 # 只對 users 加可空欄位，不改動任何既有列的資料。

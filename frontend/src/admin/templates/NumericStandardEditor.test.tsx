@@ -81,6 +81,22 @@ describe('數值標準三組選項按鈕（UDS-R34）', () => {
       0,
       expect.objectContaining({ condition: '<=' }),
     )
+    // TPL-R06：嚴格的 >、< 與 ≥、≤ 並列，點選時清掉範圍專用欄位。
+    within(conditions[0]).getByRole('radio', { name: '>' }).click()
+    expect(updateNumeric).toHaveBeenLastCalledWith(
+      0,
+      expect.objectContaining({
+        condition: '>',
+        range_form: null,
+        lower_bound: null,
+        upper_bound: null,
+      }),
+    )
+    within(conditions[0]).getByRole('radio', { name: '<' }).click()
+    expect(updateNumeric).toHaveBeenLastCalledWith(
+      0,
+      expect.objectContaining({ condition: '<' }),
+    )
   })
 
   it('結構鎖定時判定方式仍不可更改', () => {

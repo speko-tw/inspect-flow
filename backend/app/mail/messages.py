@@ -6,10 +6,10 @@
 
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.utils import formataddr, formatdate, make_msgid
 from html import escape
 
-from app.mail.settings import MailSettings, address
+from app.mail.settings import MailSettings
+from app.mail.transport import FOOTER, new_message
 
 # 含連結的用途 -> 前端公開頁路徑（相對於 PUBLIC_BASE_URL）。
 LINK_PATHS = {
@@ -25,7 +25,6 @@ NOTICE_PURPOSES = (
     "email_change_done_notice",
     "password_changed_notice",
 )
-FOOTER = "Powered by SPEKO"
 
 
 @dataclass(frozen=True)
@@ -163,16 +162,7 @@ def build_message(
 ) -> EmailMessage:
     """純文字與 HTML 共用文案；寄件名稱固定（PDP-R39）。"""
     paragraphs, label = _paragraphs(ctx)
-    message = EmailMessage()
-    message["Subject"] = _SUBJECTS[ctx.purpose]
-    message["From"] = formataddr((settings.sender_name, settings.sender))
-    message["To"] = address(ctx.recipient)
-    message["Date"] = formatdate(localtime=False)
-    message["Message-ID"] = make_msgid(
-        domain=settings.sender.rsplit("@", 1)[-1]
-    )
-    if settings.reply_to:
-        message["Reply-To"] = settings.reply_to
+    message = new_message(ctx.recipient, _SUBJECTS[ctx.purpose], settings)
     text_lines = list(paragraphs)
     html = "".join(f"<p>{escape(line)}</p>" for line in paragraphs)
     if link is not None and label is not None:

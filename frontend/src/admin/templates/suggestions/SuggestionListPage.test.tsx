@@ -112,6 +112,33 @@ describe('TPL-R34 本人清單', () => {
     expect(await screen.findByText('設定頁')).toBeVisible()
   })
 
+  it('從「範本」分頁進入時不顯示返回個人設定', async () => {
+    vi.mocked(listMySuggestions).mockResolvedValue(mine([makeSummary()]))
+    renderList('mine', '/settings/template-suggestions', {
+      origin: 'templates',
+    })
+    await screen.findByRole('heading', { level: 2, name: '鋼筋綁紮' })
+    expect(screen.queryByRole('link', { name: /返回/ })).toBeNull()
+  })
+
+  it('0 件時引導到專案查核項目的「範本操作」提出建議', async () => {
+    vi.mocked(listMySuggestions).mockResolvedValue(mine([]))
+    vi.mocked(getMyStatusCounts).mockResolvedValue({
+      PENDING: 0,
+      RETURNED: 0,
+      APPROVED: 0,
+      WITHDRAWN: 0,
+    })
+    renderList('mine', '/settings/template-suggestions', {
+      origin: 'templates',
+    })
+    expect(
+      await screen.findByText(
+        '你還沒提出範本建議。在專案查核項目的「範本操作」按「建議加入範本庫」即可提出。',
+      ),
+    ).toBeVisible()
+  })
+
   it('本案 0 件仍可進入並顯示空白說明', async () => {
     vi.mocked(listMySuggestions).mockResolvedValue(mine([]))
     vi.mocked(getMyStatusCounts).mockResolvedValue({

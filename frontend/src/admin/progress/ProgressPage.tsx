@@ -3,12 +3,13 @@ import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
 // IP-R18 定義清單篩選、排序與游標；
 // IP-R19 定義只讀任務詳情。
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { onSignedOut } from '../../auth/sessionMemory'
 import RouteNotFound from '../../RouteNotFound'
 import { isForbidden, isNotFound } from '../../http'
+import { SegmentedFilter } from '../../components/SegmentedFilter'
 import { StatusBadge } from '../../ui/Badge'
 import { planningClient, type InspectionTask } from '../planning/api'
 import { getWorkflowSummary, type WorkflowSummary } from '../projectHome/api'
@@ -140,6 +141,7 @@ function ProgressList({
   canViewPlanning: boolean
 }) {
   const { user } = useCurrentUser()
+  const navigate = useNavigate()
   const key = `${user.id}:${projectId}:${filter}`
   const [listEntry, setListEntry] = useState<{
     key: string
@@ -276,23 +278,21 @@ function ProgressList({
       className="progress-page"
     >
       <h2 id="project-section-heading">進度</h2>
-      <nav aria-label="任務狀態" className="progress-filters">
-        {FILTERS.map(({ id, label }) => {
-          const count = filterCount(summary, id)
-          const to = `${base}/progress${id === 'all' ? '' : `?status=${id}`}`
-          return (
-            <Link
-              key={id}
-              to={to}
-              replace
-              aria-current={filter === id ? 'true' : undefined}
-            >
-              {label}
-              {count === null ? '' : ` ${count}`}
-            </Link>
-          )
-        })}
-      </nav>
+      {/* UDS-R34：篩選不是頁籤；與「我的任務」同一套切換按鈕。 */}
+      <SegmentedFilter
+        label="任務狀態"
+        value={filter}
+        options={FILTERS.map(({ id, label }) => ({
+          value: id,
+          label,
+          count: filterCount(summary, id) ?? undefined,
+        }))}
+        onChange={(id) =>
+          navigate(`${base}/progress${id === 'all' ? '' : `?status=${id}`}`, {
+            replace: true,
+          })
+        }
+      />
       {summaryError && (
         <Notice
           variant="error"

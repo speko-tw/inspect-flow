@@ -94,6 +94,7 @@ export default function ProjectSectionShell({
   )
   const routeState = location.state as {
     highlightedItemIds?: unknown
+    highlightSource?: unknown
     returnTo?: unknown
     returnQuery?: unknown
   } | null
@@ -183,7 +184,14 @@ export default function ProjectSectionShell({
           onClick={() => setMenuOpen(false)}
           state={
             section.id === 'inspection-items' && highlightedItemIds.length > 0
-              ? { ...(sectionReturnState ?? {}), highlightedItemIds }
+              ? {
+                  ...(sectionReturnState ?? {}),
+                  highlightedItemIds,
+                  // 標亮文字依來源（剛新增／剛套用），切分頁後不能掉。
+                  ...(routeState?.highlightSource === 'created'
+                    ? { highlightSource: 'created' }
+                    : {}),
+                }
               : routeState?.returnTo === ROUTES.projectListManage.path
                 ? sectionReturnState
                 : undefined

@@ -8,6 +8,7 @@ import { Notice } from '../../ui/Notice'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { ProjectSuggestionLink } from '../templates/suggestions'
 import { DataTable, EmptyState, Tag } from '../../components'
+import { formatInspectionStandard } from '../../ui/inspectionStandard'
 import { revealElement } from '../../ui/reveal'
 import { ManagementApiError } from '../api'
 import {
@@ -16,6 +17,12 @@ import {
   setProjectItemActive,
   type ProjectItemListData,
 } from './api'
+import {
+  HIGHLIGHT_LABEL,
+  readCreatedItemNotice,
+  readHighlightSource,
+  withoutCreatedItemNotice,
+} from './createdItemNotice'
 import {
   withoutTemplateSaveNotice,
   type ProjectItemsLocationState,
@@ -59,17 +66,33 @@ export default function ProjectItemLinks({
   const [saveResult, setSaveResult] = useState(() =>
     routeState?.savedFromItemId ? routeState : null,
   )
+  // IP-R35：新增成功的提示只播一次；標亮欄位留著，重新整理仍看得到
+  // 剛新增的項目，但提示與連結不再重播。
+  const [createdNotice] = useState(() => readCreatedItemNotice(routeState))
+  const highlightSource = readHighlightSource(routeState)
+  const hasOneTimeNotice =
+    Boolean(routeState?.savedFromItemId) || Boolean(routeState?.createdItemId)
   useEffect(() => {
-    if (!routeState?.savedFromItemId) return
+    if (!routeState || !hasOneTimeNotice) return
     navigate(
       {
         pathname: location.pathname,
         search: location.search,
         hash: location.hash,
       },
-      { replace: true, state: withoutTemplateSaveNotice(routeState) },
+      {
+        replace: true,
+        state: withoutCreatedItemNotice(withoutTemplateSaveNotice(routeState)),
+      },
     )
-  }, [routeState, location.pathname, location.search, location.hash, navigate])
+  }, [
+    routeState,
+    hasOneTimeNotice,
+    location.pathname,
+    location.search,
+    location.hash,
+    navigate,
+  ])
   const highlightedItemIds = new Set(
     Array.isArray(routeState?.highlightedItemIds)
       ? routeState.highlightedItemIds.filter(
@@ -288,6 +311,21 @@ export default function ProjectItemLinks({
         </div>
       </div>{' '}
       {notice && <Notice focusResult>{notice}</Notice>}
+      {createdNotice && canEdit && (
+        <Notice focusResult>
+          已新增「{createdNotice.createdItemTitle}」，現在可以用在新任務。{' '}
+          <Link
+            to={`/projects/${projectId}/inspection-items/${createdNotice.createdItemId}`}
+          >
+            修改這個項目
+          </Link>{' '}
+          <Link
+            to={ROUTES.projectItemNew.path.replace(':projectId', projectId)}
+          >
+            再新增一個
+          </Link>
+        </Notice>
+      )}
       {loading && <EmptyState kind="loading" subject="查核項目" />}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && activeItems.length === 0 && (
@@ -318,7 +356,7 @@ export default function ProjectItemLinks({
                       className="project-item-applied-notice notice-success"
                       role="status"
                     >
-                      剛套用
+                      {HIGHLIGHT_LABEL[highlightSource]}
                     </p>
                   )}
                   {saveResult?.savedFromItemId === item.id && (
@@ -351,6 +389,9 @@ export default function ProjectItemLinks({
                       )}
                   </div>
                   <p>{item.inspection_points.length} 個查核項次</p>
+                  {highlightedItemIds.has(item.id) && (
+                    <PointSummary item={item} />
+                  )}
                   {item.source_template_name === null ? (
                     // IP-R34：自建項目沒有來源，不顯示空的來源欄位。
                     <p>專案自建項目</p>
@@ -542,4 +583,26 @@ function formatAppliedAt(value: string): string {
     hourCycle: 'h23',
   }).format(date)
   return `${datePart} ${timePart}`
+}
+
+/**
+ * 被標亮的項目展開白話摘要：使用者剛新增或套用，要能不離開清單就核對
+ * 每個項次的標準與照片數（IP-R35）。
+ */
+function PointSummary({ item }: { item: ProjectItemListData }) {
+  if (item.inspection_points.length === 0) return null
+  return (
+    <details className="project-item-summary" open>
+      <summary>項次摘要</summary>
+      <ol>
+        {item.inspection_points.map((point, index) => (
+          <li key={point.id ?? index}>
+            {point.title.trim() || '（未命名）'}｜
+            {formatInspectionStandard(point)}｜照片至少{' '}
+            {point.evidence_requirements[0]?.min_count ?? 1} 張
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
 }

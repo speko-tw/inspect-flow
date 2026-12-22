@@ -240,6 +240,44 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
         assert event.entity_type == "project_inspection_item"
 
 
+@pytest.mark.parametrize("condition", ["<", ">"])
+def test_strict_conditions_flow_from_item_to_task_snapshot(world, condition):
+    """TPL-R06：嚴格比較存入專案項次，並原樣進入任務快照（兩張表的 CHECK）。"""
+    body = item_body()
+    numeric = body["inspection_points"][0]["numeric_standard"]
+    numeric.update({"condition": condition, "value": "1", "tolerance": None})
+    created = world.office.post(path(world), json=body)
+    assert created.status_code == 201, created.text
+    data = created.json()
+    assert (
+        data["inspection_points"][0]["numeric_standard"]["condition"]
+        == condition
+    )
+    plan = world.office.post(
+        f"/api/v1/projects/{world.project_id}/inspection-plans",
+        json={"name": "嚴格比較計畫"},
+    )
+    assert plan.status_code == 201, plan.text
+    task = world.office.post(
+        f"/api/v1/inspection-plans/{plan.json()['id']}/tasks",
+        json={"name": "嚴格比較任務", "item_ids": [data["id"]]},
+    )
+    assert task.status_code == 201, task.text
+    snapshot = task.json()["items"][0]["current_snapshot"]
+    assert (
+        snapshot["inspection_points"][0]["numeric_standard"]["condition"]
+        == condition
+    )
+
+
+def test_unknown_numeric_condition_is_still_rejected(world, engine):
+    body = item_body()
+    body["inspection_points"][0]["numeric_standard"]["condition"] = "!="
+    result = world.office.post(path(world), json=body)
+    assert result.status_code == 422, result.text
+    assert counts(engine) == [0] * 7
+
+
 @pytest.mark.parametrize("active", [True, False])
 def test_duplicate_names_include_inactive_and_unicode_casefold(
     world, db_session, engine, active

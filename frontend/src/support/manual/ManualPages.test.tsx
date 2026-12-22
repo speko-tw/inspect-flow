@@ -68,6 +68,7 @@ describe('SUP-AC18：手冊首頁', () => {
       'page-project-items',
       'page-people-companies',
       'page-template-library',
+      'page-overdue-email',
     ])
     expect(manual.filter((page) => page.draft)).toEqual([])
     const tabs = screen.getByRole('navigation', { name: '說明分頁' })
@@ -117,10 +118,11 @@ describe('SUP-AC18：手冊首頁', () => {
       '/support/manual/page-project-items',
       '/support/manual/page-people-companies',
       '/support/manual/page-template-library',
+      '/support/manual/page-overdue-email',
     ])
   })
 
-  it('Q&A 清單依分類列出十一則', async () => {
+  it('Q&A 清單依分類列出十二則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -130,7 +132,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(11)
+    ).toHaveLength(12)
   })
 })
 
@@ -255,7 +257,7 @@ describe('試用回饋：目錄狀態與手機表格語意', () => {
       selector: 'summary',
     })
     const details = summary.closest('details')!
-    expect(details.querySelectorAll('nav a')).toHaveLength(9)
+    expect(details.querySelectorAll('nav a')).toHaveLength(10)
     expect(summary).toHaveAttribute('aria-expanded', 'false')
     expect(within(summary).getByText('點選展開')).toBeInTheDocument()
     details.open = true

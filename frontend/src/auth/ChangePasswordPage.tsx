@@ -26,6 +26,7 @@ import AppearanceSettings from './AppearanceSettings'
 import AccountEmailSection from './AccountEmailSection'
 import MailPasswordChange from './MailPasswordChange'
 import MailTestSection from './MailTestSection'
+import OverdueMailSettings from './OverdueMailSettings'
 import { PersonalContactsSettings } from './PersonalContactsSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
 import { ROUTES } from '../routes'
@@ -261,6 +262,7 @@ export default function ChangePasswordPage() {
         <Notice>{(location.state as RedirectState).notice as string}</Notice>
       ) : null}
       {!forced && <AppearanceSettings />}
+      {!forced && <OverdueMailSettings />}
       {!forced && user.is_admin && <MailTestSection />}
       {!forced && mailEnabled && ordinaryAccount && (
         <AccountEmailSection simulated={simulated} />

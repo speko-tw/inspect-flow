@@ -178,7 +178,7 @@ class TemplateNumericStandard(AuditMixin, TimestampedBase):
     measurement_field_unit: Mapped[str] = mapped_column(String, nullable=False)
     __table_args__ = (
         CheckConstraint(
-            "condition IN ('<=', '>=', '=', 'range')",
+            "condition IN ('<=', '>=', '<', '>', '=', 'range')",
             name="numeric_standard_condition_valid",
         ),
         ForeignKeyConstraint(
@@ -389,7 +389,7 @@ class ProjectNumericStandard(AuditMixin, TimestampedBase):
     measurement_field_unit: Mapped[str] = mapped_column(String, nullable=False)
     __table_args__ = (
         CheckConstraint(
-            "condition IN ('<=', '>=', '=', 'range')",
+            "condition IN ('<=', '>=', '<', '>', '=', 'range')",
             name="project_numeric_condition_valid",
         ),
         ForeignKeyConstraint(

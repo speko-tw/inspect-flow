@@ -1,6 +1,22 @@
+/**
+ * 數值標準的條件值域；`<`、`>` 是不含等於的嚴格比較（TPL-R06）。
+ * 前端各處共用此型別，避免後端新增條件時漏改某一處。
+ */
+export type NumericCondition = '<=' | '>=' | '<' | '>' | '=' | 'range'
+
+/** 後端回應驗證用的條件白名單，與 `NumericCondition` 同步。 */
+export const NUMERIC_CONDITIONS: readonly string[] = [
+  '<=',
+  '>=',
+  '<',
+  '>',
+  '=',
+  'range',
+]
+
 type NumericStandard = {
   value: string | null
-  condition: '<=' | '>=' | '=' | 'range'
+  condition: NumericCondition
   unit: string | null
   tolerance: string | null
   range_form?: 'interval' | 'tolerance' | null
@@ -58,7 +74,13 @@ export function formatInspectionStandard(
 
   const value = standard.value?.trim()
   if (!value) return '標準未設定'
-  const symbol = { '<=': '≤', '>=': '≥', '=': '＝' }[standard.condition]
+  const symbol = {
+    '<=': '≤',
+    '>=': '≥',
+    '<': '<',
+    '>': '>',
+    '=': '＝',
+  }[standard.condition]
   const tolerance = standard.tolerance?.trim()
   const extra = tolerance ? ` ± ${tolerance}` : ''
   return `${symbol} ${value}${extra}${suffix}`

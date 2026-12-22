@@ -1,4 +1,5 @@
 import { RequiredMark } from '../../ui/Form'
+import type { NumericCondition } from '../../ui/inspectionStandard'
 import type { InspectionPoint } from './api'
 import {
   boundField,
@@ -191,7 +192,9 @@ export function NumericStandardEditor({
               {[
                 ['range', '範圍'],
                 ['<=', '≤'],
+                ['<', '<'],
                 ['>=', '≥'],
+                ['>', '>'],
                 ['=', '＝'],
               ].map(([condition, label]) => (
                 <label className="tpl-radio-option" key={condition}>
@@ -199,7 +202,7 @@ export function NumericStandardEditor({
                     checked={standard.condition === condition}
                     name={`condition-${index}`}
                     onChange={() => {
-                      const selected = condition as '<=' | '>=' | '=' | 'range'
+                      const selected = condition as NumericCondition
                       // 非 range 條件不得帶範圍形式與上下限（TPL-R13），
                       // 切換時清成 null；value 與 tolerance 保留，切回
                       // 其他條件時不必重填。range 沿用原形式，沒有則

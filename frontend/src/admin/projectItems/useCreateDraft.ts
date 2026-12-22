@@ -144,14 +144,6 @@ export function useCreateDraft<T>({
     }
   }, [projectId, userId, suspend])
 
-  /** 使用者按「暫時保存」：立刻寫出目前內容。 */
-  const saveNow = useCallback(() => {
-    if (!enabled || suspended.current) return
-    pending.current = null
-    stopTimer()
-    persist(draft, false)
-  }, [draft, enabled, persist, stopTimer])
-
   /** 使用者選擇捨棄舊草稿，或建立成功後清除。 */
   const discard = useCallback(() => {
     pending.current = null
@@ -166,7 +158,6 @@ export function useCreateDraft<T>({
     /** 暫存失敗或已停止暫存的說明；空字串表示正常。 */
     notice: suspendedReason || saveError,
     suspended: isSuspended,
-    saveNow,
     discard,
   }
 }

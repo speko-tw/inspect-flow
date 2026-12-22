@@ -9,7 +9,24 @@ import pytest
 
 from app import permission_codes
 from app.api.errors import DescribedStrEnum
+from app.db import clock
 from app.permission_codes import PermissionDefinition
+from tests.suspend_aware_clock import SuspendAwareClock
+
+
+@pytest.fixture(autouse=True)
+def _suspend_aware_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """每個測試改用扣除主機睡眠的時鐘，結束時由 monkeypatch 還原。
+
+    #1203：本機完整檢查途中主機睡眠，測試睡前建立的登入狀態在醒來後
+    被 AUT-R15 判為閒置逾時。沒有睡眠時回傳真實時間，其他測試不受影響。
+    ``_real_now`` 一併替換，測試自行 ``reset_clock`` 後仍用此時鐘；
+    刻意驗證逾時的測試照舊以 ``set_clock`` 指定時間。每個測試重新起算，
+    睡眠量不會累積到後續測試與真實時間比對的斷言。
+    """
+    source = SuspendAwareClock(clock._real_now)
+    monkeypatch.setattr(clock, "_real_now", source)
+    monkeypatch.setattr(clock, "_clock_source", source)
 
 
 class _TestPermissionCode(DescribedStrEnum):

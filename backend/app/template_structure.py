@@ -53,7 +53,7 @@ class NumericStandardBody(StrictBody):
     """驗證數值標準並保留舊版 range 請求格式相容性（TPL-R13）。"""
 
     value: str | None = Field(default=None, max_length=NUMBER_TEXT_MAX)
-    condition: Literal["<=", ">=", "=", "range"]
+    condition: Literal["<=", ">=", "<", ">", "=", "range"]
     unit: str = Field(min_length=1, max_length=UNIT_MAX)
     tolerance: str | None = Field(default=None, max_length=NUMBER_TEXT_MAX)
     range_form: Literal["interval", "tolerance"] | None = None

@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
 from app.db.engine import get_session_factory
+from app.mail import overdue
 from app.mail.flows import FLOW_PURPOSES, prepare
 from app.mail.messages import LINK_PATHS
+from app.mail.overdue import OVERDUE_PURPOSE
 from app.mail.settings import MailSettings, address
 from app.mail.tokens import revoke_tokens
 from app.mail.transport import DeliveryError, send_smtp, test_message
@@ -188,6 +190,8 @@ class MailWorker:
         # commit 已離開上面的 begin；傳送中 process crash 由 lease 清理。
         # 簽發 token 要隨交易提交，所以用 begin；SMTP 在交易外進行。
         message = None
+        build = None
+        blocked = None
         with self.factory.begin() as db:
             row = db.get(MailDelivery, candidate)
             assert row is not None
@@ -196,7 +200,12 @@ class MailWorker:
                 row.attempts,
                 row.purpose,
             )
-            if purpose == "test":
+            if purpose == OVERDUE_PURPOSE:
+                # ADM-R86：寄前重驗並重組；只取純值，不新增寄送副作用。
+                digest = overdue.prepare(db, row, clock.utc_now())
+                blocked, build = digest.category, digest.build
+                eligible = blocked is None
+            elif purpose == "test":
                 eligible = True
                 if row.user_id is not None:
                     user = db.get(User, row.user_id)
@@ -222,11 +231,13 @@ class MailWorker:
                 eligible = False
         status, category, delay = "sent", None, 0
         if not eligible:
-            status, category = "cancelled", "ineligible"
+            status, category = "cancelled", blocked or "ineligible"
         elif self.settings.mode == "dry-run":
             status = "dry-run"
         else:
             try:
+                if build is not None:
+                    message = build(self.settings)
                 assert message is not None
                 send_smtp(message, self.settings, recipient)
             except DeliveryError as error:

@@ -64,7 +64,12 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
     items.push({ to: ROUTES.adminProjects.path, label: NAV_LABELS.projects })
   }
   if (showTemplatesNavigation(user)) {
-    items.push({ to: ROUTES.adminTemplates.path, label: NAV_LABELS.templates })
+    items.push({
+      to: ROUTES.adminTemplates.path,
+      label: NAV_LABELS.templates,
+      // 「我的範本建議」在 /settings 之下，但屬於範本頁籤，導覽要維持選取。
+      activePaths: [ROUTES.mySuggestions.path.replace(/\/\*$/, '')],
+    })
   }
   if (canAccessRoute(user, ROUTES.adminPeople)) {
     items.push({

@@ -1525,3 +1525,24 @@ class TestVerificationPrompt:
         password.must_change_password = False
         db_session.commit()
         assert self._prompt(db_session, make_client, temp) is True
+
+
+def test_account_mail_uses_shared_headers():
+    """PDP-R42：帳號信共用標頭，Reply-To 不得重複。"""
+    from dataclasses import replace
+
+    from app.mail.messages import MessageContext, build_message
+
+    settings = replace(get_mail_settings(), reply_to="support@example.com")
+    message = build_message(
+        MessageContext(
+            "password_changed_notice", "user@example.com", "示範", "demo"
+        ),
+        settings,
+        None,
+    )
+    assert message.get_all("Reply-To") == ["support@example.com"]
+    for name in ("Message-ID", "Date"):
+        values = message.get_all(name)
+        assert values is not None
+        assert len(values) == 1

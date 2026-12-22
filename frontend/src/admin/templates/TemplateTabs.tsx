@@ -7,7 +7,7 @@ import {
   canManageTemplateLibrary,
 } from '../../auth/landing'
 import { getPendingCount, SUGGESTIONS_CHANGED } from './suggestions/api'
-import { SUGGESTION_BASE } from './suggestions/paths'
+import { SUGGESTION_BASE, type SuggestionNavState } from './suggestions/paths'
 import './TemplateTabs.css'
 
 /** TPL-R09／R34：共用範本頁籤；個人歷程保留既有 settings 深連結。 */
@@ -63,6 +63,11 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
       </Link>
       <Link
         aria-current={(manager ? review || mine : mine) ? 'page' : undefined}
+        state={
+          manager
+            ? undefined
+            : ({ origin: 'templates' } satisfies SuggestionNavState)
+        }
         to={manager ? SUGGESTION_BASE.review : SUGGESTION_BASE.mine}
       >
         {manager ? '範本建議' : '我的範本建議'}

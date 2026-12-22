@@ -31,6 +31,11 @@ from app.models.inspection_results import InspectionResult, ResultMeasurement
 from app.models.login_counter import LoginCounter
 from app.models.login_failure import LoginFailure
 from app.models.mail_delivery import MailDelivery
+from app.models.mail_notification import (
+    MailGenerationFence,
+    MailNotificationSettings,
+    UserMailPreference,
+)
 from app.models.mail_token import MailRateSlot, MailToken
 from app.models.module_permissions import (
     CreatorRoleSetting,
@@ -87,6 +92,8 @@ __all__ = [
     "MailDelivery",
     "MailRateSlot",
     "MailToken",
+    "MailGenerationFence",
+    "MailNotificationSettings",
     "Report",
     "ReportCompanyRoleMapping",
     "ReportGenerationAttempt",
@@ -135,6 +142,7 @@ __all__ = [
     "RolePermission",
     "SetupCode",
     "User",
+    "UserMailPreference",
     "UserPassword",
     "ProjectEvidenceRequirement",
     "ProjectInspectionItem",

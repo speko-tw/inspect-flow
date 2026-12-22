@@ -16,6 +16,18 @@
       "mail_rate_slots": {
         "expected_rows": 0,
         "reason": "郵件限流名額表只新增空表，隨時窗過期清除"
+      },
+      "mail_notification_settings": {
+        "expected_rows": 1,
+        "reason": "全站逾期信開關單例，migration 建立一列且預設開啟"
+      },
+      "user_mail_preferences": {
+        "expected_rows": 0,
+        "reason": "個人逾期信偏好沒有列代表預設允許，不回填舊資料"
+      },
+      "mail_generation_fences": {
+        "expected_rows": 0,
+        "reason": "寄送世代第一次排信時才建立當日柵欄，升級時不回填"
       }
     }
   }

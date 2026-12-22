@@ -15,7 +15,7 @@ from app.models import (
     Project,
     ProjectMember,
 )
-from app.services import admin_dashboard
+from app.services import admin_dashboard, overdue_plans
 from app.services.inspection_planning import derive_plan_status
 from tests.api.test_admin_dashboard import _grant_task_read
 from tests.api.test_inspection_planning_api import _planning_world
@@ -431,9 +431,10 @@ def test_overdue_timezone_data_fallback(db_session, make_client, monkeypatch):
     _taiwan_time(monkeypatch, datetime(2026, 11, 30, 16, tzinfo=UTC))
 
     def missing_zone(name):
-        raise admin_dashboard.ZoneInfoNotFoundError(name)
+        raise overdue_plans.ZoneInfoNotFoundError(name)
 
-    monkeypatch.setattr(admin_dashboard, "ZoneInfo", missing_zone)
+    # 共用判定入口（ADM-R86）持有時區資料，總覽與寄信同一處退回。
+    monkeypatch.setattr(overdue_plans, "ZoneInfo", missing_zone)
     response = world["admin"].get(_PATH)
     assert response.status_code == 200, response.text
     assert response.json()["as_of_date"] == "2026-12-01"

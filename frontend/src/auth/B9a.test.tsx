@@ -23,6 +23,12 @@ function backend(failure?: string) {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (
+        url.endsWith('/me/mail-preferences') ||
+        url.endsWith('/admin/mail-notifications')
+      ) {
+        return Response.json({ overdue_email_enabled: true })
+      }
       if (url.endsWith('/auth/me')) return Response.json(me)
       if (url.endsWith('/setup/status')) {
         return Response.json({ setup_required: true })

@@ -657,6 +657,15 @@ def test_synthetic_fixture_is_accepted_by_t4(synthetic_template: Path):
             },
             "≤ 5 ± 0.5 mm",
         ),
+        # TPL-R06：嚴格比較印原符號，不得改寫成 ≥／≤（XML 內會跳脫）。
+        (
+            {"condition": ">", "value": "1", "tolerance": None, "unit": "m"},
+            "&gt; 1 m",
+        ),
+        (
+            {"condition": "<", "value": "5", "tolerance": None, "unit": "m"},
+            "&lt; 5 m",
+        ),
     ],
 )
 def test_numeric_standards_are_readable_and_hide_source_ids(
