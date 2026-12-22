@@ -23,6 +23,7 @@ from app.mail.messages import (
 )
 from app.mail.settings import MailSettings
 from app.models import MailDelivery, User, UserInvitation
+from app.services.users import lock_user_for_mutation
 
 # 本模組處理的帳號郵件用途；其餘（test）由 worker 原邏輯處理。
 FLOW_PURPOSES = tuple(LINK_PATHS) + NOTICE_PURPOSES
@@ -99,6 +100,20 @@ def prepare(
     """
     user_id: UUID | None = delivery.user_id
     user = db.get(User, user_id) if user_id is not None else None
+    if user is not None and delivery.purpose in LINK_PATHS:
+        # AUT-R57：與排程／管理操作共用帳號鎖，舊 sending 不得覆蓋新連結。
+        user = lock_user_for_mutation(db, user)
+        latest = db.scalar(
+            select(MailDelivery.id)
+            .where(
+                MailDelivery.user_id == user.id,
+                MailDelivery.purpose == delivery.purpose,
+            )
+            .order_by(MailDelivery.created_at.desc(), MailDelivery.id.desc())
+            .limit(1)
+        )
+        if latest != delivery.id:
+            return Prepared(False)
     if not _eligible(user, delivery.purpose, delivery.recipient):
         return Prepared(False)
     assert user is not None

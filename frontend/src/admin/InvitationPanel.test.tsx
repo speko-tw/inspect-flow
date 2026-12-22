@@ -138,3 +138,9 @@ describe('邀請操作', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('寄信次數過多')
   })
 })
+
+it('建帳後限流保留人員並提示稍後重寄', () => {
+  setup({ state: 'failed', failure_category: 'rate_limited' })
+  expect(screen.getByText(/人員已建立.*請稍後再試/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '重寄邀請' })).toBeEnabled()
+})

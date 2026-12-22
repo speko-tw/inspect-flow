@@ -37,6 +37,9 @@ export function invitationSummary(invitation: InvitationInfo): string {
     case 'dry_run':
       return `這個環境只模擬寄信（${sentAt}），沒有真的寄出邀請信。請改用臨時密碼交給本人。`
     case 'failed': {
+      if (invitation.failure_category === 'rate_limited') {
+        return '人員已建立，邀請次數已達上限。請稍後再試，並重寄邀請。'
+      }
       const reason =
         FAILURE_REASONS[invitation.failure_category ?? ''] ?? '原因不明'
       return `邀請信寄送失敗（${reason}）。可以重寄，或改用臨時密碼。`

@@ -115,7 +115,7 @@ def _close(db: Session, invitation: UserInvitation) -> None:
 
 
 def send_invitation(
-    db: Session, user: User, settings: MailSettings
+    db: Session, user: User, settings: MailSettings, *, ip: str | None = None
 ) -> tuple[UserInvitation, MailDelivery]:
     """寄送或重寄邀請：舊連結立即失效，信由背景 worker 寄出。
 
@@ -127,7 +127,12 @@ def send_invitation(
     if user.email is None:
         raise APIError(ErrorCode.USER_INVITATION_NOT_PENDING, 409)
     if not limits.allow_send(
-        db, account=user.id, ip=None, recipient=user.email
+        db,
+        account=user.id,
+        ip=ip,
+        recipient=user.email,
+        ip_scope="invitation_ip",
+        ip_limit=limits.INVITATION_IP_PER_HOUR,
     ):
         raise rate_limited()
     invitation = active_invitation(db, user)
@@ -158,6 +163,34 @@ def send_invitation(
             "requested_at": clock.utc_now(),
         },
     )
+    return invitation, delivery
+
+
+def invite_created_user(
+    db: Session, user: User, settings: MailSettings, *, ip: str | None
+) -> tuple[UserInvitation, MailDelivery]:
+    """AUT-R46：建帳遇到限流仍保留人員，以失敗狀態提示稍後重寄。"""
+    try:
+        # 名額的部分更新需回滾，但不能連同已建立的人員一起丟失。
+        with db.begin_nested():
+            return send_invitation(db, user, settings, ip=ip)
+    except APIError as error:
+        if error.code != ErrorCode.MAIL_RATE_LIMITED:
+            raise
+    invitation = UserInvitation(
+        user_id=user.id, target_email=(user.email or "").lower()
+    )
+    delivery = MailDelivery(
+        user_id=user.id,
+        purpose=PURPOSE,
+        recipient=user.email,
+        status="failed",
+        error_category="rate_limited",
+        next_attempt_at=clock.utc_now(),
+        generation=settings.generation,
+    )
+    db.add_all([invitation, delivery])
+    db.flush()
     return invitation, delivery
 
 
@@ -193,7 +226,7 @@ def switch_to_temporary_password(
 
 
 def reissue_after_email_change(
-    db: Session, user: User, settings: MailSettings
+    db: Session, user: User, settings: MailSettings, *, ip: str | None = None
 ) -> None:
     """更正待接受帳號的信箱後，作廢舊邀請並向新信箱重寄（AUT-R60）。
 
@@ -205,7 +238,7 @@ def reissue_after_email_change(
     tokens.revoke_tokens(db, user.id, (PURPOSE,))
     _cancel_queued(db, user.id)
     if settings.mode != "off":
-        send_invitation(db, user, settings)
+        send_invitation(db, user, settings, ip=ip)
 
 
 def _load_acceptable(
@@ -286,14 +319,14 @@ def invitation_statuses(
     for row in db.scalars(
         select(UserInvitation)
         .where(UserInvitation.user_id.in_(ids))
-        .order_by(UserInvitation.created_at)
+        .order_by(UserInvitation.created_at, UserInvitation.id)
     ):
         invitations[row.user_id] = row  # 同帳號取最新一筆
     deliveries: dict[UUID, MailDelivery] = {}
     for delivery in db.scalars(
         select(MailDelivery)
         .where(MailDelivery.user_id.in_(ids), MailDelivery.purpose == PURPOSE)
-        .order_by(MailDelivery.created_at)
+        .order_by(MailDelivery.created_at, MailDelivery.id)
     ):
         if delivery.user_id is not None:
             deliveries[delivery.user_id] = delivery
@@ -301,7 +334,7 @@ def invitation_statuses(
     for token in db.scalars(
         select(MailToken)
         .where(MailToken.user_id.in_(ids), MailToken.purpose == PURPOSE)
-        .order_by(MailToken.created_at)
+        .order_by(MailToken.created_at, MailToken.id)
     ):
         latest_tokens[token.user_id] = token
     now = clock.utc_now()

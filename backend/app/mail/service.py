@@ -72,6 +72,11 @@ def queue_mail(
     if settings.mode == "off":
         raise MailDisabledError("郵件已關閉")
     if purpose in LINK_PATHS:
+        from app.services.users import lock_user_for_mutation
+
+        # AUT-R57：排程與 prepare 使用相同帳號鎖，不能交錯撤銷與簽發。
+        db.flush()
+        user = lock_user_for_mutation(db, user)
         # AUT-R57：受理即撤銷，不能讓舊連結在 worker 等待期間仍有效。
         # 呼叫端先完成資格及限流檢查；撤銷與排程隨同一交易提交／回滾。
         revoke_tokens(db, user.id, (purpose,))

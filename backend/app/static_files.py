@@ -92,7 +92,21 @@ class SPAStaticFiles(StaticFiles):
             served_index = True
 
         if served_index:
-            response = HTMLResponse(self.index_html)
+            # AUT-R57：僅連結頁使用 no-referrer，保留其他頁面的既有政策。
+            from app.mail.messages import LINK_PATHS
+
+            linked = path.strip("/") in {
+                p.lstrip("/") for p in LINK_PATHS.values()
+            }
+            html = self.index_html
+            if linked:
+                html = html.replace(
+                    "</head>",
+                    '<meta name="referrer" content="no-referrer"></head>',
+                )
+            response = HTMLResponse(html)
+            if linked:
+                response.headers["Referrer-Policy"] = "no-referrer"
         elif path == "manifest.webmanifest" and self.manifest is not None:
             response = JSONResponse(
                 self.manifest, media_type="application/manifest+json"

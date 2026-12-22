@@ -104,3 +104,65 @@ def test_root_deep_link_resolves_relative_build_assets(tmp_path, monkeypatch):
     monkeypatch.delenv("INSPECTFLOW_BASE_PATH", raising=False)
     response = TestClient(create_app()).get("/projects/new")
     assert 'src="/assets/app.js"' in response.text
+
+
+def test_link_pages_have_scoped_no_referrer_policy(tmp_path, monkeypatch):
+    """AUT-R57：五個連結頁與子路徑皆保密，其他頁面不受影響。"""
+    (tmp_path / "index.html").write_text("<head></head><main>app</main>")
+    monkeypatch.setenv("INSPECTFLOW_STATIC_DIR", str(tmp_path))
+    for base in ("", "/inspectflow"):
+        monkeypatch.setenv("INSPECTFLOW_BASE_PATH", base)
+        client = TestClient(create_app())
+        for path in (
+            "accept-invitation",
+            "reset-password",
+            "verify-email",
+            "confirm-email-change",
+            "confirm-password-change",
+        ):
+            response = client.get("/" + path)
+            assert response.headers.get("referrer-policy") == "no-referrer"
+            assert (
+                '<meta name="referrer" content="no-referrer">' in response.text
+            )
+            assert "no-store" in response.headers["cache-control"]
+        ordinary = client.get("/login")
+        assert "referrer-policy" not in ordinary.headers
+        assert 'name="referrer"' not in ordinary.text
+        # 無 Referer 的同源 POST 保持可用；跨站寫入仍先被拒絕。
+        same = {"Sec-Fetch-Site": "same-origin"}
+        cross = {"Sec-Fetch-Site": "cross-site"}
+        target = "/api/v1/auth/invitation-acceptances"
+        assert client.post(target, headers=same, json={}).status_code == 422
+        for suffix in (
+            "invitation-acceptances",
+            "password-resets",
+            "email-verifications",
+            "email-changes",
+            "password-changes",
+        ):
+            assert (
+                client.post(
+                    "/api/v1/auth/" + suffix, headers=cross, json={}
+                ).status_code
+                == 403
+            )
+
+
+def test_nginx_examples_preserve_the_upstream_referrer_policy():
+    """AUT-R57：代理只補缺省政策，不能再加一份固定值蓋過連結頁。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    for profile in ("root", "subpath"):
+        config = (
+            root / "deploy/nginx" / (f"inspectflow-{profile}.conf.example")
+        ).read_text()
+        assert "map $upstream_http_referrer_policy" in config
+        assert "default $upstream_http_referrer_policy;" in config
+        assert "proxy_hide_header Referrer-Policy;" in config
+        assert config.count("add_header Referrer-Policy") == 1
+        assert (
+            "add_header Referrer-Policy $inspectflow_referrer_policy always;"
+            in config
+        )

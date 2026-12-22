@@ -278,3 +278,28 @@ describe('人員詳情的邀請操作', () => {
     expect(screen.getByRole('button', { name: '重寄邀請' })).toBeEnabled()
   })
 })
+
+it('建帳限流仍保留新增結果，明確提示稍後重寄', async () => {
+  stubBackend({
+    ...pendingQueued,
+    invitation: { state: 'failed', failure_category: 'rate_limited' },
+  })
+  renderPeople('/accounts/new')
+  fireEvent.change(screen.getByRole('textbox', { name: '姓名' }), {
+    target: { value: '新進人員' },
+  })
+  fireEvent.change(screen.getByRole('textbox', { name: '帳號名稱' }), {
+    target: { value: 'new.person' },
+  })
+  fireEvent.change(screen.getByRole('textbox', { name: '電子郵件' }), {
+    target: { value: 'new.person@example.test' },
+  })
+  const create = screen.getByRole('button', { name: '新增人員' })
+  await waitFor(() => expect(create).toBeEnabled())
+  fireEvent.click(create)
+  expect(
+    await screen.findByRole('heading', { name: '已新增人員：新進人員' }),
+  ).toBeVisible()
+  expect(screen.getByText(/人員已建立.*請稍後再試/)).toBeVisible()
+  expect(screen.queryByText(/已排入寄送邀請信給/)).toBeNull()
+})

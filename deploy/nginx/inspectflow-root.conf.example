@@ -1,3 +1,8 @@
+# 須置於 http context：保留 app 對連結頁的 no-referrer（AUT-R57）。
+map $upstream_http_referrer_policy $inspectflow_referrer_policy {
+    "" "strict-origin-when-cross-origin";
+    default $upstream_http_referrer_policy;
+}
 # DPL-R09：公司憑證只放在 Nginx 主機，不掛進 app 容器。
 server {
     listen 80;
@@ -13,7 +18,8 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header Content-Security-Policy "frame-ancestors 'none'" always;
     add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    proxy_hide_header Referrer-Policy;
+    add_header Referrer-Policy $inspectflow_referrer_policy always;
     # 比後端照片單檔 30 MiB 多留 multipart 欄位與標頭空間。
     client_max_body_size 32m;
     location / {

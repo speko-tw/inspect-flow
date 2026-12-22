@@ -1,6 +1,7 @@
 """驗收 P2 人員管理範圍與帳號、公司生命週期 API。"""
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.engine import Engine as SQLAlchemyEngine
@@ -1865,6 +1866,7 @@ def test_stale_user_object_cannot_repopulate_retired_personal_data(
             users_api.edit_user(
                 target_id,
                 users_api.UpdateUserRequest(email="resurrected@demo.example"),
+                Request({"type": "http"}),
                 first,
             )
         assert patch_error.value.status_code == 422

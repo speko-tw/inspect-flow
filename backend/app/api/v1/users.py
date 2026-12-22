@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -776,6 +776,7 @@ def _temporary_password() -> str:
 @router.post("", response_model=CreatedUserResponse, status_code=201)
 def add_user(
     body: CreateUserRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> CreatedUserResponse:
@@ -821,7 +822,12 @@ def add_user(
             # AUT-R46：本人點信中連結設定密碼；建帳者看不到密碼或連結。
             user.account_activation = invitations.PENDING
             db.flush()
-            invitations.send_invitation(db, user, mail_settings)
+            invitations.invite_created_user(
+                db,
+                user,
+                mail_settings,
+                ip=request.client.host if request.client else None,
+            )
             return user, None
         password = _temporary_password()
         set_password(db, user, password, is_temporary=True)
@@ -903,6 +909,7 @@ def reset_temporary_password(
 def edit_user(
     user_id: UUID,
     body: UpdateUserRequest,
+    request: Request,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
     """ADM-R47：寫入成功也回公司名稱，詳情可直接採用回應。"""
@@ -946,7 +953,10 @@ def edit_user(
             if email_in_use(db, updated_user.email, updated_user):
                 raise APIError(ErrorCode.USER_EMAIL_CONFLICT, 409)
             invitations.reissue_after_email_change(
-                db, updated_user, get_mail_settings()
+                db,
+                updated_user,
+                get_mail_settings(),
+                ip=request.client.host if request.client else None,
             )
         if pending_email is not None:
             if email_in_use(db, pending_email, updated_user):
@@ -1063,6 +1073,7 @@ def override_user_email(
 )
 def send_user_invitation(
     user_id: UUID,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> UserListItemResponse:
@@ -1071,7 +1082,12 @@ def send_user_invitation(
     user = _get_user(db, user_id)
     user = _lock_general_user_target(db, actor, user)
     write_call(
-        lambda: invitations.send_invitation(db, user, get_mail_settings()),
+        lambda: invitations.send_invitation(
+            db,
+            user,
+            get_mail_settings(),
+            ip=request.client.host if request.client else None,
+        ),
         error_mapper=management_api_error,
     )
     response.headers["Cache-Control"] = "no-store"

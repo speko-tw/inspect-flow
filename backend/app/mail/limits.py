@@ -23,6 +23,8 @@ DAY = 86400
 ACCOUNT_PER_HOUR = 5
 # 同一可信來源 IP 每小時最多觸發幾次公開請求。
 IP_PER_HOUR = 20
+# 已登入管理者可批次邀請；獨立於公開重設 IP 桶（AUT-R57）。
+INVITATION_IP_PER_HOUR = 100
 # 同一收件信箱每日最多收幾封（跨用途、跨帳號，防止換帳號繞過）。
 RECIPIENT_PER_DAY = 10
 
@@ -81,6 +83,8 @@ def allow_send(
     ip: str | None,
     recipient: str | None,
     account_scope: str = "acct",
+    ip_scope: str = "ip",
+    ip_limit: int | None = None,
 ) -> bool:
     """檢查並占用本次寄信需要的所有名額；任一用完即拒絕。
 
@@ -90,7 +94,12 @@ def allow_send(
     變更信箱與密碼被擋（AUT-R57）。
     """
     purge_expired(db)
-    if ip is not None and not _take(db, f"ip:{ip}", HOUR, IP_PER_HOUR):
+    if ip is not None and not _take(
+        db,
+        f"{ip_scope}:{ip}",
+        HOUR,
+        IP_PER_HOUR if ip_limit is None else ip_limit,
+    ):
         return False
     if account is not None and not _take(
         db, f"{account_scope}:{account}", HOUR, ACCOUNT_PER_HOUR

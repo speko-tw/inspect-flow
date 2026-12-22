@@ -15,6 +15,8 @@ import {
   useUnsavedNavigationGuard,
 } from '../../ui/navigation'
 import UsersPage from '../UsersPage'
+import { invitationSummary } from '../InvitationPanel'
+import type { InvitationInfo } from '../api'
 import { PeopleCompanyTabs } from '../PeopleCompanyTabs'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { isResourceId } from '../../resourceId'
@@ -49,6 +51,7 @@ type CreationResult = {
   username: string
   /** 郵件啟用時走邀請，沒有臨時密碼（AUT-R46）。 */
   temporary_password: string | null
+  invitation?: InvitationInfo | null
   name_zh: string | null
 }
 
@@ -313,6 +316,10 @@ function PeopleRoute({
               </div>
               <TemporaryPassword password={created.temporary_password} />
             </>
+          ) : created.invitation?.failure_category === 'rate_limited' ? (
+            <Notice variant="info" autoReveal={false}>
+              {invitationSummary(created.invitation)}
+            </Notice>
           ) : (
             <Notice variant="info" autoReveal={false}>
               已排入寄送邀請信給{created.name_zh || created.username}

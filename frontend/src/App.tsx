@@ -18,6 +18,7 @@ import RequireAuth from './auth/RequireAuth'
 import ResetPasswordPage from './auth/ResetPasswordPage'
 import VerifyEmailPage from './auth/VerifyEmailPage'
 import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
+import MailReferrerPolicy from './auth/MailReferrerPolicy'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -112,6 +113,7 @@ export default function App() {
 
   return (
     <div className="app-root">
+      <MailReferrerPolicy />
       <MaintenanceBanner />
       <div className="app-content">
         {sessionExpiredKey === location.key &&
