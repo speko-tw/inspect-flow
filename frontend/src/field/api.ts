@@ -1,6 +1,10 @@
 // Field 清單請求使用同站 Cookie；回應欄位在此檢查後交給畫面。
 
 import { HttpError, request } from '../http'
+import {
+  NUMERIC_CONDITIONS,
+  type NumericCondition,
+} from '../ui/inspectionStandard'
 
 /** 工作台的 API 回傳非預期狀態碼時拋出。 */
 export class FieldApiError extends HttpError {
@@ -83,7 +87,7 @@ export interface FieldTaskDetail extends Omit<
       text_standard: { text: string } | null
       numeric_standard: {
         value: string | null
-        condition: '<=' | '>=' | '=' | 'range'
+        condition: NumericCondition
         unit: string
         tolerance: string | null
         range_form: 'interval' | 'tolerance' | null
@@ -449,7 +453,7 @@ function isNumericStandard(value: unknown): boolean {
   if (
     !isRecord(value) ||
     !optionalNumericText(value.value) ||
-    !['<=', '>=', '=', 'range'].includes(String(value.condition)) ||
+    !NUMERIC_CONDITIONS.includes(String(value.condition)) ||
     typeof value.unit !== 'string' ||
     !optionalNumericText(value.tolerance) ||
     (value.range_form !== null &&

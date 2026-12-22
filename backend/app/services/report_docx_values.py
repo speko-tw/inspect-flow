@@ -184,7 +184,14 @@ def _standard(point: Mapping[str, Any]) -> str:
         else:
             value = f"{numeric.get('value')} ± {numeric.get('tolerance')}"
     else:
-        symbol = {"<=": "≤", ">=": "≥", "=": "="}.get(condition, "")
+        # TPL-R06：`>`、`<` 是不含等於的嚴格比較，印出原符號不改寫。
+        symbol = {
+            "<=": "≤",
+            ">=": "≥",
+            "<": "<",
+            ">": ">",
+            "=": "=",
+        }.get(condition, "")
         value = f"{symbol} {numeric.get('value', '')}".strip()
         # 「＝ 標準值 ± 誤差」的誤差存在 tolerance；與畫面格式一致，不得印丟。
         tolerance = numeric.get("tolerance")

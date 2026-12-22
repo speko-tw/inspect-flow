@@ -330,6 +330,8 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
                 "b1209a1e0001",
                 "b1210a1e0002",
                 "b1212a1e0003",
+                "b1213d0a1e01",
+                "c1226a1b2c3d",
             }
             and future
         ), "current company schema is incomplete"

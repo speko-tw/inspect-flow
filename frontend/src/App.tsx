@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Link,
   Route,
@@ -17,7 +17,7 @@ import OptionalSession from './auth/OptionalSession'
 import RequireAuth from './auth/RequireAuth'
 import ResetPasswordPage from './auth/ResetPasswordPage'
 import VerifyEmailPage from './auth/VerifyEmailPage'
-import { captureFragmentToken } from './auth/mailToken'
+import CapturedMailTokenRoute from './auth/CapturedMailTokenRoute'
 import NotFoundPage from './NotFoundPage'
 import RouteLoadErrorBoundary, {
   PageLoadError,
@@ -27,7 +27,7 @@ import VersionFooter from './VersionFooter'
 import { SESSION_EXPIRED_EVENT } from './http'
 import { MaintenanceBanner } from './maintenance/MaintenanceBanner'
 import { Notice } from './ui/Notice'
-import { ROUTES, type ProductRoute } from './routes'
+import { ROUTES } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
@@ -45,28 +45,6 @@ function SupportRoute() {
         <SupportPage />
       </RouteLoadErrorBoundary>
     </OptionalSession>
-  )
-}
-
-/**
- * 需要登入的郵件確認頁：token 要在 `RequireAuth` 可能把人導去登入頁
- * 之前就讀進記憶體並移出網址（AUT-R57），否則 fragment 會跟著 `from`
- * 寫進歷程。這個外層元件先取，再交給 `RequireAuth`。
- */
-function CapturedMailTokenRoute({
-  purpose,
-  route,
-  children,
-}: {
-  purpose: string
-  route: ProductRoute
-  children: ReactNode
-}) {
-  captureFragmentToken(purpose)
-  return (
-    <RequireAuth key={purpose} route={route}>
-      <RouteLoadErrorBoundary>{children}</RouteLoadErrorBoundary>
-    </RequireAuth>
   )
 }
 

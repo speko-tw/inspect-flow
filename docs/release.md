@@ -212,4 +212,22 @@ uv run --locked python ../scripts/generate-release-metadata.py
 - 示範／演練先用 `MAIL_ENVIRONMENT=demo/rehearsal` 強制 dry-run，
   還原後先取消舊待寄再更換世代，確認無 SMTP 連線才進行演練。
 - 正式測試信必須與還原演練分開，只使用部署人員授權的測試收件信箱。
-- 本次不增加驗證、邀請、密碼或逾期通知用途；將來每個用途首次發版均需更新目錄。
+- 帳號郵件（#1210）新增四種操作信：`mail.reset_password`、
+  `mail.change_password`、`mail.verify_email`、`mail.change_email`；另有
+  `mail.email_change_notice`、`mail.email_changed_notice`、
+  `mail.email_change_done_notice`、`mail.password_changed_notice` 四種通知。
+  操作信依入口受帳號、可信來源 IP 及收件信箱每日總量限制；安全通知本身
+  不受每日收件上限限制且不占名額。off 不排程，dry-run 不寄信、不簽 token。
+  正式寄送前簽發一次性 token、只存雜湊；重寄受理時撤銷同用途舊 token。
+  帳號邀請（#1212）新增操作信用途 `mail.invitation`，同樣受每日收件上限限制；
+  重寄受理即撤銷舊連結，邀請 token 為 7 天、單次使用，寄前重驗邀請狀態。
+  新表 `user_invitations` 升級後預期 **0 筆**。
+- 上述七張郵件／邀請新表的筆數覆寫歸 `0.7.6`；`v0.7.5` 已包含
+  `company_identifier_reservations`，其歷史覆寫維持 `0.7.5`。
+- 新表 `mail_tokens`、`mail_rate_slots` 升級後預期均為 **0 筆**，
+  既有帳號的 email 驗證欄位留空，不將舊地址視為已驗證。
+- 逾期彙整信（#1213）新增用途 `mail.overdue_digest`，同樣預設 off、演練強制 dry-run。
+  新表 `mail_notification_settings` 升級後預期 **1 筆**（全站開關單例，預設開啟）、
+  `user_mail_preferences` 與 `mail_generation_fences` 預期 **0 筆**，既有表筆數不變。
+  新環境欄位 `INSPECTFLOW_MAIL_OVERDUE_TIME`、`INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS`。
+  發版後第一個寄送世代第一次排信的那一天不寄逾期信（柵欄），部署公告須寫明。

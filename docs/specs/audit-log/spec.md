@@ -202,7 +202,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | `company.active_changed` | 公司停用／啟用；entity_type=company | is_active 前後值、原識別、操作者與 UTC 時間；僅未刪除公司可啟用；明確連帶停用者逐人另記 user.active_changed，不把公司停用當成人員自動停用 |
 | `user.deleted` | 人員刪除；entity_type=user | `before={username,name_zh,branch,company_id,deleted_at,cleared_fields}`、`after=null`；branch 為 physical／retired；company_id 可為 null；只留必要姓名快照與欄位名稱，不留被清除值；與主檔清除／憑證撤銷／永久停用同交易，歷史 actor_snapshot 不變 |
 | `company.deleted` | 公司刪除；entity_type=company | `before={name,vendor_code,branch,deleted_at,reference_count,contact_count}`、`after=null`；vendor_code 可為 null；保留必要公司識別與清除／引用數量，不留窗口完整聯絡值；旗下無人員；識別保留或公司退場與事件同交易，不 cascade 報告或 ProjectCompany |
-| `user.permission_migrated` | P3經確認清單轉換目標人員；entity_type=user | user_id、轉換識別、project_roles及management_rights前後映射；與該人員轉換資料同交易；保留舊權限事實但不重新生成人工授予事件；project_id為空，跨專案角色映射保存在事件前後值 |
+| `user.permission_migrated` | P3經確認清單轉換目標人員；entity_type=user；操作者為內建 admin（系統事件） | entity_id 為被轉換人員；`before`／`after` 兩側都有 `conversion_id`（同一次轉換共用）、`plan_digest`（轉換計畫的 sha256）、`confirmed_by`（負責人確認者），另只記有變動的 `management_rights`（已授權 key 的排序清單）與 `project_roles`（`{project_id: 固定角色}`，before 為 null）；與該人員轉換資料同交易；保留舊權限事實但不重新生成人工授予事件；project_id為空，跨專案角色映射保存在事件前後值（欄位形狀為 #1083 實作時的規格設計）|
 
 新事件不得包含報告正文、照片內容、密碼或token。公司業務角色contractor／supervisor與人員固定角色是不同資料；業務角色變更仍用project.updated，不因本節轉成管理權事件。
 

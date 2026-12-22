@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, useNavigate } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { canAccessRoute, ROUTES } from '../../routes'
@@ -37,6 +37,13 @@ function person(role: string) {
     can_browse_templates: role !== 'newcomer',
     can_manage_template_library: role === 'template-manager',
   })
+}
+
+function LocationProbe() {
+  const location = useLocation()
+  return (
+    <output aria-label="導覽狀態">{JSON.stringify(location.state)}</output>
+  )
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -86,6 +93,19 @@ it.each(CASES)('%s：子頁籤與報告樣板的可見性', async (role, read) =
     )
     expect(fetchMock).not.toHaveBeenCalled()
   }
+})
+
+it('非審核者從頁籤進入個人清單時帶「範本」來源，清單不顯示返回個人設定', () => {
+  render(
+    <MemoryRouter initialEntries={['/templates']}>
+      <TemplateTabs user={person('viewer')} />
+      <LocationProbe />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('link', { name: '我的範本建議' }))
+  expect(screen.getByLabelText('導覽狀態')).toHaveTextContent(
+    '{"origin":"templates"}',
+  )
 })
 
 it('待審讀取失敗保留入口，寫入事件後重讀後端數量', async () => {

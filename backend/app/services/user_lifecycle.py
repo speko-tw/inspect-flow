@@ -272,6 +272,8 @@ def delete_user(
     now = datetime.now(UTC)
     cleared_fields = [
         "email",
+        "email_verified_at",
+        "pending_email",
         "name_zh",
         "name_en",
         "company_id",
@@ -296,6 +298,8 @@ def delete_user(
         "deleted_at": now.isoformat(),
         "cleared_fields": cleared_fields,
     }
+    # 退場後所有尚未使用的郵件連結一併作廢（AUT-R57）。
+    revoke_tokens(session, user.id)
     session.query(AuthSession).filter(AuthSession.user_id == user.id).delete(
         synchronize_session=False
     )
@@ -328,6 +332,8 @@ def delete_user(
         user.is_admin = False
         user.deleted_at = now
         user.email = None
+        user.email_verified_at = None
+        user.pending_email = None
         user.name_zh = "已刪除人員"
         user.name_en = None
         user.company_id = None

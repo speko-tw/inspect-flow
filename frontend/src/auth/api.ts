@@ -38,6 +38,8 @@ export interface CurrentUser {
   email_verified?: boolean
   /** AUT-R60：待本人確認的新信箱。 */
   pending_email?: string | null
+  /** AUT-R61：登入後是否提示驗證信箱（後端依模式與帳號狀態決定）。 */
+  email_verification_prompt?: boolean
   // 後端依有效權限算好的存取摘要（#480）：登入落點與管理頁導覽
   // 只讀這三個值，前端不自行猜測；系統管理者三者皆為 true。
   has_office_access: boolean

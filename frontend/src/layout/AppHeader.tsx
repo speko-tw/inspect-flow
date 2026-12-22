@@ -17,6 +17,7 @@ import type { CurrentUser } from '../auth/api'
 import { landingPath } from '../auth/landing'
 import LogoutButton from '../auth/LogoutButton'
 import '../styles/g7-shell.css'
+import EmailVerificationBanner from './EmailVerificationBanner'
 import { canAccessRoute, ROUTES, showTemplatesNavigation } from '../routes'
 import { NAV_LABELS } from '../terms'
 
@@ -42,6 +43,8 @@ type HeaderUser = Pick<
   | 'can_manage_template_library'
   | 'project_roles'
   | 'must_change_password'
+  | 'id'
+  | 'email_verification_prompt'
 > &
   Partial<Pick<CurrentUser, 'management_rights'>>
 
@@ -61,7 +64,12 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
     items.push({ to: ROUTES.adminProjects.path, label: NAV_LABELS.projects })
   }
   if (showTemplatesNavigation(user)) {
-    items.push({ to: ROUTES.adminTemplates.path, label: NAV_LABELS.templates })
+    items.push({
+      to: ROUTES.adminTemplates.path,
+      label: NAV_LABELS.templates,
+      // 「我的範本建議」在 /settings 之下，但屬於範本頁籤，導覽要維持選取。
+      activePaths: [ROUTES.mySuggestions.path.replace(/\/\*$/, '')],
+    })
   }
   if (canAccessRoute(user, ROUTES.adminPeople)) {
     items.push({
@@ -478,6 +486,10 @@ export default function AppHeader({
           </div>
         </div>
       </header>
+      <EmailVerificationBanner
+        prompt={user.email_verification_prompt}
+        userId={user.id}
+      />
       {logoutError && (
         <Notice variant="error" className="app-header-error">
           {logoutError}

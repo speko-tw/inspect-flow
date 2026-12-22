@@ -6,10 +6,10 @@
 
 from dataclasses import dataclass
 from email.message import EmailMessage
-from email.utils import formataddr, formatdate, make_msgid
 from html import escape
 
-from app.mail.settings import MailSettings, address
+from app.mail.settings import MailSettings
+from app.mail.transport import FOOTER, new_message
 
 # 含連結的用途 -> 前端公開頁路徑（相對於 PUBLIC_BASE_URL）。
 LINK_PATHS = {
@@ -23,9 +23,9 @@ LINK_PATHS = {
 NOTICE_PURPOSES = (
     "email_change_notice",
     "email_changed_notice",
+    "email_change_done_notice",
     "password_changed_notice",
 )
-FOOTER = "Powered by SPEKO"
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,7 @@ _SUBJECTS = {
     "invitation": "InspectFlow 帳號邀請",
     "email_change_notice": "InspectFlow 登入信箱變更通知",
     "email_changed_notice": "InspectFlow 登入信箱已變更",
+    "email_change_done_notice": "InspectFlow 登入信箱已完成變更",
     "password_changed_notice": "InspectFlow 密碼已變更",
 }
 
@@ -146,6 +147,17 @@ def _paragraphs(ctx: MessageContext) -> tuple[list[str], str | None]:
             ],
             None,
         )
+    if ctx.purpose == "email_change_done_notice":
+        return (
+            [
+                hello,
+                f"帳號 {ctx.username} 的登入信箱已由本人確認，改為 "
+                f"{mask_email(ctx.new_email)}。這個信箱不再用於登入與"
+                "重設密碼，也不會再收到這個帳號的安全通知。",
+                "若這不是您的操作，請立刻聯絡貴公司的系統管理員。",
+            ],
+            None,
+        )
     if ctx.purpose == "password_changed_notice":
         return (
             [
@@ -164,16 +176,7 @@ def build_message(
 ) -> EmailMessage:
     """純文字與 HTML 共用文案；寄件名稱固定（PDP-R39）。"""
     paragraphs, label = _paragraphs(ctx)
-    message = EmailMessage()
-    message["Subject"] = _SUBJECTS[ctx.purpose]
-    message["From"] = formataddr((settings.sender_name, settings.sender))
-    message["To"] = address(ctx.recipient)
-    message["Date"] = formatdate(localtime=False)
-    message["Message-ID"] = make_msgid(
-        domain=settings.sender.rsplit("@", 1)[-1]
-    )
-    if settings.reply_to:
-        message["Reply-To"] = settings.reply_to
+    message = new_message(ctx.recipient, _SUBJECTS[ctx.purpose], settings)
     text_lines = list(paragraphs)
     html = "".join(f"<p>{escape(line)}</p>" for line in paragraphs)
     if link is not None and label is not None:

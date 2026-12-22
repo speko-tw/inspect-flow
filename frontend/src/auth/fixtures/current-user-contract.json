@@ -8,6 +8,7 @@
     "company",
     "department",
     "email",
+    "email_verification_prompt",
     "email_verified",
     "employee_no",
     "extension_1",

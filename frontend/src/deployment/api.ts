@@ -41,6 +41,8 @@ export interface DeploymentContact {
  */
 export interface DeploymentAuth {
   password_reset_enabled: boolean
+  /** dry-run：郵件只模擬、不會真寄（與有無環境標籤無關）。 */
+  mail_simulated: boolean
   mail_delivery_notice: string | null
 }
 
@@ -133,6 +135,7 @@ function parseContact(value: unknown): DeploymentContact | undefined {
 function parseAuth(value: unknown): DeploymentAuth {
   const off: DeploymentAuth = {
     password_reset_enabled: false,
+    mail_simulated: false,
     mail_delivery_notice: null,
   }
   if (!isRecord(value)) return off
@@ -145,6 +148,7 @@ function parseAuth(value: unknown): DeploymentAuth {
   }
   return {
     password_reset_enabled: value.password_reset_enabled,
+    mail_simulated: value.mail_simulated === true,
     mail_delivery_notice: notice,
   }
 }

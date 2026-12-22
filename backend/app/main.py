@@ -30,6 +30,10 @@ from app.api.v1.inspection_planning import router as inspection_planning_router
 from app.api.v1.inspection_results import router as inspection_results_router
 from app.api.v1.invitations import router as invitations_router
 from app.api.v1.mail import router as mail_router
+from app.api.v1.mail_notifications import (
+    admin_router as mail_notification_admin_router,
+)
+from app.api.v1.mail_notifications import router as mail_preference_router
 from app.api.v1.me import router as me_router
 from app.api.v1.project_company_roles import (
     router as project_company_roles_router,
@@ -70,6 +74,7 @@ from app.api.v1.version import router as version_router
 from app.auth.dependencies import bind_request_scope
 from app.auth.settings import validate_auth_settings
 from app.deployment_config import load_deployment_config
+from app.mail.overdue_scheduler import OverdueDigestScheduler
 from app.mail.service import MailWorker
 from app.mail.settings import get_mail_settings
 from app.static_files import mount_frontend
@@ -106,9 +111,12 @@ def create_app() -> FastAPI:
             unit_name=_app.state.deployment.config.identity.display_name,
         )
         worker.start()
+        scheduler = OverdueDigestScheduler(mail_settings)
+        scheduler.start()
         try:
             yield
         finally:
+            scheduler.stop()
             worker.stop()
 
     enable_api_docs = (
@@ -135,6 +143,8 @@ def create_app() -> FastAPI:
     app.include_router(mail_router, prefix="/api/v1")
     app.include_router(account_mail_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
+    app.include_router(mail_notification_admin_router, prefix="/api/v1")
+    app.include_router(mail_preference_router, prefix="/api/v1")
     app.include_router(me_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(report_generation_router, prefix="/api/v1")

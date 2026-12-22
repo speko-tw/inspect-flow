@@ -21,6 +21,7 @@ export function currentUserFixture(
     email: 'demo@example.com',
     email_verified: false,
     pending_email: null,
+    email_verification_prompt: false,
     name_en: null,
     name_zh: '示範使用者',
     is_admin: false,

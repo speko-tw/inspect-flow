@@ -127,7 +127,7 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
     renderPage()
 
     await screen.findByRole('heading', { name: '個人設定' })
-    expect(screen.getByLabelText('目前密碼')).toBeVisible()
+    expect(await screen.findByLabelText('目前密碼')).toBeVisible()
     expect(screen.queryByLabelText('臨時密碼')).toBeNull()
     expect(screen.getByRole('link', { name: '返回歡迎使用' })).toHaveAttribute(
       'href',
@@ -692,6 +692,7 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
 
   async function submitChange() {
     await screen.findByRole('heading', { name: '個人設定' })
+    await screen.findByLabelText(/^(目前密碼|臨時密碼)$/)
     fillAndSubmit('current-pw', 'new-password', 'new-password')
   }
 

@@ -140,6 +140,8 @@ class TestCreateAndAccept:
         message = mail_on[0]
         assert message["To"] == "newbie@example.test"
         assert message["Subject"] == "InspectFlow 帳號邀請"
+        assert message["Date"]
+        assert message["Message-ID"]
         body = message.get_body(("plain",)).get_content()
         assert (
             f"https://inspect.example.test/sub/accept-invitation#token={token}"
@@ -466,6 +468,35 @@ class TestResendRevokeExpire:
         response = client.post(f"{USERS}/{uid}/invitations")
         assert response.status_code == 429
         assert len(list(db_session.scalars(select(MailDelivery)))) == before
+
+    @pytest.mark.parametrize("mode", ["on", "dry-run"])
+    def test_recipient_daily_limit_blocks_resend_without_revoking_link(
+        self, db_session, make_client, mail_on, monkeypatch, mode
+    ):
+        """AUT-AC98：邀請屬操作信，跨用途額滿時不排程、不撤銷有效連結。"""
+        client, uid, token = invite(db_session, make_client, mail_on)
+        monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", mode)
+        monkeypatch.setattr(limits, "RECIPIENT_PER_DAY", 2)
+        # 另一用途占用最後一個名額；邀請不得另有可繞過的收件桶。
+        assert limits.allow_send(
+            db_session,
+            account=None,
+            ip=None,
+            recipient="newbie@example.test",
+        )
+        db_session.commit()
+        before = len(list(db_session.scalars(select(MailDelivery))))
+
+        response = client.post(f"{USERS}/{uid}/invitations")
+
+        assert response.status_code == 429
+        assert len(list(db_session.scalars(select(MailDelivery)))) == before
+        assert db_session.scalar(select(MailToken)).revoked_at is None
+        monkeypatch.setenv("INSPECTFLOW_MAIL_MODE", "on")
+        accepted = make_client().post(
+            ACCEPT, json={"token": token, "password": NEW_PASSWORD}
+        )
+        assert accepted.status_code == 204
 
     def test_failed_delivery_is_listed_with_a_safe_category(
         self,

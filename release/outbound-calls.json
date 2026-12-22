@@ -4,5 +4,65 @@
     "purpose": "Admin 或主機操作者發起測試信",
     "transport": "smtp",
     "protection": "預設 off；demo/rehearsal/test 強制 dry-run；還原先取消待寄並更換世代"
+  },
+  {
+    "name": "mail.overdue_digest",
+    "purpose": "每日查核計畫逾期彙整信（每人每臺灣日期最多一封）",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；以 user＋日期唯一鍵冪等；還原更換世代並以當日柵欄略過當日"
+  },
+  {
+    "name": "mail.reset_password",
+    "purpose": "忘記密碼的重設確認信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；帳號、可信來源 IP 與收件信箱每日總量限流（dry-run 亦計額）；token 30 分鐘、用途隔離且單次使用；排程受理即撤銷同用途舊 token，正式寄前才簽發且重試換新，只存雜湊、連結使用 fragment；dry-run 不簽 token；寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.change_password",
+    "purpose": "本人變更密碼的信箱確認信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；驗現密碼；帳號、可信來源 IP 與收件信箱每日總量限流（dry-run 亦計額）；token 15 分鐘、用途隔離且單次使用；排程受理即撤銷同用途舊 token，正式寄前才簽發且重試換新，只存雜湊、連結使用 fragment；dry-run 不簽 token；寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.verify_email",
+    "purpose": "既有或更正後登入信箱的驗證信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；本人申請受帳號、可信來源 IP 與收件信箱每日總量限流，Admin 更正後自動驗證信受收件信箱每日總量限制（dry-run 亦計額）；token 15 分鐘、用途隔離且單次使用；排程受理即撤銷同用途舊 token，正式寄前才簽發且重試換新，只存雜湊、連結使用 fragment；dry-run 不簽 token；寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.change_email",
+    "purpose": "新登入信箱的變更確認信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；驗現密碼；帳號、可信來源 IP 與收件信箱每日總量限流（dry-run 亦計額）；token 15 分鐘、綁新信箱且單次使用；排程受理即撤銷同用途舊 token，正式寄前才簽發且重試換新，只存雜湊、連結使用 fragment；dry-run 不簽 token；寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.email_change_notice",
+    "purpose": "登入信箱變更申請送至原信箱的通知",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；由已驗證且限流的變更申請觸發，新信箱遮罩；通知本身不受收件信箱每日上限限制且不占名額；不含 token 或確認連結，寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.email_changed_notice",
+    "purpose": "Admin 強制更正登入信箱後送至新舊信箱的通知",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；僅授權管理操作完成後觸發，新信箱遮罩；通知本身不受收件信箱每日上限限制且不占名額；不含 token 或確認連結，寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.email_change_done_notice",
+    "purpose": "本人確認登入信箱變更完成後送至原信箱的通知",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；僅成功確認並變更後觸發，新信箱遮罩；通知本身不受收件信箱每日上限限制且不占名額；不含 token 或確認連結，寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.password_changed_notice",
+    "purpose": "密碼變更或重設完成後的安全通知",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；僅成功完成密碼操作後觸發；通知本身不受收件信箱每日上限限制且不占名額；不含 token 或確認連結，寄前重驗帳號資格"
+  },
+  {
+    "name": "mail.invitation",
+    "purpose": "管理者建立帳號或重寄的本人設密碼邀請信",
+    "transport": "smtp",
+    "protection": "預設 off；demo/rehearsal/test 強制 dry-run；受帳號與跨用途收件信箱每日上限限制（dry-run 亦計額）；重寄受理即撤銷舊連結，寄前重驗待接受與有效邀請；token 7 天、單次使用、只存雜湊與 fragment 連結；dry-run 不簽 token；撤銷、停用、更正信箱及改用後備後失效"
   }
 ]

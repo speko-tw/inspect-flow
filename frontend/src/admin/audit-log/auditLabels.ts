@@ -86,6 +86,7 @@ const EVENT_LABELS: Record<string, string> = {
   'user.locked': '登入失敗過多，帳號被鎖定',
   'user.management_right_changed': '變更管理權',
   'user.password_set': '設定帳號密碼',
+  'user.permission_migrated': '權限改制轉換',
   'user.username_changed': '修改帳號名稱',
 }
 
@@ -211,6 +212,7 @@ export const EVENT_TYPE_GROUPS: ReadonlyArray<{
     codes: [
       'user.management_right_changed',
       'user.admin_changed',
+      'user.permission_migrated',
       'module_permission.granted',
       'module_permission.revoked',
       'module_permission.grant_denied',

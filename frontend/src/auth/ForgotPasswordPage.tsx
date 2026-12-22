@@ -10,11 +10,12 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
 import { useDeploymentProfile } from '../deployment/useDeploymentProfile'
-import { RequiredMark } from '../ui/Form'
-import { FormError, Form, FormSubmitButton } from '../ui/Form'
+import { Form, FormError, FormSubmitButton } from '../ui/Form'
 import { Notice } from '../ui/Notice'
 import { ROUTES } from '../routes'
 import { outageErrorMessage } from '../http'
+import AuthField from './AuthField'
+import AuthHelpLink from './AuthHelpLink'
 import AuthLayout from './AuthLayout'
 import { ApiError } from './api'
 import { requestPasswordReset, type DeliveryNotice } from './mailFlowApi'
@@ -29,7 +30,8 @@ export const RESET_SIMULATED_MESSAGE =
 export default function ForgotPasswordPage() {
   const { state } = useDeploymentProfile()
   const [login, setLogin] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<DeliveryNotice | null>(null)
 
@@ -39,17 +41,18 @@ export default function ForgotPasswordPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setError(null)
+    setFormError(null)
     if (login.trim() === '') {
-      setError('請輸入帳號名稱或 Email。')
+      setFieldError('請輸入帳號名稱或 Email。')
       setAttempt((count) => count + 1)
       return
     }
+    setFieldError(null)
     try {
       setResult(await requestPasswordReset(login.trim()))
     } catch (caught) {
       const outage = outageErrorMessage(caught)
-      setError(
+      setFormError(
         outage ??
           (caught instanceof ApiError && caught.status === 503
             ? '目前無法寄出重設信，請聯絡貴公司的系統管理員。'
@@ -70,11 +73,23 @@ export default function ForgotPasswordPage() {
           目前沒有提供自助重設。請聯絡貴公司的系統管理員，由管理員替你重設臨時密碼。
         </Notice>
       ) : result ? (
-        <Notice autoReveal={false}>
-          {result.delivery === 'simulated'
-            ? RESET_SIMULATED_MESSAGE
-            : RESET_QUEUED_MESSAGE}
-        </Notice>
+        <>
+          <Notice autoReveal={false}>
+            {result.delivery === 'simulated'
+              ? RESET_SIMULATED_MESSAGE
+              : RESET_QUEUED_MESSAGE}
+          </Notice>
+          <button
+            className="btn btn-text"
+            onClick={() => {
+              setResult(null)
+              setLogin('')
+            }}
+            type="button"
+          >
+            重新輸入
+          </button>
+        </>
       ) : (
         <Form onSubmit={handleSubmit} noValidate>
           {notice?.mail_delivery_notice ? (
@@ -82,24 +97,26 @@ export default function ForgotPasswordPage() {
               {notice.mail_delivery_notice}
             </Notice>
           ) : null}
-          <div>
-            <label htmlFor="forgot-login">
-              帳號名稱或 Email <RequiredMark />
-            </label>
-            <input
-              id="forgot-login"
-              name="username"
-              type="text"
-              autoComplete="username"
-              required
-              aria-required="true"
-              value={login}
-              onChange={(event) => setLogin(event.target.value)}
-            />
-          </div>
-          {error !== null ? (
+          <AuthField
+            id="forgot-login"
+            label="帳號名稱或 Email"
+            name="username"
+            type="text"
+            autoComplete="username"
+            value={login}
+            error={fieldError}
+            focusRequest={attempt}
+            onChange={(event) => {
+              setLogin(event.target.value)
+              // UDS-R32：改成有效內容就清掉本欄錯誤。
+              if (fieldError && event.target.value.trim() !== '') {
+                setFieldError(null)
+              }
+            }}
+          />
+          {formError !== null ? (
             <FormError focusRequest={attempt} tabIndex={-1}>
-              {error}
+              {formError}
             </FormError>
           ) : null}
           <FormSubmitButton className="btn-primary">
@@ -113,6 +130,7 @@ export default function ForgotPasswordPage() {
           請先確認垃圾郵件匣；帳號 Email
           未驗證或登記有誤時不會收到信，請聯絡貴公司的系統管理員。
         </p>
+        <AuthHelpLink from={ROUTES.forgotPassword.path} />
         <Link className="btn btn-text" to={ROUTES.login.path}>
           回登入頁
         </Link>

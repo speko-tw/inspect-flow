@@ -141,6 +141,7 @@ def build_public_profile(
     return PublicDeploymentProfile(
         auth=PublicAuth(
             password_reset_enabled=mail.mode != "off",
+            mail_simulated=mail.mode == "dry-run",
             # 只在 dry-run 且有環境標籤時提示（SUP-R33）。
             mail_delivery_notice=(
                 "此環境不會寄出實際郵件"

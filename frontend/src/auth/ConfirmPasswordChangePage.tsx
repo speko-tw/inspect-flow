@@ -6,18 +6,23 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 
-import { RequiredMark, Form, FormError, FormSubmitButton } from '../ui/Form'
+import { Form, FormError, FormSubmitButton } from '../ui/Form'
 import { Notice } from '../ui/Notice'
 import { ROUTES } from '../routes'
 import { outageErrorMessage } from '../http'
+import AuthField from './AuthField'
+import AuthHelpLink from './AuthHelpLink'
 import AuthLayout from './AuthLayout'
 import { ApiError } from './api'
 import { confirmPasswordChange } from './mailFlowApi'
 import { captureFragmentToken, discardHeldToken } from './mailToken'
+import {
+  INVALID_PASSWORD_CHANGE_LINK_MESSAGE,
+  PASSWORD_INVALID_MESSAGE,
+} from './mailMessages'
 import './AuthSupport.css'
 
-export const PASSWORD_LINK_INVALID_MESSAGE =
-  '這個連結已失效、過期或已使用過，或不是用這個帳號登入。請到「設定」重新申請變更密碼。'
+type Field = 'new' | 'confirm' | 'form'
 
 export default function ConfirmPasswordChangePage() {
   const navigate = useNavigate()
@@ -25,22 +30,25 @@ export default function ConfirmPasswordChangePage() {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{
+    field: Field
+    message: string
+  } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [invalid, setInvalid] = useState(false)
 
+  function fail(field: Field, message: string) {
+    setProblem({ field, message })
+    setAttempt((count) => count + 1)
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setError(null)
-    if (password === '' || confirmation === '') {
-      setError('請輸入新密碼，並再輸入一次確認。')
-      setAttempt((count) => count + 1)
-      return
-    }
+    setProblem(null)
+    if (password === '') return fail('new', '請輸入新密碼。')
+    if (confirmation === '') return fail('confirm', '請再輸入一次新密碼。')
     if (password !== confirmation) {
-      setError('新密碼與確認密碼不一致。請重新輸入新密碼。')
-      setAttempt((count) => count + 1)
-      return
+      return fail('confirm', '新密碼與確認密碼不一致。請重新輸入。')
     }
     try {
       await confirmPasswordChange(token ?? '', password)
@@ -56,13 +64,14 @@ export default function ConfirmPasswordChangePage() {
         setInvalid(true)
         return
       }
-      setError(
+      if (code === 'auth.password_invalid') {
+        return fail('new', PASSWORD_INVALID_MESSAGE)
+      }
+      fail(
+        'form',
         outageErrorMessage(caught) ??
-          (code === 'auth.password_invalid'
-            ? '新密碼長度不符合規定。請設定 8～128 個字元後再試一次。'
-            : '變更失敗。請稍後再試，或聯絡貴公司的系統管理員。'),
+          '變更失敗。請稍後再試，或聯絡貴公司的系統管理員。',
       )
-      setAttempt((count) => count + 1)
     }
   }
 
@@ -70,51 +79,55 @@ export default function ConfirmPasswordChangePage() {
     return (
       <AuthLayout title="確認變更密碼">
         <Notice variant="error" autoReveal={false}>
-          {PASSWORD_LINK_INVALID_MESSAGE}
+          {INVALID_PASSWORD_CHANGE_LINK_MESSAGE}
         </Notice>
         <Link className="btn btn-text" to={ROUTES.settings.path}>
           前往設定
         </Link>
+        <AuthHelpLink from={ROUTES.confirmPasswordChange.path} />
       </AuthLayout>
     )
   }
 
+  const type = showPassword ? 'text' : 'password'
   return (
     <AuthLayout
       title="設定新密碼"
       lead="設定後密碼才會生效，其他裝置會登出；目前這個裝置維持登入。"
     >
       <Form onSubmit={handleSubmit} noValidate>
-        <div>
-          <label htmlFor="confirm-password-new">
-            新密碼 <RequiredMark />
-          </label>
-          <input
-            id="confirm-password-new"
-            name="new-password"
-            type={showPassword ? 'text' : 'password'}
-            autoComplete="new-password"
-            required
-            aria-required="true"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </div>
-        <div>
-          <label htmlFor="confirm-password-confirm">
-            再輸入一次新密碼 <RequiredMark />
-          </label>
-          <input
-            id="confirm-password-confirm"
-            name="confirm-password"
-            type={showPassword ? 'text' : 'password'}
-            autoComplete="new-password"
-            required
-            aria-required="true"
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-          />
-        </div>
+        <AuthField
+          id="confirm-password-new"
+          label="新密碼"
+          name="new-password"
+          type={type}
+          autoComplete="new-password"
+          value={password}
+          error={problem?.field === 'new' ? problem.message : null}
+          focusRequest={attempt}
+          onChange={(event) => {
+            setPassword(event.target.value)
+            if (problem?.field === 'new' && event.target.value !== '') {
+              setProblem(null)
+            }
+          }}
+        />
+        <AuthField
+          id="confirm-password-confirm"
+          label="再輸入一次新密碼"
+          name="confirm-password"
+          type={type}
+          autoComplete="new-password"
+          value={confirmation}
+          error={problem?.field === 'confirm' ? problem.message : null}
+          focusRequest={attempt}
+          onChange={(event) => {
+            setConfirmation(event.target.value)
+            if (problem?.field === 'confirm' && event.target.value !== '') {
+              setProblem(null)
+            }
+          }}
+        />
         <label className="settings-show-password">
           <input
             type="checkbox"
@@ -123,13 +136,14 @@ export default function ConfirmPasswordChangePage() {
           />
           顯示密碼
         </label>
-        {error !== null ? (
+        {problem?.field === 'form' ? (
           <FormError focusRequest={attempt} tabIndex={-1}>
-            {error}
+            {problem.message}
           </FormError>
         ) : null}
         <FormSubmitButton className="btn-primary">設定新密碼</FormSubmitButton>
       </Form>
+      <AuthHelpLink from={ROUTES.confirmPasswordChange.path} />
     </AuthLayout>
   )
 }

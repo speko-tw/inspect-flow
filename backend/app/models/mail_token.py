@@ -7,7 +7,14 @@ token 明文只存在信件與使用者瀏覽器，資料庫只留雜湊；``pur
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import TimestampedBase, UTCDateTime
@@ -47,13 +54,15 @@ class MailToken(TimestampedBase):
 
 
 class MailRateSlot(TimestampedBase):
-    """固定時窗的名額列；唯一鍵衝突代表該名額已被占用。
+    """固定時窗的計數列：一個 ``slot_key`` 一列，``count`` 是已用名額。
 
-    以唯一鍵而非「先數再寫」，多程序併發也不會超額（AUT-R57）。
+    以單一條件式 upsert 遞增，而不是「先數再寫」或每個名額一列，多程序
+    併發也不會超額，SQLite 上也不會放大寫入（AUT-R57）。
     """
 
     __tablename__ = "mail_rate_slots"
     __table_args__ = (Index("ix_mail_rate_slots_expires", "expires_at"),)
 
     slot_key: Mapped[str] = mapped_column(String(200), unique=True)
+    count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)

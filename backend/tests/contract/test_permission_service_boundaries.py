@@ -19,6 +19,8 @@ APP = Path(__file__).parents[2] / "app"
 PREVIEW_CLI = "cli/permission_preview.py"
 PREVIEW_SERVICE = "services/permission_conversion.py"
 PREVIEW_MODULES = {PREVIEW_CLI, PREVIEW_SERVICE}
+# #1083 的正式轉換指令：只能由維運 CLI 載入，且寫入範圍另行鎖定。
+APPLY_CLI = "cli/permission_apply.py"
 
 LEGACY_NAMES = {
     "Role",
@@ -37,6 +39,8 @@ ROLE_COLUMN_READERS = {
     PREVIEW_CLI,
     "api/v1/me.py",
     "api/v1/users.py",
+    # 逾期彙整信依專案經理身分決定收件者（ADM-R86）。
+    "mail/overdue.py",
     "models/project_member.py",
     "services/permissions.py",
     "services/project_members.py",
@@ -284,9 +288,10 @@ def test_preview_exception_is_isolated_and_readonly() -> None:
     """#1200 精確例外：業務模組不能消費預覽計算，CLI 不能送出寫入。"""
     targets = {
         "app.cli.permission_preview",
+        "app.cli.permission_apply",
         "app.services.permission_conversion",
     }
-    allowed = PREVIEW_MODULES | {"cli/__main__.py"}
+    allowed = PREVIEW_MODULES | {"cli/__main__.py", APPLY_CLI}
     offenders = []
     for path, relative in _python_files():
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -332,3 +337,51 @@ def test_preview_write_probe_detects_writes_and_dynamic_sql() -> None:
         _preview_write_calls(ast.parse('connection.exec_driver_sql("BEGIN")'))
         == set()
     )
+
+
+def test_apply_cli_writes_are_narrow_and_never_touch_audit_rows() -> None:
+    """#1083：正式轉換只改成員角色與管理權旗標，並經單一入口寫一筆紀錄。
+
+    靜態確認：不用原始 SQL（唯一例外是 SQLite 取寫入鎖）、不新增或刪除
+    資料列、不碰操作紀錄表與舊制資料表；紀錄只走 ``record_audit_event``。
+    """
+    source = (APP / APPLY_CLI).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = (
+            func.attr
+            if isinstance(func, ast.Attribute)
+            else func.id
+            if isinstance(func, ast.Name)
+            else ""
+        )
+        calls.add(name)
+        if name in {"text", "exec_driver_sql"}:
+            assert name == "exec_driver_sql"
+            assert isinstance(node.args[0], ast.Constant)
+            assert node.args[0].value == "BEGIN IMMEDIATE"
+    assert not calls & {
+        "add",
+        "add_all",
+        "delete",
+        "insert",
+        "update",
+        "merge",
+        "execute",
+        "bulk_save_objects",
+    }
+    assert "record_audit_event" in calls
+    imported = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module
+        and node.module.startswith("app.models")
+        for alias in node.names
+    }
+    assert imported == {"ProjectMember", "User"}
+    assert "audit_logs" not in source and "AuditLog" not in source

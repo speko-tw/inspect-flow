@@ -9,11 +9,12 @@ import { Link } from 'react-router'
 import { Notice } from '../ui/Notice'
 import { ROUTES } from '../routes'
 import { outageErrorMessage } from '../http'
+import AuthHelpLink from './AuthHelpLink'
 import AuthLayout from './AuthLayout'
 import { ApiError } from './api'
 import { confirmEmailVerification } from './mailFlowApi'
 import { captureFragmentToken, discardHeldToken } from './mailToken'
-import { INVALID_LINK_MESSAGE } from './ResetPasswordPage'
+import { INVALID_VERIFY_LINK_MESSAGE } from './mailMessages'
 import './AuthSupport.css'
 
 export default function VerifyEmailPage() {
@@ -46,19 +47,27 @@ export default function VerifyEmailPage() {
     }
   }
 
+  const invalid = token === null || state === 'invalid'
   return (
     <AuthLayout title="驗證信箱">
-      {token === null || state === 'invalid' ? (
-        <Notice variant="error" autoReveal={false}>
-          {INVALID_LINK_MESSAGE.replace(
-            '請回登入頁，重新按「忘記密碼」申請新的連結。',
-            '請登入後到「設定」重新寄送驗證信。',
-          )}
-        </Notice>
+      {invalid ? (
+        <>
+          <Notice variant="error" autoReveal={false}>
+            {INVALID_VERIFY_LINK_MESSAGE}
+          </Notice>
+          <Link className="btn btn-primary" to={ROUTES.settings.path}>
+            前往設定重新寄送驗證信
+          </Link>
+        </>
       ) : state === 'done' ? (
-        <Notice autoReveal={false}>
-          信箱已驗證。這不會改變你的密碼或權限。
-        </Notice>
+        <>
+          <Notice autoReveal={false}>
+            信箱已驗證。這不會改變你的密碼或權限。
+          </Notice>
+          <Link className="btn btn-primary" to="/">
+            回首頁
+          </Link>
+        </>
       ) : (
         <>
           <p className="lead">
@@ -79,9 +88,12 @@ export default function VerifyEmailPage() {
           </button>
         </>
       )}
-      <Link className="btn btn-text" to={ROUTES.login.path}>
-        前往登入頁
-      </Link>
+      {state === 'done' ? null : (
+        <Link className="btn btn-text" to={ROUTES.login.path}>
+          前往登入頁
+        </Link>
+      )}
+      <AuthHelpLink from={ROUTES.verifyEmail.path} />
     </AuthLayout>
   )
 }

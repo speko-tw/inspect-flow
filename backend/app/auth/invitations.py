@@ -143,8 +143,8 @@ def send_invitation(
         )
         db.add(invitation)
         db.flush()
-    tokens.revoke_tokens(db, user.id, (PURPOSE,))
     _cancel_queued(db, user.id)
+    # AUT-R57：沿用共用 queue_mail，受理與撤銷舊 token 同交易完成。
     delivery = queue_mail(db, PURPOSE, user, user.email, settings)
     record_audit_event(
         db,

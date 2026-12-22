@@ -200,13 +200,14 @@ def confirm_email_change(
     db: Session = Depends(get_db, scope="function"),  # noqa
 ) -> None:
     """AUT-R60：本人已登入、token 與現密碼都對才換信箱。"""
-    account_mail.require_enabled(get_mail_settings())
+    settings = get_mail_settings()
+    account_mail.require_enabled(settings)
     _require_ordinary(user)
     # 先驗 token（不消耗）再驗現密碼：沒有有效 token 就不計密碼失敗。
     account_mail.load_token(db, body.token, "change_email", user)
     user, _password = verify_current_password(db, user, body.current_password)
     clear_after_check(db, user)
-    account_mail.confirm_email_change(db, user, body.token)
+    account_mail.confirm_email_change(db, user, body.token, settings)
 
 
 @router.post(

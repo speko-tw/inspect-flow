@@ -196,8 +196,7 @@ export default function SuggestionListPage({
         ? '返回專案頁'
         : '返回個人設定'
   const projectName = items[0]?.source_project_name
-  const empty =
-    mode === 'mine' && projectId && total === 0 && !loading && !error
+  const empty = mode === 'mine' && total === 0 && !loading && !error
   const linkState = (): SuggestionNavState => ({
     origin,
     listSearch: location.search,
@@ -205,7 +204,10 @@ export default function SuggestionListPage({
 
   return (
     <section aria-labelledby="suggestion-list-heading" className="suggestions">
-      <BackLink to={backTo}>{backLabel}</BackLink>
+      {/* 從「範本」分頁進入時已在頁籤內，沒有上一層可返回。 */}
+      {!(mode === 'mine' && origin === 'templates') && (
+        <BackLink to={backTo}>{backLabel}</BackLink>
+      )}
       <h1 id="suggestion-list-heading" ref={heading} tabIndex={-1}>
         {title}
       </h1>
@@ -342,7 +344,9 @@ export default function SuggestionListPage({
             {shown.length === 0 && (
               <li className="suggestion-empty">
                 {empty
-                  ? '本案尚未提出範本建議。可返回專案頁，從查核項目提出。'
+                  ? projectId
+                    ? '本案尚未提出範本建議。可返回專案頁，從查核項目提出。'
+                    : '你還沒提出範本建議。在專案查核項目的「範本操作」按「建議加入範本庫」即可提出。'
                   : '沒有符合條件的建議。請調整搜尋條件。'}
               </li>
             )}

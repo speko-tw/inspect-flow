@@ -13,8 +13,11 @@ export const SUGGESTION_BASE: Record<SuggestionMode, string> = {
 /** 專案頁連結帶本案篩選時使用的查詢參數名稱。 */
 export const PROJECT_FILTER_PARAM = 'project'
 
-/** 依來源回到專案頁或設定頁（TPL-R34）；`projectId` 有值代表從專案進入。 */
-export type SuggestionOrigin = 'project' | 'settings'
+/**
+ * 依來源回到專案頁或設定頁（TPL-R34）；`projectId` 有值代表從專案進入。
+ * `templates` 是從「範本」分頁進入：它本身就在範本頁籤裡，沒有上一層可返回。
+ */
+export type SuggestionOrigin = 'project' | 'settings' | 'templates'
 
 /** 站內導覽時帶著的狀態，讓返回與核准目的地不因換頁而遺失。 */
 export interface SuggestionNavState {

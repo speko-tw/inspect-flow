@@ -31,6 +31,7 @@ from app.auth.passwords import (
     hash_password,
 )
 from app.auth.sessions import delete_all_sessions_for_user
+from app.mail.tokens import revoke_tokens
 from app.models import User, UserPassword
 from app.services.audit import record_audit_event
 from app.services.operator import get_current_operator
@@ -66,7 +67,8 @@ def set_password(
     fails (AUT-AC39). Otherwise: hashes ``password``, inserts or
     updates the ``UserPassword`` row (``must_change_password`` set to
     ``is_temporary``), deletes every one of ``user``'s existing
-    ``AuthSession`` rows (AUT-R25), clears any login lockout
+    ``AuthSession`` rows (AUT-R25), revokes every unused mail token
+    (:func:`app.mail.tokens.revoke_tokens`), clears any login lockout
     (:func:`_clear_login_failures`), and writes one ``user.password_set`` audit
     record (AUT-R39) with ``before``/``after`` holding only the
     ``is_temporary`` flag -- never the password or its hash
@@ -125,6 +127,9 @@ def set_password(
     session.flush()
 
     delete_all_sessions_for_user(session, user.id)
+    # 密碼一變，之前寄出的重設／確認連結全部作廢（AUT-R36）：Admin 設
+    # 臨時密碼與本人直接改密碼都走這個單一入口，不會有漏網的呼叫點。
+    revoke_tokens(session, user.id)
     session.flush()
 
     _clear_login_failures(session, user)

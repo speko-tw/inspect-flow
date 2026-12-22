@@ -138,6 +138,7 @@ class TestAutAc05LoginCookieAndBody:
                 "must_change_password": False,
                 "email_verified": False,
                 "pending_email": None,
+                "email_verification_prompt": False,
                 "company": {
                     "id": str(company.id),
                     "name": company.name,
@@ -284,6 +285,7 @@ class TestAutAc08CurrentUser:
             "must_change_password",
             "email_verified",
             "pending_email",
+            "email_verification_prompt",
             "company",
             "department",
             "location",

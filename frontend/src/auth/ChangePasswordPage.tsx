@@ -26,6 +26,7 @@ import AppearanceSettings from './AppearanceSettings'
 import AccountEmailSection from './AccountEmailSection'
 import MailPasswordChange from './MailPasswordChange'
 import MailTestSection from './MailTestSection'
+import OverdueMailSettings from './OverdueMailSettings'
 import { PersonalContactsSettings } from './PersonalContactsSettings'
 import { PAGE_TITLES } from '../layout/navigationLabels'
 import { ROUTES } from '../routes'
@@ -67,6 +68,8 @@ const ERROR_MESSAGES_BY_CODE: Record<string, string> = {
   'auth.current_password_incorrect': CURRENT_PASSWORD_INCORRECT_MESSAGE,
   'auth.password_invalid': PASSWORD_INVALID_MESSAGE,
   'auth.password_unchanged': PASSWORD_UNCHANGED_MESSAGE,
+  'auth.mail_confirmation_required':
+    '此環境改用 Email 確認變更密碼。請重新整理頁面，依畫面步驟寄出確認連結。',
   'permission.denied': PERMISSION_DENIED_MESSAGE,
 }
 
@@ -89,6 +92,8 @@ export default function ChangePasswordPage() {
   const mailEnabled =
     profileState.status === 'ready' &&
     profileState.profile.auth.password_reset_enabled
+  const simulated =
+    profileState.status === 'ready' && profileState.profile.auth.mail_simulated
   const ordinaryAccount = !user.is_system && user.email !== null
   const [showPassword, setShowPassword] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
@@ -253,20 +258,24 @@ export default function ChangePasswordPage() {
           <span>請洽系統管理員開通。</span>
         </p>
       )}
-      {!forced && <AppearanceSettings />}
-      {!forced && user.is_admin && <MailTestSection />}
       {typeof (location.state as RedirectState | null)?.notice === 'string' ? (
-        <Notice autoReveal={false}>
-          {(location.state as RedirectState).notice as string}
-        </Notice>
+        <Notice>{(location.state as RedirectState).notice as string}</Notice>
       ) : null}
-      {!forced && mailEnabled && ordinaryAccount && <AccountEmailSection />}
+      {!forced && <AppearanceSettings />}
+      {!forced && <OverdueMailSettings />}
+      {!forced && user.is_admin && <MailTestSection />}
+      {!forced && mailEnabled && ordinaryAccount && (
+        <AccountEmailSection simulated={simulated} />
+      )}
       {!forced && (
         <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
       )}
       <UnsavedLeaveBox guard={leaveGuard} />
-      {!forced && mailEnabled && ordinaryAccount ? (
-        <MailPasswordChange />
+      {!forced && profileState.status === 'loading' ? (
+        // 旗標還沒回來前不先畫舊式表單，避免畫面在兩種流程之間閃動。
+        <p>載入中…</p>
+      ) : !forced && mailEnabled && ordinaryAccount ? (
+        <MailPasswordChange simulated={simulated} />
       ) : (
         <Form
           onSubmit={handleSubmit}

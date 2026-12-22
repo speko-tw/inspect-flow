@@ -1659,3 +1659,21 @@ register_audit_event(
     always_recorded=("document_number",),
     project_scoped=True,
 )
+
+# ALG-R35／#1083：P3 轉換對每位實際轉換的人員寫一筆，不仿造逐項人工授權
+# 事件。同一次轉換的各筆以 conversion_id 串起；只記有變動的欄位，
+# 轉換識別、計畫 digest 與確認者兩側都保留。
+register_audit_event(
+    "user.permission_migrated",
+    entity_type="user",
+    kind=AuditEventKind.UPDATED,
+    fields=(
+        "management_rights",
+        "project_roles",
+        "conversion_id",
+        "plan_digest",
+        "confirmed_by",
+    ),
+    always_recorded=("conversion_id", "plan_digest", "confirmed_by"),
+    system_event=True,
+)

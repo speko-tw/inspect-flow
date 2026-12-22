@@ -65,6 +65,8 @@ type Props = {
   contextLabel?: string
   /** 覆寫標題文字；專案內直接新增時沒有「系統」可寫進預設標題。 */
   heading?: string
+  /** 頁面已有自己的 h2 時不再重複標題（專案項目修改頁只留一個 h2）。 */
+  hideHeading?: boolean
   /** 儲存鈕文字；專案項目頁是「儲存變更」而非「儲存查核項目」。 */
   saveLabel?: string
   /** 呼叫端展開確認時只停用儲存，不把整份草稿改成唯讀。 */
@@ -128,6 +130,7 @@ export function TemplateItemEditor({
   structureLockReason,
   contextLabel,
   heading,
+  hideHeading = false,
   saveLabel = '儲存查核項目',
   saveDisabled = false,
   saveBusy = false,
@@ -286,12 +289,14 @@ export function TemplateItemEditor({
             {contextLabel ??
               `範本庫 / ${selectedCategory?.name} / ${selectedSystem?.name}`}
           </p>
-          <h2>
-            {heading ??
-              (mode === 'create-item'
-                ? `在「${selectedSystem?.name}」新增查核項目`
-                : `編輯「${itemDraft.title || '未命名查核項目'}」`)}
-          </h2>
+          {!hideHeading && (
+            <h2>
+              {heading ??
+                (mode === 'create-item'
+                  ? `在「${selectedSystem?.name}」新增查核項目`
+                  : `編輯「${itemDraft.title || '未命名查核項目'}」`)}
+            </h2>
+          )}
         </div>
         {cancelHref ? (
           <Link
@@ -629,7 +634,7 @@ export function TemplateItemEditor({
               }}
               type="button"
             >
-              新增查核項次
+              再填一個項次
             </button>
           </section>
           <section className="tpl-card tpl-live-preview" aria-label="預覽">
