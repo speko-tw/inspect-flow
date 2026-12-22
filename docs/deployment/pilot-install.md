@@ -648,5 +648,35 @@ docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
 4. 以 dry-run 測試無 SMTP 連線。demo／rehearsal／test 的
    `MAIL_ENVIRONMENT` 無論原始模式都強制 dry-run。
 5. 只有部署端確認環境及收件來源後，才明確設為 production＋on。
-   目前只有測試信用途；後續 token 與每日彙整需各自實作撤銷與當日柵欄，
-   不得用本指令聲稱已處理尚未上線的用途。
+   逾期彙整的當日柵欄見下節；尚未上線的 token 用途須各自實作撤銷，
+   不得用本指令聲稱已處理。
+
+### 查核計畫逾期彙整信（ADM-R86、PDP-R40～R41）
+
+app 內背景排程在臺灣時間每日指定時刻，為每位有逾期項目的人排一封
+跨專案彙整信，沿用同一個寄送佇列與 worker；`MAIL_MODE=off` 時排程不啟動。
+
+```dotenv
+INSPECTFLOW_MAIL_OVERDUE_TIME=08:00
+INSPECTFLOW_MAIL_OVERDUE_WEEKDAYS=1,2,3,4,5
+```
+
+- `MAIL_OVERDUE_TIME` 為 `HH:MM`（臺灣時間，預設 08:00）；`MAIL_OVERDUE_WEEKDAYS`
+  為 1（週一）到 7（週日）的逗號清單，預設週一到週五。非法值阻擋啟動。
+  逾期日期與每日彙整一律以 `Asia/Taipei` 判定，不另設時區。
+- 每人每個臺灣日期最多一封：以 `purpose + user + 日期` 的資料庫唯一鍵保證，
+  重啟、改排程時刻、多個程序同時執行都不會重寄；SMTP 已可能收到但狀態未寫回時
+  標 `delivery_unknown`，不自動重試。
+- 收件資格在排程與寄前各驗一次：帳號啟用未刪除、仍是該專案經理或被指派人、
+  email 已驗證、個人與全站開關允許、當下仍有逾期項目；不符就取消，
+  原因類別寫在寄送紀錄的 `error_category`。
+- email 驗證由 #1210 提供；在它上線前沒有任何帳號算已驗證，`on` 不會寄出逾期信。
+- 全站開關在「設定」由 Admin 操作（預設開啟），不放 `.env`。
+- 每個寄送世代**第一次排信時**建立當日柵欄（資料表 `mail_generation_fences`）：
+  **當日略過、隔日起才寄**。郵件模式為 off、全站開關關閉、未到寄送時間或非寄送星期時
+  都不會建立柵欄，所以不會因為這些情況多略過一天。
+- **還原備份後**：照上節第 1～3 步更換 `MAIL_GENERATION`。新世代在還原資料中沒有
+  柵欄，第一次排信時會建立並略過當日彙整，因此無法重建「當日是否已寄」時，
+  仍保證每人每日最多一封。不要沿用舊世代名稱，否則不會建立柵欄。
+- 示範與演練環境強制 dry-run：只寫寄送紀錄（`status=dry-run`）與遮罩日誌，
+  不連 SMTP。

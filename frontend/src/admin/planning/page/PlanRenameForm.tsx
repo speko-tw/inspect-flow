@@ -118,7 +118,7 @@ export function PlanRenameForm({
         />
       </label>
       <p className="field-hint" id="updated-plan-date-hint">
-        清空表示未設日期；改期會留下紀錄，不會發送通知。
+        清空表示未設日期；改期會留下紀錄，不會立即寄信。逾期通知只在每日彙整信寄出。
       </p>
       {fieldErrorText('plan-date-update')}
       {error && errorContext === 'plan-rename' && (

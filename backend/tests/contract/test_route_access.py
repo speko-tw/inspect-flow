@@ -568,6 +568,9 @@ def test_issue_290_my_projects_route_requires_login() -> None:
     assert set(declarations) == {
         ("GET", "/api/v1/me/projects"),
         ("GET", "/api/v1/me/template-suggestions"),
+        # 個人逾期信偏好只動自己的設定（ADM-R87）。
+        ("GET", "/api/v1/me/mail-preferences"),
+        ("PUT", "/api/v1/me/mail-preferences"),
     }
     declaration = declarations[("GET", "/api/v1/me/projects")]
     assert declaration is not None

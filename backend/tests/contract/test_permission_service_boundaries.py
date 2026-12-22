@@ -39,6 +39,8 @@ ROLE_COLUMN_READERS = {
     PREVIEW_CLI,
     "api/v1/me.py",
     "api/v1/users.py",
+    # 逾期彙整信依專案經理身分決定收件者（ADM-R86）。
+    "mail/overdue.py",
     "models/project_member.py",
     "services/permissions.py",
     "services/project_members.py",
