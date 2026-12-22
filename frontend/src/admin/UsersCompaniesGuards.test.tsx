@@ -1711,13 +1711,21 @@ describe.each(companyFormCases)('$name 共用表單', (formCase) => {
 
 describe('UsersPage 操作確認框（#507）', () => {
   it('確認控制不在表單內，也不提交外層表單', async () => {
-    const backend = stubBackend()
+    const gate = deferred()
+    const backend = stubBackend({
+      hold: (call) =>
+        call.path.endsWith('/deactivation-check') ? gate : undefined,
+    })
     renderUsers({ detailUserId: 'user-1' })
     await screen.findByRole('heading', { name: '鄧安娜' })
     fireEvent.click(screen.getByRole('button', { name: '停用帳號' }))
     const box = await screen.findByRole('region', { name: '操作確認' })
     const confirm = within(box).getByRole('button', { name: '確認停用帳號' })
     expect(confirm.closest('form')).toBeNull()
+    // 停用檢查非同步完成前按鈕不可用，避免把未就緒點擊當成實際操作。
+    expect(confirm).toBeDisabled()
+    gate.resolve()
+    await waitFor(() => expect(confirm).toBeEnabled())
     fireEvent.click(confirm)
     fireEvent.click(confirm)
     await waitFor(() =>
