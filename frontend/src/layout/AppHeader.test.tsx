@@ -94,6 +94,25 @@ describe('範本瀏覽導覽（TPL-R09）', () => {
     renderHeader(TEMPLATE_USE_ONLY)
     expect(screen.queryByRole('link', { name: '範本' })).toBeNull()
   })
+
+  it('我的範本建議在 /settings 之下，頂部「範本」仍保持選取', () => {
+    renderHeader(TEMPLATE_MANAGER, {}, '/settings/template-suggestions')
+    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.getByRole('link', { name: '範本' })).toHaveAttribute(
+      'href',
+      '/templates',
+    )
+  })
+
+  it('其他設定頁不會誤選「範本」', () => {
+    renderHeader(TEMPLATE_MANAGER, {}, '/settings')
+    expect(screen.getByRole('link', { name: '範本' })).not.toHaveAttribute(
+      'aria-current',
+    )
+  })
 })
 
 it('強制改密碼時隱藏主導覽但保留登出', () => {

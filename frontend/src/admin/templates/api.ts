@@ -1,4 +1,5 @@
 import { listAllPages, request } from '../api'
+import type { NumericCondition } from '../../ui/inspectionStandard'
 
 export interface TemplateCategory {
   id: string
@@ -34,7 +35,7 @@ export interface InspectionPoint {
   text_standard: { text: string } | null
   numeric_standard: {
     value: string | null
-    condition: '<=' | '>=' | '=' | 'range'
+    condition: NumericCondition
     unit: string
     tolerance: string | null
     range_form?: 'interval' | 'tolerance' | null

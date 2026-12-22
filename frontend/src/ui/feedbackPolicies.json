@@ -499,9 +499,9 @@
   },
   {
     "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "5dfde76b",
-    "reason": "套用後清單衍生標記；整體成功由同頁 Notice 負責揭露，避免逐列搶捲動",
-    "excerpt": "<p className=\"project-item-applied-notice notice-success\" role=\"status\" > 剛套用 </p>"
+    "signature": "296e9d93",
+    "reason": "新增或套用後清單衍生標記；整體成功由同頁 Notice 負責揭露，避免逐列搶捲動",
+    "excerpt": "<p className=\"project-item-applied-notice notice-success\" role=\"status\" > {HIGHLIGHT_LABEL[highlightSource]} </p>"
   },
   {
     "file": "admin/projectItems/ProjectItemLinks.tsx",

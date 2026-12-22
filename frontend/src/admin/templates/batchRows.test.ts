@@ -7,6 +7,7 @@ import {
   formatPointRowStandard,
   looksLikeTablePaste,
   MAX_INSPECTION_POINTS,
+  numericStandardError,
   parseBatchRows,
   parseInspectionStandard,
   rowToPoint,
@@ -284,6 +285,101 @@ describe('專案項次表格共用列核心', () => {
       expect(point.numeric_standard).toMatchObject(reparsed ?? {})
     },
   )
+
+  it.each([
+    ['>1', '>', '1'],
+    ['＞ 1', '>', '1'],
+    ['< 5', '<', '5'],
+    ['＜5', '<', '5'],
+    ['> -2.5', '>', '-2.5'],
+    ['>= 1', '>=', '1'],
+    ['＞＝ 1', '>=', '1'],
+    ['<= 1', '<=', '1'],
+    ['＜＝ 1', '<=', '1'],
+  ])('解析嚴格與含等於的比較 %s', (raw, condition, value) => {
+    expect(parseInspectionStandard(raw, 'm')).toMatchObject({
+      condition,
+      value,
+      tolerance: null,
+    })
+  })
+
+  it('嚴格比較不接受誤差，也不接受多餘符號', () => {
+    expect(parseInspectionStandard('> 1 ± 0.5')).toBeNull()
+    expect(parseInspectionStandard('<> 1')).toBeNull()
+    expect(parseInspectionStandard('>')).toBeNull()
+    expect(parseInspectionStandard('> abc')).toBeNull()
+  })
+
+  it('嚴格比較的預覽用「大於／小於」，與「以上／以下」分開', () => {
+    const preview = (standard: string) =>
+      formatPointRowStandard({
+        ...blankPointRow('strict-preview'),
+        judgment: 'numeric',
+        standard,
+        unit: 'm',
+      })
+    expect(preview('>1')).toBe('→ 大於 1 m')
+    expect(preview('＜ 5')).toBe('→ 小於 5 m')
+    expect(preview('≥ 1')).toBe('→ 1 以上 m')
+  })
+
+  it.each([
+    ['> 1', 'm', '> 1 m'],
+    ['< 5', 'cm', '< 5 cm'],
+  ])(
+    '嚴格比較 %s 轉成項次後格式化再解析仍得到同一標準',
+    (raw, unit, shown) => {
+      const point = rowToPoint(
+        {
+          ...blankPointRow('strict-roundtrip'),
+          title: '間距',
+          judgment: 'numeric' as const,
+          standard: raw,
+          unit,
+        },
+        1,
+      )
+      expect(formatPointStandard(point)).toBe(shown)
+      expect(parseInspectionStandard(shown, unit)).toEqual(
+        parseInspectionStandard(raw, unit),
+      )
+      expect(point.numeric_standard?.condition).toBe(
+        raw.startsWith('>') ? '>' : '<',
+      )
+    },
+  )
+
+  it('錯誤訊息列出全部可用寫法，只有連字號區間才提示改用 ～', () => {
+    const usage = '可用：≥ 1、≤ 1、> 1、< 1、= 1、5～10、10 ± 0.5'
+    expect(numericStandardError('abc', 'm')).toBe(`數值格式不正確；${usage}`)
+    expect(numericStandardError('>', 'm')).toBe(`數值格式不正確；${usage}`)
+    expect(numericStandardError('> 1 ± 0.5', 'm')).toBe(
+      `數值格式不正確；${usage}`,
+    )
+    for (const hyphen of ['5-10', '5 - 10', '５－１０', '5-10 m']) {
+      expect(numericStandardError(hyphen, 'm')).toBe(
+        `數值格式不正確；區間請使用 ～，不能使用連字號。${usage}`,
+      )
+    }
+  })
+
+  it('表格驗證與貼上預覽用同一組錯誤訊息', () => {
+    const row = {
+      ...blankPointRow('msg-row'),
+      title: '間距',
+      judgment: 'numeric' as const,
+      standard: '大約 1',
+      unit: 'm',
+    }
+    const message = validatePointRows([row])['msg-row:standard']
+    expect(message).toBe(numericStandardError('大約 1', 'm'))
+    expect(message).toContain('> 1')
+    expect(message).not.toContain('連字號')
+    expect(
+      validatePointRows([{ ...row, standard: '5-10' }])['msg-row:standard'],
+    ).toContain('區間請使用 ～')
+  })
 
   it('數值判定在本地就要求單位，貼上預覽同樣標為需修正', () => {
     const row = {

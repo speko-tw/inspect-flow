@@ -449,7 +449,7 @@ class TaskSnapshotNumericStandard(AuditMixin, TimestampedBase):
             ondelete="CASCADE",
         ),
         CheckConstraint(
-            "condition IN ('<=', '>=', '=', 'range')",
+            "condition IN ('<=', '>=', '<', '>', '=', 'range')",
             name="task_snapshot_numeric_condition_valid",
         ),
         CheckConstraint(
