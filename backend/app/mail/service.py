@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import clock
 from app.db.engine import get_session_factory
+from app.mail import overdue
+from app.mail.overdue import OVERDUE_PURPOSE
 from app.mail.settings import MailSettings, address
 from app.mail.transport import DeliveryError, send_smtp, test_message
 from app.models import MailDelivery, User
@@ -149,31 +151,44 @@ class MailWorker:
             if candidate is None:
                 return False
         # commit 已離開上面的 begin；傳送中 process crash 由 lease 清理。
+        build = None
         with self.factory() as db:
             row = db.get(MailDelivery, candidate)
             assert row is not None
-            recipient, attempts = row.recipient, row.attempts
-            eligible = row.purpose == "test"
-            if row.user_id is not None:
-                user = db.get(User, row.user_id)
-                eligible = eligible and bool(
-                    user
-                    and user.is_active
-                    and user.deleted_at is None
-                    and user.is_admin
-                )
+            recipient, attempts, purpose = (
+                row.recipient,
+                row.attempts,
+                row.purpose,
+            )
+            blocked = None
+            if purpose == OVERDUE_PURPOSE:
+                # 逾期彙整每次寄前都重驗並重組內容（ADM-R86）。
+                prepared = overdue.prepare(db, row, clock.utc_now())
+                blocked, build = prepared.category, prepared.build
+            else:
+                eligible = purpose == "test"
+                if row.user_id is not None:
+                    user = db.get(User, row.user_id)
+                    eligible = eligible and bool(
+                        user
+                        and user.is_active
+                        and user.deleted_at is None
+                        and user.is_admin
+                    )
+                blocked = None if eligible else "ineligible"
         status, category, delay = "sent", None, 0
-        if not eligible:
-            status, category = "cancelled", "ineligible"
+        if blocked is not None:
+            status, category = "cancelled", blocked
         elif self.settings.mode == "dry-run":
             status = "dry-run"
         else:
             try:
-                send_smtp(
-                    test_message(recipient, self.settings, self.unit_name),
-                    self.settings,
-                    recipient,
+                message = (
+                    build(self.settings)
+                    if build is not None
+                    else test_message(recipient, self.settings, self.unit_name)
                 )
+                send_smtp(message, self.settings, recipient)
             except DeliveryError as error:
                 category = error.category
                 status = (
@@ -200,11 +215,12 @@ class MailWorker:
                 .returning(MailDelivery.id)
             )
         if written is None:
-            logger.warning("mail purpose=test recipient=*** lease_lost")
+            logger.warning("mail purpose=%s recipient=*** lease_lost", purpose)
             return True
         # 收件地址完全遮罩；不記 SMTP 例外、主機、內容或 token。
         logger.info(
-            "mail purpose=test recipient=*** status=%s error=%s",
+            "mail purpose=%s recipient=*** status=%s error=%s",
+            purpose,
             status,
             category or "none",
         )

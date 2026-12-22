@@ -1,11 +1,14 @@
-"""TPL-R06：數值標準條件新增嚴格的 `>`、`<`（#1226）。"""
+"""TPL-R06：數值標準條件新增嚴格的 `>`、`<`（#1226）。
+
+Revises: b1213d0a1e01
+"""
 
 from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = "c1226a1b2c3d"
-down_revision: str | Sequence[str] | None = "b1209a1e0001"
+down_revision: str | Sequence[str] | None = "b1213d0a1e01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

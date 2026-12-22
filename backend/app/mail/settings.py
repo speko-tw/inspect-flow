@@ -5,6 +5,7 @@ import os
 import re
 import ssl
 from dataclasses import dataclass, field
+from datetime import time
 from urllib.parse import urlsplit
 
 _ADDRESS = re.compile(r'[^@\s,;<>"\\]+@[^@\s,;<>"\\]+\.[^@\s.]+')
@@ -39,6 +40,29 @@ def _positive(name: str, default: int, maximum: int) -> int:
     return result
 
 
+def _digest_time(value: str) -> time:
+    """HH:MM（臺灣時間）；範圍錯誤與格式錯誤都擋啟動（ADM-R86）。"""
+    match = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", value)
+    if match is None:
+        raise InvalidMailSettingError(
+            f"{PREFIX}MAIL_OVERDUE_TIME 必須是 HH:MM（00:00～23:59）"
+        )
+    return time(int(match[1]), int(match[2]))
+
+
+def _digest_weekdays(value: str) -> tuple[int, ...]:
+    """逗號分隔的星期（1=週一…7=週日），去重排序後保存。"""
+    try:
+        days = {int(part) for part in value.split(",")}
+    except ValueError:
+        days = set()
+    if not days or not days <= set(range(1, 8)):
+        raise InvalidMailSettingError(
+            f"{PREFIX}MAIL_OVERDUE_WEEKDAYS 必須是 1～7 的逗號清單"
+        )
+    return tuple(sorted(days))
+
+
 @dataclass(frozen=True)
 class MailSettings:
     """啟動時驗證的設定；repr 刻意隱藏所有連線識別資訊。"""
@@ -60,6 +84,9 @@ class MailSettings:
     max_age_seconds: int = 900
     timeout_seconds: int = 10
     test_interval_seconds: int = 60
+    # ADM-R86：逾期彙整每日寄送時刻（臺灣時間）與寄送星期（1=週一）。
+    overdue_time: time = time(8, 0)
+    overdue_weekdays: tuple[int, ...] = (1, 2, 3, 4, 5)
 
 
 def get_mail_settings() -> MailSettings:
@@ -181,5 +208,11 @@ def get_mail_settings() -> MailSettings:
         timeout_seconds=_positive("SMTP_TIMEOUT_SECONDS", 10, 60),
         test_interval_seconds=_positive(
             "MAIL_TEST_INTERVAL_SECONDS", 60, 86400
+        ),
+        overdue_time=_digest_time(
+            env("MAIL_OVERDUE_TIME", "08:00") or "08:00"
+        ),
+        overdue_weekdays=_digest_weekdays(
+            env("MAIL_OVERDUE_WEEKDAYS", "1,2,3,4,5") or "1,2,3,4,5"
         ),
     )

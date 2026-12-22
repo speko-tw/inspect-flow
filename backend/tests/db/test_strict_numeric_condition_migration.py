@@ -29,7 +29,7 @@ from tests.db.test_inspection_planning import (
 )
 
 _CONFIG = Path(__file__).resolve().parents[2] / "alembic.ini"
-_PREVIOUS = "b1209a1e0001"
+_PREVIOUS = "b1213d0a1e01"
 _TABLES = (
     "template_numeric_standards",
     "project_numeric_standards",

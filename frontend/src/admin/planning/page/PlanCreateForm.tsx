@@ -100,7 +100,8 @@ export function PlanCreateForm({
         />
       </label>
       <p className="field-hint" id="plan-date-hint">
-        留空表示未設日期，不會發送提醒通知。
+        留空表示未設日期，不會被視為逾期。逾期通知只在每日彙整信寄出，
+        不會因建立計畫立即寄信。
       </p>
       {fieldErrorText('plan-date')}
       {error && errorContext === 'plan-create' && (

@@ -328,6 +328,7 @@ def create_root_user_with_company(session: Session, employee_no: str) -> User:
                 "d51f2a7b9c04",
                 "a1075f0c9d3e",
                 "b1209a1e0001",
+                "b1213d0a1e01",
                 "c1226a1b2c3d",
             }
             and future
