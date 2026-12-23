@@ -805,7 +805,7 @@ def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
     new = _draft(world, number)
     session.commit()
     assert new.series_id != old_series_id
-    assert new.revision_label == "REV.1"
+    assert new.revision_label == "A"
     assert report.status == "CANCELLED"
     with pytest.raises(ReportStateError, match="SERIES_RELEASED"):
         create_revision(session, report, actor_id=actor.id)

@@ -28,7 +28,6 @@ from app.services.report_selection import (
     keep_valid_text_overrides,
     list_report_sources,
     save_report_selections,
-    save_report_text_overrides,
     validate_report_text_overrides,
 )
 from app.services.report_view_model import build_report_view_model
@@ -181,8 +180,21 @@ def update_report_text(
     text = keep_valid_text_overrides(report.text_overrides_json)
     if "text_overrides" in body:
         text.update(update.text_overrides or {})
-    return save_report_text_overrides(
-        db, report.id, user.id, name_override=name, text_overrides=text
+    from app.api.v1.report_records import (
+        ReportFormBody,
+        update_project_report_form,
+    )
+
+    return update_project_report_form(
+        report.project_id,
+        report.id,
+        ReportFormBody(
+            expected_form_revision=report.form_revision,
+            name=name,
+            text_fields=text,
+        ),
+        db,
+        user,
     )
 
 

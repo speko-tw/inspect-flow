@@ -83,18 +83,17 @@ def test_report_sources_rejects_user_without_project_access(db_session):
 
 
 def _report_text_client(db_session, operator):
+    # /text 與 /form 共用稽核後，HTTP 測試須經真實登入綁定操作者。
+    from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+
     app = create_app()
     app.include_router(router, prefix="/api/v1")
-
-    def override_db():
-        return db_session
-
-    def override_user() -> User:
-        return operator
-
-    app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[require_login_access] = override_user
-    return TestClient(app, base_url="https://testserver")
+    app.dependency_overrides[get_db] = lambda: db_session
+    client = TestClient(app, base_url="https://testserver")
+    _, token = create_session(db_session, operator)
+    db_session.commit()
+    client.cookies.set(SESSION_COOKIE_NAME, token)
+    return client
 
 
 def test_report_text_update_drops_legacy_keys_outside_catalog(db_session):

@@ -6,11 +6,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.errors import APIError, ErrorCode, FieldErrorCode
+from app.api.pagination import encode_page_cursor, page_cursor_key
+from app.api.v1.report_generation import SelectionEntry
 from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db
 from app.models import (
@@ -19,6 +21,7 @@ from app.models import (
     ReportGenerationAttempt,
     ReportSelection,
     ReportSeries,
+    ReportSnapshot,
     User,
 )
 from app.services.audit import record_audit_event
@@ -26,11 +29,15 @@ from app.services.permissions import calculate_effective_access
 from app.services.report_selection import (
     detect_stale_preview,
     detect_stale_previews,
+    keep_valid_text_overrides,
+    load_source_tree,
+    save_report_selections,
     save_report_text_overrides,
     validate_report_text_overrides,
 )
 from app.services.report_state import (
     ReportStateError,
+    _lock_project,
     can_read_preview,
     rename_document,
 )
@@ -45,11 +52,25 @@ _HISTORY_USER = Depends(
 )
 
 
+class NumberingBody(BaseModel):
+    """R3：系統與文件類型分開配號，空段落略過。"""
+
+    model_config = ConfigDict(extra="forbid")
+    prefix: StrictStr = Field(default="", max_length=40)
+    floor_range: StrictStr = Field(default="", max_length=40)
+    system_code: StrictStr = Field(default="", max_length=40)
+    document_type: StrictStr = Field(default="FCV", max_length=20)
+
+
 class DraftReportBody(BaseModel):
     """RPT-R02：新報告需指定啟用樣板版本，可選自訂文件編號。"""
 
     model_config = ConfigDict(extra="forbid")
-    template_version_id: UUID
+    template_version_id: UUID | None = None
+    numbering: NumberingBody | None = None
+    selections: list[SelectionEntry] | None = Field(
+        default=None, max_length=10000
+    )
     document_number: StrictStr | None = Field(default=None, max_length=100)
 
 
@@ -58,7 +79,8 @@ class ReportFormBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     name: StrictStr | None = Field(default=None, max_length=200)
-    text_fields: dict[str, StrictStr]
+    text_fields: dict[str, StrictStr] | None = None
+    expected_form_revision: int = Field(ge=1, strict=True)
 
 
 class DocumentNumberBody(BaseModel):
@@ -66,6 +88,7 @@ class DocumentNumberBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     document_number: StrictStr = Field(min_length=1, max_length=100)
+    expected_form_revision: int | None = Field(default=None, ge=1, strict=True)
 
 
 class AttemptSummary(BaseModel):
@@ -84,6 +107,7 @@ class ReportSummary(BaseModel):
     revision: int
     revision_label: str
     preview_stale: bool
+    name: str | None
     last_attempt: AttemptSummary | None
 
 
@@ -91,19 +115,22 @@ class ReportListResponse(BaseModel):
     """有界分頁報告清單契約。"""
 
     items: list[ReportSummary]
-    limit: int
-    offset: int
+    next_cursor: str | None
 
 
 class ReportDetailResponse(ReportSummary):
     """單份報告表單與預覽下載資訊契約。"""
 
     name: str | None
+    default_name: str
     text_fields: dict[str, str]
     defaults: dict[str, str]
     form_revision: int
     selections: list[dict[str, str | bool]]
     downloads: dict[str, str | None]
+    coverage: list[dict]
+    preview_form: dict | None
+    editable_fields: list[dict]
 
 
 class ReportFormResponse(BaseModel):
@@ -116,6 +143,7 @@ class DocumentNumberResponse(BaseModel):
     """PATCH 文件編號後回傳更新值。"""
 
     document_number: str
+    form_revision: int
 
 
 def _authorize(
@@ -220,6 +248,7 @@ def _summary(report: Report, attempt: ReportGenerationAttempt | None) -> dict:
         "status": _status(report),
         "document_number": report.series.document_number,
         "revision": report.revision,
+        "name": report.name_override,
         "revision_label": report.revision_label,
         "preview_stale": report.preview_stale,
         "last_attempt": None
@@ -234,35 +263,49 @@ def _summary(report: Report, attempt: ReportGenerationAttempt | None) -> dict:
 def list_project_reports(
     project_id: UUID,
     limit: int = 100,
-    offset: int = 0,
+    cursor: str | None = None,
     db: Session = _DB,
     user: User = _HISTORY_USER,
 ) -> dict:
     """R3 清單：回傳同專案報告與最後 attempt 狀態。"""
     _authorize(db, project_id, user, "report.read_history")
-    if limit < 1 or limit > 200 or offset < 0:
+    if limit < 1 or limit > 200:
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
-            details=["limit 須為 1～200，offset 不可小於 0。"],
+            details=["limit 須為 1～200。"],
         )
-    reports = db.scalars(
+    key = page_cursor_key(cursor)
+    cursor_filter = (
+        []
+        if key is None
+        else [
+            or_(
+                Report.created_at < key[0],
+                and_(Report.created_at == key[0], Report.id < key[1]),
+            )
+        ]
+    )
+    rows = db.scalars(
         select(Report)
         .options(joinedload(Report.series))
         .join(ReportSeries, ReportSeries.id == Report.series_id)
-        .where(Report.project_id == project_id)
-        .order_by(Report.updated_at.desc(), Report.id.desc())
-        .offset(offset)
-        .limit(limit)
+        .where(Report.project_id == project_id, *cursor_filter)
+        .order_by(Report.created_at.desc(), Report.id.desc())
+        .limit(limit + 1)
     ).all()
+    reports = list(rows[:limit])
     detect_stale_previews(db, reports)
     attempts = _last_attempts(db, [report.id for report in reports])
     return {
         "items": [
             _summary(report, attempts.get(report.id)) for report in reports
         ],
-        "limit": limit,
-        "offset": offset,
+        "next_cursor": encode_page_cursor(
+            reports[-1].created_at, reports[-1].id
+        )
+        if len(rows) > limit
+        else None,
     }
 
 
@@ -278,6 +321,9 @@ def get_project_report(
 ) -> dict:
     """R3 詳情：回傳本報告表單、勾選與可用預覽下載 URL。"""
     _authorize(db, project_id, user, "report.read_history")
+    from app.services.report_generation import recover_expired_attempts
+
+    recover_expired_attempts(db, actor_id=user.id, report_id=report_id)
     report = _record(db, project_id, report_id)
     project = db.get(Project, project_id)
     assert project is not None
@@ -290,18 +336,64 @@ def get_project_report(
     ).all()
     readable_preview = can_read_preview(report)
     base = f"/api/v1/projects/{project_id}/reports/{report.id}"
+    snapshot = (
+        db.get(ReportSnapshot, report.snapshot_id)
+        if (report.snapshot_id is not None)
+        else None
+    )
+    snapshot_report = None
+    if snapshot:
+        from app.services.report_docx_values import RenderContext, field_value
+
+        model = snapshot.data_snapshot_json
+        snapshot_report = dict(model.get("report", {}))
+        snapshot_report["text_fields"] = {
+            f"header.{path}": field_value(
+                path, RenderContext(model), preview=True
+            )
+            for path in (
+                "project.name",
+                "project.business_number",
+                "company.client",
+                "project.location",
+                "report.date",
+            )
+        }
+    selected_ids = {
+        row.source_record_id
+        for row in selections
+        if row.selection_type == "inspection_item" and row.selected
+    }
+    tree = load_source_tree(db, project_id, report_id=report.id)
+    from app.services.report_form import editable_fields, form_defaults
+
+    defaults = form_defaults(project, tree.items, selected_ids)
+    default_name = defaults.pop("name")
     return {
         **_summary(report, _last_attempts(db, [report.id]).get(report.id)),
         "name": report.name_override,
-        "text_fields": report.text_overrides_json or {},
+        "text_fields": keep_valid_text_overrides(report.text_overrides_json),
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
         # 預設值原樣放進 text_fields 送回；否則會被 422 擋下。
-        "defaults": {
-            "header.project.name": project.name,
-            "header.project.business_number": project.project_code,
-            "header.company.client": project.client_name,
-            "header.project.location": project.site_location,
-        },
+        "defaults": defaults,
+        "default_name": default_name,
+        "coverage": [
+            {
+                key: item.get(key)
+                for key in (
+                    "id",
+                    "title",
+                    "task_name",
+                    "zone_name",
+                    "location_text",
+                    "completed_at",
+                )
+            }
+            for item in tree.items
+            if UUID(item["id"]) in selected_ids
+        ],
+        "preview_form": snapshot_report,
+        "editable_fields": editable_fields(db, report),
         "form_revision": report.form_revision,
         "selections": [
             {
@@ -338,14 +430,51 @@ def create_project_report(
     from app.services.report_state import ReportStateError, create_draft
 
     _authorize(db, project_id, user)
+    from app.services.report_form import form_defaults
+    from app.services.report_generation import _demo_template
+    from app.storage import LocalStorage, get_storage_settings
+
     try:
+        if body.template_version_id is None and not body.selections:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        version_id = body.template_version_id
+        if version_id is None:
+            version_id = _demo_template(
+                db, LocalStorage(get_storage_settings().root), user.id
+            ).id
+        numbering = body.numbering.model_dump() if body.numbering else None
+        if numbering is None and body.template_version_id is None:
+            project = db.get(Project, project_id)
+            assert project is not None
+            numbering = {
+                "prefix": project.project_code,
+                "document_type": "FCV",
+            }
         report = create_draft(
             db,
             project_id=project_id,
-            template_version_id=body.template_version_id,
+            template_version_id=version_id,
+            numbering=numbering,
             actor_id=user.id,
             document_number=body.document_number,
         )
+        if body.selections is not None:
+            selected_rows = [row.model_dump() for row in body.selections]
+            save_report_selections(db, report.id, user.id, selected_rows)
+            project = db.get(Project, project_id)
+            assert project is not None
+            tree = load_source_tree(db, project_id, report_id=report.id)
+            ids = {
+                UUID(str(row["source_record_id"]))
+                for row in selected_rows
+                if row.get("selection_type") == "inspection_item"
+                and row.get("selected")
+            }
+            defaults = form_defaults(project, tree.items, ids)
+            report.name_override = defaults.pop("name")
+            report.text_overrides_json = {
+                "header.report.date": defaults["header.report.date"]
+            }
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -363,6 +492,12 @@ def create_project_report(
     except ReportStateError as exc:
         db.rollback()
         code = str(exc)
+        if code == "DOCUMENT_NUMBER_CONFLICT":
+            raise APIError(
+                ErrorCode.REPORT_DOCUMENT_NUMBER_CONFLICT,
+                409,
+                details={"path": "document_number", "code": "conflict"},
+            ) from exc
         status_code, path = _state_error_response(code, creating=True)
         if status_code == 422:
             raise APIError(
@@ -403,9 +538,21 @@ def update_project_report_form(
 ) -> dict:
     """修改本報告文字欄，並以 audit-log 單一入口留存差異。"""
     _authorize(db, project_id, user)
+    _lock_project(db, project_id)
     report = _record(db, project_id, report_id)
+    db.refresh(report)
+    if body.expected_form_revision != report.form_revision:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            409,
+            details=["表單已被修改，請重新載入後再儲存。"],
+        )
     try:
-        text = validate_report_text_overrides(body.text_fields)
+        text = validate_report_text_overrides(
+            body.text_fields
+            if body.text_fields is not None
+            else keep_valid_text_overrides(report.text_overrides_json)
+        )
     except APIError as exc:
         if (
             exc.status_code == 422
@@ -422,7 +569,10 @@ def update_project_report_form(
         "name": report.name_override,
         "text_fields": report.text_overrides_json or {},
     }
-    after = {"name": body.name, "text_fields": text}
+    name = (
+        body.name if "name" in body.model_fields_set else report.name_override
+    )
+    after = {"name": name, "text_fields": text}
     # 內容沒變（含空表單首次儲存、重送）時稽核會拒絕「未變更」，
     # 直接回目前版次；狀態不可編輯時仍交給 save 回 409。
     if before == after and report.status in {"DRAFT", "PENDING_ISSUE"}:
@@ -431,7 +581,7 @@ def update_project_report_form(
         db,
         report.id,
         user.id,
-        name_override=body.name,
+        name_override=name,
         text_overrides=text,
     )
     record_audit_event(
@@ -459,7 +609,16 @@ def update_project_report_number(
 ) -> dict:
     """修改初版文件編號；唯一衝突回傳欄位 409。"""
     _authorize(db, project_id, user)
+    _lock_project(db, project_id)
     report = _record(db, project_id, report_id)
+    db.refresh(report)
+    if body.expected_form_revision is not None and (
+        body.expected_form_revision != report.form_revision
+    ):
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+    from app.services.report_numbering import normalize_number
+
+    body.document_number = normalize_number(body.document_number)
     before = {"document_number": report.series.document_number}
     # 編號沒變時稽核會拒絕「未變更」；可改號的狀態下直接回目前值，
     # 其餘狀態仍交給 rename_document 回 409。
@@ -468,7 +627,10 @@ def update_project_report_number(
         and report.status in {"DRAFT", "PENDING_ISSUE"}
         and report.revision == 1
     ):
-        return {"document_number": before["document_number"]}
+        return {
+            "document_number": before["document_number"],
+            "form_revision": report.form_revision,
+        }
     try:
         rename_document(db, report, body.document_number, actor_id=user.id)
         record_audit_event(
@@ -495,6 +657,12 @@ def update_project_report_number(
         raise
     except ReportStateError as exc:
         db.rollback()
+        if str(exc) == "DOCUMENT_NUMBER_CONFLICT":
+            raise APIError(
+                ErrorCode.REPORT_DOCUMENT_NUMBER_CONFLICT,
+                409,
+                details={"path": "document_number", "code": "conflict"},
+            ) from exc
         status_code, path = _state_error_response(str(exc))
         if status_code == 422:
             raise APIError(
@@ -507,4 +675,156 @@ def update_project_report_number(
             status_code,
             details={"path": path, "code": str(exc)},
         ) from exc
-    return {"document_number": body.document_number}
+    return {
+        "document_number": body.document_number,
+        "form_revision": report.form_revision,
+    }
+
+
+@router.post("/projects/{project_id}/reports/{report_id}:discard")
+def discard_project_report(
+    project_id: UUID,
+    report_id: UUID,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict:
+    """RPT-R21：取消草稿與預覽；序號高水位不回退。"""
+    from app.services.report_state import cancel_draft
+    from app.storage import LocalStorage, get_storage_settings
+
+    _authorize(db, project_id, user)
+    _lock_project(db, project_id)
+    report = _record(db, project_id, report_id)
+    before = report.status
+    try:
+        keys = cancel_draft(db, report, actor_id=user.id)
+    except ReportStateError as exc:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409) from exc
+    record_audit_event(
+        db,
+        "report.draft_discarded",
+        entity_id=report.id,
+        before={"status": before},
+        after={"status": "CANCELLED"},
+        project_id=project_id,
+    )
+    db.commit()
+    storage = LocalStorage(get_storage_settings().root)
+    for key in keys:
+        try:
+            storage.delete(UUID(key))
+        except (OSError, ValueError):
+            # 已取消的產物立即不可下載；殘檔留給完整性盤點處理。
+            import logging
+
+            logging.getLogger(__name__).warning("取消報告的預覽清理失敗")
+    return {"status": "CANCELLED"}
+
+
+class NumberingUpdate(NumberingBody):
+    """明確要求按組成重新配號，須持有目前表單修訂。"""
+
+    expected_form_revision: int = Field(ge=1, strict=True)
+
+
+@router.post(
+    "/projects/{project_id}/reports/{report_id}/document-number:default",
+    response_model=DocumentNumberResponse,
+)
+def apply_default_document_number(
+    project_id: UUID,
+    report_id: UUID,
+    body: NumberingUpdate,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict:
+    """重新依組成配號並保留序號高水位，不更動系統預設格式。"""
+    from app.services.report_state import allocate_scoped_number
+
+    _authorize(db, project_id, user)
+    _lock_project(db, project_id)
+    report = _record(db, project_id, report_id)
+    db.refresh(report)
+    if body.expected_form_revision != report.form_revision:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+    try:
+        number = allocate_scoped_number(
+            db,
+            project_id,
+            user.id,
+            body.model_dump(exclude={"expected_form_revision"}),
+        )
+        return update_project_report_number(
+            project_id,
+            report_id,
+            DocumentNumberBody(
+                document_number=number,
+                expected_form_revision=report.form_revision,
+            ),
+            db,
+            user,
+        )
+    except ReportStateError as exc:
+        db.rollback()
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
+
+
+@router.get("/projects/{project_id}/reports/{report_id}/document-number:check")
+def check_document_number(
+    project_id: UUID,
+    report_id: UUID,
+    value: str,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict:
+    """提供即時重複提示；儲存時仍須持專案鎖重驗，不能當保留號碼。"""
+    from app.services.report_numbering import number_key
+
+    _authorize(db, project_id, user)
+    report = _record(db, project_id, report_id)
+    number = None
+    # 與正式儲存共用 Unicode 比較鍵，不讓資料庫 collation 決定全半形。
+    for candidate in db.scalars(
+        select(ReportSeries.document_number).where(
+            ReportSeries.project_id == project_id,
+            ReportSeries.id != report.series_id,
+            ReportSeries.released_at.is_(None),
+        )
+    ):
+        if number_key(candidate) == number_key(value):
+            number = candidate
+            break
+    return {"conflict": number is not None, "document_number": number}
+
+
+class ReportSelectionsBody(BaseModel):
+    """R3：以目前表單修訂完整替換收錄範圍。"""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_form_revision: int = Field(ge=1, strict=True)
+    selections: list[SelectionEntry] = Field(max_length=10000)
+
+
+@router.put("/projects/{project_id}/reports/{report_id}/selections")
+def update_project_report_selections(
+    project_id: UUID,
+    report_id: UUID,
+    body: ReportSelectionsBody,
+    db: Session = _DB,
+    user: User = _USER,
+) -> dict:
+    """改範圍只改同份草稿，與表單寫入共用專案鎖及修訂保護。"""
+    _authorize(db, project_id, user)
+    _lock_project(db, project_id)
+    report = _record(db, project_id, report_id)
+    db.refresh(report)
+    if body.expected_form_revision != report.form_revision:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 409)
+    result = save_report_selections(
+        db,
+        report.id,
+        user.id,
+        [row.model_dump() for row in body.selections],
+    )
+    db.commit()
+    return result

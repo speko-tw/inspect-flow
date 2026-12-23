@@ -27,6 +27,7 @@ from app.models import (
     ReportTemplate,
     ReportTemplateVersion,
 )
+from app.services.report_numbering import normalize_number, number_key
 
 
 class ReportStateError(ValueError):
@@ -285,18 +286,44 @@ def create_draft(
     template_version_id: UUID,
     actor_id: UUID,
     document_number: str | None = None,
+    numbering: dict[str, str] | None = None,
 ) -> Report:
     """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
     _lock_project(session, project_id)
     _check_template(session, template_version_id, project_id)
+    scope_key = ""
+    parts = None
+    if numbering is not None:
+        parts = [
+            normalize_number(numbering.get(key, ""))
+            for key in (
+                "prefix",
+                "floor_range",
+                "system_code",
+                "document_type",
+            )
+        ]
+        import json
+
+        scope_key = json.dumps(
+            [number_key(parts[2]), number_key(parts[3])],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    if parts is not None:
+        _validate_number("-".join([part for part in parts if part] + ["001"]))
     sequence_state = session.scalar(
         select(ReportSequence)
-        .where(ReportSequence.project_id == project_id)
+        .where(
+            ReportSequence.project_id == project_id,
+            ReportSequence.scope_key == scope_key,
+        )
         .execution_options(populate_existing=True)
     )
     if sequence_state is None:
         sequence_state = ReportSequence(
             project_id=project_id,
+            scope_key=scope_key,
             last_sequence=0,
             created_by=actor_id,
             updated_by=actor_id,
@@ -316,12 +343,22 @@ def create_draft(
             (value for value in visible_sequences if value is not None),
             default=0,
         )
-        last_sequence = max(sequence_state.last_sequence, visible_high_water)
+        last_sequence = max(
+            sequence_state.last_sequence,
+            visible_high_water if parts is None else 0,
+        )
         if last_sequence >= _MAX_REPORT_SEQUENCE:
             raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
         sequence = last_sequence + 1
-        document_number = f"RPT-{sequence:06d}"
+        document_number = (
+            "-".join([part for part in parts if part] + [f"{sequence:03d}"])
+            if parts is not None
+            else f"RPT-{sequence:06d}"
+        )
+        sequence_state.last_sequence = sequence
+    document_number = normalize_number(document_number)
     _validate_number(document_number)
+    _check_number_available(session, project_id, document_number)
     sequence = _parse_report_sequence(document_number)
     if sequence is not None:
         sequence_state.last_sequence = max(
@@ -367,6 +404,28 @@ def _validate_number(number: str) -> None:
         raise ReportStateError("INVALID_DOCUMENT_NUMBER")
 
 
+def _check_number_available(
+    session: Session,
+    project_id: UUID,
+    number: str,
+    *,
+    exclude: UUID | None = None,
+) -> None:
+    # 所有配號入口先持有專案鎖；NFKC/casefold 在 Python 做，讓 SQLite
+    # 與 PostgreSQL 對全形字與非 ASCII 大小寫採相同規則。
+    reserved = session.execute(
+        select(ReportSeries.id, ReportSeries.document_number).where(
+            ReportSeries.project_id == project_id,
+            ReportSeries.released_at.is_(None),
+        )
+    )
+    if any(
+        identifier != exclude and number_key(value) == number_key(number)
+        for identifier, value in reserved
+    ):
+        raise ReportStateError("DOCUMENT_NUMBER_CONFLICT")
+
+
 def rename_document(
     session: Session, report: Report, number: str, *, actor_id: UUID
 ) -> None:
@@ -377,11 +436,18 @@ def rename_document(
     _require(report, "DRAFT", "PENDING_ISSUE")
     if report.revision != 1:
         raise ReportStateError("NUMBER_LOCKED")
+    number = normalize_number(number)
     _validate_number(number)
+    _check_number_available(
+        session, report.project_id, number, exclude=report.series_id
+    )
     sequence = _parse_report_sequence(number)
     sequence_state = session.scalar(
         select(ReportSequence)
-        .where(ReportSequence.project_id == report.project_id)
+        .where(
+            ReportSequence.project_id == report.project_id,
+            ReportSequence.scope_key == "",
+        )
         .execution_options(populate_existing=True)
     )
     if sequence_state is None:
@@ -517,3 +583,55 @@ def cancel_draft(
     )
     session.flush()
     return keys
+
+
+def allocate_scoped_number(
+    session: Session,
+    project_id: UUID,
+    actor_id: UUID,
+    numbering: dict[str, str],
+) -> str:
+    """R3：在專案鎖內取下一個系統／類型序號，略過已占用號碼。"""
+    import json
+
+    _lock_project(session, project_id)
+    parts = [
+        normalize_number(numbering.get(key, ""))
+        for key in ("prefix", "floor_range", "system_code", "document_type")
+    ]
+    _validate_number("-".join([part for part in parts if part] + ["001"]))
+    scope = json.dumps(
+        [number_key(parts[2]), number_key(parts[3])],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    state = session.scalar(
+        select(ReportSequence).where(
+            ReportSequence.project_id == project_id,
+            ReportSequence.scope_key == scope,
+        )
+    )
+    if state is None:
+        state = ReportSequence(
+            project_id=project_id,
+            scope_key=scope,
+            last_sequence=0,
+            created_by=actor_id,
+            updated_by=actor_id,
+        )
+        session.add(state)
+        session.flush()
+    while state.last_sequence < _MAX_REPORT_SEQUENCE:
+        state.last_sequence += 1
+        state.updated_by = actor_id
+        number = "-".join(
+            [p for p in parts if p] + [f"{state.last_sequence:03d}"]
+        )
+        _validate_number(number)
+        try:
+            _check_number_available(session, project_id, number)
+        except ReportStateError:
+            continue
+        session.flush()
+        return number
+    raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
