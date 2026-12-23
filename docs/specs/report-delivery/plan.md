@@ -128,7 +128,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 
 ## R3 實作切片（#907）
 
-接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 的 additive migration，接 b1108a1e0001（專案結案／封存之後），既有序號保留空 scope；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版；專案結案／封存狀態只讀取共用狀態，不另建生命週期。
+接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 與 reports.name_default_ack（可空）的 additive migration，接 b1108a1e0001（專案結案／封存之後），既有序號保留空 scope、既有報告的 name_default_ack 為空；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版；專案結案／封存狀態只讀取共用狀態，不另建生命週期。
 
 驗收包括 API 衝突／欄位／權限／cursor、來源唯讀、舊預覽固定文字、前端接續／還原／確認與錯誤、375／1280 深淺色真後端流程，另跑既有報告及全專案 gate。實際結果以工作單回報為準，不將本計畫當通過證據。
 

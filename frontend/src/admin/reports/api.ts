@@ -156,6 +156,8 @@ export interface ReportAttemptRow extends ReportAttempt {
 export interface ReportDetail extends ReportRecord {
   text_fields: Record<string, string>
   default_name?: string
+  /** 範圍改變後的新預設名稱；已套用或選過「保留」就是 null。 */
+  name_proposal?: string | null
   defaults: Record<string, string>
   form_revision: number
   selections: ReportSelectionEntry[]
@@ -223,6 +225,24 @@ export function saveReportForm(
     {
       method: 'PATCH',
       body: JSON.stringify({ expected_form_revision, name, text_fields }),
+    },
+  )
+}
+
+/** 看過新預設名稱並選「保留目前填寫」：記在報告上，不再重問。 */
+export function keepDefaultName(
+  projectId: string,
+  reportId: string,
+  expected_form_revision: number,
+) {
+  return request<{ form_revision: number }>(
+    `/projects/${projectId}/reports/${reportId}/form`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_form_revision,
+        keep_default_name: true,
+      }),
     },
   )
 }

@@ -74,10 +74,16 @@ try {
   await page.getByRole('heading', { name: '挑選查核項目' }).waitFor()
   await page.locator('.report-preview-item-main input:not(:disabled)').nth(1).check()
   await page.getByRole('button', { name: '下一步：填寫報告資料' }).click()
-  await page.getByText(/挑選範圍已變，新預設是/).first().waitFor()
-  while (await page.getByRole('button', { name: '保留目前填寫', exact: true }).count()) {
-    await page.getByRole('button', { name: '保留目前填寫', exact: true }).first().click()
-  }
+  await page.getByText(/新預設名稱是/).first().waitFor()
+  // 提示由詳情推導：重新整理後仍在，不靠畫面狀態。
+  await page.reload()
+  await page.getByText(/新預設名稱是/).first().waitFor()
+  await page.getByRole('button', { name: '保留目前填寫', exact: true }).click()
+  await page.getByText(/新預設名稱是/).first().waitFor({ state: 'detached' })
+  // 選過「保留」記在報告上：再重新整理也不再追問。
+  await page.reload()
+  await page.getByLabel('報告名稱', { exact: true }).waitFor()
+  assert.equal(await page.getByText(/新預設名稱是/).count(), 0)
   assert.equal(await page.getByLabel('報告名稱', { exact: true }).inputValue(), 'DEMO 自訂報告名稱')
   assert.equal(new URL(page.url()).searchParams.get('report'), reportId)
   for (const width of [1280, 375, 360]) {

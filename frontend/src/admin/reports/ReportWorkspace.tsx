@@ -3,8 +3,10 @@ import { useParams, useSearchParams } from 'react-router'
 
 import { HttpError, httpErrorMessage, isForbidden } from '../../http'
 import { Notice } from '../../ui/Notice'
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 import { useSubmitGuard } from '../../ui/submitGuard'
 import * as api from './api'
+import { ARCHIVED_MESSAGE, describeReportError } from './errors'
 import { buildSelections, describeGenerationError } from './generation'
 import type { GenerationFailure } from './generation'
 import { ReportDetailView } from './ReportDetailView'
@@ -14,18 +16,15 @@ import { ReportSourcePicker } from './ReportPreviewPage'
 import { ReportSteps } from './ReportSteps'
 import './ReportWorkspace.css'
 
-/** 改挑選範圍後，名稱與欄位預設值若變了，記下是哪一份報告的建議。 */
-interface Proposal {
-  reportId: string
-  values: Record<string, string>
-}
-
 /** R3 報告列表、草稿接續與同份報告重產入口。 */
 export default function ReportWorkspace({
-  canGenerate = false,
+  canGenerate: allowed = false,
 }: {
   canGenerate?: boolean
 }) {
+  // 專案封存時所有內容唯讀（DOM-R94）；結案仍可編修與產生。
+  const archived = useProjectLifecycleState() === 'ARCHIVED'
+  const canGenerate = allowed && !archived
   const { projectId = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const reportId = params.get('report')
@@ -46,7 +45,6 @@ export default function ReportWorkspace({
   const [discardError, setDiscardError] = useState('')
   const [selectionConflict, setSelectionConflict] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
-  const [proposal, setProposal] = useState<Proposal | null>(null)
   const guard = useSubmitGuard()
   const alive = useRef(true)
   const currentReport = useRef(reportId)
@@ -121,7 +119,8 @@ export default function ReportWorkspace({
       try {
         await action()
       } catch (caught: unknown) {
-        if (alive.current) setError(httpErrorMessage(caught))
+        if (alive.current)
+          setError(describeReportError(caught, 'save').message)
       } finally {
         if (alive.current) setBusy(false)
       }
@@ -151,35 +150,20 @@ export default function ReportWorkspace({
             previous.form_revision,
           )
         } catch (caught: unknown) {
-          if (caught instanceof HttpError && caught.status === 409) {
-            setSelectionConflict(true)
-            setError(
-              caught.code === 'request.validation_failed' ||
-                caught.code === 'report.selection_outdated'
-                ? httpErrorMessage(caught)
-                : '別的分頁或同事剛改過這份報告，你的挑選還沒有存進去。',
-            )
-            return
+          // 依後端專用錯誤碼說明：別處改過、產生中、專案封存…
+          if (caught instanceof HttpError && caught.status >= 400) {
+            const view = describeReportError(caught, 'select')
+            if (caught.status === 409 || caught.status === 422) {
+              setSelectionConflict(view.reload)
+              setError(view.message)
+              return
+            }
           }
           throw caught
         }
         const next = await api.getReport(projectId, id)
         // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
         setDetail(next)
-        const changed: Record<string, string> = {}
-        if (
-          previous.name &&
-          next.default_name &&
-          previous.name !== next.default_name
-        ) {
-          changed.name = next.default_name
-        }
-        for (const [key, value] of Object.entries(next.defaults)) {
-          const old =
-            key === 'name' ? previous.name : previous.text_fields[key]
-          if (old && old !== value) changed[key] = value
-        }
-        setProposal({ reportId: id, values: changed })
       } else {
         id = (await api.createReportDraft(projectId, selections)).id
       }
@@ -221,7 +205,8 @@ export default function ReportWorkspace({
         setReload((v) => v + 1)
         setMessage('草稿已捨棄。')
       } catch (caught: unknown) {
-        if (alive.current) setDiscardError(httpErrorMessage(caught))
+        if (alive.current)
+          setDiscardError(describeReportError(caught, 'discard').message)
       } finally {
         if (alive.current) setBusy(false)
       }
@@ -235,7 +220,7 @@ export default function ReportWorkspace({
       </Notice>
     )
 
-  if (mode === 'select')
+  if (mode === 'select' && !archived)
     return (
       <section className="report-workspace">
         <ReportSteps step={1} />
@@ -295,7 +280,6 @@ export default function ReportWorkspace({
         key={`${detail.id}-${detail.form_revision}`}
         detail={detail}
         projectId={projectId}
-        proposed={proposal?.reportId === detail.id ? proposal.values : {}}
         onBack={() => go()}
         onReload={() => setReload((v) => v + 1)}
         onSelect={(saved) => {
@@ -304,7 +288,6 @@ export default function ReportWorkspace({
         }}
         onSaved={(saved, generateAfter) => {
           setDetail(saved)
-          setProposal(null)
           setParams({ report: saved.id })
           setFailure(null)
           setMessage(generateAfter ? '預覽已產生，請下載核對。' : '')
@@ -317,6 +300,11 @@ export default function ReportWorkspace({
   if (reportId && ready)
     return (
       <>
+        {archived && (
+          <Notice variant="info" autoReveal={false}>
+            {ARCHIVED_MESSAGE}
+          </Notice>
+        )}
         {savedNote && <Notice variant="success">{savedNote}</Notice>}
         <ReportDetailView
           detail={detail}
@@ -378,6 +366,7 @@ export default function ReportWorkspace({
       <ReportList
         records={records}
         canGenerate={canGenerate}
+        archived={archived}
         busy={busy}
         discarding={discarding}
         discardError={discardError}
