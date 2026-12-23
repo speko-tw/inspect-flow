@@ -62,6 +62,18 @@
         "after.project_roles"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "project.updated",
+      "entity_type": "project",
+      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別的前後映射與集合修訂；無變更不寫事件。",
+      "fields": [
+        "before.companies",
+        "after.companies",
+        "before.company_revision",
+        "after.company_revision"
+      ],
+      "conditions": []
     }
   ]
 }

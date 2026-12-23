@@ -272,7 +272,7 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 |---|---|---|---|---|---|
 | PC1 | ProjectCompany／ProjectCompanySet model、單一可逆 migration、GET/PUT、候選與授權、revision CAS 及同交易稽核 | backend 的 project_companies model／service／router、必要註冊、單一 Alembic migration 及 model／service／API／migration tests | 本 PR 合併；#873 公司資料 | DOM-AC83 | #922 |
 
-專案設定頁由 admin-dashboard T25（#923）獨立承接，依賴 PC1；#904 等 PC1 與設定頁完成後接續。後端、UI、Report 檔案責任互斥，不同波修改共用 router／API client。PC1 以 SQLite／PostgreSQL migration、唯一鍵、scope／模組 gate、停用候選、空集合、並行更新及失敗回滾驗收，執行 make check；未實跑項明列。
+專案設定頁由 admin-dashboard T25（#923）獨立承接，依賴 PC1；#904 等 PC1 與設定頁完成後接續。後端、UI、Report 檔案責任互斥，不同波修改共用 router／API client。PC1 以 SQLite／PostgreSQL migration、唯一鍵、固定角色與專案 scope gate、停用候選、空集合、並行更新及失敗回滾驗收，執行 make check；未實跑項明列。
 
 
 ## 公司廠商基本資料、聯絡窗口與承接工項（#1034、#1088）
@@ -325,3 +325,7 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 測試：`backend/tests/services/test_permission_conversion_apply.py`（純計算）、`backend/tests/cli/test_permission_apply.py` 與 `backend/tests/db/test_permission_apply.py`（共用 `backend/tests/cli/permission_apply_support.py`，後者隨 `make check-postgres` 在 PostgreSQL 執行）。
 
 範圍外：實際正式資料的轉換與負責人確認清單（等負責人確認後執行）；舊制資料表與外部協作欄位的移除（切換穩定後另開 migration）。
+
+### PC1／#922 與 #923 整合交付
+
+依 #922 最新留言，以同一 PR 交付後端、設定頁、公司刪除預覽、引用追蹤與驗收。GET 為查閱人員以上／Admin，PUT 與候選為工程師以上／Admin；三管理權不另授內容權。以上屬協調者判斷，可推翻。公司退場與差異保存依已定 DOM-R84／R93，不再列待決。候選範圍集中於 `candidate_scope`，非 Admin 暫維持既有關係及本人公司。#770 共用 helper 尚未落地，本次條件式 UPDATE 驗 revision，另以專案無值異動 UPDATE 序列化首次建集合，並測兩請求競爭。migration 接工作單指定的 b1212a1e0003；兩張新表為空，首次真變更建立修訂列。公司引用 trigger 覆蓋 Core 批次寫入，並驗回滾及升降版。封存守門接點為專案範圍 PUT 及 `replace_company_set`，交 PR #1239 整合；本線不加入生命週期欄位，不處理 #904 報告映射。

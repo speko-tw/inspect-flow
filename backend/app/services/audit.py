@@ -1379,6 +1379,8 @@ register_audit_event(
         "company_role_change_reason",
         "planned_start_date",
         "planned_completion_date",
+        "companies",
+        "company_revision",
     ),
     nullable_fields=("planned_start_date", "planned_completion_date"),
     project_scoped=True,
