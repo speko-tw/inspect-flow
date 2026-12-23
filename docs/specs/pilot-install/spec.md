@@ -29,7 +29,7 @@
 
 - 照片上傳 API／畫面：待 0.6.x `field-evidence` 功能完成後另驗收，見 [field-evidence 規格](../field-evidence/spec.md)。
 - 正式客戶部署與上線依 #871 移至 0.7.x（#109）。
-- 備份檔的異地傳送與加密由部署端負責（[#98 裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)：異地備份排在 0.10.x）；已核發 DOCX／PDF 的封存屬 0.8.x 報告上線後另定。
+- 備份檔的異地傳送與加密由部署端負責（[#98 裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)：異地備份原排在 0.10.x，2026-12-24 起改為輸入真實資料前完成，見 [#1089](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)）；已核發 DOCX／PDF 的封存屬 0.8.x 報告上線後另定。
 
 ## 使用情境
 

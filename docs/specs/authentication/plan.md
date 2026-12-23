@@ -41,11 +41,12 @@ R1 契約同步：郵件模式只依 [PDP-R39](../pilot-deployment/spec.md#業�
 | J7 | 前端：專案成員頁連結區、加入申請清單與批次、導覽數量提示 | ADM-R90～R92、R94／ADM-AC91～AC95 | J3、J5 | 1 |
 | J8 | 登入頁入口與網域白名單（選用） | AUT-R77／AUT-AC108 | J5、J6、原型核可 | 2 |
 | J9 | 貼上名單批次邀請（預覽、排隊寄送、公司網域信箱處理） | AUT-R78／AUT-AC109、ADM-R93／ADM-AC96 | J5、#1212 | 2 |
-| J10 | 與公司帳號登入銜接：公司網域信箱導引、登入意圖、公司帳號來源的申請、「我沒有公司帳號」出口、欄位合併 | AUT-R79～R81／AUT-AC110～AC111、AC114；對應 `external-identity-sync` 的 EIS-R14～R15（該規格計畫的 E7） | J5、J6，且 `external-identity-sync` 的登入核心完成 | 2 |
+| J10 | 公司帳號登入完成後的整合任務：公司網域信箱導引、登入意圖、公司帳號來源的申請、「我沒有公司帳號」出口、欄位合併 | AUT-R79～R81／AUT-AC110～AC111、AC114；對應 `external-identity-sync` 的 EIS-R14～R15（該規格計畫的 E7） | J5、J6，且 `external-identity-sync` 的登入核心完成 | 2 |
 | J11 | 使用手冊、Q&A、DEMO 資料、發版宣告（`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json`）與外部信箱實寄檢查 | AUT-R83、PDP-R43～R45／PDP-AC40～AC41 | 隨各任務，最後收斂 | 1、2 |
 
 ### 並行與共用檔案
 
+- **實作順序（協調者 2026-12-24，可推翻）**：申請加入先做，不必等業主 IT 回覆；公司帳號登入（`external-identity-sync`）等 IT 回覆後進行；J10 是公司帳號登入完成後的整合任務，不擋 J1～J7 發版。
 - 第 1 波：J1。第 2 波：J2、J3（J3 依賴 J2 的開關，但兩者檔案可分開，必要時 J3 在 J2 合併後再開）。第 3 波：J4。第 4 波：J5、J6（J6 只改 `frontend/`）。第 5 波：J7。第二段另起波次。
 - 同時只有一個寫入任務持有 Alembic 鏈與 `backend/app/models/__init__.py`；`external-identity-sync` 也會新增 migration 與 model，兩邊後合併的一方 rebase 並改接 `down_revision`（目前最新 head 為 `b1212a1e0003`，開工時以 `main` 為準）。
 - `backend/app/api/errors.py` 的 `ErrorCode` 與 `join.*` 錯誤碼、郵件用途列舉、`release/*.json` 都是共用檔案，各任務依序加入。
