@@ -207,6 +207,8 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    # 近期三次成功約 99～106 秒；保留冷快取／下載餘裕，避免卡滿 60 分鐘。
+    timeout-minutes: 10
     env:
       INSPECTFLOW_IMAGE_TAG: ci-test
     steps:
