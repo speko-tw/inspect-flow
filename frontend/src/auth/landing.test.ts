@@ -313,3 +313,28 @@ describe('loginTarget：登入後要去哪（#489）', () => {
     await expect(resolveLandingPath(PEOPLE_MANAGER)).resolves.toBe('/accounts')
   })
 })
+
+it('登入唯一專案只計未封存會員，不因封存會員減少角色', async () => {
+  const base = {
+    id: 'active-demo',
+    project_code: 'DEMO',
+    name: '示範',
+    client_name: '示範業主',
+    site_location: '示範工地',
+    planned_start_date: null,
+    planned_completion_date: null,
+    role_id: 'manager',
+    role_name: '專案經理',
+    has_office_access: true,
+    can_apply_templates: true,
+  }
+  const target = await resolveLandingPath(FIELD_PROJECT, async () => [
+    { ...base, lifecycle_state: 'CLOSED' },
+    { ...base, id: 'archived-demo', lifecycle_state: 'ARCHIVED' },
+  ])
+  expect(target).toBe('/projects/active-demo')
+  const archivedOnly = await resolveLandingPath(FIELD_PROJECT, async () => [
+    { ...base, lifecycle_state: 'ARCHIVED' },
+  ])
+  expect(archivedOnly).toBe('/projects')
+})

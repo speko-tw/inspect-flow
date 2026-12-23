@@ -39,6 +39,7 @@
     "client_name",
     "has_office_access",
     "id",
+    "lifecycle_state",
     "name",
     "planned_completion_date",
     "planned_start_date",

@@ -438,6 +438,24 @@ class ErrorCode(DescribedStrEnum):
         "Task items have missing or invalid results, insufficient photos, "
         "or pending reinspection.",
     )
+    PROJECT_GENERATION_IN_PROGRESS = (
+        "project.generation_in_progress",
+        "Report generation is in progress.",
+    )
+    PROJECT_CLOSED = ("project.closed", "The project is closed.")
+    PROJECT_ARCHIVED = ("project.archived", "The project is archived.")
+    PROJECT_LIFECYCLE_CONFLICT = (
+        "project.lifecycle_conflict",
+        "The lifecycle revision changed.",
+    )
+    PROJECT_INVALID_TRANSITION = (
+        "project.invalid_transition",
+        "The lifecycle transition is invalid.",
+    )
+    PROJECT_RESTORE_REASON_REQUIRED = (
+        "project.restore_reason_required",
+        "A restore reason is required.",
+    )
     PROJECT_ZONE_NOT_FOUND = (
         "project_zone.not_found",
         "The project zone was not found.",
@@ -816,6 +834,17 @@ def register_error_handlers(app: FastAPI) -> None:
     清單上限的驗證錯誤，才帶 error.details 的白話提示。
     不回傳原始驗證訊息或例外資料。
     """
+
+    from app.services.project_lifecycle import LifecycleError
+
+    @app.exception_handler(LifecycleError)
+    async def handle_lifecycle_error(
+        request: Request, exc: LifecycleError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {"code": exc.code}},
+        )
 
     @app.exception_handler(APIError)
     async def handle_api_error(

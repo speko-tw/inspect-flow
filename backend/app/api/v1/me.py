@@ -29,6 +29,7 @@ class MyProjectResponse(BaseModel):
     """
 
     id: UUID
+    lifecycle_state: str
     project_code: str
     name: str
     client_name: str
@@ -69,6 +70,7 @@ def list_my_projects(
             MyProjectResponse(
                 id=project.id,
                 project_code=project.project_code,
+                lifecycle_state=project.lifecycle_state,
                 name=project.name,
                 client_name=project.client_name,
                 site_location=project.site_location,
@@ -80,7 +82,8 @@ def list_my_projects(
                     project_codes & OFFICE_PERMISSION_CODES
                 ),
                 can_apply_templates=(
-                    access.is_admin or "template.apply" in project_codes
+                    project.lifecycle_state == "ACTIVE"
+                    and (access.is_admin or "template.apply" in project_codes)
                 ),
             )
         )

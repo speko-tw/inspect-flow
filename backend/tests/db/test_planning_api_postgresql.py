@@ -188,6 +188,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "id",
                 "project_id",
                 "project_name",
+                "project_lifecycle_state",
                 "name",
                 "status",
                 "plan_archived",
@@ -200,6 +201,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "improved_count",
             }
             assert row["plan_archived"] is False
+            assert row["project_lifecycle_state"] == "ACTIVE"
             assert row["improved_count"] == 0
         seen.extend(row["id"] for row in page["items"])
         cursor = page["next_cursor"]

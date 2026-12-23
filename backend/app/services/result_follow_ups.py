@@ -24,6 +24,7 @@ from app.models import (
 from app.services.audit import record_audit_event
 from app.services.evidence_images import field_image_version
 from app.services.permissions import calculate_effective_access
+from app.services.project_lifecycle import require_task_writable
 
 
 def authorize_follow_up(
@@ -78,6 +79,7 @@ def _identity_snapshot(db: Session, user: User) -> dict:
 def _lock_completed_task(
     db: Session, task_id: UUID, user: User, *, improved: bool = False
 ):
+    require_task_writable(db, task_id)
     task = authorize_follow_up(
         db, task_id, user, write=True, improved=improved
     )

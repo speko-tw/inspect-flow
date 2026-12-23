@@ -509,6 +509,7 @@ def recover_expired_attempts(
     actor_id: UUID,
     project_id: UUID | None = None,
     report_id: UUID | None = None,
+    commit: bool = True,
 ) -> int:
     """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
 
@@ -517,7 +518,8 @@ def recover_expired_attempts(
     條件式 UPDATE 先搶占（SQLite 取寫鎖、PostgreSQL 取列鎖，沿用
     `_lock_series` 的作法），輸的一方看到 0 筆就略過，因此並行與重複
     呼叫都只會回收一次、只寫一筆稽核。返回狀態與保留舊預覽的規則
-    完全交給 `expire_preview`，不在此重寫。
+    完全交給 `expire_preview`，不在此重寫。`commit=False` 供專案封存
+    在持有生命週期鎖的同一交易內回收，由呼叫端一併提交。
     """
     now = utc_now()
     query = (
@@ -565,7 +567,7 @@ def recover_expired_attempts(
             project_id=report.project_id,
         )
         recovered += 1
-    if claimed_any:
+    if claimed_any and commit:
         # 立即提交：之後的 404 或產製失敗不得把回收一併回滾。
         db.commit()
     return recovered

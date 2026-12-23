@@ -999,6 +999,39 @@ it('現場清單的停用建議人顯示改派提醒', async () => {
   expect(await screen.findByText('（已停用，請改派）')).toBeVisible()
 })
 
+it('我的任務標示結案與封存專案的未完成任務，進行中專案不標示', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        items: [
+          { ...TASK, id: 'task-a', name: '進行中專案任務' },
+          {
+            ...TASK,
+            id: 'task-b',
+            name: '結案專案任務',
+            project_lifecycle_state: 'CLOSED',
+          },
+          {
+            ...TASK,
+            id: 'task-c',
+            name: '封存專案任務',
+            project_lifecycle_state: 'ARCHIVED',
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+  )
+  renderPage()
+  const badges = (name: string) =>
+    within(screen.getByText(name).nextElementSibling as HTMLElement)
+  await screen.findByText('結案專案任務')
+  expect(badges('結案專案任務').getByText('專案已結案')).toBeVisible()
+  expect(badges('封存專案任務').getByText('專案已封存')).toBeVisible()
+  expect(badges('進行中專案任務').queryByText(/專案已(結案|封存)/)).toBeNull()
+})
+
 it('近期已完成預設收合時仍載入未完成清單及完成筆數', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'https://testserver')

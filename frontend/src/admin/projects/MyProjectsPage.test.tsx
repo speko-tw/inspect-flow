@@ -364,3 +364,25 @@ it('新增專案選項初載失敗不搶焦點，重試後錯誤聚焦', async (
   fireEvent.click(screen.getByRole('button', { name: '重新載入選項' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
 })
+
+it('封存專案預設收合，展開仍能查看，沒有套用範本入口', async () => {
+  vi.mocked(listMyProjects).mockResolvedValue([
+    { ...PROJECT, lifecycle_state: 'ARCHIVED', name: '封存示範工程' },
+  ])
+  render(
+    <MemoryRouter>
+      <MyProjectsPage />
+    </MemoryRouter>,
+  )
+  const toggle = await screen.findByRole('checkbox', {
+    name: '顯示已封存專案（1）',
+  })
+  expect(screen.queryByText('封存示範工程')).not.toBeInTheDocument()
+  fireEvent.click(toggle)
+  expect(screen.getByText('封存示範工程')).toBeVisible()
+  expect(screen.getByText('已封存')).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: '套用範本' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '開啟專案' })).toBeVisible()
+})

@@ -81,9 +81,13 @@ def _task_counts(
     project_ids: set[UUID] | None,
 ) -> dict[str, int | float]:
     """依 ADM-R02～04 計算目前工作量與歷史完成率。"""
-    # ADM-R02：待開始／進行中只計非封存 Plan，且不依日期篩選。
+    # ADM-R02：待開始／進行中只計非封存 Plan，且不依日期篩選；
+    # ADM-R62：只排除封存 Project，結案 Project 仍計入。
     today_active = (
         InspectionPlan.is_archived.is_(False)
+        & InspectionTask.project_id.in_(
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
+        )
     ) & InspectionTask.status.in_(("PENDING", "IN_PROGRESS"))
     # ADM-R03：完成率分母是非取消且已派出的任務；完成數與分母都不
     # 排除封存 Plan（ADM-R04 的歷史口徑），與上面的目前工作量不同。
@@ -107,6 +111,11 @@ def _task_counts(
     ).join(
         InspectionPlan,
         InspectionPlan.id == InspectionTask.plan_id,
+    )
+    statement = statement.where(
+        InspectionTask.project_id.in_(
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
+        )
     )
     if project_ids is not None:
         # 沒有任何可見專案時直接回 0，不必查詢。
@@ -281,7 +290,11 @@ def list_dashboard_engineers(
     )
     # ADM-R05：「派給誰」、「誰開始」、「誰查的」是三種歸屬，分開
     # 統計；先找出在範圍內任一種歸屬出現的人，再分頁、再逐種計數。
-    project_filter: list[ColumnElement[bool]] = []
+    project_filter: list[ColumnElement[bool]] = [
+        InspectionTask.project_id.in_(
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
+        )
+    ]
     if scope_ids is not None:
         project_filter.append(InspectionTask.project_id.in_(scope_ids))
     user_ids = (

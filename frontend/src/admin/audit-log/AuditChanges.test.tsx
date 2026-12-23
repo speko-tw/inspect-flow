@@ -688,3 +688,24 @@ describe('#1196 白話區補齊業務欄位', () => {
     ])
   })
 })
+
+it('專案恢復顯示前後狀態與自由文字原因', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="project.restored"
+      before={{ state: 'ARCHIVED' }}
+      after={{ state: 'CLOSED', reason: 'DEMO 補辦報告' }}
+    />,
+  )
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  expect(
+    within(area).getByRole('row', { name: /專案狀態/ }),
+  ).toHaveTextContent('已封存')
+  expect(
+    within(area).getByRole('row', { name: /專案狀態/ }),
+  ).toHaveTextContent('已結案')
+  expect(within(area).getByRole('row', { name: /原因/ })).toHaveTextContent(
+    'DEMO 補辦報告',
+  )
+})

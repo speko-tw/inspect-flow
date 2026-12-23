@@ -1,3 +1,4 @@
+import ProjectLifecyclePanel from './ProjectLifecyclePanel'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -81,6 +82,7 @@ export default function ProjectHomePage() {
   const navigate = useNavigate()
   const { loadHomeSummary } = useWorkflowSummary()
   const { roles: companyRoles, status: companyRolesStatus } = useCompanyRoles()
+  const [lifecycleReload, setLifecycleReload] = useState(0)
   const [duplicateWarningDismissed, setDuplicateWarningDismissed] =
     useState(false)
   const [feedback] = useState(() => {
@@ -161,7 +163,7 @@ export default function ProjectHomePage() {
     return () => {
       active = false
     }
-  }, [loadHomeSummary, projectId])
+  }, [loadHomeSummary, projectId, lifecycleReload])
 
   const currentResult = result?.projectId === projectId ? result : null
   const summary = currentResult?.summary ?? null
@@ -187,12 +189,13 @@ export default function ProjectHomePage() {
   // ADM-R16、ADM-AC15 顯示「追蹤進度」，只有沒有任何可讀進度權限才
   // 不顯示整張卡，不放「沒有你可執行」的空卡。
   const showNextStep =
-    primary === null
+    (summary?.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
+    (primary === null
       ? canViewProgress || canViewPlanning
       : canActOnPrimary &&
         (primary !== 'complete_reinspection' ||
           canViewProgress ||
-          canViewPlanning)
+          canViewPlanning))
   const progressFallback = canViewProgress ? '/progress' : '/planning'
   const currentFeedback = feedback?.projectId === projectId ? feedback : null
   const projectNotice = currentFeedback?.notice ?? ''
@@ -218,6 +221,24 @@ export default function ProjectHomePage() {
       project={summary?.project ?? null}
       projectId={projectId}
       viewerPermissions={summary?.viewer_permission_codes ?? []}
+      readonlyAction={
+        summary?.can_manage_lifecycle ? (
+          <>
+            {' '}
+            <button
+              className="btn btn-text"
+              type="button"
+              onClick={() => {
+                const target = document.getElementById('project-state-heading')
+                target?.scrollIntoView?.({ block: 'center' })
+                target?.focus({ preventScroll: true })
+              }}
+            >
+              恢復專案
+            </button>
+          </>
+        ) : undefined
+      }
     >
       <section
         className="project-home-page"
@@ -228,23 +249,24 @@ export default function ProjectHomePage() {
           {summary && (
             <>
               {' '}
-              {(user.is_admin ||
-                summary.viewer_permission_codes.includes(
-                  'project.update',
-                )) && (
-                <div className="card-actions">
-                  <Link
-                    className="btn"
-                    state={{ returnTo: base }}
-                    to={ROUTES.projectEdit.path.replace(
-                      ':projectId',
-                      projectId,
-                    )}
-                  >
-                    修改專案
-                  </Link>
-                </div>
-              )}
+              {(summary.project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' &&
+                (user.is_admin ||
+                  summary.viewer_permission_codes.includes(
+                    'project.update',
+                  )) && (
+                  <div className="card-actions">
+                    <Link
+                      className="btn"
+                      state={{ returnTo: base }}
+                      to={ROUTES.projectEdit.path.replace(
+                        ':projectId',
+                        projectId,
+                      )}
+                    >
+                      修改專案
+                    </Link>
+                  </div>
+                )}
             </>
           )}
         </div>
@@ -382,6 +404,14 @@ export default function ProjectHomePage() {
               )}
             </dl>
           </>
+        )}
+        {/* 結案、封存很少用，放在概況最下方，不擋在「下一步」之前。 */}
+        {summary?.can_manage_lifecycle && (
+          <ProjectLifecyclePanel
+            projectId={projectId}
+            state={summary.project.lifecycle_state}
+            onChanged={() => setLifecycleReload((value) => value + 1)}
+          />
         )}
       </section>
     </ProjectSectionShell>

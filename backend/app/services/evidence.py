@@ -45,6 +45,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     uploader_label_name,
 )
+from app.services.project_lifecycle import require_task_writable
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -435,6 +436,9 @@ def upload_evidence(
     saved_keys: list[UUID] = []
     committed = False
     try:
+        # SQLite 渲染期間不持寫鎖；落檔前重驗並持鎖到提交，保留 KD-55
+        # 可於渲染期間更新快照的既有行為，也阻擋期間完成的結案／封存。
+        require_task_writable(session, task_id)
         field_key = storage.save(BytesIO(content))
         saved_keys.append(field_key)
         office_key = storage.save(BytesIO(office_bytes))
@@ -563,7 +567,10 @@ def upload_evidence(
 def authorize_photo_mutation(
     session: Session, task_id: UUID, photo_id: UUID, user: User
 ) -> tuple[Evidence, bool]:
-    """FEV-R12：先覆核固定角色及拍照者，再依 D18 檢查照片寫入狀態。"""
+    """FEV-R12：先覆核固定角色及拍照者，再檢查專案狀態與照片寫入狀態。
+
+    權限在前：無權者不論專案是否結案／封存都得 403，不因 409 得知狀態。
+    """
     from app.auth.access import permission_gaps
     from app.services.evidence_office import lock_photo
     from app.services.permissions import calculate_effective_access
@@ -596,6 +603,8 @@ def authorize_photo_mutation(
         raise _api_error(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if no_manage and photo.created_by != user.id:
         raise _api_error(ErrorCode.PERMISSION_DENIED, 403)
+    # 通過權限後才取生命週期鎖並檢查結案／封存，持鎖到提交。
+    require_task_writable(session, task_id)
     # 共用 T4 的 Plan→Task→照片鎖與引用註冊點，避免兩套優先順序漂移。
     photo, _, _ = lock_photo(
         session,
