@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
+import { reviewAcceptance } from './album-paste-review.mjs'
 
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR
@@ -54,6 +55,9 @@ async function shot(page, name) {
   })
 }
 try {
+  evidence.push(
+    ...(await reviewAcceptance({ browser, base, seed, output, image, login })),
+  )
   for (const width of [375, 1280, 360]) {
     for (const colorScheme of ['light', 'dark']) {
       const context = await browser.newContext({
@@ -203,7 +207,7 @@ try {
           { timeout: 60000 },
         )
         await shot(fp, `${prefix}-partial-failure`)
-        await fp.getByRole('button', { name: '手動重送', exact: true }).click()
+        await fp.getByRole('button', { name: '全部重送', exact: true }).click()
         await fp.waitForFunction(
           () => document.querySelectorAll('.evidence-upload').length === 0,
           null,
