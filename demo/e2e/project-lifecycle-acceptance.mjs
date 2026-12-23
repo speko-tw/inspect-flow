@@ -117,6 +117,46 @@ try {
       assert.equal(denied.status(), 409);
       assert.equal((await denied.json()).error.code, "project.closed");
       await screenshot(`${prefix}-closed`);
+      for (const section of ["members", "planning", "inspection-items"]) {
+        await page.goto(`${base}/projects/${projectId}/${section}`);
+        await page.getByText(/專案已結案，查核資料只能查看/).waitFor();
+        await page.getByRole("heading", { level: 2 }).first().waitFor();
+        assert.equal(
+          await page
+            .getByRole("button", {
+              name: /^(加入成員|新增計畫|新增查核計畫|新增查核項目)$/,
+            })
+            .count(),
+          0,
+        );
+        await screenshot(`${prefix}-closed-${section}`);
+      }
+      for (const key of ["B_walkthrough", "B_in_progress"]) {
+        await page.goto(`${base}/tasks/${seed.tasks[key]}`);
+        await page.getByText(/專案已結案，查核資料只能查看/).waitFor();
+        await page.getByRole("heading", { level: 1 }).waitFor();
+        if (key === "B_in_progress") {
+          await page
+            .getByRole("button", { name: /查看結果/ })
+            .first()
+            .waitFor();
+        }
+
+        assert.equal(
+          await page
+            .getByRole("button", {
+              name: /^(開始查核|檢查並完成)$|^開始作答|^修改作答/,
+            })
+            .count(),
+          0,
+        );
+        await screenshot(`${prefix}-closed-field-${key}`);
+      }
+      await page.goto(`${base}/projects/${projectId}`);
+      await page
+        .locator(".project-lifecycle")
+        .getByRole("button", { name: "封存專案" })
+        .waitFor();
       await prepare("封存專案");
       await confirm("封存專案");
       await page.getByText("已封存", { exact: true }).waitFor();

@@ -1078,7 +1078,7 @@ it.each(['CLOSED', 'ARCHIVED'])(
       /專案經理、跨專案管理者或系統管理員可在專案概況恢復/,
     )
     expect(
-      screen.queryByRole('button', { name: '開始查核', exact: true }),
+      screen.queryByRole('button', { name: '開始查核' }),
     ).not.toBeInTheDocument()
   },
 )

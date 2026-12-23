@@ -353,7 +353,7 @@ def test_archive_waits_for_running_report_generation(db_session):
     )
     from tests.services.test_report_selection import _world
 
-    actor = create_root_user_with_company(db_session, "LIFECYCLE-RUNNING")
+    actor = create_root_user_with_company(db_session, "LIFE-RUNNING")
     make_system_admin(actor)
     db_session.flush()
     world = _world(db_session, actor)
