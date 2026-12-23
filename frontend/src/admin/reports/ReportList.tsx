@@ -105,7 +105,10 @@ export function ReportList({
                   >
                     <p>
                       {record.name ?? record.document_number}
-                      ：預覽將無法下載，編號也不會回收。
+                      ：預覽將無法下載。
+                      {record.revision === 1
+                        ? '初版會釋放文件編號；流水號不會倒退。'
+                        : '原報告繼續保留文件編號；流水號不會倒退。'}
                     </p>
                     {discardError && (
                       <Notice variant="error">{discardError}</Notice>

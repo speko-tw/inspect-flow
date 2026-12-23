@@ -224,6 +224,12 @@ export function ReportVersionPanel({
         <ConfirmBox
           title="建立新版草稿"
           confirmLabel="建立新版草稿"
+          confirmDisabled={!note.trim()}
+          confirmDisabledReason={
+            !note.trim()
+              ? '請先填寫修訂說明，讓大家知道這次更正了什麼。'
+              : undefined
+          }
           busy={busy}
           onCancel={() => setRevising(false)}
           onConfirm={() => perform('revise')}
@@ -232,6 +238,8 @@ export function ReportVersionPanel({
           <label htmlFor={`report-revision-note-${detail.id}`}>修訂說明</label>
           <textarea
             id={`report-revision-note-${detail.id}`}
+            required
+            aria-required="true"
             maxLength={2000}
             value={note}
             disabled={busy}

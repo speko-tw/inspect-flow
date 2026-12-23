@@ -175,3 +175,17 @@ it('輸入中文後修訂說明仍保有固定標籤，可持續組字', () => {
   expect(api.reviseReport).not.toHaveBeenCalled()
   expect(field).toHaveValue('更正管線位置')
 })
+
+it('依核可原型先填修訂說明，空白不能建立新版', () => {
+  show({ ...detail, status: 'ISSUED' })
+  fireEvent.click(screen.getByRole('button', { name: '出新版' }))
+  const confirm = screen.getByRole('button', { name: '建立新版草稿' })
+  expect(confirm).toBeDisabled()
+  const field = screen.getByLabelText('修訂說明', { exact: true })
+  fireEvent.change(field, { target: { value: '   ' } })
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  expect(api.reviseReport).not.toHaveBeenCalled()
+  fireEvent.change(field, { target: { value: '更正位置' } })
+  expect(confirm).toBeEnabled()
+})
