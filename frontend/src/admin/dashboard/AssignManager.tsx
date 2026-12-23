@@ -56,7 +56,11 @@ export function AssignManager({
         />
       </label>
       <p>輸入至少 2 個字，依姓名或帳號搜尋。</p>
-      {search.status === 'loading' && <p role="status">正在搜尋人選…</p>}
+      {search.status === 'loading' && (
+        <Notice variant="info" autoReveal={false}>
+          正在搜尋人選…
+        </Notice>
+      )}
       {search.message && (
         <Notice variant="error">
           {search.message}

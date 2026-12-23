@@ -166,7 +166,11 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           </select>
         </label>
       </div>
-      {!current && <p role="status">正在載入全部專案…</p>}
+      {!current && (
+        <Notice variant="info" autoReveal={false}>
+          正在載入全部專案…
+        </Notice>
+      )}
       {current?.error && (
         <Notice variant="error">
           <p>無法載入全部專案，請重新載入。</p>
