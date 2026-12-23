@@ -25,7 +25,10 @@ from app.services.overdue_plans import (
     taipei_today,
     unfinished_plan_filters,
 )
-from app.services.permissions import calculate_effective_access
+from app.services.permissions import (
+    active_project_managers_statement,
+    calculate_effective_access,
+)
 
 
 def _project_totals():
@@ -92,11 +95,10 @@ def _project_totals():
         .group_by(plan.project_id)
         .subquery()
     )
+    manager_rows = active_project_managers_statement().subquery()
     managers = (
-        select(ProjectMember.project_id, func.count().label("manager_count"))
-        .join(User, User.id == ProjectMember.user_id)
-        .where(ProjectMember.role == "manager", User.is_active.is_(True))
-        .group_by(ProjectMember.project_id)
+        select(manager_rows.c.project_id, func.count().label("manager_count"))
+        .group_by(manager_rows.c.project_id)
         .subquery()
     )
     members = (
@@ -242,21 +244,16 @@ def get_console(
             )
         )
     if manager_id:
-        has_manager = (
-            select(ProjectMember.id)
-            .join(User, User.id == ProjectMember.user_id)
-            .where(
-                ProjectMember.project_id == totals.c.project_id,
-                ProjectMember.role == "manager",
-                User.is_active.is_(True),
-            )
+        manager_rows = active_project_managers_statement().subquery()
+        has_manager = select(manager_rows.c.user_id).where(
+            manager_rows.c.project_id == totals.c.project_id
         )
         if manager_id == "none":
             filters.append(~has_manager.exists())
         else:
             filters.append(
                 has_manager.where(
-                    ProjectMember.user_id == UUID(manager_id)
+                    manager_rows.c.user_id == UUID(manager_id)
                 ).exists()
             )
     anomalies = {
@@ -309,9 +306,7 @@ def get_console(
         str(project_id) if project_id else None,
     ]
     if view == "projects":
-        data = _projects(
-            session, scoped, access, user_id, sort, cursor, limit, context
-        )
+        data = _projects(session, scoped, access, sort, cursor, limit, context)
     elif view == "managers":
         data = _managers(session, scoped, sort, query, cursor, limit, context)
     else:
@@ -333,18 +328,15 @@ def _rank(table):
     )
 
 
-def _projects(session, scoped, access, user_id, sort, cursor, limit, context):
+def _projects(session, scoped, access, sort, cursor, limit, context):
     score = _rank(scoped) if sort == "anomalies" else literal(0)
-    # 只回能否進專案，不把名冊、權限碼或個資整包帶到全域列表。
-    member = (
-        select(ProjectMember.id)
-        .where(
-            ProjectMember.project_id == scoped.c.project_id,
-            ProjectMember.user_id == user_id,
-            ProjectMember.role.is_not(None),
-        )
-        .exists()
-    )
+    # DOM-R69：入口可見性也使用單一授權入口的結果，不再讀角色重算。
+    readable = {
+        pid
+        for pid, codes in access.project_permissions_by_project.items()
+        if "inspection_task.read" in codes
+    }
+    member = scoped.c.project_id.in_(readable)
     from sqlalchemy import String, cast
 
     key = cast(scoped.c.project_id, String)
@@ -368,18 +360,8 @@ def _projects(session, scoped, access, user_id, sort, cursor, limit, context):
     managers: dict[UUID, list[dict[str, Any]]] = {}
     if ids:
         for pid, uid, name, username in session.execute(
-            select(
-                ProjectMember.project_id,
-                User.id,
-                User.name_zh,
-                User.username,
-            )
-            .join(User, User.id == ProjectMember.user_id)
-            .where(
-                ProjectMember.project_id.in_(ids),
-                ProjectMember.role == "manager",
-                User.is_active.is_(True),
-            )
+            active_project_managers_statement()
+            .where(ProjectMember.project_id.in_(ids))
             .order_by(User.username, User.id)
         ):
             managers.setdefault(pid, []).append(
@@ -396,21 +378,11 @@ def _projects(session, scoped, access, user_id, sort, cursor, limit, context):
 def _managers(session, scoped, sort, query, cursor, limit, context):
     from sqlalchemy import String, cast
 
-    manager = (
-        select(
-            ProjectMember.project_id,
-            User.id.label("user_id"),
-            func.coalesce(User.name_zh, User.username).label("name"),
-        )
-        .join(User, User.id == ProjectMember.user_id)
-        .where(
-            ProjectMember.role == "manager",
-            User.is_active.is_(True),
-        )
-        .subquery()
-    )
+    manager = active_project_managers_statement().subquery()
     identity = func.coalesce(cast(manager.c.user_id, String), "none")
-    title = func.coalesce(manager.c.name, "沒有專案經理")
+    title = func.coalesce(
+        manager.c.name_zh, manager.c.username, "沒有專案經理"
+    )
     grouped = (
         select(
             identity.label("manager_id"),

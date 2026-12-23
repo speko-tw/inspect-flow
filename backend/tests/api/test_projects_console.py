@@ -339,3 +339,37 @@ def test_console_validation_and_revocation(db_session, make_client):
         result = world["admin"].get(PATH, params=params)
         assert result.status_code == 422, result.text
         assert result.json()["error"]["code"]
+
+
+def test_console_manager_eligibility_uses_permission_service(
+    db_session, make_client
+):
+    """尚未完成邀請的經理不算可履責，與成員保護共用母體。"""
+    from app.services.permissions import active_project_manager_ids
+
+    world = _dashboard_fixture(db_session, make_client)
+    pid = world["project"].id
+    person = world["field_user"]
+    for member in db_session.query(ProjectMember).filter_by(project_id=pid):
+        member.role = "manager" if member.user_id == person.id else "viewer"
+    person.account_activation = "pending_invitation"
+    db_session.commit()
+    assert active_project_manager_ids(db_session, project_id=pid) == set()
+    response = world["admin"].get(PATH, params={"manager_id": "none"})
+    assert response.status_code == 200, response.text
+    row = next(
+        p for p in response.json()["items"] if p["project_id"] == str(pid)
+    )
+    assert row["manager_count"] == 0
+    assert row["managers"] == []
+    person.account_activation = "ready"
+    db_session.commit()
+    assert active_project_manager_ids(db_session, project_id=pid) == {
+        person.id
+    }
+    response = world["admin"].get(PATH)
+    row = next(
+        p for p in response.json()["items"] if p["project_id"] == str(pid)
+    )
+    assert row["manager_count"] == 1
+    assert row["managers"][0]["user_id"] == str(person.id)
