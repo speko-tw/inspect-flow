@@ -1,3 +1,4 @@
+import { ProjectCompanies } from '../projects/ProjectCompanies'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -381,6 +382,7 @@ export default function ProjectHomePage() {
                 </>
               )}
             </dl>
+            <ProjectCompanies projectId={projectId} readOnly />
           </>
         )}
       </section>

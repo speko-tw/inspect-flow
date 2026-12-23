@@ -205,7 +205,7 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 
 | ID | 內容 | 改動的檔案 | 依賴 | 對應 AC | Issue |
 |---|---|---|---|---|---|
-| T25 | 專案設定頁選填「專案相關公司」、公司角色資料、唯讀與可編輯狀態；GET／PUT／候選 API 門檻及公司刪除／ProjectCompany 關聯待負責人裁定、來源停用提示、保存／移除與 revision 衝突草稿保留 | frontend/src/admin/projects/ 設定頁與獨立公司元件、API client 及其測試；本計畫驗收證據 | DOM-R84 與 #917 採 C；ProjectCompany GET／PUT／候選 gate 及刪除關聯待決（負責人）；#922 API 完成後按裁定實作；若屬重大畫面先依 README 完成原型核可 | ADM-AC60 | #923 |
+| T25 | 專案設定頁選填「專案相關公司」、公司角色資料、唯讀與可編輯狀態；GET 查閱人員以上／Admin、PUT 與候選工程師以上／Admin（#922 協調者判斷，可推翻）、來源停用提示、保存／移除與 revision 衝突草稿保留 | frontend/src/admin/projects/ 設定頁與獨立公司元件、API client 及其測試；本計畫驗收證據 | DOM-R84 與 #917 採 C；門檻依 #922 最新協調者整理；刪除沿 DOM-R84／R93 已定條文；#922 後端與本項同一 PR；若屬重大畫面先依 README 完成原型核可 | ADM-AC60 | #923 |
 
 驗收 Admin 無公司、非 Admin 可編輯／唯讀／越權、同名／停用／零與多候選；以真後端契約、桌面／360px／鍵盤走查及 make check 驗證。UI 不改 migration 或 Report 映射；report-delivery T7-A（#904）待 #922／#923 完成。
 
@@ -225,3 +225,5 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 依 TPL-R09／R34、ADM-R50 與 UDS-R19，保留後端既有授權，前端分開範本讀取路由與全站入口；共用子頁籤連到查核項目範本、審核／本人建議，R5 前不顯示報告樣板。移除舊跨專案存為範本 UI 與路由，取代 T6 對該流程的舊描述，不處理 TPL-R09 尚待裁定的專案內直接存檔後端。角色矩陣驗證查閱、查核、工程師、經理、Admin、範本管理者與新人，重跑 A1 落點、建議權限與 `make check`；1440／360 淺深色各留工程師與查閱視角截圖。僅封存專案成員讀取仍待決，維持可讀。
 
 改動責任範圍：`frontend/src/routes.ts`、`auth/landing.ts`、`layout/AppHeader.tsx`、`admin/AdminPage.tsx` 與各自測試；`admin/templates/TemplateTabs.*`、`TemplatesPage.*`、`suggestions/api.*`、`suggestions/routing.test.tsx`；移除 `SaveTemplateFromProjectPage.*`；`frontend/src/styles.css` 僅唯讀標記中性色；`backend/tests/api/test_template_read_rules.py`；本工作單涉及的 ADM／TPL／UDS 規格、計畫與意圖用詞。沒有 migration、manifest 或 lockfile 變更。
+
+T25 驗收接點：`ProjectCompanies` 元件、`projectCompaniesApi`、概況唯讀與修改頁編輯、離頁保護、409 草稿保留；公司刪除預覽 `project_company_count` 以不同專案計。後端契約與同交易／並行證據見 #922；真後端 Chrome 深淺色 375／1280 與 360px 溢出、鍵盤走查另留報告，未跑不得列 PASS。

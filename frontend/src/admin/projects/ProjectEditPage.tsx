@@ -1,3 +1,4 @@
+import { ProjectCompanies } from './ProjectCompanies'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
@@ -123,6 +124,7 @@ export default function ProjectEditPage() {
         : '返回概況'
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
+  const [companiesDirty, setCompaniesDirty] = useState(false)
   const [loadRetryProject, setLoadRetryProject] = useState('')
   const loadManualPending = useRef('')
   const [rolesRetryProject, setRolesRetryProject] = useState('')
@@ -274,7 +276,7 @@ export default function ProjectEditPage() {
         draft[key as keyof Draft] !== toDraft(project)[key as keyof Draft],
     ),
   )
-  const leaveGuard = useUnsavedNavigationGuard(isDirty)
+  const leaveGuard = useUnsavedNavigationGuard(isDirty || companiesDirty)
 
   async function retryRoles() {
     setRolesRetryProject(projectId)
@@ -307,6 +309,11 @@ export default function ProjectEditPage() {
     setError('')
     setFieldErrors({})
     setReasonError('')
+    if (companiesDirty) {
+      setError('相關公司還沒儲存，請先在下方儲存相關公司，再儲存專案。')
+      guard.leave()
+      return
+    }
     if (draft.company_role !== project.company_role) {
       setConfirmRoleChangeOpen(true)
       guard.leave()
@@ -659,6 +666,10 @@ export default function ProjectEditPage() {
             </p>
           )}
         </form>
+        <ProjectCompanies
+          projectId={projectId}
+          onDirtyChange={setCompaniesDirty}
+        />
         {confirmRoleChangeOpen && (
           <ConfirmBox
             asForm
