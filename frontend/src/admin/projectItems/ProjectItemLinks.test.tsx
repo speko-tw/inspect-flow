@@ -920,6 +920,13 @@ describe('IP-R34 專案內直接新增入口', () => {
     expect(
       screen.getByRole('link', { name: '從範本新增查核項目' }),
     ).toBeVisible()
+    const actions = screen
+      .getByRole('heading', { name: '專案查核項目' })
+      .closest('.project-page-heading')
+      ?.querySelector('.card-actions')
+    expect(actions?.lastElementChild).toBe(
+      screen.getByRole('link', { name: '新增查核項目' }),
+    )
   })
 
   it('hides the entry without project_inspection_item.edit', async () => {

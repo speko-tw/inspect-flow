@@ -297,14 +297,6 @@ export default function ProjectItemLinks({
           )}
           {canEdit && (
             <Link
-              className="btn btn-primary"
-              to={ROUTES.projectItemNew.path.replace(':projectId', projectId)}
-            >
-              新增查核項目
-            </Link>
-          )}
-          {canEdit && (
-            <Link
               className="btn"
               to={`/projects/${projectId}/inspection-items/templates`}
             >
@@ -313,6 +305,14 @@ export default function ProjectItemLinks({
           )}
           {canEdit && (
             <ProjectSuggestionLink projectId={projectId} refreshKey={0} />
+          )}
+          {canEdit && (
+            <Link
+              className="btn btn-primary"
+              to={ROUTES.projectItemNew.path.replace(':projectId', projectId)}
+            >
+              新增查核項目
+            </Link>
           )}
         </div>
       </div>{' '}

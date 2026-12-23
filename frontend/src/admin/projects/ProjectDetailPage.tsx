@@ -1697,7 +1697,7 @@ function ProjectMembersSection({
                                 type="checkbox"
                                 value={member.user_id}
                               />
-                              選取成員
+                              選取以批次修改角色
                             </label>
                           )}
                           {!member.is_active && (

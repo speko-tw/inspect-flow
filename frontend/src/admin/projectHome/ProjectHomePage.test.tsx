@@ -714,11 +714,7 @@ describe('project home', () => {
   it('shows visible task counts without progress links when read access is absent', async () => {
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
-        viewer_permission_codes: [
-          'project_member.manage',
-          'inspection_task.inspect',
-          'inspection_task.dispatch',
-        ],
+        viewer_permission_codes: ['project.read', 'inspection_task.inspect'],
       }),
     )
 
@@ -861,8 +857,8 @@ describe('project home', () => {
     expect(screen.queryByText('Field 工作台')).not.toBeInTheDocument()
   })
 
-  // ADM-R16、ADM-R49：外部協作的專案查閱人員看得到草稿、未指派、
-  // 待重查的數字（後端以 inspection_task.read 決定），但沒有任何
+  // IP-R09：外部協作的專案查閱人員看不到草稿，但仍可查看未指派、
+  // 待重查的已派出任務數字，且沒有任何
   // 寫入入口（沒有下一步卡、也沒有前往規劃頁的連結）。
   it('外部協作看得到任務數字但沒有可點的寫入入口', async () => {
     mocks.getProject.mockResolvedValue(project)
@@ -888,8 +884,7 @@ describe('project home', () => {
     expectNoNextStepCard()
     const numbers = within(screen.getByLabelText('專案關鍵數字'))
     expect(numbers.getByText('已派出未完成')).toBeVisible()
-    expect(numbers.getByText('草稿任務')).toBeVisible()
-    expect(numbers.getByText(/未指派/)).toBeVisible()
+    expect(numbers.queryByText('草稿任務')).not.toBeInTheDocument()
     expect(numbers.getByText('待重查')).toBeVisible()
     for (const link of numbers.queryAllByRole('link')) {
       expect(link.getAttribute('href')).not.toMatch(/planning|members/)
@@ -899,7 +894,7 @@ describe('project home', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('有 inspection_task.read 的人看得到草稿任務與待重查', async () => {
+  it('單有 inspection_task.read 的人看不到草稿任務', async () => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
@@ -916,8 +911,34 @@ describe('project home', () => {
       has_field_access: false,
     })
 
-    expect(await screen.findByText('草稿任務')).toBeVisible()
+    expect(await screen.findByLabelText('專案關鍵數字')).toBeVisible()
+    expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
     expect(screen.getByText('待重查')).toBeVisible()
+  })
+
+  it('有 inspection_task.dispatch 的工程師可見草稿任務', async () => {
+    mocks.getProject.mockResolvedValue(project)
+    mocks.getWorkflowSummary.mockResolvedValue(
+      summary({
+        viewer_permission_codes: [
+          'inspection_task.read',
+          'inspection_task.dispatch',
+        ],
+      }),
+    )
+
+    renderAt('/projects/project-1', {
+      has_office_access: true,
+      has_field_access: false,
+    })
+
+    const draft = await screen.findByText('草稿任務')
+    expect(draft).toBeVisible()
+    expect(draft.parentElement).toHaveTextContent('4 件未指派 2 件')
+    expect(draft.parentElement?.querySelector('a')).toHaveAttribute(
+      'href',
+      '/projects/project-1/progress?status=DRAFT',
+    )
   })
 
   it('complete_reinspection step opens the reinspection filter', async () => {

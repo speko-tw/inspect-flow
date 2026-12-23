@@ -3063,7 +3063,7 @@ describe('admin project members', () => {
     const checkbox = screen.getByRole('checkbox', {
       name: /選取.*鄧安娜.*批次角色操作/,
     })
-    expect(checkbox.closest('label')).toHaveTextContent(/^選取成員$/)
+    expect(checkbox.closest('label')).toHaveTextContent(/^選取以批次修改角色$/)
     const warning = screen.getByText('不能修改自己的角色或把自己移出專案。')
     expect(screen.getByRole('button', { name: /移出專案/ })).toBeDisabled()
     expect(warning).toHaveClass('field-hint')
