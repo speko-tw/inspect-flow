@@ -81,7 +81,7 @@ def test_next_release_mail_tables_have_explicit_row_counts(monkeypatch):
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.6"
-    assert result["alembic"]["head"] == "b1108a1e0001"
+    assert result["alembic"]["head"] == "b0907a1e0001"
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {

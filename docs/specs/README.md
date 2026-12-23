@@ -162,10 +162,30 @@ flowchart TD
 
 | 關卡 | 人做什麼 | agent 在等待時 |
 |---|---|---|
-| 合併 PR | 審查後合併到 `main`。規格 PR 合併即「凍結」：確認這份規格可以作為拆任務與驗收的基準 | 改做不依賴該 PR 的其他任務，不停下來等 |
+| 合併 PR | 審查後合併到 `main`（[低風險 PR 試行](#auto-merge-trial)除外）。規格 PR 合併即「凍結」：確認這份規格可以作為拆任務與驗收的基準 | 改做不依賴該 PR 的其他任務，不停下來等 |
 | `needs-decision` | 團隊討論範圍變更、意圖變更、OQ／G 裁定 | 在 issue 整理選項與影響；受影響的任務標 `blocked`，改做其他任務。負責人已直接指示的範圍變更不必走這一格，依[變更規則](#change)在當前任務 PR 落地 |
 | 破壞性或全域操作 | 核准 force push、刪除、新增 label、repo 設定 | 先詢問，不自行執行 |
 | 建立 tag 與 GitHub Release | 依 [發布流程](../release.md) 建立 tag 與 Release | 準備 Release Notes 草稿，貼在 Release 追蹤 issue |
+
+<a id="auto-merge-trial"></a>
+### 低風險 PR 自動合併（試行）
+
+依據：負責人決定（2026-12-24，[#1089 留言](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)）：先試用，不好或有危險再調整。範圍與條件的細節是協調者整理，負責人可推翻。
+
+agent **得**把符合下列全部條件的 PR 加入合併佇列；有任何一項不符或拿不準，就交給負責人合併。
+
+| 項目 | 條件 |
+|---|---|
+| 只改使用文件 | `docs/user-guide/`、`frontend/src/support/content/`、`demo/README.md` 的文字與圖片 |
+| 或只改測試 | `backend/tests/`、前端 `*.test.ts(x)`、`demo/e2e/`；**不得**刪除測試、略過測試、放寬斷言或調高逾時 |
+| 審查 | 由作者以外的人審查，未解決的審查對話為 0，PR 上有審查結果留言 |
+| 檢查 | 必要檢查全部通過，並包含最新 `main` |
+
+- **一律由負責人合併**：產品程式、migration、權限、對外連線、`docs/intents/`、`docs/specs/`、`docs/deployment/`、`docs/release.md`、`docs/review-guidelines.md`、`AGENTS.md`、CI 與建置設定、相依套件、版號，以及混有上述任何一項的 PR。
+- agent 只透過合併佇列，**不得**略過佇列或必要檢查，也不得核准 PR。
+- 每次合併後，在下一次回報列出 PR 編號與內容。
+- 負責人說停就停。自動合併的 PR 若造成 `main` 檢查失敗或需要還原，立即暫停試行並回報。
+- 2027-01-24 前後檢討是否繼續、調整範圍或取消。
 
 人每天只需要看兩處：待審查的 PR，以及 `label:needs-decision` 的 issue。
 

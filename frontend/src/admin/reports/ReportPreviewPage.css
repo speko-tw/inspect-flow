@@ -15,16 +15,8 @@
 .report-preview-filter-note {
   color: var(--color-text-secondary);
 }
-.report-preview-new {
-  min-height: 48px;
-}
 .report-preview-return {
   min-height: 44px;
-}
-.report-preview-new-link {
-  display: inline-flex;
-  min-height: 48px;
-  align-items: center;
 }
 .report-preview-sr-only {
   position: absolute;
@@ -34,9 +26,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.report-preview-empty-state {
-  margin-block: var(--space-3);
 }
 .report-preview-generate {
   min-height: 44px;
@@ -272,40 +261,6 @@
 .report-preview-generate-row .report-preview-generate-help {
   margin-inline-start: 0;
   min-width: 0;
-}
-.report-generation-status {
-  display: grid;
-  gap: var(--space-3);
-  margin-block-start: var(--space-3);
-}
-.report-generation-status .notice {
-  margin: 0;
-}
-.report-generation-status .notice ul {
-  margin-block: var(--space-2) 0;
-}
-.report-generation-result {
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-}
-.report-generation-result h3,
-.report-generation-result p {
-  margin-block: 0 var(--space-2);
-}
-.report-generation-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.report-generation-links a {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-}
-.report-generation-note {
-  color: var(--color-text-secondary);
 }
 .report-preview-photo-excluded {
   display: block;

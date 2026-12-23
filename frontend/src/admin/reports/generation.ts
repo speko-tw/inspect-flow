@@ -9,6 +9,7 @@ import type {
   ReportPreviewPhoto,
   ReportSelectionEntry,
 } from './api'
+import { ARCHIVED_MESSAGE } from './errors'
 
 /** 後端單次請求的勾選筆數上限（RPT-R23）；超過會回 422。 */
 export const MAX_SELECTIONS = 10_000
@@ -71,33 +72,14 @@ export function buildSelections(
   return entries
 }
 
-/** 照片 id → 使用者看得懂的位置說明，用於「哪些照片有問題」。 */
-export function photoLabels(items: ReportPreviewItem[]): Map<string, string> {
-  const labels = new Map<string, string>()
-  for (const item of items) {
-    const sequenceById = new Map(
-      item.points.map((point) => [point.id, point.sequence]),
-    )
-    for (const photo of item.photos) {
-      const sequences = photo.point_ids
-        .map((pointId) => sequenceById.get(pointId))
-        .filter((value): value is number => value !== undefined)
-        .sort((left, right) => left - right)
-      const where = photo.overview
-        ? '總覽照片'
-        : sequences.length
-          ? `項次 ${sequences.join('、')} 的照片`
-          : '照片'
-      labels.set(photo.id, `${item.title}：${where}`)
-    }
-  }
-  return labels
-}
-
-/** 產生失敗時要顯示的文字；`photos` 非空時要逐張列出。 */
+/** 產生失敗時要顯示的文字；`lines` 非空時要用條列逐項說明。 */
 export interface GenerationFailure {
   message: string
-  photos: string[]
+  lines: string[]
+  /** 要使用者回到「挑選」重新確認範圍才能解決。 */
+  reselect?: boolean
+  /** 表單已保存，只要再按一次「重新產生」即可。 */
+  retry?: boolean
 }
 
 function detailsCode(details: unknown): string | undefined {
@@ -106,13 +88,23 @@ function detailsCode(details: unknown): string | undefined {
     : undefined
 }
 
-function detailsPhotoIds(details: unknown): string[] {
-  if (!details || typeof details !== 'object' || !('photo_ids' in details)) {
-    return []
+/** 後端 PHOTO_UNAVAILABLE 附的逐張說明；舊版只有 id 時退回 id 前綴。 */
+function detailsPhotoLines(details: unknown): string[] {
+  if (!details || typeof details !== 'object') return []
+  const record = details as { photos?: unknown; photo_ids?: unknown }
+  if (Array.isArray(record.photos) && record.photos.length) {
+    return record.photos
+      .map((photo) =>
+        photo && typeof photo === 'object' && 'label' in photo
+          ? String((photo as { label: unknown }).label)
+          : '',
+      )
+      .filter(Boolean)
   }
-  const ids = (details as { photo_ids: unknown }).photo_ids
-  return Array.isArray(ids)
-    ? ids.filter((id): id is string => typeof id === 'string')
+  return Array.isArray(record.photo_ids)
+    ? record.photo_ids
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => `照片 ${id.slice(0, 8)}`)
     : []
 }
 
@@ -120,7 +112,7 @@ const NO_FILE_NOTE = '本次沒有產出任何檔案。'
 
 // 503 的 details.code 是後端的產製失敗分類（RPT-R23）。
 const RETRY_NOTE = '可以再試一次；一直失敗請聯絡系統管理員。'
-const TEMPLATE_BROKEN = `內建報告樣板有問題，${NO_FILE_NOTE}請聯絡系統管理員。`
+const TEMPLATE_BROKEN = `報告樣板有問題，${NO_FILE_NOTE}請聯絡系統管理員。`
 const SERVER_FAILURE_MESSAGES: Record<string, string> = {
   PDF_CONVERSION_UNAVAILABLE:
     `這台伺服器目前無法轉成 PDF，${NO_FILE_NOTE}` +
@@ -133,42 +125,56 @@ const SERVER_FAILURE_MESSAGES: Record<string, string> = {
 }
 
 /** 把產生報告的錯誤轉成白話文字；各分支對應 RPT-R23 的失敗類型。 */
-export function describeGenerationError(
-  error: unknown,
-  labels: Map<string, string>,
-): GenerationFailure {
+export function describeGenerationError(error: unknown): GenerationFailure {
   if (!(error instanceof HttpError)) {
-    return { message: httpErrorMessage(error), photos: [] }
+    return { message: httpErrorMessage(error), lines: [] }
   }
   const outage = outageErrorMessage(error)
-  if (outage) return { message: outage, photos: [] }
+  if (outage) return { message: outage, lines: [] }
   const code = detailsCode(error.details)
 
+  if (error.code === 'project.archived') {
+    return { message: ARCHIVED_MESSAGE, lines: [] }
+  }
   if (error.code === 'report.generation_busy') {
     const wait = error.retryAfterSeconds
     return {
       message: wait
-        ? `目前同時有太多報告在產生，請等 ${wait} 秒後再按「產生報告」。`
-        : '目前同時有太多報告在產生，請稍等一會兒再按「產生報告」。',
-      photos: [],
+        ? `目前同時有太多報告在產生，請等 ${wait} 秒後再按「重新產生」。`
+        : '目前同時有太多報告在產生，請稍等一會兒再按「重新產生」。',
+      lines: [],
+      retry: true,
     }
   }
   if (error.code === 'report.source_changed') {
-    return { message: `資料剛被修改，請重新產生。${NO_FILE_NOTE}`, photos: [] }
+    return {
+      message: `產生期間查核資料剛被修改，${NO_FILE_NOTE}表單已保存，直接再按一次「重新產生」即可。`,
+      lines: [],
+      retry: true,
+    }
   }
   if (error.code === 'report.attempt_superseded') {
     return {
-      message: `這次產生等太久，已被系統收回，請重新產生。${NO_FILE_NOTE}`,
-      photos: [],
+      message: `這次產生等太久，已被系統收回，${NO_FILE_NOTE}表單已保存，直接再按一次「重新產生」即可。`,
+      lines: [],
+      retry: true,
+    }
+  }
+  if (error.code === 'report.selection_outdated') {
+    const details = errorDetailStrings(error.details)
+    return {
+      message: `這份報告收錄的內容和目前的查核資料對不上，${NO_FILE_NOTE}舊預覽沒有被動到。`,
+      lines: details.slice(0, -1),
+      reselect: true,
     }
   }
   if (error.status === 422 && code === 'PHOTO_UNAVAILABLE') {
-    const ids = detailsPhotoIds(error.details)
     return {
       message:
         '有照片讀不到或已損壞。系統不會用空白或替代圖補上，' +
-        `${NO_FILE_NOTE}請修復這些照片，或取消勾選含有它們的項目後再產生：`,
-      photos: ids.map((id) => labels.get(id) ?? `照片 ${id.slice(0, 8)}`),
+        `${NO_FILE_NOTE}請修復這些照片，或回到「挑選」取消含有它們的項目：`,
+      lines: detailsPhotoLines(error.details),
+      reselect: true,
     }
   }
   if (error.status === 422 || error.status === 409) {
@@ -177,16 +183,16 @@ export function describeGenerationError(
       message: details.length
         ? details.join('；')
         : '選取的內容已經不符合產生條件，請重新整理後再選一次。',
-      photos: [],
+      lines: [],
     }
   }
   if (error.status === 503 && code && SERVER_FAILURE_MESSAGES[code]) {
-    return { message: SERVER_FAILURE_MESSAGES[code], photos: [] }
+    return { message: SERVER_FAILURE_MESSAGES[code], lines: [] }
   }
   return {
     message: httpErrorMessage(error, {
       fallback: '無法產生報告，請稍後再試。',
     }),
-    photos: [],
+    lines: [],
   }
 }

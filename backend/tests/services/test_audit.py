@@ -350,6 +350,7 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "report.generation_failed",
         "report.form_updated",
         "report.document_number_updated",
+        "report.draft_discarded",
     }
     project_entities = {
         "evidence",
