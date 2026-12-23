@@ -163,6 +163,8 @@ def test_audit_failure_rolls_back_all_changes(perm_world, monkeypatch):
 def test_two_simultaneous_puts_only_one_wins(perm_world):
     world = perm_world
     company = create_company(world.db, name="DEMO 競爭公司")
+    # 兩位寫入者都必須能選這家公司，才能只驗證 revision 競爭。
+    world.user("manager").company_id = company.id
     world.db.commit()
     endpoint = path(world)
     items = [relation(company)]

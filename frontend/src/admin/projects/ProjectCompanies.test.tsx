@@ -169,4 +169,15 @@ describe('專案相關公司', () => {
     ).toHaveLength(1)
     expect(screen.getByText(/目前沒有可新增的公司/)).toBeVisible()
   })
+  it('不完整的公司回應只顯示區塊錯誤，不讓整頁失敗', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ id: 'unexpected-project' })),
+    )
+    mount(true)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '無法連線到伺服器',
+    )
+    expect(screen.getByRole('heading', { name: '專案相關公司' })).toBeVisible()
+  })
 })

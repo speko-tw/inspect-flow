@@ -32,9 +32,34 @@ export interface CompanySet {
   revision: number
 }
 
+/** 回應不完整時交給區塊顯示載入錯誤，避免非預期資料造成整頁失敗。 */
+function checkedSet(data: CompanySet): CompanySet {
+  if (
+    !data ||
+    !Number.isInteger(data.revision) ||
+    data.revision < 0 ||
+    !Array.isArray(data.items) ||
+    !data.items.every(
+      (row) =>
+        row &&
+        typeof row.company_id === 'string' &&
+        typeof row.company_name === 'string' &&
+        typeof row.company_is_active === 'boolean' &&
+        (row.company_deleted_at === null ||
+          typeof row.company_deleted_at === 'string') &&
+        RELATED_COMPANY_ROLES.some(([role]) => role === row.role_key),
+    )
+  ) {
+    throw new Error('公司設定回應格式不正確。')
+  }
+  return data
+}
+
 /** 讀取空設定也不建立公司關係或猜測業主名稱。 */
 export function getProjectCompanies(projectId: string): Promise<CompanySet> {
-  return request(`/projects/${encodeURIComponent(projectId)}/companies`)
+  return request<CompanySet>(
+    `/projects/${encodeURIComponent(projectId)}/companies`,
+  ).then(checkedSet)
 }
 
 /** 分頁取候選；權限由伺服器按工程師門檻覆核。 */
@@ -52,8 +77,11 @@ export function saveProjectCompanies(
   revision: number,
   items: Pick<CompanyRelation, 'role_key' | 'company_id'>[],
 ): Promise<CompanySet> {
-  return request(`/projects/${encodeURIComponent(projectId)}/companies`, {
-    method: 'PUT',
-    body: JSON.stringify({ expected_revision: revision, items }),
-  })
+  return request<CompanySet>(
+    `/projects/${encodeURIComponent(projectId)}/companies`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ expected_revision: revision, items }),
+    },
+  ).then(checkedSet)
 }

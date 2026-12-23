@@ -317,6 +317,13 @@ function projectFetch({
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
+      if (method === 'GET' && /\/projects\/[^/]+\/companies$/.test(url)) {
+        return Response.json({ items: [], revision: 0 })
+      }
+      if (method === 'GET' && /\/companies\/candidates(?:\?|$)/.test(url)) {
+        return Response.json({ items: [], next_cursor: null })
+      }
+
       if (failWith && failWith.method === method && failWith.match.test(url)) {
         return Response.json(
           {
