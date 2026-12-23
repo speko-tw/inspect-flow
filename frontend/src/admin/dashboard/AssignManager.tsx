@@ -1,3 +1,5 @@
+import type { CurrentUser } from '../../auth/api'
+import { managerCompanyReminder } from '../projects/managerCompanyReminder'
 import { useState } from 'react'
 import { request, managementErrorMessage } from '../api'
 import { searchManagerCandidates, personLabel } from '../projects/api'
@@ -11,9 +13,11 @@ import { useSubmitGuard } from '../../ui/submitGuard'
 /** DOM-R70：候選由專用 API 最小投影，後端覆核不可自派等限制。 */
 export function AssignManager({
   projectId,
+  user,
   onChanged,
 }: {
   projectId: string
+  user?: CurrentUser
   onChanged: () => void
 }) {
   const search = useCandidateSearch(searchManagerCandidates)
@@ -22,6 +26,17 @@ export function AssignManager({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const guard = useSubmitGuard()
+  const reminder = managerCompanyReminder(
+    user,
+    search.candidates.find((p) => p.id === selected),
+  )
+  const disabledReason = saving
+    ? '正在指定，請稍候。'
+    : !selected
+      ? '請先搜尋並選擇經理人選。'
+      : !confirmed
+        ? '請先勾選確認指定此人為專案經理。'
+        : ''
   async function submit() {
     if (!selected || !confirmed || !guard.enter()) return
     setSaving(true)
@@ -96,10 +111,21 @@ export function AssignManager({
         />
         確認指定此人為專案經理，可管理成員及專案
       </label>
+      {reminder && (
+        <Notice variant="info" autoReveal={false}>
+          {reminder}
+        </Notice>
+      )}
+      {disabledReason && (
+        <p id={`assignment-reason-${projectId}`}>{disabledReason}</p>
+      )}
       {error && <Notice variant="error">{error}</Notice>}
       <button
         type="button"
         disabled={saving || !selected || !confirmed}
+        aria-describedby={
+          disabledReason ? `assignment-reason-${projectId}` : undefined
+        }
         onClick={() => void submit()}
       >
         確認指定

@@ -22,8 +22,10 @@ export interface ConsoleProject {
   lifecycle_state: ProjectLifecycleState
   planned_completion_date: string | null
   updated_at: string
+  last_activity_at: string | null
   pending_count: number
   in_progress_count: number
+  completion_denominator_count: number
   completed_count: number
   completion_rate: number
   overdue_count: number
@@ -39,6 +41,7 @@ export interface ConsoleManager {
   manager_id: string
   name: string
   project_count: number
+  completion_denominator_count: number
   completed_count: number
   completion_rate: number
   overdue_count: number
@@ -71,13 +74,17 @@ export interface ConsoleOptions {
   sort: string
   q: string
   projectId?: string
+  managerName?: string
   managerId?: string
   cursor?: string | null
 }
 /** 穩定分頁；不預載全部專案或在瀏覽器加總。 */
-export function listConsole(
-  options: ConsoleOptions,
-): Promise<Page<ConsoleRow> & { summary: ConsoleSummary }> {
+export function listConsole(options: ConsoleOptions): Promise<
+  Page<ConsoleRow> & {
+    summary: ConsoleSummary
+    filtered_project_count: number
+  }
+> {
   const params = new URLSearchParams({
     view: options.view,
     lifecycle: options.lifecycle,

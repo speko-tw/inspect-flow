@@ -1,6 +1,6 @@
 import { OverduePlans } from './OverduePlans'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import type { CurrentUser } from '../../auth/api'
 import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
@@ -17,6 +17,8 @@ import {
   type ConsoleManager,
   type ConsolePerson,
 } from './consoleApi'
+import { consoleOptions, consoleParams } from './consoleState'
+import type { ProjectLifecycleChange } from '../projectHome/ProjectLifecyclePanel'
 import './ProjectsConsole.css'
 
 const rate = (value: number) =>
@@ -33,13 +35,10 @@ const anomalies = [
 
 /** #1080：全站跨專案管理入口，資料按伺服器排序與分頁。 */
 export default function ProjectsConsole({ user }: { user: CurrentUser }) {
-  const [options, setOptions] = useState<ConsoleOptions>({
-    view: 'projects',
-    lifecycle: 'current',
-    anomaly: '',
-    sort: 'anomalies',
-    q: '',
-  })
+  const location = useLocation()
+  const [params, setParams] = useSearchParams()
+  const options = useMemo(() => consoleOptions(params), [params])
+  const loadedPages = useRef(1)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{
     key: string
@@ -47,12 +46,16 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
     summary: ConsoleSummary | null
     cursor: string | null
     error: boolean
+    filteredCount: number
   } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [noticeProject, setNoticeProject] = useState('')
+  const [noticeVariant, setNoticeVariant] = useState<'success' | 'info'>(
+    'success',
+  )
   const key = JSON.stringify([user.id, options, attempt])
   const latest = useRef(key)
   useLayoutEffect(() => {
@@ -62,18 +65,27 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
   useEffect(() => {
     let active = true
     const timer = window.setTimeout(() => {
-      listConsole(options)
-        .then((page) => {
+      async function reload() {
+        try {
+          const first = await listConsole(options)
+          const items = [...first.items]
+          let cursor = first.next_cursor
+          for (let n = 1; n < loadedPages.current && cursor; n++) {
+            const page = await listConsole({ ...options, cursor })
+            items.push(...page.items)
+            cursor = page.next_cursor
+          }
           if (active)
             setResult({
               key,
-              items: page.items,
-              summary: page.summary,
-              cursor: page.next_cursor,
+              items,
+              summary: first.summary,
+              cursor,
               error: false,
+              filteredCount:
+                first.filtered_project_count ?? first.summary.project_count,
             })
-        })
-        .catch(() => {
+        } catch {
           if (active)
             setResult({
               key,
@@ -81,8 +93,11 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
               summary: null,
               cursor: null,
               error: true,
+              filteredCount: 0,
             })
-        })
+        }
+      }
+      void reload()
     }, 180)
     return () => {
       active = false
@@ -90,16 +105,23 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
     }
   }, [key, options])
   function change(patch: Partial<ConsoleOptions>) {
-    setOptions((previous) => ({ ...previous, ...patch }))
+    setParams(consoleParams({ ...options, ...patch }), { replace: true })
+    loadedPages.current = 1
     setOpen(null)
     setNotice('')
     setMoreError(false)
   }
-  function changed(projectId: string) {
-    setNoticeProject(projectId)
-    setNotice('已更新專案。')
+  function changed(project: ConsoleProject, event: ProjectLifecycleChange) {
+    setNoticeProject(project.project_id)
+    setNoticeVariant(event.kind === 'stale' ? 'info' : 'success')
+    const suffix =
+      event.kind === 'changed' && event.state === 'ARCHIVED'
+        ? ' 可在專案狀態選「已封存」查看。'
+        : ''
+    setNotice(`「${project.name}」${event.message}${suffix}`)
     setAttempt((n) => n + 1)
   }
+
   async function more() {
     if (!current?.cursor || loadingMore) return
     const pendingKey = key
@@ -108,8 +130,10 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
     try {
       const page = await listConsole({ ...options, cursor: current.cursor })
       if (latest.current !== pendingKey) return
+      loadedPages.current += 1
       setResult({
         key,
+        filteredCount: page.filtered_project_count ?? current.filteredCount,
         summary: page.summary,
         cursor: page.next_cursor,
         items: [
@@ -127,6 +151,10 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
     }
   }
   const projects = (current?.items ?? []) as ConsoleProject[]
+  const overview =
+    current?.summary ??
+    (result?.key.startsWith(`["${user.id}"`) ? result.summary : null)
+  const returnState = { returnTo: '/overview', consoleSearch: location.search }
   return (
     <section className="projects-console" aria-label="全部專案管理台">
       <PageHeader
@@ -136,7 +164,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           <Link
             className="btn btn-primary"
             to="/projects/new"
-            state={{ returnTo: '/overview' }}
+            state={returnState}
           >
             新增專案
           </Link>
@@ -159,19 +187,14 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
             value={options.lifecycle}
             onChange={(event) => change({ lifecycle: event.target.value })}
           >
-            <option value="current">使用中與已結案</option>
-            <option value="ACTIVE">使用中</option>
+            <option value="current">進行中與已結案</option>
+            <option value="ACTIVE">進行中</option>
             <option value="CLOSED">已結案</option>
             <option value="ARCHIVED">已封存</option>
             <option value="all">全部狀態</option>
           </select>
         </label>
       </div>
-      {!current && (
-        <Notice variant="info" autoReveal={false}>
-          正在載入全部專案…
-        </Notice>
-      )}
       {current?.error && (
         <Notice variant="error">
           <p>無法載入全部專案，請重新載入。</p>
@@ -180,54 +203,77 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           </button>
         </Notice>
       )}
-      {current?.summary && (
-        <section aria-label="概況" className="console-overview">
-          <h2>概況</h2>
-          <dl className="console-metrics">
-            {(
-              [
-                ['使用中專案', current.summary.active_project_count],
-                ['完成率', rate(current.summary.completion_rate)],
-                ['待開始', current.summary.pending_count],
-                ['進行中', current.summary.in_progress_count],
-                ['已完成', current.summary.completed_count],
-              ] as const
-            ).map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <div
-            className="console-anomalies"
-            role="group"
-            aria-label="異常篩選"
-          >
-            {anomalies.map(([value, label, field]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={options.anomaly === value}
-                onClick={() =>
-                  change({ anomaly: options.anomaly === value ? '' : value })
-                }
-              >
-                {options.anomaly === value ? '✓ ' : ''}
-                {label} {current.summary?.[field]}
-              </button>
-            ))}
-          </div>
-          <p>統計以目前篩選的全部專案計算；異常數為件數，沒有經理為專案數。</p>
-        </section>
-      )}
+      <section
+        aria-label="概況"
+        aria-busy={!current}
+        className="console-overview"
+      >
+        <h2>概況</h2>
+        {!current && (
+          <span className="console-loading" aria-hidden="true">
+            數字更新中…
+          </span>
+        )}
+        {options.lifecycle === 'ARCHIVED' ? (
+          <p>已封存的專案不列入統計</p>
+        ) : (
+          <>
+            <dl className="console-metrics">
+              {(
+                [
+                  ['進行中專案', overview?.active_project_count ?? '—'],
+                  ['完成率', overview ? rate(overview.completion_rate) : '—'],
+                  ['待開始', overview?.pending_count ?? '—'],
+                  ['進行中', overview?.in_progress_count ?? '—'],
+                  ['已完成', overview?.completed_count ?? '—'],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div
+              className="console-anomalies"
+              role="group"
+              aria-label="異常篩選"
+            >
+              {anomalies.map(([value, label, field]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={options.anomaly === value}
+                  className={
+                    overview?.[field]
+                      ? value === 'undispatched'
+                        ? 'console-count'
+                        : 'console-alert'
+                      : 'console-zero'
+                  }
+                  onClick={() =>
+                    change({ anomaly: options.anomaly === value ? '' : value })
+                  }
+                >
+                  {options.anomaly === value ? '✓ ' : ''}
+                  {label} {overview?.[field] ?? '—'}
+                </button>
+              ))}
+            </div>
+            <p>概況不受異常晶片影響；異常數為件數，沒有經理為進行中專案數。</p>
+            {options.lifecycle === 'all' && <p>概況不含已封存</p>}
+          </>
+        )}
+      </section>
       <div className="console-toolbar console-search">
         <label>
           搜尋{options.view === 'projects' ? '專案' : '人員'}
           <input
             type="search"
             value={options.q}
-            placeholder="輸入名稱或代號"
+            placeholder={
+              options.view === 'projects' ? '輸入名稱或代號' : '輸入姓名或帳號'
+            }
             onChange={(event) => change({ q: event.target.value })}
           />
         </label>
@@ -244,18 +290,34 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
         {options.managerId && (
           <button
             type="button"
-            onClick={() => change({ view: 'managers', managerId: undefined })}
+            onClick={() =>
+              change({
+                view: 'managers',
+                managerId: undefined,
+                managerName: '',
+              })
+            }
           >
             返回經理彙總
           </button>
         )}
       </div>
+      {options.managerId && (
+        <p>
+          目前只看：
+          {options.managerName ||
+            (options.managerId === 'none' ? '沒有專案經理' : '所選經理')}
+          負責的專案
+        </p>
+      )}
+      {current && <p>已篩選 {current.filteredCount} 個專案</p>}
       {notice &&
-        current &&
-        !current.items.some(
-          (row) => 'project_id' in row && row.project_id === noticeProject,
-        ) && (
-          <Notice focusResult variant="success">
+        (!current ||
+          !current.items.some(
+            (row) => 'project_id' in row && row.project_id === noticeProject,
+          ) ||
+          open !== noticeProject) && (
+          <Notice focusResult variant={noticeVariant}>
             {notice}
           </Notice>
         )}
@@ -289,6 +351,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   render: (p) => (
                     <>
                       <Link
+                        state={returnState}
                         to={
                           p.can_open_project
                             ? `/projects/${p.project_id}`
@@ -306,25 +369,64 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   key: 'manager',
                   label: '專案經理',
                   render: (p) =>
-                    p.managers.map((m) => m.name).join('、') || '沒有專案經理',
+                    p.managers.length ? (
+                      p.managers.map((m) => m.name).join('、')
+                    ) : (
+                      <>
+                        <strong
+                          className={
+                            p.lifecycle_state === 'ACTIVE'
+                              ? 'console-alert-text'
+                              : ''
+                          }
+                        >
+                          沒有專案經理
+                        </strong>
+                        <span className="console-meta">
+                          啟用成員 {p.member_count} 人
+                        </span>
+                      </>
+                    ),
                 },
                 {
                   key: 'rate',
                   label: '完成率',
                   numeric: true,
-                  render: (p) => rate(p.completion_rate),
+                  render: (p) => (
+                    <CompletionRate
+                      completed={p.completed_count}
+                      total={p.completion_denominator_count}
+                      value={p.completion_rate}
+                    />
+                  ),
                 },
                 {
                   key: 'overdue',
                   label: '逾期計畫',
                   numeric: true,
-                  render: (p) => p.overdue_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.overdue_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.overdue_count}
+                    </span>
+                  ),
                 },
                 {
                   key: 'stalled',
                   label: '停滯任務',
                   numeric: true,
-                  render: (p) => p.stalled_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.stalled_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.stalled_count}
+                    </span>
+                  ),
                 },
                 {
                   key: 'draft',
@@ -335,15 +437,28 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 {
                   key: 'date',
                   label: '預定完工日',
-                  render: (p) => p.planned_completion_date || '—',
+                  className: 'console-date',
+                  render: (p) =>
+                    p.planned_completion_date ? (
+                      date(p.planned_completion_date)
+                    ) : (
+                      <span className="console-empty">—</span>
+                    ),
                 },
                 {
                   key: 'updated',
-                  label: '最後更新',
-                  render: (p) =>
-                    new Intl.DateTimeFormat('zh-TW').format(
-                      new Date(p.updated_at),
-                    ),
+                  label: projects.some((p) => p.last_activity_at)
+                    ? '最後動靜'
+                    : '資料更新',
+                  render: (p) => (
+                    <>
+                      {!p.last_activity_at &&
+                      projects.some((r) => r.last_activity_at)
+                        ? '資料更新：'
+                        : ''}
+                      {date(p.last_activity_at || p.updated_at)}
+                    </>
+                  ),
                 },
                 {
                   key: 'actions',
@@ -371,7 +486,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 open === p.project_id && (
                   <div className="console-detail">
                     {notice && noticeProject === p.project_id && (
-                      <Notice focusResult variant="success">
+                      <Notice focusResult variant={noticeVariant}>
                         {notice}
                       </Notice>
                     )}
@@ -379,7 +494,14 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                       p.lifecycle_state === 'ACTIVE' && (
                         <AssignManager
                           projectId={p.project_id}
-                          onChanged={() => changed(p.project_id)}
+                          user={user}
+                          onChanged={() =>
+                            changed(p, {
+                              kind: 'changed',
+                              state: p.lifecycle_state,
+                              message: '已指定專案經理。',
+                            })
+                          }
                         />
                       )}
                     {p.lifecycle_state !== 'ARCHIVED' && (
@@ -397,7 +519,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                           ? undefined
                           : `/overview/projects/${p.project_id}/tasks`
                       }
-                      onChanged={() => changed(p.project_id)}
+                      onChanged={(event) => changed(p, event)}
                     />
                   </div>
                 )
@@ -420,19 +542,41 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   key: 'rate',
                   label: '彙總完成率',
                   numeric: true,
-                  render: (p) => rate(p.completion_rate),
+                  render: (p) => (
+                    <CompletionRate
+                      completed={p.completed_count}
+                      total={p.completion_denominator_count}
+                      value={p.completion_rate}
+                    />
+                  ),
                 },
                 {
                   key: 'overdue',
                   label: '逾期計畫',
                   numeric: true,
-                  render: (p) => p.overdue_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.overdue_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.overdue_count}
+                    </span>
+                  ),
                 },
                 {
                   key: 'stalled',
                   label: '停滯任務',
                   numeric: true,
-                  render: (p) => p.stalled_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.stalled_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.stalled_count}
+                    </span>
+                  ),
                 },
                 {
                   key: 'draft',
@@ -450,6 +594,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                         change({
                           view: 'projects',
                           managerId: p.manager_id,
+                          managerName: p.name,
                           q: '',
                         })
                       }
@@ -504,7 +649,15 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   key: 'overdue',
                   label: '逾期任務',
                   numeric: true,
-                  render: (p) => p.overdue_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.overdue_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.overdue_count}
+                    </span>
+                  ),
                 },
                 {
                   key: 'recent',
@@ -516,7 +669,15 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                   key: 'stalled',
                   label: '停滯任務',
                   numeric: true,
-                  render: (p) => p.stalled_count,
+                  render: (p) => (
+                    <span
+                      className={
+                        p.stalled_count > 0 ? 'console-alert-text' : undefined
+                      }
+                    >
+                      {p.stalled_count}
+                    </span>
+                  ),
                 },
               ]}
             />
@@ -545,14 +706,15 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           )}
         </>
       )}
-      <Notice variant="info" autoReveal={false}>
+      <details className="console-help">
+        <summary>數字怎麼算</summary>
         <p>
           跨專案管理權只提供數字、異常及任務清單；照片、查核結果與報告仍須專案內容權限。
         </p>
         <p>
           停滯指派出七天未開始，或開始七天未完成。待派出包含草稿任務及尚無任務的查核計畫。已結案仍計入工作量與逾期，已封存預設不列入。
         </p>
-      </Notice>
+      </details>
     </section>
   )
 }
@@ -563,4 +725,39 @@ function rowKey(row: ConsoleRow) {
     : 'manager_id' in row
       ? row.manager_id
       : row.user_id
+}
+
+/** 完成數與真正派出分母並列，小長條不增加手機列卡高度。 */
+function CompletionRate({
+  completed,
+  total,
+  value,
+}: {
+  completed: number
+  total: number
+  value: number
+}) {
+  return (
+    <span className="console-completion">
+      <span>
+        {completed}／{total}・{rate(value)}
+      </span>
+      <span
+        role="progressbar"
+        aria-label="完成率"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(value * 100)}
+      >
+        <span style={{ width: `${value * 100}%` }} />
+      </span>
+    </span>
+  )
+}
+function date(value: string) {
+  return new Intl.DateTimeFormat('zh-TW', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(value))
 }

@@ -560,10 +560,6 @@ function AdminPageContent() {
                 <MyProjectsPage
                   canCreateProject={user.can_create_project}
                   isSystemAdmin
-                  canManageProjectList={canAccessRoute(
-                    user,
-                    ROUTES.projectListManage,
-                  )}
                 />
               }
             />
@@ -671,13 +667,7 @@ function MemberAdminShell({
             element={
               // 專案查閱權限可進入唯讀清單，不改變現場帳號的首頁落點。
               canAccessRoute(user, ROUTES.adminProjects) ? (
-                <MyProjectsPage
-                  canCreateProject={user.can_create_project}
-                  canManageProjectList={canAccessRoute(
-                    user,
-                    ROUTES.projectListManage,
-                  )}
-                />
+                <MyProjectsPage canCreateProject={user.can_create_project} />
               ) : (
                 <AccessDeniedPage />
               )

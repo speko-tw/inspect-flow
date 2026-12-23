@@ -26,6 +26,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
 page.setDefaultTimeout(20000);
 const measurements = [];
+let completed = false;
 
 async function screenshot(label) {
   await page.waitForFunction(() =>
@@ -309,6 +310,25 @@ try {
   console.log(
     `PASS: 4 Chrome 真後端流程、${measurements.length} 張截圖、無橫捲且生命週期按鈕至少 44px`,
   );
+  completed = true;
 } finally {
+  // 只在失敗後擷取，不改正常路徑時序，避免診斷本身掩蓋競爭。
+  if (!completed) {
+    try {
+      const current = new URL(page.url());
+      const report = { url: current.pathname, text: await page.locator("body").innerText() };
+      if (current.pathname.startsWith("/tasks/")) {
+        const response = await page.request.get(`${base}/api/v1/field/inspection-tasks/${current.pathname.split("/").at(-1)}`);
+        report.api = { status: response.status(), body: await response.text() };
+      }
+      await writeFile(path.join(output, "failure.json"), JSON.stringify(report, null, 2));
+      await page.screenshot({ path: path.join(output, "failure.png"), fullPage: true });
+      for (const file of ["backend.log", "frontend.log"]) {
+        await writeFile(path.join(output, file), await readFile(path.join(work, file)));
+      }
+    } catch (diagnosticError) {
+      console.error("失敗證據擷取未完成：", diagnosticError);
+    }
+  }
   await browser.close();
 }

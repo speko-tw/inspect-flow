@@ -41,7 +41,7 @@ async function screenshot(label) {
     controls: Array.from(
       document.querySelectorAll(
         '.projects-console button, .projects-console a, ' +
-          '.projects-console select, .projects-console input',
+          '.projects-console select, .projects-console input, .projects-console summary',
       ),
     )
       .filter((node) => node.getClientRects().length)
@@ -65,15 +65,20 @@ async function screenshot(label) {
   })
 }
 async function selectProject(name) {
-  await page.getByLabel('搜尋專案', { exact: true }).fill(name)
+  const input = page.getByLabel('搜尋專案', { exact: true })
+  if (await input.inputValue() !== name) {
+    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && new URL(r.url()).searchParams.get('q') === name && r.status() === 200)
+    await input.fill(name)
+    await response
+  }
   await page.getByRole('link', { name, exact: true }).waitFor()
 }
-async function changed() {
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
-  await page.waitForFunction(() =>
-    document.activeElement?.textContent?.includes('已更新專案。'),
-  )
+
+async function changed(name = createdName) {
+  await page.getByText(new RegExp(`「${name}」`)).waitFor()
+  await page.waitForFunction((name) => document.activeElement?.textContent?.includes(name), name)
 }
+
 async function action(label) {
   const panel = page.getByRole('region', { name: '專案狀態', exact: true })
   await panel.getByRole('button', { name: label, exact: true }).click()
@@ -118,6 +123,25 @@ try {
         await screenshot(`${width}-${colorScheme}-${label}`)
       }
     }
+  }
+  // R5：逐字搜尋與鍵盤晶片不得卸載概況或改變搜尋框位置。
+  await page.goto(`${base}/overview`)
+  await page.getByRole('table').waitFor()
+  const search = page.getByLabel('搜尋專案', { exact: true })
+  const beforeY = (await search.boundingBox()).y
+  for (const text of ['D', 'DE', 'DEMO', '']) {
+    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && r.status() === 200)
+    await search.fill(text)
+    await response
+    assert(Math.abs((await search.boundingBox()).y - beforeY) < 1, '搜尋框位置移動')
+  }
+  const chip = page.getByRole('button', { name: /逾期計畫 \d/ })
+  for (let n = 0; n < 2; n++) {
+    const response = page.waitForResponse((r) => r.url().includes('/admin/dashboard/console?') && r.status() === 200)
+    await chip.focus()
+    await chip.press('Space')
+    await response
+    assert(await chip.evaluate((node) => document.activeElement === node), '晶片焦點遺失')
   }
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto(`${base}/overview`)
@@ -245,7 +269,7 @@ try {
     .getByRole('combobox', { name: /^專案狀態/ })
     .selectOption('current')
   await page.getByRole('link', { name: '新增專案', exact: true }).click()
-  await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080-OTHER')
+  await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080')
   await page.getByLabel('工程名稱', { exact: false }).fill(outsiderName)
   await page.getByLabel('業主', { exact: false }).fill('DEMO 示範公司')
   await page.getByLabel('整體工程地點', { exact: false }).fill('DEMO 示範工區')
@@ -260,11 +284,24 @@ try {
   await page.getByRole('button', { name: '新增專案', exact: true }).click()
   await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
   assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
+  await page.getByText(`已新增專案「${outsiderName}」`, { exact: true }).waitFor()
+  await page.getByText(/代號重複.*仍已儲存/).waitFor()
+  await page.reload()
+  await page.getByRole('heading', { name: '進度摘要', exact: true }).waitFor()
+  assert.equal(await page.getByText(`已新增專案「${outsiderName}」`, { exact: true }).count(), 0)
+  assert.equal(await page.getByText(/代號重複.*仍已儲存/).count(), 0)
   await page.context().clearCookies()
   await login('admin', 'DemoAdmin2026')
   await selectProject(outsiderName)
   const adminLink = page.getByRole('link', { name: outsiderName, exact: true })
   assert.match(await adminLink.getAttribute('href'), /^\/projects\//)
+  const returnUrl = page.url()
+  await adminLink.click()
+  await page.getByRole('button', { name: /切換專案頁面/ }).click()
+  await page.getByRole('link', { name: '查核計畫', exact: true }).click()
+  await page.getByRole('navigation', { name: '麵包屑' }).getByRole('link', { name: '全部專案', exact: true }).click()
+  assert.equal(page.url(), returnUrl, '換頁籤後應回全部專案原篩選')
+
   // 只用正式 API 準備沒有啟用經理的既有專案，再從畫面補指定。
   const disable = await page.request.put(
     `${base}/api/v1/users/${seed.users.no_access}/active`,
@@ -274,6 +311,14 @@ try {
   await page.context().clearCookies()
   await login('demo-manager', 'DemoManager2026')
   await selectProject(outsiderName)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await screenshot('375-dark-unmanaged')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await screenshot('1280-light-unmanaged')
+  await page.setViewportSize({ width: 360, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.getByRole('button', { name: '指定專案經理', exact: true }).click()
   const assignment = page.getByRole('region', {
     name: '指定專案經理',
@@ -293,7 +338,7 @@ try {
   await assignment
     .getByRole('button', { name: '確認指定', exact: true })
     .click()
-  await changed()
+  await changed(outsiderName)
   await ready()
   await page.getByRole('table').waitFor()
   await screenshot('360-dark-assigned-manager')
@@ -303,7 +348,7 @@ try {
     JSON.stringify({ measurements, errors }, null, 2),
   )
   console.log(
-    'PASS：三檢視、非成員投影、新增與可逆生命週期、14 張截圖及指定經理及觸控／溢位量測',
+    `PASS：三檢視、非成員投影、新增與可逆生命週期、${measurements.length} 張截圖及指定經理及觸控／溢位量測`,
   )
 } finally {
   await browser.close()

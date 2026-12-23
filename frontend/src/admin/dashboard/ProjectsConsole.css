@@ -1,6 +1,7 @@
 .projects-console {
   max-width: var(--content-width);
   margin: 0 auto;
+  padding: 0 0 var(--space-12);
 }
 .console-toolbar {
   display: flex;
@@ -135,4 +136,119 @@
   .console-metrics > div:nth-child(n + 3) {
     border-top: 1px solid var(--color-border);
   }
+}
+
+/* 搜尋與晶片更新不卸載概況；搜尋框不因載入提示上下跳動。 */
+.console-toolbar:first-of-type {
+  align-items: center;
+}
+.console-alert-text {
+  color: var(--color-status-danger);
+  font-weight: 700;
+}
+.console-anomalies .console-alert {
+  color: var(--color-status-danger);
+  border-color: currentColor;
+  font-weight: 700;
+}
+.console-anomalies .console-count {
+  font-weight: 700;
+}
+.console-anomalies .console-zero {
+  color: var(--color-text-secondary);
+  border-color: var(--color-border);
+}
+.console-completion {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 6rem;
+  white-space: nowrap;
+}
+.console-completion [role='progressbar'] {
+  display: block;
+  height: 0.25rem;
+  border-radius: 1rem;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.console-completion [role='progressbar'] > span {
+  display: block;
+  height: 100%;
+  background: var(--color-action-primary);
+}
+.projects-console .data-table .badge {
+  margin-inline: 0;
+}
+.console-date {
+  white-space: nowrap;
+}
+.console-help {
+  margin-block: var(--space-4);
+}
+.console-help > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+@media (max-width: 40rem) {
+  .projects-console .data-table tr:not(.data-table-detail) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  .projects-console .data-table td {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(6rem, 1fr) minmax(0, 2fr);
+    padding: var(--space-1) var(--space-2);
+    text-align: left;
+  }
+  .projects-console .data-table td::before {
+    text-align: left;
+  }
+  .projects-console .data-table td.data-table-number {
+    grid-column: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .projects-console .data-table td.data-table-number::before {
+    text-align: left;
+  }
+  .projects-console .data-table td.data-table-number .data-table-value {
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .projects-console td:has(> .data-table-value > .console-empty) {
+    display: none;
+  }
+}
+
+.console-help > summary::before {
+  content: '▸';
+  margin-inline-end: var(--space-2);
+}
+.console-help[open] > summary::before {
+  content: '▾';
+}
+
+@media (max-width: 40rem) {
+  .projects-console .console-toolbar:first-of-type {
+    align-items: stretch;
+  }
+  .projects-console .segmented-filter {
+    width: 100%;
+  }
+}
+
+.console-overview {
+  position: relative;
+}
+.console-loading {
+  position: absolute;
+  inset-block-start: var(--space-4);
+  inset-inline-end: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
 }

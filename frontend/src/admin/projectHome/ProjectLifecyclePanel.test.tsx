@@ -239,3 +239,29 @@ it('跨專案非成員的確認連結只進最小任務清單', async () => {
   ).toHaveAttribute('href', '/overview/projects/demo/tasks')
   expect(screen.queryByRole('link', { name: '查看這 5 筆任務' })).toBeNull()
 })
+
+it('R6：他人先改狀態時回傳stale結果，不當作本次寫入成功', async () => {
+  request.mockResolvedValueOnce({
+    state: 'CLOSED',
+    revision: 8,
+    unfinished_task_count: 1,
+    member_count: 2,
+  })
+  const changed = vi.fn()
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={changed}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await waitFor(() =>
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'stale', state: 'CLOSED' }),
+    ),
+  )
+  expect(request).toHaveBeenCalledTimes(1)
+})

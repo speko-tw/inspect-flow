@@ -8,6 +8,13 @@ import { FieldError } from '../../ui/Form'
 import { ROUTES } from '../../routes'
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
 
+/** 寫入成功與他人搶先更新必須分開回報，避免管理台假成功。 */
+export interface ProjectLifecycleChange {
+  kind: 'changed' | 'stale'
+  state: ProjectLifecycleState
+  message: string
+}
+
 interface Impact {
   state: ProjectLifecycleState
   revision: number
@@ -39,7 +46,7 @@ export default function ProjectLifecyclePanel({
 }: {
   projectId: string
   state?: ProjectLifecycleState
-  onChanged: () => void
+  onChanged: (result: ProjectLifecycleChange) => void
   /** ADM-R06：非成員入口改連最小任務清單，不導向專案內容。 */
   taskListPath?: string
 }) {
@@ -68,7 +75,11 @@ export default function ProjectLifecyclePanel({
     try {
       const current = await request<Impact>(path)
       if (current.state !== state) {
-        onChanged()
+        onChanged({
+          kind: 'stale',
+          state: current.state,
+          message: '專案狀態已由其他人更新，請重新確認。',
+        })
         return
       }
       setImpact(current)
@@ -101,7 +112,11 @@ export default function ProjectLifecyclePanel({
       })
       setDone(resultMessage(state, target))
       setTarget(null)
-      onChanged()
+      onChanged({
+        kind: 'changed',
+        state: target,
+        message: resultMessage(state, target),
+      })
     } catch (caught) {
       setError(managementErrorMessage(caught))
     }

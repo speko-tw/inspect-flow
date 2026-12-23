@@ -1,3 +1,4 @@
+import { consoleReturnSearch } from '../dashboard/consoleState'
 import {
   ProjectLifecycleBadge,
   ProjectReadonlyNotice,
@@ -129,19 +130,27 @@ export default function ProjectSectionShell({
   const routeState = location.state as {
     highlightedItemIds?: unknown
     highlightSource?: unknown
+    consoleSearch?: unknown
     returnTo?: unknown
     projectListReturnTo?: unknown
     returnQuery?: unknown
   } | null
-  const sectionBackTo =
-    routeState?.projectListReturnTo === ROUTES.projectListManage.path ||
-    routeState?.returnTo === ROUTES.projectListManage.path
+  const fromConsole = routeState?.returnTo === ROUTES.dashboardIndex.path
+  const consoleSearch = consoleReturnSearch(routeState?.consoleSearch)
+  const sectionBackTo = fromConsole
+    ? ROUTES.dashboardIndex.path + consoleSearch
+    : routeState?.projectListReturnTo === ROUTES.projectListManage.path ||
+        routeState?.returnTo === ROUTES.projectListManage.path
       ? ROUTES.projectListManage.path
       : ROUTES.adminProjects.path
-  const sectionBackLabel =
-    sectionBackTo === ROUTES.projectListManage.path ? '專案管理' : '我的專案'
-  const sectionReturnState =
-    sectionBackTo === ROUTES.projectListManage.path
+  const sectionBackLabel = fromConsole
+    ? '全部專案'
+    : sectionBackTo === ROUTES.projectListManage.path
+      ? '專案管理'
+      : '我的專案'
+  const sectionReturnState = fromConsole
+    ? { returnTo: ROUTES.dashboardIndex.path, consoleSearch }
+    : sectionBackTo === ROUTES.projectListManage.path
       ? {
           returnTo: ROUTES.projectListManage.path,
           ...(typeof routeState?.returnQuery === 'string'
@@ -228,9 +237,7 @@ export default function ProjectSectionShell({
                     ? { highlightSource: 'created' }
                     : {}),
                 }
-              : routeState?.returnTo === ROUTES.projectListManage.path
-                ? sectionReturnState
-                : undefined
+              : sectionReturnState
           }
           to={section.route.path.replace(':projectId', projectId)}
         >
@@ -264,6 +271,7 @@ export default function ProjectSectionShell({
                     </span>
                   ) : (
                     <Link
+                      state={sectionReturnState}
                       to={ROUTES.projectHome.path.replace(
                         ':projectId',
                         projectId,

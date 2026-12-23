@@ -1087,7 +1087,7 @@ describe('admin projects page', () => {
     expect(screen.getByLabelText(/工程名稱/)).toHaveValue('伺服器更新後的名稱')
   })
 
-  it('lists projects and links from the admin navigation', async () => {
+  it('keeps the direct management route without a duplicate navigation entry', async () => {
     projectFetch({
       projects: [
         makeProject(),
@@ -1097,9 +1097,7 @@ describe('admin projects page', () => {
         }),
       ],
     })
-    renderAt('/accounts')
-    fireEvent.click(await screen.findByRole('link', { name: '我的專案' }))
-    fireEvent.click(await screen.findByRole('link', { name: '專案管理' }))
+    renderAt('/projects/manage')
 
     expect(
       await screen.findByRole('heading', { level: 1, name: '專案' }),

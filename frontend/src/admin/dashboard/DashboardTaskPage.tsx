@@ -1,7 +1,9 @@
+import { Notice } from '../../ui/Notice'
+import { consoleReturnSearch } from './consoleState'
 import { getConsoleProject, type ConsoleProject } from './consoleApi'
 import { SuggestedAssignee } from '../../ui/SuggestedAssignee'
-import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { Badge, Button, InfoRow, Tag } from '../../components'
 import { HttpError } from '../../http'
@@ -63,6 +65,41 @@ function taskLocation(task: DashboardTask): string {
 export default function DashboardTaskPage() {
   const { projectId = '', taskId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const routeState = location.state as {
+    projectNotice?: unknown
+    duplicateProjectCode?: unknown
+    consoleSearch?: unknown
+  } | null
+  const [feedback] = useState(() => ({
+    projectId,
+    notice:
+      typeof routeState?.projectNotice === 'string'
+        ? routeState.projectNotice
+        : '',
+    duplicate:
+      typeof routeState?.duplicateProjectCode === 'string'
+        ? routeState.duplicateProjectCode
+        : '',
+  }))
+  const consumed = useRef(false)
+  useLayoutEffect(() => {
+    if (
+      consumed.current ||
+      (!routeState?.projectNotice && !routeState?.duplicateProjectCode)
+    )
+      return
+    consumed.current = true
+    const next = { ...location.state }
+    delete next.projectNotice
+    delete next.duplicateProjectCode
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: next,
+    })
+  }, [location, navigate, routeState])
+  const consoleSearch = consoleReturnSearch(routeState?.consoleSearch)
+  const [summaryRetry, setSummaryRetry] = useState(0)
   const basePath = ROUTES.dashboardTasks.path.replace(
     ':projectId',
     encodeURIComponent(projectId),
@@ -70,6 +107,7 @@ export default function DashboardTaskPage() {
   const [projectInfo, setProjectInfo] = useState<{
     projectId: string
     summary: ConsoleProject | null
+    error: boolean
   } | null>(null)
   const summary =
     projectInfo?.projectId === projectId ? projectInfo.summary : null
@@ -105,13 +143,15 @@ export default function DashboardTaskPage() {
     getConsoleProject(projectId)
       .then((project) => {
         if (!active) return
-        setProjectInfo({ projectId, summary: project })
+        setProjectInfo({ projectId, summary: project, error: !project })
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (active) setProjectInfo({ projectId, summary: null, error: true })
+      })
     return () => {
       active = false
     }
-  }, [projectId])
+  }, [projectId, summaryRetry])
 
   useEffect(() => {
     let active = true
@@ -213,7 +253,7 @@ export default function DashboardTaskPage() {
   return (
     <section className="dashboard-task-page">
       <nav aria-label="頁面路徑" className="dashboard-task-crumb">
-        <Link to={ROUTES.dashboardIndex.path}>全部專案進度</Link>
+        <Link to={ROUTES.dashboardIndex.path + consoleSearch}>全部專案</Link>
         <span aria-hidden="true">／</span>
         <span>{projectName}</span>
       </nav>
@@ -225,6 +265,24 @@ export default function DashboardTaskPage() {
         </div>
         <Tag className="dashboard-task-scope">全部進度・唯讀</Tag>
       </header>
+      {feedback.projectId === projectId && feedback.notice && (
+        <Notice focusResult variant="success">
+          {feedback.notice}
+        </Notice>
+      )}
+      {feedback.projectId === projectId && feedback.duplicate && (
+        <Notice variant="info" className="notice-warning">
+          專案代號重複（{feedback.duplicate}），仍已儲存。
+        </Notice>
+      )}
+      {projectInfo?.projectId === projectId && projectInfo.error && (
+        <Notice variant="error">
+          <p>進度摘要載入失敗，任務清單仍可查看。</p>
+          <button onClick={() => setSummaryRetry((n) => n + 1)}>
+            重新載入摘要
+          </button>
+        </Notice>
+      )}
       {summary && (
         <section aria-label="專案進度摘要">
           <h2>進度摘要</h2>

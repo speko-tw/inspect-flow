@@ -1,3 +1,4 @@
+import { currentUserFixture } from '../../testing/contractFixtures'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AssignManager } from './AssignManager'
@@ -69,4 +70,36 @@ it('搜尋失敗可就地重試，無候選不能送出', async () => {
   ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '確認指定' })).toBeDisabled()
   expect(api.request).not.toHaveBeenCalled()
+})
+
+it('跨公司只提醒、可確認送出，停用原因與按鈕關聯', async () => {
+  const changed = vi.fn()
+  render(
+    <AssignManager
+      projectId="demo"
+      user={currentUserFixture({
+        company: { id: 'other', name: 'DEMO 別家公司' },
+      })}
+      onChanged={changed}
+    />,
+  )
+  expect(
+    screen.getByRole('button', { name: '確認指定' }),
+  ).toHaveAccessibleDescription('請先搜尋並選擇經理人選。')
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: 'demo' },
+  })
+  await screen.findByRole('option', { name: /DEMO 一/ })
+  fireEvent.change(screen.getByLabelText('經理人選', { exact: true }), {
+    target: { value: 'person-1' },
+  })
+  expect(
+    screen.getByText('此人與您的公司不同，仍可指定為專案經理。'),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: '確認指定' }),
+  ).toHaveAccessibleDescription('請先勾選確認指定此人為專案經理。')
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('button', { name: '確認指定' }))
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce())
 })

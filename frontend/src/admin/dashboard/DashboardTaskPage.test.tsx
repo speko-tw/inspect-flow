@@ -279,3 +279,38 @@ it.each([
   if (notice.includes('請改派'))
     expect(within(detail).getByText(notice)).toHaveClass('field-error')
 })
+
+it('R9：非成員建案成功及重複代號警告只消費一次', async () => {
+  render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/overview/projects/project-1/tasks',
+          state: {
+            projectNotice: '已新增專案「DEMO」',
+            duplicateProjectCode: 'DEMO-1',
+          },
+        },
+      ]}
+    >
+      <Routes>
+        <Route
+          path="/overview/projects/:projectId/tasks"
+          element={<DashboardTaskPage />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('已新增專案「DEMO」')).toBeVisible()
+  expect(screen.getByText(/代號重複.*仍已儲存/)).toBeVisible()
+})
+
+it('摘要失敗可單獨重試，不讓進度靜默消失', async () => {
+  api.getConsoleProject.mockRejectedValueOnce(new Error('offline'))
+  renderAt('/overview/projects/project-1/tasks')
+  expect(await screen.findByText(/進度摘要載入失敗/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入摘要' }))
+  expect(
+    await screen.findByRole('heading', { name: '進度摘要' }),
+  ).toBeVisible()
+})

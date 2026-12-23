@@ -1,3 +1,4 @@
+import { consoleReturnSearch } from '../dashboard/consoleState'
 import { getConsoleProject } from '../dashboard/consoleApi'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -23,6 +24,7 @@ export default function ProjectCreatePage() {
   const active = useRef(true)
   const guard = useUnsavedNavigationGuard(dirty)
   const routeState = location.state as {
+    consoleSearch?: unknown
     returnQuery?: unknown
     returnTo?: unknown
   } | null
@@ -39,9 +41,13 @@ export default function ProjectCreatePage() {
       ? routeState.returnQuery
       : ''
   const returnState = returnQuery ? { projectQuery: returnQuery } : undefined
-  const returnPath = returnQuery
-    ? `${returnTo}?q=${encodeURIComponent(returnQuery)}`
-    : returnTo
+  const consoleSearch = consoleReturnSearch(routeState?.consoleSearch)
+  const returnPath =
+    returnTo === ROUTES.dashboardIndex.path
+      ? returnTo + consoleSearch
+      : returnQuery
+        ? `${returnTo}?q=${encodeURIComponent(returnQuery)}`
+        : returnTo
 
   useEffect(() => {
     active.current = true
@@ -63,6 +69,7 @@ export default function ProjectCreatePage() {
     const state = {
       projectNotice: `已新增專案「${project.name}」`,
       returnTo,
+      ...(returnTo === ROUTES.dashboardIndex.path ? { consoleSearch } : {}),
       ...(returnQuery ? { returnQuery } : {}),
       ...(hasDuplicateCodeWarning(project)
         ? { duplicateProjectCode: project.project_code }

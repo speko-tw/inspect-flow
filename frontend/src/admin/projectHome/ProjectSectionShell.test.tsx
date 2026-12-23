@@ -198,3 +198,54 @@ describe('project section navigation state', () => {
     expect(screen.getByRole('link', { name: '查核項目' })).toBeInTheDocument()
   })
 })
+
+it('R7：全部專案來源經換頁仍可返回原篩選', () => {
+  render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/projects/project-1',
+          state: { returnTo: '/overview', consoleSearch: '?anomaly=stalled' },
+        },
+      ]}
+    >
+      <Routes>
+        <Route
+          path="/projects/:projectId"
+          element={
+            <ProjectSectionShell
+              activeSection="home"
+              project={{ project_code: 'DEMO', name: 'DEMO' }}
+              projectId="project-1"
+              viewerPermissions={['inspection_plan.read']}
+            >
+              <p>概況內容</p>
+            </ProjectSectionShell>
+          }
+        />
+        <Route
+          path="/projects/:projectId/planning"
+          element={
+            <ProjectSectionShell
+              activeSection="planning"
+              project={{ project_code: 'DEMO', name: 'DEMO' }}
+              projectId="project-1"
+              viewerPermissions={['inspection_plan.read']}
+            >
+              <p>計畫內容</p>
+            </ProjectSectionShell>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('link', { name: '全部專案' })).toHaveAttribute(
+    'href',
+    '/overview?anomaly=stalled',
+  )
+  fireEvent.click(screen.getByRole('link', { name: '查核計畫' }))
+  expect(screen.getByRole('link', { name: '全部專案' })).toHaveAttribute(
+    'href',
+    '/overview?anomaly=stalled',
+  )
+})

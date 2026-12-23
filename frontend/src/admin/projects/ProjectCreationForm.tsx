@@ -1,3 +1,4 @@
+import { managerCompanyReminder } from './managerCompanyReminder'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
@@ -436,6 +437,11 @@ export function ProjectCreationForm({
                   </option>
                 ))}
               </select>
+              {managerCompanyReminder(currentUser, picked) && (
+                <Notice variant="info" autoReveal={false}>
+                  {managerCompanyReminder(currentUser, picked)}
+                </Notice>
+              )}
             </>
           )}
         </FormField>
