@@ -172,6 +172,9 @@ export default function ProjectHomePage() {
   const base = routePath(ROUTES.projectHome, { projectId })
   const canViewProgress =
     summary?.viewer_permission_codes.includes('inspection_task.read') ?? false
+  const canViewDraftTasks =
+    summary?.viewer_permission_codes.includes('inspection_task.dispatch') ??
+    false
   const canViewPlanning =
     summary?.viewer_permission_codes.includes('inspection_plan.read') ?? false
   const requiredCode = primary ? STEP_PERMISSION[primary] : undefined
@@ -312,9 +315,8 @@ export default function ProjectHomePage() {
                 )}
               </section>
             )}
-            {/* 草稿、未指派與待重查的數字依 ADM-R16 對能讀任務者都顯示
-                （後端以 inspection_task.read 決定可見性，IP-R30）；
-                寫入入口與規劃頁連結由 canActOnPrimary 把關（ADM-R49）。 */}
+            {/* IP-R09：草稿僅供同專案工程師以上或 Admin 查看；其他
+                已派出任務數字仍依既有讀取權限顯示（IP-R30）。 */}
             <dl aria-label="專案關鍵數字" className="project-key-numbers">
               <div>
                 <dt className="muted-text">啟用成員</dt>
@@ -326,21 +328,19 @@ export default function ProjectHomePage() {
               </div>
               {summary.task_counts_visible !== false && (
                 <>
-                  <div>
-                    <dt className="muted-text">草稿任務</dt>
-                    <dd>
-                      {canViewProgress ? (
+                  {canViewDraftTasks && (
+                    <div>
+                      <dt className="muted-text">草稿任務</dt>
+                      <dd>
                         <Link to={`${base}/progress?status=DRAFT`}>
                           {summary.task_counts.DRAFT} 件
                         </Link>
-                      ) : (
-                        <>{summary.task_counts.DRAFT} 件</>
-                      )}
-                      <span className="project-key-number-detail muted-text">
-                        未指派 {summary.draft_tasks_missing_assignee} 件
-                      </span>
-                    </dd>
-                  </div>
+                        <span className="project-key-number-detail muted-text">
+                          未指派 {summary.draft_tasks_missing_assignee} 件
+                        </span>
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="muted-text">已派出未完成</dt>
                     <dd>

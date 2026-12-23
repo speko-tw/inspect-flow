@@ -401,7 +401,7 @@ function AdminPageContent() {
     password: string
     locationKey: string
     path: string
-    source: 'created' | 'reset'
+    source: 'created' | 'reset' | 'invitation'
     displayName?: string
   } | null>(null)
   const passwordRecipient =
@@ -471,13 +471,15 @@ function AdminPageContent() {
               ref={resultHeadingRef}
               tabIndex={-1}
             >
-              {temporaryPassword.source === 'created'
-                ? `已新增人員：${passwordRecipient}`
-                : `已重設${passwordRecipient}的臨時密碼`}
+              {temporaryPassword.source === 'reset'
+                ? `已重設${passwordRecipient}的臨時密碼`
+                : temporaryPassword.source === 'invitation'
+                  ? `已提供${passwordRecipient}的臨時密碼`
+                  : `已新增人員：${passwordRecipient}`}
             </h1>
             <p>帳號：{temporaryPassword.username}</p>
             <p>
-              {temporaryPassword.source === 'created'
+              {temporaryPassword.source !== 'reset'
                 ? '他第一次登入必須先改成自己的密碼。' +
                   '離開此頁後就看不到這組密碼。'
                 : '他舊的密碼和所有登入都已失效；' +

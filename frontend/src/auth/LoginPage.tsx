@@ -2,9 +2,8 @@
 // 失敗時顯示通用訊息，不透露是哪種原因（呼應後端 AUT-R06 的一
 // 致回應）；伺服器忙碌時另提示稍後再試。
 //
-// 求助入口（SUP-R13）：密碼欄下方固定有「需要協助？」；登入失敗時
-// 依狀態碼分流——401 是帳號面的問題，連到使用單位的聯絡窗口；503
-// 與網路錯誤等非 401 是系統面的問題，連到回報給開發商。
+// 求助入口（AUT-R29）：只提供忘記密碼與支援頁兩個連結；登入錯誤
+// 維持通用訊息，避免洩漏帳號狀態並避免重複求助說明。
 
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -25,9 +24,6 @@ const GENERIC_ERROR_MESSAGE = '帳號或密碼錯誤，請再試一次。'
 const BUSY_ERROR_MESSAGE = '伺服器暫時忙碌，請稍後再試。'
 const NETWORK_ERROR_MESSAGE = '無法連線到伺服器，請確認網路後再試。'
 
-/** 錯誤框內附的求助連結：帳號面問題找窗口，系統面問題回報開發商。 */
-type ErrorHelp = 'contact' | 'report'
-
 interface RedirectState {
   from?: unknown
   /** 重設密碼成功後帶回登入頁的提示。 */
@@ -43,18 +39,13 @@ export default function LoginPage() {
   const [errorField, setErrorField] = useState<
     'account' | 'password' | 'form' | null
   >(null)
-  const [errorHelp, setErrorHelp] = useState<ErrorHelp | null>(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
   // SUP-R13、AUT-R64：只看公開旗標；載入中、失敗或逾時都視為 off，
-  // 維持「請聯絡貴公司的系統管理員」，登入照常可用。
+  // 忘記密碼連到支援頁聯絡區，登入仍照常可用。
   const { state: profileState } = useDeploymentProfile()
   const resetEnabled =
     profileState.status === 'ready' &&
     profileState.profile.auth.password_reset_enabled
-  const deliveryNotice =
-    profileState.status === 'ready'
-      ? profileState.profile.auth.mail_delivery_notice
-      : null
   const arrivalNotice = (location.state as RedirectState | null)?.notice
   const accountInput = useRef<HTMLInputElement>(null)
   const passwordInput = useRef<HTMLInputElement>(null)
@@ -63,7 +54,6 @@ export default function LoginPage() {
     event.preventDefault()
     setError(null)
     setErrorField(null)
-    setErrorHelp(null)
 
     if (account.trim() === '') {
       setError('請輸入帳號名稱或 Email。')
@@ -96,10 +86,8 @@ export default function LoginPage() {
         setError(outage)
       } else if (status === 401) {
         setError(GENERIC_ERROR_MESSAGE)
-        setErrorHelp('contact')
       } else {
         setError(status === 503 ? BUSY_ERROR_MESSAGE : NETWORK_ERROR_MESSAGE)
-        setErrorHelp('report')
       }
       setErrorField('form')
       setErrorAttempt((attempt) => attempt + 1)
@@ -198,21 +186,19 @@ export default function LoginPage() {
           ) : null}
         </div>
         <div className="auth-help">
-          {resetEnabled ? (
-            <p>
-              <strong>忘記密碼？</strong>
-              <Link to={ROUTES.forgotPassword.path}>用 Email 重設密碼</Link>
-              。收不到信或無法登入，請聯絡貴公司的系統管理員。
-              {deliveryNotice ? ` ${deliveryNotice}。` : ''}
-            </p>
-          ) : (
-            <p>
-              <strong>忘記密碼或無法登入？</strong>
-              請聯絡貴公司的系統管理員。
-            </p>
-          )}
           <Link
-            className="btn btn-text"
+            className="auth-help__link"
+            to={
+              resetEnabled
+                ? ROUTES.forgotPassword.path
+                : { hash: '#contact', pathname: ROUTES.support.path }
+            }
+            state={{ from: ROUTES.login.path }}
+          >
+            忘記密碼？
+          </Link>
+          <Link
+            className="auth-help__link"
             state={{ from: ROUTES.login.path }}
             to={ROUTES.support.path}
           >
@@ -222,31 +208,6 @@ export default function LoginPage() {
         {errorField === 'form' && error !== null ? (
           <FormError focusRequest={errorAttempt} tabIndex={-1}>
             {error}
-            {errorHelp === 'contact' ? (
-              <span className="auth-error-help">
-                {'還是登入不了？可能是密碼不對、帳號被停用或暫時鎖定。' +
-                  '請聯絡貴公司的系統管理員，'}
-                <Link
-                  state={{ from: ROUTES.login.path }}
-                  to={{ hash: '#contact', pathname: ROUTES.support.path }}
-                >
-                  查看聯絡窗口
-                </Link>
-                。
-              </span>
-            ) : null}
-            {errorHelp === 'report' ? (
-              <span className="auth-error-help">
-                如果一直出現這個訊息（這不是帳號或密碼的問題），
-                <Link
-                  state={{ from: ROUTES.login.path }}
-                  to={{ hash: '#report', pathname: ROUTES.support.path }}
-                >
-                  回報給開發商
-                </Link>
-                。
-              </span>
-            ) : null}
           </FormError>
         ) : null}
         <FormSubmitButton className="btn-primary">登入</FormSubmitButton>

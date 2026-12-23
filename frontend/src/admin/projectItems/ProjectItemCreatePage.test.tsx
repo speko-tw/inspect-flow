@@ -677,7 +677,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     })
     renderPage(apiWith())
     fireEvent.click(await screen.findByRole('button', { name: '繼續編輯' }))
-    expect(screen.getByLabelText('照片至少 第 1 項')).toHaveValue(3)
+    expect(screen.getByLabelText('至少照片數 第 1 項')).toHaveValue(3)
     expect(screen.getByLabelText('項次名稱 新項次')).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: /新增查核項目（1 個項次）/ }),
@@ -978,7 +978,9 @@ describe('ProjectItemCreatePage 表格建立', () => {
     ).toEqual(['取消', '新增查核項目（0 個項次）'])
     // 已有自動暫存，不另設「暫時保存」；頁面上只剩一顆「新增…」主要鈕。
     expect(screen.queryByRole('button', { name: '暫時保存' })).toBeNull()
-    expect(screen.getAllByRole('button', { name: /^新增/ })).toHaveLength(1)
+    expect(
+      screen.getAllByRole('button', { name: /^新增查核項目/ }),
+    ).toHaveLength(1)
     expect(screen.getByRole('button', { name: /新增查核項目/ })).toHaveClass(
       'btn-primary',
     )

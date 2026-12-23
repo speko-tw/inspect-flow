@@ -49,8 +49,12 @@ const FILTERS: Array<{ id: ProgressFilter; label: string }> = [
   { id: 'reinspection', label: '待重查' },
 ]
 
-function currentFilter(search: string): ProgressFilter {
+function currentFilter(
+  search: string,
+  canViewDrafts: boolean,
+): ProgressFilter {
   const value = new URLSearchParams(search).get('status')
+  if (value === 'DRAFT') return canViewDrafts ? 'DRAFT' : 'all'
   return FILTERS.find(({ id }) => id === value)?.id ?? 'all'
 }
 
@@ -110,7 +114,9 @@ export default function ProgressPage({
 }) {
   const { projectId = '', taskId } = useParams()
   const location = useLocation()
-  const filter = currentFilter(location.search)
+  // IP-R09：DRAFT 只對同專案工程師以上與 Admin 可見。
+  const canViewDrafts = viewerPermissions.includes('inspection_task.dispatch')
+  const filter = currentFilter(location.search, canViewDrafts)
   if (taskId) {
     return (
       <ProgressDetail
@@ -126,6 +132,7 @@ export default function ProgressPage({
     <ProgressList
       projectId={projectId}
       filter={filter}
+      canViewDrafts={canViewDrafts}
       canViewPlanning={viewerPermissions.includes('inspection_plan.read')}
     />
   )
@@ -134,10 +141,12 @@ export default function ProgressPage({
 function ProgressList({
   projectId,
   filter,
+  canViewDrafts,
   canViewPlanning,
 }: {
   projectId: string
   filter: ProgressFilter
+  canViewDrafts: boolean
   canViewPlanning: boolean
 }) {
   const { user } = useCurrentUser()
@@ -282,7 +291,9 @@ function ProgressList({
       <SegmentedFilter
         label="任務狀態"
         value={filter}
-        options={FILTERS.map(({ id, label }) => ({
+        options={FILTERS.filter(
+          ({ id }) => id !== 'DRAFT' || canViewDrafts,
+        ).map(({ id, label }) => ({
           value: id,
           label,
           count: filterCount(summary, id) ?? undefined,
@@ -365,7 +376,9 @@ function ProgressList({
                   />
                 </span>
                 <span>計畫：{task.plan.name}</span>
-                {needsReinspection(task) && <span>待重查</span>}
+                {needsReinspection(task) && (
+                  <span className="badge">待重查</span>
+                )}
                 {task.plan.archived && <span>計畫已封存</span>}
               </Link>
             </li>

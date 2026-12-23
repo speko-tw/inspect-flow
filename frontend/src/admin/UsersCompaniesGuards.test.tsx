@@ -381,7 +381,7 @@ function renderUsers(
     onTemporaryPassword?: (
       username: string,
       password: string,
-      source?: 'created' | 'reset',
+      source?: 'created' | 'reset' | 'invitation',
     ) => void
   } = {},
 ) {

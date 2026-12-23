@@ -115,9 +115,9 @@
   },
   {
     "file": "admin/audit-log/AuditSnapshot.tsx",
-    "signature": "78885daa",
+    "signature": "59f8525f",
     "reason": "稽核紀錄快照：顯示歷史密碼事件，不是當次操作結果",
-    "excerpt": "<p role=\"status\"> {record(after).is_temporary === false ? '已變更密碼（不記錄密碼內容）' : '已重設臨時密碼（不記錄密碼內容）'} </p>"
+    "excerpt": "<p role=\"status\"> {record(after).is_temporary === false ? '已變更密碼（不記錄密碼內容）' : before == null && record(after).is_temporary === true ? '已設定臨時密碼（不記錄密碼內容）' : '已重設臨時密碼（不記錄密碼內容）'} </p>"
   },
   {
     "file": "admin/dashboard/DashboardPage.tsx",

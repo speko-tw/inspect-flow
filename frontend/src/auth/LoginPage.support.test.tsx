@@ -67,11 +67,23 @@ afterEach(() => {
 describe('SUP-AC11：求助列', () => {
   it('在密碼欄下方、登入鈕上方，連到 /support 並帶 from=/login', async () => {
     stubSupportBackend()
+    const firstView = renderLogin()
+    const help = screen.getByRole('link', { name: '忘記密碼？' })
+    expect(help).toHaveAttribute('href', '/support#contact')
+    expect(help).toHaveClass('auth-help__link')
+    expect(screen.getAllByRole('link')).toHaveLength(2)
+    expect(screen.queryByText(/請聯絡貴公司的系統管理員/)).toBeNull()
+    fireEvent.click(help)
+    const forgotProbe = await screen.findByTestId('support-probe')
+    expect(JSON.parse(forgotProbe.textContent!)).toEqual({
+      hash: '#contact',
+      state: { from: '/login' },
+    })
+    firstView.unmount()
     renderLogin()
-    const help = screen.getByText('忘記密碼或無法登入？', { exact: false })
-    expect(help.closest('p')).toHaveTextContent(
-      '忘記密碼或無法登入？請聯絡貴公司的系統管理員。',
-    )
+    const assistance = screen.getByRole('link', { name: '需要協助？' })
+    expect(assistance).toHaveAttribute('href', '/support')
+    expect(assistance).toHaveClass('auth-help__link')
     const password = screen.getByLabelText('密碼')
     const button = screen.getByRole('button', { name: '登入' })
     expect(
@@ -89,23 +101,15 @@ describe('SUP-AC11：求助列', () => {
     })
   })
 
-  it('401：通用訊息不變，錯誤框內有「查看聯絡窗口」連到 #contact', async () => {
+  it('401：只顯示 AUT-R06 通用訊息，不揭露狀態或重複求助說明', async () => {
     stubSupportBackend()
     stubLogin(401)
     renderLogin()
     submit()
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('帳號或密碼錯誤，請再試一次。')
-    expect(alert.textContent).toContain(
-      '還是登入不了？可能是密碼不對、帳號被停用或暫時鎖定。請聯絡貴公司的系統管理員，查看聯絡窗口。',
-    )
-    expect(alert.textContent).not.toMatch(/demo|回報給開發商/)
-    fireEvent.click(screen.getByRole('link', { name: '查看聯絡窗口' }))
-    const probe = await screen.findByTestId('support-probe')
-    expect(JSON.parse(probe.textContent!)).toEqual({
-      hash: '#contact',
-      state: { from: '/login' },
-    })
+    expect(alert.textContent).not.toMatch(/demo|聯絡窗口|暫時鎖定|帳號被停用/)
+    expect(alert.querySelector('a')).toBeNull()
   })
 
   it.each([
@@ -113,7 +117,7 @@ describe('SUP-AC11：求助列', () => {
     ['網路錯誤', 'network' as const, '無法連線到伺服器，請確認網路後再試。'],
     ['500', 500 as const, '無法連線到伺服器，請確認網路後再試。'],
   ])(
-    '%s：各自文案加「回報給開發商」連到 #report，沒有聯絡窗口連結',
+    '%s：各自保留簡短狀態訊息，不在錯誤框重複求助文字',
     async (_n, status, message) => {
       stubSupportBackend()
       stubLogin(status)
@@ -121,16 +125,7 @@ describe('SUP-AC11：求助列', () => {
       submit()
       const alert = await screen.findByRole('alert')
       expect(alert.textContent).toContain(message)
-      expect(alert.textContent).toContain(
-        '如果一直出現這個訊息（這不是帳號或密碼的問題），回報給開發商。',
-      )
-      expect(screen.queryByRole('link', { name: '查看聯絡窗口' })).toBeNull()
-      fireEvent.click(screen.getByRole('link', { name: '回報給開發商' }))
-      const probe = await screen.findByTestId('support-probe')
-      expect(JSON.parse(probe.textContent!)).toEqual({
-        hash: '#report',
-        state: { from: '/login' },
-      })
+      expect(alert.querySelector('a')).toBeNull()
     },
   )
 
@@ -144,21 +139,21 @@ describe('SUP-AC11：求助列', () => {
     expect(screen.queryByRole('link', { name: '回報給開發商' })).toBeNull()
   })
 
-  it('off：只說請聯絡系統管理員，沒有重設連結，也不預告之後會有', () => {
+  it('off：忘記密碼連到支援頁聯絡窗口，不預告之後會有', () => {
     stubSupportBackend()
     renderLogin()
-    expect(document.body.textContent).toContain('請聯絡貴公司的系統管理員')
-    expect(
-      screen.queryByRole('link', { name: '用 Email 重設密碼' }),
-    ).toBeNull()
+    expect(screen.getByRole('link', { name: '忘記密碼？' })).toHaveAttribute(
+      'href',
+      '/support#contact',
+    )
     expect(document.body.textContent).not.toMatch(/即將|之後會|敬請期待/)
   })
 
   it.each([
     ['on', null, null],
-    ['dry-run', '此環境不會寄出實際郵件', '此環境不會寄出實際郵件'],
+    ['dry-run', '此環境不會寄出實際郵件', null],
   ])(
-    '%s：公開旗標為真時出現重設入口，並保留聯絡管理員的退路',
+    '%s：公開旗標為真時忘記密碼連到重設頁',
     async (_mode, notice, expectedNotice) => {
       stubSupportBackend({
         profile: {
@@ -170,11 +165,11 @@ describe('SUP-AC11：求助列', () => {
         },
       })
       renderLogin()
-      const link = await screen.findByRole('link', {
-        name: '用 Email 重設密碼',
-      })
+      const link = await screen.findByRole('link', { name: '忘記密碼？' })
       expect(link).toHaveAttribute('href', '/forgot-password')
-      expect(document.body.textContent).toContain('請聯絡貴公司的系統管理員')
+      expect(document.body.textContent).not.toContain(
+        '請聯絡貴公司的系統管理員',
+      )
       if (expectedNotice) {
         expect(document.body.textContent).toContain(expectedNotice)
       } else {
@@ -185,7 +180,7 @@ describe('SUP-AC11：求助列', () => {
 })
 
 describe('SUP-AC12：登入頁不依賴新增 API', () => {
-  it('profile 失敗時登入照常、沒有錯誤訊息', async () => {
+  it('profile 失敗時忘記密碼連到聯絡窗口，登入照常、沒有錯誤訊息', async () => {
     stubSupportBackend({ profile: 'server-error' })
     const base = vi.mocked(globalThis.fetch)
     vi.stubGlobal(
@@ -198,6 +193,12 @@ describe('SUP-AC12：登入頁不依賴新增 API', () => {
     )
     renderLogin()
     expect(screen.queryByRole('alert')).toBeNull()
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: '忘記密碼？' })).toHaveAttribute(
+        'href',
+        '/support#contact',
+      ),
+    )
     submit('right')
     await waitFor(() =>
       expect(

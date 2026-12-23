@@ -113,7 +113,7 @@ function summary(): WorkflowSummary {
   }
 }
 
-function page(initial: string) {
+function page(initial: string, viewerPermissions = ['inspection_task.read']) {
   render(
     <MemoryRouter initialEntries={[initial]}>
       <header>
@@ -135,15 +135,11 @@ function page(initial: string) {
         />
         <Route
           path="/projects/:projectId/progress"
-          element={
-            <ProgressPage viewerPermissions={['inspection_task.read']} />
-          }
+          element={<ProgressPage viewerPermissions={viewerPermissions} />}
         />
         <Route
           path="/projects/:projectId/progress/tasks/:taskId"
-          element={
-            <ProgressPage viewerPermissions={['inspection_task.read']} />
-          }
+          element={<ProgressPage viewerPermissions={viewerPermissions} />}
         />
       </Routes>
     </MemoryRouter>,
@@ -242,13 +238,13 @@ it('uses the saved task name before the item summary', async () => {
   ).toBeVisible()
 })
 
-it('shows seven server filtered toggle buttons and a single keyboard reachable card', async () => {
+it('shows six available status filters and a single keyboard reachable card', async () => {
   page(`/projects/${projectId}/progress?status=reinspection`)
   const current = await screen.findByRole('button', { name: '待重查 1' })
   expect(current).toHaveAttribute('aria-pressed', 'true')
   // IP-R35／UDS-R34：與「我的任務」同一套切換按鈕，不再是帶底線的連結。
   const group = screen.getByRole('group', { name: '任務狀態' })
-  expect(group.querySelectorAll('button')).toHaveLength(7)
+  expect(group.querySelectorAll('button')).toHaveLength(6)
   expect(group.querySelectorAll('a')).toHaveLength(0)
   expect(within(group).getAllByRole('button', { pressed: true })).toHaveLength(
     1,
@@ -268,6 +264,34 @@ it('shows seven server filtered toggle buttons and a single keyboard reachable c
   expect(card).toHaveTextContent('未指派')
   expect(card).toHaveTextContent('待重查')
 })
+
+it.each([
+  ['project engineer', ['inspection_task.read', 'inspection_task.dispatch']],
+  ['Admin effective permissions', ['inspection_task.dispatch']],
+])('shows the draft filter to %s', async (_role, viewerPermissions) => {
+  page(`/projects/${projectId}/progress?status=DRAFT`, viewerPermissions)
+  const group = await screen.findByRole('group', { name: '任務狀態' })
+  expect(
+    within(group).getByRole('button', { name: '草稿 0' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(mocks.list).toHaveBeenCalledWith(projectId, 'DRAFT')
+})
+
+it.each([
+  ['read-only member', ['inspection_task.read']],
+  ['field inspector', ['inspection_task.read', 'inspection_task.inspect']],
+])(
+  'hides draft filter and normalizes a draft URL for a %s',
+  async (_role, viewerPermissions) => {
+    page(`/projects/${projectId}/progress?status=DRAFT`, viewerPermissions)
+    const group = await screen.findByRole('group', { name: '任務狀態' })
+    expect(within(group).queryByRole('button', { name: /草稿/ })).toBeNull()
+    expect(
+      within(group).getByRole('button', { name: '全部 1' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(mocks.list).toHaveBeenCalledWith(projectId, 'all')
+  },
+)
 
 it('treats an unknown URL filter as all without hiding the list', async () => {
   page(`/projects/${projectId}/progress?status=BOGUS`)

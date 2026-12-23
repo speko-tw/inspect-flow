@@ -92,7 +92,7 @@ export function PeoplePage(props: {
   onTemporaryPassword: (
     username: string,
     password: string,
-    source?: 'created' | 'reset',
+    source?: 'created' | 'reset' | 'invitation',
     displayName?: string,
   ) => void
 }) {
@@ -126,7 +126,7 @@ function PeopleRoute({
   onTemporaryPassword: (
     username: string,
     password: string,
-    source?: 'created' | 'reset',
+    source?: 'created' | 'reset' | 'invitation',
     displayName?: string,
   ) => void
 }) {
@@ -380,7 +380,7 @@ function PeopleRoute({
       ) : null}
       {createFormOpen && (
         <>
-          <Notice>
+          <Notice className="account-create-guidance" variant="info">
             新人尚未取得專案內容權限，需加入專案才能查看專案內容。郵件啟用時，完成新增後系統會寄邀請信給本人；郵件未啟用時，會顯示一次性臨時密碼。
           </Notice>
           <PeopleCreateForm

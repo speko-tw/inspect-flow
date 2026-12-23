@@ -50,7 +50,7 @@ const PASSWORD_MAX_LENGTH = 128
 
 const PASSWORD_RULE_TEXT =
   `新密碼長度為 ${PASSWORD_MIN_LENGTH}～${PASSWORD_MAX_LENGTH} 個字元，` +
-  '不限大小寫、數字或符號，也不能和目前密碼相同。'
+  '不限大小寫、數字或符號，請使用不同於目前密碼的密碼。'
 const MISMATCH_MESSAGE = '新密碼與確認密碼不一致。請重新輸入新密碼。'
 const CURRENT_PASSWORD_INCORRECT_MESSAGE =
   '目前密碼錯誤。請確認目前密碼後再試一次。'
@@ -247,7 +247,7 @@ export default function ChangePasswordPage() {
         !forced && !hasFeatureAccess
           ? undefined
           : forced
-            ? '你用的是系統管理員提供的臨時密碼，設定自己的密碼後才能繼續使用。'
+            ? undefined
             : '調整外觀、更新聯絡方式或變更密碼。'
       }
     >
@@ -310,7 +310,7 @@ export default function ChangePasswordPage() {
             title={forced ? '密碼資料' : '設定新密碼'}
             description={
               forced
-                ? '請輸入臨時密碼，再設定自己的新密碼。'
+                ? '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。'
                 : '請依序輸入目前與新密碼。'
             }
           >

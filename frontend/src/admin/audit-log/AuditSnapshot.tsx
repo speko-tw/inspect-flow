@@ -387,7 +387,9 @@ export function AuditChanges({
       <p role="status">
         {record(after).is_temporary === false
           ? '已變更密碼（不記錄密碼內容）'
-          : '已重設臨時密碼（不記錄密碼內容）'}
+          : before == null && record(after).is_temporary === true
+            ? '已設定臨時密碼（不記錄密碼內容）'
+            : '已重設臨時密碼（不記錄密碼內容）'}
       </p>
     )
   }

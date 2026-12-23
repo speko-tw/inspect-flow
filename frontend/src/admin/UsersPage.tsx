@@ -238,7 +238,7 @@ export default function UsersPage({
   onTemporaryPassword: (
     username: string,
     password: string,
-    source?: 'created' | 'reset',
+    source?: 'created' | 'reset' | 'invitation',
     displayName?: string,
   ) => void
   detailUserId?: string | null
@@ -1050,7 +1050,6 @@ export default function UsersPage({
                     <div className="person-detail-card__heading">
                       <div>
                         <h2 id="person-profile-heading">基本資料</h2>
-                        <p>{detail.is_active ? '啟用中' : '已停用'}</p>
                       </div>
                     </div>
                     <dl className="person-detail-facts">
@@ -1065,8 +1064,9 @@ export default function UsersPage({
                       <div>
                         <dt>狀態</dt>
                         <dd>
-                          {detail.is_active ? '啟用中' : '已停用'}
-                          {invitationBadge(detail)}
+                          {!detail.is_active
+                            ? '已停用'
+                            : (invitationBadge(detail) ?? '啟用中')}
                         </dd>
                       </div>
                       <div>
@@ -1104,7 +1104,7 @@ export default function UsersPage({
                           onTemporaryPassword(
                             detail.username,
                             result.temporary_password,
-                            'reset',
+                            'invitation',
                             detail.name_zh || detail.username,
                           )
                         })
@@ -1611,13 +1611,12 @@ export default function UsersPage({
                           <td data-label="狀態">
                             {user.deleted_at ? (
                               <Badge>已刪除</Badge>
+                            ) : !user.is_active ? (
+                              <StatusBadge status={activeStatus(false)} />
                             ) : (
-                              <>
-                                <StatusBadge
-                                  status={activeStatus(user.is_active)}
-                                />
-                                {invitationBadge(user)}
-                              </>
+                              (invitationBadge(user) ?? (
+                                <StatusBadge status={activeStatus(true)} />
+                              ))
                             )}
                           </td>
                           {canManagePeople(currentUser) && (

@@ -8,35 +8,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--space-2) var(--space-3);
-  margin: var(--space-3) 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-muted);
+  margin: 0;
   font-size: var(--font-size-small);
 }
 
-.auth-help p {
-  flex: 1 1 14rem;
-  min-width: 0;
-  margin: 0;
+.auth-help__link {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-height: var(--touch-target);
+  align-items: center;
+  color: var(--color-link);
+  font-weight: 400;
 }
 
-.auth-help strong {
-  display: block;
-}
-
-/* 卡片內的按鈕預設全寬；求助鈕較窄螢幕才全寬。 */
-.auth-card .auth-help .btn {
-  flex: none;
-  width: auto;
-}
-
-@media (max-width: 30rem) {
-  .auth-card .auth-help .btn {
-    width: 100%;
-  }
+.auth-help__link:first-child {
+  margin-inline-end: auto;
 }
 
 /* 錯誤框內的求助句：獨立一行，連結有足夠的點擊高度。 */

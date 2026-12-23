@@ -764,7 +764,9 @@ export default function AuditLogPage() {
             選擇專案後，無專案紀錄與尚未回填的歷史紀錄不會出現。
           </p>
         )}
-        <button type="submit">查詢</button>
+        <button className="audit-search" type="submit">
+          查詢
+        </button>
       </form>
       {view === 'all' && urlActorId && (
         <div className="audit-actor-heading">
@@ -853,7 +855,7 @@ export default function AuditLogPage() {
                         onClick={() => toggleExpanded(entry.id)}
                         type="button"
                       >
-                        查看改前與改後內容
+                        查看內容
                       </button>
                     </>
                   ),

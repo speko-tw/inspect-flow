@@ -204,7 +204,8 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent?.startsWith(GENERIC_ERROR_MESSAGE)).toBe(true)
-    expect(alert).toHaveTextContent('還是登入不了？')
+    expect(alert).not.toHaveTextContent('還是登入不了？')
+    expect(screen.getByRole('link', { name: '需要協助？' })).toBeVisible()
   })
 
   it('其他失敗原因（500）當成連不上伺服器，附回報連結', async () => {
@@ -223,7 +224,8 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent?.startsWith(NETWORK_ERROR_MESSAGE)).toBe(true)
-    expect(alert).toHaveTextContent('回報給開發商')
+    expect(alert).not.toHaveTextContent('回報給開發商')
+    expect(screen.getByRole('link', { name: '需要協助？' })).toBeVisible()
     expect(alert).toHaveClass('shared-form-error')
     await waitFor(() => expect(alert).toHaveFocus())
   })
@@ -249,7 +251,8 @@ describe('LoginPage 認證失敗與忙碌提示（AUT-AC29、#258）', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent?.startsWith(BUSY_ERROR_MESSAGE)).toBe(true)
-    expect(alert).toHaveTextContent('回報給開發商')
+    expect(alert).not.toHaveTextContent('回報給開發商')
+    expect(screen.getByRole('link', { name: '需要協助？' })).toBeVisible()
     expect(alert.textContent).not.toContain(GENERIC_ERROR_MESSAGE)
     expect(alert).toHaveClass('shared-form-error')
     await waitFor(() => expect(alert).toHaveFocus())

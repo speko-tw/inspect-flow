@@ -567,7 +567,7 @@ export function TemplateItemEditor({
                   <section className="tpl-point-section" aria-label="照片需求">
                     <h4>照片需求</h4>
                     <label htmlFor={`photos-${index}`}>
-                      照片至少幾張 <RequiredMark />
+                      至少照片數 <RequiredMark />
                     </label>
                     <input
                       aria-invalid={Boolean(
@@ -634,7 +634,7 @@ export function TemplateItemEditor({
               }}
               type="button"
             >
-              再填一個項次
+              新增項次
             </button>
           </section>
           <section className="tpl-card tpl-live-preview" aria-label="預覽">

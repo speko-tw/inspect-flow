@@ -92,6 +92,9 @@ describe('PeopleCreatedCompletion', () => {
       target: { value: project.id },
     })
     fireEvent.click(await screen.findByRole('radio', { name: '專案經理' }))
+    expect(
+      await screen.findByText('將以「專案經理」加入 DEMO-A：管理專案成員。'),
+    ).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '加入專案' }))
     expect(calls).toHaveLength(0)
     expect(await screen.findByText('請確認要指派專案經理角色。')).toBeVisible()
