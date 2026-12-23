@@ -1,3 +1,4 @@
+import { OverduePlans } from './OverduePlans'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { CurrentUser } from '../../auth/api'
@@ -375,6 +376,12 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                           onChanged={() => changed(p.project_id)}
                         />
                       )}
+                    {p.lifecycle_state === 'ACTIVE' && (
+                      <OverduePlans
+                        key={`${p.project_id}:${attempt}`}
+                        projectId={p.project_id}
+                      />
+                    )}
                     <ProjectLifecyclePanel
                       key={p.project_id}
                       projectId={p.project_id}
