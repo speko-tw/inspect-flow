@@ -234,7 +234,7 @@ def get_project_workflow_summary(
         permissions = frozenset(
             code
             for code in permissions
-            if code.endswith(".read")
+            if code.endswith((".read", ".read_history"))
             or (
                 project.lifecycle_state == "CLOSED"
                 and code.startswith("report.")

@@ -43,7 +43,12 @@ def guard_project_write(
         return
     params = request.path_params
     project_id = None
-    report = "reports" in request.url.path
+    # 使用已匹配路由的靜態段，不讓部署子路徑名稱改變寫入政策。
+    route_path = str(getattr(request.scope.get("route"), "path", ""))
+    report = any(
+        part == "reports" or part.startswith("reports:")
+        for part in route_path.split("/")
+    )
     try:
         if "project_id" in params:
             project_id = UUID(str(params["project_id"]))

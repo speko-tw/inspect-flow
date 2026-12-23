@@ -88,6 +88,17 @@ def test_project_writes_blocked_and_reads_preserved(perm_world, state):
     projects = client.get("/api/v1/me/projects").json()
     own = next(p for p in projects if p["id"] == str(world.project.id))
     assert own["lifecycle_state"] == state
+    summary = client.get(
+        f"/api/v1/projects/{world.project.id}/workflow-summary"
+    ).json()
+    assert "evidence.read_history" in summary["viewer_permission_codes"]
+    assert (
+        "inspection_result.read_history"
+        in (summary["viewer_permission_codes"])
+    )
+    assert (
+        "inspection_task.inspect" not in (summary["viewer_permission_codes"])
+    )
 
 
 def test_every_project_write_has_guard_and_inventory():
@@ -407,3 +418,23 @@ def test_archive_waits_for_running_report_generation(db_session):
         == 200
     )
     assert client.get(path).json()["archived_at"].endswith("Z")
+
+
+def test_report_named_deployment_prefix_does_not_allow_inspection_write(
+    perm_world,
+):
+    """部署在含 reports 的子路徑也不能繞過結案查核守門。"""
+    from fastapi.testclient import TestClient
+
+    world = perm_world
+    assert transition(world, "CLOSED", 0).status_code == 200
+    existing = world.client("manager")
+    with TestClient(
+        existing.app, root_path="/reports", base_url="https://testserver"
+    ) as client:
+        client.cookies.update(existing.cookies)
+        response = client.patch(
+            f"/api/v1/projects/{world.project.id}", json={"name": "不應更新"}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "project.closed"

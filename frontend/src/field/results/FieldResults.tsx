@@ -1900,7 +1900,12 @@ export default function FieldResults({
             {!projectReadonly &&
               !completed &&
               task.status === 'IN_PROGRESS' && (
-                <div className="field-result-photo-actions evidence-capture-pair">
+                <div
+                  className={[
+                    'field-result-photo-actions',
+                    'evidence-capture-pair',
+                  ].join(' ')}
+                >
                   <Button
                     variant="secondary"
                     disabled={!onCapture}
