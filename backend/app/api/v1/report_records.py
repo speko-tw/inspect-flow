@@ -641,6 +641,14 @@ def get_project_report(
                 "report.date",
             )
         }
+    # RPT-R24：草稿存在與否是草稿資訊，與清單同條件，只給可讀歷史者。
+    working_state = (
+        series_working_states(db, [report.series_id]).get(
+            str(report.series_id), {}
+        )
+        if history
+        else {}
+    )
     if report.status in {"ISSUED", "SUPERSEDED"}:
         from app.services.report_delivery import issued_detail
 
@@ -649,12 +657,7 @@ def get_project_report(
             report,
             snapshot,
             snapshot_report,
-            {
-                **_summary(report, None),
-                **series_working_states(db, [report.series_id]).get(
-                    str(report.series_id), {}
-                ),
-            },
+            {**_summary(report, None), **working_state},
             access,
         )
     selected_ids = {
@@ -691,9 +694,7 @@ def get_project_report(
     )
     return {
         **_summary(report, last_attempt, counts, stale),
-        **series_working_states(db, [report.series_id]).get(
-            str(report.series_id), {}
-        ),
+        **working_state,
         **review_metadata(db, report, snapshot, access),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),

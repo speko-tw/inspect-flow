@@ -1,5 +1,7 @@
 """#909：現行正式報告清單、不可變詳情與核發核對摘要。"""
 
+import pytest
+
 from app.models import ProjectMember
 from tests.api.test_report_generation import _make_client
 from tests.api.test_report_issuance import _issue
@@ -104,3 +106,50 @@ def test_nonconforming_warning_uses_frozen_selected_results(
     world["result"].severity = None
     db_session.commit()
     assert client.get(base).json()["review_counts"]["nonconforming"] == 1
+
+
+@pytest.mark.parametrize(
+    "role,can_history",
+    [
+        ("viewer", False),
+        ("inspector", True),
+        ("engineer", True),
+        ("manager", True),
+    ],
+)
+def test_detail_working_state_follows_history_permission(
+    pending, db_session, make_client, role, can_history
+):
+    """RPT-R24：草稿存在與否只給可讀歷史者，詳情與清單條件一致。"""
+    world, admin, client, base, report_id = pending
+    assert _issue(client, base).status_code == 200
+    revised = client.post(base + ":revise", json={"revision_note": "DEMO"})
+    assert revised.status_code == 201
+    draft_id = revised.json()["report_id"]
+    user = create_root_user_with_company(db_session, "WS" + role)
+    db_session.add(
+        ProjectMember(
+            project_id=world["project"].id,
+            user_id=user.id,
+            role=role,
+            created_by=admin.id,
+            updated_by=admin.id,
+        )
+    )
+    db_session.commit()
+    member = _make_client(make_client, db_session, user)
+    listing = base.rsplit("/", 1)[0]
+    detail = member.get(base)
+    assert detail.status_code == 200, detail.text
+    row = next(
+        item
+        for item in member.get(listing).json()["items"]
+        if item["id"] == str(report_id)
+    )
+    for source in (detail.json(), row):
+        assert source["has_working_revision"] is can_history
+        assert (source["current_revision_label"] == "A") is can_history
+    if not can_history:
+        # 回應任何位置都不得出現草稿的識別、字母或修訂說明。
+        assert draft_id not in detail.text
+        assert "DEMO" not in (detail.json()["revision_note"] or "")
