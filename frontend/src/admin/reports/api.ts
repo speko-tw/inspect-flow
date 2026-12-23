@@ -43,6 +43,8 @@ export interface ReportPreviewItem {
   ineligible_reason: string | null
   points: ReportPreviewPoint[]
   photos: ReportPreviewPhoto[]
+  /** RPT-R03：挑選畫面暫存逐項選擇，不會送進來源 API。 */
+  selected_content?: Record<string, boolean>
 }
 
 /** 報告預覽 API 支援的專案、日期、分區與計畫篩選條件。 */

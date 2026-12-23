@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 
 import { withBasePath } from '../../basePath'
 import { httpErrorMessage } from '../../http'
@@ -24,6 +24,7 @@ import {
   type ReportPreviewItem,
   type ReportPreviewPhoto,
 } from './api'
+import { getReport } from './api'
 import { EXCLUDED_PHOTO_REASON, isReportPhoto } from './generation'
 import './ReportPreviewPage.css'
 
@@ -31,25 +32,93 @@ const EMPTY_FILTERS: ReportPreviewFilters = {}
 
 type SelectableItem = ReportPreviewItem & { selected: boolean }
 
+function contentSelected(
+  item: SelectableItem,
+  type: string,
+  id: string,
+): boolean {
+  return item.selected_content?.[`${type}:${id}`] ?? true
+}
+
+function selectedPoints(item: SelectableItem) {
+  return item.points.filter((point) =>
+    contentSelected(item, 'inspection_point', point.id),
+  )
+}
+
+function selectedPhotos(item: SelectableItem) {
+  return item.photos.filter(
+    (photo) =>
+      isReportPhoto(item, photo) &&
+      contentSelected(item, 'evidence', photo.id) &&
+      (photo.overview ||
+        photo.point_ids.some((id) =>
+          contentSelected(item, 'inspection_point', id),
+        )),
+  )
+}
+
+function contentCounts(
+  item: SelectableItem,
+  excludedCaptionIds: ReadonlySet<string>,
+) {
+  const states = item.points.map((point) =>
+    contentSelected(item, 'inspection_point', point.id),
+  )
+  for (const point of item.points) {
+    if (!point.result_id) continue
+    states.push(
+      contentSelected(item, 'inspection_point', point.id) &&
+        contentSelected(item, 'result', point.result_id) &&
+        point.measurement_ids.every((id) =>
+          contentSelected(item, 'measurement', id),
+        ),
+    )
+  }
+  for (const photo of item.photos.filter((entry) =>
+    isReportPhoto(item, entry),
+  )) {
+    const selected =
+      contentSelected(item, 'evidence', photo.id) &&
+      (photo.overview ||
+        photo.point_ids.some((id) =>
+          contentSelected(item, 'inspection_point', id),
+        ))
+    states.push(selected)
+    if (photo.caption)
+      states.push(selected && !excludedCaptionIds.has(photo.id))
+  }
+  return { selected: states.filter(Boolean).length, total: states.length }
+}
+
 /**
  * 依 RPT-R22 計算目前暫存選項摘要，照片以 Evidence ID 去重，
  * 且只計會放進報告的照片（沒連到項次的非總覽照片不會放進去）。
  */
 function summarize(items: SelectableItem[]) {
-  const selected = items.filter((item) => item.selected)
+  const selected = items.filter(
+    (item) => item.selected && selectedPoints(item).length > 0,
+  )
   const photoIds = new Set(
-    selected.flatMap((item) =>
-      item.photos
-        .filter((photo) => isReportPhoto(item, photo))
-        .map((photo) => photo.id),
-    ),
+    selected.flatMap((item) => selectedPhotos(item).map((photo) => photo.id)),
   )
   return {
     items: selected.length,
-    points: selected.reduce((sum, item) => sum + item.points.length, 0),
+    points: selected.reduce(
+      (sum, item) => sum + selectedPoints(item).length,
+      0,
+    ),
     judgments: selected.reduce(
       (sum, item) =>
-        sum + item.points.filter((point) => point.judgment !== null).length,
+        sum +
+        selectedPoints(item).filter(
+          (point) =>
+            point.judgment !== null &&
+            contentSelected(item, 'result', point.result_id ?? '') &&
+            point.measurement_ids.every((id) =>
+              contentSelected(item, 'measurement', id),
+            ),
+        ).length,
       0,
     ),
     photos: photoIds.size,
@@ -81,6 +150,7 @@ export function ReportSourcePicker({
   initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
+  const [searchParams] = useSearchParams()
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [items, setItems] = useState<SelectableItem[]>([])
@@ -102,10 +172,17 @@ export function ReportSourcePicker({
       [...initialExcludedCaptionIds].sort(),
     ]),
   )
+  const [baselineContent, setBaselineContent] = useState<string | null>(null)
   const [selectionNotice, setSelectionNotice] = useState('')
   const [selectionAttempt, setSelectionAttempt] = useState(0)
   const [levelNotice, setLevelNotice] = useState('')
   const [levelAttempt, setAttempt] = useState(0)
+  const [excludedNonconformingIds, setExcludedNonconformingIds] = useState<
+    Set<string>
+  >(() => new Set())
+  const [emptyPointItems, setEmptyPointItems] = useState<Set<string>>(
+    () => new Set(),
+  )
 
   // 同文的新操作仍需依 UDS-R18 揭露。
   function showLevelNotice(message: string) {
@@ -122,6 +199,7 @@ export function ReportSourcePicker({
   const focusSourceError = useRef(false)
   const initialIds = useRef(initialSelections)
   const initialExcluded = useRef(initialExcludedCaptionIds)
+  const reportId = searchParams.get('report')
 
   useEffect(() => {
     if (!dateError) return
@@ -135,7 +213,7 @@ export function ReportSourcePicker({
     const controller = new AbortController()
     let active = true
     getReportPreviewSources(projectId, filters, controller.signal)
-      .then((result) => {
+      .then(async (result) => {
         if (!active) return
         setSourceError(null)
         setLoaded(true)
@@ -146,13 +224,65 @@ export function ReportSourcePicker({
             )
             .map((item) => item.title),
         )
+        const report = reportId ? await getReport(projectId, reportId) : null
         setItems(
           result.items.map((item) => ({
             ...item,
             selected: item.eligible && initialIds.current.includes(item.id),
+            selected_content: report
+              ? Object.fromEntries(
+                  report.selections
+                    .filter(
+                      (selection) =>
+                        item.points.some(
+                          (point) =>
+                            point.id === selection.source_record_id ||
+                            point.result_id === selection.source_record_id ||
+                            point.measurement_ids.includes(
+                              selection.source_record_id,
+                            ),
+                        ) ||
+                        item.photos.some(
+                          (photo) => photo.id === selection.source_record_id,
+                        ),
+                    )
+                    .map((selection) => [
+                      `${selection.selection_type}:${selection.source_record_id}`,
+                      selection.selected,
+                    ]),
+                )
+              : undefined,
           })),
         )
-        setExcludedCaptionIds(new Set(initialExcluded.current))
+        if (report) {
+          setBaselineContent(
+            JSON.stringify(
+              report.selections
+                .filter(
+                  (selection) =>
+                    selection.selection_type !== 'inspection_item',
+                )
+                .map((selection) => [
+                  selection.selection_type,
+                  selection.source_record_id,
+                  selection.selected,
+                ])
+                .sort(),
+            ),
+          )
+        }
+        setExcludedCaptionIds(
+          new Set([
+            ...initialExcluded.current,
+            ...(report?.selections
+              .filter(
+                (selection) =>
+                  selection.selection_type === 'evidence_caption' &&
+                  !selection.selected,
+              )
+              .map((selection) => selection.source_record_id) ?? []),
+          ]),
+        )
         initialIds.current = []
         initialExcluded.current = []
         if (Object.values(filters).every((value) => !value)) {
@@ -176,7 +306,7 @@ export function ReportSourcePicker({
       active = false
       controller.abort()
     }
-  }, [filters, projectId, requestVersion])
+  }, [filters, projectId, requestVersion, reportId])
 
   useEffect(() => {
     if (!sourceError?.focus) return
@@ -188,21 +318,33 @@ export function ReportSourcePicker({
     () =>
       new Set(
         items
-          .filter((item) => item.selected)
+          .filter((item) => item.selected && selectedPoints(item).length > 0)
           .map((item) => item.inspection_level),
       ),
     [items],
   )
   const totals = summarize(items)
   const dirty =
-    loaded &&
-    JSON.stringify([
-      items
-        .filter((item) => item.selected)
-        .map((item) => item.id)
-        .sort(),
-      [...excludedCaptionIds].sort(),
-    ]) !== baseline
+    (loaded &&
+      JSON.stringify([
+        items
+          .filter((item) => item.selected)
+          .map((item) => item.id)
+          .sort(),
+        [...excludedCaptionIds].sort(),
+      ]) !== baseline) ||
+    (baselineContent !== null &&
+      JSON.stringify(
+        items
+          .flatMap((item) =>
+            Object.entries(item.selected_content ?? {}).map(([key, value]) => [
+              key.slice(0, key.indexOf(':')),
+              key.slice(key.indexOf(':') + 1),
+              value,
+            ]),
+          )
+          .sort(),
+      ) !== baselineContent)
   const leave = useUnsavedNavigationGuard(
     dirty,
     '挑選的項目還沒有存進報告。確定要離開嗎？',
@@ -264,10 +406,89 @@ export function ReportSourcePicker({
       return
     }
     showLevelNotice('')
+    if (checked && target) {
+      const photoIds = new Set(target.photos.map((photo) => photo.id))
+      const pointIds = new Set(target.points.map((point) => point.id))
+      setExcludedCaptionIds(
+        (current) => new Set([...current].filter((id) => !photoIds.has(id))),
+      )
+      setExcludedNonconformingIds(
+        (current) => new Set([...current].filter((id) => !pointIds.has(id))),
+      )
+      setEmptyPointItems((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+    }
     setItems((current) =>
       current.map((item) =>
-        item.id === id ? { ...item, selected: checked } : item,
+        item.id === id
+          ? {
+              ...item,
+              selected: checked,
+              selected_content: checked ? {} : item.selected_content,
+            }
+          : item,
       ),
+    )
+  }
+
+  function toggleContent(
+    itemId: string,
+    type: string,
+    id: string,
+    checked: boolean,
+  ) {
+    if (type === 'inspection_point') {
+      const point = items
+        .find((item) => item.points.some((entry) => entry.id === id))
+        ?.points.find((entry) => entry.id === id)
+      if (point?.judgment === 'FAIL') {
+        setExcludedNonconformingIds((current) => {
+          const next = new Set(current)
+          if (checked) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }
+    }
+    if (type === 'evidence') {
+      setExcludedCaptionIds((current) => {
+        const next = new Set(current)
+        if (!checked) next.add(id)
+        return next
+      })
+    }
+    setItems((current) =>
+      current.map((item) => {
+        if (item.id !== itemId) return item
+        const selected_content = {
+          ...item.selected_content,
+          [`${type}:${id}`]: checked,
+        }
+        if (type === 'inspection_point' && !checked) {
+          const point = item.points.find((entry) => entry.id === id)
+          if (point?.result_id) {
+            selected_content[`result:${point.result_id}`] = false
+            for (const measurementId of point.measurement_ids) {
+              selected_content[`measurement:${measurementId}`] = false
+            }
+          }
+        }
+        const hasPoint = item.points.some(
+          (point) => selected_content[`inspection_point:${point.id}`] ?? true,
+        )
+        if (type === 'inspection_point') {
+          setEmptyPointItems((current) => {
+            const next = new Set(current)
+            if (hasPoint) next.delete(item.id)
+            else next.add(item.id)
+            return next
+          })
+        }
+        return { ...item, selected: hasPoint, selected_content }
+      }),
     )
   }
 
@@ -290,9 +511,30 @@ export function ReportSourcePicker({
     }
     const next = !allSelected
     showLevelNotice('')
+    if (next) {
+      const photoIds = new Set(
+        eligibleItems.flatMap((item) => item.photos.map((photo) => photo.id)),
+      )
+      const pointIds = new Set(
+        eligibleItems.flatMap((item) => item.points.map((point) => point.id)),
+      )
+      setExcludedCaptionIds(
+        (current) => new Set([...current].filter((id) => !photoIds.has(id))),
+      )
+      setExcludedNonconformingIds(
+        (current) => new Set([...current].filter((id) => !pointIds.has(id))),
+      )
+      setEmptyPointItems((current) => {
+        const nextItems = new Set(current)
+        for (const item of eligibleItems) nextItems.delete(item.id)
+        return nextItems
+      })
+    }
     setItems((current) =>
       current.map((item) =>
-        item.eligible ? { ...item, selected: next } : item,
+        item.eligible
+          ? { ...item, selected: next, selected_content: next ? {} : {} }
+          : item,
       ),
     )
   }
@@ -510,6 +752,8 @@ export function ReportSourcePicker({
                 <ReportItem
                   expanded={expanded.includes(item.id)}
                   item={item}
+                  emptyPointSelection={emptyPointItems.has(item.id)}
+                  excludedNonconformingIds={excludedNonconformingIds}
                   excludedCaptionIds={excludedCaptionIds}
                   key={item.id}
                   onPhoto={(selectedPhoto, trigger) => {
@@ -525,6 +769,9 @@ export function ReportSourcePicker({
                   }
                   onSelect={(checked) => toggleItem(item.id, checked)}
                   onCaptionChange={toggleCaption}
+                  onContentChange={(type, id, checked) =>
+                    toggleContent(item.id, type, id, checked)
+                  }
                 />
               ))}
           </ul>
@@ -547,7 +794,9 @@ export function ReportSourcePicker({
           disabled={!canGenerate || totals.items === 0 || generating}
           onClick={() =>
             void onContinue(
-              items.filter((item) => item.selected),
+              items.filter(
+                (item) => item.selected && selectedPoints(item).length > 0,
+              ),
               excludedCaptionIds,
             ).then((proceed) => {
               if (proceed) leave.allowNavigation(proceed)
@@ -590,22 +839,35 @@ function SummaryValue({ label, value }: { label: string; value: number }) {
 }
 
 function ReportItem({
+  emptyPointSelection,
+  excludedNonconformingIds,
   expanded,
   excludedCaptionIds,
   item,
   onPhoto,
   onSelect,
   onCaptionChange,
+  onContentChange,
   onToggle,
 }: {
+  emptyPointSelection: boolean
+  excludedNonconformingIds: ReadonlySet<string>
   expanded: boolean
   excludedCaptionIds: ReadonlySet<string>
   item: SelectableItem
   onPhoto: (photo: ReportPreviewPhoto, trigger: HTMLButtonElement) => void
   onSelect: (checked: boolean) => void
   onCaptionChange: (photoId: string, checked: boolean) => void
+  onContentChange: (type: string, id: string, checked: boolean) => void
   onToggle: () => void
 }) {
+  const itemCheckbox = useRef<HTMLInputElement>(null)
+  const pickedPoints = selectedPoints(item)
+  const counts = contentCounts(item, excludedCaptionIds)
+  const partial = item.selected && counts.selected < counts.total
+  useEffect(() => {
+    if (itemCheckbox.current) itemCheckbox.current.indeterminate = partial
+  }, [partial])
   const excludedCount = item.photos.filter(
     (photo) => !isReportPhoto(item, photo),
   ).length
@@ -613,9 +875,11 @@ function ReportItem({
     <li className="report-preview-item">
       <label className="report-preview-item-main">
         <input
-          checked={item.selected}
+          aria-checked={partial ? 'mixed' : item.selected}
+          checked={item.selected && pickedPoints.length > 0}
           disabled={!item.eligible}
           onChange={(event) => onSelect(event.target.checked)}
+          ref={itemCheckbox}
           type="checkbox"
         />
         <span>
@@ -624,6 +888,12 @@ function ReportItem({
             {item.task_name}｜{item.plan_name}｜
             {item.zone_name ?? '未設定分區'}
           </small>
+          {partial && (
+            <small aria-live="polite">
+              已選 {counts.selected} / {counts.total}{' '}
+              項次內容、判定量測、照片與註記
+            </small>
+          )}
         </span>
         {!item.eligible && (
           <em>
@@ -640,6 +910,11 @@ function ReportItem({
             : '此項目尚未完成，完成查核後即可選取。'}
         </p>
       )}
+      {emptyPointSelection && (
+        <p className="report-preview-point-note" role="status">
+          這個項目沒有勾選任何項次，因此不會放進報告。
+        </p>
+      )}
       <button aria-expanded={expanded} onClick={onToggle} type="button">
         {expanded
           ? '收合項次與照片'
@@ -650,8 +925,65 @@ function ReportItem({
           <ol>
             {item.points.map((point) => (
               <li key={point.id} value={point.sequence}>
-                <strong>{point.title}</strong>
+                <label className="report-preview-child-choice">
+                  <input
+                    aria-label={`收錄${item.title}第 ${point.sequence} 項次`}
+                    checked={contentSelected(
+                      item,
+                      'inspection_point',
+                      point.id,
+                    )}
+                    disabled={!item.eligible}
+                    onChange={(event) =>
+                      onContentChange(
+                        'inspection_point',
+                        point.id,
+                        event.target.checked,
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  <strong>{point.title}</strong>
+                </label>
                 <p>{point.instruction}</p>
+                {excludedNonconformingIds.has(point.id) && (
+                  <p className="report-preview-point-note" role="note">
+                    已從本報告排除此不符合項次；查核判定仍保留在原紀錄中。
+                  </p>
+                )}
+                {point.result_id && (
+                  <label className="report-preview-child-choice">
+                    <input
+                      aria-label={`收錄${item.title}第 ${point.sequence} 項次的判定與實測值`}
+                      checked={
+                        contentSelected(item, 'result', point.result_id) &&
+                        point.measurement_ids.every((id) =>
+                          contentSelected(item, 'measurement', id),
+                        )
+                      }
+                      disabled={
+                        !item.eligible ||
+                        !contentSelected(item, 'inspection_point', point.id)
+                      }
+                      onChange={(event) => {
+                        onContentChange(
+                          'result',
+                          point.result_id!,
+                          event.target.checked,
+                        )
+                        for (const measurementId of point.measurement_ids) {
+                          onContentChange(
+                            'measurement',
+                            measurementId,
+                            event.target.checked,
+                          )
+                        }
+                      }}
+                      type="checkbox"
+                    />
+                    收錄判定與實測值
+                  </label>
+                )}
                 <span>
                   判定：
                   {point.judgment ? (
@@ -680,11 +1012,40 @@ function ReportItem({
                   <figcaption>
                     {entry.overview
                       ? '總覽照片'
-                      : pointLabels(entry.point_ids, item.points)}
+                      : pointLabels(
+                          entry.point_ids.filter((id) =>
+                            contentSelected(item, 'inspection_point', id),
+                          ),
+                          item.points,
+                        )}
                     {!isReportPhoto(item, entry) && (
                       <small className="report-preview-photo-excluded">
                         {EXCLUDED_PHOTO_REASON}
                       </small>
+                    )}
+                    {isReportPhoto(item, entry) && (
+                      <label className="report-preview-child-choice">
+                        <input
+                          aria-label={`收錄${item.title}第 ${photoIndex + 1} 張照片`}
+                          checked={contentSelected(item, 'evidence', entry.id)}
+                          disabled={
+                            !item.eligible ||
+                            (!entry.overview &&
+                              !entry.point_ids.some((id) =>
+                                contentSelected(item, 'inspection_point', id),
+                              ))
+                          }
+                          onChange={(event) =>
+                            onContentChange(
+                              'evidence',
+                              entry.id,
+                              event.target.checked,
+                            )
+                          }
+                          type="checkbox"
+                        />
+                        收錄照片
+                      </label>
                     )}
                     {isReportPhoto(item, entry) && entry.caption && (
                       <>

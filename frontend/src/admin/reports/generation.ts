@@ -48,23 +48,59 @@ export function buildSelections(
     selection_type: ReportSelectionEntry['selection_type'],
     source_record_id: string,
   ) => entries.push({ selection_type, source_record_id, selected: true })
+  const selected = (item: ReportPreviewItem, type: string, id: string) =>
+    item.selected_content?.[`${type}:${id}`] ?? true
   for (const item of items) {
     add('inspection_item', item.id)
     for (const point of item.points) {
-      add('inspection_point', point.id)
+      const pointSelected = selected(item, 'inspection_point', point.id)
+      entries.push({
+        selection_type: 'inspection_point',
+        source_record_id: point.id,
+        selected: pointSelected,
+      })
       if (point.result_id) {
-        add('result', point.result_id)
+        const resultSelected =
+          pointSelected && selected(item, 'result', point.result_id)
+        entries.push({
+          selection_type: 'result',
+          source_record_id: point.result_id,
+          selected: resultSelected,
+        })
         for (const measurementId of point.measurement_ids) {
-          add('measurement', measurementId)
+          entries.push({
+            selection_type: 'measurement',
+            source_record_id: measurementId,
+            selected:
+              resultSelected && selected(item, 'measurement', measurementId),
+          })
         }
       }
     }
     for (const photo of item.photos) {
       if (isReportPhoto(item, photo)) {
-        add('evidence', photo.id)
-        // RPT-R03：註記預設收錄，明確排除時仍保留照片本身。
-        if (!excludedCaptionIds.has(photo.id)) {
-          add('evidence_caption', photo.id)
+        const linkedPoints = item.points.filter((point) =>
+          photo.point_ids.includes(point.id),
+        )
+        const linkedPointSelected =
+          photo.overview ||
+          linkedPoints.some((point) =>
+            selected(item, 'inspection_point', point.id),
+          )
+        const evidenceSelected =
+          linkedPointSelected && selected(item, 'evidence', photo.id)
+        entries.push({
+          selection_type: 'evidence',
+          source_record_id: photo.id,
+          selected: evidenceSelected,
+        })
+        // RPT-R03：明列 false，讓照片也被排除時仍能恢復註記選擇。
+        if (photo.caption) {
+          entries.push({
+            selection_type: 'evidence_caption',
+            source_record_id: photo.id,
+            selected: evidenceSelected && !excludedCaptionIds.has(photo.id),
+          })
         }
       }
     }

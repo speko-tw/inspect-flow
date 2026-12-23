@@ -17,8 +17,13 @@ const item = {
     { id: 'p2', sequence: 2, result_id: null, measurement_ids: [] },
   ],
   photos: [
-    { id: 'overview', overview: true, point_ids: [] },
-    { id: 'linked', overview: false, point_ids: ['p2'] },
+    { id: 'overview', overview: true, point_ids: [], caption: '總覽註記' },
+    {
+      id: 'linked',
+      overview: false,
+      point_ids: ['p2'],
+      caption: '項次照片註記',
+    },
     // 沒連到項次的非總覽照片：後端會整批 422，所以不能送。
     { id: 'unlinked', overview: false, point_ids: [] },
     { id: 'stray', overview: false, point_ids: ['other-item-point'] },
@@ -54,18 +59,114 @@ describe('buildSelections', () => {
       source_record_id: 'linked',
       selected: true,
     })
-    expect(entries).not.toContainEqual(
-      expect.objectContaining({
-        selection_type: 'evidence_caption',
-        source_record_id: 'linked',
-      }),
-    )
+    expect(entries).toContainEqual({
+      selection_type: 'evidence_caption',
+      source_record_id: 'linked',
+      selected: false,
+    })
     expect(entries).not.toContainEqual(
       expect.objectContaining({
         selection_type: 'evidence_caption',
         source_record_id: 'unlinked',
       }),
     )
+  })
+
+  it('preserves independent point, result, photo and caption exclusions', () => {
+    const partiallySelected = {
+      ...item,
+      selected_content: {
+        'inspection_point:p2': false,
+        'result:r1': false,
+        'measurement:m1': false,
+        'measurement:m2': false,
+        'evidence:overview': false,
+      },
+    }
+    const entries = buildSelections([partiallySelected])
+    const selected = new Map(
+      entries.map((entry) => [
+        `${entry.selection_type}:${entry.source_record_id}`,
+        entry.selected,
+      ]),
+    )
+    expect(selected.get('inspection_point:p2')).toBe(false)
+    expect(selected.get('result:r1')).toBe(false)
+    expect(selected.get('measurement:m1')).toBe(false)
+    expect(selected.get('evidence:overview')).toBe(false)
+    expect(selected.get('evidence:linked')).toBe(false)
+    expect(selected.get('inspection_item:item-1')).toBe(true)
+  })
+
+  it('does not restore an empty stored photo selection to defaults', () => {
+    const entries = buildSelections([
+      {
+        ...item,
+        selected_content: {
+          'evidence:overview': false,
+          'evidence:linked': false,
+        },
+      },
+    ])
+    expect(
+      entries.filter((entry) => entry.selection_type === 'evidence'),
+    ).toEqual([
+      {
+        selection_type: 'evidence',
+        source_record_id: 'overview',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence',
+        source_record_id: 'linked',
+        selected: false,
+      },
+    ])
+    expect(
+      entries.some(
+        (entry) => entry.selection_type === 'result' && entry.selected,
+      ),
+    ).toBe(true)
+    expect(
+      entries.filter((entry) => entry.selection_type === 'evidence_caption'),
+    ).toEqual([
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'overview',
+        selected: false,
+      },
+      {
+        selection_type: 'evidence_caption',
+        source_record_id: 'linked',
+        selected: false,
+      },
+    ])
+  })
+
+  it('preserves a fully excluded result group while keeping selected photos', () => {
+    const entries = buildSelections([
+      {
+        ...item,
+        selected_content: {
+          'result:r1': false,
+          'measurement:m1': false,
+          'measurement:m2': false,
+        },
+      },
+    ])
+    expect(entries).toContainEqual({
+      selection_type: 'result',
+      source_record_id: 'r1',
+      selected: false,
+    })
+    expect(entries).toContainEqual({
+      selection_type: 'measurement',
+      source_record_id: 'm1',
+      selected: false,
+    })
+    expect(
+      entries.find((entry) => entry.source_record_id === 'overview')?.selected,
+    ).toBe(true)
   })
 })
 

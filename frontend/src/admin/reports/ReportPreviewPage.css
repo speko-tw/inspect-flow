@@ -137,6 +137,25 @@
 .report-preview-details li p {
   margin-block: var(--space-1);
 }
+.report-preview-child-choice {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  cursor: pointer;
+}
+.report-preview-child-choice input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
+.report-preview-point-note {
+  margin: var(--space-1) 0;
+  border-inline-start: 3px solid var(--color-warning);
+  padding-inline-start: var(--space-2);
+  color: var(--color-text-secondary);
+}
 .report-preview-photos {
   display: flex;
   flex-wrap: wrap;

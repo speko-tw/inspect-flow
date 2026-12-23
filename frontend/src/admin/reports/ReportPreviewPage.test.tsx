@@ -12,10 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HttpError, SERVER_ERROR_MESSAGE } from '../../http'
 import { ReportSourcePicker as ReportPreviewPage } from './ReportPreviewPage'
-import { getReportPreviewSources, type ReportPreviewItem } from './api'
+import {
+  getReport,
+  getReportPreviewSources,
+  type ReportPreviewItem,
+} from './api'
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
+  getReport: vi.fn(),
   getReportPreviewSources: vi.fn(),
 }))
 
@@ -125,6 +130,7 @@ describe('ReportPreviewPage', () => {
     onContinue.mockReset()
     onContinue.mockResolvedValue(proceed)
     vi.mocked(getReportPreviewSources).mockReset()
+    vi.mocked(getReport).mockReset()
     vi.mocked(getReportPreviewSources).mockResolvedValue({
       items: initialItems,
     })
@@ -147,9 +153,11 @@ describe('ReportPreviewPage', () => {
     fireEvent.click(
       within(itemRow('4')).getByRole('button', { name: /展開項次與照片/ }),
     )
-    const firstPoint = within(itemRow('1')).getByText('鋼筋位置', {
-      selector: 'strong',
-    }).parentElement
+    const firstPoint = within(itemRow('1'))
+      .getByText('鋼筋位置', {
+        selector: 'strong',
+      })
+      .closest('li')
     expect(firstPoint).toHaveAttribute('value', '1')
     expect(firstPoint).not.toHaveTextContent(/^1\. /)
     expect(within(itemRow('1')).getByText('✓ 符合')).toBeVisible()
@@ -755,6 +763,380 @@ describe('ReportSourcePicker report resume', () => {
     expect(
       screen.getByText(/查核項目 3已待重查，已從本報告移除/),
     ).toBeVisible()
+  })
+
+  it('marks partial point choices mixed and updates the live summary', async () => {
+    const item = source('1')
+    item.points.push({
+      ...item.points[0],
+      id: 'point-1b',
+      sequence: 2,
+      result_id: 'result-1b',
+      measurement_ids: [],
+    })
+    item.photos[0].point_ids.push('point-1b')
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    const picker = render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/project-1/reports'] },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /第 2 項次$/ }))
+    const parent = within(itemRow('1')).getAllByRole('checkbox')[0]
+    expect(parent).toHaveAttribute('aria-checked', 'mixed')
+    expect(parent).toBeChecked()
+    expect(
+      within(screen.getByLabelText('目前選取摘要')).getByText('項次', {
+        selector: 'dt',
+      }).nextElementSibling,
+    ).toHaveTextContent('1')
+    fireEvent.click(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    )
+    await waitFor(() => expect(onContinue).toHaveBeenCalled())
+    expect(onContinue.mock.calls[0][0][0].selected_content).toMatchObject({
+      'inspection_point:point-1b': false,
+    })
+    picker.unmount()
+  })
+
+  it('shows a local note when a nonconforming point is excluded', async () => {
+    const item = source('1')
+    item.points[0].judgment = 'FAIL'
+    vi.mocked(getReportPreviewSources).mockResolvedValue({ items: [item] })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/project-1/reports'] },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /第 1 項次$/ }))
+    expect(
+      screen.getByText(
+        '已從本報告排除此不符合項次；查核判定仍保留在原紀錄中。',
+      ),
+    ).toBeVisible()
+    expect(
+      screen.getByText('這個項目沒有勾選任何項次，因此不會放進報告。'),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: '下一步：填寫報告資料' }),
+    ).toBeDisabled()
+  })
+
+  it('restores fine-grained choices from the report URL without Workspace props', async () => {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [source('1')],
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      selections: [
+        {
+          selection_type: 'inspection_item',
+          source_record_id: '1',
+          selected: true,
+        },
+        {
+          selection_type: 'inspection_point',
+          source_record_id: 'point-1',
+          selected: false,
+        },
+        {
+          selection_type: 'result',
+          source_record_id: 'result-1',
+          selected: false,
+        },
+        {
+          selection_type: 'measurement',
+          source_record_id: 'measurement-1',
+          selected: false,
+        },
+        {
+          selection_type: 'evidence',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+        {
+          selection_type: 'evidence_caption',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+      ],
+    } as never)
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          {
+            initialEntries: [
+              '/projects/project-1/reports?report=report-1&mode=select',
+            ],
+          },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+    expect(
+      screen.getByRole('checkbox', { name: /收錄.*第 1 項次$/ }),
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: /收錄.*第 1 張照片$/ }),
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: '收錄查核項目 1第 1 張照片註記' }),
+    ).not.toBeChecked()
+    expect(getReport).toHaveBeenCalledWith('project-1', 'report-1')
+  })
+
+  it('resets photo and caption exclusions when an item is selected again', async () => {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [source('1')],
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      selections: [
+        {
+          selection_type: 'inspection_item',
+          source_record_id: '1',
+          selected: true,
+        },
+        {
+          selection_type: 'inspection_point',
+          source_record_id: 'point-1',
+          selected: true,
+        },
+        {
+          selection_type: 'result',
+          source_record_id: 'result-1',
+          selected: true,
+        },
+        {
+          selection_type: 'measurement',
+          source_record_id: 'measurement-1',
+          selected: true,
+        },
+        {
+          selection_type: 'evidence',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+        {
+          selection_type: 'evidence_caption',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+      ],
+    } as never)
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          {
+            initialEntries: [
+              '/projects/project-1/reports?report=report-1&mode=select',
+            ],
+          },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+    const photo = screen.getByRole('checkbox', {
+      name: '收錄查核項目 1第 1 張照片',
+    })
+    const caption = screen.getByRole('checkbox', {
+      name: '收錄查核項目 1第 1 張照片註記',
+    })
+    expect(photo).not.toBeChecked()
+    expect(caption).not.toBeChecked()
+    const parent = document.querySelector<HTMLInputElement>(
+      '.report-preview-item-main input',
+    )!
+    fireEvent.click(parent)
+    fireEvent.click(parent)
+    expect(photo).toBeChecked()
+    expect(caption).toBeChecked()
+  })
+
+  it('resets excluded captions when select all is applied again', async () => {
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [source('1')],
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      selections: [
+        {
+          selection_type: 'inspection_item',
+          source_record_id: '1',
+          selected: true,
+        },
+        {
+          selection_type: 'inspection_point',
+          source_record_id: 'point-1',
+          selected: true,
+        },
+        {
+          selection_type: 'result',
+          source_record_id: 'result-1',
+          selected: true,
+        },
+        {
+          selection_type: 'measurement',
+          source_record_id: 'measurement-1',
+          selected: true,
+        },
+        {
+          selection_type: 'evidence',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+        {
+          selection_type: 'evidence_caption',
+          source_record_id: 'photo-shared',
+          selected: false,
+        },
+      ],
+    } as never)
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          {
+            initialEntries: [
+              '/projects/project-1/reports?report=report-1&mode=select',
+            ],
+          },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: '全選目前結果' }),
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: '全選目前結果' }))
+    fireEvent.click(screen.getByRole('button', { name: /展開項次與照片/ }))
+    expect(
+      screen.getByRole('checkbox', { name: '收錄查核項目 1第 1 張照片註記' }),
+    ).toBeChecked()
+  })
+
+  it('does not count a photo detached from every selected point', async () => {
+    const first = source('1')
+    const twoPoints = {
+      ...first,
+      points: [
+        ...first.points,
+        {
+          id: 'point-2',
+          sequence: 2,
+          title: '另一項次',
+          instruction: '確認',
+          result_id: null,
+          measurement_ids: [],
+          judgment: 'PASS' as const,
+          severity: null,
+        },
+      ],
+      photos: [{ ...first.photos[0], point_ids: ['point-2'] }],
+    }
+    vi.mocked(getReportPreviewSources).mockResolvedValue({
+      items: [twoPoints],
+    })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports',
+              element: (
+                <ReportPreviewPage
+                  canGenerate
+                  initialSelections={['1']}
+                  onContinue={onContinue}
+                  onReturn={() => {}}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/project-1/reports'] },
+        )}
+      />,
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: /展開項次與照片/ }),
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /第 2 項次$/ }))
+    expect(screen.getByText(/已選 2 \/ 5 項次內容/)).toBeVisible()
   })
 
   it('offers only the next step and no longer talks about generating here', async () => {
