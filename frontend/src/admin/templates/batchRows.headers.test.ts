@@ -69,3 +69,50 @@ describe('#1249 表格標題與欄位對應', () => {
     expect(parsed.parseError).toContain('重複')
   })
 })
+
+describe('#1254 R1 不遺失欄位與引號內容', () => {
+  it.each([
+    '允收標準',
+    '檢查基準',
+    '檢查標準（定量定性）',
+    'ＳＴＡＮＤＡＲＤ',
+  ])('辨識 %s', (header) => {
+    const parsed = parseBatchRows(`檢查項目\t${header}\n管路\t無漏水`)
+    expect(parsed.headerSkips).toBe(1)
+    expect(parsed.rows[0].standard).toBe('無漏水')
+  })
+  it('未知有內容的欄與多出的欄必須明確確認', () => {
+    const parsed = parseBatchRows(
+      '檢查項目\t檢查標準\t未知\n管路\t無漏水\t不可丟掉\t還有一欄',
+    )
+    expect(parsed.columns).toHaveLength(4)
+    expect(parsed.columns?.slice(2)).toEqual(['unconfirmed', 'unconfirmed'])
+    expect(parsed.parseError).toContain('請確認')
+    expect(
+      parseBatchRows('檢查項目\t檢查標準\t未知\n管路\t無漏水\t保留', {
+        columns: ['title', 'standard', 'instruction'],
+      }).rows[0].instruction,
+    ).toBe('保留')
+  })
+  it('一欄相符時可確認表頭，表名前置列不變假項次', () => {
+    const text = '檢查項目\t自訂欄\n管路\t無漏水'
+    const parsed = parseBatchRows(text, {
+      firstRowIsHeader: true,
+      columns: ['title', 'standard'],
+    })
+    expect(parsed.rows.map((row) => row.title)).toEqual(['管路'])
+    expect(
+      parseBatchRows('自主檢查表\n檢查項目\t檢查標準\n管路\t無漏水').rows.map(
+        (row) => row.title,
+      ),
+    ).toEqual(['管路'])
+  })
+  it('吋記號當一般字元，真正引用儲存格仍保留換行與成對引號', () => {
+    const parsed = parseBatchRows(
+      '檢查項目\t檢查標準\n1/2" 管\t不得洩漏\n接頭\t"保持\n完整與 ""平整"""',
+    )
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.rows[0].title).toBe('1/2" 管')
+    expect(parsed.rows[1].standard).toBe('保持\n完整與 "平整"')
+  })
+})

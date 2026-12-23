@@ -1,9 +1,10 @@
 import type { PointCell, PointJudgment } from './batchRows'
 
 /** 不匯入的欄位保留在對應畫面，讓使用者明確選擇。 */
-export type PasteColumn = PointCell | 'skip'
+export type PasteColumn = PointCell | 'skip' | 'unconfirmed'
 /** 貼上時可覆寫欄位及缺少判定欄時的預設；不推斷數值標準。 */
 export type PasteOptions = {
+  firstRowIsHeader?: boolean
   columns?: PasteColumn[]
   defaultJudgment?: Exclude<PointJudgment, ''> | 'auto'
 }
@@ -17,6 +18,7 @@ export const PASTE_COLUMN_LABELS: Record<PasteColumn, string> = {
   photos: '照片至少',
   instruction: '說明',
   skip: '不匯入',
+  unconfirmed: '請確認',
 }
 
 const aliases: Record<PasteColumn, string[]> = {
@@ -41,42 +43,77 @@ const aliases: Record<PasteColumn, string[]> = {
     '查核標準',
     '檢驗標準',
     '合格標準',
+    '允收標準',
+    '檢查基準',
   ],
   unit: ['單位', 'unit'],
   photos: ['照片至少', '至少照片數', '照片', 'photos', 'photo'],
   instruction: ['說明', 'instruction', 'note', '備註', '注意事項'],
+  unconfirmed: [],
   skip: ['項次', '序號', '編號', '檢查結果', '查核結果', '結果'],
 }
 
-/** 辨識常見標題，至少兩欄相符才略過第一列，避免吞掉一般資料。 */
-export function detectPasteColumns(records: string[][]): {
-  headers: string[]
-  columns: PasteColumn[]
-  headerSkips: number
-} {
-  const first = records[0] ?? []
-  const matches = first.map((value) => {
-    const normalized = value.trim().toLowerCase().replace(/\s/g, '')
+/** 正規化全半形及補充括號，不把標題中的說明當成不同欄位。 */
+function headerMatches(row: string[]): Array<PasteColumn | undefined> {
+  if (
+    row.some((value) =>
+      ['無', '文字', '數值', 'none', 'text', 'numeric'].includes(
+        value.trim().toLowerCase(),
+      ),
+    )
+  )
+    return row.map(() => undefined)
+  return row.map((value) => {
+    const normalized = value
+      .normalize('NFKC')
+      .trim()
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, '')
+      .replace(/\s/g, '')
     return (Object.keys(aliases) as PasteColumn[]).find((key) =>
       aliases[key].includes(normalized),
     )
   })
-  const containsJudgmentValue = first.some((value) =>
-    ['無', '文字', '數值', 'none', 'text', 'numeric'].includes(
-      value.trim().toLowerCase(),
-    ),
-  )
-  if (
-    !containsJudgmentValue &&
-    matches.filter((key) => key !== undefined).length >= 2
+}
+
+/** 先略過表名，再判斷表頭；單欄相符保留確認提示，未知欄不默默捨棄。 */
+export function detectPasteColumns(records: string[][]): {
+  headers: string[]
+  columns: PasteColumn[]
+  headerSkips: number
+  leadingSkips: number
+  headerDetected: boolean
+  headerUncertain: boolean
+} {
+  const count = Math.max(0, ...records.map((row) => row.length))
+  let leadingSkips = 0
+  while (
+    leadingSkips + 1 < records.length &&
+    records[leadingSkips].filter((value) => value.trim()).length === 1 &&
+    !headerMatches(records[leadingSkips]).some(Boolean) &&
+    headerMatches(records[leadingSkips + 1]).some(Boolean)
   ) {
+    leadingSkips++
+  }
+  const first = records[leadingSkips] ?? []
+  const matches = headerMatches(first)
+  const matched = matches.filter(Boolean).length
+  if (matched > 0) {
     return {
-      headers: first,
-      columns: matches.map((key) => key ?? 'skip'),
-      headerSkips: 1,
+      headers: Array.from(
+        { length: count },
+        (_, i) => first[i] || `第 ${i + 1} 欄`,
+      ),
+      columns: Array.from(
+        { length: count },
+        (_, i) => matches[i] ?? 'unconfirmed',
+      ),
+      headerSkips: leadingSkips + (matched >= 2 ? 1 : 0),
+      leadingSkips,
+      headerDetected: matched >= 2,
+      headerUncertain: matched === 1,
     }
   }
-  const count = Math.max(0, ...records.map((row) => row.length))
   // 兩欄的舊「名稱、判定」仍沿用；其餘兩欄視為名稱、標準。
   const hasJudgment = records.some((row) =>
     [
@@ -98,8 +135,11 @@ export function detectPasteColumns(records: string[][]): {
     headers: Array.from({ length: count }, (_, index) => `第 ${index + 1} 欄`),
     columns: Array.from(
       { length: count },
-      (_, index) => defaults[index] ?? 'skip',
+      (_, index) => defaults[index] ?? 'unconfirmed',
     ),
     headerSkips: 0,
+    leadingSkips: 0,
+    headerDetected: false,
+    headerUncertain: false,
   }
 }

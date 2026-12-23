@@ -40,6 +40,8 @@ type Props = {
   saveItem: (event: FormEvent<HTMLFormElement>) => Promise<number[] | null>
   readOnly: boolean
   updateDraft: (changes: Partial<TemplateItem>) => void
+  /** 貼上後完整寫回項次，必填以免頁面漏接而遺失整批內容。 */
+  replacePoints: (points: InspectionPoint[]) => void
   updatePoint: (index: number, changes: Partial<InspectionPoint>) => void
   updateField: (
     pointIndex: number,
@@ -118,6 +120,7 @@ export function TemplateItemEditor({
   saveItem,
   readOnly,
   updateDraft,
+  replacePoints,
   updatePoint,
   updateField,
   addPoint,
@@ -626,12 +629,10 @@ export function TemplateItemEditor({
               disabled={readOnly || structureLocked || saveBusy}
               onAppend={(points) => {
                 const offset = pasteOffset
-                updateDraft({
-                  inspection_points: [
-                    ...(replaceEmpty ? [] : itemDraft.inspection_points),
-                    ...points,
-                  ],
-                })
+                replacePoints([
+                  ...(replaceEmpty ? [] : itemDraft.inspection_points),
+                  ...points,
+                ])
                 setPhotoDraft((current) => ({
                   ...current,
                   ...Object.fromEntries(

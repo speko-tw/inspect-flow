@@ -619,7 +619,11 @@ describe('PointGrid', () => {
       target: { value: lines.join('\n') },
     })
 
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(50)
+    expect(
+      within(
+        within(dialog).getByRole('list', { name: '資料列預覽' }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(50)
     expect(within(dialog).getByText(/其餘 10 列未逐列顯示/)).toHaveTextContent(
       '其中 1 列需修正',
     )

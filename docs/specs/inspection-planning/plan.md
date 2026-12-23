@@ -255,3 +255,10 @@ T17 只允許為 nullable API 契約及既有 gate 做必要的最小前端型�
 新增行為先測試；涵蓋原格式回歸、多欄標題與換序、部分失敗及重送；用真後端 Chrome 驗手機與桌面、深淺色、24 張照片與弱網路。同步手冊、Q&A 及合成 DEMO。
 
 改動範圍：`frontend/src/admin/templates/batchRows.ts`、`pasteColumns.ts`、`PastePreviewDialog.tsx`、`TemplatePointPaste.tsx`、`TemplateItemEditor.tsx`、`PointGrid.css` 與對應測試；`frontend/src/support/content/` 的項目手冊與 Q&A；`demo/data/self-inspection-paste.tsv`、`demo/e2e/album-paste-acceptance.mjs`、`demo/README.md`。
+
+
+### PR #1254 第 1 輪修正
+
+協調者判斷，可推翻，非負責人裁定：貼上欄位依標題及資料最大欄數呈現，正規化全半形與括號補充，加入允收標準／檢查基準別名。未知有內容欄位必須選用途或明確不匯入；第一列標題可切換，單欄相符提示確認，前置表名不加入。原六欄及真正引用儲存格保留，儲存格中間吋記號為原文。同欄數修字保留手動對應，重貼／欄數變動提示重判；第 51 列以後的錯誤仍列號定位。
+
+驗收先留各意見 RED，再以相關元件／頁面測試及真後端 Chrome 375／1280 驗證；完整 gate 交 CI，不新增 migration 或稽核事件。

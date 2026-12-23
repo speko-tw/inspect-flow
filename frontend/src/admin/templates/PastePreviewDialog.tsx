@@ -81,12 +81,26 @@ export function PastePreviewDialog({
   }, [])
 
   const [options, setOptions] = useState<PasteOptions>({})
+  const [mappingNotice, setMappingNotice] = useState('')
   const parsed = useMemo(
     () => (text.trim() ? parseBatchRows(text, options) : null),
     [text, options],
   )
-  function changeText(value: string) {
-    setOptions({})
+  function changeText(value: string, replaced = false) {
+    const next = parseBatchRows(value)
+    if (
+      parsed?.columns?.length &&
+      (replaced || next.columns?.length !== parsed.columns.length)
+    ) {
+      setOptions({})
+      setMappingNotice('欄位對應已重新判斷，請再確認。')
+    } else if (parsed?.columns?.length) {
+      setOptions((current) => ({
+        ...current,
+        columns: current.columns ?? parsed.columns,
+        firstRowIsHeader: current.firstRowIsHeader ?? parsed.headerDetected,
+      }))
+    }
     onTextChange(value)
   }
   const issues = useMemo(() => (parsed ? groupIssues(parsed) : []), [parsed])
@@ -118,7 +132,7 @@ export function PastePreviewDialog({
     const pasted = event.clipboardData.getData('text/plain')
     if (!pasted) return
     event.preventDefault()
-    changeText(pasted)
+    changeText(pasted, true)
   }
 
   return createPortal(
@@ -151,6 +165,27 @@ export function PastePreviewDialog({
         />
         {parsed && (
           <>
+            {mappingNotice && <p role="status">{mappingNotice}</p>}
+            {parsed.headerUncertain && (
+              <p className="is-warning">
+                請確認第一列是不是標題，再選擇是否略過。
+              </p>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={
+                  options.firstRowIsHeader ?? parsed.headerDetected ?? false
+                }
+                onChange={(event) =>
+                  setOptions({
+                    ...options,
+                    firstRowIsHeader: event.target.checked,
+                  })
+                }
+              />
+              第一列是標題，不加入
+            </label>
             <fieldset className="point-grid__column-mapping">
               <legend>這一欄是什麼</legend>
               {parsed.columns?.map((column, index) => (
@@ -180,6 +215,7 @@ export function PastePreviewDialog({
               <label className="point-grid__default-judgment">
                 沒有判定欄時
                 <select
+                  aria-label="沒有判定欄時"
                   value={options.defaultJudgment ?? 'auto'}
                   onChange={(event) =>
                     setOptions({
@@ -220,7 +256,7 @@ export function PastePreviewDialog({
                 加入後超過 {MAX_INSPECTION_POINTS} 個項次，請減少列數後再貼上。
               </FieldError>
             )}
-            <ol className="point-grid__preview-rows">
+            <ol aria-label="資料列預覽" className="point-grid__preview-rows">
               {shown.map((row, index) => {
                 const entry = issues[index]
                 const severity = entry?.errors.length
@@ -255,6 +291,22 @@ export function PastePreviewDialog({
                 )
               })}
             </ol>
+            {hiddenErrors > 0 && (
+              <ul aria-label="其餘列的問題">
+                {issues.slice(PASTE_PREVIEW_LIMIT).flatMap((entry, index) =>
+                  entry.errors.length
+                    ? [
+                        <li key={index}>
+                          第 {index + PASTE_PREVIEW_LIMIT + 1} 列：
+                          {entry.errors
+                            .map((issue) => issue.message)
+                            .join('；')}
+                        </li>,
+                      ]
+                    : [],
+                )}
+              </ul>
+            )}
             {hiddenCount > 0 && (
               <p className="point-grid__preview-more">
                 其餘 {hiddenCount} 列未逐列顯示

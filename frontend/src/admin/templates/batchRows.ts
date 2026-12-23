@@ -41,6 +41,9 @@ export type BatchRowIssue = {
 export type ParsedBatch = {
   columns?: PasteColumn[]
   headers?: string[]
+  headerUncertain?: boolean
+  headerDetected?: boolean
+  unconfirmedColumns?: number[]
   rows: PointRow[]
   issues: BatchRowIssue[]
   headerSkips: number
@@ -267,7 +270,8 @@ function parseDelimited(input: string, delimiter: '\t' | ','): string[][] {
     } else if (char === '"' && cell === '' && !closedQuote) {
       quoted = true
     } else if (char === '"') {
-      throw new Error('欄位內的雙引號必須成對跳脫')
+      // 只有儲存格開頭才開啟引用；1/2" 管等吋記號保留原文。
+      cell += char
     } else if (char === delimiter) {
       record.push(cell)
       cell = ''
@@ -332,6 +336,16 @@ export function parseBatchRows(
   }
   const detected = detectPasteColumns(records)
   const columns = options.columns ?? detected.columns
+  const headerSkips =
+    options.firstRowIsHeader === undefined
+      ? detected.headerSkips
+      : detected.leadingSkips + Number(options.firstRowIsHeader)
+  const unconfirmedColumns = columns.flatMap((key, index) =>
+    key === 'unconfirmed' &&
+    records.slice(headerSkips).some((row) => row[index]?.trim())
+      ? [index + 1]
+      : [],
+  )
   const keys: PasteColumn[] = [
     'title',
     'judgment',
@@ -341,15 +355,18 @@ export function parseBatchRows(
     'instruction',
   ]
   const mapping = keys.map((key) => columns.indexOf(key))
-  const imported = columns.filter((key) => key !== 'skip')
-  const mappingError =
-    new Set(imported).size !== imported.length
+  const imported = columns.filter(
+    (key) => key !== 'skip' && key !== 'unconfirmed',
+  )
+  const mappingError = unconfirmedColumns.length
+    ? `請確認第 ${unconfirmedColumns.join('、')} 欄要放在哪裡，或明確選擇不匯入。`
+    : new Set(imported).size !== imported.length
       ? '欄位對應重複，請讓每個欄位只對應一次。'
       : !columns.includes('title')
         ? '請選擇哪一欄是項次名稱。'
         : undefined
   const data = records
-    .slice(detected.headerSkips)
+    .slice(headerSkips)
     .filter((cells) =>
       cells.some(
         (value, index) =>
@@ -468,7 +485,10 @@ export function parseBatchRows(
     issues,
     columns,
     headers: detected.headers,
-    headerSkips: detected.headerSkips,
+    headerSkips,
+    headerDetected: detected.headerDetected,
+    headerUncertain: detected.headerUncertain,
+    unconfirmedColumns,
     ...(mappingError ? { parseError: mappingError } : {}),
     baselineColumns,
     format,

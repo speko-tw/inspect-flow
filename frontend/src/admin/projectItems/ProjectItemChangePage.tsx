@@ -932,6 +932,7 @@ export default function ProjectItemChangePage({
           {currentDraft && (
             <div ref={editorRootRef}>
               <TemplateItemEditor
+                replacePoints={setInspectionPoints}
                 addPoint={() =>
                   setInspectionPoints((current) => [
                     ...current,
