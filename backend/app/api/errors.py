@@ -100,6 +100,10 @@ class ErrorCode(DescribedStrEnum):
         "report.preview_changed",
         "The reviewed preview was replaced. Please review it again.",
     )
+    REPORT_ALREADY_ISSUED = (
+        "report.already_issued",
+        "This report was already issued. Create a revision to make changes.",
+    )
     REPORT_INVALID_STATE = (
         "report.invalid_state",
         "The report state does not allow this operation.",

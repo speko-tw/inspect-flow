@@ -92,7 +92,7 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     assert report.preview_docx_storage_key is None
     repeated = _issue(client, base)
     assert repeated.status_code == 409
-    assert repeated.json()["error"]["code"] == "report.invalid_state"
+    assert repeated.json()["error"]["code"] == "report.already_issued"
     revision = client.post(
         base + ":revise", json={"revision_note": "DEMO 更正說明"}
     )

@@ -337,6 +337,8 @@ def _issue_in_slot(
 ):
     require_report_write_project(db, project_id)
     report = scoped_report(db, project_id, report_id)
+    if report.status in {"ISSUED", "SUPERSEDED"}:
+        raise APIError(ErrorCode.REPORT_ALREADY_ISSUED, 409)
     if report.status != "PENDING_ISSUE":
         raise APIError(ErrorCode.REPORT_INVALID_STATE, 409)
     if report.snapshot_id != expected_snapshot_id:
