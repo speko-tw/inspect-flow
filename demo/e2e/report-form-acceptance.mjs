@@ -72,7 +72,8 @@ try {
   await page.getByLabel('報告名稱', { exact: true }).fill('DEMO 自訂報告名稱')
   await page.getByRole('button', { name: '回到挑選', exact: true }).click()
   await page.getByRole('heading', { name: '挑選查核項目' }).waitFor()
-  await page.locator('.report-preview-item-main input:not(:disabled)').nth(1).check()
+  // 勾選最後一個可選項目：分區不同，預設名稱才會跟著變。
+  await page.locator('.report-preview-item-main input:not(:disabled)').last().check()
   await page.getByRole('button', { name: '下一步：填寫報告資料' }).click()
   await page.getByText(/新預設名稱是/).first().waitFor()
   // 提示由詳情推導：重新整理後仍在，不靠畫面狀態。
