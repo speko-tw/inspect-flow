@@ -102,7 +102,7 @@
 | PDP-R21 | 【產品＋部署端】每份備份完成後**必須**立即驗證，結果寫進備份的 manifest：SQLite `integrity_check`、`foreign_key_check`、alembic revision、各表筆數與內容摘要、照片檔案對帳（資料庫引用的檔案都存在）。manifest **必填** **app 版本、alembic head、image 名稱與 sha256 digest**（備份當下運行的映像）；缺任一必填欄位（含 digest）的備份**不得**計入有效備份。驗證未通過的備份同樣不得計入。升級前的備份（PDP-R12）還要在隔離區實際還原並以新版 migrate 比對，才算驗證完成。理由：還原要能指回原映像（PDP-R25），沒有 digest 就無法保證用同一版啟動。 | 必須 | 部署端現況（每日備份後立即驗證、manifest）；[負責人裁定（#86，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86)；[#947](https://github.com/speko-tw/inspect-flow/issues/947)；[#98 部署端建議](https://github.com/speko-tw/inspect-flow/issues/98)；digest 必填為協調者整理（PR #1035 審查意見，非負責人裁定） |
 | PDP-R22 | 【產品】線上備份的一致性：備份組**不得**出現「快照中的資料庫引用、但備份裡沒有的照片檔」；備份裡**得**多出資料庫沒引用的檔案（孤兒檔，備份期間新上傳所致，列於資料報告、不影響判定）。照片檔並非只增不刪：現況內業編修（`evidence_office`）會換 OFFICE storage key 並刪舊檔、結果更正取代（`result_corrections`）與公司 Logo 更換（`company_profile`）也會在提交後刪舊檔（以程式碼為準，新增者必須納入），所以**單靠複製順序無法保證**（先快照後複製，舊檔可能已被刪；先複製後快照，快照可能引用複製之後才新建的檔）。**必須**用**互斥鎖**：（1）所有會刪除或覆寫「已提交引用之檔案」的寫入操作，從取得共用鎖開始，到交易 commit 之後才釋放；（2）線上備份從「取得資料庫快照」到「照片複製完成」整段持有排他鎖；（3）鎖放在 app 與備份 CLI 都看得到的資料 volume；（4）只新增檔案的操作（新上傳）不需要鎖；（5）刪檔操作取不到鎖時等待到逾時，逾時回可重試的 503，且**不得**已刪檔才失敗。取捨：備份複製期間，上述少數寫入最多等到鎖逾時，其餘寫入與讀取不受影響；實作比延後清理小（不新增資料表與背景清理）。另兩種機制（延後清理、先複製後快照加對帳）的比較見[計畫](plan.md#考慮過但沒採用的做法)。 | 必須 | [PR-12](../../intents/02-principles.md#pr-12)；規格設計（協調者整理，非負責人裁定；PR #1035 審查意見指出原先「照片只新增」的前提不成立；細節在 [#947](https://github.com/speko-tw/inspect-flow/issues/947) 決定） |
 | PDP-R23 | 【部署端】保留與輪替：每日備份**至少**保留最新 14 組；最新一組驗證通過的備份**永不**刪除；升級前備份另外存放，不受每日輪替刪除。 | 必須 | 部署端現況（保留 14 組）；[#872 部署紀錄](https://github.com/speko-tw/inspect-flow/issues/872) |
-| PDP-R24 | 【部署端】**需要**異機或異地備份，位置由使用單位 IT 提供；目前尚未規劃位置，**不是**現階段的上線阻擋條件，排在 0.10.x（試營運強化）完成。完成前維持現況（備份只在同一台主機的本機磁碟，本機保留 14 組、每次升級前還原演練），且**必須**把「備份與資料在同一顆磁碟」列在上線前的已知風險清單。理由：主機磁碟損毀會同時失去資料與全部備份。 | 必須（0.10.x 完成；完成前列風險） | [負責人裁定（#98，2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；部署端現況 |
+| PDP-R24 | 【部署端】**需要**異機或異地備份，位置由使用單位 IT 提供（待提供）；**輸入真實資料前完成**，取代原先排在 0.10.x 的安排。完成前維持現況（備份只在同一台主機的本機磁碟，本機保留 14 組、每次升級前還原演練），且**必須**把「備份與資料在同一顆磁碟」列在已知風險清單。理由：主機磁碟損毀會同時失去資料與全部備份。 | 必須（輸入真實資料前完成；完成前列風險） | [負責人 2026-12-24 決定（#1089）](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711)；原[負責人裁定（#98，2026-12-13）](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；部署端現況 |
 | PDP-R25 | 【產品＋部署端】還原程序：先驗證備份檔（gzip、tar 都通過）**才可**刪除現有資料，壞備份要保留現有資料並停止；還原後**必須**用資料報告與 manifest 比對。manifest 缺 image digest（或缺其他必填欄位，PDP-R21）的備份，還原**必須**在破壞現有資料**之前**拒絕並停止，現有資料不變；還原後以 manifest 記錄的 app 版本（digest）啟動；要用不同版本啟動時，等同升級，須走 PDP-R11～PDP-R14 並先在隔離區演練，**不使用 downgrade**。 | 必須 | DPL-AC10；[PR-12](../../intents/02-principles.md#pr-12)；[#98 部署端建議](https://github.com/speko-tw/inspect-flow/issues/98)（備份必須記錄版本與 head）；[#86](https://github.com/speko-tw/inspect-flow/issues/86) |
 | PDP-R26 | 【部署端】備份、升級、還原**必須**共用鎖與維護旗標（旗標含逾時，避免卡住）；維護期間暫停備份輪替，不停用每日備份排程；撞到維護時段的每日備份，只依狀態檔清單刪除，不用 glob。 | 必須 | [負責人裁定（#86，2026-12-08 修訂版）](https://github.com/speko-tw/inspect-flow/issues/86)共通規則；部署端現況（共用鎖與維護旗標） |
 | PDP-R27 | 【產品】提供不停機的線上備份 CLI：以 SQLite online backup API 產生一致的資料庫副本，照片目錄依 PDP-R22 的互斥鎖與順序（持鎖取快照、再複製照片）複製，並輸出與 PDP-R21 一致的 manifest（含 image 名稱與 digest）；備份期間 app 持續可用，僅會刪檔的少數寫入可能等到鎖逾時；還原後 `integrity_check` 通過、照片可讀。還原實測超過 2 小時即優先做這一項。 | 必須（正式大量使用前） | [#947](https://github.com/speko-tw/inspect-flow/issues/947)；[負責人裁定（#98，2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/98)（RPO 4 小時的前提）；[#86](https://github.com/speko-tw/inspect-flow/issues/86)（2 小時門檻） |
@@ -168,7 +168,7 @@
 | D09 | 正式 DOCX／PDF 可產生。 | 產品負責人及報告維護者以代表性完整業務流程產生 DOCX 與 PDF，核對格式及內容一致，保存去識別樣本與檢查結果。 | 2026-12-15 v0.7.3 部署回報不包含此項證據；本次未驗證。 | [Overview](../../intents/01-overview.md)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；PDP-AC34 |
 | D10 | 已核發報告不可靜默覆蓋。 | 產品 CI 測試核發後內容不可變、更版須有明確版本／狀態；負責人檢視核發與更版紀錄。 | 2026-12-15 v0.7.3 部署回報不包含本項證據；本次未驗證。 | [Overview](../../intents/01-overview.md)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07) |
 | D11 | 備份組涵蓋已核發 DOCX／PDF；還原後，資料庫引用的報告檔逐一存在且內容相符。 | 產品／部署維護者以含已核發報告的代表性備份在隔離區還原，逐筆對照資料庫引用、檔案存在與內容摘要；記錄驗證結果。 | 原 DoD 驗收要求保留。PDP-Q4 的具體封存方案仍待裁定，不得因此刪除或視為已通過；本次未驗證。 | [PR-12](../../intents/02-principles.md#pr-12)、PDP-R19、PDP-Q4；[Review #4899711775](https://github.com/speko-tw/inspect-flow/pull/1035#discussion_r4899711775)；[VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07) |
-| D12 | 完成異機或異地備份。 | 部署維護者驗證備份副本位於正式主機以外，並執行可還原性抽查，保存去識別目的地與驗證紀錄。 | 已裁定排入 0.10.x，非種子上線阻擋條件；1.0 前仍須完成。位置待 IT 提供；本次未驗證。 | [#98 異地備份裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；PDP-R24、PDP-AC20 |
+| D12 | 完成異機或異地備份。 | 部署維護者驗證備份副本位於正式主機以外，並執行可還原性抽查，保存去識別目的地與驗證紀錄。 | 2026-12-24 起改為輸入真實資料前完成（原排 0.10.x）。位置待 IT 提供；本次未驗證。 | [#98 異地備份裁定](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579)；PDP-R24、PDP-AC20 |
 | D13 | 主機時間同步（NTP）完成。 | 部署維護者檢查設定的時間來源與同步狀態，保存去識別狀態輸出。 | 已裁定排入 0.10.x，非種子上線阻擋條件；1.0 前仍須完成。外聯網中斷後需改內部 NTP；本次未驗證。 | [#86 NTP 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264)、[部署端更正](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7657339154)；PDP-R31、PDP-AC27 |
 | D14 | Backup／Restore 經驗證，含代表性 Pilot。 | 產品與部署維護者共同用代表性 Pilot 資料完成備份、隔離區還原、完整性／照片引用核對及升級後驗收；負責人審閱證據。 | #86 已裁定升級流程；尚無代表性 Pilot 的完整去識別證據，本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#86 流程 B/A 裁定](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7509424744)；PDP-R11～R16、R21、R25、PDP-AC07～13、17、21 |
 | D15 | 核心流程可實際使用、重要資料可追溯、沒有阻擋正式使用的已知 Critical 問題，且 Pilot 必要修正完成。 | 產品負責人依完整業務流程與 Pilot 證據檢視各項發布條件，記錄未解 Critical 問題及修正結果；未滿足 VG-07 任一條件不得判定 1.0 通過。 | 2026-12-15 v0.7.3 部署回報不是本項驗收證據；本次未驗證。 | [VG-07](../../intents/06-versioning-and-milestone-governance.md#vg-07)；[#109 滾動上線指示](https://github.com/speko-tw/inspect-flow/issues/109#issuecomment-7657165343) |
@@ -235,7 +235,7 @@
 | PDP-AC17 | 一份剛完成的備份 | 檢視 manifest；移除 manifest 的 digest 欄位；故意破壞備份後再驗證 | manifest 含 `integrity_check`、`foreign_key_check`、alembic revision、各表筆數與摘要、照片對帳、app 版本、alembic head、**image 名稱與 sha256 digest**；缺 digest 的備份不計入有效備份；被破壞的備份驗證失敗並**不計入**；升級前備份已在隔離區還原並用新版 migrate 比對 | PDP-R21 |
 | PDP-AC18 | 線上備份進行中，同時發生：新照片上傳、內業編修（換 OFFICE storage key 並刪舊檔）、結果更正取代、公司 Logo 更換 | 完成備份並還原到隔離區；另在持鎖期間重送上述會刪檔的操作 | 還原後資料庫引用的照片檔（含 Logo）全數存在；備份複製期間的編修、更正取代與 Logo 更換等到鎖釋放後才刪舊檔並完成，逾時則回可重試的 503 且**舊檔未被刪**；新上傳不被鎖阻擋；多出的檔案只出現在資料報告的孤兒清單；還原後 `integrity_check` 通過 | PDP-R22 |
 | PDP-AC19 | 已有超過 14 組備份與一組升級前備份 | 觸發輪替 | 保留最新 14 組；最新一組驗證通過者未被刪；升級前備份不受輪替影響 | PDP-R23 |
-| PDP-AC20 | 上線前的風險清單 | 檢視 | 「備份與資料在同一台主機、尚無異機或異地備份」已列為已知風險並註明排在 0.10.x，且**不**阻擋上線；異地備份落地後，清單有位置與最近一次異地複本時間 | PDP-R24 |
+| PDP-AC20 | 上線前的風險清單 | 檢視 | 「備份與資料在同一台主機、尚無異機或異地備份」已列為已知風險並註明須在輸入真實資料前完成；異地備份落地後，清單有位置與最近一次異地複本時間 | PDP-R24 |
 | PDP-AC21 | 一份損壞的備份、一份缺 image digest 的 manifest 與一份正常備份 | 依 PDP-R25 還原 | 損壞備份與缺 digest 的備份都在刪除現有資料**之前**即停止並明確報錯、現有資料不變；正常備份還原後與 manifest 比對一致；以 manifest 的版本（digest）啟動；用不同版本啟動時需先走升級演練，且全程沒有 downgrade | PDP-R25 |
 | PDP-AC22 | 每日備份排程與一次維護時段重疊 | 在維護期間觸發 | 備份、升級、還原互斥（鎖與維護旗標，逾時會釋放）；維護期間暫停輪替；排程未被停用；撞到維護的備份只依狀態檔清單刪除，沒有用 glob（實機驗證） | PDP-R26 |
 | PDP-AC23 | 運作中的 app 與持續寫入 | 執行線上備份 CLI 並還原 | 備份期間 `health` 持續回 200，上傳等一般寫入不中斷（僅會刪檔的操作依 PDP-R22 可能等待）；manifest 與 PDP-R21 欄位一致；還原後 `integrity_check` 通過、照片可讀 | PDP-R27 |
@@ -263,7 +263,7 @@
 | PDP-R15 | 部署端已提供靜態維護頁 | 前端橫幅屬 #1007 |
 | PDP-R18 | 部署端自行收集資料報告 | 官方 CLI 待 [#955](https://github.com/speko-tw/inspect-flow/issues/955) |
 | PDP-R20、R21、R23、R26 | 每日停機備份並立即驗證（integrity、外鍵、筆數與摘要、照片對帳、manifest）；保留 14 組；共用鎖與維護旗標 | RPO 24 小時已達成；4 小時 RPO 待 [#947](https://github.com/speko-tw/inspect-flow/issues/947) |
-| PDP-R24 | 只在同一台主機本機磁碟 | 最大風險；已裁定需要，位置待 IT 提供，排 0.10.x |
+| PDP-R24 | 只在同一台主機本機磁碟 | 最大風險；已裁定需要，位置待 IT 提供，輸入真實資料前完成 |
 | PDP-R29、R30 | 每 15 分鐘 7 項；只寫日誌與內網健康頁（30 分鐘未更新標 STALE）；磁碟 85% | **沒有主動推播**；email 推播已裁定（PDP-R30），待部署端實作 |
 | PDP-R31 | 主機尚未做時間同步 | 已裁定需要、排 0.10.x，待 IT 提供內部 NTP |
 | PDP-R32 | 版本資訊靠人工收集 | 待 [#1032](https://github.com/speko-tw/inspect-flow/issues/1032) |
@@ -278,7 +278,8 @@
 | 2026-12-08 | RPO／RTO：試營運 RPO 24 小時；正式大量使用後資料庫 RPO ≤ 4 小時、RTO ≤ 4 小時（前提 #947） | PDP-R20、PDP-R27 | [#98](https://github.com/speko-tw/inspect-flow/issues/98) |
 | 2026-12-13 | 告警推播：先用 email，寄開發方支援信箱（地址放部署端設定，不寫進 repo）；主旨加 `［Inspect Flow］`；嚴重度分嚴重、警告、已恢復，持續中每 6 小時最多提醒一次 | PDP-R30 | [#86](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264) |
 | 2026-12-13 | 主機 NTP：需要，不列為現階段上線阻擋條件，排 0.10.x | PDP-R31 | [#86](https://github.com/speko-tw/inspect-flow/issues/86#issuecomment-7656264264) |
-| 2026-12-13 | 異地或異機備份：需要，尚未規劃位置、不列為現階段阻擋條件，排 0.10.x，位置由 IT 提供；之前列為已知風險 | PDP-R24 | [#98](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579) |
+| 2026-12-13 | 異地或異機備份：需要，位置由 IT 提供；之前列為已知風險（2026-12-24 起改為輸入真實資料前完成，見下一列） | PDP-R24 | [#98](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-7656264579) |
+| 2026-12-24 | 異地或異機備份改為輸入真實資料前完成，取代原排 0.10.x；待 IT 提供位置 | PDP-R24 | [#1089](https://github.com/speko-tw/inspect-flow/issues/1089#issuecomment-8005240711) |
 
 ## 升級流程與待確認事項
 
