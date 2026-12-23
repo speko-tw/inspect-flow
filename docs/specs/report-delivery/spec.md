@@ -107,6 +107,20 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 
 照片引用關係以報告與來源 Evidence ID 連結；只有已核發版本的照片引用註冊至 `field-evidence` checker，草稿引用不新增鎖。已核發版本的視覺內容以檔案及快照封存；已核發引用額外拒絕刪除與替換現場版。所有照片異動仍須通過 `field-evidence`／`completion-validation` 的既有權限與狀態守門，不能因報告引用而放寬或繞過。
 
+## R4 後端核發契約（#905、#909）
+
+本切片僅實作核發、出新版、正式檔下載、歷史及照片守門；畫面由 #909 後續串接，不宣稱 UI 已完成。下列 API 與欄位為協調者實作判斷，可推翻；不新增已核發版作廢狀態，也不解除其他 OQ／G。
+
+- `POST /projects/{project_id}/reports/{report_id}:issue`：經理或 Admin 將待核發版的同一不可變快照重產為無預覽標記的 DOCX／PDF。先在無寫入交易下轉檔、存檔並讀回校驗，再沿用來源 Plan→Task→分區→專案→系列鎖序，以來源／表單 revision、編號、快照 ID／SHA 與狀態 CAS 提交。失敗維持待核發、保留預覽及重試能力，清理未發布新檔；來源／表單異動標過期並回 409。重送或競態僅一方可成功；受既有產製上限限制的請求回 429。正式檔發布後清除已無引用的預覽。
+- 照片先在檔案階段準備原始 bytes 副本，提交交易只掛接同專案 SHA blob 與已核發引用。既有共用 blob 的 ID／鍵必須仍與讀回校驗時相同；並行建立者若尚未驗證彼此副本，回 409 後重試，不在交易內讀檔。一般內業整理允許已核發引用，維運重產仍跳過；刪除與現場版替換仍被 checker 拒絕。
+- `POST .../{report_id}:revise`：僅現行核發版可建立下一草稿，複製前版表單、公司欄位及勾選。依 [#909 負責人留言](https://github.com/speko-tw/inspect-flow/issues/909#issuecomment-7802636266) 保存 `revision_note` 並於歷史回傳；選填、上限 2000 字為協調者判斷，可推翻。取消版次不重用；新版核發成功才原子取代前版。
+- `GET .../{report_id}/issued.docx`、`issued.pdf`：只提供已提交正式檔並檢查 SHA；現行版限查閱人員以上，被取代版限查核人員以上。檔名為 `{document_number}_{revision_letter}.docx/.pdf`，字母由 A～Z、AA 遞增，使用 UTF-8 Content-Disposition 編碼；不改既有 `REV.n` 顯示契約。
+- `GET .../{report_id}/history`：限查核人員以上，同系列倒序回傳 `report_id`、`revision`、`revision_letter`、`status`、`issued_by_name`、`issued_at`、`revision_note`、`is_current`。姓名於核發時存入 Report；既有未知姓名保留 null，不以現名冒充歷史快照。
+- Report 新增 nullable `issued_by_name`（200 字）與 `revision_note`（2000 字），不回填舊列。核發完成／失敗沿用 ReportGenerationAttempt 保存終態與同一快照；核發失敗沿用 `report.generation_failed` 事件，不更動前版。
+- 同交易登記 `report.issued`（狀態待核發→已核發）、`report.superseded`（已核發→被取代）、`report.revision_created`（前版 ID 與新版次）。不將修訂說明或文件內容寫入稽核。
+
+作廢仍缺少明確的合法轉移、已核發成果效力與現行版／照片引用處理契約；RPT-R24 的權限列不能推導出可執行行為。KD-57 已選擇出新版取代、RPT-R21 禁止取消已核發版，因此本切片不提供已核發作廢端點。
+
 ## 狀態轉移
 
 協調者澄清（非負責人裁定，依常見做法先定，可推翻）：新草稿在首次產製前維持草稿狀態，不判為過期；草稿表單即時讀取最新來源，因此尚無預覽內容落差。首次產製建立 snapshot 時保存來源 revision/hash，此後才以該基準判定來源或照片異動造成的過期狀態。

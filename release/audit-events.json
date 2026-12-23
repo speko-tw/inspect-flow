@@ -62,6 +62,36 @@
         "after.project_roles"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "report.issued",
+      "entity_type": "report",
+      "description": "報告正式雙檔驗證後核發，與照片引用及狀態同交易。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.superseded",
+      "entity_type": "report",
+      "description": "僅新版核發成功時，同交易將前一核發版標為被取代。",
+      "fields": [
+        "before.status",
+        "after.status"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.revision_created",
+      "entity_type": "report",
+      "description": "由現行核發版建立新版草稿，不提前取代舊版；不記錄修訂說明內容。",
+      "fields": [
+        "after.predecessor_id",
+        "after.revision"
+      ],
+      "conditions": []
     }
   ]
 }
