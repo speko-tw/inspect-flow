@@ -205,6 +205,9 @@ it('移除顯示受影響份數、先下載和不可復原；競態拒絕留在�
   ).toBeVisible()
   expect(screen.queryByRole('link', { name: '下載 Word 檔 v1' })).toBeNull()
   expect(api.removeTemplateVersion).toHaveBeenCalledTimes(2)
+  expect(
+    within(versionRow).getByText('v1 已移除。已核發報告不受影響。'),
+  ).toBeVisible()
 })
 
 it('啟用先確認，改名稱與說明有清楚結果且不重傳 Word', async () => {

@@ -40,6 +40,7 @@ export function ReportTemplateDetail({
   const [notice, setNotice] = useState(
     (location.state as { notice?: string } | null)?.notice ?? '',
   )
+  const [noticeVersionId, setNoticeVersionId] = useState<string | null>(null)
   const [preview, setPreview] = useState<api.TemplateVersion | null>(null)
   const [loadingImpact, setLoadingImpact] = useState(false)
   const [reload, setReload] = useState(0)
@@ -89,6 +90,7 @@ export function ReportTemplateDetail({
         await api.activateTemplate(template.id, pending.version.id)
         setNotice(`v${pending.version.version} 已啟用，之後建立報告就能選用。`)
       }
+      setNoticeVersionId(pending.version.id)
       setPending(null)
       setReload((value) => value + 1)
       await onChanged()
@@ -129,6 +131,7 @@ export function ReportTemplateDetail({
           templates={templates}
           onSaved={async () => {
             await onChanged()
+            setNoticeVersionId(null)
             setNotice('名稱與說明已儲存。')
           }}
         />
@@ -138,7 +141,7 @@ export function ReportTemplateDetail({
         </Notice>
       )}
       <p>每版上傳後內容固定。啟用別版只影響新報告，已做好的報告仍保留原版。</p>
-      {notice && <Notice>{notice}</Notice>}
+      {notice && !noticeVersionId && <Notice>{notice}</Notice>}
       {!pending && error && !actionVersionId && (
         <Notice variant="error">{error}</Notice>
       )}
@@ -160,6 +163,9 @@ export function ReportTemplateDetail({
                     ? '使用中'
                     : '未使用'}
               </h3>
+              {notice && noticeVersionId === version.id && (
+                <Notice>{notice}</Notice>
+              )}
               {!pending && error && actionVersionId === version.id && (
                 <Notice variant="error">{error}</Notice>
               )}
