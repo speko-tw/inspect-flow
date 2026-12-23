@@ -102,6 +102,15 @@ async function expectResult(message) {
     },
     message,
   );
+  // UDS-R18：只查焦點抓不到「焦點有到、畫面卻被捲走」，所以另查可見範圍。
+  await page.waitForTimeout(600);
+  assert(
+    await status.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    }),
+    `結果訊息不在畫面內：${message}`,
+  );
 }
 
 async function confirm(label) {

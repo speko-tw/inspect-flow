@@ -40,7 +40,12 @@ export function ProjectReadonlyNotice({
 }) {
   if (!state || state === 'ACTIVE') return null
   return (
-    <Notice variant="info" className="project-readonly-notice">
+    // 狀態說明不是操作結果：捲到這裡會把下方剛出現的結果拉出畫面（UDS-R18）。
+    <Notice
+      autoReveal={false}
+      variant="info"
+      className="project-readonly-notice"
+    >
       {state === 'CLOSED'
         ? '專案已結案，查核資料只能查看，報告仍可處理。'
         : '專案已封存，所有資料只能查看，既有成果仍可下載。'}
