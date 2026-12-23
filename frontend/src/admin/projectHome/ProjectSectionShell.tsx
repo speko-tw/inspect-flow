@@ -67,7 +67,9 @@ const SECTION_PERMISSIONS: Record<ProjectSection, string[]> = {
 export type ProjectSection = (typeof SECTIONS)[number]['id'] | 'zones'
 
 const ProjectCodeContext = createContext<string | null>(null)
-const ProjectLifecycleContext = createContext<ProjectLifecycleState>('ACTIVE')
+/** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
+export const ProjectLifecycleContext =
+  createContext<ProjectLifecycleState>('ACTIVE')
 
 /** 子頁共用外殼狀態，不因 Admin 的角色例外重新打開寫入入口。 */
 export function useProjectLifecycleState(): ProjectLifecycleState {
@@ -91,6 +93,7 @@ export default function ProjectSectionShell({
   backTo,
   backLabel,
   backState,
+  readonlyAction,
   children,
 }: {
   project: {
@@ -104,6 +107,8 @@ export default function ProjectSectionShell({
   backTo?: string
   backLabel?: string
   backState?: unknown
+  /** 結案／封存說明條內的恢復捷徑，只有首頁且有管理權者提供。 */
+  readonlyAction?: ReactNode
   children: ReactNode
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -275,22 +280,28 @@ export default function ProjectSectionShell({
                 )}
               </ol>
             </nav>
-            <h1>
-              {project ? (
-                <>
-                  <span className="project-title-code">
-                    {`${project.project_code}｜`}
-                  </span>
-                  <span className="project-title-name">{project.name}</span>
-                </>
-              ) : (
-                '專案'
+            {/* 標題與狀態徽章同列，放不下才整個徽章換行並靠左。 */}
+            <div className="project-home-title-row">
+              <h1>
+                {project ? (
+                  <>
+                    <span className="project-title-code">
+                      {`${project.project_code}｜`}
+                    </span>
+                    <span className="project-title-name">{project.name}</span>
+                  </>
+                ) : (
+                  '專案'
+                )}
+              </h1>
+              {project && (
+                <ProjectLifecycleBadge state={project.lifecycle_state} />
               )}
-            </h1>
-            {project && (
-              <ProjectLifecycleBadge state={project.lifecycle_state} />
-            )}
-            <ProjectReadonlyNotice state={project?.lifecycle_state} />
+            </div>
+            <ProjectReadonlyNotice
+              action={readonlyAction}
+              state={project?.lifecycle_state}
+            />
           </header>
           <button
             aria-expanded={menuOpen}

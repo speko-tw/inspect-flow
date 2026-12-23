@@ -56,7 +56,9 @@ export function ProjectItemLibraryActions({
     (editable ??
       (user.is_admin ||
         (permission?.key === permissionKey && permission.allowed)))
-  const canSave = canManageTemplateLibrary(user) && canPropose
+  // TPL-R09：存為範本只看範本管理權（門檻待負責人決定，本單不改），
+  // 結案與封存才收起入口。
+  const canSave = lifecycleState === 'ACTIVE' && canManageTemplateLibrary(user)
   return (
     <section aria-label="範本操作" className="project-item-library-actions">
       <h3>範本操作</h3>

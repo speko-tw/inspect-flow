@@ -50,6 +50,22 @@ def test_lifecycle_round_trip(perm_world, actor):
     assert len(events) == 4
 
 
+def test_lifecycle_member_count_matches_project_overview(perm_world):
+    """確認框的成員數與概況「啟用成員」同一口徑（DOM-R77）。"""
+    from app.models import User
+
+    world = perm_world
+    stranger = world.user("viewer")
+    stranger_row = world.db.get(User, stranger.id)
+    stranger_row.is_active = False
+    world.db.commit()
+    path = f"/api/v1/projects/{world.project.id}"
+    overview = world.client("manager").get(f"{path}/workflow-summary")
+    lifecycle = world.client("manager").get(f"{path}/lifecycle")
+    assert overview.status_code == 200, overview.text
+    assert lifecycle.json()["member_count"] == overview.json()["member_count"]
+
+
 @pytest.mark.parametrize(
     "actor",
     [
@@ -313,12 +329,17 @@ def test_closed_allows_real_report_draft_archived_denies(db_session):
     assert client.get(f"{path}/reports").status_code == 200
 
 
-def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
-    """逾期信與儀表板共用過濾，結案不催辦；歷史查核資料不刪除。"""
+def test_overdue_and_current_workload_count_closed_exclude_archived(
+    perm_world,
+):
+    """ADM-R57／R62：結案仍計入逾期與目前工作量，只排除封存。"""
     from datetime import date
 
     from app.models import InspectionPlan, InspectionTask
-    from app.services.admin_dashboard import _task_counts
+    from app.services.admin_dashboard import (
+        _task_counts,
+        list_dashboard_engineers,
+    )
     from app.services.overdue_plans import unfinished_plan_filters
 
     world = perm_world
@@ -339,6 +360,7 @@ def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
             plan_id=plan.id,
             name="DEMO 未完任務",
             status="PENDING",
+            assignee_id=actor.id,
             created_by=actor.id,
             updated_by=actor.id,
         )
@@ -353,8 +375,20 @@ def test_overdue_and_current_workload_exclude_closed_and_archived(perm_world):
                 InspectionPlan.id == plan.id,
             )
         ).all()
-        assert counts["pending_count"] == (1 if state == "ACTIVE" else 0)
-        assert bool(overdue_ids) is (state == "ACTIVE")
+        counted = state != "ARCHIVED"
+        assert counts["pending_count"] == (1 if counted else 0)
+        assert bool(overdue_ids) is counted
+        # 同頁的「派給誰」與摘要待開始必須同一口徑。
+        engineers = list_dashboard_engineers(
+            world.db,
+            user_id=actor.id,
+            project_id=None,
+            cursor=None,
+            limit=50,
+            query=None,
+        )["items"]
+        assigned = sum(int(row["assigned_pending_count"]) for row in engineers)
+        assert assigned == counts["pending_count"]
         world.db.rollback()
         if state == "ACTIVE":
             assert transition(world, "CLOSED", 0).status_code == 200
@@ -429,6 +463,67 @@ def test_archive_waits_for_running_report_generation(db_session):
         == 200
     )
     assert client.get(path).json()["archived_at"].endswith("Z")
+
+
+def test_archive_reclaims_expired_generation_in_same_transaction(
+    db_session,
+):
+    """DOM-R94、RPT-R11：已過租約的產製先回收再封存，晚到者不能提交。"""
+    from datetime import timedelta
+
+    from app.db.clock import utc_now
+    from app.models import ReportGenerationAttempt
+    from tests.api.test_report_records import _client
+    from tests.db.conftest import (
+        create_root_user_with_company,
+        make_system_admin,
+    )
+    from tests.services.test_report_selection import _world
+
+    actor = create_root_user_with_company(db_session, "LIFE-EXPIRED")
+    make_system_admin(actor)
+    db_session.flush()
+    world = _world(db_session, actor)
+    client = _client(db_session, actor)
+    path = f"/api/v1/projects/{world['project'].id}/lifecycle"
+    assert (
+        client.post(
+            path, json={"state": "CLOSED", "expected_revision": 0}
+        ).status_code
+        == 200
+    )
+    now = utc_now()
+    report = world["report"]
+    report.status = "GENERATING"
+    attempt = ReportGenerationAttempt(
+        report_id=report.id,
+        idempotency_key="DEMO-expired",
+        status="RUNNING",
+        origin_status="DRAFT",
+        started_at=now - timedelta(days=3),
+        lease_expires_at=now - timedelta(days=3, minutes=-10),
+        worker_heartbeat_at=now - timedelta(days=3),
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    db_session.add(attempt)
+    db_session.commit()
+    response = client.post(
+        path, json={"state": "ARCHIVED", "expected_revision": 1}
+    )
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    # 回收讓晚到的 worker 搶不到 RUNNING，封存後不會再寫入。
+    assert attempt.status == "FAILED"
+    assert attempt.error_code == "LEASE_EXPIRED"
+    assert report.status == "DRAFT"
+    events = db_session.scalars(
+        select(AuditLog.event_type).where(
+            AuditLog.project_id == world["project"].id
+        )
+    ).all()
+    assert "report.generation_failed" in events
+    assert "project.archived" in events
 
 
 def test_report_named_deployment_prefix_does_not_allow_inspection_write(

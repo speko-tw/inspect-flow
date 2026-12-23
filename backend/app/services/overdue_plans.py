@@ -51,9 +51,10 @@ def unfinished_plan_filters() -> list[ColumnElement[bool]]:
         )
         .exists()
     )
+    # ADM-R62：只排除封存 Project；結案 Project 仍計入逾期。
     return [
         InspectionPlan.project_id.in_(
-            select(Project.id).where(Project.lifecycle_state == "ACTIVE")
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
         ),
         InspectionPlan.is_archived.is_(False),
         InspectionPlan.status.not_in(("COMPLETED", "CANCELLED")),

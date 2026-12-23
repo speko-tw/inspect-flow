@@ -72,9 +72,35 @@ async function prepare(label) {
     .getByRole("button", { name: label })
     .click();
   await page.getByRole("button", { name: "取消", exact: true }).waitFor();
-  assert.match(
-    await page.locator(".project-lifecycle").innerText(),
-    /未完成任務 \d+ 筆/,
+  const text = await page.locator(".project-lifecycle").innerText();
+  assert.match(text, /啟用成員 \d+ 人/);
+  if (label === "結案專案") {
+    // 還有未完成任務時，要明講結案後不能再填寫，並可前往查看。
+    assert.match(text, /還有 \d+ 筆任務尚未完成，結案後這 \d+ 筆不能再填寫結果/);
+    await page
+      .locator(".project-lifecycle")
+      .getByRole("link", { name: /^查看這 \d+ 筆任務$/ })
+      .waitFor();
+  }
+}
+
+/** 成功後本區塊要有結果訊息，且焦點在該訊息上（UDS-R18、RG-M25）。 */
+async function expectResult(message) {
+  const status = page
+    .locator(".project-lifecycle")
+    .getByRole("status")
+    .filter({ hasText: message });
+  await status.waitFor();
+  await page.waitForFunction(
+    (text) => {
+      const active = document.activeElement;
+      return (
+        active?.getAttribute("role") === "status" &&
+        active.textContent.includes(text) &&
+        Boolean(active.closest(".project-lifecycle"))
+      );
+    },
+    message,
   );
 }
 
@@ -90,8 +116,9 @@ async function confirm(label) {
 
 try {
   await page.goto(base);
-  await page.getByLabel("帳號名稱或 Email").fill("admin");
-  await page.getByLabel("密碼", { exact: true }).fill("DemoAdmin2026");
+  // 專案經理身分走完整流程；Admin 另有其他入口，不代表一般管理者看到的畫面。
+  await page.getByLabel("帳號名稱或 Email").fill("demo-office");
+  await page.getByLabel("密碼", { exact: true }).fill("DemoOffice2026");
   await page.getByRole("button", { name: "登入", exact: true }).click();
   await page.getByLabel("帳號名稱或 Email").waitFor({ state: "detached" });
   for (const width of [375, 1280]) {
@@ -99,7 +126,7 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme });
       const prefix = `${width}-${colorScheme}`;
-      await page.goto(`${base}/projects/manage`);
+      await page.goto(`${base}/projects`);
       await page
         .getByRole("link", { name: "開啟專案", exact: true })
         .first()
@@ -110,6 +137,23 @@ try {
         .first()
         .click();
       await page.goto(`${base}/projects/${projectId}`);
+      // 結案、封存很少用：在概況最下方，不擋在「下一步」之前。
+      await page.getByRole("heading", { name: "專案狀態" }).waitFor();
+      assert(
+        await page.evaluate(() => {
+          const next = document.getElementById("project-next-step-heading");
+          const state = document.getElementById("project-state-heading");
+          return (
+            state &&
+            (!next ||
+              Boolean(
+                next.compareDocumentPosition(state) &
+                  Node.DOCUMENT_POSITION_FOLLOWING,
+              ))
+          );
+        }),
+        "專案狀態區塊應在下一步之後",
+      );
       await page
         .locator(".project-lifecycle")
         .getByRole("button", { name: "結案專案" })
@@ -119,7 +163,8 @@ try {
       await page.getByRole("button", { name: "取消", exact: true }).click();
       await prepare("結案專案");
       await confirm("結案專案");
-      await page.getByText("已結案", { exact: true }).waitFor();
+      await expectResult("專案已結案。");
+      await page.getByText("已結案", { exact: true }).first().waitFor();
       assert.equal(
         await page
           .getByRole("link", { name: "修改專案", exact: true })
@@ -161,6 +206,29 @@ try {
             .count(),
           0,
         );
+        if (section === "members") {
+          // 專案經理的成員頁也不得留任何修改入口（DOM-R94）。
+          for (const pattern of [
+            /^加入成員$/,
+            /移出專案/,
+            /轉移專案經理/,
+            /批次指派角色/,
+          ]) {
+            assert.equal(
+              await page
+                .getByRole("button", { name: pattern })
+                .or(page.getByRole("link", { name: pattern }))
+                .count(),
+              0,
+              String(pattern),
+            );
+          }
+          assert.equal(await page.getByRole("checkbox").count(), 0);
+          assert.equal(
+            await page.getByRole("link", { name: /^修改.*角色$/ }).count(),
+            0,
+          );
+        }
         await screenshot(`${prefix}-closed-${section}`);
       }
       for (const key of ["B_pending_b", "B_in_progress"]) {
@@ -191,7 +259,8 @@ try {
         .waitFor();
       await prepare("封存專案");
       await confirm("封存專案");
-      await page.getByText("已封存", { exact: true }).waitFor();
+      await expectResult("專案已封存。");
+      await page.getByText("已封存", { exact: true }).first().waitFor();
       const frozen = await page.request.post(
         `${base}/api/v1/projects/${projectId}/reports`,
         { data: {} },
@@ -214,11 +283,13 @@ try {
       await screenshot(`${prefix}-restore-reason`);
       await page.getByLabel("恢復原因（必填）").fill("DEMO 補辦報告");
       await confirm("恢復專案");
-      await page.getByText("已結案", { exact: true }).waitFor();
+      await expectResult("專案已恢復為結案。");
+      await page.getByText("已結案", { exact: true }).first().waitFor();
       await prepare("恢復專案");
       await page.getByLabel("恢復原因（必填）").fill("DEMO 繼續查核");
       await confirm("恢復專案");
-      await page.getByText("進行中", { exact: true }).waitFor();
+      await expectResult("專案已恢復為進行中。");
+      await page.getByText("進行中", { exact: true }).first().waitFor();
       await screenshot(`${prefix}-active`);
     }
   }

@@ -221,6 +221,24 @@ export default function ProjectHomePage() {
       project={summary?.project ?? null}
       projectId={projectId}
       viewerPermissions={summary?.viewer_permission_codes ?? []}
+      readonlyAction={
+        summary?.can_manage_lifecycle ? (
+          <>
+            {' '}
+            <button
+              className="btn btn-text"
+              type="button"
+              onClick={() => {
+                const target = document.getElementById('project-state-heading')
+                target?.scrollIntoView?.({ block: 'center' })
+                target?.focus({ preventScroll: true })
+              }}
+            >
+              恢復專案
+            </button>
+          </>
+        ) : undefined
+      }
     >
       <section
         className="project-home-page"
@@ -252,13 +270,6 @@ export default function ProjectHomePage() {
             </>
           )}
         </div>
-        {summary?.can_manage_lifecycle && (
-          <ProjectLifecyclePanel
-            projectId={projectId}
-            state={summary.project.lifecycle_state}
-            onChanged={() => setLifecycleReload((value) => value + 1)}
-          />
-        )}
         {projectNotice && (
           <p className="notice-success" ref={noticeRef} role="status">
             {projectNotice}
@@ -393,6 +404,14 @@ export default function ProjectHomePage() {
               )}
             </dl>
           </>
+        )}
+        {/* 結案、封存很少用，放在概況最下方，不擋在「下一步」之前。 */}
+        {summary?.can_manage_lifecycle && (
+          <ProjectLifecyclePanel
+            projectId={projectId}
+            state={summary.project.lifecycle_state}
+            onChanged={() => setLifecycleReload((value) => value + 1)}
+          />
         )}
       </section>
     </ProjectSectionShell>
