@@ -209,6 +209,19 @@ export default function ReportWorkspace({
         <ReportSourcePicker
           canGenerate={canGenerate}
           busy={busy}
+          initialExcludedCaptionIds={detail?.selections
+            .filter(
+              (entry) =>
+                entry.selection_type === 'evidence' &&
+                entry.selected &&
+                !detail.selections.some(
+                  (caption) =>
+                    caption.selection_type === 'evidence_caption' &&
+                    caption.selected &&
+                    caption.source_record_id === entry.source_record_id,
+                ),
+            )
+            .map((entry) => entry.source_record_id)}
           initialSelections={detail?.selections
             .filter(
               (entry) =>
@@ -362,7 +375,9 @@ export default function ReportWorkspace({
           {message && <Notice variant="info">{message}</Notice>}
           {error && <Notice variant="error">{error}</Notice>}
         </section>
-        <Link to={`/projects/${projectId}/items`}>前往查核項目修正來源</Link>
+        <Link to={`/projects/${projectId}/inspection-items`}>
+          前往查核項目修正來源
+        </Link>
       </section>
     )
   }

@@ -107,6 +107,9 @@ it('重整詳情可讀舊快照，資料已變動時明示過期下載', async (
   expect(await screen.findByText('上次產製的名稱')).toBeInTheDocument()
   expect(screen.getByText('上次工程名')).toBeInTheDocument()
   expect(
+    screen.getByRole('link', { name: '前往查核項目修正來源' }),
+  ).toHaveAttribute('href', '/projects/p1/inspection-items')
+  expect(
     screen.getByRole('link', { name: /過期・僅供核對.*DOCX/ }),
   ).toHaveAttribute('href', '/api/old.docx')
 })

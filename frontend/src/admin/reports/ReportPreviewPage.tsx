@@ -64,6 +64,7 @@ export function ReportSourcePicker({
   onContinue,
   onReturn,
   initialSelections = [],
+  initialExcludedCaptionIds = [],
 }: {
   canGenerate?: boolean
   busy?: boolean
@@ -73,6 +74,7 @@ export function ReportSourcePicker({
   ) => Promise<void>
   onReturn?: () => void
   initialSelections?: string[]
+  initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
   const generation = useReportGeneration(projectId)
@@ -108,6 +110,7 @@ export function ReportSourcePicker({
   const sourceErrorRef = useRef<HTMLParagraphElement>(null)
   const focusSourceError = useRef(false)
   const initialIds = useRef(initialSelections)
+  const initialExcluded = useRef(initialExcludedCaptionIds)
 
   useEffect(() => {
     if (!dateError) return
@@ -131,7 +134,9 @@ export function ReportSourcePicker({
             selected: initialIds.current.includes(item.id),
           })),
         )
-        setExcludedCaptionIds(new Set())
+        setExcludedCaptionIds(new Set(initialExcluded.current))
+        initialIds.current = []
+        initialExcluded.current = []
         if (Object.values(filters).every((value) => !value)) {
           setFilterOptions(result.items)
         }
@@ -191,6 +196,8 @@ export function ReportSourcePicker({
       return
     }
     setDateError(null)
+    initialIds.current = []
+    initialExcluded.current = []
     if (JSON.stringify(filters) === JSON.stringify(draft)) return
     focusSourceError.current = true
     setSelectionAttempt((attempt) => attempt + 1)

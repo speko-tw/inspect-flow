@@ -1,5 +1,6 @@
 .report-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   min-width: 0;
 }
@@ -204,4 +205,28 @@
   .report-form-footer {
     grid-column: 1 / -1;
   }
+}
+
+.report-actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.report-records > li > div > a,
+.report-workspace > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.report-workspace > .report-preview {
+  min-width: 0;
+  max-width: 100%;
 }

@@ -1019,3 +1019,36 @@ describe('ReportPreviewPage generation', () => {
     expect(screen.getByRole('status', { name: '預覽已產生' })).toBeVisible()
   })
 })
+
+it('resumes the stored photo-caption exclusions when returning to selection', async () => {
+  const next = vi.fn().mockResolvedValue(undefined)
+  vi.mocked(getReportPreviewSources).mockResolvedValue({
+    items: [source('1')],
+  })
+  render(
+    <MemoryRouter initialEntries={['/projects/project-1/reports']}>
+      <Routes>
+        <Route
+          path="/projects/:projectId/reports"
+          element={
+            <ReportPreviewPage
+              canGenerate
+              initialSelections={['1']}
+              initialExcludedCaptionIds={['photo-shared']}
+              onContinue={next}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  )
+  fireEvent.click(
+    await screen.findByRole('button', { name: /展開項次與照片/ }),
+  )
+  expect(
+    screen.getByRole('checkbox', { name: /收錄.*照片註記/ }),
+  ).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: '下一步：填寫報告資料' }))
+  await waitFor(() => expect(next).toHaveBeenCalled())
+  expect(next.mock.calls[0][1]).toEqual(new Set(['photo-shared']))
+})

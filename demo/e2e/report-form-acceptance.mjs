@@ -26,6 +26,15 @@ async function capture(name) {
   await page.screenshot({ path: path.join(output, `${name}.png`), fullPage: true })
   evidence.push(name)
 }
+async function captureThemes(name) {
+  for (const width of [1280, 375]) {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
+      await page.setViewportSize({ width, height: 1000 })
+      await capture(`${name}-${width}-${theme}`)
+    }
+  }
+}
 try {
   await page.goto(base)
   await page.getByLabel('帳號名稱或 Email').fill('demo-office')
@@ -35,11 +44,12 @@ try {
   const project = page.getByRole('row').filter({ hasText: '示範廠擴建機電工程' })
   await project.getByRole('link', { name: '開啟專案' }).click()
   await page.getByRole('link', { name: '報告', exact: true }).click()
+  await captureThemes('list')
   await page.getByRole('button', { name: '新增報告' }).click()
   const checkboxes = page.locator('.report-preview-item-main input:not(:disabled)')
   await checkboxes.first().waitFor()
   await checkboxes.first().check()
-  await capture('selection-1280-light')
+  await captureThemes('selection')
   await page.getByRole('button', { name: '下一步：填寫報告資料' }).click()
   await page.getByRole('heading', { name: '填寫報告資料', exact: true }).waitFor()
   assert.match(await page.getByLabel('文件編號', { exact: true }).inputValue(), /FCV-\d{3,}$/)
@@ -94,6 +104,8 @@ try {
     const response = await page.request.get(base + detail.downloads[extension])
     assert.equal(response.status(), 200)
     assert.match(response.headers()['content-disposition'], new RegExp(`_A\\.${extension}`))
+    const link = page.getByRole('link', { name: `下載 ${extension.toUpperCase()}`, exact: true })
+    assert.ok((await link.boundingBox()).height >= 44, '下載命中區至少 44px')
     const body = await response.body()
     assert.ok(body.length > 1000)
     await writeFile(path.join(output, `first.${extension}`), body)
@@ -125,6 +137,11 @@ try {
   await row.getByRole('button', { name: '捨棄草稿', exact: true }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
   assert.equal((await (await page.request.get(detailUrl)).json()).status, 'PENDING_ISSUE')
+
+  await row.getByRole('button', { name: '查看報告', exact: true }).click()
+  await page.getByRole('link', { name: '前往查核項目修正來源' }).click()
+  await page.waitForURL((url) => url.pathname.endsWith('/inspection-items'))
+  await page.getByRole('heading', { name: '專案查核項目', exact: true }).first().waitFor()
   assert.deepEqual(errors, [])
   await writeFile(path.join(output, 'evidence.json'), JSON.stringify({
     status: 'PASS', reportId, screenshots: evidence, pageErrors: errors,
