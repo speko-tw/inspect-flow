@@ -70,6 +70,7 @@ describe('SUP-AC11：求助列', () => {
     const firstView = renderLogin()
     const help = screen.getByRole('link', { name: '忘記密碼？' })
     expect(help).toHaveAttribute('href', '/support#contact')
+    expect(help).toHaveClass('auth-help__link')
     expect(screen.getAllByRole('link')).toHaveLength(2)
     expect(screen.queryByText(/請聯絡貴公司的系統管理員/)).toBeNull()
     fireEvent.click(help)
@@ -82,6 +83,7 @@ describe('SUP-AC11：求助列', () => {
     renderLogin()
     const assistance = screen.getByRole('link', { name: '需要協助？' })
     expect(assistance).toHaveAttribute('href', '/support')
+    expect(assistance).toHaveClass('auth-help__link')
     const password = screen.getByLabelText('密碼')
     const button = screen.getByRole('button', { name: '登入' })
     expect(

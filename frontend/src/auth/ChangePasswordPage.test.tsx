@@ -112,7 +112,7 @@ async function renderReadyPage() {
     ),
   ).toBeNull()
   expect(screen.getByRole('group', { name: '密碼資料' })).toHaveTextContent(
-    '請輸入臨時密碼，再設定自己的新密碼。',
+    '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。',
   )
 }
 
@@ -223,7 +223,7 @@ describe('全無權限帳號的設定落點（role-tasks.md）', () => {
       ),
     ).toBeNull()
     expect(screen.getByRole('group', { name: '密碼資料' })).toHaveTextContent(
-      '請輸入臨時密碼，再設定自己的新密碼。',
+      '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。',
     )
     expect(screen.getByRole('status')).toHaveTextContent(
       '你的帳號尚未開通任何功能，請洽系統管理員開通。',
@@ -809,6 +809,8 @@ it('強制模式的必填錯誤、摘要與表單說明使用臨時密碼', asyn
   ).toBeGreaterThan(0)
   expect(screen.getByRole('group', { name: '密碼資料' })).toBeVisible()
   expect(
-    screen.getByText('請輸入臨時密碼，再設定自己的新密碼。'),
+    screen.getByText(
+      '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。',
+    ),
   ).toBeVisible()
 })

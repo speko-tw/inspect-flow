@@ -187,6 +187,7 @@ export default function LoginPage() {
         </div>
         <div className="auth-help">
           <Link
+            className="auth-help__link"
             to={
               resetEnabled
                 ? ROUTES.forgotPassword.path
@@ -197,7 +198,7 @@ export default function LoginPage() {
             忘記密碼？
           </Link>
           <Link
-            className="btn btn-text"
+            className="auth-help__link"
             state={{ from: ROUTES.login.path }}
             to={ROUTES.support.path}
           >

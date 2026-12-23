@@ -101,7 +101,7 @@ describe('PointGrid 定案輸入流程', () => {
         screen.getByText('逐項填寫，或從 Excel 複製後直接貼上。'),
       ).toBeVisible()
       for (let index = 0; index < 3; index += 1) {
-        fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+        fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
         expect(title).toHaveFocus()
         expect(screen.getAllByRole('textbox', { name: /^項次名稱/ })).toEqual([
           title,
@@ -132,7 +132,7 @@ describe('PointGrid 定案輸入流程', () => {
       container.querySelector<HTMLElement>('.point-grid__actions')!,
     )
     expect(heading.getByText(`已填 ${count}／200`)).toBeVisible()
-    for (const name of ['新增項次', '貼上表格資料']) {
+    for (const name of ['再填一個項次', '貼上表格資料']) {
       const button = actions.getByRole('button', { name })
       if (count === 200) expect(button).toBeDisabled()
       else expect(button).toBeEnabled()
@@ -150,7 +150,9 @@ describe('PointGrid 定案輸入流程', () => {
     )
     expect(heading.getByText('已填 200／200')).toBeVisible()
     expect(screen.getAllByRole('article')).toHaveLength(200)
-    expect(actions.getByRole('button', { name: '新增項次' })).toBeDisabled()
+    expect(
+      actions.getByRole('button', { name: '再填一個項次' }),
+    ).toBeDisabled()
     expect(
       actions.getByRole('button', { name: '貼上表格資料' }),
     ).toBeDisabled()
@@ -167,7 +169,7 @@ describe('PointGrid 定案輸入流程', () => {
       within(heading as HTMLElement).getByRole('group', { name: '檢視' }),
     ).toBeVisible()
     const actions = screen.getByRole('button', {
-      name: '新增項次',
+      name: '再填一個項次',
     }).parentElement!
     expect(
       screen.getByRole('table').compareDocumentPosition(actions) &

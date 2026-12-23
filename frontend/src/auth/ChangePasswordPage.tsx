@@ -310,7 +310,7 @@ export default function ChangePasswordPage() {
             title={forced ? '密碼資料' : '設定新密碼'}
             description={
               forced
-                ? '請輸入臨時密碼，再設定自己的新密碼。'
+                ? '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。'
                 : '請依序輸入目前與新密碼。'
             }
           >

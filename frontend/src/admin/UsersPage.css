@@ -202,6 +202,7 @@
 
 .person-governance-grants {
   display: grid;
+  grid-auto-rows: max-content;
   gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -213,7 +214,8 @@
   font-weight: 600;
 }
 
-.person-governance-grants label {
+/* 讓管理權卡片的 grid 勝過全域 checkbox label flex，checkbox 對齊標題。 */
+.person-governance-grants label:has(> input[type='checkbox']) {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   column-gap: var(--space-3);

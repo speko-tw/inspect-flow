@@ -10,14 +10,21 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-2) var(--space-3);
-  margin: var(--space-3) 0;
+  margin: 0;
   font-size: var(--font-size-small);
 }
 
-.auth-help a {
-  min-height: var(--touch-target);
+.auth-help__link {
   display: inline-flex;
+  flex: 0 1 auto;
+  min-height: var(--touch-target);
   align-items: center;
+  color: var(--color-link);
+  font-weight: 400;
+}
+
+.auth-help__link:first-child {
+  margin-inline-end: auto;
 }
 
 /* 錯誤框內的求助句：獨立一行，連結有足夠的點擊高度。 */

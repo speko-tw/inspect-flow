@@ -377,7 +377,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     submit()
 
     await screen.findByTestId('state')
@@ -392,7 +392,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
     renderPage(apiWith())
     screen.getByLabelText('項次名稱 第 1 項').focus()
 
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
 
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByLabelText('項次名稱 第 1 項')).toHaveFocus()
@@ -406,14 +406,14 @@ describe('ProjectItemCreatePage 表格建立', () => {
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '卡片有效列' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     fireEvent.change(screen.getByLabelText('項次名稱 第 1 項'), {
       target: { value: '已完成項次' },
     })
     fireEvent.change(screen.getByLabelText('判定 第 1 項'), {
       target: { value: 'none' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const blankTitle = screen.getByLabelText('項次名稱 第 2 項')
 
     fireEvent.blur(blankTitle, { relatedTarget: document.body })
@@ -947,7 +947,7 @@ describe('ProjectItemCreatePage 表格建立', () => {
 
   it('只多一列空白或名稱只有空白不算有未建立內容，離頁不攔截', () => {
     renderPage(apiWith())
-    fireEvent.click(screen.getByRole('button', { name: '新增項次' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     fireEvent.change(screen.getByLabelText('查核項目名稱'), {
       target: { value: '   ' },
     })
