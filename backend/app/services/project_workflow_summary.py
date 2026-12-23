@@ -3,7 +3,8 @@
 from typing import Literal, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import JSON, Uuid, func, or_, select, true
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -13,7 +14,6 @@ from app.models import (
     ProjectInspectionItem,
     ProjectZone,
     Report,
-    ReportSelection,
     ReportSnapshot,
     TaskInspectionItem,
     TaskRequirementSnapshot,
@@ -90,27 +90,41 @@ def count_unreported_completed_tasks(
     選取屬於查核項目；任一合格項目未成功納入就提示該任務一次。
     重查完成時間晚於成功快照時，舊報告不能吃掉本輪完成的提示。
     """
-    # #1248：先彙總成功產製時間，避免每個完成項目重掃全部報告。
+    # #1248：儲存草稿會重建選取列；只能認成功快照中的實際輸出內容。
+    # 在資料庫展開項目並彙總時間，避免逐項查詢或載入整份報告 JSON。
+    if session.get_bind().dialect.name == "postgresql":
+        snapshot_items = func.json_array_elements(
+            ReportSnapshot.data_snapshot_json["inspection_items"]
+        ).table_valued("value")
+        item_id = sql_cast(
+            sql_cast(snapshot_items.c.value, JSON)["id"].as_string(), Uuid
+        )
+    else:
+        snapshot_items = func.json_each(
+            ReportSnapshot.data_snapshot_json, "$.inspection_items"
+        ).table_valued("value")
+        # SQLite 的 Uuid 欄位存 32 碼，快照則保留標準 UUID 的連字號。
+        item_id = func.replace(
+            func.json_extract(snapshot_items.c.value, "$.id"), "-", ""
+        )
     # 失敗 attempt 也可能有快照；只有 Report 指向的快照才代表成功。
     latest_inclusion = (
         select(
-            ReportSelection.source_record_id.label("item_id"),
+            item_id.label("item_id"),
             func.max(ReportSnapshot.created_at).label("generated_at"),
         )
-        .select_from(ReportSelection)
-        .join(Report, Report.id == ReportSelection.report_id)
+        .select_from(Report)
         .join(
             ReportSnapshot,
             (ReportSnapshot.id == Report.snapshot_id)
             & (ReportSnapshot.report_id == Report.id),
         )
+        .join(snapshot_items, true())
         .where(
             Report.project_id == project_id,
             Report.status != "CANCELLED",
-            ReportSelection.selection_type == "inspection_item",
-            ReportSelection.selected.is_(True),
         )
-        .group_by(ReportSelection.source_record_id)
+        .group_by(item_id)
         .subquery()
     )
     return (

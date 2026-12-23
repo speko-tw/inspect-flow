@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.api.errors import APIError
 from app.models import (
@@ -1162,6 +1162,22 @@ def test_unreported_count_is_one_query_for_many_tasks(session, operator):
         selects.clear()
         assert count_unreported_completed_tasks(session, project_id) == 9
         assert len(selects) == 1
+        save_report_selections(
+            session,
+            world["report"].id,
+            operator.id,
+            [
+                {
+                    "selection_type": "inspection_item",
+                    "source_record_id": world["task_item"].id,
+                    "selected": True,
+                }
+            ],
+        )
+        _workflow_generated_snapshot(session, world["report"], operator)
+        selects.clear()
+        assert count_unreported_completed_tasks(session, project_id) == 8
+        assert len(selects) == 1
     finally:
         event.remove(session.get_bind(), "before_cursor_execute", collect)
     statement, parameters = selects[-1]
@@ -1178,11 +1194,22 @@ def _workflow_generated_snapshot(
     session, report, operator, *, at=None, attach=True
 ):
     """模擬成功提交指標；失敗 attempt 可有快照卻不會接到 Report。"""
+    from app.models import ReportSelection
+
+    selected_ids = session.scalars(
+        select(ReportSelection.source_record_id).where(
+            ReportSelection.report_id == report.id,
+            ReportSelection.selection_type == "inspection_item",
+            ReportSelection.selected.is_(True),
+        )
+    ).all()
     snapshot = ReportSnapshot(
         report_id=report.id,
         form_revision=report.form_revision,
         source_revision_hash="1" * 64,
-        data_snapshot_json={},
+        data_snapshot_json={
+            "inspection_items": [{"id": str(item)} for item in selected_ids]
+        },
         snapshot_sha256=uuid4().hex * 2,
         created_by=operator.id,
         updated_by=operator.id,

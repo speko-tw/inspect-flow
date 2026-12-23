@@ -2379,3 +2379,67 @@ def test_selection_change_and_regeneration_do_not_deadlock(world):
     finally:
         holder.close()
     assert response.status_code == 200, response.text
+
+
+def test_workflow_inclusion_uses_snapshot_items_on_database_backend(world):
+    """#1248：雙資料庫執行 JSON 聚合，草稿不能提前納入未輸出項目。"""
+    from app.services.project_workflow_summary import (
+        count_unreported_completed_tasks,
+    )
+    from app.services.report_selection import save_report_selections
+    from tests.services.test_report_selection import (
+        _workflow_generated_snapshot,
+    )
+
+    session, actor, *_ = world
+    sources = _report_generation_world(session, actor)
+    report = sources["report"]
+    project_id = sources["project"].id
+    selections = _report_generation_selections(sources)
+    save_report_selections(session, report.id, actor.id, selections)
+    _workflow_generated_snapshot(session, report, actor)
+    queries = []
+
+    def collect(_conn, _cursor, statement, parameters, *_args):
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append((statement, parameters))
+
+    def count(expected):
+        queries.clear()
+        assert (
+            count_unreported_completed_tasks(session, project_id) == expected
+        )
+        assert len(queries) == 1
+
+    event.listen(session.get_bind(), "before_cursor_execute", collect)
+    try:
+        count(0)
+        sources["recheck_item"].needs_reinspection = False
+        session.flush()
+        count(1)
+        selections.append(
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": sources["recheck_item"].id,
+                "selected": True,
+            }
+        )
+        save_report_selections(session, report.id, actor.id, selections)
+        count(1)
+        _workflow_generated_snapshot(session, report, actor)
+        count(0)
+    finally:
+        event.remove(session.get_bind(), "before_cursor_execute", collect)
+    statement, parameters = queries[-1]
+    dialect = session.get_bind().dialect.name
+    prefix = (
+        "EXPLAIN (FORMAT JSON) "
+        if dialect == "postgresql"
+        else "EXPLAIN QUERY PLAN "
+    )
+    plan = session.connection().exec_driver_sql(prefix + statement, parameters)
+    rows = plan.all()
+    assert rows
+    # PostgreSQL 的相關子查詢會形成 SubPlan；SQLite 直接標示 CORRELATED。
+    assert "SubPlan" not in str(rows)
+    assert "CORRELATED" not in str(rows)
