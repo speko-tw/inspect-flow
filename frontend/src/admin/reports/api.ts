@@ -205,10 +205,14 @@ export function getReport(projectId: string, reportId: string) {
 export function createReportDraft(
   projectId: string,
   selections: ReportSelectionEntry[],
+  templateVersionId?: string,
 ) {
   return request<ReportRecord>(`/projects/${projectId}/reports`, {
     method: 'POST',
-    body: JSON.stringify({ selections }),
+    body: JSON.stringify({
+      selections,
+      ...(templateVersionId ? { template_version_id: templateVersionId } : {}),
+    }),
   })
 }
 

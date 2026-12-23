@@ -77,17 +77,20 @@ it.each(CASES)('%s：子頁籤與報告樣板的可見性', async (role, read) =
     return
   }
   const tabs = within(screen.getByRole('navigation', { name: '範本頁籤' }))
-  expect(tabs.getByRole('link', { name: '查核項目範本' })).toHaveAttribute(
+  expect(tabs.getByRole('link', { name: '查核項目' })).toHaveAttribute(
     'aria-current',
     'page',
   )
-  expect(tabs.queryByRole('link', { name: '報告樣板' })).toBeNull()
+  expect(tabs.getByRole('link', { name: '報告樣板' })).toHaveAttribute(
+    'href',
+    '/templates/report',
+  )
   if (['admin', 'template-manager'].includes(role)) {
     expect(
-      await tabs.findByRole('link', { name: '範本建議（待審 3）' }),
+      await tabs.findByRole('link', { name: '建議（待審 3）' }),
     ).toHaveAttribute('href', '/templates/suggestions')
   } else {
-    expect(tabs.getByRole('link', { name: '我的範本建議' })).toHaveAttribute(
+    expect(tabs.getByRole('link', { name: '建議' })).toHaveAttribute(
       'href',
       '/settings/template-suggestions',
     )
@@ -102,7 +105,7 @@ it('非審核者從頁籤進入個人清單時帶「範本」來源，清單不�
       <LocationProbe />
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByRole('link', { name: '我的範本建議' }))
+  fireEvent.click(screen.getByRole('link', { name: '建議' }))
   expect(screen.getByLabelText('導覽狀態')).toHaveTextContent(
     '{"origin":"templates"}',
   )
@@ -120,13 +123,13 @@ it('待審讀取失敗保留入口，寫入事件後重讀後端數量', async (
     </MemoryRouter>,
   )
   await act(async () => {})
-  expect(screen.getByRole('link', { name: '範本建議' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '建議' })).toHaveAttribute(
     'aria-current',
     'page',
   )
   act(() => window.dispatchEvent(new Event(SUGGESTIONS_CHANGED)))
   expect(
-    await screen.findByRole('link', { name: '範本建議（待審 2）' }),
+    await screen.findByRole('link', { name: '建議（待審 2）' }),
   ).toBeVisible()
 })
 
@@ -147,9 +150,9 @@ it('非審核者開審核網址不高亮個人建議頁籤', () => {
       <TemplateTabs user={person('viewer')} />
     </MemoryRouter>,
   )
-  expect(
-    screen.getByRole('link', { name: '我的範本建議' }),
-  ).not.toHaveAttribute('aria-current')
+  expect(screen.getByRole('link', { name: '建議' })).not.toHaveAttribute(
+    'aria-current',
+  )
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
@@ -159,7 +162,7 @@ it('範本庫尾斜線仍顯示並高亮頁籤', () => {
       <TemplateTabs user={person('viewer')} />
     </MemoryRouter>,
   )
-  expect(screen.getByRole('link', { name: '查核項目範本' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '查核項目' })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -192,14 +195,13 @@ it('換頁等待新待審數時保留上次數量，回應後更新', async () =
       <TemplateTabs user={person('template-manager')} />
     </MemoryRouter>,
   )
-  await screen.findByRole('link', { name: '範本建議（待審 3）' })
+  await screen.findByRole('link', { name: '建議（待審 3）' })
   fireEvent.click(screen.getByRole('button', { name: '前往審核' }))
   expect(fetchMock).toHaveBeenCalledTimes(2)
-  expect(
-    screen.getByRole('link', { name: '範本建議（待審 3）' }),
-  ).toHaveAttribute('aria-current', 'page')
+  expect(screen.getByRole('link', { name: '建議（待審 3）' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   await act(async () => resolveCount(Response.json({ pending_count: 2 })))
-  expect(
-    screen.getByRole('link', { name: '範本建議（待審 2）' }),
-  ).toBeVisible()
+  expect(screen.getByRole('link', { name: '建議（待審 2）' })).toBeVisible()
 })

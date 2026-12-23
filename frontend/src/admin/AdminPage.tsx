@@ -52,6 +52,7 @@ import { TemplateTabs } from './templates/TemplateTabs'
 const PlanningPage = lazy(() => import('./planning/PlanningPage'))
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
+const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
@@ -592,6 +593,25 @@ function AdminPageContent() {
             />
             {PROJECT_ROUTES}
             <Route
+              path={nestedRoutePath(ROUTES.reportTemplates, ROUTES.adminShell)}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage canManage />
+                </AdminRouteSuspense>
+              }
+            />
+            <Route
+              path={nestedRoutePath(
+                ROUTES.reportTemplateDetail,
+                ROUTES.adminShell,
+              )}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage canManage />
+                </AdminRouteSuspense>
+              }
+            />
+            <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}
               element={
                 <AdminRouteSuspense>
@@ -739,6 +759,33 @@ function MemberAdminShell({
             }
           />
           {PROJECT_ROUTES}
+          {canAccessRoute(user, ROUTES.reportTemplates) && (
+            <Route
+              path={nestedRoutePath(ROUTES.reportTemplates, ROUTES.adminShell)}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage
+                    canManage={canManageTemplateLibrary(user)}
+                  />
+                </AdminRouteSuspense>
+              }
+            />
+          )}
+          {canAccessRoute(user, ROUTES.reportTemplateDetail) && (
+            <Route
+              path={nestedRoutePath(
+                ROUTES.reportTemplateDetail,
+                ROUTES.adminShell,
+              )}
+              element={
+                <AdminRouteSuspense>
+                  <ReportTemplatesPage
+                    canManage={canManageTemplateLibrary(user)}
+                  />
+                </AdminRouteSuspense>
+              }
+            />
+          )}
           {canAccessRoute(user, ROUTES.adminTemplates) && (
             <Route
               path={nestedRoutePath(ROUTES.adminTemplates, ROUTES.adminShell)}

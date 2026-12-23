@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, matchPath, useLocation } from 'react-router'
 
+import { TEMPLATE_TAB_LABELS } from '../../terms'
 import type { CurrentUser } from '../../auth/api'
 import {
   canBrowseTemplates,
@@ -20,7 +21,9 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
   const mine =
     pathname.startsWith(`${SUGGESTION_BASE.mine}/`) ||
     pathname === SUGGESTION_BASE.mine
-  const visible = canBrowseTemplates(user) && (library || review || mine)
+  const report = pathname.startsWith('/templates/report')
+  const visible =
+    canBrowseTemplates(user) && (library || report || review || mine)
   const manager = canManageTemplateLibrary(user)
   const [pending, setPending] = useState<{
     userId: string
@@ -59,7 +62,10 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
   return (
     <nav aria-label="範本頁籤" className="template-tabs">
       <Link aria-current={library ? 'page' : undefined} to="/templates">
-        查核項目範本
+        {TEMPLATE_TAB_LABELS.items}
+      </Link>
+      <Link aria-current={report ? 'page' : undefined} to="/templates/report">
+        {TEMPLATE_TAB_LABELS.reports}
       </Link>
       <Link
         aria-current={(manager ? review || mine : mine) ? 'page' : undefined}
@@ -70,7 +76,7 @@ export function TemplateTabs({ user }: { user: CurrentUser }) {
         }
         to={manager ? SUGGESTION_BASE.review : SUGGESTION_BASE.mine}
       >
-        {manager ? '範本建議' : '我的範本建議'}
+        {TEMPLATE_TAB_LABELS.suggestions}
         {manager && count !== null && `（待審 ${count}）`}
       </Link>
     </nav>

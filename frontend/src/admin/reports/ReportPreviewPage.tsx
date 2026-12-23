@@ -1,4 +1,5 @@
 import { Notice } from '../../ui/Notice'
+import { ReportTemplateChoice } from './ReportTemplateChoice'
 import {
   useEffect,
   useMemo,
@@ -69,18 +70,22 @@ export function ReportSourcePicker({
   onReturn,
   initialSelections = [],
   initialExcludedCaptionIds = [],
+  chooseTemplate = false,
 }: {
   canGenerate?: boolean
+  chooseTemplate?: boolean
   busy?: boolean
   onContinue: (
     items: ReportPreviewItem[],
     excluded: Set<string>,
+    templateVersionId?: string,
   ) => Promise<(() => void) | void>
   onReturn: () => void
   initialSelections?: string[]
   initialExcludedCaptionIds?: string[]
 }) {
   const { projectId = '' } = useParams()
+  const [templateVersionId, setTemplateVersionId] = useState('')
   const [draft, setDraft] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ReportPreviewFilters>(EMPTY_FILTERS)
   const [items, setItems] = useState<SelectableItem[]>([])
@@ -204,7 +209,7 @@ export function ReportSourcePicker({
       [...excludedCaptionIds].sort(),
     ]) !== baseline
   const leave = useUnsavedNavigationGuard(
-    dirty,
+    dirty || Boolean(templateVersionId),
     '挑選的項目還沒有存進報告。確定要離開嗎？',
   )
   const generating = busy
@@ -549,6 +554,7 @@ export function ReportSourcePicker({
             void onContinue(
               items.filter((item) => item.selected),
               excludedCaptionIds,
+              templateVersionId || undefined,
             ).then((proceed) => {
               if (proceed) leave.allowNavigation(proceed)
             })
@@ -568,6 +574,13 @@ export function ReportSourcePicker({
               : '下一步會先存好挑選範圍，再讓你填寫報告資料。'}
         </span>
       </div>
+      {chooseTemplate && canGenerate && (
+        <ReportTemplateChoice
+          projectId={projectId}
+          value={templateVersionId}
+          onChange={setTemplateVersionId}
+        />
+      )}
       <UnsavedLeaveBox guard={leave} />
       {photo && (
         <PhotoDialog

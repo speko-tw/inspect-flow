@@ -1,0 +1,115 @@
+/* #908：沿用語意色與細線分段，手機不保留橫向操作欄。 */
+.report-templates-page {
+  max-width: 75rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.report-template-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-4);
+}
+.report-templates-page h1 {
+  margin-block: var(--space-3);
+}
+.report-templates-page label {
+  display: block;
+  margin-block: var(--space-3);
+}
+.report-templates-page input:not([type='file']),
+.report-templates-page textarea {
+  box-sizing: border-box;
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  max-width: 38rem;
+}
+.report-templates-page textarea {
+  min-height: 6rem;
+}
+.report-templates-page input[type='file'] {
+  min-height: 44px;
+  max-width: 100%;
+}
+.report-template-list,
+.report-template-fields ul,
+.report-template-catalog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.report-template-list li,
+.report-template-versions article,
+.report-template-fields li,
+.report-template-catalog li {
+  padding-block: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.report-template-fields li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+}
+.report-template-catalog li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.report-template-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+.report-templates-page a,
+.report-template-catalog summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.report-templates-page button {
+  min-height: 44px;
+}
+.report-templates-page iframe {
+  width: 100%;
+  height: 38rem;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+.report-template-catalog {
+  margin-block: var(--space-5);
+}
+.report-template-catalog summary {
+  cursor: pointer;
+}
+@media (max-width: 40rem) {
+  .report-template-fields li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-templates-page iframe {
+    height: 28rem;
+  }
+}
+
+.report-template-upload-fields {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.report-template-choice {
+  margin-block: var(--space-4);
+}
+.report-template-choice label {
+  display: block;
+}
+.report-template-choice select {
+  min-height: 44px;
+  width: 100%;
+  max-width: 38rem;
+}

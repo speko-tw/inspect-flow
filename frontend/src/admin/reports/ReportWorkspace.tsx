@@ -131,6 +131,7 @@ export default function ReportWorkspace({
   async function continueSelection(
     items: api.ReportPreviewItem[],
     excluded: Set<string>,
+    templateVersionId?: string,
   ): Promise<(() => void) | void> {
     let proceed: (() => void) | undefined
     await operation(async () => {
@@ -165,7 +166,9 @@ export default function ReportWorkspace({
         // 範圍存檔已經讓表單版次往前，表單必須拿最新的，否則存檔會 409。
         setDetail(next)
       } else {
-        id = (await api.createReportDraft(projectId, selections)).id
+        id = (
+          await api.createReportDraft(projectId, selections, templateVersionId)
+        ).id
       }
       const target = id
       proceed = () => go(target, 'form')
@@ -227,6 +230,7 @@ export default function ReportWorkspace({
         <ReportSourcePicker
           key={`${pickerKey}-${detail?.form_revision ?? 0}`}
           canGenerate={canGenerate}
+          chooseTemplate={!reportId}
           busy={busy}
           initialExcludedCaptionIds={detail?.selections
             .filter(

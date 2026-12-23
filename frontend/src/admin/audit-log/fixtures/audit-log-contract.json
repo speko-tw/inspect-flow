@@ -85,6 +85,8 @@
     "report.generation_failed",
     "report.issued",
     "report.revision_created",
+    "report.template_updated",
+    "report.template_version_removed",
     "report.superseded",
     "role.created",
     "role.deleted",

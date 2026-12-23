@@ -129,7 +129,7 @@ let scrollIntoViewMocked = false
 const TEMPLATE_ONLY_LANDING_CASE = [
   '只有範本管理員',
   TEMPLATE_ONLY,
-  '返回查核範本',
+  '返回查核項目範本',
   '/templates',
 ] as const
 const NOBODY = {
@@ -591,7 +591,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     ['純現場', MEMBER, '全部任務'],
     ['具專案管理與現場權限', BOTH, 'DEMO-A｜示範工程甲'],
     ['兩者皆無', NOBODY, '先確認你的帳號可以使用哪些功能'],
-    ['只有範本管理員', TEMPLATE_ONLY, '查核範本'],
+    ['只有範本管理員', TEMPLATE_ONLY, '查核項目'],
     ['範本管理員兼現場', TEMPLATE_FIELD, '全部任務'],
   ] as const
 
@@ -1314,7 +1314,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     stubBackend(TEMPLATE_FIELD)
     renderApp('/templates')
 
-    await screen.findByRole('heading', { name: '查核範本' })
+    await screen.findByRole('heading', { name: '查核項目' })
     const bar = screen.getByRole('navigation', { name: '全站導覽' })
     expect(within(bar).queryByRole('link', { name: '我的專案' })).toBeNull()
     expect(within(bar).getByRole('link', { name: '我的任務' })).toBeVisible()
