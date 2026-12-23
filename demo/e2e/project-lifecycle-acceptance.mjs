@@ -13,6 +13,14 @@ const seed = JSON.parse(
   await readFile(path.join(work, "seed-result.json"), "utf8"),
 );
 const projectId = seed.projects.B;
+const demoData = JSON.parse(
+  await readFile(new URL("../data/seed.json", import.meta.url), "utf8"),
+);
+const projectSpec = demoData.projects.find((project) => project.key === "B");
+const officeName = demoData.accounts.find(
+  (account) => account.key === "office",
+).name;
+
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage();
@@ -20,6 +28,14 @@ page.setDefaultTimeout(20000);
 const measurements = [];
 
 async function screenshot(label) {
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('p, [role="status"]'))
+      .filter((node) => node.getClientRects().length)
+      .every(
+        (node) =>
+          !/^(載入中…|正在載入|正在確認)/.test(node.textContent.trim()),
+      ),
+  );
   const size = page.viewportSize();
   assert(
     await page.evaluate(
@@ -121,6 +137,22 @@ try {
         await page.goto(`${base}/projects/${projectId}/${section}`);
         await page.getByText(/專案已結案，查核資料只能查看/).waitFor();
         await page.getByRole("heading", { level: 2 }).first().waitFor();
+        if (section === "members") {
+          await page.getByText(officeName, { exact: true }).first().waitFor();
+        } else if (section === "planning") {
+          await page
+            .getByRole("link", {
+              name: new RegExp(`${projectSpec.name}查核計畫`),
+            })
+            .first()
+            .waitFor();
+        } else {
+          await page
+            .getByRole("link", { name: /^查看「/ })
+            .first()
+            .waitFor();
+        }
+
         assert.equal(
           await page
             .getByRole("button", {
