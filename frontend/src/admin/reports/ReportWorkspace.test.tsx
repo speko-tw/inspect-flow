@@ -140,7 +140,7 @@ it('列表有「內容」與「最後更新」，唯讀成員看得到說明', a
   render(page('/projects/p1/reports', false))
   expect(await screen.findByText('2 個項目／5 張照片')).toBeInTheDocument()
   expect(screen.getByText('2026/12/18 11:00')).toBeInTheDocument()
-  expect(screen.getByText(/新增或修改報告需要專案管理人開通/)).toBeVisible()
+  expect(screen.getByText(/新增或修改需要專案工程師以上角色/)).toBeVisible()
   expect(screen.queryByRole('button', { name: '新增報告' })).toBeNull()
 })
 
@@ -150,7 +150,7 @@ it('沒有報告讀取權限時用白話說明，不顯示權限錯誤', async (
   )
   render(page('/projects/p1/reports', false))
   expect(
-    await screen.findByText(/目前還沒有可看的正式報告/),
+    await screen.findByText(/你目前無法查看這個專案的報告/),
   ).toBeInTheDocument()
   expect(screen.queryByRole('alert')).toBeNull()
 })
@@ -192,7 +192,7 @@ it('唯讀成員在詳情頁看到說明且沒有修改按鈕', async () => {
   vi.mocked(api.getReport).mockResolvedValue(generated)
   render(page('/projects/p1/reports?report=r1', false))
   expect(
-    await screen.findByText(/修改或重新產生需要專案管理人開通/),
+    await screen.findByText(/修改或重新產生需要專案工程師以上角色/),
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: '重新產生' })).toBeNull()
 })

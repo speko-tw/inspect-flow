@@ -92,3 +92,25 @@ describe('PhotoReplacementEditor', () => {
     },
   )
 })
+
+it('已核發引用就地列出報告，沒有相機或相簿入口', () => {
+  render(
+    <PhotoReplacementEditor
+      taskId="t1"
+      photo={photo({
+        report_references: [
+          {
+            report_id: 'r1',
+            document_number: 'DEMO-001',
+            revision_label: 'A',
+          },
+        ],
+      })}
+      onPrepared={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('DEMO-001 版次 A')).toBeVisible()
+  expect(screen.getByText(/請新增正確照片/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '拍照' })).toBeNull()
+})

@@ -319,6 +319,9 @@ export default function ReportWorkspace({
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}
           onBack={() => go()}
+          onChanged={() => setReload((v) => v + 1)}
+          onOpen={(id) => go(id)}
+          onBusyChange={setBusy}
         />
       </>
     )
@@ -347,7 +350,7 @@ export default function ReportWorkspace({
       )}
       {forbidden && (
         <p className="report-panel">
-          目前還沒有可看的正式報告。報告核發後，會顯示在這裡。
+          你目前無法查看這個專案的報告，請向專案管理者確認權限。
         </p>
       )}
       {error && (
@@ -360,7 +363,9 @@ export default function ReportWorkspace({
       )}
       {!loading && !error && !forbidden && records.length === 0 && (
         <p className="report-panel">
-          還沒有報告。先勾選要放進報告的查核項目。
+          {canGenerate
+            ? '還沒有報告。先勾選要放進報告的查核項目。'
+            : '目前沒有可看的報告。核發後，現行正式版會列在這裡。'}
         </p>
       )}
       <ReportList

@@ -7,6 +7,8 @@ import { formatContent, formatTime, STATUS_LABELS } from './format'
 import { GenerationFailureNotice } from './GenerationFailureNotice'
 import type { GenerationFailure } from './generation'
 import { ReportSteps } from './ReportSteps'
+import { ReportVersionPanel } from './ReportVersionPanel'
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 
 const EDITABLE = ['DRAFT', 'PENDING_ISSUE', 'EXPIRED']
 
@@ -51,6 +53,9 @@ export function ReportDetailView({
   onEditForm,
   onReselect,
   onBack,
+  onChanged,
+  onOpen,
+  onBusyChange,
 }: {
   detail: api.ReportDetail
   projectId: string
@@ -64,7 +69,12 @@ export function ReportDetailView({
   onEditForm: () => void
   onReselect: () => void
   onBack: () => void
+  onChanged: () => void
+  onOpen: (id: string) => void
+  onBusyChange: (busy: boolean) => void
 }) {
+  const archived = useProjectLifecycleState() === 'ARCHIVED'
+  const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
   const previewRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (generatedTick > 0) previewRef.current?.focus()
@@ -80,7 +90,6 @@ export function ReportDetailView({
 
   return (
     <section className="report-workspace">
-      <ReportSteps step={3} />
       <header className="report-titlebar">
         <div>
           <h2>報告詳情</h2>
@@ -95,11 +104,21 @@ export function ReportDetailView({
         <p>
           {detail.document_number} 版次 {detail.revision_label}
         </p>
-        {!canGenerate && (
+        {!canGenerate && !formal && (
           <p className="report-readonly">
-            你可以查看報告與下載預覽；修改或重新產生需要專案管理人開通。
+            你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。
           </p>
         )}
+        <ReportVersionPanel
+          key={detail.id}
+          detail={detail}
+          projectId={projectId}
+          archived={archived}
+          onChanged={onChanged}
+          onOpen={onOpen}
+          onBusyChange={onBusyChange}
+        />
+        {!formal && <ReportSteps step={3} />}
         {hasPreview && (
           <dl className="report-facts">
             <div>
@@ -168,13 +187,18 @@ export function ReportDetailView({
             </div>
             <div>
               <h3>下載預覽</h3>
-              <p>以產製當時的資料為準，尚未核發。</p>
+              <p>
+                以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以 PDF
+                閱讀器列印。
+              </p>
               <div className="report-actions">
                 {(['docx', 'pdf'] as const).map(
                   (extension) =>
                     detail.downloads[extension] && (
                       <a
                         className="btn-secondary"
+                        target="_blank"
+                        rel="noopener noreferrer"
                         key={extension}
                         href={api.previewDownloadUrl(
                           detail.downloads[extension]!,
@@ -190,27 +214,30 @@ export function ReportDetailView({
           </section>
         )}
         <AttemptHistory attempts={attempts} />
-        <details>
-          <summary>目前表單與改過的欄位</summary>
-          <dl className="report-definitions">
-            {detail.editable_fields.map((field) => (
-              <div key={field.key}>
-                <dt>
-                  {field.label}
-                  {field.key in detail.text_fields &&
-                  detail.text_fields[field.key] !== detail.defaults[field.key]
-                    ? '（已改・只影響這份報告）'
-                    : ''}
-                </dt>
-                <dd>
-                  {detail.text_fields[field.key] ??
-                    detail.defaults[field.key] ??
-                    '未填'}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+        {!formal && (
+          <details>
+            <summary>目前表單與改過的欄位</summary>
+            <dl className="report-definitions">
+              {detail.editable_fields.map((field) => (
+                <div key={field.key}>
+                  <dt>
+                    {field.label}
+                    {field.key in detail.text_fields &&
+                    detail.text_fields[field.key] !==
+                      detail.defaults[field.key]
+                      ? '（已改・只影響這份報告）'
+                      : ''}
+                  </dt>
+                  <dd>
+                    {detail.text_fields[field.key] ??
+                      detail.defaults[field.key] ??
+                      '未填'}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
         {canGenerate && editable && (
           <div className="report-actions">
             <button

@@ -42,7 +42,7 @@ export function ReportList({
       {archived && <p className="report-readonly">{ARCHIVED_MESSAGE}</p>}
       {!archived && !canGenerate && records.length > 0 && (
         <p className="report-readonly">
-          你可以查看報告與下載預覽；新增或修改報告需要專案管理人開通。
+          你可以查看有權限的報告；新增或修改需要專案工程師以上角色。
         </p>
       )}
       <ul className="report-records">
@@ -60,6 +60,13 @@ export function ReportList({
               </div>
               <div data-label="狀態">
                 <span>{STATUS_LABELS[record.status] ?? record.status}</span>
+                {record.current_revision_label &&
+                  record.has_working_revision && (
+                    <p className="report-row-note">
+                      版次 {record.current_revision_label}{' '}
+                      仍是現行版；新版草稿核發後才會取代。
+                    </p>
+                  )}
                 {record.change_summary && (
                   <p className="report-row-note">{record.change_summary}</p>
                 )}

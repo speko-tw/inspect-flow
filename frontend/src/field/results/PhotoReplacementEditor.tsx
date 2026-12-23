@@ -1,3 +1,4 @@
+import { PhotoReportReferences } from '../evidence/PhotoReportReferences'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 
@@ -65,6 +66,7 @@ export function PhotoReplacementEditor({
 
   useEffect(() => {
     let active = true
+    if (photo.report_references?.length) return
     fetchFieldPhotoHash(
       taskId,
       photo.id,
@@ -79,7 +81,13 @@ export function PhotoReplacementEditor({
     return () => {
       active = false
     }
-  }, [photo.id, photo.image_version, photo.uploaded_at, taskId])
+  }, [
+    photo.id,
+    photo.image_version,
+    photo.uploaded_at,
+    photo.report_references,
+    taskId,
+  ])
 
   useEffect(() => {
     mounted.current = true
@@ -162,6 +170,16 @@ export function PhotoReplacementEditor({
     setPreview('')
     onPrepared(null)
   }
+
+  if (photo.report_references?.length)
+    return (
+      <section>
+        <PhotoReportReferences photo={photo} />
+        <Button type="button" onClick={onCancel}>
+          取消
+        </Button>
+      </section>
+    )
 
   if (preview) {
     return (
