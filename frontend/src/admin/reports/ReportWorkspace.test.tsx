@@ -19,6 +19,7 @@ vi.mock('./api', async (original) => ({
   applyDefaultNumber: vi.fn(),
   keepDefaultName: vi.fn(),
   regenerateReport: vi.fn(),
+  issueReport: vi.fn(),
   discardReport: vi.fn(),
   getReportPreviewSources: vi.fn(),
 }))
@@ -634,4 +635,30 @@ it('填表單時專案剛被封存：存檔失敗說明專案已封存', async (
   expect(
     await screen.findByText(/專案已封存，報告只能查看與下載/),
   ).toBeVisible()
+})
+
+it('核發完成後清除前一步的預覽核對提示', async () => {
+  vi.mocked(api.getReport)
+    .mockResolvedValueOnce(detail)
+    .mockResolvedValue({
+      ...generated,
+      can_issue: true,
+      snapshot_id: 'reviewed',
+    })
+  vi.mocked(api.regenerateReport).mockResolvedValue({} as never)
+  vi.mocked(api.issueReport).mockResolvedValue({})
+  render(page('/projects/p1/reports?report=r1'))
+  fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
+  await screen.findByText('預覽已產生，請下載核對。')
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    status: 'ISSUED',
+    can_issue: true,
+    downloads: { docx: null, pdf: null },
+    issued_downloads: { docx: '/issued.docx', pdf: '/issued.pdf' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  await screen.findByText(/系統不會幫你寄出/)
+  expect(screen.queryByText('預覽已產生，請下載核對。')).toBeNull()
 })

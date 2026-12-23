@@ -321,7 +321,10 @@ export default function ReportWorkspace({
           onBack={() => go()}
           onChanged={() => setReload((v) => v + 1)}
           onOpen={(id) => go(id)}
-          onBusyChange={setBusy}
+          onBusyChange={(active) => {
+            setBusy(active)
+            if (active) setMessage('')
+          }}
         />
       </>
     )
