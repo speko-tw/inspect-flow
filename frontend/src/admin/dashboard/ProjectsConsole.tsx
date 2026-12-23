@@ -1,6 +1,6 @@
 import { OverduePlans } from './OverduePlans'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import type { CurrentUser } from '../../auth/api'
 import { DataTable, EmptyState, SegmentedFilter } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
@@ -41,14 +41,18 @@ const anomalies = [
 
 /** #1080：全站跨專案管理入口，資料按伺服器排序與分頁。 */
 export default function ProjectsConsole({ user }: { user: CurrentUser }) {
-  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const options = useMemo(() => consoleOptions(params), [params])
   const loadedPages = useRef(1)
   // 搜尋框用元件內的即時值；網址只在停止輸入且不在組字時才更新，
   // 否則每個字都等路由回寫，輸入法的組字會被還原的舊值打斷。
   const [text, setText] = useState(options.q)
-  const [composing, setComposing] = useState(false)
+  // 寫網址一律讀最新值：計時器與各控制項都在輸入或點擊之後才執行，
+  // 若用建立當時的閉包，會拿舊條件蓋掉剛選的篩選。
+  const textRef = useRef(options.q)
+  const composingRef = useRef(false)
+  const optionsRef = useRef(options)
+  const timerRef = useRef<number | undefined>(undefined)
   // 已寫進網址、但路由還沒回報的值；網址回報這些值時不覆蓋輸入框。
   const [written, setWritten] = useState<string[]>([])
   const [seenQ, setSeenQ] = useState(options.q)
@@ -128,26 +132,44 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
       window.clearTimeout(timer)
     }
   }, [key, options])
-  useEffect(() => {
-    if (composing || text === options.q || written.includes(text)) return
-    const timer = window.setTimeout(() => {
-      setWritten((list) => [...list, text])
-      change({ q: text })
-    }, SEARCH_PAUSE_MS)
-    return () => window.clearTimeout(timer)
-    // change 每次渲染重建，只在輸入狀態變動時重排計時。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, composing, options.q, written])
-  function change(patch: Partial<ConsoleOptions>) {
-    const next = { ...options, ...patch }
+  useLayoutEffect(() => {
+    optionsRef.current = options
+  }, [options])
+  useLayoutEffect(() => {
+    textRef.current = text
+  }, [text])
+  useEffect(() => () => window.clearTimeout(timerRef.current), [])
+  /**
+   * 所有條件變更的唯一寫入點：以最新條件加搜尋框目前文字一次寫入，
+   * 並取消等待中的計時。組字尚未結束時沿用網址上的搜尋字。
+   */
+  function commit(patch: Partial<ConsoleOptions>) {
+    window.clearTimeout(timerRef.current)
+    const latest = optionsRef.current
+    const q = patch.q ?? (composingRef.current ? latest.q : textRef.current)
+    const next = { ...latest, ...patch, q }
     // 封存專案沒有異常件數，帶著晶片切過去一定是空清單。
     if (next.lifecycle === 'ARCHIVED') next.anomaly = ''
-    if (patch.q !== undefined) setText(patch.q)
+    if (patch.q !== undefined) {
+      textRef.current = patch.q
+      setText(patch.q)
+    }
+    if (q !== latest.q) setWritten((list) => [...list, q])
+    optionsRef.current = next
     setParams(consoleParams(next), { replace: true })
     loadedPages.current = 1
     setOpen(null)
     setNotice('')
     setMoreError(false)
+  }
+  const change = commit
+  /** 停止輸入且不在組字時，才把搜尋字寫進網址。 */
+  function scheduleSearchWrite() {
+    window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      if (composingRef.current) return
+      if (textRef.current !== optionsRef.current.q) commit({})
+    }, SEARCH_PAUSE_MS)
   }
   function changed(project: ConsoleProject, event: ProjectLifecycleChange) {
     setNoticeProject(project.project_id)
@@ -207,7 +229,12 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
         (pickedManager && sameId(pickedManager.id, options.managerId ?? '')
           ? pickedManager.name
           : '所選經理'))
-  const returnState = { returnTo: '/overview', consoleSearch: location.search }
+  // 搜尋字還沒寫進網址就離開（開專案、新增專案）時，返回來源也要帶著。
+  const pendingSearch = consoleParams({ ...options, q: text }).toString()
+  const returnState = {
+    returnTo: '/overview',
+    consoleSearch: pendingSearch ? `?${pendingSearch}` : '',
+  }
   return (
     <section className="projects-console" aria-label="全部專案管理台">
       <PageHeader
@@ -327,11 +354,19 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
             placeholder={
               options.view === 'projects' ? '輸入名稱或代號' : '輸入姓名或帳號'
             }
-            onChange={(event) => setText(event.target.value)}
-            onCompositionStart={() => setComposing(true)}
+            onChange={(event) => {
+              textRef.current = event.target.value
+              setText(event.target.value)
+              scheduleSearchWrite()
+            }}
+            onCompositionStart={() => {
+              composingRef.current = true
+            }}
             onCompositionEnd={(event) => {
+              composingRef.current = false
+              textRef.current = event.currentTarget.value
               setText(event.currentTarget.value)
-              setComposing(false)
+              scheduleSearchWrite()
             }}
           />
         </label>

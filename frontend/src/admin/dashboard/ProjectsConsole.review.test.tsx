@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Link, MemoryRouter, useLocation } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import ProjectsConsole from './ProjectsConsole'
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -387,4 +387,100 @@ it('清單載入失敗時不顯示已篩選 0 個專案', async () => {
     await screen.findByText('無法載入全部專案，請重新載入。'),
   ).toBeVisible()
   expect(screen.queryByText(/已篩選/)).not.toBeInTheDocument()
+})
+
+const pause = () => new Promise((done) => setTimeout(done, 650))
+
+it('必修 12：組字結束後馬上點異常晶片，晶片與搜尋字都保留', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  fireEvent.compositionStart(input)
+  fireEvent.change(input, { target: { value: 'ㄗㄡˇ' } })
+  // 點別處時組字才結束：compositionend 先於點擊。
+  fireEvent.compositionEnd(input, { data: '走查' })
+  fireEvent.change(input, { target: { value: '走查' } })
+  fireEvent.click(screen.getByRole('button', { name: /逾期計畫/ }))
+  await pause()
+  const url = screen.getByLabelText('網址').textContent ?? ''
+  expect(url).toContain('anomaly=overdue')
+  expect(url).toContain('q=%E8%B5%B0%E6%9F%A5')
+  expect(screen.getByRole('button', { name: /逾期計畫/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(input).toHaveValue('走查')
+  expect(api.listConsole).toHaveBeenLastCalledWith(
+    expect.objectContaining({ anomaly: 'overdue', q: '走查' }),
+  )
+})
+
+it('必修 12：組字中改選已封存，不被計時器改回', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  fireEvent.compositionStart(input)
+  fireEvent.change(input, { target: { value: 'ㄗㄡˇ' } })
+  fireEvent.compositionEnd(input, { data: 'ㄗㄡˇ' })
+  fireEvent.change(screen.getByLabelText('專案狀態'), {
+    target: { value: 'ARCHIVED' },
+  })
+  await pause()
+  expect(screen.getByLabelText('專案狀態')).toHaveValue('ARCHIVED')
+  expect(screen.getByLabelText('網址').textContent).toContain(
+    'lifecycle=ARCHIVED',
+  )
+  expect(api.listConsole).toHaveBeenLastCalledWith(
+    expect.objectContaining({ lifecycle: 'ARCHIVED', q: 'ㄗㄡˇ' }),
+  )
+})
+
+it('必修 12：打字後立刻改狀態與排序，三個條件都保留', async () => {
+  setup()
+  await screen.findByRole('link', { name: project.name })
+  const input = screen.getByLabelText('搜尋專案', { exact: true })
+  fireEvent.change(input, { target: { value: 'DEMO' } })
+  fireEvent.change(screen.getByLabelText('專案狀態'), {
+    target: { value: 'CLOSED' },
+  })
+  fireEvent.change(screen.getByLabelText('排序'), {
+    target: { value: 'name' },
+  })
+  await pause()
+  const url = screen.getByLabelText('網址').textContent ?? ''
+  expect(url).toContain('q=DEMO')
+  expect(url).toContain('lifecycle=CLOSED')
+  expect(url).toContain('sort=name')
+  expect(screen.getByLabelText('專案狀態')).toHaveValue('CLOSED')
+  expect(screen.getByLabelText('排序')).toHaveValue('name')
+  expect(api.listConsole).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: 'DEMO', lifecycle: 'CLOSED', sort: 'name' }),
+  )
+})
+
+it('必修 12：尚未寫入網址的搜尋字，也帶進開專案後的返回來源', async () => {
+  function Destination() {
+    const l = useLocation()
+    return <output aria-label="來源">{JSON.stringify(l.state)}</output>
+  }
+  render(
+    <MemoryRouter initialEntries={['/overview']}>
+      <Routes>
+        <Route
+          path="/overview"
+          element={<ProjectsConsole user={currentUserFixture()} />}
+        />
+        <Route path="/projects/:id" element={<Destination />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await screen.findByRole('link', { name: project.name })
+  fireEvent.change(screen.getByLabelText('搜尋專案', { exact: true }), {
+    target: { value: 'DEMO' },
+  })
+  fireEvent.click(screen.getByRole('link', { name: project.name }))
+  const state = JSON.parse(
+    (await screen.findByLabelText('來源')).textContent ?? '{}',
+  )
+  expect(state.consoleSearch).toContain('q=DEMO')
 })
