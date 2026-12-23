@@ -291,9 +291,10 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 事件代碼 | 什麼時候寫 | `entity_type` | 標記 | `before` | `after` |
 |---|---|---|---|---|---|
-| `user.external_synced` | 公司登入時有欄位被公司帳號的值寫入或覆蓋 | `user` | 公司登入本人事件 | 變動欄位的舊值（遮蔽） | 變動欄位的新值（遮蔽）、`source_changed`（來源改變的欄位） |
-| `user.external_bound` | 既有本機帳號綁定公司帳號，與轉換、刪除密碼、登出裝置同交易 | `user` | 公司登入本人事件或一般請求事件（管理者綁定） | `auth_source`（local） | `auth_source`（external）、`method`（password／mail／admin）、`sessions_revoked`、`password_removed`、`hold_id`（管理者綁定時） |
-| `company_login_hold.dismissed` | 管理者略過待處理公司登入 | `company_login_hold` | 一般請求事件 | `hold_id`、`state`（open） | `hold_id`、`state`（dismissed）、`reason` |
+| `user.external_synced` | 公司登入時有欄位被公司帳號的值寫入或覆蓋 | `user` | 公司登入本人事件 | 變動欄位的舊值（遮蔽） | 變動欄位的新值（遮蔽）、`source_changed`（來源改變的欄位）、`email_kept`（AD 換信箱但新信箱已被占用而保留原信箱，只記旗標、不記信箱） |
+| `user.external_bound` | 既有本機帳號綁定公司帳號，與轉換、刪除密碼、登出裝置同交易 | `user` | 公司登入本人事件 | `auth_source`（local） | `auth_source`（external）、`method`（confirm／password）、`sessions_revoked`、`password_removed` |
+| `user.company_login_allowed` | Admin 允許該帳號改用公司帳號登入一次 | `user` | 一般請求事件 | `company_login_allowed_until`（空） | `company_login_allowed_until`、`reason` |
+| `user.external_unbound` | Admin 把外部帳號改回一般帳號，與清除外部識別、發臨時密碼、登出裝置同交易 | `user` | 一般請求事件 | `auth_source`（external） | `auth_source`（local）、`sessions_revoked`、`password_issued`（不含密碼）、`reason` |
 
 <a id="帳號與公司連結事件"></a>
 ## 帳號與公司連結事件
@@ -374,10 +375,10 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 編號 | 需求 | 強度 | 依據 | 驗收 |
 | --- | --- | --- | --- | --- |
-| ALG-R44 | 下列事件必須登記於 `authentication` 事件目錄：`user.external_synced`（登入時公司帳號的值寫入或覆蓋欄位，`before`／`after` 為有變動的欄位名稱與值）、`user.external_bound`（既有本機帳號綁定公司帳號，含 `method`：password、mail、admin）、`company_login_hold.dismissed`（管理者略過待處理列）。公司登入自動建帳沿用 `user.created`（ALG-R31），`after` 另記 `created_via=company_login`。每次登入至多一筆 `user.external_synced`，沒有任何欄位變動時不寫；公司帳號欄位變空而系統保留現值時，不寫「清除」事件，只在該欄位來源改為本機時併入同一筆事件的 `source_changed` 清單。 | 必須 | ALG-R13、R31；KD-20；EIS-R10 | ALG-AC47 |
-| ALG-R45 | actor：公司登入通過驗證後建立「已驗證公司登入」的本人上下文（DOM-R14 的第三個例外）：自動建帳的 `user.created` 與其後的 `user.external_synced`，actor 為該新帳號自己；既有帳號的刷新與綁定（本人完成綁定確認）actor 為該帳號本人；管理者在待處理清單綁定或略過，actor 為該管理者並記 `hold_id` 與原因。不得相信請求傳入的操作者，不得退回內建 `admin`（ALG-R05、R39）。與建帳、更新、綁定的資料變動同交易、全成功或全回滾。 | 必須 | ALG-R05、R39；DOM-R14 | ALG-AC48 |
+| ALG-R44 | 下列事件必須登記於 `authentication` 事件目錄：`user.external_synced`（登入時公司帳號的值寫入或覆蓋欄位，`before`／`after` 為有變動的欄位名稱與值）、`user.external_bound`（既有本機帳號綁定公司帳號，含 `method`：confirm＝按「是」、password＝輸入原密碼）、`user.company_login_allowed`（Admin 允許改用公司帳號登入一次）、`user.external_unbound`（Admin 改回一般帳號）。公司登入自動建帳沿用 `user.created`（ALG-R31），`after` 另記 `created_via=company_login`。每次登入至多一筆 `user.external_synced`，沒有任何欄位變動時不寫；公司帳號欄位變空而系統保留現值時，不寫「清除」事件，只在該欄位來源改為本機時併入同一筆事件的 `source_changed` 清單。 | 必須 | ALG-R13、R31；KD-20；EIS-R10、R12、R24 | ALG-AC47 |
+| ALG-R45 | actor：公司登入通過驗證後建立「已驗證公司登入」的本人上下文（DOM-R14 的第三個例外）：自動建帳的 `user.created` 與其後的 `user.external_synced`，actor 為該新帳號自己；既有帳號的刷新與綁定（本人完成綁定確認）actor 為該帳號本人；Admin 的允許與改回一般帳號，actor 為該 Admin 並記原因。不得相信請求傳入的操作者，不得退回內建 `admin`（ALG-R05、R39）。與建帳、更新、綁定的資料變動同交易、全成功或全回滾。 | 必須 | ALG-R05、R39；DOM-R14 | ALG-AC48 |
 | ALG-R46 | `before`／`after` 白名單：欄位名稱與值只限 `name_zh`、`department`、`employee_no`、`location`；`email` 與電話（`mobile`、`extension_1`）依 DOM-R89 的遮蔽樣式（電話後三碼、信箱首字元加網域），不記完整值；**不得**含權杖、`code`、`state`、PKCE 驗證碼、ID token、密碼或其雜湊。ALG-AC06 的欄位名稱掃描照常適用。 | 必須 | ALG-R08；DOM-R89 | ALG-AC49 |
-| ALG-R47 | 登入成功與失敗、回呼驗證錯誤、拒絕原因只寫應用程式日誌（AUT-R40、AUT-Q6），不寫資料庫稽核；待處理列的建立與次數累加亦只寫應用程式日誌，管理者的處理才寫稽核。`user.external_bound` 與其他本機帳號資料異動（刪除密碼、登出裝置）不另寫事件，併入該事件的 `after` 摘要（`sessions_revoked`、`password_removed`）。 | 必須 | AUT-Q6；ALG-R14 | ALG-AC50 |
+| ALG-R47 | 登入成功與失敗、回呼驗證錯誤、拒絕原因只寫應用程式日誌（AUT-R40、AUT-Q6），不寫資料庫稽核；管理者的處理（允許、改回）才寫稽核。`user.external_bound`、`user.external_unbound` 與其他本機帳號資料異動（刪除密碼、登出裝置）不另寫事件，併入該事件的 `after` 摘要（`sessions_revoked`、`password_removed`、`password_issued`）。 | 必須 | AUT-Q6；ALG-R14 | ALG-AC50 |
 
 ## 資料
 
@@ -489,10 +490,10 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 | 編號 | Given | When | Then | 對應需求 |
 | --- | --- | --- | --- | --- |
-| ALG-AC47 | 事件目錄；自動建帳；欄位被公司帳號覆蓋、無變動、公司帳號變空 | 登入 | 三種事件已登記；建帳寫 `user.created`（`created_via=company_login`）；覆蓋寫一筆 `user.external_synced`；無變動不寫；變空不寫清除事件、只在來源改變時記 `source_changed` | ALG-R44 |
-| ALG-AC48 | 自動建帳、刷新、綁定、管理者綁定與略過；請求夾帶指定 actor；故障注入 | 逐一操作 | actor 依 ALG-R45（本人或管理者）；忽略請求傳入的操作者、不退回 `admin`；與資料變動同交易，失敗全部回滾 | ALG-R45 |
+| ALG-AC47 | 事件目錄；自動建帳；欄位被公司帳號覆蓋、無變動、公司帳號變空；AD 換信箱衝突 | 登入 | 四種事件已登記；建帳寫 `user.created`（`created_via=company_login`）；覆蓋寫一筆 `user.external_synced`；無變動不寫；變空不寫清除事件、只在來源改變時記 `source_changed`；信箱衝突記 `email_kept` 且不含信箱 | ALG-R44 |
+| ALG-AC48 | 自動建帳、刷新、綁定、Admin 允許與改回一般帳號；請求夾帶指定 actor；故障注入 | 逐一操作 | actor 依 ALG-R45（本人或 Admin）；忽略請求傳入的操作者、不退回 `admin`；與資料變動同交易，失敗全部回滾 | ALG-R45 |
 | ALG-AC49 | 含電話與信箱的欄位變動；掃描所有新事件 | 檢查 `before`／`after` | 電話與信箱遮蔽；無權杖、`code`、`state`、驗證碼、ID token、密碼；欄位名稱掃描通過 | ALG-R46 |
-| ALG-AC50 | 公司登入成功、各種失敗、待處理列建立 | 檢查資料庫稽核與應用程式日誌 | 成功與失敗、待處理列的建立只在應用程式日誌；管理者處理才有稽核；`user.external_bound` 含 `sessions_revoked` 與 `password_removed` | ALG-R47 |
+| ALG-AC50 | 公司登入成功、各種失敗；Admin 允許與改回 | 檢查資料庫稽核與應用程式日誌 | 成功與失敗只在應用程式日誌；Admin 的處理才有稽核；`user.external_bound` 含 `sessions_revoked` 與 `password_removed`；`user.external_unbound` 含 `password_issued` 但不含密碼 | ALG-R47 |
 
 ## 待釐清
 
@@ -589,4 +590,4 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 
 - 規格澄清（[#1196](https://github.com/speko-tw/inspect-flow/issues/1196)）：新增 ALG-R38、ALG-AC41，明定稽核查詢頁白話區須列出每種事件的業務欄位並轉成白話值，不認得的代碼與識別碼不外露，「對象」欄只在有名稱快照時補名稱；不新增事件、不改後端欄位。
 
-- 範圍變更（負責人指示，[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)，2026-12-24）：新增公司帳號登入事件 ALG-R44～R47、ALG-AC47～AC50（`user.external_synced`、`user.external_bound`、`company_login_hold.dismissed`），ALG-R13 指向這些事件；公司登入本人上下文為 DOM-R14 的第三個例外。事件欄位為協調者判斷，可推翻。ALG-R41～R43 屬 #1214（另一個 PR）。
+- 範圍變更（負責人指示，[#1244](https://github.com/speko-tw/inspect-flow/issues/1244#issuecomment-8003922734)，2026-12-24）：新增公司帳號登入事件 ALG-R44～R47、ALG-AC47～AC50（`user.external_synced`、`user.external_bound`、`user.company_login_allowed`、`user.external_unbound`；審查後砍除 `company_login_hold.dismissed`），ALG-R13 指向這些事件；公司登入本人上下文為 DOM-R14 的第三個例外。事件欄位為協調者判斷，可推翻。ALG-R41～R43 屬 #1214（另一個 PR）。

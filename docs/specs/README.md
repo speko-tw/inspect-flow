@@ -86,12 +86,12 @@ docs/specs/
 
 | 規格 | 公司帳號登入契約及驗收 |
 | --- | --- |
-| external-identity-sync | EIS-R01～R23、EIS-AC01～AC20（新規格） |
-| authentication | AUT-R85～R94、AUT-AC125～AC134、AUT-Q9；R06／R08／R27／R29 補述；`AuthSession.login_method` |
-| domain-model | DOM-R105～R112、DOM-AC119～AC130；R04／R09／R14 改寫 |
+| external-identity-sync | EIS-R01～R24、EIS-AC01～AC22（新規格） |
+| authentication | AUT-R85～R94（R89 退場）、AUT-AC125～AC135（AC129 退場）、AUT-Q9；R06／R08／R21／R27／R29 補述；`AuthSession.login_method` |
+| domain-model | DOM-R105～R112（R109、R110 退場）、DOM-AC119～AC131（AC127 退場）；R04／R09／R14 改寫 |
 | audit-log | ALG-R44～R47、ALG-AC47～AC50；R13 指向新事件 |
-| admin-dashboard | ADM-R97～R101、ADM-AC100～AC104 |
-| pilot-deployment | PDP-R46～R51、PDP-AC42～AC47 |
+| admin-dashboard | ADM-R97～R101（R100 退場）、ADM-AC100～AC104（AC103 退場） |
+| pilot-deployment | PDP-R46～R52、PDP-AC42～AC47 |
 | support-center | SUP-R33 新增公開旗標 `auth.company_login_enabled` |
 
 ## 狀態
