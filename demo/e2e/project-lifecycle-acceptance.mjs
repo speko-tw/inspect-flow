@@ -319,6 +319,19 @@ try {
       const report = {
         url: current.pathname,
         text: await page.locator('body').innerText(),
+        resources: await page.evaluate(() =>
+          performance.getEntriesByType('resource').map((entry) => {
+            const url = new URL(entry.name)
+            return {
+              url: url.origin + url.pathname,
+              kind: entry.initiatorType,
+              status: entry.responseStatus ?? null,
+              duration: entry.duration,
+              transferSize: entry.transferSize,
+              decodedBodySize: entry.decodedBodySize,
+            }
+          }),
+        ),
       }
       if (current.pathname.startsWith('/tasks/')) {
         const taskId = current.pathname.split('/').at(-1)
@@ -338,6 +351,30 @@ try {
         await writeFile(
           path.join(output, file),
           await readFile(path.join(work, file)),
+        )
+      }
+      if (report.text.includes('無法載入頁面') && report.api?.status === 200) {
+        // 保留原驗收失敗，只以重新載入確認是否為暫時模組載入問題。
+        const module = await page.request.get(
+          `${base}/src/field/FieldPage.tsx`,
+        )
+        report.moduleProbeStatus = module.status()
+        try {
+          await page.reload()
+          await page
+            .getByText(/專案已結案，查核資料只能查看/)
+            .waitFor({ timeout: 5000 })
+          report.recovery = { readOnlyAfterReload: true }
+        } catch (error) {
+          report.recovery = {
+            readOnlyAfterReload: false,
+            error: String(error),
+            text: await page.locator('body').innerText(),
+          }
+        }
+        await writeFile(
+          path.join(output, 'failure.json'),
+          JSON.stringify(report, null, 2),
         )
       }
     } catch (diagnosticError) {

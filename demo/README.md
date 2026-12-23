@@ -31,7 +31,7 @@ demo/scripts/start.sh
 ```
 
 啟動腳本會在臨時工作目錄建立新的 SQLite 資料庫、執行 migration 與
-初始化、啟動後端和 Vite，再載入 `demo/data/seed.json`。每次重新啟動都會
+初始化、啟動後端和 Vite，再載入 `demo/data/seed.json`。Vite 預打包快取放在示範工作目錄的 `vite-cache/`，避免與同 repo 的手冊掃描或測試互相覆寫。每次重新啟動都會
 重建這個示範資料庫，確保帳號、任務與「全部專案」數字一致。預設資料目錄是
 `/private/tmp/inspectflow-demo`，不會使用 `backend/data/inspectflow.db`。
 

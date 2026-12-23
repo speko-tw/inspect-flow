@@ -133,6 +133,19 @@ try {
       }
     }
   }
+  // R8：以真實 API 識別字往返經理範圍，包含 SQLite 的 32 碼 UUID。
+  await page.getByRole('button', { name: '依專案經理', exact: true }).click()
+  await page.getByRole('button', { name: '查看負責專案' }).first().waitFor()
+  await page.getByRole('button', { name: '查看負責專案' }).first().click()
+  await page.waitForURL((url) => url.searchParams.has('manager'))
+  const managerUrl = page.url()
+  const managerId = new URL(managerUrl).searchParams.get('manager')
+  assert.match(managerId, /^[\da-f]{32}$|^[\da-f-]{36}$/i)
+  await page.getByRole('button', { name: '返回經理彙總' }).waitFor()
+  await page.reload()
+  await page.getByRole('button', { name: '返回經理彙總' }).waitFor()
+  assert.equal(page.url(), managerUrl, '重新載入後經理範圍遺失')
+  await page.getByRole('table').waitFor()
   // R5：逐字搜尋與鍵盤晶片不得卸載概況或改變搜尋框位置。
   await page.goto(`${base}/overview`)
   await page.getByRole('table').waitFor()
