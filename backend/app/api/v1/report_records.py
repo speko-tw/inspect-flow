@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -26,8 +26,10 @@ from app.models import (
 )
 from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
+from app.services.report_changes import describe_changes, failure_reason
+from app.services.report_numbering import has_control_text
 from app.services.report_selection import (
-    detect_stale_preview,
+    StaleInfo,
     detect_stale_previews,
     keep_valid_text_overrides,
     load_source_tree,
@@ -59,7 +61,7 @@ class NumberingBody(BaseModel):
     prefix: StrictStr = Field(default="", max_length=40)
     floor_range: StrictStr = Field(default="", max_length=40)
     system_code: StrictStr = Field(default="", max_length=40)
-    document_type: StrictStr = Field(default="FCV", max_length=20)
+    document_type: StrictStr = Field(default="RPT", max_length=20)
 
 
 class DraftReportBody(BaseModel):
@@ -82,6 +84,14 @@ class ReportFormBody(BaseModel):
     text_fields: dict[str, StrictStr] | None = None
     expected_form_revision: int = Field(ge=1, strict=True)
 
+    @field_validator("name")
+    @classmethod
+    def _name_has_no_control_text(cls, value: str | None) -> str | None:
+        """報告名稱不得含控制字元（含 NUL，PostgreSQL 會回 500）。"""
+        if value is not None and has_control_text(value):
+            raise ValueError("報告名稱不能含控制字元。")
+        return value
+
 
 class DocumentNumberBody(BaseModel):
     """RPT-R10：初版草稿文件編號修改。"""
@@ -92,10 +102,21 @@ class DocumentNumberBody(BaseModel):
 
 
 class AttemptSummary(BaseModel):
-    """最後一次產製結果。"""
+    """最後一次產製結果；失敗時附白話原因，重整後仍在。"""
 
     status: str
     error_code: str | None
+    reason: str | None = None
+    advice: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class ContentCounts(BaseModel):
+    """列表「內容」欄：已收錄的查核項目與照片數。"""
+
+    items: int
+    photos: int
 
 
 class ReportSummary(BaseModel):
@@ -109,6 +130,10 @@ class ReportSummary(BaseModel):
     preview_stale: bool
     name: str | None
     last_attempt: AttemptSummary | None
+    content: ContentCounts
+    updated_at: str | None
+    # 預覽過期時，一句話說明是表單或查核資料改過。
+    change_summary: str | None = None
 
 
 class ReportListResponse(BaseModel):
@@ -131,6 +156,17 @@ class ReportDetailResponse(ReportSummary):
     coverage: list[dict]
     preview_form: dict | None
     editable_fields: list[dict]
+    # 預覽產生時間與當時的內容量；沒有預覽為 None。
+    generated_at: str | None
+    preview_counts: ContentCounts | None
+    # 已存勾選與目前查核資料的落差；blocking 的會擋下產生。
+    selection_issues: list[dict]
+    # 目前預覽對應的快照識別；核發時用來確認核對的是哪一份。
+    snapshot_id: str | None
+    snapshot_sha256: str | None
+    # 舊預覽之後改了什麼；算不出具體內容時為通則說明。
+    changes: list[str]
+    attempts: list[dict]
 
 
 class ReportFormResponse(BaseModel):
@@ -242,7 +278,90 @@ def _last_attempts(
     }
 
 
-def _summary(report: Report, attempt: ReportGenerationAttempt | None) -> dict:
+def _attempt_summary(attempt: ReportGenerationAttempt | None) -> dict | None:
+    if attempt is None:
+        return None
+    reason = failure_reason(
+        attempt.error_code if attempt.status != "SUCCEEDED" else None
+    )
+    return {
+        "status": attempt.status,
+        "error_code": attempt.error_code,
+        "reason": reason[0] if reason else None,
+        "advice": reason[1] if reason else None,
+        "started_at": attempt.started_at.isoformat()
+        if attempt.started_at
+        else None,
+        "finished_at": attempt.finished_at.isoformat()
+        if attempt.finished_at
+        else None,
+    }
+
+
+def _attempt_history(
+    db: Session, report_id: UUID, limit: int = 20
+) -> list[ReportGenerationAttempt]:
+    """最近的產製紀錄，新的在前；失敗原因存在 attempt，重整後仍可見。"""
+    return list(
+        db.scalars(
+            select(ReportGenerationAttempt)
+            .where(ReportGenerationAttempt.report_id == report_id)
+            .order_by(
+                ReportGenerationAttempt.started_at.desc(),
+                ReportGenerationAttempt.id.desc(),
+            )
+            .limit(limit)
+        ).all()
+    )
+
+
+def _content_counts(
+    db: Session, report_ids: list[UUID]
+) -> dict[UUID, dict[str, int]]:
+    """一次查出各報告已勾選的項目與照片數，查詢數與報告數無關。"""
+    counts = {report_id: {"items": 0, "photos": 0} for report_id in report_ids}
+    if not report_ids:
+        return counts
+    rows = db.execute(
+        select(
+            ReportSelection.report_id,
+            ReportSelection.selection_type,
+            func.count(),
+        )
+        .where(
+            ReportSelection.report_id.in_(report_ids),
+            ReportSelection.selected.is_(True),
+            ReportSelection.selection_type.in_(
+                ["inspection_item", "evidence"]
+            ),
+        )
+        .group_by(ReportSelection.report_id, ReportSelection.selection_type)
+    ).all()
+    for report_id, kind, count in rows:
+        counts[report_id][
+            "items" if kind == "inspection_item" else "photos"
+        ] = count
+    return counts
+
+
+def _change_summary(info: StaleInfo | None) -> str | None:
+    if info is None:
+        return None
+    if info.form_changed and info.data_changed:
+        return "表單內容已修改，查核資料也有修改"
+    if info.form_changed:
+        return "表單內容已修改"
+    if info.data_changed:
+        return "產生後查核資料有修改"
+    return None
+
+
+def _summary(
+    report: Report,
+    attempt: ReportGenerationAttempt | None,
+    counts: dict[str, int] | None = None,
+    stale: StaleInfo | None = None,
+) -> dict:
     return {
         "id": str(report.id),
         "status": _status(report),
@@ -251,9 +370,12 @@ def _summary(report: Report, attempt: ReportGenerationAttempt | None) -> dict:
         "name": report.name_override,
         "revision_label": report.revision_label,
         "preview_stale": report.preview_stale,
-        "last_attempt": None
-        if attempt is None
-        else {"status": attempt.status, "error_code": attempt.error_code},
+        "last_attempt": _attempt_summary(attempt),
+        "content": counts or {"items": 0, "photos": 0},
+        "updated_at": report.updated_at.isoformat()
+        if report.updated_at
+        else None,
+        "change_summary": _change_summary(stale),
     }
 
 
@@ -295,11 +417,19 @@ def list_project_reports(
         .limit(limit + 1)
     ).all()
     reports = list(rows[:limit])
-    detect_stale_previews(db, reports)
-    attempts = _last_attempts(db, [report.id for report in reports])
+    stale = detect_stale_previews(db, reports)
+    ids = [report.id for report in reports]
+    attempts = _last_attempts(db, ids)
+    counts = _content_counts(db, ids)
     return {
         "items": [
-            _summary(report, attempts.get(report.id)) for report in reports
+            _summary(
+                report,
+                attempts.get(report.id),
+                counts[report.id],
+                stale.get(report.id),
+            )
+            for report in reports
         ],
         "next_cursor": encode_page_cursor(
             reports[-1].created_at, reports[-1].id
@@ -331,8 +461,11 @@ def get_project_report(
     report = _record(db, project_id, report_id)
     project = db.get(Project, project_id)
     assert project is not None
-    if report.status in {"DRAFT", "PENDING_ISSUE"}:
-        detect_stale_preview(db, report.id)
+    stale = (
+        detect_stale_previews(db, [report]).get(report.id)
+        if report.status in {"DRAFT", "PENDING_ISSUE"}
+        else None
+    )
     selections = db.scalars(
         select(ReportSelection)
         .where(ReportSelection.report_id == report.id)
@@ -373,8 +506,30 @@ def get_project_report(
 
     defaults = form_defaults(project, tree.items, selected_ids)
     default_name = defaults.pop("name")
+    attempts = _attempt_history(db, report.id)
+    last_attempt = attempts[0] if attempts else None
+    counts = _content_counts(db, [report.id])[report.id]
+    changes: list[str] = []
+    if snapshot is not None and report.preview_stale and readable_preview:
+        changes = describe_changes(
+            snapshot=snapshot.data_snapshot_json,
+            items=tree.items,
+            project=project,
+            report=report,
+            document_number=report.series.document_number,
+            form_changed=bool(stale and stale.form_changed),
+        )
+        if not changes and not (
+            last_attempt is not None and last_attempt.status != "SUCCEEDED"
+        ):
+            # 比對不出具體差異時不猜測，只如實說明。
+            changes = ["查核資料有修改。"]
+    succeeded = next(
+        (a for a in attempts if a.status == "SUCCEEDED" and a.finished_at),
+        None,
+    )
     return {
-        **_summary(report, _last_attempts(db, [report.id]).get(report.id)),
+        **_summary(report, last_attempt, counts, stale),
         "name": report.name_override,
         "text_fields": keep_valid_text_overrides(report.text_overrides_json),
         # 鍵必須是可編輯欄位目錄的路徑（EDITABLE_TEXT_KEYS），畫面才能把
@@ -391,10 +546,38 @@ def get_project_report(
                     "zone_name",
                     "location_text",
                     "completed_at",
+                    "eligible",
                 )
             }
             for item in tree.items
             if UUID(item["id"]) in selected_ids
+        ],
+        "selection_issues": [issue.as_dict() for issue in tree.issues],
+        "snapshot_id": str(snapshot.id) if snapshot is not None else None,
+        "snapshot_sha256": snapshot.snapshot_sha256
+        if snapshot is not None
+        else None,
+        "changes": changes,
+        "generated_at": succeeded.finished_at.isoformat()
+        if succeeded and succeeded.finished_at
+        else None,
+        "preview_counts": {
+            "items": len(snapshot.data_snapshot_json["inspection_items"]),
+            "photos": sum(
+                len(item["photos"])
+                for item in snapshot.data_snapshot_json["inspection_items"]
+            ),
+        }
+        if snapshot is not None and readable_preview
+        else None,
+        "attempts": [
+            {
+                "number": number,
+                **(_attempt_summary(attempt) or {}),
+            }
+            for number, attempt in zip(
+                range(len(attempts), 0, -1), attempts, strict=True
+            )
         ],
         "preview_form": snapshot_report,
         "editable_fields": editable_fields(db, report),
@@ -452,7 +635,7 @@ def create_project_report(
             assert project is not None
             numbering = {
                 "prefix": project.project_code,
-                "document_type": "FCV",
+                "document_type": "RPT",
             }
         report = create_draft(
             db,
@@ -512,7 +695,7 @@ def create_project_report(
             status_code,
             details={"path": path, "code": code},
         ) from exc
-    return _summary(report, None)
+    return _summary(report, None, _content_counts(db, [report.id])[report.id])
 
 
 def _state_error_response(

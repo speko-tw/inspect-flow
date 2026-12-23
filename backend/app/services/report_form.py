@@ -1,6 +1,7 @@
 """R3：表單預填與樣板實際使用的可編輯欄位。"""
 
 from datetime import datetime
+from functools import lru_cache
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -8,7 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
 from app.models import Project, Report, ReportTemplateVersion
-from app.services.report_templates import FIELD_CATALOG
+from app.services.report_docx_template import build_mvp_template
+from app.services.report_templates import (
+    FIELD_CATALOG,
+    REQUIRED_FIELDS,
+    parse_template,
+)
 
 
 def form_defaults(
@@ -46,36 +52,71 @@ def form_defaults(
     }
 
 
+# 區段決定表單鍵的前綴，必須與樣板實際讀取的鍵一致：
+# 「自主檢查表」的欄位由 ``form.`` 讀取，其餘表頭欄位由 ``header.`` 讀取。
+_SECTION_PREFIX = {"自主檢查表": "form"}
+
+# 流程只認這三個值；樣板用勾選框呈現。
+WORKFLOW_CHOICES = ("施工前", "施工中", "施工完成")
+
+# 內建樣板實際印出的欄位（報告日期印在頁首，不在樣板欄位標記內）。
+_BUILTIN_PRINTED = {
+    "project.name": "每頁頁首與自主檢查表",
+    "project.business_number": "自主檢查表",
+    "report.date": "頁首",
+    "report.workflow": "自主檢查表的施工流程勾選",
+}
+
+
+@lru_cache(maxsize=1)
+def _builtin_paths() -> frozenset[str]:
+    syntax = parse_template(
+        build_mvp_template(),
+        allowed_fields=frozenset(FIELD_CATALOG),
+        required_fields=REQUIRED_FIELDS,
+    )
+    return frozenset(FIELD_CATALOG[item.name][1] for item in syntax.fields)
+
+
 def editable_fields(db: Session, report: Report) -> list[dict]:
-    """自訂樣板依 mapping 列欄位；內建樣板加註實際列印位置。"""
+    """表單可改的欄位；每欄附「印在哪裡」，沒印的如實說明。
+
+    鍵依欄位所屬區段決定前綴，才會被樣板讀到（審查必修 6）。
+    """
     version = db.get(ReportTemplateVersion, report.template_version_id)
     fields = (version.mapping_json if version else {}).get("fields", [])
-    paths = {field.get("source_path") for field in fields}
-    # 這四項是已核可原型明列的專案文字；未印出的欄位如實告知。
-    paths.update(
-        {
-            "project.name",
-            "project.business_number",
-            "company.client",
-            "project.location",
-            "report.date",
-        }
-    )
-    notes = {
-        "project.name": "印在每頁頁首及自主檢查表內。",
-        "project.business_number": "印在自主檢查表內。",
-        "company.client": "目前內建樣板未印業主；自訂樣板可映射。",
-        "project.location": "目前內建樣板未印工程地點；檢查位置依紀錄帶出。",
-        "report.date": "印在頁首；未修改時採產製當天，與逐筆查核日期不同。",
+    mapped = {field.get("source_path") for field in fields}
+    builtin = mapped == _builtin_paths()
+    # 這四項是已核可原型明列的專案文字，一律列出。
+    shown = mapped | {
+        "project.name",
+        "project.business_number",
+        "company.client",
+        "project.location",
+        "report.date",
     }
-    return [
-        {
-            "key": f"header.{path}",
+    result = []
+    for label, (section, path, editable, *_) in FIELD_CATALOG.items():
+        if (
+            not editable
+            or path not in shown
+            or path in {"report.document_number", "company.logo"}
+        ):
+            continue
+        if path in _BUILTIN_PRINTED and builtin:
+            where = f"印在{_BUILTIN_PRINTED[path]}"
+        elif path in mapped:
+            where = f"印在樣板的「{label}」欄"
+        else:
+            where = "目前的樣板不會印出這一欄"
+        field: dict[str, object] = {
+            "key": f"{_SECTION_PREFIX.get(section, 'header')}.{path}",
             "label": label,
-            "help": notes.get(path, f"樣板欄位：{label}；只影響這份報告。"),
+            "where": where,
+            "help": "",
         }
-        for label, (_, path, editable, *_) in FIELD_CATALOG.items()
-        if editable
-        and path in paths
-        and path not in {"report.document_number", "company.logo"}
-    ]
+        if path == "report.workflow":
+            field["choices"] = list(WORKFLOW_CHOICES)
+            field["help"] = "施工前、施工中或施工完成擇一；不選就都不勾。"
+        result.append(field)
+    return result

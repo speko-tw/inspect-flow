@@ -222,6 +222,9 @@ def field_value(path: str, context: RenderContext, *, preview: bool) -> str:
         for mapping in model.get("company_roles", []):
             if mapping["role_key"] == role and value is None:
                 value = mapping.get("field_overrides", {}).get("name")
+        # 業主沒有改過時，印專案的業主，不能讓表單預設值與產物不一致。
+        if path == "company.client" and value in (None, ""):
+            value = read_path(model, "project.client_name")
         return _text(value)
     projections = {
         "project.business_number": read_path(model, "project.project_code"),

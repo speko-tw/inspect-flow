@@ -27,7 +27,12 @@ from app.models import (
     ReportTemplate,
     ReportTemplateVersion,
 )
-from app.services.report_numbering import normalize_number, number_key
+from app.services.report_numbering import (
+    has_control_text,
+    has_invisible_text,
+    normalize_number,
+    number_key,
+)
 
 
 class ReportStateError(ValueError):
@@ -405,7 +410,12 @@ def _lock_project(session: Session, project_id: UUID) -> None:
 
 
 def _validate_number(number: str) -> None:
-    if not number.strip() or len(number) > 100:
+    if (
+        not number.strip()
+        or len(number) > 100
+        or has_control_text(number)
+        or has_invisible_text(number)
+    ):
         raise ReportStateError("INVALID_DOCUMENT_NUMBER")
 
 

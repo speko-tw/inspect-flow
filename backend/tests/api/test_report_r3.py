@@ -103,16 +103,16 @@ def test_number_visual_duplicates_are_rejected(db_session):
     number = client.patch(
         f"{base}/{report.id}/document-number",
         json={
-            "document_number": "  DEMO-FCV-007  ",
+            "document_number": "  DEMO-RPT-007  ",
         },
     )
     assert number.status_code == 200, number.text
-    assert number.json()["document_number"] == "DEMO-FCV-007"
+    assert number.json()["document_number"] == "DEMO-RPT-007"
     duplicate = client.post(
         base,
         json={
             "template_version_id": str(report.template_version_id),
-            "document_number": "ｄｅｍｏ-ｆｃｖ-００７",
+            "document_number": "ｄｅｍｏ-ｒｐｔ-００７",
         },
     )
     assert duplicate.status_code == 409, duplicate.text
@@ -134,7 +134,7 @@ def test_number_scope_and_skipping_empty_segments(db_session):
                 "numbering": {
                     "prefix": "DEMO",
                     "system_code": system,
-                    "document_type": "FCV",
+                    "document_type": "RPT",
                     "floor_range": "",
                 },
             },
@@ -142,10 +142,10 @@ def test_number_scope_and_skipping_empty_segments(db_session):
 
     first = create("HV")
     assert first.status_code == 201, first.text
-    assert first.json()["document_number"] == "DEMO-HV-FCV-001"
-    assert create("HV").json()["document_number"] == "DEMO-HV-FCV-002"
-    assert create("EL").json()["document_number"] == "DEMO-EL-FCV-001"
-    assert create("").json()["document_number"] == "DEMO-FCV-001"
+    assert first.json()["document_number"] == "DEMO-HV-RPT-001"
+    assert create("HV").json()["document_number"] == "DEMO-HV-RPT-002"
+    assert create("EL").json()["document_number"] == "DEMO-EL-RPT-001"
+    assert create("").json()["document_number"] == "DEMO-RPT-001"
     states = db_session.scalars(select(ReportSequence)).all()
     assert len({state.scope_key for state in states}) == 4
 
@@ -204,6 +204,7 @@ def test_new_draft_saves_selection_and_filters_source_storage(db_session):
         "zone_name",
         "location_text",
         "completed_at",
+        "eligible",
     }
     body["selections"][0]["selected"] = "false"
     assert client.post(base, json=body).status_code == 422
@@ -258,11 +259,11 @@ def test_number_check_and_apply_use_same_normalization(db_session):
         "prefix": "DEMO",
         "floor_range": "",
         "system_code": "HV",
-        "document_type": "FCV",
+        "document_type": "RPT",
     }
     applied = client.post(f"{prefix}:default", json=body)
     assert applied.status_code == 200, applied.text
-    assert applied.json()["document_number"] == "DEMO-HV-FCV-001"
+    assert applied.json()["document_number"] == "DEMO-HV-RPT-001"
     other = client.post(
         base,
         json={
@@ -271,12 +272,12 @@ def test_number_check_and_apply_use_same_normalization(db_session):
     ).json()
     check = client.get(
         f"{base}/{other['id']}/document-number:check",
-        params={"value": " ｄｅｍｏ-ｈｖ-ｆｃｖ-００１ "},
+        params={"value": " ｄｅｍｏ-ｈｖ-ｒｐｔ-００１ "},
     )
     assert check.status_code == 200, check.text
     assert check.json() == {
         "conflict": True,
-        "document_number": "DEMO-HV-FCV-001",
+        "document_number": "DEMO-HV-RPT-001",
     }
     assert client.post(f"{prefix}:default", json=body).status_code == 409
 
@@ -285,10 +286,23 @@ def test_default_report_date_is_generation_day_in_taipei(db_session):
     from datetime import UTC, datetime
 
     from app.services.report_docx_values import RenderContext, field_value
+    from app.services.report_selection import save_report_selections
     from app.services.report_view_model import build_report_view_model
 
     world, _, _ = _context(db_session)
     report = world["report"]
+    save_report_selections(
+        db_session,
+        report.id,
+        report.created_by,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
     model = build_report_view_model(
         db_session,
         report.id,
@@ -311,7 +325,7 @@ def test_scoped_defaults_advance_past_existing_manual_numbers(
         base,
         json={
             "template_version_id": str(world["report"].template_version_id),
-            "document_number": "DEMO-HV-FCV-001",
+            "document_number": "DEMO-HV-RPT-001",
         },
     )
     assert first.status_code == 201, first.text
@@ -327,12 +341,12 @@ def test_scoped_defaults_advance_past_existing_manual_numbers(
             "numbering": {
                 "prefix": "DEMO",
                 "system_code": "HV",
-                "document_type": "FCV",
+                "document_type": "RPT",
             },
         },
     )
     assert next_report.status_code == 201, next_report.text
-    assert next_report.json()["document_number"] == "DEMO-HV-FCV-002"
+    assert next_report.json()["document_number"] == "DEMO-HV-RPT-002"
 
 
 def test_cross_project_detail_does_not_run_attempt_recovery(
