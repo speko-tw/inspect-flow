@@ -88,9 +88,7 @@ def issued_detail(
         "coverage": [],
         "preview_form": snapshot_report,
         "editable_fields": [],
-        "generated_at": (
-            snapshot.created_at.isoformat() if snapshot else None
-        ),
+        "generated_at": None,
         "preview_counts": None,
         "selection_issues": [],
         "snapshot_id": str(snapshot.id) if snapshot else None,

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
 
-// #909：真後端核發流程；不攔截 API 或替換轉檔服務。
+// #909：真後端與真轉檔；僅在兩次提交成功後中斷回應以驗證重讀。
 const base = demoBaseUrl()
 const output = process.env.DEMO_SCREENSHOTS_DIR
 assert.ok(output, '必須指定 repo 外的截圖與下載目錄')
@@ -23,6 +23,11 @@ const positions = []
 const captures = []
 const retries = []
 const lostResponses = []
+const droppedRequests = []
+page.on('requestfailed', (request) => {
+  if (/:issue$|:revise$/.test(request.url()))
+    droppedRequests.push({ url: request.url(), failure: request.failure() })
+})
 let dropIssueResponse = true
 async function capture(name, result) {
   console.log('檢查畫面', name)
@@ -41,7 +46,8 @@ async function capture(name, result) {
   }
   for (const width of [375, 1280, 360]) {
     for (const theme of ['light', 'dark']) {
-      await page.setViewportSize({ width, height: 900 })
+      const height = width < 640 ? 812 : 900
+      await page.setViewportSize({ width, height })
       await page.evaluate((value) => {
         document.documentElement.dataset.theme = value
       }, theme)
@@ -53,7 +59,7 @@ async function capture(name, result) {
             bounds.x >= 0 &&
             bounds.y >= 0 &&
             bounds.x + bounds.width <= width + 1 &&
-            bounds.y + bounds.height <= 901,
+            bounds.y + bounds.height <= height + 1,
           `結果必須完整落在畫面內：${name} ${width} ${JSON.stringify(bounds)}`,
         )
         positions.push({ name, width, theme, bounds })
@@ -62,7 +68,16 @@ async function capture(name, result) {
         const cluster = page.locator('.report-primary-actions')
         await cluster.scrollIntoViewIfNeeded()
         const bounds = await cluster.boundingBox()
-        assert.ok(bounds && bounds.height <= 812, '主要操作須在一個手機視窗高度內')
+        assert.ok(
+          bounds &&
+            bounds.height <= height &&
+            bounds.y >= 0 &&
+            bounds.y + bounds.height <= height + 1,
+          '主要操作須在同一視窗內',
+        )
+        await page.screenshot({
+          path: path.join(output, `operations-${name}-${width}-${theme}.png`),
+        })
         positions.push({ name, width, theme, cluster: bounds })
       }
       assert.ok(
@@ -123,29 +138,38 @@ async function issue() {
   await capture('confirm', box)
   if (dropIssueResponse) {
     dropIssueResponse = false
-    await page.route(/\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:issue$/, async (route) => {
-      const response = await route.fetch({ timeout: 90000 })
-      assert.equal(response.status(), 200, await response.text())
-      lostResponses.push({ action: 'issue', serverStatus: response.status(), body: await response.json() })
-      await route.abort('failed')
-    }, { times: 1 })
-    await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
-  } else for (let attempt = 0; attempt < 2; attempt++) {
-    const responsePromise = page.waitForResponse(
-      (response) => /(?:%3A|:)issue$/.test(response.url()),
-      { timeout: 90000 },
+    await page.route(
+      /\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:issue$/,
+      async (route) => {
+        const response = await route.fetch({ timeout: 90000 })
+        assert.equal(response.status(), 200, await response.text())
+        lostResponses.push({
+          action: 'issue',
+          serverStatus: response.status(),
+          body: await response.json(),
+        })
+        await route.abort('failed')
+      },
+      { times: 1 },
     )
     await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
-    const response = await responsePromise
-    if (response.status() === 200) break
-    const failure = await response.json()
-    retries.push({ status: response.status(), error: failure.error })
-    assert.equal(response.status(), 503, '只重試真實轉檔暫時失敗')
-    assert.equal(attempt, 0, '第二次核發仍失敗即停止，不無限重試')
-    const error = box.getByRole('alert')
-    await error.waitFor()
-    await capture('issue-failure', error)
-  }
+  } else
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const responsePromise = page.waitForResponse(
+        (response) => /(?:%3A|:)issue$/.test(response.url()),
+        { timeout: 90000 },
+      )
+      await page.getByRole('button', { name: /^(確認|仍要)核發$/ }).click()
+      const response = await responsePromise
+      if (response.status() === 200) break
+      const failure = await response.json()
+      retries.push({ status: response.status(), error: failure.error })
+      assert.equal(response.status(), 503, '只重試真實轉檔暫時失敗')
+      assert.equal(attempt, 0, '第二次核發仍失敗即停止，不無限重試')
+      const error = box.getByRole('alert')
+      await error.waitFor()
+      await capture('issue-failure', error)
+    }
   const result = page
     .getByRole('status')
     .filter({ hasText: '系統不會幫你寄出' })
@@ -234,12 +258,20 @@ try {
     1,
   )
   await note.dispatchEvent('compositionend')
-  await page.route(/\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:revise$/, async (route) => {
-    const response = await route.fetch({ timeout: 90000 })
-    assert.equal(response.status(), 201, await response.text())
-    lostResponses.push({ action: 'revise', serverStatus: response.status(), body: await response.json() })
-    await route.abort('failed')
-  }, { times: 1 })
+  await page.route(
+    /\/api\/v1\/projects\/[^/]+\/reports\/[^/]+:revise$/,
+    async (route) => {
+      const response = await route.fetch({ timeout: 90000 })
+      assert.equal(response.status(), 201, await response.text())
+      lostResponses.push({
+        action: 'revise',
+        serverStatus: response.status(),
+        body: await response.json(),
+      })
+      await route.abort('failed')
+    },
+    { times: 1 },
+  )
   await page.getByRole('button', { name: '建立新版草稿', exact: true }).click()
   await page.waitForURL((url) => url.searchParams.get('report') !== firstId)
   await page.getByRole('button', { name: '產生報告', exact: true }).waitFor()
@@ -269,6 +301,11 @@ try {
   assert.equal(history.items[0].revision_note, 'DEMO 更正位置並補充說明')
   assert.equal(history.items[1].status, 'SUPERSEDED')
   assert.deepEqual(errors, [])
+  assert.equal(
+    droppedRequests.length,
+    2,
+    '核發與新版皆在伺服器提交後實際中斷回應',
+  )
   const documents = []
   for (const revision of ['A', 'B']) {
     for (const extension of ['docx', 'pdf']) {
@@ -300,6 +337,7 @@ try {
         documents,
         retries,
         lostResponses,
+        droppedRequests,
       },
       null,
       2,

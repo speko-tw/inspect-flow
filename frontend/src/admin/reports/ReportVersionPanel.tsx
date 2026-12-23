@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { HttpError } from '../../http'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
+import { revealElement } from '../../ui/reveal'
 import {
   useUnsavedNavigationGuard,
   UnsavedLeaveBox,
@@ -53,6 +54,11 @@ export function ReportVersionPanel({
   const [historyError, setHistoryError] = useState('')
   const [issuedHere, setIssuedHere] = useState(false)
   const [historyReload, setHistoryReload] = useState(0)
+  const actionRegion = useRef<HTMLDivElement>(null)
+  // UDS-R18：只揭露變動提示會把重產留在視窗外，改為揭露完整操作區。
+  useEffect(() => {
+    if (detail.preview_stale) revealElement(actionRegion.current)
+  }, [detail.preview_stale, detail.snapshot_id])
   const guard = useSubmitGuard()
   const leave = useUnsavedNavigationGuard(revising && Boolean(note))
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
@@ -93,7 +99,7 @@ export function ReportVersionPanel({
     return latest
   }
 
-  // 連線失敗不代表交易失敗；只根據重新讀到的狀態與歷史下結論。
+  // RPT-R14：連線失敗不代表交易失敗；只根據重新讀到的狀態與歷史下結論。
   async function reconcile(kind: 'issue' | 'revise') {
     setReviewed(null)
     try {
@@ -164,7 +170,15 @@ export function ReportVersionPanel({
           caught instanceof HttpError &&
           caught.details &&
           typeof caught.details === 'object' &&
-          'code' in caught.details
+          'code' in caught.details &&
+          [
+            'STORAGE_UNAVAILABLE',
+            'PDF_CONVERSION_FAILED',
+            'PDF_CONVERSION_UNAVAILABLE',
+            'INVALID_TEMPLATE',
+            'TEMPLATE_MAPPING_MISMATCH',
+            'GENERATION_FAILED',
+          ].includes(String(caught.details.code))
         const rejected =
           caught instanceof HttpError &&
           ((caught.status >= 400 && caught.status < 500) ||
@@ -209,6 +223,10 @@ export function ReportVersionPanel({
             ...view,
             message: view.message
               .replaceAll('本次沒有產出任何檔案。', '這次尚未核發。')
+              .replaceAll(
+                '稍後再試一次。',
+                '稍後再試；持續失敗請聯絡系統管理員。',
+              )
               .replaceAll('重新產生', kind === 'issue' ? '核發' : '建立新版'),
           })
         }
@@ -256,10 +274,13 @@ export function ReportVersionPanel({
   return (
     <section className="report-version-panel" aria-label="核發與版次">
       <UnsavedLeaveBox guard={leave} />
-      {!formal && (
+      {!formal && !archived && (
         <Notice variant="info" autoReveal={false}>
           {detail.status === 'CANCELLED'
-            ? `這份草稿已捨棄，不能繼續編修。${detail.current_revision_label ? `現行核發版為 ${detail.current_revision_label}。` : ''}`
+            ? '這份草稿已捨棄，不能繼續編修。' +
+              (detail.current_revision_label
+                ? `現行核發版為 ${detail.current_revision_label}。`
+                : '')
             : detail.status === 'PENDING_ISSUE' && !detail.preview_stale
               ? '預覽已產生，請先下載核對，再由專案經理核發。'
               : detail.status === 'GENERATING'
@@ -279,7 +300,7 @@ export function ReportVersionPanel({
             {detail.status === 'SUPERSEDED'
               ? '這是已被新版取代的舊版，請查看現行版。'
               : '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF → 列印 → 請業主簽名。'}
-            {detail.can_read_history && (
+            {detail.can_read_history && !archived && (
               <p>核發後內容不能修改；需要更正時請由專案經理出新版。</p>
             )}
           </Notice>
@@ -321,43 +342,45 @@ export function ReportVersionPanel({
           看現行版
         </button>
       )}
-      {previewNotice}
-      <div
-        className="report-actions report-primary-actions"
-        aria-label="報告主要操作"
-      >
-        {detail.status === 'PENDING_ISSUE' &&
-          !detail.preview_stale &&
-          canIssue && (
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busy || !detail.snapshot_id}
-              onClick={() => {
-                setError('')
-                setFailure(null)
-                setReviewed(detail.snapshot_id ?? null)
-              }}
-            >
-              核發報告
-            </button>
-          )}
-        {actions}
-        {detail.status === 'ISSUED' &&
-          canIssue &&
-          !hasWorking &&
-          !revising && (
-            <button
-              type="button"
-              onClick={() => {
-                setError('')
-                setFailure(null)
-                setRevising(true)
-              }}
-            >
-              出新版
-            </button>
-          )}
+      <div ref={actionRegion} className="report-action-region">
+        {previewNotice}
+        <div
+          className="report-actions report-primary-actions"
+          aria-label="報告主要操作"
+        >
+          {detail.status === 'PENDING_ISSUE' &&
+            !detail.preview_stale &&
+            canIssue && (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy || !detail.snapshot_id}
+                onClick={() => {
+                  setError('')
+                  setFailure(null)
+                  setReviewed(detail.snapshot_id ?? null)
+                }}
+              >
+                核發報告
+              </button>
+            )}
+          {actions}
+          {detail.status === 'ISSUED' &&
+            canIssue &&
+            !hasWorking &&
+            !revising && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setFailure(null)
+                  setRevising(true)
+                }}
+              >
+                出新版
+              </button>
+            )}
+        </div>
       </div>
       {!detail.can_issue &&
         detail.can_read_history &&

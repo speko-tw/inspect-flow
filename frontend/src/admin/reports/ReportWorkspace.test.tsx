@@ -706,6 +706,7 @@ it('核發中途封存立即收起全部寫入入口且不誤說角色不足', a
   expect(screen.queryByRole('button', { name: '核發報告' })).toBeNull()
   expect(screen.queryByRole('button', { name: '重新產生' })).toBeNull()
   expect(screen.queryByText(/修改或重新產生需要專案工程師/)).toBeNull()
+  expect(screen.queryByText(/再由專案經理核發/)).toBeNull()
 })
 
 it('重新產生取得新預覽後清掉核發前一次的錯誤', async () => {

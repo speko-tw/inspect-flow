@@ -49,6 +49,7 @@ export function ReportDetailView({
   error,
   message,
   generatedTick,
+  revisionMessage,
   onGenerate,
   onEditForm,
   onReselect,
@@ -68,6 +69,7 @@ export function ReportDetailView({
   error: string
   message: string
   generatedTick: number
+  revisionMessage: string
   onGenerate: () => void
   onEditForm: () => void
   onReselect: () => void
@@ -128,24 +130,32 @@ export function ReportDetailView({
           onUncertainChange={onUncertainChange}
           onReselect={onReselect}
           previewNotice={
-            detail.preview_stale &&
-            hasPreview && (
-              <Notice variant="info" className="report-warning">
-                <p>
-                  資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。
-                </p>
-                {changes.length > 0 && (
-                  <>
-                    <p>變動了什麼：</p>
-                    <ul>
-                      {changes.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </Notice>
-            )
+            <>
+              {revisionMessage && (
+                <Notice variant="success">{revisionMessage}</Notice>
+              )}
+              {detail.preview_stale && hasPreview && (
+                <Notice
+                  variant="info"
+                  className="report-warning"
+                  autoReveal={false}
+                >
+                  <p>
+                    資料已變動。舊預覽保留產製當時的內容；請重新產生後再核對。
+                  </p>
+                  {changes.length > 0 && (
+                    <>
+                      <p>變動了什麼：</p>
+                      <ul>
+                        {changes.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </Notice>
+              )}
+            </>
           }
           actions={
             <>
@@ -289,7 +299,7 @@ export function ReportDetailView({
         )}
         {error && <Notice variant="error">{error}</Notice>}
       </section>
-      {canGenerate && (
+      {canGenerate && editable && (
         <Link to={`/projects/${projectId}/inspection-items`}>
           前往查核項目修正來源
         </Link>

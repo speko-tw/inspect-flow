@@ -70,7 +70,7 @@ const LifecycleChangeContext = createContext<
   (state: ProjectLifecycleState) => void
 >(() => {})
 
-/** 後端明確回報生命週期變動時，同步外殼與目前子頁的唯讀狀態。 */
+/** DOM-R94：後端明確回報生命週期變動時，同步外殼與目前子頁的唯讀狀態。 */
 export function useProjectLifecycleChange() {
   return useContext(LifecycleChangeContext)
 }

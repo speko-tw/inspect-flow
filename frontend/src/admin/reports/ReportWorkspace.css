@@ -440,3 +440,9 @@
 .report-primary-actions {
   margin-block: var(--space-2);
 }
+
+.report-action-region {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}

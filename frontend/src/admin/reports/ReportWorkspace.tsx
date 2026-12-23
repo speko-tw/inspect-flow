@@ -339,7 +339,6 @@ export default function ReportWorkspace({
   if (reportId && ready)
     return (
       <>
-        {savedNote && <Notice variant="success">{savedNote}</Notice>}
         <ReportDetailView
           detail={detail}
           projectId={projectId}
@@ -349,6 +348,7 @@ export default function ReportWorkspace({
           error={error}
           message={message}
           generatedTick={generatedTick}
+          revisionMessage={savedNote}
           onGenerate={() => void generate()}
           onEditForm={() => go(detail.id, 'form')}
           onReselect={() => go(detail.id, 'select')}

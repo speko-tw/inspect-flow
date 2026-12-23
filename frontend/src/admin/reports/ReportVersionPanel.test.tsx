@@ -339,3 +339,48 @@ it.each([
   show({ ...detail, status, revision: 2, current_revision_label: 'A' })
   expect(screen.getByText(explanation)).toBeVisible()
 })
+
+it('閘道帶未知分類也先確認狀態，不把 503 當成尚未核發', async () => {
+  vi.mocked(api.issueReport).mockRejectedValue(
+    new HttpError(503, 'server.temporarily_unavailable', {
+      code: 'UPSTREAM_TIMEOUT',
+    }),
+  )
+  vi.mocked(api.getReport).mockResolvedValue({ ...detail, status: 'ISSUED' })
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '仍要核發' }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'ISSUED' }),
+    ),
+  )
+  expect(screen.queryByText(/尚未核發|核發沒有完成/)).toBeNull()
+})
+
+it.each(['unknown', 'not-found'] as const)(
+  '建立新版回應遺失：%s',
+  async (result) => {
+    vi.mocked(api.reviseReport).mockRejectedValue(new Error('network'))
+    if (result === 'unknown')
+      vi.mocked(api.getReport).mockRejectedValue(new Error('offline'))
+    else
+      vi.mocked(api.getReport).mockResolvedValue({
+        ...detail,
+        status: 'ISSUED',
+      })
+    show({ ...detail, status: 'ISSUED' })
+    fireEvent.click(screen.getByRole('button', { name: '出新版' }))
+    fireEvent.change(screen.getByLabelText('修訂說明'), {
+      target: { value: 'DEMO 保留說明' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '建立新版草稿' }))
+    if (result === 'unknown')
+      expect(await screen.findByText(/無法確認是否已建立新版/)).toBeVisible()
+    else {
+      expect(await screen.findByText(/尚未找到新版草稿/)).toBeVisible()
+      expect(screen.getByLabelText('修訂說明')).toHaveValue('DEMO 保留說明')
+    }
+    expect(open).not.toHaveBeenCalled()
+  },
+)
