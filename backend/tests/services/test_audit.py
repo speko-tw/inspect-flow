@@ -266,6 +266,7 @@ def test_alg_ac19_to_ac24_two_layer_event_catalog():
             "planned_completion_date",
             "companies",
             "company_revision",
+            "company_names",
         },
         "project_member.assignment_denied": {
             "project_id",
@@ -316,6 +317,9 @@ def test_project_scoped_catalog_covers_all_project_event_families():
         "evidence.office_version_edited",
         "evidence.layer_updated",
         "project.created",
+        "project.closed",
+        "project.archived",
+        "project.restored",
         "project.manager_assigned",
         "project.manager_transferred",
         "project.updated",

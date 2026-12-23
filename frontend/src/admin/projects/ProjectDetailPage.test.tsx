@@ -13,6 +13,8 @@ import type { CurrentUser } from '../../auth/api'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import ProjectDetailPage from './ProjectDetailPage'
+import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { deferred, type Deferred } from '../../testing/submitGuard'
 
 const currentUser: CurrentUser = {
@@ -169,6 +171,82 @@ function renderMembers(
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('結案與封存專案的成員頁（DOM-R94）', () => {
+  function renderAs(state: ProjectLifecycleState, path: string) {
+    const members = [
+      {
+        ...createMember('user-1', 'anna.deng', ['role-a']),
+        role_id: 'manager',
+        role_name: '專案經理',
+      },
+      createMember('user-2', 'bob.lin', ['role-a']),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://testserver')
+        if (url.pathname.endsWith('/members')) return Response.json(members)
+        if (url.pathname.endsWith('/assignable-roles'))
+          return Response.json({ items: [roleA, roleB], next_cursor: null })
+        return Response.json({ items: [], next_cursor: null })
+      }),
+    )
+    // 專案經理看不到專案基本資料 API，狀態只來自外層區段殼。
+    render(
+      <DataMemoryRouter initialEntries={[path]}>
+        <CurrentUserProvider value={{ user: currentUser, clear: vi.fn() }}>
+          <ProjectLifecycleContext.Provider value={state}>
+            <Routes>
+              <Route
+                path="/projects/:projectId/members"
+                element={<ProjectDetailPage />}
+              />
+              <Route
+                path="/projects/:projectId/members/new"
+                element={<ProjectDetailPage />}
+              />
+              <Route
+                path="/projects/:projectId/members/:userId/edit"
+                element={<ProjectDetailPage />}
+              />
+            </Routes>
+          </ProjectLifecycleContext.Provider>
+        </CurrentUserProvider>
+      </DataMemoryRouter>,
+    )
+  }
+
+  it.each(['CLOSED', 'ARCHIVED'] as const)(
+    '專案經理在%s專案只能查看名冊，沒有任何修改入口',
+    async (state) => {
+      renderAs(state, '/projects/project-1/members')
+      expect(await screen.findByText('林鮑伯')).toBeVisible()
+      expect(screen.queryByRole('link', { name: '加入成員' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /移出專案/ })).toBeNull()
+      expect(screen.queryByRole('link', { name: /修改.*的角色/ })).toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.queryByRole('button', { name: '批次指派角色' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /轉移專案經理/ })).toBeNull()
+    },
+  )
+
+  it.each([
+    '/projects/project-1/members/new',
+    '/projects/project-1/members/user-2/edit',
+  ])('專案已結案時獨立頁 %s 也不開放', async (path) => {
+    renderAs('CLOSED', path)
+    await waitFor(() => expect(screen.queryByText('載入中…')).toBeNull())
+    expect(screen.queryByRole('button', { name: /加入|儲存角色/ })).toBeNull()
+    expect(screen.queryByLabelText('專案經理')).toBeNull()
+  })
+
+  it('進行中專案維持修改入口', async () => {
+    renderAs('ACTIVE', '/projects/project-1/members')
+    expect(await screen.findByText('林鮑伯')).toBeVisible()
+    expect(screen.getByRole('link', { name: '加入成員' })).toBeVisible()
+  })
 })
 
 describe('專案成員批次角色（#414）', () => {

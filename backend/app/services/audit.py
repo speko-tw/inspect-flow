@@ -1381,6 +1381,7 @@ register_audit_event(
         "planned_completion_date",
         "companies",
         "company_revision",
+        "company_names",
     ),
     nullable_fields=("planned_start_date", "planned_completion_date"),
     project_scoped=True,
@@ -1679,3 +1680,18 @@ register_audit_event(
     always_recorded=("conversion_id", "plan_digest", "confirmed_by"),
     system_event=True,
 )
+
+# ALG-AC37：所有可逆生命週期動作與專案狀態同交易提交。
+for _lifecycle_event in (
+    "project.closed",
+    "project.archived",
+    "project.restored",
+):
+    register_audit_event(
+        _lifecycle_event,
+        entity_type="project",
+        kind=AuditEventKind.UPDATED,
+        fields=("state", "reason"),
+        optional_fields=("reason",),
+        project_scoped=True,
+    )

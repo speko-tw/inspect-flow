@@ -17,6 +17,10 @@ from app.models import (
 from app.models.project_companies import COMPANY_ROLE_KEYS
 from app.services.audit import record_audit_event
 from app.services.permissions import calculate_effective_access
+from app.services.project_lifecycle import (
+    LifecycleError,
+    require_project_writable,
+)
 
 
 def candidate_scope(project_id: UUID, caller: User):
@@ -100,9 +104,13 @@ def replace_company_set(
 
     先以無值異動的 UPDATE 序列化初次建立集合，SQLite 也生效；不使用
     FOR UPDATE。公司列按 UUID 鎖定後才重驗，以免檢查與停用／退場競爭。
-    PR #1239 可在此專案範圍寫入入口接上封存守門，結案仍可改公司。
+    與生命週期共用交易鎖；公司設定供結案後報告使用，僅封存拒絕。
     """
     require_company_access(db, project_id, caller, write=True)
+    try:
+        require_project_writable(db, project_id, companies=True)
+    except LifecycleError as exc:
+        raise APIError(ErrorCode(exc.code), exc.status) from exc
     db.connection().execute(
         update(Project)
         .where(Project.id == project_id)
@@ -139,7 +147,18 @@ def replace_company_set(
             )
         )
         if allowed is None:
-            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+            raise APIError(
+                ErrorCode.REQUEST_VALIDATION_FAILED,
+                422,
+                fields=[
+                    {
+                        "path": f"/items/{index}/company_id",
+                        "code": "field.invalid",
+                    }
+                    for index, (_, value) in enumerate(items)
+                    if value == company_id
+                ],
+            )
     if current == submitted:
         return before
     collection = db.get(ProjectCompanySet, project_id)
@@ -190,10 +209,16 @@ def replace_company_set(
         project_id=project_id,
         before={
             "companies": {k: str(v) for k, v in sorted(current.items())},
+            "company_names": {
+                row["role_key"]: row["company_name"] for row in before["items"]
+            },
             "company_revision": expected_revision,
         },
         after={
             "companies": {k: str(v) for k, v in sorted(submitted.items())},
+            "company_names": {
+                row["role_key"]: row["company_name"] for row in after["items"]
+            },
             "company_revision": after["revision"],
         },
     )

@@ -688,3 +688,48 @@ describe('#1196 白話區補齊業務欄位', () => {
     ])
   })
 })
+
+it('專案恢復顯示前後狀態與自由文字原因', () => {
+  render(
+    <AuditChanges
+      lookup={lookup}
+      eventType="project.restored"
+      before={{ state: 'ARCHIVED' }}
+      after={{ state: 'CLOSED', reason: 'DEMO 補辦報告' }}
+    />,
+  )
+  const area = screen.getByRole('region', { name: '改了什麼' })
+  expect(
+    within(area).getByRole('row', { name: /專案狀態/ }),
+  ).toHaveTextContent('已封存')
+  expect(
+    within(area).getByRole('row', { name: /專案狀態/ }),
+  ).toHaveTextContent('已結案')
+  expect(within(area).getByRole('row', { name: /原因/ })).toHaveTextContent(
+    'DEMO 補辦報告',
+  )
+})
+
+it('R1-6 公司變更顯示當時名稱與角色，不露修訂或識別', () => {
+  render(
+    <AuditChanges
+      eventType="project.updated"
+      lookup={lookup}
+      before={{
+        companies: { owner: 'old-id' },
+        company_names: { owner: '甲公司' },
+        company_revision: 1,
+      }}
+      after={{
+        companies: { owner: 'new-id' },
+        company_names: { owner: '乙公司' },
+        company_revision: 2,
+      }}
+    />,
+  )
+  const row = screen.getByRole('row', { name: /業主/ })
+  expect(row).toHaveTextContent('甲公司')
+  expect(row).toHaveTextContent('乙公司')
+  expect(screen.queryByText('公司設定修訂')).toBeNull()
+  expect(document.body).not.toHaveTextContent('old-id')
+})

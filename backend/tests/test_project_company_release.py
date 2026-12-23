@@ -26,7 +26,14 @@ def test_project_company_tables_have_explicit_zero_counts(monkeypatch):
         result, module.load_json(ROOT / "release/release.schema.json")
     )
     assert result["version"] == "0.7.7"
-    assert result["alembic"]["head"] == "b1223a0922001"
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(ROOT / "backend/alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "backend/alembic"))
+    assert result["alembic"]["head"] == (
+        ScriptDirectory.from_config(config).get_current_head()
+    )
     assert {
         row["name"]: row["expected_rows"] for row in result["tables"]["new"]
     } == {"project_companies": 0, "project_company_sets": 0}

@@ -246,3 +246,41 @@ def test_service_rechecks_current_actor_state(perm_world, change, status):
             items=[("owner", company.id)],
         )
     assert error.value.status_code == status
+
+
+def test_r1_invalid_company_has_role_field(perm_world):
+    world = perm_world
+    company = create_company(world.db, name="DEMO 停用", is_active=False)
+    world.db.commit()
+    response = put(world, [relation(company, "designer")])
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == [
+        {"path": "/items/0/company_id", "code": "field.invalid"}
+    ]
+
+
+def test_r1_audit_keeps_company_name_after_rename(perm_world):
+    world = perm_world
+    company = create_company(world.db, name="DEMO 當時名稱")
+    world.db.commit()
+    assert put(world, [relation(company)]).status_code == 200
+    company.name = "DEMO 日後改名"
+    world.db.commit()
+    event = world.db.scalars(
+        select(AuditLog).where(
+            AuditLog.event_type == "project.updated",
+            AuditLog.entity_id == world.project.id,
+        )
+    ).one()
+    assert event.after["company_names"] == {"owner": "DEMO 當時名稱"}
+
+
+@pytest.mark.parametrize("state,status", [("CLOSED", 200), ("ARCHIVED", 409)])
+def test_r1_company_lifecycle(perm_world, state, status):
+    world = perm_world
+    world.project.lifecycle_state = state
+    world.db.commit()
+    response = put(world, [])
+    assert response.status_code == status
+    if status == 409:
+        assert response.json()["error"]["code"] == "project.archived"

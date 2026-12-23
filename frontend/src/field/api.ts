@@ -1,3 +1,4 @@
+import type { ProjectLifecycleState } from '../projects/lifecycle'
 // Field 清單請求使用同站 Cookie；回應欄位在此檢查後交給畫面。
 
 import { HttpError, request } from '../http'
@@ -19,6 +20,7 @@ function getJson<T>(path: string): Promise<T> {
 }
 
 export interface FieldTask {
+  project_lifecycle_state?: ProjectLifecycleState
   plan_archived?: boolean
   id: string
   project_id: string

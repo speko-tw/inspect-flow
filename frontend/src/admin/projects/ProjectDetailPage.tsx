@@ -32,7 +32,10 @@ import { FormError, RequiredMark } from '../../ui/Form'
 import { ACCOUNT_LABEL } from '../../layout/navigationLabels'
 import MemberRoleFields from './MemberRoleFields'
 import { RoleAssignmentSummary } from './RoleAssignmentSummary'
-import { useProjectCode } from '../projectHome/ProjectSectionShell'
+import {
+  useProjectCode,
+  useProjectLifecycleState,
+} from '../projectHome/ProjectSectionShell'
 import RoleCapabilityBadge from './RoleCapabilityBadge'
 import {
   CANDIDATE_TRUNCATED_HINT,
@@ -427,7 +430,14 @@ function ProjectMembersSection({
     membersState.status === 'ready'
       ? membersState.data.find((member) => member.user_id === currentUser.id)
       : undefined
-  const canManage = isAdmin || self?.role_id === 'manager'
+  // 專案經理不讀專案基本資料，狀態以外層區段殼為準（DOM-R94）；
+  // 管理者另有的專案資料同樣不得讓寫入入口重新出現。
+  const lifecycleState = useProjectLifecycleState()
+  const canManage =
+    (isAdmin || self?.role_id === 'manager') &&
+    lifecycleState === 'ACTIVE' &&
+    (projectState.status !== 'ready' ||
+      (projectState.data.lifecycle_state ?? 'ACTIVE') === 'ACTIVE')
   const [adminCompanyName, setAdminCompanyName] = useState<
     string | null | undefined
   >(undefined)

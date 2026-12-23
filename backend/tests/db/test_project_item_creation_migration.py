@@ -113,9 +113,10 @@ def seed_legacy(engine):
             updated_by=actor.id,
         )
         db.add(snapshot_point)
+        db.flush()
         task_id = task.id
-        db.commit()
-        return (
+        # 提交前保存識別字；歷史 schema 不載入未來新增的專案欄位。
+        ids = (
             actor.id,
             project.id,
             item.id,
@@ -125,6 +126,8 @@ def seed_legacy(engine):
             point.id,
             snapshot_point.id,
         )
+        db.commit()
+        return ids
 
 
 def legacy_state(engine, ids):

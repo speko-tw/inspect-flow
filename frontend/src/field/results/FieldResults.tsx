@@ -33,6 +33,7 @@ import {
   validFieldText,
 } from '../../ui/fieldErrors'
 import { HttpError } from '../../http'
+import { projectLockLabel } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { Badge, StatusBadge } from '../../ui/Badge'
 import type { BadgeVariant } from '../../ui/statusBadge'
@@ -158,6 +159,14 @@ const emptyDraft: Draft = {
   comment: '',
   naReason: '',
   measurements: {},
+}
+
+/** 頁面開著時專案被結案或封存：內容沒存，說明原因與下一步（DOM-R94）。 */
+function lockedMessage(cause: unknown): string | null {
+  const label = projectLockLabel(cause instanceof HttpError && cause.code)
+  return label
+    ? `${label}，這次沒有儲存，你填寫的內容仍保留在畫面上。請聯絡專案經理恢復專案後再送出。`
+    : null
 }
 
 function joinCopy(...parts: string[]) {
@@ -312,7 +321,11 @@ export default function FieldResults({
   const [candidates, setCandidates] = useState<FieldInspectorCandidate[]>([])
   const [candidatesFailed, setCandidatesFailed] = useState(false)
   const [canReadCorrections, setCanReadCorrections] = useState(false)
-  const [canCorrectResults, setCanCorrectResults] = useState(false)
+  const projectReadonly = Boolean(
+    task.project_lifecycle_state && task.project_lifecycle_state !== 'ACTIVE',
+  )
+  const [correctionPermission, setCanCorrectResults] = useState(false)
+  const canCorrectResults = correctionPermission && !projectReadonly
   const [confirming, setConfirming] = useState(false)
   const [sort, setSort] = useState<'order' | 'issues'>(() => {
     try {
@@ -786,6 +799,11 @@ export default function FieldResults({
     cause: unknown,
     failureContext: 'result' | { captionPhotoId: string } | null = null,
   ) {
+    const locked = lockedMessage(cause)
+    if (locked) {
+      setError(locked)
+      return
+    }
     if (
       cause instanceof FieldApiError &&
       cause.code === 'inspection_result.correction_unchanged'
@@ -1218,7 +1236,10 @@ export default function FieldResults({
           (photo) => !savedCaptionIds.has(photo.id),
         )
         setPhotoCorrectionDirty(remainingCaptions.length > 0)
-        if (savedMutations > 0) {
+        const locked = lockedMessage(cause)
+        if (locked) {
+          setError(locked)
+        } else if (savedMutations > 0) {
           if (
             failureContext === 'result' ||
             (typeof failureContext === 'object' && failureContext)
@@ -1345,7 +1366,7 @@ export default function FieldResults({
     'aria-describedby': fieldError(path) ? `${path}-error` : undefined,
   })
   const resultAction = (pointIndex: number) =>
-    !completed && task.status === 'IN_PROGRESS' ? (
+    !projectReadonly && !completed && task.status === 'IN_PROGRESS' ? (
       <Button
         aria-label={pointActionLabel(
           points[pointIndex]?.result ? '修改作答' : '開始作答',
@@ -1588,7 +1609,7 @@ export default function FieldResults({
               )}
             </section>
           )}
-          {!completed && task.status === 'IN_PROGRESS' && (
+          {!projectReadonly && !completed && task.status === 'IN_PROGRESS' && (
             <BottomBar
               aria-label="作答操作"
               className="field-result-actions"
@@ -1632,42 +1653,44 @@ export default function FieldResults({
                 <p>{photoNoticeText}</p>
               </Notice>
             )}
-            {!completed && task.status === 'IN_PROGRESS' && (
-              <div className="evidence-actions evidence-capture-pair">
-                <Button
-                  disabled={!onCapture}
-                  onClick={() =>
-                    onCapture?.(
-                      {
-                        itemId: overviewItemId,
-                        pointIds: [],
-                        overview: true,
-                      },
-                      'camera',
-                    )
-                  }
-                  type="button"
-                >
-                  拍照
-                </Button>
-                <Button
-                  disabled={!onCapture}
-                  onClick={() =>
-                    onCapture?.(
-                      {
-                        itemId: overviewItemId,
-                        pointIds: [],
-                        overview: true,
-                      },
-                      'library',
-                    )
-                  }
-                  type="button"
-                >
-                  從相簿選擇
-                </Button>
-              </div>
-            )}
+            {!projectReadonly &&
+              !completed &&
+              task.status === 'IN_PROGRESS' && (
+                <div className="evidence-actions evidence-capture-pair">
+                  <Button
+                    disabled={!onCapture}
+                    onClick={() =>
+                      onCapture?.(
+                        {
+                          itemId: overviewItemId,
+                          pointIds: [],
+                          overview: true,
+                        },
+                        'camera',
+                      )
+                    }
+                    type="button"
+                  >
+                    拍照
+                  </Button>
+                  <Button
+                    disabled={!onCapture}
+                    onClick={() =>
+                      onCapture?.(
+                        {
+                          itemId: overviewItemId,
+                          pointIds: [],
+                          overview: true,
+                        },
+                        'library',
+                      )
+                    }
+                    type="button"
+                  >
+                    從相簿選擇
+                  </Button>
+                </div>
+              )}
           </section>
         </>
       )}
@@ -1891,42 +1914,49 @@ export default function FieldResults({
             ) && (
               <small>縮圖的工程標示僅供預覽，現場版照片本身不含標示。</small>
             )}
-            {!completed && task.status === 'IN_PROGRESS' && (
-              <div className="field-result-photo-actions evidence-capture-pair">
-                <Button
-                  variant="secondary"
-                  disabled={!onCapture}
-                  onClick={() =>
-                    onCapture?.(
-                      {
-                        itemId: current.itemId,
-                        pointIds: [current.pointId],
-                        overview: false,
-                      },
-                      'camera',
-                    )
-                  }
+            {!projectReadonly &&
+              !completed &&
+              task.status === 'IN_PROGRESS' && (
+                <div
+                  className={[
+                    'field-result-photo-actions',
+                    'evidence-capture-pair',
+                  ].join(' ')}
                 >
-                  拍照
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={!onCapture}
-                  onClick={() =>
-                    onCapture?.(
-                      {
-                        itemId: current.itemId,
-                        pointIds: [current.pointId],
-                        overview: false,
-                      },
-                      'library',
-                    )
-                  }
-                >
-                  從相簿選擇
-                </Button>
-              </div>
-            )}
+                  <Button
+                    variant="secondary"
+                    disabled={!onCapture}
+                    onClick={() =>
+                      onCapture?.(
+                        {
+                          itemId: current.itemId,
+                          pointIds: [current.pointId],
+                          overview: false,
+                        },
+                        'camera',
+                      )
+                    }
+                  >
+                    拍照
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={!onCapture}
+                    onClick={() =>
+                      onCapture?.(
+                        {
+                          itemId: current.itemId,
+                          pointIds: [current.pointId],
+                          overview: false,
+                        },
+                        'library',
+                      )
+                    }
+                  >
+                    從相簿選擇
+                  </Button>
+                </div>
+              )}
           </section>
           <BottomBar
             aria-label="作答操作"

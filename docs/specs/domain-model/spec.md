@@ -778,3 +778,20 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 ## #922／#923 實作澄清
 
 依 [#922 開工前整理](https://github.com/speko-tw/inspect-flow/issues/922#issuecomment-7993974829)，以上角色門檻為協調者判斷，可推翻，並非負責人裁定。非 Admin 候選維持既有關係與本人啟用公司；是否放寬至所有啟用公司仍待負責人決定。候選只回識別、名稱、啟用狀態，不包含統編或聯絡資料。刪除預覽新增 `project_company_count`，按不同專案計且只回數量；建立或改變引用由資料庫 trigger 同交易標記曾引用，含批次寫入。公司永久退場沿 DOM-R75／R93，未變角色可保留已停用或已刪除公司。#770 尚未提供共用 CAS helper，本次使用條件式 UPDATE 加集合 revision；不依賴 SQLite 會忽略的 FOR UPDATE。
+### #1108 可逆生命週期 API（協調者判斷，可推翻）
+
+本節是 DOM-R94 的實作細節，不改負責人裁定。刪除、移出及其後續裁定不在 #1108 範圍。
+
+- `Project.lifecycle_state` 為 `ACTIVE`（進行中）、`CLOSED`（結案）、`ARCHIVED`（封存）；新增與既有資料預設 `ACTIVE`。`lifecycle_revision` 初值 0，生命週期每次成功轉換加 1；`archived_at` 只在封存時保存 UTC 時間，恢復即清空。
+- `GET /projects/{project_id}/lifecycle` 供專案經理、跨專案管理者及 Admin 讀取狀態、版本、未完成任務數與成員數。跨專案管理權僅取得操作所需計數，不因此取得查核內容。
+- `POST /projects/{project_id}/lifecycle` 本文為 `{state, expected_revision, reason}`。合法路徑為 `ACTIVE → CLOSED → ARCHIVED → CLOSED → ACTIVE`；兩種恢復均須去空白後 1～1000 字元的原因。人員管理與範本管理權不放行。
+- 狀態變動與內容寫入共用專案交易鎖；提交時比較版本，重送或競爭回 409 `project.lifecycle_conflict`。非法轉換回 409 `project.invalid_transition`；缺恢復原因回 422 `project.restore_reason_required`，欄位為 `/reason`。
+- 結案查核資料寫入回 409 `project.closed`；封存所有內容寫入回 409 `project.archived`。報告維持原角色與快照條件；封存期間保留讀取、下載。報告產製採分段提交，因此存在進行中的產製時暫拒封存，回 409 `project.generation_in_progress`，待既有產製或逾時復原完成再操作。
+- 專案與會員專案清單帶 `lifecycle_state`；封存會員仍保留，不變更角色。登入的唯一專案判定排除封存，結案仍屬可進入的專案。清單預設不展開封存，可手動顯示。
+- 管理總覽的統計口徑依 ADM-R57、R62 與 ADM-AC80、AC86：只排除封存專案，結案專案仍計入逾期計畫、逾期信、目前待開始／進行中工作量與完成率；明細與歷史查詢仍可查看。
+- CLI OFFICE 重產同樣排除結案與封存專案；系統層帳號安全、退場與權限治理沿用既有規則，不由生命週期撤回登入安全能力。範本建議已複製成獨立審核資料後的退回／送審不改來源專案，沿用原規則。
+- 恢復與內容修改預留 `cancel_pending_removal` 單一接點；#1109 尚無資料表，本切片不建立申請、移出或刪除功能，也不顯示刪除等待期。
+
+稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。
+
+#922 R1 澄清（協調者判斷，可推翻）：相關公司 PUT 接共用生命週期交易守門；與其他查核資料不同，結案仍可修改相關公司供報告使用，封存不可修改。422 不可選公司回 `/items/{index}/company_id` 與 `field.invalid`，不透露不存在、停用或越界的差別。稽核快照保存角色到當時公司名稱的 `company_names` 映射；日後改名或退場不改寫歷史。

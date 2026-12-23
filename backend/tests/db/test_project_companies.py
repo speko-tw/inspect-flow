@@ -119,7 +119,13 @@ def test_migration_round_trip_preserves_existing_rows(world):
     )
     db.commit()
     db.close()
-    command.downgrade(cfg, "b1212a1e0003")
+    from alembic.script import ScriptDirectory
+
+    scripts = ScriptDirectory.from_config(cfg)
+    revision = next(
+        r for r in scripts.walk_revisions() if r.doc.startswith("專案相關公司")
+    )
+    command.downgrade(cfg, revision.down_revision)
     assert "project_companies" not in inspect(db.bind).get_table_names()
     assert db.get(Project, project).name == "DEMO 工程"
     assert db.get(Company, company).name == "DEMO 批次引用公司"

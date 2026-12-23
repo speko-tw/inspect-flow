@@ -21,7 +21,8 @@ import AppHeader, { memberNavItems } from '../layout/AppHeader'
 import { PAGE_TITLES } from '../layout/navigationLabels'
 import { canAccessRoute, ROUTES } from '../routes'
 import RouteNotFound from '../RouteNotFound'
-import { StatusBadge } from '../ui/Badge'
+import { LIFECYCLE_LABELS } from '../projects/lifecycle'
+import { Badge, StatusBadge } from '../ui/Badge'
 import { Notice } from '../ui/Notice'
 import {
   fetchFieldTasks,
@@ -559,6 +560,14 @@ function TaskList({
                   </strong>
                   <span className="field-card-badges">
                     <StatusBadge status={task.status} />
+                    {/* 結案、封存專案的任務只能查看，清單上就先說明。 */}
+                    {task.project_lifecycle_state &&
+                      task.project_lifecycle_state !== 'ACTIVE' && (
+                        <Badge>
+                          專案
+                          {LIFECYCLE_LABELS[task.project_lifecycle_state]}
+                        </Badge>
+                      )}
                   </span>
                   {task.item_summary.first_title && (
                     <span className="field-card-item-summary">
@@ -583,7 +592,11 @@ function TaskList({
                       <SuggestedAssignee
                         person={task.suggested_assignee}
                         status={task.status}
-                        archived={Boolean(task.plan_archived)}
+                        archived={Boolean(
+                          task.plan_archived ||
+                          (task.project_lifecycle_state &&
+                            task.project_lifecycle_state !== 'ACTIVE'),
+                        )}
                       />
                     </span>
                   </span>

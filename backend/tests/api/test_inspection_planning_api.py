@@ -272,6 +272,7 @@ def test_single_project_read_is_limited_for_planning_members(
         "company_role",
         "planned_start_date",
         "planned_completion_date",
+        "lifecycle_state",
     }
     # 查閱人員與查核人員只看基本欄位；工程師以上才有完整欄位。
     for key in ("reader", "field"):

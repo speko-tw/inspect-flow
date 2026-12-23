@@ -3,6 +3,7 @@
 
 import { errorDetailStrings, HttpError } from '../../http'
 import { outageKindOf } from '../../maintenance/maintenanceState'
+import { projectLockLabel } from '../../projects/lifecycle'
 import { UploadTimeoutError } from './evidenceApi'
 
 const CODE_MESSAGES: Record<string, string> = {
@@ -48,6 +49,11 @@ export function uploadFailureMessage(error: unknown): string {
   if (outage === 'maintenance') return MAINTENANCE_PAUSED_MESSAGE
   if (outage === 'upstream') return UPSTREAM_PAUSED_MESSAGE
   if (!(error instanceof HttpError)) return OFFLINE_MESSAGE
+  // 專案在頁面開著時被結案／封存：照片還在畫面上，不能叫人捨棄。
+  const locked = projectLockLabel(error.code)
+  if (locked) {
+    return `${locked}，這張照片還沒上傳，請先不要捨棄，聯絡專案經理恢復專案後再按「手動重送」。`
+  }
   if (error.code && CODE_MESSAGES[error.code]) {
     return CODE_MESSAGES[error.code]
   }
@@ -74,6 +80,10 @@ export function mutationFailureMessage(error: unknown): string {
   if (error.code === 'evidence.invalid_target') {
     return '選的項次與這個查核項目不符。請按「返回修改」重新選擇項次。'
   }
+  const locked = projectLockLabel(error.code)
+  if (locked) {
+    return `${locked}，照片只能查看，無法修改或刪除。請聯絡專案經理恢復專案。`
+  }
   if (error.code && CODE_MESSAGES[error.code]) {
     return CODE_MESSAGES[error.code]
   }
@@ -88,12 +98,15 @@ export function mutationFailureMessage(error: unknown): string {
 
 /**
  * 上傳失敗後是否仍提供「手動重送」：可重試的失敗用盡自動次數後，
- * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）；其餘 4xx 只能捨棄後重拍（FEV-R08）。
+ * 代理維護或上游中斷（UDS-R40）、傳輸不完整（雜湊不符）、專案暫時結案或封存；其餘 4xx 只能捨棄後重拍（FEV-R08）。
  */
 export function canResend(error: unknown, retryable: boolean): boolean {
   if (retryable || outageKindOf(error)) return true
   return (
-    error instanceof HttpError && error.code === 'evidence.sha256_mismatch'
+    error instanceof HttpError &&
+    (error.code === 'evidence.sha256_mismatch' ||
+      // 專案恢復後同一張照片可原樣重送，所以保留手動重送。
+      projectLockLabel(error.code) !== null)
   )
 }
 

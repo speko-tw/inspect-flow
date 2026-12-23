@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { CurrentUserProvider } from '../../auth/useCurrentUser'
+import { currentUserFixture } from '../../testing/contractFixtures'
+import userEvent from '@testing-library/user-event'
+
 import { ProjectCompanies } from './ProjectCompanies'
 
 const company = {
@@ -16,7 +20,16 @@ function mount(readOnly = false) {
     {
       path: '/',
       element: (
-        <ProjectCompanies projectId="demo-project" readOnly={readOnly} />
+        <CurrentUserProvider
+          value={{
+            user: currentUserFixture({
+              company: { id: company.id, name: company.name },
+            }),
+            clear: vi.fn(),
+          }}
+        >
+          <ProjectCompanies projectId="demo-project" readOnly={readOnly} />
+        </CurrentUserProvider>
       ),
     },
   ])
@@ -79,9 +92,15 @@ describe('專案相關公司', () => {
         fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
       ).toHaveLength(2),
     )
-    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual(
-      { expected_revision: 1, items: [] },
-    )
+    expect(
+      JSON.parse(
+        String(
+          fetchMock.mock.calls
+            .filter(([, init]) => init?.method === 'PUT')
+            .at(-1)?.[1]?.body,
+        ),
+      ),
+    ).toEqual({ expected_revision: 1, items: [] })
   })
 
   it('衝突保留草稿，不自動覆寫，重新載入須先確認', async () => {
@@ -180,4 +199,156 @@ describe('專案相關公司', () => {
     )
     expect(screen.getByRole('heading', { name: '專案相關公司' })).toBeVisible()
   })
+})
+
+it('R1-1 每個角色有自己的搜尋與找不到公司的下一步', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      Response.json(
+        url.includes('candidates')
+          ? { items: [company], next_cursor: null }
+          : empty,
+      ),
+    ),
+  )
+  mount()
+  const search = await screen.findByLabelText('搜尋業主公司')
+  fireEvent.change(search, { target: { value: '不存在' } })
+  expect(screen.getByText(/找不到符合的公司/)).toBeVisible()
+  expect(screen.getAllByText(/請系統管理員/).length).toBeGreaterThan(0)
+  expect(
+    screen.getByLabelText('承包商').querySelectorAll('option'),
+  ).toHaveLength(2)
+})
+
+it('R1-2 儲存成功會重新查詢候選', async () => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT')
+      return Response.json({
+        revision: 1,
+        items: [
+          {
+            role_key: 'owner',
+            company_id: company.id,
+            company_name: company.name,
+            company_is_active: true,
+            company_deleted_at: null,
+          },
+        ],
+      })
+    return Response.json(
+      url.includes('candidates')
+        ? { items: [company], next_cursor: null }
+        : empty,
+    )
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  mount()
+  fireEvent.change(await screen.findByLabelText('業主'), {
+    target: { value: company.id },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText('專案相關公司已儲存。')
+  expect(
+    fetchMock.mock.calls.filter(([url]) => url.includes('candidates')),
+  ).toHaveLength(2)
+})
+
+it('R1-3 搜尋框按 Enter 不送出選到一半的草稿', async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    Response.json(
+      url.includes('candidates')
+        ? { items: [company], next_cursor: null }
+        : empty,
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  mount()
+  fireEvent.change(await screen.findByLabelText('業主'), {
+    target: { value: company.id },
+  })
+  const user = userEvent.setup()
+  const search = screen.getByLabelText('搜尋業主公司')
+  await user.type(search, 'DEMO{Enter}')
+  expect(fetchMock.mock.calls).toHaveLength(2)
+  expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+})
+
+it('422 指到對應角色；封存 409 不會誤稱他人修改', async () => {
+  let code = 'request.validation_failed'
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT')
+        return Response.json(
+          {
+            error: {
+              code,
+              fields:
+                code === 'request.validation_failed'
+                  ? [{ path: '/items/0/company_id', code: 'field.invalid' }]
+                  : undefined,
+            },
+          },
+          { status: code === 'request.validation_failed' ? 422 : 409 },
+        )
+      return Response.json(
+        url.includes('candidates')
+          ? { items: [company], next_cursor: null }
+          : empty,
+      )
+    }),
+  )
+  mount()
+  fireEvent.change(await screen.findByLabelText('業主'), {
+    target: { value: company.id },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText('這家公司目前不能選用，請改選其他公司。')
+  expect(screen.getByLabelText('業主')).toHaveAttribute('aria-invalid', 'true')
+  code = 'project.archived'
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText(/專案已封存，您的選擇已保留/)
+  expect(screen.queryByText(/公司設定已由其他人修改/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '重新載入公司設定…' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: '捨棄變更並重新載入' }),
+  )
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: '專案相關公司' }),
+    ).toHaveFocus(),
+  )
+})
+
+it('移除後不能自行選回時先確認，取消不送出', async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    Response.json(
+      url.includes('candidates')
+        ? { items: [company], next_cursor: null }
+        : {
+            revision: 1,
+            items: [
+              {
+                role_key: 'owner',
+                company_id: 'other',
+                company_name: 'DEMO 業主',
+                company_is_active: true,
+                company_deleted_at: null,
+              },
+            ],
+          },
+    ),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  mount()
+  fireEvent.change(await screen.findByLabelText('業主'), {
+    target: { value: company.id },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+  await screen.findByText(/確定繼續嗎/)
+  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(screen.getByLabelText('業主')).toHaveValue(company.id)
 })

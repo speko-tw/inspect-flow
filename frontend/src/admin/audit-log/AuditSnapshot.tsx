@@ -1,3 +1,4 @@
+import { RELATED_COMPANY_ROLES } from '../projects/projectCompaniesApi'
 import permissionCodeContract from '../../permissionCodeContract'
 
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
@@ -43,6 +44,7 @@ const FIELD_LABELS: Record<string, string> = {
   source: '來源',
   reason: '原因',
   status: '狀態',
+  state: '專案狀態',
   sequence: '順序',
   instruction: '說明',
   location_text: '位置',
@@ -94,6 +96,9 @@ const FIELD_LABELS: Record<string, string> = {
   cleared_task_ids: '清除指派的任務',
 }
 const VALUE_LABELS: Record<string, string> = {
+  ACTIVE: '進行中',
+  CLOSED: '已結案',
+  ARCHIVED: '已封存',
   project: '專案',
   inspection: '查核',
   template: '範本',
@@ -172,6 +177,9 @@ const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 // 以及審核者退回範本建議時填寫的退回原因。
 // 其他事件的 reason 是內部代碼（如套用規則），不認得就隱藏，不外露。
 const FREE_TEXT_REASON_EVENTS = new Set([
+  'project.closed',
+  'project.archived',
+  'project.restored',
   'project_member.roles_changed',
   'project_member.removed',
   'project.manager_transferred',
@@ -352,6 +360,7 @@ function readable(
       'module',
       'source',
       'status',
+      'state',
       'outcome',
       'company_role',
       'role',
@@ -397,20 +406,31 @@ export function AuditChanges({
   }
   const previous = flatten(record(before))
   const current = flatten(record(after))
+  // 稽核保存當時名稱；不查現在的公司主檔，避免改名後覆蓋歷史。
+  if (eventType === 'project.updated') {
+    for (const [role] of RELATED_COMPANY_ROLES) {
+      previous[`company_names.${role}`] = record(previous.company_names)[role]
+      current[`company_names.${role}`] = record(current.company_names)[role]
+    }
+  }
   const keys = [
     ...new Set([...Object.keys(previous), ...Object.keys(current)]),
   ]
   const rows = keys
     .filter(
       (key) =>
-        FIELD_LABELS[leafField(key)] &&
+        (key.startsWith('company_names.') ||
+          (key !== 'company_revision' && FIELD_LABELS[leafField(key)])) &&
         canonical(previous[key]) !== canonical(current[key]),
     )
     .map((key) => ({
       key,
-      label:
-        eventType === 'template_suggestion.returned' &&
-        leafField(key) === 'reason'
+      label: key.startsWith('company_names.')
+        ? (RELATED_COMPANY_ROLES.find(
+            ([role]) => key === `company_names.${role}`,
+          )?.[1] ?? '公司')
+        : eventType === 'template_suggestion.returned' &&
+            leafField(key) === 'reason'
           ? '退回原因'
           : FIELD_LABELS[leafField(key)],
       before: readable(previous[key], leafField(key), lookup, eventType),

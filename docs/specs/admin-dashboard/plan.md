@@ -227,3 +227,5 @@ ADM-R86～R88、ADM-AC86～AC89，由 #1210／#1212 更新待確認 email、邀�
 改動責任範圍：`frontend/src/routes.ts`、`auth/landing.ts`、`layout/AppHeader.tsx`、`admin/AdminPage.tsx` 與各自測試；`admin/templates/TemplateTabs.*`、`TemplatesPage.*`、`suggestions/api.*`、`suggestions/routing.test.tsx`；移除 `SaveTemplateFromProjectPage.*`；`frontend/src/styles.css` 僅唯讀標記中性色；`backend/tests/api/test_template_read_rules.py`；本工作單涉及的 ADM／TPL／UDS 規格、計畫與意圖用詞。沒有 migration、manifest 或 lockfile 變更。
 
 T25 驗收接點：`ProjectCompanies` 元件、`projectCompaniesApi`、概況唯讀與修改頁編輯、離頁保護、409 草稿保留；公司刪除預覽 `project_company_count` 以不同專案計。後端契約與同交易／並行證據見 #922；真後端 Chrome 深淺色 375／1280 與 360px 溢出、鍵盤走查另留報告，未跑不得列 PASS。
+
+#923 R1：專案資料與相關公司分卡、各自儲存；五角色各自搜尋，Enter 不儲存，候選縮小前確認並在儲存後重查。失敗依角色就近提示，每次被公司草稿阻擋均重新揭露。雙區草稿及角色確認期間受保護；封存唯讀，結案可設定公司。375／1280 深淺色與真後端流程留驗收證據。

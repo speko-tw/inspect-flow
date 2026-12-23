@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.models import InspectionPlan, InspectionTask
+from app.models import InspectionPlan, InspectionTask, Project
 
 # 尚未完成的 Task 狀態；取消與完成不計（ADM-R57）。
 UNFINISHED_TASK_STATUSES = ("DRAFT", "PENDING", "IN_PROGRESS")
@@ -51,7 +51,11 @@ def unfinished_plan_filters() -> list[ColumnElement[bool]]:
         )
         .exists()
     )
+    # ADM-R62：只排除封存 Project；結案 Project 仍計入逾期。
     return [
+        InspectionPlan.project_id.in_(
+            select(Project.id).where(Project.lifecycle_state != "ARCHIVED")
+        ),
         InspectionPlan.is_archived.is_(False),
         InspectionPlan.status.not_in(("COMPLETED", "CANCELLED")),
         or_(~has_tasks, unfinished),

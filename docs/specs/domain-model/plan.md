@@ -72,9 +72,9 @@ DOM-R96～R98、DOM-AC110～AC112，由 #1210／#1212／#1213 分波承接 email
 | 切片 | 實際任務 | 改動範圍與保留契約 | 依賴 | 對應規格／AC |
 |---|---|---|---|---|
 | P1 | 導覽名稱與入口相容 | 只調整名稱及導覽；沿用當前授權與 API，不能宣稱四角色已生效 | 可與 P2、P3 並行 | #1089 v0.7.4；ADM／UDS 導覽 AC |
-| P2 | 人員與公司單頁資料 | 保留 User、Company、CompanyContact 原欄位約束、FK、長度、唯一性、稽核與 API 回應；新增三項管理權資料接點；CompanyContact 不可登入；承接工項純文字且可清空。ProjectCompany 公司刪除引用接點仍待決 | #1088；P1 可並行，不依賴 P3 | DOM-R46～R52、R85～R90；DOM-AC84～90；ADM P2 AC |
+| P2 | 人員與公司單頁資料 | 保留 User、Company、CompanyContact 原欄位約束、FK、長度、唯一性、稽核與 API 回應；新增三項管理權資料接點；CompanyContact 不可登入；承接工項純文字且可清空。ProjectCompany 公司刪除引用依 DOM-R75／R84／R93 | #1088；P1 可並行，不依賴 P3 | DOM-R46～R52、R85～R90；DOM-AC84～90；ADM P2 AC |
 | P3 | 固定角色與授權切換 | 保留 ProjectMember 非空 FK、唯一約束及原非授權資料行為；四角色單一指派、逐層包含；保留已裁定遷移映射；三管理權與專案內容隔離；建立專案必指定經理、專案修改工程師以上、成員管理經理/Admin、Admin 專屬管理操作；同步 auth/me 與 me/projects。候選資格查核人員以上，不能推出候選可操作指派 | P2 資料模型；#1071；身份映射只有未知項待決；auth/admin UI 可並行準備 | DOM-R19～R27、R34～R36、R59～R70；DOM-AC14～27、47、50；AUT R18～22、51、54；對應 AC |
-| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用維持待決 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R94、R74、R75、R84；DOM-AC83；相關 lifecycle AC |
+| P4 | 專案封存、恢復與刪除 | 實作 Project 生命周期、Report 筆數摘要、經理/跨專案管理/Admin 恢復及原因；不改 Plan／Task 歷史資料契約；ProjectCompany FK/revision/稽核與公司刪除引用依 DOM-R75／R84／R93；門檻依 #922 協調者判斷，可推翻；僅非 Admin 候選是否放寬待負責人決定 | P3 授權切換；state-machines、audit-log、report-delivery | DOM-R94、R74、R75、R84；DOM-AC83；相關 lifecycle AC |
 
 **非授權契約檢查點**：所有階段沿用 baseline 的 API 路徑、參數、排序／分頁、回應資料、錯誤狀態、資料庫非空／FK／唯一約束、revision CAS、同交易及既有狀態語意；變更只限本表列出的授權或政策。Proof 歷史保留原文，不代表本輪產品 AC 已實作。
 
@@ -328,6 +328,15 @@ DOM-R79、DOM-AC78 由 inspection-planning #717 實作；一支 migration 附加
 
 ### PC1／#922 與 #923 整合交付
 
-依 #922 最新留言，以同一 PR 交付後端、設定頁、公司刪除預覽、引用追蹤與驗收。GET 為查閱人員以上／Admin，PUT 與候選為工程師以上／Admin；三管理權不另授內容權。以上屬協調者判斷，可推翻。公司退場與差異保存依已定 DOM-R84／R93，不再列待決。候選範圍集中於 `candidate_scope`，非 Admin 暫維持既有關係及本人公司。#770 共用 helper 尚未落地，本次條件式 UPDATE 驗 revision，另以專案無值異動 UPDATE 序列化首次建集合，並測兩請求競爭。migration 接工作單指定的 b1212a1e0003；兩張新表為空，首次真變更建立修訂列。公司引用 trigger 覆蓋 Core 批次寫入，並驗回滾及升降版。封存守門接點為專案範圍 PUT 及 `replace_company_set`，交 PR #1239 整合；本線不加入生命週期欄位，不處理 #904 報告映射。
+依 #922 最新留言，以同一 PR 交付後端、設定頁、公司刪除預覽、引用追蹤與驗收。GET 為查閱人員以上／Admin，PUT 與候選為工程師以上／Admin；三管理權不另授內容權。以上屬協調者判斷，可推翻。公司退場與差異保存依已定 DOM-R84／R93，不再列待決。候選範圍集中於 `candidate_scope`，非 Admin 暫維持既有關係及本人公司。#770 共用 helper 尚未落地，本次條件式 UPDATE 驗 revision，另以專案無值異動 UPDATE 序列化首次建集合，並測兩請求競爭。migration 接 PR #1239 的 head b1108a1e0001；兩張新表為空，首次真變更建立修訂列。公司引用 trigger 覆蓋 Core 批次寫入，並驗回滾及升降版。專案範圍 PUT 及 `replace_company_set` 已接 PR #1239 共用交易守門，結案可改、封存不可改；生命週期欄位來自該依賴，不處理 #904 報告映射。
 
 PC1 的必要共用測試接點含固定路由／權限完整盤點、現行 schema revision 的 fixture 清單，以及發版 metadata：郵件 0.7.6 契約固定驗已發布 tag；0.7.7 另以 v0.7.6 為基線驗兩張專案公司新空表的明確筆數，保留完整集合與欄位斷言。
+### #1108 可逆生命週期交付與盤點
+
+P4 的結案／封存／恢復由 #1108 單一前後端 PR 承接，不包含 #1109 移出或刪除。共用交易守門掛入應用的專案／計畫／任務／照片／結果／報告 router；串流本文或影像排隊後的照片與更正 service 必須重新守門。報告檔案由報告切片獨占，不修改其業務流程；前端報告唯讀由整合工作補入。
+
+PostgreSQL 的內容寫入取得共用交易 advisory lock，生命週期轉換獨占同一把專案鎖，取得鎖後重讀狀態；既有項目／任務／照片維持原本細粒度鎖序，不能在其前方加入專案列排他鎖。SQLite 沿用 no-op UPDATE 取得交易寫鎖。雙資料庫驗收均保留，PostgreSQL 另證明內容並行、雙向等待及相同版本僅一筆轉換稽核。
+
+`backend/tests/api/project_write_routes.json` 是全部已掛載寫入端點足跡，明列全域入口與專案寫入政策；新增任何寫入路由（即使改用新的 ID 參數名稱）都會因足跡不符而失敗，必須先明確分類；測試從實際應用列舉方法與路徑，新增端點需更新盤點且含共用守門，並逐一發送結案／封存請求驗證拒絕。全域樣板 router 與尚未掛載的歷史 report_selection／report_templates API 不屬目前專案寫入入口；若日後掛載專案報告寫入，須納入守門與盤點。CLI 盤點含 OFFICE 重產；其他備份、完整性檢查、初始化及權限轉換維持既有系統維運邊界。
+
+驗收涵蓋 migration 回填及約束、固定角色／管理權矩陣、合法／非法轉換、恢復原因、獨立連線競爭、同交易稽核、每條寫入拒絕、結案報告放行至既有規則、唯讀讀取、落點與封存篩選，以及真實後端 Chrome 流程。未實跑項目於 PR 明列。

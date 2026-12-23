@@ -28,3 +28,21 @@
   margin-inline-start: 0;
   overflow-wrap: anywhere;
 }
+
+/* 兩區的操作留在各自卡片，避免黏貼操作列遮住另一區。 */
+.project-settings-card {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  min-width: 0;
+}
+.project-company-role + .project-company-role {
+  margin-block-start: var(--space-4);
+}
+.project-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-start: var(--space-4);
+}

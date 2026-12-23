@@ -4572,3 +4572,58 @@ it('B4a 加入成員送出時呈現進行式、busy 與同交易取消停用', a
   )
   expect(calls(fetchMock, 'POST', /\/members$/)).toHaveLength(1)
 })
+
+describe('R1 兩區草稿保護', () => {
+  function setup() {
+    const base = projectFetch()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/companies/candidates'))
+          return Response.json({
+            items: [{ id: 'company-1', name: 'DEMO 公司', is_active: true }],
+            next_cursor: null,
+          })
+        return base(input, init)
+      }),
+    )
+    renderAt('/projects/project-1/edit')
+    return base
+  }
+  it('R1-4 角色確認期間選的公司不會在確認後消失', async () => {
+    const fetchMock = setup()
+    fireEvent.change(await screen.findByLabelText(/本公司在這個案子的角色/), {
+      target: { value: 'supervisor' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    const box = await screen.findByRole('group', { name: '修改本公司角色' })
+    fireEvent.change(await screen.findByLabelText('設計單位'), {
+      target: { value: 'company-1' },
+    })
+    fireEvent.change(within(box).getByLabelText(/變更原因/), {
+      target: { value: 'DEMO 原因' },
+    })
+    fireEvent.click(within(box).getByRole('button', { name: '確認修改角色' }))
+    await screen.findByText(/相關公司還沒儲存/)
+    expect(calls(fetchMock, 'PATCH', /\/projects\//)).toHaveLength(0)
+    expect(screen.getByLabelText('設計單位')).toHaveValue('company-1')
+  })
+  it('R1-5 每次儲存都聚焦公司卡片旁的未存提醒', async () => {
+    setup()
+    fireEvent.change(await screen.findByLabelText('設計單位'), {
+      target: { value: 'company-1' },
+    })
+    const submit = screen.getByRole('button', { name: '儲存專案' })
+    for (let index = 0; index < 2; index++) {
+      submit.focus()
+      fireEvent.click(submit)
+      const message = await screen.findByText(/相關公司還沒儲存/)
+      await waitFor(() =>
+        expect(message.closest('[role="alert"]')).toHaveFocus(),
+      )
+      expect(
+        screen.getByRole('region', { name: '專案相關公司' }),
+      ).toContainElement(message)
+    }
+  })
+})

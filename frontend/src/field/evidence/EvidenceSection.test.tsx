@@ -1136,6 +1136,30 @@ describe('自動重試與手動重送（FEV-AC10、FEV-AC11）', () => {
     ).toBeInTheDocument()
   })
 
+  it.each([
+    ['project.closed', '專案已結案'],
+    ['project.archived', '專案已封存'],
+  ])(
+    '頁面開著時專案被改為 %s：照片保留、不叫人捨棄，並提供手動重送（FEV-R08）',
+    async (code, label) => {
+      stubCanvas()
+      const { posts } = stubApi(
+        defaultServer({
+          post: () => Response.json({ error: { code } }, { status: 409 }),
+        }),
+      )
+      renderSection()
+      await startUpload()
+      const notice = await screen.findByText(/這張照片還沒上傳/)
+      expect(notice).toHaveTextContent(label)
+      expect(notice).toHaveTextContent('先不要捨棄')
+      expect(notice).not.toHaveTextContent('請捨棄後重新拍攝')
+      // 4xx 不自動重試，但專案恢復後可原樣重送。
+      expect(posts).toHaveLength(1)
+      expect(screen.getByRole('button', { name: '手動重送' })).toBeVisible()
+    },
+  )
+
   it('拒絕上傳時將安全的 details 顯示在 console', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     stubCanvas()

@@ -12,6 +12,7 @@ import app.services.reference_tracking  # noqa: F401
 from app.api.errors import register_error_handlers
 from app.api.no_store import NoStoreMiddleware
 from app.api.origin_checks import OriginChecksMiddleware
+from app.api.project_lifecycle import guard_project_write
 from app.api.v1.account_mail import router as account_mail_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.audit_logs import router as audit_logs_router
@@ -42,6 +43,7 @@ from app.api.v1.project_company_roles import (
 from app.api.v1.project_inspection_items import (
     router as project_inspection_items_router,
 )
+from app.api.v1.project_lifecycle import router as project_lifecycle_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.report_generation import router as report_generation_router
 from app.api.v1.report_preview import router as report_preview_router
@@ -135,6 +137,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.add_middleware(OriginChecksMiddleware)
     app.add_middleware(NoStoreMiddleware)
+    app.include_router(project_lifecycle_router, prefix="/api/v1")
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(version_router, prefix="/api/v1")
     app.include_router(deployment_router, prefix="/api/v1")
@@ -147,20 +150,68 @@ def create_app() -> FastAPI:
     app.include_router(mail_notification_admin_router, prefix="/api/v1")
     app.include_router(mail_preference_router, prefix="/api/v1")
     app.include_router(me_router, prefix="/api/v1")
-    app.include_router(projects_router, prefix="/api/v1")
-    app.include_router(project_companies_router, prefix="/api/v1")
-    app.include_router(report_generation_router, prefix="/api/v1")
-    app.include_router(report_records_router, prefix="/api/v1")
+    app.include_router(
+        projects_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_generation_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        report_records_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        project_companies_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(project_company_roles_router, prefix="/api/v1")
-    app.include_router(project_inspection_items_router, prefix="/api/v1")
-    app.include_router(inspection_planning_router, prefix="/api/v1")
-    app.include_router(inspection_results_router, prefix="/api/v1")
-    app.include_router(result_corrections_router, prefix="/api/v1")
-    app.include_router(result_follow_ups_router, prefix="/api/v1")
+    app.include_router(
+        project_inspection_items_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        inspection_planning_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        inspection_results_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        result_corrections_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        result_follow_ups_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(report_preview_router, prefix="/api/v1")
-    app.include_router(completion_validation_router, prefix="/api/v1")
-    app.include_router(evidence_router, prefix="/api/v1")
-    app.include_router(evidence_office_router, prefix="/api/v1")
+    app.include_router(
+        completion_validation_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        evidence_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
+    app.include_router(
+        evidence_office_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     app.include_router(evidence_read_router, prefix="/api/v1")
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
@@ -174,7 +225,11 @@ def create_app() -> FastAPI:
     app.include_router(category_router, prefix="/api/v1")
     app.include_router(system_router, prefix="/api/v1")
     app.include_router(template_router, prefix="/api/v1")
-    app.include_router(template_suggestions_router, prefix="/api/v1")
+    app.include_router(
+        template_suggestions_router,
+        prefix="/api/v1",
+        dependencies=[Depends(guard_project_write, scope="function")],
+    )
     mount_frontend(app)
     return app
 

@@ -66,12 +66,47 @@
     {
       "event_type": "project.updated",
       "entity_type": "project",
-      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別的前後映射與集合修訂；無變更不寫事件。",
+      "description": "專案相關公司真正變更時，同交易記錄角色到公司識別與當時名稱的前後映射及集合修訂；無變更不寫事件。",
       "fields": [
         "before.companies",
         "after.companies",
         "before.company_revision",
-        "after.company_revision"
+        "after.company_revision",
+        "before.company_names",
+        "after.company_names"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.closed",
+      "entity_type": "project",
+      "description": "專案結案，查核資料唯讀；報告仍可操作。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.archived",
+      "entity_type": "project",
+      "description": "專案封存，全部專案內容唯讀。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.restored",
+      "entity_type": "project",
+      "description": "專案恢復至結案或進行中，必填原因。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
       ],
       "conditions": []
     }

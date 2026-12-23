@@ -1,8 +1,10 @@
+import type { ProjectLifecycleState } from './lifecycle'
 import { request } from '../http'
 import { ManagementApiError } from '../shared/managementApiError'
 
 /** `GET /me/projects` 回傳目前人員參與的專案摘要（#290、#480）。 */
 export interface MyProject {
+  lifecycle_state?: ProjectLifecycleState
   id: string
   project_code: string
   name: string

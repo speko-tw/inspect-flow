@@ -74,6 +74,7 @@ export function myProjectFixture(
   return {
     id: 'project-1',
     project_code: 'DEMO-1',
+    lifecycle_state: 'ACTIVE',
     name: '示範工程',
     client_name: '示範業主',
     site_location: '示範工地',

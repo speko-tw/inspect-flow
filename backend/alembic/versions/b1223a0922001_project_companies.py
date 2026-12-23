@@ -2,10 +2,13 @@
 
 import sqlalchemy as sa
 
+# SQLite 日後以 batch 重建 companies 前，須先移除此 migration 的
+# project_companies 引用 trigger，重建完成再以相同 SQL 恢復。
+# 否則 SQLite 在 ALTER TABLE RENAME 時會因暫不存在 companies 而拒絕。
 from alembic import op
 
 revision = "b1223a0922001"
-down_revision = "b1212a1e0003"
+down_revision = "b1108a1e0001"
 branch_labels = None
 depends_on = None
 # 新表為空；trigger 僅在日後寫入關係時維護 companies，不回填舊資料。

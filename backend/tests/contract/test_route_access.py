@@ -147,6 +147,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
             "/api/v1/projects/{project_id}/companies/candidates",
         ): "project.update",
     }
+    lifecycle_routes = {
+        ("GET", "/api/v1/projects/{project_id}/lifecycle"),
+        ("POST", "/api/v1/projects/{project_id}/lifecycle"),
+    }
     project_update = ("PATCH", "/api/v1/projects/{project_id}")
     create_project = ("POST", "/api/v1/projects")
     cross_project_list = ("GET", "/api/v1/projects")
@@ -259,26 +263,42 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ),
     }
 
-    assert set(routes) == member_routes | roster_routes | report_routes | {
-        manager_assignment,
-        manager_candidates,
-        project_update,
-        create_project,
-        cross_project_list,
-        planning_project_get,
-        workflow_summary,
-        report_preview_sources,
-        batch_member_roles,
-        apply_template,
-        save_template,
-        list_inspection_items,
-        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-    } | planning_routes | set(company_routes)
+    assert (
+        set(routes)
+        == member_routes
+        | set(company_routes)
+        | lifecycle_routes
+        | roster_routes
+        | report_routes
+        | {
+            manager_assignment,
+            manager_candidates,
+            project_update,
+            create_project,
+            cross_project_list,
+            planning_project_get,
+            workflow_summary,
+            report_preview_sources,
+            batch_member_roles,
+            apply_template,
+            save_template,
+            list_inspection_items,
+            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+        }
+        | planning_routes
+    )
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
         assert declaration.permission_code == code
+    for route in lifecycle_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is (
+            AccessLevel.PROJECT_PERMISSION_OR_ALL_PROJECTS_MANAGEMENT
+        )
+        assert declaration.permission_code == "project_member.manage"
     # B4／RPT-R24：產製與編輯限工程師以上；草稿與歷史讀取限查核人員
     # 以上。
     report_read_routes = {
