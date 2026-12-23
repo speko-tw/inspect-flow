@@ -109,18 +109,29 @@ def transition_project(
         raise LifecycleError(ErrorCode.PROJECT_RESTORE_REASON_REQUIRED, 422)
     if len(reason) > 1000:
         raise LifecycleError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    # 產製分段提交；RUNNING 租約結束前不能封存，避免中途凍結後仍落檔。
-    if state == "ARCHIVED" and session.scalar(
-        select(ReportGenerationAttempt.id)
-        .join(Report, Report.id == ReportGenerationAttempt.report_id)
-        .where(
-            Report.project_id == project_id,
-            ReportGenerationAttempt.status == "RUNNING",
-        )
-        .limit(1)
-    ):
-        raise LifecycleError(ErrorCode.PROJECT_GENERATION_IN_PROGRESS)
     operator = get_current_operator(session)
+    if state == "ARCHIVED":
+        # 產製分段提交；先在已持有的生命週期鎖內回收已過租約的紀錄
+        # （中斷或升版會留下永遠不結束的 RUNNING），晚到的 worker 因此
+        # 搶不到終態寫入；仍有未逾時的才拒絕，避免中途凍結後仍落檔。
+        from app.services.report_generation import recover_expired_attempts
+
+        recover_expired_attempts(
+            session,
+            actor_id=operator.id,
+            project_id=project_id,
+            commit=False,
+        )
+        if session.scalar(
+            select(ReportGenerationAttempt.id)
+            .join(Report, Report.id == ReportGenerationAttempt.report_id)
+            .where(
+                Report.project_id == project_id,
+                ReportGenerationAttempt.status == "RUNNING",
+            )
+            .limit(1)
+        ):
+            raise LifecycleError(ErrorCode.PROJECT_GENERATION_IN_PROGRESS)
     project.lifecycle_state = state
     project.lifecycle_revision += 1
     project.archived_at = utc_now() if state == "ARCHIVED" else None
