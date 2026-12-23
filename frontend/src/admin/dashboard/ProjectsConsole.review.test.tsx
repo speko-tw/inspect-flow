@@ -214,3 +214,46 @@ it('R8：未知網址值回預設', async () => {
     }),
   )
 })
+
+it('R8：實際32碼經理識別字在網址與重新進入後仍保留', async () => {
+  const managerId = '0123456789abcdef0123456789abcdef'
+  api.listConsole.mockImplementation(async (options) => ({
+    summary,
+    filtered_project_count: 1,
+    items:
+      options.view === 'managers'
+        ? [
+            {
+              manager_id: managerId,
+              name: 'DEMO 真實經理',
+              project_count: 1,
+              completed_count: 2,
+              completion_denominator_count: 4,
+              completion_rate: 0.5,
+              overdue_count: 2,
+              stalled_count: 1,
+              undispatched_count: 3,
+            },
+          ]
+        : [project],
+    next_cursor: null,
+  }))
+  const rendered = setup('?view=managers')
+  await screen.findByText('DEMO 真實經理')
+  fireEvent.click(screen.getByRole('button', { name: '查看負責專案' }))
+  await screen.findByRole('link', { name: project.name })
+  await waitFor(() =>
+    expect(api.listConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ managerId }),
+    ),
+  )
+  expect(screen.getByText('目前只看：DEMO 真實經理負責的專案')).toBeVisible()
+  const search = screen.getByLabelText('網址').textContent ?? ''
+  rendered.unmount()
+  setup(search)
+  await screen.findByRole('link', { name: project.name })
+  expect(api.listConsole).toHaveBeenLastCalledWith(
+    expect.objectContaining({ managerId }),
+  )
+  expect(screen.getByText('目前只看：DEMO 真實經理負責的專案')).toBeVisible()
+})

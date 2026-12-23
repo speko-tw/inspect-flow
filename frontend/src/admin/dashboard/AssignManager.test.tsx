@@ -1,3 +1,4 @@
+import { managerCompanyReminder } from '../projects/managerCompanyReminder'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -102,4 +103,20 @@ it('跨公司只提醒、可確認送出，停用原因與按鈕關聯', async (
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(screen.getByRole('button', { name: '確認指定' }))
   await waitFor(() => expect(changed).toHaveBeenCalledOnce())
+})
+
+it('新案預設自己時，不因候選快照未帶公司而誤報跨公司提醒', () => {
+  const self = currentUserFixture({
+    id: 'self',
+    is_admin: false,
+    company: { id: 'same', name: 'DEMO 公司' },
+  })
+  expect(
+    managerCompanyReminder(self, {
+      id: self.id,
+      username: self.username,
+      name_zh: self.name_zh,
+      company_name: null,
+    }),
+  ).toBe('')
 })

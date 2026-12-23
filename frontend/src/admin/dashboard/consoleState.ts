@@ -22,6 +22,8 @@ export function consoleOptions(params: URLSearchParams): ConsoleOptions {
     q: (params.get('q') ?? '').replaceAll('\0', '').slice(0, 128),
     managerId:
       manager === 'none' ||
+      // SQLite 與 PostgreSQL 的 UUID 投影分別使用 32 碼與連字號格式。
+      /^[\da-f]{32}$/i.test(manager) ||
       /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(manager)
         ? manager
         : undefined,

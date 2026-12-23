@@ -6,7 +6,9 @@ export function managerCompanyReminder(
   user: CurrentUser | undefined,
   person: MemberCandidate | undefined | null,
 ): string {
-  if (!user || !person || (user.is_admin && !user.company)) return ''
+  // 建立專案的自己候選快照未帶公司，仍可確定不會跨公司。
+  if (!user || !person || user.id === person.id) return ''
+  if (user.is_admin && !user.company) return ''
   const company = user.company?.name
   if (!company || !person.company_name)
     return '您或此人的公司資料尚未填寫，確認後仍可指定為專案經理。'
