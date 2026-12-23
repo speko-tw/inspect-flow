@@ -2649,4 +2649,10 @@ it('#1249 相簿多選進共用設定，拍照仍單選', async () => {
       }),
     ).toBeEnabled(),
   )
+  fireEvent.click(screen.getByRole('button', { name: '取消', exact: true }))
+  expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeDisabled()
+  fireEvent.click(
+    screen.getByRole('button', { name: '繼續編輯', exact: true }),
+  )
+  expect(screen.getByRole('button', { name: '上傳 2 張照片' })).toBeEnabled()
 })

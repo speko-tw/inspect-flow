@@ -158,6 +158,10 @@ try {
       )
       await shot(fp, `${prefix}-album`)
       if (width === 375 && colorScheme === 'light') {
+        await fp.getByRole('button', { name: '取消', exact: true }).click()
+        assert.equal(await upload.isDisabled(), true)
+        await fp.getByRole('button', { name: '繼續編輯', exact: true }).click()
+        assert.equal(await upload.isEnabled(), true)
         await fp.getByRole('link', { name: '返回任務', exact: true }).click()
         await fp
           .getByRole('heading', { name: '照片尚未上傳', exact: true })

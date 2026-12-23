@@ -809,6 +809,7 @@ export default function EvidenceSection({
           <>
             <AlbumSelection
               files={view.files}
+              confirmingAbandon={abandoning}
               item={item}
               initial={{
                 overview: view.target.overview,

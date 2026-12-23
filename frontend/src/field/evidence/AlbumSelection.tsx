@@ -30,6 +30,7 @@ export function AlbumSelection({
   onReady,
   onDone,
   onCancel,
+  confirmingAbandon = false,
 }: {
   files: File[]
   item: CoverageItem
@@ -37,6 +38,7 @@ export function AlbumSelection({
   onReady: (draft: UploadDraft, target: CaptureTarget) => void
   onDone: () => void
   onCancel: () => void
+  confirmingAbandon?: boolean
 }) {
   const [rows, setRows] = useState<AlbumRow[]>(() =>
     files.map((file, id) => ({ id, file })),
@@ -98,13 +100,15 @@ export function AlbumSelection({
     const values = row.values ?? common
     return !values.overview && !values.pointIds.length
   })
-  const reason = opening
-    ? '正在逐張產生縮圖，請稍候。'
-    : invalid
-      ? '請為每張非總覽照片選擇至少一個項次。'
-      : !rows.length
-        ? '沒有待上傳照片。'
-        : undefined
+  const reason = confirmingAbandon
+    ? '請先回答捨棄照片的確認。'
+    : opening
+      ? '正在逐張產生縮圖，請稍候。'
+      : invalid
+        ? '請為每張非總覽照片選擇至少一個項次。'
+        : !rows.length
+          ? '沒有待上傳照片。'
+          : undefined
 
   function settings(
     values: TargetValues,
@@ -251,7 +255,7 @@ export function AlbumSelection({
         照片只暫留本頁。上傳完成前請保持頁面開啟；切換 App 可能暫停，
         重新整理或關閉後無法接續。需要旋轉或調亮時，請改為單選照片編修。
       </p>
-      <fieldset disabled={busy || removing !== null}>
+      <fieldset disabled={busy || removing !== null || confirmingAbandon}>
         <legend>共用設定（個別設定優先）</legend>
         {settings(common, setCommon, '共用')}
       </fieldset>
@@ -267,7 +271,9 @@ export function AlbumSelection({
             <FieldError>{row.error}</FieldError>
             <details>
               <summary>第 {row.id + 1} 張個別設定</summary>
-              <fieldset disabled={busy || removing !== null}>
+              <fieldset
+                disabled={busy || removing !== null || confirmingAbandon}
+              >
                 {settings(
                   row.values ?? common,
                   (values) =>
@@ -281,7 +287,7 @@ export function AlbumSelection({
               </fieldset>
               <Button
                 type="button"
-                disabled={busy || removing !== null}
+                disabled={busy || removing !== null || confirmingAbandon}
                 onClick={() =>
                   setRows((current) =>
                     current.map((entry) =>
@@ -298,7 +304,7 @@ export function AlbumSelection({
             <Button
               type="button"
               variant="danger"
-              disabled={busy || removing !== null}
+              disabled={busy || removing !== null || confirmingAbandon}
               onClick={() => setRemoving(row.id)}
             >
               移除這張照片
@@ -333,7 +339,7 @@ export function AlbumSelection({
       <BottomBar aria-label="相簿照片操作">
         <Button
           type="button"
-          disabled={busy || removing !== null}
+          disabled={busy || removing !== null || confirmingAbandon}
           onClick={onCancel}
         >
           取消
@@ -342,7 +348,7 @@ export function AlbumSelection({
           type="button"
           variant="primary"
           loading={busy}
-          disabled={Boolean(reason) || removing !== null}
+          disabled={Boolean(reason) || removing !== null || confirmingAbandon}
           aria-describedby={progress || reason ? 'album-status' : undefined}
           onClick={() => void submit()}
         >
