@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { isIPv4 } from 'node:net'
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
@@ -454,6 +455,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
     },
     test: {
       environment: 'jsdom',
+      // #1237：大量 DOM 案例同時跑會互搶記憶體，拖慢同步渲染與查詢。
+      maxWorkers: Math.min(4, availableParallelism()),
       env: { TZ: 'Asia/Taipei' },
       setupFiles: ['./src/setupTests.ts'],
     },

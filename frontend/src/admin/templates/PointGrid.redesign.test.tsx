@@ -8,6 +8,9 @@ import { PointGrid } from './PointGrid'
 const MODE_KEY = 'inspect-flow:project-item-grid-mode'
 const EMPTY_ERROR = '請至少填寫一個項次（名稱與判定）'
 
+// 本組只驗輸入流程；維持 callback 身分，才能沿用真實列元件的 memo。
+const ignoreValidation = () => undefined
+
 function Harness({
   initialRows = [blankPointRow('start')],
   errors = {},
@@ -21,8 +24,8 @@ function Harness({
       rows={rows}
       errors={errors}
       onRowsChange={setRows}
-      onBlurValidate={vi.fn()}
-      onFocusError={vi.fn()}
+      onBlurValidate={ignoreValidation}
+      onFocusError={ignoreValidation}
     />
   )
 }

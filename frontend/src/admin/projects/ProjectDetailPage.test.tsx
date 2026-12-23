@@ -68,6 +68,7 @@ function createMember(id: string, username: string, roleIds: string[]) {
     company_id: null,
     company_name: null,
     is_active: true,
+    is_deleted: false,
   }
 }
 
@@ -250,6 +251,26 @@ describe('結案與封存專案的成員頁（DOM-R94）', () => {
 })
 
 describe('專案成員批次角色（#414）', () => {
+  it('依後端刪除欄位顯示佔位，合法 deleted- 帳號仍可操作', async () => {
+    const normal = createMember('normal', 'deleted-legitimate', ['role-a'])
+    normal.name_zh = '正常示範人員'
+    const deleted = {
+      ...createMember('gone', 'legacy-account', ['role-a']),
+      is_active: false,
+      is_deleted: true,
+    }
+    renderMembers(false, ['role-a'], true, undefined, [normal, deleted])
+    const normalRow = (await screen.findByText('正常示範人員')).closest('tr')!
+    expect(within(normalRow).getByText(/deleted-legitimate/)).toBeVisible()
+    expect(
+      within(normalRow).getByRole('button', { name: /移出專案/ }),
+    ).toBeEnabled()
+    const deletedRow = screen.getByText('已刪除人員').closest('tr')!
+    expect(within(deletedRow).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(deletedRow).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(within(deletedRow).queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it.each(['批次改角色', '移出'] as const)(
     '%s 成功後等待重查期間保留成員清單，完成後顯示新資料',
     async (action) => {

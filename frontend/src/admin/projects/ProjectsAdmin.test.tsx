@@ -311,6 +311,7 @@ function projectFetch({
       company_name: '示範公司',
       is_active: true,
       is_effectively_active: true,
+      is_deleted: false,
     })
   }
   const fetchMock = vi.fn(
@@ -488,6 +489,7 @@ function projectFetch({
           company_name: null,
           is_active: true,
           is_effectively_active: true,
+          is_deleted: false,
         }
         memberRows.push(added)
         const { id, user_id, username, role_id, role_name } = added
@@ -2486,6 +2488,7 @@ const memberAnna: ProjectMember = {
   company_name: '示範公司',
   is_active: true,
   is_effectively_active: true,
+  is_deleted: false,
 }
 
 function addForm(): HTMLElement {
@@ -2841,6 +2844,7 @@ describe('admin project members', () => {
         {
           ...memberAnna,
           is_effectively_active: true,
+          is_deleted: false,
         },
       ],
     })

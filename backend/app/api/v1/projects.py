@@ -268,6 +268,7 @@ class ProjectRosterEntryResponse(BaseModel):
     company_name: str | None
     is_active: bool
     is_effectively_active: bool
+    is_deleted: bool
 
 
 class MemberCandidateResponse(BaseModel):
@@ -442,6 +443,7 @@ def _member_detail_response(
         company_name=company.name if company is not None else None,
         is_active=user.is_active,
         is_effectively_active=is_effectively_active,
+        is_deleted=user.deleted_at is not None,
     )
 
 
