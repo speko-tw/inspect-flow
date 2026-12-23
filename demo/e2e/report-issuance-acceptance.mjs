@@ -87,6 +87,27 @@ async function download(label, file) {
   ])
   await download.saveAs(path.join(output, file))
 }
+// Word 的 savePreviewPicture 設定不是浮水印；只比對文字與圖形標記。
+function documentText(file, extension) {
+  if (extension === 'pdf')
+    return execFileSync('pdftotext', ['-layout', file, '-'], {
+      encoding: 'utf8',
+    })
+  const script = [
+    'import sys, zipfile',
+    'from xml.etree import ElementTree as ET',
+    'with zipfile.ZipFile(sys.argv[1]) as z:',
+    '    roots = [ET.fromstring(z.read(n)) for n in z.namelist()',
+    "             if n.startswith('word/') and n.endswith('.xml')]",
+    "print(''.join(''.join(root.itertext()) for root in roots))",
+    "print(''.join(e.get('string', '') for r in roots for e in r.iter()))",
+    "ids = (e.get('id', '') for r in roots for e in r.iter())",
+    "print(''.join(i for i in ids",
+    "              if i.startswith('InspectFlowPreviewWatermark')))",
+  ].join('\n')
+  return execFileSync('python3', ['-c', script, file], { encoding: 'utf8' })
+}
+
 async function issue() {
   await page.getByRole('button', { name: '核發報告', exact: true }).click()
   const box = page.getByRole('group', { name: '核發這份報告？' })
@@ -153,6 +174,13 @@ try {
   assert.equal(await page.getByText(/^版次歷史/).count(), 0, '單版不顯示歷史')
   await download('下載 DOCX', 'preview.docx')
   await download('下載 PDF', 'preview.pdf')
+  for (const extension of ['docx', 'pdf']) {
+    assert.match(
+      documentText(path.join(output, `preview.${extension}`), extension),
+      /PREVIEW|預覽|InspectFlowPreviewWatermark/i,
+      '預覽是浮水印檢查的正向案例',
+    )
+  }
   // 另一分頁重產：核發必須拒絕舊核對識別，並載入最新。
   await page.getByRole('button', { name: '核發報告', exact: true }).click()
   const regenerated = await page.request.post(
@@ -221,27 +249,7 @@ try {
   for (const revision of ['A', 'B']) {
     for (const extension of ['docx', 'pdf']) {
       const file = path.join(output, `issued-${revision}.${extension}`)
-      const text =
-        extension === 'pdf'
-          ? execFileSync('pdftotext', ['-layout', file, '-'], {
-              encoding: 'utf8',
-            })
-          : execFileSync(
-              'python3',
-              [
-                '-c',
-                [
-                  'import sys, zipfile',
-                  'z = zipfile.ZipFile(sys.argv[1])',
-                  'entries = (z.read(n).decode() for n in z.namelist()',
-                  "           if n.startswith('word/')",
-                  "           and n.endswith('.xml'))",
-                  "print(''.join(entries))",
-                ].join('\n'),
-                file,
-              ],
-              { encoding: 'utf8' },
-            )
+      const text = documentText(file, extension)
       const normalized = text.replace(/\s+/g, '')
       assert.ok(
         normalized.includes('DEMO核發內容驗收工程'),
