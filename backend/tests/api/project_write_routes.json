@@ -1,0 +1,242 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-plans/{plan_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-plans/{plan_id}/tasks",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-plans/{plan_id}:archive",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-plans/{plan_id}:unarchive",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/items",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/caption",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/field-version",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/photos/{photo_id}/office-version",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-up-photos",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/follow-ups",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:assign",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:cancel",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:complete",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:dispatch",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:restore",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:start",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:deactivate",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items:apply-template",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-plans",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/lifecycle",
+    "policy": "lifecycle"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/manager-assignment",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/manager-transfer",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/members",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/members/{user_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/projects/{project_id}/members/{user_id}/roles",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/members:batch-roles",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports",
+    "policy": "report"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/document-number",
+    "policy": "report"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/form",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}:generate",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:generate",
+    "policy": "report"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/template-suggestions",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/templates",
+    "policy": "inspection"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones",
+    "policy": "inspection"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
+    "policy": "inspection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/zones/{zone_id}",
+    "policy": "inspection"
+  }
+]

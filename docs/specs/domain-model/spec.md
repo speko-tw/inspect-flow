@@ -774,3 +774,19 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - 規格澄清（負責人裁定，2026-12-14，#1111）：承接工項 `work_scope` 是選填，不屬廠商必填資料。DOM-R88、DOM-AC88 與 `GET /companies/{id}/checks` 的缺漏路徑移除 `/work_scope`，廠商檢查與 `require_vendor_ready` 不因它回報缺漏；DOM-R90 的欄位與 DOM-R91 的儲存規則不變。依據：[#1088 留言](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)。
 
 - 範圍變更（負責人指示，2026-12-13，#1034）：依 [#1023 負責人指示與暫定決議 1～5](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，第一階段提前到 0.7.x。DOM-R48 新增選填廠商代碼（32 字元、不分大小寫全系統唯一、使用者填或匯入、系統不自動編）與 ERP 廠商代號（32 字元），並註明 KD-51 不限制廠商資料；DOM-R80 新增備註（2000 字元）、畫面標示「簡稱」「全名」與統編重複只提示；新增 DOM-R85（`CompanyContact`）、DOM-R88（加入專案作為廠商時才檢查必填，提供可重用檢查函式）、DOM-R89（API、授權與稽核）、DOM-R90（畫面），驗收 DOM-AC84～AC90。必填檢查的加入入口（`ProjectVendor`）與 Excel 匯入屬第二、三階段（0.8.x），不在本批。欄位上限、API 形狀、稽核事件與個資遮罩為規格設計與協調者判斷（非負責人裁定）。
+
+### #1108 可逆生命週期 API（協調者判斷，可推翻）
+
+本節是 DOM-R94 的實作細節，不改負責人裁定。刪除、移出及其後續裁定不在 #1108 範圍。
+
+- `Project.lifecycle_state` 為 `ACTIVE`（進行中）、`CLOSED`（結案）、`ARCHIVED`（封存）；新增與既有資料預設 `ACTIVE`。`lifecycle_revision` 初值 0，生命週期每次成功轉換加 1；`archived_at` 只在封存時保存 UTC 時間，恢復即清空。
+- `GET /projects/{project_id}/lifecycle` 供專案經理、跨專案管理者及 Admin 讀取狀態、版本、未完成任務數與成員數。跨專案管理權僅取得操作所需計數，不因此取得查核內容。
+- `POST /projects/{project_id}/lifecycle` 本文為 `{state, expected_revision, reason}`。合法路徑為 `ACTIVE → CLOSED → ARCHIVED → CLOSED → ACTIVE`；兩種恢復均須去空白後 1～1000 字元的原因。人員管理與範本管理權不放行。
+- 狀態變動與內容寫入共用專案交易鎖；提交時比較版本，重送或競爭回 409 `project.lifecycle_conflict`。非法轉換回 409 `project.invalid_transition`；缺恢復原因回 422 `project.restore_reason_required`，欄位為 `/reason`。
+- 結案查核資料寫入回 409 `project.closed`；封存所有內容寫入回 409 `project.archived`。報告維持原角色與快照條件；封存期間保留讀取、下載。報告產製採分段提交，因此存在進行中的產製時暫拒封存，回 409 `project.generation_in_progress`，待既有產製或逾時復原完成再操作。
+- 專案與會員專案清單帶 `lifecycle_state`；封存會員仍保留，不變更角色。登入的唯一專案判定排除封存，結案仍屬可進入的專案。清單預設不展開封存，可手動顯示。
+- **協調者判斷，可推翻**：結案與封存都排除逾期信、逾期計畫與目前待開始／進行中工作量；因為無法繼續查核，不催辦。封存另排除管理摘要的歷史完成率分母／分子；結案保留歷史完成率。明細與歷史查詢仍可查看。
+- CLI OFFICE 重產同樣排除結案與封存專案；系統層帳號安全、退場與權限治理沿用既有規則，不由生命週期撤回登入安全能力。範本建議已複製成獨立審核資料後的退回／送審不改來源專案，沿用原規則。
+- 恢復與內容修改預留 `cancel_pending_removal` 單一接點；#1109 尚無資料表，本切片不建立申請、移出或刪除功能，也不顯示刪除等待期。
+
+稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。

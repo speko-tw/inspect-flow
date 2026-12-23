@@ -45,6 +45,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     uploader_label_name,
 )
+from app.services.project_lifecycle import require_task_writable
 from app.storage import LocalStorage, get_storage_settings
 from app.storage.settings import MAX_FIELD_EDGE
 
@@ -191,6 +192,7 @@ def validate_upload_state(
     allow_completed: bool = False,
 ) -> None:
     """FEV-R03/R21：重放後依序鎖定並檢查計畫、任務與快照。"""
+    require_task_writable(session, task_id)
     task = session.scalar(
         select(InspectionTask)
         .where(InspectionTask.id == task_id)
@@ -564,6 +566,7 @@ def authorize_photo_mutation(
     session: Session, task_id: UUID, photo_id: UUID, user: User
 ) -> tuple[Evidence, bool]:
     """FEV-R12：先覆核固定角色及拍照者，再依 D18 檢查照片寫入狀態。"""
+    require_task_writable(session, task_id)
     from app.auth.access import permission_gaps
     from app.services.evidence_office import lock_photo
     from app.services.permissions import calculate_effective_access
