@@ -101,6 +101,7 @@ class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    lifecycle_state: str
     project_code: str
     name: str
     client_name: str
@@ -120,6 +121,7 @@ class ProjectListItemResponse(ProjectResponse):
 
 class ProjectPlanningResponse(BaseModel):
     id: UUID
+    lifecycle_state: str
     project_code: str
     name: str
     company_role: str
@@ -143,6 +145,7 @@ class WorkflowTaskCounts(BaseModel):
 
 class WorkflowProjectIdentity(BaseModel):
     id: UUID
+    lifecycle_state: str
     project_code: str
     name: str
     # IP-R30、ADM-R41：專案首頁顯示本公司角色，免另呼叫專案詳情。
@@ -151,6 +154,7 @@ class WorkflowProjectIdentity(BaseModel):
 
 class ProjectWorkflowSummaryResponse(BaseModel):
     project: WorkflowProjectIdentity
+    can_manage_lifecycle: bool
     viewer_permission_codes: list[str]
     can_apply_templates: bool
     member_count: int
@@ -263,6 +267,7 @@ class ProjectRosterEntryResponse(BaseModel):
     company_name: str | None
     is_active: bool
     is_effectively_active: bool
+    is_deleted: bool
 
 
 class MemberCandidateResponse(BaseModel):
@@ -364,6 +369,7 @@ def _project_response(project: Project, is_duplicate: bool) -> ProjectResponse:
     return ProjectResponse(
         id=project.id,
         project_code=project.project_code,
+        lifecycle_state=project.lifecycle_state,
         name=project.name,
         client_name=project.client_name,
         site_location=project.site_location,
@@ -436,6 +442,7 @@ def _member_detail_response(
         company_name=company.name if company is not None else None,
         is_active=user.is_active,
         is_effectively_active=is_effectively_active,
+        is_deleted=user.deleted_at is not None,
     )
 
 
@@ -668,6 +675,7 @@ def get_project(
     return ProjectPlanningResponse(
         id=project.id,
         project_code=project.project_code,
+        lifecycle_state=project.lifecycle_state,
         name=project.name,
         company_role=project.company_role,
         planned_start_date=project.planned_start_date,
@@ -700,6 +708,7 @@ def get_workflow_summary(
         raise
     return ProjectWorkflowSummaryResponse(
         project=WorkflowProjectIdentity(**summary["project"]),
+        can_manage_lifecycle=summary["can_manage_lifecycle"],
         viewer_permission_codes=summary["viewer_permission_codes"],
         can_apply_templates=summary["can_apply_templates"],
         member_count=summary["member_count"],

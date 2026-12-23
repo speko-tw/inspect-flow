@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "b0907a1e0001"
-down_revision = "b1212a1e0003"
+down_revision = "b1108a1e0001"
 branch_labels = None
 depends_on = None
 MAY_CHANGE_ROWS: list[dict[str, str]] = []

@@ -70,7 +70,7 @@ T3 透過 `report.name` 與 `report.text_fields` 將本報告文字提供給 Rep
 
 新增 migration 時同步測試 fixture 的現行完整 schema revision 清單（`backend/tests/db/conftest.py`），保持既有「現行資料表缺欄必須先拒絕」守門；`backend/tests/test_mail_release.py` 的精確 head 斷言同步新 revision，保留原有新表筆數與外呼斷言，不放寬歷史 migration 測試。
 
-R4 後端由 #905 同一 PR 承接 #909 的 API 部分：新增 `report_issuance` service／router、`report_references` checker、版次字母 helper，為 Report 加核發姓名快照與新版修訂說明欄位。沿用 `report_state` 的核發／取代／新版轉移及 `report_generation` 鎖序、快照 hash、並行上限；檔案 I/O 與最終 metadata 交易分離。只掛接照片 blob metadata，正式核發後使用現有交易後清理入口清除無引用預覽；沒有單筆刪除已核發版 API。web 與 #842 CLI 呼叫同一 checker 註冊入口。結案／封存線只需在 `require_report_write_project` 接入專案生命週期檢查。不得修改 #907 獨占的 report_records、report_selection、report_docx 或 frontend。
+R4 後端由 #905 同一 PR 承接 #909 的 API 部分：新增 `report_issuance` service／router、`report_references` checker、版次字母 helper，為 Report 加核發姓名快照與新版修訂說明欄位。沿用 `report_state` 的核發／取代／新版轉移及 `report_generation` 鎖序、快照 hash、並行上限；檔案 I/O 與最終 metadata 交易分離。只掛接照片 blob metadata，正式核發後使用現有交易後清理入口清除無引用預覽；沒有單筆刪除已核發版 API。web 與 #842 CLI 呼叫同一 checker 註冊入口。`require_report_write_project` 已接入共用 `require_project_writable(report=True)`：結案允許核發／新版，封存拒絕寫入；最終提交重取生命週期鎖後才依既有鎖序鎖來源。不得修改 #907 獨占的 report_records、report_selection、report_docx 或 frontend。
 
 此 PR 以 `Closes #905`、`Refs #909` 交付，不關閉 #909 或 #842。修訂說明選填、2000 字上限及終態核發 attempt 的保存為協調者判斷，可推翻；作廢缺口依 spec 的 R4 契約保留，不自行定義狀態。驗收由 `test_report_issuance.py`、`test_report_evidence_references.py` 及既有照片／狀態／稽核／路由契約測試覆蓋；真實 LibreOffice 與 UI 整合須各自留證，不能以 PDF 替身測試冒充。
 
@@ -142,7 +142,7 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 
 ## R3 實作切片（#907）
 
-接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 的 additive migration，接 b1212a1e0003，既有序號保留空 scope；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版或專案生命週期。
+接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 的 additive migration，整合 main 後接 b1108a1e0001，既有序號保留空 scope；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版或專案生命週期。
 
 驗收包括 API 衝突／欄位／權限／cursor、來源唯讀、舊預覽固定文字、前端接續／還原／確認與錯誤、375／1280 深淺色真後端流程，另跑既有報告及全專案 gate。實際結果以工作單回報為準，不將本計畫當通過證據。
 
@@ -155,3 +155,5 @@ R3 第 1 輪審查修正（#907）：重產前以 `report_selection` 共用函�
 正式檔／副本清理先查 DB 引用，涵蓋 commit 已生效但回覆中斷；孤兒檔盤點識別所有報告與樣板引用。照片副本競態只回可重試 409，不標預覽過期；遺失副本在檔案階段準備新鍵，最後 CAS 掛接。維運重產依 field-evidence D21／FEV-AC31 與 #95 裁定，不因已核發引用而跳過，保留其他既有狀態守門；#842 舊驗收矛盾於該 issue 留言說明，不代為關閉。
 
 新增 `test_report_issuance_revision.py` 驗證複查前後出新版、失效照片阻擋、重選後正式 DOCX 判定／實測／圖片完整；既有 issuance 測試補核對識別、提交回覆中斷、共用副本競態與修復、錯誤碼、空白修訂說明及盤點正向孤兒探針。SQLite 專用 timeout 鎖探針不宣稱 PostgreSQL API 驗收；CI PostgreSQL 分片僅測 `tests/db`。
+
+合併 main（#1239、#1243）後，migration 保留單一鏈 `b1108a1e0001 → b0907a1e0001 → c905a1e00001`；核發／新版 router 與 service 均接共用生命週期守門。核發最終提交在來源細鎖之前取得生命週期共享交易鎖；轉檔期間可結案／封存，封存後最終提交拒絕且不另寫失敗 metadata、不標預覽過期。新增真 API 狀態切換與讀取既有正式檔回歸；所有驗收以整合後 head 重跑。

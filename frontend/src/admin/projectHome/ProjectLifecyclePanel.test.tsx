@@ -1,0 +1,215 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import { ManagementApiError } from '../api'
+import ProjectLifecyclePanel from './ProjectLifecyclePanel'
+
+const request = vi.hoisted(() => vi.fn())
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  request,
+}))
+
+beforeEach(() => {
+  request.mockReset()
+})
+
+it('先列影響、取消不寫入，確認時帶版本，連按只送一次', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 7,
+    unfinished_task_count: 3,
+    member_count: 5,
+  })
+  const changed = vi.fn()
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={changed}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByText(/啟用成員 5 人/)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(request).toHaveBeenCalledTimes(1)
+
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 7,
+    unfinished_task_count: 3,
+    member_count: 5,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  let resolve: () => void = () => undefined
+  request.mockImplementationOnce(
+    () =>
+      new Promise<void>((done) => {
+        resolve = done
+      }),
+  )
+  const confirm = screen.getByRole('button', { name: '結案專案' })
+  fireEvent.click(confirm)
+  fireEvent.click(confirm)
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({
+    state: 'CLOSED',
+    expected_revision: 7,
+    reason: null,
+  })
+  resolve()
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+})
+
+it('封存恢復到結案，空白原因不寫入，衝突時保留輸入與說明', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ARCHIVED',
+    revision: 2,
+    unfinished_task_count: 1,
+    member_count: 2,
+  })
+  const changed = vi.fn()
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ARCHIVED"
+        onChanged={changed}
+      />
+    </MemoryRouter>,
+  )
+  expect(
+    screen.queryByRole('button', { name: '結案專案' }),
+  ).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
+  const reason = await screen.findByLabelText('恢復原因（必填）')
+  fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
+  expect(await screen.findByText('請填寫恢復原因。')).toBeVisible()
+  expect(reason).toHaveFocus()
+  expect(request).toHaveBeenCalledTimes(1)
+  fireEvent.change(reason, { target: { value: '  補辦報告  ' } })
+  request.mockRejectedValueOnce(
+    new ManagementApiError(409, 'project.lifecycle_conflict'),
+  )
+  fireEvent.click(screen.getByRole('button', { name: '恢復專案' }))
+  await screen.findByText('專案狀態已變更，請重新載入後再操作。')
+  expect(reason).toHaveValue('  補辦報告  ')
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    state: 'CLOSED',
+    expected_revision: 2,
+    reason: '補辦報告',
+  })
+  expect(changed).not.toHaveBeenCalled()
+})
+
+it('區塊叫「專案狀態」，結案確認明講未完成任務不能再填寫並提供查看', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 1,
+    unfinished_task_count: 5,
+    member_count: 2,
+  })
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={vi.fn()}
+      />
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('heading', { name: '專案狀態' })).toBeVisible()
+  expect(screen.queryByText('專案生命週期')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  expect(
+    await screen.findByText(
+      '還有 5 筆任務尚未完成，結案後這 5 筆不能再填寫結果。',
+    ),
+  ).toBeVisible()
+  expect(
+    screen.getByRole('link', { name: '查看這 5 筆任務' }),
+  ).toHaveAttribute('href', '/projects/demo/progress')
+})
+
+it('沒有未完成任務時不顯示不能填寫的說明', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 1,
+    unfinished_task_count: 0,
+    member_count: 2,
+  })
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        state="ACTIVE"
+        onChanged={vi.fn()}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  await screen.findByRole('button', { name: '取消' })
+  expect(screen.queryByText(/不能再填寫結果/)).toBeNull()
+  expect(screen.queryByRole('link', { name: /查看這/ })).toBeNull()
+})
+
+it.each([
+  ['ACTIVE', 'CLOSED', '專案已結案。'],
+  ['CLOSED', 'ARCHIVED', '專案已封存。'],
+  ['ARCHIVED', 'CLOSED', '專案已恢復為結案。'],
+  ['CLOSED', 'ACTIVE', '專案已恢復為進行中。'],
+] as const)(
+  '%s 改為 %s 成功後，本區塊顯示結果並承接焦點（UDS-R18、RG-M25）',
+  async (from, to, message) => {
+    request.mockResolvedValueOnce({
+      state: from,
+      revision: 3,
+      unfinished_task_count: 0,
+      member_count: 2,
+    })
+    const view = render(
+      <MemoryRouter>
+        <ProjectLifecyclePanel
+          projectId="demo"
+          state={from}
+          onChanged={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    const trigger =
+      to === 'CLOSED' && from === 'ACTIVE'
+        ? '結案專案'
+        : to === 'ARCHIVED'
+          ? '封存專案'
+          : '恢復專案'
+    fireEvent.click(screen.getByRole('button', { name: trigger }))
+    await screen.findByRole('button', { name: '取消' })
+    if (from === 'ARCHIVED' || to === 'ACTIVE') {
+      fireEvent.change(await screen.findByLabelText('恢復原因（必填）'), {
+        target: { value: '補辦報告' },
+      })
+    }
+    request.mockResolvedValueOnce({})
+    fireEvent.click(screen.getByRole('button', { name: trigger }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent(message)
+    await waitFor(() => expect(status).toHaveFocus())
+    // 外層重載後狀態改變，結果仍留在同一區塊。
+    view.rerender(
+      <MemoryRouter>
+        <ProjectLifecyclePanel
+          projectId="demo"
+          state={to}
+          onChanged={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(message)
+  },
+)

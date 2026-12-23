@@ -103,6 +103,7 @@ def test_empty_project_reports_first_setup_step(db_session, make_client):
         "project_code": "SUMMARY-EMPTY",
         "name": "空專案",
         "company_role": "contractor",
+        "lifecycle_state": "ACTIVE",
     }
     assert set(response.json()["viewer_permission_codes"]) == {
         code.value
@@ -327,6 +328,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
             "project_code": project.project_code,
             "name": project.name,
             "company_role": "contractor",
+            "lifecycle_state": "ACTIVE",
         },
         "viewer_permission_codes": sorted(
             code.value
@@ -334,6 +336,7 @@ def test_summary_excludes_cancelled_or_archived_rechecks(
             if permission_code_scope(code.value) == "project"
         ),
         "can_apply_templates": True,
+        "can_manage_lifecycle": True,
         "member_count": 6,
         "inspection_item_count": 2,
         "zone_count": 1,
@@ -511,6 +514,7 @@ def test_task_count_visibility_draft_permissions_and_access_errors(
         "project_code": project.project_code,
         "name": project.name,
         "company_role": "contractor",
+        "lifecycle_state": "ACTIVE",
     }
     # 查核人員：固定角色逐層包含查閱，能看任務數字。
     assert "inspection_task.inspect" in field.json()["viewer_permission_codes"]

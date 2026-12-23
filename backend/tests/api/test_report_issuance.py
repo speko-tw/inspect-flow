@@ -705,3 +705,82 @@ def test_issuance_only_checks_selected_source_changes(
     report = db_session.get(Report, report_id)
     assert report.preview_stale is selected
     assert report.status == ("PENDING_ISSUE" if selected else "ISSUED")
+
+
+def _lifecycle(client, base, state, revision):
+    """透過實際共用生命週期 API 切換，不直接改 Project 欄位。"""
+    project_base = base.split("/reports/")[0]
+    response = client.post(
+        project_base + "/lifecycle",
+        json={"state": state, "expected_revision": revision},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_closed_project_allows_issuance_and_revision(pending):
+    """RPT-R25：結案仍可核發、出新版、產製並取代前版。"""
+    world, admin, client, base, report_id = pending
+    _lifecycle(client, base, "CLOSED", 0)
+    assert _issue(client, base).status_code == 200
+    revised = client.post(base + ":revise", json={})
+    assert revised.status_code == 201, revised.text
+    new_base = base.rsplit("/", 1)[0] + "/" + revised.json()["report_id"]
+    assert client.post(new_base + ":generate").status_code == 200
+    assert _issue(client, new_base).status_code == 200
+    assert client.get(base + "/issued.pdf").status_code == 200
+
+
+@pytest.mark.parametrize("issued", [False, True])
+def test_archived_project_blocks_issuance_and_revision(
+    pending, db_session, issued
+):
+    """封存拒絕核發與出新版，已核發成果仍可讀取。"""
+    world, admin, client, base, report_id = pending
+    if issued:
+        assert _issue(client, base).status_code == 200
+    reviewed = _reviewed(client, base)
+    _lifecycle(client, base, "CLOSED", 0)
+    _lifecycle(client, base, "ARCHIVED", 1)
+    storage = LocalStorage(get_storage_settings().root)
+    before = set(storage.iter_keys())
+    response = client.post(base + ":issue", json=reviewed)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "project.archived"
+    response = client.post(base + ":revise", json={})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "project.archived"
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert report.status == ("ISSUED" if issued else "PENDING_ISSUE")
+    assert report.preview_stale is False
+    assert set(storage.iter_keys()) == before
+    if issued:
+        assert client.get(base + "/issued.pdf").status_code == 200
+
+
+def test_archiving_during_issuance_prevents_final_commit(
+    pending, db_session, monkeypatch
+):
+    """轉檔期間封存，最終提交須重取生命週期鎖並拒絕，不標過期。"""
+    world, admin, client, base, report_id = pending
+    storage = LocalStorage(get_storage_settings().root)
+    before = set(storage.iter_keys())
+    original = issuance.convert_docx_to_pdf
+    archived = []
+
+    def converting(docx, *, preview):
+        _lifecycle(client, base, "CLOSED", 0)
+        _lifecycle(client, base, "ARCHIVED", 1)
+        archived.append(True)
+        return original(docx, preview=preview)
+
+    monkeypatch.setattr(issuance, "convert_docx_to_pdf", converting)
+    response = _issue(client, base)
+    assert archived == [True]
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "project.archived"
+    db_session.expire_all()
+    report = db_session.get(Report, report_id)
+    assert report.status == "PENDING_ISSUE" and not report.preview_stale
+    assert report.issued_at is None
+    assert set(storage.iter_keys()) == before

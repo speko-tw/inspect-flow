@@ -138,6 +138,10 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         for info in iter_route_access(app)
         if info.path.startswith("/api/v1/projects")
     }
+    lifecycle_routes = {
+        ("GET", "/api/v1/projects/{project_id}/lifecycle"),
+        ("POST", "/api/v1/projects/{project_id}/lifecycle"),
+    }
     project_update = ("PATCH", "/api/v1/projects/{project_id}")
     create_project = ("POST", "/api/v1/projects")
     cross_project_list = ("GET", "/api/v1/projects")
@@ -278,6 +282,7 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     assert (
         set(routes)
         == member_routes
+        | lifecycle_routes
         | roster_routes
         | report_routes
         | set(issuance_routes)
@@ -298,6 +303,13 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         }
         | planning_routes
     )
+    for route in lifecycle_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is (
+            AccessLevel.PROJECT_PERMISSION_OR_ALL_PROJECTS_MANAGEMENT
+        )
+        assert declaration.permission_code == "project_member.manage"
     # B4／RPT-R24：產製與編輯限工程師以上；草稿與歷史讀取限查核人員
     # 以上。
     report_read_routes = {

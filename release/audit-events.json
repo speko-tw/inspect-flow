@@ -102,6 +102,39 @@
         "after.status"
       ],
       "conditions": []
+    },
+    {
+      "event_type": "project.closed",
+      "entity_type": "project",
+      "description": "專案結案，查核資料唯讀；報告仍可操作。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.archived",
+      "entity_type": "project",
+      "description": "專案封存，全部專案內容唯讀。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "project.restored",
+      "entity_type": "project",
+      "description": "專案恢復至結案或進行中，必填原因。",
+      "fields": [
+        "before.state",
+        "after.state",
+        "after.reason"
+      ],
+      "conditions": []
     }
   ]
 }

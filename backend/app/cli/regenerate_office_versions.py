@@ -12,9 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import APIError
 from app.db.engine import create_engine_from_settings
-from app.models import Evidence, EvidenceVariant
+from app.models import Evidence, EvidenceVariant, InspectionTask
 from app.services.evidence_office import edit_office
 from app.services.operator import get_system_operator
+from app.services.project_lifecycle import (
+    LifecycleError,
+    require_project_writable,
+)
 from app.services.report_references import register_report_references
 
 
@@ -30,6 +34,15 @@ def regenerate_office_versions(session: Session) -> tuple[int, int]:
     session.rollback()
     changed, skipped = 0, 0
     for task_id, photo_id in ids:
+        task = session.get(InspectionTask, task_id)
+        if task is None:
+            raise RuntimeError("missing photo task")
+        try:
+            require_project_writable(session, task.project_id)
+        except LifecycleError:
+            session.rollback()
+            skipped += 1
+            continue
         office = session.scalar(
             select(EvidenceVariant).where(
                 EvidenceVariant.evidence_id == photo_id,
@@ -39,7 +52,6 @@ def regenerate_office_versions(session: Session) -> tuple[int, int]:
         if office is None:
             raise RuntimeError("missing OFFICE variant")
         edit = dict(office.edit_params or {})
-        session.rollback()
         try:
             edit_office(
                 session,

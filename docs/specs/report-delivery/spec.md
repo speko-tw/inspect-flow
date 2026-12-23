@@ -112,6 +112,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 
 本切片僅實作核發、出新版、正式檔下載、歷史及照片守門；畫面由 #909 後續串接，不宣稱 UI 已完成。下列 API 與欄位為協調者實作判斷，可推翻；不新增已核發版作廢狀態，也不解除其他 OQ／G。
 
+- 核發與新版共用 `require_project_writable(report=True)` 與交易鎖；結案保留報告操作，封存拒絕寫入但可讀取既有正式檔。核發在檔案階段後、來源細鎖前重新檢查，轉檔期間封存不得提交核發。
 - `POST /projects/{project_id}/reports/{report_id}:issue`：請求必填 `expected_snapshot_id`（UUID），由使用者核對預覽時取得；缺少回 422，與目前快照不符回 409 `report.preview_changed`，不改資料、不標過期。經理或 Admin 將待核發版的同一不可變快照重產為無預覽標記的 DOCX／PDF。先在無寫入交易下轉檔、存檔並讀回校驗，再沿用來源 Plan→Task→分區→專案→系列鎖序，以來源／表單 revision、編號、快照 ID／SHA 與狀態 CAS 提交。失敗維持待核發、保留預覽及重試能力，清理新檔前重新確認資料庫未引用（含提交已生效但回覆中斷）；引用查詢失敗則保留供維運盤點。來源／表單異動標過期並回 409。重送或競態僅一方可成功；受既有產製上限限制的請求回 429。正式檔發布後清除已無引用的預覽。
 - 照片先在檔案階段準備原始 bytes 副本，提交交易只掛接同專案 SHA blob 與已核發引用。既有共用 blob 的 ID／鍵必須仍與讀回校驗時相同；並行建立者若尚未驗證彼此副本，回 409 後重試，不在交易內讀檔。並行副本競爭回 `report.photo_retry`，不標過期；副本遺失則從已驗證來源準備新 UUID，提交時 CAS 更新 metadata。一般內業整理與維運重產均允許已核發引用（field-evidence D21／FEV-AC31、負責人 #95 裁定），已核發內容由快照保存；刪除與現場版替換仍被 checker 拒絕。
 - `POST .../{report_id}:revise`：僅現行核發版可建立下一草稿，複製前版表單、公司欄位，並以 `resolve_report_selection` 將前版勾選對回目前有效來源；可對回的判定／量測改用目前 ID。對不回的勾選保留並在 `selection_issues` 列出，草稿仍可建立，產製前必須處理 blocking 問題，缺少判定不得產出空白正式報告。依 [#909 負責人留言](https://github.com/speko-tw/inspect-flow/issues/909#issuecomment-7802636266) 保存 `revision_note` 並於歷史回傳；選填、上限 2000 字為協調者判斷，可推翻；首尾去空白後為空存 null。已有未完成新版回 `report.revision_exists`；核發／新版狀態不符回 `report.invalid_state`，與來源異動分開。取消版次不重用；新版核發成功才原子取代前版。

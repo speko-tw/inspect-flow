@@ -1,3 +1,4 @@
+import { ProjectReadonlyNotice } from '../projects/lifecycle'
 import { SuggestedAssignee } from '../ui/SuggestedAssignee'
 import { useCallback, useContext, useEffect, useState } from 'react'
 import {
@@ -257,6 +258,7 @@ export default function TaskDetail({
             <div className="field-detail-heading">
               <p className="field-detail-project">{task.project_name}</p>
               <h1>{heading}</h1>
+              <ProjectReadonlyNotice state={task.project_lifecycle_state} />
               {/* UDS-R31、T29-1：狀態標籤一律在標題下方同一列。 */}
               <span className="field-detail-badges">
                 <StatusBadge status={task.status} />
@@ -289,7 +291,11 @@ export default function TaskDetail({
                     <SuggestedAssignee
                       person={task.suggested_assignee}
                       status={task.status}
-                      archived={Boolean(task.plan_archived)}
+                      archived={Boolean(
+                        task.plan_archived ||
+                        (task.project_lifecycle_state &&
+                          task.project_lifecycle_state !== 'ACTIVE'),
+                      )}
                     />
                   </span>
                 )}
@@ -321,10 +327,16 @@ export default function TaskDetail({
                         <SuggestedAssignee
                           person={task.suggested_assignee}
                           status={task.status}
-                          archived={Boolean(task.plan_archived)}
+                          archived={Boolean(
+                            task.plan_archived ||
+                            (task.project_lifecycle_state &&
+                              task.project_lifecycle_state !== 'ACTIVE'),
+                          )}
                         />
                       </span>
                       {task.status === 'PENDING' &&
+                        (!task.project_lifecycle_state ||
+                          task.project_lifecycle_state === 'ACTIVE') &&
                         task.suggested_assignee &&
                         !task.suggested_assignee.is_me && (
                           <small>
@@ -350,6 +362,10 @@ export default function TaskDetail({
             }
             hidden={
               photoFlowActive ||
+              Boolean(
+                task.project_lifecycle_state &&
+                task.project_lifecycle_state !== 'ACTIVE',
+              ) ||
               (task.status === 'COMPLETED' && !actionFeedback)
             }
           >
@@ -381,7 +397,10 @@ export default function TaskDetail({
                 taskId={task.id}
                 photoFlowActive={photoFlowActive}
                 onCapture={
-                  task.status === 'IN_PROGRESS' && !task.plan_archived
+                  task.status === 'IN_PROGRESS' &&
+                  !task.plan_archived &&
+                  (!task.project_lifecycle_state ||
+                    task.project_lifecycle_state === 'ACTIVE')
                     ? captureFromResult
                     : undefined
                 }
@@ -460,6 +479,10 @@ export default function TaskDetail({
             onUnsavedChange={inDataRouter ? setPhotoDirty : undefined}
             location={task.location}
             planArchived={Boolean(task.plan_archived)}
+            projectReadonly={Boolean(
+              task.project_lifecycle_state &&
+              task.project_lifecycle_state !== 'ACTIVE',
+            )}
             projectName={task.project_name}
             onCaptureReady={onCaptureReady}
             onCoverageChange={onCoverageChange}

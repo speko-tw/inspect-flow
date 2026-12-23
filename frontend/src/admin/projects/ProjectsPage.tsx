@@ -1,3 +1,4 @@
+import { ProjectLifecycleBadge } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -41,6 +42,7 @@ function safeInitialProjectQuery(value: unknown): string {
 
 /** Admin 專案清單（ADM-R23、ADM-R32）。 */
 function AdminProjectsPage() {
+  const [showArchived, setShowArchived] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const [initialQuery] = useState(() => {
@@ -191,10 +193,21 @@ function AdminProjectsPage() {
       {!listError && projects.length > 0 && (
         <section aria-labelledby="project-workspace-heading">
           <h2 id="project-workspace-heading">專案工作台</h2>
+          <label className="project-archive-filter">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(event) => setShowArchived(event.target.checked)}
+            />
+            顯示已封存專案
+          </label>
           <DataTable
             label="專案工作台"
             className="project-list-table"
-            rows={projects}
+            rows={projects.filter(
+              (project) =>
+                showArchived || project.lifecycle_state !== 'ARCHIVED',
+            )}
             rowKey={(project) => project.id}
             columns={[
               {
@@ -209,6 +222,7 @@ function AdminProjectsPage() {
                       )}
                     </Tag>
                     <h3>{project.name}</h3>
+                    <ProjectLifecycleBadge state={project.lifecycle_state} />
                     <p>{project.site_location}</p>
                     {project.client_name && <p>業主：{project.client_name}</p>}
                   </>

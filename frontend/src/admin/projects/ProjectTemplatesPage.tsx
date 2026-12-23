@@ -1,3 +1,4 @@
+import { useProjectLifecycleState } from '../projectHome/ProjectSectionShell'
 import type * as SaveNotice from '../projectItems/templateSaveNotice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -184,7 +185,9 @@ export default function ProjectTemplatesPage({
   const [readDenied, setReadDenied] = useState(false)
   const [itemsDenied, setItemsDenied] = useState(false)
   const [projectMissing, setProjectMissing] = useState(false)
-  const [saveAllowed, setSaveAllowed] = useState(false)
+  const lifecycleState = useProjectLifecycleState()
+  const [savePermission, setSaveAllowed] = useState(false)
+  const saveAllowed = savePermission && lifecycleState === 'ACTIVE'
   const [saveDenied, setSaveDenied] = useState(false)
   const [mobilePane, setMobilePane] = useState<'list' | 'detail'>('list')
   const [isMobile, setIsMobile] = useState(
@@ -212,7 +215,9 @@ export default function ProjectTemplatesPage({
     applyErrorCode === 'project_inspection_item.duplicate_name' ||
     applyErrorCode === 'project_inspection_item.inactive_name'
   const canEditProjectItems =
-    user.is_admin || viewerPermissions.includes('project_inspection_item.edit')
+    lifecycleState === 'ACTIVE' &&
+    (user.is_admin ||
+      viewerPermissions.includes('project_inspection_item.edit'))
   const saveConflict = saveErrorCode === 'template.name_conflict'
   const itemsLoading = itemsLoadProjectId !== projectId
   const currentItemsLoadError =

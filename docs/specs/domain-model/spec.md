@@ -2,7 +2,7 @@
 
 **代碼**：`DOM`　**Phase**：P1、P3、P4、P6、P8　**狀態**：部分凍結
 **前置規格**：`database-foundation`（UUID 主鍵、業務編號、建立與修改紀錄等共通結構，見 DBF-R11～DBF-R14）、`api-conventions`（UUID 字串 ID、UTC 時間格式）
-**引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-69](../../intents/03-decisions-and-stack.md#kd-69)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
+**引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-08](../../intents/02-principles.md#pr-08)、[PR-18](../../intents/02-principles.md#pr-18)、[KD-07](../../intents/03-decisions-and-stack.md#kd-07)、[KD-15](../../intents/03-decisions-and-stack.md#kd-15)、[KD-17](../../intents/03-decisions-and-stack.md#kd-17)、[KD-19](../../intents/03-decisions-and-stack.md#kd-19)～[KD-29](../../intents/03-decisions-and-stack.md#kd-29)、[KD-43](../../intents/03-decisions-and-stack.md#kd-43)～[KD-46](../../intents/03-decisions-and-stack.md#kd-46)、[KD-78](../../intents/03-decisions-and-stack.md#kd-78)、[權限表](../../intents/07-permission-model.md#permission-table)、[部分凍結](../../specs/README.md#partial-freeze)
 **被擋議題**：本次新增的 ProjectZone／Plan／Task 凍結範圍無開工門檻阻擋；KD-61、KD-62 已依負責人裁定（#542，2026-10-13 確認）分別記錄於 KD-61、KD-62。其他仍為草稿的實體依其責任範圍受 KD-75、G-07 等未決議題影響，見[其他實體](#draft-others)與下方門檻比對表；本次不判定 Evidence 是否可凍結。
 **凍結範圍**：`ProjectCompany`／`ProjectCompanySet`（DOM-R84、DOM-AC83；依 #917 定稿，隨本 PR 合併納入），`InspectionPlan.planned_completion_date`（DOM-R83、DOM-AC82；依 #778），`ProjectInspectionItem.is_active`（DOM-R79、DOM-AC78；只改來源項目的新選用旗標，不涉及 Evidence／Report 門檻）、`User`（業務欄位、帳號名稱、`is_admin`、`is_system`、身分同步來源預留欄位（供既有外部認證整合及歷史／遷移相容，不代表本系統內外部人員分類或現行授權旗標））、`Company`（名稱、啟用狀態及 DOM-R80～R82 的選填報告資料／Logo，以及 DOM-R48、R80 的廠商代碼、ERP 廠商代號、備註）、`CompanyContact`、`Company.work_scope` 承接工項純文字（DOM-R85～R91、DOM-AC84～AC91；依 #1023 第一階段，#1034、#1088）、`Role`、`ProjectMember`、`Project` 業務欄位，以及初始化指令、認證前的操作者、字串欄位的長度及格式、稽核紀錄的寫入範圍、固定角色指派介面、`ProjectZone`、`Inspection Plan`、`Inspection Task`、Task 地點、Task 項目關聯與 `Task Requirement Snapshot`（DOM-R01～DOM-R36、DOM-R40～DOM-R77、DOM-R92～DOM-R94、DOM-AC01～DOM-AC76、DOM-AC92～DOM-AC105（固定角色、三管理權及 P1／P3 分期，見 DOM-R19～DOM-R22、DOM-R92；專案成員數口徑依 #286 見 DOM-R77）；其中已被取代或已撤回的條目見各條，不在凍結範圍）。`Evidence`、`Evidence Variant`、`Result`、`Report` 等其餘實體依各自門檻維持草稿
 
@@ -267,7 +267,7 @@
 | Report 及交付實體 | — | 欄位與關聯由 [`report-delivery`](../report-delivery/spec.md) RPT-R20 定義；本規格不重複定義 | 草稿（G-07 部分裁定） |
 | 其他實體 | — | 見[其他實體](#draft-others) | 草稿 |
 
-關聯：`Company` 1—多 `User`（每位 `User` 至多連結一家，得沒有）；公司之間沒有階層；`User` 1—多 `ProjectMember`；`Project` 1—多 `ProjectMember`；`ProjectMember` 一對一固定角色（DOM-R25）；使用者的三管理權與 ProjectMember 固定角色分離（DOM-R60、DOM-R92）（見 [01-overview 實體關係](../../intents/01-overview.md#人員公司與權限的實體關係)）。內建 `admin` 不屬於任何公司（DOM-R50），`Company.created_by` 指向 `admin`，所以原本「`User.company_id` 與 `Company.created_by` 互相引用、必須在同一個交易建立」的限制不再成立（原 DOM-R11 已被取代）。
+關聯：`Company` 1—多 `User`（每位 `User` 至多連結一家，得沒有）；公司之間沒有階層；`User` 1—多 `ProjectMember`；`Project` 1—多 `ProjectMember`；`ProjectMember` 一對一固定角色（DOM-R25）；使用者的三管理權與 ProjectMember 固定角色分離（DOM-R60、DOM-R92）（見 [01-overview 實體關係](../../intents/01-overview.md#人員公司與成員的關係)）。內建 `admin` 不屬於任何公司（DOM-R50），`Company.created_by` 指向 `admin`，所以原本「`User.company_id` 與 `Company.created_by` 互相引用、必須在同一個交易建立」的限制不再成立（原 DOM-R11 已被取代）。
 
 **門檻比對**（依[部分凍結](../README.md#partial-freeze)規則 1，含其中的「例外：只用 ID 引用」）：逐條比對[開工門檻](../../intents/05-open-questions.md#gate)的 KD-75、G-07 及已裁定或已定方向的原門檻項目（KD-32、KD-34、KD-36、KD-54、KD-61、KD-62）的「為什麼要先決定」、選項原文與門檻摘要，搜尋人員、使用者、管理者、核可者、角色、權限、公司、成員、客戶、帳號、專案等字面。
 
@@ -774,3 +774,19 @@ HTTP 存取層級依上表及 DOM-R65～R70。未登入一律依 AUT-R18 回 HTT
 - 規格澄清（負責人裁定，2026-12-14，#1111）：承接工項 `work_scope` 是選填，不屬廠商必填資料。DOM-R88、DOM-AC88 與 `GET /companies/{id}/checks` 的缺漏路徑移除 `/work_scope`，廠商檢查與 `require_vendor_ready` 不因它回報缺漏；DOM-R90 的欄位與 DOM-R91 的儲存規則不變。依據：[#1088 留言](https://github.com/speko-tw/inspect-flow/issues/1088#issuecomment-7702731583)。
 
 - 範圍變更（負責人指示，2026-12-13，#1034）：依 [#1023 負責人指示與暫定決議 1～5](https://github.com/speko-tw/inspect-flow/issues/1023#issuecomment-7656302400)，第一階段提前到 0.7.x。DOM-R48 新增選填廠商代碼（32 字元、不分大小寫全系統唯一、使用者填或匯入、系統不自動編）與 ERP 廠商代號（32 字元），並註明 KD-51 不限制廠商資料；DOM-R80 新增備註（2000 字元）、畫面標示「簡稱」「全名」與統編重複只提示；新增 DOM-R85（`CompanyContact`）、DOM-R88（加入專案作為廠商時才檢查必填，提供可重用檢查函式）、DOM-R89（API、授權與稽核）、DOM-R90（畫面），驗收 DOM-AC84～AC90。必填檢查的加入入口（`ProjectVendor`）與 Excel 匯入屬第二、三階段（0.8.x），不在本批。欄位上限、API 形狀、稽核事件與個資遮罩為規格設計與協調者判斷（非負責人裁定）。
+
+### #1108 可逆生命週期 API（協調者判斷，可推翻）
+
+本節是 DOM-R94 的實作細節，不改負責人裁定。刪除、移出及其後續裁定不在 #1108 範圍。
+
+- `Project.lifecycle_state` 為 `ACTIVE`（進行中）、`CLOSED`（結案）、`ARCHIVED`（封存）；新增與既有資料預設 `ACTIVE`。`lifecycle_revision` 初值 0，生命週期每次成功轉換加 1；`archived_at` 只在封存時保存 UTC 時間，恢復即清空。
+- `GET /projects/{project_id}/lifecycle` 供專案經理、跨專案管理者及 Admin 讀取狀態、版本、未完成任務數與成員數。跨專案管理權僅取得操作所需計數，不因此取得查核內容。
+- `POST /projects/{project_id}/lifecycle` 本文為 `{state, expected_revision, reason}`。合法路徑為 `ACTIVE → CLOSED → ARCHIVED → CLOSED → ACTIVE`；兩種恢復均須去空白後 1～1000 字元的原因。人員管理與範本管理權不放行。
+- 狀態變動與內容寫入共用專案交易鎖；提交時比較版本，重送或競爭回 409 `project.lifecycle_conflict`。非法轉換回 409 `project.invalid_transition`；缺恢復原因回 422 `project.restore_reason_required`，欄位為 `/reason`。
+- 結案查核資料寫入回 409 `project.closed`；封存所有內容寫入回 409 `project.archived`。報告維持原角色與快照條件；封存期間保留讀取、下載。報告產製採分段提交，因此存在進行中的產製時暫拒封存，回 409 `project.generation_in_progress`，待既有產製或逾時復原完成再操作。
+- 專案與會員專案清單帶 `lifecycle_state`；封存會員仍保留，不變更角色。登入的唯一專案判定排除封存，結案仍屬可進入的專案。清單預設不展開封存，可手動顯示。
+- 管理總覽的統計口徑依 ADM-R57、R62 與 ADM-AC80、AC86：只排除封存專案，結案專案仍計入逾期計畫、逾期信、目前待開始／進行中工作量與完成率；明細與歷史查詢仍可查看。
+- CLI OFFICE 重產同樣排除結案與封存專案；系統層帳號安全、退場與權限治理沿用既有規則，不由生命週期撤回登入安全能力。範本建議已複製成獨立審核資料後的退回／送審不改來源專案，沿用原規則。
+- 恢復與內容修改預留 `cancel_pending_removal` 單一接點；#1109 尚無資料表，本切片不建立申請、移出或刪除功能，也不顯示刪除等待期。
+
+稽核新增 `project.closed`、`project.archived`、`project.restored`，保存前後狀態與恢復原因；和狀態同交易提交，拒絕、版本衝突與回滾均不留下成功事件。公開事件目錄同步於 `release/audit-events.json`。

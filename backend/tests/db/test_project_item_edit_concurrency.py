@@ -186,7 +186,7 @@ def test_concurrent_project_item_patches_preserve_revision_history(
 
     def is_item_lock(statement: str) -> bool:
         # #435 名稱檢查鎖先於來源項目鎖，仍驗證後到交易等待先到者提交。
-        return "pg_advisory_xact_lock" in statement.lower()
+        return "pg_advisory_xact_lock(" in statement.lower()
 
     def before_cursor_execute(
         connection, cursor, statement, parameters, context, executemany
@@ -969,7 +969,7 @@ def test_concurrent_item_name_writes_reject_duplicate(
 
     other = "other" if first_action == "rename" else "rename"
     with _LockGate(
-        get_engine(), lambda stmt: "pg_advisory_xact_lock" in stmt
+        get_engine(), lambda stmt: "pg_advisory_xact_lock(" in stmt
     ) as gate:
         with ThreadPoolExecutor(max_workers=2) as executor:
             first = executor.submit(call, first_action, clients[0])

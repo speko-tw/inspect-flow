@@ -359,6 +359,40 @@ def test_permissions_by_fixed_role_and_non_admin_manager(read_world):
     assert w["reader"].delete(url).status_code == 204
 
 
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_closed_project_checks_permission_before_lifecycle(read_world, state):
+    """無權者先得 403，不因專案狀態收到 409 而洩露狀態。"""
+    w = read_world
+    photo = _add_photo(w)
+    _, _, url = _paths(w, photo)
+    life = f"/api/v1/projects/{w['project'].id}/lifecycle"
+    assert (
+        w["admin"]
+        .post(life, json={"state": "CLOSED", "expected_revision": 0})
+        .status_code
+        == 200
+    )
+    if state == "ARCHIVED":
+        assert (
+            w["admin"]
+            .post(life, json={"state": "ARCHIVED", "expected_revision": 1})
+            .status_code
+            == 200
+        )
+    # 沒有專案讀取權者（非成員、無角色成員）由端點先判權限；
+    # 有讀取權的成員由共用守門先回狀態，兩者都不洩露他人資料。
+    for key in ("plain", "outsider"):
+        for response in (
+            w[key].delete(url),
+            w[key].patch(url, json={"caption": "不可改"}),
+        ):
+            assert response.status_code == 403, (key, response.text)
+            assert response.json()["error"]["code"] == "permission.denied"
+    response = w["field"].delete(url)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == f"project.{state.lower()}"
+
+
 def test_partial_patch_targets_and_validation(read_world):
     """AC29：欄位驗證、總覽與項次互斥，合法空註記與省略不變。"""
     from uuid import uuid4

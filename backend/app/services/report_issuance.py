@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError, ErrorCode
 from app.db.clock import utc_now
 from app.models import (
-    Project,
     Report,
     ReportGenerationAttempt,
     ReportPhotoBlob,
@@ -26,6 +25,10 @@ from app.models import (
     User,
 )
 from app.services.audit import record_audit_event
+from app.services.project_lifecycle import (
+    LifecycleError,
+    require_project_writable,
+)
 from app.services.report_docx import ReportRenderError, render_report_docx
 from app.services.report_docx_template import is_builtin_mvp_template
 from app.services.report_generation import (
@@ -66,9 +69,11 @@ logger = logging.getLogger(__name__)
 
 
 def require_report_write_project(db: Session, project_id: UUID) -> None:
-    """專案生命週期共用接點；結案允許報告，封存守門由專案線接入。"""
-    if db.get(Project, project_id) is None:
-        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    """RPT-R25：共用交易鎖守住結案可核發／新版、封存不可寫入。"""
+    try:
+        require_project_writable(db, project_id, report=True)
+    except LifecycleError as exc:
+        raise APIError(ErrorCode(exc.code), exc.status) from exc
 
 
 def scoped_report(db: Session, project_id: UUID, report_id: UUID) -> Report:
@@ -401,9 +406,10 @@ def _issue_in_slot(
         files = VerifiedReportFiles(
             docx_key, pdf_key, docx_hash, pdf_hash, docx_size, pdf_size
         )
+        # 與所有內容寫入相同，先取生命週期鎖再取來源細鎖。
+        require_report_write_project(db, project_id)
         _lock_source_for_completion(db, project_id)
         _lock_project(db, project_id)
-        require_report_write_project(db, project_id)
         _lock_series(db, series_id)
         claimed = db.scalar(
             update(Report)
@@ -494,6 +500,12 @@ def _issue_in_slot(
         return {"report_id": report_id, "status": "ISSUED"}
     except (APIError, ReportStateError) as exc:
         db.rollback()
+        if (
+            isinstance(exc, APIError)
+            and exc.code == ErrorCode.PROJECT_ARCHIVED
+        ):
+            # 封存後不得再補寫失敗 metadata；新檔由 finally 查引用後清理。
+            raise
         _record_failed_issuance(
             db,
             project_id=project_id,

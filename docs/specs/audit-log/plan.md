@@ -23,7 +23,7 @@ T1～T8 與下列早期切片記錄各自當時的已完成工作；現行授權
 | T3 | 初始化指令不寫稽核紀錄的測試 | `backend/tests/cli/test_init_system_audit.py`（新增） | T1；[#134](https://github.com/speko-tw/inspect-flow/issues/134)（初始化指令，會建立 `backend/tests/cli/`） | ALG-AC08 | #217 |
 | T4 | 寫入時機的驗收測試：只寫測試，透過 `domain-model` T7 的入口做 ALG-AC11 的操作序列，檢查紀錄 | `backend/tests/services/test_audit_write_timing.py`（新增） | T2；[#135](https://github.com/speko-tw/inspect-flow/issues/135)（DOM T7） | ALG-AC11 | #218 |
 
-- 每個任務一個 PR 就能完成，並能單獨驗收；ALG-AC01～ALG-AC12 每條都被一個任務涵蓋。本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）新增的 ALG-AC13～ALG-AC16 由下方[本次變更後續實作](#本次變更後續實作)涵蓋；ALG-AC17、ALG-AC18 與 `project_id` 擴充由 [Admin 唯讀查詢後續實作](#admin-唯讀查詢後續實作)涵蓋；ALG-AC30 的帳號事件覆蓋由 [#712 稽核覆蓋補充](#issue-712-稽核覆蓋補充-2026-10-20) 涵蓋；T1～T4 的內容保持當時的樣子。
+- 每個任務一個 PR 就能完成，並能單獨驗收；ALG-AC01～ALG-AC12 每條都被一個任務涵蓋。本次變更（[#259](https://github.com/speko-tw/inspect-flow/issues/259)）新增的 ALG-AC13～ALG-AC16 由下方[本次變更後續實作](#本次變更後續實作)涵蓋；ALG-AC17、ALG-AC18 與 `project_id` 擴充由 [Admin 唯讀查詢後續實作](#admin-唯讀查詢後續實作)涵蓋；ALG-AC30 的帳號事件覆蓋由 [#712 稽核覆蓋補充](#issue-712-稽核覆蓋補充2026-10-20) 涵蓋；T1～T4 的內容保持當時的樣子。
 - 規格凍結後才依本表開 task issue；本 PR 只寫文件。
 - T3 開工時若 T2 還沒合併，也可以併進 T2（只要 #134 已合併），在 T2 的 PR 更新本表。
 - **和 `domain-model` T7（[#135](https://github.com/speko-tw/inspect-flow/issues/135)）的分工**：T7 依賴本計畫 T2，在 `Role`、角色指派、移出專案、`is_admin` 的入口呼叫寫入入口；DOM-R22 寫明由本規格驗收，所以驗收測試放在本計畫 T4，排在 #135 之後。T4 若發現 T7 漏寫或寫錯，開 `Bug` 修 `domain-model` 的 Service 檔，T4 本身不改 Service 檔（一個任務不跨兩份規格）。
@@ -118,7 +118,7 @@ SQLite 得以 batch migration 設 NOT NULL 或移除欄位。交易失敗即
 新增事件沿用現有 `AuditLog` schema，不需 migration。`user.created`
 只保存 username、中文姓名、email、外部協作標記與 auth source；不得
 保存密碼或臨時密碼。事件欄位與 no-op、拒絕及交易回滾行為見
-[ALG-R31、ALG-AC30](spec.md#alg-r31)。
+[ALG-R31、ALG-AC30](spec.md#帳號與公司連結事件)。
 
 實作與驗收檔案：`backend/app/services/audit.py`、
 `backend/app/services/users.py`、`backend/app/api/v1/users.py`、

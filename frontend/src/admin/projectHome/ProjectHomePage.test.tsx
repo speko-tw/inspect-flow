@@ -588,6 +588,71 @@ describe('project home', () => {
     )
   })
 
+  describe('專案狀態區塊（DOM-R94）', () => {
+    function managed(state: 'ACTIVE' | 'CLOSED' | 'ARCHIVED') {
+      return summary({
+        can_manage_lifecycle: true,
+        project: {
+          id: 'project-1',
+          project_code: 'DEMO-001',
+          name: '示範工程',
+          company_role: 'contractor',
+          lifecycle_state: state,
+        },
+      })
+    }
+
+    it('結案與封存是少用操作：放在概況最下方，不擋在下一步之前', async () => {
+      mocks.getWorkflowSummary.mockResolvedValue(managed('ACTIVE'))
+      renderAt()
+      const next = await screen.findByRole('heading', { name: '下一步' })
+      const state = screen.getByRole('heading', { name: '專案狀態' })
+      const numbers = screen.getByLabelText('專案關鍵數字')
+      expect(
+        next.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        numbers.compareDocumentPosition(state) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+
+    it('標題與狀態徽章同一列，徽章不另起一行縮排', async () => {
+      mocks.getWorkflowSummary.mockResolvedValue(managed('CLOSED'))
+      renderAt()
+      const heading = await screen.findByRole('heading', {
+        name: 'DEMO-001｜示範工程',
+      })
+      const row = heading.parentElement as HTMLElement
+      expect(row).toHaveClass('project-home-title-row')
+      expect(within(row).getByText('已結案')).toBeVisible()
+    })
+
+    it.each(['CLOSED', 'ARCHIVED'] as const)(
+      '%s 時說明條內有「恢復專案」，按下移到專案狀態區塊',
+      async (state) => {
+        mocks.getWorkflowSummary.mockResolvedValue(managed(state))
+        renderAt()
+        const notice = (await screen.findByText(/專案已(結案|封存)/))
+          .parentElement as HTMLElement
+        fireEvent.click(
+          within(notice).getByRole('button', { name: '恢復專案' }),
+        )
+        expect(screen.getByRole('heading', { name: '專案狀態' })).toHaveFocus()
+      },
+    )
+
+    it('沒有管理權的成員不會看到恢復專案', async () => {
+      mocks.getWorkflowSummary.mockResolvedValue({
+        ...managed('CLOSED'),
+        can_manage_lifecycle: false,
+      })
+      renderAt()
+      await screen.findByText(/專案已結案/)
+      expect(screen.queryByRole('button', { name: '恢復專案' })).toBeNull()
+    })
+  })
+
   it.each([
     ['/projects/project-1', '概況'],
     ['/projects/project-1/members', '成員'],

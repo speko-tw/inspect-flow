@@ -1,3 +1,4 @@
+import type { ProjectLifecycleState } from '../../projects/lifecycle'
 // 專案與專案成員管理 API（DOM-R40～DOM-R44、專案管理 API 介面段）。
 
 import { listAllPages, request, type Page } from '../api'
@@ -23,6 +24,7 @@ export interface CompanyRole {
 export const DEFAULT_COMPANY_ROLE = 'contractor'
 
 export interface Project {
+  lifecycle_state?: ProjectLifecycleState
   id: string
   project_code: string
   name: string
@@ -77,6 +79,8 @@ export interface ProjectMember {
   company_name: string | null
   is_active: boolean
   is_effectively_active: boolean
+  /** 由後端依人員刪除狀態判定，不從帳號名稱推測。 */
+  is_deleted: boolean
 }
 
 export interface BatchProjectMemberRolesItem {

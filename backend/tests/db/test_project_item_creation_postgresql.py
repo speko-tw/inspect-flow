@@ -140,7 +140,7 @@ def test_direct_creation_serializes_with_other_name_writers(
 
     second_action = "other" if first_action == "create" else "create"
     with _LockGate(
-        get_engine(), lambda sql: "pg_advisory_xact_lock" in sql
+        get_engine(), lambda sql: "pg_advisory_xact_lock(" in sql
     ) as gate:
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(call, first_action)
