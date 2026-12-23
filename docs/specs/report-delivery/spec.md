@@ -115,7 +115,7 @@ Report 檔案為預覽與正式 DOCX/PDF storage key、各自 SHA-256 與實際 
 - 照片先在檔案階段準備原始 bytes 副本，提交交易只掛接同專案 SHA blob 與已核發引用。既有共用 blob 的 ID／鍵必須仍與讀回校驗時相同；並行建立者若尚未驗證彼此副本，回 409 後重試，不在交易內讀檔。一般內業整理允許已核發引用，維運重產仍跳過；刪除與現場版替換仍被 checker 拒絕。
 - `POST .../{report_id}:revise`：僅現行核發版可建立下一草稿，複製前版表單、公司欄位及勾選。依 [#909 負責人留言](https://github.com/speko-tw/inspect-flow/issues/909#issuecomment-7802636266) 保存 `revision_note` 並於歷史回傳；選填、上限 2000 字為協調者判斷，可推翻。取消版次不重用；新版核發成功才原子取代前版。
 - `GET .../{report_id}/issued.docx`、`issued.pdf`：只提供已提交正式檔並檢查 SHA；現行版限查閱人員以上，被取代版限查核人員以上。檔名為 `{document_number}_{revision_letter}.docx/.pdf`，字母由 A～Z、AA 遞增，使用 UTF-8 Content-Disposition 編碼；不改既有 `REV.n` 顯示契約。
-- `GET .../{report_id}/history`：限查核人員以上，同系列倒序回傳 `report_id`、`revision`、`revision_letter`、`status`、`issued_by_name`、`issued_at`、`revision_note`、`is_current`。姓名於核發時存入 Report；既有未知姓名保留 null，不以現名冒充歷史快照。
+- `GET .../{report_id}/history`：限查核人員以上，同系列依版次與 UUID 倒序回傳 `report_id`、`revision`、`revision_letter`、`status`、`issued_by_name`、`issued_at`、`revision_note`、`is_current`。依 API-R08 使用不透明 `cursor`，`limit` 預設 50、範圍 1～200，回傳 `items` 與 `next_cursor`；游標只續接同系列不可變的版次列，錯誤或外系列游標回 422。依 API-R09，`issued_at` 一律 UTC、秒精度、`Z` 後綴。姓名於核發時存入 Report；既有未知姓名保留 null，不以現名冒充歷史快照。
 - Report 新增 nullable `issued_by_name`（200 字）與 `revision_note`（2000 字），不回填舊列。核發完成／失敗沿用 ReportGenerationAttempt 保存終態與同一快照；核發失敗沿用 `report.generation_failed` 事件，不更動前版。
 - 同交易登記 `report.issued`（狀態待核發→已核發）、`report.superseded`（已核發→被取代）、`report.revision_created`（前版 ID 與新版次）。不將修訂說明或文件內容寫入稽核。
 

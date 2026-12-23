@@ -1,6 +1,7 @@
 """R4：核發原子性、正式下載、版次歷史與權限。"""
 
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
@@ -13,6 +14,7 @@ from sqlalchemy import Engine, create_engine, event, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.api.pagination import encode_page_cursor
 from app.models import (
     AuditLog,
     Project,
@@ -98,6 +100,23 @@ def test_issue_revision_history_and_immutable_files(pending, db_session):
     assert rows[0]["revision_note"] == "DEMO 更正說明"
     assert rows[0]["is_current"] is True
     assert rows[1]["issued_by_name"] == user.name_zh
+    assert re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", rows[0]["issued_at"]
+    )
+    first_page = client.get(base + "/history", params={"limit": 1})
+    assert len(first_page.json()["items"]) == 1
+    cursor = first_page.json()["next_cursor"]
+    assert cursor
+    next_page = client.get(
+        base + "/history", params={"limit": 1, "cursor": cursor}
+    )
+    assert next_page.status_code == 200
+    assert next_page.json()["items"][0]["report_id"] == str(report_id)
+    assert next_page.json()["next_cursor"] is None
+    assert (
+        client.get(base + "/history", params={"cursor": "invalid"}).status_code
+        == 422
+    )
     events = list(
         db_session.scalars(
             select(AuditLog.event_type).where(
@@ -224,6 +243,22 @@ def test_pure_management_and_cross_project_denied(
     foreign = base.replace(str(world["project"].id), str(uuid4()))
     assert client.get(foreign + "/issued.docx").status_code == 404
     assert client.post(foreign + ":issue").status_code == 404
+
+
+def test_history_cursor_scope_and_page_bounds(pending):
+    """另一文件系列的游標不能跨進本報告，分頁大小有界。"""
+    world, admin, client, base, report_id = pending
+    foreign = world["report"]
+    cursor = encode_page_cursor(foreign.created_at, foreign.id)
+    assert (
+        client.get(base + "/history", params={"cursor": cursor}).status_code
+        == 422
+    )
+    for limit in (0, 201):
+        assert (
+            client.get(base + "/history", params={"limit": limit}).status_code
+            == 422
+        )
 
 
 def test_storage_readback_corruption_rejects_issuance(

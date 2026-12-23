@@ -5,13 +5,15 @@ from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.pagination import encode_page_cursor, page_cursor_key
+from app.api.time_format import format_utc
 from app.auth.access import permission_gaps, require_project_permission
 from app.auth.dependencies import get_db
 from app.models import Report, User
@@ -31,6 +33,8 @@ _READER = Depends(require_project_permission("report.read"), scope="function")
 _HISTORY = Depends(
     require_project_permission("report.read_history"), scope="function"
 )
+_LIMIT = Query(default=50, ge=1, le=200)
+_CURSOR = Query(default=None, max_length=2000)
 
 
 class RevisionBody(BaseModel):
@@ -82,18 +86,51 @@ def revise_project_report(
 def report_history(
     project_id: UUID,
     report_id: UUID,
+    limit: int = _LIMIT,
+    cursor: str | None = _CURSOR,
     db: Session = _DB,
     user: User = _HISTORY,
 ) -> dict:
     """只列同專案同系列版次；姓名使用核發時快照。"""
     report = scoped_report(db, project_id, report_id)
-    rows = db.scalars(
-        select(Report)
-        .where(
-            Report.series_id == report.series_id,
-            Report.project_id == project_id,
+    statement = select(Report).where(
+        Report.series_id == report.series_id,
+        Report.project_id == project_id,
+    )
+    key = page_cursor_key(cursor)
+    if key is not None:
+        anchor = db.scalar(
+            select(Report).where(
+                Report.id == key[1],
+                Report.project_id == project_id,
+                Report.series_id == report.series_id,
+            )
         )
-        .order_by(Report.revision.desc())
+        if anchor is None or anchor.created_at != key[0]:
+            raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+        # Report 版次與 UUID 不變、取消也留 tombstone；游標以同系列
+        # 不可變列續接，新插入的新版不會讓舊頁重複或漏列。
+        statement = statement.where(
+            or_(
+                Report.revision < anchor.revision,
+                and_(
+                    Report.revision == anchor.revision, Report.id < anchor.id
+                ),
+            )
+        )
+    rows = list(
+        db.scalars(
+            statement.order_by(
+                Report.revision.desc(),
+                Report.id.desc(),
+            ).limit(limit + 1)
+        )
+    )
+    items = rows[:limit]
+    next_cursor = (
+        encode_page_cursor(items[-1].created_at, items[-1].id)
+        if len(rows) > limit
+        else None
     )
     return {
         "items": [
@@ -103,12 +140,15 @@ def report_history(
                 "revision_letter": revision_letter(row.revision),
                 "status": row.status,
                 "issued_by_name": row.issued_by_name,
-                "issued_at": row.issued_at,
+                "issued_at": format_utc(row.issued_at)
+                if row.issued_at
+                else None,
                 "revision_note": row.revision_note,
                 "is_current": row.status == "ISSUED",
             }
-            for row in rows
-        ]
+            for row in items
+        ],
+        "next_cursor": next_cursor,
     }
 
 
