@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError, ErrorCode
 from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db
-from app.models import Report, User
+from app.models import Report, ReportSnapshot, User
 from app.services.report_generation import (
     GenerationFailure,
     generate_report,
@@ -215,12 +216,25 @@ def _preview_response(
         if extension == "docx"
         else "application/pdf"
     )
+    snapshot = (
+        db.get(ReportSnapshot, report.snapshot_id)
+        if (report.snapshot_id is not None)
+        else None
+    )
+    snapshot_report = (
+        snapshot.data_snapshot_json.get("report", {}) if snapshot else {}
+    )
+    download_number = snapshot_report.get(
+        "document_number", report.document_number
+    )
     return Response(
         content=content,
         media_type=media_type,
         headers={
             "Content-Disposition": (
-                f'inline; filename="report-{report.id}-preview.{extension}"'
+                f'inline; filename="report-{report.id}-preview.{extension}"; '
+                f"filename*=UTF-8''{quote(download_number, safe='')}_"
+                f"{report.revision_label}.{extension}"
             ),
             # 與 evidence_read 一致：不讓瀏覽器猜測內容型別。
             "X-Content-Type-Options": "nosniff",

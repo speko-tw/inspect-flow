@@ -844,7 +844,11 @@ def test_view_model_omits_unselected_result_and_rejects_newly_ineligible(
             generated_by=operator.id,
             generated_at=_NOW,
         )
-    assert exc_info.value.details == ["已選來源已待重查或未完成，請重新選擇。"]
+    assert exc_info.value.status_code == 409
+    details = exc_info.value.details
+    assert isinstance(details, list)
+    assert any("待重查" in text for text in details)
+    assert "請回到「挑選」" in details[-1]
 
 
 def test_source_content_and_office_photo_change_make_preview_stale(
