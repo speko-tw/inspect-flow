@@ -125,3 +125,11 @@ snapshot 及 attempt 的歷史資料保留；取消時 snapshot 中的 Storage �
 | T12 | 公司／人員刪除交界：P2保留報告公司資料／Logo，mapping.company_id可空且SET NULL；報告來源區分單純停用與已刪除既有關係，歷史姓名讀快照。不得把全套R5當P2前置 | #1077 的 report company FK／保留資料 migration 接點；#904／R3～R5來源service與對應報告契約測試，與T1/T2錯開共用檔案 | 本次規格人工審查合併；#1077與#922／#923／#904必要接點協調 | RPT-AC20、AC29；DOM-AC99、AC101 | #1077 |
 
 實作時須跑所屬 API／service／migration、真後端契約與權限測試，驗失敗全回滾、並行引用、歷史姓名／報告不變、名錄排除及無法復活；本次僅更新規格，以上產品驗收一律 NOT_RUN。
+
+## R3 實作切片（#907）
+
+接續既有 report_records／selection／state，新增 ReportWorkspace／ReportForm 接線：報告列表、挑選後建草稿、報告文字表單、接續、同份重產及捨棄；依已核可 r3-report-form-prototype.html。同步 cursor、expected_form_revision、字母版次、樣板報告日期及 UTF-8 下載檔名。新增 report_sequences.scope_key 與 reports.name_default_ack（可空）的 additive migration，接 b1108a1e0001（專案結案／封存之後），既有序號保留空 scope、既有報告的 name_default_ack 為空；無新表。R2 attempt、lease、快照、雙檔產製沿用，不承接 #905 核發／新版；專案結案／封存狀態只讀取共用狀態，不另建生命週期。
+
+驗收包括 API 衝突／欄位／權限／cursor、來源唯讀、舊預覽固定文字、前端接續／還原／確認與錯誤、375／1280 深淺色真後端流程，另跑既有報告及全專案 gate。實際結果以工作單回報為準，不將本計畫當通過證據。
+
+R3 第 1 輪審查修正（#907）：重產前以 `report_selection` 共用函式對回目前來源並擋下對不回去的勾選（`report.selection_outdated`）、來源修訂雜湊縮到本報告範圍（#1145）、詳情與列表補齊原型欄位、表單鍵與樣板一致、輸入驗證與唯讀成員白話說明；前端拆出列表、詳情、欄位與編號組成元件，並移除只剩測試使用的舊產生元件與 `generateReport`。規格見 spec.md 的「R3 審查修正」。

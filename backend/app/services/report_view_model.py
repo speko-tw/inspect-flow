@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.models import (
     User,
 )
 from app.services.report_selection import load_source_tree
+from app.services.report_selection_issues import BACK_TO_SELECT
 
 
 def build_report_view_model(
@@ -47,16 +49,19 @@ def build_report_view_model(
     ):
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     tree = load_source_tree(db, report.project_id, report_id=report.id)
+    # RPT-R12：最後一道防線。已收錄的內容對不回目前來源時，寧可擋下，
+    # 也不能產出缺判定、實測值或照片的報告。
+    blocking = [issue for issue in tree.issues if issue.blocking]
+    if blocking:
+        raise APIError(
+            ErrorCode.REPORT_SELECTION_OUTDATED,
+            409,
+            details=[issue.message for issue in blocking] + [BACK_TO_SELECT],
+        )
     selected_items = []
     for item in tree.items:
         if not item["selected"]:
             continue
-        if not item["eligible"]:
-            raise APIError(
-                ErrorCode.REQUEST_VALIDATION_FAILED,
-                409,
-                details=["已選來源已待重查或未完成，請重新選擇。"],
-            )
         selected_points = []
         for point in item["points"]:
             if not point["selected"]:
@@ -213,6 +218,10 @@ def build_report_view_model(
             "document_number": series.document_number,
             "revision": report.revision,
             "revision_label": report.revision_label,
+            # #907：未人工覆寫時採本次產製當天；日期進入快照後固定。
+            "date": generated_at.astimezone(ZoneInfo("Asia/Taipei"))
+            .date()
+            .isoformat(),
             "form_revision": report.form_revision,
             "name": report.name_override,
             "text_fields": dict(report.text_overrides_json or {}),
