@@ -378,7 +378,7 @@ entity_type 與事件碼的資料段一致；一律記錄的識別欄位即使�
 | --- | --- | --- | --- | --- |
 | ALG-R41 | 下列事件必須登記於 `authentication` 事件目錄：`join_link.created`、`join_link.regenerated`、`join_link.disabled`（`after.reason`：manual、regenerated、project_closed、project_archived）、`join_request.approved`、`join_request.rejected`、`join_request.expired`、`join_settings.updated`。`join_link.*` 與 `join_request.approved`／`rejected`（有專案時）為 `project_scoped`（ALG-R24）。`entity_type` 依序為 `project_join_link`、`join_request`、`join_settings`。 | 必須 | KD-29；KD-82；AUT-R84 | ALG-AC44 |
 | ALG-R42 | 寫入時機與 actor：連結產生、重產、停用、設定變更與申請的核准、駁回由 HTTP 請求交易寫入，actor 為該操作者（專案經理或管理者，ALG-R05）；`join_request.approved` 與同交易的 `user.created`（ALG-R31，僅新建帳號時）及 `project_member.roles_changed` 各一筆，三者同交易、全成功或全回滾；批次逐筆各自一筆。`join_request.expired` 與專案結案或封存造成的 `join_link.disabled` 為系統事件（ALG-R18，actor 為內建 `admin`）。申請人端的送出與確認信箱**不寫稽核**，只寫不含輸入原文的應用日誌（AUT-R58 做法）。 | 必須 | ALG-R05、R14、R18、R31；AUT-R84 | ALG-AC45 |
-| ALG-R43 | 申請加入事件的 `before`／`after` 白名單：識別用的 `request_id`、`link_id`、`project_id`、`user_id`、`source`、`role`、`reason`、`state`、`expires_at`、`max_requests`；**不得**含申請人的姓名、信箱、手機、部門、工號、公司文字、密碼雜湊、token 或完整連結。理由：申請個資滿 30 天要清除（DOM-R100），稽核紀錄不能反過來留住它；核准建立的帳號個資已由 `user.created` 依既有規則記錄。ALG-AC06 的欄位名稱掃描照常適用。 | 必須 | KD-82；DOM-R100；ALG-R08 | ALG-AC46 |
+| ALG-R43 | 申請加入事件的 `before`／`after` 白名單：識別用的 `request_id`、`link_id`、`project_id`、`user_id`、`source`、`role`、`reason`（含 `already_member`）、`state`、`expires_at`、`max_requests`；**不得**含申請人的姓名、信箱、手機、部門、工號、公司文字、密碼雜湊、token 或完整連結。理由：申請個資滿 30 天要清除（DOM-R100），稽核紀錄不能反過來留住它；核准建立的帳號個資已由 `user.created` 依既有規則記錄。ALG-AC06 的欄位名稱掃描照常適用。 | 必須 | KD-82；DOM-R100；ALG-R08 | ALG-AC46 |
 
 ## 資料
 

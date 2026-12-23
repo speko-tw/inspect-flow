@@ -188,7 +188,7 @@
 |---|---|---|---|
 | PDP-R43 | 【產品／部署端】申請頁蒐集外部人員個資，蒐集者是使用單位而非開發商。**個資告知文字**（個資法第 8 條各項）由使用單位法務提供，放使用單位部署設定檔（KD-77 第二層，與支援窗口同類的公開內容；鍵名由 #1214 計畫訂定），不寫進程式碼與公開 repo。未設定時，申請功能不得開啟（AUT-R76），已開啟後文字被移除則公開申請路由視為關閉（404）。`validate_deployment_config` 在郵件啟用而申請開關開啟時檢查此文字。文字內容與是否有免告知事由由使用單位法務判斷，開發商只提供欄位清單與保存期間（DOM-R100）。 | 必須 | KD-82；KD-77；個資法第 8、11 條；AUT-R67 |
 | PDP-R44 | 【部署端】開啟申請加入前，部署端**應**以既有寄測試信（PDP-R42）實際寄一封到外部網域信箱（例如個人信箱與一家協力廠商網域）並確認收得到；微軟 365 的 Direct Send 不能寄給外部收件者，SMTP relay 可以（依據：[微軟官方文件](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365)；業主實際類型**待確認**）。結果記在升級／上線檢查表，不通時申請加入維持關閉。 | 應 | KD-81；PDP-R39；協調者判斷，可推翻 |
-| PDP-R45 | 【產品】新增郵件用途 `mail.join_confirm`、`mail.join_approved`、`mail.join_rejected`、`mail.company_login_notice` 依 PDP-R36 登記於對外呼叫清單（寄信沿用既有 SMTP，不新增外部主機）；示範與演練環境依 PDP-R41 強制 dry-run。加入連結的 QR code 一律在前端本機產生，**不得**呼叫外部 QR 服務，也不得載入外部腳本、字型或圖片。實作 PR 須在 Release Notes 與 `release.json` 宣告：新增三張表（`JoinSettings`、`ProjectJoinLink`、`JoinRequest`）與預期筆數（皆為 0，`JoinSettings` 無資料列等同全部關閉）、七種新稽核事件（PDP-R34）、`release/outbound-calls.json`、`release/audit-events.json` 與 `release/overrides.json` 的對應條目。 | 必須 | KD-82；PDP-R32、R34、R36、R41；AUT-R83 |
+| PDP-R45 | 【產品】新增郵件用途 `mail.join_confirm`、`mail.join_approved`、`mail.join_rejected` 依 PDP-R36 登記於對外呼叫清單（寄信沿用既有 SMTP，不新增外部主機；三種信件只帶專案名稱與固定文字，不得帶申請人自填內容，AUT-R69）；示範與演練環境依 PDP-R41 強制 dry-run。加入連結的 QR code 一律在前端本機產生，**不得**呼叫外部 QR 服務，也不得載入外部腳本、字型或圖片。實作 PR 須在 Release Notes 與 `release.json` 宣告：新增三張表（`JoinSettings`、`ProjectJoinLink`、`JoinRequest`）與預期筆數（皆為 0，`JoinSettings` 無資料列等同全部關閉）、七種新稽核事件（PDP-R34）、`release/outbound-calls.json`、`release/audit-events.json` 與 `release/overrides.json` 的對應條目。 | 必須 | KD-82；PDP-R32、R34、R36、R41；AUT-R83 |
 
 ## 資料
 
@@ -310,7 +310,7 @@
 |---|---|---|---|---|
 | PDP-AC39 | 個資告知文字已設定、未設定、開啟後被移除 | 嘗試開啟申請、開啟後移除文字、執行部署設定檢查 | 未設定不可開啟；移除後公開申請路由 404；檢查指令在條件不齊時回報缺項且不含文字全文外的任何機密 | PDP-R43 |
 | PDP-AC40 | 部署端以寄測試信寄到外部網域信箱；Direct Send 與 SMTP relay 兩種環境 | 開啟前檢查、寄信 | 檢查表有外部信箱實寄結果；收不到時申請維持關閉並說明下一步；文件註明兩種寄信方式的差異 | PDP-R44 |
-| PDP-AC41 | 申請加入實作 PR 的發版產物 | 檢查 Release Notes、`release.json`、`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json`；掃描前端建置的外部請求 | 宣告四種新郵件用途、三張新表與預期筆數 0、七種新事件；前端沒有任何外部 QR、腳本、字型或圖片請求 | PDP-R45 |
+| PDP-AC41 | 申請加入實作 PR 的發版產物 | 檢查 Release Notes、`release.json`、`release/outbound-calls.json`、`release/audit-events.json`、`release/overrides.json`；掃描前端建置的外部請求 | 宣告三種新郵件用途、三張新表與預期筆數 0、七種新事件；前端沒有任何外部 QR、腳本、字型或圖片請求 | PDP-R45 |
 
 ## 待釐清
 

@@ -86,10 +86,10 @@ docs/specs/
 
 | 規格 | 申請加入契約及驗收 |
 | --- | --- |
-| authentication | AUT-R63 改寫、AUT-R65～R84、AUT-AC95 改寫與 AUT-AC99～AC115、威脅分析、AUT-Q8 |
+| authentication | AUT-R63 改寫、AUT-R65～R67、R69～R76、R79～R84（R68、R77、R78 退役）、AUT-AC95 改寫與 AUT-AC99～AC107、AC110～AC116（AC108、AC109 退役）、延後與移出清單、威脅分析、AUT-Q8 |
 | domain-model | DOM-R99～R101、DOM-AC113～AC115 |
-| audit-log | ALG-R41～R43、ALG-AC44～AC46；七種申請加入事件 |
-| admin-dashboard | ADM-R89～R94、ADM-AC90～AC96 |
+| audit-log | ALG-R41～R43、ALG-AC44～AC46；七種申請加入事件（`join_request.approved` 的 `reason` 含 `already_member`） |
+| admin-dashboard | ADM-R89、R91、R92、R94、ADM-AC90～AC95（ADM-R90、R93 延後或移出，ADM-AC96 退役） |
 | pilot-deployment | PDP-R43～R45、PDP-AC39～AC41 |
 
 ## 狀態
