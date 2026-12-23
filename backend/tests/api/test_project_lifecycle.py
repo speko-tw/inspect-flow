@@ -387,6 +387,7 @@ def test_overdue_and_current_workload_count_closed_exclude_archived(
             limit=50,
             query=None,
         )["items"]
+        assert isinstance(engineers, list)
         assigned = sum(int(row["assigned_pending_count"]) for row in engineers)
         assert assigned == counts["pending_count"]
         world.db.rollback()

@@ -53,8 +53,12 @@ def test_console_scope_and_lifecycle(db_session, make_client):
         for p in world["admin"].get(PATH).json()["items"]
         if p["project_id"] == str(project.id)
     )
-    assert row["pending_count"] == row["stalled_count"] == 0
-    assert row["overdue_count"] == 0
+    # #1239 更新：結案仍列工作量與逾期，只有封存排除。
+    assert row["pending_count"] == 2
+    assert row["stalled_count"] == 1
+    assert row["overdue_count"] == 1
+    summary = world["admin"].get("/api/v1/admin/dashboard/summary").json()
+    assert summary["pending_count"] == row["pending_count"]
     assert row["completed_count"] == 2
     project.lifecycle_state = "ARCHIVED"
     db_session.commit()

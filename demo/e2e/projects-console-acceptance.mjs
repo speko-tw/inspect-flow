@@ -68,8 +68,14 @@ async function selectProject(name) {
   await page.getByLabel('搜尋專案', { exact: true }).fill(name)
   await page.getByRole('link', { name, exact: true }).waitFor()
 }
+async function changed() {
+  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await page.waitForFunction(() =>
+    document.activeElement?.textContent?.includes('已更新專案。'),
+  )
+}
 async function action(label) {
-  const panel = page.getByLabel('專案生命週期')
+  const panel = page.getByRole('region', { name: '專案狀態', exact: true })
   await panel.getByRole('button', { name: label, exact: true }).click()
   await panel.getByRole('button', { name: '取消', exact: true }).waitFor()
   return panel
@@ -154,13 +160,40 @@ try {
     .first()
     .click()
   await ready()
+  await page
+    .getByRole('button', { name: '管理專案', exact: true })
+    .first()
+    .click()
+  const preview = await action('結案專案')
+  const safeTasks = preview.getByRole('link', {
+    name: '查看任務清單',
+    exact: true,
+  })
+  assert.match(
+    await safeTasks.getAttribute('href'),
+    /^\/overview\/projects\/.+\/tasks$/,
+  )
+  await safeTasks.click()
+  await page.getByRole('heading', { name: '任務清單', exact: true }).waitFor()
+  await page
+    .getByRole('link', { name: '全部專案', exact: true })
+    .first()
+    .click()
+  await ready()
   await page.getByRole('link', { name: '新增專案', exact: true }).click()
   await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080')
   await page.getByLabel('工程名稱', { exact: false }).fill(createdName)
   await page.getByLabel('業主', { exact: false }).fill('DEMO 示範公司')
   await page.getByLabel('整體工程地點', { exact: false }).fill('DEMO 示範工區')
+  await page.getByRole('searchbox', { name: '搜尋人員' }).fill('demo-office')
+  await page
+    .locator('#manager-user option')
+    .filter({ hasText: 'demo-office' })
+    .waitFor({ state: 'attached' })
+  await page.locator('#manager-user').selectOption(seed.users.office)
   await page.getByRole('button', { name: '新增專案', exact: true }).click()
   await page.getByRole('heading', { level: 1, name: /DEMO/ }).waitFor()
+  assert.match(page.url(), /\/overview\/projects\/.+\/tasks$/)
   await page
     .getByRole('link', { name: '全部專案', exact: true })
     .first()
@@ -173,7 +206,7 @@ try {
     await page.getByRole('button', { name: '管理專案', exact: true }).click()
   let panel = await action('結案專案')
   await panel.getByRole('button', { name: '結案專案', exact: true }).click()
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await changed()
   await ready()
   if (
     await page.getByRole('button', { name: '管理專案', exact: true }).count()
@@ -181,9 +214,11 @@ try {
     await page.getByRole('button', { name: '管理專案', exact: true }).click()
   panel = await action('封存專案')
   await panel.getByRole('button', { name: '封存專案', exact: true }).click()
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await changed()
   await ready()
-  await page.getByLabel('專案狀態').selectOption('ARCHIVED')
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('ARCHIVED')
   await page.getByRole('link', { name: createdName, exact: true }).waitFor()
   if (
     await page.getByRole('button', { name: '管理專案', exact: true }).count()
@@ -192,8 +227,10 @@ try {
   panel = await action('恢復專案')
   await panel.getByLabel('恢復原因（必填）').fill('DEMO 需要重新處理')
   await panel.getByRole('button', { name: '恢復專案', exact: true }).click()
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
-  await page.getByLabel('專案狀態').selectOption('CLOSED')
+  await changed()
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('CLOSED')
   await page.getByRole('link', { name: createdName, exact: true }).waitFor()
   if (
     await page.getByRole('button', { name: '管理專案', exact: true }).count()
@@ -202,9 +239,11 @@ try {
   panel = await action('恢復專案')
   await panel.getByLabel('恢復原因（必填）').fill('DEMO 恢復現場查核')
   await panel.getByRole('button', { name: '恢復專案', exact: true }).click()
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await changed()
   // 建案指定他人，成功後不得誤入專案內容；候選仍經正式搜尋。
-  await page.getByLabel('專案狀態').selectOption('current')
+  await page
+    .getByRole('combobox', { name: /^專案狀態/ })
+    .selectOption('current')
   await page.getByRole('link', { name: '新增專案', exact: true }).click()
   await page.getByLabel('專案代號', { exact: false }).fill('DEMO-1080-OTHER')
   await page.getByLabel('工程名稱', { exact: false }).fill(outsiderName)
@@ -254,7 +293,7 @@ try {
   await assignment
     .getByRole('button', { name: '確認指定', exact: true })
     .click()
-  await page.getByText('已更新專案。', { exact: true }).waitFor()
+  await changed()
   await ready()
   await page.getByRole('table').waitFor()
   await screenshot('360-dark-assigned-manager')

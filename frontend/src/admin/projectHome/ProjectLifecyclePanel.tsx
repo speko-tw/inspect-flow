@@ -35,10 +35,13 @@ export default function ProjectLifecyclePanel({
   projectId,
   state = 'ACTIVE',
   onChanged,
+  taskListPath,
 }: {
   projectId: string
   state?: ProjectLifecycleState
   onChanged: () => void
+  /** ADM-R06：非成員入口改連最小任務清單，不導向專案內容。 */
+  taskListPath?: string
 }) {
   const [impact, setImpact] = useState<Impact | null>(null)
   const [target, setTarget] = useState<ProjectLifecycleState | null>(null)
@@ -170,12 +173,14 @@ export default function ProjectLifecyclePanel({
               還有 {impact.unfinished_task_count} 筆任務尚未完成，結案後這{' '}
               {impact.unfinished_task_count} 筆不能再填寫結果。{' '}
               <Link
-                to={ROUTES.projectProgress.path.replace(
-                  ':projectId',
-                  projectId,
-                )}
+                to={
+                  taskListPath ??
+                  ROUTES.projectProgress.path.replace(':projectId', projectId)
+                }
               >
-                查看這 {impact.unfinished_task_count} 筆任務
+                {taskListPath
+                  ? '查看任務清單'
+                  : `查看這 ${impact.unfinished_task_count} 筆任務`}
               </Link>
             </p>
           )}

@@ -33,7 +33,7 @@ def _project_totals():
     task = InspectionTask
     plan = InspectionPlan
     active = and_(
-        Project.lifecycle_state == "ACTIVE", plan.is_archived.is_(False)
+        Project.lifecycle_state != "ARCHIVED", plan.is_archived.is_(False)
     )
     cutoff = utc_now() - timedelta(days=7)
     stalled = or_(
@@ -460,7 +460,7 @@ def _people(session, scoped, sort, query, cursor, limit, context):
 
     task, plan = InspectionTask, InspectionPlan
     current = and_(
-        scoped.c.lifecycle_state == "ACTIVE", plan.is_archived.is_(False)
+        scoped.c.lifecycle_state != "ARCHIVED", plan.is_archived.is_(False)
     )
     cutoff = utc_now() - timedelta(days=7)
     stalled = or_(

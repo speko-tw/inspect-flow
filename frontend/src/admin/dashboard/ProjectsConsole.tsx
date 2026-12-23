@@ -254,7 +254,11 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
         current &&
         !current.items.some(
           (row) => 'project_id' in row && row.project_id === noticeProject,
-        ) && <Notice variant="success">{notice}</Notice>}
+        ) && (
+          <Notice focusResult variant="success">
+            {notice}
+          </Notice>
+        )}
       {current && !current.error && (
         <>
           {current.items.length === 0 ? (
@@ -367,7 +371,9 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 open === p.project_id && (
                   <div className="console-detail">
                     {notice && noticeProject === p.project_id && (
-                      <Notice variant="success">{notice}</Notice>
+                      <Notice focusResult variant="success">
+                        {notice}
+                      </Notice>
                     )}
                     {p.manager_count === 0 &&
                       p.lifecycle_state === 'ACTIVE' && (
@@ -376,7 +382,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                           onChanged={() => changed(p.project_id)}
                         />
                       )}
-                    {p.lifecycle_state === 'ACTIVE' && (
+                    {p.lifecycle_state !== 'ARCHIVED' && (
                       <OverduePlans
                         key={`${p.project_id}:${attempt}`}
                         projectId={p.project_id}
@@ -386,6 +392,11 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                       key={p.project_id}
                       projectId={p.project_id}
                       state={p.lifecycle_state}
+                      taskListPath={
+                        p.can_open_project
+                          ? undefined
+                          : `/overview/projects/${p.project_id}/tasks`
+                      }
                       onChanged={() => changed(p.project_id)}
                     />
                   </div>
@@ -539,7 +550,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           跨專案管理權只提供數字、異常及任務清單；照片、查核結果與報告仍須專案內容權限。
         </p>
         <p>
-          停滯指派出七天未開始，或開始七天未完成。待派出包含草稿任務及尚無任務的查核計畫。已結案不計目前工作量與逾期，已封存預設不列入。
+          停滯指派出七天未開始，或開始七天未完成。待派出包含草稿任務及尚無任務的查核計畫。已結案仍計入工作量與逾期，已封存預設不列入。
         </p>
       </Notice>
     </section>

@@ -216,3 +216,26 @@ it.each([
     expect(screen.getByRole('status')).toHaveTextContent(message)
   },
 )
+
+it('跨專案非成員的確認連結只進最小任務清單', async () => {
+  request.mockResolvedValueOnce({
+    state: 'ACTIVE',
+    revision: 1,
+    unfinished_task_count: 5,
+    member_count: 2,
+  })
+  render(
+    <MemoryRouter>
+      <ProjectLifecyclePanel
+        projectId="demo"
+        taskListPath="/overview/projects/demo/tasks"
+        onChanged={vi.fn()}
+      />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
+  expect(
+    await screen.findByRole('link', { name: '查看任務清單' }),
+  ).toHaveAttribute('href', '/overview/projects/demo/tasks')
+  expect(screen.queryByRole('link', { name: '查看這 5 筆任務' })).toBeNull()
+})
