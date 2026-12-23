@@ -153,7 +153,8 @@ export default function ProjectLifecyclePanel({
       )}
       {loading && <Notice variant="info">正在讀取影響範圍…</Notice>}
       {done && !target && (
-        <Notice focusResult variant="success">
+        // 狀態重新載入後上方會增減「下一步」等內容，要再揭露一次結果。
+        <Notice focusResult requestKey={state} variant="success">
           {done}
         </Notice>
       )}
