@@ -32,7 +32,10 @@ it('先列影響、取消不寫入，確認時帶版本，連按只送一次', a
   fireEvent.click(screen.getByRole('button', { name: '結案專案' }))
   await screen.findByText('未完成任務 3 筆，專案成員 5 人。')
   expect(request).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
+  // 確認框先提交 DOM，取消焦點由 passive effect 接手（ADM-R38）。
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '取消' })).toHaveFocus(),
+  )
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(request).toHaveBeenCalledTimes(1)
 
