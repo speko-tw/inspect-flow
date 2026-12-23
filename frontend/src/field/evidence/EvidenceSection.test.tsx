@@ -2617,3 +2617,36 @@ describe('B8 照片卡與修改頁（UDS-R23、R26、R34、R36）', () => {
     ).toBeNull()
   })
 })
+
+it('#1249 相簿多選進共用設定，拍照仍單選', async () => {
+  stubCanvas()
+  stubApi(defaultServer())
+  renderSection()
+  expect(libraryInput()).toHaveAttribute('multiple')
+  expect(cameraInput()).not.toHaveAttribute('multiple')
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: '從相簿選擇，項次 1：鋼筋間距',
+    }),
+  )
+  fireEvent.change(libraryInput(), {
+    target: {
+      files: [
+        new File(['raw'], 'DEMO-1.jpg'),
+        new File(['raw'], 'DEMO-2.jpg'),
+      ],
+    },
+  })
+  expect(
+    await screen.findByRole('heading', {
+      name: '確認相簿照片（2 張）',
+    }),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', {
+        name: '上傳 2 張照片',
+      }),
+    ).toBeEnabled(),
+  )
+})

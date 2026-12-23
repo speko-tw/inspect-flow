@@ -441,3 +441,34 @@ button.thumb-image {
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
+
+.evidence-album fieldset {
+  min-width: 0;
+  margin-block: 16px;
+}
+.evidence-album-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.evidence-album-list > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evidence-album-list img {
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.evidence-album summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.evidence-album textarea {
+  width: 100%;
+  min-width: 0;
+}

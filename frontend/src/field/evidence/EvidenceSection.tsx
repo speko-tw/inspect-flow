@@ -19,6 +19,7 @@ import { ResourceState } from '../../components/layout/LayoutPatterns'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
+import { AlbumSelection } from './AlbumSelection'
 import { readCaptureTime } from './captureTime'
 import { type CaptureTarget, CoverageList, pointLabel } from './CoverageList'
 import {
@@ -85,6 +86,7 @@ interface Processed {
 type View =
   | { kind: 'home' }
   | { kind: 'opening' }
+  | { kind: 'album'; files: File[]; target: CaptureTarget }
   | { kind: 'editor'; draft: Draft; busy: boolean; error: string }
   | { kind: 'target'; draft: Draft; processed: Processed }
   | { kind: 'modify'; photo: FieldPhoto; busy: boolean; error: string }
@@ -102,6 +104,7 @@ function discard(view: View) {
 
 /** 目前流程（編修、選項次、修改）對應的查核項目識別。 */
 function itemIdOf(view: Exclude<View, { kind: 'home' | 'opening' }>) {
+  if (view.kind === 'album') return view.target.itemId
   return view.kind === 'modify' ? view.photo.item_id : view.draft.itemId
 }
 
@@ -290,6 +293,7 @@ export default function EvidenceSection({
 
   const dirtyKind =
     queue.uploads.length > 0 ||
+    view.kind === 'album' ||
     view.kind === 'opening' ||
     view.kind === 'editor' ||
     view.kind === 'target'
@@ -416,11 +420,16 @@ export default function EvidenceSection({
     event: ChangeEvent<HTMLInputElement>,
     captureSource: CaptureSource,
   ) {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files ?? [])
+    const file = files[0]
     // 清掉選取，同一張照片之後才能再選一次。
     event.target.value = ''
     const target = pendingTarget.current
     if (!canCapture || !file || !target) return
+    if (captureSource === 'library' && files.length > 1) {
+      setView({ kind: 'album', files, target })
+      return
+    }
     setView({ kind: 'opening' })
     try {
       const [capturedAt, source] = await Promise.all([
@@ -793,6 +802,50 @@ export default function EvidenceSection({
         </Notice>
       )
     }
+    if (canCapture && view.kind === 'album') {
+      const item = itemOf(view.target.itemId)
+      return (
+        item && (
+          <>
+            <AlbumSelection
+              files={view.files}
+              item={item}
+              initial={{
+                overview: view.target.overview,
+                pointIds: view.target.pointIds,
+              }}
+              onReady={(draft, target) => {
+                uploadedTarget.current.set(draft.request.key, {
+                  target,
+                  originTarget: view.target,
+                })
+                queue.enqueue(draft)
+              }}
+              onDone={() =>
+                goHome({
+                  variant: 'info',
+                  text: '照片已加入上傳，請確認每張狀態後再離開。',
+                })
+              }
+              onCancel={() => setAbandoning(true)}
+            />
+            {abandoning && (
+              <AbandonBox
+                what="這批尚未上傳的相簿照片"
+                onCancel={() => setAbandoning(false)}
+                onConfirm={() => goHome(null)}
+              />
+            )}
+            <UploadList
+              uploads={queue.uploads}
+              canResend={canCapture}
+              onResend={queue.resend}
+              onAbandon={queue.abandon}
+            />
+          </>
+        )
+      )
+    }
     if (canCapture && view.kind === 'editor') {
       const { draft } = view
       const item = itemOf(draft.itemId)
@@ -1053,6 +1106,7 @@ export default function EvidenceSection({
       <input
         accept="image/*"
         aria-label="從相簿選照片"
+        multiple
         disabled={!canCapture}
         hidden
         onChange={(event) => void onFile(event, 'library')}
